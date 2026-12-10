@@ -1172,7 +1172,7 @@ impl verbs::ChangeFeedPort for FeedBackend {
     ) -> Outcome<Admission<Vec<u8>>> {
         let unauthorized = || proto::refusal::Reason::Unauthorized(Default::default());
         if selection.table.name == "undefined" {
-            return Err(proto::refusal::Reason::UnknownTable(proto::Empty {}));
+            return Err(proto::refusal::Reason::UnknownTable(proto::refusal::UnknownTable { table: None }));
         }
         let chain = authority.capability_chain.to_vec();
         let grant = if chain.is_empty() { Grant::default() } else { *self.grants.lock().unwrap().get(&chain).ok_or_else(unauthorized)? };

@@ -607,7 +607,7 @@ fn stage_over(
     let row_deadlines = match adapter_frame.map(crate::adapter::SubmitFrame::decode).transpose()? {
         Some(frame) => match frame.outcome() {
             rtdb_typed::judge::BatchOutcome::Writes { row_deadlines, .. } => row_deadlines.clone(),
-            rtdb_typed::judge::BatchOutcome::Refused(_) | rtdb_typed::judge::BatchOutcome::Staged { .. } => Vec::new(),
+            rtdb_typed::judge::BatchOutcome::Refused(_) => Vec::new(),
         },
         None => Vec::new(),
     };

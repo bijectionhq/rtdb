@@ -36,11 +36,48 @@ use sha2::{Digest, Sha256};
 
 use rtdb_index::{derive::ordered_keys, projection::VersionId, router::CommittedRouter, section::{IndexRead, ScanDirection, SectionKey}, total::TotalFrame, ranked_sections::RankedSectionsAtPlace, text::epochs::{self, PartitionLimit, PublishedStatistics}, witness::{DerivedFootprint, MembershipRange, TotalTime}};
 use crate::summary_witness::{CoveredInputs, GroupInputs, SummaryWitness};
-use crate::{index_projection::{ordered_slices, section_key}, filter::{IndexedMembership, Keyset, ValidSelect}, model::{Defined, IndexKind, Row, TableDef, TableName, Value as TypedValue}, query::{AggregateFold, AggregateFragment, Answer, Nearness, Query, ReadFootprint, SectionCursor, SectionPosition, Shape, SpatialProbe, VectorCandidate, VectorCandidates, VectorRanking, VectorStatistics, effective_limit}, seek::{self as index, Index, ReadSeek}, text::{Document, Hit, TextRead}};
+use crate::{index_projection::{ordered_slices, section_key}, filter::{IndexedMembership, Keyset, Predicate, ValidSelect}, model::{Defined, IndexKind, Row, SectionCoverage, TableDef, TableName, Value as TypedValue}, query::{AggregateFold, AggregateFragment, Answer, Nearness, Query, ReadFootprint, SectionCursor, SectionPosition, Shape, SpatialProbe, VectorCandidate, VectorCandidates, VectorRanking, VectorStatistics, effective_limit}, seek::{self as index, Index, ReadSeek}, text::{Document, Hit, TextRead}};
 
 mod work;
 
 pub use work::{AccessPath, QueryWork, WorkClock};
+
+/// An operation of a typed read at one cut.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Read {
+    Query(Query),
+    Describe { table: TableName },
+}
+
+impl From<Read> for Query {
+    fn from(read: Read) -> Self {
+        match read {
+            Read::Query(query) => query,
+            Read::Describe { table } => Self {
+                predicate: Predicate { table, places: BTreeSet::new(), families: BTreeSet::new(), valid: ValidSelect::All, filter: None },
+                shape: Shape::Describe,
+                staged: Default::default(),
+                section_after: None,
+            },
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Described {
+    pub def: TableDef,
+    pub added: BTreeMap<String, u64>,
+    pub staged: Vec<DescribedStage>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DescribedStage {
+    pub name: String,
+    pub identity: [u8; 32],
+    pub owner: Vec<u8>,
+    pub expires_at_micros: i64,
+    pub coverage: SectionCoverage,
+}
 
 /// A row's read-local origin.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -109,6 +146,7 @@ pub trait SectionSource: OwnerSectionSource {
     type RankedSections: RankedSectionViews;
 
     fn generation(&self, table: &TableRef) -> u64;
+    fn coverage(&self, key: &SectionKey) -> impl Future<Output = Result<SectionCoverage>> + Send;
     fn vector_routing(&self) -> VectorRouting { VectorRouting::Calibrated }
     /// The latest captured basis of a durable reader, even when it answers an older retained cut.
     fn applied_version(&self) -> Option<rtdb_value::coord::Version> { None }
@@ -275,12 +313,33 @@ pub fn replay_members<'a>(
         }).collect())
 }
 
-/// Answers typed queries at the section source's pinned cut.
+async fn describe<S: SectionSource>(captured: &S, defined: &Defined, time: Timestamp) -> Result<Described> {
+    let table = defined.def.table.table_ref();
+    let generation = captured.generation(&table);
+    let mut staged = Vec::new();
+    for stage in defined.live_staged(time.0) {
+        let identity = crate::index_projection::staged_projection(&defined.def, stage)
+            .ok_or_else(|| Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "A staged index has no projection"))?
+            .identity();
+        let coverage = captured.coverage(&SectionKey { table: table.clone(), identity, generation }).await?;
+        staged.push(DescribedStage {
+            name: stage.index.name.clone(), identity, owner: stage.owner.clone(),
+            expires_at_micros: stage.expires_at_micros, coverage,
+        });
+    }
+    Ok(Described { def: defined.def.clone(), added: defined.added.clone(), staged })
+}
+
+/// Answers typed reads at the section source's pinned cut.
 pub async fn answer<S: SectionSource>(
     captured: &mut S, admission: &mut S::Budget, definitions: &BTreeMap<TableName, Defined>, queries: &[Query],
     cut: Cut, scope: &ReaderScope, erasures: [u8; 32], incarnation: u64, clock: Option<WorkClock<'_>>,
 ) -> Result<ReadResult> {
-    let names: BTreeSet<_> = queries.iter().map(|query| query.predicate.table.clone()).collect();
+    if queries.iter().any(Query::is_describe) && scope != &ReaderScope::Unrestricted {
+        let kind = rtdb_value::error::Kind::Forbidden(rtdb_value::error::ForbiddenKind::PermissionDenied);
+        return Err(Anomaly::from_code(kind.code(), "Describing a table requires unrestricted visibility"));
+    }
+    let names: BTreeSet<_> = queries.iter().filter(|query| !query.is_describe()).map(|query| query.predicate.table.clone()).collect();
     let staged_additions = queries.iter().map(|query| {
         let defined = definitions.get(&query.predicate.table).ok_or_else(|| unknown_table(&query.predicate.table))?;
         query.check(&defined.def).map_err(invalid_predicate)?;
@@ -342,7 +401,7 @@ pub async fn answer<S: SectionSource>(
     let page_cut = SectionPageCut { cut, scope: scope.read_fingerprint(), erasures, incarnation };
     let visible_table = |name: &TableName| scope.for_table(captured.visibility_column(&name.table_ref()).is_some()) != RowAccess::Hidden;
     let remaining = queries.iter().enumerate().filter(|(number, query)| {
-        !ordered_queries.contains_key(number) && visible_table(&query.predicate.table)
+        !query.is_describe() && !ordered_queries.contains_key(number) && visible_table(&query.predicate.table)
     });
     let seeks = ordered_seeks(captured, remaining, definitions);
     let entry_tables: BTreeSet<TableRef> = seeks.values()
@@ -355,7 +414,7 @@ pub async fn answer<S: SectionSource>(
         let defined = definitions.get(name).ok_or_else(|| unknown_table(name))?;
         let table = name.table_ref();
         let access = scope.for_table(captured.visibility_column(&table).is_some());
-        let selected: Vec<_> = queries.iter().enumerate().filter(|(_, query)| query.predicate.table == *name).collect();
+        let selected: Vec<_> = queries.iter().enumerate().filter(|(_, query)| !query.is_describe() && query.predicate.table == *name).collect();
         if access == RowAccess::Hidden {
             for &(number, query) in &selected {
                 match &query.shape {
@@ -545,10 +604,14 @@ pub async fn answer<S: SectionSource>(
         let table_rows = seek.into_iter().chain(point).flatten().map(|(_, row)| row).collect();
         rows.insert(name.clone(), table_rows);
     }
-    let answers = queries.iter().enumerate().map(|(number, query)| {
-        let def = &definitions[&query.predicate.table].def;
+    let mut answers = Vec::with_capacity(queries.len());
+    for (number, query) in queries.iter().enumerate() {
+        let defined = &definitions[&query.predicate.table];
+        let def = &defined.def;
         let membership = indexed[number].take();
-        let (answer, section_footprint) = if let Some(result) = section_answers.remove(&number) {
+        let (answer, section_footprint) = if query.is_describe() {
+            (Answer::Described(describe(captured, defined, cut.system_time).await?), None)
+        } else if let Some(result) = section_answers.remove(&number) {
             result
         } else {
             let additions = &staged_additions[number];
@@ -584,13 +647,14 @@ pub async fn answer<S: SectionSource>(
         let visibility_column = captured.visibility_column(&def.table.table_ref()).map(str::to_owned);
         let mut answer = TypedAnswer { def: def.clone(), visibility_column, answer, section_footprint };
         if let Some((_, dependency)) = membership { answer.attach_membership(dependency)?; }
-        Ok(answer)
-    }).collect::<Result<Vec<_>>>()?;
+        answers.push(answer);
+    }
     Ok(ReadResult { answers, work })
 }
 
 pub fn unknown_table(table: &TableName) -> Anomaly {
     Anomaly::from_code(crate::errors::UNKNOWN_TABLE, format!("No typed table {table} is defined"))
+        .with_context("table", table.to_string().into())
 }
 
 pub fn is_ranked_query(query: &Query) -> bool {
@@ -1557,6 +1621,6 @@ pub(crate) fn row_answer<'r, R: Clone + 'r>(
             }
             Answer::Groups(groups.finish())
         }
-        Shape::Text { .. } | Shape::Vector { .. } | Shape::Spatial { .. } | Shape::Total { .. } | Shape::Fuse { .. } => unreachable!(),
+        Shape::Text { .. } | Shape::Vector { .. } | Shape::Spatial { .. } | Shape::Total { .. } | Shape::Fuse { .. } | Shape::Describe => unreachable!(),
     }
 }

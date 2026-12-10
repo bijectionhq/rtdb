@@ -12,15 +12,23 @@ use rtdb_index::{
 use rtdb_value::{error::Result, index_key::{FieldValue, OrderedField, split_ordered_field}};
 use sha2::{Digest, Sha256};
 
-use crate::model::{ColumnDef, ColumnType, Defined, F64, IndexDef, IndexKind, OnExpire, Row, TableDef, Value};
+use crate::model::{ColumnDef, ColumnType, Defined, F64, IndexDef, IndexKind, OnExpire, Row, StagedIndex, TableDef, Value};
 
 /// The projection the typed store maintains for a declared or staged index.
 pub fn projection(def: &TableDef, index: &IndexDef, added: &[ColumnDef]) -> Option<Projection> {
+    project(def, index, added, ordered_slices(def))
+}
+
+pub fn staged_projection(def: &TableDef, stage: &StagedIndex) -> Option<Projection> {
+    project(def, &stage.index, &stage.added_columns, def.valid_time || stage.target_expires)
+}
+
+fn project(def: &TableDef, index: &IndexDef, added: &[ColumnDef], sliced: bool) -> Option<Projection> {
     let field = |name: &str| def.column(name).or_else(|| added.iter().find(|column| column.name == name));
     let (kind, filters, partitions, sums) = match &index.kind {
         IndexKind::Ordered { columns } => {
             let columns = columns.clone();
-            let ordered = if ordered_slices(def) { Ordered::SlicedRows { columns } } else { Ordered::Rows { columns } };
+            let ordered = if sliced { Ordered::SlicedRows { columns } } else { Ordered::Rows { columns } };
             (Kind::Ordered(ordered), Vec::new(), Vec::new(), Vec::new())
         }
         IndexKind::Total { group_by, sums, keeps_erased, on_expire, .. } => {
@@ -81,24 +89,30 @@ pub fn section_keys(def: &TableDef, generation: u64) -> impl Iterator<Item = (&s
     })
 }
 
-/// Every index `defined` maintains, by name, with its section key under the table's `generation`: those its definition
-/// declares, which reads seek, then those it stages (wave 46 I5), whose sections the writer derives from the stage on and
-/// maintenance backfills before a define makes them read; one entry per projection.
-pub fn maintained_keys(defined: &Defined, generation: u64) -> impl Iterator<Item = (&str, Projection, &[ColumnDef], SectionKey)> + '_ {
-    let table = defined.def.table.table_ref();
+/// Active and live staged indexes at `now_micros`, with one section key per projection.
+pub fn maintained_keys(defined: &Defined, generation: u64, now_micros: i64) -> impl Iterator<Item = (&str, Projection, &[ColumnDef], SectionKey)> + '_ {
+    let active = section_keys(&defined.def, generation).map(|(name, projection, key)| (name, projection, &[][..], key));
+    let staged = defined.live_staged(now_micros).filter_map(move |stage| {
+        let projection = staged_projection(&defined.def, stage)?;
+        let key = SectionKey { table: defined.def.table.table_ref(), identity: projection.identity(), generation };
+        Some((stage.index.name.as_str(), projection, stage.added_columns.as_slice(), key))
+    });
     let mut seen = std::collections::BTreeSet::new();
-    defined.def.indexes.iter().map(|index| (index, &[][..]))
-        .chain(defined.staged.iter().map(|stage| (&stage.index, stage.added_columns.as_slice())))
-        .filter_map(move |(index, added)| {
-            let projection = projection(&defined.def, index, added)?;
-            let key = SectionKey { table: table.clone(), identity: projection.identity(), generation };
-            seen.insert(key.identity).then_some((index.name.as_str(), projection, added, key))
-        })
+    active.chain(staged).filter(move |(.., key)| seen.insert(key.identity))
+}
+
+/// The projections the target declares that the committed definition does not maintain.
+pub fn unmaintained<'a>(next: &'a TableDef, current: &TableDef) -> impl Iterator<Item = (&'a IndexDef, [u8; 32])> {
+    let held = section_keys(current, 0).map(|(_, projection, _)| projection.identity()).collect::<std::collections::BTreeSet<_>>();
+    next.indexes.iter().filter_map(move |index| {
+        let identity = projection(next, index, &[])?.identity();
+        (!held.contains(&identity)).then_some((index, identity))
+    })
 }
 
 /// Projections whose signed count transfers to a payload-free carry when an expired event ends.
-pub fn expiry_fold_projections(defined: &Defined) -> impl Iterator<Item = [u8; 32]> + '_ {
-    maintained_keys(defined, 0).filter_map(|(_, projection, _, section)| {
+pub fn expiry_fold_projections(defined: &Defined, now_micros: i64) -> impl Iterator<Item = [u8; 32]> + '_ {
+    maintained_keys(defined, 0, now_micros).filter_map(|(_, projection, _, section)| {
         matches!(projection.kind, Kind::Ordered(Ordered::ExpiryFoldedTotal { .. })).then_some(section.identity)
     })
 }
@@ -200,14 +214,14 @@ impl RowImage for IndexImage<'_> {
     }
 }
 
-pub fn index_targets<'a>(defined: &'a Defined, generation: u64) -> impl Iterator<Item = IndexTarget<'a, ColumnDef>> + 'a {
-    maintained_keys(defined, generation).map(|(_, projection, added, key)| IndexTarget::new(key.table, key.generation, projection, added))
+pub fn index_targets(defined: &Defined, generation: u64, now_micros: i64) -> impl Iterator<Item = IndexTarget<'_, ColumnDef>> + '_ {
+    maintained_keys(defined, generation, now_micros).map(|(_, projection, added, key)| IndexTarget::new(key.table, key.generation, projection, added))
 }
 
-pub fn router_target<'a>(defined: &'a Defined, router: &'a CommittedRouter) -> Result<Option<IndexTarget<'a, ColumnDef>>> {
+pub fn router_target<'a>(defined: &'a Defined, router: &'a CommittedRouter, now_micros: i64) -> Result<Option<IndexTarget<'a, ColumnDef>>> {
     let scope = &router.generation.id().scope;
     if defined.def.table.table_ref() != scope.table { return Ok(None); }
-    let Some((_, projection, added, _)) = maintained_keys(defined, scope.table_generation)
+    let Some((_, projection, added, _)) = maintained_keys(defined, scope.table_generation, now_micros)
         .find(|(.., key)| key.identity == scope.projection) else { return Ok(None) };
     IndexTarget::new(scope.table.clone(), scope.table_generation, projection, added).with_router(router).map(Some)
 }

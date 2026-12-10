@@ -379,13 +379,42 @@ impl IndexDef {
     }
 }
 
+/// The owner of a stage and the exclusive end of its lease in history time.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StageLease {
+    pub owner: Vec<u8>,
+    pub expires_at_micros: i64,
+}
+
+impl StageLease {
+    pub const MAX_OWNER_BYTES: usize = 64;
+
+    pub fn valid_at(&self, now_micros: i64) -> bool {
+        self.owner.len() <= Self::MAX_OWNER_BYTES && now_micros < self.expires_at_micros
+    }
+}
+
 /// A staged index retains the target shape of the new fields it reads.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StagedIndex {
     #[serde(flatten)]
     pub index: IndexDef,
-    #[serde(default)]
     pub added_columns: Vec<ColumnDef>,
+    pub target_expires: bool,
+    pub owner: Vec<u8>,
+    pub expires_at_micros: i64,
+}
+
+/// Evidence of the index sections held and missing at one cut, across the owners that answered.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SectionCoverage {
+    pub held: u64,
+    pub missing: u64,
+    pub owners: u32,
+}
+
+impl SectionCoverage {
+    pub fn complete(self) -> bool { self.owners > 0 && self.missing == 0 }
 }
 
 /// A typed table, `schema.name` with `schema` one of [`SCHEMAS`].
@@ -437,8 +466,9 @@ impl PlaceBy {
     pub fn place() -> Self { Self {} }
 }
 
-/// A table's whole definition. Defining an identical definition again changes nothing; any other definition replaces
-/// the table and drops its rows.
+/// A table's whole definition.
+/// An evolving definition keeps existing rows. A change that would discard or reinterpret them refuses
+/// `IncompatibleDefinition`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TableDef {
     pub table: TableName,
@@ -564,23 +594,17 @@ impl TableDef {
 /// A version of the table written before that position predates the column and reads its backfill; one written at or
 /// after it reads what it was put with, null included.
 /// A column the table was defined with has no position: no version of the table's generation predates it.
-/// `staged` are the indexes an evolving define stages (wave 46 I5, round-27 E4): the writer maintains their sections from
-/// the stage on and maintenance backfills them, but no read seeks one until the define that names it commits, once
-/// every live file carries its section.
+/// A live staged index is maintained and backfilled until its lease expires or a define removes it from the staged set.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Defined {
     pub def: TableDef,
     pub added: BTreeMap<String, u64>,
-    /// A registry row written before staged generations stages nothing.
-    #[serde(default)]
     pub staged: Vec<StagedIndex>,
 }
 
 impl Defined {
-    /// Whether an index this table has or stages orders by the version filled at commit ([`WRITTEN_COLUMN`]), so the rows its
-    /// indexes derive from carry it.
-    pub fn reads_written(&self) -> bool {
-        self.def.reads_written() || self.staged.iter().any(|stage| stage.index.reads_written())
+    pub fn live_staged(&self, now_micros: i64) -> impl Iterator<Item = &StagedIndex> {
+        self.staged.iter().filter(move |stage| now_micros < stage.expires_at_micros)
     }
 
     /// A table defined anew, every column with it.

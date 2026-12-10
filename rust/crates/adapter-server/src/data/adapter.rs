@@ -321,7 +321,14 @@ impl ReadCall {
         let database = self.database_id();
         let queries = typed_wire::queries(&request.queries)
             .map_err(|_| Reason::InvalidPredicate(proto::Empty {}))?;
-        self.admit_every_place(queries.iter().any(|query| query.query.predicate.every_place()))?;
+        if queries.iter().any(|query| query.query.is_describe()) {
+            let name = self.database.name();
+            let rights = self.principal.capability().map_or_else(|| self.principal.rights_on(name), |capability| capability.rights());
+            if !self.principal.may_handoff_writer(name) && !(self.writer_epoch.is_some() && rights.contains(Right::Write)) {
+                return Err(Reason::Unauthorized(Default::default()));
+            }
+        }
+        self.admit_every_place(queries.iter().any(|query| !query.query.is_describe() && query.query.predicate.every_place()))?;
         let tokens = self.attachment().read_tokens();
         let queries = crate::protocol::read_cursors::open_section_cursors(queries, &tokens).await?;
         let answer_queries: Vec<_> = queries.iter().map(|query| RecordedAnswer::can_record(query).then(|| query.clone())).collect();

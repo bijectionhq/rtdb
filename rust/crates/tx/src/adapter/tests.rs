@@ -3,7 +3,7 @@ use rtdb_value::coord::LogId;
 use rtdb_typed::judge::{BatchOutcome, PreparedBatch, Resolution, SubmitJudge};
 
 use rtdb_typed::submit::{Alternative, AssertionGroup, BoundedAddGroup, EraseUnits, Hold, TableChanges, UnitVersion, VersionAt};
-use rtdb_typed::{filter::{Column, Compare, Filter, Predicate, ValidSelect}, model::{ColumnDef, Defined}};
+use rtdb_typed::{filter::{Column, Compare, Filter, Predicate, ValidSelect}, model::{ColumnDef, Defined, SectionCoverage, StageLease, StagedIndex}};
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -70,7 +70,9 @@ impl Predecessor for View {
 
     fn has_open_ancestor(&self) -> bool { self.forked }
 
-    fn covered(&self, _: &TableName, identity: &[u8; 32]) -> Result<bool, Refusal> { Ok(!self.building.contains(identity)) }
+    fn coverage(&self, _: &TableName, identity: &[u8; 32]) -> Result<SectionCoverage, Refusal> {
+        Ok(SectionCoverage { held: 2, missing: u64::from(self.building.contains(identity)), owners: 1 })
+    }
     fn row_deadlines(&self, table: &TableName, key: Option<&[u8]>) -> Result<Vec<rtdb_typed::submit::HeldDeadline>, Refusal> {
         Ok(self.deadlines.iter()
             .filter(|(held_table, held)| held_table == table && key.is_none_or(|key| held.row_key == key))
@@ -152,7 +154,7 @@ fn outcome(view: &View, submit: &Submit) -> BatchOutcome {
 
 #[test]
 fn a_put_into_an_undefined_table_refuses_and_a_defined_one_writes_the_row() {
-    assert_eq!(decide(&View::default(), &submit(vec![put(b"a", "ada")])).unwrap_err(), Refusal::UnknownTable);
+    assert_eq!(decide(&View::default(), &submit(vec![put(b"a", "ada")])).unwrap_err(), Refusal::UnknownTable { table: table() });
     let BatchOutcome::Writes { writes, .. } = outcome(&defined(), &submit(vec![put(b"a", "ada")])) else { panic!("writes") };
     assert_eq!(writes, vec![Write::Put { table: table(), row: row(b"a", "ada", &[]) }]);
 }
@@ -667,7 +669,10 @@ fn by_owner(columns: &[&str]) -> rtdb_typed::model::IndexDef {
 }
 
 fn staged_owner(columns: &[&str]) -> StagedIndex {
-    StagedIndex { index: by_owner(columns), added_columns: Vec::new() }
+    StagedIndex {
+        index: by_owner(columns), added_columns: Vec::new(), target_expires: false,
+        owner: b"first".to_vec(), expires_at_micros: 200,
+    }
 }
 
 fn identity(index: &rtdb_typed::model::IndexDef) -> [u8; 32] {
@@ -713,35 +718,89 @@ fn a_decimal_total_define_admits_only_supported_measures_and_refuses_covered_car
     }
 }
 
-#[test]
-fn a_define_adding_an_index_commits_only_its_stage_and_is_refused_index_building() {
-    let plain = View { definitions: [(table(), Defined { def: def(), added: [("balance".to_owned(), 2)].into(), staged: Vec::new() })].into(), ..View::default() };
-    let mut added = def();
-    added.indexes = vec![by_owner(&["owner"])];
-    let ops = vec![Mutation::Define(added), put(b"a", "ada")];
-    assert_eq!(outcome(&plain, &submit(ops)), BatchOutcome::Staged {
-        writes: vec![Write::Define {
-            def: def(),
-            lineage: Lineage::Evolves { added: [("balance".to_owned(), 2)].into(), adds: BTreeSet::new(), staged: vec![staged_owner(&["owner"])] },
-            visibility: None,
-        }],
-        mutation: 0,
-        branch: None,
-    }, "the stage keeps the committed definition and none of the batch's own writes");
+fn stage_op(def: TableDef, owner: &[u8], expires_at_micros: i64) -> Mutation {
+    Mutation::Stage { table: def.table.clone(), def, lease: StageLease { owner: owner.to_vec(), expires_at_micros } }
 }
 
 #[test]
-fn a_define_changing_an_index_into_another_projection_is_staged_like_an_added_one() {
-    let mut indexed = def();
-    indexed.indexes = vec![by_owner(&["owner"])];
-    let view = View { definitions: [(table(), Defined::fresh(indexed.clone()))].into(), ..View::default() };
-    let mut changed = indexed.clone();
-    changed.indexes = vec![by_owner(&["owner", "balance"])];
-    let BatchOutcome::Staged { writes, mutation: 0, branch: None } = outcome(&view, &submit(vec![Mutation::Define(changed)])) else { panic!("staged") };
-    assert_eq!(writes, vec![Write::Define {
-        def: indexed, lineage: Lineage::Evolves { added: BTreeMap::new(), adds: BTreeSet::new(), staged: vec![staged_owner(&["owner", "balance"])] },
-        visibility: None,
-    }]);
+fn an_unstaged_define_refuses_even_with_complete_sections() {
+    let mut next = def();
+    next.indexes = vec![by_owner(&["owner"])];
+    assert_eq!(
+        decide(&defined(), &submit(vec![Mutation::Define(next), put(b"a", "ada")])).unwrap_err(),
+        Refusal::IndexBuilding { mutation: 0, coverage: SectionCoverage { held: 2, missing: 0, owners: 1 } },
+    );
+}
+
+#[test]
+fn stage_applies_with_its_batch_and_projects_added_columns_from_the_committed_schema() {
+    let mut target = with_count(Some(Value::Int64(8)));
+    target.indexes = vec![by_owner(&["count"])];
+    let stage = stage_op(target.clone(), b"first", 200);
+    let BatchOutcome::Writes { writes, .. } = outcome(&defined(), &submit(vec![stage, put(b"a", "ada")])) else { panic!("writes") };
+    let mut expected = staged_owner(&["count"]);
+    expected.added_columns = vec![target.column("count").unwrap().clone()];
+    assert_eq!(writes, vec![
+        Write::Define { def: def(), lineage: Lineage::Evolves { added: BTreeMap::new(), adds: BTreeSet::new(), staged: vec![expected] }, visibility: None },
+        Write::Put { table: table(), row: row(b"a", "ada", &[]) },
+    ]);
+}
+
+#[test]
+fn a_live_stage_is_renewed_by_its_owner_and_refuses_another_owner_until_expiry() {
+    let mut target = def();
+    target.indexes = vec![by_owner(&["owner"])];
+    let mut held = staged_owner(&["owner"]);
+    let mut view = defined();
+    view.definitions.get_mut(&table()).unwrap().staged = vec![held.clone()];
+    let other = stage_op(target.clone(), b"second", 220);
+    assert_eq!(decide(&view, &submit(vec![other.clone()])).unwrap_err(), Refusal::StageHeld { mutation: 0, owner: b"first".to_vec() });
+    let BatchOutcome::Writes { writes, .. } = outcome(&view, &submit(vec![stage_op(target.clone(), b"first", 220)])) else { panic!("writes") };
+    held.expires_at_micros = 220;
+    assert!(matches!(writes.as_slice(), [Write::Define { lineage: Lineage::Evolves { staged, .. }, .. }] if staged.as_slice() == std::slice::from_ref(&held)));
+
+    view.definitions.get_mut(&table()).unwrap().staged[0].expires_at_micros = 120;
+    assert!(matches!(decide(&view, &submit(vec![Mutation::Define(target)])).unwrap_err(), Refusal::IndexBuilding { .. }));
+    let BatchOutcome::Writes { writes, .. } = outcome(&view, &submit(vec![other])) else { panic!("writes") };
+    held.owner = b"second".to_vec();
+    assert!(matches!(writes.as_slice(), [Write::Define { lineage: Lineage::Evolves { staged, .. }, .. }] if staged.as_slice() == std::slice::from_ref(&held)));
+}
+
+#[test]
+fn a_second_schema_mutation_of_one_table_is_refused_at_its_ordinal() {
+    let define = Mutation::Define(def());
+    let stage = stage_op(def(), b"first", 200);
+    for (first, second) in [(define.clone(), define.clone()), (define.clone(), stage.clone()), (stage.clone(), define), (stage.clone(), stage)] {
+        assert_eq!(decide(&defined(), &submit(vec![first, put(b"a", "ada"), second])).unwrap_err(),
+            Refusal::InvalidMutation { mutation: 2 });
+    }
+}
+
+#[test]
+fn the_conflicting_alternative_stage_names_its_own_mutation_site() {
+    let mut batch = submit(vec![Mutation::Define(def())]);
+    batch.alternative = Some(Alternative {
+        condition: Condition::Guards(AssertionGroup::new(vec![Guard::Absent { predicate: owner_is("ada") }]).unwrap()),
+        on_false: vec![stage_op(def(), b"first", 200)],
+    });
+    assert_eq!(decide(&defined(), &batch).unwrap_err(),
+        Refusal::InvalidMutation { mutation: 0 }.at(rtdb_typed::submit::SubmitSite::Alternative));
+}
+
+#[test]
+fn stage_requires_a_future_lease_with_an_owner_at_most_sixty_four_bytes() {
+    for lease in [StageLease { owner: vec![1; 65], expires_at_micros: 200 }, StageLease { owner: Vec::new(), expires_at_micros: 120 }] {
+        let stage = Mutation::Stage { table: table(), def: def(), lease };
+        assert_eq!(decide(&defined(), &submit(vec![stage])).unwrap_err(), Refusal::InvalidMutation { mutation: 0 });
+    }
+}
+
+#[test]
+fn an_identical_define_clears_omitted_stages() {
+    let mut view = defined();
+    view.definitions.get_mut(&table()).unwrap().staged = vec![staged_owner(&["owner"])];
+    let BatchOutcome::Writes { writes, .. } = outcome(&view, &submit(vec![Mutation::Define(def())])) else { panic!("writes") };
+    assert!(matches!(writes.as_slice(), [Write::Define { lineage: Lineage::Evolves { staged, .. }, .. }] if staged.is_empty()));
 }
 
 #[test]
@@ -752,7 +811,7 @@ fn a_define_naming_a_staged_index_waits_for_its_backfill_then_commits_and_clears
     let building = View {
         definitions: [(table(), staged.clone())].into(), building: [identity(&by_owner(&["owner"]))].into(), ..View::default()
     };
-    assert_eq!(decide(&building, &submit(vec![Mutation::Define(added.clone())])).unwrap_err(), Refusal::IndexBuilding { mutation: 0 });
+    assert_eq!(decide(&building, &submit(vec![Mutation::Define(added.clone())])).unwrap_err(), Refusal::IndexBuilding { mutation: 0, coverage: SectionCoverage { held: 2, missing: 1, owners: 1 } });
     let covered = View { definitions: [(table(), staged)].into(), ..View::default() };
     let BatchOutcome::Writes { writes, .. } = outcome(&covered, &submit(vec![Mutation::Define(added.clone()), put(b"a", "ada")])) else { panic!("writes") };
     assert_eq!(writes, vec![
@@ -766,8 +825,10 @@ fn a_staged_index_is_maintained_beside_the_declared_ones_once_per_projection() {
     let mut indexed = def();
     indexed.indexes = vec![by_owner(&["owner"])];
     let defined = Defined { def: indexed, added: BTreeMap::new(), staged: vec![staged_owner(&["owner"]), staged_owner(&["owner", "balance"])] };
-    let maintained: Vec<[u8; 32]> = rtdb_typed::index_projection::maintained_keys(&defined, 3).map(|(.., key)| key.identity).collect();
+    let maintained: Vec<[u8; 32]> = rtdb_typed::index_projection::maintained_keys(&defined, 3, 120).map(|(.., key)| key.identity).collect();
     assert_eq!(maintained, vec![identity(&by_owner(&["owner"])), identity(&by_owner(&["owner", "balance"]))]);
+    let expired: Vec<_> = rtdb_typed::index_projection::maintained_keys(&defined, 3, 200).map(|(.., key)| key.identity).collect();
+    assert_eq!(expired, vec![identity(&by_owner(&["owner"]))]);
 }
 
 fn with_count(backfill: Option<Value>) -> TableDef {
@@ -791,9 +852,8 @@ fn an_evolving_definition_adds_its_columns_at_the_batchs_position_and_keeps_earl
 fn a_redefine_changing_a_backfill_is_refused_and_one_omitting_it_keeps_it() {
     let view = View { definitions: [(table(), Defined { def: with_count(Some(Value::Int64(0))), added: [("count".to_owned(), 2)].into(), staged: Vec::new() })].into(), ..View::default() };
     assert_eq!(decide(&view, &submit(vec![Mutation::Define(with_count(Some(Value::Int64(1))))])).unwrap_err(),
-        Refusal::IncompatibleDefinition { mutation: 0 });
-    let BatchOutcome::Writes { writes, .. } = outcome(&view, &submit(vec![Mutation::Define(with_count(None))])) else { panic!("writes") };
-    assert!(writes.is_empty(), "omitting the backfill keeps it, so the definition is unchanged");
+        Refusal::IncompatibleDefinition { mutation: 0, table: table() });
+    assert!(matches!(decide(&view, &submit(vec![Mutation::Define(with_count(None))])), Ok(Resolution::Validated { .. })));
 }
 
 fn placed_view() -> View {
@@ -805,11 +865,10 @@ fn placed_view() -> View {
 fn a_define_cannot_add_or_drop_a_tables_placement() {
     let placed = TableDef { place_by: Some(rtdb_typed::model::PlaceBy::place()), ..def() };
     assert_eq!(decide(&defined(), &submit(vec![Mutation::Define(placed.clone())])).unwrap_err(),
-        Refusal::IncompatibleDefinition { mutation: 0 }, "an unplaced table cannot be placed later");
+        Refusal::IncompatibleDefinition { mutation: 0, table: table() }, "an unplaced table cannot be placed later");
     assert_eq!(decide(&placed_view(), &submit(vec![Mutation::Define(def())])).unwrap_err(),
-        Refusal::IncompatibleDefinition { mutation: 0 }, "a placed table cannot be unplaced");
-    let BatchOutcome::Writes { writes, .. } = outcome(&placed_view(), &submit(vec![Mutation::Define(placed)])) else { panic!("writes") };
-    assert!(writes.is_empty(), "repeating the placement changes nothing");
+        Refusal::IncompatibleDefinition { mutation: 0, table: table() }, "a placed table cannot be unplaced");
+    assert!(matches!(decide(&placed_view(), &submit(vec![Mutation::Define(placed)])), Ok(Resolution::Validated { .. })));
 }
 
 #[test]
@@ -822,7 +881,7 @@ fn a_fresh_define_may_place_its_table_by_its_keys_place() {
 #[test]
 fn a_column_added_after_a_put_to_its_table_in_the_same_batch_is_refused() {
     let ops = vec![put(b"a", "ada"), Mutation::Define(with_count(Some(Value::Int64(0))))];
-    assert_eq!(decide(&defined(), &submit(ops)).unwrap_err(), Refusal::IncompatibleDefinition { mutation: 1 });
+    assert_eq!(decide(&defined(), &submit(ops)).unwrap_err(), Refusal::IncompatibleDefinition { mutation: 1, table: table() });
 }
 
 #[test]
@@ -830,7 +889,7 @@ fn a_batch_s_definitions_take_effect_at_its_start_so_a_put_then_define_of_one_ta
     let mut noted = def();
     noted.columns.push(ColumnDef { name: "note".to_owned(), ty: ColumnType::Utf8, nullable: true, backfill: None });
     let ops = vec![put(b"a", "ada"), Mutation::Define(noted.clone())];
-    assert_eq!(decide(&defined(), &submit(ops)).unwrap_err(), Refusal::IncompatibleDefinition { mutation: 1 });
+    assert_eq!(decide(&defined(), &submit(ops)).unwrap_err(), Refusal::IncompatibleDefinition { mutation: 1, table: table() });
 
     let ops = vec![Mutation::Define(noted), put(b"a", "ada")];
     let BatchOutcome::Writes { writes, .. } = outcome(&defined(), &submit(ops)) else { panic!("writes") };
@@ -902,7 +961,7 @@ fn a_predecessor_that_cannot_answer_for_a_unit_leaves_the_evidence_unavailable()
         fn answer_conflict(&self, sealed: &[u8], time: Timestamp) -> Result<Option<Version>, Refusal> { self.0.answer_conflict(sealed, time) }
         fn unit_versions(&self) -> Result<&[UnitVersion], Refusal> { self.0.unit_versions() }
         fn has_open_ancestor(&self) -> bool { self.0.has_open_ancestor() }
-        fn covered(&self, table: &TableName, identity: &[u8; 32]) -> Result<bool, Refusal> { self.0.covered(table, identity) }
+        fn coverage(&self, table: &TableName, identity: &[u8; 32]) -> Result<SectionCoverage, Refusal> { self.0.coverage(table, identity) }
         fn row_deadlines(&self, table: &TableName, key: Option<&[u8]>) -> Result<Vec<rtdb_typed::submit::HeldDeadline>, Refusal> {
             self.0.row_deadlines(table, key)
         }

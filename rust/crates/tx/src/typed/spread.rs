@@ -98,7 +98,7 @@ pub fn reach(snapshot: &Snapshot, submit: &Submit) -> Reach {
     }
     let keys = snapshot.lineage_keys();
     let gating = submit.all_ops().any(|op| matches!(op,
-        Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DropTable { .. } | Mutation::Erase(_)));
+        Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::Stage { .. } | Mutation::DropTable { .. } | Mutation::Erase(_)));
     let mut reach = Reach { placed: true, places: BTreeSet::new(), reads: BTreeSet::new(), open: erases || witnessed, gating };
     let place_of = |places: &mut BTreeSet<Place>, table: &TableName, place: &[u8]| {
         places.insert(place_in(keys, &class(table), place));
@@ -131,7 +131,7 @@ pub fn reach(snapshot: &Snapshot, submit: &Submit) -> Reach {
                 written.insert(def.table.clone());
                 reach.places.insert(Place::Home);
             }
-            Mutation::DropTable { table, .. } => {
+            Mutation::Stage { table, .. } | Mutation::DropTable { table, .. } => {
                 written.insert(table.clone());
                 reach.places.insert(Place::Home);
             }

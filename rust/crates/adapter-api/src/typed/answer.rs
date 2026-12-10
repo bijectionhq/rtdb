@@ -145,6 +145,7 @@ fn encode_answer<C, D>(
             footprint: Some(footprint(&page.footprint)),
             served: Some(typed_wire::vector_served_to_wire(served)),
         }),
+        Answer::Described(answer) => Wire::Described(typed_wire::described_to_wire(answer)),
         Answer::Fused { page, served } => Wire::Fused(proto::answer::Fused {
             arrow_ipc: fused_ipc(def, page)?,
             resume: page.resume.as_ref().map(typed_wire::ranked_cursor_to_wire),
@@ -219,6 +220,12 @@ pub fn answer(def: &TableDef, wire: &proto::Answer) -> Result<DecodedAnswer, Sta
         .as_ref()
         .ok_or_else(|| invalid("missing typed answer"))?
     {
+        Wire::Described(described) => {
+            if summary.is_some() || !wire.recorded_answer.is_empty() {
+                return Err(invalid("Describe carries schema and coverage"));
+            }
+            Answer::Described(typed_wire::described(described)?)
+        }
         Wire::Rows(rows) => {
             section_footprint = ordered_footprint(rows, summary)?;
             Answer::Rows {

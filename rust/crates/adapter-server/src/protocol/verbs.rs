@@ -1155,11 +1155,24 @@ pub fn grant_roots(heads: &NodeHeads, request: &proto::GrantRootsRequest) -> Res
     Ok(proto::GrantRootsReply { outcome: Some(outcome) })
 }
 
-/// The adapter's submit envelope and row-deadline limit.
+/// The contracts advertised by the release and negotiated by each Data RPC.
+pub(crate) fn data_features() -> &'static [String] {
+    static FEATURES: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    FEATURES.get_or_init(|| {
+        let manifest: serde_json::Value = serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"), "/../../release/capabilities.json"
+        ))).expect("valid release capabilities");
+        serde_json::from_value(manifest["features"].clone()).expect("release capability names")
+    })
+}
+
+/// The adapter's limits and advertised contracts.
 pub fn capabilities() -> proto::Capabilities {
     proto::Capabilities {
         append_envelope: Some(APPEND_ENVELOPE),
         max_row_deadlines: rtdb_history::row_deadline::MAX_ROW_DEADLINES as u32,
+        revision: option_env!("RTDB_REVISION").unwrap_or_default().into(),
+        features: data_features().to_vec(),
     }
 }
 

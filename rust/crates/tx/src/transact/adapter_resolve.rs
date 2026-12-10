@@ -25,7 +25,7 @@ use super::frame::GrantedTime;
 use rtdb_typed::submit::{self as adapter, ChangeError, Evidence, Head, HeldDeadline, Predecessor, Refusal, RetainedReceipt, TableChanges, UnitVersion, VersionAt};
 use {
     crate::typed::cells,
-    rtdb_typed::{filter::Predicate, seek::{self as index, Index, PlaceSeeks}, model::{self as typed, Defined, TableDef, TableName}},
+    rtdb_typed::{filter::Predicate, seek::{self as index, Index, PlaceSeeks}, model::{self as typed, Defined, SectionCoverage, TableDef, TableName}},
 };
 use crate::erased_units;
 use rtdb_index::{footprint::{Effect as Matched, Use}, section::{SectionKey, SignedEntry}, witness::WitnessEvidence};
@@ -207,9 +207,8 @@ struct ViewPredecessor {
     unit_versions: Vec<UnitVersion>,
     /// Each unit read, with whether an erase at or before the head closed it.
     erased: BTreeMap<Vec<u8>, bool>,
-    /// Each staged index of a table the submission defines, by projection, with whether every segment at the head
-    /// carries its section.
-    covered: BTreeMap<(TableName, [u8; 32]), bool>,
+    /// Coverage at the decision basis for each new projection a define names.
+    coverage: BTreeMap<(TableName, [u8; 32]), SectionCoverage>,
     /// The row deadlines armed at the head on each row a branch may remove (by key) and each table it may drop (no
     /// key): the deadlines a removal cancels.
     deadlines: BTreeMap<(TableName, Option<Vec<u8>>), Vec<HeldDeadline>>,
@@ -234,7 +233,7 @@ impl ViewPredecessor {
             head, key, publication_manifest: request.publication_manifest, receipt,
             definitions: BTreeMap::new(), label_columns: BTreeMap::new(), rows: BTreeMap::new(), sought: BTreeMap::new(),
             changes: BTreeMap::new(), witnesses: BTreeMap::new(), answers: BTreeMap::new(), unit_versions: Vec::new(), erased: BTreeMap::new(),
-            covered: BTreeMap::new(), deadlines: BTreeMap::new(),
+            coverage: BTreeMap::new(), deadlines: BTreeMap::new(),
             has_open_ancestor: !view.meta().ancestors().is_empty() && !request.closed_ancestors,
         };
         if predecessor.receipt.is_some() {
@@ -245,7 +244,7 @@ impl ViewPredecessor {
             let visibility = view.meta().visibility(&table.table_ref())?;
             Some((table.clone(), visibility.column.clone()))
         }).collect();
-        predecessor.covered = covered(view, &predecessor.definitions, submit)?;
+        predecessor.coverage = definition_coverage(view, &predecessor.definitions, submit)?;
         let mut ids: BTreeSet<(TableName, Vec<u8>)> = submit.rows();
         for guard in submit.all_guards() {
             if let adapter::Guard::Answer { sealed } = guard {
@@ -413,8 +412,8 @@ impl Predecessor for ViewPredecessor {
 
     fn has_open_ancestor(&self) -> bool { self.has_open_ancestor }
 
-    fn covered(&self, table: &TableName, identity: &[u8; 32]) -> std::result::Result<bool, Refusal> {
-        self.covered.get(&(table.clone(), *identity)).copied().ok_or(Refusal::EvidenceUnavailable)
+    fn coverage(&self, table: &TableName, identity: &[u8; 32]) -> std::result::Result<SectionCoverage, Refusal> {
+        self.coverage.get(&(table.clone(), *identity)).copied().ok_or(Refusal::EvidenceUnavailable)
     }
 
     fn row_deadlines(&self, table: &TableName, key: Option<&[u8]>) -> std::result::Result<Vec<HeldDeadline>, Refusal> {
@@ -672,7 +671,7 @@ fn witness_part_at(
     let summary = (use_as == Use::Live).then(|| witness.footprint().summary_section()).flatten();
     let mut summary_slices = Vec::new();
     let expiry = if let Some(section) = summary {
-        if !data_empty && let Some(target) = rtdb_typed::index_projection::index_targets(defined, generation).find(|target| target.key == *section) {
+        if !data_empty && let Some(target) = rtdb_typed::index_projection::index_targets(defined, generation, at.system_time.0).find(|target| target.key == *section) {
             let time = witness.footprint().total_time();
             let live_at = time.map_or(at.system_time, |time| time.frame.live_at);
             let moving = time.is_some_and(|time| time.frame.moving_valid_time);
@@ -964,26 +963,25 @@ pub(super) fn cancelled_deadlines(
     Ok(cancelled)
 }
 
-/// Whether the signed sections of every owner carry the section of each index a table the submission defines stages,
-/// under the table's generation at the view's cut, unflushed segments included ([`ReadKey::Coverage`], SHARD-v2
-/// ix-guard): a placed table's is the conjunction of every owner's at the one basis the decision reads, where an owner
-/// that cannot answer refuses the read rather than dropping out of it. A request not yet read is a miss, so that one
-/// round asks for every index's coverage.
-fn covered(
+/// Reads coverage at the decision basis for the new projections of either definition arm.
+fn definition_coverage(
     view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, submit: &adapter::Submit,
-) -> Result<BTreeMap<(TableName, [u8; 32]), bool>> {
+) -> Result<BTreeMap<(TableName, [u8; 32]), SectionCoverage>> {
     let time = view.cut.system_time;
-    let reads = submit.defined_tables().into_iter().filter_map(|table| definitions.get(&table).map(|defined| (table, defined)))
-        .flat_map(|(table, defined)| {
-            let generation = view.meta().definition_at(&table.table_ref(), time).map_or(0, |definition| definition.generation);
-            defined.staged.iter().filter_map(move |stage| {
-                let projection = rtdb_typed::index_projection::projection(&defined.def, &stage.index, &stage.added_columns)?;
-                Some((table.clone(), projection.identity(), generation))
-            }).collect::<Vec<_>>()
-        }).collect::<Vec<_>>();
-    let answers = all_read(reads.into_iter().map(|(table, identity, generation)| {
+    let mut keys = BTreeSet::new();
+    for target in submit.definitions() {
+        let table = &target.table;
+        let Some(defined) = definitions.get(table) else { continue };
+        let Ok(next) = target.evolution(&defined.def) else { continue };
+        let generation = view.meta().definition_at(&table.table_ref(), time).map_or(0, |definition| definition.generation);
+        keys.extend(rtdb_typed::index_projection::unmaintained(&next, &defined.def)
+            .map(|(_, identity)| (table, identity, generation)));
+    }
+    let answers = all_read(keys.into_iter().map(|(table, identity, generation)| {
         let coverage = view.reads.coverage(&table.table_ref(), identity, generation)?;
-        Ok(((table, identity), coverage.complete()))
+        Ok(((table.clone(), identity), SectionCoverage {
+            held: coverage.held, missing: coverage.missing, owners: coverage.owners,
+        }))
     }))?;
     Ok(answers.into_iter().collect())
 }
@@ -1306,7 +1304,7 @@ pub(super) fn resolution_ops(view: &View<'_>, units: &BTreeSet<[u8; 32]>, at: Ti
         let logical_place = rtdb_value::place::split_key(&key).map(|(place, _)| place);
         if expired {
             let place = logical_place.ok_or_else(invalid_record)?;
-            for projection in rtdb_typed::index_projection::expiry_fold_projections(&definitions[&table]) {
+            for projection in rtdb_typed::index_projection::expiry_fold_projections(&definitions[&table], at.0) {
                 *folded.entry((table.clone(), place.to_vec(), projection)).or_insert(0) += 1;
             }
         }
@@ -1418,13 +1416,6 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
             let digests = closed.iter().map(|unit| rtdb_value::unit_digest::UnitDigest::of(unit).0).collect();
             decided.effects.extend(super::decide::router::erase_models(view, &digests, Version(position))?);
             (Outcome::Then, decided)
-        }
-        // A stage commits its table's definition alone, and the request is refused around it.
-        BatchOutcome::Staged { writes, .. } => {
-            let mut then = Candidate::new(view, cut, None)?;
-            then.execute_adapter(&lower(writes, &BTreeSet::new(), position, cut.system_time, &placed)?, &request.key)?;
-            then.check_constraints(visibility)?;
-            (Outcome::Refused { error: index_building() }, then.into_decided())
         }
         BatchOutcome::Refused(_) => (Outcome::Refused { error: clock_refused() }, Decided::default()),
     };
@@ -1688,7 +1679,7 @@ pub(super) fn check_record(tx: &ResolvedTransact, head: Cut) -> Result<()> {
             for (ordinal, op) in ops.iter().enumerate() {
                 if let adapter::Mutation::Add(spec) = op {
                     let add = adds.next().ok_or_else(invalid_record)?;
-                    let refuses = spec.overflow == adapter::Overflow::Refuse;
+                    let refuses = spec.overflow == rtdb_index::total::Overflow::Refuse;
                     if add.mutation_ordinal as usize != ordinal
                         || !(spec.delta.min(0)..=spec.delta.max(0)).contains(&add.effective_delta)
                         || refuses && add.effective_delta != spec.delta
@@ -1791,34 +1782,7 @@ pub(super) fn check_record(tx: &ResolvedTransact, head: Cut) -> Result<()> {
                 return Err(invalid_record());
             }
         }
-        // A stage writes its table's registry row alone: its definition, evolved with its staged set.
-        BatchOutcome::Staged { writes, mutation, branch } => {
-            let registry = cells::definitions();
-            if let Some(branch) = branch {
-                let stage_matches_branch = submit.alternative.is_some() && submit.selected_ops(*branch)
-                    .and_then(|ops| ops.get(*mutation))
-                    .is_some_and(|op| match (op, writes.as_slice()) {
-                        (adapter::Mutation::Define(request) | adapter::Mutation::DefineGoverned { def: request, .. },
-                            [adapter::Write::Define { def, .. }]) => request.table == def.table,
-                        _ => false,
-                    });
-                if !stage_matches_branch { return Err(invalid_record()); }
-            }
-            let staged = writes.iter().filter_map(|write| match write {
-                adapter::Write::Define { def, .. } => Some(entity_id(&cells::definition_id(&def.table))),
-                _ => None,
-            }).collect::<BTreeSet<_>>();
-            let effected = tx.effects.iter().filter(|effect| !effect.is_tally()).map(|effect| match effect {
-                Effect::Put { table, cells, .. } if *table == registry => match cells.get("_id") {
-                    Some(Value::Binary(key)) => Ok(entity_id(key)),
-                    _ => Err(invalid_record()),
-                },
-                _ => Err(invalid_record()),
-            }).collect::<Result<BTreeSet<_>>>()?;
-            if !matches!(&receipt.outcome, Outcome::Refused { error } if error.is(&crate::errors::INDEX_BUILDING.kind)) || staged != effected {
-                return Err(invalid_record());
-            }
-        }
+
     }
     Ok(())
 }

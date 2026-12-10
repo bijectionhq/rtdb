@@ -9,6 +9,7 @@ use prost::Message;
 use rtdb_value::{coord::{DatabaseId, LogCut, LogId, Version as LogVersion}, id::Iid};
 
 use {
+    rtdb_typed::model::{SectionCoverage, StageLease},
     rtdb_typed::submit::{Evidence, Head, Refusal, SubmitSite, WindowSide},
     crate::family::{self, array, cut, cut_of, entity_id, entity_id_of, fields, fields_of, iid_of, index, interval, interval_of, placement, placement_of, proto, required, table_of, table_ref, timestamp_of, typed::{add_result, add_result_of, branch, branch_of, cancelled_deadline, cancelled_deadline_of, row_deadline, row_deadline_cancelled, row_deadline_cancelled_of, row_deadline_of}},
 };
@@ -213,7 +214,8 @@ fn evidence_of(evidence: proto::AdapterEvidence, head: Head) -> Result<Evidence>
 }
 
 fn adapter_refusal(refusal: &Refusal) -> Result<proto::AdapterRefusal> {
-    use proto::adapter_refusal::{GuardVersion, Kind};
+    use family::typed::table;
+    use proto::adapter_refusal::{GuardVersion, IncompatibleDefinition, IndexBuilding, Kind, StageHeld};
     let guard_version = |guard: usize, version: LogVersion| GuardVersion { guard: Some(guard as u64), version: Some(version.0) };
     let (site, cause) = refusal.site_and_cause();
     let kind = match *cause {
@@ -230,12 +232,19 @@ fn adapter_refusal(refusal: &Refusal) -> Result<proto::AdapterRefusal> {
         Refusal::CounterBound { mutation } => Kind::CounterBound(mutation as u64),
         Refusal::CounterType { mutation } => Kind::CounterType(mutation as u64),
         Refusal::Expired { mutation } => Kind::Expired(mutation as u64),
-        Refusal::IndexBuilding { mutation } => Kind::IndexBuilding(mutation as u64),
+        Refusal::IndexBuilding { mutation, coverage } => Kind::IndexBuilding(IndexBuilding {
+            mutation: Some(mutation as u64), held: Some(coverage.held), missing: Some(coverage.missing), owners: Some(coverage.owners),
+        }),
+        Refusal::StageHeld { mutation, ref owner } => Kind::StageHeld(StageHeld {
+            mutation: Some(mutation as u64), owner: Some(owner.clone()),
+        }),
         Refusal::RowDeadline { mutation } => Kind::RowDeadline(mutation as u64),
         Refusal::RowAbsent { mutation } => Kind::RowAbsent(mutation as u64),
-        Refusal::UnknownTable => Kind::UnknownTable(proto::Empty {}),
+        Refusal::UnknownTable { table: ref name } => Kind::UnknownTable(table(name)),
         Refusal::InvalidMutation { mutation } => Kind::InvalidMutation(mutation as u64),
-        Refusal::IncompatibleDefinition { mutation } => Kind::IncompatibleDefinition(mutation as u64),
+        Refusal::IncompatibleDefinition { mutation, table: ref name } => Kind::IncompatibleDefinition(IncompatibleDefinition {
+            mutation: Some(mutation as u64), table: Some(table(name)),
+        }),
         Refusal::RetryUnverifiable { position } => Kind::RetryUnverifiable(position.0),
         Refusal::KeyConflict => Kind::KeyConflict(proto::Empty {}),
         Refusal::KeyExpired => Kind::KeyExpired(proto::Empty {}),
@@ -256,6 +265,7 @@ fn adapter_refusal(refusal: &Refusal) -> Result<proto::AdapterRefusal> {
 }
 
 fn adapter_refusal_of(refusal: proto::AdapterRefusal) -> Result<Refusal> {
+    use family::typed::table_name_of;
     use proto::adapter_refusal::Kind;
     let guard = |version: proto::adapter_refusal::GuardVersion| -> Result<(usize, LogVersion)> {
         Ok((index(required(version.guard, "a refused guard")?, "refused guard")?, LogVersion(required(version.version, "a refused guard's version")?)))
@@ -278,12 +288,29 @@ fn adapter_refusal_of(refusal: proto::AdapterRefusal) -> Result<Refusal> {
         Kind::CounterBound(mutation) => Refusal::CounterBound { mutation: index(mutation, "refused mutation")? },
         Kind::CounterType(mutation) => Refusal::CounterType { mutation: index(mutation, "refused mutation")? },
         Kind::Expired(mutation) => Refusal::Expired { mutation: index(mutation, "refused mutation")? },
-        Kind::IndexBuilding(mutation) => Refusal::IndexBuilding { mutation: index(mutation, "refused mutation")? },
+        Kind::IndexBuilding(building) => Refusal::IndexBuilding {
+            mutation: index(required(building.mutation, "a building index's mutation")?, "refused mutation")?,
+            coverage: SectionCoverage {
+                held: required(building.held, "held sections")?,
+                missing: required(building.missing, "missing sections")?,
+                owners: required(building.owners, "section owners")?,
+            },
+        },
+        Kind::StageHeld(held) => {
+            let owner = required(held.owner, "a held stage's owner")?;
+            if owner.len() > StageLease::MAX_OWNER_BYTES {
+                return Err(family::invalid("A held stage's owner exceeds the lease owner limit"));
+            }
+            Refusal::StageHeld { mutation: index(required(held.mutation, "a held stage's mutation")?, "refused mutation")?, owner }
+        }
         Kind::RowDeadline(mutation) => Refusal::RowDeadline { mutation: index(mutation, "refused mutation")? },
         Kind::RowAbsent(mutation) => Refusal::RowAbsent { mutation: index(mutation, "refused mutation")? },
-        Kind::UnknownTable(_) => Refusal::UnknownTable,
+        Kind::UnknownTable(table) => Refusal::UnknownTable { table: table_name_of(Some(table))? },
         Kind::InvalidMutation(mutation) => Refusal::InvalidMutation { mutation: index(mutation, "refused mutation")? },
-        Kind::IncompatibleDefinition(mutation) => Refusal::IncompatibleDefinition { mutation: index(mutation, "refused mutation")? },
+        Kind::IncompatibleDefinition(incompatible) => Refusal::IncompatibleDefinition {
+            mutation: index(required(incompatible.mutation, "an incompatible definition's mutation")?, "refused mutation")?,
+            table: table_name_of(incompatible.table)?,
+        },
         Kind::RetryUnverifiable(position) => Refusal::RetryUnverifiable { position: LogVersion(position) },
         Kind::KeyConflict(_) => Refusal::KeyConflict,
         Kind::KeyExpired(_) => Refusal::KeyExpired,
@@ -545,7 +572,14 @@ mod tests {
             Evidence::Refused(Refusal::Erased { mutation: 2, unit: b"subject".to_vec() }),
             Evidence::Refused(Refusal::Expired { mutation: 2 }),
             Evidence::Refused(Refusal::RowAbsent { mutation: 3 }),
-            Evidence::Refused(Refusal::IndexBuilding { mutation: 1 }.at(SubmitSite::Alternative)),
+            Evidence::Refused(Refusal::IndexBuilding {
+                mutation: 1, coverage: SectionCoverage { held: 2, missing: 1, owners: 2 },
+            }.at(SubmitSite::Alternative)),
+            Evidence::Refused(Refusal::StageHeld { mutation: 1, owner: b"owner".to_vec() }),
+            Evidence::Refused(Refusal::UnknownTable { table: rtdb_typed::model::TableName::new("app", "t").unwrap() }),
+            Evidence::Refused(Refusal::IncompatibleDefinition {
+                mutation: 2, table: rtdb_typed::model::TableName::new("app", "t").unwrap(),
+            }),
         ] {
             let stored = Receipt { adapter: Some(adapter), ..record(Vec::new(), Metadata::default()).receipt };
             assert_eq!(receipt_of(Some(receipt(&stored).unwrap())).unwrap(), stored);

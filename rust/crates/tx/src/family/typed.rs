@@ -15,7 +15,7 @@ use rtdb_value::{error::Result, timestamp::Timestamp};
 use super::{array, invalid, narrow, proto, required, table_of, table_ref, unboxed};
 use rtdb_typed::submit::{AddResult, Alternative, AssertionGroup, BoundedAdd, BoundedAddGroup, Branch, Condition, DeleteValidTime, EraseUnits, Guard, HistoryWindow, Hold, HoldAt, Instant, Key, Lineage, Mutation, PutRow, RowDeadlineAddress, RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited, Submit, Term, VersionAt, Write};
 use rtdb_index::total::Overflow;
-use rtdb_typed::{filter::{Column, Compare, Filter, Keyset, KeysetSide, OrderKey, Predicate, ValidSelect}, model::{ColumnDef, ColumnType, F32, F64, FieldType, IndexDef, IndexKind, Row, StagedIndex, TableDef, TableName, ValidTime, Value}};
+use rtdb_typed::{filter::{Column, Compare, Filter, Keyset, KeysetSide, OrderKey, Predicate, ValidSelect}, model::{ColumnDef, ColumnType, F32, F64, FieldType, IndexDef, IndexKind, Row, StageLease, StagedIndex, TableDef, TableName, ValidTime, Value}};
 
 pub(crate) fn table(table: &TableName) -> proto::TypedTable {
     proto::TypedTable { schema: Some(table.schema.clone()), name: Some(table.name.clone()) }
@@ -189,7 +189,6 @@ fn index_def(index: &IndexDef) -> proto::TypedIndexDef {
             IndexKind::Vector { recall, .. } => recall.map(|target| target.0),
             _ => None,
         },
-        staged_columns: Vec::new(),
         vector_model: match &index.kind {
             IndexKind::Vector { model, .. } => model.clone(),
             _ => None,
@@ -203,7 +202,6 @@ fn index_def(index: &IndexDef) -> proto::TypedIndexDef {
 
 fn index_def_of(index: proto::TypedIndexDef) -> Result<IndexDef> {
     use proto::typed_index_def::Kind;
-    if !index.staged_columns.is_empty() { return Err(invalid("staged columns require a staged index")); }
     let kind = required(index.kind, "an index's kind")?;
     if !matches!(&kind, Kind::Text(_)) && !index.text_filter_fields.is_empty() {
         return Err(invalid("text filter fields require a text index"));
@@ -615,11 +613,28 @@ fn row_deadline_edit_of(edit: proto::RowDeadlineEdit) -> Result<RowDeadlineEdit>
     })
 }
 
+fn stage_lease(owner: &[u8], expires_at_micros: i64) -> proto::TypedStageLease {
+    proto::TypedStageLease { owner: Some(owner.to_vec()), expires_at_micros: Some(expires_at_micros) }
+}
+
+fn stage_lease_of(lease: Option<proto::TypedStageLease>) -> Result<StageLease> {
+    let lease = required(lease, "a stage lease")?;
+    let owner = required(lease.owner, "a stage owner")?;
+    if owner.len() > StageLease::MAX_OWNER_BYTES {
+        return Err(invalid("A stage owner exceeds the lease owner limit"));
+    }
+    Ok(StageLease { owner, expires_at_micros: required(lease.expires_at_micros, "a stage lease's expiry")? })
+}
+
 fn mutation(mutation: &Mutation) -> proto::Mutation {
     use proto::mutation::{Delete, DropTable, Kind, Put, Retract};
     let kind = match mutation {
         Mutation::Define(def) => Kind::Define(table_def(def, None)),
         Mutation::DefineGoverned { def, visibility } => Kind::Define(table_def(def, Some(visibility))),
+        Mutation::Stage { table: name, def, lease } => Kind::Stage(proto::mutation::Stage {
+            table: Some(table(name)), def: Some(table_def(def, None)),
+            lease: Some(stage_lease(&lease.owner, lease.expires_at_micros)),
+        }),
         Mutation::DropTable { table: dropped, permit } => Kind::DropTable(DropTable {
             table: Some(table(dropped)), permit: Some(permit.to_vec()),
         }),
@@ -664,6 +679,18 @@ fn mutation_of(mutation: proto::Mutation) -> Result<Mutation> {
                 Some(visibility) => Mutation::DefineGoverned { def, visibility },
                 None => Mutation::Define(def),
             }
+        }
+        Kind::Stage(stage) => {
+            let table = table_name_of(stage.table)?;
+            let definition = required(stage.def, "a stage's target definition")?;
+            if definition.visibility_column.is_some() {
+                return Err(invalid("A stage retains the table's visibility"));
+            }
+            let def = table_def_of(Some(definition))?;
+            if def.table != table {
+                return Err(invalid("A stage must project its named table"));
+            }
+            Mutation::Stage { table, def, lease: stage_lease_of(stage.lease)? }
         }
         Kind::DropTable(drop) => Mutation::DropTable {
             table: table_name_of(drop.table)?, permit: array(required(drop.permit, "a drop's permit")?, "drop permit")?,
@@ -927,16 +954,18 @@ pub(crate) fn row_of(row: Option<proto::TypedRow>) -> Result<Row> {
 }
 
 fn lineage(lineage: &Lineage) -> proto::Lineage {
-    use proto::lineage::{Added, Evolves, Kind};
+    use proto::lineage::{Added, Evolves, Kind, evolves};
     proto::Lineage {
         kind: Some(match lineage {
             Lineage::Fresh => Kind::Fresh(proto::Empty {}),
             Lineage::Evolves { added, adds, staged } => Kind::Evolves(Evolves {
                 added: added.iter().map(|(column, position)| Added { column: Some(column.clone()), position: Some(*position) }).collect(),
                 adds: adds.iter().cloned().collect(),
-                staged: staged.iter().map(|stage| proto::TypedIndexDef {
-                    staged_columns: stage.added_columns.iter().map(column_def).collect(),
-                    ..index_def(&stage.index)
+                staged: staged.iter().map(|stage| evolves::StagedIndex {
+                    index: Some(index_def(&stage.index)),
+                    added_columns: stage.added_columns.iter().map(column_def).collect(),
+                    target_expires: Some(stage.target_expires),
+                    lease: Some(stage_lease(&stage.owner, stage.expires_at_micros)),
                 }).collect(),
             }),
         }),
@@ -960,10 +989,14 @@ fn lineage_of(lineage: Option<proto::Lineage>) -> Result<Lineage> {
             if adds.len() != count {
                 return Err(invalid("A tx outcome record names one column a define adds twice"));
             }
-            let staged = evolves.staged.into_iter().map(|mut stage| {
-                let added_columns = std::mem::take(&mut stage.staged_columns)
-                    .into_iter().map(column_def_of).collect::<Result<_>>()?;
-                Ok(StagedIndex { index: index_def_of(stage)?, added_columns })
+            let staged = evolves.staged.into_iter().map(|stage| {
+                let StageLease { owner, expires_at_micros } = stage_lease_of(stage.lease)?;
+                Ok(StagedIndex {
+                    index: index_def_of(required(stage.index, "a staged index's declaration")?)?,
+                    added_columns: stage.added_columns.into_iter().map(column_def_of).collect::<Result<_>>()?,
+                    target_expires: required(stage.target_expires, "a staged index's target expiry mode")?,
+                    owner, expires_at_micros,
+                })
             }).collect::<Result<Vec<_>>>()?;
             if staged.iter().enumerate().any(|(at, stage)| staged[..at].iter().any(|earlier| earlier.index.name == stage.index.name)) {
                 return Err(invalid("A tx outcome record stages one index twice"));
@@ -1203,6 +1236,19 @@ mod tests {
             assert_eq!(received, sent);
             assert_eq!(submit(&received).encode_to_vec(), bytes, "a submission has one encoding");
         }
+    }
+
+    #[test]
+    fn a_stage_mutation_round_trips_its_target_and_lease() {
+        let Mutation::DefineGoverned { def, .. } = submit_value().ops.remove(0) else { panic!("definition") };
+        let sent = Mutation::Stage {
+            table: def.table.clone(), def,
+            lease: StageLease { owner: b"index-builder".to_vec(), expires_at_micros: 300 },
+        };
+        let bytes = mutation(&sent).encode_to_vec();
+        let decoded = mutation_of(proto::Mutation::decode(bytes.as_slice()).unwrap()).unwrap();
+        assert_eq!(decoded, sent);
+        assert_eq!(mutation(&decoded).encode_to_vec(), bytes);
     }
 
     #[test]

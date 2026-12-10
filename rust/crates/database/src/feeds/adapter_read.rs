@@ -14,10 +14,10 @@ use crate::{
 };
 use rtdb_format::{event::{StoredEvent, StoredOperation}, log_record::shard::ShardId};
 use rtdb_tx::typed::{cells, derive::{RoutedDerivation, TypedDerivation}};
-use rtdb_fold_persisted::index::derive::version_of;
+use rtdb_fold_persisted::index::{SectionCoverage as PersistedCoverage, derive::version_of, section_coverage};
 use rtdb_index::{projection::VersionId, ranked_sections::RankedSectionsAtPlace, router::CommittedRouter, section::{ScanDirection, SectionKey}};
 use rtdb_typed::{
-    model::{Defined, TableName, held_table},
+    model::{Defined, SectionCoverage, TableName, held_table},
     query::{Query, Shape},
     read::{self, AdapterOrigin, AdapterRow, KeyIndex, LocalRankedSections, OwnerSectionSource, RankedSectionViews, SectionSource, QueryWork, TypedAnswer, unknown_table},
     seek::Index,
@@ -120,7 +120,7 @@ pub(crate) async fn read_typed_at(
     let mut cut = cut;
     let mut source = DurableSections {
         head, storage, cut, scope, range: captured, units: None,
-        derivation: TypedDerivation { definitions: definitions.clone() },
+        derivation: TypedDerivation { cut_time: cut.system_time, definitions: definitions.clone() },
         shard_read, ranked: None, ranked_pins: Vec::new(), placed: None,
     };
     // The rows and index entries of a table placed across owners lie at its owners' places, so a read of it that spans
@@ -212,6 +212,7 @@ impl DurableSections<'_> {
         let cut = reads.pin_cut(&owners, self.cut.basis.version()).await?;
         let source = ShardSections::new(Arc::clone(self.storage.engine_files()), Arc::clone(budget.0.reservation().budget()));
         self.cut.system_time = cut.time(&source).await?;
+        self.derivation.cut_time = self.cut.system_time;
         let mut heads = BTreeMap::new();
         for part in cut.parts() {
             let head = CapturedHead::from(part.head().clone());
@@ -314,6 +315,16 @@ fn at_owner(head: &CapturedHead, cut: Cut) -> Cut {
     Cut { basis: Basis::new(head.cut().basis.database_id(), cut.basis.position()), system_time: cut.system_time }
 }
 
+async fn owner_coverage(head: &CapturedHead, key: &SectionKey, position: u64) -> Result<PersistedCoverage> {
+    let head = head.fold();
+    let missing = head.unresident([&key.table]);
+    if missing.is_empty() {
+        return Ok(section_coverage(head.snapshot(), key, position));
+    }
+    let resident = head.make_resident(&missing).await?;
+    Ok(section_coverage(resident.snapshot(), key, position))
+}
+
 impl OwnerSectionSource for DurableSections<'_> {
     type Budget = ReadBudget;
     type Sections = IndexSections;
@@ -367,6 +378,22 @@ impl SectionSource for DurableSections<'_> {
     }
 
     fn generation(&self, table: &TableRef) -> u64 { self.range.generation(table) }
+
+    async fn coverage(&self, key: &SectionKey) -> Result<SectionCoverage> {
+        let position = self.cut.basis.position();
+        let coverage = if self.placed_read(&key.table) {
+            let placed = self.placed.as_ref().ok_or_else(missing_rank_owner)?;
+            let mut owners = placed.heads.values();
+            let mut coverage = owner_coverage(owners.next().ok_or_else(missing_rank_owner)?, key, position).await?;
+            for head in owners {
+                coverage = coverage.and(owner_coverage(head, key, position).await?);
+            }
+            coverage
+        } else {
+            owner_coverage(self.head, key, position).await?
+        };
+        Ok(SectionCoverage { held: coverage.held, missing: coverage.missing, owners: coverage.owners })
+    }
 
     fn applied_version(&self) -> Option<rtdb_value::coord::Version> { Some(self.head.cut().basis.version()) }
 
@@ -481,7 +508,10 @@ impl SectionSource for DurableSections<'_> {
         } else {
             let definitions = self.derivation.definitions.iter().filter(|(name, _)| name.table_ref() == key.table)
                 .map(|(name, def)| (name.clone(), def.clone())).collect();
-            let derivation = RoutedDerivation { base: TypedDerivation { definitions }, routers: routers.to_vec() };
+            let derivation = RoutedDerivation {
+                base: TypedDerivation { cut_time: self.cut.system_time, definitions },
+                routers: routers.to_vec(),
+            };
             self.range.index_sections(key, range, &derivation, budget).await
         }
     }

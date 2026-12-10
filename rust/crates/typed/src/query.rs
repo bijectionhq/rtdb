@@ -74,6 +74,7 @@ pub enum Shape {
     Spatial { index: String, area: SpatialArea, project: Projection, limit: u32, after: Option<RankedCursor> },
     Total { index: String, group: Vec<Value>, frame: Option<TotalFrame> },
     Fuse { text: TextProbe, vector: VectorProbe, project: Projection, limit: u32, after: Option<RankedCursor> },
+    Describe,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -137,6 +138,7 @@ pub enum Answer<R, C = SectionCursor, D = rtdb_index::witness::DerivedFootprint<
     Ranked(RankedPage<R, D>),
     Nearest { page: RankedPage<R, D>, served: VectorServed },
     Fused { page: RankedPage<FusedHit<R>, D>, served: VectorServed },
+    Described(crate::read::Described),
 }
 
 /// The row limit a zero or oversized request selects.
@@ -148,6 +150,8 @@ pub fn effective_limit(limit: u32) -> usize {
 }
 
 impl Query {
+    pub fn is_describe(&self) -> bool { matches!(self.shape, Shape::Describe) }
+
     /// Checks the query against its table's definition.
     pub fn check(&self, def: &TableDef) -> Result<(), String> {
         self.predicate.check_read(def)?;
@@ -168,6 +172,9 @@ impl Query {
             None => Err(format!("Table {} has no index {name}", def.table)),
         };
         match &self.shape {
+            Shape::Describe if self.predicate.every_place() && self.predicate.filter.is_none()
+                && self.predicate.valid == ValidSelect::All && self.staged.is_empty() && self.section_after.is_none() => Ok(()),
+            Shape::Describe => Err("Describe selects only a table".into()),
             Shape::Rows { project: projection, order, after, .. } => {
                 project(projection)?;
                 check_order(order, def)?;

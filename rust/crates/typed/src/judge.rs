@@ -6,7 +6,7 @@ use {rtdb_value::hash::Digest, rtdb_value::coord::Version};
 use rtdb_value::{labels::DecisionVisibility, timestamp::Timestamp};
 use crate::submit::{erasure_id, AddResult, BoundedAdd, Branch, ChangeError, Condition, Guard, Head, Instant, Key, Lineage, Mutation, Predecessor, PutRow, Recorded, Refusal, RetainedReceipt, RowDeadlineAddress, RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited, Submit, SubmitSite, TableChanges, Term, VersionAt, Write, DeleteValidTime, ExpiryEntry, SWEEP_PRINCIPAL};
 use rtdb_index::total::Overflow;
-use crate::{erase::held_image, filter::Predicate, model::{expiry_live_at, held_table, hold_unit, ColumnType, Defined, Row, StagedIndex, TableDef, TableName, ValidTime, Value}};
+use crate::{erase::held_image, filter::Predicate, model::{expiry_live_at, held_table, hold_unit, ColumnType, Defined, Row, StageLease, StagedIndex, TableDef, TableName, ValidTime, Value}};
 use rtdb_value::place::row_key;
 use sha2::{Digest as _, Sha256};
 
@@ -26,9 +26,6 @@ pub enum BatchOutcome {
         erasures: Vec<[u8; 16]>,
     },
     Refused(Refusal),
-    /// The batch commits only `writes`, the stage of the indexes operation `mutation`'s define adds or changes, and is
-    /// answered `IndexBuilding` (wave 46 I5): none of its own writes is applied.
-    Staged { writes: Vec<Write>, mutation: usize, branch: Option<Branch> },
 }
 
 #[must_use]
@@ -173,7 +170,7 @@ impl<'v, V: Predecessor> AtCommit<'v, V> {
 /// guard's basis conflicts with it at the head.
 fn guard_conflict<V: Predecessor>(view: &AtCommit<'_, V>, head: Head, guard: &Guard, index: usize) -> Result<Option<Version>, Refusal> {
     if let Some(predicate) = guard.predicate() {
-        let def = &view.definition(&predicate.table)?.ok_or(Refusal::UnknownTable)?.def;
+        let def = &view.definition(&predicate.table)?.ok_or_else(|| Refusal::UnknownTable { table: predicate.table.clone() })?.def;
         predicate.check(def).map_err(|_| Refusal::InvalidMutation { mutation: index })?;
     }
     match guard {
@@ -280,7 +277,7 @@ fn conditional_adds<V: Predecessor>(view: &AtCommit<'_, V>, adds: &[BoundedAdd])
     let mut writes = Vec::with_capacity(adds.len());
     let mut rows: BTreeMap<_, Row> = BTreeMap::new();
     for (mutation, add) in adds.iter().enumerate() {
-        let def = &view.definition(&add.table)?.ok_or(Refusal::UnknownTable)?.def;
+        let def = &view.definition(&add.table)?.ok_or_else(|| Refusal::UnknownTable { table: add.table.clone() })?.def;
         checked_add(def, add, mutation)?;
         let key = row_key(&add.place, &add.id);
         let live = view.row(&add.table, &key)?;
@@ -429,7 +426,7 @@ impl BatchIdentity<'_> {
 /// writes.
 struct Overlay<'v, V> {
     view: &'v AtCommit<'v, V>,
-    defs: BTreeMap<TableName, Option<(TableDef, Lineage)>>,
+    defs: BTreeMap<TableName, Option<TableDef>>,
     visibility: BTreeMap<TableName, String>,
     /// Tables this batch dropped or defined anew, which start empty.
     fresh: BTreeSet<TableName>,
@@ -439,21 +436,16 @@ struct Overlay<'v, V> {
 }
 
 impl<'v, V: Predecessor> Overlay<'v, V> {
-    /// The table's definition and lineage: a table the predecessor defines evolves from its stored definition.
-    fn lineage(&self, table: &TableName) -> Result<Option<(TableDef, Lineage)>, Refusal> {
+    fn definition(&self, table: &TableName) -> Result<Option<TableDef>, Refusal> {
         match self.defs.get(table) {
             Some(def) => Ok(def.clone()),
-            None => Ok(self.view.definition(table)?.map(|defined| {
-                (defined.def.clone(), Lineage::Evolves { added: defined.added.clone(), adds: BTreeSet::new(), staged: defined.staged.clone() })
-            })),
+            None => Ok(self.view.definition(table)?.map(|defined| defined.def.clone())),
         }
     }
 
-    fn definition(&self, table: &TableName) -> Result<Option<TableDef>, Refusal> {
-        Ok(self.lineage(table)?.map(|(def, _)| def))
+    fn defined(&self, table: &TableName) -> Result<TableDef, Refusal> {
+        self.definition(table)?.ok_or_else(|| Refusal::UnknownTable { table: table.clone() })
     }
-
-    fn defined(&self, table: &TableName) -> Result<TableDef, Refusal> { self.definition(table)?.ok_or(Refusal::UnknownTable) }
 
     /// The row at storage key `key` live at the commit's time.
     fn row(&self, table: &TableName, key: &[u8]) -> Result<Option<Row>, Refusal> {
@@ -517,7 +509,7 @@ impl<'v, V: Predecessor> Overlay<'v, V> {
                     self.fresh.insert(table.clone());
                     self.put.remove(&table);
                 }
-                self.defs.insert(table, Some((def.clone(), lineage.clone())));
+                self.defs.insert(table, Some(def.clone()));
             }
             Write::Drop(table) => {
                 self.rows.retain(|(name, _), _| name != table);
@@ -572,52 +564,52 @@ fn held_copy(hold: &crate::submit::Hold, source: &crate::submit::UnitVersion) ->
     }
 }
 
-/// The identities of the indexes the typed store maintains for `def` ([`crate::index_projection::projection`]).
-fn maintained(def: &TableDef) -> BTreeSet<[u8; 32]> {
-    crate::index_projection::section_keys(def, 0).map(|(_, projection, _)| projection.identity()).collect()
-}
-
-/// The projection identity of `index`, where the typed store maintains it.
-fn index_identity(def: &TableDef, index: &StagedIndex) -> Option<[u8; 32]> {
-    crate::index_projection::projection(def, &index.index, &index.added_columns).map(|projection| projection.identity())
-}
-
-/// The maintained indexes `next` declares that `current` does not maintain: those it adds, or changes into another
-/// projection.
-fn unmaintained(next: &TableDef, current: &TableDef) -> Vec<StagedIndex> {
-    let held = maintained(current);
-    next.indexes.iter().filter(|index| {
-        crate::index_projection::projection(next, index, &[]).is_some_and(|projection| !held.contains(&projection.identity()))
-    }).map(|index| {
-        let fields: BTreeSet<_> = index.fields().collect();
-        let added_columns = next.columns.iter().filter(|column| {
-            fields.contains(column.name.as_str()) && current.column(&column.name).is_none()
-        }).cloned().collect();
-        StagedIndex { index: index.clone(), added_columns }
-    }).collect()
-}
-
-/// Whether `staged` holds `index`'s projection.
-fn staged_index(def: &TableDef, staged: &[StagedIndex], index: &StagedIndex) -> bool {
-    let identity = index_identity(def, index);
-    identity.is_some() && staged.iter().any(|held| index_identity(def, held) == identity)
-}
-
-/// The batch that stages `needed`, the indexes operation `mutation`'s define of `table` adds or changes and the table
-/// does not yet stage (wave 46 I5): it commits only the table's committed definition with them added to its staged set,
-/// and answers `IndexBuilding`. The writer maintains their sections from this commit on and maintenance backfills the
-/// files written before it; the define, resubmitted, commits once every live file carries them.
-fn stage<V: Predecessor>(
-    view: &V, table: &TableName, needed: &[StagedIndex], mutation: usize, branch: Option<Branch>,
-) -> Result<BatchOutcome, Refusal> {
-    let committed = view.definition(table)?.ok_or(Refusal::UnknownTable)?;
+/// Updates the stage registry without changing the table's committed definition.
+fn stage(
+    committed: &Defined, target: &TableDef, lease: &StageLease, time: i64, mutation: usize,
+) -> Result<Write, Refusal> {
     let mut staged = committed.staged.clone();
-    for index in needed.iter().filter(|index| !staged_index(&committed.def, &committed.staged, index)) {
-        staged.retain(|held| held.index.name != index.index.name);
-        staged.push(index.clone());
+    for (index, _) in crate::index_projection::unmaintained(target, &committed.def) {
+        if let Some(held) = committed.live_staged(time).find(|held| held.index.name == index.name)
+            && held.owner != lease.owner
+        {
+            return Err(Refusal::StageHeld { mutation, owner: held.owner.clone() });
+        }
+        let fields: BTreeSet<_> = index.fields().collect();
+        let added_columns = target.columns.iter().filter(|column| {
+            fields.contains(column.name.as_str()) && committed.def.column(&column.name).is_none()
+        }).cloned().collect();
+        let renewed = StagedIndex {
+            index: index.clone(), added_columns, target_expires: target.expires,
+            owner: lease.owner.clone(), expires_at_micros: lease.expires_at_micros,
+        };
+        match staged.iter_mut().find(|held| held.index.name == index.name) {
+            Some(held) => *held = renewed,
+            None => staged.push(renewed),
+        }
     }
     let lineage = Lineage::Evolves { added: committed.added.clone(), adds: BTreeSet::new(), staged };
-    Ok(BatchOutcome::Staged { writes: vec![Write::Define { def: committed.def.clone(), lineage, visibility: None }], mutation, branch })
+    Ok(Write::Define { def: committed.def.clone(), lineage, visibility: None })
+}
+
+/// Schema operations are unique across the submission's mutation arms.
+fn unique_schema_ops(submit: &Submit) -> Result<(), Refusal> {
+    let mut tables = BTreeSet::new();
+    for branch in [Branch::Primary, Branch::Alternative] {
+        let Some(ops) = submit.selected_ops(branch) else { continue };
+        for (mutation, op) in ops.iter().enumerate() {
+            let table = match op {
+                Mutation::Define(def) | Mutation::DefineGoverned { def, .. } => &def.table,
+                Mutation::Stage { table, .. } => table,
+                _ => continue,
+            };
+            if !tables.insert(table) {
+                let refusal = Refusal::InvalidMutation { mutation };
+                return Err(if submit.alternative.is_some() { refusal.at(branch.into()) } else { refusal });
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Records `write` in the overlay and appends it. The index entries it derives are the staged write's, derived where it
@@ -686,7 +678,7 @@ fn unerased(view: &impl Predecessor, closing: &BTreeSet<Vec<u8>>, write: &Write,
 
 fn materialize<'v, V: Predecessor>(
     judged: &'v AtCommit<'v, V>, branch: Branch, initial: Vec<Write>, ops: &[Mutation],
-    condition_adds: Vec<AddResult>, selected_branch: Option<Branch>, identity: BatchIdentity<'_>,
+    condition_adds: Vec<AddResult>, identity: BatchIdentity<'_>,
 ) -> Result<BatchOutcome, Refusal> {
     let view = judged.view;
     let mut overlay = Overlay { view: judged, defs: BTreeMap::new(), visibility: BTreeMap::new(), fresh: BTreeSet::new(), put: BTreeSet::new(), rows: BTreeMap::new() };
@@ -711,11 +703,13 @@ fn materialize<'v, V: Predecessor>(
         let ordinal = u32::try_from(mutation).map_err(|_| Refusal::InvalidMutation { mutation })?;
         let mut emitted = Vec::new();
         match op {
-            Mutation::Define(def) | Mutation::DefineGoverned { def, .. } => {
+            Mutation::Define(def) | Mutation::DefineGoverned { def, .. } | Mutation::Stage { def, .. } => {
                 let visibility = match op {
                     Mutation::DefineGoverned { visibility, .. } => Some(visibility.clone()),
                     _ => None,
                 };
+                let invalid = || Refusal::InvalidMutation { mutation };
+                let incompatible = || Refusal::IncompatibleDefinition { mutation, table: def.table.clone() };
                 let label = visibility.as_ref().map(|visibility| visibility.column.as_str())
                     .or_else(|| overlay.label_column(&def.table));
                 if let Some(column) = label && column != crate::model::PLACE
@@ -723,61 +717,46 @@ fn materialize<'v, V: Predecessor>(
                         || def.indexes.iter().any(|index| matches!(index.kind,
                             crate::model::IndexKind::Total { on_expire: crate::model::OnExpire::Fold, .. })))
                 {
-                    return Err(Refusal::InvalidMutation { mutation });
+                    return Err(invalid());
                 }
-                // Guests define `app` tables and the kernel its own `sys` tables; the built-in `sys.held` is never redefined.
-                if def.table == held_table().table { return Err(Refusal::InvalidMutation { mutation }); }
+                if def.table == held_table().table { return Err(invalid()); }
                 crate::index_projection::admit_kept_totals(def).map_err(|_| Refusal::ErasedAggregateField)?;
-                def.validate().map_err(|_| Refusal::InvalidMutation { mutation })?;
-                match overlay.lineage(&def.table)? {
-                    Some((current, lineage)) => {
-                        let next = def.evolution(&current).map_err(|_| Refusal::IncompatibleDefinition { mutation })?;
-                        // An index an evolving definition adds or changes holds no entry of the rows written before it
-                        // (wave 46 I5, round-27 E4): it is staged first, the batch committing only the stage, and the
-                        // define naming it commits, with the rest of its batch, once every live file carries its section.
-                        let (needed, staged) = match &lineage {
-                            Lineage::Evolves { staged, .. } => (unmaintained(&next, &current), staged.clone()),
-                            Lineage::Fresh => (Vec::new(), Vec::new()),
-                        };
-                        if needed.iter().any(|index| !staged_index(&current, &staged, index)) {
-                            return stage(view, &def.table, &needed, mutation, selected_branch);
-                        }
-                        for index in &needed {
-                            let identity = index_identity(&current, index).ok_or(Refusal::InvalidMutation { mutation })?;
-                            if !view.covered(&def.table, &identity)? {
-                                return Err(Refusal::IndexBuilding { mutation });
+                def.validate().map_err(|_| invalid())?;
+
+                // The only earlier schema operation on this table can be a drop.
+                let committed = if overlay.fresh.contains(&def.table) { None } else { view.definition(&def.table)? };
+                match (op, committed) {
+                    (Mutation::Stage { table, lease, .. }, committed) => {
+                        if *table != def.table || !lease.valid_at(identity.time.0) { return Err(invalid()); }
+                        let committed = committed.ok_or_else(|| Refusal::UnknownTable { table: table.clone() })?;
+                        let target = def.evolution(&committed.def).map_err(|_| incompatible())?;
+                        emitted.push(stage(committed, &target, lease, identity.time.0, mutation)?);
+                    }
+                    (_, Some(committed)) => {
+                        let current = &committed.def;
+                        let next = def.evolution(current).map_err(|_| incompatible())?;
+                        for (index, projection) in crate::index_projection::unmaintained(&next, current) {
+                            let coverage = view.coverage(&def.table, &projection)?;
+                            let live = committed.live_staged(identity.time.0).any(|stage| {
+                                stage.index.name == index.name && crate::index_projection::staged_projection(current, stage)
+                                    .is_some_and(|held| held.identity() == projection)
+                            });
+                            if !live || !coverage.complete() {
+                                return Err(Refusal::IndexBuilding { mutation, coverage });
                             }
                         }
-                        if next != current || visibility.as_ref().is_some_and(|visibility| {
+                        if next != *current || !committed.staged.is_empty() || visibility.as_ref().is_some_and(|visibility| {
                             overlay.label_column(&def.table) != Some(visibility.column.as_str())
                         }) {
                             let adds: BTreeSet<String> = next.columns.iter()
                                 .filter(|column| current.column(&column.name).is_none()).map(|column| column.name.clone()).collect();
-                            // Every version a batch writes carries the batch's one position, so a column this batch adds
-                            // cannot tell the versions it put before the define from those it puts after.
-                            if !adds.is_empty() && overlay.put.contains(&def.table) {
-                                return Err(Refusal::IncompatibleDefinition { mutation });
-                            }
-                            // The indexes this define names are active from it: a staged one leaves the staged set.
-                            let lineage = match lineage {
-                                Lineage::Fresh => Lineage::Evolves { added: BTreeMap::new(), adds, staged: Vec::new() },
-                                Lineage::Evolves { added, adds: earlier, staged } => Lineage::Evolves {
-                                    added, adds: earlier.into_iter().chain(adds).collect(),
-                                    staged: staged.into_iter()
-                                        .filter(|index| !staged_index(&current, &needed, index))
-                                        .filter(|index| index.added_columns.iter().all(|column| {
-                                            next.column(&column.name).is_none_or(|active| active == column)
-                                        }))
-                                        .map(|mut index| {
-                                            index.added_columns.retain(|column| next.column(&column.name).is_none());
-                                            index
-                                        }).collect(),
-                                },
-                            };
+                            // The put and the column addition would have the same written position.
+                            if !adds.is_empty() && overlay.put.contains(&def.table) { return Err(incompatible()); }
+                            let lineage = Lineage::Evolves { added: committed.added.clone(), adds, staged: Vec::new() };
                             emitted.push(Write::Define { def: next, lineage, visibility });
                         }
                     }
-                    None => emitted.push(Write::Define { def: def.clone(), lineage: Lineage::Fresh, visibility }),
+                    (_, None) => emitted.push(Write::Define { def: def.clone(), lineage: Lineage::Fresh, visibility }),
                 }
             }
             Mutation::DropTable { table, .. } => {
@@ -909,7 +888,7 @@ fn folded_expiry<V: Predecessor>(view: &AtCommit<'_, V>, overlay: &Overlay<'_, V
     for (table, key) in ended {
         let Some(defined) = view.definition(table)? else { continue; };
         if !defined.def.expires { continue; }
-        let mut targets = crate::index_projection::expiry_fold_projections(defined).peekable();
+        let mut targets = crate::index_projection::expiry_fold_projections(defined, view.time).peekable();
         if targets.peek().is_none() { continue; }
         let Some(row) = view.stored_row(table, &key)?.filter(|row| !row.live_at(view.time)) else { continue; };
         for projection in targets {
@@ -977,6 +956,7 @@ impl SubmitJudge {
         {
             return Err(Refusal::InvalidMutation { mutation });
         }
+        unique_schema_ops(submit)?;
         let receipt_state = match view.receipt(&principal, &submit.retry_key)? {
             None => judge_step::ReceiptState::Absent,
             Some(RetainedReceipt::Redacted { position }) => {
@@ -1042,7 +1022,6 @@ impl SubmitJudge {
             writes,
             ops,
             condition_adds,
-            selected_branch,
             BatchIdentity {
                 fingerprint: &fingerprint,
                 time,

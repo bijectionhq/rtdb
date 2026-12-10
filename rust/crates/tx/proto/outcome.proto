@@ -367,6 +367,20 @@ message AdapterRefusal {
     optional uint64 mutation = 1;
     optional bytes unit = 2;
   }
+  message IncompatibleDefinition {
+    optional uint64 mutation = 1;
+    optional TypedTable table = 2;
+  }
+  message IndexBuilding {
+    optional uint64 mutation = 1;
+    optional uint64 held = 2;
+    optional uint64 missing = 3;
+    optional uint32 owners = 4;
+  }
+  message StageHeld {
+    optional uint64 mutation = 1;
+    optional bytes owner = 2;
+  }
   oneof kind {
     WindowSide outside_window = 1;
     sint64 not_after_predecessor = 2;
@@ -378,9 +392,9 @@ message AdapterRefusal {
     uint64 counter_bound = 8;
     uint64 counter_type = 9;
     uint64 row_deadline = 10;
-    Empty unknown_table = 11;
+    TypedTable unknown_table = 11;
     uint64 invalid_mutation = 12;
-    uint64 incompatible_definition = 13;
+    IncompatibleDefinition incompatible_definition = 13;
     uint64 retry_unverifiable = 14;
     Empty key_conflict = 15;
     Empty key_expired = 16;
@@ -389,8 +403,8 @@ message AdapterRefusal {
     Erased erased = 19;
     uint64 expired = 20;
     uint64 row_absent = 21;
-    // The define of operation `index_building` names an index its table stages whose backfill is incomplete.
-    uint64 index_building = 22;
+    IndexBuilding index_building = 22;
+    StageHeld stage_held = 24;
   }
   optional SubmitSite site = 23;
 }
@@ -581,6 +595,7 @@ message TypedColumnDef {
 }
 
 message TypedIndexDef {
+  reserved 10;
   message Ordered {
     repeated string columns = 1;
   }
@@ -609,7 +624,6 @@ message TypedIndexDef {
   repeated string text_filter_fields = 7;
   repeated string vector_filter_fields = 8;
   optional double vector_recall = 9;
-  repeated TypedColumnDef staged_columns = 10;
   optional string vector_model = 11;
   repeated string spatial_partition_fields = 12;
 }
@@ -822,7 +836,17 @@ message RowDeadlineEdit {
   optional DeadlineEdit edit = 2;
 }
 
+message TypedStageLease {
+  optional bytes owner = 1;
+  optional sint64 expires_at_micros = 2;
+}
+
 message Mutation {
+  message Stage {
+    optional TypedTable table = 1;
+    optional TypedTableDef def = 2;
+    optional TypedStageLease lease = 3;
+  }
   message DropTable {
     optional TypedTable table = 1;
     optional bytes permit = 2;
@@ -862,6 +886,7 @@ message Mutation {
     RowDeadlineEdit row_deadline = 7;
     SweepExpired sweep_expired = 8;
     Retract retract = 9;
+    Stage stage = 10;
   }
 }
 
@@ -1171,10 +1196,16 @@ message Lineage {
     optional uint64 position = 2;
   }
   message Evolves {
+    message StagedIndex {
+      optional TypedIndexDef index = 1;
+      repeated TypedColumnDef added_columns = 2;
+      optional bool target_expires = 3;
+      optional TypedStageLease lease = 4;
+    }
     repeated Added added = 1;
     repeated string adds = 2;
-    // The indexes the table stages (wave 46 I5): maintained from the stage, sought only once a define names them.
-    repeated TypedIndexDef staged = 3;
+    // Live staged indexes are maintained until activation, declarative unstage or expiry.
+    repeated StagedIndex staged = 3;
   }
   oneof kind {
     Empty fresh = 1;
@@ -1245,6 +1276,7 @@ enum TimeRefusal {
 // A durable Submit payload: the batch's predecessor and position, its times, principal, retry key and fingerprint, and
 // either its applied writes with their recorded results, its time refusal, or the stage of the indexes a define adds.
 message SubmitFrame {
+  reserved 12;
   message Writes {
     optional Branch branch = 1;
     repeated Write writes = 2;
@@ -1253,13 +1285,6 @@ message SubmitFrame {
     repeated bytes erasures = 5;
     repeated RowDeadlineCancelled cancelled = 6;
     repeated AddResult condition_adds = 7;
-  }
-  // The batch commits only `writes`, the stage of the indexes operation `mutation`'s define adds or changes, and is
-  // refused index_building (wave 46 I5).
-  message Staged {
-    repeated Write writes = 1;
-    optional uint64 mutation = 2;
-    optional Branch branch = 3;
   }
   optional bytes database_id = 1;
   optional uint64 predecessor_position = 2;
@@ -1273,7 +1298,6 @@ message SubmitFrame {
   oneof outcome {
     Writes writes = 10;
     TimeRefusal refused = 11;
-    Staged staged = 12;
   }
 }
 

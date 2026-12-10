@@ -243,8 +243,8 @@ message IndexDef {
   repeated string spatial_partition_fields = 12;
 }
 
-// A typed table's whole definition. Defining an identical definition again
-// changes nothing. A definition that evolves the defined one keeps its rows:
+// A typed table's whole definition. An accepted definition clears its staged indexes.
+// A definition that evolves the defined one keeps its rows:
 // it keeps every column with its type and backfill, relaxes columns to
 // nullable, adds nullable or backfilled columns, adds a lifetime or changes
 // indexes. A column it adds cannot follow a put to the table in the same
@@ -650,6 +650,14 @@ message DropTable {
   bytes permit_digest = 2;
 }
 
+message Stage {
+  Table table = 1;
+  TableDef def = 2;
+  bytes owner = 3;
+  // Exclusive lease end in history-time microseconds. The owner is at most 64 bytes.
+  optional sint64 expires_at_micros = 4;
+}
+
 message Mutation {
   oneof op {
     TableDef define = 1;
@@ -661,6 +669,7 @@ message Mutation {
     Floor floor = 7;
     RowDeadlineEdit row_deadline = 8;
     Retract retract = 9;
+    Stage stage = 10;
   }
 }
 
@@ -725,6 +734,9 @@ message Capabilities {
   reserved "max_row_selections";
   AppendEnvelope append_envelope = 1;
   uint32 max_row_deadlines = 3;
+  // Build revision, empty when the build did not supply it.
+  string revision = 4;
+  repeated string features = 5;
 }
 
 message AppendEnvelope {
@@ -986,6 +998,9 @@ message SectionCursor {
   bytes token = 2;
 }
 
+// A place-free schema read for a database operator or the kernel.
+message Describe { Table table = 1; }
+
 message Query {
   message Rows {
     Projection project = 1;
@@ -1110,6 +1125,7 @@ message Query {
     Spatial spatial = 7;
     Total total = 20;
     Fuse fuse = 21;
+    Describe describe = 23;
   }
   Staged staged = 8;
   SectionCursor section_after = 22;
@@ -1301,6 +1317,26 @@ message VectorServed {
   uint64 examined = 5;
 }
 
+// The file and live-segment coverage at one cut, across the owners that answered.
+message SectionCoverage {
+  uint64 held = 1;
+  uint64 missing = 2;
+  uint32 owners = 3;
+}
+
+message Described {
+  message Stage {
+    string name = 1;
+    bytes identity = 2;
+    bytes owner = 3;
+    sint64 expires_at_micros = 4;
+    SectionCoverage coverage = 5;
+  }
+  TableDef def = 1;
+  map<string, uint64> added = 2;
+  repeated Stage staged = 3;
+}
+
 message Answer {
   message Rows {
     // The rows with _origin. A staged row has origin zero.
@@ -1373,6 +1409,7 @@ message Answer {
     Total total = 20;
     Fused fused = 21;
     SectionPage section_page = 23;
+    Described described = 25;
   }
   // Present for a section-served count, group aggregate or total.
   ReadFootprint summary_footprint = 22;
@@ -2456,14 +2493,20 @@ message Refusal {
   reserved "pool_head_replay_history_lost";
   message RetryUnverifiable { uint64 position = 1; }
   message InvalidMutation { uint32 mutation_index = 1; }
-  message IncompatibleDefinition { uint32 mutation_index = 1; }
-  // DEFINITE (NOT_APPLIED for the request's own operations): the define at
-  // mutation_index adds or changes an index on a table that already holds rows.
-  // The submission committed only the index's stage; the index is backfilled in
-  // the background, and the same define, submitted again under a fresh retry
-  // key once the backfill has covered the table, commits. A replay under the
-  // same retry key answers this refusal again.
-  message IndexBuilding { uint32 mutation_index = 1; }
+  message UnknownTable { Table table = 1; }
+  message IncompatibleDefinition {
+    uint32 mutation_index = 1;
+    Table table = 2;
+  }
+  // DEFINITE (NOT_APPLIED): the define needs a live stage and complete coverage.
+  message IndexBuilding {
+    uint32 mutation_index = 1;
+    SectionCoverage coverage = 2;
+  }
+  message StageHeld {
+    uint32 mutation_index = 1;
+    bytes owner = 2;
+  }
   // A changes cursor below the retained history, whose oldest position is
   // floor. floor's time is absent once the batch at floor is no longer
   // readable. restores names the newest in-place restore whose record lies at
@@ -2779,7 +2822,7 @@ message Refusal {
     Redirect redirect = 30;
     OutOfWindow out_of_window = 31;
     // The table is not defined in the database.
-    Empty unknown_table = 32;
+    UnknownTable unknown_table = 32;
     // The table is not declared erasable.
     Empty not_erasable = 33;
     Empty invalid_predicate = 34;
@@ -2857,6 +2900,7 @@ message Refusal {
     Empty capacity_exceeded = 82;
     // DEFINITE (NOT_APPLIED): the writer cannot observe the constraint's domain.
     Empty constraint_above_writer = 83;
+    StageHeld stage_held = 84;
   }
   // A retained change feed masks a group an admitted erase covers; it never
   // refuses it.

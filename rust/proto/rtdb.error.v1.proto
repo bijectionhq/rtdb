@@ -218,6 +218,7 @@ message Error {
   string message = 3;
   ErrorDiagnostics diagnostics = 4;
   RouteRefusal route = 5;
+  // The unavailable semantic contract named in the call's required features.
   optional string feature = 6;
   // Present exactly when kind is ERROR_KIND_BUSY_OVERLOADED.
   optional OverloadDimension overload = 7;

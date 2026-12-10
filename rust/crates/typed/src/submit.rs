@@ -10,7 +10,7 @@ use sha2::{Digest as _, Sha256};
 use rtdb_index::total::Overflow;
 use rtdb_value::{id::TableRef, timestamp::Timestamp, coord::{Version, LogCut, LogId}, hash::Digest};
 
-use crate::{filter::Predicate, model::{Defined, Row, TableDef, TableName, Value as TypedValue}};
+use crate::{filter::Predicate, model::{Defined, Row, SectionCoverage, StageLease, TableDef, TableName, Value as TypedValue}};
 use rtdb_value::place::row_key;
 
 /// A departing writer's handoff: the epoch it departs from, the cut its last batch committed at, and what the successor's
@@ -232,10 +232,10 @@ pub struct EraseUnits {
 /// One mutation of an application's guarded batch ([`Submit`]), as `rtdb.data.v1` names it (`Mutation.op`).
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub enum Mutation {
-    /// Create a table, or replace it and drop its rows when the definition differs. A guest defines `app` tables; the
-    /// kernel defines its own `sys` tables, `sys.held` excepted.
+    /// Create a table or evolve its definition while keeping its rows. The accepted definition ends its stages.
     Define(TableDef),
     DefineGoverned { def: TableDef, visibility: rtdb_value::labels::Visibility },
+    Stage { table: TableName, def: TableDef, lease: StageLease },
     DropTable { table: TableName, permit: [u8; 32] },
     Put { table: TableName, row: PutRow },
     Delete { table: TableName, place: Vec<u8>, id: Vec<u8> },
@@ -443,7 +443,7 @@ impl Submit {
         for op in self.all_ops() {
             match op {
                 Mutation::Define(def) | Mutation::DefineGoverned { def, .. } => { tables.insert(def.table.clone()); }
-                Mutation::DropTable { table, .. } | Mutation::Put { table, .. } | Mutation::Delete { table, .. }
+                Mutation::Stage { table, .. } | Mutation::DropTable { table, .. } | Mutation::Put { table, .. } | Mutation::Delete { table, .. }
                 | Mutation::Retract { table, .. } => { tables.insert(table.clone()); }
                 Mutation::SweepExpired(entries) => tables.extend(entries.iter().map(|entry| entry.table.clone())),
                 Mutation::RowDeadline(edit) => tables.extend(edit.address.key.typed_table()),
@@ -453,12 +453,12 @@ impl Submit {
         tables
     }
 
-    /// Every typed table either branch defines.
-    pub fn defined_tables(&self) -> BTreeSet<TableName> {
+    /// Every definition target in either branch.
+    pub fn definitions(&self) -> impl Iterator<Item = &TableDef> {
         self.all_ops().filter_map(|op| match op {
-            Mutation::Define(def) | Mutation::DefineGoverned { def, .. } => Some(def.table.clone()),
+            Mutation::Define(def) | Mutation::DefineGoverned { def, .. } => Some(def),
             _ => None,
-        }).collect()
+        })
     }
 
     /// Whether either branch erases by unit, which reads every typed table's versions of the erased units.
@@ -491,7 +491,7 @@ impl Submit {
             Mutation::Delete { table, place, id } | Mutation::Retract { table, place, id, .. } =>
                 Some((table.clone(), Some(row_key(place, id)))),
             Mutation::DropTable { table, .. } => Some((table.clone(), None)),
-            Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::Put { .. } | Mutation::Add(_) | Mutation::Erase(_)
+            Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::Stage { .. } | Mutation::Put { .. } | Mutation::Add(_) | Mutation::Erase(_)
             | Mutation::RowDeadline(_) | Mutation::SweepExpired(_) => None,
         }).chain(self.sweep_entries().into_iter().flatten().map(|entry| (entry.table.clone(), Some(entry.key.clone()))))
             .collect()
@@ -512,7 +512,7 @@ impl Submit {
                     }
                 }
                 Mutation::SweepExpired(entries) => rows.extend(entries.iter().map(|entry| (entry.table.clone(), entry.key.clone()))),
-                Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DropTable { .. } | Mutation::Add(_) | Mutation::Erase(_) => {}
+                Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::Stage { .. } | Mutation::DropTable { .. } | Mutation::Add(_) | Mutation::Erase(_) => {}
             }
         }
         rows
@@ -619,14 +619,15 @@ pub enum Refusal {
     /// A row the batch itself puts or adds to counts as present. No deadline outlives its row, so none is armed without one.
     RowAbsent { mutation: usize },
     /// A guard, mutation or condition names a table no definition holds.
-    UnknownTable,
-    /// Operation `mutation`'s define names an index the table stages whose backfill has not covered every file yet
-    /// (wave 46 I5); the same define, submitted again once it has, commits.
-    IndexBuilding { mutation: usize },
+    UnknownTable { table: TableName },
+    /// A define names an index that needs a live stage and complete coverage.
+    IndexBuilding { mutation: usize, coverage: SectionCoverage },
+    /// Another owner holds the live stage for an index the mutation names.
+    StageHeld { mutation: usize, owner: Vec<u8> },
     /// A guard's predicate, a put's row or a definition does not fit its table.
     InvalidMutation { mutation: usize },
     /// A definition changes a defined table in a way that would discard or reinterpret its stored values.
-    IncompatibleDefinition { mutation: usize },
+    IncompatibleDefinition { mutation: usize, table: TableName },
     RetryUnverifiable { position: Version },
     KeyConflict,
     KeyExpired,
@@ -779,9 +780,8 @@ pub trait Predecessor: crate::erase::ErasedUnits {
     fn unit_versions(&self) -> Result<&[UnitVersion], Refusal>;
     /// Whether any ancestor can still accept writes, which prevents this database from issuing an erase.
     fn has_open_ancestor(&self) -> bool;
-    /// Whether every live file of `table`'s generation at the head carries the section of the index whose projection
-    /// is `identity`, staged there (wave 46 I5): a define naming it commits only then.
-    fn covered(&self, table: &TableName, identity: &[u8; 32]) -> Result<bool, Refusal>;
+    /// Section coverage for a projection of the table's generation at the decision cut.
+    fn coverage(&self, table: &TableName, identity: &[u8; 32]) -> Result<SectionCoverage, Refusal>;
     /// The row deadlines armed at the head (fired or not) on the row at storage key `key` of `table`, or with no key on
     /// every row of `table`, read for each row and table a branch may remove: the deadlines a removal cancels.
     fn row_deadlines(&self, table: &TableName, key: Option<&[u8]>) -> Result<Vec<HeldDeadline>, Refusal>;

@@ -3,6 +3,9 @@
 use rtdb_typed::interest::Selection;
 use rtdb_index::projection::RouterScheme;
 use rtdb_index::total::Overflow;
+use rtdb_typed::model::{SectionCoverage, StageLease};
+use rtdb_typed::read::{Described, DescribedStage, Read};
+use rtdb_typed::submit::Mutation;
 use std::collections::{BTreeMap, BTreeSet};
 
 use bytes::Bytes;
@@ -34,6 +37,76 @@ pub fn table(table: Option<&proto::Table>) -> Result<TableName, Status> {
 
 pub fn table_to_wire(table: &TableName) -> proto::Table {
     proto::Table { schema: table.schema.clone(), name: table.name.clone() }
+}
+
+pub fn stage(wire: &proto::Stage) -> Result<Mutation, Status> {
+    let table = table(wire.table.as_ref())?;
+    let DecodedDefinition { def, visibility } = definition(wire.def.as_ref().ok_or_else(|| invalid("missing stage definition"))?)?;
+    if def.table != table || visibility.is_some() {
+        return Err(invalid("a stage projects its named table with its existing visibility"));
+    }
+    if wire.owner.len() > StageLease::MAX_OWNER_BYTES {
+        return Err(invalid("a stage owner holds at most 64 bytes"));
+    }
+    let expires_at_micros = wire.expires_at_micros.ok_or_else(|| invalid("missing stage lease expiry"))?;
+    Ok(Mutation::Stage {
+        table, def, lease: StageLease { owner: wire.owner.to_vec(), expires_at_micros },
+    })
+}
+
+pub fn stage_to_wire(table: &TableName, def: &TableDef, lease: &StageLease) -> proto::Mutation {
+    proto::Mutation {
+        op: Some(proto::mutation::Op::Stage(proto::Stage {
+            table: Some(table_to_wire(table)),
+            def: Some(definition_to_wire(def, None)),
+            owner: Bytes::copy_from_slice(&lease.owner),
+            expires_at_micros: Some(lease.expires_at_micros),
+        })),
+    }
+}
+
+pub fn coverage_to_wire(coverage: SectionCoverage) -> proto::SectionCoverage {
+    proto::SectionCoverage { held: coverage.held, missing: coverage.missing, owners: coverage.owners }
+}
+
+pub fn coverage(wire: &proto::SectionCoverage) -> SectionCoverage {
+    SectionCoverage { held: wire.held, missing: wire.missing, owners: wire.owners }
+}
+
+pub fn describe_to_wire(table: &TableName) -> proto::Query {
+    proto::Query {
+        predicate: None,
+        shape: Some(proto::query::Shape::Describe(proto::Describe { table: Some(table_to_wire(table)) })),
+        staged: None,
+        section_after: None,
+    }
+}
+
+pub fn described(wire: &proto::Described) -> Result<Described, Status> {
+    let def = definition(wire.def.as_ref().ok_or_else(|| invalid("missing described definition"))?)?.def;
+    let staged = wire.staged.iter().map(|stage| {
+        let identity = stage.identity.as_ref().try_into().map_err(|_| invalid("a staged index identity must hold 32 bytes"))?;
+        if stage.owner.len() > StageLease::MAX_OWNER_BYTES {
+            return Err(invalid("a stage owner holds at most 64 bytes"));
+        }
+        let coverage = coverage(stage.coverage.as_ref().ok_or_else(|| invalid("missing stage coverage"))?);
+        Ok(DescribedStage { name: stage.name.clone(), identity, owner: stage.owner.to_vec(), expires_at_micros: stage.expires_at_micros, coverage })
+    }).collect::<Result<_, Status>>()?;
+    Ok(Described { def, added: wire.added.iter().map(|(name, position)| (name.clone(), *position)).collect(), staged })
+}
+
+pub fn described_to_wire(answer: &Described) -> proto::Described {
+    proto::Described {
+        def: Some(definition_to_wire(&answer.def, None)),
+        added: answer.added.iter().map(|(name, position)| (name.clone(), *position)).collect(),
+        staged: answer.staged.iter().map(|stage| proto::described::Stage {
+            name: stage.name.clone(),
+            identity: Bytes::copy_from_slice(&stage.identity),
+            owner: Bytes::copy_from_slice(&stage.owner),
+            expires_at_micros: stage.expires_at_micros,
+            coverage: Some(coverage_to_wire(stage.coverage)),
+        }).collect(),
+    }
 }
 
 pub fn value(wire: Option<&proto::TypedValue>) -> Result<Value, Status> {
@@ -440,6 +513,15 @@ pub struct DecodedQuery {
 pub fn query(query: &proto::Query) -> Result<DecodedQuery, Status> {
     use proto::{query::{Shape as Wire, spatial::Area}, measure::Measure as WireMeasure};
     let shape = match query.shape.as_ref().ok_or_else(|| invalid("missing query shape"))? {
+        Wire::Describe(describe) => {
+            if query.predicate.is_some() || query.staged.is_some() || query.section_after.is_some() {
+                return Err(invalid("Describe selects only a table"));
+            }
+            return Ok(DecodedQuery {
+                query: Read::Describe { table: table(describe.table.as_ref())? }.into(),
+                section_after: None,
+            });
+        }
         Wire::Rows(rows) => Shape::Rows {
             project: projection(rows.project.as_ref()),
             order: order(&rows.order)?,
@@ -618,7 +700,7 @@ pub fn pin_typed_read(request: &mut proto::ReadRequest) -> Result<(), Status> {
             Some(Shape::Vector(vector)) => vector.after.as_ref(),
             Some(Shape::Spatial(spatial)) => spatial.after.as_ref(),
             Some(Shape::Fuse(fuse)) => fuse.after.as_ref(),
-            Some(Shape::Rows(_) | Shape::Count(_) | Shape::Aggregate(_) | Shape::Total(_)) | None => None,
+            Some(Shape::Rows(_) | Shape::Count(_) | Shape::Aggregate(_) | Shape::Total(_) | Shape::Describe(_)) | None => None,
         };
         let cut = match (ranked, &query.section_after) {
             (Some(after), None) => ranked_cursor(after)?.cut,
@@ -642,6 +724,30 @@ pub fn pin_typed_read(request: &mut proto::ReadRequest) -> Result<(), Status> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stage_and_describe_round_trip_without_row_selection() {
+        let table = TableName::new("app", "notes").unwrap();
+        let def = definition(&proto::TableDef { table: Some(table_to_wire(&table)), ..Default::default() }).unwrap().def;
+        let lease = StageLease { owner: b"owner".to_vec(), expires_at_micros: 300 };
+        let request = stage_to_wire(&table, &def, &lease);
+        let Some(proto::mutation::Op::Stage(wire)) = request.op else { panic!("stage") };
+        assert_eq!(stage(&wire).unwrap(), Mutation::Stage { table: table.clone(), def: def.clone(), lease });
+
+        let query = describe_to_wire(&table);
+        let decoded = self::query(&query).unwrap();
+        assert_eq!(decoded.query, Query::from(Read::Describe { table }));
+        assert_eq!(query_to_wire(&decoded.query, None).unwrap(), query);
+
+        let answer = Described {
+            def, added: BTreeMap::from([("added".into(), 5)]),
+            staged: vec![DescribedStage {
+                name: "by_added".into(), identity: [2; 32], owner: b"owner".to_vec(), expires_at_micros: 300,
+                coverage: SectionCoverage { held: 7, missing: 2, owners: 3 },
+            }],
+        };
+        assert_eq!(described(&described_to_wire(&answer)).unwrap(), answer);
+    }
 
     #[test]
     fn a_public_definition_round_trips_its_presence_only_placement() {

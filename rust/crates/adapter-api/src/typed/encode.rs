@@ -221,6 +221,14 @@ pub fn query_to_wire(
     }
     let projected = |project: &Projection| Some(projection_to_wire(project));
     let shape = match &query.shape {
+        Shape::Describe => {
+            if !query.predicate.every_place() || query.predicate.filter.is_some()
+                || query.predicate.valid != ValidSelect::All || !query.staged.is_empty() || query.section_after.is_some()
+            {
+                return Err(invalid("Describe selects only a table"));
+            }
+            return Ok(super::describe_to_wire(&query.predicate.table));
+        }
         Shape::Rows {
             project,
             order,

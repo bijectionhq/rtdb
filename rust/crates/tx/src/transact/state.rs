@@ -370,7 +370,7 @@ impl TransactState {
             let visibility = rtdb_value::labels::Visibility::builtin(table)
                 .or_else(|| definition.and_then(|definition| definition.visibility.as_ref()))
                 .map(|visibility| visibility.column.as_str());
-            if index_targets(defined, generation).any(|target| {
+            if index_targets(defined, generation, tx.receipt.system_time.0).any(|target| {
                 matches!(target.projection.kind, Kind::Text { .. })
                     && (effect.is_erase() || self.head.meta.current_text_checkpoint(&target.key, &place, visibility).is_none())
             }) {

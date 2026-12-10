@@ -70,7 +70,7 @@ impl DeadlineEdits {
         let row_deadlines = match tx.adapter_frame().map(SubmitFrame::decode).transpose()? {
             Some(frame) => match frame.outcome() {
                 BatchOutcome::Writes { branch, row_deadlines, .. } if !row_deadlines.is_empty() => Some((*branch, row_deadlines.clone())),
-                BatchOutcome::Writes { .. } | BatchOutcome::Refused(_) | BatchOutcome::Staged { .. } => None,
+                BatchOutcome::Writes { .. } | BatchOutcome::Refused(_) => None,
             },
             None => None,
         };

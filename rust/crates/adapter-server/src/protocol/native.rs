@@ -191,18 +191,22 @@ fn submit_refusal(database: DatabaseId, refusal: &tx::Refusal) -> proto::refusal
         tx::Refusal::ProtectedRowUnreadable => Reason::ProtectedRowUnreadable(proto::Empty {}),
         tx::Refusal::InvalidReadWitness => Reason::InvalidReadWitness(proto::Empty {}),
         tx::Refusal::ErasedAggregateField => Reason::ErasedAggregateField(proto::Empty {}),
-        tx::Refusal::UnknownTable => Reason::UnknownTable(Empty {}),
+        tx::Refusal::UnknownTable { ref table } => Reason::UnknownTable(refusal::UnknownTable { table: Some(typed_wire::table_to_wire(table)) }),
         tx::Refusal::InvalidMutation { mutation } => index(mutation)
             .map_or(Reason::InvalidRequest(Empty {}), |mutation_index| {
                 Reason::InvalidMutation(refusal::InvalidMutation { mutation_index })
             }),
-        tx::Refusal::IncompatibleDefinition { mutation } => index(mutation)
+        tx::Refusal::IncompatibleDefinition { mutation, ref table } => index(mutation)
             .map_or(Reason::InvalidRequest(Empty {}), |mutation_index| {
-                Reason::IncompatibleDefinition(refusal::IncompatibleDefinition { mutation_index })
+                Reason::IncompatibleDefinition(refusal::IncompatibleDefinition { mutation_index, table: Some(typed_wire::table_to_wire(table)) })
             }),
-        tx::Refusal::IndexBuilding { mutation } => index(mutation)
+        tx::Refusal::IndexBuilding { mutation, coverage } => index(mutation)
             .map_or(Reason::InvalidRequest(Empty {}), |mutation_index| {
-                Reason::IndexBuilding(refusal::IndexBuilding { mutation_index })
+                Reason::IndexBuilding(refusal::IndexBuilding { mutation_index, coverage: Some(typed_wire::coverage_to_wire(coverage)) })
+            }),
+        tx::Refusal::StageHeld { mutation, ref owner } => index(mutation)
+            .map_or(Reason::InvalidRequest(Empty {}), |mutation_index| {
+                Reason::StageHeld(refusal::StageHeld { mutation_index, owner: Bytes::copy_from_slice(owner) })
             }),
         tx::Refusal::RetryUnverifiable { position } => {
             Reason::RetryUnverifiable(refusal::RetryUnverifiable {
@@ -461,6 +465,7 @@ fn lower_mutations(
                     None => tx::Mutation::Define(def),
                 })
             }
+            Some(Op::Stage(wire)) => Ok(typed_wire::stage(wire)?),
             Some(Op::DropTable(drop)) => Ok(tx::Mutation::DropTable {
                 table: typed_wire::table(drop.table.as_ref())?,
                 permit: permit(&drop.permit_digest)?,

@@ -40,8 +40,25 @@ entity IndexState {
     -- Positions whose derived entries the log carries: always empty.
     logged_entries: Set<Integer>
     active_identity: Bytes
-    staged_identity: Bytes
-    staged_covered: Boolean
+    staged: Set<StagedIndex>
+}
+
+value StagedIndex {
+    name: String
+    identity: Bytes
+    owner: Bytes
+    expires_at_micros: Integer
+}
+
+value SectionCoverage {
+    held: Integer
+    missing: Integer
+    owners: Integer
+}
+
+value DescribedStage {
+    stage: StagedIndex
+    coverage: SectionCoverage
 }
 
 value PurgeLine {
@@ -423,31 +440,54 @@ rule PurgeIndexSurfaces {
 }
 
 rule StageIndex {
-    -- E4, I5 (stage 6): an evolving define that adds an index, or changes one into another projection, on a defined
-    -- table that does not stage it commits only the stage: the table's committed definition with the index added to its
-    -- staged set, a logged registry row. The request's own operations are not applied, and it is refused IndexBuilding.
-    -- From the stage the writer derives the index's sections at apply beside the declared ones, every follower and replay
-    -- deriving the same (DeriveAtApply), and maintenance backfills every file written before it
-    -- (MaterializeMissingSections).
-    -- A segment publishes a section only if it derived that index for every write of the table generation in the segment.
-    -- Maintained generations obtain the backfill of an incomplete live segment after it flushes.
-    when: IndexStaged(state, identity)
+    -- Stage projects indexes from the target definition that the committed table does not maintain.
+    -- It computes projected added columns against the committed definition.
+    -- The batch applies with its usual receipt and leaves the active definition in force.
+    -- The staged set is keyed by name and owner, with at most one live owner per name.
+    -- Restaging under that owner replaces the entry and renews its lease.
+    -- A stage is maintained by writes and backfill strictly before its expiry in history time.
+    -- A segment publishes a complete section only if it derived that index for every write of the table generation in the segment.
+    when: StageApplied(state, stage, time)
+    requires: stage.owner.length <= 64 and time < stage.expires_at_micros
+    requires: not state.staged.any(s => time < s.expires_at_micros and s.name = stage.name and s.owner != stage.owner)
 
     ensures:
-        state.staged_identity = identity
+        state.staged = state.staged.filter(s => s.name != stage.name).add(stage)
+}
+
+rule RefuseStageHeld {
+    when: StageHeld(state, stage, held, time)
+    requires: state.staged.contains(held) and time < held.expires_at_micros
+    requires: held.name = stage.name and held.owner != stage.owner
+
+    ensures:
+        state.staged unchanged
 }
 
 rule RefuseDefineWhileBuilding {
-    -- A define naming a staged index with incomplete coverage is refused IndexBuilding, unrecorded and retryable.
-    -- Coverage includes speculative writes, durable live segments and retained files at the decision basis.
-    -- The decision reads the resident table catalog at the pinned basis for every owner of a placed table or for home on a home table.
-    -- A placed-table decision missing an owner answer refuses retryably and cannot activate.
-    -- Coverage evidence from an earlier basis cannot activate a staged index at a later basis.
-    when: DefineWhileBuilding(state, identity)
-    requires: state.staged_identity = identity and not state.staged_covered
+    -- Coverage counts retained files, durable live segments and speculative writes at the decision basis.
+    -- A placed table uses the conjunction of every owner's section evidence at the pinned basis.
+    -- Missing owner evidence refuses retryably.
+    -- An evolving definition naming a new projection needs both a matching live stage and complete coverage.
+    -- An IndexBuilding refusal exposes that coverage and writes no stage, definition or row.
+    when: DefineWhileBuilding(state, name, identity, coverage, time)
+    requires: not state.staged.any(s => time < s.expires_at_micros and s.name = name and s.identity = identity) or coverage.owners = 0 or coverage.missing > 0
 
     ensures:
         state.active_identity != identity
+        state.staged unchanged
+}
+
+rule DescribeStages {
+    -- Describe returns the committed definition and added column positions at the selected cut.
+    -- Each live stage includes its name, projection identity, owner, lease end and section coverage at that cut.
+    -- This place-free read requires operator or kernel authority.
+    when: TableDescribed(state, time, stages, coverage_at_cut)
+    ensures:
+        for stage in state.staged where time < stage.expires_at_micros:
+            stages.any(s => s.stage = stage and s.coverage = coverage_at_cut(stage.identity))
+        for item in stages:
+            state.staged.contains(item.stage) and time < item.stage.expires_at_micros
 }
 
 -- An incomplete live section is re-derived from the segment's events and their retained row histories before a section read nets entries.
@@ -500,14 +540,26 @@ rule RefuseDefineWhileBuilding {
 -- Lowering the system-time cap keeps that capture's owner pins.
 
 rule ActivateStagedGeneration {
-    -- E4, I5: a staged define is built, including a backfill of retained history, and committed atomically with its
-    -- release. A committed schema never names an uncovered index and nothing is Building.
-    -- The define commits with the rest of its batch and removes the index from the staged set.
-    when: DefineCommitted(state, identity)
-    requires: state.staged_identity = identity and state.staged_covered
+    -- The decision reads coverage at its own basis.
+    -- Activation commits atomically with the rest of the batch.
+    -- The accepted definition ends the stages it names by activating the covered projections.
+    -- It also removes all stages whose names it omits, including when the committed definition is identical.
+    when: DefineCommitted(state, name, identity, coverage, time)
+    requires: state.staged.any(s => time < s.expires_at_micros and s.name = name and s.identity = identity)
+    requires: coverage.owners > 0 and coverage.missing = 0
 
     ensures:
         state.active_identity = identity
+        state.staged = {}
+}
+
+rule UnstageOmittedIndexes {
+    -- An accepted definition that omits staged names ends those stages, including an otherwise identical define.
+    when: TableDefinitionAccepted(state, names)
+    ensures:
+        for stage in state.staged:
+            names.contains(stage.name)
+}
 
 rule SettleRouterPurge {
     -- I3 and I8 require a retirement from every database the erase reached for every model named by the unit erase:
@@ -532,8 +584,9 @@ invariant DerivedEntriesNeverLogged {
         s.logged_entries.length = 0
 }
 
-invariant CommittedIndexCovered {
-    -- A read resolves one generation per index at its cut: the active one, never the staged one.
+invariant OneLiveStageOwner {
     for s in IndexState:
-        s.active_identity != s.staged_identity or s.staged_covered
+        for first in s.staged:
+            for second in s.staged where second.name = first.name:
+                second = first
 }

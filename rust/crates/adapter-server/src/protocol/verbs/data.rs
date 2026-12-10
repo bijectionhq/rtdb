@@ -43,6 +43,11 @@ pub(crate) fn mutations(mutations: &[proto::Mutation], budget: &mut AppendBudget
     for mutation in mutations {
         match &mutation.op {
             Some(Op::Define(def)) => table(def.table.as_ref())?,
+            Some(Op::Stage(stage)) => {
+                table(stage.table.as_ref())?;
+                table(stage.def.as_ref().and_then(|def| def.table.as_ref()))?;
+                require(stage.expires_at_micros.is_some(), "missing stage lease expiry")?;
+            }
             Some(Op::DropTable(drop)) => {
                 table(drop.table.as_ref())?;
                 permit(&drop.permit_digest)?;
@@ -248,8 +253,11 @@ pub(crate) fn read(request: &proto::ReadRequest) -> Result<(), Status> {
         "a read names at most 64 queries",
     )?;
     for query in &request.queries {
-        table(query.predicate.as_ref().and_then(|predicate| predicate.table.as_ref()))?;
-        require(query.shape.is_some(), "a query names its shape")?;
+        match &query.shape {
+            Some(proto::query::Shape::Describe(describe)) => table(describe.table.as_ref())?,
+            Some(_) => table(query.predicate.as_ref().and_then(|predicate| predicate.table.as_ref()))?,
+            None => return Err(invalid_request_status("a query names its shape")),
+        };
     }
     require(
         request.at.is_none() || request.min_cut.is_none(),

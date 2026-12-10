@@ -37,7 +37,7 @@ impl SubmitFrame {
 
     /// Encode the payload for one ordered Submit record: its `rtdb.tx.SubmitFrame` message.
     pub(crate) fn encode(&self) -> Result<Vec<u8>> {
-        use proto::submit_frame::{Outcome, Staged, Writes};
+        use proto::submit_frame::{Outcome, Writes};
         let refused = |refusal: proto::TimeRefusal| Outcome::Refused(refusal as i32);
         let outcome = match &self.outcome {
             BatchOutcome::Writes { branch, writes, adds, condition_adds, row_deadlines, cancelled, erasures } => Outcome::Writes(Writes {
@@ -53,11 +53,6 @@ impl SubmitFrame {
             BatchOutcome::Refused(Refusal::OutsideWindow(WindowSide::Late)) => refused(proto::TimeRefusal::OutsideLate),
             BatchOutcome::Refused(Refusal::ClockExhausted) => refused(proto::TimeRefusal::ClockExhausted),
             BatchOutcome::Refused(_) => return Err(invalid_frame()),
-            BatchOutcome::Staged { writes, mutation, branch } => Outcome::Staged(Staged {
-                writes: writes.iter().map(typed::write).collect(),
-                mutation: Some(*mutation as u64),
-                branch: branch.map(typed::branch),
-            }),
         };
         Ok(proto::SubmitFrame {
             database_id: Some(self.predecessor.cut.log.bytes().to_vec()),
@@ -142,16 +137,6 @@ impl SubmitFrame {
                 };
                 BatchOutcome::Refused(refusal)
             }
-            Outcome::Staged(staged) => {
-                let writes = staged.writes.into_iter().map(typed::write_of).collect::<Result<Vec<_>>>().map_err(|_| invalid_frame())?;
-                let mutation = usize::try_from(present(staged.mutation)?).map_err(|_| invalid_frame())?;
-                // A stage commits one table's definition alone, evolving it with its staged set.
-                if !matches!(writes.as_slice(), [rtdb_typed::submit::Write::Define { lineage: rtdb_typed::submit::Lineage::Evolves { .. }, visibility: None, .. }]) {
-                    return Err(invalid_frame());
-                }
-                let branch = staged.branch.map(|branch| typed::branch_of(Some(branch))).transpose().map_err(|_| invalid_frame())?;
-                BatchOutcome::Staged { writes, mutation, branch }
-            }
         };
         Ok(Self {
             predecessor,
@@ -201,10 +186,6 @@ impl SubmitFrame {
                 head: self.head(),
             },
             BatchOutcome::Refused(cause) => Evidence::Refused(cause.clone()),
-            BatchOutcome::Staged { mutation, branch, .. } => {
-                let cause = Refusal::IndexBuilding { mutation: *mutation };
-                Evidence::Refused(match branch { Some(branch) => cause.at((*branch).into()), None => cause })
-            }
         }
     }
 
@@ -336,35 +317,23 @@ mod tests {
     }
 
     #[test]
-    fn a_stage_frame_round_trips_as_one_evolving_define_and_answers_index_building() {
+    fn a_stage_frame_round_trips_with_an_applied_receipt() {
         use rtdb_typed::model::{ColumnDef, ColumnType, IndexDef, IndexKind, StagedIndex, Value};
         let notes = TableName::new("app", "notes").unwrap();
-        let def = TableDef { table: notes.clone(), columns: Vec::new(), indexes: Vec::new(), valid_time: false, expires: false, place_by: None };
+        let def = TableDef { table: notes, columns: Vec::new(), indexes: Vec::new(), valid_time: false, expires: false, place_by: None };
         let staged = vec![StagedIndex {
             index: IndexDef { name: "by_n".to_owned(), kind: IndexKind::Ordered { columns: vec!["n".to_owned()] } },
             added_columns: vec![ColumnDef { name: "n".to_owned(), ty: ColumnType::Int64, nullable: false, backfill: Some(Value::Int64(8)) }],
+            target_expires: false,
+            owner: b"builder".to_vec(),
+            expires_at_micros: 300,
         }];
-        let stage = |writes: &[Write]| proto::SubmitFrame {
-            outcome: Some(proto::submit_frame::Outcome::Staged(proto::submit_frame::Staged {
-                writes: writes.iter().map(typed::write).collect(), mutation: Some(2),
-                branch: Some(typed::branch(Branch::Alternative)),
-            })),
-            ..valid()
-        };
-        let writes = vec![Write::Define { def: def.clone(), lineage: Lineage::Evolves { added: Default::default(), adds: Default::default(), staged }, visibility: None }];
-        let bytes = stage(&writes).encode_to_vec();
+        let writes = vec![Write::Define { def, lineage: Lineage::Evolves { added: Default::default(), adds: Default::default(), staged }, visibility: None }];
+        let bytes = applied(writes.clone(), Vec::new()).encode_to_vec();
         let frame = SubmitFrame::decode(&bytes).unwrap();
-        assert_eq!(frame.outcome(), &BatchOutcome::Staged { writes, mutation: 2, branch: Some(Branch::Alternative) });
+        assert!(matches!(frame.outcome(), BatchOutcome::Writes { writes: decoded, .. } if decoded == &writes));
         assert_eq!(frame.encode().unwrap(), bytes);
-        assert_eq!(frame.evidence(rtdb_typed::submit::batch_digest(&bytes)),
-            Evidence::Refused(Refusal::IndexBuilding { mutation: 2 }.at(Branch::Alternative.into())));
-        for invalid in [
-            stage(&[]),
-            stage(&[Write::Define { def, lineage: Lineage::Fresh, visibility: None }]),
-            stage(&[Write::Drop(notes)]),
-        ] {
-            assert_eq!(SubmitFrame::decode(&invalid.encode_to_vec()).unwrap_err().code.name, "rtdb.adapter/invalid-submit-frame");
-        }
+        assert!(matches!(frame.evidence(rtdb_typed::submit::batch_digest(&bytes)), Evidence::Applied { .. }));
     }
 
     #[test]

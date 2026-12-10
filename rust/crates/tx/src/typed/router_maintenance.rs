@@ -207,6 +207,7 @@ pub async fn plan_router_maintenance_for(
         Vec::new()
     };
     let typed = TypedDerivation {
+        cut_time: cut.system_time,
         definitions: if holds_registry {
             registry_definitions(prefetched.catalog_rows(&registry)?.into_iter().flatten().collect())?
         } else {
@@ -242,7 +243,7 @@ pub async fn plan_router_maintenance_for(
         let source = match projection.image {
             SampleImage::Typed(defined) => CalibrationSource::Typed {
                 definition: defined.clone(),
-                derivation: TypedDerivation { definitions: BTreeMap::from([(defined.def.table.clone(), defined.clone())]) },
+                derivation: TypedDerivation { cut_time: cut.system_time, definitions: BTreeMap::from([(defined.def.table.clone(), defined.clone())]) },
             },
             SampleImage::Sql => CalibrationSource::Sql(sql),
         };

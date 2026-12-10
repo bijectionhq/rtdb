@@ -27,7 +27,7 @@ use crate::{
     filter::{Predicate, ValidSelect, WitnessSelection},
     interest::Selection,
     judge::{BatchOutcome, PreparedBatch, Resolution, SubmitJudge},
-    model::{Defined, Row, TableName, ValidTime, Value, held_table},
+    model::{Defined, Row, SectionCoverage, TableName, ValidTime, Value, held_table},
     query::Query,
     read::{self, AdapterOrigin, ReadResult},
     reservation::{self, AfterConflict, ClassToken},
@@ -366,7 +366,7 @@ impl MemoryDatabase {
         &mut self, request: &Submit, principal: Digest, visibility: &DecisionVisibility, time: Timestamp,
         turn: Option<u64>, yields_to: &BTreeSet<ClassToken>,
     ) -> Result<OrderedDecision, Refusal> {
-        if self.member.is_none() { return Err(Refusal::UnknownTable); }
+        if self.member.is_none() { return Err(Refusal::EvidenceUnavailable); }
         let family = Arc::clone(&self.erasures);
         let mut family = family.lock().expect("memory erase ledger");
         let id = DatabaseId(self.id);
@@ -611,7 +611,7 @@ impl MemoryDatabase {
         let section = footprint.summary_section()?;
         let selection = witness.selection();
         let table = basis.tables.get(&selection.table)?;
-        let target = index_targets(&table.def, table.generation).find(|target| target.key == *section)?;
+        let target = index_targets(&table.def, table.generation, witness.cut().system_time.0).find(|target| target.key == *section)?;
         let access = scope.for_table(table.visibility.is_some());
         let label = table.visibility.as_ref().map(|label| label.column.as_str());
         let cut = witness.cut();
@@ -668,9 +668,17 @@ impl Event {
         AdapterOrigin::Committed { database: (self.owner != database).then_some(self.owner), position: self.at }
     }
 
+    fn image(&self, def: &Defined) -> Option<Image> {
+        let mut row = self.stored_row(def)?;
+        if let Ok(written) = i64::try_from(self.at) {
+            row.columns.insert(crate::model::WRITTEN_COLUMN.to_owned(), Value::Int64(written));
+        }
+        Some(Image { row, version: self.version })
+    }
+
     fn stored_row(&self, def: &Defined) -> Option<Row> {
         let mut row = self.row.clone()?;
-        if def.reads_written() && let Ok(written) = i64::try_from(self.at) {
+        if def.def.reads_written() && let Ok(written) = i64::try_from(self.at) {
             row.columns.insert(crate::model::WRITTEN_COLUMN.to_owned(), Value::Int64(written));
         }
         for column in &def.def.columns {
@@ -715,6 +723,12 @@ fn row_erased(row: &Row, erased: &BTreeSet<UnitDigest>) -> bool {
 }
 
 impl Table {
+    fn coverage(&self, identity: &[u8; 32], time: i64) -> SectionCoverage {
+        let has_rows = !self.rows.is_empty();
+        let maintained = maintained_keys(&self.def, self.generation, time).any(|(.., key)| key.identity == *identity);
+        SectionCoverage { held: u64::from(has_rows && maintained), missing: u64::from(has_rows && !maintained), owners: 1 }
+    }
+
     fn images<'e>(&self, events: &'e [Event], replaced: ValidTime, hidden: impl Fn(&Event) -> bool) -> Vec<(Row, &'e Event)> {
         let edits = events.iter().rev().map(|event| {
             (event.valid, (!hidden(event)).then(|| event.stored_row(&self.def)).flatten().map(|row| (row, event)))
@@ -734,10 +748,10 @@ impl Table {
     ) {
         let previous = self.rows.get(&key).map_or(&[][..], Vec::as_slice);
         let mut held = self.visible(previous, |event| event.erased(erased)).into_iter().map(|(row, event)| Asserted {
-            remaining: vec![span(row.valid)], image: Image { row: event.stored_row(&self.def).expect("an asserted image is a put"), version: event.version },
+            remaining: vec![span(row.valid)], image: event.image(&self.def).expect("an asserted image is a put"),
         }).collect();
-        let targets = index_targets(&self.def, self.generation).collect::<Vec<_>>();
-        let image = event.stored_row(&self.def).map(|row| Image { row, version: event.version });
+        let targets = index_targets(&self.def, self.generation, stamp.1).collect::<Vec<_>>();
+        let image = event.image(&self.def);
         derive_event(&mut held, span(event.valid), image, Some(stamp), &targets, delta);
         self.rows.entry(key).or_default().push(event);
     }
@@ -798,10 +812,6 @@ impl State {
                     cancelled: cancelled.clone(), erasures: erasures.clone(),
                 })
             }
-            BatchOutcome::Staged { writes, mutation, branch } => {
-                let cause = Refusal::IndexBuilding { mutation: *mutation };
-                (writes, Evidence::Refused(match branch { Some(branch) => cause.at((*branch).into()), None => cause }))
-            }
             BatchOutcome::Refused(cause) => return Ok(Evidence::Refused(cause.clone())),
         };
         for (ordinal, write) in writes.iter().enumerate() {
@@ -810,15 +820,19 @@ impl State {
                     let table = self.tables.entry(def.table.clone()).or_insert_with(|| Table {
                         def: Defined::fresh(def.clone()), visibility: None, generation: at, rows: BTreeMap::new(),
                     });
-                    let previous = maintained_keys(&table.def, table.generation).map(|(_, _, _, key)| key).collect::<BTreeSet<_>>();
+                    let previous = maintained_keys(&table.def, table.generation, time).map(|(_, _, _, key)| key).collect::<BTreeSet<_>>();
                     table.def = lineage.defined(def.clone(), at);
                     if let Some(visibility) = visibility { table.visibility = Some(visibility.clone()); }
-                    let missing = index_targets(&table.def, table.generation).filter(|target| !previous.contains(&target.key)).collect::<Vec<_>>();
+                    let missing = index_targets(&table.def, table.generation, time).filter(|target| !previous.contains(&target.key)).collect::<Vec<_>>();
                     if !missing.is_empty() {
+                        for target in &missing {
+                            self.sections.remove(&target.key);
+                            delta.remove(&target.key);
+                        }
                         for events in table.rows.values() {
                             let mut held = Vec::new();
                             for event in events {
-                                let image = (!event.erased(erased)).then(|| event.stored_row(&table.def)).flatten().map(|row| Image { row, version: event.version });
+                                let image = (!event.erased(erased)).then(|| event.image(&table.def)).flatten();
                                 derive_event(&mut held, span(event.valid), image, Some((event.at, event.version.system_from)), &missing, delta);
                             }
                         }
@@ -880,7 +894,7 @@ impl State {
                 }
                 Write::FoldExpired { table, place, projection, count } => {
                     use rtdb_index::section::SectionKey;
-                    let generation = self.tables.get(table).ok_or(Refusal::UnknownTable)?.generation;
+                    let generation = self.tables.get(table).ok_or_else(|| Refusal::UnknownTable { table: table.clone() })?.generation;
                     let key = SectionKey { table: table.table_ref(), identity: *projection, generation };
                     let held = self.kept_counts.entry((key, place.clone(), Timestamp(time))).or_default();
                     *held = held.checked_add(*count).ok_or(Refusal::EvidenceUnavailable)?;
@@ -1053,7 +1067,10 @@ impl Predecessor for PredecessorView<'_> {
     }
     fn unit_versions(&self) -> Result<&[UnitVersion], Refusal> { Ok(&self.units) }
     fn has_open_ancestor(&self) -> bool { self.has_open_ancestor }
-    fn covered(&self, _: &TableName, _: &[u8; 32]) -> Result<bool, Refusal> { Ok(true) }
+    fn coverage(&self, table: &TableName, identity: &[u8; 32]) -> Result<SectionCoverage, Refusal> {
+        let table = self.db.state.tables.get(table).ok_or(Refusal::EvidenceUnavailable)?;
+        Ok(table.coverage(identity, self.db.cut().system_time.0))
+    }
     fn row_deadlines(&self, table: &TableName, key: Option<&[u8]>) -> Result<Vec<HeldDeadline>, Refusal> {
         let table = table.table_ref();
         Ok(self.db.state.deadlines.iter().filter(|(row, _)| row.table == table && key.is_none_or(|key| row.row_key == key)).flat_map(|(row, slots)| {
@@ -1110,6 +1127,37 @@ mod tests {
             valid_time: false, expires: false,
             place_by: None,
         })
+    }
+
+    #[test]
+    fn describe_reports_stage_coverage_at_the_selected_cut() {
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        let Mutation::Define(target) = definition() else { unreachable!() };
+        let mut current = target.clone();
+        current.indexes.clear();
+        apply(&mut db, 1, vec![Mutation::Define(current.clone()), put(1, "fox", b"subject")]);
+        let stage = Mutation::Stage {
+            table: table(), def: target.clone(), lease: crate::model::StageLease { owner: b"builder".to_vec(), expires_at_micros: 4 },
+        };
+        assert!(matches!(apply(&mut db, 2, vec![stage]), Evidence::Applied { .. }));
+        apply(&mut db, 4, vec![put(2, "fox", b"subject")]);
+
+        let describe: Query = read::Read::Describe { table: table() }.into();
+        let at = |cut| {
+            let answers = complete(db.read(std::slice::from_ref(&describe), cut, &ReaderScope::Unrestricted, 1 << 20, Timestamp(20), None))
+                .unwrap().result.answers;
+            let Answer::Described(answer) = answers.into_iter().next().unwrap().answer else { panic!("described") };
+            answer
+        };
+        let historical = at(Some(2));
+        assert_eq!(historical.def, current);
+        assert!(historical.added.is_empty());
+        assert_eq!(historical.staged, vec![read::DescribedStage {
+            name: "body".into(), identity: crate::index_projection::projection(&target, &target.indexes[0], &[]).unwrap().identity(),
+            owner: b"builder".to_vec(), expires_at_micros: 4, coverage: SectionCoverage { held: 1, missing: 0, owners: 1 },
+        }]);
+        assert!(at(None).staged.is_empty());
+        assert!(complete(db.read(&[describe], None, &ReaderScope::PublicOnly, 1 << 20, Timestamp(20), None)).is_err());
     }
 
     fn text() -> Query {

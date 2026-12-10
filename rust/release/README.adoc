@@ -74,6 +74,12 @@ Download the release's zip, check it against its `.sha256`, and pass its path as
 `capabilities.json` declares what this source revision implements for a Store client: `{"api": "rtdb.adapter.v1", "features": [...]}`, the features sorted, unique and named `<area>.<feature>` in lowercase letters, digits and hyphens.
 `build.py` stamps it, canonical (keys sorted, no insignificant whitespace), as the node image's `io.rtdb.capabilities` label, records it in the image's `build.json` and `package.json`, and refuses an image whose label differs from the file at the archived revision.
 The commit that lands or removes a capability edits `capabilities.json` in the same commit; a consumer checks that its required features are a subset of the label.
+A feature name is a semantic contract.
+Any change to its meaning ships under a new name, even if the protobuf stays the same.
+Removing a feature removes its name.
+The Data service reports this list and its build revision in `Capabilities`.
+Clients can require contracts on each Data RPC using the comma-separated `x-rtdb-require` metadata.
+An unadvertised requirement returns `FAILED_PRECONDITION` and names the feature in `Error.feature`.
 
 [cols="1,3"]
 |===

@@ -73,7 +73,11 @@ fn image(defined: &Defined, event: &StoredEvent, cells: &rtdb_value::ordered::St
     let Some(Stored::Binary(key)) = cells.get(ID) else {
         return Err(Anomaly::from_code(crate::errors::STORED_ROW, format!("A row of {} has no binary _id", defined.def.table)));
     };
-    Ok(Image { row: cells::row(defined, key, event.valid_time, cells)?, version: version_of(event) })
+    let mut row = cells::row(defined, key, event.valid_time, cells)?;
+    if let Some(written) = cells::written_position(cells).and_then(|position| i64::try_from(position).ok()) {
+        row.columns.insert(rtdb_typed::model::WRITTEN_COLUMN.into(), rtdb_typed::model::Value::Int64(written));
+    }
+    Ok(Image { row, version: version_of(event) })
 }
 
 /// The versions of one row whose entries are asserted at the head of `history` (newest first), as every read takes it:
@@ -225,9 +229,9 @@ pub fn derive_write(
         let epoch_eligible = !defined.def.valid_time;
         let visibility = meta.visibility(table).cloned();
 
-        let mut indexes: Vec<_> = index_targets(defined, generation).collect();
+        let mut indexes: Vec<_> = index_targets(defined, generation, time).collect();
         for router in routers.iter().filter(|router| router.key.generation == generation && router.key.table == *table) {
-            indexes.extend(router_target(defined, router)?);
+            indexes.extend(router_target(defined, router, time)?);
         }
         if indexes.is_empty() { continue; }
         for target in &indexes { delta.entry(target.key.clone()).or_default(); }
@@ -345,7 +349,7 @@ pub(crate) fn republish_erased_corpora(
         if defined.def.valid_time { continue; }
         let visibility = meta.visibility(&table).cloned();
         let generation = meta.table(table).map_or(0, |definition| definition.generation);
-        let mut targets = index_targets(defined, generation)
+        let mut targets = index_targets(defined, generation, cut.system_time.0)
             .filter(|target| matches!(target.projection.kind, Kind::Text { .. })).peekable();
         if targets.peek().is_none() { continue; }
         let rows = place_after_erase(table, &place, write, snapshot, histories)?;
@@ -424,8 +428,8 @@ pub fn registry_definitions(events: Vec<StoredEvent>) -> Result<BTreeMap<TableNa
 /// The entries of one segment's rows alone (`events`, each committed at its own position and system time, applied in
 /// commit order), as a filtered fork's birth file holds them: every put asserts its version and every later event of
 /// its row retracts what it leaves with no visible valid time.
-pub fn derive_rows(defined: &Defined, generation: u64, events: Vec<StoredEvent>) -> Result<BTreeMap<SectionKey, Vec<SignedEntry>>> {
-    let indexes: Vec<_> = index_targets(defined, generation).collect();
+pub fn derive_rows(defined: &Defined, generation: u64, cut_time: Timestamp, events: Vec<StoredEvent>) -> Result<BTreeMap<SectionKey, Vec<SignedEntry>>> {
+    let indexes: Vec<_> = index_targets(defined, generation, cut_time.0).collect();
     derive_events(&indexes, &events, |_| true, |event| retained_image(defined, generation, event))
 }
 
@@ -449,7 +453,7 @@ pub fn witness_commits(
         return Err(rtdb_index::read_token::DerivedReadToken::invalid());
     }
     let sections: std::collections::BTreeSet<_> = footprint.sections().collect();
-    let indexes: Vec<_> = index_targets(defined, generation).filter(|target| sections.contains(&target.key)).collect();
+    let indexes: Vec<_> = index_targets(defined, generation, after.system_time.0).filter(|target| sections.contains(&target.key)).collect();
     let admitted: std::collections::BTreeSet<_> = events.iter().filter_map(|event| {
         let StoredOperation::Put(stored) = &event.operation else { return None };
         access.admits_cell(label_column.and_then(|column| stored.get(column))).then(|| version_of(event))
@@ -480,7 +484,7 @@ pub fn witness_commits(
 pub fn witness_expiry(defined: &Defined, generation: u64, row: Row, at: u64, time: i64) -> IndexDelta {
     let slice = (row.valid.from, row.valid.to.unwrap_or(i64::MAX));
     let image = Image { row, version: VersionId { iid: [0; 16], system_from: time, ordinal: 0 } };
-    index_targets(defined, generation).map(|target| {
+    index_targets(defined, generation, time).map(|target| {
         let mut entries = Vec::new();
         signed(&target, (at, time), &image, Sign::Minus, &[slice], true, &mut entries);
         (target.key, entries)
@@ -501,6 +505,7 @@ fn retained_image(defined: &Defined, generation: u64, event: &StoredEvent) -> Re
 /// section of one of their indexes again where its stored one is missing or damaged, or where a staged
 /// generation has none yet.
 pub struct TypedDerivation {
+    pub cut_time: Timestamp,
     pub definitions: BTreeMap<TableName, Defined>,
 }
 
@@ -509,7 +514,7 @@ impl SectionDerivation for TypedDerivation {
         let missing = || rtdb_fold_persisted::index::section_missing(&key.table);
         let name = TableName::new(&key.table.schema, &key.table.table).ok_or_else(missing)?;
         let defined = self.definitions.get(&name).ok_or_else(missing)?;
-        let target = index_targets(defined, key.generation).find(|held| held.key == *key).ok_or_else(missing)?;
+        let target = index_targets(defined, key.generation, self.cut_time.0).find(|held| held.key == *key).ok_or_else(missing)?;
         derive_file(&target, file, histories, |event| retained_image(defined, key.generation, event))
     }
 }
@@ -528,7 +533,7 @@ impl SectionDerivation for RoutedDerivation {
         let missing = || rtdb_fold_persisted::index::section_missing(&key.table);
         let name = TableName::new(&key.table.schema, &key.table.table).ok_or_else(missing)?;
         let defined = self.base.definitions.get(&name).ok_or_else(missing)?;
-        let target = router_target(defined, router)?.ok_or_else(missing)?;
+        let target = router_target(defined, router, self.base.cut_time.0)?.ok_or_else(missing)?;
         derive_file(&target, file, histories, |event| retained_image(defined, key.generation, event))
     }
 }
@@ -586,14 +591,14 @@ impl TypedProjections {
         let mut keys: Vec<_> = definitions.values().flat_map(|defined| {
             let table = defined.def.table.table_ref();
             let generation = head.meta.definition_at(&table, time).map_or(0, |definition| definition.generation);
-            maintained_keys(defined, generation).map(|(.., key)| key).collect::<Vec<_>>()
+            maintained_keys(defined, generation, time.0).map(|(.., key)| key).collect::<Vec<_>>()
         }).collect();
         for router in &routers {
             let scope = &router.generation.id().scope;
             let Some(name) = TableName::new(&scope.table.schema, &scope.table.table) else { continue };
             let Some(defined) = definitions.get(&name) else { continue };
             if head.meta.definition_at(&scope.table, time).is_some_and(|definition| definition.generation == scope.table_generation)
-                && router_target(defined, router)?.is_some()
+                && router_target(defined, router, time.0)?.is_some()
             {
                 keys.push(router.key.clone());
             }
@@ -607,7 +612,7 @@ impl TypedProjections {
                 keys.push(router.key.clone());
             }
         }
-        let typed = RoutedDerivation { base: TypedDerivation { definitions }, routers };
+        let typed = RoutedDerivation { base: TypedDerivation { cut_time: time, definitions }, routers };
         Ok(Maintained { keys, derivation: Box::new(DatabaseDerivation { typed, sql }), declarations })
     }
 }
@@ -664,7 +669,7 @@ mod tests {
         let defined = parts();
         let (first, second) = (row(b"r", b"a"), row(b"r", b"b"));
         let events = vec![put(1, 2, &second), put(1, 1, &first), put(2, 3, &row(b"s", b"a")), event(2, 4, StoredOperation::Delete)];
-        let derived = derive_rows(&defined, 0, events).unwrap();
+        let derived = derive_rows(&defined, 0, Timestamp(10), events).unwrap();
         let (key, entries) = derived.into_iter().next().unwrap();
         assert_eq!(key, section_key(&defined.def, "by_part", 0).unwrap());
         let sections = [Section::new(entries)];
@@ -682,10 +687,10 @@ mod tests {
         let (first, second, other) = (row(b"r", b"a"), row(b"r", b"b"), row(b"s", b"a"));
         let older = vec![put(1, 1, &first), put(2, 3, &other)];
         let newer = vec![put(1, 2, &second), event(2, 4, StoredOperation::Delete)];
-        let written = derive_rows(&defined, 0, [older.clone(), newer.clone()].concat()).unwrap().remove(&key).unwrap();
+        let written = derive_rows(&defined, 0, Timestamp(10), [older.clone(), newer.clone()].concat()).unwrap().remove(&key).unwrap();
         let mut histories: BTreeMap<Iid, Vec<StoredEvent>> = BTreeMap::new();
         for event in [older.clone(), newer.clone()].concat() { histories.entry(event.iid).or_default().insert(0, event); }
-        let derivation = TypedDerivation { definitions: BTreeMap::from([(defined.def.table.clone(), defined.clone())]) };
+        let derivation = TypedDerivation { cut_time: Timestamp(10), definitions: BTreeMap::from([(defined.def.table.clone(), defined.clone())]) };
         let parts = [derivation.derive(&key, &older, &histories).unwrap(), derivation.derive(&key, &newer, &histories).unwrap()];
         assert_eq!(Section::new(parts.iter().flat_map(|part| part.entries().to_vec()).collect()), Section::new(written.clone()));
         assert!(parts[1].entries().iter().any(|entry| entry.sign == rtdb_index::section::Sign::Minus),
@@ -710,7 +715,7 @@ mod tests {
         let mut newer = put(1, 2, &row(b"r", b"b"));
         newer.valid_time = Interval::from_micros(10, 20).unwrap();
         let histories = BTreeMap::from([(older.iid, vec![newer.clone(), older.clone()])]);
-        let derivation = TypedDerivation { definitions: BTreeMap::from([(defined.def.table.clone(), defined)]) };
+        let derivation = TypedDerivation { cut_time: Timestamp(10), definitions: BTreeMap::from([(defined.def.table.clone(), defined)]) };
         let sections = [
             derivation.derive(&key, std::slice::from_ref(&older), &histories).unwrap(),
             derivation.derive(&key, std::slice::from_ref(&newer), &histories).unwrap(),
@@ -765,7 +770,7 @@ mod tests {
         after.valid_time = Interval::from_micros(10, 20).unwrap();
         let erased = EraseMask::new([version_of(&before)]);
         let mask = EraseMask::default();
-        let entries = derive_rows(&defined, 0, vec![before, after]).unwrap().into_values().next().unwrap();
+        let entries = derive_rows(&defined, 0, Timestamp(10), vec![before, after]).unwrap().into_values().next().unwrap();
         let sections = [Section::new(entries)];
         let ranges = [ordered_prefix(b"home", &[Value::Binary(b"one".to_vec())]).unwrap()];
         let total = |cut, valid: ValidSelect, now, mask| {
@@ -794,7 +799,7 @@ mod tests {
         };
         let erased = put(1, 1, &row_with(b"first", "private"));
         let kept = put(2, 2, &row_with(b"second", "public"));
-        let target = index_targets(&defined, 0).next().unwrap();
+        let target = index_targets(&defined, 0, 10).next().unwrap();
         let store = rtdb_unit_store::memory::writer();
         let budget = rtdb_budget::memory::MemoryBudget::new(1 << 20);
         let head = HeadState::empty(
@@ -838,7 +843,7 @@ mod tests {
         let older = put(1, 1, &original);
         let mut newer = put(1, 2, &update);
         newer.valid_time = Interval::from_micros(10, 20).unwrap();
-        let entries = derive_rows(&defined, 0, vec![newer, older.clone()]).unwrap().into_values().next().unwrap();
+        let entries = derive_rows(&defined, 0, Timestamp(10), vec![newer, older.clone()]).unwrap().into_values().next().unwrap();
         let sections = [Section::new(entries)];
         let places = [b"home".to_vec()].into();
         let staged = Staged::default();
@@ -871,7 +876,7 @@ mod tests {
         let older = put(1, 1, &original);
         let mut newer = put(1, 2, &update);
         newer.valid_time = Interval::from_micros(10, 20).unwrap();
-        let entries = derive_rows(&defined, 0, vec![newer, older.clone()]).unwrap().into_values().next().unwrap();
+        let entries = derive_rows(&defined, 0, Timestamp(10), vec![newer, older.clone()]).unwrap().into_values().next().unwrap();
         let merged = Section::merge([Section::new(entries)], i64::MAX).unwrap();
         assert!(merged.entries().iter().all(|entry| entry.sign == Sign::Plus));
         assert!(merged.entries().iter().any(|entry| entry.version == version_of(&older)));
@@ -903,7 +908,7 @@ mod tests {
         let right = doc(2, b"b", b"right", "fox owl");
         let corpus = doc(3, b"c", b"right", "owl owl owl");
         let derive = |events| {
-            let entries = derive_rows(&defined, 0, events).unwrap().into_values().next().unwrap();
+            let entries = derive_rows(&defined, 0, Timestamp(10), events).unwrap().into_values().next().unwrap();
             Section::new(entries)
         };
         let left_sections = [derive(vec![left.clone()])];
@@ -984,14 +989,14 @@ mod tests {
         let old = put(1, 1, &vector(b"a", b"home", -40.0));
         let new = put(1, 2, &vector(b"a", b"home", 40.0));
         let elsewhere = put(2, 1, &vector(b"b", b"annex", 50.0));
-        let target = router_target(&defined, &router).unwrap().unwrap();
+        let target = router_target(&defined, &router, 10).unwrap().unwrap();
         let events = vec![new.clone(), old.clone(), elsewhere.clone()];
         let signed = derive_events(&[target], &events, |_| true, |event| retained_image(&defined, 0, event)).unwrap();
         assert_eq!(signed[&key].len(), 3);
         assert!(signed[&key].iter().any(|entry| entry.version == version_of(&old) && entry.sign == Sign::Minus));
         assert!(signed[&key].iter().all(|entry| entry.key.starts_with(&rtdb_index::projection::vector_generation_prefix(b"home", 8))));
         let histories = BTreeMap::from([(old.iid, vec![new, old]), (elsewhere.iid, vec![elsewhere])]);
-        let derivation = RoutedDerivation { base: TypedDerivation { definitions: BTreeMap::from([(defined.def.table.clone(), defined)]) }, routers: vec![router] };
+        let derivation = RoutedDerivation { base: TypedDerivation { cut_time: Timestamp(10), definitions: BTreeMap::from([(defined.def.table.clone(), defined)]) }, routers: vec![router] };
         assert_eq!(derivation.derive(&key, &events, &histories).unwrap(), Section::new(signed[&key].clone()));
     }
 
@@ -1010,7 +1015,7 @@ mod tests {
         let first = put(1, 1, &row_with_vector(b"first", b"match"));
         let moved = put(1, 2, &row_with_vector(b"first", b"other"));
         let second = put(2, 1, &row_with_vector(b"second", b"match"));
-        let entries = derive_rows(&defined, 0, vec![first.clone(), moved, second.clone()]).unwrap().into_values().next().unwrap();
+        let entries = derive_rows(&defined, 0, Timestamp(10), vec![first.clone(), moved, second.clone()]).unwrap().into_values().next().unwrap();
         let sections = [Section::new(entries)];
         let query = Query {
             predicate: Predicate {
@@ -1052,16 +1057,16 @@ mod tests {
             name: "embedding".into(), ty: ColumnType::Vector { dims: 2 }, nullable: false,
             backfill: Some(Value::Vector(vec![F32(1.0), F32(0.0)])),
         };
-        staged.staged.push(StagedIndex { index: index.clone(), added_columns: vec![column.clone()] });
+        staged.staged.push(StagedIndex { index: index.clone(), added_columns: vec![column.clone()], target_expires: false, owner: vec![1], expires_at_micros: 11 });
         let mut active = staged.clone();
         active.staged.clear();
         active.added.insert(column.name.clone(), 2);
         active.def.columns.push(column);
         active.def.indexes.push(index.clone());
         let before = put(1, 1, &row(b"old", b"part"));
-        let staged_entries = derive_rows(&staged, 0, vec![before.clone()]).unwrap();
+        let staged_entries = derive_rows(&staged, 0, Timestamp(10), vec![before.clone()]).unwrap();
         assert_eq!(staged_entries.values().flatten().count(), 1);
-        assert_eq!(staged_entries, derive_rows(&active, 0, vec![before]).unwrap());
+        assert_eq!(staged_entries, derive_rows(&active, 0, Timestamp(10), vec![before]).unwrap());
         let identity = projection(&active.def, &index, &[]).unwrap().identity();
 
         let mut recall_changed = index.clone();
@@ -1094,7 +1099,7 @@ mod tests {
             put(2, 1, &document(b"b", b"home", "fox fox")),
             put(3, 1, &document(b"c", b"outside", "fox")),
         ];
-        let entries = derive_rows(&defined, 0, events).unwrap().into_values().next().unwrap();
+        let entries = derive_rows(&defined, 0, Timestamp(10), events).unwrap().into_values().next().unwrap();
         let sections = [Section::new(entries)];
         let mask = EraseMask::default();
         let added = document(b"d", b"annex", "owl owl owl");
@@ -1111,7 +1116,7 @@ mod tests {
         let score = 2.0_f64.ln() * 2.2 / (1.0 + 1.2 * (0.25 + 0.75 / 2.0));
         assert!((hits[0].score.0 - score).abs() < 1e-12);
 
-        let committed = derive_rows(&defined, 0, vec![put(1, 1, &document(b"a", b"home", "fox")), put(4, 1, &added)])
+        let committed = derive_rows(&defined, 0, Timestamp(10), vec![put(1, 1, &document(b"a", b"home", "fox")), put(4, 1, &added)])
             .unwrap().into_values().next().unwrap();
         let committed = [Section::new(committed)];
         let no_edits = Staged::default();
@@ -1145,7 +1150,7 @@ mod tests {
 
             let mut added = row(b"a", b"");
             added.columns.insert("part".into(), Value::Utf8(token.into()));
-            let writes = derive_rows(&defined, 0, vec![put(1, 2, &added)]).unwrap();
+            let writes = derive_rows(&defined, 0, Timestamp(10), vec![put(1, 2, &added)]).unwrap();
             for use_as in [Use::Live, Use::Unchanged] {
                 assert_eq!(
                     footprint.matcher(use_as).commit(&writes, false, |_, _| true, |_| true),

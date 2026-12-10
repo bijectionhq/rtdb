@@ -73,6 +73,14 @@ impl SectionSource for MemorySections<'_> {
 
     fn vector_routing(&self) -> VectorRouting { VectorRouting::Exact }
 
+    async fn coverage(&self, key: &SectionKey) -> Result<crate::model::SectionCoverage> {
+        let table = TableName::new(&key.table.schema, &key.table.table).ok_or_else(|| {
+            Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "A staged section names an invalid typed table")
+        })?;
+        let table = self.state.tables.get(&table).ok_or_else(|| crate::read::unknown_table(&table))?;
+        Ok(table.coverage(&key.identity, self.cut.system_time.0))
+    }
+
     fn generation(&self, table: &TableRef) -> u64 {
         TableName::new(&table.schema, &table.table).and_then(|name| self.state.tables.get(&name)).map_or(0, |table| table.generation)
     }

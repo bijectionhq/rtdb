@@ -9,7 +9,7 @@ use crate::protocol::proto::{
     Cut, Empty, ScopeRef, ServingScope, SuspensionIdentity,
     refusal::{
         Erased, Expired, Fenced, Gone, GoneCause, GrantRootRotationStale, HeadMoved, LimitExceeded, LimitKind, Moved, NameTaken, OutOfWindow,
-        OverloadDimension, Overloaded, Reason, RowAbsent, Suspended, Undone, Unsupported,
+        OverloadDimension, Overloaded, Reason, RowAbsent, Suspended, Undone, UnknownTable, Unsupported,
         Unauthorized, VectorUncalibrated, VectorWork, WriterEpochStale,
     },
 };
@@ -99,7 +99,11 @@ pub fn anomaly_refusal(error: &Anomaly) -> Option<Reason> {
         Kind::Forbidden(ForbiddenKind::GrantRootRotationNotAuthorized) => Reason::GrantRootRotationNotAuthorized(Empty {}),
         Kind::Forbidden(ForbiddenKind::ProtectedRowUnreadable) => Reason::ProtectedRowUnreadable(Empty {}),
         Kind::Forbidden(ForbiddenKind::ConstraintAboveWriter) => Reason::ConstraintAboveWriter(Empty {}),
-        Kind::NotFound(NotFoundKind::Table) => Reason::UnknownTable(Empty {}),
+        Kind::NotFound(NotFoundKind::Table) => Reason::UnknownTable(UnknownTable {
+            table: error.context.get("table").and_then(|table| table.as_str())
+                .and_then(|table| rtdb_typed::model::TableName::try_from(table.to_owned()).ok())
+                .as_ref().map(rtdb_adapter_api::typed::table_to_wire),
+        }),
         Kind::NotFound(NotFoundKind::KeyExpired) => Reason::KeyExpired(Empty {}),
         Kind::NotFound(NotFoundKind::IncompleteHistory) => Reason::IncompleteHistory(Empty {}),
         Kind::Incorrect(IncorrectKind::InvalidPredicate) => Reason::InvalidPredicate(Empty {}),
@@ -440,7 +444,7 @@ mod tests {
             (Kind::Conflict(ConflictKind::CapacityExceeded), Reason::CapacityExceeded(Empty {})),
             (Kind::Conflict(ConflictKind::PoolNotEmpty), Reason::PoolNotEmpty(Empty {})),
             (Kind::Conflict(ConflictKind::PoolClosed), Reason::PoolClosed(Empty {})),
-            (Kind::NotFound(NotFoundKind::Table), Reason::UnknownTable(Empty {})),
+            (Kind::NotFound(NotFoundKind::Table), Reason::UnknownTable(UnknownTable { table: None })),
             (Kind::Incorrect(IncorrectKind::InvalidPredicate), Reason::InvalidPredicate(Empty {})),
             (Kind::Incorrect(IncorrectKind::InvalidReadWitness), Reason::InvalidReadWitness(Empty {})),
             (Kind::Incorrect(IncorrectKind::ErasedAggregateField), Reason::ErasedAggregateField(Empty {})),
