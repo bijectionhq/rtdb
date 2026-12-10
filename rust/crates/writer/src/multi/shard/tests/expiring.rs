@@ -16,10 +16,10 @@ use super::*;
 
 const PRINCIPAL: [u8; 32] = [4; 32];
 
-fn lasting() -> TableName { TableName::new("app", "lasting").unwrap() }
+pub(super) fn lasting() -> TableName { TableName::new("app", "lasting").unwrap() }
 
 /// A table with a row lifetime: its rows may carry an `_expires`.
-fn lasting_definition() -> TableDef {
+pub(super) fn lasting_definition() -> TableDef {
     TableDef {
         table: lasting(),
         columns: vec![ColumnDef { name: "owner".to_owned(), ty: ColumnType::Utf8, nullable: true, backfill: None }],
@@ -30,7 +30,7 @@ fn lasting_definition() -> TableDef {
 }
 
 /// A put of the row `id` owned by `owner`, expiring at `expires`.
-fn put_lasting(id: &[u8], owner: &str, expires: Option<Instant>) -> adapter::Mutation {
+pub(super) fn put_lasting(id: &[u8], owner: &str, expires: Option<Instant>) -> adapter::Mutation {
     adapter::Mutation::Put {
         table: lasting(),
         row: adapter::PutRow {
@@ -59,7 +59,7 @@ fn no_live(owner: &str) -> Guard {
 }
 
 /// A typed submission of `ops` under `guards` the writer decides as any other request.
-fn typed(writer: &ShardWriter, retry: u8, guards: Vec<Guard>, ops: Vec<adapter::Mutation>) -> ShardRequest {
+pub(super) fn typed(writer: &ShardWriter, retry: u8, guards: Vec<Guard>, ops: Vec<adapter::Mutation>) -> ShardRequest {
     ShardRequest::Plain(GuardedWrite::adapter(PRINCIPAL, adapter::Submit {
         database_id: rtdb_budget::kernel::log_database_id(writer.head().cut().basis.database_id()).0,
         retry_key: vec![retry; 16],
@@ -71,12 +71,12 @@ fn typed(writer: &ShardWriter, retry: u8, guards: Vec<Guard>, ops: Vec<adapter::
 }
 
 /// Decides `request` alone and answers what the judge said of it: `Applied`, or the refusal it answered unrecorded.
-async fn judged(writer: &mut ShardWriter, request: ShardRequest) -> Evidence {
+pub(super) async fn judged(writer: &mut ShardWriter, request: ShardRequest) -> Evidence {
     let reply = writer.run(std::slice::from_ref(&request)).await.remove(0).unwrap();
     reply.adapter.expect("a typed submission answers its evidence")
 }
 
-fn applied(evidence: &Evidence) -> bool { matches!(evidence, Evidence::Applied { .. }) }
+pub(super) fn applied(evidence: &Evidence) -> bool { matches!(evidence, Evidence::Applied { .. }) }
 
 /// A row is live strictly before its expiry, and the expiry of a put is judged at the time its grant assigned: an
 /// expiry at the commit refuses `Expired`, one a microsecond later commits.

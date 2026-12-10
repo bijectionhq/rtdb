@@ -112,6 +112,8 @@ pub struct Sharded {
     born: BTreeMap<ShardId, Version>,
     policy: Option<Box<dyn PlacementPolicy>>,
     memory: Arc<MemoryBudget>,
+    /// The clock each shard's expiry sweep arms its timer on (SHARD-v2 R11).
+    arming: crate::multi::expiry::ArmingClock,
     limits: Limits,
     /// Where its shards' own databases are created: every shard, home included, owns a Logkeeper database (SHARD-v2 §2).
     own: Arc<dyn ShardDatabases>,
@@ -480,7 +482,7 @@ impl Sharded {
     pub(crate) fn resume(&mut self) {
         for (shard, writer) in std::mem::take(&mut self.writers) {
             let queue = self.queues.remove(&shard).unwrap_or_else(|| self.routes.open(shard));
-            let lane = Lane::spawn(writer, queue, Arc::clone(&self.routes), self.gate_of(shard), Arc::clone(&self.due));
+            let lane = Lane::spawn(writer.with_arming_clock(Arc::clone(&self.arming)), queue, Arc::clone(&self.routes), self.gate_of(shard), Arc::clone(&self.due));
             self.lanes.insert(shard, lane);
         }
         for (shard, mut queue) in std::mem::take(&mut self.queues) {
@@ -896,7 +898,7 @@ impl WriterCore {
             writers: BTreeMap::from([(ShardId::HOME, home_writer)]), queues: BTreeMap::new(), lanes: BTreeMap::new(),
             routes: Arc::new(Routes::new(Arc::clone(&home))), due: Arc::new(Notify::new()),
             roots: BTreeMap::new(), born: BTreeMap::new(), policy: None,
-            memory: Arc::clone(&self.options.memory), limits: self.options.limits,
+            memory: Arc::clone(&self.options.memory), arming: self.arming_clock(), limits: self.options.limits,
             own: databases, own_ports: BTreeMap::new(), trimmed: BTreeMap::new(), endpoint: std::sync::OnceLock::new(),
             node: self.options.node.clone(),
         };

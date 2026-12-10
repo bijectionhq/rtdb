@@ -1,6 +1,7 @@
-//! The single-shard writer's expiry inspection and one ordered sweep page per turn.
+//! The expiry inspection and one ordered sweep page per turn: the single-shard writer's, and each shard's over the places it
+//! owns at its cut (SHARD-v2 R11, [`crate::multi::shard::expiry`]), which share the page planner below.
 
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 
 use rtdb_fold_persisted::{
     catalog::Admission,
@@ -8,6 +9,7 @@ use rtdb_fold_persisted::{
     persisted::{KeySeek, seek_ranges},
 };
 use rtdb_format::{event::{StoredEvent, StoredOperation}, place::row_key};
+use rtdb_unit_store::cache::BufferPool;
 use rtdb_tx::{
     adapter_request::{Evidence, ExpiryEntry, Refusal, Submit, SWEEP_PAGE_SIZE, SWEEP_PRINCIPAL, WindowSide},
     request::RequestKind,
@@ -20,12 +22,24 @@ use rtdb_value::{
 
 use super::{Role, WriterCore};
 
+/// Reads the wall in microseconds, to arm a timer and bound what a pass nominates; no decision reads it (SHARD-v2 §6). A
+/// shard holds this reading and never the wall clock itself.
+pub(in crate::multi) type ArmingClock = Arc<dyn Fn() -> i64 + Send + Sync>;
+
+impl WriterCore {
+    /// The arming clock of the shards this writer runs: this node's wall.
+    pub(in crate::multi) fn arming_clock(&self) -> ArmingClock {
+        let wall = Arc::clone(&self.options.wall);
+        Arc::new(move || wall.now().as_micros())
+    }
+}
+
 /// Delay before retrying a failed seek/append or checking a keeper clock behind the local wall clock.
-const CLOCK_RETRY_MICROS: i64 = 1_000_000;
+pub(in crate::multi) const CLOCK_RETRY_MICROS: i64 = 1_000_000;
 
 /// The expiry index and inclusive lower bound of the next seek within it.
 #[derive(Clone)]
-struct Cursor {
+pub(in crate::multi) struct Cursor {
     index: TableRef,
     from: Vec<u8>,
 }
@@ -39,46 +53,62 @@ impl Cursor {
 
 /// The pass's cutoff stays fixed across pages, so busy places cannot extend its range indefinitely.
 #[derive(Clone)]
-struct Scan {
-    cursor: Option<Cursor>,
-    through: i64,
-    next_expiry: Option<i64>,
-    basis: u64,
-    revisit: bool,
+pub(in crate::multi) struct Scan {
+    pub(in crate::multi) cursor: Option<Cursor>,
+    pub(in crate::multi) through: i64,
+    pub(in crate::multi) next_expiry: Option<i64>,
+    pub(in crate::multi) basis: u64,
+    pub(in crate::multi) revisit: bool,
 }
 
 #[derive(Default)]
-enum Work {
+pub(in crate::multi) enum Work {
     #[default]
     Inspect,
     Scan(Scan),
-    Armed { basis: u64, next_expiry: Option<i64> },
+    /// Nothing is due before `next_expiry` at the head `basis`, under the placement map `placement` (the version of its
+    /// last `Place`; always 0 at N = 1, whose places never move).
+    Armed { basis: u64, placement: u64, next_expiry: Option<i64> },
 }
 
 /// Passive state, confined to the writer. A cold head begins another inspection on wake.
 #[derive(Default)]
-pub(super) struct Schedule {
-    work: Work,
-    retry_at: Option<i64>,
+pub(in crate::multi) struct Schedule {
+    pub(in crate::multi) work: Work,
+    pub(in crate::multi) retry_at: Option<i64>,
 }
 
 impl Schedule {
-    fn due(&self, basis: u64, inspect_at: i64) -> Option<i64> {
+    /// When the next sweep is due: the earliest future expiry the last complete pass found, while the head and the
+    /// placement map are the ones it found it at, and otherwise now, to inspect again.
+    pub(in crate::multi) fn due(&self, basis: u64, placement: u64, inspect_at: i64) -> Option<i64> {
         match self.work {
-            Work::Armed { basis: checked, next_expiry } if basis == checked => next_expiry,
+            Work::Armed { basis: checked, placement: seen, next_expiry } if basis == checked && placement == seen => next_expiry,
             Work::Inspect | Work::Scan(_) | Work::Armed { .. } => Some(inspect_at),
         }
     }
+
+    /// Begins another inspection: a place moved to or from the writer, or a successor took over its seat.
+    pub(in crate::multi) fn invalidate(&mut self) {
+        self.work = Work::Inspect;
+        self.retry_at = None;
+    }
+
+    /// The delay before the sweep due at `at`, no sooner than a retry the writer deferred to.
+    pub(in crate::multi) fn delay(&self, at: i64, now: i64) -> Duration {
+        let at = self.retry_at.map_or(at, |retry| at.max(retry));
+        Duration::from_micros(at.saturating_sub(now).max(0) as u64)
+    }
 }
 
-enum Step {
+pub(in crate::multi) enum Step {
     Page { after: Cursor, entries: Vec<ExpiryEntry> },
     Place { after: Cursor, next_expiry: i64 },
     Skip(Cursor),
     End,
 }
 
-fn expiry_indexes(head: &HeadState) -> impl Iterator<Item = &TableRef> {
+pub(in crate::multi) fn expiry_indexes(head: &HeadState) -> impl Iterator<Item = &TableRef> {
     let snapshot = head.snapshot();
     head.meta.tables(head.cut().basis)
         .map(|(table, _)| table)
@@ -98,7 +128,7 @@ impl WriterCore {
         let head = self.head();
         let cut = head.cut();
         expiry_indexes(&head).next()?;
-        self.row_expiry.due(cut.basis.position(), cut.system_time.0)
+        self.row_expiry.due(cut.basis.position(), 0, cut.system_time.0)
     }
 
     pub(super) fn row_expiry_delay(&self) -> Option<Duration> {
@@ -106,9 +136,7 @@ impl WriterCore {
             return None;
         }
         let at = self.row_expiry_due()?;
-        let at = self.row_expiry.retry_at.map_or(at, |retry| at.max(retry));
-        let delay = at.saturating_sub(self.options.wall.now().as_micros()).max(0);
-        Some(Duration::from_micros(delay as u64))
+        Some(self.row_expiry.delay(at, self.options.wall.now().as_micros()))
     }
 
     pub(super) fn defer_row_expiry(&mut self) {
@@ -134,7 +162,7 @@ impl WriterCore {
         // A write behind the cursor may have made another row eligible. Finish this pass, then rescan.
         scan.revisit |= scan.basis != basis;
         scan.basis = basis;
-        let step = self.expiry_step(&head, &scan).await?;
+        let step = expiry_step(&head, &self.buffers, &self.options.memory, &scan, &|_| true).await?;
         let mut wrote = false;
         match step {
             Step::Page { after, entries } => {
@@ -167,7 +195,7 @@ impl WriterCore {
                 self.row_expiry.work = if scan.revisit {
                     Work::Inspect
                 } else {
-                    Work::Armed { basis, next_expiry: scan.next_expiry }
+                    Work::Armed { basis, placement: 0, next_expiry: scan.next_expiry }
                 };
                 self.row_expiry.retry_at = None;
                 if scan.next_expiry.is_some_and(|at| at <= self.options.wall.now().as_micros()) {
@@ -180,71 +208,82 @@ impl WriterCore {
         self.row_expiry.retry_at = None;
         Ok(wrote)
     }
-
-    async fn expiry_step(&self, head: &HeadState, scan: &Scan) -> Result<Step> {
-        let Some(table) = expiry_indexes(head).find(|index| scan.cursor.as_ref().is_none_or(|cursor| *index >= &cursor.index)) else {
-            return Ok(Step::End);
-        };
-        let cursor = scan.cursor.as_ref().filter(|cursor| &cursor.index == table).cloned()
-            .unwrap_or_else(|| Cursor { index: table.clone(), from: Vec::new() });
-        let missing = head.unresident([table]);
-        let resident;
-        let head = if missing.is_empty() {
-            head
-        } else {
-            resident = head.make_resident(&missing).await?;
-            &resident
-        };
-        // Find the next occupied place with one key. At that place the due range is strictly bounded by the cutoff.
-        let mut first = self.expiry_keys(head, table, &cursor.from, &[], 1).await?;
-        let Some((first, live)) = first.pop() else {
-            return Ok(match expiry_indexes(head).find(|next| *next > table) {
-                Some(next) => Step::Skip(Cursor { index: next.clone(), from: Vec::new() }),
-                None => Step::End,
-            });
-        };
-        let (place, expires, _) = index::split_expires_key(&first)
-            .ok_or_else(|| sweep_error("Malformed expiry index key"))?;
-        if expires > scan.through {
-            return Ok(if live {
-                Step::Place {
-                    after: Cursor { index: table.clone(), from: index::place_entries(&place).1 },
-                    next_expiry: expires,
-                }
-            } else {
-                Step::Skip(cursor.after(first))
-            });
-        }
-
-        let (start, end) = index::expiring_at(&place, None, scan.through.checked_add(1));
-        let keys = self.expiry_keys(head, table, first.as_slice().max(start.as_slice()), &end, SWEEP_PAGE_SIZE).await?;
-        let last = keys.last().ok_or_else(|| sweep_error("A repeated seek at the same cut lost its first expiry key"))?;
-        let after = cursor.after(last.0.clone());
-        let typed = index::expiry_table(table).ok_or_else(|| sweep_error("Expected a typed expiry index"))?;
-        let entries = keys.into_iter().filter(|(_, live)| *live).map(|(key, _)| {
-            let (_, expires, id) = index::split_expires_key(&key)
-                .ok_or_else(|| sweep_error("Malformed expiry index key"))?;
-            Ok(ExpiryEntry { table: typed.clone(), key: row_key(&place, id), expires })
-        }).collect::<Result<_>>()?;
-        Ok(Step::Page { after, entries })
-    }
-
-    async fn expiry_keys(
-        &self, head: &HeadState, table: &TableRef, from: &[u8], to: &[u8], wanted: usize,
-    ) -> Result<Vec<(Vec<u8>, bool)>> {
-        let end = (!to.is_empty()).then(|| EntityId::Binary(to.to_vec()));
-        let range = TypedRange::between(&EntityId::Binary(from.to_vec()), end.as_ref())?;
-        let seek = KeySeek { range: &range, reverse: false, wanted: Some(wanted) };
-        let mut admission = Admission::read(&self.options.memory)?;
-        // Count every resolved key, including retired ones, so tombstones cannot make a page unbounded.
-        let found = seek_ranges(head, &self.buffers, table, head.cut(), &[seek], &|_: &[StoredEvent]| true, &mut admission).await?;
-        found.entries.into_iter().flatten().map(|(id, events)| match id {
-            EntityId::Binary(key) => Ok((key, events.iter().any(|e| matches!(e.operation, StoredOperation::Put(_))))),
-            _ => Err(sweep_error("A typed expiry index contains a non-binary key")),
-        }).collect()
-    }
 }
 
-fn sweep_error(message: impl Into<String>) -> Anomaly {
+/// The next step of the pass `scan` at `head`: a bounded page of due entries at the next occupied place `owns` holds, the
+/// place's earliest future expiry, or a place or an index skipped. A shard passes the places it owns at its cut, so its
+/// pass seeks and iterates its cursor over those places alone (SHARD-v2 R11).
+pub(in crate::multi) async fn expiry_step(
+    head: &HeadState, buffers: &Arc<BufferPool>, memory: &Arc<rtdb_budget::memory::MemoryBudget>, scan: &Scan,
+    owns: &(dyn Fn(&[u8]) -> bool + Sync),
+) -> Result<Step> {
+    let Some(table) = expiry_indexes(head).find(|index| scan.cursor.as_ref().is_none_or(|cursor| *index >= &cursor.index)) else {
+        return Ok(Step::End);
+    };
+    let cursor = scan.cursor.as_ref().filter(|cursor| &cursor.index == table).cloned()
+        .unwrap_or_else(|| Cursor { index: table.clone(), from: Vec::new() });
+    let missing = head.unresident([table]);
+    let resident;
+    let head = if missing.is_empty() {
+        head
+    } else {
+        resident = head.make_resident(&missing).await?;
+        &resident
+    };
+    // Find the next occupied place with one key. At that place the due range is strictly bounded by the cutoff.
+    let mut first = expiry_keys(head, buffers, memory, table, &cursor.from, &[], 1).await?;
+    let Some((first, live)) = first.pop() else {
+        return Ok(match expiry_indexes(head).find(|next| *next > table) {
+            Some(next) => Step::Skip(Cursor { index: next.clone(), from: Vec::new() }),
+            None => Step::End,
+        });
+    };
+    let (place, expires, _) = index::split_expires_key(&first)
+        .ok_or_else(|| sweep_error("Malformed expiry index key"))?;
+    if !owns(&place) {
+        // A place another shard owns at the cut is that shard's to sweep: the cursor moves past all of it.
+        return Ok(Step::Skip(Cursor { index: table.clone(), from: index::place_entries(&place).1 }));
+    }
+    if expires > scan.through {
+        return Ok(if live {
+            Step::Place {
+                after: Cursor { index: table.clone(), from: index::place_entries(&place).1 },
+                next_expiry: expires,
+            }
+        } else {
+            Step::Skip(cursor.after(first))
+        });
+    }
+
+    let (start, end) = index::expiring_at(&place, None, scan.through.checked_add(1));
+    let keys = expiry_keys(head, buffers, memory, table, first.as_slice().max(start.as_slice()), &end, SWEEP_PAGE_SIZE).await?;
+    let last = keys.last().ok_or_else(|| sweep_error("A repeated seek at the same cut lost its first expiry key"))?;
+    let after = cursor.after(last.0.clone());
+    let typed = index::expiry_table(table).ok_or_else(|| sweep_error("Expected a typed expiry index"))?;
+    let entries = keys.into_iter().filter(|(_, live)| *live).map(|(key, _)| {
+        let (_, expires, id) = index::split_expires_key(&key)
+            .ok_or_else(|| sweep_error("Malformed expiry index key"))?;
+        Ok(ExpiryEntry { table: typed.clone(), key: row_key(&place, id), expires })
+    }).collect::<Result<_>>()?;
+    Ok(Step::Page { after, entries })
+}
+
+async fn expiry_keys(
+    head: &HeadState, buffers: &Arc<BufferPool>, memory: &Arc<rtdb_budget::memory::MemoryBudget>, table: &TableRef,
+    from: &[u8], to: &[u8], wanted: usize,
+) -> Result<Vec<(Vec<u8>, bool)>> {
+    let end = (!to.is_empty()).then(|| EntityId::Binary(to.to_vec()));
+    let range = TypedRange::between(&EntityId::Binary(from.to_vec()), end.as_ref())?;
+    let seek = KeySeek { range: &range, reverse: false, wanted: Some(wanted) };
+    let mut admission = Admission::read(memory)?;
+    // Count every resolved key, including retired ones, so tombstones cannot make a page unbounded.
+    let found = seek_ranges(head, buffers, table, head.cut(), &[seek], &|_: &[StoredEvent]| true, &mut admission).await?;
+    found.entries.into_iter().flatten().map(|(id, events)| match id {
+        EntityId::Binary(key) => Ok((key, events.iter().any(|e| matches!(e.operation, StoredOperation::Put(_))))),
+        _ => Err(sweep_error("A typed expiry index contains a non-binary key")),
+    }).collect()
+}
+
+pub(in crate::multi) fn sweep_error(message: impl Into<String>) -> Anomaly {
     Anomaly::from_code(crate::errors::EXPIRY_SWEEP, message)
 }

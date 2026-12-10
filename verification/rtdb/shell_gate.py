@@ -4807,9 +4807,9 @@ class ShellTests(unittest.TestCase):
             ("home seals each frame under its writer epoch at the coordinates it placed the frame at",
              "epoch: self.epoch, record: frame.record,", "epoch: WriterEpoch(0), record: frame.record,"),
             ("an acknowledged group moves next past it, and another head or an error past the head the log holds",
-             "self.set_next(at);", "self.set_next(first);"),
+             "self.set_next(next(group_last)?);", "self.set_next(first);"),
             ("an acknowledged group moves next past it, and another head or an error past the head the log holds",
-             "                if let Ok(head) = self.db_log.head().await {\n                    self.set_next(next(head)?);\n                }\n", ""),
+             "                    if let Ok(head) = self.db_log.head().await {\n                        self.set_next(next(head)?);\n                    }\n", ""),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -5343,6 +5343,58 @@ class ShellTests(unittest.TestCase):
             ("an absent row is refused on the wire as RowAbsent naming the edit",
              "tx::Refusal::RowAbsent { mutation } => Reason::RowAbsent(refusal::RowAbsent { mutation_index: index(mutation) }),",
              "tx::Refusal::RowAbsent { .. } => Reason::InvalidRequest(Empty {}),"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
+    def test_a_shard_settles_row_deadlines_atomically_with_the_append_that_removes_their_row(self):
+        shell = "row-settle"
+        settles = ("a shard's append settles the deadline edits of its frames in the append that holds them, and the pool forgets "
+                   "what they ended once it is durable (SHARD-v2 R12)")
+        alone = "a frame that edits row deadlines lands in a group of its own, so its reservation is bound to its own record (SHARD-v2 R12)"
+        for law, original, replacement in (
+            (settles, "reserved.settle().await?;", "drop(reserved);"),
+            (settles, ").await.map_err(attempt_anomaly);", ").await.map_err(attempt_anomaly).ok().flatten();"),
+            (settles, "DeadlineEdits::of_frame(&frame.record, &frame.sections)?", "None"),
+            (alone, "(None, Some(group)) if group.edits.is_none() =>", "(_, Some(group)) =>"),
+            ("a reservation an earlier seat left on the head is decided before a new one is made (SHARD-v2 R12)",
+             "settle_deadlines(&seat.log).await?;", ""),
+            ("a memory log settles the deadline edits of the frames it appends in the same append, in frame order (SHARD-v2 R12)",
+             "let ended = self.deadlines.settle(&edits);", "let ended = Vec::new();"),
+            ("a participant's copy and a coordinator's Xact settle the share they carry, which holds the rows their shard owns alone (SHARD-v2 R12)",
+             "rtdb_tx::log_entry::share_transaction(share)?;", "rtdb_tx::log_entry::share_transaction(&[])?;"),
+            ("a removal ends every slot on its rows before the record's own edits arm theirs (SHARD-v2 R12)",
+             "index.removed(roots, &edits.removals)", "index.removed(roots, &Default::default())"),
+            ("an in-memory ledger ends the slots a removal names, then applies the frame's own edits (SHARD-v2 R12)",
+             "let removed = edits.removals.removes(&RowAddress { table: table.clone(), row_key: row_key.clone() });",
+             "let removed = false;"),
+            ("the folded deadline table is read on every shard, since each shard folds the markers of the rows it owns (SHARD-v2 R12)",
+             "if *table == deadlines => every.iter().copied().collect(),", "if *table == deadlines => vec![own],"),
+            ("a shard database settles into the deadline sink its owner gave it (SHARD-v2 R12)",
+             "segment = segment.with_deadlines(deadlines.clone());", "drop(deadlines);"),
+            ("home's own log settles the deadlines its frames edit (SHARD-v2 R12)",
+             "segment = segment.with_deadlines(deadlines);", "drop(deadlines);"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
+    def test_a_shard_sweeps_only_the_places_it_owns_and_arms_its_own_next_expiry(self):
+        shell = "shard-sweep"
+        for law, original, replacement in (
+            ("a shard's pass skips a place another shard owns at its cut, whole (SHARD-v2 R11)",
+             "if !owns(&place) {", "if false {"),
+            ("a shard's arming ends with the head and with the placement map it was found at, so a split or a merge inspects again (SHARD-v2 R11)",
+             "if basis == checked && placement == seen => next_expiry,", "if basis == checked => next_expiry,"),
+            ("a shard owns a typed place when its placement map at the cut names the shard its owner (SHARD-v2 R11)",
+             "is_ok_and(|owner| owner.shard == shard)", "is_ok_and(|_| true)"),
+            ("a page is decided as an ordinary write at the grant the shard takes, never at a clock (SHARD-v2 R11, §6)",
+             "self.run(&[ShardRequest::Plain(write)]).await.remove(0)?", "Default::default()"),
+            ("a page is anchored at the place of its entries, so the shard that owns it runs it (SHARD-v2 R11)",
+             "write.anchor = anchor;", ""),
+            ("a shard arms the earliest future expiry among its own places, found by a complete pass at the head and placement it holds (SHARD-v2 R11)",
+             "Work::Armed { basis, placement, next_expiry: scan.next_expiry }", "Work::Armed { basis, placement: 0, next_expiry: scan.next_expiry }"),
+            ("the one adapter submission a shard other than home runs is its own expiry sweep (SHARD-v2 R11)",
+             "submit.sweep_entries().is_none())", "true)"),
+            ("each shard's lane runs its own sweep when its own next expiry is due (SHARD-v2 R11)",
+             "match writer.sweep_expiry_page().await {", "match Ok::<bool, Anomaly>(false) {"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

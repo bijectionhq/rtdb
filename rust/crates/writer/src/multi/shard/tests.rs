@@ -28,11 +28,13 @@ mod group;
 mod indexed;
 mod lost_global;
 mod reads;
+mod rowlife;
 mod remote;
 mod remote_peers;
 mod remote_topology;
 mod stage2;
 mod stage2b;
+mod sweep;
 mod topology;
 
 const HOME_EPOCH: WriterEpoch = WriterEpoch(7);

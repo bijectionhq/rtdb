@@ -156,6 +156,9 @@ fn not_running(shard: ShardId) -> Anomaly {
 /// a claim's cut is read on every shard (§13 A4), so the database's time at it is the newest of theirs.
 fn split_keys(head: &HeadState, keys: BTreeSet<ReadKey>, own: ShardId) -> BTreeMap<ShardId, BTreeSet<ReadKey>> {
     let placement = head.meta.shard_placement();
+    // Each shard folds the deadline markers of the rows it owns (R12): the folded deadline table is read where its rows
+    // lie, so a removal's cancelled deadlines are those of the rows on every shard, not of home's alone.
+    let deadlines = rtdb_fold_persisted::row_deadlines::row_deadlines_table();
     let placed = |table: &rtdb_value::id::TableRef| !head.snapshot().placement(table).is_home();
     let every: BTreeSet<ShardId> = placement.shards().chain([ShardId::HOME, own]).collect();
     let mut split: BTreeMap<ShardId, BTreeSet<ReadKey>> = BTreeMap::new();
@@ -167,6 +170,7 @@ fn split_keys(head: &HeadState, keys: BTreeSet<ReadKey>, own: ShardId) -> BTreeM
                 vec![placement.owner(rtdb_value::id::Place::At(prefix)).shard]
             }
             ReadKey::Range { table, .. } | ReadKey::Seek { table, .. } | ReadKey::Count { table, .. } if placed(table) => every.iter().copied().collect(),
+            ReadKey::Range { table, .. } | ReadKey::Seek { table, .. } if *table == deadlines => every.iter().copied().collect(),
             ReadKey::Receipt { anchor, .. } => vec![placement.owner(*anchor).shard],
             ReadKey::CutTime { .. } => every.iter().copied().collect(),
             ReadKey::BatchTime { .. } => vec![own],

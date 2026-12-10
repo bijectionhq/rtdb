@@ -110,8 +110,12 @@ impl WriterCore {
         // Home's own state holds the newest time of its stream; a shard opened later reports its own
         // (`Home::raise_time`), so home resumes above the log's maximum `(v, t)` (SHARD-v1 §5).
         let resume = HomeResume { stream: home_stream, ..HomeResume::after(last, Some(durable.head().cut().system_time)) };
-        let log = Arc::new(SegmentHomeLog::new(self.db_log.clone(), epoch, head)?
-            .with_census_fence_reader(self.options.census_fence_reader.clone()));
+        let mut segment = SegmentHomeLog::new(self.db_log.clone(), epoch, head)?
+            .with_census_fence_reader(self.options.census_fence_reader.clone());
+        if let Some(deadlines) = self.shard_deadlines() {
+            segment = segment.with_deadlines(deadlines);
+        }
+        let log = Arc::new(segment);
         // Home's epoch is the writer epoch it was seated under: a reseated writer's is the next.
         let home = Home::resuming(Arc::clone(&log) as Arc<dyn HomeLog>, stream, epoch, meta, resume)?;
         let claims: Arc<dyn ClaimOpener> = Arc::new(TokenClaims {

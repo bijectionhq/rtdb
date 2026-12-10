@@ -13,25 +13,25 @@ use super::*;
 
 /// Every test writer's read side, by shard: what a coordinator reads the other shards through.
 #[derive(Default)]
-struct Registry(Mutex<BTreeMap<ShardId, ShardReader>>);
+pub(super) struct Registry(Mutex<BTreeMap<ShardId, ShardReader>>);
 
 impl PeerReads for Registry {
     fn peer(&self, shard: ShardId) -> Option<ShardReader> { self.0.lock().unwrap().get(&shard).cloned() }
 }
 
 impl Registry {
-    fn join(self: &Arc<Self>, writer: &mut ShardWriter) {
+    pub(super) fn join(self: &Arc<Self>, writer: &mut ShardWriter) {
         self.0.lock().unwrap().insert(writer.shard(), writer.reader());
         writer.read_peers(Arc::clone(self) as Arc<dyn PeerReads>);
     }
 }
 
-fn orders() -> TableRef { TableRef::new("public", "orders") }
+pub(super) fn orders() -> TableRef { TableRef::new("public", "orders") }
 
 /// A database of `shards` shards, each owning a quarter above home's first (home keeps the rest), with `orders` placed
 /// by `_id`, and a writer of each shard reading the others, every one caught up on the declaration. Each writer submits
 /// through `wrap` of its shard's port ([`Database::port`]: home's own for home, an own-log port for every other shard).
-async fn placed(shards: u32, wrap: impl Fn(&Database, Arc<dyn ShardPort>, ShardId) -> Arc<dyn ShardPort>, claims: Arc<dyn ClaimOpener>)
+pub(super) async fn placed(shards: u32, wrap: impl Fn(&Database, Arc<dyn ShardPort>, ShardId) -> Arc<dyn ShardPort>, claims: Arc<dyn ClaimOpener>)
     -> (Database, Vec<ShardWriter>)
 {
     let database = Database::new();
@@ -59,10 +59,10 @@ async fn placed(shards: u32, wrap: impl Fn(&Database, Arc<dyn ShardPort>, ShardI
 }
 
 /// A shard's port as it is.
-fn plain(_: &Database, base: Arc<dyn ShardPort>, _: ShardId) -> Arc<dyn ShardPort> { base }
+pub(super) fn plain(_: &Database, base: Arc<dyn ShardPort>, _: ShardId) -> Arc<dyn ShardPort> { base }
 
 /// An `orders` id whose place `shard` owns, by `writer`'s placement map.
-fn id_on(writer: &ShardWriter, shard: ShardId) -> i64 {
+pub(super) fn id_on(writer: &ShardWriter, shard: ShardId) -> i64 {
     let head = writer.head();
     let class = PlacementClass::PlaceBy { column: "_id".into() };
     (0..).find(|id| head.meta.shard_placement().owner(head.snapshot().lineage_keys().place_of(&class, &EntityId::Integer(*id))).shard == shard)

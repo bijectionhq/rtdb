@@ -54,6 +54,7 @@ use super::claims::{ClaimOpener, SHARD_CROSS_SHARD, placed};
 mod adoption;
 mod cross;
 mod entry;
+mod expiry;
 mod resolve;
 
 pub use adoption::SHARD_TAIL_BELOW_HEAD;
@@ -138,6 +139,12 @@ pub struct ShardWriter {
     /// The family erases, by issuer and position, whose resolution this writer, home, appended since it was built
     /// (SHARD-v2 R5c): its member's ledger entry for one lands later, so its erase stays unresolved until then.
     family_resolved: BTreeSet<([u8; 16], u64)>,
+    /// This shard's expiry sweep over the places it owns at its cut (SHARD-v2 R11); inspecting until a pass arms it.
+    expiry: crate::multi::expiry::Schedule,
+    /// The clock the sweep arms its timer on and bounds its nominations by; `None` runs no sweep. No decision reads it.
+    arming: Option<crate::multi::expiry::ArmingClock>,
+    /// Locates a typed row's place name ([`expiry::home_place`]).
+    typed_places: fn(&[u8]) -> Place,
 }
 
 /// One request of a batch, admitted and granted.
@@ -169,6 +176,7 @@ impl ShardWriter {
             uncertain: false,
             peers: None,
             family, erasures, family_resolved: BTreeSet::new(),
+            expiry: Default::default(), arming: None, typed_places: expiry::home_place,
         })
     }
 
@@ -275,6 +283,8 @@ impl ShardWriter {
             self.note_frame(frame.version, frame.lsn);
             if let Record::Shard(ShardRecord::Adopted { place, .. }) = &frame.record {
                 self.adopted.insert(*place);
+                // The places it holds changed: its expiry sweep inspects them again (SHARD-v2 R11).
+                self.invalidate_expiry();
             }
             let Some((at, record)) = stream_record(frame.version, &frame.record, &frame.sections, self.head(), self.shard)? else { continue };
             self.pipeline.durable_mut().apply_prefetched(&self.buffers, at.0, record).await?;
@@ -603,6 +613,8 @@ impl ShardWriter {
             self.note_frame(frame.version, frame.lsn);
             if let Record::Shard(ShardRecord::Adopted { place, .. }) = &frame.record {
                 self.adopted.insert(*place);
+                // The places it holds changed: its expiry sweep inspects them again (SHARD-v2 R11).
+                self.invalidate_expiry();
             }
             if let Some((at, record)) = stream_record(frame.version, &frame.record, &frame.sections, self.head(), self.shard)? {
                 receipts.extend(self.pipeline.recover_decoded(at.0, record)?);
@@ -961,9 +973,10 @@ fn row_places(request: &GuardedWrite, head: &HeadState) -> Vec<Place> {
 }
 
 /// Whether `request` does anything but row work: a definition, custody, a store, a source, an adapter submission or a
-/// branch. Home owns all of it.
+/// branch. Home owns all of it. The one adapter submission a shard other than home runs is its own expiry sweep, which
+/// only deletes the rows it expires at the places the shard owns, anchored at the place of its page (SHARD-v2 R11).
 pub(super) fn home_only(request: &GuardedWrite) -> bool {
-    request.adapter.is_some() || !request.then.catalog.is_empty() || !request.otherwise.catalog.is_empty()
+    request.adapter_submit().is_some_and(|(_, submit)| submit.sweep_entries().is_none()) || !request.then.catalog.is_empty() || !request.otherwise.catalog.is_empty()
 }
 
 /// Whether home's own `request` may write a global record of the visible class (V6): anything but puts and deletes,

@@ -1,5 +1,5 @@
 mod ports;
-mod row_deadlines;
+pub(in crate::multi) mod row_deadlines;
 
 use super::shard::{ShardReply, ShardRequest};
 

@@ -48,3 +48,7 @@ RTDB has no Store-writer fence; the writer reacts to `log`'s segment `Fenced` re
 Staged rows preserve IID multiset order until flushed by byte or age threshold into L0 tries.
 Assigned commit times are strictly monotonic, at least `witnessed_hi`, and never before any issued census `as_of` read fence.
 Under SHARD-v1, shard writers run behind a routing pipeline gated by home's global-record gate and current `(shard, epoch)`, handing back to aligned stream 0 on park.
+
+## Shard row deadlines and expiry (SHARD-v2 R11, R12)
+
+A shard's append settles the row-deadline edits of its frames atomically with them: `SegmentHomeLog::append` reserves the deadline index's roots on the shard database's head for a frame that edits deadlines (a group of its own), appends it, and settles the reservation once it is durable. The frame is the shard's own transaction, a participant's `Copy` or the coordinator's `Xact` share, each holding the rows its shard owns alone. A removal ends the row's slots and fired slots in the same append, and the receipt's `cancelled_deadlines` names them: the decision reads the folded deadline table on every shard. Each shard sweeps expiry over the places it owns at its cut (`shard/writer/expiry.rs`), arms its own next due, and begins another inspection when the placement map changes, a receiver adopts places, or a successor takes the seat. The sweep page is an ordinary typed write decided at the shard's grant; its arming clock is a timer and never a decision input.

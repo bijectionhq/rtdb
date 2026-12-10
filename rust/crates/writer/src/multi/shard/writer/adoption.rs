@@ -97,6 +97,8 @@ impl ShardWriter {
             self.note_frame(frame.version, frame.lsn);
             if let Record::Shard(ShardRecord::Adopted { place, from, root, tail }) = &frame.record {
                 self.adopted.insert(*place);
+                // The places it holds changed: its expiry sweep inspects them again (SHARD-v2 R11).
+                self.invalidate_expiry();
                 if let AdoptedTail::Copied(copied) = tail {
                     for bytes in copied {
                         let (held, record, sections) = rtdb_tx::log_entry::decode_copied(bytes)?;
@@ -179,6 +181,8 @@ impl ShardWriter {
         if let Some(bound) = &bound {
             self.note_frame(bound.through, bound.lsn);
             self.adopted.insert(place.0);
+            // The places it holds changed: its expiry sweep inspects them again (SHARD-v2 R11).
+            self.invalidate_expiry();
         }
         Ok(bound)
     }

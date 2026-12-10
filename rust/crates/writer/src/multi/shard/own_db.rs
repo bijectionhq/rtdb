@@ -49,6 +49,8 @@ pub struct LogShardDatabases {
     protection: Arc<dyn RecordProtection>,
     /// The runtime clock a seat's segment lifetime is measured on.
     runtime_now: Arc<dyn Fn() -> std::time::Instant + Send + Sync>,
+    /// Where the row deadlines a shard database's frames edit settle (SHARD-v2 R12).
+    deadlines: Option<super::DeadlineSink>,
     /// The newest writer's seat on each shard database, which a trim drops that database's segments through.
     seats: Mutex<BTreeMap<Uuid, SegmentLog>>,
 }
@@ -58,8 +60,11 @@ impl LogShardDatabases {
         home: DatabaseLog, store: Arc<UnitStore>, protection: Arc<dyn RecordProtection>,
         runtime_now: Arc<dyn Fn() -> std::time::Instant + Send + Sync>,
     ) -> Self {
-        Self { home, store, protection, runtime_now, seats: Mutex::new(BTreeMap::new()) }
+        Self { home, store, protection, runtime_now, deadlines: None, seats: Mutex::new(BTreeMap::new()) }
     }
+
+    /// These databases, each settling the row deadlines its frames edit into `deadlines` (SHARD-v2 R12).
+    pub fn with_deadlines(self, deadlines: Option<super::DeadlineSink>) -> Self { Self { deadlines, ..self } }
 
     /// `database`'s log, a sibling of home's.
     pub fn log_of(&self, database: Uuid) -> DatabaseLog { self.home.sibling(database) }
@@ -74,7 +79,11 @@ impl LogShardDatabases {
     fn segment_home_log(&self, database: Uuid, seat: SeatedLog, head: Lsn) -> Result<(SegmentLog, Arc<dyn HomeLog>)> {
         let epoch = seat.epoch;
         let db_log = SegmentLog::new(database).with_record_protection(Arc::clone(&self.protection)).seated(seat);
-        let log: Arc<dyn HomeLog> = Arc::new(SegmentHomeLog::new(db_log.clone(), epoch, head)?);
+        let mut segment = SegmentHomeLog::new(db_log.clone(), epoch, head)?;
+        if let Some(deadlines) = &self.deadlines {
+            segment = segment.with_deadlines(deadlines.clone());
+        }
+        let log: Arc<dyn HomeLog> = Arc::new(segment);
         Ok((db_log, log))
     }
 
@@ -235,6 +244,13 @@ impl super::super::WriterCore {
         let monotonic = self.monotonic();
         Ok(Arc::new(LogShardDatabases::new(
             seat.log.clone(), Arc::clone(&self.store), protection, Arc::new(move || monotonic.now().into_std()),
-        )))
+        ).with_deadlines(self.shard_deadlines())))
+    }
+
+    /// Where the row deadlines a shard's frames edit settle: the pool's deadline-index store, the writer's memory and the
+    /// pool's timer sink (SHARD-v2 R12). `None` where the pool has no row-deadline store.
+    pub(crate) fn shard_deadlines(&self) -> Option<super::DeadlineSink> {
+        let objects = self.options.row_deadline_store.clone()?;
+        Some(super::DeadlineSink::new(objects, Arc::clone(&self.options.memory), self.options.due_reporter.clone()))
     }
 }
