@@ -204,9 +204,9 @@ The source contract tests may assemble a `rtdb-net` memory transport.
 Neither source adapter uses `rtdb-query`, even as a dev-dependency (see [Forbidden edges](#forbidden-edges)).
 Roots supply the concrete services (`Monotonic`, `WallClock`, `Entropy`, `IncidentSink`, `SecretVault`, `OutboundConnector`).
 
-## Database serving
+## 7. Database serving
 
-**Crate.** `rtdb-database`.
+**Crates.** `rtdb-database`.
 
 The database layer owns serving handles, followed replicas, typed reads and change pages, recorded erase status, and the node-local attachment catalog and its placement identities.
 The cell supplies a scope checker when it opens a pool reader.
@@ -215,7 +215,7 @@ The serving handle keeps its writer private and cancels bound work when its last
 The database layer uses Foundation, non-leaf Storage and log, Index, and the Write path.
 The cell, session and protocols use its serving and placement contracts.
 
-## 7. Control plane
+## 8. Control plane
 
 **Crates.** `rtdb-cell`, `rtdb-edge`.
 
@@ -234,7 +234,7 @@ The edge obtains ingress candidates, local name resolution and peer membership d
 `rtdb-edge` may use Foundation, `rtdb-cell` for routing and `rtdb-identity` for peer authentication.
 `rtdb-edge` uses `rtdb-net` for sockets, TLS and listener supervision.
 
-## 8. Data plane
+## 9. Data plane
 
 **Crates.** `rtdb-auth`, `rtdb-session`.
 
@@ -249,7 +249,7 @@ Session gets placement, read admission and ordered submission from `rtdb-databas
 Its direct contracts may include transaction requests, resolution and receipts from `rtdb-tx`, claim and lineage-key types from `rtdb-keys`, and log evidence from `rtdb-log`.
 The concrete resolver and side-index plug-ins are supplied at assembly.
 
-## 9. Protocols
+## 10. Protocols
 
 **Crates.** `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-flight-sql`, `rtdb-grpc`, `rtdb-native-api`, `rtdb-pgwire`, `rtdb-xtdb-wire`.
 
@@ -281,7 +281,7 @@ Flight SQL and pgwire obtain SQL control classifications, result schemas and cur
 `rtdb-adapter-server` uses `rtdb-net::NetStream` to relay data and operator connections.
 `rtdb-pgwire` uses `rtdb-pg-codec` for PostgreSQL values and `rtdb-net` for streams and SSLRequest TLS upgrades.
 
-## 10. Roots
+## 11. Roots
 
 **Crates.** `rtdb-acceptance`, `rtdb-cloud-identity`, `rtdb-deploy`, `rtdb-ffi`, `rtdb-host`, `rtdb-identity-issuer`, `rtdb-metrics`, `rtdb-cli` (the `rtdb` binary), `rtdb-source-import`, `rtdb-xtdb-import`.
 

@@ -30,15 +30,28 @@ class Architecture(unittest.TestCase):
             'rtdb-tx': package([('eval', None), ('plan', None)]),
         })
         self.assertEqual(ideal.inversions(packages), {
+            ('normal', 'rtdb-adapter-server', 'rtdb-native-api'),
             ('build', 'rtdb-adapter-server', 'rtdb-writer'),
             ('normal', 'rtdb-adapter-server', 'rtdb-plan'),
             ('normal', 'rtdb-erasure', 'rtdb-writer'),
             ('normal', 'rtdb-query', 'rtdb-sql'),
             ('normal', 'rtdb-fold-core', 'rtdb-store'),
+            ('normal', 'rtdb-session', 'rtdb-cell'),
             ('normal', 'rtdb-sql', 'rtdb-query'),
             ('normal', 'rtdb-tx', 'rtdb-eval'),
             ('normal', 'rtdb-tx', 'rtdb-plan'),
         })
+
+    def test_graph_iter_layers_match_the_architecture(self):
+        self.assertEqual(ideal.check_doc(ideal.TARGET.read_text(), ideal.read_allow(ideal.ALLOW)), [])
+        self.assertEqual(ideal.MAP['rtdb-database'], 'Database serving')
+        for owner in ('rtdb-cell', 'rtdb-session'):
+            self.assertTrue(ideal.points_upward('rtdb-database', owner))
+            self.assertTrue(ideal.permits(owner, 'rtdb-database', 'normal'))
+        self.assertEqual(ideal.MAP['rtdb-adapter-server'], 'Protocols')
+        self.assertEqual(ideal.MAP['rtdb-grpc'], 'Protocols')
+        self.assertTrue(ideal.permits('rtdb-edge', 'rtdb-net', 'normal'))
+        self.assertFalse(ideal.permits('rtdb-edge', 'rtdb-outbound', 'normal'))
 
     def test_roots_and_leaves_have_incoming_restrictions(self):
         self.assertTrue(ideal.permits('rtdb-cli', 'rtdb-host', 'normal'))
@@ -140,12 +153,14 @@ class Architecture(unittest.TestCase):
 
     def test_each_forbidden_edge_fires_under_every_dependency_kind(self):
         self.assertEqual(set(ideal.FORBIDDEN), {
+            ('rtdb-adapter-server', 'rtdb-session'),
             ('rtdb-flight-sql', 'rtdb-fold-persisted'),
             ('rtdb-flight-sql', 'rtdb-store'),
             ('rtdb-native-api', 'rtdb-fold-persisted'),
             ('rtdb-native-api', 'rtdb-store'),
             ('rtdb-ordered-index', 'rtdb-store'),
             ('rtdb-ordered-index', 'tokio'),
+            ('rtdb-session', 'rtdb-cell'),
             ('rtdb-session', 'rtdb-fold-core'),
             ('rtdb-session', 'rtdb-fold-persisted'),
             ('rtdb-session', 'rtdb-store'),

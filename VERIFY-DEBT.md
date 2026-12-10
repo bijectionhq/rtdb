@@ -48,6 +48,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `docs(crate-graph): align the database serving layer with policy` (r-fixup). Built: no. From repo root, run the Cargo-backed `python3 -I -B tools/crate-graph/check.py` to validate the resolved graph.
+
 - `test(net): pin peer-chain verification and lazy proof extraction` (r2-net). Built: no. From repo root, run `cargo test --locked -p rtdb-net contract` and `cargo test --locked -p rtdb-cell the_effects_wall_reverifies`.
 
 - `fix(net): apply stream fault delays beneath TLS` (r2-net). Built: no. From repo root, run `cargo test --locked -p rtdb-net client_hello_write_delay` and `cargo test --locked -p rtdb-net accept_fault_backs_off`.

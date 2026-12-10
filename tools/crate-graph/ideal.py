@@ -105,18 +105,18 @@ PROTOCOL_SERVERS = set(BANDS['Protocols'].split()) - PROTOCOL_CONTRACTS
 # The layer rules alone would admit some of them (a dev edge, a named port, an external crate), so each is a rule of its
 # own, listed under "Forbidden edges" in the target, and no allowlist entry exempts one.
 FORBIDDEN = {
-    ('rtdb-adapter-server', 'rtdb-session'): 'The adapter uses the placed database contracts.',
-    ('rtdb-flight-sql', 'rtdb-fold-persisted'): 'A protocol translator reaches database reads only through session and cell ports.',
-    ('rtdb-flight-sql', 'rtdb-store'): 'A protocol translator reaches stored objects only through the cell.',
-    ('rtdb-native-api', 'rtdb-fold-persisted'): 'A protocol translator reaches database reads only through session and cell ports.',
-    ('rtdb-native-api', 'rtdb-store'): 'A protocol translator reaches stored objects only through the cell.',
+    ('rtdb-adapter-server', 'rtdb-session'): 'The adapter uses placed database contracts.',
+    ('rtdb-flight-sql', 'rtdb-fold-persisted'): "The session provides the protocol translator's read ports.",
+    ('rtdb-flight-sql', 'rtdb-store'): 'The database serving layer owns access to stored objects.',
+    ('rtdb-native-api', 'rtdb-fold-persisted'): "The session provides the protocol translator's read ports.",
+    ('rtdb-native-api', 'rtdb-store'): 'The database serving layer owns access to stored objects.',
     ('rtdb-ordered-index', 'rtdb-store'): 'Section objects are reached only through the ordered-index section media.',
     ('rtdb-ordered-index', 'tokio'): 'Runtime and file access go through ports the host implements.',
     ('rtdb-session', 'rtdb-cell'): 'Session uses the database attachment contract.',
-    ('rtdb-session', 'rtdb-fold-core'): 'Session reaches databases only through cell handles and ports.',
-    ('rtdb-session', 'rtdb-fold-persisted'): 'Session reaches databases only through cell handles and ports.',
-    ('rtdb-session', 'rtdb-store'): 'Session reaches stored objects only through the cell.',
-    ('rtdb-session', 'rtdb-writer'): 'Session reaches databases only through cell handles and ports.',
+    ('rtdb-session', 'rtdb-fold-core'): "The database serving layer provides session's read and write ports.",
+    ('rtdb-session', 'rtdb-fold-persisted'): "The database serving layer provides session's read and write ports.",
+    ('rtdb-session', 'rtdb-store'): 'The database serving layer owns access to stored objects.',
+    ('rtdb-session', 'rtdb-writer'): "The database serving layer provides session's read and write ports.",
     ('rtdb-source-kafka', 'rtdb-query'): 'A source adapter never executes queries.',
     ('rtdb-source-postgres', 'rtdb-query'): 'A source adapter never executes queries.',
 }
