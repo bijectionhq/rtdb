@@ -88,7 +88,7 @@ mod tests {
     fn host_assembly_registers_side_index_plugins_and_row_local_scalars() {
         let plugins = default_side_indexes().expect("default side-index plug-ins assemble cleanly");
         assert!(plugins.get(&rtdb_fold_persisted::index::sql::SEARCH_KIND).is_some());
-        assert!(plugins.get(&rtdb_vector::VECTOR_KIND).is_some());
+        assert!(plugins.get(&rtdb_format::vector_index_spec::VECTOR_KIND).is_some());
         assert!(plugins.get(&rtdb_spatial::SPATIAL_KIND).is_some());
         assert!(plugins.get(&rtdb_format::ordered_index_key::ORDERED_KIND).is_some());
 

@@ -18,14 +18,6 @@ pub const INVALID_COLUMNS: Code = Code::new(
     "rtdb.vector/invalid-columns",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
-pub const INVALID_SPEC: Code = Code::new(
-    "rtdb.vector/invalid-spec",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
-pub const METHOD: Code = Code::new(
-    "rtdb.vector/method",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
 pub const MISSING_DECLARATION: Code = Code::new(
     "rtdb.vector/missing-declaration",
     Kind::Incorrect(IncorrectKind::Invalid),

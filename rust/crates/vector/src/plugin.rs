@@ -5,14 +5,16 @@ use rtdb_fold_persisted::{
     cow_tree::ResidencyPageReader,
     derived::{BuiltDerived, CancelCheck, DerivedBuilder, DerivedStager, KindDescriptor, OwnerEvents, OwnerPolicy},
 };
-use rtdb_format::derived::{FormatGeneration, IndexDeclaration, IndexSpec, KindId, ReadPattern};
+use rtdb_format::{
+    derived::{FormatGeneration, IndexDeclaration, IndexSpec, KindId, ReadPattern},
+    vector_index_spec::{Method, VECTOR_KIND, VectorSpec},
+};
 use rtdb_plan::{AccessClaim, ClaimContext, ClaimProvider, ClaimShape, Expr, ParameterIndex, ScalarId};
 use rtdb_query_scan::side_index::{Decline, IndexAnswer, IndexReader, PartitionReadContext, ReadOutcome, SideIndexPlugin};
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef, numeric, order::Direction, time::EventOp, value::Value};
 
 use crate::ivf::{self, Cell, Emission, VectorReceipt};
 
-pub const VECTOR_KIND: KindId = KindId::literal("vector");
 pub const VECTOR_FORMAT: FormatGeneration = FormatGeneration::new(ivf::FORMAT_VERSION).unwrap();
 
 pub const DESCRIPTOR: KindDescriptor = KindDescriptor {
@@ -20,40 +22,6 @@ pub const DESCRIPTOR: KindDescriptor = KindDescriptor {
     format: VECTOR_FORMAT,
     owner: OwnerPolicy::Trie,
 };
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct VectorSpec {
-    pub dimensions: u32,
-    pub method: crate::Method,
-    pub recall: f64,
-}
-
-impl VectorSpec {
-    pub fn encode(&self) -> Vec<u8> {
-        let mut out = Vec::with_capacity(14);
-        out.push(1);
-        out.push(match self.method { crate::Method::Ivf => 1 });
-        out.extend_from_slice(&self.dimensions.to_be_bytes());
-        out.extend_from_slice(&self.recall.to_bits().to_be_bytes());
-        out
-    }
-
-    pub fn decode(bytes: &[u8]) -> Result<Self> {
-        if bytes.len() != 14 || bytes[0] != 1 {
-            return Err(Anomaly::from_code(crate::errors::INVALID_SPEC, "Malformed vector index specification"));
-        }
-        let method = match bytes[1] {
-            1 => crate::Method::Ivf,
-            _ => return Err(Anomaly::from_code(crate::errors::INVALID_SPEC, "Unknown vector index method tag")),
-        };
-        let dimensions = u32::from_be_bytes(bytes[2..6].try_into().unwrap());
-        let recall = f64::from_bits(u64::from_be_bytes(bytes[6..14].try_into().unwrap()));
-        if dimensions == 0 || !(recall.is_finite() && recall > 0.0 && recall <= 1.0) {
-            return Err(Anomaly::from_code(crate::errors::INVALID_SPEC, "Invalid vector dimensions or recall"));
-        }
-        Ok(Self { dimensions, method, recall })
-    }
-}
 
 pub struct VectorSpecCodec;
 
@@ -73,7 +41,7 @@ impl IndexSpec for VectorSpecCodec {
             return Err(Anomaly::from_code(crate::errors::INVALID_COLUMNS, "A vector index requires exactly one vector column"));
         }
         let mut dimensions: Option<u32> = None;
-        let mut method = crate::Method::Ivf;
+        let mut method = Method::Ivf;
         let mut recall: f64 = 1.0;
         for (key, value) in options {
             match key.as_str() {
@@ -88,7 +56,7 @@ impl IndexSpec for VectorSpecCodec {
                     let Value::Utf8(name) = value else {
                         return Err(Anomaly::from_code(crate::errors::METHOD, "Vector method option must be a string"));
                     };
-                    method = crate::Method::parse(name)?;
+                    method = Method::parse(name)?;
                 }
                 "recall" => {
                     let r = numeric::number(value)

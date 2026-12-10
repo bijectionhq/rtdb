@@ -1,0 +1,76 @@
+//! The persisted SQL vector declaration.
+
+use rtdb_value::error::{Anomaly, Code, IncorrectKind, Kind, Result};
+
+use crate::derived::KindId;
+
+pub const VECTOR_KIND: KindId = KindId::literal("vector");
+
+const INVALID_SPEC: Code = Code::new(
+    "rtdb.vector/invalid-spec",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+const METHOD: Code = Code::new("rtdb.vector/method", Kind::Incorrect(IncorrectKind::Invalid));
+
+/// How an approximate index selects candidates.
+/// IVF is the only SQL vector declaration method.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Method { Ivf }
+
+impl Method {
+    pub fn name(self) -> &'static str { match self { Self::Ivf => "ivf" } }
+
+    pub fn parse(name: &str) -> Result<Self> {
+        match name.to_ascii_lowercase().as_str() {
+            "ivf" => Ok(Self::Ivf),
+            _ => Err(Anomaly::from_code(METHOD, format!("Unknown approximate method {name}; the supported method is ivf"))),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct VectorSpec {
+    pub dimensions: u32,
+    pub method: Method,
+    pub recall: f64,
+}
+
+impl VectorSpec {
+    pub fn encode(&self) -> Vec<u8> {
+        let mut out = Vec::with_capacity(14);
+        out.push(1);
+        out.push(match self.method { Method::Ivf => 1 });
+        out.extend_from_slice(&self.dimensions.to_be_bytes());
+        out.extend_from_slice(&self.recall.to_bits().to_be_bytes());
+        out
+    }
+
+    pub fn decode(bytes: &[u8]) -> Result<Self> {
+        if bytes.len() != 14 || bytes[0] != 1 {
+            return Err(Anomaly::from_code(INVALID_SPEC, "Malformed vector index specification"));
+        }
+        let method = match bytes[1] {
+            1 => Method::Ivf,
+            _ => return Err(Anomaly::from_code(INVALID_SPEC, "Unknown vector index method tag")),
+        };
+        let dimensions = u32::from_be_bytes(bytes[2..6].try_into().unwrap());
+        let recall = f64::from_bits(u64::from_be_bytes(bytes[6..14].try_into().unwrap()));
+        if dimensions == 0 || !(recall.is_finite() && recall > 0.0 && recall <= 1.0) {
+            return Err(Anomaly::from_code(INVALID_SPEC, "Invalid vector dimensions or recall"));
+        }
+        Ok(Self { dimensions, method, recall })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sql_vector_spec_preserves_catalog_bytes() {
+        let bytes = [1, 1, 0, 0, 0, 3, 0x3f, 0xe8, 0, 0, 0, 0, 0, 0];
+        let spec = VectorSpec::decode(&bytes).unwrap();
+        assert_eq!(spec, VectorSpec { dimensions: 3, method: Method::Ivf, recall: 0.75 });
+        assert_eq!(spec.encode(), bytes);
+    }
+}
