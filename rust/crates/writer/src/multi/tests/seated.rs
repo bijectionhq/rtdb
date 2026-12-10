@@ -818,7 +818,7 @@ async fn a_restore_below_the_fork_childs_inherited_cut_is_retired() {
 
 #[tokio::test]
 async fn collection_resumes_a_segment_drop_after_keeper_bytes_are_already_gone() {
-    use rtdb_unit_store::collection::{CollectionRecords, SegmentRetirementState};
+    use rtdb_unit_store::reclaim_ledger::{CollectionRecords, SegmentRetirementState};
 
     let cell = Cell::new();
     let world = Mem::new();
@@ -1654,7 +1654,7 @@ async fn a_fork_childs_birth_root_keeps_the_parents_root_through_a_collection_be
     let mut writer = wake(&cell, &handle, sealed).await;
     writer.apply_transaction(&put(2, 2, "after the fork")).await.unwrap();
     writer.flush_writer().flush().await.unwrap();
-    rtdb_unit_store::collection::CollectionRecords::new(cell.store.as_ref()).delete_root_register(DATABASE).await.unwrap();
+    rtdb_unit_store::reclaim_ledger::CollectionRecords::new(cell.store.as_ref()).delete_root_register(DATABASE).await.unwrap();
     for db in [DATABASE, CHILD] {
         Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_db(&handle.sibling(db)).await.unwrap();
     }

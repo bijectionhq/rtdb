@@ -18,7 +18,7 @@
     },
     {
       "paths": [
-        "rust/crates/unit-store/src/collection.rs"
+        "rust/crates/unit-store/src/reclaim_ledger.rs"
       ],
       "require": {
         "the successor witness uses a live registration in its own registry": "pub\\s+async\\s+fn\\s+has_registered_root\\(\\&self,\\s+database:\\s+Uuid\\)\\s+\\->\\s+Result<bool>\\s+\\{\\s+Ok\\(self\\.read_root_register\\(database\\)\\.await\\?\\.is_some_and\\(\\|register\\|\\s+!register\\.live\\.is_empty\\(\\)\\)\\)",

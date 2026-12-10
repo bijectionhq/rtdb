@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/unit-store/src/collection.rs"
+        "rust/crates/unit-store/src/reclaim_ledger.rs"
       ],
       "require": {
         "collection key decode refuses keys of another database": "pub\\s+fn\\s+parse\\(key:\\s+\\&ObjectKey,\\s+expected_database:\\s+Uuid\\)\\s+\\->\\s+Result<Self>[\\s\\S]*?if\\s+parsed\\.database\\(\\)\\s*!=\\s*expected_database\\s*\\{\\s*return\\s+Err\\(bad_key\\(key,\\s+\"collection\\s+key\\s+belongs\\s+to\\s+another\\s+database\"\\)\\);\\s*\\}"
@@ -13,7 +13,7 @@
         "rust/crates/erasure/src/passes/collection.rs"
       ],
       "require": {
-        "an object deleted by collection belongs to the database being collected": "async\\s+fn\\s+settle_retired_objects\\([\\s\\S]*?if\\s+record_database\\s*!=\\s*db\\s*\\{\\s*return\\s+Err\\(Anomaly::from_code\\(\\s*crate::errors::COLLECTION_DATABASE,[\\s\\S]*?for\\s+key\\s+in\\s+\\&retired\\s*\\{\\s*if\\s+rtdb_unit_store::collection::exclusive_database\\(key\\)\\.is_some_and\\(\\|owner\\|\\s*owner\\s*!=\\s*db\\)\\s*\\{\\s*return\\s+Err\\(Anomaly::from_code\\(\\s*crate::errors::COLLECTION_DATABASE,[\\s\\S]*?self\\.storage\\.object_retirement\\(\\)\\.retire\\(store,\\s+\\&key\\)\\.await\\?;"
+        "an object deleted by collection belongs to the database being collected": "async\\s+fn\\s+settle_retired_objects\\([\\s\\S]*?if\\s+record_database\\s*!=\\s*db\\s*\\{\\s*return\\s+Err\\(Anomaly::from_code\\(\\s*crate::errors::COLLECTION_DATABASE,[\\s\\S]*?for\\s+key\\s+in\\s+\\&retired\\s*\\{\\s*if\\s+rtdb_unit_store::reclaim_ledger::exclusive_database\\(key\\)\\.is_some_and\\(\\|owner\\|\\s*owner\\s*!=\\s*db\\)\\s*\\{\\s*return\\s+Err\\(Anomaly::from_code\\(\\s*crate::errors::COLLECTION_DATABASE,[\\s\\S]*?self\\.storage\\.object_retirement\\(\\)\\.retire\\(store,\\s+\\&key\\)\\.await\\?;"
       }
     },
     {

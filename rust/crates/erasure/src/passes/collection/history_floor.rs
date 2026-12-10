@@ -2,7 +2,7 @@ use logkeeper_contract::{Head, Versioned};
 use rtdb_fold_persisted::placed_roots::{self, ColdRoot, RootRef};
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_log::{DatabaseLog, restorable_floor::RetainedHistory};
-use rtdb_unit_store::collection::segment_collection_frontier;
+use rtdb_unit_store::reclaim_ledger::segment_collection_frontier;
 use rtdb_value::coord::Lsn;
 
 use super::*;

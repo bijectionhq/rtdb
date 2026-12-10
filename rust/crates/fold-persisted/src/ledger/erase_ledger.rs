@@ -393,7 +393,7 @@ pub async fn resolution(store: &UnitStore, domain: &str, member: Uuid, issuer: U
 pub async fn family_resolutions(store: &UnitStore, domain: &str, issuer: Uuid, position: u64) -> Result<Vec<(Uuid, Option<u64>)>> {
     let mut members = Vec::new();
     for member in rtdb_unit_store::crypt::lineage::descendants(store, issuer).await? {
-        if rtdb_unit_store::collection::CollectionRecords::new(store).is_disposed(member).await? { continue; }
+        if rtdb_unit_store::reclaim_ledger::CollectionRecords::new(store).is_disposed(member).await? { continue; }
         members.push((member, resolution(store, domain, member, issuer, position).await?));
     }
     Ok(members)

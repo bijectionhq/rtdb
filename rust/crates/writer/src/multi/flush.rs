@@ -23,7 +23,7 @@ use rtdb_maintenance::jobs::{JobReply, JobRequest, JobRoot};
 use crate::flush_cut::{FlushPolicy, PublicationStores, flush_cut};
 use rtdb_fold_persisted::catalog::roots::write_root;
 use rtdb_blob::key::ObjectKey;
-use rtdb_unit_store::collection::{CollectionRecords, Retirement};
+use rtdb_unit_store::reclaim_ledger::{CollectionRecords, Retirement};
 use rtdb_unit_store::publication::UploadTag;
 use rtdb_unit_store::publication::WriterEpoch;
 use rtdb_unit_store::unit_store::LineageStore;

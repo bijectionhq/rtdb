@@ -17,7 +17,7 @@ pub mod object_store;
 pub mod page_view;
 pub mod passthrough;
 pub mod publication;
-pub mod collection;
+pub mod reclaim_ledger;
 pub mod errors;
 pub mod receipt_seals;
 pub mod retirement;

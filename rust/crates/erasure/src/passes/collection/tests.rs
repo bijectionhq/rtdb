@@ -1,4 +1,4 @@
-use rtdb_unit_store::collection::{CollectionRecords, FinalRetirement, Retirement};
+use rtdb_unit_store::reclaim_ledger::{CollectionRecords, FinalRetirement, Retirement};
 use rtdb_unit_store::crypt::{StorageDomain, lineage, lineage_secrets};
 
 use bytes::Bytes;
@@ -21,7 +21,7 @@ const CHILD: Uuid = Uuid::from_u128(0x223456789abcdef0123456789abcdef0);
 #[tokio::test]
 async fn history_collection_stops_at_unproved_gaps_and_overlapping_keys() {
     use rtdb_log::WitnessedDeadline;
-    use rtdb_unit_store::collection::{SegmentExtent, segment_collection_frontier};
+    use rtdb_unit_store::reclaim_ledger::{SegmentExtent, segment_collection_frontier};
 
     let (cell, store) = fixture();
     let records = CollectionRecords::new(store.as_ref());
@@ -453,7 +453,7 @@ async fn certified_leaf_birth_release_withholds_until_disposed_and_leaf_is_clear
 
 #[tokio::test]
 async fn a_fork_childs_objects_stay_claimed_until_it_publishes_its_own_roots() {
-    use rtdb_unit_store::collection::Claimant;
+    use rtdb_unit_store::reclaim_ledger::Claimant;
 
     let (cell, store) = fixture();
     cell.create(CHILD).await;
@@ -549,7 +549,7 @@ async fn a_declared_loss_past_its_seals_disposes_its_dead_tail_while_a_drop_of_t
     use bytes::Bytes;
     use logkeeper_contract::{DurablePoint, LossEvidence, Lsn, PoolId, RootBasis};
     use rtdb_store::directory::log_ended::{EndWitness, LogEnded};
-    use rtdb_unit_store::collection::Claimant;
+    use rtdb_unit_store::reclaim_ledger::Claimant;
 
     const DROPPED: Uuid = Uuid::from_u128(0x423456789abcdef0123456789abcdef0);
     let (cell, store) = fixture();

@@ -301,7 +301,7 @@ async fn a_sharded_floor_receipt_settles_only_after_every_shard_and_every_retire
 #[tokio::test]
 async fn a_retired_shard_database_resumes_its_disposal_after_a_crash_and_publishes_its_receipt() {
     use logkeeper_contract::{EndCause, Head};
-    use rtdb_unit_store::collection::{CollectionRecords, SegmentExtent, SegmentRetirementState};
+    use rtdb_unit_store::reclaim_ledger::{CollectionRecords, SegmentExtent, SegmentRetirementState};
 
     let cell = Cell::new();
     let (writer, giver, _) = raised_across_a_merge(&cell).await;
@@ -329,7 +329,7 @@ async fn a_retired_shard_database_resumes_its_disposal_after_a_crash_and_publish
 #[tokio::test]
 async fn a_shard_that_trimmed_several_times_leaves_settled_extents_that_tile_its_log() {
     use rtdb_format::log_record::shard::ShardId;
-    use rtdb_unit_store::collection::{CollectionRecords, SegmentRetirementState};
+    use rtdb_unit_store::reclaim_ledger::{CollectionRecords, SegmentRetirementState};
     use rtdb_value::id::Place;
 
     let write = |key: u8| rtdb_tx::transact::GuardedWrite { anchor: Place::At([0x50, 0, 0, 0]), ..put(key, i64::from(key), "trimmed") };

@@ -73,7 +73,7 @@
     },
     {
       "paths": [
-        "rust/crates/unit-store/src/collection.rs"
+        "rust/crates/unit-store/src/reclaim_ledger.rs"
       ],
       "require": {
         "only the observed immutable tombstone version is deleted": "let\\s+key\\s*=\\s*CollectionKey::Tombstone\\s*\\{\\s*database,\\s*version:\\s*Uuid::new_v4\\(\\)\\s*\\}\\.encode\\(\\)\\?;\\s*match\\s+self\\.store\\.create\\(\\&key,\\s*bytes\\)\\.await\\?\\s*\\{\\s*CreateOutcome::Created\\(_\\)\\s*=>\\s*Ok\\(\\(\\)\\),\\s*CreateOutcome::Occupied\\s*=>\\s*Err\\(StorageError::ConflictingObject\\(key\\.to_string\\(\\)\\)\\.into\\(\\)\\),\\s*\\}[\\s\\S]*?pub\\s+async\\s+fn\\s+delete_tombstone\\(\\&self,\\s*tombstone:\\s*Tombstone\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*delete_missing_ok\\(self\\.store,\\s*&tombstone\\.key\\)\\.await\\s*\\}",

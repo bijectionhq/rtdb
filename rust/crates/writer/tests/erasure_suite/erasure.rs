@@ -1401,7 +1401,7 @@ async fn a_native_erase_of_every_id_type_leaves_its_rows_absent_and_the_audit_fi
 async fn unborn_fork_disposal_keeps_the_tag_for_a_late_staging_write() {
     use logkeeper_contract::{CellId, FeedKey, PoolId, RetireUnborn, Scope};
     use rtdb_store::{register::Db, directory::log_ended::LogEnded};
-    use rtdb_unit_store::collection::{Claimant, CollectionRecords};
+    use rtdb_unit_store::reclaim_ledger::{Claimant, CollectionRecords};
 
     use rtdb_erasure::DisposalProgress;
 
@@ -2099,7 +2099,7 @@ async fn an_erase_punctures_a_file_only_an_unborn_forks_edge_still_pins() {
     cell.at(2_000);
     parent.transact(erase(20, 1)).await.unwrap();
     parent.retained_root(None).await.unwrap();
-    rtdb_unit_store::collection::CollectionRecords::new(cell.store.as_ref()).delete_root_register(DATABASE).await.unwrap();
+    rtdb_unit_store::reclaim_ledger::CollectionRecords::new(cell.store.as_ref()).delete_root_register(DATABASE).await.unwrap();
     let outcome = Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert_eq!(outcome.audit, Some(EraseAudit::default()), "{outcome:?}");
     let opens = opening_pages(&cell, &pinned).await;
@@ -2372,7 +2372,7 @@ async fn an_erase_pass_keeps_a_put_ordered_after_the_erase_at_its_time_and_patch
 #[tokio::test]
 async fn a_dropped_databases_uncertified_generation_gap_is_kept_until_it_is_certified() {
     use rtdb_fold_persisted::placed_roots::{self, ColdRoot};
-    use rtdb_unit_store::collection::CollectionRecords;
+    use rtdb_unit_store::reclaim_ledger::CollectionRecords;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -2437,7 +2437,7 @@ async fn a_dropped_databases_uncertified_generation_gap_is_kept_until_it_is_cert
 #[tokio::test]
 async fn disposal_collects_retired_objects_for_a_dropped_database() {
     use rtdb_blob::key::ObjectKey;
-    use rtdb_unit_store::collection::{CollectionRecords, Retirement};
+    use rtdb_unit_store::reclaim_ledger::{CollectionRecords, Retirement};
 
     let cell = Cell::new();
     cell.set_keeper_interval(10, 10);

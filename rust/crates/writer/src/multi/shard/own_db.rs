@@ -20,7 +20,7 @@
 //! version and the ordinal (§3 step 4, §11 F3), and the database is the logical one, home's. A shard's frame therefore
 //! opens wherever it lies, in its own log or copied into another's `Adopted`.
 
-use rtdb_unit_store::{collection::CollectionRecords, unit_store::UnitStore};
+use rtdb_unit_store::{reclaim_ledger::CollectionRecords, unit_store::UnitStore};
 use std::{collections::BTreeMap, sync::{Arc, Mutex}};
 
 use logkeeper_contract::{
@@ -71,7 +71,7 @@ impl LogShardDatabases {
     /// removes it last), no root object, no final retirement, and every admitted segment drop settled in both regions with
     /// the key leases it issued past their witnessed deadline (the records `resume_segment_drops` completes).
     async fn disposal_settled(&self, log: &DatabaseLog, database: Uuid) -> Result<bool> {
-        let records = rtdb_unit_store::collection::CollectionRecords::new(self.store.as_ref());
+        let records = CollectionRecords::new(self.store.as_ref());
         let Some(settled) = records.disposal_settled(database).await? else { return Ok(false) };
         let now = rtdb_log::KeeperTime::new(log).bounded().await?;
         Ok(settled.lease_deadline.judge(now) == rtdb_log::Verdict::Past)

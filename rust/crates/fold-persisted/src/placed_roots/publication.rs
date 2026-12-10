@@ -43,8 +43,8 @@ pub async fn put_cold_if_missing(store: &UnitStore, db: Uuid, epoch: u64, image:
 
 async fn put_object(store: &UnitStore, db: Uuid, epoch: u64, image: &ColdImage) -> Result<()> {
     let root = root_object(db, image.through)?;
-    rtdb_unit_store::collection::CollectionRecords::new(store)
-        .claim(db, rtdb_unit_store::collection::Claimant::WriterEpoch(epoch), None, root.key().clone()).await?;
+    rtdb_unit_store::reclaim_ledger::CollectionRecords::new(store)
+        .claim(db, rtdb_unit_store::reclaim_ledger::Claimant::WriterEpoch(epoch), None, root.key().clone()).await?;
     root.write(store, image.object().encode()?).await?;
     Ok(())
 }

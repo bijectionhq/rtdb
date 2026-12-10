@@ -779,8 +779,8 @@ async fn an_unrooted_upload_survives_collection_until_its_writer_epoch_is_fenced
     writer.flush_writer().flush().await.unwrap();
     let upload = rtdb_blob::key::ObjectKey::new(format!("~objects/{}/0000", Uuid::from_u128(9).simple())).unwrap();
     writer.flush_read().publications().unwrap().publication().store.put_unit(&rtdb_unit_store::unit_name::UnitName::new(upload.clone()).unwrap(), rtdb_columnar::page_layout::ObjectForm::Opaque, bytes::Bytes::from_static(b"a worker's output, not yet published")).await.unwrap();
-    assert_eq!(rtdb_unit_store::collection::CollectionRecords::new(cell.store.as_ref()).claims(DATABASE).await.unwrap()[&upload][0].claimant,
-        rtdb_unit_store::collection::Claimant::WriterEpoch(writer.authority().unwrap().epoch.0),
+    assert_eq!(rtdb_unit_store::reclaim_ledger::CollectionRecords::new(cell.store.as_ref()).claims(DATABASE).await.unwrap()[&upload][0].claimant,
+        rtdb_unit_store::reclaim_ledger::Claimant::WriterEpoch(writer.authority().unwrap().epoch.0),
         "claimed before it was uploaded");
 
     collect_all(&cell).await;
@@ -790,7 +790,7 @@ async fn an_unrooted_upload_survives_collection_until_its_writer_epoch_is_fenced
     let _successor = cell.writer(DATABASE, 2).await;
     assert!(!cell.stored(&upload).await,
         "the successor's registration ends the writer epoch, and that event collects what nothing names");
-    assert!(!rtdb_unit_store::collection::CollectionRecords::new(cell.store.as_ref()).claims(DATABASE).await.unwrap().contains_key(&upload), "its claim went with it");
+    assert!(!rtdb_unit_store::reclaim_ledger::CollectionRecords::new(cell.store.as_ref()).claims(DATABASE).await.unwrap().contains_key(&upload), "its claim went with it");
 }
 
 #[tokio::test]
@@ -800,11 +800,11 @@ async fn a_tag_goes_once_a_root_reaches_its_object() {
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.apply_transaction(&put(1, 1, "flushed")).await.unwrap();
     writer.flush_writer().flush().await.unwrap();
-    let tagged_pages = rtdb_unit_store::collection::CollectionRecords::new(cell.store.as_ref()).claims(DATABASE).await.unwrap();
+    let tagged_pages = rtdb_unit_store::reclaim_ledger::CollectionRecords::new(cell.store.as_ref()).claims(DATABASE).await.unwrap();
     assert!(tagged_pages.keys().any(|key| key.as_str().starts_with("catalog/")), "the flush claimed its pages");
 
     collect_all(&cell).await;
-    let after = rtdb_unit_store::collection::CollectionRecords::new(cell.store.as_ref()).claims(DATABASE).await.unwrap();
+    let after = rtdb_unit_store::reclaim_ledger::CollectionRecords::new(cell.store.as_ref()).claims(DATABASE).await.unwrap();
     assert!(tagged_pages.keys().all(|key| !after.contains_key(key)), "the published root's record adds them, so reachability governs them");
 }
 
@@ -2606,7 +2606,7 @@ async fn a_root_reads_as_registered_until_its_registration_is_gone() {
     let root = writer.flush_read().job_root().expect("a flushed writer has a published root");
     assert!(Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).root_registered(DATABASE, root.through, root.digest).await.unwrap());
     assert!(!Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).root_registered(DATABASE, root.through + 1, root.digest).await.unwrap(), "another position is another root");
-    rtdb_unit_store::collection::CollectionRecords::new(cell.store.as_ref()).delete_root_register(DATABASE).await.unwrap();
+    rtdb_unit_store::reclaim_ledger::CollectionRecords::new(cell.store.as_ref()).delete_root_register(DATABASE).await.unwrap();
     assert!(!Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).root_registered(DATABASE, root.through, root.digest).await.unwrap());
 }
 
@@ -2659,7 +2659,7 @@ async fn table_files(catalog: &rtdb_fold_persisted::catalog::BoundedCatalog, tab
 }
 
 /// A writer whose one flushed root is registered, with the files that root reaches.
-async fn flushed(cell: &Cell) -> (WriterCore, rtdb_unit_store::collection::RegisteredRoot, Vec<rtdb_blob::key::ObjectKey>) {
+async fn flushed(cell: &Cell) -> (WriterCore, rtdb_unit_store::reclaim_ledger::RegisteredRoot, Vec<rtdb_blob::key::ObjectKey>) {
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.apply_transaction(&put(1, 1, "rooted")).await.unwrap();
     writer.flush_writer().flush().await.unwrap().expect("live rows are due");
@@ -2677,9 +2677,9 @@ async fn present(cell: &Cell, files: &[rtdb_blob::key::ObjectKey]) -> bool {
     true
 }
 
-async fn register(cell: &Cell, writer: &WriterCore, roots: Vec<rtdb_unit_store::collection::RegisteredRoot>) {
+async fn register(cell: &Cell, writer: &WriterCore, roots: Vec<rtdb_unit_store::reclaim_ledger::RegisteredRoot>) {
     let epoch = writer.authority().unwrap().epoch;
-    rtdb_unit_store::collection::CollectionRecords::new(cell.store.as_ref())
+    rtdb_unit_store::reclaim_ledger::CollectionRecords::new(cell.store.as_ref())
         .write_root_register(DATABASE, epoch.0, roots, None).await.unwrap();
 }
 
@@ -2813,9 +2813,9 @@ async fn a_disposed_database_ids_kept_adapter_seals_go_with_it() {
         "disposal sweeps the kept seals with the database's other prefixes");
 }
 
-async fn settled_disposal(cell: &Cell, db: Uuid) -> rtdb_unit_store::collection::DisposalSettled {
+async fn settled_disposal(cell: &Cell, db: Uuid) -> rtdb_unit_store::reclaim_ledger::DisposalSettled {
     let log = cell.logs.observer(db);
-    let records = rtdb_unit_store::collection::CollectionRecords::new(cell.store.as_ref());
+    let records = rtdb_unit_store::reclaim_ledger::CollectionRecords::new(cell.store.as_ref());
     let reclamation = Reclamation::over(&cell.passes, cell.keeper_time(db));
     reclamation.collect_disposed(&log).await.unwrap();
     let receipt = records.disposal_settled(db).await.unwrap().expect("the disposal has published its receipt");
@@ -2970,7 +2970,7 @@ async fn disposal_enrolls_the_terminal_segment_and_waits_for_its_key_lease() {
     let reclamation = Reclamation::over(&cell.passes, cell.keeper_time(DATABASE));
     let unused = log.sibling(Uuid::new_v4());
     assert!(matches!(reclamation.collect_disposed(&unused).await.unwrap(), DisposalProgress::Remaining { .. }));
-    let records = rtdb_unit_store::collection::CollectionRecords::new(cell.store.as_ref());
+    let records = rtdb_unit_store::reclaim_ledger::CollectionRecords::new(cell.store.as_ref());
     assert!(records.disposal_settled(DATABASE).await.unwrap().is_none());
 
     Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&log, ended).await.unwrap();
@@ -2979,7 +2979,7 @@ async fn disposal_enrolls_the_terminal_segment_and_waits_for_its_key_lease() {
     assert_eq!(receipt.end, ended.end().0);
     assert!(records.segment_retirements(DATABASE).await.unwrap().iter().any(|(id, retirement)| {
         *id == Uuid::from_u128(last.0) && matches!(
-            retirement.state, rtdb_unit_store::collection::SegmentRetirementState::Settled(_)
+            retirement.state, rtdb_unit_store::reclaim_ledger::SegmentRetirementState::Settled(_)
         )
     }));
 }
@@ -2993,7 +2993,7 @@ async fn a_finished_disposal_keeps_its_receipt_and_a_repeat_writes_no_tombstone(
     Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.logs.observer(ended.db()), ended).await.unwrap();
     settled_disposal(&cell, DATABASE).await;
     assert!(listed(&cell, "disposed").await.is_empty(), "the tombstone goes last");
-    let records = rtdb_unit_store::collection::CollectionRecords::new(cell.store.as_ref());
+    let records = rtdb_unit_store::reclaim_ledger::CollectionRecords::new(cell.store.as_ref());
     let receipt = records.disposal_settled(DATABASE).await.unwrap().unwrap();
     assert!(!cell.storage.disposed(DATABASE).await.unwrap());
 
@@ -3105,8 +3105,8 @@ async fn deleting_an_object_that_shares_a_reachable_objects_keyring_entry_does_n
     let sealed = cell.raw(&unit).await.unwrap();
     let orphan = rtdb_blob::key::ObjectKey::new(format!("~objects/{}/0000", Uuid::new_v4().simple())).unwrap();
     cell.plant(&orphan, sealed.clone()).await;
-    rtdb_unit_store::collection::CollectionRecords::new(cell.store.as_ref())
-        .claim(DATABASE, rtdb_unit_store::collection::Claimant::WriterEpoch(0), None, orphan.clone()).await.unwrap();
+    rtdb_unit_store::reclaim_ledger::CollectionRecords::new(cell.store.as_ref())
+        .claim(DATABASE, rtdb_unit_store::reclaim_ledger::Claimant::WriterEpoch(0), None, orphan.clone()).await.unwrap();
     let copy = cell.copy_of(std::slice::from_ref(&unit)).await;
     let opened = || open_leaf(&copy, Arc::new(UnitKeyrings::new(Arc::clone(cell.keyrings.lineages()))), rtdb_unit_store::unit_store::PlaintextTier::Off);
 
@@ -3211,7 +3211,7 @@ async fn a_released_lost_database_loses_the_files_only_it_reached_and_its_succes
         .filter(|key| key.as_str().starts_with("~objects/")).cloned().collect();
     assert!(!reached.is_empty(), "the successor is born on the lost database's published files");
 
-    let collection = rtdb_unit_store::collection::CollectionRecords::new(cell.store.as_ref());
+    let collection = rtdb_unit_store::reclaim_ledger::CollectionRecords::new(cell.store.as_ref());
     let witness = lost_to_at(DATABASE, CHILD, cell.committed(DATABASE).await);
     let refused = Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).release_lost(witness).await.unwrap_err();
     assert_eq!(
@@ -3249,7 +3249,7 @@ async fn a_released_loss_is_collected_when_its_last_child_leaves_the_lineage() {
     rtdb_unit_store::receipt_seals::record_restore(cell.units().as_ref(), "test", DATABASE, &retry, bytes::Bytes::from_static(b"seal"))
         .await.unwrap();
 
-    let collection = rtdb_unit_store::collection::CollectionRecords::new(store);
+    let collection = rtdb_unit_store::reclaim_ledger::CollectionRecords::new(store);
     reclamation.release_lost(witness).await.unwrap();
     assert!(collection.has_final_retirement(DATABASE).await.unwrap());
     assert_eq!(rtdb_unit_store::crypt::lineage_secrets::lineage_of(store, CHILD).await.unwrap(), DATABASE);
@@ -3274,7 +3274,7 @@ async fn a_disposal_retries_the_released_predecessor_while_a_fork_edge_keeps_it(
     lost.flush_writer().park().await.unwrap();
     root_the_successor(&cell).await;
     let store = cell.store.as_ref();
-    let collection = rtdb_unit_store::collection::CollectionRecords::new(store);
+    let collection = rtdb_unit_store::reclaim_ledger::CollectionRecords::new(store);
     let reclamation = Reclamation::over(&cell.passes, cell.keeper_time(DATABASE));
     reclamation.release_lost(lost_to_at(DATABASE, CHILD, cell.committed(DATABASE).await)).await.unwrap();
     let pending = Uuid::from_u128(42);
@@ -3297,7 +3297,7 @@ async fn dropping_an_unrooted_loss_successor_releases_and_collects_its_predecess
     lost.flush_writer().park().await.unwrap();
     Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).close_fork_edge(&cell.logs.observer(DATABASE), CHILD).await.unwrap();
     let store = cell.store.as_ref();
-    let collection = rtdb_unit_store::collection::CollectionRecords::new(store);
+    let collection = rtdb_unit_store::reclaim_ledger::CollectionRecords::new(store);
     assert!(!collection.has_registered_root(CHILD).await.unwrap());
     let dropped = cell.end(CHILD).await;
     let reclamation = Reclamation::over(&cell.passes, cell.keeper_time(DATABASE));
@@ -3318,8 +3318,8 @@ async fn a_release_that_stopped_after_its_marker_deregisters_the_lost_roots_on_r
     let (cell, lost, _) = a_lost_database_and_its_successor().await;
     drop(lost);
     root_the_successor(&cell).await;
-    let collection = rtdb_unit_store::collection::CollectionRecords::new(cell.store.as_ref());
-    collection.write_final_retirement(&rtdb_unit_store::collection::FinalRetirement::new(DATABASE, rtdb_unit_store::collection::DisposalEnd::DeclaredLoss, Default::default())).await.unwrap();
+    let collection = rtdb_unit_store::reclaim_ledger::CollectionRecords::new(cell.store.as_ref());
+    collection.write_final_retirement(&rtdb_unit_store::reclaim_ledger::FinalRetirement::new(DATABASE, rtdb_unit_store::reclaim_ledger::DisposalEnd::DeclaredLoss, Default::default())).await.unwrap();
     assert!(collection.has_registered_root(DATABASE).await.unwrap(), "the stop left its roots registered");
     Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).release_lost(lost_to(DATABASE, CHILD)).await.unwrap();
     assert!(!collection.has_registered_root(DATABASE).await.unwrap(), "the retry finishes the release");
@@ -3538,7 +3538,7 @@ async fn a_published_but_unrooted_file_survives_collection_until_a_root_covers_i
     let (keys, sealing) = writer.options.units.publication(rtdb_unit_store::publication::UploadTag::writer(cell.store.clone(), DATABASE, rtdb_unit_store::publication::WriterEpoch::GENESIS));
     sealing.put_unit(&rtdb_unit_store::unit_name::UnitName::new(file.clone()).unwrap(), rtdb_columnar::page_layout::ObjectForm::Opaque, bytes::Bytes::from_static(b"published")).await.unwrap();
     keys.publish().await.unwrap();
-    rtdb_unit_store::collection::CollectionRecords::new(cell.store.as_ref()).claim_log_tail(DATABASE, rooted + 1, std::slice::from_ref(&file)).await.unwrap();
+    rtdb_unit_store::reclaim_ledger::CollectionRecords::new(cell.store.as_ref()).claim_log_tail(DATABASE, rooted + 1, std::slice::from_ref(&file)).await.unwrap();
 
     collect_all(&cell).await;
     cell.at(10 + 60_000_005);
@@ -3563,7 +3563,7 @@ async fn a_pending_edge_pins_the_parents_newest_root_by_name_whatever_the_regist
     parent.flush_writer().flush().await.unwrap();
     let (at, root) = parent.fork_history().newest_retained_publish(None).map(|(_, through, root)| (through, root)).unwrap();
     rtdb_unit_store::crypt::lineage::open_edge(cell.store.as_ref(), DATABASE, COPY, 0, Some((at, root))).await.unwrap();
-    rtdb_unit_store::collection::CollectionRecords::new(cell.store.as_ref()).delete_root_register(DATABASE).await.unwrap();
+    rtdb_unit_store::reclaim_ledger::CollectionRecords::new(cell.store.as_ref()).delete_root_register(DATABASE).await.unwrap();
     collect_all(&cell).await;
     cell.at(10 + 60_000_005);
     collect_all(&cell).await;
@@ -3581,13 +3581,13 @@ async fn a_databases_newest_root_object_is_current_whatever_its_registry_holds()
     writer.apply_transaction(&put(1, 1, "rooted")).await.unwrap();
     writer.flush_writer().flush().await.unwrap();
     let epoch = writer.authority().unwrap().epoch;
-    let collection = rtdb_unit_store::collection::CollectionRecords::new(cell.store.as_ref());
+    let collection = rtdb_unit_store::reclaim_ledger::CollectionRecords::new(cell.store.as_ref());
     collection.write_root_register(DATABASE, epoch.0, [], None).await.unwrap();
     let files = current_files(&writer).await;
     assert!(!files.is_empty());
     // Claimed as though an ended writer epoch had uploaded them, so only a current root keeps them.
     for file in &files {
-        collection.claim(DATABASE, rtdb_unit_store::collection::Claimant::WriterEpoch(0), None, file.clone()).await.unwrap();
+        collection.claim(DATABASE, rtdb_unit_store::reclaim_ledger::Claimant::WriterEpoch(0), None, file.clone()).await.unwrap();
     }
 
     collect_all(&cell).await;
@@ -3610,7 +3610,7 @@ async fn a_stale_newest_root_object_makes_collection_retire_less_never_more() {
     let newest = rtdb_fold_persisted::placed_roots::newest_root(cell.store.as_ref(), DATABASE).await.unwrap().unwrap();
     cell.lose(&rtdb_fold_persisted::placed_roots::root_key(DATABASE, newest.through).unwrap()).await;
     let epoch = writer.authority().unwrap().epoch;
-    rtdb_unit_store::collection::CollectionRecords::new(cell.store.as_ref())
+    rtdb_unit_store::reclaim_ledger::CollectionRecords::new(cell.store.as_ref())
         .write_root_register(DATABASE, epoch.0, [], None).await.unwrap();
     assert!(rtdb_fold_persisted::placed_roots::newest_root(cell.store.as_ref(), DATABASE).await.unwrap().is_some_and(|root| root.through < newest.through));
     collect_all(&cell).await;
@@ -3689,7 +3689,7 @@ async fn collection_keeps_every_catalog_page_of_registered_roots_of_two_lineages
         writer.flush_writer().flush().await.unwrap().expect("live rows are due");
         let root_publish = writer.state().root_publishes.clone().unwrap().1.root_publish;
         let epoch = writer.authority().unwrap().epoch;
-        rtdb_unit_store::collection::CollectionRecords::new(cell.store.as_ref())
+        rtdb_unit_store::reclaim_ledger::CollectionRecords::new(cell.store.as_ref())
             .write_root_register(db_id, epoch.0, [(root_publish.through.0, root_publish.root)], None)
             .await.unwrap();
         let root = rtdb_budget::kernel::ObjectRef {
@@ -3834,9 +3834,9 @@ async fn a_root_no_later_cut_supersedes_keeps_its_tags_below_the_newest_root() {
     let landed = writer.state().root_publishes.clone().unwrap().1.root_publish.through.0;
     // A cut whose `RootPublish` never landed: its record and its tagged root object are written, then nothing names it.
     let unlanded = rtdb_fold_persisted::placed_roots::root_key(DATABASE, Lsn(landed + 1)).unwrap();
-    let collection = rtdb_unit_store::collection::CollectionRecords::new(cell.store.as_ref());
-    collection.claim(DATABASE, rtdb_unit_store::collection::Claimant::WriterEpoch(writer.authority().unwrap().epoch.0), None, unlanded.clone()).await.unwrap();
-    let record = rtdb_unit_store::collection::Retirement::from_keys(landed + 1, [9; 32], [], [unlanded.clone()]).unwrap();
+    let collection = rtdb_unit_store::reclaim_ledger::CollectionRecords::new(cell.store.as_ref());
+    collection.claim(DATABASE, rtdb_unit_store::reclaim_ledger::Claimant::WriterEpoch(writer.authority().unwrap().epoch.0), None, unlanded.clone()).await.unwrap();
+    let record = rtdb_unit_store::reclaim_ledger::Retirement::from_keys(landed + 1, [9; 32], [], [unlanded.clone()]).unwrap();
     collection.write_retirement(DATABASE, &record).await.unwrap();
     publish_root(&mut writer, 2).await;
     publish_root(&mut writer, 3).await;
@@ -3915,8 +3915,8 @@ async fn the_audit_names_an_object_nothing_accounts_for_as_a_stray_and_deletes_n
     let stray = rtdb_blob::key::ObjectKey::new(format!("~objects/{}/stray", Uuid::from_u128(0xdead).simple())).unwrap();
     cell.plant(&stray, bytes::Bytes::from_static(b"untagged")).await;
     let tagged = rtdb_blob::key::ObjectKey::new(format!("~objects/{}/tagged", Uuid::from_u128(0xdead).simple())).unwrap();
-    rtdb_unit_store::collection::CollectionRecords::new(cell.store.as_ref())
-        .claim(DATABASE, rtdb_unit_store::collection::Claimant::WriterEpoch(1), None, tagged.clone()).await.unwrap();
+    rtdb_unit_store::reclaim_ledger::CollectionRecords::new(cell.store.as_ref())
+        .claim(DATABASE, rtdb_unit_store::reclaim_ledger::Claimant::WriterEpoch(1), None, tagged.clone()).await.unwrap();
     cell.plant(&tagged, bytes::Bytes::from_static(b"tagged")).await;
 
     let audit = Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).audit(DATABASE).await.unwrap();

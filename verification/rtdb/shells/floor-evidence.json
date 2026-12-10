@@ -80,7 +80,7 @@
     },
     {
       "paths": [
-        "rust/crates/unit-store/src/collection.rs"
+        "rust/crates/unit-store/src/reclaim_ledger.rs"
       ],
       "require": {
         "the settled whole-log tile rejects gaps, unsettled keys and an incomplete tail": "fn tiled_log_deadline\\([\\s\\S]*?if\\s+!first\\.begins_log\\s*\\{\\s*return\\s+None;\\s*\\}[\\s\\S]*?if\\s+record\\.extent\\.base\\s*!=\\s*through\\.checked_add\\(1\\)\\?\\s*\\|\\|\\s*record\\.extent\\.end\\s*>\\s*end\\s*\\{\\s*return\\s+None;\\s*\\}\\s*let\\s+SegmentRetirementState::Settled\\(until\\)\\s*=\\s*record\\.state\\s*else\\s*\\{\\s*return\\s+None\\s*\\};\\s*through\\s*=\\s*record\\.extent\\.end;\\s*lease_deadline\\s*=\\s*lease_deadline\\.max\\(until\\);\\s*\\}\\s*\\(through\\s*==\\s*end\\)\\.then_some\\(lease_deadline\\)",

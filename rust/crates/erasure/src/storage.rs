@@ -14,7 +14,7 @@ use rtdb_observe::reclaim::ReclaimIncidents;
 use rtdb_store::{register::Db, directory::Registers, fork_upload::staging::ForkStaging};
 use rtdb_unit_store::{
     cache::BufferPool,
-    collection::CollectionRecords,
+    reclaim_ledger::CollectionRecords,
     crypt::{KeyService, StorageDomain, lineage_secrets::KeyHomeLineageSecrets},
     retirement::ObjectRetirement,
     unit_store::UnitStore,

@@ -19,7 +19,7 @@
 //! A shard's grant waits on home, never on the pipeline or on another shard's task, so nothing here waits on itself. At
 //! N = 1 nothing here is built.
 
-use rtdb_unit_store::unit_store::UnitStore;
+use rtdb_unit_store::{reclaim_ledger::CollectionRecords, unit_store::UnitStore};
 use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, Mutex}};
 
 use tokio::sync::{Notify, oneshot};
@@ -213,7 +213,7 @@ impl Sharded {
         }
         publication.keys.publish().await?;
         let pending = self.home.begin_global_sections(sections(census)?).await?;
-        rtdb_unit_store::collection::CollectionRecords::new(store.as_ref()).claim_log_tail(self.database, pending.version().0, &keys).await?;
+        CollectionRecords::new(store.as_ref()).claim_log_tail(self.database, pending.version().0, &keys).await?;
         pending.commit().await?;
         Ok(())
     }

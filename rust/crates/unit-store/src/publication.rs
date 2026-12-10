@@ -118,7 +118,7 @@ impl UploadTag {
     }
 
     pub async fn tag(&self, key: &ObjectKey, ring: KeyringId) -> Result<()> {
-        use crate::collection::{Claimant, CollectionRecords};
+        use crate::reclaim_ledger::{Claimant, CollectionRecords};
         let records = CollectionRecords::new(self.store.as_ref());
         match self.origin {
             TagOrigin::Writer { epoch } => records
@@ -151,7 +151,7 @@ impl UploadTag {
         let claim_keys = std::mem::take(
             &mut *self.claimed.lock().unwrap_or_else(std::sync::PoisonError::into_inner),
         );
-        let records = crate::collection::CollectionRecords::new(self.store.as_ref());
+        let records = crate::reclaim_ledger::CollectionRecords::new(self.store.as_ref());
         for key in claim_keys {
             records.release_claim_key(&key).await?;
         }

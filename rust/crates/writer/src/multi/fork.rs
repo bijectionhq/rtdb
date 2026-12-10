@@ -292,7 +292,7 @@ impl Forks<'_> {
         Box::pin(async move {
             self.database.refresh().await?;
             let writer_epoch = self.database.authority()?;
-            if rtdb_unit_store::collection::CollectionRecords::new(self.database.store.as_ref()).is_disposed(child.uuid()).await? {
+            if rtdb_unit_store::reclaim_ledger::CollectionRecords::new(self.database.store.as_ref()).is_disposed(child.uuid()).await? {
                 return Err(Anomaly::from_code(crate::errors::FORK_CHILD_DISPOSED, "The fork child has been disposed"));
             }
             if let Some(pin) = self.database.state().transactions.head().meta.fork_pin(&child.0) {
@@ -321,7 +321,7 @@ impl Forks<'_> {
         let mut released = Vec::new();
         for child in children {
             let store = self.database.store.as_ref();
-            let records = rtdb_unit_store::collection::CollectionRecords::new(store);
+            let records = rtdb_unit_store::reclaim_ledger::CollectionRecords::new(store);
             if records.is_disposed(child).await? || records.has_registered_root(child).await? {
                 let section = rtdb_format::schema::Framed::encode(&rtdb_history::lineage::ForkReleased {
                     child: child.into(),
@@ -332,7 +332,7 @@ impl Forks<'_> {
         }
         if !released.is_empty() {
             self.database.flush_read().register_roots(writer_epoch, None).await?;
-            let records = rtdb_unit_store::collection::CollectionRecords::new(self.database.store.as_ref());
+            let records = rtdb_unit_store::reclaim_ledger::CollectionRecords::new(self.database.store.as_ref());
             for child in released {
                 records.forget_left_child(self.database.options.database, child).await?;
             }
@@ -531,7 +531,7 @@ impl Forks<'_> {
         // A disposal that already passed its last reachability check has written the tombstone.
         let store = self.database.store.as_ref();
         let parent = self.database.options.database;
-        if rtdb_unit_store::collection::CollectionRecords::new(store).is_disposed(parent).await?
+        if rtdb_unit_store::reclaim_ledger::CollectionRecords::new(store).is_disposed(parent).await?
             || !rtdb_unit_store::crypt::lineage_secrets::has_birth(store, parent).await?
         {
             rtdb_unit_store::crypt::lineage::close_edge(store, parent, child).await?;

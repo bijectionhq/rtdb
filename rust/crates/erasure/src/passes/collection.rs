@@ -46,7 +46,7 @@ use rtdb_log::{DatabaseLog, KeeperTime, restorable_floor::RestorableFloor};
 use uuid::Uuid;
 
 use super::{collector::Collector, erasure::{LineageScope, LineageSuccessors}};
-use rtdb_unit_store::collection::{Claim, Claimant, CollectionRecords, DisposalEnd, DisposalSettled, FinalRetirement, RegisteredRoot, Retirement, RootRegister, Tombstone};
+use rtdb_unit_store::reclaim_ledger::{Claim, Claimant, CollectionRecords, DisposalEnd, DisposalSettled, FinalRetirement, RegisteredRoot, Retirement, RootRegister, Tombstone};
 use rtdb_unit_store::crypt::{lineage, lineage_secrets};
 use rtdb_fold_persisted::catalog::roots::FollowedSuccessors;
 
@@ -76,7 +76,7 @@ enum KeyringCollection {
 }
 
 fn require_regional_collection(ring: KeyringId, collection: KeyringCollection, regions: KeyringRegions) -> Result<()> {
-    let key = || format!("keyring {}", rtdb_unit_store::collection::hex(&ring.keyring));
+    let key = || format!("keyring {}", rtdb_unit_store::reclaim_ledger::hex(&ring.keyring));
     match (collection, regions) {
         (_, KeyringRegions::Retired)
         | (KeyringCollection::UploadClaim, KeyringRegions::Absent)
@@ -739,7 +739,7 @@ impl Reclamation<'_> {
             // a later pass finds them once the file is gone.
             let mut retired: Vec<ObjectKey> = seals.iter().map(|(key, _)| key.clone()).filter(|key| !recorded.contains(key)).collect();
             retired.extend(recorded);
-            let record_database = rtdb_unit_store::collection::CollectionKey::parse(&record_key, db)?.database();
+            let record_database = rtdb_unit_store::reclaim_ledger::CollectionKey::parse(&record_key, db)?.database();
             let (deleted, left) = self.settle_retired_objects(family, db, record_database, Some(record.at), retired, seals, &claims).await?;
             collected.deleted += deleted;
             if left {
@@ -786,7 +786,7 @@ impl Reclamation<'_> {
             ));
         }
         for key in &retired {
-            if rtdb_unit_store::collection::exclusive_database(key).is_some_and(|owner| owner != db) {
+            if rtdb_unit_store::reclaim_ledger::exclusive_database(key).is_some_and(|owner| owner != db) {
                 return Err(Anomaly::from_code(
                     crate::errors::COLLECTION_DATABASE,
                     format!("Retired object {} belongs to another database, not {db}", key.as_str()),

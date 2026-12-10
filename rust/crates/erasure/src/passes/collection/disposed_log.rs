@@ -1,6 +1,6 @@
 use logkeeper_contract::{EndCause, Head, Lsn, Predecessor, Refusal, RootBasis, SegmentHeader, SegmentRef};
 use rtdb_log::DatabaseLog;
-use rtdb_unit_store::collection::{CollectionRecords, SegmentExtent};
+use rtdb_unit_store::reclaim_ledger::{CollectionRecords, SegmentExtent};
 use rtdb_value::error::Result;
 use uuid::Uuid;
 

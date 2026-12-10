@@ -1612,6 +1612,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `tidy(grpc): move listener admission login and request origin` (r1-grpc). Built: no. From the repository root, run `cargo test --locked -p rtdb-grpc admission`, `cargo test --locked -p rtdb-grpc login` and `cargo test --locked -p rtdb-host --features multi --test flight`.
 
 - `tidy(grpc): move path dispatch into the host-assembled router` (r1-grpc). Built: no. From the repository root, run `cargo test --locked -p rtdb-grpc router` and `cargo test --locked -p rtdb-host --features multi --test flight`.
+- `tidy(unit-store): relocate the reclaim ledger module` (r3-paging 23). Built: no. From repo root, run `cargo test --locked -p rtdb-unit-store reclaim_ledger` and `cargo test --locked -p rtdb-writer --lib multi::shard`.
 
 ## Regressions
 

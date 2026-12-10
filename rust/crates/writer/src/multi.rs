@@ -399,7 +399,7 @@ impl WriterCore {
             self.options.database, census, self.catalogs.lineage_keys.object_names(), &publication.store,
         ).await?;
         publication.keys.publish().await?;
-        rtdb_unit_store::collection::CollectionRecords::new(self.store.as_ref()).claim_log_tail(self.options.database, at, &keys).await?;
+        rtdb_unit_store::reclaim_ledger::CollectionRecords::new(self.store.as_ref()).claim_log_tail(self.options.database, at, &keys).await?;
         Ok(digest)
     }
 
@@ -509,7 +509,7 @@ impl WriterCore {
                 }
             }
             self.flush_read().register_roots(writer_epoch, None).await?;
-            if rtdb_unit_store::collection::CollectionRecords::new(self.store.as_ref()).any_writer_claim_before(self.options.database, writer_epoch.epoch.0).await? {
+            if rtdb_unit_store::reclaim_ledger::CollectionRecords::new(self.store.as_ref()).any_writer_claim_before(self.options.database, writer_epoch.epoch.0).await? {
                 self.flush_read().collect_or_warn().await;
             }
             self.writes().admit_schemas(writer_epoch).await?;

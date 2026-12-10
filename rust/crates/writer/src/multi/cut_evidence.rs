@@ -334,14 +334,14 @@ impl WriteView<'_> {
 
 /// Drops one admitted segment of `log` through the drop-intent journal (c3058b2cd9): the admission and its extent are
 /// recorded before Logkeeper deletes the segment, and the key tombstones settle in both regions after it, so a crash at
-/// any step resumes ([`rtdb_unit_store::collection::CollectionRecords::resume_segment_drops`]) and the settled extents
+/// any step resumes ([`rtdb_unit_store::reclaim_ledger::CollectionRecords::resume_segment_drops`]) and the settled extents
 /// tile the log a disposal receipt needs (SHARD-v2 R1). Home's drops and every shard database's drops take this one path.
 pub(super) async fn drop_journalled_segment(
     store: &rtdb_unit_store::unit_store::UnitStore, log: &DatabaseLog, segment: &SegmentRef, end: Lsn,
     coverage: &logkeeper_contract::Checkpoint,
 ) -> std::result::Result<(), rtdb_log::segment_log::DropCoveredError> {
     use rtdb_log::segment_log::{DropCoveredError, write_error};
-    use rtdb_unit_store::collection::{CollectionRecords, SegmentExtent, SegmentRetirementState};
+    use rtdb_unit_store::reclaim_ledger::{CollectionRecords, SegmentExtent, SegmentRetirementState};
 
     let segment_id = Uuid::from_u128(segment.id.0);
     let records = CollectionRecords::new(store);

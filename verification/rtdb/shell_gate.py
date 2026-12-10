@@ -6679,7 +6679,7 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(
             "collector",
             "an object deleted by collection belongs to the database being collected",
-            "if rtdb_unit_store::collection::exclusive_database(key).is_some_and(|owner| owner != db) {",
+            "if rtdb_unit_store::reclaim_ledger::exclusive_database(key).is_some_and(|owner| owner != db) {",
             ("if false {",),
         )
         self.check_rejected_replacements(
