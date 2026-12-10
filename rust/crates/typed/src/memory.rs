@@ -29,7 +29,7 @@ use crate::{
     query::Query,
     read::{self, AdapterOrigin, ReadResult},
     submit::{
-        ChangeError, Evidence, Guard, Head, HeldDeadline, Predecessor, Recorded, Refusal, RetainedReceipt,
+        ChangeError, Evidence, Guard, Head, HeldDeadline, Predecessor, Refusal, RetainedReceipt,
         Submit, TableChanges, UnitVersion, Write, DeleteValidTime,
     },
     witness::{WitnessEvidence, WitnessSelection},
@@ -245,9 +245,7 @@ impl MemoryDatabase {
             }
             Ok(time)
         })? {
-            Resolution::Replay(Recorded::Applied { branch, batch_digest, adds, row_deadlines, cancelled, erasures, .. }) =>
-                return Ok(Evidence::Applied { branch, batch_digest, adds, row_deadlines, cancelled, erasures }),
-            Resolution::Replay(Recorded::Refused { cause, .. }) => return Ok(Evidence::Refused(cause)),
+            Resolution::Replay(recorded) => return Ok(recorded.into()),
             Resolution::Validated { head, branch } => return Ok(Evidence::Validated { head, branch }),
             Resolution::Append(prepared) => prepared,
         };
@@ -255,8 +253,8 @@ impl MemoryDatabase {
         let mut state = self.state.as_ref().clone();
         state.time = Some(prepared.time());
         let mut effects = Effects::default();
-        let evidence = state.apply(self.id, &prepared, &family.units, &mut effects);
         let head = self.head_at(position, state.time);
+        let evidence = state.apply(self.id, &prepared, head, &family.units, &mut effects);
         if let Some(recorded) = evidence.recorded(head) {
             self.receipts.insert((principal, request.retry_key.clone()), RetainedReceipt::Comparable { fingerprint: *prepared.fingerprint(), recorded });
         }
@@ -478,7 +476,7 @@ impl State {
     }
 
     fn apply(
-        &mut self, database: [u8; 16], batch: &PreparedBatch, erased: &BTreeSet<UnitDigest>, effects: &mut Effects,
+        &mut self, database: [u8; 16], batch: &PreparedBatch, head: Head, erased: &BTreeSet<UnitDigest>, effects: &mut Effects,
     ) -> Evidence {
         let Effects { delta, changes, feed, closed, held, kept_totals } = effects;
         let at = batch.position().0;
@@ -500,7 +498,7 @@ impl State {
                     }
                 }
                 (writes, Evidence::Applied {
-                    branch: *branch, batch_digest: *batch.fingerprint(), adds: adds.clone(), row_deadlines: row_deadlines.clone(),
+                    head, branch: *branch, batch_digest: *batch.fingerprint(), adds: adds.clone(), row_deadlines: row_deadlines.clone(),
                     cancelled: cancelled.clone(), erasures: erasures.clone(),
                 })
             }
@@ -761,6 +759,29 @@ mod tests {
         let read = complete(db.read(&[text()], at, &ReaderScope::Unrestricted, 1 << 20, Timestamp(20))).unwrap();
         let Answer::Ranked(page) = &read.result.answers[0].answer else { panic!("ranked page") };
         page.rows.iter().map(|((row, _), score)| (row.id.clone(), *score)).collect()
+    }
+
+    #[test]
+    fn memory_replayed_applied_receipt_preserves_the_original_head_bytes() {
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        let request = Submit {
+            database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: vec![1; 16],
+            guards: Vec::new(), alternative: None, within: None, ops: vec![definition()],
+        };
+        let principal = [4; 32];
+        let scope = DecisionVisibility::unrestricted();
+        let original = db.submit(&request, principal, &scope, Timestamp(1)).unwrap();
+        let Evidence::Applied { head, .. } = original else { panic!("applied evidence") };
+        assert_eq!(head.cut.through, Version(1));
+        assert_eq!(head.time, Some(Timestamp(1)));
+
+        apply(&mut db, 2, vec![put(1, "newer", b"one")]);
+        let latest = db.cut();
+        db.reclaim(Version(latest.basis.position())).unwrap();
+        let replayed = db.submit(&request, principal, &scope, Timestamp(3)).unwrap();
+        assert_eq!(bincode::serialize(&replayed).unwrap(), bincode::serialize(&original).unwrap());
+        assert_eq!(replayed.recorded(db.head_at(2, Some(Timestamp(2)))), original.recorded(head));
+        assert_eq!(db.cut(), latest);
     }
 
     #[test]

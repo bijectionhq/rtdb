@@ -532,7 +532,7 @@ pub fn erases_only(ops: &[Mutation], alternative: Option<&Alternative>) -> bool 
     !adds && every().next().is_some() && every().all(|op| matches!(op, Mutation::Erase(_)))
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct Head {
     pub cut: LogCut,
     pub time: Option<Timestamp>,
@@ -714,11 +714,12 @@ pub trait Predecessor: crate::erase::ErasedUnits {
 }
 
 /// What a transaction receipt says of an adapter submission beyond its cut.
-/// An applied batch carries its branch, the SHA-256 of its submit frame, its add results and its erasures.
+/// An applied batch carries its original head, branch, the SHA-256 of its submit frame, its add results and its erasures.
 /// A validation and an unrecorded refusal answer at the head and are never stored.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub enum Evidence {
     Applied {
+        head: Head,
         branch: Branch,
         batch_digest: Digest,
         adds: Vec<AddResult>,
@@ -734,15 +735,25 @@ pub enum Evidence {
 }
 
 impl Evidence {
-    /// The recorded outcome of a batch applied at `head`; `None` for an answer that recorded nothing.
+    /// The recorded outcome. A refused batch takes its cut from the enclosing receipt.
     pub fn recorded(&self, head: Head) -> Option<Recorded> {
         match self {
-            Self::Applied { branch, batch_digest, adds, row_deadlines, cancelled, erasures } => Some(Recorded::Applied {
-                head, branch: *branch, batch_digest: *batch_digest, adds: adds.clone(), row_deadlines: row_deadlines.clone(),
+            Self::Applied { head, branch, batch_digest, adds, row_deadlines, cancelled, erasures } => Some(Recorded::Applied {
+                head: *head, branch: *branch, batch_digest: *batch_digest, adds: adds.clone(), row_deadlines: row_deadlines.clone(),
                 cancelled: cancelled.clone(), erasures: erasures.clone(),
             }),
             Self::Refused(cause) => Some(Recorded::Refused { head, cause: cause.clone() }),
             Self::Validated { .. } | Self::Unrecorded(_) => None,
+        }
+    }
+}
+
+impl From<Recorded> for Evidence {
+    fn from(recorded: Recorded) -> Self {
+        match recorded {
+            Recorded::Applied { head, branch, batch_digest, adds, row_deadlines, cancelled, erasures } =>
+                Self::Applied { head, branch, batch_digest, adds, row_deadlines, cancelled, erasures },
+            Recorded::Refused { cause, .. } => Self::Refused(cause),
         }
     }
 }

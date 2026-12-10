@@ -166,6 +166,7 @@ impl SubmitFrame {
             BatchOutcome::Writes { branch, adds, row_deadlines, cancelled, erasures, .. } => Evidence::Applied {
                 branch: *branch, batch_digest: frame_digest, adds: adds.clone(), row_deadlines: row_deadlines.clone(),
                 cancelled: cancelled.clone(), erasures: erasures.clone(),
+                head: self.head(),
             },
             BatchOutcome::Refused(cause) => Evidence::Refused(cause.clone()),
             BatchOutcome::Staged { mutation, .. } => Evidence::Refused(Refusal::IndexBuilding { mutation: *mutation }),

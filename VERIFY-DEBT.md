@@ -48,6 +48,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `fix(typed): preserve the applied head on replay` (r-memory). Built: no. Run `cargo test --locked -p rtdb-typed --lib memory_replayed_applied_receipt` and `cargo test --locked -p rtdb-tx --lib a_receipt_round_trips_its_recorded_adapter_evidence`.
+
 - `feat(typed): expose settled embedded purge evidence` (r-memory). Built: no. From repo root, run `cargo test --locked -p rtdb-typed --lib memory_purge`, `cargo test --locked -p rtdb-typed --lib memory_erase_removes_ranked`, `cargo test --locked -p rtdb-adapter-api --lib embedded_purge_evidence_round_trips`, and `cargo check --locked -p rtdb-typed --target wasm32-wasip1`.
 
 - `feat(typed): deliver commit-ordered before and after images` (r-memory). Built: no. From repo root, run `cargo test --locked -p rtdb-typed --lib memory_changes_deliver` and `cargo test --locked -p rtdb-host --test session_serving typed_memory_and_durable_paths_answer_the_same_pages_guards_and_interests`.

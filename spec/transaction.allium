@@ -278,6 +278,7 @@ entity TypedTable {
 }
 
 entity TypedSubmit {
+    -- An applied outcome carries its original log head and commit time, including on an idempotent retry after the live head advances or the cut is reclaimed.
     guards: List<TypedGuard>
     -- The submission is bound to the database's current writer epoch.
     bound_to_writer_epoch: Boolean

@@ -6,10 +6,10 @@
 //! through `SchemaAdmitted` before it writes the family.
 
 use prost::Message;
-use rtdb_value::{coord::Version as LogVersion, id::Iid};
+use rtdb_value::{coord::{DatabaseId, LogCut, LogId, Version as LogVersion}, id::Iid};
 
 use {
-    rtdb_typed::submit::{Evidence, Refusal, WindowSide},
+    rtdb_typed::submit::{Evidence, Head, Refusal, WindowSide},
     crate::family::{self, array, cut, cut_of, entity_id, entity_id_of, fields, fields_of, iid_of, index, interval, interval_of, placement, placement_of, proto, required, table_of, table_ref, timestamp_of, typed::{add_result, add_result_of, branch, branch_of, cancelled_deadline, cancelled_deadline_of, row_deadline, row_deadline_cancelled, row_deadline_cancelled_of, row_deadline_of}},
 };
 
@@ -124,14 +124,17 @@ pub(super) fn receipt(receipt: &Receipt) -> Result<proto::Receipt> {
 /// The receipt [`receipt`] carried.
 pub(super) fn receipt_of(receipt: Option<proto::Receipt>) -> Result<Receipt> {
     let receipt = required(receipt, "a receipt")?;
+    let basis = cut_of(receipt.basis)?;
+    let system_time = timestamp_of(receipt.system_time, "a receipt's system time")?;
+    let head = evidence_head(basis, system_time);
     Ok(Receipt {
         key: required(receipt.key, "a receipt's key")?,
-        basis: cut_of(receipt.basis)?,
-        system_time: timestamp_of(receipt.system_time, "a receipt's system time")?,
+        basis,
+        system_time,
         outcome: outcome_of(receipt.outcome)?,
         replayed: required(receipt.replayed, "whether a receipt was replayed")?,
         erasure: receipt.erasure.map(Timestamp),
-        adapter: receipt.adapter.map(evidence_of).transpose()?,
+        adapter: receipt.adapter.map(|evidence| evidence_of(evidence, head)).transpose()?,
         cancelled_deadlines: receipt.cancelled_deadlines.into_iter().map(cancelled_deadline_of).collect::<Result<_>>()?,
         not_after: receipt.not_after.map(Timestamp),
     })
@@ -168,7 +171,7 @@ fn outcome_of(outcome: Option<proto::Outcome>) -> Result<Outcome> {
 fn evidence(evidence: &Evidence) -> Result<proto::AdapterEvidence> {
     use proto::adapter_evidence::Kind;
     let kind = match evidence {
-        Evidence::Applied { branch: applied, batch_digest, adds, row_deadlines, cancelled, erasures } => Kind::Applied(proto::adapter_evidence::Applied {
+        Evidence::Applied { branch: applied, batch_digest, adds, row_deadlines, cancelled, erasures, .. } => Kind::Applied(proto::adapter_evidence::Applied {
             branch: Some(branch(*applied)),
             batch_digest: Some(batch_digest.to_vec()),
             adds: adds.iter().map(add_result).collect(),
@@ -184,10 +187,18 @@ fn evidence(evidence: &Evidence) -> Result<proto::AdapterEvidence> {
     Ok(proto::AdapterEvidence { kind: Some(kind) })
 }
 
-fn evidence_of(evidence: proto::AdapterEvidence) -> Result<Evidence> {
+fn evidence_head(basis: rtdb_value::coord::Cut, system_time: Timestamp) -> Head {
+    Head {
+        cut: LogCut { log: LogId::of(DatabaseId(basis.database_id())), through: LogVersion(basis.position()) },
+        time: Some(system_time),
+    }
+}
+
+fn evidence_of(evidence: proto::AdapterEvidence, head: Head) -> Result<Evidence> {
     use proto::adapter_evidence::Kind;
     Ok(match required(evidence.kind, "adapter evidence's kind")? {
         Kind::Applied(applied) => Evidence::Applied {
+            head,
             branch: branch_of(applied.branch)?,
             batch_digest: array(required(applied.batch_digest, "an applied batch's digest")?, "batch digest")?,
             adds: applied.adds.into_iter().map(add_result_of).collect::<Result<_>>()?,
@@ -488,7 +499,9 @@ mod tests {
 
     #[test]
     fn a_receipt_round_trips_its_recorded_adapter_evidence_and_refuses_an_unrecorded_answer() {
+        let original = record(Vec::new(), Metadata::default()).receipt;
         let applied = Evidence::Applied {
+            head: super::evidence_head(original.basis, original.system_time),
             branch: Branch::Alternative, batch_digest: [3; 32],
             adds: vec![AddResult { mutation_ordinal: 1, effective_delta: -4 }],
             row_deadlines: vec![RowDeadlineEdited {

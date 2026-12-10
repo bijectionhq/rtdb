@@ -91,7 +91,7 @@ impl SpaceId {
 }
 
 /// The log identity a submission binds.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Hash, Serialize, Deserialize)]
 pub struct LogId([u8; 32]);
 
 impl LogId {
@@ -141,7 +141,7 @@ pub enum Src {
 }
 
 /// A submitted predecessor or result on one database log.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Hash, Serialize, Deserialize)]
 pub struct LogCut {
     pub log: LogId,
     pub through: Version,
