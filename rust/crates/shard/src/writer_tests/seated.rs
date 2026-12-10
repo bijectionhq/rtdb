@@ -1838,3 +1838,95 @@ async fn a_wake_with_a_shard_seated_elsewhere_opens_the_front_before_it_serves_a
     let sharded = second.sharded().expect("the placement names shard 1");
     assert!(sharded.writer(ShardId(1)).is_none(), "node-a starts no shard seated on node-b");
 }
+
+/// SHARD-v1 §3 at N = 4 (owed by lanes stage2 and xshard2; GUESSED fixtures): the four shard lanes run at once. One burst
+/// dispatches single-shard writes to every shard's queue with a home-only global record (a redeclaration of the table)
+/// among them, without waiting on any answer, so each non-home lane takes what home owes it (the global, framed on its
+/// behalf) while it is busy with its own batches. Every request is answered once with its own version, and after the
+/// lanes rest home accounts every shard complete through the burst's highest version.
+#[tokio::test]
+async fn four_lanes_answer_single_shard_batches_and_a_home_global_at_once_and_every_shard_takes_what_home_owes() {
+    use rtdb_format::log_record::shard::{PlaceRange, ShardId};
+    use rtdb_value::{coord::Version, id::Place};
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.start_shards_with(std::num::NonZeroU32::new(4).unwrap()).await.unwrap();
+    for shard in 1..4u8 {
+        let first = 0x40 * shard;
+        let places = vec![PlaceRange::Prefixes { start: [first, 0, 0, 0], end: first.checked_add(0x40).map(|end| [end, 0, 0, 0]) }];
+        writer.split_shard(ShardId::HOME, ShardId(u32::from(shard)), places, None).await.unwrap();
+    }
+
+    let anchors = [Place::Home, Place::At([0x50, 0, 0, 0]), Place::At([0x90, 0, 0, 0]), Place::At([0xd0, 0, 0, 0])];
+    let mut answers = Vec::new();
+    let mut key = 0u8;
+    for round in 0..6 {
+        for anchor in anchors {
+            key += 1;
+            let (reply, answer) = tokio::sync::oneshot::channel();
+            writer.shard_dispatch(crate::ShardRequest::Plain(placed_put(key, i64::from(key), "burst", anchor)), crate::ShardReply::Receipt(reply));
+            answers.push(answer);
+        }
+        if round == 2 {
+            // A global record only home runs, while every lane has batches queued.
+            let global = rtdb_tx::transact::GuardedWrite {
+                then: vec![CatalogEffect::Declare { table: table(), change: rtdb_tx::transact::Declaration::Ttl(Some(3_600_000_000)) }].into(),
+                ..placed_put(200, 200, "global", Place::Home)
+            };
+            let (reply, answer) = tokio::sync::oneshot::channel();
+            writer.shard_dispatch(crate::ShardRequest::Plain(global), crate::ShardReply::Receipt(reply));
+            answers.push(answer);
+        }
+    }
+    let receipts: Vec<_> = futures::future::join_all(answers).await.into_iter()
+        .map(|answer| answer.expect("every request is answered").unwrap_or_else(|error| panic!("a dispatched write commits: {error:?}")))
+        .collect();
+    let versions: BTreeSet<u64> = receipts.iter().map(|receipt| receipt.basis.position()).collect();
+    assert_eq!(versions.len(), receipts.len(), "every request took its own version");
+
+    // The serial write brings every lane to rest; home folded each shard's frames and each shard took home's mail.
+    writer.shard_transact(&placed_put(210, 210, "barrier", Place::Home)).await.unwrap();
+    let top = Version(*versions.last().unwrap());
+    let sharded = writer.sharded().unwrap();
+    for shard in 0..4 {
+        assert!(sharded.home().completeness(ShardId(shard), top).await.unwrap(), "shard {shard} is complete through the burst");
+        assert!(sharded.writer(ShardId(shard)).is_some(), "shard {shard}'s lane came to rest with its writer");
+    }
+}
+
+/// SHARD-v1 §9 stage 2c (owed): a trim the seat's checkpoint refuses leaves the log as it was. A root whose `through` lies
+/// beyond every committed batch of the shard's own database cannot be checkpointed by the seat, so the trim fails and no
+/// segment, frame or head changes. GUESSED: the seat refuses a position past
+/// its head rather than waiting for it.
+#[tokio::test]
+async fn a_trim_the_seat_s_checkpoint_refuses_drops_nothing_from_the_shard_s_own_log() {
+    use crate::{HomeLog as _, ShardDatabases as _};
+    use rtdb_format::log_record::shard::ShardId;
+    use rtdb_value::{coord::Version, id::Place};
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.start_shards_with(std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    writer.split_shard(ShardId::HOME, ShardId(1), shard_one_places(), None).await.unwrap();
+    let database = writer.sharded().unwrap().own_port(ShardId(1)).expect("the receiver has a database of its own").database();
+    for key in 1..=3u8 {
+        writer.shard_transact(&placed_put(key, i64::from(key), "own", Place::At([0x50, 0, 0, 0]))).await.unwrap();
+    }
+    writer.shard_flush().await.unwrap().unwrap();
+    let root = writer.sharded().unwrap().roots().into_iter().find(|root| root.shard == ShardId(1)).expect("the shard's root is listed");
+    let databases = writer.shard_databases().unwrap();
+    let frames = || async { databases.reader(database).await.unwrap().stream_end(ShardId(1), Version(0)).await.unwrap() };
+    let before = frames().await;
+
+    let beyond = rtdb_fold_persisted::catalog::ShardRoot { through: Lsn(root.through.0 + 1_000_000), ..root.clone() };
+    assert!(databases.trim(database, &beyond).await.is_err(), "a root beyond every committed batch is refused by the seat's checkpoint");
+    let after = frames().await;
+    assert_eq!(after.len(), before.len(), "a refused trim drops no frame");
+    assert!(matches!(databases.log_of(database).head().await.unwrap().value, Head::Hot { .. }), "the shard's database still serves");
+    writer.shard_transact(&placed_put(9, 9, "after the refusal", Place::At([0x50, 0, 0, 0]))).await.unwrap();
+}

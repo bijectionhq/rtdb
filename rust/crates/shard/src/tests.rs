@@ -31,6 +31,7 @@ mod group;
 mod indexed;
 mod lost_global;
 mod needs_reads;
+mod owed_xshard;
 mod owner_erase;
 mod placed;
 mod quota;

@@ -835,3 +835,56 @@ struct NoPort;
 impl rtdb_cell::pool_reads::FollowerHome for NoPort {
     fn port_of(&self, _: rtdb_value::coord::DatabaseId) -> Arc<dyn rtdb_shard::ShardPort> { panic!("no port is asked at N = 1") }
 }
+
+/// A claim made stale on a peer shard between a session's read and its decision, at the session level (SHARD-v1 §6.2, owed by
+/// xshard3; GUESSED: two sessions racing write-skew transactions, which no claim check can order, each read the other's row
+/// on another shard and write its own): one writes the row of home's place and asserts the row of the last shard's place is
+/// not `on`, the other the reverse. The read of each is claimed at the version it read; the decision of the later one finds
+/// the earlier one's write on the other shard above that basis, so its claim fails and its retry reads the row `on` and
+/// aborts. Under every interleaving at most one of the two commits, and the rows `on` are exactly the writes that committed.
+async fn write_skew_is_refused_across_shards(shards: u32) {
+    tokio::time::timeout(Duration::from_secs(120), async {
+        let placed = Placed::start(local()).await;
+        let (mut one, customers) = placed_orders(&placed, shards).await;
+        let mut other = placed.node.session("xtdb", placed::principal()).unwrap();
+        let options = AutonomousTxOptions::default;
+        let (first, last) = (customers[0], customers[customers.len() - 1]);
+        let inserted = one.state_mut().execute_tx(vec![sql(&format!(
+            "INSERT INTO orders (_id, customer, note) VALUES (1, {first}, 'off'), (2, {last}, 'off')"))], options()).await.unwrap();
+        assert!(inserted.committed(), "{:?}", inserted.error());
+
+        let mut commits = 0;
+        for round in 0..8 {
+            let (claiming_one, claiming_other) = tokio::join!(
+                one.state_mut().execute_tx(vec![
+                    sql("UPDATE orders SET note = 'on' WHERE _id = 1"),
+                    sql("ASSERT (SELECT COUNT(*) FROM orders WHERE _id = 2 AND note = 'on') = 0"),
+                ], options()),
+                other.state_mut().execute_tx(vec![
+                    sql("UPDATE orders SET note = 'on' WHERE _id = 2"),
+                    sql("ASSERT (SELECT COUNT(*) FROM orders WHERE _id = 1 AND note = 'on') = 0"),
+                ], options()),
+            );
+            let landed_now = i64::from(landed(&claiming_one)) + i64::from(landed(&claiming_other));
+            let on = single(rows(one.query_sql("SELECT COUNT(*) FROM orders WHERE note = 'on'", vec![]).await.unwrap()).await);
+            assert!(landed_now <= 1, "round {round}: both writes committed over each other's stale claim ({claiming_one:?}, {claiming_other:?})");
+            assert_eq!(on, Value::I64(landed_now), "round {round}: the rows on are the writes that committed");
+            commits += landed_now;
+            let reset = one.state_mut().execute_tx(vec![sql("UPDATE orders SET note = 'off'")], options()).await.unwrap();
+            assert!(reset.committed(), "round {round}: {:?}", reset.error());
+        }
+        assert!(commits > 0, "a write that loses the race is retried and the other still commits");
+        drop((one, other));
+        placed.stop().await;
+    }).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_claim_made_stale_on_a_peer_shard_refuses_the_session_write_at_two_shards() {
+    write_skew_is_refused_across_shards(2).await;
+}
+
+#[tokio::test]
+async fn a_claim_made_stale_on_a_peer_shard_refuses_the_session_write_at_four_shards() {
+    write_skew_is_refused_across_shards(4).await;
+}
