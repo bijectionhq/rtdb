@@ -13,7 +13,7 @@
         "rust/crates/writer/src/multi/shard/topology.rs"
       ],
       "require": {
-        "a split's giver applies the Place before it decides again": "let\\s+Bound\\s*\\{\\s*through,\\s*\\.\\.\\s*\\}\\s*=\\s*home\\.place\\(places\\.clone\\(\\),\\s*receiver,\\s*epoch\\)\\.await\\?;\\s*giver\\.catch_up\\(\\)\\.await\\?;\\s*Ok\\(Handoff\\s*\\{",
+        "a split's giver applies the Place before it decides again": "let\\s+Bound\\s*\\{\\s*through,\\s*\\.\\.\\s*\\}\\s*=\\s*match\\s+seat\\s*\\{\\s*Some\\(seat\\)\\s*=>\\s*home\\.place_seated\\(places\\.clone\\(\\),\\s*receiver,\\s*epoch,\\s*seat\\)\\.await\\?,\\s*None\\s*=>\\s*home\\.place\\(places\\.clone\\(\\),\\s*receiver,\\s*epoch\\)\\.await\\?,?\\s*\\};\\s*giver\\.catch_up\\(\\)\\.await\\?;\\s*Ok\\(Handoff\\s*\\{",
         "a shard ends only once it owns no place": "if\\s+giver\\.shard\\(\\)\\s*==\\s*ShardId::HOME\\s*\\|\\|\\s*!giver\\.places\\(\\)\\.is_empty\\(\\)\\s*\\{\\s*return\\s+Err\\(invalid\\("
       }
     },
