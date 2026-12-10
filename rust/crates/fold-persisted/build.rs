@@ -34,6 +34,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ("FLUSH_CUT", "catalog.proto", "FlushCut"),
         ("SKETCHES_DROPPED", "catalog.proto", "SketchesDropped"),
         ("TX_BATCH", "rows.proto", "TxBatch"),
+        ("ROW_ADDRESSES", "addresses.proto", "RowAddresses"),
         ("HEAD_CUT_SNAPSHOT", "registers.proto", "HeadCutSnapshot"),
         ("HEAD_WITNESS_SNAPSHOT", "registers.proto", "HeadWitnessSnapshot"),
         ("LINEAGE_SNAPSHOT", "registers.proto", "LineageSnapshot"),
@@ -50,7 +51,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ("STAGING_ROOT", "staging.proto", "StagingRoot"),
         ("STAGING_ROOT_EDIT", "staging.proto", "StagingRootEdit"),
     ];
-    let paths = ["retention.proto", "erasure.proto", "census.proto", "publication.proto", "catalog.proto", "rows.proto", "registers.proto", "placement.proto", "edits.proto", "text_epochs.proto", "text_erase.proto", "text_writes.proto", "staging.proto"]
+    let paths = ["retention.proto", "erasure.proto", "census.proto", "publication.proto", "catalog.proto", "rows.proto", "registers.proto", "placement.proto", "edits.proto", "text_epochs.proto", "text_erase.proto", "text_writes.proto", "staging.proto", "addresses.proto"]
         .map(|file| PathBuf::from("proto").join(file));
     let descriptors = config.load_fds(&paths, &["proto", "../tx/proto", "../format/proto"])?;
     let mut schemas = String::new();

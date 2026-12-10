@@ -1,7 +1,7 @@
 //! A shard's row expiry sweep (SHARD-v2 R11 on §6, `tx-expires`).
 //!
 //! Each shard sweeps the typed rows it owns, as the single-shard writer sweeps its database's
-//! ([`crate::multi::expiry`], whose page planner both share), with four differences the shard's place in the version line
+//! ([`rtdb_writer::expiry`], whose page planner both share), with four differences the shard's place in the version line
 //! makes:
 //!
 //! - **Owned places only.** The pass seeks, and iterates its cursor, only over the places the shard owns at its cut

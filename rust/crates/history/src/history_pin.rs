@@ -123,18 +123,33 @@ pub fn fold_cursor_pin(
         return Err(conflict());
     }
     match (enrolled == position, held) {
-        (true, None) => {
+        (true, held) => {
             let window = CursorPinWindow::starting(started, (after != 0).then_some(pin.time))?;
             if window.expires != pin.expires {
                 return Err(conflict());
             }
-            fold_pin(name, pin, None, count, limit)
+            match held {
+                None => fold_pin(name, pin, None, count, limit),
+                // SHARD-v2 R62: a consumer near its pin's lapse enrolls a fresh hold at its current cursor, which supersedes the old one
+                // in the same slot. The new hold starts above the old one's cut, so the floor never moves down and no gap opens, and it
+                // is a new enrollment with its own fixed window: the old hold's deadline is dropped with it, never extended.
+                Some(held) if supersedes(held, pin) => Ok(pin),
+                Some(_) => Err(conflict()),
+            }
         }
         (false, Some(held)) if held.at == pin.at && held.cursor_started == pin.cursor_started
             && held.expires == pin.expires && held.after.is_some_and(|previous| after > previous)
             && pin.time >= held.time => Ok(pin),
         _ => Err(conflict()),
     }
+}
+
+/// Whether the enrollment `pin` may take the place of the live enrollment `held` under one name: a later enrollment, from a cursor
+/// that did not move down, ending no sooner (R62).
+fn supersedes(held: HeldPin, pin: HeldPin) -> bool {
+    held.cursor_started.is_some() && held.at < pin.at
+        && held.after.is_some_and(|previous| pin.after.is_some_and(|after| after >= previous))
+        && pin.time >= held.time && pin.expires >= held.expires
 }
 
 /// The typed data-plane hold request, before binding it to an authenticated principal.

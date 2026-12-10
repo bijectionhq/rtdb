@@ -622,6 +622,7 @@ impl Home {
             Some(lease) => meta.shard_placement().own_streams().map(|(shard, _)| (shard, Version(lease.through_version))).collect(),
             None => BTreeMap::new(),
         };
+        let cursors = cursor_holds::CursorHolds::resumed(meta.pins());
         Arc::new_cyclic(|this| Self {
             this: this.clone(),
             log,
@@ -647,7 +648,7 @@ impl Home {
                 own: own::OwnStreams { unknown_through, ..Default::default() },
                 marks: mark::MarkLedger::resumed(Version(meta_mark_w)),
                 read_leases: read_leases::ReadLeases::default(),
-                cursors: cursor_holds::CursorHolds::default(),
+                cursors,
                 quota: quota::Quota::new(resumed.then(std::time::Instant::now)),
                 times: times::VersionTimes::default(),
                 registry: failover::Registry::seeded(awaiting),

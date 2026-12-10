@@ -134,6 +134,18 @@ async fn an_unseated_member_as_a_follower_takes_leases_and_cannot_publish_or_gra
     assert_eq!(member.grant_batch(CallKey { id: 3, after: 3 }, grant_ask(1), Vec::<Report>::new()).await.unwrap_err().kind, errors::FORBIDDEN.kind);
 }
 
+/// `rtdb.shard.v1.CertifyCut` (additive, R49): a follower's call is served, the cut that crosses the wire is the one home certifies, and
+/// a shard writer, which has no read to certify for, is still allowed it as any read-side caller. Unrun; the fixture is home with no frame.
+#[tokio::test]
+async fn a_follower_certifies_a_cut_over_the_wire_and_gets_the_cut_home_certified() {
+    let endpoint = endpoint();
+    let follower = client(&endpoint, CallerRole::Follower);
+    let over_the_wire = follower.certify_cut().await.unwrap();
+    assert_eq!(over_the_wire, endpoint.certify_cut().await.unwrap(), "a repeat with no grant between certifies the same cut");
+    let shard = client(&endpoint, CallerRole::Shard(ShardId(1)));
+    assert_eq!(shard.certify_cut().await.unwrap(), over_the_wire);
+}
+
 #[tokio::test]
 async fn a_refusal_of_home_keeps_its_kind_over_the_wire() {
     let endpoint = endpoint();

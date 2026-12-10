@@ -21,14 +21,11 @@ use rtdb_value::{coord::Version, error::{Anomaly, Result}, timestamp::Timestamp}
 use tokio::sync::{Notify, mpsc, oneshot};
 use uuid::Uuid;
 
-use crate::{
-    multi::{
-        Parked, WriterCore, WriterHandle,
-        plane::{Plane, PlaneAnswer, PlaneRequest},
-        writer::{Origin, Reply, SealJob},
-    },
-    opener::DatabaseOpener,
+use rtdb_writer::{
+    DatabaseOpener, Parked, WriterCore, WriterHandle,
+    plane::{CursorPinOrder, Plane, PlaneAnswer, PlaneRequest},
     reclaim::{ShardEvidence, WriterReclaim},
+    writer::{Origin, Reply, SealJob},
 };
 use super::{
     DeadlineSink, Handoff, LogShardDatabases, MarkVector, Marks, SeatCandidates, SeatIntents, SeatedFactory,
@@ -196,6 +193,15 @@ impl Plane for ShardPlane {
             heads.push(core.shard_head_through(home, end, shard, through).await?.0);
         }
         Ok(heads)
+    }
+
+    async fn cursor_pin(&self, core: &WriterCore, name: &str, order: CursorPinOrder) -> Result<()> {
+        let Some(sharded) = core.sharded() else { return Ok(()) };
+        let home = sharded.home();
+        match order {
+            CursorPinOrder::Enroll { enrollment, after, window } => home.hold_cursor(name, enrollment, after, window),
+            CursorPinOrder::Acknowledge { enrollment, after } => home.advance_cursor(name, enrollment, after).map(drop),
+        }
     }
 
     async fn call(&self, core: &mut WriterCore, request: PlaneRequest) -> Result<PlaneAnswer> {

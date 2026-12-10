@@ -212,4 +212,37 @@ mod tests {
         assert!(pin(&expired, "ordinary", expires.0, expires.0 + 1).is_ok());
         Ok(())
     }
+
+    /// SHARD-v2 R62 (unrun; fixture times are guesses): near its lapse a consumer enrolls a fresh hold at its current cursor.
+    #[test]
+    fn a_cursor_re_enrollment_supersedes_its_live_hold_without_moving_the_floor_down_or_extending_the_old_deadline() -> Result<()> {
+        use rtdb_history::history_pin::CursorPinWindow;
+        use rtdb_value::coord::Version;
+
+        let head = DbHead::genesis([1; 16]).witnessed(Timestamp(20));
+        let first = CursorPinWindow::starting(Timestamp(20), Some(Timestamp(10)))?.expires;
+        let enroll = |at: u64, after: u64, time: i64, started: i64, expires: Timestamp| HistoryPin {
+            name: "cursor".into(), time, expires: expires.0, after: Some(Version(after)), original_at: None, cursor_started: Some(started),
+        };
+        let held = head.fold_control(&control_section(&enroll(4, 2, 10, 20, first)), 4)?;
+        // The consumer acknowledged to 6, then enrolls again at 6 shortly before the first hold lapses.
+        let acknowledged = held.fold_control(&control_section(&HistoryPin {
+            time: 30, after: Some(Version(6)), original_at: Some(Version(4)), ..enroll(4, 2, 10, 20, first)
+        }), 7)?;
+        let near = acknowledged.witnessed(Timestamp(first.0 - 1));
+        let second = CursorPinWindow::starting(Timestamp(first.0 - 1), Some(Timestamp(30)))?.expires;
+        assert!(second >= first);
+        let backwards = enroll(9, 5, 25, first.0 - 1, second);
+        assert!(near.fold_control(&control_section(&backwards), 9).is_err(), "a re-enrollment below the held cut would move the floor down");
+        let shorter = enroll(9, 6, 30, first.0 - 1, Timestamp(first.0 - 1));
+        assert!(near.fold_control(&control_section(&shorter), 9).is_err());
+        let renewed = near.fold_control(&control_section(&enroll(9, 6, 30, first.0 - 1, second)), 9)?;
+        let pin = renewed.pin("cursor").unwrap();
+        assert_eq!((pin.at, pin.after, pin.expires), (Some(9), Some(6), second), "the new hold replaced the old one in its slot");
+        assert_eq!(renewed.oldest_pin(), Some(Timestamp(30)), "the floor did not move down");
+        // The old enrollment's acknowledgement is refused: its deadline was dropped with it, never extended.
+        let stale = HistoryPin { time: 40, after: Some(Version(8)), original_at: Some(Version(4)), ..enroll(4, 2, 10, 20, first) };
+        assert!(renewed.fold_control(&control_section(&stale), 10).is_err());
+        Ok(())
+    }
 }

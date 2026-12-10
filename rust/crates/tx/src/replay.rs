@@ -1207,6 +1207,7 @@ impl Committed {
                 <rtdb_fold_persisted::history::TableDefinitions as rtdb_value::schema::Schema>::NAME
                 | <rtdb_fold_persisted::history::ScopedHoldEdit as rtdb_value::schema::Schema>::NAME
                 | <rtdb_fold_persisted::sections::TextWriteUpdates as rtdb_value::schema::Schema>::NAME
+                | <rtdb_fold_persisted::sections::RowAddresses as rtdb_value::schema::Schema>::NAME
                 | <rtdb_fold_persisted::sections::TextEraseCorrections as rtdb_value::schema::Schema>::NAME => {
                     if entry.sections.section(<rtdb_fold_persisted::sections::TxBatch as rtdb_value::schema::Schema>::NAME).is_none() {
                         return Err(invalid("A transaction owner section requires its batch"));

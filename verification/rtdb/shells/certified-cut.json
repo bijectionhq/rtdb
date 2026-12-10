@@ -26,6 +26,31 @@
       "require": {
         "a port that cannot reach home's tenure certifies nothing": "async fn certify_cut\\(&self\\) -> Result<Version> \\{\\s*Err\\(Anomaly::from_code\\(rtdb_writer::errors::SHARD_UNSUPPORTED"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/shard-api/src/service.rs"
+      ],
+      "require": {
+        "the certified cut is served from home's tenure (SHARD-v2 R49 wire)": "Ok\\(pb::CertifyCutReply \\{ at: endpoint\\.certify_cut\\(\\)\\.await\\?\\.0, error: None \\}\\)",
+        "the call is routed": "paths::CERTIFY_CUT => unary\\(endpoint, request, move \\|endpoint, _: pb::Empty\\| certify_cut\\(endpoint\\)\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard-api/src/client.rs"
+      ],
+      "require": {
+        "a remote port certifies through home, never from a local head": "self\\.call\\(paths::CERTIFY_CUT, pb::Empty \\{\\}\\)\\.await\\?;\\s*Ok\\(Version\\(reply\\.at\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard-api/src/paths.rs"
+      ],
+      "require": {
+        "a follower may ask home for a certified cut": "CUT_TIME, CERTIFY_CUT,"
+      }
     }
   ]
 }

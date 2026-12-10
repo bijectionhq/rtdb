@@ -22,7 +22,7 @@ use rtdb_fold_persisted::catalog::TableCatalog;
 use rtdb_fold_core::erasure::LineageErasures;
 use rtdb_fold_persisted::persisted::{ReadKey, ReadSet};
 use rtdb_fold_persisted::row_deadlines::{RowRemovals};
-use rtdb_fold_persisted::sections::{SqlTextWriteProjections, TextEraseCorrections, TextEraseSources, TextWriteProjections, TextWriteUpdates};
+use rtdb_fold_persisted::sections::{RowAddress as ChangeAddress, RowAddresses, SqlTextWriteProjections, TextEraseCorrections, TextEraseSources, TextWriteProjections, TextWriteUpdates};
 use rtdb_value::schema::Schema;
 use rtdb_history::row_deadline::RowAddress;
 use crate::typed::derive::RowHistories;
@@ -701,6 +701,7 @@ fn stage_over(
         RecordTextWrites::Author if !authored.is_empty() || !sql.is_empty() => Some(TextWriteUpdates::new(cut, authored, sql)?),
         RecordTextWrites::Author => None,
     };
+    sections.row_addresses = authored_row_addresses(base, before, &meta, cut, effects)?;
     let authored_erase = (!retiring.is_empty()).then(|| before.prepare_text_erase(cut, retiring)).transpose()?;
     let evidence = text_erase.or(authored_erase.as_ref());
     if let Some(evidence) = evidence {
@@ -720,6 +721,55 @@ fn stage_over(
     sections.text_erase = evidence.cloned();
     let write = write.with_index(index);
     Ok(Staged { write: Arc::new(write), meta: Arc::new(meta), sections })
+}
+
+/// The payload-free addresses of the typed row events `effects` write at `cut` (SHARD-v2 R61), which a database of shards appends
+/// with the commit: each names its row, its cell, the shard that owned the cell at `cut` (`before`'s placement is the map at
+/// the cut) and the row's label where its table governs visibility (`meta`), and holds no cell value. A database of one shard
+/// authors none (N = 1 keeps today's entries), nor does one whose head has not admitted the family. A row at a system table and
+/// a row whose id is not a typed row's key has no event to address.
+fn authored_row_addresses(base: &HeadState, before: &DbHead, meta: &DbHead, cut: Cut, effects: &[Effect]) -> Result<Option<RowAddresses>> {
+    let admitted = before.admitted_schemas().schemas().any(|(family, id)| family == RowAddresses::NAME && id == RowAddresses::ID);
+    if before.shard_placement().is_absent() || !admitted {
+        return Ok(None);
+    }
+    let keys = base.snapshot().lineage_keys();
+    let mut declared = BTreeMap::new();
+    for effect in effects {
+        if let Effect::Place { table, placement } = effect {
+            declared.insert(table.clone(), placement.clone());
+        }
+    }
+    let mut rows = Vec::new();
+    for effect in effects {
+        let (table, id, cell, label) = match effect {
+            Effect::Put { table, cells, .. } => {
+                let Some((_, id)) = effect.row_key() else { continue };
+                let cell = super::row_cell(keys, table, &super::class_of(&declared, base, table), &id, Some(cells))?;
+                let label = meta.visibility(table).and_then(|visibility| visibility.label(cells)).map(<[u8]>::to_vec).unwrap_or_default();
+                (table, id, cell, label)
+            }
+            Effect::Delete { table, id, .. } => {
+                let cell = super::row_cell(keys, table, &super::class_of(&declared, base, table), id, None)?;
+                (table, id.clone(), cell, Vec::new())
+            }
+            Effect::DeletePlaced { table, id, iid, .. } => (table, id.clone(), super::RowCell::At(iid.cell()), Vec::new()),
+            _ => continue,
+        };
+        if matches!(table.schema.as_str(), "rtdb" | "store" | "xt" | "information_schema" | "pg_catalog") {
+            continue;
+        }
+        let EntityId::Binary(row_key) = id else { continue };
+        let governed = meta.visibility(table).is_some();
+        rows.push(ChangeAddress {
+            table: table.clone(), row_key, cell, owner: before.shard_placement().owner(cell).shard.0, governed,
+            label: if governed { label } else { Vec::new() },
+        });
+    }
+    if rows.is_empty() {
+        return Ok(None);
+    }
+    RowAddresses::new(cut.basis.database_id(), rtdb_value::coord::Version(cut.basis.position()), rows).map(Some)
 }
 
 /// The tables `metadata` redeclares after their drop, each of which takes a fresh oid, so that what named the dropped

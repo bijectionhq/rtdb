@@ -1,0 +1,45 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/db_writer.rs"
+      ],
+      "require": {
+        "a database of one shard authors no address section, and neither does a head that has not admitted the family (SHARD-v2 R61, N = 1)": "if before\\.shard_placement\\(\\)\\.is_absent\\(\\) \\|\\| !admitted \\{",
+        "an address names the owner of its cell by the placement at the cut": "owner: before\\.shard_placement\\(\\)\\.owner\\(cell\\)\\.shard\\.0",
+        "a row of a governed table keeps its label and a row of any other keeps none": "label: if governed \\{ label \\} else \\{ Vec::new\\(\\) \\},",
+        "the addresses are authored in the staged sections with the commit": "sections\\.row_addresses = authored_row_addresses\\(base, before, &meta, cut, effects\\)\\?;"
+      },
+      "forbid": {
+        "an address never carries a cell value": "cells:\\s*cells\\.clone\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history.rs"
+      ],
+      "require": {
+        "the fold refuses an address section that names another commit than the one it rides in": "if record\\.version\\(\\)\\.0 != self\\.cut\\.basis\\.position\\(\\) \\|\\| record\\.database\\(\\) != self\\.cut\\.basis\\.database_id\\(\\) \\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/sections/addresses.rs"
+      ],
+      "require": {
+        "an address section holds at least one row, a commit's own version and a label only for a governed table": "if version\\.0 == 0 \\|\\| rows\\.is_empty\\(\\) \\|\\| rows\\.iter\\(\\)\\.any\\(\\|row\\| row\\.row_key\\.is_empty\\(\\) \\|\\| \\(!row\\.governed && !row\\.label\\.is_empty\\(\\)\\)\\) \\{"
+      },
+      "forbid": {
+        "an address holds no payload": "pub (cells|value|image|payload|document)\\b"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/replay.rs"
+      ],
+      "require": {
+        "a replay claims the address section as the transaction's own": "RowAddresses as rtdb_value::schema::Schema>::NAME"
+      }
+    }
+  ]
+}

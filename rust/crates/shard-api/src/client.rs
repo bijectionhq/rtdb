@@ -243,6 +243,11 @@ impl HomeSide for GrpcHome {
         Ok(reply.known.then_some(Timestamp(reply.time)))
     }
 
+    async fn certify_cut(&self) -> Result<Version> {
+        let reply: pb::CertifyCutReply = self.call(paths::CERTIFY_CUT, pb::Empty {}).await?;
+        Ok(Version(reply.at))
+    }
+
     async fn owed(&self, shard: ShardId) -> Result<Owing> {
         let reply: pb::OwedReply = self.call(paths::OWED, pb::ShardRequest { shard: shard.0 }).await?;
         Ok(codec::owed_from(&reply))

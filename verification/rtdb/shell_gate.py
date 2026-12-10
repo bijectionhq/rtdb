@@ -5852,6 +5852,118 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_a_cursor_re_enrollment_supersedes_its_hold_and_is_held_on_every_owner(self):
+        shell = "cursor-hold"
+        supersede = "Some(held) if enrollment > held.enrollment && after >= held.after && window.expires >= held.window.expires => {"
+        self.check_rejected_replacements(
+            shell, "a later enrollment supersedes a live hold only from a cut no lower, ending no sooner (SHARD-v2 R62)", supersede,
+            ("Some(held) if enrollment > held.enrollment && after <= held.after && window.expires >= held.window.expires => {",
+             "Some(held) if enrollment > held.enrollment && window.expires >= held.window.expires => {",
+             "Some(held) if enrollment > held.enrollment && after >= held.after => {",
+             "Some(held) if enrollment >= held.enrollment && after >= held.after && window.expires >= held.window.expires => {"))
+        self.check_forbidden_replacements(
+            shell, "a re-enrollment never extends the old hold's deadline: the old window is dropped with the hold, never written", supersede,
+            (supersede + "\n                held.window = window;",))
+        for law, original, mutants in (
+            ("a re-enrollment is a new enrollment with its own fixed window, judged like the first (SHARD-v2 R62)",
+             "if window.expires != pin.expires {", ("if false {",)),
+            ("a cursor pin is superseded only by a later enrollment of a live cursor pin",
+             "held.cursor_started.is_some() && held.at < pin.at", ("held.at < pin.at", "held.cursor_started.is_some() && held.at <= pin.at")),
+            ("a superseding enrollment never lowers the cut and never ends sooner",
+             "pin.time >= held.time && pin.expires >= held.expires", ("pin.time >= held.time", "pin.expires >= held.expires", "true")),
+            ("the superseding enrollment replaces the old hold whole",
+             "Some(held) if supersedes(held, pin) => Ok(pin),",
+             ("Some(held) if false => Ok(pin),", "Some(held) if supersedes(held, pin) => Ok(held),")),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+        self.check_forbidden_replacements(
+            shell, "a supersession never carries the old deadline forward",
+            "Some(held) if supersedes(held, pin) => Ok(pin),",
+            ("Some(held) if supersedes(held, pin) => Ok(HeldPin { expires: held.expires.max(pin.expires), ..pin }),",))
+        for law, original, mutants in (
+            ("the writer's ordered cursor pin is held on every owner through the plane, a database of one shard included (SHARD-v2 R62)",
+             "self.database.plane().cursor_pin(self.database, &name, ordered).await?;", ("let _ = ordered;",)),
+            ("inside its notice a repeat enrollment is a fresh hold, never the old grant",
+             "&& witnessed.lower() < CursorPinWindow::from_expiry(pin.expires).warn_at", ("&& true",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+        self.check_forbidden_replacements(
+            shell, "a sharded database is no longer refused a cursor pin",
+            "        let name = name.to_owned();\n        self.database.refresh().await?;\n",
+            ("        let name = name.to_owned();\n        self.database.refresh().await?;\n"
+             "        if self.database.is_sharded() || self.database.placed_shards().is_some() {\n"
+             "            return Err(Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED, \"refused\"));\n        }\n",))
+        for law, original, mutants in (
+            ("the plane routes an enrollment to home's cursor holds",
+             "CursorPinOrder::Enroll { enrollment, after, window } => home.hold_cursor(name, enrollment, after, window),",
+             ("CursorPinOrder::Enroll { enrollment, after, window } => { let _ = (enrollment, after, window); Ok(()) }",)),
+            ("the plane routes an acknowledgement to home's cursor holds",
+             "CursorPinOrder::Acknowledge { enrollment, after } => home.advance_cursor(name, enrollment, after).map(drop),",
+             ("CursorPinOrder::Acknowledge { enrollment, after } => { let _ = (enrollment, after); Ok(()) }",)),
+            ("home resumes the live cursor pins of its head, at their last acknowledged cut and fixed deadline",
+             "window: CursorPinWindow::from_expiry(pin.expires),", ("window: CursorPinWindow::from_expiry(Timestamp(i64::MAX)),",)),
+            ("a home that starts or takes over holds the cursor pins its head already records",
+             "let cursors = cursor_holds::CursorHolds::resumed(meta.pins());",
+             ("let cursors = cursor_holds::CursorHolds::default();",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_a_certified_cut_crosses_the_wire_from_home_s_tenure(self):
+        shell = "certified-cut"
+        for law, original, mutants in (
+            ("the certified cut is served from home's tenure (SHARD-v2 R49 wire)",
+             "Ok(pb::CertifyCutReply { at: endpoint.certify_cut().await?.0, error: None })",
+             ("Ok(pb::CertifyCutReply { at: 0, error: None })",)),
+            ("the call is routed",
+             "paths::CERTIFY_CUT => unary(endpoint, request, move |endpoint, _: pb::Empty| certify_cut(endpoint)),",
+             ("paths::CERTIFY_CUT => Box::pin(async { Ok(Status::unimplemented(\"Unknown shard peer call\").into_http()) }),",)),
+            ("a remote port certifies through home, never from a local head",
+             "let reply: pb::CertifyCutReply = self.call(paths::CERTIFY_CUT, pb::Empty {}).await?;\n        Ok(Version(reply.at))",
+             ("let _reply: pb::CertifyCutReply = self.call(paths::CERTIFY_CUT, pb::Empty {}).await?;\n        Ok(Version(0))",)),
+            ("a follower may ask home for a certified cut", "CUT_TIME, CERTIFY_CUT,", ("CUT_TIME,",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_a_change_scan_admits_a_reader_by_the_label_its_address_kept(self):
+        shell = "change-scan"
+        for law, original, mutants in (
+            ("a reader is admitted to an event by the label its address kept (SHARD-v2 R61)",
+             "if admits(placement, shard, cut, &event.address)? && admits_reader(reader, &event.access) {",
+             ("if admits(placement, shard, cut, &event.address)? {",)),
+            ("an address that kept no label is never admitted to a reader scoped by labels",
+             "reader.for_table(access.governed).admits((!access.label.is_empty()).then_some(access.label.as_slice()))",
+             ("reader.for_table(false).admits(None)", "ReaderScope::Unrestricted.for_table(access.governed).admits(None)")),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_a_row_address_is_authored_with_its_commit_by_a_database_of_shards_and_holds_no_payload(self):
+        shell = "row-addresses"
+        for law, original, mutants in (
+            ("a database of one shard authors no address section, and neither does a head that has not admitted the family (SHARD-v2 R61, N = 1)",
+             "if before.shard_placement().is_absent() || !admitted {",
+             ("if !admitted {", "if before.shard_placement().is_absent() {")),
+            ("an address names the owner of its cell by the placement at the cut",
+             "owner: before.shard_placement().owner(cell).shard.0", ("owner: 0",)),
+            ("a row of a governed table keeps its label and a row of any other keeps none",
+             "label: if governed { label } else { Vec::new() },", ("label: Vec::new(),",)),
+            ("the addresses are authored in the staged sections with the commit",
+             "sections.row_addresses = authored_row_addresses(base, before, &meta, cut, effects)?;", ("sections.row_addresses = None;",)),
+            ("the fold refuses an address section that names another commit than the one it rides in",
+             "if record.version().0 != self.cut.basis.position() || record.database() != self.cut.basis.database_id() {",
+             ("if false {", "if record.database() != self.cut.basis.database_id() {")),
+            ("an address section holds at least one row, a commit's own version and a label only for a governed table",
+             "if version.0 == 0 || rows.is_empty() || rows.iter().any(|row| row.row_key.is_empty() || (!row.governed && !row.label.is_empty())) {",
+             ("if false {", "if version.0 == 0 || rows.is_empty() {")),
+            ("a replay claims the address section as the transaction's own",
+             "| <rtdb_fold_persisted::sections::RowAddresses as rtdb_value::schema::Schema>::NAME\n", ("",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+        self.check_forbidden_replacements(
+            shell, "an address never carries a cell value", "rows.push(ChangeAddress {",
+            ("rows.push(ChangeAddress { cells: cells.clone(),",))
+        self.check_forbidden_replacements(
+            shell, "an address holds no payload", "pub row_key: Vec<u8>,", ("pub row_key: Vec<u8>,\n    pub cells: Vec<u8>,",))
+
     def test_no_site_asks_a_place_for_its_owner(self):
         shell = "no-place-owner"
         for law, original, mutants in (
@@ -5949,8 +6061,6 @@ class ShellTests(unittest.TestCase):
              ".filter(|count| count.get() > 1)", ".filter(|count| count.get() > 0)"),
             ("start_shards_with asks the writer's plane to start",
              "self.plane().start(self, shards).await", "Ok(())"),
-            ("start_shards_with asks the writer's plane to start",
-             "if head.meta.live_pins(Some(lo)).any(|(_, pin)| pin.cursor_started.is_some()) {", "if false {"),
             ("start_shards_with sets the count and calls the one start_shards",
              "core.set_shards(shards);\n        core.start_shards(self).await", "core.start_shards(self).await"),
         ):
@@ -6193,7 +6303,7 @@ class ShellTests(unittest.TestCase):
             ("q: pb::PublishShardRootRequest) -> Result<pb::PublishShardRootReply> {\n",))
         self.check_forbidden_replacements(
             shell, "a follower may not publish a shard root (SHARD-v2 R4)",
-            "    CUT_TIME,\n];", ("    CUT_TIME, PUBLISH_SHARD_ROOT,\n];",))
+            "    CUT_TIME, CERTIFY_CUT,\n];", ("    CUT_TIME, CERTIFY_CUT, PUBLISH_SHARD_ROOT,\n];",))
         seated = "a seated node's flush publishes the flushed root to home through PublishShardRoot at the shard's seat epoch and returns only once home lists it, so the receiver's files are reachable through its own listed root and it is a member of the erase plan (SHARD-v2 R4, R5c; reachability: ObjectRef life edges 252085a0ab; erasure: 0896b8cc5f)"
         self.check_rejected_replacements(
             shell, seated, "if self.home.publish_shard_root(self.shard, self.epoch, root.clone()).await? {",
@@ -11176,19 +11286,13 @@ class ShellTests(unittest.TestCase):
             ("owed = through > position;",),
         )
 
-    def test_writer_cursor_pin_uses_the_retained_cut_and_fences_shard_activation(self):
+    def test_writer_cursor_pin_uses_the_retained_cut_on_every_database(self):
         law = "the single-owner writer admits cursor pins at a retained cut against fresh keeper time"
         for original, replacement in (
-            ("self.database.is_sharded() || self.database.placed_shards().is_some()", "self.database.is_sharded()"),
             ("after.0 < floor.position || after.0 > head.cut().basis.position()", "after.0 > head.cut().basis.position()"),
             ("if window.warn_at <= witnessed.upper()", "if window.warn_at <= witnessed.lower()"),
         ):
             self.check_rejected_replacements("change-feed", law, original, (replacement,))
-        self.check_rejected_replacements(
-            "change-feed", "first shard activation leaves a held single-owner cursor in place",
-            "if head.meta.live_pins(Some(lo)).any(|(_, pin)| pin.cursor_started.is_some())",
-            ("if false",),
-        )
         self.check_rejected_replacements(
             "change-feed", "the writer orders cursor enrollment and first activation on its own task",
             "let result = db.start_shards_with(shards).await;",

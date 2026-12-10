@@ -2734,3 +2734,12 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 - obligation: a cell moved by a `Place` is answered by its owner only at cuts at or above the version of an `Adoption` of that `Place` by the owner, or once a listed root of the owner lies above the `Place`; an `Adoption` is recorded only for a placed shard and a `Place` the map folded below it, and a repeat changes nothing; every `Adopted` that lands is eventually recorded (the landing hook, or the repair on attach), and a restart from a root loses none.
 - maps-to: SHARD-v2 R63; `verification/rtdb/shells/deadline-adopted.json`.
 - mutation-controls: `verification/rtdb/shell_gate.py::test_a_deadline_holder_is_answered_only_after_adoption_and_its_snapshot_is_bound_to_the_handoff`.
+
+## SHARD-v2 R61/R62 durable row addresses and cursor re-enrollment
+
+- status: todo
+- cause: a database of shards appends the payload-free address of each row event with its commit, which a scan admits by cell at the cut and by label; and a consumer near the lapse of its cursor hold enrolls a fresh one that supersedes the old.
+- files: `rust/crates/tx/src/transact/db_writer.rs`, `rust/crates/fold-persisted/src/sections/addresses.rs`, `rust/crates/shard/src/change_scan.rs`, `rust/crates/history/src/history_pin.rs`, `rust/crates/shard/src/home/cursor_holds.rs`, `rust/crates/writer/src/multi/backup.rs`.
+- obligation: (1) an address names exactly the row events of its commit, holds no payload, and routes to the owner of its cell at the cut, whatever a purge did to the images; (2) a re-enrollment never lowers the held cut, never ends before the hold it supersedes and never extends that hold's deadline: the floor is monotone across it and no version is uncovered at any keeper time.
+- maps-to: SHARD-v2 R61, R62; `verification/rtdb/shells/{row-addresses,change-scan,cursor-hold}.json`.
+- mutation-controls: `verification/rtdb/shell_gate.py::test_a_row_address_is_authored_with_its_commit_by_a_database_of_shards_and_holds_no_payload`, `::test_a_change_scan_admits_a_reader_by_the_label_its_address_kept`, `::test_a_cursor_re_enrollment_supersedes_its_hold_and_is_held_on_every_owner`.

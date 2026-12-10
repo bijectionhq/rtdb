@@ -16,15 +16,27 @@ use rtdb_value::{
 
 use rtdb_fold_persisted::persisted::history::basis_retired;
 
-use super::fork::{ForkHistory, Forks};
+use super::{fork::{ForkHistory, Forks}, plane::CursorPinOrder};
 
 impl Forks<'_> {
-    /// Admits or advances a cursor pin on the writer's ordered cut line.
+    /// Admits or advances a cursor pin on the writer's ordered cut line, and has the shard runtime hold it on every owner
+    /// ([`Plane::cursor_pin`]), a database of one shard included: its plane holds nothing more, the pin register is its cover.
+    /// A consumer whose pin is near its lapse enrolls again at its current cursor ([`CursorPinCommand::Enroll`]): the new enrollment
+    /// supersedes the old one, which it never extends (R62).
     pub async fn update_cursor_pin(&mut self, name: String, command: CursorPinCommand) -> Result<CursorPinGrant> {
+        let grant = self.order_cursor_pin(&name, command).await?;
+        let ordered = match command {
+            CursorPinCommand::Enroll { after } => CursorPinOrder::Enroll { enrollment: grant.enrollment, after, window: grant.window },
+            CursorPinCommand::Acknowledge { enrollment, after } => CursorPinOrder::Acknowledge { enrollment, after },
+        };
+        self.database.plane().cursor_pin(self.database, &name, ordered).await?;
+        Ok(grant)
+    }
+
+    /// The writer's ordered record of a cursor pin, the part of [`Forks::update_cursor_pin`] every database shares.
+    async fn order_cursor_pin(&mut self, name: &str, command: CursorPinCommand) -> Result<CursorPinGrant> {
+        let name = name.to_owned();
         self.database.refresh().await?;
-        if self.database.is_sharded() || self.database.placed_shards().is_some() {
-            return Err(Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED, "A cursor pin requires retention on every historical owner"));
-        }
         self.database.require_admitted(rtdb_tx::request::RequestKind::Write)?;
         let epoch = self.database.authority()?;
         let witnessed = self.database.keeper_time().await?;
@@ -33,6 +45,8 @@ impl Forks<'_> {
                 if let Some(pin) = self.database.head().meta.pin(&name)
                     && let (Some(enrollment), Some(_)) = (pin.at, pin.cursor_started)
                     && pin.after == Some(after.0) && pin.holds(Some(witnessed.lower()))
+                    // Inside its notice a repeat is a re-enrollment, a fresh hold that supersedes this one (R62).
+                    && witnessed.lower() < CursorPinWindow::from_expiry(pin.expires).warn_at
                 {
                     return Ok(CursorPinGrant {
                         enrollment: rtdb_value::coord::Version(enrollment), window: CursorPinWindow::from_expiry(pin.expires),

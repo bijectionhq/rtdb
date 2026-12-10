@@ -36,6 +36,16 @@ pub type PlaneRequest = Box<dyn Any + Send>;
 /// The answer to a [`PlaneRequest`].
 pub type PlaneAnswer = Box<dyn Any + Send>;
 
+/// What the writer's ordered record of a change-feed cursor pin admitted (SHARD-v2 R62), for the shard runtime to hold on every owner.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CursorPinOrder {
+    /// An enrollment recorded at `enrollment`, holding history from `after` until `window` ends. One recorded under a name whose
+    /// earlier enrollment is still live supersedes it ([`Plane::cursor_pin`]).
+    Enroll { enrollment: Version, after: Version, window: rtdb_history::history_pin::CursorPinWindow },
+    /// An acknowledgement of the enrollment recorded at `enrollment`, moving its hold up to `after`.
+    Acknowledge { enrollment: Version, after: Version },
+}
+
 /// What a writer's pipeline asks of the shard runtime. The runtime's state lives in the writer core
 /// ([`WriterCore::plane_state`]) from [`Plane::start`] until a park; every method but [`Plane::start`], [`Plane::call`],
 /// [`Plane::shard_heads_through`] and [`Plane::follower_shard_heads`] is called only while it runs.
@@ -110,6 +120,13 @@ pub trait Plane: Send + Sync + 'static {
     /// head there; the census of the database sums them. Callable on a follower, with no runtime started.
     async fn shard_heads_through(&self, core: &WriterCore, home: &HeadState, end: Lsn, through: Version) -> Result<Vec<HeadState>>;
 
+    /// Holds a change-feed cursor's retention on every owner of the database (SHARD-v2 R62), after the writer's ordered record
+    /// admitted `order` under `name`. The record is the pin; this makes every shard keep the history it names, the owners the cursor's
+    /// position has had and will have alike. Called for every database, N = 1 included, where no runtime runs and the pin register of
+    /// the one log is the whole cover. The hold is monotone, never renews its fixed deadline, and an enrollment under a live name
+    /// supersedes the earlier one without extending it.
+    async fn cursor_pin(&self, core: &WriterCore, name: &str, order: CursorPinOrder) -> Result<()>;
+
     /// A request of the runtime's handle, run between two of the writer's own requests.
     async fn call(&self, core: &mut WriterCore, request: PlaneRequest) -> Result<PlaneAnswer>;
 }
@@ -151,6 +168,7 @@ impl Plane for NoPlane {
     async fn commit_router(&self, _: &mut WriterCore, _: LedgerMark, _: RouterCommit) -> Result<Receipt> { Err(unsupported()) }
     async fn tx_status_at(&self, _: &mut WriterCore, _: &[u8], _: rtdb_value::id::Place) -> Result<Option<Receipt>> { Ok(None) }
     async fn shard_heads_through(&self, _: &WriterCore, _: &HeadState, _: Lsn, _: Version) -> Result<Vec<HeadState>> { Ok(Vec::new()) }
+    async fn cursor_pin(&self, _: &WriterCore, _: &str, _: CursorPinOrder) -> Result<()> { Ok(()) }
     async fn call(&self, _: &mut WriterCore, _: PlaneRequest) -> Result<PlaneAnswer> { Err(unsupported()) }
 }
 

@@ -75,7 +75,7 @@
       ],
       "require": {
         "N = 1 starts nothing: no count above one, no runtime": "std::num::NonZeroU32::new\\(count\\)\\.filter\\(\\|count\\|\\s*count\\.get\\(\\)\\s*>\\s*1\\)",
-        "start_shards_with asks the writer's plane to start": "(?s)pub async fn start_shards_with\\(&mut self, shards: std::num::NonZeroU32\\) -> Result<\\(\\)> \\{\\s*if shards\\.get\\(\\) > 1 && !self\\.is_sharded\\(\\) \\{\\s*let head = self\\.head\\(\\);\\s*if head\\.meta\\.pins\\(\\)\\.any\\(\\|\\(_, pin\\)\\| pin\\.cursor_started\\.is_some\\(\\)\\) \\{\\s*let lo = self\\.keeper_time\\(\\)\\.await\\?\\.lower\\(\\);\\s*if head\\.meta\\.live_pins\\(Some\\(lo\\)\\)\\.any\\(\\|\\(_, pin\\)\\| pin\\.cursor_started\\.is_some\\(\\)\\) \\{\\s*return Err\\(Anomaly::from_code\\(.*?;\\s*\\}\\s*\\}\\s*\\}\\s*self\\.plane\\(\\)\\.start\\(self, shards\\)\\.await\\s*\\}"
+        "start_shards_with asks the writer's plane to start": "(?s)pub async fn start_shards_with\\(&mut self, shards: std::num::NonZeroU32\\) -> Result<\\(\\)> \\{\\s*self\\.plane\\(\\)\\.start\\(self, shards\\)\\.await\\s*\\}"
       }
     }
   ]

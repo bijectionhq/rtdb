@@ -8,10 +8,12 @@
         "a cursor hold only moves up (SHARD-v2 R62)": "hold\\.after = hold\\.after\\.max\\(after\\);",
         "a lapsed or foreign enrollment is refused cut-retired": "\\.ok_or_else\\(\\|\\| Anomaly::from_code\\(rtdb_writer::errors::CUT_RETIRED, \\\"The cursor pin has lapsed\\\"\\)\\)\\?;",
         "only a live hold clamps, on the keepers' witnessed lower bound": "\\.filter\\(\\|hold\\| lo < hold\\.window\\.expires\\)\\.map\\(\\|hold\\| hold\\.after\\)\\.min\\(\\)",
-        "the pre-lapse signal is a function of the keepers' clock alone": "Some\\(hold\\) if lo >= hold\\.window\\.warn_at => Standing::Warn \\{ expires: hold\\.window\\.expires \\},"
+        "the pre-lapse signal is a function of the keepers' clock alone": "Some\\(hold\\) if lo >= hold\\.window\\.warn_at => Standing::Warn \\{ expires: hold\\.window\\.expires \\},",
+        "a later enrollment supersedes a live hold only from a cut no lower, ending no sooner (SHARD-v2 R62)": "Some\\(held\\) if enrollment > held\\.enrollment && after >= held\\.after && window\\.expires >= held\\.window\\.expires => \\{"
       },
       "forbid": {
-        "an acknowledgement never renews the fixed deadline": "hold\\.window\\s*=[^=]"
+        "an acknowledgement never renews the fixed deadline": "hold\\.window\\s*=[^=]",
+        "a re-enrollment never extends the old hold's deadline: the old window is dropped with the hold, never written": "held\\.window\\s*=[^=]"
       }
     },
     {
@@ -29,6 +31,57 @@
       ],
       "require": {
         "what a shard certifies as collected never passes a live cursor hold": "collected_before\\.min\\(Lsn\\(cursor\\.0\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/history/src/history_pin.rs"
+      ],
+      "require": {
+        "a re-enrollment is a new enrollment with its own fixed window, judged like the first (SHARD-v2 R62)": "let window = CursorPinWindow::starting\\(started, \\(after != 0\\)\\.then_some\\(pin\\.time\\)\\)\\?;\\s*if window\\.expires != pin\\.expires \\{",
+        "a cursor pin is superseded only by a later enrollment of a live cursor pin": "held\\.cursor_started\\.is_some\\(\\) && held\\.at < pin\\.at",
+        "a superseding enrollment never lowers the cut and never ends sooner": "pin\\.time >= held\\.time && pin\\.expires >= held\\.expires",
+        "the superseding enrollment replaces the old hold whole": "Some\\(held\\) if supersedes\\(held, pin\\) => Ok\\(pin\\),"
+      },
+      "forbid": {
+        "a supersession never carries the old deadline forward": "supersedes\\(held, pin\\) => Ok\\(HeldPin"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/backup.rs"
+      ],
+      "require": {
+        "the writer's ordered cursor pin is held on every owner through the plane, a database of one shard included (SHARD-v2 R62)": "self\\.database\\.plane\\(\\)\\.cursor_pin\\(self\\.database, &name, ordered\\)\\.await\\?;",
+        "inside its notice a repeat enrollment is a fresh hold, never the old grant": "witnessed\\.lower\\(\\) < CursorPinWindow::from_expiry\\(pin\\.expires\\)\\.warn_at"
+      },
+      "forbid": {
+        "a sharded database is no longer refused a cursor pin": "is_sharded\\(\\)\\s*\\|\\|\\s*self\\.database\\.placed_shards\\(\\)\\.is_some\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/plane.rs"
+      ],
+      "require": {
+        "the plane routes an enrollment to home's cursor holds": "CursorPinOrder::Enroll \\{ enrollment, after, window \\} => home\\.hold_cursor\\(name, enrollment, after, window\\),",
+        "the plane routes an acknowledgement to home's cursor holds": "CursorPinOrder::Acknowledge \\{ enrollment, after \\} => home\\.advance_cursor\\(name, enrollment, after\\)\\.map\\(drop\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/home/cursor_holds.rs"
+      ],
+      "require": {
+        "home resumes the live cursor pins of its head, at their last acknowledged cut and fixed deadline": "window: CursorPinWindow::from_expiry\\(pin\\.expires\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/home.rs"
+      ],
+      "require": {
+        "a home that starts or takes over holds the cursor pins its head already records": "let cursors = cursor_holds::CursorHolds::resumed\\(meta\\.pins\\(\\)\\);"
       }
     }
   ]

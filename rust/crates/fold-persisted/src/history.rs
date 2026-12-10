@@ -54,7 +54,7 @@ use crate::{
     census::{CensusFold, CensusHostRegister, LiveRows},
     sections::{
         CatalogPublish, FlushCut, HistoryFloorRaised, HistoryPin, HistoryPinReleased, HistoryWindow, LineageMask, Punctured, Removed,
-        RootPublish, SketchesDropped, TxBatch,
+        RootPublish, RowAddresses, SketchesDropped, TxBatch,
     },
 };
 use rtdb_format::log_record::{Record, shard::ShardRecord};
@@ -116,6 +116,7 @@ enum IndexFamily {
     FlushCut(FlushCut),
     SketchesDropped(SketchesDropped),
     TxBatch(TxBatch),
+    RowAddresses(RowAddresses),
     TableDefinitions(TableDefinitions),
     ScopedHoldEdit(ScopedHoldEdit),
     StagingRootEdit(StagingRootEdit),
@@ -141,6 +142,7 @@ impl IndexFamily {
             FlushCut::NAME => Ok(Some(Self::FlushCut(section.decode()?))),
             SketchesDropped::NAME => Ok(Some(Self::SketchesDropped(section.decode()?))),
             TxBatch::NAME => Ok(Some(Self::TxBatch(section.decode()?))),
+            RowAddresses::NAME => Ok(Some(Self::RowAddresses(section.decode()?))),
             TableDefinitions::NAME => Ok(Some(Self::TableDefinitions(section.decode()?))),
             ScopedHoldEdit::NAME => Ok(Some(Self::ScopedHoldEdit(section.decode()?))),
             StagingRootEdit::NAME => Ok(Some(Self::StagingRootEdit(section.decode()?))),
@@ -168,6 +170,7 @@ impl IndexHead {
         FlushCut::NAME,
         SketchesDropped::NAME,
         TxBatch::NAME,
+        RowAddresses::NAME,
         TableDefinitions::NAME,
         ScopedHoldEdit::NAME,
         StagingRootEdit::NAME,
@@ -395,6 +398,14 @@ impl IndexHead {
                 let erases = record.erases.iter().map(|(ancestor, position)| (ancestor.0, position.0)).collect::<Vec<_>>();
                 self.erasure.record_lineage_masks(&erases);
                 self.text_epochs = TextEpochs::default();
+            }
+            // SHARD-v2 R61: the payload-free addresses of the commit's row events live in its entry, outside the images a purge
+            // masks, and are read from it (`RowAddresses`). The fold keeps no register of them: it refuses a section that
+            // names another commit than the one it rides in.
+            IndexFamily::RowAddresses(record) => {
+                if record.version().0 != self.cut.basis.position() || record.database() != self.cut.basis.database_id() {
+                    return Err(invalid("A row addresses section names another commit than its own"));
+                }
             }
             IndexFamily::CatalogPublish(_) | IndexFamily::Removed(_) | IndexFamily::SketchesDropped(_)
             | IndexFamily::TxBatch(_) => {}

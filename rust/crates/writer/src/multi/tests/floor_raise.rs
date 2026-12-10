@@ -121,8 +121,6 @@ async fn a_cursor_pin_clamps_retention_at_its_acknowledged_commit_after_reseat()
     let log = cell.logs.observer(DATABASE);
     let retained = || async { RetainedHistory::from_head(&log.observe_head().await.unwrap().head).unwrap() };
     assert!(retained().await.collected_before <= first.0);
-    let blocked = writer.start_shards_with(std::num::NonZeroU32::new(2).unwrap()).await.unwrap_err();
-    assert_eq!(blocked.kind, rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::Conflict));
     drop(writer);
 
     let mut writer = cell.writer(DATABASE, 2).await;

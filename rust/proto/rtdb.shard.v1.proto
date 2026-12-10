@@ -325,6 +325,14 @@ message CutTimeReply {
   rtdb.error.v1.Error error = 15;
 }
 
+// A cut of the one version line home certifies under its current tenure (SHARD-v2 R49): at is the newest version home granted when the
+// call began, answered only once a durable Mark covering it was appended, so every decision acknowledged before the call lies at or
+// below it. The request is Empty.
+message CertifyCutReply {
+  uint64 at = 1;
+  rtdb.error.v1.Error error = 15;
+}
+
 message OwedReply {
   bool owes = 1;
   optional uint64 lost_floor = 2;
@@ -531,4 +539,5 @@ service ShardPort {
   rpc Escrow(EscrowRequest) returns (EscrowReply);
   rpc ReadFloor(ShardRequest) returns (ReadFloorReply);
   rpc CutTime(CutTimeRequest) returns (CutTimeReply);
+  rpc CertifyCut(Empty) returns (CertifyCutReply);
 }

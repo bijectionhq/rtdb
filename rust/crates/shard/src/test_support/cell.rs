@@ -413,7 +413,7 @@ impl ParkedFloorReader for WriterParkedFloor {
 
 /// The domain's passes over `opener`'s units, keeping its reclaim registers in `registers` and retiring objects through
 /// `objects`.
-fn erasure_evidence(evidence: &[crate::reclaim::ShardEvidence]) -> Vec<rtdb_erasure::ShardCollectionEvidence> {
+fn erasure_evidence(evidence: &[rtdb_writer::reclaim::ShardEvidence]) -> Vec<rtdb_erasure::ShardCollectionEvidence> {
     evidence.iter().map(|proof| rtdb_erasure::ShardCollectionEvidence {
         shard: proof.shard, placement_epoch: proof.placement_epoch, collected_before: proof.collected_before,
     }).collect()
@@ -465,7 +465,7 @@ impl DomainReclaim for DomainCollection {
 
     async fn collect_with_shard_evidence(
         &self, opener: &DatabaseOpener, log: &rtdb_log::DatabaseLog,
-        head: &logkeeper_contract::Versioned<logkeeper_contract::Head>, evidence: &[crate::reclaim::ShardEvidence],
+        head: &logkeeper_contract::Versioned<logkeeper_contract::Head>, evidence: &[rtdb_writer::reclaim::ShardEvidence],
     ) -> Result<()> {
         let storage = erasure_storage(opener, self.registers.clone(), self.objects.clone());
         self.reach.collect_with_shard_evidence(&storage, log, head, &erasure_evidence(evidence)).await
@@ -477,16 +477,16 @@ impl DomainReclaim for DomainCollection {
 
     async fn dispose_ended(
         &self, opener: &DatabaseOpener, pool: &rtdb_log::PoolLog, ended: rtdb_log::ended::LogEnded,
-    ) -> Result<crate::reclaim::DisposalProgress> {
+    ) -> Result<rtdb_writer::reclaim::DisposalProgress> {
         let storage = erasure_storage(opener, self.registers.clone(), self.objects.clone());
         Ok(disposal_progress(self.reach.dispose(&storage, pool, ended).await?))
     }
 }
 
-fn disposal_progress(step: rtdb_erasure::DisposalStep) -> crate::reclaim::DisposalProgress {
+fn disposal_progress(step: rtdb_erasure::DisposalStep) -> rtdb_writer::reclaim::DisposalProgress {
     match step {
-        rtdb_erasure::DisposalStep::Gone => crate::reclaim::DisposalProgress::Gone,
-        rtdb_erasure::DisposalStep::Deferred | rtdb_erasure::DisposalStep::Remaining { .. } => crate::reclaim::DisposalProgress::Pending,
+        rtdb_erasure::DisposalStep::Gone => rtdb_writer::reclaim::DisposalProgress::Gone,
+        rtdb_erasure::DisposalStep::Deferred | rtdb_erasure::DisposalStep::Remaining { .. } => rtdb_writer::reclaim::DisposalProgress::Pending,
     }
 }
 
@@ -515,7 +515,7 @@ impl DomainReclaim for FixtureCollection {
 
     async fn collect_with_shard_evidence(
         &self, _: &DatabaseOpener, log: &rtdb_log::DatabaseLog,
-        head: &logkeeper_contract::Versioned<logkeeper_contract::Head>, evidence: &[crate::reclaim::ShardEvidence],
+        head: &logkeeper_contract::Versioned<logkeeper_contract::Head>, evidence: &[rtdb_writer::reclaim::ShardEvidence],
     ) -> Result<()> {
         ByReachability::without_retirement().collect_with_shard_evidence(&self.0, log, head, &erasure_evidence(evidence)).await
     }
@@ -526,7 +526,7 @@ impl DomainReclaim for FixtureCollection {
 
     async fn dispose_ended(
         &self, _: &DatabaseOpener, pool: &rtdb_log::PoolLog, ended: rtdb_log::ended::LogEnded,
-    ) -> Result<crate::reclaim::DisposalProgress> {
+    ) -> Result<rtdb_writer::reclaim::DisposalProgress> {
         Ok(disposal_progress(ByReachability::without_retirement().dispose(&self.0, pool, ended).await?))
     }
 }

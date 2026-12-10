@@ -9,7 +9,9 @@
         "an owner reports an event only where it owns the event's cell at the pinned cut": "placement\\.owner_at\\(address\\.cell, cut\\.0\\)\\?\\.shard == shard",
         "a page always holds an event if the owner has one": "if !page\\.events\\.is_empty\\(\\) && \\(page\\.events\\.len\\(\\) >= limits\\.events",
         "a merged page ends at the least position an unfinished owner reached": "let bound = pages\\.iter\\(\\)\\.filter\\(\\|page\\| !page\\.exhausted\\)\\.filter_map\\(\\|page\\| page\\.through\\)\\.min\\(\\);",
-        "no event above the bound is merged": "if bound\\.is_none_or\\(\\|bound\\| event\\.address\\.position <= bound\\) \\{"
+        "no event above the bound is merged": "if bound\\.is_none_or\\(\\|bound\\| event\\.address\\.position <= bound\\) \\{",
+        "a reader is admitted to an event by the label its address kept (SHARD-v2 R61)": "if admits\\(placement, shard, cut, &event\\.address\\)\\? && admits_reader\\(reader, &event\\.access\\) \\{",
+        "an address that kept no label is never admitted to a reader scoped by labels": "reader\\.for_table\\(access\\.governed\\)\\.admits\\(\\(!access\\.label\\.is_empty\\(\\)\\)\\.then_some\\(access\\.label\\.as_slice\\(\\)\\)\\)"
       }
     }
   ]

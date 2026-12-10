@@ -14,7 +14,7 @@ use rtdb_value::schema::{Framed, Schema, SchemaId};
 use rtdb_fold_persisted::{
     history::{Addresses, DbHead, ScopedHoldEdit, StagingRootEdit, TableDefinitions},
     scoped_hold::{HoldRequest, PublicationRow, ScopedHoldCommand},
-    sections::{TextEraseCorrections, TextWriteUpdates, TxBatch},
+    sections::{RowAddresses, TextEraseCorrections, TextWriteUpdates, TxBatch},
 };
 use rtdb_history::{Entry, Section};
 use rtdb_source_state::register::SourceSection;
@@ -130,6 +130,7 @@ impl Metadata {
             staging: self.staging.clone(),
             text_erase: None,
             text_writes: None,
+            row_addresses: None,
             routed: false,
         })
     }
@@ -246,6 +247,8 @@ pub struct MetadataSections {
     staging: Option<StagingRootEdit>,
     pub(super) text_erase: Option<TextEraseCorrections>,
     pub(super) text_writes: Option<TextWriteUpdates>,
+    /// The payload-free addresses of the row events it wrote (SHARD-v2 R61), authored only by a database of shards.
+    pub(super) row_addresses: Option<RowAddresses>,
     pub(super) routed: bool,
 }
 
@@ -275,6 +278,7 @@ impl MetadataSections {
         if let Some(staging) = &self.staging { sections.push(Framed::encode(staging)?.into_untyped()); }
         if let Some(erase) = &self.text_erase { sections.push(Framed::encode(erase)?.into_untyped()); }
         if let Some(writes) = &self.text_writes { sections.push(Framed::encode(writes)?.into_untyped()); }
+        if let Some(addresses) = &self.row_addresses { sections.push(Framed::encode(addresses)?.into_untyped()); }
         Ok(sections)
     }
 
@@ -286,6 +290,7 @@ impl MetadataSections {
             staging: entry.decode_section()?,
             text_erase: entry.decode_section()?,
             text_writes: entry.decode_section()?,
+            row_addresses: entry.decode_section()?,
             routed: false,
         })
     }

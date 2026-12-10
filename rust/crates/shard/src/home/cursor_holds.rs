@@ -18,7 +18,7 @@
 
 use std::collections::BTreeMap;
 
-use rtdb_history::history_pin::CursorPinWindow;
+use rtdb_history::history_pin::{CursorPinWindow, HeldPin};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, timestamp::Timestamp};
 
 /// One enrollment: the commit the pin was recorded at, the cut it holds from, and its fixed window.
@@ -47,13 +47,32 @@ pub(super) struct CursorHolds {
 }
 
 impl CursorHolds {
+    /// The holds the head's pin register already holds when home starts or takes over (R62): every live cursor pin, at the cut its
+    /// last acknowledgement moved it to, ending at the deadline its enrollment fixed. A lapsed one holds nothing and is dropped by
+    /// the first call that reads keeper time.
+    pub(super) fn resumed<'a>(pins: impl Iterator<Item = (&'a String, HeldPin)>) -> Self {
+        let held = pins.filter_map(|(name, pin)| {
+            let (enrollment, after, _) = (pin.at?, pin.after?, pin.cursor_started?);
+            Some((name.clone(), Hold {
+                enrollment: Version(enrollment), after: Version(after), window: CursorPinWindow::from_expiry(pin.expires),
+            }))
+        }).collect();
+        Self { held }
+    }
+
     /// Holds `after` under `name` from the enrollment at `enrollment`, until `window` ends. A repeat of the same enrollment changes
-    /// nothing, so a replay of the writer's record is harmless; another enrollment under a name still live is refused, and under one
-    /// that lapsed it replaces it.
+    /// nothing, so a replay of the writer's record is harmless. A later enrollment under a name still live **supersedes** it when its
+    /// cut is no lower and its window ends no sooner (R62): the consumer re-enrolls at its current cursor before the old hold
+    /// lapses, the floor never moves down and no gap opens. The old hold's deadline is dropped with it, never extended. Any other
+    /// enrollment under a live name is refused, and under one that lapsed it replaces it.
     pub(super) fn hold(&mut self, name: &str, enrollment: Version, after: Version, window: CursorPinWindow, lo: Timestamp) -> Result<()> {
         self.purge(lo);
         match self.held.get(name) {
             Some(held) if held.enrollment == enrollment => Ok(()),
+            Some(held) if enrollment > held.enrollment && after >= held.after && window.expires >= held.window.expires => {
+                self.held.insert(name.to_owned(), Hold { enrollment, after, window });
+                Ok(())
+            }
             Some(_) => Err(Anomaly::from_code(crate::errors::CURSOR_CONFLICT, "The name holds another enrollment that has not lapsed")),
             None => {
                 self.held.insert(name.to_owned(), Hold { enrollment, after, window });
@@ -146,10 +165,44 @@ mod tests {
     fn a_repeat_of_an_enrollment_is_a_no_op_and_another_enrollment_under_a_live_name_is_refused() {
         let mut holds = held();
         holds.hold("feed", Version(5), Version(7), window(90, 100), Timestamp(20)).unwrap();
-        let conflict = holds.hold("feed", Version(6), Version(8), window(90, 100), Timestamp(20)).unwrap_err();
+        let conflict = holds.hold("feed", Version(6), Version(3), window(90, 100), Timestamp(20)).unwrap_err();
         assert_eq!(conflict.code.name, crate::errors::CURSOR_CONFLICT.name);
         holds.hold("feed", Version(6), Version(8), window(190, 200), Timestamp(100)).unwrap();
         assert_eq!(holds.floor(Timestamp(150)), Some(Version(8)), "a lapsed name takes the next enrollment");
+    }
+
+    // R62 (unrun; fixture times are guesses): a consumer re-enrolls at its current cursor before its hold lapses.
+    #[test]
+    fn a_re_enrollment_before_the_lapse_supersedes_the_hold_and_never_moves_the_floor_down_or_extends_the_old_deadline() {
+        let mut holds = held();
+        assert_eq!(holds.advance("feed", Version(5), Version(12), Timestamp(50)).unwrap(), Version(12));
+        assert_eq!(holds.standing("feed", Timestamp(95)), Standing::Warn { expires: Timestamp(100) });
+        let lower = holds.hold("feed", Version(9), Version(10), window(190, 200), Timestamp(95)).unwrap_err();
+        assert_eq!(lower.code.name, crate::errors::CURSOR_CONFLICT.name, "a re-enrollment below the held cut would move the floor down");
+        let shorter = holds.hold("feed", Version(9), Version(12), window(80, 99), Timestamp(95)).unwrap_err();
+        assert_eq!(shorter.code.name, crate::errors::CURSOR_CONFLICT.name, "and one ending sooner would open a gap");
+        assert_eq!(holds.floor(Timestamp(99)), Some(Version(12)), "a refused re-enrollment changed nothing");
+        holds.hold("feed", Version(9), Version(12), window(190, 200), Timestamp(95)).unwrap();
+        assert_eq!(holds.floor(Timestamp(99)), Some(Version(12)));
+        assert_eq!(holds.floor(Timestamp(100)), Some(Version(12)), "the old deadline passed with no gap: the new hold carries the floor");
+        assert_eq!(holds.floor(Timestamp(200)), None);
+        let old = holds.advance("feed", Version(5), Version(13), Timestamp(96)).unwrap_err();
+        assert_eq!(old.code.name, rtdb_writer::errors::CUT_RETIRED.name, "the superseded enrollment holds and renews nothing");
+        assert_eq!(holds.advance("feed", Version(9), Version(13), Timestamp(96)).unwrap(), Version(13));
+        holds.hold("feed", Version(9), Version(12), window(190, 200), Timestamp(97)).unwrap();
+        assert_eq!(holds.floor(Timestamp(150)), Some(Version(13)), "a replay of the enrollment keeps the acknowledged cut");
+    }
+
+    #[test]
+    fn home_resumes_the_live_cursor_pins_of_its_head_with_their_cut_and_fixed_deadline() {
+        use rtdb_history::history_pin::HeldPin;
+        let cursor = HeldPin { time: Timestamp(1), expires: Timestamp(100), at: Some(5), after: Some(9), cursor_started: Some(Timestamp(10)) };
+        let named = HeldPin { cursor_started: None, ..cursor };
+        let (feed, ordinary) = ("feed".to_owned(), "named".to_owned());
+        let holds = CursorHolds::resumed([(&feed, cursor), (&ordinary, named)].into_iter());
+        assert_eq!(holds.floor(Timestamp(50)), Some(Version(9)));
+        assert_eq!(holds.standing("feed", Timestamp(95)), Standing::Warn { expires: Timestamp(100) });
+        assert_eq!(holds.standing("named", Timestamp(0)), Standing::Lapsed, "only a cursor pin is a cursor hold");
     }
 
     #[test]

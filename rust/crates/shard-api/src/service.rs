@@ -227,6 +227,10 @@ async fn cut_time(endpoint: Arc<HomeEndpoint>, q: pb::CutTimeRequest) -> Result<
     Ok(pb::CutTimeReply { known: time.is_some(), time: time.map_or(0, |time| time.0), error: None })
 }
 
+async fn certify_cut(endpoint: Arc<HomeEndpoint>) -> Result<pb::CertifyCutReply> {
+    Ok(pb::CertifyCutReply { at: endpoint.certify_cut().await?.0, error: None })
+}
+
 async fn read_floor(endpoint: Arc<HomeEndpoint>, role: CallerRole, q: pb::ShardRequest) -> Result<pb::ReadFloorReply> {
     role.owns(q.shard)?;
     let floor = endpoint.read_floor(ShardId(q.shard)).await?;
@@ -424,6 +428,7 @@ impl Service<http::Request<Body>> for ShardService {
             paths::ESCROW => call!(escrow, role),
             paths::READ_FLOOR => call!(read_floor, role),
             paths::CUT_TIME => call!(cut_time),
+            paths::CERTIFY_CUT => unary(endpoint, request, move |endpoint, _: pb::Empty| certify_cut(endpoint)),
             _ => Box::pin(async { Ok(Status::unimplemented("Unknown shard peer call").into_http()) }),
         }
     }

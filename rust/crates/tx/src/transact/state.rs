@@ -798,7 +798,7 @@ pub(crate) fn prepare(
                 return Ok(Resolved::NeedReads(misses));
             }
             let Staged { write, meta, sections } = staged?;
-            if sections.text_writes.is_some() || sections.text_erase.is_some() {
+            if sections.text_writes.is_some() || sections.text_erase.is_some() || sections.row_addresses.is_some() {
                 tx.appended = Some(sections.clone());
             }
             let record = TransactionRecord::Tx(tx);

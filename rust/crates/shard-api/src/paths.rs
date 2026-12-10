@@ -38,10 +38,12 @@ pub const RELEASE_READ_LEASE: &str = "/rtdb.shard.v1.ShardPort/ReleaseReadLease"
 pub const ESCROW: &str = "/rtdb.shard.v1.ShardPort/Escrow";
 pub const READ_FLOOR: &str = "/rtdb.shard.v1.ShardPort/ReadFloor";
 pub const CUT_TIME: &str = "/rtdb.shard.v1.ShardPort/CutTime";
+pub const CERTIFY_CUT: &str = "/rtdb.shard.v1.ShardPort/CertifyCut";
 
 /// The calls a follower or a feed on a pool node may make: reads of home, the on-demand Mark and registration, and the read
-/// lease that holds a cut's retention on the shards it reads and the one system time of its version line (SHARD-v2 ix-interface 2). The read floor is a shard writer's call.
-pub const FOLLOWER_CALLS: [&str; 11] = [
+/// lease that holds a cut's retention on the shards it reads, the one system time of its version line (SHARD-v2 ix-interface 2) and the
+/// cut home certifies for a read-index read (R49). The read floor is a shard writer's call.
+pub const FOLLOWER_CALLS: [&str; 12] = [
     FORWARDED, STREAM_ROUND, COMPLETENESS, MARK, REGISTER, XACT_READY, XACT_END, TAKE_READ_LEASE, RENEW_READ_LEASE, RELEASE_READ_LEASE,
-    CUT_TIME,
+    CUT_TIME, CERTIFY_CUT,
 ];

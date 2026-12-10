@@ -628,18 +628,9 @@ impl WriterCore {
 
     /// Starts the shard runtime of this seated writer for a database of `shards` shards, home included: the one
     /// constructor of it, which tests, the host's start from placement and an operator's first split all call
-    /// (SHARD-v2 R4). Asked again for as many shards as it runs, it is done; for more, it is refused.
+    /// (SHARD-v2 R4). Asked again for as many shards as it runs, it is done; for more, it is refused. A live cursor pin of the
+    /// single-owner history is not a refusal: home resumes its holds from the pin register it starts over (R62).
     pub async fn start_shards_with(&mut self, shards: std::num::NonZeroU32) -> Result<()> {
-        if shards.get() > 1 && !self.is_sharded() {
-            let head = self.head();
-            if head.meta.pins().any(|(_, pin)| pin.cursor_started.is_some()) {
-                let lo = self.keeper_time().await?.lower();
-                if head.meta.live_pins(Some(lo)).any(|(_, pin)| pin.cursor_started.is_some()) {
-                    return Err(Anomaly::from_code(rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::Conflict).code(),
-                        "A live cursor pin holds the single-owner history"));
-                }
-            }
-        }
         self.plane().start(self, shards).await
     }
 
