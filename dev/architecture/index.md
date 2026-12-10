@@ -293,6 +293,9 @@ Reconciliation folds the difference between the due partition's new image and it
 Unlabelled rows occupy their own partition.
 The ordered transaction stage and replay derive the same signed commit and fold both signs by their own source version's label.
 A checkpoint holds the live corpus and the epoch selected at each retained cut.
+Each retained axis value and live image keeps its owner clock as sampled, independently of other axes.
+Restore, snapshot reopen and place handoff carry those clocks with the corresponding values.
+Pre-clock checkpoints preserve their existing sample versions and leave their clocks unknown.
 Label identifiers and frequency axes use private lineage-keyed digests.
 The root holds the epoch history independently of posting file flush, compaction and repair.
 A restore clips that history at the cap and seeds live drift from the surviving rows before the first successor update.

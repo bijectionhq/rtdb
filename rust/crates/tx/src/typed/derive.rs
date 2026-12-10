@@ -166,7 +166,7 @@ fn place_corpus(
         }
     }
     for delta in corpora.values_mut() { key_terms(&mut delta.corpus, snapshot, &target.key, place); }
-    PlaceEpochs::from_partitions(at.basis.version(), visibility.map(|held| held.column.as_str()), corpora)
+    PlaceEpochs::from_partitions(at, visibility.map(|held| held.column.as_str()), corpora)
 }
 
 fn statistics_label(event: &StoredEvent, visibility: Option<&Visibility>, snapshot: &Snapshot) -> Option<(VersionId, TextLabel)> {

@@ -874,15 +874,15 @@ class ShellTests(unittest.TestCase):
     def test_text_statistics_axis_publication_and_exact_postings(self):
         for law, original, mutants in (
             ("a SQL validity transition applies the signed difference under ordinary drift",
-             "previous.apply(at, observed.corpus, floor)?",
-             ("CorpusEpochs::from_corpus(at, observed.corpus)?",)),
+             "previous.apply(cut, observed.corpus, floor)?",
+             ("CorpusEpochs::from_corpus(cut, observed.corpus)?",)),
             ("a SQL validity transition applies the signed difference under ordinary drift",
              "observed.corpus.documents -= live.documents;", ("",)),
             ("each scoring denominator independently checks its own drift and zero boundary",
-             "advance_count(&mut next.length, at, counts.length);",
-             ("advance_count(&mut next.length, at, counts.documents);", "")),
+             "advance_count(&mut next.length, cut, counts.length);",
+             ("advance_count(&mut next.length, cut, counts.documents);", "")),
             ("only frequent terms publish and each changed term checks its own drift and threshold",
-             "advance_frequency(axis, at, live);", ("", "axis.publish(at, Some(live));")),
+             "advance_frequency(axis, cut, live);", ("", "axis.publish(cut, Some(live));")),
             ("only frequent terms publish and each changed term checks its own drift and threshold",
              "match (axis.latest(), live >= FREQUENT_TERM_THRESHOLD) {",
              ("match (axis.latest(), live != 0) {",)),
@@ -891,6 +891,17 @@ class ShellTests(unittest.TestCase):
              ("live.terms.keys().all(term_admitted)",)),
             ("a witness observes changes only to the frequent terms it read and its scoring denominators",
              "self.first_after(since).into_iter().chain(terms).min()", ("self.first_after(since)",)),
+            ("signed changes keep the owner clock with the live sample and each publication",
+             "self.values.insert(cut.at, Sampled { clock: cut.clock, value });",
+             ("self.values.insert(cut.at, Sampled { clock: None, value });",)),
+            ("signed changes keep the owner clock with the live sample and each publication",
+             "live.clock = cut.clock;", ("", "live.clock = None;")),
+            ("restore copies the original clock with each retained axis value",
+             "if result.latest() != sample.value { result.values.insert(at, sample); }",
+             ("if result.latest() != sample.value { result.values.insert(at, Sampled { clock: None, ..sample }); }",)),
+            ("the authenticated checkpoint persists the sampled axis values across reopen",
+             "let bytes = snapshot.partitions_with_sample_clocks;",
+             ("let bytes = snapshot.partitions_with_axes;",)),
             ("rare and mixed document frequencies include exactly the admitted posting contributions",
              "if mode.admits(label) { df += 1; }", ("df += 1;",)),
             ("SQL reads rare document frequencies from admitted postings at the pinned place",
@@ -930,8 +941,8 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             shell, "only touched partitions publish from a complete signed label delta",
-            "previous.apply(at, delta.corpus, floor)",
-            ("previous.start(at, delta.corpus)", "previous.apply(at, CorpusDelta::default(), floor)"),
+            "previous.apply(cut, delta.corpus, floor)",
+            ("previous.start(cut, delta.corpus)", "previous.apply(cut, CorpusDelta::default(), floor)"),
         )
 
     def test_text_statistics_epoch_uses_current_slices_and_maintained_generations(self):

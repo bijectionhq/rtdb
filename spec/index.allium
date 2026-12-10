@@ -180,6 +180,9 @@ rule ReadTotal {
 -- For SQL text projections the same partition timeline binds future valid-time boundaries.
 -- Reconciliation at a SQL valid-time boundary applies the signed difference to that label partition under the usual per-axis publication rules.
 -- Each SQL text checkpoint uses the place key of its signed document entries and the source version's visibility label.
+-- Each published axis and live partition image records its sampling cut and owner clock.
+-- A restore keeps the original clocks of surviving axis samples and records the new clock when it seeds the live image.
+-- Pre-clock checkpoints supply only the versions of their original samples.
 -- A handoff carries the same place keys to its receiving owner.
 -- An erased SQL version invalidates the epoch history of its place, whose readers use the exact corpus until publication resumes.
 -- A current SQL read uses its statement valid clock to check those boundaries and the pinned system cut to select visibility.

@@ -79,6 +79,7 @@ pub(super) fn derive_write<'a>(
             .filter_map(|event| statistics_label(event, visibility.as_ref(), snapshot)).collect();
         let mut rows = None;
         let time = write.tx_key().system_time.0;
+        let cut = meta.head();
         let floor = Version(meta.raised_floor().map_or(0, |floor| floor.position));
         let visibility_column = visibility.as_ref().map(|label| label.column.as_str());
         for target in text {
@@ -113,10 +114,10 @@ pub(super) fn derive_write<'a>(
                         partitions.entry(label).or_default();
                     }
                     let mut next = previous.apply(Version(at), time, changes, floor)?;
-                    next.reconcile_partitions(Version(at), floor, partitions)?;
+                    next.reconcile_partitions(cut, floor, partitions)?;
                     next
                 } else {
-                    let next = PlaceEpochs::from_partitions(Version(at), visibility_column, partitions)?;
+                    let next = PlaceEpochs::from_partitions(cut, visibility_column, partitions)?;
                     match meta.text_epochs(&target.key, &place).filter(|epochs| epochs.matches_visibility(visibility_column)) {
                         Some(previous) => previous.with_restored_successor(next),
                         None => next,

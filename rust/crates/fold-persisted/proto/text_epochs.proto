@@ -13,4 +13,6 @@ message TextEpochsSnapshot {
   bytes partitions_with_expiry = 3;
   // R50 checkpoint with independent corpus and frequent-term axes per label.
   bytes partitions_with_axes = 4;
+  // Independent axes with the owner clock at which each retained value was sampled.
+  bytes partitions_with_sample_clocks = 5;
 }
