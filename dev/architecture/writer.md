@@ -20,6 +20,9 @@ The grant reports the reservation count and admitted lease duration for charging
 The single-log authority appends a conflict redemption before returning a grant.
 Its checkpoint holds the live turns and original grant identities without turning the log into a multiplexed stream.
 On a sharded database the writer dispatches redemption to Home through the tenure-bound reservation authority.
+On a single log the writer checks the admitted turn and the candidate's signed changes before consuming the position.
+It stores the end of an appending attempt in the same frame as the transaction and its receipt.
+A deferred Submit waits for progress or lapse outside the writer task, then re-enters ordering.
 A dominating writer may wait up to the number of queued reservations on its footprint times the attempt lease.
 
 Every write reaches the writer's Active Object through one ordered queue, typed submits and serving writes included; each queued write carries its origin, which names the order it is decided under (local, scoped, a grant, or a typed submit's bound epoch) and the reply it owes.

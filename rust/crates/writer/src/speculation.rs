@@ -586,6 +586,11 @@ impl SpeculativeHead {
     /// (SHARD-v2 §4 X4, R56). Returns the dropped keys.
     pub fn withdraw_from(&mut self, position: u64) -> Vec<TxKey> {
         self.next_generation();
+        self.discard_unpublished_from(position)
+    }
+
+    /// The caller has neither exposed nor granted effects at this position.
+    pub(crate) fn discard_unpublished_from(&mut self, position: u64) -> Vec<TxKey> {
         let mut dropped = Vec::new();
         while self.in_flight.back().is_some_and(|entry| entry.position >= position) {
             let entry = self.in_flight.pop_back().expect("checked back");

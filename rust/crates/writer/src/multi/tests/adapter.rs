@@ -1151,6 +1151,52 @@ async fn a_basis_from_another_incarnation_takes_no_position_and_emits_no_decided
 }
 
 #[tokio::test]
+async fn local_reservation_defers_a_candidate_until_the_holder_settles_and_replays_its_receipt() {
+    use std::num::{NonZeroU32, NonZeroU64};
+    use rtdb_typed::reservation::{AfterConflict, ClassToken, DecidingConflict, Footprint, Limits, Turn};
+    use rtdb_tx::transact::GuardedWrite;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, epoch) = writer_with_history(&cell).await;
+    writer.local_turns().set_limits(Limits {
+        outstanding: NonZeroU32::new(4).unwrap(), attempt_lease_micros: NonZeroU64::new(1000).unwrap(),
+    });
+    let head = writer.head();
+    let basis = head.cut().basis;
+    let class = ClassToken([5; 32]);
+    let conflict = AfterConflict::admitted(DecidingConflict {
+        database: basis.database_id(), principal: PRINCIPAL, scope: [1; 32],
+        incarnation: head.meta.incarnation_at(basis.position()), position: basis.position(), attempt: [4; 32], guard: 0,
+    }, vec![Footprint::Predicate(absent(b"k").predicate().unwrap().clone())]);
+    let deadline = Timestamp(head.cut().system_time.0 + 500);
+    let issued = writer.redeem_local_conflict(epoch, conflict.clone(), class, deadline).await.unwrap();
+    let repeated = writer.redeem_local_conflict(epoch, conflict, ClassToken([9; 32]), deadline).await.unwrap();
+    assert_eq!(issued.ticket, repeated.ticket);
+    assert_eq!((issued.count, issued.lease_micros), (repeated.count, repeated.lease_micros));
+    let before = writer.head().cut();
+    let competing = GuardedWrite::adapter(
+        [7; 32], submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"second")]),
+    ).with_turn(Turn { attempt: None, yields_to: [class].into() });
+    let refusal = writer.apply_transaction(&competing).await.unwrap_err();
+    assert_eq!(refusal.code, rtdb_tx::errors::RESERVATION_DEFERRED);
+    assert_eq!(writer.head().cut(), before);
+
+    let own = GuardedWrite::adapter(
+        PRINCIPAL, submission(&cell, &writer, 2, vec![], vec![put_value(b"k", b"first")]),
+    ).with_turn(Turn { attempt: Some(issued.ticket.clone()), yields_to: [class].into() });
+    let settled = writer.apply_transaction(&own).await.unwrap();
+    assert_eq!(writer.head().meta.shard_placement().reservations().count(), 0);
+    cell.reach(settled.system_time.0 + 1);
+    let later = writer.apply_transaction(&competing).await.unwrap();
+    assert!(later.basis.position() > settled.basis.position());
+    cell.reach(issued.lapse.0);
+    let replayed = writer.apply_transaction(&own).await.unwrap();
+    assert!(replayed.replayed);
+    assert_eq!(replayed.basis, settled.basis);
+}
+
+#[tokio::test]
 async fn a_receipt_only_submit_keeps_the_original_seal_for_an_exact_retry() {
     let cell = Cell::new();
     cell.create(DATABASE).await;

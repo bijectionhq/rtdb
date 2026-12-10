@@ -2,6 +2,24 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/writer/src/speculation.rs"
+      ],
+      "require": {
+        "withdrawing a published tail ends its speculative generation": "pub fn withdraw_from\\(&mut self, position: u64\\) -> Vec<TxKey> \\{\\s*self\\.next_generation\\(\\);\\s*self\\.discard_unpublished_from\\(position\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/writer.rs"
+      ],
+      "require": {
+        "the local order compares the candidate before taking the grant and discards a deferred candidate": "(?s)let allowed = order_local_candidate\\(pipeline, \\*position, check, reads, base\\);\\s*if let Err\\(error\\) = allowed \\{\\s*pipeline\\.discard_unpublished_from\\(\\*position\\);\\s*return Err\\(error\\);.*?writer\\.took\\(stream, grant, &decision\\)\\?;",
+        "the local grant ends in the same frame and bounds its append": "write\\.admit_before = Some\\(ticket\\.lapse\\(\\)\\);\\s*write\\.entry\\.record = Record::Shard\\(ShardRecord::Reservation \\{\\s*sequence: ticket\\.sequence\\(\\), event: ReservationEvent::Ended,",
+        "a deferred hosted submission orders again after progress or the blocking lapse": "(?s)loop \\{\\s*let mut applied = self\\.watch_applied\\(\\);.*?Err\\(error\\) if error\\.code == rtdb_tx::errors::RESERVATION_DEFERRED.*?until\\.saturating_sub\\(self\\.wall\\.now\\(\\)\\.as_micros\\(\\)\\).*?tokio::select! \\{\\s*result = applied\\.local_changed\\(\\) => result\\?,\\s*\\(\\) = self\\.monotonic\\.sleep\\(std::time::Duration::from_micros\\(micros\\)\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/typed/src/reservation.rs"
       ],
       "require": {

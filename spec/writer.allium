@@ -124,6 +124,9 @@ use "./read.allium" as read
 -- The live turn and its first grant survive replay and checkpointing independently of placement.
 -- A retry of the same authenticated conflict returns its original sequence, lapse and lease charge.
 -- A grant is disclosed only after its redemption record is durable.
+-- At the single-log authority, an appending attempt ends the turn in the same frame as the transaction.
+-- A recorded retry returns its original receipt even after its turn has ended or lapsed.
+-- A deferred Submit waits outside the ordering task and starts its next decision on the new predecessor.
 -- A turn lapses at the earlier of the caller's deadline and the configured attempt lease.
 -- A submission that would invalidate an earlier intersecting turn defers only if it yields to that turn's opaque class token.
 -- Only earlier turns can hold a reserved attempt, so the order of dependency edges rules out cycles.

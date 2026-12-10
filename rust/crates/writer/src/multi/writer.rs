@@ -16,7 +16,7 @@ use rtdb_store::register::{Cell, Db, RegisterStore};
 use rtdb_value::coord::{DatabaseId, LogId, SpeculativeGeneration, WriterEpoch};
 use rtdb_keys::tokens::TokenKeyRing;
 use rtdb_unit_store::crypt::tokens::{VerifiedClaims, verify_claims_in};
-use rtdb_format::log_record::{Record, shard::ShardRecord};
+use rtdb_format::log_record::{Record, shard::{ReservationEvent, ShardRecord}};
 use rtdb_fold_persisted::catalog::PublishRecord;
 use rtdb_tx::transact::{COUNT_RANGE_CONSTRAINT, Decision, Frame, GROUPED_COUNT_CONSTRAINT, LINEARIZABLE, RELATIVE_VALID_TIME, Receipt, ScopedTransact, GuardedWrite, Lookup, TransactState, TransactionRecord, TxKey, read_until};
 use rtdb_fold_persisted::head::HeadState;
@@ -551,6 +551,15 @@ impl WriterCore {
         }
         let write = match planned {
             Planned::Answer(receipt) => {
+                if !receipt.replayed && let Some(ticket) = request.turn().and_then(|turn| turn.attempt.as_ref()) {
+                    if self.reservation_now() >= ticket.lapse() {
+                        return Err(rtdb_tx::transact::reservation_refused(rtdb_typed::reservation::Refusal::Expired));
+                    }
+                    let writer = self.authority()?;
+                    self.writes().append_control(writer, Record::Shard(ShardRecord::Reservation {
+                        sequence: ticket.sequence(), event: ReservationEvent::Ended,
+                    })).await?;
+                }
                 if receipt.erasure.is_some() {
                     self.erasure_work().finish_owed_erasure().await?;
                 }
@@ -608,7 +617,7 @@ impl Work {
     }
 
     fn batchable(&self) -> bool {
-        !self.request.uses_erasure() && !self.request.validates_only()
+        !self.request.uses_erasure() && !self.request.validates_only() && self.request.turn().is_none()
     }
 }
 
@@ -784,8 +793,39 @@ impl WriterHandle {
     ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         let request = GuardedWrite::adapter_admitted(principal, submit, visibility).with_turn(turn)
             .open_adapter_witnesses(Uuid::from_bytes(self.database_id), self.tokens.as_ref()).await;
-        let claims = self.verify_claims(&request, None).await;
-        self.order(request, claims, |reply| Origin::Typed { epoch, grant, seal, speculation, reply }).await
+        if request.turn().is_none() {
+            let claims = self.verify_claims(&request, None).await;
+            return self.order(request, claims, |reply| Origin::Typed { epoch, grant, seal, speculation, reply }).await;
+        }
+        let mut speculation = speculation;
+        loop {
+            let mut applied = self.watch_applied();
+            let (decided, progress) = oneshot::channel();
+            let attempt = SpeculativeSubmit { basis_generation: speculation.basis_generation, decided: Some(decided) };
+            let claims = self.verify_claims(&request, None).await;
+            let submitted = self.order(request.clone(), claims, |reply| Origin::Typed {
+                epoch, grant, seal, speculation: attempt, reply,
+            });
+            let (result, progress) = tokio::join!(submitted, progress);
+            match result {
+                Err(error) if error.code == rtdb_tx::errors::RESERVATION_DEFERRED => {
+                    let Some(until) = error.context.get("until-micros").and_then(|until| until.as_i64()) else {
+                        return Err(error);
+                    };
+                    let micros = until.saturating_sub(self.wall.now().as_micros()).max(1_000) as u64;
+                    tokio::select! {
+                        result = applied.local_changed() => result?,
+                        () = self.monotonic.sleep(std::time::Duration::from_micros(micros)) => {}
+                    }
+                }
+                result => {
+                    if let (Ok(progress), Some(decided)) = (progress, speculation.decided.take()) {
+                        let _ = decided.send(progress);
+                    }
+                    return result;
+                }
+            }
+        }
     }
 
     /// Binds the database's external source between ordered writes.
@@ -1338,6 +1378,11 @@ impl Authority {
         let lower = self.witnessed_lower();
         let cutoff = writes.iter().filter_map(|write| write.admit_before).min();
         if cutoff.is_some_and(|cutoff| lower >= cutoff) {
+            if writes.iter().any(|write| matches!(write.entry.record, Record::Shard(ShardRecord::Reservation {
+                event: ReservationEvent::Ended, ..
+            }))) {
+                return Err(AttemptError::BeforeAppend(rtdb_tx::transact::reservation_refused(rtdb_typed::reservation::Refusal::Expired)));
+            }
             return Err(AttemptError::Local(Anomaly::from_code(crate::errors::SHARD_LATE, "The batch missed its admission deadline")));
         }
         let charges: Vec<_> = records.iter().map(|(_, record)| retained_charge(record.bytes.len())).collect();
@@ -2478,6 +2523,24 @@ async fn resolve_reads(
     }
 }
 
+/// A held candidate is decided over the same read set as its effects, before taking its position.
+fn order_local_candidate(
+    pipeline: &SpeculativeHead, position: u64, check: &rtdb_typed::reservation::Check, reads: &ReadSet, base: &HeadState,
+) -> Result<()> {
+    if check.lapse.is_some_and(|lapse| pipeline.predecessor().system_time >= lapse) {
+        return Err(rtdb_tx::transact::reservation_refused(rtdb_typed::reservation::Refusal::Expired));
+    }
+    if check.rivals.is_empty() { return Ok(()); }
+    let Some((at, write)) = pipeline.newest_staged().filter(|(at, _)| *at == position) else {
+        return Err(order_error("A reservation check requires the staged write at its decision version"));
+    };
+    let changes = rtdb_tx::typed::derive::candidate_changes(write, at, reads, base)?;
+    if let Some(until) = check.defer(&changes, write.index()) {
+        return Err(rtdb_tx::transact::reservation_deferred(until));
+    }
+    Ok(())
+}
+
 /// Decides at the proposed versions and time, and takes them if the decision appends.
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn resolve_at_next(
@@ -2949,10 +3012,12 @@ impl Writes<'_> {
         let now = witnessed.lower();
         let writer_epoch = self.database.authority()?;
         let commit_ts = self.database.commit_time_at(witnessed.upper()).await?;
+        let checked = self.database.check_local_turn(request, self.database.reservation_now().max(now))?;
         let stream = self.database.state().stream;
         let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;
         let grant = writer.grant_witnessed(stream, &witnessed)?;
         let (head, keys) = writer.pipeline.read_keys_for(&kernel, scope)?;
+        let base = checked.as_ref().map(|_| head.clone());
         let prefetched = prefetched.filter(|_| scope.is_none());
         let reads = first_reads(&writer.pipeline, &head, &buffers, keys, prefetched, &mut admission).await?;
         let context = rtdb_tx::decide::DecisionContext::for_write(grant.frame().with_commit_ts(commit_ts), now, write_ctx);
@@ -2962,10 +3027,29 @@ impl Writes<'_> {
             &buffers,
             reads,
             &mut admission,
-            |pipeline, reads| into_tx_decision(pipeline.decide_kernel(&kernel, reads, context)?),
+            |pipeline, reads| {
+                let decision = into_tx_decision(pipeline.decide_kernel(&kernel, reads, context)?)?;
+                if let (Decision::Append { position, .. }, Some(check), Some(base)) = (&decision, &checked, &base) {
+                    let allowed = order_local_candidate(pipeline, *position, check, reads, base);
+                    if let Err(error) = allowed {
+                        pipeline.discard_unpublished_from(*position);
+                        return Err(error);
+                    }
+                }
+                Ok(decision)
+            },
         ).await?;
         writer.took(stream, grant, &decision)?;
-        plan(decision, writer_epoch, stream).map(|planned| planned.holding(admission))
+        let mut planned = plan(decision, writer_epoch, stream)?.holding(admission);
+        if let Planned::Append(write) = &mut planned
+            && let Some(ticket) = request.turn().and_then(|turn| turn.attempt.as_ref())
+        {
+            write.admit_before = Some(ticket.lapse());
+            write.entry.record = Record::Shard(ShardRecord::Reservation {
+                sequence: ticket.sequence(), event: ReservationEvent::Ended,
+            });
+        }
+        Ok(planned)
     }
 
     /// Decides `requests` in order on the speculative head, each from the reads its caller prefetched at a snapshot

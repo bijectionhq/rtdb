@@ -17056,6 +17056,14 @@ class ShellTests(unittest.TestCase):
     def test_hosted_reservation_evidence_comes_from_the_deciding_conflict(self):
         shell = "reservation-order"
         for law, original, replacement in (
+            ("the local order compares the candidate before taking the grant and discards a deferred candidate",
+             "pipeline.discard_unpublished_from(*position);", ""),
+            ("the local grant ends in the same frame and bounds its append",
+             "write.admit_before = Some(ticket.lapse());", ""),
+            ("a deferred hosted submission orders again after progress or the blocking lapse",
+             "result = applied.local_changed() => result?,", ""),
+            ("withdrawing a published tail ends its speculative generation",
+             "self.next_generation();\n        self.discard_unpublished_from(position)", "self.discard_unpublished_from(position)"),
             ("a local conflict receipt follows the durable redemption append after a first-grant lookup",
              "self.writes().append_group(writer, records).await?;", "let _ = records;"),
             ("a local conflict receipt follows the durable redemption append after a first-grant lookup",

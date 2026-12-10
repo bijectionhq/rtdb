@@ -163,6 +163,15 @@ impl super::WriterCore {
         Ok(grant)
     }
 
+    pub(super) fn check_local_turn(&self, request: &rtdb_tx::transact::GuardedWrite, now: Timestamp) -> Result<Option<Check>> {
+        let (Some(turn), Some((principal, _))) = (request.turn(), request.adapter_submit()) else { return Ok(None); };
+        let head = self.head();
+        let basis = head.cut().basis;
+        let mut book = head.meta.shard_placement().reservation_book(now)?;
+        let own = book.admit(basis.database_id(), *principal, turn.attempt.as_ref(), now).map_err(rtdb_tx::transact::reservation_refused)?;
+        Ok(Some(book.check(own, &turn.yields_to)))
+    }
+
     pub(super) fn reservation_now(&self) -> Timestamp {
         let lower = self.db_log.seat().and_then(|seat| seat.witnessed.latest()).map_or(Timestamp::MIN, |witness| Timestamp(witness.lo));
         Timestamp(self.options.wall.now().as_micros()).max(lower)
