@@ -105,7 +105,8 @@ A decision uses the same visibility rule through `DecisionVisibility`, which ret
 The typed submission judge applies this to the rows and change images read by guards and to the predecessor of a bounded add.
 SQL mutation resolution and reads recorded in a read-write transaction's OCC claim use decision visibility.
 The ordered writer applies the same authority when it checks an OCC claim, so a change that introduces an unreadable version cannot produce a usable write decision.
-Ordinary guarded requests with restricted visibility require a shard and peer decision port that carries their authority.
+A shard writer decides an ordinary guarded request under its authenticated caller's visibility, and a cross-shard coordinator reads every other shard at the version below its own under that same visibility; the shard port carries none, so a remote shard cannot widen it.
+The cell's peer forwarding of a restricted request stays refused, as it cannot carry the authority.
 A restricted decision examines stored winners before content or join filters can affect its answer.
 Restricted SQL table reads use the partition resolver, which applies visibility while resolving winning versions.
 A label-coverage restriction also filters governed winners whose nonempty binary label is outside its read set.

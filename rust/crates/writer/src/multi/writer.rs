@@ -1261,6 +1261,24 @@ impl Writer {
     }
 }
 
+/// An ordinary or admitted transaction on a database of shards: the authenticated caller's visibility travels in
+/// `request` to the shard writer, whose decision, and a cross-shard coordinator's reads of every other shard, refuse a row
+/// it hides (SHARD-v2 §4). An erase by unit is acknowledged only once its ledger entry is written and its family-resolution
+/// due is armed from it (SHARD-v2 R5c), as the unsharded path does before it answers.
+async fn shard_ordinary(database: &mut WriterCore, request: ShardRequest, reply: Reply<Receipt>) {
+    if !request.transact().uses_erasure() {
+        return database.shard_dispatch(request, ShardReply::Receipt(reply));
+    }
+    let (receipt, answer) = oneshot::channel();
+    database.shard_dispatch(request, ShardReply::Receipt(receipt));
+    let answered = answer.await.unwrap_or_else(|_| Err(pipeline_closed()));
+    let result = match answered {
+        Ok(receipt) if receipt.erasure.is_some() => database.ledger_sharded_erase(receipt).await,
+        other => other,
+    };
+    drop(reply.send(result));
+}
+
 /// Routes a queued write of a database of more than one shard to the queues of its shard writers, each running as its
 /// own task and answering for itself (SHARD-v1 §3): a scoped write is refused, a serving write is checked against its
 /// grant at home's writer epoch, and a typed submit runs under its epoch with the seal it asked for.
@@ -1270,23 +1288,8 @@ async fn shard_write(database: &mut WriterCore, seal_jobs: &mpsc::UnboundedSende
             let _ = reply.send(Err(Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED,
                 "A database of shards runs no scoped transaction in stage 1")));
         }
-        Origin::Admitted { visibility, reply } if !visibility.is_unrestricted() && request.reads_for_decision() => {
-            drop(reply.send(Err(Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED,
-                "The shard decision port does not yet accept restricted decision visibility"))));
-        }
-        Origin::Local(reply) | Origin::Admitted { reply, .. } if request.uses_erasure() => {
-            // An erase by unit is acknowledged only once its ledger entry is written and its family-resolution due is
-            // armed from it (SHARD-v2 R5c), as the unsharded path does before it answers.
-            let (receipt, answer) = oneshot::channel();
-            database.shard_dispatch(ShardRequest::Plain(request), ShardReply::Receipt(receipt));
-            let answered = answer.await.unwrap_or_else(|_| Err(pipeline_closed()));
-            let result = match answered {
-                Ok(receipt) if receipt.erasure.is_some() => database.ledger_sharded_erase(receipt).await,
-                other => other,
-            };
-            drop(reply.send(result));
-        }
-        Origin::Local(reply) | Origin::Admitted { reply, .. } => database.shard_dispatch(ShardRequest::Plain(request), ShardReply::Receipt(reply)),
+        Origin::Local(reply) => shard_ordinary(database, ShardRequest::Plain(request), reply).await,
+        Origin::Admitted { visibility, reply } => shard_ordinary(database, ShardRequest::admitted(request, visibility), reply).await,
         Origin::Serving { epoch, expiry, reply } => {
             match database.shard_granted(epoch, expiry, granted_kind(&request, false)).await {
                 Ok(()) => database.shard_dispatch(ShardRequest::Granted { transact: request, expiry }, ShardReply::Receipt(reply)),

@@ -1158,3 +1158,137 @@ async fn only_home_appends_a_family_resolution() {
     let refused = writers[1].resolve_family(&rtdb_tx::request::FamilyResolution { erase }).await;
     assert!(refused.expect_err("a shard other than home").is(&Kind::Unsupported(UnsupportedKind::Unsupported)));
 }
+
+/// SHARD-v2 §4: a restricted commit decides under its authenticated caller's visibility on every shard. The `orders` rows
+/// carry their label in `label`; the caller reads only `open` rows.
+mod restricted {
+    use std::collections::BTreeSet;
+
+    use rtdb_fold_persisted::meta::Visibility;
+    use rtdb_tx::transact::{Cell, Declaration, Guard, Version as RowVersion};
+    use rtdb_value::{error::{ForbiddenKind, Kind}, labels::{DecisionVisibility, LabelScope, ReaderScope}, value::Value};
+
+    use super::*;
+
+    fn caller() -> DecisionVisibility {
+        ReaderScope::scoped(LabelScope { read: BTreeSet::from([b"open".to_vec()]), write: BTreeSet::new() }).for_decision()
+    }
+
+    fn is_unreadable(reply: &Result<Receipt>) -> bool {
+        reply.as_ref().is_err_and(|error| error.is(&Kind::Forbidden(ForbiddenKind::ProtectedRowUnreadable)))
+    }
+
+    /// The `n`th `orders` id whose place `shard` owns.
+    fn nth_on(writer: &ShardWriter, shard: ShardId, n: usize) -> i64 {
+        let head = writer.head();
+        let class = PlacementClass::PlaceBy { column: "_id".into() };
+        (0..).filter(|id| head.meta.shard_placement().owner(head.snapshot().lineage_keys().place_of(&class, &EntityId::Integer(*id))).shard == shard)
+            .nth(n).unwrap()
+    }
+
+    fn anchor_of(writer: &ShardWriter, id: i64) -> Place {
+        let head = writer.head();
+        head.snapshot().lineage_keys().place_of(&PlacementClass::PlaceBy { column: "_id".into() }, &EntityId::Integer(id))
+    }
+
+    /// `ids` put into `orders` under `label`, anchored at `anchor`.
+    fn labelled(key: &[u8], anchor: Place, ids: &[i64], label: &[u8]) -> GuardedWrite {
+        let mut write = put(key, anchor, ids);
+        let RowEffect::Put { rows, .. } = &mut write.then.rows[0] else { panic!("a put") };
+        for row in rows {
+            row.cells.insert("label".into(), Cell::Value(Value::Binary(label.to_vec())));
+        }
+        write
+    }
+
+    fn reads(id: i64, expect: RowVersion) -> Guard { Guard::Version { table: orders(), id: EntityId::Integer(id), valid_at: None, expect } }
+
+    /// Every writer's `orders` governed by `label`, and a hidden row (`secret`) and a readable one (`open`) on each shard.
+    async fn seeded(shards: u32) -> (Database, Vec<ShardWriter>, Vec<(i64, i64)>) {
+        let (database, mut writers) = placed(shards, plain, Arc::new(NoClaims)).await;
+        let declare = GuardedWrite {
+            then: vec![CatalogEffect::Declare { table: orders(), change: Declaration::Visibility(Visibility { column: "label".into() }) }].into(),
+            ..delete(b"governed", Place::Home)
+        };
+        writers[0].transact(&[declare]).await.remove(0).unwrap();
+        for writer in &mut writers[1..] {
+            writer.catch_up().await.unwrap();
+        }
+        let mut rows = Vec::new();
+        for shard in 0..shards {
+            let on = ShardId(shard);
+            let index = usize::try_from(shard).unwrap();
+            let (secret, open) = (nth_on(&writers[index], on, 0), nth_on(&writers[index], on, 1));
+            let anchor = anchor_of(&writers[index], secret);
+            writers[index].transact(&[labelled(format!("secret-{shard}").as_bytes(), anchor, &[secret], b"secret")]).await.remove(0).unwrap();
+            writers[index].transact(&[labelled(format!("open-{shard}").as_bytes(), anchor, &[open], b"open")]).await.remove(0).unwrap();
+            rows.push((secret, open));
+        }
+        for writer in &mut writers {
+            writer.catch_up().await.unwrap();
+        }
+        (database, writers, rows)
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_restricted_commit_on_shard_two_that_reads_a_hidden_row_is_refused_and_an_open_one_commits() {
+        let (_database, mut writers, rows) = seeded(3).await;
+        let (secret, open) = rows[2];
+        let anchor = anchor_of(&writers[2], secret);
+        let fresh = nth_on(&writers[2], ShardId(2), 2);
+
+        let hidden = GuardedWrite { guards: vec![reads(secret, RowVersion::Present)], ..put(b"hidden", anchor, &[fresh]) };
+        let refused = writers[2].run(&[ShardRequest::admitted(hidden.clone(), caller())]).await.remove(0);
+        assert!(is_unreadable(&refused), "{refused:?}");
+        assert!(!written(&writers[2], fresh).await, "a refused decision wrote nothing");
+
+        let allowed = GuardedWrite { guards: vec![reads(open, RowVersion::Present)], ..put(b"allowed", anchor, &[fresh]) };
+        let committed = writers[2].run(&[ShardRequest::admitted(allowed, caller())]).await.remove(0);
+        assert!(committed.is_ok(), "{committed:?}");
+        assert!(written(&writers[2], fresh).await);
+
+        let unrestricted = GuardedWrite { key: [hidden.key.clone(), b"-all".to_vec()].concat(), ..hidden };
+        let answered = writers[2].run(&[ShardRequest::admitted(unrestricted, DecisionVisibility::unrestricted())]).await.remove(0);
+        assert!(answered.is_ok(), "an unrestricted caller reads the row: {answered:?}");
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_cross_shard_restricted_commit_that_reads_a_hidden_row_is_refused_everywhere() {
+        let (database, mut writers, rows) = seeded(2).await;
+        let before = cross_frames(&database).len();
+        let ids = [nth_on(&writers[1], ShardId::HOME, 2), nth_on(&writers[1], ShardId(1), 2)];
+        let anchor = anchor_of(&writers[1], ids[1]);
+        // The hidden row lies on home, a participant the coordinator reads at v - 1.
+        let hidden = GuardedWrite { guards: vec![reads(rows[0].0, RowVersion::Present)], ..put(b"across-hidden", anchor, &ids) };
+
+        let refused = writers[1].run(&[ShardRequest::admitted(hidden, caller())]).await.remove(0);
+        assert!(is_unreadable(&refused), "{refused:?}");
+        let v = cross_frames(&database).into_iter().skip(before).find_map(|(_, _, record)| match record {
+            ShardRecord::Xact { v, .. } => Some(v),
+            _ => None,
+        }).expect("the transaction was opened");
+        assert_eq!(database.home.xact_end(Version(v)).await.unwrap(), XactEnd::Refuse);
+        let (xacts, copies, voids) = streams_of(&database, v);
+        assert_eq!((xacts, copies, voids), (vec![1], vec![0], Vec::new()), "the coordinator's Refuse, copied by home");
+        for writer in &mut writers {
+            writer.catch_up().await.unwrap();
+        }
+        assert!(!written(&writers[0], ids[0]).await && !written(&writers[1], ids[1]).await, "no shard wrote its row");
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_cross_shard_restricted_commit_that_reads_only_open_rows_commits() {
+        let (database, mut writers, rows) = seeded(2).await;
+        let ids = [nth_on(&writers[1], ShardId::HOME, 2), nth_on(&writers[1], ShardId(1), 2)];
+        let anchor = anchor_of(&writers[1], ids[1]);
+        let allowed = GuardedWrite { guards: vec![reads(rows[0].1, RowVersion::Present)], ..put(b"across-open", anchor, &ids) };
+
+        let committed = writers[1].run(&[ShardRequest::admitted(allowed, caller())]).await.remove(0);
+        assert!(committed.is_ok(), "{committed:?}");
+        assert!(cross_frames(&database).iter().any(|(_, _, record)| matches!(record, ShardRecord::Xact { outcome: XactOutcome::Commit, .. })));
+        for writer in &mut writers {
+            writer.catch_up().await.unwrap();
+        }
+        assert!(written(&writers[0], ids[0]).await && written(&writers[1], ids[1]).await);
+    }
+}

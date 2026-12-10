@@ -67,6 +67,9 @@ def check_shell(root, manifest):
     return failures
 
 
+VISIBLE_DISPATCH = "at N > 1 a scoped write is refused and every other write reaches its shard writer carrying the admitted caller's visibility (SHARD-v2 §4)"
+
+
 # SHARD-v2 model laws (V5', V6', V7', V9', V10) bound to the checkers that carry them in the testkit model
 # (`rust/crates/writer/src/multi/shard/model`): each row is (law, source text, mutants); every mutant must fail the law.
 MODEL_LAWS = (
@@ -2731,6 +2734,32 @@ class ShellTests(unittest.TestCase):
             "write-kinds", law, original,
             ("        if request.window.before.is_some() {\n            return Err(Anomaly::from_code(crate::multi::shard::errors::SHARD_CROSS_SHARD, \"timed\"));\n        }\n" + original,))
 
+    def test_a_restricted_decision_reads_under_the_callers_visibility_on_every_shard(self):
+        shell = "write-kinds"
+        admitted = "an admitted request is an ordinary one unless its visibility restricts, and a restricted one carries it to its decision (SHARD-v2 §4)"
+        ready = "a request ready to decide carries its restricted visibility"
+        for law, original, replacement in (
+            (admitted, "if visibility.is_unrestricted() { Self::Plain(transact) } else { Self::Restricted { transact, visibility } }",
+             "Self::Plain(transact)"),
+            (admitted, "Self::Restricted { visibility, .. } => Some(visibility),", "Self::Restricted { .. } => None,"),
+            (ready, "let visibility = request.visibility();", "let visibility = None;"),
+            ("a shard writer's batch decision reads under the caller's visibility (SHARD-v2 §4)",
+             "WriteContext::new(FEATURES, claims, None).with_visibility(ready.visibility),",
+             "WriteContext::new(FEATURES, claims, None),"),
+            ("a cross-shard coordinator's decision, which reads every other shard at v - 1, reads under the caller's visibility (SHARD-v2 §4)",
+             "WriteContext::new(FEATURES, claims, None).with_visibility(ready.visibility),",
+             "WriteContext::new(FEATURES, claims, None),"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
+    def test_the_shard_port_carries_no_visibility(self):
+        law = "the shard port carries no visibility: a caller's visibility never crosses a machine on a shard call, so a remote shard cannot widen it (SHARD-v2 §4)"
+        self.check_forbidden_replacements(
+            "write-kinds", law, "pub struct RemotePeers {",
+            ("pub struct RemotePeers {\n    visibility: rtdb_value::labels::DecisionVisibility,",))
+        self.check_forbidden_replacements(
+            "write-kinds", law, "message Call {", ("message Call {\n  bytes visibility = 9;",))
+
     def test_every_write_kind_runs_on_its_shard_writer_at_n_above_one(self):
         # RTDB.Multi.WriteKinds laws and Controls.
         shell = "write-kinds"
@@ -2774,13 +2803,15 @@ class ShellTests(unittest.TestCase):
             ("a request doing anything but row work is routed to home, any other to its anchor's owner",
              "if home_only(transact) { ShardId::HOME } else { self.home.route(transact.anchor).shard }",
              "self.home.route(transact.anchor).shard"),
-            ("at N > 1 a scoped write or a restricted decision without a shard authority port is refused and other writes reach their shard writer",
-             "Origin::Scoped(_, reply) => {", "Origin::Scoped(_, reply) if false => {"),
-            ("at N > 1 a scoped write or a restricted decision without a shard authority port is refused and other writes reach their shard writer",
-             "if !visibility.is_unrestricted() && request.reads_for_decision() => {",
-             "if false => {"),
-            ("at N > 1 a scoped write or a restricted decision without a shard authority port is refused and other writes reach their shard writer",
-             "Origin::Local(reply) | Origin::Admitted { reply, .. } => database.shard_dispatch(ShardRequest::Plain(request), ShardReply::Receipt(reply)),",
+            (VISIBLE_DISPATCH, "Origin::Scoped(_, reply) => {", "Origin::Scoped(_, reply) if false => {"),
+            (VISIBLE_DISPATCH,
+             "Origin::Admitted { visibility, reply } => shard_ordinary(database, ShardRequest::admitted(request, visibility), reply).await,",
+             "Origin::Admitted { reply, .. } => shard_ordinary(database, ShardRequest::Plain(request), reply).await,"),
+            (VISIBLE_DISPATCH,
+             "Origin::Admitted { visibility, reply } => shard_ordinary(database, ShardRequest::admitted(request, visibility), reply).await,",
+             "Origin::Admitted { visibility, reply } if !visibility.is_unrestricted() => drop(reply),\n        Origin::Admitted { reply, .. } => shard_ordinary(database, ShardRequest::Plain(request), reply).await,"),
+            (VISIBLE_DISPATCH,
+             "Origin::Local(reply) => shard_ordinary(database, ShardRequest::Plain(request), reply).await,",
              "Origin::Local(reply) => drop(reply),"),
             ("a serving grant names home's writer epoch, is admitted by the register, and is refused once the witnessed upper bound reaches its expiry",
              "if self.keeper_time().await?.upper() >= expiry {", "if self.keeper_time().await?.lower() >= expiry {"),
