@@ -77,6 +77,16 @@
     },
     {
       "paths": [
+        "rust/crates/tx/src/typed/derive/sql.rs"
+      ],
+      "require": {
+        "SQL epochs use the signed locality for deadline deltas, term identities and checkpoint publication": "let \\(place, rest\\) = split_ordered_place\\(key\\)\\.ok_or_else\\(corrupt\\)\\?;[\\s\\S]*?let labels = partitions\\.entry\\(place\\)\\.or_default\\(\\);",
+        "SQL publishes epochs under the same place that keys the term counts": "key_terms\\(&mut delta\\.corpus, snapshot, &target\\.key, &place\\);[\\s\\S]*?meta\\.install_text_epochs\\(target\\.key\\.clone\\(\\), place, next\\);",
+        "a named SQL erase clears the epochs under the erased put's canonical locality": "let place = sql::put_place\\(table, class, cells\\)\\?;\\s*meta\\.clear_text_place_epochs\\(table, &place\\);"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/fold-persisted/src/read.rs"
       ],
       "require": {

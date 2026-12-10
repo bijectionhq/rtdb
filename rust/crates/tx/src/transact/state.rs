@@ -226,9 +226,7 @@ impl TransactState {
             }
             let Some(table) = effect.written_table() else { continue };
             let typed = rtdb_typed::model::typed_table(&table.schema, &table.table);
-            let sql = tx.metadata.defines().iter().find(|(name, _)| name == table).map(|(_, def)| def)
-                .or_else(|| self.head.meta.table(table))
-                .filter(|definition| !definition.dropped);
+            let sql = self.index_definition(tx, table);
             let sql_indexes = || sql.into_iter().flat_map(BranchTable::maintained_sql_indexes);
             if !typed && !sql_indexes().any(|declaration| rtdb_fold_persisted::index::sql::maintained_kind(&declaration.kind)) {
                 continue;
@@ -242,19 +240,14 @@ impl TransactState {
                     .and_then(|id| row_iid(&id, Some(cells))),
                 Effect::Delete { id, .. } | Effect::Erase { id, .. } => row_iid(id, None),
                 Effect::EraseIid { iid, .. } | Effect::DeletePlaced { iid, .. } => Some(*iid),
-                // An erase by unit stages no event: the erase ledger masks the entries of the versions it names.
+                // Exact erases of placed SQL versions need their before-images to discard the affected text checkpoints.
+                Effect::EraseVersions { iid, .. } if !class.is_home()
+                    && sql_indexes().any(|declaration| declaration.kind == rtdb_fold_persisted::index::sql::SEARCH_KIND) => Some(*iid),
                 Effect::EraseVersions { .. } | Effect::Place { .. } | Effect::CountGroup { .. } | Effect::CensusIndex { .. }
                 | Effect::FamilyErase { .. } => None,
             };
             if let Some(iid) = iid {
                 keys.insert(ReadKey::Point { table: table.clone(), iid });
-                if snapshot.contains_table(table) && snapshot.placement(table).is_home()
-                    && sql.is_some_and(|definition| crate::typed::derive::sql::needs_epoch_rows(
-                        &self.head.meta, definition, table, tx.receipt.system_time.0,
-                    ).unwrap_or(true))
-                {
-                    keys.insert(whole_table(table));
-                }
                 typed_rows |= typed;
                 sql_vector_rows |= sql_indexes().any(|declaration| declaration.kind == rtdb_format::vector_index_spec::VECTOR_KIND);
             }
@@ -279,14 +272,66 @@ impl TransactState {
         let TransactionRecord::Tx(tx) = record;
         let mut admission = read_admission(INDEX_READ_BYTES)?;
         let mut reads = prefetch(&self.head, buffers, &keys, self.head.cut(), &mut admission).await?;
+        let mut bootstrap = self.sql_epoch_bootstrap_reads(tx, &keys, &reads)?;
         if keys.contains(&whole_table(&crate::typed::cells::definitions())) {
-            let bootstrap = self.epoch_bootstrap_reads(tx, &reads)?;
-            if !bootstrap.is_empty() {
-                reads.merge(prefetch(&self.head, buffers, &bootstrap, self.head.cut(), &mut admission).await?)?;
-            }
+            bootstrap.extend(self.epoch_bootstrap_reads(tx, &reads)?);
+        }
+        if !bootstrap.is_empty() {
+            reads.merge(prefetch(&self.head, buffers, &bootstrap, self.head.cut(), &mut admission).await?)?;
         }
         self.with_index_reads(reads);
         Ok(())
+    }
+
+    fn index_definition<'a>(&'a self, tx: &'a ResolvedTransact, table: &TableRef) -> Option<&'a BranchTable> {
+        tx.metadata.defines().iter().find(|(name, _)| name == table).map(|(_, definition)| definition)
+            .or_else(|| self.head.meta.table(table))
+            .filter(|definition| !definition.dropped)
+    }
+
+    fn sql_epoch_bootstrap_reads(
+        &self, tx: &ResolvedTransact, keys: &BTreeSet<ReadKey>, reads: &ReadSet,
+    ) -> Result<BTreeSet<ReadKey>> {
+        use rtdb_fold_persisted::index::sql::{SEARCH_KIND, put_place};
+        use rtdb_format::event::StoredOperation;
+
+        let snapshot = self.head.snapshot();
+        let time = tx.receipt.system_time.0;
+        let needs = |table: &TableRef, definition: &BranchTable, place: &[u8]| {
+            crate::typed::derive::sql::needs_epoch_rows(&self.head.meta, definition, table, place, time)
+        };
+        let text = |table: &TableRef| self.index_definition(tx, table).filter(|definition| {
+            snapshot.contains_table(table) && definition.maintained_sql_indexes().any(|declaration| declaration.kind == SEARCH_KIND)
+        });
+        let mut bootstrap = BTreeSet::new();
+        for key in keys {
+            let ReadKey::Point { table, iid } = key else { continue; };
+            let Some(definition) = text(table) else { continue; };
+            let class = snapshot.placement(table);
+            if class.is_home() {
+                if needs(table, definition, b"")? { bootstrap.insert(whole_table(table)); }
+                continue;
+            }
+            for event in reads.point(table, *iid)? {
+                let StoredOperation::Put(cells) = &event.operation else { continue; };
+                let place = put_place(table, class, cells)?;
+                if needs(table, definition, &place)? {
+                    bootstrap.insert(whole_table(table));
+                    break;
+                }
+            }
+        }
+        for effect in &tx.effects {
+            let Effect::Put { table, cells, .. } = effect else { continue; };
+            let Some(definition) = text(table) else { continue; };
+            let class = snapshot.placement(table);
+            if !class.is_home() && !bootstrap.contains(&whole_table(table))
+                && needs(table, definition, &put_place(table, class, cells)?)?
+            {
+                bootstrap.insert(whole_table(table));
+            }
+        }
+        Ok(bootstrap)
     }
 
     fn epoch_bootstrap_reads(&self, tx: &ResolvedTransact, reads: &ReadSet) -> Result<BTreeSet<ReadKey>> {

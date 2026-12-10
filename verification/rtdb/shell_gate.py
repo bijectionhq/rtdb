@@ -7342,6 +7342,20 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_sql_epoch_publication_and_erasure_use_the_signed_place(self):
+        for law, original, mutants in (
+            ("SQL epochs use the signed locality for deadline deltas, term identities and checkpoint publication",
+             "let labels = partitions.entry(place).or_default();",
+             ("let labels = partitions.entry(Vec::new()).or_default();",)),
+            ("SQL publishes epochs under the same place that keys the term counts",
+             "meta.install_text_epochs(target.key.clone(), place, next);",
+             ("meta.install_text_epochs(target.key.clone(), Vec::new(), next);",)),
+            ("a named SQL erase clears the epochs under the erased put's canonical locality",
+             "let place = sql::put_place(table, class, cells)?;",
+             ("let place = Vec::new();",)),
+        ):
+            self.check_rejected_replacements("text-statistics-epoch", law, original, mutants)
+
     def test_a_placed_sql_scan_reads_every_owner_under_one_pinned_capture(self):
         shell = "sql-pinned-capture"
         v = "SHARD-v2 ix-cut"

@@ -9,25 +9,26 @@ use rtdb_fold_persisted::{
     meta::BranchTable,
     snapshot::Snapshot,
 };
-use rtdb_format::event::StoredEvent;
+use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_typed::{
     derive::IndexTarget,
     index::{projection::{Kind, TEXT_DOCUMENT, VersionId}, router::CommittedRouter, section::{IndexDelta, SectionKey, Sign, SignedEntry, ValidSlice}},
-    text::epochs::{PartitionDelta, PlaceEpochs, TextLabel},
+    text::epochs::{PlaceEpochs, TextLabel},
 };
-use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::{Iid, TableRef}, index_key::split_ordered_place, labels::Visibility};
+use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::{Iid, PlacementClass, TableRef}, index_key::split_ordered_place, labels::Visibility};
 
-use super::{RowHistories, key_terms, labelled_corpus_deltas, statistics_label};
+use super::{LabelDeltas, RowHistories, key_terms, labelled_corpus_deltas, statistics_label};
+use crate::transact::Effect;
 
 const HOME: &[u8] = b"";
 
 pub(crate) fn needs_epoch_rows(
-    meta: &DbHead, definition: &BranchTable, table: &TableRef, time: i64,
+    meta: &DbHead, definition: &BranchTable, table: &TableRef, place: &[u8], time: i64,
 ) -> Result<bool> {
     let visibility = Visibility::builtin(table).or(definition.visibility.as_ref()).map(|label| label.column.as_str());
     for declaration in definition.maintained_sql_indexes().filter(|declaration| declaration.kind == sql::SEARCH_KIND) {
         for target in sql::targets(declaration, definition.generation)? {
-            if meta.current_text_checkpoint(&target.key, HOME, visibility)
+            if meta.current_text_checkpoint(&target.key, place, visibility)
                 .is_none_or(|checkpoint| !checkpoint.due_partitions(time).is_empty())
             {
                 return Ok(true);
@@ -69,51 +70,59 @@ pub(super) fn derive_write<'a>(
         let before = iids.into_iter().map(|iid| histories.history(table, iid)).collect::<Result<Vec<_>>>()?;
         let table_delta = sql::write_entries(&targets, &events, &before, class)?;
         let mut text = targets.iter().filter(|target| matches!(target.projection.kind, Kind::Text { .. })).peekable();
-        if text.peek().is_some() && class.is_home() {
-            let visibility = meta.visibility(table).cloned();
-            let labels = before.iter().flatten().chain(&events)
-                .filter_map(|event| statistics_label(event, visibility.as_ref(), snapshot)).collect();
-            let mut rows = None;
-            let time = write.tx_key().system_time.0;
-            let floor = Version(meta.raised_floor().map_or(0, |floor| floor.position));
-            let visibility_column = visibility.as_ref().map(|label| label.column.as_str());
-            for target in text {
-                let previous = meta.current_text_checkpoint(&target.key, HOME, visibility_column).cloned();
+        if text.peek().is_none() {
+            delta.extend(table_delta);
+            continue;
+        }
+        let visibility = meta.visibility(table).cloned();
+        let labels = before.iter().flatten().chain(&events)
+            .filter_map(|event| statistics_label(event, visibility.as_ref(), snapshot)).collect();
+        let mut rows = None;
+        let time = write.tx_key().system_time.0;
+        let floor = Version(meta.raised_floor().map_or(0, |floor| floor.position));
+        let visibility_column = visibility.as_ref().map(|label| label.column.as_str());
+        for target in text {
+            let mut places = sql_partitions(at, time, &table_delta[&target.key], &labels)?;
+            if class.is_home() { places.entry(HOME.to_vec()).or_default(); }
+            let mut work = Vec::new();
+            for (place, mut changes) in places {
+                let previous = meta.current_text_checkpoint(&target.key, &place, visibility_column).cloned();
                 let due = previous.as_ref().map_or_else(BTreeSet::new, |checkpoint| checkpoint.due_partitions(time));
-                let mut changes = sql_partitions(at, time, &table_delta[&target.key], &labels)?;
-                for delta in changes.values_mut() { key_terms(&mut delta.corpus, snapshot, &target.key, HOME); }
-                let mut rebuilt = BTreeMap::new();
-                if previous.is_none() || !due.is_empty() {
-                    if rows.is_none() {
-                        rows = Some(rows_after_write(table, snapshot, histories, &events)?);
-                    }
-                    for history in rows.as_ref().expect("loaded the owner corpus").values() {
-                        let entries = sql::current_text_entries(target, class, history, at, time)?;
-                        let labels = history.iter().filter_map(|event| statistics_label(event, visibility.as_ref(), snapshot)).collect();
-                        for (label, delta) in sql_partitions(at, time, &entries, &labels)? {
-                            if previous.is_none() || due.contains(&label) {
-                                rebuilt.entry(label).or_insert_with(PartitionDelta::default).accumulate(delta);
-                            }
-                        }
-                    }
-                    for delta in rebuilt.values_mut() { key_terms(&mut delta.corpus, snapshot, &target.key, HOME); }
+                for delta in changes.values_mut() { key_terms(&mut delta.corpus, snapshot, &target.key, &place); }
+                work.push((place, changes, previous, due));
+            }
+            let mut rebuilt = LabelDeltas::new();
+            if work.iter().any(|(_, _, previous, due)| previous.is_none() || !due.is_empty()) {
+                if rows.is_none() { rows = Some(rows_after_write(table, snapshot, histories, &events)?); }
+                let due_places = work.iter().filter(|(_, _, previous, due)| previous.is_none() || !due.is_empty())
+                    .map(|(place, ..)| place.as_slice()).collect();
+                rebuilt = rebuild_partitions(
+                    target, class, rows.as_ref().expect("loaded the owner corpus").values(),
+                    snapshot, visibility.as_ref(), at, time, &due_places,
+                )?;
+            }
+            for (place, mut changes, previous, due) in work {
+                let mut partitions = rebuilt.remove(&place).unwrap_or_default();
+                if previous.is_some() {
+                    partitions.retain(|label, _| due.contains(label));
                 }
+                for delta in partitions.values_mut() { key_terms(&mut delta.corpus, snapshot, &target.key, &place); }
                 let next = if let Some(previous) = previous {
                     for label in due {
                         changes.remove(&label);
-                        rebuilt.entry(label).or_default();
+                        partitions.entry(label).or_default();
                     }
                     let mut next = previous.apply(Version(at), time, changes, floor)?;
-                    next.replace_partitions(Version(at), floor, rebuilt)?;
+                    next.replace_partitions(Version(at), floor, partitions)?;
                     next
                 } else {
-                    let next = PlaceEpochs::from_partitions(Version(at), visibility_column, rebuilt)?;
-                    match meta.text_epochs(&target.key, HOME).filter(|epochs| epochs.matches_visibility(visibility_column)) {
+                    let next = PlaceEpochs::from_partitions(Version(at), visibility_column, partitions)?;
+                    match meta.text_epochs(&target.key, &place).filter(|epochs| epochs.matches_visibility(visibility_column)) {
                         Some(previous) => previous.with_restored_successor(next),
                         None => next,
                     }
                 };
-                meta.install_text_epochs(target.key.clone(), HOME.to_vec(), next);
+                meta.install_text_epochs(target.key.clone(), place, next);
             }
         }
         delta.extend(table_delta);
@@ -136,24 +145,135 @@ fn rows_after_write(
     Ok(rows)
 }
 
+fn rebuild_partitions<'a>(
+    target: &IndexTarget<'_>, class: &PlacementClass, rows: impl IntoIterator<Item = &'a Vec<StoredEvent>>,
+    snapshot: &Snapshot, visibility: Option<&Visibility>, at: u64, time: i64, due_places: &BTreeSet<&[u8]>,
+) -> Result<LabelDeltas> {
+    let mut rebuilt = LabelDeltas::new();
+    for history in rows {
+        let entries = sql::current_text_entries(target, class, history, at, time)?;
+        let labels = history.iter().filter_map(|event| statistics_label(event, visibility, snapshot)).collect();
+        for (place, partitions) in sql_partitions(at, time, &entries, &labels)? {
+            if !due_places.contains(place.as_slice()) { continue; }
+            let held = rebuilt.entry(place).or_default();
+            for (label, delta) in partitions {
+                held.entry(label).or_default().accumulate(delta);
+            }
+        }
+    }
+    Ok(rebuilt)
+}
+
+/// Discards the epoch history of erased SQL rows using the same place as their signed entries.
+pub(super) fn clear_erased_epochs(
+    table: &TableRef, effect: &Effect, snapshot: &Snapshot, histories: &dyn RowHistories, meta: &mut DbHead,
+) -> Result<()> {
+    let class = snapshot.placement(table);
+    if class.is_home() {
+        meta.clear_text_epochs(table);
+        return Ok(());
+    }
+    if !meta.table(table).is_some_and(|definition| {
+        definition.maintained_sql_indexes().any(|declaration| declaration.kind == sql::SEARCH_KIND)
+    }) {
+        return Ok(());
+    }
+    let (id, iid, erased) = match effect {
+        Effect::Erase { id, .. } => (id, None, None),
+        Effect::EraseIid { id, iid, .. } => (id, Some(*iid), None),
+        Effect::EraseVersions { id, iid, versions, .. } => (id, Some(*iid), Some(versions)),
+        _ => return Ok(()),
+    };
+    if class.column() == Some("_id") {
+        let place = rtdb_fold_persisted::live::sql_place_key(table, class, id, None)?;
+        meta.clear_text_place_epochs(table, &place);
+    } else if let Some(iid) = iid {
+        for event in histories.history(table, iid)? {
+            if erased.is_some_and(|versions| !versions.iter().any(|version| {
+                version.time == event.system_from && version.ordinal == event.header().ordinal()
+            })) {
+                continue;
+            }
+            if let StoredOperation::Put(cells) = &event.operation {
+                let place = sql::put_place(table, class, cells)?;
+                meta.clear_text_place_epochs(table, &place);
+            }
+        }
+    }
+    Ok(())
+}
+
 fn sql_partitions(
     at: u64, time: i64, entries: &[SignedEntry], labels: &BTreeMap<VersionId, TextLabel>,
-) -> Result<BTreeMap<TextLabel, PartitionDelta>> {
+) -> Result<LabelDeltas> {
     let corrupt = || Anomaly::from_code(rtdb_typed::errors::CORRUPT_SECTION, "Invalid SQL text statistics entry");
-    let mut partitions = labelled_corpus_deltas(at, time, entries, labels)?.remove(HOME).unwrap_or_default();
+    let mut partitions = labelled_corpus_deltas(at, time, entries, labels)?;
     for entry in entries {
         let (key, slice) = ValidSlice::split(&entry.key).ok_or_else(corrupt)?;
         let (place, rest) = split_ordered_place(key).ok_or_else(corrupt)?;
         if rest.first() != Some(&TEXT_DOCUMENT) { continue; }
-        if !place.is_empty() { return Err(corrupt()); }
         let sign = match entry.sign { Sign::Plus => 1, Sign::Minus => -1 };
         let label = labels.get(&entry.version).ok_or_else(corrupt)?;
+        let labels = partitions.entry(place).or_default();
         for boundary in [slice.from, slice.to].into_iter().filter(|at| time < *at && *at < i64::MAX) {
-            *partitions.entry(*label).or_default().expiries.entry(boundary).or_default() += sign;
+            *labels.entry(*label).or_default().expiries.entry(boundary).or_default() += sign;
         }
     }
-    for delta in partitions.values_mut() {
+    for delta in partitions.values_mut().flat_map(BTreeMap::values_mut) {
         delta.expiries.retain(|_, count| *count != 0);
     }
     Ok(partitions)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtdb_format::derived::IndexDeclaration;
+    use rtdb_value::{
+        id::EntityId,
+        ordered::StructFields,
+        position::TxId,
+        time::{EventPosition, Interval},
+        timestamp::Timestamp,
+        value::Value,
+    };
+
+    #[test]
+    fn placed_sql_text_deltas_keep_corpora_and_deadlines_under_the_signed_locality() {
+        let table = TableRef::new("public", "docs");
+        let class = PlacementClass::PlaceBy { column: "region".into() };
+        let declaration = IndexDeclaration {
+            table, name: "by_body".into(), kind: sql::SEARCH_KIND, columns: vec!["body".into()],
+            partition_columns: vec![], generation: 1,
+            spec: b"\x01\x01\x06simple".to_vec(),
+        };
+        let targets = sql::targets(&declaration, 0).unwrap();
+        let put = |id, region: &str, body: &str, valid_time| StoredEvent {
+            position: Some(EventPosition { transaction: TxId(1), ordinal: u64::from(id) }),
+            origin: None, entity_key: None, iid: Iid([id; 16]), system_from: Timestamp(10),
+            commit_position: 0, valid_time, recency: None,
+            operation: StoredOperation::Put(StructFields::from([
+                ("_id".into(), Value::I64(i64::from(id))),
+                ("region".into(), Value::Utf8(region.into())),
+                ("body".into(), Value::Utf8(body.into())),
+            ])),
+        };
+        let events = [
+            put(1, "east", "fox fox", Interval::from_micros(0, 20).unwrap()),
+            put(2, "west", "dog", Interval::from_micros(15, 30).unwrap()),
+            put(3, "east", "fox", Interval::ALL),
+        ];
+        let labels = events.iter().map(|event| (super::super::version_of(event), None)).collect();
+        let delta = sql::write_entries(&targets, &events, &[], &class).unwrap();
+        let partitions = sql_partitions(1, 10, &delta[&targets[0].key], &labels).unwrap();
+        let east = &partitions[&EntityId::String("east".into()).handle_bytes()][&None];
+        let west = &partitions[&EntityId::String("west".into()).handle_bytes()][&None];
+        assert_eq!(east.corpus.documents, 2);
+        assert_eq!(east.corpus.length, 3);
+        assert_eq!(east.corpus.frequencies[b"fox".as_slice()], 2);
+        assert_eq!(east.expiries, BTreeMap::from([(20, 1)]));
+        assert_eq!(west.corpus.documents, 0);
+        assert_eq!(west.expiries, BTreeMap::from([(15, 1), (30, 1)]));
+        assert!(!partitions.contains_key(HOME));
+    }
 }

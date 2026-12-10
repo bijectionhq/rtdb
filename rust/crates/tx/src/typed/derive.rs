@@ -326,7 +326,7 @@ pub(crate) fn republish_erased_corpora(
             meta.clear_text_place_epochs(table, &place);
             places.insert((table, place));
         } else if let Some(table) = effect.written_table() {
-            meta.clear_text_epochs(table);
+            sql::clear_erased_epochs(table, effect, base.snapshot(), histories, meta)?;
         }
     }
     if places.is_empty() { return Ok(()); }
