@@ -13,7 +13,8 @@ use crate::{
     visibility::visibility_at,
 };
 use rtdb_format::{event::{StoredEvent, StoredOperation}, log_record::shard::ShardId};
-use rtdb_tx::typed::{cells, derive::{RoutedDerivation, TypedDerivation, version_of}};
+use rtdb_tx::typed::{cells, derive::{RoutedDerivation, TypedDerivation}};
+use rtdb_fold_persisted::index::derive::version_of;
 use rtdb_typed::{
     index::{projection::VersionId, router::CommittedRouter, section::{ScanDirection, SectionKey}},
     model::{Defined, TableName, held_table},

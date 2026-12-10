@@ -13,7 +13,7 @@
 
 use std::collections::BTreeMap;
 
-use rtdb_typed::derive::{Asserted, Image, IndexTarget, ProjectableImage, index_targets, maintained_keys, projection, router_target, section_keys, signed, whole_slices};
+use rtdb_typed::derive::{Asserted, Image, IndexTarget, index_targets, maintained_keys, projection, router_target, section_keys, signed, whole_slices};
 use rtdb_typed::text::{epochs::{CorpusDelta, PartitionDelta, PlaceEpochs, TextLabel}, signed_corpus_delta};
 use {
     rtdb_fold_core::erasure::{LineageErasures, Slot},
@@ -22,7 +22,11 @@ use {
 use std::sync::Arc;
 
 use {
-    rtdb_fold_persisted::{head::HeadState, index::{Maintained, Projections, SectionDerivation}, live::StagedWrite, snapshot::Snapshot},
+    rtdb_fold_persisted::{head::HeadState, index::{
+        Maintained, Projections, SectionDerivation,
+        derive::{derive_event, derive_events, derive_file, version_of},
+        sql::SqlDerivation,
+    }, live::StagedWrite, snapshot::Snapshot},
     rtdb_typed::index::section::IndexDelta,
 };
 use rtdb_unit_store::cache::BufferPool;
@@ -69,20 +73,6 @@ impl RowHistories for rtdb_fold_persisted::persisted::ReadSet {
     fn catalog_rows(&self, table: &TableRef) -> Result<Vec<Vec<StoredEvent>>> {
         Ok(self.range(table, &[], &[])?.iter().map(|(_, events)| events.clone()).collect())
     }
-}
-
-pub fn version_of(event: &StoredEvent) -> VersionId {
-    VersionId { iid: event.iid.0, system_from: event.system_from.0, ordinal: event.header().ordinal() }
-}
-
-fn span(valid: &Interval) -> (i64, i64) { (valid.lower().0, valid.upper().0) }
-
-fn derive_event<I: ProjectableImage>(
-    held: &mut Vec<Asserted<I>>, event: &StoredEvent, put: Option<I>, stamp: Option<(u64, i64)>,
-    indexes: &[IndexTarget<'_>], delta: &mut IndexDelta,
-) {
-    let span = if matches!(event.operation, StoredOperation::Erase) { (i64::MIN, i64::MAX) } else { span(&event.valid_time) };
-    rtdb_typed::derive::derive_event(held, span, put, stamp, indexes, delta);
 }
 
 /// The image of a stored put of `defined`'s table.
@@ -509,42 +499,6 @@ fn retained_image(defined: &Defined, generation: u64, event: &StoredEvent) -> Re
     }
 }
 
-/// Derives the signed effects of one file's events, using retained history to resolve their before-images.
-/// Preceding events in other files establish the versions those effects retract.
-fn derive_file<'a, I: ProjectableImage>(
-    target: &IndexTarget<'_>,
-    file: &[StoredEvent],
-    histories: &'a BTreeMap<Iid, Vec<StoredEvent>>,
-    image: impl Fn(&'a StoredEvent) -> Result<Option<I>>,
-) -> Result<Section> {
-    let held: std::collections::BTreeSet<_> = file.iter().map(version_of).collect();
-    let mut derived = derive_events(
-        std::slice::from_ref(target), histories.values().flatten(), |event| held.contains(&version_of(event)), image,
-    )?;
-    Ok(Section::new(derived.remove(&target.key).unwrap_or_default()))
-}
-
-/// Applies retained events in commit order, emitting only the events selected for the destination section.
-fn derive_events<'a, I: ProjectableImage>(
-    indexes: &[IndexTarget<'_>],
-    events: impl IntoIterator<Item = &'a StoredEvent>,
-    emit: impl Fn(&StoredEvent) -> bool,
-    image: impl Fn(&'a StoredEvent) -> Result<Option<I>>,
-) -> Result<IndexDelta> {
-    let mut delta: IndexDelta = indexes.iter().map(|target| (target.key.clone(), Vec::new())).collect();
-    if indexes.is_empty() { return Ok(delta); }
-    let mut events: Vec<_> = events.into_iter().collect();
-    events.sort_by_key(|event| (event.system_from, event.header().ordinal()));
-    let mut rows: BTreeMap<Iid, Vec<Asserted<I>>> = BTreeMap::new();
-    for event in events {
-        let at = event.position.map_or(0, |position| u64::try_from(position.transaction.0).unwrap_or(0));
-        let stamp = emit(event).then_some((at, event.system_from.0));
-        let held = rows.entry(event.iid).or_default();
-        derive_event(held, event, image(event)?, stamp, indexes, &mut delta);
-    }
-    Ok(delta)
-}
-
 /// The typed store's [`SectionDerivation`] over the tables `definitions` defines at the read: what derives a file's
 /// section of one of their indexes again where its stored one is missing or damaged, or where a staged
 /// generation has none yet.
@@ -584,7 +538,7 @@ impl SectionDerivation for RoutedDerivation {
 /// Re-derives a file from the projection that owns the section key at the supplied cut.
 struct DatabaseDerivation {
     typed: RoutedDerivation,
-    sql: sql::SqlDerivation,
+    sql: SqlDerivation,
 }
 
 impl SectionDerivation for DatabaseDerivation {
@@ -644,7 +598,7 @@ impl TypedProjections {
         }
         // The SQL declarations resolve here beside the typed definitions, at the same cut: one resolution path.
         let declarations = rtdb_fold_persisted::index::declarations_at(&head.meta, time);
-        let sql = sql::SqlDerivation::at(&head.meta, head.snapshot(), time, &declarations)?;
+        let sql = SqlDerivation::at(&head.meta, head.snapshot(), time, &declarations)?;
         keys.extend(sql.keys().cloned());
         let typed = RoutedDerivation { base: TypedDerivation { definitions }, routers };
         Ok(Maintained { keys, derivation: Box::new(DatabaseDerivation { typed, sql }), declarations })

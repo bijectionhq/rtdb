@@ -11,6 +11,9 @@
 //! index's generation and whose section is missing or damaged has it derived again ([`SectionDerivation`]) from the
 //! file's rows and the versions they retract, and the answer is the same; there is no decline.
 
+pub mod derive;
+pub mod sql;
+
 use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_blob::error::Error as StorageError;

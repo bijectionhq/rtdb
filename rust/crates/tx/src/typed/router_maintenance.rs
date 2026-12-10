@@ -10,7 +10,7 @@ use rtdb_typed::index::{generation::{Coverage, RouterGenerationState, RouterScop
 use rtdb_fold_persisted::{
     HeadState,
     catalog::Admission,
-    index::{Repair, covered, repaired_sections_at},
+    index::{Repair, covered, derive::version_of, repaired_sections_at},
     persisted::{ReadKey, prefetch},
 };
 use rtdb_format::event::StoredOperation;
@@ -20,7 +20,7 @@ use rtdb_value::{coord::{Cut, TimedCut}, error::Result, id::Iid, value::Value as
 use sha2::{Digest, Sha256};
 
 use {
-    super::{cells, derive::{RowHistories, TypedDerivation, registry_definitions, version_of}, routers::{RouterCalibrationCommit, RouterChange, RouterCommit, RouterSample, RouterTraining, committed_routers, router_generations_table, router_models_table}},
+    super::{cells, derive::{RowHistories, TypedDerivation, registry_definitions}, routers::{RouterCalibrationCommit, RouterChange, RouterCommit, RouterSample, RouterTraining, committed_routers, router_generations_table, router_models_table}},
     rtdb_typed::{index::router::{invalid_record as invalid_router_record, CommittedRouter, MAX_CALIBRATION_SAMPLE, RouterCalibration}, derive::{section_keys, sliced_entry_key}, filter::ValidSelect, model::{ColumnType, Defined, IndexKind, TableName, Value}, query::VectorCandidates},
 };
 use {rtdb_value::unit_digest::UnitDigest, crate::transact::db_writer::whole_table};
