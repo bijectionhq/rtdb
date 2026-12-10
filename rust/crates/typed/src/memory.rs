@@ -384,10 +384,10 @@ impl MemoryDatabase {
             Err(refusal @ Refusal::AssertFailed { .. }) => SubmitOrder::Conflict {
                 refusal, previous: {
                     self.reservations.finish(turn);
-                    AfterConflict {
-                        database: self.id, principal, incarnation: self.state.incarnation,
-                        footprint: self.reservation_footprint(request, visibility.read_scope()),
-                    }
+                    AfterConflict::new(
+                        self.id, principal, self.state.incarnation,
+                        self.reservation_footprint(request, visibility.read_scope()),
+                    )
                 },
             },
             Err(refusal) => {
