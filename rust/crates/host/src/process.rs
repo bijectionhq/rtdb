@@ -523,7 +523,9 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
         settings.heads.attach_footprint_inventory(rtdb_cell::head_access::FootprintInventory::new(opener.clone()));
         settings.heads.attach_fork_filter_reader(rtdb_cell::head_access::ForkFilterReader::new(pool.clone(), opener.clone()));
         let databases = rtdb_cell::databases::writer_databases(opener, collection, jobs, &pool, Arc::clone(&membership));
-        let seated = shard_front.as_ref().map(|_| rtdb_cell::shard_node::SeatedFollowers::new(pool.clone(), own_log, databases.opener().clone()));
+        let seated = shard_front.as_ref().map(|_| rtdb_cell::shard_node::SeatedFollowers::new(
+            pool.clone(), own_log, databases.opener().clone(), settings.registers.control_records().seat_routes(), settings.heads.access().seat_view(),
+        ));
         settings.heads.attach_sealed_changes_reader(rtdb_cell::head_access::SealedChangesReader::new(
             pool.clone(), databases.opener().clone(),
         ));
@@ -551,7 +553,10 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
         driver.spawn(async move { roots.follow(rotations, cancellation).await; Ok(()) });
     }
     {
-        let routes = settings.heads.route_view_follower();
+        let mut routes = settings.heads.route_view_follower();
+        if seated.is_some() {
+            routes = routes.for_seated_node(pool.clone(), rtdb_store::register::NodeId::new(settings.identity.node().to_string()));
+        }
         let clock = Arc::clone(effects.monotonic());
         let cancellation = cancellation.clone();
         driver.spawn(async move { routes.run(clock, cancellation).await; Ok(()) });

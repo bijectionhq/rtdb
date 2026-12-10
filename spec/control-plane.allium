@@ -719,6 +719,17 @@ rule CompactSeatIntentAfterFence {
         hint.durable = false
 }
 
+rule DiscoverRemoteSeatsOnRestart {
+    -- The node's shared route view folds private journal pages for its pool before waking discovery waiters.
+    -- Reconciliation reads the current level on start and on a wake, then follows home for each candidate database.
+    -- The home head's applied placement also wakes reconciliation when intent was observed first.
+    when: SeatHintAccepted(hint, placement_node, placement_epoch, owns_hinted_places)
+    requires: placement_node == hint.node and placement_epoch == hint.seat_epoch and owns_hinted_places
+
+    ensures:
+        placement_node == hint.node
+}
+
 enum RoutePoolState {
     open
     closed

@@ -21,7 +21,8 @@ use crate::seal_history::{HistoryError, HistoryStart, SealHistory};
 
 mod row_deadlines;
 mod route_view;
-pub use route_view::RouteViewFollower;
+pub use route_view::{RouteViewFollower, SeatView};
+pub(crate) use route_view::SeatSnapshot;
 use route_view::RouteView;
 mod footprint;
 mod logical_census;
@@ -228,8 +229,11 @@ impl HeadAccess {
             records: self.registers.control_records(),
             cell: self.cell.clone(),
             view: Arc::clone(&self.route_view),
+            seated_node: None,
         }
     }
+
+    pub fn seat_view(&self) -> SeatView { self.route_view.seats.clone() }
 
     /// Replay from durable storage once. A caught-up read parks on the node's shared route view.
     pub async fn route_changes(

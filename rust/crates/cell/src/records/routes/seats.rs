@@ -23,6 +23,12 @@ pub struct SeatHint {
 impl SeatHint {
     pub fn covers(&self, place: Place) -> bool { self.places.iter().any(|range| range.holds(place)) }
 
+    /// Confirms the recorded seat and that it still owns some of the hinted range.
+    pub(crate) fn matches_placement(&self, placement: &ShardPlacement) -> bool {
+        placement.epoch(self.shard) == Some(self.seat_epoch) && placement.is_seated(self.shard, self.node.as_str())
+            && placement.ranges_of(self.shard).iter().any(|current| self.places.iter().any(|hinted| overlaps(current, hinted)))
+    }
+
     fn validate(&self) -> Result<()> {
         if self.shard == ShardId::HOME || self.node.as_str().is_empty() || self.places.is_empty()
             || self.places.iter().any(|range| match range {
@@ -33,6 +39,14 @@ impl SeatHint {
             return Err(Anomaly::from_code(crate::errors::SHARD_TOPOLOGY, "A remote seat hint names a node, a non-home shard and nonempty prefix ranges"));
         }
         Ok(())
+    }
+}
+
+fn overlaps(left: &PlacedRange, right: &PlacedRange) -> bool {
+    match (left, right) {
+        (PlacedRange::Prefixes { start, end }, PlacedRange::Prefixes { start: other, end: other_end }) =>
+            end.is_none_or(|end| *other < end) && other_end.is_none_or(|end| *start < end),
+        _ => false,
     }
 }
 
@@ -166,6 +180,10 @@ mod tests {
             places: vec![PlaceRange::Prefixes { start: 10u32.to_be_bytes(), end: Some(20u32.to_be_bytes()) }],
             shard: newer.shard, seat: Some(newer.node.to_string()), epoch: newer.seat_epoch,
         }, 1).unwrap();
+        assert!(!orphan.matches_placement(&placement));
+        assert!(newer.matches_placement(&placement));
+        let unrelated = SeatHint { places: vec![PlacedRange::Prefixes { start: 20, end: None }], ..newer.clone() };
+        assert!(!unrelated.matches_placement(&placement));
         routes.compact_seat_hint(&pool, &orphan, &placement).await.unwrap();
         assert_eq!(routes.seat_hints_in_pool(&pool).await.unwrap(), [newer]);
     }

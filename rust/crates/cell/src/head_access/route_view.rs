@@ -4,18 +4,51 @@ use std::{collections::BTreeMap, sync::{Arc, Mutex}, time::Duration};
 
 use futures::{StreamExt, stream};
 use rtdb_effects::{Monotonic, Tick};
-use rtdb_store::register::{Cell, Pool};
+use rtdb_store::register::{Cell, Db, NodeId, Pool};
 use rtdb_value::error::{Anomaly, Result};
 use tokio::sync::{Notify, Semaphore, watch};
 use tokio_util::sync::CancellationToken;
 
-use crate::records::{ControlRecords, RouteChanges, RoutePosition};
+use crate::records::{ControlRecords, RouteChanges, RoutePosition, SeatHint};
 
 const PAGE_LIMIT: usize = 1024;
 const MAX_WAITERS: usize = 256;
 const POOL_READS: usize = 32;
 const REFRESH_INTERVAL: Duration = Duration::from_millis(200);
+const SEAT_REFRESH_INTERVAL: Duration = Duration::from_secs(2);
 type Page = Option<(RoutePosition, RouteChanges)>;
+type PoolSeats = BTreeMap<Db, Vec<SeatHint>>;
+pub(crate) type SeatSnapshot = Arc<BTreeMap<Pool, PoolSeats>>;
+
+/// Private portion of the node's route monitor, shared by seat discovery and routing.
+#[derive(Clone)]
+pub struct SeatView {
+    state: Arc<watch::Sender<SeatSnapshot>>,
+}
+
+impl Default for SeatView {
+    fn default() -> Self { Self { state: Arc::new(watch::channel(Arc::default()).0) } }
+}
+
+impl SeatView {
+    pub(crate) fn subscribe(&self) -> watch::Receiver<SeatSnapshot> { self.state.subscribe() }
+
+    fn install(&self, pool: Pool, hints: Vec<SeatHint>) {
+        let mut seats = PoolSeats::new();
+        for hint in hints {
+            seats.entry(hint.database).or_default().push(hint);
+        }
+        for hints in seats.values_mut() {
+            hints.sort_unstable_by_key(|hint| (hint.shard, hint.seat_epoch));
+            hints.dedup();
+        }
+        self.state.send_if_modified(|current| {
+            if current.get(&pool) == Some(&seats) { return false; }
+            Arc::make_mut(current).insert(pool, seats);
+            true
+        });
+    }
+}
 
 struct PoolInterest {
     positions: BTreeMap<RoutePosition, usize>,
@@ -27,11 +60,12 @@ pub(super) struct RouteView {
     interest: Mutex<BTreeMap<Pool, PoolInterest>>,
     wake: Notify,
     slots: Semaphore,
+    pub(super) seats: SeatView,
 }
 
 impl Default for RouteView {
     fn default() -> Self {
-        Self { interest: Mutex::default(), wake: Notify::new(), slots: Semaphore::new(MAX_WAITERS) }
+        Self { interest: Mutex::default(), wake: Notify::new(), slots: Semaphore::new(MAX_WAITERS), seats: SeatView::default() }
     }
 }
 
@@ -122,10 +156,40 @@ pub struct RouteViewFollower {
     pub(super) records: ControlRecords,
     pub(super) cell: Cell,
     pub(super) view: Arc<RouteView>,
+    pub(super) seated_node: Option<(Pool, NodeId)>,
 }
 
 impl RouteViewFollower {
+    /// Also follow the private reasons this node may need a shard writer in its own pool.
+    pub fn for_seated_node(mut self, pool: Pool, node: NodeId) -> Self {
+        self.seated_node = Some((pool, node));
+        self
+    }
+
     pub async fn run(self, clock: Arc<dyn Monotonic>, cancelled: CancellationToken) {
+        tokio::join!(self.follow_routes(clock.as_ref(), &cancelled), self.follow_seats(clock.as_ref(), &cancelled));
+    }
+
+    async fn follow_seats(&self, clock: &dyn Monotonic, cancelled: &CancellationToken) {
+        let Some((pool, node)) = &self.seated_node else { return; };
+        let routes = self.records.seat_routes();
+        loop {
+            let hints = tokio::select! {
+                _ = cancelled.cancelled() => return,
+                hints = routes.seat_hints_for_node(node, std::slice::from_ref(pool)) => hints,
+            };
+            match hints {
+                Ok(hints) => self.view.seats.install(pool.clone(), hints.into_iter().map(|(_, hint)| hint).collect()),
+                Err(error) => tracing::warn!(%pool, code = %error.code.name, "Could not refresh the shard seat view"),
+            }
+            tokio::select! {
+                _ = cancelled.cancelled() => return,
+                _ = clock.sleep(SEAT_REFRESH_INTERVAL) => {}
+            }
+        }
+    }
+
+    async fn follow_routes(&self, clock: &dyn Monotonic, cancelled: &CancellationToken) {
         loop {
             let reads = self.view.reads();
             if reads.is_empty() {
@@ -136,8 +200,7 @@ impl RouteViewFollower {
                 continue;
             }
 
-            let clock = clock.as_ref();
-            let follower = &self;
+            let follower = self;
             let mut refreshing = stream::iter(reads).map(|read| async move {
                 let changes = tokio::select! {
                     _ = clock.sleep(REFRESH_INTERVAL) => return,
@@ -168,6 +231,24 @@ mod tests {
     use rtdb_effects::system::SystemEffects;
 
     use super::*;
+
+    #[test]
+    fn a_seat_view_wakes_on_new_hints_and_replays_its_current_level_to_late_subscribers() {
+        let view = SeatView::default();
+        let mut waiter = view.subscribe();
+        let pool = Pool::new("one");
+        let hint = SeatHint {
+            database: Db(uuid::Uuid::from_u128(1)), shard: rtdb_format::log_record::shard::ShardId(1),
+            places: vec![rtdb_fold_persisted::history::PlacedRange::Prefixes { start: 10, end: None }],
+            node: NodeId::new("node-a"), seat_epoch: 2,
+        };
+        view.install(pool.clone(), vec![hint.clone()]);
+        assert!(waiter.has_changed().unwrap());
+        assert_eq!(waiter.borrow_and_update()[&pool][&hint.database], [hint.clone()]);
+        assert_eq!(view.subscribe().borrow()[&pool][&hint.database], [hint.clone()]);
+        view.install(pool, vec![hint]);
+        assert!(!waiter.has_changed().unwrap());
+    }
 
     #[tokio::test]
     async fn held_routes_park_and_share_a_page_only_from_their_pool() {

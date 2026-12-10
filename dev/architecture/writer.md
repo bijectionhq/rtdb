@@ -51,6 +51,8 @@ RTDB has no Store-writer fence; the writer reacts to `log`'s segment `Fenced` re
 Staged rows preserve IID multiset order until flushed by byte or age threshold into L0 tries.
 Assigned commit times are strictly monotonic, at least `witnessed_hi`, and never before any issued census `as_of` read fence.
 Under SHARD-v1, shard writers run behind a routing pipeline gated by home's global-record gate and current `(shard, epoch)`, handing back to aligned stream 0 on park.
+The control plane's private journal recovers a node's candidate home databases after restart.
+The seated reconciler reads each home's placement under its seat epoch to decide which writers to start and stop.
 
 ## Shard row deadlines and expiry (SHARD-v2 R11, R12)
 

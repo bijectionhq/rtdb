@@ -176,6 +176,10 @@ The home placement under the shard seat fence stays authoritative.
 Only placement evidence at a newer epoch authorizes tagged compaction of an old hint.
 The trusted edge can read this register class, and pool nodes can write it in their own pool.
 The private journal has its own keys and retention, so public route positions and snapshots carry no node identities.
+The supervised route reader folds these pages into the same node route view and wakes the seat reconciler when it changes.
+`SeatedFollowers` reads the current level on startup and on a wake, then follows home's placement for each candidate database.
+It arms the home head's applied watch before reading placement, so a placement that follows its hint wakes the pass even when the hints are unchanged.
+The reconciler starts and stops from home's placement alone and retries unavailable heads and witness settlement on its existing interval.
 
 ## Suspension, row deadlines, pool feed, and shards
 
