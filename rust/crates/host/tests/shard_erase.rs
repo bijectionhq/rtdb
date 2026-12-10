@@ -484,3 +484,77 @@ async fn an_erase_after_a_merge_waits_for_the_retired_owner_database_it_does_not
     assert_eq!(progress.covered(DATABASE, position).await.unwrap().get(&retired), Some(&end.0),
         "the later erase covers the retired log through its terminal position");
 }
+
+/// SHARD-v2 R56 K7, K8 (unrun; guessed fixtures: the placed table of the tests above split over two shards and switched to
+/// the scoped erase, an empty staged part at home, the host's own receipt and retry): a sharded Publish whose terminal part
+/// erases by unit is answered only once the erase's ledger entry is written and the masking mark passed it, so the answer
+/// already hides the erased unit from a later write, and its retry is answered the same way, with no second entry. The
+/// fixture cannot read the mark itself (its registers are the opener's), so the mark is witnessed by what it gates: the
+/// committed entry the answer returned over and the erased refusal of a write under the unit right after.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_publish_carrying_a_scoped_erase_is_answered_only_after_the_masking_mark_passes_it() {
+    use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
+    use rtdb_writer::publication::PublicationAdmission;
+
+    let clock = Arc::new(AtomicI64::new(100));
+    let cell = PlacedCell::new({
+        let clock = Arc::clone(&clock);
+        Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
+    });
+    cell.create(DATABASE).await;
+    let writer = cell.writer(DATABASE, 1).await;
+    writer.start_shards_with(std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    writer.split_shard(ShardId::HOME, ShardId(1), vec![PlaceRange::Prefixes {
+        start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]),
+    }]).await.unwrap();
+    writer.switch_scope(rtdb_format::log_record::shard::ScopeStage::Scoped).await.unwrap();
+    let bind = writer.adapter_writer().await.unwrap();
+    let database_id = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes();
+    let submit = |retry: u8, ops| adapter::Submit { database_id, retry_key: vec![retry; 16], guards: vec![], ops, alternative: None, within: None };
+    for (retry, time, ops) in [
+        (1, 105, vec![define_placed()]),
+        (2, 110, vec![put(b"first", b"placed", UNIT)]),
+    ] {
+        clock.store(time, Ordering::SeqCst);
+        writer.adapter_submit(bind.epoch, [4; 32], submit(retry, ops), adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted())
+            .await.unwrap();
+        writer.flush().await.unwrap();
+    }
+
+    let admission = PublicationAdmission { writer: bind, grant: None };
+    let id = PublicationId {
+        database: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())),
+        principal: [4; 32],
+        key: vec![9; 16],
+    };
+    let empty = Part::new(Vec::new(), Vec::new(), None).unwrap();
+    let staged = writer.stage_publication_part(admission, id.clone(), PartKey { cell: PartCell::HOME, name: vec![1] }, None, empty).await.unwrap();
+    let tail = Part::new(Vec::new(), vec![erase(UNIT)], None).unwrap();
+    clock.store(120, Ordering::SeqCst);
+    let publish = || writer.publish_publication(
+        admission, id.clone(), staged.manifest, Some(tail.clone()), None, DecisionVisibility::unrestricted(), adapter::SubmitSeal::ReceiptOnly,
+    );
+    let (receipt, _) = publish().await.expect("the Publish and its erase commit");
+    assert!(matches!(receipt.adapter, Some(adapter::Evidence::Applied { .. })), "{receipt:?}");
+    assert!(receipt.erasure.is_some(), "the answer carries the erasure it waited for: {receipt:?}");
+
+    let units = cell.storage().units();
+    let listed = rtdb_fold_persisted::ledger::erase_ledger::listed(units, "test", DATABASE).await.unwrap();
+    assert_eq!(listed.len(), 1, "the answer is given over one written ledger entry: {listed:?}");
+    let entry = fixtures::suspension::erase_ledger_entry(&cell, "test", DATABASE, listed[0]).await;
+    assert_eq!(entry.shards().len(), 1, "the entry names the placed shard's database: {entry:?}");
+
+    let (late, _) = writer.adapter_submit(
+        bind.epoch, [4; 32], submit(3, vec![put(b"late", b"placed", UNIT)]), adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(),
+    ).await.unwrap();
+    assert!(matches!(
+        late.adapter,
+        Some(adapter::Evidence::Refused(adapter::Refusal::Erased { unit, .. })
+            | adapter::Evidence::Unrecorded(adapter::Refusal::Erased { unit, .. })) if unit == UNIT
+    ), "the masking mark had passed the erase when it was acknowledged: {late:?}");
+
+    let (retried, _) = publish().await.expect("a retry of the Publish is answered");
+    assert_eq!(retried.basis, receipt.basis, "the retry answers the first receipt");
+    assert!(retried.erasure.is_some());
+    assert_eq!(rtdb_fold_persisted::ledger::erase_ledger::listed(units, "test", DATABASE).await.unwrap(), listed, "no second entry");
+}
