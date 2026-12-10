@@ -616,11 +616,18 @@ pub(crate) fn route_request(request: &proto::RouteRequest) -> Result<(), Status>
 }
 
 pub(crate) fn route_changes(request: &proto::RouteChangesRequest) -> Result<(), Status> {
+    route_pool(request.pool.as_deref())?;
     require_limit(request.limit <= 1024, proto::refusal::LimitKind::PageSize, 1024, "invalid route changes page size")
 }
 
 pub(crate) fn route_snapshot(request: &proto::RouteSnapshotRequest) -> Result<(), Status> {
+    route_pool(request.pool.as_deref())?;
     require_limit(request.limit <= 1024, proto::refusal::LimitKind::PageSize, 1024, "invalid route snapshot page size")?;
     require(request.continuation.as_ref().is_none_or(|bytes| !bytes.is_empty() && bytes.len() <= 1024),
         "invalid route snapshot continuation")
+}
+
+fn route_pool(pool: Option<&str>) -> Result<(), Status> {
+    let pool = pool.ok_or_else(invalid)?;
+    rtdb_cell::peer::data_pool(pool).map(|_| ()).map_err(|_| invalid())
 }

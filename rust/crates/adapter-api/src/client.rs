@@ -242,11 +242,11 @@ where
         database_route, cell_paths::ROUTE, cell::RouteRequest, cell::RouteReply
     );
     unary!(
-        /// The cell's route changes after an exclusive cursor, under Read on the cell.
+        /// One pool's route changes after an exclusive pool-local cursor, under Read on the cell.
         route_changes, cell_paths::ROUTE_CHANGES, cell::RouteChangesRequest, cell::RouteChangesReply
     );
     unary!(
-        /// One page of the cell's route register, under Read on the cell.
+        /// One page of routes in the selected pool, under Read on the cell.
         route_snapshot, cell_paths::ROUTE_SNAPSHOT, cell::RouteSnapshotRequest, cell::RouteSnapshotReply
     );
     unary!(

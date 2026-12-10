@@ -175,6 +175,7 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
             crate::records::ControlFamily::TerminalSealEvidence
             | crate::records::ControlFamily::RouteJournal
             | crate::records::ControlFamily::RouteJournalBounds
+            | crate::records::ControlFamily::RoutePoolReference
             | crate::records::ControlFamily::RoutePoolClosure
             | crate::records::ControlFamily::GenesisDatabase
             | crate::records::ControlFamily::QuarantineEvidence

@@ -853,7 +853,7 @@ pub async fn pool_envelope(
     Ok(proto::PoolEnvelopeReply { outcome: Some(outcome) })
 }
 
-/// The cell's route changes after an exclusive cursor (`rtdb.cell.v1` `RouteChanges`, wave 46 R14).
+/// One pool's route changes after an exclusive pool-local cursor (`rtdb.cell.v1` `RouteChanges`, wave 46 R14).
 pub async fn route_changes(
     backend: &BoundHeads, request: proto::RouteChangesRequest,
 ) -> Result<proto::RouteChangesReply, Status> {
@@ -866,7 +866,7 @@ pub async fn route_changes(
     Ok(proto::RouteChangesReply { outcome: Some(outcome) })
 }
 
-/// One page of the cell's route register (`rtdb.cell.v1` `RouteSnapshot`, wave 46 R14).
+/// One page of routes in the selected pool (`rtdb.cell.v1` `RouteSnapshot`, wave 46 R14).
 pub async fn route_snapshot(
     backend: &BoundHeads, request: proto::RouteSnapshotRequest,
 ) -> Result<proto::RouteSnapshotReply, Status> {

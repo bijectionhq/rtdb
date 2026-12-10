@@ -521,63 +521,82 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_the_route_journal_never_skips_or_reapplies_a_route_change(self):
+        for law, original, mutants in (
+            ("a route change settles the journals tip before confirming its step",
+             "let observed = self.settled_route_tip(cell, pool).await?;\n        let Some(slot)",
+             ("let observed = None;\n        let Some(slot)",)),
+            ("a route change settles the journals tip before confirming its step",
+             "if slot.value.intent.as_ref() != Some(intent) {", ("if false {",)),
+            ("a route change is journalled at the position after the settled tip",
+             "let position = next_position(observed.as_ref())?;",
+             ("let position = next_position(None)?;", "let position = next_position(observed.as_ref())?.next();")),
+            ("the position successor advances exactly once", "let next = tip.next();", ("let next = tip;", "let next = tip.next().next();")),
+            ("an append compares against the permanent tip tag",
+             "let tag = observed.map(|bounds| &bounds.tag);", ("let tag = None;",)),
+            ("a snapshot advances to the accepted tip only after publication",
+             "read(&self.route_entry_key(cell, pool, entry.position)?).await?.is_some() {",
+             ("read(&self.route_entry_key(cell, pool, entry.position)?).await?.is_none() {",)),
+            ("publication follows settlement",
+             "self.settle_route_entry(cell, entry).await?;", ("let _ = self.settle_route_entry(cell, entry).await;",)),
+            ("the floor is committed before trimming from it",
+             "self.trim_route_journal(cell, pool, floor).await?;", ("self.trim_route_journal(cell, pool, entry.position).await?;",)),
+            ("a pending tip is emitted only at the next feed position",
+             "&& bounds.entry.position == expected", ("&& bounds.entry.position >= expected",)),
+            ("a settle applies an entry only over the exact state it names",
+             ".is_some_and(|intent| intent.nonce == projection.intent)", (".is_some()",)),
+            ("a claim applies over a vacancy no other vacancy matches",
+             "let intent = RouteIntent { nonce: Uuid::new_v4(), pool, write };",
+             ("let intent = RouteIntent { nonce: Uuid::nil(), pool, write };",)),
+            ("the journal deletes only entries below a floor it raised first",
+             "if Self::route_entry_position(&key)? >= floor {", ("if Self::route_entry_position(&key)? > floor {", "if false {")),
+            ("a cursor below the floor is refused with the floor",
+             "if after.next() < floor {\n            return Ok(RouteChanges::Expired { floor });\n        }\n        let tip",
+             ("if after < floor {\n            return Ok(RouteChanges::Expired { floor });\n        }\n        let tip",)),
+            ("the feed delivers consecutive positions and no other",
+             "Some(entry) if entry.position == expected => {", ("Some(entry) => {",)),
+            ("a snapshot's first page reports a settled journal position",
+             "None => (self.snapshot_route_tip(cell, pool).await?, None),",
+             ("None => (self.route_tip(cell, pool).await?, None),",)),
+        ):
+            self.check_rejected_replacements("route-journal", law, original, mutants)
+
+    def test_retirement_and_destination_admission_share_a_pool_cas(self):
+        for law, original, mutants in (
+            ("an empty scan authorizes retirement only against that pools observed tip",
+             "if self.route_pool_has_entries(cell, pool).await? {", ("if false {",)),
+            ("an empty scan authorizes retirement only against that pools observed tip",
+             "if self.append_route_entry(cell, pool, observed.as_ref(), &entry).await? {",
+             ("if self.append_route_entry(cell, pool, None, &entry).await? {",)),
+            ("destination admission selects the destination partition",
+             "Ok(()) => (to.clone(), RouteWrite::Admit),", ("Ok(()) => (source.route.pool.clone(), RouteWrite::Admit),",)),
+            ("destination admission refuses a closure seen after settlement",
+             "match self.require_open_route_pool(cell, pool).await {", ("match Ok(()) {",)),
+        ):
+            self.check_rejected_replacements("route-journal", law, original, mutants)
+
+    def test_route_journal_intents_cannot_be_forged_by_a_node(self):
         self.check_rejected_replacements(
-            "route-journal", "a route change settles the journal's tip before it decides its step",
-            "let (tip, observed) = self.settled_route_tip(cell).await?;\n            let slot",
-            ("let (tip, observed) = (self.route_tip(cell).await?, None);\n            let slot",),
+            "route-journal", "pending name intents and immutable journal entries are control-written",
+            'Self::Route => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::CasThenDelete, OWNER, "route", 4),',
+            ('Self::Route => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CasThenDelete, "route", 4),',),
         )
-        self.check_rejected_replacements(
-            "route-journal", "a route change is journalled at the position after the settled tip",
-            "position: tip.next(),\n                event: RouteEvent::Route",
-            ("position: tip,\n                event: RouteEvent::Route",
-             "position: tip.next().next(),\n                event: RouteEvent::Route"),
-        )
-        self.check_rejected_replacements(
-            "route-journal", "an append compares against the permanent tip tag",
-            "let tag = observed.map(|bounds| &bounds.tag);", ("let tag = None;",),
-        )
-        self.check_rejected_replacements(
-            "route-journal", "a snapshot advances to the accepted tip only after publication",
-            "read(&self.route_entry_key(cell, entry.position)?).await?.is_some() {",
-            ("read(&self.route_entry_key(cell, entry.position)?).await?.is_none() {",),
-        )
-        self.check_rejected_replacements(
-            "route-journal", "publication follows settlement",
-            "self.settle_route_entry(cell, entry).await?;", ("let _ = self.settle_route_entry(cell, entry).await;",),
-        )
-        self.check_rejected_replacements(
-            "route-journal", "the floor is committed before trimming from it",
-            "self.trim_route_journal(cell, floor).await?;", ("self.trim_route_journal(cell, entry.position).await?;",),
-        )
-        self.check_rejected_replacements(
-            "route-journal", "a pending tip is emitted only at the next feed position",
-            "&& entry.position == expected", ("&& entry.position >= expected",),
-        )
-        self.check_rejected_replacements(
-            "route-journal", "a settle applies an entry only over the exact state it names",
-            "if slot.value.identity() != *prior {", ("if false {",),
-        )
-        self.check_rejected_replacements(
-            "route-journal", "a claim applies over a vacancy no other vacancy matches",
-            "let nonce = Uuid::new_v4();", ("let nonce = Uuid::nil();",),
-        )
-        self.check_rejected_replacements(
-            "route-journal", "the journal deletes only entries below a floor it raised first",
-            "if Self::route_entry_position(&key)? >= floor {", ("if Self::route_entry_position(&key)? > floor {", "if false {"),
-        )
-        self.check_rejected_replacements(
-            "route-journal", "a cursor below the floor is refused with the floor",
-            "-> Result<RouteChanges> {\n        let bounds = self.route_bounds(cell).await?;\n        let floor = bounds.floor;\n        if after.next() < floor {",
-            ("-> Result<RouteChanges> {\n        let bounds = self.route_bounds(cell).await?;\n        let floor = bounds.floor;\n        if after < floor {",),
-        )
-        self.check_rejected_replacements(
-            "route-journal", "the feed delivers consecutive positions and no other",
-            "Some(entry) if entry.position == expected => {", ("Some(entry) => {",),
-        )
-        self.check_rejected_replacements(
-            "route-journal", "a snapshot's first page reports a settled journal position",
-            "None => (self.snapshot_route_tip(cell).await?, None),", ("None => (self.route_tip(cell).await?, None),",),
-        )
+
+    def test_a_crashed_move_resumes_its_retry_without_reappending(self):
+        for law, original, mutants in (
+            ("move retries own the reserved source destination and retry key",
+             "reserved == to && *owner == relocation =>", ("reserved == to =>",)),
+            ("a move publishes only on behalf of its own admitted retry",
+             "if source.route.pool == *from && *owner == relocation =>",
+             ("if *owner == relocation =>", "if source.route.pool == *from =>")),
+            ("a source-scoped receipt prevents a second reservation after an answered move",
+             "receipt.value.outcome.is_some()", ("false",)),
+            ("source sealing requires completed destination admission",
+             "let route_generation = reservation?;", ("let route_generation = RouteGeneration::FIRST;",)),
+            ("move publication and source marking happen after the replayable receipt",
+             "&& self.records.publish_route_move(&self.cell, &pool, name.as_str(), receipt_key).await?",
+             ("&& true",)),
+        ):
+            self.check_rejected_replacements("route-journal", law, original, mutants)
 
     def test_the_route_feed_reads_only_under_read_on_the_whole_cell(self):
         self.check_rejected_replacements(
@@ -1807,6 +1826,9 @@ class ShellTests(unittest.TestCase):
             ("the lifecycle request and pool retirement dispatch only through the receipt wrapper",
              "self.with_receipt(&pool, receipt_key, now_millis, fingerprint, None, async |_, _| {",
              "work_without_receipt(async |_, _| {"),
+            ("the lifecycle request and pool retirement dispatch only through the receipt wrapper",
+             "let outcome = self.with_receipt(&pool, receipt_key, now_millis, fingerprint, planned, async |created_fresh, watermark| {",
+             "let outcome = work_without_receipt(async |created_fresh, watermark| {"),
             ("the cleanup deletes only an unfinished receipt of the same request",
              "&& existing.value.outcome.is_none()", ""),
             ("the cleanup deletes only an unfinished receipt of the same request",

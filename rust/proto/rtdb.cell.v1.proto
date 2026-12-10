@@ -1358,13 +1358,11 @@ message RouteReply {
 // capability covering key ranges or one database, a configured principal, or
 // a chain of another cell is refused Unauthorized.
 //
-// To keep a hint table: list RouteSnapshot to its end, then poll RouteChanges
-// from after = the snapshot's position, resuming each poll after the last
-// change applied. Apply a change to a database only when its position exceeds
-// the position of the route held for that database (a listed route may
-// already reflect a change after the snapshot's position). Once the feed has
-// delivered every change through a position, the table equals the route
-// register at that position.
+// To keep a cell-wide hint table, list RouteSnapshot for each pool and resume
+// RouteChanges from each snapshot's position independently. A move publishes
+// its final route in the destination feed. Merge across pools by database
+// and route generation; discard changes older than a known generation.
+// Positions are comparable only within one pool.
 
 // RetirePool: a cell-wide retire-pool capability is required.
 message RetirePoolRequest {
@@ -1377,7 +1375,7 @@ message RetirePoolRequest {
 
 message PoolRetired {
   string pool = 1;
-  // Position of the pool_closed event, also returned on replay.
+  // Position of the pool_closed event in the pool's journal, also returned on replay.
   uint64 position = 2;
 }
 
@@ -1390,13 +1388,15 @@ message RetirePoolReply {
 
 message RouteChangesRequest {
   // The exclusive resume cursor: the position of the last change applied, or 0
-  // before the first change of the cell.
+  // before the first change in the selected pool.
   uint64 after = 1;
   // Zero selects the default of 256. Maximum 1024.
   uint32 limit = 2;
   // At the tip, hold until a change or this deadline. Zero returns immediately.
   // The node caps the wait at 30000 ms.
   uint32 wait_millis = 3;
+  // Required for the partitioned route feed. Identify one data pool.
+  optional string pool = 4;
 }
 
 message RouteChangesReply {
@@ -1417,9 +1417,10 @@ message RouteChangesPage {
   // limit when the page reached the journal's newest change, and empty when
   // after was already the newest.
   repeated RouteChange changes = 1;
+  string pool = 2;
 }
 
-// One change in the cell's route journal.
+// One change in the pool's route journal.
 message RouteChange {
   // Its journal position: the resume cursor once it is applied.
   uint64 position = 1;
@@ -1439,8 +1440,12 @@ message RouteChange {
     // successor). No pool holds it for this cell any more.
     RouteGone gone = 6;
     RoutePoolClosed pool_closed = 7;
-    // The destination is reserved. The database still routes to from_pool.
+    // Published by the source. The database still routes to from_pool.
     RouteMoveReserved move_reserved = 8;
+    // The destination admitted the move and cannot retire while it is held.
+    RouteMoveAdmitted move_admitted = 9;
+    // The destination had closed. The source released the reservation.
+    RouteMoveCancelled move_cancelled = 10;
   }
 }
 
@@ -1466,21 +1471,32 @@ message RouteMoveReserved {
   string to_pool = 2;
 }
 
-message RouteCursorExpired {
-  // The oldest retained position: a cursor of floor - 1 or more resumes.
-  uint64 floor = 1;
+message RouteMoveAdmitted {
+  string from_pool = 1;
+  string to_pool = 2;
 }
 
-// RouteSnapshot: one page of the route register, under the same authority as
-// RouteChanges. The first page reports a settled journal position; every
-// later page carries that same position. Pages list routes in register key
-// order (by a hash of the database name), followed by permanent pool
-// closures in pool key order, at most limit keys examined per page.
+message RouteMoveCancelled {
+  string from_pool = 1;
+  string to_pool = 2;
+}
+
+message RouteCursorExpired {
+  // The oldest retained position in pool: a cursor of floor - 1 resumes.
+  uint64 floor = 1;
+  string pool = 2;
+}
+
+// RouteSnapshot lists the routes currently placed in the selected pool.
+// Every page carries the first page's settled position in that partition.
+// The first page carries the pool's permanent closure when one exists.
 
 message RouteSnapshotRequest {
   optional bytes continuation = 1;
   // Zero selects the default of 256. Maximum 1024.
   uint32 limit = 2;
+  // Required; repeat this pool when continuing the snapshot.
+  optional string pool = 3;
 }
 
 message RouteSnapshotReply {
@@ -1496,6 +1512,7 @@ message RouteSnapshotPage {
   repeated RoutedDatabase routes = 2;
   // Permanent closures, including those older than the journal retention window.
   repeated ClosedRoutePool closed_pools = 5;
+  string pool = 6;
   oneof remainder {
     bytes continuation = 3;
     rtdb.data.v1.Empty complete = 4;
@@ -1515,13 +1532,13 @@ message RoutedDatabase {
   uint64 position = 4;
 }
 
-// Opaque to clients. The binding covers the cell and the first page's
-// position.
+// Opaque to clients. The binding covers the cell, pool, and starting position.
 
 message RouteSnapshotCursor {
   string cell = 1;
   uint64 position = 2;
   string after = 3;
+  string pool = 4;
 }
 
 // PoolEnvelope: the addressed pool's limits and headroom in one record

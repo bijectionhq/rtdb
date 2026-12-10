@@ -946,7 +946,7 @@ impl LifecycleDesk {
         };
 
         let planned = request.planned();
-        self.with_receipt(&pool, receipt_key, now_millis, fingerprint, planned, async |created_fresh, watermark| {
+        let outcome = self.with_receipt(&pool, receipt_key, now_millis, fingerprint, planned, async |created_fresh, watermark| {
             if matches!(&request, LifecycleRequest::Create { .. } | LifecycleRequest::Fork { .. } | LifecycleRequest::Attach { .. }) {
                 self.records.require_open_route_pool(&self.cell, &pool).await?;
             }
@@ -955,8 +955,23 @@ impl LifecycleDesk {
             if let LifecycleRequest::Attach { child, name, reservation_receipt, principals, .. } = &request {
                 self.claim_attach(caller, &pool, *child, name, reservation_receipt, principals, watermark).await?;
             }
-            self.dispatch(&pool, act).await
-        }).await
+            match act {
+                LifecycleAct::MovePool { name, db, to_pool } => {
+                    self.prepare_pool_move(&pool, name, db, to_pool, receipt_key).await
+                }
+                other => self.dispatch(&pool, other).await,
+            }
+        }).await?;
+
+        // The keeper result is durable before publication. A receipt replay also finishes publication
+        // and the source marker, including when control stopped between these steps.
+        if let (LifecycleRequest::MovePool { name, db, to_pool, .. }, LifecycleOutcome::PoolMoved { .. }) = (request, &outcome)
+            && self.records.publish_route_move(&self.cell, &pool, name.as_str(), receipt_key).await?
+        {
+            self.dispatcher.dispatch(&pool, LifecycleAct::MarkMoved { name: name.clone(), db, to_pool }).await?;
+            self.records.release_route_move(&self.cell, &pool, name.as_str(), receipt_key).await?;
+        }
+        Ok(outcome)
     }
 
     /// The caller presented a pool-lifecycle grant at the control process.
@@ -1096,41 +1111,39 @@ impl LifecycleDesk {
         self.dispatcher.read(&pool, read).await
     }
 
-    /// Sends `act` to the node holding `pool`. A pool move is three acts and a route write: the
-    /// source seals `End{Moved}`, the destination adopts it and binds the name, the route moves
-    /// to the destination, and only then does the source's name say `Moved`, so a reader the old
-    /// route sends to the source still finds the name bound. A retry re-drives every step, each
-    /// idempotent against what it finds.
     async fn dispatch(&self, pool: &Pool, act: LifecycleAct) -> Result<LifecycleOutcome> {
         match act {
             LifecycleAct::RetirePool { pool } => {
                 let position = self.records.retire_route_pool(&self.cell, &pool).await?;
                 Ok(LifecycleOutcome::PoolRetired { pool, position })
             }
-            LifecycleAct::MovePool { name, db, to_pool } => {
-                self.records.reserve_route_move(&self.cell, name.as_str(), pool, &to_pool, db).await?;
-                let moved = self
-                    .dispatcher
-                    .dispatch(pool, LifecycleAct::MovePool { name: name.clone(), db, to_pool: to_pool.clone() })
-                    .await?;
-                if !matches!(&moved, LifecycleOutcome::Moved { to_pool: moved_to, .. } if *moved_to == to_pool) {
-                    return Ok(moved);
-                }
-                let adopted = self
-                    .dispatcher
-                    .dispatch(&to_pool, LifecycleAct::Adopt { name: name.clone(), db, from_pool: pool.clone() })
-                    .await?;
-                let end_position = match &adopted {
-                    LifecycleOutcome::Moved { to_pool: adopted_in, end_position, .. } if *adopted_in == to_pool => *end_position,
-                    _ => return Ok(adopted),
-                };
-                let route = self.records.move_route(&self.cell, name.as_str(), pool, &to_pool, db).await?;
-                self.dispatcher.dispatch(pool, LifecycleAct::MarkMoved { name, db, to_pool: to_pool.clone() }).await?;
-                Ok(LifecycleOutcome::PoolMoved { database: db, to_pool, end_position, route_generation: route.generation })
-            }
             LifecycleAct::Attach { name, db } => self.complete_attach(pool, name, db).await,
             other => self.dispatcher.dispatch(pool, other).await,
         }
+    }
+
+    async fn prepare_pool_move(
+        &self, pool: &Pool, name: DatabaseName, db: Db, to_pool: Pool, retry: &ReceiptKey,
+    ) -> Result<LifecycleOutcome> {
+        let reservation = self.records.reserve_route_move(&self.cell, name.as_str(), pool, &to_pool, db, retry).await;
+        // Another caller can complete the receipt while this one is preparing the same retry.
+        let key = self.records.receipt_key(pool, retry)?;
+        if let Some(recorded) = self.records.receipts().read(&key).await?.and_then(|record| record.value.outcome) {
+            return Ok(recorded);
+        }
+        let route_generation = reservation?;
+        let moved = self.dispatcher.dispatch(
+            pool, LifecycleAct::MovePool { name: name.clone(), db, to_pool: to_pool.clone() },
+        ).await?;
+        if !matches!(&moved, LifecycleOutcome::Moved { to_pool: moved_to, .. } if *moved_to == to_pool) {
+            return Ok(moved);
+        }
+        let adopted = self.dispatcher.dispatch(&to_pool, LifecycleAct::Adopt { name, db, from_pool: pool.clone() }).await?;
+        let end_position = match adopted {
+            LifecycleOutcome::Moved { to_pool: adopted_in, end_position, .. } if adopted_in == to_pool => end_position,
+            other => return Ok(other),
+        };
+        Ok(LifecycleOutcome::PoolMoved { database: db, to_pool, end_position, route_generation })
     }
 
     /// Claims `ForkDisposition::Attaching { binding }` for `child` after verifying that the
@@ -1316,10 +1329,10 @@ mod tests {
         let key = ReceiptKey { issued_at_millis: 1_000, principal: "retire-pool:caller".into(), key: "one".into() };
 
         let expected = LifecycleOutcome::PoolRetired { pool: pool.clone(), position: crate::records::RoutePosition(1) };
-        let (first, retry) = tokio::join!(desk.retire_pool(pool.clone(), &key, 1_000), desk.retire_pool(pool, &key, 1_001));
+        let (first, retry) = tokio::join!(desk.retire_pool(pool.clone(), &key, 1_000), desk.retire_pool(pool.clone(), &key, 1_001));
         assert_eq!(first.unwrap(), expected);
         assert_eq!(retry.unwrap(), expected);
-        assert_eq!(records.route_tip(&cell).await.unwrap(), crate::records::RoutePosition(1));
+        assert_eq!(records.route_tip(&cell, &pool).await.unwrap(), crate::records::RoutePosition(1));
         assert_eq!(dispatcher.0.load(Ordering::SeqCst), 0);
     }
 
@@ -1341,7 +1354,7 @@ mod tests {
         records.drop_name(&pool, name.as_str(), db).await.unwrap();
         let dropped = records.name(&pool, name.as_str()).await.unwrap().unwrap();
         records.forget_name(&pool, name.as_str(), &dropped).await.unwrap();
-        records.forget_route(&cell, name.as_str(), route.value.stamp()).await.unwrap();
+        records.forget_route(&cell, &pool, name.as_str(), route.value.stamp()).await.unwrap();
 
         desk.genesis_database(&database).await.unwrap();
         assert_eq!(*dispatcher.0.lock(), vec![IdClaim::Genesis]);
@@ -1638,7 +1651,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_pool_move_dispatches_the_source_end_then_the_destination_adopt_and_records_one_receipt() {
+    async fn a_pool_move_replays_its_receipt_to_finish_the_source_marker_without_resealing() {
         struct MoveDispatcher(parking_lot::Mutex<Vec<(Pool, LifecycleAct)>>, ControlRecords);
         #[async_trait]
         impl ActDispatcher for MoveDispatcher {
@@ -1658,6 +1671,11 @@ mod tests {
                     LifecycleAct::MarkMoved { name, db, to_pool } => {
                         let route = self.1.read_route(&Cell::new("c1"), name.as_str()).await?.unwrap();
                         assert_eq!(route.value.pool, to_pool, "the source's name says Moved only once the route moved");
+                        let mark_attempts = self.0.lock().iter()
+                            .filter(|(_, act)| matches!(act, LifecycleAct::MarkMoved { .. })).count();
+                        if mark_attempts == 1 {
+                            return Err(Anomaly::from_code(UNAVAILABLE, "Control stopped before marking the source"));
+                        }
                         self.1.mark_name_moved(pool, name.as_str(), &to_pool).await?;
                         Ok(LifecycleOutcome::Moved { database: db, to_pool, end_position: 10 })
                     }
@@ -1679,19 +1697,23 @@ mod tests {
             db,
         };
         let key = ReceiptKey { issued_at_millis: 3_000, principal: "op".into(), key: "move-1".into() };
-        let outcome = desk.admit(&CallerScope::Control { principal: "op".into() }, &key, 3_000, request).await.unwrap();
+        let caller = CallerScope::Control { principal: "op".into() };
+        assert_eq!(desk.admit(&caller, &key, 3_000, request.clone()).await.unwrap_err().code, UNAVAILABLE);
+        let outcome = desk.admit(&caller, &key, 3_001, request.clone()).await.unwrap();
+        assert_eq!(desk.admit(&caller, &key, 3_002, request).await.unwrap(), outcome);
 
         assert_eq!(outcome, LifecycleOutcome::PoolMoved {
             database: db, to_pool: Pool::new("p2"), end_position: 10, route_generation: crate::records::RouteGeneration(2),
         }, "the move's receipt stamps the route generation that names the destination");
         let sent = dispatcher.0.lock().clone();
-        assert_eq!(sent.len(), 3);
+        assert_eq!(sent.len(), 4);
         assert_eq!(sent[0].0, Pool::new("p1"));
         assert!(matches!(&sent[0].1, LifecycleAct::MovePool { to_pool, .. } if *to_pool == Pool::new("p2")));
         assert_eq!(sent[1].0, Pool::new("p2"));
         assert!(matches!(&sent[1].1, LifecycleAct::Adopt { from_pool, .. } if *from_pool == Pool::new("p1")));
         assert_eq!(sent[2].0, Pool::new("p1"));
         assert!(matches!(&sent[2].1, LifecycleAct::MarkMoved { to_pool, .. } if *to_pool == Pool::new("p2")));
+        assert!(matches!(&sent[3].1, LifecycleAct::MarkMoved { to_pool, .. } if *to_pool == Pool::new("p2")));
         assert_eq!(records.read_route(&Cell::new("c1"), "orders").await.unwrap().unwrap().value.pool, Pool::new("p2"));
         assert_eq!(
             records.name(&Pool::new("p1"), "orders").await.unwrap().unwrap().value,

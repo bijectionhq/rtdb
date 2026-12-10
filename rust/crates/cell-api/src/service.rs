@@ -338,7 +338,7 @@ impl CellService {
         Ok(Response::new(proto::RetirePoolReply { outcome: Some(outcome) }))
     }
 
-    /// The cell's route changes after an exclusive cursor, under Read on the cell.
+    /// One pool's route changes after an exclusive pool-local cursor, under Read on the cell.
     async fn route_changes(&self, request: Request<proto::RouteChangesRequest>) -> Result<Response<proto::RouteChangesReply>, Status> {
         let admitted = Admitted::of(&request)?;
         capability_admits(&admitted, Verb::RouteChanges)?;
@@ -348,7 +348,7 @@ impl CellService {
         Ok(Response::new(run(&admitted, verbs::route_changes(&backend, body), RefusalEffect::NotApplied).await??))
     }
 
-    /// One page of the cell's route register, under Read on the cell.
+    /// One page of routes in the selected pool, under Read on the cell.
     async fn route_snapshot(&self, request: Request<proto::RouteSnapshotRequest>) -> Result<Response<proto::RouteSnapshotReply>, Status> {
         let admitted = Admitted::of(&request)?;
         capability_admits(&admitted, Verb::RouteSnapshot)?;

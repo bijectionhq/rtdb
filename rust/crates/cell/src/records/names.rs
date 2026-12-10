@@ -6,8 +6,8 @@ use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_store::register::CasOutcome;
 use rtdb_value::error::{Anomaly, Result};
 
-use super::routes::{RouteSlot, RouteStep};
-use super::{ControlFamily, ControlRecords, NameRecord, RouteRecord};
+use super::routes::{Admission, Relocation, RouteState, RouteStep};
+use super::{ControlFamily, ControlRecords, NameRecord, ReceiptKey, RouteGeneration, RouteRecord};
 
 /// Whether binding a name also claims its cell route for the binding pool.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -21,6 +21,10 @@ pub enum RouteClaim {
 fn name_taken(name: &str) -> Anomaly {
     Anomaly::from_code(rtdb_writer::errors::NAME_TAKEN, format!("{name} is bound to another database"))
         .with_context("name", name.to_string().into())
+}
+
+fn move_conflict(name: &str) -> Anomaly {
+    Anomaly::from_code(crate::errors::MOVE_CONFLICT, format!("{name} has a different route or move"))
 }
 
 impl ControlRecords {
@@ -64,11 +68,11 @@ impl ControlRecords {
         if let Some(control) = &self.route_control {
             return control.claim_route(name, db, vacant).await;
         }
-        self.transit_route(cell, name, |current| {
-            Ok(match current.and_then(RouteSlot::routed) {
+        self.transit_route(cell, name, Some(pool), |current| {
+            Ok(match current.routed() {
                 None => RouteStep::Claim { pool: pool.clone(), database: db },
                 Some(route) if route.pool == *pool && route.database == db => RouteStep::Done(()),
-                Some(route) if route.pool == *pool && !vacant => RouteStep::Replace { pool: pool.clone(), database: db },
+                Some(route) if route.pool == *pool && !vacant => RouteStep::Replace { database: db },
                 Some(route) => {
                     return Err(Anomaly::from_code(rtdb_writer::errors::NAME_TAKEN, format!("{name} routes to {}", route.pool))
                         .with_context("name", name.to_owned().into()));
@@ -78,18 +82,31 @@ impl ControlRecords {
         .await
     }
 
-    /// Points `name`'s route at `pool`, whose name binds `db`: the route moves when it names `db` elsewhere, and
-    /// passes to `db` when it names another database. Answers the route that names `pool`.
+    /// Points a name at an existing pool binding, including a handoff to a different database.
     pub async fn route_name_to(&self, cell: &Cell, name: &str, pool: &Pool, db: Db) -> Result<RouteRecord> {
-        self.transit_route(cell, name, |current| {
-            Ok(match current.and_then(RouteSlot::routed) {
-                None => RouteStep::Claim { pool: pool.clone(), database: db },
-                Some(route) if route.database == db && route.pool == *pool => RouteStep::Done(route.clone()),
-                Some(route) if route.database == db => RouteStep::Move { to: pool.clone() },
-                Some(_) => RouteStep::Replace { pool: pool.clone(), database: db },
-            })
-        })
-        .await
+        self.transit_route(cell, name, None, |current| Ok(match current {
+            RouteState::Vacant => RouteStep::Claim { pool: pool.clone(), database: db },
+            RouteState::Routed(placed) if placed.route.pool == *pool && placed.route.database == db => {
+                RouteStep::Done(placed.route.clone())
+            }
+            RouteState::Routed(placed) if placed.route.pool == *pool => RouteStep::Replace { database: db },
+            RouteState::Routed(placed) => {
+                let relocation = if placed.route.database == db { Relocation::DirectoryMove }
+                    else { Relocation::DirectoryReplace { successor: db } };
+                RouteStep::Reserve { to: pool.clone(), relocation }
+            }
+            RouteState::Moving { source, to, relocation, admission } if to == pool
+                && (source.route.database == db && *relocation == Relocation::DirectoryMove
+                    || *relocation == (Relocation::DirectoryReplace { successor: db })) =>
+            {
+                match admission {
+                    Admission::SourceReserved => RouteStep::Admit,
+                    Admission::DestinationAdmitted { .. } => RouteStep::Finish,
+                    Admission::Published { .. } => return Err(move_conflict(name)),
+                }
+            }
+            _ => return Err(move_conflict(name)),
+        })).await
     }
 
     /// `Bound{db} → Dropped{db}`, if `name` still binds `db` in `pool`.
@@ -122,10 +139,10 @@ impl ControlRecords {
     }
 
     pub(crate) async fn succeed_route(&self, cell: &Cell, pool: &Pool, name: &str, lost: Db, successor: Db) -> Result<()> {
-        self.transit_route(cell, name, |current| {
-            Ok(match current.and_then(RouteSlot::routed) {
+        self.transit_route(cell, name, Some(pool), |current| {
+            Ok(match current.routed() {
                 Some(route) if route.pool == *pool && route.database == lost => {
-                    RouteStep::Replace { pool: pool.clone(), database: successor }
+                    RouteStep::Replace { database: successor }
                 }
                 None => RouteStep::Claim { pool: pool.clone(), database: successor },
                 Some(_) => RouteStep::Done(()),
@@ -144,42 +161,81 @@ impl ControlRecords {
         Ok(())
     }
 
-    /// Holds destination admission before a pool move can seal the source.
-    pub(crate) async fn reserve_route_move(&self, cell: &Cell, name: &str, from: &Pool, to: &Pool, db: Db) -> Result<()> {
-        self.transit_route(cell, name, |slot| {
-            if let Some(RouteSlot::Moving { route, to: reserved, .. }) = slot
-                && route.database == db && route.pool == *from && reserved == to
-            {
-                return Ok(RouteStep::Done(()));
-            }
-            match slot.and_then(RouteSlot::routed) {
-                Some(route) if route.database == db && route.pool == *to => Ok(RouteStep::Done(())),
-                Some(route) if route.database == db && route.pool == *from => Ok(RouteStep::ReserveMove { to: to.clone() }),
-                _ => Err(Anomaly::from_code(crate::errors::MOVE_CONFLICT, format!("{name} has no route for {db} in {from}"))),
-            }
+    /// Reserves the exact source first, then holds destination admission before the source can seal.
+    pub(crate) async fn reserve_route_move(
+        &self, cell: &Cell, name: &str, from: &Pool, to: &Pool, db: Db, retry: &ReceiptKey,
+    ) -> Result<RouteGeneration> {
+        let relocation = Relocation::Lifecycle(retry.clone());
+        self.transit_route(cell, name, None, |state| {
+            Ok(match state {
+                RouteState::Routed(placed) if placed.route.database == db && placed.route.pool == *from => {
+                    RouteStep::Reserve { to: to.clone(), relocation: relocation.clone() }
+                }
+                RouteState::Moving { source, to: reserved, relocation: owner, admission }
+                    if source.route.database == db && source.route.pool == *from && reserved == to && *owner == relocation =>
+                {
+                    match admission {
+                        Admission::SourceReserved => RouteStep::Admit,
+                        Admission::DestinationAdmitted { .. } => RouteStep::Done(source.route.generation.next()),
+                        Admission::Published { destination } => RouteStep::Done(destination.route.generation),
+                    }
+                }
+                _ => return Err(move_conflict(name)),
+            })
         }).await
     }
 
-    /// Moves `name`'s route from `from` to `to` once `to`'s name binds `db`; a retry finds it moved. Answers the route
-    /// that names `to`, whose generation the move's receipt stamps.
+    /// Publishes an admitted move whose keeper result is already durable under its retry key.
+    /// The published state still holds the source until its name has been marked moved.
+    pub(crate) async fn publish_route_move(
+        &self, cell: &Cell, from: &Pool, name: &str, retry: &ReceiptKey,
+    ) -> Result<bool> {
+        let relocation = Relocation::Lifecycle(retry.clone());
+        self.transit_route(cell, name, None, |state| {
+            Ok(match state {
+                RouteState::Moving { source, relocation: owner, admission, .. } if source.route.pool == *from && *owner == relocation => {
+                    match admission {
+                        Admission::DestinationAdmitted { .. } => RouteStep::Finish,
+                        Admission::Published { .. } => RouteStep::Done(true),
+                        Admission::SourceReserved => return Err(move_conflict(name)),
+                    }
+                }
+                // A receipt predates publication, so only this move could have released its own name intent.
+                _ => RouteStep::Done(false),
+            })
+        }).await
+    }
+
+    /// Routes an already bound database to another pool without a lifecycle act.
     pub async fn move_route(&self, cell: &Cell, name: &str, from: &Pool, to: &Pool, db: Db) -> Result<RouteRecord> {
-        self.require_open_route_pool(cell, to).await?;
         if self.name(to, name).await?.and_then(|observed| observed.value.serving()) != Some(db) {
             return Err(Anomaly::from_code(crate::errors::MOVE_UNBOUND, format!("{name} does not bind {db} in {to}")));
         }
-        self.transit_route(cell, name, |current| match current.and_then(RouteSlot::routed) {
-            None => Err(Anomaly::from_code(crate::errors::UNKNOWN_NAME, format!("{name} has no route"))),
-            Some(route) if route.database != db => {
-                Err(Anomaly::from_code(crate::errors::MOVE_CONFLICT, format!("{name} routes {}, not {db}", route.database)))
-            }
-            Some(route) if route.pool == *to => Ok(RouteStep::Done(route.clone())),
-            Some(route) if route.pool != *from => {
-                Err(Anomaly::from_code(crate::errors::MOVE_CONFLICT, format!("{name} routes to {}, not {from}", route.pool)))
-            }
-            Some(_) => Ok(RouteStep::Move { to: to.clone() }),
-        })
-        .await
+        self.transit_route(cell, name, None, |state| {
+            Ok(match state {
+                RouteState::Routed(placed) if placed.route.database == db && placed.route.pool == *to => {
+                    RouteStep::Done(placed.route.clone())
+                }
+                RouteState::Routed(placed) if placed.route.database == db && placed.route.pool == *from => {
+                    RouteStep::Reserve { to: to.clone(), relocation: Relocation::DirectoryMove }
+                }
+                RouteState::Moving { source, to: reserved, relocation: Relocation::DirectoryMove, admission }
+                    if source.route.database == db && source.route.pool == *from && reserved == to =>
+                {
+                    match admission {
+                        Admission::SourceReserved => RouteStep::Admit,
+                        Admission::DestinationAdmitted { .. } => RouteStep::Finish,
+                        Admission::Published { .. } => return Err(move_conflict(name)),
+                    }
+                }
+                RouteState::Vacant => {
+                    return Err(Anomaly::from_code(crate::errors::UNKNOWN_NAME, format!("{name} has no route")));
+                }
+                _ => return Err(move_conflict(name)),
+            })
+        }).await
     }
+
 }
 
 /// Where a database that left a pool lives now, read from the cell's route (round 28 G3): never from the source's

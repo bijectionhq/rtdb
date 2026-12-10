@@ -231,21 +231,21 @@ impl HeadAccess {
 
     /// Replay from durable storage once. A caught-up read parks on the node's shared route view.
     pub async fn route_changes(
-        &self, after: crate::records::RoutePosition, limit: usize, clock: &dyn Monotonic, wait: Duration,
+        &self, pool: &Pool, after: crate::records::RoutePosition, limit: usize, clock: &dyn Monotonic, wait: Duration,
     ) -> Result<crate::records::RouteChanges> {
         let deadline = clock.now() + wait;
-        let changes = self.registers.control_records().route_changes(&self.cell, after, limit).await?;
+        let changes = self.registers.control_records().route_changes(&self.cell, pool, after, limit).await?;
         if clock.now() < deadline && matches!(&changes, crate::records::RouteChanges::Page(entries) if entries.is_empty()) {
-            return self.route_view.hold(after, limit, clock, deadline).await;
+            return self.route_view.hold(pool, after, limit, clock, deadline).await;
         }
         Ok(changes)
     }
 
     /// One page of the cell's route register; the first page (`start` absent) settles the journal's tip first.
     pub async fn route_snapshot(
-        &self, start: Option<(crate::records::RoutePosition, String)>, limit: usize,
+        &self, pool: &Pool, start: Option<(crate::records::RoutePosition, String)>, limit: usize,
     ) -> Result<crate::records::RouteSnapshot> {
-        self.registers.control_records().route_snapshot(&self.cell, start, limit).await
+        self.registers.control_records().route_snapshot(&self.cell, pool, start, limit).await
     }
 
     /// Authorizes a read of a sealed database, including after a drop during its retention hold,

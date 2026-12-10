@@ -36,7 +36,7 @@ pub mod suspension;
 pub use names::{Departure, RouteClaim};
 pub use routes::{
     ClosedRoutePool, ROUTE_JOURNAL_RETAINED, RouteChange, RouteChanges, RouteEntry, RouteEvent, RouteJournalBounds, RoutePosition,
-    RoutePrior, RouteSlot, RouteSnapshot,
+    RouteSlot, RouteSnapshot,
 };
 pub use suspension::{
     HeldSuspension, Resume, ResumeStep, ScopeRef, SuspendStep, Suspension, SuspensionRecord,
@@ -62,12 +62,14 @@ pub enum ControlFamily {
     /// Cell-scoped name -> database and pool placement only (no tier, window or access), written only by settling
     /// a route journal entry.
     Route,
-    /// Cell-scoped create-only route journal: one entry per change of the route register, at consecutive positions.
+    /// Create-only route journal partitioned by pool, at consecutive positions within a partition.
     RouteJournal,
-    /// Control-owned route journal CAS tip and retention floor.
+    /// Control-owned route journal CAS tip and retention floor for each pool.
     RouteJournalBounds,
     /// The permanent cell-scoped projection of a pool closure.
     RoutePoolClosure,
+    /// Pool-local index of routes and admitted relocations for retirement and snapshots.
+    RoutePoolReference,
     /// The control-owned commissioning record of one named genesis database.
     GenesisDatabase,
     /// Pool-scoped name state (`Bound | Dropped | Moved | Retiring`).
@@ -127,11 +129,12 @@ pub enum ControlFamily {
 }
 
 impl ControlFamily {
-    pub const ALL: [Self; 32] = [
+    pub const ALL: [Self; 33] = [
         Self::Route,
         Self::RouteJournal,
         Self::RouteJournalBounds,
         Self::RoutePoolClosure,
+        Self::RoutePoolReference,
         Self::GenesisDatabase,
         Self::Name,
         Self::NameBinding,
@@ -181,11 +184,12 @@ impl ControlFamily {
     /// Exhaustive declaration mapping every control family to its [`RegisterFamily`].
     pub const fn declaration(self) -> RegisterFamily {
         match self {
-            Self::Route => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CasThenDelete, "route", 3),
-            Self::RouteJournal => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, "route-journal", 1),
-            Self::RoutePoolClosure => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::CreateOnly, OWNER, "route-pool-closure", 1),
+            Self::Route => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::CasThenDelete, OWNER, "route", 4),
+            Self::RouteJournal => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::CreateThenDelete, OWNER, "route-journal", 2),
+            Self::RoutePoolReference => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::CreateThenDelete, OWNER, "route-pool-reference", 1),
+            Self::RoutePoolClosure => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::CreateOnly, OWNER, "route-pool-closure", 2),
             Self::GenesisDatabase => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "genesis-database", 1),
-            Self::RouteJournalBounds => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "route-journal-bounds", 2),
+            Self::RouteJournalBounds => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "route-journal-bounds", 3),
             Self::Name => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "name", 2),
             Self::NameBinding => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, "name-binding", 7),
             Self::DropEvidence => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CreateThenDelete, OWNER, "dropped", 1),
@@ -301,8 +305,7 @@ pub struct RouteStamp {
 
 /// One route (`route/<cell>/`): which database a name routes to and the pool that holds it, with no `Tier`, window
 /// or access (I01-02, I05-03). With the pool's `head/` registers it is the only authority for which pool holds a
-/// database (round 28 G3). Every state is written by settling the route journal entry at `position`, which no other
-/// state of any route carries.
+/// database (round 28 G3). The journal position belongs to the pool that wrote the placement.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RouteRecord {
@@ -2089,19 +2092,17 @@ mod tests {
     }
 
     #[test]
-    fn route_and_name_binding_are_structurally_cell_create_only() {
-        for family in [ControlFamily::Route, ControlFamily::NameBinding] {
+    fn routes_are_control_owned_and_name_binding_is_cell_create_only() {
+        let binding = ControlFamily::NameBinding.declaration();
+        assert_eq!((binding.scope_kind(), binding.grant_class()), (ScopeKind::Cell, GrantClass::CellCreateOnly));
+        assert!(ControlFamily::NameBinding.key("c1", &["item"]).unwrap().as_str().starts_with("rtdb/cell/c1/cell-create/rtdb-cell/"));
+
+        for family in [ControlFamily::Route, ControlFamily::RouteJournal, ControlFamily::RouteJournalBounds,
+            ControlFamily::RoutePoolClosure, ControlFamily::RoutePoolReference]
+        {
             let decl = family.declaration();
-            assert_eq!(decl.scope_kind(), ScopeKind::Cell);
-            assert_eq!(decl.grant_class(), GrantClass::CellCreateOnly);
-            assert_eq!(decl.grant_class().as_str(), "cell-create");
-            let key = family.key("c1", &["item"]).unwrap();
-            assert!(
-                key.as_str().starts_with("rtdb/cell/c1/cell-create/rtdb-cell/"),
-                "protected family {:?} emitted unexpected key {}",
-                family,
-                key.as_str(),
-            );
+            assert_eq!((decl.scope_kind(), decl.grant_class()), (ScopeKind::Cell, GrantClass::CellAdmin));
+            assert!(family.key("c1", &["item"]).unwrap().as_str().starts_with("rtdb/cell/c1/cell-admin/rtdb-cell/"));
         }
 
         let cell_only = ControlFamily::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateOnly, "probe", 1);
@@ -2447,9 +2448,9 @@ mod tests {
         assert_eq!(moved.generation, RouteGeneration(2), "a change of pool advances the route generation");
         assert_eq!(moved.incarnation, route.value.incarnation, "a move keeps the route's claim");
 
-        records.forget_route(&cell, "orders", route.value.stamp()).await.unwrap();
+        records.forget_route(&cell, &pool_a, "orders", route.value.stamp()).await.unwrap();
         assert!(records.read_route(&cell, "orders").await.unwrap().is_some(), "a stale stamp forgets nothing");
-        records.forget_route(&cell, "orders", moved.stamp()).await.unwrap();
+        records.forget_route(&cell, &pool_b, "orders", moved.stamp()).await.unwrap();
         assert!(records.read_route(&cell, "orders").await.unwrap().is_none());
 
         let old_key = records.route_key_str(&cell, "legacy").unwrap();

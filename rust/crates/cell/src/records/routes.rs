@@ -1,39 +1,26 @@
-//! The cell's route register (`route/<cell>/`) and its journal (wave 46 R14): every change of a route is one entry of
-//! a cell-scoped journal at the next position, and the route register is written only by settling journal entries.
-//!
-//! The journal tip is the commit point, replaced by CAS on one permanent key.
-//! The accepted entry is materialized in the feed and applied to the route or closure register before the next CAS.
-//! A route state carries the position that wrote it, and a vacancy a fresh nonce, so a late settler cannot apply an
-//! entry over a later state.
-//! A pool closure and every route admission contend on the same tag, even after old feed keys have been trimmed.
-//! The journal keeps its newest [`ROUTE_JOURNAL_RETAINED`] entries; a reader resuming below its floor re-lists.
+//! The cell-wide name slot orders changes to the same route. Each pool's journal orders its own
+//! admissions, departures and closure. An exact durable name intent connects the two CASes.
 
 use futures::{StreamExt, TryStreamExt, stream};
-use rtdb_store::register::{CasOutcome, Cell, Db, Pool, RegisterKey, Tagged};
+use rtdb_store::register::{CasOutcome, Cell, Db, Pool, RegisterKey, RegisterPrefix, Tagged};
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
+use sha2::Digest;
 use uuid::Uuid;
 
-use super::{ControlFamily, ControlRecords, RouteGeneration, RouteRecord, RouteStamp};
+use super::{ControlFamily, ControlRecords, ReceiptKey, RouteGeneration, RouteRecord, RouteStamp};
 
 mod feed;
+mod transition;
 
-/// The newest route changes the journal keeps: a reader more changes than this behind the tip re-lists.
+/// The newest route changes each pool keeps.
 pub const ROUTE_JOURNAL_RETAINED: u64 = 1 << 20;
-
-/// The most entries below the floor one append trims, so the journal's retained length stays bounded.
 const TRIM_STEP: u64 = 4;
-
-/// The most journal positions one route transition contends for before it is refused `LIFECYCLE_CONFLICT`.
 const APPEND_BUDGET: usize = 64;
-
-/// The most route register reads in flight at once.
 const ROUTE_READS: usize = 32;
+const SCAN_PAGE: usize = 256;
 
-/// The most journal keys one tip search lists at once.
-const TIP_PAGE: usize = 256;
-
-/// A position of the route journal. Positions are consecutive from 1; [`RoutePosition::ORIGIN`] is before the first.
+/// A position in one pool's route journal.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct RoutePosition(pub u64);
@@ -44,94 +31,147 @@ impl RoutePosition {
     pub fn next(self) -> Self { Self(self.0.saturating_add(1)) }
 }
 
-/// What the route register holds under a name.
+/// The retry identity of a relocation. An operator route update has no lifecycle receipt.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
-pub enum RouteSlot {
-    /// No route yet: a claim leaves a vacancy, with a nonce no other vacancy carries, to apply its entry over.
-    Vacant { nonce: Uuid },
-    Routed(RouteRecord),
-    /// The source remains routed while the move holds admission to its destination.
-    Moving { route: RouteRecord, to: Pool, position: RoutePosition },
-    /// The old route is gone and the successor's claim is already admitted.
-    Replacing { pool: Pool, database: Db, position: RoutePosition },
+pub(crate) enum Relocation {
+    Lifecycle(ReceiptKey),
+    DirectoryMove,
+    DirectoryReplace { successor: Db },
+}
+
+/// A reference key is unique to one admission, including returning to a pool a route already left.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct PoolReference {
+    pool: Pool,
+    admitted: Uuid,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct PlacedRoute {
+    pub route: RouteRecord,
+    admitted: Uuid,
+}
+
+impl PlacedRoute {
+    fn reference(&self) -> PoolReference {
+        PoolReference { pool: self.route.pool.clone(), admitted: self.admitted }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub(super) enum Admission {
+    SourceReserved,
+    DestinationAdmitted { reference: Uuid },
+    Published { destination: PlacedRoute },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub(super) enum RouteState {
+    Vacant,
+    Routed(PlacedRoute),
+    Moving { source: PlacedRoute, to: Pool, relocation: Relocation, admission: Admission },
+    Replacing { reference: PoolReference, database: Db },
+}
+
+impl RouteState {
+    pub(super) fn routed(&self) -> Option<&RouteRecord> {
+        match self {
+            Self::Routed(placed) | Self::Moving { admission: Admission::Published { destination: placed }, .. }
+                => Some(&placed.route),
+            Self::Moving { source, .. } => Some(&source.route),
+            Self::Vacant | Self::Replacing { .. } => None,
+        }
+    }
+
+    fn references(&self) -> [Option<PoolReference>; 2] {
+        match self {
+            Self::Vacant => [None, None],
+            Self::Routed(placed) => [Some(placed.reference()), None],
+            Self::Replacing { reference, .. } => [Some(reference.clone()), None],
+            Self::Moving { source, to, admission, .. } => {
+                let destination = match admission {
+                    Admission::SourceReserved => None,
+                    Admission::Published { destination } => Some(destination.reference()),
+                    Admission::DestinationAdmitted { reference } => {
+                        Some(PoolReference { pool: to.clone(), admitted: *reference })
+                    }
+                };
+                [Some(source.reference()), destination]
+            }
+        }
+    }
+}
+
+/// A name has its last settled state and at most one journal write that any control caller can finish.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RouteSlot {
+    state: RouteState,
+    intent: Option<RouteIntent>,
 }
 
 impl RouteSlot {
-    fn identity(&self) -> RoutePrior {
-        match self {
-            Self::Vacant { nonce } => RoutePrior::Vacant { nonce: *nonce },
-            Self::Routed(route) => RoutePrior::At { position: route.position },
-            Self::Moving { position, .. } | Self::Replacing { position, .. } => RoutePrior::At { position: *position },
-        }
-    }
-
-    pub(super) fn routed(&self) -> Option<&RouteRecord> {
-        match self {
-            Self::Routed(route) | Self::Moving { route, .. } => Some(route),
-            Self::Vacant { .. } | Self::Replacing { .. } => None,
-        }
-    }
-
-    fn names_pool(&self, pool: &Pool) -> bool {
-        self.routed().is_some_and(|route| route.pool == *pool)
-            || match self {
-                Self::Moving { to, .. } => to == pool,
-                Self::Replacing { pool: to, .. } => to == pool,
-                Self::Vacant { .. } | Self::Routed(_) => false,
-            }
-    }
+    pub(super) fn routed(&self) -> Option<&RouteRecord> { self.state.routed() }
 }
 
-/// The exact slot state a journal entry applies over.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case", deny_unknown_fields)]
-pub enum RoutePrior {
-    Vacant { nonce: Uuid },
-    At { position: RoutePosition },
+/// Data shared by the indexed pool reference and the name slot, allowing a reader to reject stale keys.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct IndexedRoute {
+    name: String,
+    admitted: Uuid,
 }
 
-/// How one entry changes a database's route.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RouteIntent {
+    nonce: Uuid,
+    pool: Pool,
+    write: transition::RouteWrite,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum RouteChange {
-    /// A vacant name now routes to the database in `pool`, at generation 1.
     Claimed { pool: Pool },
-    /// The database's route moved from `from` to `to`, at the next generation.
     Moved { from: Pool, to: Pool },
-    /// The route that named the database in `pool` is gone: the database's disposal forgot it, or its name passed to
-    /// another database.
     Gone { pool: Pool },
-    /// The destination is held before the source seals its terminal move.
     MoveReserved { from: Pool, to: Pool },
-    /// The feed observes Gone; the slot keeps the already-admitted successor until its Claimed event.
-    Replaced { from: Pool, to: Pool, successor: Db },
+    MoveAdmitted { from: Pool, to: Pool },
+    MoveCancelled { from: Pool, to: Pool },
 }
 
-/// One change of the route register, journalled at `position`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum RouteEvent {
-    Route {
-        name: String,
-        database: Db,
-        incarnation: Uuid,
-        generation: RouteGeneration,
-        change: RouteChange,
-        prior: RoutePrior,
-    },
+    Route { database: Db, generation: RouteGeneration, change: RouteChange },
     PoolClosed { pool: Pool },
 }
 
-/// One route journal entry (`route-journal/<cell>/<position>`), created once and never rewritten.
+/// Settlement data is kept with the committed entry so a successor can finish either projection.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RouteProjection {
+    name: String,
+    intent: Uuid,
+    state: RouteState,
+    add: Option<PoolReference>,
+    remove: Option<PoolReference>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RouteEntry {
     pub position: RoutePosition,
     pub event: RouteEvent,
+    projection: Option<RouteProjection>,
 }
 
-/// The permanent projection of a pool closure, retained when its feed event expires.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ClosedRoutePool {
@@ -139,56 +179,36 @@ pub struct ClosedRoutePool {
     pub position: RoutePosition,
 }
 
-/// The journal's permanent CAS register (`route-journal-bounds/<cell>/bounds`).
-/// `floor` is the oldest retained position and `through` the last accepted position when `entry` is present.
+/// The permanent CAS key at route-journal-bounds/<cell>/<pool>/bounds.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RouteJournalBounds {
     pub floor: RoutePosition,
-    pub through: RoutePosition,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub entry: Option<RouteEntry>,
+    pub entry: RouteEntry,
 }
 
-impl Default for RouteJournalBounds {
-    fn default() -> Self { Self { floor: RoutePosition(1), through: RoutePosition::ORIGIN, entry: None } }
-}
-
-/// One read of the route journal after an exclusive cursor.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RouteChanges {
-    /// The entries at the positions after the cursor, consecutive and in order; empty when the cursor is the tip.
     Page(Vec<RouteEntry>),
-    /// The cursor lies below the oldest retained position: the reader re-lists the routes and resumes from there.
     Expired { floor: RoutePosition },
-    /// The cursor names a position the journal has not reached.
     Ahead { tip: RoutePosition },
 }
 
-/// One page of the route register as it stood at `position` or later.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RouteSnapshot {
-    /// The settled journal position the listing started at: a reader follows the journal after it.
     pub position: RoutePosition,
     pub routes: Vec<RouteRecord>,
     pub closed_pools: Vec<ClosedRoutePool>,
-    /// The last route key the page examined, when more may follow.
     pub after: Option<String>,
 }
 
-/// One step of a route transition, decided against the route as it stands once every journalled change is settled.
-pub(crate) enum RouteStep<T> {
-    /// Nothing to change: the transition is complete.
+pub(super) enum RouteStep<T> {
     Done(T),
-    /// The vacant name routes to `database` in `pool`.
     Claim { pool: Pool, database: Db },
-    /// Admit a pool move before the source seals.
-    ReserveMove { to: Pool },
-    /// End the old route and admit the successor's claim in the same journal append.
-    Replace { pool: Pool, database: Db },
-    /// The route moves to `to`.
-    Move { to: Pool },
-    /// The route is gone.
+    Replace { database: Db },
+    Reserve { to: Pool, relocation: Relocation },
+    Admit,
+    Finish,
     Vacate,
 }
 
@@ -201,12 +221,16 @@ fn unavailable(detail: impl Into<String>) -> Anomaly {
 }
 
 impl ControlRecords {
-    pub fn route_entry_key(&self, cell: &Cell, position: RoutePosition) -> Result<RegisterKey> {
-        ControlFamily::RouteJournal.key(cell.as_str(), &[&format!("{:020}", position.0)])
+    pub fn route_entry_key(&self, cell: &Cell, pool: &Pool, position: RoutePosition) -> Result<RegisterKey> {
+        ControlFamily::RouteJournal.key(cell.as_str(), &[pool.as_str(), &format!("{:020}", position.0)])
     }
 
-    pub fn route_bounds_key(&self, cell: &Cell) -> Result<RegisterKey> {
-        ControlFamily::RouteJournalBounds.key(cell.as_str(), &["bounds"])
+    pub fn route_bounds_key(&self, cell: &Cell, pool: &Pool) -> Result<RegisterKey> {
+        ControlFamily::RouteJournalBounds.key(cell.as_str(), &[pool.as_str(), "bounds"])
+    }
+
+    fn route_journal_prefix(&self, cell: &Cell, pool: &Pool) -> Result<RegisterPrefix> {
+        ControlFamily::RouteJournal.prefix(cell.as_str(), &[pool.as_str()])
     }
 
     fn route_entry_position(key: &str) -> Result<RoutePosition> {
@@ -217,7 +241,6 @@ impl ControlRecords {
             .ok_or_else(|| unavailable(format!("route journal key {key} names no position")))
     }
 
-    /// The record a listing named, decoded under `family`'s format; `None` once it is gone.
     async fn listed<T: serde::de::DeserializeOwned>(&self, family: ControlFamily, key: &str) -> Result<Option<T>> {
         match self.store.get_tagged(key).await? {
             Some((bytes, _)) => Ok(Some(rtdb_store::register::decode_envelope(family.declaration().format(), &bytes)?)),
@@ -225,209 +248,85 @@ impl ControlRecords {
         }
     }
 
-    pub async fn route_bounds(&self, cell: &Cell) -> Result<RouteJournalBounds> {
-        if let Some(bounds) = self.route_journal_bounds().read(&self.route_bounds_key(cell)?).await? {
-            return Ok(bounds.value);
+    pub async fn route_bounds(&self, cell: &Cell, pool: &Pool) -> Result<Option<RouteJournalBounds>> {
+        Ok(self.route_journal_bounds().read(&self.route_bounds_key(cell, pool)?).await?.map(|bounds| bounds.value))
+    }
+
+    #[cfg(test)]
+    pub(crate) async fn route_tip(&self, cell: &Cell, pool: &Pool) -> Result<RoutePosition> {
+        Ok(self.route_bounds(cell, pool).await?.map_or(RoutePosition::ORIGIN, |bounds| bounds.entry.position))
+    }
+
+    /// The partition's exact CAS observation is returned after helping its last accepted entry settle.
+    async fn settled_route_tip(&self, cell: &Cell, pool: &Pool) -> Result<Option<Tagged<RouteJournalBounds>>> {
+        let observed = self.route_journal_bounds().read(&self.route_bounds_key(cell, pool)?).await?;
+        if let Some(bounds) = &observed {
+            self.project_route_entry(cell, pool, &bounds.value.entry).await?;
         }
-        let prefix = ControlFamily::RouteJournal.prefix(cell.as_str(), &[])?;
-        let first = self.store.list(prefix.as_str(), None, 1).await?;
-        let floor = first.first().map_or(Ok(RoutePosition(1)), |key| Self::route_entry_position(key))?;
-        Ok(RouteJournalBounds { floor, ..RouteJournalBounds::default() })
+        Ok(observed)
     }
 
-    /// Finds the tip from the previous materialized journal when initializing the CAS register.
-    async fn materialized_route_tip(&self, cell: &Cell, mut tip: RoutePosition) -> Result<RoutePosition> {
-        let prefix = ControlFamily::RouteJournal.prefix(cell.as_str(), &[])?;
-        loop {
-            let after = (tip != RoutePosition::ORIGIN).then(|| self.route_entry_key(cell, tip)).transpose()?;
-            let keys = self.store.list(prefix.as_str(), after.as_ref().map(RegisterKey::as_str), TIP_PAGE).await?;
-            let Some(last) = keys.last() else { return Ok(tip) };
-            tip = Self::route_entry_position(last)?;
-            if keys.len() < TIP_PAGE {
-                return Ok(tip);
-            }
-        }
-    }
-
-    pub async fn route_tip(&self, cell: &Cell) -> Result<RoutePosition> {
-        let bounds = self.route_bounds(cell).await?;
-        if bounds.entry.is_some() {
-            Ok(bounds.through)
-        } else {
-            self.materialized_route_tip(cell, bounds.through).await
-        }
-    }
-
-    pub async fn settle_route_tip(&self, cell: &Cell) -> Result<RoutePosition> {
-        Ok(self.settled_route_tip(cell).await?.0)
-    }
-
-    /// Returns the settled position and the *same* observation of the CAS register.
-    async fn settled_route_tip(&self, cell: &Cell) -> Result<(RoutePosition, Option<Tagged<RouteJournalBounds>>)> {
-        let observed = self.route_journal_bounds().read(&self.route_bounds_key(cell)?).await?;
-        let initial = RouteJournalBounds::default();
-        let bounds = observed.as_ref().map_or(&initial, |bounds| &bounds.value);
-        let tip = if let Some(entry) = &bounds.entry {
-            self.project_route_entry(cell, entry).await?;
-            entry.position
-        } else {
-            let tip = self.materialized_route_tip(cell, bounds.through).await?;
-            if tip != RoutePosition::ORIGIN {
-                let entry = self.route_journal().read(&self.route_entry_key(cell, tip)?).await?.ok_or_else(|| {
-                    unavailable(format!("route journal entry {} was trimmed while it was the tip", tip.0))
-                })?;
-                self.settle_route_entry(cell, &entry.value).await?;
-            }
-            tip
-        };
-        Ok((tip, observed))
-    }
-
-    async fn project_route_entry(&self, cell: &Cell, entry: &RouteEntry) -> Result<()> {
-        let key = self.route_entry_key(cell, entry.position)?;
+    async fn project_route_entry(&self, cell: &Cell, pool: &Pool, entry: &RouteEntry) -> Result<()> {
+        let key = self.route_entry_key(cell, pool, entry.position)?;
         if self.route_journal().read(&key).await?.is_none() {
             self.settle_route_entry(cell, entry).await?;
-            if self.route_bounds(cell).await?.floor <= entry.position {
+            let bounds = self.route_bounds(cell, pool).await?;
+            if bounds.is_some_and(|bounds| bounds.floor <= entry.position) {
                 let _ = self.route_journal().create(&key, entry).await?;
             }
         }
         Ok(())
     }
 
-    /// Applies `entry` to its route slot when the slot still holds the exact state the entry applies over; any other
-    /// state means it was applied already, so a settle is idempotent.
     async fn settle_route_entry(&self, cell: &Cell, entry: &RouteEntry) -> Result<()> {
-        let (name, prior, database, incarnation, generation, change) = match &entry.event {
-            RouteEvent::Route { name, prior, database, incarnation, generation, change } => {
-                (name, prior, database, incarnation, generation, change)
-            }
+        match &entry.event {
             RouteEvent::PoolClosed { pool } => {
                 let closed = ClosedRoutePool { pool: pool.clone(), position: entry.position };
                 let _ = self.route_pool_closures().create(&self.route_pool_closure_key(cell, pool)?, &closed).await?;
-                return Ok(());
             }
-        };
-        let key = self.route_key_str(cell, name)?;
-        let Some(slot) = self.routes().read(&key).await? else { return Ok(()) };
-        if slot.value.identity() != *prior {
-            return Ok(());
+            RouteEvent::Route { .. } => {
+                let projection = entry.projection.as_ref().ok_or_else(|| unavailable("Route entry has no projection"))?;
+                let key = self.route_key_str(cell, &projection.name)?;
+                if let Some(slot) = self.routes().read(&key).await?
+                    && slot.value.intent.as_ref().is_some_and(|intent| intent.nonce == projection.intent)
+                {
+                    if let Some(reference) = &projection.add {
+                        let indexed = IndexedRoute { name: projection.name.clone(), admitted: reference.admitted };
+                        let key = self.pool_reference_key(cell, &projection.name, reference)?;
+                        let _ = self.pool_references().create(&key, &indexed).await?;
+                    }
+                    self.clear_route_intent(&key, &slot, projection.state.clone()).await?;
+                }
+                if let Some(reference) = &projection.remove {
+                    let key = self.pool_reference_key(cell, &projection.name, reference)?;
+                    self.store.delete(key.as_str()).await?;
+                }
+            }
         }
-        let next = match change {
-            RouteChange::Claimed { pool } | RouteChange::Moved { to: pool, .. } => RouteSlot::Routed(RouteRecord {
-                pool: pool.clone(),
-                database: *database,
-                incarnation: *incarnation,
-                generation: *generation,
-                position: entry.position,
-            }),
-            RouteChange::MoveReserved { to, .. } => {
-                let route = slot.value.routed().ok_or_else(|| unavailable("Move reservation applies to an absent route"))?;
-                RouteSlot::Moving { route: route.clone(), to: to.clone(), position: entry.position }
-            }
-            RouteChange::Replaced { to, successor, .. } => {
-                RouteSlot::Replacing { pool: to.clone(), database: *successor, position: entry.position }
-            }
-            RouteChange::Gone { .. } => {
-                let _ = self.routes().delete_tagged(&key, &slot.tag).await?;
-                return Ok(());
-            }
-        };
-        let _ = self.routes().cas(&key, Some(&slot.tag), &next).await?;
         Ok(())
     }
 
-    /// Runs one route transition of `name` through the journal: each step is decided against the settled route,
-    /// journalled at the position after the tip and settled, until `decide` answers `Done`.
-    pub(crate) async fn transit_route<T>(
-        &self,
-        cell: &Cell,
-        name: &str,
-        mut decide: impl FnMut(Option<&RouteSlot>) -> Result<RouteStep<T>>,
-    ) -> Result<T> {
-        let key = self.route_key_str(cell, name)?;
-        for _ in 0..APPEND_BUDGET {
-            let (tip, observed) = self.settled_route_tip(cell).await?;
-            let slot = self.routes().read(&key).await?;
-            let state = slot.as_ref().map(|slot| &slot.value);
-            let current = state.and_then(RouteSlot::routed);
-            let step = match state {
-                Some(RouteSlot::Replacing { pool, database, .. }) => {
-                    RouteStep::Claim { pool: pool.clone(), database: *database }
-                }
-                _ => decide(state)?,
-            };
-            if let Some(RouteSlot::Moving { to, .. }) = state {
-                match &step {
-                    RouteStep::Done(_) | RouteStep::Vacate => {}
-                    RouteStep::Move { to: destination } if to == destination => {}
-                    _ => return Err(conflict(name)),
-                }
-            }
-            let (database, incarnation, generation, change) = match (step, current) {
-                (RouteStep::Done(value), _) => return Ok(value),
-                (RouteStep::Claim { pool, database }, None) => {
-                    self.require_open_route_pool(cell, &pool).await?;
-                    (database, Uuid::new_v4(), RouteGeneration::FIRST, RouteChange::Claimed { pool })
-                }
-                (RouteStep::Move { to }, Some(route)) => {
-                    self.require_open_route_pool(cell, &to).await?;
-                    let change = RouteChange::Moved { from: route.pool.clone(), to };
-                    (route.database, route.incarnation, route.generation.next(), change)
-                }
-                (RouteStep::ReserveMove { to }, Some(route)) => {
-                    self.require_open_route_pool(cell, &to).await?;
-                    let change = RouteChange::MoveReserved { from: route.pool.clone(), to };
-                    (route.database, route.incarnation, route.generation, change)
-                }
-                (RouteStep::Replace { pool, database }, Some(route)) => {
-                    self.require_open_route_pool(cell, &pool).await?;
-                    let change = RouteChange::Replaced { from: route.pool.clone(), to: pool, successor: database };
-                    (route.database, route.incarnation, route.generation, change)
-                }
-                (RouteStep::Vacate, Some(route)) => {
-                    (route.database, route.incarnation, route.generation, RouteChange::Gone { pool: route.pool.clone() })
-                }
-                _ => return Err(unavailable(format!("{name}'s route transition does not apply to its route"))),
-            };
-            let prior = match slot {
-                Some(slot) => slot.value.identity(),
-                None => {
-                    let nonce = Uuid::new_v4();
-                    match self.routes().create(&key, &RouteSlot::Vacant { nonce }).await? {
-                        CasOutcome::Applied(_) => RoutePrior::Vacant { nonce },
-                        CasOutcome::Conflict => continue,
-                    }
-                }
-            };
-            let entry = RouteEntry {
-                position: tip.next(),
-                event: RouteEvent::Route { name: name.to_owned(), database, incarnation, generation, change, prior },
-            };
-            self.append_route_entry(cell, observed.as_ref(), &entry).await?;
+    async fn clear_route_intent(&self, key: &RegisterKey, slot: &Tagged<RouteSlot>, state: RouteState) -> Result<()> {
+        if state == RouteState::Vacant {
+            let _ = self.routes().delete_tagged(key, &slot.tag).await?;
+        } else {
+            let _ = self.routes().cas(key, Some(&slot.tag), &RouteSlot { state, intent: None }).await?;
         }
-        Err(conflict(name))
+        Ok(())
     }
 
     async fn append_route_entry(
-        &self,
-        cell: &Cell,
-        observed: Option<&Tagged<RouteJournalBounds>>,
-        entry: &RouteEntry,
+        &self, cell: &Cell, pool: &Pool, observed: Option<&Tagged<RouteJournalBounds>>, entry: &RouteEntry,
     ) -> Result<bool> {
-        let wanted = entry.position.0.saturating_sub(ROUTE_JOURNAL_RETAINED).saturating_add(1);
-        let previous_floor = match observed {
-            Some(bounds) => bounds.value.floor,
-            None => self.route_bounds(cell).await?.floor,
-        };
-        let floor = RoutePosition(previous_floor.0.max(previous_floor.0.saturating_add(TRIM_STEP).min(wanted)));
-        let next = RouteJournalBounds { floor, through: entry.position, entry: Some(entry.clone()) };
+        let floor = RoutePosition(entry.position.0.saturating_sub(ROUTE_JOURNAL_RETAINED).saturating_add(1));
+        let next = RouteJournalBounds { floor, entry: entry.clone() };
         let tag = observed.map(|bounds| &bounds.tag);
-        match self.route_journal_bounds().cas(&self.route_bounds_key(cell)?, tag, &next).await? {
+        match self.route_journal_bounds().cas(&self.route_bounds_key(cell, pool)?, tag, &next).await? {
             CasOutcome::Conflict => Ok(false),
             CasOutcome::Applied(_) => {
-                self.project_route_entry(cell, entry).await?;
+                self.project_route_entry(cell, pool, entry).await?;
                 if floor > RoutePosition(1) {
-                    self.trim_route_journal(cell, floor).await?;
+                    self.trim_route_journal(cell, pool, floor).await?;
                 }
                 Ok(true)
             }
@@ -438,6 +337,19 @@ impl ControlRecords {
         ControlFamily::RoutePoolClosure.key(cell.as_str(), &[pool.as_str()])
     }
 
+    fn pool_reference_prefix(&self, cell: &Cell, pool: &Pool) -> Result<RegisterPrefix> {
+        ControlFamily::RoutePoolReference.prefix(cell.as_str(), &[pool.as_str()])
+    }
+
+    fn pool_reference_key(&self, cell: &Cell, name: &str, reference: &PoolReference) -> Result<RegisterKey> {
+        let hash = hex::encode(sha2::Sha256::digest(name.as_bytes()));
+        ControlFamily::RoutePoolReference.key(cell.as_str(), &[reference.pool.as_str(), &hash, name, &reference.admitted.to_string()])
+    }
+
+    fn pool_references(&self) -> rtdb_store::register::Register<IndexedRoute> {
+        self.store.family(ControlFamily::RoutePoolReference.declaration())
+    }
+
     pub(crate) async fn require_open_route_pool(&self, cell: &Cell, pool: &Pool) -> Result<()> {
         if self.route_pool_closures().read(&self.route_pool_closure_key(cell, pool)?).await?.is_some() {
             return Err(Anomaly::from_code(crate::errors::POOL_CLOSED, format!("Pool {pool} is closed")));
@@ -445,12 +357,10 @@ impl ControlRecords {
         Ok(())
     }
 
-    /// The closure and incoming route writes contend for the same next journal key.
-    /// An empty scan authorizes the closure only if nobody appended against that tip first.
     pub(crate) async fn retire_route_pool(&self, cell: &Cell, pool: &Pool) -> Result<RoutePosition> {
         let key = self.route_pool_closure_key(cell, pool)?;
         for _ in 0..APPEND_BUDGET {
-            let (tip, observed) = self.settled_route_tip(cell).await?;
+            let observed = self.settled_route_tip(cell, pool).await?;
             if let Some(closed) = self.route_pool_closures().read(&key).await? {
                 return Ok(closed.value.position);
             }
@@ -458,41 +368,48 @@ impl ControlRecords {
                 return Err(Anomaly::from_code(crate::errors::POOL_NOT_EMPTY, format!("A route still names pool {pool}")));
             }
             let entry = RouteEntry {
-                position: tip.next(),
+                position: next_position(observed.as_ref())?,
                 event: RouteEvent::PoolClosed { pool: pool.clone() },
+                projection: None,
             };
-            if self.append_route_entry(cell, observed.as_ref(), &entry).await? {
+            if self.append_route_entry(cell, pool, observed.as_ref(), &entry).await? {
                 return Ok(entry.position);
             }
         }
-        Err(Anomaly::from_code(crate::errors::LIFECYCLE_CONFLICT, format!("Pool {pool}'s retirement is contended; retry")))
+        Err(conflict(pool.as_str()))
+    }
+
+    async fn indexed_route(&self, cell: &Cell, pool: &Pool, key: &str) -> Result<Option<RouteSlot>> {
+        let Some(indexed) = self.listed::<IndexedRoute>(ControlFamily::RoutePoolReference, key).await? else {
+            return Ok(None);
+        };
+        let slot = self.routes().read(&self.route_key_str(cell, &indexed.name)?).await?;
+        let reference = PoolReference { pool: pool.clone(), admitted: indexed.admitted };
+        Ok(slot.filter(|slot| slot.value.state.references().contains(&Some(reference))).map(|slot| slot.value))
     }
 
     async fn route_pool_has_entries(&self, cell: &Cell, pool: &Pool) -> Result<bool> {
-        let prefix = ControlFamily::Route.prefix(cell.as_str(), &[])?;
-        let mut after: Option<String> = None;
+        let prefix = self.pool_reference_prefix(cell, pool)?;
+        let mut after = None;
         loop {
-            let keys = self.store.list(prefix.as_str(), after.as_deref(), TIP_PAGE).await?;
-            let mut slots = stream::iter(keys.iter())
-                .map(|key| self.listed::<RouteSlot>(ControlFamily::Route, key))
-                .buffered(ROUTE_READS);
+            let keys = self.store.list(prefix.as_str(), after.as_deref(), SCAN_PAGE).await?;
+            let mut slots = stream::iter(&keys).map(|key| self.indexed_route(cell, pool, key)).buffered(ROUTE_READS);
             while let Some(slot) = slots.try_next().await? {
-                if slot.is_some_and(|slot| slot.names_pool(pool)) {
+                if slot.is_some() {
                     return Ok(true);
                 }
             }
             drop(slots);
-            if keys.len() < TIP_PAGE {
+            if keys.len() < SCAN_PAGE {
                 return Ok(false);
             }
             after = keys.into_iter().last();
         }
     }
 
-    /// The CAS raised the floor before a trim deletes any old page keys.
-    async fn trim_route_journal(&self, cell: &Cell, floor: RoutePosition) -> Result<()> {
-        let prefix = ControlFamily::RouteJournal.prefix(cell.as_str(), &[])?;
-        for key in self.store.list(prefix.as_str(), None, (TRIM_STEP * 2) as usize).await? {
+    async fn trim_route_journal(&self, cell: &Cell, pool: &Pool, floor: RoutePosition) -> Result<()> {
+        let prefix = self.route_journal_prefix(cell, pool)?;
+        for key in self.store.list(prefix.as_str(), None, TRIM_STEP as usize).await? {
             if Self::route_entry_position(&key)? >= floor {
                 break;
             }
@@ -501,16 +418,38 @@ impl ControlRecords {
         Ok(())
     }
 
-    /// Forgets `name`'s route if it still holds the state a disposer observed (`stamp`).
-    pub async fn forget_route(&self, cell: &Cell, name: &str, stamp: RouteStamp) -> Result<()> {
-        self.transit_route(cell, name, |current| {
-            Ok(match current.and_then(RouteSlot::routed) {
-                Some(route) if route.stamp() == stamp => RouteStep::Vacate,
-                _ => RouteStep::Done(()),
-            })
-        })
-        .await
+    /// Releases the source reference after its terminal name has been marked moved.
+    pub(crate) async fn release_route_move(&self, cell: &Cell, from: &Pool, name: &str, retry: &ReceiptKey) -> Result<()> {
+        let key = self.route_key_str(cell, name)?;
+        let Some(slot) = self.routes().read(&key).await? else { return Ok(()) };
+        let RouteState::Moving {
+            source, relocation: Relocation::Lifecycle(owner), admission: Admission::Published { destination }, ..
+        } = &slot.value.state else { return Ok(()) };
+        if source.route.pool == *from && owner == retry {
+            let reference = self.pool_reference_key(cell, name, &source.reference())?;
+            // Only marker completion removes this token. A later admission has its own token.
+            self.store.delete(reference.as_str()).await?;
+            self.clear_route_intent(&key, &slot, RouteState::Routed(destination.clone())).await?;
+        }
+        Ok(())
     }
+
+    pub async fn forget_route(&self, cell: &Cell, pool: &Pool, name: &str, stamp: RouteStamp) -> Result<()> {
+        self.transit_route(cell, name, Some(pool), |current| Ok(match current {
+            RouteState::Routed(placed) if placed.route.pool == *pool && placed.route.stamp() == stamp => RouteStep::Vacate,
+            RouteState::Moving { .. } if current.routed().is_some_and(|route| route.stamp() == stamp) => return Err(conflict(name)),
+            _ => RouteStep::Done(()),
+        })).await
+    }
+}
+
+fn next_position(observed: Option<&Tagged<RouteJournalBounds>>) -> Result<RoutePosition> {
+    let tip = observed.map_or(RoutePosition::ORIGIN, |bounds| bounds.value.entry.position);
+    let next = tip.next();
+    if next == tip {
+        return Err(unavailable("Route journal positions exhausted"));
+    }
+    Ok(next)
 }
 
 #[cfg(test)]

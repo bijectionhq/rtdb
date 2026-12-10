@@ -34,11 +34,18 @@ fn cell_create() -> String {
 }
 
 #[test]
-fn route_and_name_binding_are_cell_create_only() {
-    for family in [ControlFamily::Route, ControlFamily::NameBinding] {
+fn only_control_can_write_route_state_and_name_bindings_remain_cell_create_only() {
+    let binding = ControlFamily::NameBinding.declaration();
+    assert_eq!((binding.scope_kind(), binding.grant_class()), (ScopeKind::Cell, GrantClass::CellCreateOnly));
+    assert!(ControlFamily::NameBinding.key("c1", &["k"]).unwrap().as_str().starts_with("rtdb/cell/c1/cell-create/"));
+
+    for family in [ControlFamily::Route, ControlFamily::RouteJournal, ControlFamily::RouteJournalBounds,
+        ControlFamily::RoutePoolClosure, ControlFamily::RoutePoolReference]
+    {
         let declaration = family.declaration();
-        assert_eq!((declaration.scope_kind(), declaration.grant_class()), (ScopeKind::Cell, GrantClass::CellCreateOnly), "{family:?}");
-        assert!(family.key("c1", &["k"]).unwrap().as_str().starts_with("rtdb/cell/c1/cell-create/"), "{family:?}");
+        assert_eq!((declaration.scope_kind(), declaration.grant_class()), (ScopeKind::Cell, GrantClass::CellAdmin), "{family:?}");
+        assert_eq!(grant(Principal::Node, declaration.grant_class()).write, None, "{family:?}");
+        assert!(grant(Principal::Control, declaration.grant_class()).write.is_some(), "{family:?}");
     }
 }
 
@@ -85,7 +92,7 @@ fn a_node_writes_cell_create_only_with_if_none_match() {
 
 #[test]
 fn no_other_node_statement_allows_a_write_or_delete_over_cell_create() {
-    let probe = format!("{REGISTERS}/rtdb/cell/c1/cell-create/rtdb-cell/route/00/probe");
+    let probe = format!("{REGISTERS}/rtdb/cell/c1/cell-create/rtdb-cell/name-binding/00/probe");
     for statement in section(Some("p1"), "node") {
         if statement["Sid"] == "NodeCellCreateWrite" || statement["Effect"] != "Allow" {
             continue;

@@ -114,12 +114,15 @@ The surfaces render it typed: `rtdb.data.v1` `Refusal.moved`, `rtdb.error.v1` `E
 
 ### The route journal and feed
 
-Every change of the route register is one entry of the cell's route journal at the position after its settled tip.
-The control process accepts the entry by CAS on the permanent, cell-admin journal tip, then settles its route or closure projection and publishes the immutable feed entry.
-The next append must settle the predecessor and compare against the tag used to decide against it, even when a delayed request outlives the feed's retention window.
-An entry names the exact state it applies over, so repeating settlement cannot overwrite a later state.
+Each pool has its own permanent CAS at `route-journal-bounds/<cell>/<pool>/bounds` and immutable entries at `route-journal/<cell>/<pool>/<position>`.
+A claim, same-pool rebind, or disposal writes only its own pool's journal.
+A cell-wide name slot carries one durable write intent with a fresh identity, so competing operations on that name cannot commit in different pools.
+Control settles the selected partition's previous entry, rechecks the exact name intent, then compares against the same partition tag when appending.
+An accepted entry settles its name or closure projection before publishing, and a repeated settlement cannot overwrite a later name intent.
+A pool-local reference index tracks live routes and admitted moves.
+References use admission-specific identities so delayed cleanup cannot remove a later route's reference.
 Pool nodes forward route claims and loss succession to control over the cell peer protocol, which derives the source pool from the live node's certificate.
-Protected route CAS and deletion stay with control.
+The route slots, journal, bounds, closures and reference index are control-written cell-admin families with read access for serving nodes.
 Pool readers can discover members of the reserved control pool through a read-only grant on that pool's self-owned records.
 
 At cell genesis, the control process commissions the deployment's declared databases under its certified control tenure.
@@ -133,26 +136,37 @@ A name, id or declaration conflict fails startup with a typed refusal.
 
 Claimed starts a route at generation 1, Moved advances its generation, and Gone ends it.
 Dropped routes stay until disposal forgets them.
-Rebinding and loss succession publish Gone and then Claimed, with the successor already admitted in the slot as part of the Gone decision.
-A lifecycle pool move publishes MoveReserved before sealing the source and replaces that reservation with the destination route on Moved.
-The reservation leaves reads routed to the source and makes the destination ineligible for retirement until the move completes.
+Rebinding and loss succession publish Gone and then Claimed, with an admitted reference held across both decisions.
+A lifecycle pool move publishes MoveReserved in the source partition while reads still route to the source.
+It then publishes MoveAdmitted in the destination partition before dispatching the source seal.
+If the destination has closed, the source publishes MoveCancelled and a later operation can use the source route.
+After the source seal and destination adopt, control records the outcome under the source pool's lifecycle retry key, publishes Moved in the destination, marks the source name moved, and releases the source reference.
+After a crash, the same retry helps any accepted journal entry and the saved outcome resumes unfinished publication or marking.
 
 `rtdb.cell.v1.Cell/RetirePool` requires a cell-wide capability expressly granting `retire-pool` and refuses a supplied writer epoch.
 The serving node presents the client chain and its proved key to control, which verifies the chain under the current cell roots and executes the act on its lifecycle desk.
-The successful reply is kept in the target pool's lifecycle receipts and reports the closure event's position.
+The successful reply is kept in the target pool's lifecycle receipts and reports the pool-local closure position.
 A route or outstanding admission naming the pool causes `PoolNotEmpty` and no closure.
-An empty scan and a competing claim or move reservation use the same journal CAS tag, so the winner determines whether the pool closes or accepts the incoming route.
+Control checks just that pool's reference prefix and uses the same bounds CAS as admissions into that pool.
 Once closed, a pool name is permanently unavailable to new claims and moves in, which return `PoolClosed`.
 
-`RouteChanges(after, limit)` pages consecutive feed positions after an exclusive cursor, returning `RouteCursorExpired { floor }` below retention and `InvalidRequest` past the tip.
-The latest committed entry can be read from the CAS register if control stopped before publishing it.
-The journal retains the newest 2^20 entries and advances its floor before trimming.
-`RouteSnapshot` starts from a settled journal position, then pages routes and permanent pool closures with their own positions so the reader can resume after the snapshot position.
+`RouteChanges(pool, after, limit)` pages consecutive feed positions after an exclusive pool-local cursor.
+It returns `RouteCursorExpired { pool, floor }` below retention and `InvalidRequest` past the tip.
+Each journal retains the newest 2^20 entries and advances its floor before trimming.
+Its latest accepted entry can be read from its bounds if control stopped before publishing it.
+`RouteSnapshot(pool)` starts at a settled pool-local position, lists routes placed there, and returns the permanent closure on the first page when present.
+A continuation is bound to the cell, pool and starting position.
+To maintain a cell-wide hint table, observe the pool roster and combine the snapshot and feed for each pool.
+Merge by database identity and route generation, and compare journal positions only within their pool.
+Only Claimed, Moved and Gone change placement.
+A terminal Gone for a generation supersedes its earlier placement even if it arrives on a different partition during an operator rebind.
+Discard existing cell-wide cursors at the cutover and take fresh scoped snapshots.
+
 Both reads require Read on the whole cell.
 A nonzero `RouteChangesRequest.wait_millis` holds a caught-up request until the node's route view advances or the deadline passes.
 The node caps the wait at 30 seconds and admits up to 256 concurrent holders.
-One supervised journal reader feeds the in-memory view while there are held requests.
-The per-request store read establishes the initial page or the caught-up cursor, and parked callers share the in-memory page.
+One supervised journal reader feeds the in-memory view for the partitions with held interest.
+A request establishes its initial page or caught-up cursor once, then shares the in-memory page while parked.
 The node checks the capability again before answering.
 
 ## Suspension, row deadlines, pool feed, and shards
