@@ -310,6 +310,20 @@ impl<T: Signable> RootSigned<T> {
         &self.signatures
     }
 
+    fn unverified_payload(&self) -> Result<T>
+    where
+        T: PartialEq,
+    {
+        let (first, rest) = self.signatures.split_first().ok_or_else(invalid_capability)?;
+        let payload = first.unverified_payload().map_err(|_| invalid_capability())?;
+        for signed in rest {
+            if signed.unverified_payload().map_err(|_| invalid_capability())? != payload {
+                return Err(invalid_capability());
+            }
+        }
+        Ok(payload)
+    }
+
     /// One signature encodes as its COSE_Sign1 bytes, the single-key form; several as an array of them.
     fn encode(&self, encoder: &mut Encoder<Vec<u8>>) -> std::result::Result<(), encode::Error<Infallible>> {
         match self.signatures.as_slice() {
@@ -978,6 +992,117 @@ impl<'a> Parent<'a> {
     }
 }
 
+/// A leafless chain with at least one signed delegation under an operator root.
+/// A delegate may add a delegation or finish the prefix with a leaf for presentation.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Prefix {
+    coordinates: Coordinates,
+    delegations: Delegations,
+}
+
+impl Prefix {
+    pub fn new(
+        cell: CellName, root: RootRef, root_version: u64, first: impl Into<RootSigned<Delegation>>,
+    ) -> Result<Self> {
+        let coordinates = Coordinates::new(cell, root, root_version)?;
+        let delegations = Delegations::new(first.into(), Vec::new())?;
+        let prefix = Self::from_parts(coordinates, delegations).ok_or_else(invalid_capability)?;
+        check_chain_size(prefix.encode_cbor().len())?;
+        Ok(prefix)
+    }
+
+    fn from_parts(coordinates: Coordinates, delegations: Delegations) -> Option<Self> {
+        matches!(&coordinates.root, RootRef::Operator(_)).then_some(Self { coordinates, delegations })
+    }
+
+    pub fn cell(&self) -> &CellName {
+        &self.coordinates.cell
+    }
+
+    pub fn root(&self) -> &RootRef {
+        &self.coordinates.root
+    }
+
+    pub fn root_version(&self) -> u64 {
+        self.coordinates.root_version
+    }
+
+    pub fn delegation_count(&self) -> usize {
+        self.delegations.len()
+    }
+
+    /// Parses the canonical delegation payloads in route order for use before trusted roots are available.
+    /// Use the prefix verifier to validate signatures and authority.
+    pub fn unverified_delegations(&self) -> Result<Vec<Delegation>> {
+        let first = self.delegations.first.unverified_payload()?;
+        let mut links = Vec::with_capacity(self.delegation_count());
+        links.push(first);
+        for signed in &self.delegations.rest {
+            links.push(signed.unverified_payload().map_err(|_| invalid_capability())?);
+        }
+        Ok(links)
+    }
+
+    /// Appends a delegation envelope. Verification checks its signature and attenuation.
+    pub fn delegate(mut self, next: Signed<Delegation>) -> Result<Self> {
+        if self.delegation_count() == MAX_DELEGATIONS {
+            return Err(invalid_capability());
+        }
+        self.delegations.rest.push(next);
+        check_chain_size(self.encode_cbor().len())?;
+        Ok(self)
+    }
+
+    /// Appends the leaf envelope. The resulting chain still requires verification.
+    pub fn finish(self, leaf: Signed<Leaf>) -> Result<Chain> {
+        let chain = Chain {
+            coordinates: self.coordinates,
+            links: Links::Delegated { delegations: self.delegations, leaf },
+        };
+        check_chain_size(chain.encode_cbor().len())?;
+        Ok(chain)
+    }
+
+    /// The prefix's canonical CBOR: [cell, root, root_version, [delegation links...]].
+    pub fn encode_cbor(&self) -> Vec<u8> {
+        let mut encoder = Encoder::new(Vec::new());
+        encoder.array(4).expect("Vec write");
+        self.coordinates.encode(&mut encoder);
+        self.delegations.encode(&mut encoder);
+        encoder.into_writer()
+    }
+
+    pub fn decode_cbor(bytes: &[u8]) -> Result<Self> {
+        check_chain_size(bytes.len())?;
+        let parsed = (|| -> Option<Self> {
+            let mut decoder = Decoder::new(bytes);
+            if decoder.array().ok()? != Some(4) {
+                return None;
+            }
+            let coordinates = Coordinates::decode(&mut decoder)?;
+            let count = usize::try_from(decoder.array().ok()??).ok()?;
+            let delegations = Delegations::decode(&mut decoder, count)?;
+            if decoder.position() != bytes.len() {
+                return None;
+            }
+            Self::from_parts(coordinates, delegations)
+        })()
+        .ok_or_else(invalid_capability)?;
+        if parsed.encode_cbor().as_slice() != bytes {
+            return Err(invalid_capability());
+        }
+        Ok(parsed)
+    }
+
+    /// Verifies the prefix against the current roots and returns its last delegation.
+    /// The caller checks that the prefix names its expected cell.
+    pub fn verify(&self, roots: &PoolRoots, now: Timestamp) -> Result<Delegation> {
+        self.coordinates.verify_at_root(roots, |ceiling, root_rule| {
+            self.coordinates.verify_delegations(&self.delegations, &ceiling, &root_rule, now)
+        })
+    }
+}
+
 impl Chain {
     /// A one-link chain: the root signs the leaf.
     pub fn single_leaf(
@@ -1020,6 +1145,15 @@ impl Chain {
         }
     }
 
+    /// Reads the canonical leaf payload before trusted roots are available.
+    /// Use the chain verifier to validate its signature and authority.
+    pub fn unverified_leaf(&self) -> Result<Leaf> {
+        match &self.links {
+            Links::Leaf(leaf) => leaf.unverified_payload(),
+            Links::Delegated { leaf, .. } => leaf.unverified_payload().map_err(|_| invalid_capability()),
+        }
+    }
+
     /// The chain's CBOR: [cell, root, root_version, [delegation links...], leaf link].
     /// A link the root signs is its one COSE_Sign1's bytes, or under a threshold root an array of two or more in
     /// ascending byte order; a link a delegate signs is its one COSE_Sign1's bytes.
@@ -1041,9 +1175,7 @@ impl Chain {
     }
 
     pub fn decode_cbor(bytes: &[u8]) -> Result<Self> {
-        if bytes.len() > MAX_CHAIN_BYTES {
-            return Err(invalid_capability());
-        }
+        check_chain_size(bytes.len())?;
         let parsed = (|| -> Option<Self> {
             let mut decoder = Decoder::new(bytes);
             if decoder.array().ok()? != Some(5) {
@@ -1139,6 +1271,13 @@ impl Chain {
 
         Ok(leaf)
     }
+}
+
+fn check_chain_size(len: usize) -> Result<()> {
+    if len > MAX_CHAIN_BYTES {
+        return Err(invalid_capability());
+    }
+    Ok(())
 }
 
 /// Whether a link's access fits its chain: present on every link under the assignment root and never wider than

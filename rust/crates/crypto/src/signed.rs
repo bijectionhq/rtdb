@@ -128,6 +128,23 @@ impl<T: Signable> Signed<T> {
         {
             return Err(invalid());
         }
+        Self::decode_payload(payload)
+    }
+
+    /// Reads the canonical payload with its expected signing domain, before a verification key is available.
+    /// Use [`Self::verify`] before relying on any claims from the payload.
+    pub fn unverified_payload(&self) -> Result<T> {
+        let (header, payload, signature) = self.parts().ok_or_else(invalid)?;
+        if (header != protected(SignatureAlgorithm::Ed25519, T::DOMAIN).as_slice()
+            && header != protected(SignatureAlgorithm::EcdsaP256Sha256, T::DOMAIN).as_slice())
+            || self.bytes != envelope(header, payload, signature)
+        {
+            return Err(invalid());
+        }
+        Self::decode_payload(payload)
+    }
+
+    fn decode_payload(payload: &[u8]) -> Result<T> {
         let value = T::decode_cbor(payload).ok_or_else(invalid)?;
         if value.encode_cbor().as_slice() != payload {
             return Err(invalid());
@@ -271,6 +288,8 @@ mod tests {
 
         assert_eq!(external, Signed::sign(&value, &signer).unwrap());
         assert_eq!(external.verify(signer.public_key()).unwrap(), value);
+        assert_eq!(external.unverified_payload().unwrap(), value);
+        assert!(Signed::<OtherDomain>::from_bytes(external.as_bytes()).unwrap().unverified_payload().is_err());
         assert!(prepared.attach_der(&[0x30, 6, 2, 1, 1, 2, 1, 2]).is_err());
     }
 

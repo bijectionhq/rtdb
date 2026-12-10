@@ -444,6 +444,103 @@ fn externally_signed_threshold_chain_matches_synchronous_chain_bytes() {
 }
 
 #[test]
+fn leafless_prefix_verifies_round_trips_and_extends_to_a_complete_chain() {
+    let (issuer, cosigner, delegate, next) = (signer(1), signer(2), signer(3), signer(4));
+    let rights = RightSet::only(Right::Read);
+    let roots = in_pool(&register_root(threshold(2, &[&issuer, &cosigner]), Coverage::Cell, rights));
+    let first = Delegation {
+        cell: cell(),
+        root: RootRef::Operator(root_id("custodian")),
+        root_version: 1,
+        parent_digest: [0; 32],
+        delegate: delegate.public_key().clone(),
+        coverage: Coverage::Cell,
+        rights,
+        expires_at: Timestamp(2 * MAX_LEAF_MICROS),
+        access: None,
+    };
+    let signed_first = RootSigned::new(vec![
+        Signed::sign(&first, &cosigner).unwrap(),
+        Signed::sign(&first, &issuer).unwrap(),
+    ])
+    .unwrap();
+    let prefix = Prefix::new(cell(), first.root.clone(), 1, signed_first.clone()).unwrap();
+    let bytes = prefix.encode_cbor();
+    let received = Prefix::decode_cbor(&bytes).unwrap();
+    assert_eq!(received, prefix);
+    assert_eq!(received.unverified_delegations().unwrap(), [first.clone()]);
+    assert_eq!(received.verify(&roots, Timestamp(10)).unwrap(), first);
+    assert!(received.verify(&roots, first.expires_at).is_err());
+    assert!(Chain::decode_cbor(&bytes).is_err());
+
+    let child = Delegation {
+        parent_digest: Chain::link_digest(&first),
+        delegate: next.public_key().clone(),
+        coverage: db_coverage(DB, b"birth", LabelCoverage::All),
+        expires_at: Timestamp(100),
+        ..first.clone()
+    };
+    let signed_child = Signed::sign(&child, &delegate).unwrap();
+    let extended = received.clone().delegate(signed_child.clone()).unwrap();
+    let extended = Prefix::decode_cbor(&extended.encode_cbor()).unwrap();
+    assert_eq!(extended.unverified_delegations().unwrap(), [first.clone(), child.clone()]);
+    assert_eq!(extended.verify(&roots, Timestamp(10)).unwrap(), child);
+
+    let wrong_key = received.clone().delegate(Signed::sign(&child, &issuer).unwrap()).unwrap();
+    assert!(wrong_key.verify(&roots, Timestamp(10)).is_err());
+    let wider = Delegation { rights: rights.with(Right::Write), ..child.clone() };
+    let wider = received.delegate(Signed::sign(&wider, &delegate).unwrap()).unwrap();
+    assert!(wider.verify(&roots, Timestamp(10)).is_err());
+
+    let leaf = Leaf {
+        parent_digest: Chain::link_digest(&child),
+        coverage: child.coverage.clone(),
+        ..custodian_leaf(rights)
+    };
+    let signed_leaf = Signed::sign(&leaf, &next).unwrap();
+    let finished = extended.finish(signed_leaf.clone()).unwrap();
+    let synchronous = Chain::delegated(cell(), first.root, 1, signed_first, vec![signed_child], signed_leaf).unwrap();
+    assert_eq!(finished.encode_cbor(), synchronous.encode_cbor());
+    assert_eq!(finished.unverified_leaf().unwrap(), leaf);
+    assert_eq!(finished.verify(&roots, SUBJECT_KEY, Timestamp(10)).unwrap(), leaf);
+    assert!(Prefix::decode_cbor(&finished.encode_cbor()).is_err());
+}
+
+#[test]
+fn prefix_refuses_noncanonical_empty_and_oversized_encodings() {
+    let root = RootRef::Operator(root_id("custodian"));
+    let signed = Signed::<Delegation>::from_bytes(&[0]).unwrap();
+    let prefix = Prefix::new(cell(), root.clone(), 1, signed.clone()).unwrap();
+    let bytes = prefix.encode_cbor();
+    let mut overlong_array = vec![0x98, 4];
+    overlong_array.extend_from_slice(&bytes[1..]);
+    assert!(Prefix::decode_cbor(&overlong_array).is_err());
+    let mut trailing = bytes;
+    trailing.push(0);
+    assert!(Prefix::decode_cbor(&trailing).is_err());
+
+    let mut empty = Encoder::new(Vec::new());
+    empty.array(4).unwrap();
+    Coordinates::new(cell(), root.clone(), 1).unwrap().encode(&mut empty);
+    empty.array(0).unwrap();
+    assert!(Prefix::decode_cbor(&empty.into_writer()).is_err());
+    assert!(Prefix::decode_cbor(&vec![0; MAX_CHAIN_BYTES + 1]).is_err());
+    assert!(Prefix::new(cell(), root.clone(), 0, signed.clone()).is_err());
+    assert!(Prefix::new(cell(), RootRef::PoolSigner { pool: pool() }, 1, signed.clone()).is_err());
+
+    let mut full = prefix;
+    for _ in 1..MAX_DELEGATIONS {
+        full = full.delegate(signed.clone()).unwrap();
+    }
+    assert!(full.delegate(signed).is_err());
+    let large = vec![0; MAX_CHAIN_BYTES / 2];
+    let signed = Signed::<Delegation>::from_bytes(&large).unwrap();
+    let prefix = Prefix::new(cell(), root, 1, signed.clone()).unwrap();
+    assert!(prefix.clone().delegate(signed).is_err());
+    assert!(prefix.finish(Signed::<Leaf>::from_bytes(&large).unwrap()).is_err());
+}
+
+#[test]
 fn a_threshold_rotation_needs_k_distinct_signers_of_the_current_rule() {
     let (k1, k2, k3) = (signer(1), signer(2), signer(3));
     let ceiling = RootCeiling { coverage: Coverage::Cell, rights: RightSet::only(Right::Read) };

@@ -137,6 +137,11 @@ value CapabilityLink {
 -- Each signature under a threshold root can be prepared and attached independently over the same payload.
 -- An attached signature must pass the same admission checks as a signature produced synchronously.
 
+-- A leafless prefix carries the cell, operator root, positive root version and one to seven signed delegations as a canonical four-element CBOR array of at most 16 KiB.
+-- Prefix verification checks the installed root, the root rule, every subsequent delegate signature, parent digest, attenuation and expiry, and yields the final delegation.
+-- Extending a prefix preserves its prior delegations and is subject to the same bounds and verification rules.
+-- A prefix carries no authority to make a request until a leaf is attached and the complete five-element chain verifies against the connection's proved key.
+
 value RootRule {
     kind: String
     k: Integer

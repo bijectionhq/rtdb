@@ -36,6 +36,9 @@ Each threshold signer can prepare and attach its own signature over the same lin
 A root's rule is `Single { key }` or `Threshold(ThresholdRule)`, a k-of-n rule over 2 to 32 distinct keys, valid by construction.
 The rule signs the chain's first link and every rotation of the root: one signature under a single rule, carried as its bare COSE_Sign1 bytes, and k to n by distinct keys under a threshold rule, carried as an array of two or more in ascending byte order; a duplicate signer is refused.
 Each later link carries one signature by its parent's delegate.
+A leafless `Prefix` carries one to seven delegations under a cell root as `[cell, root, root_version, [delegations]]`.
+`Prefix::verify` returns the last delegation after checking the installed root and the same delegation signatures and attenuation used for complete chains.
+`Prefix::delegate` appends a delegation, and `Prefix::finish` attaches a signed leaf to produce the complete chain for request admission.
 A link's `parent_digest` is SHA-256 of the parent's signing domain, a zero byte and its deterministic CBOR content, so it does not depend on how many signatures the parent carries.
 A leaf binds the SHA-256 of the client key's DER SubjectPublicKeyInfo, and a chain presented on a connection that proved another key, or none, is refused.
 A leaf admits only while it expires within `MAX_LEAF_MICROS` (5 minutes) of the admitting node's clock, so authority is the cell root, then delegations bound to the live tenure, then a per-use leaf.
