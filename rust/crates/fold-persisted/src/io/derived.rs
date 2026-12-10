@@ -9,7 +9,7 @@ use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::allocation::ObjectAllocator;
 use rtdb_unit_store::unit_name::UnitName;
 use rtdb_format::catalog::entry::TableEntry;
-use rtdb_columnar::page_layout::ObjectForm;
+use rtdb_format::ipc::pages::ObjectForm;
 use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, coord::Version}, rtdb_budget::kernel::ObjectName};
 use crate::derived::{DerivedCatalog, DerivedInput, StagedDerived};
 

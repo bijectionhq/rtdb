@@ -62,10 +62,6 @@ pub const NEGATIVE_POSITION: Code = Code::new(
     "rtdb.format/negative-position",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
-pub const UNPARSEABLE_ARROW_FILE: Code = Code::new(
-    "rtdb.format/unparseable-arrow-file",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
 pub const UNRESOLVABLE_OBJECT_NAME: Code = Code::new(
     "rtdb.format/unresolvable-object-name",
     Kind::Incorrect(IncorrectKind::Invalid),

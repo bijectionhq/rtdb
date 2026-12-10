@@ -9,7 +9,7 @@ use rtdb_blob::{
     sha256,
 };
 use rtdb_keys::names::LineageId;
-use rtdb_columnar::page_layout::ObjectForm;
+use rtdb_format::ipc::pages::ObjectForm;
 use rtdb_keys::memory::{ManualLeaseClock, memory_keyrings};
 use rtdb_store::{
     ObjectRead, fork_upload::{

@@ -176,3 +176,7 @@ pub const TRIE_SORT_ALLOCATION: Code = Code::new(
 );
 pub const COW_TREE: Code = Code::new(crate::cow_page::COW_TREE_ERROR, Kind::Fault(FaultKind::Internal));
 pub const SHARD_RECORD_UNSUPPORTED: Code = Code::new(crate::log_record::shard::SHARD_RECORD_UNSUPPORTED, Kind::Unsupported(UnsupportedKind::Unsupported));
+pub const UNPARSEABLE_ARROW_FILE: Code = Code::new(
+    "rtdb.format/unparseable-arrow-file",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);

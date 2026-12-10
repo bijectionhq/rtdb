@@ -172,7 +172,7 @@ impl<'a> Archive<'a> {
         let header = seal_pack::Header::decode(bytes.get(..seal_pack::HEADER_BYTES as usize).ok_or_else(seal_pack::malformed)?)?;
         if (header.first, header.last) != (range.first, range.last) { return Err(seal_pack::malformed()); }
         let name = crate::unit_name::UnitName::new(self.key(range)?)?;
-        let stored = sealing.put_unit(&name, rtdb_columnar::page_layout::ObjectForm::Opaque, bytes).await?;
+        let stored = sealing.put_unit(&name, rtdb_format::ipc::pages::ObjectForm::Opaque, bytes).await?;
         Ok(Pack { entry: Entry { range, birth: header.birth }, seal: stored.sealed.map(|stored| stored.seal) })
     }
 

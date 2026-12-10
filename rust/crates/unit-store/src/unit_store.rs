@@ -16,7 +16,7 @@ use crate::publication::{TagOrigin, UploadTag, WriterEpoch};
 use async_trait::async_trait;
 use bytes::Bytes;
 use keyhome::Keyring;
-use rtdb_columnar::page_layout::{self, ObjectForm};
+use rtdb_format::ipc::pages::{self, ObjectForm};
 use {rtdb_keys::names::KeyringId, rtdb_keys::names::LineageId, rtdb_keys::names::UnitSeal};
 
 pub use super::plaintext_cache::PlaintextTier;
@@ -62,7 +62,7 @@ struct Sealer<'a> {
 impl Sealer<'_> {
     async fn seal(&self, name: UnitName, form: ObjectForm, plaintext: &Bytes) -> Result<SealedUnit> {
         let key = name.key();
-        let layout = page_layout::of(form, plaintext).map_err(|error| malformed(key, error))?;
+        let layout = pages::of(form, plaintext).map_err(|error| malformed(key, error))?;
         let mut assigned = self.keys.assign(key).await?;
         for _ in 0..SEAL_ATTEMPTS {
             assigned = self.keys.renewed(key, assigned).await?;
@@ -90,7 +90,7 @@ impl Sealer<'_> {
                 let io = |error| Error::io(&path, error);
                 let mut plaintext = std::fs::File::open(&path).map_err(io)?;
                 let length = plaintext.metadata().map_err(io)?.len();
-                let layout = page_layout::of_reader(form, &mut plaintext, length).map_err(|error| malformed(&object, error))?;
+                let layout = pages::of_reader(form, &mut plaintext, length).map_err(|error| malformed(&object, error))?;
                 plaintext.seek(SeekFrom::Start(0)).map_err(io)?;
                 if !assigned.has_live_lease() { return Ok(Err(assigned)) }
                 let mut sealed = tempfile::NamedTempFile::new().map_err(io)?;
@@ -121,7 +121,7 @@ impl Sealer<'_> {
                 let io = |error| Error::io(scratch.path(), error);
                 let length = scratch.len();
                 let mut reader = scratch.open().map_err(io)?;
-                let layout = page_layout::of_reader(form, &mut reader, length).map_err(|error| malformed(&object, error))?;
+                let layout = pages::of_reader(form, &mut reader, length).map_err(|error| malformed(&object, error))?;
                 reader.seek(SeekFrom::Start(0)).map_err(io)?;
                 if !assigned.has_live_lease() { return Ok(Err(assigned)) }
                 let mut sealed = tempfile::NamedTempFile::new().map_err(io)?;

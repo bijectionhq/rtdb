@@ -3,7 +3,7 @@
 //! A page is the unit of encryption, statistics, compression and rewrite.
 //! An Arrow IPC file's pages are its own: the schema prefix, each dictionary and record-batch block, and the footer.
 //! Within a record-batch page, each top-level column's buffers are one chunk, so that a column opens under its own key.
-//! Any other object is cut into pages of [`FIXED_PAGE_BYTES`], each one chunk.
+//! Any other object is cut into pages of [`rtdb_seal::layout::FIXED_PAGE_BYTES`], each one chunk.
 //! Which of the two an object is, its writer declares as its [`ObjectForm`]: the bytes are never sniffed, so an Arrow
 //! file whose footer does not parse is refused rather than laid out in pages its blocks cut across.
 
@@ -198,6 +198,30 @@ mod tests {
         writer.finish().unwrap();
         drop(writer);
         bytes
+    }
+
+    #[test]
+    fn prepared_blocks_start_pages() {
+        let schema = Arc::new(Schema::new(vec![Field::new("a", DataType::Int64, false)]));
+        let blocks = [1_i64, 2].map(|value| {
+            let batch = RecordBatch::try_new(
+                Arc::clone(&schema),
+                vec![Arc::new(Int64Array::from(vec![value]))],
+            ).unwrap();
+            let mut frame = Vec::new();
+            let (metadata, body) = super::super::canonical::encode_record_batch(&schema, &batch, &mut frame).unwrap();
+            (frame, metadata, body)
+        });
+        let (bytes, pages) = super::super::write_prepared_file(&schema, &blocks).unwrap();
+        let layout = of(ObjectForm::ArrowIpc, &bytes).unwrap();
+        assert_eq!(pages, [1, 2]);
+        assert_eq!(layout.page_count(), 4);
+        for (page, (frame, _, _)) in pages.into_iter().zip(&blocks) {
+            let (preceding, rest) = layout.pages().split_at(page as usize);
+            let start: usize = preceding.iter().flatten().map(|chunk| chunk.length as usize).sum();
+            let length: usize = rest[0].iter().map(|chunk| chunk.length as usize).sum();
+            assert_eq!(&bytes[start..start + length], frame);
+        }
     }
 
     #[test]

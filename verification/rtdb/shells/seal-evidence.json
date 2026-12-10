@@ -107,7 +107,7 @@
         "rust/crates/unit-store/src/receipt_seals.rs"
       ],
       "require": {
-        "a restore retry receipt remains create only": "keep\\(store,\\s*restore_key\\(domain,\\s*database,\\s*retry\\)\\?,\\s*receipt\\)\\.await[\\s\\S]*?let name = crate::unit_name::UnitName::new\\(key\\)\\?;\\s*match sealing\\.put_unit\\(&name, rtdb_columnar::page_layout::ObjectForm::Opaque, bytes\\)\\.await\\s+\\{\\s+Ok\\(_\\)\\s+\\|\\s+Err\\(rtdb_blob::error::Error::ConflictingObject\\(_\\)\\)\\s+=>\\s+Ok\\(\\(\\)\\),"
+        "a restore retry receipt remains create only": "keep\\(store,\\s*restore_key\\(domain,\\s*database,\\s*retry\\)\\?,\\s*receipt\\)\\.await[\\s\\S]*?let name = crate::unit_name::UnitName::new\\(key\\)\\?;\\s*match sealing\\.put_unit\\(&name, rtdb_format::ipc::pages::ObjectForm::Opaque, bytes\\)\\.await\\s+\\{\\s+Ok\\(_\\)\\s+\\|\\s+Err\\(rtdb_blob::error::Error::ConflictingObject\\(_\\)\\)\\s+=>\\s+Ok\\(\\(\\)\\),"
       }
     },
     {

@@ -6,7 +6,7 @@ use bytes::Bytes;
 use rtdb_fold_persisted::catalog::proto::publication;
 use rtdb_maintenance::page_values::{blooming_blocks, patch_block_slots, patch_metadata};
 use rtdb_columnar::object_keys::PhysicalObjectName;
-use rtdb_columnar::page_layout::ObjectForm;
+use rtdb_format::ipc::pages::ObjectForm;
 use rtdb_fold_persisted::catalog::CatalogTrie;
 use rtdb_fold_core::erasure::ErasedSubjects;
 use rtdb_blob::key::ObjectKey;

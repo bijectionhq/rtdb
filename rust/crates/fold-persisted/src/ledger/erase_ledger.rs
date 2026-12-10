@@ -22,7 +22,7 @@ pub use super::masking_mark::MaskingMark;
 use super::masking_mark::MaskingMarkRegisters;
 use rtdb_unit_store::unit_name::UnitName;
 use rtdb_unit_store::keyrings::{L_KEY, LeaseClock};
-use rtdb_columnar::page_layout::ObjectForm;
+use rtdb_format::ipc::pages::ObjectForm;
 use rtdb_fold_core::erasure::{
     EraseInflight, EraseMark, ErasedSubjects, LedgerMark, LineageErasures,
     PublicationAdmission, admit_publication,

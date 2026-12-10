@@ -1622,6 +1622,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `tidy(seal): own the page layout consumed by the sealer` (r3-paging 6). Built: no. From repo root, run `cargo test --locked -p rtdb-seal frames`, `cargo test --locked -p rtdb-scratch` and `cargo test --locked -p rtdb-columnar page_layout`.
 
 - `tidy(grpc): move Arrow Flight frames to grpc` (r1-grpc). Built: no. From the repository root, run `cargo test --locked -p rtdb-grpc arrow` and `cargo test --locked -p rtdb-host --features multi --test flight`.
+- `tidy(format): relocate the Arrow IPC page cutter` (r3-paging 6). Built: no. From repo root, run `cargo test --locked -p rtdb-format ipc::pages` and `cargo test --locked -p rtdb-unit-store unit_store`.
 
 - `tidy(auth): move capability-chain admission into auth` (r1-grpc). Built: no. From the repository root, run `cargo test --locked -p rtdb-auth chain`, `cargo test --locked -p rtdb-grpc admission` and `cargo test --locked -p rtdb-host --features multi --test flight chain`.
 

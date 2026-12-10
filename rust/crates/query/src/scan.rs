@@ -1241,7 +1241,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
     async fn replace_damaged(units: &MemoryUnits, key: &ObjectKey, bytes: Vec<u8>) {
         units.retire(key).await.unwrap();
         let name = rtdb_unit_store::unit_name::UnitName::new(key.clone()).unwrap();
-        units.writer().put_unit(&name, rtdb_columnar::page_layout::ObjectForm::Opaque, bytes.into()).await.unwrap();
+        units.writer().put_unit(&name, rtdb_format::ipc::pages::ObjectForm::Opaque, bytes.into()).await.unwrap();
     }
 
     #[tokio::test]

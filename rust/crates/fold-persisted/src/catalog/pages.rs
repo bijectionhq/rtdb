@@ -1120,7 +1120,7 @@ fn corrupt(message: impl std::fmt::Display) -> Anomaly {
 mod tests {
     use rtdb_store::ObjectRead;
 
-    use rtdb_columnar::page_layout::ObjectForm;
+    use rtdb_format::ipc::pages::ObjectForm;
     use {rtdb_budget::memory::MemoryBudget, crate::catalog::publish::Publication};
 
     use super::*;

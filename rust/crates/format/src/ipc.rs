@@ -8,6 +8,7 @@ mod decoded_schema;
 mod event_projection;
 pub mod funded;
 mod nulls;
+pub mod pages;
 mod projection;
 pub mod read;
 mod record_spans;

@@ -1,6 +1,6 @@
 use rtdb_fold_persisted::catalog::proto::publication;
 use rtdb_columnar::object_keys::PhysicalObjectName;
-use rtdb_columnar::page_layout::ObjectForm;
+use rtdb_format::ipc::pages::ObjectForm;
 use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::unit_name::UnitName;
 use rtdb_scratch::ScratchFile;

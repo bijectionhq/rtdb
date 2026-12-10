@@ -17,7 +17,7 @@ use {
 use uuid::Uuid;
 
 use crate::catalog::{PageCache, Successors, database_id};
-use rtdb_columnar::page_layout::ObjectForm;
+use rtdb_format::ipc::pages::ObjectForm;
 use rtdb_unit_store::unit_name::UnitName;
 
 /// Where replay reads the catalog root it opens from.

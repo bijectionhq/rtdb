@@ -1,7 +1,7 @@
 //! An erase's footprint (IDEAL §6.2 step 2): the pages an erased entity's versions reached in one database's
 //! publications, as the union over every page kind of that kind's locator.
 //!
-//! A unit's pages are its own ([`rtdb_columnar::page_layout`]), each a leaf of its keyring, so a locator answers in pages:
+//! A unit's pages are its own ([`rtdb_format::ipc::pages`]), each a leaf of its keyring, so a locator answers in pages:
 //! a data file's event pages are routed by its page index, and an object built over every row of its file (its
 //! statistics, write history and other derived files) or over a whole table (its sketch page) is reached whole.
 //! Catalog pages and roots are value-free and are never reached.
