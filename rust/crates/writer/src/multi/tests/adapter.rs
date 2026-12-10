@@ -4,7 +4,7 @@ use logkeeper_contract::{HeadVersion, Heads, Next, SegmentReads, Sealed};
 use rtdb_fold_persisted::census::Totals;
 use rtdb_fold_persisted::placed_roots::recovery::Won;
 use rtdb_format::census::COUNTER_FIELD;
-use rtdb_tx::adapter_request::{self as adapter, AddResult, Branch, Evidence, Guard, Key, Overflow, Refusal};
+use rtdb_typed::submit::{self as adapter, AddResult, Branch, Evidence, Guard, Key, Overflow, Refusal};
 use rtdb_tx::transact::Receipt;
 use rtdb_tx::transaction_api::settlement::Outcome;
 use rtdb_value::error::ADAPTER_FENCED;
@@ -1270,7 +1270,7 @@ async fn a_typed_table_holding_rows_is_not_read_as_empty_by_a_visibility_declara
     let write = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"one")]);
     submit(&mut writer, epoch, write).await;
 
-    let visibility = rtdb_tx::transact::Declaration::Visibility(rtdb_fold_persisted::meta::Visibility { column: "label".into() });
+    let visibility = rtdb_tx::transact::Declaration::Visibility(rtdb_value::labels::Visibility { column: "label".into() });
     let declared = writer.apply_transaction(&request(2, CatalogEffect::Declare { table: adapter_table().table_ref(), change: visibility })).await.unwrap();
     assert!(matches!(&declared.outcome, Outcome::Refused { error } if error.code.name == "rtdb/visibility-declaration"), "{declared:?}");
 }
@@ -1561,7 +1561,7 @@ async fn a_resend_after_a_rolled_submit_recovers_the_original_batch_seal() {
 #[tokio::test]
 async fn a_submit_arms_a_row_atomically_replays_the_event_and_clears_the_fired_slot_on_delete() {
     use rtdb_fold_persisted::row_deadlines::{RowAddress, RowDeadlineIndex};
-    use rtdb_log::deadline::{RowDeadlineHead, row::Edit};
+    use {rtdb_log::deadline::RowDeadlineHead, rtdb_value::row_deadline::Edit};
     use crate::due::{DueReporter, DueSet, ReportPosition, RowDeadlineDue};
     use rtdb_store::{register::{Db, Pool}, directory::Registers};
     use std::sync::Mutex;
@@ -1652,7 +1652,7 @@ async fn a_submit_arms_a_row_atomically_replays_the_event_and_clears_the_fired_s
 async fn arming_and_removing_a_row_share_a_keeper_group_with_other_submits() {
     use crate::due::{DueReporter, DueSet, ReportPosition, RowDeadlineDue};
     use rtdb_fold_persisted::row_deadlines::{RowAddress, RowDeadlineIndex};
-    use rtdb_log::deadline::{RowDeadlineHead, row::Edit};
+    use {rtdb_log::deadline::RowDeadlineHead, rtdb_value::row_deadline::Edit};
     use rtdb_store::register::{Db, Pool, RegisterStore};
     use std::sync::Mutex;
 
@@ -1723,7 +1723,7 @@ async fn arming_and_removing_a_row_share_a_keeper_group_with_other_submits() {
 #[tokio::test]
 async fn an_erase_of_a_row_s_visible_version_and_a_table_drop_cancel_its_deadlines_in_the_receipt_and_end_its_fired_slots() {
     use rtdb_fold_persisted::row_deadlines::{RowAddress, RowDeadlineIndex};
-    use rtdb_log::deadline::{RowDeadlineHead, row::Edit};
+    use {rtdb_log::deadline::RowDeadlineHead, rtdb_value::row_deadline::Edit};
     use crate::due::{DueReporter, DueSet, ReportPosition, RowDeadlineDue};
     use rtdb_store::{register::{Db, Pool}, directory::Registers};
     use std::sync::Mutex;
@@ -1797,7 +1797,7 @@ async fn an_erase_of_a_row_s_visible_version_and_a_table_drop_cancel_its_deadlin
 #[tokio::test]
 async fn a_fork_family_resolution_and_an_ordinary_multi_row_delete_end_the_removed_rows_deadlines() {
     use rtdb_fold_persisted::{persisted::history::ForkFrom, row_deadlines::{RowAddress, RowDeadlineIndex}};
-    use rtdb_log::deadline::{RowDeadlineHead, row::Edit};
+    use {rtdb_log::deadline::RowDeadlineHead, rtdb_value::row_deadline::Edit};
     use rtdb_store::register::{Db, Pool, RegisterStore};
 
     struct Timer;
@@ -1866,7 +1866,7 @@ async fn a_fork_family_resolution_and_an_ordinary_multi_row_delete_end_the_remov
 #[tokio::test]
 async fn an_ancestor_mask_settles_armed_and_fired_slots_in_the_childs_head() {
     use rtdb_fold_persisted::{persisted::history::ForkFrom, row_deadlines::{RowAddress, RowDeadlineIndex}};
-    use rtdb_log::deadline::{RowDeadlineHead, row::Edit};
+    use {rtdb_log::deadline::RowDeadlineHead, rtdb_value::row_deadline::Edit};
     use rtdb_store::register::{Db, Pool};
 
     #[derive(Default)]
@@ -1938,7 +1938,7 @@ async fn an_ancestor_mask_settles_armed_and_fired_slots_in_the_childs_head() {
 #[tokio::test]
 async fn retention_collection_preserves_the_deadline_state_settled_by_the_delete() {
     use rtdb_fold_persisted::row_deadlines::{RowAddress, RowDeadlineIndex};
-    use rtdb_log::deadline::{RowDeadlineHead, row::Edit};
+    use {rtdb_log::deadline::RowDeadlineHead, rtdb_value::row_deadline::Edit};
     use rtdb_store::register::{Db, Pool};
 
     struct Timer;
@@ -2008,7 +2008,7 @@ async fn retention_collection_preserves_the_deadline_state_settled_by_the_delete
 #[tokio::test]
 async fn the_ordered_expiry_sweep_cancels_row_deadlines_and_replays_its_receipt() {
     use rtdb_fold_persisted::row_deadlines::{RowAddress, RowDeadlineIndex};
-    use rtdb_log::deadline::{RowDeadlineHead, row::Edit};
+    use {rtdb_log::deadline::RowDeadlineHead, rtdb_value::row_deadline::Edit};
     use rtdb_store::register::{Db, Pool, RegisterStore};
 
     struct Timer;
@@ -2094,7 +2094,7 @@ async fn the_ordered_expiry_sweep_cancels_row_deadlines_and_replays_its_receipt(
 #[tokio::test]
 async fn in_place_restore_rewinds_row_deadlines_and_rekeys_fired_above_cap() {
     use rtdb_fold_persisted::row_deadlines::{RowAddress, RowDeadlineIndex, restored_deadline_event_id};
-    use rtdb_log::deadline::{RowDeadlineHead, row::{Armed, Edit, Slot}};
+    use {rtdb_log::deadline::RowDeadlineHead, rtdb_value::row_deadline::{Armed, Edit, Slot}};
     use crate::due::{DueReporter, DueSet, ReportPosition, RowDeadlineDue};
     use rtdb_store::register::{Db, Pool};
     use std::sync::Mutex;

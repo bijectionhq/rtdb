@@ -1,0 +1,681 @@
+//! An in-memory log and section source for the typed data plane.
+
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::{Arc, Mutex},
+};
+
+use rtdb_value::hash::Digest;
+use rtdb_value::{
+    coord::{Cut, DatabaseId, LogCut, LogId, TimedCut, Version},
+    error::{Anomaly, BusyKind, IncorrectKind, Kind},
+    labels::{DecisionVisibility, ReaderScope, RowAccess, Visibility},
+    read_token::{DerivedReadToken, TokenPayload, TokenSealer},
+    row_deadline::{Armed, Edit, Slots},
+    timestamp::Timestamp,
+    unit_digest::UnitDigest,
+};
+use sha2::{Digest as _, Sha256};
+
+use crate::{
+    derive::{Asserted, Image, cover, derive_event, index_targets, maintained_keys, uncovered},
+    erase::ErasedUnits,
+    filter::Predicate,
+    index::{projection::VersionId, section::{IndexDelta, Section}, witness::{Effect, Use}},
+    interest::Selection,
+    judge::{BatchOutcome, PreparedBatch, Resolution, SubmitJudge},
+    model::{Defined, Row, TableName, ValidTime, Value, held_table},
+    query::Query,
+    read::{self, AdapterOrigin, ReadResult},
+    submit::{
+        ChangeError, Evidence, Guard, Head, HeldDeadline, Predecessor, Recorded, Refusal, RetainedReceipt,
+        Submit, TableChanges, UnitVersion, Write, DeleteValidTime,
+    },
+    witness::{WitnessEvidence, WitnessSelection},
+};
+
+mod source;
+
+type Result<T, E = Anomaly> = std::result::Result<T, E>;
+
+type RowAddress = (TableName, Vec<u8>);
+
+/// A finished read and its authenticated witnesses, in query order.
+pub struct MemoryRead {
+    pub cut: TimedCut,
+    pub result: ReadResult,
+    pub witnesses: Vec<Option<Vec<u8>>>,
+}
+
+pub struct RegisteredWitness(WitnessEvidence);
+
+/// A snapshot of one embedded database's passive plane.
+///
+/// The caller supplies database identity, time and private token key material.
+/// A fork shares the family's monotone erase ledger and takes a copy-on-write snapshot at its birth cut.
+pub struct MemoryDatabase {
+    id: [u8; 16],
+    key: [u8; 32],
+    head: u64,
+    birth: u64,
+    root: bool,
+    state: Arc<State>,
+    history: BTreeMap<u64, Entry>,
+    receipts: BTreeMap<(Digest, Vec<u8>), RetainedReceipt>,
+    restores: Vec<(u64, u64)>,
+    erasures: Arc<Mutex<BTreeSet<UnitDigest>>>,
+    erase_receipts: BTreeMap<[u8; 16], Version>,
+    dropped: bool,
+}
+
+#[derive(Clone, Default)]
+struct State {
+    time: Option<Timestamp>,
+    incarnation: u64,
+    tables: BTreeMap<TableName, Table>,
+    sections: BTreeMap<crate::index::section::SectionKey, Section>,
+    deadlines: BTreeMap<RowAddress, Slots>,
+    kept_counts: BTreeMap<(crate::index::section::SectionKey, Vec<u8>, Timestamp), u64>,
+}
+
+#[derive(Clone)]
+struct Table {
+    def: Defined,
+    visibility: Option<Visibility>,
+    generation: u64,
+    rows: BTreeMap<Vec<u8>, Vec<Event>>,
+}
+
+struct Entry {
+    state: Arc<State>,
+    delta: IndexDelta,
+    changes: BTreeMap<TableName, TableChanges>,
+}
+
+#[derive(Clone)]
+struct Event {
+    version: VersionId,
+    at: u64,
+    owner: [u8; 16],
+    valid: ValidTime,
+    row: Option<Row>,
+}
+
+impl MemoryDatabase {
+    pub fn create(id: [u8; 16], token_key: [u8; 32]) -> Self {
+        let held = held_table();
+        let name = held.table.clone();
+        let mut state = State::default();
+        state.tables.insert(name, Table {
+            def: Defined::fresh(held), visibility: Some(Visibility { column: "_place".into() }),
+            generation: 0, rows: BTreeMap::new(),
+        });
+        Self::born(id, token_key, 0, true, Arc::new(state), Arc::default())
+    }
+
+    fn born(
+        id: [u8; 16], key: [u8; 32], birth: u64, root: bool, state: Arc<State>,
+        erasures: Arc<Mutex<BTreeSet<UnitDigest>>>,
+    ) -> Self {
+        let history = BTreeMap::from([(birth, Entry { state: Arc::clone(&state), delta: IndexDelta::new(), changes: BTreeMap::new() })]);
+        Self {
+            id, key, head: birth, birth, root, state, history, erasures,
+            receipts: BTreeMap::new(), restores: Vec::new(), erase_receipts: BTreeMap::new(), dropped: false,
+        }
+    }
+
+    pub fn cut(&self) -> TimedCut { self.timed_cut(self.head, &self.state) }
+
+    fn timed_cut(&self, position: u64, state: &State) -> TimedCut {
+        TimedCut { basis: Cut::new(self.id, position), system_time: state.time.unwrap_or(Timestamp::MIN) }
+    }
+
+    fn head_at(&self, position: u64, time: Option<Timestamp>) -> Head {
+        Head { cut: LogCut { log: LogId::of(DatabaseId(self.id)), through: Version(position) }, time }
+    }
+
+    fn retained(&self, position: u64) -> Result<&State> {
+        if self.dropped {
+            let kind = Kind::NotFound(rtdb_value::error::NotFoundKind::NotFound);
+            return Err(Anomaly::from_code(kind.code(), "The memory database is dropped"));
+        }
+        if let Some(&(cap, marker)) = self.restores.iter().rev().find(|&&(cap, marker)| cap < position && position < marker) {
+            return Err(Anomaly::cut_undone(self.id, marker, cap, self.history.get(&cap).and_then(|entry| entry.state.time).map(|time| time.0)));
+        }
+        self.history.get(&position).map(|entry| entry.state.as_ref()).ok_or_else(|| {
+            let kind = Kind::Busy(BusyKind::BasisAhead);
+            Anomaly::from_code(kind.code(), "The memory database does not hold this cut")
+        })
+    }
+
+    pub fn fork(&self, id: [u8; 16], at: u64, token_key: [u8; 32]) -> Result<Self> {
+        self.retained(at)?;
+        if id == self.id {
+            let kind = Kind::Incorrect(IncorrectKind::Invalid);
+            return Err(Anomaly::from_code(kind.code(), "A fork requires a distinct database identity"));
+        }
+        let state = Arc::clone(&self.history[&at].state);
+        Ok(Self::born(id, token_key, at, false, state, Arc::clone(&self.erasures)))
+    }
+
+    pub fn restore(&mut self, cap: u64, time: Timestamp) -> Result<TimedCut> {
+        let mut state = self.retained(cap)?.clone();
+        let marker = self.next_cut(time)?;
+        state.time = Some(time);
+        state.incarnation = self.state.incarnation.saturating_add(1);
+        let changes = self.state.tables.keys().chain(state.tables.keys()).map(|table| (table.clone(), TableChanges {
+            wholesale: Some(Version(marker)), ..TableChanges::default()
+        })).collect();
+        self.restores.push((cap, marker));
+        self.publish(marker, state, IndexDelta::new(), changes);
+        Ok(self.cut())
+    }
+
+    pub fn drop_database(&mut self) {
+        self.dropped = true;
+        self.state = Arc::default();
+        self.history.clear();
+        self.receipts.clear();
+    }
+
+    /// The version at which this erase became logically effective in the family.
+    pub fn erase_status(&self, id: &[u8; 16]) -> Option<Version> { self.erase_receipts.get(id).copied() }
+
+    async fn read_at(
+        &self, queries: &[Query], at: u64, scope: &ReaderScope, budget: usize, now: Timestamp,
+    ) -> Result<MemoryRead> {
+        let state = self.retained(at)?;
+        let cut = self.timed_cut(at, state);
+        let erased = self.erasures.lock().expect("memory erase ledger").clone();
+        let mask: BTreeSet<_> = state.events().filter(|event| event.erased(&erased)).map(|event| event.version).collect();
+        let definitions = state.tables.iter().map(|(name, table)| (name.clone(), table.def.clone())).collect();
+        let mut source = source::MemorySections { database: self.id, cut, scope, state, mask };
+        let erasures = erased.iter().fold(Sha256::new(), |digest, unit| digest.chain_update(unit.0)).finalize().into();
+        let result = read::answer(&mut source, &mut source::Budget::new(budget), &definitions, queries, cut, scope, erasures, self.state.incarnation).await?;
+        let witnesses = result.answers.iter().zip(queries).map(|(answer, query)| {
+            let Some(footprint) = answer.read_footprint().and_then(|footprint| footprint.derived.clone()) else { return Ok(None) };
+            let evidence = WitnessEvidence::new(cut, self.state.incarnation, scope, WitnessSelection::from(&query.predicate), footprint, now);
+            let Some(payload) = evidence.encode()? else { return Ok(None) };
+            TokenSealer::new(self.id).seal::<DerivedReadToken>(0, &self.key, &payload).map(|sealed| Some(sealed.into_bytes()))
+        }).collect::<Result<_>>()?;
+        Ok(MemoryRead { cut, result, witnesses })
+    }
+
+    pub async fn read(&self, queries: &[Query], at: Option<u64>, scope: &ReaderScope, budget: usize, now: Timestamp) -> Result<MemoryRead> {
+        self.read_at(queries, at.unwrap_or(self.head), scope, budget, now).await
+    }
+
+    pub fn submit(&mut self, request: &Submit, principal: Digest, visibility: &DecisionVisibility, time: Timestamp) -> Result<Evidence, Refusal> {
+        if self.dropped { return Err(Refusal::UnknownTable); }
+        let mut erased = self.erasures.lock().expect("memory erase ledger");
+        let view = PredecessorView::new(self, request, &erased, visibility.read_scope());
+        let prepared = match SubmitJudge::judge_at(&view, visibility, principal, request, time, fingerprint, |previous| {
+            if let Some(previous) = previous && time.0 <= previous {
+                return Err(Refusal::NotAfterPredecessor { predecessor: Timestamp(previous) });
+            }
+            Ok(time)
+        })? {
+            Resolution::Replay(Recorded::Applied { branch, batch_digest, adds, row_deadlines, cancelled, erasures, .. }) =>
+                return Ok(Evidence::Applied { branch, batch_digest, adds, row_deadlines, cancelled, erasures }),
+            Resolution::Replay(Recorded::Refused { cause, .. }) => return Ok(Evidence::Refused(cause)),
+            Resolution::Validated { head, branch } => return Ok(Evidence::Validated { head, branch }),
+            Resolution::Append(prepared) => prepared,
+        };
+        let position = prepared.position().0;
+        let mut state = self.state.as_ref().clone();
+        state.time = Some(prepared.time());
+        let mut delta = IndexDelta::new();
+        let mut changes = BTreeMap::new();
+        let mut closed = BTreeSet::new();
+        let evidence = state.apply(self.id, &prepared, &erased, &mut delta, &mut changes, &mut closed);
+        let head = self.head_at(position, state.time);
+        if let Some(recorded) = evidence.recorded(head) {
+            self.receipts.insert((principal, request.retry_key.clone()), RetainedReceipt::Comparable { fingerprint: *prepared.fingerprint(), recorded });
+        }
+        if let Evidence::Applied { branch, .. } = &evidence {
+            let operations = match branch {
+                crate::submit::Branch::Primary => request.ops.as_slice(),
+                crate::submit::Branch::Alternative => request.alternative.as_ref().expect("selected alternative").on_false.as_slice(),
+            };
+            for operation in operations {
+                if let crate::submit::Mutation::Erase(erase) = operation {
+                    closed.extend(erase.units.iter().map(|unit| UnitDigest::of(unit)));
+                }
+            }
+        }
+        erased.extend(closed);
+        drop(erased);
+        if let Evidence::Applied { erasures, .. } = &evidence {
+            for id in erasures { self.erase_receipts.insert(*id, Version(position)); }
+        }
+        self.publish(position, state, delta, changes);
+        Ok(evidence)
+    }
+
+    fn next_cut(&self, time: Timestamp) -> Result<u64> {
+        self.head.checked_add(1).filter(|_| self.state.time.is_none_or(|last| time > last)).ok_or_else(|| {
+            let kind = Kind::Incorrect(IncorrectKind::Invalid);
+            Anomaly::from_code(kind.code(), "The new memory cut must advance both position and time")
+        })
+    }
+
+    fn publish(&mut self, position: u64, state: State, delta: IndexDelta, changes: BTreeMap<TableName, TableChanges>) {
+        self.head = position;
+        self.state = Arc::new(state);
+        self.history.insert(position, Entry { state: Arc::clone(&self.state), delta, changes });
+    }
+
+    /// Positions after a retained cut at which the selection observes a changed image.
+    pub fn changes(&self, after: u64, selection: &Selection, scope: &ReaderScope) -> Result<Vec<Version>> {
+        self.retained(after)?;
+        Ok(self.history.range((std::ops::Bound::Excluded(after), std::ops::Bound::Included(self.head)))
+            .filter_map(|(&at, entry)| {
+                let changes = entry.changes.get(&selection.table)?;
+                let visibility = entry.state.tables.get(&selection.table).and_then(|table| table.visibility.as_ref());
+                let access = scope.for_table(visibility.is_some());
+                let matched = changes.images.iter().any(|(_, row)| selection.matches(row)
+                    && access.admits(visibility.and_then(|label| typed_label(row, &label.column))));
+                (access != RowAccess::Hidden && (matched || changes.wholesale.is_some())).then_some(Version(at))
+            }).collect())
+    }
+
+    pub fn register_witness(&self, sealed: &[u8], scope: &ReaderScope, now: Timestamp) -> Result<RegisteredWitness> {
+        let witness = self.open_witness(sealed)?;
+        witness.check_context(self.id, self.state.incarnation, scope, now)?;
+        self.retained(witness.cut().basis.position()).map_err(|_| DerivedReadToken::invalid())?;
+        Ok(RegisteredWitness(witness))
+    }
+
+    /// Evaluate an existing registration using the same ordered footprint matcher as the durable feed.
+    pub fn witness_changes(&self, registration: &RegisteredWitness, scope: &ReaderScope) -> Result<Option<Version>> {
+        registration.0.check_registered_context(self.id, self.state.incarnation, scope)?;
+        self.match_witness(&registration.0, Use::Live, scope)
+    }
+
+    fn open_witness(&self, sealed: &[u8]) -> Result<WitnessEvidence> {
+        let payload = TokenSealer::new(self.id).open::<DerivedReadToken>(0, &self.key, sealed)?;
+        WitnessEvidence::decode(&payload)
+    }
+
+    fn match_witness(&self, witness: &WitnessEvidence, use_as: Use, scope: &ReaderScope) -> Result<Option<Version>> {
+        let since = witness.cut().basis.position();
+        self.retained(since).map_err(|_| DerivedReadToken::invalid())?;
+        let mut matcher = witness.footprint().matcher(use_as);
+        let selection = witness.selection();
+        Ok(self.history.range((std::ops::Bound::Excluded(since), std::ops::Bound::Included(self.head))).find_map(|(&at, entry)| {
+            let changed = entry.changes.get(&selection.table);
+            let new_place = !selection.families.is_empty() && changed.is_some_and(|change| change.images.iter().any(|(_, row)|
+                selection.predicate().admits_place(&row.place) && !witness.footprint().covers_place(&row.place)));
+            let invalidated = new_place || changed.is_some_and(|change| change.wholesale.is_some());
+            let table = entry.state.tables.get(&selection.table);
+            let label = table.and_then(|table| table.visibility.as_ref());
+            let access = scope.for_table(label.is_some());
+            let admitted = |signed: &crate::index::section::SignedEntry| {
+                table.into_iter().flat_map(|table| table.rows.values().flatten())
+                    .find(|version| version.version == signed.version)
+                    .and_then(|event| event.row.as_ref())
+                    .is_some_and(|row| selection.valid.admits(&row.valid) && access.admits(label.and_then(|label| typed_label(row, &label.column))))
+            };
+            (matcher.commit(&entry.delta, invalidated, admitted, |_| true) == Effect::Recheck).then_some(Version(at))
+        }))
+    }
+}
+
+fn fingerprint(submit: &Submit) -> Result<Digest, Refusal> {
+    let encoded = bincode::serialize(submit).map_err(|_| Refusal::EvidenceUnavailable)?;
+    Ok(Sha256::new_with_prefix(b"rtdb.memory/typed-submit/v1\0").chain_update(encoded).finalize().into())
+}
+
+fn typed_label<'a>(row: &'a Row, column: &str) -> Option<&'a [u8]> {
+    if column == crate::model::PLACE { return (!row.place.is_empty()).then_some(row.place.as_slice()); }
+    match row.columns.get(column) {
+        Some(Value::Binary(label)) if !label.is_empty() => Some(label),
+        _ => None,
+    }
+}
+
+fn span(valid: ValidTime) -> (i64, i64) { (valid.from, valid.to.unwrap_or(i64::MAX)) }
+
+impl Event {
+    fn erased(&self, erased: &BTreeSet<UnitDigest>) -> bool {
+        self.row.as_ref().is_some_and(|row| row.units.iter().any(|unit| erased.contains(&UnitDigest::of(unit))))
+    }
+
+    fn origin(&self, database: [u8; 16]) -> AdapterOrigin {
+        AdapterOrigin::Committed { database: (self.owner != database).then_some(self.owner), position: self.at }
+    }
+
+    fn stored_row(&self, def: &Defined) -> Option<Row> {
+        let mut row = self.row.clone()?;
+        for column in &def.def.columns {
+            if def.predates(&column.name, Some(self.at)) && let Some(backfill) = &column.backfill {
+                row.columns.entry(column.name.clone()).or_insert_with(|| backfill.clone());
+            }
+        }
+        Some(row)
+    }
+}
+
+impl Table {
+    fn visible<'e>(&self, events: &'e [Event], hidden: impl Fn(&Event) -> bool) -> Vec<(Row, &'e Event)> {
+        let mut covered = Vec::new();
+        let mut visible = Vec::new();
+        for event in events.iter().rev() {
+            let (lo, hi) = span(event.valid);
+            if !hidden(event) && let Some(row) = event.stored_row(&self.def) {
+                visible.extend(uncovered(&covered, lo, hi).into_iter().map(|(from, to)| {
+                    let mut row = row.clone();
+                    row.valid = ValidTime { from, to: (to != i64::MAX).then_some(to) };
+                    (row, event)
+                }));
+            }
+            cover(&mut covered, lo, hi);
+        }
+        visible
+    }
+
+    fn append(
+        &mut self, key: Vec<u8>, event: Event, erased: &BTreeSet<UnitDigest>, stamp: (u64, i64), delta: &mut IndexDelta,
+    ) {
+        let previous = self.rows.get(&key).map_or(&[][..], Vec::as_slice);
+        let mut held = self.visible(previous, |event| event.erased(erased)).into_iter().map(|(row, event)| Asserted {
+            remaining: vec![span(row.valid)], image: Image { row: event.stored_row(&self.def).expect("an asserted image is a put"), version: event.version },
+        }).collect();
+        let targets = index_targets(&self.def, self.generation).collect::<Vec<_>>();
+        let image = event.stored_row(&self.def).map(|row| Image { row, version: event.version });
+        derive_event(&mut held, span(event.valid), image, Some(stamp), &targets, delta);
+        self.rows.entry(key).or_default().push(event);
+    }
+}
+
+impl State {
+    fn events(&self) -> impl Iterator<Item = &Event> {
+        self.tables.values().flat_map(|table| table.rows.values().flatten())
+    }
+
+    fn apply(
+        &mut self, database: [u8; 16], batch: &PreparedBatch, erased: &BTreeSet<UnitDigest>, delta: &mut IndexDelta,
+        changes: &mut BTreeMap<TableName, TableChanges>, closed: &mut BTreeSet<UnitDigest>,
+    ) -> Evidence {
+        let at = batch.position().0;
+        let time = batch.time().0;
+        let (writes, evidence) = match batch.outcome() {
+            BatchOutcome::Writes { branch, writes, adds, row_deadlines, cancelled, erasures } => {
+                for cancel in cancelled { self.deadlines.remove(&(TableName::new(&cancel.address.key.table.schema, &cancel.address.key.table.table).expect("typed table"), cancel.address.key.bytes.to_vec())); }
+                for edit in row_deadlines {
+                    let key = (TableName::new(&edit.address.key.table.schema, &edit.address.key.table.table).expect("typed table"), edit.address.key.bytes.to_vec());
+                    let slots = self.deadlines.entry(key).or_default();
+                    match edit.armed {
+                        Some(Armed { at_micros, event_id }) => {
+                            slots.edit(&edit.address.role, Edit::Set { at_micros }, || event_id).expect("admitted slot");
+                        }
+                        None => if let Some(slot) = slots.get(&edit.address.role) {
+                            let event_id = slot.schedule().event_id;
+                            slots.edit(&edit.address.role, Edit::Cancel { event_id }, || unreachable!()).expect("admitted cancellation");
+                        },
+                    }
+                }
+                (writes, Evidence::Applied {
+                    branch: *branch, batch_digest: *batch.fingerprint(), adds: adds.clone(), row_deadlines: row_deadlines.clone(),
+                    cancelled: cancelled.clone(), erasures: erasures.clone(),
+                })
+            }
+            BatchOutcome::Staged { writes, mutation } => (writes, Evidence::Refused(Refusal::IndexBuilding { mutation: *mutation })),
+            BatchOutcome::Refused(cause) => return Evidence::Refused(cause.clone()),
+        };
+        for (ordinal, write) in writes.iter().enumerate() {
+            match write {
+                Write::Define { def, lineage, visibility } => {
+                    let table = self.tables.entry(def.table.clone()).or_insert_with(|| Table {
+                        def: Defined::fresh(def.clone()), visibility: None, generation: at, rows: BTreeMap::new(),
+                    });
+                    let previous = maintained_keys(&table.def, table.generation).map(|(_, _, _, key)| key).collect::<BTreeSet<_>>();
+                    table.def = lineage.defined(def.clone(), at);
+                    if let Some(visibility) = visibility { table.visibility = Some(visibility.clone()); }
+                    let missing = index_targets(&table.def, table.generation).filter(|target| !previous.contains(&target.key)).collect::<Vec<_>>();
+                    if !missing.is_empty() {
+                        for events in table.rows.values() {
+                            let mut held = Vec::new();
+                            for event in events {
+                                let image = (!event.erased(erased)).then(|| event.stored_row(&table.def)).flatten().map(|row| Image { row, version: event.version });
+                                derive_event(&mut held, span(event.valid), image, Some((event.at, event.version.system_from)), &missing, delta);
+                            }
+                        }
+                    }
+                    changes.entry(def.table.clone()).or_default().wholesale = Some(Version(at));
+                }
+                Write::Drop(table) => {
+                    self.tables.remove(table);
+                    self.sections.retain(|key, _| key.table != table.table_ref());
+                    changes.entry(table.clone()).or_default().wholesale = Some(Version(at));
+                }
+                Write::Put { table, row } => self.apply_row(database, table, row.key(), Some(row.clone()), row.valid, at, time, ordinal, erased, delta, changes),
+                Write::Delete { table, key, valid } => {
+                    let valid = match valid { DeleteValidTime::All => ValidTime::ALWAYS, DeleteValidTime::FromCommit => ValidTime { from: time, to: None } };
+                    self.apply_row(database, table, key.clone(), None, valid, at, time, ordinal, erased, delta, changes);
+                }
+                Write::Erase { table, key, versions, units, ends_visible, .. } => {
+                    let stored = self.tables.get(table).and_then(|table| table.rows.get(key).map(|events| (table, events)));
+                    if let Some((table_state, events)) = stored {
+                        let changed = changes.entry(table.clone()).or_default();
+                        changed.wholesale = Some(Version(at));
+                        changed.images.extend(events.iter().filter(|event| versions.contains(&UnitVersion::at(event.version)))
+                            .filter_map(|event| event.row.clone()).map(|row| (Version(at), row)));
+                        if *ends_visible && let Some((place, _)) = rtdb_value::place::split_key(key) {
+                            for (_, projection, section) in crate::derive::section_keys(&table_state.def.def, table_state.generation) {
+                                if matches!(projection.kind, crate::index::projection::Kind::Ordered(crate::index::projection::Ordered::KeptTotal { .. })) {
+                                    *self.kept_counts.entry((section, place.to_vec(), Timestamp(time))).or_default() += 1;
+                                }
+                            }
+                        }
+                    }
+                    closed.extend(units.iter().map(|unit| UnitDigest::of(unit)));
+                }
+                Write::EndExpiries { .. } => {}
+            }
+        }
+        for (key, entries) in delta.iter() {
+            let mut merged = self.sections.get(key).map(|section| section.entries().to_vec()).unwrap_or_default();
+            merged.extend(entries.iter().cloned());
+            self.sections.insert(key.clone(), Section::new(merged));
+        }
+        evidence
+    }
+
+    fn apply_row(
+        &mut self, database: [u8; 16], table: &TableName, key: Vec<u8>, row: Option<Row>, valid: ValidTime,
+        at: u64, time: i64, ordinal: usize, erased: &BTreeSet<UnitDigest>, delta: &mut IndexDelta,
+        changes: &mut BTreeMap<TableName, TableChanges>,
+    ) {
+        let storage = self.tables.get_mut(table).expect("judged table");
+        let mut iid = Sha256::new_with_prefix(b"rtdb.memory/typed-iid/v1\0");
+        iid.update(database);
+        iid.update(table.to_string());
+        iid.update(&key);
+        let version = VersionId { iid: iid.finalize()[..16].try_into().expect("iid width"), system_from: time, ordinal: ordinal as u64 };
+        let changed = changes.entry(table.clone()).or_default();
+        if let Some(events) = storage.rows.get(&key) {
+            changed.images.extend(storage.visible(events, |event| event.erased(erased)).into_iter()
+                .filter(|(row, _)| row.valid.overlaps(&valid)).map(|(row, _)| (Version(at), row)));
+        }
+        changed.images.extend(row.iter().cloned().map(|row| (Version(at), row)));
+        storage.append(key, Event { version, at, owner: database, valid, row }, erased, (at, time), delta);
+    }
+}
+
+impl UnitVersion {
+    fn at(version: VersionId) -> crate::submit::VersionAt {
+        crate::submit::VersionAt { system_from: Timestamp(version.system_from), ordinal: version.ordinal }
+    }
+}
+
+struct PredecessorView<'a> {
+    db: &'a MemoryDatabase,
+    erased: &'a BTreeSet<UnitDigest>,
+    scope: &'a ReaderScope,
+    rows: BTreeMap<RowAddress, Vec<Row>>,
+    changes: Vec<(Predicate, Version, TableChanges)>,
+    units: Vec<UnitVersion>,
+}
+
+impl<'a> PredecessorView<'a> {
+    fn new(db: &'a MemoryDatabase, submit: &Submit, erased: &'a BTreeSet<UnitDigest>, scope: &'a ReaderScope) -> Self {
+        let mut rows = BTreeMap::new();
+        let mut units = Vec::new();
+        let requested = submit.erased_units();
+        for (table, data) in &db.state.tables {
+            for (key, events) in &data.rows {
+                rows.insert((table.clone(), key.clone()), data.visible(events, |event| event.erased(erased)).into_iter().map(|(row, _)| row).collect());
+                units.extend(events.iter().filter(|event| !event.erased(erased)).filter_map(|event| {
+                    let row = event.stored_row(&data.def)?;
+                    row.in_units(&requested).then(|| UnitVersion { table: table.clone(), version: UnitVersion::at(event.version), row, origin: event.at })
+                }));
+            }
+        }
+        let changes = submit.all_guards().filter_map(|guard| {
+            let Guard::Unchanged { predicate, since } = guard else { return None };
+            let mut changes = TableChanges::default();
+            for (_, entry) in db.history.range((std::ops::Bound::Excluded(*since), std::ops::Bound::Unbounded)) {
+                if let Some(change) = entry.changes.get(&predicate.table) {
+                    changes.images.extend(change.images.iter().filter(|(_, row)| predicate.admits_place(&row.place)).cloned());
+                    changes.wholesale = changes.wholesale.or(change.wholesale);
+                }
+            }
+            if let Ok(state) = db.retained(*since) && let Some(table) = state.tables.get(&predicate.table) {
+                let time = state.time.unwrap_or(Timestamp::MIN).0;
+                changes.expiring.extend(table.rows.values().flat_map(|events| table.visible(events, |event| event.erased(erased)))
+                    .filter(|(row, _)| predicate.admits_place(&row.place) && row.expires.is_some() && row.live_at(time)).map(|(row, _)| row));
+            }
+            Some((predicate.clone(), Version(*since), changes))
+        }).collect();
+        Self { db, erased, scope, rows, changes, units }
+    }
+}
+
+impl ErasedUnits for PredecessorView<'_> {
+    fn is_erased(&self, unit: &[u8]) -> Result<bool> { Ok(self.erased.contains(&UnitDigest::of(unit))) }
+}
+
+impl Predecessor for PredecessorView<'_> {
+    fn head(&self) -> Head { self.db.head_at(self.db.head, self.db.state.time) }
+    fn label_column(&self, table: &TableName) -> Option<&str> {
+        self.db.state.tables.get(table)?.visibility.as_ref().map(|visibility| visibility.column.as_str())
+    }
+    fn receipt(&self, principal: &Digest, key: &[u8]) -> Result<Option<RetainedReceipt>, Refusal> {
+        Ok(self.db.receipts.get(&(*principal, key.to_vec())).cloned())
+    }
+    fn definition(&self, table: &TableName) -> Result<Option<&Defined>, Refusal> { Ok(self.db.state.tables.get(table).map(|t| &t.def)) }
+    fn row(&self, table: &TableName, key: &[u8]) -> Result<Option<&Row>, Refusal> {
+        let time = self.db.state.time.unwrap_or(Timestamp::MIN).0;
+        Ok(self.versions(table, key)?.iter().find(|row| row.valid.contains(time)))
+    }
+    fn versions(&self, table: &TableName, key: &[u8]) -> Result<&[Row], Refusal> {
+        Ok(self.rows.get(&(table.clone(), key.to_vec())).map_or(&[][..], Vec::as_slice))
+    }
+    fn visible(&self, table: &TableName, predicate: &Predicate) -> Result<Vec<&Row>, Refusal> {
+        Ok(self.rows.iter().filter(|((name, _), _)| name == table).flat_map(|(_, rows)| rows)
+            .filter(|row| predicate.admits_place(&row.place) && predicate.valid.admits(&row.valid)).collect())
+    }
+    fn changes(&self, predicate: &Predicate, after: Version) -> Result<&TableChanges, ChangeError> {
+        if self.db.retained(after.0).is_err() { return Err(ChangeError::Retired { floor: Version(self.db.birth) }); }
+        self.changes.iter().find(|(held, since, _)| held == predicate && *since == after).map(|(_, _, changes)| changes).ok_or(ChangeError::Unavailable)
+    }
+    fn witness_conflict(&self, sealed: &[u8], time: Timestamp) -> Result<Option<Version>, Refusal> {
+        let witness = self.db.open_witness(sealed).map_err(|_| Refusal::InvalidReadWitness)?;
+        witness.check_context(self.db.id, self.db.state.incarnation, self.scope, time).map_err(|_| Refusal::InvalidReadWitness)?;
+        self.db.match_witness(&witness, Use::Unchanged, self.scope).map_err(|_| Refusal::InvalidReadWitness)
+    }
+    fn unit_versions(&self) -> Result<&[UnitVersion], Refusal> { Ok(&self.units) }
+    fn family_root(&self) -> bool { self.db.root }
+    fn covered(&self, _: &TableName, _: &[u8; 32]) -> Result<bool, Refusal> { Ok(true) }
+    fn row_deadlines(&self, table: &TableName, key: Option<&[u8]>) -> Result<Vec<HeldDeadline>, Refusal> {
+        Ok(self.db.state.deadlines.iter().filter(|((name, row), _)| name == table && key.is_none_or(|key| row == key)).flat_map(|((_, row), slots)| {
+            slots.armed().chain(slots.pending().map(|(role, fired)| (role, fired.armed)))
+                .map(|(role, armed)| HeldDeadline { row_key: row.clone(), role: role.to_owned(), armed })
+        }).collect())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        filter::ValidSelect,
+        model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableDef},
+        query::{Answer, Projection, Shape},
+        submit::{EraseUnits, Mutation, PutRow, Term},
+    };
+    use std::{future::Future, pin::pin, task::{Context, Poll, Waker}};
+
+    fn complete<F: Future>(future: F) -> F::Output {
+        let mut future = pin!(future);
+        match future.as_mut().poll(&mut Context::from_waker(Waker::noop())) {
+            Poll::Ready(value) => value,
+            Poll::Pending => panic!("the memory source has no outstanding effects"),
+        }
+    }
+
+    fn table() -> TableName { TableName::new("app", "notes").unwrap() }
+
+    fn put(id: u8, text: &str, unit: &[u8]) -> Mutation {
+        Mutation::Put { table: table(), row: PutRow {
+            id: vec![id], place: b"one".to_vec(), units: BTreeSet::from([unit.to_vec()]),
+            valid_from: None, valid_to: None, expires: None,
+            columns: BTreeMap::from([("body".into(), Term::Value(Value::Utf8(text.into())))]),
+        } }
+    }
+
+    fn apply(db: &mut MemoryDatabase, time: u8, ops: Vec<Mutation>) -> Evidence {
+        let request = Submit {
+            database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: vec![time; 16],
+            guards: Vec::new(), alternative: None, within: None, ops,
+        };
+        db.submit(&request, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(i64::from(time))).unwrap()
+    }
+
+    fn definition() -> Mutation {
+        Mutation::Define(TableDef {
+            table: table(),
+            columns: vec![ColumnDef { name: "body".into(), ty: ColumnType::Utf8, nullable: true, backfill: None }],
+            indexes: vec![IndexDef { name: "body".into(), kind: IndexKind::Text {
+                column: "body".into(), analyzer: Default::default(), filter_fields: Vec::new(),
+            } }],
+            valid_time: false, expires: false,
+        })
+    }
+
+    fn text() -> Query {
+        Query {
+            predicate: Predicate { table: table(), places: BTreeSet::from([b"one".to_vec()]), families: BTreeSet::new(), valid: ValidSelect::All, filter: None },
+            shape: Shape::Text { index: "body".into(), query: "fox".into(), project: Projection::All, limit: 20, after: None },
+            staged: Default::default(),
+            section_after: None,
+        }
+    }
+
+    fn hits(db: &MemoryDatabase, at: Option<u64>) -> Vec<(Vec<u8>, crate::model::F64)> {
+        let read = complete(db.read(&[text()], at, &ReaderScope::Unrestricted, 1 << 20, Timestamp(20))).unwrap();
+        let Answer::Ranked(page) = &read.result.answers[0].answer else { panic!("ranked page") };
+        page.rows.iter().map(|((row, _), score)| (row.id.clone(), *score)).collect()
+    }
+
+    #[test]
+    fn memory_erase_removes_ranked_hits_and_corpus_statistics_at_its_cut() {
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        apply(&mut db, 1, vec![definition()]);
+        apply(&mut db, 2, vec![put(1, "fox", b"kept"), put(2, "fox fox fox", b"removed"), put(3, "owl", b"kept")]);
+        let before = hits(&db, None);
+        let Evidence::Applied { erasures, .. } = apply(&mut db, 3, vec![Mutation::Erase(EraseUnits {
+            units: BTreeSet::from([b"removed".to_vec()]), permit: [9; 32], hold: None,
+        })]) else { panic!("applied erase") };
+        let at = db.erase_status(&erasures[0]).unwrap().0;
+        let mut comparison = MemoryDatabase::create([2; 16], [9; 32]);
+        apply(&mut comparison, 1, vec![definition()]);
+        apply(&mut comparison, 2, vec![put(1, "fox", b"kept"), put(3, "owl", b"kept")]);
+        assert_eq!(before.len(), 2);
+        let after = hits(&db, Some(at));
+        assert_eq!(after.iter().map(|(id, _)| id.as_slice()).collect::<Vec<_>>(), vec![&[1][..]]);
+        assert_eq!(after, hits(&comparison, None));
+        assert_ne!(before.iter().find(|(id, _)| id.as_slice() == [1]).unwrap().1, after[0].1);
+    }
+}

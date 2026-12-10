@@ -1,5 +1,6 @@
 //! The typed messages of `rtdb.data.v1` and the typed model of `rtdb_tx::typed` they carry.
 
+use rtdb_typed::interest::Selection;
 use std::collections::{BTreeMap, BTreeSet};
 
 use bytes::Bytes;
@@ -627,23 +628,6 @@ pub fn group_to_wire(group: &Group) -> proto::Group {
 }
 
 /// The selection of one typed change-feed interest.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Selection {
-    pub table: TableName,
-    /// Empty places and families select every place.
-    pub places: BTreeSet<Vec<u8>>,
-    pub families: BTreeSet<Vec<u8>>,
-    pub filter: Option<Filter>,
-    pub ids_only: bool,
-}
-
-impl Selection {
-    /// Whether the selection names no place and no family, and so follows every place of its table: admission grants
-    /// it only to the database's writer epoch.
-    pub fn every_place(&self) -> bool { self.places.is_empty() && self.families.is_empty() }
-}
-
-/// A selection, refusing a place or family no storage key can hold (longer than a key's two-byte place length).
 pub fn selection(selection: &proto::Selection) -> Result<Selection, Status> {
     let keyable = |bytes: &[u8]| bytes.len() <= usize::from(u16::MAX);
     if !selection.places.iter().chain(&selection.families).all(|bytes| keyable(bytes)) {

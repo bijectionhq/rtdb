@@ -23,7 +23,6 @@ pub use values::*;
 
 pub fn overflow() -> rtdb_value::error::Anomaly { rtdb_value::error::Anomaly::from_code(crate::errors::OVERFLOW, "Transaction position or allocation exceeded its range") }
 
-pub mod adapter_request;
 pub mod erased_units;
 pub mod errors;
 pub mod typed;

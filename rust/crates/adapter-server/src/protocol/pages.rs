@@ -134,7 +134,7 @@ pub async fn project_typed_changes<A>(
                 if read_as != scope { continue; }
                 let event = match (&touch.change, &row) {
                     (AdapterChange::Put { .. }, Some(row)) => {
-                        if selection.filter.as_ref().is_some_and(|filter| !filter.matches(row)) { continue; }
+                        if !selection.matches(row) { continue; }
                         if selection.ids_only { SelectedEvent::Touched } else { SelectedEvent::Put(row.clone()) }
                     }
                     (AdapterChange::Put { .. }, None) => continue,
@@ -491,8 +491,8 @@ mod tests {
         }
     }
 
-    fn selection(name: &str, places: &[&[u8]]) -> typed_wire::Selection {
-        typed_wire::Selection {
+    fn selection(name: &str, places: &[&[u8]]) -> rtdb_typed::interest::Selection {
+        rtdb_typed::interest::Selection {
             table: TableName::new("public", name).unwrap(),
             places: places.iter().map(|place| place.to_vec()).collect(),
             families: Default::default(),

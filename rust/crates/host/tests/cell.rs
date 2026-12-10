@@ -2335,10 +2335,7 @@ async fn a_plain_drop_cannot_supply_a_reserved_fork_even_with_exact_evidence() {
 async fn family_erasure_due_resolves_idle_members_and_purge_waits_for_each() {
     use rtdb_database::{DatabaseHandle, erase_status::ErasureState};
     use rtdb_fold_persisted::ledger::erase_ledger;
-    use {
-        rtdb_tx::adapter_request::{EraseUnits, Mutation, PutRow, Submit, SubmitSeal, Term},
-        rtdb_typed::model::{ColumnDef, ColumnType, TableDef, TableName, Value},
-    };
+    use rtdb_typed::{submit::{EraseUnits, Mutation, PutRow, Submit, SubmitSeal, Term}, model::{ColumnDef, ColumnType, TableDef, TableName, Value}};
 
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();

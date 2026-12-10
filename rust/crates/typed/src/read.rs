@@ -85,12 +85,20 @@ impl TypedAnswer {
     }
 }
 
+/// How the source serves vector ranks for a place without a learned router.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum VectorRouting {
+    Calibrated,
+    Exact,
+}
+
 /// Resources and views are held by the caller at one admitted cut.
 pub trait SectionSource: Sync {
     type Budget: Admission;
     type Sections: ReadSections;
 
     fn generation(&self, table: &TableRef) -> u64;
+    fn vector_routing(&self) -> VectorRouting { VectorRouting::Calibrated }
     fn visibility_column(&self, table: &TableRef) -> Option<&str>;
     fn kept_erased_count(&self, key: &SectionKey, place: &[u8], valid_until: Timestamp) -> Result<u64>;
     fn kept_erased_places<'a>(&'a self, key: &'a SectionKey) -> impl Iterator<Item = &'a [u8]>;
@@ -836,6 +844,7 @@ async fn vector_answer<S: SectionSource>(
     let generation = Sha256::new_with_prefix(b"rtdb.typed-vector.cursor.generation\0")
         .chain_update(key.generation.to_be_bytes()).chain_update(key.identity).finalize().into();
     let (plan, mut ranking) = query.vector_rank(&defined.def, cut, generation).map_err(invalid_predicate)?;
+    if captured.vector_routing() == VectorRouting::Exact { ranking = ranking.without_router(); }
     for row in additions { ranking.add(row, &AdapterOrigin::Staged, None)?; }
     let mut work = AdapterWork { ordered_pages: 0, ordered_versions: 0 };
     if let Some((first, last)) = ranges.first().zip(ranges.last()) {

@@ -186,8 +186,8 @@ macro_rules! writer_case_helpers {
         }
 
         /// A put of the adapter row `id` holding `value`, carrying `units`.
-        pub(super) fn adapter_put(id: &[u8], value: &[u8], units: &[&[u8]]) -> rtdb_tx::adapter_request::Mutation {
-            use rtdb_tx::adapter_request as adapter;
+        pub(super) fn adapter_put(id: &[u8], value: &[u8], units: &[&[u8]]) -> rtdb_typed::submit::Mutation {
+            use rtdb_typed::submit as adapter;
             adapter::Mutation::Put {
                 table: adapter_table(),
                 row: adapter::PutRow {
@@ -209,7 +209,7 @@ macro_rules! writer_case_helpers {
         /// Writes the adapter row `key` under retry key `retry`, defining the adapter table in the same submission: an
         /// adapter row is keyed by its place and its binary id, which no native `RowEffect::Put` names.
         pub(super) async fn put_adapter_key(writer: &mut WriterCore, retry: u8, key: &'static [u8]) {
-            use rtdb_tx::adapter_request as adapter;
+            use rtdb_typed::submit as adapter;
             let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
             let submit = adapter::Submit {
                 database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes(),

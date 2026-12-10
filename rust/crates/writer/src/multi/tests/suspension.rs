@@ -16,15 +16,15 @@ async fn a_suspended_writer_refuses_every_commit_with_its_scope() {
     assert_eq!(refused.context.get("fence-position").and_then(|at| at.as_u64()), Some(fence));
     // The binding reads no submit, so it binds; each submit is admitted by its own operations (writer.rs transact_kind).
     let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
-    let mixed = rtdb_tx::adapter_request::Submit {
+    let mixed = rtdb_typed::submit::Submit {
         database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes(),
         retry_key: vec![5; 16],
         guards: vec![],
         ops: vec![
-            rtdb_tx::adapter_request::Mutation::Erase(rtdb_tx::adapter_request::EraseUnits {
+            rtdb_typed::submit::Mutation::Erase(rtdb_typed::submit::EraseUnits {
                 units: [b"subject".to_vec()].into(), permit: [7; 32], hold: None,
             }),
-            rtdb_tx::adapter_request::Mutation::Delete {
+            rtdb_typed::submit::Mutation::Delete {
                 table: rtdb_typed::model::TableName { schema: "public".into(), name: "notes".into() },
                 place: b"tenant".to_vec(), id: b"a".to_vec(),
             },
@@ -45,7 +45,7 @@ async fn a_suspended_writer_refuses_every_commit_with_its_scope() {
 /// with the epoch still checked; a grant without erase rights, a mixed submit and a write stay refused.
 #[tokio::test]
 async fn a_granted_erasure_passes_the_suspended_scope_only_under_erase_rights() {
-    use rtdb_tx::adapter_request::{EraseUnits, Mutation, Submit};
+    use rtdb_typed::submit::{EraseUnits, Mutation, Submit};
     let cell = Cell::new();
     let (writer, fence) = suspended_writer(&cell).await;
     let Role::Writer(epoch) = writer.role() else { panic!("expected a writer") };
@@ -181,11 +181,11 @@ async fn a_suspended_writers_reading_names_a_record_that_is_not_erasure_and_its_
     assert_eq!(refused.code.name, SUSPENDED, "a native erase is a write; only an erase-only typed submit is the erasure kind");
     let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
     let database_id = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes();
-    let erased = writer.writes().adapter_submit(epoch, [4; 32], rtdb_tx::adapter_request::Submit {
+    let erased = writer.writes().adapter_submit(epoch, [4; 32], rtdb_typed::submit::Submit {
         database_id,
         retry_key: vec![9; 16],
         guards: vec![],
-        ops: vec![rtdb_tx::adapter_request::Mutation::Erase(rtdb_tx::adapter_request::EraseUnits {
+        ops: vec![rtdb_typed::submit::Mutation::Erase(rtdb_typed::submit::EraseUnits {
             units: [b"subject".to_vec()].into(), permit: [7; 32], hold: None,
         })],
         alternative: None,

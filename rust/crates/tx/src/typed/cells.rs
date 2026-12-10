@@ -179,32 +179,6 @@ pub fn row(defined: &Defined, key: &[u8], valid: Interval, cells: &StructFields<
 }
 
 /// The parts of `[lo, hi)` that `covered`, sorted and disjoint, leaves uncovered.
-pub fn uncovered(covered: &[(i64, i64)], lo: i64, hi: i64) -> Vec<(i64, i64)> {
-    let mut parts = Vec::new();
-    let mut from = lo;
-    for &(start, end) in covered {
-        if end <= from { continue; }
-        if start >= hi { break; }
-        if start > from { parts.push((from, start)); }
-        from = from.max(end);
-        if from >= hi { break; }
-    }
-    if from < hi { parts.push((from, hi)); }
-    parts
-}
-
-pub fn cover(covered: &mut Vec<(i64, i64)>, lo: i64, hi: i64) {
-    covered.push((lo, hi));
-    covered.sort_unstable();
-    let mut merged: Vec<(i64, i64)> = Vec::with_capacity(covered.len());
-    for &(start, end) in covered.iter() {
-        match merged.last_mut() {
-            Some(last) if start <= last.1 => last.1 = last.1.max(end),
-            _ => merged.push((start, end)),
-        }
-    }
-    *covered = merged;
-}
 
 /// The versions of one row visible at the head of system time, newest first: each version's valid interval less what
 /// newer versions cover, a delete covering without showing, and nothing before the newest erase.
@@ -226,39 +200,6 @@ pub fn visible_rows<'e>(defined: &Defined, id: &[u8], events: impl Iterator<Item
         cover(&mut covered, lo, hi);
     }
     Ok(rows)
-}
-
-/// The canonical JSON of an erased row version that a held copy keeps: RTDB's canonical row JSON, with byte strings
-/// as arrays of numbers, valid time as `[from, to]` and each value tagged by its type.
-pub fn held_image(row: &Row) -> Vec<u8> {
-    use serde_json::{Value as Json, json};
-    fn bytes(bytes: &[u8]) -> Json { Json::Array(bytes.iter().map(|byte| json!(byte)).collect()) }
-    fn tagged(value: &Value) -> Json {
-        let (kind, content) = match value {
-            Value::Null => return json!({ "type": "null" }),
-            Value::Bool(value) => ("bool", json!(value)),
-            Value::Int64(value) => ("int64", json!(value)),
-            Value::Float64(value) => ("float64", json!(value.0)),
-            Value::Utf8(value) => ("utf8", json!(value)),
-            Value::Binary(value) => ("binary", bytes(value)),
-            Value::Timestamp(value) => ("timestamp", json!(value)),
-            Value::Id(value) => ("id", bytes(value)),
-            Value::Vector(values) => ("vector", Json::Array(values.iter().map(|value| json!(value.0)).collect())),
-            Value::Point { lon, lat } => ("point", json!({ "lon": lon.0, "lat": lat.0 })),
-            Value::List(values) => ("list", Json::Array(values.iter().map(tagged).collect())),
-            Value::Struct(fields) => ("struct", Json::Object(fields.iter().map(|(name, value)| (name.clone(), tagged(value))).collect())),
-        };
-        json!({ "type": kind, "value": content })
-    }
-    let image = json!({
-        "id": bytes(&row.id),
-        "place": bytes(&row.place),
-        "units": Json::Array(row.units.iter().map(|unit| bytes(unit)).collect()),
-        "valid": [row.valid.from, row.valid.to],
-        "expires": row.expires,
-        "columns": Json::Object(row.columns.iter().map(|(name, value)| (name.clone(), tagged(value))).collect()),
-    });
-    serde_json::to_vec(&image).expect("A JSON value always encodes")
 }
 
 #[cfg(test)]

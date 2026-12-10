@@ -6,7 +6,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_fold_persisted::meta::{CountRange, GroupedCount, HistoryAccess, IndexDefinition, Visibility};
+use {
+    rtdb_fold_persisted::meta::{CountRange, GroupedCount, HistoryAccess, IndexDefinition},
+    rtdb_value::labels::Visibility,
+};
 use rtdb_keys::claims::Claim;
 use rtdb_value::{error::Result, ordered::StructFields, timestamp::Timestamp};
 

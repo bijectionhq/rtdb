@@ -14,3 +14,8 @@ pub mod text;
 pub mod total;
 pub mod witness;
 pub mod read;
+pub mod erase;
+pub mod judge;
+pub mod submit;
+pub mod interest;
+pub mod memory;

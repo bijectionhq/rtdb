@@ -1,10 +1,24 @@
-use rtdb_log::log_address::LogCut;
+use rtdb_value::coord::LogCut;
 use rtdb_value::coord::LogId;
+use rtdb_typed::judge::{BatchOutcome, PreparedBatch, Resolution, SubmitJudge};
 
-use crate::adapter_request::{Alternative, AssertionGroup, BoundedAddGroup, EraseUnits, Hold, TableChanges, UnitVersion, VersionAt};
+use rtdb_typed::submit::{Alternative, AssertionGroup, BoundedAddGroup, EraseUnits, Hold, TableChanges, UnitVersion, VersionAt};
 use rtdb_typed::{filter::{Column, Compare, Filter, Predicate, ValidSelect}, model::{ColumnDef, Defined}};
 
-use super::*;
+use std::collections::{BTreeMap, BTreeSet};
+
+use rtdb_value::hash::Digest;
+use rtdb_typed::{
+    model::{ColumnType, F64, Row, TableDef, TableName, ValidTime, Value, held_table, hold_unit},
+    submit::{
+        BoundedAdd, Branch, ChangeError, Condition, DeleteValidTime, ExpiryEntry, Guard, Head, Instant, Key,
+        Lineage, Mutation, Overflow, Predecessor, PutRow, Recorded, Refusal, RetainedReceipt, RowDeadlineAddress,
+        RowDeadlineEdit, Submit, Term, Write, SWEEP_PRINCIPAL,
+    },
+};
+use rtdb_value::{coord::Version, labels::DecisionVisibility, place::row_key, timestamp::Timestamp};
+
+
 
 const DATABASE_ID: LogId = LogId::from_bytes([3; 32]);
 const PRINCIPAL: Digest = [8; 32];
@@ -20,10 +34,10 @@ struct View {
     erased: BTreeSet<Vec<u8>>,
     /// The projections of staged indexes whose backfill has not covered their table.
     building: BTreeSet<[u8; 32]>,
-    deadlines: Vec<(TableName, crate::adapter_request::HeldDeadline)>,
+    deadlines: Vec<(TableName, rtdb_typed::submit::HeldDeadline)>,
 }
 
-impl crate::erased_units::ErasedUnits for View {
+impl rtdb_typed::erase::ErasedUnits for View {
     fn is_erased(&self, unit: &[u8]) -> rtdb_value::error::Result<bool> { Ok(self.erased.contains(unit)) }
 }
 
@@ -61,7 +75,7 @@ impl Predecessor for View {
     fn family_root(&self) -> bool { !self.forked }
 
     fn covered(&self, _: &TableName, identity: &[u8; 32]) -> Result<bool, Refusal> { Ok(!self.building.contains(identity)) }
-    fn row_deadlines(&self, table: &TableName, key: Option<&[u8]>) -> Result<Vec<crate::adapter_request::HeldDeadline>, Refusal> {
+    fn row_deadlines(&self, table: &TableName, key: Option<&[u8]>) -> Result<Vec<rtdb_typed::submit::HeldDeadline>, Refusal> {
         Ok(self.deadlines.iter()
             .filter(|(held_table, held)| held_table == table && key.is_none_or(|key| held.row_key == key))
             .map(|(_, held)| held.clone())
@@ -129,7 +143,7 @@ fn owner_is(owner: &str) -> Predicate {
 }
 
 fn decide(view: &View, submit: &Submit) -> Result<Resolution, Refusal> {
-    SubmitJudge::judge_at(view, &DecisionVisibility::unrestricted(), PRINCIPAL, submit, Timestamp(120), |_| Ok(Timestamp(120)))
+    SubmitJudge::judge_at(view, &DecisionVisibility::unrestricted(), PRINCIPAL, submit, Timestamp(120), super::fingerprint, |_| Ok(Timestamp(120)))
 }
 
 fn outcome(view: &View, submit: &Submit) -> BatchOutcome {
@@ -195,7 +209,7 @@ fn typed_decisions_refuse_unreadable_guards_and_bounded_adds() {
     })] {
         let visibility = scope.for_decision();
         for batch in [&absent, &unchanged, &conditional, &add] {
-            let result = SubmitJudge::judge_at(&view, &visibility, PRINCIPAL, batch, Timestamp(120), |_| Ok(Timestamp(120)));
+            let result = SubmitJudge::judge_at(&view, &visibility, PRINCIPAL, batch, Timestamp(120), super::fingerprint, |_| Ok(Timestamp(120)));
             assert_eq!(result.unwrap_err(), Refusal::ProtectedRowUnreadable);
         }
     }
@@ -390,10 +404,10 @@ fn an_erase_by_unit_erases_exactly_the_versions_carrying_it_and_copies_held_vers
     };
     view.unit_versions = vec![version(erased_a, 50), version(row(b"b", "old", &[b"subject"]), 40)];
     let erase = Mutation::Erase(EraseUnits {
-        units: [b"subject".to_vec()].into(), permit: [1; 32], hold: Some(Hold { id: b"hold".to_vec(), at: crate::adapter_request::HoldAt::Place(b"home".to_vec()) }),
+        units: [b"subject".to_vec()].into(), permit: [1; 32], hold: Some(Hold { id: b"hold".to_vec(), at: rtdb_typed::submit::HoldAt::Place(b"home".to_vec()) }),
     });
     let BatchOutcome::Writes { writes, erasures, .. } = outcome(&view, &submit(vec![erase])) else { panic!("writes") };
-    assert_eq!(erasures, vec![crate::adapter_request::erasure_id(Version(6), 0)]);
+    assert_eq!(erasures, vec![rtdb_typed::submit::erasure_id(Version(6), 0)]);
     let held = writes.iter().filter(|write| matches!(write, Write::Put { table, .. } if *table == held_table().table)).count();
     assert_eq!(held, 2, "each erased version is held");
     let erased = |id: &[u8], at: i64, ends_visible| Write::Erase {
@@ -420,7 +434,7 @@ fn a_source_place_hold_copies_each_erased_version_at_its_own_place() {
     let erase = Mutation::Erase(EraseUnits {
         units: [b"subject".to_vec()].into(),
         permit: [1; 32],
-        hold: Some(Hold { id: b"hold".to_vec(), at: crate::adapter_request::HoldAt::Source }),
+        hold: Some(Hold { id: b"hold".to_vec(), at: rtdb_typed::submit::HoldAt::Source }),
     });
     let BatchOutcome::Writes { writes, .. } = outcome(&view, &submit(vec![erase])) else { panic!("writes") };
     let copies = writes.iter().filter_map(|write| match write {
@@ -441,7 +455,7 @@ fn a_source_place_hold_copies_each_erased_version_at_its_own_place() {
 #[test]
 fn a_typed_visibility_declaration_requires_a_binary_column_or_the_intrinsic_place() {
     let define = |column: &str| Mutation::DefineGoverned {
-        def: def(), visibility: rtdb_fold_persisted::meta::Visibility { column: column.into() },
+        def: def(), visibility: rtdb_value::labels::Visibility { column: column.into() },
     };
     for column in ["owner", "missing"] {
         assert_eq!(decide(&View::default(), &submit(vec![define(column)])).unwrap_err(),
@@ -718,7 +732,7 @@ fn a_batch_never_puts_a_unit_its_own_erase_closes_in_either_order() {
 #[test]
 fn a_predecessor_that_cannot_answer_for_a_unit_leaves_the_evidence_unavailable() {
     struct Unread(View);
-    impl crate::erased_units::ErasedUnits for Unread {
+    impl rtdb_typed::erase::ErasedUnits for Unread {
         fn is_erased(&self, _: &[u8]) -> rtdb_value::error::Result<bool> {
             Err(rtdb_value::error::Anomaly::from_code(crate::errors::NEED_READS, "unread"))
         }
@@ -736,7 +750,7 @@ fn a_predecessor_that_cannot_answer_for_a_unit_leaves_the_evidence_unavailable()
         fn unit_versions(&self) -> Result<&[UnitVersion], Refusal> { self.0.unit_versions() }
         fn family_root(&self) -> bool { self.0.family_root() }
         fn covered(&self, table: &TableName, identity: &[u8; 32]) -> Result<bool, Refusal> { self.0.covered(table, identity) }
-        fn row_deadlines(&self, table: &TableName, key: Option<&[u8]>) -> Result<Vec<crate::adapter_request::HeldDeadline>, Refusal> {
+        fn row_deadlines(&self, table: &TableName, key: Option<&[u8]>) -> Result<Vec<rtdb_typed::submit::HeldDeadline>, Refusal> {
             self.0.row_deadlines(table, key)
         }
     }
@@ -745,16 +759,16 @@ fn a_predecessor_that_cannot_answer_for_a_unit_leaves_the_evidence_unavailable()
 }
 
 fn decide_with(view: &impl Predecessor, submit: &Submit) -> Result<Resolution, Refusal> {
-    SubmitJudge::judge_at(view, &DecisionVisibility::unrestricted(), PRINCIPAL, submit, Timestamp(120), |_| Ok(Timestamp(120)))
+    SubmitJudge::judge_at(view, &DecisionVisibility::unrestricted(), PRINCIPAL, submit, Timestamp(120), super::fingerprint, |_| Ok(Timestamp(120)))
 }
 
 fn arm(id: &[u8], at_micros: i64) -> Mutation {
     Mutation::RowDeadline(RowDeadlineEdit {
-        address: crate::adapter_request::RowDeadlineAddress {
-            key: crate::adapter_request::Key { table: table().table_ref(), bytes: row_key(b"home", id).into() },
+        address: rtdb_typed::submit::RowDeadlineAddress {
+            key: rtdb_typed::submit::Key { table: table().table_ref(), bytes: row_key(b"home", id).into() },
             role: "expiry".to_owned(),
         },
-        edit: rtdb_log::deadline::row::Edit::Set { at_micros },
+        edit: rtdb_value::row_deadline::Edit::Set { at_micros },
     })
 }
 
@@ -837,7 +851,7 @@ fn a_sweep_removes_expired_rows_and_leaves_live_rows() {
 #[test]
 fn a_sweep_waits_for_the_assigned_clock_to_reach_the_entries() {
     let (view, page) = expiring(vec![(vec![expiring_row(b"live", Some(121))], &[121])]);
-    assert_eq!(sweep(&view, page).unwrap_err(), Refusal::OutsideWindow(crate::adapter_request::WindowSide::Early));
+    assert_eq!(sweep(&view, page).unwrap_err(), Refusal::OutsideWindow(rtdb_typed::submit::WindowSide::Early));
 }
 
 #[test]
@@ -874,7 +888,7 @@ fn a_sweep_is_authorised_alone_and_bounded() {
     let mut guarded = swept;
     guarded.guards = vec![Guard::Absent { predicate: owner_is("ada") }];
     assert_eq!(decide_with_principal(&view, SWEEP_PRINCIPAL, &guarded).unwrap_err(), Refusal::InvalidMutation { mutation: 0 });
-    let too_many = (0..=crate::adapter_request::SWEEP_PAGE_SIZE)
+    let too_many = (0..=rtdb_typed::submit::SWEEP_PAGE_SIZE)
         .map(|index| ExpiryEntry { expires: index as i64, ..page[0].clone() }).collect();
     assert_eq!(sweep(&view, too_many).unwrap_err(), Refusal::InvalidMutation { mutation: 0 });
 }
@@ -907,13 +921,13 @@ fn a_sweep_decides_and_replays_alike() {
 }
 
 fn decide_with_principal(view: &impl Predecessor, principal: Digest, submit: &Submit) -> Result<Resolution, Refusal> {
-    SubmitJudge::judge_at(view, &DecisionVisibility::unrestricted(), principal, submit, Timestamp(120), |_| Ok(Timestamp(120)))
+    SubmitJudge::judge_at(view, &DecisionVisibility::unrestricted(), principal, submit, Timestamp(120), super::fingerprint, |_| Ok(Timestamp(120)))
 }
 
-fn held(id: &[u8], role: &str, event: u128) -> (TableName, crate::adapter_request::HeldDeadline) {
-    (table(), crate::adapter_request::HeldDeadline {
+fn held(id: &[u8], role: &str, event: u128) -> (TableName, rtdb_typed::submit::HeldDeadline) {
+    (table(), rtdb_typed::submit::HeldDeadline {
         row_key: row_key(b"home", id), role: role.to_owned(),
-        armed: rtdb_log::deadline::row::Armed { at_micros: 900, event_id: uuid::Uuid::from_u128(event) },
+        armed: rtdb_value::row_deadline::Armed { at_micros: 900, event_id: uuid::Uuid::from_u128(event) },
     })
 }
 
@@ -989,7 +1003,7 @@ fn a_decision_with_cancellations_is_deterministic_and_its_retry_replays_them() {
     assert_eq!(first, second);
     let frame = first.at_log_position(Version(6)).unwrap().encode_frame().unwrap();
     let decoded = SubmitFrame::decode(&frame).unwrap();
-    let crate::adapter_request::Evidence::Applied { cancelled, .. } = decoded.evidence(crate::adapter_request::batch_digest(&frame)) else { panic!("applied") };
+    let rtdb_typed::submit::Evidence::Applied { cancelled, .. } = decoded.evidence(rtdb_typed::submit::batch_digest(&frame)) else { panic!("applied") };
     assert_eq!(cancelled.len(), 2, "the recorded receipt, which a retry replays, lists the cancellations");
 }
 

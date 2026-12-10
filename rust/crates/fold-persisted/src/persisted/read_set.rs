@@ -7,7 +7,7 @@ use crate::snapshot::{ReadBasis, hides_stored_event, masked_stored_event};
 use super::visible;
 use crate::catalog::Admission;
 use crate::row_deadlines::{RowAddress, RowDeadlineIndex, FoldedRowDeadline, decode_folded_row_deadline, row_deadlines_table, ROW_DEADLINE_VALUE_COLUMN};
-use rtdb_log::{DatabaseLog, deadline::{RowDeadlineHead, row::Armed}};
+use {rtdb_log::{DatabaseLog, deadline::RowDeadlineHead}, rtdb_value::row_deadline::Armed};
 use rtdb_store::register::{Db, Pool, RegisterStore};
 use rtdb_value::coord::TimedCut as Cut;
 use rtdb_unit_store::cache::BufferPool;
@@ -1019,7 +1019,7 @@ pub async fn rebuild_census(
 /// Reads the folded row-deadline slots live at `cut`, applying every restore cap and lineage erasure.
 pub async fn folded_row_deadlines(
     head: &crate::HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, cut: Cut,
-) -> Result<BTreeMap<crate::row_deadlines::RowAddress, BTreeMap<String, rtdb_log::deadline::row::Armed>>> {
+) -> Result<BTreeMap<crate::row_deadlines::RowAddress, BTreeMap<String, rtdb_value::row_deadline::Armed>>> {
     use crate::row_deadlines::{ROW_DEADLINE_VALUE_COLUMN, decode_folded_row_deadline, live_folded_slots, row_deadlines_table};
 
     let table = row_deadlines_table();

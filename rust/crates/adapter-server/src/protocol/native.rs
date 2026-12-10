@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use bytes::Bytes;
-use {rtdb_tx::adapter_request as tx, rtdb_typed::model::{Row, TableName, ValidTime}};
+use rtdb_typed::{submit as tx, model::{Row, TableName, ValidTime}};
 use rtdb_value::{id::TableRef, timestamp::Timestamp};
 use tonic::Status;
 
@@ -86,9 +86,9 @@ pub fn complete_submit(database: DatabaseId, recorded: tx::Recorded) -> SubmitRe
 /// A receipt from another database or without an adapter outcome leaves the outcome unknown.
 pub fn receipt_submit(
     database: DatabaseId,
-    receipt: &rtdb_tx::adapter_request::AdapterReceipt,
+    receipt: &rtdb_typed::submit::AdapterReceipt,
 ) -> Outcome<SubmitResult> {
-    use {rtdb_log::log_address::LogCut, rtdb_value::coord::Version};
+    use rtdb_value::coord::{LogCut, Version};
 
     let unavailable = || proto::refusal::Reason::Unavailable(proto::Empty {});
     if receipt.basis.database_id() != database.0 {
@@ -402,7 +402,7 @@ fn lower_put(put: &proto::Put, rows: &BTreeMap<TableName, Vec<Row>>) -> Result<t
 
 fn lower_row_deadline(edit: &proto::RowDeadlineEdit) -> Result<tx::RowDeadlineEdit, Status> {
     use proto::row_deadline_edit::Edit as Wire;
-    use rtdb_log::deadline::row::Edit;
+    use rtdb_value::row_deadline::Edit;
     let invalid = || invalid_request_status("invalid row deadline");
     let address = edit.address.as_ref().ok_or_else(invalid)?;
     let table = address.table.as_ref().ok_or_else(invalid)?;
@@ -442,7 +442,7 @@ fn lower_mutations(
                 let def = typed_wire::definition(wire)?;
                 Ok(match &wire.visibility {
                     Some(visibility) => tx::Mutation::DefineGoverned {
-                        def, visibility: rtdb_fold_persisted::meta::Visibility { column: visibility.column.clone() },
+                        def, visibility: rtdb_value::labels::Visibility { column: visibility.column.clone() },
                     },
                     None => tx::Mutation::Define(def),
                 })

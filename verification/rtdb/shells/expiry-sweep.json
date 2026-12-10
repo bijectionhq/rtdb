@@ -1,7 +1,7 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/tx/src/adapter.rs"],
+      "paths": ["rust/crates/typed/src/judge.rs"],
       "require": {
         "only the writer submits a canonical sweep on its own": "if let Some\\(mutation\\) = submit\\.names_sweep\\(\\)\\s*&& \\(principal != SWEEP_PRINCIPAL \\|\\| submit\\.sweep_entries\\(\\)\\.is_none\\(\\)\\)\\s*\\{\\s*return Err\\(Refusal::InvalidMutation \\{ mutation \\}\\);",
         "the page waits for its assigned commit time": "entries\\.iter\\(\\)\\.any\\(\\|entry\\| entry\\.expires > view\\.time\\)",
@@ -10,7 +10,7 @@
       }
     },
     {
-      "paths": ["rust/crates/tx/src/adapter_request.rs"],
+      "paths": ["rust/crates/typed/src/submit.rs"],
       "require": {
         "a sweep page is nonempty and bounded": "!entries\\.is_empty\\(\\) && entries\\.len\\(\\) <= SWEEP_PAGE_SIZE"
       }

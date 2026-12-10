@@ -128,10 +128,16 @@ pub struct VectorRanking<'q, R> {
 
 pub(super) enum VectorBudget {
     Flat,
+    Exact,
     Calibrated { required: usize, first_scores: BinaryHeap<F64> },
 }
 
 impl<R: Clone> VectorRanking<'_, R> {
+    pub(crate) fn without_router(mut self) -> Self {
+        self.budget = VectorBudget::Exact;
+        self
+    }
+
     pub fn calibrated(mut self) -> Self {
         let Nearness::Approximate { recall } = self.mode else { return self; };
         self.budget = VectorBudget::Calibrated { required: self.window.required_hits(recall.0), first_scores: BinaryHeap::new() };
@@ -141,7 +147,7 @@ impl<R: Clone> VectorRanking<'_, R> {
     /// Certifies the fixed candidate ranking independently of a page cursor.
     pub fn certifies_first_page(&self, omitted_bound: f64) -> bool {
         match &self.budget {
-            VectorBudget::Flat => false,
+            VectorBudget::Flat | VectorBudget::Exact => false,
             VectorBudget::Calibrated { required, first_scores } => {
                 first_scores.len() == *required && first_scores.peek().is_some_and(|score| score.0 < omitted_bound)
             }

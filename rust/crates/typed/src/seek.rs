@@ -161,7 +161,7 @@ pub fn expiry_table(index: &TableRef) -> Option<TableName> {
 }
 
 /// The `expires` entries at `expiries` that name the row at storage key `key`, which a sweep ends
-/// ([`crate::adapter_request::Write::EndExpiries`]).
+/// ([`crate::submit::Write::EndExpiries`]).
 pub fn expiry_ends(table: &TableName, key: &[u8], expiries: &BTreeSet<i64>) -> Vec<Entry> {
     let Some((place, id)) = split_key(key) else { return Vec::new() };
     expiries.iter().map(|expires| Entry::End { index: Index::Expires.of(table), key: expires_key(place, *expires, id) }).collect()

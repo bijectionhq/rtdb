@@ -59,6 +59,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `tidy(adapter): move adapter message generation to the client contract`: run `cargo test --locked -p rtdb-adapter-api` and `cargo test --locked -p rtdb-adapter-server --lib`.
 - `refactor(cell): run peers and gossip over the network port` (r2-net). Built: no. From repo root, run `cargo test --locked -p rtdb-cell --lib peer`, `cargo test --locked -p rtdb-cell --lib membership_gossips`, and `cargo test --locked -p rtdb-cell-api --lib root_admin`.
 - Per commit: `tidy(value): move schema framing and diagnostics below format` (r3-edges). Built: no. From repo root, run `cargo test --locked -p rtdb-value schema`, `cargo test --locked -p rtdb-value diagnostics`, and `cargo test --locked -p rtdb-history --lib`.
+- `feat(typed): serve the data plane over an in-memory log` (p3-rtdb-typed R4). Built: no. From repo root, run `cargo test --locked -p rtdb-typed memory`, `cargo test --locked -p rtdb-host --test session_serving typed_memory_and_durable`, and `cargo build --locked -p rtdb-typed --target wasm32-wasip1`.
 
 - `refactor(typed): extract the shared typed read engine` (p3-rtdb-typed R3). Built: no. From repo root, run `cargo test --locked -p rtdb-typed`, `cargo test --locked -p rtdb-host --test session_serving typed_`, and `cargo build --locked -p rtdb-typed --target wasm32-wasip1`.
 - `refactor(net): separate byte transport from TLS` (r2-net). Built: no. From repo root, run `cargo test --locked -p rtdb-net`.

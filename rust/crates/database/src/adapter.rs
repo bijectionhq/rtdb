@@ -1,10 +1,10 @@
 use rtdb_typed::index::generation::RouterRetirement;
 
 use {
-    rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp},
-    rtdb_tx::{adapter_request::{AdapterHandoff, AdapterReceipt, AdapterWriter, Submit, SubmitSeal}},
-    {rtdb_value::coord::TimedCut as Cut, rtdb_log::writer_seal::WriterSeal,
-}};
+    rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, coord::TimedCut as Cut},
+    rtdb_typed::submit::{AdapterHandoff, AdapterReceipt, AdapterWriter, Submit, SubmitSeal},
+    rtdb_log::writer_seal::WriterSeal,
+};
 
 use super::DatabaseHandle;
 
@@ -15,7 +15,7 @@ impl DatabaseHandle {
 
     pub async fn adapter_submit(
         &self, epoch: u64, principal: [u8; 32], submit: Submit, seal: SubmitSeal,
-        grant: Option<rtdb_tx::adapter_request::SubmitGrant>, visibility: rtdb_value::labels::DecisionVisibility,
+        grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_value::labels::DecisionVisibility,
     ) -> Result<(AdapterReceipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         let (receipt, seal) = self.writes.adapter_submit(epoch, principal, submit, seal, grant, visibility).await?;
         Ok((AdapterReceipt {

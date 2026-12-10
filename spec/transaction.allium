@@ -522,3 +522,6 @@ rule RefuseIncompatibleDefinition {
     ensures:
         submit.applied = false
 }
+
+-- Durable and embedded submissions use the same passive transaction judge at a confirmed predecessor.
+-- The embedded log publishes its row histories and signed index entries together at the decided cut.

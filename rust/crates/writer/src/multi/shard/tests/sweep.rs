@@ -4,8 +4,8 @@
 use std::sync::Arc;
 
 use bytes::Bytes;
-use rtdb_log::deadline::row::Edit;
-use rtdb_tx::adapter_request::{self as adapter, Instant, Key};
+use rtdb_value::row_deadline::Edit;
+use rtdb_typed::submit::{self as adapter, Instant, Key};
 
 use super::{
     expiring::{applied, judged, lasting, lasting_definition, typed},

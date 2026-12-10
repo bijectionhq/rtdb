@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/tx/src/adapter/judge_step.rs"]
+#[path = "../../../rust/crates/typed/src/judge/judge_step.rs"]
 mod production;
 
 mod laws;

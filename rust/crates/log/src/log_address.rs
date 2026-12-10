@@ -1,16 +1,7 @@
 //! Log-domain cuts and the conversion from RTDB database ids to Logkeeper register addresses.
 
 use logkeeper_contract::{DbId, DbRef, PoolId, Scope};
-use rtdb_value::coord::{LogId, Version};
 use uuid::Uuid;
-
-/// A submitted predecessor or result on one database log.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]
-pub struct LogCut {
-    pub log: LogId,
-    pub through: Version,
-}
-
 
 /// Where `db` lives in `scope`'s cell and pool, as Logkeeper names it.
 pub fn db_ref(scope: &Scope, db: Uuid) -> DbRef {

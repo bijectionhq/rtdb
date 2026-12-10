@@ -112,7 +112,7 @@ pub fn anomaly_refusal(error: &Anomaly) -> Option<Reason> {
         }),
         Kind::Incorrect(IncorrectKind::LimitExceeded(AnomalyLimit::RowDeadlines)) => Reason::LimitExceeded(LimitExceeded {
             kind: LimitKind::RowDeadlines.into(),
-            limit: Some(rtdb_log::deadline::row::MAX_ROW_DEADLINES as u64),
+            limit: Some(rtdb_value::row_deadline::MAX_ROW_DEADLINES as u64),
         }),
         Kind::Incorrect(_) => Reason::InvalidRequest(Empty {}),
         Kind::Forbidden(ForbiddenKind::PermissionDenied | ForbiddenKind::AuthenticationFailed | ForbiddenKind::NotOwner) => {

@@ -1,5 +1,5 @@
 //! The typed adapter submission (`dev/doc/typed-tables.adoc`): predicate guards and typed mutations over typed
-//! tables, decided at one ordered predecessor by [`crate::adapter::SubmitJudge`].
+//! tables, decided at one ordered predecessor by [`crate::judge::SubmitJudge`].
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -7,9 +7,9 @@ use bytes::Bytes;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
-use {rtdb_value::{id::TableRef, timestamp::Timestamp, coord::Version}, rtdb_log::log_address::LogCut, rtdb_value::coord::LogId, rtdb_value::hash::Digest};
+use rtdb_value::{id::TableRef, timestamp::Timestamp, coord::{Version, LogCut, LogId}, hash::Digest};
 
-use rtdb_typed::{filter::Predicate, model::{Defined, Row, TableDef, TableName, Value as TypedValue}};
+use crate::{filter::Predicate, model::{Defined, Row, TableDef, TableName, Value as TypedValue}};
 use rtdb_value::place::row_key;
 
 /// A departing writer's handoff: the epoch it departs from, the cut its last batch committed at, and what the successor's
@@ -72,17 +72,17 @@ pub struct RowDeadlineAddress {
     pub role: String,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct RowDeadlineEdit {
     pub address: RowDeadlineAddress,
-    pub edit: rtdb_log::deadline::row::Edit,
+    pub edit: rtdb_value::row_deadline::Edit,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct RowDeadlineEdited {
     pub mutation_ordinal: u32,
     pub address: RowDeadlineAddress,
-    pub armed: Option<rtdb_log::deadline::row::Armed>,
+    pub armed: Option<rtdb_value::row_deadline::Armed>,
 }
 
 /// A row deadline the batch cancelled by removing its row (NoDeadlineOutlivesItsRow): operation `mutation_ordinal` of
@@ -92,14 +92,14 @@ pub struct RowDeadlineEdited {
 pub struct RowDeadlineCancelled {
     pub mutation_ordinal: u32,
     pub address: RowDeadlineAddress,
-    pub armed: rtdb_log::deadline::row::Armed,
+    pub armed: rtdb_value::row_deadline::Armed,
 }
 
 /// A deadline ended by the removal effects of an ordinary or internal transaction.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct CancelledDeadline {
     pub address: RowDeadlineAddress,
-    pub armed: rtdb_log::deadline::row::Armed,
+    pub armed: rtdb_value::row_deadline::Armed,
 }
 
 /// One armed row deadline as the predecessor holds it: its row's storage key, its purpose and its schedule.
@@ -107,11 +107,11 @@ pub struct CancelledDeadline {
 pub struct HeldDeadline {
     pub row_key: Vec<u8>,
     pub role: String,
-    pub armed: rtdb_log::deadline::row::Armed,
+    pub armed: rtdb_value::row_deadline::Armed,
 }
 
 /// A guard, judged at the batch's predecessor.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub enum Guard {
     /// No commit in `(since, predecessor]` wrote a version of a row whose before-image or after-image satisfies
     /// `predicate`; an erase, a restore or a schema change of the table after `since` counts as such a write.
@@ -132,7 +132,7 @@ impl Guard {
 }
 
 /// A declared column's value in a put: a literal, or a commit term the judge fills at ordering.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub enum Term {
     Value(TypedValue),
     /// The batch's assigned history time plus `plus_micros`, saturating, as a timestamp.
@@ -142,14 +142,14 @@ pub enum Term {
 }
 
 /// An instant of a system time cell in a put.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 pub enum Instant {
     At(i64),
     CommitTime { plus_micros: i64 },
 }
 
 /// One row version to write.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct PutRow {
     pub id: Vec<u8>,
     pub place: Vec<u8>,
@@ -161,7 +161,7 @@ pub struct PutRow {
 }
 
 /// What a bounded add does when the sum leaves `[min, max]`.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 pub enum Overflow {
     /// Refuse the batch `CounterBound`.
     Refuse,
@@ -171,9 +171,9 @@ pub enum Overflow {
 
 /// A store-applied add to an `Int64` column of one row; a null column reads as zero, and an absent row is created at
 /// `place` with only this column set.
-/// A row expired at the batch's commit time is absent ([`Row::live_at`](rtdb_typed::model::Row::live_at)): the add
+/// A row expired at the batch's commit time is absent ([`Row::live_at`](crate::model::Row::live_at)): the add
 /// starts from zero and creates the row afresh.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct BoundedAdd {
     pub table: TableName,
     pub place: Vec<u8>,
@@ -193,13 +193,13 @@ impl BoundedAdd {
 }
 
 /// A standing legal hold an erase copies its versions into `sys.held` under.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct Hold {
     pub id: Vec<u8>,
     pub at: HoldAt,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub enum HoldAt {
     Place(Vec<u8>),
     Source,
@@ -207,7 +207,7 @@ pub enum HoldAt {
 
 /// Erase every row version that carries any of `units`, in every typed table, in all history and in every fork.
 /// Submitted only at the root of a fork family: a database with an ancestor refuses it `InvalidMutation`.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct EraseUnits {
     pub units: BTreeSet<Vec<u8>>,
     pub permit: [u8; 32],
@@ -215,12 +215,12 @@ pub struct EraseUnits {
 }
 
 /// One mutation of an application's guarded batch ([`Submit`]), as `rtdb.data.v1` names it (`Mutation.op`).
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub enum Mutation {
     /// Create a table, or replace it and drop its rows when the definition differs. A guest defines `app` tables; the
     /// kernel defines its own `sys` tables, `sys.held` excepted.
     Define(TableDef),
-    DefineGoverned { def: TableDef, visibility: rtdb_fold_persisted::meta::Visibility },
+    DefineGoverned { def: TableDef, visibility: rtdb_value::labels::Visibility },
     DropTable { table: TableName, permit: [u8; 32] },
     Put { table: TableName, row: PutRow },
     Delete { table: TableName, place: Vec<u8>, id: Vec<u8> },
@@ -238,7 +238,7 @@ pub const SWEEP_PRINCIPAL: Digest = *b"rtdb.typed.v1/expiry-sweep\0\0\0\0\0\0";
 pub const SWEEP_PAGE_SIZE: usize = 64;
 
 /// An expiry-index entry nominated by the writer, identified by its table, storage key and absolute expiry.
-#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 pub struct ExpiryEntry {
     pub table: TableName,
     pub key: Vec<u8>,
@@ -246,7 +246,7 @@ pub struct ExpiryEntry {
 }
 
 /// Nonempty bounded adds on distinct cells, each refusing overflow.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct BoundedAddGroup(Vec<BoundedAdd>);
 
 impl BoundedAddGroup {
@@ -258,7 +258,7 @@ impl BoundedAddGroup {
     }
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct AssertionGroup(Vec<Guard>);
 
 impl AssertionGroup {
@@ -267,13 +267,13 @@ impl AssertionGroup {
     pub fn new(guards: Vec<Guard>) -> Option<Self> { (!guards.is_empty()).then_some(Self(guards)) }
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub enum Condition {
     Guards(AssertionGroup),
     Adds(BoundedAddGroup),
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct Alternative {
     pub condition: Condition,
     pub on_false: Vec<Mutation>,
@@ -306,11 +306,11 @@ pub enum WindowSide {
     Late,
 }
 
-impl From<crate::adapter::judge_step::WindowViolation> for WindowSide {
-    fn from(side: crate::adapter::judge_step::WindowViolation) -> Self {
+impl From<crate::judge::judge_step::WindowViolation> for WindowSide {
+    fn from(side: crate::judge::judge_step::WindowViolation) -> Self {
         match side {
-            crate::adapter::judge_step::WindowViolation::Early => Self::Early,
-            crate::adapter::judge_step::WindowViolation::Late => Self::Late,
+            crate::judge::judge_step::WindowViolation::Early => Self::Early,
+            crate::judge::judge_step::WindowViolation::Late => Self::Late,
         }
     }
 }
@@ -319,7 +319,7 @@ impl From<crate::adapter::judge_step::WindowViolation> for WindowSide {
 ///
 /// `Between` is constructible only with `not_before < before`, so an empty,
 /// inverted or absent-bounds window cannot be built.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 pub enum HistoryWindow {
     NotBefore(Timestamp),
     Before(Timestamp),
@@ -327,14 +327,14 @@ pub enum HistoryWindow {
 }
 
 impl HistoryWindow {
-    pub(crate) fn bounds(self) -> crate::adapter::judge_step::WindowBounds {
+    pub(crate) fn bounds(self) -> crate::judge::judge_step::WindowBounds {
         match self {
             Self::NotBefore(not_before) => {
-                crate::adapter::judge_step::WindowBounds::NotBefore(not_before.0)
+                crate::judge::judge_step::WindowBounds::NotBefore(not_before.0)
             }
-            Self::Before(before) => crate::adapter::judge_step::WindowBounds::Before(before.0),
+            Self::Before(before) => crate::judge::judge_step::WindowBounds::Before(before.0),
             Self::Between { not_before, before } => {
-                crate::adapter::judge_step::WindowBounds::Between {
+                crate::judge::judge_step::WindowBounds::Between {
                     not_before: not_before.0,
                     before: before.0,
                 }
@@ -343,7 +343,7 @@ impl HistoryWindow {
     }
 
     pub fn between(not_before: Timestamp, before: Timestamp) -> Option<Self> {
-        crate::adapter::judge_step::valid_between(not_before.0, before.0)
+        crate::judge::judge_step::valid_between(not_before.0, before.0)
             .then_some(Self::Between { not_before, before })
     }
 
@@ -359,12 +359,12 @@ impl HistoryWindow {
     }
 
     pub fn judge(self, assigned: Timestamp) -> Result<(), WindowSide> {
-        crate::adapter::judge_step::judge_window(self.bounds(), assigned.0)
+        crate::judge::judge_step::judge_window(self.bounds(), assigned.0)
             .map_err(WindowSide::from)
     }
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct Submit {
     pub database_id: [u8; 32],
     pub retry_key: Vec<u8>,
@@ -442,7 +442,7 @@ impl Submit {
     pub fn put_units(&self) -> BTreeSet<Vec<u8>> {
         self.all_ops().flat_map(|op| match op {
             Mutation::Put { row, .. } => row.units.iter().cloned().collect::<Vec<_>>(),
-            Mutation::Erase(EraseUnits { hold: Some(hold), .. }) => vec![rtdb_typed::model::hold_unit(&hold.id)],
+            Mutation::Erase(EraseUnits { hold: Some(hold), .. }) => vec![crate::model::hold_unit(&hold.id)],
             _ => Vec::new(),
         }).collect()
     }
@@ -507,7 +507,7 @@ impl Submit {
             && !entries.is_empty() && entries.len() <= SWEEP_PAGE_SIZE
             && entries.windows(2).all(|pair| pair[0] < pair[1])
             && entries.iter().all(|entry| rtdb_value::place::split_key(&entry.key).is_some_and(|(place, id)| {
-                let max = rtdb_typed::model::MAX_KEY_BYTES;
+                let max = crate::model::MAX_KEY_BYTES;
                 !place.is_empty() && place.len() <= max && !id.is_empty() && id.len() <= max
             }))).then_some(entries)
     }
@@ -520,7 +520,7 @@ impl Submit {
 
 /// Whether a submit of these branches asks only erasure: it has an operation, every operation of either branch is an
 /// erase, and its condition adds nothing. This is the one classification of erasure: the writer admits a submit as
-/// [`crate::request::RequestKind::Erasure`] by it, and pool ingress wakes a parked suspended database for a submit by
+/// `RequestKind::Erasure` by it, and pool ingress wakes a parked suspended database for a submit by
 /// it, so a submit the writer would record while suspended always wakes the database to record it.
 pub fn erases_only(ops: &[Mutation], alternative: Option<&Alternative>) -> bool {
     let (adds, on_false) = match alternative {
@@ -559,7 +559,7 @@ pub enum Refusal {
     /// `_expires` or an add whose resulting expiry is at or before it. Inside `Condition::Adds` the same case is false.
     Expired { mutation: usize },
     /// The selected arm's row-deadline edit `mutation` arms a deadline (a set or a move) on a row absent at the batch's
-    /// commit time ([`Row::live_at`](rtdb_typed::model::Row::live_at)): never put, removed by the batch, or expired.
+    /// commit time ([`Row::live_at`](crate::model::Row::live_at)): never put, removed by the batch, or expired.
     /// A row the batch itself puts or adds to counts as present. No deadline outlives its row, so none is armed without one.
     RowAbsent { mutation: usize },
     /// A guard, mutation or condition names a table no definition holds.
@@ -679,11 +679,11 @@ pub enum ChangeError {
 /// The immutable authorized view of one confirmed predecessor.
 /// `changes` certifies complete coverage of `(after, head]` at the predicate's places or returns an error.
 /// The receipt view applies retention at the last assigned batch time of this predecessor.
-/// Its [`ErasedUnits`](crate::erased_units::ErasedUnits) port answers for every unit of each row the submission puts
+/// Its [`ErasedUnits`](crate::erase::ErasedUnits) port answers for every unit of each row the submission puts
 /// and of each row it reads, as the erases ordered at or before the head closed them.
 /// Its rows are the stored versions, whatever their `_expires`: the judge reads them only through its view at the
-/// commit's time, which applies [`Row::live_at`](rtdb_typed::model::Row::live_at) to every one.
-pub trait Predecessor: crate::erased_units::ErasedUnits {
+/// commit's time, which applies [`Row::live_at`](crate::model::Row::live_at) to every one.
+pub trait Predecessor: crate::erase::ErasedUnits {
     fn head(&self) -> Head;
     fn label_column(&self, table: &TableName) -> Option<&str>;
     fn receipt(&self, principal: &Digest, key: &[u8]) -> Result<Option<RetainedReceipt>, Refusal>;
@@ -778,7 +778,7 @@ pub enum Lineage {
     /// `added` is the stored position of each column an earlier batch's define added; `adds` are the columns this
     /// batch's defines added, which the batch's own position records. `staged` are the indexes the table stages
     /// ([`Defined::staged`]).
-    Evolves { added: BTreeMap<String, u64>, adds: BTreeSet<String>, staged: Vec<rtdb_typed::model::StagedIndex> },
+    Evolves { added: BTreeMap<String, u64>, adds: BTreeSet<String>, staged: Vec<crate::model::StagedIndex> },
 }
 
 impl Lineage {
@@ -801,7 +801,7 @@ impl Lineage {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Write {
     /// Records the definition, with the table's [`Lineage`].
-    Define { def: TableDef, lineage: Lineage, visibility: Option<rtdb_fold_persisted::meta::Visibility> },
+    Define { def: TableDef, lineage: Lineage, visibility: Option<rtdb_value::labels::Visibility> },
     Drop(TableName),
     /// A whole row version, commit terms filled.
     Put { table: TableName, row: Row },
@@ -848,7 +848,7 @@ mod tests {
     fn guarded(on_false: Vec<Mutation>) -> Alternative {
         let predicate = Predicate {
             table: TableName { schema: "public".into(), name: "notes".into() },
-            places: [b"p".to_vec()].into(), families: BTreeSet::new(), valid: rtdb_typed::filter::ValidSelect::All, filter: None,
+            places: [b"p".to_vec()].into(), families: BTreeSet::new(), valid: crate::filter::ValidSelect::All, filter: None,
         };
         Alternative { condition: Condition::Guards(AssertionGroup::new(vec![Guard::Absent { predicate }]).unwrap()), on_false }
     }

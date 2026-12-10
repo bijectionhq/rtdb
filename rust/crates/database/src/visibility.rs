@@ -1,4 +1,7 @@
-use rtdb_fold_persisted::{meta::Visibility, history::scoped_publication_version, persisted::{basis_ahead, visible_to_labels}, scoped_hold::ScopedHold};
+use {
+    rtdb_value::labels::Visibility,
+    rtdb_fold_persisted::{history::scoped_publication_version, persisted::{basis_ahead, visible_to_labels}, scoped_hold::ScopedHold},
+};
 use rtdb_format::event::StoredEvent;
 use {
     rtdb_value::{labels::LabelScope, error::Result, id::TableRef, timestamp::Timestamp, coord::Cut as Basis},

@@ -284,7 +284,7 @@ pub trait ChangeFeedPort: Send + Sync + 'static {
     /// its chain, admitted against the stream's client key, grants Read on the database; its writer epoch, if named, is
     /// current; a selection of every place is admitted only under a writer epoch; and the table is defined at the head.
     async fn admit(
-        &self, authority: &proto::InterestAuthority, selection: &typed_wire::Selection,
+        &self, authority: &proto::InterestAuthority, selection: &rtdb_typed::interest::Selection,
     ) -> Outcome<Admission<Self::Authority>>;
 
     async fn admit_witness(
@@ -1146,7 +1146,7 @@ pub fn grant_roots(heads: &NodeHeads, request: &proto::GrantRootsRequest) -> Res
 pub fn capabilities() -> proto::Capabilities {
     proto::Capabilities {
         append_envelope: Some(APPEND_ENVELOPE),
-        max_row_deadlines: rtdb_log::deadline::row::MAX_ROW_DEADLINES as u32,
+        max_row_deadlines: rtdb_value::row_deadline::MAX_ROW_DEADLINES as u32,
     }
 }
 

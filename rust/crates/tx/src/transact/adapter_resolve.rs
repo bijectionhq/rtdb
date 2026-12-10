@@ -8,7 +8,7 @@
 
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_value::index_key::{KeyRange, split_ordered_place};
-use {rtdb_log::log_address::LogCut, rtdb_value::coord::{LogId, Version}};
+use rtdb_value::coord::{LogCut, LogId, Version};
 
 use super::candidate::{Candidate, Decided};
 use super::decide::Decision;
@@ -18,9 +18,9 @@ use rtdb_fold_persisted::persisted::ReadKey;
 use rtdb_fold_core::erasure::{EraseMark, Slot};
 use super::state::View;
 use super::*;
-use crate::adapter::{BatchOutcome, Resolution, SubmitFrame, SubmitJudge};
+use {rtdb_typed::judge::{BatchOutcome, Resolution, SubmitJudge}, crate::adapter::SubmitFrame};
 use super::frame::GrantedTime;
-use crate::adapter_request::{self as adapter, ChangeError, Evidence, Head, HeldDeadline, Predecessor, Refusal, RetainedReceipt, TableChanges, UnitVersion, VersionAt};
+use rtdb_typed::submit::{self as adapter, ChangeError, Evidence, Head, HeldDeadline, Predecessor, Refusal, RetainedReceipt, TableChanges, UnitVersion, VersionAt};
 use {
     crate::typed::cells,
     rtdb_typed::{filter::Predicate, seek::{self as index, Index, PlaceSeeks}, model::{self as typed, Defined, TableDef, TableName}},
@@ -308,7 +308,7 @@ impl ViewPredecessor {
     fn now(&self) -> i64 { self.head.time.map_or(i64::MIN, |time| time.0) }
 }
 
-impl erased_units::ErasedUnits for ViewPredecessor {
+impl rtdb_typed::erase::ErasedUnits for ViewPredecessor {
     fn is_erased(&self, unit: &[u8]) -> Result<bool> {
         self.erased.get(unit).copied().ok_or_else(super::db_writer::need_reads)
     }
@@ -430,7 +430,7 @@ fn witnessed_changes(
         Err(_) => return Ok(WitnessCheck::Invalid),
     };
     let window = i64::try_from(meta.readable_window().as_micros()).unwrap_or(i64::MAX);
-    if confirmed != at || crate::adapter::judge_step::retired_basis(since, at.system_time.0, head.system_time.0, window) {
+    if confirmed != at || rtdb_typed::judge::judge_step::retired_basis(since, at.system_time.0, head.system_time.0, window) {
         return Ok(WitnessCheck::Invalid);
     }
     let predicate = witness.selection().predicate();
@@ -786,7 +786,7 @@ fn place_changes(view: &View<'_>, defined: &Defined, predicate: &Predicate, sinc
         Err(_) => return Ok(Err(ChangeError::Unavailable)),
     };
     let window = i64::try_from(view.meta().readable_window().as_micros()).unwrap_or(i64::MAX);
-    if crate::adapter::judge_step::retired_basis(since.0, after.0, head.system_time.0, window) {
+    if rtdb_typed::judge::judge_step::retired_basis(since.0, after.0, head.system_time.0, window) {
         return Ok(Err(ChangeError::Retired { floor: Version(head.basis.position()) }));
     }
     let latest = Version(head.basis.position());
@@ -987,7 +987,7 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
     let adapter = request.adapter.as_ref().ok_or_else(invalid_record)?;
     let predecessor = ViewPredecessor::read(view, request.key.clone(), adapter, stored, receipt_retention, now)?;
     let visibility = &adapter.visibility;
-    let resolved = SubmitJudge::judge_at(&predecessor, visibility, *principal, submit, now, |previous| match time {
+    let resolved = SubmitJudge::judge_at(&predecessor, visibility, *principal, submit, now, crate::adapter::fingerprint, |previous| match time {
         Some(Ok(granted)) => Ok(granted),
         Some(Err(refusal)) => Err(refusal.into()),
         None => crate::system_time::assign(None, previous, crate::system_time::TimeReq::Observed(now.0))
@@ -1229,7 +1229,7 @@ pub(super) fn check_record(tx: &ResolvedTransact, head: Cut) -> Result<()> {
                     return Err(invalid_record());
                 }
                 if let adapter::Mutation::RowDeadline(edit) = op {
-                    let expected = crate::adapter::row_deadline_receipt(edit, ordinal, frame.fingerprint(), receipt.system_time, applied.cut.through)
+                    let expected = rtdb_typed::judge::row_deadline_receipt(edit, ordinal, frame.fingerprint(), receipt.system_time, applied.cut.through)
                         .map_err(|_| invalid_record())?;
                     if deadlines.next() != Some(&expected) { return Err(invalid_record()); }
                 }

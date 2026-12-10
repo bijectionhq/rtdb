@@ -23,7 +23,7 @@ pub mod seal_evidence;
 pub mod status;
 pub(crate) use verbs::directory::pool_watch_position;
 
-use rtdb_tx::adapter_request::SUBMIT_ENVELOPE;
+use rtdb_typed::submit::SUBMIT_ENVELOPE;
 
 pub const APPEND_ENVELOPE: proto::AppendEnvelope = proto::AppendEnvelope {
     max_guards: SUBMIT_ENVELOPE.max_guards,

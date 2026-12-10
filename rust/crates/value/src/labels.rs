@@ -227,3 +227,25 @@ mod tests {
         assert!(!scope.for_table(true).admits(Some(b"label")));
     }
 }
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Visibility {
+    pub column: String,
+}
+
+impl Visibility {
+    /// The kernel's held copies are governed at their in-row place at every cut.
+    pub fn builtin(table: &crate::id::TableRef) -> Option<&'static Self> {
+        static HELD: std::sync::LazyLock<Visibility> = std::sync::LazyLock::new(|| Visibility { column: "_place".into() });
+        (table.schema == "sys" && table.table == "held").then(|| &*HELD)
+    }
+
+    #[cfg(feature = "arrow")]
+    pub fn label<'a>(&self, cells: &'a crate::ordered::StructFields<crate::value::Value>) -> Option<&'a [u8]> {
+        use crate::value::Value;
+        match cells.get(&self.column)? {
+            Value::Binary(label) | Value::FixedSizeBinary(label) if !label.is_empty() => Some(label),
+            _ => None,
+        }
+    }
+}

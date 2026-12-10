@@ -12,8 +12,8 @@ use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_value::place::row_key;
 use rtdb_unit_store::cache::BufferPool;
 use {
-    rtdb_tx::{adapter_request::{Evidence, ExpiryEntry, Refusal, Submit, SWEEP_PAGE_SIZE, SWEEP_PRINCIPAL, WindowSide}, request::RequestKind},
-    rtdb_typed::seek as index,
+    rtdb_typed::{submit::{Evidence, ExpiryEntry, Refusal, Submit, SWEEP_PAGE_SIZE, SWEEP_PRINCIPAL, WindowSide}, seek as index},
+    rtdb_tx::request::RequestKind,
 };
 use rtdb_value::{
     error::{Anomaly, Result},

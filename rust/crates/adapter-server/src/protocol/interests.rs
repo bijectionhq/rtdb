@@ -11,13 +11,14 @@ use std::{
     sync::Arc,
 };
 
+use rtdb_typed::interest::Selection;
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_effects::WallTime;
 use rtdb_typed::model::TableName;
 use rtdb_value::labels::ReaderScope;
 use tonic::Status;
 
-use crate::protocol::{proto, typed_wire::{self, Selection}};
+use crate::protocol::{proto, typed_wire};
 
 /// The id a client gives an interest, distinct among its feed's live interests.
 pub type InterestId = u64;

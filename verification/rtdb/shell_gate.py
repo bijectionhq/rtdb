@@ -522,8 +522,8 @@ class ShellTests(unittest.TestCase):
     def test_erased_totals_cannot_keep_covered_keys_measures_or_identity(self):
         self.check_rejected_replacements(
             "kept-total-erasure", "definition admission checks the kept projection before staging or declaring it",
-            "rtdb_typed::derive::admit_kept_totals(def).map_err(|_| Refusal::ErasedAggregateField)?;",
-            ("", "rtdb_typed::derive::admit_kept_totals(def).ok();"),
+            "crate::derive::admit_kept_totals(def).map_err(|_| Refusal::ErasedAggregateField)?;",
+            ("", "crate::derive::admit_kept_totals(def).ok();"),
         )
         self.check_rejected_replacements(
             "kept-total-erasure", "typed kept-total admission checks whole-row erasable coverage",
@@ -2331,10 +2331,10 @@ class ShellTests(unittest.TestCase):
             ("no transaction writes the xt schema, so only an erase by unit closes a unit",
              'matches!(schema, "xt" | ', 'matches!(schema, '),
             ("every row a decision puts is checked against the units closed at its head before it is written",
-             "                    erased_units::check_units(&*self, units.iter().map(Vec::as_slice))?;\n", ""),
+             "                    rtdb_typed::erase::check_units(&*self, units.iter().map(Vec::as_slice))?;\n", ""),
             ("every row a decision puts is checked against the units closed at its head before it is written",
-             "erased_units::check_units(&*self, units.iter().map(Vec::as_slice))?;",
-             "let _ = erased_units::check_units(&*self, units.iter().map(Vec::as_slice));"),
+             "rtdb_typed::erase::check_units(&*self, units.iter().map(Vec::as_slice))?;",
+             "let _ = rtdb_typed::erase::check_units(&*self, units.iter().map(Vec::as_slice));"),
             ("a unit is closed once its marker holds a version at the decision's head or in its own writes",
              ".iter().any(|version| version.cells.is_some()))\n    }\n}\n\nimpl<'a> Candidate<'a> {",
              ".iter().all(|version| version.cells.is_some()))\n    }\n}\n\nimpl<'a> Candidate<'a> {"),
@@ -8640,13 +8640,13 @@ class ShellTests(unittest.TestCase):
              admission.replace("self.database.require_admitted(transact_kind(request))?;\n        ", "")),
         )
         classify = ("let erase_only = request.otherwise.is_empty() && "
-                    "rtdb_tx::adapter_request::erases_only(&submit.ops, submit.alternative.as_ref());\n"
+                    "rtdb_typed::submit::erases_only(&submit.ops, submit.alternative.as_ref());\n"
                     "    if erase_only { RequestKind::Erasure } else { RequestKind::Write }")
-        shared = "rtdb_tx::adapter_request::erases_only(&submit.ops, submit.alternative.as_ref())"
+        shared = "rtdb_typed::submit::erases_only(&submit.ops, submit.alternative.as_ref())"
         self.check_rejected_replacements(
             "suspension", "transaction admission requires erase only operations", classify,
             # (a) any submit containing an erase classifies as erasure, which lets its writes through;
-            (classify.replace(shared, "submit.all_ops().any(|op| matches!(op, rtdb_tx::adapter_request::Mutation::Erase(_)))"),
+            (classify.replace(shared, "submit.all_ops().any(|op| matches!(op, rtdb_typed::submit::Mutation::Erase(_)))"),
              # (b) an erase-only submit classifies as a write, which blocks erasure;
              classify.replace("if erase_only { RequestKind::Erasure }", "if erase_only { RequestKind::Write }"),
              # an otherwise branch would pass as erasure;
@@ -8654,7 +8654,7 @@ class ShellTests(unittest.TestCase):
              # the writer classifies by a predicate of its own, which diverges from the wake's (the conditions, the
              # empty submit and the alternative branch are bound on the shared function itself).
              classify.replace(shared, "!submit.ops.is_empty() && submit.all_adds().next().is_none() && "
-                                      "submit.all_ops().all(|op| matches!(op, rtdb_tx::adapter_request::Mutation::Erase(_)))")),
+                                      "submit.all_ops().all(|op| matches!(op, rtdb_typed::submit::Mutation::Erase(_)))")),
         )
         default = "let Some((_, submit)) = request.adapter_submit() else { return RequestKind::Write };"
         self.check_rejected_replacements(
@@ -8920,11 +8920,11 @@ class ShellTests(unittest.TestCase):
         law = "an erasure's own puts are classified by their origin and a client put never is"
         for original, replacement in (
             # A client put on a suspended database classified as erasure-derived: a submit with any erase derives;
-            ("crate::adapter_request::erases_only(&submit.ops, submit.alternative.as_ref());",
+            ("rtdb_typed::submit::erases_only(&submit.ops, submit.alternative.as_ref());",
              "submit.all_ops().any(|op| matches!(op, Mutation::Erase(_)));"),
             # an otherwise branch derives;
-            ("let erase_only = request.otherwise.is_empty() && crate::adapter_request::erases_only(",
-             "let erase_only = crate::adapter_request::erases_only("),
+            ("let erase_only = request.otherwise.is_empty() && rtdb_typed::submit::erases_only(",
+             "let erase_only = rtdb_typed::submit::erases_only("),
             # or any submit derives.
             ("if !erase_only { return None; }", "let _ = erase_only;"),
             # Held copies derived without a hold.
@@ -8974,7 +8974,7 @@ class ShellTests(unittest.TestCase):
         law = "a suspended submit exchange wakes for erasure only on an erase-only first submit"
         for original, replacement in (
             # A write submit wakes a suspended database: every first submit retries for erasure;
-            ("rtdb_tx::adapter_request::erases_only(&ops, alternative.as_ref()).then_some(WriterPurpose::Erasure)",
+            ("rtdb_typed::submit::erases_only(&ops, alternative.as_ref()).then_some(WriterPurpose::Erasure)",
              "Some(WriterPurpose::Erasure)"),
             # or every submit session wakes for erasure from the start;
             ("match ingress.writer(&name, admitted.principal(), admitted.origin(), WriterPurpose::Serving).await {",
@@ -9019,11 +9019,11 @@ class ShellTests(unittest.TestCase):
             ("let (ops, alternative) = lower_submit_branches(request).ok()?;",
              "let (ops, alternative) = lower_submit_branches(request).ok().filter(|_| !request.mutations.is_empty())?;"),
             # the wake classifies by a predicate of its own;
-            ("rtdb_tx::adapter_request::erases_only(&ops, alternative.as_ref()).then_some(WriterPurpose::Erasure)",
-             "(!ops.is_empty() && ops.iter().all(|op| matches!(op, rtdb_tx::adapter_request::Mutation::Erase(_)))).then_some(WriterPurpose::Erasure)"),
+            ("rtdb_typed::submit::erases_only(&ops, alternative.as_ref()).then_some(WriterPurpose::Erasure)",
+             "(!ops.is_empty() && ops.iter().all(|op| matches!(op, rtdb_typed::submit::Mutation::Erase(_)))).then_some(WriterPurpose::Erasure)"),
             # or reads the frame some other way than the writer's lowering.
             ("let (ops, alternative) = lower_submit_branches(request).ok()?;",
-             "let (ops, alternative) = (Vec::new(), None::<rtdb_tx::adapter_request::Alternative>);"),
+             "let (ops, alternative) = (Vec::new(), None::<rtdb_typed::submit::Alternative>);"),
         ):
             self.check_rejected_replacements("suspension", law, original, (replacement,))
         self.check_rejected_replacements(
@@ -9288,8 +9288,8 @@ class ShellTests(unittest.TestCase):
             (judged, "            if assigned >= before {\n                Err(WindowViolation::Late)\n            } else {\n                Ok(())\n            }",
              "            if assigned > before {\n                Err(WindowViolation::Late)\n            } else {\n                Ok(())\n            }"),
             (judged, "} else if assigned >= before {", "} else if false {"),
-            (appended, "        if let judge_step::WindowDecision::Outside(side) = judge_step::judge_within(\n            submit\n                .within\n                .map(crate::adapter_request::HistoryWindow::bounds),\n            time.0,\n        ) {",
-             "        if let judge_step::WindowDecision::Outside(side) = judge_step::judge_within(\n            submit\n                .within\n                .map(crate::adapter_request::HistoryWindow::bounds),\n            observed.0,\n        ) {"),
+            (appended, "        if let judge_step::WindowDecision::Outside(side) = judge_step::judge_within(\n            submit\n                .within\n                .map(crate::submit::HistoryWindow::bounds),\n            time.0,\n        ) {",
+             "        if let judge_step::WindowDecision::Outside(side) = judge_step::judge_within(\n            submit\n                .within\n                .map(crate::submit::HistoryWindow::bounds),\n            observed.0,\n        ) {"),
             (appended, "            return Ok(Resolution::Append(PreparedBatch {",
              "            return Err(Refusal::OutsideWindow(side.into()));\n            #[allow(unreachable_code)]\n            return Ok(Resolution::Append(PreparedBatch {"),
             (recorded, "position), system_time: batch.time() };", "position), system_time: now };"),
@@ -9320,12 +9320,12 @@ class ShellTests(unittest.TestCase):
         for law, original, replacement in (
             (
                 "HistoryWindow::between delegates bound ordering to judge_step::valid_between",
-                "crate::adapter::judge_step::valid_between(not_before.0, before.0)",
+                "crate::judge::judge_step::valid_between(not_before.0, before.0)",
                 "true",
             ),
             (
                 "HistoryWindow::judge delegates window checking to judge_step::judge_window",
-                "crate::adapter::judge_step::judge_window(self.bounds(), assigned.0)",
+                "crate::judge::judge_step::judge_window(self.bounds(), assigned.0)",
                 "Ok(())",
             ),
             (
@@ -9340,7 +9340,7 @@ class ShellTests(unittest.TestCase):
             ),
             (
                 "SubmitJudge::judge_at delegates window short-circuit before guards to judge_step::judge_within",
-                "        if let judge_step::WindowDecision::Outside(side) = judge_step::judge_within(\n            submit\n                .within\n                .map(crate::adapter_request::HistoryWindow::bounds),\n            time.0,\n        ) {",
+                "        if let judge_step::WindowDecision::Outside(side) = judge_step::judge_within(\n            submit\n                .within\n                .map(crate::submit::HistoryWindow::bounds),\n            time.0,\n        ) {",
                 "        if let judge_step::WindowDecision::Outside(side) = judge_step::WindowDecision::Admitted {",
             ),
             (
@@ -9355,7 +9355,7 @@ class ShellTests(unittest.TestCase):
             ),
             (
                 "table_changes delegates readable-window basis retirement to judge_step::retired_basis",
-                "if crate::adapter::judge_step::retired_basis(since.0, after.0, head.system_time.0, window) {",
+                "if rtdb_typed::judge::judge_step::retired_basis(since.0, after.0, head.system_time.0, window) {",
                 "if false {",
             ),
         ):

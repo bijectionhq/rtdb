@@ -606,7 +606,7 @@ impl ReadCall {
 impl ChangeFeedPort for FeedPort {
     type Authority = ReadCall;
 
-    async fn admit(&self, authority: &proto::InterestAuthority, selection: &typed_wire::Selection) -> Outcome<Admission<ReadCall>> {
+    async fn admit(&self, authority: &proto::InterestAuthority, selection: &rtdb_typed::interest::Selection) -> Outcome<Admission<ReadCall>> {
         let opened = &self.opened;
         let admission = self.admit_authority(authority).await?;
         admission.authority.admit_every_place(selection.every_place())?;
@@ -740,13 +740,13 @@ impl WriteCall {
         })?;
         self.admit_every_place(submit.all_guards().filter_map(|guard| guard.predicate()).any(|predicate| predicate.every_place()))?;
         let principal = match self.principal.user_id() {
-            Some(user) => rtdb_tx::adapter_request::principal_digest(user),
+            Some(user) => rtdb_typed::submit::principal_digest(user),
             None => self.principal.receipt_namespace().into_bytes(),
         };
         let kind = request.seal_evidence();
         let seal = match kind {
-            proto::SealKind::Covering => rtdb_tx::adapter_request::SubmitSeal::ReceiptOnly,
-            proto::SealKind::Exact => rtdb_tx::adapter_request::SubmitSeal::Exact,
+            proto::SealKind::Covering => rtdb_typed::submit::SubmitSeal::ReceiptOnly,
+            proto::SealKind::Exact => rtdb_typed::submit::SubmitSeal::Exact,
         };
         let (receipt, exact) = self.attachment()
             .adapter_submit(
@@ -775,7 +775,7 @@ impl WriteCall {
     async fn erase_status_bound(&self, request: proto::EraseStatusRequest) -> Outcome<EraseStatus> {
         let invalid = || Reason::InvalidRequest(proto::Empty {});
         let erasure: [u8; 16] = request.erasure.as_ref().try_into().map_err(|_| invalid())?;
-        let (position, _) = rtdb_tx::adapter_request::erasure_of(erasure).ok_or_else(invalid)?;
+        let (position, _) = rtdb_typed::submit::erasure_of(erasure).ok_or_else(invalid)?;
         let state = self.lifecycle()
             .erase_status(position.0, &self.cancellation).await
             .map_err(|error| match error.category() {
@@ -923,8 +923,8 @@ fn refusal_of(error: &Anomaly) -> Reason {
 /// The grant a granted submit carries to its writer decision: a capability's expiry, with erase rights iff it grants
 /// [`Right::Write`], the right that admits the adapter's erasure verbs. A suspended database admits a granted
 /// erase-only submit only under a grant that erases. Configured access carries no grant.
-fn submit_grant(principal: &Principal) -> Option<rtdb_tx::adapter_request::SubmitGrant> {
-    principal.capability().map(|cap| rtdb_tx::adapter_request::SubmitGrant {
+fn submit_grant(principal: &Principal) -> Option<rtdb_typed::submit::SubmitGrant> {
+    principal.capability().map(|cap| rtdb_typed::submit::SubmitGrant {
         expiry: rtdb_value::timestamp::Timestamp(cap.expires_at().as_micros()),
         erases: cap.rights().contains(Right::Write),
     })
@@ -1131,7 +1131,7 @@ mod tests {
                 ..Default::default()
             };
             let submit = lower_data_submit(&binding, &request, request.encoded_len()).unwrap();
-            writer.adapter_submit(bound.epoch, [0; 32], submit, rtdb_tx::adapter_request::SubmitSeal::ReceiptOnly, None, rtdb_value::labels::DecisionVisibility::unrestricted(), &cancellation)
+            writer.adapter_submit(bound.epoch, [0; 32], submit, rtdb_typed::submit::SubmitSeal::ReceiptOnly, None, rtdb_value::labels::DecisionVisibility::unrestricted(), &cancellation)
                 .await.unwrap();
         }
 
@@ -1157,10 +1157,7 @@ mod tests {
         #[tokio::test]
         async fn a_sealed_total_guard_ignores_another_group_and_rejects_tampering() {
             use crate::protocol::{ChangeFeedPort, interests::Target};
-            use {
-                rtdb_tx::adapter_request as typed,
-                rtdb_typed::model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableDef, TableName, Value},
-            };
+            use rtdb_typed::{submit as typed, model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableDef, TableName, Value}};
             let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
             let (writer, epoch, _) = writer(&cell, &Registers::in_memory()).await;
             let table = TableName::new("app", "totals").unwrap();
@@ -1261,7 +1258,7 @@ mod tests {
         }
 
         /// A selection of every place of `public.rows`, which only an interest bound to the writer epoch follows.
-        fn every_row() -> typed_wire::Selection {
+        fn every_row() -> rtdb_typed::interest::Selection {
             typed_wire::selection(&proto::Selection { table: Some(table()), ..Default::default() }).unwrap()
         }
 
@@ -1411,7 +1408,7 @@ mod tests {
             let (writer, _, _) = writer(&cell, &registers).await;
             define(&writer).await;
             let chained = proto::InterestAuthority { capability_chain: bytes::Bytes::from_static(b"chain"), writer_epoch: None };
-            let place = typed_wire::Selection { places: [b"home".to_vec()].into(), ..every_row() };
+            let place = rtdb_typed::interest::Selection { places: [b"home".to_vec()].into(), ..every_row() };
             assert!(matches!(feed(&writer).await.admit(&chained, &place).await.err(), Some(Reason::Unauthorized(_))));
         }
 
@@ -1460,7 +1457,7 @@ mod tests {
         #[tokio::test]
         async fn typed_visibility_at_the_place_protects_reads_followers_changes_and_decisions() {
             use rtdb_auth::{AccessPolicy, AccountIdentity, RightSet, UserName};
-            use rtdb_tx::adapter_request as typed;
+            use rtdb_typed::submit as typed;
             use rtdb_typed::model::TableName;
             use crate::protocol::ChangeFeedPort;
 

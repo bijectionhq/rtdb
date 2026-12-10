@@ -1,7 +1,10 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use bytes::Bytes;
-pub(crate) use rtdb_fold_persisted::meta::{BranchTable, CountRange, GroupedCount, IndexDefinition, Visibility};
+pub(crate) use {
+    rtdb_fold_persisted::meta::{BranchTable, CountRange, GroupedCount, IndexDefinition},
+    rtdb_value::labels::Visibility,
+};
 use crate::transaction_api::settlement::Outcome;
 use {
     rtdb_value::{labels::LabelScope, error::{Anomaly, Result}, id::{EntityId, Place, TableRef}, time::Interval, logical::{LogicalType, TimeUnit}, ordered::StructFields, timestamp::Timestamp, value::Value, coord::Cut as Basis},
@@ -58,7 +61,7 @@ pub struct Window {
 #[derive(Clone, Debug)]
 pub struct AdapterSubmission {
     pub principal: [u8; 32],
-    pub submit: crate::adapter_request::Submit,
+    pub submit: rtdb_typed::submit::Submit,
     /// Request-local authority, excluded from its canonical bytes.
     pub(crate) visibility: rtdb_value::labels::DecisionVisibility,
     /// Opened by the writer's token key port. Canonical request bytes contain
@@ -100,20 +103,20 @@ const ANCHOR_CANONICAL: &[u8] = b"\xffrtdb.place.anchor.v1\0";
 
 impl GuardedWrite {
     /// The principal and submission of an adapter transaction.
-    pub fn adapter_submit(&self) -> Option<(&[u8; 32], &crate::adapter_request::Submit)> {
+    pub fn adapter_submit(&self) -> Option<(&[u8; 32], &rtdb_typed::submit::Submit)> {
         self.adapter.as_ref().map(|submission| (&submission.principal, &submission.submit))
     }
 
     /// The transaction an adapter submission by `principal` resolves as, under its principal-scoped receipt key.
-    pub fn adapter(principal: [u8; 32], submit: crate::adapter_request::Submit) -> Self {
+    pub fn adapter(principal: [u8; 32], submit: rtdb_typed::submit::Submit) -> Self {
         Self::adapter_admitted(principal, submit, rtdb_value::labels::DecisionVisibility::unrestricted())
     }
 
     pub fn adapter_admitted(
-        principal: [u8; 32], submit: crate::adapter_request::Submit, visibility: rtdb_value::labels::DecisionVisibility,
+        principal: [u8; 32], submit: rtdb_typed::submit::Submit, visibility: rtdb_value::labels::DecisionVisibility,
     ) -> Self {
         Self {
-            key: crate::adapter_request::receipt_key(&principal, &submit.retry_key),
+            key: rtdb_typed::submit::receipt_key(&principal, &submit.retry_key),
             require: Vec::new(),
             window: Window::default(),
             guards: Vec::new(),
@@ -131,7 +134,7 @@ impl GuardedWrite {
     ) -> Self {
         if let Some(adapter) = &mut self.adapter {
             for guard in adapter.submit.all_guards() {
-                let crate::adapter_request::Guard::Witnessed { sealed } = guard else { continue };
+                let rtdb_typed::submit::Guard::Witnessed { sealed } = guard else { continue };
                 if adapter.witnesses.contains_key(sealed) { continue; }
                 let opened = rtdb_unit_store::crypt::tokens::open_derived_read(database, keys, sealed).await
                     .and_then(|evidence| rtdb_typed::witness::WitnessEvidence::decode(&evidence));
@@ -441,10 +444,10 @@ pub struct Receipt {
     pub erasure: Option<Timestamp>,
     /// An adapter submission's outcome beyond its cut; its record restores it from the submit frame it carries.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub adapter: Option<crate::adapter_request::Evidence>,
+    pub adapter: Option<rtdb_typed::submit::Evidence>,
     /// The deadlines ended by this ordinary or internal transaction's removal effects.
     #[serde(default)]
-    pub cancelled_deadlines: Vec<crate::adapter_request::CancelledDeadline>,
+    pub cancelled_deadlines: Vec<rtdb_typed::submit::CancelledDeadline>,
     /// The retry-ledger retention horizon (`not_after`) under which this receipt is retained.
     pub not_after: Option<Timestamp>,
 }

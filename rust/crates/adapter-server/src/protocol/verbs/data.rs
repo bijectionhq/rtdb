@@ -20,7 +20,7 @@ pub(crate) fn permit(digest: &[u8]) -> Result<(), Status> {
 
 pub(crate) fn row_deadline(edit: &proto::RowDeadlineEdit) -> Result<(), Status> {
     use proto::row_deadline_edit::Edit;
-    use rtdb_log::deadline::{row::valid_time, valid_role};
+    use rtdb_value::row_deadline::{valid_time, valid_role};
 
     let address = edit.address.as_ref().ok_or_else(|| invalid_request_status("missing row deadline address"))?;
     table(address.table.as_ref())?;

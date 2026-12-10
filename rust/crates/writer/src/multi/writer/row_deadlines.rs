@@ -3,16 +3,15 @@ use std::{collections::BTreeMap, sync::Arc};
 use logkeeper_contract::{Head, Lsn, Record as KeeperRecord, Refusal, SegmentId, Versioned, WriteError};
 use rtdb_fold_persisted::row_deadlines::{DeadlineTransition, RowAddress, RowDeadlineIndex, RowRemovals};
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_log::{DatabaseLog, append_capacity::AppendKind,
-    deadline::{RowDeadlineAppend, RowDeadlineHead, RowDeadlineRoots, row::{Armed, Slot, Refusal as SlotRefusal}},
-    segment_log::{AppendFailure, SeatedLog, SegmentLogError, append_group_ranges},
+use {
+    rtdb_log::{DatabaseLog, append_capacity::AppendKind, deadline::{RowDeadlineAppend, RowDeadlineHead, RowDeadlineRoots}, segment_log::{AppendFailure, SeatedLog, SegmentLogError, append_group_ranges}},
+    rtdb_value::row_deadline::{Armed, Slot, Refusal as SlotRefusal},
 };
 use rtdb_store::register::{Db, Pool, RegisterStore};
 use crate::due::{DueReporter, DueTarget, RowDeadlineDue};
-use rtdb_tx::{
-    adapter::{BatchOutcome, SubmitFrame},
-    adapter_request::{Branch, Mutation, RowDeadlineEdit, RowDeadlineEdited},
-    transact::TransactionRecord,
+use {
+    rtdb_typed::{judge::BatchOutcome, submit::{Branch, Mutation, RowDeadlineEdit, RowDeadlineEdited}},
+    rtdb_tx::{adapter::SubmitFrame, transact::TransactionRecord},
 };
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 
@@ -432,7 +431,7 @@ pub(in crate::multi) fn attempt_anomaly(error: AttemptError) -> Anomaly {
 /// its removals end every slot on their rows, then its own edits arm and disarm.
 #[derive(Default)]
 pub(in crate::multi) struct MemoryDeadlines {
-    slots: std::sync::Mutex<BTreeMap<(rtdb_value::id::TableRef, Vec<u8>, String), rtdb_log::deadline::row::Armed>>,
+    slots: std::sync::Mutex<BTreeMap<(rtdb_value::id::TableRef, Vec<u8>, String), rtdb_value::row_deadline::Armed>>,
 }
 
 impl MemoryDeadlines {
@@ -469,7 +468,7 @@ impl MemoryDeadlines {
             let row = RowAddress { table: table.clone(), row_key: row_key.clone() };
             if !moved.holds(&row) { continue; }
             // A slot armed before holds a valid role and time, so its edit is never refused.
-            let _ = carried.entry(row).or_default().edit(role, rtdb_log::deadline::row::Edit::Set { at_micros: armed.at_micros }, || armed.event_id);
+            let _ = carried.entry(row).or_default().edit(role, rtdb_value::row_deadline::Edit::Set { at_micros: armed.at_micros }, || armed.event_id);
         }
         carried
     }

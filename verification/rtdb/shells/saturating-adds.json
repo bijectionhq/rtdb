@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/tx/src/adapter.rs"
+        "rust/crates/typed/src/judge.rs"
       ],
       "require": {
         "the effective delta is saturatingDelta computed in 128 bits": "fn\\s+effective_delta\\(current:\\s*i64,\\s*requested:\\s*i64,\\s*min:\\s*i64,\\s*max:\\s*i64\\)\\s*\\->\\s*i64\\s*\\{\\s*let\\s+current\\s*=\\s*i128::from\\(current\\);\\s*let\\s+requested\\s*=\\s*i128::from\\(requested\\);\\s*let\\s+delta\\s*=\\s*if\\s+requested\\s*>\\s*0\\s*\\{\\s*requested\\.min\\(\\(i128::from\\(max\\)\\s*\\-\\s*current\\)\\.max\\(0\\)\\)\\s*\\}\\s*else\\s*\\{\\s*requested\\.max\\(\\(i128::from\\(min\\)\\s*\\-\\s*current\\)\\.min\\(0\\)\\)\\s*\\};\\s*delta\\s+as\\s+i64\\s*\\}",

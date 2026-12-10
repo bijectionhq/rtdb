@@ -1196,7 +1196,7 @@ mod writer_scope {
             ..Default::default()
         };
         let submit = rtdb_adapter_server::protocol::lower_data_submit(&binding, &request, request.encoded_len()).unwrap();
-        writer.adapter_submit(bound.epoch, [0; 32], submit, rtdb_tx::adapter_request::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(), &cancellation)
+        writer.adapter_submit(bound.epoch, [0; 32], submit, rtdb_typed::submit::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(), &cancellation)
             .await.unwrap();
     }
 
@@ -1497,7 +1497,7 @@ mod erase {
             }
             other => panic!("an erase is pending until its erase job covers it: {other:?}"),
         }
-        let no_erase = Bytes::copy_from_slice(&rtdb_tx::adapter_request::erasure_id(rtdb_value::coord::Version(written), 0));
+        let no_erase = Bytes::copy_from_slice(&rtdb_typed::submit::erasure_id(rtdb_value::coord::Version(written), 0));
         match status(&mut client, &no_erase).await {
             erase_status_reply::Outcome::Refusal(proto::Refusal { reason: Some(Reason::NoDecision(_)), .. }) => {}
             other => panic!("a batch whose ledger records no erase has no erase status: {other:?}"),
@@ -1541,7 +1541,7 @@ mod erase {
             let request = define_and_put(1, &[row(b"a", b"erased"), row(b"b", b"kept")]);
             let lowered = rtdb_adapter_server::protocol::lower_data_submit(&binding, &request, request.encoded_len()).unwrap();
             let (receipt, _) = initial.adapter_submit(
-                bound.epoch, [0; 32], lowered, rtdb_tx::adapter_request::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(), &cancellation,
+                bound.epoch, [0; 32], lowered, rtdb_typed::submit::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(), &cancellation,
             ).await.unwrap();
             receipt.basis.position()
         };

@@ -8,12 +8,9 @@
 use prost::Message;
 use rtdb_value::{coord::Version as LogVersion, id::Iid};
 
-use crate::{
-    adapter_request::{Evidence, Refusal, WindowSide},
-    family::{self, array, cut, cut_of, entity_id, entity_id_of, fields, fields_of, iid_of, index, interval, interval_of,
-        placement, placement_of, proto, required, table_of, table_ref, timestamp_of,
-        typed::{add_result, add_result_of, branch, branch_of, cancelled_deadline, cancelled_deadline_of,
-            row_deadline, row_deadline_cancelled, row_deadline_cancelled_of, row_deadline_of}},
+use {
+    rtdb_typed::submit::{Evidence, Refusal, WindowSide},
+    crate::family::{self, array, cut, cut_of, entity_id, entity_id_of, fields, fields_of, iid_of, index, interval, interval_of, placement, placement_of, proto, required, table_of, table_ref, timestamp_of, typed::{add_result, add_result_of, branch, branch_of, cancelled_deadline, cancelled_deadline_of, row_deadline, row_deadline_cancelled, row_deadline_cancelled_of, row_deadline_of}},
 };
 
 use super::*;
@@ -49,7 +46,7 @@ impl TransactionRecord {
             return Err(invalid_record());
         }
         if let Some(frame) = &message.adapter_frame {
-            let evidence = crate::adapter::SubmitFrame::decode(frame)?.evidence(crate::adapter_request::batch_digest(frame));
+            let evidence = crate::adapter::SubmitFrame::decode(frame)?.evidence(rtdb_typed::submit::batch_digest(frame));
             receipt.adapter = Some(evidence);
         }
         let tx = ResolvedTransact {
@@ -388,7 +385,7 @@ mod tests {
     use rtdb_value::id::PlacementClass;
 
     use super::*;
-    use crate::adapter_request::{AddResult, Branch, Key, RowDeadlineAddress, RowDeadlineEdited};
+    use rtdb_typed::submit::{AddResult, Branch, Key, RowDeadlineAddress, RowDeadlineEdited};
 
     fn record(effects: Vec<Effect>, metadata: Metadata) -> ResolvedTransact {
         let request = GuardedWrite {
@@ -482,9 +479,9 @@ mod tests {
     #[test]
     fn an_ordinary_receipt_round_trips_the_deadline_its_delete_cancelled() {
         let mut stored = record(Vec::new(), Metadata::default()).receipt;
-        stored.cancelled_deadlines.push(crate::adapter_request::CancelledDeadline {
+        stored.cancelled_deadlines.push(rtdb_typed::submit::CancelledDeadline {
             address: RowDeadlineAddress { key: Key { table: TableRef::new("app", "t"), bytes: Bytes::from_static(b"gone") }, role: "owner".into() },
-            armed: rtdb_log::deadline::row::Armed { at_micros: 7, event_id: uuid::Uuid::from_u128(6) },
+            armed: rtdb_value::row_deadline::Armed { at_micros: 7, event_id: uuid::Uuid::from_u128(6) },
         });
         assert_eq!(receipt_of(Some(receipt(&stored).unwrap())).unwrap(), stored);
     }
@@ -497,12 +494,12 @@ mod tests {
             row_deadlines: vec![RowDeadlineEdited {
                 mutation_ordinal: 2,
                 address: RowDeadlineAddress { key: Key { table: TableRef::new("app", "t"), bytes: Bytes::from_static(b"row") }, role: "expiry".into() },
-                armed: Some(rtdb_log::deadline::row::Armed { at_micros: 9, event_id: uuid::Uuid::from_u128(5) }),
+                armed: Some(rtdb_value::row_deadline::Armed { at_micros: 9, event_id: uuid::Uuid::from_u128(5) }),
             }],
-            cancelled: vec![crate::adapter_request::RowDeadlineCancelled {
+            cancelled: vec![rtdb_typed::submit::RowDeadlineCancelled {
                 mutation_ordinal: 1,
                 address: RowDeadlineAddress { key: Key { table: TableRef::new("app", "t"), bytes: Bytes::from_static(b"gone") }, role: "owner".into() },
-                armed: rtdb_log::deadline::row::Armed { at_micros: 7, event_id: uuid::Uuid::from_u128(6) },
+                armed: rtdb_value::row_deadline::Armed { at_micros: 7, event_id: uuid::Uuid::from_u128(6) },
             }],
             erasures: vec![[1; 16]],
         };

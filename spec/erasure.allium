@@ -348,3 +348,5 @@ rule PurgeLeavesTombstones {
     ensures:
         masked.slotted = true
 }
+
+-- At and after an embedded erase cut, the family ledger masks carrying versions from both row hydration and section statistics.

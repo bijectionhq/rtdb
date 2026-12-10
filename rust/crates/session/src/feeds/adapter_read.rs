@@ -218,7 +218,7 @@ async fn row_versions(
             StoredOperation::Erase => break,
         };
         let (lo, hi) = (event.valid_time.lower().0, event.valid_time.upper().0);
-        let shown = cells::uncovered(&covered, lo, hi);
+        let shown = rtdb_typed::derive::uncovered(&covered, lo, hi);
         if let Some(stored) = stored && !shown.is_empty() && visible(stored) {
             let origin = match written(stored) {
                 Some(basis) => AdapterOrigin::Committed { database: (basis.database_id() != own).then_some(basis.database_id()), position: basis.position() },
@@ -231,7 +231,7 @@ async fn row_versions(
                 }
             }
         }
-        cells::cover(&mut covered, lo, hi);
+        rtdb_typed::derive::cover(&mut covered, lo, hi);
     }
     Ok(rows)
 }

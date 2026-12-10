@@ -1,9 +1,9 @@
 use prost::Message as _;
-use {rtdb_log::log_address::LogCut, rtdb_value::coord::LogId, rtdb_value::hash::Digest, rtdb_value::coord::Version};
+use rtdb_value::{coord::{LogCut, LogId, Version}, hash::Digest};
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 
-use super::{BatchOutcome, PreparedBatch};
-use crate::adapter_request::{Evidence, Head, Refusal, RetainedReceipt, WindowSide};
+use rtdb_typed::judge::{BatchOutcome, PreparedBatch};
+use rtdb_typed::submit::{Evidence, Head, Refusal, RetainedReceipt, WindowSide};
 use crate::family::{proto, typed};
 use crate::system_time::{self, TimeReq};
 
@@ -96,7 +96,7 @@ impl SubmitFrame {
                     || cancelled.windows(2).any(|ended| ended[0].mutation_ordinal > ended[1].mutation_ordinal)
                     || addresses.len() != cancelled.len()
                     || cancelled.iter().any(|ended| ended.armed.event_id.is_nil()
-                        || !rtdb_log::deadline::row::valid_time(ended.armed.at_micros))
+                        || !rtdb_value::row_deadline::valid_time(ended.armed.at_micros))
                 {
                     return Err(invalid_frame());
                 }
@@ -120,7 +120,7 @@ impl SubmitFrame {
                 let writes = staged.writes.into_iter().map(typed::write_of).collect::<Result<Vec<_>>>().map_err(|_| invalid_frame())?;
                 let mutation = usize::try_from(present(staged.mutation)?).map_err(|_| invalid_frame())?;
                 // A stage commits one table's definition alone, evolving it with its staged set.
-                if !matches!(writes.as_slice(), [crate::adapter_request::Write::Define { lineage: crate::adapter_request::Lineage::Evolves { .. }, visibility: None, .. }]) {
+                if !matches!(writes.as_slice(), [rtdb_typed::submit::Write::Define { lineage: rtdb_typed::submit::Lineage::Evolves { .. }, visibility: None, .. }]) {
                     return Err(invalid_frame());
                 }
                 BatchOutcome::Staged { writes, mutation }
@@ -220,7 +220,7 @@ fn invalid_frame() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::adapter_request::{AddResult, Branch, Lineage, Write};
+    use rtdb_typed::submit::{AddResult, Branch, Lineage, Write};
     use rtdb_typed::model::{TableDef, TableName};
 
     fn valid() -> proto::SubmitFrame {
@@ -286,7 +286,7 @@ mod tests {
         let def = TableDef { table: notes.clone(), columns: Vec::new(), indexes: Vec::new(), valid_time: false, expires: true };
         let writes = vec![
             Write::Define { def, lineage: Lineage::Evolves { added: [("n".to_owned(), 4)].into(), adds: ["m".to_owned()].into(), staged: Vec::new() }, visibility: None },
-            Write::Delete { table: notes.clone(), key: b"k".to_vec(), valid: crate::adapter_request::DeleteValidTime::FromCommit },
+            Write::Delete { table: notes.clone(), key: b"k".to_vec(), valid: rtdb_typed::submit::DeleteValidTime::FromCommit },
             Write::Drop(notes),
         ];
         let bytes = applied(writes.clone(), vec![AddResult { mutation_ordinal: 1, effective_delta: 0 }]).encode_to_vec();
@@ -294,8 +294,8 @@ mod tests {
         let BatchOutcome::Writes { writes: decoded, .. } = frame.outcome() else { panic!("applied writes") };
         assert_eq!(decoded, &writes);
         assert_eq!(frame.0.encode_frame().unwrap(), bytes, "a frame has one encoding");
-        let Evidence::Applied { batch_digest, .. } = frame.evidence(crate::adapter_request::batch_digest(&bytes)) else { panic!("applied") };
-        assert_eq!(batch_digest, crate::adapter_request::batch_digest(&bytes));
+        let Evidence::Applied { batch_digest, .. } = frame.evidence(rtdb_typed::submit::batch_digest(&bytes)) else { panic!("applied") };
+        assert_eq!(batch_digest, rtdb_typed::submit::batch_digest(&bytes));
     }
 
     #[test]
@@ -318,7 +318,7 @@ mod tests {
         let frame = SubmitFrame::decode(&bytes).unwrap();
         assert_eq!(frame.outcome(), &BatchOutcome::Staged { writes, mutation: 2 });
         assert_eq!(frame.0.encode_frame().unwrap(), bytes);
-        assert_eq!(frame.evidence(crate::adapter_request::batch_digest(&bytes)), Evidence::Refused(Refusal::IndexBuilding { mutation: 2 }));
+        assert_eq!(frame.evidence(rtdb_typed::submit::batch_digest(&bytes)), Evidence::Refused(Refusal::IndexBuilding { mutation: 2 }));
         for invalid in [
             stage(&[]),
             stage(&[Write::Define { def, lineage: Lineage::Fresh, visibility: None }]),
@@ -330,22 +330,22 @@ mod tests {
 
     #[test]
     fn a_frame_s_cancelled_deadlines_round_trip_into_its_receipt_and_an_unordered_or_nil_one_refuses() {
-        use crate::adapter_request::{Key, RowDeadlineAddress, RowDeadlineCancelled};
+        use rtdb_typed::submit::{Key, RowDeadlineAddress, RowDeadlineCancelled};
         let notes = TableName::new("app", "notes").unwrap();
         let cancelled = |ordinal: u32, event: u128| RowDeadlineCancelled {
             mutation_ordinal: ordinal,
             address: RowDeadlineAddress { key: Key { table: notes.table_ref(), bytes: bytes::Bytes::from_static(b"k") }, role: format!("expiry-{event}") },
-            armed: rtdb_log::deadline::row::Armed { at_micros: 5, event_id: uuid::Uuid::from_u128(event) },
+            armed: rtdb_value::row_deadline::Armed { at_micros: 5, event_id: uuid::Uuid::from_u128(event) },
         };
         let with = |ended: Vec<RowDeadlineCancelled>| {
-            let mut frame = applied(vec![Write::Delete { table: notes.clone(), key: b"k".to_vec(), valid: crate::adapter_request::DeleteValidTime::FromCommit }], Vec::new());
+            let mut frame = applied(vec![Write::Delete { table: notes.clone(), key: b"k".to_vec(), valid: rtdb_typed::submit::DeleteValidTime::FromCommit }], Vec::new());
             let Some(proto::submit_frame::Outcome::Writes(writes)) = &mut frame.outcome else { unreachable!() };
             writes.cancelled = ended.iter().map(typed::row_deadline_cancelled).collect();
             frame.encode_to_vec()
         };
         let bytes = with(vec![cancelled(0, 1), cancelled(0, 2)]);
         let frame = SubmitFrame::decode(&bytes).unwrap();
-        let Evidence::Applied { cancelled: reported, .. } = frame.evidence(crate::adapter_request::batch_digest(&bytes)) else { panic!("applied") };
+        let Evidence::Applied { cancelled: reported, .. } = frame.evidence(rtdb_typed::submit::batch_digest(&bytes)) else { panic!("applied") };
         assert_eq!(reported, vec![cancelled(0, 1), cancelled(0, 2)]);
         assert_eq!(frame.0.encode_frame().unwrap(), bytes, "a frame has one encoding");
         for invalid in [vec![cancelled(1, 1), cancelled(0, 2)], vec![cancelled(0, 0)], vec![cancelled(0, 1), cancelled(0, 1)]] {

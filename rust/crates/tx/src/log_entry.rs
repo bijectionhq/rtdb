@@ -399,14 +399,14 @@ pub(crate) fn effect_commits_beyond_erasure(effect: &Effect) -> bool {
 /// The tables an erase-only typed submit's own lowering (`adapter_resolve::lower`) puts rows in: the change entry of each
 /// row it erases (the `Index::Changes` of every table its `EraseVersions` name) and, under a hold, its `sys.held` copies
 /// of the erased versions with their index entries. `None` unless `request` is one typed submit that
-/// [`crate::adapter_request::erases_only`] classes as erasure, with no otherwise branch (the writer's `transact_kind`): a
+/// [`rtdb_typed::submit::erases_only`] classes as erasure, with no otherwise branch (the writer's `transact_kind`): a
 /// submit with any other operation is no erasure, so no client put is ever erasure-derived.
 pub(crate) fn erasure_derived_tables(
     request: &crate::transact::GuardedWrite, effects: &[Effect],
 ) -> Option<std::collections::BTreeSet<rtdb_value::id::TableRef>> {
-    use {crate::adapter_request::Mutation, rtdb_typed::{seek::Index, model::{TableName, held_table}}};
+    use rtdb_typed::{submit::Mutation, seek::Index, model::{TableName, held_table}};
     let (_, submit) = request.adapter_submit()?;
-    let erase_only = request.otherwise.is_empty() && crate::adapter_request::erases_only(&submit.ops, submit.alternative.as_ref());
+    let erase_only = request.otherwise.is_empty() && rtdb_typed::submit::erases_only(&submit.ops, submit.alternative.as_ref());
     if !erase_only { return None; }
     let mut tables: std::collections::BTreeSet<_> = effects.iter().filter_map(|effect| match effect {
         Effect::EraseVersions { table, .. } => {

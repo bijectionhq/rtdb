@@ -1,3 +1,5 @@
+use rtdb_value::labels::Visibility;
+
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 
 /// Persistent ordered map: cloning is O(1) and an insert through a shared clone copies only the path to the changed
@@ -125,26 +127,6 @@ pub enum HistoryAccess {
     #[default]
     Current,
     Archive,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Visibility {
-    pub column: String,
-}
-
-impl Visibility {
-    /// The kernel's held copies are governed at their in-row place at every cut.
-    pub fn builtin(table: &TableRef) -> Option<&'static Self> {
-        static HELD: std::sync::LazyLock<Visibility> = std::sync::LazyLock::new(|| Visibility { column: "_place".into() });
-        (table.schema == "sys" && table.table == "held").then(|| &*HELD)
-    }
-
-    pub fn label<'a>(&self, cells: &'a StructFields<Value>) -> Option<&'a [u8]> {
-        match cells.get(&self.column)? {
-            Value::Binary(label) | Value::FixedSizeBinary(label) if !label.is_empty() => Some(label),
-            _ => None,
-        }
-    }
 }
 
 fn binary_cell(value: Option<&Value>) -> Option<&[u8]> {

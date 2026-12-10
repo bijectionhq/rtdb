@@ -103,7 +103,7 @@ impl Rows for Candidate<'_> {
 /// The erases ordered at or before this decision, its own included: a unit is closed once its marker row holds a
 /// version at the speculative head this decision reads, or in this decision's own writes; once a shard's ledger holds
 /// it; or once an erase ledger of the database's fork family, as the decision's head read them, names it.
-impl erased_units::ErasedUnits for Candidate<'_> {
+impl rtdb_typed::erase::ErasedUnits for Candidate<'_> {
     fn is_erased(&self, unit: &[u8]) -> Result<bool> {
         let digest = rtdb_value::unit_digest::UnitDigest::of(unit).0;
         // An erase by unit is issued at the family root and closes the unit for the whole family: a database forked
@@ -339,7 +339,7 @@ impl<'a> Candidate<'a> {
                     self.key_placed(table, &row.id, Some(&cells))?;
                     // No write lands a row carrying a unit an erase ordered at or before this decision closed.
                     let units = erased_units::row_units(cells.get(rtdb_typed::model::UNITS));
-                    erased_units::check_units(&*self, units.iter().map(Vec::as_slice))?;
+                    rtdb_typed::erase::check_units(&*self, units.iter().map(Vec::as_slice))?;
                     if *if_absent && self.present(table, &row.id, valid, visibility)? {
                         return Err(Anomaly::from_code(crate::errors::ALREADY_PRESENT, "The put overlaps an existing row"));
                     }

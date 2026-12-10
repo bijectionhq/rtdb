@@ -3,7 +3,10 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::valid_role;
+pub fn valid_role(role: &str) -> bool {
+    (1..=64).contains(&role.len())
+        && role.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+}
 
 pub const MAX_ROW_DEADLINES: usize = 8;
 

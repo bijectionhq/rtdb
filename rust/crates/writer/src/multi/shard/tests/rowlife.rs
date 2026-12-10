@@ -3,8 +3,8 @@
 //! receipt. A cross-shard transaction settles per participant: each copy ends the deadlines of the rows its shard owns.
 
 use bytes::Bytes;
-use rtdb_log::deadline::row::Edit;
-use rtdb_tx::adapter_request::{self as adapter, Evidence, Key};
+use rtdb_value::row_deadline::Edit;
+use rtdb_typed::submit::{self as adapter, Evidence, Key};
 
 use super::{
     executor::{id_on, orders, placed, plain},

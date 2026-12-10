@@ -13,10 +13,10 @@
 
 use std::collections::BTreeMap;
 
-use rtdb_typed::derive::{maintained_keys, projection, section_keys};
+use rtdb_typed::derive::{Asserted, Image, IndexTarget, index_targets, maintained_keys, projection, router_target, section_keys, signed, whole_slices};
 use {
     rtdb_fold_core::erasure::{LineageErasures, Slot},
-    rtdb_typed::index::{projection::{FlatRouting, Kind, Ordered, Projection, RowImage, VectorRouting, VersionId}, section::{Section, SectionKey, Sign, SignedEntry, ValidSlice}},
+    rtdb_typed::index::{projection::{Kind, Projection, VersionId}, section::{Section, SectionKey, Sign, SignedEntry}},
 };
 use std::sync::Arc;
 
@@ -31,7 +31,6 @@ use rtdb_value::{
     coord::TimedCut,
     error::{Anomaly, Result},
     id::{Iid, TableRef},
-    index_key::FieldValue,
     labels::RowAccess,
     time::Interval,
     value::Value as Stored,
@@ -61,154 +60,18 @@ impl RowHistories for rtdb_fold_persisted::persisted::ReadSet {
     }
 }
 
-/// The version a stored put holds, as an index reads it.
-struct Image {
-    row: Row,
-    version: VersionId,
-}
-
-struct IndexImage<'a> {
-    image: &'a Image,
-    added: &'a [ColumnDef],
-}
-
-impl RowImage for IndexImage<'_> {
-    fn place(&self) -> &[u8] { &self.image.row.place }
-    fn id(&self) -> &[u8] { &self.image.row.id }
-    fn version(&self) -> VersionId { self.image.version }
-    fn field(&self, column: &str) -> FieldValue<'_> {
-        self.image.row.columns.get(column)
-            .or_else(|| self.added.iter().find(|added| added.name == column)?.backfill.as_ref())
-            .map_or(FieldValue::Null, |value| value.field())
-    }
-}
-
-/// A version whose entries are asserted: what is left of its valid time.
-struct Asserted {
-    image: Image,
-    remaining: Vec<(i64, i64)>,
-}
-
 pub fn version_of(event: &StoredEvent) -> VersionId {
     VersionId { iid: event.iid.0, system_from: event.system_from.0, ordinal: event.header().ordinal() }
 }
 
 fn span(valid: &Interval) -> (i64, i64) { (valid.lower().0, valid.upper().0) }
 
-/// What is left of `remaining` outside `[lo, hi)`.
-fn outside(remaining: &[(i64, i64)], (lo, hi): (i64, i64)) -> Vec<(i64, i64)> {
-    remaining.iter().flat_map(|&(start, end)| {
-        [(start, end.min(lo)), (start.max(hi), end)].into_iter().filter(|(from, to)| from < to)
-    }).collect()
-}
-
-struct IndexTarget<'a> {
-    projection: Projection,
-    added: &'a [ColumnDef],
-    router: Option<&'a CommittedRouter>,
-    key: SectionKey,
-}
-
-fn index_targets<'a>(defined: &'a Defined, generation: u64) -> impl Iterator<Item = IndexTarget<'a>> + 'a {
-    maintained_keys(defined, generation).map(|(_, projection, added, key)| IndexTarget { projection, added, router: None, key })
-}
-
-fn router_target<'a>(defined: &'a Defined, router: &'a CommittedRouter) -> Result<Option<IndexTarget<'a>>> {
-    let scope = &router.generation.id().scope;
-    if defined.def.table.table_ref() != scope.table { return Ok(None); }
-    let Some((_, projection, added, _)) = maintained_keys(defined, scope.table_generation)
-        .find(|(.., key)| key.identity == scope.projection) else { return Ok(None) };
-    if !matches!(projection.kind, Kind::Vector { dimensions, .. } if usize::from(dimensions) == router.model.dimensions()) {
-        return Err(super::routers::invalid_router_record());
-    }
-    Ok(Some(IndexTarget { projection, added, router: Some(router), key: router.key.clone() }))
-}
-
-/// One version's entries for the valid-time slices that an event asserts or ends.
-fn signed(
-    target: &IndexTarget<'_>, stamp: (u64, i64), image: &Image, sign: Sign, slices: &[(i64, i64)], whole: bool,
-    entries: &mut Vec<SignedEntry>,
-) {
-    let projected = IndexImage { image, added: target.added };
-    let learned;
-    let routing: &dyn VectorRouting = if let Some(router) = target.router {
-        if image.row.place != router.generation.id().scope.place { return; }
-        learned = router.model.for_generation(router.generation.id().staged_at.0);
-        &learned
-    } else {
-        &FlatRouting
-    };
-    let projection = &target.projection;
-    if carries_valid_slices(projection) {
-        let derived = projection.derive(&projected, routing);
-        for &(from, to) in slices {
-            if from >= to { continue; }
-            entries.extend(derived.entries.iter().map(|(key, payload, summary)| {
-                let mut key = key.clone();
-                image.version.encode(&mut key);
-                ValidSlice { from, to }.append(&mut key);
-                let mut payload = payload.clone();
-                payload.extend_from_slice(&image.row.expires.unwrap_or(i64::MAX).to_be_bytes());
-                SignedEntry {
-                    key, version: image.version, at: stamp.0, time: stamp.1, sign, payload, summary: summary.clone(),
-                }
-            }));
-        }
-    } else if whole {
-        let (before, after) = match sign {
-            Sign::Minus => (Some(&projected as &dyn RowImage), None),
-            Sign::Plus => (None, Some(&projected as &dyn RowImage)),
-        };
-        entries.extend(projection.delta(stamp, before, after, routing));
-    }
-}
-
-fn carries_valid_slices(projection: &Projection) -> bool {
-    matches!(projection.kind, Kind::Text { .. } | Kind::Vector { .. } | Kind::Spatial { .. }) || whole_slices(projection)
-}
-
-fn whole_slices(projection: &Projection) -> bool {
-    matches!(projection.kind, Kind::Ordered(Ordered::Total { .. } | Ordered::KeptTotal { .. } | Ordered::SlicedRows { .. }))
-}
-
-/// Apply an event over the same timeline for write, history replay and file repair.
 fn derive_event(
     held: &mut Vec<Asserted>, event: &StoredEvent, put: Option<Image>, stamp: Option<(u64, i64)>,
     indexes: &[IndexTarget<'_>], delta: &mut IndexDelta,
 ) {
-    let replaced = if matches!(event.operation, StoredOperation::Erase) { (i64::MIN, i64::MAX) } else { span(&event.valid_time) };
-    for mut version in std::mem::take(held) {
-        let previous = std::mem::take(&mut version.remaining);
-        version.remaining = outside(&previous, replaced);
-        if let Some(stamp) = stamp {
-            let ended: Vec<_> = previous.iter().map(|&(from, to)| (from.max(replaced.0), to.min(replaced.1)))
-                .filter(|(from, to)| from < to).collect();
-            if !ended.is_empty() {
-                for target in indexes {
-                    let entries = delta.entry(target.key.clone()).or_default();
-                    if whole_slices(&target.projection) {
-                        let replaced_slices: Vec<_> = previous.iter().copied()
-                            .filter(|&(from, to)| from < replaced.1 && to > replaced.0).collect();
-                        let fragments = outside(&replaced_slices, replaced);
-                        signed(target, stamp, &version.image, Sign::Minus, &replaced_slices, true, entries);
-                        signed(target, stamp, &version.image, Sign::Plus, &fragments, true, entries);
-                    } else {
-                        signed(target, stamp, &version.image, Sign::Minus, &ended, version.remaining.is_empty(), entries);
-                    }
-                }
-            }
-        }
-        if !version.remaining.is_empty() { held.push(version); }
-    }
-    if let Some(image) = put {
-        let remaining = vec![span(&event.valid_time)];
-        if let Some(stamp) = stamp {
-            for target in indexes {
-                signed(target, stamp, &image, Sign::Plus, &remaining, true, delta.entry(target.key.clone()).or_default());
-            }
-        }
-        held.push(Asserted { image, remaining });
-    }
+    let span = if matches!(event.operation, StoredOperation::Erase) { (i64::MIN, i64::MAX) } else { span(&event.valid_time) };
+    rtdb_typed::derive::derive_event(held, span, put, stamp, indexes, delta);
 }
 
 /// The image of a stored put of `defined`'s table.
@@ -238,12 +101,12 @@ fn asserted(
         };
         let (lo, hi) = span(&event.valid_time);
         if let Some(stored) = stored {
-            let remaining = cells::uncovered(&covered, lo, hi);
+            let remaining = rtdb_typed::derive::uncovered(&covered, lo, hi);
             if !remaining.is_empty() {
                 asserted.push(Asserted { image: image(defined, event, stored)?, remaining });
             }
         }
-        cells::cover(&mut covered, lo, hi);
+        rtdb_typed::derive::cover(&mut covered, lo, hi);
     }
     Ok(asserted)
 }

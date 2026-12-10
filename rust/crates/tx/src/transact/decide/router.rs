@@ -4,10 +4,10 @@ use prost::Message as _;
 use rtdb_typed::index::generation::{RouterGeneration, RouterGenerationState};
 use rtdb_value::coord::Version;
 
-use crate::{family::proto, typed::routers::{
-    RouterChange, RouterCommit, decode_generation, decode_model, generation_cells, invalid_router_record, router_generations_table,
-    router_models_table, router_namespace, router_row_id, training_cells, training_units,
-}};
+use {
+    crate::{family::proto, typed::routers::{RouterChange, RouterCommit, decode_generation, decode_model, generation_cells, router_generations_table, router_models_table, router_namespace, router_row_id, training_cells, training_units}},
+    rtdb_typed::index::router::invalid_record as invalid_router_record,
+};
 
 use super::*;
 

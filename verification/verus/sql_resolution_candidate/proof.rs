@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/tx/src/adapter/bounded_add.rs"]
+#[path = "../../../rust/crates/typed/src/judge/bounded_add.rs"]
 mod bounded_add;
 #[path = "../../../rust/crates/resolve/src/resolver/resolution_candidate.rs"]
 mod production;

@@ -363,3 +363,7 @@ impl CommittedRouter {
         }
     }
 }
+
+pub fn invalid_record() -> Anomaly {
+    Anomaly::from_code(crate::errors::CORRUPT_SECTION, "An index router has an invalid committed row")
+}

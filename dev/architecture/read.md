@@ -182,3 +182,6 @@ Filtering preserves the existing wire shapes and cut evidence.
 The typed reader executes through `rtdb_typed::read::answer` over one pinned section source.
 The session admits the durable cut and supplies row and section access.
 The typed engine owns query planning, scoring, and continuations.
+
+The embedded database supplies in-memory row histories and signed sections through the same typed section source.
+It searches vectors exactly because it has no learned router.

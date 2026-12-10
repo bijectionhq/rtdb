@@ -867,17 +867,17 @@ impl Attachment {
     pub fn feed_key(&self) -> Option<&[u8]> { self.capability_scope.as_ref().map(|(_, key)| key.as_slice()) }
 
     /// The writer an adapter exchange binds: the log and writer epoch this database appends under.
-    pub async fn adapter_writer(&self, _cancellation: &CancellationToken) -> Result<rtdb_tx::adapter_request::AdapterWriter> {
+    pub async fn adapter_writer(&self, _cancellation: &CancellationToken) -> Result<rtdb_typed::submit::AdapterWriter> {
         self.serve(async { self.handle.adapter_writer().await }).await
     }
 
     /// The adapter's submit, under the writer epoch its exchange bound. An Exact request returns its own frame with its
     /// inclusion proof under the original seal of its batch.
     pub async fn adapter_submit(
-        &self, epoch: u64, principal: [u8; 32], submit: rtdb_tx::adapter_request::Submit, seal: rtdb_tx::adapter_request::SubmitSeal,
-        grant: Option<rtdb_tx::adapter_request::SubmitGrant>, visibility: rtdb_value::labels::DecisionVisibility,
+        &self, epoch: u64, principal: [u8; 32], submit: rtdb_typed::submit::Submit, seal: rtdb_typed::submit::SubmitSeal,
+        grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_value::labels::DecisionVisibility,
         cancellation: &CancellationToken,
-    ) -> Result<(rtdb_tx::adapter_request::AdapterReceipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
+    ) -> Result<(rtdb_typed::submit::AdapterReceipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         self.serve(async {
             cancellation.run_until_cancelled(self.handle.adapter_submit(epoch, principal, submit, seal, grant, visibility))
                 .await.ok_or_else(interrupted)?
@@ -885,7 +885,7 @@ impl Attachment {
     }
 
     /// The adapter's handoff of the writer epoch from `from_epoch`.
-    pub async fn adapter_handoff(&self, from_epoch: Option<u64>, _cancellation: &CancellationToken) -> Result<rtdb_tx::adapter_request::AdapterHandoff> {
+    pub async fn adapter_handoff(&self, from_epoch: Option<u64>, _cancellation: &CancellationToken) -> Result<rtdb_typed::submit::AdapterHandoff> {
         self.serve(async { self.handle.adapter_handoff(from_epoch).await }).await
     }
 

@@ -1244,7 +1244,7 @@ impl WriterCore {
     /// home's writer epoch, or it is refused [`ADAPTER_FENCED`](rtdb_value::error::ADAPTER_FENCED) as today's writer
     /// refuses an epoch it no longer holds.
     pub(crate) async fn shard_adapter(
-        &self, epoch: u64, transact: GuardedWrite, grant: Option<rtdb_tx::adapter_request::SubmitGrant>,
+        &self, epoch: u64, transact: GuardedWrite, grant: Option<rtdb_typed::submit::SubmitGrant>,
     ) -> Result<ShardRequest> {
         match grant {
             Some(grant) => {

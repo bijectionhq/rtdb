@@ -39,10 +39,7 @@ use rtdb_log::{PoolLog, restorable_floor::RestorableFloor, writer_seal::Verified
 use rtdb_value::coord::TerminalCut;
 use rtdb_store::{register::{Cell, Db, Pool}, directory::registers::terminal::{ScopedTerminalRecord, TerminalDecision, TerminalRecord}};
 use fixtures::placed_cell::PlacedCell;
-use {
-    rtdb_tx::adapter_request as adapter,
-    rtdb_typed::model::{ColumnDef, ColumnType, TableDef, TableName, Value},
-};
+use rtdb_typed::{submit as adapter, model::{ColumnDef, ColumnType, TableDef, TableName, Value}};
 use rtdb_unit_store::reclaim_ledger::CollectionRecords;
 use rtdb_value::{
     error::{Anomaly, Result},
@@ -570,7 +567,7 @@ async fn pending_row_dues_survive_a_cold_owner_and_a_split_freezes_the_fired_row
     use rtdb_adapter_server::cell::row_due::RowDueStatement;
     use rtdb_crypto::signed::Signed;
     use rtdb_trust::capability::Attestation;
-    use rtdb_log::deadline::{RowDeadlineRoots, row::{Edit, Slots}};
+    use {rtdb_log::deadline::RowDeadlineRoots, rtdb_value::row_deadline::{Edit, Slots}};
     use rtdb_store::directory::registers::terminal::TerminalCause;
     use rtdb_unit_store::crypt::due_signing::DueSigningKeys;
 

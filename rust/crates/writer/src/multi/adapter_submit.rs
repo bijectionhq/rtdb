@@ -10,8 +10,8 @@ use rtdb_log::write_anomaly;
 use logkeeper_contract::Refusal;
 use rtdb_log::{sealed_frame::SealedFrame, writer_seal::WriterSeal};
 use rtdb_tx::transact::{Receipt, GuardedWrite};
-use rtdb_tx::adapter_request::AdapterHandoff;
-use rtdb_tx::adapter_request::{self as adapter, AdapterWriter};
+use rtdb_typed::submit::AdapterHandoff;
+use rtdb_typed::submit::{self as adapter, AdapterWriter};
 use rtdb_value::error::{ADAPTER_FENCED, Anomaly, Result};
 
 

@@ -7,10 +7,7 @@
 use std::collections::BTreeSet;
 
 use rtdb_format::log_record::shard::CopyKind;
-use {
-    rtdb_tx::adapter_request as adapter,
-    rtdb_typed::{derive::{entry_row, section_key}, seek::ordered_prefix, model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableDef, TableName, Value}},
-};
+use rtdb_typed::{submit as adapter, derive::{entry_row, section_key}, seek::ordered_prefix, model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableDef, TableName, Value}};
 
 use super::*;
 use crate::multi::shard::{SectionSource, fold_exact, port::CommittedFrame};

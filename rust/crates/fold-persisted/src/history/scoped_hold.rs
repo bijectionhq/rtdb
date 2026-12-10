@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 #[cfg(test)]
 use rtdb_value::id::{EntityId, TableRef};
 
-use crate::{history::DbHead, meta::Visibility};
+use {crate::history::DbHead, rtdb_value::labels::Visibility};
 
 use super::{Addresses, HoldChange, Retention, ScopedHoldEdit};
 use rtdb_format::event::written_basis;

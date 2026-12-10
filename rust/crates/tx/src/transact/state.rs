@@ -748,7 +748,7 @@ pub(crate) fn source_read_keys(
 }
 
 /// The marker reads of the units a put's `_units` cell names, which the erased-unit rule reads
-/// ([`crate::erased_units::check_units`]).
+/// ([`rtdb_typed::erase::check_units`]).
 fn unit_markers<'k>(lineage_keys: &'k rtdb_keys::lineage::LineageKeys, units: Option<&Value>) -> impl Iterator<Item = ReadKey> + 'k {
     crate::erased_units::row_units(units).into_iter()
         .map(move |unit| point(lineage_keys, &crate::erased_units::marker_table(), &crate::erased_units::marker_id(&unit)))

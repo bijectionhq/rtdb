@@ -9,7 +9,8 @@ use rtdb_tx::transaction_api::settlement::Outcome;
 use {
     rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, coord::Cut as Basis},
     rtdb_budget::memory::{MemoryBudget, MemoryReservation},
-    rtdb_tx::{adapter_request::{CancelledDeadline, Evidence}, transaction_api::{NativeOutcome, NativeReceipt}},
+    rtdb_typed::submit::{CancelledDeadline, Evidence},
+    rtdb_tx::transaction_api::{NativeOutcome, NativeReceipt},
     rtdb_keys::claims::Claim,
 };
 
@@ -168,11 +169,11 @@ fn native_receipt_keeps_the_armed_erase_deadline_and_row_deadline_cancellations(
     let basis = rtdb_value::coord::Cut::new([2; 16], 9);
     let time = rtdb_value::timestamp::Timestamp(50);
     let cancelled = CancelledDeadline {
-        address: rtdb_tx::adapter_request::RowDeadlineAddress {
-            key: rtdb_tx::adapter_request::Key { table: rtdb_value::id::TableRef::new("app", "orders"), bytes: vec![1].into() },
+        address: rtdb_typed::submit::RowDeadlineAddress {
+            key: rtdb_typed::submit::Key { table: rtdb_value::id::TableRef::new("app", "orders"), bytes: vec![1].into() },
             role: "expiry".into(),
         },
-        armed: rtdb_log::deadline::row::Armed { at_micros: 55, event_id: uuid::Uuid::from_u128(1) },
+        armed: rtdb_value::row_deadline::Armed { at_micros: 55, event_id: uuid::Uuid::from_u128(1) },
     };
     let receipt = native_receipt(Receipt {
         key: vec![3; 16],

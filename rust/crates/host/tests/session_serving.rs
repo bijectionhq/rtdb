@@ -1212,9 +1212,9 @@ fn notes() -> rtdb_typed::model::TableName {
     rtdb_typed::model::TableName::new("app", "notes").unwrap()
 }
 
-fn notes_definition() -> rtdb_tx::adapter_request::Mutation {
+fn notes_definition() -> rtdb_typed::submit::Mutation {
     use rtdb_typed::model::{ColumnDef, ColumnType, TableDef};
-    rtdb_tx::adapter_request::Mutation::Define(TableDef {
+    rtdb_typed::submit::Mutation::Define(TableDef {
         table: notes(),
         columns: vec![ColumnDef { name: "text".into(), ty: ColumnType::Utf8, nullable: true, backfill: None }],
         indexes: Vec::new(),
@@ -1224,8 +1224,8 @@ fn notes_definition() -> rtdb_tx::adapter_request::Mutation {
 }
 
 /// A put of the note `id` at the place `public`, or its delete when `text` is `None`.
-fn note_write(id: &[u8], text: Option<&str>) -> rtdb_tx::adapter_request::Mutation {
-    use rtdb_tx::adapter_request::{Mutation, PutRow, Term};
+fn note_write(id: &[u8], text: Option<&str>) -> rtdb_typed::submit::Mutation {
+    use rtdb_typed::submit::{Mutation, PutRow, Term};
     match text {
         Some(text) => Mutation::Put {
             table: notes(),
@@ -1243,8 +1243,8 @@ fn note_write(id: &[u8], text: Option<&str>) -> rtdb_tx::adapter_request::Mutati
     }
 }
 
-fn typed_submit(database_id: [u8; 16], retry: u8, ops: Vec<rtdb_tx::adapter_request::Mutation>) -> rtdb_tx::adapter_request::Submit {
-    rtdb_tx::adapter_request::Submit {
+fn typed_submit(database_id: [u8; 16], retry: u8, ops: Vec<rtdb_typed::submit::Mutation>) -> rtdb_typed::submit::Submit {
+    rtdb_typed::submit::Submit {
         database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(database_id)).bytes(),
         retry_key: vec![retry; 16],
         guards: vec![],
@@ -1259,7 +1259,7 @@ macro_rules! submit_typed {
     ($writer:expr, $epoch:expr, $retry:expr, $ops:expr) => {{
         let writer = $writer;
         let submit = typed_submit(writer.database_id(), $retry, $ops);
-        writer.adapter_submit($epoch, [4; 32], submit, rtdb_tx::adapter_request::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap().0
+        writer.adapter_submit($epoch, [4; 32], submit, rtdb_typed::submit::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap().0
     }};
 }
 
@@ -1309,7 +1309,7 @@ fn note_text(row: &rtdb_typed::model::Row) -> Option<&str> {
 /// each earlier write lands in a file of its own and the last stays live. The clock passes the cell's flush age
 /// before each flush, so every flush cuts, and nothing compacts: the cell runs no compaction job.
 async fn notes_table(
-    definition: rtdb_tx::adapter_request::Mutation,
+    definition: rtdb_typed::submit::Mutation,
     writes: &[(&[u8], Option<&str>)],
 ) -> (PlacedCell, Attachment) {
     let clock = Arc::new(AtomicI64::new(100));
@@ -1366,10 +1366,7 @@ async fn a_typed_read_answers_the_live_rows_across_flushed_files_and_reports_one
 #[tokio::test]
 async fn typed_text_scores_over_the_place_before_filtering_and_retracts_deleted_documents() {
     use rtdb_session::feeds::AdapterReadEvidence::None as NoEvidence;
-    use {
-        rtdb_tx::adapter_request::Mutation,
-        rtdb_typed::{filter::{Column, Compare, Filter}, model::{IndexDef, IndexKind, Value}, query::{Answer, Projection, Shape}},
-    };
+    use rtdb_typed::{submit::Mutation, filter::{Column, Compare, Filter}, model::{IndexDef, IndexKind, Value}, query::{Answer, Projection, Shape}};
 
     let clock = Arc::new(AtomicI64::new(100));
     let cell = PlacedCell::new({
@@ -1419,10 +1416,7 @@ async fn typed_text_scores_over_the_place_before_filtering_and_retracts_deleted_
 #[tokio::test]
 async fn typed_text_matches_boolean_phrases_and_expanded_postings() {
     use rtdb_session::feeds::AdapterReadEvidence::None as NoEvidence;
-    use {
-        rtdb_tx::adapter_request::Mutation,
-        rtdb_typed::{model::{IndexDef, IndexKind, Row, ValidTime, Value}, query::{Answer, Projection, Shape, Staged}},
-    };
+    use rtdb_typed::{submit::Mutation, model::{IndexDef, IndexKind, Row, ValidTime, Value}, query::{Answer, Projection, Shape, Staged}};
 
     let clock = Arc::new(AtomicI64::new(100));
     let cell = PlacedCell::new({
@@ -1486,10 +1480,7 @@ async fn typed_text_matches_boolean_phrases_and_expanded_postings() {
 #[tokio::test]
 async fn typed_text_pages_resume_at_their_cut_after_the_last_tied_hit() {
     use rtdb_session::feeds::AdapterReadEvidence::None as NoEvidence;
-    use {
-        rtdb_tx::adapter_request::Mutation,
-        rtdb_typed::{model::{IndexDef, IndexKind}, query::{Answer, Projection, Shape}},
-    };
+    use rtdb_typed::{submit::Mutation, model::{IndexDef, IndexKind}, query::{Answer, Projection, Shape}};
 
     let clock = Arc::new(AtomicI64::new(100));
     let cell = PlacedCell::new({
@@ -1545,10 +1536,7 @@ async fn typed_text_pages_resume_at_their_cut_after_the_last_tied_hit() {
 #[tokio::test]
 async fn typed_nearest_filters_signed_live_and_flushed_entries_at_the_requested_cut() {
     use rtdb_session::feeds::AdapterReadEvidence::None as NoEvidence;
-    use {
-        rtdb_tx::adapter_request::{Mutation, Term},
-        rtdb_typed::{filter::{Column, Compare, Filter}, model::{ColumnDef, ColumnType, F32, F64, IndexDef, IndexKind, Value}, query::{Answer, Nearness, Projection, Shape}},
-    };
+    use rtdb_typed::{submit::{Mutation, Term}, filter::{Column, Compare, Filter}, model::{ColumnDef, ColumnType, F32, F64, IndexDef, IndexKind, Value}, query::{Answer, Nearness, Projection, Shape}};
     use rtdb_value::labels::ReaderScope;
 
     let clock = Arc::new(AtomicI64::new(100));
@@ -1606,10 +1594,7 @@ async fn typed_nearest_filters_signed_live_and_flushed_entries_at_the_requested_
 #[tokio::test]
 async fn typed_fuse_resumes_the_two_section_rankings_at_their_shared_cut() {
     use rtdb_session::feeds::AdapterReadEvidence::None as NoEvidence;
-    use {
-        rtdb_tx::adapter_request::{Mutation, Term},
-        rtdb_typed::{model::{ColumnDef, ColumnType, F32, IndexDef, IndexKind, Value}, query::{Answer, Nearness, Projection, Shape, TextProbe, VectorProbe}},
-    };
+    use rtdb_typed::{submit::{Mutation, Term}, model::{ColumnDef, ColumnType, F32, IndexDef, IndexKind, Value}, query::{Answer, Nearness, Projection, Shape, TextProbe, VectorProbe}};
     use rtdb_value::labels::ReaderScope;
 
     let clock = Arc::new(AtomicI64::new(100));
@@ -1672,10 +1657,7 @@ async fn typed_fuse_resumes_the_two_section_rankings_at_their_shared_cut() {
 #[tokio::test]
 async fn a_lost_total_section_rederives_the_retraction_from_retained_rows() {
     use rtdb_session::feeds::AdapterReadEvidence::None as NoEvidence;
-    use {
-        rtdb_tx::adapter_request::Mutation,
-        rtdb_typed::{model::{IndexDef, IndexKind, Value}, query::{Answer, Shape}},
-    };
+    use rtdb_typed::{submit::Mutation, model::{IndexDef, IndexKind, Value}, query::{Answer, Shape}};
     use rtdb_value::labels::ReaderScope;
 
     let clock = Arc::new(AtomicI64::new(100));
@@ -1722,10 +1704,7 @@ async fn a_lost_total_section_rederives_the_retraction_from_retained_rows() {
 #[tokio::test]
 async fn a_pruned_total_rebuilds_surviving_slices_before_one_section_is_lost() {
     use rtdb_session::feeds::AdapterReadEvidence::None as NoEvidence;
-    use {
-        rtdb_tx::adapter_request::{Instant, Mutation},
-        rtdb_typed::{filter::ValidSelect, model::{IndexDef, IndexKind, Value}, query::{Answer, Shape}},
-    };
+    use rtdb_typed::{submit::{Instant, Mutation}, filter::ValidSelect, model::{IndexDef, IndexKind, Value}, query::{Answer, Shape}};
     use rtdb_value::labels::ReaderScope;
 
     let clock = Arc::new(AtomicI64::new(100));
@@ -1826,10 +1805,7 @@ async fn a_typed_rows_page_resumes_after_its_last_row_in_either_direction() {
 #[tokio::test]
 async fn ordered_section_pages_seek_past_tied_keys_in_each_direction() {
     use rtdb_session::feeds::AdapterReadEvidence::None as NoEvidence;
-    use {
-        rtdb_tx::adapter_request::Mutation,
-        rtdb_typed::{filter::{Column, Compare, Filter, OrderKey}, model::{IndexDef, IndexKind, Value}, query::{Projection, Shape}},
-    };
+    use rtdb_typed::{submit::Mutation, filter::{Column, Compare, Filter, OrderKey}, model::{IndexDef, IndexKind, Value}, query::{Projection, Shape}};
     use rtdb_value::labels::ReaderScope;
 
     let mut definition = notes_definition();
@@ -1862,10 +1838,7 @@ async fn ordered_section_pages_seek_past_tied_keys_in_each_direction() {
 #[tokio::test]
 async fn ordered_section_pages_break_equal_cross_place_ids_by_place_in_both_directions() {
     use rtdb_session::feeds::AdapterReadEvidence::None as NoEvidence;
-    use {
-        rtdb_tx::adapter_request::Mutation,
-        rtdb_typed::{filter::{Column, OrderKey}, model::{IndexDef, IndexKind}, query::{Projection, Shape}},
-    };
+    use rtdb_typed::{submit::Mutation, filter::{Column, OrderKey}, model::{IndexDef, IndexKind}, query::{Projection, Shape}};
     use rtdb_value::labels::ReaderScope;
 
     let clock = Arc::new(AtomicI64::new(100));
@@ -1916,10 +1889,7 @@ async fn ordered_section_pages_break_equal_cross_place_ids_by_place_in_both_dire
 #[tokio::test]
 async fn ordered_valid_slices_page_across_explicit_places_and_families() {
     use rtdb_session::feeds::AdapterReadEvidence::None as NoEvidence;
-    use {
-        rtdb_tx::adapter_request::{Instant, Mutation},
-        rtdb_typed::{filter::{Column, OrderKey, ValidSelect}, model::{IndexDef, IndexKind}, query::{Projection, Shape}},
-    };
+    use rtdb_typed::{submit::{Instant, Mutation}, filter::{Column, OrderKey, ValidSelect}, model::{IndexDef, IndexKind}, query::{Projection, Shape}};
     use rtdb_value::labels::ReaderScope;
 
     let clock = Arc::new(AtomicI64::new(100));
@@ -1984,10 +1954,7 @@ async fn ordered_valid_slices_page_across_explicit_places_and_families() {
 #[tokio::test]
 async fn sparse_ordered_pages_and_group_fragments_resume_at_their_retained_cut() {
     use rtdb_session::feeds::AdapterReadEvidence::None as NoEvidence;
-    use {
-        rtdb_tx::adapter_request::Mutation,
-        rtdb_typed::{filter::{Column, Compare, Filter, OrderKey}, model::{IndexDef, IndexKind, Value}, query::{AggregateFragment, Answer, Measure, MeasureFragment, Projection, Shape}},
-    };
+    use rtdb_typed::{submit::Mutation, filter::{Column, Compare, Filter, OrderKey}, model::{IndexDef, IndexKind, Value}, query::{AggregateFragment, Answer, Measure, MeasureFragment, Projection, Shape}};
     use rtdb_value::labels::ReaderScope;
 
     let clock = Arc::new(AtomicI64::new(100));
@@ -2055,10 +2022,7 @@ async fn sparse_ordered_pages_and_group_fragments_resume_at_their_retained_cut()
 #[tokio::test]
 async fn covered_aggregate_prefixes_summarize_only_live_valid_slices() {
     use rtdb_session::feeds::AdapterReadEvidence::None as NoEvidence;
-    use {
-        rtdb_tx::adapter_request::{Instant, Mutation},
-        rtdb_typed::{filter::{Column, Compare, Filter, ValidSelect}, model::{IndexDef, IndexKind, Value}, query::{Answer, Group, Measure, Shape}},
-    };
+    use rtdb_typed::{submit::{Instant, Mutation}, filter::{Column, Compare, Filter, ValidSelect}, model::{IndexDef, IndexKind, Value}, query::{Answer, Group, Measure, Shape}};
     use rtdb_value::labels::ReaderScope;
 
     let clock = Arc::new(AtomicI64::new(100));
@@ -2111,10 +2075,7 @@ async fn covered_aggregate_prefixes_summarize_only_live_valid_slices() {
 #[tokio::test]
 async fn scoped_aggregates_admit_signed_temporal_slices_and_expiry_from_sections() {
     use rtdb_session::feeds::AdapterReadEvidence::None as NoEvidence;
-    use {
-        rtdb_tx::adapter_request::{Instant, Mutation, Term},
-        rtdb_typed::{filter::ValidSelect, model::{ColumnDef, ColumnType, IndexDef, IndexKind, Value}, query::{Answer, Group, Measure, Shape}},
-    };
+    use rtdb_typed::{submit::{Instant, Mutation, Term}, filter::ValidSelect, model::{ColumnDef, ColumnType, IndexDef, IndexKind, Value}, query::{Answer, Group, Measure, Shape}};
     use rtdb_value::labels::{LabelScope, ReaderScope};
 
     let clock = Arc::new(AtomicI64::new(100));
@@ -2176,10 +2137,7 @@ async fn scoped_aggregates_admit_signed_temporal_slices_and_expiry_from_sections
 #[tokio::test]
 async fn spatial_pages_seek_signed_points_and_resume_at_the_original_cut() {
     use rtdb_session::feeds::AdapterReadEvidence::None as NoEvidence;
-    use {
-        rtdb_tx::adapter_request::{Mutation, Term},
-        rtdb_typed::{model::{ColumnDef, ColumnType, F64, IndexDef, IndexKind, Value}, query::{Answer, Projection, Shape, SpatialArea}},
-    };
+    use rtdb_typed::{submit::{Mutation, Term}, model::{ColumnDef, ColumnType, F64, IndexDef, IndexKind, Value}, query::{Answer, Projection, Shape, SpatialArea}};
     use rtdb_value::labels::ReaderScope;
 
     let clock = Arc::new(AtomicI64::new(100));
@@ -2231,10 +2189,7 @@ async fn spatial_pages_seek_signed_points_and_resume_at_the_original_cut() {
 #[tokio::test]
 async fn covered_aggregates_read_counts_and_groups_from_sections_without_row_bodies() {
     use rtdb_session::feeds::AdapterReadEvidence::None as NoEvidence;
-    use {
-        rtdb_tx::adapter_request::Mutation,
-        rtdb_typed::{filter::{Column, Compare, Filter}, model::{IndexDef, IndexKind, Value}, query::{Answer, Group, Measure, Shape}},
-    };
+    use rtdb_typed::{submit::Mutation, filter::{Column, Compare, Filter}, model::{IndexDef, IndexKind, Value}, query::{Answer, Group, Measure, Shape}};
     use rtdb_value::labels::ReaderScope;
 
     let mut definition = notes_definition();
@@ -2270,10 +2225,7 @@ async fn covered_aggregates_read_counts_and_groups_from_sections_without_row_bod
 #[tokio::test]
 async fn a_typed_section_seek_matches_a_row_scan_at_the_same_cut() {
     use rtdb_session::feeds::AdapterReadEvidence::None as NoEvidence;
-    use {
-        rtdb_tx::adapter_request::Mutation,
-        rtdb_typed::{filter::{Column, Compare, Filter}, model::{IndexDef, IndexKind, Value}},
-    };
+    use rtdb_typed::{submit::Mutation, filter::{Column, Compare, Filter}, model::{IndexDef, IndexKind, Value}};
 
     let mut definition = notes_definition();
     let Mutation::Define(def) = &mut definition else { unreachable!() };
@@ -2315,7 +2267,7 @@ async fn a_typed_section_seek_matches_a_row_scan_at_the_same_cut() {
 #[tokio::test]
 async fn typed_kept_total_keeps_the_count_after_the_erased_rows_are_flushed() {
     use rtdb_session::feeds::AdapterReadEvidence::None as NoEvidence;
-    use rtdb_tx::adapter_request::{EraseUnits, Evidence, Mutation};
+    use rtdb_typed::submit::{EraseUnits, Evidence, Mutation};
     use rtdb_typed::{model::{IndexDef, IndexKind}, query::{Answer, Shape}};
     use rtdb_value::labels::ReaderScope;
 
@@ -2365,10 +2317,7 @@ async fn typed_kept_total_keeps_the_count_after_the_erased_rows_are_flushed() {
 #[tokio::test]
 async fn typed_totals_use_signed_sections_at_historical_and_current_cuts() {
     use {rtdb_typed::read::AdapterOrigin, rtdb_session::feeds::AdapterReadEvidence::None as NoEvidence};
-    use {
-        rtdb_tx::adapter_request::{Evidence, Mutation, Term},
-        rtdb_typed::{model::{ColumnDef, ColumnType, IndexDef, IndexKind, Row, ValidTime, Value}, query::{Answer, Projection, Shape, Staged}},
-    };
+    use rtdb_typed::{submit::{Evidence, Mutation, Term}, model::{ColumnDef, ColumnType, IndexDef, IndexKind, Row, ValidTime, Value}, query::{Answer, Projection, Shape, Staged}};
     use rtdb_value::labels::{LabelScope, ReaderScope};
 
     let clock = Arc::new(AtomicI64::new(100));
@@ -2500,7 +2449,7 @@ async fn typed_totals_use_signed_sections_at_historical_and_current_cuts() {
 /// cut's time has reached the expiry of, and an earlier cut still shows it.
 #[tokio::test]
 async fn a_typed_read_hides_a_row_expired_at_its_cut_time_and_an_earlier_cut_shows_it() {
-    use rtdb_tx::adapter_request::{Instant, Mutation, PutRow, Term};
+    use rtdb_typed::submit::{Instant, Mutation, PutRow, Term};
     use rtdb_session::feeds::AdapterReadEvidence::None as NoEvidence;
     let clock = Arc::new(AtomicI64::new(100));
     let cell = PlacedCell::new({
@@ -2575,7 +2524,7 @@ async fn an_exact_adapter_read_proves_a_cold_restore_marker() {
 #[tokio::test]
 async fn adapter_readback_keeps_exact_rows_and_receipt_across_a_pinned_segment_drop() {
     use rtdb_session::feeds::AdapterReadEvidence::Exact;
-    use rtdb_tx::adapter_request::Evidence;
+    use rtdb_typed::submit::Evidence;
 
     let clock = Arc::new(AtomicI64::new(100));
     let cell = PlacedCell::new({
@@ -2596,8 +2545,8 @@ async fn adapter_readback_keeps_exact_rows_and_receipt_across_a_pinned_segment_d
     let driver = Attachment::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory));
     let cancel = CancellationToken::new();
     let principal = [4; 32];
-    driver.adapter_submit(epoch, principal, defined, rtdb_tx::adapter_request::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(), &cancel).await.unwrap();
-    let (first, original) = driver.adapter_submit(epoch, principal, initial.clone(), rtdb_tx::adapter_request::SubmitSeal::Exact, None, DecisionVisibility::unrestricted(), &cancel).await.unwrap();
+    driver.adapter_submit(epoch, principal, defined, rtdb_typed::submit::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(), &cancel).await.unwrap();
+    let (first, original) = driver.adapter_submit(epoch, principal, initial.clone(), rtdb_typed::submit::SubmitSeal::Exact, None, DecisionVisibility::unrestricted(), &cancel).await.unwrap();
     let Some(Evidence::Applied { batch_digest, .. }) = &first.adapter else { panic!("the batch applied") };
     let position = first.basis.position();
     let query = || vec![notes_rows(1, false, None)];
@@ -2615,7 +2564,7 @@ async fn adapter_readback_keeps_exact_rows_and_receipt_across_a_pinned_segment_d
     seat.handle().pin_time("original", first.system_time, Timestamp(10_000)).await.unwrap();
 
     clock.store(1_000, Ordering::SeqCst);
-    driver.adapter_submit(epoch, principal, second, rtdb_tx::adapter_request::SubmitSeal::Exact, None, DecisionVisibility::unrestricted(), &cancel).await.unwrap();
+    driver.adapter_submit(epoch, principal, second, rtdb_typed::submit::SubmitSeal::Exact, None, DecisionVisibility::unrestricted(), &cancel).await.unwrap();
     let log = cell.logs().database_log(Arc::new(cell.logs().handle(1)), id);
     let segment = log.head().await.unwrap().value.segment().unwrap();
     let cold = seat.maintenance().park_cold().await.unwrap();
@@ -2627,7 +2576,7 @@ async fn adapter_readback_keeps_exact_rows_and_receipt_across_a_pinned_segment_d
     let next_epoch = writer.adapter_writer().await.unwrap().epoch;
     let reopened_seat = Seat::new(writer);
     let reopened = Attachment::new(Arc::clone(reopened_seat.handle()), Arc::clone(&cell.memory));
-    let (replay, seal) = reopened.adapter_submit(next_epoch, principal, initial, rtdb_tx::adapter_request::SubmitSeal::Exact, None, DecisionVisibility::unrestricted(), &cancel).await.unwrap();
+    let (replay, seal) = reopened.adapter_submit(next_epoch, principal, initial, rtdb_typed::submit::SubmitSeal::Exact, None, DecisionVisibility::unrestricted(), &cancel).await.unwrap();
     // The receipt no longer carries a replay flag: a replay is the first receipt again.
     assert_eq!((replay.basis, replay.adapter), (first.basis, first.adapter.clone()));
     assert_eq!(seal, Some(original), "a retry after the drop returns the original frame and seal from the archive");
@@ -2639,7 +2588,7 @@ async fn adapter_readback_keeps_exact_rows_and_receipt_across_a_pinned_segment_d
 
     reopened_seat.handle().release_pin("original").await.unwrap();
     clock.store(2_000, Ordering::SeqCst);
-    reopened.adapter_submit(next_epoch, principal, third, rtdb_tx::adapter_request::SubmitSeal::Exact, None, DecisionVisibility::unrestricted(), &cancel).await.unwrap();
+    reopened.adapter_submit(next_epoch, principal, third, rtdb_typed::submit::SubmitSeal::Exact, None, DecisionVisibility::unrestricted(), &cancel).await.unwrap();
     reopened_seat.maintenance().flush().await.unwrap();
     let refused = reopened.adapter_read(query(), Some(position), Exact, &rtdb_value::labels::ReaderScope::Unrestricted, &cancel).await.err().unwrap();
     assert_eq!(refused.code.name, rtdb_value::error::CUT_RETIRED);
@@ -3050,3 +2999,64 @@ async fn undone_positions_refuse_cut_undone_across_reads_and_nested_restores() {
     assert_eq!(value_at(&reader_after_second, Some(m2), &cancel).await.unwrap(), "one");
 }
 
+
+#[tokio::test]
+async fn typed_memory_and_durable_paths_answer_the_same_pages_guards_and_interests() {
+    use rtdb_session::feeds::{AdapterChanges, AdapterChangesRequest, AdapterReadEvidence};
+    use rtdb_typed::{interest::Selection, memory::MemoryDatabase, query::Answer, submit::{Evidence, Guard, Refusal}};
+    use rtdb_value::labels::ReaderScope;
+
+    let clock = Arc::new(AtomicI64::new(100));
+    let cell = PlacedCell::new({
+        let clock = Arc::clone(&clock);
+        Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
+    });
+    let id = Uuid::from_u128(1);
+    cell.create(id).await;
+    let mut writer = cell.writer(id, 1).await;
+    let epoch = writer.adapter_writer().await.unwrap().epoch;
+    let mut memory = MemoryDatabase::create(*id.as_bytes(), [7; 32]);
+    let authority = DecisionVisibility::unrestricted();
+    let scope = ReaderScope::Unrestricted;
+    let mut cuts = Vec::new();
+    for (number, operations) in [
+        vec![notes_definition()],
+        vec![note_write(b"a", Some("fox")), note_write(b"b", Some("owl"))],
+        vec![note_write(b"a", Some("owl"))],
+    ].into_iter().enumerate() {
+        let request = typed_submit(*id.as_bytes(), number as u8, operations);
+        let receipt = writer.adapter_submit(epoch, [4; 32], request.clone(), rtdb_typed::submit::SubmitSeal::ReceiptOnly, None, authority.clone()).await.unwrap().0;
+        assert!(matches!(memory.submit(&request, [4; 32], &authority, receipt.system_time).unwrap(), Evidence::Applied { .. }));
+        cuts.push((receipt.basis.position(), memory.cut().basis.position()));
+        clock.fetch_add(61_000_000, Ordering::SeqCst);
+        if number == 1 { assert!(writer.flush().await.unwrap().is_some()); }
+    }
+    let mut guard = typed_submit(*id.as_bytes(), 10, vec![note_write(b"c", Some("fox"))]);
+    guard.guards.push(Guard::Absent { predicate: notes_rows(1, false, None).predicate });
+    assert_eq!(memory.submit(&guard, [4; 32], &authority, Timestamp(clock.load(Ordering::SeqCst))).unwrap_err(), Refusal::AssertFailed { guard: 0 });
+    let refusal = writer.adapter_submit(epoch, [4; 32], guard, rtdb_typed::submit::SubmitSeal::ReceiptOnly, None, authority).await.unwrap().0;
+    assert!(matches!(refusal.adapter, Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 0 }))));
+    let seat = Seat::new(writer);
+    let driver = Attachment::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory));
+    let cancellation = CancellationToken::new();
+    let mut after = None;
+    for _ in 0..2 {
+        let query = notes_rows(1, false, after.take());
+        let (durable, _) = driver.adapter_read(vec![query.clone()], None, AdapterReadEvidence::None, &scope, &cancellation).await.unwrap();
+        let embedded = memory.read(&[query], None, &scope, 1 << 20, Timestamp(clock.load(Ordering::SeqCst))).await.unwrap();
+        let (durable, next) = answered_rows(&durable);
+        let Answer::Rows { rows, resume } = &embedded.result.answers[0].answer else { panic!("embedded rows") };
+        assert_eq!(durable.iter().map(|(row, _)| row).collect::<Vec<_>>(), rows.iter().map(|(row, _)| row).collect::<Vec<_>>());
+        assert_eq!(&next, resume);
+        after = next;
+    }
+    let table = notes();
+    let selection = Selection { table: table.clone(), places: BTreeSet::from([b"public".to_vec()]), families: BTreeSet::new(), filter: None, ids_only: true };
+    let AdapterChanges::Touches { touches, .. } = driver.adapter_changes(AdapterChangesRequest {
+        table: table.table_ref(), ranges: Vec::new(), after: cuts[0].0, through: None, scope: scope.clone(),
+    }, &cancellation).await.unwrap() else { panic!("durable changes") };
+    let durable = touches.iter().map(|touch| touch.at).collect::<BTreeSet<_>>();
+    let embedded = memory.changes(cuts[0].1, &selection, &scope).unwrap().into_iter().map(|at| at.0).collect::<BTreeSet<_>>();
+    assert_eq!(cuts[1..].iter().map(|(d, m)| (durable.contains(d), embedded.contains(m))).collect::<Vec<_>>(), vec![(true, true), (true, true)]);
+    assert_eq!(durable.len(), embedded.len());
+}

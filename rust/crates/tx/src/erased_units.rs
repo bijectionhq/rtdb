@@ -17,22 +17,6 @@
 use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef}, list_value::ListValue, value::Value};
 use rtdb_value::unit_digest::UnitDigest;
 
-/// The port the erased-unit rule reads: whether an erase ordered at or before the decision closed `unit`. A port that
-/// cannot answer for `unit` (a read beyond what it holds) fails, and the decision fails with it.
-pub trait ErasedUnits {
-    fn is_erased(&self, unit: &[u8]) -> Result<bool>;
-}
-
-/// Refuses `Erased{unit}` for the first of `units` that `ledger` names closed; a port failure passes through.
-pub fn check_units<'u, L: ErasedUnits + ?Sized>(ledger: &L, units: impl IntoIterator<Item = &'u [u8]>) -> Result<()> {
-    for unit in units {
-        if ledger.is_erased(unit)? {
-            return Err(Anomaly::erased(unit.to_vec()));
-        }
-    }
-    Ok(())
-}
-
 /// The table of erased-unit markers: one row per unit an erase by unit closed, written by that erase's decision.
 pub fn marker_table() -> TableRef { TableRef::new("xt", "erased_units") }
 

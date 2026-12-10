@@ -41,7 +41,7 @@ pub(crate) fn armed_deadlines(request: &proto::ArmedDeadlinesRequest) -> Result<
     require(!request.pool.is_empty(), "an armed deadline page names its pool")?;
     table(request.table.as_ref())?;
     require(request.row_key_prefix.len() <= 4096, "invalid armed deadline row key prefix")?;
-    require(request.purpose.is_empty() || rtdb_log::deadline::valid_role(&request.purpose), "invalid armed deadline purpose")?;
+    require(request.purpose.is_empty() || rtdb_value::row_deadline::valid_role(&request.purpose), "invalid armed deadline purpose")?;
     require(request.not_before_micros <= request.through_micros, "an armed deadline window ends at or after its start")?;
     require_limit(
         request.limit <= 128,
@@ -62,7 +62,7 @@ pub(crate) fn fired_deadlines(request: &proto::FiredDeadlinesRequest) -> Result<
         )?,
         _ => return Err(invalid_request_status("a fired deadline page names one table or one table prefix")),
     }
-    require(rtdb_log::deadline::valid_role(&request.purpose), "a fired deadline page names one valid purpose")?;
+    require(rtdb_value::row_deadline::valid_role(&request.purpose), "a fired deadline page names one valid purpose")?;
     require(request.row_key_prefix.len() <= 4096, "invalid fired deadline row key prefix")?;
     require_limit(
         request.limit <= 128,

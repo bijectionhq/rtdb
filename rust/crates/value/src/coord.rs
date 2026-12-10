@@ -113,6 +113,13 @@ pub enum Src {
     External(String),
 }
 
+/// A submitted predecessor or result on one database log.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]
+pub struct LogCut {
+    pub log: LogId,
+    pub through: Version,
+}
+
 /// The head version installed by a database writer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct WriterEpoch(pub u64);

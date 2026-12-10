@@ -17,12 +17,8 @@ use rtdb_store::{fork_upload::staging::WritingForkStaging};
 use crate::due::{Disposition, DueSet, ReportPosition};
 use {
     rtdb_history::lineage::ForkFilter,
-    rtdb_tx::adapter_request::{AdapterHandoff, AdapterWriter},
-    rtdb_value::{
-        coord::TimedCut as Cut,
-        coord::DatabaseId,
-        timestamp::Timestamp,
-    },
+    rtdb_typed::submit::{AdapterHandoff, AdapterWriter},
+    rtdb_value::{coord::{TimedCut as Cut, DatabaseId}, timestamp::Timestamp},
 };
 
 use super::*;

@@ -327,7 +327,7 @@ impl<'a> Reads<'a> {
     /// ([`ReadSet::across`]).
     pub(crate) fn across(&self) -> Option<u64> { self.set.across() }
 
-    pub(crate) fn deadline_identity(&self, armed: rtdb_log::deadline::row::Armed) -> Option<rtdb_log::deadline::row::Armed> {
+    pub(crate) fn deadline_identity(&self, armed: rtdb_value::row_deadline::Armed) -> Option<rtdb_value::row_deadline::Armed> {
         self.set.deadline_identity(armed)
     }
 
@@ -566,8 +566,8 @@ fn stage_over(
     let removals = row_removals(cut, metadata, effects);
     let row_deadlines = match adapter_frame.map(crate::adapter::SubmitFrame::decode).transpose()? {
         Some(frame) => match frame.outcome() {
-            crate::adapter::BatchOutcome::Writes { row_deadlines, .. } => row_deadlines.clone(),
-            crate::adapter::BatchOutcome::Refused(_) | crate::adapter::BatchOutcome::Staged { .. } => Vec::new(),
+            rtdb_typed::judge::BatchOutcome::Writes { row_deadlines, .. } => row_deadlines.clone(),
+            rtdb_typed::judge::BatchOutcome::Refused(_) | rtdb_typed::judge::BatchOutcome::Staged { .. } => Vec::new(),
         },
         None => Vec::new(),
     };

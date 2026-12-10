@@ -8,13 +8,9 @@ use rtdb_blob::key::ObjectKey;
 use rtdb_budget::{kernel::DatabaseId, memory::MemoryBudget};
 use rtdb_database::{read_capture::CapturedHead, read_files::DatabaseFiles};
 use rtdb_columnar::object_keys::published_object_key;
-use rtdb_fold_persisted::{
-    HeadState, PartitionState,
-    catalog::{BoundedCatalog, CatalogEvent, PageCache, TableCatalog},
-    history::{Restore, ShardPlacement},
-    live::{IndexBatch, LiveIndex, StagedWrite, TableWrite, TransactionBuffer},
-    history::DbHead, meta::Visibility,
-    read::{DatabaseCapture, Read},
+use {
+    rtdb_fold_persisted::{HeadState, PartitionState, catalog::{BoundedCatalog, CatalogEvent, PageCache, TableCatalog}, history::{Restore, ShardPlacement, DbHead}, live::{IndexBatch, LiveIndex, StagedWrite, TableWrite, TransactionBuffer}, read::{DatabaseCapture, Read}},
+    rtdb_value::labels::Visibility,
 };
 use rtdb_format::{
     event::{StoredEvent, StoredOperation},

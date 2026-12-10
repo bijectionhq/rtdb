@@ -124,8 +124,8 @@ enum Origin {
     /// receipt and the seal it asked for.
     Typed {
         epoch: u64,
-        grant: Option<rtdb_tx::adapter_request::SubmitGrant>,
-        seal: rtdb_tx::adapter_request::SubmitSeal,
+        grant: Option<rtdb_typed::submit::SubmitGrant>,
+        seal: rtdb_typed::submit::SubmitSeal,
         reply: Reply<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)>,
     },
 }
@@ -472,8 +472,8 @@ impl WriterHandle {
     /// head and group-committed with the writes beside it, one frame of a shared batch, and keeps its own receipt.
     /// An Exact request returns its own frame with its inclusion proof under the original seal of the batch holding it.
     pub async fn adapter_submit(
-        &self, epoch: u64, principal: [u8; 32], submit: rtdb_tx::adapter_request::Submit, seal: rtdb_tx::adapter_request::SubmitSeal,
-        grant: Option<rtdb_tx::adapter_request::SubmitGrant>, visibility: rtdb_value::labels::DecisionVisibility,
+        &self, epoch: u64, principal: [u8; 32], submit: rtdb_typed::submit::Submit, seal: rtdb_typed::submit::SubmitSeal,
+        grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_value::labels::DecisionVisibility,
     ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         let request = GuardedWrite::adapter_admitted(principal, submit, visibility)
             .open_adapter_witnesses(Uuid::from_bytes(self.database_id), self.tokens.as_ref()).await;
@@ -1355,10 +1355,10 @@ async fn shard_write(database: &mut WriterCore, seal_jobs: &mpsc::UnboundedSende
             database.shard_dispatch(request, ShardReply::Receipt(receipt));
             let answer = async move { answer.await.unwrap_or_else(|_| Err(pipeline_closed())) };
             match seal {
-                rtdb_tx::adapter_request::SubmitSeal::ReceiptOnly => {
+                rtdb_typed::submit::SubmitSeal::ReceiptOnly => {
                     drop(tokio::spawn(async move { drop(reply.send(answer.await.map(|receipt| (receipt, None)))) }));
                 }
-                rtdb_tx::adapter_request::SubmitSeal::Exact => {
+                rtdb_typed::submit::SubmitSeal::Exact => {
                     // The actor does not wait for the answer: the submit is queued at its lane and the actor returns, so
                     // concurrent Exact submits group at the lane. The task follows durability, then hands the receipt
                     // back to the actor, which seals it (`shard_seal`) and answers.
@@ -3317,12 +3317,12 @@ impl Writes<'_> {
 
 /// The request kind a transaction is admitted as, read from its decoded operations and never from a client flag
 /// (pass E §141: a suspension admits exactly [`RequestKind::Erasure`]). A typed submit is the erasure kind iff
-/// [`rtdb_tx::adapter_request::erases_only`] holds of its branches, the one classification pool ingress also wakes a
+/// [`rtdb_typed::submit::erases_only`] holds of its branches, the one classification pool ingress also wakes a
 /// parked suspended database by; a mixed submit, an erase beside anything else, and every other transaction are
 /// [`RequestKind::Write`].
 pub(super) fn transact_kind(request: &GuardedWrite) -> RequestKind {
     let Some((_, submit)) = request.adapter_submit() else { return RequestKind::Write };
-    let erase_only = request.otherwise.is_empty() && rtdb_tx::adapter_request::erases_only(&submit.ops, submit.alternative.as_ref());
+    let erase_only = request.otherwise.is_empty() && rtdb_typed::submit::erases_only(&submit.ops, submit.alternative.as_ref());
     if erase_only { RequestKind::Erasure } else { RequestKind::Write }
 }
 
@@ -3338,7 +3338,7 @@ pub(super) fn granted_kind(request: &GuardedWrite, erases: bool) -> RequestKind 
 
 #[cfg(test)]
 mod transact_kind_tests {
-    use rtdb_tx::adapter_request::{self as adapter, Alternative, AssertionGroup, BoundedAdd, BoundedAddGroup, Condition, EraseUnits, Overflow};
+    use rtdb_typed::submit::{self as adapter, Alternative, AssertionGroup, BoundedAdd, BoundedAddGroup, Condition, EraseUnits, Overflow};
     use rtdb_typed::{filter::{Predicate, ValidSelect}, model::TableName};
 
     use super::*;

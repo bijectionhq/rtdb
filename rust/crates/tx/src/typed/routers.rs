@@ -1,6 +1,8 @@
 //! The committed lifecycle rows for ordered vector sections.
 //! Each owner orders the same transaction behind its own writer and erase-ledger fences.
 
+use rtdb_typed::index::router::invalid_record;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_fold_persisted::index::masked_router_sections;
@@ -76,7 +78,7 @@ impl RouterCommit {
         digest.update(self.basis.to_bytes());
         match &self.change {
             RouterChange::Stage { scope, training } => {
-                let scope = serde_json::to_vec(scope).map_err(|_| invalid_router_record())?;
+                let scope = serde_json::to_vec(scope).map_err(|_| invalid_record())?;
                 digest.update([0]);
                 digest.update((scope.len() as u64).to_be_bytes());
                 digest.update(scope);
@@ -113,7 +115,7 @@ impl RouterCommit {
 pub(crate) fn router_namespace() -> [u8; 32] { Sha256::digest(b"rtdb/router-generation/receipt/v1\0").into() }
 
 fn router_key(id: &RouterGenerationId) -> Result<String> {
-    serde_json::to_string(id).map_err(|_| invalid_router_record())
+    serde_json::to_string(id).map_err(|_| invalid_record())
 }
 
 pub fn router_row_id(id: &RouterGenerationId) -> Result<EntityId> {
@@ -136,17 +138,17 @@ pub(crate) fn generation_cells(generation: &RouterGeneration) -> Result<StructFi
 
 pub fn decode_generation(cells: &StructFields<Value>) -> Result<RouterGeneration> {
     let (Some(Value::Utf8(id)), Some(Value::Utf8(phase)), Some(Value::U64(version))) =
-        (cells.get("_id"), cells.get("phase"), cells.get("version")) else { return Err(invalid_router_record()); };
-    let id: RouterGenerationId = serde_json::from_str(id).map_err(|_| invalid_router_record())?;
+        (cells.get("_id"), cells.get("phase"), cells.get("version")) else { return Err(invalid_record()); };
+    let id: RouterGenerationId = serde_json::from_str(id).map_err(|_| invalid_record())?;
     let at = Version(*version);
     let state = match phase.as_str() {
         "staged" if id.staged_at == at => RouterGenerationState::Staged,
         "active" => RouterGenerationState::Active { activated_at: at },
         "tainted" => RouterGenerationState::Tainted { tainted_at: at },
         "retired" => RouterGenerationState::Retired { retired_at: at },
-        _ => return Err(invalid_router_record()),
+        _ => return Err(invalid_record()),
     };
-    RouterGeneration::from_record(id, state).map_err(|_| invalid_router_record())
+    RouterGeneration::from_record(id, state).map_err(|_| invalid_record())
 }
 
 pub(crate) fn training_cells(id: &RouterGenerationId, training: &RouterTraining) -> Result<StructFields<Value>> {
@@ -158,20 +160,18 @@ pub(crate) fn training_cells(id: &RouterGenerationId, training: &RouterTraining)
 }
 
 pub fn decode_model(cells: &StructFields<Value>) -> Result<RouterModel> {
-    let Some(Value::Binary(bytes)) = cells.get("model") else { return Err(invalid_router_record()); };
-    RouterModel::decode(bytes).map_err(|_| invalid_router_record())
+    let Some(Value::Binary(bytes)) = cells.get("model") else { return Err(invalid_record()); };
+    RouterModel::decode(bytes).map_err(|_| invalid_record())
 }
 
 pub(crate) fn training_units(cells: &StructFields<Value>) -> Result<impl Iterator<Item = [u8; 32]> + '_> {
-    let Some(Value::Binary(bytes)) = cells.get("training_units") else { return Err(invalid_router_record()); };
+    let Some(Value::Binary(bytes)) = cells.get("training_units") else { return Err(invalid_record()); };
     let (units, trailing) = bytes.as_chunks::<32>();
-    if !trailing.is_empty() { return Err(invalid_router_record()); }
+    if !trailing.is_empty() { return Err(invalid_record()); }
     Ok(units.iter().copied())
 }
 
-pub(crate) fn invalid_router_record() -> Anomaly {
-    Anomaly::from_code(rtdb_typed::errors::CORRUPT_SECTION, "An index router has an invalid committed row")
-}
+
 
 pub fn committed_routers(
     lifecycle: &[Vec<StoredEvent>], models: &[Vec<StoredEvent>], snapshot: &Snapshot,
@@ -182,7 +182,7 @@ pub fn committed_routers(
     for history in models {
         let Some(event) = history.first() else { continue };
         let StoredOperation::Put(cells) = &event.operation else { continue };
-        let Some(Value::Utf8(id)) = cells.get("_id") else { return Err(invalid_router_record()); };
+        let Some(Value::Utf8(id)) = cells.get("_id") else { return Err(invalid_record()); };
         admitted.insert(id.as_str(), (event.iid, cells));
     }
     lifecycle.iter().filter_map(|history| match &history.first()?.operation {

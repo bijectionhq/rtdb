@@ -132,7 +132,7 @@ fn no_canonical_message_begins_with_the_anchor_tag_s_first_byte() {
 }
 
 fn request_value(key: Vec<u8>) -> GuardedWrite {
-    use crate::adapter_request::{Mutation, Submit};
+    use rtdb_typed::submit::{Mutation, Submit};
     use rtdb_typed::model::TableName;
     let table = TableRef::new("public", "docs");
     let cells = StructFields::from([
@@ -229,7 +229,7 @@ fn an_expired_interval_reads_as_absent_while_the_put_interval_is_visible() {
 /// origin, the record's own erase-only submit, so the erase records while suspended; a client's put never is.
 #[test]
 fn an_erase_only_submit_s_own_change_entries_and_held_copies_leave_a_suspension_unbroken() {
-    use crate::adapter_request::{EraseUnits, Hold, Mutation as AdapterMutation, Submit};
+    use rtdb_typed::submit::{EraseUnits, Hold, Mutation as AdapterMutation, Submit};
     use rtdb_typed::{seek::Index, model::{TableName, held_table}};
     let notes = TableName { schema: "public".into(), name: "notes".into() };
     let held = held_table();
@@ -238,7 +238,7 @@ fn an_erase_only_submit_s_own_change_entries_and_held_copies_leave_a_suspension_
     });
     let erase = |hold: bool| AdapterMutation::Erase(EraseUnits {
         units: [b"subject".to_vec()].into(), permit: [7; 32],
-        hold: hold.then(|| Hold { id: b"hold".to_vec(), at: crate::adapter_request::HoldAt::Place(b"home".to_vec()) }),
+        hold: hold.then(|| Hold { id: b"hold".to_vec(), at: rtdb_typed::submit::HoldAt::Place(b"home".to_vec()) }),
     });
     let put = |table: TableRef| Effect::Put {
         table, valid: Interval::ALL, cells: StructFields::from([("_id".into(), Value::Utf8("a".into()))]),
@@ -259,7 +259,7 @@ fn an_erase_only_submit_s_own_change_entries_and_held_copies_leave_a_suspension_
     assert!(beyond(Some(&typed(vec![erase(true)])), &[erased.clone(), put(notes.table_ref())]), "a put of the erased table");
     assert!(beyond(Some(&typed(vec![erase(true)])), &[erased.clone(), put(TableRef::new("public", "other$changes"))]),
         "the change entry of a table the record does not erase");
-    let client = AdapterMutation::Put { table: held.table.clone(), row: crate::adapter_request::PutRow {
+    let client = AdapterMutation::Put { table: held.table.clone(), row: rtdb_typed::submit::PutRow {
         id: b"a".to_vec(), place: b"home".to_vec(), units: Default::default(),
         valid_from: None, valid_to: None, expires: None, columns: Default::default(),
     } };

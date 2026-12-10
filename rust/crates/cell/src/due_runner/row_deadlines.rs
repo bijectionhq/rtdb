@@ -190,9 +190,9 @@ mod tests {
     use logkeeper::{Condition, LogConfig, RegisterError, RegisterStore, Tag};
     use logkeeper_contract::{BoxFuture, CellId, DbRef, Ending, Lsn, Next, NoRoots, NodeId, PoolId, Scope};
     use logkeeper_testkit::{MemoryKeepers, MemorySegmentKeys};
-    use rtdb_log::{
-        deadline::{RowDeadlineRoots, row::{Edit, Slots}},
-        keeper::{LogTier, Placement},
+    use {
+        rtdb_log::{deadline::RowDeadlineRoots, keeper::{LogTier, Placement}},
+        rtdb_value::row_deadline::{Edit, Slots},
     };
     use rtdb_fold_persisted::row_deadlines::RowRange;
     use rtdb_value::id::TableRef;
@@ -668,7 +668,7 @@ mod tests {
         use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, placed_roots::{ColdImage, put_birth_root}};
         use rtdb_store::register::Cell;
         use crate::test_support::placed_cell::PlacedCell;
-        use rtdb_tx::adapter_request::{Mutation, PutRow, Submit, Term};
+        use rtdb_typed::submit::{Mutation, PutRow, Submit, Term};
         use rtdb_typed::model::{ColumnDef, ColumnType, TableDef, TableName, Value as TypedValue};
         use rtdb_value::timestamp::Timestamp;
 
@@ -821,7 +821,7 @@ mod tests {
                     },
                 },
             ],
-        }, rtdb_tx::adapter_request::SubmitSeal::ReceiptOnly, None, rtdb_value::labels::DecisionVisibility::unrestricted()).await.unwrap();
+        }, rtdb_typed::submit::SubmitSeal::ReceiptOnly, None, rtdb_value::labels::DecisionVisibility::unrestricted()).await.unwrap();
         let cold = writer.park_cold().await.unwrap();
         let parked = writer.seal_parked(cold).await.unwrap();
         drop(writer);
@@ -977,7 +977,7 @@ mod tests {
         use crate::records::{Resume, ScopeRef, Suspension, SuspensionRecord};
         use rtdb_value::coord::TerminalCut;
         use crate::test_support::placed_cell::PlacedCell;
-        use rtdb_tx::adapter_request::{Mutation, PutRow, Submit, Term};
+        use rtdb_typed::submit::{Mutation, PutRow, Submit, Term};
         use rtdb_typed::model::{ColumnDef, ColumnType, TableDef, TableName, Value as TypedValue};
         use rtdb_value::timestamp::Timestamp;
 
@@ -1044,7 +1044,7 @@ mod tests {
                     },
                 },
             ],
-        }, rtdb_tx::adapter_request::SubmitSeal::ReceiptOnly, None, rtdb_value::labels::DecisionVisibility::unrestricted()).await.unwrap();
+        }, rtdb_typed::submit::SubmitSeal::ReceiptOnly, None, rtdb_value::labels::DecisionVisibility::unrestricted()).await.unwrap();
         let cold = writer.park_cold().await.unwrap();
         let parked = writer.seal_parked(cold).await.unwrap();
         drop(writer);
@@ -1160,9 +1160,9 @@ mod tests {
             placed_roots::{ColdImage, put_birth_root},
             row_deadlines::restored_deadline_event_id,
         };
-        use rtdb_log::deadline::row::{Armed, Slot};
+        use rtdb_value::row_deadline::{Armed, Slot};
         use crate::test_support::placed_cell::PlacedCell;
-        use rtdb_tx::adapter_request::{self as adapter, Evidence, Key, Mutation, PutRow, Submit, Term};
+        use rtdb_typed::submit::{self as adapter, Evidence, Key, Mutation, PutRow, Submit, Term};
         use rtdb_typed::model::{ColumnDef, ColumnType, TableDef, TableName, Value as TypedValue};
         use rtdb_value::timestamp::Timestamp;
 
@@ -1253,7 +1253,7 @@ mod tests {
                 edit_op("keep", Edit::Set { at_micros: 900_000 }),
                 edit_op("fire_above", Edit::Set { at_micros: 20_000 }),
             ],
-        }, rtdb_tx::adapter_request::SubmitSeal::ReceiptOnly, None, rtdb_value::labels::DecisionVisibility::unrestricted()).await.unwrap();
+        }, rtdb_typed::submit::SubmitSeal::ReceiptOnly, None, rtdb_value::labels::DecisionVisibility::unrestricted()).await.unwrap();
         let Some(Evidence::Applied { row_deadlines: cap_receipts, .. }) = &r1.adapter else { panic!("expected applied receipt"); };
         let keep_id = cap_receipts[0].armed.unwrap().event_id;
         let fire_above_id = cap_receipts[1].armed.unwrap().event_id;
@@ -1269,7 +1269,7 @@ mod tests {
                 edit_op("armed_above", Edit::Set { at_micros: 30_000 }),
                 edit_op("stale_above", Edit::Set { at_micros: 800_000 }),
             ],
-        }, rtdb_tx::adapter_request::SubmitSeal::ReceiptOnly, None, rtdb_value::labels::DecisionVisibility::unrestricted()).await.unwrap();
+        }, rtdb_typed::submit::SubmitSeal::ReceiptOnly, None, rtdb_value::labels::DecisionVisibility::unrestricted()).await.unwrap();
         let Some(Evidence::Applied { row_deadlines: above_receipts, .. }) = &r2.adapter else { panic!("expected applied receipt"); };
         let armed_above_id = above_receipts[1].armed.unwrap().event_id;
         let cold = writer.park_cold().await.unwrap();

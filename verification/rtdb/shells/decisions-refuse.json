@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/tx/src/adapter.rs"
+        "rust/crates/typed/src/judge.rs"
       ],
       "require": {
         "typed guards and read-modify-write require the same effective visibility": "fn require_visible\\([\\s\\S]*?\\{\\s*self\\.require_label\\(self\\.view\\.label_column\\(table\\), row\\)\\s*\\}\\s*fn require_label\\([\\s\\S]*?self\\.visibility\\.require\\(column\\.is_some\\(\\), label\\)\\.map_err\\(\\|_\\| Refusal::ProtectedRowUnreadable\\)[\\s\\S]*?for row in &rows \\{ self\\.require_visible\\(table, row\\)\\?; \\}[\\s\\S]*?view\\.require_visible\\(&predicate\\.table, row\\)\\?;[\\s\\S]*?if let Some\\(row\\) = &row \\{\\s*self\\.view\\.require_label\\(self\\.label_column\\(table\\), row\\)\\?;\\s*\\}[\\s\\S]*?fn label_column\\(&self, table: &TableName\\) -> Option<&str> \\{\\s*self\\.visibility\\.get\\(table\\)\\.map\\(String::as_str\\)\\.or_else\\(\\|\\| self\\.view\\.view\\.label_column\\(table\\)\\)\\s*\\}"

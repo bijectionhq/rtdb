@@ -1164,7 +1164,7 @@ async fn only_home_appends_a_family_resolution() {
 mod restricted {
     use std::collections::BTreeSet;
 
-    use rtdb_fold_persisted::meta::Visibility;
+    use rtdb_value::labels::Visibility;
     use rtdb_tx::transact::{Cell, Declaration, Guard, Version as RowVersion};
     use rtdb_value::{error::{ForbiddenKind, Kind}, labels::{DecisionVisibility, LabelScope, ReaderScope}, value::Value};
 

@@ -20,9 +20,9 @@
 use std::{sync::Arc, time::Duration};
 
 use rtdb_value::place::split_key;
-use rtdb_tx::{
-    adapter_request::{Evidence, Refusal, SWEEP_PRINCIPAL, Submit, WindowSide},
-    transact::GuardedWrite,
+use {
+    rtdb_typed::submit::{Evidence, Refusal, SWEEP_PRINCIPAL, Submit, WindowSide},
+    rtdb_tx::transact::GuardedWrite,
 };
 use rtdb_value::{error::Result, id::Place};
 

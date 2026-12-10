@@ -7,10 +7,7 @@ mod fixtures;
 use std::sync::{Arc, atomic::{AtomicI64, Ordering}};
 
 use rtdb_format::log_record::shard::{PlaceRange, ShardId};
-use {
-    rtdb_tx::adapter_request as adapter,
-    rtdb_typed::model::{ColumnDef, ColumnType, TableDef, TableName, Value},
-};
+use rtdb_typed::{submit as adapter, model::{ColumnDef, ColumnType, TableDef, TableName, Value}};
 use rtdb_value::timestamp::Timestamp;
 use uuid::Uuid;
 

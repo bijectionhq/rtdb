@@ -3,7 +3,7 @@ use std::{collections::BTreeSet, sync::Arc};
 use crate::catalog::{Admission, Limits, UnpublishedBudget};
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_value::coord::TimedCut as Cut;
-use crate::meta::{Visibility};
+use rtdb_value::labels::Visibility;
 use crate::snapshot::ReadBasis;
 use rtdb_unit_store::cache::BufferPool;
 use {rtdb_value::{labels::LabelScope, error::{Anomaly, Result}, coord::Cut as Basis}, rtdb_budget::memory::MemoryBudget};

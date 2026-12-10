@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use rtdb_effects::system::monotonic;
-use rtdb_fold_persisted::meta::Visibility;
+use rtdb_value::labels::Visibility;
 use rtdb_tx::transact::{CatalogEffect, Cell as TxCell, Declaration, Effects, GuardedWrite, Row, RowEffect, Window};
 use rtdb_value::{id::{EntityId, TableRef}, timestamp::Timestamp, value::Value};
 use rtdb_writer::WriterHandle;

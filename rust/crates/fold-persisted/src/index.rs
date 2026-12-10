@@ -229,10 +229,7 @@ pub async fn repaired_sections_at(
         memory.charge(selected.read_bytes())?;
         sections.push(selected);
     }
-    let mut mask = EraseMask::default();
-    for section in &sections {
-        mask.extend(section.entries().iter().map(|entry| entry.version).filter(|version| hidden(erased, &key.table, version)));
-    }
+    let mask = EraseMask::for_sections(&sections, |version| hidden(erased, &key.table, version));
     Ok(IndexSections { sections: sections.into(), mask: Arc::new(mask), cut, _memory: Arc::new(memory) })
 }
 

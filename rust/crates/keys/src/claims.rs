@@ -123,7 +123,7 @@ fn invalid_claim() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tokens::TokenSealer;
+    use rtdb_value::read_token::TokenSealer;
     use rtdb_crypto::symmetric::{Aes256Gcm, GCM_NONCE_BYTES};
 
     #[test]

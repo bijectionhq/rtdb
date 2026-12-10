@@ -8,15 +8,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use bytes::Bytes;
-use rtdb_fold_persisted::meta::Visibility;
+use rtdb_value::labels::Visibility;
 use rtdb_value::{error::Result, timestamp::Timestamp};
 
 use super::{array, invalid, narrow, proto, required, table_of, table_ref, unboxed};
-use crate::adapter_request::{
-    AddResult, Alternative, AssertionGroup, BoundedAdd, BoundedAddGroup, Branch, Condition, DeleteValidTime, EraseUnits, Guard,
-    HistoryWindow, Hold, HoldAt, Instant, Key, Lineage, Mutation, Overflow, PutRow, RowDeadlineAddress,
-    RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited, Submit, Term, VersionAt, Write,
-};
+use rtdb_typed::submit::{AddResult, Alternative, AssertionGroup, BoundedAdd, BoundedAddGroup, Branch, Condition, DeleteValidTime, EraseUnits, Guard, HistoryWindow, Hold, HoldAt, Instant, Key, Lineage, Mutation, Overflow, PutRow, RowDeadlineAddress, RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited, Submit, Term, VersionAt, Write};
 use rtdb_typed::{filter::{Column, Compare, Filter, Keyset, KeysetSide, OrderKey, Predicate, ValidSelect}, model::{ColumnDef, ColumnType, F32, F64, FieldType, IndexDef, IndexKind, Row, StagedIndex, TableDef, TableName, ValidTime, Value}};
 
 pub(crate) fn table(table: &TableName) -> proto::TypedTable {
@@ -530,7 +526,7 @@ pub(crate) fn row_deadline_address_of(address: Option<proto::RowDeadlineAddress>
 
 fn row_deadline_edit(edit: &RowDeadlineEdit) -> proto::RowDeadlineEdit {
     use proto::deadline_edit::{Kind, Move};
-    use rtdb_log::deadline::row::Edit;
+    use rtdb_value::row_deadline::Edit;
     proto::RowDeadlineEdit {
         address: Some(row_deadline_address(&edit.address)),
         edit: Some(proto::DeadlineEdit {
@@ -547,7 +543,7 @@ fn row_deadline_edit(edit: &RowDeadlineEdit) -> proto::RowDeadlineEdit {
 
 fn row_deadline_edit_of(edit: proto::RowDeadlineEdit) -> Result<RowDeadlineEdit> {
     use proto::deadline_edit::Kind;
-    use rtdb_log::deadline::row::Edit;
+    use rtdb_value::row_deadline::Edit;
     let event = |id| Ok::<_, rtdb_value::error::Anomaly>(uuid::Uuid::from_bytes(array(id, "deadline event id")?));
     Ok(RowDeadlineEdit {
         address: row_deadline_address_of(edit.address)?,
@@ -632,7 +628,7 @@ fn mutation_of(mutation: proto::Mutation) -> Result<Mutation> {
         }),
         Kind::RowDeadline(edit) => Mutation::RowDeadline(row_deadline_edit_of(edit)?),
         Kind::SweepExpired(sweep) => Mutation::SweepExpired(sweep.entries.into_iter().map(|entry| {
-            Ok(crate::adapter_request::ExpiryEntry {
+            Ok(rtdb_typed::submit::ExpiryEntry {
                 table: table_name_of(entry.table)?, key: required(entry.key, "an expiry's key")?,
                 expires: required(entry.expires, "an expiry's instant")?,
             })
@@ -749,7 +745,7 @@ pub(crate) fn row_deadline_of(edited: proto::RowDeadlineEdited) -> Result<RowDea
     Ok(RowDeadlineEdited {
         mutation_ordinal: required(edited.mutation_ordinal, "a row deadline's mutation ordinal")?,
         address: row_deadline_address_of(edited.address)?,
-        armed: edited.armed.map(|armed| Ok::<_, rtdb_value::error::Anomaly>(rtdb_log::deadline::row::Armed {
+        armed: edited.armed.map(|armed| Ok::<_, rtdb_value::error::Anomaly>(rtdb_value::row_deadline::Armed {
             at_micros: required(armed.at_micros, "an armed deadline's instant")?,
             event_id: uuid::Uuid::from_bytes(array(required(armed.event_id, "an armed deadline's event id")?, "event id")?),
         })).transpose()?,
@@ -771,14 +767,14 @@ pub(crate) fn row_deadline_cancelled_of(cancelled: proto::RowDeadlineCancelled) 
     Ok(RowDeadlineCancelled {
         mutation_ordinal: required(cancelled.mutation_ordinal, "a cancelled deadline's mutation ordinal")?,
         address: row_deadline_address_of(cancelled.address)?,
-        armed: rtdb_log::deadline::row::Armed {
+        armed: rtdb_value::row_deadline::Armed {
             at_micros: required(armed.at_micros, "a cancelled deadline's instant")?,
             event_id: uuid::Uuid::from_bytes(array(required(armed.event_id, "a cancelled deadline's event id")?, "event id")?),
         },
     })
 }
 
-pub(crate) fn cancelled_deadline(cancelled: &crate::adapter_request::CancelledDeadline) -> proto::CancelledDeadline {
+pub(crate) fn cancelled_deadline(cancelled: &rtdb_typed::submit::CancelledDeadline) -> proto::CancelledDeadline {
     proto::CancelledDeadline {
         address: Some(row_deadline_address(&cancelled.address)),
         armed: Some(proto::ArmedDeadline {
@@ -788,16 +784,16 @@ pub(crate) fn cancelled_deadline(cancelled: &crate::adapter_request::CancelledDe
     }
 }
 
-pub(crate) fn cancelled_deadline_of(cancelled: proto::CancelledDeadline) -> Result<crate::adapter_request::CancelledDeadline> {
+pub(crate) fn cancelled_deadline_of(cancelled: proto::CancelledDeadline) -> Result<rtdb_typed::submit::CancelledDeadline> {
     let armed = required(cancelled.armed, "a cancelled deadline's schedule")?;
     let at_micros = required(armed.at_micros, "a cancelled deadline's instant")?;
     let event_id = uuid::Uuid::from_bytes(array(required(armed.event_id, "a cancelled deadline's event id")?, "event id")?);
-    if event_id.is_nil() || !rtdb_log::deadline::row::valid_time(at_micros) {
+    if event_id.is_nil() || !rtdb_value::row_deadline::valid_time(at_micros) {
         return Err(invalid("A cancelled deadline's schedule is invalid"));
     }
-    Ok(crate::adapter_request::CancelledDeadline {
+    Ok(rtdb_typed::submit::CancelledDeadline {
         address: row_deadline_address_of(cancelled.address)?,
-        armed: rtdb_log::deadline::row::Armed { at_micros, event_id },
+        armed: rtdb_value::row_deadline::Armed { at_micros, event_id },
     })
 }
 
@@ -1031,7 +1027,7 @@ mod tests {
                 Mutation::Erase(EraseUnits { units: [b"u".to_vec()].into(), permit: [7; 32], hold: Some(Hold { id: b"h".to_vec(), at: HoldAt::Place(b"p".to_vec()) }) }),
                 Mutation::RowDeadline(RowDeadlineEdit {
                     address: RowDeadlineAddress { key: Key { table: notes().table_ref(), bytes: Bytes::from_static(b"k") }, role: "due".into() },
-                    edit: rtdb_log::deadline::row::Edit::Move { event_id: uuid::Uuid::from_bytes([1; 16]), at_micros: 9 },
+                    edit: rtdb_value::row_deadline::Edit::Move { event_id: uuid::Uuid::from_bytes([1; 16]), at_micros: 9 },
                 }),
             ],
             alternative: Some(Alternative {
@@ -1081,7 +1077,7 @@ mod tests {
 
     #[test]
     fn a_sweep_and_the_entries_it_ends_round_trip_and_ended_instants_travel_ascending() {
-        let sweep = Submit::sweep([3; 32], 2, vec![crate::adapter_request::ExpiryEntry {
+        let sweep = Submit::sweep([3; 32], 2, vec![rtdb_typed::submit::ExpiryEntry {
             table: notes(), key: rtdb_value::place::row_key(b"place", b"key"), expires: -5,
         }]);
         let bytes = submit(&sweep).encode_to_vec();

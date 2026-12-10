@@ -1,5 +1,5 @@
 // Pass A `adapter_submit_judge`: laws of the passive submission judge's pure steps
-// (`rust/crates/tx/src/adapter/judge_step.rs`, bd7a4e3b96). `SubmitJudge::{judge, judge_at}`, `selected`,
+// (`rust/crates/typed/src/judge/judge_step.rs`, bd7a4e3b96). `SubmitJudge::{judge, judge_at}`, `selected`,
 // `guard_conflict`, `HistoryWindow::{between, judge}` and `table_changes` call these steps, as
 // `shells/adapter-judge-step.json` and `shells/adapter-window.json` bind; `SubmitJudge::judge` takes its
 // time from `rtdb_tx::time::assign` (`shells/adapter-judge-step.json`), whose laws are the `system_time` area's.

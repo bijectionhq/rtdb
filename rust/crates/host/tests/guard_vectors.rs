@@ -12,10 +12,7 @@ use std::sync::{Arc, atomic::{AtomicI64, Ordering}};
 
 use serde_json::Value as Json;
 use fixtures::placed_cell::PlacedCell;
-use {
-    rtdb_tx::adapter_request::{self as adapter, Evidence, Guard, Instant, Refusal, Term},
-    rtdb_typed::{filter::{Column, Compare, Filter, Predicate, ValidSelect}, model::{ColumnDef, ColumnType, TableDef, TableName, ValidTime, Value}},
-};
+use rtdb_typed::{submit::{self as adapter, Evidence, Guard, Instant, Refusal, Term}, filter::{Column, Compare, Filter, Predicate, ValidSelect}, model::{ColumnDef, ColumnType, TableDef, TableName, ValidTime, Value}};
 use rtdb_value::timestamp::Timestamp;
 use uuid::Uuid;
 

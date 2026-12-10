@@ -9,7 +9,7 @@
   {
     "name": "exclude_the_counter_upper_endpoint",
     "theorem": "link_counter_sum_is_bounded",
-    "file": "rust/crates/tx/src/adapter/bounded_add.rs",
+    "file": "rust/crates/typed/src/judge/bounded_add.rs",
     "find": "sum <= maximum as int",
     "replace": "sum < maximum as int"
   }

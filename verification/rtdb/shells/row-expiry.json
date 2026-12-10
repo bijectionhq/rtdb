@@ -11,7 +11,7 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/adapter.rs"
+        "rust/crates/typed/src/judge.rs"
       ],
       "require": {
         "the judge reads the predecessor's rows only live at the commit's time": "fn\\s+row\\(&self,\\s*table:\\s*&TableName,\\s*key:\\s*&\\[u8\\]\\)\\s*->\\s*Result<Option<&'v\\s+Row>,\\s*Refusal>\\s*\\{\\s*let row = self\\.view\\.row\\(table,\\s*key\\)\\?\\.filter\\(\\|row\\|\\s*row\\.live_at\\(self\\.time\\)\\);\\s*if let Some\\(row\\) = row \\{ self\\.require_visible\\(table, row\\)\\?; \\}\\s*Ok\\(row\\)\\s*\\}[\\s\\S]*?fn\\s+visible\\(&self,\\s*table:\\s*&TableName,\\s*predicate:\\s*&Predicate\\)\\s*->\\s*Result<Vec<&'v\\s+Row>,\\s*Refusal>\\s*\\{\\s*let rows: Vec<_> = self\\.view\\.visible\\(table,\\s*predicate\\)\\?\\.into_iter\\(\\)\\s*\\.filter\\(\\|row\\|\\s*row\\.live_at\\(self\\.time\\)\\)\\.collect\\(\\);\\s*for row in &rows \\{ self\\.require_visible\\(table, row\\)\\?; \\}\\s*Ok\\(rows\\)\\s*\\}",

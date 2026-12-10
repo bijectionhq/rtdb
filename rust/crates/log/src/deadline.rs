@@ -2,13 +2,6 @@ use logkeeper_contract::{Digest32, EndCause, Head, Lsn, ReadResult, Record, Refu
 
 use crate::{DatabaseLog, head_annex::HeadAnnex};
 
-pub mod row;
-
-pub fn valid_role(role: &str) -> bool {
-    (1..=64).contains(&role.len())
-        && role.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
-}
-
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct RowDeadlineRoots {
     pub slots: Option<Digest32>,
@@ -186,6 +179,7 @@ pub(crate) async fn decided_row_deadline_roots(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rtdb_value::row_deadline::valid_role;
 
     #[test]
     fn deadline_role_is_bounded_ascii() {

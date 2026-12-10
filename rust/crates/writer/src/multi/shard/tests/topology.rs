@@ -517,9 +517,9 @@ fn slot_row(name: &[u8]) -> rtdb_fold_persisted::row_deadlines::RowAddress {
     rtdb_fold_persisted::row_deadlines::RowAddress { table: TableRef::new("public", "seats"), row_key: rtdb_value::place::row_key(name, b"id") }
 }
 
-fn armed_slots(at_micros: i64, event: u128) -> rtdb_log::deadline::row::Slots {
-    let mut slots = rtdb_log::deadline::row::Slots::default();
-    slots.edit("ready", rtdb_log::deadline::row::Edit::Set { at_micros }, || uuid::Uuid::from_u128(event)).unwrap();
+fn armed_slots(at_micros: i64, event: u128) -> rtdb_value::row_deadline::Slots {
+    let mut slots = rtdb_value::row_deadline::Slots::default();
+    slots.edit("ready", rtdb_value::row_deadline::Edit::Set { at_micros }, || uuid::Uuid::from_u128(event)).unwrap();
     slots
 }
 

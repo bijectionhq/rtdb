@@ -1131,7 +1131,7 @@ impl verbs::ChangeFeedPort for FeedBackend {
     type Authority = Vec<u8>;
 
     async fn admit(
-        &self, authority: &proto::InterestAuthority, selection: &crate::protocol::typed_wire::Selection,
+        &self, authority: &proto::InterestAuthority, selection: &rtdb_typed::interest::Selection,
     ) -> Outcome<Admission<Vec<u8>>> {
         let unauthorized = || proto::refusal::Reason::Unauthorized(Default::default());
         if selection.table.name == "undefined" {
@@ -2340,7 +2340,7 @@ fn pool_head_replay_names_one_interval_and_requires_a_sampled_horizon() {
 fn append_envelope_capability_returns_the_admission_contract() {
     let reply = verbs::capabilities();
     assert_eq!(reply.append_envelope, Some(APPEND_ENVELOPE));
-    assert_eq!(reply.max_row_deadlines, rtdb_log::deadline::row::MAX_ROW_DEADLINES as u32);
+    assert_eq!(reply.max_row_deadlines, rtdb_value::row_deadline::MAX_ROW_DEADLINES as u32);
 }
 
 #[test]
@@ -3147,7 +3147,7 @@ fn a_submit_erases_only_iff_its_lowered_branches_have_a_mutation_every_one_an_er
     let asks = |mutations: Vec<proto::Mutation>, alternative: Option<proto::Alternative>| {
         let request = proto::SubmitRequest { mutations, alternative, ..submit(1) };
         crate::protocol::lower_submit_branches(&request)
-            .is_ok_and(|(ops, alternative)| rtdb_tx::adapter_request::erases_only(&ops, alternative.as_ref()))
+            .is_ok_and(|(ops, alternative)| rtdb_typed::submit::erases_only(&ops, alternative.as_ref()))
     };
     assert!(asks(vec![erase()], None), "an erase-only submit");
     assert!(asks(vec![erase(), erase()], None), "several erases");

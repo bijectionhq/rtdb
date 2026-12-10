@@ -20,8 +20,8 @@ use rtdb_value::{error::Result, id::Iid, value::Value as StoredValue};
 use sha2::{Digest, Sha256};
 
 use {
-    super::{cells, derive::{RowHistories, TypedDerivation, registry_definitions, version_of}, routers::{RouterChange, RouterCommit, RouterSample, RouterTraining, committed_routers, invalid_router_record, router_generations_table, router_models_table}},
-    rtdb_typed::{derive::{section_keys, sliced_entry_key}, filter::ValidSelect, model::{ColumnType, Defined, IndexKind, TableName, Value}, index::router::CommittedRouter},
+    super::{cells, derive::{RowHistories, TypedDerivation, registry_definitions, version_of}, routers::{RouterChange, RouterCommit, RouterSample, RouterTraining, committed_routers, router_generations_table, router_models_table}},
+    rtdb_typed::{index::router::{invalid_record as invalid_router_record, CommittedRouter}, derive::{section_keys, sliced_entry_key}, filter::ValidSelect, model::{ColumnType, Defined, IndexKind, TableName, Value}},
 };
 use {rtdb_value::unit_digest::UnitDigest, crate::transact::db_writer::whole_table};
 

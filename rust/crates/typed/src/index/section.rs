@@ -137,6 +137,10 @@ pub struct EraseMask {
 }
 
 impl EraseMask {
+    pub fn for_sections(sections: &[Section], hidden: impl Fn(&VersionId) -> bool) -> Self {
+        Self::new(sections.iter().flat_map(|section| section.entries().iter().map(|entry| entry.version)).filter(hidden))
+    }
+
     pub fn new(erased: impl IntoIterator<Item = VersionId>) -> Self { Self { erased: erased.into_iter().collect() } }
 
     pub fn hides(&self, version: &VersionId) -> bool { self.erased.contains(version) }

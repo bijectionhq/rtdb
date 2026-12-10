@@ -216,11 +216,11 @@ fn read_right(admitted: &Admitted) -> Result<(), Status> {
 
 /// The purpose a submit session refused `rtdb/suspended` at its Serving wake retries its writer with: erasure iff its
 /// first submit, lowered as the writer lowers it, asks only erasure by the one classification the writer admits by
-/// ([`rtdb_tx::adapter_request::erases_only`]), and otherwise none, so the refusal stands: a suspended database is woken
+/// ([`rtdb_typed::submit::erases_only`]), and otherwise none, so the refusal stands: a suspended database is woken
 /// for every erasure it would record and never for a write. A submit that does not lower asks more.
 fn suspended_submit_purpose(request: &SubmitRequest) -> Option<WriterPurpose> {
     let (ops, alternative) = lower_submit_branches(request).ok()?;
-    rtdb_tx::adapter_request::erases_only(&ops, alternative.as_ref()).then_some(WriterPurpose::Erasure)
+    rtdb_typed::submit::erases_only(&ops, alternative.as_ref()).then_some(WriterPurpose::Erasure)
 }
 
 impl DataService {

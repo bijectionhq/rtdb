@@ -171,7 +171,7 @@ fn all_reasons() -> Vec<Reason> {
         }),
         Reason::LimitExceeded(LimitExceeded {
             kind: LimitKind::RowDeadlines.into(),
-            limit: Some(rtdb_log::deadline::row::MAX_ROW_DEADLINES as u64),
+            limit: Some(rtdb_value::row_deadline::MAX_ROW_DEADLINES as u64),
         }),
         Reason::OutsideWindow(refusal::OutsideWindow {
             side: refusal::outside_window::Side::Early.into(),
@@ -353,7 +353,7 @@ fn external_and_anomaly_statuses_always_decode_to_a_typed_refusal() {
         Refusal::new(
             Reason::LimitExceeded(LimitExceeded {
                 kind: LimitKind::RowDeadlines.into(),
-                limit: Some(rtdb_log::deadline::row::MAX_ROW_DEADLINES as u64),
+                limit: Some(rtdb_value::row_deadline::MAX_ROW_DEADLINES as u64),
             }),
             RefusalEffect::NotApplied,
         )
