@@ -8085,6 +8085,19 @@ class ShellTests(unittest.TestCase):
             ("let append_capacity = log.append_capacity().cloned();", "let append_capacity = None;"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
+        attributed = "a shard's own-log seat counts its physical appends as demand on the logical database placement ranks, never on its own physical database (SHARD-v2 R46)"
+        for original, replacement in (
+            (".attributed_to(Some(self.home.database()))", ""),
+            (".attributed_to(Some(self.home.database()))", ".attributed_to(None)"),
+            (".attributed_to(Some(self.home.database()))", ".attributed_to(Some(database))"),
+        ):
+            self.check_rejected_replacements(shell, attributed, original, (replacement,))
+        seat = "a seat counts an acknowledged append for the database it is attributed to, else the one its segment names (SHARD-v2 R46)"
+        for original, replacement in (
+            ("self.attributed_to.map_or(stand.segment.genesis.db.db.0, |logical| logical.as_u128())", "stand.segment.genesis.db.db.0"),
+            ("let database = self.demand_database(&stand);", "let database = stand.segment.genesis.db.db.0;"),
+        ):
+            self.check_rejected_replacements("shard-capacity", seat, original, (replacement,))
 
     def test_a_shard_settles_row_deadlines_atomically_with_the_append_that_removes_their_row(self):
         shell = "row-settle"

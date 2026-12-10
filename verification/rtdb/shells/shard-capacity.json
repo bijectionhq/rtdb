@@ -5,7 +5,16 @@
         "rust/crates/shard/src/own_db.rs"
       ],
       "require": {
-        "a shard's own-log seat feeds the node's capacity estimator, so the node's published capacity covers the shards it seats (SHARD-v2 R16)": "let\\s+append_capacity\\s*=\\s*log\\.append_capacity\\(\\)\\.cloned\\(\\);\\s*let\\s+seat\\s*=\\s*SeatedLog\\s*\\{\\s*writer:\\s*Arc::new\\(Seat::new\\(writer,\\s*tail,\\s*move\\s*\\|\\|\\s*now\\(\\)\\)\\.with_append_capacity\\(append_capacity\\)\\)"
+        "a shard's own-log seat feeds the node's capacity estimator, so the node's published capacity covers the shards it seats (SHARD-v2 R16)": "let\\s+append_capacity\\s*=\\s*log\\.append_capacity\\(\\)\\.cloned\\(\\);\\s*let\\s+seat\\s*=\\s*SeatedLog\\s*\\{\\s*writer:\\s*Arc::new\\(Seat::new\\(writer,\\s*tail,\\s*move\\s*\\|\\|\\s*now\\(\\)\\)\\.with_append_capacity\\(append_capacity\\)",
+        "a shard's own-log seat counts its physical appends as demand on the logical database placement ranks, never on its own physical database (SHARD-v2 R46)": "\\.attributed_to\\(Some\\(self\\.home\\.database\\(\\)\\)\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/seat.rs"
+      ],
+      "require": {
+        "a seat counts an acknowledged append for the database it is attributed to, else the one its segment names (SHARD-v2 R46)": "self\\.attributed_to\\.map_or\\(stand\\.segment\\.genesis\\.db\\.db\\.0,\\s*\\|logical\\|\\s*logical\\.as_u128\\(\\)\\)[\\s\\S]*?let\\s+database\\s*=\\s*self\\.demand_database\\(&stand\\);"
       }
     }
   ]

@@ -48,6 +48,10 @@ pub struct Seat {
     archive_limit: Option<u64>,
     scoped_heads: Option<Arc<crate::scoped_head::ScopedHeadRegisters>>,
     append_capacity: Option<Arc<AppendCapacity>>,
+    /// The logical database this seat's appends are counted for when it is not the database its segment names: a shard
+    /// of a placed database appends to a physical database of its own, whose appends are demand on the logical one
+    /// (SHARD-v2 R46).
+    attributed_to: Option<uuid::Uuid>,
     pipeline_occupancy: Arc<PipelineOccupancy>,
     runtime_now: Box<dyn Fn() -> std::time::Instant + Send + Sync>,
 }
@@ -154,6 +158,7 @@ impl Seat {
             archive_limit: None,
             scoped_heads: None,
             append_capacity: None,
+            attributed_to: None,
             pipeline_occupancy: Arc::default(),
             runtime_now: Box::new(runtime_now),
         }
@@ -167,6 +172,19 @@ impl Seat {
     pub fn with_append_capacity(mut self, capacity: Option<Arc<AppendCapacity>>) -> Self {
         self.append_capacity = capacity;
         self
+    }
+
+    /// Counts this seat's appends as demand on `logical`, not on the database its segment names (SHARD-v2 R46): a shard
+    /// of a placed database appends to a physical database of its own, and placement ranks the logical one. `None`
+    /// keeps the segment's own database, which home's seat and every unsharded database's is.
+    pub fn attributed_to(mut self, logical: Option<uuid::Uuid>) -> Self {
+        self.attributed_to = logical;
+        self
+    }
+
+    /// The database this seat's appends are counted for: the logical one a shard names, else its segment's.
+    fn demand_database(&self, stand: &Stand) -> u128 {
+        self.attributed_to.map_or(stand.segment.genesis.db.db.0, |logical| logical.as_u128())
     }
 
     /// The node's capacity estimator this seat's appends feed, if it has one.
@@ -312,7 +330,7 @@ impl Seat {
                 .ok_or(WriteError::Definite(Refusal::Busy))
         }).transpose()?;
         let stand = self.stand();
-        let database = stand.segment.genesis.db.db.0;
+        let database = self.demand_database(&stand);
         let sent = (self.runtime_now)();
         let nonempty = !records.is_empty();
         let outcome = observed(&stand, writer.send(at, records));
@@ -628,6 +646,33 @@ mod tests {
             assert!(matches!(writer.send(Lsn(at.0 + 4), record(), AppendKind::Other), Err(WriteError::Definite(Refusal::Busy))));
             first.await.unwrap();
             second.await.unwrap();
+        });
+    }
+
+    #[test]
+    fn an_attributed_seat_counts_its_appends_for_the_logical_database() {
+        let det = rtdb_effects::deterministic::DeterministicEffects::new(
+            rtdb_effects::deterministic::Seed(0),
+            rtdb_effects::deterministic::FaultPlan::empty(),
+        ).unwrap();
+        let monotonic = Arc::clone(det.effects().monotonic());
+        det.block_on(async move {
+            let (_, _, capability) = hot_writer().await;
+            let physical = capability.segment().genesis.db.db.0;
+            let logical = uuid::Uuid::from_u128(physical ^ 0xA5A5);
+            let capacity = Arc::new(AppendCapacity::new(std::num::NonZeroUsize::new(4).unwrap(), Arc::clone(&monotonic)));
+            let now = {
+                let monotonic = Arc::clone(&monotonic);
+                move || monotonic.now().into_std()
+            };
+            let writer = Seat::new(capability, Vec::new(), now)
+                .with_append_capacity(Some(Arc::clone(&capacity))).attributed_to(Some(logical));
+            let at = writer.segment().genesis.base;
+            writer.send(at, record(), AppendKind::Submits).unwrap().await.unwrap();
+            let demand = capacity.demand();
+            assert_eq!(demand.total, 1);
+            assert_eq!(demand.heaviest, [(logical.as_u128(), 1)], "the append is demand on the logical database");
+            assert!(demand.heaviest.iter().all(|(database, _)| *database != physical), "never on the shard's own database");
         });
     }
 

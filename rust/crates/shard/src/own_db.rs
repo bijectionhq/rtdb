@@ -127,7 +127,9 @@ impl LogShardDatabases {
         // The shard's appends feed the node's one capacity estimator, as home's seat does (the pool's pipeline depth).
         let append_capacity = log.append_capacity().cloned();
         let seat = SeatedLog {
-            writer: Arc::new(Seat::new(writer, tail, move || now()).with_append_capacity(append_capacity)),
+            writer: Arc::new(Seat::new(writer, tail, move || now()).with_append_capacity(append_capacity)
+                // The shard's physical appends are demand on the logical database placement ranks (SHARD-v2 R46).
+                .attributed_to(Some(self.home.database()))),
             log, epoch: WriterEpoch(version.0), witnessed: self.witnessed(),
         };
         let (db_log, log) = self.segment_home_log(database, seat, head)?;
