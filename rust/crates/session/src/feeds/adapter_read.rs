@@ -136,7 +136,8 @@ pub(crate) async fn read_typed_at(
     let mut opened: BTreeSet<TableRef> = names.iter().filter(|name| visible_table(name)).map(TableName::table_ref).collect();
     opened.extend(queries.iter()
         .filter(|query| visible_table(&query.predicate.table)
-            && (!query.predicate.families.is_empty() || (is_section_query(query) && query.predicate.every_place())))
+            && (!query.predicate.families.is_empty() || (query.predicate.every_place()
+                && (is_section_query(query) || matches!(query.shape, Shape::Rows { .. } | Shape::Count | Shape::Aggregate { .. })))))
         .map(|query| Index::Places.of(&query.predicate.table)));
     opened.insert(registry.clone());
     let captured = OrderedRanges::open(head, storage, cut, &opened).await?;
@@ -177,10 +178,7 @@ pub(crate) async fn read_typed_at(
         if access != RowAccess::All { return None; }
         let plan = match &query.shape {
             Shape::Rows { order, after, .. } => OrderedQuery::Rows(index::ordered_page(def, &query.predicate, order, after.as_ref())?),
-            Shape::Count | Shape::Aggregate { .. } => {
-                let (name, columns) = index::aggregate_index(def, query)?;
-                OrderedQuery::Aggregate { name, columns }
-            }
+            Shape::Count | Shape::Aggregate { .. } => OrderedQuery::Aggregate(index::aggregate_index(def, query)?),
             _ => return None,
         };
         Some((number, plan))
@@ -235,7 +233,13 @@ pub(crate) async fn read_typed_at(
             continue;
         }
         let families: BTreeSet<Vec<u8>> = selected.iter().flat_map(|(_, query)| query.predicate.families.iter().cloned()).collect();
-        let all_section_places = selected.iter().any(|(_, query)| is_section_query(query) && query.predicate.every_place());
+        let all_section_places = selected.iter().any(|(number, query)| {
+            query.predicate.every_place() && (is_section_query(query) || match ordered_queries.get(number) {
+                Some(OrderedQuery::Rows(_)) => true,
+                Some(OrderedQuery::Aggregate(plan)) => plan.window.is_restricted(),
+                None => false,
+            })
+        });
         let mut pages = 0u64;
         let mut versions = 0u64;
         let mut members = BTreeSet::new();
@@ -253,17 +257,17 @@ pub(crate) async fn read_typed_at(
         }
         for &(number, query) in &selected {
             if let Some(plan) = ordered_queries.get(&number) {
+                let places = section_places(&query.predicate, &members);
                 let result = match plan {
                     OrderedQuery::Rows(plan) => {
-                        let (answer, cost) = ordered_answer(&captured, cut, defined, query, plan, &derivation, &mut admission).await?;
+                        let (answer, cost) = ordered_answer(&captured, cut, defined, query, plan, &places, &derivation, &mut admission).await?;
                         pages = pages.saturating_add(cost.ordered_pages);
                         versions = versions.saturating_add(cost.ordered_versions);
                         (answer, None)
                     }
-                    OrderedQuery::Aggregate { name, columns } => {
-                        let places = section_places(&query.predicate, &members);
+                    OrderedQuery::Aggregate(plan) => {
                         let (answer, footprint) =
-                            aggregate_answer(&captured, defined, query, name, columns, &places, &derivation, &mut admission).await?;
+                            aggregate_answer(&captured, defined, query, plan, &places, &derivation, &mut admission).await?;
                         (answer, Some(footprint))
                     }
                 };
@@ -421,11 +425,11 @@ fn invalid_predicate(message: impl Into<String>) -> Anomaly {
 
 enum OrderedQuery<'a> {
     Rows(index::OrderedPage),
-    Aggregate { name: &'a str, columns: &'a [String] },
+    Aggregate(index::AggregateIndex<'a>),
 }
 
 async fn aggregate_answer(
-    captured: &OrderedRanges<'_>, defined: &Defined, query: &Query, name: &str, columns: &[String], places: &BTreeSet<Vec<u8>>,
+    captured: &OrderedRanges<'_>, defined: &Defined, query: &Query, plan: &index::AggregateIndex<'_>, places: &BTreeSet<Vec<u8>>,
     derivation: &TypedDerivation, budget: &mut ReadBudget,
 ) -> Result<(Answer<AdapterRow>, ReadFootprint)> {
     let mut groups = match &query.shape {
@@ -433,16 +437,23 @@ async fn aggregate_answer(
         Shape::Count => None,
         _ => unreachable!(),
     };
-    let mut ranges = if query.predicate.every_place() { vec![index::whole_range()] }
-        else { places.iter().map(|place| index::place_entries(place)).collect::<Vec<_>>() };
+    let mut ranges = Vec::new();
+    if query.predicate.every_place() && !plan.window.is_restricted() {
+        ranges.push(index::whole_range());
+    } else {
+        for range in places.iter().flat_map(|place| plan.window.ranges(place)) {
+            budget.charge((range.0.capacity() + range.1.capacity() + std::mem::size_of::<KeyRange>()) as u64)?;
+            ranges.push(range);
+        }
+    }
     ranges.sort_unstable();
     let table = defined.def.table.table_ref();
-    let key = section_key(&defined.def, name, captured.generation(&table)).ok_or_else(|| invalid_predicate("No ordered aggregate projection"))?;
+    let key = section_key(&defined.def, plan.name, captured.generation(&table)).ok_or_else(|| invalid_predicate("No ordered aggregate projection"))?;
     let mut count = 0u64;
     if let Some((first, last)) = ranges.first().zip(ranges.last()) {
         let sections = captured.index_sections(&key, &(first.0.clone(), last.1.clone()), derivation, budget).await?;
         let read = sections.read();
-        if groups.is_none() && query.predicate.filter.is_none() {
+        if plan.summarize_count {
             count = ranges.iter().try_fold(0u64, |total, range| {
                 u64::try_from(read.summary(range, 0).rows).ok().and_then(|rows| total.checked_add(rows))
                     .ok_or_else(|| Anomaly::from_code(crate::errors::ORDERED_SUMMARY, "The ordered sections have an invalid row count"))
@@ -452,7 +463,7 @@ async fn aggregate_answer(
                 if examined >= ORDERED_PAGE_CANDIDATES {
                     return Err(Anomaly::from_code(crate::errors::ORDERED_PAGE_WORK, "The ordered aggregate exceeds its candidate limit"));
                 }
-                let row = rtdb_tx::typed::derive::ordered_row(&entry.key, columns)?;
+                let row = rtdb_tx::typed::derive::ordered_row(&entry.key, plan.columns)?;
                 if query.predicate.matches(&row) {
                     count += 1;
                     if let Some(groups) = &mut groups { groups.push(&row); }
@@ -476,22 +487,23 @@ fn range_footprint(predicate: &rtdb_tx::typed::filter::Predicate, key: SectionKe
 struct OrderedEntry<'a> {
     key: &'a [u8],
     suffix: &'a [u8],
+    place: &'a [u8],
     range: usize,
     reverse: bool,
 }
 
 impl<'a> OrderedEntry<'a> {
-    fn new(key: &'a [u8], range: usize, plan: &index::OrderedPage) -> Self {
-        Self { key, suffix: &key[plan.ranges[range].1..], range, reverse: plan.reverse }
+    fn new(key: &'a [u8], range: usize, bound: &index::OrderedRun<'a>, reverse: bool) -> Self {
+        Self { key, suffix: &key[bound.suffix_start..], place: bound.place, range, reverse }
     }
 }
 
 impl Ord for OrderedEntry<'_> {
     fn cmp(&self, other: &Self) -> Ordering {
         self.reverse.cmp(&other.reverse).then_with(|| {
-            let order = (self.suffix, self.range, self.key).cmp(&(other.suffix, other.range, other.key));
+            let order = self.suffix.cmp(other.suffix);
             if self.reverse { order } else { order.reverse() }
-        })
+        }).then_with(|| (other.place, other.range, other.key).cmp(&(self.place, self.range, self.key)))
     }
 }
 
@@ -503,29 +515,34 @@ const ORDERED_PAGE_CANDIDATES: usize = 1 << 16;
 
 async fn ordered_answer(
     captured: &OrderedRanges<'_>, cut: Cut, defined: &Defined, query: &Query, plan: &index::OrderedPage,
-    derivation: &TypedDerivation, budget: &mut ReadBudget,
+    places: &BTreeSet<Vec<u8>>, derivation: &TypedDerivation, budget: &mut ReadBudget,
 ) -> Result<(Answer<AdapterRow>, AdapterWork)> {
     let Shape::Rows { project, order, limit, .. } = &query.shape else { unreachable!() };
     let mut work = AdapterWork { ordered_pages: 0, ordered_versions: 0 };
     let mut rows = Vec::new();
-    let Some(lo) = plan.ranges.iter().map(|(range, _)| &range.0).min() else {
+    let mut bounds = Vec::new();
+    for bound in places.iter().flat_map(|place| plan.ranges(place)) {
+        budget.charge((bound.range.0.capacity() + bound.range.1.capacity() + std::mem::size_of::<index::OrderedRun<'_>>()) as u64)?;
+        bounds.push(bound);
+    }
+    let Some(lo) = bounds.iter().map(|bound| &bound.range.0).min() else {
         return Ok((Answer::Rows { rows, resume: None }, work));
     };
-    let hi = plan.ranges.iter().map(|(range, _)| &range.1).max().expect("a range has both bounds");
+    let hi = bounds.iter().map(|bound| &bound.range.1).max().expect("a range has both bounds");
     let table = defined.def.table.table_ref();
     let section = section_key(&defined.def, &plan.index, captured.generation(&table)).ok_or_else(|| invalid_predicate("No ordered projection"))?;
     let held = captured.index_sections(&section, &(lo.clone(), hi.clone()), derivation, budget).await?;
     let read = held.read();
     let direction = if plan.reverse { ScanDirection::Reverse } else { ScanDirection::Forward };
-    let mut runs: Vec<_> = plan.ranges.iter().map(|(range, _)| read.entries(range, direction)).collect();
+    let mut runs: Vec<_> = bounds.iter().map(|bound| read.entries(&bound.range, direction)).collect();
     let mut heap = BinaryHeap::new();
     for (range, run) in runs.iter_mut().enumerate() {
-        if let Some(next) = run.next() { heap.push(OrderedEntry::new(&next.key, range, plan)); }
+        if let Some(next) = run.next() { heap.push(OrderedEntry::new(&next.key, range, &bounds[range], plan.reverse)); }
     }
     let mut candidates = std::iter::from_fn(|| {
         let current = heap.pop()?;
         if let Some(next) = runs[current.range].next() {
-            heap.push(OrderedEntry::new(&next.key, current.range, plan));
+            heap.push(OrderedEntry::new(&next.key, current.range, &bounds[current.range], plan.reverse));
         }
         Some(current.key)
     });
@@ -550,7 +567,7 @@ async fn ordered_answer(
                     if rows.len() == limit {
                         return Ok((Answer::Rows { rows, resume: last }, work));
                     }
-                    last = Some(Keyset::of(order, &row));
+                    last = Some(Keyset::of_placed(order, &row, query.predicate.spans_places()));
                     rows.push((project.apply(row), origin));
                 }
             }

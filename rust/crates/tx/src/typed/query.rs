@@ -24,7 +24,7 @@ pub use vector::{VectorCandidate, VectorCandidates, VectorRanking, VectorStatist
 use ranked::Direction;
 
 use super::{
-    filter::{Filter, Keyset, KeysetSide, OrderKey, Predicate, check_order},
+    filter::{Keyset, OrderKey, Predicate, check_order},
     model::{ColumnType, F32, F64, IndexKind, MAX_ANSWER_ROWS, Row, TableDef, Value},
 };
 
@@ -128,7 +128,11 @@ impl Query {
                 project(projection)?;
                 check_order(order, def)?;
                 match after {
-                    Some(after) if after.0.len() != order.len() + 1 => Err("A keyset cursor holds one value per order key, then the id".to_owned()),
+                    Some(after) if after.0.len() == order.len() + 1 => Ok(()),
+                    Some(after) if after.0.len() == order.len() + 2 && after.place(order).is_some_and(|place| {
+                        (1..=super::model::MAX_KEY_BYTES).contains(&place.len()) && self.predicate.admits_place(place)
+                    }) => Ok(()),
+                    Some(_) => Err("A row cursor holds the order values, the id and optionally one selected place".to_owned()),
                     _ => Ok(()),
                 }
             }
@@ -273,13 +277,17 @@ impl Query {
         let mut selected: Vec<_> = visible.filter(|(row, _)| self.predicate.matches(row)).collect();
         match &self.shape {
             Shape::Rows { project, order, limit, after } => {
+                let include_place = self.predicate.spans_places();
+                let key = |row| Keyset::of_placed(order, row, include_place);
                 if let Some(after) = after {
-                    let bound = Filter::Keyset { order: order.clone(), key: after.clone(), side: KeysetSide::After };
-                    selected.retain(|(row, _)| bound.matches(row));
+                    selected.retain(|(row, _)| {
+                        let at = Keyset::of_placed(order, row, after.place(order).is_some());
+                        Keyset::compare(order, &at, after).is_gt()
+                    });
                 }
-                selected.sort_by(|(left, _), (right, _)| Keyset::compare(order, &Keyset::of(order, left), &Keyset::of(order, right)));
+                selected.sort_by(|(left, _), (right, _)| Keyset::compare(order, &key(left), &key(right)));
                 let limit = effective_limit(*limit);
-                let resume = (selected.len() > limit).then(|| Keyset::of(order, selected[limit - 1].0));
+                let resume = (selected.len() > limit).then(|| key(selected[limit - 1].0));
                 let rows = selected.into_iter().take(limit).map(|(row, extra)| (project.apply(row.clone()), extra.clone())).collect();
                 Answer::Rows { rows, resume }
             }
@@ -371,7 +379,7 @@ impl MeasureFold {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::typed::{filter::{Column, ValidSelect}, model::{ColumnDef, IndexDef, TableName, ValidTime}};
+    use crate::typed::{filter::{Column, Filter, ValidSelect}, model::{ColumnDef, IndexDef, TableName, ValidTime}};
     use rtdb_value::{coord::Cut, timestamp::Timestamp};
 
     fn def() -> TableDef {

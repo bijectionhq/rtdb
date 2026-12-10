@@ -81,13 +81,26 @@ pub struct OrderKey {
     pub descending: bool,
 }
 
-/// A keyset position: the order keys' values of one row, then its `_id`.
+/// A keyset position: the order keys' values of one row, then its `_id` and, for a placed row page, its place.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct Keyset(pub Vec<Value>);
 
 impl Keyset {
     pub fn of(order: &[OrderKey], row: &Row) -> Self {
         Self::from_columns(order, &|column| column.value(row))
+    }
+
+    pub fn of_placed(order: &[OrderKey], row: &Row, include_place: bool) -> Self {
+        let mut key = Self::of(order, row);
+        if include_place { key.0.push(Value::Binary(row.place.clone())); }
+        key
+    }
+
+    pub fn place(&self, order: &[OrderKey]) -> Option<&[u8]> {
+        match self.0.get(order.len() + 1) {
+            Some(Value::Binary(place)) => Some(place),
+            _ => None,
+        }
     }
 
     fn from_columns(order: &[OrderKey], value: &impl Fn(&Column) -> Value) -> Self {
@@ -300,6 +313,8 @@ impl Predicate {
 
     /// Whether the predicate names neither a place nor a family, and so selects every place of its table.
     pub fn every_place(&self) -> bool { self.places.is_empty() && self.families.is_empty() }
+
+    pub fn spans_places(&self) -> bool { self.places.len() != 1 || !self.families.is_empty() }
 
     /// Whether `place` is one of the predicate's places or a member of one of its families, or the predicate selects
     /// every place.

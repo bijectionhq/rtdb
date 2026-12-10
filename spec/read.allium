@@ -100,12 +100,16 @@ entity TypedRead {
     -- The page intersects each range with the exclusive keyset bound, merges the suffixes, and point-reads only candidates it needs through the limit and one lookahead.
     -- The section page counts logical candidate entries and refuses once it exceeds its candidate limit.
     -- For unrestricted tables without valid time or expiry, a covered count or grouped aggregate reads only its ordered index sections.
-    -- An unfiltered count adds section summaries at the cut.
+    -- A count adds section summaries at the cut when its predicate is fully described by the selected equality or membership prefixes.
+    -- Covered aggregates restrict the section scan to the selected prefixes and comparison bounds before evaluating residual predicates.
     -- A covered predicate and aggregate evaluate on the values carried by the sorted keys.
     -- Integer group sums use exact intermediate arithmetic and return null if the final value cannot be represented.
     -- The entries are read through the one read path (index ReadAtCut): the head sections and the section beside
     -- every file visible at the cut, netted, with every erased version masked.
     -- A missing or damaged file section is derived again.
+    -- Ordered pages with compatible order merge the selected places' section runs by order suffix.
+    -- Equal order values and ids across places are resolved in ascending place order, including for descending order keys.
+    -- A multi-place response appends that place to the row cursor's existing values.
     -- Typed reads, including sealed reads, fund row histories and section views from the configured shared memory budget.
     -- Retained read results hold their reservation through response projection.
     -- A typed text query reads its selected places' document and term sections under one captured cut, then seeks the rows its postings name.

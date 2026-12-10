@@ -1796,6 +1796,60 @@ async fn ordered_section_pages_seek_past_tied_keys_in_each_direction() {
 }
 
 #[tokio::test]
+async fn ordered_section_pages_break_equal_cross_place_ids_by_place_in_both_directions() {
+    use rtdb_session::feeds::AdapterReadEvidence::None as NoEvidence;
+    use rtdb_tx::{
+        adapter_request::Mutation,
+        typed::{filter::{Column, OrderKey}, model::{IndexDef, IndexKind}, query::{Projection, Shape}},
+    };
+    use rtdb_value::labels::ReaderScope;
+
+    let clock = Arc::new(AtomicI64::new(100));
+    let cell = PlacedCell::new({
+        let clock = Arc::clone(&clock);
+        Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
+    });
+    let id = Uuid::from_u128(1);
+    cell.create(id).await;
+    let mut writer = cell.writer(id, 1).await;
+    let epoch = writer.adapter_writer().await.unwrap().epoch;
+    let Mutation::Define(mut definition) = notes_definition() else { unreachable!() };
+    definition.indexes.push(IndexDef { name: "by_text".into(), kind: IndexKind::Ordered { columns: vec!["text".into()] } });
+    submit_typed!(&writer, epoch, 0, vec![Mutation::Define(definition)]);
+    clock.fetch_add(10, Ordering::SeqCst);
+    let put = |id, place: &[u8]| {
+        let mut mutation = note_write(id, Some("same"));
+        let Mutation::Put { row, .. } = &mut mutation else { unreachable!() };
+        row.place = place.to_vec();
+        mutation
+    };
+    submit_typed!(&writer, epoch, 1, vec![put(b"a", b"right")]);
+    clock.fetch_add(61_000_000, Ordering::SeqCst);
+    assert!(writer.flush().await.unwrap().is_some());
+    submit_typed!(&writer, epoch, 2, vec![put(b"a", b"left"), put(b"b", b"left")]);
+    let driver = Attachment::new(DatabaseHandle::open(writer), Arc::clone(&cell.memory));
+    let cancel = CancellationToken::new();
+    for (descending, expected) in [
+        (false, [(b'a', b"left".as_slice()), (b'a', b"right".as_slice()), (b'b', b"left".as_slice())]),
+        (true, [(b'b', b"left".as_slice()), (b'a', b"left".as_slice()), (b'a', b"right".as_slice())]),
+    ] {
+        let order = [Column::Field("text".into()), Column::Id].into_iter().map(|column| OrderKey { column, descending }).collect();
+        let mut query = notes_query(Shape::Rows { project: Projection::All, order, limit: 1, after: None });
+        query.predicate.places = [b"left".to_vec(), b"right".to_vec()].into();
+        for (expected_id, expected_place) in expected {
+            let (read, _) = driver.adapter_read(vec![query.clone()], None, NoEvidence, &ReaderScope::Unrestricted, &cancel).await.unwrap();
+            let (rows, resume) = answered_rows(&read);
+            assert_eq!(rows.len(), 1);
+            assert_eq!(rows[0].0.id.as_slice(), &[expected_id]);
+            assert_eq!(rows[0].0.place.as_slice(), expected_place);
+            let Shape::Rows { after, .. } = &mut query.shape else { unreachable!() };
+            *after = resume;
+        }
+        assert!(matches!(query.shape, Shape::Rows { after: None, .. }));
+    }
+}
+
+#[tokio::test]
 async fn covered_aggregates_read_counts_and_groups_from_sections_without_row_bodies() {
     use rtdb_session::feeds::AdapterReadEvidence::None as NoEvidence;
     use rtdb_tx::{
@@ -1818,14 +1872,19 @@ async fn covered_aggregates_read_counts_and_groups_from_sections_without_row_bod
     grouped.predicate.filter = Some(Filter::Compare {
         column: Column::Field("text".into()), op: Compare::Lt, value: Value::Utf8("z".into()),
     });
+    let mut filtered_count = notes_query(Shape::Count);
+    filtered_count.predicate.filter = Some(Filter::In {
+        column: Column::Field("text".into()), values: vec![Value::Utf8("x".into()), Value::Utf8("y".into())],
+    });
     let (page, _) = driver.adapter_read(
-        vec![notes_query(Shape::Count), grouped], None, NoEvidence, &ReaderScope::Unrestricted, &CancellationToken::new(),
+        vec![notes_query(Shape::Count), grouped, filtered_count], None, NoEvidence, &ReaderScope::Unrestricted, &CancellationToken::new(),
     ).await.unwrap();
     assert_eq!(page.answers[0].answer, Answer::Count(3));
     assert_eq!(page.answers[1].answer, Answer::Groups(vec![Group {
         key: vec![Value::Utf8("y".into())],
         measures: vec![Value::Int64(2), Value::Utf8("y".into()), Value::Utf8("y".into())],
     }]));
+    assert_eq!(page.answers[2].answer, Answer::Count(2));
     assert_eq!(page.work[&notes().table_ref()].ordered_versions, 0);
 }
 
