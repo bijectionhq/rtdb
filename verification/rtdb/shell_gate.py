@@ -7353,6 +7353,34 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("sql-stage-shares", law, original, mutants)
 
+    def test_a_placed_sql_scan_reads_every_owner_under_one_pinned_capture(self):
+        shell = "sql-pinned-capture"
+        v = "SHARD-v2 ix-cut"
+        for law, original, mutants in (
+            (f"every partition of a read across shards holds its owner's pin at the one cut, or is marked missing ({v})",
+             "let pin = pins.map_or(PartitionPin::Missing(shard), |pins| pins.of(shard));",
+             ("let pin = PartitionPin::Whole;", "let pin = pins.map_or(PartitionPin::Whole, |pins| pins.of(shard));")),
+            (f"a capture of a read across shards carries the pins it was admitted with ({v})",
+             "reads, storage, self.pins.as_ref())", ("reads, storage, None)",)),
+            (f"only a home table may be read from a partition with no pin ({v})",
+             "PartitionPin::Missing(_) if self.read.snapshot().placement(table).is_home() => Ok(()),",
+             ("PartitionPin::Missing(_) => Ok(()),", "PartitionPin::Missing(_) if true => Ok(()),")),
+            (f"a placed table's partition with no pin refuses ({v})",
+             "PartitionPin::Missing(shard) => Err(Anomaly::from_code(crate::errors::PIN_MISSING,",
+             ("PartitionPin::Missing(shard) => Ok(()).map_err(|_: Anomaly| Anomaly::from_code(crate::errors::PIN_MISSING,",)),
+            (f"an owner's pin must be held, or the read refuses ({v})",
+             "owner.held.require_held()", ("Ok(())",)),
+            (f"an owner part never reads above the cut its pin holds ({v})",
+             "if self.read.cut().basis.position() > owner.cut.basis.position() {", ("if false {",)),
+            (f"a side-index scan of a partition requires the partition's owner pin before it reads sections ({v})",
+             "partition.require_pinned(&scan.table.name.table)?;", ("", "partition.require_pinned(&scan.table.name.table).ok();")),
+            (f"an owner's pin is held only while the cut's lease and the part's both are ({v})",
+             "self.cut.require_held()?;", ("",)),
+            (f"a read across shards pins every owner it touches at the version it answers at ({v})",
+             "cuts.pinned = reads.pin_cut(shards,", ("cuts.pinned = None; drop(reads.pin_cut(shards,",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_a_row_iid_and_a_sql_place_key_share_one_locality_derivation(self):
         shell = "placed-row-keys"
         for law, original, mutants in (

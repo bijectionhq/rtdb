@@ -24,7 +24,7 @@
         "rust/crates/database/src/sharded_read.rs"
       ],
       "require": {
-        "an exact, as-of or head read across shards is refused CutRetired below the floor in force before it opens its cuts (SHARD-v2 R1)": "reads\\.require_not_retired\\(rtdb_value::coord::Version\\(version\\)\\)\\?;\\s+cuts_at\\(heads,\\s+storage,\\s+version,\\s+version,\\s+selector\\)",
+        "an exact, as-of or head read across shards is refused CutRetired below the floor in force before it opens its cuts (SHARD-v2 R1)": "reads\\.require_not_retired\\(rtdb_value::coord::Version\\(version\\)\\)\\?;\\s+let\\s+mut\\s+cuts\\s+=\\s+cuts_at\\(heads,\\s+storage,\\s+version,\\s+version,\\s+selector\\)",
         "a follower's read across shards is refused CutRetired below the floor in force now, taken from the one replica-read admission and not from what the follower folded (SHARD-v2 R1)": "admission\\.require_cut\\(version\\)\\?;\\s+for\\s+\\(_,\\s+head\\)\\s+in\\s+&heads\\s+\\{\\s+admission\\.require_resolved_at\\(head\\.shard_placement\\(\\)\\)\\?;\\s+\\}\\s+cuts_at\\(heads,\\s+storage,\\s+version,\\s+complete,\\s+selector\\)"
       }
     }

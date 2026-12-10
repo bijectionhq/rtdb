@@ -19,7 +19,7 @@
         "rust/crates/fold-persisted/src/read/capture.rs"
       ],
       "require": {
-        "a sharded capture reads each shard as one partition per share, each a clone of the shard's read": "\\.flat_map\\(\\|\\(shard,\\s*read\\)\\|\\s*\\{\\s*PartitionShare::shares_of\\(shard,\\s*placement\\)\\s*\\.into_iter\\(\\)\\s*\\.map\\(move\\s+\\|share\\|\\s*Partition::new\\(read\\.clone\\(\\),\\s*share\\)\\)\\s*\\}\\)",
+        "a sharded capture reads each shard as one partition per share, each a clone of the shard's read": "\\.flat_map\\(\\|\\(shard,\\s*read\\)\\|\\s*\\{\\s*let\\s+pin\\s*=[^;]*;\\s*PartitionShare::shares_of\\(shard,\\s*placement\\)\\s*\\.into_iter\\(\\)\\s*\\.map\\(move\\s+\\|share\\|\\s*Partition::new\\(read\\.clone\\(\\),\\s*share\\)\\.pinned\\(pin\\.clone\\(\\)\\)\\)\\s*\\}\\)",
         "an unloaded read across shards reads each part through the masking read": "\\.map\\(\\|\\(shard,\\s*part\\)\\|\\s*Ok\\(\\(\\*shard,\\s*statement_cap\\(super::read\\(part\\.head\\(\\),\\s*None,\\s*part\\.cut\\(\\)\\)\\?,\\s*part\\)\\?\\)\\)\\)",
         "an opened read across shards opens each part through the masking open": "reads\\.push\\(\\(\\*shard,\\s*statement_cap\\(super::open\\(part\\.head\\(\\),\\s*part\\.cut\\(\\),\\s*&held\\)\\.await\\?,\\s*part\\)\\?\\)\\);",
         "a shared capture caps each partition at the read's cap and its own head": "Some\\(cap_time\\)\\s+if\\s+shared\\s*=>\\s*part\\.snapshot\\(\\)\\.tx_basis\\(\\)\\.map\\(\\|head\\|\\s*cap_time\\.min\\(head\\.system_time\\)\\),"

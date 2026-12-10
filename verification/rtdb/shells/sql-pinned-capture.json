@@ -1,0 +1,34 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/read/capture.rs"
+      ],
+      "require": {
+        "every partition of a read across shards holds its owner's pin at the one cut, or is marked missing (SHARD-v2 ix-cut)": "let\\s+pin\\s+=\\s+pins\\.map_or\\(PartitionPin::Missing\\(shard\\),\\s+\\|pins\\|\\s+pins\\.of\\(shard\\)\\);",
+        "a capture of a read across shards carries the pins it was admitted with (SHARD-v2 ix-cut)": "DatabaseCapture::from_sharded\\(self\\.cut,\\s+basis,\\s+None,\\s+&self\\.placement,\\s+reads,\\s+storage,\\s+self\\.pins\\.as_ref\\(\\)\\)",
+        "only a home table may be read from a partition with no pin (SHARD-v2 ix-cut)": "PartitionPin::Missing\\(_\\)\\s+if\\s+self\\.read\\.snapshot\\(\\)\\.placement\\(table\\)\\.is_home\\(\\)\\s+=>\\s+Ok\\(\\(\\)\\),",
+        "a placed table's partition with no pin refuses (SHARD-v2 ix-cut)": "PartitionPin::Missing\\(shard\\)\\s+=>\\s+Err\\(Anomaly::from_code\\(crate::errors::PIN_MISSING,",
+        "an owner's pin must be held, or the read refuses (SHARD-v2 ix-cut)": "owner\\.held\\.require_held\\(\\)",
+        "an owner part never reads above the cut its pin holds (SHARD-v2 ix-cut)": "if\\s+self\\.read\\.cut\\(\\)\\.basis\\.position\\(\\)\\s+>\\s+owner\\.cut\\.basis\\.position\\(\\)\\s+\\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/query/src/scan/open.rs"
+      ],
+      "require": {
+        "a side-index scan of a partition requires the partition's owner pin before it reads sections (SHARD-v2 ix-cut)": "partition\\.require_pinned\\(&scan\\.table\\.name\\.table\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/sharded_read.rs"
+      ],
+      "require": {
+        "an owner's pin is held only while the cut's lease and the part's both are (SHARD-v2 ix-cut)": "self\\.cut\\.require_held\\(\\)\\?;",
+        "a read across shards pins every owner it touches at the version it answers at (SHARD-v2 ix-cut)": "cuts\\.pinned\\s+=\\s+reads\\.pin_cut\\(shards,\\s+rtdb_value::coord::Version\\(cuts\\.cut\\.basis\\.position\\(\\)\\)\\)\\.await\\.ok\\(\\)\\.map\\(std::sync::Arc::new\\);"
+      }
+    }
+  ]
+}

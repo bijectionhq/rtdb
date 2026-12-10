@@ -1447,6 +1447,7 @@
    "rtdb.shard/moved",
    "rtdb.shard/no-part",
    "rtdb.shard/part-cut",
+   "rtdb.shard/pin-missing",
    "rtdb.shard/placement-invalid",
    "rtdb.shard/placement-trimmed",
    "rtdb.shard/read-empty",

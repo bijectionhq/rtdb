@@ -266,7 +266,7 @@ impl DatabaseRead {
             Some(parts) => {
                 let ShardParts { cut, placement, reads } = Arc::unwrap_or_clone(parts);
                 let basis = temporal_basis_for_read(&self.0)?;
-                DatabaseCapture::from_sharded(cut, basis, None, &placement, reads, files)
+                DatabaseCapture::from_sharded(cut, basis, None, &placement, reads, files, None)
             }
         }
     }

@@ -74,6 +74,7 @@ pub const MOMENT_REGRESSED: Code = Code::new("rtdb.census/moment-regressed", Kin
 pub const NO_PART: Code = Code::new("rtdb.shard/no-part", Kind::Fault(FaultKind::Internal));
 pub const OVERLAY_ORDER: Code = Code::new("rtdb.index/overlay-order", Kind::Incorrect(IncorrectKind::Invalid));
 pub const PAGE_DIRECTORY: Code = Code::new("rtdb.query/page-directory", Kind::Incorrect(IncorrectKind::Invalid));
+pub const PIN_MISSING: Code = Code::new("rtdb.shard/pin-missing", Kind::Busy(BusyKind::Busy));
 pub const PAGE_ENCODE: Code = Code::new("rtdb.catalog/page-encode", Kind::Fault(FaultKind::Internal));
 pub const PAGE_KEY: Code = Code::new("rtdb.catalog/page-key", Kind::Fault(FaultKind::Internal));
 pub const PAGE_METADATA: Code = Code::new("rtdb.query/page-metadata", Kind::Incorrect(IncorrectKind::Invalid));

@@ -14,7 +14,7 @@
 use rtdb_unit_store::unit_store::UnitStore;
 pub mod capture;
 pub mod partition_share;
-pub use capture::{AdmittedCut, AdmittedRead, AdmittedShards, DatabaseCapture, NonEmpty, Partition, basis_for_window, temporal_basis_for, temporal_basis_for_read};
+pub use capture::{AdmittedCut, AdmittedRead, AdmittedShards, CapturePins, DatabaseCapture, HeldOwner, NonEmpty, OwnerPin, Partition, PartitionPin, basis_for_window, temporal_basis_for, temporal_basis_for_read};
 
 use std::{ops::Deref, sync::Arc};
 

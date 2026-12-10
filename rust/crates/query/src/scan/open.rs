@@ -122,6 +122,9 @@ impl ScanCursor {
                     .and_then(|definition| definition.side_indexes.get(&claim.declaration_name))
                     .filter(|decl| decl.kind == claim.kind && decl.generation == claim.declaration_generation)
                     .ok_or_else(|| rtdb_fold_persisted::index::section_missing(&scan.table.name.table))?;
+                // SHARD-v2 ix-cut: a placed table's SQL sections are read from every owner under the pin the read was
+                // admitted with, and an owner with no evidence, or whose pin expired, refuses.
+                partition.require_pinned(&scan.table.name.table)?;
                 let read_context = PartitionReadContext {
                     partition,
                     storage,

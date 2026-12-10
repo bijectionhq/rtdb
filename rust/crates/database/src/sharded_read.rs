@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_value::{error::{Anomaly, Kind, RouteRefusal, Result}, id::TableRef, coord::Cut as Basis};
-use rtdb_fold_persisted::read::{AdmittedRead, AdmittedShards, NonEmpty};
+use rtdb_fold_persisted::read::{AdmittedRead, AdmittedShards, CapturePins, HeldOwner, NonEmpty};
 use super::read_selector::{ReadPoint, ReadSelector};
 use rtdb_value::coord::TimedCut as Cut;
 
@@ -56,6 +56,25 @@ pub struct ShardCuts {
     pub cut: Cut,
     /// In shard order, home's first where the read touches home.
     pub parts: Vec<ShardCut>,
+    /// The pinned cut over the parts' owners at the read's version, which every owner's partition of a placed SQL scan
+    /// holds its retention through (SHARD-v2 ix-cut): `None` where it could not be opened and for a follower's read, whose
+    /// scans of a placed table then refuse `rtdb.shard/pin-missing`.
+    pub pinned: Option<std::sync::Arc<PinnedCut>>,
+}
+
+/// One owner's part of the pinned cut a read holds, as the capture sees it: held while the cut's lease and the part's are.
+#[derive(Debug)]
+struct HeldPart {
+    cut: std::sync::Arc<PinnedCut>,
+    shard: ShardId,
+}
+
+impl HeldOwner for HeldPart {
+    fn require_held(&self) -> Result<()> {
+        self.cut.require_held()?;
+        self.cut.part(self.shard).ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::PIN_MISSING,
+            "The pinned cut holds no part of an owner the read reads"))?.require_held()
+    }
 }
 
 impl ShardCuts {
@@ -85,7 +104,13 @@ impl ShardCuts {
             .collect::<Result<Vec<_>>>()?;
         let parts = NonEmpty::try_from_vec(parts)
             .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::NO_PART, "A read across shards holds no part"))?;
-        Ok(AdmittedRead::Shards(AdmittedShards::new(self.cut, placement, parts)))
+        let shards = AdmittedShards::new(self.cut, placement, parts);
+        Ok(AdmittedRead::Shards(match &self.pinned {
+            Some(pinned) => shards.with_pins(CapturePins::new(self.cut, self.parts.iter().map(|part| {
+                (part.shard, std::sync::Arc::new(HeldPart { cut: std::sync::Arc::clone(pinned), shard: part.shard }) as std::sync::Arc<dyn HeldOwner>)
+            }).collect())),
+            None => shards,
+        }))
     }
 }
 
@@ -121,7 +146,11 @@ pub async fn select(reads: &ShardReads, shards: &BTreeSet<ShardId>, storage: &Da
     };
     // SHARD-v2 R1: every read at a version below the floor in force is refused CutRetired, as a pinned cut is.
     reads.require_not_retired(rtdb_value::coord::Version(version))?;
-    cuts_at(heads, storage, version, version, selector).await
+    let mut cuts = cuts_at(heads, storage, version, version, selector).await?;
+    // Every owner the read touches is pinned at the one cut it was admitted at. A pin that cannot open leaves the read
+    // unpinned, which only a scan of a placed table's SQL sections refuses (`rtdb.shard/pin-missing`).
+    cuts.pinned = reads.pin_cut(shards, rtdb_value::coord::Version(cuts.cut.basis.position())).await.ok().map(std::sync::Arc::new);
+    Ok(cuts)
 }
 
 /// One shard as a follower folded it from home's log and its own database: its head, and the version through which the
@@ -233,5 +262,5 @@ async fn cuts_at(
         }
         latest.unwrap_or(first.system_time)
     };
-    Ok(ShardCuts { cut: Cut { basis: Basis::new(first.basis.database_id(), version), system_time }, parts })
+    Ok(ShardCuts { cut: Cut { basis: Basis::new(first.basis.database_id(), version), system_time }, parts, pinned: None })
 }

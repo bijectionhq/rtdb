@@ -7,7 +7,7 @@
 //!    `NonEmpty<Partition { read, share }>`.
 
 use rtdb_unit_store::unit_store::UnitStore;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use rtdb_fold_core::temporal::basis::Basis as TemporalBasis;
@@ -100,16 +100,93 @@ impl<T> NonEmpty<T> {
 pub struct Partition {
     pub read: Read,
     pub share: PartitionShare,
+    /// The evidence that the history this partition reads is held (SHARD-v2 ix-cut): [`PartitionPin::Whole`] for a read of one
+    /// shard, which needs none.
+    pub pin: PartitionPin,
 }
 
 impl Partition {
     pub fn new(read: Read, share: PartitionShare) -> Self {
-        Self { read, share }
+        Self { read, share, pin: PartitionPin::Whole }
     }
 
     pub fn whole(read: Read) -> Self {
-        Self { read, share: PartitionShare::Whole }
+        Self { read, share: PartitionShare::Whole, pin: PartitionPin::Whole }
     }
+
+    /// This partition reading under `pin`, the evidence its owner holds the cut.
+    pub fn pinned(mut self, pin: PartitionPin) -> Self {
+        self.pin = pin;
+        self
+    }
+
+    /// Refuses unless the partition's owner demonstrably holds the history a scan of `table` reads (SHARD-v2 ix-cut): the
+    /// scan of a placed table's SQL sections reads every owner at the one cut the read was admitted at, so it needs each
+    /// owner's pin, held and not past the cut. A partition of a read of one shard needs none; a partition of a read
+    /// across shards that carries none refuses `rtdb.shard/pin-missing` for a placed table and reads as before for a home
+    /// table; a pin the owner's lease lapsed on refuses as the lease does (`rtdb/cut-retired`).
+    pub fn require_pinned(&self, table: &TableRef) -> Result<()> {
+        match &self.pin {
+            PartitionPin::Whole => Ok(()),
+            PartitionPin::Missing(_) if self.read.snapshot().placement(table).is_home() => Ok(()),
+            PartitionPin::Missing(shard) => Err(Anomaly::from_code(crate::errors::PIN_MISSING,
+                "A placed table's SQL scan reads an owner whose pin at the read's cut is missing")
+                .with_context("shard", shard.0.into())),
+            PartitionPin::Owner(owner) => {
+                if self.read.cut().basis.position() > owner.cut.basis.position() {
+                    return Err(Anomaly::from_code(crate::errors::PIN_MISSING, "An owner's part reads above the cut its pin holds")
+                        .with_context("shard", owner.shard.0.into()));
+                }
+                owner.held.require_held()
+            }
+        }
+    }
+}
+
+/// What shows that one owner still holds the history of the cut a pinned read reads (SHARD-v2 ix-cut): the writer crate's
+/// writer's lease check (`PinnedShard::require_held`), as this crate sees it. It refuses once the lease lapsed.
+pub trait HeldOwner: Send + Sync + std::fmt::Debug {
+    fn require_held(&self) -> Result<()>;
+}
+
+/// One owner's pin of a pinned read: the shard, the global cut it was pinned at, and the proof it is still held.
+#[derive(Clone, Debug)]
+pub struct OwnerPin {
+    pub shard: ShardId,
+    pub cut: Cut,
+    pub held: Arc<dyn HeldOwner>,
+}
+
+/// How a partition's owner is pinned.
+#[derive(Clone, Debug)]
+pub enum PartitionPin {
+    /// A read of one shard: nothing to hold beyond the read itself.
+    Whole,
+    /// The owner is pinned at the read's one global cut.
+    Owner(OwnerPin),
+    /// A read across shards that holds no pin of this owner: a follower's, or one admitted unpinned.
+    Missing(ShardId),
+}
+
+/// The owner pins of a read across shards, at the one global cut (version and time) it was admitted at.
+#[derive(Clone, Debug)]
+pub struct CapturePins {
+    cut: Cut,
+    owners: BTreeMap<ShardId, Arc<dyn HeldOwner>>,
+}
+
+impl CapturePins {
+    pub fn new(cut: Cut, owners: BTreeMap<ShardId, Arc<dyn HeldOwner>>) -> Self { Self { cut, owners } }
+
+    /// The global cut every owner is pinned at.
+    pub fn cut(&self) -> Cut { self.cut }
+
+    /// The pin of `shard`'s partition: its evidence, or [`PartitionPin::Missing`] where the read holds none.
+    pub fn of(&self, shard: ShardId) -> PartitionPin {
+        self.owners.get(&shard)
+            .map_or(PartitionPin::Missing(shard), |held| PartitionPin::Owner(OwnerPin { shard, cut: self.cut, held: Arc::clone(held) }))
+    }
+}
 
     pub fn read(&self) -> &Read {
         &self.read
@@ -275,13 +352,25 @@ pub struct AdmittedShards {
     cut: Cut,
     placement: ShardPlacement,
     parts: NonEmpty<(ShardId, AdmittedCut)>,
+    /// Every owner's pin at the global cut, `None` for a read admitted unpinned (a follower's).
+    pins: Option<CapturePins>,
 }
 
 impl AdmittedShards {
     /// The read across shards at `cut`, the read's version with the latest system time any part reads at.
     pub fn new(cut: Cut, placement: ShardPlacement, parts: NonEmpty<(ShardId, AdmittedCut)>) -> Self {
-        Self { cut, placement, parts }
+        Self { cut, placement, parts, pins: None }
     }
+
+    /// This read holding every owner's pin at the one global cut (SHARD-v2 ix-cut): carried through [`AdmittedRead::open`]
+    /// and [`DatabaseCapture`] into each partition a SQL scan of a placed table opens.
+    pub fn with_pins(mut self, pins: CapturePins) -> Self {
+        self.pins = Some(pins);
+        self
+    }
+
+    /// The owner pins, `None` for a read admitted unpinned.
+    pub fn pins(&self) -> Option<&CapturePins> { self.pins.as_ref() }
 
     pub fn parts(&self) -> &NonEmpty<(ShardId, AdmittedCut)> {
         &self.parts
@@ -293,7 +382,7 @@ impl AdmittedShards {
             Some((_, read)) => temporal_basis_for_read(read)?,
             None => return Err(Anomaly::from_code(crate::errors::NO_PART, "A read across shards holds no part")),
         };
-        DatabaseCapture::from_sharded(self.cut, basis, None, &self.placement, reads, storage)
+        DatabaseCapture::from_sharded(self.cut, basis, None, &self.placement, reads, storage, self.pins.as_ref())
     }
 }
 
@@ -423,13 +512,15 @@ impl DatabaseCapture {
         placement: &ShardPlacement,
         reads: Vec<(ShardId, Read)>,
         storage: Arc<BufferPool>,
+        pins: Option<&CapturePins>,
     ) -> Result<Self> {
         let parts: Vec<Partition> = reads
             .into_iter()
             .flat_map(|(shard, read)| {
+                let pin = pins.map_or(PartitionPin::Missing(shard), |pins| pins.of(shard));
                 PartitionShare::shares_of(shard, placement)
                     .into_iter()
-                    .map(move |share| Partition::new(read.clone(), share))
+                    .map(move |share| Partition::new(read.clone(), share).pinned(pin.clone()))
             })
             .collect();
         let partitions = NonEmpty::try_from_vec(parts).ok_or_else(|| {
@@ -565,6 +656,65 @@ mod tests {
             rtdb_keys::memory::lineage_keys(),
         );
         (head, storage)
+    }
+
+    #[derive(Debug)]
+    struct Lease(std::sync::atomic::AtomicBool);
+
+    impl HeldOwner for Lease {
+        fn require_held(&self) -> Result<()> {
+            if self.0.load(std::sync::atomic::Ordering::Acquire) { return Ok(()); }
+            Err(Anomaly::from_code(crate::errors::PIN_MISSING, "lapsed"))
+        }
+    }
+
+    fn placed_head() -> (HeadState, Arc<BufferPool>, TableRef) {
+        let (head, storage) = empty_head();
+        let table = TableRef::new("public", "orders");
+        let placed = std::collections::BTreeMap::from([(table.clone(), rtdb_value::id::PlacementClass::PlaceBy { column: "region".into() })]);
+        (head.with_declared_placements(&placed).unwrap(), storage, table)
+    }
+
+    fn partition_of(head: &HeadState, pin: PartitionPin) -> Partition {
+        Partition::whole(crate::read::read(head, None, head.cut()).unwrap()).pinned(pin)
+    }
+
+    /// SHARD-v2 ix-cut (unrun, guessed fixture): a SQL scan of a placed table needs each owner's pin at the one cut.
+    #[test]
+    fn a_placed_table_scan_refuses_a_partition_with_no_owner_pin_and_a_home_table_scan_does_not() {
+        let (head, _storage, table) = placed_head();
+        let missing = partition_of(&head, PartitionPin::Missing(ShardId(1)));
+        let refused = missing.require_pinned(&table).unwrap_err();
+        assert_eq!(refused.code.name, crate::errors::PIN_MISSING.name);
+        missing.require_pinned(&TableRef::new("public", "plain")).unwrap();
+        partition_of(&head, PartitionPin::Whole).require_pinned(&table).unwrap();
+    }
+
+    #[test]
+    fn a_pinned_partition_reads_while_its_pin_is_held_and_refuses_once_it_lapsed() {
+        let (head, _storage, table) = placed_head();
+        let lease = Arc::new(Lease(std::sync::atomic::AtomicBool::new(true)));
+        let pins = CapturePins::new(head.cut(), BTreeMap::from([(ShardId(1), Arc::clone(&lease) as Arc<dyn HeldOwner>)]));
+        let part = partition_of(&head, pins.of(ShardId(1)));
+        part.require_pinned(&table).unwrap();
+        lease.0.store(false, std::sync::atomic::Ordering::Release);
+        assert!(part.require_pinned(&table).is_err(), "an expired pin refuses");
+        let absent = partition_of(&head, pins.of(ShardId(2)));
+        assert!(matches!(absent.pin, PartitionPin::Missing(ShardId(2))), "an owner the read holds no pin of is missing evidence");
+        assert!(absent.require_pinned(&table).is_err());
+    }
+
+    #[tokio::test]
+    async fn pins_carry_through_an_admitted_read_into_every_owner_partition_of_the_capture() {
+        let (head, storage, _table) = placed_head();
+        let cut = head.cut();
+        let part = AdmittedCut::from_head(head, cut, None).unwrap();
+        let lease: Arc<dyn HeldOwner> = Arc::new(Lease(std::sync::atomic::AtomicBool::new(true)));
+        let shards = AdmittedShards::new(cut, ShardPlacement::default(), NonEmpty::single((ShardId::HOME, part)))
+            .with_pins(CapturePins::new(cut, BTreeMap::from([(ShardId::HOME, lease)])));
+        let capture = AdmittedRead::Shards(shards).open(&[], storage).await.unwrap();
+        assert!(capture.partitions().iter().all(|part| matches!(part.pin, PartitionPin::Owner(ref owner) if owner.cut == cut)),
+            "every partition holds its owner's pin at the read's one cut");
     }
 
     #[test]
