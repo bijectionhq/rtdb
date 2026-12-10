@@ -10,8 +10,10 @@ Its commit reaches the writer under that key (or, without one, a `Session` key m
 A session's settings are one `rtdb_session::settings::SessionSettings` value held by `SessionState` and replaced whole (charged to the node's memory budget before the old value is released) by every `SET`, `RESET`, `DISCARD ALL` and `rtdb.session.v1.Settings` message: typed database, time zone, search path, default access mode, `statement_timeout` (defaulted by the node's `statementTimeout`), pinned clock and application name, and opaque user GUCs; no name is reserved.
 The commit's statement deadline is `SessionSettings::statement_timeout`, carried to the writer call in `CommitKey`.
 `rtdb-value::claim::ClaimReads` accumulates the transaction's bounded read footprint across its base and staged overlays.
-`SessionState::image` is `rtdb_session::portable::SessionImage { settings, read_floor }` (the await token projected onto `ReadFloor` by database identity) and `SessionState::restore` takes it back; pgwire's `PgHandoff { image, statements }` is built from it and re-sent to a gateway whenever the image's digest or a named statement changes.
-SQL and Flight transaction inspection return the session's effective await token after an acknowledged write.
+`SessionState` retains a funded `ReadFloor` keyed by database identity and advances it with the identity and position carried by the acknowledged submission.
+`SessionState::image` carries that floor and the settings in `SessionImage`, and restore takes the per-database maximum even for databases the node does not currently hold.
+Pgwire's `PgHandoff { image, statements }` is re-sent to a gateway whenever the image's digest or a named statement changes.
+SQL and Flight transaction inspection project the effective floor through the node's current attachments to produce the await token.
 The node's one `rtdb_session::host::SessionHost` holds the pool's `SessionStateKeyring`: the host stages its key through `rtdb_unit_store::crypt::session_state::SessionStateKeys` (a `pool_keys::PoolKeys` purpose beside the due-signing keys, wrapped under the domain KMS key in both key buckets), so every node of a pool seals and opens portable session state under the same key.
 pgwire, Flight SQL (`ServerDriver::*(…, sessions: SessionHost, …)`, tickets sealed under the host's keyring) and native (`NativeService::new(sessions, …)`) are all built over that one `SessionHost`.
 The C ABI uses the shared session ports for SQL classification, control execution, prepared updates, and document writes.

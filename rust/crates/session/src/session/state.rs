@@ -1,18 +1,17 @@
-use std::collections::BTreeMap;
 use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_format::basis::{decode_tx_basis, encode_tx_basis};
 use rtdb_plan::AccessMode;
+use rtdb_value::coord::Cut;
 use rtdb_value::instant_text::Instant;
 use rtdb_tx::{scheduled_operation::ScheduledWrite, values::{SqlArguments, TxOp}};
 use rtdb_tx::transaction_api::submission::{SubmitOptions, UserMetadata};
 use rtdb_tx::transaction_result::{SubmittedTx, TransactionResult};
-use rtdb_value::{error::{Anomaly, Result}, position::{TimeBasis, TransactionKey, TxBasis}, timestamp::Timestamp, value::Value};
+use rtdb_value::{error::{Anomaly, Result}, position::{TimeBasis, TransactionKey}, timestamp::Timestamp, value::Value};
 use crate::txn::{CHARACTERISTICS_FIXED, ClientKey, KEYED_READ_ONLY, LATE_KEY};
-use crate::portable::SessionImage;
+use crate::portable::{ReadFloor, SessionImage};
 use crate::settings::{HeldSettings, SessionClock, SessionSettings, SessionSettingsHandle};
 use crate::{QueryCapture, node_runtime::Database, connection::{CommitKey, OpenWrite, SessionPlacement}, session::{ReadWriteSettings, AccessSettings, AutonomousTxOptions, CommitMode, CommitResult, LastSubmittedTx, OptionUpdate, TransactionSettings, TransactionStatus}};
 use tokio_util::sync::CancellationToken;
@@ -53,7 +52,7 @@ struct ReadOptions {
     snapshot_token: Option<RetainedText>,
     snapshot_time: Option<Timestamp>,
     clock_time: Option<Instant>,
-    await_token: Option<RetainedText>,
+    await_floor: Option<Arc<HeldReadFloor>>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -72,6 +71,26 @@ impl RetainedText {
     }
 }
 impl std::ops::Deref for RetainedText { type Target = str; fn deref(&self) -> &str { &self.value } }
+
+#[derive(Debug)]
+struct HeldReadFloor {
+    value: ReadFloor,
+    _reservation: Arc<MemoryReservation>,
+}
+
+impl HeldReadFloor {
+    fn charge(value: ReadFloor, memory: &Arc<MemoryBudget>) -> Result<Arc<Self>> {
+        Self::reserve(value, 0, memory).map(Arc::new)
+    }
+
+    fn reserve(value: ReadFloor, additional: usize, memory: &Arc<MemoryBudget>) -> Result<Self> {
+        let entry_bytes = std::mem::size_of::<([u8; 16], Cut)>() + 64;
+        let bytes = value.bases.len().checked_add(additional)
+            .and_then(|entries| entries.checked_mul(entry_bytes))
+            .and_then(|bytes| bytes.checked_add(128)).ok_or_else(allocation_overflow)?;
+        Ok(Self { value, _reservation: memory.reserve(bytes)? })
+    }
+}
 
 impl SessionSettingsHandle {
     /// Whether `session`'s settings are still the ones this handle was taken from.
@@ -119,7 +138,7 @@ impl Zones {
 enum ReadPin {
     Undeclared,
     Declared(ReadOptions),
-    Pinned { basis: RetainedBasis, await_token: Option<RetainedText> },
+    Pinned { basis: RetainedBasis, await_floor: Option<Arc<HeldReadFloor>> },
 }
 
 /// An open transaction that has not written.
@@ -165,10 +184,10 @@ impl TxnState {
             Self::Reading(ReadTxn { zones, .. }) | Self::Writing(WriteTxn { zones, .. }) | Self::Failed(FailedTxn { zones }) => Some(zones),
         }
     }
-    fn await_token(&self) -> Option<&str> {
+    fn await_floor(&self) -> Option<&HeldReadFloor> {
         match self {
-            Self::Reading(ReadTxn { pin: ReadPin::Declared(options), .. }) => options.await_token.as_deref(),
-            Self::Reading(ReadTxn { pin: ReadPin::Pinned { await_token, .. }, .. }) => await_token.as_deref(),
+            Self::Reading(ReadTxn { pin: ReadPin::Declared(options), .. }) => options.await_floor.as_deref(),
+            Self::Reading(ReadTxn { pin: ReadPin::Pinned { await_floor, .. }, .. }) => await_floor.as_deref(),
             _ => None,
         }
     }
@@ -204,8 +223,8 @@ impl RetainedBasis {
 
 /// A session's settings and transaction, owned by its [`super::Session`] and served by its [`SessionPlacement`].
 ///
-/// Its settings are one [`SessionSettings`] value, replaced whole by every `SET`, `RESET` and `DISCARD ALL`; its await
-/// token is its read floor, carried beside the settings in its [`SessionImage`].
+/// Its settings are one [`SessionSettings`] value, replaced whole by every `SET`, `RESET` and `DISCARD ALL`.
+/// Its read floor is carried beside them in its [`SessionImage`] and projected to text at the SQL boundary.
 pub struct SessionState {
     service: Arc<SessionPlacement>,
     txn: TxnState,
@@ -213,7 +232,7 @@ pub struct SessionState {
     settings: Arc<HeldSettings>,
     /// The settings the session opened with: what `RESET` and `DISCARD ALL` return to.
     initial: Arc<HeldSettings>,
-    await_token: Option<RetainedText>,
+    read_floor: Option<Arc<HeldReadFloor>>,
     last_submitted: Option<LastSubmittedTx>,
     cancellation: CancellationToken,
 }
@@ -224,7 +243,7 @@ impl SessionState {
         service.check_open()?;
         let initial = HeldSettings::charge(initial, service.memory())?;
         Ok(Self { service, txn: TxnState::Idle, auto_commit: true, settings: Arc::clone(&initial), initial,
-            await_token: None, last_submitted: None, cancellation: parent.child_token() })
+            read_floor: None, last_submitted: None, cancellation: parent.child_token() })
     }
     /// The session's settings.
     pub fn settings(&self) -> &SessionSettings { &self.settings.settings }
@@ -275,7 +294,12 @@ impl SessionState {
     pub fn auto_commit(&self) -> bool { self.auto_commit }
     pub fn effective_timezone(&self) -> &str { self.txn.zones().map_or(self.settings().timezone(), |zones| &zones.timezone) }
     pub fn session_timezone(&self) -> &str { self.txn.zones().map_or(self.settings().timezone(), |zones| &zones.session) }
-    pub fn effective_await_token(&self) -> Option<&str> { self.txn.await_token().or(self.await_token.as_deref()) }
+    pub fn effective_read_floor(&self) -> Option<&ReadFloor> {
+        self.txn.await_floor().or(self.read_floor.as_deref()).map(|floor| &floor.value)
+    }
+    pub fn effective_await_token(&self) -> Result<Option<String>> {
+        self.effective_read_floor().map_or(Ok(None), |floor| self.service.encode_await_token(floor))
+    }
     pub fn last_submitted(&self) -> Option<&LastSubmittedTx> { self.last_submitted.as_ref() }
     pub fn cancellation(&self) -> &CancellationToken { &self.cancellation }
     pub fn status(&self) -> TransactionStatus {
@@ -290,15 +314,13 @@ impl SessionState {
     pub fn is_read_only(&self) -> bool { matches!(&self.txn, TxnState::Reading(ReadTxn { pin: ReadPin::Declared(_) | ReadPin::Pinned { .. }, .. })) }
     pub fn is_read_write(&self) -> bool { matches!(&self.txn, TxnState::Writing(_)) }
     pub fn set_await_token(&mut self, token: Option<String>) -> Result<()> {
-        self.ensure_open()?;
-        let token = token.map(|token| RetainedText::new(token, self.service.memory())).transpose()?;
-        self.replace_await_token(token);
-        Ok(())
+        let floor = token.as_deref().map(|token| self.service.decode_await_token(token)).transpose()?;
+        self.set_read_floor(floor)
     }
-    fn replace_await_token(&mut self, token: Option<RetainedText>) {
-        if self.await_token.as_deref() != token.as_deref() {
-            self.await_token = token;
-        }
+    pub fn set_read_floor(&mut self, floor: Option<ReadFloor>) -> Result<()> {
+        self.ensure_open()?;
+        self.read_floor = floor.map(|floor| HeldReadFloor::charge(floor, self.service.memory())).transpose()?;
+        Ok(())
     }
     pub fn set_session_characteristics(&mut self, access: Option<AccessMode>) -> Result<()> {
         let next = self.settings().clone().with_default_access(access);
@@ -361,25 +383,23 @@ impl SessionState {
         if self.txn.is_open() {
             return Err(Anomaly::from_code(IMAGE_REQUIRES_IDLE, "A session image can only be taken of an idle session"));
         }
-        Ok(SessionImage { settings: self.settings().clone(), read_floor: self.service.read_floor(self.await_token.as_deref())? })
+        Ok(SessionImage { settings: self.settings().clone(), read_floor: self.read_floor.as_ref().map_or_else(ReadFloor::default, |floor| floor.value.clone()) })
     }
     /// Restores an image into this idle session: its settings replace the session's, held on the session's own
-    /// database, and its read floor merges into the session's await token.
+    /// database, and its read floor merges by database identity.
     pub fn restore(&mut self, image: SessionImage) -> Result<()> {
         self.ensure_open()?;
         if self.txn.is_open() {
             return Err(Anomaly::from_code(IMAGE_REQUIRES_IDLE, "A session image can only be restored into an idle session"));
         }
-        let SessionImage { settings, read_floor } = image;
+        let SessionImage { settings, mut read_floor } = image;
         let timezone = settings.timezone().to_owned();
         let settings = settings.with_database(self.settings().database()).with_timezone(&timezone)?;
-        let restored = self.service.floor_token(&read_floor)?;
-        let token = match (self.await_token.as_deref(), restored) {
-            (Some(current), Some(restored)) => Some(encode_tx_basis(&decode_tx_basis(current)?.merge(&decode_tx_basis(&restored)?)?)),
-            (current, restored) => restored.or(current.map(str::to_owned)),
-        };
+        if let Some(current) = &self.read_floor { read_floor.merge(&current.value); }
+        let read_floor = (!read_floor.is_empty()).then(|| HeldReadFloor::charge(read_floor, self.service.memory())).transpose()?;
         self.replace_settings(settings)?;
-        self.set_await_token(token)
+        self.read_floor = read_floor;
+        Ok(())
     }
     pub fn begin(&mut self) -> Result<()> {
         self.check_begin()?;
@@ -422,9 +442,13 @@ impl SessionState {
                     return Err(Anomaly::from_code(KEYED_READ_ONLY, "A transaction declared with a retry key cannot be made READ ONLY"));
                 }
                 let old = match &self.txn { TxnState::Reading(ReadTxn { pin: ReadPin::Declared(options), .. }) => options.clone(), _ => ReadOptions::default() };
+                let await_floor = match &settings.await_token {
+                    OptionUpdate::Unchanged => old.await_floor,
+                    OptionUpdate::Clear => None,
+                    OptionUpdate::Set(token) => Some(HeldReadFloor::charge(self.service.decode_await_token(token)?, &memory)?),
+                };
                 let options = ReadOptions { snapshot_token: update_text(&settings.snapshot_token, &old.snapshot_token, &memory)?, snapshot_time: settings.snapshot_time.apply(&old.snapshot_time),
-                    clock_time: settings.clock_time.apply(&old.clock_time), await_token: update_text(&settings.await_token, &old.await_token, &memory)? };
-                if let Some(token) = &options.await_token { decode_tx_basis(token)?; }
+                    clock_time: settings.clock_time.apply(&old.clock_time), await_floor };
                 Some(TxnState::reading(ReadPin::Declared(options), zones.clone()))
             }
             Some(AccessSettings::ReadWrite(settings)) => {
@@ -477,7 +501,7 @@ impl SessionState {
         if self.txn.is_open() { return Err(Anomaly::from_code(crate::errors::DISCARD_IN_TX, "DISCARD ALL cannot run inside a transaction block")); }
         let next = self.settings().discarded(&self.initial.settings);
         self.replace_settings(next)?;
-        self.replace_await_token(None);
+        self.read_floor = None;
         self.last_submitted = None;
         Ok(())
     }
@@ -488,11 +512,11 @@ impl SessionState {
         self.auto_commit = enabled;
         Ok(())
     }
-    async fn pin(&self, options: &ReadOptions) -> Result<(QueryBasis<QueryCapture<Database>>, Option<String>)> {
-        let token = options.await_token.as_deref().or(self.await_token.as_deref());
+    async fn pin(&self, options: &ReadOptions) -> Result<QueryBasis<QueryCapture<Database>>> {
+        let floor = options.await_floor.as_ref().or(self.read_floor.as_ref()).map(|floor| &floor.value);
         let session_clock = self.clock_time();
-        let has_await_floor = token.is_some();
-        let applied = self.service.await_client_token(token, Duration::from_secs(60), &self.cancellation).await?;
+        let has_await_floor = floor.is_some();
+        self.service.admit_await_floor(floor)?;
         let explicit_clock = session_clock.or(options.clock_time);
         let current_time = match explicit_clock {
             Some(time) => time,
@@ -517,7 +541,7 @@ impl SessionState {
                 rtdb_lang::StatementInstant::observed_instant(current_time, cut_floor).as_instant()
             }
         };
-        Ok((QueryBasis { snapshot, capture, resume_token, has_await_floor, snapshot_time: options.snapshot_time, current_time, timezone: self.effective_timezone().to_owned() }, applied))
+        Ok(QueryBasis { snapshot, capture, resume_token, has_await_floor, snapshot_time: options.snapshot_time, current_time, timezone: self.effective_timezone().to_owned() })
     }
     pub async fn read_basis(&mut self) -> Result<QueryBasis<QueryCapture<Database>>> {
         self.revalidate().await?;
@@ -527,18 +551,13 @@ impl SessionState {
             let mut basis = basis.basis.clone(); basis.timezone = zones.timezone.to_string(); return Ok(basis);
         }
         let options = match &self.txn { TxnState::Reading(ReadTxn { pin: ReadPin::Declared(options), .. }) => options.clone(), _ => ReadOptions::default() };
-        let (basis, applied) = self.pin(&options).await?;
-        let mut local_token = options.await_token;
-        if let Some(token) = applied {
-            if local_token.is_some() { local_token = Some(RetainedText::new(token, self.service.memory())?); }
-            else { self.set_await_token(Some(token))?; }
-        }
+        let basis = self.pin(&options).await?;
         if self.txn.is_open() || !self.auto_commit {
             let retained = RetainedBasis::copy(&basis, self.service.memory())?;
             if !self.txn.is_open() {
-                self.txn = TxnState::reading(ReadPin::Pinned { basis: retained, await_token: None }, self.session_zones()?);
+                self.txn = TxnState::reading(ReadPin::Pinned { basis: retained, await_floor: None }, self.session_zones()?);
             } else if let TxnState::Reading(tx) = &mut self.txn {
-                tx.pin = ReadPin::Pinned { basis: retained, await_token: local_token };
+                tx.pin = ReadPin::Pinned { basis: retained, await_floor: options.await_floor };
             }
         }
         Ok(basis)
@@ -549,15 +568,15 @@ impl SessionState {
         let options = match &self.txn {
             TxnState::Reading(ReadTxn { pin: ReadPin::Declared(options), .. }) => options.clone(),
             TxnState::Writing(WriteTxn { open: Some(open), .. }) => return open.prepare_basis(self.effective_timezone().to_owned()),
-            TxnState::Reading(ReadTxn { pin: ReadPin::Pinned { basis, await_token }, .. }) => {
-                self.service.await_client_token(await_token.as_deref().or(self.await_token.as_deref()), Duration::from_secs(60), &self.cancellation).await?;
+            TxnState::Reading(ReadTxn { pin: ReadPin::Pinned { basis, .. }, .. }) => {
+                self.service.admit_await_floor(self.effective_read_floor())?;
                 let mut basis = basis.basis.clone();
                 basis.timezone = self.effective_timezone().to_owned();
                 return Ok(basis);
             }
             _ => ReadOptions::default(),
         };
-        self.pin(&options).await.map(|(basis, _)| basis)
+        self.pin(&options).await
     }
     pub async fn unchecked_read_basis(&mut self) -> Result<QueryBasis<QueryCapture<Database>>> {
         if matches!(&self.txn, TxnState::Reading(ReadTxn { pin: ReadPin::Declared(_) | ReadPin::Pinned { .. }, .. })) {
@@ -682,7 +701,7 @@ impl SessionState {
             _ => return Ok(()),
         };
         self.require_live_clock()?;
-        self.service.check_submission_basis(self.database(), self.await_token.as_deref(), &self.cancellation).await?;
+        self.service.check_submission_basis(self.database(), self.effective_read_floor())?;
         let opened = self.service.open_transaction(self.database(), options, &self.cancellation).await?;
         if let TxnState::Writing(tx) = &mut self.txn { tx.open = Some(opened); }
         Ok(())
@@ -706,7 +725,9 @@ impl SessionState {
         self.revalidate().await?;
         self.ensure_open()?;
         self.require_live_clock()?;
-        self.service.check_submission_basis(&database, self.await_token.as_deref(), &self.cancellation).await?;
+        self.service.check_submission_basis(&database, self.effective_read_floor())?;
+        let current_floor = self.read_floor.as_ref().map_or_else(ReadFloor::default, |floor| floor.value.clone());
+        let next_floor = HeldReadFloor::reserve(current_floor, 1, self.service.memory())?;
         options.user = self.service.user().map(str::to_owned);
         if options.default_tz.is_empty() { options.default_tz = self.settings().timezone().to_owned(); }
         let commit = CommitKey { key, statement_timeout: self.settings().statement_timeout() };
@@ -717,18 +738,20 @@ impl SessionState {
         }.inspect_err(|_| {
             if let Some(observer) = &observer { observer.record_error(rtdb_observe::ExecutionError::Transaction); }
         })?;
-        self.finish_submission(database, submitted, mode, observer).await
+        self.finish_submission(database, submitted, mode, observer, next_floor).await
     }
     async fn finish_submission(
         &mut self, database: String, submitted: SubmittedTx, mode: CommitMode,
         observer: Option<Arc<dyn rtdb_observe::ExecutionObserver>>,
+        mut floor: HeldReadFloor,
     ) -> Result<CommitResult> {
-        let next = TxBasis { databases: BTreeMap::from([(database.clone(), vec![submitted.tx_id])]) };
-        let token = match &self.await_token { Some(token) => decode_tx_basis(token)?.merge(&next)?, None => next };
-        let token = encode_tx_basis(&token);
+        let database_id = submitted.database.0;
+        let version = u64::try_from(submitted.tx_id.0).map_err(|_| Anomaly::from_code(crate::errors::INVALID_READ_FLOOR, "A submitted transaction names a position before the log"))?;
+        floor.value.advance(database_id, Cut::new(database_id, version));
+        let floor = Arc::new(floor);
         match mode {
             CommitMode::Async => {
-                self.set_await_token(Some(token))?;
+                self.read_floor = Some(floor);
                 self.last_submitted = Some(LastSubmittedTx::Submitted(submitted.clone()));
                 Ok(CommitResult::Submitted(submitted))
             }
@@ -741,7 +764,7 @@ impl SessionState {
                     }
                 };
                 if matches!(result, TransactionResult::Aborted { .. }) { if let Some(observer) = &observer { observer.record_error(rtdb_observe::ExecutionError::Transaction); } }
-                self.set_await_token(Some(token))?;
+                self.read_floor = Some(floor);
                 self.last_submitted = Some(LastSubmittedTx::Executed(result.clone()));
                 Ok(CommitResult::Executed(result))
             }

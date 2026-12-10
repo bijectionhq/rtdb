@@ -42,7 +42,7 @@ impl Service {
                     let shared = rtdb_budget::future::boxed(|| self.connection(&call, &call.database)).await?;
                     let shared = shared.borrow().await?;
                     let mut native = call.session.open_native(&call.database, &self.0.node)?;
-                    native.state_mut().set_await_token(shared.state().effective_await_token().map(str::to_owned)).map_err(status)?;
+                    native.state_mut().set_read_floor(shared.state().effective_read_floor().cloned()).map_err(status)?;
                     native.state_mut().set_timezone(shared.state().effective_timezone()).map_err(status)?;
                     native.state_mut().set_auto_commit(false).await.map_err(status)?;
                     let handle = Bytes::copy_from_slice(Uuid::new_v4().as_bytes());
@@ -64,8 +64,8 @@ impl Service {
                     let mut results = Vec::new();
                     if let Some(last) = native.state().last_submitted() {
                         let error_bound = match last { LastSubmittedTx::Executed(tx) => tx.error().map(outcome_error_bound).transpose()?.unwrap_or(0), _ => 0 };
-                        let await_token = native.state().effective_await_token();
-                        let bound = wire::add(error_bound, wire::add(8192, wire::mul(await_token.map_or(0, str::len), 16)?)?)?;
+                        let await_token = native.state().effective_await_token().map_err(status)?;
+                        let bound = wire::add(error_bound, wire::add(8192, wire::mul(await_token.as_deref().map_or(0, str::len), 16)?)?)?;
                         let _scratch = self.memory().reserve(bound).map_err(status)?;
                         let (tx_id, time, committed, error) = match last {
                             LastSubmittedTx::Submitted(tx) => (tx.tx_id.0, None, None, None),

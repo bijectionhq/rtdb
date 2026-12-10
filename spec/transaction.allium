@@ -186,6 +186,9 @@ invariant InvalidWindowNeverCommits {
 -- A session opens with the node's configured statement timeout; a zero timeout disables it, and RESET returns a setting to the value the session opened with.
 -- The statement timeout is the statement deadline of a commit: its resubmission budget is the earlier of the commit start plus the timeout and the key's not_after, and a keyless commit's minted key lives no longer than that timeout.
 -- An idle session's image is its settings and its read floor, keyed by database identity; a session with an open transaction has no image, and restoring an image into a session refuses an open transaction.
+-- The live session retains the greatest acknowledged cut per database identity, and a restored floor retains entries even when the database has no local attachment.
+-- Legacy SQL and Flight await tokens project the floor through current attachment names.
+-- A transaction-local await floor overrides the session floor for the life of that read transaction.
 -- Restoring an image replaces the session's settings, held on the session's own database, and raises its read floor to at least the image's.
 -- A pgwire handoff is the session's image and the connection's named statements; a gateway connection is sent it again whenever the image or a named statement changes.
 -- Portable session state (await floors, read points, tickets, gateway handoffs) is sealed under the pool's one session-state key, staged in the storage domain's key home in both key buckets before any node seals under it, so a record sealed on one node of a pool opens on every node of that pool and on no node of another pool.

@@ -459,7 +459,7 @@ async fn sql_snapshot_tokens_combine_with_snapshot_time_await_token_and_clock_ti
     let tok2 = rtdb_format::basis::encode_time_basis(&rtdb_value::position::TimeBasis {
         databases: BTreeMap::from([("xtdb".to_owned(), vec![Some(tx2.system_time.into())])]),
     });
-    let await_token = session.state().effective_await_token().expect("prior writes set an await token").to_owned();
+    let await_token = session.state().effective_await_token().unwrap().expect("prior writes set an await token");
     assert!(tx1.system_time < tx2.system_time && tx2.system_time < tx3.system_time);
 
     // SETTING SNAPSHOT_TOKEN combined with CLOCK_TIME on a session that already carries an await token.
@@ -633,7 +633,7 @@ async fn asynchronous_submission_records_the_writers_settled_outcome_and_await_t
         let submitted = session.state_mut().submit_tx(vec![put(node, 1, 42).into()], AutonomousTxOptions::default()).await.unwrap();
         assert_eq!(session.state().last_submitted().unwrap().tx_id(), submitted.tx_id);
         assert!(submitted.settled.as_ref().unwrap().committed());
-        assert!(session.state().effective_await_token().is_some());
+        assert!(session.state().effective_await_token().unwrap().is_some());
         assert_eq!(rows(session.query_sql("SELECT value FROM docs", vec![]).await.unwrap()).await, vec![vec![Value::I64(42)]]);
         placed.stop().await;
     }).await.unwrap();

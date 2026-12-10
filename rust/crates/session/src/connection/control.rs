@@ -1,5 +1,4 @@
 use std::sync::Arc;
-use std::time::Duration;
 
 use rtdb_columnar::{FundedBatch, FundedColumn};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
@@ -537,7 +536,11 @@ impl Session {
         let mut bound = 8192usize;
         let setting = self.state.settings().show(name);
         if let Some(value) = &setting { bound = size(bound, value.len().checked_mul(4).ok_or_else(|| invalid("SHOW allocation size overflow"))?)?; }
-        if let Some(token) = self.state.effective_await_token() { bound = size(bound, token.len().checked_mul(4).ok_or_else(|| invalid("SHOW token size overflow"))?)?; }
+        let await_token = match name {
+            "await_token" | "latest_submitted_tx" => self.state.effective_await_token()?,
+            _ => None,
+        };
+        if let Some(token) = &await_token { bound = size(bound, token.len().checked_mul(4).ok_or_else(|| invalid("SHOW token size overflow"))?)?; }
         let snapshot_token = if checked && name == "snapshot_token" {
             Some(context.snapshot_token().map(str::to_owned).ok_or_else(|| {
                 Anomaly::from_code(crate::errors::INVALID_SNAPSHOT_TOKEN, "No SQL snapshot token is present on this statement")
@@ -547,7 +550,7 @@ impl Session {
         let error = match (name, self.state.last_submitted()) { ("latest_submitted_tx", Some(LastSubmittedTx::Executed(tx))) => tx.encoded_error()?, _ => None };
         if let Some(error) = &error { bound = size(bound, error.as_ref().len().checked_mul(4).ok_or_else(|| invalid("SHOW error size overflow"))?)?; }
         let databases = if name == "latest_completed_txs" {
-            self.service.await_client_token(self.state.effective_await_token(), Duration::from_secs(60), cancellation).await?;
+            self.service.admit_await_floor(self.state.effective_read_floor())?;
             self.service.visible_databases()?
         } else { Default::default() };
         for name in databases.keys() { bound = size(bound, size(8192, name.len().checked_mul(4).ok_or_else(|| invalid("SHOW database name size overflow"))?)?)?; }
@@ -565,13 +568,13 @@ impl Session {
             "timezone" => (vec![(name, if checked { text.clone() } else { text.clone().maybe() })], vec![vec![Value::Utf8(self.state.effective_timezone().into())]]),
             "application_name" => (vec![(name, text.clone().maybe())], vec![vec![Value::Utf8(self.state.application_name().into())]]),
             "rtdb_bounded_retry" | "rtdb_source_barrier" => (vec![(name, text.clone())], vec![vec![Value::Utf8("1".into())]]),
-            "await_token" => (vec![(name, text.clone().maybe())], vec![vec![self.state.effective_await_token().map_or(Value::Null, |token| Value::Utf8(token.into()))]]),
+            "await_token" => (vec![(name, text.clone().maybe())], vec![vec![await_token.map_or(Value::Null, Value::Utf8)]]),
             "standard_conforming_strings" => (vec![(name, LogicalType::Scalar(ScalarType::Bool).maybe())], vec![vec![Value::Bool(setting.as_deref().is_some_and(|value| ["on", "true", "yes", "1"].contains(&value.to_ascii_lowercase().as_str())))]]),
             "latest_submitted_tx" => {
                 let fields = vec![("tx_id", integer.clone().maybe()), ("system_time", instant.clone().maybe()), ("committed", LogicalType::Scalar(ScalarType::Bool).maybe()), ("error", text.clone().maybe()), ("await_token", text.clone().maybe())];
                 let rows = self.state.last_submitted().map(|tx| {
                     let (system_time, committed) = match tx { LastSubmittedTx::Submitted(_) => (Value::Null, Value::Null), LastSubmittedTx::Executed(tx) => (timestamp(tx.tx_key().system_time), Value::Bool(tx.committed())) };
-                    vec![Value::I64(tx.tx_id().0), system_time, committed, error.as_ref().map_or(Value::Null, |error| Value::Utf8(String::from_utf8_lossy(error.as_ref()).into_owned())), self.state.effective_await_token().map_or(Value::Null, |token| Value::Utf8(token.into()))]
+                    vec![Value::I64(tx.tx_id().0), system_time, committed, error.as_ref().map_or(Value::Null, |error| Value::Utf8(String::from_utf8_lossy(error.as_ref()).into_owned())), await_token.map_or(Value::Null, Value::Utf8)]
                 }).into_iter().collect();
                 (fields, rows)
             }

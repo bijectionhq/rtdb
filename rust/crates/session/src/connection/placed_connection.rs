@@ -2,7 +2,7 @@ use std::{collections::BTreeMap, future::Future, sync::{Arc, Weak}, time::Durati
 
 use rtdb_database::attached::PlacementToken;
 use rtdb_format::basis::{decode_tx_basis, encode_tx_basis};
-use rtdb_value::coord::Cut as Basis;
+use rtdb_value::coord::{Cut as Basis, DatabaseId};
 use crate::portable::ReadFloor;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryContext, ReadSettings};
 use rtdb_tx::values::TxOp;
@@ -211,7 +211,7 @@ impl Node {
         let monotonic = self.monotonic();
         let clocks = SubmitClocks { wall: self.clock().as_ref(), monotonic: monotonic.as_ref() };
         let result = crate::connection::submit_placed_write(&database, operations, options, open, visibility, submitting, clocks, || self.now(), cancellation).await?;
-        Ok(SubmittedTx { tx_id: result.tx_key().tx_id, settled: Some(result) })
+        Ok(SubmittedTx { database: DatabaseId(database.database_id()), tx_id: result.tx_key().tx_id, settled: Some(result) })
     }
 
     /// Opens a read-write transaction on `database` at a tracked read of it ([`OpenWrite`]).
@@ -322,9 +322,8 @@ impl SessionPlacement {
     /// The read floor an await token names, keyed by database identity (Pass N §3.4): each database the node holds,
     /// at the highest transaction the token awaits in it. A database the node does not hold is one no session placed
     /// here can read, so it carries no floor.
-    pub(crate) fn read_floor(&self, token: Option<&str>) -> Result<ReadFloor> {
+    pub(crate) fn decode_await_token(&self, token: &str) -> Result<ReadFloor> {
         let mut floor = ReadFloor::default();
-        let Some(token) = token else { return Ok(floor) };
         for (name, ids) in decode_tx_basis(token)?.databases {
             let (Some(id), Ok(database)) = (ids.iter().max(), self.node.catalog().database(&name)) else { continue };
             let version = u64::try_from(id.0).map_err(|_| Anomaly::from_code(crate::errors::INVALID_AWAIT_TOKEN, "An await token names a transaction before the log"))?;
@@ -335,7 +334,7 @@ impl SessionPlacement {
     }
 
     /// The await token a restored read floor names: each floor under the name its database is attached by here.
-    pub(crate) fn floor_token(&self, floor: &ReadFloor) -> Result<Option<String>> {
+    pub(crate) fn encode_await_token(&self, floor: &ReadFloor) -> Result<Option<String>> {
         if floor.is_empty() { return Ok(None) }
         let attached = self.node.catalog().open_database_map();
         let mut basis = TxBasis::default();
@@ -384,16 +383,12 @@ impl SessionPlacement {
     }
 
     /// A fresh read of a writer-decided database confirms its writer's head, which holds every write it acknowledged.
-    pub(crate) async fn await_basis(&self, _basis: Option<TxBasis>, _timeout: Duration, _cancellation: &CancellationToken) -> Result<()> {
-        self.database().map(drop)
+    pub(crate) fn admit_await_floor(&self, floor: Option<&ReadFloor>) -> Result<()> {
+        if floor.is_some() { self.database()?; }
+        Ok(())
     }
-    pub(crate) async fn await_client_token(&self, token: Option<&str>, timeout: Duration, cancellation: &CancellationToken) -> Result<Option<String>> {
-        let Some(token) = token else { return Ok(None); };
-        self.await_basis(Some(decode_tx_basis(token)?), timeout, cancellation).await?;
-        Ok(None)
-    }
-    pub(crate) async fn check_submission_basis(&self, database: &str, token: Option<&str>, _cancellation: &CancellationToken) -> Result<()> {
-        if token.is_some() { self.node.attached_database(database, Some(&self.placement()))?; }
+    pub(crate) fn check_submission_basis(&self, database: &str, floor: Option<&ReadFloor>) -> Result<()> {
+        if floor.is_some() { self.node.attached_database(database, Some(&self.placement()))?; }
         Ok(())
     }
     pub(crate) async fn submit_scheduled(&self, database: &str, operations: Vec<TxOp>, options: SubmitOptions, commit: CommitKey, cancellation: &CancellationToken) -> Result<SubmittedTx> {
