@@ -610,17 +610,26 @@ impl TransactionBase for TestBase {
 pub fn row_iid(
     keys: &rtdb_keys::lineage::LineageKeys, table: &TableRef, class: &PlacementClass, id: &EntityId, document: Option<&StructFields<Value>>,
 ) -> Result<Iid> {
-    let Some(column) = class.column() else { return Ok(keys.table(table).of(id)); };
-    let locality = if column == "_id" {
-        id.clone()
-    } else {
-        let missing = || Anomaly::from_code(crate::errors::PLACEMENT_LOCALITY, format!("A write to {table} needs its locality column {column}"));
-        let value = document.and_then(|document| document.get(column))
-            .filter(|value| !matches!(value, Value::Null | Value::Undefined)).ok_or_else(missing)?;
-        value.owned_entity_id().map_err(|_| Anomaly::from_code(crate::errors::PLACEMENT_LOCALITY,
-            format!("The locality column {column} of {table} holds a value no id takes")))?
-    };
-    Ok(keys.table(table).at(keys.place_of(class, &locality), id))
+    Ok(match locality_value(table, class, id, document)? {
+        None => keys.table(table).of(id),
+        Some(locality) => keys.table(table).at(keys.place_of(class, &locality), id),
+    })
+}
+
+/// The locality value that places a row of `table` under `class` (SHARD-v1 §7), the one derivation [`row_iid`] and a SQL
+/// row's place key (`rtdb_tx::typed::placer::sql_place_key`) share: `None` at `Home`, the row's `id` where it is placed by
+/// `_id`, otherwise the value its put's `document` holds in the locality column.
+/// Refuses [`PLACEMENT_LOCALITY`] as [`row_iid`] does.
+pub fn locality_value(
+    table: &TableRef, class: &PlacementClass, id: &EntityId, document: Option<&StructFields<Value>>,
+) -> Result<Option<EntityId>> {
+    let Some(column) = class.column() else { return Ok(None); };
+    if column == "_id" { return Ok(Some(id.clone())); }
+    let missing = || Anomaly::from_code(crate::errors::PLACEMENT_LOCALITY, format!("A write to {table} needs its locality column {column}"));
+    let value = document.and_then(|document| document.get(column))
+        .filter(|value| !matches!(value, Value::Null | Value::Undefined)).ok_or_else(missing)?;
+    value.owned_entity_id().map(Some).map_err(|_| Anomaly::from_code(crate::errors::PLACEMENT_LOCALITY,
+        format!("The locality column {column} of {table} holds a value no id takes")))
 }
 
 #[cfg(test)]

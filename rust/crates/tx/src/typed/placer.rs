@@ -11,7 +11,12 @@
 //! text statistics epochs and the ranked reads. A name is located by its table, never by its bytes alone.
 
 use rtdb_keys::lineage::{LineageKeys, RowIids};
-use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, KEY_PLACE_COLUMN, Place, PlacementClass, TableRef}};
+use rtdb_value::{
+    error::{Anomaly, Result},
+    id::{EntityId, Iid, KEY_PLACE_COLUMN, Place, PlacementClass, TableRef},
+    ordered::StructFields,
+    value::Value,
+};
 
 use crate::transact::HeadState;
 
@@ -25,10 +30,44 @@ pub fn place_in(keys: &LineageKeys, class: &PlacementClass, name: &[u8]) -> Plac
     keys.place_of(class, &EntityId::Binary(name.to_vec()))
 }
 
-/// The place the logical place `name` of `table` lies at under `head`'s catalog: the one placer.
+/// A logical place's canonical bytes: what a router scope, a held copy, a carry or a signed entry's prefix names. A typed
+/// row's are the place its key carries; a SQL row's are [`sql_place_key`]'s, empty at `Home`.
+pub type PlaceBytes = Vec<u8>;
+
+/// The canonical place bytes of the SQL row `id` of `table`, placed by `class`, whose put carries `document`: empty at
+/// `Home`, otherwise the typed handle of the row's locality value ([`EntityId::handle_bytes`]).
+/// This is the one SQL place key. It takes the locality value from the derivation `Snapshot::row_iid` keys the row under
+/// (`rtdb_fold_persisted::live::locality_value`) and [`sql_place`] locates it by the placer
+/// `ResolvedTransact::retaining_places_and_routers` follows, so a row, its signed entries, its repair and backfill, its
+/// text checkpoint keys, its router scope and its capture selection name one place before and after a split, a merge or a
+/// handoff, and an owner that adopts or erases the place rebuilds the same bytes from the row.
+/// Refuses [`PLACEMENT_LOCALITY`](rtdb_fold_persisted::errors::PLACEMENT_LOCALITY) as `row_iid` does.
+pub fn sql_place_key(
+    table: &TableRef, class: &PlacementClass, id: &EntityId, document: Option<&StructFields<Value>>,
+) -> Result<PlaceBytes> {
+    Ok(rtdb_fold_persisted::live::locality_value(table, class, id, document)?
+        .map_or_else(PlaceBytes::new, |locality| locality.handle_bytes()))
+}
+
+/// The [`Place`] a SQL place key `key` lies at under `class`: `Home` for the empty key of a table not placed, otherwise
+/// the place `row_iid` takes for the locality value the key's handle names.
+/// A key that is no handle (which [`sql_place_key`] never produces) is located as the typed placer locates a name.
+pub fn sql_place(keys: &LineageKeys, class: &PlacementClass, key: &[u8]) -> Place {
+    match EntityId::from_handle_bytes(key) {
+        Ok(locality) if !key.is_empty() => keys.place_of(class, &locality),
+        _ => place_in(keys, class, key),
+    }
+}
+
+/// The place the logical place `name` of `table` lies at under `head`'s catalog: the one placer. A typed table's names
+/// are the places its keys carry; any other table is a SQL table, whose names are [`sql_place_key`]'s.
 pub fn declared_place(head: &HeadState, table: &TableRef, name: &[u8]) -> Place {
     let snapshot = head.snapshot();
-    place_in(snapshot.lineage_keys(), snapshot.placement(table), name)
+    if rtdb_typed::model::typed_table(&table.schema, &table.table) {
+        place_in(snapshot.lineage_keys(), snapshot.placement(table), name)
+    } else {
+        sql_place(snapshot.lineage_keys(), snapshot.placement(table), name)
+    }
 }
 
 /// The iid of the typed row stored at `key` of `table`, whose placement class is `class`: its 16-byte iid at `Home`, and
@@ -91,6 +130,38 @@ mod tests {
         assert_eq!(row_iid(&keys, &PlacementClass::Home, &table, &key).unwrap(), keys.table(&table).of(&EntityId::Binary(key.clone())));
         let other = rtdb_value::place::row_key(b"beta", b"r1");
         assert_ne!(row_iid(&keys, &class, &table, &other).unwrap().0[..4], prefix);
+    }
+
+    #[test]
+    fn a_sql_place_key_is_empty_at_home_and_locates_the_place_the_row_iid_takes() {
+        let keys = LineageKeys::derive(&KEYS_SECRET).unwrap();
+        let table = TableRef::new("public", "orders");
+        let class = PlacementClass::PlaceBy { column: "region".into() };
+        let id = EntityId::Integer(7);
+        let row = |region: &str| StructFields::from([("_id".into(), Value::I64(7)), ("region".into(), Value::Utf8(region.into()))]);
+        assert!(sql_place_key(&table, &PlacementClass::Home, &id, Some(&row("eu"))).unwrap().is_empty());
+        let key = sql_place_key(&table, &class, &id, Some(&row("eu"))).unwrap();
+        assert!(!key.is_empty());
+        let iid = rtdb_fold_persisted::live::row_iid(&keys, &table, &class, &id, Some(&row("eu"))).unwrap();
+        let Place::At(prefix) = sql_place(&keys, &class, &key) else { panic!("a placed table lies at a prefix") };
+        assert_eq!(iid.0[..4], prefix, "the key locates where the row is keyed");
+        assert_ne!(key, sql_place_key(&table, &class, &id, Some(&row("us"))).unwrap());
+    }
+
+    #[test]
+    fn a_sql_place_key_is_equal_on_both_sides_of_a_split_and_a_rebuild() {
+        let keys = LineageKeys::derive(&KEYS_SECRET).unwrap();
+        let table = TableRef::new("public", "orders");
+        let class = PlacementClass::PlaceBy { column: "region".into() };
+        let cells = StructFields::from([("_id".into(), Value::I64(1)), ("region".into(), Value::Utf8("eu".into()))]);
+        let kept = sql_place_key(&table, &class, &EntityId::Integer(1), Some(&cells)).unwrap();
+        let adopted = sql_place_key(&table, &class, &EntityId::Integer(2), Some(&cells)).unwrap();
+        assert_eq!(kept, adopted, "two rows of one locality value share one key");
+        assert_eq!(sql_place(&keys, &class, &kept), sql_place(&keys, &class, &adopted));
+        let by_id = PlacementClass::PlaceBy { column: "_id".into() };
+        assert_eq!(sql_place_key(&table, &by_id, &EntityId::Integer(1), None).unwrap(), EntityId::Integer(1).handle_bytes());
+        let refused = sql_place_key(&table, &class, &EntityId::Integer(1), None).unwrap_err();
+        assert_eq!(refused.code, rtdb_fold_persisted::errors::PLACEMENT_LOCALITY);
     }
 
     #[test]

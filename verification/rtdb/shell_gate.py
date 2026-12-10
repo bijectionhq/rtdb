@@ -7321,6 +7321,17 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, replacements)
 
+    def test_a_row_iid_and_a_sql_place_key_share_one_locality_derivation(self):
+        shell = "placed-row-keys"
+        for law, original, mutants in (
+            ("row_iid keys a home row by TableIids::of and a placed row at the place of its locality value (via locality_value)",
+             "Some(locality) => keys.table(table).at(keys.place_of(class, &locality), id),",
+             ("Some(locality) => keys.table(table).of(id),", "Some(_) => keys.table(table).at(Place::Home, id),")),
+            ("locality_value is none at Home, the id where placed by _id, else the put's locality column value",
+             'if column == "_id" { return Ok(Some(id.clone())); }', ('if column == "_id" { return Ok(None); }', "")),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_a_typed_table_is_placed_by_one_declaration_one_placer_and_never_changes_its_placement(self):
         shell = "typed-place"
         v = "SHARD-v2 typed place_by"
@@ -7349,6 +7360,17 @@ class ShellTests(unittest.TestCase):
             (f"the declared placement of a table is read from the head's catalog ({v})",
              "place_in(snapshot.lineage_keys(), snapshot.placement(table), name)",
              ("place_in(snapshot.lineage_keys(), &PlacementClass::Home, name)",)),
+            ("a SQL row's place key is empty at Home and otherwise the typed handle of the locality value its iid is keyed by (SHARD-v2 one SQL place key)",
+             "rtdb_fold_persisted::live::locality_value(table, class, id, document)?\n        .map_or_else(PlaceBytes::new, |locality| locality.handle_bytes())",
+             ("rtdb_fold_persisted::live::locality_value(table, class, id, document)?\n        .map_or_else(PlaceBytes::new, |_| PlaceBytes::new())",
+              "rtdb_fold_persisted::live::locality_value(table, class, id, document)?\n        .map_or_else(|| vec![0], |locality| locality.handle_bytes())")),
+            ("a SQL place key is located by the lineage as the row's iid is placed (SHARD-v2 one SQL place key)",
+             "Ok(locality) if !key.is_empty() => keys.place_of(class, &locality),",
+             ("Ok(locality) if !key.is_empty() => Place::Home,", "Ok(locality) if !key.is_empty() => place_in(keys, class, key),")),
+            ("the declared placer locates a typed table's names as bytes and every other table's as SQL place keys (SHARD-v2 one SQL place key)",
+             "if rtdb_typed::model::typed_table(&table.schema, &table.table) {", ("if true {", "if false {")),
+            ("a row's iid is keyed by the one locality derivation a SQL place key shares (SHARD-v2 one SQL place key)",
+             "Ok(match locality_value(table, class, id, document)? {", ("Ok(match None::<EntityId> {",)),
             ("a global record (a definition, a drop, an erase by unit) anchors at home and is refused where it writes a place another shard owns (SHARD-v2 §5)",
              "if self.gating {", ("if false {",)),
             ("a global record (a definition, a drop, an erase by unit) anchors at home and is refused where it writes a place another shard owns (SHARD-v2 §5)",
