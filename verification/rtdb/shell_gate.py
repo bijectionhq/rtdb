@@ -8106,6 +8106,28 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_an_ordered_index_may_order_by_the_version_filled_at_commit(self):
+        shell = "version-ordinal-index"
+        for law, original, mutants in (
+            ("an ordered index may order by the version filled at commit as well as by declared columns, and no other kind may (SHARD-v2 R60)",
+             "column == WRITTEN_COLUMN || fits(column, &ColumnType::ordered))", ("fits(column, &ColumnType::ordered))", "column == WRITTEN_COLUMN)")),
+            ("a row names no column it does not declare, but the version filled at commit is read back, never written (SHARD-v2 R60)",
+             "name.as_str() != WRITTEN_COLUMN && def.column(name).is_none()", ("def.column(name).is_none()", "true")),
+            ("the version filled at commit reads as an Int64 only where an index of the table orders by it (SHARD-v2 R60)",
+             "None if name == WRITTEN_COLUMN && self.reads_written() => Some(&WRITTEN_TYPE),", ("None if name == WRITTEN_COLUMN => Some(&WRITTEN_TYPE),", "None => None,")),
+            ("a table reads its version when an index it has or stages orders by it (SHARD-v2 R60)",
+             "self.def.reads_written() || self.staged.iter().any(|stage| stage.index.reads_written())", ("self.def.reads_written()",)),
+            ("an order or a filter may name the version filled at commit where the table reads it (SHARD-v2 R60)",
+             "Self::Field(name) => def.readable_type(name).map(Some)", ("Self::Field(name) => def.column(name).map(|column| Some(&column.ty))",)),
+            ("a stored row reads the version filled at commit from its written basis, the commit's place on the one version line (SHARD-v2 R60)",
+             "if defined.reads_written() && let Some(written)", ("if false && let Some(written)", "if let Some(written)")),
+            ("the version filled at commit is never stored as a column (SHARD-v2 R60)",
+             "if !value.is_null() && name != rtdb_typed::model::WRITTEN_COLUMN {", ("if !value.is_null() {",)),
+            ("the memory store reads the version of an event as the commit it was written at (SHARD-v2 R60)",
+             "if def.reads_written() && let Ok(written) = i64::try_from(self.at) {", ("if false && let Ok(written) = i64::try_from(self.at) {",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_a_shard_holds_its_share_of_the_database_quota_and_refuses_alone(self):
         shell = "shard-quota"
         shares = "the shares of the owners sum to at most the database's U: each holds U divided by the owners, and one owner holds U (SHARD-v2 R60)"

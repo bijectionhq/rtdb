@@ -460,6 +460,9 @@ impl Event {
 
     fn stored_row(&self, def: &Defined) -> Option<Row> {
         let mut row = self.row.clone()?;
+        if def.reads_written() && let Ok(written) = i64::try_from(self.at) {
+            row.columns.insert(crate::model::WRITTEN_COLUMN.to_owned(), Value::Int64(written));
+        }
         for column in &def.def.columns {
             if def.predates(&column.name, Some(self.at)) && let Some(backfill) = &column.backfill {
                 row.columns.entry(column.name.clone()).or_insert_with(|| backfill.clone());
@@ -870,6 +873,33 @@ mod tests {
         let read = complete(db.read(&[text()], at, &ReaderScope::Unrestricted, 1 << 20, Timestamp(20))).unwrap();
         let Answer::Ranked(page) = &read.result.answers[0].answer else { panic!("ranked page") };
         page.rows.iter().map(|((row, _), score)| (row.id.clone(), *score)).collect()
+    }
+
+    // SHARD-v2 R60, RECONCILED-52 T2 (fixtures are guesses, unrun: the answer's rows are `(Row, _)` pairs). The version filled at commit
+    // and the ordinal a request records within its commit order the requests of two commits.
+    #[test]
+    fn a_version_and_ordinal_index_orders_the_requests_of_two_commits() {
+        use crate::{filter::{Column, OrderKey}, model::WRITTEN_COLUMN};
+        let request = |id: u8, ordinal: i64| {
+            let Mutation::Put { table, mut row } = put(id, "request", b"subject") else { unreachable!() };
+            row.columns.insert("ordinal".into(), Term::Value(Value::Int64(ordinal)));
+            Mutation::Put { table, row }
+        };
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        let Mutation::Define(mut def) = definition() else { unreachable!() };
+        def.columns.push(ColumnDef { name: "ordinal".into(), ty: ColumnType::Int64, nullable: true, backfill: None });
+        def.indexes = vec![IndexDef { name: "by_commit".into(), kind: IndexKind::Ordered { columns: vec![WRITTEN_COLUMN.into(), "ordinal".into()] } }];
+        def.validate().unwrap();
+        apply(&mut db, 1, vec![Mutation::Define(def)]);
+        apply(&mut db, 2, vec![request(1, 1), request(2, 0)]);
+        apply(&mut db, 3, vec![request(3, 1), request(4, 0)]);
+        let mut query = text();
+        let by = |name: &str| OrderKey { column: Column::Field(name.into()), descending: false };
+        query.shape = Shape::Rows { project: Projection::All, order: vec![by(WRITTEN_COLUMN), by("ordinal")], limit: 20, after: None };
+        let read = complete(db.read(&[query], None, &ReaderScope::Unrestricted, 1 << 20, Timestamp(20))).unwrap();
+        let Answer::Rows { rows, .. } = &read.result.answers[0].answer else { panic!("rows") };
+        let ids: Vec<u8> = rows.iter().map(|(row, _)| row.id[0]).collect();
+        assert_eq!(ids, vec![2, 1, 4, 3], "the first commit's requests by ordinal, then the second's: (version, ordinal) is the submission order");
     }
 
     #[test]

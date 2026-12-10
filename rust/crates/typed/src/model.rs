@@ -16,6 +16,16 @@ use crate::submit::Overflow;
 
 /// The longest table, column or index name, in bytes.
 pub const MAX_NAME_BYTES: usize = 63;
+
+/// The pseudo-column an ordered index may name to order rows by the version filled at commit (SHARD-v2 R60, RECONCILED-52 T2): the
+/// log position of the batch that wrote the row version, which is the commit's place on the one version line, whichever shard owns
+/// the row. It is never declared, written or stored (no declared name starts with `_`); a read of a table with such an index shows
+/// it as an `Int64` column, so a keyset cursor over it resumes. A kernel that records each request's ordinal within its commit in
+/// a declared `Int64` column indexes `(_written, ordinal)`, which orders every request of every commit across owners.
+pub const WRITTEN_COLUMN: &str = "_written";
+
+/// The type of [`WRITTEN_COLUMN`].
+static WRITTEN_TYPE: ColumnType = ColumnType::Int64;
 /// The most declared columns one table holds.
 pub const MAX_COLUMNS: usize = 1024;
 /// The most indexes one table declares.
@@ -345,6 +355,11 @@ pub struct IndexDef {
 }
 
 impl IndexDef {
+    /// Whether this index orders by the version filled at commit ([`WRITTEN_COLUMN`]).
+    pub fn reads_written(&self) -> bool {
+        matches!(&self.kind, IndexKind::Ordered { columns } if columns.iter().any(|column| column == WRITTEN_COLUMN))
+    }
+
     pub fn fields(&self) -> impl Iterator<Item = &str> {
         let (first, rest) = match &self.kind {
             IndexKind::Ordered { columns } => (columns.as_slice(), &[][..]),
@@ -469,6 +484,19 @@ impl TableDef {
 
     pub fn index(&self, name: &str) -> Option<&IndexDef> { self.indexes.iter().find(|index| index.name == name) }
 
+    /// Whether an index of this table orders by the version filled at commit, so its rows read with [`WRITTEN_COLUMN`].
+    pub fn reads_written(&self) -> bool { self.indexes.iter().any(IndexDef::reads_written) }
+
+    /// The type of `name` as a read or an order sees it: a declared column's, or [`WRITTEN_COLUMN`]'s `Int64` where an index of
+    /// this table orders by it.
+    pub fn readable_type(&self, name: &str) -> Option<&ColumnType> {
+        match self.column(name) {
+            Some(column) => Some(&column.ty),
+            None if name == WRITTEN_COLUMN && self.reads_written() => Some(&WRITTEN_TYPE),
+            None => None,
+        }
+    }
+
     /// Distinct names, valid types, and indexes over existing columns of a fitting type.
     pub fn validate(&self) -> Result<(), String> {
         if self.columns.len() > MAX_COLUMNS || self.indexes.len() > MAX_INDEXES {
@@ -494,7 +522,7 @@ impl TableDef {
                 IndexKind::Ordered { columns } => {
                     !columns.is_empty()
                         && columns.iter().collect::<BTreeSet<_>>().len() == columns.len()
-                        && columns.iter().all(|column| fits(column, &ColumnType::ordered))
+                        && columns.iter().all(|column| column == WRITTEN_COLUMN || fits(column, &ColumnType::ordered))
                 }
                 IndexKind::Total { group_by, sums, .. } => {
                     group_by.iter().collect::<BTreeSet<_>>().len() == group_by.len()
@@ -540,6 +568,12 @@ pub struct Defined {
 }
 
 impl Defined {
+    /// Whether an index this table has or stages orders by the version filled at commit ([`WRITTEN_COLUMN`]), so the rows its
+    /// indexes derive from carry it.
+    pub fn reads_written(&self) -> bool {
+        self.def.reads_written() || self.staged.iter().any(|stage| stage.index.reads_written())
+    }
+
     /// A table defined anew, every column with it.
     pub fn fresh(def: TableDef) -> Self { Self { def, added: BTreeMap::new(), staged: Vec::new() } }
 
@@ -621,7 +655,7 @@ impl Row {
         if !def.expires && self.expires.is_some() {
             return Err(format!("Table {} has no lifetime", def.table));
         }
-        if let Some(name) = self.columns.keys().find(|name| def.column(name).is_none()) {
+        if let Some(name) = self.columns.keys().find(|name| name.as_str() != WRITTEN_COLUMN && def.column(name).is_none()) {
             return Err(format!("Table {} has no column {name}", def.table));
         }
         for column in &def.columns {
@@ -723,6 +757,18 @@ mod tests {
         assert_eq!(serde_json::from_str::<TableDef>(&json).unwrap().place_by, None);
         let placed_json = serde_json::to_string(&placed(Some(PlaceBy::place()))).unwrap();
         assert_eq!(serde_json::from_str::<TableDef>(&placed_json).unwrap().place_by, Some(PlaceBy::place()));
+    }
+
+    // SHARD-v2 R60 (fixtures are guesses, unrun): an ordered index may order by the version filled at commit and a declared column.
+    #[test]
+    fn an_ordered_index_may_name_the_version_filled_at_commit_and_no_row_may_write_it() {
+        let mut def = backfilled(None);
+        def.indexes = vec![IndexDef { name: "by_commit".to_owned(), kind: IndexKind::Ordered { columns: vec![WRITTEN_COLUMN.to_owned(), "count".to_owned()] } }];
+        assert!(def.validate().is_ok());
+        assert!(def.reads_written());
+        assert_eq!(def.readable_type(WRITTEN_COLUMN), Some(&ColumnType::Int64), "a read and an order see it as an Int64");
+        assert_eq!(backfilled(None).readable_type(WRITTEN_COLUMN), None, "a table with no such index has no such column");
+        assert!(!declared_identifier(WRITTEN_COLUMN), "no declared column can take its name");
     }
 
     #[test]

@@ -43,7 +43,7 @@ impl Column {
 
     fn check<'a>(&self, def: &'a TableDef) -> Result<Option<&'a ColumnType>, String> {
         match self {
-            Self::Field(name) => def.column(name).map(|column| Some(&column.ty)).ok_or_else(|| format!("Table {} has no column {name}", def.table)),
+            Self::Field(name) => def.readable_type(name).map(Some).ok_or_else(|| format!("Table {} has no column {name}", def.table)),
             Self::ValidFrom | Self::ValidTo if !def.valid_time => Err(format!("Table {} has no valid time", def.table)),
             Self::Expires if !def.expires => Err(format!("Table {} has no lifetime", def.table)),
             _ => Ok(None),

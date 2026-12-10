@@ -1,0 +1,40 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/typed/src/model.rs"
+      ],
+      "require": {
+        "an ordered index may order by the version filled at commit as well as by declared columns, and no other kind may (SHARD-v2 R60)": "IndexKind::Ordered\\s+\\{\\s+columns\\s+\\}\\s+=>\\s+\\{[^}]*columns\\.iter\\(\\)\\.all\\(\\|column\\|\\s+column\\s+==\\s+WRITTEN_COLUMN\\s+\\|\\|\\s+fits\\(column,\\s+\\&ColumnType::ordered\\)\\)",
+        "a row names no column it does not declare, but the version filled at commit is read back, never written (SHARD-v2 R60)": "name\\.as_str\\(\\)\\s+!=\\s+WRITTEN_COLUMN\\s+&&\\s+def\\.column\\(name\\)\\.is_none\\(\\)",
+        "the version filled at commit reads as an Int64 only where an index of the table orders by it (SHARD-v2 R60)": "None\\s+if\\s+name\\s+==\\s+WRITTEN_COLUMN\\s+&&\\s+self\\.reads_written\\(\\)\\s+=>\\s+Some\\(\\&WRITTEN_TYPE\\)",
+        "a table reads its version when an index it has or stages orders by it (SHARD-v2 R60)": "self\\.def\\.reads_written\\(\\)\\s+\\|\\|\\s+self\\.staged\\.iter\\(\\)\\.any\\(\\|stage\\|\\s+stage\\.index\\.reads_written\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/filter.rs"
+      ],
+      "require": {
+        "an order or a filter may name the version filled at commit where the table reads it (SHARD-v2 R60)": "Self::Field\\(name\\)\\s+=>\\s+def\\.readable_type\\(name\\)\\.map\\(Some\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/typed/cells.rs"
+      ],
+      "require": {
+        "a stored row reads the version filled at commit from its written basis, the commit's place on the one version line (SHARD-v2 R60)": "if\\s+defined\\.reads_written\\(\\)\\s+&&\\s+let\\s+Some\\(written\\)\\s+=\\s+written\\.and_then\\(\\|position\\|\\s+i64::try_from\\(position\\)\\.ok\\(\\)\\)\\s+\\{\\s+columns\\.insert\\(rtdb_typed::model::WRITTEN_COLUMN\\.to_owned\\(\\),\\s+Value::Int64\\(written\\)\\);",
+        "the version filled at commit is never stored as a column (SHARD-v2 R60)": "if\\s+!value\\.is_null\\(\\)\\s+&&\\s+name\\s+!=\\s+rtdb_typed::model::WRITTEN_COLUMN\\s+\\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/memory.rs"
+      ],
+      "require": {
+        "the memory store reads the version of an event as the commit it was written at (SHARD-v2 R60)": "if\\s+def\\.reads_written\\(\\)\\s+&&\\s+let\\s+Ok\\(written\\)\\s+=\\s+i64::try_from\\(self\\.at\\)\\s+\\{\\s+row\\.columns\\.insert\\(crate::model::WRITTEN_COLUMN\\.to_owned\\(\\),\\s+Value::Int64\\(written\\)\\);"
+      }
+    }
+  ]
+}

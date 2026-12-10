@@ -34,6 +34,7 @@ fn definition() -> Mutation {
         columns: vec![column("text"), column("tag")],
         indexes: vec![
             IndexDef { name: "by_text".into(), kind: IndexKind::Ordered { columns: vec!["text".into()] } },
+            IndexDef { name: "by_commit".into(), kind: IndexKind::Ordered { columns: vec![rtdb_typed::model::WRITTEN_COLUMN.into(), "tag".into()] } },
             IndexDef {
                 name: "by_tag".into(),
                 kind: IndexKind::Total { group_by: vec!["tag".into()], sums: Vec::new(), keeps_erased: false, overflow: Default::default() },
@@ -126,6 +127,30 @@ async fn an_ordered_read_pages_across_two_owners_under_a_cursor() {
     }
     let expected: Vec<Vec<u8>> = (0..ROWS).map(|index| format!("n-{index:02}").into_bytes()).collect();
     assert_eq!(seen, expected, "the pages partition both owners' rows in index order, each once");
+}
+
+/// SHARD-v2 R60 (RECONCILED-52 T2, unrun): an index over the version filled at commit orders the requests of every commit across
+/// both owners, whichever shard wrote them. Each row is its own commit, written in index order, so the version order is the write order.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_index_over_the_version_filled_at_commit_orders_two_owners_commits_by_version() {
+    let (driver, _cell) = two_owners().await;
+    let order = [Column::Field(rtdb_typed::model::WRITTEN_COLUMN.into()), Column::Field("tag".into())]
+        .into_iter().map(|column| OrderKey { column, descending: false }).collect();
+    let mut paged = query(Shape::Rows { project: Projection::All, order, limit: 7, after: None });
+    let mut seen = Vec::new();
+    let mut versions = Vec::new();
+    loop {
+        let (read, _) = driver.adapter_read(vec![paged.clone()], None, NoEvidence, &ReaderScope::Unrestricted, &CancellationToken::new()).await.unwrap();
+        let Answer::Rows { rows, resume } = &read.answers[0].answer else { panic!("expected a rows page: {:?}", read.answers[0].answer) };
+        seen.extend(rows.iter().map(|(row, _)| row.id.clone()));
+        versions.extend(rows.iter().map(|(row, _)| row.columns[rtdb_typed::model::WRITTEN_COLUMN].clone()));
+        let Shape::Rows { after, .. } = &mut paged.shape else { unreachable!() };
+        *after = resume.clone();
+        if resume.is_none() { break; }
+    }
+    let expected: Vec<Vec<u8>> = (0..ROWS).map(|index| format!("n-{index:02}").into_bytes()).collect();
+    assert_eq!(seen, expected, "the rows of both owners come in the order their commits were written, each once");
+    assert!(versions.windows(2).all(|pair| pair[0] < pair[1]), "each row's version is its commit's place on the one version line");
 }
 
 /// The typed feed merges both owners' touches by version: ascending, each version's touch once, across the split.

@@ -131,7 +131,8 @@ pub fn cells(row: &Row) -> Result<StructFields<Stored>> {
         cells.insert(EXPIRES.to_owned(), timestamp(expires));
     }
     for (name, value) in &row.columns {
-        if !value.is_null() {
+        // The version filled at commit is read back from the written basis, never stored as a column.
+        if !value.is_null() && name != rtdb_typed::model::WRITTEN_COLUMN {
             cells.insert(name.clone(), stored(value)?);
         }
     }
@@ -186,6 +187,11 @@ pub fn row(defined: &Defined, key: &[u8], valid: Interval, cells: &StructFields<
         };
         Ok((column.name.clone(), read))
     }).filter(|entry| !matches!(entry, Ok((_, Value::Null)))).collect::<Result<_>>()?;
+    let mut columns: BTreeMap<String, Value> = columns;
+    // SHARD-v2 R60: a table with an index over the version filled at commit reads it as `_written`, from the written basis.
+    if defined.reads_written() && let Some(written) = written.and_then(|position| i64::try_from(position).ok()) {
+        columns.insert(rtdb_typed::model::WRITTEN_COLUMN.to_owned(), Value::Int64(written));
+    }
     Ok(Row { id: id.to_vec(), place, units, valid, expires: expires.filter(|_| def.expires), columns })
 }
 
