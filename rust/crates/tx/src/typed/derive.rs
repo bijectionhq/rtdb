@@ -590,8 +590,8 @@ mod tests {
         let sections = [Section::new(entries)];
         let places = [b"home".to_vec()].into();
         let hits = |cut, valid, now, query, mask: &EraseMask| {
-            TextRead::new(&places, analyzer, query, &ValidSelect::At(valid), now)
-                .rank(&IndexRead::new(&sections, cut, mask)).unwrap()
+            let text = TextRead::new(analyzer, query, &ValidSelect::At(valid), now);
+            text.rank(&[(&text.ranges(&places), IndexRead::new(&sections, cut, mask))]).unwrap()
         };
         let unmasked = EraseMask::default();
         assert_eq!(hits(1, 15, 20, "FOX", &unmasked)[0].version, version_of(&older));
@@ -600,6 +600,58 @@ mod tests {
         assert_eq!(hits(2, 15, 24, "owl", &unmasked).len(), 1);
         assert!(hits(2, 15, 25, "owl", &unmasked).is_empty());
         assert!(hits(2, 5, 25, "fox", &EraseMask::new([version_of(&older)])).is_empty());
+    }
+
+    #[test]
+    fn text_combines_partition_statistics_before_ranking_any_postings() {
+        use crate::typed::{filter::ValidSelect, model::TextAnalyzer, text::TextRead};
+
+        let mut defined = parts();
+        let analyzer = TextAnalyzer::default();
+        defined.def.columns[0].ty = ColumnType::Utf8;
+        defined.def.indexes[0].kind = IndexKind::Text { column: "part".to_owned(), analyzer };
+        let doc = |iid, id: &[u8], place: &[u8], text: &str| {
+            let mut document = row(id, b"");
+            document.place = place.to_vec();
+            document.columns.insert("part".to_owned(), Value::Utf8(text.to_owned()));
+            put(iid, 1, &document)
+        };
+        let left = doc(1, b"a", b"left", "fox");
+        let right = doc(2, b"b", b"right", "fox owl");
+        let corpus = doc(3, b"c", b"right", "owl owl owl");
+        let derive = |events| {
+            let entries = derive_rows(&defined, 0, events).unwrap().into_values().next().unwrap();
+            Section::new(entries)
+        };
+        let left_sections = [derive(vec![left.clone()])];
+        let right_sections = [derive(vec![right.clone(), corpus.clone(), event(3, 2, StoredOperation::Delete)])];
+        let joined = [left_sections[0].clone(), right_sections[0].clone()];
+        let text = TextRead::new(analyzer, "fox", &ValidSelect::All, 10);
+        let left_range = text.ranges(&[b"left".to_vec()].into());
+        let right_range = text.ranges(&[b"right".to_vec()].into());
+        let both_ranges = text.ranges(&[b"left".to_vec(), b"right".to_vec()].into());
+        let mask = EraseMask::default();
+        for cut in [1, 2] {
+            let hits = text.rank(&[
+                (&left_range, IndexRead::new(&left_sections, cut, &mask)),
+                (&right_range, IndexRead::new(&right_sections, cut, &mask)),
+            ]).unwrap();
+            let single = text.rank(&[(&both_ranges, IndexRead::new(&joined, cut, &mask))]).unwrap();
+            assert_eq!(hits.iter().map(|hit| hit.partition).collect::<Vec<_>>(), [0, 1]);
+            assert_eq!(hits.iter().map(|hit| (&hit.key, hit.version, hit.score)).collect::<Vec<_>>(),
+                single.iter().map(|hit| (&hit.key, hit.version, hit.score)).collect::<Vec<_>>());
+            let (n, avg) = if cut == 1 { (3.0_f64, 2.0) } else { (2.0, 1.5) };
+            let expected = (1.0 + (n - 2.0 + 0.5) / 2.5).ln() * 2.2 / (1.0 + 1.2 * (0.25 + 0.75 / avg));
+            assert!((hits[0].score.0 - expected).abs() < 1e-12);
+        }
+        let admitted = [version_of(&right)].into();
+        let hits = text.rank(&[
+            (&left_range, IndexRead::new(&left_sections, 1, &mask)),
+            (&right_range, IndexRead::new(&right_sections, 1, &mask).with_admitted_versions(Some(&admitted))),
+        ]).unwrap();
+        let expected = (1.0_f64 + 0.5 / 2.5).ln() * 2.2 / (1.0 + 1.2 * (0.25 + 0.75 / 1.5));
+        assert_eq!(hits.len(), 2);
+        assert!((hits[0].score.0 - expected).abs() < 1e-12);
     }
 
     #[test]

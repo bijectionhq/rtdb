@@ -107,6 +107,19 @@ rule RankTextAtCut {
             not state.erased.contains(v)
 }
 
+rule CombineTextStatistics {
+    -- I4: the query's selected places are disjoint across the parts of its pinned cut.
+    -- Each part supplies exact signed document count, document length and document frequency for its selected places.
+    -- The ranking phase uses their sums as one corpus and reads postings from the same parts as the statistics phase.
+    when: TextPartitionsRanked(partitions, statistics_cut, postings_cut, documents, length, df)
+
+    ensures:
+        statistics_cut = postings_cut
+        documents = sum(p in partitions: p.documents)
+        length = sum(p in partitions: p.length)
+        df = sum(p in partitions: p.df)
+}
+
 rule CarrySectionsThroughFlushAndMerge {
     -- Stage 3+4: a flush writes each frozen head section beside the file it publishes for the table, sealed and retired
     -- with it; a filtered fork's birth file carries the sections derived from its rows alone.

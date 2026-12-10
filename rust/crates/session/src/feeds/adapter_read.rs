@@ -194,8 +194,9 @@ pub(crate) async fn read_typed_at(
         for &(number, query) in &selected {
             match &query.shape {
                 Shape::Text { .. } => {
+                    let places = section_places(&query.predicate, &members);
                     let (answer, cost) = text_answer(
-                        &captured, cut, defined, query, &members, &derivation, &mut admission, access, visible,
+                        &[(&captured, places)], cut, defined, query, &derivation, &mut admission, access, visible,
                     ).await?;
                     section_answers.insert(number, answer);
                     pages = pages.saturating_add(cost.ordered_pages);
@@ -306,43 +307,56 @@ fn invalid_predicate(message: impl Into<String>) -> Anomaly {
 }
 
 async fn text_answer(
-    captured: &OrderedRanges<'_>, cut: Cut, defined: &Defined, query: &Query, members: &BTreeSet<Vec<u8>>,
+    partitions: &[(&OrderedRanges<'_>, BTreeSet<Vec<u8>>)], cut: Cut, defined: &Defined, query: &Query,
     derivation: &TypedDerivation, budget: &mut ReadBudget, access: RowAccess<'_>,
     visible: impl Fn(&StructFields<Value>) -> bool + Copy,
 ) -> Result<(Answer<AdapterRow>, AdapterWork)> {
     let Shape::Text { index: name, query: terms, project, limit } = &query.shape else { unreachable!() };
     let Some(IndexKind::Text { analyzer, .. }) = defined.def.index(name).map(|index| &index.kind) else { unreachable!() };
-    let selected = section_places(&query.predicate, members);
-    let text = TextRead::new(&selected, *analyzer, terms, &query.predicate.valid, cut.system_time.0);
+    let text = TextRead::new(*analyzer, terms, &query.predicate.valid, cut.system_time.0);
     let mut work = AdapterWork { ordered_pages: 0, ordered_versions: 0 };
-    let Some(range) = text.section_range() else { return Ok((Answer::Ranked(Vec::new()), work)); };
     let table = defined.def.table.table_ref();
-    let key = section_key(&defined.def, name, captured.generation(&table)).ok_or_else(|| invalid_predicate("No text projection"))?;
-    let sections = captured.index_sections(&key, &range, derivation, budget).await?;
-    let read = sections.read();
-    let admitted = if matches!(access, RowAccess::Labels(_)) {
-        Some(admitted_versions(captured, cut, defined, text.document_rows(&read)?, budget, visible).await?)
-    } else {
-        None
-    };
-    let ranked = text.rank(&read.with_admitted_versions(admitted.as_ref()))?;
+    let mut inputs = Vec::new();
+    for (captured, places) in partitions {
+        let ranges = text.ranges(places);
+        let Some(range) = ranges.section_range() else { continue };
+        let key = section_key(&defined.def, name, captured.generation(&table)).ok_or_else(|| invalid_predicate("No text projection"))?;
+        let sections = captured.index_sections(&key, &range, derivation, budget).await?;
+        let admitted = if matches!(access, RowAccess::Labels(_)) {
+            let documents = text.document_rows(&ranges, &sections.read())?;
+            Some(admitted_versions(captured, cut, defined, documents, budget, visible).await?)
+        } else {
+            None
+        };
+        inputs.push((*captured, ranges, sections, admitted));
+    }
+    let reads: Vec<_> = inputs.iter().map(|(_, ranges, sections, admitted)| {
+        (ranges, sections.read().with_admitted_versions(admitted.as_ref()))
+    }).collect();
+    let ranked = text.rank(&reads)?;
     let limit = rtdb_tx::typed::query::effective_limit(*limit);
     let mut answers = Vec::new();
     for candidates in ranked.chunks(128) {
-        let keys: BTreeSet<_> = candidates.iter().map(|hit| &hit.key).collect();
-        let found = seek_ranges(captured, &table, keys.into_iter().map(|key| index::row_point(key)).collect(), budget).await?;
-        work.ordered_pages = work.ordered_pages.saturating_add(found.pages);
-        work.ordered_versions = work.ordered_versions.saturating_add(found.versions);
+        let mut keys = BTreeMap::<_, BTreeSet<_>>::new();
+        for hit in candidates {
+            keys.entry(hit.partition).or_default().insert(&hit.key);
+        }
         let mut passing = BTreeMap::new();
-        for (id, events) in found.entries.into_iter().flatten() {
-            for (version, row) in row_versions(captured, cut, defined, &id, &events, visible).await? {
-                if query.predicate.matches(&row.0) {
-                    passing.entry(version).or_insert(row);
+        for (partition, keys) in keys {
+            let (captured, _, _, _) = &inputs[partition];
+            let found = seek_ranges(captured, &table, keys.into_iter().map(|key| index::row_point(key)).collect(), budget).await?;
+            work.ordered_pages = work.ordered_pages.saturating_add(found.pages);
+            work.ordered_versions = work.ordered_versions.saturating_add(found.versions);
+            for (id, events) in found.entries.into_iter().flatten() {
+                for (version, row) in row_versions(captured, cut, defined, &id, &events, visible).await? {
+                    if query.predicate.matches(&row.0) {
+                        passing.entry((partition, version)).or_insert(row);
+                    }
                 }
             }
         }
         for hit in candidates {
-            if let Some((row, origin)) = passing.remove(&hit.version) {
+            if let Some((row, origin)) = passing.remove(&(hit.partition, hit.version)) {
                 answers.push(((project.apply(row), origin), hit.score));
                 if answers.len() == limit { return Ok((Answer::Ranked(answers), work)); }
             }
