@@ -20,7 +20,7 @@ use rtdb_value::{coord::Version, error::Result, id::Place};
 
 use rtdb_value::index_key::KeyRange;
 
-use rtdb_fold_core::index::section::SectionKey;
+use rtdb_typed::index::section::SectionKey;
 use super::index_read::{IndexSections, SectionSource};
 use super::read::{ShardReader, ShardReads, not_running};
 use super::read_pins::ReadPin;

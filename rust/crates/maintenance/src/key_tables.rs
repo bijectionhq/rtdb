@@ -8,9 +8,12 @@ use std::{collections::BTreeSet, sync::Arc};
 use bytes::Bytes;
 use rtdb_blob::key::ObjectKey;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_fold_core::index::section::{Section, Sign, SignedEntry};
-use rtdb_fold_core::index::section::SectionKey;
-use rtdb_fold_persisted::index::{Beside, IndexDelta, open_section, section_object};
+use rtdb_typed::index::section::{Section, Sign, SignedEntry};
+use rtdb_typed::index::section::SectionKey;
+use {
+    rtdb_fold_persisted::index::{Beside, open_section, section_object},
+    rtdb_typed::index::section::IndexDelta,
+};
 use rtdb_format::event::{EncodedEvent as _, PageEvent};
 use rtdb_value::id::Iid;
 use rtdb_store::ObjectRead;
@@ -108,7 +111,7 @@ impl SegmentCompactor {
         &self, job: &CompactionJob, files: &mut [publication::File], written: &[Option<Written>], names: &mut FreshNames,
     ) -> Result<()> {
         if files.is_empty() { return Ok(()); }
-        let routers = job.mask.as_deref().map(rtdb_fold_core::index::generation::masked_router_sections).unwrap_or_default();
+        let routers = job.mask.as_deref().map(rtdb_fold_persisted::index::masked_router_sections).unwrap_or_default();
         let keys: BTreeSet<SectionKey> = job.inputs.iter()
             .flat_map(|input| input.trie().index_sections().sections.iter().map(|((identity, generation), _)| SectionKey {
                 table: job.table.clone(), identity: *identity, generation: *generation,
@@ -243,7 +246,7 @@ fn held<'a>(
 
 #[cfg(test)]
 mod tests {
-    use rtdb_fold_core::index::{projection::VersionId, section::Summary};
+    use rtdb_typed::index::{projection::VersionId, section::Summary};
 
     use super::*;
 

@@ -544,7 +544,7 @@ mod tests {
         use rtdb_store::register::Cell;
         use crate::test_support::placed_cell::PlacedCell;
         use rtdb_tx::adapter_request::{Mutation, PutRow, Submit, Term};
-        use rtdb_tx::typed::model::{ColumnDef, ColumnType, TableDef, TableName, Value as TypedValue};
+        use rtdb_typed::model::{ColumnDef, ColumnType, TableDef, TableName, Value as TypedValue};
         use rtdb_value::timestamp::Timestamp;
 
         use crate::{
@@ -853,7 +853,7 @@ mod tests {
         use rtdb_value::coord::TerminalCut;
         use crate::test_support::placed_cell::PlacedCell;
         use rtdb_tx::adapter_request::{Mutation, PutRow, Submit, Term};
-        use rtdb_tx::typed::model::{ColumnDef, ColumnType, TableDef, TableName, Value as TypedValue};
+        use rtdb_typed::model::{ColumnDef, ColumnType, TableDef, TableName, Value as TypedValue};
         use rtdb_value::timestamp::Timestamp;
 
         use crate::{
@@ -1038,7 +1038,7 @@ mod tests {
         use rtdb_log::deadline::row::{Armed, Slot};
         use crate::test_support::placed_cell::PlacedCell;
         use rtdb_tx::adapter_request::{self as adapter, Evidence, Key, Mutation, PutRow, Submit, Term};
-        use rtdb_tx::typed::model::{ColumnDef, ColumnType, TableDef, TableName, Value as TypedValue};
+        use rtdb_typed::model::{ColumnDef, ColumnType, TableDef, TableName, Value as TypedValue};
         use rtdb_value::timestamp::Timestamp;
 
         use crate::{

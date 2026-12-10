@@ -4,7 +4,7 @@
 //! serves. That place is stable across ownership moves, so a split, a merge or a seat transfer that moves the place
 //! moves the rows of its generations with it, whichever shard's iid prefix their keys would otherwise lie at.
 
-use rtdb_fold_core::index::generation::RouterGenerationId;
+use rtdb_typed::index::generation::RouterGenerationId;
 use rtdb_value::id::EntityId;
 
 use super::routers::{router_generations_table, router_models_table};
@@ -22,7 +22,7 @@ pub fn router_place(effect: &Effect) -> Option<Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_fold_core::index::generation::RouterScope;
+    use rtdb_typed::index::generation::RouterScope;
     use rtdb_value::{id::TableRef, ordered::StructFields, value::Value};
 
     use super::*;

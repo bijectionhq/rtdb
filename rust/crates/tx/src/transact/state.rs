@@ -220,7 +220,7 @@ impl TransactState {
         let mut keys = BTreeSet::new();
         for effect in &tx.effects {
             let Some(table) = effect.written_table() else { continue };
-            if crate::typed::model::TableName::new(&table.schema, &table.table).is_none() { continue; }
+            if rtdb_typed::model::TableName::new(&table.schema, &table.table).is_none() { continue; }
             let iid = match effect {
                 Effect::Put { cells, .. } => cells.get("_id").and_then(|id| id.owned_entity_id().ok())
                     .and_then(|id| snapshot.row_iid(table, &id, Some(cells)).ok()),
@@ -693,7 +693,7 @@ pub(super) fn read_keys(
                         written(table, &row.id, locality.as_ref())
                     }));
                     for row in put {
-                        if let Some(Cell::Value(units)) = row.cells.get(crate::typed::model::UNITS) {
+                        if let Some(Cell::Value(units)) = row.cells.get(rtdb_typed::model::UNITS) {
                             keys.extend(unit_markers(lineage_keys, Some(units)));
                         }
                     }
@@ -728,7 +728,7 @@ pub(crate) fn source_read_keys(
         if let Ok(iid) = head.snapshot().row_iid(table, id, cells) {
             keys.insert(ReadKey::Point { table: table.clone(), iid });
         }
-        keys.extend(unit_markers(head.snapshot().lineage_keys(), cells.and_then(|cells| cells.get(crate::typed::model::UNITS))));
+        keys.extend(unit_markers(head.snapshot().lineage_keys(), cells.and_then(|cells| cells.get(rtdb_typed::model::UNITS))));
         constrained(&head.meta, table, &mut keys);
     }
     keys

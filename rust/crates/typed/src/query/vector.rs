@@ -2,19 +2,11 @@
 
 use std::collections::BinaryHeap;
 
-use rtdb_fold_core::index::{
-    projection::{FlatRouting, VectorRouting, vector_cell_prefix, vector_generation_prefix},
-    section::{SignedEntry, ValidSlice},
-};
+use crate::index::{projection::{FlatRouting, VectorRouting, vector_cell_prefix, vector_generation_prefix}, section::{SignedEntry, ValidSlice}};
 use rtdb_value::{index_key::{KeyRange, prefix_range, split_ordered_place}, place::row_key};
 use rtdb_value::error::{Anomaly, Result};
 
-use crate::typed::{
-    derive::{CoveredFilter, VersionId, sliced_entry_key},
-    filter::Predicate,
-    model::{F32, F64, Row, Value},
-    ranked_sections::RankedSectionSource,
-};
+use crate::{derive::{CoveredFilter, sliced_entry_key}, index::projection::VersionId, filter::Predicate, model::{F32, F64, Row, Value}, ranked_sections::RankedSectionSource};
 
 use super::{Answer, Nearness, RankedWindow, Staged, VectorServed};
 
@@ -111,7 +103,7 @@ impl<'q> VectorCandidates<'q> {
     }
 
     fn candidate(&self, entry: &SignedEntry) -> Result<Option<VectorCandidate>> {
-        let corrupt = || Anomaly::from_code(rtdb_fold_core::errors::CORRUPT_SECTION, "A vector section has an invalid entry");
+        let corrupt = || Anomaly::from_code(crate::errors::CORRUPT_SECTION, "A vector section has an invalid entry");
         let (place, rest) = sliced_entry_key(&entry.key).and_then(split_ordered_place).ok_or_else(corrupt)?;
         let depth = usize::from(*rest.get(8).ok_or_else(corrupt)?);
         let (id, rest) = rest.get(9 + depth * 4..).and_then(split_ordered_place).ok_or_else(corrupt)?;

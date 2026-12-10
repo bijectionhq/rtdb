@@ -3,7 +3,7 @@ use std::{borrow::Cow, collections::BTreeSet, sync::Arc};
 use rtdb_fold_core::erasure::{EraseMark, LineageErasures};
 use rtdb_fold_persisted::{HeadState, index::{Repair, repaired_sections_at}, persisted::{KeySeek, range_work}};
 pub use rtdb_fold_persisted::index::{IndexSections, SectionDerivation};
-pub use rtdb_fold_core::index::section::{ScanDirection, SectionKey};
+use rtdb_typed::index::section::SectionKey;
 use rtdb_value::index_key::KeyRange;
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use {
@@ -77,27 +77,6 @@ impl<'a> OrderedRanges<'a> {
         self.head.meta.definition_at(table, self.cut.system_time).map_or(0, |definition| definition.generation)
     }
 
-    /// The keys of the entries of `key`'s index within `ranges` asserted at the cut, in key order within each range
-    /// (wave 46 I1, `dev/architecture/index.md`): every live segment's head section and the section beside every live
-    /// file of the table, read through the one read path ([`repaired_sections_at`]), with every version the lineage's
-    /// erase ledgers hide masked. Coverage is exact: a visible file whose section is missing or damaged has it derived
-    /// again through `derivation`, charged to `budget`, and the answer is the same.
-    pub async fn index_entries(
-        &self, key: &SectionKey, ranges: &[KeyRange], derivation: &dyn SectionDerivation, budget: &mut ReadBudget,
-        valid: Option<rtdb_tx::typed::filter::ValidSelect>,
-    ) -> Result<Vec<Vec<u8>>> {
-        let Some(lo) = ranges.iter().map(|(lo, _)| lo.clone()).min() else { return Ok(Vec::new()) };
-        let hi = if ranges.iter().any(|(_, hi)| hi.is_empty()) { Vec::new() } else { ranges.iter().map(|(_, hi)| hi.clone()).max().unwrap_or_default() };
-        let sections = self.index_sections(key, &(lo, hi), derivation, budget).await?;
-        let read = sections.read();
-        let temporal = valid.map(|valid| (valid, self.cut.system_time.0));
-        ranges.iter().flat_map(|range| rtdb_tx::typed::derive::ordered_keys(&read, range, ScanDirection::Forward, temporal))
-            .map(|entry| {
-                budget.charge((entry.len() + std::mem::size_of::<Vec<u8>>()) as u64)?;
-                Ok(entry.to_vec())
-            }).collect()
-    }
-
     /// Holds one repaired view at the captured cut for both ranked statistics and candidate reads.
     pub async fn index_sections(
         &self, key: &SectionKey, range: &KeyRange, derivation: &dyn SectionDerivation, budget: &mut ReadBudget,
@@ -108,7 +87,7 @@ impl<'a> OrderedRanges<'a> {
     }
 
     /// Reads the router lifecycle and model rows at this pinned cut under the ranked read's memory admission.
-    pub async fn vector_routers(&self, budget: &mut ReadBudget) -> Result<Vec<rtdb_tx::typed::routers::CommittedRouter>> {
+    pub async fn vector_routers(&self, budget: &mut ReadBudget) -> Result<Vec<rtdb_typed::index::router::CommittedRouter>> {
         use rtdb_fold_persisted::persisted::{ReadKey, prefetch};
         use rtdb_tx::typed::routers::{committed_routers, router_generations_table, router_models_table};
 

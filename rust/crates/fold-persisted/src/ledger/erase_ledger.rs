@@ -70,7 +70,7 @@ pub struct Entry {
     /// `T_INFLIGHT` when the erase was recorded, in microseconds: the bound its receipt states and every read of work
     /// opened before it is held to, whatever the cell's bound is later.
     pub inflight_micros: u64,
-    /// The units an erase by unit closed, each by its domain-separated digest (`rtdb_tx::erased_units::UnitDigest`), so
+    /// The units an erase by unit closed, each by its domain-separated digest (`rtdb_value::unit_digest::UnitDigest`), so
     /// the ledger holds no plaintext unit: every database of the fork family refuses a later write of a row carrying
     /// one. Empty for an erase of whole subjects.
     pub units: Vec<[u8; 32]>,

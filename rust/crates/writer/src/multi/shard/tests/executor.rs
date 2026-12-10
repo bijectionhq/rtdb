@@ -874,7 +874,7 @@ fn put_carrying(key: &[u8], anchor: Place, id: i64, units: &[&[u8]]) -> GuardedW
 fn carry_units(write: &mut GuardedWrite, units: &[&[u8]]) {
     let RowEffect::Put { rows, .. } = &mut write.then.rows[0] else { unreachable!("a put") };
     let units = rtdb_value::list_value::ListValue::try_from_cells(units.iter().map(|unit| Ok(rtdb_value::value::Value::Binary(unit.to_vec())))).unwrap();
-    rows[0].cells.insert(rtdb_tx::typed::model::UNITS.into(), rtdb_tx::transact::Cell::Value(rtdb_value::value::Value::List(units)));
+    rows[0].cells.insert(rtdb_typed::model::UNITS.into(), rtdb_tx::transact::Cell::Value(rtdb_value::value::Value::List(units)));
 }
 
 /// The unit a write's reply refuses `Erased{unit}`, `None` for any other reply.
@@ -891,7 +891,7 @@ fn erased_unit_of(reply: &Result<Receipt>) -> Option<Vec<u8>> {
 /// Folds the erase of `units` at `at` into `writer`'s ledger, as every shard folds home's global erase record at its own
 /// version (SHARD-v2 A13).
 fn fold_erase(writer: &mut ShardWriter, units: &[&[u8]], at: Version) {
-    let digests: Vec<[u8; 32]> = units.iter().map(|unit| rtdb_tx::erased_units::UnitDigest::of(unit).0).collect();
+    let digests: Vec<[u8; 32]> = units.iter().map(|unit| rtdb_value::unit_digest::UnitDigest::of(unit).0).collect();
     writer.close_units(&digests, at).unwrap();
 }
 
@@ -932,8 +932,8 @@ async fn a_shard_s_erased_unit_ledger_survives_a_snapshot_of_its_placement_map()
     fold_erase(&mut writers[1], &[b"gone"], Version(5));
     let placement = writers[1].head().meta.shard_placement().clone();
     let restored = rtdb_fold_persisted::history::ShardPlacement::try_decode(&placement.encode().unwrap()).unwrap();
-    assert!(restored.is_unit_erased(&rtdb_tx::erased_units::UnitDigest::of(b"gone").0));
-    assert!(!restored.is_unit_erased(&rtdb_tx::erased_units::UnitDigest::of(b"kept").0));
+    assert!(restored.is_unit_erased(&rtdb_value::unit_digest::UnitDigest::of(b"gone").0));
+    assert!(!restored.is_unit_erased(&rtdb_value::unit_digest::UnitDigest::of(b"kept").0));
     assert_eq!(restored, placement);
 }
 
@@ -985,7 +985,7 @@ async fn root_erases(
     database: &Database, marks: &rtdb_fold_persisted::ledger::erase_ledger::MaskingMarks, root: uuid::Uuid, units: &[&[u8]],
 ) {
     use rtdb_fold_persisted::ledger::erase_ledger::{EraseLedger, OwedEntry};
-    let digests: Vec<[u8; 32]> = units.iter().map(|unit| rtdb_tx::erased_units::UnitDigest::of(unit).0).collect();
+    let digests: Vec<[u8; 32]> = units.iter().map(|unit| rtdb_value::unit_digest::UnitDigest::of(unit).0).collect();
     let ledger = EraseLedger::new(Arc::clone(&database.store), database.store.as_ref().clone(), "test".into(), root, Some(marks.clone()));
     ledger.write(database.store.as_ref(), OwedEntry {
         position: 4, t_e: Timestamp(40), erase_by: Timestamp(80), erased: &[], versions: &[], units: &digests, resolves: &[], scope: vec![root], shards: Vec::new(),
@@ -1105,7 +1105,7 @@ async fn home_resolves_a_family_erase_at_vg_and_a_shard_above_it_refuses_the_uni
     let (own, root) = (uuid::Uuid::from_u128(0xc0), uuid::Uuid::from_u128(0xc1));
     let (family, marks) = family_before_erase(&database, own, root).await;
     writers[0].with_family(Arc::clone(&family));
-    let digest = rtdb_tx::erased_units::UnitDigest::of(b"gone").0;
+    let digest = rtdb_value::unit_digest::UnitDigest::of(b"gone").0;
     let earlier = id_on(&writers[1], ShardId(1));
     let carrier = (earlier + 1..).find(|id| id_on_shard(&writers[1], *id) == ShardId(1)).unwrap();
     let below = writers[1].transact(&[put_carrying(b"below-vg", ONE, earlier, &[b"gone"])]).await.remove(0);

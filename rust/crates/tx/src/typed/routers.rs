@@ -3,10 +3,13 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_fold_core::index::generation::{Coverage, RouterGeneration, RouterGenerationId, RouterGenerationState, RouterScope};
-use rtdb_fold_core::index::router::RouterModel;
-use rtdb_fold_core::index::generation::{masked_router_sections, router_section_identity};
-use rtdb_fold_core::index::section::SectionKey;
+use rtdb_fold_persisted::index::masked_router_sections;
+use rtdb_typed::index::router::CommittedRouter;
+
+use rtdb_typed::index::generation::{Coverage, RouterGeneration, RouterGenerationId, RouterGenerationState, RouterScope};
+use rtdb_typed::index::router::RouterModel;
+use rtdb_typed::index::generation::router_section_identity;
+use rtdb_typed::index::section::SectionKey;
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_value::{coord::{Cut, Version}, error::{Anomaly, Result}, id::EntityId, ordered::StructFields, value::Value};
@@ -14,7 +17,7 @@ use sha2::{Digest, Sha256};
 
 use crate::transact::TxKey;
 
-pub use rtdb_fold_core::index::generation::{router_generations_table, router_models_table};
+pub use rtdb_typed::index::generation::{router_generations_table, router_models_table};
 
 /// The router and its calibration, together with the units of every training and calibration sample.
 #[derive(Clone, Debug)]
@@ -167,23 +170,7 @@ pub(crate) fn training_units(cells: &StructFields<Value>) -> Result<impl Iterato
 }
 
 pub(crate) fn invalid_router_record() -> Anomaly {
-    Anomaly::from_code(rtdb_fold_core::errors::CORRUPT_SECTION, "An index router has an invalid committed row")
-}
-
-/// A learned model as signed section derivation sees it at one captured basis.
-pub struct CommittedRouter {
-    pub generation: RouterGeneration,
-    pub model: RouterModel,
-    pub key: SectionKey,
-}
-
-impl CommittedRouter {
-    pub fn activation(&self) -> Option<Version> {
-        match self.generation.state() {
-            RouterGenerationState::Active { activated_at } => Some(activated_at),
-            RouterGenerationState::Staged | RouterGenerationState::Tainted { .. } | RouterGenerationState::Retired { .. } => None,
-        }
-    }
+    Anomaly::from_code(rtdb_typed::errors::CORRUPT_SECTION, "An index router has an invalid committed row")
 }
 
 pub fn committed_routers(

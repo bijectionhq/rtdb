@@ -229,7 +229,7 @@ impl<'a> Patcher<'a> {
             if expected != Some(<[u8; 32]>::from(sha2::Sha256::digest(&bytes)).as_slice()) {
                 return Err(corrupt(format!("An index section of {} does not match its digest", site.table)));
             }
-            let section = rtdb_fold_core::index::section::Section::decode(&bytes)?;
+            let section = rtdb_typed::index::section::Section::decode(&bytes)?;
             let kept = section.retaining(|entry| {
                 subjects.slot(site.table, rtdb_value::id::Iid(entry.version.iid), Timestamp(entry.version.system_from), entry.version.ordinal).is_none()
             });

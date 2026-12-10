@@ -3,7 +3,7 @@ use std::marker::PhantomData;
 use aes_siv::{KeyInit, siv::Aes256Siv};
 use async_trait::async_trait;
 use rtdb_crypto::symmetric::hkdf_sha256;
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::{error::{Anomaly, Result}, read_token::TokenPayload};
 use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 
@@ -11,39 +11,6 @@ const FORMAT: &[u8] = b"RTDBT\x03";
 const DERIVATION_CONTEXT: &[u8] = b"rtdb.v1/aes-siv-512/1";
 const HEADER_BYTES: usize = FORMAT.len() + 16 + 8 + 32;
 const TAG_BYTES: usize = 16;
-
-pub trait TokenPayload {
-    const PURPOSE: &'static str;
-    const MAX_BYTES: usize;
-
-    fn invalid() -> Anomaly;
-}
-
-/// Distinct envelope purpose for typed derived-index read evidence.
-pub struct DerivedReadToken;
-
-impl TokenPayload for DerivedReadToken {
-    const PURPOSE: &'static str = "rtdb.read/derived-witness/v1";
-    const MAX_BYTES: usize = 16 * 1024;
-
-    fn invalid() -> Anomaly {
-        let kind = rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::InvalidReadWitness);
-        Anomaly::from_code(kind.code(), "The derived read witness is invalid or expired")
-    }
-}
-
-/// An opaque work position for a typed section scan.
-pub struct SectionCursorToken;
-
-impl TokenPayload for SectionCursorToken {
-    const PURPOSE: &'static str = "rtdb.read/section-cursor/v1";
-    const MAX_BYTES: usize = 32 * 1024 * 1024;
-
-    fn invalid() -> Anomaly {
-        let kind = rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::InvalidPredicate);
-        Anomaly::from_code(kind.code(), "The section cursor does not match the retained read")
-    }
-}
 
 /// Unwrapped symmetric key material for one token key generation.
 #[derive(Clone)]

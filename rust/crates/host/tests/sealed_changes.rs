@@ -40,9 +40,9 @@ use rtdb_log::{PoolLog, restorable_floor::RestorableFloor, writer_seal::Verified
 use rtdb_value::coord::TerminalCut;
 use rtdb_store::{register::{Cell, Db, Pool}, directory::registers::terminal::{ScopedTerminalRecord, TerminalDecision, TerminalRecord}};
 use fixtures::placed_cell::PlacedCell;
-use rtdb_tx::{
-    adapter_request as adapter,
-    typed::model::{ColumnDef, ColumnType, TableDef, TableName, Value},
+use {
+    rtdb_tx::adapter_request as adapter,
+    rtdb_typed::model::{ColumnDef, ColumnType, TableDef, TableName, Value},
 };
 use rtdb_unit_store::collection::CollectionRecords;
 use rtdb_value::{
@@ -453,7 +453,7 @@ async fn a_lagging_follower_refuses_both_bounds_below_an_acknowledged_raise() {
 async fn family_erasure_gates_lagging_held_and_sealed_reads() {
     use rtdb_cell::database_handle::{DatabaseHandle, ReadConsistency, read_progress::InflightBasis};
     use rtdb_session::{feeds::AdapterReadEvidence, serving::Attachment};
-    use rtdb_tx::typed::query::Answer;
+    use rtdb_typed::query::Answer;
     use tokio_util::sync::CancellationToken;
 
     let clock = Arc::new(AtomicI64::new(100));
@@ -870,7 +870,7 @@ async fn a_split_parent_answers_typed_snapshot_reads_from_its_pinned_floor_withi
             vec![query.clone()], bound, until, rtdb_session::feeds::AdapterReadEvidence::None, &scope, &cancel,
         ).await.unwrap();
         for answer in [&live.answers[0].answer, &followed.answers[0].answer] {
-            assert!(matches!(answer, rtdb_tx::typed::query::Answer::Count(count) if *count == expected));
+            assert!(matches!(answer, rtdb_typed::query::Answer::Count(count) if *count == expected));
         }
     }
     writer.park().await.unwrap();

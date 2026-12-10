@@ -19,6 +19,7 @@ cloudwatch = ["dep:aws-config", "dep:aws-sdk-cloudwatch"]
 all-backends = ["source-kafka", "source-postgres", "cloudwatch"]
 
 [dependencies]
+rtdb-typed.workspace = true
 rtdb-blob = { workspace = true, optional = true }
 rtdb-read-tiers.workspace = true
 rtdb-trust.workspace = true

@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use rtdb_value::place::{row_key, split_key};
 use serde::{Deserialize, Serialize};
 
-use crate::typed::{filter::Predicate, model::{MAX_KEY_BYTES, Row, TableDef, ValidTime}};
+use crate::{filter::Predicate, model::{MAX_KEY_BYTES, Row, TableDef, ValidTime}};
 
 pub const MAX_STAGED_EDITS: usize = 1024;
 pub const MAX_STAGED_BYTES: usize = 1 << 20;

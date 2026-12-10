@@ -5,7 +5,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use {rtdb_budget::kernel::Digest, rtdb_value::coord::Version};
 use rtdb_value::{labels::DecisionVisibility, timestamp::Timestamp};
 use crate::adapter_request::{erasure_id, AddResult, BoundedAdd, Branch, ChangeError, Condition, Guard, Head, Instant, Key, Lineage, Mutation, Overflow, Predecessor, PutRow, Recorded, Refusal, RetainedReceipt, RowDeadlineAddress, RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited, Submit, TableChanges, Term, VersionAt, Write, DeleteValidTime, ExpiryEntry, SWEEP_PRINCIPAL};
-use crate::typed::{cells, filter::Predicate, model::{expiry_live_at, held_table, hold_unit, ColumnType, Defined, Row, StagedIndex, TableDef, TableName, ValidTime, Value}};
+use {
+    crate::typed::cells,
+    rtdb_typed::{filter::Predicate, model::{expiry_live_at, held_table, hold_unit, ColumnType, Defined, Row, StagedIndex, TableDef, TableName, ValidTime, Value}},
+};
 use rtdb_value::place::row_key;
 use sha2::{Digest as _, Sha256};
 
@@ -143,7 +146,7 @@ impl<'v, V: Predecessor> AtCommit<'v, V> {
 
     fn require_label(&self, column: Option<&str>, row: &Row) -> Result<(), Refusal> {
         let label = match column {
-            Some(crate::typed::model::PLACE) => Some(row.place.as_slice()),
+            Some(rtdb_typed::model::PLACE) => Some(row.place.as_slice()),
             Some(column) => match row.columns.get(column) {
                 Some(Value::Binary(label)) => Some(label.as_slice()),
                 _ => None,
@@ -545,14 +548,14 @@ fn held_copy(hold: &crate::adapter_request::Hold, source: &crate::adapter_reques
     }
 }
 
-/// The identities of the indexes the typed store maintains for `def` ([`crate::typed::derive::projection`]).
+/// The identities of the indexes the typed store maintains for `def` ([`rtdb_typed::derive::projection`]).
 fn maintained(def: &TableDef) -> BTreeSet<[u8; 32]> {
-    crate::typed::derive::section_keys(def, 0).map(|(_, projection, _)| projection.identity()).collect()
+    rtdb_typed::derive::section_keys(def, 0).map(|(_, projection, _)| projection.identity()).collect()
 }
 
 /// The projection identity of `index`, where the typed store maintains it.
 fn index_identity(def: &TableDef, index: &StagedIndex) -> Option<[u8; 32]> {
-    crate::typed::derive::projection(def, &index.index, &index.added_columns).map(|projection| projection.identity())
+    rtdb_typed::derive::projection(def, &index.index, &index.added_columns).map(|projection| projection.identity())
 }
 
 /// The maintained indexes `next` declares that `current` does not maintain: those it adds, or changes into another
@@ -560,7 +563,7 @@ fn index_identity(def: &TableDef, index: &StagedIndex) -> Option<[u8; 32]> {
 fn unmaintained(next: &TableDef, current: &TableDef) -> Vec<StagedIndex> {
     let held = maintained(current);
     next.indexes.iter().filter(|index| {
-        crate::typed::derive::projection(next, index, &[]).is_some_and(|projection| !held.contains(&projection.identity()))
+        rtdb_typed::derive::projection(next, index, &[]).is_some_and(|projection| !held.contains(&projection.identity()))
     }).map(|index| {
         let fields: BTreeSet<_> = index.fields().collect();
         let added_columns = next.columns.iter().filter(|column| {
@@ -685,7 +688,7 @@ fn materialize<'v, V: Predecessor>(
                 };
                 let label = visibility.as_ref().map(|visibility| visibility.column.as_str())
                     .or_else(|| overlay.label_column(&def.table));
-                if let Some(column) = label && column != crate::typed::model::PLACE
+                if let Some(column) = label && column != rtdb_typed::model::PLACE
                     && !def.column(column).is_some_and(|declared| declared.ty == ColumnType::Binary)
                 {
                     return Err(Refusal::InvalidMutation { mutation });

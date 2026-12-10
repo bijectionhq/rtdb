@@ -45,7 +45,7 @@ use rtdb_log::segment_log::{AppendFailure, Claim, retained_charge};
 
 use rtdb_tx::log_entry::RecordLog;
 use rtdb_tx::request::{FamilyResolution, Request, RequestKind, SourceRetry, SourceStep};
-use rtdb_fold_core::index::generation::{RouterGenerationState, RouterRetirement};
+use rtdb_typed::index::generation::{RouterGenerationState, RouterRetirement};
 use rtdb_tx::typed::routers::{RouterChange, RouterCommit, decode_generation, router_generations_table, router_models_table, router_row_id};
 use crate::speculation::{DecisionSnapshot, SnapshotMark, SpeculationDecision, SpeculativeHead};
 
@@ -2173,7 +2173,7 @@ impl Writes<'_> {
         }
         drop((stored, admission));
         if relevant.len() != models.len() {
-            return Err(Anomaly::from_code(rtdb_fold_core::errors::SECTION_MISSING, "The erase names a model with no lifecycle row"));
+            return Err(Anomaly::from_code(rtdb_typed::errors::SECTION_MISSING, "The erase names a model with no lifecycle row"));
         }
         let mut retired = BTreeSet::new();
         for (model, generation) in relevant {
@@ -2215,7 +2215,7 @@ impl Writes<'_> {
                 self.database.store.as_ref(), &self.database.options.domain, issuer, *member,
             ).await?;
             if unlogged.contains(&erased_at.0) {
-                return Err(Anomaly::from_code(rtdb_fold_core::errors::STAGED_INDEX_UNCOVERED,
+                return Err(Anomaly::from_code(rtdb_typed::errors::STAGED_INDEX_UNCOVERED,
                     "The erase has not settled a shard database's stored router model"));
             }
         }
@@ -2245,7 +2245,7 @@ impl Writes<'_> {
         if !subjects.versions_of(&router_models_table()).is_some_and(|models| models.contains_key(&model))
             || unlogged.contains(&erased_at.0)
         {
-            return Err(Anomaly::from_code(rtdb_fold_core::errors::STAGED_INDEX_UNCOVERED, "The erase has not settled the router's stored model"));
+            return Err(Anomaly::from_code(rtdb_typed::errors::STAGED_INDEX_UNCOVERED, "The erase has not settled the router's stored model"));
         }
         Ok(())
     }
@@ -3339,7 +3339,7 @@ pub(super) fn granted_kind(request: &GuardedWrite, erases: bool) -> RequestKind 
 #[cfg(test)]
 mod transact_kind_tests {
     use rtdb_tx::adapter_request::{self as adapter, Alternative, AssertionGroup, BoundedAdd, BoundedAddGroup, Condition, EraseUnits, Overflow};
-    use rtdb_tx::typed::{filter::{Predicate, ValidSelect}, model::TableName};
+    use rtdb_typed::{filter::{Predicate, ValidSelect}, model::TableName};
 
     use super::*;
 

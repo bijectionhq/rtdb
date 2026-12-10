@@ -1,7 +1,7 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/fold-core/src/index/kept_total.rs"],
+      "paths": ["rust/crates/typed/src/index/kept_total.rs"],
       "require": {
         "kept totals exclude every field covered by erasable units, including keys": "(?s)let reads = projection\\.partitions\\.iter\\(\\)\\.chain\\(group_by\\)\\.chain\\(&projection\\.sums\\)\\.chain\\(&projection\\.filters\\);\\s*if reads\\.into_iter\\(\\)\\.any\\(\\|column\\| erased\\.covers\\(column\\)\\) \\{\\s*let kind = Kind::Incorrect\\(IncorrectKind::ErasedAggregateField\\);\\s*return Err",
         "whole-row unit coverage includes every application field": "Self::WholeRow => true,"

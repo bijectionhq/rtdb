@@ -8,6 +8,7 @@ publish.workspace = true
 description = "RTDB cell: names, routes, members, timers and the database lifecycle on a shared cell"
 
 [dependencies]
+rtdb-typed.workspace = true
 rtdb-blob.workspace = true
 rtdb-read-tiers.workspace = true
 rtdb-trust.workspace = true

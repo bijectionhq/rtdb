@@ -221,7 +221,7 @@ fn invalid_frame() -> Anomaly {
 mod tests {
     use super::*;
     use crate::adapter_request::{AddResult, Branch, Lineage, Write};
-    use crate::typed::model::{TableDef, TableName};
+    use rtdb_typed::model::{TableDef, TableName};
 
     fn valid() -> proto::SubmitFrame {
         proto::SubmitFrame {
@@ -300,7 +300,7 @@ mod tests {
 
     #[test]
     fn a_stage_frame_round_trips_as_one_evolving_define_and_answers_index_building() {
-        use crate::typed::model::{ColumnDef, ColumnType, IndexDef, IndexKind, StagedIndex, Value};
+        use rtdb_typed::model::{ColumnDef, ColumnType, IndexDef, IndexKind, StagedIndex, Value};
         let notes = TableName::new("app", "notes").unwrap();
         let def = TableDef { table: notes.clone(), columns: Vec::new(), indexes: Vec::new(), valid_time: false, expires: false };
         let staged = vec![StagedIndex {

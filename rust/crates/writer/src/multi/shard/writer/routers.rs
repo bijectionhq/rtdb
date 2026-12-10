@@ -22,7 +22,10 @@
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
-use rtdb_fold_core::{erasure::LedgerMark, index::generation::{RouterGeneration, RouterGenerationState}};
+use {
+    rtdb_fold_core::erasure::LedgerMark,
+    rtdb_typed::index::generation::{RouterGeneration, RouterGenerationState},
+};
 use rtdb_fold_persisted::{catalog::Admission, persisted::{ReadKey, ReadSet, prefetch}};
 use rtdb_format::event::StoredOperation;
 use rtdb_tx::{
@@ -232,7 +235,7 @@ impl ShardWriter {
                 continue;
             }
             if applied <= erased_at {
-                return Err(Anomaly::from_code(rtdb_fold_core::errors::STAGED_INDEX_UNCOVERED,
+                return Err(Anomaly::from_code(rtdb_typed::errors::STAGED_INDEX_UNCOVERED,
                     "A shard has not applied the erase whose router retirement it owes"));
             }
             retired.insert(*model, applied);
@@ -245,9 +248,9 @@ impl ShardWriter {
     /// retirement in a stream it does not write, and the witness names this shard's database, which the purge waits on.
     pub async fn router_witnesses(
         &mut self, database: uuid::Uuid, erased_at: Version, models: &BTreeSet<Iid>,
-    ) -> Result<BTreeSet<rtdb_fold_core::index::generation::RouterRetirement>> {
+    ) -> Result<BTreeSet<rtdb_typed::index::generation::RouterRetirement>> {
         Ok(self.retire_routers(erased_at, models).await?.into_iter().map(|(model, retired_at)| {
-            rtdb_fold_core::index::generation::RouterRetirement { database: *database.as_bytes(), model, retired_at }
+            rtdb_typed::index::generation::RouterRetirement { database: *database.as_bytes(), model, retired_at }
         }).collect())
     }
 }

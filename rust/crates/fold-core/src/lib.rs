@@ -13,7 +13,6 @@ mod ack;
 mod cover;
 pub mod digest;
 pub mod erasure;
-pub mod index;
 #[allow(unexpected_cfgs)]
 pub mod intake;
 #[allow(unexpected_cfgs)]

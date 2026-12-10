@@ -289,10 +289,10 @@ pub trait ChangeFeedPort: Send + Sync + 'static {
 
     async fn admit_witness(
         &self, authority: &proto::InterestAuthority, sealed: &[u8],
-    ) -> Outcome<(Admission<Self::Authority>, rtdb_tx::typed::witness::WitnessEvidence)>;
+    ) -> Outcome<(Admission<Self::Authority>, rtdb_typed::witness::WitnessEvidence)>;
 
     async fn renew_witness(
-        &self, authority: &proto::InterestAuthority, witness: &rtdb_tx::typed::witness::WitnessEvidence,
+        &self, authority: &proto::InterestAuthority, witness: &rtdb_typed::witness::WitnessEvidence,
     ) -> Outcome<Admission<Self::Authority>>;
 
     /// One page of `read`, from one snapshot of the head, each interest's events read as its own scope reads them:

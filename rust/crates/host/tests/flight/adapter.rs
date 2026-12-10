@@ -1344,7 +1344,7 @@ mod erase {
     use rtdb_cell::PlacementAt;
     use rtdb_session::serving::Attachment;
     use crate::fixtures::placed_cell::PlacedCell;
-    use rtdb_tx::typed::model::{ColumnDef, ColumnType, Row, TableDef, TableName, ValidTime, Value};
+    use rtdb_typed::model::{ColumnDef, ColumnType, Row, TableDef, TableName, ValidTime, Value};
     use rtdb_value::timestamp::Timestamp;
     use uuid::Uuid;
 

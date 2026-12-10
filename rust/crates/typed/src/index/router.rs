@@ -343,3 +343,23 @@ mod tests {
         }
     }
 }
+
+use super::{generation::{RouterGeneration, RouterGenerationState}, section::SectionKey};
+use rtdb_value::coord::Version;
+
+/// A learned model as signed section derivation sees it at one captured basis.
+#[derive(Clone)]
+pub struct CommittedRouter {
+    pub generation: RouterGeneration,
+    pub model: RouterModel,
+    pub key: SectionKey,
+}
+
+impl CommittedRouter {
+    pub fn activation(&self) -> Option<Version> {
+        match self.generation.state() {
+            RouterGenerationState::Active { activated_at } => Some(activated_at),
+            RouterGenerationState::Staged | RouterGenerationState::Tainted { .. } | RouterGenerationState::Retired { .. } => None,
+        }
+    }
+}

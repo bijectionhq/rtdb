@@ -16,7 +16,7 @@ use std::{collections::BTreeMap, sync::Arc};
 use rtdb_blob::error::Error as StorageError;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_core::erasure::LineageErasures;
-use rtdb_fold_core::index::{projection::VersionId, section::{EraseMask, IndexRead, Section, SectionKey, Sign, SignedEntry}};
+use rtdb_typed::index::{projection::VersionId, section::{EraseMask, IndexRead, Section, SectionKey, Sign, SignedEntry}};
 use rtdb_value::index_key::KeyRange;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{error::{Anomaly, Result}, id::{Iid, TableRef}, timestamp::Timestamp};
@@ -27,9 +27,14 @@ use crate::head::HeadState;
 use rtdb_format::event::StoredEvent;
 use crate::snapshot::Snapshot;
 
-/// The signed entries one write derives, by section: a key with no entry is still present for every index of every
-/// typed table the write writes, so the segment its rows go to holds a section for each.
-pub type IndexDelta = BTreeMap<SectionKey, Vec<SignedEntry>>;
+/// Router sections masked by the lineage erase ledger, including entries of surviving versions.
+pub fn masked_router_sections(erasures: &LineageErasures) -> std::collections::BTreeSet<[u8; 32]> {
+    use rtdb_typed::index::generation::{router_models_table, router_section_identity};
+
+    erasures.table(&router_models_table()).into_iter().flat_map(|models| {
+        models.exact().map(|(iid, _, _)| iid).chain(models.marks().map(|(iid, _)| iid))
+    }).map(router_section_identity).collect()
+}
 
 type EntryOrder = (Vec<u8>, VersionId, u64, Sign);
 
@@ -94,9 +99,13 @@ impl IndexSections {
     pub fn cut(&self) -> u64 { self.cut }
 }
 
+impl rtdb_typed::read::ReadSections for IndexSections {
+    fn read(&self) -> IndexRead<'_> { IndexSections::read(self) }
+}
+
 /// The refusal of a section request for a projection its derivation does not maintain.
 pub fn section_missing(table: &TableRef) -> Anomaly {
-    Anomaly::from_code(rtdb_fold_core::errors::SECTION_MISSING, format!("A file of {table} visible at the cut has no index section"))
+    Anomaly::from_code(rtdb_typed::errors::SECTION_MISSING, format!("A file of {table} visible at the cut has no index section"))
 }
 
 /// How an index's entries are derived from rows: what derives a file's section again where its stored one is missing
@@ -176,7 +185,7 @@ fn matches_digest(bytes: &[u8], object: &PublishedObject) -> bool {
 /// ancestor's events above it are.
 pub fn open_section(bytes: &[u8], object: &PublishedObject, table: &TableRef, cap: Option<Timestamp>) -> Result<Section> {
     if !matches_digest(bytes, object) {
-        return Err(Anomaly::from_code(rtdb_fold_core::errors::CORRUPT_SECTION, format!("An index section of {table} does not match its digest")));
+        return Err(Anomaly::from_code(rtdb_typed::errors::CORRUPT_SECTION, format!("An index section of {table} does not match its digest")));
     }
     Ok(capped(Section::decode(bytes)?, cap))
 }
@@ -204,7 +213,7 @@ pub async fn repaired_sections_at(
     snapshot: &Snapshot, storage: &Arc<BufferPool>, key: &SectionKey, range: &KeyRange, cut: u64, repair: Repair<'_>,
 ) -> Result<IndexSections> {
     let erased = snapshot.lineage_erasures();
-    if rtdb_fold_core::index::generation::masked_router_sections(erased).contains(&key.identity) {
+    if crate::index::masked_router_sections(erased).contains(&key.identity) {
         return Err(Anomaly::from_code(rtdb_fold_core::errors::ERASED_SINCE_BASIS, "The requested vector router has an erased model"));
     }
     let mut memory = Admission::read(repair.memory)?;
@@ -267,7 +276,7 @@ pub async fn derive_section(
 
 #[cfg(test)]
 mod tests {
-    use rtdb_fold_core::index::section::Summary;
+    use rtdb_typed::index::section::Summary;
     use rtdb_value::index_key::prefix_range;
 
     use super::*;

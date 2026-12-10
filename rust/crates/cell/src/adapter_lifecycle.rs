@@ -78,5 +78,5 @@ pub struct PurgeEvidence {
     /// The digest of the objects the audit read clean.
     pub audit: [u8; 32],
     /// Totals whose owners confirmed a payload-free carry through this erase.
-    pub kept_totals: std::collections::BTreeSet<rtdb_fold_core::index::kept_total::KeptTotalIdentity>,
+    pub kept_totals: std::collections::BTreeSet<rtdb_typed::index::kept_total::KeptTotalIdentity>,
 }

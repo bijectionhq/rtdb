@@ -1,6 +1,6 @@
 # Index subsystem
 
-Spec: [index.allium](../../spec/index.allium) · Lean namespace: `RTDB.Index` · Crates: `rtdb-fold-core` (`index`), `rtdb-value` (`index_key`).
+Spec: [index.allium](../../spec/index.allium) · Lean namespace: `RTDB.Index` · Crates: `rtdb-typed` (`index`), `rtdb-value` (`index_key`).
 
 ## Scope and invariants
 

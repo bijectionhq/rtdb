@@ -67,6 +67,14 @@ jobs:
       - name: Check the feature-gated host
         run: cargo +1.94.1 check --locked -p rtdb-host --features hosted
 
+  typed-wasi:
+    name: Typed engine on WASI
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v5
+      - run: rustup toolchain install 1.94.1 --profile minimal --target wasm32-wasip1
+      - run: cargo +1.94.1 build --locked -p rtdb-typed --target wasm32-wasip1
+
   simulation:
     name: Deterministic simulation
     runs-on: ubuntu-latest

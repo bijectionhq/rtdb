@@ -11,10 +11,9 @@ use rtdb_fold_persisted::{
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_value::place::row_key;
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_tx::{
-    adapter_request::{Evidence, ExpiryEntry, Refusal, Submit, SWEEP_PAGE_SIZE, SWEEP_PRINCIPAL, WindowSide},
-    request::RequestKind,
-    typed::index,
+use {
+    rtdb_tx::{adapter_request::{Evidence, ExpiryEntry, Refusal, Submit, SWEEP_PAGE_SIZE, SWEEP_PRINCIPAL, WindowSide}, request::RequestKind},
+    rtdb_typed::seek as index,
 };
 use rtdb_value::{
     error::{Anomaly, Result},

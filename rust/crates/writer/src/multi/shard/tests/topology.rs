@@ -607,7 +607,7 @@ async fn a_receiver_whose_database_holds_no_deadline_store_refuses_the_slots_it_
 // activates one, behind its own epoch and seat, and the generations of a place follow it through a split. Typed places lie
 // at home today, so these tests locate the router place `alpha` at `ONE`.
 
-use rtdb_fold_core::index::generation::{Coverage, RouterGenerationId, RouterScope};
+use rtdb_typed::index::generation::{Coverage, RouterGenerationId, RouterScope};
 use rtdb_tx::typed::routers::{RouterChange, RouterCommit, RouterTraining};
 
 fn router_places(name: &[u8]) -> Place {
@@ -735,13 +735,13 @@ async fn a_shard_reports_retirement_only_of_what_its_stream_ordered_and_a_shard_
 
     // The model's stored row still stands: the shard cannot report a retirement the purge has not made true.
     let refused = one.retire_routers(erased_at, &std::collections::BTreeSet::from([model])).await.unwrap_err();
-    assert_eq!(refused.code, rtdb_fold_core::errors::STAGED_INDEX_UNCOVERED);
+    assert_eq!(refused.code, rtdb_typed::errors::STAGED_INDEX_UNCOVERED);
 
     // A shard that holds no copy reports once it applied the erase, and not before.
     database.home.place(vec![quarter(0x80)], ShardId(2), 1).await.unwrap();
     let mut two = database.writer(ShardId(2), 1).await;
     let pending = two.retire_routers(erased_at, &std::collections::BTreeSet::from([model])).await.unwrap_err();
-    assert_eq!(pending.code, rtdb_fold_core::errors::STAGED_INDEX_UNCOVERED, "a shard that has not applied the erase owes its report");
+    assert_eq!(pending.code, rtdb_typed::errors::STAGED_INDEX_UNCOVERED, "a shard that has not applied the erase owes its report");
 }
 
 fn two_places(_: &[u8]) -> Place { Place::At([0x80, 0, 0, 0]) }
@@ -755,12 +755,12 @@ async fn a_shard_reports_its_own_witness_naming_the_database_its_stream_lives_in
     let models = std::collections::BTreeSet::from([model]);
     let erased_at = two.applied_through();
     let pending = two.router_witnesses(stream, erased_at, &models).await.unwrap_err();
-    assert_eq!(pending.code, rtdb_fold_core::errors::STAGED_INDEX_UNCOVERED, "a shard that has not applied the erase owes its report");
+    assert_eq!(pending.code, rtdb_typed::errors::STAGED_INDEX_UNCOVERED, "a shard that has not applied the erase owes its report");
 
     stage_router(&mut two, b"alpha").await.unwrap();
     let applied = two.applied_through();
     let witnesses = two.router_witnesses(stream, erased_at, &models).await.unwrap();
     assert_eq!(witnesses, std::collections::BTreeSet::from([
-        rtdb_fold_core::index::generation::RouterRetirement { database: *stream.as_bytes(), model, retired_at: applied },
+        rtdb_typed::index::generation::RouterRetirement { database: *stream.as_bytes(), model, retired_at: applied },
     ]), "a shard holding no copy of the model witnesses its own database at the version it applied above the erase");
 }

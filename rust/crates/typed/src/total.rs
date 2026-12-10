@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use rtdb_fold_core::index::section::{IndexRead, Summary};
+use crate::index::section::{IndexRead, Summary};
 use rtdb_value::index_key::KeyRange;
 use rtdb_value::error::{Anomaly, Result};
 
@@ -15,7 +15,7 @@ pub fn group_rows(
     let window = valid.section_window();
     ranges.iter().flat_map(|range| read.scan_valid(range, window, now)).map(|entry| {
         sliced_entry_key(&entry.key).and_then(|key| entry_row(key, arity)).ok_or_else(|| Anomaly::from_code(
-            rtdb_fold_core::errors::CORRUPT_SECTION,
+            crate::errors::CORRUPT_SECTION,
             "A summarized projection has an invalid entry",
         ))
     }).collect()
@@ -29,7 +29,7 @@ pub fn answer<R>(
         total.add(&read.summary_slices(range, window, now, sums))
     });
     let count = u64::try_from(total.rows).map_err(|_| Anomaly::from_code(
-        rtdb_fold_core::errors::CORRUPT_SECTION,
+        crate::errors::CORRUPT_SECTION,
         "A summarized projection has a negative count",
     ))?;
     Ok(Answer::Total { count, sums: total.sums })

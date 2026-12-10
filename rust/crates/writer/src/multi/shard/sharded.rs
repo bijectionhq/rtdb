@@ -616,8 +616,8 @@ impl Sharded {
     /// witnessed at home's version. A shard another node runs is skipped, and so is its database: that node reports for it.
     pub(crate) async fn retire_routers(
         &mut self, erased_at: Version, home: uuid::Uuid, members: &BTreeSet<uuid::Uuid>, models: &BTreeSet<rtdb_value::id::Iid>,
-    ) -> Result<BTreeSet<rtdb_fold_core::index::generation::RouterRetirement>> {
-        use rtdb_fold_core::index::generation::RouterRetirement;
+    ) -> Result<BTreeSet<rtdb_typed::index::generation::RouterRetirement>> {
+        use rtdb_typed::index::generation::RouterRetirement;
         self.resume();
         self.rest().await?;
         let placement = self.home.placement();

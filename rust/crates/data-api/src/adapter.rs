@@ -33,7 +33,7 @@ use rtdb_effects::{WallClock, WallTime};
 use rtdb_session::feeds::AdapterReadDelivery;
 use rtdb_session::node_runtime::Database;
 use rtdb_session::serving::{AdapterLifecyclePort, Attachment};
-use rtdb_tx::{transact::LiveWitness, typed::witness::WitnessEvidence};
+use {rtdb_tx::transact::LiveWitness, rtdb_typed::witness::WitnessEvidence};
 use rtdb_value::timestamp::Timestamp;
 use rtdb_value::error::{Anomaly, Kind, NotFoundKind};
 use tokio_util::sync::CancellationToken;
@@ -273,7 +273,7 @@ impl ReadCall {
     /// [`ReadCall::checked_read`].
     async fn read(&self, request: ReadRequest) -> Outcome<AdapterRead> {
         use rtdb_session::feeds::AdapterReadEvidence;
-        use rtdb_tx::typed::{filter::ValidSelect, witness::{WitnessEvidence, WitnessSelection}};
+        use rtdb_typed::{filter::ValidSelect, witness::{WitnessEvidence, WitnessSelection}};
 
         let database = self.database_id();
         let mut queries = typed_wire::queries(&request.queries)
@@ -320,7 +320,7 @@ impl ReadCall {
         if read.local_sections {
             let now = rtdb_value::timestamp::Timestamp(self.wall.now().as_micros());
             for (selection, answer) in selections.into_iter().zip(&read.answers) {
-                let uses_text = matches!(&answer.answer, rtdb_tx::typed::query::Answer::Ranked(_) | rtdb_tx::typed::query::Answer::Fused { .. });
+                let uses_text = matches!(&answer.answer, rtdb_typed::query::Answer::Ranked(_) | rtdb_typed::query::Answer::Fused { .. });
                 let witness = match (selection, answer.read_footprint().and_then(|footprint| footprint.derived.clone())) {
                     (Some(selection), Some(footprint))
                         if !uses_text || !answer.def.valid_time || matches!(selection.valid, ValidSelect::At(_)) =>
@@ -706,7 +706,7 @@ struct AttachedChanges<'a> {
 
 #[async_trait::async_trait]
 impl TypedChangeSource for AttachedChanges<'_> {
-    async fn definition(&self, table: &rtdb_tx::typed::model::TableName) -> Outcome<rtdb_tx::typed::model::Defined> {
+    async fn definition(&self, table: &rtdb_typed::model::TableName) -> Outcome<rtdb_typed::model::Defined> {
         self.attachment.adapter_definition(table, self.cancellation).await
             .map_err(|error| read_cut_refusal(self.database, None, &error))
     }
@@ -1165,7 +1165,10 @@ mod tests {
         #[tokio::test]
         async fn a_sealed_total_guard_ignores_another_group_and_rejects_tampering() {
             use rtdb_cell_api::protocol::{ChangeFeedPort, interests::Target};
-            use rtdb_tx::{adapter_request as typed, typed::model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableDef, TableName, Value}};
+            use {
+                rtdb_tx::adapter_request as typed,
+                rtdb_typed::model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableDef, TableName, Value},
+            };
             let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
             let (writer, epoch) = writer(&cell, &Registers::in_memory()).await;
             let table = TableName::new("app", "totals").unwrap();
@@ -1466,7 +1469,7 @@ mod tests {
         async fn typed_visibility_at_the_place_protects_reads_followers_changes_and_decisions() {
             use rtdb_auth::{AccessPolicy, AccountIdentity, RightSet, UserName};
             use rtdb_tx::adapter_request as typed;
-            use rtdb_tx::typed::model::TableName;
+            use rtdb_typed::model::TableName;
             use rtdb_cell_api::protocol::ChangeFeedPort;
 
             let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
@@ -1509,9 +1512,9 @@ mod tests {
             let guarded = typed::Submit {
                 database_id: rtdb_budget::kernel::log_database_id(writer.database_id()).0,
                 retry_key: vec![24; 16],
-                guards: vec![typed::Guard::Absent { predicate: rtdb_tx::typed::filter::Predicate {
+                guards: vec![typed::Guard::Absent { predicate: rtdb_typed::filter::Predicate {
                     table, places: [b"home".to_vec()].into(), families: Default::default(),
-                    valid: rtdb_tx::typed::filter::ValidSelect::All, filter: None,
+                    valid: rtdb_typed::filter::ValidSelect::All, filter: None,
                 } }],
                 ops: vec![], alternative: None, within: None,
             };
@@ -1686,7 +1689,7 @@ mod tests {
             databases: vec![root, child],
             held: None,
             audit: [6; 32],
-            kept_totals: [rtdb_fold_core::index::kept_total::KeptTotalIdentity {
+            kept_totals: [rtdb_typed::index::kept_total::KeptTotalIdentity {
                 database: *child.as_bytes(), table: rtdb_value::id::TableRef::new("app", "events"),
                 index: "events_by_place".into(), generation: 3, projection: [7; 32],
             }].into(),

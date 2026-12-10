@@ -4,7 +4,7 @@ use rtdb_value::coord::Cut;
 use serde::{Deserialize, Serialize};
 
 use super::Projection;
-use crate::typed::{derive::VersionId, filter::Predicate, model::{F64, Row, TableName}};
+use crate::{index::projection::VersionId, filter::Predicate, model::{F64, Row, TableName}};
 
 const MAX_RANKED_HITS: usize = 128;
 
@@ -32,7 +32,7 @@ pub struct ReadFootprint {
     pub table: TableName,
     pub places: BTreeSet<Vec<u8>>,
     pub families: BTreeSet<Vec<u8>>,
-    pub derived: Option<crate::typed::witness::DerivedFootprint>,
+    pub derived: Option<crate::witness::DerivedFootprint>,
 }
 
 impl From<&Predicate> for ReadFootprint {

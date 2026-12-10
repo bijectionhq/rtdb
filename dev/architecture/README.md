@@ -28,13 +28,13 @@ An unlisted dependency is forbidden unless its exact edge is recorded under [Kno
 | `ordered-index` | [ordered-index.allium](../../spec/ordered-index.allium) | `RTDB.OrderedIndex` | [ordered-index.md](ordered-index.md) | `rtdb-ordered-index` |
 | `vector` | [vector.allium](../../spec/vector.allium) | `RTDB.Vector` | [vector.md](vector.md) | `rtdb-vector` |
 | `spatial` | [spatial.allium](../../spec/spatial.allium) | `RTDB.Spatial` | [spatial.md](spatial.md) | `rtdb-geometry`, `rtdb-spatial` |
-| `index` | [index.allium](../../spec/index.allium) | `RTDB.Index` | [index.md](index.md) | `rtdb-fold-core` (`index`), `rtdb-value` (`index_key`) |
+| `index` | [index.allium](../../spec/index.allium) | `RTDB.Index` | [index.md](index.md) | `rtdb-typed` (`index`), `rtdb-value` (`index_key`) |
 
 Query semantics (`RTDB.Query`, owned by `rtdb-sql-syntax`, `rtdb-lang`, `rtdb-plan`, `rtdb-eval`, `rtdb-sql`, `rtdb-xtql`) are hand-written Lean over bridge-translated `rtdb-plan` types with no Allium file.
 
 ## 1. Foundation
 
-**Crates.** `rtdb-budget`, `rtdb-columnar`, `rtdb-crypto`, `rtdb-effects`, `rtdb-format`, `rtdb-geometry`, `rtdb-history`, `rtdb-observe`, `rtdb-pg-codec`, `rtdb-record-decode`, `rtdb-seal`, `rtdb-source-state`, `rtdb-sql-syntax`, `rtdb-text`, `rtdb-value`, `rtdb-wire`.
+**Crates.** `rtdb-budget`, `rtdb-columnar`, `rtdb-crypto`, `rtdb-effects`, `rtdb-format`, `rtdb-geometry`, `rtdb-history`, `rtdb-observe`, `rtdb-pg-codec`, `rtdb-record-decode`, `rtdb-seal`, `rtdb-source-state`, `rtdb-sql-syntax`, `rtdb-text`, `rtdb-typed`, `rtdb-value`, `rtdb-wire`.
 
 **Owns.** Shared identities, values, time values, effect ports, errors, budgets, columnar primitives, compatibility routines, tokenization and persisted encodings.
 `rtdb-value` owns passive values, time, identities, numeric text and error values.
@@ -53,6 +53,8 @@ Its default features are empty, and Arrow-backed values opt in via `arrow`.
 `rtdb-seal` owns pure cryptographic sealing constructions (`Frames` and `Record`), key-source typing (`KeySource`, `KeyMaterial<S>`, `Sealed<S>`) and consumer-built AAD `Binding` with no I/O or key storage.
 `rtdb-source-state` owns kind-agnostic persisted source values (`SourceKindId`, `Mark`, `Cursor`, `Frontier`, `UpstreamId`, `DecodeEnvironment`, `UpstreamLease`, `PendingRelease`, `SourceBinding`), source-family schemas, and the passive `SourceRegister`.
 `rtdb-wire` compiles all RTDB `.proto` definitions (`rtdb.error.v1`, `rtdb.session.v1`, `rtdb.gateway.v1`, `rtdb.v1`, `rtdb.admin.v1`, `rtdb.data.v1`, `rtdb.cell.v1`) and owns the single canonical `rtdb.error.v1.Error` codec, which carries an anomaly by its kind alone (field 2 `code` is reserved) and decodes it holding its kind's own code.
+
+`rtdb-typed` owns the portable typed table and query models, signed derived sections, and cut-pinned query execution through its section source.
 
 **Forbidden knowledge.** Database operation, provider clients, scheduling, I/O and ambient clocks belong outside Foundation.
 Observation recorders and exporters belong at the roots.
@@ -109,7 +111,8 @@ Filesystem and cloud providers are leaves named only by Roots, including in test
 
 **Crates.** `rtdb-fold-core`, `rtdb-fold-persisted`.
 
-**Owns.** `rtdb-fold-core` calculates log-fold, temporal visibility and erase-mask decisions from supplied inputs, and owns the one index model (`index`): projections, signed version-exact entries derived from one row version, sections, exact additive summaries and index generations.
+**Owns.** `rtdb-fold-core` calculates log-fold, temporal visibility and erase-mask decisions from supplied inputs.
+It uses the shared typed index model, which owns projections, signed version-exact entries, exact additive summaries and index generations.
 `rtdb-fold-persisted` owns the installed catalog and live index, catalog pages, placed roots, persisted reads and snapshots.
 It applies fold decisions to captured heads and exposes read metadata directly through `IndexHead` and `DbHead`.
 It owns copy-on-write traversal and editing, with separate ports for reading pages and publishing each addressing scheme.

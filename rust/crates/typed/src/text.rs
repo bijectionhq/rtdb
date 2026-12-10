@@ -2,12 +2,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_fold_core::index::{
-    projection::{TEXT_DOCUMENT, TEXT_TERM, VersionId, analyze_document},
-    section::{IndexRead, SignedEntry, Summary, ValidSlice},
-    witness::Footprint,
-};
-use rtdb_fold_core::index::section::SectionKey;
+use crate::index::{projection::{TEXT_DOCUMENT, TEXT_TERM, VersionId, analyze_document}, section::{IndexRead, SignedEntry, Summary, ValidSlice}, witness::Footprint};
+use crate::index::section::SectionKey;
 use rtdb_value::{
     index_key::{KeyRange, ordered_bytes, ordered_place, prefix_range, split_ordered_place, successor},
     place::row_key,
@@ -390,7 +386,7 @@ fn ranges(prefixes: &[Vec<u8>], suffix: &[u8]) -> Vec<KeyRange> {
 }
 
 fn corrupt_document() -> Anomaly {
-    Anomaly::from_code(rtdb_fold_core::errors::CORRUPT_SECTION, "A text section has an invalid document entry")
+    Anomaly::from_code(crate::errors::CORRUPT_SECTION, "A text section has an invalid document entry")
 }
 
 fn document_key(entry: &SignedEntry) -> Result<(Vec<u8>, Vec<u8>)> {
@@ -403,7 +399,7 @@ fn document_key(entry: &SignedEntry) -> Result<(Vec<u8>, Vec<u8>)> {
 }
 
 fn corrupt_posting() -> Anomaly {
-    Anomaly::from_code(rtdb_fold_core::errors::CORRUPT_SECTION, "A text section has an invalid posting")
+    Anomaly::from_code(crate::errors::CORRUPT_SECTION, "A text section has an invalid posting")
 }
 
 struct Posting<'a> {

@@ -3,7 +3,7 @@
 //! A secondary-index read at a cut `v` sees exactly the rows visible at `v`: the head section the writer derived at
 //! apply, and the section written beside each segment (file) visible at `v`. There is one read path for them,
 //! [`rtdb_fold_persisted::index::repaired_sections_at`], the one an ordinary read reaches through
-//! `OrderedRanges::index_entries`; a [`SectionSource`] hands a pinned shard's state to it with the storage the files are
+//! `OrderedRanges::index_sections`; a [`SectionSource`] hands a pinned shard's state to it with the storage the files are
 //! read through, the memory a repair is charged to and the typed store's derivation at the pinned head. The owned
 //! [`IndexSections`] it returns holds the sections and the erase mask, so a statistics phase and a scoring phase read
 //! them through [`IndexSections::read`] from the one pinned snapshot. The pin ([`super::ReadPin`]) keeps every segment
@@ -22,7 +22,7 @@ use std::sync::Arc;
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_persisted::index::{Projections, Repair, repaired_sections_at};
-use rtdb_fold_core::index::section::SectionKey;
+use rtdb_typed::index::section::SectionKey;
 pub use rtdb_fold_persisted::index::IndexSections;
 use rtdb_value::index_key::KeyRange;
 use rtdb_tx::typed::derive::TypedProjections;

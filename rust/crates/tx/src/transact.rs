@@ -63,7 +63,7 @@ pub struct AdapterSubmission {
     pub(crate) visibility: rtdb_value::labels::DecisionVisibility,
     /// Opened by the writer's token key port. Canonical request bytes contain
     /// the received seals and exclude this request-local evidence.
-    pub(crate) witnesses: std::collections::BTreeMap<Vec<u8>, Result<crate::typed::witness::WitnessEvidence>>,
+    pub(crate) witnesses: std::collections::BTreeMap<Vec<u8>, Result<rtdb_typed::witness::WitnessEvidence>>,
 }
 
 /// The kernel's guarded write (pass E): guards judged at the order point, then the `then` [`Effects`] when they hold
@@ -134,7 +134,7 @@ impl GuardedWrite {
                 let crate::adapter_request::Guard::Witnessed { sealed } = guard else { continue };
                 if adapter.witnesses.contains_key(sealed) { continue; }
                 let opened = rtdb_unit_store::crypt::tokens::open_derived_read(database, keys, sealed).await
-                    .and_then(|evidence| crate::typed::witness::WitnessEvidence::decode(&evidence));
+                    .and_then(|evidence| rtdb_typed::witness::WitnessEvidence::decode(&evidence));
                 adapter.witnesses.insert(sealed.clone(), opened);
             }
         }

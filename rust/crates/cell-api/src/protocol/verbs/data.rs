@@ -233,9 +233,9 @@ pub(crate) fn read(request: &proto::ReadRequest) -> Result<(), Status> {
         )?,
     }
     require_limit(
-        request.queries.len() <= rtdb_tx::typed::model::MAX_QUERIES,
+        request.queries.len() <= rtdb_typed::model::MAX_QUERIES,
         proto::refusal::LimitKind::BatchSize,
-        rtdb_tx::typed::model::MAX_QUERIES as u64,
+        rtdb_typed::model::MAX_QUERIES as u64,
         "a read names at most 64 queries",
     )?;
     for query in &request.queries {

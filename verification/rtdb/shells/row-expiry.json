@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/tx/src/typed/model.rs"
+        "rust/crates/typed/src/model.rs"
       ],
       "require": {
         "a row is live strictly before its expiry and always without one, by one rule": "pub\\s+fn\\s+expiry_live_at\\(expires:\\s*Option<i64>,\\s*at:\\s*i64\\)\\s*->\\s*bool\\s*\\{\\s*expires\\.is_none_or\\(\\|expires\\|\\s*expires\\s*>\\s*at\\)\\s*\\}",

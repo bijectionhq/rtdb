@@ -8,7 +8,7 @@
 //! * `places`: one entry per place that ever held a row, keyed by the place's ordered form, so that a place family
 //!   names a key range of member places.
 //! * `units`: one entry per unit and row that ever carried it, keyed by the unit's digest
-//!   ([`crate::erased_units::UnitDigest`]) then the row's storage key, so the index keeps no plaintext unit and an erase
+//!   ([`rtdb_value::unit_digest::UnitDigest`]) then the row's storage key, so the index keeps no plaintext unit and an erase
 //!   ledger entry, which names a unit by that digest alone, seeks it in any database of the fork family.
 //!   Erasing a unit erases its entries.
 //!   A guard or read whose filter's top-level conjunction requires `_units` to contain a unit ([`sought_unit`]) seeks
@@ -39,7 +39,7 @@ use rtdb_value::index_key::{
 use rtdb_value::place::{family_of, row_key, split_key};
 use rtdb_value::id::TableRef;
 
-use crate::erased_units::UnitDigest;
+use rtdb_value::unit_digest::UnitDigest;
 
 use super::{
     filter::{Column, Compare, Filter, Keyset, OrderKey, Predicate},

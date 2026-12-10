@@ -37,7 +37,7 @@ impl CapturedHead {
     pub fn incarnation_at(&self, position: u64) -> u64 { self.0.meta.incarnation_at(position) }
 
     pub async fn live_witness(
-        &self, storage: &DatabaseFiles, witness: &rtdb_tx::typed::witness::WitnessEvidence,
+        &self, storage: &DatabaseFiles, witness: &rtdb_typed::witness::WitnessEvidence,
         scope: &rtdb_value::labels::ReaderScope, now: rtdb_value::timestamp::Timestamp,
     ) -> Result<rtdb_tx::transact::LiveWitness> {
         self.check_erasure_pending(self.cut(), &[witness.selection().table.table_ref()]).await?;

@@ -23,7 +23,7 @@ use sha2::{Digest, Sha256};
 
 use rtdb_fold_persisted::row_deadlines::RowDeadlineTimer;
 use rtdb_store::register::{Db, Pool, RegisterStore, check_component, decode_envelope, encode_envelope};
-use rtdb_tx::typed::model::typed_table;
+use rtdb_typed::model::typed_table;
 use rtdb_value::{error::{Anomaly, Kind, Result, UnavailableKind}, id::TableRef};
 
 use crate::records::ControlFamily;

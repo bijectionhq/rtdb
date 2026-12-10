@@ -160,16 +160,16 @@ macro_rules! writer_case_helpers {
         }
 
         /// The typed table adapter submissions write to.
-        pub(super) fn adapter_table() -> rtdb_tx::typed::model::TableName {
-            rtdb_tx::typed::model::TableName::new("app", "rows").unwrap()
+        pub(super) fn adapter_table() -> rtdb_typed::model::TableName {
+            rtdb_typed::model::TableName::new("app", "rows").unwrap()
         }
 
         /// The place every adapter row of these cases lives at.
         pub(super) const ADAPTER_PLACE: &[u8] = b"home";
 
         /// The adapter table: a nullable `Binary` value, and a nullable `Int64` counter under the column the census counts.
-        pub(super) fn adapter_definition() -> rtdb_tx::typed::model::TableDef {
-            use rtdb_tx::typed::model::{ColumnDef, ColumnType, TableDef};
+        pub(super) fn adapter_definition() -> rtdb_typed::model::TableDef {
+            use rtdb_typed::model::{ColumnDef, ColumnType, TableDef};
             let column = |name: &str, ty| ColumnDef { name: name.to_owned(), ty, nullable: true, backfill: None };
             TableDef {
                 table: adapter_table(),
@@ -197,7 +197,7 @@ macro_rules! writer_case_helpers {
                     valid_from: None,
                     valid_to: None,
                     expires: None,
-                    columns: [("value".to_owned(), adapter::Term::Value(rtdb_tx::typed::model::Value::Binary(value.to_vec())))].into(),
+                    columns: [("value".to_owned(), adapter::Term::Value(rtdb_typed::model::Value::Binary(value.to_vec())))].into(),
                 },
             }
         }
@@ -310,27 +310,27 @@ macro_rules! typed_submission_fixture {
         }
 
         /// The adapter rows at [`ADAPTER_PLACE`] that `filter` selects.
-        fn at_place(filter: Option<rtdb_tx::typed::filter::Filter>) -> rtdb_tx::typed::filter::Predicate {
-            rtdb_tx::typed::filter::Predicate {
+        fn at_place(filter: Option<rtdb_typed::filter::Filter>) -> rtdb_typed::filter::Predicate {
+            rtdb_typed::filter::Predicate {
                 table: adapter_table(),
                 places: [ADAPTER_PLACE.to_vec()].into(),
                 families: Default::default(),
-                valid: rtdb_tx::typed::filter::ValidSelect::All,
+                valid: rtdb_typed::filter::ValidSelect::All,
                 filter,
             }
         }
 
         /// No visible version of the adapter row `id`.
         fn absent(id: &[u8]) -> Guard {
-            use rtdb_tx::typed::filter::{Column, Compare, Filter};
-            let filter = Filter::Compare { column: Column::Id, op: Compare::Eq, value: rtdb_tx::typed::model::Value::Id(id.to_vec()) };
+            use rtdb_typed::filter::{Column, Compare, Filter};
+            let filter = Filter::Compare { column: Column::Id, op: Compare::Eq, value: rtdb_typed::model::Value::Id(id.to_vec()) };
             Guard::Absent { predicate: at_place(Some(filter)) }
         }
 
         /// The adapter rows whose id lies in `[lo, hi)`.
-        fn ids_between(lo: &[u8], hi: &[u8]) -> rtdb_tx::typed::filter::Predicate {
-            use rtdb_tx::typed::filter::{Column, Compare, Filter};
-            let bound = |op, id: &[u8]| Filter::Compare { column: Column::Id, op, value: rtdb_tx::typed::model::Value::Id(id.to_vec()) };
+        fn ids_between(lo: &[u8], hi: &[u8]) -> rtdb_typed::filter::Predicate {
+            use rtdb_typed::filter::{Column, Compare, Filter};
+            let bound = |op, id: &[u8]| Filter::Compare { column: Column::Id, op, value: rtdb_typed::model::Value::Id(id.to_vec()) };
             at_place(Some(Filter::And(vec![bound(Compare::Ge, lo), bound(Compare::Lt, hi)])))
         }
 

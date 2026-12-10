@@ -178,3 +178,7 @@ Live Changes reads each interest under the scope of its own admitted chain, incl
 SealedRead and SealedChanges use the sealed database request's scope and re-confirm it with the hold before delivering.
 A follower reads under the original caller's scope at its own admitted cut.
 Filtering preserves the existing wire shapes and cut evidence.
+
+The typed reader executes through `rtdb_typed::read::answer` over one pinned section source.
+The session admits the durable cut and supplies row and section access.
+The typed engine owns query planning, scoring, and continuations.

@@ -30,6 +30,10 @@ impl ReadBudget {
     pub fn limit_bytes(&self) -> u64 { self.0.reservation().budget().limit_bytes() as u64 }
 }
 
+impl rtdb_typed::read::Admission for ReadBudget {
+    fn charge(&mut self, bytes: u64) -> Result<()> { ReadBudget::charge(self, bytes) }
+}
+
 /// The file capability of one captured placement.
 #[derive(Clone)]
 pub struct DatabaseFiles(Arc<BufferPool>);

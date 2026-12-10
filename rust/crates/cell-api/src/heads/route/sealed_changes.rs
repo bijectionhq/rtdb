@@ -1,7 +1,7 @@
 use rtdb_value::labels::ReaderScope;
 use rtdb_cell::head_access::{SealedChangesError, SealedChangesReader, SealedDatabase};
 use rtdb_session::feeds::{AdapterChanges, AdapterChangesRequest, read_adapter_changes_from_floor, read_definition};
-use rtdb_tx::typed::model::{Defined, TableName};
+use rtdb_typed::model::{Defined, TableName};
 
 use crate::adapter::{TypedChangeSource, TypedChangesRead, project_typed_changes, sealed_exactly};
 use crate::protocol::{DatabaseId, RowChangeResponse, interests::InterestIndex};

@@ -401,7 +401,7 @@ fn family_resolution_pending() -> Anomaly {
 }
 
 fn router_retirement_pending() -> Anomaly {
-    Anomaly::from_code(rtdb_fold_core::errors::STAGED_INDEX_UNCOVERED, "The erase still needs its router retirements committed")
+    Anomaly::from_code(rtdb_typed::errors::STAGED_INDEX_UNCOVERED, "The erase still needs its router retirements committed")
 }
 
 #[async_trait]

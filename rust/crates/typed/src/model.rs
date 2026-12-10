@@ -609,20 +609,6 @@ mod tests {
         assert_eq!(kind, IndexKind::Vector { column: "embedding".into(), filter_fields: Vec::new(), recall: None, model: None });
     }
 
-    #[test]
-    fn a_definition_round_trips_through_the_family_message_with_and_without_column_backfills() {
-        use prost::Message as _;
-        let mut def = held_table();
-        def.columns.push(ColumnDef { name: "count".to_owned(), ty: ColumnType::Int64, nullable: false, backfill: Some(Value::Int64(0)) });
-        def.columns.push(ColumnDef { name: "note".to_owned(), ty: ColumnType::Utf8, nullable: true, backfill: None });
-        def.indexes.push(IndexDef {
-            name: "by_note_total".to_owned(),
-            kind: IndexKind::Total { group_by: vec!["note".to_owned()], sums: vec!["count".to_owned()] },
-        });
-        let bytes = crate::family::typed::table_def(&def, None).encode_to_vec();
-        let decoded = crate::family::typed::table_def_of(Some(crate::family::proto::TypedTableDef::decode(bytes.as_slice()).unwrap())).unwrap();
-        assert_eq!(decoded, def);
-    }
 
     fn backfilled(backfill: Option<Value>) -> TableDef {
         let mut def = held_table();
@@ -700,7 +686,7 @@ mod tests {
         assert!(!row(Some(10)).live_at(10), "a row is absent from its expiry on");
         assert!(!row(Some(10)).live_at(11));
         assert!(row(None).live_at(i64::MAX));
-        assert_eq!(row(Some(10)).live_at(9), crate::typed::filter::Filter::live_at(9).matches(&row(Some(10))));
-        assert_eq!(row(Some(10)).live_at(10), crate::typed::filter::Filter::live_at(10).matches(&row(Some(10))));
+        assert_eq!(row(Some(10)).live_at(9), crate::filter::Filter::live_at(9).matches(&row(Some(10))));
+        assert_eq!(row(Some(10)).live_at(10), crate::filter::Filter::live_at(10).matches(&row(Some(10))));
     }
 }

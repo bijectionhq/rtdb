@@ -29,6 +29,10 @@ pub struct SectionKey {
     pub generation: u64,
 }
 
+/// The signed entries one write derives, by section: a key with no entry is still present for every index of every
+/// typed table the write writes, so the segment its rows go to holds a section for each.
+pub type IndexDelta = BTreeMap<SectionKey, Vec<SignedEntry>>;
+
 /// Whether an entry asserts or retracts its version's entry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Sign {

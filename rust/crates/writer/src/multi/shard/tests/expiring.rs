@@ -4,12 +4,9 @@
 //! than home refuses one `Moved`, and a cross-shard transaction holds only plain rows), so these write on home's
 //! shard writer, which decides as every shard does.
 
-use rtdb_tx::{
-    adapter_request::{self as adapter, Evidence, Guard, Instant, Refusal},
-    typed::{
-        filter::{Column, Compare, Filter, Predicate, ValidSelect},
-        model::{ColumnDef, ColumnType, TableDef, TableName, Value},
-    },
+use {
+    rtdb_tx::adapter_request::{self as adapter, Evidence, Guard, Instant, Refusal},
+    rtdb_typed::{filter::{Column, Compare, Filter, Predicate, ValidSelect}, model::{ColumnDef, ColumnType, TableDef, TableName, Value}},
 };
 
 use super::*;

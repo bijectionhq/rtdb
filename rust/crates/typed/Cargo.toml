@@ -1,0 +1,18 @@
+[package]
+name = "rtdb-typed"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+bincode = "1"
+rtdb-text.workspace = true
+rtdb-geometry.workspace = true
+rtdb-value.workspace = true
+serde.workspace = true
+sha2.workspace = true
+
+[lints]
+workspace = true

@@ -407,7 +407,7 @@ impl Effect {
 /// it, by its drop (a drop the same record redefines it after included: its generation starts at the record). Only a
 /// typed table's rows carry deadlines, so only typed tables count.
 pub fn row_removals(cut: Cut, metadata: &super::Metadata, effects: &[Effect]) -> RowRemovals {
-    let typed = |table: &TableRef| crate::typed::model::typed_table(&table.schema, &table.table);
+    let typed = |table: &TableRef| rtdb_typed::model::typed_table(&table.schema, &table.table);
     let mut removals = RowRemovals::default();
     for effect in effects {
         let removed = match effect {

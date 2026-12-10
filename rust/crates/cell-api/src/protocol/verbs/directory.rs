@@ -58,7 +58,7 @@ pub(crate) fn fired_deadlines(request: &proto::FiredDeadlinesRequest) -> Result<
     match (&request.table, &request.table_prefix) {
         (Some(exact), None) => table(Some(exact))?,
         (None, Some(prefix)) => require(
-            rtdb_tx::typed::model::typed_table(&prefix.schema, &prefix.name), "invalid typed fired deadline table prefix",
+            rtdb_typed::model::typed_table(&prefix.schema, &prefix.name), "invalid typed fired deadline table prefix",
         )?,
         _ => return Err(invalid_request_status("a fired deadline page names one table or one table prefix")),
     }
@@ -90,9 +90,9 @@ pub(crate) fn sealed_read(request: &proto::SealedReadRequest) -> Result<(), Stat
     database(&request.database_id)?;
     require(!request.queries.is_empty(), "a sealed read names at least one query")?;
     require_limit(
-        request.queries.len() <= rtdb_tx::typed::model::MAX_QUERIES,
+        request.queries.len() <= rtdb_typed::model::MAX_QUERIES,
         proto::refusal::LimitKind::BatchSize,
-        rtdb_tx::typed::model::MAX_QUERIES as u64,
+        rtdb_typed::model::MAX_QUERIES as u64,
         "a read names at most 64 queries",
     )?;
     for query in &request.queries {

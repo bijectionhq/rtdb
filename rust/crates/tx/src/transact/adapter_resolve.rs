@@ -21,11 +21,13 @@ use super::*;
 use crate::adapter::{BatchOutcome, Resolution, SubmitFrame, SubmitJudge};
 use super::frame::GrantedTime;
 use crate::adapter_request::{self as adapter, ChangeError, Evidence, Head, HeldDeadline, Predecessor, Refusal, RetainedReceipt, TableChanges, UnitVersion, VersionAt};
-use crate::typed::{cells, filter::Predicate, index::{self, Index, PlaceSeeks}, model::{self as typed, Defined, TableDef, TableName}};
+use {
+    crate::typed::cells,
+    rtdb_typed::{filter::Predicate, seek::{self as index, Index, PlaceSeeks}, model::{self as typed, Defined, TableDef, TableName}},
+};
 use crate::erased_units;
-use rtdb_fold_core::index::section::SectionKey;
-use rtdb_fold_core::index::witness::Use;
-use crate::typed::witness::WitnessEvidence;
+use rtdb_typed::index::{section::SectionKey, witness::Use};
+use rtdb_typed::witness::WitnessEvidence;
 
 /// Writer-internal lowered operation produced by [`lower`] for an adapter submission, in the submission's order.
 /// Keeps `EraseVersions` strictly writer-internal: no [`Effects`] branch can carry it.
@@ -315,7 +317,7 @@ impl erased_units::ErasedUnits for ViewPredecessor {
 /// Whether an erase at or before the view's head closed `unit`: an erase ledger of the fork family names it, a shard's
 /// ledger holds it, or its marker row holds a version.
 pub(super) fn erased_unit(view: &View<'_>, unit: &[u8]) -> Result<bool> {
-    let digest = erased_units::UnitDigest::of(unit).0;
+    let digest = rtdb_value::unit_digest::UnitDigest::of(unit).0;
     if view.head.snapshot().lineage_erasures().closes(&digest) || view.meta().shard_placement().is_unit_erased(&digest) {
         return Ok(true);
     }
@@ -404,7 +406,7 @@ fn witnessed_changes(
     view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, witness: &WitnessEvidence,
     scope: &rtdb_value::labels::ReaderScope, now: Timestamp, use_as: Use,
 ) -> Result<WitnessCheck> {
-    use rtdb_fold_core::index::witness::Effect;
+    use rtdb_typed::index::witness::Effect;
 
     let head = view.cut;
     let at = witness.cut();
@@ -443,7 +445,7 @@ fn witnessed_changes(
     let Some(defined) = definitions.get(&predicate.table) else { return Ok(conflict()); };
     let current = meta.table(&table);
     let generation = current.map_or(0, |current| current.generation);
-    let sections: BTreeMap<_, _> = crate::typed::derive::section_keys(&defined.def, generation)
+    let sections: BTreeMap<_, _> = rtdb_typed::derive::section_keys(&defined.def, generation)
         .map(|(_, projection, key)| (key, projection.kind)).collect();
     if witness.footprint().sections().any(|key| !sections.contains_key(key))
         || meta.defined_at(&table).is_some_and(|basis| basis.database_id() == head.basis.database_id() && basis.position() > since)
@@ -481,7 +483,7 @@ fn witnessed_changes(
         (matcher.commit(&writes, new_member, |_| true, |_| true) == Effect::Recheck).then_some(Version(position))
     });
     let learned: BTreeSet<_> = witness.footprint().sections()
-        .filter(|key| matches!(sections.get(*key), Some(rtdb_fold_core::index::projection::Kind::Vector { .. })))
+        .filter(|key| matches!(sections.get(*key), Some(rtdb_typed::index::projection::Kind::Vector { .. })))
         .collect();
     let lifecycle = crate::typed::routers::router_generations_table();
     let changed_router = if !learned.is_empty() && snapshot.contains_table(&lifecycle) {
@@ -523,8 +525,8 @@ pub async fn live_witness(
     }).await?;
     match checked {
         WitnessCheck::Invalid => {
-            use rtdb_keys::tokens::TokenPayload;
-            Err(rtdb_keys::tokens::DerivedReadToken::invalid())
+            use rtdb_value::read_token::TokenPayload;
+            Err(rtdb_value::read_token::DerivedReadToken::invalid())
         }
         WitnessCheck::Checked { first: Some(_), .. } => Ok(super::LiveWitness::Invalidated),
         WitnessCheck::Checked { first: None, expiry: Some(expiry) } if expiry <= now => Ok(super::LiveWitness::Invalidated),
@@ -536,7 +538,7 @@ pub async fn live_witness(
 fn first_router_change<'a>(
     events: impl Iterator<Item = &'a StoredEvent>, learned: &BTreeSet<&SectionKey>, predicate: &Predicate, at: Cut,
 ) -> Result<Option<Version>> {
-    use rtdb_fold_core::index::generation::RouterGenerationState;
+    use rtdb_typed::index::generation::RouterGenerationState;
     use crate::typed::routers::decode_generation;
 
     let mut first = None;
@@ -626,7 +628,7 @@ fn covered(
         .flat_map(|(table, defined)| {
             let generation = view.meta().definition_at(&table.table_ref(), time).map_or(0, |definition| definition.generation);
             defined.staged.iter().filter_map(move |stage| {
-                let projection = crate::typed::derive::projection(&defined.def, &stage.index, &stage.added_columns)?;
+                let projection = rtdb_typed::derive::projection(&defined.def, &stage.index, &stage.added_columns)?;
                 let key = SectionKey { table: table.table_ref(), identity: projection.identity(), generation };
                 Some(((table.clone(), key.identity), rtdb_fold_persisted::index::unsectioned(view.head.snapshot(), &key).is_empty()))
             }).collect::<Vec<_>>()
@@ -873,7 +875,7 @@ fn unit_versions(view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, un
 /// only those of its own history are found.
 fn digest_versions(view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, units: &BTreeSet<[u8; 32]>) -> Result<Vec<UnitVersion>> {
     let ranges: Vec<KeyRange> = units.iter().map(index::digest_entries).collect();
-    carrying_versions(view, definitions, &ranges, |row| row.units.iter().any(|unit| units.contains(&erased_units::UnitDigest::of(unit).0)))
+    carrying_versions(view, definitions, &ranges, |row| row.units.iter().any(|unit| units.contains(&rtdb_value::unit_digest::UnitDigest::of(unit).0)))
 }
 
 /// Every stored version, in every typed table, of the rows the `units` index entries in `ranges` name, that `carries`
@@ -920,7 +922,7 @@ pub(super) fn resolution_ops(view: &View<'_>, units: &BTreeSet<[u8; 32]>, at: Ti
     for found in digest_versions(view, &definitions, units)? {
         let (versions, carried) = rows.entry((found.table.clone(), found.row.key())).or_default();
         versions.insert(found.version);
-        carried.extend(found.row.units.iter().filter(|unit| units.contains(&erased_units::UnitDigest::of(unit).0)).cloned());
+        carried.extend(found.row.units.iter().filter(|unit| units.contains(&rtdb_value::unit_digest::UnitDigest::of(unit).0)).cloned());
     }
     let rows = all_read(rows.into_iter().map(|((table, key), (versions, carried))| {
         let table_ref = table.table_ref();
@@ -1019,7 +1021,7 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
             then.execute_adapter(&lower(writes, &closed, position, cut.system_time)?, &request.key)?;
             then.check_constraints()?;
             let mut decided = then.into_decided();
-            let digests = closed.iter().map(|unit| erased_units::UnitDigest::of(unit).0).collect();
+            let digests = closed.iter().map(|unit| rtdb_value::unit_digest::UnitDigest::of(unit).0).collect();
             decided.effects.extend(super::decide::router::erase_models(view, &digests, Version(position))?);
             (Outcome::Then, decided)
         }
@@ -1322,8 +1324,8 @@ mod tests {
 
     #[test]
     fn a_vector_witness_detects_new_router_activation_or_taint_only_at_its_places() {
-        use rtdb_fold_core::index::generation::{Coverage, RouterGeneration, RouterScope};
-        use crate::typed::{filter::ValidSelect, routers::generation_cells};
+        use rtdb_typed::index::generation::{Coverage, RouterGeneration, RouterScope};
+        use {rtdb_typed::filter::ValidSelect, crate::typed::routers::generation_cells};
 
         let predicate = Predicate {
             table: table(), places: BTreeSet::from([b"here".to_vec()]), families: BTreeSet::new(),
@@ -1464,7 +1466,7 @@ mod tests {
     fn a_guard_reads_only_its_places_and_never_a_whole_table() {
         let predicate = Predicate {
             table: table(), places: [b"solo".to_vec()].into(), families: [b"tenant".to_vec()].into(),
-            valid: crate::typed::filter::ValidSelect::All, filter: None,
+            valid: rtdb_typed::filter::ValidSelect::All, filter: None,
         };
         let submit = adapter::Submit {
             database_id: [0; 32], retry_key: vec![1; 16], ops: Vec::new(), alternative: None, within: None,
@@ -1482,9 +1484,9 @@ mod tests {
             "no read scans the guarded table or its indexes");
     }
 
-    fn every_place(filter: Option<crate::typed::filter::Filter>) -> Predicate {
+    fn every_place(filter: Option<rtdb_typed::filter::Filter>) -> Predicate {
         Predicate {
-            table: table(), places: BTreeSet::new(), families: BTreeSet::new(), valid: crate::typed::filter::ValidSelect::All, filter,
+            table: table(), places: BTreeSet::new(), families: BTreeSet::new(), valid: rtdb_typed::filter::ValidSelect::All, filter,
         }
     }
 
@@ -1508,7 +1510,7 @@ mod tests {
 
     #[test]
     fn a_guard_requiring_a_unit_seeks_that_unit_s_entries_instead_of_its_places() {
-        use crate::typed::filter::{Column, Filter};
+        use rtdb_typed::filter::{Column, Filter};
         let unit = Filter::Contains { column: Column::Units, value: typed::Value::Binary(b"subject".to_vec()) };
         for predicate in [every_place(Some(unit.clone())), Predicate { places: [b"solo".to_vec()].into(), ..every_place(Some(Filter::And(vec![unit.clone()]))) }] {
             let keys = guarded(vec![adapter::Guard::Absent { predicate }]);

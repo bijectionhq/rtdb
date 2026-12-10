@@ -571,7 +571,7 @@ async fn row_is_visible(
 ) -> Result<bool> {
     use crate::database_handle::{ordered_reads::SeenRangeErase, read_capture};
     use rtdb_format::{census::COUNTER_FIELD, event::StoredOperation};
-    use rtdb_tx::typed::model::{EXPIRES, PLACE};
+    use rtdb_typed::model::{EXPIRES, PLACE};
     use rtdb_value::value::Value;
 
     let current = head.cut();

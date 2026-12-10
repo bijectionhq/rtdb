@@ -10,6 +10,7 @@ publish.workspace = true
 test-support = []
 
 [dependencies]
+rtdb-typed.workspace = true
 rtdb-blob.workspace = true
 rtdb-budget.workspace = true
 rtdb-effects.workspace = true

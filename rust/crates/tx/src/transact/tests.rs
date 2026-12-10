@@ -133,7 +133,7 @@ fn no_canonical_message_begins_with_the_anchor_tag_s_first_byte() {
 
 fn request_value(key: Vec<u8>) -> GuardedWrite {
     use crate::adapter_request::{Mutation, Submit};
-    use crate::typed::model::TableName;
+    use rtdb_typed::model::TableName;
     let table = TableRef::new("public", "docs");
     let cells = StructFields::from([
         ("z".to_owned(), Cell::TxTime),
@@ -230,7 +230,7 @@ fn an_expired_interval_reads_as_absent_while_the_put_interval_is_visible() {
 #[test]
 fn an_erase_only_submit_s_own_change_entries_and_held_copies_leave_a_suspension_unbroken() {
     use crate::adapter_request::{EraseUnits, Hold, Mutation as AdapterMutation, Submit};
-    use crate::typed::{index::Index, model::{TableName, held_table}};
+    use rtdb_typed::{seek::Index, model::{TableName, held_table}};
     let notes = TableName { schema: "public".into(), name: "notes".into() };
     let held = held_table();
     let typed = |ops: Vec<AdapterMutation>| GuardedWrite::adapter([4; 32], Submit {
@@ -409,7 +409,7 @@ fn retaining_places_marks_the_receipt_elsewhere_only_where_the_anchor_is_not_own
 /// never where plain `retaining_places` would put it (SHARD-v2 ix-routers).
 #[test]
 fn a_router_row_is_retained_where_its_generation_s_place_lies() -> Result<()> {
-    use rtdb_fold_core::index::generation::{RouterGenerationId, RouterScope};
+    use rtdb_typed::index::generation::{RouterGenerationId, RouterScope};
     use crate::typed::routers::{router_generations_table, router_row_id};
     let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
     let budget = rtdb_budget::memory::MemoryBudget::new(1 << 20);

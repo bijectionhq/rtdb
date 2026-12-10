@@ -705,7 +705,7 @@ pub struct StagedWrite {
     /// Side-index declarations added/updated (`Some`) or dropped (`None`) by this batch, keyed `(table, name)`.
     index_changes: BTreeMap<(TableRef, String), Option<rtdb_format::derived::IndexDeclaration>>,
     /// The signed index entries this write derives, which applying it adds to the head sections.
-    index: crate::index::IndexDelta,
+    index: rtdb_typed::index::section::IndexDelta,
     segments: OnceLock<BTreeMap<TableRef, Arc<LiveTable>>>,
 }
 impl StagedWrite {
@@ -769,12 +769,12 @@ impl StagedWrite {
 
     /// Records the signed index entries this write derives (wave 46 I1): a key for every index of every typed table it
     /// writes, empty where it derives no entry, so the segment its rows go to holds a section of each.
-    pub fn with_index(mut self, index: crate::index::IndexDelta) -> Self {
+    pub fn with_index(mut self, index: rtdb_typed::index::section::IndexDelta) -> Self {
         self.index = index;
         self
     }
 
-    pub fn index(&self) -> &crate::index::IndexDelta { &self.index }
+    pub fn index(&self) -> &rtdb_typed::index::section::IndexDelta { &self.index }
 
     /// `catalog` with the oids, placements, and side-index declarations applying this batch updates.
     pub fn register_tables(&self, catalog: &crate::catalog::TableCatalog) -> Result<crate::catalog::TableCatalog> {
@@ -921,7 +921,7 @@ struct LiveSegment {
     rows: u64,
     tables: imbl::OrdMap<TableRef, Arc<LiveTable>>,
     /// The head section of each index whose table's rows this segment holds: the signed entries its writes derived.
-    sections: imbl::OrdMap<rtdb_fold_core::index::section::SectionKey, crate::index::HeadSection>,
+    sections: imbl::OrdMap<rtdb_typed::index::section::SectionKey, crate::index::HeadSection>,
 }
 
 impl LiveSegment {
@@ -936,13 +936,13 @@ pub struct FrozenLive {
     flushed: Option<TransactionKey>,
     hi: TransactionKey,
     tables: imbl::OrdMap<TableRef, Arc<LiveTable>>,
-    sections: imbl::OrdMap<rtdb_fold_core::index::section::SectionKey, crate::index::HeadSection>,
+    sections: imbl::OrdMap<rtdb_typed::index::section::SectionKey, crate::index::HeadSection>,
     batches: BTreeMap<u64, LiveBatch>,
 }
 
 impl FrozenLive {
     /// The head sections of `table`'s indexes, each written beside the file the flush publishes for the table.
-    pub fn sections<'a>(&'a self, table: &'a TableRef) -> impl Iterator<Item = (&'a rtdb_fold_core::index::section::SectionKey, &'a crate::index::HeadSection)> + 'a {
+    pub fn sections<'a>(&'a self, table: &'a TableRef) -> impl Iterator<Item = (&'a rtdb_typed::index::section::SectionKey, &'a crate::index::HeadSection)> + 'a {
         self.sections.iter().filter(move |(key, _)| key.table == *table)
     }
 
@@ -963,7 +963,7 @@ impl FrozenLive {
                 tables.insert(table.clone(), Arc::new(rebuilt));
             }
         }
-        let routers = rtdb_fold_core::index::generation::masked_router_sections(erased);
+        let routers = crate::index::masked_router_sections(erased);
         let sections = self.sections.iter().filter(|(key, _)| !routers.contains(&key.identity))
             .map(|(key, head)| (key.clone(), head.masking(&key.table, erased))).collect();
         Ok(Self { tables, sections, ..self.clone() })
@@ -1006,7 +1006,7 @@ impl LiveIndex {
     }
     /// The head section of `key`'s index in each live segment that holds one, oldest first. A segment with none holds
     /// no row of the index's table written under its generation, so it holds none of its entries.
-    pub fn head_sections<'a>(&'a self, key: &'a rtdb_fold_core::index::section::SectionKey) -> impl Iterator<Item = &'a crate::index::HeadSection> + 'a {
+    pub fn head_sections<'a>(&'a self, key: &'a rtdb_typed::index::section::SectionKey) -> impl Iterator<Item = &'a crate::index::HeadSection> + 'a {
         self.segments().filter_map(move |segment| segment.sections.get(key))
     }
 

@@ -9,7 +9,7 @@ use sha2::{Digest as _, Sha256};
 
 use {rtdb_value::{id::TableRef, timestamp::Timestamp, coord::Version}, rtdb_budget::kernel::{Cut, Digest, DatabaseId}};
 
-use crate::typed::{filter::Predicate, model::{Defined, Row, TableDef, TableName, Value as TypedValue}};
+use rtdb_typed::{filter::Predicate, model::{Defined, Row, TableDef, TableName, Value as TypedValue}};
 use rtdb_value::place::row_key;
 
 /// A departing writer's handoff: the epoch it departs from, the cut its last batch committed at, and what the successor's
@@ -171,7 +171,7 @@ pub enum Overflow {
 
 /// A store-applied add to an `Int64` column of one row; a null column reads as zero, and an absent row is created at
 /// `place` with only this column set.
-/// A row expired at the batch's commit time is absent ([`Row::live_at`](crate::typed::model::Row::live_at)): the add
+/// A row expired at the batch's commit time is absent ([`Row::live_at`](rtdb_typed::model::Row::live_at)): the add
 /// starts from zero and creates the row afresh.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct BoundedAdd {
@@ -442,7 +442,7 @@ impl Submit {
     pub fn put_units(&self) -> BTreeSet<Vec<u8>> {
         self.all_ops().flat_map(|op| match op {
             Mutation::Put { row, .. } => row.units.iter().cloned().collect::<Vec<_>>(),
-            Mutation::Erase(EraseUnits { hold: Some(hold), .. }) => vec![crate::typed::model::hold_unit(&hold.id)],
+            Mutation::Erase(EraseUnits { hold: Some(hold), .. }) => vec![rtdb_typed::model::hold_unit(&hold.id)],
             _ => Vec::new(),
         }).collect()
     }
@@ -507,7 +507,7 @@ impl Submit {
             && !entries.is_empty() && entries.len() <= SWEEP_PAGE_SIZE
             && entries.windows(2).all(|pair| pair[0] < pair[1])
             && entries.iter().all(|entry| rtdb_value::place::split_key(&entry.key).is_some_and(|(place, id)| {
-                let max = crate::typed::model::MAX_KEY_BYTES;
+                let max = rtdb_typed::model::MAX_KEY_BYTES;
                 !place.is_empty() && place.len() <= max && !id.is_empty() && id.len() <= max
             }))).then_some(entries)
     }
@@ -559,7 +559,7 @@ pub enum Refusal {
     /// `_expires` or an add whose resulting expiry is at or before it. Inside `Condition::Adds` the same case is false.
     Expired { mutation: usize },
     /// The selected arm's row-deadline edit `mutation` arms a deadline (a set or a move) on a row absent at the batch's
-    /// commit time ([`Row::live_at`](crate::typed::model::Row::live_at)): never put, removed by the batch, or expired.
+    /// commit time ([`Row::live_at`](rtdb_typed::model::Row::live_at)): never put, removed by the batch, or expired.
     /// A row the batch itself puts or adds to counts as present. No deadline outlives its row, so none is armed without one.
     RowAbsent { mutation: usize },
     /// A guard, mutation or condition names a table no definition holds.
@@ -680,7 +680,7 @@ pub enum ChangeError {
 /// Its [`ErasedUnits`](crate::erased_units::ErasedUnits) port answers for every unit of each row the submission puts
 /// and of each row it reads, as the erases ordered at or before the head closed them.
 /// Its rows are the stored versions, whatever their `_expires`: the judge reads them only through its view at the
-/// commit's time, which applies [`Row::live_at`](crate::typed::model::Row::live_at) to every one.
+/// commit's time, which applies [`Row::live_at`](rtdb_typed::model::Row::live_at) to every one.
 pub trait Predecessor: crate::erased_units::ErasedUnits {
     fn head(&self) -> Head;
     fn label_column(&self, table: &TableName) -> Option<&str>;
@@ -776,7 +776,7 @@ pub enum Lineage {
     /// `added` is the stored position of each column an earlier batch's define added; `adds` are the columns this
     /// batch's defines added, which the batch's own position records. `staged` are the indexes the table stages
     /// ([`Defined::staged`]).
-    Evolves { added: BTreeMap<String, u64>, adds: BTreeSet<String>, staged: Vec<crate::typed::model::StagedIndex> },
+    Evolves { added: BTreeMap<String, u64>, adds: BTreeSet<String>, staged: Vec<rtdb_typed::model::StagedIndex> },
 }
 
 impl Lineage {
@@ -846,7 +846,7 @@ mod tests {
     fn guarded(on_false: Vec<Mutation>) -> Alternative {
         let predicate = Predicate {
             table: TableName { schema: "public".into(), name: "notes".into() },
-            places: [b"p".to_vec()].into(), families: BTreeSet::new(), valid: crate::typed::filter::ValidSelect::All, filter: None,
+            places: [b"p".to_vec()].into(), families: BTreeSet::new(), valid: rtdb_typed::filter::ValidSelect::All, filter: None,
         };
         Alternative { condition: Condition::Guards(AssertionGroup::new(vec![Guard::Absent { predicate }]).unwrap()), on_false }
     }

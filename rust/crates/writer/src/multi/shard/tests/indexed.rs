@@ -7,13 +7,9 @@
 use std::collections::BTreeSet;
 
 use rtdb_format::log_record::shard::CopyKind;
-use rtdb_tx::{
-    adapter_request as adapter,
-    typed::{
-        derive::{entry_row, section_key},
-        index::ordered_prefix,
-        model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableDef, TableName, Value},
-    },
+use {
+    rtdb_tx::adapter_request as adapter,
+    rtdb_typed::{derive::{entry_row, section_key}, seek::ordered_prefix, model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableDef, TableName, Value}},
 };
 
 use super::*;
@@ -211,7 +207,7 @@ async fn a_pinned_shard_derives_a_section_again_through_the_head_s_definitions_a
 
     let unknown = section_key(&parts_definition(), "by_part", generation_of(head) + 7).unwrap();
     let refused = maintained.derivation.derive(&unknown, &[], &Default::default()).unwrap_err();
-    assert_eq!(refused.code.name, rtdb_fold_core::errors::SECTION_MISSING.name, "an index no definition maintains is not repaired as empty");
+    assert_eq!(refused.code.name, rtdb_typed::errors::SECTION_MISSING.name, "an index no definition maintains is not repaired as empty");
 }
 
 fn ranked_places(name: &[u8]) -> Place {

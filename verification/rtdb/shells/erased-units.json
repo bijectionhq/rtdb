@@ -6,7 +6,13 @@
       ],
       "require": {
         "the erased-unit check refuses Erased naming the first closed unit and passes a port failure through": "for\\s+unit\\s+in\\s+units\\s*\\{\\s*if\\s+ledger\\.is_erased\\(unit\\)\\?\\s*\\{\\s*return\\s+Err\\(Anomaly::erased\\(unit\\.to_vec\\(\\)\\)\\);\\s*\\}\\s*\\}\\s*Ok\\(\\(\\)\\)",
-        "a unit's marker lives in the reserved xt schema, keyed by a domain-separated digest of the unit": "pub\\s+fn\\s+marker_table\\(\\)\\s*->\\s*TableRef\\s*\\{\\s*TableRef::new\\(\\\"xt\\\",\\s*\\\"erased_units\\\"\\)\\s*\\}[\\s\\S]*?digest\\.update\\(b\\\"rtdb\\.erased-unit\\.v1\\\\0\\\"\\);\\s*digest\\.update\\(unit\\);"
+        "a unit marker lives in the reserved xt schema": "pub\\s+fn\\s+marker_table\\(\\)\\s*->\\s*TableRef\\s*\\{\\s*TableRef::new\\(\\\"xt\\\",\\s*\\\"erased_units\\\"\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": ["rust/crates/value/src/unit_digest.rs"],
+      "require": {
+        "the unit digest hashes the unit under its dedicated domain": "digest\\.update\\(b\\\"rtdb\\.erased-unit\\.v1\\\\0\\\"\\);\\s*digest\\.update\\(unit\\);"
       }
     },
     {
@@ -22,11 +28,11 @@
         "rust/crates/tx/src/transact/candidate.rs"
       ],
       "require": {
-        "every row a decision puts is checked against the units closed at its head before it is written": "self\\.key_placed\\(table,\\s*&row\\.id,\\s*Some\\(&cells\\)\\)\\?;(?:\\s*//[^\\n]*)*\\s*let\\s+units\\s*=\\s*erased_units::row_units\\(cells\\.get\\(crate::typed::model::UNITS\\)\\);\\s*erased_units::check_units\\(&\\*self,\\s*units\\.iter\\(\\)\\.map\\(Vec::as_slice\\)\\)\\?;",
-        "a unit is closed once its marker holds a version at the decision's head or in its own writes": "impl\\s+erased_units::ErasedUnits\\s+for\\s+Candidate<'_>\\s*\\{\\s*fn\\s+is_erased\\(&self,\\s*unit:\\s*&\\[u8\\]\\)\\s*->\\s*Result<bool>\\s*\\{\\s*let\\s+digest\\s*=\\s*erased_units::UnitDigest::of\\(unit\\)\\.0;(?:\\s*//[^\\n]*)*\\s*if\\s+self\\.view\\.head\\.snapshot\\(\\)\\.lineage_erasures\\(\\)\\.closes\\(&digest\\)\\s*\\{\\s*return\\s+Ok\\(true\\);\\s*\\}(?:\\s*//[^\\n]*)*\\s*if\\s+self\\.meta\\.shard_placement\\(\\)\\.is_unit_erased\\(&digest\\)\\s*\\{\\s*return\\s+Ok\\(true\\);\\s*\\}\\s*Ok\\(self\\.history\\(&erased_units::marker_table\\(\\),\\s*&erased_units::marker_id\\(unit\\)\\)\\?\\.iter\\(\\)\\.any\\(\\|version\\|\\s*version\\.cells\\.is_some\\(\\)\\)\\)",
+        "every row a decision puts is checked against the units closed at its head before it is written": "self\\.key_placed\\(table,\\s*&row\\.id,\\s*Some\\(&cells\\)\\)\\?;(?:\\s*//[^\\n]*)*\\s*let\\s+units\\s*=\\s*erased_units::row_units\\(cells\\.get\\(rtdb_typed::model::UNITS\\)\\);\\s*erased_units::check_units\\(&\\*self,\\s*units\\.iter\\(\\)\\.map\\(Vec::as_slice\\)\\)\\?;",
+        "a unit is closed once its marker holds a version at the decision's head or in its own writes": "impl\\s+erased_units::ErasedUnits\\s+for\\s+Candidate<'_>\\s*\\{\\s*fn\\s+is_erased\\(&self,\\s*unit:\\s*&\\[u8\\]\\)\\s*->\\s*Result<bool>\\s*\\{\\s*let\\s+digest\\s*=\\s*rtdb_value::unit_digest::UnitDigest::of\\(unit\\)\\.0;(?:\\s*//[^\\n]*)*\\s*if\\s+self\\.view\\.head\\.snapshot\\(\\)\\.lineage_erasures\\(\\)\\.closes\\(&digest\\)\\s*\\{\\s*return\\s+Ok\\(true\\);\\s*\\}(?:\\s*//[^\\n]*)*\\s*if\\s+self\\.meta\\.shard_placement\\(\\)\\.is_unit_erased\\(&digest\\)\\s*\\{\\s*return\\s+Ok\\(true\\);\\s*\\}\\s*Ok\\(self\\.history\\(&erased_units::marker_table\\(\\),\\s*&erased_units::marker_id\\(unit\\)\\)\\?\\.iter\\(\\)\\.any\\(\\|version\\|\\s*version\\.cells\\.is_some\\(\\)\\)\\)",
         "an erase by unit closes each of its units in its own decision": "LoweredOp::CloseUnits\\(units\\)\\s*=>\\s*\\{\\s*for\\s+unit\\s+in\\s+units\\s*\\{\\s*self\\.close_unit\\(unit\\)\\?;\\s*\\}\\s*\\}",
-        "a shard other than home holds no marker row: it closes a unit from the ledger its erase global stamped on it (SHARD-v2 A13)": "let\\s+digest\\s*=\\s*erased_units::UnitDigest::of\\(unit\\)\\.0;[\\s\\S]*?self\\.meta\\.shard_placement\\(\\)\\.is_unit_erased\\(&digest\\)",
-        "a fork-family member closes a unit its chain's erase ledgers name, whenever it was forked or restored (R5b)": "let\\s+digest\\s*=\\s*erased_units::UnitDigest::of\\(unit\\)\\.0;(?:\\s*//[^\\n]*)*\\s*if\\s+self\\.view\\.head\\.snapshot\\(\\)\\.lineage_erasures\\(\\)\\.closes\\(&digest\\)\\s*\\{\\s*return\\s+Ok\\(true\\);\\s*\\}"
+        "a shard other than home holds no marker row: it closes a unit from the ledger its erase global stamped on it (SHARD-v2 A13)": "let\\s+digest\\s*=\\s*rtdb_value::unit_digest::UnitDigest::of\\(unit\\)\\.0;[\\s\\S]*?self\\.meta\\.shard_placement\\(\\)\\.is_unit_erased\\(&digest\\)",
+        "a fork-family member closes a unit its chain's erase ledgers name, whenever it was forked or restored (R5b)": "let\\s+digest\\s*=\\s*rtdb_value::unit_digest::UnitDigest::of\\(unit\\)\\.0;(?:\\s*//[^\\n]*)*\\s*if\\s+self\\.view\\.head\\.snapshot\\(\\)\\.lineage_erasures\\(\\)\\.closes\\(&digest\\)\\s*\\{\\s*return\\s+Ok\\(true\\);\\s*\\}"
       }
     },
     {
@@ -36,7 +42,7 @@
       "require": {
         "a submit's erases close their units before any of its rows are lowered": "let\\s+mut\\s+ops\\s*=\\s*Vec::with_capacity\\(writes\\.len\\(\\)\\s*\\+\\s*1\\);\\s*if\\s*!closed\\.is_empty\\(\\)\\s*\\{\\s*ops\\.push\\(LoweredOp::CloseUnits\\(closed\\.clone\\(\\)\\)\\);\\s*\\}",
         "a typed submit reads the marker of every unit it puts in its first round": "for\\s+unit\\s+in\\s+submit\\.put_units\\(\\)\\s*\\{\\s*keys\\.insert\\(point\\(lineage_keys,\\s*&erased_units::marker_table\\(\\),\\s*&erased_units::marker_id\\(&unit\\)\\)\\);\\s*\\}",
-        "a member's resolution erases exactly its versions carrying a unit the family erase names, by digest (R5c)": "fn\\s+digest_versions\\([\\s\\S]*?units\\.iter\\(\\)\\.map\\(index::digest_entries\\)\\.collect\\(\\);\\s*carrying_versions\\(view,\\s*definitions,\\s*&ranges,\\s*\\|row\\|\\s*row\\.units\\.iter\\(\\)\\.any\\(\\|unit\\|\\s*units\\.contains\\(&erased_units::UnitDigest::of\\(unit\\)\\.0\\)\\)\\)"
+        "a member's resolution erases exactly its versions carrying a unit the family erase names, by digest (R5c)": "fn\\s+digest_versions\\([\\s\\S]*?units\\.iter\\(\\)\\.map\\(index::digest_entries\\)\\.collect\\(\\);\\s*carrying_versions\\(view,\\s*definitions,\\s*&ranges,\\s*\\|row\\|\\s*row\\.units\\.iter\\(\\)\\.any\\(\\|unit\\|\\s*units\\.contains\\(&rtdb_value::unit_digest::UnitDigest::of\\(unit\\)\\.0\\)\\)\\)"
       }
     },
     {
@@ -54,8 +60,8 @@
         "rust/crates/tx/src/transact/state.rs"
       ],
       "require": {
-        "a plain or SQL put reads the marker of every unit its row carries in its first round, so a staged erase touches it": "for\\s+row\\s+in\\s+put\\s*\\{\\s*if\\s+let\\s+Some\\(Cell::Value\\(units\\)\\)\\s*=\\s*row\\.cells\\.get\\(crate::typed::model::UNITS\\)\\s*\\{\\s*keys\\.extend\\(unit_markers\\(lineage_keys,\\s*Some\\(units\\)\\)\\);\\s*\\}\\s*\\}",
-        "a source step reads the marker of every unit its rows carry in its first round": "keys\\.extend\\(unit_markers\\(head\\.snapshot\\(\\)\\.lineage_keys\\(\\),\\s*cells\\.and_then\\(\\|cells\\|\\s*cells\\.get\\(crate::typed::model::UNITS\\)\\)\\)\\);"
+        "a plain or SQL put reads the marker of every unit its row carries in its first round, so a staged erase touches it": "for\\s+row\\s+in\\s+put\\s*\\{\\s*if\\s+let\\s+Some\\(Cell::Value\\(units\\)\\)\\s*=\\s*row\\.cells\\.get\\(rtdb_typed::model::UNITS\\)\\s*\\{\\s*keys\\.extend\\(unit_markers\\(lineage_keys,\\s*Some\\(units\\)\\)\\);\\s*\\}\\s*\\}",
+        "a source step reads the marker of every unit its rows carry in its first round": "keys\\.extend\\(unit_markers\\(head\\.snapshot\\(\\)\\.lineage_keys\\(\\),\\s*cells\\.and_then\\(\\|cells\\|\\s*cells\\.get\\(rtdb_typed::model::UNITS\\)\\)\\)\\);"
       }
     },
     {
@@ -63,8 +69,8 @@
         "rust/crates/tx/src/transact/adapter_resolve.rs"
       ],
       "require": {
-        "a typed submit's judge reads a unit closed by the shard's ledger as closed (SHARD-v2 A13)": "pub\\(super\\)\\s+fn\\s+erased_unit\\(view:\\s*&View<'_>,\\s*unit:\\s*&\\[u8\\]\\)\\s*->\\s*Result<bool>\\s*\\{\\s*let\\s+digest\\s*=\\s*erased_units::UnitDigest::of\\(unit\\)\\.0;\\s*if\\s+view\\.head\\.snapshot\\(\\)\\.lineage_erasures\\(\\)\\.closes\\(&digest\\)\\s*\\|\\|\\s*view\\.meta\\(\\)\\.shard_placement\\(\\)\\.is_unit_erased\\(&digest\\)\\s*\\{\\s*return\\s+Ok\\(true\\);\\s*\\}",
-        "a typed submit's judge reads a unit its fork family's erase ledgers name as closed (R5b)": "pub\\(super\\)\\s+fn\\s+erased_unit\\(view:\\s*&View<'_>,\\s*unit:\\s*&\\[u8\\]\\)\\s*->\\s*Result<bool>\\s*\\{\\s*let\\s+digest\\s*=\\s*erased_units::UnitDigest::of\\(unit\\)\\.0;\\s*if\\s+view\\.head\\.snapshot\\(\\)\\.lineage_erasures\\(\\)\\.closes\\(&digest\\)\\s*\\|\\|"
+        "a typed submit's judge reads a unit closed by the shard's ledger as closed (SHARD-v2 A13)": "pub\\(super\\)\\s+fn\\s+erased_unit\\(view:\\s*&View<'_>,\\s*unit:\\s*&\\[u8\\]\\)\\s*->\\s*Result<bool>\\s*\\{\\s*let\\s+digest\\s*=\\s*rtdb_value::unit_digest::UnitDigest::of\\(unit\\)\\.0;\\s*if\\s+view\\.head\\.snapshot\\(\\)\\.lineage_erasures\\(\\)\\.closes\\(&digest\\)\\s*\\|\\|\\s*view\\.meta\\(\\)\\.shard_placement\\(\\)\\.is_unit_erased\\(&digest\\)\\s*\\{\\s*return\\s+Ok\\(true\\);\\s*\\}",
+        "a typed submit's judge reads a unit its fork family's erase ledgers name as closed (R5b)": "pub\\(super\\)\\s+fn\\s+erased_unit\\(view:\\s*&View<'_>,\\s*unit:\\s*&\\[u8\\]\\)\\s*->\\s*Result<bool>\\s*\\{\\s*let\\s+digest\\s*=\\s*rtdb_value::unit_digest::UnitDigest::of\\(unit\\)\\.0;\\s*if\\s+view\\.head\\.snapshot\\(\\)\\.lineage_erasures\\(\\)\\.closes\\(&digest\\)\\s*\\|\\|"
       }
     },
     {

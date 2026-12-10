@@ -13,187 +13,34 @@
 
 use std::collections::BTreeMap;
 
-pub use rtdb_fold_core::index::projection::VersionId;
-use rtdb_fold_core::{
-    erasure::{LineageErasures, Slot},
-    index::{projection::{FlatRouting, Kind, Ordered, Projection, RowImage, VectorRouting},
-        section::{IndexRead, ScanDirection, Section, SectionKey, Sign, SignedEntry, ValidSlice}},
+use rtdb_typed::derive::{maintained_keys, projection, section_keys};
+use {
+    rtdb_fold_core::erasure::{LineageErasures, Slot},
+    rtdb_typed::index::{projection::{FlatRouting, Kind, Ordered, Projection, RowImage, VectorRouting, VersionId}, section::{Section, SectionKey, Sign, SignedEntry, ValidSlice}},
 };
 use std::sync::Arc;
 
-use rtdb_fold_persisted::{
-    head::HeadState,
-    index::{IndexDelta, Maintained, Projections, SectionDerivation},
-    live::StagedWrite,
-    snapshot::Snapshot,
+use {
+    rtdb_fold_persisted::{head::HeadState, index::{Maintained, Projections, SectionDerivation}, live::StagedWrite, snapshot::Snapshot},
+    rtdb_typed::index::section::IndexDelta,
 };
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_keys::tokens::TokenPayload;
+use rtdb_value::read_token::TokenPayload;
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_value::{
     coord::TimedCut,
     error::{Anomaly, Result},
     id::{Iid, TableRef},
-    index_key::{FieldValue, OrderedField, split_ordered_field, split_ordered_place},
+    index_key::FieldValue,
     labels::RowAccess,
     time::Interval,
     value::Value as Stored,
 };
-use sha2::{Digest, Sha256};
 
-use super::{cells, routers::{CommittedRouter, committed_routers, router_generations_table, router_models_table}, model::{ColumnDef, ColumnType, Defined, F64, ID, IndexDef, IndexKind, Row, TableDef, TableName, Value}};
-
-/// The projection the typed store maintains for a declared or staged index.
-pub fn projection(def: &TableDef, index: &IndexDef, added: &[ColumnDef]) -> Option<Projection> {
-    let field = |name: &str| def.column(name).or_else(|| added.iter().find(|column| column.name == name));
-    let (kind, filters, sums) = match &index.kind {
-        IndexKind::Ordered { columns } => {
-            let columns = columns.clone();
-            let ordered = if ordered_slices(def) { Ordered::SlicedRows { columns } } else { Ordered::Rows { columns } };
-            (Kind::Ordered(ordered), Vec::new(), Vec::new())
-        }
-        IndexKind::Total { group_by, sums } => (Kind::Ordered(Ordered::Total { group_by: group_by.clone() }), Vec::new(), sums.clone()),
-        IndexKind::Text { column, analyzer, filter_fields } =>
-            (Kind::Text { column: column.clone(), analyzer: analyzer.0 }, filter_fields.clone(), Vec::new()),
-        IndexKind::Vector { column, filter_fields, model, .. } => {
-            let ColumnType::Vector { dims } = &field(column)?.ty else { return None };
-            (Kind::Vector { column: column.clone(), dimensions: *dims, model: model.clone() }, filter_fields.clone(), Vec::new())
-        }
-        IndexKind::Spatial { column, .. } =>
-            (Kind::Spatial { column: column.clone() }, Vec::new(), Vec::new()),
-    };
-    let backfills: Vec<_> = index.fields().filter_map(|name| {
-        let value = field(name)?.backfill.as_ref()?;
-        (*value != Value::Null).then_some((name, value))
-    }).collect();
-    let backfills = (!backfills.is_empty()).then(|| {
-        let canonical = bincode::serialize(&backfills).expect("a typed backfill has a fixed serialization");
-        Sha256::new_with_prefix(b"rtdb.index.v1/typed-backfills\0").chain_update(canonical).finalize().into()
-    });
-    Some(Projection { kind, filters, partitions: Vec::new(), sums, backfills })
-}
-
-pub fn ordered_slices(def: &TableDef) -> bool { def.valid_time || def.expires }
-
-/// Every maintained index of `def`, by name, with its section key under the table's `generation`.
-pub fn section_keys(def: &TableDef, generation: u64) -> impl Iterator<Item = (&str, Projection, SectionKey)> + '_ {
-    let table = def.table.table_ref();
-    def.indexes.iter().filter_map(move |index| {
-        let projection = projection(def, index, &[])?;
-        let key = SectionKey { table: table.clone(), identity: projection.identity(), generation };
-        Some((index.name.as_str(), projection, key))
-    })
-}
-
-/// Every index `defined` maintains, by name, with its section key under the table's `generation`: those its definition
-/// declares, which reads seek, then those it stages (wave 46 I5), whose sections the writer derives from the stage on and
-/// maintenance backfills before a define makes them read; one entry per projection.
-pub fn maintained_keys(defined: &Defined, generation: u64) -> impl Iterator<Item = (&str, Projection, &[ColumnDef], SectionKey)> + '_ {
-    let table = defined.def.table.table_ref();
-    let mut seen = std::collections::BTreeSet::new();
-    defined.def.indexes.iter().map(|index| (index, &[][..]))
-        .chain(defined.staged.iter().map(|stage| (&stage.index, stage.added_columns.as_slice())))
-        .filter_map(move |(index, added)| {
-            let projection = projection(&defined.def, index, added)?;
-            let key = SectionKey { table: table.clone(), identity: projection.identity(), generation };
-            seen.insert(key.identity).then_some((index.name.as_str(), projection, added, key))
-        })
-}
-
-/// The section key `def`'s index `name` is read under at `generation`, where the typed store maintains it.
-pub fn section_key(def: &TableDef, name: &str, generation: u64) -> Option<SectionKey> {
-    section_keys(def, generation).find(|(index, ..)| *index == name).map(|(.., key)| key)
-}
-
-/// The storage key of the row an ordered index entry over `arity` columns names: its place, then after the values, its
-/// ordered id.
-pub fn entry_row(entry: &[u8], arity: usize) -> Option<Vec<u8>> {
-    let (place, mut rest) = rtdb_value::index_key::split_ordered_place(entry)?;
-    for _ in 0..arity {
-        rest = rtdb_value::index_key::skip_ordered_field(rest)?;
-    }
-    let (id, trailing) = rtdb_value::index_key::split_ordered_place(rest)?;
-    (trailing.is_empty() && !id.is_empty()).then(|| rtdb_value::place::row_key(&place, &id))
-}
-
-pub(super) fn ordered_value(key: &[u8]) -> Option<(Value, &[u8])> {
-    let (field, rest) = split_ordered_field(key)?;
-    let value = match field {
-        OrderedField::Null => Value::Null,
-        OrderedField::Bool(value) => Value::Bool(value),
-        OrderedField::Int64(value) => Value::Int64(value),
-        OrderedField::Float64(value) => Value::Float64(F64(value)),
-        OrderedField::Utf8(value) => Value::Utf8(value),
-        OrderedField::Binary(value) => Value::Binary(value),
-        OrderedField::Timestamp(value) => Value::Timestamp(value),
-        OrderedField::Id(value) => Value::Id(value),
-    };
-    Some((value, rest))
-}
-
-/// The conjuncts that can be checked using an entry's id and covered filter fields.
-pub(super) struct CoveredFilter<'a> {
-    fields: &'a [String],
-    terms: Vec<&'a super::filter::Filter>,
-}
-
-impl<'a> CoveredFilter<'a> {
-    pub(super) fn new(fields: &'a [String], filter: Option<&'a super::filter::Filter>) -> Self {
-        use super::filter::{Column, Filter};
-        let terms = match filter {
-            Some(Filter::And(terms)) => terms.as_slice(),
-            Some(filter) => std::slice::from_ref(filter),
-            None => &[],
-        };
-        let covered = |column: &Column| match column {
-            Column::Id => true,
-            Column::Field(name) => fields.contains(name),
-            _ => false,
-        };
-        Self { fields, terms: terms.iter().filter(|term| term.references_only(&covered)).collect() }
-    }
-
-    pub(super) fn matches_row(&self, row: &Row) -> bool {
-        self.terms.iter().all(|term| term.matches(row))
-    }
-
-    pub(super) fn matches(&self, id: &[u8], mut payload: &[u8]) -> Option<bool> {
-        use super::filter::Column;
-        if self.terms.is_empty() { return Some(true); }
-        let mut values = BTreeMap::new();
-        for field in self.fields {
-            let (value, rest) = ordered_value(payload)?;
-            values.insert(field.as_str(), value);
-            payload = rest;
-        }
-        if !payload.is_empty() { return None; }
-        let read = |column: &Column| match column {
-            Column::Id => Value::Id(id.to_vec()),
-            Column::Field(name) => values[name.as_str()].clone(),
-            _ => unreachable!("a covered predicate reads only the id and indexed fields"),
-        };
-        Some(self.terms.iter().all(|term| term.matches_columns(&read)))
-    }
-}
-
-/// The ordered entry key before its version and valid-time suffix.
-pub fn sliced_entry_key(entry: &[u8]) -> Option<&[u8]> {
-    let (key, _) = ValidSlice::split(entry)?;
-    key.get(..key.len().checked_sub(VersionId::ENCODED)?)
-}
-
-/// Streams distinct logical keys with a live version in the selected window, in index order.
-pub fn ordered_keys<'section, 'read>(
-    read: &'read IndexRead<'section>, range: &rtdb_value::index_key::KeyRange, direction: ScanDirection,
-    temporal: Option<(super::filter::ValidSelect, i64)>,
-) -> impl Iterator<Item = &'section [u8]> + use<'section, 'read> {
-    let plain = temporal.is_none().then(|| read.entries(range, direction));
-    let sliced = temporal.map(|(valid, now)| read.entries_valid(range, direction, valid.section_window(), now));
-    let mut previous = None;
-    plain.into_iter().flatten().map(|entry| entry.key.as_slice())
-        .chain(sliced.into_iter().flatten().map(|entry| sliced_entry_key(&entry.key).unwrap_or(&entry.key)))
-        .filter(move |key| previous.replace(*key) != Some(*key))
-}
+use {
+    super::{cells, routers::{committed_routers, router_generations_table, router_models_table}},
+    rtdb_typed::{index::router::CommittedRouter, model::{ColumnDef, ColumnType, Defined, F64, ID, IndexDef, IndexKind, Row, TableDef, TableName, Value}},
+};
 
 /// Where a write's derivation reads the versions it starts from.
 pub trait RowHistories {
@@ -520,7 +367,7 @@ pub fn derive_rows(defined: &Defined, generation: u64, events: Vec<StoredEvent>)
 /// source version even when an invisible replacement caused its retraction.
 pub fn witness_commits(
     defined: &Defined, generation: u64, events: Vec<StoredEvent>, after: TimedCut,
-    valid: super::filter::ValidSelect, access: RowAccess<'_>, label_column: Option<&str>, footprint: &super::witness::DerivedFootprint,
+    valid: rtdb_typed::filter::ValidSelect, access: RowAccess<'_>, label_column: Option<&str>, footprint: &rtdb_typed::witness::DerivedFootprint,
 ) -> Result<BTreeMap<u64, IndexDelta>> {
     let window = valid.section_window();
     let committed = |event: &StoredEvent| event.system_from > after.system_time;
@@ -528,7 +375,7 @@ pub fn witness_commits(
         event.position.is_none_or(|position| u64::try_from(position.transaction.0)
             .map_or(true, |at| at <= after.basis.position()))
     }) {
-        return Err(rtdb_keys::tokens::DerivedReadToken::invalid());
+        return Err(rtdb_value::read_token::DerivedReadToken::invalid());
     }
     let sections: std::collections::BTreeSet<_> = footprint.sections().collect();
     let indexes: Vec<_> = index_targets(defined, generation).filter(|target| sections.contains(&target.key)).collect();
@@ -685,11 +532,11 @@ impl Projections for TypedProjections {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_fold_core::index::section::{EraseMask, IndexRead, Section};
+    use rtdb_typed::index::section::{EraseMask, IndexRead, Section};
     use rtdb_value::{position::TxId, time::EventPosition, timestamp::Timestamp};
 
     use super::*;
-    use crate::typed::{index::ordered_prefix, model::{ColumnDef, ColumnType, IndexDef, ValidTime, Value}};
+    use rtdb_typed::{seek::ordered_prefix, model::{ColumnDef, ColumnType, IndexDef, ValidTime, Value}};
 
     fn parts() -> Defined {
         Defined::fresh(TableDef {
@@ -758,7 +605,7 @@ mod tests {
         let derivation = TypedDerivation { definitions: BTreeMap::from([(defined.def.table.clone(), defined.clone())]) };
         let parts = [derivation.derive(&key, &older, &histories).unwrap(), derivation.derive(&key, &newer, &histories).unwrap()];
         assert_eq!(Section::new(parts.iter().flat_map(|part| part.entries().to_vec()).collect()), Section::new(written.clone()));
-        assert!(parts[1].entries().iter().any(|entry| entry.sign == rtdb_fold_core::index::section::Sign::Minus),
+        assert!(parts[1].entries().iter().any(|entry| entry.sign == rtdb_typed::index::section::Sign::Minus),
             "the newer file retracts the versions its events end, though they lie in the older file");
         for cut in 1..=4 {
             assert_eq!(hits(&parts, cut, b"a"), hits(&[Section::new(written.clone())], cut, b"a"));
@@ -781,7 +628,7 @@ mod tests {
 
     #[test]
     fn total_retractions_preserve_the_valid_fragments_and_respect_expiry_and_erase() {
-        use crate::typed::{filter::ValidSelect, query::Answer, total};
+        use rtdb_typed::{filter::ValidSelect, query::Answer, total};
 
         let mut defined = parts();
         defined.def.valid_time = true;
@@ -812,7 +659,7 @@ mod tests {
 
     #[test]
     fn text_retractions_respect_valid_slices_expiry_and_erase_masks() {
-        use crate::typed::{filter::ValidSelect, model::TextAnalyzer, query::Staged, text::{Document, TextRead}};
+        use rtdb_typed::{filter::ValidSelect, model::TextAnalyzer, query::Staged, text::{Document, TextRead}};
 
         let mut defined = parts();
         let analyzer = TextAnalyzer::try_from("english_stop".to_owned()).unwrap();
@@ -847,7 +694,7 @@ mod tests {
 
     #[test]
     fn text_combines_partition_statistics_before_ranking_any_postings() {
-        use crate::typed::{filter::{Column, Compare, Filter, ValidSelect}, model::TextAnalyzer, query::Staged, text::{Document, TextRead}};
+        use rtdb_typed::{filter::{Column, Compare, Filter, ValidSelect}, model::TextAnalyzer, query::Staged, text::{Document, TextRead}};
 
         let mut defined = parts();
         let analyzer = TextAnalyzer::default();
@@ -885,7 +732,7 @@ mod tests {
         let staged = Staged::default();
         let mask = EraseMask::default();
         for cut in [1, 2] {
-            use crate::typed::ranked_sections::RankedSectionsAtPlace;
+            use rtdb_typed::ranked_sections::RankedSectionsAtPlace;
 
             let left_source = RankedSectionsAtPlace { place: b"left", sections: IndexRead::new(&left_sections, cut, &mask) };
             let right_source = RankedSectionsAtPlace { place: b"right", sections: IndexRead::new(&right_sections, cut, &mask) };
@@ -928,13 +775,13 @@ mod tests {
 
     #[test]
     fn learned_router_sections_share_signed_replay_and_repair_at_one_place() {
-        use rtdb_fold_core::index::{generation::{RouterGeneration, RouterScope, router_section_identity}, router::RouterModel};
+        use rtdb_typed::index::{generation::{RouterGeneration, RouterScope, router_section_identity}, router::RouterModel};
         use rtdb_value::coord::Version;
-        use crate::typed::model::F32;
+        use rtdb_typed::model::F32;
 
         let mut defined = parts();
         defined.def.columns.push(ColumnDef { name: "v".into(), ty: ColumnType::Vector { dims: 2 }, nullable: true, backfill: None });
-        defined.def.indexes[0].kind = IndexKind::Vector { column: "v".into(), filter_fields: Vec::new(), recall: None };
+        defined.def.indexes[0].kind = IndexKind::Vector { column: "v".into(), filter_fields: Vec::new(), recall: None, model: None };
         let projection = section_key(&defined.def, "by_part", 0).unwrap();
         let scope = RouterScope {
             table: projection.table.clone(), projection: projection.identity, table_generation: 0, place: b"home".to_vec(),
@@ -957,7 +804,7 @@ mod tests {
         let signed = derive_events(&defined, 0, &[target], events.clone(), |_| true).unwrap();
         assert_eq!(signed[&key].len(), 3);
         assert!(signed[&key].iter().any(|entry| entry.version == version_of(&old) && entry.sign == Sign::Minus));
-        assert!(signed[&key].iter().all(|entry| entry.key.starts_with(&rtdb_fold_core::index::projection::vector_generation_prefix(b"home", 8))));
+        assert!(signed[&key].iter().all(|entry| entry.key.starts_with(&rtdb_typed::index::projection::vector_generation_prefix(b"home", 8))));
         let histories = BTreeMap::from([(old.iid, vec![new, old]), (elsewhere.iid, vec![elsewhere])]);
         let derivation = RoutedDerivation { base: TypedDerivation { definitions: BTreeMap::from([(defined.def.table.clone(), defined)]) }, routers: vec![router] };
         assert_eq!(derivation.derive(&key, &events, &histories).unwrap(), Section::new(signed[&key].clone()));
@@ -965,7 +812,7 @@ mod tests {
 
     #[test]
     fn vector_entries_apply_the_covered_filter_at_each_cut_before_hydration() {
-        use crate::typed::{filter::{Column, Compare, Filter, Predicate, ValidSelect}, model::F32, query::{Projection, Query, Shape, Staged}};
+        use rtdb_typed::{filter::{Column, Compare, Filter, Predicate, ValidSelect}, model::F32, query::{Projection, Query, Shape, Staged}};
 
         let mut defined = parts();
         defined.def.columns.push(ColumnDef { name: "v".into(), ty: ColumnType::Vector { dims: 2 }, nullable: true, backfill: None });
@@ -993,7 +840,7 @@ mod tests {
         let cut = rtdb_value::coord::TimedCut { basis: rtdb_value::coord::Cut::new([1; 16], 1), system_time: Timestamp(10) };
         let (plan, _) = query.vector_rank::<()>(&defined.def, cut, [0; 32]).unwrap();
         let versions = |at, mask: &EraseMask| {
-            let source = crate::typed::ranked_sections::RankedSectionsAtPlace { place: b"home", sections: IndexRead::new(&sections, at, mask) };
+            let source = rtdb_typed::ranked_sections::RankedSectionsAtPlace { place: b"home", sections: IndexRead::new(&sections, at, mask) };
             let statistics = plan.statistics(&source).unwrap();
             let versions = plan.score(&source).map(|entry| entry.unwrap().version).collect::<Vec<_>>();
             assert_eq!(statistics.covered_candidates, versions.len());
@@ -1008,7 +855,7 @@ mod tests {
 
     #[test]
     fn a_staged_vector_keeps_its_identity_and_backfilled_entries_at_activation() {
-        use crate::typed::model::{F32, StagedIndex};
+        use rtdb_typed::model::{F32, StagedIndex};
 
         let mut staged = parts();
         staged.def.indexes.clear();
@@ -1045,7 +892,7 @@ mod tests {
 
     #[test]
     fn text_statistics_include_staged_nonhits_and_exclude_retractions_and_other_places() {
-        use crate::typed::{filter::ValidSelect, model::TextAnalyzer, query::Staged, text::TextRead};
+        use rtdb_typed::{filter::ValidSelect, model::TextAnalyzer, query::Staged, text::TextRead};
 
         let mut defined = parts();
         let analyzer = TextAnalyzer::default();
@@ -1093,8 +940,8 @@ mod tests {
 
     #[test]
     fn an_empty_text_result_witnesses_later_exact_and_previously_unseen_pattern_terms() {
-        use crate::typed::{filter::ValidSelect, model::TextAnalyzer, query::Staged, text::TextRead};
-        use rtdb_fold_core::index::witness::{Effect, Use};
+        use rtdb_typed::{filter::ValidSelect, model::TextAnalyzer, query::Staged, text::TextRead};
+        use rtdb_typed::index::witness::{Effect, Use};
 
         let mut defined = parts();
         let analyzer = TextAnalyzer::default();
@@ -1126,8 +973,8 @@ mod tests {
 
     #[test]
     fn ordered_witnesses_match_committed_valid_slices_at_the_selected_instant() {
-        use crate::typed::{filter::ValidSelect, witness::DerivedFootprint};
-        use rtdb_fold_core::index::witness::{Effect, Use};
+        use rtdb_typed::{filter::ValidSelect, witness::DerivedFootprint};
+        use rtdb_typed::index::witness::{Effect, Use};
 
         let mut defined = parts();
         defined.def.valid_time = true;

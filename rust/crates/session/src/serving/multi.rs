@@ -717,7 +717,7 @@ impl Attachment {
     /// head holds every commit acknowledged before the call, and a followed attachment refuses it
     /// ([`DatabaseHandle::confirm_head_read`]).
     pub async fn adapter_read(
-        &self, queries: Vec<rtdb_tx::typed::query::Query>, at: Option<u64>, evidence: crate::feeds::AdapterReadEvidence, scope: &ReaderScope, cancellation: &CancellationToken,
+        &self, queries: Vec<rtdb_typed::query::Query>, at: Option<u64>, evidence: crate::feeds::AdapterReadEvidence, scope: &ReaderScope, cancellation: &CancellationToken,
     ) -> Result<(crate::feeds::AdapterRows, Arc<dyn crate::feeds::AdapterReadDelivery>)> {
         let at = at.map_or(TypedCut::Head, TypedCut::Exact);
         self.typed_read(queries, at, evidence, scope, cancellation).await
@@ -727,7 +727,7 @@ impl Attachment {
     /// once its replica applied the cut, waiting for it until the cut's deadline, or the writer's head. Refused
     /// `rtdb/basis-ahead` when the head is still below the cut; never answered below it.
     pub async fn adapter_read_at_least(
-        &self, queries: Vec<rtdb_tx::typed::query::Query>, min_cut: MinCut, evidence: crate::feeds::AdapterReadEvidence,
+        &self, queries: Vec<rtdb_typed::query::Query>, min_cut: MinCut, evidence: crate::feeds::AdapterReadEvidence,
         scope: &ReaderScope, cancellation: &CancellationToken,
     ) -> Result<(crate::feeds::AdapterRows, Arc<dyn crate::feeds::AdapterReadDelivery>)> {
         self.typed_read(queries, TypedCut::AtLeast(min_cut), evidence, scope, cancellation).await
@@ -737,7 +737,7 @@ impl Attachment {
     /// above its min cut, or at its exact position, once the replica has applied that cut, waiting for it until
     /// `until`. Refused `rtdb/basis-ahead` while the replica is still below it; never answered at the replica's own head.
     pub async fn adapter_read_replica(
-        &self, queries: Vec<rtdb_tx::typed::query::Query>, read: ReplicaRead, until: rtdb_effects::Tick,
+        &self, queries: Vec<rtdb_typed::query::Query>, read: ReplicaRead, until: rtdb_effects::Tick,
         evidence: crate::feeds::AdapterReadEvidence, scope: &ReaderScope, cancellation: &CancellationToken,
     ) -> Result<(crate::feeds::AdapterRows, Arc<dyn crate::feeds::AdapterReadDelivery>)> {
         let min_cut = MinCut { position: read.applied_through(), until };
@@ -749,7 +749,7 @@ impl Attachment {
     }
 
     async fn typed_read(
-        &self, queries: Vec<rtdb_tx::typed::query::Query>, at: TypedCut, evidence: crate::feeds::AdapterReadEvidence,
+        &self, queries: Vec<rtdb_typed::query::Query>, at: TypedCut, evidence: crate::feeds::AdapterReadEvidence,
         scope: &ReaderScope, cancellation: &CancellationToken,
     ) -> Result<(crate::feeds::AdapterRows, Arc<dyn crate::feeds::AdapterReadDelivery>)> {
         use crate::feeds::{AdapterReadEvidence::{self, Digest, Exact}, read_typed_at};
@@ -830,7 +830,7 @@ impl Attachment {
     }
 
     pub async fn adapter_live_witness(
-        &self, head: &CapturedHead, witness: &rtdb_tx::typed::witness::WitnessEvidence,
+        &self, head: &CapturedHead, witness: &rtdb_typed::witness::WitnessEvidence,
         scope: &rtdb_value::labels::ReaderScope, now: Timestamp,
     ) -> Result<rtdb_tx::transact::LiveWitness> {
         self.serve(head.live_witness(&self.storage, witness, scope, now)).await
@@ -838,8 +838,8 @@ impl Attachment {
 
     /// The definition of a typed table at the head; an undefined table is refused `UNKNOWN_TABLE`.
     pub async fn adapter_definition(
-        &self, table: &rtdb_tx::typed::model::TableName, _cancellation: &CancellationToken,
-    ) -> Result<rtdb_tx::typed::model::Defined> {
+        &self, table: &rtdb_typed::model::TableName, _cancellation: &CancellationToken,
+    ) -> Result<rtdb_typed::model::Defined> {
         self.serve(async {
             let head = self.current_head().await?;
             crate::feeds::read_definition(&head, &self.storage, table).await
@@ -960,7 +960,7 @@ impl Attachment {
     /// The `sys.held` copies the batch at `position` put, or none once that batch is no longer retained.
     async fn erase_held(&self, head: &CapturedHead, position: u64) -> Result<Option<u64>> {
         let request = crate::feeds::AdapterChangesRequest {
-            table: rtdb_tx::typed::model::held_table().table.table_ref(),
+            table: rtdb_typed::model::held_table().table.table_ref(),
             ranges: Vec::new(),
             after: position - 1,
             through: Some(position),

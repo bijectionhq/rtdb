@@ -6,10 +6,7 @@ use std::{
 };
 
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_fold_core::index::{
-    generation::{Coverage, RouterGenerationState, RouterScope},
-    projection::VersionId,
-};
+use rtdb_typed::index::{generation::{Coverage, RouterGenerationState, RouterScope}, projection::VersionId};
 use rtdb_fold_persisted::{
     HeadState,
     catalog::Admission,
@@ -22,22 +19,13 @@ use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{error::Result, id::Iid, value::Value as StoredValue};
 use sha2::{Digest, Sha256};
 
-use super::{
-    cells,
-    derive::{
-        RowHistories, TypedDerivation, registry_definitions, section_keys, sliced_entry_key,
-        version_of,
-    },
-    filter::ValidSelect,
-    model::{ColumnType, Defined, IndexKind, TableName, Value},
-    routers::{
-        CommittedRouter, RouterChange, RouterCommit, RouterSample, RouterTraining,
-        committed_routers, invalid_router_record, router_generations_table, router_models_table,
-    },
+use {
+    super::{cells, derive::{RowHistories, TypedDerivation, registry_definitions, version_of}, routers::{RouterChange, RouterCommit, RouterSample, RouterTraining, committed_routers, invalid_router_record, router_generations_table, router_models_table}},
+    rtdb_typed::{derive::{section_keys, sliced_entry_key}, filter::ValidSelect, model::{ColumnType, Defined, IndexKind, TableName, Value}, index::router::CommittedRouter},
 };
-use crate::{erased_units::UnitDigest, transact::db_writer::whole_table};
+use {rtdb_value::unit_digest::UnitDigest, crate::transact::db_writer::whole_table};
 
-use rtdb_fold_core::index::router::FLAT_POPULATION;
+use rtdb_typed::index::router::FLAT_POPULATION;
 const SAMPLE_LIMIT: usize = 4096;
 
 #[derive(Default)]

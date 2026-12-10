@@ -1,7 +1,7 @@
 //! Orders the place owner's router lifecycle rows through the ordinary transaction fold.
 
 use prost::Message as _;
-use rtdb_fold_core::index::generation::{RouterGeneration, RouterGenerationState};
+use rtdb_typed::index::generation::{RouterGeneration, RouterGenerationState};
 use rtdb_value::coord::Version;
 
 use crate::{family::proto, typed::routers::{
@@ -62,17 +62,17 @@ pub(crate) fn decide_router(view: &View<'_>, request: &RouterCommit, frame: Fram
     let generation = if let Some(id) = request.target() {
         let history = view.reads.history(&router_generations_table(), &router_row_id(id)?)?;
         let cells = db_writer::visible(&history, view.cut.system_time).and_then(|version| version.cells.as_ref())
-            .ok_or_else(|| Anomaly::from_code(rtdb_fold_core::errors::NO_STAGED_INDEX, "The place has no such router generation"))?;
+            .ok_or_else(|| Anomaly::from_code(rtdb_typed::errors::NO_STAGED_INDEX, "The place has no such router generation"))?;
         Some(decode_generation(cells)?)
     } else { None };
     let (generation, training) = match &request.change {
         RouterChange::Stage { scope, training } => {
-            rtdb_fold_core::index::router::RouterModel::decode(&training.model)?;
+            rtdb_typed::index::router::RouterModel::decode(&training.model)?;
             if view.head.snapshot().iter_segments(&scope.table).next().is_some() {
-                return Err(Anomaly::from_code(rtdb_fold_core::errors::STAGED_INDEX_UNCOVERED, "The place's pre-stage rows must be flushed for the router backfill"));
+                return Err(Anomaly::from_code(rtdb_typed::errors::STAGED_INDEX_UNCOVERED, "The place's pre-stage rows must be flushed for the router backfill"));
             }
             if training.units.iter().any(|unit| erasures.closes(unit)) {
-                return Err(Anomaly::from_code(rtdb_fold_core::errors::INVALID_PROJECTION, "The router model uses erased training units"));
+                return Err(Anomaly::from_code(rtdb_typed::errors::INVALID_PROJECTION, "The router model uses erased training units"));
             }
             (RouterGeneration::staged(scope.clone(), at), Some(training))
         }
@@ -83,32 +83,32 @@ pub(crate) fn decide_router(view: &View<'_>, request: &RouterCommit, frame: Fram
             let model = db_writer::visible(&history, view.cut.system_time).and_then(|version| version.cells.as_ref())
                 .ok_or_else(invalid_router_record)?;
             if training_units(model)?.any(|unit| erasures.closes(&unit)) {
-                return Err(Anomaly::from_code(rtdb_fold_core::errors::INVALID_PROJECTION, "The router uses erased training units"));
+                return Err(Anomaly::from_code(rtdb_typed::errors::INVALID_PROJECTION, "The router uses erased training units"));
             }
             let model_iid = view.reads.entity_iid(&table, &entity)?;
-            let key = rtdb_fold_core::index::section::SectionKey {
+            let key = rtdb_typed::index::section::SectionKey {
                 table: id.scope.table.clone(),
-                identity: rtdb_fold_core::index::generation::router_section_identity(model_iid),
+                identity: rtdb_typed::index::generation::router_section_identity(model_iid),
                 generation: id.scope.table_generation,
             };
             if !view.head.unresident([&key.table]).is_empty()
                 || !rtdb_fold_persisted::index::unsectioned(view.head.snapshot(), &key).is_empty()
             {
-                return Err(Anomaly::from_code(rtdb_fold_core::errors::STAGED_INDEX_UNCOVERED, "The learned router's backfill is incomplete"));
+                return Err(Anomaly::from_code(rtdb_typed::errors::STAGED_INDEX_UNCOVERED, "The learned router's backfill is incomplete"));
             }
             (generation.ok_or_else(invalid_router_record)?.activate(at, *coverage)?, None)
         }
         RouterChange::Taint { .. } => {
             let generation = generation.ok_or_else(invalid_router_record)?;
             if matches!(generation.state(), RouterGenerationState::Tainted { .. }) {
-                return Err(Anomaly::from_code(rtdb_fold_core::errors::INVALID_PROJECTION, "The router generation is already tainted"));
+                return Err(Anomaly::from_code(rtdb_typed::errors::INVALID_PROJECTION, "The router generation is already tainted"));
             }
             (generation.taint(at)?, None)
         }
         RouterChange::Retire { id, erased_at } => {
             let history = view.reads.unmasked_history(&router_models_table(), &router_row_id(id)?, erasures)?;
             if db_writer::visible(&history, view.cut.system_time).is_some() {
-                return Err(Anomaly::from_code(rtdb_fold_core::errors::STAGED_INDEX_UNCOVERED, "The router model still has an admitted row"));
+                return Err(Anomaly::from_code(rtdb_typed::errors::STAGED_INDEX_UNCOVERED, "The router model still has an admitted row"));
             }
             let generation = generation.ok_or_else(invalid_router_record)?;
             if generation.state() != (RouterGenerationState::Tainted { tainted_at: *erased_at }) {

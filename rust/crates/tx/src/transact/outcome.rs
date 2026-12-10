@@ -73,7 +73,7 @@ impl TransactionRecord {
 impl ResolvedTransact {
     pub(crate) fn is_router_retirement(&self) -> bool {
         use crate::typed::routers::{decode_generation, router_generations_table, router_namespace};
-        use rtdb_fold_core::index::generation::RouterGenerationState;
+        use rtdb_typed::index::generation::RouterGenerationState;
 
         self.receipt_namespace == Some(router_namespace()) && self.validate_admission().is_ok()
             && matches!(self.effects.as_slice(), [Effect::Put { table, cells, .. }]
@@ -516,7 +516,7 @@ mod tests {
     /// units at its version; its units travel as digests, and a record that puts no marker gates nothing.
     #[test]
     fn an_erase_by_unit_is_a_visible_global_that_names_its_units_by_digest() {
-        use crate::erased_units::{UnitDigest, closed_by, marker_id, marker_table};
+        use {rtdb_value::unit_digest::UnitDigest, crate::erased_units::{closed_by, marker_id, marker_table}};
         let marker = |unit: &[u8]| Effect::Put {
             table: marker_table(), valid: Interval::ALL, cells: StructFields::from([("_id".to_owned(), marker_id(unit).as_value())]),
         };

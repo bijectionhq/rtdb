@@ -1,7 +1,7 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/tx/src/typed/query/fuse.rs"],
+      "paths": ["rust/crates/typed/src/query/fuse.rs"],
       "require": {
         "fusion carries the witnessed dependencies of both component reads": "(?s)let derived = text_page\\.footprint\\.derived\\.take\\(\\)\\.zip\\(vector_page\\.footprint\\.derived\\.take\\(\\)\\)\\s*\\.map\\(\\|\\(text, vector\\)\\| text\\.combine\\(vector\\)\\);.*?page\\.footprint\\.derived = derived;"
       }

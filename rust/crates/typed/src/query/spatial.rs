@@ -1,16 +1,12 @@
 use serde::{Deserialize, Serialize};
-use rtdb_fold_core::index::section::{IndexRead, SignedEntry};
+use crate::index::section::{IndexRead, SignedEntry};
 use rtdb_value::{
     error::{Anomaly, IncorrectKind, Kind, LimitKind, Result as ReadResult},
     index_key::{KeyRange, skip_ordered_field, split_ordered_place},
     place::row_key,
 };
 
-use crate::typed::{
-    derive::{VersionId, projection, sliced_entry_key},
-    index::{ordered_prefix, spatial_prefixes},
-    model::{F64, IndexKind, Row, TableDef, Value},
-};
+use crate::{index::projection::VersionId, derive::{projection, sliced_entry_key}, seek::{ordered_prefix, spatial_prefixes}, model::{F64, IndexKind, Row, TableDef, Value}};
 
 use super::{Query, RankedWindow, Shape};
 
@@ -68,7 +64,7 @@ impl<'a> SpatialProbe<'a> {
         &mut self, entry: &SignedEntry, window: &RankedWindow<'_, R>, unrestricted: bool,
     ) -> ReadResult<Option<SpatialCandidate>> {
         if unrestricted { self.charge_candidate()?; }
-        let corrupt = || Anomaly::from_code(rtdb_fold_core::errors::CORRUPT_SECTION, "A spatial section has an invalid entry");
+        let corrupt = || Anomaly::from_code(crate::errors::CORRUPT_SECTION, "A spatial section has an invalid entry");
         let (place, mut rest) = sliced_entry_key(&entry.key).and_then(split_ordered_place).ok_or_else(corrupt)?;
         for _ in 0..self.partition_width { rest = skip_ordered_field(rest).ok_or_else(corrupt)?; }
         let (id, rest) = rest.get(8..).and_then(split_ordered_place).ok_or_else(corrupt)?;

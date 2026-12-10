@@ -675,3 +675,6 @@ surface ReadSurface {
         session.current_read != null implies (session.current_read.tracked implies session.current_read.claim != null)
     }
 }
+
+-- Typed answers use one passive evaluator over a cut-pinned section source.
+-- The source supplies admitted row versions and repaired signed entries at that cut.

@@ -6,7 +6,7 @@ use rtdb_value::coord::TimedCut;
 use serde::{Deserialize, Serialize};
 
 use super::{Answer, Direction, Nearness, Query, RankedPage, RankedWindow, Shape, VectorServed};
-use crate::typed::model::{F32, F64, Row};
+use crate::model::{F32, F64, Row};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TextProbe {

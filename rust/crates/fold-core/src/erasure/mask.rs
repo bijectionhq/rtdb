@@ -101,7 +101,7 @@ pub struct LineageErasures {
     /// The family erases, by issuer and position, that the reading database's own ledger resolved.
     resolved: BTreeSet<([u8; 16], u64)>,
     /// The units the chain's erases by unit closed, each by its domain-separated digest
-    /// (`rtdb_tx::erased_units::UnitDigest`): no database reading these erasures lands a row carrying one.
+    /// (`rtdb_value::unit_digest::UnitDigest`): no database reading these erasures lands a row carrying one.
     closed: BTreeSet<[u8; 32]>,
     /// The tables an erase issued by another database of the chain names, each with the latest such erase's `t_e`: no
     /// `Erase` of this database's own log drops their column sketches, which may hold its subjects' values.

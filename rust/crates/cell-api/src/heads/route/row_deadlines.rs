@@ -174,7 +174,7 @@ impl BoundHeads {
         }
         let (table, prefix) = match (&request.table, &request.table_prefix) {
             (Some(table), None) => (table, false),
-            (None, Some(prefix)) if rtdb_tx::typed::model::typed_table(&prefix.schema, &prefix.name) => (prefix, true),
+            (None, Some(prefix)) if rtdb_typed::model::typed_table(&prefix.schema, &prefix.name) => (prefix, true),
             _ => return Err(Reason::InvalidRequest(Empty {})),
         };
         let table = TableRef::new(&table.schema, &table.name);

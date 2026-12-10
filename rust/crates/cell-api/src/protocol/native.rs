@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use bytes::Bytes;
-use rtdb_tx::{adapter_request as tx, typed::model::{Row, TableName, ValidTime}};
+use {rtdb_tx::adapter_request as tx, rtdb_typed::model::{Row, TableName, ValidTime}};
 use rtdb_value::{id::TableRef, timestamp::Timestamp};
 use tonic::Status;
 
@@ -360,7 +360,7 @@ fn permit(digest: &[u8]) -> Result<[u8; 32], Status> {
 /// The put of the row at `put.row` of its table's rows, its commit terms over the row's own values.
 fn lower_put(put: &proto::Put, rows: &BTreeMap<TableName, Vec<Row>>) -> Result<tx::Mutation, Status> {
     use proto::commit_term::Term;
-    use rtdb_tx::typed::model::{EXPIRES, VALID_FROM, VALID_TO};
+    use rtdb_typed::model::{EXPIRES, VALID_FROM, VALID_TO};
 
     let table = typed_wire::table(put.table.as_ref())?;
     let row = rows.get(&table).and_then(|rows| rows.get(put.row as usize))

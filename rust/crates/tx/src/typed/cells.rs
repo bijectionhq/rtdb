@@ -25,7 +25,7 @@ use rtdb_value::{
     value::Value as Stored,
 };
 
-use super::model::{ColumnType, Defined, EXPIRES, F32, F64, PLACE, Row, TableDef, TableName, UNITS, ValidTime, Value};
+use rtdb_typed::model::{ColumnType, Defined, EXPIRES, F32, F64, PLACE, Row, TableDef, TableName, UNITS, ValidTime, Value};
 
 /// The registry of typed table definitions.
 pub fn definitions() -> TableRef { TableRef::new("sys", "_tables") }
@@ -260,7 +260,7 @@ pub fn held_image(row: &Row) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::typed::model::{ColumnDef, FieldType};
+    use rtdb_typed::model::{ColumnDef, FieldType};
 
     fn def() -> TableDef {
         let column = |name: &str, ty| ColumnDef { name: name.into(), ty, nullable: true, backfill: None };

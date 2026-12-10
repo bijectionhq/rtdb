@@ -105,7 +105,7 @@ impl Rows for Candidate<'_> {
 /// it; or once an erase ledger of the database's fork family, as the decision's head read them, names it.
 impl erased_units::ErasedUnits for Candidate<'_> {
     fn is_erased(&self, unit: &[u8]) -> Result<bool> {
-        let digest = erased_units::UnitDigest::of(unit).0;
+        let digest = rtdb_value::unit_digest::UnitDigest::of(unit).0;
         // An erase by unit is issued at the family root and closes the unit for the whole family: a database forked
         // before it, or a restore-chain incarnation that rewound past its marker, holds no marker row and learns the
         // closure from the root's ledger entry, which every family member reads before it decides a write.
@@ -311,7 +311,7 @@ impl<'a> Candidate<'a> {
                     let (valid, cells, expires_at) = self.put_cells(table, &definition, row)?;
                     self.key_placed(table, &row.id, Some(&cells))?;
                     // No write lands a row carrying a unit an erase ordered at or before this decision closed.
-                    let units = erased_units::row_units(cells.get(crate::typed::model::UNITS));
+                    let units = erased_units::row_units(cells.get(rtdb_typed::model::UNITS));
                     erased_units::check_units(&*self, units.iter().map(Vec::as_slice))?;
                     if *if_absent && self.present(table, &row.id, valid, visibility)? {
                         return Err(Anomaly::from_code(crate::errors::ALREADY_PRESENT, "The put overlaps an existing row"));

@@ -3,14 +3,11 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use bincode::Options;
-use rtdb_fold_core::index::{
-    section::SignedEntry,
-    witness::{Effect, Footprint, Matcher, Use},
-};
-use rtdb_fold_core::index::section::SectionKey;
-use rtdb_fold_persisted::index::IndexDelta;
+use crate::index::{section::SignedEntry, witness::{Effect, Footprint, Matcher, Use}};
+use crate::index::section::SectionKey;
+use crate::index::section::IndexDelta;
 use rtdb_value::index_key::{KeyRange, ordered_place, prefix_range, split_ordered_place};
-use rtdb_keys::tokens::{DerivedReadToken, TokenPayload};
+use rtdb_value::read_token::{DerivedReadToken, TokenPayload};
 use rtdb_value::{coord::TimedCut, error::Result, labels::ReaderScope, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 
@@ -241,7 +238,7 @@ impl DerivedMatcher {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_fold_core::index::{projection::VersionId, section::{Sign, Summary}};
+    use crate::index::{projection::VersionId, section::{Sign, Summary}};
     use rtdb_value::id::TableRef;
 
     #[test]

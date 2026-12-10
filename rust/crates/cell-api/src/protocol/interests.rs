@@ -13,7 +13,7 @@ use std::{
 
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_effects::WallTime;
-use rtdb_tx::typed::model::TableName;
+use rtdb_typed::model::TableName;
 use rtdb_value::labels::ReaderScope;
 use tonic::Status;
 
@@ -59,7 +59,7 @@ struct Registered<A> {
 
 pub enum Target {
     Selection(Selection),
-    Witnessed(rtdb_tx::typed::witness::WitnessEvidence),
+    Witnessed(rtdb_typed::witness::WitnessEvidence),
 }
 
 impl Target {
@@ -235,7 +235,7 @@ impl<A> InterestIndex<A> {
         self.interests.get(&id).map(|registered| &registered.target)
     }
 
-    pub fn witnesses(&self) -> impl Iterator<Item = (InterestId, &rtdb_tx::typed::witness::WitnessEvidence, &ReaderScope)> {
+    pub fn witnesses(&self) -> impl Iterator<Item = (InterestId, &rtdb_typed::witness::WitnessEvidence, &ReaderScope)> {
         self.interests.iter().filter_map(|(&id, registered)| match &registered.target {
             Target::Selection(_) => None,
             Target::Witnessed(witness) => Some((id, witness, &registered.admission.scope)),

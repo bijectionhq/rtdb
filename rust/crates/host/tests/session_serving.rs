@@ -1202,12 +1202,12 @@ async fn adapter_empty_read_keeps_a_bounded_delivery_view() {
     grant.transport().check().unwrap();
 }
 
-fn notes() -> rtdb_tx::typed::model::TableName {
-    rtdb_tx::typed::model::TableName::new("app", "notes").unwrap()
+fn notes() -> rtdb_typed::model::TableName {
+    rtdb_typed::model::TableName::new("app", "notes").unwrap()
 }
 
 fn notes_definition() -> rtdb_tx::adapter_request::Mutation {
-    use rtdb_tx::typed::model::{ColumnDef, ColumnType, TableDef};
+    use rtdb_typed::model::{ColumnDef, ColumnType, TableDef};
     rtdb_tx::adapter_request::Mutation::Define(TableDef {
         table: notes(),
         columns: vec![ColumnDef { name: "text".into(), ty: ColumnType::Utf8, nullable: true, backfill: None }],
@@ -1230,7 +1230,7 @@ fn note_write(id: &[u8], text: Option<&str>) -> rtdb_tx::adapter_request::Mutati
                 valid_from: None,
                 valid_to: None,
                 expires: None,
-                columns: [("text".to_owned(), Term::Value(rtdb_tx::typed::model::Value::Utf8(text.into())))].into(),
+                columns: [("text".to_owned(), Term::Value(rtdb_typed::model::Value::Utf8(text.into())))].into(),
             },
         },
         None => Mutation::Delete { table: notes(), place: b"public".to_vec(), id: id.to_vec() },
@@ -1258,9 +1258,9 @@ macro_rules! submit_typed {
 }
 
 /// One query over `app.notes` at the place `public`.
-fn notes_query(shape: rtdb_tx::typed::query::Shape) -> rtdb_tx::typed::query::Query {
-    use rtdb_tx::typed::filter::{Predicate, ValidSelect};
-    rtdb_tx::typed::query::Query {
+fn notes_query(shape: rtdb_typed::query::Shape) -> rtdb_typed::query::Query {
+    use rtdb_typed::filter::{Predicate, ValidSelect};
+    rtdb_typed::query::Query {
         predicate: Predicate {
             table: notes(),
             places: BTreeSet::from([b"public".to_vec()]),
@@ -1274,10 +1274,10 @@ fn notes_query(shape: rtdb_tx::typed::query::Shape) -> rtdb_tx::typed::query::Qu
     }
 }
 
-fn notes_rows(limit: u32, descending: bool, after: Option<rtdb_tx::typed::filter::Keyset>) -> rtdb_tx::typed::query::Query {
-    use rtdb_tx::typed::filter::{Column, OrderKey};
-    notes_query(rtdb_tx::typed::query::Shape::Rows {
-        project: rtdb_tx::typed::query::Projection::All,
+fn notes_rows(limit: u32, descending: bool, after: Option<rtdb_typed::filter::Keyset>) -> rtdb_typed::query::Query {
+    use rtdb_typed::filter::{Column, OrderKey};
+    notes_query(rtdb_typed::query::Shape::Rows {
+        project: rtdb_typed::query::Projection::All,
         order: vec![OrderKey { column: Column::Id, descending }],
         limit,
         after,
@@ -1285,16 +1285,16 @@ fn notes_rows(limit: u32, descending: bool, after: Option<rtdb_tx::typed::filter
 }
 
 /// The rows of the read's one answer, with their origins.
-fn answered_rows(read: &rtdb_session::feeds::AdapterRows) -> (Vec<rtdb_session::feeds::AdapterRow>, Option<rtdb_tx::typed::filter::Keyset>) {
+fn answered_rows(read: &rtdb_session::feeds::AdapterRows) -> (Vec<rtdb_typed::read::AdapterRow>, Option<rtdb_typed::filter::Keyset>) {
     match &read.answers[..] {
-        [rtdb_session::feeds::TypedAnswer { answer: rtdb_tx::typed::query::Answer::Rows { rows, resume }, .. }] => (rows.clone(), resume.clone()),
+        [rtdb_typed::read::TypedAnswer { answer: rtdb_typed::query::Answer::Rows { rows, resume }, .. }] => (rows.clone(), resume.clone()),
         other => panic!("expected one rows answer: {other:?}"),
     }
 }
 
-fn note_text(row: &rtdb_tx::typed::model::Row) -> Option<&str> {
+fn note_text(row: &rtdb_typed::model::Row) -> Option<&str> {
     match row.columns.get("text") {
-        Some(rtdb_tx::typed::model::Value::Utf8(text)) => Some(text),
+        Some(rtdb_typed::model::Value::Utf8(text)) => Some(text),
         _ => None,
     }
 }
@@ -1352,21 +1352,17 @@ async fn a_typed_read_answers_the_live_rows_across_flushed_files_and_reports_one
     assert_eq!(work.ordered_pages, writes.len() as u64 - 1, "each flushed write is an ordered page of its own");
 
     let (count, _) = driver.adapter_read(
-        vec![notes_query(rtdb_tx::typed::query::Shape::Count)], None, rtdb_session::feeds::AdapterReadEvidence::None, &rtdb_value::labels::ReaderScope::Unrestricted, &cancel,
+        vec![notes_query(rtdb_typed::query::Shape::Count)], None, rtdb_session::feeds::AdapterReadEvidence::None, &rtdb_value::labels::ReaderScope::Unrestricted, &cancel,
     ).await.unwrap();
-    assert!(matches!(count.answers[0].answer, rtdb_tx::typed::query::Answer::Count(7)));
+    assert!(matches!(count.answers[0].answer, rtdb_typed::query::Answer::Count(7)));
 }
 
 #[tokio::test]
 async fn typed_text_scores_over_the_place_before_filtering_and_retracts_deleted_documents() {
     use rtdb_session::feeds::AdapterReadEvidence::None as NoEvidence;
-    use rtdb_tx::{
-        adapter_request::Mutation,
-        typed::{
-            filter::{Column, Compare, Filter},
-            model::{IndexDef, IndexKind, Value},
-            query::{Answer, Projection, Shape},
-        },
+    use {
+        rtdb_tx::adapter_request::Mutation,
+        rtdb_typed::{filter::{Column, Compare, Filter}, model::{IndexDef, IndexKind, Value}, query::{Answer, Projection, Shape}},
     };
 
     let clock = Arc::new(AtomicI64::new(100));
@@ -1417,12 +1413,9 @@ async fn typed_text_scores_over_the_place_before_filtering_and_retracts_deleted_
 #[tokio::test]
 async fn typed_text_matches_boolean_phrases_and_expanded_postings() {
     use rtdb_session::feeds::AdapterReadEvidence::None as NoEvidence;
-    use rtdb_tx::{
-        adapter_request::Mutation,
-        typed::{
-            model::{IndexDef, IndexKind, Row, ValidTime, Value},
-            query::{Answer, Projection, Shape, Staged},
-        },
+    use {
+        rtdb_tx::adapter_request::Mutation,
+        rtdb_typed::{model::{IndexDef, IndexKind, Row, ValidTime, Value}, query::{Answer, Projection, Shape, Staged}},
     };
 
     let clock = Arc::new(AtomicI64::new(100));
@@ -1487,9 +1480,9 @@ async fn typed_text_matches_boolean_phrases_and_expanded_postings() {
 #[tokio::test]
 async fn typed_text_pages_resume_at_their_cut_after_the_last_tied_hit() {
     use rtdb_session::feeds::AdapterReadEvidence::None as NoEvidence;
-    use rtdb_tx::{
-        adapter_request::Mutation,
-        typed::{model::{IndexDef, IndexKind}, query::{Answer, Projection, Shape}},
+    use {
+        rtdb_tx::adapter_request::Mutation,
+        rtdb_typed::{model::{IndexDef, IndexKind}, query::{Answer, Projection, Shape}},
     };
 
     let clock = Arc::new(AtomicI64::new(100));
@@ -1546,13 +1539,9 @@ async fn typed_text_pages_resume_at_their_cut_after_the_last_tied_hit() {
 #[tokio::test]
 async fn typed_nearest_filters_signed_live_and_flushed_entries_at_the_requested_cut() {
     use rtdb_session::feeds::AdapterReadEvidence::None as NoEvidence;
-    use rtdb_tx::{
-        adapter_request::{Mutation, Term},
-        typed::{
-            filter::{Column, Compare, Filter},
-            model::{ColumnDef, ColumnType, F32, F64, IndexDef, IndexKind, Value},
-            query::{Answer, Nearness, Projection, Shape},
-        },
+    use {
+        rtdb_tx::adapter_request::{Mutation, Term},
+        rtdb_typed::{filter::{Column, Compare, Filter}, model::{ColumnDef, ColumnType, F32, F64, IndexDef, IndexKind, Value}, query::{Answer, Nearness, Projection, Shape}},
     };
     use rtdb_value::labels::ReaderScope;
 
@@ -1611,12 +1600,9 @@ async fn typed_nearest_filters_signed_live_and_flushed_entries_at_the_requested_
 #[tokio::test]
 async fn typed_fuse_resumes_the_two_section_rankings_at_their_shared_cut() {
     use rtdb_session::feeds::AdapterReadEvidence::None as NoEvidence;
-    use rtdb_tx::{
-        adapter_request::{Mutation, Term},
-        typed::{
-            model::{ColumnDef, ColumnType, F32, IndexDef, IndexKind, Value},
-            query::{Answer, Nearness, Projection, Shape, TextProbe, VectorProbe},
-        },
+    use {
+        rtdb_tx::adapter_request::{Mutation, Term},
+        rtdb_typed::{model::{ColumnDef, ColumnType, F32, IndexDef, IndexKind, Value}, query::{Answer, Nearness, Projection, Shape, TextProbe, VectorProbe}},
     };
     use rtdb_value::labels::ReaderScope;
 
@@ -1680,9 +1666,9 @@ async fn typed_fuse_resumes_the_two_section_rankings_at_their_shared_cut() {
 #[tokio::test]
 async fn a_lost_total_section_rederives_the_retraction_from_retained_rows() {
     use rtdb_session::feeds::AdapterReadEvidence::None as NoEvidence;
-    use rtdb_tx::{
-        adapter_request::Mutation,
-        typed::{model::{IndexDef, IndexKind, Value}, query::{Answer, Shape}},
+    use {
+        rtdb_tx::adapter_request::Mutation,
+        rtdb_typed::{model::{IndexDef, IndexKind, Value}, query::{Answer, Shape}},
     };
     use rtdb_value::labels::ReaderScope;
 
@@ -1730,9 +1716,9 @@ async fn a_lost_total_section_rederives_the_retraction_from_retained_rows() {
 #[tokio::test]
 async fn a_pruned_total_rebuilds_surviving_slices_before_one_section_is_lost() {
     use rtdb_session::feeds::AdapterReadEvidence::None as NoEvidence;
-    use rtdb_tx::{
-        adapter_request::{Instant, Mutation},
-        typed::{filter::ValidSelect, model::{IndexDef, IndexKind, Value}, query::{Answer, Shape}},
+    use {
+        rtdb_tx::adapter_request::{Instant, Mutation},
+        rtdb_typed::{filter::ValidSelect, model::{IndexDef, IndexKind, Value}, query::{Answer, Shape}},
     };
     use rtdb_value::labels::ReaderScope;
 
@@ -1782,7 +1768,7 @@ async fn a_pruned_total_rebuilds_surviving_slices_before_one_section_is_lost() {
     assert!(!sections.is_empty());
     for key in &sections {
         let lease = files.engine_files().get(key).await.unwrap();
-        let section = rtdb_fold_core::index::section::Section::decode(lease.as_slice()).unwrap();
+        let section = rtdb_typed::index::section::Section::decode(lease.as_slice()).unwrap();
         assert!(section.entries().iter().all(|entry| entry.time != middle.system_time.0));
     }
     let lost = sections.into_iter().last().unwrap();
@@ -1817,7 +1803,7 @@ async fn a_typed_rows_page_resumes_after_its_last_row_in_either_direction() {
             seen.extend(rows.iter().map(|(row, _)| row.id.clone()));
             match resume {
                 Some(resume) => {
-                    assert_eq!(resume.0.last(), seen.last().map(|id| rtdb_tx::typed::model::Value::Id(id.clone())).as_ref(),
+                    assert_eq!(resume.0.last(), seen.last().map(|id| rtdb_typed::model::Value::Id(id.clone())).as_ref(),
                         "a page resumes after its last row");
                     after = Some(resume);
                 }
@@ -1833,9 +1819,9 @@ async fn a_typed_rows_page_resumes_after_its_last_row_in_either_direction() {
 #[tokio::test]
 async fn ordered_section_pages_seek_past_tied_keys_in_each_direction() {
     use rtdb_session::feeds::AdapterReadEvidence::None as NoEvidence;
-    use rtdb_tx::{
-        adapter_request::Mutation,
-        typed::{filter::{Column, Compare, Filter, OrderKey}, model::{IndexDef, IndexKind, Value}, query::{Projection, Shape}},
+    use {
+        rtdb_tx::adapter_request::Mutation,
+        rtdb_typed::{filter::{Column, Compare, Filter, OrderKey}, model::{IndexDef, IndexKind, Value}, query::{Projection, Shape}},
     };
     use rtdb_value::labels::ReaderScope;
 
@@ -1869,9 +1855,9 @@ async fn ordered_section_pages_seek_past_tied_keys_in_each_direction() {
 #[tokio::test]
 async fn ordered_section_pages_break_equal_cross_place_ids_by_place_in_both_directions() {
     use rtdb_session::feeds::AdapterReadEvidence::None as NoEvidence;
-    use rtdb_tx::{
-        adapter_request::Mutation,
-        typed::{filter::{Column, OrderKey}, model::{IndexDef, IndexKind}, query::{Projection, Shape}},
+    use {
+        rtdb_tx::adapter_request::Mutation,
+        rtdb_typed::{filter::{Column, OrderKey}, model::{IndexDef, IndexKind}, query::{Projection, Shape}},
     };
     use rtdb_value::labels::ReaderScope;
 
@@ -1923,13 +1909,9 @@ async fn ordered_section_pages_break_equal_cross_place_ids_by_place_in_both_dire
 #[tokio::test]
 async fn ordered_valid_slices_page_across_explicit_places_and_families() {
     use rtdb_session::feeds::AdapterReadEvidence::None as NoEvidence;
-    use rtdb_tx::{
-        adapter_request::{Instant, Mutation},
-        typed::{
-            filter::{Column, OrderKey, ValidSelect},
-            model::{IndexDef, IndexKind},
-            query::{Projection, Shape},
-        },
+    use {
+        rtdb_tx::adapter_request::{Instant, Mutation},
+        rtdb_typed::{filter::{Column, OrderKey, ValidSelect}, model::{IndexDef, IndexKind}, query::{Projection, Shape}},
     };
     use rtdb_value::labels::ReaderScope;
 
@@ -1995,13 +1977,9 @@ async fn ordered_valid_slices_page_across_explicit_places_and_families() {
 #[tokio::test]
 async fn sparse_ordered_pages_and_group_fragments_resume_at_their_retained_cut() {
     use rtdb_session::feeds::AdapterReadEvidence::None as NoEvidence;
-    use rtdb_tx::{
-        adapter_request::Mutation,
-        typed::{
-            filter::{Column, Compare, Filter, OrderKey},
-            model::{IndexDef, IndexKind, Value},
-            query::{AggregateFragment, Answer, Measure, MeasureFragment, Projection, Shape},
-        },
+    use {
+        rtdb_tx::adapter_request::Mutation,
+        rtdb_typed::{filter::{Column, Compare, Filter, OrderKey}, model::{IndexDef, IndexKind, Value}, query::{AggregateFragment, Answer, Measure, MeasureFragment, Projection, Shape}},
     };
     use rtdb_value::labels::ReaderScope;
 
@@ -2070,13 +2048,9 @@ async fn sparse_ordered_pages_and_group_fragments_resume_at_their_retained_cut()
 #[tokio::test]
 async fn covered_aggregate_prefixes_summarize_only_live_valid_slices() {
     use rtdb_session::feeds::AdapterReadEvidence::None as NoEvidence;
-    use rtdb_tx::{
-        adapter_request::{Instant, Mutation},
-        typed::{
-            filter::{Column, Compare, Filter, ValidSelect},
-            model::{IndexDef, IndexKind, Value},
-            query::{Answer, Group, Measure, Shape},
-        },
+    use {
+        rtdb_tx::adapter_request::{Instant, Mutation},
+        rtdb_typed::{filter::{Column, Compare, Filter, ValidSelect}, model::{IndexDef, IndexKind, Value}, query::{Answer, Group, Measure, Shape}},
     };
     use rtdb_value::labels::ReaderScope;
 
@@ -2130,9 +2104,9 @@ async fn covered_aggregate_prefixes_summarize_only_live_valid_slices() {
 #[tokio::test]
 async fn scoped_aggregates_admit_signed_temporal_slices_and_expiry_from_sections() {
     use rtdb_session::feeds::AdapterReadEvidence::None as NoEvidence;
-    use rtdb_tx::{
-        adapter_request::{Instant, Mutation, Term},
-        typed::{filter::ValidSelect, model::{ColumnDef, ColumnType, IndexDef, IndexKind, Value}, query::{Answer, Group, Measure, Shape}},
+    use {
+        rtdb_tx::adapter_request::{Instant, Mutation, Term},
+        rtdb_typed::{filter::ValidSelect, model::{ColumnDef, ColumnType, IndexDef, IndexKind, Value}, query::{Answer, Group, Measure, Shape}},
     };
     use rtdb_value::labels::{LabelScope, ReaderScope};
 
@@ -2195,9 +2169,9 @@ async fn scoped_aggregates_admit_signed_temporal_slices_and_expiry_from_sections
 #[tokio::test]
 async fn spatial_pages_seek_signed_points_and_resume_at_the_original_cut() {
     use rtdb_session::feeds::AdapterReadEvidence::None as NoEvidence;
-    use rtdb_tx::{
-        adapter_request::{Mutation, Term},
-        typed::{model::{ColumnDef, ColumnType, F64, IndexDef, IndexKind, Value}, query::{Answer, Projection, Shape, SpatialArea}},
+    use {
+        rtdb_tx::adapter_request::{Mutation, Term},
+        rtdb_typed::{model::{ColumnDef, ColumnType, F64, IndexDef, IndexKind, Value}, query::{Answer, Projection, Shape, SpatialArea}},
     };
     use rtdb_value::labels::ReaderScope;
 
@@ -2250,9 +2224,9 @@ async fn spatial_pages_seek_signed_points_and_resume_at_the_original_cut() {
 #[tokio::test]
 async fn covered_aggregates_read_counts_and_groups_from_sections_without_row_bodies() {
     use rtdb_session::feeds::AdapterReadEvidence::None as NoEvidence;
-    use rtdb_tx::{
-        adapter_request::Mutation,
-        typed::{filter::{Column, Compare, Filter}, model::{IndexDef, IndexKind, Value}, query::{Answer, Group, Measure, Shape}},
+    use {
+        rtdb_tx::adapter_request::Mutation,
+        rtdb_typed::{filter::{Column, Compare, Filter}, model::{IndexDef, IndexKind, Value}, query::{Answer, Group, Measure, Shape}},
     };
     use rtdb_value::labels::ReaderScope;
 
@@ -2289,9 +2263,9 @@ async fn covered_aggregates_read_counts_and_groups_from_sections_without_row_bod
 #[tokio::test]
 async fn a_typed_section_seek_matches_a_row_scan_at_the_same_cut() {
     use rtdb_session::feeds::AdapterReadEvidence::None as NoEvidence;
-    use rtdb_tx::{
-        adapter_request::Mutation,
-        typed::{filter::{Column, Compare, Filter}, model::{IndexDef, IndexKind, Value}},
+    use {
+        rtdb_tx::adapter_request::Mutation,
+        rtdb_typed::{filter::{Column, Compare, Filter}, model::{IndexDef, IndexKind, Value}},
     };
 
     let mut definition = notes_definition();
@@ -2333,10 +2307,10 @@ async fn a_typed_section_seek_matches_a_row_scan_at_the_same_cut() {
 
 #[tokio::test]
 async fn typed_totals_use_signed_sections_at_historical_and_current_cuts() {
-    use rtdb_session::feeds::{AdapterOrigin, AdapterReadEvidence::None as NoEvidence};
-    use rtdb_tx::{
-        adapter_request::{Evidence, Mutation, Term},
-        typed::{model::{ColumnDef, ColumnType, IndexDef, IndexKind, Row, ValidTime, Value}, query::{Answer, Projection, Shape, Staged}},
+    use {rtdb_typed::read::AdapterOrigin, rtdb_session::feeds::AdapterReadEvidence::None as NoEvidence};
+    use {
+        rtdb_tx::adapter_request::{Evidence, Mutation, Term},
+        rtdb_typed::{model::{ColumnDef, ColumnType, IndexDef, IndexKind, Row, ValidTime, Value}, query::{Answer, Projection, Shape, Staged}},
     };
     use rtdb_value::labels::{LabelScope, ReaderScope};
 
@@ -2492,7 +2466,7 @@ async fn a_typed_read_hides_a_row_expired_at_its_cut_time_and_an_earlier_cut_sho
             valid_from: None,
             valid_to: None,
             expires,
-            columns: [("text".to_owned(), Term::Value(rtdb_tx::typed::model::Value::Utf8("kept".into())))].into(),
+            columns: [("text".to_owned(), Term::Value(rtdb_typed::model::Value::Utf8("kept".into())))].into(),
         },
     };
     clock.fetch_add(10, Ordering::SeqCst);
@@ -2665,7 +2639,7 @@ async fn adapter_changes_page_across_a_flush_and_mark_a_cursor_inside_a_restore(
     let (read, _) = driver.adapter_read(vec![notes_rows(0, false, None)], None, rtdb_session::feeds::AdapterReadEvidence::Digest, &rtdb_value::labels::ReaderScope::Unrestricted, &cancel).await.unwrap();
     assert!(read.frame_digest.is_some(), "the cut's frame digest is delivered as its evidence");
     let origins = answered_rows(&read).0.iter().map(|(row, origin)| (row.id.clone(), *origin)).collect::<Vec<_>>();
-    assert_eq!(origins, vec![(b"k".to_vec(), rtdb_session::feeds::AdapterOrigin { database: None, position: second.basis.position() })],
+    assert_eq!(origins, vec![(b"k".to_vec(), rtdb_typed::read::AdapterOrigin { database: None, position: second.basis.position() })],
         "the visible version's own write position");
 
     driver.maintenance().restore_to(first.system_time, None).await.unwrap();

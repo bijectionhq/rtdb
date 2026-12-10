@@ -1387,8 +1387,8 @@ async fn a_clamped_add_replays_the_committed_delta_and_exact_seal() {
 
 #[tokio::test]
 async fn a_follower_and_a_reopened_reader_derive_the_leaders_head_sections() {
-    use rtdb_fold_core::index::section::Sign;
-    use rtdb_tx::typed::{derive::section_key, model::{IndexDef, IndexKind}};
+    use rtdb_typed::index::section::Sign;
+    use rtdb_typed::{derive::section_key, model::{IndexDef, IndexKind}};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -2384,7 +2384,7 @@ async fn fork_birth_starts_moments_at_independent_birth_time_and_register_edit_r
 async fn a_seek_at_the_head_holds_the_visible_versions_and_answers_as_the_retained_history() {
     use rtdb_fold_persisted::catalog::{Limits, UnpublishedBudget};
     use rtdb_fold_persisted::persisted::{KeySeek, ReadKey, seek_ranges};
-    use rtdb_tx::typed::{cells, model::Defined};
+    use {rtdb_tx::typed::cells, rtdb_typed::model::Defined};
     use rtdb_value::id::TypedRange;
 
     let cell = Cell::new();
@@ -2454,7 +2454,7 @@ fn put_carrying(key: u8, id: i64, units: &[&[u8]]) -> GuardedWrite {
     let mut transact = put(key, id, "carried");
     let RowEffect::Put { rows, .. } = &mut transact.then.rows[0] else { unreachable!() };
     let units = rtdb_value::list_value::ListValue::try_from_cells(units.iter().map(|unit| Ok(Value::Binary(unit.to_vec())))).unwrap();
-    rows[0].cells.insert(rtdb_tx::typed::model::UNITS.into(), rtdb_tx::transact::Cell::Value(Value::List(units)));
+    rows[0].cells.insert(rtdb_typed::model::UNITS.into(), rtdb_tx::transact::Cell::Value(Value::List(units)));
     transact
 }
 
@@ -2657,7 +2657,7 @@ async fn an_erase_of_a_unit_no_row_carries_yet_closes_it_for_a_fork_taken_before
     assert!(matches!(submit(&mut root, root_epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
     let entry = rtdb_fold_persisted::ledger::erase_ledger::listed(root.store.as_ref(), &root.options.domain, DATABASE).await.unwrap();
     let entry = rtdb_fold_persisted::ledger::erase_ledger::entry(root.store.as_ref(), &root.options.domain, DATABASE, *entry.last().unwrap()).await.unwrap();
-    assert_eq!(entry.units, vec![rtdb_tx::erased_units::UnitDigest::of(b"unit/unwritten").0], "the entry names the unit by digest alone");
+    assert_eq!(entry.units, vec![rtdb_value::unit_digest::UnitDigest::of(b"unit/unwritten").0], "the entry names the unit by digest alone");
     assert!(put_refused(&cell, &mut fork, epoch, 1, b"late", b"unit/unwritten").await);
 }
 
@@ -2695,7 +2695,7 @@ async fn a_forks_own_row_carrying_the_unit_is_masked_at_every_cut_by_its_own_res
     let resolved = resolution_of(&fork, CHILD, DATABASE, position).await.expect("holding the closure resolves the erase");
     let entry = rtdb_fold_persisted::ledger::erase_ledger::entry(fork.store.as_ref(), &fork.options.domain, CHILD, resolved).await.unwrap();
     assert_eq!(entry.resolves, vec![(*DATABASE.as_bytes(), position)]);
-    assert_eq!(entry.units, vec![rtdb_tx::erased_units::UnitDigest::of(UNIT).0]);
+    assert_eq!(entry.units, vec![rtdb_value::unit_digest::UnitDigest::of(UNIT).0]);
     for rows in [adapter_rows(&fork).await, adapter_rows_at(&fork, written).await] {
         assert!(!rows.iter().any(|(id, _)| id == b"own"), "the fork's own version carrying the unit reads as erased");
         assert!(rows.iter().any(|(id, _)| id == b"kept"), "an unrelated unit's row is untouched");

@@ -25,7 +25,7 @@ async fn a_suspended_writer_refuses_every_commit_with_its_scope() {
                 units: [b"subject".to_vec()].into(), permit: [7; 32], hold: None,
             }),
             rtdb_tx::adapter_request::Mutation::Delete {
-                table: rtdb_tx::typed::model::TableName { schema: "public".into(), name: "notes".into() },
+                table: rtdb_typed::model::TableName { schema: "public".into(), name: "notes".into() },
                 place: b"tenant".to_vec(), id: b"a".to_vec(),
             },
         ],
@@ -55,7 +55,7 @@ async fn a_granted_erasure_passes_the_suspended_scope_only_under_erase_rights() 
     });
     let erase = || Mutation::Erase(EraseUnits { units: [b"subject".to_vec()].into(), permit: [7; 32], hold: None });
     let delete = || Mutation::Delete {
-        table: rtdb_tx::typed::model::TableName { schema: "public".into(), name: "notes".into() },
+        table: rtdb_typed::model::TableName { schema: "public".into(), name: "notes".into() },
         place: b"tenant".to_vec(), id: b"a".to_vec(),
     };
     writer.require_granted_scope(&typed(vec![erase()]), epoch.0, true).await

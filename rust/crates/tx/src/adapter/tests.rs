@@ -1,7 +1,7 @@
 use rtdb_budget::kernel::{Cut, DatabaseId};
 
 use crate::adapter_request::{Alternative, AssertionGroup, BoundedAddGroup, EraseUnits, Hold, TableChanges, UnitVersion, VersionAt};
-use crate::typed::{filter::{Column, Compare, Filter, Predicate, ValidSelect}, model::{ColumnDef, Defined}};
+use rtdb_typed::{filter::{Column, Compare, Filter, Predicate, ValidSelect}, model::{ColumnDef, Defined}};
 
 use super::*;
 
@@ -45,7 +45,7 @@ impl Predecessor for View {
         Ok(self.rows.get(&(table.clone(), id.to_vec())).map_or(&[], Vec::as_slice))
     }
 
-    fn visible(&self, table: &TableName, _: &crate::typed::filter::Predicate) -> Result<Vec<&Row>, Refusal> {
+    fn visible(&self, table: &TableName, _: &rtdb_typed::filter::Predicate) -> Result<Vec<&Row>, Refusal> {
         Ok(self.rows.iter().filter(|((name, _), _)| name == table).flat_map(|(_, rows)| rows).collect())
     }
 
@@ -431,7 +431,7 @@ fn a_source_place_hold_copies_each_erased_version_at_its_own_place() {
         BTreeSet::from([b"alpha".as_slice(), b"beta".as_slice()]));
     for row in copies {
         assert_eq!(row.columns["source_place"], Value::Binary(row.place.clone()));
-        assert_eq!(row.units, BTreeSet::from([crate::typed::model::hold_unit(b"hold")]));
+        assert_eq!(row.units, BTreeSet::from([rtdb_typed::model::hold_unit(b"hold")]));
         assert_eq!(row.expires, None);
     }
     assert_eq!(writes.iter().filter(|write| matches!(write, Write::Erase { .. })).count(), 2);
@@ -479,15 +479,15 @@ fn the_kernel_defines_a_sys_table_and_an_in_guard_over_its_binary_column_judges(
             ColumnDef { name: "derived".to_owned(), ty: ColumnType::Binary, nullable: false, backfill: None },
             ColumnDef { name: "part".to_owned(), ty: ColumnType::Binary, nullable: false, backfill: None },
         ],
-        indexes: vec![crate::typed::model::IndexDef {
-            name: "by_part".to_owned(), kind: crate::typed::model::IndexKind::Ordered { columns: vec!["part".to_owned()] },
+        indexes: vec![rtdb_typed::model::IndexDef {
+            name: "by_part".to_owned(), kind: rtdb_typed::model::IndexKind::Ordered { columns: vec!["part".to_owned()] },
         }],
         valid_time: false,
         expires: false,
     };
     let BatchOutcome::Writes { writes, .. } = outcome(&View::default(), &submit(vec![Mutation::Define(parts.clone())])) else { panic!("writes") };
     assert!(matches!(&writes[0], Write::Define { lineage: Lineage::Fresh, .. }));
-    assert_eq!(decide(&View::default(), &submit(vec![Mutation::Define(crate::typed::model::held_table())])).unwrap_err(),
+    assert_eq!(decide(&View::default(), &submit(vec![Mutation::Define(rtdb_typed::model::held_table())])).unwrap_err(),
         Refusal::InvalidMutation { mutation: 0 }, "sys.held is built in");
 
     let row = Row {
@@ -510,8 +510,8 @@ fn the_kernel_defines_a_sys_table_and_an_in_guard_over_its_binary_column_judges(
 #[test]
 fn an_indexed_table_writes_only_rows_and_an_evolving_definition_drops_an_index_at_once() {
     let mut indexed = def();
-    indexed.indexes = vec![crate::typed::model::IndexDef {
-        name: "by_owner".to_owned(), kind: crate::typed::model::IndexKind::Ordered { columns: vec!["owner".to_owned()] },
+    indexed.indexes = vec![rtdb_typed::model::IndexDef {
+        name: "by_owner".to_owned(), kind: rtdb_typed::model::IndexKind::Ordered { columns: vec!["owner".to_owned()] },
     }];
     let mut view = View { definitions: [(table(), Defined::fresh(indexed.clone()))].into(), ..View::default() };
     let BatchOutcome::Writes { writes, .. } = outcome(&view, &submit(vec![put(b"a", "ada")])) else { panic!("writes") };
@@ -536,10 +536,10 @@ fn an_indexed_table_writes_only_rows_and_an_evolving_definition_drops_an_index_a
     assert!(matches!(writes.as_slice(), [Write::Define { lineage: Lineage::Evolves { .. }, .. }]), "a removed index's sections are no longer read");
 }
 
-fn by_owner(columns: &[&str]) -> crate::typed::model::IndexDef {
-    crate::typed::model::IndexDef {
+fn by_owner(columns: &[&str]) -> rtdb_typed::model::IndexDef {
+    rtdb_typed::model::IndexDef {
         name: "by_owner".to_owned(),
-        kind: crate::typed::model::IndexKind::Ordered { columns: columns.iter().map(|column| (*column).to_owned()).collect() },
+        kind: rtdb_typed::model::IndexKind::Ordered { columns: columns.iter().map(|column| (*column).to_owned()).collect() },
     }
 }
 
@@ -547,8 +547,8 @@ fn staged_owner(columns: &[&str]) -> StagedIndex {
     StagedIndex { index: by_owner(columns), added_columns: Vec::new() }
 }
 
-fn identity(index: &crate::typed::model::IndexDef) -> [u8; 32] {
-    crate::typed::derive::projection(&def(), index, &[]).unwrap().identity()
+fn identity(index: &rtdb_typed::model::IndexDef) -> [u8; 32] {
+    rtdb_typed::derive::projection(&def(), index, &[]).unwrap().identity()
 }
 
 #[test]
@@ -603,7 +603,7 @@ fn a_staged_index_is_maintained_beside_the_declared_ones_once_per_projection() {
     let mut indexed = def();
     indexed.indexes = vec![by_owner(&["owner"])];
     let defined = Defined { def: indexed, added: BTreeMap::new(), staged: vec![staged_owner(&["owner"]), staged_owner(&["owner", "balance"])] };
-    let maintained: Vec<[u8; 32]> = crate::typed::derive::maintained_keys(&defined, 3).map(|(.., key)| key.identity).collect();
+    let maintained: Vec<[u8; 32]> = rtdb_typed::derive::maintained_keys(&defined, 3).map(|(.., key)| key.identity).collect();
     assert_eq!(maintained, vec![identity(&by_owner(&["owner"])), identity(&by_owner(&["owner", "balance"]))]);
 }
 

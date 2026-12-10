@@ -4248,6 +4248,7 @@ dependencies = [
  "rtdb-store",
  "rtdb-trust",
  "rtdb-tx",
+ "rtdb-typed",
  "rtdb-unit-store",
  "rtdb-value",
  "rtdb-writer",
@@ -4305,6 +4306,7 @@ dependencies = [
  "rtdb-store",
  "rtdb-trust",
  "rtdb-tx",
+ "rtdb-typed",
  "rtdb-unit-store",
  "rtdb-value",
  "rtdb-wire",
@@ -4427,6 +4429,7 @@ dependencies = [
  "rtdb-session",
  "rtdb-store",
  "rtdb-tx",
+ "rtdb-typed",
  "rtdb-unit-store",
  "rtdb-value",
  "rtdb-wire",
@@ -4537,6 +4540,7 @@ dependencies = [
  "rtdb-observe",
  "rtdb-reclaim",
  "rtdb-store",
+ "rtdb-typed",
  "rtdb-unit-store",
  "rtdb-value",
  "serde",
@@ -4640,8 +4644,6 @@ name = "rtdb-fold-core"
 version = "0.1.0"
 dependencies = [
  "rtdb-budget",
- "rtdb-geometry",
- "rtdb-text",
  "rtdb-value",
  "serde",
  "sha2 0.10.9",
@@ -4681,6 +4683,7 @@ dependencies = [
  "rtdb-observe",
  "rtdb-source-state",
  "rtdb-store",
+ "rtdb-typed",
  "rtdb-unit-store",
  "rtdb-value",
  "serde",
@@ -4855,6 +4858,7 @@ dependencies = [
  "rtdb-tls",
  "rtdb-trust",
  "rtdb-tx",
+ "rtdb-typed",
  "rtdb-unit-store",
  "rtdb-value",
  "rtdb-vector",
@@ -5032,6 +5036,7 @@ dependencies = [
  "rtdb-read-tiers",
  "rtdb-scratch",
  "rtdb-store",
+ "rtdb-typed",
  "rtdb-unit-store",
  "rtdb-value",
  "rustls",
@@ -5300,6 +5305,7 @@ dependencies = [
  "rtdb-query-scan",
  "rtdb-read-tiers",
  "rtdb-store",
+ "rtdb-typed",
  "rtdb-unit-store",
  "rtdb-value",
  "serde",
@@ -5563,6 +5569,7 @@ dependencies = [
  "rtdb-sql",
  "rtdb-trust",
  "rtdb-tx",
+ "rtdb-typed",
  "rtdb-unit-store",
  "rtdb-value",
  "rtdb-wire",
@@ -5872,7 +5879,7 @@ dependencies = [
  "rtdb-keys",
  "rtdb-log",
  "rtdb-source-state",
- "rtdb-text",
+ "rtdb-typed",
  "rtdb-unit-store",
  "rtdb-value",
  "serde",
@@ -5881,6 +5888,18 @@ dependencies = [
  "tokio",
  "tokio-util",
  "uuid",
+]
+
+[[package]]
+name = "rtdb-typed"
+version = "0.1.0"
+dependencies = [
+ "bincode",
+ "rtdb-geometry",
+ "rtdb-text",
+ "rtdb-value",
+ "serde",
+ "sha2 0.10.9",
 ]
 
 [[package]]
@@ -6006,6 +6025,7 @@ dependencies = [
  "rtdb-source-state",
  "rtdb-store",
  "rtdb-tx",
+ "rtdb-typed",
  "rtdb-unit-store",
  "rtdb-value",
  "serde",

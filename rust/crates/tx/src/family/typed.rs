@@ -17,12 +17,7 @@ use crate::adapter_request::{
     HistoryWindow, Hold, HoldAt, Instant, Key, Lineage, Mutation, Overflow, PutRow, RowDeadlineAddress,
     RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited, Submit, Term, VersionAt, Write,
 };
-use crate::typed::{
-    filter::{Column, Compare, Filter, Keyset, KeysetSide, OrderKey, Predicate, ValidSelect},
-    model::{
-        ColumnDef, ColumnType, F32, F64, FieldType, IndexDef, IndexKind, Row, StagedIndex, TableDef, TableName, ValidTime, Value,
-    },
-};
+use rtdb_typed::{filter::{Column, Compare, Filter, Keyset, KeysetSide, OrderKey, Predicate, ValidSelect}, model::{ColumnDef, ColumnType, F32, F64, FieldType, IndexDef, IndexKind, Row, StagedIndex, TableDef, TableName, ValidTime, Value}};
 
 pub(crate) fn table(table: &TableName) -> proto::TypedTable {
     proto::TypedTable { schema: Some(table.schema.clone()), name: Some(table.name.clone()) }
@@ -1099,4 +1094,25 @@ mod tests {
             assert_eq!(write_of(refused).unwrap_err().code, super::super::INVALID);
         }
     }
+}
+
+#[cfg(test)]
+mod definition_round_trip {
+    use super::*;
+    use prost::Message;
+    use rtdb_typed::model::held_table;
+    #[test]
+    fn a_definition_round_trips_through_the_family_message_with_and_without_column_backfills() {
+        let mut def = held_table();
+        def.columns.push(ColumnDef { name: "count".to_owned(), ty: ColumnType::Int64, nullable: false, backfill: Some(Value::Int64(0)) });
+        def.columns.push(ColumnDef { name: "note".to_owned(), ty: ColumnType::Utf8, nullable: true, backfill: None });
+        def.indexes.push(IndexDef {
+            name: "by_note_total".to_owned(),
+            kind: IndexKind::Total { group_by: vec!["note".to_owned()], sums: vec!["count".to_owned()] },
+        });
+        let bytes = table_def(&def, None).encode_to_vec();
+        let decoded = table_def_of(Some(crate::family::proto::TypedTableDef::decode(bytes.as_slice()).unwrap())).unwrap();
+        assert_eq!(decoded, def);
+    }
+
 }

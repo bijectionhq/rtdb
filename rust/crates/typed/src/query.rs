@@ -272,44 +272,6 @@ impl Query {
         }))
     }
 
-    /// Answers rows, counts and aggregates over visible row versions at one cut.
-    pub fn answer<'r, R: Clone + 'r>(
-        &self, def: &TableDef, visible: impl Iterator<Item = (&'r Row, &'r R)>,
-    ) -> Answer<(Row, R)> {
-        let float_sum = self.has_float_sum(def);
-        let mut selected = Vec::with_capacity(if float_sum { visible.size_hint().1.unwrap_or(0) } else { 0 });
-        selected.extend(visible.filter(|(row, _)| self.predicate.matches(row)));
-        match &self.shape {
-            Shape::Rows { project, order, limit, after } => {
-                let include_place = self.predicate.spans_places();
-                let key = |row| Keyset::of_page(order, row, include_place, def.valid_time);
-                if let Some(after) = after {
-                    selected.retain(|(row, _)| after.precedes_row(order, row));
-                }
-                selected.sort_by(|(left, _), (right, _)| Keyset::compare(order, &key(left), &key(right)));
-                let limit = effective_limit(*limit);
-                let resume = (selected.len() > limit).then(|| key(selected[limit - 1].0));
-                let rows = selected.into_iter().take(limit).map(|(row, extra)| (project.apply(row.clone()), extra.clone())).collect();
-                Answer::Rows { rows, resume }
-            }
-            Shape::Count => Answer::Count(selected.len() as u64),
-            Shape::Aggregate { group_by, measures } => {
-                if float_sum {
-                    selected.sort_unstable_by(|(left, _), (right, _)| {
-                        (left.place.len(), &left.place, &left.id, left.valid.from)
-                            .cmp(&(right.place.len(), &right.place, &right.id, right.valid.from))
-                    });
-                }
-                let mut groups = AggregateFold::new(def, group_by, measures);
-                for (row, _) in &selected {
-                    groups.push(row);
-                }
-                Answer::Groups(groups.finish())
-            }
-            Shape::Text { .. } | Shape::Vector { .. } | Shape::Spatial { .. } | Shape::Total { .. } | Shape::Fuse { .. } => unreachable!(),
-        }
-    }
-
     pub fn has_float_sum(&self, def: &TableDef) -> bool {
         matches!(&self.shape, Shape::Aggregate { measures, .. } if measures.iter().any(|measure| {
             matches!(measure, Measure::Sum(name) if def.column(name).is_some_and(|field| field.ty == ColumnType::Float64))
@@ -413,7 +375,7 @@ impl MeasureFold {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::typed::{filter::{Column, Filter, ValidSelect}, model::{ColumnDef, IndexDef, TableName, ValidTime}};
+    use crate::{filter::{Column, Filter, ValidSelect}, model::{ColumnDef, IndexDef, TableName, ValidTime}};
     use rtdb_value::{coord::Cut, timestamp::Timestamp};
 
     fn def() -> TableDef {
@@ -450,7 +412,7 @@ mod tests {
         let rows = vec![row(b"a", b"p", 3, ""), row(b"b", b"p", 1, ""), row(b"c", b"q", 2, ""), row(b"d", b"p", 2, "")];
         let order = vec![OrderKey { column: Column::Field("n".into()), descending: false }];
         let read = query(Shape::Rows { project: Projection::All, order: order.clone(), limit: 2, after: None });
-        let Answer::Rows { rows: page, resume } = read.answer(&def(), rows.iter().map(|(row, extra)| (row, extra))) else { panic!("rows") };
+        let Answer::Rows { rows: page, resume } = crate::read::row_answer(&read, &def(), rows.iter().map(|(row, extra)| (row, extra))) else { panic!("rows") };
         assert_eq!(page.iter().map(|(row, _)| row.id.clone()).collect::<Vec<_>>(), vec![b"b".to_vec(), b"d".to_vec()]);
         assert_eq!(resume, Some(Keyset(vec![Value::Int64(2), Value::Id(b"d".to_vec())])));
     }
@@ -459,14 +421,14 @@ mod tests {
     fn an_integer_sum_that_overflows_answers_null() {
         let rows = vec![row(b"a", b"p", i64::MAX, ""), row(b"b", b"p", 1, "")];
         let read = query(Shape::Aggregate { group_by: Vec::new(), measures: vec![Measure::Count, Measure::Sum("n".into())] });
-        assert_eq!(read.answer(&def(), rows.iter().map(|(row, extra)| (row, extra))), Answer::Groups(vec![Group { key: Vec::new(), measures: vec![Value::Int64(2), Value::Null] }]));
+        assert_eq!(crate::read::row_answer(&read, &def(), rows.iter().map(|(row, extra)| (row, extra))), Answer::Groups(vec![Group { key: Vec::new(), measures: vec![Value::Int64(2), Value::Null] }]));
     }
 
     #[test]
     fn an_integer_sum_converts_only_after_all_values_contribute() {
         let rows = vec![row(b"a", b"p", i64::MAX, ""), row(b"b", b"p", 1, ""), row(b"c", b"p", -1, "")];
         let read = query(Shape::Aggregate { group_by: Vec::new(), measures: vec![Measure::Sum("n".into())] });
-        assert_eq!(read.answer(&def(), rows.iter().map(|(row, extra)| (row, extra))), Answer::Groups(vec![
+        assert_eq!(crate::read::row_answer(&read, &def(), rows.iter().map(|(row, extra)| (row, extra))), Answer::Groups(vec![
             Group { key: Vec::new(), measures: vec![Value::Int64(i64::MAX)] },
         ]));
     }
@@ -485,9 +447,9 @@ mod tests {
         let rows = [make(b"b", 0, float(1.0)), make(b"a", 1, float(-1e16)), make(b"a", 0, float(1e16)), make(b"c", 0, Value::Null)];
         let read = query(Shape::Aggregate { group_by: Vec::new(), measures: vec![Measure::Sum("n".into())] });
         let expected = Answer::Groups(vec![Group { key: Vec::new(), measures: vec![float(1.0)] }]);
-        assert_eq!(read.answer(&def, rows.iter().map(|(row, extra)| (row, extra))), expected);
-        assert_eq!(read.answer(&def, rows.iter().rev().map(|(row, extra)| (row, extra))), expected);
-        assert_eq!(read.answer(&def, std::iter::once((&rows[3].0, &rows[3].1))),
+        assert_eq!(crate::read::row_answer(&read, &def, rows.iter().map(|(row, extra)| (row, extra))), expected);
+        assert_eq!(crate::read::row_answer(&read, &def, rows.iter().rev().map(|(row, extra)| (row, extra))), expected);
+        assert_eq!(crate::read::row_answer(&read, &def, std::iter::once((&rows[3].0, &rows[3].1))),
             Answer::Groups(vec![Group { key: Vec::new(), measures: vec![Value::Null] }]));
     }
 
@@ -594,7 +556,7 @@ mod tests {
     fn calibrated_vector_ranking_caps_only_the_passing_rows_from_each_flat_place() {
         let mut read = vector_query(None);
         read.predicate.filter = Some(Filter::Compare {
-            column: Column::Id, op: crate::typed::filter::Compare::Ne, value: Value::Id(b"omit".to_vec()),
+            column: Column::Id, op: crate::filter::Compare::Ne, value: Value::Id(b"omit".to_vec()),
         });
         let def = vector_def();
         let (_, ranking) = read.vector_rank(&def, cut(7), [3; 32]).unwrap();
@@ -625,7 +587,7 @@ mod tests {
         assert!(vector_page(&read, &large, &[]).is_err());
         let mut filtered = read;
         filtered.predicate.filter = Some(Filter::Compare {
-            column: Column::Id, op: crate::typed::filter::Compare::Eq, value: Value::Id(vec![0, 0]),
+            column: Column::Id, op: crate::filter::Compare::Eq, value: Value::Id(vec![0, 0]),
         });
         let (_, served) = vector_page(&filtered, &large, &[]).unwrap();
         assert_eq!(served.examined, 1);

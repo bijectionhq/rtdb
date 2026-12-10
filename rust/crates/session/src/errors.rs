@@ -6,10 +6,6 @@ pub const NOT_A_TYPED_TABLE: Code = Code::new(
     "rtdb.adapter/not-a-typed-table",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
-pub const ORDERED_SUMMARY: Code = Code::new(
-    "rtdb.adapter/ordered-summary",
-    Kind::Fault(FaultKind::CorruptObject),
-);
 pub const UNKNOWN_ERASURE: Code = Code::new(
     "rtdb.adapter/unknown-erasure",
     Kind::NotFound(NotFoundKind::NotFound),
@@ -307,5 +303,3 @@ pub const UNAVAILABLE: Code = Code::new(
     Kind::Unavailable(UnavailableKind::Unavailable),
 );
 pub const NOT_HELD: Code = Code::new(rtdb_value::error::NOT_HELD, Kind::Route(RouteRefusal::NotHere { redirect: None }));
-pub const UNKNOWN_TABLE: Code = Code::new(crate::feeds::UNKNOWN_TABLE, Kind::NotFound(NotFoundKind::Table));
-pub const INVALID_PREDICATE: Code = Code::new(crate::feeds::INVALID_PREDICATE, Kind::Incorrect(IncorrectKind::InvalidPredicate));

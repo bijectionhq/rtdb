@@ -27,7 +27,7 @@ pub struct OwedNotice {
     erased: Vec<(TableRef, Iid, u64)>,
     /// The versions an erase by unit erased exactly, each by its system time and event ordinal.
     versions: Vec<(TableRef, Iid, EraseMark)>,
-    /// The units an erase by unit closed, each by its digest (`rtdb_tx::erased_units::UnitDigest`): what every database
+    /// The units an erase by unit closed, each by its digest (`rtdb_value::unit_digest::UnitDigest`): what every database
     /// of its fork family refuses a later write of.
     units: Vec<[u8; 32]>,
     /// The family erases a fork family member's resolution resolves, each by its issuer and position.

@@ -11,7 +11,7 @@ impl Claim {
     pub fn into_bytes(self) -> Vec<u8> { self.0 }
 }
 
-impl crate::tokens::TokenPayload for Claim {
+impl rtdb_value::read_token::TokenPayload for Claim {
     const PURPOSE: &'static str = "rtdb.read/claim";
     const MAX_BYTES: usize = MAX_CLAIM_PAYLOAD_BYTES;
 

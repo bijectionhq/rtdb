@@ -354,15 +354,15 @@ async fn the_fork_filter_exchange_opens_a_signed_birth_then_refuses_after_erasur
         log, writer: writer.unwrap(), version: head.version, root, tail: Vec::new(),
     }).await.unwrap();
     let epoch = database.adapter_writer().await.unwrap().epoch;
-    let table = rtdb_tx::typed::model::TableName::new("app", "rows").unwrap();
+    let table = rtdb_typed::model::TableName::new("app", "rows").unwrap();
     let (submitted, _) = database.adapter_submit(epoch, [1; 32], rtdb_tx::adapter_request::Submit {
         database_id: rtdb_budget::kernel::log_database_id(parent.into_bytes()).0,
         retry_key: vec![1; 16], guards: Vec::new(),
         ops: vec![
-            rtdb_tx::adapter_request::Mutation::Define(rtdb_tx::typed::model::TableDef {
+            rtdb_tx::adapter_request::Mutation::Define(rtdb_typed::model::TableDef {
                 table: table.clone(),
-                columns: vec![rtdb_tx::typed::model::ColumnDef {
-                    name: "v".to_owned(), ty: rtdb_tx::typed::model::ColumnType::Utf8, nullable: true, backfill: None,
+                columns: vec![rtdb_typed::model::ColumnDef {
+                    name: "v".to_owned(), ty: rtdb_typed::model::ColumnType::Utf8, nullable: true, backfill: None,
                 }],
                 indexes: Vec::new(), valid_time: false, expires: false,
             }),
@@ -371,7 +371,7 @@ async fn the_fork_filter_exchange_opens_a_signed_birth_then_refuses_after_erasur
                 row: rtdb_tx::adapter_request::PutRow {
                     id: b"k".to_vec(), place: b"public".to_vec(), units: Default::default(),
                     valid_from: None, valid_to: None, expires: None,
-                    columns: [("v".to_owned(), rtdb_tx::adapter_request::Term::Value(rtdb_tx::typed::model::Value::Utf8("value".to_owned())))].into(),
+                    columns: [("v".to_owned(), rtdb_tx::adapter_request::Term::Value(rtdb_typed::model::Value::Utf8("value".to_owned())))].into(),
                 },
             },
         ],
@@ -674,15 +674,15 @@ async fn a_crash_after_recording_the_restore_releases_only_the_saved_successor_o
         log: log.clone(), writer: writer.unwrap(), version: hot.version, root: birth, tail: Vec::new(),
     }).await.unwrap();
     let scope_epoch = database.adapter_writer().await.unwrap().epoch;
-    let table = rtdb_tx::typed::model::TableName::new("app", "rows").unwrap();
+    let table = rtdb_typed::model::TableName::new("app", "rows").unwrap();
     database.adapter_submit(scope_epoch, [1; 32], rtdb_tx::adapter_request::Submit {
         database_id: rtdb_budget::kernel::log_database_id(db.into_bytes()).0,
         retry_key: vec![1; 16], guards: Vec::new(),
         ops: vec![
-            rtdb_tx::adapter_request::Mutation::Define(rtdb_tx::typed::model::TableDef {
+            rtdb_tx::adapter_request::Mutation::Define(rtdb_typed::model::TableDef {
                 table: table.clone(),
-                columns: vec![rtdb_tx::typed::model::ColumnDef {
-                    name: "v".to_owned(), ty: rtdb_tx::typed::model::ColumnType::Utf8, nullable: true, backfill: None,
+                columns: vec![rtdb_typed::model::ColumnDef {
+                    name: "v".to_owned(), ty: rtdb_typed::model::ColumnType::Utf8, nullable: true, backfill: None,
                 }],
                 indexes: Vec::new(), valid_time: false, expires: false,
             }),
@@ -691,7 +691,7 @@ async fn a_crash_after_recording_the_restore_releases_only_the_saved_successor_o
                 row: rtdb_tx::adapter_request::PutRow {
                     id: b"k".to_vec(), place: b"public".to_vec(), units: Default::default(),
                     valid_from: None, valid_to: None, expires: None,
-                    columns: [("v".to_owned(), rtdb_tx::adapter_request::Term::Value(rtdb_tx::typed::model::Value::Utf8("undone".to_owned())))].into(),
+                    columns: [("v".to_owned(), rtdb_tx::adapter_request::Term::Value(rtdb_typed::model::Value::Utf8("undone".to_owned())))].into(),
                 },
             },
         ],

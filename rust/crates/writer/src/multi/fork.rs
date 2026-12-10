@@ -149,10 +149,10 @@ impl Forks<'_> {
             let (keys, output) = units.publication(tag.clone());
             let mut names = crate::flush_cut::FreshNames::new();
             let mut file = crate::flush_cut::write_l0(&rows, Vec::new(), through, &output, memory, head.snapshot().stats_seed(), &mut names).await?;
-            if let Some(defined) = rtdb_tx::typed::model::TableName::new(&table.schema, &table.table).and_then(|name| definitions.get(&name)) {
+            if let Some(defined) = rtdb_typed::model::TableName::new(&table.schema, &table.table).and_then(|name| definitions.get(&name)) {
                 let generation = head.meta.table(table).map_or(0, |definition| definition.generation);
                 let sections = rtdb_tx::typed::derive::derive_rows(defined, generation, rtdb_tx::typed::derive::live_events(&rows)?)?;
-                let sections = sections.into_iter().map(|(key, entries)| (key, rtdb_fold_core::index::section::Section::new(entries))).collect::<Vec<_>>();
+                let sections = sections.into_iter().map(|(key, entries)| (key, rtdb_typed::index::section::Section::new(entries))).collect::<Vec<_>>();
                 file.sections = crate::flush_cut::write_sections(sections, &output, &mut names).await?;
             }
             keys.publish().await?;

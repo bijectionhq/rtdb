@@ -402,7 +402,7 @@ mod tests {
 
     #[test]
     fn vector_calibration_refusal_carries_only_a_diagnosed_bound() {
-        let error = Anomaly::from_code(rtdb_tx::errors::VECTOR_UNCALIBRATED, "calibration required");
+        let error = Anomaly::from_code(rtdb_typed::errors::VECTOR_UNCALIBRATED, "calibration required");
         assert_eq!(anomaly_refusal(&error), Some(Reason::VectorUncalibrated(VectorUncalibrated {
             expected_calibration_bound: None,
         })));

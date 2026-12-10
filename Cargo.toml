@@ -64,6 +64,7 @@ rtdb-query-scan = { path = "rust/crates/query-scan" }
 rtdb-xtql = { path = "rust/crates/xtql" }
 rtdb-sql = { path = "rust/crates/sql" }
 rtdb-sql-syntax = { path = "rust/crates/sql-syntax" }
+rtdb-typed = { path = "rust/crates/typed" }
 rtdb-tx = { path = "rust/crates/tx" }
 rtdb-resolve = { path = "rust/crates/resolve" }
 rtdb-maintenance = { path = "rust/crates/maintenance" }

@@ -9,11 +9,14 @@
 
 use std::collections::BTreeMap;
 
-use rtdb_session::feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest, AdapterOrigin, AdapterRow, AdapterRows, AdapterWork, TypedAnswer};
+use {
+    rtdb_session::feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest, AdapterRows},
+    rtdb_typed::read::{AdapterOrigin, AdapterRow, AdapterWork, TypedAnswer},
+};
 use rtdb_value::id::TableRef;
 use tonic::Status;
-use rtdb_tx::typed::model::{Defined, Row, TableName};
-use rtdb_tx::typed::query::RankedPage;
+use rtdb_typed::model::{Defined, Row, TableName};
+use rtdb_typed::query::RankedPage;
 
 use crate::protocol::{
     DatabaseId, Outcome, RowChangeResponse, interests::{InterestId, InterestIndex, TableRead}, proto::{self, refusal::Reason},
@@ -243,7 +246,7 @@ pub async fn typed_read_page(
     cut: proto::Cut, read: &AdapterRows, tables: &[TableRef], evidence: Option<proto::ReadCutEvidence>, estimate: bool,
     witnesses: &[Option<Vec<u8>>], tokens: &rtdb_cell::database_handle::read_tokens::ReadTokens,
 ) -> Outcome<proto::ReadPage> {
-    use rtdb_tx::typed::query::Answer;
+    use rtdb_typed::query::Answer;
     let mut answers = Vec::with_capacity(read.answers.len());
     for (index, answer) in read.answers.iter().enumerate() {
         let resume = match &answer.answer {
@@ -280,9 +283,9 @@ fn answer_to_wire(
     answer: &TypedAnswer, witness: Option<&[u8]>, section_resume: Option<proto::SectionCursor>,
 ) -> Result<proto::Answer, Status> {
     use proto::answer::{Answer as Wire, Groups, Rows, SectionPage, Total, section_page};
-    use rtdb_tx::typed::query::{AggregateFragment, Answer, MeasureFragment};
+    use rtdb_typed::query::{AggregateFragment, Answer, MeasureFragment};
 
-    let rows_to_wire = |rows: &[AdapterRow], resume: Option<&rtdb_tx::typed::filter::Keyset>| {
+    let rows_to_wire = |rows: &[AdapterRow], resume: Option<&rtdb_typed::filter::Keyset>| {
         let (rows, extras): (Vec<_>, Vec<_>) = rows.iter().map(|(row, origin)| (row.clone(), read_extra(origin, None))).unzip();
         Ok::<_, Status>(Rows {
             arrow_ipc: typed_rows::encode(&answer.def, &rows, Some(&extras))?,
@@ -358,7 +361,7 @@ fn read_extra(origin: &AdapterOrigin, score: Option<f64>) -> typed_rows::ReadExt
     typed_rows::ReadExtra { origin, origin_database, score }
 }
 
-fn ranked_ipc(def: &rtdb_tx::typed::model::TableDef, page: &RankedPage<AdapterRow>) -> Result<bytes::Bytes, Status> {
+fn ranked_ipc(def: &rtdb_typed::model::TableDef, page: &RankedPage<AdapterRow>) -> Result<bytes::Bytes, Status> {
     let (rows, extras): (Vec<_>, Vec<_>) =
         page.rows.iter().map(|((row, origin), score)| (row.clone(), read_extra(origin, Some(score.0)))).unzip();
     let ipc = typed_rows::encode(def, &rows, Some(&extras))?;
@@ -430,7 +433,7 @@ pub fn cut_evidence(frame_digest: Option<[u8; 32]>, sealed: Option<proto::SealEv
 mod tests {
     use std::sync::Mutex;
 
-    use rtdb_tx::typed::model::TableDef;
+    use rtdb_typed::model::TableDef;
     use rtdb_value::timestamp::Timestamp;
 
     use super::*;
@@ -441,7 +444,7 @@ mod tests {
     fn an_empty_nearest_answer_preserves_its_score_schema_and_served_metadata() {
         use arrow_ipc::reader::StreamReader;
         use arrow_schema::DataType;
-        use rtdb_tx::typed::{model::F64, query::{Answer, Nearness, ReadFootprint, VectorServed}};
+        use rtdb_typed::{model::F64, query::{Answer, Nearness, ReadFootprint, VectorServed}};
         use std::{collections::BTreeSet, io::Cursor};
 
         let table = TableName::new("app", "items").unwrap();

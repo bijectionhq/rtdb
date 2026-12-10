@@ -104,7 +104,7 @@ pub struct ShardPlacement {
     /// version is complete through it whatever its stream holds (V5').
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     fences: BTreeMap<u32, u64>,
-    /// The units an erase by unit closed, by the unit's digest (`rtdb_tx::erased_units::UnitDigest`), each with the
+    /// The units an erase by unit closed, by the unit's digest (`rtdb_value::unit_digest::UnitDigest`), each with the
     /// version of the erase's global record, which every shard stamps at its own version (SHARD-v2 A13): the shard's
     /// erased-units ledger, which its writer reads at the version below a decision and a replay of home's log rebuilds.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]

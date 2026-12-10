@@ -4,12 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use bytes::Bytes;
 use prost::Message;
-use rtdb_tx::typed::{
-    filter::{Column, Compare, Filter, Keyset, KeysetSide, OrderKey, Predicate, ValidSelect},
-    model::{ColumnDef, ColumnType, F32, F64, FieldType, IndexDef, IndexKind, MAX_KEY_BYTES, MAX_QUERIES, Row, TableDef, TableName, ValidTime, Value},
-    query::{Group, MAX_STAGED_BYTES, MAX_STAGED_EDITS, MAX_WKB_BYTES, Measure, Nearness, Projection, Query,
-        RankedCursor, RankedPosition, ReadFootprint, Shape, SpatialArea, Staged, TextProbe, VectorProbe, VectorServed},
-};
+use rtdb_typed::{filter::{Column, Compare, Filter, Keyset, KeysetSide, OrderKey, Predicate, ValidSelect}, model::{ColumnDef, ColumnType, F32, F64, FieldType, IndexDef, IndexKind, MAX_KEY_BYTES, MAX_QUERIES, Row, TableDef, TableName, ValidTime, Value}, query::{Group, MAX_STAGED_BYTES, MAX_STAGED_EDITS, MAX_WKB_BYTES, Measure, Nearness, Projection, Query, RankedCursor, RankedPosition, ReadFootprint, Shape, SpatialArea, Staged, TextProbe, VectorProbe, VectorServed}};
 use rtdb_value::coord::Cut;
 use tonic::Status;
 
@@ -282,7 +277,7 @@ pub fn predicate(predicate: Option<&proto::Predicate>) -> Result<Predicate, Stat
     let places: BTreeSet<Vec<u8>> = predicate.places.iter().map(|place| place.to_vec()).collect();
     let families: BTreeSet<Vec<u8>> = predicate.families.iter().map(|family| family.to_vec()).collect();
     // Neither places nor families selects every place, which admission grants the writer epoch alone.
-    if places.len() + families.len() > rtdb_tx::typed::model::MAX_PLACES {
+    if places.len() + families.len() > rtdb_typed::model::MAX_PLACES {
         return Err(invalid("a predicate names at most 64 places and families"));
     }
     Ok(Predicate {
@@ -664,6 +659,6 @@ pub fn selection(selection: &proto::Selection) -> Result<Selection, Status> {
 }
 
 /// The rows a submit carries, by table, decoded without definitions: the judge checks each put against its table.
-pub fn submit_rows(rows: &[proto::TableRows]) -> Result<BTreeMap<TableName, Vec<rtdb_tx::typed::model::Row>>, Status> {
+pub fn submit_rows(rows: &[proto::TableRows]) -> Result<BTreeMap<TableName, Vec<rtdb_typed::model::Row>>, Status> {
     rows.iter().map(|rows| Ok((table(rows.table.as_ref())?, super::typed_rows::decode_untyped(&rows.arrow_ipc)?))).collect()
 }
