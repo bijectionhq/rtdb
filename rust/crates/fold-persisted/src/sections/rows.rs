@@ -1,12 +1,27 @@
 use prost::Message;
 use rtdb_format::table_keys::ObjectId;
-use rtdb_value::schema::{Schema, SchemaId};
+use rtdb_value::schema::{Ancestor, Schema, SchemaId};
 use rtdb_value::error::{Anomaly, Result};
 
 use crate::{
     proto,
     schemas::{TX_BATCH_ID, TX_BATCH_NAME},
 };
+
+// The signed batch descriptor includes outcome.proto, even for requests that use none of its publication fields.
+// The only differences in these descriptors are additive outcome fields and reservations for already removed fields.
+const BEFORE_PUBLICATION_INTENT: SchemaId = SchemaId([
+    0xf0, 0xdd, 0xab, 0xf9, 0xa9, 0x35, 0xdb, 0xfb, 0xcb, 0x04, 0x11, 0xc0, 0x6e, 0x69, 0xd9, 0xe4,
+    0x2b, 0xcc, 0xcc, 0xa2, 0xa1, 0xca, 0x0b, 0xb6, 0xe4, 0xd7, 0x2c, 0x3c, 0x64, 0x69, 0x88, 0xc9,
+]); // ed9563dc40
+const WITH_PUBLICATION_INTENT: SchemaId = SchemaId([
+    0xa7, 0x14, 0x6d, 0x1c, 0xeb, 0xd8, 0xed, 0x77, 0x29, 0xdf, 0x92, 0x1b, 0x14, 0x00, 0x4d, 0x78,
+    0x56, 0x70, 0x09, 0x36, 0xee, 0x2e, 0xc2, 0x6e, 0x46, 0xea, 0x16, 0xb1, 0xa2, 0xfa, 0x27, 0x23,
+]); // c4023278d4
+const WITH_ESCROWED_BOUND: SchemaId = SchemaId([
+    0xa8, 0xa8, 0x2a, 0x91, 0xfc, 0xe5, 0xc4, 0xe6, 0xd8, 0x35, 0xc7, 0x15, 0x91, 0x91, 0xf4, 0xac,
+    0x28, 0x11, 0x3e, 0xe5, 0x4f, 0xd7, 0x1b, 0xd1, 0x0f, 0xaa, 0x2e, 0x04, 0xb7, 0xf9, 0xb1, 0x7c,
+]); // 52a515ed3f
 
 /// One resolved transaction batch: its transaction record's bytes, which rtdb-tx encodes and decodes (the tx
 /// outcome/retry family's `rtdb.tx.TransactionRecord`), and its referenced object keys.
@@ -19,6 +34,11 @@ pub struct TxBatch {
 impl Schema for TxBatch {
     const NAME: &'static str = TX_BATCH_NAME;
     const ID: SchemaId = TX_BATCH_ID;
+    const ANCESTORS: &'static [Ancestor<Self>] = &[
+        Ancestor { id: BEFORE_PUBLICATION_INTENT, decode_and_upgrade: Self::try_decode },
+        Ancestor { id: WITH_PUBLICATION_INTENT, decode_and_upgrade: Self::try_decode },
+        Ancestor { id: WITH_ESCROWED_BOUND, decode_and_upgrade: Self::try_decode },
+    ];
 
     fn encode(&self) -> Result<Vec<u8>> {
         Ok(proto::TxBatch {
@@ -140,6 +160,15 @@ mod tests {
         // A record whose field claims more bytes than it holds, or a group, is refused.
         for malformed in [vec![0x22, 0x05, 0xaa], vec![0x0b]] {
             assert!(TxBatch::try_decode(&TxBatch { payload: malformed, objects: Vec::new() }.encode().unwrap()).is_err());
+        }
+    }
+
+    #[test]
+    fn batches_signed_under_the_publication_intent_descriptor_transitions_open_exactly() {
+        let batch = TxBatch { payload: vec![0x0a, 0x01, 0x07], objects: Vec::new() };
+        for id in [BEFORE_PUBLICATION_INTENT, WITH_PUBLICATION_INTENT, WITH_ESCROWED_BOUND] {
+            let frame = rtdb_value::schema::Framed::from_parts(TxBatch::NAME.to_owned(), id, batch.encode().unwrap());
+            assert_eq!(frame.decode::<TxBatch>().unwrap(), batch);
         }
     }
 }

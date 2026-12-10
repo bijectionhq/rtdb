@@ -41,7 +41,17 @@
     {
       "paths": ["rust/crates/fold-persisted/src/history/staging.rs"],
       "require": {
-        "a staging directory edit folds against the exact predecessor": "if &self\\.predecessor != held \\|\\| self\\.next == self\\.predecessor \\{ return Err\\(invalid\\(\\)\\); \\}\\s*Ok\\(self\\.next\\)"
+        "a staging directory edit folds against the exact predecessor": "if &self\\.predecessor != held \\|\\| self\\.next == self\\.predecessor \\{ return Err\\(invalid\\(\\)\\); \\}\\s*Ok\\(self\\.next\\)",
+        "a pre-receipt staging snapshot cannot carry a receipt tree": "fn before_abandon\\(wire: proto::StagingRoot\\) -> Result<Self> \\{\\s*if wire\\.abandoned\\.is_some\\(\\) \\{ return Err\\(invalid\\(\\)\\); \\}\\s*Self::from_wire\\(wire\\)",
+        "a pre-receipt staging edit decodes both of its roots with the old schema": "id: STAGING_BEFORE_ABANDON,\\s*decode_and_upgrade: \\|bytes\\| Self::decode_with\\(bytes, StagingRoot::before_abandon\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/sections/rows.rs"
+      ],
+      "require": {
+        "transaction replay keeps all three recent publication batch descriptor IDs": "const ANCESTORS: &'static \\[Ancestor<Self>\\] = &\\[\\s*Ancestor \\{ id: BEFORE_PUBLICATION_INTENT, decode_and_upgrade: Self::try_decode \\},\\s*Ancestor \\{ id: WITH_PUBLICATION_INTENT, decode_and_upgrade: Self::try_decode \\},\\s*Ancestor \\{ id: WITH_ESCROWED_BOUND, decode_and_upgrade: Self::try_decode \\}"
       }
     },
     {

@@ -70,5 +70,7 @@ So a reader pinned before a split finishes on the sealed parent, and new reads a
 Typed snapshot reads of a sealed parent are `SealedRead` (`rtdb_adapter_server::cell::heads::route::sealed_read`): the queries a live `Read` answers, at one exact cut from the pinned floor through the terminal cut, with the cut's frame digest and Exact seal, refused `CutRetired` below the floor, `CutUnsealable` above the terminal cut and `BasisRetired{HOLD_EXPIRED}` outside the hold; `SealedChanges` pages the same history's changes under the same fixed floor.
 The staged-publication register checkpoints the immutable directory root together with its staging-stock balance.
 The same checkpoint carries the abandonment receipt tree even when the remaining staging charge is zero.
+The staging families retain their pre-receipt schema ID for edits and snapshots with no abandonment tree.
+The transaction batch family retains the signed descriptor IDs on either side of the publication intent addition.
 Its control edit compares the exact predecessor and advances the register without moving the visible row cut.
 Fork birth and restore start with an empty pending directory.

@@ -7941,6 +7941,13 @@ class ShellTests(unittest.TestCase):
              "edit.next = StagingRoot::new(edit.next.directory().cloned(), edit.next.charged_bytes(), None)?;"),
             ("abandonment expiry uses a bounded page below keeper time",
              "Ok(edits.len() < 2 * ABANDON_PRUNE_PAGE)", "Ok(true)"),
+            ("a pre-receipt staging snapshot cannot carry a receipt tree",
+             "if wire.abandoned.is_some() { return Err(invalid()); }", ""),
+            ("a pre-receipt staging edit decodes both of its roots with the old schema",
+             "decode_and_upgrade: |bytes| Self::decode_with(bytes, StagingRoot::before_abandon),",
+             "decode_and_upgrade: Self::try_decode,"),
+            ("transaction replay keeps all three recent publication batch descriptor IDs",
+             "        Ancestor { id: BEFORE_PUBLICATION_INTENT, decode_and_upgrade: Self::try_decode },\n", ""),
             ("the staging stock admits growth before writing a part's body",
              "> limit.saturating_sub(root.charged_bytes())", "> limit"),
         ):
