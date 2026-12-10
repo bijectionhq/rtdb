@@ -23,7 +23,7 @@ use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::Place, timestamp:
 
 use rtdb_value::{id::TableRef, index_key::KeyRange};
 
-use rtdb_index::{section::{ScanDirection, SectionKey}, witness::WitnessEvidence};
+use rtdb_index::{section::SectionKey, witness::{MembershipRange, WitnessEvidence}};
 use rtdb_typed::{filter::WitnessSelection, summary_witness::SummaryWitness};
 use super::index_read::{IndexSections, SectionSource};
 use super::read::{ShardReader, ShardReads, not_running};
@@ -252,33 +252,43 @@ impl ShardReads {
     }
 
     /// The pinned cut a witness is judged at (SHARD-v2 R41/R43): **one** cut holding the owners of the witness's data places and the
-    /// owner of its membership group, at one version and one line time.
-    ///
-    /// - The membership group's owners are pinned first and held while the data owners are discovered: the members the group's
-    ///   signed section names at `at` are located under the data table, so a member that was granted after the witness was issued, and
-    ///   had no data then, still has its owner in the cut. An empty data result still holds the membership owner.
-    /// - Every place's owners are every shard that owned it at the witness's cut or at any version up to `at`
-    ///   ([`ShardPlacement::owners_between`](rtdb_fold_persisted::history::ShardPlacement::owners_between)): movement and failover use
-    ///   the same rule, and the two dependencies are both covered by it.
-    /// - A witness that names no place reads the whole data table, so every owner of it is held.
-    /// - The cut is opened once the discovered owners are known, and the discovery cut is dropped only after it: both took their
-    ///   line time from the same version line, which is checked equal, never assumed.
+    /// owner of its membership group, at one version and one line time. Its places are every shard that owned them at the witness's
+    /// cut or at any version up to `at` ([`ShardPlacement::owners_between`](rtdb_fold_persisted::history::ShardPlacement::owners_between)),
+    /// so movement and failover use the same rule; the membership is discovered by [`ShardReads::pin_cut_for_membership`].
     pub async fn pin_cut_for_witness(
         &self, source: &SectionSource, witness: &WitnessEvidence<WitnessSelection, SummaryWitness>,
         locate: &(dyn Fn(&TableRef, &[u8]) -> Place + Sync), at: Version,
     ) -> Result<PinnedCut> {
         let since = witness.cut().basis.position().min(at.0);
         let predicate = witness.selection().predicate();
-        let data = predicate.table.table_ref();
-        let owners_of = |table: &TableRef, name: &[u8]| self.placement.owners_between(locate(table, name), since, at.0);
+        self.pin_cut_for_membership(source, &predicate.table.table_ref(), &predicate.places, witness.footprint().membership(), locate, since, at).await
+    }
+
+    /// The one pinned cut a read of a table's places and a membership group is admitted under (SHARD-v2 R41/R43, ix-placeset): the
+    /// request-time route and the witness's route are this function, differing only in `since`, the version the owners of a place are
+    /// taken from (the witness's own cut, or the request's frame cut `at` itself).
+    ///
+    /// - The membership group's owners are pinned first and held while the data owners are discovered: the members the group's
+    ///   admitted, erasure-masked signed sections nominate at `at` ([`MembershipRange::members_at`], the one selector typed admission
+    ///   uses, over the group's valid window at the cut's line time) are located under the **data** table, so a member that was granted
+    ///   after the witness was issued, and had no data then, still has its owner in the cut. The group itself is located under the
+    ///   table of its section. An empty data result still holds the membership owner.
+    /// - A selection that names no place reads the whole data table, so every owner of it is held.
+    /// - The cut is opened once the discovered owners are known, and the discovery cut is dropped only after it: both took their
+    ///   line time from the same version line, which is checked equal, never assumed.
+    pub async fn pin_cut_for_membership(
+        &self, source: &SectionSource, data: &TableRef, places: &BTreeSet<Vec<u8>>, membership: Option<&MembershipRange>,
+        locate: &(dyn Fn(&TableRef, &[u8]) -> Place + Sync), since: u64, at: Version,
+    ) -> Result<PinnedCut> {
+        let owners_of = |table: &TableRef, name: &[u8]| self.placement.owners_between(locate(table, name), since.min(at.0), at.0);
         let mut shards = BTreeSet::new();
-        if predicate.places.is_empty() {
+        if places.is_empty() {
             shards.extend(self.every_shard());
         }
-        for name in &predicate.places {
-            shards.extend(owners_of(&data, name)?);
+        for name in places {
+            shards.extend(owners_of(data, name)?);
         }
-        let Some(membership) = witness.footprint().membership() else {
+        let Some(membership) = membership else {
             if shards.is_empty() {
                 shards.insert(ShardId::HOME);
             }
@@ -286,18 +296,17 @@ impl ShardReads {
         };
         let group = owners_of(&membership.section.table, &membership.place)?;
         let discovery = self.pin_cut(&group, at).await?;
+        let time = discovery.time(source).await?;
         for part in discovery.parts() {
             let sections = part.index(source, &membership.section, &membership.range).await?;
             let read = sections.read();
-            for entry in read.entries(&membership.range, ScanDirection::Forward) {
-                if let Some(member) = membership.member(&entry.key) {
-                    shards.extend(owners_of(&data, &member)?);
-                }
+            for member in membership.members_at(&read, time) {
+                shards.extend(owners_of(data, &member)?);
             }
         }
         shards.extend(group);
         let cut = self.pin_cut(&shards, at).await?;
-        if discovery.time(source).await? != cut.time(source).await? {
+        if time != cut.time(source).await? {
             return Err(Anomaly::from_code(rtdb_writer::errors::INCOMPLETE, "The membership group and the data owners were pinned at different line times"));
         }
         drop(discovery);
