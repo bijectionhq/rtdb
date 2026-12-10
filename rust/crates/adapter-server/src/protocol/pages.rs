@@ -464,6 +464,7 @@ mod tests {
     use rtdb_value::timestamp::Timestamp;
 
     use super::*;
+    use std::sync::Arc;
     use crate::protocol::interests::Admission;
     use rtdb_value::labels::{LabelScope, ReaderScope};
 

@@ -325,7 +325,8 @@ mod restore_tests {
 #[cfg(test)]
 mod seal_terminal_tests {
     use super::*;
-    use crate::cell::decode::DecodedSealTerminal;
+    use crate::cell::decode::{DecodedFork, DecodedSealTerminal, LifecycleDecodeError};
+    use crate::cell::lifecycle::ForkedChild;
     use proto::terminal_sealed::Evidence;
 
     fn request() -> proto::SealTerminalRequest {
@@ -363,7 +364,7 @@ mod seal_terminal_tests {
             ..request()
         };
         let decoded = DecodedSealTerminal::try_from(&asked).unwrap();
-        let evidence = decoded.evidence;
+        let evidence = decoded.evidence();
         let db = |id| Db(uuid::Uuid::from_bytes([id; 16]));
         assert_eq!(evidence.database, db(1));
         assert_eq!(evidence.capture_digest, [7; 32]);
@@ -385,14 +386,14 @@ mod seal_terminal_tests {
             ..request()
         };
         let source = proto::Cut { database_id: vec![3; 16].into(), position: 2, time_micros: Some(20) };
-        assert!(seal_terminal(&ask(Some(source.clone()))).is_ok());
-        assert!(seal_terminal(&ask(None)).is_err());
+        assert!(DecodedSealTerminal::try_from(&ask(Some(source.clone()))).is_ok());
+        assert!(DecodedSealTerminal::try_from(&ask(None)).is_err());
         for invalid in [
             proto::Cut { position: 0, ..source.clone() },
             proto::Cut { time_micros: None, ..source.clone() },
             proto::Cut { database_id: vec![0; 16].into(), ..source },
         ] {
-            assert!(seal_terminal(&ask(Some(invalid))).is_err());
+            assert!(DecodedSealTerminal::try_from(&ask(Some(invalid))).is_err());
         }
     }
 
@@ -400,7 +401,8 @@ mod seal_terminal_tests {
     fn a_terminal_wire_message_requires_explicit_retention() {
         let legacy = proto::SealTerminalRequest { retain_for: None, ..request() };
         let decoded = proto::SealTerminalRequest::decode(legacy.encode_to_vec().as_slice()).unwrap();
-        assert_eq!(seal_terminal(&decoded).unwrap_err().code(), tonic::Code::InvalidArgument);
+        assert!(matches!(DecodedSealTerminal::try_from(&decoded),
+            Err(LifecycleDecodeError::Malformed(status)) if status.code() == tonic::Code::InvalidArgument));
     }
 
     #[test]
@@ -458,9 +460,11 @@ mod seal_terminal_tests {
         let other_batch = seal_evidence::seal_evidence(&segment, Some(&earlier), proto::SealKind::Exact);
         assert!(terminal_sealed(&proto::TerminalSealed { evidence: Some(Evidence::Exact(other_batch.clone())), ..sealed }, &asked).is_err());
 
-        let fork = |position| proto::ForkRequest {
+        let fork = |position, parent_seal| proto::ForkRequest {
             child_database_id: vec![3; 16].into(),
-            parent_cut: Some(proto::Cut { database_id: asked.database_id.clone(), position, time_micros: None }),
+            parent_cut: Some(proto::Cut { database_id: asked.database_id.clone(), position, time_micros: Some(10) }),
+            parent_seal: Some(parent_seal),
+            retry_key: vec![9; 16].into(),
             filter: vec![proto::ForkFilterEntry {
                 table: Some(proto::Table { schema: "app".into(), name: "rows".into() }),
                 selector: Some(proto::Selector { kind: Some(proto::selector::Kind::Family(vec![0xff].into())) }),
@@ -468,24 +472,22 @@ mod seal_terminal_tests {
             }],
             ..Default::default()
         };
-        let reply = |fork: &proto::ForkRequest, sealed| proto::Forked {
-            database_id: fork.child_database_id.clone(),
-            at: fork.parent_cut.clone(),
-            sealed: Some(sealed),
-            scope: Some(proto::ServingScope::placed(proto::ScopeRef { database_id: fork.child_database_id.clone(), writer_epoch: 1 }, "p", "c")),
-            birth: Some(seal_evidence::tests::birth_evidence(
+        let reply = |fork: &proto::ForkRequest| ForkedChild {
+            child: Db(uuid::Uuid::from_bytes([3; 16])),
+            scope: proto::ServingScope::placed(proto::ScopeRef { database_id: fork.child_database_id.clone(), writer_epoch: 1 }, "p", "c"),
+            birth: seal_evidence::tests::birth_evidence(
                 [3; 16], fork.parent_cut.as_ref().unwrap().database_id.as_ref().try_into().unwrap(),
-                fork.parent_cut.as_ref().unwrap().position, None,
+                fork.parent_cut.as_ref().unwrap().position, Some(10),
                 Some(rtdb_history::fork_filter::ForkFilter::family(rtdb_value::id::TableRef::new("app", "rows"), &[0xff]).unwrap()),
-            )),
+            ),
         };
-        let requested = fork(3);
-        let receipt = reply(&requested, exact.clone());
-        assert!(forked(&receipt, &requested).is_ok());
-        assert!(forked(&receipt, &proto::ForkRequest { filter: Vec::new(), ..requested.clone() }).is_err());
-        assert!(forked(&reply(&requested, other_batch), &requested).is_err(), "the seal is of the batch holding the fork's cut");
-        let requested = fork(5);
-        assert!(forked(&reply(&requested, exact), &requested).is_ok(), "a cut at the batch's end is held by it");
+        let requested = fork(3, exact.clone());
+        let receipt = reply(&requested);
+        let decoded = DecodedFork::try_from(&requested).unwrap();
+        assert!(forked(&receipt, decoded.child, decoded.parent, decoded.cut, true).is_ok());
+        assert!(forked(&receipt, decoded.child, decoded.parent, decoded.cut, false).is_err());
+        assert!(DecodedFork::try_from(&fork(3, other_batch)).is_err(), "the seal is of the batch holding the fork's cut");
+        assert!(DecodedFork::try_from(&fork(5, exact)).is_ok(), "a cut at the batch's end is held by it");
     }
 
     #[test]
@@ -691,6 +693,7 @@ mod suspension_tests {
 
     #[test]
     fn fork_request_validation_enforces_typed_disjoint_entries_and_the_entry_cap() {
+        use crate::cell::decode::DecodedFork;
         let writer = Signer::generate();
         let parent_seal = exact(&writer, 0, 4);
         let base = |filter| proto::ForkRequest {
@@ -717,8 +720,8 @@ mod suspension_tests {
         });
         let entry = |selector, ids| proto::ForkFilterEntry { table: table(), selector, ids };
 
-        assert!(fork(&base(Vec::new())).is_ok(), "an empty filter selects the whole database");
-        assert!(fork(&base(vec![
+        assert!(DecodedFork::try_from(&base(Vec::new())).is_ok(), "an empty filter selects the whole database");
+        assert!(DecodedFork::try_from(&base(vec![
             entry(family(b"acct"), None),
             entry(places(&[b"home"]), ids(b"a", Some(b"b"))),
             entry(places(&[b"home"]), ids(b"c", None)),
@@ -727,10 +730,10 @@ mod suspension_tests {
         let max_entries: Vec<_> = (0..rtdb_history::fork_filter::MAX_FORK_FILTER_ENTRIES)
             .map(|i| entry(family(&[b'f', i as u8 + 1]), None))
             .collect();
-        assert!(fork(&base(max_entries.clone())).is_ok());
+        assert!(DecodedFork::try_from(&base(max_entries.clone())).is_ok());
         let mut too_many = max_entries;
         too_many.push(entry(family(b"last"), None));
-        assert_eq!(fork(&base(too_many)).unwrap_err().code(), tonic::Code::InvalidArgument);
+        assert_eq!(DecodedFork::try_from(&base(too_many)).unwrap_err().code(), tonic::Code::InvalidArgument);
 
         for invalid in [
             vec![entry(family(b"a"), None), entry(places(&[b"a\0x"]), None)],
@@ -744,7 +747,7 @@ mod suspension_tests {
             vec![entry(None, None)],
             vec![proto::ForkFilterEntry { table: None, ..entry(family(b"a"), None) }],
         ] {
-            assert_eq!(fork(&base(invalid)).unwrap_err().code(), tonic::Code::InvalidArgument);
+            assert_eq!(DecodedFork::try_from(&base(invalid)).unwrap_err().code(), tonic::Code::InvalidArgument);
         }
     }
 }

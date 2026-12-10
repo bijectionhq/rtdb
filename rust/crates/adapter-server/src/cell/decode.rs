@@ -692,6 +692,13 @@ pub(crate) struct DecodedSealTerminal {
     pub(super) retry_key: Bytes,
 }
 
+#[cfg(test)]
+impl DecodedSealTerminal {
+    pub(crate) fn evidence(&self) -> &TerminalSealEvidenceRecord {
+        &self.evidence
+    }
+}
+
 impl TryFrom<&proto::SealTerminalRequest> for DecodedSealTerminal {
     type Error = LifecycleDecodeError;
 

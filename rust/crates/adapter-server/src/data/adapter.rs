@@ -1926,7 +1926,7 @@ mod tests {
             let define = lower_data_submit(&binding, &request, request.encoded_len()).unwrap();
             let declaration = writer.adapter_submit(epoch, [7; 32], define, typed::SubmitSeal::ReceiptOnly, None,
                 rtdb_value::labels::DecisionVisibility::unrestricted(), &cancellation).await.unwrap().0;
-            assert_eq!(declaration.outcome, rtdb_tx::transaction_api::settlement::Outcome::Then);
+            assert!(matches!(declaration.adapter, Some(typed::Evidence::Applied { branch: typed::Branch::Primary, .. })));
             let put = submit(23, typed::Mutation::Put {
                 table: table.clone(),
                 row: typed::PutRow {

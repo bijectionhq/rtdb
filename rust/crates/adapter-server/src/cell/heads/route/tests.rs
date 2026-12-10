@@ -355,7 +355,7 @@ async fn the_fork_filter_exchange_opens_a_signed_birth_then_refuses_after_erasur
                 columns: vec![rtdb_typed::model::ColumnDef {
                     name: "v".to_owned(), ty: rtdb_typed::model::ColumnType::Utf8, nullable: true, backfill: None,
                 }],
-                indexes: Vec::new(), valid_time: false, expires: false,
+                indexes: Vec::new(), valid_time: false, expires: false, place_by: None,
             }),
             rtdb_typed::submit::Mutation::Put {
                 table,
@@ -687,7 +687,7 @@ async fn a_crash_after_recording_the_restore_releases_only_the_saved_successor_o
                 columns: vec![rtdb_typed::model::ColumnDef {
                     name: "v".to_owned(), ty: rtdb_typed::model::ColumnType::Utf8, nullable: true, backfill: None,
                 }],
-                indexes: Vec::new(), valid_time: false, expires: false,
+                indexes: Vec::new(), valid_time: false, expires: false, place_by: None,
             }),
             rtdb_typed::submit::Mutation::Put {
                 table,
@@ -2908,6 +2908,7 @@ impl rtdb_cell::pool_feed::KeeperAdvanceSource for ScriptedRanges {
         self.replays.lock().unwrap().push(cursor.clone());
         Ok(match self.replayed.lock().unwrap().clone() {
             Some(entries) => ReplayOutcome::Page(RangePage {
+                complete_through_us: None,
                 entries,
                 end: RangePageEnd::More { next_cursor: Self::at(&self.expiring, self.floor) },
             }),

@@ -1089,7 +1089,8 @@ async fn adapter_submit_reply_carries_the_refusal_site_with_its_original_reason(
             adapter: Some(Evidence::Unrecorded(Refusal::CounterBound { mutation: 0 }.at(site))),
         };
         let request = submit(52);
-        let submitted = session.submit(request, 128, |_, _, _|
+        let decoded = crate::protocol::native::DecodedSubmit::decode(&request, 128).unwrap();
+        let submitted = session.submit(decoded, |_, _|
             std::future::ready(crate::protocol::native::receipt_submit(BOUND, &receipt))).await.unwrap();
         assert_eq!(submitted.reply.refusal_site, Some(wire as i32));
         assert_eq!(refusal_of(match submitted.reply.outcome {
