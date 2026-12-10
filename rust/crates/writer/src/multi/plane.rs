@@ -46,6 +46,29 @@ pub enum CursorPinOrder {
     Acknowledge { enrollment: Version, after: Version },
 }
 
+/// What the shard runtime vouches for before the writer orders a change-feed cursor pin at `after` (SHARD-v2 R62): the cut across every
+/// owner, resolved where the writer's own head cannot answer, and the hold that keeps every owner's retention at that cut until the
+/// ordered pin is installed on all of them. The writer drops it after [`Plane::cursor_pin`], never before.
+pub struct CursorCover {
+    /// The system time of the version line at `after`, from home's ledger or the owners' durable streams. `None` where the writer's own
+    /// head answers it (a database of one shard).
+    pub time: Option<Timestamp>,
+    /// The newest version the retained certified cut covers: a position above it is no version every owner can vouch for. `None` where
+    /// the writer's own head bounds it (a database of one shard).
+    pub certified: Option<Version>,
+    _held: Option<Box<dyn Any + Send>>,
+}
+
+impl CursorCover {
+    /// The cover of a database of one shard: the writer's own head and batch table answer, and nothing else is held (N = 1).
+    pub fn local() -> Self { Self { time: None, certified: None, _held: None } }
+
+    /// A cover of every owner at `after`: `held` keeps their retention and is released when the cover drops.
+    pub fn across_owners(time: Timestamp, certified: Version, held: impl Any + Send) -> Self {
+        Self { time: Some(time), certified: Some(certified), _held: Some(Box::new(held)) }
+    }
+}
+
 /// What a writer's pipeline asks of the shard runtime. The runtime's state lives in the writer core
 /// ([`WriterCore::plane_state`]) from [`Plane::start`] until a park; every method but [`Plane::start`], [`Plane::call`],
 /// [`Plane::shard_heads_through`] and [`Plane::follower_shard_heads`] is called only while it runs.
@@ -127,6 +150,16 @@ pub trait Plane: Send + Sync + 'static {
     /// supersedes the earlier one without extending it.
     async fn cursor_pin(&self, core: &WriterCore, name: &str, order: CursorPinOrder) -> Result<()>;
 
+    /// Secures every owner a cursor pin at `after` touches **before** the writer orders it (SHARD-v2 R62): resolves `after` against the
+    /// retained certified cut, which a version only a remote owner holds needs (the writer's own head knows no more than its stream),
+    /// takes its time from home's ledger or, where that was lost, the owners' durable streams, and holds the cut's retention on every
+    /// owner, historical givers included, through home's read leases, refusing [`CUT_RETIRED`](crate::errors::CUT_RETIRED) where any
+    /// owner already retired it. The call runs on the writer's task between two of its requests, so it is serialized with the floor
+    /// raises, the placement publications and the collection that run there. The returned cover is held until the ordered pin is
+    /// installed ([`Plane::cursor_pin`]), so no owner can trim the cut in between; moving a pin up secures the later cut's owners
+    /// before the earlier cut's hold is released. At one shard it is [`CursorCover::local`].
+    async fn cursor_cover(&self, core: &WriterCore, after: Version) -> Result<CursorCover>;
+
     /// A request of the runtime's handle, run between two of the writer's own requests.
     async fn call(&self, core: &mut WriterCore, request: PlaneRequest) -> Result<PlaneAnswer>;
 }
@@ -169,6 +202,7 @@ impl Plane for NoPlane {
     async fn tx_status_at(&self, _: &mut WriterCore, _: &[u8], _: rtdb_value::id::Place) -> Result<Option<Receipt>> { Ok(None) }
     async fn shard_heads_through(&self, _: &WriterCore, _: &HeadState, _: Lsn, _: Version) -> Result<Vec<HeadState>> { Ok(Vec::new()) }
     async fn cursor_pin(&self, _: &WriterCore, _: &str, _: CursorPinOrder) -> Result<()> { Ok(()) }
+    async fn cursor_cover(&self, _: &WriterCore, _: Version) -> Result<CursorCover> { Ok(CursorCover::local()) }
     async fn call(&self, _: &mut WriterCore, _: PlaneRequest) -> Result<PlaneAnswer> { Err(unsupported()) }
 }
 

@@ -83,6 +83,37 @@
       "require": {
         "a home that starts or takes over holds the cursor pins its head already records": "let cursors = cursor_holds::CursorHolds::resumed\\(meta\\.pins\\(\\)\\);"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/backup.rs"
+      ],
+      "require": {
+        "every owner is covered before the pin is ordered (SHARD-v2 R62)": "let cover = self\\.database\\.plane\\(\\)\\.cursor_cover\\(self\\.database, after\\)\\.await\\?;\\s*let grant = self\\.order_cursor_pin\\(&name, command, &cover\\)\\.await\\?;",
+        "the cover is held until the ordered pin is installed on every owner": "\\.cursor_pin\\(self\\.database, &name, ordered\\)\\.await\\?;\\s*drop\\(cover\\);",
+        "a version only a remote owner holds is bounded by the retained certified cut, not by this head": "let newest = cover\\.certified\\.map_or\\(head\\.cut\\(\\)\\.basis\\.position\\(\\), \\|certified\\| certified\\.0\\);\\s*if after\\.0 < floor\\.position \\|\\| after\\.0 > newest \\{",
+        "its time is the version line's time across the owners where the runtime resolved one": "match cover\\.time \\{\\s*Some\\(time\\) => Some\\(time\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/cursor_cover.rs"
+      ],
+      "require": {
+        "a position no certified cut covers is refused, home certifying a newer cut only for a position above the newest durable Mark": "let mut certified = home\\.marked_through\\(\\);\\s*if after > certified \\{\\s*certified = self\\.certify\\(\\)\\.await\\?;\\s*\\}\\s*if after > certified \\{\\s*return Err\\(basis_retired\\(\\)\\);",
+        "every owner the placement names, home included, is pinned at the cut through home's read leases": "let cut = self\\.pin_cut\\(&self\\.every_shard\\(\\), after\\)\\.await\\?;",
+        "an owner whose own folded floor retired the cut refuses the enrollment": "reader\\.require_not_retired\\(after\\)\\?;",
+        "the cut's time is the line's time from home's ledger or the owners' durable streams": "let time = cut\\.time\\(source\\)\\.await\\?;",
+        "a lease that lapsed during the cover refuses it": "cut\\.require_held\\(\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/plane.rs"
+      ],
+      "require": {
+        "the plane covers a cursor pin's owners through the sharded runtime, and a database of one shard holds nothing more": "let Some\\(sharded\\) = core\\.sharded\\(\\) else \\{ return Ok\\(CursorCover::local\\(\\)\\) \\};\\s*let source = SectionSource::new\\(Arc::clone\\(&core\\.buffers\\), Arc::clone\\(&core\\.options\\.memory\\)\\);\\s*sharded\\.cover_cursor\\(&source, after\\)\\.await"
+      }
     }
   ]
 }

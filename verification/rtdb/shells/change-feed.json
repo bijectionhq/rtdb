@@ -55,7 +55,7 @@
         "rust/crates/writer/src/multi/backup.rs"
       ],
       "require": {
-        "the single-owner writer admits cursor pins at a retained cut against fresh keeper time": "(?s)async fn order_cursor_pin.*?let witnessed = self\\.database\\.keeper_time\\(\\)\\.await\\?;.*?if after\\.0 < floor\\.position \\|\\| after\\.0 > head\\.cut\\(\\)\\.basis\\.position\\(\\).*?if window\\.warn_at <= witnessed\\.upper\\(\\)"
+        "the single-owner writer admits cursor pins at a retained cut against fresh keeper time": "(?s)async fn order_cursor_pin.*?let witnessed = self\\.database\\.keeper_time\\(\\)\\.await\\?;.*?if after\\.0 < floor\\.position \\|\\| after\\.0 > newest.*?if window\\.warn_at <= witnessed\\.upper\\(\\)"
       }
     },
     {

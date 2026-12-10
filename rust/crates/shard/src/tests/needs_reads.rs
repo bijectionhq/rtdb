@@ -125,3 +125,44 @@ async fn a_cursor_hold_clamps_every_shard_s_floor_and_ends_when_released() {
     assert_eq!(database.home.cursor_floor(), None);
     assert_eq!(database.home.advance_cursor("feed", Version(3), Version(10)).unwrap_err().code.name, rtdb_writer::errors::CUT_RETIRED.name);
 }
+
+// ---- SHARD-v2 R62 (needs-placeset-cursor): a cursor pin is validated and covered across every owner before it is ordered ----
+
+/// R62 remote-only cut validation and owner coverage (unrun; fixtures are guesses): a version only shard 1's stream holds is resolved
+/// against the retained certified cut, its time is read from the owners' durable streams once home's ledger is lost, every owner is
+/// held at the cut while the cover lives, and a position above every certified cut is refused.
+#[tokio::test]
+async fn a_cursor_cover_resolves_a_remote_only_version_across_the_owners_and_holds_each_until_it_drops() {
+    let database = Database::new();
+    two_placed_shards(&database).await;
+    let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await;
+    let mut a = database.writer(ShardId(1), 1).await;
+    let mut b = database.writer(ShardId(2), 1).await;
+    let on_a = Version(version(&a.transact(&[delete(b"ten", ONE)]).await[0]));
+    a.catch_up().await.unwrap();
+    b.catch_up().await.unwrap();
+    home.catch_up().await.unwrap();
+    let reads = reads_of(&database, [home.reader(), a.reader(), b.reader()]);
+    let source = crate::SectionSource::new(
+        Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::clone(&database.store), 1 << 20, rtdb_effects::system::monotonic())),
+        rtdb_budget::memory::MemoryBudget::new(1 << 24));
+    let ledger = database.home.cut_time(on_a);
+
+    // Home's in-memory time ledger is lost: the time of the cut is the greatest the owners' durable streams record at it.
+    database.home.forget_times();
+    let cover = reads.cover_cursor(&database.home, &source, on_a).await.unwrap();
+    assert!(cover.certified.is_some_and(|certified| certified >= on_a), "the version is resolved against the retained certified cut");
+    if let Some(ledger) = ledger {
+        assert_eq!(cover.time, Some(ledger), "the durable owner streams give the time home's ledger gave");
+    }
+    for shard in [ShardId::HOME, ShardId(1), ShardId(2)] {
+        assert!(reads.readers.get(&shard).unwrap().pinned(), "shard {} is held at the cut while the cover lives", shard.0);
+    }
+    drop(cover);
+    for shard in [ShardId::HOME, ShardId(1), ShardId(2)] {
+        assert!(!reads.readers.get(&shard).unwrap().pinned(), "the cover releases every owner when it drops");
+    }
+
+    let beyond = reads.cover_cursor(&database.home, &source, Version(on_a.0 + 1_000_000)).await.unwrap_err();
+    assert_eq!(beyond.code.name, rtdb_fold_persisted::persisted::history::basis_retired().code.name, "no certified cut covers a position above it");
+}

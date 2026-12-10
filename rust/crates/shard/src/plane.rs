@@ -23,13 +23,13 @@ use uuid::Uuid;
 
 use rtdb_writer::{
     DatabaseOpener, Parked, WriterCore, WriterHandle,
-    plane::{CursorPinOrder, Plane, PlaneAnswer, PlaneRequest},
+    plane::{CursorCover, CursorPinOrder, Plane, PlaneAnswer, PlaneRequest},
     reclaim::{ShardEvidence, WriterReclaim},
     writer::{Origin, Reply, SealJob},
 };
 use super::{
     DeadlineSink, Handoff, LogShardDatabases, MarkVector, Marks, SeatCandidates, SeatIntents, SeatedFactory,
-    ShardReads, ShardRequest, ShardServing, Sharded,
+    SectionSource, ShardReads, ShardRequest, ShardServing, Sharded,
     ShardReply,
     own_db::OwnDbCore, runtime::RuntimeCore, seated::SeatedCore, sharded::ShardedCore, stream_merge::MergeCore,
 };
@@ -202,6 +202,12 @@ impl Plane for ShardPlane {
             CursorPinOrder::Enroll { enrollment, after, window } => home.hold_cursor(name, enrollment, after, window),
             CursorPinOrder::Acknowledge { enrollment, after } => home.advance_cursor(name, enrollment, after).map(drop),
         }
+    }
+
+    async fn cursor_cover(&self, core: &WriterCore, after: Version) -> Result<CursorCover> {
+        let Some(sharded) = core.sharded() else { return Ok(CursorCover::local()) };
+        let source = SectionSource::new(Arc::clone(&core.buffers), Arc::clone(&core.options.memory));
+        sharded.cover_cursor(&source, after).await
     }
 
     async fn call(&self, core: &mut WriterCore, request: PlaneRequest) -> Result<PlaneAnswer> {

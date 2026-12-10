@@ -6337,6 +6337,45 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_a_cursor_pin_is_validated_and_covered_across_every_owner_before_it_is_ordered(self):
+        shell = "cursor-hold"
+        for law, original, mutants in (
+            ("every owner is covered before the pin is ordered (SHARD-v2 R62)",
+             "let cover = self.database.plane().cursor_cover(self.database, after).await?;\n        let grant = self.order_cursor_pin(&name, command, &cover).await?;",
+             ("let cover = CursorCover::local();\n        let grant = self.order_cursor_pin(&name, command, &cover).await?;",
+              "let grant = self.order_cursor_pin(&name, command, &CursorCover::local()).await?;\n        let cover = self.database.plane().cursor_cover(self.database, after).await?;")),
+            ("the cover is held until the ordered pin is installed on every owner",
+             ".cursor_pin(self.database, &name, ordered).await?;\n        drop(cover);",
+             (".cursor_pin(self.database, &name, ordered).await?;",
+              "drop(cover);\n        self.database.plane().cursor_pin(self.database, &name, ordered).await?;")),
+            ("a version only a remote owner holds is bounded by the retained certified cut, not by this head",
+             "let newest = cover.certified.map_or(head.cut().basis.position(), |certified| certified.0);\n        if after.0 < floor.position || after.0 > newest {",
+             ("let newest = head.cut().basis.position();\n        if after.0 < floor.position || after.0 > newest {",
+              "let newest = cover.certified.map_or(head.cut().basis.position(), |certified| certified.0);\n        if after.0 < floor.position {")),
+            ("its time is the version line's time across the owners where the runtime resolved one",
+             "match cover.time {\n                Some(time) => Some(time),",
+             ("match None::<Timestamp> {\n                Some(time) => Some(time),",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+        for law, original, mutants in (
+            ("a position no certified cut covers is refused, home certifying a newer cut only for a position above the newest durable Mark",
+             "let mut certified = home.marked_through();\n        if after > certified {\n            certified = self.certify().await?;\n        }\n        if after > certified {\n            return Err(basis_retired());",
+             ("let mut certified = home.marked_through();\n        if after > certified {\n            certified = self.certify().await?;\n        }\n        if after > certified {\n            certified = after;",
+              "let mut certified = home.marked_through();\n        if after > certified {\n            certified = after;\n        }\n        if after > certified {\n            return Err(basis_retired());")),
+            ("every owner the placement names, home included, is pinned at the cut through home's read leases",
+             "let cut = self.pin_cut(&self.every_shard(), after).await?;",
+             ("let cut = self.pin_cut(&BTreeSet::from([ShardId::HOME]), after).await?;",)),
+            ("an owner whose own folded floor retired the cut refuses the enrollment",
+             "reader.require_not_retired(after)?;", ("let _ = reader;",)),
+            ("the cut's time is the line's time from home's ledger or the owners' durable streams",
+             "let time = cut.time(source).await?;", ("let time = rtdb_value::timestamp::Timestamp::MIN;",)),
+            ("a lease that lapsed during the cover refuses it", "cut.require_held()?;", ("",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+        self.check_rejected_replacements(
+            shell, "the plane covers a cursor pin's owners through the sharded runtime, and a database of one shard holds nothing more",
+            "sharded.cover_cursor(&source, after).await", ("Ok(CursorCover::local())",))
+
     def test_a_certified_cut_crosses_the_wire_from_home_s_tenure(self):
         shell = "certified-cut"
         for law, original, mutants in (
@@ -12104,7 +12143,7 @@ class ShellTests(unittest.TestCase):
     def test_writer_cursor_pin_uses_the_retained_cut_on_every_database(self):
         law = "the single-owner writer admits cursor pins at a retained cut against fresh keeper time"
         for original, replacement in (
-            ("after.0 < floor.position || after.0 > head.cut().basis.position()", "after.0 > head.cut().basis.position()"),
+            ("after.0 < floor.position || after.0 > newest", "after.0 > newest"),
             ("if window.warn_at <= witnessed.upper()", "if window.warn_at <= witnessed.lower()"),
         ):
             self.check_rejected_replacements("change-feed", law, original, (replacement,))

@@ -16,7 +16,7 @@ use rtdb_value::{
 
 use rtdb_fold_persisted::persisted::history::basis_retired;
 
-use super::{fork::{ForkHistory, Forks}, plane::CursorPinOrder};
+use super::{fork::{ForkHistory, Forks}, plane::{CursorCover, CursorPinOrder}};
 
 impl Forks<'_> {
     /// Admits or advances a cursor pin on the writer's ordered cut line, and has the shard runtime hold it on every owner
@@ -24,17 +24,22 @@ impl Forks<'_> {
     /// A consumer whose pin is near its lapse enrolls again at its current cursor ([`CursorPinCommand::Enroll`]): the new enrollment
     /// supersedes the old one, which it never extends (R62).
     pub async fn update_cursor_pin(&mut self, name: String, command: CursorPinCommand) -> Result<CursorPinGrant> {
-        let grant = self.order_cursor_pin(&name, command).await?;
+        // Every owner the cut touches is secured first and stays held until the ordered pin is installed on all of them (R62), so a
+        // trim, a floor raise or a handoff between the record and its hold cannot take the history it names.
+        let (CursorPinCommand::Enroll { after } | CursorPinCommand::Acknowledge { after, .. }) = command;
+        let cover = self.database.plane().cursor_cover(self.database, after).await?;
+        let grant = self.order_cursor_pin(&name, command, &cover).await?;
         let ordered = match command {
             CursorPinCommand::Enroll { after } => CursorPinOrder::Enroll { enrollment: grant.enrollment, after, window: grant.window },
             CursorPinCommand::Acknowledge { enrollment, after } => CursorPinOrder::Acknowledge { enrollment, after },
         };
         self.database.plane().cursor_pin(self.database, &name, ordered).await?;
+        drop(cover);
         Ok(grant)
     }
 
     /// The writer's ordered record of a cursor pin, the part of [`Forks::update_cursor_pin`] every database shares.
-    async fn order_cursor_pin(&mut self, name: &str, command: CursorPinCommand) -> Result<CursorPinGrant> {
+    async fn order_cursor_pin(&mut self, name: &str, command: CursorPinCommand, cover: &CursorCover) -> Result<CursorPinGrant> {
         let name = name.to_owned();
         self.database.refresh().await?;
         self.database.require_admitted(rtdb_tx::request::RequestKind::Write)?;
@@ -72,11 +77,17 @@ impl Forks<'_> {
         let head = self.database.head();
         let log = &self.database.db_log.seat().ok_or_else(no_writer)?.log;
         let floor = RestorableFloor::from_head(&log.head().await.map_err(log_error)?).map_err(log_error)?;
-        if after.0 < floor.position || after.0 > head.cut().basis.position() {
+        // A version only a remote owner holds is bounded by the retained certified cut the runtime vouched for, never by this head's own
+        // position; its time is the version line's time there, resolved across the owners (R62).
+        let newest = cover.certified.map_or(head.cut().basis.position(), |certified| certified.0);
+        if after.0 < floor.position || after.0 > newest {
             return Err(basis_retired());
         }
         let time = if after.0 == 0 { None } else {
-            Some(self.database.fork_history().basis_time(Basis::new(self.database.database_id(), after.0)).await?)
+            match cover.time {
+                Some(time) => Some(time),
+                None => Some(self.database.fork_history().basis_time(Basis::new(self.database.database_id(), after.0)).await?),
+            }
         };
         if time.unwrap_or(Timestamp::MIN) < self.database.fork_history().restorable_range().await?.from {
             return Err(basis_retired());

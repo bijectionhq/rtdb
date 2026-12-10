@@ -30,6 +30,7 @@
 mod catalog_flush;
 mod certified;
 mod change_scan;
+mod cursor_cover;
 mod collection_evidence;
 mod claims;
 mod exact;

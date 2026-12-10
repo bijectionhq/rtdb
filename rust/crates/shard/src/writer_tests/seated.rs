@@ -1576,6 +1576,63 @@ async fn a_retained_cut_across_places_on_two_shards_holds_through_a_flush_and_a_
     assert!(!reads.readers.get(&ShardId(1)).unwrap().pinned(), "the pins release when the cut drops");
 }
 
+/// SHARD-v2 R62 (unrun; the fixtures are guesses): a cursor pin enrolled at a version only shard 1 holds is validated by the runtime across
+/// every owner, which holds the cut until home holds the ordered pin; the cover leaves nothing pinned once the hold stands.
+#[tokio::test]
+async fn a_cursor_pin_at_a_version_only_a_remote_owner_holds_is_covered_on_every_owner_and_released_once_held() {
+    use rtdb_format::log_record::shard::ShardId;
+    use rtdb_history::history_pin::CursorPinCommand::Enroll;
+    use rtdb_value::{coord::Version, id::Place};
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.start_shards_with(std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    writer.split_shard(ShardId::HOME, ShardId(1), shard_one_places(), None).await.unwrap();
+    let low = writer.shard_transact(&placed_put(1, 1, "low", Place::At([0x50, 0, 0, 0]))).await.unwrap();
+    writer.shard_transact(&placed_put(2, 2, "mid", Place::Home)).await.unwrap();
+    writer.shard_flush().await.unwrap();
+    let remote_only = Version(low.basis.position());
+
+    let grant = writer.forks().update_cursor_pin("feed".into(), Enroll { after: remote_only }).await
+        .expect("the runtime vouches for a version only shard 1's stream holds");
+    let sharded = writer.sharded().unwrap();
+    assert_eq!(sharded.home().cursor_floor(), Some(remote_only), "home holds the enrolled cut on every owner");
+    assert!(grant.window.expires > grant.window.warn_at);
+    let reads = sharded.reads();
+    for shard in [ShardId::HOME, ShardId(1)] {
+        assert!(!reads.readers.get(&shard).unwrap().pinned(), "the cover that secured shard {} is released once home holds the pin", shard.0);
+    }
+    let beyond = writer.forks().update_cursor_pin("beyond".into(), Enroll { after: Version(remote_only.0 + 1_000_000) }).await;
+    assert!(beyond.is_err(), "a position above every certified cut is refused before anything is ordered");
+    assert_eq!(writer.sharded().unwrap().home().cursor_floor(), Some(remote_only), "a refused enrollment held nothing");
+}
+
+/// SHARD-v2 R62 (unrun): an enrollment at a cut an owner already retired is refused cut-retired, before the writer orders anything.
+#[tokio::test]
+async fn a_cursor_pin_below_a_raised_floor_is_refused_before_it_is_ordered() {
+    use rtdb_format::log_record::shard::ShardId;
+    use rtdb_history::history_pin::CursorPinCommand::Enroll;
+    use rtdb_value::{coord::Version, id::Place};
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.start_shards_with(std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    writer.split_shard(ShardId::HOME, ShardId(1), shard_one_places(), None).await.unwrap();
+    let low = writer.shard_transact(&placed_put(1, 1, "low", Place::At([0x50, 0, 0, 0]))).await.unwrap();
+    writer.shard_transact(&placed_put(2, 2, "mid", Place::Home)).await.unwrap();
+    let high = writer.shard_transact(&placed_put(3, 3, "high", Place::Home)).await.unwrap();
+    writer.shard_flush().await.unwrap();
+    writer.raise_floor(high.basis.position()).await.unwrap();
+
+    let refused = writer.forks().update_cursor_pin("late".into(), Enroll { after: Version(low.basis.position()) }).await.unwrap_err();
+    assert_eq!(refused.code.name, crate::errors::CUT_RETIRED.name, "an owner that retired the cut cannot be covered");
+    assert_eq!(writer.sharded().unwrap().home().cursor_floor(), None, "nothing was ordered or held");
+}
+
 /// SHARD-v2 R1 at every read path of a shard: after a raise folded on the idle shard 1, a read below the floor is refused
 /// CutRetired through the shard's reader, the reads of every shard, and a pinned cut, and a read at the floor or above it
 /// is answered, a fresh read included.
