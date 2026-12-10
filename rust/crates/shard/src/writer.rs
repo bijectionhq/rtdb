@@ -381,7 +381,30 @@ impl ShardWriter {
         replies
     }
 
+    /// Runs `requests` as one batch ([`Self::transact_batch_once`]), then re-plans each whose spend of an escrowed bound moved a row
+    /// another shard holds ([`Self::replan_bound_spends`], SHARD-v2 R59).
     async fn transact_batch(&mut self, requests: &[Ready<'_>]) -> Vec<Result<Receipt>> {
+        let mut replies = self.transact_batch_once(requests).await;
+        self.replan_bound_spends(requests, &mut replies).await;
+        replies
+    }
+
+    /// Runs again, as a cross-shard transaction with `Home`, each of `requests` whose single-shard decision moved an escrowed bound's
+    /// row another shard holds ([`rtdb_tx::errors::BOUND_ELSEWHERE`], SHARD-v2 R59): a borrow or a refill from the parent at `Home` is an
+    /// `Xact` between the block's owner and the parent's, and a reclaim's misses name every other owner. Nothing of the first attempt
+    /// was staged. A writer with no peers answers the refusal as it is.
+    pub(super) async fn replan_bound_spends(&mut self, requests: &[Ready<'_>], replies: &mut [Result<Receipt>]) {
+        if self.peers.is_none() {
+            return;
+        }
+        for (ready, reply) in requests.iter().zip(replies.iter_mut()) {
+            if matches!(reply, Err(error) if error.code == rtdb_tx::errors::BOUND_ELSEWHERE) {
+                *reply = self.transact_cross(ready, BTreeSet::from([self.shard, ShardId::HOME])).await;
+            }
+        }
+    }
+
+    async fn transact_batch_once(&mut self, requests: &[Ready<'_>]) -> Vec<Result<Receipt>> {
         if let Err(error) = self.hold_family().await {
             return requests.iter().map(|_| Err(error.clone())).collect();
         }
@@ -702,7 +725,7 @@ impl ShardWriter {
                 continue;
             }
             let memory = Arc::clone(self.pipeline.durable().memory());
-            let peers = cross::peer_context(self.peers.as_ref(), &self.port, self.shard, grant.version, grant.time.ok(), memory);
+            let peers = cross::peer_context(self.peers.as_ref(), &self.port, self.shard, grant.version, grant.time.ok(), memory, BTreeSet::from([self.shard]));
             // SHARD-v2 R43: a witnessed guard is judged once over every owner's part at the ordered predecessor before the branch.
             let judged = match cross::judge_witnessed(&mut self.pipeline, &buffers, peers.as_ref(), self.shard, request, self.typed_places).await {
                 Ok(judged) => judged,
@@ -720,7 +743,7 @@ impl ShardWriter {
                     let context = rtdb_tx::decide::DecisionContext::for_write(
                         grant.frame(),
                         window_now,
-                        rtdb_tx::decide::WriteContext::new(FEATURES, claims, None).with_visibility(ready.visibility).with_typed_places(self.typed_places),
+                        rtdb_tx::decide::WriteContext::new(FEATURES, claims, None).with_visibility(ready.visibility).with_typed_places(self.typed_places).with_single_shard(self.shard),
                     );
                     rtdb_writer::writer::into_tx_decision(pipeline.decide_kernel(&kernel, reads, context)?)
                 }).await;

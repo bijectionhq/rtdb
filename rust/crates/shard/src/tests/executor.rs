@@ -1090,7 +1090,7 @@ async fn a_cross_shard_decision_reading_below_the_floor_is_refused_and_one_at_it
     let buffers = Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::clone(&database.store), 1 << 20, rtdb_effects::system::monotonic()));
     let decision = |before: u64| PeerContext {
         own: ShardId(1), peers: &peers, port: &port, before: Version(before), time: Some(Timestamp(time.0 + 1)),
-        memory: MemoryBudget::new(1 << 20),
+        memory: MemoryBudget::new(1 << 20), local: std::collections::BTreeSet::from([ShardId(1)]),
     };
     let refused = decision(below).state_at(ShardId::HOME, &buffers).await.err().expect("a read of retired history is refused");
     assert_eq!(refused.code.name, rtdb_writer::errors::CUT_RETIRED.name);

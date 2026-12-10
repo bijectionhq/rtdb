@@ -603,6 +603,10 @@ pub trait Owns {
     /// Whether the aggregate delta the row at `cell` counts (a kept count) is this shard's partial: the shard that owns the row's
     /// cell, so an owner's delta is counted once, in its own partial (SHARD-v2 R57 §3.1).
     fn partial(&self, cell: RowCell) -> bool { self.cell(cell) }
+
+    /// Whether a row local to `shard`, which no placement routes, is kept: an escrowed bound's block (SHARD-v2 R59), which lies at the
+    /// shard its key names ([`crate::typed::bound_places`]).
+    fn shard_local(&self, shard: rtdb_format::log_record::shard::ShardId) -> bool;
 }
 
 /// The cells `shard` owns by `placement` at its version.
@@ -617,6 +621,8 @@ impl Owns for OwnedBy<'_> {
     fn copy(&self, place: Place) -> bool { self.placement.owner_shards(place).contains(&self.shard) }
 
     fn partial_place(&self, place: Place) -> bool { self.copy(place) }
+
+    fn shard_local(&self, shard: rtdb_format::log_record::shard::ShardId) -> bool { shard == self.shard }
 }
 
 /// An [`Owns`] over places alone, for a placement in which no place is split: a row is kept where its place is.
@@ -632,6 +638,9 @@ impl<F: Fn(Place) -> bool> Owns for ByPlace<F> {
     fn copy(&self, place: Place) -> bool { (self.0)(place) }
 
     fn partial_place(&self, place: Place) -> bool { (self.0)(place) }
+
+    /// A placement of whole places names no shard: the owner of `Home` holds the rows local to any, as one owner holds them all.
+    fn shard_local(&self, _: rtdb_format::log_record::shard::ShardId) -> bool { (self.0)(Place::Home) }
 }
 
 #[derive(Clone, Debug)]
@@ -715,6 +724,13 @@ impl ResolvedTransact {
         let mut effects = Vec::with_capacity(self.effects.len());
         for effect in &self.effects {
             let class = |table: &TableRef| class_of(&declared, head, table);
+            // An escrowed bound's block lies at the shard its key names, routed by no placement (SHARD-v2 R59).
+            if let Some(shard) = crate::typed::bound_places::block_shard(effect) {
+                if owns.shard_local(shard) {
+                    effects.push(effect.clone());
+                }
+                continue;
+            }
             let keep = match effect {
                 Effect::Place { .. } => true,
                 Effect::Put { table, cells, .. } => {

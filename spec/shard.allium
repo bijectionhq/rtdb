@@ -322,7 +322,10 @@ invariant AnEscrowLeaseNeverDecidesCorrectness {
 -- A refusal comes only after every other owner's headroom is folded back at one cut, so it holds exactly when the bounded quantity plus the spend exceeds max.
 -- Lowering max sets debt, which folds pay back first; a block lent under a higher max is not spendable until re-lent; spent above max is never refused retroactively.
 -- Lease time is the commit's history time, so a lease decision is a pure function of the rows and the commit, judged alike by every replay.
--- Implemented in rtdb-budget escrow::bound and the typed commit judge; the shell is escrow-bounds.
+-- The parent row lies at the owner of Home's cell; a block row lies at the shard its key names and no placement routes it, so each participant of an Xact keeps its own block and a spend within its block is its owner's single-shard write.
+-- A single shard's decision that would move a row another shard holds stages nothing and runs again as an Xact with Home, the parent's owner; a reclaim that reads an owner outside its Xact is a miss whose retry names every shard.
+-- A shard without peers never reads a parent it does not hold as absent.
+-- Implemented in rtdb-budget escrow::bound, the typed commit judge, rtdb-tx typed::bound_places and the shard writer; the shells are escrow-bounds and bound-judge.
 invariant ABoundHeldInRowsConservesAndRefusesExactly {
     for bound in BoundRowsAtCut:
         bound.spent_total + bound.headroom_total + bound.free = bound.max + bound.debt

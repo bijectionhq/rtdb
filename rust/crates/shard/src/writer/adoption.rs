@@ -44,6 +44,9 @@ impl Owns for OwnedOrMoved<'_> {
     fn partial_place(&self, _: Place) -> bool { false }
 
     fn partial(&self, _: RowCell) -> bool { false }
+
+    /// A receiver keeps its own blocks of escrowed bounds; the giver's block moves to it only by the handoff's fold (SHARD-v2 R59).
+    fn shard_local(&self, shard: ShardId) -> bool { self.owned.shard_local(shard) }
 }
 
 /// How many snapshots of the giver's slots a handoff takes before it is refused retryably ([`ShardWriter::carry_slots`]).

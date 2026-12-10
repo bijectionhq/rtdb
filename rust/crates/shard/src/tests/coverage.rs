@@ -36,12 +36,29 @@ fn coverage_of(set: &ReadSet, key: &ReadKey) -> rtdb_fold_persisted::index::Sect
 async fn a_coverage_read_of_a_placed_table_goes_to_every_owner_and_a_home_table_s_to_home() {
     let (_database, writers) = placed(2, plain, Arc::new(NoClaims)).await;
     let (placed_key, home_key) = (coverage(&orders(), 1), coverage(&home_table(), 2));
-    let split = split_keys(writers[0].head(), BTreeSet::from([placed_key.clone(), home_key.clone()]), ShardId::HOME);
+    let split = split_keys(writers[0].head(), BTreeSet::from([placed_key.clone(), home_key.clone()]), ShardId::HOME, &BTreeSet::from([ShardId::HOME]));
     assert_eq!(split[&ShardId::HOME], BTreeSet::from([placed_key.clone(), home_key.clone()]));
     assert_eq!(split[&ShardId(1)], BTreeSet::from([placed_key.clone()]), "the placed table's second owner is asked, and not for a home table");
     let owed = owners_owed(&split);
     assert_eq!(owed[&placed_key], 2, "both owners owe an answer");
     assert_eq!(owed[&home_key], 1, "home alone owes the home table's");
+}
+
+/// SHARD-v2 R59: an escrowed bound's block is read at the deciding shard alone in its own write and at every participant in a
+/// cross-shard transaction, each answering its own; the parent is read at home's owner, which a shard without peers never reads as
+/// absent.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_bound_block_is_read_where_its_owner_decides_and_its_parent_at_home() {
+    let (_database, writers) = placed(2, plain, Arc::new(NoClaims)).await;
+    let point = |def: rtdb_typed::model::TableDef| ReadKey::Point { table: def.table.table_ref(), iid: rtdb_value::id::Iid([7; 16]) };
+    let (block, parent) = (point(rtdb_typed::bound::bound_blocks_table()), point(rtdb_typed::bound::bounds_table()));
+    let head = writers[1].head();
+    let alone = split_keys(head, BTreeSet::from([block.clone(), parent.clone()]), ShardId(1), &BTreeSet::from([ShardId(1)]));
+    assert_eq!(alone[&ShardId(1)], BTreeSet::from([block.clone()]), "a spend reads its own block alone");
+    assert_eq!(alone[&ShardId::HOME], BTreeSet::from([parent.clone()]), "the parent lies at home's owner");
+    let across = split_keys(head, BTreeSet::from([block.clone()]), ShardId(1), &BTreeSet::from([ShardId(1), ShardId::HOME]));
+    assert!(across[&ShardId::HOME].contains(&block) && across[&ShardId(1)].contains(&block), "a reclaim reads every participant's block");
+    assert!(require_peers_for(head, &BTreeSet::from([parent]), ShardId(1)).is_err(), "a shard without peers does not read the parent");
 }
 
 /// Both owners cover the generation: the conjunction covers it, and holds both answers.

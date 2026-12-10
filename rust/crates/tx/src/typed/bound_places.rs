@@ -1,0 +1,82 @@
+//! Where an escrowed bound's rows lie (SHARD-v2 R59): the parent row (`sys.bounds`) at the owner of its unplaced key's cell, `Home`'s,
+//! and each block row (`sys.bound_blocks`) at the shard its key's place names, shard-local and routed by no placement.
+//!
+//! A decision that moves a row lying at a shard other than the one deciding it is an `Xact` with that shard: a borrow or a refill
+//! writes the parent, a reclaim writes every other owner's block. A spend within its owner's headroom writes only its own block,
+//! so it stays the owner's single-shard write. At N = 1 every row lies at `Home` and none of this reaches another shard.
+
+use std::collections::BTreeSet;
+
+use rtdb_fold_persisted::history::ShardPlacement;
+use rtdb_format::log_record::shard::ShardId;
+use rtdb_typed::bound::{block_owner_of_key, bound_blocks_table, bounds_table};
+use rtdb_value::{cell::Cell, id::EntityId};
+
+use crate::transact::Effect;
+
+/// The shard the block row `effect` writes lies at, `None` for any other effect.
+pub fn block_shard(effect: &Effect) -> Option<ShardId> {
+    let (table, id) = match effect {
+        Effect::Put { table, cells, .. } => (table, cells.get("_id")?.owned_entity_id().ok()?),
+        Effect::Delete { table, id, .. } | Effect::Erase { table, id } => (table, id.clone()),
+        _ => return None,
+    };
+    if *table != bound_blocks_table().table.table_ref() {
+        return None;
+    }
+    let EntityId::Binary(key) = id else { return None };
+    Some(ShardId(u32::try_from(block_owner_of_key(&key)?).ok()?))
+}
+
+/// Whether `effect` writes a bound's parent row.
+pub fn writes_parent(effect: &Effect) -> bool {
+    matches!(effect, Effect::Put { table, .. } | Effect::Delete { table, .. } if *table == bounds_table().table.table_ref())
+}
+
+/// The shards other than `own` that the bound rows of `effects` lie at by `placement`: the parent's owner for a borrow, a refill
+/// or a reclaim, and each other owner whose block a reclaim folded. Empty for a spend within its owner's own block.
+pub fn bound_shards(effects: &[Effect], placement: &ShardPlacement, own: ShardId) -> BTreeSet<ShardId> {
+    let mut shards: BTreeSet<ShardId> = effects.iter().filter_map(block_shard).collect();
+    if effects.iter().any(writes_parent) {
+        shards.insert(placement.owner(Cell::Home).shard);
+    }
+    shards.remove(&own);
+    shards
+}
+
+#[cfg(test)]
+mod tests {
+    use rtdb_typed::{bound::BoundKey, model::TableName};
+    use rtdb_value::{ordered::StructFields, time::Interval, value::Value};
+
+    use super::*;
+    use crate::transact::{ByPlace, Owns, OwnedBy};
+
+    fn key() -> BoundKey { BoundKey { table: TableName::new("app", "seats").unwrap(), index: "charges".into(), scope: b"[]".to_vec() } }
+
+    fn put(table: &rtdb_typed::model::TableDef, key: Vec<u8>) -> Effect {
+        Effect::Put { table: table.table.table_ref(), valid: Interval::ALL, cells: StructFields::from([("_id".to_owned(), Value::Binary(key))]) }
+    }
+
+    #[test]
+    fn a_block_lies_at_the_shard_its_key_names_and_the_parent_at_homes_owner() {
+        let placement = ShardPlacement::default();
+        let own_block = put(&bound_blocks_table(), key().block_key(3));
+        assert_eq!(block_shard(&own_block), Some(ShardId(3)));
+        assert!(bound_shards(std::slice::from_ref(&own_block), &placement, ShardId(3)).is_empty(), "a spend within its own block stays local");
+        let borrow = [own_block.clone(), put(&bounds_table(), key().parent_key())];
+        assert_eq!(bound_shards(&borrow, &placement, ShardId(3)), BTreeSet::from([ShardId::HOME]), "a borrow is an Xact with the parent's owner");
+        assert!(bound_shards(&borrow, &placement, ShardId::HOME).is_empty(), "at one owner the parent and the block are home's");
+        let reclaim = [own_block, put(&bound_blocks_table(), key().block_key(5))];
+        assert_eq!(bound_shards(&reclaim, &placement, ShardId(3)), BTreeSet::from([ShardId(5)]), "a reclaim writes the other owner's block");
+    }
+
+    #[test]
+    fn each_shard_keeps_its_own_block_of_a_shared_decision() {
+        let placement = ShardPlacement::default();
+        let block = put(&bound_blocks_table(), key().block_key(5));
+        let shard = |id| block_shard(&block).is_some_and(|owner| OwnedBy { placement: &placement, shard: ShardId(id) }.shard_local(owner));
+        assert!(shard(5) && !shard(3) && !shard(0), "only the shard the block's key names keeps it");
+        assert!(ByPlace::new(|_| true).shard_local(ShardId(5)), "one owner of every place holds every block");
+    }
+}

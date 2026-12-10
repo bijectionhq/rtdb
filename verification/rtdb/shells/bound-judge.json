@@ -18,7 +18,29 @@
         "rust/crates/tx/src/transact/adapter_resolve.rs"
       ],
       "require": {
-        "a bound row the judge has not read re-plans the batch at the same view and refuses nothing (SHARD-v2 R59)": "Err\\(Refusal::BoundUnread\\s+\\{\\s+keys\\s+\\}\\)\\s+=>\\s+\\{\\s+if\\s+!predecessor\\.read_bound_rows\\(view,\\s+keys\\)\\?\\s+\\{\\s+return\\s+Err\\(Anomaly::from_code\\(crate::errors::BOUND_ELSEWHERE"
+        "a bound row the judge has not read re-plans the batch at the same view and refuses nothing (SHARD-v2 R59)": "Err\\(Refusal::BoundUnread\\s+\\{\\s+keys\\s+\\}\\)\\s+=>\\s+\\{\\s+if\\s+!predecessor\\.read_bound_rows\\(view,\\s+keys\\)\\?\\s+\\{\\s+return\\s+Err\\(Anomaly::from_code\\(crate::errors::BOUND_ELSEWHERE",
+        "a single shard's write that moves a bound row another shard holds stages nothing, for its writer to re-plan as an Xact (SHARD-v2 R59)": "if\\s+let\\s+Some\\(own\\)\\s+=\\s+single_shard\\s+\\{\\s+let\\s+elsewhere\\s+=\\s+crate::typed::bound_places::bound_shards\\(&decided\\.effects,\\s+view\\.meta\\(\\)\\.shard_placement\\(\\),\\s+own\\);\\s+if\\s+let\\s+Some\\(shard\\)\\s+=\\s+elsewhere\\.first\\(\\)\\s+\\{\\s+return\\s+Err\\(Anomaly::from_code\\(crate::errors::BOUND_ELSEWHERE"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact.rs"
+      ],
+      "require": {
+        "a shard keeps an escrowed bound's block only where its key names that shard, never by placement (SHARD-v2 R59)": "if\\s+let\\s+Some\\(shard\\)\\s+=\\s+crate::typed::bound_places::block_shard\\(effect\\)\\s+\\{\\s+if\\s+owns\\.shard_local\\(shard\\)\\s+\\{\\s+effects\\.push\\(effect\\.clone\\(\\)\\);\\s+\\}\\s+continue;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/writer.rs",
+        "rust/crates/shard/src/writer/cross.rs"
+      ],
+      "require": {
+        "a shard's own write is decided as a single shard's, so a bound row another shard holds is never staged there (SHARD-v2 R59)": "\\.with_typed_places\\(self\\.typed_places\\)\\.with_single_shard\\(self\\.shard\\)",
+        "a write whose spend moves a bound row elsewhere runs again as an Xact with the parent's owner (SHARD-v2 R59)": "\\*reply\\s+=\\s+self\\.transact_cross\\(ready,\\s+BTreeSet::from\\(\\[self\\.shard,\\s+ShardId::HOME\\]\\)\\)\\.await;",
+        "a block is read at the deciding shard and, across shards, at every participant (SHARD-v2 R59)": "ReadKey::Point\\s+\\{\\s+table,\\s+\\.\\.\\s+\\}\\s+if\\s+\\*table\\s+==\\s+blocks\\s+=>\\s+local\\.iter\\(\\)\\.copied\\(\\)\\.chain\\(\\[own\\]\\)\\.collect\\(\\),",
+        "a shard without peers never reads a bound's parent, which lies at home's owner, as absent (SHARD-v2 R59)": "\\|\\|\\s+\\*table\\s+==\\s+deadlines\\s+\\|\\|\\s+\\*table\\s+==\\s+parents;",
+        "a reclaim that reads an owner outside the transaction is a miss, and the retry names every shard (SHARD-v2 R59)": "if\\s+let\\s+Err\\(error\\)\\s+=\\s+&decided\\s+&&\\s+error\\.code\\s+==\\s+rtdb_tx::errors::BOUND_ELSEWHERE\\s+\\{[\\s\\S]*?return\\s+Ok\\(Decided::Missed\\(owners\\)\\);"
       }
     },
     {

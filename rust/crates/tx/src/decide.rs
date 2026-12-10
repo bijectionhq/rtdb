@@ -43,6 +43,9 @@ pub struct WriteContext<'a> {
     /// Locates a typed row's place name under its table: the one placer ([`crate::typed::placer::declared_place`]) by
     /// default (SHARD-v2 R33).
     pub typed_places: crate::typed::placer::TypedPlaces,
+    /// The shard deciding a single shard's write, which writes no row another shard holds (SHARD-v2 R59: an escrowed bound's parent or
+    /// another owner's block); `None` for a database with one writer and for a cross-shard transaction, whose shares split by owner.
+    pub single_shard: Option<rtdb_format::log_record::shard::ShardId>,
 }
 
 impl<'a> WriteContext<'a> {
@@ -58,11 +61,19 @@ impl<'a> WriteContext<'a> {
             visibility: None,
             adapter_receipt_retention: ADAPTER_RECEIPT_RETENTION,
             typed_places: crate::typed::placer::declared_place,
+            single_shard: None,
         }
     }
 
     pub fn with_visibility(mut self, visibility: Option<&'a DecisionVisibility>) -> Self {
         self.visibility = visibility;
+        self
+    }
+
+    /// This context, deciding a single shard's write at `shard` (SHARD-v2 R59): a decision that moves a bound row another shard holds is
+    /// refused [`crate::errors::BOUND_ELSEWHERE`], before anything is staged, for the writer to re-plan as an `Xact`.
+    pub fn with_single_shard(mut self, shard: rtdb_format::log_record::shard::ShardId) -> Self {
+        self.single_shard = Some(shard);
         self
     }
 
@@ -211,6 +222,7 @@ pub(crate) fn dispatch(
                 authority: context.write.authority,
                 visibility: context.write.visibility,
                 typed_places: context.write.typed_places,
+                single_shard: context.write.single_shard,
             };
             decide_request(view, input, context.write.adapter_receipt_retention)
                 .map(DispatchOutcome::Transaction)

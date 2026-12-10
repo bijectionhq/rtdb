@@ -524,7 +524,7 @@ impl TransactState {
         claims: &dyn ClaimVerifier, authority: Option<ScopedTransact<'_>>,
     ) -> Result<Resolved> {
         let visibility = authority.map(|authority| rtdb_value::labels::ReaderScope::scoped(authority.labels.clone()).for_decision());
-        let input = Input { request, position, time: None, commit_ts: None, now, features, claims, authority, visibility: visibility.as_ref(), typed_places: crate::typed::placer::declared_place };
+        let input = Input { request, position, time: None, commit_ts: None, now, features, claims, authority, visibility: visibility.as_ref(), typed_places: crate::typed::placer::declared_place, single_shard: None };
         resolve(&self.head, &self.memory, self.adapter_receipt_retention, reads, input)
     }
 
@@ -743,6 +743,8 @@ pub(crate) struct Input<'a> {
     pub(crate) claims: &'a dyn ClaimVerifier,
     pub(crate) authority: Option<ScopedTransact<'a>>,
     pub(crate) visibility: Option<&'a rtdb_value::labels::DecisionVisibility>,
+    /// The shard deciding a single shard's write (SHARD-v2 R59, [`crate::decide::WriteContext::single_shard`]).
+    pub(crate) single_shard: Option<rtdb_format::log_record::shard::ShardId>,
     /// Locates a typed row's place name under its table (SHARD-v2 R33).
     pub(crate) typed_places: crate::typed::placer::TypedPlaces,
 }

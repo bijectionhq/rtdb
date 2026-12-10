@@ -21,7 +21,7 @@ pub(crate) enum Decision {
 }
 
 pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_retention: std::time::Duration) -> Result<Decision> {
-    let Input { request, position, time, commit_ts, now, features, claims, authority, visibility, typed_places } = input;
+    let Input { request, position, time, commit_ts, now, features, claims, authority, visibility, typed_places, single_shard } = input;
     validate_key(&request.key)?;
     let receipt_namespace = request.receipt_namespace(
         authority.map(|authority| authority.receipt_namespace)
@@ -32,7 +32,7 @@ pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
     if let Some((principal, submit)) = request.adapter_submit() {
         return adapter_resolve::resolve_adapter(view, adapter_resolve::AdapterResolve {
             request, principal, submit, stored: stored.as_ref(), position, time, commit_ts, now,
-            canonical_request: request.canonical_request()?, receipt_retention: adapter_receipt_retention, typed_places,
+            canonical_request: request.canonical_request()?, receipt_retention: adapter_receipt_retention, typed_places, single_shard,
         });
     }
     if let Some(stored) = &stored {

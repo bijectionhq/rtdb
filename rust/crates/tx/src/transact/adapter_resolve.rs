@@ -1441,12 +1441,14 @@ pub(super) struct AdapterResolve<'a> {
     pub(super) receipt_retention: std::time::Duration,
     /// Locates a typed row's place name under its table, as a hold's source place is checked (SHARD-v2 R33).
     pub(super) typed_places: crate::typed::placer::TypedPlaces,
+    /// The shard deciding a single shard's write, which moves no bound row another shard holds (SHARD-v2 R59).
+    pub(super) single_shard: Option<rtdb_format::log_record::shard::ShardId>,
 }
 
 /// One adapter submission, decided at `view`. A submission that resolves to writes records them, and its submit frame,
 /// at `position`, at the time its grant assigned; everything else answers at the head.
 pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Result<Decision> {
-    let AdapterResolve { request, principal, submit, stored, position, time, commit_ts, now, canonical_request, receipt_retention, typed_places } = input;
+    let AdapterResolve { request, principal, submit, stored, position, time, commit_ts, now, canonical_request, receipt_retention, typed_places, single_shard } = input;
     let adapter = request.adapter.as_ref().ok_or_else(invalid_record)?;
     if stored.is_none() && adapter.publication_manifest.is_some() && adapter.publication_settlement.is_none() {
         return Err(invalid_record());
@@ -1525,6 +1527,15 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
                 &decided.effects, view.meta().shard_placement(), Version(position),
                 &crate::typed::placer::Locator::new(view.head, typed_places), rtdb_format::log_record::shard::ShardId::HOME,
             )?;
+            // A single shard's write that borrows from a bound's parent or reclaims another owner's block moves a row another
+            // shard holds (SHARD-v2 R59): it stages nothing here, and its writer re-plans it as an `Xact` with those shards.
+            if let Some(own) = single_shard {
+                let elsewhere = crate::typed::bound_places::bound_shards(&decided.effects, view.meta().shard_placement(), own);
+                if let Some(shard) = elsewhere.first() {
+                    return Err(Anomaly::from_code(crate::errors::BOUND_ELSEWHERE, "A spend of an escrowed bound moves a row another shard holds")
+                        .with_context("shard", shard.0.into()));
+                }
+            }
             let digests = closed.iter().map(|unit| rtdb_value::unit_digest::UnitDigest::of(unit).0).collect();
             decided.effects.extend(super::decide::router::erase_models(view, &digests, Version(position))?);
             if let Some(settlement) = &adapter.publication_settlement {
@@ -1652,7 +1663,11 @@ pub(super) fn lower(
                     ValidTime::Literal(Interval::from_micros(row.valid.from, row.valid.to.unwrap_or(i64::MAX))?)
                 };
                 ops.push(LoweredOp::Row(put(table.table_ref(), &row.key(), stored, Some(valid))));
-                entries(&mut ops, index::put_entries(table, row, position), None, is_placed);
+                // An escrowed bound's rows are read by key alone and declare no index (SHARD-v2 R59): a block lies at its own
+                // shard, and no index entry of it lies anywhere else.
+                if !rtdb_typed::bound::is_bound_table(table) {
+                    entries(&mut ops, index::put_entries(table, row, position), None, is_placed);
+                }
             }
             adapter::Write::Delete { table, key, valid } => {
                 let is_placed = placed(&table.table_ref()) || defined_placed.contains(&table.table_ref());

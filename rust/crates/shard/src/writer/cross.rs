@@ -96,6 +96,9 @@ pub(in crate) struct PeerContext<'a> {
     /// The decision's granted time: every version at or below `before` took an earlier one (V1).
     pub(in crate) time: Option<Timestamp>,
     pub(in crate) memory: Arc<MemoryBudget>,
+    /// The shards whose shard-local rows the decision reads: this one alone for a single shard's write, every participant for a
+    /// cross-shard transaction (SHARD-v2 R59: an escrowed bound's blocks, which no placement routes).
+    pub(in crate) local: BTreeSet<ShardId>,
 }
 
 impl PeerContext<'_> {
@@ -162,9 +165,9 @@ impl PeerContext<'_> {
 /// peers and port beside its pipeline, which the decision takes mutably.
 pub(super) fn peer_context<'a>(
     peers: Option<&'a Arc<dyn PeerReads>>, port: &'a Arc<dyn ShardPort>, own: ShardId, version: Version, time: Option<Timestamp>,
-    memory: Arc<MemoryBudget>,
+    memory: Arc<MemoryBudget>, local: BTreeSet<ShardId>,
 ) -> Option<PeerContext<'a>> {
-    Some(PeerContext { own, peers: peers?, port, before: Version(version.0.saturating_sub(1)), time, memory })
+    Some(PeerContext { own, peers: peers?, port, before: Version(version.0.saturating_sub(1)), time, memory, local })
 }
 
 fn not_running(shard: ShardId) -> Anomaly {
@@ -179,11 +182,12 @@ fn not_running(shard: ShardId) -> Anomaly {
 /// signed sections cover an index of a table ([`ReadKey::Coverage`]) is asked of every owner of a placed table, and of
 /// home alone for a home table: no owner is left out, and the answers are conjoined at the one basis
 /// ([`require_every_owner`]).
-pub(in crate) fn split_keys(head: &HeadState, keys: BTreeSet<ReadKey>, own: ShardId) -> BTreeMap<ShardId, BTreeSet<ReadKey>> {
+pub(in crate) fn split_keys(head: &HeadState, keys: BTreeSet<ReadKey>, own: ShardId, local: &BTreeSet<ShardId>) -> BTreeMap<ShardId, BTreeSet<ReadKey>> {
     let placement = head.meta.shard_placement();
     // Each shard folds the deadline markers of the rows it owns (R12): the folded deadline table is read where its rows
     // lie, so a removal's cancelled deadlines are those of the rows on every shard, not of home's alone.
     let deadlines = rtdb_fold_persisted::row_deadlines::row_deadlines_table();
+    let blocks = rtdb_typed::bound::bound_blocks_table().table.table_ref();
     let placed = |table: &rtdb_value::id::TableRef| !head.snapshot().placement(table).is_home();
     let every: BTreeSet<ShardId> = placement.shards().chain([ShardId::HOME, own]).collect();
     let owners: BTreeSet<ShardId> = placement.placed_table_owners(own);
@@ -192,6 +196,9 @@ pub(in crate) fn split_keys(head: &HeadState, keys: BTreeSet<ReadKey>, own: Shar
         let shards: Vec<ShardId> = match &key {
             // Row-scoped (SHARD-v2 R57 §3): a point lies at its iid's cell, which one owner holds.
             ReadKey::Point { table, iid } if placed(table) => vec![placement.owner(rtdb_value::cell::Cell::At(iid.cell())).shard],
+            // An escrowed bound's block lies at the shard its key names, routed by no placement (SHARD-v2 R59): it is read at this
+            // shard and, in a cross-shard transaction, at every participant, each answering its own.
+            ReadKey::Point { table, .. } if *table == blocks => local.iter().copied().chain([own]).collect(),
             ReadKey::Range { table, .. } | ReadKey::Seek { table, .. } | ReadKey::Count { table, .. } if placed(table) => every.iter().copied().collect(),
             ReadKey::Range { table, .. } | ReadKey::Seek { table, .. } if *table == deadlines => every.iter().copied().collect(),
             ReadKey::Coverage { table, .. } if placed(table) => owners.iter().copied().collect(),
@@ -214,7 +221,9 @@ pub(in crate) fn split_keys(head: &HeadState, keys: BTreeSet<ReadKey>, own: Shar
 /// N = 1 (every key splits to `own`) and for home-only tables.
 pub(in crate) fn require_peers_for(head: &HeadState, keys: &BTreeSet<ReadKey>, own: ShardId) -> Result<()> {
     let deadlines = rtdb_fold_persisted::row_deadlines::row_deadlines_table();
-    let placed = |table: &rtdb_value::id::TableRef| !head.snapshot().placement(table).is_home() || *table == deadlines;
+    // An escrowed bound's parent lies at `Home`'s owner (SHARD-v2 R59): another shard reading it as absent would lend it twice.
+    let parents = rtdb_typed::bound::bounds_table().table.table_ref();
+    let placed = |table: &rtdb_value::id::TableRef| !head.snapshot().placement(table).is_home() || *table == deadlines || *table == parents;
     let reaches_placed = |key: &ReadKey| match key {
         ReadKey::Point { table, .. } | ReadKey::Range { table, .. } | ReadKey::Seek { table, .. } | ReadKey::Count { table, .. }
         | ReadKey::Coverage { table, .. } => placed(table),
@@ -222,7 +231,7 @@ pub(in crate) fn require_peers_for(head: &HeadState, keys: &BTreeSet<ReadKey>, o
         ReadKey::CutTime { .. } => true,
         ReadKey::BatchTime { .. } => false,
     };
-    let split = split_keys(head, keys.clone(), own);
+    let split = split_keys(head, keys.clone(), own, &BTreeSet::from([own]));
     let blind = split.iter().any(|(shard, owned)| *shard != own && owned.iter().any(&reaches_placed));
     if blind {
         return Err(Anomaly::from_code(rtdb_writer::errors::INCOMPLETE, "A decision or read of a placed table needs every owner's data and has no peers to read them through")
@@ -395,7 +404,7 @@ async fn resolve_keys_across(
     let mut reads: Option<ReadSet> = None;
     let mut foreign: BTreeMap<ShardId, (TransactState, Cut)> = BTreeMap::new();
     loop {
-        let mut split = split_keys(&head, keys, peers.own);
+        let mut split = split_keys(&head, keys, peers.own, &peers.local);
         let owed = owners_owed(&split);
         let coverage = coverage_owners(&head, &split);
         let own = split.remove(&peers.own).unwrap_or_default();
@@ -554,6 +563,17 @@ impl ShardWriter {
     /// request. Where they cannot share it (none queued, a write that may gate, an unsettled outcome, a transaction that
     /// cannot be admitted), they run as the batch they were and the transaction alone, as before.
     pub(super) async fn transact_cross_after(
+        &mut self, neighbours: &[Ready<'_>], ready: &Ready<'_>, participants: BTreeSet<ShardId>,
+    ) -> Vec<Result<Receipt>> {
+        let mut replies = self.transact_cross_after_once(neighbours, ready, participants).await;
+        // A neighbour decided in the shared append whose spend of an escrowed bound moved a row another shard holds runs again
+        // as an `Xact` with it (SHARD-v2 R59); the transaction's own reply is its own.
+        let decided = replies.len().min(neighbours.len());
+        self.replan_bound_spends(neighbours, &mut replies[..decided]).await;
+        replies
+    }
+
+    async fn transact_cross_after_once(
         &mut self, neighbours: &[Ready<'_>], ready: &Ready<'_>, participants: BTreeSet<ShardId>,
     ) -> Vec<Result<Receipt>> {
         let gates = neighbours.iter().any(|neighbour| self.shard == ShardId::HOME && may_gate(&neighbour.transact));
@@ -884,7 +904,7 @@ impl ShardWriter {
         let buffers = Arc::clone(&self.buffers);
         let claims: &dyn ClaimVerifier = opened;
         let memory = Arc::clone(self.pipeline.durable().memory());
-        let peers = peer_context(self.peers.as_ref(), &self.port, self.shard, grant.version, grant.time.ok(), memory);
+        let peers = peer_context(self.peers.as_ref(), &self.port, self.shard, grant.version, grant.time.ok(), memory, participants.clone());
         // SHARD-v2 R43: a witnessed guard is judged once over every owner's part at the ordered predecessor, a read-only membership
         // owner's included, before the decision picks a branch.
         let judged = match judge_witnessed(&mut self.pipeline, &buffers, peers.as_ref(), self.shard, request, self.typed_places).await {
@@ -906,6 +926,15 @@ impl ShardWriter {
         );
         let decided = resolve_across(&mut self.pipeline, &buffers, peers, self.shard, request, admission,
             |pipeline, reads: &ReadSet| rtdb_writer::writer::into_tx_decision(pipeline.decide_kernel(&kernel, reads, context)?)).await;
+        // SHARD-v2 R59: a reclaim reads every owner's block of a bound at one cut, each at its own shard, so an owner that is no
+        // participant is a miss, as a write on a shard the grant did not name is, and the retry names every shard.
+        if let Err(error) = &decided && error.code == rtdb_tx::errors::BOUND_ELSEWHERE {
+            let placement = self.head().meta.shard_placement();
+            let owners: BTreeSet<ShardId> = placement.shards().chain([ShardId::HOME]).filter(|shard| !participants.contains(shard)).collect();
+            if !owners.is_empty() {
+                return Ok(Decided::Missed(owners));
+            }
+        }
         let entry = match decided {
             Ok(Decision::Append { position, entry }) => {
                 if position != grant.version.0 {

@@ -5,7 +5,7 @@
 //!
 //! - **The parent row** (`sys.bounds`) is keyed by the bound and holds `max`, `free`, `debt` and every owner's outstanding block. Its
 //!   table is not placed, so the row lies at the owner of its key's cell, `Home`'s.
-//! - **A block row** (`sys.bound_blocks`) is keyed by the bound and its owner, the shard whose rows spend it. It is shard-local: it
+//! - **A block row** (`sys.bound_blocks`) is keyed by the bound at a logical place naming its owner, the shard whose rows spend it. It is shard-local: it
 //!   lies at the shard its `owner` column names, which writes it in the same commit as the spend that moved it, and no placement
 //!   routes it. At one owner (N = 1) the parent and the block lie together at `Home`, and every movement is a local write.
 //!
@@ -91,11 +91,14 @@ impl BoundKey {
     /// The storage key of the bound's parent row.
     pub fn parent_key(&self) -> Vec<u8> { row_key(BOUND_PLACE, &self.id()) }
 
-    /// The id of `owner`'s block row: the bound's id and the owner.
-    fn block_id(&self, owner: u64) -> Vec<u8> { [self.id().as_slice(), &owner.to_be_bytes()].concat() }
+    /// The storage key of `owner`'s block row: its logical place is the owner, so the key names the shard the row lies at.
+    pub fn block_key(&self, owner: u64) -> Vec<u8> { row_key(&owner.to_be_bytes(), &self.id()) }
+}
 
-    /// The storage key of `owner`'s block row.
-    pub fn block_key(&self, owner: u64) -> Vec<u8> { row_key(BOUND_PLACE, &self.block_id(owner)) }
+/// The shard a block row stored at `key` lies at: the owner its key's place names. `None` for a key that names no owner.
+pub fn block_owner_of_key(key: &[u8]) -> Option<u64> {
+    let (place, _) = rtdb_value::place::split_key(key)?;
+    Some(u64::from_be_bytes(place.try_into().ok()?))
 }
 
 /// The scope group's bytes: the scope columns' values in declared order.
@@ -110,10 +113,10 @@ fn read_int(row: &Row, column: &str) -> Option<u64> {
     }
 }
 
-fn row(id: Vec<u8>, columns: Vec<(&str, Value)>) -> Row {
+fn row(place: &[u8], id: Vec<u8>, columns: Vec<(&str, Value)>) -> Row {
     Row {
         id,
-        place: BOUND_PLACE.to_vec(),
+        place: place.to_vec(),
         units: BTreeSet::new(),
         valid: ValidTime::ALWAYS,
         expires: None,
@@ -123,7 +126,7 @@ fn row(id: Vec<u8>, columns: Vec<(&str, Value)>) -> Row {
 
 /// The parent row of `key` holding `bound`.
 pub fn parent_row(key: &BoundKey, bound: &BoundRow) -> Row {
-    row(key.id().to_vec(), vec![
+    row(BOUND_PLACE, key.id().to_vec(), vec![
         ("bound", Value::Id(key.id().to_vec())),
         ("table", Value::Utf8(key.table.to_string())),
         ("index", Value::Utf8(key.index.clone())),
@@ -146,7 +149,7 @@ pub fn read_parent(row: &Row) -> Option<BoundRow> {
 
 /// `owner`'s block row of `key` holding `block`.
 pub fn block_row(key: &BoundKey, owner: u64, block: &BlockRow) -> Row {
-    row(key.block_id(owner), vec![
+    row(&owner.to_be_bytes(), key.id().to_vec(), vec![
         ("bound", Value::Id(key.id().to_vec())),
         ("owner", int(owner)),
         ("spent", int(block.spent)),
@@ -190,12 +193,13 @@ mod tests {
         assert_eq!((read_block(&stored), block_owner(&stored)), (Some(block), Some(3)));
         assert_ne!(key().block_key(3), key().block_key(4), "each owner has its own block");
         assert_ne!(key().parent_key(), key().block_key(0));
+        assert_eq!((block_owner_of_key(&key().block_key(3)), stored.key()), (Some(3), key().block_key(3)), "a block's key names the shard it lies at");
     }
 
     #[test]
     fn each_scope_group_is_its_own_bound() {
         let def = TotalBound { sum: String::new(), max: 3, scope: vec!["label".into()] };
-        let mut row = row(b"r".to_vec(), vec![("label", Value::Int64(1))]);
+        let mut row = row(BOUND_PLACE, b"r".to_vec(), vec![("label", Value::Int64(1))]);
         let one = BoundKey::of(&key().table, "by_label", &def, &row);
         row.columns.insert("label".into(), Value::Int64(2));
         assert_ne!(one.id(), BoundKey::of(&key().table, "by_label", &def, &row).id());

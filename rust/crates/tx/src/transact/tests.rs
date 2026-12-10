@@ -594,6 +594,7 @@ fn a_kept_total_carry_follows_its_row_s_cell_and_is_not_counted_again_by_a_shard
         fn copy(&self, _: Place) -> bool { true }
         fn partial_place(&self, _: Place) -> bool { false }
         fn partial(&self, _: RowCell) -> bool { false }
+        fn shard_local(&self, _: rtdb_format::log_record::shard::ShardId) -> bool { true }
     }
     let took = tx.retaining_places(&head, &Took)?;
     assert_eq!(took.effects().len(), 2, "the erase of each row is kept: a row is the cell owner's");
