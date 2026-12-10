@@ -1,7 +1,8 @@
 # RTDB architecture and crate taxonomy
 
 This is the single crate taxonomy and dependency contract for the Rust workspace, paired with one architecture record and one Allium specification per subsystem.
-The layers below run from Foundation up to Roots.
+The numbered dependency bands below run from Foundation up to Roots.
+Storage and log and [Transport and trust](#transport-and-trust) are separate layers at the same checked rank.
 An arrow `A -> B` means A depends on B.
 Dependencies point to the same or a lower layer, with the named exceptions under [Upward test dependencies](#upward-test-dependencies) and [Known violations](#known-violations).
 Normal and build dependencies, including optional and target-specific declarations, must follow the permissions below.
@@ -66,7 +67,11 @@ Observation recorders and exporters belong at the roots.
 
 ## 2. Storage and log
 
+The crate-graph check uses this numbered band for both layers.
+
 **Crates.** `rtdb-azure`, `rtdb-blob`, `rtdb-gcs`, `rtdb-identity`, `rtdb-identity-aws`, `rtdb-keys`, `rtdb-log`, `rtdb-net`, `rtdb-outbound`, `rtdb-read-tiers`, `rtdb-reclaim`, `rtdb-s3`, `rtdb-scratch`, `rtdb-store`, `rtdb-store-fs`, `rtdb-tls`, `rtdb-trust`, `rtdb-unit-store`.
+
+**Layer crates.** `rtdb-azure`, `rtdb-blob`, `rtdb-gcs`, `rtdb-keys`, `rtdb-log`, `rtdb-read-tiers`, `rtdb-reclaim`, `rtdb-s3`, `rtdb-scratch`, `rtdb-store`, `rtdb-store-fs`, `rtdb-unit-store`.
 
 **Owns.** `rtdb-blob` owns the provider-neutral byte-storage contract (`BlobStore` with required methods only, `BlobRetirement`, `ProviderProfile` with sum-type dimensions carrying `VersionInventory`/`RetentionHolds`/`LocalFiles`, `NamespaceId`, `StorageRoot`, disjoint `UnitSpace`/`ImmutableSpace`/`RegisterSpace`/`RetirementHandle`, content-addressed `publish`, and `IoRegion`/`IoLane`/`ReadLease`/`ReadReservation`).
 `rtdb-read-tiers` owns sealed-byte read tiers (`DiskCache` with its Active Object writer, concrete `ReadTiers`, the unified buffer-pool admission Monitor `CacheBudget`, and the peer client port) with no keys, no plaintext, and no TLS server.
@@ -87,37 +92,48 @@ Its `segment_log` reads retained segments and appends through the writer seat.
 `rtdb-keys` owns `KeyService` (`GenerationState::{Live, Destroyed, Absent}`), `FaultyKeyService`, `KeyRetirement` (`KeyRetirement::faulty`), dense per-database `DatabaseKeys` (`destroy_series` requires a `CondemnedSeries`), publication `UnitKeyrings`, `SecretVault`, lineage secret derivation, claims and protected-read tokens.
 `rtdb-scratch` owns always-sealed local scratch storage over `rtdb-seal::Frames` under a process-only ephemeral key source.
 `rtdb-unit-store` owns `UnitStore` (opened only by `UnitStore::open_provider`, which consumes `OpenedProvider`'s private `UnitSpace`), deterministic `Frames` unit sealing, `PlaintextTier`, create-only `UploadIntent` / `settle_intent`, plaintext delivery, unit names, and the persisted reclaim ledger (`reclaim_ledger`).
-`rtdb-trust` owns capability proofs, rights, root observations and signing custody ports.
-`rtdb-identity` owns certificate identity.
-`rtdb-identity-aws` implements AWS attestation, certificate issuance and the signed function URL client over `rtdb-outbound`.
-`rtdb-tls` decodes PEM key material, the runtime's only key format, and validates certificate paths.
-`rtdb-net` owns the `Network` byte transport, name resolution, listener supervision, and TLS handshakes over TCP and memory streams.
-The `NetStream` carries the presented chain, and the passive `faulty::Faulty<N>` decorator acts below TLS.
-`rtdb-outbound` owns verified outbound TLS/plaintext transport security, external egress policy (`External`), exact infrastructure origins and typed instance metadata (`Infrastructure`), `NonZeroTimeout`, the rustls HTTP client, and the OAuth `TokenSource` Monitor.
-Its Smithy transport adapts the same pooled streaming client to AWS SDK requests, with exact pinned HTTPS origins and separately granted EC2 or ECS metadata.
-`rtdb-identity` supplies the trust anchors and maps validated node certificates to subjects.
-`rtdb-identity` owns the Logkeeper subject codec and the reserved keeper pool.
 Filesystem and cloud adapters carry bytes.
 
 **Forbidden knowledge.** The Store byte contract is independent of page layout, lineage key material, catalog policy and transaction semantics.
 Filesystem and cloud providers are leaves named only by Roots, including in tests.
 
-**Allowed dependencies.** Foundation plus these named edges within this layer.
+**Allowed dependencies.** Foundation plus these named edges.
 
+- `rtdb-store -> rtdb-blob` for the byte-store contract and conditional-write outcomes.
 - `rtdb-keys -> rtdb-blob` for key-home error and object-key types.
 - `rtdb-reclaim -> rtdb-blob` for the object names its decisions judge.
 - `rtdb-keys -> rtdb-reclaim` for the concluded disposal verdict that authorizes series retirement.
 - `rtdb-read-tiers -> rtdb-blob` for sealed-byte reads and `IoRegion` admission.
 - `rtdb-unit-store -> rtdb-blob`, `rtdb-keys`, `rtdb-read-tiers`, and `rtdb-scratch` for unit sealing, opening, read tiers, and plaintext-tier spill.
-- `rtdb-unit-store -> rtdb-store` for conditional storage of sealed units, `rtdb-trust` for pool signer values, and `rtdb-log` for log evidence.
-- The host implements due signer custody over the storage domain’s wrapped key generations.
-- `rtdb-trust` may use `rtdb-log` for evidence in capability proofs.
+- `rtdb-unit-store -> rtdb-store` for conditional storage of sealed units and `rtdb-unit-store -> rtdb-log` for log evidence.
 - `rtdb-log` may use `rtdb-store` and `rtdb-blob` for terminal registers.
+- `rtdb-azure`, `rtdb-gcs`, `rtdb-s3` and `rtdb-store-fs` may use `rtdb-blob`, `rtdb-keys`, and `rtdb-store`, with no dependency on `rtdb-unit-store`.
+
+## Transport and trust
+
+**Layer crates.** `rtdb-net`, `rtdb-outbound`, `rtdb-tls`, `rtdb-trust`, `rtdb-identity`, `rtdb-identity-aws`.
+
+**Owns.** `rtdb-net` owns the `Network` byte transport, name resolution, listener supervision and TLS handshakes over TCP and memory streams.
+`NetStream` carries the presented chain, and the passive `faulty::Faulty<N>` decorator acts below TLS.
+`rtdb-outbound` owns verified outbound transport, external egress policy (`External`), exact infrastructure origins and typed instance metadata (`Infrastructure`), `NonZeroTimeout`, the pooled streaming HTTP client and the OAuth `TokenSource` Monitor.
+Its Smithy adapter admits AWS SDK requests under exact pinned HTTPS origins or separately granted EC2 or ECS metadata, using that same client.
+`rtdb-tls` owns PEM key-material loading and the certificate path validation used by outbound HTTPS and node identity.
+`rtdb-trust` owns capability proofs, rights, root observations and signing custody ports.
+`rtdb-identity` owns node certificate identity, renewal, trust-anchor configuration and the mapping from validated node certificates to subjects.
+It also owns the Logkeeper subject codec and reserved keeper pool.
+`rtdb-identity-aws` implements AWS attestation, Private CA issuance and the signed function URL client.
+
+**Allowed dependencies.** Foundation plus these named edges within or across the layers at this rank.
+
 - `rtdb-outbound -> rtdb-net` for address resolution, admitted-address dialing and TLS handshakes.
 - `rtdb-outbound -> rtdb-tls` for verified rustls certificate path validation.
-- The host assembles certificate identity with the keeper transport.
+- `rtdb-identity -> rtdb-tls` validates certificate chains and supplies TLS verifiers.
+- `rtdb-identity-aws -> rtdb-identity` implements certificate issuance and `rtdb-identity-aws -> rtdb-outbound` sends signed function URL requests.
 - `rtdb-azure` and `rtdb-gcs` use `rtdb-outbound` for the process-provided Infrastructure client and may use `rtdb-net` in transport contract tests.
-- `rtdb-azure`, `rtdb-gcs`, `rtdb-s3` and `rtdb-store-fs` may use `rtdb-blob`, `rtdb-keys`, and `rtdb-store`, with no dependency on `rtdb-unit-store`.
+- `rtdb-unit-store -> rtdb-trust` uses pool signer values for due-signing custody over the storage domain's wrapped key generations.
+- `rtdb-trust` may use `rtdb-log` for evidence in capability proofs.
+
+The host assembles certificate identity with the keeper transport.
 
 ## 3. Index
 
@@ -298,7 +314,9 @@ Flight SQL and pgwire obtain SQL control classifications, result schemas and cur
 
 - `rtdb-acceptance` drives the RTDB binary black-box across RTDB-owned SQL/XTQL, client-driver, bitemporal history, recovery, and ingest acceptance tiers.
 - `rtdb-cloud-identity` implements production cloud credential sources (AWS default chain, Azure managed identity and workload federation, GCP ADC, static) and developer token-file sources for `rtdb-s3`, `rtdb-gcs` and `rtdb-azure`.
-- `rtdb-deploy` sits between `rtdb-host` and the process roots and is the only crate that names provider leaves: it owns the one configuration document `Config { deployment, process }`, the sealed `Deployment::{Cloud, Local}` a process runs on (no memory variant, and no client certificate: a node presents its own identity to clients), the real `Providers` each deployment opens (`providers`), and the registers bucket's IAM policy rendered from the register-family grant classes per Terraform root (`rtdb iam-policy cell|pool`): the cell root `aws/terraform/rtdb-cell` renders the cell-wide statements, which name no pool, and each `aws/terraform/rtdb-pool` root renders its own pool's node and worker statements (control-plane record, "Deployment roots").
+- `rtdb-deploy` owns the configuration document `Config { deployment, process }` and the sealed `Deployment::{Cloud, Local}`.
+  It selects and opens the real storage providers, `rtdb-cloud-identity` supplies their cloud credential implementations, and `rtdb-host` uses the filesystem provider's `AppleSync` setting in process configuration.
+  `rtdb-deploy` also renders registers-bucket IAM from the register-family grant classes, with cell-wide statements for `aws/terraform/rtdb-cell` and pool-scoped node and worker statements for each `aws/terraform/rtdb-pool` root (control-plane record, "Deployment roots").
 - `rtdb-ffi` starts an embedded node from a configuration document through `rtdb-deploy` (or ephemerally over `MemoryMedia`) and binds its runtime to the C ABI.
 - `rtdb-deploy` supplies the configured node's spec and providers, and `rtdb-host` supplies the ephemeral node settings over its own memory media.
 - `rtdb-host` decodes a process's engine settings, connects cell and session ports to listeners, and manages startup, exporters and teardown over the `Providers` it is given; one `HostDriver` Active Object supervises each process and alone writes its `HostLifecycle` Monitor Object, and its passive `HostHandle` drains, kills and attaches databases.
