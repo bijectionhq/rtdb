@@ -131,12 +131,22 @@ impl MemoryDatabase {
     }
 
     pub(super) fn purge_payloads(&mut self, units: &BTreeSet<UnitDigest>) -> PurgeWork {
+        self.masked_armings.extend(self.state.erased_armings(units));
         let versions: BTreeSet<_> = self.history.values().flat_map(|entry| entry.state.events())
             .filter(|event| event.erased(units)).map(|event| event.version).collect();
         let mut work = PurgeWork::default();
+        let masked = &self.masked_armings;
         for entry in self.history.values_mut() {
-            if entry.state.events().any(|event| versions.contains(&event.version)) {
+            let removed_rows = entry.state.events().any(|event| versions.contains(&event.version));
+            let ended_armings = entry.state.deadlines.values().any(|slots| slots.arming_events().any(|event| masked.contains(&event)));
+            if removed_rows || ended_armings {
                 let state = Arc::make_mut(&mut entry.state);
+                if ended_armings {
+                    state.deadlines.retain(|_, slots| {
+                        slots.retain_armings(|event| !masked.contains(&event));
+                        !slots.is_empty()
+                    });
+                }
                 for event in state.tables.values_mut().flat_map(|table| table.rows.values_mut().flatten()) {
                     if versions.contains(&event.version) { event.row = None; }
                 }

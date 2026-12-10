@@ -1377,6 +1377,8 @@ rule CellRootGrantsNameNoPool {
 ---- Invariants
 
 invariant NoDeadlineOutlivesItsRow {
+    -- The embedded database fires against a supplied witnessed lower bound and pages pending slots in the same fired-key order.
+    -- Its in-place restores reconcile the arming history and live slots using the same restore marker rule.
     -- Removing a row cancels every armed deadline and ends every fired, unclaimed slot in the same head decision.
     -- The invariant applies to deletes, including SQL range deletes, erasure of a visible version, table drops, and collection or sweeps that remove a row.
     -- The authoritative slot and fired roots advance together with the exact atomic keeper append, folding every record in order.

@@ -386,6 +386,14 @@ impl Submit {
     /// Every guard of either branch, the common guards first.
     pub fn all_guards(&self) -> impl Iterator<Item = &Guard> { self.guards.iter().chain(self.conditional_guards()) }
 
+    /// The submitted operations of the selected branch, in mutation ordinal order.
+    pub fn selected_ops(&self, branch: Branch) -> Option<&[Mutation]> {
+        match branch {
+            Branch::Primary => Some(&self.ops),
+            Branch::Alternative => self.alternative.as_ref().map(|alternative| alternative.on_false.as_slice()),
+        }
+    }
+
     /// Every operation of either branch.
     pub fn all_ops(&self) -> impl Iterator<Item = &Mutation> {
         self.ops.iter().chain(self.alternative.iter().flat_map(|alternative| &alternative.on_false))

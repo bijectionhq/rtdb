@@ -97,6 +97,17 @@ impl Slots {
         self.0.values().map(IndexedSlot::arming_event_id)
     }
 
+    /// Arming facts from the ordered history, including a slot whose effective id was rekeyed.
+    pub fn folded_armings(&self) -> impl Iterator<Item = (&str, Armed)> {
+        self.0.iter().map(|(role, indexed)| {
+            (role.as_str(), Armed { event_id: indexed.arming_event_id(), ..indexed.slot().schedule() })
+        })
+    }
+
+    pub fn retain_armings(&mut self, mut keep: impl FnMut(Uuid) -> bool) {
+        self.0.retain(|_, indexed| keep(indexed.arming_event_id()));
+    }
+
     /// The head's event for the arming recorded by history, when a restore changed that event's identity.
     pub fn rekeyed_event(&self, role: &str, armed: Armed) -> Option<Armed> {
         let IndexedSlot::RekeyedByRestore { slot, arming_event_id, .. } = self.0.get(role)? else { return None };

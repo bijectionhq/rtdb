@@ -11,7 +11,7 @@ use {
 use rtdb_store::register::{Db, Pool, RegisterStore};
 use crate::due::{DueReporter, DueTarget, RowDeadlineDue};
 use {
-    rtdb_typed::{judge::BatchOutcome, submit::{Branch, Mutation, RowDeadlineEdit, RowDeadlineEdited}},
+    rtdb_typed::{judge::BatchOutcome, submit::{Mutation, RowDeadlineEdit, RowDeadlineEdited}},
     rtdb_tx::{adapter::SubmitFrame, transact::TransactionRecord},
 };
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
@@ -79,10 +79,7 @@ impl DeadlineEdits {
         };
         let request = tx.canonical_request().ok_or_else(invalid_frame)?.decode()?;
         let (_, submit) = request.adapter_submit().ok_or_else(invalid_frame)?;
-        let ops = match branch {
-            Branch::Primary => &submit.ops,
-            Branch::Alternative => &submit.alternative.as_ref().ok_or_else(invalid_frame)?.on_false,
-        };
+        let ops = submit.selected_ops(branch).ok_or_else(invalid_frame)?;
         let edits = row_deadlines.iter().map(|receipt| {
             let Some(Mutation::RowDeadline(edit)) = ops.get(receipt.mutation_ordinal as usize) else { return Err(invalid_frame()); };
             Ok((edit.clone(), receipt.clone()))

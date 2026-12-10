@@ -12,7 +12,7 @@ use rtdb_value::{
     fork_filter::{ForkFilter, admit_fork_filter},
     labels::{DecisionVisibility, ReaderScope, RowAccess, Visibility},
     read_token::{DerivedReadToken, TokenPayload, TokenSealer},
-    row_deadline::{Armed, Edit, Slots},
+    row_deadline::{RowAddress, Slots},
     timestamp::Timestamp,
     unit_digest::UnitDigest,
 };
@@ -30,19 +30,20 @@ use crate::{
     query::Query,
     read::{self, AdapterOrigin, ReadResult},
     submit::{
-        ChangeError, Evidence, ExpiryEntry, Guard, Head, HeldDeadline, Predecessor, Refusal, RetainedReceipt,
+        ChangeError, Evidence, ExpiryEntry, Guard, Head, HeldDeadline, Mutation, Predecessor, Refusal, RetainedReceipt,
         Submit, TableChanges, UnitVersion, Write, DeleteValidTime, SWEEP_PAGE_SIZE,
     },
     witness::{WitnessEvidence, WitnessSelection},
 };
 
+mod deadlines;
 mod purge;
 mod retention;
 mod source;
 
 type Result<T, E = Anomaly> = std::result::Result<T, E>;
 
-type RowAddress = (TableName, Vec<u8>);
+type RowKey = (TableName, Vec<u8>);
 
 /// A finished read and its authenticated witnesses, in query order.
 pub struct MemoryRead {
@@ -68,6 +69,7 @@ pub struct MemoryDatabase {
     receipts: BTreeMap<(Digest, Vec<u8>), RetainedReceipt>,
     restores: Vec<(u64, u64)>,
     erasures: Arc<Mutex<purge::Family>>,
+    masked_armings: BTreeSet<uuid::Uuid>,
     member: Option<Arc<()>>,
 }
 
@@ -142,7 +144,7 @@ impl MemoryDatabase {
         let history = BTreeMap::from([(birth, Entry { state: Arc::clone(&state), delta: IndexDelta::new(), changes: BTreeMap::new(), feed: Vec::new() })]);
         Self {
             id, key, head: birth, retention: retention::Retention::at(birth), root, state, history, erasures,
-            receipts: BTreeMap::new(), restores: Vec::new(), member: Some(member),
+            receipts: BTreeMap::new(), restores: Vec::new(), masked_armings: BTreeSet::new(), member: Some(member),
         }
     }
 
@@ -200,6 +202,7 @@ impl MemoryDatabase {
     pub fn restore(&mut self, cap: u64, time: Timestamp) -> Result<TimedCut> {
         let mut state = self.retained(cap)?.clone();
         let marker = self.next_cut(time)?;
+        self.restore_deadlines(&mut state, cap, marker);
         state.time = Some(time);
         state.incarnation = self.state.incarnation.saturating_add(1);
         let changes = self.state.tables.keys().chain(state.tables.keys()).map(|table| (table.clone(), TableChanges {
@@ -215,6 +218,7 @@ impl MemoryDatabase {
         self.history.clear();
         self.receipts.clear();
         self.retention = retention::Retention::default();
+        self.masked_armings.clear();
         self.member = None;
     }
 
@@ -261,20 +265,17 @@ impl MemoryDatabase {
         state.time = Some(prepared.time());
         let mut effects = Effects::default();
         let head = self.head_at(position, state.time);
-        let evidence = state.apply(self.id, &prepared, head, &family.units, &mut effects);
+        let evidence = state.apply(self.id, request, &prepared, head, &family.units, &mut effects)?;
         if let Some(recorded) = evidence.recorded(head) {
             self.receipts.insert((principal, request.retry_key.clone()), RetainedReceipt::Comparable { fingerprint: *prepared.fingerprint(), recorded });
         }
         let erasing = if let Evidence::Applied { branch, erasures, .. } = &evidence && !erasures.is_empty() {
-            let operations = match branch {
-                crate::submit::Branch::Primary => request.ops.as_slice(),
-                crate::submit::Branch::Alternative => request.alternative.as_ref().expect("selected alternative").on_false.as_slice(),
-            };
-            for operation in operations {
-                if let crate::submit::Mutation::Erase(erase) = operation {
+            for operation in request.selected_ops(*branch).expect("a judged branch was submitted") {
+                if let Mutation::Erase(erase) = operation {
                     effects.closed.extend(erase.units.iter().map(|unit| UnitDigest::of(unit)));
                 }
             }
+            self.masked_armings.extend(self.state.erased_armings(&effects.closed));
             family.record(self.timed_cut(position, &state), erasures, effects.closed, effects.held, effects.kept_totals);
             true
         } else {
@@ -502,7 +503,7 @@ impl State {
             *section = section.retaining(|entry| versions.contains(&entry.version));
             !section.is_empty()
         });
-        self.deadlines.retain(|(table, key), _| filter.contains(&table.table_ref(), key));
+        self.deadlines.retain(|row, _| filter.contains(&row.table, &row.row_key));
         self.expiries.retain(|(_, table, key)| filter.contains(&table.table_ref(), key));
         // A payload-free carry has a place and projection, and has no row id to apply a narrower selection to.
         self.kept_counts.retain(|(section, place, _), _| filter.entries().iter().any(|entry| {
@@ -515,26 +516,30 @@ impl State {
     }
 
     fn apply(
-        &mut self, database: [u8; 16], batch: &PreparedBatch, head: Head, erased: &BTreeSet<UnitDigest>, effects: &mut Effects,
-    ) -> Evidence {
+        &mut self, database: [u8; 16], request: &Submit, batch: &PreparedBatch, head: Head, erased: &BTreeSet<UnitDigest>,
+        effects: &mut Effects,
+    ) -> Result<Evidence, Refusal> {
         let Effects { delta, changes, feed, closed, held, kept_totals } = effects;
         let at = batch.position().0;
         let time = batch.time().0;
         let (writes, evidence) = match batch.outcome() {
             BatchOutcome::Writes { branch, writes, adds, row_deadlines, cancelled, erasures } => {
-                for cancel in cancelled { self.deadlines.remove(&(TableName::new(&cancel.address.key.table.schema, &cancel.address.key.table.table).expect("typed table"), cancel.address.key.bytes.to_vec())); }
-                for edit in row_deadlines {
-                    let key = (TableName::new(&edit.address.key.table.schema, &edit.address.key.table.table).expect("typed table"), edit.address.key.bytes.to_vec());
+                for cancel in cancelled {
+                    self.deadlines.remove(&RowAddress {
+                        table: cancel.address.key.table.clone(), row_key: cancel.address.key.bytes.to_vec(),
+                    });
+                }
+                let operations = request.selected_ops(*branch).expect("a judged branch was submitted");
+                for receipt in row_deadlines {
+                    let mutation = receipt.mutation_ordinal as usize;
+                    let refused = |_| Refusal::RowDeadline { mutation };
+                    let Some(Mutation::RowDeadline(edit)) = operations.get(mutation) else { return Err(Refusal::RowDeadline { mutation }); };
+                    let key = RowAddress { table: edit.address.key.table.clone(), row_key: edit.address.key.bytes.to_vec() };
                     let slots = self.deadlines.entry(key).or_default();
-                    match edit.armed {
-                        Some(Armed { at_micros, event_id }) => {
-                            slots.edit(&edit.address.role, Edit::Set { at_micros }, || event_id).expect("admitted slot");
-                        }
-                        None => if let Some(slot) = slots.get(&edit.address.role) {
-                            let event_id = slot.schedule().event_id;
-                            slots.edit(&edit.address.role, Edit::Cancel { event_id }, || unreachable!()).expect("admitted cancellation");
-                        },
-                    }
+                    let armed = slots.edit(&edit.address.role, edit.edit, || {
+                        receipt.armed.expect("an arming edit has an arming receipt").event_id
+                    }).map_err(refused)?;
+                    if armed != receipt.armed { return Err(Refusal::RowDeadline { mutation }); }
                 }
                 (writes, Evidence::Applied {
                     head, branch: *branch, batch_digest: *batch.fingerprint(), adds: adds.clone(), row_deadlines: row_deadlines.clone(),
@@ -542,7 +547,7 @@ impl State {
                 })
             }
             BatchOutcome::Staged { writes, mutation } => (writes, Evidence::Refused(Refusal::IndexBuilding { mutation: *mutation })),
-            BatchOutcome::Refused(cause) => return Evidence::Refused(cause.clone()),
+            BatchOutcome::Refused(cause) => return Ok(Evidence::Refused(cause.clone())),
         };
         for (ordinal, write) in writes.iter().enumerate() {
             match write {
@@ -621,7 +626,7 @@ impl State {
             merged.extend(entries.iter().cloned());
             self.sections.insert(key.clone(), Section::new(merged));
         }
-        evidence
+        Ok(evidence)
     }
 
     fn apply_row(
@@ -663,7 +668,7 @@ struct PredecessorView<'a> {
     db: &'a MemoryDatabase,
     erased: &'a BTreeSet<UnitDigest>,
     scope: &'a ReaderScope,
-    rows: BTreeMap<RowAddress, Vec<Row>>,
+    rows: BTreeMap<RowKey, Vec<Row>>,
     changes: Vec<(Predicate, Version, TableChanges)>,
     units: Vec<UnitVersion>,
 }
@@ -739,9 +744,10 @@ impl Predecessor for PredecessorView<'_> {
     fn family_root(&self) -> bool { self.db.root }
     fn covered(&self, _: &TableName, _: &[u8; 32]) -> Result<bool, Refusal> { Ok(true) }
     fn row_deadlines(&self, table: &TableName, key: Option<&[u8]>) -> Result<Vec<HeldDeadline>, Refusal> {
-        Ok(self.db.state.deadlines.iter().filter(|((name, row), _)| name == table && key.is_none_or(|key| row == key)).flat_map(|((_, row), slots)| {
+        let table = table.table_ref();
+        Ok(self.db.state.deadlines.iter().filter(|(row, _)| row.table == table && key.is_none_or(|key| row.row_key == key)).flat_map(|(row, slots)| {
             slots.armed().chain(slots.pending().map(|(role, fired)| (role, fired.armed)))
-                .map(|(role, armed)| HeldDeadline { row_key: row.clone(), role: role.to_owned(), armed })
+                .map(|(role, armed)| HeldDeadline { row_key: row.row_key.clone(), role: role.to_owned(), armed })
         }).collect())
     }
 }
@@ -753,7 +759,7 @@ mod tests {
         filter::ValidSelect,
         model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableDef},
         query::{Answer, Projection, Shape},
-        submit::{EraseUnits, Mutation, PutRow, Term},
+        submit::{EraseUnits, PutRow, Term},
     };
     use std::{future::Future, pin::pin, task::{Context, Poll, Waker}};
 
@@ -807,6 +813,66 @@ mod tests {
         let read = complete(db.read(&[text()], at, &ReaderScope::Unrestricted, 1 << 20, Timestamp(20))).unwrap();
         let Answer::Ranked(page) = &read.result.answers[0].answer else { panic!("ranked page") };
         page.rows.iter().map(|((row, _), score)| (row.id.clone(), *score)).collect()
+    }
+
+    #[test]
+    fn memory_fired_deadlines_keep_their_id_until_acknowledged_and_rekey_on_restore() {
+        use bytes::Bytes;
+        use rtdb_value::row_deadline::{Edit, RowRange, restored_deadline_event_id};
+        use crate::submit::{Key, RowDeadlineAddress, RowDeadlineEdit};
+
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        apply(&mut db, 1, vec![definition()]);
+        let table = table().table_ref();
+        let edit = |id, edit| Mutation::RowDeadline(RowDeadlineEdit {
+            address: RowDeadlineAddress {
+                key: Key { table: table.clone(), bytes: Bytes::from(rtdb_value::place::row_key(b"one", &[id])) },
+                role: "expire".into(),
+            },
+            edit,
+        });
+        let Evidence::Applied { row_deadlines, .. } = apply(&mut db, 2, vec![
+            put(2, "fox", b"two"), edit(2, Edit::Set { at_micros: 4 }),
+            put(1, "fox", b"one"), edit(1, Edit::Set { at_micros: 4 }),
+        ]) else { panic!("armed") };
+        let event = row_deadlines[1].armed.unwrap().event_id;
+        let birth = db.cut();
+        let rows = RowRange { table: Some(&table), start: &[], end: None };
+        db.fire_due_deadlines(Timestamp(3)).unwrap();
+        assert!(db.fired_deadlines(rows, None, 0).unwrap().is_empty());
+
+        db.fire_due_deadlines(Timestamp(4)).unwrap();
+        db.fire_due_deadlines(Timestamp(5)).unwrap();
+        let first = &db.fired_deadlines(rows, None, 1).unwrap()[0];
+        assert_eq!(first.row.row_key, rtdb_value::place::row_key(b"one", &[1]));
+        assert_eq!(first.slot.armed.event_id, event);
+        assert_eq!(first.slot.fired_at_micros, 4);
+        let after = first.key();
+        let second = db.fired_deadlines(rows, Some(&after), 1).unwrap();
+        assert_eq!(second[0].row.row_key, rtdb_value::place::row_key(b"one", &[2]));
+        assert_eq!(db.cut(), birth);
+
+        apply(&mut db, 5, vec![edit(1, Edit::Cancel { event_id: event })]);
+        assert_eq!(db.fired_deadlines(rows, None, 0).unwrap(), second);
+        let marker = db.restore(birth.basis.position(), Timestamp(6)).unwrap();
+        assert!(db.fired_deadlines(rows, None, 0).unwrap().is_empty());
+        db.fire_due_deadlines(Timestamp(7)).unwrap();
+        let rekeyed = db.fired_deadlines(rows, None, 0).unwrap();
+        assert_eq!(rekeyed.len(), 2);
+        let replacement = restored_deadline_event_id(event, marker.basis.position(), birth.basis.position());
+        assert_ne!(replacement, event);
+        assert_eq!(rekeyed[0].slot.armed.event_id, replacement);
+        assert_eq!(rekeyed[0].slot.fired_at_micros, 7);
+
+        let stale_ack = Submit {
+            database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: vec![8; 16],
+            guards: Vec::new(), alternative: None, within: None,
+            ops: vec![edit(1, Edit::Cancel { event_id: event })],
+        };
+        assert_eq!(db.submit(&stale_ack, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(8)),
+            Err(Refusal::RowDeadline { mutation: 0 }));
+        assert_eq!(db.cut(), marker);
+        assert_eq!(db.fired_deadlines(rows, None, 0).unwrap(), rekeyed);
     }
 
     #[test]

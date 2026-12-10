@@ -35,6 +35,10 @@ impl Retention {
         self.holds.retain(|_, pin| pin.holds(self.witnessed_lo));
     }
 
+    pub(super) fn witnessed_time(&self) -> Timestamp {
+        self.witnessed_lo.unwrap_or(Timestamp::MIN)
+    }
+
     pub(super) fn pins_before(&self, at: Timestamp) -> u64 {
         self.holds.values().filter(|pin| pin.time < at).count() as u64
     }
