@@ -10,13 +10,20 @@
         "a settle applies an entry only over the exact state it names": "if\\s+slot\\.value\\.identity\\(\\)\\s+!=\\s+\\*prior\\s+\\{\\s+return\\s+Ok\\(\\(\\)\\);\\s+\\}",
         "a claim applies over a vacancy no other vacancy matches": "let\\s+nonce\\s+=\\s+Uuid::new_v4\\(\\);\\s+match\\s+self\\.routes\\(\\)\\.create\\(\\&key,\\s+\\&RouteSlot::Vacant\\s+\\{\\s+nonce\\s+\\}\\)\\.await\\?\\s+\\{",
         "the journal deletes only entries below a floor it raised first": "if\\s+Self::route_entry_position\\(\\&key\\)\\?\\s+>=\\s+floor\\s+\\{\\s+break;\\s+\\}\\s+self\\.store\\.delete\\(\\&key\\)\\.await\\?;",
+        "an append compares against the permanent tip tag": "let\\s+tag\\s+=\\s+observed\\.map\\(\\|bounds\\|\\s*\\&bounds\\.tag\\);\\s+match\\s+self\\.route_journal_bounds\\(\\)\\.cas\\(\\&self\\.route_bounds_key\\(cell\\)\\?,\\s*tag,\\s*\\&next\\)\\.await\\?",
+        "publication follows settlement": "self\\.settle_route_entry\\(cell,\\s*entry\\)\\.await\\?;\\s+if\\s+self\\.route_bounds\\(cell\\)\\.await\\?\\.floor\\s*<=\\s*entry\\.position\\s+\\{\\s+let\\s+_\\s*=\\s*self\\.route_journal\\(\\)\\.create\\(\\&key,\\s*entry\\)\\.await\\?;",
+        "the floor is committed before trimming from it": "let\\s+next\\s+=\\s+RouteJournalBounds\\s+\\{\\s*floor,\\s*through:\\s*entry\\.position,\\s*entry:\\s*Some\\(entry.clone\\(\\)\\)\\s*\\};[\\s\\S]*?CasOutcome::Applied\\(_\\)\\s*=>\\s*\\{[\\s\\S]*?self\\.trim_route_journal\\(cell,\\s*floor\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/records/routes/feed.rs"
+      ],
+      "require": {
         "a cursor below the floor is refused with the floor": "limit:\\s+usize\\)\\s+->\\s+Result<RouteChanges>\\s+\\{\\s+let\\s+bounds\\s+=\\s+self\\.route_bounds\\(cell\\)\\.await\\?;\\s+let\\s+floor\\s+=\\s+bounds\\.floor;\\s+if\\s+after\\.next\\(\\)\\s+<\\s+floor\\s+\\{\\s+return\\s+Ok\\(RouteChanges::Expired\\s+\\{\\s+floor\\s+\\}\\);\\s+\\}",
         "the feed delivers consecutive positions and no other": "Some\\(entry\\)\\s+if\\s+entry\\.position\\s+==\\s+expected\\s+=>\\s+\\{",
-        "an append compares against the permanent tip tag": "let\\s+tag\\s+=\\s+observed\\.map\\(\\|bounds\\|\\s*\\&bounds\\.tag\\);\\s+match\\s+self\\.route_journal_bounds\\(\\)\\.cas\\(\\&self\\.route_bounds_key\\(cell\\)\\?,\\s*tag,\\s*\\&next\\)\\.await\\?",
         "a snapshot's first page reports a settled journal position": "None\\s+=>\\s+\\(self\\.snapshot_route_tip\\(cell\\)\\.await\\?,\\s+None\\),",
         "a snapshot advances to the accepted tip only after publication": "if\\s+self\\.route_journal\\(\\)\\.read\\(\\&self\\.route_entry_key\\(cell,\\s*entry\\.position\\)\\?\\)\\.await\\?\\.is_some\\(\\)\\s+\\{\\s+return\\s+Ok\\(entry\\.position\\);\\s+\\}",
-        "publication follows settlement": "self\\.settle_route_entry\\(cell,\\s*entry\\)\\.await\\?;\\s+if\\s+self\\.route_bounds\\(cell\\)\\.await\\?\\.floor\\s*<=\\s*entry\\.position\\s+\\{\\s+let\\s+_\\s*=\\s*self\\.route_journal\\(\\)\\.create\\(\\&key,\\s*entry\\)\\.await\\?;",
-        "the floor is committed before trimming from it": "let\\s+next\\s+=\\s+RouteJournalBounds\\s+\\{\\s*floor,\\s*through:\\s*entry\\.position,\\s*entry:\\s*Some\\(entry.clone\\(\\)\\)\\s*\\};[\\s\\S]*?CasOutcome::Applied\\(_\\)\\s*=>\\s*\\{[\\s\\S]*?self\\.trim_route_journal\\(cell,\\s*floor\\)\\.await\\?;",
         "a pending tip is emitted only at the next feed position": "if\\s+changes\\.len\\(\\)\\s*<\\s*limit\\s+&&\\s+let\\s+Some\\(entry\\)\\s*=\\s*bounds\\.entry\\s+&&\\s+entry\\.position\\s*==\\s*expected\\s+\\{\\s+changes\\.push\\(entry\\);"
       }
     },
