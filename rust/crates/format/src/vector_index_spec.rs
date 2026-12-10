@@ -65,15 +65,20 @@ impl VectorSpec {
     }
 }
 
-/// SQL's cosine operand projected into the router's float32 domain.
+/// SQL's exact cosine operand and its projection into the router's float32 domain.
 /// Scale before narrowing so a finite, nonzero operand remains finite and nonzero.
-pub fn routing_components(value: &Value) -> Option<Vec<f32>> {
+pub fn cosine_components(value: &Value) -> Option<(Vec<f64>, Vec<f32>)> {
     let view = value.list_view()?;
     if !(1..=4096).contains(&view.len()) { return None; }
     let components = (0..view.len()).map(|index| view.cosine_component(index)).collect::<Option<Vec<_>>>()?;
     let scale = components.iter().fold(0.0f64, |scale, component| scale.max(component.abs()));
     if scale == 0.0 { return None; }
-    Some(components.into_iter().map(|component| (component / scale) as f32).collect())
+    let routing = components.iter().map(|component| (component / scale) as f32).collect();
+    Some((components, routing))
+}
+
+pub fn routing_components(value: &Value) -> Option<Vec<f32>> {
+    cosine_components(value).map(|(_, routing)| routing)
 }
 
 #[cfg(test)]

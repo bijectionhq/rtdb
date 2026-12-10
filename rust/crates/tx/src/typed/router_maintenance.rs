@@ -280,7 +280,10 @@ pub async fn plan_router_maintenance_for(
             continue;
         }
 
-        let range = (Vec::new(), Vec::new());
+        let range = match projection.image {
+            SampleImage::Typed(_) => (Vec::new(), Vec::new()),
+            SampleImage::Sql => VectorCandidates::flat_range(b""),
+        };
         let repair = Repair {
             memory,
             derivation,

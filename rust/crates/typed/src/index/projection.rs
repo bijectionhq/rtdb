@@ -57,6 +57,15 @@ pub trait RowImage {
             _ => SpatialImage::Null,
         }
     }
+
+    fn sql_vector(&self, _column: &str) -> Option<SqlVector> { None }
+}
+
+/// SQL's row scalar reads the original numbers while the shared router places the scaled float32 operand.
+pub enum SqlVector {
+    Numeric { exact: Vec<f64>, routing: Vec<f32> },
+    Null,
+    Residual,
 }
 
 /// How a vector index places a vector: a router generation committed as rows (round-27 E2), or the flat routing of a
@@ -132,6 +141,12 @@ pub fn vector_cell_prefix(place: &[u8], generation: u64, path: &[u32]) -> Vec<u8
     append_cell_path(&mut prefix, path);
     prefix
 }
+
+/// Outside the committed log-position domain and disjoint from all model generations.
+pub const SQL_VECTOR_EXCEPTIONS: u64 = u64::MAX;
+pub const SQL_VECTOR_NULL: u8 = 0;
+pub const SQL_VECTOR_RESIDUAL: u8 = 1;
+pub const SQL_VECTOR_RECIPE: &[u8] = b"sql-cosine-f64-with-flat-exceptions-v1";
 
 /// The leading byte of a text document entry's key after its place and partitions.
 pub const TEXT_DOCUMENT: u8 = 0;
@@ -313,7 +328,25 @@ impl Projection {
                 });
             }
             Kind::Vector { column, dimensions, .. } => {
-                let FieldValue::Vector(vector) = row.field(column) else { return Derived::default() };
+                let mut payload = filters;
+                let vector = match row.sql_vector(column) {
+                    Some(SqlVector::Numeric { exact, routing: point }) if point.len() == usize::from(*dimensions) => {
+                        payload.extend(exact.iter().flat_map(|component| component.to_be_bytes()));
+                        std::borrow::Cow::Owned(point)
+                    }
+                    Some(other) => {
+                        if routing.generation() == 0 {
+                            let mut body = SQL_VECTOR_EXCEPTIONS.to_be_bytes().to_vec();
+                            body.push(if matches!(other, SqlVector::Null) { SQL_VECTOR_NULL } else { SQL_VECTOR_RESIDUAL });
+                            entries.push((keyed(&body), payload, self.contribution(row, 0)));
+                        }
+                        return Derived { entries };
+                    }
+                    None => {
+                        let FieldValue::Vector(vector) = row.field(column) else { return Derived::default() };
+                        vector
+                    }
+                };
                 if vector.len() != usize::from(*dimensions) || vector.iter().any(|component| !component.is_finite())
                     || vector.iter().all(|component| *component == 0.0)
                 {
@@ -322,7 +355,7 @@ impl Projection {
                 let mut body = routing.generation().to_be_bytes().to_vec();
                 let path = routing.route(&vector);
                 append_cell_path(&mut body, &path);
-                let payload = [filters.as_slice(), &binary_code(&vector)].concat();
+                payload.extend(binary_code(&vector));
                 entries.push((keyed(&body), payload, self.contribution(row, 0)));
             }
         }

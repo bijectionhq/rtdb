@@ -13,3 +13,6 @@ It covers live segments by computing their rows directly, and places null distan
 Missing, corrupt, or over-budget generations fall back to exact scan, as does a partition whose probe or any row the kernel refuses.
 A missing or corrupt object is also posted for repair.
 Visibility is always decided by cut resolution.
+
+The shared signed SQL projection preserves the original float64 components for the SQL scalar and uses scaled float32 components for the committed router.
+Only the flat section carries nulls and operands that require scalar evaluation, in a range excluded from training and calibration.

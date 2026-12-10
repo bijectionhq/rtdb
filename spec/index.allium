@@ -436,6 +436,8 @@ rule RefuseDefineWhileBuilding {
 -- A home SQL vector declaration derives signed sections under the flat projection and each matching staged or active committed router.
 -- The SQL vector projection identifies the column, dimensions and SQL row IID representation, with recall held at the read.
 -- A finite nonzero SQL cosine operand of the declared width is scaled into the shared router's float32 domain.
+-- Its signed entries also hold the original float64 operands used by the SQL cosine scalar.
+-- The flat projection holds null or residual versions in a disjoint key range, outside any training sample or committed generation.
 -- Apply and retained file repair assert and retract the same valid slices in the model's cells.
 -- SQL vector training and activation-cut calibration select version-exact samples from the signed flat projection.
 -- The model records the erasure units of the sampled SQL versions.

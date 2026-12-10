@@ -1,6 +1,6 @@
 //! SQL row images for the shared retained-event fold.
 
-use std::{borrow::Cow, collections::{BTreeMap, BTreeSet}, sync::Arc};
+use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use sha2::{Digest, Sha256};
 
@@ -11,13 +11,13 @@ use rtdb_format::{
     event::{StoredEvent, StoredOperation, written_basis},
     ordered_index_key::{AtomRef, KeyCodec, ORDERED_KIND, float_order},
     spatial_index_spec::{SPATIAL_KIND, SpatialSpec},
-    vector_index_spec::{VECTOR_KIND, VectorSpec, routing_components},
+    vector_index_spec::{VECTOR_KIND, VectorSpec, cosine_components},
 };
 use rtdb_text::spec::SearchSpec;
 use rtdb_typed::{
     derive::{IndexTarget, ProjectableImage},
     index::{
-        projection::{Kind, Ordered, Projection, RowImage, VersionId},
+        projection::{Kind, Ordered, Projection, RowImage, SQL_VECTOR_RECIPE, SqlVector, VersionId},
         router::{CommittedRouter, invalid_record},
         section::{IndexDelta, Section, SectionKey},
         spatial::{COVER_RECIPE, SpatialImage},
@@ -70,9 +70,13 @@ pub fn targets(declaration: &IndexDeclaration, generation: u64) -> Result<Vec<In
         let projection = Projection { kind, filters: Vec::new(), partitions, sums: Vec::new(), backfills: None };
         projection.validate()?;
         let mut target = IndexTarget::unrouted(declaration.table.clone(), generation, projection);
-        if declaration.kind == SEARCH_KIND || declaration.kind == VECTOR_KIND {
+        if declaration.kind == SEARCH_KIND {
             target.key.identity = Sha256::new_with_prefix(b"rtdb.index.v1/sql-row-iid\0")
                 .chain_update(target.key.identity).finalize().into();
+        }
+        if declaration.kind == VECTOR_KIND {
+            target.key.identity = Sha256::new_with_prefix(b"rtdb.index.v1/sql-row-iid\0")
+                .chain_update(target.key.identity).chain_update(SQL_VECTOR_RECIPE).finalize().into();
         }
         if spatial.is_some() {
             target.key.identity = Sha256::new_with_prefix(b"rtdb.index.v1/sql-spatial-iid\0")
@@ -118,8 +122,6 @@ impl RowImage for &SqlImage<'_> {
             Some(Value::Utf8(value)) => FieldValue::Utf8(value),
             Some(Value::Binary(value)) => FieldValue::Binary(value),
             Some(Value::Null | Value::Undefined) | None => FieldValue::Null,
-            Some(value @ (Value::List(_) | Value::FixedSizeList(_))) => routing_components(value)
-                .map_or(FieldValue::Composite, |components| FieldValue::Vector(Cow::Owned(components))),
             Some(_) => FieldValue::Composite,
         }
     }
@@ -141,6 +143,14 @@ impl RowImage for &SqlImage<'_> {
             Some(Value::Null | Value::Undefined) | None => SpatialImage::Null,
             Some(_) => SpatialImage::Residual,
         }
+    }
+
+    fn sql_vector(&self, column: &str) -> Option<SqlVector> {
+        Some(match self.cells.get(column) {
+            Some(Value::Null | Value::Undefined) | None => SqlVector::Null,
+            Some(value) => cosine_components(value)
+                .map_or(SqlVector::Residual, |(exact, routing)| SqlVector::Numeric { exact, routing }),
+        })
     }
 }
 
@@ -440,7 +450,7 @@ mod tests {
         use rtdb_format::vector_index_spec::Method;
         use rtdb_typed::index::{
             generation::{RouterGeneration, RouterScope, router_section_identity},
-            projection::{VectorRouting, vector_cell_prefix, vector_generation_prefix},
+            projection::{SQL_VECTOR_EXCEPTIONS, SQL_VECTOR_NULL, SQL_VECTOR_RESIDUAL, VectorRouting, vector_cell_prefix, vector_generation_prefix},
             router::RouterModel,
         };
         use rtdb_value::coord::Version;
@@ -490,7 +500,14 @@ mod tests {
         };
         let first = put(1, [f64::MAX / 2.0, -f64::MAX], Interval::ALL);
         let replacement = put(3, [0.0, 0.0], Interval::from_micros(10, 20).unwrap());
-        let histories = BTreeMap::from([(first.iid, vec![replacement.clone(), first.clone()])]);
+        let absent = StoredEvent {
+            iid: Iid([8; 16]), operation: StoredOperation::Put(StructFields::from([("embedding".into(), Value::Null)])),
+            ..first.clone()
+        };
+        let histories = BTreeMap::from([
+            (first.iid, vec![replacement.clone(), first.clone()]),
+            (absent.iid, vec![absent.clone()]),
+        ]);
         let delta = write_entries(
             std::slice::from_ref(&routed), std::slice::from_ref(&replacement), &[vec![first.clone()]], 0,
         ).unwrap();
@@ -499,7 +516,7 @@ mod tests {
             derive_target(&routed, std::slice::from_ref(&replacement), &histories).unwrap(),
         ];
         assert_eq!(routed_sections[1], Section::new(delta[&key].clone()));
-        let flat_sections = [derive_target(flat, &[first.clone(), replacement], &histories).unwrap()];
+        let flat_sections = [derive_target(flat, &[first.clone(), replacement.clone(), absent.clone()], &histories).unwrap()];
 
         let scan = |sections: &[Section], prefix, cut, time, valid| {
             let mask = EraseMask::default();
@@ -518,6 +535,27 @@ mod tests {
             assert_eq!(scan(&routed_sections, cell.clone(), cut, time, valid), expected);
             assert_eq!(scan(&flat_sections, vector_generation_prefix(b"", 0), cut, time, valid), expected);
         }
+        let exception = |tag| {
+            let mut prefix = vector_generation_prefix(b"", SQL_VECTOR_EXCEPTIONS);
+            prefix.push(tag);
+            prefix
+        };
+        let residual = exception(SQL_VECTOR_RESIDUAL);
+        assert!(scan(&flat_sections, residual.clone(), 2, 20, 15).is_empty());
+        assert_eq!(scan(&flat_sections, residual.clone(), 3, 30, 15), [version_of(&replacement)]);
+        assert!(scan(&flat_sections, residual.clone(), 3, 30, 25).is_empty());
+        assert!(scan(&routed_sections, residual, 3, 30, 15).is_empty());
+        assert_eq!(scan(&flat_sections, exception(SQL_VECTOR_NULL), 3, 30, 15), [version_of(&absent)]);
+
+        let bounds = TemporalBounds {
+            system_time: Interval::from_micros(20, 21).unwrap(),
+            valid_time: Interval::from_micros(15, 16).unwrap(),
+        };
+        let mask = EraseMask::default();
+        let range = prefix_range(cell);
+        let read = IndexRead::new(&routed_sections, 2, &mask);
+        let entry = read.entries_bitemporal(&range, ScanDirection::Forward, bounds, 30).next().unwrap();
+        assert_eq!(&entry.payload[..16], &[f64::MAX / 2.0, -f64::MAX].into_iter().flat_map(f64::to_be_bytes).collect::<Vec<_>>());
     }
 
     #[test]
