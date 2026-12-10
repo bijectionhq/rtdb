@@ -696,7 +696,7 @@ fn unerased(view: &impl Predecessor, closing: &BTreeSet<Vec<u8>>, write: &Write,
 
 fn materialize<'v, V: Predecessor>(
     judged: &'v AtCommit<'v, V>, branch: Branch, initial: Vec<Write>, ops: &[Mutation],
-    condition_adds: Vec<AddResult>, identity: BatchIdentity<'_>,
+    condition: &[BoundedAdd], identity: BatchIdentity<'_>,
 ) -> Result<BatchOutcome, Refusal> {
     let view = judged.view;
     let mut overlay = Overlay { view: judged, defs: BTreeMap::new(), visibility: BTreeMap::new(), fresh: BTreeSet::new(), put: BTreeSet::new(), rows: BTreeMap::new() };
@@ -706,12 +706,26 @@ fn materialize<'v, V: Predecessor>(
     }).flatten().collect();
     let mut cancellations = Cancellations { commit_time: identity.time.0, ..Cancellations::default() };
     let mut writes = Vec::with_capacity(initial.len());
+    let mut bound_changes = bounds::Changes::default();
+    let mut condition_adds = Vec::with_capacity(condition.len());
     for (mutation, write) in initial.into_iter().enumerate() {
         unerased(view, &closing, &write, mutation).map_err(|cause| {
-            if condition_adds.is_empty() { cause } else { cause.at(SubmitSite::Condition) }
+            if condition.is_empty() { cause } else { cause.at(SubmitSite::Condition) }
         })?;
         // A sweep page is one operation. Conditional adds contribute only puts.
         cancellations.removes(view, 0, &write)?;
+        let source = if let Some(add) = condition.get(mutation) {
+            let ordinal = u32::try_from(mutation).map_err(|_| Refusal::InvalidMutation { mutation })?;
+            condition_adds.push(AddResult { mutation_ordinal: ordinal, effective_delta: add.delta });
+            Some(bounds::Source::Add {
+                origin: bounds::Origin::ConditionAdd(ordinal), column: &add.column, delta: add.delta,
+                creates: overlay.stored(&add.table, &row_key(&add.place, &add.id))?
+                    .is_none_or(|row| !row.live_at(judged.time)),
+            })
+        } else {
+            None
+        };
+        bound_changes.record(judged.time, &write, source);
         append(&mut overlay, &mut writes, write)?;
     }
     let mut adds = Vec::new();
@@ -724,6 +738,8 @@ fn materialize<'v, V: Predecessor>(
             return Err(Refusal::InvalidMutation { mutation });
         }
         let mut emitted = Vec::new();
+        let origin = bounds::Origin::Mutation(ordinal);
+        let mut source = bounds::Source::Replace(origin);
         match op {
             Mutation::Define(def) | Mutation::DefineGoverned { def, .. } | Mutation::Stage { def, .. } => {
                 let visibility = match op {
@@ -838,6 +854,7 @@ fn materialize<'v, V: Predecessor>(
                 };
                 adds.push(AddResult { mutation_ordinal: ordinal, effective_delta: delta });
                 if delta != 0 || current.as_ref().is_none_or(|row| row.expires != expires) {
+                    source = bounds::Source::Add { origin, column: &add.column, delta, creates: current.is_none() };
                     emitted.push(Write::Put { table: add.table.clone(), row: added_row(current.as_ref(), add, before + delta, expires) });
                 }
             }
@@ -877,6 +894,7 @@ fn materialize<'v, V: Predecessor>(
         for write in emitted {
             unerased(view, &closing, &write, mutation)?;
             cancellations.removes(view, ordinal, &write)?;
+            bound_changes.record(judged.time, &write, Some(source));
             append(&mut overlay, &mut writes, write)?;
         }
     }
@@ -906,7 +924,10 @@ fn materialize<'v, V: Predecessor>(
     let ended = bounds::ended(judged, &overlay, &writes)?;
     writes.extend(ended);
     // The escrowed bounds the batch's rows spend against, judged at its commit (SHARD-v2 R59, R45): their rows join its writes.
-    let bounded = bounds::spend(judged, &overlay, &writes)?;
+    let bounded = match bounds::spend(judged, &overlay, &bound_changes) {
+        Err(cause @ Refusal::CapacityExceeded(_)) => return Ok(BatchOutcome::Refused(cause.at(branch.into()))),
+        judged => judged?,
+    };
     writes.extend(bounded);
     Ok(BatchOutcome::Writes { branch, writes, adds, condition_adds, row_deadlines, cancelled: cancellations.cancelled, erasures })
 }
@@ -1116,17 +1137,13 @@ impl SubmitJudge {
         if writes.is_empty() && ops.is_empty() {
             return Ok(Resolution::Validated { head, branch });
         }
-        let condition_adds = submit.selected_adds(branch).iter().enumerate().map(|(index, add)| {
-            let mutation_ordinal = u32::try_from(index).map_err(|_| Refusal::InvalidMutation { mutation: index })?;
-            Ok(AddResult { mutation_ordinal, effective_delta: add.delta })
-        }).collect::<Result<Vec<_>, Refusal>>()?;
         let selected_branch = submit.alternative.as_ref().map(|_| branch);
         let outcome = materialize(
             &judged,
             branch,
             writes,
             ops,
-            condition_adds,
+            submit.selected_adds(branch),
             BatchIdentity {
                 fingerprint: &fingerprint,
                 time,

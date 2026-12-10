@@ -83,6 +83,8 @@ impl SubmitFrame {
             BatchOutcome::Refused(Refusal::OutsideWindow(WindowSide::Early)) => refused(proto::TimeRefusal::OutsideEarly),
             BatchOutcome::Refused(Refusal::OutsideWindow(WindowSide::Late)) => refused(proto::TimeRefusal::OutsideLate),
             BatchOutcome::Refused(Refusal::ClockExhausted) => refused(proto::TimeRefusal::ClockExhausted),
+            BatchOutcome::Refused(cause) if cause.bound_denial().is_some() =>
+                Outcome::CapacityRefused(crate::transact::adapter_refusal(cause)?),
             BatchOutcome::Refused(_) => return Err(invalid_frame()),
         };
         Ok(proto::SubmitFrame {
@@ -172,6 +174,13 @@ impl SubmitFrame {
                     Ok(proto::TimeRefusal::Unspecified) | Err(_) => return Err(invalid_frame()),
                 };
                 BatchOutcome::Refused(refusal)
+            }
+            Outcome::CapacityRefused(refusal) => {
+                let cause = crate::transact::adapter_refusal_of(refusal).map_err(|_| invalid_frame())?;
+                if cause.bound_denial().is_none() {
+                    return Err(invalid_frame());
+                }
+                BatchOutcome::Refused(cause)
             }
         };
         Ok(Self {

@@ -50,7 +50,7 @@ impl StoredReceipt {
         let publication_intent = if tx.metadata.staging().is_some() {
             tx.canonical_request().ok_or_else(invalid_record)?.decode()?.adapter
                 .ok_or_else(invalid_record)?.publication_intent
-        } else if tx.kept_owner.is_some() {
+        } else if tx.kept_owner.is_some() || tx.is_recorded_total_bound_refusal() {
             // The share of a publication settled across the owners of a database of shards (SHARD-v2 R37) writes its receipt at
             // the anchor's owner, which may hold no part: the intent is the request's, whatever this owner settles.
             match tx.canonical_request() {
@@ -158,11 +158,11 @@ pub(crate) fn lookup_view<T>(
 }
 
 impl TransactState {
-    /// A successful Publish consumes its key. A late Stage must not recreate its open directory.
+    /// An applied or capacity-denied Publish consumes its key, so another Stage cannot change its manifest.
     pub fn require_open_publication(&self, set: &ReadSet, key: &[u8]) -> Result<Lookup<()>> {
         lookup(set, self.head(), |reads| {
             if let Some(stored) = find_receipt(reads, key, None)?
-                && stored.is_applied_publication()
+                && (stored.is_applied_publication() || super::recorded_total_bound_refusal(&stored.receipt))
             {
                 return Err(conflicting_key());
             }
@@ -177,7 +177,7 @@ impl TransactState {
 
         lookup(set, self.head(), |reads| {
             let Some(stored) = find_receipt(reads, key, None)? else { return Ok(None); };
-            if !stored.is_applied_publication() { return Ok(None); }
+            if !stored.is_applied_publication() && !super::recorded_total_bound_refusal(&stored.receipt) { return Ok(None); }
             let meta = &self.head().meta;
             let retention = adapter_receipt_retention(self.adapter_receipt_retention(), meta.readable_window());
             let refusal = if receipt_expired(stored.receipt.system_time, retention, meta.witnessed_lo()) {

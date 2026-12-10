@@ -449,6 +449,8 @@ message AdapterRefusal {
     optional string index = 2;
     repeated TypedValue scope = 3;
     optional bool full = 4;
+    repeated uint32 contributing_mutation_indices = 5;
+    repeated uint32 contributing_condition_add_indices = 6;
   }
   oneof kind {
     WindowSide outside_window = 1;
@@ -1463,6 +1465,7 @@ message SubmitFrame {
   oneof outcome {
     Writes writes = 10;
     TimeRefusal refused = 11;
+    AdapterRefusal capacity_refused = 14;
   }
 }
 

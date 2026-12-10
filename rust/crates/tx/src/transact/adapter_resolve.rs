@@ -1745,7 +1745,7 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
             }
             (Outcome::Then, decided)
         }
-        BatchOutcome::Refused(_) => (Outcome::Refused { error: clock_refused() }, Decided::default()),
+        BatchOutcome::Refused(cause) => (Outcome::Refused { error: recorded_refusal(cause) }, Decided::default()),
     };
     let receipt = Receipt {
         key: request.key.clone(), basis: cut.basis, system_time: cut.system_time, outcome, replayed: false,
@@ -1765,6 +1765,10 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
 
 fn clock_refused() -> Anomaly {
     Anomaly::from_code(crate::errors::CLOCK_REFUSED, "The submission's requested time cannot be assigned")
+}
+
+fn recorded_refusal(cause: &Refusal) -> Anomaly {
+    if cause.bound_denial().is_some() { Anomaly::capacity_exceeded() } else { clock_refused() }
 }
 
 fn index_building() -> Anomaly {
@@ -2142,11 +2146,21 @@ pub(super) fn check_record(tx: &ResolvedTransact, head: Cut) -> Result<()> {
                 return Err(invalid_record());
             }
         }
-        BatchOutcome::Refused(_) => {
-            if !matches!(&receipt.outcome, Outcome::Refused { error } if error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::ClockRefused)))
+        BatchOutcome::Refused(cause) => {
+            if !matches!(&receipt.outcome, Outcome::Refused { error } if error.code == recorded_refusal(cause).code)
                 || !tx.effects.is_empty() || !tx.metadata.is_empty()
             {
                 return Err(invalid_record());
+            }
+            if let Some((branch, disclosure)) = cause.bound_denial() {
+                let ops = submit.selected_ops(branch).ok_or_else(invalid_record)?;
+                let adds = submit.selected_adds(branch);
+                if adapter.visibility.reader_scope_token().is_none()
+                    || disclosure.contributors.mutations.iter().any(|&index| index as usize >= ops.len())
+                    || disclosure.contributors.condition_adds.iter().any(|&index| index as usize >= adds.len())
+                {
+                    return Err(invalid_record());
+                }
             }
         }
 

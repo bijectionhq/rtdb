@@ -45,6 +45,13 @@ The principal's row authority continues to govern reads and guards, independentl
 The Stage part digest authenticates its admitted token, and Publish evaluates with the token only when it matches every staged part.
 Embedded typed append takes explicit admitted decision visibility, which has least bound clearance until given an admitted token.
 The typed receipt fingerprint binds the effective token, and a Publish retry also binds the assertion against its exact manifest.
+A cleared total-bound denial has its own ordered receipt and ledger entry with no row effects.
+`SubmitReply.refusal_site` identifies the selected arm.
+`CapacityExceeded.contributing_mutation_indices` names the zero-based operations in that arm that contribute to the refused net debit.
+`CapacityExceeded.contributing_condition_add_indices` addresses a successful condition's add group separately.
+The judge omits overwritten effects, zero-net rows and net refunds.
+An identity-free capacity refusal omits both index lists, the fit bit and the bound's identity.
+An exact denied Publish retry reads its receipt before the staging directory, and Abandon can still release the denied manifest's parts.
 The single-owner data API issues `Answer.recorded_answer` for a complete row, count or group answer whose bounded recipe can be sealed.
 `Guard.answer` redeems that seal under the same database, retained cut, restore incarnation and effective read scope.
 The writer checks the signed footprint first, then evaluates only observations the matcher marks as possibly changed at the ordered predecessor and assigned time.

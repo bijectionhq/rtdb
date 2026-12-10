@@ -1,0 +1,52 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/typed/src/judge.rs"
+      ],
+      "require": {
+        "an above-bound reply records the chosen arm at its decided cut": "return\\s+Ok\\(BatchOutcome::Refused\\(cause\\.at\\(branch\\.into\\(\\)\\)\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/judge/bounds.rs"
+      ],
+      "require": {
+        "only positive net changes by a cleared submit collect sources": "if\\s+entry\\.cleared\\s+\\&\\&\\s+delta\\s+>\\s+0\\s+\\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/judge/bounds.rs"
+      ],
+      "require": {
+        "an overwritten row drops earlier sources": "Some\\(Source::Replace\\(origin\\)\\)\\s+=>\\s+\\{\\s+self\\.replacement\\s+=\\s+Some\\(origin\\);\\s+self\\.adds\\.clear\\(\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/adapter/frame.rs"
+      ],
+      "require": {
+        "capacity denials round trip through the ordered submit frame": "Outcome::CapacityRefused\\(crate::transact::adapter_refusal\\(cause\\)\\?\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/receipts.rs"
+      ],
+      "require": {
+        "a denied Publish retry preserves the exact recorded terminal outcome": "if\\s+!stored\\.is_applied_publication\\(\\)\\s+\\&\\&\\s+!super::recorded_total_bound_refusal\\(\\&stored\\.receipt\\)\\s+\\{\\s+return\\s+Ok\\(None\\);\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/protocol/native.rs"
+      ],
+      "require": {
+        "the public refusal exposes both source lists only inside a cleared disclosure": "capacity\\.disclosure\\.as_ref\\(\\)\\.map_or_else\\(refusal::CapacityExceeded::default,\\s+\\|disclosure\\|\\s+refusal::CapacityExceeded\\s+\\{\\s+table:\\s+Some\\(typed_wire::table_to_wire\\(\\&disclosure\\.table\\)\\),\\s+index:\\s+disclosure\\.index\\.clone\\(\\),\\s+scope:\\s+disclosure\\.scope\\.iter\\(\\)\\.map\\(typed_wire::value_to_wire\\)\\.collect\\(\\),\\s+full:\\s+Some\\(disclosure\\.full\\),\\s+contributing_mutation_indices:\\s+disclosure\\.contributors\\.mutations\\.iter\\(\\)\\.copied\\(\\)\\.collect\\(\\),\\s+contributing_condition_add_indices:\\s+disclosure\\.contributors\\.condition_adds\\.iter\\(\\)\\.copied\\(\\)\\.collect\\(\\),"
+      }
+    }
+  ]
+}

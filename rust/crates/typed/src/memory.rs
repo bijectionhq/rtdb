@@ -1243,8 +1243,9 @@ mod tests {
             vec![condition.clone(), put(1, "fox", b"u1"), put(2, "fox", b"u2")], &writer) else {
             panic!("two new holders must be refused");
         };
-        assert_eq!(capacity.full, Some(true));
-        assert!(capacity.scope.is_empty());
+        let disclosure = capacity.disclosure.unwrap();
+        assert!(disclosure.full);
+        assert!(disclosure.scope.is_empty());
         assert_eq!(db.cut().basis.position(), 1);
 
         apply(&mut db, 3, vec![put(1, "fox", b"u1")]);

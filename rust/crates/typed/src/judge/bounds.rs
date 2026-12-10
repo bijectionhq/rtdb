@@ -39,7 +39,7 @@ use super::{AtCommit, Overlay};
 use crate::{
     bound::{self, BoundKey},
     model::{IndexKind, Row, TableDef, TableName, TotalBound, Value},
-    submit::{Capacity, DeleteValidTime, Predecessor, Refusal, SystemOrigin, Write},
+    submit::{BoundContributors, Capacity, DeleteValidTime, Predecessor, Refusal, SystemOrigin, Write},
 };
 
 /// A bounded total of a table.
@@ -103,6 +103,7 @@ struct Held {
     fresh: bool,
     /// Each owner's signed net change of the bound in this batch.
     spends: BTreeMap<u64, i128>,
+    contributors: BTreeMap<u64, BoundContributors>,
     parent: Option<BoundRow>,
     blocks: BTreeMap<u64, BlockRow>,
     moved_parent: bool,
@@ -112,7 +113,8 @@ struct Held {
 impl Held {
     fn new(max: u64, scope: Vec<Value>, cleared: bool, fresh: bool) -> Self {
         Self {
-            max, scope, cleared, fresh, spends: BTreeMap::new(), parent: None, blocks: BTreeMap::new(), moved_parent: false,
+            max, scope, cleared, fresh, spends: BTreeMap::new(), contributors: BTreeMap::new(),
+            parent: None, blocks: BTreeMap::new(), moved_parent: false,
             moved: BTreeSet::new(),
         }
     }
@@ -176,21 +178,103 @@ impl Held {
     }
 }
 
-/// The bound rows the batch's `writes` move, judged at the commit's time: the writes to append, or the refusal.
-pub(super) fn spend<V: Predecessor>(view: &AtCommit<'_, V>, overlay: &Overlay<'_, V>, writes: &[Write]) -> Result<Vec<Write>, Refusal> {
-    let time = view.time;
-    // Each row the batch changed, once, with whether only an erase changed it.
-    let mut changed: BTreeMap<(TableName, Vec<u8>), bool> = BTreeMap::new();
-    for write in writes {
-        match write {
-            Write::Put { table, row } => { changed.insert((table.clone(), row.key()), false); }
-            Write::Delete { table, key, .. } => { changed.insert((table.clone(), key.clone()), false); }
-            Write::Erase { table, key, .. } => { changed.entry((table.clone(), key.clone())).or_insert(true); }
-            Write::Define { .. } | Write::Drop(_) | Write::EndExpiries { .. } | Write::FoldExpired { .. } => {}
+#[derive(Clone, Copy)]
+pub(super) enum Origin {
+    Mutation(u32),
+    ConditionAdd(u32),
+}
+
+impl Origin {
+    fn attribute(self, contributors: &mut BoundContributors) {
+        match self {
+            Self::Mutation(index) => contributors.mutations.insert(index),
+            Self::ConditionAdd(index) => contributors.condition_adds.insert(index),
+        };
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Source<'a> {
+    Replace(Origin),
+    Add { origin: Origin, column: &'a str, delta: i64, creates: bool },
+}
+
+#[derive(Default)]
+struct RowChange<'a> {
+    erase_only: bool,
+    replacement: Option<Origin>,
+    adds: Vec<(Origin, &'a str, i64)>,
+}
+
+impl<'a> RowChange<'a> {
+    fn record(&mut self, source: Option<Source<'a>>) {
+        match source {
+            Some(Source::Replace(origin)) => {
+                self.replacement = Some(origin);
+                self.adds.clear();
+            }
+            Some(Source::Add { origin, column, delta, creates }) => {
+                if creates {
+                    self.replacement = Some(origin);
+                    self.adds.clear();
+                }
+                if delta != 0 { self.adds.push((origin, column, delta)); }
+            }
+            None => {}
         }
     }
+
+    fn attribute(
+        &self, bound: &TotalBound, delta: i128, before_in_scope: bool, after_in_scope: bool,
+        before: Option<&Row>, after: Option<&Row>, contributors: &mut BoundContributors,
+    ) {
+        let mut added = 0i128;
+        for &(origin, column, change) in &self.adds {
+            if after_in_scope && column == bound.sum.as_str() {
+                added += i128::from(change);
+                if change > 0 { origin.attribute(contributors); }
+            }
+            if before_in_scope != after_in_scope && bound.scope.iter().any(|name| name == column)
+                && before.and_then(|row| row.columns.get(column)) != after.and_then(|row| row.columns.get(column))
+            {
+                origin.attribute(contributors);
+            }
+        }
+        if delta > added && let Some(origin) = self.replacement {
+            origin.attribute(contributors);
+        }
+    }
+}
+
+/// Transient attribution at the commit instant, alongside the overlay's net rows.
+#[derive(Default)]
+pub(super) struct Changes<'a>(BTreeMap<(TableName, Vec<u8>), RowChange<'a>>);
+
+impl<'a> Changes<'a> {
+    pub(super) fn record(&mut self, time: i64, write: &Write, source: Option<Source<'a>>) {
+        let (table, key, erase_only, at_commit) = match write {
+            Write::Put { table, row } => (table, row.key(), false, row.valid.contains(time)),
+            Write::Delete { table, key, valid } => (table, key.clone(), false, valid.at(time).contains(time)),
+            Write::Erase { table, key, ends_visible, .. } => (table, key.clone(), true, *ends_visible),
+            Write::Drop(table) | Write::Define { def: TableDef { table, .. }, .. } => {
+                if matches!(write, Write::Drop(_) | Write::Define { lineage: crate::submit::Lineage::Fresh, .. }) {
+                    self.0.retain(|(name, _), _| name != table);
+                }
+                return;
+            }
+            Write::EndExpiries { .. } | Write::FoldExpired { .. } => return,
+        };
+        let changed = self.0.entry((table.clone(), key)).or_insert_with(|| RowChange { erase_only, ..RowChange::default() });
+        changed.erase_only &= erase_only;
+        if at_commit { changed.record(source); }
+    }
+}
+
+/// The bound rows the batch moves, judged at the commit's time: the writes to append, or the refusal.
+pub(super) fn spend<V: Predecessor>(view: &AtCommit<'_, V>, overlay: &Overlay<'_, V>, changes: &Changes<'_>) -> Result<Vec<Write>, Refusal> {
+    let time = view.time;
     let mut held: BTreeMap<BoundKey, Held> = BTreeMap::new();
-    for ((table, key), erase_only) in &changed {
+    for ((table, key), changed) in &changes.0 {
         if bound::is_bound_table(table) { continue; }
         let Some(def) = overlay.definition(table)? else { continue };
         let totals = bounded(&def);
@@ -203,14 +287,24 @@ pub(super) fn spend<V: Predecessor>(view: &AtCommit<'_, V>, overlay: &Overlay<'_
         let after = overlay.stored(table, key)?;
         let owner = view.view.bound_owner(table, key);
         let fresh = overlay.fresh.contains(table);
-        for total in totals.iter().filter(|total| !(*erase_only && total.keeps_erased)) {
-            for (row, sign) in [(before.as_ref(), -1i128), (after.as_ref(), 1)] {
-                let Some(row) = row else { continue };
-                let entry = held.entry(BoundKey::of(table, total.index, total.bound, row)).or_insert_with(|| {
+        for total in totals.iter().filter(|total| !(changed.erase_only && total.keeps_erased)) {
+            let bound_key = |row: &Row| BoundKey::of(table, total.index, total.bound, row);
+            let mut groups = BTreeMap::new();
+            if let Some(row) = before.as_ref() { groups.entry(bound_key(row)).or_insert((None, None)).0 = Some(row); }
+            if let Some(row) = after.as_ref() { groups.entry(bound_key(row)).or_insert((None, None)).1 = Some(row); }
+            for (group, (before_in_scope, after_in_scope)) in groups {
+                let row = after_in_scope.or(before_in_scope).expect("a scoped row");
+                let entry = held.entry(group).or_insert_with(|| {
                     let cleared = view.visibility.reader_scope_token().is_some_and(|token| total.bound.cleared_reader_scopes.contains(&token));
                     Held::new(total.bound.max, bound::scope_values(total.bound, row), cleared, fresh)
                 });
-                *entry.spends.entry(owner).or_insert(0) += sign * quantity(total.bound, row);
+                let delta = after_in_scope.map_or(0, |row| quantity(total.bound, row))
+                    - before_in_scope.map_or(0, |row| quantity(total.bound, row));
+                *entry.spends.entry(owner).or_insert(0) += delta;
+                if entry.cleared && delta > 0 {
+                    changed.attribute(total.bound, delta, before_in_scope.is_some(), after_in_scope.is_some(),
+                        before.as_ref(), after.as_ref(), entry.contributors.entry(owner).or_default());
+                }
             }
         }
     }
@@ -316,7 +410,16 @@ fn judge_bound<V: Predecessor>(view: &AtCommit<'_, V>, key: &BoundKey, bound: &m
                     break;
                 }
                 Judged::Refused(refused) => {
-                    let capacity = Capacity::refused(key.table.clone(), key.index.clone(), bound.scope.clone(), bound.cleared, refused.full());
+                    let mut contributors = BoundContributors::default();
+                    for (&owner, sources) in &bound.contributors {
+                        if bound.spends[&owner] > 0 {
+                            contributors.mutations.extend(&sources.mutations);
+                            contributors.condition_adds.extend(&sources.condition_adds);
+                        }
+                    }
+                    let capacity = Capacity::with_contributors(
+                        key.table.clone(), key.index.clone(), bound.scope.clone(), bound.cleared, refused.full(), contributors,
+                    );
                     return Err(Unread::Refused(capacity));
                 }
                 Judged::NeedsParent => parent = Some(bound.parent(view, key)?),

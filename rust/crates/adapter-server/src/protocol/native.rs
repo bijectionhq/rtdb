@@ -220,12 +220,16 @@ fn submit_refusal(database: DatabaseId, refusal: &tx::Refusal) -> proto::refusal
         tx::Refusal::KeyExpired => Reason::KeyExpired(Empty {}),
         tx::Refusal::Erased { mutation, ref unit } => Reason::Erased(refusal::Erased { mutation_index: index(mutation), unit: Bytes::copy_from_slice(unit) }),
         // The bound the refused write named, and the fit/full bit only where the judge gave it: to a writer cleared for the bound.
-        tx::Refusal::CapacityExceeded(ref capacity) => Reason::CapacityExceeded(refusal::CapacityExceeded {
-            table: Some(typed_wire::table_to_wire(&capacity.table)),
-            index: capacity.index.clone(),
-            scope: capacity.scope.iter().map(typed_wire::value_to_wire).collect(),
-            full: capacity.full,
-        }),
+        tx::Refusal::CapacityExceeded(ref capacity) => Reason::CapacityExceeded(
+            capacity.disclosure.as_ref().map_or_else(refusal::CapacityExceeded::default, |disclosure| refusal::CapacityExceeded {
+                table: Some(typed_wire::table_to_wire(&disclosure.table)),
+                index: disclosure.index.clone(),
+                scope: disclosure.scope.iter().map(typed_wire::value_to_wire).collect(),
+                full: Some(disclosure.full),
+                contributing_mutation_indices: disclosure.contributors.mutations.iter().copied().collect(),
+                contributing_condition_add_indices: disclosure.contributors.condition_adds.iter().copied().collect(),
+            }),
+        ),
         // A bound row the judge had not read is re-read and judged again before any answer; one that reaches here is evidence
         // the resolver could not gather, as `EvidenceUnavailable` is.
         tx::Refusal::InvalidKey | tx::Refusal::EvidenceUnavailable | tx::Refusal::BoundUnread { .. } | tx::Refusal::UniqueUnread(_) => {

@@ -29,6 +29,7 @@ pub use adapter_resolve::{
 pub use rtdb_index::footprint::Use;
 mod candidate;
 mod outcome;
+pub(crate) use outcome::{adapter_refusal, adapter_refusal_of};
 mod unique_claims;
 pub use unique_claims::{UniqueClaim, UniqueClaims};
 pub(crate) mod decide;
@@ -36,6 +37,10 @@ mod entry;
 pub use entry::{Metadata, MetadataSections};
 pub mod db_writer;
 pub use db_writer::{Effect, HeadState};
+
+fn recorded_total_bound_refusal(receipt: &Receipt) -> bool {
+    matches!(&receipt.adapter, Some(rtdb_typed::submit::Evidence::Refused(cause)) if cause.bound_denial().is_some())
+}
 use rtdb_fold_core::temporal::time_map::receipts_table;
 use rtdb_value::coord::TimedCut as Cut;
 /// The ownership key of a row (SHARD-v2 R57), under a name that leaves this module's `Cell` the value of a column.
@@ -961,6 +966,11 @@ impl ResolvedTransact {
     pub fn commit_ts(&self) -> Timestamp { self.commit_ts }
 
     pub fn canonical_request(&self) -> Option<&CanonicalRequest> { self.request.as_ref() }
+
+    /// The denial is a terminal typed receipt and needs its owner's receipt share even when it has no row effects.
+    pub fn is_recorded_total_bound_refusal(&self) -> bool {
+        recorded_total_bound_refusal(&self.receipt)
+    }
 
     /// The place its receipt row is anchored at: the one its request named, else `Home`.
     pub fn anchor(&self) -> Place { self.request.as_ref().map_or(Place::Home, CanonicalRequest::anchor) }

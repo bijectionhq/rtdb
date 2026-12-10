@@ -76,8 +76,9 @@ async fn placed_uniqueness_uses_both_sides_of_a_cell_split_after_takeover() {
         };
         let (_, cause) = refusal.site_and_cause();
         let adapter::Refusal::CapacityExceeded(capacity) = cause else { panic!("expected a capacity refusal, got {cause:?}"); };
-        assert_eq!(capacity.full, Some(true));
-        assert!(capacity.scope.is_empty());
+        let disclosure = capacity.disclosure.as_ref().unwrap();
+        assert!(disclosure.full);
+        assert!(disclosure.scope.is_empty());
     }
 
     let clock = Arc::new(AtomicI64::new(100));

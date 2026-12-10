@@ -760,6 +760,20 @@ impl Refusal {
             cause => (None, cause),
         }
     }
+
+    /// Attribution for a denial in an ordered submit frame.
+    pub fn bound_denial(&self) -> Option<(Branch, &CapacityDisclosure)> {
+        let (site, cause) = self.site_and_cause();
+        let branch = match site? {
+            SubmitSite::Primary => Branch::Primary,
+            SubmitSite::Alternative => Branch::Alternative,
+            SubmitSite::Condition => return None,
+        };
+        match cause {
+            Self::CapacityExceeded(capacity) => capacity.disclosure.as_ref().map(|disclosure| (branch, disclosure)),
+            _ => None,
+        }
+    }
 }
 
 /// What a capacity refusal says (SHARD-v2 R59, R45): the bound's identity, which the refused write itself supplied (the table it
@@ -767,20 +781,43 @@ impl Refusal {
 /// whose clearance dominates the bound's domain. A writer the bound is above is never refused on fit: its spend is owed as debt.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct Capacity {
+    /// The identity-free form carries no information about the bound or its occupants.
+    pub disclosure: Option<CapacityDisclosure>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct CapacityDisclosure {
     pub table: TableName,
     /// The bounded total's index.
     pub index: String,
     /// The values of the bound's `scope` columns in their declared order: the scope group the bound is held at.
     pub scope: Vec<TypedValue>,
     /// The fit/full bit (R45): `true` when the bound has no room for any positive spend, `false` when it has room, only less than
-    /// the write asked for. `None` for a writer not cleared for the bound's domain, which never learns it.
-    pub full: Option<bool>,
+    /// the write asked for.
+    pub full: bool,
+    #[serde(default)]
+    pub contributors: BoundContributors,
+}
+
+/// Zero-based sources of the refused debit, in the selected mutation arm and the successful condition's add group.
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+pub struct BoundContributors {
+    pub mutations: BTreeSet<u32>,
+    pub condition_adds: BTreeSet<u32>,
 }
 
 impl Capacity {
     /// The refusal of a spend of the bound `table`.`index` at `scope`, carrying the fit/full bit only where `cleared`.
     pub fn refused(table: TableName, index: String, scope: Vec<TypedValue>, cleared: bool, full: bool) -> Refusal {
-        Refusal::CapacityExceeded(Box::new(Self { table, index, scope, full: cleared.then_some(full) }))
+        Self::with_contributors(table, index, scope, cleared, full, BoundContributors::default())
+    }
+
+    pub(crate) fn with_contributors(
+        table: TableName, index: String, scope: Vec<TypedValue>, cleared: bool, full: bool, contributors: BoundContributors,
+    ) -> Refusal {
+        Refusal::CapacityExceeded(Box::new(Self {
+            disclosure: cleared.then_some(CapacityDisclosure { table, index, scope, full, contributors }),
+        }))
     }
 }
 

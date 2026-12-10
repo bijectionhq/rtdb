@@ -1215,6 +1215,43 @@ async fn a_later_typed_submit_in_a_group_is_judged_after_the_earlier_one_it_conf
 }
 
 #[tokio::test]
+async fn a_bound_denial_commits_only_its_receipt_and_replays_under_the_admitted_scope() {
+    use rtdb_typed::model::{IndexDef, IndexKind, TotalBound};
+    use rtdb_value::labels::ReaderScopeToken;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+    let token = ReaderScopeToken([8; 32]);
+    let mut definition = adapter_definition();
+    definition.indexes.push(IndexDef { name: "seat_count".into(), kind: IndexKind::Total {
+        group_by: Vec::new(), sums: Vec::new(), keeps_erased: false, overflow: Default::default(), on_expire: Default::default(),
+        bound: Some(TotalBound { cleared_reader_scopes: [token].into(), ..TotalBound::new(String::new(), 1, Vec::new()) }),
+    } });
+    let scope = || DecisionVisibility::unrestricted().with_reader_scope_token(Some(token));
+    cell.at(1_000);
+    let setup = submission(&cell, &writer, 1, vec![], vec![adapter::Mutation::Define(definition), put_value(b"first", b"x")]);
+    let setup = writer.writes().adapter_submit(epoch, PRINCIPAL, setup, scope()).await.unwrap();
+    assert!(matches!(setup.adapter, Some(Evidence::Applied { .. })));
+    cell.at(2_000);
+    let request = submission(&cell, &writer, 2, vec![], vec![put_value(b"second", b"x")]);
+    let denial = writer.writes().adapter_submit(epoch, PRINCIPAL, request.clone(), scope()).await.unwrap();
+    let Some(Evidence::Refused(cause)) = &denial.adapter else { panic!("a recorded bound denial") };
+    let (branch, disclosure) = cause.bound_denial().unwrap();
+    assert_eq!(branch, Branch::Primary);
+    assert_eq!(disclosure.contributors.mutations, std::collections::BTreeSet::from([0]));
+    assert_eq!(denial.basis.position(), setup.basis.position() + 1);
+    assert_eq!(stored_rows(&writer).await.len(), 1);
+    let replay = writer.writes().adapter_submit(epoch, PRINCIPAL, request.clone(), scope()).await.unwrap();
+    assert!(replay.replayed);
+    assert_eq!(replay.basis, denial.basis);
+    assert_eq!(replay.adapter, denial.adapter);
+    let denied_retry = writer.writes().adapter_submit(epoch, PRINCIPAL, request, DecisionVisibility::unrestricted()).await.unwrap();
+    assert_eq!(denied_retry.adapter, Some(Evidence::Unrecorded(Refusal::KeyConflict)));
+}
+
+#[tokio::test]
 async fn a_typed_submit_bound_to_a_departed_epoch_is_fenced_without_failing_its_group() {
     let cell = Cell::new();
     cell.create(DATABASE).await;

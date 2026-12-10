@@ -218,7 +218,7 @@ fn evidence_of(evidence: proto::AdapterEvidence, head: Head) -> Result<Evidence>
     })
 }
 
-fn adapter_refusal(refusal: &Refusal) -> Result<proto::AdapterRefusal> {
+pub(crate) fn adapter_refusal(refusal: &Refusal) -> Result<proto::AdapterRefusal> {
     use family::typed::table;
     use proto::adapter_refusal::{CapacityExceeded, GuardVersion, IncompatibleDefinition, IndexBuilding, Kind, StageHeld};
     let guard_version = |guard: usize, version: LogVersion| GuardVersion { guard: Some(guard as u64), version: Some(version.0) };
@@ -256,12 +256,16 @@ fn adapter_refusal(refusal: &Refusal) -> Result<proto::AdapterRefusal> {
         Refusal::InvalidKey => Kind::InvalidKey(proto::Empty {}),
         Refusal::EvidenceUnavailable => Kind::EvidenceUnavailable(proto::Empty {}),
         Refusal::Erased { mutation, ref unit } => Kind::Erased(proto::adapter_refusal::Erased { mutation: Some(mutation as u64), unit: Some(unit.clone()) }),
-        Refusal::CapacityExceeded(ref capacity) => Kind::CapacityExceeded(CapacityExceeded {
-            table: Some(table(&capacity.table)),
-            index: Some(capacity.index.clone()),
-            scope: capacity.scope.iter().map(family::typed::value).collect(),
-            full: capacity.full,
-        }),
+        Refusal::CapacityExceeded(ref capacity) => Kind::CapacityExceeded(
+            capacity.disclosure.as_ref().map_or_else(CapacityExceeded::default, |disclosure| CapacityExceeded {
+                table: Some(table(&disclosure.table)),
+                index: Some(disclosure.index.clone()),
+                scope: disclosure.scope.iter().map(family::typed::value).collect(),
+                full: Some(disclosure.full),
+                contributing_mutation_indices: disclosure.contributors.mutations.iter().copied().collect(),
+                contributing_condition_add_indices: disclosure.contributors.condition_adds.iter().copied().collect(),
+            }),
+        ),
         Refusal::HistoryRegressed { .. } | Refusal::ProtectedRowUnreadable | Refusal::InvalidReadWitness | Refusal::ErasedAggregateField
         | Refusal::BoundUnread { .. } | Refusal::UniqueUnread(_) | Refusal::ConstraintAboveWriter => {
             return Err(Anomaly::from_code(crate::errors::RECORD_ENCODING, "An admission refusal is answered without a record"));
@@ -276,7 +280,7 @@ fn adapter_refusal(refusal: &Refusal) -> Result<proto::AdapterRefusal> {
     Ok(proto::AdapterRefusal { kind: Some(kind), site })
 }
 
-fn adapter_refusal_of(refusal: proto::AdapterRefusal) -> Result<Refusal> {
+pub(crate) fn adapter_refusal_of(refusal: proto::AdapterRefusal) -> Result<Refusal> {
     use family::typed::table_name_of;
     use proto::adapter_refusal::Kind;
     let guard = |version: proto::adapter_refusal::GuardVersion| -> Result<(usize, LogVersion)> {
@@ -328,12 +332,25 @@ fn adapter_refusal_of(refusal: proto::AdapterRefusal) -> Result<Refusal> {
         Kind::KeyExpired(_) => Refusal::KeyExpired,
         Kind::InvalidKey(_) => Refusal::InvalidKey,
         Kind::EvidenceUnavailable(_) => Refusal::EvidenceUnavailable,
-        Kind::CapacityExceeded(capacity) => Refusal::CapacityExceeded(Box::new(rtdb_typed::submit::Capacity {
-            table: table_name_of(capacity.table)?,
-            index: required(capacity.index, "a refused bound's index")?,
-            scope: capacity.scope.into_iter().map(|value| family::typed::value_of(Some(value))).collect::<Result<_>>()?,
-            full: capacity.full,
-        })),
+        Kind::CapacityExceeded(capacity) => {
+            use rtdb_typed::submit::{BoundContributors, Capacity, CapacityDisclosure};
+            let disclosure = match capacity.full {
+                Some(full) if capacity.contributing_mutation_indices.windows(2).all(|pair| pair[0] < pair[1])
+                    && capacity.contributing_condition_add_indices.windows(2).all(|pair| pair[0] < pair[1]) => Some(CapacityDisclosure {
+                        table: table_name_of(capacity.table)?,
+                        index: required(capacity.index, "a refused bound's index")?,
+                        scope: capacity.scope.into_iter().map(|value| family::typed::value_of(Some(value))).collect::<Result<_>>()?,
+                        full,
+                        contributors: BoundContributors {
+                            mutations: capacity.contributing_mutation_indices.into_iter().collect(),
+                            condition_adds: capacity.contributing_condition_add_indices.into_iter().collect(),
+                        },
+                    }),
+                None if capacity == proto::adapter_refusal::CapacityExceeded::default() => None,
+                _ => return Err(family::invalid("Invalid capacity disclosure")),
+            };
+            Refusal::CapacityExceeded(Box::new(Capacity { disclosure }))
+        }
         Kind::Erased(erased) => Refusal::Erased {
             mutation: index(required(erased.mutation, "an erased unit's mutation")?, "refused mutation")?,
             unit: required(erased.unit, "an erased unit")?,

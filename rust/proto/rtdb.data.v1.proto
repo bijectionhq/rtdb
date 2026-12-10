@@ -2700,6 +2700,10 @@ message Refusal {
     // positive spend, false when it has room, only less than the write asked for. A writer the bound is above is never refused
     // on fit (its spend commits, owed as the bound's debt), and never receives this bit.
     optional bool full = 4;
+    // Sorted, distinct, zero-based indices of the selected arm's mutations contributing to the refused debit.
+    repeated uint32 contributing_mutation_indices = 5;
+    // Sorted, distinct, zero-based indices of the successful condition's adds contributing to the refused debit.
+    repeated uint32 contributing_condition_add_indices = 6;
   }
   message UnknownTable { Table table = 1; }
   message IncompatibleDefinition {
