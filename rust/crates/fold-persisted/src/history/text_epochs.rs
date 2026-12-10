@@ -145,6 +145,12 @@ impl DbHead {
         })
     }
 
+    pub fn has_unbacked_text_checkpoints(&self, table: &TableRef) -> bool {
+        let first = SectionKey { table: table.clone(), identity: [0; 32], generation: 0 };
+        self.index.text_epochs.unbacked.range((first, Vec::new())..).next()
+            .is_some_and(|(key, _)| key.table == *table)
+    }
+
     /// The retained numeric sources of an exact physical row identity, including retracted versions.
     pub fn text_locations_of(&self, table: &TableRef, iid: Iid) -> impl Iterator<Item = (&SectionKey, &[u8])> {
         self.index.text_epochs.by_iid.get(&(table.clone(), iid)).into_iter().flatten()

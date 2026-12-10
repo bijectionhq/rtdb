@@ -51,6 +51,7 @@ entity SearchIndex {
 -- A current read at or after an admitted boundary takes exact statistics until a table write rebuilds the affected partition.
 -- A source-backed SQL erase corrects only the retained epochs that sample its erased source contributions.
 -- It resolves placement with the canonical locality or the checkpoint's exact row identity directory.
+-- With complete numeric checkpoints, replay for a placed SQL exact erase does not read the erased row to rediscover its place.
 -- Erasure of an aggregate-only SQL checkpoint still reads the masked signed corpus until the next publication.
 -- An unsharded inherited mask folds its captured ancestor suffix and numeric source corrections in the same authenticated entry as its census.
 -- It corrects existing samples and the live image at the held row cut without advancing that cut.

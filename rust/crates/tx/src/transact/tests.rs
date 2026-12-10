@@ -796,15 +796,27 @@ async fn placed_owner_authors_and_replays_its_own_text_erase() -> Result<()> {
 fn ordered_typed_erase_authors_and_replays_numeric_corrections_without_a_corpus_read() -> Result<()> {
     let place = b"here".to_vec();
     let id = EntityId::Binary(rtdb_value::place::row_key(&place, b"gone"));
-    ordered_erase_replay(TableRef::new("app", "docs"), place, id)
+    ordered_erase_replay(TableRef::new("app", "docs"), place, id, None)
 }
 
 #[test]
 fn ordered_sql_erase_authors_and_replays_numeric_corrections_without_a_corpus_read() -> Result<()> {
-    ordered_erase_replay(TableRef::new("public", "docs"), Vec::new(), EntityId::String("gone".into()))
+    ordered_erase_replay(TableRef::new("public", "docs"), Vec::new(), EntityId::String("gone".into()), None)
 }
 
-fn ordered_erase_replay(table: TableRef, place: Vec<u8>, id: EntityId) -> Result<()> {
+#[test]
+fn placed_sql_erase_replays_from_the_source_directory_without_a_masked_row_read() -> Result<()> {
+    let table = TableRef::new("public", "docs");
+    let id = EntityId::String("gone".into());
+    let class = rtdb_value::id::PlacementClass::PlaceBy { column: "region".into() };
+    let cells = StructFields::from([("region".into(), Value::Utf8("west".into()))]);
+    let place = rtdb_fold_persisted::live::sql_place_key(&table, &class, &id, Some(&cells))?;
+    ordered_erase_replay(table, place, id, Some((class, cells)))
+}
+
+fn ordered_erase_replay(
+    table: TableRef, place: Vec<u8>, id: EntityId, locality: Option<(rtdb_value::id::PlacementClass, StructFields<Value>)>,
+) -> Result<()> {
     use rtdb_fold_core::erasure::{EraseMark, LineageErasures};
     use rtdb_fold_persisted::{persisted::ReadSet, sections::{TextEraseCorrections, TextWriteUpdates}};
     use rtdb_history::admission::SchemaAdmitted;
@@ -815,18 +827,32 @@ fn ordered_erase_replay(table: TableRef, place: Vec<u8>, id: EntityId) -> Result
     let erase = Cut { basis: receipt.basis, system_time: receipt.system_time };
     let before = Cut { basis: Basis::new(receipt.basis.database_id(), 2), system_time: Timestamp(20) };
     let inventory = rtdb_fold_persisted::catalog::roots::host_inventory();
-    let meta = DbHead::genesis(receipt.basis.database_id()).advance(before)?
+    let mut meta = DbHead::genesis(receipt.basis.database_id()).advance(before)?
         .admit_schemas(SchemaAdmitted::from_single(TextEraseCorrections::NAME, TextEraseCorrections::ID), &inventory)?
         .admit_schemas(SchemaAdmitted::from_single(TextWriteUpdates::NAME, TextWriteUpdates::ID), &inventory)?;
+    if locality.is_some() {
+        let declaration = rtdb_format::derived::IndexDeclaration {
+            table: table.clone(), name: "by_body".into(), kind: rtdb_fold_persisted::index::sql::SEARCH_KIND,
+            columns: vec!["body".into()], partition_columns: vec![], generation: 1,
+            spec: b"\x01\x01\x06simple\x00".to_vec(),
+        };
+        meta = meta.define(table.clone(), rtdb_fold_persisted::meta::BranchTable {
+            side_indexes: BTreeMap::from([(declaration.name.clone(), declaration)]), generation: 1,
+            ..rtdb_fold_persisted::meta::BranchTable::default()
+        }, Timestamp::MIN)?;
+    }
     let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
     let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
-    let head = HeadState::empty(
+    let mut head = HeadState::empty(
         rtdb_value::coord::SpaceId([3; 32]), meta, &store,
         rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&memory)), rtdb_format::trie::TrieConfig::default(),
         rtdb_keys::memory::lineage_keys(),
     );
+    if let Some((class, _)) = &locality {
+        head = head.with_declared_placements(&BTreeMap::from([(table.clone(), class.clone())]))?;
+    }
     let key = SectionKey { table: table.clone(), identity: [2; 32], generation: 1 };
-    let iid = head.snapshot().row_iid(&table, &id, None)?;
+    let iid = head.snapshot().row_iid(&table, &id, locality.as_ref().map(|(_, cells)| cells))?;
     let mark = EraseMark { time: Timestamp(19), ordinal: 1 };
     let source = VersionId { iid: iid.0, system_from: mark.time.0, ordinal: mark.ordinal };
     let kept = VersionId { iid: [9; 16], ..source };
@@ -853,6 +879,15 @@ fn ordered_erase_replay(table: TableRef, place: Vec<u8>, id: EntityId) -> Result
     let evidence = encoded.decode_section::<TextEraseCorrections>()?.unwrap();
     assert_eq!(evidence.source_transitions()[&(key.clone(), place.clone())].retired, BTreeSet::from([source]));
     let record = TransactionRecord::from_entry(&encoded)?.unwrap();
+    if locality.is_some() {
+        let mut legacy = (*head.meta).clone();
+        legacy.install_text_epochs(key.clone(), b"legacy".to_vec(), PlaceEpochs::from_corpus(Version(2),
+            CorpusDelta { documents: 1, length: 1, frequencies: BTreeMap::new() })?);
+        let legacy = TransactState::new(head.clone().with_meta(Arc::new(legacy)), Arc::clone(&memory));
+        assert_eq!(legacy.index_reads(&record), BTreeSet::from([
+            rtdb_fold_persisted::persisted::ReadKey::Point { table: table.clone(), iid },
+        ]));
+    }
     let mut masks = LineageErasures::default();
     masks.erase_version(&table, iid, mark, erase.system_time);
     let mut replay = TransactState::new(head.with_lineage_erasures(Arc::new(masks)), memory);

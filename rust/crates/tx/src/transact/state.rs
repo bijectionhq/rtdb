@@ -283,8 +283,11 @@ impl TransactState {
                     .and_then(|id| row_iid(&id, Some(cells))),
                 Effect::Delete { id, .. } | Effect::Erase { id, .. } => row_iid(id, None),
                 Effect::EraseIid { iid, .. } | Effect::DeletePlaced { iid, .. } => Some(*iid),
-                // Earlier placed SQL erase records need their before-images for the old checkpoint invalidation.
-                Effect::EraseVersions { iid, .. } if tx.text_erase().is_none_or(|evidence| evidence.has_sources()) && !class.is_home()
+                // Only legacy SQL checkpoint invalidation can need the erased version to locate its place.
+                Effect::EraseVersions { iid, .. } if class.column().is_some_and(|column| column != "_id")
+                    && tx.text_erase().is_none_or(|evidence| {
+                        evidence.has_sources() && self.head.meta.has_unbacked_text_checkpoints(table)
+                    })
                     && sql_indexes().any(|declaration| declaration.kind == rtdb_fold_persisted::index::sql::SEARCH_KIND) => Some(*iid),
                 Effect::EraseVersions { .. } | Effect::Place { .. } | Effect::CountGroup { .. } | Effect::CensusIndex { .. }
                 | Effect::FamilyErase { .. } | Effect::FoldExpired { .. } => None,

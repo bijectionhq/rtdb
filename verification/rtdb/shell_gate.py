@@ -563,6 +563,19 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
+    def test_numeric_sql_erase_needs_no_before_image_with_complete_checkpoints(self):
+        shell = "text-statistics-epoch"
+        self.check_rejected_replacements(
+            shell, "exact SQL erase replay prefetches locality history only for legacy invalidation",
+            "evidence.has_sources() && self.head.meta.has_unbacked_text_checkpoints(table)",
+            ("evidence.has_sources()", "false"),
+        )
+        self.check_rejected_replacements(
+            shell, "complete numeric SQL erase evidence bypasses legacy locality history",
+            "if corrected.is_some_and(|evidence| evidence.has_sources()) && !meta.has_unbacked_text_checkpoints(table) {",
+            ("if false {", "if corrected.is_some() {"),
+        )
+
     def test_aws_and_logkeeper_default_https_features_are_forbidden_in_every_manifest(self):
         manifest = RULES / "aws-sdk-https.json"
         sdk = "an AWS SDK default HTTPS connector"

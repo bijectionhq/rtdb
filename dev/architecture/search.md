@@ -27,6 +27,7 @@ When the statement clock reaches an admitted boundary, exact statistics serve th
 A source-backed SQL erase subtracts its exact contributions from the retained samples and the live image at the ordered cut.
 Home and `_id`-placed tables resolve the affected statistics from the declared locality.
 Other placements resolve them by the exact row identity in the numeric source directory.
+Replay with complete numeric checkpoints skips history reads used only to locate aggregate-only checkpoints.
 Aggregate-only checkpoints still fall back to the masked signed corpus.
 An unsharded lineage-mask entry carries its exact source corrections beside the reflected ancestor positions and census.
 Replay applies those corrections to the current row cut and its retained samples independently of later payload masks.

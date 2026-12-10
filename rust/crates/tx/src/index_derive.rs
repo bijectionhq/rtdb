@@ -244,6 +244,9 @@ pub(crate) fn clear_erased_epochs(
     table: &TableRef, effect: &Effect, snapshot: &Snapshot, histories: &dyn RowHistories, meta: &mut DbHead,
     corrected: Option<&rtdb_fold_persisted::sections::TextEraseCorrections>,
 ) -> Result<()> {
+    if corrected.is_some_and(|evidence| evidence.has_sources()) && !meta.has_unbacked_text_checkpoints(table) {
+        return Ok(());
+    }
     let class = snapshot.placement(table);
     if class.is_home() {
         if !corrected.is_some_and(|evidence| evidence.covers_place(table, HOME)) {
