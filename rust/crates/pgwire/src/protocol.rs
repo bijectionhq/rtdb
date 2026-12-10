@@ -1955,7 +1955,7 @@ mod tests {
         let handle = Arc::new(logkeeper_testkit::MemoryLog::handle(
             &world, [1; 32], logkeeper_contract::NodeId(1), scope.cell.clone(), scope.pool.clone(), storage.parent_roots(),
         ));
-        let log = rtdb_log::DatabaseLog::open(handle, verifier, limits, &scope, database);
+        let log = rtdb_log::DatabaseLog::over(handle, world.lock().unwrap().segment_keys(), verifier, limits, &scope, database);
         let cold = rtdb_fold_persisted::placed_roots::ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).unwrap();
         rtdb_fold_persisted::placed_roots::put_birth_root(store.as_ref(), database, &cold).await.unwrap();
         let created = log.create(cold.root.clone()).await.unwrap();

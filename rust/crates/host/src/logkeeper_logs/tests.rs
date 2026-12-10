@@ -233,7 +233,7 @@ async fn pool_feed_refuses_a_roll_with_a_different_predecessor_roster() {
     let handle = Arc::new(logkeeper_testkit::MemoryLog::handle(
         &world, [1; 32], LogNode(1), scope.cell.clone(), scope.pool.clone(), Arc::new(logkeeper_contract::NoRoots),
     ));
-    let log = rtdb_log::PoolLog::new(handle, verifier, CellLimits::TEST_DEFAULT, scope);
+    let log = rtdb_log::PoolLog::over(handle, world.lock().unwrap().segment_keys(), verifier, CellLimits::TEST_DEFAULT, scope);
     let verifier = PoolFeedVerifier::new(log.clone());
     let db = log.database(uuid::Uuid::from_u128(1));
     let created = db.heads.birth(&db.db, logkeeper_contract::Birth::empty(db.db.db, Bytes::from_static(b"empty"))).await.unwrap();

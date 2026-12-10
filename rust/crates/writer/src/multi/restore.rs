@@ -386,7 +386,12 @@ impl Forks<'_> {
                 .await.map_err(log_anomaly)?;
             drop(_restore);
             self.database.write_view().puncture_segment_records(log, &segment, checkpoint.through, checkpoint).await?;
-            log.maintenance.drop_segment(&segment, checkpoint).await.map_err(write_anomaly)?;
+            use rtdb_log::segment_log::{DropCoveredError, segment_log_error};
+            self.database.write_view().drop_admitted_history(log, &segment, checkpoint.through, checkpoint).await
+                .map_err(|error| match error {
+                    DropCoveredError::Evidence(error) => error,
+                    DropCoveredError::Log(error) => segment_log_error(error),
+                })?;
         }
         let (hot, segment, keeper_chain) = match recovered {
             Some((segment, chain, _)) => (working, segment, chain),

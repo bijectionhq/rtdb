@@ -83,6 +83,9 @@ entity ReclamationState {
 entity SegmentRetirement {
     -- Before sending an admitted drop, record its immutable segment identity and fenced extent in RTDB's collection catalog, alongside a table catalog's pruning horizon evidence.
     -- Pending survives a process or keeper restart.
+    -- On restart or takeover, the collection pass re-drives unsettled drops through the key home using their durable admission, even when the keepers no longer describe them.
+    -- Only a successful regional deletion acknowledges a drop.
+    -- Keeper byte removal is best effort.
     -- After a successful regional deletion the same record stores a witnessed deadline for outstanding segment key leases.
     -- Retrying an admission or recording settlement again preserves the first stored deadline.
     database: history/DatabaseId

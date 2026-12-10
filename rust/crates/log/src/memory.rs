@@ -384,6 +384,10 @@ impl KeeperCell {
         self.shared.keepers.verifier()
     }
 
+    pub fn segment_keys(&self) -> Arc<dyn logkeeper_contract::SegmentKeys> {
+        Arc::clone(&self.shared.segment_keys) as Arc<dyn logkeeper_contract::SegmentKeys>
+    }
+
     /// A fresh log client of node `node`, fetching the roots its checkpoints name through `roots`, as a process that
     /// starts does. It never reuses a witnessed interval, so a clock the test sets is read at once.
     pub fn handle(&self, node: u8, roots: Arc<dyn logkeeper_contract::RootFetch>) -> logkeeper::Log {

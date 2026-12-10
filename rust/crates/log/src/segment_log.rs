@@ -116,6 +116,11 @@ pub enum DropCoveredError {
     Evidence(Anomaly),
 }
 
+pub enum DropDisposition {
+    Dropped,
+    StillNeeded,
+}
+
 impl fmt::Display for SegmentLogError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         fmt::Debug::fmt(self, formatter)
@@ -487,6 +492,28 @@ impl SegmentLog {
     where
         Keep: Future<Output = Result<()>> + Send,
     {
+        let log = &self.seated_on().map_err(DropCoveredError::Log)?.log;
+        self.drop_covered_with(coverage, roots, through, |segment, end| {
+            let keep = keep_evidence(segment.clone(), end);
+            async move {
+                keep.await.map_err(DropCoveredError::Evidence)?;
+                match log.maintenance.drop_segment(&segment, coverage).await {
+                    Ok(()) => Ok(DropDisposition::Dropped),
+                    Err(WriteError::Definite(Refusal::Needed { .. })) => Ok(DropDisposition::StillNeeded),
+                    Err(error) => Err(DropCoveredError::Log(write_error(error))),
+                }
+            }
+        }).await
+    }
+
+    /// Performs each covered drop through the owning runtime's settlement operation after Logkeeper admits it.
+    pub async fn drop_covered_with<Drop>(
+        &self, coverage: &logkeeper_contract::Checkpoint, roots: &dyn logkeeper_contract::RootFetch, through: Lsn,
+        drop_segment: impl Fn(SegmentRef, Lsn) -> Drop + Send,
+    ) -> std::result::Result<(), DropCoveredError>
+    where
+        Drop: Future<Output = std::result::Result<DropDisposition, DropCoveredError>> + Send,
+    {
         let seat = self.seated_on().map_err(DropCoveredError::Log)?;
         let stand = seat.stand();
         let bases = stand.tail.iter().skip(1).chain(std::iter::once(&stand.segment)).map(|segment| segment.genesis.base);
@@ -501,12 +528,10 @@ impl SegmentLog {
                 Err(Refusal::Needed { .. }) => break,
                 Err(error) => return Err(DropCoveredError::Log(log_error(error))),
             }
-            keep_evidence(segment.clone(), end).await.map_err(DropCoveredError::Evidence)?;
-            match seat.log.maintenance.drop_segment(segment, coverage).await {
-                Err(WriteError::Definite(Refusal::Needed { .. })) => break,
-                result => result.map_err(|error| DropCoveredError::Log(write_error(error)))?,
+            match drop_segment(segment.clone(), end).await? {
+                DropDisposition::Dropped => dropped.push(segment.id),
+                DropDisposition::StillNeeded => break,
             }
-            dropped.push(segment.id);
         }
         seat.writer.forget(&dropped);
         Ok(())

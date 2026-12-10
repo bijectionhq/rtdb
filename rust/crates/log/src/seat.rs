@@ -1021,7 +1021,7 @@ mod tests {
         let lost_id = Uuid::from_u128(10);
         let child_id = Uuid::from_u128(20);
         let other_id = Uuid::from_u128(30);
-        let lost_log = DatabaseLog::open(Arc::clone(&handle), Arc::clone(&identities), crate::CellLimits::TEST_DEFAULT, &scope, lost_id);
+        let lost_log = DatabaseLog::over(Arc::clone(&handle), world.lock().unwrap().segment_keys(), Arc::clone(&identities), crate::CellLimits::TEST_DEFAULT, &scope, lost_id);
         let child_log = lost_log.sibling(child_id);
 
         // 1. Empty loss successor: refused while predecessor is not ended as lost naming child.

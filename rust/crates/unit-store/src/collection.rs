@@ -884,6 +884,26 @@ impl<'a> CollectionRecords<'a> {
         Ok(records)
     }
 
+    /// Records a drop acknowledgement only after the key home has settled both regions.
+    pub async fn acknowledge_segment_drop(&self, log: &rtdb_log::DatabaseLog, segment: Uuid) -> Result<()> {
+        let until = log.segment_key_lease_deadline().await?;
+        self.settle_segment_drop(log.database(), segment, until).await
+    }
+
+    /// Re-drives each pending drop with the key home, even when no keeper describes the segment.
+    /// Returns the dropped identities so a seated writer can release any cached tail references.
+    pub async fn resume_segment_drops(&self, log: &rtdb_log::DatabaseLog) -> Result<Vec<Uuid>> {
+        let mut dropped = Vec::new();
+        for (segment, retirement) in self.segment_retirements(log.database()).await? {
+            if retirement.state == SegmentRetirementState::Pending {
+                log.settle_admitted_segment_drop(segment).await?;
+                self.acknowledge_segment_drop(log, segment).await?;
+            }
+            dropped.push(segment);
+        }
+        Ok(dropped)
+    }
+
     // --- FinalRetirement (create-only, one per database, Disposer::Retire only) ---
 
     /// Writes `record` create-only under `collection/final-retirement/<db>`.

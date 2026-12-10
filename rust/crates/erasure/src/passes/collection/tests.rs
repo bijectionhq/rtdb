@@ -91,7 +91,7 @@ impl Fixture {
 
     fn observer(&self, db: Uuid) -> rtdb_log::DatabaseLog {
         let identities = self.world.lock().unwrap().identities();
-        rtdb_log::DatabaseLog::open(Arc::new(self.handle(0)), identities, rtdb_log::CellLimits::TEST_DEFAULT, &Self::scope(), db)
+        rtdb_log::DatabaseLog::over(Arc::new(self.handle(0)), self.world.lock().unwrap().segment_keys(), identities, rtdb_log::CellLimits::TEST_DEFAULT, &Self::scope(), db)
     }
 
     fn keeper_time(&self, db: Uuid) -> rtdb_log::KeeperTime {

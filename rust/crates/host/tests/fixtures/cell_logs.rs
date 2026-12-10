@@ -106,7 +106,7 @@ impl CellLogs {
     where
         L: Heads + HeadReads + SegmentReads + Maintenance + Clock + 'static,
     {
-        DatabaseLog::open(log, self.verifier(), self.limits, &Self::scope(), db_id)
+        DatabaseLog::over(log, self.keepers.segment_keys(), self.verifier(), self.limits, &Self::scope(), db_id)
     }
 
     pub fn observer(&self, db_id: Uuid) -> DatabaseLog {

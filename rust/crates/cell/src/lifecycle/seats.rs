@@ -604,8 +604,7 @@ impl Seats {
             .ok_or_else(|| Anomaly::from_code(crate::errors::PARK_UNCHECKED, "A park from a Hot head carries no checkpoint"))?;
         let log = self.own.database(log_address::database(segment.db()));
         let reader = self.databases.reader_database(DatabaseId::from(log.database())).await?;
-        reader.puncture_parked_records(&log, segment, coverage).await?;
-        self.own.maintenance.drop_segment(segment, coverage).await.map_err(write_error)
+        reader.drop_parked_history(&log, segment, coverage).await
     }
 
     // ---------------------------------------------------------------------------------------------

@@ -5,7 +5,7 @@ use rtdb_store::ObjectRead;
 use std::sync::MutexGuard;
 
 use logkeeper_contract::{
-    BatchSeal, BoxFuture, CellId, Checkpoint, CheckpointEvidence, DbRef, Feed, Fresh, Head, HeadReads, HeadVersion, KeyDigest, Next, NodeId,
+    BatchSeal, BoxFuture, CellId, Checkpoint, CheckpointEvidence, DbRef, Feed, Fresh, Head, HeadReads, HeadVersion, IdentityVerifier, KeyDigest, Next, NodeId,
     PoolId, Predecessor, ReadResult, Record as KeeperRecord, Refusal, RootBasis, Scope, Sealed, SegmentId,
     SegmentRef, UnknownCause, Versioned, WriteError, Writer, root_digest,
 };
@@ -83,12 +83,18 @@ impl Mem {
 
     /// Node `key`'s log of `db`, which fetches the roots its checkpoints name from `cell`'s root objects.
     fn log(&self, cell: &Cell, key: KeyDigest, db: Uuid) -> DatabaseLog {
-        DatabaseLog::open(Arc::new(self.handle(cell, key)), self.world().identities(), rtdb_log::CellLimits::TEST_DEFAULT, &scope(), db)
+        let (keys, verifier) = self.roles();
+        DatabaseLog::over(Arc::new(self.handle(cell, key)), keys, verifier, rtdb_log::CellLimits::TEST_DEFAULT, &scope(), db)
     }
 
     fn handle(&self, cell: &Cell, key: KeyDigest) -> MemoryLog {
         let scope = scope();
         MemoryLog::handle(&self.0, key, NodeId(u128::from(key[0])), scope.cell, scope.pool, cell.storage.parent_roots())
+    }
+
+    fn roles(&self) -> (Arc<logkeeper_testkit::MemorySegmentKeys>, Arc<dyn IdentityVerifier>) {
+        let world = self.world();
+        (world.segment_keys(), world.identities())
     }
 
     fn holds_key(&self, segment: SegmentId) -> bool { self.world().holds_key(segment) }
@@ -284,7 +290,8 @@ async fn awake_gc_keeps_restore_history_until_the_floor_raise_succeeds() {
     let world = Mem::new();
     let (_, cold) = born(&cell, &world).await;
     let faults = Arc::new(FaultLog::new(world.handle(&cell, KEY)));
-    let log = DatabaseLog::open(Arc::clone(&faults), world.world().identities(), rtdb_log::CellLimits::TEST_DEFAULT, &scope(), DATABASE);
+    let (keys, verifier) = world.roles();
+    let log = DatabaseLog::over(Arc::clone(&faults), keys, verifier, rtdb_log::CellLimits::TEST_DEFAULT, &scope(), DATABASE);
     let mut writer = wake(&cell, &log, cold).await;
     writer.set_history_window(Duration::from_micros(1)).await.unwrap();
     world.set_time(1_000_000);
@@ -496,7 +503,8 @@ async fn a_committed_adapter_cut_can_retry_while_its_seal_is_pending() {
     let log = Mem::new();
     let (_, cold) = born(&cell, &log).await;
     let faults = Arc::new(FaultLog::new(log.handle(&cell, KEY)));
-    let handle = DatabaseLog::open(Arc::clone(&faults), log.world().identities(), rtdb_log::CellLimits::TEST_DEFAULT, &scope(), DATABASE);
+    let (keys, verifier) = log.roles();
+    let handle = DatabaseLog::over(Arc::clone(&faults), keys, verifier, rtdb_log::CellLimits::TEST_DEFAULT, &scope(), DATABASE);
     let mut writer = wake(&cell, &handle, cold).await;
     let committed = writer.apply_transaction(&put(1, 1, "committed")).await.unwrap().basis.position();
 
@@ -806,6 +814,41 @@ async fn a_restore_below_the_fork_childs_inherited_cut_is_retired() {
     let floor = rtdb_value::coord::TerminalCut { position, time_micros: None };
     assert_eq!(restorer.forks().restore_cold_cut(&child, floor, born.version, scope).await.unwrap(), (born.clone(), None));
     assert_eq!(child.head().await.unwrap(), born);
+}
+
+#[tokio::test]
+async fn collection_resumes_a_segment_drop_after_keeper_bytes_are_already_gone() {
+    use rtdb_unit_store::collection::{CollectionRecords, SegmentRetirementState};
+
+    let cell = Cell::new();
+    let world = Mem::new();
+    let (_, cold) = born(&cell, &world).await;
+    let faults = Arc::new(FaultLog::new(world.handle(&cell, KEY)));
+    let (keys, verifier) = world.roles();
+    let log = DatabaseLog::over(Arc::clone(&faults), keys, verifier, rtdb_log::CellLimits::TEST_DEFAULT, &scope(), DATABASE);
+    let mut writer = wake(&cell, &log, cold).await;
+    writer.apply_transaction(&put(1, 1, "to be collected")).await.unwrap();
+    let segment = writer.db_log.seat().unwrap().segment();
+    let parked = writer.seat_lifecycle().park_cold().await.unwrap();
+    let cold = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
+    let coverage = cold.value.checkpoint().unwrap();
+
+    faults.inject(LogCall::DropSegment, WriteError::unknown(UnknownCause::Keepers));
+    writer.write_view().drop_parked_history(&log, &segment, coverage).await.unwrap_err();
+    let records = CollectionRecords::new(cell.store.as_ref());
+    let pending = records.segment_retirements(DATABASE).await.unwrap();
+    assert_eq!(pending.len(), 1);
+    assert_eq!(pending[0].0, Uuid::from_u128(segment.id.0));
+    assert_eq!(pending[0].1.state, SegmentRetirementState::Pending);
+    assert!(world.holds_key(segment.id));
+
+    let reopened = world.log(&cell, KEY, DATABASE);
+    reopened.maintenance.drop_segment(&segment, coverage).await.unwrap();
+    assert!(!world.holds_key(segment.id));
+    assert!(matches!(reopened.segments.genesis(segment.id, &segment.genesis.members).await, Err(Refusal::NotFound)));
+    Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_db(&reopened).await.unwrap();
+    let settled = records.segment_retirements(DATABASE).await.unwrap();
+    assert!(matches!(settled[0].1.state, SegmentRetirementState::Settled(_)));
 }
 
 #[tokio::test]
@@ -1951,7 +1994,7 @@ async fn a_head_signed_by_identities_the_cell_ca_did_not_issue_is_refused() {
     let log = Mem::new();
     let (handle, sealed) = parked_on_a_quorum(&cell, &log).await;
     // A verifier trusting none of the keys the cell's CA issued: a second world's would derive the same ones.
-    let other = DatabaseLog::open(Arc::new(log.handle(&cell, KEY)), Arc::new(TestIdentities::new()), rtdb_log::CellLimits::TEST_DEFAULT, &scope(), DATABASE);
+    let other = DatabaseLog::over(Arc::new(log.handle(&cell, KEY)), log.roles().0, Arc::new(TestIdentities::new()), rtdb_log::CellLimits::TEST_DEFAULT, &scope(), DATABASE);
     assert_eq!(rtdb_log::checked_head(&other, &sealed.value).unwrap_err().code, rtdb_log::errors::FENCE_CERTIFICATE);
     assert_eq!(rtdb_log::checked_head(&handle, &sealed.value), Ok(()));
 }
@@ -2298,7 +2341,8 @@ async fn a_definite_equivocation_pages_withdraws_the_writer_and_is_never_retried
     let log = Mem::new();
     let (_, cold) = born(&cell, &log).await;
     let faults = Arc::new(FaultLog::new(log.handle(&cell, KEY)));
-    let faulty = DatabaseLog::open(Arc::clone(&faults), log.world().identities(), rtdb_log::CellLimits::TEST_DEFAULT, &scope(), DATABASE);
+    let (keys, verifier) = log.roles();
+    let faulty = DatabaseLog::over(Arc::clone(&faults), keys, verifier, rtdb_log::CellLimits::TEST_DEFAULT, &scope(), DATABASE);
     let mut writer = wake(&cell, &faulty, cold).await;
     writer.apply_transaction(&put(1, 1, "before")).await.unwrap();
     let held = writer.write_view().tip_seal().await.unwrap().and_then(|tip| tip.seal).expect("a committed batch");
@@ -2332,7 +2376,8 @@ async fn an_equivocation_through_writer_handle_refuses_cached_retries_and_report
     let log = Mem::new();
     let (_, cold) = born(&cell, &log).await;
     let faults = Arc::new(FaultLog::new(log.handle(&cell, KEY)));
-    let faulty = DatabaseLog::open(Arc::clone(&faults), log.world().identities(), rtdb_log::CellLimits::TEST_DEFAULT, &scope(), DATABASE);
+    let (keys, verifier) = log.roles();
+    let faulty = DatabaseLog::over(Arc::clone(&faults), keys, verifier, rtdb_log::CellLimits::TEST_DEFAULT, &scope(), DATABASE);
     let mut writer = wake(&cell, &faulty, cold).await;
     let genesis = writer.db_log.seat().unwrap().segment().genesis.bytes();
     writer.apply_transaction(&put(1, 1, "before")).await.unwrap();
@@ -3238,7 +3283,8 @@ async fn faulted(cell: &Cell) -> (Arc<FaultLog<MemoryLog>>, WriterCore) {
     let log = Mem::new();
     let (_, cold) = born(cell, &log).await;
     let faults = Arc::new(FaultLog::new(log.handle(cell, KEY)));
-    let faulty = DatabaseLog::open(Arc::clone(&faults), log.world().identities(), rtdb_log::CellLimits::TEST_DEFAULT, &scope(), DATABASE);
+    let (keys, verifier) = log.roles();
+    let faulty = DatabaseLog::over(Arc::clone(&faults), keys, verifier, rtdb_log::CellLimits::TEST_DEFAULT, &scope(), DATABASE);
     let writer = wake(cell, &faulty, cold).await;
     (faults, writer)
 }

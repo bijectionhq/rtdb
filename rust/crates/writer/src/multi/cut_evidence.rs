@@ -1,5 +1,5 @@
 use rtdb_unit_store::unit_store::UnitStore;
-use logkeeper_contract::{BatchSeal, Head, Lsn, SegmentRef, Versioned};
+use logkeeper_contract::{BatchSeal, Head, Lsn, Refusal, SegmentRef, Versioned};
 use rtdb_unit_store::seal_archive::{Archive, SegmentRange};
 use rtdb_log::seal_pack::{self, malformed as invalid_evidence};
 use rtdb_log::{DatabaseLog, log_error, restorable_floor::RestorableFloor, segment_log::{commitment::StoredFrame, next}};
@@ -261,6 +261,42 @@ impl WriteView<'_> {
         logkeeper_contract::admit_drop(log.head_reads.as_ref(), log.segments.as_ref(), segment, coverage, log.verifier.as_ref(), roots.as_ref())
             .await.map_err(log_error)?;
         self.puncture_segment_records(log, segment, coverage.through, coverage).await
+    }
+
+    pub async fn drop_parked_history(
+        &self, log: &DatabaseLog, segment: &SegmentRef, coverage: &logkeeper_contract::Checkpoint,
+    ) -> Result<()> {
+        use rtdb_log::segment_log::{DropCoveredError, segment_log_error};
+
+        self.puncture_parked_records(log, segment, coverage).await?;
+        self.drop_admitted_history(log, segment, coverage.through, coverage).await.map_err(|error| match error {
+            DropCoveredError::Evidence(error) => error,
+            DropCoveredError::Log(error) => segment_log_error(error),
+        })
+    }
+
+    /// Called only after the floor-independent drop guard and record protection have completed.
+    pub(super) async fn drop_admitted_history(
+        &self, log: &DatabaseLog, segment: &SegmentRef, end: Lsn, coverage: &logkeeper_contract::Checkpoint,
+    ) -> std::result::Result<(), rtdb_log::segment_log::DropCoveredError> {
+        use rtdb_log::segment_log::{DropCoveredError, write_error};
+        use rtdb_unit_store::collection::{CollectionRecords, SegmentExtent, SegmentRetirementState};
+
+        let segment_id = Uuid::from_u128(segment.id.0);
+        let records = CollectionRecords::new(self.database.store.as_ref());
+        let extent = SegmentExtent { base: segment.genesis.base.0, end: end.0 };
+        let retirement = records.record_segment_drop(log.database(), segment_id, extent).await.map_err(DropCoveredError::Evidence)?;
+        if matches!(retirement.state, SegmentRetirementState::Settled(_)) {
+            return Ok(());
+        }
+        match log.maintenance.drop_segment(segment, coverage).await {
+            Ok(()) => {}
+            Err(logkeeper_contract::WriteError::Definite(Refusal::NotFound)) => {
+                log.settle_admitted_segment_drop(segment_id).await.map_err(DropCoveredError::Evidence)?;
+            }
+            Err(error) => return Err(DropCoveredError::Log(write_error(error))),
+        }
+        records.acknowledge_segment_drop(log, segment_id).await.map_err(DropCoveredError::Evidence)
     }
 
     pub(super) async fn puncture_segment_records(

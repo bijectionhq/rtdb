@@ -186,7 +186,7 @@ mod tests {
         let handle = Arc::new(MemoryLog::handle(
             &world, [1; 32], NodeId(1), scope.cell.clone(), scope.pool.clone(), Arc::new(NoRoots),
         ));
-        let log = PoolLog::new(handle, verifier, CellLimits::TEST_DEFAULT, scope).database(db);
+        let log = PoolLog::over(handle, world.lock().unwrap().segment_keys(), verifier, CellLimits::TEST_DEFAULT, scope).database(db);
         let store = rtdb_unit_store::memory::writer();
         let birth = ColdImage::empty(crate::meta::DEFAULT_HISTORY_WINDOW).unwrap();
         crate::placed_roots::put_birth_root(store.as_ref(), db, &birth).await.unwrap();

@@ -12,6 +12,10 @@ Collection checks the observed head against its log and takes the target databas
 A collection due that finds outstanding retirement records stays armed for another pass without waking a parked database.
 The collection catalog records each admitted log drop by database, segment identity and fenced extent.
 An intent survives restart, and its settlement includes a witnessed deadline for segment key leases.
+At Logkeeper pin `cc4b1c9e`, drop admission requires a fenced segment and a verified checkpoint covering its end.
+The key home retries an existing tombstone into the recovery region, while the full keeper drop can lose the description it needs to recheck admission.
+On replay RTDB uses the recorded admission and requires key deletion to acknowledge both regions.
+Keeper byte removal is best effort.
 A loss release records final retirement before collection can proceed.
 The first release requires the named successor's own registered root or a checked drop of that successor.
 A loss whose roots, retirement and lineage have been collected cannot start release again.

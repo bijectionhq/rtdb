@@ -614,6 +614,7 @@ impl Reclamation<'_> {
             };
         }
         let lost = rtdb_log::lost_end::LostEnd::is_lost(&head.value);
+        CollectionRecords::new(self.storage.store().as_ref()).resume_segment_drops(log).await?;
         self.collect_after_head(log.database(), lost, Some(head)).await
     }
 

@@ -6,7 +6,7 @@ use bytes::Bytes;
 use logkeeper_contract::{
     BatchSeal, Birth, Checkpoint, CheckpointEvidence, Clock, ColdImage, Cut, DbRef, Digest32, EndCause, FeedKey,
     FenceCertificate, Head, HeadReads, HeadVersion, Heads, IdentityVerifier, Lsn, Maintenance, Next, ReadResult, Refusal,
-    RootBasis, Scope, Sealed, SegmentGenesis, SegmentReads, SegmentRef, Versioned, WriteError, WriteResult, fork_chain,
+    RootBasis, Scope, Sealed, SegmentGenesis, SegmentKeys, SegmentReads, SegmentRef, Versioned, WriteError, WriteResult, fork_chain,
 };
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
@@ -23,6 +23,7 @@ pub struct PoolLog {
     pub head_reads: Arc<dyn HeadReads>,
     pub segments: Arc<dyn SegmentReads>,
     pub maintenance: Arc<dyn Maintenance>,
+    segment_keys: Arc<dyn SegmentKeys>,
     pub clock: Arc<dyn Clock>,
     pub verifier: Arc<dyn IdentityVerifier>,
     /// The cell's limits written under.
@@ -34,7 +35,15 @@ pub struct PoolLog {
 
 impl PoolLog {
     /// `scope`'s pool, through `log`, the pool's handle.
-    pub fn new<L>(log: Arc<L>, verifier: Arc<dyn IdentityVerifier>, limits: CellLimits, scope: Scope) -> Self
+    pub fn new(log: Arc<logkeeper::Log>, verifier: Arc<dyn IdentityVerifier>, limits: CellLimits, scope: Scope) -> Self {
+        let keys = Arc::clone(log.segment_keys());
+        Self::over(log, keys, verifier, limits, scope)
+    }
+
+    /// Assembles separately supplied log roles with the key home that serves their segments.
+    pub fn over<L>(
+        log: Arc<L>, segment_keys: Arc<dyn SegmentKeys>, verifier: Arc<dyn IdentityVerifier>, limits: CellLimits, scope: Scope,
+    ) -> Self
     where
         L: Heads + HeadReads + SegmentReads + Maintenance + Clock + 'static,
     {
@@ -43,6 +52,7 @@ impl PoolLog {
             head_reads: Arc::clone(&log) as Arc<dyn HeadReads>,
             segments: Arc::clone(&log) as Arc<dyn SegmentReads>,
             maintenance: Arc::clone(&log) as Arc<dyn Maintenance>,
+            segment_keys,
             clock: log as Arc<dyn Clock>,
             verifier,
             limits,
@@ -83,6 +93,7 @@ impl PoolLog {
             head_reads: Arc::clone(&self.head_reads),
             segments: Arc::clone(&self.segments),
             maintenance: Arc::clone(&self.maintenance),
+            segment_keys: Arc::clone(&self.segment_keys),
             clock: Arc::clone(&self.clock),
             verifier: Arc::clone(&self.verifier),
             limits: self.limits,
@@ -102,6 +113,7 @@ pub struct DatabaseLog {
     pub head_reads: Arc<dyn HeadReads>,
     pub segments: Arc<dyn SegmentReads>,
     pub maintenance: Arc<dyn Maintenance>,
+    segment_keys: Arc<dyn SegmentKeys>,
     pub clock: Arc<dyn Clock>,
     pub verifier: Arc<dyn IdentityVerifier>,
     /// The cell's limits written under.
@@ -116,11 +128,17 @@ impl DatabaseLog {
     pub fn append_capacity(&self) -> Option<&Arc<AppendCapacity>> { self.append_capacity.as_ref() }
 
     /// `db` of `scope`'s pool, through `log`, the pool's handle.
-    pub fn open<L>(log: Arc<L>, verifier: Arc<dyn IdentityVerifier>, limits: CellLimits, scope: &Scope, db: Uuid) -> Self
+    pub fn open(log: Arc<logkeeper::Log>, verifier: Arc<dyn IdentityVerifier>, limits: CellLimits, scope: &Scope, db: Uuid) -> Self {
+        PoolLog::new(log, verifier, limits, scope.clone()).database(db)
+    }
+
+    pub fn over<L>(
+        log: Arc<L>, segment_keys: Arc<dyn SegmentKeys>, verifier: Arc<dyn IdentityVerifier>, limits: CellLimits, scope: &Scope, db: Uuid,
+    ) -> Self
     where
         L: Heads + HeadReads + SegmentReads + Maintenance + Clock + 'static,
     {
-        PoolLog::new(log, verifier, limits, scope.clone()).database(db)
+        PoolLog::over(log, segment_keys, verifier, limits, scope.clone()).database(db)
     }
 
     /// The pool this database lives in, through the same handle.
@@ -130,6 +148,7 @@ impl DatabaseLog {
             head_reads: Arc::clone(&self.head_reads),
             segments: Arc::clone(&self.segments),
             maintenance: Arc::clone(&self.maintenance),
+            segment_keys: Arc::clone(&self.segment_keys),
             clock: Arc::clone(&self.clock),
             verifier: Arc::clone(&self.verifier),
             limits: self.limits,
@@ -146,6 +165,29 @@ impl DatabaseLog {
 
     pub fn database(&self) -> Uuid {
         log_address::database(&self.db)
+    }
+
+    /// Re-drives the key part of an already admitted, durably recorded drop.
+    /// The covering checkpoint and fence were checked before the record was created.
+    /// The key home acknowledges only after both regions carry the tombstone.
+    pub async fn settle_admitted_segment_drop(&self, segment: Uuid) -> Result<()> {
+        use logkeeper_contract::SegmentKeyError;
+
+        self.segment_keys.delete(&self.db, logkeeper_contract::SegmentId(segment.as_u128())).await.map_err(|error| {
+            let refusal = match error {
+                SegmentKeyError::Busy(_) => Refusal::Busy,
+                SegmentKeyError::Corrupt(_) => Refusal::Corrupted,
+                SegmentKeyError::Punctured | SegmentKeyError::NotFound | SegmentKeyError::Conflict
+                | SegmentKeyError::Unavailable(_) | SegmentKeyError::Invalid(_) => Refusal::Unreachable,
+            };
+            crate::log_error(refusal)
+        })
+    }
+
+    /// Bounds the end of leases that might have been obtained before a regional deletion acknowledged.
+    pub async fn segment_key_lease_deadline(&self) -> Result<crate::WitnessedDeadline> {
+        let observed = crate::KeeperTime::new(self).bounded().await?;
+        crate::WitnessedDeadline::after(observed, logkeeper_contract::L_KEY)
     }
 
     pub fn scope(&self) -> Scope {

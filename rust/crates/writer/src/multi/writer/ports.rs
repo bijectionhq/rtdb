@@ -91,7 +91,7 @@ pub(super) enum WriterControl {
     Refresh(Reply<()>),
     LoadBirthRoot(Reply<()>),
     LoadNewestRoot(Reply<()>),
-    PunctureParkedRecords { log: DatabaseLog, segment: SegmentRef, coverage: Checkpoint, reply: Reply<()> },
+    DropParkedHistory { log: DatabaseLog, segment: SegmentRef, coverage: Checkpoint, reply: Reply<()> },
     PendingLineageMasks(Reply<bool>),
     ColdForkPoint { child: Uuid, from: ForkFrom, reply: Reply<ForkOrigin> },
     FilteredBirth { child: Uuid, origin: Box<ForkOrigin>, window: Duration, filter: ForkFilter, cut: Cut, staging: Option<WritingForkStaging>, reply: Reply<ColdImage> },
@@ -419,8 +419,8 @@ impl WriterControl {
                 let result = db.forks().load_newest_root().await;
                 finish(db, status, reply, result);
             }
-            Self::PunctureParkedRecords { log, segment, coverage, reply } => {
-                let result = db.write_view().puncture_parked_records(&log, &segment, &coverage).await;
+            Self::DropParkedHistory { log, segment, coverage, reply } => {
+                let result = db.write_view().drop_parked_history(&log, &segment, &coverage).await;
                 finish(db, status, reply, result);
             }
             Self::PendingLineageMasks(reply) => {
@@ -824,11 +824,11 @@ impl WriterHandle {
         self.call_control(WriterControl::LoadNewestRoot).await
     }
 
-    pub async fn puncture_parked_records(
+    pub async fn drop_parked_history(
         &self, log: &DatabaseLog, segment: &SegmentRef, coverage: &Checkpoint,
     ) -> Result<()> {
         let (log, segment, coverage) = (log.clone(), segment.clone(), coverage.clone());
-        self.call_control(|reply| WriterControl::PunctureParkedRecords { log, segment, coverage, reply }).await
+        self.call_control(|reply| WriterControl::DropParkedHistory { log, segment, coverage, reply }).await
     }
 
     pub async fn pending_lineage_masks(&self) -> Result<bool> {

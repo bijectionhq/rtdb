@@ -443,8 +443,9 @@ impl TestLog {
             hooks: Arc::clone(&self.hooks),
             roots: Arc::clone(roots),
         };
+        let keys = self.world.world().segment_keys();
         (
-            PoolLog::new(Arc::new(hooked), self.world.verifier(), rtdb_log::CellLimits::TEST_DEFAULT, scope),
+            PoolLog::over(Arc::new(hooked), keys, self.world.verifier(), rtdb_log::CellLimits::TEST_DEFAULT, scope),
             handle,
         )
     }

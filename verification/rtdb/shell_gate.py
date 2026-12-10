@@ -5539,7 +5539,7 @@ class ShellTests(unittest.TestCase):
             ("the archive encoder accepts a birth only in the first singleton batch",
              "if birth && (first != genesis.base || first_batch.last != first) { return Err(malformed()); }", ""),
             ("the rolled segment archives evidence before its per-record punctures",
-             "database.write_view().keep_segment_evidence(writer_epoch, log, head, &segment, end).await?;", ""),
+             "writes.keep_segment_evidence(writer_epoch, log, head, &segment, end).await.map_err(DropCoveredError::Evidence)?;", ""),
             ("archive retirement applies to birth packs", retired,
              f"{retired}.filter(|pack| !pack.birth)"),
             ("disposal sweeps the archive under the tombstone", "for key in listed {\n            family.refresh(db_id).await?;",
@@ -8040,8 +8040,8 @@ class ShellTests(unittest.TestCase):
              "StandingEvent::BeginResume { expected_head, retire_through }",
              "StandingEvent::BeginResume { expected_head, retire_through: 0 }"),
             ("dropping covered segments honours suspension retention",
-             "drop_covered(&coverage, roots.as_ref(), database.drop_limit(),",
-             "drop_covered(&coverage, roots.as_ref(), Lsn(u64::MAX),"),
+             "drop_covered_with(&coverage, roots.as_ref(), database.drop_limit(),",
+             "drop_covered_with(&coverage, roots.as_ref(), Lsn(u64::MAX),"),
             ("a suspended scan starts at or above the fence",
              "retry_from.unwrap_or_else(|| self.database.drop_limit().0).max(fence.position)",
              "retry_from.unwrap_or_else(|| self.database.drop_limit().0)"),
@@ -8056,6 +8056,12 @@ class ShellTests(unittest.TestCase):
              "registers.begin_restore(&log.db, log.head().await?.version, retry, scope.predecessor_epoch)"),
         ):
             self.check_rejected_replacements("suspension", law, original, (replacement,))
+
+    def test_covered_drop_does_not_forget_a_segment_still_needed(self):
+        self.check_rejected_replacements(
+            "seat-roll", "a covered drop advances only through full tail segments and forgets the successful drops",
+            "DropDisposition::StillNeeded => break,", ("DropDisposition::StillNeeded => dropped.push(segment.id),",),
+        )
 
     def test_suspension_scan_retries_gaps_without_releasing_an_unread_range(self):
         for law, original, replacement in (
