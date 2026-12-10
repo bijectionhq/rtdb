@@ -1048,9 +1048,9 @@ async fn signed_grant_root_rotation_through_a_tls_node_changes_the_rule_in_every
     heads.attach_pool_watch(own.pool().into(), Arc::clone(effects.monotonic()), Arc::clone(wall), Arc::clone(&serving_pools[0].1));
     let node_dialer = Dialer::new(network.clone(), node.clone(), Duration::from_secs(2), Arc::clone(wall)).unwrap();
     let front = Arc::new(ControlLifecycleClient::new(records, node_dialer, Arc::clone(wall)));
-    let (server, driver) = rtdb_flight_sql::ServerDriver::bind_loopback_tls(
+    let (server, driver, listener) = super::support::bind_flight(
         FlightTransport { address: "127.0.0.1:0".parse().unwrap(), ..FlightTransport::default() },
-        FlightPorts::default(), super::pool_sessions(&local.node), Arc::clone(&auth), node.client_listener_config().unwrap(),
+        FlightPorts::default(), super::pool_sessions(&local.node), Arc::clone(&auth), wall.clone(), Some(node.client_listener_config().unwrap()),
     ).await.unwrap();
     let admission = AdmissionLayer::new(
         auth, None, local.node.memory(), Arc::clone(wall), local.node.cancellation().child_token(), 8,
@@ -1060,7 +1060,7 @@ async fn signed_grant_root_rotation_through_a_tls_node_changes_the_rule_in_every
     );
     let mut router = rtdb_grpc::router::GrpcPathRouter::default();
     router.register_admitted(admission.admit(service));
-    let serving = tokio::spawn(driver.with_grpc(router).run());
+    let serving = tokio::spawn(super::support::run_flight(server.clone(), driver.with_grpc(router), listener));
 
     let mut trusted = rustls::RootCertStore::empty();
     trusted.add(authority.root().clone()).unwrap();

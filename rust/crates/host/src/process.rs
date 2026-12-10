@@ -351,9 +351,7 @@ pub(crate) async fn followed_attachment(
 struct PoolPgwire(rtdb_pgwire::ServerHandle);
 impl PgwireIngress for PoolPgwire {
     fn client(&self, stream: NetStream) -> Result<()> {
-        let peer = stream.peer_addr().as_tcp();
-        let proof = stream.connection_proof()?;
-        self.0.serve_connection(stream, peer, true, proof)
+        self.0.serve_connection(stream)
     }
 }
 

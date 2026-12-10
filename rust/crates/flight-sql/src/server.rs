@@ -10,14 +10,10 @@ use rtdb_grpc::{
     router::GrpcPathRouter,
     server::{ConnectionIngress, Incoming},
 };
-use rtdb_net::{
-    Acceptance, NetStream, Network, TcpNetwork,
-    listen::{AcceptConfig, AcceptMetrics, ListenerMode, Listening},
-};
+use rtdb_net::{NetStream, listen::Listening};
 use rtdb_session::host::SessionHost;
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::error::Result;
 use tokio::sync::watch;
-use rustls;
 use tokio_util::sync::CancellationToken;
 
 use crate::{FlightPorts, FlightTransport, service::Service};
@@ -81,48 +77,19 @@ impl ServerHandle {
 }
 
 pub struct ServerDriver {
-    listener: Option<(ServerHandle, Listening)>,
     service: Service,
     incoming: Option<Incoming<GuardedTransport>>,
     grpc: GrpcPathRouter,
 }
 
 impl ServerDriver {
-    pub async fn bind_loopback_tls(transport: FlightTransport, ports: FlightPorts, sessions: SessionHost, authenticator: Arc<Authenticator>, mut tls: rustls::ServerConfig) -> Result<(ServerHandle, Self)> {
-        if !transport.address.ip().is_loopback() {
-            return Err(Anomaly::from_code(crate::errors::DEVELOPMENT_TLS, "Development Flight TLS requires a loopback address"));
-        }
-        tls.alpn_protocols = vec![b"h2".to_vec()];
-        let clock = sessions.wall().clone();
-        Self::bind(transport, ports, sessions, authenticator, clock, ListenerMode::Tls {
-            acceptance: Acceptance::Tls(Arc::new(tls)),
-            alpn_protocols: vec![b"h2".to_vec()],
-        }).await
-    }
-
-    pub async fn bind_with_clock(transport: FlightTransport, ports: FlightPorts, sessions: SessionHost, authenticator: Arc<Authenticator>, clock: Arc<dyn WallClock>) -> Result<(ServerHandle, Self)> {
-        Self::bind(transport, ports, sessions, authenticator, clock, ListenerMode::Plain).await
-    }
-
-    async fn bind(mut transport: FlightTransport, ports: FlightPorts, sessions: SessionHost, authenticator: Arc<Authenticator>, clock: Arc<dyn WallClock>, mode: ListenerMode) -> Result<(ServerHandle, Self)> {
-        transport.validate()?;
-        let monotonic = sessions.monotonic();
-        let listener = TcpNetwork::new(Arc::clone(&monotonic)).bind(transport.address.into()).await?;
-        transport.address = listener.local_addr().as_tcp().expect("TCP listener address");
-        let (handle, mut driver) = Self::open(transport, ports, sessions, authenticator, clock)?;
-        let config = AcceptConfig { handshake_timeout: std::time::Duration::from_secs(5), ..AcceptConfig::default() };
-        let listener = Listening::new(listener, mode, config, Arc::new(AcceptMetrics::default()), monotonic, handle.cancellation.clone());
-        driver.listener = Some((handle.clone(), listener));
-        Ok((handle, driver))
-    }
-
     pub fn without_listener(transport: FlightTransport, ports: FlightPorts, sessions: SessionHost, authenticator: Arc<Authenticator>) -> Result<(ServerHandle, Self)> {
-        transport.validate()?;
         let clock = sessions.wall().clone();
-        Self::open(transport, ports, sessions, authenticator, clock)
+        Self::without_listener_with_clock(transport, ports, sessions, authenticator, clock)
     }
 
-    fn open(transport: FlightTransport, ports: FlightPorts, sessions: SessionHost, authenticator: Arc<Authenticator>, clock: Arc<dyn WallClock>) -> Result<(ServerHandle, Self)> {
+    pub fn without_listener_with_clock(transport: FlightTransport, ports: FlightPorts, sessions: SessionHost, authenticator: Arc<Authenticator>, clock: Arc<dyn WallClock>) -> Result<(ServerHandle, Self)> {
+        transport.validate()?;
         let address = transport.address;
         let cancellation = sessions.node().cancellation().child_token();
         let (sender, receiver) = watch::channel(ServerStatus::default());
@@ -130,7 +97,7 @@ impl ServerDriver {
         let (ingress, incoming) = Incoming::channel(cancellation.clone());
         Ok((
             ServerHandle { address, cancellation, status: receiver, ingress },
-            Self { listener: None, service, incoming: Some(incoming), grpc: GrpcPathRouter::default() },
+            Self { service, incoming: Some(incoming), grpc: GrpcPathRouter::default() },
         ))
     }
 
@@ -147,22 +114,11 @@ impl ServerDriver {
         let mut router = std::mem::take(&mut self.grpc);
         router.register_flight::<_, Arc<ConnectionEgress>>(flight);
         let serving = self.incoming.take().expect("unstarted Flight driver").serve(router);
-        let listener = self.listener.take();
-        let listening = async {
-            match listener {
-                Some((ingress, listener)) => ingress.listen(listener).await,
-                None => std::future::pending::<Result<()>>().await,
-            }
-        };
-        tokio::pin!(serving, listening);
+        tokio::pin!(serving);
         let mut sweep = tokio::time::interval(self.service.0.transport.sweep_interval);
         let result = loop {
             tokio::select! {
                 result = &mut serving => break result,
-                result = &mut listening => break match result {
-                    Ok(()) => serving.as_mut().await,
-                    Err(error) => Err(error),
-                },
                 _ = sweep.tick() => self.service.sweep(),
             }
         };

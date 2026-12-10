@@ -2,7 +2,6 @@ use std::collections::BTreeMap;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::Arc;
 use std::time::Duration;
-use tokio_rustls::rustls;
 
 /// Transport security mode of a PostgreSQL listener (N-4).
 /// Reusable-secret authentication methods are only permitted on [`ListenerTransport::Tls`].

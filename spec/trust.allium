@@ -290,6 +290,10 @@ rule LeafLivesAtMostFiveMinutes {
 -- TLS peer identity uses the presented certificate chain, and the connection proof is derived from the leaf only when needed.
 -- Transport faults apply to handshake bytes as well as application bytes.
 
+-- PostgreSQL SSLRequest upgrades the accepted stream under a monotonic deadline.
+-- A TLS-configured PostgreSQL listener refuses plaintext startup and derives its proof from the presented client chain.
+-- Development Flight TLS binds only to loopback addresses.
+
 rule ListenerKeyMaterialIsPem {
     -- The runtime reads TLS key material as PEM only: a certificate chain, leaf first, and its unencrypted private key, which no group or other user can read.
     -- No JKS or PKCS#12 keystore is decoded at runtime; the offline import tool converts one to PEM once.

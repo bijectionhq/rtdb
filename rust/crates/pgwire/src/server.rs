@@ -3,54 +3,14 @@ use std::net::SocketAddr;
 use std::time::Duration;
 use std::sync::{Arc, Mutex, Weak};
 use rtdb_auth::{Authenticator, TrustRootLookup};
-use rtdb_crypto::ConnectionProof;
+use rtdb_net::NetStream;
 use rtdb_session::host::SessionHost;
 use rtdb_value::error::{Anomaly, Result};
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
-use tokio::net::{TcpListener, TcpStream};
+use tokio::io::AsyncWrite;
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
-use crate::{ServerConfig, error::network};
-
-/// Serves one already-accepted connection (from `rtdb-host`'s `AcceptLoop`) through the PostgreSQL protocol.
-#[allow(clippy::too_many_arguments)]
-pub async fn serve<S>(
-    process: i32,
-    stream: S,
-    address: Option<SocketAddr>,
-    encrypted: bool,
-    proof: ConnectionProof,
-    host: SessionHost,
-    auth: Arc<Authenticator>,
-    roots: Option<Arc<dyn TrustRootLookup>>,
-    config: Arc<ServerConfig>,
-    cancellation: CancellationToken,
-) -> Result<()>
-where
-    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
-{
-    let registry = Arc::new(CancellationRegistry {
-        slots: Mutex::new(BTreeMap::new()),
-        observer: host.execution_observer(),
-    });
-    let draining = CancellationToken::new();
-    let driver = crate::connection::ConnectionDriver::new(
-        process,
-        stream,
-        address,
-        encrypted,
-        proof,
-        host,
-        auth,
-        roots,
-        config,
-        registry,
-        cancellation,
-        draining,
-    );
-    driver.run().await
-}
+use crate::ServerConfig;
 
 /// Sends an in-protocol PostgreSQL `ErrorResponse` (`53300` / `Busy::Overloaded`) when a listener
 /// exhausts its connection permits (Pass N I09-63).
@@ -66,76 +26,8 @@ pub async fn refuse_over_capacity<W: AsyncWrite + Unpin>(
     writer.error(&error, rtdb_pg_codec::PgType::Json, true).await.map_err(crate::error::Failure::into_anomaly)
 }
 
-pub const SERVING_PROBE: [u8; 8] = *b"RTDB\0\0\0\x01";
-pub const SERVING_STARTUP: [u8; 8] = *b"RTDB\0\0\0\x02";
-pub const SERVING_REPLY: [u8; 4] = *b"RTOK";
-/// Decides the protocol from the connection's first bytes. A serving probe or
-/// startup is eight bytes and every PostgreSQL first message is at least eight,
-/// so reading until eight bytes or the first byte matching neither prefix never
-/// waits on bytes the client holds back. PostgreSQL bytes read here are
-/// replayed to the connection. Inspection runs inside the startup deadline.
-async fn inspect_startup(mut stream: TcpStream, address: SocketAddr, deadline: Duration) -> Option<(Rewound, SocketAddr)> {
-    let inspect = async {
-        let mut bytes = [0; SERVING_PROBE.len()];
-        let mut filled = 0;
-        while filled < bytes.len() {
-            let read = stream.read(&mut bytes[filled..]).await?;
-            if read == 0 { return Ok::<_, std::io::Error>(None); }
-            filled += read;
-            if bytes[..filled] != SERVING_PROBE[..filled] && bytes[..filled] != SERVING_STARTUP[..filled] {
-                return Ok(Some(bytes[..filled].to_vec()));
-            }
-        }
-        stream.set_nodelay(true)?;
-        stream.write_all(&SERVING_REPLY).await?;
-        Ok((bytes == SERVING_STARTUP).then(Vec::new))
-    };
-    match tokio::time::timeout(deadline, inspect).await {
-        Ok(Ok(Some(prefix))) => Some((Rewound { prefix, offset: 0, stream }, address)),
-        Ok(Ok(None) | Err(_)) | Err(_) => None,
-    }
-}
-
-/// A TCP stream whose first bytes, already read by startup inspection, are
-/// read again before the socket's own.
-pub(crate) struct Rewound { prefix: Vec<u8>, offset: usize, stream: TcpStream }
-impl Rewound {
-    fn new(stream: TcpStream) -> Self { Self { prefix: Vec::new(), offset: 0, stream } }
-}
-impl tokio::io::AsyncRead for Rewound {
-    fn poll_read(self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>, buf: &mut tokio::io::ReadBuf<'_>) -> std::task::Poll<std::io::Result<()>> {
-        let this = self.get_mut();
-        if this.offset < this.prefix.len() {
-            let count = buf.remaining().min(this.prefix.len() - this.offset);
-            buf.put_slice(&this.prefix[this.offset..this.offset + count]);
-            this.offset += count;
-            return std::task::Poll::Ready(Ok(()));
-        }
-        tokio::io::AsyncRead::poll_read(std::pin::Pin::new(&mut this.stream), cx, buf)
-    }
-}
-impl tokio::io::AsyncWrite for Rewound {
-    fn poll_write(self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>, buf: &[u8]) -> std::task::Poll<std::io::Result<usize>> {
-        tokio::io::AsyncWrite::poll_write(std::pin::Pin::new(&mut self.get_mut().stream), cx, buf)
-    }
-    fn poll_write_vectored(self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>, bufs: &[std::io::IoSlice<'_>]) -> std::task::Poll<std::io::Result<usize>> {
-        tokio::io::AsyncWrite::poll_write_vectored(std::pin::Pin::new(&mut self.get_mut().stream), cx, bufs)
-    }
-    fn is_write_vectored(&self) -> bool { tokio::io::AsyncWrite::is_write_vectored(&self.stream) }
-    fn poll_flush(self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>) -> std::task::Poll<std::io::Result<()>> {
-        tokio::io::AsyncWrite::poll_flush(std::pin::Pin::new(&mut self.get_mut().stream), cx)
-    }
-    fn poll_shutdown(self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>) -> std::task::Poll<std::io::Result<()>> {
-        tokio::io::AsyncWrite::poll_shutdown(std::pin::Pin::new(&mut self.get_mut().stream), cx)
-    }
-}
-
 #[derive(Clone, Debug, Default)]
-pub struct ServerStatus { pub active_connections: usize, pub pending_connections: usize, pub accepted_connections: u64, pub refused_connections: u64, pub startup_probe_overflows: u64, pub stopped: bool }
-
-trait AcceptedIo: AsyncRead + AsyncWrite + Unpin + Send {}
-impl<T: AsyncRead + AsyncWrite + Unpin + Send> AcceptedIo for T {}
-type PendingConnection = (Box<dyn AcceptedIo>, Option<SocketAddr>, bool, ConnectionProof);
+pub struct ServerStatus { pub active_connections: usize, pub pending_connections: usize, pub accepted_connections: u64, pub refused_connections: u64, pub stopped: bool }
 
 #[derive(Clone)]
 pub struct ServerHandle {
@@ -144,19 +36,15 @@ pub struct ServerHandle {
     status: watch::Receiver<ServerStatus>,
     memory: Arc<rtdb_budget::memory::MemoryBudget>,
     registry: Weak<CancellationRegistry>,
-    pooled: mpsc::Sender<PendingConnection>,
+    pooled: mpsc::Sender<NetStream>,
 }
 impl ServerHandle {
     pub fn address(&self) -> SocketAddr { self.address }
     pub fn shutdown(&self) { self.shutdown.cancel(); }
     pub fn status(&self) -> ServerStatus { self.status.borrow().clone() }
     pub fn watch_status(&self) -> watch::Receiver<ServerStatus> { self.status.clone() }
-    /// Hands an already-accepted connection (from `rtdb-host`'s `AcceptLoop`) to this PostgreSQL server.
-    pub fn serve_connection<S>(&self, stream: S, remote: Option<SocketAddr>, encrypted: bool, proof: ConnectionProof) -> Result<()>
-    where
-        S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
-    {
-        self.pooled.try_send((Box::new(stream), remote, encrypted, proof))
+    pub fn serve_connection(&self, stream: NetStream) -> Result<()> {
+        self.pooled.try_send(stream)
             .map_err(|_| Anomaly::from_code(crate::errors::POOL_CAPACITY, "The pool pgwire listener cannot accept this connection"))
     }
     /// The provider retains only published connection counts and their allocation ownership.
@@ -177,99 +65,64 @@ impl rtdb_observe::CatalogMetrics for ConnectionMetrics {
     }
 }
 
-pub struct ServerDriver { listener: Option<TcpListener>, pooled: mpsc::Receiver<PendingConnection>, config: Arc<ServerConfig>, host: SessionHost, auth: Arc<Authenticator>, roots: Option<Arc<dyn TrustRootLookup>>, shutdown: CancellationToken, status: watch::Sender<ServerStatus>, registry: Arc<CancellationRegistry> }
+pub struct ServerDriver { pooled: mpsc::Receiver<NetStream>, config: Arc<ServerConfig>, host: SessionHost, auth: Arc<Authenticator>, roots: Option<Arc<dyn TrustRootLookup>>, shutdown: CancellationToken, status: watch::Sender<ServerStatus>, registry: Arc<CancellationRegistry> }
 impl ServerDriver {
-    /// `roots` are the cell's trust roots a capability chain in a startup's `rtdb.capability_chain` is admitted under;
-    /// without them, a chain is refused (Pass M §3.1, N-7).
-    pub async fn bind(config: ServerConfig, host: SessionHost, auth: Arc<Authenticator>, roots: Option<Arc<dyn TrustRootLookup>>) -> Result<(ServerHandle, Self)> {
-        if config.maximum_connections == 0 || config.maximum_message_bytes < 4 || config.maximum_message_bytes > 0x3fff_ffff || config.authentication_timeout.is_zero() { return Err(Anomaly::from_code(crate::errors::CONFIGURATION, "PostgreSQL capacities and authentication timeout must be positive")); }
-        let listener = TcpListener::bind(config.address).await.map_err(network)?;
-        let address = listener.local_addr().map_err(network)?;
-        Ok(Self::with_listener(config, address, Some(listener), host, auth, roots))
-    }
-    /// Builds a PostgreSQL server driven solely by accepted connections pushed via [`ServerHandle::serve_connection`]
-    /// or [`ServerHandle::accept_pool_client`] (used when `rtdb-host`'s `AcceptLoop` owns the listener).
+    /// Serves handoff streams. A startup can use a capability chain when supplied with its cell's trust roots.
     pub fn without_listener(config: ServerConfig, host: SessionHost, auth: Arc<Authenticator>, roots: Option<Arc<dyn TrustRootLookup>>) -> Result<(ServerHandle, Self)> {
-        if config.maximum_connections == 0 || config.maximum_message_bytes < 4 || config.maximum_message_bytes > 0x3fff_ffff || config.authentication_timeout.is_zero() { return Err(Anomaly::from_code(crate::errors::CONFIGURATION, "PostgreSQL capacities and authentication timeout must be positive")); }
+        if config.maximum_connections == 0 || config.maximum_message_bytes < 4 || config.maximum_message_bytes > 0x3fff_ffff || config.authentication_timeout.is_zero() {
+            return Err(Anomaly::from_code(crate::errors::CONFIGURATION, "PostgreSQL capacities and authentication timeout must be positive"));
+        }
         let address = config.address;
-        Ok(Self::with_listener(config, address, None, host, auth, roots))
-    }
-    fn with_listener(config: ServerConfig, address: SocketAddr, listener: Option<TcpListener>, host: SessionHost, auth: Arc<Authenticator>, roots: Option<Arc<dyn TrustRootLookup>>) -> (ServerHandle, Self) {
         let shutdown = host.node().cancellation().child_token();
         let (status, receiver) = watch::channel(ServerStatus::default());
         let (pooled_tx, pooled) = mpsc::channel(config.maximum_connections.saturating_add(config.pending_connections).max(16));
         let registry = Arc::new(CancellationRegistry { slots: Mutex::new(BTreeMap::new()), observer: host.execution_observer() });
         let handle = ServerHandle { address, shutdown: shutdown.clone(), status: receiver, memory: Arc::clone(host.memory()), registry: Arc::downgrade(&registry), pooled: pooled_tx };
-        (handle, Self { listener, pooled, config: Arc::new(config), host, auth, roots, shutdown, status, registry })
+        Ok((handle, Self { pooled, config: Arc::new(config), host, auth, roots, shutdown, status, registry }))
     }
     /// Request shutdown through the handle, then await this future through every connection join.
     pub async fn run(mut self) -> Result<()> {
         let cancellation = CancellationToken::new();
         let draining = CancellationToken::new();
-        let mut tasks = JoinSet::new(); let mut inspections = JoinSet::new(); let mut pending: VecDeque<PendingConnection> = VecDeque::new(); let mut next_process = 0i32;
+        let mut tasks = JoinSet::new(); let mut pending: VecDeque<NetStream> = VecDeque::new(); let mut next_process = 0i32;
         let mut state = ServerStatus::default(); let mut failure = None;
         let mut pooled_open = true;
         'accept: loop {
             while tasks.len() < self.config.maximum_connections {
-                let Some((stream, address, encrypted, proof)) = pending.pop_front() else { break; };
+                let Some(stream) = pending.pop_front() else { break; };
                 let Some(process) = next_process.checked_add(1) else { failure = Some(Anomaly::from_code(crate::errors::PROCESS_ID, "PostgreSQL connection identifier exhausted")); break 'accept; }; next_process = process;
-                let connection = crate::connection::ConnectionDriver::new(next_process, stream, address, encrypted, proof, self.host.clone(), Arc::clone(&self.auth), self.roots.clone(), Arc::clone(&self.config), Arc::clone(&self.registry), cancellation.child_token(), draining.clone());
+                let connection = crate::connection::ConnectionDriver::new(next_process, stream, self.host.clone(), Arc::clone(&self.auth), self.roots.clone(), Arc::clone(&self.config), Arc::clone(&self.registry), cancellation.child_token(), draining.clone());
                 tasks.spawn(connection.run());
             }
             state.active_connections = tasks.len(); state.pending_connections = pending.len(); self.status.send_replace(state.clone());
-            let connection: Option<PendingConnection> = tokio::select! {
+            let connection: Option<NetStream> = tokio::select! {
                 biased;
                 _ = self.shutdown.cancelled() => break,
                 completion = tasks.join_next(), if !tasks.is_empty() => {
                     if let Some(Err(error)) = completion { failure = Some(Anomaly::from_code(crate::errors::CONNECTION_TASK, error.to_string())); break; }
                     None
                 },
-                inspection = inspections.join_next(), if !inspections.is_empty() => match inspection {
-                    Some(Err(error)) => { failure = Some(Anomaly::from_code(crate::errors::STARTUP_INSPECTION, error.to_string())); break; }
-                    Some(Ok(Some((stream, address)))) => Some((Box::new(stream) as Box<dyn AcceptedIo>, Some(address), false, ConnectionProof::Anonymous)),
-                    Some(Ok(None)) | None => None,
-                },
                 pooled = self.pooled.recv(), if pooled_open => match pooled {
-                    Some((stream, address, encrypted, proof)) => {
+                    Some(stream) => {
                         state.accepted_connections = state.accepted_connections.saturating_add(1);
-                        Some((stream, address, encrypted, proof))
+                        Some(stream)
                     }
                     None => {
                         pooled_open = false;
                         None
                     }
                 },
-                accepted = async { self.listener.as_ref().expect("listener checked").accept().await }, if self.listener.is_some() => match accepted {
-                    Ok((stream, address)) => {
-                        state.accepted_connections = state.accepted_connections.saturating_add(1);
-                        // An inspecting connection holds a pending place, so inspection
-                        // is bounded by the same capacity that refuses connections.
-                        let pending_places = pending.len() + inspections.len();
-                        if !self.config.gateway_listener {
-                            if let Err(error) = stream.set_nodelay(true) { failure = Some(network(error)); break; }
-                            Some((Box::new(Rewound::new(stream)) as Box<dyn AcceptedIo>, Some(address), false, ConnectionProof::Anonymous))
-                        } else if tasks.len() + pending_places < self.config.maximum_connections.saturating_add(self.config.pending_connections) {
-                            inspections.spawn(inspect_startup(stream, address, self.config.authentication_timeout));
-                            None
-                        } else {
-                            state.refused_connections = state.refused_connections.saturating_add(1);
-                            if let Some(observer) = self.host.execution_observer() { observer.connection_event(rtdb_observe::ConnectionEvent::Refused); }
-                            None
-                        }
-                    }
-                    Err(error) => { failure = Some(network(error)); break; },
-                },
             };
-            if let Some((stream, address, encrypted, proof)) = connection {
+            if let Some(stream) = connection {
                 if tasks.len() < self.config.maximum_connections || pending.len() < self.config.pending_connections {
-                    pending.push_back((stream, address, encrypted, proof));
+                    pending.push_back(stream);
                 } else {
                     state.refused_connections = state.refused_connections.saturating_add(1);
                     if let Some(observer) = self.host.execution_observer() { observer.connection_event(rtdb_observe::ConnectionEvent::Refused); }
                 }
             }
         }
-        drop(self.listener); pending.clear(); inspections.shutdown().await; draining.cancel();
+        pending.clear(); draining.cancel();
         let deadline = tokio::time::sleep(self.config.drain_timeout); tokio::pin!(deadline);
         while !tasks.is_empty() {
             tokio::select! { _ = &mut deadline => break, completion = tasks.join_next() => if let Some(Err(error)) = completion { if failure.is_none() { failure = Some(Anomaly::from_code(crate::errors::CONNECTION_TASK, error.to_string())); } } }

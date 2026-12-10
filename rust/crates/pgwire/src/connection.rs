@@ -1,27 +1,22 @@
 use std::collections::BTreeMap;
-use std::net::SocketAddr;
 use std::sync::Arc;
 use rtdb_auth::{Authenticator, Method, MethodOutcome, PlainMethod, TrustRootLookup};
-use rtdb_crypto::ConnectionProof;
+use rtdb_net::{Acceptance, NetStream};
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_session::session::Session;
 use rtdb_session::host::SessionHost;
 use rtdb_pg_codec::PgType;
 use rtdb_value::error::{Anomaly, Code, Kind, NotFoundKind, Result};
-use tokio::io::{AsyncRead, AsyncWrite};
+use tokio::io::AsyncWrite;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 use crate::{
     ServerConfig,
-    error::{Failure, Step, network, protocol},
+    error::{Failure, Step, protocol},
     server::CancellationRegistry,
     startup::PgStartup,
     wire::{Input, Reader, Writer, STARTUP_LIMIT},
 };
-
-trait Socket: AsyncRead + AsyncWrite + Unpin + Send {}
-impl<T: AsyncRead + AsyncWrite + Unpin + Send> Socket for T {}
-type Stream = Box<dyn Socket>;
 
 pub(crate) struct Startup {
     pub parameters: BTreeMap<String, String>,
@@ -32,11 +27,8 @@ pub(crate) struct Startup {
 
 pub(crate) struct ConnectionDriver {
     process: i32,
-    stream: Stream,
+    stream: NetStream,
     handoff: rtdb_database::delivery::DeliveryHandoff,
-    address: Option<SocketAddr>,
-    encrypted: bool,
-    proof: ConnectionProof,
     host: SessionHost,
     auth: Arc<Authenticator>,
     roots: Option<Arc<dyn TrustRootLookup>>,
@@ -49,10 +41,7 @@ pub(crate) struct ConnectionDriver {
 impl ConnectionDriver {
     pub fn new(
         process: i32,
-        stream: impl AsyncRead + AsyncWrite + Unpin + Send + 'static,
-        address: Option<SocketAddr>,
-        encrypted: bool,
-        proof: ConnectionProof,
+        stream: NetStream,
         host: SessionHost,
         auth: Arc<Authenticator>,
         roots: Option<Arc<dyn TrustRootLookup>>,
@@ -64,11 +53,8 @@ impl ConnectionDriver {
         let handoff = rtdb_database::delivery::DeliveryHandoff::new();
         Self {
             process,
-            stream: Box::new(rtdb_database::delivery::protect_socket(stream, handoff.clone())),
+            stream,
             handoff,
-            address,
-            encrypted,
-            proof,
             host,
             auth,
             roots,
@@ -85,14 +71,12 @@ impl ConnectionDriver {
         let mut stream = Some(self.stream);
         let startup = self
             .cancellation
-            .run_until_cancelled(tokio::time::timeout(
+            .run_until_cancelled(rtdb_net::timeout(
+                self.host.monotonic().as_ref(),
                 self.config.authentication_timeout,
                 Box::pin(startup(
                     self.process,
                     &mut stream,
-                    self.address,
-                    self.encrypted,
-                    self.proof,
                     &self.host,
                     &self.auth,
                     self.roots.as_deref(),
@@ -103,8 +87,8 @@ impl ConnectionDriver {
             ))
             .await;
         let (session, settings) = match startup {
-            None | Some(Err(_)) | Some(Ok(Ok(None))) => return Ok(()),
-            Some(Ok(Err(error))) => {
+            None | Some(None) | Some(Some(Ok(None))) => return Ok(()),
+            Some(Some(Err(error))) => {
                 if let Some(stream) = &mut stream {
                     let mut writer = Writer::new(stream, Arc::clone(&memory));
                     let send = writer.error(
@@ -120,7 +104,7 @@ impl ConnectionDriver {
                 }
                 return Err(error);
             }
-            Some(Ok(Ok(Some(session)))) => session,
+            Some(Some(Ok(Some(session)))) => session,
         };
         let stream = stream.take().ok_or_else(|| protocol("Connection transport is absent after authentication"))?;
         let registration = self.registry.register(self.process);
@@ -202,13 +186,35 @@ impl ConnectionDriver {
     }
 }
 
+fn require_tls(transport: &crate::ListenerTransport, encrypted: bool) -> Result<()> {
+    if transport.is_tls() && !encrypted {
+        return Err(protocol("This PostgreSQL listener requires TLS"));
+    }
+    Ok(())
+}
+
+async fn ssl_request(
+    transport: &mut Option<NetStream>,
+    config: &ServerConfig,
+    memory: &Arc<rtdb_budget::memory::MemoryBudget>,
+) -> Result<()> {
+    let stream = transport.as_mut().ok_or_else(|| protocol("Missing PostgreSQL transport"))?;
+    let tls = config.transport.tls().filter(|_| !stream.is_tls());
+    Writer::new(stream, memory.clone())
+        .raw(if tls.is_some() { b"S" } else { b"N" })
+        .await.map_err(Failure::into_anomaly)?;
+    if let Some(tls) = tls {
+        let stream = transport.take().expect("SSLRequest has an open transport");
+        let secure = stream.secure_server(&Acceptance::Tls(tls.clone()), config.authentication_timeout).await?;
+        *transport = Some(secure);
+    }
+    Ok(())
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn startup(
     process: i32,
-    transport: &mut Option<Stream>,
-    address: Option<SocketAddr>,
-    mut encrypted: bool,
-    mut proof: ConnectionProof,
+    transport: &mut Option<NetStream>,
     host: &SessionHost,
     auth: &Arc<Authenticator>,
     roots: Option<&dyn TrustRootLookup>,
@@ -218,34 +224,13 @@ async fn startup(
 ) -> Result<Option<(Session, Startup)>> {
     loop {
         let stream = transport.as_mut().ok_or_else(|| protocol("Missing PostgreSQL transport"))?;
-        let frame = Reader::new(&mut **stream, Arc::clone(host.memory())).startup(0).await?;
+        let frame = Reader::new(&mut *stream, Arc::clone(host.memory())).startup(0).await?;
         let mut input = Input::new(&frame.body);
         let version = input.integer()?;
         match version {
             80877103 => {
                 input.end()?;
-                let enabled = !encrypted && config.transport.is_tls();
-                Writer::new(&mut **stream, Arc::clone(host.memory()))
-                    .raw(if enabled { b"S" } else { b"N" })
-                    .await
-                    .map_err(Failure::into_anomaly)?;
-                if enabled {
-                    let stream = transport.take().ok_or_else(|| protocol("Missing TLS transport"))?;
-                    let tls_config = config
-                        .transport
-                        .tls()
-                        .ok_or_else(|| protocol("Missing TLS configuration"))?;
-                    let tls = tokio_rustls::TlsAcceptor::from(Arc::clone(tls_config))
-                        .accept(stream)
-                        .await
-                        .map_err(network)?;
-                    proof = match tls.get_ref().1.peer_certificates().and_then(|chain| chain.first()) {
-                        Some(cert) => ConnectionProof::from_x509_der(cert.as_ref())?,
-                        None => ConnectionProof::Anonymous,
-                    };
-                    *transport = Some(Box::new(tls));
-                    encrypted = true;
-                }
+                ssl_request(transport, config, host.memory()).await?;
             }
             80877104 => return Err(protocol("GSSAPI is not supported")),
             80877102 => {
@@ -256,9 +241,9 @@ async fn startup(
                 return Ok(None);
             }
             196608 => {
-                if config.transport.is_tls() && !encrypted {
-                    return Err(protocol("This PostgreSQL listener requires TLS"));
-                }
+                let encrypted = stream.is_tls();
+                require_tls(&config.transport, encrypted)?;
+                let proof = stream.connection_proof()?;
                 let raw = input.startup()?;
                 input.end()?;
                 let parsed = PgStartup::parse(&raw)?;
@@ -277,7 +262,7 @@ async fn startup(
                     }
                 }
                 let user = parsed.user.as_deref();
-                let remote = address.map(|address| address.ip().to_string());
+                let remote = stream.peer_addr().as_tcp().map(|address| address.ip().to_string());
                 let matched_method = auth.method_for(user, remote.as_deref());
                 if !encrypted && let Some(method) = matched_method {
                     // Enforce N-4: no reusable secret method may run over a plaintext connection.
@@ -288,8 +273,8 @@ async fn startup(
                     None => (MethodOutcome::NoRule, None),
                     Some(Method::Trust) => (auth.trust_outcome(user, remote.as_deref())?, None),
                     Some(Method::Password) => {
-                        Writer::new(&mut **stream, Arc::clone(host.memory())).auth(3).await.map_err(Failure::into_anomaly)?;
-                        let password = Reader::new(&mut **stream, Arc::clone(host.memory()))
+                        Writer::new(&mut *stream, Arc::clone(host.memory())).auth(3).await.map_err(Failure::into_anomaly)?;
+                        let password = Reader::new(&mut *stream, Arc::clone(host.memory()))
                             .read(STARTUP_LIMIT)
                             .await?
                             .ok_or_else(|| protocol("Connection closed during authentication"))?;
@@ -309,8 +294,8 @@ async fn startup(
                         (outcome, Some(principal))
                     }
                     Some(Method::ClientCredentials) => {
-                        Writer::new(&mut **stream, Arc::clone(host.memory())).auth(3).await.map_err(Failure::into_anomaly)?;
-                        let password = Reader::new(&mut **stream, Arc::clone(host.memory()))
+                        Writer::new(&mut *stream, Arc::clone(host.memory())).auth(3).await.map_err(Failure::into_anomaly)?;
+                        let password = Reader::new(&mut *stream, Arc::clone(host.memory()))
                             .read(STARTUP_LIMIT)
                             .await?
                             .ok_or_else(|| protocol("Connection closed during authentication"))?;
@@ -332,7 +317,7 @@ async fn startup(
                     }
                     Some(Method::DeviceAuth) => {
                         let device = auth.start_device_auth(user.unwrap_or_default()).await?;
-                        let mut writer = Writer::new(&mut **stream, Arc::clone(host.memory()));
+                        let mut writer = Writer::new(&mut *stream, Arc::clone(host.memory()));
                         writer.auth(0).await.map_err(Failure::into_anomaly)?;
                         writer
                             .notice(&format!("\nHello! Please head over here to authenticate:\n\n{}\n", device.url()))
@@ -377,7 +362,7 @@ async fn startup(
                 if let Some(user) = session.state().user() {
                     parameters.insert("user".into(), user.into());
                 }
-                let mut writer = Writer::new(&mut **stream, Arc::clone(host.memory()));
+                let mut writer = Writer::new(&mut *stream, Arc::clone(host.memory()));
                 if !device_auth_completed {
                     writer.auth(0).await.map_err(Failure::into_anomaly)?;
                 }
@@ -463,4 +448,64 @@ fn client_credentials(value: &str) -> Result<(&str, &str)> {
             Anomaly::from_code(crate::errors::MALFORMED_CLIENT_CREDENTIALS, "Client credentials must be provided in the format 'client-id:client-secret'")
         })?;
     Ok((id, secret))
+}
+
+#[cfg(test)]
+mod transport_tests {
+    use super::*;
+    use rcgen::{BasicConstraints, CertificateParams, IsCa, Issuer, KeyPair};
+    use rtdb_budget::memory::MemoryBudget;
+    use rtdb_crypto::ConnectionProof;
+    use rtdb_net::{MemoryNetwork, NetAddress, Network};
+    use rustls::{ClientConfig, RootCertStore, ServerConfig as TlsConfig, pki_types::{PrivatePkcs8KeyDer, ServerName}};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    #[tokio::test]
+    async fn ssl_request_upgrades_a_memory_stream_and_preserves_the_client_proof() {
+        let mut ca_params = CertificateParams::default();
+        ca_params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+        let ca_key = KeyPair::generate().unwrap();
+        let ca = ca_params.self_signed(&ca_key).unwrap();
+        let issuer = Issuer::new(ca_params, ca_key);
+        let server_key = KeyPair::generate().unwrap();
+        let server_cert = CertificateParams::new(vec!["pg.test".into()]).unwrap().signed_by(&server_key, &issuer).unwrap();
+        let client_key = KeyPair::generate().unwrap();
+        let client_cert = CertificateParams::default().signed_by(&client_key, &issuer).unwrap();
+        let expected = ConnectionProof::from_x509_der(client_cert.der().as_ref()).unwrap();
+
+        let mut roots = RootCertStore::empty();
+        roots.add(ca.der().clone()).unwrap();
+        let roots = Arc::new(roots);
+        let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+        let verify_client = rustls::server::WebPkiClientVerifier::builder_with_provider(roots.clone(), provider.clone()).build().unwrap();
+        let server = TlsConfig::builder_with_provider(provider.clone()).with_safe_default_protocol_versions().unwrap()
+            .with_client_cert_verifier(verify_client)
+            .with_single_cert(vec![server_cert.der().clone()], PrivatePkcs8KeyDer::from(server_key.serialize_der()).into()).unwrap();
+        let client = ClientConfig::builder_with_provider(provider).with_safe_default_protocol_versions().unwrap()
+            .with_root_certificates(roots)
+            .with_client_auth_cert(vec![client_cert.der().clone()], PrivatePkcs8KeyDer::from(client_key.serialize_der()).into()).unwrap();
+
+        let config = ServerConfig { transport: crate::ListenerTransport::Tls(Arc::new(server)), ..Default::default() };
+        assert!(require_tls(&config.transport, false).is_err());
+        let within = config.authentication_timeout;
+        let net = MemoryNetwork::new(rtdb_effects::system::monotonic());
+        let mut listener = net.bind(NetAddress::ephemeral_memory()).await.unwrap();
+        let addr = listener.local_addr();
+        let serving = tokio::spawn(async move {
+            let memory = MemoryBudget::new(1 << 20);
+            let mut stream = listener.accept().await.unwrap();
+            let frame = Reader::new(&mut stream, memory.clone()).startup(0).await.unwrap();
+            assert_eq!(frame.body.as_slice(), &80877103_i32.to_be_bytes());
+            let mut stream = Some(stream);
+            ssl_request(&mut stream, &config, &memory).await.unwrap();
+            let stream = stream.unwrap();
+            assert!(require_tls(&config.transport, stream.is_tls()).is_ok());
+            assert_eq!(stream.connection_proof().unwrap(), expected);
+        });
+        let mut client_stream = net.dial(&addr, within).await.unwrap();
+        client_stream.write_all(&[0, 0, 0, 8, 4, 210, 22, 47]).await.unwrap();
+        assert_eq!(client_stream.read_u8().await.unwrap(), b'S');
+        let _stream = client_stream.secure_client(ServerName::try_from("pg.test").unwrap(), Arc::new(client), within).await.unwrap();
+        serving.await.unwrap();
+    }
 }

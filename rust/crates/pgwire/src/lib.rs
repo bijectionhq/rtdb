@@ -16,7 +16,7 @@ pub mod errors;
 
 pub use config::{ListenerTransport, ServerConfig};
 pub use handoff::{GATEWAY_SESSION_STATE_TAG, PgHandoff, PreparedPgStatement};
-pub use server::{SERVING_PROBE, SERVING_REPLY, SERVING_STARTUP, ServerDriver, ServerHandle, ServerStatus, refuse_over_capacity, serve};
+pub use server::{ServerDriver, ServerHandle, ServerStatus, refuse_over_capacity};
 pub use signature::PgSignature;
 pub use startup::{CAPABILITY_CHAIN_PARAMETER, PgStartup, REQUIRE_INSTALLATION_PARAMETER};
 pub use wire::ANOMALY_CODE_FIELD;

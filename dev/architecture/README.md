@@ -266,7 +266,7 @@ The servers use auth, session and cell for admission and requests, and native-ap
 Flight SQL reports the server version from `rtdb-lang`.
 Flight SQL and pgwire obtain SQL control classifications, result schemas and cursors through session ports.
 `rtdb-adapter-server` uses `rtdb-net::NetStream` to relay data and operator connections.
-`rtdb-pgwire` uses `rtdb-pg-codec` for PostgreSQL values.
+`rtdb-pgwire` uses `rtdb-pg-codec` for PostgreSQL values and `rtdb-net` for streams and SSLRequest TLS upgrades.
 
 ## 10. Roots
 

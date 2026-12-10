@@ -26,7 +26,8 @@ The typed document writer handles layouts that require cell conversion.
 The handle exposes the bound address, current status, status subscription, and shutdown request.
 The caller owns `run`, requests shutdown, and joins the driver before closing the node.
 Dropping a running driver future does not satisfy that join obligation.
-`bind_with_clock` injects the lease clock; the ordinary constructor uses the wall clock.
+`without_listener_with_clock` injects the lease clock; the ordinary constructor uses the session host wall clock.
+The host supplies connections accepted by `rtdb-net::listen::Listening`.
 
 The Active Object is the server driver, which selects listener completion and lease sweeps.
 Tonic owns its transport connection tasks and joins their connection watchers during shutdown.

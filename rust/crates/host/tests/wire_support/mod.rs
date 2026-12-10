@@ -54,7 +54,7 @@ impl Running {
     }
     /// A server whose startups admit capability chains under `roots`.
     pub async fn start_with_roots(
-        config: ServerConfig, authentication: AuthConfig, roots: Option<Arc<dyn rtdb_auth::TrustRootLookup>>,
+        mut config: ServerConfig, authentication: AuthConfig, roots: Option<Arc<dyn rtdb_auth::TrustRootLookup>>,
         configure: impl FnOnce(&mut NodeServices),
     ) -> Self {
         let clock = TickClock(Arc::new(AtomicI64::new(1_000_000)));
@@ -77,7 +77,32 @@ impl Running {
         node.attach_multi("xtdb".to_owned(), Arc::clone(&multi), placement, permit).await.unwrap();
         let keyring = rtdb_session::portable::SessionStateKeyring::new(rtdb_session::portable::SessionStateKey::new(1, [0x57; 32]));
         let sessions = rtdb_session::host::SessionHost::new(node.clone(), Arc::new(keyring));
-        let (server, driver) = ServerDriver::bind(config, sessions, auth, roots).await.unwrap(); let server_task = tokio::spawn(driver.run());
+        use rtdb_net::{Network, TcpNetwork, listen::{AcceptConfig, AcceptMetrics, ListenerMode, Listening}};
+        let clock_port = sessions.monotonic();
+        let network = TcpNetwork::new(clock_port.clone());
+        let listener = network.bind(config.address.into()).await.unwrap();
+        config.address = listener.local_addr().as_tcp().unwrap();
+        let permits = config.maximum_connections.saturating_add(config.pending_connections);
+        let (server, driver) = ServerDriver::without_listener(config, sessions, auth, roots).unwrap();
+        let listening = Listening::new(
+            listener, ListenerMode::Plain, AcceptConfig { max_connections: permits, ..Default::default() },
+            Arc::new(AcceptMetrics::default()), clock_port, tokio_util::sync::CancellationToken::new(),
+        );
+        let serve = server.clone();
+        let memory = node.memory().clone();
+        let server_task = tokio::spawn(async move {
+            let listening = listening.run(move |stream| {
+                let _ = serve.serve_connection(stream);
+                async {}
+            }, move |mut stream| {
+                let memory = memory.clone();
+                async move { let _ = rtdb_pgwire::refuse_over_capacity(&mut stream, &memory).await; }
+            });
+            tokio::select! {
+                result = driver.run() => result,
+                result = listening => result,
+            }
+        });
         Self { node, node_task, server, server_task, multi, seat, clock, _cell: cell }
     }
 

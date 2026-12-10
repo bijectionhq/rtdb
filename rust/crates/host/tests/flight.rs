@@ -10,7 +10,7 @@ use futures::{StreamExt, TryStreamExt};
 use prost::Message;
 use rtdb_auth::{AuthConfig, Authenticator, Secret};
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_flight_sql::{FlightPorts, FlightTransport, ServerDriver, ServerHandle};
+use rtdb_flight_sql::{FlightPorts, FlightTransport, ServerHandle};
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
 use tonic::{Request, Status, metadata::MetadataMap, transport::Channel};
 
@@ -1273,8 +1273,8 @@ async fn run_tickets_redeem_on_a_restarted_server_at_their_basis_while_inspectio
     // A second server on the node has no sessions, as a restarted one does, and seals under the pool's one key.
     let auth = Authenticator::open(AuthConfig::SingleRootUser { password: None }, MemoryBudget::new(64 << 20), Arc::new(TickClock(AtomicI64::new(1_000_000))), None).await.unwrap();
     let config = FlightTransport { address: "127.0.0.1:0".parse().unwrap(), ..Default::default() };
-    let (restarted, driver) = ServerDriver::bind_with_clock(config, FlightPorts::default(), pool_sessions(&running.node), auth, Arc::new(ManualClock(AtomicI64::new(0)))).await.unwrap();
-    let restarted_task = tokio::spawn(driver.run());
+    let (restarted, driver, listener) = support::bind_flight(config, FlightPorts::default(), pool_sessions(&running.node), auth, Arc::new(ManualClock(AtomicI64::new(0))), None).await.unwrap();
+    let restarted_task = tokio::spawn(support::run_flight(restarted.clone(), driver, listener));
     let mut later = Client::connect(&restarted, None).await;
     assert_eq!(integer(&later.redeem(&run).await[0], 0, 0), 1, "the run ticket reads at the basis it was described at");
     let ticket = inspection.endpoint[0].ticket.clone().unwrap();

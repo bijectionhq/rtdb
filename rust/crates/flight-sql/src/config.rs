@@ -41,6 +41,15 @@ impl Default for FlightTransport {
 }
 
 impl FlightTransport {
+    /// Development TLS is confined to loopback.
+    pub fn validate_development_tls_address(&self) -> Result<()> {
+        if self.address.ip().is_loopback() {
+            Ok(())
+        } else {
+            Err(Anomaly::from_code(crate::errors::DEVELOPMENT_TLS, "Development Flight TLS requires a loopback address"))
+        }
+    }
+
     pub(crate) fn validate(&self) -> Result<()> {
         if [
             self.transaction_idle_timeout,
@@ -75,5 +84,22 @@ impl std::fmt::Debug for FlightPorts {
             .field("forwarded_peer", &self.forwarded_peer)
             .field("chains", &self.chains.is_some())
             .finish()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn development_flight_tls_requires_a_loopback_address() {
+        for address in ["0.0.0.0:0", "[::]:0", "192.0.2.1:0"] {
+            let transport = FlightTransport { address: address.parse().unwrap(), ..Default::default() };
+            assert_eq!(transport.validate_development_tls_address().unwrap_err().code, crate::errors::DEVELOPMENT_TLS);
+        }
+        for address in ["127.0.0.1:0", "[::1]:0"] {
+            let transport = FlightTransport { address: address.parse().unwrap(), ..Default::default() };
+            assert!(transport.validate_development_tls_address().is_ok());
+        }
     }
 }

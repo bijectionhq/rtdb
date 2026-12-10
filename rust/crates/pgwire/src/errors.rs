@@ -70,10 +70,6 @@ pub const READER_TASK: Code = Code::new(
     "rtdb.pgwire/reader-task",
     Kind::Fault(FaultKind::Internal),
 );
-pub const STARTUP_INSPECTION: Code = Code::new(
-    "rtdb.pgwire/startup-inspection",
-    Kind::Fault(FaultKind::Internal),
-);
 pub const TOO_MANY_CONNECTIONS: Code = Code::new(
     "rtdb.pgwire/too-many-connections",
     Kind::Busy(BusyKind::Overloaded(Overload::Connections)),

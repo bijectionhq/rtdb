@@ -166,7 +166,7 @@ impl Running {
             ports.chains = Some(rtdb_auth::chain::ChainAdmission::new(auth.clone(), roots));
         }
         let sessions = pool_sessions(&node);
-        let (server, driver) = ServerDriver::bind_with_clock(transport, ports, sessions.clone(), auth.clone(), clock.clone()).await.unwrap();
+        let (server, driver, listener) = bind_flight(transport, ports, sessions.clone(), auth.clone(), clock.clone(), None).await.unwrap();
         // `rtdb.v1.Rtdb`, `rtdb.data.v1.Data`, `rtdb.cell.v1.Cell` and `rtdb.admin.v1.Admin` share the Flight SQL
         // listener, routed by path, behind the shared gRPC admission.
         let driver = match setup.grpc.clone() {
@@ -195,7 +195,7 @@ impl Running {
             }
             None => driver,
         };
-        let server_task = tokio::spawn(driver.run());
+        let server_task = tokio::spawn(run_flight(server.clone(), driver, listener));
         Self { node, node_task, server, server_task, clock, cell, node_clock: ticks, setup, names: Mutex::new(names), attachments: AtomicU64::new(1) }
     }
 
@@ -292,5 +292,38 @@ impl Running {
         }
         self.node.shutdown(); tokio::time::timeout(Duration::from_secs(10), self.node_task).await.unwrap().unwrap().unwrap();
         (names, self.attachments.into_inner())
+    }
+}
+
+pub async fn bind_flight(
+    mut transport: FlightTransport,
+    ports: FlightPorts,
+    sessions: rtdb_session::host::SessionHost,
+    auth: Arc<Authenticator>,
+    wall: Arc<dyn rtdb_effects::WallClock>,
+    tls: Option<rustls::ServerConfig>,
+) -> Result<(ServerHandle, ServerDriver, rtdb_net::listen::Listening)> {
+    use rtdb_net::{Acceptance, Network, TcpNetwork, listen::{AcceptConfig, AcceptMetrics, ListenerMode, Listening}};
+    let mode = if let Some(mut tls) = tls {
+        transport.validate_development_tls_address()?;
+        tls.alpn_protocols = vec![b"h2".to_vec()];
+        ListenerMode::Tls { acceptance: Acceptance::Tls(Arc::new(tls)), alpn_protocols: vec![b"h2".to_vec()] }
+    } else {
+        ListenerMode::Plain
+    };
+    let clock = sessions.monotonic();
+    let network = TcpNetwork::new(clock.clone());
+    let bound = network.bind(transport.address.into()).await?;
+    transport.address = bound.local_addr().as_tcp().expect("TCP listener address");
+    let (server, driver) = ServerDriver::without_listener_with_clock(transport, ports, sessions, auth, wall)?;
+    let config = AcceptConfig { handshake_timeout: std::time::Duration::from_secs(5), ..Default::default() };
+    let listener = Listening::new(bound, mode, config, Arc::new(AcceptMetrics::default()), clock, tokio_util::sync::CancellationToken::new());
+    Ok((server, driver, listener))
+}
+
+pub async fn run_flight(server: ServerHandle, driver: ServerDriver, listener: rtdb_net::listen::Listening) -> Result<()> {
+    tokio::select! {
+        result = driver.run() => result,
+        result = server.listen(listener) => result,
     }
 }

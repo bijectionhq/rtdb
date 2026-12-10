@@ -10,6 +10,7 @@ publish.workspace = true
 rtdb-database.workspace = true
 rtdb-budget.workspace = true
 rtdb-effects.workspace = true
+rtdb-net.workspace = true
 rtdb-crypto.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
 rtdb-auth.workspace = true
@@ -34,12 +35,13 @@ tokio-util.workspace = true
 tempfile.workspace = true
 uuid.workspace = true
 tracing.workspace = true
-tokio-rustls = "=0.26.6"
+rustls = { version = "=0.23.46", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 
 [target.'cfg(unix)'.dependencies]
 memmap2.workspace = true
 
 [dev-dependencies]
+rcgen = "=0.14.10"
 logkeeper-contract.workspace = true
 logkeeper-testkit.workspace = true
 rtdb-blob.workspace = true

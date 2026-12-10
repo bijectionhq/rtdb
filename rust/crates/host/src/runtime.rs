@@ -3,7 +3,7 @@ use std::{net::SocketAddr, sync::Arc, time::Duration};
 use rtdb_auth::Authenticator;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_metrics::Registry;
-use rtdb_net::{Acceptance, NetAddress, Network, TcpNetwork, listen::{AcceptConfig, AcceptMetrics, ListenerMode, Listening}};
+use rtdb_net::{NetAddress, Network, TcpNetwork, listen::{AcceptConfig, AcceptMetrics, ListenerMode, Listening}};
 use rtdb_session::node_runtime::{Node, NodeDriver, NodeServices};
 use rtdb_tx::transaction_api::TransactionAuthorization;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
@@ -58,8 +58,6 @@ impl ServerHandle {
     pub fn shutdown(&self) { self.cancellation.cancel(); }
 }
 
-type Tls = Arc<tokio_rustls::rustls::ServerConfig>;
-
 enum ListenerAccept {
     Pgwire {
         accept: Listening,
@@ -80,11 +78,7 @@ impl ListenerAccept {
                     move |conn| {
                         let handle = handle.clone();
                         async move {
-                            if let Ok(proof) = conn.connection_proof() {
-                                let peer = conn.peer_addr().as_tcp();
-                                let encrypted = conn.is_tls();
-                                let _ = handle.serve_connection(conn, peer, encrypted, proof);
-                            }
+                            let _ = handle.serve_connection(conn);
                         }
                     },
                     move |mut stream| {
@@ -120,10 +114,6 @@ impl ServerDriver {
         config: NodeConfiguration, allocation_limit_bytes: usize, memory: Arc<MemoryBudget>, placed: PlacedOptions,
         session_state: rtdb_session::portable::SessionStateKeyring, effects: rtdb_effects::Effects,
     ) -> Result<(ServerHandle, Self)> {
-        Self::open_mode(config, allocation_limit_bytes, memory, placed, session_state, None, effects).await
-    }
-
-    async fn open_mode(config: NodeConfiguration, allocation_limit_bytes: usize, memory: Arc<MemoryBudget>, placed: PlacedOptions, session_state: rtdb_session::portable::SessionStateKeyring, placed_tls: Option<Tls>, effects: rtdb_effects::Effects) -> Result<(ServerHandle, Self)> {
         let network = TcpNetwork::new(Arc::clone(effects.monotonic()));
         let options = config.node_options(allocation_limit_bytes)?;
         if memory.limit_bytes() != options.execution_memory_bytes { return Err(Anomaly::from_code(crate::errors::INVALID_MEMORY_BUDGET, "Supplied execution budget differs from the configured allocation split")); }
@@ -251,20 +241,6 @@ impl ServerDriver {
                 #[cfg(not(feature = "multi"))]
                 chains: None,
             };
-            let mode = match &placed_tls {
-                Some(tls) => {
-                    if !bound.ip().is_loopback() {
-                        return Err(Anomaly::from_code(rtdb_flight_sql::errors::DEVELOPMENT_TLS, "Development Flight TLS requires a loopback address"));
-                    }
-                    let mut tls = tls.as_ref().clone();
-                    tls.alpn_protocols = vec![b"h2".to_vec()];
-                    ListenerMode::Tls {
-                        acceptance: Acceptance::Tls(Arc::new(tls)),
-                        alpn_protocols: vec![b"h2".to_vec()],
-                    }
-                }
-                None => ListenerMode::Plain,
-            };
             #[cfg(feature = "multi")]
             let maximum_concurrent_calls = transport.maximum_concurrent_calls;
             let (handle, driver) = rtdb_flight_sql::ServerDriver::without_listener(transport, ports, sessions.clone(), auth.clone())?;
@@ -306,7 +282,7 @@ impl ServerDriver {
             addresses.flight_sql = Some(handle.address());
             let accept = Listening::new(
                 listener,
-                mode,
+                ListenerMode::Plain,
                 AcceptConfig::default(),
                 Arc::new(AcceptMetrics::default()),
                 Arc::clone(effects.monotonic()),
