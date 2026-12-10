@@ -1,7 +1,8 @@
 -- allium: 3
 -- Writer subsystem: admission, resolution, in-memory staging (abstract IID-order invariant),
 -- flush cut by bytes and max_age, generic guard admission at the order point, Fenced reaction,
--- derivation-work capacity under BoundedResources, and SHARD-v1 intra-database shard writers.
+-- and derivation-work capacity under BoundedResources.
+-- The shard runtime (SHARD-v1 and SHARD-v2 intra-database shard writers) is specified in shard.allium.
 -- Contains no Store-writer fence; RTDB's sole write fence is log.SingleWriterEpochAtOrderPoint.
 -- An anchored request forwarded by a pool peer reaches the seated writer only after checking home's placement and the running seat epoch.
 -- The queued command checks the epoch again and applies the decision visibility of the caller admitted at ingress.
@@ -77,14 +78,6 @@ value StagedRow {
     version: history/Version
 }
 
-value ShardId {
-    id: Integer
-}
-
-value ShardEpoch {
-    epoch: Integer
-}
-
 entity WriterState {
     database: history/DatabaseId
     seat: log/SeatWriter
@@ -102,12 +95,6 @@ entity WriterState {
     witnessed_hi_micros: Integer
     last_commit_time_micros: Integer
     census_read_fence_micros: Integer
-    -- SHARD-v1 intra-database shard placement and global-record gate:
-    shard_epochs: Map<ShardId, ShardEpoch>
-    -- SHARD-v2 §5 V6': armed means a visible-class global (definition, custody revocation, Restored, erase, masking) is uncommitted and gates every shard but home.
-    -- A Place or Stream gates only its giving and receiving shards, a shard failover and a retention-only global gate nobody, and gate windows are spaced gate_window_gap rounds apart.
-    global_gate_armed: Boolean
-    shard_count: Integer
 
     invariant TimeWindowFilledAtGrant {
         -- SHARD-v2 §6 V11, R55: a submission carries an admitted window [not_before, before), never an instant.
@@ -115,21 +102,6 @@ entity WriterState {
         -- Where no instant of the window is possible the grant carries the typed verdict (early or late) and the decision refuses by kind.
         -- Every acceptance-relative term of the decision is filled from the granted instant.
         last_commit_time_micros >= 0
-    }
-
-    invariant ReadOnlyParticipantTakesNoHold {
-        -- SHARD-v2 §4, R56: a shard a cross-shard transaction only reads is validated at the granted version, at v - 1 on its X2 durable prefix, and is no participant:
-        -- it is sent no Hold, writes no copy, and no Mark lists it as owing v (V5').
-        -- A predicted participant whose share of a committed transaction is empty is released at the decision with no copy; a Refuse and a Void are copied by every participant.
-        shard_count >= 0
-    }
-
-    invariant CrossShardTransactionSharesItsAppend {
-        -- SHARD-v2 §4 X4, X5, R56: the single-shard writes queued ahead of a cross-shard transaction at its coordinator are granted with it,
-        -- at versions contiguous with v, decided below it, and appended in the one batch that holds its Xact at v + 1.
-        -- No frame of the coordinator's stream lies above v before the Xact, and a client acknowledgement of the writes waits for that append.
-        -- A write that may gate (a global record opens its own window) or a failure before the append leaves them to run as the batch they were.
-        shard_count >= 0
     }
 
     invariant RefusedResolutionPublishesNoWrites {
@@ -261,49 +233,6 @@ rule ReactionToSegmentFenced {
         writer.active = false
         writer.staged_rows = []
         writer.staged_bytes = 0
-}
-
-rule RemoteShardSeatCommitRequiresDurableIntent {
-    -- SHARD-v1 §3 and SHARD-v2 R4: every committed remote seat must be discoverable after a node restart.
-    -- The desk appends the pool's internal hint for this exact database, shard, places, node and epoch before committing Place.
-    -- The home placement record and seat-epoch fence decide ownership; an intent alone grants no seat.
-    when: RemoteShardPlaceCommitted(matching_hint_is_durable, home_holds_seat_fence)
-    requires: matching_hint_is_durable and home_holds_seat_fence
-
-    ensures:
-        matching_hint_is_durable
-}
-
-rule RemoteSplitAndFailoverRecordTheirSeatFirst {
-    -- SHARD-v2 R4: split_remote appends the receiver's intent at its first epoch before its Place, and fail_over_remote appends the successor's at the epoch the fence installs before the takeover.
-    -- A failed append commits nothing, and a repeated act answered from placement appends nothing more.
-    when: RemoteSeatActStarted(matching_hint_is_durable_before_commit)
-    requires: matching_hint_is_durable_before_commit
-
-    ensures:
-        matching_hint_is_durable_before_commit
-}
-
-rule ShardAppendRequiresCurrentEpoch {
-    -- SHARD-v1 V9 & V6: home appends a shard frame only for its current (shard, epoch) and gates non-home shard grants while a home global record is armed.
-    when: ShardFrameAppended(writer, shard, epoch, frame_version)
-    requires: writer.active
-        and writer.shard_count > 1
-        and writer.shard_epochs.contains(shard)
-        and writer.shard_epochs[shard] == epoch
-        and (shard.id == 0 or not writer.global_gate_armed)
-
-    ensures:
-        writer.head_version.value = max(writer.head_version.value, frame_version.value)
-}
-
-rule ParkHandsBackToSingleWriter {
-    -- SHARD-v1 §9: parking hands back to the single aligned writer on stream 0 at the last frame's offset.
-    when: ShardsParked(writer)
-    requires: writer.active and writer.shard_count > 1 and not writer.global_gate_armed
-
-    ensures:
-        writer.shard_count = 1
 }
 
 ---- Invariants

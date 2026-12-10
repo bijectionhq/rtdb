@@ -1,0 +1,86 @@
+# Shard subsystem
+
+Spec: [shard.allium](../../spec/shard.allium) · Lean namespace: `RTDB.Shard` (the existing shard proofs sit under `RTDB.Multi` until renamed) · Crates: `rtdb-shard`, `rtdb-shard-api`.
+
+## Scope and invariants
+
+`rtdb-shard` is the intra-database shard runtime (SHARD-v1 as built, SHARD-v2 laws).
+It owns:
+
+- home, which is itself a shard with its own database, and the shard writers;
+- topology: split, merge and park, with the hand-back to the single aligned writer on stream 0;
+- forks and restores across shards;
+- the catalog flush of home and of each shard;
+- placement policy and seat failover: the seat intents a remote seat records first, the seat candidates a failover chooses among by rendezvous over live pool nodes, and the failover driver that fails a silent shard over;
+- sharded reads: pinned cuts (`PinnedCut`), ranked cuts (`RankedCut`), read leases and pins, and the cut certificates a read across owners may carry (home's Mark and each touched owner's seal);
+- the implementation of the writer's `Plane` port, `ShardPlane`, and the `WriterShards` handle the database layer holds.
+
+`rtdb-shard-api` serves and calls the internal `rtdb.shard.v1.ShardPort` protocol between home and remote shard writers or followers (SHARD-v2 R4).
+It depends on `rtdb-shard` for the port's request and reply types, where it used to depend on `rtdb-writer`.
+
+A database of one shard is the single writer's database: it records no placement snapshot and no shard protocol (A18), so the single-log writer stays exactly what [writer.md](writer.md) describes.
+
+## Why a layer above the single-log writer
+
+The shard runtime used to be `writer/src/multi/shard*`, about half of `rtdb-writer`'s lines.
+It was a second subsystem inside the writer (RTDB-REVIEW-2, N3): references ran both ways between the writer core and `shard`, it owned reads (the database layer re-exported `rtdb_writer::shard::*`), it owned a placement policy, and it made protocol and cell crates depend on the whole write pipeline.
+Slice 6 of that review moves it up.
+The single-log writer now sees the shard runtime only through its `Plane` port, so the dependency points one way, `rtdb-shard -> rtdb-writer`.
+The writer's spec ([writer.allium](../../spec/writer.allium)) names no shard; every shard rule lives in [shard.allium](../../spec/shard.allium).
+
+## Grants are batched, never leased (R54)
+
+Home's sequencer grants a shard versions only in batches, one grant per batch, with no home append per batch: the Mark is coalesced and `lease_v` is only a durable bound on home's own sequencer.
+Per-shard leased version blocks are rejected because they break strict serializability.
+With shard A holding the block 100 to 199 and shard B holding 0 to 99, a transaction T1 commits on A at version 100 and is acknowledged, then T2 starts and commits on B at version 50, so T2 is ordered before T1.
+Only a clock-based commit wait could repair it, and no safety decision reads a clock.
+
+## One owner per cell (R57, pending)
+
+A cell is never owned by two shards at one cut.
+This is stated in the spec as `CellNeverOwnedByTwoShardsAtOneCut` and marked PENDING: no code enforces it yet and no proof binds it.
+
+## Seat intents, forwarding and the control plane
+
+The pool's private `route-seat-hint` journal belongs to the cell ([control-plane.md](control-plane.md)).
+The shard runtime reaches it through its `SeatIntents` port and discovers candidate seats through `SeatCandidates`.
+Under SHARD-v1, shard writers run behind a routing pipeline gated by home's global-record gate and current `(shard, epoch)`, handing back to aligned stream 0 on park.
+The control plane's private journal recovers a node's candidate home databases after restart.
+Every topology act that commits a remote seat appends its exact intent first under the same home seat fence.
+An intent abandoned before placement never authorizes a writer.
+The seated reconciler reads each home's placement under its seat epoch to decide which writers to start and stop.
+
+**Forbidden knowledge.** The shard runtime knows no transport, SQL, session state, query planning or control-plane policy.
+It reaches pool placement, seat intents and read pins through ports the cell and the database layer implement, and it never calls `rtdb-cell`, `rtdb-database`, `rtdb-session` or `rtdb-host`.
+The single-log writer, `rtdb-tx` and `rtdb-history` know no shard.
+
+**Allowed dependencies.** Foundation, the non-leaf crates of Storage and log, Index, and the Write path below it.
+
+- `rtdb-shard -> rtdb-writer` for the single-log writer, its `Plane` port and group commit; `rtdb-shard -> rtdb-tx` for transaction admission and the cross-shard `Xact`; `rtdb-shard -> rtdb-history` and `rtdb-fold-persisted` for cuts, folds and placed roots; `rtdb-shard -> rtdb-log`, `rtdb-format` and `rtdb-value`.
+- Dependents: `rtdb-shard-api` for the port protocol, `rtdb-database` for sharded reads, `rtdb-cell` for seat intents and the shard node, and `rtdb-host` for assembly.
+
+## A receiver's database holds nothing before its Place (SHARD-v2 §2)
+
+A receiver's database holds nothing but its empty genesis until the `Place` that names its shard is durable in home's stream and folded into the placement the receiver applied.
+Home appends `Prepare`, creates the database empty and appends `Stream`, and only then the `Place`; the receiver's slots, its `Adopted` and a merge's re-admitted files are written after it, and the shard writer refuses each of them (`require_placed`) while its shard is not named.
+A split that crashed or aborted before its `Place` therefore leaves an empty database, and no history is lost when it is disposed of.
+A database home prepared for a shard no `Place` names is driven to its disposal receipt by home's collection from the `Prepare` record alone, as a merged shard's is; a later `Prepare` or `Stream` of another database for the shard retires the earlier one, and a split that finds the shard streamed but unplaced gives that empty stream back before starting over.
+
+## Shard row deadlines and expiry (SHARD-v2 R11, R12)
+
+A deadline edit participates in typed placement through its row's table and key.
+A deadline-only submit routes to the current owner of that place, including a reschedule or acknowledgement of a fired event.
+
+A shard's append settles the row-deadline edits of its frames atomically with them: `SegmentHomeLog::append` sends a frame that edits deadlines in its group with its neighbours, through the same `DeadlineWriter::append` as the unsharded writer (SHARD-v2 R16): each keeper append reserves the index roots its frames decide, folded in position order over the earlier appends' roots, and settles them once it is durable, so a later frame sees an earlier frame's arms and cancellations and a failed suffix leaves the roots of the durable prefix. The frame is the shard's own transaction, a participant's `Copy` or the coordinator's `Xact` share, each holding the rows its shard owns alone. A removal ends the row's slots and fired slots in the same append, and the receipt's `cancelled_deadlines` names them: the decision reads the folded deadline table on every shard. Each shard sweeps expiry over the places it owns at its cut (`shard/writer/expiry.rs`), arms its own next due, and begins another inspection when the placement map changes, a receiver adopts places, or a successor takes the seat. The sweep page is an ordinary typed write decided at the shard's grant; its arming clock is a timer and never a decision input.
+
+## The X9 trim floor advances within one failover (SHARD-v2 §4 X6, X8, X9, §7)
+
+A coordinator keeps `Xact(v)` until every participant's copy is durable, so a participant whose node is gone for good holds every shard trim, home's included, and with it R1's `collected_before`, until its seat is reassigned.
+The floor is fail-safe, and it is bounded: it advances within one failover time, a detection interval plus the successor's start, once a silent shard's seat is reassigned.
+Home finds the silent shard (`Home::await_stalled`): the shards an open transaction has waited on throughout one detection interval, an unacknowledged hold, a coordinator whose `Xact` is not durable, or a copy not landed.
+`fail_over_stalled` fails each over from its seat, through the one failover keyed by epoch (`fail_over_remote`, the seat-epoch fence, the seat intent, the reconciler that starts the successor).
+The fence installs the dead coordinator's end and home reads its stream through it (X7): an `Xact` at or below the end commits, any other open transaction of the fenced epoch is voided.
+The successor registers (`successor_registered`), which owes again, under its own epoch, every copy the dead seat was owed.
+Home grants the successor nothing while it owes it a frame or holds it for an open transaction, so the copy (the `Xact` share, a `Refuse` or a `Void` copy) lands before the successor serves (X6).
+The landing closes the transaction and `Home::xact_floor` advances.
+No timeout decides an outcome; the detection interval only decides when to fail a seat over.

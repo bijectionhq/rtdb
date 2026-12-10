@@ -3,10 +3,11 @@
 -- receipt idempotence, passive LifecycleActs over Seats and PoolHeads, DueRunner with
 -- NodeDueExecutor, MembershipAgent and the published PoolView's three-valued lookups, the pool membership log, restore with writer epoch handoff,
 -- fork filters (MAX_FORK_FILTER_ENTRIES = 64), row deadlines, suspension, LKVIEW-v1 pool feed,
--- SHARD-v1 intra-database shard placement and sharded due/feed topology, and due-queue shard
+-- sharded due/feed topology, and due-queue shard
 -- ownership: only a shard's owner reconciles and fires it, each invitation under a claim.
 -- Heads decodes up to 1024 distinct database identities and answers in request order.
 -- A fork-filter opening is addressed by the child database's identity.
+-- Intra-database shard placement and seat hints are specified in shard.allium.
 
 use "./history.allium" as history
 use "./log.allium" as log
@@ -147,8 +148,7 @@ entity ControlDatabase {
     restorable_floor: history/Version
     fork_filter: ForkFilter?
     row_deadlines: List<RowDeadline>
-    -- SHARD-v1 intra-database shard placement and sharded due queue:
-    shard_placement_epochs: Map<Integer, Integer>
+    -- Sharded due queue:
     due_shard_count: Integer
     -- Due reporting and source sampling (audit 7 S8):
     due_invitations_armed_before_record: Boolean
@@ -789,49 +789,6 @@ rule RouteFeedReadsOnTheCell {
         caller_covers_cell = true
 }
 
-entity SeatHint {
-    pool: String
-    database: String
-    shard: Integer
-    places: List<String>
-    node: String
-    seat_epoch: Integer
-    durable: Boolean
-}
-
-rule RecordPrivateSeatIntent {
-    -- The pool's internal journal stores one immutable intent per (database, shard, seat_epoch).
-    -- The same intent can be replayed and a different payload at the same key is refused.
-    -- Seat hints have no public route position and never appear in RouteChanges or RouteSnapshot.
-    when: SeatHintRecorded(hint, place_count)
-    requires: hint.shard > 0 and place_count > 0
-
-    ensures:
-        hint.durable = true
-}
-
-rule DurableIntentPrecedesRemotePlacement {
-    -- Split, merge and transfer acts that create a remote seat record the exact intent before committing placement.
-    -- The home seat fence covers both steps, and a failed intent append prevents placement from committing.
-    -- An interrupted act may leave an orphan hint, which cannot start a writer without corroborating placement.
-    when: RemotePlacementCommitted(hint, matching_plan, home_holds_seat_fence)
-    requires: hint.durable and matching_plan and home_holds_seat_fence
-
-    ensures:
-        hint.durable = true
-}
-
-rule SeatedNodeAnswersMovedForAStaleHint {
-    -- A request forwarded by seat hint is admitted only where home's placement gives its place to the hinted shard at the hinted seat epoch, seats that shard on this node, and this node runs its writer at that epoch.
-    -- Any other answer is Moved with the placement; the edge resends once to the owner it names, and a second Moved is the answer.
-    -- A seat peer reply carries placement privately; when redirect is exhausted the client receives the typed shard-moved conflict.
-    when: ForwardedByHint(node, shard, seat_epoch, place, placement, running_epoch)
-    requires: placement.owner(place).shard = shard and placement.owner(place).epoch = seat_epoch and placement.seat(shard) = node and running_epoch = seat_epoch
-
-    ensures:
-        admitted
-}
-
 rule RouteAdmittedAnchor {
     -- The TLS-terminating pool node resolves the admitted database and computes its anchor in the database's lineage.
     -- Request-aware ingress selects the first seat from the pool node's private in-memory directory shared with seat discovery.
@@ -843,26 +800,6 @@ rule RouteAdmittedAnchor {
 
     ensures:
         admitted
-}
-
-rule CompactSeatIntentAfterFence {
-    -- Compact only the exact hint observed and only after home's placement proves that its epoch was superseded.
-    when: SeatHintCompacted(hint, placement_epoch)
-    requires: hint.durable and placement_epoch > hint.seat_epoch
-
-    ensures:
-        hint.durable = false
-}
-
-rule DiscoverRemoteSeatsOnRestart {
-    -- The node's shared route view folds private journal pages for its pool before waking discovery waiters.
-    -- Reconciliation reads the current level on start and on a wake, then follows home for each candidate database.
-    -- The home head's applied placement also wakes reconciliation when intent was observed first.
-    when: SeatHintAccepted(hint, placement_node, placement_epoch, owns_hinted_places)
-    requires: placement_node == hint.node and placement_epoch == hint.seat_epoch and owns_hinted_places
-
-    ensures:
-        placement_node == hint.node
 }
 
 rule EdgeFollowsOneSeatRedirect {

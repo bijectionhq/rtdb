@@ -58,19 +58,14 @@ If another write changes the head during the pass, the writer finishes the pass 
 Otherwise the writer arms at the earliest future expiry found across the places.
 The cell takes the pending deadline from the settled park, and a newly seated writer reconstructs its schedule from the index.
 
-## Fencing, staging, and shards
+## Fencing and staging
 
 RTDB has no Store-writer fence; the writer reacts to `log`'s segment `Fenced` refusal by tearing down and re-waking rather than rolling in place.
 Staged rows preserve IID multiset order until flushed by byte or age threshold into L0 tries.
 Assigned commit times are strictly monotonic, at least `witnessed_hi`, and never before any issued census `as_of` read fence.
-Under SHARD-v1, shard writers run behind a routing pipeline gated by home's global-record gate and current `(shard, epoch)`, handing back to aligned stream 0 on park.
 An anchored peer request passes the seated node's placement check before entering its writer's queue.
 The writer checks the forwarded epoch at dequeue and decides under the caller's admitted visibility.
 Anchored receipt status reads the seated writer's fresh cut, and a forwarded erase still settles home's erase ledger before ingress releases its receipt.
-The control plane's private journal recovers a node's candidate home databases after restart.
-Every topology act that commits a remote seat appends its exact intent first under the same home seat fence.
-An intent abandoned before placement never authorizes a writer.
-The seated reconciler reads each home's placement under its seat epoch to decide which writers to start and stop.
 
 ### Staged publication
 
@@ -82,28 +77,4 @@ A terminal decision requires the exact manifest and orders the home or participa
 `rtdb_tx::publication::PartKey` is the participant seam for SHARD-v2: a local publication can hold many parts at home, and an `Xact` can assign one part to each owner.
 The writer's active ordering path still needs durable Stage and Abandon records, staging-stock settlement and replay, and a bounded publication record for wide results.
 
-## A receiver's database holds nothing before its Place (SHARD-v2 §2)
-
-A receiver's database holds nothing but its empty genesis until the `Place` that names its shard is durable in home's stream and folded into the placement the receiver applied.
-Home appends `Prepare`, creates the database empty and appends `Stream`, and only then the `Place`; the receiver's slots, its `Adopted` and a merge's re-admitted files are written after it, and the shard writer refuses each of them (`require_placed`) while its shard is not named.
-A split that crashed or aborted before its `Place` therefore leaves an empty database, and no history is lost when it is disposed of.
-A database home prepared for a shard no `Place` names is driven to its disposal receipt by home's collection from the `Prepare` record alone, as a merged shard's is; a later `Prepare` or `Stream` of another database for the shard retires the earlier one, and a split that finds the shard streamed but unplaced gives that empty stream back before starting over.
-
-## Shard row deadlines and expiry (SHARD-v2 R11, R12)
-
-A deadline edit participates in typed placement through its row's table and key.
-A deadline-only submit routes to the current owner of that place, including a reschedule or acknowledgement of a fired event.
-
-A shard's append settles the row-deadline edits of its frames atomically with them: `SegmentHomeLog::append` sends a frame that edits deadlines in its group with its neighbours, through the same `DeadlineWriter::append` as the unsharded writer (SHARD-v2 R16): each keeper append reserves the index roots its frames decide, folded in position order over the earlier appends' roots, and settles them once it is durable, so a later frame sees an earlier frame's arms and cancellations and a failed suffix leaves the roots of the durable prefix. The frame is the shard's own transaction, a participant's `Copy` or the coordinator's `Xact` share, each holding the rows its shard owns alone. A removal ends the row's slots and fired slots in the same append, and the receipt's `cancelled_deadlines` names them: the decision reads the folded deadline table on every shard. Each shard sweeps expiry over the places it owns at its cut (`shard/writer/expiry.rs`), arms its own next due, and begins another inspection when the placement map changes, a receiver adopts places, or a successor takes the seat. The sweep page is an ordinary typed write decided at the shard's grant; its arming clock is a timer and never a decision input.
-
-## The X9 trim floor advances within one failover (SHARD-v2 §4 X6, X8, X9, §7)
-
-A coordinator keeps `Xact(v)` until every participant's copy is durable, so a participant whose node is gone for good holds every shard trim, home's included, and with it R1's `collected_before`, until its seat is reassigned.
-The floor is fail-safe, and it is bounded: it advances within one failover time, a detection interval plus the successor's start, once a silent shard's seat is reassigned.
-Home finds the silent shard (`Home::await_stalled`): the shards an open transaction has waited on throughout one detection interval, an unacknowledged hold, a coordinator whose `Xact` is not durable, or a copy not landed.
-`fail_over_stalled` fails each over from its seat, through the one failover keyed by epoch (`fail_over_remote`, the seat-epoch fence, the seat intent, the reconciler that starts the successor).
-The fence installs the dead coordinator's end and home reads its stream through it (X7): an `Xact` at or below the end commits, any other open transaction of the fenced epoch is voided.
-The successor registers (`successor_registered`), which owes again, under its own epoch, every copy the dead seat was owed.
-Home grants the successor nothing while it owes it a frame or holds it for an open transaction, so the copy (the `Xact` share, a `Refuse` or a `Void` copy) lands before the successor serves (X6).
-The landing closes the transaction and `Home::xact_floor` advances.
-No timeout decides an outcome; the detection interval only decides when to fail a seat over.
+The shard runtime above this single-log writer is its own subsystem: see [shard.md](shard.md).

@@ -15,6 +15,7 @@ An unlisted dependency is forbidden unless its exact edge is recorded under [Kno
 | `rtdb` | [rtdb.allium](../../spec/rtdb.allium) | `RTDB.Env`, `RTDB.System` | [README.md](README.md) | workspace-wide guarantees and premises |
 | `history` | [history.allium](../../spec/history.allium) | `RTDB.Core.History` | [history.md](history.md) | `rtdb-history`, `rtdb-format`, `rtdb-fold-core`, `rtdb-fold-persisted` |
 | `writer` | [writer.allium](../../spec/writer.allium) | `RTDB.Writer` | [writer.md](writer.md) | `rtdb-writer`, `rtdb-tx`, `rtdb-resolve` |
+| `shard` | [shard.allium](../../spec/shard.allium) | `RTDB.Shard` | [shard.md](shard.md) | `rtdb-shard`, `rtdb-shard-api` |
 | `read` | [read.allium](../../spec/read.allium) | `RTDB.Read` | [read.md](read.md) | `rtdb-database`, `rtdb-fold-persisted`, `rtdb-query`, `rtdb-query-scan`, `rtdb-query-operators`, `rtdb-session` |
 | `catalog` | [catalog.allium](../../spec/catalog.allium) | `RTDB.Catalog` | [catalog.md](catalog.md) | `rtdb-fold-persisted`, `rtdb-format` |
 | `compaction` | [compaction.allium](../../spec/compaction.allium) | `RTDB.Reclaim.Compaction` | [compaction.md](compaction.md) | `rtdb-maintenance` |
@@ -166,10 +167,12 @@ It owns copy-on-write traversal and editing, with separate ports for reading pag
 
 ## 4. Write path
 
-**Crates.** `rtdb-erasure`, `rtdb-maintenance`, `rtdb-shard-api`, `rtdb-tx`, `rtdb-writer`.
+**Crates.** `rtdb-erasure`, `rtdb-maintenance`, `rtdb-shard`, `rtdb-shard-api`, `rtdb-tx`, `rtdb-writer`.
 
 **Owns.** Transaction admission, replay, the resolution port and the decision pipeline live in `rtdb-tx`.
 `rtdb-writer` sequences, applies, publishes and flushes database writes.
+`rtdb-shard` is the intra-database shard runtime: home, shard writers, topology (split, merge, park), forks and restores across shards, catalog flush, placement policy and seat failover, and sharded reads (pinned cuts, ranked cuts, cut certificates).
+It implements the writer's `Plane` port (`ShardPlane`) and holds the `WriterShards` handle, sits above `rtdb-writer` and below `rtdb-database`, `rtdb-cell` and `rtdb-host`, and is specified in [shard.md](shard.md).
 `rtdb-shard-api` serves and calls the internal `rtdb.shard.v1.ShardPort` protocol between home and remote shard writers or followers (SHARD-v2 R4).
 The node serves this protocol over `rtdb-shard/1` ALPN on its peer listener when configured with `ShardHome::Remote`.
 The verified certificate supplies the caller role: a follower certificate, and a pool member that dials with no shard (an unseated member: the follower handles of a node's pool reads and seated followers), are `CallerRole::Follower`, which may make only `FOLLOWER_CALLS` (the read-lease calls, `CutTime`, and home's reads), never a call that writes, adopts, publishes or grants; a member that claims a shard is `CallerRole::Shard(id)` only where home's placement seats this node's writer of it, and any other claim is refused. A member of another pool is refused first (`admits_pool_node`).
@@ -181,11 +184,15 @@ It declares the `JobWorkers` port that the cell implements for remote job dispat
 
 **Forbidden knowledge.** Keep SQL syntax, planning, expression evaluation, query execution, connection policy and transport out of write application.
 The writer takes a resolved transaction through the resolution port.
+`rtdb-writer` and `rtdb-tx` know no shard; the shard runtime reaches the writer only through its `Plane` port.
 
 **Allowed dependencies.** Foundation, the non-leaf crates of Storage and log, and Index, plus these Write path edges.
 
 - `rtdb-writer -> rtdb-tx` to admit and apply resolved records, and `rtdb-writer -> rtdb-maintenance` to run maintenance against captured state.
 - `rtdb-writer -> rtdb-reclaim` for ledger recording and retirement decisions.
+- `rtdb-shard -> rtdb-writer` for the single-log writer and its `Plane` port, and `rtdb-shard -> rtdb-tx`, `rtdb-history`, `rtdb-fold-persisted`, `rtdb-log`, `rtdb-format` and `rtdb-value` for transactions, cuts, folds and log evidence.
+- `rtdb-shard-api -> rtdb-shard` for the shard port's request and reply types, in place of any dependency on `rtdb-writer`.
+- `rtdb-database`, `rtdb-cell` and `rtdb-host` may use `rtdb-shard` (sharded reads, seat intents and the shard node, assembly); `rtdb-writer` must not use `rtdb-shard`.
 - `rtdb-erasure -> rtdb-reclaim` for reclaim decisions and evidence, and `rtdb-erasure -> rtdb-maintenance` for rewrites.
 
 ## 5. Query engine
@@ -254,7 +261,7 @@ The database layer owns serving handles, followed replicas, captured reads and f
 The cell supplies a scope checker when it opens a pool reader.
 The serving handle keeps its writer private and cancels bound work when its last owner drops.
 
-The database layer uses Foundation, non-leaf Storage and log, Index, and the Write path.
+The database layer uses Foundation, non-leaf Storage and log, Index, and the Write path, including `rtdb-shard` for sharded reads.
 The cell, session and protocols use its serving and placement contracts.
 
 ## 8. Control plane
@@ -272,7 +279,7 @@ The cell owns the peer protocol, including adapter and shard relay admission.
 **Forbidden knowledge.** Keep session and transaction state, client protocol translation and query execution out of control-plane policy.
 The edge obtains ingress candidates, local name resolution and peer membership decisions through cell ports.
 
-**Allowed dependencies.** `rtdb-cell` may use Foundation, non-leaf Storage and log, Index, Write path and Database serving to carry out lifecycle work.
+**Allowed dependencies.** `rtdb-cell` may use Foundation, non-leaf Storage and log, Index, Write path (including `rtdb-shard` for seat intents and the shard node) and Database serving to carry out lifecycle work.
 It uses `rtdb-net` and `rtdb-identity` for peer connections and `rtdb-trust` for grants and signing contracts.
 `rtdb-edge` may use Foundation, `rtdb-cell` for routing and `rtdb-identity` for peer authentication.
 `rtdb-edge` uses the host's network and TLS configuration through `rtdb-net` for sockets, TLS and listener supervision.

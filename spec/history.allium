@@ -1,6 +1,7 @@
 -- allium: 3
 -- History subsystem: positions, cuts, log fold, recovery (image capture, install, cursor, base selection),
 -- restore chains, derived-salt openings, signed births, and intra-database shard stream coordinates.
+-- The shard records that fold into the head (global metadata, placement) are specified in shard.allium.
 -- Imports neither log nor storage; restorable_floor and head enter selection as parameters.
 -- The history kernel supplies fork selection, feed pin policy and physical erasure time bounds to both the durable fold and the portable typed engine.
 
@@ -429,29 +430,6 @@ rule RootImageRecordsTheHeadsRegisterSnapshots {
         fold.head = image.cut
 }
 
-rule GlobalMetadataFoldsAtHomesCut {
-    -- SHARD-v1 V6 on the database head: a shard other than home folds the metadata of home's global transaction that names no row (its definitions, a released hold, its source step) stamped at home's cut, the record's version and the time the transaction took.
-    -- A basis home issued, a read by time and a restore to a cap then judge it as home does; the shard's own cut stays where it was, and a lookup at the shard's head sees every global record folded.
-    -- A retained hold names a row, so it folds only where the row's place folds the transaction's rows; a transaction whose metadata names nothing global folds nothing here.
-    -- The live shard writer, its speculative head, a shard's replay of home's log and an exact image fold the same records alike.
-    when: GlobalMetadataFolded(fold, frame)
-    requires: frame.version.value > fold.head.version.value
-
-    ensures:
-        fold.last_global = frame.version
-}
-
-rule ShardRecordFoldsPlacement {
-    -- SHARD-v1 stays whole: a frame's Place, Prepare, Stream or Mark record (SHARD-v2 §3: the lease and the last grant of each shard) folds into the host placement register at the frame's version, and a refused record leaves the head standing.
-    -- A database a Prepare names that no Stream takes up, or that a later Prepare or Stream of another database for the shard orphans, is retired in the placement register; a receiver's database holds nothing but its empty genesis until the Place that names its shard is durable (SHARD-v2 §2).
-    -- The record folds straight into the placement register, at home, on every shard and in every replay alike; every other shard record folds nothing there.
-    when: PlacementRecordFolded(fold, frame)
-    requires: frame.version.value > fold.placement_version.value
-
-    ensures:
-        fold.placement_version = frame.version
-}
-
 rule DerivedSaltOpeningNeverRevealsRecordSalt {
     -- Restore and fork-filter openings use domain-separated derived sub-salts (salt_r and salt_f), never the raw record salt.
     -- A fork-filter digest is SHA-256("rtdb/fork-filter/v3\0" || salt_f || canonical typed filter): sorted (table, place selector, optional id range) entries.
@@ -475,10 +453,4 @@ invariant BirthOffsetZero {
     -- Every genesis birth frame (Created, Forked, DeclaredLoss) is sealed at aligned offset 0 so version equals position at birth.
     for fold in HistoryFold:
         fold.birth.kind == created or fold.birth.kind == forked or fold.birth.kind == declared_loss
-}
-
-invariant CompleteShardRootsForRootOfRoots {
-    -- SHARD-v1: a root-of-roots image is complete only when every listed shard root is complete.
-    for img in RootImage:
-        img.image_complete implies img.cut.version.value >= 0
 }

@@ -2,7 +2,8 @@
 -- Read subsystem: capture, basis, visibility (Snapshot, visible, names), continuations,
 -- readiness verdicts, CandidatesNarrowResolution, Undone reads, typed-table reads and feed, read consistency and
 -- followed reads at a min cut or an exact position,
--- SHARD-v1 cross-shard reads, and the read surface (CapturedRead, QueryContinuation, QueryClaim).
+-- completeness across shards, and the read surface (CapturedRead, QueryContinuation, QueryClaim).
+-- The sharded read law (owner-scoped waits, cut certificates) is specified in shard.allium.
 -- Row identities derived in a read use the captured table name and its recorded lineage.
 -- Names no RTDB.Query item; RTDB.Query imports RTDB.Read.Snapshot, visible and names (X2'(d')).
 -- Database serving owns captured file reads and change feeds consumed by the native protocol.
@@ -245,25 +246,11 @@ entity TypedRead {
         index_seek_answer_digest == place_seek_answer_digest
     }
 
-    invariant OwnerScopedReadsWaitOnTheirOwnersOnly {
-        -- SHARD-v2 R58: a typed read of a placed table, and a change feed over whole places, wait on the owners of the places they name.
-        -- The cut is bounded by those owners' complete-through, so a stalled shard that owns none of the places holds nothing back.
-        -- A read that follows every place or a place family waits on every shard.
-        waited_owners == owners_of_named_places
-    }
-
     invariant VersionFilledAtCommitIsAnOrderedIndexColumn {
         -- SHARD-v2 R60: an ordered index may name the version filled at commit, the log position of the batch that wrote the row version.
         -- With a declared ordinal column it orders the requests of every commit, across owners, by (version, ordinal).
         -- It is read from the written basis, never declared, written or stored.
         index_order(written_version, ordinal) == submission_order
-    }
-
-    invariant ACutAcrossOwnersCarriesACertificate {
-        -- SHARD-v2 R58: a read whose cut spans owners may carry home's Mark at or above the cut and each touched owner's seal.
-        -- It verifies when the Mark reaches the cut, each touched owner has one seal, each seal reaches min(last grant, cut), and each authenticates.
-        -- A read of one shard carries none.
-        certificate_verifies == mark_reaches_cut and one_authentic_seal_per_owner
     }
 
     invariant VisibleVersionsAnswerAsRetainedHistory {

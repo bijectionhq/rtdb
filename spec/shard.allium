@@ -1,0 +1,264 @@
+-- allium: 3
+-- Shard subsystem: the intra-database shard runtime (SHARD-v1 as built, SHARD-v2 laws), Lean namespace RTDB.Shard.
+-- It owns home and the shard writers, topology (split, merge, park), forks and restores across shards, catalog flush,
+-- placement policy and seat failover, and sharded reads (pinned cuts, ranked cuts, cut certificates).
+-- It implements the writer's Plane port (ShardPlane) and hands the database layer the WriterShards handle.
+-- It sits above the single-log writer: writer.allium specifies one log's admission, staging and flush and names no shard.
+-- A database of one shard is the single writer's database and records no shard protocol (SHARD-v1 A18).
+-- Existing proofs of the shard laws live under the Lean namespace RTDB.Multi until they are renamed to RTDB.Shard.
+
+use "./history.allium" as history
+use "./catalog.allium" as catalog
+use "./writer.allium" as writer
+
+value ShardId {
+    id: Integer
+}
+
+value ShardEpoch {
+    epoch: Integer
+}
+
+-- A database's shard writers: home (shard 0) and the shards it places.
+entity ShardedWriter {
+    base: writer/WriterState
+    -- SHARD-v1 intra-database shard placement and global-record gate:
+    shard_epochs: Map<ShardId, ShardEpoch>
+    -- SHARD-v2 §5 V6': armed means a visible-class global (definition, custody revocation, Restored, erase, masking) is uncommitted and gates every shard but home.
+    -- A Place or Stream gates only its giving and receiving shards, a shard failover and a retention-only global gate nobody, and gate windows are spaced gate_window_gap rounds apart.
+    global_gate_armed: Boolean
+    shard_count: Integer
+
+    invariant ReadOnlyParticipantTakesNoHold {
+        -- SHARD-v2 §4, R56: a shard a cross-shard transaction only reads is validated at the granted version, at v - 1 on its X2 durable prefix, and is no participant:
+        -- it is sent no Hold, writes no copy, and no Mark lists it as owing v (V5').
+        -- A predicted participant whose share of a committed transaction is empty is released at the decision with no copy; a Refuse and a Void are copied by every participant.
+        shard_count >= 0
+    }
+
+    invariant CrossShardTransactionSharesItsAppend {
+        -- SHARD-v2 §4 X4, X5, R56: the single-shard writes queued ahead of a cross-shard transaction at its coordinator are granted with it,
+        -- at versions contiguous with v, decided below it, and appended in the one batch that holds its Xact at v + 1.
+        -- No frame of the coordinator's stream lies above v before the Xact, and a client acknowledgement of the writes waits for that append.
+        -- A write that may gate (a global record opens its own window) or a failure before the append leaves them to run as the batch they were.
+        shard_count >= 0
+    }
+}
+
+-- One grant of versions to a shard: the versions of one batch, granted by home's sequencer.
+entity BatchGrant {
+    shard: ShardId
+    first_version: history/Version
+    last_version: history/Version
+    batch_frames: Integer
+    -- Home appends nothing per grant: its Mark is coalesced and lease_v is only a durable bound on home's own sequencer.
+    home_appends_for_grant: Integer
+
+    invariant GrantsAreBatchedNeverLeased {
+        -- SHARD-v2 §9.1, R54 (owner decision 2026-12-11): a shard is granted versions only in batches, one grant per batch.
+        -- Home's sequencer grants a batch's versions when the batch is submitted, contiguous with the batch's frames, and no shard holds a block of versions ahead of its writes.
+        -- A leased per-shard block is rejected because it breaks strict serializability: with A holding 100..199 and B holding 0..99,
+        -- T1 commits on A at v = 100 and is acknowledged, then T2 starts and commits on B at v = 50, so T2 is ordered before T1.
+        -- Only a clock-based commit wait could repair it, and no safety decision reads a clock.
+        last_version.value - first_version.value + 1 = batch_frames
+        home_appends_for_grant = 0
+    }
+}
+
+-- A read across shards, as the database layer sees it.
+entity ShardedRead {
+    waited_owners: Set<ShardId>
+    owners_of_named_places: Set<ShardId>
+    certificate_verifies: Boolean
+    mark_reaches_cut: Boolean
+    one_authentic_seal_per_owner: Boolean
+
+    invariant OwnerScopedReadsWaitOnTheirOwnersOnly {
+        -- SHARD-v2 R58: a typed read of a placed table, and a change feed over whole places, wait on the owners of the places they name.
+        -- The cut is bounded by those owners' complete-through, so a stalled shard that owns none of the places holds nothing back.
+        -- A read that follows every place or a place family waits on every shard.
+        waited_owners == owners_of_named_places
+    }
+
+    invariant ACutAcrossOwnersCarriesACertificate {
+        -- SHARD-v2 R58: a read whose cut spans owners may carry home's Mark at or above the cut and each touched owner's seal.
+        -- It verifies when the Mark reaches the cut, each touched owner has one seal, each seal reaches min(last grant, cut), and each authenticates.
+        -- A read of one shard carries none.
+        certificate_verifies == mark_reaches_cut and one_authentic_seal_per_owner
+    }
+}
+
+-- A seat hint is the pool's private, durable intent that a node will seat a database's shard.
+entity SeatHint {
+    pool: String
+    database: String
+    shard: Integer
+    places: List<String>
+    node: String
+    seat_epoch: Integer
+    durable: Boolean
+}
+
+---- Rules
+
+rule RemoteShardSeatCommitRequiresDurableIntent {
+    -- SHARD-v1 §3 and SHARD-v2 R4: every committed remote seat must be discoverable after a node restart.
+    -- The desk appends the pool's internal hint for this exact database, shard, places, node and epoch before committing Place.
+    -- The home placement record and seat-epoch fence decide ownership; an intent alone grants no seat.
+    when: RemoteShardPlaceCommitted(matching_hint_is_durable, home_holds_seat_fence)
+    requires: matching_hint_is_durable and home_holds_seat_fence
+
+    ensures:
+        matching_hint_is_durable
+}
+
+rule RemoteSplitAndFailoverRecordTheirSeatFirst {
+    -- SHARD-v2 R4: split_remote appends the receiver's intent at its first epoch before its Place, and fail_over_remote appends the successor's at the epoch the fence installs before the takeover.
+    -- A failed append commits nothing, and a repeated act answered from placement appends nothing more.
+    when: RemoteSeatActStarted(matching_hint_is_durable_before_commit)
+    requires: matching_hint_is_durable_before_commit
+
+    ensures:
+        matching_hint_is_durable_before_commit
+}
+
+rule ShardAppendRequiresCurrentEpoch {
+    -- SHARD-v1 V9 & V6: home appends a shard frame only for its current (shard, epoch) and gates non-home shard grants while a home global record is armed.
+    when: ShardFrameAppended(writer, shard, epoch, frame_version)
+    requires: writer.base.active
+        and writer.shard_count > 1
+        and writer.shard_epochs.contains(shard)
+        and writer.shard_epochs[shard] == epoch
+        and (shard.id == 0 or not writer.global_gate_armed)
+
+    ensures:
+        writer.base.head_version.value = max(writer.base.head_version.value, frame_version.value)
+}
+
+rule ParkHandsBackToSingleWriter {
+    -- SHARD-v1 §9: parking hands back to the single aligned writer on stream 0 at the last frame's offset.
+    when: ShardsParked(writer)
+    requires: writer.base.active and writer.shard_count > 1 and not writer.global_gate_armed
+
+    ensures:
+        writer.shard_count = 1
+}
+
+rule RecordPrivateSeatIntent {
+    -- The pool's internal journal stores one immutable intent per (database, shard, seat_epoch).
+    -- The same intent can be replayed and a different payload at the same key is refused.
+    -- Seat hints have no public route position and never appear in RouteChanges or RouteSnapshot.
+    when: SeatHintRecorded(hint, place_count)
+    requires: hint.shard > 0 and place_count > 0
+
+    ensures:
+        hint.durable = true
+}
+
+rule DurableIntentPrecedesRemotePlacement {
+    -- Split, merge and transfer acts that create a remote seat record the exact intent before committing placement.
+    -- The home seat fence covers both steps, and a failed intent append prevents placement from committing.
+    -- An interrupted act may leave an orphan hint, which cannot start a writer without corroborating placement.
+    when: RemotePlacementCommitted(hint, matching_plan, home_holds_seat_fence)
+    requires: hint.durable and matching_plan and home_holds_seat_fence
+
+    ensures:
+        hint.durable = true
+}
+
+rule SeatedNodeAnswersMovedForAStaleHint {
+    -- A request forwarded by seat hint is admitted only where home's placement gives its place to the hinted shard at the hinted seat epoch, seats that shard on this node, and this node runs its writer at that epoch.
+    -- Any other answer is Moved with the placement; the edge resends once to the owner it names, and a second Moved is the answer.
+    -- A seat peer reply carries placement privately; when redirect is exhausted the client receives the typed shard-moved conflict.
+    when: ForwardedByHint(node, shard, seat_epoch, place, placement, running_epoch)
+    requires: placement.owner(place).shard = shard and placement.owner(place).epoch = seat_epoch and placement.seat(shard) = node and running_epoch = seat_epoch
+
+    ensures:
+        admitted
+}
+
+rule CompactSeatIntentAfterFence {
+    -- Compact only the exact hint observed and only after home's placement proves that its epoch was superseded.
+    when: SeatHintCompacted(hint, placement_epoch)
+    requires: hint.durable and placement_epoch > hint.seat_epoch
+
+    ensures:
+        hint.durable = false
+}
+
+rule DiscoverRemoteSeatsOnRestart {
+    -- The node's shared route view folds private journal pages for its pool before waking discovery waiters.
+    -- Reconciliation reads the current level on start and on a wake, then follows home for each candidate database.
+    -- The home head's applied placement also wakes reconciliation when intent was observed first.
+    when: SeatHintAccepted(hint, placement_node, placement_epoch, owns_hinted_places)
+    requires: placement_node == hint.node and placement_epoch == hint.seat_epoch and owns_hinted_places
+
+    ensures:
+        placement_node == hint.node
+}
+
+rule GlobalMetadataFoldsAtHomesCut {
+    -- SHARD-v1 V6 on the database head: a shard other than home folds the metadata of home's global transaction that names no row (its definitions, a released hold, its source step) stamped at home's cut, the record's version and the time the transaction took.
+    -- A basis home issued, a read by time and a restore to a cap then judge it as home does; the shard's own cut stays where it was, and a lookup at the shard's head sees every global record folded.
+    -- A retained hold names a row, so it folds only where the row's place folds the transaction's rows; a transaction whose metadata names nothing global folds nothing here.
+    -- The live shard writer, its speculative head, a shard's replay of home's log and an exact image fold the same records alike.
+    when: GlobalMetadataFolded(fold, frame)
+    requires: frame.version.value > fold.head.version.value
+
+    ensures:
+        fold.last_global = frame.version
+}
+
+rule ShardRecordFoldsPlacement {
+    -- SHARD-v1 stays whole: a frame's Place, Prepare, Stream or Mark record (SHARD-v2 §3: the lease and the last grant of each shard) folds into the host placement register at the frame's version, and a refused record leaves the head standing.
+    -- A database a Prepare names that no Stream takes up, or that a later Prepare or Stream of another database for the shard orphans, is retired in the placement register; a receiver's database holds nothing but its empty genesis until the Place that names its shard is durable (SHARD-v2 §2).
+    -- The record folds straight into the placement register, at home, on every shard and in every replay alike; every other shard record folds nothing there.
+    when: PlacementRecordFolded(fold, frame)
+    requires: frame.version.value > fold.placement_version.value
+
+    ensures:
+        fold.placement_version = frame.version
+}
+
+rule ReadmitMergedShardTries {
+    -- SHARD-v1 §8: merging shard B into home H at version v re-admits B's live tries with producer H, preserving erase taint soundness.
+    when: ShardMergedIntoHome(home_cat, shard_entries, merge_version, shard_last_erase, home_stream)
+    requires: not home_cat.retired
+
+    ensures:
+        home_cat.last_erase.value = max(home_cat.last_erase.value, shard_last_erase.value)
+        for entry in shard_entries:
+            home_cat.tries[entry.key] = catalog/TrieEntry {
+                key: entry.key,
+                state: live,
+                admitted_at: entry.admitted_at,
+                producer_shard: home_stream,
+                owner_view: entry.owner_view,
+                data_size_bytes: entry.data_size_bytes
+            }
+}
+
+---- Invariants
+
+invariant CompleteShardRootsForRootOfRoots {
+    -- SHARD-v1: a root-of-roots image is complete only when every listed shard root is complete.
+    for img in history/RootImage:
+        img.image_complete implies img.cut.version.value >= 0
+}
+
+-- PENDING: R57 is not implemented; no Rust enforces it and no proof binds it.
+-- It is stated here so the placement and failover work has a law to meet (SHARD-v2 R57, round-57 review).
+invariant CellNeverOwnedByTwoShardsAtOneCut {
+    -- PENDING (SHARD-v2 R57): a cell is never owned by two shards at one cut.
+    -- At every cut the placement map names exactly one owner for each place, so a split, a merge, a transfer and a seat failover never leave a cell with two owners or none.
+    for placement in PlacementAtCut:
+        for cell in placement.cells:
+            placement.owner_count[cell] = 1
+}
+
+-- PENDING: the entity backing CellNeverOwnedByTwoShardsAtOneCut, abstract until R57 is implemented.
+entity PlacementAtCut {
+    cut: history/Cut
+    cells: Set<String>
+    owner_count: Map<String, Integer>
+}

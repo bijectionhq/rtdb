@@ -201,6 +201,7 @@ One supervised journal reader feeds the in-memory view for the partitions with h
 A request establishes its initial page or caught-up cursor once, then shares the in-memory page while parked.
 The node checks the capability again before answering.
 
+The shard rules over seat hints (durable intent before placement, `Moved` for a stale hint, compaction after the fence, discovery on restart) are specified in [shard.allium](../../spec/shard.allium) and described in [shard.md](shard.md); the journal itself belongs to the cell.
 Each pool's route partition has a private `route-seat-hint` journal keyed by `(home database, shard, seat epoch)`.
 `ControlRecords::seat_routes` exposes `Routes::record_seat_hint` for durable intent and `Routes::seat_hints_for_node` for paged discovery.
 An exact retry succeeds and a different intent at the same epoch conflicts.

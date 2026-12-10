@@ -10,7 +10,8 @@
 -- An absent filter supplies no negative evidence, and a positive result only selects a candidate for exact inspection.
 -- Catalog subsystem: per-table trie inventory and supersession, derived-artefact records
 -- keyed by (trie, definition_generation) with OwnerView coverage (staged -> published -> retired),
--- artefact-job planning from catalog state, and SHARD-v1 merge re-admission.
+-- and artefact-job planning from catalog state.
+-- SHARD-v1 merge re-admission is specified in shard.allium.
 
 use "./history.allium" as history
 
@@ -163,24 +164,6 @@ rule RetireSupersededArtefacts {
 
     ensures:
         cat.artefacts[index].state = retired
-}
-
-rule ReadmitMergedShardTries {
-    -- SHARD-v1 §8: merging shard B into home H at version v re-admits B's live tries with producer H, preserving erase taint soundness.
-    when: ShardMergedIntoHome(home_cat, shard_entries, merge_version, shard_last_erase, home_stream)
-    requires: not home_cat.retired
-
-    ensures:
-        home_cat.last_erase.value = max(home_cat.last_erase.value, shard_last_erase.value)
-        for entry in shard_entries:
-            home_cat.tries[entry.key] = TrieEntry {
-                key: entry.key,
-                state: live,
-                admitted_at: entry.admitted_at,
-                producer_shard: home_stream,
-                owner_view: entry.owner_view,
-                data_size_bytes: entry.data_size_bytes
-            }
 }
 
 ---- Invariants
