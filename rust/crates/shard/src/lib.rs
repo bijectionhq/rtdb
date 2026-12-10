@@ -61,6 +61,7 @@ mod read;
 mod runtime;
 mod slots;
 mod tiling;
+mod text_sum;
 mod seated;
 mod seat_candidates;
 mod seat_intents;
@@ -87,6 +88,7 @@ pub use own_log::{
     merge_own_into_home, own_tail,
 };
 pub use own_db::{LogShardDatabases, OwnDbCore};
+pub use text_sum::{anchor_publication, owner_text_sum};
 pub use remote_peers::{Adoption, DatabaseHeads, HomeView, ParticipantHead, ParticipantHeads, RemotePeers};
 #[cfg(test)]
 pub(crate) use remote_topology::repeated_split_for_tests;

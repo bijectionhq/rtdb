@@ -4861,6 +4861,26 @@ class ShellTests(unittest.TestCase):
              ("        next.through = at;\n        let _ = super::advance_count;\n        Ok(next)\n    }\n\n    /// The R51 seam",)),
         ):
             self.check_forbidden_replacements(shell, law, original, replacements)
+        for law, original, replacements in (
+            ("only the owner of the place's anchor cell at the cut advances its published history (SHARD-v2 R57 §3.1)",
+             "    if reader.owner_at(place.anchor_cell(), cut.version().0)?.shard != own {",
+             ("    if reader.owner_shards_at(place, cut.version().0)?.contains(&own) == false {",)),
+            ("a publication is sampled at the one pinned cut it summed (SHARD-v2 R57 §3.1)",
+             "    if sample.basis.version() != cut.version() {", ("    if sample.basis.version() < cut.version() {",)),
+            ("the history advances only from the complete owner sum (SHARD-v2 R57 §3.1)",
+             "    let sum = owner_text_sum(reader, cut, key, name, place)?;",
+             ("    let sum = BTreeMap::new();",)),
+            ("every owner at the cut must be pinned there, or the sum is refused retryably (SHARD-v2 R57 §3.1, V5')",
+             "        let part = cut.part(shard).ok_or_else(|| Anomaly::from_code(rtdb_writer::errors::INCOMPLETE,",
+             ("        let Some(part) = cut.part(shard) else { continue }; let _ = (|| Anomaly::from_code(rtdb_writer::errors::INCOMPLETE,",)),
+            ("the owners' answers tile the place before they are summed (SHARD-v2 R57 §4)",
+             "    require_cut_tiling(reader, cut, place)?;\n", ("",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, replacements)
+        self.check_forbidden_replacements(shell,
+            "no per-owner recount at the sample: each owner's partial is the one its pinned head holds (SHARD-v2 R57 §3.1)",
+            "    sum_partials(&partials)\n}",
+            ("    let _ = rows_after_write;\n    sum_partials(&partials)\n}",))
 
     def test_calibration_is_per_owner_and_a_copied_calibration_only_seeds_the_receiver(self):
         for shell, law, original, replacements in (

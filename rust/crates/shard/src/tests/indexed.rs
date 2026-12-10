@@ -829,3 +829,32 @@ async fn an_ordered_witnessed_guard_judges_every_owners_part_once_and_names_the_
     let after = parts(&placement, &home, &one, &buffers, &witness, &scope, on_home).await;
     assert_eq!(judge_unchanged_witness_parts(&witness, after, on_home).unwrap(), Some(on_home), "the first change of any owner's part is the guard's conflict");
 }
+
+/// SHARD-v2 R57 §3.1: the anchor's sample sums every owner's partial at one pinned cut, and a sum that is not complete there
+/// is refused retryably, never used: a cut that does not pin the place's owner yields no sum, and a shard that does not own
+/// the anchor cell advances no history. GUESSED fixtures (unrun): `Owners` places `alpha` at shard 1 and `home` at home.
+#[tokio::test]
+async fn an_incomplete_owner_sum_is_refused_and_only_the_anchor_publishes() {
+    use rtdb_index::text::epochs::{CorpusDelta, PlaceEpochs};
+    let owners = Owners::open().await;
+    let reads = reads_of(&owners.database, [owners.home.reader(), owners.one.reader()]);
+    let place = ranked_places(&owners.key.table, b"alpha");
+    let home_only = reads.pin_cut(&BTreeSet::from([ShardId::HOME]), owners.at).await.unwrap();
+    let refused = crate::owner_text_sum(&reads.placement, &home_only, &owners.key, b"alpha", place).unwrap_err();
+    assert_eq!(refused.code.name, rtdb_writer::errors::INCOMPLETE.name, "the owner's partial is missing from the sum");
+
+    let pinned = reads.pin_cut(&BTreeSet::from([ShardId(1)]), owners.at).await.unwrap();
+    let sum = crate::owner_text_sum(&reads.placement, &pinned, &owners.key, b"alpha", place).unwrap();
+    let held = owners.one.head().meta.text_partials(&owners.key, b"alpha").count();
+    assert_eq!(sum.is_empty(), held == 0, "a complete sum is every owner's partial at the cut");
+
+    let history = PlaceEpochs::from_corpus(Version(0), CorpusDelta::default()).unwrap();
+    let sample = || rtdb_value::coord::TimedCut {
+        basis: rtdb_value::coord::Cut::new(owners.one.head().cut().database_id(), owners.at.0),
+        system_time: owners.database.home.cut_time(owners.at).unwrap(),
+    };
+    let publish = |own| crate::anchor_publication(&reads.placement, own, &pinned, sample(), Version(0), &owners.key, b"alpha", place, &history.history());
+    let stale = |result: rtdb_value::error::Result<PlaceEpochs>| result.err().is_some_and(|error| error.code.name == rtdb_writer::errors::SHARD_STALE.name);
+    assert!(stale(publish(ShardId::HOME)), "only the anchor cell's owner advances the history");
+    assert!(!stale(publish(ShardId(1))), "the anchor cell's owner samples the complete sum");
+}
