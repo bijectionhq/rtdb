@@ -150,7 +150,7 @@ impl LifecycleApi {
             None => return Err(gone(GoneCause::Unspecified)),
         };
         let lo_micros = self.fork_time_lower(caller, &name).await.map_err(|e| refusal(&e))?;
-        let bound = i64::try_from(rtdb_cell::records::LEGAL_ERASURE_BOUND.as_micros()).unwrap_or(i64::MAX);
+        let bound = i64::try_from(rtdb_value::erasure_time::LEGAL_ERASURE_BOUND.as_micros()).unwrap_or(i64::MAX);
         let record = DropRecord {
             unreadable_by_micros: lo_micros.saturating_add(bound),
             origin: DropOrigin::default(),
@@ -197,7 +197,7 @@ impl LifecycleApi {
                 let scope = scope_ref(req.scope.as_ref()).map_err(|e| refusal(&e))?;
                 let name = self.resolve_name_for_db(scope.database_id).await.map_err(|e| refusal(&e))?;
                 let lo_micros = self.fork_time_lower(caller, &name).await.map_err(|e| refusal(&e))?;
-                let bound = i64::try_from(rtdb_cell::records::LEGAL_ERASURE_BOUND.as_micros()).unwrap_or(i64::MAX);
+                let bound = i64::try_from(rtdb_value::erasure_time::LEGAL_ERASURE_BOUND.as_micros()).unwrap_or(i64::MAX);
                 let record = DropRecord {
                     unreadable_by_micros: lo_micros.saturating_add(bound),
                     origin: DropOrigin {

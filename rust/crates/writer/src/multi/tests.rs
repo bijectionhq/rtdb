@@ -53,7 +53,7 @@ async fn a_physical_erase_assigns_its_time_from_keepers_and_the_predecessor() {
     let receipt = writer.apply_transaction(&erase(3, 1)).await.unwrap();
     assert_eq!(receipt.system_time, time.upper().max(predecessor.system_time.next().unwrap()));
     assert_eq!(receipt.basis.position(), predecessor.basis.position() + 1);
-    assert_eq!(receipt.erasure, Some(rtdb_fold_core::erasure::legal_erase_by(receipt.system_time)));
+    assert_eq!(receipt.erasure, Some(rtdb_value::erasure_time::legal_erase_by(receipt.system_time)));
 }
 
 #[tokio::test]
@@ -64,7 +64,7 @@ async fn an_armed_erase_retry_replays_before_parking_refuses_admission() {
     writer.apply_transaction(&put(1, 1, "subject")).await.unwrap();
     writer.apply_transaction(&erasable(2)).await.unwrap();
     let decision = writer.apply_transaction(&erase(3, 1)).await.unwrap();
-    assert_eq!(decision.erasure, Some(rtdb_fold_core::erasure::legal_erase_by(decision.system_time)));
+    assert_eq!(decision.erasure, Some(rtdb_value::erasure_time::legal_erase_by(decision.system_time)));
 
     let head = writer.db_log.head().await.unwrap();
     writer.seat.parking = true;
@@ -1895,7 +1895,7 @@ async fn an_erase_whose_obligations_fail_to_arm_is_still_acknowledged_and_the_ne
     writer.options.due_reporter = Some(due.clone());
     writer.apply_transaction(&put(1, 1, "erased")).await.unwrap();
     let receipt = writer.apply_transaction(&erase(2, 1)).await.expect("the committed erase is acknowledged");
-    assert_eq!(receipt.erasure, Some(rtdb_fold_core::erasure::legal_erase_by(receipt.system_time)), "the erase committed: {:?}", receipt.erasure);
+    assert_eq!(receipt.erasure, Some(rtdb_value::erasure_time::legal_erase_by(receipt.system_time)), "the erase committed: {:?}", receipt.erasure);
     assert!(due.report_of(DATABASE).is_none());
 
     due.failing.store(false, Ordering::SeqCst);

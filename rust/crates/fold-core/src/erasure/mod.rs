@@ -9,6 +9,6 @@ pub use ledger_mark::{LedgerMark, PublicationAdmission, admit_publication};
 pub use mask::{EraseMark, ErasedIids, ErasedSubjects, FamilyErase, LineageErasures, MissingPage, Slot};
 pub use policy::{
     ERASE_REWRITE_BOUND, ERASED_SINCE_BASIS, EraseBasis, EraseHead, EraseInflight, ErasurePolicy,
-    LEGAL_ERASURE_BOUND, PURGE_TARGET, VALID_TIME_GRAIN_MICROS, legal_erase_by, purge_target,
+    VALID_TIME_GRAIN_MICROS,
     require_within,
 };

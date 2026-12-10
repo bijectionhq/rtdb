@@ -48,6 +48,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(erasure): share the typed purge evidence and receipt codec` (r-memory). Built: no. From repo root, run `cargo test --locked -p rtdb-adapter-api --lib a_purge_receipt_carries_every_surface` and `cargo test --locked -p rtdb-host --test cell family_erasure_due_resolves_idle_members_and_purge_waits_for_each`.
+
 - `feat(typed): retain embedded cuts under feed holds` (r-memory). Built: no. From repo root, run `cargo test --locked -p rtdb-typed --lib memory_reclaim` and `cargo test --locked -p rtdb-adapter-api --lib adapter_feed_hold`.
 
 - `refactor(history): share feed pin decisions with portable callers` (r-memory). Built: no. From repo root, run `cargo test --locked -p rtdb-fold-persisted --lib history::pins` and `cargo test --locked -p rtdb-writer --lib a_raise_is_clamped_by_a_live_hold`.

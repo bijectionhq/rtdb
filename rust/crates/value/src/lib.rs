@@ -59,3 +59,4 @@ pub mod read_token;
 pub mod unit_digest;
 pub mod row_deadline;
 pub mod history_pin;
+pub mod erasure_time;

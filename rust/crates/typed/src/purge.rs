@@ -1,0 +1,194 @@
+//! The typed data plane’s erasure outcome and purge evidence.
+
+use rtdb_value::coord::{DatabaseId, TimedCut as Cut};
+use rtdb_value::timestamp::Timestamp;
+
+/// Where an erase a typed submit recorded stands.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ErasureState {
+    /// Masked at commit at `erased`; its physical purge aims at `target` and is owed by `erase_by`. It stays pending
+    /// while any region still holds a copy, the recovery region's included, and while any member of the issuer's fork
+    /// family has not purged its own resolution of an erase by unit. `family_masked` holds once every live member
+    /// resolved it in its own log: from then no write carrying an erased unit commits, and no read returns one,
+    /// anywhere in the family.
+    Pending { erased: Cut, target: Timestamp, erase_by: Timestamp, family_masked: bool },
+    /// The database's erase job covered the erase at `erased` and found every regional copy of its punctured keyrings
+    /// holding the punctures, as observed at `observed`, with what it recorded and the target and legal bound it was
+    /// owed by.
+    Purged { erased: Cut, observed: Timestamp, target: Timestamp, erase_by: Timestamp, evidence: PurgeEvidence },
+}
+
+/// One surface RTDB keeps copies of an erased version on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum StoreSurface {
+    /// Table and index files at every level.
+    Pages,
+    /// Log segments and their frames on every replica.
+    Log,
+    /// Superseded objects.
+    Objects,
+    /// Backups: pins on the database's own history, whose files the page patch rewrites and whose superseded copies
+    /// the object punctures cover.
+    Backups,
+    /// Sketch pages and other derived files.
+    Derived,
+    /// Index sections beside every file, their summaries included: each the erase reached rewritten without the
+    /// erased versions' entries (wave 46 I8).
+    IndexSections,
+    /// In-memory head index sections: the erase mask hides the erased versions' entries from the erase cut on.
+    IndexHead,
+    /// Learned router generations whose training units the erase closed.
+    IndexRouters,
+}
+
+/// What became of one surface's copies.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SurfaceState {
+    Pending,
+    Deleted,
+    Punctured,
+}
+
+/// One surface's line of the purge evidence.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SurfaceLine {
+    pub surface: StoreSurface,
+    pub state: SurfaceState,
+    /// Files rewritten or objects deleted.
+    pub deleted: u64,
+    /// Keys punctured.
+    pub punctured: u64,
+    /// The digest of the evidence the line counts, its settlement time included.
+    pub digest: [u8; 32],
+    /// When the surface settled, where it did: the keeper-witnessed time the erase job recorded after its passing
+    /// audit, or for the log the read that found every puncture logged.
+    pub settled: Option<Timestamp>,
+}
+
+/// What the erase job recorded for a purged erase.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PurgeEvidence {
+    /// One line per store surface.
+    pub surfaces: Vec<SurfaceLine>,
+    /// The digest of the punctures' landings and their witnesses, and of the keyrings whose recovery-region copies
+    /// hold the punctures.
+    pub key_posture: [u8; 32],
+    /// Every database of the fork family the erase reached, the issuing root first.
+    pub databases: Vec<DatabaseId>,
+    /// The `sys.held` copies the erase made, where its batch is still retained.
+    pub held: u64,
+    /// The digest of the objects the audit read clean.
+    pub audit: [u8; 32],
+    /// Totals whose owners confirmed a payload-free carry through this erase.
+    pub kept_totals: std::collections::BTreeSet<crate::index::kept_total::KeptTotalIdentity>,
+}
+
+/// The unsigned typed content of an adapter purge receipt.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PurgeOutcome {
+    pub erasure: [u8; 16],
+    pub erased: Cut,
+    pub observed: Timestamp,
+    pub target: Timestamp,
+    pub erase_by: Timestamp,
+    pub evidence: PurgeEvidence,
+}
+
+use std::collections::BTreeSet;
+
+use sha2::{Digest, Sha256};
+
+use crate::index::{generation::RouterRetirement, kept_total::KeptTotalIdentity};
+
+/// Facts of a purge that used a durable log and object store.
+pub struct DurablePurge<'a> {
+    pub logged: u64,
+    pub punctured: u64,
+    pub landed: &'a BTreeSet<String>,
+    pub judged: &'a BTreeSet<String>,
+    pub keyrings: [u8; 32],
+    pub landings_judged: bool,
+}
+
+/// Attested facts counted by the common receipt projection.
+pub struct PurgeFacts<'a> {
+    pub erased: Cut,
+    pub observed: Timestamp,
+    pub databases: Vec<DatabaseId>,
+    pub held: u64,
+    pub backups: u64,
+    pub pages: u64,
+    pub derived: u64,
+    pub sections: u64,
+    pub settled: Option<Timestamp>,
+    pub audited: &'a BTreeSet<String>,
+    pub routers: &'a BTreeSet<RouterRetirement>,
+    pub kept_totals: BTreeSet<KeptTotalIdentity>,
+    pub durable: Option<DurablePurge<'a>>,
+}
+
+impl PurgeFacts<'_> {
+    /// Each digest binds the issuing database, erase position and the ordered facts the line counts.
+    pub fn evidence(self) -> PurgeEvidence {
+        let digest = |tag: &str, parts: &mut dyn Iterator<Item = Vec<u8>>| -> [u8; 32] {
+            let mut hash = Sha256::new();
+            hash.update(format!("rtdb.purge.{tag}.v1").as_bytes());
+            hash.update(self.erased.basis.database_id());
+            hash.update(self.erased.basis.position().to_be_bytes());
+            for part in parts {
+                hash.update((part.len() as u64).to_be_bytes());
+                hash.update(part);
+            }
+            hash.finalize().into()
+        };
+        let names = |set: &BTreeSet<String>| set.iter().map(|name| name.as_bytes().to_vec()).collect::<Vec<_>>();
+        let audit = digest("audit", &mut names(self.audited).into_iter());
+        let line = |surface: StoreSurface, state: SurfaceState, deleted: u64, punctured: u64, at: Option<Timestamp>| {
+            let settled = at.filter(|_| state != SurfaceState::Pending);
+            let counts = [
+                format!("{surface:?}").into_bytes(), deleted.to_be_bytes().to_vec(), punctured.to_be_bytes().to_vec(),
+                settled.map_or_else(Vec::new, |at| at.0.to_be_bytes().to_vec()), audit.to_vec(),
+            ];
+            SurfaceLine { surface, state, deleted, punctured, digest: digest("surface", &mut counts.into_iter()), settled }
+        };
+        let (log, objects, backups, key_posture) = match &self.durable {
+            Some(durable) => {
+                let log_state = if durable.logged == self.databases.len() as u64 { SurfaceState::Punctured } else { SurfaceState::Pending };
+                let objects_state = if durable.landings_judged { SurfaceState::Punctured } else { SurfaceState::Pending };
+                let key_posture = digest("keys", &mut names(durable.landed).into_iter()
+                    .chain(std::iter::once(b"judged".to_vec()))
+                    .chain(names(durable.judged))
+                    .chain(std::iter::once(durable.logged.to_be_bytes().to_vec()))
+                    .chain(std::iter::once(b"recovery".to_vec()))
+                    .chain(std::iter::once(durable.keyrings.to_vec())));
+                (line(StoreSurface::Log, log_state, 0, durable.logged, Some(self.observed)),
+                    line(StoreSurface::Objects, objects_state, 0, durable.punctured, self.settled),
+                    line(StoreSurface::Backups, objects_state, self.backups, 0, self.settled),
+                    key_posture)
+            }
+            None => (
+                line(StoreSurface::Log, SurfaceState::Deleted, 0, 0, self.settled),
+                line(StoreSurface::Objects, SurfaceState::Deleted, 0, 0, self.settled),
+                line(StoreSurface::Backups, SurfaceState::Deleted, self.backups, 0, self.settled),
+                digest("keys", &mut std::iter::once(b"volatile".to_vec())),
+            ),
+        };
+        let mut surfaces = vec![
+            line(StoreSurface::Pages, SurfaceState::Deleted, self.pages, 0, self.settled),
+            log, objects, backups,
+            line(StoreSurface::Derived, SurfaceState::Deleted, self.derived, 0, self.settled),
+            line(StoreSurface::IndexSections, SurfaceState::Deleted, self.sections, 0, self.settled),
+            line(StoreSurface::IndexHead, SurfaceState::Deleted, 0, 0, Some(self.observed)),
+        ];
+        if !self.routers.is_empty() {
+            let mut routers = line(StoreSurface::IndexRouters, SurfaceState::Deleted, self.routers.len() as u64, 0, Some(self.observed));
+            routers.digest = digest("index-routers", &mut std::iter::once(routers.digest.to_vec()).chain(self.routers.iter().map(|retirement| {
+                [retirement.database.as_slice(), retirement.model.as_bytes(), &retirement.retired_at.0.to_be_bytes()].concat()
+            })));
+            surfaces.push(routers);
+        }
+        PurgeEvidence {
+            surfaces, key_posture, databases: self.databases, held: self.held, audit, kept_totals: self.kept_totals,
+        }
+    }
+}

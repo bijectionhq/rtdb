@@ -70,8 +70,8 @@ impl DatabaseHandle {
     /// `held` is the count of `sys.held` copies the erase's batch made, where that batch is still retained.
     pub async fn erase_status(
         &self, erased: rtdb_value::coord::Cut, head: &super::read_capture::CapturedHead, held: Option<u64>,
-    ) -> Result<crate::erase_status::ErasureState> {
-        use crate::erase_status::ErasureState;
+    ) -> Result<rtdb_typed::purge::ErasureState> {
+        use rtdb_typed::purge::ErasureState;
         let observed = head.cut().system_time;
         let site = self.writes.erase_site().await?;
         let position = erased.position();
@@ -79,7 +79,7 @@ impl DatabaseHandle {
             return Err(Anomaly::from_code(crate::errors::UNKNOWN_ERASURE, "No erase is recorded at this position"));
         };
         let erased = Cut { basis: erased, system_time: entry.t_e };
-        let (target, erase_by) = (rtdb_fold_core::erasure::purge_target(entry.t_e), entry.erase_by);
+        let (target, erase_by) = (rtdb_value::erasure_time::purge_target(entry.t_e), entry.erase_by);
         // An erase by unit this database issued reaches every other live member of its fork family through that
         // member's own resolution: the family has masked it once every one resolved it in its own log.
         let family = if !entry.units.is_empty() && entry.resolves.is_empty() { rtdb_fold_persisted::ledger::erase_ledger::family_resolutions(site.store.as_ref(), &site.domain, site.database, position).await? } else { Vec::new() };
@@ -121,11 +121,17 @@ impl DatabaseHandle {
         for (member, _) in members {
             if !databases.contains(&member) { databases.push(member); }
         }
-        let reach = PurgeReach {
-            issuer: site.database, position, databases: &databases, logged, held, backups: head.pins_before(erased.system_time),
-            observed, routers: &routers, kept_totals,
-        };
-        Ok(ErasureState::Purged { erased, observed, target, erase_by, evidence: purge_evidence(&evidence, reach) })
+        let evidence = rtdb_typed::purge::PurgeFacts {
+            erased, observed, databases: databases.into_iter().map(rtdb_value::coord::DatabaseId::from_uuid).collect(),
+            held: held.unwrap_or(0), backups: head.pins_before(erased.system_time), pages: evidence.patched,
+            derived: evidence.sketch_pages, sections: evidence.index_sections, settled: evidence.settled.map(Timestamp),
+            audited: &evidence.audited, routers: &routers, kept_totals,
+            durable: Some(rtdb_typed::purge::DurablePurge {
+                logged, punctured: evidence.punctured, landed: &evidence.landed, judged: &evidence.judged,
+                keyrings: evidence.keyrings_digest(), landings_judged: evidence.landings_judged(),
+            }),
+        }.evidence();
+        Ok(ErasureState::Purged { erased, observed, target, erase_by, evidence })
     }
 }
 
@@ -184,90 +190,4 @@ async fn retired_routers(
     // Every shard database that held a copy retires it: the purge waits on each, not on the first to report (SHARD-v2).
     let members: std::collections::BTreeSet<[u8; 16]> = std::iter::once(*issuer.as_bytes()).chain(entry.shards.iter().copied()).collect();
     Ok(evidence.retired_routers(&members, rtdb_value::coord::Version(position), models.into_keys()))
-}
-
-/// What the status read found beside the erase job's records.
-struct PurgeReach<'a> {
-    issuer: uuid::Uuid,
-    position: u64,
-    /// The fork family the erase reached, the issuer first.
-    databases: &'a [uuid::Uuid],
-    /// The databases of the family whose log punctures are logged.
-    logged: u64,
-    held: Option<u64>,
-    /// The pins live at the read that hold history from before the erase.
-    backups: u64,
-    /// The time of the read.
-    observed: Timestamp,
-    routers: &'a std::collections::BTreeSet<RouterRetirement>,
-    kept_totals: std::collections::BTreeSet<rtdb_typed::index::kept_total::KeptTotalIdentity>,
-}
-
-/// The receipt evidence of a covered erase, from the job's records and the read. Every digest is domain-separated
-/// and binds the issuer, the position and the sorted facts it counts.
-fn purge_evidence(evidence: &rtdb_erasure::progress::EraseEvidence, reach: PurgeReach<'_>) -> crate::erase_status::PurgeEvidence {
-    use crate::erase_status::{PurgeEvidence, StoreSurface, SurfaceLine, SurfaceState};
-    use sha2::{Digest, Sha256};
-    let (issuer, position, logged) = (reach.issuer, reach.position, reach.logged);
-    let digest = |tag: &str, parts: &mut dyn Iterator<Item = Vec<u8>>| -> [u8; 32] {
-        let mut hash = Sha256::new();
-        hash.update(format!("rtdb.purge.{tag}.v1").as_bytes());
-        hash.update(issuer.as_bytes());
-        hash.update(position.to_be_bytes());
-        for part in parts {
-            hash.update((part.len() as u64).to_be_bytes());
-            hash.update(part);
-        }
-        hash.finalize().into()
-    };
-    let names = |set: &std::collections::BTreeSet<String>| set.iter().map(|name| name.as_bytes().to_vec()).collect::<Vec<_>>();
-    let audit = digest("audit", &mut names(&evidence.audited).into_iter());
-    let log_done = logged == reach.databases.len() as u64;
-    let objects_done = evidence.landings_judged();
-    // A surface the job settled is dated by the keeper-witnessed time its passing audit recorded; the log, which each
-    // database's writer punctures, by the read that found every puncture logged.
-    let settled = evidence.settled.map(Timestamp);
-    let line = |surface: StoreSurface, done: Option<SurfaceState>, deleted: u64, punctured: u64, at: Option<Timestamp>| {
-        let (state, settled) = match done {
-            Some(state) => (state, at),
-            None => (SurfaceState::Pending, None),
-        };
-        let counts = [
-            format!("{surface:?}").into_bytes(), deleted.to_be_bytes().to_vec(), punctured.to_be_bytes().to_vec(),
-            settled.map_or_else(Vec::new, |at| at.0.to_be_bytes().to_vec()), audit.to_vec(),
-        ];
-        SurfaceLine { surface, state, deleted, punctured, digest: digest("surface", &mut counts.into_iter()), settled }
-    };
-    let mut surfaces = vec![
-        line(StoreSurface::Pages, Some(SurfaceState::Deleted), evidence.patched, 0, settled),
-        line(StoreSurface::Log, log_done.then_some(SurfaceState::Punctured), 0, logged, Some(reach.observed)),
-        line(StoreSurface::Objects, objects_done.then_some(SurfaceState::Punctured), 0, evidence.punctured, settled),
-        // Backups are pins on the database's own history: the page patch rewrote the files each kept from before the
-        // erase, and the object punctures cover the superseded copies, so the line counts those pins and settles with
-        // the objects.
-        line(StoreSurface::Backups, objects_done.then_some(SurfaceState::Punctured), reach.backups, 0, settled),
-        line(StoreSurface::Derived, Some(SurfaceState::Deleted), evidence.sketch_pages, 0, settled),
-        // The page patch rewrites each index section an erased version's entries reached, its replaced copy punctured
-        // with the data; the head's sections hide them under the erase mask from the erase cut, which the log line dates.
-        line(StoreSurface::IndexSections, Some(SurfaceState::Deleted), evidence.index_sections, 0, settled),
-        line(StoreSurface::IndexHead, Some(SurfaceState::Deleted), 0, 0, Some(reach.observed)),
-    ];
-    if !reach.routers.is_empty() {
-        let mut routers = line(StoreSurface::IndexRouters, Some(SurfaceState::Deleted), reach.routers.len() as u64, 0, Some(reach.observed));
-        routers.digest = digest("index-routers", &mut std::iter::once(routers.digest.to_vec()).chain(reach.routers.iter().map(|retirement| {
-            [retirement.database.as_slice(), retirement.model.as_bytes(), &retirement.retired_at.0.to_be_bytes()].concat()
-        })));
-        surfaces.push(routers);
-    }
-    // The key posture binds both regions: the serving region's landings and their judgement, and the keyring set
-    // whose recovery-region copies the job found holding the punctures.
-    let key_posture = digest("keys", &mut names(&evidence.landed).into_iter()
-        .chain(std::iter::once(b"judged".to_vec()))
-        .chain(names(&evidence.judged))
-        .chain(std::iter::once(logged.to_be_bytes().to_vec()))
-        .chain(std::iter::once(b"recovery".to_vec()))
-        .chain(std::iter::once(evidence.keyrings_digest().to_vec())));
-    PurgeEvidence {
-        surfaces, key_posture, databases: reach.databases.to_vec(), held: reach.held, audit, kept_totals: reach.kept_totals,
-    }
 }

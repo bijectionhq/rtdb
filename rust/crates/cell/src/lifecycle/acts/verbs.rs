@@ -975,7 +975,7 @@ impl LifecycleActs {
             return Ok(false);
         }
         let (lo, _) = self.heads.fork_time().await?;
-        let bound = i64::try_from(rtdb_fold_core::erasure::LEGAL_ERASURE_BOUND.as_micros()).unwrap_or(i64::MAX);
+        let bound = i64::try_from(rtdb_value::erasure_time::LEGAL_ERASURE_BOUND.as_micros()).unwrap_or(i64::MAX);
         let drop_record = DropRecord {
             unreadable_by_micros: lo.saturating_add(bound),
             origin: crate::records::DropOrigin::default(),

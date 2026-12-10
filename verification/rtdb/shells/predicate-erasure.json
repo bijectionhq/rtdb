@@ -68,7 +68,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-core/src/erasure/policy.rs"
+        "rust/crates/value/src/erasure_time.rs"
       ],
       "require": {
         "the legal bound is thirty days": "pub\\s+const\\s+LEGAL_ERASURE_BOUND:\\s+Duration\\s+=\\s+Duration::from_secs\\(30\\s+\\*\\s+24\\s+\\*\\s+60\\s+\\*\\s+60\\);"

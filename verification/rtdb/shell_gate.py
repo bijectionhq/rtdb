@@ -2338,10 +2338,10 @@ class ShellTests(unittest.TestCase):
 
     def test_a_purge_receipt_states_the_bound_its_ledger_entry_recorded(self):
         law = "the receipt returns the bound from its ledger entry"
-        bound = "(rtdb_fold_core::erasure::purge_target(entry.t_e), entry.erase_by)"
+        bound = "(rtdb_value::erasure_time::purge_target(entry.t_e), entry.erase_by)"
         self.check_rejected_replacements("placed-erase-receipt", law, bound, (
-            "(rtdb_fold_core::erasure::purge_target(entry.t_e), rtdb_fold_core::erasure::legal_erase_by(entry.t_e))",
-            "(rtdb_fold_core::erasure::purge_target(observed), entry.erase_by)",
+            "(rtdb_value::erasure_time::purge_target(entry.t_e), rtdb_value::erasure_time::legal_erase_by(entry.t_e))",
+            "(rtdb_value::erasure_time::purge_target(observed), entry.erase_by)",
         ))
         self.check_rejected_replacements("placed-erase-receipt", law, "system_time: entry.t_e };", ("system_time: observed };",))
         self.check_rejected_replacements(
@@ -2357,7 +2357,7 @@ class ShellTests(unittest.TestCase):
         self.check_forbidden_replacements(
             "placed-erase-receipt", "the erase status never recomputes the legal deadline",
             "let observed = head.cut().system_time;",
-            ("let observed = head.cut().system_time; let _ = rtdb_fold_core::erasure::legal_erase_by(observed);",),
+            ("let observed = head.cut().system_time; let _ = rtdb_value::erasure_time::legal_erase_by(observed);",),
         )
 
     def test_a_racing_erase_record_write_adopts_the_winner(self):

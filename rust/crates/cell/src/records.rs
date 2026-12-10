@@ -12,7 +12,6 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use futures::{StreamExt, TryStreamExt, stream};
-pub use rtdb_fold_core::erasure::LEGAL_ERASURE_BOUND;
 pub use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_store::register::{Domain, Millis, NodeId};
 use rtdb_store::register::{

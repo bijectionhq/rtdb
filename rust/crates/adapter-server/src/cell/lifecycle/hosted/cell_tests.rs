@@ -122,7 +122,7 @@ async fn drop_returns_the_recorded_erasure_deadline_and_caller_label() {
     let Done::Dropped(dropped) = api.dispatch(&caller, Request::Drop(req)).await.unwrap() else {
         panic!("expected Dropped");
     };
-    let bound = i64::try_from(rtdb_fold_core::erasure::LEGAL_ERASURE_BOUND.as_micros()).unwrap();
+    let bound = i64::try_from(rtdb_value::erasure_time::LEGAL_ERASURE_BOUND.as_micros()).unwrap();
     assert_eq!(dropped.unreadable_by_micros, 1_000 + bound);
     assert_eq!(dropped.caller_label, Some(Bytes::from_static(b"tenant-request")));
 }

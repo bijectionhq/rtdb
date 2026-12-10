@@ -788,11 +788,13 @@ impl WriteCall {
             time_micros: Some(erased.system_time.0),
         };
         Ok(match state {
-            rtdb_database::erase_status::ErasureState::Pending { erased, target, erase_by, family_masked } => {
+            rtdb_typed::purge::ErasureState::Pending { erased, target, erase_by, family_masked } => {
                 EraseStatus::Pending { erased: cut(erased), target_micros: target.0, erase_by_micros: erase_by.0, family_masked }
             }
-            rtdb_database::erase_status::ErasureState::Purged { erased, observed, target, erase_by, evidence } => {
-                let mut receipt = purge_receipt(request.erasure.clone(), cut(erased), observed, target, erase_by, evidence);
+            rtdb_typed::purge::ErasureState::Purged { erased, observed, target, erase_by, evidence } => {
+                let mut receipt = typed_wire::purge::to_wire(&rtdb_typed::purge::PurgeOutcome {
+                    erasure, erased, observed, target, erase_by, evidence,
+                });
                 self.seal_receipt(&mut receipt)?;
                 EraseStatus::Purged(receipt)
             }
@@ -961,57 +963,6 @@ fn read_cut_refusal(database: DatabaseId, at: Option<u64>, error: &Anomaly) -> R
         _ => refusal_of(error),
     }
 }
-
-/// The receipt of a purged erase, from the evidence its erase job recorded, unsealed: [`WriteCall::seal_receipt`] seals it.
-pub(crate) fn purge_receipt(
-    erasure: bytes::Bytes, erased: proto::Cut, observed: rtdb_value::timestamp::Timestamp, target: rtdb_value::timestamp::Timestamp,
-    erase_by: rtdb_value::timestamp::Timestamp,
-    evidence: rtdb_database::erase_status::PurgeEvidence,
-) -> proto::PurgeReceipt {
-    use proto::surface_purge::Status;
-    let surfaces = evidence.surfaces.into_iter().map(|line| proto::SurfacePurge {
-        surface: match line.surface {
-            rtdb_database::erase_status::StoreSurface::Pages => proto::PurgeSurface::Pages,
-            rtdb_database::erase_status::StoreSurface::Log => proto::PurgeSurface::Log,
-            rtdb_database::erase_status::StoreSurface::Objects => proto::PurgeSurface::Objects,
-            rtdb_database::erase_status::StoreSurface::Backups => proto::PurgeSurface::Backups,
-            rtdb_database::erase_status::StoreSurface::Derived => proto::PurgeSurface::Derived,
-            rtdb_database::erase_status::StoreSurface::IndexSections => proto::PurgeSurface::IndexSections,
-            rtdb_database::erase_status::StoreSurface::IndexHead => proto::PurgeSurface::IndexHead,
-            rtdb_database::erase_status::StoreSurface::IndexRouters => proto::PurgeSurface::IndexRouters,
-        } as i32,
-        status: Some(match line.state {
-            rtdb_database::erase_status::SurfaceState::Pending => Status::Pending(proto::Empty {}),
-            rtdb_database::erase_status::SurfaceState::Deleted => Status::Deleted(proto::Empty {}),
-            rtdb_database::erase_status::SurfaceState::Punctured => Status::Punctured(proto::Empty {}),
-        }),
-        deleted_count: line.deleted,
-        punctured_count: line.punctured,
-        digest: bytes::Bytes::copy_from_slice(&line.digest),
-        settled_micros: line.settled.map(|at| at.0),
-    }).collect();
-    proto::PurgeReceipt {
-        erasure,
-        erased: Some(erased),
-        purged_micros: observed.0,
-        target_micros: target.0,
-        deadline_micros: erase_by.0,
-        surfaces,
-        key_posture: bytes::Bytes::copy_from_slice(&evidence.key_posture),
-        databases: evidence.databases.iter().map(|id| bytes::Bytes::copy_from_slice(id.as_bytes())).collect(),
-        held: evidence.held.unwrap_or(0),
-        audit: bytes::Bytes::copy_from_slice(&evidence.audit),
-        seal: bytes::Bytes::new(),
-        kept_totals: evidence.kept_totals.into_iter().map(|total| proto::purge_receipt::KeptTotal {
-            database_id: bytes::Bytes::copy_from_slice(&total.database),
-            table: Some(proto::Table { schema: total.table.schema, name: total.table.table }),
-            index: total.index,
-            generation: total.generation,
-            projection: bytes::Bytes::copy_from_slice(&total.projection),
-        }).collect(),
-    }
-}
-
 
 #[cfg(test)]
 mod tests {
@@ -1647,58 +1598,5 @@ mod tests {
             let polled = pending.await.unwrap();
             assert!(matches!(polled, Ok(FeedPage::Read(RowChangeResponse::Page(_), _))), "{:?}", polled.err());
         }
-    }
-
-    #[test]
-    fn a_purge_receipt_carries_every_surface_its_bounds_and_the_family_root_first() {
-        use rtdb_database::erase_status::{PurgeEvidence, StoreSurface, SurfaceLine, SurfaceState};
-        use rtdb_value::timestamp::Timestamp;
-        let (root, child) = (uuid::Uuid::from_bytes([1; 16]), uuid::Uuid::from_bytes([2; 16]));
-        let line = |surface: StoreSurface, state: SurfaceState, deleted: u64, punctured: u64| {
-            let settled = (state != SurfaceState::Pending).then_some(Timestamp(650));
-            SurfaceLine { surface, state, deleted, punctured, digest: [surface as u8; 32], settled }
-        };
-        let evidence = PurgeEvidence {
-            surfaces: vec![
-                line(StoreSurface::Pages, SurfaceState::Deleted, 3, 0),
-                line(StoreSurface::Log, SurfaceState::Punctured, 0, 2),
-                line(StoreSurface::Objects, SurfaceState::Pending, 0, 4),
-                line(StoreSurface::Backups, SurfaceState::Pending, 2, 0),
-                line(StoreSurface::Derived, SurfaceState::Deleted, 1, 0),
-                line(StoreSurface::IndexSections, SurfaceState::Deleted, 2, 0),
-                line(StoreSurface::IndexHead, SurfaceState::Deleted, 0, 0),
-                line(StoreSurface::IndexRouters, SurfaceState::Deleted, 1, 0),
-            ],
-            key_posture: [5; 32],
-            databases: vec![root, child],
-            held: None,
-            audit: [6; 32],
-            kept_totals: [rtdb_typed::index::kept_total::KeptTotalIdentity {
-                database: *child.as_bytes(), table: rtdb_value::id::TableRef::new("app", "events"),
-                index: "events_by_place".into(), generation: 3, projection: [7; 32],
-            }].into(),
-        };
-        let erased = proto::Cut { database_id: bytes::Bytes::copy_from_slice(root.as_bytes()), position: 10, time_micros: Some(51) };
-        let receipt = purge_receipt(bytes::Bytes::from_static(&[0; 16]), erased.clone(), Timestamp(900), Timestamp(700), Timestamp(800), evidence);
-        assert_eq!((receipt.erased, receipt.purged_micros, receipt.target_micros, receipt.deadline_micros), (Some(erased), 900, 700, 800));
-        let surfaces: Vec<_> = receipt.surfaces.iter().map(|line| line.surface).collect();
-        assert_eq!(surfaces, [proto::PurgeSurface::Pages, proto::PurgeSurface::Log, proto::PurgeSurface::Objects,
-            proto::PurgeSurface::Backups, proto::PurgeSurface::Derived, proto::PurgeSurface::IndexSections,
-            proto::PurgeSurface::IndexHead, proto::PurgeSurface::IndexRouters].map(|surface| surface as i32));
-        assert!(receipt.surfaces.iter().all(|line| line.digest.len() == 32));
-        let settled: Vec<_> = receipt.surfaces.iter().map(|line| line.settled_micros).collect();
-        assert_eq!(settled, [Some(650), Some(650), None, None, Some(650), Some(650), Some(650), Some(650)], "a pending surface has not settled");
-        assert_eq!(receipt.surfaces[3].deleted_count, 2, "the backups line counts the pins the erase reached");
-        assert!(matches!(receipt.surfaces[0].status, Some(proto::surface_purge::Status::Deleted(_))));
-        assert!(matches!(receipt.surfaces[1].status, Some(proto::surface_purge::Status::Punctured(_))));
-        assert!(matches!(receipt.surfaces[2].status, Some(proto::surface_purge::Status::Pending(_))));
-        assert_eq!((receipt.surfaces[0].deleted_count, receipt.surfaces[2].punctured_count), (3, 4));
-        assert_eq!(receipt.databases, vec![bytes::Bytes::copy_from_slice(root.as_bytes()), bytes::Bytes::copy_from_slice(child.as_bytes())]);
-        assert_eq!((receipt.key_posture.len(), receipt.audit.len(), receipt.held), (32, 32, 0));
-        assert_eq!(receipt.kept_totals, [proto::purge_receipt::KeptTotal {
-            database_id: bytes::Bytes::copy_from_slice(child.as_bytes()), table: Some(proto::Table { schema: "app".into(), name: "events".into() }),
-            index: "events_by_place".into(), generation: 3, projection: bytes::Bytes::from_static(&[7; 32]),
-        }]);
-        assert!(receipt.seal.is_empty(), "the receipt is sealed by the writer call, under its pool signer");
     }
 }

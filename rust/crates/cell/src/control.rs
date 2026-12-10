@@ -400,7 +400,7 @@ impl ControlPlane {
                     LifecycleReadAnswer::ForkTime { lo_micros, .. } => lo_micros,
                     other => return Err(unexpected_read(&other)),
                 };
-                let bound = i64::try_from(rtdb_fold_core::erasure::LEGAL_ERASURE_BOUND.as_micros()).unwrap_or(i64::MAX);
+                let bound = i64::try_from(rtdb_value::erasure_time::LEGAL_ERASURE_BOUND.as_micros()).unwrap_or(i64::MAX);
                 let record = DropRecord {
                     unreadable_by_micros: lo_micros.saturating_add(bound),
                     origin: DropOrigin::default(),

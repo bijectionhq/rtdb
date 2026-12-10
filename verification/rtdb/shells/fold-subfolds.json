@@ -5,7 +5,7 @@
         "rust/crates/fold-persisted/src/history/erasure.rs"
       ],
       "require": {
-        "closed erasure positions never regress and open coalescing can only tighten": "if\\s+deadline\\s+>=\\s+now\\s+\\{\\s+break;\\s+\\}\\s+self\\.deadlines\\.remove\\(\\&oldest\\);\\s+self\\.closed_through\\s+=\\s+Some\\(self\\.closed_through\\.map_or\\(oldest,\\s+\\|closed\\|\\s+closed\\.max\\(oldest\\)\\)\\);\\s+\\}\\s+let\\s+deadline\\s+=\\s+Timestamp\\(now\\.0\\.saturating_add\\(i64::try_from\\(LEGAL_ERASURE_BOUND\\.as_micros\\(\\)\\)\\.unwrap_or\\(i64::MAX\\)\\)\\);\\s+if\\s+self\\.deadlines\\.len\\(\\)\\s+>=\\s+OPEN_ERASURES\\s+\\&\\&\\s+let\\s+Some\\(newest\\)\\s+=\\s+self\\.deadlines\\.get_max\\(\\)\\.map\\(\\|\\(at,\\s+_\\)\\|\\s+\\*at\\)\\s+\\{\\s+self\\.deadlines\\s+=\\s+self\\.deadlines\\.clone\\(\\)\\.update_with\\(newest,\\s+deadline,\\s+std::cmp::min\\);"
+        "closed erasure positions never regress and open coalescing can only tighten": "if\\s+deadline\\s+>=\\s+now\\s+\\{\\s+break;\\s+\\}\\s+self\\.deadlines\\.remove\\(\\&oldest\\);\\s+self\\.closed_through\\s+=\\s+Some\\(self\\.closed_through\\.map_or\\(oldest,\\s+\\|closed\\|\\s+closed\\.max\\(oldest\\)\\)\\);\\s+\\}\\s+let\\s+deadline\\s+=\\s+rtdb_value::erasure_time::legal_erase_by\\(now\\);\\s+if\\s+self\\.deadlines\\.len\\(\\)\\s+>=\\s+OPEN_ERASURES\\s+\\&\\&\\s+let\\s+Some\\(newest\\)\\s+=\\s+self\\.deadlines\\.get_max\\(\\)\\.map\\(\\|\\(at,\\s+_\\)\\|\\s+\\*at\\)\\s+\\{\\s+self\\.deadlines\\s+=\\s+self\\.deadlines\\.clone\\(\\)\\.update_with\\(newest,\\s+deadline,\\s+std::cmp::min\\);"
       }
     },
     {

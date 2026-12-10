@@ -467,7 +467,7 @@ impl TransactState {
         let receipt = &tx.receipt;
         let head = self.cut();
         let expected_erasure = tx.effects.iter().any(Effect::is_erase)
-            .then(|| rtdb_fold_core::erasure::legal_erase_by(receipt.system_time));
+            .then(|| rtdb_value::erasure_time::legal_erase_by(receipt.system_time));
         if position <= head.basis.position()
             || receipt.basis.position() != position
             || receipt.basis.database_id() != head.basis.database_id()

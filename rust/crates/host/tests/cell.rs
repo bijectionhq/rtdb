@@ -2333,7 +2333,8 @@ async fn a_plain_drop_cannot_supply_a_reserved_fork_even_with_exact_evidence() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn family_erasure_due_resolves_idle_members_and_purge_waits_for_each() {
-    use rtdb_database::{DatabaseHandle, erase_status::ErasureState};
+    use rtdb_database::DatabaseHandle;
+    use rtdb_typed::purge::ErasureState;
     use rtdb_fold_persisted::ledger::erase_ledger;
     use rtdb_typed::{submit::{EraseUnits, Mutation, PutRow, Submit, SubmitSeal, Term}, model::{ColumnDef, ColumnType, TableDef, TableName, Value}};
 
@@ -2415,7 +2416,7 @@ async fn family_erasure_due_resolves_idle_members_and_purge_waits_for_each() {
     let ErasureState::Purged { evidence, .. } = reader.erase_status(erased, &current, None).await.unwrap()
         else { panic!("every member's purge is complete") };
     assert_eq!(evidence.databases.into_iter().collect::<std::collections::BTreeSet<_>>(),
-        [parent.0, parked.0, suspended.0].into());
+        [parent.0, parked.0, suspended.0].map(rtdb_value::coord::DatabaseId::from_uuid).into());
     node.kill().await;
 }
 

@@ -336,7 +336,7 @@ impl AdapterLifecyclePort<'_> {
 
     /// The state of the erase the batch at `position` recorded; a position not yet applied is refused not found.
     /// The held-copy count is read from the erase's own batch.
-    pub async fn erase_status(&self, position: u64, cancellation: &CancellationToken) -> Result<crate::erase_status::ErasureState> {
+    pub async fn erase_status(&self, position: u64, cancellation: &CancellationToken) -> Result<rtdb_typed::purge::ErasureState> {
         self.0.erase_status(position, cancellation).await
     }
 }
@@ -659,7 +659,7 @@ impl PlacedDatabase {
         self.serve(async { self.handle.raise_floor(requested).await }).await
     }
 
-    async fn erase_status(&self, position: u64, _cancellation: &CancellationToken) -> Result<crate::erase_status::ErasureState> {
+    async fn erase_status(&self, position: u64, _cancellation: &CancellationToken) -> Result<rtdb_typed::purge::ErasureState> {
         self.serve(async {
             let head = self.current_head().await?;
             let current = head.cut();
