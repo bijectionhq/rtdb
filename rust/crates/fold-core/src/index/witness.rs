@@ -175,15 +175,15 @@ pub struct TextCandidate {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-struct CountBand { min: i128, max: i128 }
+pub(super) struct CountBand { min: i128, max: i128 }
 
 impl CountBand {
-    fn around(value: i128, divisor: i128) -> Self {
+    pub(super) fn around(value: i128, divisor: i128) -> Self {
         let radius = (value / divisor).max(1);
         Self { min: value.saturating_sub(radius).max(0), max: value.saturating_add(radius) }
     }
 
-    fn contains(self, value: i128) -> bool { (self.min..=self.max).contains(&value) }
+    pub(super) fn contains(self, value: i128) -> bool { (self.min..=self.max).contains(&value) }
 }
 
 /// A recentered box on document count, average length and each query term's frequency.

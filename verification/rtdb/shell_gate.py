@@ -478,6 +478,18 @@ class ShellTests(unittest.TestCase):
             ("false", "matcher.commit(&writes, false, |_| false, |_| true) == Effect::Recheck"),
         )
 
+    def test_text_statistics_epoch_keeps_the_erase_and_frequency_boundaries(self):
+        self.check_rejected_replacements(
+            "text-statistics-epoch", "the epoch publishes the complete live corpus on erase or drift outside the bound",
+            "if erased || !within_box {",
+            ("if !within_box {", "if erased {"),
+        )
+        self.check_rejected_replacements(
+            "text-statistics-epoch", "the drift test includes every changed posting axis",
+            "changed.iter().all(|(term, _, next)| within(self.published.frequency(term), *next))",
+            ("true", "changed.iter().any(|(term, _, next)| within(self.published.frequency(term), *next))"),
+        )
+
     def test_terminal_row_deadline_retirement_preserves_only_the_frozen_fired_index(self):
         retire = "annex.row_deadlines = RowDeadlineRoots { slots: None, fired: roots.fired };"
         self.check_rejected_replacements(

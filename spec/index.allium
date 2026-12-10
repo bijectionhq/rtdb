@@ -117,6 +117,12 @@ rule ReadTotal {
 -- Replacing an admitted version with a hidden version still retracts the admitted version's entry.
 -- A definition or erase invalidation is handled before examining signed ranges.
 
+-- A text statistics epoch is one immutable set of document count, total length and term frequencies for a place and projection.
+-- The epoch publisher consumes each complete authorized signed commit in order.
+-- Each live axis stays within max(1, floor(epoch_axis / 64)) of the published axis.
+-- Leaving the box, losing or gaining a scoring denominator, or withdrawing erased contributions publishes the whole new corpus at that commit.
+-- A pinned epoch keeps the statistics it published for every term.
+
 rule RebuildSectionsAtPruning {
     -- A horizon merge derives each output's sections from its retained events and the retained histories across all outputs of the row.
     -- The intermediate event that split an older surviving version may be gone, so its original delta cannot be carried forward.

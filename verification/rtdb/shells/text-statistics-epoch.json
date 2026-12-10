@@ -1,0 +1,11 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/fold-core/src/index/epoch.rs"],
+      "require": {
+        "the epoch publishes the complete live corpus on erase or drift outside the bound": "if erased \\|\\| !within_box \\{\\s*self\\.published = Arc::new\\(self\\.live\\.clone\\(\\)\\);",
+        "the drift test includes every changed posting axis": "changed\\.iter\\(\\)\\.all\\(\\|\\(term, _, next\\)\\| within\\(self\\.published\\.frequency\\(term\\), \\*next\\)\\)"
+      }
+    }
+  ]
+}
