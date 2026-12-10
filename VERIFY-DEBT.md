@@ -48,6 +48,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- Per commit: `tidy(lang): move catalog OID derivation out of pg-codec` (r3-edges). Built: no. From repo root, run `cargo test --locked -p rtdb-lang --lib pg_catalog`, `cargo test --locked -p rtdb-query --lib catalog_relation`, and `cargo test --locked -p rtdb-plan --test null_typing`.
+
 - Per commit: `tidy(log): own log-ended witnesses and terminal registers` (r3-edges). Built: no. From repo root, run `cargo test --locked -p rtdb-log --lib ended::`, `cargo test --locked -p rtdb-log --lib terminal_register::`, and `cargo test --locked -p rtdb-cell --test lifecycle_cutover`.
 
 - Per commit: `tidy(query-scan): move the passive side-index plug-in contract` (r3-edges). Built: no. From repo root, run `cargo test --locked -p rtdb-query --lib side_indexes` and `cargo test --locked -p rtdb-host --test side_index_restart`.

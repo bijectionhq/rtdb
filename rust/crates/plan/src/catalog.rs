@@ -388,7 +388,7 @@ impl TableBinding {
     pub fn virtual_relation(database: &str, id: VirtualRelationId, columns: StructFields<LogicalType>) -> Self {
         let (schema, table) = id.name();
         let table = TableRef::new(schema, table);
-        let oid = Some(rtdb_pg_codec::pg_table_oid(None, &table));
+        let oid = Some(rtdb_lang::pg_catalog::table_oid(None, &table));
         Self { name: QualifiedTable { database: database.into(), table }, oid, columns, source: TableSource::Virtual(id) }
     }
 

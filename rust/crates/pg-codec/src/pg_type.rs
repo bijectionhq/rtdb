@@ -2,8 +2,6 @@ use std::collections::BTreeSet;
 
 use rtdb_value::{
     error::{Anomaly, Result},
-    hash::ValueHash,
-    id::TableRef,
     logical::{ListKind, LogicalType, ScalarType, TimeUnit},
 };
 use serde::{Deserialize, Serialize};
@@ -29,16 +27,6 @@ pub struct PgTypeDescriptor {
     pub element_oid: Option<i32>,
     pub input: Option<&'static str>,
     pub output: Option<&'static str>,
-}
-
-/// Catalog OIDs for names derive deterministically from `ValueHash`.
-pub fn pg_name_oid(name: &str) -> i32 {
-    ValueHash::catalog_oid(&[name])
-}
-
-/// Persisted table OIDs take precedence; virtual tables derive from `ValueHash`.
-pub fn pg_table_oid(allocated: Option<i32>, table: &TableRef) -> i32 {
-    allocated.unwrap_or_else(|| ValueHash::catalog_oid(&[&table.schema, &table.table]))
 }
 
 impl PgType {

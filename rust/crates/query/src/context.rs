@@ -459,7 +459,7 @@ impl CatalogSnapshot {
                 if partition.contains_table(table) { include_table_oid(&mut oid, partition, table)?; }
             }
         }
-        Ok(rtdb_pg_codec::pg_table_oid(oid, table))
+        Ok(rtdb_lang::pg_catalog::table_oid(oid, table))
     }
 }
 
@@ -469,7 +469,7 @@ impl rtdb_lang::PgCatalogLookup for CatalogSnapshot {
             let mut bytes = VirtualCatalog::rtdb().allocation_bound(name)?;
             for partition in &database.partitions { bytes = bytes.checked_add(partition.schema_allocation_bound(name)?).ok_or_else(|| invalid(crate::errors::CATALOG_SIZE, "Relation lookup exceeds addressable memory"))?; }
             allocation.reserve(bytes)?;
-            for table in self.tables(name)? { visit(rtdb_pg_codec::pg_table_oid(table.oid, &table.name.table), &table.name.table)?; }
+            for table in self.tables(name)? { visit(rtdb_lang::pg_catalog::table_oid(table.oid, &table.name.table), &table.name.table)?; }
         }
         Ok(())
     }

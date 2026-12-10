@@ -3,10 +3,21 @@
 use rtdb_budget::allocation::AllocationScope;
 use rtdb_value::{
     error::{Anomaly, Result},
+    hash::ValueHash,
     id::TableRef,
 };
 
 use crate::CatalogNamePort;
+
+/// Catalog OIDs for names derive deterministically from `ValueHash`.
+pub fn name_oid(name: &str) -> i32 {
+    ValueHash::catalog_oid(&[name])
+}
+
+/// Persisted table OIDs take precedence; virtual tables derive from `ValueHash`.
+pub fn table_oid(allocated: Option<i32>, table: &TableRef) -> i32 {
+    allocated.unwrap_or_else(|| ValueHash::catalog_oid(&[&table.schema, &table.table]))
+}
 
 /// Visits relation identities from the captured evaluation catalog.
 /// Reserve enumeration scratch in `allocation` before creating it; borrowed names last only through `visit`.
@@ -104,5 +115,21 @@ impl CatalogNamePort for CatalogNamesAdapter<'_> {
 
     fn format_regproc(&self, _oid: i32) -> Result<Option<String>> {
         Ok(None)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn catalog_oids_preserve_their_values_and_prefer_an_allocated_table_oid() {
+        let table = TableRef::new("pg_catalog", "pg_class");
+        assert_eq!(table_oid(Some(42), &table), 42);
+        assert_eq!(table_oid(None, &table), 653_411_726);
+        assert_eq!(name_oid("information_schema"), 1_293_199_410);
+        assert_eq!(name_oid("pg_catalog"), 8_633_665);
+        assert_eq!(name_oid("public"), 2_119_235_542);
+        assert_eq!(name_oid("rtdb"), 1_529_305_405);
     }
 }

@@ -10,7 +10,7 @@ mod text;
 
 pub use binary::read_source_binary_column;
 pub use output::{ArrowWrite, CellEncoder, Format, SessionEnvironment, encode, encode_arrow, encode_error, encode_timestamp, encode_value, integer_in_range, write_arrow_cell};
-pub use pg_type::{PgType, PgTypeDescriptor, pg_name_oid, pg_table_oid};
+pub use pg_type::{PgType, PgTypeDescriptor};
 pub use text::{read_source_text_column, read_text, read_text_column, read_vector_column};
 pub use text::{WalArrayRow, WalListColumn, WalListRow, read_wal_array};
 pub use text::{read_tstzrange, text_value_reader, tstzrange_field};

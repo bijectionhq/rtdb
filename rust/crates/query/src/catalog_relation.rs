@@ -24,7 +24,8 @@ use rtdb_fold_persisted::catalog::{CatalogTrie, TrieState};
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_format::trie::proto::ArtefactRecord;
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
-use rtdb_pg_codec::{PgType, pg_name_oid, pg_table_oid};
+use rtdb_lang::pg_catalog::{name_oid, table_oid};
+use rtdb_pg_codec::PgType;
 use rtdb_plan::{
     InspectionRequest, LogBoundSpec, LogInspection, Scan, TableBinding, VirtualCatalog,
     VirtualRelation, VirtualRelationFamily, VirtualRelationId, virtual_instant_type,
@@ -590,7 +591,7 @@ fn catalog_pages(
                         } else {
                             let descriptor = pg.descriptor();
                             record!(output, [
-                                ("attrelid", Cell::I32(pg_table_oid(binding.oid, &binding.name.table))),
+                                ("attrelid", Cell::I32(table_oid(binding.oid, &binding.name.table))),
                                 ("attname", Cell::Str(name)),
                                 ("atttypid", Cell::I32(descriptor.oid)),
                                 ("attlen", Cell::I32(i32::from(descriptor.length))),
@@ -617,10 +618,10 @@ fn catalog_pages(
             },
             VirtualRelationId::PgClass => for table in tables() {
                 if let Some(page) = record!(output, [
-                    ("oid", Cell::I32(pg_table_oid(context.catalog.catalog_table_oid(database, table)?, table))),
+                    ("oid", Cell::I32(table_oid(context.catalog.catalog_table_oid(database, table)?, table))),
                     ("relname", Cell::Str(&table.table)),
-                    ("relnamespace", Cell::I32(pg_name_oid(&table.schema))),
-                    ("relowner", Cell::I32(pg_name_oid("xtdb"))),
+                    ("relnamespace", Cell::I32(name_oid(&table.schema))),
+                    ("relowner", Cell::I32(name_oid("xtdb"))),
                     ("relkind", Cell::Str("r")),
                     ("relam", Cell::I32(2)),
                     ("relchecks", Cell::I32(0)),
@@ -642,8 +643,8 @@ fn catalog_pages(
                 if let Some(page) = record!(output, [
                     ("oid", Cell::I32(descriptor.oid)),
                     ("typname", Cell::Str(descriptor.name)),
-                    ("typnamespace", Cell::I32(pg_name_oid("pg_catalog"))),
-                    ("typowner", Cell::I32(pg_name_oid("xtdb"))),
+                    ("typnamespace", Cell::I32(name_oid("pg_catalog"))),
+                    ("typowner", Cell::I32(name_oid("xtdb"))),
                     ("typtype", Cell::Str("b")),
                     ("typcategory", Cell::Char(descriptor.category)),
                     ("typbasetype", Cell::I32(0)),
@@ -660,22 +661,22 @@ fn catalog_pages(
             },
             VirtualRelationId::PgNamespace => for namespace in namespaces(&virtual_catalog) {
                 if let Some(page) = record!(output, [
-                    ("oid", Cell::I32(pg_name_oid(namespace))),
+                    ("oid", Cell::I32(name_oid(namespace))),
                     ("nspname", Cell::Str(namespace)),
-                    ("nspowner", Cell::I32(pg_name_oid("xtdb"))),
+                    ("nspowner", Cell::I32(name_oid("xtdb"))),
                     ("nspacl", Cell::Null),
                 ])? { yield page; }
             },
             VirtualRelationId::PgProc => {
                 if let Some(page) = record!(output, [
-                    ("oid", Cell::I32(pg_name_oid("array_in"))),
+                    ("oid", Cell::I32(name_oid("array_in"))),
                     ("proname", Cell::Str("array_in")),
-                    ("pronamespace", Cell::I32(pg_name_oid("pg_catalog"))),
+                    ("pronamespace", Cell::I32(name_oid("pg_catalog"))),
                 ])? { yield page; }
             }
             VirtualRelationId::PgDatabase => for database in context.catalog.database_names() {
                 if let Some(page) = record!(output, [
-                    ("oid", Cell::I32(pg_name_oid(database))),
+                    ("oid", Cell::I32(name_oid(database))),
                     ("datname", Cell::Str(database)),
                     ("datallowconn", Cell::Bool(true)),
                     ("datistemplate", Cell::Bool(false)),
@@ -684,7 +685,7 @@ fn catalog_pages(
             },
             VirtualRelationId::PgStatUserTables => for table in tables() {
                 if let Some(page) = record!(output, [
-                    ("relid", Cell::I32(pg_table_oid(context.catalog.catalog_table_oid(database, table)?, table))),
+                    ("relid", Cell::I32(table_oid(context.catalog.catalog_table_oid(database, table)?, table))),
                     ("schemaname", Cell::Str(&table.schema)),
                     ("relname", Cell::Str(&table.table)),
                     ("n_live_tup", Cell::I64(0)),
@@ -1276,7 +1277,7 @@ mod tests {
         assert!(!field.is_nullable());
         assert_eq!(
             array.as_any().downcast_ref::<arrow_array::Int32Array>().unwrap().values().as_ref(),
-            &[pg_name_oid("information_schema"), pg_name_oid("pg_catalog")]
+            &[name_oid("information_schema"), name_oid("pg_catalog")]
         );
         let Column::Arrow { array, field, .. } = &first.columns[1] else { panic!("expected Arrow column") };
         assert!(field.is_nullable());

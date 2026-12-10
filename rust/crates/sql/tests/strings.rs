@@ -296,9 +296,9 @@ async fn regexp_replace_uses_rtdb_replacement_template_syntax() {
 
 #[tokio::test]
 async fn regclass_and_regproc_text_casts_resolve_captured_catalog_and_search_path() {
-    let oid = rtdb_pg_codec::pg_table_oid(None, &rtdb_value::id::TableRef::new("pg_catalog", "pg_class"));
+    let oid = rtdb_lang::pg_catalog::table_oid(None, &rtdb_value::id::TableRef::new("pg_catalog", "pg_class"));
     assert_eq!(query("SELECT CAST('pg_class' AS REGCLASS),CAST(CAST('pg_catalog.pg_class' AS REGCLASS) AS TEXT) AS test_output_2,STR(CAST('pg_class' AS REGCLASS))").await.unwrap(), [vec![V::RegClass(oid), text("pg_class"), text("pg_class")]]);
-    assert_eq!(query("SELECT CAST(CAST(42 AS REGCLASS) AS TEXT),CAST(CAST('pg_catalog.array_in' AS REGPROC) AS TEXT) AS test_output_2,CAST(CAST('array_in' AS REGPROC) AS INTEGER) AS test_output_3").await.unwrap(), [vec![text("42"), text("array_in"), V::I32(rtdb_pg_codec::pg_name_oid("array_in"))]]);
+    assert_eq!(query("SELECT CAST(CAST(42 AS REGCLASS) AS TEXT),CAST(CAST('pg_catalog.array_in' AS REGPROC) AS TEXT) AS test_output_2,CAST(CAST('array_in' AS REGPROC) AS INTEGER) AS test_output_3").await.unwrap(), [vec![text("42"), text("array_in"), V::I32(rtdb_lang::pg_catalog::name_oid("array_in"))]]);
     assert_eq!(query("SELECT CAST('does_not_exist' AS REGCLASS)").await.unwrap_err().code.name, "rtdb.sql/unknown-relation");
     assert_eq!(query("SELECT CAST('does_not_exist' AS REGPROC)").await.unwrap_err().code.name, "rtdb.sql/unknown-proc");
 }

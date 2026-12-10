@@ -5790,7 +5790,6 @@ dependencies = [
  "rtdb-keys",
  "rtdb-lang",
  "rtdb-observe",
- "rtdb-pg-codec",
  "rtdb-plan",
  "rtdb-query",
  "rtdb-sql-syntax",
