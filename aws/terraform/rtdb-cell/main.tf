@@ -71,6 +71,11 @@ locals {
     domainStorage:
       collectionInterval: ${var.storage.collection_interval}
       jobInterval: ${var.storage.job_interval}
+      legalErasureBound: ${var.storage.legal_erasure_bound}
+      eraseRewriteBound: ${var.storage.erase_rewrite_bound}
+      eraseWindow: ${var.storage.erase_window}
+      eraseInflight: ${var.storage.erase_inflight}
+      eraseRewriteThroughput: ${var.storage.erase_rewrite_throughput}
   YAML
 
   # Run as `sh -ec SCRIPT rtdb`. It writes the trust anchor to a private directory, then the configuration document:

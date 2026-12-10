@@ -97,6 +97,10 @@ A PostgreSQL session whose client names no zone starts in the node's declared `d
 Multi application logs build automatic checkpoints off the commit path and store the transaction state in CBOR.
 Token keys and checkpoint generations live in the `domainStorage` key service: a node with a `domainStorage` section opens its `BucketKeyService` at startup.
 Without `domainStorage`, only an in-memory database issues tokens, under a volatile key service.
+`domainStorage` also states the physical-erasure regime, a legal-regime choice an operator makes per deployment (ISO-8601 durations):
+`legalErasureBound` (default `P30D`) is how long after an erase's admission every version of its units may remain in the database's data and derived files, and is the deadline every erase receipt states;
+`eraseRewriteBound` (`P28D`), `eraseWindow` (`P1D`), `eraseInflight` (`PT1H`) and `eraseRewriteThroughput` (bytes per second, 64 MiB/s) are validated together with it and must fit inside it.
+The bound in force at an erase's commit is stamped into its receipt and ledger entry; changing the setting later never moves a promised deadline.
 `RTDB_APPLE_SYNC` selects the durable-write policy on Apple platforms for every `rtdb` command: absent, empty or `full` keeps `F_FULLFSYNC`, `fsync` selects plain `fsync`, and any other value fails startup.
 Paired local logs hold exclusive writer locks and keep the claimed term through idle periods.
 The `database-execution` allocator metric reports reservations charged to each database's execution scope under the shared node ceiling.

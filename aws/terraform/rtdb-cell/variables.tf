@@ -278,16 +278,27 @@ variable "control_principals" {
 }
 
 variable "storage" {
-  description = "The cell's storage domain, shared by every pool: its name, an optional object prefix and the `domainStorage` timings every pool's nodes and workers use."
+  description = "The cell's storage domain, shared by every pool: its name, an optional object prefix and the `domainStorage` timings every pool's nodes and workers use. `legal_erasure_bound` is a legal-regime choice with no default: how long after an erase every version of its units may remain in the database's files. `erase_rewrite_bound`, `erase_window`, `erase_inflight` and `erase_rewrite_throughput` are legal-regime choices that must fit inside it."
   type = object({
     domain              = string
     prefix              = optional(string)
     collection_interval = optional(string, "PT10M")
     job_interval        = optional(string, "PT30S")
+    # The physical-erasure regime. Legal-regime choices, rendered as `domainStorage.<camelCase>`; ISO-8601 durations.
+    # `legal_erasure_bound` has no default: the operator states it, so a cell never inherits a bound silently.
+    legal_erasure_bound      = string                      # how long after an erase's admission every version of its units may remain in data and derived files (e.g. P30D)
+    erase_rewrite_bound      = optional(string, "P28D")    # how long a rewrite may take; the removal job starts by the legal deadline less this
+    erase_window             = optional(string, "P1D")     # the deadline window the removal job runs once per
+    erase_inflight           = optional(string, "PT1H")    # T_INFLIGHT: how long past an erase's admission work opened before it is still served
+    erase_rewrite_throughput = optional(number, 67108864)  # bytes per second the removal job rewrites at, as its projection assumes
   })
   validation {
     condition     = can(regex("^[a-z0-9-]{1,63}$", var.storage.domain)) && (var.storage.prefix == null || can(regex("^[^\\s]+$", var.storage.prefix)))
     error_message = "Name the storage domain with lowercase letters, digits or hyphens, and give a non-empty prefix if any."
+  }
+  validation {
+    condition     = alltrue([for value in [var.storage.legal_erasure_bound, var.storage.erase_rewrite_bound, var.storage.erase_window, var.storage.erase_inflight] : can(regex("^P(\\d+D)?(T(\\d+H)?(\\d+M)?(\\d+S)?)?$", value)) && value != "P" && !endswith(value, "T")]) && var.storage.erase_rewrite_throughput > 0 && floor(var.storage.erase_rewrite_throughput) == var.storage.erase_rewrite_throughput
+    error_message = "Give legal_erasure_bound, erase_rewrite_bound, erase_window and erase_inflight as ISO-8601 durations of days, hours, minutes and seconds, and a positive whole erase_rewrite_throughput. The engine refuses a set that does not fit inside legal_erasure_bound."
   }
 }
 

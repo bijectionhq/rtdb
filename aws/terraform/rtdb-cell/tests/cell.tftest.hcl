@@ -123,7 +123,7 @@ variables {
     image_repository_name = "logkeeper"
     image_digest          = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
   }
-  storage = { domain = "main" }
+  storage = { domain = "main", legal_erasure_bound = "P30D" }
   ingress = {
     subnet_ids                     = ["subnet-11111111", "subnet-22222222"]
     store_client_security_group_id = "sg-44444444"
