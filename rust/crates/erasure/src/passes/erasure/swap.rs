@@ -136,8 +136,8 @@ impl<'a> EraseSwap<'a> {
                 .ok_or_else(|| Anomaly::from_code(crate::errors::ERASE_JOB, "A root records no fold metadata"))?;
             let keys = Arc::new(PublicationKeys::new(Arc::clone(self.storage.units().keys()), lineage));
             let sealing = self.storage.units().sealing(Arc::clone(&keys), uploads.clone());
-            let seed = self.storage.lineage_keys(member.database).await?.stats_seed();
-            let follows = follows(member.database, &member.chain);
+            let seed = self.storage.lineage_keys(member.keys).await?.stats_seed();
+            let follows = follows(member.keys, &member.chain);
             let mut written: Vec<WrittenPatch> = Vec::new();
             for catalog in &plan.retained_catalogs(member).await? {
                 for table in &tables {

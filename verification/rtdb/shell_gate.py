@@ -2325,6 +2325,30 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_the_erase_job_plans_every_shard_database_of_a_sharded_member(self):
+        shell = "erase-shards"
+        for law, original, replacement in (
+            ("the erase job's plan lists, after each database it reaches, the shard stream databases that database seats and whose roots it lists (SHARD-v2 R5c)",
+             "members.push(member);\n            members.extend(shards);", "members.push(member);\n            let _ = shards;"),
+            ("a shard stream's database is a member of its own, named by its stream's database and read through its listed root (SHARD-v2 R5c)",
+             "let Some(listed) = home.catalog.shard_roots().iter().find(|listed| listed.shard == shard) else { continue };",
+             "let Some(listed) = home.catalog.shard_roots().iter().find(|listed| listed.shard == ShardId::HOME) else { continue };"),
+            ("a shard's catalog is installed from its listed root, under home's keys (SHARD-v2 R5c)",
+             "BoundedCatalog::install(listed.root.clone(), store.clone(), self.storage.object_names(home.database).await?",
+             "BoundedCatalog::install(home.root.clone(), store.clone(), self.storage.object_names(home.database).await?"),
+            ("a shard member's coverage is the log position its listed root reaches (SHARD-v2 R5c)",
+             "root: listed.root.clone(), catalog: Arc::new(catalog), through: listed.through.0", "root: listed.root.clone(), catalog: Arc::new(catalog), through: home.through"),
+            ("a shard stream's database is a member once, whatever databases of the family seat it (SHARD-v2 R5c)",
+             "if seen.contains(&database) || members.iter().any(|member| member.database == database) { continue; }", ""),
+            ("a shard stream's database that the issuer's root no longer places is covered with the issuer: its files were re-admitted into the issuer's catalog or its database is disposed (SHARD-v2 R5c)",
+             "&outcome.reached, &gone).await?;", "&outcome.reached, &[]).await?;"),
+            ("coverage is recorded for each gone shard database (SHARD-v2 R5c)",
+             "for database in gone {", "for database in gone.iter().take(0) {"),
+            ("a shard member's keys and successor scopes are those of the database whose keyring published it (SHARD-v2 R5c)",
+             "follows(member.keys, &member.chain)", "follows(member.database, &member.chain)"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_a_burst_keeps_several_batches_in_flight_and_settles_a_failure_behind_it_once(self):
         shell = "group-commit"
         for law, original, replacement in (

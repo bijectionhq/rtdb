@@ -1,0 +1,40 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/erasure/src/passes/erasure/plan.rs"
+      ],
+      "require": {
+        "the erase job's plan lists, after each database it reaches, the shard stream databases that database seats and whose roots it lists (SHARD-v2 R5c)": "let\\s+shards\\s*=\\s*self\\.shard_members\\(&member,\\s*&seen_shards\\)\\.await\\?;[\\s\\S]*?members\\.push\\(member\\);\\s*members\\.extend\\(shards\\);",
+        "a shard stream's database is a member of its own, named by its stream's database and read through its listed root (SHARD-v2 R5c)": "let\\s+database\\s*=\\s*stream\\.database\\(\\);\\s*let\\s+Some\\(listed\\)\\s*=\\s*home\\.catalog\\.shard_roots\\(\\)\\.iter\\(\\)\\.find\\(\\|listed\\|\\s*listed\\.shard\\s*==\\s*shard\\)\\s*else\\s*\\{\\s*continue\\s*\\};",
+        "a shard's catalog is installed from its listed root, under home's keys (SHARD-v2 R5c)": "BoundedCatalog::install\\(listed\\.root\\.clone\\(\\),\\s*store\\.clone\\(\\),\\s*self\\.storage\\.object_names\\(home\\.database\\)\\.await\\?",
+        "a shard member's coverage is the log position its listed root reaches (SHARD-v2 R5c)": "keys:\\s*home\\.database,\\s*root:\\s*listed\\.root\\.clone\\(\\),\\s*catalog:\\s*Arc::new\\(catalog\\),\\s*through:\\s*listed\\.through\\.0",
+        "a shard stream's database is a member once, whatever databases of the family seat it (SHARD-v2 R5c)": "if\\s+seen\\.contains\\(&database\\)\\s*\\|\\|\\s*members\\.iter\\(\\)\\.any\\(\\|member\\|\\s*member\\.database\\s*==\\s*database\\)\\s*\\{\\s*continue;\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/erasure/src/passes/erasure.rs"
+      ],
+      "require": {
+        "a shard stream's database that the issuer's root no longer places is covered with the issuer: its files were re-admitted into the issuer's catalog or its database is disposed (SHARD-v2 R5c)": "let\\s+gone:\\s*Vec<Uuid>\\s*=\\s*entry\\.shards\\(\\)\\.into_iter\\(\\)\\.filter\\(\\|shard\\|\\s*!placed\\.contains\\(shard\\)\\)\\.collect\\(\\);\\s*record_coverage\\(marking\\.as_ref\\(\\),\\s*&domain,\\s*&erased,\\s*&members,\\s*&outcome\\.reached,\\s*&gone\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/erasure/src/passes/erasure/audit.rs"
+      ],
+      "require": {
+        "coverage is recorded for each gone shard database (SHARD-v2 R5c)": "for\\s+database\\s+in\\s+gone\\s*\\{\\s*progress\\.write\\(erased\\.issuer,\\s*erased\\.position,\\s*&EraseProgress::Covered\\s*\\{\\s*db:\\s*\\*database\\.as_bytes\\(\\),\\s*through:\\s*0\\s*\\}\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/erasure/src/passes/erasure/swap.rs"
+      ],
+      "require": {
+        "a shard member's keys and successor scopes are those of the database whose keyring published it (SHARD-v2 R5c)": "lineage_keys\\(member\\.keys\\)[\\s\\S]*?follows\\(member\\.keys,\\s*&member\\.chain\\)"
+      }
+    }
+  ]
+}

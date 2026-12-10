@@ -609,7 +609,9 @@ impl Collector {
                 let at_micros = self.time.bounded().await.ok().map(|now| now.upper().0);
                 crate::progress::EraseProgressRecords::new(marking.as_ref(), &domain)
                     .write(issuer, position, &crate::progress::EraseProgress::Settled { at_micros }).await?;
-                record_coverage(marking.as_ref(), &domain, &erased, &members, &outcome.reached).await?;
+                let placed: BTreeSet<Uuid> = own_meta.shard_placement().own_streams().map(|(_, stream)| stream.database()).collect();
+                let gone: Vec<Uuid> = entry.shards().into_iter().filter(|shard| !placed.contains(shard)).collect();
+                record_coverage(marking.as_ref(), &domain, &erased, &members, &outcome.reached, &gone).await?;
             }
             marks.publish().await?;
             outcomes.insert(position, outcome);

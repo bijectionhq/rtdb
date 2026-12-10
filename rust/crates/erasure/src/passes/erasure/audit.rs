@@ -372,9 +372,15 @@ impl<'a> ErasureAudit<'a> {
 }
 
 pub(super) async fn record_coverage(
-    marking: &UnitStore, domain: &str, erased: &Erased<'_>, members: &[Member], reached: &BTreeSet<Uuid>,
+    marking: &UnitStore, domain: &str, erased: &Erased<'_>, members: &[Member], reached: &BTreeSet<Uuid>, gone: &[Uuid],
 ) -> Result<()> {
     let progress = EraseProgressRecords::new(marking, domain);
+    // A shard stream's database the issuer's root no longer places holds nothing to erase (SHARD-v2 R5c): a merged
+    // shard's files were re-admitted into the issuer's catalog, which its member covers, and a disposed giver's
+    // database is gone. The erase is covered for it with the pass that covered the issuer.
+    for database in gone {
+        progress.write(erased.issuer, erased.position, &EraseProgress::Covered { db: *database.as_bytes(), through: 0 }).await?;
+    }
     for member in members.iter().filter(|member| reached.contains(&member.database)) {
         progress.write(erased.issuer, erased.position, &EraseProgress::Covered { db: *member.database.as_bytes(), through: member.through }).await?;
     }

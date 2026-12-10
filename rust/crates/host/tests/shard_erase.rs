@@ -1,0 +1,103 @@
+//! The erase job over a database of shards (SHARD-v2 R5c): a typed table whose rows carry the erasure unit on both
+//! shards is purged in every shard's database, and the erase is purged for the member only once each is covered.
+#![cfg(feature = "hosted")]
+
+mod fixtures;
+
+use std::sync::{Arc, atomic::{AtomicI64, Ordering}};
+
+use rtdb_format::log_record::shard::{PlaceRange, ShardId};
+use rtdb_tx::{
+    adapter_request as adapter,
+    typed::model::{ColumnDef, ColumnType, TableDef, TableName, Value},
+};
+use rtdb_value::timestamp::Timestamp;
+use uuid::Uuid;
+
+use fixtures::placed_cell::PlacedCell;
+
+const DATABASE: Uuid = Uuid::from_u128(0x5348_4152_4445_5241);
+const UNIT: &[u8] = b"tenant/gone";
+
+fn table() -> TableName { TableName::new("app", "rows").unwrap() }
+
+fn define() -> adapter::Mutation {
+    adapter::Mutation::Define(TableDef {
+        table: table(),
+        columns: vec![ColumnDef { name: "value".to_owned(), ty: ColumnType::Binary, nullable: true, backfill: None }],
+        indexes: Vec::new(),
+        valid_time: false,
+        expires: false,
+    })
+}
+
+/// A row of place `place` carrying `unit`.
+fn put(id: &[u8], place: &[u8], unit: &[u8]) -> adapter::Mutation {
+    adapter::Mutation::Put {
+        table: table(),
+        row: adapter::PutRow {
+            id: id.to_vec(),
+            place: place.to_vec(),
+            units: [unit.to_vec()].into(),
+            valid_from: None,
+            valid_to: None,
+            expires: None,
+            columns: [("value".to_owned(), adapter::Term::Value(Value::Binary(b"pii".to_vec())))].into(),
+        },
+    }
+}
+
+fn erase(unit: &[u8]) -> adapter::Mutation {
+    adapter::Mutation::Erase(adapter::EraseUnits { units: [unit.to_vec()].into(), permit: [5; 32], hold: None })
+}
+
+/// SHARD-v2 R5c: rows carrying a unit sit in both shards' databases; the erase by that unit names the shard's database
+/// in its ledger entry, and the erase job reads and rewrites the shard's files as it does home's, recording the shard's
+/// database covered. The member's purge needs home's and the shard's coverage both.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_erase_by_unit_is_covered_in_home_s_database_and_in_each_shard_s() {
+    let clock = Arc::new(AtomicI64::new(100));
+    let cell = PlacedCell::new({
+        let clock = Arc::clone(&clock);
+        Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
+    });
+    cell.create(DATABASE).await;
+    let writer = cell.writer(DATABASE, 1).await;
+    writer.start_shards_with(std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    // Shard 1 takes the places whose prefix lies in [0x40, 0x80): a quarter of them, so many rows reach both shards.
+    writer.split_shard(ShardId::HOME, ShardId(1), vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }]).await.unwrap();
+    let epoch = writer.adapter_writer().await.unwrap().epoch;
+    let database_id = rtdb_budget::kernel::log_database_id(writer.database_id()).0;
+    let submit = |retry: u8, ops| adapter::Submit { database_id, retry_key: vec![retry; 16], guards: vec![], ops, alternative: None, within: None };
+
+    clock.store(105, Ordering::SeqCst);
+    writer.adapter_submit(epoch, [4; 32], submit(1, vec![define()]), adapter::SubmitSeal::ReceiptOnly, None).await.unwrap();
+    // 48 places, each one row carrying the unit, so both shards hold rows below the erase's version.
+    let places: Vec<Vec<u8>> = (0..48u8).map(|index| vec![b'p', index]).collect();
+    clock.store(110, Ordering::SeqCst);
+    let rows = places.iter().map(|place| put(place, place, UNIT)).collect();
+    writer.adapter_submit(epoch, [4; 32], submit(2, rows), adapter::SubmitSeal::ReceiptOnly, None).await.unwrap();
+    writer.flush().await.unwrap();
+
+    clock.store(120, Ordering::SeqCst);
+    writer.adapter_submit(epoch, [4; 32], submit(3, vec![erase(UNIT)]), adapter::SubmitSeal::ReceiptOnly, None).await.unwrap();
+    // The flush publishes each shard's root and home's root of roots listing them, over the erase's ledger entry.
+    writer.flush().await.unwrap();
+
+    let position = rtdb_fold_persisted::ledger::erase_ledger::listed(cell.storage().units(), "test", DATABASE).await.unwrap()[0];
+    let entry = fixtures::suspension::erase_ledger_entry(&cell, "test", DATABASE, position).await;
+    let shards = entry.shards();
+    assert_eq!(shards.len(), 1, "the entry names the database of shard 1's stream, the one stream of its own: {entry:?}");
+
+    let outcomes = cell.collector().run_erasures(DATABASE).await.unwrap();
+    let outcome = outcomes.get(&position).expect("the erase job ran the erase");
+    assert_eq!(outcome.audit, Some(Default::default()), "no shard's file still holds an erased version: {outcome:?}");
+    for database in std::iter::once(&DATABASE).chain(&shards) {
+        assert!(outcome.reached.contains(database), "the job reached {database}: {outcome:?}");
+    }
+    let evidence = rtdb_erasure::progress::EraseProgressRecords::new(cell.storage().units(), "test").evidence(DATABASE, position).await.unwrap();
+    assert!(evidence.covered.contains_key(&DATABASE), "home's database is covered: {evidence:?}");
+    for shard in &shards {
+        assert!(evidence.covered.contains_key(shard), "shard database {shard} is covered, so the member's purge can reach Purged: {evidence:?}");
+    }
+}

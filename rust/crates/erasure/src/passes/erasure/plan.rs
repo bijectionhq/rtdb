@@ -30,6 +30,9 @@ use super::super::collection;
 /// One database of the domain the erase job may reach: its newest root, and its lineage chain nearest first.
 pub(super) struct Member {
     pub(super) database: Uuid,
+    /// The database whose lineage keys name and key this member's objects: `database` itself, or for the catalog of a
+    /// shard stream's database (SHARD-v2 R5c) the database of shards that published it, which owns the lineage.
+    pub(super) keys: Uuid,
     /// The newest root, which `catalog` installs.
     root: rtdb_budget::kernel::ObjectRef,
     pub(super) catalog: Arc<BoundedCatalog>,
@@ -164,11 +167,43 @@ impl<'a> ErasePlan<'a> {
             pending.push(predecessor);
         }
         let mut seen = BTreeSet::new();
+        let mut seen_shards = BTreeSet::new();
         let mut members = Vec::new();
         while let Some(database) = pending.pop() {
             if !seen.insert(database) { continue; }
             pending.extend(lineage::children(store, database).await?);
-            members.extend(self.member(database).await?);
+            let Some(member) = self.member(database).await? else { continue };
+            let shards = self.shard_members(&member, &seen_shards).await?;
+            seen_shards.extend(shards.iter().map(|shard| shard.database));
+            members.push(member);
+            members.extend(shards);
+        }
+        Ok(members)
+    }
+
+    /// The members for the shard streams' databases a database of shards seats in its newest root (SHARD-v2 R5c): each
+    /// shard flushes its rows into a catalog of its own, which home's root of roots lists, so the erase reaches the
+    /// shard's files through that root, covered under the shard stream's database id as the erase ledger names it.
+    /// A shard merged back into home folded its files into home's catalog (so home's member covers them), and a
+    /// disposed giver's database holds none; neither is placed in the root, so neither is a member (the job records
+    /// them covered, [`gone_shards`]). A shard whose root home does not list yet has flushed no file to erase.
+    /// `seen` holds the shard databases an earlier member already named: one is a member once.
+    async fn shard_members(&self, home: &Member, seen: &BTreeSet<Uuid>) -> Result<Vec<Member>> {
+        let Some(head) = home.catalog.head_image()? else { return Ok(Vec::new()) };
+        let store = self.storage.store();
+        let cache = crate::storage::page_cache(self.storage.options().cache_bytes, &self.storage.options().memory);
+        let mut members: Vec<Member> = Vec::new();
+        for (shard, stream) in head.shard_placement().own_streams() {
+            let database = stream.database();
+            let Some(listed) = home.catalog.shard_roots().iter().find(|listed| listed.shard == shard) else { continue };
+            if seen.contains(&database) || members.iter().any(|member| member.database == database) { continue; }
+            // The shard's catalog is published under home's keys and read through home's successors, as home's flush
+            // wrote it; its chain is home's, then home's own, so the erase of any database of home's family reaches it.
+            let catalog = BoundedCatalog::install(listed.root.clone(), store.clone(), self.storage.object_names(home.database).await?, Arc::clone(&cache)).await?;
+            let chain: Vec<Uuid> = std::iter::once(home.database).chain(home.chain.iter().copied()).collect();
+            let successors = LineageSuccessors::resolved(Arc::clone(store), self.storage.units().clone(), home.database, &home.chain);
+            let catalog = catalog.with_successors(Arc::new(successors));
+            members.push(Member { database, keys: home.database, root: listed.root.clone(), catalog: Arc::new(catalog), through: listed.through.0, chain });
         }
         Ok(members)
     }
@@ -189,7 +224,7 @@ impl<'a> ErasePlan<'a> {
         let chain = lineage::through_losses(database, ancestors, &lost);
         let successors = LineageSuccessors::resolved(Arc::clone(store), self.storage.units().clone(), database, &chain);
         let catalog = catalog.with_successors(Arc::new(successors));
-        Ok(Some(Member { database, root, catalog: Arc::new(catalog), through, chain }))
+        Ok(Some(Member { database, keys: database, root, catalog: Arc::new(catalog), through, chain }))
     }
 
     async fn retained_roots(&self, database: Uuid) -> Result<Vec<ObjectRef>> {
@@ -205,6 +240,8 @@ impl<'a> ErasePlan<'a> {
     /// The member's newest root, the roots its registry names and the roots its open fork edges pin.
     /// Reads each root through its own successors.
     pub(super) async fn retained_catalogs(&self, member: &Member) -> Result<Vec<Arc<BoundedCatalog>>> {
+        // A shard stream's database registers no roots of its own and pins none: its catalog is the one it lists.
+        if member.keys != member.database { return Ok(vec![Arc::clone(&member.catalog)]); }
         let cache = crate::storage::page_cache(self.storage.options().cache_bytes, &self.storage.options().memory);
         let mut catalogs = vec![Arc::clone(&member.catalog)];
         for root in self.retained_roots(member.database).await? {
