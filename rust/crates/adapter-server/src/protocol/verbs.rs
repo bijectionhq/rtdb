@@ -19,7 +19,7 @@ use tonic::Status;
 
 use crate::cell::decode::{
     BindSourceDecodeError, DecodedAttach, DecodedBindSource, DecodedConfirmScopes, DecodedCreate, DecodedDirectoryDatabase, DecodedDrop,
-    DecodedFork, DecodedForkFilterOpeningRequest, DecodedHeadsRequest,
+    DecodedFeedPosition, DecodedFork, DecodedForkFilterOpeningRequest, DecodedHeadsRequest,
     DecodedReadSuspension, DecodedRestore, DecodedRestoreChain, DecodedResume, DecodedRouteChanges, DecodedRouteSnapshot, DecodedSealTerminal, DecodedSealsAfter,
     DecodedSuspend, DecodedUnbindSource, LifecycleDecodeError,
 };
@@ -1234,8 +1234,8 @@ pub async fn feed_position(
     backend: &BoundHeads, request: proto::FeedPositionRequest,
 ) -> Result<proto::FeedPositionReply, Status> {
     use proto::feed_position_reply::Outcome;
-    directory::feed_position(&request)?;
-    let outcome = match backend.feed_position(request).await {
+    let decoded = DecodedFeedPosition::try_from(request)?;
+    let outcome = match backend.feed_position(decoded).await {
         Ok(position) => Outcome::Position(position),
         Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::FeedPosition, reason, true)),
     };

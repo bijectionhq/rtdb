@@ -10,7 +10,7 @@ use rtdb_cell::{
     records::{Db, Pool, RoutePosition, ScopeRef, TerminalSealEvidenceRecord},
     seal_history::HistoryStart,
 };
-use rtdb_log::{terminal_register::TerminalSource, writer_seal::WriterSeal};
+use rtdb_log::{feed_key::FeedInterval, terminal_register::TerminalSource, writer_seal::WriterSeal};
 use rtdb_value::{coord::{DatabaseId, TerminalCut}, error::Anomaly};
 use tonic::Status;
 
@@ -210,6 +210,28 @@ impl TryFrom<proto::RestoreChainRequest> for DecodedRestoreChain {
             .ok_or_else(|| invalid_request_status("restore chain from_marker must be nonzero"))).transpose()?;
         Ok(Self { database, from_marker })
     }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct DecodedFeedPosition {
+    pub(crate) pool: Pool,
+    pub(crate) intervals: Vec<FeedInterval>,
+}
+
+impl TryFrom<proto::FeedPositionRequest> for DecodedFeedPosition {
+    type Error = Status;
+
+    fn try_from(request: proto::FeedPositionRequest) -> Result<Self, Status> {
+        crate::protocol::verbs::directory::pool_feed_scope(&request.pool, &request.intervals)?;
+        Ok(Self {
+            pool: Pool::new(request.pool),
+            intervals: request.intervals.iter().map(feed_interval).collect(),
+        })
+    }
+}
+
+pub(crate) fn feed_interval(interval: &proto::FeedKeyInterval) -> FeedInterval {
+    FeedInterval { start: interval.start.to_vec(), end: interval.end.as_ref().map(|end| end.to_vec()) }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -883,6 +905,23 @@ mod tests {
             pool: Some("inventory".into()), limit: 1025, continuation: None,
         });
         assert!(matches!(invalid, Err(status) if status.code() == tonic::Code::InvalidArgument));
+    }
+
+    #[test]
+    fn feed_position_preserves_interval_order_and_refuses_duplicate_ranges() {
+        let open = proto::FeedKeyInterval { start: Bytes::from_static(&[0x90]), end: None };
+        let bounded = proto::FeedKeyInterval { start: Bytes::new(), end: Some(Bytes::from_static(&[0x80])) };
+        let mut request = proto::FeedPositionRequest {
+            pool: "inventory".to_owned(), intervals: vec![open.clone(), bounded], writer_epoch: None,
+        };
+        let decoded = DecodedFeedPosition::try_from(request.clone()).unwrap();
+        assert_eq!(decoded.pool.as_str(), "inventory");
+        assert_eq!(decoded.intervals, [
+            FeedInterval { start: vec![0x90], end: None },
+            FeedInterval { start: Vec::new(), end: Some(vec![0x80]) },
+        ]);
+        request.intervals.push(open);
+        assert_eq!(DecodedFeedPosition::try_from(request).unwrap_err().code(), tonic::Code::InvalidArgument);
     }
 
     fn head_query(id: u8) -> HeadQuery {

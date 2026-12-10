@@ -6,7 +6,7 @@ use logkeeper_contract::{
 };
 use prost::Message;
 
-use crate::{protocol::seal_evidence::decode, cell::row_due::RowDueStatement};
+use crate::{protocol::seal_evidence::decode, cell::{decode::feed_interval as interval, row_due::RowDueStatement}};
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_cell::pool_feed::{
     Continuity, FeedChange, FeedChangeKind, FeedHorizons, FeedPageEnd, FeedPollError, FeedPosition, HeadObservation,
@@ -157,21 +157,22 @@ impl PoolWatch {
         &self,
         node: &NodeHeads,
         principal: &Principal,
-        request: proto::FeedPositionRequest,
+        request: DecodedFeedPosition,
     ) -> Reply<proto::PoolWatchPosition> {
-        let ranges: Vec<_> = request.intervals.iter().map(interval).collect();
-        let target_ranges = key_ranges(&ranges)?;
-        let capability = self.admit(node, principal, &request.pool, AccessTarget::Feed(&target_ranges))?;
+        let target_ranges = key_ranges(&request.intervals)?;
+        let capability = self.admit(node, principal, request.pool.as_str(), AccessTarget::Feed(&target_ranges))?;
         let feed = node
             .access
             .pool_feed(&self.pool)
             .ok_or(Reason::Unavailable(Empty {}))?;
-        let feed_pos = feed.lookup(&ranges).await.map_err(feed_poll_refusal)?;
+        let feed_pos = feed.lookup(&request.intervals).await.map_err(feed_poll_refusal)?;
         let encoded = feed_pos.encode().map_err(|error| refusal(&error))?;
         let position = proto::PoolWatchPosition {
             cell: node.access.cell().into(),
             pool: self.pool.clone(),
-            intervals: request.intervals,
+            intervals: request.intervals.into_iter().map(|range| proto::FeedKeyInterval {
+                start: range.start.into(), end: range.end.map(Into::into),
+            }).collect(),
             root_set_version: self.roots.versions().cell,
             feed_position: encoded.into(),
         };
@@ -840,13 +841,6 @@ fn last_seal(
             Ok((genesis, seal))
         })
         .transpose()
-}
-
-fn interval(range: &proto::FeedKeyInterval) -> FeedInterval {
-    FeedInterval {
-        start: range.start.to_vec(),
-        end: range.end.as_ref().map(|end| end.to_vec()),
-    }
 }
 
 fn wire_horizons(horizons: &FeedHorizons) -> Vec<proto::PoolFeedShardHorizon> {

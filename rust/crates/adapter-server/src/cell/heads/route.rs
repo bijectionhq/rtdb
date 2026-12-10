@@ -13,7 +13,7 @@ use crate::protocol::{Outcome as Reply, gone, seal_evidence::seal_evidence};
 use rtdb_auth::{AccessTarget, LabelCoverage, Principal, Right, TrustRootLookup};
 use rtdb_cell::head_access::{Binding, ForkFilterReader, HeadAccess, SealedChangesReader, ServingEpoch};
 use rtdb_cell::head_evidence::{BindingRefusal, NameGone};
-use crate::cell::decode::{DecodedRestoreChain, DecodedSealsAfter};
+use crate::cell::decode::{DecodedFeedPosition, DecodedRestoreChain, DecodedSealsAfter};
 use crate::data::decode::{CensusQuery, DecodedPendingRowDues, FootprintQuery};
 use rtdb_value::coord::DatabaseId;
 use rtdb_value::error::{Anomaly, Result};
@@ -218,7 +218,7 @@ impl BoundHeads {
         })
     }
 
-    pub async fn feed_position(&self, request: proto::FeedPositionRequest) -> Reply<proto::PoolWatchPosition> {
+    pub(crate) async fn feed_position(&self, request: DecodedFeedPosition) -> Reply<proto::PoolWatchPosition> {
         if self.writer_epoch.is_some() {
             return Err(Reason::Forbidden(Empty {}));
         }

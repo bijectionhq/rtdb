@@ -166,10 +166,6 @@ pub(crate) fn pool_feed_scope(pool: &str, intervals: &[proto::FeedKeyInterval]) 
     Ok(())
 }
 
-pub(crate) fn feed_position(request: &proto::FeedPositionRequest) -> Result<(), Status> {
-    pool_feed_scope(&request.pool, &request.intervals)
-}
-
 pub(crate) fn restore_chain_reply(
     request: crate::cell::decode::DecodedRestoreChain, page: &proto::RestoreChainPage,
 ) -> Result<(), Status> {

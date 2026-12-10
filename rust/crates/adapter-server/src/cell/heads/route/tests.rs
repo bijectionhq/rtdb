@@ -1049,7 +1049,7 @@ fn pool_feed_resumes_a_sampled_position_and_reads_on_a_range_signal() {
     let position = backend.feed_position(proto::FeedPositionRequest {
         pool: "pool".into(), intervals: intervals.clone(),
         writer_epoch: None,
-    }).await.unwrap();
+    }.try_into().unwrap()).await.unwrap();
     let replay = proto::PoolHeadReplayRequest {
         pool: "pool".into(), interval: intervals.first().cloned(), through: Some(position.clone()), ..Default::default()
     };
@@ -1244,7 +1244,7 @@ async fn pool_feed_repairs_expired_keeper_range_inline_and_reports_refused_gap_a
     let interval = proto::FeedKeyInterval { start: Bytes::from_static(b"a"), end: Some(Bytes::from_static(b"b")) };
     let initial = backend.feed_position(proto::FeedPositionRequest {
         pool: "pool".into(), intervals: vec![interval.clone()], ..Default::default()
-    }).await.unwrap();
+    }.try_into().unwrap()).await.unwrap();
 
     let watch_req = |position| proto::PoolWatchRequest {
         pool: "pool".into(), intervals: vec![interval.clone()], position,
@@ -3108,7 +3108,7 @@ async fn pool_head_replay_repairs_only_the_expired_keeper_range_and_the_watch_re
     let interval = proto::FeedKeyInterval { start: Bytes::from_static(b"a"), end: Some(Bytes::from_static(b"b")) };
     let after = backend.feed_position(proto::FeedPositionRequest {
         pool: "pool".into(), intervals: vec![interval.clone()], ..Default::default()
-    }).await.unwrap();
+    }.try_into().unwrap()).await.unwrap();
     let request = proto::PoolHeadReplayRequest {
         pool: "pool".into(), interval: Some(interval.clone()), after: Some(after.clone()), through: Some(after.clone()),
         continuation: None,
@@ -3174,7 +3174,7 @@ async fn pool_head_replay_delivers_the_changes_before_a_gap_as_more_then_refuses
     let interval = proto::FeedKeyInterval { start: Bytes::from_static(b"a"), end: Some(Bytes::from_static(b"b")) };
     let after = backend.feed_position(proto::FeedPositionRequest {
         pool: "pool".into(), intervals: vec![interval.clone()], ..Default::default()
-    }).await.unwrap();
+    }.try_into().unwrap()).await.unwrap();
     let request = proto::PoolHeadReplayRequest {
         pool: "pool".into(), interval: Some(interval.clone()), after: Some(after.clone()), through: Some(after),
         continuation: None,
