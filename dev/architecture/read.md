@@ -209,6 +209,9 @@ Each hosted typed row event carries a writer receipt with its commit cut and an 
 The hosted key uses the event's retained identity and ordinal, independently of any before or after image and the interest that reads it.
 Both use the same family admission and recheck it before releasing a page; a later erase the sealed member cannot resolve closes these reads for the remaining hold.
 Held query and typed answer delivery check the current family closure against the captured one and refuse if it advanced.
+Decoded typed history and SQL scans compare put attachments to the unit digests in their admitted family mask.
+A unit match becomes a tombstone at the original version's coordinate and valid-time interval before row selection.
+Projected reads fetch the unit column for the mask even when the caller omits it.
 
 ## Followed reads
 

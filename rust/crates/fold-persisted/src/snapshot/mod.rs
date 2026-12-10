@@ -6,7 +6,7 @@ mod snapshot;
 pub use hold::{ReadHolds, SnapshotMemos};
 pub use snapshot::{CatalogPublication, Snapshot};
 pub use basis::ReadBasis;
-pub use event_masks::{hides_stored_event, masked_stored_event};
+pub use event_masks::{borrowed_event_unit_masked, hides_stored_event, masked_stored_event, stored_event_slot, unit_mask_column};
 
 use rtdb_value::{error::Anomaly, timestamp::Timestamp};
 

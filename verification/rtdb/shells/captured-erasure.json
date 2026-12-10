@@ -24,6 +24,40 @@
     },
     {
       "paths": [
+        "rust/crates/fold-persisted/src/snapshot/event_masks.rs"
+      ],
+      "require": {
+        "decoded row masks match any attached unit by digest": "units\\.iter\\(\\)\\.any\\(\\|unit\\| matches!\\(unit\\.as_ref\\(\\), Value::Binary\\(unit\\) if masks\\.closes\\(&UnitDigest::of\\(unit\\)\\.0\\)\\)\\)",
+        "a directly masked put becomes a tombstone without a coordinate match": "masks\\.slot\\(table, event\\.iid, event\\.system_from, event\\.header\\(\\)\\.ordinal\\(\\)\\)\\.or_else\\(\\|\\| \\{[\\s\\S]*?contains_closed_unit\\(masks, units\\)\\.then_some\\(Slot::Tombstone\\)",
+        "a tombstone keeps the original valid slice and discards the payload": "Some\\(Slot::Tombstone\\) => Some\\(StoredEvent \\{ operation: StoredOperation::Delete, \\.\\.event \\}\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/persisted/read_set.rs"
+      ],
+      "require": {
+        "projected histories read needed unit attachments and return the requested projection": "let extra = unit_mask_column\\(erased, table\\)[\\s\\S]*?let source_columns = with_units\\.as_deref\\(\\)\\.or\\(put_columns\\);[\\s\\S]*?masked_stored_event\\(erased, table, event\\)[\\s\\S]*?cells\\.remove\\(column\\);[\\s\\S]*?source\\.batch\\.view\\(\\)\\.read_event_with_put_columns\\(source\\.row, source_columns\\)[\\s\\S]*?trie_events_in\\([^;]*selected, source_columns, &mut uncapped\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/query-scan/src/partition.rs"
+      ],
+      "require": {
+        "SQL fetches masked attachments and overlays deletes before temporal resolution": "unit_mask_column\\(self\\.read\\.snapshot\\.lineage_erasures\\(\\), &scan\\.table\\.name\\.table\\)[\\s\\S]*?columns\\.push\\(column\\.to_owned\\(\\)\\);[\\s\\S]*?if borrowed_event_unit_masked\\(&erasures, column, &event, self\\.read\\.evaluator\\.memory\\(\\)\\)\\? \\{\\s*header\\.op = EventOp::Delete;[\\s\\S]*?resolver\\.resolve\\(header\\)\\?"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/ordered_reads.rs"
+      ],
+      "require": {
+        "a tombstone stops older images without returning a value": "let \\(version, mask\\) = events\\.iter\\(\\)[\\s\\S]*?\\.filter\\(\\|\\(event, mask\\)\\| \\*mask != Some\\(Slot::Erased\\) && !erased_from\\.covers\\(event\\)\\)[\\s\\S]*?match \\(mask, &version\\.operation\\) \\{\\s*\\(None, StoredOperation::Put\\(_\\)\\) => Some\\(version\\),"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/fold-persisted/src/ledger/erase_ledger.rs"
       ],
       "require": {

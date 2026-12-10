@@ -6,10 +6,11 @@ use async_trait::async_trait;
 use futures::StreamExt;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_fold_persisted::{catalog::{CatalogTrie, TrieState}, live::{IndexBatch, LiveTable, LocatedRows, RowSource}};
+use rtdb_fold_core::erasure::Slot;
 use rtdb_fold_core::temporal::{HistoryResolver, ResolvedRow, basis::Basis, repr::{PointCell as AsOfResolver, covers_history}};
 use rtdb_format::metadata::{LeafStatistics, MetadataNode, iid_path::{MAX_IID_DEPTH, path_range}};
 use rtdb_format::trie::{PageSummary, PruningOptions, TemporalSummary, select_pages_from_iter, select_pages_with_scratch};
-use rtdb_fold_persisted::snapshot::Snapshot;
+use rtdb_fold_persisted::snapshot::{Snapshot, borrowed_event_unit_masked, unit_mask_column};
 use rtdb_unit_store::cache::{BufferPool, CacheLease};
 use rtdb_plan::{Expr, Field, QualifiedTable, Scan, Schema, TemporalFilter};
 use rtdb_columnar::{BatchCursor, BatchWork, BoxBatchCursor, Column, ColumnBatch, PredicateSelection};
@@ -656,7 +657,12 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             PageSource::File { file, page: page_index, .. } => {
                 let context = &self.read.evaluator;
                 let scan = &self.read.scan;
-                let columns = scan_put_columns(scan, self.visibility.label_column());
+                let mut columns = scan_put_columns(scan, self.visibility.label_column());
+                if let Some(column) = unit_mask_column(self.read.snapshot.lineage_erasures(), &scan.table.name.table)
+                    && !columns.iter().any(|name| name.as_str() == column)
+                {
+                    columns.push(column.to_owned());
+                }
                 let batch = self.files.entries[*file].decode(RangePageRead {
                     page: *page_index, columns, wire, memory: context.memory(),
                 }).await?;
@@ -815,7 +821,9 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         let mut visited = 0usize;
         let active: Vec<&ActiveRows> = selected.iter().map(|index| &self.loaded[index].rows).collect();
         let erasures = Arc::clone(self.read.snapshot.lineage_erasures());
-        let erased = erasures.table(&self.read.scan.table.name.table);
+        let table = &self.read.scan.table.name.table;
+        let erased = erasures.table(table);
+        let unit_column = unit_mask_column(&erasures, table);
         let caps: Vec<Option<Timestamp>> = selected.iter().map(|index| match self.pages.entries[*index].source {
             PageSource::File { cap, .. } => cap,
             PageSource::Live { .. } => None,
@@ -858,12 +866,22 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             if caps[head.active].is_some_and(|cap| head.header.op != EventOp::Erase && head.header.system_from > cap) {
                 continue;
             }
-            // An erase of this database or of its lineage hides every version at or below its `t_e`, the database's own
-            // later versions and unflushed rows included.
-            if let Some(erased) = erased && head.header.op != EventOp::Erase && erased.hides(head.header.iid, head.header.system_from, head.header.ordinal(), head.header.valid_time) {
-                continue;
+            let mut header = head.header;
+            if header.op != EventOp::Erase {
+                match erased.and_then(|masks| masks.slot(header.iid, header.system_from, header.ordinal())) {
+                    Some(Slot::Erased) => continue,
+                    Some(Slot::Tombstone) => header.op = EventOp::Delete,
+                    None => {
+                        if let Some(column) = unit_column && header.op == EventOp::Put {
+                            let (_, batch, row) = rows.batch(head.ordinal)?;
+                            let event = batch.view().borrow_event(row as usize)?;
+                            if borrowed_event_unit_masked(&erasures, column, &event, self.read.evaluator.memory())? {
+                                header.op = EventOp::Delete;
+                            }
+                        }
+                    }
+                }
             }
-            let header = head.header;
             let point = if let Some(resolver) = &mut as_of {
                 match resolver.resolve(header)? {
                     ControlFlow::Continue(()) => continue,
@@ -911,8 +929,8 @@ impl<W: ScanEvaluator> PartitionScan<W> {
                 emit(fragment.valid_time, fragment.system_time)?;
             } else {
                 resolver.resolve_fragments(&header, emit)?;
-                if covers_history(head.header, self.read.bounds)
-                    && admitted.is_none_or(|basis| basis.admit(head.header.system_from, head.header.op == EventOp::Erase, false)
+                if covers_history(header, self.read.bounds)
+                    && admitted.is_none_or(|basis| basis.admit(header.system_from, header.op == EventOp::Erase, false)
                         == rtdb_fold_core::temporal::basis::Admission::Apply)
                 {
                     next = skip_entity(next, &mut heads, &active, head.header.iid, range_upper)?;

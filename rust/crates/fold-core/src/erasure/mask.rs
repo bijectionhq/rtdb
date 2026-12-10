@@ -248,6 +248,8 @@ impl LineageErasures {
     /// Whether an erase of the chain closed the unit whose digest is `unit`.
     pub fn closes(&self, unit: &[u8; 32]) -> bool { self.closed.contains(unit) }
 
+    pub fn has_closed_units(&self) -> bool { !self.closed.is_empty() }
+
     /// Records the erase by unit `issuer` issued at `position`, closing `units`: an entry of a ledger read as the
     /// issuer's, not as a resolution of another's. Records nothing for an erase that closed no unit.
     pub fn issue_family(&mut self, issuer: [u8; 16], position: u64, units: impl IntoIterator<Item = [u8; 32]>) {

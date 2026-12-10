@@ -3,7 +3,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 use crate::catalog::CatalogTrie;
 use crate::snapshot::Snapshot;
 use super::{StoredEvent, StoredOperation};
-use crate::snapshot::{ReadBasis, hides_stored_event, masked_stored_event};
+use crate::snapshot::{ReadBasis, hides_stored_event, masked_stored_event, unit_mask_column};
 use super::visible;
 use crate::catalog::Admission;
 use crate::row_deadlines::{RowDeadlineIndex, FoldedRowDeadline, decode_folded_row_deadline, row_deadlines_table, ROW_DEADLINE_VALUE_COLUMN};
@@ -1377,11 +1377,23 @@ impl<'a> Reader<'a> {
     async fn visit_selected(
         &self, table: &TableRef, selected: EventSelection<'_>, put_columns: Option<&[String]>, visit: &mut Visit<'_>,
     ) -> Result<()> {
-        // An erase of the database's lineage chain hides every version of its subjects at or below its `t_e`.
         let erased = self.snapshot.lineage_erasures();
+        let extra = unit_mask_column(erased, table)
+            .filter(|column| put_columns.is_some_and(|columns| !columns.iter().any(|name| name.as_str() == *column)));
+        let with_units = put_columns.zip(extra).map(|(columns, column)| {
+            let mut columns = columns.to_vec();
+            columns.push(column.to_owned());
+            columns
+        });
+        let source_columns = with_units.as_deref().or(put_columns);
         let mut admitted = |event: StoredEvent| {
             match masked_stored_event(erased, table, event) {
-                Some(event) if self.admits(&event) => visit(event),
+                Some(mut event) if self.admits(&event) => {
+                    if let Some(column) = extra && let StoredOperation::Put(cells) = &mut event.operation {
+                        let _ = cells.remove(column);
+                    }
+                    visit(event)
+                }
                 _ => Ok(()),
             }
         };
@@ -1389,13 +1401,13 @@ impl<'a> Reader<'a> {
             if let Some(iid) = selected.point() {
                 for located in segment.iid_sources(iid, &self.memory)? {
                     let (_, row) = located?;
-                    admitted(row.batch.view().read_event_with_put_columns(row.row, put_columns)?)?;
+                    admitted(row.batch.view().read_event_with_put_columns(row.row, source_columns)?)?;
                 }
             } else {
                 for row in segment.ordered_events()? {
                     if selected.meets(row.header.iid, row.header.iid) {
                         let source = row.source;
-                        admitted(source.batch.view().read_event_with_put_columns(source.row, put_columns)?)?;
+                        admitted(source.batch.view().read_event_with_put_columns(source.row, source_columns)?)?;
                     }
                 }
             }
@@ -1403,7 +1415,7 @@ impl<'a> Reader<'a> {
         let Some(entry) = self.snapshot.table_entry(table) else { return Ok(()); };
         for trie in self.files(table, selected.point()) {
             let mut uncapped = |event: StoredEvent| if trie.hides(&event.header()) { Ok(()) } else { admitted(event) };
-            super::page_reader::trie_events_in(self.storage, &self.memory, &self.cancellation, &entry.slug, trie, selected, put_columns, &mut uncapped).await?;
+            super::page_reader::trie_events_in(self.storage, &self.memory, &self.cancellation, &entry.slug, trie, selected, source_columns, &mut uncapped).await?;
         }
         Ok(())
     }
@@ -1537,7 +1549,8 @@ impl<'a> Reader<'a> {
         if seeks.is_empty() { return Ok(RangeSeek { entries: Vec::new(), work }); }
         let erased = self.snapshot.lineage_erasures();
         let admitted = |event: &StoredEvent| !hides_stored_event(erased, table, event) && self.admits(event);
-        let identity = ["_id".to_owned()];
+        let mut identity = vec!["_id".to_owned()];
+        identity.extend(unit_mask_column(erased, table).map(str::to_owned));
         let mut held = 4096usize;
         let mut scratch = self.memory.reserve(held)?;
 

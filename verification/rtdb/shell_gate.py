@@ -627,6 +627,30 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_decoded_row_masks_keep_the_closed_units_temporal_overlay(self):
+        shell = "captured-erasure"
+        for law, original, mutation in (
+            ("decoded row masks match any attached unit by digest",
+             "units.iter().any(|unit| matches!", "units.iter().all(|unit| matches!"),
+            ("a directly masked put becomes a tombstone without a coordinate match",
+             "contains_closed_unit(masks, units).then_some(Slot::Tombstone)", "None"),
+            ("a tombstone keeps the original valid slice and discards the payload",
+             "Some(StoredEvent { operation: StoredOperation::Delete, ..event })", "Some(event)"),
+            ("projected histories read needed unit attachments and return the requested projection",
+             "let source_columns = with_units.as_deref().or(put_columns);", "let source_columns = put_columns;"),
+            ("projected histories read needed unit attachments and return the requested projection",
+             "let _ = cells.remove(column);", ""),
+            ("SQL fetches masked attachments and overlays deletes before temporal resolution",
+             "columns.push(column.to_owned());", ""),
+            ("SQL fetches masked attachments and overlays deletes before temporal resolution",
+             "if borrowed_event_unit_masked(&erasures, column, &event, self.read.evaluator.memory())?", "if false"),
+            ("a tombstone stops older images without returning a value",
+             "*mask != Some(Slot::Erased)", "mask.is_none()"),
+            ("a tombstone stops older images without returning a value",
+             "(None, StoredOperation::Put(_)) => Some(version),", "(_, StoredOperation::Put(_)) => Some(version),"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (mutation,))
+
     def test_fusion_cannot_drop_one_projections_dependencies(self):
         self.check_rejected_replacements(
             "derived-read-footprint", "fusion carries the witnessed dependencies of both component reads",
@@ -9998,10 +10022,10 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             "change-feed", snap_law,
-            "        .filter(|event| !erased(event) && !erased_from.covers(event))\n        .filter(|event| event.system_from <= at)",
+            "        .filter(|(event, mask)| *mask != Some(Slot::Erased) && !erased_from.covers(event))\n        .filter(|(event, _)| event.system_from <= at)",
             (
-                "        .filter(|event| event.system_from <= at)",
-                "        .filter(|event| event.system_from <= at)\n        .filter(|event| !erased(event) && !erased_from.covers(event))",
+                "        .filter(|(event, _)| event.system_from <= at)",
+                "        .filter(|(event, _)| event.system_from <= at)\n        .filter(|(event, mask)| *mask != Some(Slot::Erased) && !erased_from.covers(event))",
             ),
         )
         self.check_rejected_replacements(
