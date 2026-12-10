@@ -5,9 +5,9 @@
         "rust/crates/writer/src/multi/shard/writer/routers.rs"
       ],
       "require": {
-        "only the place's current owner, at its own epoch, orders a router change (SHARD-v2 ix-routers I3)": "owner\\.shard != self\\.shard \\|\\| owner\\.epoch\\.is_some_and\\(\\|epoch\\| epoch != self\\.epoch\\)",
-        "a retirement of a held copy is the one router change a shard that is not the owner orders (SHARD-v2 ix-routers I3)": "matches!\\(request\\.change,\\s*RouterChange::Retire \\{ \\.\\. \\}\\) \\{\\s*return Ok\\(\\(\\)\\);",
-        "the owner is judged before the grant is asked (SHARD-v2 ix-routers I3)": "self\\.require_router_authority\\(request\\)\\?;[\\s\\S]*?self\\.port\\.grant\\(ask\\)",
+        "only the place's current owner, at its own epoch, orders a router change (SHARD-v2 ix-routers I3)": "owner\\.shard == self\\.shard && owner\\.epoch\\.is_none_or\\(\\|epoch\\| epoch == self\\.epoch\\)",
+        "a retirement of a held copy is the one router change a shard that is not the owner orders (SHARD-v2 ix-routers I3)": "!matches!\\(request\\.change,\\s*RouterChange::Retire \\{ \\.\\. \\}\\)\\)\\),",
+        "the owner is judged before the grant is asked (SHARD-v2 ix-routers I3)": "self\\.require_router_authority\\(kernel\\)\\?;[\\s\\S]*?self\\.port\\.grant\\(ask\\)",
         "a change planned before a newer erase ledger entry is refused and planned again (SHARD-v2 ix-routers I3)": "if self\\.family\\.overtaken\\(planned\\) \\{\\s*return Err\\(rtdb_fold_persisted::ledger::erase_ledger::overtaken_refusal\\(\\)\\);",
         "a change is decided under the grant of this shard's epoch and seat (SHARD-v2 ix-routers I3)": "self\\.take_granted\\(granted\\)\\.await\\?;\\s*self\\.check_grant\\(&grant\\)\\?;",
         "a shard retires the copy it holds in its own stream, planned against the ledgers it read (SHARD-v2 ix-routers I3)": "self\\.commit_router\\(planned\\.clone\\(\\),\\s*request\\)\\.await\\?\\.basis\\.position\\(\\)",

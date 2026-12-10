@@ -634,6 +634,22 @@ impl Sharded {
         Ok(receipt)
     }
 
+    /// One calibration pass of every shard writer that runs here, home's included (SHARD-v2 ix-routers): each owner calibrates the
+    /// active generations of the places it owns, from its own head, and publishes through its own router port under its own
+    /// epoch ([`ShardWriter::calibrate_routers`]). A shard seated on another node runs the same pass there. Answers how many
+    /// calibrations were published.
+    pub(crate) async fn calibrate_routers(&mut self, cancelled: &(dyn Fn() -> bool + Sync)) -> Result<usize> {
+        self.resume();
+        self.rest().await?;
+        let mut published = 0;
+        for writer in self.writers.values_mut() {
+            if writer.calibrate_routers(cancelled).await? {
+                published += 1;
+            }
+        }
+        Ok(published)
+    }
+
     /// Orders `request`, a change of a router generation (SHARD-v2 ix-routers), on the shard writer that owns its place now,
     /// with every writer at rest: the owner of the place at home's placement map, fenced by its own epoch and seat and by
     /// the erase ledgers `planned` was read from ([`ShardWriter::commit_router`]). A change planned at another basis than

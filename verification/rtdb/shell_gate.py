@@ -3732,6 +3732,48 @@ class ShellTests(unittest.TestCase):
             shell, "a follower or a feed may take, renew and release a read lease",
             "TAKE_READ_LEASE, RENEW_READ_LEASE, RELEASE_READ_LEASE,", ("RENEW_READ_LEASE, RELEASE_READ_LEASE,",))
 
+    def test_an_owner_calibrates_and_publishes_the_routers_of_its_own_places_through_its_own_port(self):
+        shell = "shard-calibration"
+        for law, original, replacements in (
+            ("a calibration is ordered by the place's owner only, as every router change but a retirement is (SHARD-v2 ix-routers)",
+             "Request::RouterCalibration(request) => Ok((&request.id.scope.place, true)),",
+             ("Request::RouterCalibration(request) => Ok((&request.id.scope.place, false)),",)),
+            ("a calibration is ordered through the router port, under the owner's epoch, seat and planned ledgers",
+             "self.commit_router_kernel(planned, Request::RouterCalibration(request)).await",
+             ("self.pipeline.acknowledge(0).map(|_| unreachable!())",)),
+            ("an owner calibrates only the places it owns at its epoch",
+             "owner.shard == shard && owner.epoch.is_none_or(|held| held == epoch)",
+             ("owner.epoch.is_none_or(|held| held == epoch)", "owner.shard == shard")),
+            ("an owner plans its calibration over its own head, for its own places only",
+             "plan_router_maintenance_for(&head, &buffers, &memory, &owns, cancelled).await?;",
+             ("plan_router_maintenance_for(&head, &buffers, &memory, &|_| true, cancelled).await?;",)),
+            ("the measurement pins the activation cut it reads",
+             "let _pin = self.progress.pin(target.activation());", ("",)),
+            ("the measured calibration is published through the owner's own router port",
+             "self.commit_router_calibration(planned, calibration).await?;", ("drop(calibration);",)),
+            ("an activation the owner ordered makes its calibration pass due",
+             "self.calibration_due |= activates;", ("",)),
+            ("a pass that finds nothing to calibrate clears the flag, and nothing else does",
+             "let Some(RouterMaintenance::Calibrate(target)) = action else {\n            self.calibration_due = false;",
+             ("let Some(RouterMaintenance::Calibrate(target)) = action else {",)),
+            ("an adopted place makes the receiver's calibration pass due: its generations moved with it",
+             "self.calibration_due = true;", ("",)),
+            ("a generation is calibrated only where the planner's owner test says its place is owned",
+             "if !owns(&scope.place) { continue; }", ("",)),
+            ("every shard writer that runs here, home's included, runs its own calibration pass",
+             "for writer in self.writers.values_mut() {\n            if writer.calibrate_routers(cancelled).await? {",
+             ("for writer in self.writers.values_mut().filter(|writer| writer.shard() != ShardId::HOME) {\n            if writer.calibrate_routers(cancelled).await? {",)),
+            ("a database of shards schedules its owners' calibration passes, not the unsharded planner",
+             "return self.calibrate_shard_routers().await.map(drop);", ("return Ok(());",)),
+            ("a seated owner calibrates on its own node after each command and each fold of what home forwards",
+             "job(&mut writer).await;\n                    calibrate(&mut writer).await;", ("job(&mut writer).await;",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, replacements)
+        self.check_forbidden_replacements(
+            shell, "an owner never plans over places it does not own",
+            "        let buffers = Arc::clone(&self.buffers);\n        let action = plan_router_maintenance_for(",
+            ("        let buffers = Arc::clone(&self.buffers);\n        let _ = rtdb_tx::typed::router_maintenance::plan_router_maintenance(&head, &buffers, &memory, || false);\n        let action = plan_router_maintenance_for(",))
+
     def test_every_pinned_read_at_a_cut_takes_the_one_time_home_granted_the_version_line(self):
         shell = "cut-time"
         for law, original, replacements in (
@@ -7011,12 +7053,12 @@ class ShellTests(unittest.TestCase):
         shell = "shard-routers"
         for law, original, replacements in (
             ("only the place's current owner, at its own epoch, orders a router change (SHARD-v2 ix-routers I3)",
-             "owner.shard != self.shard || owner.epoch.is_some_and(|epoch| epoch != self.epoch)",
-             ("false || owner.epoch.is_some_and(|epoch| epoch != self.epoch)", "owner.shard != self.shard || false")),
+             "owner.shard == self.shard && owner.epoch.is_none_or(|epoch| epoch == self.epoch)",
+             ("true && owner.epoch.is_none_or(|epoch| epoch == self.epoch)", "owner.shard == self.shard && true")),
             ("a retirement of a held copy is the one router change a shard that is not the owner orders (SHARD-v2 ix-routers I3)",
              "matches!(request.change, RouterChange::Retire { .. })", ("matches!(request.change, RouterChange::Stage { .. })",)),
             ("the owner is judged before the grant is asked (SHARD-v2 ix-routers I3)",
-             "        self.require_router_authority(request)?;\n", ("",)),
+             "        self.require_router_authority(kernel)?;\n", ("",)),
             ("a change planned before a newer erase ledger entry is refused and planned again (SHARD-v2 ix-routers I3)",
              "if self.family.overtaken(planned) {", ("if false {",)),
             ("a change is decided under the grant of this shard's epoch and seat (SHARD-v2 ix-routers I3)",

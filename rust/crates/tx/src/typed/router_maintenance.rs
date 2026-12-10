@@ -122,6 +122,19 @@ pub async fn plan_router_maintenance(
     memory: &Arc<MemoryBudget>,
     cancelled: impl Fn() -> bool,
 ) -> Result<Option<RouterMaintenance>> {
+    plan_router_maintenance_for(head, buffers, memory, &|_| true, cancelled).await
+}
+
+/// [`plan_router_maintenance`] for a shard owner (SHARD-v2 ix-routers): a generation is calibrated only where `owns` says the
+/// shard owns its place. A shard's head also holds the generations of places it gave away (the giver keeps the rows it held), and
+/// those are calibrated by their current owner, never by the giver.
+pub async fn plan_router_maintenance_for(
+    head: &HeadState,
+    buffers: &Arc<BufferPool>,
+    memory: &Arc<MemoryBudget>,
+    owns: &(dyn Fn(&[u8]) -> bool + Sync),
+    cancelled: impl Fn() -> bool,
+) -> Result<Option<RouterMaintenance>> {
     let snapshot = head.snapshot();
     let cut = head.cut();
     let registry = cells::definitions();
@@ -164,6 +177,7 @@ pub async fn plan_router_maintenance(
     for router in &routers {
         let scope = &router.generation.id().scope;
         let Some(activated_at) = router.activation() else { continue };
+        if !owns(&scope.place) { continue; }
         if router.calibration.is_some() || activation_retired(head, router, activated_at)
             || head.meta.definition_at(&scope.table, cut.system_time).map(|definition| definition.generation) != Some(scope.table_generation)
         {

@@ -31,7 +31,7 @@ use rtdb_format::event::StoredOperation;
 use rtdb_tx::{
     request::Request,
     transact::{Decision, Receipt},
-    typed::routers::{RouterChange, RouterCommit, decode_generation, router_generations_table, router_models_table, router_row_id},
+    typed::routers::{RouterCalibrationCommit, RouterChange, RouterCommit, decode_generation, router_generations_table, router_models_table, router_row_id},
 };
 use rtdb_unit_store::crypt::tokens::VerifiedClaims;
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::{Iid, Place}, timestamp::Timestamp};
@@ -44,6 +44,25 @@ fn scope_place(request: &RouterCommit) -> &[u8] {
     match &request.change {
         RouterChange::Stage { scope, .. } => &scope.place,
         RouterChange::Activate { id, .. } | RouterChange::Taint { id } | RouterChange::Retire { id, .. } => &id.scope.place,
+    }
+}
+
+/// The place a router kernel request is about, and whether only the place's owner may order it: every change but a retirement
+/// is the owner's, a calibration included (SHARD-v2 ix-routers, I3).
+fn kernel_place(kernel: &Request) -> Result<(&[u8], bool)> {
+    match kernel {
+        Request::Router(request) => Ok((scope_place(request), !matches!(request.change, RouterChange::Retire { .. }))),
+        Request::RouterCalibration(request) => Ok((&request.id.scope.place, true)),
+        _ => Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "The router port orders router requests only")),
+    }
+}
+
+/// The retry key of a router kernel request.
+fn kernel_key(kernel: &Request) -> Result<rtdb_tx::transact::TxKey> {
+    match kernel {
+        Request::Router(request) => request.retry(),
+        Request::RouterCalibration(request) => request.retry(),
+        _ => Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "The router port orders router requests only")),
     }
 }
 
@@ -63,21 +82,94 @@ impl ShardWriter {
     /// Refuses [`SHARD_STALE`](crate::errors::SHARD_STALE) a change this shard may not order: every change but a
     /// retirement is the owner's, the shard `owner_at` names for the place at this shard's placement map, at this
     /// shard's epoch. A retirement ends a copy of a tainted generation this shard holds, and touches nothing it serves.
-    fn require_router_authority(&self, request: &RouterCommit) -> Result<()> {
-        if matches!(request.change, RouterChange::Retire { .. }) {
+    fn require_router_authority(&self, kernel: &Request) -> Result<()> {
+        let (place, owners_only) = kernel_place(kernel)?;
+        if !owners_only {
             return Ok(());
         }
-        let owner = self.head().meta.shard_placement().owner(self.typed_place(scope_place(request)));
-        if owner.shard != self.shard || owner.epoch.is_some_and(|epoch| epoch != self.epoch) {
+        if !self.owns_router_place(place) {
             return Err(stale("The router's place is owned by another shard or epoch"));
         }
         Ok(())
+    }
+
+    /// Whether this shard, at its epoch, owns the router place `place` at its placement map now: the one test the router port's
+    /// authority and the calibration scheduler share, so a giver never orders or schedules what the receiver now owns.
+    pub(crate) fn owns_router_place(&self, place: &[u8]) -> bool {
+        let owner = self.head().meta.shard_placement().owner(self.typed_place(place));
+        owner.shard == self.shard && owner.epoch.is_none_or(|epoch| epoch == self.epoch)
     }
 
     /// Orders `request`, a change of a router generation of a place this shard owns, planned against `planned`
     /// ([`Self::plan_routers`]) at [`Self::router_basis`], and answers its receipt: the receipt of an earlier ordering of
     /// the same change, when this is its retry. A stale owner, a fenced seat and an overtaken ledger refuse it.
     pub async fn commit_router(&mut self, planned: LedgerMark, request: RouterCommit) -> Result<Receipt> {
+        let activates = matches!(request.change, RouterChange::Activate { .. });
+        let receipt = self.commit_router_kernel(planned, Request::Router(request)).await?;
+        // An activation this owner ordered is calibrated by this owner (SHARD-v2 ix-routers): its pass looks for it next.
+        self.calibration_due |= activates;
+        Ok(receipt)
+    }
+
+    /// Whether this owner's calibration pass has work to look for ([`Self::calibrate_routers`]).
+    pub(crate) fn calibration_due(&self) -> bool { self.calibration_due }
+
+    /// The committed routers this shard's head holds, each with the calibration its model row carries, if any: a generation and
+    /// its calibration are one row of the shard that owns the place, and follow the place through a split.
+    pub(crate) async fn committed_routers(&mut self) -> Result<Vec<rtdb_typed::index::router::CommittedRouter>> {
+        let head = self.pipeline.durable().head().clone();
+        let (lifecycle, models) = (router_generations_table(), router_models_table());
+        let keys = BTreeSet::from([
+            ReadKey::Range { table: lifecycle.clone(), lo: Vec::new(), hi: Vec::new() },
+            ReadKey::Range { table: models.clone(), lo: Vec::new(), hi: Vec::new() },
+        ]);
+        let mut admission = self.unpublished.admit(0, 0)?;
+        let stored = prefetch(&head, &self.buffers, &keys, head.cut(), &mut admission).await?;
+        rtdb_tx::typed::routers::committed_routers(&stored.catalog_rows(&lifecycle)?, &stored.catalog_rows(&models)?, head.snapshot())
+    }
+
+    /// One pass of this owner's exact-cosine calibration (SHARD-v2 ix-routers, b69ed7c605 at N > 1): finds an active generation of a
+    /// place this shard owns whose calibration is not published, measures it from the activation cut it pins, and orders the
+    /// result through [`Self::commit_router_calibration`] under this seat's epoch. It runs wherever the shard's writer runs, so a
+    /// remote owner calibrates on its own node, and it moves with the place: a receiver of an adopted place runs it again
+    /// ([`Self::apply_tail`]). Answers whether it published one; a pass that finds nothing clears the due flag, and an activation or
+    /// an adoption sets it again. A measurement the read cancelled publishes nothing.
+    pub async fn calibrate_routers(&mut self, cancelled: &(dyn Fn() -> bool + Sync)) -> Result<bool> {
+        use rtdb_tx::typed::router_maintenance::{RouterMaintenance, plan_router_maintenance_for};
+        if !self.calibration_due {
+            return Ok(false);
+        }
+        self.settle().await?;
+        let planned = self.plan_routers().await?;
+        let head = self.pipeline.durable().head().clone();
+        let memory = Arc::clone(self.pipeline.durable().memory());
+        let (placement, typed, shard, epoch) = (self.head().meta.shard_placement().clone(), self.typed_places, self.shard, self.epoch);
+        let owns = move |place: &[u8]| {
+            let owner = placement.owner(typed(place));
+            owner.shard == shard && owner.epoch.is_none_or(|held| held == epoch)
+        };
+        let buffers = Arc::clone(&self.buffers);
+        let action = plan_router_maintenance_for(&head, &buffers, &memory, &owns, cancelled).await?;
+        let Some(RouterMaintenance::Calibrate(target)) = action else {
+            self.calibration_due = false;
+            return Ok(false);
+        };
+        // Pinned for the measurement: neither a flush nor a trim drops the sections at the activation cut while it reads them.
+        let _pin = self.progress.pin(target.activation());
+        let Some(calibration) = target.measure(&head, &buffers, &memory, cancelled).await? else { return Ok(false) };
+        self.commit_router_calibration(planned, calibration).await?;
+        Ok(true)
+    }
+
+    /// Orders `request`, the exact-cosine calibration of an active generation of a place this shard owns (SHARD-v2 ix-routers, I3),
+    /// through the same fences as every router change ([`Self::commit_router`]): the owner's epoch, the seat, the planned ledgers. A
+    /// shard that does not own the place now is refused [`SHARD_STALE`](crate::errors::SHARD_STALE), so a giver never publishes a
+    /// calibration for a place it gave away, and a retry answers the receipt of the first.
+    pub async fn commit_router_calibration(&mut self, planned: LedgerMark, request: RouterCalibrationCommit) -> Result<Receipt> {
+        self.commit_router_kernel(planned, Request::RouterCalibration(request)).await
+    }
+
+    async fn commit_router_kernel(&mut self, planned: LedgerMark, request: Request) -> Result<Receipt> {
         let mut readmissions = 0;
         loop {
             self.settle().await?;
@@ -101,15 +193,14 @@ impl ShardWriter {
     }
 
     /// One attempt at the change: the fences, the grant, the decision at its version, the append and the acknowledgement.
-    async fn commit_router_once(&mut self, planned: &LedgerMark, request: &RouterCommit) -> Result<Receipt> {
+    async fn commit_router_once(&mut self, planned: &LedgerMark, kernel: &Request) -> Result<Receipt> {
         self.hold_family().await?;
         if self.family.overtaken(planned) {
             return Err(rtdb_fold_persisted::ledger::erase_ledger::overtaken_refusal());
         }
         self.fold_witnessed()?;
-        self.require_router_authority(request)?;
-        let kernel = Request::Router(request.clone());
-        let key = request.retry()?;
+        self.require_router_authority(kernel)?;
+        let key = kernel_key(kernel)?;
         let max_l0 = {
             let head = self.pipeline.durable().head();
             kernel.tables().iter().map(|table| head.catalog().l0_count(table)).max().unwrap_or(0)
@@ -126,7 +217,7 @@ impl ShardWriter {
         let grant = granted.grants.first().copied()
             .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A grant answers every ask"))?;
         let versions: Vec<Version> = std::iter::once(grant.version).chain(grant.terminal).collect();
-        let decided = self.decide_router(&granted, grant, &mut admission, &kernel).await;
+        let decided = self.decide_router(&granted, grant, &mut admission, kernel).await;
         match decided {
             Ok(Decision::Append { position, entry }) if position == grant.version.0 => {
                 let before = self.stream_applied();

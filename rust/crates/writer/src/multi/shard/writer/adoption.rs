@@ -46,6 +46,9 @@ impl ShardWriter {
                 "The adopted tail holds a transaction at or below this shard's head; flush the giver and merge again"));
         }
         self.pipeline.withdraw();
+        // A place's router generations move with it (SHARD-v2 ix-routers): the receiver owns now what the giver calibrated, or
+        // was about to, so its calibration pass runs again.
+        self.calibration_due = true;
         let mut globals = globals.into_iter().peekable();
         for frame in frames {
             while let Some(global) = globals.next_if(|global| global.version < frame.version) {

@@ -187,8 +187,12 @@ async fn drive(
                     if let Some(flushing) = &flushing {
                         flushing.enforce(&mut writer).await;
                     }
+                    calibrate(&mut writer).await;
                 }
-                Some(Command::With(job)) => job(&mut writer).await,
+                Some(Command::With(job)) => {
+                    job(&mut writer).await;
+                    calibrate(&mut writer).await;
+                }
                 None => break,
             },
             pushed = home.pushed_after(seen) => match pushed {
@@ -197,6 +201,7 @@ async fn drive(
                     if let Err(error) = writer.catch_up().await {
                         tracing::warn!(code = %error.code, shard = writer.shard().0, "A seated shard writer did not fold what home forwarded");
                     }
+                    calibrate(&mut writer).await;
                 }
                 Err(error) => {
                     tracing::debug!(code = %error.code, shard = writer.shard().0, "Home did not answer a seated shard writer; it asks again");
@@ -204,6 +209,15 @@ async fn drive(
                 }
             },
         }
+    }
+}
+
+/// One pass of the seated owner's exact-cosine calibration (SHARD-v2 ix-routers): the shard's own node measures and publishes the
+/// generations of the places it owns, through its own router port under its own seat epoch, as a shard of home's process does. It
+/// costs nothing while no activation or adoption made one due. A pass that fails is asked again at the next command.
+async fn calibrate(writer: &mut ShardWriter) {
+    if let Err(error) = writer.calibrate_routers(&|| false).await {
+        tracing::warn!(code = %error.code, shard = writer.shard().0, "A seated shard's router calibration did not finish; the next command asks it again");
     }
 }
 

@@ -708,6 +708,91 @@ async fn a_generation_follows_its_place_through_a_split_and_only_the_receiver_ma
     assert_eq!(refused.code, crate::errors::SHARD_STALE, "the giver kept its copy of the rows and none of the place");
 }
 
+// SHARD-v2 ix-routers, b69ed7c605 at N > 1: the exact-cosine calibration of an activated generation is measured and published at
+// the place's owner, through its router port under its own epoch, and moves with the place. The fixtures are guesses (written
+// unrun): the model is trained over 512 two-dimensional vectors as the unsharded writer's test does.
+
+use rtdb_tx::typed::routers::{RouterCalibrationCommit, RouterSample};
+use rtdb_typed::index::router::{RouterCalibration, RouterModel};
+
+fn trained_model() -> (RouterTraining, RouterModel, Vec<[f32; 2]>) {
+    let vectors: Vec<[f32; 2]> = (0..512).map(|row| [1.0, row as f32 - 256.0]).collect();
+    let units = std::collections::BTreeSet::from([[2u8; 32]]);
+    let samples: Vec<_> = vectors.iter().map(|components| RouterSample { components, units: &units }).collect();
+    let training = RouterTraining::fit(2, &samples).unwrap().unwrap();
+    let model = RouterModel::decode(&training.model).unwrap();
+    (training, model, vectors)
+}
+
+/// Stages and activates the generation of `place` on `writer`, trained over the fixture's vectors.
+async fn activated_router(writer: &mut ShardWriter, place: &[u8]) -> (RouterGenerationId, Receipt) {
+    let (training, ..) = trained_model();
+    let staged = router_change(writer, RouterChange::Stage { scope: router_scope(place), training }).await.unwrap();
+    let id = generation_staged_by(&staged, place);
+    let activated = router_change(writer, RouterChange::Activate { id: id.clone(), coverage: covered() }).await.unwrap();
+    (id, activated)
+}
+
+/// The calibration of `id` measured at the activation cut `activated`, ordered on `writer`.
+fn calibration_of(id: &RouterGenerationId, activated: &Receipt) -> (RouterCalibrationCommit, RouterCalibration) {
+    let (_, model, vectors) = trained_model();
+    let inputs: Vec<&[f32]> = vectors.iter().map(|vector| vector.as_slice()).collect();
+    let calibration = RouterCalibration::measure(&model, activated.basis.version(), &inputs).unwrap();
+    let commit = RouterCalibrationCommit {
+        basis: activated.basis, id: id.clone(), calibration: calibration.clone(), units: std::collections::BTreeSet::from([[3u8; 32]]),
+    };
+    (commit, calibration)
+}
+
+async fn calibrate(writer: &mut ShardWriter, commit: RouterCalibrationCommit) -> Result<Receipt> {
+    let planned = writer.plan_routers().await?;
+    writer.commit_router_calibration(planned, commit).await
+}
+
+#[tokio::test]
+async fn activation_on_a_non_home_owner_commits_its_calibration_there_and_only_the_owner_may() {
+    let database = Database::new();
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    let mut one = database.writer(ShardId(1), 1).await.with_typed_places(router_places);
+    let (id, activated) = activated_router(&mut one, b"alpha").await;
+    assert!(one.calibration_due(), "an activation the owner ordered makes its calibration pass due");
+    let (commit, calibration) = calibration_of(&id, &activated);
+    let published = calibrate(&mut one, commit.clone()).await.unwrap();
+    assert!(published.basis.position() > activated.basis.position(), "the calibration is ordered on the owner's own stream");
+    assert!(calibrate(&mut one, commit.clone()).await.unwrap().replayed, "a retry under the same plan answers the one receipt");
+    let routers = one.committed_routers().await.unwrap();
+    assert_eq!(routers.iter().map(|router| router.calibration.clone()).collect::<Vec<_>>(), [Some(calibration)],
+        "the owner's head holds the calibration of the generation it activated");
+
+    // Home owns no part of `alpha`: its router port refuses the calibration of a place another shard owns.
+    let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await.with_typed_places(router_places);
+    let refused = calibrate(&mut home, commit).await.unwrap_err();
+    assert_eq!(refused.code, crate::errors::SHARD_STALE);
+}
+
+#[tokio::test]
+async fn a_calibration_follows_its_place_through_a_split_and_the_giver_may_no_longer_publish_one() {
+    let database = Database::new();
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    let mut one = database.writer(ShardId(1), 1).await.with_typed_places(router_places);
+    let giver_log = own_log_of(&database, ShardId(1)).await;
+    let (id, activated) = activated_router(&mut one, b"alpha").await;
+    let (commit, calibration) = calibration_of(&id, &activated);
+    calibrate(&mut one, commit.clone()).await.unwrap();
+
+    let handoff = split(&database.home, &mut one, ShardId(2), vec![prefixes(0x40, 0x60)]).await.unwrap();
+    let mut two = ShardWriter::new(parts(&database, ShardId(2), 1).await).unwrap().with_typed_places(router_places);
+    adopt_own(&database.home, database.log.as_ref(), giver_log.as_ref(), one.head(), &handoff, &mut two, Version(0), ROOMY, None).await.unwrap().unwrap();
+    let routers = two.committed_routers().await.unwrap();
+    assert_eq!(routers.iter().map(|router| router.calibration.clone()).collect::<Vec<_>>(), [Some(calibration)],
+        "the receiver holds the calibration with the generation it was given");
+    assert!(two.calibration_due(), "an adopted place makes the receiver's calibration pass due again");
+    assert!(!two.calibrate_routers(&|| false).await.unwrap(), "nothing is left to calibrate: the receiver publishes none twice");
+    assert!(!two.calibration_due(), "a pass that found nothing clears the flag");
+    let refused = calibrate(&mut one, commit).await.unwrap_err();
+    assert_eq!(refused.code, crate::errors::SHARD_STALE, "the giver no longer owns the place, so it publishes no calibration of it");
+}
+
 #[tokio::test]
 async fn a_generation_of_a_place_the_giver_keeps_stays_with_it_through_a_split() {
     let database = Database::new();

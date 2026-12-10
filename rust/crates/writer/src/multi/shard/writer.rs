@@ -154,6 +154,9 @@ pub struct ShardWriter {
     arming: Option<crate::multi::expiry::ArmingClock>,
     /// Locates a typed row's place name ([`expiry::home_place`]).
     typed_places: fn(&[u8]) -> Place,
+    /// Whether this owner's exact-cosine calibration pass has work to look for (SHARD-v2 ix-routers): set at a new seat, after an
+    /// activation it ordered and after a place was adopted, cleared by a pass that found nothing to calibrate.
+    calibration_due: bool,
 }
 
 /// One request of a batch, admitted and granted.
@@ -185,7 +188,7 @@ impl ShardWriter {
             uncertain: false,
             peers: None,
             family, erasures, family_resolved: BTreeSet::new(),
-            expiry: Default::default(), arming: None, typed_places: expiry::home_place,
+            expiry: Default::default(), arming: None, typed_places: expiry::home_place, calibration_due: true,
         })
     }
 

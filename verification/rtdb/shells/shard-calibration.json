@@ -1,0 +1,62 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/writer/routers.rs"
+      ],
+      "require": {
+        "a calibration is ordered by the place's owner only, as every router change but a retirement is (SHARD-v2 ix-routers)": "Request::RouterCalibration\\(request\\) => Ok\\(\\(&request\\.id\\.scope\\.place, true\\)\\),",
+        "a calibration is ordered through the router port, under the owner's epoch, seat and planned ledgers": "self\\.commit_router_kernel\\(planned, Request::RouterCalibration\\(request\\)\\)\\.await",
+        "an owner calibrates only the places it owns at its epoch": "owner\\.shard == shard && owner\\.epoch\\.is_none_or\\(\\|held\\| held == epoch\\)",
+        "an owner plans its calibration over its own head, for its own places only": "plan_router_maintenance_for\\(&head, &buffers, &memory, &owns, cancelled\\)\\.await\\?;",
+        "the measurement pins the activation cut it reads": "let _pin = self\\.progress\\.pin\\(target\\.activation\\(\\)\\);",
+        "the measured calibration is published through the owner's own router port": "self\\.commit_router_calibration\\(planned, calibration\\)\\.await\\?;",
+        "an activation the owner ordered makes its calibration pass due": "self\\.calibration_due \\|= activates;",
+        "a pass that finds nothing to calibrate clears the flag, and nothing else does": "let Some\\(RouterMaintenance::Calibrate\\(target\\)\\) = action else \\{\\s*self\\.calibration_due = false;"
+      },
+      "forbid": {
+        "an owner never plans over places it does not own": "plan_router_maintenance\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/writer/adoption.rs"
+      ],
+      "require": {
+        "an adopted place makes the receiver's calibration pass due: its generations moved with it": "self\\.calibration_due = true;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/typed/router_maintenance.rs"
+      ],
+      "require": {
+        "a generation is calibrated only where the planner's owner test says its place is owned": "let Some\\(activated_at\\) = router\\.activation\\(\\) else \\{ continue \\};\\s*if !owns\\(&scope\\.place\\) \\{ continue; \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/sharded.rs"
+      ],
+      "require": {
+        "every shard writer that runs here, home's included, runs its own calibration pass": "for writer in self\\.writers\\.values_mut\\(\\) \\{\\s*if writer\\.calibrate_routers\\(cancelled\\)\\.await\\? \\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/writer.rs"
+      ],
+      "require": {
+        "a database of shards schedules its owners' calibration passes, not the unsharded planner": "if self\\.sharded\\.load\\(std::sync::atomic::Ordering::Acquire\\) \\{\\s*return self\\.calibrate_shard_routers\\(\\)\\.await\\.map\\(drop\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/seated.rs"
+      ],
+      "require": {
+        "a seated owner calibrates on its own node after each command and each fold of what home forwards": "job\\(&mut writer\\)\\.await;\\s*calibrate\\(&mut writer\\)\\.await;[\\s\\S]*?writer\\.catch_up\\(\\)\\.await \\{[\\s\\S]*?\\}\\s*calibrate\\(&mut writer\\)\\.await;"
+      }
+    }
+  ]
+}

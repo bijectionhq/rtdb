@@ -93,6 +93,8 @@ enum Submission {
         erased_at: Version, members: BTreeSet<Uuid>, carried: BTreeSet<rtdb_typed::index::kept_total::KeptTotalIdentity>,
         reply: Reply<BTreeSet<rtdb_typed::index::kept_total::KeptTotalIdentity>>,
     },
+    /// One pass of each shard writer's exact-cosine calibration (SHARD-v2 ix-routers): how many calibrations it published.
+    CalibrateRouters { reply: Reply<usize> },
 }
 
 /// Bypasses the ordered queue so withdrawal runs before the next group is admitted.
@@ -742,6 +744,14 @@ impl WriterHandle {
         self.request(|reply| Submission::RetireRouters { erased_at, members, models, reply }).await
     }
 
+    /// Runs one pass of the exact-cosine calibration of every shard writer that runs here (SHARD-v2 ix-routers): each owner measures
+    /// the active generations of the places it owns and publishes the calibration through its own router port, under its own
+    /// epoch. A database of one shard has no shard owner; its calibration is scheduled by `maintain_routers`. Answers how many
+    /// calibrations it published.
+    pub async fn calibrate_shard_routers(&self) -> Result<usize> {
+        self.request(|reply| Submission::CalibrateRouters { reply }).await
+    }
+
     /// Confirms, on every shard that runs here, the totals an erase at `erased_at` kept: one confirmation per total for each
     /// shard database of `members` that holds the carries of the places it owns, which the purge receipt lists and waits
     /// for (SHARD-v2 ix-guard, R28). A database of one shard has no shard to confirm and answers nothing.
@@ -777,8 +787,13 @@ impl rtdb_maintenance::jobs::JobWriter for WriterHandle {
 
     async fn maintain_routers(&self, cancellation: &CancellationToken) -> Result<()> {
         use rtdb_tx::typed::router_maintenance::{RouterMaintenance, plan_router_maintenance};
-        if cancellation.is_cancelled() || self.sharded.load(std::sync::atomic::Ordering::Acquire) {
+        if cancellation.is_cancelled() {
             return Ok(());
+        }
+        // A database of shards: each owner plans, measures and publishes its own places' calibrations through its own router port
+        // (SHARD-v2 ix-routers); staging and activation of generations at N > 1 are not scheduled here.
+        if self.sharded.load(std::sync::atomic::Ordering::Acquire) {
+            return self.calibrate_shard_routers().await.map(drop);
         }
         let Role::Writer(epoch) = self.status().role else { return Ok(()) };
         let mut activation_pin = None;
@@ -1318,6 +1333,11 @@ impl Writer {
                 }
                 Submission::RetireRouters { erased_at, members, models, reply } => {
                     let result = Box::pin(database.writes().retire_erased_routers(erased_at, members, models)).await;
+                    status.publish(&database);
+                    let _ = reply.send(result);
+                }
+                Submission::CalibrateRouters { reply } => {
+                    let result = Box::pin(database.writes().calibrate_shard_routers()).await;
                     status.publish(&database);
                     let _ = reply.send(result);
                 }
@@ -2193,6 +2213,15 @@ impl WriteView<'_> {
 }
 
 impl Writes<'_> {
+    /// One calibration pass of every shard writer that runs in this database's process ([`Sharded::calibrate_routers`]); nothing
+    /// to run in a database of one shard. The measurement is bounded by the calibration sample, so the pass holds this writer's
+    /// task for a bounded time.
+    async fn calibrate_shard_routers(&mut self) -> Result<usize> {
+        if self.database.sharded().is_none() { return Ok(0); }
+        self.database.require_admitted(RequestKind::Write)?;
+        self.database.sharded_or_refuse()?.calibrate_routers(&|| false).await
+    }
+
     async fn retire_erased_routers(
         &mut self, erased_at: Version, members: BTreeSet<Uuid>, models: BTreeSet<rtdb_value::id::Iid>,
     ) -> Result<BTreeSet<RouterRetirement>> {
