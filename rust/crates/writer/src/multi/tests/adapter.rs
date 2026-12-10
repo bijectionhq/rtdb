@@ -2320,6 +2320,38 @@ async fn family_erasure_is_resolved_and_masked_in_flush_files() {
     }
 }
 
+/// R5c on shards (SHARD-v2 §5): a member of more than one shard resolves a family erase the root acknowledged after its
+/// shards started before a shard flush freezes any rows, and before a park merges its shards, as the unsharded cut does.
+/// Nothing is owed afterwards, and the park, which hands the merged head to one stream, is not refused for a
+/// resolution that stream could not run while the database is configured for shards.
+#[tokio::test]
+async fn a_database_of_shards_resolves_a_family_erase_before_its_flush_and_before_its_park() {
+    use rtdb_fold_persisted::persisted::history::ForkFrom;
+
+    for park in [false, true] {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let (mut root, root_epoch) = writer_with_history(&cell).await;
+        let (mut member, member_epoch) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
+        assert!(!put_refused(&cell, &mut member, member_epoch, 1, b"own", UNIT).await);
+        member.options.shards = std::num::NonZeroU32::new(2).unwrap();
+        member.start_shards().await.unwrap();
+
+        let erase = submission(&cell, &root, 1, vec![], vec![erase_unit(UNIT)]);
+        assert!(matches!(submit(&mut root, root_epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
+        let position = newest_erase(&root, DATABASE).await;
+        assert_eq!(resolution_of(&member, CHILD, DATABASE, position).await, None);
+
+        if park {
+            member.park_shards().await.unwrap();
+        } else {
+            member.shard_flush().await.unwrap();
+        }
+        assert!(resolution_of(&member, CHILD, DATABASE, position).await.is_some(), "the flush or park resolved the erase (park: {park})");
+        assert!(member.erasure_reader.current().unresolved().is_empty(), "nothing is owed (park: {park})");
+    }
+}
+
 /// R5c: a fork taken later from a cut of a member before the root's erase inherits the member's own row carrying the
 /// unit; the member's resolution masks it there, and the later fork resolves its own history in turn.
 #[tokio::test]

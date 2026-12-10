@@ -1102,11 +1102,25 @@ impl WriterCore {
         // A flush re-reads the lineage chain's ledgers, as today's cut does, so no version an entry written before it
         // erases reaches the shards' files; the refresh hands them to the flush.
         self.erasure_work().refresh_ledgers_now().await?;
+        self.resolve_family_before_flush().await?;
         let mut root = self.sharded_or_refuse()?.flush_all().await?;
         root = self.cut_overtaken_roots(root).await?;
         self.shards_rooted().await;
         self.trim_home().await;
         Ok(Some(logkeeper_contract::Lsn(root.through.0 + 1)))
+    }
+
+    /// Resolves every fork family erase the database owes before a flush freezes any shard's rows, as the unsharded cut
+    /// does (`resolve_flush_erasures`): the member's owed erase entry is finished, home resolves each unresolved family
+    /// erase as a gating global over every shard (SHARD-v2 R5c, [`Sharded::resolve_family`]), every shard folds it, and
+    /// the flush is refused retryably if one stays unresolved. A resolution is a record of home's stream, so the frozen
+    /// rows of every shard are the rows after it: none a family erase closes reaches a shard's file. A database whose
+    /// chain issued no erase by unit owes nothing, and nothing runs at N = 1.
+    pub(crate) async fn resolve_family_before_flush(&mut self) -> Result<()> {
+        let mut erasure = self.erasure_work();
+        erasure.finish_owed_erasure().await?;
+        erasure.resolve_family_erasures().await?;
+        erasure.require_family_resolved()
     }
 
     /// The flush a shard over `U` asks (SHARD-v2 §2), as [`Self::shard_flush`] runs one: it re-reads the lineage chain's
@@ -1117,6 +1131,7 @@ impl WriterCore {
             return Ok(());
         }
         self.erasure_work().refresh_ledgers_now().await?;
+        self.resolve_family_before_flush().await?;
         if let Some(root) = self.sharded_or_refuse()?.enforce_flush().await? {
             self.cut_overtaken_roots(root).await?;
             self.shards_rooted().await;
@@ -1325,6 +1340,12 @@ impl WriterCore {
     /// head, at N = 1, and parks today's way. Its next wake is at N = 1 too, with the stream offset its last frame names.
     pub async fn park_shards(&mut self) -> Result<Parked> {
         let writer_epoch = self.seat.epoch.ok_or_else(rtdb_log::no_writer)?;
+        // Resolved while the shard runtime runs: once it is dropped, the merged head parks at one stream, which resolves
+        // nothing while the database is configured for shards, and refuses a park that owes a resolution.
+        if self.sharded.is_some() {
+            self.erasure_work().refresh_ledgers_now().await?;
+            self.resolve_family_before_flush().await?;
+        }
         let mut sharded = self.sharded.take()
             .ok_or_else(|| Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED, "The database runs one shard: no shard runtime is running"))?;
         sharded.merge_for_park().await?;
