@@ -96,6 +96,7 @@ impl Entry {
     /// owes a resolution; for a member's resolution, the family erases it resolves.
     pub fn read_into(&self, erased: &mut LineageErasures, issuer: Uuid, position: u64, subjects: &ErasedSubjects) {
         erased.add(subjects);
+        erased.record_exact_boundary(subjects, rtdb_value::coord::Version(position));
         erased.close_units(self.units.iter().copied());
         if self.resolves.is_empty() {
             erased.issue_family(*issuer.as_bytes(), position, self.units.iter().copied());

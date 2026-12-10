@@ -261,6 +261,13 @@ async fn collect_touches(
                     });
                 }
             }
+            for (at, time) in erasures.exact_boundaries_of(newest.iid).filter(|(at, _)| after < at.0 && at.0 <= through) {
+                touches.push(AdapterTouch {
+                    at: at.0, key: key.clone(), change: AdapterChange::Erase { end: erase_end() },
+                    visible: readable_before(head, table, events, time, scope),
+                    before: Vec::new(), withheld, latest_erasure,
+                });
+            }
             for (index, event, stamped, change) in changes.into_iter().rev() {
                 let visible = match &change {
                     AdapterChange::Put { .. } => readable(head, table, event, scope),
@@ -300,8 +307,15 @@ async fn collect_touches(
             .filter(|(iid, t_e)| *t_e > after_time && *t_e <= through_time && !named.contains(iid))
             .filter(|(iid, _)| point.is_none_or(|point| point == *iid))
             .map(|(_, t_e)| t_e).collect::<BTreeSet<_>>();
+        let mut range_erases = BTreeMap::new();
         for t_e in unnamed {
             let at = position_at(head, storage, &mut positions, t_e).await?.max(after + 1);
+            range_erases.insert(at, t_e);
+        }
+        for (_, exact) in erasures.exact_boundaries().filter(|(iid, _)| !named.contains(iid) && point.is_none_or(|point| point == *iid)) {
+            range_erases.extend(exact.iter().filter(|(at, _)| after < at.0 && at.0 <= through).map(|(at, time)| (at.0, *time)));
+        }
+        for (at, t_e) in range_erases {
             let latest_erasure = Some(at).filter(|position| *position <= through);
             touches.push(AdapterTouch {
                 at, key: lo.clone(), change: AdapterChange::Erase { end: hi.clone() }, before: Vec::new(), visible: access_at(head, table, t_e, scope) != RowAccess::Hidden, withheld, latest_erasure,

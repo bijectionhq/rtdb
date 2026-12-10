@@ -156,6 +156,14 @@ impl<'a> RangeErasures<'a> {
         self.masks.table(self.table).into_iter().flat_map(|erased| erased.iter())
     }
 
+    pub fn exact_boundaries(&self) -> impl Iterator<Item = (Iid, &BTreeSet<(rtdb_value::coord::Version, Timestamp)>)> + '_ {
+        self.masks.exact_boundaries(self.table).into_iter().flatten().map(|(&iid, positions)| (iid, positions))
+    }
+
+    pub fn exact_boundaries_of(&self, iid: Iid) -> impl Iterator<Item = (rtdb_value::coord::Version, Timestamp)> + '_ {
+        self.masks.exact_boundaries(self.table).and_then(|boundaries| boundaries.get(&iid)).into_iter().flatten().copied()
+    }
+
     pub fn hides(&self, event: &StoredEvent) -> bool {
         rtdb_fold_persisted::snapshot::hides_stored_event(&self.masks, self.table, event)
     }

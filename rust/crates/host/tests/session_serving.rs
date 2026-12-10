@@ -2842,6 +2842,63 @@ async fn adapter_readback_keeps_exact_rows_and_receipt_across_a_pinned_segment_d
 }
 
 #[tokio::test]
+async fn adapter_changes_order_an_exact_family_erase_at_the_child_resolution() {
+    use rtdb_database::feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest};
+    use rtdb_typed::submit::{EraseUnits, Evidence, Mutation};
+    use rtdb_value::labels::ReaderScope;
+
+    let clock = Arc::new(AtomicI64::new(100));
+    let cell = PlacedCell::new({
+        let clock = Arc::clone(&clock);
+        Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
+    });
+    let parent_id = Uuid::from_u128(1);
+    let child_id = Uuid::from_u128(2);
+    cell.create(parent_id).await;
+    let parent = cell.writer(parent_id, 1).await;
+    let parent_epoch = parent.adapter_writer().await.unwrap().epoch;
+    assert!(matches!(submit_typed!(&parent, parent_epoch, 1, vec![notes_definition()]).adapter, Some(Evidence::Applied { .. })));
+    let parent = Seat::new(parent);
+    let (at, root) = parent.maintenance().retained_root(None).await.unwrap();
+    parent.maintenance().fork_at(rtdb_value::coord::DatabaseId::from(child_id), at).await.unwrap();
+    fixtures::lineage::bear_head_fork(&cell, child_id, parent_id, at, root).await;
+
+    let child = cell.writer(child_id, 1).await;
+    let child_epoch = child.adapter_writer().await.unwrap().epoch;
+    let Mutation::Put { table, mut row } = note_write(b"erased", Some("private")) else { unreachable!() };
+    row.units.insert(b"subject".to_vec());
+    clock.fetch_add(10, Ordering::SeqCst);
+    let written = submit_typed!(&child, child_epoch, 1, vec![Mutation::Put { table, row }]);
+    assert!(matches!(written.adapter, Some(Evidence::Applied { .. })));
+
+    clock.fetch_add(10, Ordering::SeqCst);
+    let erased = submit_typed!(parent.handle(), parent_epoch, 2, vec![Mutation::Erase(EraseUnits {
+        units: BTreeSet::from([b"subject".to_vec()]), permit: [9; 32], hold: None,
+    })]);
+    assert!(matches!(erased.adapter, Some(Evidence::Applied { .. })));
+    cell.past_lease();
+    clock.fetch_add(10, Ordering::SeqCst);
+    let later = submit_typed!(&child, child_epoch, 2, vec![note_write(b"kept", Some("public"))]);
+    assert!(matches!(later.adapter, Some(Evidence::Applied { .. })));
+
+    let child = Seat::new(child);
+    let driver = PlacedDatabase::new(Arc::clone(child.handle()), Arc::clone(&cell.memory));
+    let table = notes().table_ref();
+    let key = rtdb_value::place::row_key(b"public", b"erased");
+    let end = [key.as_slice(), &[0u8]].concat();
+    let AdapterChanges::Touches { touches, .. } = driver.adapter_changes(AdapterChangesRequest {
+        table, ranges: vec![(key.clone(), Some(end.clone()))], after: written.basis.position(),
+        through: Some(later.basis.position()), scope: ReaderScope::Unrestricted,
+    }, &CancellationToken::new()).await.unwrap() else { panic!("child change page") };
+
+    let [touch] = touches.as_slice() else { panic!("one exact erase: {touches:?}") };
+    assert!(written.basis.position() < touch.at && touch.at < later.basis.position());
+    assert_eq!(touch.key, key);
+    assert_eq!(touch.change, AdapterChange::Erase { end: Some(end) });
+    assert!(touch.visible && touch.before.is_empty());
+}
+
+#[tokio::test]
 async fn adapter_changes_page_across_a_flush_and_mark_a_cursor_inside_a_restore() {
     use rtdb_database::feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest};
 

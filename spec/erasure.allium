@@ -359,3 +359,6 @@ rule PurgeLeavesTombstones {
 }
 
 -- At and after an embedded erase cut, the family ledger masks carrying versions from both row hydration and section statistics.
+
+-- A hosted exact erase derives its payload-free change boundary from the local erase ledger's recorded position.
+-- A member's change feed publishes its own resolution position for an inherited exact erase.

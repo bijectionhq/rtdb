@@ -18,7 +18,7 @@
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
-use rtdb_value::{id::{Iid, TableRef}, time::Interval, timestamp::Timestamp};
+use rtdb_value::{coord::Version, id::{Iid, TableRef}, time::Interval, timestamp::Timestamp};
 
 use crate::ancestry::Ancestor;
 
@@ -95,6 +95,8 @@ pub struct FamilyErase {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LineageErasures {
     tables: BTreeMap<TableRef, ErasedIids>,
+    /// This database's feed boundaries for its exact erases, including its resolutions of ancestor erases.
+    exact_boundaries: BTreeMap<TableRef, BTreeMap<Iid, BTreeSet<(Version, Timestamp)>>>,
     /// The erases by unit another database of the chain issued, by issuer and position, each with its units: what the
     /// reading database owes a resolution of its own history.
     family: BTreeMap<([u8; 16], u64), BTreeSet<[u8; 32]>>,
@@ -224,6 +226,20 @@ impl LineageErasures {
         }
     }
 
+    /// An exact ledger entry's feed events are ordered by its own position, separately from the visibility masks.
+    pub fn record_exact_boundary(&mut self, subjects: &ErasedSubjects, at: Version) {
+        for (table, iids) in &subjects.versions {
+            let boundaries = self.exact_boundaries.entry(table.clone()).or_default();
+            for &iid in iids.keys() {
+                boundaries.entry(iid).or_default().insert((at, subjects.t_e));
+            }
+        }
+    }
+
+    pub fn exact_boundaries(&self, table: &TableRef) -> Option<&BTreeMap<Iid, BTreeSet<(Version, Timestamp)>>> {
+        self.exact_boundaries.get(table)
+    }
+
     /// Closes `units`, the digests of the units one erase by unit erased.
     pub fn close_units(&mut self, units: impl IntoIterator<Item = [u8; 32]>) {
         self.closed.extend(units);
@@ -293,6 +309,12 @@ impl LineageErasures {
     /// Adds every erase `other`, the reading database's own ledger, holds, and every family erase it resolved.
     pub fn extend(&mut self, other: &Self) {
         self.merge(other);
+        for (table, rows) in &other.exact_boundaries {
+            let boundaries = self.exact_boundaries.entry(table.clone()).or_default();
+            for (&iid, positions) in rows {
+                boundaries.entry(iid).or_default().extend(positions.iter().copied());
+            }
+        }
         self.resolved.extend(other.resolved.iter().copied());
     }
 
@@ -428,11 +450,11 @@ impl LineageErasures {
 
     pub fn is_empty(&self) -> bool { self.tables.values().all(ErasedIids::is_empty) && self.closed.is_empty() }
 
-    /// How many `(table, iid)` subjects, exact versions and closed units its erases name: what a database's read of its
-    /// chain's ledgers holds.
+    /// How many subjects, exact versions, exact feed boundaries and closed units the ledger view holds.
     pub fn subjects(&self) -> usize {
         let masked: usize = self.tables.values().map(|iids| iids.erased.len() + iids.versions.values().map(BTreeMap::len).sum::<usize>()).sum();
-        masked + self.closed.len()
+        let boundaries: usize = self.exact_boundaries.values().flat_map(BTreeMap::values).map(BTreeSet::len).sum();
+        masked + boundaries + self.closed.len()
     }
 
     /// One table's erases grouped by mark, each the set of iids whose latest erase it is.
@@ -483,6 +505,33 @@ mod tests {
             (EraseMark { time: Timestamp(30), ordinal: u64::MAX }, BTreeSet::from([Iid([2; 16])])),
         ]));
         assert!(LineageErasures::none().is_empty());
+    }
+
+    #[test]
+    fn exact_erases_invalidate_at_the_reading_databases_resolution_position() {
+        let table = TableRef::new("public", "docs");
+        let iid = Iid([1; 16]);
+        let version = EraseMark { time: Timestamp(10), ordinal: 1 };
+        let subjects = ErasedSubjects {
+            t_e: Timestamp(20), tables: BTreeMap::new(),
+            versions: BTreeMap::from([(table.clone(), BTreeMap::from([(iid, BTreeSet::from([version]))]))]),
+        };
+        let mut ancestor = LineageErasures::default();
+        ancestor.add(&subjects);
+        ancestor.record_exact_boundary(&subjects, Version(8));
+
+        let mut child = LineageErasures::default();
+        child.extend_inherited(&ancestor);
+        assert!(child.exact_boundaries(&table).is_none());
+        assert_eq!(child.table(&table).unwrap().tombstoned_at(iid, version.time, version.ordinal), Some(Timestamp(20)));
+
+        let resolution = ErasedSubjects { t_e: Timestamp(30), ..subjects };
+        let mut local = LineageErasures::default();
+        local.add(&resolution);
+        local.record_exact_boundary(&resolution, Version(11));
+        child.extend(&local);
+        assert_eq!(child.exact_boundaries(&table).unwrap()[&iid], BTreeSet::from([(Version(11), Timestamp(30))]));
+        assert_eq!(child.table(&table).unwrap().tombstoned_at(iid, version.time, version.ordinal), Some(Timestamp(20)));
     }
 
     #[test]
