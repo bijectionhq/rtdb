@@ -7,7 +7,7 @@ use rtdb_value::error::{BusyKind, Kind};
 use sha2::{Digest, Sha256};
 
 use super::{Decided, View};
-use crate::transact::{Basis, BranchTable, Effect, Metadata, Outcome, ResolvedTransact, Result, invalid_record};
+use crate::transact::{Basis, BranchTable, Metadata, Outcome, ResolvedTransact, Result, invalid_record};
 
 pub(in crate::transact) enum Activation {
     Ready,
@@ -30,12 +30,6 @@ pub(in crate::transact) fn plan(view: &View<'_>, decided: &Decided) -> Result<Ac
             {
                 continue;
             }
-            if !view.head.snapshot().placement(table).is_home()
-                || decided.effects.iter().any(|effect| matches!(effect, Effect::Place { table: placed, placement } if placed == table && !placement.is_home()))
-            {
-                return Err(rtdb_value::error::Anomaly::from_code(crate::errors::SQL_INDEX_PLACEMENT,
-                    "The placed SQL index has no owner section publication path"));
-            }
             pending.push((current, declaration, sql::targets(declaration, next.generation)?));
         }
     }
@@ -51,7 +45,7 @@ pub(in crate::transact) fn plan(view: &View<'_>, decided: &Decided) -> Result<Ac
     for (current, declaration, targets) in &pending {
         if targets.iter().all(|target| coverage[&target.key]) { continue; }
         incomplete = true;
-        if view.reads.across().is_some() || current.is_some_and(|definition| definition.staged_side_indexes.contains_key(&declaration.name)) {
+        if current.is_some_and(|definition| definition.staged_side_indexes.contains_key(&declaration.name)) {
             continue;
         }
         let definition = staged.entry(declaration.table.clone()).or_insert_with(|| current.cloned().unwrap_or_default());
@@ -68,6 +62,14 @@ pub(in crate::transact) fn plan(view: &View<'_>, decided: &Decided) -> Result<Ac
 /// The request retry key still addresses the eventual release receipt.
 pub(in crate::transact) fn namespace(basis: Basis) -> [u8; 32] {
     Sha256::new_with_prefix(b"rtdb.sql/index-stage-receipt/v1\0").chain_update(basis.to_bytes()).finalize().into()
+}
+
+impl ResolvedTransact {
+    /// Whether this record is a validated SQL stage-only record (SHARD-v2 ix-stage): a refused `index-building` receipt in
+    /// the stage's own namespace carrying only strictly additive hidden declarations. Such a record is global metadata and
+    /// propagates to every owner on its decision basis although its release answers the retryable refusal.
+    /// Refuses a record that names the stage namespace but is no stage.
+    pub fn is_sql_stage(&self, head: &DbHead) -> Result<bool> { validate_stage(self, head) }
 }
 
 /// Validates the only SQL refusal that can carry metadata: strictly additive hidden stages.

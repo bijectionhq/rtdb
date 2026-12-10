@@ -676,19 +676,25 @@ impl ShardWriter {
         let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(&entry)? else {
             return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A decided append holds a transaction"));
         };
+        let head = self.head().clone();
         // A refused decision aborts (§6.3 step 4): its `Xact` is a `Refuse` and every participant copies the refusal, so
-        // no share, not even its receipt row, lands. The refusal is the answer.
-        if matches!(tx.receipt().outcome, rtdb_tx::transaction_api::settlement::Outcome::Refused { .. }) {
+        // no share, not even its receipt row, lands. The refusal is the answer. One refusal commits: a validated SQL
+        // stage-only record (SHARD-v2 ix-stage), global metadata that every owner folds on the decision's pinned basis,
+        // though its release answers the retryable `rtdb.sql/index-building` and holds the effects and the terminal
+        // receipt until a retry's coverage read activates.
+        let refused = matches!(tx.receipt().outcome, rtdb_tx::transaction_api::settlement::Outcome::Refused { .. });
+        let stage = refused && tx.is_sql_stage(&head.meta)?;
+        if refused && !stage {
             return Ok(Decided::Answered(Ok(tx.receipt().clone())));
         }
-        let head = self.head().clone();
         let placement = head.meta.shard_placement().clone();
         let every: BTreeSet<ShardId> = placement.shards().chain([ShardId::HOME, self.shard]).chain(participants.iter().copied()).collect();
+        // A stage is metadata for every shard: it names no row, yet each owner folds it, so each is a share's shard.
         let mut shares = Vec::new();
         let mut missed = BTreeSet::new();
         for shard in every {
             let share = tx.retaining_places_and_routers(&head, |place| placement.owner(place).shard == shard, self.typed_places)?;
-            let writes = share.effects().iter().any(|effect| !matches!(effect, Effect::Place { .. }));
+            let writes = stage || share.effects().iter().any(|effect| !matches!(effect, Effect::Place { .. }));
             if !writes && shard != self.shard {
                 continue;
             }

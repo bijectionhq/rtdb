@@ -7321,6 +7321,27 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, replacements)
 
+    def test_a_sql_stage_is_published_as_global_metadata_on_the_decision_basis(self):
+        shell = "sql-stage-shares"
+        v = "SHARD-v2 ix-stage"
+        for law, original, mutants in (
+            (f"a validated SQL stage-only record is the one refusal a cross decision still turns into shares ({v})",
+             "let stage = refused && tx.is_sql_stage(&head.meta)?;",
+             ("let stage = false;", "let stage = refused;")),
+            (f"a validated SQL stage-only record is the one refusal a cross decision still turns into shares ({v})",
+             "if refused && !stage {", ("if refused {", "if false {")),
+            (f"a stage is a share of every shard, though it writes no row ({v})",
+             "let writes = stage || share.effects()", ("let writes = share.effects()", "let writes = true || share.effects()")),
+            (f"a stage record is public only as the validation that constrains it to hidden strictly additive declarations ({v})",
+             "{ validate_stage(self, head) }", ("{ Ok(true) }", "{ Ok(false) }")),
+            (f"a stage is staged across owners and a declaration already staged is not staged again ({v})",
+             "if current.is_some_and(|definition| definition.staged_side_indexes.contains_key(&declaration.name)) {",
+             ("if view.reads.across().is_some() || current.is_some_and(|definition| definition.staged_side_indexes.contains_key(&declaration.name)) {", "if false {")),
+            (f"a refused record carries metadata or effects only as a validated stage ({v})",
+             "&& !sql_stage", ("&& true", "&& sql_stage")),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_a_row_iid_and_a_sql_place_key_share_one_locality_derivation(self):
         shell = "placed-row-keys"
         for law, original, mutants in (

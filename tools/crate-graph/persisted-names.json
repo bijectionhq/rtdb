@@ -1485,7 +1485,6 @@
    "rtdb.sql/control-size",
    "rtdb.sql/illegal-arg",
    "rtdb.sql/index-building",
-   "rtdb.sql/index-placement",
    "rtdb.sql/invalid-query-plan",
    "rtdb.sql/invalid-sql-tx-op",
    "rtdb.sql/lead-lag-default-expr",
@@ -11620,6 +11619,12 @@
     "error.code rtdb.jobs/kind-unregistered"
    ],
    "reason": "Wave 46 I9 removes side-index job planning and the pack repair mailbox. JobRequest wire fields stay stable and only intrinsic history artefact jobs are offered."
+  },
+  {
+   "names": [
+    "error.code rtdb.sql/index-placement"
+   ],
+   "reason": "SHARD-v2 ix-stage: rtdb.sql/index-placement removed; a placed SQL declaration stages and activates through owner coverage"
   }
  ]
 }

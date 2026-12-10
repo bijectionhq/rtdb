@@ -1,0 +1,30 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/writer/cross.rs"
+      ],
+      "require": {
+        "a validated SQL stage-only record is the one refusal a cross decision still turns into shares (SHARD-v2 ix-stage)": "let\\s+stage\\s+=\\s+refused\\s+&&\\s+tx\\.is_sql_stage\\(&head\\.meta\\)\\?;\\s+if\\s+refused\\s+&&\\s+!stage\\s+\\{",
+        "a stage is a share of every shard, though it writes no row (SHARD-v2 ix-stage)": "let\\s+writes\\s+=\\s+stage\\s+\\|\\|\\s+share\\.effects\\(\\)\\.iter\\(\\)\\.any\\(\\|effect\\|\\s+!matches!\\(effect,\\s+Effect::Place\\s+\\{\\s+\\.\\.\\s+\\}\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/decide/sql_indexes.rs"
+      ],
+      "require": {
+        "a stage record is public only as the validation that constrains it to hidden strictly additive declarations (SHARD-v2 ix-stage)": "pub\\s+fn\\s+is_sql_stage\\(&self,\\s+head:\\s+&DbHead\\)\\s+->\\s+Result<bool>\\s+\\{\\s+validate_stage\\(self,\\s+head\\)\\s+\\}",
+        "a stage is staged across owners and a declaration already staged is not staged again (SHARD-v2 ix-stage)": "if\\s+current\\.is_some_and\\(\\|definition\\|\\s+definition\\.staged_side_indexes\\.contains_key\\(&declaration\\.name\\)\\)\\s+\\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/state.rs"
+      ],
+      "require": {
+        "a refused record carries metadata or effects only as a validated stage (SHARD-v2 ix-stage)": "&&\\s+!sql_stage\\s+&&\\s+\\(!tx\\.effects\\.is_empty\\(\\)\\s+\\|\\|\\s+!tx\\.metadata\\.is_empty\\(\\)\\)\\)"
+      }
+    }
+  ]
+}

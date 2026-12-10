@@ -111,3 +111,58 @@ async fn a_cross_owner_read_without_peers_refuses_at_n2_and_a_home_table_s_does_
     assert!(refused.is(&crate::errors::INCOMPLETE.kind), "a typed retryable Kind");
     require_peers_for(writers[0].head(), &BTreeSet::from([coverage(&home_table(), 2)]), ShardId::HOME).unwrap();
 }
+
+fn declare_search(table: &TableRef, key: &[u8]) -> GuardedWrite {
+    use rtdb_tx::transact::{CatalogEffect, Declaration, SideIndexDeclaration};
+    GuardedWrite {
+        then: vec![CatalogEffect::Declare {
+            table: table.clone(),
+            change: Declaration::SideIndex(SideIndexDeclaration {
+                name: "orders_body".to_owned(), kind: rtdb_format::derived::KindId::literal("search"), columns: vec!["body".to_owned()],
+                partition_columns: Vec::new(), spec: b"\x01\x00\x06simple".to_vec(),
+            }),
+        }].into(),
+        ..delete(key, Place::Home)
+    }
+}
+
+/// SHARD-v2 ix-stage: a SQL index on a placed table whose owner lacks a section stages as global metadata that both
+/// owners fold, answers the retryable `index-building` to its retry, and holds the release. Unrun: the fixture follows
+/// `activation_refuses_when_one_owner_lacks_coverage`; GUESS: the `declare` request runs at home with peers, and a
+/// follower catches up with `catch_up`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_placed_sql_index_stages_on_both_owners_and_refuses_index_building_until_coverage_holds() {
+    let (_database, mut writers) = placed(2, plain, Arc::new(NoClaims)).await;
+    let id = id_on(&writers[1], ShardId(1));
+    let put = GuardedWrite {
+        then: vec![RowEffect::Put { table: orders(), if_absent: false, rows: vec![Row { id: EntityId::Integer(id), valid: None, cells: Default::default() }] }].into(),
+        ..delete(b"stage-row", ONE)
+    };
+    writers[1].transact(&[put]).await.remove(0).unwrap();
+
+    let create = declare_search(&orders(), b"stage-create");
+    let stage = writers[0].transact(&[create.clone()]).await.remove(0).unwrap();
+    assert!(matches!(stage.outcome, rtdb_tx::transaction_api::settlement::Outcome::Refused { .. }), "the first attempt commits only the stage");
+    writers[1].catch_up().await.unwrap();
+    for writer in &writers {
+        let definition = writer.head().meta.table(&orders()).expect("both owners fold the stage definition");
+        assert!(definition.staged_side_indexes.contains_key("orders_body"), "the stage lands on every owner on the decision basis");
+        assert!(definition.side_indexes.is_empty(), "the release is held: nothing is active until coverage holds");
+    }
+    let retry = writers[0].transact(&[create]).await.remove(0).unwrap_err();
+    assert_eq!(retry.code.name, rtdb_tx::errors::SQL_INDEX_BUILDING.name, "a retry is refused index-building while one owner lacks a section");
+}
+
+/// Both owners cover the generation (neither holds a row of the table): the same declaration activates at once, on
+/// both owners, with no stage. Unrun, same guesses.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_placed_sql_index_whose_every_owner_covers_it_activates_on_both_owners() {
+    let (_database, mut writers) = placed(2, plain, Arc::new(NoClaims)).await;
+    let receipt = writers[0].transact(&[declare_search(&orders(), b"stage-active")]).await.remove(0).unwrap();
+    assert!(!matches!(receipt.outcome, rtdb_tx::transaction_api::settlement::Outcome::Refused { .. }));
+    writers[1].catch_up().await.unwrap();
+    for writer in &writers {
+        let definition = writer.head().meta.table(&orders()).unwrap();
+        assert!(definition.side_indexes.contains_key("orders_body") && definition.staged_side_indexes.is_empty());
+    }
+}
