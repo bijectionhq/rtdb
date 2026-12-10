@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::sync::{Arc, atomic::{AtomicU64, Ordering}};
 
 use parking_lot::Mutex;
 use {rtdb_value::error::{Anomaly, Overload, Result}, rtdb_budget::memory::{MemoryBudget, MemoryReservation}};
@@ -58,16 +58,35 @@ pub struct UnpublishedBudget {
     limits: Limits,
     budget: Arc<MemoryBudget>,
     live: Mutex<u64>,
+    /// This owner's share of `U` (SHARD-v2 R60): the database's configured `U` divided among the shards that own places, set at
+    /// each admission from the placement the writer holds ([`Self::admit_within`]). `u64::MAX` before one, as at one shard.
+    share: AtomicU64,
 }
 
 impl UnpublishedBudget {
     pub fn new(limits: Limits) -> Result<Arc<Self>> {
         let limit = usize::try_from(limits.unpublished_bytes)
             .map_err(|_| Anomaly::from_code(crate::errors::UNPUBLISHED_LIMIT, "The unpublished byte limit exceeds addressable memory"))?;
-        Ok(Arc::new(Self { limits, budget: MemoryBudget::new(limit), live: Mutex::new(0) }))
+        Ok(Arc::new(Self { limits, budget: MemoryBudget::new(limit), live: Mutex::new(0), share: AtomicU64::new(u64::MAX) }))
     }
 
     pub fn limits(&self) -> &Limits { &self.limits }
+
+    /// The bytes this budget may hold unpublished: the configured `U`, or this owner's share of it where the database is placed
+    /// across owners (SHARD-v2 R60). The shares of the owners sum to at most `U`, so the database's total is held with each
+    /// shard refusing on its own.
+    pub fn bound(&self) -> u64 { self.limits.unpublished_bytes.min(self.share.load(Ordering::Acquire)) }
+
+    /// The share of `u` that one of `owners` shards holds: `u / owners`, so that all of them sum to at most `u`. One owner holds `u`.
+    pub fn share_of(u: u64, owners: u32) -> u64 { u / u64::from(owners.max(1)) }
+
+    /// [`Self::admit`] under this owner's share of `U`, `owners` being the shards that own places in the placement the writer holds,
+    /// home included. A shard over its share is refused `Overloaded{UnpublishedBytes}` while the database as a whole holds room:
+    /// the refusal is of this shard alone. One owner is the unplaced database, whose bound is `U` as before.
+    pub fn admit_within(self: &Arc<Self>, batch: u64, max_l0: u32, owners: u32) -> Result<Admission> {
+        self.share.store(Self::share_of(self.limits.unpublished_bytes, owners), Ordering::Release);
+        self.admit(batch, max_l0)
+    }
 
     /// Live bytes plus admitted bytes not yet absorbed: the `unpublished` input to [`admit_bytes`].
     pub fn unpublished(&self) -> u64 { Self::total(*self.live.lock(), &self.budget) }
@@ -81,7 +100,8 @@ impl UnpublishedBudget {
     /// A refusal is `Anomaly::overloaded` and reserves nothing.
     pub fn admit(self: &Arc<Self>, batch: u64, max_l0: u32) -> Result<Admission> {
         let live = self.live.lock();
-        admit_bytes(Self::total(*live, &self.budget), batch, max_l0, &self.limits).map_err(WritePressure::into_anomaly)?;
+        admit_bytes(Self::total(*live, &self.budget), batch, max_l0, &Limits { unpublished_bytes: self.bound(), ..self.limits })
+            .map_err(WritePressure::into_anomaly)?;
         let reservation = self.reserve(batch)?;
         drop(live);
         Ok(Admission { scope: Scope::Unpublished(Arc::clone(self)), reservation, charged: 0 })
@@ -96,7 +116,7 @@ impl UnpublishedBudget {
     fn grow(&self, reservation: &mut MemoryReservation, to: u64) -> Result<()> {
         let live = self.live.lock();
         let extra = to.saturating_sub(reservation.bytes() as u64);
-        if Self::total(*live, &self.budget).checked_add(extra).is_none_or(|total| total > self.limits.unpublished_bytes) {
+        if Self::total(*live, &self.budget).checked_add(extra).is_none_or(|total| total > self.bound()) {
             return Err(WritePressure::UnpublishedBytes.into_anomaly());
         }
         let to = usize::try_from(to).map_err(|_| WritePressure::UnpublishedBytes.into_anomaly())?;
@@ -158,7 +178,7 @@ impl Admission {
     pub fn staging_room(&self) -> u64 {
         match &self.scope {
             Scope::Unpublished(budget) => {
-                let free = budget.limits.unpublished_bytes.saturating_sub(budget.unpublished());
+                let free = budget.bound().saturating_sub(budget.unpublished());
                 self.reserved().saturating_sub(self.charged).saturating_add(free)
             }
             Scope::Read => u64::MAX,
@@ -205,6 +225,25 @@ mod tests {
         assert_eq!(budget.unpublished(), 80, "a refusal reserves nothing");
         drop(first);
         assert_eq!(budget.unpublished(), 30);
+    }
+
+    // Fixtures are guesses (unrun): U is 100, so two owners hold 50 each and three hold 33.
+    #[test]
+    fn an_owner_is_refused_past_its_share_of_u_while_the_database_total_holds_and_one_owner_holds_all_of_u() {
+        let budget = UnpublishedBudget::new(LIMITS).unwrap();
+        assert_eq!(UnpublishedBudget::share_of(100, 3), 33);
+        assert!(3 * UnpublishedBudget::share_of(100, 3) <= 100, "the shares sum to at most U");
+        let first = budget.admit_within(50, 0, 2).unwrap();
+        assert_eq!(budget.bound(), 50);
+        let refused = budget.admit_within(1, 0, 2).unwrap_err();
+        assert_eq!(refused.overload(), Some(Overload::UnpublishedBytes), "this owner is full though the database holds room");
+        drop(first);
+        let alone = budget.admit_within(100, 0, 1).unwrap();
+        assert_eq!(budget.bound(), 100, "one owner is the unplaced database: U as before");
+        drop(alone);
+        let mut grown = budget.admit_within(10, 0, 4).unwrap();
+        assert!(grown.charge(26).is_err(), "a charge grows the reservation within the share as well");
+        grown.charge(25).unwrap();
     }
 
     #[test]

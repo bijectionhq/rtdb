@@ -1,0 +1,31 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/catalog/pressure.rs"
+      ],
+      "require": {
+        "the shares of the owners sum to at most the database's U: each holds U divided by the owners, and one owner holds U (SHARD-v2 R60)": "pub\\s+fn\\s+share_of\\(u:\\s+u64,\\s+owners:\\s+u32\\)\\s+->\\s+u64\\s+\\{\\s+u\\s+/\\s+u64::from\\(owners\\.max\\(1\\)\\)\\s+\\}",
+        "an owner's bound is the least of U and its share, so a shard refuses on its own while the database total holds (SHARD-v2 R60)": "pub\\s+fn\\s+bound\\(\\&self\\)\\s+->\\s+u64\\s+\\{\\s+self\\.limits\\.unpublished_bytes\\.min\\(self\\.share\\.load\\(Ordering::Acquire\\)\\)\\s+\\}",
+        "admission and every growth of it are judged against the owner's bound, never U alone (SHARD-v2 R60)": "unpublished_bytes:\\s+self\\.bound\\(\\),\\s+\\.\\.self\\.limits\\s+\\}[\\s\\S]*?total\\s+>\\s+self\\.bound\\(\\)\\)\\s+\\{[\\s\\S]*?budget\\.bound\\(\\)\\.saturating_sub\\(budget\\.unpublished\\(\\)\\)",
+        "admit_within sets the owner's share from the count of owners before it admits (SHARD-v2 R60)": "self\\.share\\.store\\(Self::share_of\\(self\\.limits\\.unpublished_bytes,\\s+owners\\),\\s+Ordering::Release\\);\\s+self\\.admit\\(batch,\\s+max_l0\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/writer.rs"
+      ],
+      "require": {
+        "a shard admits a request within its share of U, the owners counted in the placement it holds (SHARD-v2 R60)": "self\\.unpublished\\.admit_within\\(request\\.admission_bytes\\(\\)\\?,\\s+max_l0,\\s+head\\.meta\\.shard_placement\\(\\)\\.owner_count\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/shard_placement.rs"
+      ],
+      "require": {
+        "the owners are home and every shard that owns a range: a shard that gave every range back holds no share (SHARD-v2 R60)": "pub\\s+fn\\s+owner_count\\(\\&self\\)\\s+->\\s+u32\\s+\\{\\s+let\\s+others\\s+=\\s+self\\.shards\\(\\)\\.filter\\(\\|shard\\|\\s+\\*shard\\s+!=\\s+ShardId::HOME\\s+&&\\s+!self\\.ranges_of\\(\\*shard\\)\\.is_empty\\(\\)\\)\\.count\\(\\);\\s+u32::try_from\\(others\\)\\.unwrap_or\\(u32::MAX\\)\\.saturating_add\\(1\\)"
+      }
+    }
+  ]
+}

@@ -728,7 +728,9 @@ impl ShardWriter {
         Ok((frames, released))
     }
 
-    /// Admission (§3 step 2): the request is this shard's to run, and its bytes fit the shard's own `U`.
+    /// Admission (§3 step 2): the request is this shard's to run, and its bytes fit the shard's own share of the database's `U`
+    /// (SHARD-v2 R60): `U` divided among the shards that own places in the placement this writer holds, so the shares sum to the
+    /// database's `U`, each shard refuses on its own, and an unplaced database holds all of it.
     fn admit(&self, request: &GuardedWrite) -> Result<Admission> {
         if request.validates_only() {
             return Err(Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED, "A shard writer runs no validation; it answers at a read"));
@@ -736,7 +738,7 @@ impl ShardWriter {
         self.route(request)?;
         let head = self.pipeline.durable().head();
         let max_l0 = request.tables().iter().map(|table| head.catalog().l0_count(table)).max().unwrap_or(0);
-        self.unpublished.admit(request.admission_bytes()?, max_l0)
+        self.unpublished.admit_within(request.admission_bytes()?, max_l0, head.meta.shard_placement().owner_count())
     }
 
     /// Admission of one request ready to decide: [`ShardWriter::admit`] and a granted serving write's grant current.

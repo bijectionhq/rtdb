@@ -437,6 +437,13 @@ impl ShardPlacement {
     /// Every shard other than home that a `Place` named, in shard order.
     pub fn shards(&self) -> impl Iterator<Item = ShardId> + '_ { self.epochs.keys().map(|&shard| ShardId(shard)) }
 
+    /// The shards that own places, home included: the divisor of the database's byte quota (SHARD-v2 R60). One for a database
+    /// no `Place` placed, so an unplaced database holds its whole quota as before.
+    pub fn owner_count(&self) -> u32 {
+        let others = self.shards().filter(|shard| *shard != ShardId::HOME && !self.ranges_of(*shard).is_empty()).count();
+        u32::try_from(others).unwrap_or(u32::MAX).saturating_add(1)
+    }
+
     /// Whether a non-home shard currently owns any place prefix.
     pub fn has_placed_owners(&self) -> bool { !self.ranges.is_empty() }
 
@@ -737,6 +744,18 @@ mod tests {
         assert!(placement.is_absent());
         assert_eq!(placement.owner(Place::Home), Owner { shard: ShardId::HOME, epoch: None });
         assert_eq!(placement.owner(at(7)).shard, ShardId::HOME);
+    }
+
+    #[test]
+    fn the_shards_that_own_places_divide_the_database_quota_and_an_unplaced_database_holds_it_whole() {
+        let mut placement = ShardPlacement::default();
+        assert_eq!(placement.owner_count(), 1, "no Place: home alone, the whole quota as before");
+        placement.place(&[prefixes(0, Some(0x1000))], ShardId(1), 1, 10).unwrap();
+        assert_eq!(placement.owner_count(), 2);
+        placement.place(&[prefixes(0x1000, Some(0x2000))], ShardId(2), 1, 12).unwrap();
+        assert_eq!(placement.owner_count(), 3);
+        placement.place(&[prefixes(0, Some(0x1000))], ShardId::HOME, 0, 14).unwrap();
+        assert_eq!(placement.owner_count(), 2, "a shard that gave every range back owns none and holds no share");
     }
 
     // Fixtures are guesses (unrun): the prefix range [0, 0x1000) goes to shard 1 at version 10 and to shard 2 at 14.
