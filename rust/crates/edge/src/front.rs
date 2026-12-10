@@ -9,7 +9,6 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio_rustls::{LazyConfigAcceptor, server::TlsStream};
 use tokio_rustls::rustls::{ServerConfig, server::Acceptor};
 use tokio_util::sync::CancellationToken;
-use tokio_util::task::TaskTracker;
 
 /// ALPN of pgwire over direct TLS (PostgreSQL 17 `sslnegotiation=direct`).
 pub const PGWIRE_ALPN: &[u8] = b"postgresql";
@@ -62,24 +61,14 @@ pub struct Front {
 
 /// Serves client connections on `listener` until cancelled.
 pub async fn serve(listener: TcpListener, front: Arc<Front>, cancellation: CancellationToken) -> Result<()> {
-    let tasks = TaskTracker::new();
-    loop {
-        let (client, _) = tokio::select! {
-            biased;
-            _ = cancellation.cancelled() => break,
-            accepted = listener.accept() => match accepted { Ok(accepted) => accepted, Err(_) => continue },
-        };
-        let _ = client.set_nodelay(true);
+    rtdb_net::listen::serve_tcp(listener, cancellation, move |client| {
         let front = Arc::clone(&front);
-        let cancellation = cancellation.child_token();
-        tasks.spawn(async move {
-            if let Some(Err(error)) = cancellation.run_until_cancelled(front.connection(client)).await {
+        async move {
+            if let Err(error) = front.connection(client).await {
                 tracing::debug!(target: "rtdb_edge::front", code = %error.code.name, "Client connection ended");
             }
-        });
-    }
-    tasks.close();
-    tasks.wait().await;
+        }
+    }).await;
     Ok(())
 }
 

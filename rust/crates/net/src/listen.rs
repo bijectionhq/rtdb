@@ -359,6 +359,34 @@ impl AcceptLoop {
     }
 }
 
+/// Runs the client front's raw connection tasks until cancelled.
+pub async fn serve_tcp<Serve, ServeFut>(
+    listener: TcpListener,
+    cancellation: CancellationToken,
+    serve: Serve,
+)
+where
+    Serve: Fn(TcpStream) -> ServeFut + Send + Sync,
+    ServeFut: std::future::Future<Output = ()> + Send + 'static,
+{
+    let tasks = tokio_util::task::TaskTracker::new();
+    loop {
+        let (client, _) = tokio::select! {
+            biased;
+            _ = cancellation.cancelled() => break,
+            accepted = listener.accept() => match accepted { Ok(accepted) => accepted, Err(_) => continue },
+        };
+        let _ = client.set_nodelay(true);
+        let cancellation = cancellation.child_token();
+        let connection = serve(client);
+        tasks.spawn(async move {
+            cancellation.run_until_cancelled(connection).await;
+        });
+    }
+    tasks.close();
+    tasks.wait().await;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

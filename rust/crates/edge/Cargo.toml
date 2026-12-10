@@ -12,6 +12,7 @@ rtdb-crypto.workspace = true
 rtdb-value.workspace = true
 rtdb-cell.workspace = true
 rtdb-identity.workspace = true
+rtdb-net.workspace = true
 logkeeper-contract.workspace = true
 async-trait.workspace = true
 parking_lot.workspace = true

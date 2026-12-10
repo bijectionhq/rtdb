@@ -4494,6 +4494,7 @@ dependencies = [
  "rtdb-cell",
  "rtdb-crypto",
  "rtdb-identity",
+ "rtdb-net",
  "rtdb-value",
  "tokio",
  "tokio-rustls",
