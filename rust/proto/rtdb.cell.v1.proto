@@ -355,6 +355,7 @@ message PoolHeadReplayPage {
   // The position after the last delivered change, with any expired keeper range repaired.
   // After a complete page, the watch resumes from it, never from after.
   PoolWatchPosition position = 8;
+  repeated PoolFeedShardHorizon shard_horizons = 9;
 }
 
 // Opaque to clients. The binding covers the original request, point and floor.
@@ -565,6 +566,17 @@ message PoolWatchPage {
   // per page: a database with more is listed in full by FiredDeadlines or
   // PendingRowDues.
   repeated rtdb.data.v1.RowDueEvent row_dues = 8;
+  repeated PoolFeedShardHorizon shard_horizons = 9;
+}
+
+// A keeper feed shard is identified by its feed-key interval and birth view.
+// For a selection, completeness is the minimum over its intersecting shards.
+// If an intersecting shard has no certified timestamp, completeness is unknown.
+message PoolFeedShardHorizon {
+  rtdb.data.v1.FeedKeyInterval interval = 1;
+  uint64 birth_view = 2;
+  // Inclusive Unix microseconds through which the feed position has delivered the shard's advances.
+  optional int64 complete_through_us = 3;
 }
 
 message PoolWatchChange {

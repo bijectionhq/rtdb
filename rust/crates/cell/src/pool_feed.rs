@@ -119,18 +119,16 @@ impl FeedPosition {
 }
 
 /// Pure intersection test restricted to keys within `client_interval`.
-pub fn ranges_overlap_in_interval(
+fn ranges_overlap_in_selection(
     left: &FeedInterval,
     right: &FeedInterval,
-    client_interval: &FeedInterval,
+    selection: &[FeedInterval],
 ) -> bool {
-    let Some(left_clipped) = left.intersect(client_interval) else {
-        return false;
-    };
-    let Some(right_clipped) = right.intersect(client_interval) else {
-        return false;
-    };
-    left_clipped.intersects(&right_clipped)
+    left.intersect(right).is_some_and(|overlap| intersects_selection(&overlap, selection))
+}
+
+fn intersects_selection(interval: &FeedInterval, selection: &[FeedInterval]) -> bool {
+    selection.iter().any(|selected| interval.intersects(selected))
 }
 
 /// Pure step: advances a non-closed range cursor to `next_cursor` after a [`RangePageEnd::More`]
@@ -161,7 +159,7 @@ pub fn apply_more(
 /// `position.cursors` still overlaps that successor within `client_interval`.
 pub fn expand_drained(
     position: &FeedPosition,
-    client_interval: &FeedInterval,
+    selection: &[FeedInterval],
     drained_id: &RangeId,
     ranges: &[RangeRef],
     start_cursors: &[RangeCursor],
@@ -189,7 +187,7 @@ pub fn expand_drained(
     next.cursors.retain(|c| &c.range_id != drained_id);
 
     for cursor in start_cursors {
-        if !cursor.range_id.interval.intersects(client_interval) {
+        if !intersects_selection(&cursor.range_id.interval, selection) {
             continue;
         }
         let already_live = next.cursors.iter().any(|c| c.range_id == cursor.range_id);
@@ -199,14 +197,19 @@ pub fn expand_drained(
         }
     }
 
+    let activated = activate_successors(&mut next, selection);
+    Ok((next, activated))
+}
+
+fn activate_successors(next: &mut FeedPosition, selection: &[FeedInterval]) -> Vec<RangeId> {
     let mut ready = Vec::new();
     let mut still_pending = Vec::new();
     for candidate in next.pending_merges.drain(..) {
         let blocked_by_live = next.cursors.iter().any(|live| {
-            ranges_overlap_in_interval(
+            ranges_overlap_in_selection(
                 &live.range_id.interval,
                 &candidate.range_id.interval,
-                client_interval,
+                selection,
             )
         });
         if blocked_by_live {
@@ -219,13 +222,13 @@ pub fn expand_drained(
     let activated: Vec<RangeId> = ready.iter().map(|c| c.range_id.clone()).collect();
     next.cursors.extend(ready);
     next.cursors.sort_by(|a, b| a.range_id.cmp(&b.range_id));
-    Ok((next, activated))
+    activated
 }
 
 /// Pure step: builds an initial [`FeedPosition`] from [`KeeperAdvanceSource::lookup`] results,
 /// keeping only ranges intersecting `client_interval` and using their exact `start_cursor`s.
 pub fn initial_position_from_lookup(
-    client_interval: &FeedInterval,
+    selection: &[FeedInterval],
     ranges: &[RangeRef],
 ) -> std::result::Result<FeedPosition, String> {
     let mut cursors = Vec::new();
@@ -236,7 +239,7 @@ pub fn initial_position_from_lookup(
                 range_ref.range_id
             ));
         }
-        if range_ref.range_id.interval.intersects(client_interval)
+        if intersects_selection(&range_ref.range_id.interval, selection)
             && !cursors.iter().any(|c: &RangeCursor| c.range_id == range_ref.range_id)
         {
             cursors.push(range_ref.start_cursor.clone());
@@ -373,6 +376,17 @@ pub struct FeedPage {
     pub position: FeedPosition,
     pub continuity: Continuity,
     pub end: FeedPageEnd,
+    pub horizons: FeedHorizons,
+}
+
+/// One entry per live or pending keeper range in the selection.
+/// A missing timestamp means the page has no completeness evidence for that range.
+pub type FeedHorizons = std::collections::BTreeMap<RangeId, Option<i64>>;
+
+fn page_horizons(position: &FeedPosition, sampled: &FeedHorizons) -> FeedHorizons {
+    position.cursors.iter().chain(&position.pending_merges).map(|cursor| {
+        (cursor.range_id.clone(), sampled.get(&cursor.range_id).copied().flatten())
+    }).collect()
 }
 
 /// One raw advance entry returned by [`KeeperAdvanceSource::read`] or [`KeeperAdvanceSource::replay`].
@@ -410,6 +424,9 @@ pub enum RangePageEnd {
 pub struct RangePage {
     pub entries: Vec<KeeperAdvance>,
     pub end: RangePageEnd,
+    /// The keeper's inclusive acceptance-time watermark, in Unix microseconds.
+    /// It describes available advances, including any past this page's cursor.
+    pub complete_through_us: Option<i64>,
 }
 
 /// Exact gap reported when keeper-floor replay refuses a span (removed prefix or source backfill gap).
@@ -462,8 +479,8 @@ pub enum AdvanceWait {
 /// [`PoolFeed`] and [`FeedSubscription`] use ONLY these four operations.
 #[async_trait]
 pub trait KeeperAdvanceSource: Send + Sync {
-    /// Returns the intersecting ranges for `interval`, plus any predecessors still held.
-    async fn lookup(&self, interval: &FeedInterval) -> std::result::Result<Vec<RangeRef>, Refusal>;
+    /// Returns the ranges intersecting the union, with a single directory view.
+    async fn lookup(&self, selection: &[FeedInterval]) -> std::result::Result<Vec<RangeRef>, Refusal>;
 
     /// Reads up to `limit` advances from `cursor` in its range.
     async fn read(
@@ -492,12 +509,12 @@ pub trait KeeperAdvanceSource: Send + Sync {
 }
 
 fn decode_advances(
-    interval: &FeedInterval,
+    selection: &[FeedInterval],
     entries: Vec<KeeperAdvance>,
     out: &mut Vec<FeedChange>,
 ) -> std::result::Result<(), FeedPollError> {
     for adv in entries {
-        if !interval.contains(&adv.feed_key) {
+        if !selection.iter().any(|interval| interval.contains(&adv.feed_key)) {
             continue;
         }
         let annex = HeadAnnex::decode(&adv.annex_bytes).ok_or_else(|| {
@@ -558,21 +575,10 @@ impl PoolFeed {
     /// Looks up the initial [`FeedPosition`] covering `interval` from the keeper advance source.
     pub async fn lookup(
         &self,
-        interval: &FeedInterval,
+        selection: &[FeedInterval],
     ) -> std::result::Result<FeedPosition, FeedPollError> {
-        self.lookup_initial(interval).await
-    }
-
-    async fn lookup_initial(
-        &self,
-        interval: &FeedInterval,
-    ) -> std::result::Result<FeedPosition, FeedPollError> {
-        let ranges = self
-            .source
-            .lookup(interval)
-            .await
-            .map_err(FeedPollError::Unavailable)?;
-        initial_position_from_lookup(interval, &ranges)
+        let ranges = self.source.lookup(selection).await.map_err(FeedPollError::Unavailable)?;
+        initial_position_from_lookup(selection, &ranges)
             .map_err(|detail| FeedPollError::MalformedFrame { detail })
     }
 
@@ -581,17 +587,24 @@ impl PoolFeed {
     /// read reports `CursorExpired`.
     pub async fn read_page(
         &self,
-        interval: &FeedInterval,
+        selection: &[FeedInterval],
         position: Option<&FeedPosition>,
         limit: usize,
     ) -> std::result::Result<FeedPage, FeedPollError> {
         let mut pos = match position {
-            Some(existing) if !existing.is_empty() => existing.clone(),
-            _ => self.lookup_initial(interval).await?,
+            Some(existing) if !existing.is_empty() => {
+                let mut position = existing.clone();
+                position.cursors.retain(|cursor| intersects_selection(&cursor.range_id.interval, selection));
+                position.pending_merges.retain(|cursor| intersects_selection(&cursor.range_id.interval, selection));
+                activate_successors(&mut position, selection);
+                position
+            }
+            _ => self.lookup(selection).await?,
         };
         let mut changes = Vec::new();
         let mut remaining = limit.max(1);
         let mut idle: BTreeSet<RangeId> = BTreeSet::new();
+        let mut sampled = FeedHorizons::new();
 
         while remaining > 0 {
             let Some(cursor) = pos
@@ -616,6 +629,7 @@ impl PoolFeed {
                                 // do not advance `cursor`, so the next read surfaces `Reset`.
                                 return Ok(FeedPage {
                                     changes,
+                                    horizons: page_horizons(&pos, &sampled),
                                     position: pos,
                                     continuity: Continuity::Continuous,
                                     end: FeedPageEnd::More,
@@ -623,6 +637,7 @@ impl PoolFeed {
                             }
                             return Ok(FeedPage {
                                 changes: Vec::new(),
+                                horizons: FeedHorizons::new(),
                                 position: pos,
                                 continuity: Continuity::Reset {
                                     reason: ResetReason::Gap {
@@ -656,7 +671,7 @@ impl PoolFeed {
             };
 
             let consumed = page.entries.len();
-            decode_advances(interval, page.entries, &mut changes)?;
+            decode_advances(selection, page.entries, &mut changes)?;
             remaining = remaining.saturating_sub(consumed);
 
             match page.end {
@@ -669,13 +684,14 @@ impl PoolFeed {
                     }
                     if stalled {
                         idle.insert(cursor.range_id.clone());
+                        sampled.insert(cursor.range_id.clone(), page.complete_through_us);
                     }
                     pos = apply_more(&pos, &cursor.range_id, next_cursor)
                         .map_err(|detail| FeedPollError::MalformedFrame { detail })?;
                 }
                 RangePageEnd::Successors { ranges, start_cursors } => {
                     let (next_pos, _activated) =
-                        expand_drained(&pos, interval, &cursor.range_id, &ranges, &start_cursors)
+                        expand_drained(&pos, selection, &cursor.range_id, &ranges, &start_cursors)
                             .map_err(|detail| FeedPollError::MalformedFrame { detail })?;
                     pos = next_pos;
                 }
@@ -684,6 +700,7 @@ impl PoolFeed {
 
         Ok(FeedPage {
             changes,
+            horizons: page_horizons(&pos, &sampled),
             position: pos,
             continuity: Continuity::Continuous,
             end: if remaining == 0 { FeedPageEnd::More } else { FeedPageEnd::CaughtUp },
@@ -746,7 +763,7 @@ impl Default for SubscriptionConfig {
 /// deadline, and cancellation, with inline lossless repair (Pass C §2, §3.3, §3.5).
 pub struct FeedSubscription {
     feed: Arc<PoolFeed>,
-    interval: FeedInterval,
+    selection: Vec<FeedInterval>,
     position: Option<FeedPosition>,
     config: SubscriptionConfig,
 }
@@ -754,21 +771,21 @@ pub struct FeedSubscription {
 impl FeedSubscription {
     pub fn new(
         feed: Arc<PoolFeed>,
-        interval: FeedInterval,
+        selection: Vec<FeedInterval>,
         initial_position: Option<FeedPosition>,
         config: SubscriptionConfig,
     ) -> Self {
-        Self { feed, interval, position: initial_position, config }
+        Self { feed, selection, position: initial_position, config }
     }
 
     pub fn position(&self) -> Option<&FeedPosition> { self.position.as_ref() }
 
     /// Runs the subscription until bounded unavailability, malformed frame, or cancellation,
-    /// delivering each non-empty or [`Continuity::Reset`] [`FeedPage`] to `deliver`.
+    /// delivering each page with changes, new completeness evidence, or a continuity reset.
     ///
     /// Inline lossless repair runs inside [`PoolFeed::read_page`]. When a continuous page carries
-    /// changes (backlog still draining), the next page is polled immediately; once caught up (an
-    /// empty continuous page) or after a `Reset`, the loop awaits cancellation or the keeper's
+    /// backlog, the next page is read immediately; once caught up or after a `Reset`,
+    /// the loop awaits cancellation or the keeper's
     /// bounded [`PoolFeed::await_advance`] on the page's position, then reads again. A failed wait
     /// counts toward the same bounded backoff as a failed read.
     pub async fn run<F, Fut>(
@@ -781,20 +798,26 @@ impl FeedSubscription {
         Fut: std::future::Future<Output = bool>,
     {
         let mut consecutive_failures: u32 = 0;
+        let mut delivered_horizons = FeedHorizons::new();
         loop {
             if cancellation.is_cancelled() {
                 return FeedEnd::Cancelled;
             }
-            let step = match self.feed.read_page(&self.interval, self.position.as_ref(), self.config.page_limit).await {
+            let step = match self.feed.read_page(&self.selection, self.position.as_ref(), self.config.page_limit).await {
                 Ok(page) => {
                     let is_reset = matches!(page.continuity, Continuity::Reset { .. });
-                    let empty_continuous = page.changes.is_empty() && !is_reset;
+                    let wait = (page.changes.is_empty() && page.end == FeedPageEnd::CaughtUp) || is_reset;
+                    let horizon_advanced = page.horizons != delivered_horizons
+                        && page.horizons.values().any(Option::is_some);
                     let position = page.position.clone();
                     self.position = Some(position.clone());
-                    if !empty_continuous && !deliver(page).await {
-                        return FeedEnd::Cancelled;
+                    if !page.changes.is_empty() || is_reset || horizon_advanced {
+                        delivered_horizons.clone_from(&page.horizons);
+                        if !deliver(page).await {
+                            return FeedEnd::Cancelled;
+                        }
                     }
-                    if empty_continuous || is_reset {
+                    if wait {
                         tokio::select! {
                             _ = cancellation.cancelled() => return FeedEnd::Cancelled,
                             waited = self.feed.await_advance(&position, self.config.advance_wait) => waited.map(|_| ()),
@@ -1136,6 +1159,7 @@ mod tests {
         successors: Option<Vec<RangeRef>>,
         /// Optional scripted limit on how many entries are currently visible (to stagger drains).
         visible_len: Option<usize>,
+        complete_through_us: Option<i64>,
     }
 
     impl MockRange {
@@ -1147,6 +1171,7 @@ mod tests {
                 entries,
                 successors: None,
                 visible_len: None,
+                complete_through_us: None,
             }
         }
 
@@ -1162,6 +1187,7 @@ mod tests {
                     let start_cursors = successors.iter().map(|r| r.start_cursor.clone()).collect();
                     return RangePage {
                         entries: slice,
+                        complete_through_us: self.complete_through_us,
                         end: RangePageEnd::Successors {
                             ranges: successors.clone(),
                             start_cursors,
@@ -1171,6 +1197,7 @@ mod tests {
             }
             RangePage {
                 entries: slice,
+                complete_through_us: self.complete_through_us,
                 end: RangePageEnd::More { next_cursor: cursor(range_id, next_seq) },
             }
         }
@@ -1213,12 +1240,12 @@ mod tests {
 
     #[async_trait]
     impl KeeperAdvanceSource for MockSource {
-        async fn lookup(&self, interval: &FeedInterval) -> std::result::Result<Vec<RangeRef>, Refusal> {
+        async fn lookup(&self, selection: &[FeedInterval]) -> std::result::Result<Vec<RangeRef>, Refusal> {
             Ok(self
                 .initial
                 .lock()
                 .iter()
-                .filter(|r| r.range_id.interval.intersects(interval))
+                .filter(|r| intersects_selection(&r.range_id.interval, selection))
                 .cloned()
                 .collect())
         }
@@ -1303,7 +1330,7 @@ mod tests {
         let feed = Arc::new(PoolFeed::new(src.clone()));
         let sub = FeedSubscription::new(
             feed,
-            client_interval,
+            vec![client_interval],
             Some(FeedPosition::new(vec![cursor(&p, 1)])),
             SubscriptionConfig { advance_wait: Duration::from_secs(3600), ..SubscriptionConfig::default() },
         );
@@ -1341,7 +1368,7 @@ mod tests {
         let feed = Arc::new(PoolFeed::new(src.clone()));
         let sub = FeedSubscription::new(
             feed,
-            client_interval,
+            vec![client_interval],
             Some(FeedPosition::new(vec![cursor(&p, 1)])),
             SubscriptionConfig { advance_wait: Duration::from_secs(3600), ..SubscriptionConfig::default() },
         );
@@ -1365,7 +1392,7 @@ mod tests {
         let feed = Arc::new(PoolFeed::new(src.clone()));
         let sub = FeedSubscription::new(
             feed,
-            client_interval,
+            vec![client_interval],
             Some(FeedPosition::new(vec![cursor(&p, 1)])),
             SubscriptionConfig { advance_wait: Duration::from_secs(1), ..SubscriptionConfig::default() },
         );
@@ -1405,7 +1432,7 @@ mod tests {
         let m_ref = range_ref(&merged, 1);
         let (next, activated) = expand_drained(
             &FeedPosition::new(vec![cursor(&p1, 5)]),
-            &narrow,
+            &[narrow],
             &p1,
             &[m_ref.clone()],
             &[m_ref.start_cursor.clone()],
@@ -1478,7 +1505,7 @@ mod tests {
 
         // Page limit 6 drains parent mid-page (2 entries) and continues into left (2) and mid (1),
         // skipping `outside` because it does not intersect `client_interval`.
-        let page = feed.read_page(&client_interval, None, 6).await.unwrap();
+        let page = feed.read_page(std::slice::from_ref(&client_interval), None, 6).await.unwrap();
         assert_eq!(page.continuity, Continuity::Continuous);
         let seqs: Vec<u64> = page.changes.iter().map(|c| c.source_seq).collect();
         assert_eq!(seqs, vec![1, 2, 3, 4, 5]);
@@ -1524,7 +1551,7 @@ mod tests {
 
         // First read: P1 drains completely, P2 delivers 1 entry and stays open (`More`).
         // `merged` MUST stay in `pending_merges` and MUST NOT be read yet.
-        let page1 = feed.read_page(&client_interval, None, 10).await.unwrap();
+        let page1 = feed.read_page(std::slice::from_ref(&client_interval), None, 10).await.unwrap();
         assert_eq!(page1.continuity, Continuity::Continuous);
         assert_eq!(page1.changes.len(), 2);
         assert_eq!(page1.position.cursors, vec![cursor(&p2, 2)]);
@@ -1533,7 +1560,7 @@ mod tests {
 
         // Now release P2's final entry so P2 drains into `merged`.
         src.ranges.lock().get_mut(&p2).unwrap().visible_len = None;
-        let page2 = feed.read_page(&client_interval, Some(&page1.position), 10).await.unwrap();
+        let page2 = feed.read_page(std::slice::from_ref(&client_interval), Some(&page1.position), 10).await.unwrap();
         assert_eq!(page2.continuity, Continuity::Continuous);
         let versions: Vec<u64> = page2.changes.iter().map(|c| c.head_version).collect();
         assert_eq!(versions, vec![3, 4, 5]);
@@ -1582,7 +1609,7 @@ mod tests {
         let initial = FeedPosition::new(vec![cursor(&pred, 2)]);
         let sub = FeedSubscription::new(
             feed,
-            client_interval,
+            vec![client_interval],
             Some(initial),
             SubscriptionConfig { page_limit: 2, ..SubscriptionConfig::default() },
         );
@@ -1632,7 +1659,7 @@ mod tests {
         let stuck_cursor = cursor(&pred, 3);
         let sub = FeedSubscription::new(
             feed,
-            client_interval,
+            vec![client_interval],
             Some(FeedPosition::new(vec![stuck_cursor.clone()])),
             SubscriptionConfig::default(),
         );
@@ -1727,7 +1754,7 @@ mod tests {
         let feed = Arc::new(PoolFeed::new(src));
         let sub = FeedSubscription::new(
             feed,
-            client_interval,
+            vec![client_interval],
             None,
             SubscriptionConfig { page_limit: 2, ..SubscriptionConfig::default() },
         );
@@ -1772,7 +1799,7 @@ mod tests {
         let feed = Arc::new(PoolFeed::new(src));
         let sub = FeedSubscription::new(
             feed,
-            client_interval.clone(),
+            vec![client_interval.clone()],
             Some(pos.clone()),
             SubscriptionConfig {
                 max_consecutive_failures: 2,
@@ -1795,7 +1822,7 @@ mod tests {
             .lock()
             .push_back(ReadRangeError::MalformedFrame { detail: "corrupt".into() });
         let feed = Arc::new(PoolFeed::new(src));
-        let sub = FeedSubscription::new(feed, client_interval, Some(pos), SubscriptionConfig::default());
+        let sub = FeedSubscription::new(feed, vec![client_interval], Some(pos), SubscriptionConfig::default());
         assert_eq!(
             sub.run(CancellationToken::new(), |_| async { true }).await,
             FeedEnd::MalformedFrame { detail: "corrupt".into() }
@@ -1823,7 +1850,7 @@ mod tests {
 
         // First page delivers the continuous change consumed from `left` before hitting `right`'s
         // replay refusal, without advancing `right`'s cursor.
-        let first = feed.read_page(&client_interval, Some(&start_pos), 10).await.unwrap();
+        let first = feed.read_page(std::slice::from_ref(&client_interval), Some(&start_pos), 10).await.unwrap();
         assert_eq!(first.continuity, Continuity::Continuous);
         assert_eq!(first.end, FeedPageEnd::More);
         assert_eq!(first.changes.len(), 1);
@@ -1831,7 +1858,7 @@ mod tests {
         assert_eq!(first.position.cursors, vec![cursor(&left, 2), cursor(&right, 2)]);
 
         // Second page has no continuous changes left on `left` and immediately surfaces `Reset`.
-        let second = feed.read_page(&client_interval, Some(&first.position), 10).await.unwrap();
+        let second = feed.read_page(std::slice::from_ref(&client_interval), Some(&first.position), 10).await.unwrap();
         assert!(second.changes.is_empty());
         assert_eq!(
             second.continuity,
@@ -1851,21 +1878,63 @@ mod tests {
     async fn a_read_cut_by_its_limit_reports_more_and_the_read_that_drains_reports_caught_up() {
         let client_interval = interval(b"\x00", None);
         let only = range_id(b"\x00", None, 1);
-        let range = MockRange::new(
+        let mut range = MockRange::new(
             1,
             vec![advance(b"\x10", 1, 1, 1), advance(b"\x20", 2, 1, 2), advance(b"\x30", 3, 1, 3)],
         );
+        range.complete_through_us = Some(40);
         let src = Arc::new(MockSource::new(vec![range_ref(&only, 1)], BTreeMap::from([(only.clone(), range)])));
         let feed = PoolFeed::new(src);
 
-        let cut = feed.read_page(&client_interval, None, 2).await.unwrap();
+        let cut = feed.read_page(std::slice::from_ref(&client_interval), None, 2).await.unwrap();
         assert_eq!(cut.end, FeedPageEnd::More);
         assert_eq!(cut.changes.iter().map(|c| c.source_seq).collect::<Vec<_>>(), vec![1, 2]);
         assert_eq!(cut.position.cursors, vec![cursor(&only, 3)]);
+        assert_eq!(cut.horizons, FeedHorizons::from([(only.clone(), None)]));
 
-        let rest = feed.read_page(&client_interval, Some(&cut.position), 10).await.unwrap();
+        let rest = feed.read_page(std::slice::from_ref(&client_interval), Some(&cut.position), 10).await.unwrap();
         assert_eq!(rest.end, FeedPageEnd::CaughtUp);
         assert_eq!(rest.changes.iter().map(|c| c.source_seq).collect::<Vec<_>>(), vec![3]);
         assert_eq!(rest.position.cursors, vec![cursor(&only, 4)]);
+        assert_eq!(rest.horizons, FeedHorizons::from([(only, Some(40))]));
+    }
+
+    #[tokio::test]
+    async fn a_disjoint_selection_has_independent_shard_horizons() {
+        let left = range_id(b"a", Some(b"b"), 3);
+        let gap = range_id(b"b", Some(b"c"), 3);
+        let right = range_id(b"c", Some(b"d"), 4);
+        let mut fast = MockRange::new(1, Vec::new());
+        fast.complete_through_us = Some(120);
+        let slow = MockRange::new(1, Vec::new());
+        let source = Arc::new(MockSource::new(
+            vec![range_ref(&left, 1), range_ref(&gap, 1), range_ref(&right, 1)],
+            BTreeMap::from([(left.clone(), fast), (right.clone(), slow)]),
+        ));
+        let feed = PoolFeed::new(source.clone());
+        let wider = FeedPosition::new(vec![cursor(&left, 1), cursor(&gap, 1), cursor(&right, 1)]);
+        let page = feed.read_page(&[left.interval.clone(), right.interval.clone()], Some(&wider), 3).await.unwrap();
+        assert_eq!(page.horizons, FeedHorizons::from([(left.clone(), Some(120)), (right.clone(), None)]));
+        assert_eq!(*source.read_log.lock(), vec![(left, 1), (right, 1)]);
+    }
+
+    #[tokio::test]
+    async fn a_subscription_delivers_a_watermark_without_any_change() {
+        let shard = range_id(b"a", Some(b"b"), 1);
+        let mut range = MockRange::new(1, Vec::new());
+        range.complete_through_us = Some(40);
+        let source = Arc::new(MockSource::new(vec![range_ref(&shard, 1)], BTreeMap::from([(shard.clone(), range)])));
+        let sub = FeedSubscription::new(
+            Arc::new(PoolFeed::new(source)),
+            vec![shard.interval.clone()],
+            None,
+            SubscriptionConfig::default(),
+        );
+        let end = tokio::time::timeout(Duration::from_secs(5), sub.run(CancellationToken::new(), |page| {
+            assert!(page.changes.is_empty());
+            assert_eq!(page.horizons, FeedHorizons::from([(shard.clone(), Some(40))]));
+            async { false }
+        })).await.unwrap();
+        assert_eq!(end, FeedEnd::Cancelled);
     }
 }

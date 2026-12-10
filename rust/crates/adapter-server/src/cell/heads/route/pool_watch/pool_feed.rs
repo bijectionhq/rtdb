@@ -29,14 +29,7 @@ impl PoolWatch {
             .feed_verifier(&self.pool)
             .map_err(|error| refusal(&error))?
             .ok_or(Reason::Unavailable(Empty {}))?;
-        let initial_position = match selection.position.as_ref().filter(|p| !p.feed_position.is_empty()) {
-            Some(pos) => Some(
-                FeedPosition::decode(&pos.feed_position)
-                    .map_err(|_| Reason::InvalidRequest(Empty {}))?,
-            ),
-            None => None,
-        };
-        let combined = combined_interval(&ranges).ok_or(Reason::InvalidRequest(Empty {}))?;
+        let initial_position = request_position(node.access.cell(), &self.pool, &selection, &ranges)?;
         let mut cursors = database_cursors(std::mem::take(&mut selection.databases));
         let intervals_wire = selection.intervals.clone();
         let pool = self.pool.clone();
@@ -56,7 +49,7 @@ impl PoolWatch {
             position_memory: None,
             delivered: initial_position.clone(),
         }));
-        let subscription = FeedSubscription::new(feed, combined, initial_position, SubscriptionConfig::default());
+        let subscription = FeedSubscription::new(feed, ranges.clone(), initial_position, SubscriptionConfig::default());
         tokio::spawn(async move {
             let end = subscription
                 .run(cancellation, |feed_page| {
@@ -79,6 +72,10 @@ impl PoolWatch {
                         };
                         if matches!(feed_page.continuity, Continuity::Reset { .. }) {
                             let _ = tx.send(Err(expired())).await;
+                            return false;
+                        }
+                        if let Err(error) = capability.check(watch.wall.now()) {
+                            let _ = tx.send(Err(refusal(&error))).await;
                             return false;
                         }
                         let Ok(_read) = memory.try_reserve(2 * CHANGE_BYTES).ok_or_else(watch_bytes_refusal) else {
@@ -104,6 +101,7 @@ impl PoolWatch {
                                         let sent = deliver(Delivery {
                                             watch, node: &node, principal: &principal, pool: &pool, intervals: &intervals_wire,
                                             memory: &memory, position_memory: &mut *position_memory, cursors: &mut *cursors, tx: &tx,
+                                            shard_horizons: Vec::new(),
                                         }, full, delivered.as_ref()).await;
                                         if !sent {
                                             return false;
@@ -119,6 +117,7 @@ impl PoolWatch {
                         let sent = deliver(Delivery {
                             watch, node: &node, principal: &principal, pool: &pool, intervals: &intervals_wire,
                             memory: &memory, position_memory, cursors, tx: &tx,
+                            shard_horizons: wire_horizons(&feed_page.horizons),
                         }, changes, Some(&feed_page.position)).await;
                         if sent {
                             *delivered = Some(feed_page.position.clone());
@@ -156,12 +155,13 @@ struct Delivery<'a> {
     position_memory: &'a mut Option<Arc<MemoryReservation>>,
     cursors: &'a mut DatabaseCursors,
     tx: &'a mpsc::Sender<Reply<proto::PoolWatchPage>>,
+    shard_horizons: Vec<proto::PoolFeedShardHorizon>,
 }
 
 /// Sends `changes` as one wire page at `position`, holding each delivered database cursor for
 /// the next page. Returns whether the subscription goes on.
 async fn deliver(to: Delivery<'_>, changes: PageChanges, position: Option<&FeedPosition>) -> bool {
-    let Delivery { watch, node, principal, pool, intervals, memory, position_memory, cursors, tx } = to;
+    let Delivery { watch, node, principal, pool, intervals, memory, position_memory, cursors, tx, shard_horizons } = to;
     let encoded = match position.map_or(Ok(Vec::new()), FeedPosition::encode) {
         Ok(bytes) => bytes,
         Err(err) => {
@@ -176,7 +176,7 @@ async fn deliver(to: Delivery<'_>, changes: PageChanges, position: Option<&FeedP
         root_set_version: watch.roots.versions().cell,
         feed_position: encoded.into(),
     };
-    let pos_bytes = position.encoded_len();
+    let pos_bytes = position.encoded_len() + shard_horizons.iter().map(Message::encoded_len).sum::<usize>();
     let Ok(pos_mem) = memory.try_reserve(4 * pos_bytes).ok_or_else(watch_bytes_refusal) else {
         let _ = tx.send(Err(watch_bytes_refusal())).await;
         return false;
@@ -206,6 +206,7 @@ async fn deliver(to: Delivery<'_>, changes: PageChanges, position: Option<&FeedP
         position: Some(position),
         pool_lifecycle: Vec::new(),
         row_dues,
+        shard_horizons,
     };
     tx.send(Ok(page)).await.is_ok()
 }

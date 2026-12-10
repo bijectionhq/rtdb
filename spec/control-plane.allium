@@ -373,6 +373,26 @@ entity PoolHeadReplayPage {
     }
 }
 
+entity PoolFeedShardHorizon {
+    -- One entry per live or pending keeper range in the selection, identified by its interval and birth view.
+    intersects_selection: Boolean
+    drained_at_delivered_position: Boolean
+    complete_through_us: Integer?
+
+    invariant OnlySelectedRangesReportHorizons {
+        intersects_selection
+    }
+
+    invariant HorizonNeverPassesAnUndeliveredChange {
+        complete_through_us != null implies drained_at_delivered_position
+    }
+}
+
+-- A selection is complete through the least certified timestamp of its intersecting keeper ranges.
+-- An uncovered interval or an intersecting range without a timestamp leaves completeness unknown.
+-- A stalled or unavailable range outside the selection cannot reduce its completeness.
+-- An idle keeper can advance a subscription's completeness without a head change.
+
 ---- Cell plane (rtdb.cell.v1)
 
 -- Only the membership gossip ALPN on the peer listener is available without a client certificate.

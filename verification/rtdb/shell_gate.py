@@ -1052,6 +1052,31 @@ class ShellTests(unittest.TestCase):
             ("let want = crate::fired_dues::LIST_PAGE;",),
         )
 
+    def test_pool_feed_horizons_are_scoped_to_delivered_shards(self):
+        for law, original, mutant in (
+            (
+                "only a drained keeper range supplies a page horizon",
+                "let stalled = consumed == 0 && next_cursor == cursor;",
+                "let stalled = true;",
+            ),
+            (
+                "the horizon vector includes live and waiting successor ranges without inventing timestamps",
+                ".chain(&position.pending_merges).map(|cursor|",
+                ".map(|cursor|",
+            ),
+            (
+                "a full subscription page carries no horizon from its undelivered tail",
+                "shard_horizons: Vec::new(),",
+                "shard_horizons: wire_horizons(&feed_page.horizons),",
+            ),
+            (
+                "repair keeps its original span pinned until its final page",
+                "at: next,",
+                "at: encode_cursor_token(&through_cursor, &through_vec),",
+            ),
+        ):
+            self.check_rejected_replacements("pool-feed", law, original, (mutant,))
+
     def test_pool_feed_moves_cursors_per_range_and_drains_and_expands_closed_ranges(self):
         more = "a More page advances only its own range's cursor"
         self.check_rejected_replacements("pool-feed", more, "if &next_cursor.range_id != range_id {", ("if false {",))
@@ -1062,14 +1087,14 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(
             "pool-feed", drained, "if !position.cursors.iter().any(|c| &c.range_id == drained_id) {", ("if false {",))
         self.check_rejected_replacements(
-            "pool-feed", drained, "decode_advances(interval, page.entries, &mut changes)?;",
-            ("if matches!(page.end, RangePageEnd::More { .. }) { decode_advances(interval, page.entries, &mut changes)?; }",),
+            "pool-feed", drained, "decode_advances(selection, page.entries, &mut changes)?;",
+            ("if matches!(page.end, RangePageEnd::More { .. }) { decode_advances(selection, page.entries, &mut changes)?; }",),
         )
         successors = "every successor in the interval is held live or pending at its exact start cursor"
         self.check_rejected_replacements(
             "pool-feed", successors, "next.pending_merges.push(cursor.clone());", ("let _ = cursor;",))
         self.check_rejected_replacements(
-            "pool-feed", successors, "if !cursor.range_id.interval.intersects(client_interval) {", ("if true {",))
+            "pool-feed", successors, "if !intersects_selection(&cursor.range_id.interval, selection) {", ("if true {",))
         merge = "a merged successor is activated only once no live cursor overlaps it"
         self.check_rejected_replacements("pool-feed", merge, "if blocked_by_live {", ("if false {",))
         busy = "an unavailable or malformed keeper answer fails the page"
@@ -1096,7 +1121,7 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(
             "pool-feed",
             "a gap is delivered as Continuity::Reset { Gap } and never advanced past silently",
-            "if !changes.is_empty() {\n                                // Deliver continuous changes consumed prior to the gap first;\n                                // do not advance `cursor`, so the next read surfaces `Reset`.\n                                return Ok(FeedPage {\n                                    changes,\n                                    position: pos,\n                                    continuity: Continuity::Continuous,\n                                    end: FeedPageEnd::More,\n                                });\n                            }",
+            "if !changes.is_empty() {\n                                // Deliver continuous changes consumed prior to the gap first;\n                                // do not advance `cursor`, so the next read surfaces `Reset`.\n                                return Ok(FeedPage {\n                                    changes,\n                                    horizons: page_horizons(&pos, &sampled),\n                                    position: pos,\n                                    continuity: Continuity::Continuous,\n                                    end: FeedPageEnd::More,\n                                });\n                            }",
             ("",),
         )
         self.check_rejected_replacements(
@@ -1196,8 +1221,8 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(
             "pool-feed",
             "every selected head or lifecycle transition reaches the replay page",
-            "decode_advances(interval, page.entries, &mut changes)?;",
-            ("let _ = (interval, page.entries);",),
+            "decode_advances(selection, page.entries, &mut changes)?;",
+            ("let _ = (selection, page.entries);",),
         )
         self.check_rejected_replacements(
             "pool-feed",

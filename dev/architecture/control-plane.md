@@ -233,6 +233,13 @@ The due runner populates the family projection from existing exact-table fired i
 New fires, settles and restores maintain the family projection alongside the exact-table index.
 The pool watch reads the fired index by database for each change that advanced a fired root.
 `PoolFeed` maintains an opaque `FeedPosition` over LKVIEW-v1 range cursors: ranges close only on terminal `Successors`, merge successors wait until every intersecting predecessor is drained, and `keeper_floor` repair replays losslessly or surfaces explicit `Reset { reason: Gap }`.
+R48 gives pool watch and head replay pages a horizon vector keyed by keeper range interval and birth view.
+The feed samples only ranges intersecting the union of the requested intervals and uses a keeper's inclusive acceptance-time watermark once the delivered cursor has drained that range.
+A selection is complete through the minimum of the certified timestamps across its intersecting ranges.
+An uncovered part of the selection or a relevant range with no timestamp leaves completeness unknown.
+A pending successor has no timestamp until the reader drains its intersecting predecessors and reads the successor.
+A page split at the protocol byte limit carries the old position until all changes for the new position are delivered.
+An idle subscription can publish a new watermark without any head change.
 Under SHARD-v1, `rtdb-cell` manages intra-database shard placement registers, sharded due/timer queues, and pool moves within one storage domain.
 
 ## Due queue

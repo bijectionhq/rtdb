@@ -18,7 +18,7 @@ use rtdb_fold_persisted::placed_roots::cold_root_time;
 use rtdb_fold_persisted::placed_roots::{ParentLogs, ParentRoots};
 use logkeeper::LogConfig;
 use logkeeper_contract::{
-    AdvanceStream, AdvanceVector, CellId, DbRef, FeedKey, FeedKeyRange, HeadReads,
+    AdvanceReplayPoint, AdvanceStream, AdvanceVector, CellId, DbRef, FeedKey, FeedKeyRange, HeadReads,
     IdentityVerifier, KeeperId, OwnerCursor, PoolFeed, PoolId, Refusal, RootFetch, Scope,
     SegmentKeys,
 };
@@ -238,6 +238,14 @@ struct KeeperCursorToken {
     generation: u128,
     seq: u64,
     delivered: Vec<(u128, u128, u64)>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    replay: Option<KeeperReplayContinuation>,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct KeeperReplayContinuation {
+    through: Vec<u8>,
+    point: (u128, u128, u64),
 }
 
 fn keeper_range(interval: &rtdb_log::feed_key::FeedInterval) -> std::result::Result<FeedKeyRange, Refusal> {
@@ -254,6 +262,14 @@ fn stream_interval(stream: &AdvanceStream) -> rtdb_log::feed_key::FeedInterval {
 }
 
 fn encode_cursor_token(cursor: &OwnerCursor, delivered: &AdvanceVector) -> Vec<u8> {
+    encode_keeper_cursor(cursor, delivered, None)
+}
+
+fn encode_keeper_cursor(
+    cursor: &OwnerCursor,
+    delivered: &AdvanceVector,
+    replay: Option<KeeperReplayContinuation>,
+) -> Vec<u8> {
     let token = KeeperCursorToken {
         owner: cursor.owner.0,
         generation: cursor.generation,
@@ -262,6 +278,7 @@ fn encode_cursor_token(cursor: &OwnerCursor, delivered: &AdvanceVector) -> Vec<u
             .iter()
             .map(|(src, &seq)| (src.keeper.0, src.generation(), seq))
             .collect(),
+        replay,
     };
     serde_json::to_vec(&token).expect("KeeperCursorToken serializes")
 }
@@ -270,7 +287,7 @@ fn decode_cursor_token(
     scope: &Scope,
     range_id: &RangeId,
     bytes: &[u8],
-) -> std::result::Result<(OwnerCursor, AdvanceVector), ReadRangeError> {
+) -> std::result::Result<(OwnerCursor, AdvanceVector, Option<KeeperReplayContinuation>), ReadRangeError> {
     let token: KeeperCursorToken = serde_json::from_slice(bytes).map_err(|e| ReadRangeError::MalformedFrame {
         detail: format!("Malformed keeper cursor token: {e}"),
     })?;
@@ -288,18 +305,30 @@ fn decode_cursor_token(
         let point = logkeeper_contract::AdvanceReplayPoint::new(KeeperId(keeper), generation, seq);
         delivered.insert(point.source, point.sequence);
     }
-    Ok((cursor, delivered))
+    Ok((cursor, delivered, token.replay))
 }
 
 #[async_trait::async_trait]
 impl KeeperAdvanceSource for LogkeeperLogs {
-    async fn lookup(&self, interval: &rtdb_log::feed_key::FeedInterval) -> std::result::Result<Vec<RangeRef>, Refusal> {
+    async fn lookup(&self, selection: &[rtdb_log::feed_key::FeedInterval]) -> std::result::Result<Vec<RangeRef>, Refusal> {
+        let Some(first) = selection.first() else {
+            return Ok(Vec::new());
+        };
+        let mut bounds = first.clone();
+        for interval in &selection[1..] {
+            bounds.start = bounds.start.min(interval.start.clone());
+            bounds.end = match (bounds.end, &interval.end) {
+                (Some(left), Some(right)) => Some(left.max(right.clone())),
+                _ => None,
+            };
+        }
         let log = self.tier.log(&self.own).map_err(|_| Refusal::Unreachable)?;
-        let range = keeper_range(interval)?;
+        let range = keeper_range(&bounds)?;
         let routing = log.advance_routes(&range, &[]).await?;
         let mut refs = Vec::new();
         for route in routing.routes {
-            if !route.active {
+            let interval = stream_interval(&route.stream);
+            if !route.active || !selection.iter().any(|selected| interval.intersects(selected)) {
                 continue;
             }
             let cursor = log.advance_position(&route.stream, routing.view, &route.owners).await?;
@@ -309,7 +338,7 @@ impl KeeperAdvanceSource for LogkeeperLogs {
                 AdvanceVector::new()
             };
             let range_id = RangeId {
-                interval: stream_interval(&route.stream),
+                interval,
                 birth_view: route.stream.birth,
             };
             let start_cursor = RangeCursor {
@@ -323,7 +352,10 @@ impl KeeperAdvanceSource for LogkeeperLogs {
 
     async fn read(&self, cursor: &RangeCursor, limit: usize) -> std::result::Result<RangePage, ReadRangeError> {
         let scope = Scope { cell: self.cell_id.clone(), pool: self.own.clone() };
-        let (owner_cursor, mut delivered) = decode_cursor_token(&scope, &cursor.range_id, &cursor.at)?;
+        let (owner_cursor, mut delivered, replay) = decode_cursor_token(&scope, &cursor.range_id, &cursor.at)?;
+        if let Some(replay) = replay {
+            return Err(ReadRangeError::CursorExpired { keeper_floor: replay.through });
+        }
         let log = self.tier.log(&self.own).map_err(|_| ReadRangeError::Unavailable(Refusal::Unreachable))?;
         let range = keeper_range(&cursor.range_id.interval).map_err(|_| ReadRangeError::MalformedFrame {
             detail: "Invalid feed key interval".into(),
@@ -435,7 +467,7 @@ impl KeeperAdvanceSource for LogkeeperLogs {
             }
         };
 
-        Ok(RangePage { entries, end })
+        Ok(RangePage { entries, end, complete_through_us: page.complete_through })
     }
 
     async fn replay(
@@ -444,7 +476,7 @@ impl KeeperAdvanceSource for LogkeeperLogs {
         span: &ReplaySpan,
     ) -> std::result::Result<ReplayOutcome, ReadRangeError> {
         let scope = Scope { cell: self.cell_id.clone(), pool: self.own.clone() };
-        let (after_cursor, after_vec) = decode_cursor_token(&scope, &cursor.range_id, &cursor.at)?;
+        let (after_cursor, after_vec, replay) = decode_cursor_token(&scope, &cursor.range_id, &cursor.at)?;
         let to_bytes = span.to.as_deref().unwrap_or(&[]);
         if to_bytes.is_empty() {
             return Ok(ReplayOutcome::ReplayRefused {
@@ -455,7 +487,11 @@ impl KeeperAdvanceSource for LogkeeperLogs {
                 },
             });
         }
-        let (through_cursor, through_vec) = decode_cursor_token(&scope, &cursor.range_id, to_bytes)?;
+        let (through_cursor, through_vec, _) = decode_cursor_token(&scope, &cursor.range_id, to_bytes)?;
+        let point = replay.map(|replay| {
+            let (keeper, generation, seq) = replay.point;
+            AdvanceReplayPoint::new(KeeperId(keeper), generation, seq)
+        });
         let log = self.tier.log(&self.own).map_err(|_| ReadRangeError::Unavailable(Refusal::Unreachable))?;
         let range = keeper_range(&cursor.range_id.interval).map_err(|_| ReadRangeError::MalformedFrame {
             detail: "Invalid feed key interval".into(),
@@ -481,7 +517,7 @@ impl KeeperAdvanceSource for LogkeeperLogs {
                 &range,
                 &after_vec,
                 &through_vec,
-                None,
+                point,
                 span.limit,
             )
             .await
@@ -499,6 +535,18 @@ impl KeeperAdvanceSource for LogkeeperLogs {
             Err(error) => return Err(ReadRangeError::Unavailable(error)),
         };
 
+        let next = if page.more {
+            let last = page.changes.last().ok_or_else(|| ReadRangeError::MalformedFrame {
+                detail: "Keeper repair returned a continuation without any change".into(),
+            })?.point;
+            let replay = KeeperReplayContinuation {
+                through: to_bytes.to_vec(),
+                point: (last.source.keeper.0, last.source.generation(), last.sequence),
+            };
+            encode_keeper_cursor(&after_cursor, &after_vec, Some(replay))
+        } else {
+            encode_cursor_token(&through_cursor, &through_vec)
+        };
         let scoped_heads = self.tier.scoped_heads();
         let mut entries = Vec::with_capacity(page.changes.len());
         for change in page.changes {
@@ -537,10 +585,11 @@ impl KeeperAdvanceSource for LogkeeperLogs {
         }
         Ok(ReplayOutcome::Page(RangePage {
             entries,
+            complete_through_us: None,
             end: RangePageEnd::More {
                 next_cursor: RangeCursor {
                     range_id: cursor.range_id.clone(),
-                    at: encode_cursor_token(&through_cursor, &through_vec),
+                    at: next,
                 },
             },
         }))
@@ -554,7 +603,7 @@ impl KeeperAdvanceSource for LogkeeperLogs {
         bound: Duration,
     ) -> std::result::Result<AdvanceWait, ReadRangeError> {
         let scope = Scope { cell: self.cell_id.clone(), pool: self.own.clone() };
-        let (owner_cursor, _) = decode_cursor_token(&scope, &cursor.range_id, &cursor.at)?;
+        let (owner_cursor, _, _) = decode_cursor_token(&scope, &cursor.range_id, &cursor.at)?;
         let range = keeper_range(&cursor.range_id.interval).map_err(|_| ReadRangeError::MalformedFrame {
             detail: "Invalid feed key interval".into(),
         })?;

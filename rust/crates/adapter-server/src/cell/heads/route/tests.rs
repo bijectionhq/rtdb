@@ -85,10 +85,10 @@ struct EmptyAdvanceSource;
 impl rtdb_cell::pool_feed::KeeperAdvanceSource for EmptyAdvanceSource {
     async fn lookup(
         &self,
-        interval: &rtdb_log::feed_key::FeedInterval,
+        selection: &[rtdb_log::feed_key::FeedInterval],
     ) -> std::result::Result<Vec<rtdb_cell::pool_feed::RangeRef>, Refusal> {
         let range_id = rtdb_cell::pool_feed::RangeId {
-            interval: interval.clone(),
+            interval: selection[0].clone(),
             birth_view: 1,
         };
         Ok(vec![rtdb_cell::pool_feed::RangeRef {
@@ -106,6 +106,7 @@ impl rtdb_cell::pool_feed::KeeperAdvanceSource for EmptyAdvanceSource {
         _limit: usize,
     ) -> std::result::Result<rtdb_cell::pool_feed::RangePage, rtdb_cell::pool_feed::ReadRangeError> {
         Ok(rtdb_cell::pool_feed::RangePage {
+            complete_through_us: None,
             entries: Vec::new(),
             end: rtdb_cell::pool_feed::RangePageEnd::More { next_cursor: cursor.clone() },
         })
@@ -117,6 +118,7 @@ impl rtdb_cell::pool_feed::KeeperAdvanceSource for EmptyAdvanceSource {
         _span: &rtdb_cell::pool_feed::ReplaySpan,
     ) -> std::result::Result<rtdb_cell::pool_feed::ReplayOutcome, rtdb_cell::pool_feed::ReadRangeError> {
         Ok(rtdb_cell::pool_feed::ReplayOutcome::Page(rtdb_cell::pool_feed::RangePage {
+            complete_through_us: None,
             entries: Vec::new(),
             end: rtdb_cell::pool_feed::RangePageEnd::More { next_cursor: cursor.clone() },
         }))
@@ -1087,7 +1089,7 @@ async fn pool_feed_repairs_expired_keeper_range_inline_and_reports_refused_gap_a
 
     #[async_trait::async_trait]
     impl KeeperAdvanceSource for RepairSource {
-        async fn lookup(&self, _interval: &rtdb_log::feed_key::FeedInterval) -> std::result::Result<Vec<RangeRef>, Refusal> {
+        async fn lookup(&self, _selection: &[rtdb_log::feed_key::FeedInterval]) -> std::result::Result<Vec<RangeRef>, Refusal> {
             Ok(vec![RangeRef {
                 range_id: self.range_id.clone(),
                 start_cursor: RangeCursor {
@@ -1105,6 +1107,7 @@ async fn pool_feed_repairs_expired_keeper_range_inline_and_reports_refused_gap_a
                 });
             }
             Ok(RangePage {
+                complete_through_us: Some(456),
                 entries: Vec::new(),
                 end: RangePageEnd::More { next_cursor: cursor.clone() },
             })
@@ -1122,6 +1125,7 @@ async fn pool_feed_repairs_expired_keeper_range_inline_and_reports_refused_gap_a
             }
             let live = self.live.get().unwrap().clone();
             Ok(ReplayOutcome::Page(RangePage {
+                complete_through_us: None,
                 entries: vec![live],
                 end: RangePageEnd::More {
                     next_cursor: RangeCursor {
@@ -1235,6 +1239,8 @@ async fn pool_feed_repairs_expired_keeper_range_inline_and_reports_refused_gap_a
     let [change] = repaired.changes.as_slice() else { panic!("expected inline repaired advance") };
     assert_eq!(change.database_id, database_id);
     assert_eq!(change.committed.as_ref().unwrap().position, 4);
+    let [horizon] = repaired.shard_horizons.as_slice() else { panic!("expected one feed shard") };
+    assert_eq!(horizon.complete_through_us, Some(456));
     let live = change.cursor.as_ref().unwrap().last.as_ref().unwrap();
     assert!(decode(live, None).unwrap().1.unwrap().reseals(&live_seal));
 
@@ -2827,7 +2833,7 @@ impl ScriptedRanges {
 impl rtdb_cell::pool_feed::KeeperAdvanceSource for ScriptedRanges {
     async fn lookup(
         &self,
-        _interval: &rtdb_log::feed_key::FeedInterval,
+        _selection: &[rtdb_log::feed_key::FeedInterval],
     ) -> std::result::Result<Vec<rtdb_cell::pool_feed::RangeRef>, Refusal> {
         Ok([&self.expiring, &self.steady]
             .into_iter()
@@ -2841,7 +2847,7 @@ impl rtdb_cell::pool_feed::KeeperAdvanceSource for ScriptedRanges {
         _limit: usize,
     ) -> std::result::Result<rtdb_cell::pool_feed::RangePage, rtdb_cell::pool_feed::ReadRangeError> {
         use rtdb_cell::pool_feed::{RangePage, RangePageEnd, ReadRangeError};
-        let idle = || RangePage { entries: Vec::new(), end: RangePageEnd::More { next_cursor: cursor.clone() } };
+        let idle = || RangePage { complete_through_us: None, entries: Vec::new(), end: RangePageEnd::More { next_cursor: cursor.clone() } };
         if cursor.range_id == self.steady {
             return Ok(idle());
         }
@@ -2849,6 +2855,7 @@ impl rtdb_cell::pool_feed::KeeperAdvanceSource for ScriptedRanges {
         let seq = u64::from_be_bytes(cursor.at.as_slice().try_into().unwrap());
         if let Some(advance) = self.live.lock().unwrap().get(&seq).cloned() {
             return Ok(RangePage {
+                complete_through_us: None,
                 entries: vec![advance],
                 end: RangePageEnd::More { next_cursor: Self::at(&self.expiring, seq + 1) },
             });
