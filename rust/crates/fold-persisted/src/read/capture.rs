@@ -167,6 +167,20 @@ impl Partition {
     }
 }
 
+impl Partition {
+    /// Interim guard (SHARD-v2 ix-cut, removed with the pinned scan inputs): a ranked (BM25 or vector) read of a placed table across
+    /// shards refuses `rtdb.shard/ranked-pins-pending` (Busy, retryable) rather than use declarations, label epochs or routers of a
+    /// head instead of the pinned owners' at the cut. A read of one shard, and a home table, are not affected.
+    pub fn refuse_ranked_placed(&self, table: &TableRef) -> Result<()> {
+        match &self.pin {
+            PartitionPin::Whole => Ok(()),
+            _ if self.read.snapshot().placement(table).is_home() => Ok(()),
+            _ => Err(Anomaly::from_code(crate::errors::RANKED_PINS_PENDING,
+                "A ranked read of a placed table awaits the pinned owners' declarations, statistics and routers")),
+        }
+    }
+}
+
 /// What shows that one owner still holds the history of the cut a pinned read reads (SHARD-v2 ix-cut): the writer crate's
 /// writer's lease check (`PinnedShard::require_held`), as this crate sees it. It refuses once the lease lapsed.
 pub trait HeldOwner: Send + Sync + std::fmt::Debug {
@@ -704,6 +718,19 @@ mod tests {
         let absent = partition_of(&head, pins.of(ShardId(2)));
         assert!(matches!(absent.pin, PartitionPin::Missing(ShardId(2))), "an owner the read holds no pin of is missing evidence");
         assert!(absent.require_pinned(&table).is_err());
+    }
+
+    /// SHARD-v2 ix-cut (unrun, guessed fixture): the interim guard refuses a ranked read of a placed table across shards.
+    #[test]
+    fn a_ranked_read_of_a_placed_table_across_shards_refuses_retryably_until_its_inputs_are_pinned() {
+        let (head, _storage, table) = placed_head();
+        let lease = Arc::new(Lease(std::sync::atomic::AtomicBool::new(true)));
+        let pins = CapturePins::new(head.cut(), BTreeMap::from([(ShardId(1), lease as Arc<dyn HeldOwner>)]));
+        let refused = partition_of(&head, pins.of(ShardId(1))).refuse_ranked_placed(&table).unwrap_err();
+        assert_eq!(refused.code.name, crate::errors::RANKED_PINS_PENDING.name);
+        assert!(matches!(refused.kind, rtdb_value::error::Kind::Busy(_)), "the refusal is retryable");
+        partition_of(&head, pins.of(ShardId(1))).refuse_ranked_placed(&TableRef::new("public", "plain")).unwrap();
+        partition_of(&head, PartitionPin::Whole).refuse_ranked_placed(&table).unwrap();
     }
 
     #[tokio::test]

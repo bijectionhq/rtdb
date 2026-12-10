@@ -125,6 +125,11 @@ impl ScanCursor {
                 // SHARD-v2 ix-cut: a placed table's SQL sections are read from every owner under the pin the read was
                 // admitted with, and an owner with no evidence, or whose pin expired, refuses.
                 partition.require_pinned(&scan.table.name.table)?;
+                if matches!(claim.shape, ClaimShape::Ordered { .. })
+                    && (claim.kind == rtdb_fold_persisted::index::sql::SEARCH_KIND || claim.kind == rtdb_format::vector_index_spec::VECTOR_KIND)
+                {
+                    partition.refuse_ranked_placed(&scan.table.name.table)?;
+                }
                 let read_context = PartitionReadContext {
                     partition,
                     storage,

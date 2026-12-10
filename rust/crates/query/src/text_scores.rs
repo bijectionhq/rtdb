@@ -149,7 +149,10 @@ async fn bind(
         let placement = partition.snapshot().placement(table);
         placement.is_home() && partition.share().of_table(placement) == Some(None)
     });
-    let partition = owners.next().ok_or_else(|| section_missing(table))?;
+    let Some(partition) = owners.next() else {
+        for partition in database.partitions() { partition.refuse_ranked_placed(table)?; }
+        return Err(section_missing(table));
+    };
     if owners.next().is_some() { return Err(section_missing(table)); }
     let read = partition.read();
     let definition = read.definition(table).ok_or_else(requires_index)?;

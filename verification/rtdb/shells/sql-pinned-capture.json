@@ -11,7 +11,8 @@
         "a placed table's partition with no pin refuses (SHARD-v2 ix-cut)": "PartitionPin::Missing\\(shard\\)\\s+=>\\s+Err\\(Anomaly::from_code\\(crate::errors::PIN_MISSING,",
         "an owner's pin must be held, or the read refuses (SHARD-v2 ix-cut)": "owner\\.held\\.require_held\\(\\)",
         "an owner part never reads above the cut its pin holds (SHARD-v2 ix-cut)": "if\\s+self\\.read\\.cut\\(\\)\\.basis\\.position\\(\\)\\s+>\\s+owner\\.cut\\.basis\\.position\\(\\)\\s+\\{",
-        "a SQL system-time cap keeps the partition's owner pin (SHARD-v2 ix-cut)": "pub fn with_system_time_cap\\(self, cap: Option<Timestamp>\\) -> Result<Self> \\{\\s*Ok\\(Self \\{\\s*read: self\\.read\\.with_system_time_cap\\(cap\\)\\?,\\s*share: self\\.share,\\s*pin: self\\.pin,"
+        "a SQL system-time cap keeps the partition's owner pin (SHARD-v2 ix-cut)": "pub fn with_system_time_cap\\(self, cap: Option<Timestamp>\\) -> Result<Self> \\{\\s*Ok\\(Self \\{\\s*read: self\\.read\\.with_system_time_cap\\(cap\\)\\?,\\s*share: self\\.share,\\s*pin: self\\.pin,",
+        "a ranked read of a placed table across shards refuses until the pinned owners' inputs are threaded (SHARD-v2 ix-cut)": "_\\s+=>\\s+Err\\(Anomaly::from_code\\(crate::errors::RANKED_PINS_PENDING,"
       }
     },
     {
@@ -19,7 +20,8 @@
         "rust/crates/query/src/scan/open.rs"
       ],
       "require": {
-        "a side-index scan of a partition requires the partition's owner pin before it reads sections (SHARD-v2 ix-cut)": "partition\\.require_pinned\\(&scan\\.table\\.name\\.table\\)\\?;"
+        "a side-index scan of a partition requires the partition's owner pin before it reads sections (SHARD-v2 ix-cut)": "partition\\.require_pinned\\(&scan\\.table\\.name\\.table\\)\\?;",
+        "a ranked side-index claim passes the interim placed-table guard before it reads sections (SHARD-v2 ix-cut)": "partition\\.refuse_ranked_placed\\(&scan\\.table\\.name\\.table\\)\\?;"
       }
     },
     {

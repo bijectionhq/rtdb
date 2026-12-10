@@ -1450,6 +1450,7 @@
    "rtdb.shard/pin-missing",
    "rtdb.shard/placement-invalid",
    "rtdb.shard/placement-trimmed",
+   "rtdb.shard/ranked-pins-pending",
    "rtdb.shard/read-empty",
    "rtdb.shard/readmit",
    "rtdb.shard/root-unlisted",
