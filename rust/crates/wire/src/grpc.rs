@@ -21,7 +21,8 @@ pub fn grpc_code(kind: &Kind) -> Code {
             | ForbiddenKind::LedgerClass
             | ForbiddenKind::NotOwner
             | ForbiddenKind::GrantRootRotationNotAuthorized
-            | ForbiddenKind::ProtectedRowUnreadable,
+            | ForbiddenKind::ProtectedRowUnreadable
+            | ForbiddenKind::ConstraintAboveWriter,
         ) => Code::PermissionDenied,
         Kind::Conflict(ConflictKind::CapacityExceeded) => Code::FailedPrecondition,
         Kind::Conflict(_) => Code::Aborted,

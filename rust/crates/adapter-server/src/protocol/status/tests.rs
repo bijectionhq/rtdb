@@ -185,6 +185,7 @@ fn all_reasons() -> Vec<Reason> {
         Reason::Expired(refusal::Expired { mutation_index: Some(0) }),
         Reason::RowAbsent(refusal::RowAbsent { mutation_index: Some(0) }),
         Reason::CapacityExceeded(Empty {}),
+        Reason::ConstraintAboveWriter(Empty {}),
         Reason::PoolNotEmpty(Empty {}),
         Reason::PoolClosed(Empty {}),
         Reason::GrantRootRotationStale(Default::default()),

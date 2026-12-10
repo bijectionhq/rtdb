@@ -801,7 +801,7 @@ impl<'a> Candidate<'a> {
         Ok(())
     }
 
-    pub(super) fn check_constraints(&self) -> Result<()> {
+    pub(super) fn check_constraints(&self, visibility: &DecisionVisibility) -> Result<()> {
         let cut = self.terms();
         let constrained = self.meta.tables(self.cut.basis)
             .filter(|(table, definition)| {
@@ -809,6 +809,10 @@ impl<'a> Candidate<'a> {
             })
             .map(|(table, definition)| (table.clone(), definition.clone()))
             .collect::<Vec<_>>();
+        for (table, _) in &constrained {
+            require_constraint_clearance(visibility, self.meta.visibility(table).is_some(), None)?;
+        }
+        self.check_grouped_clearance(visibility)?;
         for (_, definition) in constrained {
             for range in definition.constraints.values() {
                 if !self.count_at_most(range, cut.system_time)? {
@@ -823,6 +827,13 @@ impl<'a> Candidate<'a> {
 fn capacity_exceeded() -> Anomaly {
     use rtdb_value::error::{ConflictKind, Kind};
     Anomaly::from_code(Kind::Conflict(ConflictKind::CapacityExceeded).code(), "Capacity exceeded")
+}
+
+fn require_constraint_clearance(visibility: &DecisionVisibility, governed: bool, fixed_label: Option<&[u8]>) -> Result<()> {
+    use rtdb_value::error::{ForbiddenKind, Kind};
+    visibility.require(governed, fixed_label).map_err(|_| Anomaly::from_code(
+        Kind::Forbidden(ForbiddenKind::ConstraintAboveWriter).code(), "The constraint is above the writer",
+    ))
 }
 
 /// In-database branches are retired (OD-ST2): a fork is a sharing fork of the whole database.

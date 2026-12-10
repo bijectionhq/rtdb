@@ -23,6 +23,10 @@ Every outcome is a typed per-family refusal or `Anomaly` carrying `rtdb-error-bi
 Existing count-range and grouped-count capacity conditions evaluate over the ordered candidate's overlay.
 A failed condition returns `CapacityExceeded` with definite non-application and no automatic retry.
 Both checks share one refusal, which carries no constraint name, key, bound or observed count.
+The ordered candidate checks authority over all affected constraint domains before reporting capacity.
+Range conditions over a governed table require whole-table clearance.
+A grouped condition can prove a narrower domain through equality on the governed label.
+A caller lacking clearance receives `ConstraintAboveWriter`.
 The SQL resolver carries each update row's original IID into its mutation batch, then deletes that IID over the put's valid interval when the new locality gives the row a different IID.
 The mutation columns stay in their original order when the resolver projects off the `RETURNING` columns, so response aliases cannot change the IID used for the move.
 `rtdb-adapter-server` serves `rtdb.data.v1` and `rtdb.cell.v1` over a shared protocol module.

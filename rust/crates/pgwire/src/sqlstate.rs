@@ -67,7 +67,8 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
             ForbiddenKind::NoMatchingRule => SqlState("28000"),
             ForbiddenKind::AuthenticationFailed => SqlState("28P01"),
             ForbiddenKind::PermissionDenied | ForbiddenKind::OutOfScope | ForbiddenKind::LedgerClass | ForbiddenKind::NotOwner
-            | ForbiddenKind::GrantRootRotationNotAuthorized | ForbiddenKind::ProtectedRowUnreadable => {
+            | ForbiddenKind::GrantRootRotationNotAuthorized | ForbiddenKind::ProtectedRowUnreadable
+            | ForbiddenKind::ConstraintAboveWriter => {
                 SqlState("42501")
             }
         },
@@ -211,6 +212,7 @@ mod tests {
         assert_eq!(sqlstate(&Kind::Forbidden(ForbiddenKind::NoMatchingRule)), SqlState("28000"));
         assert_eq!(sqlstate(&Kind::Forbidden(ForbiddenKind::AuthenticationFailed)), SqlState("28P01"));
         assert_eq!(sqlstate(&Kind::Forbidden(ForbiddenKind::PermissionDenied)), SqlState("42501"));
+        assert_eq!(sqlstate(&Kind::Forbidden(ForbiddenKind::ConstraintAboveWriter)), SqlState("42501"));
         assert_eq!(sqlstate(&Kind::NotFound(NotFoundKind::Database)), SqlState("3D000"));
         assert_eq!(sqlstate(&Kind::Conflict(ConflictKind::SerializationFailure)), SqlState("40001"));
         assert_eq!(sqlstate(&Kind::Conflict(ConflictKind::AssertFailed)), SqlState("P0004"));

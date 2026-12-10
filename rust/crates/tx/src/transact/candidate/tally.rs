@@ -135,11 +135,26 @@ impl Candidate<'_> {
         Ok(())
     }
 
+    fn constrained_groups(&self) -> impl Iterator<Item = (&CountedGroup, &GroupedCount, &GroupCount)> {
+        self.counts.iter().filter_map(|(counted, count)| {
+            let rule = self.meta.table(&counted.table)?.grouped_constraints.get(&counted.constraint)?;
+            (self.meta.group_count_epoch(&counted.table, &counted.constraint) == Some(counted.epoch))
+                .then_some((counted, rule, count))
+        })
+    }
+
+    pub(super) fn check_grouped_clearance(&self, visibility: &DecisionVisibility) -> Result<()> {
+        for (counted, rule, _) in self.constrained_groups() {
+            let label = self.meta.visibility(&counted.table);
+            let fixed_label = label.and_then(|label| rule.equals.get(&label.column)).map(Vec::as_slice);
+            require_constraint_clearance(visibility, label.is_some(), fixed_label)?;
+        }
+        Ok(())
+    }
+
     /// Checks the groups this candidate moved against their constraints.
     pub(super) fn check_grouped_counts(&self) -> Result<()> {
-        for (counted, count) in &self.counts {
-            let Some(rule) = self.meta.table(&counted.table).and_then(|definition| definition.grouped_constraints.get(&counted.constraint)) else { continue; };
-            if self.meta.group_count_epoch(&counted.table, &counted.constraint) != Some(counted.epoch) { continue; }
+        for (_, rule, count) in self.constrained_groups() {
             if count.at(rule.valid_at.unwrap_or(self.cut.system_time)) > rule.n {
                 return Err(capacity_exceeded());
             }
@@ -185,6 +200,20 @@ mod tests {
 
     fn rule(valid_at: Option<Timestamp>) -> GroupedCount {
         GroupedCount { column: "room".into(), prefix_bytes: None, equals: BTreeMap::new(), valid_at, n: 1 }
+    }
+
+    #[test]
+    fn ordered_capacity_requires_clearance_of_the_declared_domain() {
+        use rtdb_value::{error::{ForbiddenKind, Kind}, labels::ReaderScope};
+        let low = ReaderScope::scoped(LabelScope {
+            read: [b"low".to_vec()].into(), write: [b"low".to_vec()].into(),
+        }).for_decision();
+        let forbidden = Kind::Forbidden(ForbiddenKind::ConstraintAboveWriter);
+        assert!(require_constraint_clearance(&low, false, None).is_ok());
+        assert!(require_constraint_clearance(&low, true, Some(b"low")).is_ok());
+        assert_eq!(require_constraint_clearance(&low, true, None).unwrap_err().kind, forbidden);
+        assert_eq!(require_constraint_clearance(&low, true, Some(b"high")).unwrap_err().kind, forbidden);
+        assert!(require_constraint_clearance(&DecisionVisibility::unrestricted(), true, None).is_ok());
     }
 
     fn put(room: &[u8], from: i64, until: Timestamp) -> Version {

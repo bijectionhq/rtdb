@@ -184,6 +184,8 @@ pub enum ForbiddenKind {
     NotOwner,
     GrantRootRotationNotAuthorized,
     ProtectedRowUnreadable,
+    /// The caller cannot observe the domain of an ordered constraint.
+    ConstraintAboveWriter,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -580,6 +582,7 @@ impl Kind {
             Self::Forbidden(ForbiddenKind::NotOwner) => "rtdb.error/forbidden-not-owner",
             Self::Forbidden(ForbiddenKind::GrantRootRotationNotAuthorized) => "rtdb.error/forbidden-grant-root-rotation-not-authorized",
             Self::Forbidden(ForbiddenKind::ProtectedRowUnreadable) => "rtdb.error/forbidden-protected-row-unreadable",
+            Self::Forbidden(ForbiddenKind::ConstraintAboveWriter) => "rtdb.error/forbidden-constraint-above-writer",
             Self::Conflict(ConflictKind::Conflict) => "rtdb.error/conflict",
             Self::Conflict(ConflictKind::OptimisticConflict) => "rtdb.error/conflict-optimistic-conflict",
             Self::Conflict(ConflictKind::SerializationFailure) => "rtdb.error/conflict-serialization-failure",
@@ -1126,6 +1129,7 @@ mod tests {
             Kind::Forbidden(ForbiddenKind::OutOfScope),
             Kind::Forbidden(ForbiddenKind::LedgerClass),
             Kind::Forbidden(ForbiddenKind::NotOwner),
+            Kind::Forbidden(ForbiddenKind::ConstraintAboveWriter),
             Kind::Conflict(ConflictKind::WriterEpochStale),
             Kind::Conflict(ConflictKind::Quarantined),
             Kind::Conflict(ConflictKind::NameTaken),

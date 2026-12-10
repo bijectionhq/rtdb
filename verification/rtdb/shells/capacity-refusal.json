@@ -4,13 +4,15 @@
       "paths": ["rust/crates/tx/src/transact/candidate.rs"],
       "require": {
         "an ordered range bound uses the shared fit or full refusal": "if !self\\.count_at_most\\(range, cut\\.system_time\\)\\? \\{\\s*return Err\\(capacity_exceeded\\(\\)\\);",
-        "the capacity refusal carries only the fit or full bit": "fn capacity_exceeded\\(\\) -> Anomaly \\{\\s*use rtdb_value::error::\\{ConflictKind, Kind\\};\\s*Anomaly::from_code\\(Kind::Conflict\\(ConflictKind::CapacityExceeded\\)\\.code\\(\\), \"Capacity exceeded\"\\)\\s*\\}"
+        "the capacity refusal carries only the fit or full bit": "fn capacity_exceeded\\(\\) -> Anomaly \\{\\s*use rtdb_value::error::\\{ConflictKind, Kind\\};\\s*Anomaly::from_code\\(Kind::Conflict\\(ConflictKind::CapacityExceeded\\)\\.code\\(\\), \"Capacity exceeded\"\\)\\s*\\}",
+        "every affected constraint is cleared before a fit or full result": "(?s)for \\(table, _\\) in &constrained \\{\\s*require_constraint_clearance\\(visibility, self\\.meta\\.visibility\\(table\\)\\.is_some\\(\\), None\\)\\?;\\s*\\}\\s*self\\.check_grouped_clearance\\(visibility\\)\\?;\\s*for \\(_, definition\\) in constrained.*?self\\.check_grouped_counts\\(\\)"
       }
     },
     {
       "paths": ["rust/crates/tx/src/transact/candidate/tally.rs"],
       "require": {
-        "an ordered grouped bound uses the shared fit or full refusal": "if count\\.at\\(rule\\.valid_at\\.unwrap_or\\(self\\.cut\\.system_time\\)\\) > rule\\.n \\{\\s*return Err\\(capacity_exceeded\\(\\)\\);"
+        "an ordered grouped bound uses the shared fit or full refusal": "if count\\.at\\(rule\\.valid_at\\.unwrap_or\\(self\\.cut\\.system_time\\)\\) > rule\\.n \\{\\s*return Err\\(capacity_exceeded\\(\\)\\);",
+        "a grouped constraint can narrow its domain only by equality on the governed label": "let fixed_label = label\\.and_then\\(\\|label\\| rule\\.equals\\.get\\(&label\\.column\\)\\)\\.map\\(Vec::as_slice\\);\\s*require_constraint_clearance\\(visibility, label\\.is_some\\(\\), fixed_label\\)\\?;"
       }
     }
   ]

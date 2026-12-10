@@ -10494,12 +10494,12 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             "source-ingest", "ingest rows and cursor advance become one decision",
-            "            candidate.check_constraints()?;\n            SourceSection::Advance {",
+            "            candidate.check_constraints(&visibility)?;\n            SourceSection::Advance {",
             ("            SourceSection::Advance {",),
         )
         self.check_rejected_replacements(
             "source-ingest", "ingest rows and cursor advance become one decision",
-            "candidate.execute(&Effects::rows(writes), &rtdb_value::labels::DecisionVisibility::unrestricted())?;",
+            "candidate.execute(&Effects::rows(writes), &visibility)?;",
             ("let _ = writes;",),
         )
         self.check_rejected_replacements(
@@ -12201,6 +12201,12 @@ class ShellTests(unittest.TestCase):
             ("the capacity refusal carries only the fit or full bit",
              'Anomaly::from_code(Kind::Conflict(ConflictKind::CapacityExceeded).code(), "Capacity exceeded")',
              'Anomaly::from_code(Kind::Conflict(ConflictKind::CapacityExceeded).code(), format!("Full at {range}"))'),
+            ("every affected constraint is cleared before a fit or full result",
+             "require_constraint_clearance(visibility, self.meta.visibility(table).is_some(), None)?;", ""),
+            ("every affected constraint is cleared before a fit or full result",
+             "self.check_grouped_clearance(visibility)?;", ""),
+            ("a grouped constraint can narrow its domain only by equality on the governed label",
+             "rule.equals.get(&label.column)", "rule.equals.values().next()"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

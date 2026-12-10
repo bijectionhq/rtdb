@@ -186,13 +186,13 @@ pub(super) fn decide_ops(view: &View<'_>, claims: &dyn ClaimVerifier, input: Ops
             if !evaluate(guard, &then)? { failed.push(i); }
         }
         if failed.is_empty() {
-            if !request.then.is_empty() { then.check_constraints()?; }
+            if !request.then.is_empty() { then.check_constraints(visibility)?; }
             return Ok((Outcome::Then, then.into_decided()));
         }
     }
     let mut otherwise = Candidate::new(view, cut, scope)?;
     otherwise.execute(&request.otherwise, visibility)?;
-    if !request.otherwise.is_empty() { otherwise.check_constraints()?; }
+    if !request.otherwise.is_empty() { otherwise.check_constraints(visibility)?; }
     Ok((Outcome::Otherwise { failed }, otherwise.into_decided()))
 }
 

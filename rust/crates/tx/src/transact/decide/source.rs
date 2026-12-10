@@ -164,8 +164,9 @@ fn decided(view: &View<'_>, step: &SourceStep, cut: Cut) -> Result<Decided> {
         },
         SourceStep::Ingest(ingest) => {
             let writes = ingest.rows.iter().map(ingest_effect).collect::<Result<Vec<_>>>()?;
-            candidate.execute(&Effects::rows(writes), &rtdb_value::labels::DecisionVisibility::unrestricted())?;
-            candidate.check_constraints()?;
+            let visibility = rtdb_value::labels::DecisionVisibility::unrestricted();
+            candidate.execute(&Effects::rows(writes), &visibility)?;
+            candidate.check_constraints(&visibility)?;
             SourceSection::Advance {
                 bound_at: ingest.bound_at,
                 end: ingest.end.clone(),

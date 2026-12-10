@@ -2807,6 +2807,8 @@ message Refusal {
     VectorWork vector_work = 81;
     // DEFINITE (NOT_APPLIED): an ordered capacity condition is full for this batch.
     Empty capacity_exceeded = 82;
+    // DEFINITE (NOT_APPLIED): the writer cannot observe the constraint's domain.
+    Empty constraint_above_writer = 83;
   }
   // A retained change feed masks a group an admitted erase covers; it never
   // refuses it.

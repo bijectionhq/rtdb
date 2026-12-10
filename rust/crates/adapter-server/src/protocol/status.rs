@@ -119,6 +119,7 @@ pub fn effect_for(verb: Verb, reason: &Reason, after_handoff: bool) -> RefusalEf
         | Reason::Expired(_)
         | Reason::RowAbsent(_)
         | Reason::CapacityExceeded(_)
+        | Reason::ConstraintAboveWriter(_)
         | Reason::PoolNotEmpty(_)
         | Reason::PoolClosed(_)
         | Reason::GrantRootRotationStale(_)
@@ -133,7 +134,7 @@ pub fn status_code(reason: &Reason) -> Code {
     match reason {
         Reason::Unauthorized(_) => Code::Unauthenticated,
         Reason::Forbidden(_) | Reason::LedgerClass(_) | Reason::GrantRootRotationNotAuthorized(_)
-        | Reason::ProtectedRowUnreadable(_) => Code::PermissionDenied,
+        | Reason::ProtectedRowUnreadable(_) | Reason::ConstraintAboveWriter(_) => Code::PermissionDenied,
         Reason::InvalidRequest(_)
         | Reason::InvalidPredicate(_)
         | Reason::InvalidReadWitness(_)

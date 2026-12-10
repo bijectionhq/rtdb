@@ -1297,7 +1297,7 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
             let mut then = Candidate::new(view, cut, None)?;
             let closed = closed_units(submit, *branch)?;
             then.execute_adapter(&lower(writes, &closed, position, cut.system_time, &placed)?, &request.key)?;
-            then.check_constraints()?;
+            then.check_constraints(visibility)?;
             let mut decided = then.into_decided();
             // A hold is ordered by the decision of the owner of its source place at the grant (SHARD-v2 R33). An erase is a
             // global record, which only home decides (V6'), so it holds exactly the copies lying at home's own places.
@@ -1313,7 +1313,7 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
         BatchOutcome::Staged { writes, .. } => {
             let mut then = Candidate::new(view, cut, None)?;
             then.execute_adapter(&lower(writes, &BTreeSet::new(), position, cut.system_time, &placed)?, &request.key)?;
-            then.check_constraints()?;
+            then.check_constraints(visibility)?;
             (Outcome::Refused { error: index_building() }, then.into_decided())
         }
         BatchOutcome::Refused(_) => (Outcome::Refused { error: clock_refused() }, Decided::default()),

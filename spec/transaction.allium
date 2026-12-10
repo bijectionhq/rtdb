@@ -136,6 +136,9 @@ rule CommitTransaction {
 -- The batch carries the count once per original expired event, including when a replacement ends it before a sweep.
 -- An ordered count-range or grouped-count capacity condition judges the selected batch overlay at the assigned time.
 -- The capacity refusal carries only the fit or full result and has retry disposition never.
+-- Ordering checks the caller's authority over each affected constraint before exposing a fit or full result.
+-- A range covering a governed table needs clearance over the whole table, and a grouped bound can prove a narrower domain by fixing its visibility label.
+-- Missing clearance produces ConstraintAboveWriter without reporting occupancy.
 
 rule RefuseOutsideWindowOrFailedGuard {
     -- Outside(Early | Late) and failed guards produce a terminal refused receipt with NOT_APPLIED and apply no row or catalog effects.
