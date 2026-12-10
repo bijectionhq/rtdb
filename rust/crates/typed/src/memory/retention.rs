@@ -2,7 +2,7 @@
 
 use std::{collections::BTreeMap, sync::{Arc, Mutex, Weak}};
 
-use rtdb_history::history_pin::{CursorPinWindow, DEFAULT_PIN_LIMIT, FeedHoldRequest, HeldPin, PIN_EXPIRY, check_window, feed_pin_name, feed_renewal, fold_pin};
+use rtdb_history::history_pin::{CursorPinWindow, DEFAULT_PIN_LIMIT, FeedHoldRequest, HeldPin, check_window, feed_pin_name, feed_renewal, fold_pin};
 use rtdb_value::{
     coord::{DatabaseId, TimedCut, Version},
     error::{Anomaly, IncorrectKind, Kind, NotFoundKind},
@@ -90,7 +90,7 @@ impl MemoryDatabase {
             time: cut_time.unwrap_or(Timestamp::MIN), expires: window.expires, at: Some(opened_at),
             after: Some(cursor.version().0), cursor_started: Some(started),
         };
-        let held = fold_pin(&name, held, None, self.retention.holds.len(), DEFAULT_PIN_LIMIT)?;
+        let held = fold_pin(&name, held, &self.retention.holds, DEFAULT_PIN_LIMIT, self.retention.witnessed_lo)?;
         self.retention.holds.insert(name.clone(), held);
         self.publish_control(opened_at, time);
         Ok(CursorPin { database: DatabaseId(self.id), name, opened_at, cursor, window })
@@ -191,10 +191,7 @@ impl MemoryDatabase {
         let at = self.next_cut(time)?;
         let pin = HeldPin { time: basis_time, expires: request.until, at: Some(at), after: Some(after), cursor_started: None };
         check_window(pin)?;
-        if !pin.holds(self.retention.witnessed_lo) {
-            return Err(Anomaly::from_code(PIN_EXPIRY, "The pin would expire before it is held"));
-        }
-        let pin = fold_pin(&name, pin, held, self.retention.holds.len(), DEFAULT_PIN_LIMIT)?;
+        let pin = fold_pin(&name, pin, &self.retention.holds, DEFAULT_PIN_LIMIT, self.retention.witnessed_lo)?;
         self.retention.holds.insert(name, pin);
         self.publish_control(at, time);
         let original = pin.at.expect("a logged hold has a position");

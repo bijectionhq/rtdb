@@ -647,17 +647,17 @@ impl DbHead {
     }
 }
 
-/// Refuses `Busy` once a register holds more than its cap allows (G20): every fold of a control record checks it
+/// Refuses once a register holds more than its cap allows (G20): every fold of a control record checks it
 /// after the record's effect, so a refusal leaves the previous head standing.
 pub(crate) fn require_limits(limits: &HeadLimits, definitions: &Definitions, retention: &Retention) -> Result<()> {
     let full = [
         ("tables", definitions.tables.len() > limits.tables),
         ("scoped-holds", retention.scoped.len() > limits.scoped_holds),
-        ("pins", retention.pins.len() > limits.pins),
     ];
     match full.into_iter().find(|(_, full)| *full) {
         Some((map, _)) => Err(Anomaly::from_code(crate::errors::FOLD_META_FULL, format!("The database's {map} budget is full"))
             .with_context("map", map.into())),
+        None if retention.pins.len() > limits.pins => Err(Anomaly::capacity_exceeded()),
         None => Ok(()),
     }
 }

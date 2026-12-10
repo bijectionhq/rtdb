@@ -23,13 +23,21 @@
     {
       "paths": ["rust/crates/history/src/history_pin.rs"],
       "require": {
-        "the pin quota only charges a new key and shares the capacity refusal": "(?s)Some\\(held\\) if held\\.time == pin\\.time && held\\.after == pin\\.after.*?None if count >= limit => Err\\(Anomaly::capacity_exceeded\\(\\)\\),"
+        "the pin quota only charges a new key and shares the capacity refusal": "(?s)let \\(held, count\\) = live_membership\\(name, pins, witnessed\\);.*?Some\\(held\\) if held\\.time == pin\\.time && held\\.after == pin\\.after.*?None => admit_new_pin\\(pin, count, limit, witnessed\\),\\s*\\}\\s*\\}.*?fn admit_new_pin.*?if count >= limit \\{ return Err\\(Anomaly::capacity_exceeded\\(\\)\\); \\}",
+        "ordinary pins and cursor enrollments read keyed membership and count under the same witness": "(?s)pub fn fold_cursor_pin.*?let \\(held, count\\) = live_membership\\(name, pins, witnessed\\);.*?None => admit_new_pin\\(pin, count, limit, witnessed\\),.*?fn live_membership.*?for \\(key, pin\\) in pins \\{\\s*if pin\\.holds\\(witnessed\\) \\{\\s*count \\+= 1;\\s*if key\\.as_str\\(\\) == name \\{ held = Some\\(\\*pin\\); \\}"
       }
     },
     {
       "paths": ["rust/crates/fold-persisted/src/history/pins.rs"],
       "require": {
-        "the ordered pin fold charges only live keys": "self\\.expire_pins\\(witnessed_lo\\);\\s*let pin = fold_pin\\(&name, pin, self\\.pins\\.get\\(&name\\)\\.copied\\(\\), self\\.pins\\.len\\(\\), limit\\)\\?;"
+        "the ordered pin fold charges only live keys": "self\\.expire_pins\\(witnessed_lo\\);\\s*let pin = fold_pin\\(&name, pin, self\\.pins\\.iter\\(\\), limit, witnessed_lo\\)\\?;",
+        "the ordered cursor fold uses the same pin register": "self\\.expire_pins\\(witnessed_lo\\);\\s*let pin = fold_cursor_pin\\(&name, pin, self\\.pins\\.iter\\(\\), limit, position, witnessed_lo\\)\\?;"
+      }
+    },
+    {
+      "paths": ["rust/crates/fold-persisted/src/meta/fold_meta.rs"],
+      "require": {
+        "the register capacity backstop exposes the same pin refusal": "None if retention\\.pins\\.len\\(\\) > limits\\.pins => Err\\(Anomaly::capacity_exceeded\\(\\)\\),"
       }
     }
   ]

@@ -1074,7 +1074,7 @@ mod tests {
     }
 
     #[test]
-    fn a_pin_past_the_register_cap_refuses_busy_and_keeps_the_head() {
+    fn a_pin_past_the_register_cap_refuses_capacity_and_keeps_the_head() {
         let inventory = crate::catalog::roots::host_inventory();
         let limits = crate::meta::HeadLimits { pins: 1, ..crate::meta::HeadLimits::default() };
         let head = initial(()).with_limits(limits);
@@ -1082,7 +1082,8 @@ mod tests {
             .unwrap().into_untyped();
         let one = head.fold(Cut::new([1; 16], 1), None, None, &Entry::new(vec![pin("a")]).unwrap(), &inventory).unwrap();
         let refused = one.fold(Cut::new([1; 16], 2), None, None, &Entry::new(vec![pin("b")]).unwrap(), &inventory).unwrap_err();
-        assert_eq!(refused.category(), rtdb_value::error::AnomalyCategory::Busy);
+        assert_eq!(refused.kind, rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::CapacityExceeded));
+        assert!(refused.context.is_empty());
         assert!(one.index().history_pin("b").is_none());
     }
 

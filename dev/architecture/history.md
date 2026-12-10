@@ -49,7 +49,8 @@ A fork filter's canonical form is the compact JSON of its sorted (table, place s
 ## Feed holds
 
 A feed hold (`rtdb.data.v1` `Hold`, a client's `Pin { after }`) is a named history pin (`HeldPin`) in the retention register of the one database it names, logged as its own control record (`HistoryPin`), never inside a submit.
-Ordering checks the live keyed pin count in the same fold that admits a pin.
+Ordering reads membership and the count together from the pin register at the keeper witness.
+A key contributes one slot across ordinary pins and cursor enrollments.
 A new pin in a full register returns `CapacityExceeded` without identifying a pin or reporting the count.
 A renewal of the same pin uses its existing slot.
 It pins history from the system time of that database's batch at `after`, so an exact read at `after` or any later position through the head is not refused `CutRetired` while it holds; taking it below the restorable floor or past the head refuses `BasisRetired`, and its recorded cut is its own record's, after `after`.

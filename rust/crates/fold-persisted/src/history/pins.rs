@@ -47,7 +47,7 @@ impl Retention {
         &mut self, name: String, pin: HeldPin, position: u64, witnessed_lo: Option<Timestamp>, limit: usize,
     ) -> Result<()> {
         self.expire_pins(witnessed_lo);
-        let pin = fold_cursor_pin(&name, pin, self.pins.get(&name).copied(), self.pins.len(), limit, position, witnessed_lo)?;
+        let pin = fold_cursor_pin(&name, pin, self.pins.iter(), limit, position, witnessed_lo)?;
         self.pins.insert(name, pin);
         Ok(())
     }
@@ -55,7 +55,7 @@ impl Retention {
     pub(crate) fn apply_pin(&mut self, name: String, pin: HeldPin, witnessed_lo: Option<Timestamp>, limit: usize) -> Result<()> {
         check_window(pin)?;
         self.expire_pins(witnessed_lo);
-        let pin = fold_pin(&name, pin, self.pins.get(&name).copied(), self.pins.len(), limit)?;
+        let pin = fold_pin(&name, pin, self.pins.iter(), limit, witnessed_lo)?;
         self.pins.insert(name, pin);
         Ok(())
     }
