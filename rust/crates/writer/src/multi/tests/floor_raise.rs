@@ -6,7 +6,7 @@ use rtdb_log::restorable_floor::RestorableFloor;
 use rtdb_value::coord::TimedCut;
 
 use super::*;
-use crate::{FloorClamp, FloorHolder};
+use rtdb_tx::floor::{FloorClamp, FloorHolder};
 
 /// Four writes a second apart, each flushed into its own root; returns their receipts.
 async fn four_rooted_writes(cell: &Cell, writer: &mut WriterCore) -> Vec<Receipt> {

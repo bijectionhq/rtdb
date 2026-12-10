@@ -56,7 +56,7 @@ impl DatabaseHandle {
 
     /// Raises the database's history floor to the batch at `requested`, clamped below what still reads it
     /// (spec/history.allium `RaiseFloor`).
-    pub async fn raise_floor(&self, requested: u64) -> Result<rtdb_writer::FloorRaise> {
+    pub async fn raise_floor(&self, requested: u64) -> Result<rtdb_tx::floor::FloorRaise> {
         self.writes.raise_floor(requested).await
     }
 

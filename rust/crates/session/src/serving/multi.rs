@@ -472,7 +472,7 @@ impl AdapterLifecyclePort<'_> {
     }
 
     /// Raises the database's history floor to the batch at `requested`, clamped below what still reads it.
-    pub async fn raise_floor(&self, requested: u64, cancellation: &CancellationToken) -> Result<rtdb_cell::FloorRaise> {
+    pub async fn raise_floor(&self, requested: u64, cancellation: &CancellationToken) -> Result<rtdb_tx::floor::FloorRaise> {
         self.0.raise_floor(requested, cancellation).await
     }
 
@@ -923,7 +923,7 @@ impl Attachment {
         self.serve(async { self.handle.release_pin(&name).await }).await
     }
 
-    pub(crate) async fn raise_floor(&self, requested: u64, _cancellation: &CancellationToken) -> Result<rtdb_cell::FloorRaise> {
+    pub(crate) async fn raise_floor(&self, requested: u64, _cancellation: &CancellationToken) -> Result<rtdb_tx::floor::FloorRaise> {
         self.serve(async { self.handle.raise_floor(requested).await }).await
     }
 

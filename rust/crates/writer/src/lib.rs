@@ -20,7 +20,6 @@ pub use multi::fork::{FORK_UNCHECKPOINTED, ChildBasis, PinnedRoot};
 pub use multi::seat::SeatStatus;
 pub use multi::suspension::{ReadTo, SegmentReading, UnreadSegment};
 pub use multi::{ColdParked, Roll};
-pub use multi::floor_raise::{FloorClamp, FloorHolder, FloorRaise};
 pub use multi::shard;
 #[cfg(test)]
 use multi::test_support;

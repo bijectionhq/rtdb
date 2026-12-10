@@ -67,7 +67,7 @@ pub(super) enum WriterControl {
     SealParked { parked: ColdParked, reply: Reply<Versioned<Head>> },
     RestoreCapTime { position: u64, reply: Reply<Option<Timestamp>> },
     SetHistoryWindow { window: Duration, reply: Reply<()> },
-    RaiseFloor { requested: u64, reply: Reply<crate::FloorRaise> },
+    RaiseFloor { requested: u64, reply: Reply<rtdb_tx::floor::FloorRaise> },
     EditCensusRegister { declaration: rtdb_format::census::CensusRegister, reply: Reply<()> },
     ApplyLineageMasks(Reply<bool>),
     RestorePoints(Reply<(Timestamp, Duration, RestorableRange)>),
@@ -704,7 +704,7 @@ impl WriterHandle {
 
     /// Raises the database's history floor to the batch at `requested`, clamped below what still reads
     /// ([`crate::multi::WriterCore::raise_floor`]).
-    pub async fn raise_floor(&self, requested: u64) -> Result<crate::FloorRaise> {
+    pub async fn raise_floor(&self, requested: u64) -> Result<rtdb_tx::floor::FloorRaise> {
         self.call_control(|reply| WriterControl::RaiseFloor { requested, reply }).await
     }
 

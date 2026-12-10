@@ -802,7 +802,7 @@ impl WriteCall {
     /// Raises the database's history floor to the batch at `request.floor` and answers the raise sealed: where it went,
     /// the restorable floor in force after it, and what clamped it.
     async fn raise_floor_bound(&self, request: proto::RaiseFloorRequest) -> Outcome<proto::RaisedFloor> {
-        use rtdb_cell::FloorHolder;
+        use rtdb_tx::floor::FloorHolder;
         let raise = self.lifecycle()
             .raise_floor(request.floor, &self.cancellation).await
             .map_err(|error| refusal_of(&error))?;
