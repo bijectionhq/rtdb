@@ -7379,6 +7379,7 @@
    "Answer::RoutesAppended",
    "Answer::Verdict",
    "AnswerValue::Count",
+   "AnswerValue::ExactVector",
    "AnswerValue::Groups",
    "AnswerValue::Rows",
    "AnswerValue::SectionRows",

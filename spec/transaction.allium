@@ -139,6 +139,8 @@ rule CommitTransaction {
 -- The logical answer includes selected row values, order and continuation key, or the count or finished groups.
 -- A spatial answer on a table with one visible version per row key records ordered projected rows, scores and the logical continuation position.
 -- Spatial continuation replay uses the prior cursor's score and row key as an exclusive bound at the ordered predecessor.
+-- An exact vector guard replays cosine scoring and the logical rank boundary for one visible version per row key.
+-- Its observed answer includes the number of admitted candidates scored, including candidates before the cursor.
 -- An ordered row section observation includes the result of the page work bound and its logical continuation position.
 -- Re-evaluation counts ordered candidates before applying residual filters and uses the original exclusive section boundary.
 -- A total authenticates its count and finished sums over the selected valid window.

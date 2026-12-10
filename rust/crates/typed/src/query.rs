@@ -278,7 +278,7 @@ impl Query {
 
     pub(crate) fn spatial_replay_window(&self, cut: Cut) -> RankedWindow<'_, ()> {
         let Shape::Spatial { project, limit, after, .. } = &self.shape else { unreachable!() };
-        RankedWindow::replay_spatial(cut, after.as_ref(), project, *limit, (&self.predicate).into())
+        RankedWindow::replay_ascending(cut, after.as_ref(), project, *limit, (&self.predicate).into())
     }
 
     pub fn text_window<R: Clone>(
@@ -315,6 +315,17 @@ impl Query {
         matches!(&self.shape, Shape::Aggregate { measures, .. } if measures.iter().any(|measure| {
             matches!(measure, Measure::Sum(name) if def.column(name).is_some_and(|field| field.ty == ColumnType::Float64))
         }))
+    }
+
+    pub(crate) fn exact_vector_replay<'q>(&'q self, def: &'q TableDef, cut: Cut) -> Option<VectorRanking<'q, ()>> {
+        let Shape::Vector { index, vector, near: Some(Nearness::Exact), project, limit, after } = &self.shape else { return None; };
+        let Some(IndexKind::Vector { column, .. }) = def.index(index).map(|index| &index.kind) else { return None; };
+        let window = RankedWindow::replay_ascending(cut, after.as_ref(), project, *limit, (&self.predicate).into());
+        Some(VectorRanking {
+            column,
+            components: vector, predicate: &self.predicate, mode: Nearness::Exact,
+            window, examined: 0, budget: vector::VectorBudget::Exact,
+        })
     }
 }
 

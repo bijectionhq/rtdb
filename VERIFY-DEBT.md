@@ -7,6 +7,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Standing items
 
+- wr-order R38 exact vector page replay (unrun): `cargo test --locked -p rtdb-typed --lib an_exact_vector_answer_guard_compares_the_ranked_continuation`, `PATH=/private/tmp/claude-501/rgshim:$PATH bash dev/lint-vocabulary.sh` and `python3 tools/crate-graph/persisted.py --check` (the last two invoke Cargo).
 - wr-order R40 submit yield tokens (unrun): `cargo test --locked -p rtdb-adapter-server --lib a_submit_decodes_yielded_classes_as_an_opaque_set`, `PATH=/private/tmp/claude-501/rgshim:$PATH bash dev/lint-vocabulary.sh` and `python3 tools/crate-graph/persisted.py --check` (the last two invoke Cargo).
 - wr-order R38 ordered row section pages (unrun): `cargo test --locked -p rtdb-typed --lib an_ordered_section_guard_observes_the_tail_and_reopens_its_continuation`, `PATH=/private/tmp/claude-501/rgshim:$PATH bash dev/lint-vocabulary.sh` and `python3 tools/crate-graph/persisted.py --check` (the last two invoke Cargo).
 - wr-order R38 spatial ranked page replay (unrun): `cargo test --locked -p rtdb-typed --lib a_spatial_answer_guard_replays_the_scored_page_after_its_logical_cursor`, `PATH=/private/tmp/claude-501/rgshim:$PATH bash dev/lint-vocabulary.sh` and `python3 tools/crate-graph/persisted.py --check` (the last two invoke Cargo).

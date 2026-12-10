@@ -1479,6 +1479,57 @@ mod tests {
     }
 
     #[test]
+    fn an_exact_vector_answer_guard_compares_the_ranked_continuation() {
+        use crate::{model::F32, query::Nearness};
+
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        let Mutation::Define(mut def) = definition() else { unreachable!() };
+        def.columns.push(ColumnDef { name: "vector".into(), ty: ColumnType::Vector { dims: 2 }, nullable: false, backfill: None });
+        def.indexes = vec![IndexDef {
+            name: "by_vector".into(),
+            kind: IndexKind::Vector { column: "vector".into(), filter_fields: Vec::new(), model: None, recall: None, router: Default::default() },
+        }];
+        apply(&mut db, 1, vec![Mutation::Define(def)]);
+        let vector = |id, x, y| {
+            let Mutation::Put { table, mut row } = put(id, "point", b"subject") else { unreachable!() };
+            row.columns.insert("vector".into(), Term::Value(Value::Vector(vec![F32(x), F32(y)])));
+            Mutation::Put { table, row }
+        };
+        apply(&mut db, 2, vec![vector(1, 1.0, 0.0), vector(2, 0.0, 1.0), vector(3, -1.0, 0.0)]);
+        let at = db.cut().basis.position();
+        let mut query = Query {
+            shape: Shape::Vector {
+                index: "by_vector".into(), vector: vec![F32(1.0), F32(0.0)], near: Some(Nearness::Exact),
+                project: Projection::Columns(["body".to_owned()].into_iter().collect()), limit: 1, after: None,
+            },
+            ..text()
+        };
+        let read = |db: &MemoryDatabase, query| complete(db.read(&[query], Some(at), &ReaderScope::Unrestricted, 1 << 20, Timestamp(2), None)).unwrap();
+        let first = read(&db, query.clone());
+        let Answer::Nearest { page, served } = &first.result.answers[0].answer else { panic!("expected an exact vector page") };
+        assert!(served.exact);
+        assert_eq!((page.rows[0].0).0.id, vec![1]);
+        let Shape::Vector { after, .. } = &mut query.shape else { unreachable!() };
+        *after = page.resume.clone();
+        assert!(after.is_some());
+        let next = read(&db, query);
+        let Answer::Nearest { page, .. } = &next.result.answers[0].answer else { panic!("expected a continuation") };
+        assert_eq!((page.rows[0].0).0.id, vec![2]);
+        let seal = next.recorded_answers.into_iter().next().flatten().unwrap();
+        let judge = |db: &mut MemoryDatabase, time| {
+            let request = Submit {
+                database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: vec![time; 16],
+                guards: vec![Guard::Answer { sealed: seal.clone() }], ops: Vec::new(), alternative: None, within: None,
+            };
+            db.submit(&request, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(i64::from(time)))
+        };
+        apply(&mut db, 3, vec![vector(1, 2.0, 0.0), vector(2, 0.0, 2.0)]);
+        assert!(matches!(judge(&mut db, 4), Ok(Evidence::Validated { .. })));
+        apply(&mut db, 5, vec![vector(3, 1.0, 1.0)]);
+        assert_eq!(judge(&mut db, 6), Err(Refusal::AssertFailed { guard: 0 }));
+    }
+
+    #[test]
     fn an_ordered_section_guard_observes_the_tail_and_reopens_its_continuation() {
         use crate::filter::{Column, Compare, Filter, OrderKey};
 

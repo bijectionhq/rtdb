@@ -22,7 +22,7 @@ use crate::{
     filter::Keyset,
     index_projection::{Image, index_targets, section_key},
     model::{Defined, F64, IndexKind, OnExpire, Row, TableDef},
-    query::{AggregateFragment, Answer, Group, GroupFragment, Query, SectionPosition, Shape, SpatialProbe, effective_limit},
+    query::{AggregateFragment, Answer, Group, GroupFragment, Nearness, Query, RankedPage, SectionPosition, Shape, SpatialProbe, effective_limit},
     read::{SECTION_PAGE_WORK, TypedAnswer, admitted_staged_rows, ordered_position, ordered_row_plan, row_answer_with_staged, rows_with_staged},
     seek::OrderedPage,
 };
@@ -43,6 +43,7 @@ enum AnswerValue<'a> {
     Total { count: u64, sums: &'a [i128] },
     Spatial { rows: Vec<(Row, F64)>, resume: Option<(F64, &'a [u8], &'a [u8])> },
     SectionRows { rows: Vec<Row>, position: &'a SectionPosition },
+    ExactVector { rows: Vec<(Row, F64)>, resume: Option<(F64, &'a [u8], &'a [u8])>, examined: u64 },
 }
 
 impl RecordedAnswer {
@@ -56,6 +57,7 @@ impl RecordedAnswer {
                     query.staged.is_empty() && matches!(cursor.position, SectionPosition::Rows { .. })
                 }),
                 Shape::Count | Shape::Aggregate { .. } | Shape::Total { .. } | Shape::Spatial { .. } => query.section_after.is_none(),
+                Shape::Vector { near: Some(Nearness::Exact), .. } => query.section_after.is_none(),
                 _ => false,
             }
     }
@@ -77,7 +79,7 @@ impl RecordedAnswer {
         if !Self::can_record(query) { return Ok(None); }
         let footprint = answer.read_footprint().and_then(|footprint| footprint.derived.clone())
             .unwrap_or_else(DerivedFootprint::place_selection);
-        if matches!(query.shape, Shape::Spatial { .. }) && (answer.def.valid_time || footprint.is_place_selection()) {
+        if matches!(query.shape, Shape::Spatial { .. } | Shape::Vector { .. }) && (answer.def.valid_time || footprint.is_place_selection()) {
             return Ok(None);
         }
         if !Self::admits_dependency(query, &footprint, cut.system_time) { return Ok(None); }
@@ -111,6 +113,9 @@ impl RecordedAnswer {
         let rows = rows.filter(|row| row.live_at(time.0) && access.admits(visibility.and_then(|column| row.visibility_label(column))));
         if matches!(self.query.shape, Shape::Spatial { .. }) {
             return self.agrees_spatial(def, rows, time, access, visibility);
+        }
+        if matches!(self.query.shape, Shape::Vector { .. }) {
+            return self.agrees_exact_vector(def, rows, time, access, visibility);
         }
         if let Some(plan) = self.ordered_rows(def, access) {
             return Ok(self.replay_ordered_rows(def, &plan, rows)? == self.digest);
@@ -177,6 +182,19 @@ impl RecordedAnswer {
             if let Some(score) = probe.row_score(row) { window.add(row, &(), score); }
         }
         Ok(digest(&Answer::Ranked(window.finish()))? == Some(self.digest))
+    }
+
+    fn agrees_exact_vector<'a>(
+        &'a self, def: &'a TableDef, rows: impl Iterator<Item = &'a Row>, time: Timestamp,
+        access: RowAccess<'a>, visibility: Option<&'a str>,
+    ) -> Result<bool> {
+        if def.valid_time { return Ok(false); }
+        let Some(mut rank) = self.query.exact_vector_replay(def, self.witness.cut().basis) else { return Ok(false); };
+        let additions = admitted_staged_rows(&self.query, time, access, visibility);
+        for (row, _) in rows_with_staged(&self.query, rows.map(|row| (row, &())), additions, &()) {
+            rank.add(row, &(), None)?;
+        }
+        Ok(digest(&rank.finish())? == Some(self.digest))
     }
 
     /// Rebuild the same signed contribution over the selected current slices.
@@ -290,14 +308,23 @@ fn digest<R>(answer: &Answer<(Row, R)>) -> Result<Option<Digest>> {
         Answer::Total { count, sums } => AnswerValue::Total { count: *count, sums },
         Answer::Ranked(page) => AnswerValue::Spatial {
             rows: page.rows.iter().map(|((row, _), score)| (projected(row), *score)).collect(),
-            resume: page.resume.as_ref().map(|cursor| {
-                let position = &cursor.position;
-                (position.score, position.id.as_slice(), position.place.as_slice())
-            }),
+            resume: logical_rank_resume(page),
         },
+        Answer::Nearest { page, served } if served.exact && served.mode == Nearness::Exact => {
+            let rows = page.rows.iter().map(|((row, _), score)| (projected(row), *score)).collect();
+            let resume = logical_rank_resume(page);
+            AnswerValue::ExactVector { rows, resume, examined: served.examined }
+        }
         _ => return Ok(None),
     };
     value_digest(&value).map(Some)
+}
+
+fn logical_rank_resume<R>(page: &RankedPage<(Row, R)>) -> Option<(F64, &[u8], &[u8])> {
+    page.resume.as_ref().map(|cursor| {
+        let position = &cursor.position;
+        (position.score, position.id.as_slice(), position.place.as_slice())
+    })
 }
 
 fn projected(row: &Row) -> Row {

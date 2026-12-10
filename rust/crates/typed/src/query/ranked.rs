@@ -158,9 +158,9 @@ impl<'q, R: Clone> RankedWindow<'q, R> {
         Ok(Self::at_position(order, cut, generation, ranking, after.map(|cursor| After::Version(&cursor.position)), project, limit, footprint))
     }
 
-    /// Replays an authenticated spatial cursor on a table with one visible version per row key.
+    /// Replays an authenticated ascending cursor on a table with one visible version per row key.
     /// The logical boundary is the scored row, including when that row has since been replaced.
-    pub(super) fn replay_spatial(
+    pub(super) fn replay_ascending(
         cut: Cut, after: Option<&'q RankedCursor>, project: &'q Projection, limit: u32, footprint: ReadFootprint,
     ) -> Self {
         Self::at_position(
