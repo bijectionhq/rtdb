@@ -251,6 +251,13 @@ entity TypedRead {
         index_order(written_version, ordinal) == submission_order
     }
 
+    invariant ACutAcrossOwnersCarriesACertificate {
+        -- SHARD-v2 R58: a read whose cut spans owners may carry home's Mark at or above the cut and each touched owner's seal.
+        -- It verifies when the Mark reaches the cut, each touched owner has one seal, each seal reaches min(last grant, cut), and each authenticates.
+        -- A read of one shard carries none.
+        certificate_verifies == mark_reaches_cut and one_authentic_seal_per_owner
+    }
+
     invariant VisibleVersionsAnswerAsRetainedHistory {
         -- Holding only the visible versions changes what a read charges, never what it answers.
         visible_answer_digest == retained_answer_digest

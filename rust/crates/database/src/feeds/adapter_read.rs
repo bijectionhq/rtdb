@@ -53,6 +53,9 @@ pub struct AdapterRows {
     pub answers: Vec<TypedAnswer>,
     pub frame_digest: Option<[u8; 32]>,
     pub exact_seal: Option<rtdb_log::writer_seal::WriterSeal>,
+    /// The certificate of a cut across owners (SHARD-v2 R58): home's Mark at or above the cut and each touched owner's seal. Best
+    /// effort: absent for a read of one shard and where no Mark reaches the cut yet or an owner cannot seal here, which a retry finds.
+    pub certificate: Option<rtdb_writer::shard::CutCertificate>,
     pub work: BTreeMap<TableRef, AdapterWork>,
     /// Holds the read's memory admission through response projection.
     pub memory: Arc<ReadBudget>,
@@ -137,9 +140,13 @@ pub(crate) async fn read_typed_at(
         &mut source, &mut admission, &definitions, queries, cut, scope,
         erasures, head.incarnation_at(head.cut().basis.position()),
     ).await?;
+    let certificate = match (&source.placed, source.shard_read) {
+        (Some(placed), Some((reads, _))) => reads.certificate(&placed._cut).await.ok().flatten(),
+        _ => None,
+    };
     Ok(AdapterRows {
         cut, incarnation: head.incarnation_at(cut.basis.position()), local_sections: head.shard_placement().is_absent(),
-        register, answers: result.answers, frame_digest: None, exact_seal: None, work: result.work,
+        register, answers: result.answers, frame_digest: None, exact_seal: None, certificate, work: result.work,
         memory: Arc::new(admission), _ranked_pins: source.ranked_pins,
     })
 }

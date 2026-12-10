@@ -13,7 +13,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use crate::protocol::pages::{
-    TypedChangeSource, TypedChangesRead, cut_evidence, frame_sealed_exactly, project_typed_changes, read_cut, sealed_exactly,
+    TypedChangeSource, TypedChangesRead, certified_cut_evidence, frame_sealed_exactly, project_typed_changes, read_cut, sealed_exactly,
     typed_read_page,
 };
 use crate::protocol::{
@@ -352,7 +352,7 @@ impl ReadCall {
         let evidence = match read_evidence {
             AdapterReadEvidence::Exact => {
                 let seal = if cut.position == 0 { None } else { Some(sealed_exactly(read.exact_seal.clone(), &cut)?) };
-                Some(cut_evidence(read.frame_digest, seal))
+                Some(certified_cut_evidence(read.frame_digest, seal, read.certificate.as_ref()))
             }
             AdapterReadEvidence::Digest => {
                 let covering_seal = match &self.database {
@@ -360,7 +360,7 @@ impl ReadCall {
                         covering_seal.clone(),
                     Reading::Catalog(_) | Reading::Replica { .. } => self.covering_seal().await,
                 };
-                Some(cut_evidence(read.frame_digest, covering_seal))
+                Some(certified_cut_evidence(read.frame_digest, covering_seal, read.certificate.as_ref()))
             }
             AdapterReadEvidence::None => None,
         };

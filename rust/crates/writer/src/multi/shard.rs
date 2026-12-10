@@ -39,6 +39,7 @@ mod home;
 mod home_log;
 mod home_side;
 mod lane;
+mod evidence;
 mod marks;
 mod errors;
 mod failover_driver;
@@ -97,7 +98,8 @@ pub use port::{
 pub(crate) use port::late;
 pub use xacts::XactEnd;
 pub use marks::{MarkVector, Marks};
-pub use stream_merge::{FollowerMerge, StreamRead, fences, merge_streams};
+pub use evidence::{CutCertificate, LogSealers, MarkEvidence, OwnerEvidence, OwnerSeal, OwnerSealer, SealedHead};
+pub use stream_merge::{FollowerMerge, StreamRead, fences, merge_streams, merge_streams_over};
 pub use catalog_flush::CatalogFlush;
 pub use rtdb_fold_persisted::catalog::ShardRoot;
 pub use claims::{ClaimOpener, SHARD_CROSS_SHARD, TokenClaims};

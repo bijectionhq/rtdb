@@ -436,7 +436,7 @@ mod restore_tests {
         });
         assert!(restore_done(&done, &reference, &to, false).is_err());
         done.cut_evidence.as_mut().unwrap().proof = Some(proto::restore_cut_evidence::Proof::Exact(proto::ReadCutEvidence {
-            anchor: Some(proto::read_cut_evidence::Anchor::Genesis(proto::Empty {})), sealed: None,
+            anchor: Some(proto::read_cut_evidence::Anchor::Genesis(proto::Empty {})), sealed: None, certificate: None,
         }));
         assert!(restore_done(&done, &reference, &to, false).is_err());
         use crate::protocol::seal_evidence::{seal_evidence, tests::{genesis, seal}};
@@ -454,6 +454,7 @@ mod restore_tests {
             exact: Some(proto::ReadCutEvidence {
                 anchor: Some(proto::read_cut_evidence::Anchor::Record(proto::read_cut_evidence::Record { frame_digest: vec![3; 32].into() })),
                 sealed: Some(seal_evidence(&segment, Some(&signed), proto::SealKind::Exact)),
+                certificate: None,
             }),
         });
         assert!(restore_done(&done, &reference, &to, false).is_ok());

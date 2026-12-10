@@ -466,6 +466,7 @@ impl Sharded {
                 .collect(),
             placement: self.home.placement(),
             born: self.born.clone(),
+            sealer: Some(Arc::new(super::LogSealers { home: Arc::clone(&self.log) as Arc<dyn HomeLog>, owns: self.own_ports.clone() })),
         }
     }
 

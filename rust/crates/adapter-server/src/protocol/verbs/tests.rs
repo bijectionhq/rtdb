@@ -1992,6 +1992,7 @@ fn held_evidence(byte: u8) -> proto::ReadCutEvidence {
             },
         )),
         sealed: None,
+        certificate: None,
     }
 }
 
@@ -2013,7 +2014,7 @@ fn adapter_held_read_checks_its_cut_evidence() {
     assert!(fields::read_provenance(&cut, Some(&anchor), true).is_ok());
     assert!(fields::read_provenance(&cut, None, true).is_err(), "asked for, the evidence is present");
     assert!(fields::read_provenance(&cut, None, false).is_ok());
-    let genesis = proto::ReadCutEvidence { anchor: Some(proto::read_cut_evidence::Anchor::Genesis(proto::Empty {})), sealed: None };
+    let genesis = proto::ReadCutEvidence { anchor: Some(proto::read_cut_evidence::Anchor::Genesis(proto::Empty {})), sealed: None, certificate: None };
     assert!(fields::read_provenance(&cut, Some(&genesis), true).is_err(), "a genesis anchor names position zero only");
 }
 

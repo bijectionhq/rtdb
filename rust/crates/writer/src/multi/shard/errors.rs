@@ -6,6 +6,9 @@
 
 use rtdb_value::error::{BusyKind, Code, ConflictKind, FaultKind, IncorrectKind, Kind, UnavailableKind, UnsupportedKind};
 
+/// A cut certificate that does not verify (SHARD-v2 R58): its Mark does not reach the cut, an owner's seal is missing, repeated, behind
+/// what the Mark says the owner owes, or does not authenticate.
+pub const CERTIFICATE_INVALID: Code = Code::new("rtdb.shard/certificate-invalid", Kind::Incorrect(IncorrectKind::Invalid));
 /// A split derived the id of a shard database that was disposed of already: one id never names two incarnations.
 pub const DATABASE_DISPOSED: Code = Code::new("rtdb.shard/database-disposed", Kind::Conflict(ConflictKind::Conflict));
 /// A head that kept moving through every attempt to dispose of a shard database. It is not the log's `HEAD_MOVED`, whose

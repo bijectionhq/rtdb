@@ -424,6 +424,9 @@ pub struct ShardReads {
     /// The `Place` version of each receiver split off while this runtime ran; a shard missing here contributes to the
     /// change feed from version 0.
     pub born: BTreeMap<ShardId, Version>,
+    /// What seals the tip of each shard's own log, for the cut certificates and owner evidence of reads here (SHARD-v2 R58); `None`
+    /// where this process seals nothing, whose certificates are then refused Busy for want of a seal.
+    pub sealer: Option<Arc<dyn super::evidence::OwnerSealer>>,
 }
 
 /// One shard's part of a fresh read: the state its writer published, which holds every frame of its stream at or

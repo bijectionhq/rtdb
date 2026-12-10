@@ -721,7 +721,7 @@ fn render_suspension_receipt(
             time_micros: cut.time_micros,
         }),
         fence_head_version: cut.head_version,
-        cut_evidence: anchor.map(|anchor| proto::ReadCutEvidence { anchor: Some(anchor), sealed: None }),
+        cut_evidence: anchor.map(|anchor| proto::ReadCutEvidence { anchor: Some(anchor), sealed: None, certificate: None }),
         sealed: None,
     }
 }
@@ -1022,6 +1022,7 @@ fn restore_cut_proof(proof: &rtdb_history::lineage::restore::RestoreCutProof) ->
         RestoreCutProof::Genesis => Proof::Exact(proto::ReadCutEvidence {
             anchor: Some(proto::read_cut_evidence::Anchor::Genesis(Empty {})),
             sealed: None,
+            certificate: None,
         }),
         RestoreCutProof::Exact(exact) => Proof::Exact(restore_cut_anchor(exact)?),
         RestoreCutProof::ForkBirth(bytes) => {
@@ -1036,6 +1037,7 @@ fn restore_cut_anchor(exact: &rtdb_history::lineage::restore::RestoredCutSeal) -
     Ok(proto::ReadCutEvidence {
         anchor: Some(Anchor::Record(Record { frame_digest: Bytes::copy_from_slice(&exact.frame_digest) })),
         sealed: custody_seal(Some(&exact.sealed))?,
+        certificate: None,
     })
 }
 

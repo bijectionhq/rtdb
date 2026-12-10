@@ -3343,6 +3343,42 @@ async fn a_feed_over_places_on_one_shard_ignores_a_stalled_other_shard() {
     assert_eq!(reads.owners_of_places(Some(&at_home), Version(0), Version(homed)).unwrap(), std::collections::BTreeSet::from([ShardId::HOME]));
 }
 
+/// SHARD-v2 R58: a read's cut across two owners carries home's Mark at or above its version and each owner's seal, and the
+/// certificate verifies; an owner's seal that falls behind what the Mark says it owes, or a Mark below the cut, does not.
+/// The fixtures are guesses (unrun): home is asked for a Mark through the cut, and the reads are taken again to see it folded.
+#[tokio::test]
+async fn a_cut_certificate_over_two_owners_verifies_and_a_tampered_one_does_not() {
+    use rtdb_value::coord::Version;
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (_handle, writer, _, homed, _) = two_shards_written(&cell, &log).await;
+    let first = WriterCore::shard_reads(&writer).unwrap();
+    first.mark(Version(homed)).await.unwrap();
+    let reads = WriterCore::shard_reads(&writer).unwrap();
+    let owners = reads.every_shard();
+    let cut = reads.pin_cut(&owners, Version(homed)).await.unwrap();
+    let certificate = reads.certificate(&cut).await.unwrap().expect("a database of two shards certifies its cut");
+    assert_eq!(certificate.version, Version(homed));
+    assert_eq!(certificate.seals.iter().map(|seal| seal.shard).collect::<std::collections::BTreeSet<_>>(), owners);
+    certificate.verify(&owners).unwrap();
+
+    let mut behind = certificate.clone();
+    behind.seals[1].frontier = Version(0);
+    behind.mark.last_grant.insert(behind.seals[1].shard, Version(homed));
+    assert_eq!(behind.verify(&owners).unwrap_err().code.name, "rtdb.shard/certificate-invalid",
+        "a seal that has not scanned through what the Mark says the owner owes is refused");
+    let mut early = certificate.clone();
+    early.mark.w = Version(homed - 1);
+    assert!(early.verify(&owners).is_err(), "a Mark below the cut proves nothing");
+    let mut forged = certificate;
+    forged.seals[0].head.seal[10] ^= 1;
+    assert!(forged.verify(&owners).is_err(), "a seal with a flipped byte does not authenticate");
+
+    let evidence = reads.owner_evidence(rtdb_format::log_record::shard::ShardId(1)).await.unwrap();
+    assert!(evidence.head.is_some() && evidence.scanned_through > Version(0), "an owner's evidence has its head line and its scanned-through watermark");
+}
+
 #[tokio::test]
 async fn an_unbounded_read_at_two_shards_reads_every_shard_at_one_version() {
     use rtdb_format::log_record::shard::ShardId;

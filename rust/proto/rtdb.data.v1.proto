@@ -1163,6 +1163,40 @@ message ReadCutEvidence {
   // carries its Exact seal on a named-position read or an erase receipt.
   // Position zero uses the genesis anchor without a batch seal.
   SealEvidence sealed = 3;
+  // Present on a read whose cut spans owners (SHARD-v2 R58): home's Mark at or
+  // above the cut and each touched owner's seal, which a client checks without
+  // asking any node. Absent for a database of one shard, and where the serving
+  // node could not yet certify the cut.
+  CutCertificate certificate = 4;
+}
+
+// The certificate of a cut across owners. It verifies when mark_w reaches
+// version, each touched owner has exactly one seal, each seal's frontier
+// reaches min(its last grant in mark_grants, version), and each seal
+// authenticates under the genesis of its own segment.
+message CutCertificate {
+  message Grant {
+    uint32 shard = 1;
+    uint64 version = 2;
+  }
+  message OwnerSeal {
+    uint32 shard = 1;
+    uint64 epoch = 2;
+    // The version the owner's reader had scanned its stream through when its
+    // head was sealed.
+    uint64 frontier = 3;
+    // 16 bytes: the database the seal belongs to.
+    bytes database = 4;
+    // The log position of that database the seal holds.
+    uint64 lsn = 5;
+    // WriterSeal::bytes: the segment genesis and the batch seal of the tip.
+    bytes seal = 6;
+  }
+  uint64 version = 1;
+  // The w of home's Mark and the last version it lists as granted to each shard.
+  uint64 mark_w = 2;
+  repeated Grant mark_grants = 3;
+  repeated OwnerSeal seals = 4;
 }
 
 // One measure of physical work, with how far it is known.

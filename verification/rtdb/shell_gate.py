@@ -8231,6 +8231,38 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_a_cut_across_owners_carries_a_certificate_that_checks_the_mark_and_every_owner_s_seal(self):
+        shell = "cut-certificate"
+        for law, original, mutants in (
+            ("a certificate's Mark reaches the cut it certifies (SHARD-v2 R58, V5')",
+             "if self.mark.w < self.version {", ("if false {", "if self.mark.w > self.version {")),
+            ("a certificate holds exactly one seal for each owner the read touched (SHARD-v2 R58)",
+             "if sealed.len() != self.seals.len() || sealed != *owners {", ("if sealed != *owners {", "if sealed.len() != self.seals.len() {")),
+            ("an owner's seal reaches what the Mark says the owner owes at the cut, min(last grant, version) (SHARD-v2 R58, V5')",
+             "map_or(Version(0), |last| (*last).min(self.version));", ("map_or(Version(0), |last| *last);", "map_or(Version(0), |_| Version(0));")),
+            ("an owner's seal reaches what the Mark says the owner owes at the cut, min(last grant, version) (SHARD-v2 R58, V5')",
+             "if seal.frontier < owed {", ("if seal.frontier > owed {",)),
+            ("an owner's seal authenticates under its own segment's genesis at the log position it names (SHARD-v2 R58)",
+             "if !authentic(seal) {", ("if false {",)),
+            ("an owner's seal authenticates under its own segment's genesis at the log position it names (SHARD-v2 R58)",
+             "WriterSeal::authenticates_exact(&seal.head.seal, seal.head.database, seal.head.lsn)",
+             ("WriterSeal::authenticates_exact(&seal.head.seal, seal.head.database, 1)", "WriterSeal::authenticates_exact(&seal.head.seal, [0; 16], seal.head.lsn)")),
+            ("the Mark a certificate carries is a durable Mark at or above the cut, never one below it (SHARD-v2 R58, §3)",
+             "if mark.w < version {", ("if false {",)),
+            ("an owner's frontier is read before its head is sealed, so the seal covers at least it (SHARD-v2 R58)",
+             "let scanned_through = reader.applied();\n        let epoch = reader.epoch();\n        let head = match &self.sealer {",
+             ("let epoch = reader.epoch();\n        let head = match &self.sealer {",)),
+            ("a cut's certificate seals every owner it holds, and refuses Busy where one cannot be sealed (SHARD-v2 R58)",
+             "for shard in cut.shards() {", ("for shard in std::iter::once(ShardId::HOME) {",)),
+            ("a log's tip seal is the writer's committed seal at the log head, signed now under its segment's key (SHARD-v2 R58)",
+             "let seal = seat.writer.committed_seal(head).await", ("let seal = seat.writer.committed_seal(genesis.base).await",)),
+            ("a read across owners certifies the pinned cut it read at, never another (SHARD-v2 R58)",
+             "reads.certificate(&placed._cut).await.ok().flatten()", ("None",)),
+            ("a read reply that asked for cut evidence carries the cut's certificate (SHARD-v2 R58)",
+             "certified_cut_evidence(read.frame_digest, seal, read.certificate.as_ref())", ("certified_cut_evidence(read.frame_digest, seal, None)",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_an_ordered_index_may_order_by_the_version_filled_at_commit(self):
         shell = "version-ordinal-index"
         for law, original, mutants in (
