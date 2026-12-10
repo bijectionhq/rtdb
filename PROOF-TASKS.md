@@ -2624,3 +2624,12 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 - obligation: no write into a receiver database (deadline slots, Adopted, re-admitted files) precedes the Place that names its shard; a database prepared for a shard no Place names is retired or unplaced and holds no frame.
 - maps-to: SHARD-v2 §2, R1; `verification/rtdb/shells/receiver-placed.json`.
 - mutation-controls: `verification/rtdb/shell_gate.py::test_a_receiver_database_holds_nothing_until_its_place_is_durable_and_an_unplaced_one_is_disposed_of`.
+
+## SHARD-v2 R28: a handoff carries the kept-total counts of its places (v2-carry-trim)
+
+- status: todo
+- cause: `ShardWriter::carry_kept_totals` runs before the receiver's `Adopted` in `adopt_tail`, `finish_merge_own` and `merge_remote`, reading the giver's head (`DbHead::moved_carries`) and making the receiver's kept counts at the moved places exactly the giver's (`DbHead::with_handed_carries`), so an erase the giver's log was trimmed past still reaches the receiver.
+- files: `rust/crates/writer/src/multi/shard/writer/adoption.rs` (`carry_kept_totals`), `rust/crates/writer/src/multi/shard/own_log.rs`, `rust/crates/writer/src/multi/shard/remote_topology.rs`, `rust/crates/fold-persisted/src/history/erasure.rs` (`moved_carries`, `with_handed_carries`).
+- obligation: extend the V8 handoff statement (`ShardedOrder.tla`, the adopted-replay laws) so the receiver's kept-count map restricted to the moved places equals the giver's at the `Place`, whether the giver's counts come from its root or its tail, and a repeat of the handoff changes nothing (keyed by the `Place` version).
+- maps-to: SHARD-v2 ix-guard R28, SHARD-v1 V8; `verification/rtdb/shells/shard-kept-totals.json`.
+- mutation-controls: `verification/rtdb/shell_gate.py::test_a_kept_total_carry_moves_with_its_place_from_the_givers_head_not_its_tail_alone` (the carry read from the tail alone, the stale copy kept, an unmoved place carried, no carry before `Adopted`, the repeat not idempotent).

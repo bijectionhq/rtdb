@@ -25,7 +25,7 @@ impl ShardWriter {
         self.settle().await?;
         self.catch_up().await?;
         if !carried.is_empty() && self.applied_through() <= erased_at {
-            return Err(Anomaly::from_code(rtdb_typed::errors::STAGED_INDEX_UNCOVERED,
+            return Err(Anomaly::from_code(crate::errors::KEPT_TOTAL_UNCONFIRMED,
                 "A shard has not applied the erase whose carry confirmation it owes"));
         }
         Ok(carried.iter().map(|total| KeptTotalIdentity { database: *database.as_bytes(), ..total.clone() }).collect())

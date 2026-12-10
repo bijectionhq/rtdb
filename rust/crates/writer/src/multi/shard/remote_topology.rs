@@ -25,7 +25,7 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 
 use rtdb_format::log_record::{Record, shard::{PlaceRange, ShardId, ShardRecord}};
-use rtdb_fold_persisted::history::{PlacedRange, ShardPlacement};
+use rtdb_fold_persisted::{head::HeadState, history::{PlacedRange, ShardPlacement}};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}};
 use uuid::Uuid;
 
@@ -304,6 +304,9 @@ pub async fn merge_remote(
             home_writer.apply_tail(&frames, Vec::new(), handoff.place, &handoff.places).await?;
             // The giver's deadline slots come back with its places, before home adopts them (SHARD-v2 R12, V8).
             home_writer.carry_slots(log.as_ref(), &handoff.places).await?;
+            // The giver's head, read as a follower reads it, holds its carries whether or not its log still holds the erase.
+            let followed = heads.durable_head(giver).await?.head;
+            home_writer.carry_kept_totals(&followed, handoff.place, &handoff.places)?;
             let root = listed.as_ref().map(|root| root.root.digest);
             adopted = home_writer.append_adopted(handoff.place, giver, root, tail).await?;
         }
@@ -330,8 +333,8 @@ pub async fn merge_remote(
 /// read through their databases' read seats (`giver_log`, `home_log`), not through home. Idempotent, keyed by the
 /// `Place`'s version.
 pub async fn adopt_over(
-    home: &dyn HomeSide, home_log: &dyn StreamTail, giver_log: &dyn HomeLog, handoff: &Handoff, receiver: &mut ShardWriter,
-    frontier: Version, unpublished: u64,
+    home: &dyn HomeSide, home_log: &dyn StreamTail, giver_log: &dyn HomeLog, giver_head: &HeadState, handoff: &Handoff,
+    receiver: &mut ShardWriter, frontier: Version, unpublished: u64,
 ) -> Result<Option<Bound>> {
     if receiver.shard() != handoff.receiver {
         return Err(invalid("Only the shard a Place gave places to adopts its tail"));
@@ -340,7 +343,7 @@ pub async fn adopt_over(
         return Ok(None);
     }
     let complete = home.completeness(handoff.giver, handoff.place).await?;
-    adopt_tail(complete, home_log, giver_log, handoff, receiver, frontier, unpublished).await
+    adopt_tail(complete, home_log, giver_log, giver_head, handoff, receiver, frontier, unpublished).await
 }
 
 /// Fails over `shard`, whose writer on `failed` died at epoch `failed_epoch` (SHARD-v1 §9, SHARD-v2 §7): the head CAS

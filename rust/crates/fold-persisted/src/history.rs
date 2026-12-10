@@ -23,6 +23,7 @@ mod text_epochs;
 
 pub(crate) use {definitions::Definitions, erasure::Erasure, lineage::Lineage, retention::Retention, scoped_hold::HeldScope};
 pub use retention::RaisedFloor;
+pub use erasure::KeptCarries;
 pub use source::Source;
 pub(crate) use text_epochs::TextEpochs;
 pub use edits::{HoldChange, ScopedHoldEdit, TableDefinitions};

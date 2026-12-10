@@ -41,6 +41,45 @@
       "require": {
         "a node that seats a shard reports its owed carry confirmations on every reconcile pass (SHARD-v2 ix-guard, R28)": "report_owed_shard_kept_totals\\(&opener, writer, own, Db\\(database\\)\\)\\.await;\\s*routers\\.and\\(totals\\)"
       }
+    },
+    {
+      "paths": ["rust/crates/writer/src/multi/shard/writer/adoption.rs"],
+      "require": {
+        "a handoff reads the giver's carries of the moved places from its head, root and tail alike, never the replayed tail alone (SHARD-v2 ix-guard, R28, V8)": "let carries = giver\\.meta\\.moved_carries\\(\\|at\\| moved\\.holds_carry\\(at\\)\\);",
+        "the receiver's carries of the moved places become exactly the giver's, so none of its stale copy survives (SHARD-v2 ix-guard, R28, V8)": "let meta = head\\.meta\\.with_handed_carries\\(\\|at\\| moved\\.holds_carry\\(at\\), &carries\\)\\?;\\s*self\\.rebase\\(head\\.with_meta\\(Arc::new\\(meta\\)\\)\\)",
+        "a carry handoff is keyed by the Place and writes nothing before the receiver's Place is durable (SHARD-v2 ix-guard, R28, V8)": "if self\\.adopted\\(place\\) \\{\\s*return Ok\\(\\(\\)\\);\\s*\\}\\s*self\\.require_placed\\(\\)\\?;\\s*let moved = MovedPlaces::new\\(places, self\\.typed_places\\);\\s*let carries",
+        "a repeated carry handoff finds the same counts and changes none (SHARD-v2 ix-guard, R28, V8)": "if head\\.meta\\.moved_carries\\(\\|at\\| moved\\.holds_carry\\(at\\)\\) == carries \\{\\s*return Ok\\(\\(\\)\\);\\s*\\}"
+      }
+    },
+    {
+      "paths": ["rust/crates/fold-persisted/src/history/erasure.rs"],
+      "require": {
+        "a head's carries of some places are its kept counts at those places (SHARD-v2 ix-guard, R28, V8)": "\\.filter\\(\\|\\(\\(_, place, _\\), _\\)\\| keep\\(place\\)\\)\\s*\\.map\\(\\|\\(key, rows\\)\\| \\(key\\.clone\\(\\), \\*rows\\)\\)\\.collect\\(\\)",
+        "a handed carry replaces the receiver's stale counts at the moved places and only those (SHARD-v2 ix-guard, R28, V8)": "for key in stale \\{\\s*kept\\.remove\\(&key\\);\\s*\\}\\s*for \\(key, rows\\) in carries \\{\\s*if keep\\(&key\\.1\\) && \\*rows != 0 \\{"
+      }
+    },
+    {
+      "paths": ["rust/crates/writer/src/multi/shard/own_log.rs"],
+      "require": {
+        "a split's receiver carries the moved places' kept totals from the giver's head before its Adopted (SHARD-v2 ix-guard, R28, V8)": "receiver\\.carry_kept_totals\\(giver_head, handoff\\.place, &handoff\\.places\\)\\?;\\s*receiver\\.append_adopted",
+        "a merge into home carries the giver's kept totals from its head before home's Adopted (SHARD-v2 ix-guard, R28, V8)": "home_writer\\.carry_kept_totals\\(giver\\.head\\(\\), handoff\\.place, &handoff\\.places\\)\\?;"
+      },
+      "forbid": {
+        "a handoff never carries slots and adopts without carrying the kept totals, the tail alone (SHARD-v2 ix-guard, R28, V8)": "carry_slots\\([^;]*;(?:\\s*//[^\\n]*)*\\s*\\w+\\.append_adopted"
+      }
+    },
+    {
+      "paths": ["rust/crates/writer/src/multi/shard/remote_topology.rs"],
+      "require": {
+        "a merge driven from home carries the giver's kept totals from its followed head before home's Adopted (SHARD-v2 ix-guard, R28, V8)": "let followed = heads\\.durable_head\\(giver\\)\\.await\\?\\.head;\\s*home_writer\\.carry_kept_totals\\(&followed, handoff\\.place, &handoff\\.places\\)\\?;",
+        "a receiver on another node carries from the giver's head it is handed (SHARD-v2 ix-guard, R28, V8)": "adopt_tail\\(complete, home_log, giver_log, giver_head, handoff, receiver, frontier, unpublished\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/writer/src/multi/shard/sharded.rs"],
+      "require": {
+        "a split's giver hands its head, not its log tail, to the receiver's adoption (SHARD-v2 ix-guard, R28, V8)": "\\.head\\(\\)\\.clone\\(\\);\\s*adopt_own\\(&self\\.home, self\\.log\\.as_ref\\(\\), giver_log\\.as_ref\\(\\), &giver_head, &handoff,"
+      }
     }
   ]
 }

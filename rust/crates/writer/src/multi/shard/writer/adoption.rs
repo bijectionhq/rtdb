@@ -204,6 +204,28 @@ impl ShardWriter {
         self.port.adopt_slots(&moved, slots).await
     }
 
+    /// Carries the kept-total counts of the `places` a handoff moves to this shard from `giver`, the giver's head as its
+    /// root and its tail hold it (SHARD-v2 ix-guard, R28, SHARD-v1 V8): the receiver's carries for the moved places equal
+    /// the giver's, whether the erase that counted them lies in the log tail the receiver replayed or was trimmed below the
+    /// giver's root, where no replay finds it. Run before [`Self::append_adopted`] and keyed by the `Place` at `place`: once
+    /// that `Place` is adopted it does nothing, and run again before it, it finds the same counts and changes none. The
+    /// receiver holds nothing before its `Place` ([`Self::require_placed`]). The counts reach the receiver's own root with
+    /// its next flush, as the census it rebases at the split does.
+    pub(crate) fn carry_kept_totals(&mut self, giver: &HeadState, place: Version, places: &[PlaceRange]) -> Result<()> {
+        if self.adopted(place) {
+            return Ok(());
+        }
+        self.require_placed()?;
+        let moved = MovedPlaces::new(places, self.typed_places);
+        let carries = giver.meta.moved_carries(|at| moved.holds_carry(at));
+        let head = self.pipeline.durable().head().clone();
+        if head.meta.moved_carries(|at| moved.holds_carry(at)) == carries {
+            return Ok(());
+        }
+        let meta = head.meta.with_handed_carries(|at| moved.holds_carry(at), &carries)?;
+        self.rebase(head.with_meta(Arc::new(meta)))
+    }
+
     /// Refuses [`TOPOLOGY_INVALID`](crate::multi::shard::errors::TOPOLOGY_INVALID) unless the `Place` that names this shard
     /// is durable in home's stream and folded into the placement map this shard applied (SHARD-v2 §2, SHARD-v1 §9): the
     /// shard's epoch there is its own and it owns a place. Nothing is written into the shard's database before that, so a

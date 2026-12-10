@@ -140,12 +140,12 @@ async fn a_split_is_placed_once_and_adopted_once_by_a_receiver_on_another_machin
     let mut fresh = ShardWriter::new(parts_on(&loopback.database, receiver, handoff.epoch, Arc::clone(&receiver_port) as Arc<dyn ShardPort>)).unwrap();
     let giver_log = ReadTail(loopback.databases.reader(loopback.database_of(1)).unwrap());
     let giver_reader = loopback.databases.reader(loopback.database_of(1)).unwrap();
-    let adopted = adopt_over(&*side, loopback.database.log.as_ref(), giver_reader.as_ref(), &handoff, &mut fresh, Version(0), 16 << 20)
+    let adopted = adopt_over(&*side, loopback.database.log.as_ref(), giver_reader.as_ref(), one.head(), &handoff, &mut fresh, Version(0), 16 << 20)
         .await.unwrap().expect("the receiver adopts the giver's tail");
     assert_eq!(fresh.applied_through(), Version(written), "the receiver's state is the giver's through the Place (V8)");
     assert!(adopted.through >= handoff.place);
     assert_eq!(
-        adopt_over(&*side, loopback.database.log.as_ref(), giver_reader.as_ref(), &handoff, &mut fresh, Version(0), 16 << 20).await.unwrap(),
+        adopt_over(&*side, loopback.database.log.as_ref(), giver_reader.as_ref(), one.head(), &handoff, &mut fresh, Version(0), 16 << 20).await.unwrap(),
         None, "Adopted is idempotent, keyed by the Place's version");
     assert!(giver_log.tail(giver, Version(0), Version(u64::MAX)).await.unwrap().iter().any(|frame| frame.version.0 == written),
         "the giver's tail is read from its database's read seat");

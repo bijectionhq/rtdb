@@ -1025,8 +1025,12 @@ impl Runtime {
                     continue;
                 }
             };
+            let Some(giver_head) = self.slots.get(&giver).map(|slot| slot.writer.head().clone()) else {
+                self.problem(format!("shard {} adopts the carries of shard {}, which no longer runs", pending.handoff.receiver.0, giver.0));
+                continue;
+            };
             let adopted = adopt_own(
-                &self.home, self.log.as_ref(), giver_log.as_ref(), &pending.handoff, &mut pending.writer, pending.frontier, UNPUBLISHED,
+                &self.home, self.log.as_ref(), giver_log.as_ref(), &giver_head, &pending.handoff, &mut pending.writer, pending.frontier, UNPUBLISHED,
             ).await;
             match adopted {
                 Ok(_) => {

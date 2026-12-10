@@ -111,13 +111,13 @@ async fn a_split_gives_places_to_a_new_shard_which_adopts_the_giver_s_tail_once(
 
     let giver_log = own_log_of(&database, ShardId(1)).await;
     let mut two = ShardWriter::new(parts(&database, ShardId(2), 1).await).unwrap();
-    let adopted = adopt_own(&database.home, database.log.as_ref(), giver_log.as_ref(), &handoff, &mut two, Version(0), ROOMY)
+    let adopted = adopt_own(&database.home, database.log.as_ref(), giver_log.as_ref(), one.head(), &handoff, &mut two, Version(0), ROOMY)
         .await.unwrap().unwrap();
     assert!(adopted.through > handoff.place);
     assert!(two.adopted(handoff.place));
     assert_eq!(two.applied_through(), Version(written), "the receiver's state is the giver's through the Place (V8)");
     assert_eq!(two.places(), vec![PlacedRange::Prefixes { start: 0x4000_0000, end: Some(0x6000_0000) }]);
-    assert_eq!(adopt_own(&database.home, database.log.as_ref(), giver_log.as_ref(), &handoff, &mut two, Version(0), ROOMY).await.unwrap(), None,
+    assert_eq!(adopt_own(&database.home, database.log.as_ref(), giver_log.as_ref(), one.head(), &handoff, &mut two, Version(0), ROOMY).await.unwrap(), None,
         "Adopted is idempotent, keyed by the Place's version");
 
     let frames = database.own_frames(ShardId(2));
@@ -149,7 +149,7 @@ async fn a_receiver_does_not_adopt_before_the_giver_is_complete_through_the_plac
     let granted = giver.grant(early).await.unwrap();
     let later = Handoff { place: Version(granted.grants[0].version.0 + 1), ..handoff.clone() };
     let mut two = ShardWriter::new(parts(&database, ShardId(2), 1).await).unwrap();
-    let refused = adopt_own(&database.home, database.log.as_ref(), giver.log().as_ref(), &later, &mut two, Version(0), ROOMY).await.unwrap_err();
+    let refused = adopt_own(&database.home, database.log.as_ref(), giver.log().as_ref(), one.head(), &later, &mut two, Version(0), ROOMY).await.unwrap_err();
     assert_eq!(refused.code, crate::multi::shard::errors::GIVER_INCOMPLETE);
     assert!(!two.adopted(later.place));
 
@@ -554,7 +554,7 @@ async fn a_split_carries_the_deadline_slots_of_the_moved_places_to_the_receiver_
     let receiver_log = own_log_of(&database, ShardId(2)).await;
     assert!(slots_of(receiver_log.as_ref()).await.is_empty(), "the receiver holds no slot before it adopts");
 
-    adopt_own(&database.home, database.log.as_ref(), giver_log.as_ref(), &handoff, &mut two, Version(0), ROOMY).await.unwrap().unwrap();
+    adopt_own(&database.home, database.log.as_ref(), giver_log.as_ref(), one.head(), &handoff, &mut two, Version(0), ROOMY).await.unwrap().unwrap();
     assert_eq!(
         slots_of(receiver_log.as_ref()).await,
         std::collections::BTreeMap::from([(slot_row(b"moved").row_key, 10)]),
@@ -563,7 +563,7 @@ async fn a_split_carries_the_deadline_slots_of_the_moved_places_to_the_receiver_
 
     // Adopted once per Place: asked again, the handoff changes nothing, even where the receiver re-armed the slot since.
     seeded(receiver_log.as_ref(), &[(b"moved", 77, 1)]).await;
-    assert_eq!(adopt_own(&database.home, database.log.as_ref(), giver_log.as_ref(), &handoff, &mut two, Version(0), ROOMY).await.unwrap(), None);
+    assert_eq!(adopt_own(&database.home, database.log.as_ref(), giver_log.as_ref(), one.head(), &handoff, &mut two, Version(0), ROOMY).await.unwrap(), None);
     assert_eq!(slots_of(receiver_log.as_ref()).await, std::collections::BTreeMap::from([(slot_row(b"moved").row_key, 77)]));
     assert!(slots_of(giver_log.as_ref()).await.contains_key(&slot_row(b"kept").row_key), "the giver keeps the slots of the places it keeps");
 }
@@ -699,7 +699,7 @@ async fn a_generation_follows_its_place_through_a_split_and_only_the_receiver_ma
     let mut two = ShardWriter::new(parts(&database, ShardId(2), 1).await).unwrap().with_typed_places(router_places);
     assert!(two.held_router_generations().await.unwrap().is_empty(), "a receiver holds nothing of the place before it adopts it");
 
-    adopt_own(&database.home, database.log.as_ref(), giver_log.as_ref(), &handoff, &mut two, Version(0), ROOMY).await.unwrap().unwrap();
+    adopt_own(&database.home, database.log.as_ref(), giver_log.as_ref(), one.head(), &handoff, &mut two, Version(0), ROOMY).await.unwrap().unwrap();
     let held = two.held_router_generations().await.unwrap();
     assert_eq!(held.iter().map(|(generation, _)| generation.id().clone()).collect::<Vec<_>>(), [id.clone()],
         "the receiver holds the generation of the place it was given");
@@ -717,7 +717,7 @@ async fn a_generation_of_a_place_the_giver_keeps_stays_with_it_through_a_split()
     let kept = stage_router(&mut one, b"kept").await.unwrap();
     let handoff = split(&database.home, &mut one, ShardId(2), vec![prefixes(0x40, 0x60)]).await.unwrap();
     let mut two = ShardWriter::new(parts(&database, ShardId(2), 1).await).unwrap().with_typed_places(kept_places);
-    adopt_own(&database.home, database.log.as_ref(), giver_log.as_ref(), &handoff, &mut two, Version(0), ROOMY).await.unwrap().unwrap();
+    adopt_own(&database.home, database.log.as_ref(), giver_log.as_ref(), one.head(), &handoff, &mut two, Version(0), ROOMY).await.unwrap().unwrap();
     assert!(two.held_router_generations().await.unwrap().is_empty(), "the receiver holds no generation of a place it was not given");
     router_change(&mut one, RouterChange::Activate { id: generation_staged_by(&kept, b"kept"), coverage: covered() }).await.unwrap();
 }
@@ -780,7 +780,7 @@ async fn a_shard_confirms_the_kept_totals_of_an_erase_under_the_database_its_str
     let carried = std::collections::BTreeSet::from([total.clone()]);
     let erased_at = two.applied_through();
     let pending = two.kept_total_witnesses(stream, erased_at, &carried).await.unwrap_err();
-    assert_eq!(pending.code, rtdb_typed::errors::STAGED_INDEX_UNCOVERED, "a shard that has not applied the erase owes its confirmation");
+    assert_eq!(pending.code, crate::errors::KEPT_TOTAL_UNCONFIRMED, "a shard that has not applied the erase owes its confirmation");
     assert!(two.kept_total_witnesses(stream, erased_at, &Default::default()).await.unwrap().is_empty(), "an erase that kept no total owes none");
 
     stage_router(&mut two, b"alpha").await.unwrap();
@@ -788,4 +788,57 @@ async fn a_shard_confirms_the_kept_totals_of_an_erase_under_the_database_its_str
     let confirmed = two.kept_total_witnesses(stream, erased_at, &carried).await.unwrap();
     assert_eq!(confirmed, std::collections::BTreeSet::from([KeptTotalIdentity { database: *stream.as_bytes(), ..total }]),
         "the shard names its own database, the one its stream lives in, for each total the erase kept");
+}
+
+/// A kept-total carry is part of the state of the place it lies at, so it moves with the place from the giver's head, its
+/// root and its tail alike (SHARD-v2 ix-guard, R28, SHARD-v1 V8): a giver whose log was trimmed past the erase leaves no
+/// frame for the receiver to replay, and the receiver's carry for the moved places still equals the giver's.
+#[tokio::test]
+async fn a_split_carries_the_kept_totals_of_the_moved_places_though_the_givers_log_was_trimmed_past_the_erase() {
+    use rtdb_fold_persisted::history::KeptCarries;
+    use rtdb_value::timestamp::Timestamp;
+    let database = Database::new();
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    let mut one = database.writer(ShardId(1), 1).await.with_typed_places(slot_places);
+    let giver_log = own_log_of(&database, ShardId(1)).await;
+    // The erase that counted these lies below the giver's root: no frame of its log holds it, so a replay of the tail finds none.
+    let key = rtdb_typed::index::section::SectionKey { table: TableRef::new("app", "items"), identity: [7; 32], generation: 1 };
+    let at = |place: &[u8]| (key.clone(), place.to_vec(), Timestamp(100));
+    let giver_holds: KeptCarries = KeptCarries::from([(at(b"moved"), 3), (at(b"kept"), 1)]);
+    let head = one.head().clone();
+    let meta = head.meta.with_handed_carries(|_| true, &giver_holds).unwrap();
+    one.rebase(head.with_meta(std::sync::Arc::new(meta))).unwrap();
+    assert_eq!(one.head().meta.moved_carries(|_| true), giver_holds);
+
+    let handoff = split(&database.home, &mut one, ShardId(2), vec![prefixes(0x40, 0x60)]).await.unwrap();
+    let mut two = ShardWriter::new(parts(&database, ShardId(2), 1).await).unwrap().with_typed_places(slot_places);
+    assert!(two.head().meta.moved_carries(|_| true).is_empty(), "the receiver holds no carry before it adopts");
+
+    adopt_own(&database.home, database.log.as_ref(), giver_log.as_ref(), one.head(), &handoff, &mut two, Version(0), ROOMY).await.unwrap().unwrap();
+    assert_eq!(
+        two.head().meta.moved_carries(|_| true), KeptCarries::from([(at(b"moved"), 3)]),
+        "the receiver's carry for the moved places equals the giver's, and no other place's",
+    );
+    assert_eq!(two.head().meta.kept_erased_count(&key, b"moved", Timestamp(100), Timestamp::MAX).unwrap(), 3,
+        "a purge reads the moved place's total at its new owner");
+    assert_eq!(one.head().meta.moved_carries(|_| true), giver_holds, "the giver keeps what it held");
+
+    // Keyed by the Place: asked again, the handoff changes nothing, even where the receiver's count moved since.
+    let changed = KeptCarries::from([(at(b"moved"), 9)]);
+    let head = two.head().clone();
+    let meta = head.meta.with_handed_carries(|_| true, &changed).unwrap();
+    two.rebase(head.with_meta(std::sync::Arc::new(meta))).unwrap();
+    two.carry_kept_totals(one.head(), handoff.place, &[prefixes(0x40, 0x60)]).unwrap();
+    assert_eq!(two.head().meta.moved_carries(|_| true), changed);
+}
+
+/// A receiver holds nothing before the `Place` that names it (`require_placed`), carries included.
+#[tokio::test]
+async fn a_receiver_holds_no_carry_before_its_place() {
+    let database = Database::new();
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    let one = database.writer(ShardId(1), 1).await.with_typed_places(slot_places);
+    let mut three = ShardWriter::new(parts(&database, ShardId(3), 1).await).unwrap().with_typed_places(slot_places);
+    let refused = three.carry_kept_totals(one.head(), Version(1), &[prefixes(0x40, 0x60)]).unwrap_err();
+    assert_eq!(refused.code, crate::multi::shard::errors::TOPOLOGY_INVALID, "no carry is written before the Place");
 }

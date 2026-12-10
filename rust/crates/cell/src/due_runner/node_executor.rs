@@ -503,7 +503,7 @@ pub async fn report_owed_shard_kept_totals(
 }
 
 fn carry_confirmation_pending() -> Anomaly {
-    Anomaly::from_code(rtdb_typed::errors::STAGED_INDEX_UNCOVERED, "The erase still needs its kept totals confirmed by every shard database")
+    Anomaly::from_code(rtdb_writer::errors::KEPT_TOTAL_UNCONFIRMED, "The erase still needs its kept totals confirmed by every shard database")
 }
 
 fn family_resolution_pending() -> Anomaly {

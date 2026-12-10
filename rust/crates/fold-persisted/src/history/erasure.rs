@@ -9,6 +9,9 @@ use rtdb_value::coord::TimedCut as Cut;
 
 use crate::{history::DbHead, meta::Map};
 
+/// The kept counts of some logical places, keyed as a head holds them: projection section, place, admission time.
+pub type KeptCarries = std::collections::BTreeMap<(SectionKey, Vec<u8>, Timestamp), u64>;
+
 /// The most open erases the fold keeps apart; past it, a new erase lowers the newest one's deadline instead, which is
 /// earlier for every erase it then stands for.
 const OPEN_ERASURES: usize = 1024;
@@ -49,6 +52,35 @@ impl DbHead {
         self.index.erasure.kept_counts.range(lo..=hi)
             .filter(|((_, _, at), _)| *at < valid_until)
             .try_fold(0u64, |rows, (_, count)| rows.checked_add(*count).ok_or_else(kept_count_overflow))
+    }
+
+    /// The kept counts at the logical places `keep` holds, as this head's root and tail hold them now (SHARD-v2 ix-guard,
+    /// R28, SHARD-v1 V8): what a handoff of those places carries, whether the erase that counted them lies in the log tail
+    /// or was trimmed below the giver's root.
+    pub fn moved_carries(&self, keep: impl Fn(&[u8]) -> bool) -> KeptCarries {
+        self.index.erasure.kept_counts.iter()
+            .filter(|((_, place, _), _)| keep(place))
+            .map(|(key, rows)| (key.clone(), *rows)).collect()
+    }
+
+    /// This head with the kept counts at the places `keep` holds made exactly `carries`, the giver's: the receiver's state for
+    /// the moved places equals the giver's. Idempotent: a handoff repeated changes nothing.
+    pub fn with_handed_carries(&self, keep: impl Fn(&[u8]) -> bool, carries: &KeptCarries) -> Result<Self> {
+        if self.moved_carries(&keep) == *carries {
+            return Ok(self.clone());
+        }
+        let mut next = self.clone();
+        let kept = &mut next.index_mut().erasure.kept_counts;
+        let stale: Vec<_> = kept.iter().filter(|((_, place, _), _)| keep(place)).map(|(key, _)| key.clone()).collect();
+        for key in stale {
+            kept.remove(&key);
+        }
+        for (key, rows) in carries {
+            if keep(&key.1) && *rows != 0 {
+                kept.insert(key.clone(), *rows);
+            }
+        }
+        Ok(next)
     }
 
     pub fn kept_erased_places<'a>(&'a self, section: &'a SectionKey, through: Timestamp) -> impl Iterator<Item = &'a [u8]> {

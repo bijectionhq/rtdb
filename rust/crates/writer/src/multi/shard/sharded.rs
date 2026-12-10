@@ -516,7 +516,9 @@ impl Sharded {
             None if giver == ShardId::HOME => Arc::clone(&self.log) as Arc<dyn HomeLog>,
             None => return Err(invalid("No database of its own holds the giver's stream")),
         };
-        adopt_own(&self.home, self.log.as_ref(), giver_log.as_ref(), &handoff, &mut writer, frontier, self.limits.unpublished_bytes).await?;
+        // The giver's carries come from its head, root and tail alike (SHARD-v2 ix-guard, R28).
+        let giver_head = self.writers.get(&giver).ok_or_else(|| invalid("No writer of that shard runs here"))?.head().clone();
+        adopt_own(&self.home, self.log.as_ref(), giver_log.as_ref(), &giver_head, &handoff, &mut writer, frontier, self.limits.unpublished_bytes).await?;
         self.writers.insert(receiver, writer);
         self.own_ports.insert(receiver, port);
         self.born.insert(receiver, handoff.place);

@@ -48,7 +48,7 @@ def check_shell(root, manifest):
         raise ValueError(f"{manifest.name}: no shell checks")
     failures = []
     for check in checks:
-        allowed = {"paths", "require", "forbid"}
+        allowed = {"paths", "require", "forbid", "note"}
         if not check.get("paths") or check.keys() - allowed:
             raise ValueError(f"{manifest.name}: invalid shell check {check}")
         if not any(check.get(key) for key in ("require", "forbid")):
@@ -6309,6 +6309,44 @@ class ShellTests(unittest.TestCase):
               "if placement.owner(places(&place)).shard != ShardId::HOME {")),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_a_kept_total_carry_moves_with_its_place_from_the_givers_head_not_its_tail_alone(self):
+        shell = "shard-kept-totals"
+        for law, original, mutants in (
+            ("a handoff reads the giver's carries of the moved places from its head, root and tail alike, never the replayed tail alone (SHARD-v2 ix-guard, R28, V8)",
+             "let carries = giver.meta.moved_carries(|at| moved.holds_carry(at));", ("let carries = Default::default();",)),
+            ("the receiver's carries of the moved places become exactly the giver's, so none of its stale copy survives (SHARD-v2 ix-guard, R28, V8)",
+             "let meta = head.meta.with_handed_carries(|at| moved.holds_carry(at), &carries)?;",
+             ("let meta = head.meta.as_ref().clone();",)),
+            ("a carry handoff is keyed by the Place and writes nothing before the receiver's Place is durable (SHARD-v2 ix-guard, R28, V8)",
+             "self.require_placed()?;\n        let moved = MovedPlaces::new(places, self.typed_places);\n        let carries",
+             ("let moved = MovedPlaces::new(places, self.typed_places);\n        let carries",)),
+            ("a repeated carry handoff finds the same counts and changes none (SHARD-v2 ix-guard, R28, V8)",
+             "if head.meta.moved_carries(|at| moved.holds_carry(at)) == carries {\n            return Ok(());\n        }",
+             ("",)),
+            ("a head's carries of some places are its kept counts at those places (SHARD-v2 ix-guard, R28, V8)",
+             ".filter(|((_, place, _), _)| keep(place))\n            .map(|(key, rows)| (key.clone(), *rows)).collect()",
+             (".map(|(key, rows)| (key.clone(), *rows)).collect()",)),
+            ("a handed carry replaces the receiver's stale counts at the moved places and only those (SHARD-v2 ix-guard, R28, V8)",
+             "for key in stale {\n            kept.remove(&key);\n        }", ("for key in stale {\n            drop(key);\n        }",)),
+            ("a handed carry replaces the receiver's stale counts at the moved places and only those (SHARD-v2 ix-guard, R28, V8)",
+             "if keep(&key.1) && *rows != 0 {", ("if *rows != 0 {",)),
+            ("a split's receiver carries the moved places' kept totals from the giver's head before its Adopted (SHARD-v2 ix-guard, R28, V8)",
+             "    receiver.carry_kept_totals(giver_head, handoff.place, &handoff.places)?;\n", ("",)),
+            ("a merge into home carries the giver's kept totals from its head before home's Adopted (SHARD-v2 ix-guard, R28, V8)",
+             "        home_writer.carry_kept_totals(giver.head(), handoff.place, &handoff.places)?;\n", ("",)),
+            ("a merge driven from home carries the giver's kept totals from its followed head before home's Adopted (SHARD-v2 ix-guard, R28, V8)",
+             "            home_writer.carry_kept_totals(&followed, handoff.place, &handoff.places)?;\n", ("",)),
+            ("a receiver on another node carries from the giver's head it is handed (SHARD-v2 ix-guard, R28, V8)",
+             "adopt_tail(complete, home_log, giver_log, giver_head, handoff, receiver, frontier, unpublished)",
+             ("adopt_tail(complete, home_log, giver_log, &HeadState::default(), handoff, receiver, frontier, unpublished)",)),
+            ("a split's giver hands its head, not its log tail, to the receiver's adoption (SHARD-v2 ix-guard, R28, V8)",
+             "&giver_head, &handoff, &mut writer", ("&base, &handoff, &mut writer",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+        self.check_forbidden_replacements(
+            shell, "a handoff never carries slots and adopts without carrying the kept totals, the tail alone (SHARD-v2 ix-guard, R28, V8)",
+            "    receiver.carry_kept_totals(giver_head, handoff.place, &handoff.places)?;\n", ("",))
 
     def test_a_row_deadline_slot_moves_with_its_place_and_a_missing_one_is_a_fault(self):
         shell = "shard-slots-move"

@@ -14,6 +14,7 @@
     },
     {
       "paths": ["rust/crates/tx/src/transact/adapter_resolve.rs"],
+      "note": "MOVED, not weakened: the ordered-judge law was moved from Effect::Recheck to Matched::Recheck in f376076117 and rebound across first_recheck and witness_part_at; its text and strength are unchanged.",
       "require": {
         "the ordered judge matches authenticated witness evidence from complete commits": "(?s)Some\\(Ok\\(witness\\)\\) => witnessed_changes\\(view, [^\\n]+Use::Unchanged\\)\\?,.*?Use::Unchanged => witness\\.check_context\\(head\\.basis\\.database_id\\(\\), incarnation, scope, now\\),\\s*\\};\\s*if context\\.is_err\\(\\).*?let new_member = !predicate\\.families\\.is_empty\\(\\).*?!witness\\.footprint\\(\\)\\.covers_place\\(&place\\)",
         "one matcher judges every complete signed commit in version order (SHARD-v2 ix-guard)": "(?s)let mut matcher = witness\\.footprint\\(\\)\\.matcher\\(use_as\\);\\s*commits\\.into_iter\\(\\)\\.find_map\\(\\|\\(position, \\(writes, new_member\\)\\)\\| \\{\\s*\\(matcher\\.commit\\(&writes, new_member, \\|_\\| true, \\|_\\| true\\) == Matched::Recheck\\)\\.then_some\\(Version\\(position\\)\\)"

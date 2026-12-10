@@ -21,6 +21,9 @@ pub const EXPIRY_SWEEP: Code = Code::new("rtdb.writer/expiry-sweep", Kind::Fault
 /// A read of a fork family member that has not yet resolved an erase by unit its family's root issued, and has no
 /// writer to resolve it: retried once its writer resolves.
 pub const FAMILY_ERASE_UNRESOLVED: Code = Code::new("rtdb.multi/family-erase-unresolved", Kind::Busy(BusyKind::Busy));
+/// A shard that has not applied the erase whose kept-total confirmation it owes (SHARD-v2 ix-guard, R28): retryable, and
+/// the purge waits for it.
+pub const KEPT_TOTAL_UNCONFIRMED: Code = Code::new("rtdb.shard/kept-total-unconfirmed", Kind::Busy(BusyKind::Busy));
 pub const FENCED: Code = Code::new(rtdb_value::error::ADAPTER_FENCED, Kind::Conflict(ConflictKind::Fenced));
 /// A history floor raise that a shard did not acknowledge folding within the detection interval (SHARD-v2 A13, §7): the
 /// raise is logged and gating, and a repeat finishes it once the shard folded it or its successor did.

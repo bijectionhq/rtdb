@@ -65,14 +65,14 @@ async fn a_split_into_stage_2_adopts_the_giver_s_tail_into_the_receiver_s_own_lo
 
         let mut fresh = ShardWriter::new(parts_on(&database, receiver, handoff.epoch, Arc::clone(&port) as Arc<dyn ShardPort>)).unwrap();
         let giver_log = giver_port.log();
-        let refused = adopt_own(&database.home, database.log.as_ref(), giver_log.as_ref(), &handoff, &mut fresh, Version(0), 1).await.unwrap_err();
+        let refused = adopt_own(&database.home, database.log.as_ref(), giver_log.as_ref(), one.head(), &handoff, &mut fresh, Version(0), 1).await.unwrap_err();
         assert_eq!(refused.code, crate::multi::shard::errors::SHARD_TAIL_OVER_U, "a copied tail past U is refused");
         assert!(!fresh.adopted(handoff.place) && fresh.applied_through() == Version(0), "nothing was adopted");
 
-        let adopted = adopt_own(&database.home, database.log.as_ref(), giver_log.as_ref(), &handoff, &mut fresh, Version(0), 16 << 20)
+        let adopted = adopt_own(&database.home, database.log.as_ref(), giver_log.as_ref(), one.head(), &handoff, &mut fresh, Version(0), 16 << 20)
             .await.unwrap().unwrap();
         assert_eq!(fresh.applied_through(), Version(written), "the receiver's state is the giver's through the Place (V8)");
-        assert_eq!(adopt_own(&database.home, database.log.as_ref(), giver_log.as_ref(), &handoff, &mut fresh, Version(0), 16 << 20).await.unwrap(), None,
+        assert_eq!(adopt_own(&database.home, database.log.as_ref(), giver_log.as_ref(), one.head(), &handoff, &mut fresh, Version(0), 16 << 20).await.unwrap(), None,
             "Adopted is idempotent, keyed by the Place's version");
         let records = own_records(&memory, target, receiver.0);
         let (at, Record::Shard(ShardRecord::Adopted { place, from, tail: AdoptedTail::Copied(copies), .. })) = records[0].clone() else {

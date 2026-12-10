@@ -32,6 +32,12 @@ impl MovedPlaces {
         Self { ranges: ranges.iter().map(PlacedRange::from).collect(), places }
     }
 
+    /// Whether the handoff moves `place`.
+    pub fn holds_place(&self, place: Place) -> bool { self.ranges.iter().any(|range| range.holds(place)) }
+
+    /// Whether the handoff moves the logical place a kept-total carry lies at, named by its place bytes (R28).
+    pub fn holds_carry(&self, place: &[u8]) -> bool { self.holds_place((self.places)(place)) }
+
     /// Whether the handoff moves the place `row` lies at.
     pub fn holds(&self, row: &RowAddress) -> bool {
         let place = super::writer::row_place_by(self.places, &row.row_key);

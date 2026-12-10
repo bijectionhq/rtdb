@@ -16,7 +16,7 @@
 use std::{collections::{BTreeMap, BTreeSet, VecDeque}, sync::{Arc, Mutex, atomic::{AtomicU64, Ordering}}};
 
 use logkeeper_contract::Lsn;
-use rtdb_fold_persisted::catalog::ShardRoot;
+use rtdb_fold_persisted::{catalog::ShardRoot, head::HeadState};
 use rtdb_format::log_record::shard::ShardId;
 use {rtdb_value::coord::WriterEpoch, rtdb_log::segment_log::{SegmentLogError, segment_log_error}};
 use rtdb_value::{error::{Anomaly, Result}, coord::Version, timestamp::Timestamp};
@@ -560,7 +560,7 @@ pub fn copied_within(frames: &[CommittedFrame], unpublished: u64) -> Result<rtdb
 /// carrying them copied, at most `unpublished` bytes of them ([`copied_within`]): the receiver's log is not the
 /// giver's, so no reference into it would read. Idempotent, keyed by the `Place`'s version.
 pub async fn adopt_own(
-    home: &Home, home_log: &dyn StreamTail, giver_log: &dyn HomeLog, handoff: &super::Handoff,
+    home: &Home, home_log: &dyn StreamTail, giver_log: &dyn HomeLog, giver_head: &HeadState, handoff: &super::Handoff,
     receiver: &mut ShardWriter, frontier: Version, unpublished: u64,
 ) -> Result<Option<Bound>> {
     if receiver.shard() != handoff.receiver {
@@ -569,14 +569,14 @@ pub async fn adopt_own(
     if receiver.adopted(handoff.place) {
         return Ok(None);
     }
-    adopt_tail(home.complete_through(handoff.giver, handoff.place), home_log, giver_log, handoff, receiver, frontier, unpublished).await
+    adopt_tail(home.complete_through(handoff.giver, handoff.place), home_log, giver_log, giver_head, handoff, receiver, frontier, unpublished).await
 }
 
 /// [`adopt_own`] once the giver's completeness through the `Place` is known: in process from home's ledger, or, for a
 /// receiver on another machine, from home's answer ([`super::remote_topology::adopt_over`]).
 pub(super) async fn adopt_tail(
-    complete: bool, home_log: &dyn StreamTail, giver_log: &dyn HomeLog, handoff: &super::Handoff, receiver: &mut ShardWriter,
-    frontier: Version, unpublished: u64,
+    complete: bool, home_log: &dyn StreamTail, giver_log: &dyn HomeLog, giver_head: &HeadState, handoff: &super::Handoff,
+    receiver: &mut ShardWriter, frontier: Version, unpublished: u64,
 ) -> Result<Option<Bound>> {
     if !complete {
         return Err(Anomaly::from_code(crate::multi::shard::errors::GIVER_INCOMPLETE,
@@ -597,6 +597,9 @@ pub(super) async fn adopt_tail(
     // The moved places' deadline slots arrive with the places, before the `Adopted` that makes the receiver their owner
     // (SHARD-v2 R12, V8).
     receiver.carry_slots(giver_log, &handoff.places).await?;
+    // So do its kept-total carries, read from the giver's head, root and tail, never from the tail alone: an erase the
+    // giver's log was trimmed past leaves no frame to replay (SHARD-v2 ix-guard, R28).
+    receiver.carry_kept_totals(giver_head, handoff.place, &handoff.places)?;
     receiver.append_adopted(handoff.place, handoff.giver, None, tail).await
 }
 
@@ -651,6 +654,7 @@ pub(super) async fn finish_merge_own(
         home_writer.apply_tail(&frames, Vec::new(), handoff.place, &handoff.places).await?;
         // The giver's deadline slots come back with its places, before home adopts them (SHARD-v2 R12, V8).
         home_writer.carry_slots(port.log().as_ref(), &handoff.places).await?;
+        home_writer.carry_kept_totals(giver.head(), handoff.place, &handoff.places)?;
         let root = giver_root.as_ref().map(|root| root.root.digest);
         home_writer.append_adopted(handoff.place, shard, root, tail).await?
     };

@@ -1441,6 +1441,7 @@
    "rtdb.shard/home-unreachable",
    "rtdb.shard/incomplete",
    "rtdb.shard/invalid-placement-snapshot",
+   "rtdb.shard/kept-total-unconfirmed",
    "rtdb.shard/late",
    "rtdb.shard/lease-due",
    "rtdb.shard/mark-in-flight",
