@@ -1104,8 +1104,11 @@ class ShellTests(unittest.TestCase):
              "if text_erase.is_some_and(|evidence| evidence.covers(&target.key, &place)) { continue; }",
              ("", "if text_erase.is_some() { continue; }")),
             ("the authenticated checkpoint persists the sampled axis values across reopen",
-             "let bytes = snapshot.partitions_with_sample_clocks;",
-             ("let bytes = snapshot.partitions_with_axes;",)),
+             "let bytes = snapshot.partitions_with_source_histories;",
+             ("let bytes = snapshot.partitions_with_axes;", "let bytes = snapshot.partitions_with_sample_clocks;")),
+            ("source provenance and its label corpus apply the same signed transition",
+             "history.apply(at, &changes)?;",
+             ("", "history.apply(at, &SourceDeltas::new())?;")),
             ("rare and mixed document frequencies include exactly the admitted posting contributions",
              "if mode.admits(label) { df += 1; }", ("df += 1;",)),
             ("SQL reads rare document frequencies from admitted postings at the pinned place",
@@ -1134,6 +1137,11 @@ class ShellTests(unittest.TestCase):
             shell, "each sign uses the visibility of the version that produced it",
             "partitions.entry(*label).or_default().push(entry);",
             ("partitions.entry(None).or_default().push(entry);",),
+        )
+        self.check_rejected_replacements(
+            shell, "typed statistics admit each signed contribution under its exact source version and keyed label",
+            "places.entry(place).or_default().insert(version, (*label, delta));",
+            ("places.entry(place).or_default().insert(version, (None, delta));", ""),
         )
 
     def test_text_statistics_epoch_respects_deadlines_and_sweeps(self):

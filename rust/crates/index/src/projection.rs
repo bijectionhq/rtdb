@@ -20,7 +20,7 @@ pub enum RouterScheme {
 
 /// One row version: the entity it belongs to and the event that wrote it, its system time and its ordinal there.
 /// An erase names the versions it erases this way, so every entry and retraction carrying one is hidden by it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct VersionId {
     pub iid: [u8; 16],
     pub system_from: i64,

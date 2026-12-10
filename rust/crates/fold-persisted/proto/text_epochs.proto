@@ -15,4 +15,6 @@ message TextEpochsSnapshot {
   bytes partitions_with_axes = 4;
   // Independent axes with the owner clock at which each retained value was sampled.
   bytes partitions_with_sample_clocks = 5;
+  // Sample clocks and retained numeric contribution histories keyed by source version.
+  bytes partitions_with_source_histories = 6;
 }

@@ -102,8 +102,9 @@
       ],
       "require": {
         "each sign uses the visibility of the version that produced it": "(?s)labels\\.get\\(&entry\\.version\\).*?partitions\\.entry\\(\\*label\\)\\.or_default\\(\\)\\.push\\(entry\\);.*?for \\(label, entries\\) in partitions \\{\\s*for \\(place, corpus\\) in signed_corpus_delta\\(at, time, entries\\)\\?",
-        "staged text projections publish from the maintained generation at apply and replay": "(?s)let mut indexes: Vec<_> = index_targets\\(defined, generation, time\\)\\.collect\\(\\);.*?for target in indexes\\.iter\\(\\)\\.filter\\(\\|target\\| matches!\\(target\\.projection\\.kind, Kind::Text \\{ \\.\\. \\}\\)\\) \\{.*?labelled_corpus_deltas\\(at, time, &delta\\[&target\\.key\\], &labels\\)\\?.*?meta\\.install_text_epochs\\(target\\.key\\.clone\\(\\), place, next\\);",
-        "the text witness observes signed slices current at the applying commit": "(?s)let current_text = matches!\\(target\\.projection\\.kind, Kind::Text \\{ \\.\\. \\}\\) && !defined\\.def\\.valid_time;.*?if current_text \\{ slice\\.from <= entry\\.time && entry\\.time < slice\\.to \\}.*?ValidSlice::split\\(&entry\\.key\\)\\.is_some_and\\(\\|\\(_, slice\\)\\| valid_at_commit\\(slice\\)\\)"
+        "staged text projections publish from the maintained generation at apply and replay": "(?s)let mut indexes: Vec<_> = index_targets\\(defined, generation, time\\)\\.collect\\(\\);.*?for target in indexes\\.iter\\(\\)\\.filter\\(\\|target\\| matches!\\(target\\.projection\\.kind, Kind::Text \\{ \\.\\. \\}\\)\\) \\{.*?text_source_deltas\\(at, time, &delta\\[&target\\.key\\], &labels, snapshot, &target\\.key\\)\\?.*?meta\\.install_text_epochs\\(target\\.key\\.clone\\(\\), place, next\\);",
+        "the text witness observes signed slices current at the applying commit": "(?s)let current_text = matches!\\(target\\.projection\\.kind, Kind::Text \\{ \\.\\. \\}\\) && !defined\\.def\\.valid_time;.*?if current_text \\{ slice\\.from <= entry\\.time && entry\\.time < slice\\.to \\}.*?ValidSlice::split\\(&entry\\.key\\)\\.is_some_and\\(\\|\\(_, slice\\)\\| valid_at_commit\\(slice\\)\\)",
+        "typed statistics admit each signed contribution under its exact source version and keyed label": "(?s)versions\\.entry\\(entry\\.version\\)\\.or_default\\(\\)\\.push\\(entry\\);.*?for \\(version, entries\\) in versions \\{\\s*let label = labels\\.get\\(&version\\).*?for \\(place, mut delta\\) in signed_corpus_delta\\(at, time, entries\\)\\? \\{\\s*key_terms\\(&mut delta\\.corpus, snapshot, key, &place\\);\\s*places\\.entry\\(place\\)\\.or_default\\(\\)\\.insert\\(version, \\(\\*label, delta\\)\\);"
       }
     },
     {
@@ -152,7 +153,8 @@
         "a signed change shares unaffected label and deadline state": "(?s)pub struct PlaceEpochs \\{\\s*images: LabelEpochImages,\\s*expiry: OrdMap<TextLabel, Arc<ExpiryTimeline>>,.*?pub struct LabelEpochImages \\{[^}]*partitions: OrdMap<TextLabel, Arc<CorpusEpochs>>,.*?struct ExpiryTimeline \\{[^}]*live: Option<OrdMap<i64, i128>>,\\s*minima: OrdMap<Version, Option<i64>>,",
         "deadline pruning keeps the last baseline at or below the floor": "(?s)if let Some\\(baseline\\) = self\\.minima\\.range\\(\\.\\.=floor\\)\\.next_back\\(\\)\\.map\\(\\|\\(at, _\\)\\| \\*at\\) \\{\\s*while let Some\\(oldest\\) = self\\.minima\\.get_min\\(\\)\\.map\\(\\|\\(at, _\\)\\| \\*at\\)\\.filter\\(\\|at\\| \\*at < baseline\\) \\{\\s*self\\.minima\\.remove\\(&oldest\\);",
         "restore clips the sample tree at its retained cap": "fn rewind\\(&self, cap: Version\\) -> Option<Self> \\{\\s*self\\.at\\(cap\\)\\?;\\s*let mut result = self\\.clone\\(\\);\\s*result\\.values\\.keep\\(Version\\(0\\)\\.\\.=cap\\);\\s*Some\\(result\\)",
-        "erasure applies the signed live transition after the bounded sample subtractions": "(?s)pub fn apply_erasure\\(.*?let range = subtraction\\.from\\.\\.=subtraction\\.through;\\s*match subtraction\\.axis \\{.*?StatisticsAxis::Documents => epochs\\.documents\\.values\\.subtract\\(range, subtraction\\.count\\)\\?,.*?StatisticsAxis::Length => epochs\\.length\\.values\\.subtract\\(range, subtraction\\.count\\)\\?,.*?axis\\.values\\.subtract\\(range, subtraction\\.count\\)\\?;.*?live\\.insert\\(label, correction\\.live\\);\\s*\\}\\s*next\\.apply\\(at, cut\\.system_time\\.0, live, floor\\)"
+        "erasure applies the signed live transition after the bounded sample subtractions": "(?s)pub fn apply_erasure\\(.*?let range = subtraction\\.from\\.\\.=subtraction\\.through;\\s*match subtraction\\.axis \\{.*?StatisticsAxis::Documents => epochs\\.documents\\.values\\.subtract\\(range, subtraction\\.count\\)\\?,.*?StatisticsAxis::Length => epochs\\.length\\.values\\.subtract\\(range, subtraction\\.count\\)\\?,.*?axis\\.values\\.subtract\\(range, subtraction\\.count\\)\\?;.*?live\\.insert\\(label, correction\\.live\\);\\s*\\}\\s*next\\.apply\\(at, cut\\.system_time\\.0, live, floor\\)",
+        "source provenance and its label corpus apply the same signed transition": "(?s)pub fn apply_sources\\(.*?let mut next = self\\.apply\\(at, cut\\.system_time\\.0, sources::by_label\\(&changes\\), floor\\)\\?;\\s*if let Some\\(history\\) = &mut next\\.sources \\{\\s*history\\.apply\\(at, &changes\\)\\?;"
       }
     },
     {
@@ -160,7 +162,7 @@
         "rust/crates/fold-persisted/src/history/text_epochs.rs"
       ],
       "require": {
-        "the authenticated checkpoint persists the sampled axis values across reopen": "(?s)let partitions_with_sample_clocks = codec\\(\\)\\.serialize\\(&places\\)\\.map_err\\(\\|_\\| invalid\\(\\)\\)\\?;\\s*Ok\\(proto::TextEpochsSnapshot \\{ partitions_with_sample_clocks, \\.\\.Default::default\\(\\) \\}\\.encode_to_vec\\(\\)\\).*?let bytes = snapshot\\.partitions_with_sample_clocks;"
+        "the authenticated checkpoint persists the sampled axis values across reopen": "(?s)let partitions_with_source_histories = codec\\(\\)\\.serialize\\(&places\\)\\.map_err\\(\\|_\\| invalid\\(\\)\\)\\?;\\s*Ok\\(proto::TextEpochsSnapshot \\{ partitions_with_source_histories, \\.\\.Default::default\\(\\) \\}\\.encode_to_vec\\(\\)\\).*?let bytes = snapshot\\.partitions_with_source_histories;"
       }
     },
     {
@@ -201,7 +203,7 @@
         "rust/crates/tx/src/typed/derive.rs"
       ],
       "require": {
-        "transaction evidence owns the complete typed text statistics transition of its named place": "for \\(place, mut changes\\) in [^\\n]* \\{\\s*if text_erase\\.is_some_and\\(\\|evidence\\| evidence\\.covers\\(&target\\.key, &place\\)\\) \\{ continue; \\}"
+        "transaction evidence owns the complete typed text statistics transition of its named place": "for \\(place, changes\\) in [^\\n]* \\{\\s*if text_erase\\.is_some_and\\(\\|evidence\\| evidence\\.covers\\(&target\\.key, &place\\)\\) \\{ continue; \\}"
       }
     },
     {

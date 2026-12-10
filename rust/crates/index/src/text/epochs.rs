@@ -1,6 +1,7 @@
 //! Text statistics carried by the owner of one logical place's signed section.
 
 mod samples;
+mod sources;
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
@@ -13,6 +14,8 @@ use sha2::{Digest, Sha256};
 use samples::{AxisValue, Samples};
 
 pub use rtdb_text::score::{epoch::CorpusDelta, stability::TextStatistics};
+pub use sources::SourceDeltas;
+use sources::Sources;
 
 /// Labels are domain-separated lineage digests. The unlabelled partition has no label digest.
 pub type TextLabel = Option<[u8; 32]>;
@@ -191,6 +194,8 @@ impl EpochSelection {
 pub struct PlaceEpochs {
     images: LabelEpochImages,
     expiry: OrdMap<TextLabel, Arc<ExpiryTimeline>>,
+    // Older checkpoints cannot attest which source versions their original samples contained.
+    sources: Option<Sources>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -205,6 +210,18 @@ pub struct LabelEpochImages {
 /// Historical layouts are admitted only through the persisted schema's ancestor decoders.
 pub mod legacy {
     use super::*;
+
+    #[derive(Deserialize)]
+    pub struct SampledPlace {
+        images: LabelEpochImages,
+        expiry: OrdMap<TextLabel, Arc<ExpiryTimeline>>,
+    }
+
+    impl SampledPlace {
+        pub fn upgrade(self) -> PlaceEpochs {
+            PlaceEpochs { images: self.images, expiry: self.expiry, sources: None }
+        }
+    }
 
     #[derive(Deserialize)]
     pub struct AxesPlace {
@@ -252,7 +269,11 @@ pub mod legacy {
                     terms: corpus.terms.into_iter().map(|(term, axis)| (term, axis.upgrade())).collect(),
                 }))
             }).collect();
-            PlaceEpochs { images: LabelEpochImages { visibility, since, through, clock: None, partitions }, expiry: self.expiry }
+            PlaceEpochs {
+                images: LabelEpochImages { visibility, since, through, clock: None, partitions },
+                expiry: self.expiry,
+                sources: None,
+            }
         }
     }
 
@@ -366,7 +387,9 @@ impl ExpiryTimeline {
 }
 
 impl PlaceEpochs {
-    pub fn from_label_images(images: LabelEpochImages) -> Self { Self { images, expiry: OrdMap::new() } }
+    pub fn from_label_images(images: LabelEpochImages) -> Self {
+        Self { images, expiry: OrdMap::new(), sources: None }
+    }
 
     /// Constructs the checkpoint of a table without a visibility declaration.
     pub fn from_corpus(at: Version, corpus: CorpusDelta) -> Result<Self> {
@@ -405,6 +428,26 @@ impl PlaceEpochs {
             out.apply_expiries(label, at, delta.expiries, at)?;
         }
         Ok(out)
+    }
+
+    /// Seeds both the scoring image and the source histories from the same complete corpus.
+    pub fn from_sources(cut: TimedCut, visibility: Option<&str>, sources: SourceDeltas) -> Result<Self> {
+        let mut history = Sources::default();
+        history.apply(cut.basis.version(), &sources)?;
+        let mut epochs = Self::from_partitions(cut, visibility, sources::by_label(&sources))?;
+        epochs.sources = Some(history);
+        Ok(epochs)
+    }
+
+    /// Folds the exact source changes together with their label-level statistics.
+    pub fn apply_sources(&self, cut: TimedCut, changes: SourceDeltas, floor: Version) -> Result<Self> {
+        let at = cut.basis.version();
+        if at <= self.through() { return Err(invalid()); }
+        let mut next = self.apply(at, cut.system_time.0, sources::by_label(&changes), floor)?;
+        if let Some(history) = &mut next.sources {
+            history.apply(at, &changes)?;
+        }
+        Ok(next)
     }
 
     pub fn matches_visibility(&self, visibility: Option<&str>) -> bool { self.images.visibility.as_deref() == visibility }
@@ -593,12 +636,15 @@ impl PlaceEpochs {
         let images = LabelEpochImages {
             visibility: self.images.visibility.clone(), since: self.images.since, through: cap, clock: None, partitions,
         };
-        Some(Self { images, expiry })
+        let sources = self.sources.as_ref().map(|sources| sources.rewind(cap));
+        Some(Self { images, expiry, sources })
     }
 
     pub fn with_restored_successor(&self, mut successor: Self) -> Self {
         successor.images.since = self.images.since;
         let cut = SampleCut { at: successor.through(), clock: successor.images.clock };
+        successor.sources = self.sources.as_ref().zip(successor.sources.as_ref())
+            .map(|(previous, seeded)| previous.restored(cut.at, seeded));
         for (label, previous) in &self.images.partitions {
             // A partition that is empty after restore still publishes its zero at the successor.
             let epoch = successor.images.partitions.remove(label).unwrap_or_else(|| {
@@ -620,6 +666,9 @@ impl PlaceEpochs {
 
     pub fn validate(&self, through: Version) -> Result<()> {
         if self.images.since > self.through() || self.through() > through
+            || self.sources.as_ref().is_some_and(|sources| !sources.valid(
+                self.images.since, self.through(), self.images.visibility.is_some(),
+            ))
             || self.images.partitions.values().any(|corpus| {
                 matches!((corpus.live.as_ref().and_then(|sample| sample.clock), self.images.clock),
                     (Some(clock), Some(through)) if clock > through)

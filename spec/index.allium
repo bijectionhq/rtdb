@@ -203,6 +203,10 @@ rule ReadTotal {
 -- Reconciliation at a SQL valid-time boundary applies the signed difference to that label partition under the usual per-axis publication rules.
 -- Each SQL text checkpoint uses the place key of its signed document entries and the source version's visibility label.
 -- Each published axis and live partition image records its sampling cut and owner clock.
+-- New typed place checkpoints record the signed numeric contribution history of each exact source version alongside the label images.
+-- A retraction ends a source's live contribution but preserves the cuts at which its values could have been sampled.
+-- Checkpoint reopen and place handoff retain those histories, and a restore clips them at its cap before reseeding the live image.
+-- Older checkpoints have aggregate samples without source histories.
 -- The R51 numeric fold subtracts each erased contribution over the covered interval of original samples on the named axis.
 -- Underflow anywhere in that interval refuses the correction without publishing a partial change.
 -- The numeric fold shares the other partitions, folds the signed live transition at the erase cut, and persists the corrected sample values and original clocks.
