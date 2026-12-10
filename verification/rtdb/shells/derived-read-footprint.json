@@ -10,7 +10,9 @@
       }
     },
     {
-      "paths": ["rust/crates/typed/src/summary_witness.rs"],
+      "paths": [
+        "rust/crates/typed/src/summary_witness.rs"
+      ],
       "require": {
         "counts and groups compare the value after the complete commit": "(?s)delta \\+= i128::from\\(entry\\.signed_summary\\(\\)\\.rows\\);\\s*\\}\\s*delta != 0.*?answer\\(inputs\\) != before.*?Self::Total\\(total\\) => return total\\.commit\\(entries\\)"
       }
@@ -48,19 +50,25 @@
       }
     },
     {
-      "paths": ["rust/crates/unit-store/src/crypt/tokens.rs"],
+      "paths": [
+        "rust/crates/unit-store/src/crypt/tokens.rs"
+      ],
       "require": {
         "the shared witness opener authenticates before decoding either representation": "let payload = open_read_token::<DerivedReadToken>\\(database, keys, token\\)\\.await\\?;\\s*WitnessEvidence::decode\\(&payload\\)"
       }
     },
     {
-      "paths": ["rust/crates/tx/src/transact.rs"],
+      "paths": [
+        "rust/crates/tx/src/transact.rs"
+      ],
       "require": {
         "the writer opens the same sealed evidence as the live reader": "let opened = tokens::open_derived_witness\\(database, keys, sealed\\)\\.await;\\s*adapter\\.witnesses\\.insert\\(sealed\\.clone\\(\\), opened\\);"
       }
     },
     {
-      "paths": ["rust/crates/index/src/witness.rs"],
+      "paths": [
+        "rust/crates/index/src/witness.rs"
+      ],
       "require": {
         "the compact witness retains the exact footprint and the existing length bound": "(?s)self\\.try_encode_as\\(Self::COMPACT_ENCODING, compact_witness_encoding\\)\\s*\\}.*?if size > \\(DerivedReadToken::MAX_BYTES - prefix\\.len\\(\\)\\) as u64 \\{ return Ok\\(None\\); \\}.*?encoding\\(\\)\\.serialize_into\\(&mut bytes, self\\).*?if authenticated\\.len\\(\\) > DerivedReadToken::MAX_BYTES.*?authenticated\\.strip_prefix\\(Self::COMPACT_ENCODING\\).*?Self::decode_as\\(body, compact_witness_encoding\\(\\), false\\).*?fn decode_as.*?encoding\\.with_limit\\(DerivedReadToken::MAX_BYTES as u64\\)"
       }
@@ -89,7 +97,8 @@
         "rust/crates/adapter-server/src/data/adapter.rs"
       ],
       "require": {
-        "live registration redeems the seal under its own authority before admitting its read": "(?s)async fn admit_witness\\([^}]+let admission = self\\.admit_authority\\(authority\\)\\.await\\?;.*?\\.read_tokens\\(\\)\\.open_witness\\(\\s*sealed, head\\.incarnation_at\\(head\\.cut\\(\\)\\.basis\\.position\\(\\)\\), &admission\\.scope,\\s*\\)\\.await\\.map_err\\(\\|error\\| refusal_of\\(&error\\)\\)\\?;\\s*attachment\\.adapter_live_witness\\(&head, &witness, &admission\\.scope, now\\)"
+        "live registration redeems the seal under its own authority before admitting its read": "(?s)async fn admit_witness\\([^}]+let admission = self\\.admit_authority\\(authority\\)\\.await\\?;.*?\\.read_tokens\\(\\)\\.open_witness\\(\\s*sealed, head\\.incarnation\\(\\), &admission\\.scope,\\s*\\)\\.await\\.map_err\\(\\|error\\| refusal_of\\(&error\\)\\)\\?;\\s*attachment\\.adapter_live_witness\\(&head, &witness, &admission\\.scope, now\\)",
+        "a placed answer seals only eligible committed membership evidence (R43)": "(?s)let indexed_members = answer\\.read_footprint\\(\\)\\.and_then\\(\\|footprint\\| footprint\\.derived\\.as_ref\\(\\)\\)\\s*\\.is_some_and\\(\\|footprint\\| footprint\\.membership\\(\\)\\.is_some\\(\\)\\);.*?if \\(read\\.local_sections \\|\\| \\(indexed_members && speculative\\.is_none\\(\\)\\)\\).*?WitnessEvidence::new\\(read\\.cut, read\\.incarnation, &scope, selection, footprint, now\\).*?tokens\\.seal_witness\\(&evidence\\)"
       }
     },
     {
@@ -156,7 +165,9 @@
       }
     },
     {
-      "paths": ["rust/crates/index/src/witness.rs"],
+      "paths": [
+        "rust/crates/index/src/witness.rs"
+      ],
       "require": {
         "membership observes only its ordered interval and nets signed coverage inside its fixed valid window": "(?s)fn keys_at.*?let temporal = self\\.valid\\.map\\(\\|window\\| \\(window, time\\.0\\)\\);.*?ordered_keys\\(read, &self\\.range, ScanDirection::Forward, temporal\\).*?pub fn members_at.*?self\\.keys_at\\(read, time\\)\\.filter_map\\(\\|key\\| self\\.member\\(key\\)\\).*?pub fn registry_keys_at.*?self\\.keys_at\\(read, time\\)\\.filter\\(\\|key\\| self\\.member\\(key\\)\\.is_some\\(\\)\\).*?entry_row\\(key, self\\.arity\\).*?pub fn member\\(.*?key < self\\.range\\.0\\.as_slice\\(\\) \\|\\| key >= self\\.range\\.1\\.as_slice\\(\\).*?ordered_member\\(key, self\\.member_column, &self\\.family\\).*?if let Some\\(member\\) = self\\.member\\(&entry\\.key\\).*?Some\\(window\\) => entry\\.temporal_bounds\\(\\)\\.map_or\\(0, \\|\\(slice, _\\)\\| slice\\.within\\(window\\)\\),.*?width \\* i128::from\\(entry\\.signed_summary\\(\\)\\.rows\\).*?pub fn ordered_member.*?for _ in 0\\.\\.column \\{ rest = skip_ordered_field\\(rest\\)\\?; \\}.*?OrderedField::Binary\\(member\\) \\| OrderedField::Id\\(member\\).*?split_ordered_field\\(rest\\)\\?.*?family_of\\(&member\\) == family"
       }
@@ -168,6 +179,23 @@
       "require": {
         "indexed membership changes join the complete data commit and supersede synthetic new family members": "(?s)membership_commits\\(view, definitions, witness, membership, scope, owns\\)\\?.*?commits\\.entry\\(position\\)\\.or_default\\(\\)\\.extend\\(writes\\);.*?let new_member = !predicate\\.families\\.is_empty\\(\\) && membership\\.is_none\\(\\) &&",
         "only the membership table owner contributes its group after the data route is filtered": "(?s)let owned = \\|place: &\\[u8\\]\\| owns\\.is_none_or\\(\\|owns\\| owns\\(&table, place, None\\)\\);.*?keys\\.retain\\(\\|key\\| owned_row\\(key\\)\\);.*?commits\\.retain\\(\\|_, writes\\| !writes\\.is_empty\\(\\)\\);\\s*\\}\\s*if let Some\\(membership\\) = membership\\.filter\\(\\|membership\\| \\{\\s*owns\\.is_none_or\\(\\|owns\\| owns\\(&membership\\.section\\.table, &membership\\.place, None\\)\\)\\s*\\}\\) \\{\\s*let Some\\(changes\\) = membership_commits.*?commits\\.entry\\(position\\)\\.or_default\\(\\)\\.extend\\(writes\\);.*?fn membership_commits.*?let mut keys = changed_rows\\(view, &name, &predicate, at\\.basis\\.version\\(\\)\\)\\?;\\s*keys\\.retain\\(\\|key\\| owns\\.is_none_or\\(\\|owns\\| owns\\(table, &membership\\.place, Some\\(key\\)\\)\\)\\);\\s*let histories = points\\(view, table, keys\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/serving.rs"
+      ],
+      "require": {
+        "a placed membership witness uses the certified line and the shared pin before judging its owners (R43)": "(?s)let at = reads\\.readers\\.get\\(&ShardId::HOME\\)\\.ok_or_else\\(missing_witness_owner\\)\\?\\.certify_cut\\(\\)\\.await\\?;.*?let cut = Cut \\{ basis: Basis::new\\(head\\.cut\\(\\)\\.basis\\.database_id\\(\\), at\\.0\\), system_time: home\\.time\\(&source\\)\\.await\\? \\};.*?witness\\.check_context\\(observed\\.cut\\.basis\\.database_id\\(\\), observed\\.incarnation\\(\\), scope\\)\\?;.*?let pin = placed\\.reads\\.pin_cut_for_witness\\(&placed\\.source, witness, &locate, observed\\.cut\\.basis\\.version\\(\\)\\)\\.await\\?;.*?rtdb_fold_persisted::read::check_erasure_pending\\(part, cut, &tables\\)\\.await\\?;.*?placed\\.reads\\.live_witness\\(&pin, &placed\\.source, witness, scope, &locate\\)\\.await\\?;",
+        "an owner advance can wake a witnessed feed even with no local row progress (R43)": "(?s)applied = applied\\.with_shards\\(reads\\.readers\\.values\\(\\)\\.cloned\\(\\)\\);.*?witnessed\\.is_some_and\\(\\|at\\| \\{.*?reads\\.readers\\.values\\(\\)\\.any\\(\\|reader\\| reader\\.applied\\(\\)\\.0 > at\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/protocol/verbs.rs"
+      ],
+      "require": {
+        "witness progress is the judged version and advances separately from the row cursor (R43)": "(?s)let witnessed = interests\\.witnesses\\(\\)\\.next\\(\\)\\.map\\(\\|_\\| witness_position\\);.*?port\\.advanced\\(position, witnessed\\).*?if let Some\\(observed\\) = advances\\.observed \\{ witness_position = witness_position\\.max\\(observed\\); \\}"
       }
     }
   ]

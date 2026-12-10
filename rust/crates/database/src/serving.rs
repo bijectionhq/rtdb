@@ -10,8 +10,9 @@ use std::{collections::BTreeSet, sync::Arc, time::Duration};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_value::{
-    coord::{Cut as Basis, TimedCut as Cut},
+    coord::{Cut as Basis, TimedCut as Cut, Version},
     error::{Anomaly, Result},
+    id::{EntityId, TableRef},
     labels::ReaderScope,
     timestamp::Timestamp,
 };
@@ -104,6 +105,25 @@ enum TypedCut {
     AtLeast(MinCut),
     /// One exact position a followed replica answers once it has applied it.
     ExactApplied(MinCut),
+}
+
+/// One version of the database line for all witnesses on a feed page.
+pub struct AdapterWitnessHead {
+    head: CapturedHead,
+    cut: Cut,
+    placed: Option<PlacedWitnessCut>,
+}
+
+struct PlacedWitnessCut {
+    reads: rtdb_shard::ShardReads,
+    source: rtdb_shard::SectionSource,
+    _home: rtdb_shard::PinnedCut,
+}
+
+impl AdapterWitnessHead {
+    pub fn cut(&self) -> Cut { self.cut }
+
+    pub fn incarnation(&self) -> u64 { self.head.incarnation_at(self.cut.basis.position()) }
 }
 
 /// Explicit attachment access policy: never an `Option` meaning admit-all.
@@ -681,19 +701,56 @@ impl PlacedDatabase {
         Ok(self.handle.admit_replica_read(None).await?.mask(&head))
     }
 
-    pub async fn adapter_witness_head(&self) -> Result<CapturedHead> {
-        self.serve(self.admitted_feed_head()).await
+    pub async fn adapter_witness_head(&self) -> Result<AdapterWitnessHead> {
+        self.serve(async {
+            let head = self.admitted_feed_head().await?;
+            if head.shard_placement().is_absent() {
+                return Ok(AdapterWitnessHead { cut: head.cut(), head, placed: None });
+            }
+            let reads = self.handle.shard_reads().await?.ok_or_else(missing_witness_owner)?;
+            let at = reads.readers.get(&ShardId::HOME).ok_or_else(missing_witness_owner)?.certify_cut().await?;
+            let source = rtdb_shard::SectionSource::new(
+                Arc::clone(self.storage.engine_files()), Arc::clone(self.storage.engine_files().read_memory()),
+            );
+            let home = reads.pin_cut(&BTreeSet::from([ShardId::HOME]), at).await?;
+            home.require_held()?;
+            let head = CapturedHead::from(home.part(ShardId::HOME).ok_or_else(missing_witness_owner)?.head().clone());
+            let cut = Cut { basis: Basis::new(head.cut().basis.database_id(), at.0), system_time: home.time(&source).await? };
+            Ok(AdapterWitnessHead { head, cut, placed: Some(PlacedWitnessCut { reads, source, _home: home }) })
+        }).await
     }
 
-    pub async fn adapter_changes_progress(&self, head: &CapturedHead, after: u64, include_after: bool) -> Result<crate::feeds::AdapterChanges> {
-        self.serve(crate::feeds::read_adapter_progress(head, &self.storage, after, include_after)).await
+    pub async fn adapter_changes_progress(&self, observed: &AdapterWitnessHead, after: u64, include_after: bool) -> Result<crate::feeds::AdapterChanges> {
+        let line = observed.placed.as_ref().map(|placed| (placed as &dyn crate::feeds::LineClock, observed.cut));
+        let floor = observed.placed.as_ref().and_then(|placed| placed.reads.floor_in_force()).map_or(0, |floor| floor.position);
+        self.serve(crate::feeds::read_adapter_progress(&observed.head, &self.storage, after, include_after, floor, line)).await
     }
 
     pub async fn adapter_live_witness(
-        &self, head: &CapturedHead, witness: &rtdb_index::witness::WitnessEvidence<WitnessSelection, SummaryWitness>,
+        &self, observed: &AdapterWitnessHead, witness: &rtdb_index::witness::WitnessEvidence<WitnessSelection, SummaryWitness>,
         scope: &rtdb_value::labels::ReaderScope, now: Timestamp,
     ) -> Result<rtdb_tx::transact::LiveWitness> {
-        self.serve(head.live_witness(&self.storage, witness, scope, now)).await
+        self.serve(async {
+            let head = &observed.head;
+            let (Some(placed), Some(membership)) = (&observed.placed, witness.footprint().membership()) else {
+                return head.live_witness(&self.storage, witness, scope, now).await;
+            };
+            witness.check_context(observed.cut.basis.database_id(), observed.incarnation(), scope)?;
+            let tables = [witness.selection().table.table_ref(), membership.section.table.clone()];
+            let locate = |table: &TableRef, name: &[u8]| head.row_iids(table).place(&EntityId::Binary(name.to_vec()));
+            let pin = placed.reads.pin_cut_for_witness(&placed.source, witness, &locate, observed.cut.basis.version()).await?;
+            if pin.time(&placed.source).await? != observed.cut.system_time {
+                return Err(missing_witness_owner());
+            }
+            for part in pin.parts() {
+                let part = part.head();
+                let cut = Cut { basis: Basis::new(part.cut().basis.database_id(), pin.version().0), ..observed.cut };
+                rtdb_fold_persisted::read::check_erasure_pending(part, cut, &tables).await?;
+            }
+            let judged = placed.reads.live_witness(&pin, &placed.source, witness, scope, &locate).await?;
+            self.handle.require_current_family(&InflightBasis::of(head)).await?;
+            Ok(judged)
+        }).await
     }
 
     /// The definition of a typed table at the head; an undefined table is refused `UNKNOWN_TABLE`.
@@ -727,16 +784,29 @@ impl PlacedDatabase {
 
     /// Waits for either local apply or a new ancestor mask, including an advance before this call.
     pub async fn adapter_wait_applied(
-        &self, observed: u64, family: Option<&FeedFamilyBasis>, cancellation: &CancellationToken,
+        &self, observed: u64, witnessed: Option<u64>, family: Option<&FeedFamilyBasis>, cancellation: &CancellationToken,
     ) -> Result<FeedAdvance> {
         cancellation.run_until_cancelled(async {
+            let shards = if witnessed.is_some() { self.handle.shard_reads().await? } else { None };
+            let _registered = match &shards {
+                Some(reads) => Some(reads.attach().await?),
+                None => None,
+            };
             let mut applied = self.handle.watch_applied().await;
+            if let Some(reads) = &shards {
+                applied = applied.with_shards(reads.readers.values().cloned());
+            }
             loop {
                 applied.mark_seen();
                 if let Some(basis) = family && self.adapter_feed_family_advanced(basis).await? {
                     return Ok(FeedAdvance::FamilyMaskAdvanced);
                 }
-                if self.current_head().await?.cut().basis.position() > observed { return Ok(FeedAdvance::Applied); }
+                let local = self.current_head().await?.cut().basis.position();
+                if local > observed || witnessed.is_some_and(|at| {
+                    local > at || shards.as_ref().is_some_and(|reads| reads.readers.values().any(|reader| reader.applied().0 > at))
+                }) {
+                    return Ok(FeedAdvance::Applied);
+                }
                 applied.changed(self.runtime_now() + Duration::from_secs(30)).await?;
             }
         }).await.unwrap_or_else(|| Err(Anomaly::from_code(crate::errors::OPERATION_CANCELLED, "Operation was cancelled")))
@@ -1046,6 +1116,19 @@ impl MultiFollower {
 /// whichever stream holds the batch there, as a pinned cut reads it (`ShardReader::cut_time`).
 struct HomeLine<'a> {
     reads: &'a rtdb_shard::ShardReads,
+}
+
+fn missing_witness_owner() -> Anomaly {
+    Anomaly::from_code(rtdb_writer::errors::INCOMPLETE, "The owners of the witnessed cut are incomplete")
+}
+
+#[async_trait::async_trait]
+impl crate::feeds::LineClock for PlacedWitnessCut {
+    async fn time_at(&self, version: u64) -> Result<Option<Timestamp>> {
+        let pin = self.reads.pin_cut(&BTreeSet::from([ShardId::HOME]), Version(version)).await?;
+        pin.require_held()?;
+        Ok(Some(pin.time(&self.source).await?))
+    }
 }
 
 #[async_trait::async_trait]

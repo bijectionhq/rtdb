@@ -1096,6 +1096,27 @@ class ShellTests(unittest.TestCase):
             ("let witness = unchecked_open(",),
         )
         self.check_rejected_replacements(
+            "derived-read-footprint", "live registration redeems the seal under its own authority before admitting its read",
+            "sealed, head.incarnation(), &admission.scope,",
+            ("sealed, 0, &admission.scope,",),
+        )
+        for law, original, mutants in (
+            ("a placed answer seals only eligible committed membership evidence (R43)",
+             "(read.local_sections || (indexed_members && speculative.is_none()))",
+             ("true", "(read.local_sections || indexed_members)", "read.local_sections")),
+            ("a placed membership witness uses the certified line and the shared pin before judging its owners (R43)",
+             "let pin = placed.reads.pin_cut_for_witness(&placed.source, witness, &locate, observed.cut.basis.version()).await?;",
+             ("let pin = placed.reads.pin_cut(&BTreeSet::from([ShardId::HOME]), observed.cut.basis.version()).await?;",
+              "let pin = placed.reads.pin_cut_for_witness(&placed.source, witness, &locate, head.cut().basis.version()).await?;")),
+            ("a placed membership witness uses the certified line and the shared pin before judging its owners (R43)",
+             "rtdb_fold_persisted::read::check_erasure_pending(part, cut, &tables).await?;", ("",)),
+            ("an owner advance can wake a witnessed feed even with no local row progress (R43)",
+             "reads.readers.values().any(|reader| reader.applied().0 > at)", ("false",)),
+            ("witness progress is the judged version and advances separately from the row cursor (R43)",
+             "witness_position = witness_position.max(observed);", ("witness_position = position;",)),
+        ):
+            self.check_rejected_replacements("derived-read-footprint", law, original, mutants)
+        self.check_rejected_replacements(
             "derived-read-footprint", "the live evaluator consumes the same ordered evidence with the live matcher",
             "witness_part_at(view, &definitions(view)?, witness, scope, Use::Live, None)",
             ("witness_part_at(view, &definitions(view)?, witness, scope, Use::Unchanged, None)", "Ok(None)"),

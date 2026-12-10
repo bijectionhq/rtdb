@@ -123,7 +123,7 @@ pub async fn read_adapter_changes_from_floor(
     head: &CapturedHead, storage: &DatabaseFiles, request: &AdapterChangesRequest, min_floor: u64,
 ) -> Result<AdapterChanges> {
     let (after, through) = (request.after, request.through);
-    let (after_time, mut through, mut through_time) = match change_window(head, storage, after, request.after_event.is_some(), through, min_floor).await? {
+    let (after_time, mut through, mut through_time) = match change_window(head, storage, after, request.after_event.is_some(), through, min_floor, None).await? {
         ChangeWindow::Stopped(stopped) => return Ok(stopped),
         ChangeWindow::Open { after_time, through, through_time } => (after_time, through, through_time),
     };
@@ -646,11 +646,20 @@ enum ChangeWindow {
 
 async fn change_window(
     head: &CapturedHead, storage: &DatabaseFiles, after: u64, include_after: bool, through: Option<u64>, min_floor: u64,
+    line: Option<(&dyn LineClock, rtdb_value::coord::TimedCut)>,
 ) -> Result<ChangeWindow> {
-    let current = head.cut();
+    let current = line.map_or_else(|| head.cut(), |(_, cut)| cut);
     let seen = current.basis.position();
     let upper = through.unwrap_or(seen).min(seen).min(after.saturating_add(CHANGE_WINDOW));
-    let time = |position: u64| batch_time_at(head, storage, current, position);
+    let time = |position: u64| async move {
+        if position != 0 && position != seen
+            && let Some((line, _)) = line
+            && let Some(time) = line.time_at(position).await?
+        {
+            return Ok(time);
+        }
+        batch_time_at(head, storage, current, position).await
+    };
     let history = FeedHistory::from_head(head);
     if after < min_floor {
         return expired_floor(head, storage, &history, current, min_floor).await.map(ChangeWindow::Stopped);
@@ -660,6 +669,9 @@ async fn change_window(
     if let Some(mark) = restore.filter(|_| !finishes_cap) {
         let cap_time = if mark.position == 0 { None } else { Some(time(mark.position).await?) };
         return Ok(ChangeWindow::Stopped(AdapterChanges::Restored { cap: mark.position, at: mark.at, cap_time }));
+    }
+    if after > seen {
+        return Err(Anomaly::from_code(crate::errors::BASIS_UNRETAINED, "The cursor is past the applied head"));
     }
     let floor_time = head.history_floor();
     let after_time = match time(after).await {
@@ -674,20 +686,20 @@ async fn change_window(
         }
         Err(error) => return Err(error),
     };
-    if after > seen {
-        return Err(Anomaly::from_code(crate::errors::BASIS_UNRETAINED, "The cursor is past the applied head"));
-    }
     let through = if finishes_cap { after } else { history.bound(after, upper.max(after))?.through };
     Ok(ChangeWindow::Open { after_time, through, through_time: time(through).await? })
 
 }
 
 /// The ordinary feed cursor, restore and floor rules, with no row data.
-pub(crate) async fn read_adapter_progress(head: &CapturedHead, storage: &DatabaseFiles, after: u64, include_after: bool) -> Result<AdapterChanges> {
-    match change_window(head, storage, after, include_after, None, 0).await? {
+pub(crate) async fn read_adapter_progress(
+    head: &CapturedHead, storage: &DatabaseFiles, after: u64, include_after: bool, min_floor: u64,
+    line: Option<(&dyn LineClock, rtdb_value::coord::TimedCut)>,
+) -> Result<AdapterChanges> {
+    match change_window(head, storage, after, include_after, None, min_floor, line).await? {
         ChangeWindow::Stopped(stopped) => Ok(stopped),
         ChangeWindow::Open { through, through_time, .. } => Ok(AdapterChanges::Touches {
-            seen: head.cut().basis.position(),
+            seen: line.map_or_else(|| head.cut().basis.position(), |(_, cut)| cut.basis.position()),
             through,
             through_event: None,
             touches: Vec::new(),

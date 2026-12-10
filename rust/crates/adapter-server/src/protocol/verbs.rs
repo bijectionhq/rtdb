@@ -288,6 +288,7 @@ pub enum FeedPage {
 
 #[derive(Default)]
 pub struct WitnessAdvances {
+    pub observed: Option<u64>,
     pub invalidated: Vec<proto::WitnessInvalidated>,
     pub next_expiry: Option<WallTime>,
 }
@@ -323,8 +324,8 @@ pub trait ChangeFeedPort: Send + Sync + 'static {
     /// interests whose authority failed either check are answered [`FeedPage::Lapsed`] in place of the page.
     async fn page(&self, read: FeedRead<'_, Self::Authority>) -> Outcome<FeedPage>;
 
-    /// Observes an applied position strictly above `observed`, including one reached before the call.
-    async fn advanced(&self, observed: u64) -> Outcome<()>;
+    /// Observes progress beyond the row cursor or the last version judged by the witnessed interests.
+    async fn advanced(&self, observed: u64, witnessed: Option<u64>) -> Outcome<()>;
 
     /// Resolves at wall time `at`, when a live interest's authority lapses; at once for a time already past.
     async fn lapse(&self, at: WallTime);
@@ -490,9 +491,11 @@ pub fn change_feed<P: ChangeFeedPort>(
         // Whether a page read is owed: after a registration or an advance, until a read moves the position no further.
         let mut owed = false;
         let mut witness_expiry = None;
+        let mut witness_position = position;
         loop {
             let reading = !interests.is_empty();
             let lapse = interests.next_lapse();
+            let witnessed = interests.witnesses().next().map(|_| witness_position);
             // The branches run after the select, where `try_stream!` sees their `?`.
             let step = tokio::select! {
                 biased;
@@ -502,7 +505,7 @@ pub fn change_feed<P: ChangeFeedPort>(
                 advanced = &mut collection_update, if reading && retained.is_some() => Step::RetainedFloorAdvanced(advanced),
                 () = std::future::ready(()), if reading && owed => Step::Read,
                 raised = port.floor_raised(floor_seen), if floors.is_some() => Step::FloorRaised(raised),
-                advanced = port.advanced(position), if reading && !owed => Step::Advanced(advanced),
+                advanced = port.advanced(position, witnessed), if reading && !owed => Step::Advanced(advanced),
             };
             match step {
                 Step::Command(None) => break,
@@ -643,6 +646,7 @@ pub fn change_feed<P: ChangeFeedPort>(
                             yield reply(Reply::Page(page));
                         }
                         witness_expiry = advances.next_expiry;
+                        if let Some(observed) = advances.observed { witness_position = witness_position.max(observed); }
                         for invalidated in advances.invalidated {
                             fields::outcome_cut(invalidated.observed.as_ref(), &bound.0)?;
                             if !matches!(interests.target(invalidated.id), Some(Target::Witnessed(_))) {

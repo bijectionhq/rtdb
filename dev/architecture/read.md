@@ -118,6 +118,9 @@ On a placed database the request uses the SHARD membership pin with the frame po
 The registry selector is resolved at the line time of that frame.
 The registry and nominated data owners stay held through answer projection, including the registry when the selected set is empty.
 Each owner's signed entries and hydrated rows are admitted by cell before their runs are merged.
+A committed placed answer can seal its membership dependency for a live interest.
+Live redemption certifies the current version line, pins the witness's owner routes, and matches their signed commits together.
+The feed waits for a version after its last witness judgment independently of its row cursor, so a registry-only commit can wake an interest without a row page.
 The transaction collector takes the ownership predicate of one pinned part under each section's table.
 Each part reads a changed registry row's history only where it owns that row's cell at the judging cut.
 It filters the data line before joining any membership commits, so a membership owner can report a grant even if it owns none of the selected data places.

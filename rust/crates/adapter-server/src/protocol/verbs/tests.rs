@@ -1270,7 +1270,7 @@ impl verbs::ChangeFeedPort for FeedBackend {
         }), Default::default()))
     }
 
-    async fn advanced(&self, observed: u64) -> Outcome<()> {
+    async fn advanced(&self, observed: u64, _witnessed: Option<u64>) -> Outcome<()> {
         let mut head = self.head.subscribe();
         head.wait_for(|head| *head > observed).await.map(|_| ()).map_err(|_| proto::refusal::Reason::Unavailable(proto::Empty {}))
     }

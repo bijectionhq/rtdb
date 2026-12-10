@@ -525,7 +525,7 @@ async fn family_erasure_gates_lagging_held_and_sealed_reads() {
     clock.store(300, Ordering::SeqCst);
     parent.adapter_submit(parent_epoch, [4; 32], parent_submit(4, vec![erase(b"unit-post")]), adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted())
         .await.unwrap();
-    assert!(matches!(attachment.placed().adapter_wait_applied(stale.cut().basis.position(), Some(&feed), &cancellation).await.unwrap(),
+    assert!(matches!(attachment.placed().adapter_wait_applied(stale.cut().basis.position(), None, Some(&feed), &cancellation).await.unwrap(),
         FeedAdvance::FamilyMaskAdvanced));
     assert_eq!(bounded(Some(post_erased_pos), None).await.unwrap().0.answers[0].answer, Answer::Count(0));
     assert_eq!(bounded(None, Some(post_erased_pos)).await.unwrap().0.answers[0].answer, Answer::Count(1));

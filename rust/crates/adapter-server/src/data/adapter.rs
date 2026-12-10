@@ -395,7 +395,7 @@ impl ReadCall {
             AdapterReadEvidence::None => None,
         };
         let mut witnesses = Vec::new();
-        if read.local_sections {
+        if read.local_sections || speculative.is_none() {
             let now = rtdb_value::timestamp::Timestamp(self.wall.now().as_micros());
             for (selection, answer) in selections.into_iter().zip(&read.answers) {
                 let uses_text = matches!(&answer.answer, rtdb_typed::query::Answer::Ranked(_) | rtdb_typed::query::Answer::Fused { .. });
@@ -403,7 +403,8 @@ impl ReadCall {
                     .is_some_and(|footprint| footprint.membership().is_some());
                 let witness = match (selection, answer.read_footprint().and_then(|footprint| footprint.derived.clone())) {
                     (Some(selection), Some(footprint))
-                        if !uses_text || !answer.def.valid_time || matches!(selection.valid, ValidSelect::At(_)) =>
+                        if (read.local_sections || (indexed_members && speculative.is_none()))
+                            && (!uses_text || !answer.def.valid_time || matches!(selection.valid, ValidSelect::At(_))) =>
                     {
                         let evidence = WitnessEvidence::new(read.cut, read.incarnation, &scope, selection, footprint, now);
                         tokens.seal_witness(&evidence).await.map_err(|error| refusal_of(&error))?
@@ -471,7 +472,7 @@ impl ReadCall {
     /// table's definition there, each interest's as its own scope reads them, matched through the feed's interest
     /// index and paged by batch, or the marker of the restore the position sits in.
     async fn poll_changes(
-        &self, request: FeedRead<'_, ReadCall>, witness_head: Option<&rtdb_database::read_capture::CapturedHead>,
+        &self, request: FeedRead<'_, ReadCall>, witness_head: Option<&rtdb_database::serving::AdapterWitnessHead>,
     ) -> Outcome<RowChangeResponse> {
         let database = self.database_id();
         let polled = if request.interests.tables().next().is_none() {
@@ -638,12 +639,13 @@ impl FeedPort {
 
     async fn witness_advances(
         &self, interests: &InterestIndex<ReadCall>,
-        head: Option<&rtdb_database::read_capture::CapturedHead>,
+        head: Option<&rtdb_database::serving::AdapterWitnessHead>,
     ) -> (WitnessAdvances, Vec<(InterestId, Reason)>) {
         let mut advances = WitnessAdvances::default();
         let mut invalid = Vec::new();
         if let Some(head) = head {
             let cut = head.cut();
+            advances.observed = Some(cut.basis.position());
             let reported_cut = proto::Cut {
                 database_id: to_wire(self.opened.database_id()),
                 position: cut.basis.position(),
@@ -756,7 +758,7 @@ impl ChangeFeedPort for FeedPort {
         let head = attachment.adapter_witness_head().await.map_err(|error| refusal_of(&error))?;
         let now = Timestamp(self.opened.wall.now().as_micros());
         let witness = attachment.read_tokens().open_witness(
-            sealed, head.incarnation_at(head.cut().basis.position()), &admission.scope,
+            sealed, head.incarnation(), &admission.scope,
         ).await.map_err(|error| refusal_of(&error))?;
         attachment.adapter_live_witness(&head, &witness, &admission.scope, now).await
             .map_err(|error| refusal_of(&error))?;
@@ -779,9 +781,9 @@ impl ChangeFeedPort for FeedPort {
 
     async fn page(&self, read: FeedRead<'_, ReadCall>) -> Outcome<FeedPage> { self.change_page(read).await }
 
-    async fn advanced(&self, observed: u64) -> Outcome<()> {
+    async fn advanced(&self, observed: u64, witnessed: Option<u64>) -> Outcome<()> {
         let family = self.family_basis.get().and_then(Option::as_ref);
-        match self.opened.attachment().adapter_wait_applied(observed, family, &self.opened.cancellation)
+        match self.opened.attachment().adapter_wait_applied(observed, witnessed, family, &self.opened.cancellation)
             .await.map_err(|error| refusal_of(&error))?
         {
             FeedAdvance::Applied => Ok(()),
@@ -1366,6 +1368,115 @@ mod tests {
             send(5, vec![put(home)], None).await;
             let (stale, _) = send(6, Vec::new(), guard()).await;
             assert_eq!(stale.adapter, Some(typed::Evidence::Unrecorded(typed::Refusal::AssertFailed { guard: 0 })));
+        }
+
+        #[tokio::test]
+        async fn placed_membership_seal_wakes_on_a_registry_owner_commit_without_data_writes() {
+            use crate::protocol::{ChangeFeedPort, interests::Target};
+            use rtdb_database::DatabaseHandle;
+            use rtdb_format::log_record::shard::{PlaceRange, ShardId};
+            use rtdb_shard::WriterShards as _;
+            use rtdb_typed::{
+                filter::{Filter, IndexedMembership, MembershipSelector, Predicate, ValidSelect},
+                model::{ColumnDef, ColumnType, IndexDef, IndexKind, PlaceBy, TableDef, TableName, Value},
+                query::{Query, Shape},
+                submit as typed,
+            };
+
+            let cell = PlacedCell::new(Arc::new(|| Timestamp(100)));
+            cell.create(DATABASE).await;
+            let logs = cell.logs().with_storage(cell.storage().reattached(|ports| {
+                ports.plane = Some(Arc::new(rtdb_shard::ShardPlane::default()));
+            }));
+            let raw = Arc::new(logs.writer(DATABASE, 1).await.unwrap());
+            raw.start_shards_with(std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+            raw.split_shard(ShardId::HOME, ShardId(1), vec![PlaceRange::Prefixes {
+                start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]),
+            }]).await.unwrap();
+            let epoch = raw.adapter_writer().await.unwrap().epoch;
+            let send = |retry, ops, guards| raw.adapter_submit(
+                epoch, [7; 32],
+                typed::Submit { database_id: rtdb_value::coord::LogId::of(TENANT).bytes(), retry_key: vec![retry; 16],
+                    guards, ops, alternative: None, within: None },
+                typed::SubmitSeal::ReceiptOnly, None, ReaderScope::Unrestricted.for_decision(),
+            );
+            let table = TableName::new("public", "rows").unwrap();
+            let registry = TableName::new("public", "grants").unwrap();
+            let column = |name: &str, ty| ColumnDef { name: name.into(), ty, nullable: false, backfill: None };
+            send(1, vec![typed::Mutation::Define(TableDef {
+                table: table.clone(),
+                columns: vec![column("category", ColumnType::Utf8)],
+                indexes: vec![IndexDef {
+                    name: "by_category".into(),
+                    kind: IndexKind::Total { group_by: vec!["category".into()], sums: Vec::new(), keeps_erased: false,
+                        overflow: Default::default(), on_expire: Default::default(), bound: None },
+                }],
+                valid_time: false, expires: false, place_by: Some(PlaceBy::place()),
+            }), typed::Mutation::Define(TableDef {
+                table: registry.clone(),
+                columns: vec![column("member", ColumnType::Binary)],
+                indexes: vec![IndexDef { name: "by_member".into(), kind: IndexKind::Ordered { columns: vec!["member".into()] } }],
+                valid_time: false, expires: false, place_by: Some(PlaceBy::place()),
+            })], Vec::new()).await.unwrap();
+            let head = raw.confirmed_head().await.unwrap();
+            let registry_place = (0..256).map(|id| format!("registry-{id}").into_bytes()).find(|place| {
+                let key = rtdb_value::place::row_key(place, b"grant");
+                let cell = rtdb_tx::typed::placer::declared_cell(&head, &registry.table_ref(), &key);
+                head.meta.shard_placement().owner(cell).shard == ShardId(1)
+            }).unwrap();
+            let request = ReadRequest {
+                queries: vec![typed_wire::query_to_wire(&Query {
+                    predicate: Predicate {
+                        table, places: Default::default(), families: [b"team".to_vec()].into(),
+                        valid: ValidSelect::All,
+                        filter: Some(Filter::PlaceSet {
+                            membership: IndexedMembership {
+                                table: registry.clone(), index: "by_member".into(), place: registry_place.clone(),
+                                selector: MembershipSelector::Group(vec![Value::Binary(b"team\0empty".to_vec())]),
+                                valid: None, member_column: "member".into(),
+                            },
+                            residual: None,
+                        }),
+                    },
+                    shape: Shape::Total { frame: None, index: "by_category".into(), group: vec![Value::Utf8("chosen".into())] },
+                    staged: Default::default(), section_after: None,
+                }, None).unwrap()],
+                report_work: true,
+                ..read()
+            };
+            let writer = Arc::new(PlacedDatabase::new(Arc::new(DatabaseHandle::open(Arc::clone(&raw))), Arc::clone(&cell.memory)));
+            let read = reading(&writer, epoch).await;
+            let mut replies = read.checked_read(DecodedRead::try_from(&request).unwrap()).await.unwrap().chunks;
+            let page = replies.next().await.unwrap().unwrap();
+            let Some(proto::read_footprint::Dependency::Derived(sealed)) =
+                page.answers[0].summary_footprint.as_ref().and_then(|footprint| footprint.dependency.clone())
+            else { panic!("expected an authenticated membership footprint"); };
+            let before = page.cut.unwrap().position;
+            let port = feed(&writer).await;
+            let (admission, witness) = port.admit_witness(&proto::InterestAuthority::default(), &sealed).await.unwrap();
+            let mut interests = InterestIndex::default();
+            interests.register_target(10, Target::Witnessed(witness), admission, None).unwrap();
+            let grant = typed::Mutation::Put {
+                table: registry,
+                row: typed::PutRow {
+                    id: b"grant".to_vec(), place: registry_place, units: Default::default(),
+                    valid_from: None, valid_to: None, expires: None,
+                    columns: [("member".into(), typed::Term::Value(Value::Binary(b"team\0empty".to_vec())))].into(),
+                },
+            };
+            let (grant, _) = send(2, vec![grant], Vec::new()).await.unwrap();
+            assert!(grant.basis.position() > before);
+            port.advanced(before, Some(before)).await.unwrap();
+            let open = typed_changes();
+            let FeedPage::Read(RowChangeResponse::Page(progress), advances) = port.change_page(
+                FeedRead { interests: &interests, after: before, after_event: None, open: &open },
+            ).await.unwrap() else { panic!("expected witnessed progress"); };
+            assert!(progress.groups.is_empty());
+            assert_eq!(advances.invalidated.len(), 1);
+            assert_eq!(advances.invalidated[0].id, 10);
+            assert!(advances.invalidated[0].observed.as_ref().unwrap().position >= grant.basis.position());
+            let (guarded, _) = send(3, Vec::new(), vec![typed::Guard::Witnessed { sealed: sealed.to_vec() }]).await.unwrap();
+            assert!(matches!(guarded.adapter, Some(typed::Evidence::Unrecorded(typed::Refusal::AssertFailed { guard: 0 }))));
         }
 
         #[tokio::test]

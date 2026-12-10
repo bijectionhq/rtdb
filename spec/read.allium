@@ -202,6 +202,8 @@ entity TypedRead {
     -- If the registry place spans several owners, each part attributes a changed member row to the owner of its cell.
     -- The ordered guard judges those owner parts together at its predecessor, with the signed changes grouped by version before the unchanged matcher runs.
     -- A membership change for an admitted place conflicts with a witnessed guard and wakes a witnessed interest, even when no data row changed.
+    -- A placed membership witness is redeemed at the certified line cut through the same SHARD membership route as the read.
+    -- A witness feed observes registry-owner progress even when its row cursor has not advanced.
     -- A data change at a family place outside the admitted membership has no effect on that witness.
     -- For epoch-scored text the matcher evaluates the signed candidate ranges and the authenticated epoch changes independently.
     -- An exact-corpus text witness centers its stability box from the admitted corpus and candidate order, even when no row matches.
