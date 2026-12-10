@@ -56,6 +56,7 @@ use crate::decide::{self, AfterUnknown, Continued, Loss, LossEvidence, Place, Re
 use crate::due::{Disposition, DueReporter, DueSet, EndDisposition, ReportPosition};
 use crate::due_queue::{DueKind, DueMarker};
 use crate::fresh::FreshProbes;
+use crate::owner_pools::OwnerPools;
 use crate::records::{
     ControlRecords, ForkDiscardTarget, ParkedSeal, RestoreReceipt, RestoredCut, ScopeRef, ServingScope,
 };
@@ -807,7 +808,7 @@ impl Seats {
     /// `End` alone, carrying its restorable floor (witnessed by the kept fork seal at the floor), its birth
     /// origin and its row-deadline roots (Amendment 7: destination-only firing after a pool move). A retry
     /// finds the head adopted and answers it.
-    pub async fn adopt(&self, db: Db, from: &Pool, pools: &dyn crate::PoolLogs) -> Result<SealOutcome> {
+    pub async fn adopt(&self, db: Db, from: &Pool, pools: Arc<dyn crate::PoolLogs>) -> Result<SealOutcome> {
         let from_log = pools.of(from)?.database(db.0);
         let old = from_log.observe_head().await.map_err(log_error)?;
         rtdb_log::checked_head(&from_log, &old.head.value)?;
@@ -851,7 +852,8 @@ impl Seats {
         } else {
             None
         };
-        let members = self.move_due_members(&from_log, &old.head).await?;
+        let (members, owners) = self.move_membership(&from_log, &old.head).await?;
+        self.owner_pools(pools).carry(db, from, owners).await?;
         let timers = self.registers.timers();
         for member in &members {
             if *member != db {
@@ -895,7 +897,9 @@ impl Seats {
     }
 
     /// The shard mover must fence every independent source stream before the home can move.
-    pub(super) async fn require_moved_shards(&self, db: Db, version: u64, to: &Pool) -> Result<()> {
+    pub(super) async fn require_moved_shards(
+        &self, db: Db, version: u64, to: &Pool, pools: Arc<dyn crate::PoolLogs>,
+    ) -> Result<()> {
         let log = self.log(db);
         let head = log.head().await.map_err(log_error)?;
         if head.version.0 != version {
@@ -907,12 +911,17 @@ impl Seats {
                 Self::moved_shard_head(&log, member, &self.pool, to).await?;
             }
         }
-        // An owner database that holds nothing is ended before the route leaves its pool (R46): the destination
-        // never sees it, so a Hot or Cold one left here would be disposed of by nobody.
+        // An owner database that holds nothing must end in its own pool before the route leaves (R46).
+        let owner_pools = self.owner_pools(pools);
         for owner in owners {
-            decide::owner_ended(owner, log.sibling(owner).head().await)?;
+            let owner_log = owner_pools.owner_pool(db, owner).await?.database(owner);
+            decide::owner_ended(owner, owner_log.head().await)?;
         }
         Ok(())
+    }
+
+    fn owner_pools(&self, pools: Arc<dyn crate::PoolLogs>) -> OwnerPools {
+        OwnerPools::new(&self.registers, self.own.clone(), pools, self.databases.opener().store().as_ref().clone())
     }
 
     async fn moved_shard_head(log: &DatabaseLog, member: Db, from: &Pool, to: &Pool) -> Result<Versioned<Head>> {

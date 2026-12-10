@@ -109,7 +109,7 @@ impl HeadAuthority for NodeHeads {
                     retarget(decision, position)
                 };
                 if let TerminalDecision::Moved { to_pool, .. } = &decision {
-                    self.seats.require_moved_shards(db, version, &Pool::new(to_pool)).await?;
+                    self.seats.require_moved_shards(db, version, &Pool::new(to_pool), Arc::clone(&self.pools)).await?;
                 }
                 if matches!(decision, TerminalDecision::Dropped { .. }) {
                     let due = self.seats.derive(db, Disposition::Ended(EndDisposition::Dropped)).await?;
@@ -129,7 +129,7 @@ impl HeadAuthority for NodeHeads {
                 self.with_standing(db, restored, &next_standing).await
             }
             SealOp::Adopt { from_pool, next_standing } => {
-                let adopted = self.seats.adopt(db, &from_pool, self.pools.as_ref()).await?;
+                let adopted = self.seats.adopt(db, &from_pool, Arc::clone(&self.pools)).await?;
                 self.with_standing(db, adopted, &next_standing).await
             }
             SealOp::DeclareLost { expected_version, successor, evidence, .. } => {

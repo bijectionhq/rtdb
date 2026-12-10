@@ -1515,7 +1515,10 @@ class ShellTests(unittest.TestCase):
              "placement.independent_streams().map(|(_, stream)| Db(stream.database())),",
              ("std::iter::empty::<Db>(),",)),
             ("the sealed move fences every independent stream and ends every owner database before End Moved",
-             "decide::owner_ended(owner, log.sibling(owner).head().await)?;", ("let _ = owner;",)),
+             "decide::owner_ended(owner, owner_log.head().await)?;", ("let _ = owner_log;",)),
+            ("the sealed move fences every independent stream and ends every owner database before End Moved",
+             "let owner_log = owner_pools.owner_pool(db, owner).await?.database(owner);",
+             ("let owner_log = log.sibling(owner);",)),
             ("the sealed move fences every independent stream and ends every owner database before End Moved",
              "Self::moved_shard_head(&log, member, &self.pool, to).await?;", ("let _ = member;",)),
             ("an owner database is ended or gone and anything else waits",
@@ -1524,7 +1527,7 @@ class ShellTests(unittest.TestCase):
             ("a park leaves no independent stream for a move to carry",
              "if placement.independent_streams().next().is_some()", ("if false",)),
             ("a pool move seals only a parked head with no independent streams",
-             "self.seats.require_moved_shards(db, version, &Pool::new(to_pool)).await?;", ("let _ = to_pool;",)),
+             "self.seats.require_moved_shards(db, version, &Pool::new(to_pool), Arc::clone(&self.pools)).await?;", ("let _ = to_pool;",)),
             ("a pool move seals only a parked head with no independent streams",
              "let version = self.parked_version(db, expected_version).await?;\n                // A held head parks first",
              ("let version = expected_version;\n                // A held head parks first",)),
@@ -1554,6 +1557,20 @@ class ShellTests(unittest.TestCase):
             ("a source EndMoved and an unpublished incoming route hold due fires",
              "Ok(head) => Ok(matches!(head.value, Head::End { cause: EndCause::Moved { .. }, .. })),",
              ("Ok(_) => Ok(false),",)),
+        ):
+            self.check_rejected_replacements("pool-due-move", law, original, mutants)
+
+    def test_a_move_carries_every_undisposed_owners_pool(self):
+        for law, original, mutants in (
+            ("a move carries every undisposed owner's pool",
+             "self.owner_pools(pools).carry(db, from, owners).await?;",
+             ("let _ = owners;", "self.owner_pools(pools).carry(db, &self.pool, owners).await?;",
+              "self.owner_pools(pools).carry(db, from, Vec::new()).await?;")),
+            ("an owner retains its first physical pool across moves",
+             "existing @ Some(_) => existing,",
+             ("Some(_) => None,",)),
+            ("owner pools retire only after the permanent disposal receipt and elapsed key leases",
+             "Ok(receipt.lease_deadline.judge(now) == Verdict::Past)", ("Ok(true)",)),
         ):
             self.check_rejected_replacements("pool-due-move", law, original, mutants)
 

@@ -126,6 +126,8 @@ pub enum ControlFamily {
     CensusFence,
     /// Cell-scoped evidence of a database's newest parked end.
     ParkedSeal,
+    /// Physical pools of owner databases left behind by a move, keyed by home database and owner database.
+    OwnerPool,
     /// Cell-scoped create-only reverse index `(db -> pool/name)` used by register disposal.
     NameIndex,
     /// Cell-scoped mutable writer equivocation quarantine record (`Pending | Verified | Accepted`).
@@ -141,7 +143,7 @@ pub enum ControlFamily {
 }
 
 impl ControlFamily {
-    pub const ALL: [Self; 38] = [
+    pub const ALL: [Self; 39] = [
         Self::Route,
         Self::RouteName,
         Self::PoolClass,
@@ -174,6 +176,7 @@ impl ControlFamily {
         Self::PoolDomain,
         Self::CensusFence,
         Self::ParkedSeal,
+        Self::OwnerPool,
         Self::NameIndex,
         Self::Quarantine,
         Self::Suspension,
@@ -233,6 +236,7 @@ impl ControlFamily {
             Self::PoolDomain => Self::create_only(CreateOnlyScope::Pool, WriteDiscipline::CreateOnly, "pool-domain", 1),
             Self::CensusFence => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellMutable, WriteDiscipline::CasThenDelete, OWNER, "census-fence", 1),
             Self::ParkedSeal => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellMutable, WriteDiscipline::CasThenDelete, OWNER, "parked-seal", 2),
+            Self::OwnerPool => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellMutable, WriteDiscipline::CreateThenDelete, OWNER, "owner-pool", 1),
             Self::NameIndex => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, "name-index", 1),
             Self::Quarantine => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellMutable, WriteDiscipline::CasThenDelete, OWNER, "quarantine", 1),
             Self::Suspension => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellMutable, WriteDiscipline::CasThenDelete, OWNER, "suspension", 2),

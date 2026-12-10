@@ -55,6 +55,10 @@ The preparation disposition links the original signed birth and owner to the pub
 Every family member's route locates it for erase propagation within the storage domain.
 The route reservation records the move identity and exact source generation.
 Control records successful adoption before publishing and recording the completed departure on the source.
+Before adopting, the destination folds the source End and records the physical pool of each undisposed retired or unplaced owner database.
+The cell-scoped `owner-pool` register is keyed by home database and owner database, so later moves retain locations from earlier pools.
+Source move fencing checks those owners in their physical pools.
+The permanent disposal receipt, after keeper time proves its key leases elapsed, retires the location on lookup or move replay.
 Tenure transfer keeps the same work and its publication phase so a restart can resume without a client retry key.
 A different terminal source decision can win the source seal while a balance move is admitted.
 The owner then journals the release in the destination and leaves the source route for disposal.

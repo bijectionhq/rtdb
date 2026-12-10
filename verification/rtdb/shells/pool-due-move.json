@@ -2,10 +2,27 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/cell/src/owner_pools.rs"
+      ],
+      "require": {
+        "an owner retains its first physical pool across moves": "for owner in owners \\{\\s*let key = self\\.key\\(db, owner\\)\\?;\\s*let location = match self\\.locations\\.read\\(&key\\)\\.await\\? \\{\\s*existing @ Some\\(_\\) => existing,\\s*None if self\\.disposal_settled\\(owner\\)\\.await\\? => None,\\s*None => match self\\.locations\\.create\\(&key, source\\)\\.await\\?",
+        "owner pools retire only after the permanent disposal receipt and elapsed key leases": "if self\\.disposal_settled\\(owner\\)\\.await\\? \\{\\s*self\\.locations\\.delete_tagged\\(key, &location\\.tag\\)\\.await\\?;\\s*return Ok\\(None\\);\\s*\\}[\\s\\S]*?let Some\\(receipt\\) = records\\.disposal_settled\\(owner\\)\\.await\\? else \\{ return Ok\\(false\\) \\};\\s*let now = KeeperTime::new\\(&self\\.home\\.database\\(owner\\)\\)\\.bounded\\(\\)\\.await\\?;\\s*Ok\\(receipt\\.lease_deadline\\.judge\\(now\\) == Verdict::Past\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/cell/src/lifecycle/seats.rs"
       ],
       "require": {
-        "a move adopts only after staging every source database's dues": "let members = self\\.move_due_members\\(&from_log, &old\\.head\\)\\.await\\?;(?:(?!log\\.adopt_moved)[\\s\\S])*?for member in &members \\{(?:(?!log\\.adopt_moved)[\\s\\S])*?timers\\.stage_database_move\\(from, &self\\.pool, \\*member\\)\\.await\\?;(?:(?!log\\.adopt_moved)[\\s\\S])*?match log\\.adopt_moved\\(moved, &old, cut, origin\\)\\.await",
+        "a move carries every undisposed owner's pool": "let \\(members, owners\\) = self\\.move_membership\\(&from_log, &old\\.head\\)\\.await\\?;\\s*self\\.owner_pools\\(pools\\)\\.carry\\(db, from, owners\\)\\.await\\?;(?:(?!log\\.adopt_moved)[\\s\\S])*?match log\\.adopt_moved\\(moved, &old, cut, origin\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/seats.rs"
+      ],
+      "require": {
+        "a move adopts only after staging every source database's dues": "let \\(members, owners\\) = self\\.move_membership\\(&from_log, &old\\.head\\)\\.await\\?;(?:(?!log\\.adopt_moved)[\\s\\S])*?for member in &members \\{(?:(?!log\\.adopt_moved)[\\s\\S])*?timers\\.stage_database_move\\(from, &self\\.pool, \\*member\\)\\.await\\?;(?:(?!log\\.adopt_moved)[\\s\\S])*?match log\\.adopt_moved\\(moved, &old, cut, origin\\)\\.await",
         "the sealed cut supplies the physical shard database subjects": "let placement = folded\\.meta\\.shard_placement\\(\\);\\s*let members = std::iter::once\\(Db\\(log\\.database\\(\\)\\)\\)\\.chain\\(\\s*placement\\.independent_streams\\(\\)\\.map\\(\\|\\(_, stream\\)\\| Db\\(stream\\.database\\(\\)\\)\\),\\s*\\)\\.collect\\(\\);\\s*Ok\\(\\(members, placement\\.ended_owners\\(\\)\\.collect\\(\\)\\)\\)"
       }
     },
@@ -14,7 +31,7 @@
         "rust/crates/cell/src/lifecycle/seats.rs"
       ],
       "require": {
-        "the sealed move fences every independent stream and ends every owner database before End Moved": "let \\(members, owners\\) = self\\.move_membership\\(&log, &head\\)\\.await\\?;\\s*for member in members \\{\\s*if member != db \\{\\s*Self::moved_shard_head\\(&log, member, &self\\.pool, to\\)\\.await\\?;\\s*\\}\\s*\\}[\\s\\S]*?for owner in owners \\{\\s*decide::owner_ended\\(owner, log\\.sibling\\(owner\\)\\.head\\(\\)\\.await\\)\\?;"
+        "the sealed move fences every independent stream and ends every owner database before End Moved": "let \\(members, owners\\) = self\\.move_membership\\(&log, &head\\)\\.await\\?;\\s*for member in members \\{\\s*if member != db \\{\\s*Self::moved_shard_head\\(&log, member, &self\\.pool, to\\)\\.await\\?;\\s*\\}\\s*\\}[\\s\\S]*?let owner_pools = self\\.owner_pools\\(pools\\);\\s*for owner in owners \\{\\s*let owner_log = owner_pools\\.owner_pool\\(db, owner\\)\\.await\\?\\.database\\(owner\\);\\s*decide::owner_ended\\(owner, owner_log\\.head\\(\\)\\.await\\)\\?;"
       }
     },
     {
@@ -72,7 +89,7 @@
         "rust/crates/cell/src/lifecycle/node_heads.rs"
       ],
       "require": {
-        "a pool move seals only a parked head with no independent streams": "let version = self\\.parked_version\\(db, expected_version\\)\\.await\\?;[\\s\\S]*?if let TerminalDecision::Moved \\{ to_pool, \\.\\. \\} = &decision \\{\\s*self\\.seats\\.require_moved_shards\\(db, version, &Pool::new\\(to_pool\\)\\)\\.await\\?;\\s*\\}[\\s\\S]*?self\\.heads\\.end_parked\\(db, version, &decision\\)\\.await"
+        "a pool move seals only a parked head with no independent streams": "let version = self\\.parked_version\\(db, expected_version\\)\\.await\\?;[\\s\\S]*?if let TerminalDecision::Moved \\{ to_pool, \\.\\. \\} = &decision \\{\\s*self\\.seats\\.require_moved_shards\\(db, version, &Pool::new\\(to_pool\\), Arc::clone\\(&self\\.pools\\)\\)\\.await\\?;\\s*\\}[\\s\\S]*?self\\.heads\\.end_parked\\(db, version, &decision\\)\\.await"
       }
     },
     {

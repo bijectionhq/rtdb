@@ -55,6 +55,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- rt-movedues R46 owner locations (unrun from the RTDB root): `cargo test --locked -p rtdb-cell --lib owner_pools_survive_two_moves_and_retire_only_on_settlement`; `cargo test --locked -p rtdb-cell --test lifecycle a_pool_move`; `PATH=/private/tmp/claude-501/rgshim:$PATH bash dev/lint-vocabulary.sh`.
+
 - `fix(read): require family admission for every typed capture` (er-mask, R52). Built: no. Run `cargo test --locked -p rtdb-host --test sealed_changes family_erasure_gates_lagging_held_and_sealed_reads`.
 
 - `feat(erasure): prune exact unit data-page searches by segment filter` (er-mask, R53). Built: no. Run `cargo test --locked -p rtdb-erasure --lib a_negative_segment_filter_only_excludes_exact_typed_data_targets` and `cargo test --locked -p rtdb-writer --test erasure_suite`.

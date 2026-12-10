@@ -937,6 +937,7 @@ entity RouteMove {
     retry_key: String
     phase: RouteMovePhase
     due_handoff_ready: Boolean
+    owner_pools_ready: Boolean
 }
 
 rule ReserveRouteMoveAtSource {
@@ -948,6 +949,7 @@ rule ReserveRouteMoveAtSource {
     ensures:
         move.phase = source_reserved
         move.due_handoff_ready = false
+        move.owner_pools_ready = false
 }
 
 rule AdmitReservedMoveBeforeSourceSeal {
@@ -976,6 +978,20 @@ rule StagePendingDuesForTheAdmittedMove {
         move.due_handoff_ready = true
 }
 
+rule CarryUndisposedOwnerPoolsForTheAdmittedMove {
+    -- The source checks each ended owner's head in the pool that holds that owner.
+    -- The destination enumerates retired and unplaced owner databases from the exact source End before adopting.
+    -- A cell record keyed by home database and owner database keeps the source pool for each undisposed local owner.
+    -- A subsequent move retains each existing physical pool, including when it predates the immediate source pool.
+    -- A permanent owner disposal receipt whose keeper-witnessed key leases have elapsed retires its pool record.
+    -- Replay uses the same keys and cannot restore a location after its disposal settled.
+    when: MoveOwnerPoolsCarried(move, source_fenced, every_undisposed_owner_pool_recorded)
+    requires: move.phase == destination_admitted and source_fenced and every_undisposed_owner_pool_recorded
+
+    ensures:
+        move.owner_pools_ready = true
+}
+
 rule ARouteMoveRetryCompletesItsOwnIntent {
     -- A retry with the same source and key settles an accepted source or destination entry before attempting another append.
     -- After adoption, the keeper outcome is durable in the retry receipt before Moved can commit.
@@ -983,7 +999,7 @@ rule ARouteMoveRetryCompletesItsOwnIntent {
     -- The fenced source cannot start another fire and the destination holds staged invitations until publication.
     -- The source keeps its reference until the source queue copies retire and its name is marked moved.
     when: RouteMovePublished(move, retry_key)
-    requires: move.phase == destination_admitted and move.retry_key == retry_key and move.due_handoff_ready
+    requires: move.phase == destination_admitted and move.retry_key == retry_key and move.due_handoff_ready and move.owner_pools_ready
 
     ensures:
         move.phase = published
