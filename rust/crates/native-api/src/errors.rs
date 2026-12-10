@@ -2,10 +2,6 @@
 
 use rtdb_value::error::{Code, IncorrectKind, Kind, UnsupportedKind};
 
-pub const SERVICE_ABSENT: Code = Code::new(
-    "rtdb.native-api/service-absent",
-    Kind::Unsupported(UnsupportedKind::Unsupported),
-);
 pub const UNIMPLEMENTED: Code = Code::new(
     "rtdb.native-api/unimplemented",
     Kind::Unsupported(UnsupportedKind::Unsupported),

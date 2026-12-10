@@ -225,14 +225,15 @@ The concrete resolver and side-index plug-ins are supplied at assembly.
 
 **Crates.** `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-flight-sql`, `rtdb-grpc`, `rtdb-native-api`, `rtdb-pgwire`, `rtdb-xtdb-wire`.
 
-**Owns.** `rtdb-grpc` owns listener admission, header login, request origin and the shared gRPC Status rendering helpers.
+**Owns.** `rtdb-grpc` owns listener admission, header login, request origin, the shared gRPC Status rendering helpers and the gRPC path router.
+The host assembles the router from the services it serves.
 `rtdb-wire` owns the conversion between a typed anomaly and its gRPC status metadata.
 Flight SQL, pgwire and `rtdb-adapter-server` translate wire requests and responses at session and cell ports.
 `rtdb-adapter-server::data` serves `rtdb.data.v1` through session ports.
 `rtdb-adapter-server::cell` and `rtdb-adapter-server::admin` serve `rtdb.cell.v1` and `rtdb.admin.v1` through cell ports with constructor-injected collaborators.
 The adapter bindings share one protocol module for request checks, refusals, evidence, and typed page projection.
 `rtdb-adapter-api` owns the generated `rtdb.data.v1` and `rtdb.cell.v1` messages, publishes the `rtdb.admin.v1` messages, and owns the gRPC clients of all three (`DataClient`, `CellClient`, `AdminClient`) and their path tables; no client depends on a server crate.
-`rtdb-native-api` serves the `rtdb.v1` tonic gRPC protocol strictly through `rtdb-session` ports, routes the listener's gRPC services by path beside Flight SQL, and owns the native protocol messages and the Flight SQL framing; `rtdb-adapter-api` owns the adapter protocol messages.
+`rtdb-native-api` serves the `rtdb.v1` tonic gRPC protocol strictly through `rtdb-session` ports and owns the native protocol messages and the Flight SQL framing; `rtdb-adapter-api` owns the adapter protocol messages.
 Arrow Flight carries Flight SQL only.
 `rtdb-xtdb-wire` is the wire-layer compatibility leaf owning the passive Transit client codec; no engine crate depends on it.
 

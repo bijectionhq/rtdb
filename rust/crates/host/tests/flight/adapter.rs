@@ -1055,9 +1055,9 @@ async fn signed_grant_root_rotation_through_a_tls_node_changes_the_rule_in_every
     let service = rtdb_adapter_server::cell::service::CellService::new(
         CellRoutes { heads: Some(heads), control_lifecycle: Some(front), ..CellRoutes::default() }, None, Arc::clone(wall),
     );
-    let serving = tokio::spawn(driver.with_grpc(rtdb_native_api::grpc::GrpcServices {
-        cell: Some(admission.admit(service)), ..Default::default()
-    }).run());
+    let mut router = rtdb_grpc::router::GrpcPathRouter::default();
+    router.register_admitted(admission.admit(service));
+    let serving = tokio::spawn(driver.with_grpc(router).run());
 
     let mut trusted = rustls::RootCertStore::empty();
     trusted.add(authority.root().clone()).unwrap();

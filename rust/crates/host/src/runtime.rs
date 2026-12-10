@@ -303,12 +303,12 @@ impl ServerDriver {
                     lifecycle: config.adapter_lifecycle.clone(),
                     authority: config.deployment_admin.clone(),
                 });
-                driver.with_grpc(rtdb_native_api::grpc::GrpcServices {
-                    native: Some(admission.admit(native)),
-                    data: Some(admission.admit(data)),
-                    cell: Some(admission.admit(cell)),
-                    admin: Some(admission.admit(admin)),
-                })
+                let mut router = rtdb_grpc::router::GrpcPathRouter::default();
+                router.register_admitted(admission.admit(native));
+                router.register_admitted(admission.admit(data));
+                router.register_admitted(admission.admit(cell));
+                router.register_admitted(admission.admit(admin));
+                driver.with_grpc(router)
             };
             addresses.flight_sql = Some(handle.address());
             let accept = Listening::new(

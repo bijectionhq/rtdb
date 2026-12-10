@@ -16,7 +16,7 @@ use rtdb_cell::database_handle::read_tokens::ReadTokens;
 use rtdb_flight_sql::{FlightPorts, FlightTransport, ServerDriver, ServerHandle};
 use rtdb_adapter_server::cell::service::{CellRoutes, CellService};
 use rtdb_adapter_server::data::service::{DataRoutes, DataService};
-use rtdb_native_api::grpc::{ExactReplicaResolver, GrpcServices, NativeService};
+use rtdb_native_api::grpc::{ExactReplicaResolver, NativeService};
 use rtdb_grpc::admission::AdmissionLayer;
 use rtdb_session::node_runtime::{Node, NodeOptions, NodeServices};
 use rtdb_cell::PlacementAt;
@@ -191,7 +191,11 @@ impl Running {
                     })
                 });
                 let admin = grpc.admin.map(|routes| admission.admit(rtdb_adapter_server::admin::AdminService::new(routes)));
-                driver.with_grpc(GrpcServices { native, data, cell, admin })
+                let mut router = rtdb_grpc::router::GrpcPathRouter::default();
+                for service in [native, data, cell, admin].into_iter().flatten() {
+                    router.register_admitted(service);
+                }
+                driver.with_grpc(router)
             }
             None => driver,
         };

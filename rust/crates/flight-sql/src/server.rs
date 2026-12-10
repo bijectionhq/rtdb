@@ -16,7 +16,7 @@ use tokio_rustls::{TlsAcceptor, rustls, server::TlsStream};
 use tokio_stream::wrappers::TcpListenerStream;
 use tokio_util::sync::CancellationToken;
 use tonic::{service::Routes, transport::server::{Connected, TcpConnectInfo}};
-use rtdb_native_api::grpc::{GrpcPathRouter, GrpcServices};
+use rtdb_grpc::router::GrpcPathRouter;
 use crate::{FlightPorts, FlightTransport, service::Service};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -62,7 +62,7 @@ impl ServerHandle {
 pub struct ServerDriver {
     listener: Option<TcpListener>, service: Service, tls: Option<TlsAcceptor>,
     pooled: Option<mpsc::Receiver<AcceptedFlight>>,
-    grpc: GrpcServices,
+    grpc: GrpcPathRouter,
 }
 
 impl ServerDriver {
@@ -105,11 +105,11 @@ impl ServerDriver {
         let (sender, receiver) = watch::channel(ServerStatus::default());
         let service = Service::new(sessions, authenticator, transport, ports, clock, cancellation.clone(), sender)?;
         let (send, receive) = mpsc::channel(32);
-        Ok((ServerHandle { address, cancellation, status: receiver, pooled: send }, Self { listener, service, tls, pooled: Some(receive), grpc: GrpcServices::default() }))
+        Ok((ServerHandle { address, cancellation, status: receiver, pooled: send }, Self { listener, service, tls, pooled: Some(receive), grpc: GrpcPathRouter::default() }))
     }
 
     /// Serves `services` beside Flight SQL on this listener's connections, routed by gRPC path (Pass N §3.3).
-    pub fn with_grpc(mut self, services: GrpcServices) -> Self {
+    pub fn with_grpc(mut self, services: GrpcPathRouter) -> Self {
         self.grpc = services;
         self
     }
@@ -152,14 +152,16 @@ impl ServerDriver {
         }
     }
 
-    fn grpc_service(&self) -> GrpcPathRouter<FlightServiceServer<Service>> {
+    fn grpc_service(&self) -> GrpcPathRouter {
         let flight_sql = FlightServiceServer::new(self.service.clone())
             .max_decoding_message_size(self.service.request_bytes())
             .max_encoding_message_size(self.service.0.transport.maximum_message_bytes);
-        GrpcPathRouter::new(self.grpc.clone(), flight_sql)
+        let mut router = self.grpc.clone();
+        router.register_flight(flight_sql);
+        router
     }
 
-    async fn run_incoming<I>(self, incoming: impl Stream<Item = io::Result<I>> + Send + 'static, service: GrpcPathRouter<FlightServiceServer<Service>>) -> Result<()>
+    async fn run_incoming<I>(self, incoming: impl Stream<Item = io::Result<I>> + Send + 'static, service: GrpcPathRouter) -> Result<()>
     where
         I: AsyncRead + AsyncWrite + Connected<ConnectInfo = Connection> + Send + Unpin + 'static,
     {

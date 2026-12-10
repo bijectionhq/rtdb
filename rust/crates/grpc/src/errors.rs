@@ -68,3 +68,8 @@ pub const STATUS_FAULT: Code = Code::new(
     "rtdb.native/fault",
     Kind::Fault(FaultKind::Internal),
 );
+
+pub const SERVICE_ABSENT: Code = Code::new(
+    "rtdb.native-api/service-absent",
+    Kind::Unsupported(UnsupportedKind::Unsupported),
+);

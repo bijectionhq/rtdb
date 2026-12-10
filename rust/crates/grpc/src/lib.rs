@@ -6,4 +6,5 @@ pub mod admission;
 mod errors;
 pub mod login;
 pub mod origin;
+pub mod router;
 pub mod status;

@@ -21,7 +21,7 @@ tower = { version = "=0.5.3", features = ["util"] }
 zeroize.workspace = true
 rtdb-value.workspace = true
 rtdb-wire = { workspace = true, features = ["grpc"] }
-tonic = { version = "=0.14.5", default-features = false }
+tonic = { version = "=0.14.5", default-features = false, features = ["codegen"] }
 
 [dev-dependencies]
 prost.workspace = true

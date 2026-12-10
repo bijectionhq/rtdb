@@ -15,7 +15,7 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_effects::WallClock;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio_util::sync::CancellationToken;
-use tonic::{Status, body::Body};
+use tonic::{Status, body::Body, server::NamedService};
 use tower::{Layer, Service, util::BoxCloneSyncService};
 
 use rtdb_session::admission::chain::ChainAdmission;
@@ -188,13 +188,14 @@ impl AdmissionLayer {
     where
         S: Service<http::Request<Body>, Response = http::Response<Body>, Error = Infallible>
             + AdmittedRoutes
+            + NamedService
             + Clone
             + Send
             + Sync
             + 'static,
         S::Future: Send + 'static,
     {
-        AdmittedService(BoxCloneSyncService::new(self.layer(service)))
+        AdmittedService(BoxCloneSyncService::new(self.layer(service)), S::NAME)
     }
 
     async fn admission(&self, headers: &http::HeaderMap, connection: Option<&Connection>, route: Route) -> Result<Entered, Status> {
@@ -314,7 +315,13 @@ where
 
 /// A gRPC service as the listener serves it: behind its admission.
 #[derive(Clone)]
-pub struct AdmittedService(BoxCloneSyncService<http::Request<Body>, http::Response<Body>, Infallible>);
+pub struct AdmittedService(BoxCloneSyncService<http::Request<Body>, http::Response<Body>, Infallible>, &'static str);
+
+impl AdmittedService {
+    pub(crate) fn name(&self) -> &'static str {
+        self.1
+    }
+}
 
 impl Service<http::Request<Body>> for AdmittedService {
     type Response = http::Response<Body>;
@@ -344,6 +351,10 @@ mod tests {
     /// as a writer call.
     #[derive(Clone)]
     struct Probe;
+
+    impl NamedService for Probe {
+        const NAME: &'static str = "t.T";
+    }
 
     impl AdmittedRoutes for Probe {
         fn route(path: &str) -> Option<Route> {
