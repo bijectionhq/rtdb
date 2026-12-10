@@ -51,7 +51,7 @@ Query semantics (`RTDB.Query`, owned by `rtdb-sql-syntax`, `rtdb-lang`, `rtdb-pl
 **Owns.** Shared identities, values, time values, effect ports, errors, budgets, columnar primitives, compatibility routines, tokenization and persisted encodings.
 `rtdb-value` owns passive values, time, identities, numeric text, error values, diagnostic JSON and generic schema framing.
 Its `claim` module owns the bounded claim footprint and the `ClaimReads` accumulator for one transaction's reads.
-Its table IID contract delegates keyed derivation to the lineage's keying implementation.
+Its `id` module owns `TableIids` and `RowIids`, and delegates keyed derivation to the lineage's keying implementation.
 It owns the one error vocabulary: the `Kind` tree, the `Code` an owner declares bound to one kind in its `errors.rs`, and `Anomaly`, whose `code` is that typed `Code`; `Kind::code` names each kind's own `rtdb.error/<family>-<leaf>` code, which is the only code any carriage writes or decodes.
 Its default features are empty, and Arrow-backed values opt in via `arrow`.
 `rtdb-budget` owns memory admission, allocation lifetimes and allocation-shaped containers.

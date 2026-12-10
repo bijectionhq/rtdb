@@ -10,11 +10,11 @@
 //! source-place holds, the kept-total carries, the deadline slots a handoff moves, the expiry sweep's `owns` filter, the
 //! text statistics epochs and the ranked reads. A name is located by its table, never by its bytes alone.
 
-use rtdb_keys::lineage::{LineageKeys, RowIids};
+use rtdb_keys::lineage::LineageKeys;
 use rtdb_fold_persisted::live::sql_place;
 use rtdb_value::{
     error::{Anomaly, Result},
-    id::{EntityId, Iid, KEY_PLACE_COLUMN, Place, PlacementClass, TableRef},
+    id::{EntityId, Iid, KEY_PLACE_COLUMN, Place, PlacementClass, RowIids, TableRef},
 };
 
 use crate::transact::HeadState;

@@ -99,9 +99,9 @@ impl CapturedHead {
 
     /// How `table`'s rows are keyed, which places a read's predicates bound it to; a table this head cannot key is
     /// home's, so a read of it is routed to home.
-    pub fn row_iids(&self, table: &TableRef) -> rtdb_keys::lineage::RowIids {
+    pub fn row_iids(&self, table: &TableRef) -> rtdb_value::id::RowIids {
         self.0.snapshot().row_iids(table).unwrap_or_else(|_| {
-            rtdb_keys::lineage::RowIids::new(self.0.snapshot().iids(table), rtdb_value::id::PlacementClass::Home)
+            rtdb_value::id::RowIids::new(self.0.snapshot().iids(table), rtdb_value::id::PlacementClass::Home)
         })
     }
 

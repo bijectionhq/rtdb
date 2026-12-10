@@ -166,7 +166,7 @@ impl<'a> Candidate<'a> {
             return self.key_placed(table, id, None).map(|()| None);
         }
         let keys = self.view.head.snapshot().lineage_keys();
-        let iid = match locality.and_then(|locality| rtdb_keys::lineage::RowIids::new(keys.table(table), class).of(id, Some(locality))) {
+        let iid = match locality.and_then(|locality| rtdb_value::id::RowIids::new(keys.table(table), class).of(id, Some(locality))) {
             Some(iid) => iid,
             None => self.view.reads.placed_iid(table, id).ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::PLACEMENT_LOCALITY,
                 format!("A delete or erase of {table} by _id alone names no locality value")))?,
@@ -183,7 +183,7 @@ impl<'a> Candidate<'a> {
         let class = self.placement(table);
         if class.column().is_none_or(|column| column == "_id") { return self.key_placed(table, id, None); }
         let keys = self.view.head.snapshot().lineage_keys();
-        match locality.and_then(|locality| rtdb_keys::lineage::RowIids::new(keys.table(table), class).of(id, Some(locality))) {
+        match locality.and_then(|locality| rtdb_value::id::RowIids::new(keys.table(table), class).of(id, Some(locality))) {
             Some(iid) => self.view.reads.note_placed(table, id, iid),
             None if self.view.reads.placed_iid(table, id).is_some() => Ok(()),
             None => Err(Anomaly::from_code(rtdb_fold_persisted::errors::PLACEMENT_LOCALITY,

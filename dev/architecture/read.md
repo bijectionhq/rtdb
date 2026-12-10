@@ -13,6 +13,7 @@ The ordered row seek resolves nominated keys from their live and persisted histo
 It omits a history page when its sealed system-time bound is strictly older than the terminating version of every nominated IID the page could contain.
 The IID and temporal bounds apply to key history resolution, and the seek still uses key bounds to determine which pages can nominate an additional row.
 `rtdb-value::id::TableIids` binds table identities from the snapshot to lineage keying supplied by `rtdb-keys`.
+`rtdb-value::id::RowIids` applies the captured table's placement class to derive row identities through that same keying port.
 Index-time resolution reads through `CatalogSnapshot::overlaid`, which resolves tables only within its one database by construction, so no transaction-scope check remains.
 An overlaid capture uses its private transaction time for SQL temporal bounds while retaining the admitted durable cut for catalog lookup.
 An explicit system-time cap still restricts the rows and signed entries visible through the overlay.

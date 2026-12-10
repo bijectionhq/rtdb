@@ -261,7 +261,7 @@ impl ShardWriter {
         &self, table: &TableRef, id: &EntityId, locality: Option<&EntityId>, memory: &Arc<rtdb_budget::memory::MemoryBudget>,
     ) -> Result<Vec<rtdb_format::event::StoredEvent>> {
         let head = self.head();
-        let rows = rtdb_keys::lineage::RowIids::new(head.snapshot().lineage_keys().table(table), head.snapshot().placement(table).clone());
+        let rows = rtdb_value::id::RowIids::new(head.snapshot().lineage_keys().table(table), head.snapshot().placement(table).clone());
         let iid = rows.of(id, locality).ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::PLACEMENT_LOCALITY,
             "A point read of a table placed by a column names the row's locality value"))?;
         let place = if rows.class().is_home() {
@@ -966,7 +966,7 @@ fn misplaced_row(request: &GuardedWrite, head: &HeadState, shard: ShardId) -> Op
 /// A typed submission adds the places it reaches that it can name ([`rtdb_tx::typed::spread::reach`]).
 fn row_places(request: &GuardedWrite, head: &HeadState) -> Vec<Place> {
     let keys = head.snapshot().lineage_keys();
-    let rows_of = |table: &TableRef| rtdb_keys::lineage::RowIids::new(keys.table(table), head.snapshot().placement(table).clone());
+    let rows_of = |table: &TableRef| rtdb_value::id::RowIids::new(keys.table(table), head.snapshot().placement(table).clone());
     let prefix_of = |iid: &rtdb_value::id::Iid| {
         let mut prefix = [0; 4];
         prefix.copy_from_slice(&iid.0[..4]);

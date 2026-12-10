@@ -33,7 +33,7 @@ use std::sync::Arc;
 
 use rtdb_database::read_capture::{CapturedHead, DatabaseRead};
 use rtdb_format::log_record::shard::ShardId;
-use rtdb_keys::lineage::RowIids;
+use rtdb_value::id::RowIids;
 use rtdb_plan::{Dml, Expr, Relation, RelationNode, Statement};
 use rtdb_plan::access::{IdentityParameters, ScanKeys};
 use rtdb_tx::values::TxOp;

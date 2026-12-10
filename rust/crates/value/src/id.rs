@@ -502,6 +502,47 @@ impl fmt::Debug for TableIids {
     }
 }
 
+/// How the rows of one table are keyed (SHARD-v1 §7): a home table's row by its `_id` alone, a placed table's by its
+/// `_id` at the place of its locality value, which is the `_id` itself for a table placed by id.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RowIids {
+    iids: TableIids,
+    class: PlacementClass,
+}
+
+impl RowIids {
+    pub fn new(iids: TableIids, class: PlacementClass) -> Self { Self { iids, class } }
+
+    pub fn table_iids(&self) -> &TableIids { &self.iids }
+
+    pub fn class(&self) -> &PlacementClass { &self.class }
+
+    /// The column other than `_id` whose value places a row: `None` for a home table and for a table placed by id,
+    /// whose rows' iids follow from `_id` alone.
+    pub fn locality_column(&self) -> Option<&str> { self.class.column().filter(|column| *column != "_id") }
+
+    /// The place of a row whose locality value is `locality`: `Home` for a home table (SHARD-v1 §7).
+    pub fn place(&self, locality: &EntityId) -> Place { self.iids.place_of(&self.class, locality) }
+
+    /// The iid of the row `id` whose locality value is `locality`. `None` only where the table is placed by another
+    /// column and `locality` is `None`; a home table and a table placed by id ignore `locality`.
+    pub fn of(&self, id: &EntityId, locality: Option<&EntityId>) -> Option<Iid> {
+        match self.class.column() {
+            None => Some(self.iids.of(id)),
+            Some("_id") => Some(self.iids.at(self.iids.place_of(&self.class, id), id)),
+            Some(_) => locality.map(|locality| self.iids.at(self.iids.place_of(&self.class, locality), id)),
+        }
+    }
+}
+
+impl RowKeying for RowIids {
+    fn class(&self) -> &PlacementClass { self.class() }
+
+    fn place(&self, locality: &EntityId) -> Place { self.place(locality) }
+
+    fn iid_at(&self, place: Place, id: &EntityId) -> Iid { self.iids.at(place, id) }
+}
+
 #[cfg(test)]
 mod typed_range_tests {
     use std::cmp::Ordering;

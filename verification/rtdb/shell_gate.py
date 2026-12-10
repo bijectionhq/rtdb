@@ -7246,7 +7246,7 @@ class ShellTests(unittest.TestCase):
              "self.effects.push(Effect::DeletePlaced { table: table.clone(), id, iid, valid });",
              "self.effects.push(Effect::Delete { table: table.clone(), id, valid });"),
             (keying,
-             "let iid = match locality.and_then(|locality| rtdb_keys::lineage::RowIids::new(keys.table(table), class).of(id, Some(locality))) {",
+             "let iid = match locality.and_then(|locality| rtdb_value::id::RowIids::new(keys.table(table), class).of(id, Some(locality))) {",
              "let iid = match locality.and_then(|_| Some(keys.table(table).of(id))) {"),
             (keying,
              "None => self.view.reads.placed_iid(table, id).ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::PLACEMENT_LOCALITY,",
@@ -8435,8 +8435,8 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements(shell, law, original, mutants)
         self.check_forbidden_replacements(
             shell, f"a typed definition declares no catalog placement of its own: the one declaration is lowered in the adapter's lower ({v})",
-            "use rtdb_keys::lineage::{LineageKeys, RowIids};\n",
-            ("use rtdb_keys::lineage::{LineageKeys, RowIids};\nfn declares() { let _ = Declaration::Place(PlacementClass::Home); }\n",),
+            "use rtdb_keys::lineage::LineageKeys;\n",
+            ("use rtdb_keys::lineage::LineageKeys;\nfn declares() { let _ = Declaration::Place(PlacementClass::Home); }\n",),
         )
         self.check_forbidden_replacements(
             shell, f"no placer locates a typed place by its bytes alone: every locator names the table ({v})",

@@ -15,7 +15,7 @@
 use std::{collections::{BTreeMap, BTreeSet}, ops::RangeInclusive, sync::Arc};
 
 use rtdb_format::{event::{StoredEvent, StoredOperation}, log_record::shard::ShardId};
-use rtdb_keys::lineage::RowIids;
+use rtdb_value::id::RowIids;
 use rtdb_shard::{PlacementChange, SectionSource as ShardSections};
 use rtdb_typed::{changes::{CHANGE_WINDOW, prior_images}, model::ValidTime};
 use sha2::{Digest, Sha256};

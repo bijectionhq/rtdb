@@ -202,51 +202,10 @@ pub trait LineageSecrets: Send + Sync {
     fn of(&self, database: [u8; 16]) -> std::sync::Arc<dyn LineageSecret>;
 }
 
-/// How the rows of one table are keyed (SHARD-v1 §7): a home table's row by its `_id` alone, a placed table's by its
-/// `_id` at the place of its locality value, which is the `_id` itself for a table placed by id.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RowIids {
-    iids: TableIids,
-    class: PlacementClass,
-}
-
-impl RowIids {
-    pub fn new(iids: TableIids, class: PlacementClass) -> Self { Self { iids, class } }
-
-    pub fn table_iids(&self) -> &TableIids { &self.iids }
-
-    pub fn class(&self) -> &PlacementClass { &self.class }
-
-    /// The column other than `_id` whose value places a row: `None` for a home table and for a table placed by id,
-    /// whose rows' iids follow from `_id` alone.
-    pub fn locality_column(&self) -> Option<&str> { self.class.column().filter(|column| *column != "_id") }
-
-    /// The place of a row whose locality value is `locality`: `Home` for a home table (SHARD-v1 §7).
-    pub fn place(&self, locality: &EntityId) -> Place { self.iids.place_of(&self.class, locality) }
-
-    /// The iid of the row `id` whose locality value is `locality`. `None` only where the table is placed by another
-    /// column and `locality` is `None`; a home table and a table placed by id ignore `locality`.
-    pub fn of(&self, id: &EntityId, locality: Option<&EntityId>) -> Option<Iid> {
-        match self.class.column() {
-            None => Some(self.iids.of(id)),
-            Some("_id") => Some(self.iids.at(self.iids.place_of(&self.class, id), id)),
-            Some(_) => locality.map(|locality| self.iids.at(self.iids.place_of(&self.class, locality), id)),
-        }
-    }
-}
-
-impl rtdb_value::id::RowKeying for RowIids {
-    fn class(&self) -> &PlacementClass { self.class() }
-
-    fn place(&self, locality: &EntityId) -> Place { self.place(locality) }
-
-    fn iid_at(&self, place: Place, id: &EntityId) -> Iid { self.iids.at(place, id) }
-}
-
 #[cfg(test)]
 mod iid_tests {
     use super::*;
-    use rtdb_value::id::Keyword;
+    use rtdb_value::id::{Keyword, RowIids};
     use sha2::{Digest, Sha256};
 
     const TEST_SECRET: [u8; 32] = [0x5a; 32];
@@ -406,6 +365,27 @@ mod iid_tests {
         assert_eq!(placed.locality_column(), Some("customer"));
         assert_eq!(placed.of(&id, None), None, "a row placed by another column needs its locality value");
         assert_eq!(placed.of(&id, Some(&acme)).unwrap().to_string(), "15b7459a606b835a4b2f1f70871ce2b3");
+    }
+
+    #[test]
+    fn grouped_row_iids_share_a_place_and_keep_their_table_identity() {
+        let keys = LineageKeys::derive(&TEST_SECRET).unwrap();
+        let orders = RowIids::new(
+            keys.table(&TableRef::new("public", "orders")),
+            PlacementClass::Group { name: "accounts".into(), column: "customer".into() },
+        );
+        let invoices = RowIids::new(
+            keys.table(&TableRef::new("public", "invoices")),
+            PlacementClass::Group { name: "accounts".into(), column: "account".into() },
+        );
+        let id = EntityId::Integer(1);
+        let locality = EntityId::String("acme".into());
+        let order = orders.of(&id, Some(&locality)).unwrap();
+        let invoice = invoices.of(&id, Some(&locality)).unwrap();
+
+        assert_eq!(orders.place(&locality), invoices.place(&locality));
+        assert_eq!(&order.as_bytes()[..4], &invoice.as_bytes()[..4]);
+        assert_ne!(order, invoice);
     }
 
     #[test]

@@ -203,7 +203,7 @@ impl DatabaseSnapshot {
 
     /// How `table`'s rows are found from the `_id` and locality value a read binds (SHARD-v1 §7), which every partition
     /// derives under the same lineage key and placement class.
-    pub fn row_iids(&self, table: &TableRef) -> Result<rtdb_keys::lineage::RowIids> {
+    pub fn row_iids(&self, table: &TableRef) -> Result<rtdb_value::id::RowIids> {
         self.snapshots().next()
             .ok_or_else(|| Anomaly::from_code(crate::errors::NO_PARTITION, "A database snapshot has no partition to derive iids under"))?
             .row_iids(table)

@@ -139,8 +139,8 @@ impl Snapshot {
 
     /// How `table`'s rows are found from the values a read binds: by `_id` at `Home`, and by `_id` and locality value
     /// in a placed table (SHARD-v1 §7).
-    pub fn row_iids(&self, table: &TableRef) -> Result<rtdb_keys::lineage::RowIids> {
-        Ok(rtdb_keys::lineage::RowIids::new(self.iids(table), self.placement(table).clone()))
+    pub fn row_iids(&self, table: &TableRef) -> Result<rtdb_value::id::RowIids> {
+        Ok(rtdb_value::id::RowIids::new(self.iids(table), self.placement(table).clone()))
     }
 
     /// The iid `table` keys the row `id` under, whose put carries `document`: see [`crate::live::row_iid`].

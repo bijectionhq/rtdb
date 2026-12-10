@@ -4,7 +4,7 @@
 -- followed reads at a min cut or an exact position,
 -- completeness across shards, and the read surface (CapturedRead, QueryContinuation, QueryClaim).
 -- The sharded read law (owner-scoped waits, cut certificates) is specified in shard.allium.
--- Row identities derived in a read use the captured table name and its recorded lineage.
+-- Row identities derived in a read use the captured table name, placement class and recorded lineage.
 -- Names no RTDB.Query item; RTDB.Query imports RTDB.Read.Snapshot, visible and names (X2'(d')).
 -- Database serving owns captured file reads and change feeds consumed by the native protocol.
 

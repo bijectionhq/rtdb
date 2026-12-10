@@ -785,7 +785,7 @@ pub(super) fn read_keys(
 ) -> BTreeSet<ReadKey> {
     let lineage_keys = snapshot.lineage_keys();
     let point = |table: &TableRef, id: &EntityId| point(lineage_keys, table, id);
-    let rows = |table: &TableRef| rtdb_keys::lineage::RowIids::new(lineage_keys.table(table), snapshot.placement(table).clone());
+    let rows = |table: &TableRef| rtdb_value::id::RowIids::new(lineage_keys.table(table), snapshot.placement(table).clone());
     let written = |table: &TableRef, id: &EntityId, locality: Option<&EntityId>| {
         rows(table).of(id, locality).map(|iid| ReadKey::Point { table: table.clone(), iid })
     };

@@ -14,6 +14,7 @@ use rtdb_log::DatabaseLog;
 use rtdb_log::log_address::db_ref;
 
 use rtdb_value::error::AnomalyCategory;
+use rtdb_value::id::RowIids;
 
 use super::*;
 use rtdb_fold_persisted::placed_roots::recovery::Won;
@@ -761,7 +762,7 @@ async fn a_shard_s_flush_masks_an_erased_row_out_of_its_file_and_its_root_drops_
     let docs = TableRef::new("public", "docs");
     let (erased_id, kept_id) = (EntityId::Binary(b"erased".to_vec()), EntityId::Binary(b"kept".to_vec()));
     let head = runtime.home_writer.head().clone();
-    let rows = rtdb_keys::lineage::RowIids::new(head.snapshot().lineage_keys().table(&docs), head.snapshot().placement(&docs).clone());
+    let rows = RowIids::new(head.snapshot().lineage_keys().table(&docs), head.snapshot().placement(&docs).clone());
     let iid = rows.of(&erased_id, None).unwrap();
     // Another database of the chain erased the row through every version: the erase is inherited, so it names the
     // table's sketches too.

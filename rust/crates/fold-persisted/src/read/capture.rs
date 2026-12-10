@@ -367,9 +367,9 @@ impl AdmittedCut {
         self.head.snapshot().contains_table(table)
     }
 
-    pub fn row_iids(&self, table: &TableRef) -> rtdb_keys::lineage::RowIids {
+    pub fn row_iids(&self, table: &TableRef) -> rtdb_value::id::RowIids {
         self.head.snapshot().row_iids(table).unwrap_or_else(|_| {
-            rtdb_keys::lineage::RowIids::new(
+            rtdb_value::id::RowIids::new(
                 self.head.snapshot().iids(table),
                 rtdb_value::id::PlacementClass::Home,
             )
@@ -660,7 +660,7 @@ impl DatabaseCapture {
         self.partitions.first().snapshot().id_iids(table)
     }
 
-    pub fn row_iids(&self, table: &TableRef) -> Result<rtdb_keys::lineage::RowIids> {
+    pub fn row_iids(&self, table: &TableRef) -> Result<rtdb_value::id::RowIids> {
         self.partitions.first().snapshot().row_iids(table)
     }
 

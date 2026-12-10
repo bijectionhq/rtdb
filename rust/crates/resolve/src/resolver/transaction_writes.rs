@@ -6,7 +6,7 @@ use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_fold_persisted::live::TransactionBuffer;
 use rtdb_value::{error::{Anomaly, Result}, time::{EventHeader, EventOp, Interval}, id::{EntityId, Iid, PLACEMENT_LOCALITY, TableRef}, ordered::StructFields, timestamp::Timestamp, position::TransactionKey, value::Value};
-use rtdb_keys::lineage::RowIids;
+use rtdb_value::id::RowIids;
 
 use super::{ResolveContext, check_table, check_writer_table};
 
