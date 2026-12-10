@@ -182,6 +182,50 @@ variable "assignment_root" {
   }
 }
 
+variable "genesis_pools" {
+  description = "The initial data pool name for each commissioned pool class. Use that name as rtdb-pool's pool input when applying the class's initial pool."
+  type        = map(string)
+  default     = {}
+  nullable    = false
+  validation {
+    condition = alltrue([for class, pool in var.genesis_pools :
+      contains(keys(local.pool_classes), class) && can(regex("^[a-z0-9-]{1,38}$", pool)) && !contains(["control", "keepers"], coalesce(pool, "-"))
+    ])
+    error_message = "Genesis pools must map release pool classes to valid data pool names."
+  }
+  validation {
+    condition     = length(distinct(values(var.genesis_pools))) == length(var.genesis_pools)
+    error_message = "Each genesis pool class must name a different initial pool."
+  }
+}
+
+variable "genesis_databases" {
+  description = "One genesis data database per configured role and pool class. The module allocates its id and the control process creates it in that class's initial pool."
+  type = list(object({
+    role       = string
+    pool_class = string
+  }))
+  default  = []
+  nullable = false
+  validation {
+    condition = alltrue([for database in var.genesis_databases : try(
+      can(regex("^[a-z][a-z0-9_-]{0,62}$", database.role)) && contains(keys(local.pool_classes), database.pool_class),
+      false
+    )])
+    error_message = "Each genesis database needs a role of 1 to 63 lowercase letters, digits, underscores or hyphens starting with a letter, and a release pool class."
+  }
+  validation {
+    condition     = length(toset(var.genesis_databases)) == length(var.genesis_databases)
+    error_message = "Each genesis database role and pool class pair must be distinct."
+  }
+  validation {
+    condition = alltrue([for database in var.genesis_databases :
+      try(contains(keys(var.genesis_pools), database.pool_class), false)
+    ])
+    error_message = "Define the initial pool for each genesis database's pool class in genesis_pools."
+  }
+}
+
 variable "control_tasks" {
   description = <<-EOT
     The control service: how many control replicas run (`count`), their task size, and the security groups whose

@@ -40,6 +40,11 @@ output "pool_contract" {
   }
 }
 
+output "genesis_databases" {
+  description = "Map from <role>/<pool_class> to { database_id, pool, name } for the databases the control process commissions. The pool is the initial route."
+  value       = tomap(local.genesis_databases)
+}
+
 output "ingress_endpoint" {
   description = "The cell's client hostname, under which clients name pool `p` as `p.<host>`, its pgwire port and, when enabled, its Flight port."
   value = {

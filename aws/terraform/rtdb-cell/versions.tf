@@ -6,5 +6,9 @@ terraform {
       version               = ">= 6.0, < 7.0"
       configuration_aliases = [aws.replica]
     }
+    random = {
+      source  = "hashicorp/random"
+      version = ">= 3.5.1, < 4.0"
+    }
   }
 }

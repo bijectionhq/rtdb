@@ -385,6 +385,7 @@ entity PoolHeadReplayPage {
 
 rule CommissionGenesisDatabase {
     -- R19: the deployment supplies a distinct name and non-nil database id for each genesis database, plus its initial data pool.
+    -- In the Terraform cell module, each distinct role and pool-class pair gets a UUID retained in Terraform state, and the caller supplies the initial pool of that class.
     -- Only the control process under its own certified control tenure records the declaration, keyed by cell and name, before it dispatches the create.
     -- The declaration pins the id and initial pool permanently and survives ordinary receipt expiry, drop and disposal.
     -- The target pool's acting node binds that exact id to the name and creates an empty data database using the default history window.

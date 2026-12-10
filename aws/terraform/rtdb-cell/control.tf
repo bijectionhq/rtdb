@@ -21,15 +21,22 @@ data "aws_kms_public_key" "assignment" {
 }
 
 locals {
-  # The control process's `process` section: base64 DER SubjectPublicKeyInfo of the assignment key, when there is one.
-  control_process = <<-YAML
-    process:
-      control:
-        listen: 0.0.0.0:${local.peer_port}
-        advertiseHost: '@ADVERTISE_HOST@'
-        %{if var.assignment_root != null}assignmentRoot: '${one(data.aws_kms_public_key.assignment).public_key}'
-        %{endif}
-  YAML
+  control_process = yamlencode({
+    process = {
+      control = merge({
+        listen        = "0.0.0.0:${local.peer_port}"
+        advertiseHost = "@ADVERTISE_HOST@"
+      }, var.assignment_root == null ? {} : {
+        assignmentRoot = one(data.aws_kms_public_key.assignment).public_key
+      }, length(local.genesis_databases) == 0 ? {} : {
+        genesisDatabases = [for database in values(local.genesis_databases) : {
+          databaseId = database.database_id
+          name       = database.name
+          pool       = database.pool
+        }]
+      })
+    }
+  })
 }
 
 # Nodes relay lifecycle requests, register disposals and in-band rotations to the control listener; an operator's

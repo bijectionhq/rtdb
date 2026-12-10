@@ -102,7 +102,11 @@ run "the_cell_root_names_no_pool" {
   }
   assert {
     condition     = !contains(keys(output.pool_contract), "pools")
-    error_message = "The cell root takes and publishes no pool."
+    error_message = "The pool contract does not list any pool."
+  }
+  assert {
+    condition     = length(output.genesis_databases) == 0
+    error_message = "An empty declaration commissions no genesis databases."
   }
 }
 
@@ -303,7 +307,10 @@ run "the_control_process_registers_the_deployments_assignment_root_at_genesis" {
   assert {
     condition = (
       data.aws_kms_public_key.assignment[0].key_id == "arn:aws:kms:eu-north-1:123456789012:key/11111111-1111-1111-1111-111111111111" &&
-      strcontains(aws_ecs_task_definition.control.container_definitions, "assignmentRoot: 'MCowBQYDK2VwAyEA11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo='")
+      yamldecode(one([
+        for entry in one(jsondecode(aws_ecs_task_definition.control.container_definitions)).environment :
+        entry.value if entry.name == "RTDB_PROCESS"
+      ])).process.control.assignmentRoot == "MCowBQYDK2VwAyEA11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo="
     )
     error_message = "The control process's section carries the public half of the cell's KMS assignment key, read from KMS."
   }
@@ -327,6 +334,95 @@ run "the_control_process_registers_the_deployments_assignment_root_at_genesis" {
     condition     = length(jsondecode(aws_iam_role.control.assume_role_policy).Statement) == 1
     error_message = "With no control principals, only the control service's tasks assume the control role."
   }
+}
+
+run "commissioned_databases_publish_the_ids_and_routes_passed_to_control" {
+  command = apply
+  variables {
+    genesis_pools = { cell = "pool-a", tenant = "pool-b" }
+    genesis_databases = [
+      { role = "index_worker", pool_class = "cell" },
+      { role = "index_worker", pool_class = "tenant" },
+      { role = "maintenance", pool_class = "cell" },
+    ]
+  }
+  assert {
+    condition = (
+      toset(keys(output.genesis_databases)) == toset(["index_worker/cell", "index_worker/tenant", "maintenance/cell"]) &&
+      output.genesis_databases["index_worker/cell"].name == "genesis.cell.index_worker" &&
+      output.genesis_databases["index_worker/cell"].pool == "pool-a" &&
+      output.genesis_databases["index_worker/tenant"].name == "genesis.tenant.index_worker" &&
+      output.genesis_databases["index_worker/tenant"].pool == "pool-b" &&
+      length(toset([for database in values(output.genesis_databases) : database.database_id])) == 3 &&
+      alltrue([for database in values(output.genesis_databases) :
+        can(regex("^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$", database.database_id))
+      ])
+    )
+    error_message = "A commissioned role and class pair has its own UUID, valid database name and initial route."
+  }
+  assert {
+    condition = toset(yamldecode(one([
+      for entry in one(jsondecode(aws_ecs_task_definition.control.container_definitions)).environment :
+      entry.value if entry.name == "RTDB_PROCESS"
+      ])).process.control.genesisDatabases) == toset([
+      for database in values(output.genesis_databases) :
+      { databaseId = database.database_id, name = database.name, pool = database.pool }
+    ])
+    error_message = "Control receives the same UUID, name and initial pool that callers receive."
+  }
+}
+
+run "reordering_the_declarations_preserves_every_id" {
+  command = plan
+  variables {
+    genesis_pools = { cell = "pool-a", tenant = "pool-b" }
+    genesis_databases = [
+      { role = "maintenance", pool_class = "cell" },
+      { role = "index_worker", pool_class = "tenant" },
+      { role = "index_worker", pool_class = "cell" },
+    ]
+  }
+  assert {
+    condition     = output.genesis_databases == run.commissioned_databases_publish_the_ids_and_routes_passed_to_control.genesis_databases
+    error_message = "The database IDs are keyed by role and pool class across applies."
+  }
+}
+
+run "reject_duplicate_genesis_pairs" {
+  command = plan
+  variables {
+    genesis_pools = { cell = "pool-a" }
+    genesis_databases = [
+      { role = "index_worker", pool_class = "cell" },
+      { role = "index_worker", pool_class = "cell" },
+    ]
+  }
+  expect_failures = [var.genesis_databases]
+}
+
+run "reject_unknown_genesis_pool_classes" {
+  command = plan
+  variables {
+    genesis_databases = [{ role = "index_worker", pool_class = "archive" }]
+  }
+  expect_failures = [var.genesis_databases]
+}
+
+run "reject_genesis_without_an_initial_pool" {
+  command = plan
+  variables {
+    genesis_databases = [{ role = "index_worker", pool_class = "cell" }]
+  }
+  expect_failures = [var.genesis_databases]
+}
+
+run "reject_reserved_genesis_pool_names" {
+  command = plan
+  variables {
+    genesis_pools     = { cell = "control" }
+    genesis_databases = [{ role = "index_worker", pool_class = "cell" }]
+  }
+  expect_failures = [var.genesis_pools]
 }
 
 run "a_cell_without_an_assignment_key_registers_no_root_at_genesis" {

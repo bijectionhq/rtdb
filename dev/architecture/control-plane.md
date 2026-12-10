@@ -112,6 +112,7 @@ Protected route CAS and deletion stay with control.
 Pool readers can discover members of the reserved control pool through a read-only grant on that pool's self-owned records.
 
 At cell genesis, the control process commissions the deployment's declared databases under its certified control tenure.
+The Terraform cell root keeps one UUID per declared role and pool class in its state and receives the initial pool names from the caller.
 Each name pins its exact deployment-supplied UUID and initial data pool in a permanent cell-admin register.
 Pool nodes receive the control-only create through the lifecycle peer protocol, write an empty data database at that UUID with the default history window, and bind it through the ordinary route journal.
 The control listener and membership run while commissioning waits for independently deployed pools to join, and control reports ready after commissioning succeeds.
