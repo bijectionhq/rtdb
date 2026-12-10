@@ -6,3 +6,8 @@ pub const UNKNOWN_ANALYZER: Code = Code::new(
     "rtdb.search/unknown-analyzer",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
+
+pub const INVALID_SEARCH_QUERY: Code = Code::new(
+    "rtdb.search/invalid-search-query",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);

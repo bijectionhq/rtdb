@@ -1,3 +1,5 @@
+pub mod syntax;
+
 use arrow_array::{Array, StringArray};
 use crate::{Analyzer, TokenCount};
 

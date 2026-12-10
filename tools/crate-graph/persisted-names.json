@@ -1359,6 +1359,7 @@
    "rtdb.search/invalid-columns",
    "rtdb.search/invalid-option",
    "rtdb.search/invalid-partition",
+   "rtdb.search/invalid-search-query",
    "rtdb.search/invalid-spec",
    "rtdb.search/missing-declaration",
    "rtdb.search/requires-index",

@@ -53,6 +53,13 @@ entity SearchIndex {
 -- Partition reads admit decoded postings, intersection state and retained candidates under the query memory budget.
 -- Capacity refusal is reported as OverBudget and the partition uses the exact route.
 
+-- Text query syntax recognizes uppercase NOT, AND and OR in decreasing precedence, with adjacency as AND and parentheses for grouping.
+-- A double-quoted phrase matches a consecutive run of analyzed tokens.
+-- Wildcards use * for zero or more characters and ? for one character, with at least one normalized literal.
+-- Fuzzy terms use ~ or ~1 for one edit and ~2 for two edits, over one analyzed word longer than the distance.
+-- The grammar refuses malformed queries, more than 64 analyzed operands or 128 lexemes, nesting beyond 16, and patterns longer than 64 characters.
+-- A query with no analyzed operands matches no documents.
+
 ---- Rules
 
 rule DefineSearchIndex {
