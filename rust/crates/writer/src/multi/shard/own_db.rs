@@ -228,8 +228,8 @@ impl ShardDatabases for LogShardDatabases {
             Err(Refusal::NotFound) => return self.disposal_settled(&log, database).await,
             Err(error) => return Err(log_anomaly(error)),
         };
-        let ended = rtdb_store::directory::log_ended::LogEnded::checked(
-            database, rtdb_store::directory::log_ended::EndWitness::Drop(&head.value),
+        let ended = rtdb_log::ended::LogEnded::checked(
+            database, rtdb_log::ended::EndWitness::Drop(&head.value),
         )?;
         Ok(reclaim.dispose_ended(&log.pool(), ended).await? == crate::reclaim::DisposalProgress::Gone)
     }

@@ -906,8 +906,8 @@ async fn archived_birth_evidence_is_collected_strictly_below_the_committed_floor
     let current = child.head().await.unwrap();
     let end = Next::End(logkeeper_contract::Ending::Terminal { expected_end: Lsn(later), memo: bytes::Bytes::new() });
     let ended = child.heads.seal(&child.db, current.version, end).await.unwrap().into_head();
-    let ended = rtdb_store::directory::log_ended::LogEnded::checked(
-        CHILD, rtdb_store::directory::log_ended::EndWitness::Drop(&ended.value),
+    let ended = rtdb_log::ended::LogEnded::checked(
+        CHILD, rtdb_log::ended::EndWitness::Drop(&ended.value),
     ).unwrap();
     Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.logs.observer(ended.db()), ended).await.unwrap();
     assert!(archive.cut(later).await.unwrap().is_none());

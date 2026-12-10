@@ -176,7 +176,7 @@ impl ByReachability {
         Self { retirement: None }
     }
 
-    pub async fn dispose(&self, storage: &ErasureStorage, pool: &rtdb_log::PoolLog, ended: rtdb_store::directory::log_ended::LogEnded) -> Result<DisposalStep> {
+    pub async fn dispose(&self, storage: &ErasureStorage, pool: &rtdb_log::PoolLog, ended: rtdb_log::ended::LogEnded) -> Result<DisposalStep> {
         let log = pool.database(ended.db());
         let time = KeeperTime::new(&log);
         let reclamation = Reclamation::over(storage, time.clone()).with_retirement_opt(self.retirement.as_ref());
@@ -1291,7 +1291,7 @@ impl Reclamation<'_> {
     }
 
     pub async fn release_lost_to_dropped(
-        &self, lost: rtdb_log::lost_end::LostEnd, dropped: rtdb_store::directory::log_ended::LogEnded,
+        &self, lost: rtdb_log::lost_end::LostEnd, dropped: rtdb_log::ended::LogEnded,
     ) -> Result<()> {
         let store = self.storage.store().as_ref();
         let collection = CollectionRecords::new(store);

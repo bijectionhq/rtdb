@@ -17,7 +17,8 @@ use rtdb_store::ObjectRead;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 
 use bytes::Bytes;
-use rtdb_store::{register::Db, directory::Registers};
+use rtdb_log::terminal_register::Registers;
+use rtdb_store::register::Db;
 pub use super::masking_mark::MaskingMark;
 use super::masking_mark::MaskingMarkRegisters;
 use rtdb_unit_store::unit_name::UnitName;

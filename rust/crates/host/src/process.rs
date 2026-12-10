@@ -187,7 +187,7 @@ pub(crate) fn follower_opener(
 /// §3.1), never the unit store, which refuses a key outside its families, and the settings its databases open with.
 struct OpenedDomain {
     units: UnitStore,
-    registers: rtdb_store::directory::Registers,
+    registers: rtdb_log::terminal_register::Registers,
     settings: DatabaseSettings,
 }
 
@@ -220,7 +220,7 @@ fn open_domain(
         }
         None => units,
     };
-    let registers = rtdb_store::directory::Registers::new(spaces.registers);
+    let registers = rtdb_log::terminal_register::Registers::new(spaces.registers);
     let lineage_secrets: Arc<dyn LineageSecrets> = Arc::new(KeyHomeLineageSecrets::new(
         Arc::new(units.clone()),
         Arc::clone(keyrings.lineages()),

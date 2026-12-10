@@ -1,6 +1,7 @@
 //! Masking marks track acknowledged erase positions per database.
 
-use rtdb_store::{register::{Db, RegisterStore, Tagged}, directory::registers::{cas, component, read}};
+use rtdb_log::terminal_register::{cas, component, read};
+use rtdb_store::register::{Db, RegisterStore, Tagged};
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 
@@ -63,7 +64,7 @@ impl<'a> MaskingMarkRegisters<'a> {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_store::directory::Registers;
+    use rtdb_log::terminal_register::Registers;
 
     use super::*;
 

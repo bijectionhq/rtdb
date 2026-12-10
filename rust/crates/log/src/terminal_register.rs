@@ -13,17 +13,66 @@
 //!
 //! `terminal-seal/<cell>/<db>` keeps the decision's evidence, create-only, before the register moves to `Sealed`.
 
-use serde::{Deserialize, Serialize};
-
-use super::{SEAL_REGISTER_FORMAT, cas_at, component, read_at};
-use crate::register::{CasOutcome, Cell, Db, Pool, RegisterStore, Tagged};
-use rtdb_blob::Tag;
-
 use logkeeper_contract::{EndCause, Head};
-use rtdb_log::{fence_backed::FenceBacked, terminal_memo::TerminalMemo};
+use rtdb_blob::{RegisterSpace, Tag};
+use rtdb_store::register::{CasOutcome, Cell, Db, Pool, RegisterStore, Tagged, check_component, decode_envelope, encode_envelope};
 use rtdb_value::{coord::TerminalCut, error::{Anomaly, Result}, timestamp::Timestamp};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+
+use crate::{fence_backed::FenceBacked, terminal_memo::TerminalMemo};
 
 const TERMINAL_REGISTER_FORMAT: u32 = 6;
+
+/// The format every record this module writes carries (L8).
+pub const FORMAT: u32 = 1;
+const SEAL_REGISTER_FORMAT: u32 = 2;
+
+pub fn component(what: &str, value: &str) -> Result<()> {
+    if value.contains('/') {
+        return Err(Anomaly::from_code(rtdb_store::errors::KEY, format!("A {what} cannot contain '/'")));
+    }
+    check_component(value)
+}
+
+pub async fn read<T: DeserializeOwned>(store: &RegisterStore, key: &str) -> Result<Option<Tagged<T>>> {
+    read_at(store, key, FORMAT).await
+}
+
+pub async fn read_at<T: DeserializeOwned>(store: &RegisterStore, key: &str, format: u32) -> Result<Option<Tagged<T>>> {
+    match store.get_tagged(key).await? {
+        None => Ok(None),
+        Some((bytes, tag)) => Ok(Some(Tagged { value: decode_envelope(format, &bytes)?, tag })),
+    }
+}
+
+pub async fn cas<T: Serialize>(store: &RegisterStore, key: &str, observed: Option<&Tag>, value: &T) -> Result<CasOutcome> {
+    cas_at(store, key, observed, value, FORMAT).await
+}
+
+pub async fn cas_at<T: Serialize>(store: &RegisterStore, key: &str, observed: Option<&Tag>, value: &T, format: u32) -> Result<CasOutcome> {
+    store.cas(key, observed, encode_envelope(format, value)?).await
+}
+
+/// Shared records accessed by the cell, writer and fold.
+#[derive(Clone)]
+pub struct Registers {
+    store: RegisterStore,
+}
+
+impl Registers {
+    pub fn new(space: RegisterSpace) -> Self { Self::on(RegisterStore::new(space)) }
+
+    /// The registers of a fresh in-memory provider leaf.
+    pub fn in_memory() -> Self { Self::on(RegisterStore::in_memory()) }
+
+    pub fn on(store: RegisterStore) -> Self { Self { store } }
+
+    pub fn objects(&self) -> &RegisterStore { &self.store }
+
+    pub fn terminals(&self) -> TerminalRegisters<'_> {
+        TerminalRegisters { store: &self.store }
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TerminalSource {
@@ -198,7 +247,7 @@ impl TerminalRecord {
 }
 
 pub struct TerminalRegisters<'a> {
-    pub(super) store: &'a RegisterStore,
+    store: &'a RegisterStore,
 }
 
 impl TerminalRegisters<'_> {
@@ -228,7 +277,7 @@ impl TerminalRegisters<'_> {
         let record = ScopedTerminalRecord { record: dropping, ..current.value };
         match self.put_terminal(cell, db, Some(&current.tag), &record).await? {
             CasOutcome::Applied(_) => {}
-            CasOutcome::Conflict => return Err(Anomaly::from_code(crate::errors::OUTCOME_UNKNOWN, "The terminal register moved under a drop; retry")),
+            CasOutcome::Conflict => return Err(Anomaly::from_code(rtdb_store::errors::OUTCOME_UNKNOWN, "The terminal register moved under a drop; retry")),
         }
         Ok(record.dropped())
     }
@@ -267,10 +316,14 @@ impl TerminalRegisters<'_> {
 mod tests {
     use super::*;
 
+    pub(super) fn registers() -> Registers { Registers::in_memory() }
+
+    pub(super) fn db(n: u128) -> Db { Db(uuid::Uuid::from_u128(n)) }
+
     #[test]
     fn the_old_terminal_seal_format_is_refused() {
         let old = br#"{"format":1,"value":{"sealed":[1]}}"#;
-        assert_eq!(crate::register::decode_envelope::<TerminalEvidence>(SEAL_REGISTER_FORMAT, old).unwrap_err().code.name,
+        assert_eq!(decode_envelope::<TerminalEvidence>(SEAL_REGISTER_FORMAT, old).unwrap_err().code.name,
             "rtdb.directory/format-unsupported");
     }
 
@@ -279,14 +332,14 @@ mod tests {
         let old = serde_json::json!({"format": 1, "value": {"Sealed": {
             "successor": uuid::Uuid::from_u128(1), "expected": {"position": 0, "time_micros": null}, "capture_digest": vec![7; 32],
         }}}).to_string();
-        assert_eq!(crate::register::decode_envelope::<ScopedTerminalRecord>(TERMINAL_REGISTER_FORMAT, old.as_bytes()).unwrap_err().code.name,
+        assert_eq!(decode_envelope::<ScopedTerminalRecord>(TERMINAL_REGISTER_FORMAT, old.as_bytes()).unwrap_err().code.name,
             "rtdb.directory/format-unsupported");
     }
 
     #[test]
     fn the_terminal_register_refuses_a_decision_without_its_original_scope() {
-        let old = crate::register::encode_envelope(2, &TerminalRecord::Sealed(decision(1))).unwrap();
-        assert_eq!(crate::register::decode_envelope::<ScopedTerminalRecord>(TERMINAL_REGISTER_FORMAT, &old).unwrap_err().code.name,
+        let old = encode_envelope(2, &TerminalRecord::Sealed(decision(1))).unwrap();
+        assert_eq!(decode_envelope::<ScopedTerminalRecord>(TERMINAL_REGISTER_FORMAT, &old).unwrap_err().code.name,
             "rtdb.directory/format-unsupported");
     }
 
@@ -299,7 +352,7 @@ mod tests {
                 "expected": {"position": 4, "time_micros": 40}, "capture_digest": vec![7; 32],
             }},
         }}).to_string();
-        assert_eq!(crate::register::decode_envelope::<ScopedTerminalRecord>(TERMINAL_REGISTER_FORMAT, old.as_bytes()).unwrap_err().code.name,
+        assert_eq!(decode_envelope::<ScopedTerminalRecord>(TERMINAL_REGISTER_FORMAT, old.as_bytes()).unwrap_err().code.name,
             "rtdb.directory/format-unsupported");
     }
 
@@ -312,7 +365,7 @@ mod tests {
                 "expected": {"position": 4, "time_micros": 40}, "capture_digest": vec![7; 32],
             }},
         }}).to_string();
-        assert_eq!(crate::register::decode_envelope::<ScopedTerminalRecord>(TERMINAL_REGISTER_FORMAT, old.as_bytes()).unwrap_err().code.name,
+        assert_eq!(decode_envelope::<ScopedTerminalRecord>(TERMINAL_REGISTER_FORMAT, old.as_bytes()).unwrap_err().code.name,
             "rtdb.directory/format-unsupported");
     }
 
@@ -329,7 +382,7 @@ mod tests {
                 "expected": {"position": 4, "time_micros": 40}, "capture_digest": vec![7; 32],
             }},
         }}).to_string();
-        assert_eq!(crate::register::decode_envelope::<ScopedTerminalRecord>(TERMINAL_REGISTER_FORMAT, old.as_bytes()).unwrap_err().code.name,
+        assert_eq!(decode_envelope::<ScopedTerminalRecord>(TERMINAL_REGISTER_FORMAT, old.as_bytes()).unwrap_err().code.name,
             "rtdb.directory/format-unsupported");
     }
 
@@ -374,8 +427,8 @@ mod tests {
             }),
         ] {
             let scoped = ScopedTerminalRecord { pool: Pool::new("p"), name: "orders".into(), record, retain_until: None };
-            let bytes = crate::register::encode_envelope(TERMINAL_REGISTER_FORMAT, &scoped).unwrap();
-            assert_eq!(crate::register::decode_envelope::<ScopedTerminalRecord>(TERMINAL_REGISTER_FORMAT, &bytes).unwrap(), scoped);
+            let bytes = encode_envelope(TERMINAL_REGISTER_FORMAT, &scoped).unwrap();
+            assert_eq!(decode_envelope::<ScopedTerminalRecord>(TERMINAL_REGISTER_FORMAT, &bytes).unwrap(), scoped);
         }
     }
 }

@@ -68,7 +68,7 @@ pub(crate) struct TestCollection {
     reach: rtdb_erasure::ByReachability,
     objects: ObjectRetirement,
     /// The domain's reclaim registers and fork staging.
-    registers: rtdb_store::directory::Registers,
+    registers: rtdb_log::terminal_register::Registers,
     families: rtdb_unit_store::crypt::lineage_secrets::KeyHomeLineageSecrets,
 }
 
@@ -76,7 +76,7 @@ impl TestCollection {
     /// The passes `reach` runs over `units`, retiring objects through `objects`, as `reach` does, and keeping the
     /// domain's reclaim registers in `registers`.
     pub(crate) fn new(
-        reach: rtdb_erasure::ByReachability, objects: ObjectRetirement, units: &UnitStore, registers: rtdb_store::directory::Registers,
+        reach: rtdb_erasure::ByReachability, objects: ObjectRetirement, units: &UnitStore, registers: rtdb_log::terminal_register::Registers,
     ) -> Self {
         let families = rtdb_unit_store::crypt::lineage_secrets::KeyHomeLineageSecrets::new(
             Arc::new(units.clone()), Arc::clone(units.keys().lineages()),
@@ -371,11 +371,11 @@ impl Cell {
         let keys = Arc::new(LocalKeyService::default());
         let domain = StorageDomain::new("test").unwrap();
         let masking_marks = rtdb_fold_persisted::ledger::erase_ledger::MaskingMarks::new(
-            rtdb_store::directory::Registers::new(marks_space.clone()), domain.as_str().to_owned(), Arc::clone(keyrings.clock()),
+            rtdb_log::terminal_register::Registers::new(marks_space.clone()), domain.as_str().to_owned(), Arc::clone(keyrings.clock()),
         );
         let collection = Arc::new(TestCollection::new(
             rtdb_erasure::ByReachability::without_retirement(), objects, &units,
-            rtdb_store::directory::Registers::new(spaces.registers),
+            rtdb_log::terminal_register::Registers::new(spaces.registers),
         ));
         let incidents = Arc::new(rtdb_observe::recording::IncidentRecorder::default());
         let storage = DatabaseOpener::new(OpenerParts {
@@ -403,7 +403,7 @@ impl Cell {
     }
 
     /// Ends `db_id`'s log as a drop does: the witness its disposal takes.
-    pub async fn end(&self, db_id: Uuid) -> rtdb_store::directory::log_ended::LogEnded {
+    pub async fn end(&self, db_id: Uuid) -> rtdb_log::ended::LogEnded {
         self.logs.end(db_id).await.unwrap()
     }
 

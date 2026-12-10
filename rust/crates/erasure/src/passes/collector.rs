@@ -5,7 +5,7 @@ use rtdb_reclaim::{
     AwaitReason, CheckedEnding, CondemnedSeries, DisposalEvidence, DisposalVerdict, LineageEvidence,
     TombstoneEvidence, Witness, disposal_verdict, retention_hold_active,
 };
-use rtdb_store::directory::log_ended::{EndKind, LogEnded};
+use rtdb_log::ended::{EndKind, LogEnded};
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use uuid::Uuid;
 
@@ -33,7 +33,7 @@ impl Collector {
             EndKind::Dropped => Ok(CheckedEnding::dropped(database, ended.end().0, ended.retain_until())),
             EndKind::Unborn => Ok(CheckedEnding::unborn(database)),
             EndKind::UnsealedFork => CheckedEnding::unsealed_fork(database, ended.end().0, ended.end().0)
-                .ok_or_else(|| Anomaly::from_code(rtdb_store::errors::NOT_ENDED, "UnsealedFork end must match inherited cut")),
+                .ok_or_else(|| Anomaly::from_code(rtdb_log::errors::NOT_ENDED, "UnsealedFork end must match inherited cut")),
         }
     }
 
@@ -91,7 +91,7 @@ impl Collector {
     ) -> Result<DisposalProgress> {
         let database = ended.db();
         if log.database() != database {
-            return Err(Anomaly::from_code(rtdb_store::errors::NOT_ENDED, "The disposal witness names another database"));
+            return Err(Anomaly::from_code(rtdb_log::errors::NOT_ENDED, "The disposal witness names another database"));
         }
         let records = CollectionRecords::new(self.storage.store().as_ref());
         let reclamation = Reclamation::over(&self.storage, self.time.clone()).with_retirement_opt(retirement);

@@ -1400,7 +1400,8 @@ async fn a_native_erase_of_every_id_type_leaves_its_rows_absent_and_the_audit_fi
 #[tokio::test]
 async fn unborn_fork_disposal_keeps_the_tag_for_a_late_staging_write() {
     use logkeeper_contract::{CellId, FeedKey, PoolId, RetireUnborn, Scope};
-    use rtdb_store::{register::Db, directory::log_ended::LogEnded};
+    use rtdb_log::ended::LogEnded;
+    use rtdb_store::register::Db;
     use rtdb_unit_store::reclaim_ledger::{Claimant, CollectionRecords};
 
     use rtdb_erasure::DisposalProgress;
@@ -1446,10 +1447,11 @@ const TERMINAL_RETENTION_UNTIL: Timestamp = Timestamp(35 * 86_400_000_000 + 3_00
 
 async fn retained_end(
     cell: &Cell, db: Uuid, until: Timestamp,
-) -> (rtdb_log::PoolLog, rtdb_store::directory::Registers, rtdb_store::register::Cell, logkeeper_contract::Head) {
+) -> (rtdb_log::PoolLog, rtdb_log::terminal_register::Registers, rtdb_store::register::Cell, logkeeper_contract::Head) {
     use logkeeper_contract::{Next, Lsn};
     use rtdb_value::coord::TerminalCut;
-    use rtdb_store::{register::{Cell as CellName, Db, Pool}, directory::{Registers, log_ended::LogEnded, registers::terminal::{ScopedTerminalRecord, TerminalDecision, TerminalRecord}}};
+    use rtdb_log::{ended::LogEnded, terminal_register::{Registers, ScopedTerminalRecord, TerminalDecision, TerminalRecord}};
+    use rtdb_store::register::{Cell as CellName, Db, Pool};
 
     let scope = super::cell_logs::CellLogs::scope();
     let pool = rtdb_log::PoolLog::new(Arc::new(cell.logs.handle(1)), cell.logs.verifier(), rtdb_log::CellLimits::TEST_DEFAULT, scope.clone());
@@ -1476,7 +1478,7 @@ async fn retained_end(
 #[tokio::test]
 async fn terminal_retention_preserves_a_new_forks_pages_after_the_parents_hold_expires() {
     use rtdb_fold_persisted::persisted::history::ForkFrom;
-    use rtdb_store::directory::log_ended::LogEnded;
+    use rtdb_log::ended::LogEnded;
 
     let cell = Cell::new();
     cell.at(1_000);
@@ -1511,7 +1513,7 @@ async fn terminal_retention_preserves_a_new_forks_pages_after_the_parents_hold_e
 
 #[tokio::test]
 async fn terminal_retention_ends_early_only_for_a_whole_database_destroy() {
-    use rtdb_store::directory::log_ended::LogEnded;
+    use rtdb_log::ended::LogEnded;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -2158,7 +2160,7 @@ async fn a_writer_stopped_between_an_erase_entry_and_its_masking_mark_leaves_its
     cell.at(2_000);
     writer.transact(erase(2, 1)).await.unwrap_err();
     let marks = rtdb_fold_persisted::ledger::erase_ledger::MaskingMarks::new(
-        rtdb_store::directory::Registers::new(cell.marks_space()),
+        rtdb_log::terminal_register::Registers::new(cell.marks_space()),
         "test".to_owned(),
         cell.lease.clone(),
     );

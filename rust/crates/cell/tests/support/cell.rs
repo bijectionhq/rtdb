@@ -181,14 +181,14 @@ impl FakeStorage {
                         Duration::from_secs(5 * 60),
                         rtdb_writer::DEFAULT_ERASE_AUDIT_PAGES,
                     ),
-                    registers: rtdb_store::directory::Registers::new(spaces.registers),
+                    registers: rtdb_log::terminal_register::Registers::new(spaces.registers),
                     incidents: Arc::clone(&incidents),
                     terminals: None,
                     objects: rtdb_unit_store::retirement::ObjectRetirement::new(Arc::new(retirement)),
                 },
             ));
             let masking_marks = rtdb_fold_persisted::ledger::erase_ledger::MaskingMarks::new(
-                rtdb_store::directory::Registers::in_memory(),
+                rtdb_log::terminal_register::Registers::in_memory(),
                 domain.as_str().to_owned(),
                 Arc::clone(units.keys().clock()),
             );

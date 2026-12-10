@@ -48,6 +48,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- Per commit: `tidy(log): own log-ended witnesses and terminal registers` (r3-edges). Built: no. From repo root, run `cargo test --locked -p rtdb-log --lib ended::`, `cargo test --locked -p rtdb-log --lib terminal_register::`, and `cargo test --locked -p rtdb-cell --test lifecycle_cutover`.
+
 - Per commit: `tidy(query-scan): move the passive side-index plug-in contract` (r3-edges). Built: no. From repo root, run `cargo test --locked -p rtdb-query --lib side_indexes` and `cargo test --locked -p rtdb-host --test side_index_restart`.
 - `refactor(protocols): hand supervised network streams to pgwire and Flight` (r2-net). Built: no. From repo root, run `cargo test --locked -p rtdb-pgwire ssl_request`, `cargo test --locked -p rtdb-flight-sql development_flight_tls`, and the host wire and Flight suites.
 

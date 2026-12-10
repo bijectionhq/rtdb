@@ -825,7 +825,7 @@ impl rtdb_cell::due_runner::PoolDueWork for RecordingPoolWork {
         self.ops.lock().push(format!("collect:{db}"));
         Ok(rtdb_erasure::Collected { deleted: 0, pending: *self.collection_pending.lock() })
     }
-    async fn dispose(&self, ended: rtdb_store::directory::log_ended::LogEnded) -> Result<Option<rtdb_store::register::Millis>> {
+    async fn dispose(&self, ended: rtdb_log::ended::LogEnded) -> Result<Option<rtdb_store::register::Millis>> {
         self.ops.lock().push(format!("dispose:{}", ended.db()));
         Ok(None)
     }

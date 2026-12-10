@@ -4,7 +4,8 @@
 //! the cell and rotate in-band. Each pool has its own signer slot, which only that pool trusts.
 
 use rtdb_blob::{RegisterSpace, Tag};
-use rtdb_store::{register::{CasOutcome, Cell, Pool, RegisterStore, Tagged, decode_envelope, encode_envelope}, directory::Registers};
+use rtdb_log::terminal_register::Registers;
+use rtdb_store::register::{CasOutcome, Cell, Pool, RegisterStore, Tagged, decode_envelope, encode_envelope};
 use crate::records::ControlFamily;
 use rtdb_trust::{
     access::AssignmentRoot,

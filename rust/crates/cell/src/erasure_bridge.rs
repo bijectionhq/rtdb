@@ -10,7 +10,8 @@ use rtdb_fold_persisted::catalog::{Successors, roots::FollowedSuccessors};
 use rtdb_log::{DatabaseLog, KeeperTime, PoolLog, restorable_floor::RestorableFloor};
 use rtdb_maintenance::jobs::SuccessorSource;
 use rtdb_observe::IncidentSink;
-use rtdb_store::{directory::{Registers, log_ended::LogEnded}, fork_upload::staging::ForkStaging, register::Db};
+use rtdb_log::{ended::LogEnded, terminal_register::Registers};
+use rtdb_store::{fork_upload::staging::ForkStaging, register::Db};
 use rtdb_unit_store::{
     crypt::{KeyService, StorageDomain, lineage_secrets::KeyHomeLineageSecrets},
     retirement::ObjectRetirement,

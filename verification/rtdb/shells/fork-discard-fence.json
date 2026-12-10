@@ -35,10 +35,10 @@
     },
     {
       "paths": [
-        "rust/crates/store/src/directory/log_ended.rs"
+        "rust/crates/log/src/ended.rs"
       ],
       "require": {
-        "an unborn end requires the expected retirement receipt": "let\\s+db\\s*=\\s*rtdb_log::log_address::database\\(\\&request\\.child\\);\\s*if\\s*\\*receipt\\s*!=\\s*request\\.receipt\\(\\)\\s*\\{\\s*return\\s+Err\\(not_ended\\(db\\)\\);\\s*\\}\\s*Ok\\(Self\\s*\\{\\s*db,\\s*end:\\s*Lsn\\(0\\),\\s*kind:\\s*EndKind::Unborn,\\s*retain_until:\\s*None\\s*\\}\\)"
+        "an unborn end requires the expected retirement receipt": "let\\s+db\\s*=\\s*crate::log_address::database\\(\\&request\\.child\\);\\s*if\\s*\\*receipt\\s*!=\\s*request\\.receipt\\(\\)\\s*\\{\\s*return\\s+Err\\(not_ended\\(db\\)\\);\\s*\\}\\s*Ok\\(Self\\s*\\{\\s*db,\\s*end:\\s*Lsn\\(0\\),\\s*kind:\\s*EndKind::Unborn,\\s*retain_until:\\s*None\\s*\\}\\)"
       }
     },
     {
@@ -46,15 +46,15 @@
         "rust/crates/erasure/src/passes/collector.rs"
       ],
       "require": {
-        "an unborn end records, retires and tombstones like other ends": "EndKind::Dropped\\s+=>\\s+Ok\\(CheckedEnding::dropped\\(database,\\s+ended\\.end\\(\\)\\.0,\\s+ended\\.retain_until\\(\\)\\)\\),\\s+EndKind::Unborn\\s+=>\\s+Ok\\(CheckedEnding::unborn\\(database\\)\\),\\s+EndKind::UnsealedFork\\s+=>\\s+CheckedEnding::unsealed_fork\\(database,\\s+ended\\.end\\(\\)\\.0,\\s+ended\\.end\\(\\)\\.0\\)\\s+\\.ok_or_else\\(\\|\\|\\s+Anomaly::from_code\\(rtdb_store::errors::NOT_ENDED,\\s+\"UnsealedFork\\s+end\\s+must\\s+match\\s+inherited\\s+cut\"\\)\\),[\\s\\S]*?let\\s+ending\\s+=\\s+Self::checked_ending\\(ended\\)\\?;[\\s\\S]*?DisposalVerdict::Retire\\(plan\\)\\s+=>\\s+\\{\\s+let\\s+parent\\s+=\\s+rtdb_unit_store::crypt::lineage::lineage\\(self\\.storage\\.store\\(\\)\\.as_ref\\(\\),\\s+plan\\.database\\)\\.await\\?\\.parent\\(\\);\\s+let\\s+log_end\\s*=\\s*match\\s+ended\\.kind\\(\\)\\s*\\{\\s*EndKind::Unborn\\s*=>\\s*DisposalEnd::Unborn,[\\s\\S]*?\\};\\s*reclamation\\.record_disposal\\(plan\\.database,\\s*log_end\\)\\.await\\?;\\s*records\\.write_tombstone\\(plan\\.database,\\s*parent,\\s*log_end\\)\\.await\\?;"
+        "an unborn end records, retires and tombstones like other ends": "EndKind::Dropped\\s+=>\\s+Ok\\(CheckedEnding::dropped\\(database,\\s+ended\\.end\\(\\)\\.0,\\s+ended\\.retain_until\\(\\)\\)\\),\\s+EndKind::Unborn\\s+=>\\s+Ok\\(CheckedEnding::unborn\\(database\\)\\),\\s+EndKind::UnsealedFork\\s+=>\\s+CheckedEnding::unsealed_fork\\(database,\\s+ended\\.end\\(\\)\\.0,\\s+ended\\.end\\(\\)\\.0\\)\\s+\\.ok_or_else\\(\\|\\|\\s+Anomaly::from_code\\(rtdb_log::errors::NOT_ENDED,\\s+\"UnsealedFork\\s+end\\s+must\\s+match\\s+inherited\\s+cut\"\\)\\),[\\s\\S]*?let\\s+ending\\s+=\\s+Self::checked_ending\\(ended\\)\\?;[\\s\\S]*?DisposalVerdict::Retire\\(plan\\)\\s+=>\\s+\\{\\s+let\\s+parent\\s+=\\s+rtdb_unit_store::crypt::lineage::lineage\\(self\\.storage\\.store\\(\\)\\.as_ref\\(\\),\\s+plan\\.database\\)\\.await\\?\\.parent\\(\\);\\s+let\\s+log_end\\s*=\\s*match\\s+ended\\.kind\\(\\)\\s*\\{\\s*EndKind::Unborn\\s*=>\\s*DisposalEnd::Unborn,[\\s\\S]*?\\};\\s*reclamation\\.record_disposal\\(plan\\.database,\\s*log_end\\)\\.await\\?;\\s*records\\.write_tombstone\\(plan\\.database,\\s*parent,\\s*log_end\\)\\.await\\?;"
       }
     },
     {
       "paths": [
-        "rust/crates/store/src/errors.rs"
+        "rust/crates/log/src/errors.rs"
       ],
       "require": {
-        "NOT_ENDED is declared NOT_ENDED with kind Kind::Incorrect(IncorrectKind::NotEnded)": "pub\\s+const\\s+NOT_ENDED:\\s*Code\\s*=\\s*Code::new\\(\\s*crate::directory::log_ended::NOT_ENDED,\\s*Kind::Incorrect\\(IncorrectKind::NotEnded\\),?\\s*\\);"
+        "NOT_ENDED is declared NOT_ENDED with kind Kind::Incorrect(IncorrectKind::NotEnded)": "pub\\s+const\\s+NOT_ENDED:\\s*Code\\s*=\\s*Code::new\\(\\s*crate::ended::NOT_ENDED,\\s*Kind::Incorrect\\(IncorrectKind::NotEnded\\),?\\s*\\);"
       }
     }
   ]

@@ -2963,8 +2963,8 @@ async fn disposal_enrolls_the_terminal_segment_and_waits_for_its_key_lease() {
     let end = cell.committed(DATABASE).await;
     let ended = log.seal(current.version, rtdb_log::terminal::drop_seal(end))
         .await.unwrap().into_head();
-    let ended = rtdb_store::directory::log_ended::LogEnded::checked(
-        DATABASE, rtdb_store::directory::log_ended::EndWitness::Drop(&ended.value),
+    let ended = rtdb_log::ended::LogEnded::checked(
+        DATABASE, rtdb_log::ended::EndWitness::Drop(&ended.value),
     ).unwrap();
 
     let reclamation = Reclamation::over(&cell.passes, cell.keeper_time(DATABASE));

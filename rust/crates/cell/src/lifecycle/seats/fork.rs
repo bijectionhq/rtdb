@@ -16,7 +16,7 @@ use rtdb_log::restorable_floor::RestorableFloor;
 use rtdb_log::writer_seal::WriterSeal;
 use rtdb_log::{log_error, write_error};
 use rtdb_value::coord::TerminalCut;
-use rtdb_store::directory::registers::terminal::{TerminalRecord};
+use rtdb_log::terminal_register::TerminalRecord;
 use rtdb_store::fork_upload::staging::WritingForkStaging;
 use rtdb_store::register::Db;
 use rtdb_value::coord::{Cut, DatabaseId, TimedCut, Version};

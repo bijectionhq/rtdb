@@ -395,7 +395,7 @@ impl crate::reclaim::WriterReclaim for DatabaseOpener {
     }
 
     async fn dispose_ended(
-        &self, pool: &rtdb_log::PoolLog, ended: rtdb_store::directory::log_ended::LogEnded,
+        &self, pool: &rtdb_log::PoolLog, ended: rtdb_log::ended::LogEnded,
     ) -> Result<crate::reclaim::DisposalProgress> {
         self.reclaim.dispose_ended(self, pool, ended).await
     }

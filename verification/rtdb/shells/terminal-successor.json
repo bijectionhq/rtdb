@@ -86,7 +86,7 @@
     },
     {
       "paths": [
-        "rust/crates/store/src/directory/registers/terminal.rs"
+        "rust/crates/log/src/terminal_register.rs"
       ],
       "require": {
         "only an absent or refused register begins a new decision": "pub fn begin\\([^\\n]*\\{\\s*match current \\{\\s*None \\| Some\\(TerminalRecord::Refused \\{ \\.\\. \\}\\) => Begin::Decide,\\s*Some\\(TerminalRecord::Deciding\\(deciding\\)\\) if deciding == decision => Begin::Resume,\\s*Some\\(TerminalRecord::Deciding\\(_\\)\\) => Begin::Busy,\\s*Some\\(TerminalRecord::Sealed\\(sealed\\) \\| TerminalRecord::Dropped\\(sealed\\)\\) => Begin::Stands\\(sealed\\.clone\\(\\)\\),\\s*\\}\\s*\\}"

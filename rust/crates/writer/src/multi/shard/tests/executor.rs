@@ -973,7 +973,7 @@ async fn family_before_erase(
 ) -> (Arc<FamilyClosure>, rtdb_fold_persisted::ledger::erase_ledger::MaskingMarks) {
     use rtdb_fold_persisted::ledger::erase_ledger::{AncestorMarks, ErasureReader, MaskingMarks};
     let clock = Arc::new(rtdb_keys::memory::ManualLeaseClock::default());
-    let marks = MaskingMarks::new(rtdb_store::directory::Registers::in_memory(), "test".into(), clock);
+    let marks = MaskingMarks::new(rtdb_log::terminal_register::Registers::in_memory(), "test".into(), clock);
     let reader = Arc::new(ErasureReader::new(Arc::clone(&database.store), "test".into(), own, Some(marks.clone())));
     reader.refresh(&[own, root], FAMILY_LEDGER_BYTES, AncestorMarks::Fresh).await.unwrap();
     (FamilyClosure::over(reader, Arc::clone(&database.store), own, FAMILY_LEDGER_BYTES), marks)

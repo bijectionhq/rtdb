@@ -3,7 +3,7 @@
 //!
 //! Who writes a database is decided only by its head register, `head/<pool>/<hh>/<db>`, through Logkeeper's seal
 //! (`logkeeper_contract::Heads::seal`). Every lifecycle event here is one seal with a different `next`, plus the
-//! create-only and CAS writes on the registers of `rtdb_store::directory::registers` around it:
+//! create-only and CAS writes on the registers of `rtdb_log::terminal_register` around it:
 //!
 //! | Event | Head | Around it |
 //! | --- | --- | --- |

@@ -46,7 +46,7 @@ pub trait WriterReclaim: Send + Sync {
     /// Drives the disposal of `ended`, a database of `pool` whose log ended by a drop, through the one path every ended
     /// database takes: each segment dropped through the drop-intent journal, cleanup finished and the receipt published.
     /// Every step resumes after a crash, so the call is repeated until it answers [`DisposalProgress::Gone`].
-    async fn dispose_ended(&self, pool: &rtdb_log::PoolLog, ended: rtdb_store::directory::log_ended::LogEnded) -> Result<DisposalProgress>;
+    async fn dispose_ended(&self, pool: &rtdb_log::PoolLog, ended: rtdb_log::ended::LogEnded) -> Result<DisposalProgress>;
 }
 
 /// The domain's collection and erase passes, as a [`crate::DatabaseOpener`]'s databases ask for them through
@@ -76,7 +76,7 @@ pub trait DomainReclaim: rtdb_maintenance::jobs::SuccessorSource {
     /// [`WriterReclaim::dispose_ended`] over `opener`. A domain that disposes of no database leaves it pending, so the
     /// receipt of a sharded database's history floor stays pending too.
     async fn dispose_ended(
-        &self, opener: &crate::DatabaseOpener, pool: &rtdb_log::PoolLog, ended: rtdb_store::directory::log_ended::LogEnded,
+        &self, opener: &crate::DatabaseOpener, pool: &rtdb_log::PoolLog, ended: rtdb_log::ended::LogEnded,
     ) -> Result<DisposalProgress> {
         let _ = (opener, pool, ended);
         Ok(DisposalProgress::Pending)

@@ -12,7 +12,7 @@
 use std::sync::Arc;
 
 use rtdb_blob::RegisterSpace;
-use rtdb_store::directory::Registers as SharedRegisters;
+use rtdb_log::terminal_register::Registers as SharedRegisters;
 use sha2::{Digest, Sha256};
 
 /// The ring position of any key: the first eight bytes of its SHA-256, as sixteen hex digits. Members sit at the

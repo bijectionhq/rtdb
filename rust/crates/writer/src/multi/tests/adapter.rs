@@ -1563,7 +1563,8 @@ async fn a_submit_arms_a_row_atomically_replays_the_event_and_clears_the_fired_s
     use rtdb_fold_persisted::row_deadlines::{RowAddress, RowDeadlineIndex};
     use {rtdb_log::deadline::RowDeadlineHead, rtdb_value::row_deadline::Edit};
     use crate::due::{DueReporter, DueSet, ReportPosition, RowDeadlineDue};
-    use rtdb_store::{register::{Db, Pool}, directory::Registers};
+    use rtdb_log::terminal_register::Registers;
+    use rtdb_store::register::{Db, Pool};
     use std::sync::Mutex;
 
     #[derive(Default)]
@@ -1725,7 +1726,8 @@ async fn an_erase_of_a_row_s_visible_version_and_a_table_drop_cancel_its_deadlin
     use rtdb_fold_persisted::row_deadlines::{RowAddress, RowDeadlineIndex};
     use {rtdb_log::deadline::RowDeadlineHead, rtdb_value::row_deadline::Edit};
     use crate::due::{DueReporter, DueSet, ReportPosition, RowDeadlineDue};
-    use rtdb_store::{register::{Db, Pool}, directory::Registers};
+    use rtdb_log::terminal_register::Registers;
+    use rtdb_store::register::{Db, Pool};
     use std::sync::Mutex;
 
     #[derive(Default)]

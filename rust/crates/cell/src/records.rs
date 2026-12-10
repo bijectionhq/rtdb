@@ -13,7 +13,6 @@ use std::time::Duration;
 
 use futures::{StreamExt, TryStreamExt, stream};
 pub use rtdb_fold_core::erasure::LEGAL_ERASURE_BOUND;
-pub use rtdb_store::directory::registers::terminal::TerminalSource;
 pub use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_store::register::{Domain, Millis, NodeId};
 use rtdb_store::register::{
@@ -655,7 +654,7 @@ pub struct TerminalSealEvidenceRecord {
     pub split_children: Vec<(Db, [u8; 32])>,
     /// Explicit split source when split children were forked from an ancestor rather than `database`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub split_source: Option<rtdb_store::directory::registers::terminal::TerminalSource>,
+    pub split_source: Option<rtdb_log::terminal_register::TerminalSource>,
     /// Optional terminal retention hold duration in seconds.
     #[serde(default, skip_serializing_if = "is_zero_u64")]
     pub retain_for: u64,

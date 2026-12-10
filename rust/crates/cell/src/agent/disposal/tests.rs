@@ -3,7 +3,7 @@ use std::{collections::BTreeSet, sync::Arc};
 use rtdb_fold_persisted::ledger::masking_mark::{MaskingMark, MaskingMarkRegisters};
 use rtdb_fold_persisted::placed_roots::ColdImage;
 use crate::records::{ForkDisposition, ForkName, NamedRecord, ParkedSeal, QuarantineRecord, QuarantineStatus};
-use rtdb_store::directory::registers::terminal::TerminalRegisters;
+use rtdb_log::terminal_register::TerminalRegisters;
 use rtdb_store::register::RegisterStore;
 use crate::test_support::{cell_logs::CellLogs, placed_cell::PlacedCell};
 use rtdb_unit_store::crypt::lineage;

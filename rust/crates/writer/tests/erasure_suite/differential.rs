@@ -92,7 +92,7 @@ async fn the_same_workload_answers_the_same_before_and_after_reopen() {
         ByReachability::new(retirement),
         objects,
         &units,
-        rtdb_store::directory::Registers::new(spaces.registers),
+        rtdb_log::terminal_register::Registers::new(spaces.registers),
     ));
     let storage = DatabaseOpener::new(OpenerParts {
         domain: domain.clone(),

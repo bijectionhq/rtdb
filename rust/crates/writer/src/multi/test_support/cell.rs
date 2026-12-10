@@ -271,9 +271,9 @@ impl Cell {
         let domain = StorageDomain::new("test").unwrap();
         let incidents = Arc::new(rtdb_observe::recording::IncidentRecorder::default());
         let masking_marks = || rtdb_fold_persisted::ledger::erase_ledger::MaskingMarks::new(
-            rtdb_store::directory::Registers::new(marks_space.clone()), domain.as_str().to_owned(), Arc::clone(keyrings.clock()),
+            rtdb_log::terminal_register::Registers::new(marks_space.clone()), domain.as_str().to_owned(), Arc::clone(keyrings.clock()),
         );
-        let registers = rtdb_store::directory::Registers::new(spaces.registers);
+        let registers = rtdb_log::terminal_register::Registers::new(spaces.registers);
         let passes_opener = DatabaseOpener::new(OpenerParts {
             domain: domain.clone(),
             units: domain_units.clone(),
@@ -313,7 +313,7 @@ impl Cell {
     }
 
     /// Ends `db_id`'s log as a drop does: the witness its disposal takes.
-    pub async fn end(&self, db_id: Uuid) -> rtdb_store::directory::log_ended::LogEnded {
+    pub async fn end(&self, db_id: Uuid) -> rtdb_log::ended::LogEnded {
         self.logs.end(db_id).await.unwrap()
     }
 
@@ -417,7 +417,7 @@ fn erasure_evidence(evidence: &[crate::reclaim::ShardEvidence]) -> Vec<rtdb_eras
     }).collect()
 }
 
-fn erasure_storage(opener: &DatabaseOpener, registers: rtdb_store::directory::Registers, objects: ObjectRetirement) -> ErasureStorage {
+fn erasure_storage(opener: &DatabaseOpener, registers: rtdb_log::terminal_register::Registers, objects: ObjectRetirement) -> ErasureStorage {
     let settings = opener.settings();
     ErasureStorage::new(
         opener.domain(),
@@ -449,7 +449,7 @@ fn erasure_storage(opener: &DatabaseOpener, registers: rtdb_store::directory::Re
 struct DomainCollection {
     reach: ByReachability,
     objects: ObjectRetirement,
-    registers: rtdb_store::directory::Registers,
+    registers: rtdb_log::terminal_register::Registers,
 }
 
 #[async_trait::async_trait]
@@ -474,7 +474,7 @@ impl DomainReclaim for DomainCollection {
     }
 
     async fn dispose_ended(
-        &self, opener: &DatabaseOpener, pool: &rtdb_log::PoolLog, ended: rtdb_store::directory::log_ended::LogEnded,
+        &self, opener: &DatabaseOpener, pool: &rtdb_log::PoolLog, ended: rtdb_log::ended::LogEnded,
     ) -> Result<crate::reclaim::DisposalProgress> {
         let storage = erasure_storage(opener, self.registers.clone(), self.objects.clone());
         Ok(disposal_progress(self.reach.dispose(&storage, pool, ended).await?))
@@ -523,7 +523,7 @@ impl DomainReclaim for FixtureCollection {
     }
 
     async fn dispose_ended(
-        &self, _: &DatabaseOpener, pool: &rtdb_log::PoolLog, ended: rtdb_store::directory::log_ended::LogEnded,
+        &self, _: &DatabaseOpener, pool: &rtdb_log::PoolLog, ended: rtdb_log::ended::LogEnded,
     ) -> Result<crate::reclaim::DisposalProgress> {
         Ok(disposal_progress(ByReachability::without_retirement().dispose(&self.0, pool, ended).await?))
     }

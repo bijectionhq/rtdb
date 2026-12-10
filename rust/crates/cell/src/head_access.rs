@@ -8,7 +8,7 @@ use rtdb_store::register::Cell;
 use rtdb_database::attached::TenantAccess;
 use crate::records::{NameRecord, suspension::{Resume, Suspension}};
 use crate::registers::Registers;
-use rtdb_store::directory::registers::terminal::TerminalEvidence;
+use rtdb_log::terminal_register::TerminalEvidence;
 use {rtdb_value::error::{Anomaly, Result}, rtdb_log::sealed_frame::SealedFrames};
 use rtdb_history::lineage::ForkFilterOpening;
 use rtdb_writer::DatabaseOpener;

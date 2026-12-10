@@ -1,7 +1,7 @@
 import Std
 
 /-!
-Fork discard retirement fence (`cell/src/lifecycle/fork_discard.rs`, `store/src/directory/log_ended.rs`
+Fork discard retirement fence (`cell/src/lifecycle/fork_discard.rs`, `log/src/ended.rs`
 `LogEnded::retired_unborn`, `reclaim/src/collection/disposal.rs` and, in the pinned Logkeeper,
 `HeadAuthority::{birth, retire_unborn}` and `RetireUnborn::receipt`).
 

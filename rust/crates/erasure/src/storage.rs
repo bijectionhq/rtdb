@@ -11,7 +11,8 @@ use rtdb_fold_persisted::catalog::PageCache;
 use rtdb_keys::lineage::{LineageKeys, LineageSecrets, ObjectNameKey};
 use rtdb_log::{DatabaseLog, restorable_floor::RestorableFloor};
 use rtdb_observe::IncidentSink;
-use rtdb_store::{register::Db, directory::Registers, fork_upload::staging::ForkStaging};
+use rtdb_log::terminal_register::Registers;
+use rtdb_store::{register::Db, fork_upload::staging::ForkStaging};
 use rtdb_unit_store::{
     cache::BufferPool,
     reclaim_ledger::CollectionRecords,

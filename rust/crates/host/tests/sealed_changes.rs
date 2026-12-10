@@ -568,7 +568,7 @@ async fn pending_row_dues_survive_a_cold_owner_and_a_split_freezes_the_fired_row
     use rtdb_crypto::signed::Signed;
     use rtdb_trust::capability::Attestation;
     use {rtdb_log::deadline::RowDeadlineRoots, rtdb_value::row_deadline::{Edit, Slots}};
-    use rtdb_store::directory::registers::terminal::TerminalCause;
+    use rtdb_log::terminal_register::TerminalCause;
     use rtdb_unit_store::crypt::due_signing::DueSigningKeys;
 
     let clock = Arc::new(AtomicI64::new(100));
@@ -796,7 +796,7 @@ fn counted(page: &proto::ReadPage) -> u64 {
 
 #[tokio::test]
 async fn a_split_parent_answers_typed_snapshot_reads_from_its_pinned_floor_within_its_hold_only() {
-    use rtdb_store::directory::registers::terminal::TerminalCause;
+    use rtdb_log::terminal_register::TerminalCause;
 
     let clock = Arc::new(AtomicI64::new(100));
     let cell = PlacedCell::new({

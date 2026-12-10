@@ -68,7 +68,7 @@ Observation recorders and exporters belong at the roots.
 
 **Owns.** `rtdb-blob` owns the provider-neutral byte-storage contract (`BlobStore` with required methods only, `BlobRetirement`, `ProviderProfile` with sum-type dimensions carrying `VersionInventory`/`RetentionHolds`/`LocalFiles`, `NamespaceId`, `StorageRoot`, disjoint `UnitSpace`/`ImmutableSpace`/`RegisterSpace`/`RetirementHandle`, content-addressed `publish`, and `IoRegion`/`IoLane`/`ReadLease`/`ReadReservation`).
 `rtdb-read-tiers` owns sealed-byte read tiers (`DiskCache` with its Active Object writer, concrete `ReadTiers`, the unified buffer-pool admission Monitor `CacheBudget`, and the peer client port) with no keys, no plaintext, and no TLS server.
-`rtdb-store` owns conditional directory registers.
+`rtdb-store` owns the generic conditional register primitive.
 A create-only put claims an absent key.
 A matching put replaces the value identified by the observed tag.
 An immutable publication uses create-only and then compares the stored bytes if the key already exists.
@@ -76,7 +76,7 @@ S3 uses `If-None-Match: *` and `If-Match: <etag>`.
 Azure uses the same HTTP headers for blob ETags.
 GCS uses `x-goog-if-generation-match` with zero for creation and the observed generation for replacement.
 The filesystem uses an atomic no-clobber publication, compares bytes after a conflict, and performs a tagged replacement under a cross-process lock.
-`rtdb-log` owns ordered database log operations, fencing and witnessed time.
+`rtdb-log` owns ordered database log operations, fencing, witnessed time, checked log-end witnesses and both halves of TERM-v1.
 It also owns sealed log wire records and verifies their evidence, using lineage values from `rtdb-history`.
 Its `database_scope` binds Logkeeper access to a pool and database.
 Its `segment_log` reads retained segments and appends through the writer seat.
@@ -103,7 +103,8 @@ Filesystem and cloud providers are leaves named only by Roots, including in test
 - `rtdb-read-tiers -> rtdb-blob` for sealed-byte reads and `IoRegion` admission.
 - `rtdb-unit-store -> rtdb-blob`, `rtdb-keys`, `rtdb-read-tiers`, and `rtdb-scratch` for unit sealing, opening, read tiers, and plaintext-tier spill.
 - `rtdb-unit-store -> rtdb-store` for conditional storage of sealed units, `rtdb-trust` for signer custody, and `rtdb-log` for log evidence.
-- `rtdb-trust` and `rtdb-store` may use `rtdb-log` for evidence in capability proofs and Store records.
+- `rtdb-trust` may use `rtdb-log` for evidence in capability proofs.
+- `rtdb-log` may use `rtdb-store` and `rtdb-blob` for terminal registers.
 - `rtdb-outbound -> rtdb-net` for address resolution, admitted-address dialing and TLS handshakes.
 - `rtdb-outbound -> rtdb-tls` for verified rustls certificate path validation.
 - The host assembles certificate identity with the keeper transport.

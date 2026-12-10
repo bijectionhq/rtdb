@@ -11,8 +11,10 @@ memory = ["dep:logkeeper-testkit", "dep:tempfile"]
 
 [dependencies]
 serde.workspace = true
+rtdb-blob.workspace = true
 rtdb-effects.workspace = true
 rtdb-history.workspace = true
+rtdb-store.workspace = true
 rtdb-value.workspace = true
 logkeeper = { workspace = true, features = ["stream"] }
 logkeeper-keeper.workspace = true

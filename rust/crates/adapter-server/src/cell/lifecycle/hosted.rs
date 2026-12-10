@@ -16,11 +16,12 @@ use rtdb_cell::name::DatabaseName;
 use rtdb_cell::records::{
     Cell, ControlFamily, DatabaseClass, Db, DiscardedBirth, DropOrigin, DropRecord, ForkDiscard,
     ForkDiscardFence, ForkDiscardTarget, LifecycleOutcome, NameRecord, Pool, ReceiptKey, ScopeRef,
-    ServingScope, TerminalSealEvidenceRecord, TerminalSource,
+    ServingScope, TerminalSealEvidenceRecord,
 };
 use rtdb_cell::standing::{ExpectedHead, Service, Standing, SuspensionCut, SuspensionId};
 use rtdb_effects::WallClock;
 use rtdb_log::sealed_frame::SealedBirth;
+use rtdb_log::terminal_register::TerminalSource;
 use rtdb_wire::admin::v1 as admin;
 use rtdb_value::coord::TerminalCut;
 use rtdb_value::error::{Anomaly, Result};

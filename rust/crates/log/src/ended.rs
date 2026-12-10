@@ -2,9 +2,9 @@
 //! that names a successor, for the release of its roots.
 
 use logkeeper_contract::{EndCause, Head, Lsn, RetireUnborn, UnbornFenceReceipt};
-use crate::directory::{Registers, registers::terminal::TerminalDropped};
-use crate::register::{Cell, Db};
-use rtdb_log::lost_end::LostEnd;
+use rtdb_store::register::{Cell, Db};
+
+use crate::{lost_end::LostEnd, terminal_register::{Registers, TerminalDropped}};
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use uuid::Uuid;
 
@@ -24,7 +24,8 @@ pub enum EndWitness<'a> {
 /// Passive: a checked drop end, an unborn retirement fence, or a fork ended at its inherited cut before sealing birth.
 ///
 /// ```compile_fail
-/// let ended = crate::directory::log_ended::LogEnded { db: uuid::Uuid::nil(), end: logkeeper_contract::Lsn(0) };
+/// let ended = rtdb_log::ended::LogEnded { db: uuid::Uuid::nil(), end: logkeeper_contract::Lsn(0),
+///     kind: rtdb_log::ended::EndKind::Dropped, retain_until: None };
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LogEnded {
@@ -73,7 +74,7 @@ impl LogEnded {
     pub fn db(self) -> Uuid { self.db }
 
     pub fn retired_unborn(request: &RetireUnborn, receipt: &UnbornFenceReceipt) -> Result<Self> {
-        let db = rtdb_log::log_address::database(&request.child);
+        let db = crate::log_address::database(&request.child);
         if *receipt != request.receipt() { return Err(not_ended(db)); }
         Ok(Self { db, end: Lsn(0), kind: EndKind::Unborn, retain_until: None })
     }
@@ -126,9 +127,9 @@ mod tests {
     use bytes::Bytes;
     use logkeeper_contract::{DbId, PoolId, RootBasis};
     use rtdb_value::coord::TerminalCut;
-    use crate::directory::registers::terminal::{TerminalDecision, TerminalRecord};
+    use crate::terminal_register::{TerminalDecision, TerminalRecord};
 
-    use rtdb_log::terminal_memo::TerminalMemo;
+    use crate::terminal_memo::TerminalMemo;
     use super::*;
 
     fn end(cause: EndCause) -> Head {
@@ -189,8 +190,8 @@ mod tests {
         let db = Uuid::from_u128(1);
         let head = decided_head();
         assert_eq!(LogEnded::read(&registers, &cell, db, &head).await.unwrap_err().code.name, NOT_ENDED, "no register");
-        registers.terminals().put_terminal(&cell, Db(db), None, &crate::directory::registers::terminal::ScopedTerminalRecord {
-            pool: crate::register::Pool::new("p"), name: "orders".into(), record: TerminalRecord::Sealed(decision()), retain_until: None,
+        registers.terminals().put_terminal(&cell, Db(db), None, &crate::terminal_register::ScopedTerminalRecord {
+            pool: rtdb_store::register::Pool::new("p"), name: "orders".into(), record: TerminalRecord::Sealed(decision()), retain_until: None,
         }).await.unwrap();
         assert_eq!(LogEnded::read(&registers, &cell, db, &head).await.unwrap_err().code.name, NOT_ENDED, "sealed, never dropped");
         let dropped = registers.terminals().drop_terminal(&cell, Db(db)).await.unwrap().expect("a sealed decision drops");

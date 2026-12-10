@@ -168,7 +168,7 @@ fn fixture_with_keyrings(keyrings: Arc<rtdb_keys::keyrings::UnitKeyrings>) -> (F
         options,
         families,
         units,
-        rtdb_store::directory::Registers::new(spaces.registers),
+        rtdb_log::terminal_register::Registers::new(spaces.registers),
         Arc::new(rtdb_observe::recording::IncidentRecorder::default()),
         Arc::new(NoopParkedFloor),
         ObjectRetirement::new(Arc::new(retirement)),
@@ -548,7 +548,7 @@ fn a_root_past_the_checked_end_is_unknown() {
 async fn a_declared_loss_past_its_seals_disposes_its_dead_tail_while_a_drop_of_that_shape_waits() {
     use bytes::Bytes;
     use logkeeper_contract::{DurablePoint, LossEvidence, Lsn, PoolId, RootBasis};
-    use rtdb_store::directory::log_ended::{EndWitness, LogEnded};
+    use rtdb_log::ended::{EndWitness, LogEnded};
     use rtdb_unit_store::reclaim_ledger::Claimant;
 
     const DROPPED: Uuid = Uuid::from_u128(0x423456789abcdef0123456789abcdef0);

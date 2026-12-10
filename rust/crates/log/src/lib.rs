@@ -16,7 +16,9 @@ pub mod scoped_head;
 pub mod seat;
 pub mod segment_continuity;
 pub mod signed_time;
+pub mod ended;
 pub mod terminal;
+pub mod terminal_register;
 pub mod time;
 
 pub use database_scope::{DatabaseLog, PoolLog, fenced_end, fork_child};

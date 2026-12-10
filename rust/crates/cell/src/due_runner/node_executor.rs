@@ -8,7 +8,7 @@ use async_trait::async_trait;
 use logkeeper_contract::{EndCause, Head, KeeperId, KeyDigest, Member, Refusal, SegmentId, WriteError};
 use rtdb_effects::WallClock;
 use rtdb_log::{KeeperTime, PoolLog, log_error, write_error};
-use rtdb_store::directory::log_ended::LogEnded;
+use rtdb_log::ended::LogEnded;
 use rtdb_store::fork_upload::staging::{ForkStagingPhase, staging_pending};
 use rtdb_store::register::{Cell, Db, Millis, Pool};
 use rtdb_value::error::{Anomaly, ConflictKind, IncorrectKind, Kind, NotFoundKind, Result};

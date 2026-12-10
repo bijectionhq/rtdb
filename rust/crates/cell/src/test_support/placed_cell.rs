@@ -49,13 +49,13 @@ impl PlacedCell {
 
     /// [`Self::new`], whose collection keeps its reclaim registers and fork staging in `registers` rather than in the
     /// leaf's register space.
-    pub fn reclaiming_in(clock: Arc<dyn Fn() -> Timestamp + Send + Sync>, registers: rtdb_store::directory::Registers) -> Self {
+    pub fn reclaiming_in(clock: Arc<dyn Fn() -> Timestamp + Send + Sync>, registers: rtdb_log::terminal_register::Registers) -> Self {
         Self::open(clock, Vec::new(), Some(registers))
     }
 
     fn open(
         clock: Arc<dyn Fn() -> Timestamp + Send + Sync>, builders: Vec<Arc<dyn DerivedBuilder>>,
-        registers: Option<rtdb_store::directory::Registers>,
+        registers: Option<rtdb_log::terminal_register::Registers>,
     ) -> Self {
         struct ClosureWall(Arc<dyn Fn() -> Timestamp + Send + Sync>);
         impl rtdb_effects::WallClock for ClosureWall {
@@ -95,14 +95,14 @@ impl PlacedCell {
                 units: units.clone(),
                 keys: keys.clone(),
                 options: crate::erasure_bridge::erasure_options(&settings, Duration::from_secs(5 * 60), rtdb_writer::DEFAULT_ERASE_AUDIT_PAGES),
-                registers: registers.unwrap_or_else(|| rtdb_store::directory::Registers::new(spaces.registers)),
+                registers: registers.unwrap_or_else(|| rtdb_log::terminal_register::Registers::new(spaces.registers)),
                 incidents: Arc::clone(&incidents),
                 terminals: None,
                 objects: ObjectRetirement::new(Arc::new(retirement)),
             },
         ));
         let masking_marks = rtdb_fold_persisted::ledger::erase_ledger::MaskingMarks::new(
-            rtdb_store::directory::Registers::in_memory(), domain.as_str().to_owned(),
+            rtdb_log::terminal_register::Registers::in_memory(), domain.as_str().to_owned(),
             Arc::clone(units.keys().clock()),
         );
         let opener = DatabaseOpener::new(OpenerParts {

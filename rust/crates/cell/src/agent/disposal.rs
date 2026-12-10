@@ -2,7 +2,8 @@ use std::sync::Arc;
 
 use logkeeper_contract::Head;
 use rtdb_log::{KeeperTime, PoolLog, Verdict, WitnessedDeadline, log_error};
-use rtdb_store::{register::{Cell, Db, Domain, Millis, NodeId, Pool}, directory::log_ended::LogEnded};
+use rtdb_log::ended::LogEnded;
+use rtdb_store::register::{Cell, Db, Domain, Millis, NodeId, Pool};
 use {rtdb_effects::WallClock, rtdb_value::{coord::DatabaseId, error::{IncorrectKind, Kind, Result}, timestamp::Timestamp}};
 use rtdb_erasure::DisposalStep;
 
@@ -159,7 +160,7 @@ async fn completed_storage_disposal_retires_timers_and_marks() {
     use crate::due_queue::DueMarker;
     use rtdb_fold_persisted::ledger::masking_mark::{MaskingMark, MaskingMarkRegisters};
     use crate::records::{ParkedSeal, QuarantineRecord, QuarantineStatus};
-    use rtdb_store::directory::registers::terminal::TerminalRegisters;
+    use rtdb_log::terminal_register::TerminalRegisters;
 
     let registers = Registers::in_memory();
     let cell = Cell::new("c");
