@@ -2,18 +2,18 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/seated.rs"
+        "rust/crates/writer/src/multi/shard/seated.rs",
+        "rust/crates/writer/src/multi/shard/errors.rs"
       ],
       "require": {
-        "a seated start adopts the Place its shard was seated by before it replays the rest and before it hands the writer to its task, so no moved place is served before its Adopted (SHARD-v2 §2, R4)": "adopt_received\\(&received,\\s*&mut\\s+writer,\\s*&frames,\\s*listed\\.as_ref\\(\\),\\s*frontier\\)\\.await\\?;\\s*writer\\.replay_stream\\(&frames,\\s*globals,\\s*globals_through\\)\\.await\\?;\\s*writer\\.catch_up\\(\\)\\.await\\?;\\s*Ok\\(RunningShard::spawn\\(",
-        "adopt_over has a production caller: the receiving node runs it over the giver's database and head with the node's flush (SHARD-v2 §2, R4)": "adopt_over\\(\\s*received\\.home,\\s*received\\.home_tail,\\s*giver_log\\.as_ref\\(\\),\\s*&giver_head,\\s*&handoff,\\s*writer,\\s*frontier,\\s*received\\.unpublished,\\s*Some\\(flush\\),?\\s*\\)\\.await",
-        "an adoption done is recognised from the shard's own stream, never from what one process folded, so a restart adopts once (SHARD-v2 §2)": "if\\s+frames\\.iter\\(\\)\\.any\\(\\|frame\\|\\s*matches!\\(&frame\\.record,\\s*Record::Shard\\(ShardRecord::Adopted\\s*\\{\\s*\\.\\.\\s*\\}\\)\\)\\)\\s*\\{\\s*return\\s+Ok\\(None\\);\\s*\\}",
-        "a node that holds no flush refuses a handoff that carried something instead of adopting it without its carries (SHARD-v2 ix-guard, R28)": "received\\.flush\\.unwrap_or\\(&NoFlush\\)",
-        "the refusal of a handoff no flush can publish is a declared Busy code (SHARD-v2 ix-guard, R28)": "super::errors::SHARD_ADOPTION_UNPUBLISHABLE,",
-        "the giver's head is read as remote peer reads do, through DatabaseHeads over home's followed head (SHARD-v2 §4 X2, R4)": "inner:\\s*DatabaseHeads::new\\(\\s*Arc::clone\\(&readers\\),\\s*Arc::new\\(Followed\\s*\\{"
+        "a seated start adopts the Place its shard was seated by before it replays the rest and before it hands the writer to its task, so no moved place is served before its Adopted (SHARD-v2 \u00a72, R4)": "adopt_received\\(&received,\\s*&mut\\s+writer,\\s*&frames,\\s*listed\\.as_ref\\(\\),\\s*frontier\\)\\.await\\?;[\\s\\S]*?writer\\.replay_stream\\(&above,\\s*globals,\\s*globals_through\\)\\.await\\?;\\s*writer\\.catch_up\\(\\)\\.await\\?;[\\s\\S]*?Ok\\(RunningShard::spawn_flushing\\(",
+        "adopt_over has a production caller: the receiving node runs it over the giver's database and head with the node's flush (SHARD-v2 \u00a72, R4)": "adopt_over\\(\\s*received\\.home,\\s*received\\.home_tail,\\s*giver_log\\.as_ref\\(\\),\\s*&giver_head,\\s*&handoff,\\s*writer,\\s*frontier,\\s*received\\.unpublished,\\s*Some\\(received\\.flush\\),?\\s*\\)\\.await",
+        "an adoption done is recognised from the shard's own stream, never from what one process folded, so a restart adopts once (SHARD-v2 \u00a72)": "if\\s+frames\\.iter\\(\\)\\.any\\(\\|frame\\|\\s*matches!\\(&frame\\.record,\\s*Record::Shard\\(ShardRecord::Adopted\\s*\\{\\s*\\.\\.\\s*\\}\\)\\)\\)\\s*\\{\\s*return\\s+Ok\\(None\\);\\s*\\}",
+        "the giver's head is read as remote peer reads do, through DatabaseHeads over home's followed head (SHARD-v2 \u00a74 X2, R4)": "inner:\\s*DatabaseHeads::new\\(\\s*Arc::clone\\(&readers\\),\\s*Arc::new\\(Followed\\s*\\{"
       },
       "forbid": {
-        "a seated writer is handed to its task only after its adoption: no spawn precedes adopt_received in start_seated (SHARD-v2 §2, R4)": "RunningShard::spawn\\([^;]*;[\\s\\S]*?adopt_received\\(&received"
+        "a seated writer is handed to its task only after its adoption: no spawn precedes adopt_received in start_seated (SHARD-v2 \u00a72, R4)": "RunningShard::spawn\\([^;]*;[\\s\\S]*?adopt_received\\(&received",
+        "no adoption path is unpublishable: a node holds a real flush, so no NoFlush stand-in and no adoption-unpublishable code remain (SHARD-v2 R4, ix-guard R28)": "NoFlush|SHARD_ADOPTION_UNPUBLISHABLE|adoption-unpublishable"
       }
     },
     {
@@ -21,7 +21,7 @@
         "rust/crates/writer/src/multi/shard/remote_topology.rs"
       ],
       "require": {
-        "the Place a shard was seated by is read from durable records, the shard's first epoch, never from a process's fold alone (SHARD-v2 §2, R4)": "let\\s+epoch\\s*=\\s*1;\\s*let\\s+Some\\(placed\\)\\s*=\\s*places_to\\(placement,\\s*home_log,\\s*receiver,\\s*epoch,\\s*Version\\(0\\)\\)"
+        "the Place a shard was seated by is read from durable records, the shard's first epoch, never from a process's fold alone (SHARD-v2 \u00a72, R4)": "let\\s+epoch\\s*=\\s*1;\\s*let\\s+Some\\(placed\\)\\s*=\\s*places_to\\(placement,\\s*home_log,\\s*receiver,\\s*epoch,\\s*Version\\(0\\)\\)"
       }
     }
   ]

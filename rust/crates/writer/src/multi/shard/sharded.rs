@@ -28,7 +28,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_persisted::{
     catalog::{BoundedCatalog, Limits, ShardRoot, UnpublishedBudget, catalog_id, shard_catalog_id, write_census_snapshot},
     census::CensusFold,
-    history::{PlacedRange, ShardPlacement},
+    history::ShardPlacement,
     sections::{CensusRegisterEdit, CensusSnapshot, LineageMask, PersistedCensus, Punctured},
 };
 use rtdb_format::log_record::shard::{PlaceRange, ShardId};
@@ -390,8 +390,23 @@ impl Sharded {
     /// [`Sharded::enforce_flush`].
     pub(crate) fn flush_due(&self) -> Arc<Notify> { Arc::clone(&self.due) }
 
-    /// The newest root of each shard other than home, as home's next root lists them.
-    pub fn roots(&self) -> Vec<ShardRoot> { self.roots.values().cloned().collect() }
+    /// The newest root of each shard other than home, as home's next root lists them: those of the shards that run here,
+    /// and the newest root each shard seated on another node published ([`Home::publish_shard_root`]) or home's root
+    /// of roots already lists for it (SHARD-v2 R4).
+    pub fn roots(&self) -> Vec<ShardRoot> {
+        let mut roots: BTreeMap<ShardId, ShardRoot> = BTreeMap::new();
+        let elsewhere = |shard: ShardId| !self.writers.contains_key(&shard) && !self.lanes.contains_key(&shard);
+        let held = self.writers.get(&ShardId::HOME).map(|home| home.head().catalog().shard_roots().to_vec())
+            .or_else(|| self.lanes.get(&ShardId::HOME).and_then(|lane| lane.reader().head()).map(|head| head.catalog().shard_roots().to_vec()))
+            .unwrap_or_default();
+        for root in held.into_iter().chain(self.home.published_roots()).filter(|root| elsewhere(root.shard)) {
+            if roots.get(&root.shard).is_none_or(|known| (known.frontier, known.through) < (root.frontier, root.through)) {
+                roots.insert(root.shard, root);
+            }
+        }
+        roots.extend(self.roots.iter().map(|(shard, root)| (*shard, root.clone())));
+        roots.into_values().collect()
+    }
 
     /// `shard`'s `U` account over its own log.
     pub fn gate(&self, shard: ShardId) -> Option<Arc<UnpublishedGate>> { self.gates().get(&shard).cloned() }
@@ -502,12 +517,7 @@ impl Sharded {
         let giving = self.writers.get_mut(&giver).ok_or_else(|| invalid("No writer of that shard runs here"))?;
         let base = giving.head().clone();
         let handoff = split_seated(&self.home, giving, receiver, places.clone(), self.node.clone()).await?;
-        let ranges = places.iter().map(PlacedRange::from).collect::<Vec<_>>();
-        let base = base.census_for_split_receiver(|place| ranges.iter().any(|range| range.holds(place)))?;
-        let catalog = base.catalog().with_catalog_id(catalog_id(self.database, receiver))
-            .with_places(Some(places))?
-            .with_shard_roots(Vec::new())?;
-        let base = base.with_catalog(Arc::new(catalog));
+        let base = super::topology::split_receiver_base(&base, catalog_id(self.database, receiver), places)?;
         let durable = TransactState::new(base, Arc::clone(&self.memory));
         let parts = self.own_parts(receiver, handoff.epoch, durable, frontier, &port)?;
         let mut writer = ShardWriter::new(parts)?;
@@ -765,7 +775,7 @@ impl Sharded {
     }
 
     /// Whether a shard's own frames above its root exceed `U`, so a flush is due ([`Sharded::enforce_flush`]).
-    pub(crate) fn flush_pending(&self) -> bool { !self.must_flush().is_empty() }
+    pub(crate) fn flush_pending(&self) -> bool { !self.must_flush().is_empty() || self.home.roots_unlisted() }
 
     /// The shards to flush: each whose own frames above its root exceed `U` (SHARD-v2 §2, V10).
     pub(crate) fn must_flush(&self) -> Vec<ShardId> {
@@ -783,7 +793,7 @@ impl Sharded {
     /// roots listing the new roots. Returns home's entry of the root it published.
     pub(crate) async fn enforce_flush(&mut self) -> Result<Option<ShardRoot>> {
         let due = self.must_flush();
-        if due.is_empty() {
+        if due.is_empty() && !self.home.roots_unlisted() {
             return Ok(None);
         }
         self.rest().await?;
@@ -807,9 +817,11 @@ impl Sharded {
 
     /// Flushes home and publishes its root, the root of roots, listing every other shard's newest root.
     async fn publish(&mut self) -> Result<ShardRoot> {
-        let roots = self.roots.values().cloned().collect();
+        let roots = self.roots();
         let home_writer = self.writers.get_mut(&ShardId::HOME).ok_or_else(|| invalid("Home's writer runs while shards do"))?;
-        let root = self.flush.publish_roots(home_writer, roots).await?;
+        let root = self.flush.publish_roots(home_writer, roots.clone()).await?;
+        // The root of roots is durable: the shards seated elsewhere whose roots it lists can be told so.
+        self.home.roots_listed(&roots);
         self.gate_of(ShardId::HOME).rooted_at(root.through);
         self.trim_own().await;
         Ok(root)
@@ -1127,7 +1139,7 @@ impl WriterCore {
         let mut sharded = Sharded {
             database: self.options.database, home: Arc::clone(&home), log, factory, gates: Mutex::new(BTreeMap::from([(ShardId::HOME, home_gate)])), flush,
             writers: BTreeMap::from([(ShardId::HOME, home_writer)]), queues: BTreeMap::new(), lanes: BTreeMap::new(),
-            routes: Arc::new(Routes::new(Arc::clone(&home))), due: Arc::new(Notify::new()),
+            routes: Arc::new(Routes::new(Arc::clone(&home))), due: home.roots_due(),
             roots: BTreeMap::new(), born: BTreeMap::new(), policy: None,
             memory: Arc::clone(&self.options.memory), arming: self.arming_clock(), limits: self.options.limits,
             own: databases, own_ports: BTreeMap::new(), trimmed: BTreeMap::new(), endpoint: std::sync::OnceLock::new(),

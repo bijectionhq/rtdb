@@ -263,11 +263,21 @@ impl ShardWriter {
     /// that holds no flush (an in-memory database, whose state is no more durable than its head), publishes nothing. A
     /// repeat flushes the same head and publishes the same root. Answers whether the carries are durable.
     pub(crate) async fn publish_carries(&mut self, flush: Option<&dyn super::super::flush::ShardFlush>, carried: bool) -> Result<bool> {
-        let Some(flush) = flush.filter(|_| carried) else { return Ok(true) };
+        let due = carried || self.unrooted_base;
+        let Some(flush) = flush.filter(|_| due) else { return Ok(true) };
         let through = self.applied_through();
         flush.flush(self, through).await?;
+        self.unrooted_base = false;
         Ok(true)
     }
+
+    /// Notes that this shard started from the base its giver's flushed image gave it (SHARD-v1 §9 step 6), which no root of
+    /// its own lists yet: the root published before its `Adopted` lists it, so the giver's files are reachable through this
+    /// shard's root before the giver can be disposed of.
+    pub(crate) fn adopt_base(&mut self) { self.unrooted_base = true; }
+
+    /// Whether the base is still unlisted, taking the note: a start that found the `Adopted` publishes the root itself.
+    pub(crate) fn take_unrooted_base(&mut self) -> bool { std::mem::take(&mut self.unrooted_base) }
 
     /// Refuses [`TOPOLOGY_INVALID`](crate::multi::shard::errors::TOPOLOGY_INVALID) unless the `Place` that names this shard
     /// is durable in home's stream and folded into the placement map this shard applied (SHARD-v2 §2, SHARD-v1 §9): the

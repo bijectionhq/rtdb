@@ -45,7 +45,8 @@ use super::{Home, ShardFlush, ShardWriter};
 pub struct CatalogFlush {
     /// The database: each shard's catalog id is derived from it and the shard's number.
     database: uuid::Uuid,
-    home: Arc<Home>,
+    /// Home, which only home's own flush appends through; a shard seated on another node flushes with none.
+    home: Option<Arc<Home>>,
     publications: Publications,
     memory: Arc<MemoryBudget>,
     /// Each shard's newest root image: the base its next root writes its page delta against.
@@ -92,7 +93,16 @@ impl CatalogFlush {
         chain: Option<([u8; 32], logkeeper_contract::Lsn)>,
     ) -> Self {
         Self {
-            database, home, publications, memory, roots: Mutex::new(BTreeMap::new()), chain: Mutex::new(chain),
+            database, home: Some(home), publications, memory, roots: Mutex::new(BTreeMap::new()), chain: Mutex::new(chain),
+            erased: Mutex::new((LineageErasures::none(), None)), unrooted: Mutex::new(None),
+        }
+    }
+
+    /// The flush of a shard of `database` whose writer is seated on a node other than home's: it flushes shards, never
+    /// home (SHARD-v2 R4), sealing each publication under a keyring of `publications`.
+    pub(crate) fn seated(database: uuid::Uuid, publications: Publications, memory: Arc<MemoryBudget>) -> Self {
+        Self {
+            database, home: None, publications, memory, roots: Mutex::new(BTreeMap::new()), chain: Mutex::new(None),
             erased: Mutex::new((LineageErasures::none(), None)), unrooted: Mutex::new(None),
         }
     }
@@ -223,6 +233,8 @@ impl CatalogFlush {
     /// `RootPublish`, in one group with the log to itself, folded at their own versions as a replay folds them. The
     /// root lists every other shard's newest root its catalog holds. Its returned entry names home.
     async fn flush_home(&self, writer: &mut ShardWriter) -> Result<ShardRoot> {
+        let home_handle = Arc::clone(self.home.as_ref()
+            .ok_or_else(|| Anomaly::from_code(crate::multi::shard::errors::TOPOLOGY_INVALID, "Only home's own process flushes home"))?);
         writer.fold_witnessed()?;
         let head = writer.head().clone();
         let written = self.write(&head, &head.with_staged_allocations()?).await?;
@@ -241,12 +253,12 @@ impl CatalogFlush {
         let count = written.records.len() + dropping + 2;
         let records = written.records.clone();
         // The floor in force on home's own database as the root is published; each shard's own database records its own.
-        let history_floor = self.home.restorable_floor().await?;
+        let history_floor = home_handle.restorable_floor().await?;
         let chain = (*self.chain.lock().unwrap_or_else(std::sync::PoisonError::into_inner))
             .ok_or_else(|| Anomaly::from_code(crate::errors::FLUSH_CHAIN, "The log was trimmed with no published root"))?;
         // Home seals the chain into the `RootPublish` once the records before it are durable (`append_exclusive`).
-        let home = Arc::clone(&self.home);
-        let (bound, (published, root), sealed) = self.home.append_exclusive(count, Some(chain), |slots: Vec<(Version, logkeeper_contract::Lsn)>| async move {
+        let home = Arc::clone(&home_handle);
+        let (bound, (published, root), sealed) = home_handle.append_exclusive(count, Some(chain), |slots: Vec<(Version, logkeeper_contract::Lsn)>| async move {
             // The root names the state a replay holds after the record before its `RootPublish`, which folded the
             // witnesses of every frame of the log, the group's first frame carrying those no frame carried yet.
             let head = Self::fold_witnessed(&home, head)?;

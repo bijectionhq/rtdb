@@ -26,7 +26,7 @@
       "require": {
         "home's root group ends with a Beacon and a RootPublish through the beacon's position, appended under the anchor": "let\\s+\\(beacon,\\s*beacon_at\\)\\s*=\\s*slots\\[records\\.len\\(\\)\\s*\\+\\s*dropping\\];\\s*let\\s+through\\s*=\\s*Lsn\\(beacon_at\\.0\\);[\\s\\S]*?appended\\.push\\(rtdb_history::Entry::default\\(\\)\\);\\s*appended\\.push\\(rtdb_history::Entry::single\\(&RootPublishSection\\(root_publish\\)\\)\\?\\);",
         "the anchor moves to the sealed chain at the RootPublish's position": "let\\s+sealed\\s*=\\s*sealed\\.ok_or_else\\([^;]*\\)\\?;\\s*\\*self\\.chain\\.lock\\(\\)\\.unwrap_or_else\\(std::sync::PoisonError::into_inner\\)\\s*=\\s*Some\\(\\(sealed,\\s*bound\\.lsn\\)\\);",
-        "home's flush seals its root group under the anchor": "self\\.home\\.append_exclusive\\(count,\\s*Some\\(chain\\),"
+        "home's flush seals its root group under the anchor": "home_handle\\.append_exclusive\\(count,\\s*Some\\(chain\\),"
       }
     },
     {

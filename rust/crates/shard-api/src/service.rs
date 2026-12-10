@@ -283,6 +283,13 @@ async fn registered(endpoint: Arc<HomeEndpoint>, role: CallerRole, q: pb::ShardR
     Ok(pb::Done::default())
 }
 
+async fn publish_shard_root(endpoint: Arc<HomeEndpoint>, role: CallerRole, q: pb::PublishShardRootRequest) -> Result<pb::PublishShardRootReply> {
+    role.owns(q.shard)?;
+    let root = codec::shard_root_from(q.root.as_ref().ok_or_else(|| malformed("shard root"))?)?;
+    let listed = endpoint.publish_shard_root(ShardId(q.shard), q.epoch, root).await?;
+    Ok(pb::PublishShardRootReply { listed, error: None })
+}
+
 /// One unary call: `handle` answers the decoded request, and its refusal becomes the reply's error.
 fn unary<Q, R, Fut>(
     endpoint: Arc<HomeEndpoint>, request: http::Request<Body>, handle: impl FnOnce(Arc<HomeEndpoint>, Q) -> Fut + Send + 'static,
@@ -372,6 +379,7 @@ impl Service<http::Request<Body>> for ShardService {
             paths::PUSHED => unary(endpoint, request, move |endpoint, _: pb::Empty| pushed(endpoint)),
             paths::PUSHED_AFTER => call!(pushed_after),
             paths::REGISTERED => call!(registered, role),
+            paths::PUBLISH_SHARD_ROOT => call!(publish_shard_root, role),
             _ => Box::pin(async { Ok(Status::unimplemented("Unknown shard peer call").into_http()) }),
         }
     }

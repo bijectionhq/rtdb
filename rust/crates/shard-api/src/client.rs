@@ -16,7 +16,7 @@ use rtdb_value::{coord::{Version, WriterEpoch}, error::{Anomaly, Result}, timest
 use rtdb_wire::{error_codec::decode_anomaly, shard::v1 as pb};
 use rtdb_writer::shard::{
     BatchGranted, CallKey, CommittedFrame, Forwarded, FrameBatch, GrantAsk, Granted, HomeLog, HomeSide, Owing, Registration, Resending,
-    Report, SubmitAnswer, StreamRound, XactAsk, XactEnd, peer_lost,
+    Report, ShardRoot, SubmitAnswer, StreamRound, XactAsk, XactEnd, peer_lost,
 };
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tonic::{Code, Request, Status, transport::{Channel, Endpoint, server::Connected}};
@@ -293,5 +293,12 @@ impl HomeSide for GrpcHome {
     async fn registered(&self, shard: ShardId) -> Result<()> {
         let _: pb::Done = self.call(paths::REGISTERED, pb::ShardRequest { shard: shard.0 }).await?;
         Ok(())
+    }
+
+    async fn publish_shard_root(&self, shard: ShardId, epoch: u64, root: ShardRoot) -> Result<bool> {
+        let reply: pb::PublishShardRootReply = self.call(
+            paths::PUBLISH_SHARD_ROOT, pb::PublishShardRootRequest { shard: shard.0, epoch, root: Some(codec::shard_root(&root)) },
+        ).await?;
+        Ok(reply.listed)
     }
 }

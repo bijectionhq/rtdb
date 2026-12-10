@@ -322,6 +322,7 @@ pub async fn merge_remote(
             home_writer.readmit_merged(handoff.place, at, &giver_head).await?;
         }
         drop_shard_root(home_writer, giver)?;
+        home.forget_published_root(giver);
         home.begin_global(Record::Shard(ShardRecord::Stream { shard: giver, database: Uuid::nil() }))?.commit().await?;
     }
     // The giver is the only copy of the carries until home's root holds them: it is disposed of only once they are durable.

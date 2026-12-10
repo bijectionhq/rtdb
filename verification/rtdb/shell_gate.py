@@ -4128,7 +4128,7 @@ class ShellTests(unittest.TestCase):
         home = "writer_history_floor: history_floor,"
         self.check_rejected_replacements(
             shell, "home's published root records the restorable floor in force on home's own database (SHARD-v2 R1)",
-            "let history_floor = self.home.restorable_floor().await?;",
+            "let history_floor = home_handle.restorable_floor().await?;",
             ("let history_floor = 0u64;",))
         self.check_forbidden_replacements(
             shell, "no shard root records a literal 0 as its history floor", "reader_lease_floor: Timestamp::MIN, " + home,
@@ -4447,16 +4447,18 @@ class ShellTests(unittest.TestCase):
             ("    let early = RunningShard::spawn(writer, home, seat.database);\n    " + adopt + "\n",))
         self.check_rejected_replacements(
             shell, "adopt_over has a production caller: the receiving node runs it over the giver's database and head with the node's flush (SHARD-v2 §2, R4)",
-            "received.home, received.home_tail, giver_log.as_ref(), &giver_head, &handoff, writer, frontier, received.unpublished, Some(flush),",
-            ("received.home, received.home_tail, giver_log.as_ref(), &giver_head, &handoff, writer, frontier, received.unpublished, None,",
-             "received.home, received.home_tail, giver_log.as_ref(), &giver_head, &handoff, &mut other, frontier, received.unpublished, Some(flush),"))
+            "&handoff, writer, frontier, received.unpublished,\n        Some(received.flush),",
+            ("&handoff, writer, frontier, received.unpublished,\n        None,",
+             "&handoff, &mut other, frontier, received.unpublished,\n        Some(received.flush),"))
         self.check_rejected_replacements(
             shell, "an adoption done is recognised from the shard's own stream, never from what one process folded, so a restart adopts once (SHARD-v2 §2)",
             "if frames.iter().any(|frame| matches!(&frame.record, Record::Shard(ShardRecord::Adopted { .. }))) {",
             ("if false {", "if frames.is_empty() {"))
-        self.check_rejected_replacements(
-            shell, "a node that holds no flush refuses a handoff that carried something instead of adopting it without its carries (SHARD-v2 ix-guard, R28)",
-            "received.flush.unwrap_or(&NoFlush)", ("received.flush.unwrap_or(&Silent)",))
+        self.check_forbidden_replacements(
+            shell, "no adoption path is unpublishable: a node holds a real flush, so no NoFlush stand-in and no adoption-unpublishable code remain (SHARD-v2 R4, ix-guard R28)",
+            "const LISTED_ATTEMPTS: usize = 40;",
+            ("const LISTED_ATTEMPTS: usize = 40;\nstruct NoFlush;",
+             "const LISTED_ATTEMPTS: usize = 40;\nconst X: &str = \"rtdb.shard/adoption-unpublishable\";"))
         self.check_rejected_replacements(
             shell, "the giver's head is read as remote peer reads do, through DatabaseHeads over home's followed head (SHARD-v2 §4 X2, R4)",
             "inner: DatabaseHeads::new(", ("inner: Bespoke::new(",))
@@ -4464,6 +4466,74 @@ class ShellTests(unittest.TestCase):
             shell, "the Place a shard was seated by is read from durable records, the shard's first epoch, never from a process's fold alone (SHARD-v2 §2, R4)",
             "let epoch = 1;\n    let Some(placed) = places_to(placement, home_log, receiver, epoch, Version(0))",
             ("let epoch = 1;\n    let Some(placed) = places_to(placement, home_log, receiver, 2, Version(0))",))
+
+    def test_a_seated_shard_publishes_its_root_and_takes_its_givers_base_by_reference(self):
+        shell = "seated-root"
+        stale = "home accepts a published shard root only from the seated writer at the current seat epoch, and refuses any other stale (SHARD-v2 R4, V9)"
+        self.check_rejected_replacements(
+            shell, stale, "placement.epoch(shard) != Some(epoch) || placement.seat_of(shard).is_none() {",
+            ("placement.epoch(shard) != Some(epoch + 1) || placement.seat_of(shard).is_none() {",
+             "placement.seat_of(shard).is_none() {", "placement.epoch(shard) != Some(epoch) {"))
+        self.check_rejected_replacements(
+            shell, "a published root is keyed and monotone: only a root newer than the one held is recorded, so a repeat after a lost reply changes nothing (SHARD-v2 R4)",
+            "(held.frontier, held.through) < key);", ("(held.frontier, held.through) != key);", "true);"))
+        self.check_rejected_replacements(
+            shell, "a published root is listed only once home's root of roots, durable, lists a root at least as new (SHARD-v2 R4)",
+            "is_some_and(|listed| *listed >= key);", ("is_some_and(|listed| true);", "is_some_and(|listed| *listed <= key);"))
+        self.check_rejected_replacements(
+            shell, "only the writer of a shard publishes its root over the shard port (SHARD-v2 R4)",
+            "q: pb::PublishShardRootRequest) -> Result<pb::PublishShardRootReply> {\n    role.owns(q.shard)?;",
+            ("q: pb::PublishShardRootRequest) -> Result<pb::PublishShardRootReply> {\n",))
+        self.check_forbidden_replacements(
+            shell, "a follower may not publish a shard root (SHARD-v2 R4)",
+            "XACT_READY, XACT_END];", ("XACT_READY, XACT_END, PUBLISH_SHARD_ROOT];",))
+        seated = "a seated node's flush publishes the flushed root to home through PublishShardRoot at the shard's seat epoch and returns only once home lists it, so the receiver's files are reachable through its own listed root and it is a member of the erase plan (SHARD-v2 R4, R5c; reachability: ObjectRef life edges 252085a0ab; erasure: 0896b8cc5f)"
+        self.check_rejected_replacements(
+            shell, seated, "if self.home.publish_shard_root(self.shard, self.epoch, root.clone()).await? {",
+            ("if self.home.publish_shard_root(self.shard, self.epoch + 1, root.clone()).await? {", "if true {",
+             "if self.home.publish_shard_root(self.shard, self.epoch, root.clone()).await.is_ok() {"))
+        base = "a seated start builds its base from its giver's flushed image by reference when no root of its own is listed, from the same durable inputs at every start (SHARD-v1 §9 step 6, SHARD-v2 §2)"
+        self.check_rejected_replacements(
+            shell, base, "let handoff = if listed.is_none() {", ("let handoff = if true {",))
+        self.check_rejected_replacements(
+            shell, base, "Some(handoff) => adopted_base(&home_head, handoff, shard).await?,", ("Some(_) => None,",))
+        self.check_rejected_replacements(
+            shell, "the seated receiver is built over the base: its durable state is the giver's image under its own catalog id, never a blank catalog while a base exists (SHARD-v2 §2)",
+            "durable = TransactState::new(base.clone(), Arc::clone(&factory.memory));", ("let _ = &base;",))
+        self.check_rejected_replacements(
+            shell, "the base is the giver's listed root, or home's flushed image where home gives, taken over through the one split-receiver base the in-process split builds (SHARD-v1 §9 step 6)",
+            "split_receiver_base(&image, shard_catalog_id(", ("split_blank_base(&image, shard_catalog_id(",))
+        self.check_rejected_replacements(
+            shell, "a receiver that took a base lists a root of its own before its Adopted, and a start that found the Adopted publishes it at once (SHARD-v2 R4, ix-guard R28)",
+            "if writer.take_unrooted_base() {", ("if false {",))
+        self.check_rejected_replacements(
+            shell, "a receiver that took a base lists a root of its own before its Adopted, and a start that found the Adopted publishes it at once (SHARD-v2 R4, ix-guard R28)",
+            "    if base.is_some() {\n        writer.adopt_base();\n    }", ("    if base.is_some() {\n    }",))
+        self.check_forbidden_replacements(
+            shell, "a seated adoption takes its base by reference: no file of the giver is copied (SHARD-v1 §9 step 6)",
+            "const LISTED_ATTEMPTS: usize = 40;", ("const LISTED_ATTEMPTS: usize = 40;\nfn x() { copy_files(); }",))
+        self.check_rejected_replacements(
+            shell, "the root published before the Adopted is due for a carry and for an unlisted base (SHARD-v2 R4, ix-guard R28)",
+            "let due = carried || self.unrooted_base;", ("let due = carried;",))
+        self.check_rejected_replacements(
+            shell, "the receiver's base takes over the giver's files by reference under the receiver's catalog id, with no copy and no listed shard roots (SHARD-v1 §9 step 6; reachability through the receiver's own root, SHARD-v2 R4)",
+            "base.catalog().with_catalog_id(catalog).with_places(Some(places))?.with_shard_roots(Vec::new())?",
+            ("base.catalog().with_places(Some(places))?.with_shard_roots(Vec::new())?",
+             "base.catalog().with_catalog_id(catalog).with_places(Some(places))?"))
+        self.check_rejected_replacements(
+            shell, "the in-process split builds its receiver's base through the same function the seated adoption does (SHARD-v1 §9 step 6)",
+            "super::topology::split_receiver_base(&base,", ("super::topology::own_receiver_base(&base,",))
+        listed = "home's root of roots lists every root a shard seated elsewhere published, and records them listed once it is durable (SHARD-v2 R4)"
+        self.check_rejected_replacements(
+            shell, listed, "let roots = self.roots();", ("let roots = self.roots.values().cloned().collect::<Vec<_>>();",))
+        self.check_rejected_replacements(
+            shell, listed, "        self.home.roots_listed(&roots);\n", ("",))
+        self.check_rejected_replacements(
+            shell, "the roots home lists include those published by shards seated elsewhere (SHARD-v2 R4)",
+            ".chain(self.home.published_roots())", (".chain(std::iter::empty())",))
+        self.check_rejected_replacements(
+            shell, "a flush is due while a published root is not listed yet (SHARD-v2 R4)",
+            "!self.must_flush().is_empty() || self.home.roots_unlisted()", ("!self.must_flush().is_empty()",))
 
     def test_only_the_fence_places_without_waiting_on_home_s_slot(self):
         shell = "fence-place"
@@ -4721,8 +4791,8 @@ class ShellTests(unittest.TestCase):
              '.with_frontier(frontier, Lsn(0));'),
             (law3, 'let count = written.records.len() + dropping + 2;',
              'let count = written.records.len() + dropping + 1;'),
-            (law4, 'self.home.append_exclusive(count, Some(chain),',
-             'self.home.append_exclusive(count, None,'),
+            (law4, 'home_handle.append_exclusive(count, Some(chain),',
+             'home_handle.append_exclusive(count, None,'),
             (law5, '|index| slots[index].0).await?;',
              '|_| above).await?;'),
             (law6, 'slots[records.len() + dropping];\n            let through',
@@ -4797,8 +4867,8 @@ class ShellTests(unittest.TestCase):
              '{ Version(0) };\n        let database'),
             (law7, '        let giving = self.writers.get_mut(&giver).ok_or_else(|| invalid("No writer of that shard runs here"))?;\n        let base = giving.head().clone();\n        let handoff = split_seated(&self.home, giving, receiver, places.clone(), self.node.clone()).await?;',
              '        let giving = self.writers.get_mut(&giver).ok_or_else(|| invalid("No writer of that shard runs here"))?;\n        let handoff = split_seated(&self.home, giving, receiver, places.clone(), self.node.clone()).await?;\n        let base = self.writers.get(&giver).ok_or_else(|| invalid("giver"))?.head().clone();'),
-            (law8, '.with_catalog_id(catalog_id(self.database, receiver))\n            .with_places(Some(places))?\n            .with_shard_roots(Vec::new())?;\n        let base = base.with_catalog(Arc::new(catalog));\n        let durable = TransactState::new(base, Arc::clone(&self.memory));\n        let parts = self.own_parts(',
-             '.with_catalog_id(catalog_id(self.database, giver))\n            .with_places(Some(places))?\n            .with_shard_roots(Vec::new())?;\n        let base = base.with_catalog(Arc::new(catalog));\n        let durable = TransactState::new(base, Arc::clone(&self.memory));\n        let mut writer = ShardWriter::new(self.parts('),
+            (law8, 'split_receiver_base(&base, catalog_id(self.database, receiver), places)?;\n        let durable = TransactState::new(base, Arc::clone(&self.memory));\n        let parts = self.own_parts(',
+             'split_receiver_base(&base, catalog_id(self.database, giver), places)?;\n        let durable = TransactState::new(base, Arc::clone(&self.memory));\n        let mut writer = ShardWriter::new(self.parts('),
             (law9, '&handoff, &mut writer, frontier, self.limits.unpublished_bytes,',
              '&handoff, &mut writer, handoff.place, self.limits.unpublished_bytes,'),
             (law10, '        if giver != ShardId::HOME {\n            self.flush_shard(giver).await?;\n        }\n        self.publish().await?;\n        Ok(handoff)',
@@ -4877,7 +4947,9 @@ class ShellTests(unittest.TestCase):
         shell = "own-wake"
         wake = "the wake takes each shard database over, then reads its stream by version above the listed root's frontier, with home's global records over the same versions"
         listed = "an own log is trimmed only through a listed root above Stream, once per root"
-        published = ("        let root = self.flush.publish_roots(home_writer, roots).await?;\n"
+        published = ("        let root = self.flush.publish_roots(home_writer, roots.clone()).await?;\n"
+                     "        // The root of roots is durable: the shards seated elsewhere whose roots it lists can be told so.\n"
+                     "        self.home.roots_listed(&roots);\n"
                      "        self.gate_of(ShardId::HOME).rooted_at(root.through);\n        self.trim_own().await;\n")
         for law, original, replacement in (
             (wake, "own_tail(log.as_ref(), shard, frontier, Version(u64::MAX))",
@@ -4890,8 +4962,8 @@ class ShellTests(unittest.TestCase):
             ("the woken writer replays its stream with the global records, and home learns the replayed head",
              "home.resumed_own(shard, writer.stream_through());", "home.resumed_own(shard, Version(u64::MAX));"),
             ("an own log is trimmed only after the root of roots listing its root is published", published,
-             "        self.trim_own().await;\n        let root = self.flush.publish_roots(home_writer, roots).await?;\n"
-             "        self.gate_of(ShardId::HOME).rooted_at(root.through);\n"),
+             "        self.trim_own().await;\n        let root = self.flush.publish_roots(home_writer, roots.clone()).await?;\n"
+             "        self.home.roots_listed(&roots);\n        self.gate_of(ShardId::HOME).rooted_at(root.through);\n"),
             (listed, "let covers_own_log = root.frontier > Version(stream.since) && root.through.0 > 0;",
              "let covers_own_log = root.through.0 > 0;"),
             (listed, "self.trimmed.get(shard).is_none_or(|through| *through < root.through)", "true"),
@@ -6498,7 +6570,7 @@ class ShellTests(unittest.TestCase):
             ("carries are made durable by flushing the writer, only when the handoff carried some (SHARD-v2 ix-guard, R28, V8)",
              "flush.flush(self, through).await?;", ("let _ = through;",)),
             ("carries are made durable by flushing the writer, only when the handoff carried some (SHARD-v2 ix-guard, R28, V8)",
-             "let Some(flush) = flush.filter(|_| carried) else { return Ok(true) };",
+             "let Some(flush) = flush.filter(|_| due) else { return Ok(true) };",
              ("let Some(flush) = flush else { return Ok(true) };", "let Some(flush) = flush.filter(|_| false) else { return Ok(true) };")),
             ("a head's carries of some places are its kept counts at those places (SHARD-v2 ix-guard, R28, V8)",
              ".filter(|((_, place, _), _)| keep(place))\n            .map(|(key, rows)| (key.clone(), *rows)).collect()",

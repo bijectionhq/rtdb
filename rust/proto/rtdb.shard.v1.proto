@@ -352,6 +352,46 @@ message PushedAfterRequest {
   uint64 seen = 1;
 }
 
+// A place range of a shard's root, as home's root of roots records it: home, or the prefixes in [start, end) (4 bytes each),
+// end absent reaching the top of the prefix space.
+message PlaceRange {
+  bool home = 1;
+  bytes start = 2;
+  optional bytes end = 3;
+}
+
+// A stored catalog page: its space (32 bytes), sequence and digest (32 bytes).
+message PageRef {
+  bytes space = 1;
+  uint64 seq = 2;
+  bytes digest = 3;
+}
+
+// One shard's entry of the root of roots: the places it owns, its newest root, the version that root covers and the log
+// position of the record it covers.
+message ShardRoot {
+  uint32 shard = 1;
+  repeated PlaceRange places = 2;
+  PageRef root = 3;
+  uint64 frontier = 4;
+  uint64 through = 5;
+}
+
+// A shard writer seated on another node publishes its flushed root to home's root of roots (additive, SHARD-v2 R4). Keyed
+// by the root and monotone, so a repeat after a lost reply is the same answer. Home accepts it only from the shard's writer
+// at the epoch the placement map holds for it now, and refuses any other stale.
+message PublishShardRootRequest {
+  uint32 shard = 1;
+  uint64 epoch = 2;
+  ShardRoot root = 3;
+}
+
+// listed: home's root of roots, durable, lists a root of the shard at least as new as the one published.
+message PublishShardRootReply {
+  bool listed = 1;
+  rtdb.error.v1.Error error = 15;
+}
+
 service ShardPort {
   rpc Grant(GrantRequest) returns (GrantReply);
   rpc GrantBatch(GrantBatchRequest) returns (GrantBatchReply);
@@ -382,4 +422,5 @@ service ShardPort {
   rpc Pushed(Empty) returns (PushedReply);
   rpc PushedAfter(PushedAfterRequest) returns (PushedReply);
   rpc Registered(ShardRequest) returns (Done);
+  rpc PublishShardRoot(PublishShardRootRequest) returns (PublishShardRootReply);
 }

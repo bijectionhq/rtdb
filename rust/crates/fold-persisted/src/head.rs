@@ -127,6 +127,18 @@ impl HeadState {
         Self::from_parts(catalog, Arc::new(meta), LiveIndex::new(Some(flushed), TrieConfig::default()), self.snapshot().lineage_keys().clone())
     }
 
+    /// This head's flushed image: its catalog, the files and fold metadata its newest root names, with an empty live index
+    /// whose flushed position is the catalog's frontier, as [`Self::shard_root_head`] reads a shard's listed root. `None`
+    /// where the catalog records no head image yet, which is a shard that never flushed.
+    pub fn flushed_image(&self) -> Result<Option<Self>> {
+        let catalog = self.catalog().as_ref().clone();
+        let Some(meta) = catalog.head_image()? else { return Ok(None) };
+        let tx_id = i64::try_from(catalog.frontier().0).map(TxId)
+            .map_err(|_| Anomaly::from_code(crate::errors::HEAD_INSTALL, "A flushed image's frontier exceeds the transaction id range"))?;
+        let flushed = TransactionKey { tx_id, system_time: meta.head().system_time };
+        Self::from_parts(catalog, Arc::new(meta), LiveIndex::new(Some(flushed), TrieConfig::default()), self.snapshot().lineage_keys().clone()).map(Some)
+    }
+
     /// The head of a published image: the catalog installed from `root`, the head its register snapshots record, and `live`.
     pub async fn install(root: ObjectRef, store: &Arc<UnitStore>, cache: Arc<PageCache>, live: LiveIndex, lineage_keys: LineageKeys) -> Result<Self> {
         let catalog = BoundedCatalog::install(root, store.clone(), lineage_keys.object_names().clone(), cache).await?;

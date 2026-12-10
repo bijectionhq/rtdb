@@ -123,6 +123,9 @@ pub struct ShardWriter {
     /// The versions of the `Place` records whose giver's files this shard's catalog holds re-admitted (SHARD-v2 §2): the merge's
     /// re-admission is its own step, done once per `Place`, whether or not the call that adopted the tail is the one that finishes.
     readmitted: BTreeSet<u64>,
+    /// Whether the base this shard started from, its giver's files taken over by reference, is listed by no root of its own
+    /// yet: its next flush is due before its `Adopted` and, for a start that found the `Adopted`, at once.
+    unrooted_base: bool,
     /// The census this shard held before it applied the tail of the `Place` keyed here: the merged census is that one and the
     /// giver's, since the giver's already counts its tail.
     census_before_merge: BTreeMap<u64, rtdb_fold_persisted::census::CensusFold>,
@@ -178,7 +181,7 @@ impl ShardWriter {
         Ok(Self {
             shard, epoch, home_epoch,
             pipeline,
-            unpublished, buffers, port, claims, clock, globals_through, adopted: BTreeSet::new(), readmitted: BTreeSet::new(), census_before_merge: BTreeMap::new(), progress, last_frame: None,
+            unpublished, buffers, port, claims, clock, globals_through, adopted: BTreeSet::new(), readmitted: BTreeSet::new(), unrooted_base: false, census_before_merge: BTreeMap::new(), progress, last_frame: None,
             uncertain: false,
             peers: None,
             family, erasures, family_resolved: BTreeSet::new(),

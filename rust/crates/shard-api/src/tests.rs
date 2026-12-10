@@ -135,3 +135,40 @@ fn a_decision_on_a_refusal_from_another_process_reads_its_kind_alone() {
     let moved = across_the_wire(SHARD_MOVED);
     assert!(is_moved(&moved) && !is_stale(&moved) && !is_definite(&moved) && !is_fenced(&moved) && !is_unsupported(&moved) && !is_database_gone(&moved));
 }
+
+fn published_root(shard: u32) -> rtdb_writer::shard::ShardRoot {
+    use rtdb_format::log_record::shard::PlaceRange;
+    use rtdb_value::object::{ObjectName, ObjectRef, ObjectSpace};
+    rtdb_writer::shard::ShardRoot {
+        shard: ShardId(shard),
+        places: vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x60, 0, 0, 0]) }, PlaceRange::Prefixes { start: [0x80, 0, 0, 0], end: None }],
+        root: ObjectRef { name: ObjectName { space: ObjectSpace::from_bytes([5; 32]), seq: 9 }, digest: [7; 32] },
+        frontier: Version(12),
+        through: logkeeper_contract::Lsn(4),
+    }
+}
+
+/// `rtdb.shard.v1.PublishShardRoot` (additive): a root travels whole, and malformed bytes are refused, not defaulted.
+#[test]
+fn a_published_shard_root_survives_the_wire() {
+    let root = published_root(3);
+    assert_eq!(codec::shard_root_from(&codec::shard_root(&root)).unwrap(), root);
+    let mut wire = codec::shard_root(&root);
+    wire.root.as_mut().unwrap().digest.pop();
+    assert_eq!(codec::shard_root_from(&wire).unwrap_err().kind, errors::MALFORMED.kind);
+}
+
+/// Only the writer of a shard publishes its root, and home refuses a root at an epoch its placement does not hold, `stale`,
+/// in-band and definite.
+#[tokio::test]
+async fn only_a_shard_publishes_its_own_root_and_a_stale_epoch_is_refused() {
+    let endpoint = endpoint();
+    let follower = client(&endpoint, CallerRole::Follower);
+    assert_eq!(follower.publish_shard_root(ShardId(1), 1, published_root(1)).await.unwrap_err().kind, errors::FORBIDDEN.kind);
+
+    let writer = client(&endpoint, CallerRole::Shard(ShardId(1)));
+    assert_eq!(writer.publish_shard_root(ShardId(2), 1, published_root(2)).await.unwrap_err().kind, errors::FORBIDDEN.kind,
+        "a shard does not publish another's root");
+    let refused = writer.publish_shard_root(ShardId(1), 1, published_root(1)).await.unwrap_err();
+    assert!(is_stale(&refused), "home's placement seats no writer of shard 1 at epoch 1");
+}

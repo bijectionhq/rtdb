@@ -22,9 +22,6 @@ pub const LOG_POSITION: Code = Code::new("rtdb/log-position", Kind::Fault(FaultK
 pub const READ_EMPTY: Code = Code::new("rtdb.shard/read-empty", Kind::Incorrect(IncorrectKind::Invalid));
 /// The shard runtime was started twice.
 pub const RUNTIME_RUNNING: Code = Code::new("rtdb.shard/runtime-running", Kind::Conflict(ConflictKind::Conflict));
-/// A receiver on another node holds carries or epoch sets it can publish no root for, so its `Adopted` is not appended: the
-/// node has no flush yet (SHARD-v2 ix-guard, R28, R27). It is asked again once the node holds one.
-pub const SHARD_ADOPTION_UNPUBLISHABLE: Code = Code::new("rtdb.shard/adoption-unpublishable", Kind::Busy(BusyKind::Busy));
 pub const SHARD_CROSS_SHARD: Code = Code::new(super::SHARD_CROSS_SHARD, Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const SHARD_EXACT_ROOT_MISSING: Code = Code::new(super::SHARD_EXACT_ROOT_MISSING, Kind::Fault(FaultKind::Internal));
 pub const SHARD_FRESH_BEHIND: Code = Code::new(super::SHARD_FRESH_BEHIND, Kind::Busy(BusyKind::Busy));
@@ -37,6 +34,9 @@ pub const SHARD_MISROUTED: Code = Code::new(super::SHARD_MISROUTED, Kind::Confli
 pub const SHARD_MOVED: Code = Code::new(super::SHARD_MOVED, Kind::Conflict(ConflictKind::ShardMoved));
 /// A request the lane could route to no writer here, answered Busy. It is not [`SHARD_MOVED`], which a client reroutes on.
 pub const SHARD_MOVED_UNROUTED: Code = Code::new("rtdb.shard/unrouted", Kind::Busy(BusyKind::Busy));
+/// A shard's root, published to home, is not yet listed in home's root of roots (SHARD-v2 R4): home lists it at its next
+/// publish. A receiver's `Adopted` waits for it, and its node asks again.
+pub const SHARD_ROOT_UNLISTED: Code = Code::new("rtdb.shard/root-unlisted", Kind::Busy(BusyKind::Busy));
 pub const SHARD_TAIL_BELOW_HEAD: Code = Code::new(super::SHARD_TAIL_BELOW_HEAD, Kind::Busy(BusyKind::Busy));
 pub const SHARD_TAIL_OVER_U: Code = Code::new(super::SHARD_TAIL_OVER_U, Kind::Busy(BusyKind::Busy));
 pub const SHARD_WRITER_TASK: Code = Code::new("rtdb/shard-writer-task", Kind::Fault(FaultKind::Internal));

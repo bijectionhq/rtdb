@@ -87,6 +87,9 @@ pub struct Home {
     /// `mark_backstop` in microseconds (SHARD-v2 §3): how often a backstop Mark is written while a follower or feed is
     /// attached and some grant is unaccounted for.
     backstop_micros: AtomicU64,
+    /// Signalled when a shard seated on another node published a root home's root of roots does not list yet
+    /// ([`Home::publish_shard_root`]): the sharded runtime's flush pipeline publishes it ([`Home::roots_unlisted`]).
+    roots_due: Arc<Notify>,
 }
 
 struct HomeState {
@@ -635,6 +638,7 @@ impl Home {
             pushed: watch::channel(0).0,
             applied: watch::channel(0).0,
             backstop_micros: AtomicU64::new(u64::try_from(MARK_BACKSTOP.as_micros()).unwrap_or(u64::MAX)),
+            roots_due: Arc::new(Notify::new()),
         })
     }
 

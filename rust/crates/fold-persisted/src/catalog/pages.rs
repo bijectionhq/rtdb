@@ -1950,6 +1950,32 @@ mod tests {
         assert!(shard.with_places(Some(Vec::new())).is_err());
     }
 
+    /// SHARD-v2 R4: a receiver that takes over its giver's files by reference (`with_catalog_id`, no copy) reaches each of
+    /// them through its own root, by the same `ObjectRef` life edges the giver's root does, so a file a live receiver
+    /// references is reachable and the giver's disposal cannot reclaim it.
+    #[tokio::test]
+    async fn a_receiver_that_adopted_its_givers_files_by_reference_reaches_them_through_its_own_root() {
+        let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
+        let cache = PageCache::new(MemoryBudget::new(1 << 20));
+        let names = rtdb_keys::memory::object_name_key();
+        let giver_empty = BoundedCatalog::empty(shard_catalog_id(database_id(), ShardId(1)), registry(), store.clone(), names.clone(), Arc::clone(&cache));
+        let giver = giver_empty.step(Version(3), &flush(0, 1, 100)).unwrap();
+        let receiver = giver.with_catalog_id(shard_catalog_id(database_id(), ShardId(2)))
+            .with_places(Some(vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x60, 0, 0, 0]) }])).unwrap()
+            .with_shard_roots(Vec::new()).unwrap();
+        let files = |delta: &CatalogDelta| {
+            let graph = delta.life_edges().unwrap();
+            let root = delta.root().unwrap();
+            let table = graph[&root.name][0].name;
+            let leaf = graph[&table][0].name;
+            graph[&leaf].clone()
+        };
+        let giver_files = files(&giver.write_delta(&giver_empty, Lsn(3)).unwrap());
+        let receiver_files = files(&receiver.write_delta(&receiver.empty_fork_image(), Lsn(3)).unwrap());
+        assert!(!giver_files.is_empty());
+        assert_eq!(receiver_files, giver_files, "the receiver's root holds an edge to every file the giver's root does");
+    }
+
     #[tokio::test]
     async fn fold_metadata_reopens_a_catalog_without_a_read_floor() {
         let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();

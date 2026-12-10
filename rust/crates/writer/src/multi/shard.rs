@@ -95,6 +95,7 @@ pub use xacts::XactEnd;
 pub use marks::{MarkVector, Marks};
 pub use stream_merge::{FollowerMerge, StreamRead, fences, merge_streams};
 pub use catalog_flush::CatalogFlush;
+pub use rtdb_fold_persisted::catalog::ShardRoot;
 pub use claims::{ClaimOpener, SHARD_CROSS_SHARD, TokenClaims};
 pub use family::{FamilyClosure, require_resolved_in};
 pub use exact::{SHARD_EXACT_ROOT_MISSING, fold_exact};

@@ -1429,7 +1429,6 @@
    "rtdb.shard-api/forbidden",
    "rtdb.shard-api/malformed",
    "rtdb.shard-api/unknown-call",
-   "rtdb.shard/adoption-unpublishable",
    "rtdb.shard/copied-frame-ambiguous",
    "rtdb.shard/cross-shard",
    "rtdb.shard/database-disposed",
@@ -1457,6 +1456,7 @@
    "rtdb.shard/placement-trimmed",
    "rtdb.shard/read-empty",
    "rtdb.shard/readmit",
+   "rtdb.shard/root-unlisted",
    "rtdb.shard/runtime-running",
    "rtdb.shard/share-invalid",
    "rtdb.shard/stale",
@@ -4330,6 +4330,17 @@
    "rtdb.shard.v1.OwedReply.error=15",
    "rtdb.shard.v1.OwedReply.lost_floor=2",
    "rtdb.shard.v1.OwedReply.owes=1",
+   "rtdb.shard.v1.PageRef.digest=3",
+   "rtdb.shard.v1.PageRef.seq=2",
+   "rtdb.shard.v1.PageRef.space=1",
+   "rtdb.shard.v1.PlaceRange.end=3",
+   "rtdb.shard.v1.PlaceRange.home=1",
+   "rtdb.shard.v1.PlaceRange.start=2",
+   "rtdb.shard.v1.PublishShardRootReply.error=15",
+   "rtdb.shard.v1.PublishShardRootReply.listed=1",
+   "rtdb.shard.v1.PublishShardRootRequest.epoch=2",
+   "rtdb.shard.v1.PublishShardRootRequest.root=3",
+   "rtdb.shard.v1.PublishShardRootRequest.shard=1",
    "rtdb.shard.v1.PushedAfterRequest.seen=1",
    "rtdb.shard.v1.PushedReply.count=1",
    "rtdb.shard.v1.PushedReply.error=15",
@@ -4354,6 +4365,11 @@
    "rtdb.shard.v1.ResolveLostRequest.reported_above=3",
    "rtdb.shard.v1.ResolveLostRequest.shard=1",
    "rtdb.shard.v1.ShardRequest.shard=1",
+   "rtdb.shard.v1.ShardRoot.frontier=4",
+   "rtdb.shard.v1.ShardRoot.places=2",
+   "rtdb.shard.v1.ShardRoot.root=3",
+   "rtdb.shard.v1.ShardRoot.shard=1",
+   "rtdb.shard.v1.ShardRoot.through=5",
    "rtdb.shard.v1.StreamRoundReply.error=15",
    "rtdb.shard.v1.StreamRoundReply.head=1",
    "rtdb.shard.v1.StreamRoundRequest.epoch=2",
@@ -5795,6 +5811,10 @@
    "rtdb.shard.v1.MarkReply",
    "rtdb.shard.v1.MarkRequest",
    "rtdb.shard.v1.OwedReply",
+   "rtdb.shard.v1.PageRef",
+   "rtdb.shard.v1.PlaceRange",
+   "rtdb.shard.v1.PublishShardRootReply",
+   "rtdb.shard.v1.PublishShardRootRequest",
    "rtdb.shard.v1.PushedAfterRequest",
    "rtdb.shard.v1.PushedReply",
    "rtdb.shard.v1.RefusedRequest",
@@ -5804,6 +5824,7 @@
    "rtdb.shard.v1.Report",
    "rtdb.shard.v1.ResolveLostRequest",
    "rtdb.shard.v1.ShardRequest",
+   "rtdb.shard.v1.ShardRoot",
    "rtdb.shard.v1.StreamRoundReply",
    "rtdb.shard.v1.StreamRoundRequest",
    "rtdb.shard.v1.SubmitBatchReply",
@@ -6112,6 +6133,7 @@
    "rtdb.shard.v1.ShardPort.Mail",
    "rtdb.shard.v1.ShardPort.Mark",
    "rtdb.shard.v1.ShardPort.Owed",
+   "rtdb.shard.v1.ShardPort.PublishShardRoot",
    "rtdb.shard.v1.ShardPort.Pushed",
    "rtdb.shard.v1.ShardPort.PushedAfter",
    "rtdb.shard.v1.ShardPort.Refused",
@@ -11526,6 +11548,12 @@
     "error.code rtdb.net/missing-server-name"
    ],
    "reason": "TLS upgrades require an explicit ServerName and the network layer reports transport errors after the hard cutover."
+  },
+  {
+   "names": [
+    "error.code rtdb.shard/adoption-unpublishable"
+   ],
+   "reason": "SHARD-v2 R4: a seated node publishes its shard root through PublishShardRoot, so no adoption is unpublishable; the retryable refusal is root-unlisted"
   }
  ]
 }

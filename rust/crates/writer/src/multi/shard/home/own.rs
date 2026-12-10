@@ -29,6 +29,8 @@
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
+use logkeeper_contract::Lsn;
+use rtdb_fold_persisted::catalog::ShardRoot;
 use rtdb_format::log_record::{Record, shard::{ShardId, ShardRecord}};
 use rtdb_value::{error::{Anomaly, Result}, coord::Version, timestamp::Timestamp};
 
@@ -77,6 +79,12 @@ pub(super) struct OwnStreams {
     /// The batches home owed such a shard whose append was lost, in order: once the log's end is fixed, each frame the
     /// log holds landed, and each it does not hold is owed again.
     pub(super) lost_mail: BTreeMap<ShardId, Vec<FrameBatch>>,
+    /// The newest root each shard seated on another node published to home ([`Home::publish_shard_root`], SHARD-v2 R4): the
+    /// root of roots lists it at home's next publish, as it lists the root of a shard that runs in home's process.
+    pub(super) published: BTreeMap<ShardId, ShardRoot>,
+    /// What home's newest root of roots lists of each such shard, as `(frontier, through)`: a published root at or below it
+    /// is durable in the root of roots ([`Home::roots_listed`]).
+    pub(super) listed: BTreeMap<ShardId, (Version, Lsn)>,
 }
 
 impl OwnStreams {
@@ -119,6 +127,63 @@ pub(super) fn next_lease(state: &HomeState) -> Lease {
 }
 
 impl Home {
+    /// Records `root`, the newest root of `shard`'s own catalog that its writer, seated on another node, flushed (SHARD-v2 R4):
+    /// home's next root of roots lists it, as it lists the root of a shard that runs in home's process, so followers,
+    /// completeness and collection evidence see it. Accepted only from the shard's writer at the epoch the placement map
+    /// holds for it now, under a seat the `Place` recorded: any other epoch is refused `stale` (V9), as a grant of an old
+    /// epoch is. Keyed by the root and monotone: a root no newer than the one held changes nothing, so a repeat after a lost
+    /// reply is the same answer. Answers whether home's root of roots lists a root at least as new already ([`Home::roots_listed`]);
+    /// the caller asks again until it does when it needs the root durable there.
+    pub fn publish_shard_root(&self, shard: ShardId, epoch: u64, root: ShardRoot) -> Result<bool> {
+        if shard == ShardId::HOME || root.shard != shard || root.places.is_empty() {
+            return Err(Anomaly::from_code(crate::multi::shard::errors::TOPOLOGY_INVALID, "A published root is a root of a shard other than home that owns a place"));
+        }
+        let mut state = self.lock();
+        let placement = state.meta.shard_placement();
+        if placement.epoch(shard) != Some(epoch) || placement.seat_of(shard).is_none() {
+            return Err(super::super::port::stale("Home's placement no longer seats the shard's writer under this epoch"));
+        }
+        let key = (root.frontier, root.through);
+        let newer = state.own.published.get(&shard).is_none_or(|held| (held.frontier, held.through) < key);
+        let listed = state.own.listed.get(&shard).is_some_and(|listed| *listed >= key);
+        if newer {
+            state.own.published.insert(shard, root);
+            if !listed {
+                self.roots_due.notify_one();
+            }
+        }
+        Ok(listed)
+    }
+
+    /// The roots shards seated on other nodes published, newest of each, which the next root of roots lists.
+    pub fn published_roots(&self) -> Vec<ShardRoot> { self.lock().own.published.values().cloned().collect() }
+
+    /// Whether a published root is newer than what home's root of roots lists of its shard: a publish is due.
+    pub fn roots_unlisted(&self) -> bool {
+        let state = self.lock();
+        state.own.published.iter().any(|(shard, root)| state.own.listed.get(shard).is_none_or(|listed| *listed < (root.frontier, root.through)))
+    }
+
+    /// Records that home's root of roots, durable now, lists `roots`: a published root at or below one of them is listed.
+    pub fn roots_listed(&self, roots: &[ShardRoot]) {
+        let mut state = self.lock();
+        for root in roots {
+            let key = (root.frontier, root.through);
+            let entry = state.own.listed.entry(root.shard).or_insert(key);
+            *entry = (*entry).max(key);
+        }
+    }
+
+    /// Forgets `shard`'s published root: its root left the root of roots with the shard (a merge).
+    pub fn forget_published_root(&self, shard: ShardId) {
+        let mut state = self.lock();
+        state.own.published.remove(&shard);
+        state.own.listed.remove(&shard);
+    }
+
+    /// What wakes the sharded runtime's flush pipeline when a published root is due to be listed.
+    pub(crate) fn roots_due(&self) -> Arc<tokio::sync::Notify> { Arc::clone(&self.roots_due) }
+
     /// V7: checks `grants`, computed for a shard writing its own log and not yet taken, against the lease. Within it,
     /// a renewal starts once less than half a window is left; past it, or before home's first lease, the grant is
     /// refused [`SHARD_LEASE_DUE`] and a renewal covering it starts.

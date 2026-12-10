@@ -137,6 +137,9 @@ pub(crate) struct Publications {
 }
 
 impl Publications {
+    /// The publications of `units` sealed under `tag`.
+    pub(crate) fn sealed(units: LineageStore, tag: UploadTag) -> Self { Self { units, tag } }
+
     /// A new publication, whose keyring is created at its first upload.
     pub(crate) fn publication(&self) -> Publication {
         let (keys, store) = self.units.publication(self.tag.clone());

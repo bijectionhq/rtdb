@@ -15,6 +15,7 @@
 //! | `xact_ready`, `xact_end` | X2 durable-prefix answer, X7 end | level-triggered reads of home's ledger |
 //! | `forwarded`, `stream_round`, `completeness` | V5, §4 reads | reads |
 //! | `mark`, `register` | §3 on-demand Mark, lease registration | a Mark is keyed by its `w`; a registration is a TTL lease, so a lost reply leaks one that expires |
+//! | `publish_shard_root` | R4 root publication: a seated shard's flushed root reaches home's root of roots | keyed by the root, monotone; only at the current seat epoch |
 //! | `attach`, `registered`, `census_fence`, `home_epoch`, `pushed`, `pushed_after` | §7 beacon and registration of a home epoch, wake-ups | reads, set-inserts and monotone raises |
 //!
 //! A participant's read at `v - 1` (X2) is not a call to home: the coordinator reads the participant through its
@@ -33,6 +34,7 @@ use std::{
     time::Duration,
 };
 
+use rtdb_fold_persisted::catalog::ShardRoot;
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_value::{coord::{Version, WriterEpoch}, error::{Anomaly, Kind, Result, UnavailableKind}, timestamp::Timestamp};
 use tokio::sync::OnceCell;
@@ -237,6 +239,11 @@ pub trait HomeSide: Send + Sync {
     async fn pushed_after(&self, seen: u64) -> Result<u64>;
     /// Registers `shard` with this home's epoch (§7 step 4).
     async fn registered(&self, shard: ShardId) -> Result<()>;
+    /// Publishes `root`, the newest root of `shard`'s own catalog, to home's root of roots (SHARD-v2 R4): accepted from the
+    /// shard's writer at its current seat epoch `epoch` only, refused `stale` otherwise. Keyed by the root and monotone, so
+    /// a repeat after a lost reply answers what the first did. Answers whether home's root of roots lists a root at least
+    /// as new already.
+    async fn publish_shard_root(&self, shard: ShardId, epoch: u64, root: ShardRoot) -> Result<bool>;
 }
 
 /// Home in the same process: every call is lossless and its key is ignored.
@@ -327,6 +334,9 @@ impl HomeSide for LocalHome {
     async fn registered(&self, shard: ShardId) -> Result<()> {
         self.0.registered(shard);
         Ok(())
+    }
+    async fn publish_shard_root(&self, shard: ShardId, epoch: u64, root: ShardRoot) -> Result<bool> {
+        self.0.publish_shard_root(shard, epoch, root)
     }
 }
 
@@ -511,6 +521,9 @@ impl HomeSide for HomeEndpoint {
     async fn pushed(&self) -> Result<u64> { self.local.pushed().await }
     async fn pushed_after(&self, seen: u64) -> Result<u64> { self.local.pushed_after(seen).await }
     async fn registered(&self, shard: ShardId) -> Result<()> { self.local.registered(shard).await }
+    async fn publish_shard_root(&self, shard: ShardId, epoch: u64, root: ShardRoot) -> Result<bool> {
+        self.local.publish_shard_root(shard, epoch, root).await
+    }
 }
 
 /// Repeats a call whose reply was lost ([`is_peer_lost`]), `attempts` times at most, with the same arguments and so the
@@ -610,6 +623,9 @@ impl<H: HomeSide> HomeSide for Resending<H> {
     async fn pushed(&self) -> Result<u64> { resending(self.attempts, || self.inner.pushed()).await }
     async fn pushed_after(&self, seen: u64) -> Result<u64> { resending(self.attempts, || self.inner.pushed_after(seen)).await }
     async fn registered(&self, shard: ShardId) -> Result<()> { resending(self.attempts, || self.inner.registered(shard)).await }
+    async fn publish_shard_root(&self, shard: ShardId, epoch: u64, root: ShardRoot) -> Result<bool> {
+        resending(self.attempts, || self.inner.publish_shard_root(shard, epoch, root.clone())).await
+    }
 }
 
 /// The [`ShardPort`] of a node that runs no writer of the database (SHARD-v2 §3): a follower or a feed on a pool node.
@@ -767,4 +783,7 @@ impl HomeSide for LossyHome {
     async fn pushed(&self) -> Result<u64> { lossy!(self, "pushed", self.inner.pushed()) }
     async fn pushed_after(&self, seen: u64) -> Result<u64> { lossy!(self, "pushed_after", self.inner.pushed_after(seen)) }
     async fn registered(&self, shard: ShardId) -> Result<()> { lossy!(self, "registered", self.inner.registered(shard)) }
+    async fn publish_shard_root(&self, shard: ShardId, epoch: u64, root: ShardRoot) -> Result<bool> {
+        lossy!(self, "publish_shard_root", self.inner.publish_shard_root(shard, epoch, root))
+    }
 }

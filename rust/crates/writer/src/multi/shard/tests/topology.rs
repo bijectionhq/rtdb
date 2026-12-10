@@ -26,7 +26,7 @@ impl ShardFlush for RootAt {
     }
 }
 
-fn listed_root(head: &HeadState, shard: ShardId, frontier: Version) -> ShardRoot {
+pub(super) fn listed_root(head: &HeadState, shard: ShardId, frontier: Version) -> ShardRoot {
     let catalog_id = rtdb_fold_persisted::catalog::shard_catalog_id(head.catalog().database_id(), shard);
     ShardRoot {
         shard, places: vec![quarter(0x40)],

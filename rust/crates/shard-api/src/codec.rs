@@ -4,7 +4,8 @@
 use std::{collections::BTreeSet, time::Duration};
 
 use logkeeper_contract::Lsn;
-use rtdb_format::log_record::{Record, shard::ShardId};
+use rtdb_format::log_record::{Record, shard::{PlaceRange, ShardId}};
+use rtdb_value::object::{ObjectName, ObjectRef, ObjectSpace};
 use rtdb_value::schema::Schema;
 use rtdb_history::Entry;
 use rtdb_tx::system_time::{TimeReq, TimeRefusal};
@@ -12,7 +13,7 @@ use rtdb_value::{coord::{Version, WriterEpoch}, error::{Anomaly, Result}, timest
 use rtdb_wire::shard::v1 as pb;
 use rtdb_writer::shard::{
     AppendTerms, Ask, BatchGranted, Report, SubmitAnswer, CommittedFrame, Forwarded, FrameBatch, GlobalRecord, GrantAsk, Granted, Owing, Registration, ShardFrame,
-    ShardGrant, StreamRound, XactAsk, XactEnd,
+    ShardGrant, ShardRoot, StreamRound, XactAsk, XactEnd,
 };
 
 use crate::errors::MALFORMED;
@@ -28,6 +29,47 @@ fn record_bytes(record: &Record) -> Result<Vec<u8>> { record.encode() }
 fn sections_bytes(sections: &Entry) -> Result<Vec<u8>> { Schema::encode(sections) }
 
 fn sections_from(bytes: &[u8]) -> Result<Entry> { <Entry as Schema>::try_decode(bytes) }
+
+fn place_range(range: &PlaceRange) -> pb::PlaceRange {
+    match range {
+        PlaceRange::Home => pb::PlaceRange { home: true, start: Vec::new(), end: None },
+        PlaceRange::Prefixes { start, end } => pb::PlaceRange { home: false, start: start.to_vec(), end: end.map(|end| end.to_vec()) },
+    }
+}
+
+fn prefix(bytes: &[u8]) -> Result<[u8; 4]> { <[u8; 4]>::try_from(bytes).map_err(|_| malformed("place prefix")) }
+
+fn place_range_from(wire: &pb::PlaceRange) -> Result<PlaceRange> {
+    if wire.home {
+        return Ok(PlaceRange::Home);
+    }
+    let end = wire.end.as_deref().map(prefix).transpose()?;
+    Ok(PlaceRange::Prefixes { start: prefix(&wire.start)?, end })
+}
+
+/// A shard's root as the root of roots lists it, for `PublishShardRoot`.
+pub fn shard_root(root: &ShardRoot) -> pb::ShardRoot {
+    pb::ShardRoot {
+        shard: root.shard.0,
+        places: root.places.iter().map(place_range).collect(),
+        root: Some(pb::PageRef { space: root.root.name.space.bytes().to_vec(), seq: root.root.name.seq, digest: root.root.digest.to_vec() }),
+        frontier: root.frontier.0,
+        through: root.through.0,
+    }
+}
+
+pub fn shard_root_from(wire: &pb::ShardRoot) -> Result<ShardRoot> {
+    let page = wire.root.as_ref().ok_or_else(|| malformed("root page"))?;
+    let space = <[u8; 32]>::try_from(page.space.as_slice()).map_err(|_| malformed("root space"))?;
+    let digest = <[u8; 32]>::try_from(page.digest.as_slice()).map_err(|_| malformed("root digest"))?;
+    Ok(ShardRoot {
+        shard: ShardId(wire.shard),
+        places: wire.places.iter().map(place_range_from).collect::<Result<_>>()?,
+        root: ObjectRef { name: ObjectName { space: ObjectSpace::from_bytes(space), seq: page.seq }, digest },
+        frontier: Version(wire.frontier),
+        through: Lsn(wire.through),
+    })
+}
 
 pub fn ask(ask: &Ask) -> pb::Ask {
     let time = match ask.time {

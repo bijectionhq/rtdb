@@ -104,6 +104,19 @@ pub fn merged_at(placement: &ShardPlacement, shard: ShardId) -> Option<Version> 
         .map(|change| Version(change.version))
 }
 
+/// The state a receiver split off a giver starts from (SHARD-v1 §9 step 6, SHARD-v2 §2): the giver's `base` head, its files
+/// taken over by reference under the receiver's catalog id `catalog` with no copy, the receiver's `places` as its own, no
+/// listed shard roots, and the census of the moved places alone. The in-process split and the seated node's adoption build
+/// the receiver's base through this one function.
+pub(super) fn split_receiver_base(
+    base: &rtdb_fold_persisted::head::HeadState, catalog: rtdb_value::coord::SpaceId, places: Vec<PlaceRange>,
+) -> Result<rtdb_fold_persisted::head::HeadState> {
+    let ranges = places.iter().map(PlacedRange::from).collect::<Vec<_>>();
+    let base = base.census_for_split_receiver(|place| ranges.iter().any(|range| range.holds(place)))?;
+    let catalog = base.catalog().with_catalog_id(catalog).with_places(Some(places))?.with_shard_roots(Vec::new())?;
+    Ok(base.with_catalog(Arc::new(catalog)))
+}
+
 /// Splits `places`, which `giver` owns, off to the new shard `receiver` under its first epoch (SHARD-v1 §9 steps 3 and
 /// 4): home appends the global `Place`, and `giver`, which is idle while borrowed here, applies it at once, so from the
 /// `Place`'s version on it answers `Moved` for the moved places and their versions above it are holes.
