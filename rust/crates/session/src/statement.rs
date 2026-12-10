@@ -353,7 +353,7 @@ impl PreparedSql {
         &self,
         context: Arc<QueryContext>,
         arguments: Vec<Value>,
-        claim_reads: Option<&rtdb_keys::claim_reads::ClaimReads>,
+        claim_reads: Option<&rtdb_value::claim::ClaimReads>,
     ) -> Result<QueryCursor> {
         let bound = arguments.iter().try_fold(1024usize, |bytes, value| bytes.checked_add(value.retained_bytes()?.checked_mul(8).ok_or_else(size_error)?).ok_or_else(size_error))?;
         let _types = context.memory.reserve(bound)?;
@@ -377,7 +377,7 @@ impl PreparedSql {
         context: Arc<QueryContext>,
         arguments: Vec<Value>,
         types: &[LogicalType],
-        claim_reads: Option<&rtdb_keys::claim_reads::ClaimReads>,
+        claim_reads: Option<&rtdb_value::claim::ClaimReads>,
     ) -> Result<QueryCursor> {
         self.open_query_batches(context, arguments, types, true, false, claim_reads).await.map(|(cursor, _)| cursor)
     }
@@ -396,7 +396,7 @@ impl PreparedSql {
         context: Arc<QueryContext>,
         arguments: &FundedBatch,
         types: &[LogicalType],
-        claim_reads: Option<&rtdb_keys::claim_reads::ClaimReads>,
+        claim_reads: Option<&rtdb_value::claim::ClaimReads>,
     ) -> Result<Option<QueryCursor>> {
         if arguments.as_record_batch().num_rows() == 0 { return Ok(None); }
         if arguments.as_record_batch().num_columns() != self.parameter_count() {
@@ -426,7 +426,7 @@ impl PreparedSql {
         context: Arc<QueryContext>,
         arguments: &FundedBatch,
         types: &[LogicalType],
-        claim_reads: Option<&rtdb_keys::claim_reads::ClaimReads>,
+        claim_reads: Option<&rtdb_value::claim::ClaimReads>,
     ) -> Result<QueryCursor> {
         self.open_arrow(context, arguments, types, false, None, claim_reads).await
     }
@@ -438,7 +438,7 @@ impl PreparedSql {
         types: &[LogicalType],
         columnar: bool,
         claim: Option<&mut rtdb_value::claim::ClaimFootprint>,
-        claim_reads: Option<&rtdb_keys::claim_reads::ClaimReads>,
+        claim_reads: Option<&rtdb_value::claim::ClaimReads>,
     ) -> Result<QueryCursor> {
         if arguments.as_record_batch().num_columns() != self.parameter_count() {
             return Err(parameter_error("Argument count differs from the prepared statement"));
@@ -587,7 +587,7 @@ impl PreparedSql {
         types: &[LogicalType],
         columnar: bool,
         track: bool,
-        claim_reads: Option<&rtdb_keys::claim_reads::ClaimReads>,
+        claim_reads: Option<&rtdb_value::claim::ClaimReads>,
     ) -> Result<(QueryCursor, rtdb_value::claim::ClaimFootprint)> {
         if arguments.len() != self.parameter_count() { return Err(parameter_error("Argument count differs from the prepared statement")); }
         arguments.iter_mut().try_for_each(rtdb_columnar::admit_execution_value)?;

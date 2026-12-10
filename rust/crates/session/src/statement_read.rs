@@ -33,7 +33,7 @@ use rtdb_value::labels::ReaderScope;
 #[derive(Clone)]
 pub struct StatementRead(
     pub(crate) Arc<QueryContext>,
-    pub(crate) Option<Arc<rtdb_keys::claim_reads::ClaimReads>>,
+    pub(crate) Option<Arc<rtdb_value::claim::ClaimReads>>,
 );
 
 impl StatementRead {
@@ -41,7 +41,7 @@ impl StatementRead {
         Self(context, None)
     }
 
-    pub(crate) fn with_claim_reads(mut self, reads: Option<Arc<rtdb_keys::claim_reads::ClaimReads>>) -> Self {
+    pub(crate) fn with_claim_reads(mut self, reads: Option<Arc<rtdb_value::claim::ClaimReads>>) -> Self {
         self.1 = reads;
         self
     }

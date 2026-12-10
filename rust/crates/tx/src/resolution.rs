@@ -4,7 +4,7 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_columnar::FundedBatch;
 use rtdb_fold_persisted::{history::ShardPlacement, read::Read};
 use rtdb_format::log_record::shard::ShardId;
-use rtdb_keys::claim_reads::ClaimReads;
+use rtdb_value::claim::ClaimReads;
 use rtdb_keys::claims::ClaimEvidence;
 use rtdb_value::{coord::TimedCut as Cut, error::Result, timestamp::Timestamp};
 use rtdb_value::{error::Anomaly, id::TableRef, labels::DecisionVisibility};

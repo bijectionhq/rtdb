@@ -17,7 +17,7 @@ use rtdb_database::placement::Placement;
 use rtdb_database::read_capture::DatabaseRead;
 use rtdb_database::read_progress::InflightBasis;
 use rtdb_database::transaction::ResolvedEffects;
-use rtdb_keys::claim_reads::ClaimReads;
+use rtdb_value::claim::ClaimReads;
 use rtdb_query::OverlaidCapture;
 use rtdb_tx::resolution::{ResolutionBatch, ReturnedRows, WriteIntent};
 use rtdb_tx::transaction_api::submission::SubmitOptions;

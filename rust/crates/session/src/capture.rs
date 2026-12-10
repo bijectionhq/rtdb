@@ -53,7 +53,7 @@ pub struct TransactionCapture<A> {
     pub capture: OverlaidCapture,
     /// What delivery is held to, as for any SQL read: the snapshot without the transaction's writes.
     pub inflight: rtdb_database::read_progress::InflightBasis,
-    pub claim_reads: Arc<rtdb_keys::claim_reads::ClaimReads>,
+    pub claim_reads: Arc<rtdb_value::claim::ClaimReads>,
     /// The stand-in for the writer's system time the transaction's writes resolve at, which its reads take as their clock.
     pub current_time: Timestamp,
 }
@@ -81,7 +81,7 @@ impl<A> QueryCapture<A> {
     }
 
     /// The claim recorder of an open read-write transaction's reads.
-    pub fn claim_reads(&self) -> Option<&Arc<rtdb_keys::claim_reads::ClaimReads>> {
+    pub fn claim_reads(&self) -> Option<&Arc<rtdb_value::claim::ClaimReads>> {
         match self {
             Self::Log(_) => None,
             Self::Transaction(tx) => Some(&tx.claim_reads),

@@ -6,7 +6,7 @@ use rtdb_fold_persisted::live::TransactionBuffer;
 use rtdb_fold_persisted::read::{Read, part_at, with_own_writes_over};
 use rtdb_fold_persisted::catalog::Admission;
 use rtdb_format::log_record::shard::ShardId;
-use rtdb_keys::claim_reads::ClaimReads;
+use rtdb_value::claim::ClaimReads;
 use rtdb_keys::claims::{ClaimBinding, ClaimEvidence};
 use rtdb_value::{
     error::{Anomaly, Result},

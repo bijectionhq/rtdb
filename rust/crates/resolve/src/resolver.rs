@@ -80,7 +80,7 @@ async fn open_read_query(
     context: Arc<QueryContext>,
     sql: &str,
     arguments: Vec<Value>,
-    claim_reads: Option<&rtdb_keys::claim_reads::ClaimReads>,
+    claim_reads: Option<&rtdb_value::claim::ClaimReads>,
 ) -> Result<QueryCursor> {
     let options = rtdb_sql::PrepareOptions { parameter_types: arguments.iter().enumerate().map(|(index, value)| (index, rtdb_columnar::execution_type(&value.logical_type()))).collect(), default_timezone: context.timezone.clone(), generate_series_end_exclusive: context.options.generate_series_end_exclusive, ..Default::default() };
     let query = {

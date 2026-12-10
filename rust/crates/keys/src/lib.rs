@@ -7,7 +7,6 @@ extern crate self as rtdb_keys;
 pub mod aad;
 pub mod aead;
 pub mod bucket;
-pub mod claim_reads;
 pub mod claims;
 pub mod contract;
 pub mod database_keys;
