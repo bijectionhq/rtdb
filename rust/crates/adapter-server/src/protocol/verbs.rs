@@ -20,7 +20,7 @@ use tonic::Status;
 use crate::cell::decode::{
     BindSourceDecodeError, DecodedBindSource, DecodedConfirmScopes, DecodedDirectoryDatabase, DecodedDrop,
     DecodedForkFilterOpeningRequest, DecodedHeadsRequest,
-    DecodedReadSuspension, DecodedResume, DecodedSuspend, DecodedUnbindSource,
+    DecodedReadSuspension, DecodedResume, DecodedRouteChanges, DecodedRouteSnapshot, DecodedSuspend, DecodedUnbindSource,
 };
 use crate::cell::heads::route::{BoundHeads, NodeHeads};
 use crate::cell::lifecycle::BoundLifecycle;
@@ -1074,8 +1074,8 @@ pub async fn route_changes(
     backend: &BoundHeads, request: proto::RouteChangesRequest,
 ) -> Result<proto::RouteChangesReply, Status> {
     use proto::route_changes_reply::Outcome;
-    directory::route_changes(&request)?;
-    let outcome = match backend.route_changes(request).await {
+    let decoded = DecodedRouteChanges::try_from(request)?;
+    let outcome = match backend.route_changes(decoded).await {
         Ok(outcome) => outcome,
         Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::RouteChanges, reason, true)),
     };
@@ -1087,8 +1087,8 @@ pub async fn route_snapshot(
     backend: &BoundHeads, request: proto::RouteSnapshotRequest,
 ) -> Result<proto::RouteSnapshotReply, Status> {
     use proto::route_snapshot_reply::Outcome;
-    directory::route_snapshot(&request)?;
-    let outcome = match backend.route_snapshot(request).await {
+    let decoded = DecodedRouteSnapshot::try_from(request)?;
+    let outcome = match backend.route_snapshot(decoded).await {
         Ok(page) => Outcome::Page(page),
         Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::RouteSnapshot, reason, true)),
     };

@@ -73,7 +73,7 @@
       "require": {
         "the route feed reads only under Read on the whole cell": "capability\\.rights_on\\(AccessTarget::Cell,\\s+watch\\.wall\\.now\\(\\)\\)\\.is_ok_and\\(\\|rights\\|\\s+rights\\.contains\\(Right::Read\\)\\)",
         "every route feed poll is authorised": "use\\s+proto::route_changes_reply::Outcome;\\s+self\\.reads_the_cell\\(\\)\\?;",
-        "every route listing page is authorised": "pub\\s+async\\s+fn\\s+route_snapshot\\(\\&self,\\s+request:\\s+proto::RouteSnapshotRequest\\)\\s+\\->\\s+Reply<proto::RouteSnapshotPage>\\s+\\{\\s+self\\.reads_the_cell\\(\\)\\?;",
+        "every route listing page is authorised": "pub\\(crate\\)\\s+async\\s+fn\\s+route_snapshot\\(\\&self,\\s+request:\\s+DecodedRouteSnapshot\\)\\s+\\->\\s+Reply<proto::RouteSnapshotPage>\\s+\\{\\s+self\\.reads_the_cell\\(\\)\\?;",
         "a held route read rechecks Read before returning the page": "let changes = self\\.heads\\.access\\.route_changes\\([\\s\\S]*?\\.await\\.map_err\\(\\|error\\| refusal\\(\\&error\\)\\)\\?;\\s*self\\.reads_the_cell\\(\\)\\?;\\s*match changes"
       }
     },
@@ -81,7 +81,8 @@
       "paths": ["rust/crates/adapter-server/src/protocol/verbs.rs"],
       "require": {
         "route and scope directory calls pass decoded database identities": "let DecodedDirectoryDatabase\\(database\\) = DecodedDirectoryDatabase::try_from\\(request\\)\\?;[\\s\\S]*?backend\\.serving_scope\\(database\\)\\.await[\\s\\S]*?let DecodedDirectoryDatabase\\(database\\) = DecodedDirectoryDatabase::try_from\\(request\\)\\?;[\\s\\S]*?backend\\.database_route\\(database\\)\\.await",
-        "confirm scopes uses decoded identities and preserves batch order": "let DecodedConfirmScopes\\(databases\\) = DecodedConfirmScopes::try_from\\(request\\)\\?;\\s*let scopes = futures::stream::iter\\(databases\\)[\\s\\S]*?backend\\.serving_scope\\(database\\)\\.await[\\s\\S]*?\\.buffered\\(32\\)"
+        "confirm scopes uses decoded identities and preserves batch order": "let DecodedConfirmScopes\\(databases\\) = DecodedConfirmScopes::try_from\\(request\\)\\?;\\s*let scopes = futures::stream::iter\\(databases\\)[\\s\\S]*?backend\\.serving_scope\\(database\\)\\.await[\\s\\S]*?\\.buffered\\(32\\)",
+        "route journal calls dispatch decoded requests": "let decoded = DecodedRouteChanges::try_from\\(request\\)\\?;\\s*let outcome = match backend\\.route_changes\\(decoded\\)\\.await[\\s\\S]*?let decoded = DecodedRouteSnapshot::try_from\\(request\\)\\?;\\s*let outcome = match backend\\.route_snapshot\\(decoded\\)\\.await"
       }
     },
     {

@@ -151,6 +151,8 @@ The adapter passes typed database identities to the directory for Route, Serving
 ConfirmScopes retains request order while checking each database's authority and current scope.
 The floor evidence routes receive typed databases, and the census route receives a typed database and positive expected head version for each query.
 RetainedFootprint decodes each database separately and carries malformed identities only to their corresponding refusal entries.
+The adapter passes a typed pool and page limit to RouteChanges and RouteSnapshot.
+RouteChanges also receives the decoded position and bounded wait, and RouteSnapshot verifies its continuation after checking Read on the whole cell.
 Each pool has its own permanent CAS at `route-journal-bounds/<cell>/<pool>/bounds` and immutable pages at `route-journal/<cell>/<pool>/<last-position>`.
 A single bounds CAS commits up to 32 entries at consecutive positions and holds their projection data until the page is archived.
 The live control members rank by rendezvous on the pool ID.

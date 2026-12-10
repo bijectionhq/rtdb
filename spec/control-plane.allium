@@ -782,6 +782,7 @@ rule RouteChangeSettles {
 }
 
 rule RouteFeedResumesWithoutGapOrRepeat {
+    -- RouteChanges decodes its pool, cursor, page bound and wait before the route journal reads them.
     -- `Cell.RouteChanges(pool, after, limit)` answers the selected pool's entries at after + 1, after + 2, ... in order; empty at the tip.
     -- A cursor below the floor (after + 1 < floor) answers RouteCursorExpired{floor}: the reader re-lists with `Cell.RouteSnapshot`; a cursor past the tip is InvalidRequest.
     -- A cursor can resume at any entry inside a page.
@@ -807,6 +808,7 @@ rule HeldRouteFeedWakesOnAdvanceOrDeadline {
 }
 
 rule RouteSnapshotThenFeedEqualsTheRegister {
+    -- RouteSnapshot decodes its pool and page bound before reading, and admits the continuation in the authorized cell and pool.
     -- `Cell.RouteSnapshot` reports a settled position P for a selected pool, and binds every continuation to that pool and P.
     -- Routes and permanent pool closures carry their own pool-local positions.
     -- A committed page is readable from the bounds even if control stopped before settling its projections.

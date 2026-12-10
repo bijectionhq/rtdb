@@ -1,10 +1,10 @@
 //! Parse-don't-validate `TryFrom<proto>` decoders for `rtdb.cell.v1` requests (I09-54).
 
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, time::Duration};
 
 use bytes::Bytes;
 use rtdb_adapter_api::status::invalid_request_status;
-use rtdb_cell::{lifecycle::source_declaration::SourceDeclaration, records::{Db, ScopeRef}};
+use rtdb_cell::{lifecycle::source_declaration::SourceDeclaration, records::{Db, Pool, RoutePosition, ScopeRef}};
 use rtdb_value::{coord::{DatabaseId, TerminalCut}, error::Anomaly};
 use rtdb_adapter_api::cell::v1 as proto;
 use tonic::Status;
@@ -99,6 +99,52 @@ impl TryFrom<proto::ConfirmScopesRequest> for DecodedConfirmScopes {
         }
         Ok(Self(database_ids))
     }
+}
+
+pub(crate) struct DecodedRouteChanges {
+    pub(crate) pool: Pool,
+    pub(crate) after: RoutePosition,
+    pub(crate) wait: Duration,
+    pub(crate) limit: usize,
+}
+
+impl TryFrom<proto::RouteChangesRequest> for DecodedRouteChanges {
+    type Error = Status;
+
+    fn try_from(request: proto::RouteChangesRequest) -> Result<Self, Status> {
+        let pool = route_pool(request.pool.as_deref())?;
+        let limit = route_limit(request.limit, "invalid route changes page size")?;
+        let wait = Duration::from_millis(u64::from(request.wait_millis)).min(crate::protocol::verbs::MAX_READ_WAIT);
+        Ok(Self { pool, after: RoutePosition(request.after), wait, limit })
+    }
+}
+
+pub(crate) struct DecodedRouteSnapshot {
+    pub(crate) pool: Pool,
+    pub(crate) continuation: Option<Bytes>,
+    pub(crate) limit: usize,
+}
+
+impl TryFrom<proto::RouteSnapshotRequest> for DecodedRouteSnapshot {
+    type Error = Status;
+
+    fn try_from(request: proto::RouteSnapshotRequest) -> Result<Self, Status> {
+        let pool = route_pool(request.pool.as_deref())?;
+        let limit = route_limit(request.limit, "invalid route snapshot page size")?;
+        require(request.continuation.as_ref().is_none_or(|bytes| !bytes.is_empty() && bytes.len() <= 1024),
+            "invalid route snapshot continuation")?;
+        Ok(Self { pool, continuation: request.continuation, limit })
+    }
+}
+
+fn route_pool(pool: Option<&str>) -> Result<Pool, Status> {
+    let invalid = || invalid_request_status("adapter route read requires a data pool");
+    rtdb_cell::peer::data_pool(pool.ok_or_else(invalid)?).map_err(|_| invalid())
+}
+
+fn route_limit(limit: u32, message: &'static str) -> Result<usize, Status> {
+    require_limit(limit <= 1024, proto::refusal::LimitKind::PageSize, 1024, message)?;
+    Ok(if limit == 0 { 256 } else { limit as usize })
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -315,6 +361,21 @@ mod tests {
         assert_eq!(decoded.caller_label, label);
         request.scope.as_mut().unwrap().writer_epoch = 0;
         assert_eq!(DecodedDrop::try_from(request).unwrap_err().code(), tonic::Code::InvalidArgument);
+    }
+
+    #[test]
+    fn route_feed_decode_preserves_the_pool_cursor_and_bounds_the_wait() {
+        let changes = DecodedRouteChanges::try_from(proto::RouteChangesRequest {
+            pool: Some("inventory".into()), after: 12, limit: 0, wait_millis: u32::MAX,
+        }).unwrap();
+        assert_eq!(changes.pool.as_str(), "inventory");
+        assert_eq!(changes.after, RoutePosition(12));
+        assert_eq!(changes.wait, crate::protocol::verbs::MAX_READ_WAIT);
+        assert_eq!(changes.limit, 256);
+        let invalid = DecodedRouteSnapshot::try_from(proto::RouteSnapshotRequest {
+            pool: Some("inventory".into()), limit: 1025, continuation: None,
+        });
+        assert!(matches!(invalid, Err(status) if status.code() == tonic::Code::InvalidArgument));
     }
 
     fn head_query(id: u8) -> HeadQuery {

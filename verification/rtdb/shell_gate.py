@@ -1481,6 +1481,13 @@ class ShellTests(unittest.TestCase):
             "-> Reply<proto::RouteSnapshotPage> {\n        self.reads_the_cell()?;", ("-> Reply<proto::RouteSnapshotPage> {",),
         )
 
+    def test_route_journal_calls_dispatch_decoded_requests(self):
+        self.check_rejected_replacements(
+            "route-journal", "route journal calls dispatch decoded requests",
+            "backend.route_snapshot(decoded).await",
+            ("backend.route_snapshot(request).await",),
+        )
+
     def test_create_places_one_birth_in_an_open_pool_of_the_requested_class(self):
         for law, original, mutants in (
             ("placement uses fresh headroom and the requested class of open pools",

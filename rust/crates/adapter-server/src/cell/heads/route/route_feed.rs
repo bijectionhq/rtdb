@@ -1,13 +1,10 @@
 //! Pool-scoped journal reads on any node of the cell, under Read on the whole cell.
 
 use prost::Message;
-use rtdb_cell::head_access::Pool;
+use crate::cell::decode::{DecodedRouteChanges, DecodedRouteSnapshot};
 use rtdb_cell::records::{RouteChange, RouteChanges, RouteEntry, RouteEvent, RoutePosition, RouteRecord};
 
 use super::*;
-
-/// The page size a request of zero selects.
-const DEFAULT_LIMIT: usize = 256;
 
 impl BoundHeads {
     /// Read on the cell: a capability chain of this cell whose coverage is the whole cell and whose rights there
@@ -25,15 +22,12 @@ impl BoundHeads {
     }
 
     /// The route changes after the request's exclusive cursor, or the floor a cursor below retention resumes from.
-    pub async fn route_changes(&self, request: proto::RouteChangesRequest) -> Reply<proto::route_changes_reply::Outcome> {
+    pub(crate) async fn route_changes(&self, request: DecodedRouteChanges) -> Reply<proto::route_changes_reply::Outcome> {
         use proto::route_changes_reply::Outcome;
         self.reads_the_cell()?;
-        let pool = selected_pool(request.pool.as_deref())?;
-        let limit = if request.limit == 0 { DEFAULT_LIMIT } else { request.limit as usize };
+        let pool = request.pool;
         let watch = self.heads.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
-        let wait = std::time::Duration::from_millis(u64::from(request.wait_millis))
-            .min(crate::protocol::verbs::MAX_READ_WAIT);
-        let changes = self.heads.access.route_changes(&pool, RoutePosition(request.after), limit, watch.monotonic.as_ref(), wait)
+        let changes = self.heads.access.route_changes(&pool, request.after, request.limit, watch.monotonic.as_ref(), request.wait)
             .await.map_err(|error| refusal(&error))?;
         self.reads_the_cell()?;
         match changes {
@@ -48,10 +42,10 @@ impl BoundHeads {
     }
 
     /// One page of the route register; the first page reports the settled journal position to follow the feed from.
-    pub async fn route_snapshot(&self, request: proto::RouteSnapshotRequest) -> Reply<proto::RouteSnapshotPage> {
+    pub(crate) async fn route_snapshot(&self, request: DecodedRouteSnapshot) -> Reply<proto::RouteSnapshotPage> {
         self.reads_the_cell()?;
         let cell = self.heads.access.cell();
-        let pool = selected_pool(request.pool.as_deref())?;
+        let pool = request.pool;
         let start = match request.continuation.as_deref() {
             Some(bytes) => {
                 let cursor = proto::RouteSnapshotCursor::decode(bytes).map_err(|_| Reason::InvalidRequest(Empty {}))?;
@@ -62,8 +56,7 @@ impl BoundHeads {
             }
             None => None,
         };
-        let limit = if request.limit == 0 { DEFAULT_LIMIT } else { request.limit as usize };
-        let page = self.heads.access.route_snapshot(&pool, start, limit).await.map_err(|error| refusal(&error))?;
+        let page = self.heads.access.route_snapshot(&pool, start, request.limit).await.map_err(|error| refusal(&error))?;
         let remainder = match page.after {
             Some(after) => proto::route_snapshot_page::Remainder::Continuation(
                 proto::RouteSnapshotCursor {
@@ -85,11 +78,6 @@ impl BoundHeads {
             remainder: Some(remainder),
         })
     }
-}
-
-fn selected_pool(pool: Option<&str>) -> Reply<Pool> {
-    let invalid = || Reason::InvalidRequest(Empty {});
-    rtdb_cell::peer::data_pool(pool.ok_or_else(invalid)?).map_err(|_| invalid())
 }
 
 fn wire_change(entry: &RouteEntry) -> proto::RouteChange {

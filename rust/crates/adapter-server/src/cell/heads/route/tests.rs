@@ -1364,6 +1364,7 @@ async fn route_feed_chains(fixture: &Fixture, store: rtdb_blob::RegisterSpace) -
 
 #[tokio::test]
 async fn the_route_feed_and_listing_admit_only_read_on_the_whole_cell() {
+    use crate::cell::decode::{DecodedRouteChanges, DecodedRouteSnapshot};
     use rtdb_trust::capability::{Coverage, LabelCoverage};
     use rtdb_value::key_range::KeyRange;
 
@@ -1379,17 +1380,21 @@ async fn the_route_feed_and_listing_admit_only_read_on_the_whole_cell() {
         issue(Coverage::Database { id: *first.0.as_bytes(), birth_key: first_key, labels: LabelCoverage::All }, RightSet::only(Right::Read)),
         reader(&["first", "second"]).await,
     ];
+    let pool = Some("pool".to_owned());
+    let decode_changes = |request| DecodedRouteChanges::try_from(request).unwrap();
+    let decode_snapshot = |request| DecodedRouteSnapshot::try_from(request).unwrap();
     for principal in refused {
         let backend = Arc::clone(&fixture.heads).bind(principal, None);
-        assert_eq!(backend.route_changes(proto::RouteChangesRequest::default()).await, Err(Reason::Unauthorized(Default::default())));
-        assert_eq!(backend.route_snapshot(proto::RouteSnapshotRequest::default()).await, Err(Reason::Unauthorized(Default::default())));
+        assert_eq!(backend.route_changes(decode_changes(proto::RouteChangesRequest { pool: pool.clone(), ..Default::default() })).await, Err(Reason::Unauthorized(Default::default())));
+        assert_eq!(backend.route_snapshot(decode_snapshot(proto::RouteSnapshotRequest { pool: pool.clone(), ..Default::default() })).await, Err(Reason::Unauthorized(Default::default())));
     }
 
     let backend = Arc::clone(&fixture.heads).bind(issue(Coverage::Cell, RightSet::only(Right::Read)), None);
-    let pool = Some("pool".to_owned());
-    assert_eq!(backend.route_changes(proto::RouteChangesRequest::default()).await, Err(Reason::InvalidRequest(Empty {})));
-    assert_eq!(backend.route_snapshot(proto::RouteSnapshotRequest::default()).await, Err(Reason::InvalidRequest(Empty {})));
-    let Ok(proto::route_changes_reply::Outcome::Page(page)) = backend.route_changes(proto::RouteChangesRequest { after: 0, limit: 0, wait_millis: 0, pool: pool.clone() }).await else {
+    assert!(matches!(DecodedRouteChanges::try_from(proto::RouteChangesRequest::default()), Err(status)
+        if status.code() == tonic::Code::InvalidArgument));
+    assert!(matches!(DecodedRouteSnapshot::try_from(proto::RouteSnapshotRequest::default()), Err(status)
+        if status.code() == tonic::Code::InvalidArgument));
+    let Ok(proto::route_changes_reply::Outcome::Page(page)) = backend.route_changes(decode_changes(proto::RouteChangesRequest { after: 0, limit: 0, wait_millis: 0, pool: pool.clone() })).await else {
         panic!("Read on the cell reads the route feed");
     };
     assert_eq!(page.pool, "pool");
@@ -1398,27 +1403,27 @@ async fn the_route_feed_and_listing_admit_only_read_on_the_whole_cell() {
     assert_eq!(page.changes[0].route_generation, 1);
     assert_eq!(page.changes[0].change, Some(proto::route_change::Change::Claimed(proto::RouteClaimed { to_pool: "pool".into() })));
 
-    let snapshot = backend.route_snapshot(proto::RouteSnapshotRequest {
+    let snapshot = backend.route_snapshot(decode_snapshot(proto::RouteSnapshotRequest {
         pool: pool.clone(), ..Default::default()
-    }).await.unwrap();
+    })).await.unwrap();
     assert_eq!(snapshot.pool, "pool");
     assert_eq!(snapshot.position, 2);
     assert_eq!(snapshot.routes.len(), 2);
     assert_eq!(snapshot.remainder, Some(proto::route_snapshot_page::Remainder::Complete(Empty {})));
 
-    assert_eq!(backend.route_changes(proto::RouteChangesRequest { after: 3, limit: 0, wait_millis: 0, pool: pool.clone() }).await, Err(Reason::InvalidRequest(Empty {})));
-    let partial = backend.route_snapshot(proto::RouteSnapshotRequest {
+    assert_eq!(backend.route_changes(decode_changes(proto::RouteChangesRequest { after: 3, limit: 0, wait_millis: 0, pool: pool.clone() })).await, Err(Reason::InvalidRequest(Empty {})));
+    let partial = backend.route_snapshot(decode_snapshot(proto::RouteSnapshotRequest {
         pool: pool.clone(), limit: 1, continuation: None,
-    }).await.unwrap();
+    })).await.unwrap();
     let Some(proto::route_snapshot_page::Remainder::Continuation(continuation)) = partial.remainder else {
         panic!("one route fits on the first page");
     };
-    assert_eq!(backend.route_snapshot(proto::RouteSnapshotRequest {
+    assert_eq!(backend.route_snapshot(decode_snapshot(proto::RouteSnapshotRequest {
         pool: Some("other".into()), limit: 1, continuation: Some(continuation.clone()),
-    }).await, Err(Reason::InvalidRequest(Empty {})));
-    let resumed = backend.route_snapshot(proto::RouteSnapshotRequest {
+    })).await, Err(Reason::InvalidRequest(Empty {})));
+    let resumed = backend.route_snapshot(decode_snapshot(proto::RouteSnapshotRequest {
         pool: pool.clone(), limit: 1, continuation: Some(continuation),
-    }).await.unwrap();
+    })).await.unwrap();
     assert_eq!(resumed.position, partial.position);
 
     let records = fixture.registers.control_records();
@@ -1427,7 +1432,7 @@ async fn the_route_feed_and_listing_admit_only_read_on_the_whole_cell() {
     let raised = rtdb_cell::records::RouteJournalBounds { floor: rtdb_cell::records::RoutePosition(2), ..bounds.value };
     records.route_journal_bounds().cas(&key, Some(&bounds.tag), &raised).await.unwrap().applied().unwrap();
     assert_eq!(
-        backend.route_changes(proto::RouteChangesRequest { after: 0, limit: 0, wait_millis: 0, pool: pool.clone() }).await,
+        backend.route_changes(decode_changes(proto::RouteChangesRequest { after: 0, limit: 0, wait_millis: 0, pool: pool.clone() })).await,
         Ok(proto::route_changes_reply::Outcome::CursorExpired(proto::RouteCursorExpired { floor: 2, pool: "pool".into() })),
     );
 }
