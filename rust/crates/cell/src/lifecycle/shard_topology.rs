@@ -5,7 +5,6 @@
 //! ends at, never by a byte offset inside one.
 
 use rtdb_format::log_record::shard::PlaceRange;
-use rtdb_store::register::Db;
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 
@@ -40,22 +39,6 @@ pub struct ShardSplit {
     pub node: Option<String>,
     /// The shards the database runs, home included, if this split starts its shard runtime (at least `receiver + 1`).
     pub shards: u32,
-    /// The receiver's own database, chosen at admission so a repeated act finds the one the first made.
-    pub database: Db,
-}
-
-/// The database a split gives the shard `receiver` of `db`, named by the two alone: an operator who asks the same split
-/// again, under a fresh retry key, finds the database its first ask made.
-pub fn database_of(db: Db, receiver: u32) -> Db {
-    use sha2::{Digest, Sha256};
-    let mut h = Sha256::new();
-    h.update(b"rtdb/shard-database/v1\0");
-    h.update(db.0.as_bytes());
-    h.update(receiver.to_be_bytes());
-    let digest = h.finalize();
-    let mut bytes = [0u8; 16];
-    bytes.copy_from_slice(&digest[..16]);
-    Db(uuid::Uuid::from_bytes(bytes))
 }
 
 impl ShardSplit {

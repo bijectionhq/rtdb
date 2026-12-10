@@ -526,12 +526,12 @@ impl Sharded {
     }
 
     /// Splits `places`, which `giver` owns, off to the new shard `receiver` whose writer runs on `node`, another machine
-    /// (SHARD-v2 §2, R4): home's side of the receiver's birth ([`prepare_own`], the receiver's database `database` and its
-    /// `Stream`), then the `Place` that gives the ranges and seats the writer on `node` in one record ([`split_remote`]).
+    /// (SHARD-v2 §2, R4): home's side of the receiver's birth ([`prepare_own`]: its `Prepare`, which names the receiver's
+    /// database by its version, and its `Stream`), then the `Place` that gives the ranges and seats the writer on `node` in one record ([`split_remote`]).
     /// The giver applies the `Place` here; the receiver's node adopts the giver's tail ([`super::adopt_over`]) when it
     /// starts from the placement. Each step is skipped once done, so a repeat after a lost reply answers the `Place` made.
     pub async fn split_to_node(
-        &mut self, giver: ShardId, receiver: ShardId, places: Vec<PlaceRange>, database: uuid::Uuid, node: &str,
+        &mut self, giver: ShardId, receiver: ShardId, places: Vec<PlaceRange>, node: &str,
     ) -> Result<Handoff> {
         self.rest().await?;
         if receiver.0 >= self.factory.shards().get() || self.writers.contains_key(&receiver) {
@@ -542,7 +542,7 @@ impl Sharded {
         }
         // The giver's tail the receiver adopts stays at most `U`: it flushes first, as a split here does.
         if giver == ShardId::HOME { self.publish().await?; } else { self.flush_shard(giver).await?; }
-        prepare_own(&self.home, receiver, self.own.as_ref(), database).await?;
+        prepare_own(&self.home, receiver, self.own.as_ref(), self.database).await?;
         let handoff = split_remote(&self.home, giver, receiver, places, node).await?;
         if let Some(giving) = self.writers.get_mut(&giver) {
             giving.catch_up().await?;
@@ -1443,15 +1443,15 @@ impl WriterCore {
     }
 
     /// Splits `places` off `giver` to the new shard `receiver`, which gets a database of its own. A receiver whose writer
-    /// runs on `node`, another node, is seated there by the `Place` ([`Sharded::split_to_node`], `database` its database);
+    /// runs on `node`, another node, is seated there by the `Place` ([`Sharded::split_to_node`]);
     /// any other runs here ([`Sharded::split`]). Asked again after it ran, it answers its handoff.
     pub async fn split_shard(
-        &mut self, giver: ShardId, receiver: ShardId, places: Vec<PlaceRange>, database: uuid::Uuid, node: Option<String>,
+        &mut self, giver: ShardId, receiver: ShardId, places: Vec<PlaceRange>, node: Option<String>,
     ) -> Result<Handoff> {
         let elsewhere = node.filter(|node| self.options.node.as_deref() != Some(node.as_str()));
         let sharded = self.sharded_or_refuse()?;
         match elsewhere {
-            Some(node) => sharded.split_to_node(giver, receiver, places, database, &node).await,
+            Some(node) => sharded.split_to_node(giver, receiver, places, &node).await,
             None => sharded.split(giver, receiver, places).await,
         }
     }

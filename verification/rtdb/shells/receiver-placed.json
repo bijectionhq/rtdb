@@ -36,6 +36,25 @@
       "require": {
         "a Prepare that orphans an earlier prepared database retires it, so its disposal is driven and never forgotten (SHARD-v2 §2)": "if\\s+let\\s+Some\\(orphan\\)\\s*=\\s*orphan\\s*\\{\\s*self\\.retired\\.entry\\(shard\\.0\\)\\.or_default\\(\\)\\.insert\\(orphan\\);\\s*\\}\\s*Ok\\(\\(\\)\\)"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/remote_topology.rs"
+      ],
+      "require": {
+        "a receiver incarnation's database id derives from home's database, the shard and the version of its Prepare, which is unique per Prepare (SHARD-v2 §2)": "h\\.update\\(home\\.as_bytes\\(\\)\\);\\s*h\\.update\\(receiver\\.0\\.to_be_bytes\\(\\)\\);\\s*h\\.update\\(prepared_at\\.0\\.to_be_bytes\\(\\)\\);",
+        "a split's Prepare is taken by begin_prepare, so the id is derived from the Prepare's own version and never handed in (SHARD-v2 §2)": "let\\s+\\(pending,\\s*database\\)\\s*=\\s*home\\.begin_prepare\\(shard,\\s*home_database\\)\\?;\\s*refuse_disposed\\(home,\\s*databases,\\s*database\\)\\.await\\?;\\s*pending\\.commit\\(\\)\\.await\\?;",
+        "a repeat reuses the prepared database only while it still opens for reading; a disposed one takes a new Prepare (SHARD-v2 §2)": "Some\\(database\\)\\s+if\\s+databases\\.reader\\(database\\)\\.await\\.is_ok\\(\\)\\s*=>\\s*database,",
+        "a database id whose head shows a tombstone, or that home retired, is refused with a declared code (SHARD-v2 §2)": "if\\s+tombstoned\\s*\\|\\|\\s*retired\\s*\\{\\s*return\\s+Err\\(Anomaly::from_code\\(super::errors::DATABASE_DISPOSED,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/home.rs"
+      ],
+      "require": {
+        "home names a new receiver database by the version its Prepare takes (SHARD-v2 §2)": "let\\s+database\\s*=\\s*super::remote_topology::database_of\\(home_database,\\s*shard,\\s*pending\\.version\\);\\s*pending\\.record\\s*=\\s*Some\\(Record::Shard\\(ShardRecord::Prepare\\s*\\{\\s*shard,\\s*database\\s*\\}\\)\\);"
+      }
     }
   ]
 }

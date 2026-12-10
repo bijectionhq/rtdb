@@ -236,9 +236,8 @@ mod tests {
     async fn endpoint() -> (HomeEndpoint, uuid::Uuid) {
         let (home, _log) = in_memory_home(WriterEpoch(1), DbHead::genesis([1; 16]));
         let databases = Arc::new(MemoryShardDatabases::new());
-        let database = uuid::Uuid::from_u128(7);
         home.place_seated(vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }], ShardId(1), 1, "a".to_owned()).await.unwrap();
-        prepare_own(&home, ShardId(1), &*(Arc::clone(&databases) as Arc<dyn ShardDatabases>), database).await.unwrap();
+        let database = prepare_own(&home, ShardId(1), &*(Arc::clone(&databases) as Arc<dyn ShardDatabases>), uuid::Uuid::from_u128(7)).await.unwrap();
         (HomeEndpoint::new(home, databases as Arc<dyn ShardDatabases>), database)
     }
 

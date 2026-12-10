@@ -5,7 +5,7 @@ use std::sync::Mutex;
 
 use uuid::Uuid;
 
-use super::remote_topology::{Loopback, database_of};
+use super::remote_topology::{HOME_DATABASE, Loopback};
 use super::*;
 use crate::multi::shard::{Assigned, RunningShard, SeatedHost, ShardNode, assigned, plan, prepare_own};
 
@@ -67,7 +67,7 @@ async fn seated_on(loopback: &Loopback, node: &str) -> ShardId {
     let shard = ShardId(1);
     let home = &loopback.database.home;
     home.place_seated(vec![quarter(0x40)], shard, 1, node.to_owned()).await.unwrap();
-    prepare_own(home, shard, &*loopback.shards(), database_of(1)).await.unwrap();
+    prepare_own(home, shard, &*loopback.shards(), HOME_DATABASE).await.unwrap();
     shard
 }
 
@@ -82,18 +82,18 @@ async fn placement_assigns_a_node_exactly_the_shards_seated_on_it_and_n_equals_o
     {
         let home = &looped.database.home;
         home.place(vec![quarter(0x40)], shard, 1).await.unwrap();
-        prepare_own(home, shard, &*looped.shards(), database_of(1)).await.unwrap();
+        prepare_own(home, shard, &*looped.shards(), HOME_DATABASE).await.unwrap();
         assert!(assigned(&home.placement(), "node-a").is_empty(), "an unseated shard starts on no seated node: home seats it first");
         home.seat_unseated(shard, "node-a").await.unwrap();
         let placement = home.placement();
-        assert_eq!(assigned(&placement, "node-a"), std::collections::BTreeMap::from([(shard, Assigned { epoch: 1, database: database_of(1) })]));
+        assert_eq!(assigned(&placement, "node-a"), std::collections::BTreeMap::from([(shard, Assigned { epoch: 1, database: looped.database_of(1) })]));
         assert!(assigned(&placement, "node-b").is_empty(), "a node that is not the seat is assigned nothing");
     }
 }
 
 #[test]
 fn a_plan_starts_what_is_assigned_and_not_running_and_stops_the_rest_and_restarts_a_changed_epoch() {
-    let seat = |epoch| Assigned { epoch, database: database_of(1) };
+    let seat = |epoch| Assigned { epoch, database: uuid::Uuid::from_u128(0x9_0001) };
     let assigned_now = std::collections::BTreeMap::from([(ShardId(1), seat(2)), (ShardId(2), seat(1))]);
     let running = std::collections::BTreeMap::from([(ShardId(1), 1), (ShardId(3), 1)]);
     let plan = plan(&assigned_now, &running);

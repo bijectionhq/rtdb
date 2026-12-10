@@ -729,7 +729,6 @@ impl ControlPlane {
                     places: ranges,
                     node,
                     shards: shards.unwrap_or_else(|| receiver.saturating_add(1)),
-                    database: crate::lifecycle::shard_topology::database_of(db, receiver),
                 };
                 let (now, key) = self.fresh_receipt_key();
                 match self.desk.admit(&caller, &key, now, LifecycleRequest::SplitShard { name: db_name, pool, db, split }).await? {

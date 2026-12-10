@@ -48,31 +48,73 @@ impl StreamTail for ReadTail {
     }
 }
 
+/// The database the incarnation of `receiver` that home prepared at `prepared_at` lives in (SHARD-v2 §2): named by home's
+/// database, the receiver's number and the version of its `Prepare`, which is durable in home's stream and unique per
+/// `Prepare`. A receiver disposed of and prepared again takes a new `Prepare`, so it takes a new database: no id is used by
+/// two incarnations, and a disposal receipt or a settled segment names exactly one of them.
+pub fn database_of(home: Uuid, receiver: ShardId, prepared_at: Version) -> Uuid {
+    use sha2::{Digest, Sha256};
+    let mut h = Sha256::new();
+    h.update(b"rtdb/shard-database/v2\0");
+    h.update(home.as_bytes());
+    h.update(receiver.0.to_be_bytes());
+    h.update(prepared_at.0.to_be_bytes());
+    let digest = h.finalize();
+    let mut bytes = [0u8; 16];
+    bytes.copy_from_slice(&digest[..16]);
+    Uuid::from_bytes(bytes)
+}
+
+/// Refuses a database id a database disposed of already holds (SHARD-v2 §2): home's placement lists it among the retired,
+/// or its head shows the tombstone. A database id is created once, and never again after its disposal.
+pub(super) async fn refuse_disposed(home: &Home, databases: &dyn ShardDatabases, database: Uuid) -> Result<()> {
+    let tombstoned = match databases.storage(database).await {
+        Ok(super::own_log::OwnStorage::Gone) => true,
+        Err(error) => error.code == rtdb_log::errors::DATABASE_ENDED,
+        Ok(_) => false,
+    };
+    let retired = home.placement().retired().any(|(_, retired)| retired == database);
+    debug_assert!(!retired, "a database id belongs to one incarnation");
+    if tombstoned || retired {
+        return Err(Anomaly::from_code(super::errors::DATABASE_DISPOSED, "A shard database id that was disposed of is never created again"));
+    }
+    Ok(())
+}
+
 /// Home's side of the birth of `shard`'s database, for a shard whose writer is on another machine (SHARD-v1 §9 split
 /// step 1): `Prepare`, the database created born empty, a version lease (V7), and `Stream`. The shard's node seats its
 /// writer on the database itself ([`ShardDatabases::take_over`], then [`super::OwnLogPort::over`]). Each step is skipped
 /// once done, so a repeat after a lost reply, or after home crashed between the steps, finishes what is left.
-pub async fn prepare_own(home: &Arc<Home>, shard: ShardId, databases: &dyn ShardDatabases, database: Uuid) -> Result<()> {
+///
+/// Every incarnation of the receiver gets a database of its own (SHARD-v2 §2): the id is [`database_of`] home's database
+/// (`home_database`), the shard and the version the `Prepare` takes. A repeat finds the `Prepare` (or the `Stream`) in
+/// the placement and answers its database, as long as that database still exists; one disposed of, or never created, is
+/// left to its disposal and a new `Prepare` names a new database. Answers the receiver's database.
+pub async fn prepare_own(home: &Arc<Home>, shard: ShardId, databases: &dyn ShardDatabases, home_database: Uuid) -> Result<Uuid> {
     if shard == ShardId::HOME {
         return Err(invalid("Home's stream is its own database's log"));
     }
     let placement = home.placement();
     if let Some(own) = placement.stream_of(shard) {
-        if own.database() == database {
-            return Ok(());
+        return Ok(own.database());
+    }
+    let prepared = placement.prepared().find(|(prepared, _)| *prepared == shard).map(|(_, own)| own.database());
+    let database = match prepared {
+        Some(database) if databases.reader(database).await.is_ok() => database,
+        _ => {
+            let (pending, database) = home.begin_prepare(shard, home_database)?;
+            refuse_disposed(home, databases, database).await?;
+            pending.commit().await?;
+            database
         }
-        return Err(invalid("The shard's stream already lives in another database"));
-    }
-    if !placement.prepared().any(|(prepared, own)| prepared == shard && own.database() == database) {
-        home.begin_global(Record::Shard(ShardRecord::Prepare { shard, database }))?.commit().await?;
-    }
+    };
     // A database that opens for reading exists: the create is not repeated.
     if databases.reader(database).await.is_err() {
         databases.create(database).await?;
     }
     home.ensure_lease().await?;
     home.begin_global(Record::Shard(ShardRecord::Stream { shard, database }))?.commit().await?;
-    Ok(())
+    Ok(database)
 }
 
 /// A `Place` as durable records name it.

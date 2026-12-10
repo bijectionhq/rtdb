@@ -717,7 +717,12 @@ impl MemoryShardDatabases {
 
     /// A reader of `database`'s log, as a follower opens one: it reads the stream back, and appends nothing.
     pub fn reader(&self, database: Uuid) -> Result<Arc<dyn HomeLog>> {
-        Ok(Arc::new(MemorySeat { database: self.database(database)?, seat: 0 }))
+        let database = self.database(database)?;
+        // A disposed database has ended: it has no log to read, as a Logkeeper database that ended has none.
+        if *database.disposed.lock().unwrap_or_else(|error| error.into_inner()) {
+            return Err(Anomaly::from_code(rtdb_log::errors::DATABASE_ENDED, "The shard's database has ended"));
+        }
+        Ok(Arc::new(MemorySeat { database, seat: 0 }))
     }
 
     /// Records that every copy of `database`'s own log strictly below `position` is collected, as a collection pass over a

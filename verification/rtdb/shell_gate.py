@@ -3257,14 +3257,14 @@ class ShellTests(unittest.TestCase):
         shell = "remote-port"
         for law, original, replacement in (
             ("Prepare is appended only while the shard is not already prepared",
-             "if !placement.prepared().any(|(prepared, own)| prepared == shard && own.database() == database) {",
-             "if true {"),
+             "Some(database) if databases.reader(database).await.is_ok() => database,",
+             "Some(database) => database,"),
             ("a database that opens for reading is not created again",
              "if databases.reader(database).await.is_err() {\n        databases.create(database).await?;",
              "{\n        databases.create(database).await?;"),
             ("a stream already named in the database is a prepare done",
-             "if own.database() == database {\n            return Ok(());\n        }",
-             "if false {\n            return Ok(());\n        }"),
+             "if let Some(own) = placement.stream_of(shard) {\n        return Ok(own.database());\n    }",
+             "if let Some(own) = placement.stream_of(shard).filter(|_| false) {\n        return Ok(own.database());\n    }"),
             ("a split asked again answers the Place already appended",
              "if placed.places == named && same_giver {", "if false {"),
             ("a repeat is found in home's own stream, not only in the placement trail",
@@ -3804,6 +3804,35 @@ class ShellTests(unittest.TestCase):
             "if self.home.placement().epoch(receiver).is_none() && self.home.placement().stream_of(receiver).is_some() {",
             ("if false {",))
 
+    def test_a_receiver_incarnation_has_a_database_id_of_its_own_derived_from_its_prepare(self):
+        shell = "receiver-placed"
+        remote = "rust/crates/writer/src/multi/shard/remote_topology.rs"
+        derived = "a receiver incarnation's database id derives from home's database, the shard and the version of its Prepare, which is unique per Prepare (SHARD-v2 §2)"
+        self.check_rejected_replacements(
+            shell, derived, "    h.update(prepared_at.0.to_be_bytes());\n", ("",))
+        self.check_rejected_replacements(
+            shell, derived, "    h.update(receiver.0.to_be_bytes());\n    h.update(prepared_at.0.to_be_bytes());",
+            ("    h.update(prepared_at.0.to_be_bytes());\n    h.update(receiver.0.to_be_bytes());",))
+        taken = "a split's Prepare is taken by begin_prepare, so the id is derived from the Prepare's own version and never handed in (SHARD-v2 §2)"
+        self.check_rejected_replacements(
+            shell, taken, "let (pending, database) = home.begin_prepare(shard, home_database)?;",
+            ("let (pending, database) = (home.begin_global(Record::Shard(ShardRecord::Prepare { shard, database: home_database }))?, home_database);",))
+        self.check_rejected_replacements(
+            shell, taken, "            refuse_disposed(home, databases, database).await?;\n",
+            ("",))
+        self.check_rejected_replacements(
+            shell, "a repeat reuses the prepared database only while it still opens for reading; a disposed one takes a new Prepare (SHARD-v2 §2)",
+            "Some(database) if databases.reader(database).await.is_ok() => database,",
+            ("Some(database) => database,",))
+        self.check_rejected_replacements(
+            shell, "a database id whose head shows a tombstone, or that home retired, is refused with a declared code (SHARD-v2 §2)",
+            "if tombstoned || retired {", ("if false {", "if tombstoned {"))
+        self.check_rejected_replacements(
+            shell, "home names a new receiver database by the version its Prepare takes (SHARD-v2 §2)",
+            "let database = super::remote_topology::database_of(home_database, shard, pending.version);",
+            ("let database = super::remote_topology::database_of(home_database, shard, Version(0));",
+             "let database = super::remote_topology::database_of(home_database, shard, Version(shard.0.into()));"))
+
     def test_a_shard_root_records_the_restorable_floor_of_its_own_database(self):
         shell = "restorable-floor"
         home = "writer_history_floor: history_floor,"
@@ -3916,7 +3945,7 @@ class ShellTests(unittest.TestCase):
              "split_seated(&self.home, giving, receiver, places.clone(), self.node.clone())",
              "split_seated(&self.home, giving, receiver, places.clone(), None)"),
             ("a split to another node is home's side of the receiver's birth, then the seating Place",
-             "prepare_own(&self.home, receiver, self.own.as_ref(), database).await?;\n",
+             "prepare_own(&self.home, receiver, self.own.as_ref(), self.database).await?;\n",
              ""),
             ("a node starts exactly the shards placement seats on it: a wake skips the ones seated elsewhere",
              "if sharded.runs_elsewhere(&placement, shard) {\n                continue;\n            }\n", ""),

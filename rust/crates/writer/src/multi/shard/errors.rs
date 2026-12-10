@@ -6,6 +6,8 @@
 
 use rtdb_value::error::{BusyKind, Code, ConflictKind, FaultKind, IncorrectKind, Kind, UnavailableKind, UnsupportedKind};
 
+/// A split derived the id of a shard database that was disposed of already: one id never names two incarnations.
+pub const DATABASE_DISPOSED: Code = Code::new("rtdb.shard/database-disposed", Kind::Conflict(ConflictKind::Conflict));
 /// A head that kept moving through every attempt to dispose of a shard database. It is not the log's `HEAD_MOVED`, whose
 /// leaf carries the head a caller re-reads and retries from: disposal already re-read it each attempt and gave up.
 pub const DISPOSE_HEAD_MOVED: Code = Code::new("rtdb.shard/dispose-head-moved", Kind::Conflict(ConflictKind::Conflict));

@@ -247,14 +247,13 @@ async fn raised_across_a_merge(cell: &Cell) -> (WriterCore, uuid::Uuid, u64) {
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.start_shards_with(std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
-    let giver = uuid::Uuid::new_v4();
-    writer.split_shard(ShardId::HOME, ShardId(1), two_places(), giver, None).await.unwrap();
+    writer.split_shard(ShardId::HOME, ShardId(1), two_places(), None).await.unwrap();
+    let giver = writer.sharded().unwrap().own_port(ShardId(1)).expect("the receiver has a database of its own").database();
     cell.at(1_000_000);
     writer.shard_transact(&write(1, Place::At([0x50, 0, 0, 0]))).await.unwrap();
     // The merge retires the giver's database; a second split gives the shard another one.
     writer.merge_shard(ShardId(1)).await.unwrap();
-    let successor = uuid::Uuid::new_v4();
-    writer.split_shard(ShardId::HOME, ShardId(1), two_places(), successor, None).await.unwrap();
+    writer.split_shard(ShardId::HOME, ShardId(1), two_places(), None).await.unwrap();
     for key in 2..=4u8 {
         cell.at(i64::from(key) * 1_000_000);
         writer.shard_transact(&write(key, if key % 2 == 0 { Place::At([0x50, 0, 0, 0]) } else { Place::Home })).await.unwrap();
@@ -338,8 +337,8 @@ async fn a_shard_that_trimmed_several_times_leaves_settled_extents_that_tile_its
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.start_shards_with(std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
-    let database = uuid::Uuid::new_v4();
-    writer.split_shard(ShardId::HOME, ShardId(1), two_places(), database, None).await.unwrap();
+    writer.split_shard(ShardId::HOME, ShardId(1), two_places(), None).await.unwrap();
+    let database = writer.sharded().unwrap().own_port(ShardId(1)).expect("the receiver has a database of its own").database();
     // Each failover fences the shard's segment and seats a new one; the flush after it roots the shard and trims the
     // fenced segments the root covers.
     for round in 1..=3u8 {

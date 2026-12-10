@@ -731,6 +731,15 @@ impl Home {
         self.begin_record(record, rtdb_history::Entry::default(), true, true)
     }
 
+    /// Takes the next version for the `Prepare` of a new incarnation of `shard`'s database, which names the database by that
+    /// version ([`super::remote_topology::database_of`], SHARD-v2 §2): the id is unique per `Prepare` and is durable with it.
+    pub fn begin_prepare(self: &Arc<Self>, shard: ShardId, home_database: uuid::Uuid) -> Result<(PendingGlobal, uuid::Uuid)> {
+        let mut pending = self.begin_global(Record::Shard(ShardRecord::Prepare { shard, database: uuid::Uuid::nil() }))?;
+        let database = super::remote_topology::database_of(home_database, shard, pending.version);
+        pending.record = Some(Record::Shard(ShardRecord::Prepare { shard, database }));
+        Ok((pending, database))
+    }
+
     /// Takes the next version for a Pass B section entry on home's own stream, and gates every other shard's grants on
     /// it until it commits.
     pub async fn begin_global_sections(self: &Arc<Self>, sections: rtdb_history::Entry) -> Result<PendingGlobal> {

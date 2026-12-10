@@ -1188,7 +1188,7 @@ impl Seats {
         let writer = serving.writer();
         writer.start_shards_with(shards).await?;
         let handoff = writer
-            .split_shard_to(ShardId(split.giver), ShardId(split.receiver), places, split.database.0, split.node.clone())
+            .split_shard_to(ShardId(split.giver), ShardId(split.receiver), places, split.node.clone())
             .await?;
         Ok((handoff.place.0, handoff.epoch))
     }

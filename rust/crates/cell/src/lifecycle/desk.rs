@@ -1897,7 +1897,7 @@ mod tests {
     fn split_of(receiver: u32) -> ShardSplit {
         ShardSplit {
             giver: 0, receiver, places: vec![super::super::shard_topology::PrefixRange { start: 0x4000_0000, end: Some(0x8000_0000) }],
-            node: Some("node-b".into()), shards: receiver + 1, database: Db(Uuid::from_u128(500 + u128::from(receiver))),
+            node: Some("node-b".into()), shards: receiver + 1,
         }
     }
 

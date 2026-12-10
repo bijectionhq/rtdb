@@ -117,7 +117,6 @@ pub(super) enum WriterControl {
         giver: rtdb_format::log_record::shard::ShardId,
         receiver: rtdb_format::log_record::shard::ShardId,
         places: Vec<rtdb_format::log_record::shard::PlaceRange>,
-        database: Uuid,
         node: Option<String>,
         reply: Reply<super::super::shard::Handoff>,
     },
@@ -487,8 +486,8 @@ impl WriterControl {
                 let result = db.start_shards_with(shards).await;
                 finish(db, status, reply, result);
             }
-            Self::SplitShard { giver, receiver, places, database, node, reply } => {
-                let result = db.split_shard(giver, receiver, places, database, node).await;
+            Self::SplitShard { giver, receiver, places, node, reply } => {
+                let result = db.split_shard(giver, receiver, places, node).await;
                 finish(db, status, reply, result);
             }
             Self::MergeShard { shard, reply } => {
@@ -923,21 +922,20 @@ impl WriterHandle {
         receiver: rtdb_format::log_record::shard::ShardId,
         places: Vec<rtdb_format::log_record::shard::PlaceRange>,
     ) -> Result<super::super::shard::Handoff> {
-        self.split_shard_to(giver, receiver, places, Uuid::new_v4(), None).await
+        self.split_shard_to(giver, receiver, places, None).await
     }
 
     /// Splits `places` off `giver` to the new shard `receiver`: its writer runs on `node` (another node, which the `Place`
-    /// seats it on, `database` its database) or, with `None` or this node's own, in this process. Idempotent: asked again,
-    /// it answers the handoff of the `Place` it made.
+    /// seats it on) or, with `None` or this node's own, in this process. The receiver's database is new with each `Prepare`
+    /// (SHARD-v2 §2). Idempotent: asked again, it answers the handoff of the `Place` it made.
     pub async fn split_shard_to(
         &self,
         giver: rtdb_format::log_record::shard::ShardId,
         receiver: rtdb_format::log_record::shard::ShardId,
         places: Vec<rtdb_format::log_record::shard::PlaceRange>,
-        database: Uuid,
         node: Option<String>,
     ) -> Result<super::super::shard::Handoff> {
-        self.call_control(|reply| WriterControl::SplitShard { giver, receiver, places, database, node, reply }).await
+        self.call_control(|reply| WriterControl::SplitShard { giver, receiver, places, node, reply }).await
     }
 
     /// Merges `shard` back into home, answering the version of the `Place` that gave its places back: idempotent.
