@@ -137,6 +137,48 @@ mod tests {
     use super::*;
 
     #[test]
+    fn embedded_purge_evidence_round_trips_through_the_adapter_codec() {
+        use prost::Message;
+        use rtdb_typed::{
+            memory::MemoryDatabase,
+            model::{TableDef, TableName},
+            purge::ErasureState,
+            submit::{EraseUnits, Evidence, Mutation, PutRow, Submit},
+        };
+        use rtdb_value::{coord::LogId, labels::DecisionVisibility};
+
+        let root = DatabaseId([6; 16]);
+        let mut db = MemoryDatabase::create(root.0, [8; 32]);
+        let table = TableName::new("app", "records").unwrap();
+        let submit = |db: &mut MemoryDatabase, time, ops| {
+            let request = Submit {
+                database_id: LogId::of(root).bytes(), retry_key: vec![time; 16],
+                guards: Vec::new(), alternative: None, within: None, ops,
+            };
+            db.submit(&request, [9; 32], &DecisionVisibility::unrestricted(), Timestamp(i64::from(time))).unwrap()
+        };
+        submit(&mut db, 1, vec![Mutation::Define(TableDef {
+            table: table.clone(), columns: Vec::new(), indexes: Vec::new(), valid_time: false, expires: false,
+        })]);
+        submit(&mut db, 2, vec![Mutation::Put { table, row: PutRow {
+            id: b"one".to_vec(), place: b"home".to_vec(), units: [b"private".to_vec()].into(),
+            valid_from: None, valid_to: None, expires: None, columns: Default::default(),
+        } }]);
+        let Evidence::Applied { erasures, .. } = submit(&mut db, 3, vec![Mutation::Erase(EraseUnits {
+            units: [b"private".to_vec()].into(), permit: [9; 32], hold: None,
+        })]) else { panic!("applied erase") };
+        let erasure = erasures[0];
+        let ErasureState::Purged { erased, observed, target, erase_by, evidence } = db.erase_status(&erasure).unwrap()
+            else { panic!("purged embedded erase") };
+        let expected = PurgeOutcome { erasure, erased, observed, target, erase_by, evidence };
+        assert_eq!(expected.erased, db.cut());
+        assert_eq!(expected.evidence.databases, [root]);
+        assert!(expected.evidence.surfaces.iter().all(|line| line.state == SurfaceState::Deleted));
+        let wire = proto::PurgeReceipt::decode(to_wire(&expected).encode_to_vec().as_slice()).unwrap();
+        assert_eq!(from_wire(&wire).unwrap(), expected);
+    }
+
+    #[test]
     fn a_purge_receipt_carries_every_surface_its_bounds_and_the_family_root_first() {
         let (root, child) = (DatabaseId([1; 16]), DatabaseId([2; 16]));
         let line = |surface: StoreSurface, state: SurfaceState, deleted: u64, punctured: u64| {

@@ -110,6 +110,10 @@ entity EraseStatusAnswer {
     -- The erase's admission time and legal deadline, in either answer, are those its erase ledger entry recorded before the erase was acknowledged, never recomputed at the read.
     -- An erasure id naming a batch whose ledger holds no entry names no erase, and is answered no decision.
     -- A purged answer carries a receipt built only from what the erase job recorded.
+    -- The embedded plane closes the same unit digests for every family member before it acknowledges the erase.
+    -- Its purge rewrites retained snapshots, change images and derived sections while preserving the uncovered history and erased-version tombstones.
+    -- Its receipt settles after each reached member has purged or released its copies and uses the same typed facts and wire codec as the hosted receipt.
+    -- Embedded memory has no durable keyrings, so the receipt reports deletion of its copies and carries no pool signature.
     -- The receipt names one line per store surface: pages, log, objects, backups, derived files, index sections and the index head (index PurgeIndexSurfaces).
     -- The index sections line counts the sections the page patch rewrote without an erased version's entries; the index head line settles at the read that found the erase logged, the head masking the versions from the erase cut.
     -- Each line states whether its copies are pending, deleted or punctured, with its counts and a 32-byte digest of the evidence it counts.

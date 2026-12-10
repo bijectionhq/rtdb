@@ -35,6 +35,10 @@ impl Retention {
         self.holds.retain(|_, pin| pin.holds(self.witnessed_lo));
     }
 
+    pub(super) fn pins_before(&self, at: Timestamp) -> u64 {
+        self.holds.values().filter(|pin| pin.time < at).count() as u64
+    }
+
     fn oldest(&mut self) -> Option<u64> {
         let forks = self.forks.get_mut().expect("memory fork pins");
         forks.retain(|(_, child)| child.strong_count() > 0);

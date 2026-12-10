@@ -22,7 +22,7 @@ use crate::{
     derive::{Asserted, Image, derive_event, index_targets, maintained_keys},
     erase::ErasedUnits,
     filter::Predicate,
-    index::{projection::VersionId, section::{IndexDelta, Section}, witness::{Effect, Use}},
+    index::{kept_total::KeptTotalIdentity, projection::VersionId, section::{IndexDelta, Section}, witness::{Effect, Use}},
     interest::Selection,
     judge::{BatchOutcome, PreparedBatch, Resolution, SubmitJudge},
     model::{Defined, Row, TableName, ValidTime, Value, held_table},
@@ -35,6 +35,7 @@ use crate::{
     witness::{WitnessEvidence, WitnessSelection},
 };
 
+mod purge;
 mod retention;
 mod source;
 
@@ -65,9 +66,8 @@ pub struct MemoryDatabase {
     history: BTreeMap<u64, Entry>,
     receipts: BTreeMap<(Digest, Vec<u8>), RetainedReceipt>,
     restores: Vec<(u64, u64)>,
-    erasures: Arc<Mutex<BTreeSet<UnitDigest>>>,
-    erase_receipts: BTreeMap<[u8; 16], Version>,
-    dropped: bool,
+    erasures: Arc<Mutex<purge::Family>>,
+    member: Option<Arc<()>>,
 }
 
 #[derive(Clone, Default)]
@@ -100,6 +100,16 @@ struct StoredChange {
     visibility: Option<Visibility>,
 }
 
+#[derive(Default)]
+struct Effects {
+    delta: IndexDelta,
+    changes: BTreeMap<TableName, TableChanges>,
+    feed: Vec<StoredChange>,
+    closed: BTreeSet<UnitDigest>,
+    held: u64,
+    kept_totals: BTreeSet<KeptTotalIdentity>,
+}
+
 #[derive(Clone)]
 struct Event {
     version: VersionId,
@@ -118,17 +128,19 @@ impl MemoryDatabase {
             def: Defined::fresh(held), visibility: Some(Visibility { column: "_place".into() }),
             generation: 0, rows: BTreeMap::new(),
         });
-        Self::born(id, token_key, 0, true, Arc::new(state), Arc::default())
+        let mut family = purge::Family::default();
+        let member = family.join(DatabaseId(id)).expect("an empty family has no member");
+        Self::born(id, token_key, 0, true, Arc::new(state), Arc::new(Mutex::new(family)), member)
     }
 
     fn born(
         id: [u8; 16], key: [u8; 32], birth: u64, root: bool, state: Arc<State>,
-        erasures: Arc<Mutex<BTreeSet<UnitDigest>>>,
+        erasures: Arc<Mutex<purge::Family>>, member: Arc<()>,
     ) -> Self {
         let history = BTreeMap::from([(birth, Entry { state: Arc::clone(&state), delta: IndexDelta::new(), changes: BTreeMap::new(), feed: Vec::new() })]);
         Self {
             id, key, head: birth, retention: retention::Retention::at(birth), root, state, history, erasures,
-            receipts: BTreeMap::new(), restores: Vec::new(), erase_receipts: BTreeMap::new(), dropped: false,
+            receipts: BTreeMap::new(), restores: Vec::new(), member: Some(member),
         }
     }
 
@@ -143,7 +155,7 @@ impl MemoryDatabase {
     }
 
     fn require_live(&self) -> Result<()> {
-        if self.dropped {
+        if self.member.is_none() {
             let kind = Kind::NotFound(rtdb_value::error::NotFoundKind::NotFound);
             return Err(Anomaly::from_code(kind.code(), "The memory database is dropped"));
         }
@@ -169,12 +181,11 @@ impl MemoryDatabase {
 
     pub fn fork(&self, id: [u8; 16], at: u64, token_key: [u8; 32]) -> Result<Self> {
         self.retained(at)?;
-        if id == self.id {
-            let kind = Kind::Incorrect(IncorrectKind::Invalid);
-            return Err(Anomaly::from_code(kind.code(), "A fork requires a distinct database identity"));
-        }
+        let mut family = self.erasures.lock().expect("memory erase ledger");
+        let member = family.join(DatabaseId(id))?;
         let state = Arc::clone(&self.history[&at].state);
-        let mut child = Self::born(id, token_key, at, false, state, Arc::clone(&self.erasures));
+        let mut child = Self::born(id, token_key, at, false, state, Arc::clone(&self.erasures), member);
+        if !family.units.is_empty() { child.purge_payloads(&family.units); }
         self.retention.fork(at, &mut child.retention);
         Ok(child)
     }
@@ -193,22 +204,19 @@ impl MemoryDatabase {
     }
 
     pub fn drop_database(&mut self) {
-        self.dropped = true;
-        self.retention = retention::Retention::default();
         self.state = Arc::default();
         self.history.clear();
         self.receipts.clear();
+        self.retention = retention::Retention::default();
+        self.member = None;
     }
-
-    /// The version at which this erase became logically effective in the family.
-    pub fn erase_status(&self, id: &[u8; 16]) -> Option<Version> { self.erase_receipts.get(id).copied() }
 
     async fn read_at(
         &self, queries: &[Query], at: u64, scope: &ReaderScope, budget: usize, now: Timestamp,
     ) -> Result<MemoryRead> {
         let state = self.retained(at)?;
         let cut = self.timed_cut(at, state);
-        let erased = self.erasures.lock().expect("memory erase ledger").clone();
+        let erased = self.erasures.lock().expect("memory erase ledger").units.clone();
         let mask: BTreeSet<_> = state.events().filter(|event| event.erased(&erased)).map(|event| event.version).collect();
         let definitions = state.tables.iter().map(|(name, table)| (name.clone(), table.def.clone())).collect();
         let mut source = source::MemorySections { database: self.id, cut, scope, state, mask };
@@ -228,9 +236,9 @@ impl MemoryDatabase {
     }
 
     pub fn submit(&mut self, request: &Submit, principal: Digest, visibility: &DecisionVisibility, time: Timestamp) -> Result<Evidence, Refusal> {
-        if self.dropped { return Err(Refusal::UnknownTable); }
-        let mut erased = self.erasures.lock().expect("memory erase ledger");
-        let view = PredecessorView::new(self, request, &erased, visibility.read_scope());
+        if self.member.is_none() { return Err(Refusal::UnknownTable); }
+        let mut family = self.erasures.lock().expect("memory erase ledger");
+        let view = PredecessorView::new(self, request, &family.units, visibility.read_scope());
         let prepared = match SubmitJudge::judge_at(&view, visibility, principal, request, time, fingerprint, |previous| {
             if let Some(previous) = previous && time.0 <= previous {
                 return Err(Refusal::NotAfterPredecessor { predecessor: Timestamp(previous) });
@@ -246,32 +254,30 @@ impl MemoryDatabase {
         let position = prepared.position().0;
         let mut state = self.state.as_ref().clone();
         state.time = Some(prepared.time());
-        let mut delta = IndexDelta::new();
-        let mut changes = BTreeMap::new();
-        let mut feed = Vec::new();
-        let mut closed = BTreeSet::new();
-        let evidence = state.apply(self.id, &prepared, &erased, &mut delta, &mut changes, &mut feed, &mut closed);
+        let mut effects = Effects::default();
+        let evidence = state.apply(self.id, &prepared, &family.units, &mut effects);
         let head = self.head_at(position, state.time);
         if let Some(recorded) = evidence.recorded(head) {
             self.receipts.insert((principal, request.retry_key.clone()), RetainedReceipt::Comparable { fingerprint: *prepared.fingerprint(), recorded });
         }
-        if let Evidence::Applied { branch, .. } = &evidence {
+        let erasing = if let Evidence::Applied { branch, erasures, .. } = &evidence && !erasures.is_empty() {
             let operations = match branch {
                 crate::submit::Branch::Primary => request.ops.as_slice(),
                 crate::submit::Branch::Alternative => request.alternative.as_ref().expect("selected alternative").on_false.as_slice(),
             };
             for operation in operations {
                 if let crate::submit::Mutation::Erase(erase) = operation {
-                    closed.extend(erase.units.iter().map(|unit| UnitDigest::of(unit)));
+                    effects.closed.extend(erase.units.iter().map(|unit| UnitDigest::of(unit)));
                 }
             }
-        }
-        erased.extend(closed);
-        drop(erased);
-        if let Evidence::Applied { erasures, .. } = &evidence {
-            for id in erasures { self.erase_receipts.insert(*id, Version(position)); }
-        }
-        self.publish(position, state, delta, changes, feed);
+            family.record(self.timed_cut(position, &state), erasures, effects.closed, effects.held, effects.kept_totals);
+            true
+        } else {
+            false
+        };
+        drop(family);
+        self.publish(position, state, effects.delta, effects.changes, effects.feed);
+        if erasing { self.settle_erases(time); }
         Ok(evidence)
     }
 
@@ -320,13 +326,13 @@ impl MemoryDatabase {
             }
             FeedWindow::Through(through) => through,
         };
-        let erased = self.erasures.lock().expect("memory erase ledger");
+        let family = self.erasures.lock().expect("memory erase ledger");
         let limit = group_limit(limit_groups);
         let mut groups: Vec<ChangeGroup> = Vec::new();
         for (&at, entry) in self.history.range((std::ops::Bound::Excluded(after), std::ops::Bound::Included(through))) {
             if entry.feed.is_empty() { continue; }
             let time = entry.state.time.expect("a logged change has a system time");
-            let events: Vec<_> = entry.feed.iter().filter_map(|stored| stored.select(selection, scope, &erased, time)).collect();
+            let events: Vec<_> = entry.feed.iter().filter_map(|stored| stored.select(selection, scope, &family.units, time)).collect();
             if events.is_empty() { continue; }
             if groups.len() == limit {
                 through = groups.last().expect("nonempty limited group page").at.0;
@@ -472,9 +478,9 @@ impl State {
     }
 
     fn apply(
-        &mut self, database: [u8; 16], batch: &PreparedBatch, erased: &BTreeSet<UnitDigest>, delta: &mut IndexDelta,
-        changes: &mut BTreeMap<TableName, TableChanges>, feed: &mut Vec<StoredChange>, closed: &mut BTreeSet<UnitDigest>,
+        &mut self, database: [u8; 16], batch: &PreparedBatch, erased: &BTreeSet<UnitDigest>, effects: &mut Effects,
     ) -> Evidence {
+        let Effects { delta, changes, feed, closed, held, kept_totals } = effects;
         let at = batch.position().0;
         let time = batch.time().0;
         let (writes, evidence) = match batch.outcome() {
@@ -527,7 +533,10 @@ impl State {
                     self.sections.retain(|key, _| key.table != table.table_ref());
                     changes.entry(table.clone()).or_default().wholesale = Some(Version(at));
                 }
-                Write::Put { table, row } => self.apply_row(database, table, row.key(), Some(row.clone()), row.valid, at, time, ordinal, erased, delta, changes, feed),
+                Write::Put { table, row } => {
+                    if table.schema == "sys" && table.name == "held" { *held += 1; }
+                    self.apply_row(database, table, row.key(), Some(row.clone()), row.valid, at, time, ordinal, erased, delta, changes, feed);
+                }
                 Write::Delete { table, key, valid } => {
                     let valid = match valid { DeleteValidTime::All => ValidTime::ALWAYS, DeleteValidTime::FromCommit => ValidTime { from: time, to: None } };
                     self.apply_row(database, table, key.clone(), None, valid, at, time, ordinal, erased, delta, changes, feed);
@@ -545,8 +554,12 @@ impl State {
                             } });
                         }
                         if *ends_visible && let Some((place, _)) = rtdb_value::place::split_key(key) {
-                            for (_, projection, section) in crate::derive::section_keys(&table_state.def.def, table_state.generation) {
+                            for (index, projection, section) in crate::derive::section_keys(&table_state.def.def, table_state.generation) {
                                 if matches!(projection.kind, crate::index::projection::Kind::Ordered(crate::index::projection::Ordered::KeptTotal { .. })) {
+                                    kept_totals.insert(KeptTotalIdentity {
+                                        database, table: section.table.clone(), index: index.into(),
+                                        generation: section.generation, projection: section.identity,
+                                    });
                                     *self.kept_counts.entry((section, place.to_vec(), Timestamp(time))).or_default() += 1;
                                 }
                             }
@@ -834,6 +847,44 @@ mod tests {
     }
 
     #[test]
+    fn memory_purge_waits_for_each_fork_and_removes_retained_change_images() {
+        use crate::purge::ErasureState;
+
+        let mut root = MemoryDatabase::create([1; 16], [9; 32]);
+        apply(&mut root, 1, vec![definition()]);
+        let start = root.cut().basis.position();
+        apply(&mut root, 2, vec![put(1, "secret fox", b"subject")]);
+        let original = root.cut().basis.position();
+        let mut fork = root.fork([2; 16], original, [8; 32]).unwrap();
+        apply(&mut root, 3, vec![put(1, "new fox", b"other")]);
+        let Evidence::Applied { erasures, .. } = apply(&mut root, 4, vec![Mutation::Erase(EraseUnits {
+            units: BTreeSet::from([b"subject".to_vec()]), permit: [9; 32], hold: None,
+        })]) else { panic!("applied erase") };
+
+        let id = &erasures[0];
+        let erased_at = root.cut();
+        assert!(hits(&root, Some(original)).is_empty());
+        assert!(hits(&fork, Some(original)).is_empty());
+        assert!(matches!(root.erase_status(id).unwrap(), ErasureState::Pending { family_masked: true, .. }));
+
+        let selection = Selection { table: table(), places: BTreeSet::new(), families: BTreeSet::new(), filter: None, ids_only: false };
+        let Changes::Page { groups, .. } = root.changes(start, None, 0, &selection, &ReaderScope::Unrestricted).unwrap()
+            else { panic!("retained change page") };
+        assert_eq!(groups.iter().map(|group| group.at).collect::<Vec<_>>(), [Version(3), Version(4)]);
+        assert!(groups.iter().flat_map(|group| &group.events).all(|event| event.before.is_empty()));
+        assert!(matches!(groups[1].events[0].action, ChangeAction::Erased));
+
+        fork.purge(Timestamp(3)).unwrap();
+        assert!(matches!(root.erase_status(id).unwrap(), ErasureState::Pending { .. }));
+        fork.purge(Timestamp(5)).unwrap();
+        let ErasureState::Purged { erased, observed, evidence, .. } = root.erase_status(id).unwrap() else { panic!("purged family") };
+        assert_eq!(erased, erased_at);
+        assert_eq!(observed, Timestamp(5));
+        assert_eq!(evidence.databases, [DatabaseId(root.id), DatabaseId(fork.id)]);
+        assert!(fork.history.values().flat_map(|entry| entry.state.events()).all(|event| event.row.is_none()));
+    }
+
+    #[test]
     fn memory_erase_removes_ranked_hits_and_corpus_statistics_at_its_cut() {
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         apply(&mut db, 1, vec![definition()]);
@@ -842,7 +893,9 @@ mod tests {
         let Evidence::Applied { erasures, .. } = apply(&mut db, 3, vec![Mutation::Erase(EraseUnits {
             units: BTreeSet::from([b"removed".to_vec()]), permit: [9; 32], hold: None,
         })]) else { panic!("applied erase") };
-        let at = db.erase_status(&erasures[0]).unwrap().0;
+        let crate::purge::ErasureState::Purged { erased, .. } = db.erase_status(&erasures[0]).unwrap()
+            else { panic!("purged erase") };
+        let at = erased.basis.position();
         let mut comparison = MemoryDatabase::create([2; 16], [9; 32]);
         apply(&mut comparison, 1, vec![definition()]);
         apply(&mut comparison, 2, vec![put(1, "fox", b"kept"), put(3, "owl", b"kept")]);
