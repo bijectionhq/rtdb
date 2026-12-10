@@ -189,6 +189,7 @@ entity TypedRead {
     -- The explicit place limit does not bound the number of admitted membership rows.
     -- The derived dependency covers the membership section generation and group range as well as the selected data.
     -- For each owner part, the data places and the membership group's place are admitted under their respective table routes at the common judging cut.
+    -- The ordered guard judges those owner parts together at its predecessor, with the signed changes grouped by version before the unchanged matcher runs.
     -- A membership change for an admitted place conflicts with a witnessed guard and wakes a witnessed interest, even when no data row changed.
     -- A data change at a family place outside the admitted membership has no effect on that witness.
     -- For epoch-scored text the matcher evaluates the signed candidate ranges and the authenticated epoch changes independently.

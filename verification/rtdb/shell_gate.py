@@ -830,8 +830,8 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             shell, "a part's stale definition, erase or restore invalidates at any version",
-            "if parts.iter().any(|part| part.conflict.is_some()) {",
-            ("if parts.iter().any(|part| part.conflict.is_none()) {", "if false {"),
+            "if conflict.is_some() {\n        return Ok(super::LiveWitness::Invalidated);",
+            ("if conflict.is_none() {", "if false {"),
         )
         self.check_rejected_replacements(
             shell, "a witness minted above the pinned cut is invalid there",
@@ -842,6 +842,18 @@ class ShellTests(unittest.TestCase):
             shell, "the commits of one version across owners are one commit",
             "let slot = merged.entry(position).or_default();",
             ("let slot = &mut (BTreeMap::new(), false);",),
+        )
+
+    def test_ordered_membership_guards_use_the_complete_predecessor(self):
+        shell = "derived-read-footprint"
+        law = "the ordered guard judges every admitted owner with the unchanged matcher"
+        self.check_rejected_replacements(
+            shell, law, "first_recheck(witness, Use::Unchanged, commits)",
+            ("first_recheck(witness, Use::Live, commits)", "first_recheck(witness, Use::Unchanged, BTreeMap::new())"),
+        )
+        self.check_rejected_replacements(
+            shell, law, "let WitnessPart { commits, router, epoch, conflict, .. } = merge_witness_parts(parts, through);",
+            ("let WitnessPart { commits, router, epoch, conflict, .. } = merge_witness_parts(parts, Version(u64::MAX));",),
         )
 
     def test_an_owners_part_reads_only_its_places_and_a_sharded_part_is_judged_by_the_cut(self):
@@ -978,8 +990,8 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             "text-statistics-epoch", "the same guard and live matcher include authenticated epoch advances",
-            ".chain(part.router).chain(part.epoch).min();",
-            (".chain(part.router).min();",),
+            "first_recheck(witness, Use::Unchanged, commits).into_iter().chain(router).chain(epoch).min()",
+            ("first_recheck(witness, Use::Unchanged, commits).into_iter().chain(router).min()",),
         )
 
         self.check_rejected_replacements(

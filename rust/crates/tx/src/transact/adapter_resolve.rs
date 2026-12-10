@@ -261,7 +261,7 @@ impl ViewPredecessor {
             if let adapter::Guard::Witnessed { sealed } = guard {
                 if predecessor.witnesses.contains_key(sealed) { continue; }
                 let result = match request.witnesses.get(sealed) {
-                    Some(Ok(witness)) => witnessed_changes(view, &predecessor.definitions, witness, request.visibility.read_scope(), Use::Unchanged)?,
+                    Some(Ok(witness)) => witnessed_changes(view, &predecessor.definitions, witness, request.visibility.read_scope())?,
                     Some(Err(error)) if !error.is(&rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::InvalidReadWitness)) =>
                         return Err(error.clone()),
                     _ => WitnessCheck::Invalid,
@@ -460,17 +460,15 @@ fn first_recheck(
 
 fn witnessed_changes(
     view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, witness: &WitnessEvidence<WitnessSelection, SummaryWitness>,
-    scope: &rtdb_value::labels::ReaderScope, use_as: Use,
+    scope: &rtdb_value::labels::ReaderScope,
 ) -> Result<WitnessCheck> {
-    Ok(match witness_part_at(view, definitions, witness, scope, use_as, None)? {
+    Ok(match witness_part_at(view, definitions, witness, scope, Use::Unchanged, None)? {
         None => WitnessCheck::Invalid,
-        Some(part) => match part.conflict {
-            Some(conflict) => WitnessCheck::Checked { first: Some(conflict), expiry: None },
-            None => {
-                let first = first_recheck(witness, use_as, part.commits).into_iter().chain(part.router).chain(part.epoch).min();
-                WitnessCheck::Checked { first, expiry: part.expiry }
-            }
-        },
+        Some(part) => {
+            let expiry = if part.conflict.is_some() { None } else { part.expiry };
+            let first = judge_unchanged_witness_parts(witness, vec![part], view.cut.basis.version())?;
+            WitnessCheck::Checked { first, expiry }
+        }
     })
 }
 
@@ -478,7 +476,7 @@ fn answer_changed(
     view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, answer: &RecordedAnswer,
     scope: &rtdb_value::labels::ReaderScope, time: Timestamp,
 ) -> Result<WitnessCheck> {
-    let check = witnessed_changes(view, definitions, answer.witness(), scope, Use::Unchanged)?;
+    let check = witnessed_changes(view, definitions, answer.witness(), scope)?;
     let WitnessCheck::Checked { first, expiry } = check else { return Ok(WitnessCheck::Invalid); };
     let query = answer.query();
     let table = &query.predicate.table;
@@ -821,24 +819,17 @@ pub async fn witness_part_for_tables(
     })
 }
 
-/// The one answer a witness gets from every owner's part, read under one pinned cut at `through`: the parts' commits are
-/// merged by version (the commits of one version across owners are one commit) and judged by the footprint's one
-/// matcher, so a statistic that combines several owners' places is seen whole. The witness is invalidated when any
-/// owner's part changed it at or below `through`, or any part saw a stale definition, erase or restore, or a matching
-/// row expired by `now`. A part above `through` cannot invalidate it: it reads what the cut reads. A witness minted
-/// above `through` is invalid there.
-pub fn judge_witness_parts(
-    witness: &WitnessEvidence<WitnessSelection, SummaryWitness>, parts: Vec<WitnessPart>, through: Version, now: Timestamp,
-) -> Result<super::LiveWitness> {
+fn require_witness_through(witness: &WitnessEvidence<WitnessSelection, SummaryWitness>, through: Version) -> Result<()> {
     if witness.cut().basis.position() > through.0 {
         use rtdb_index::read_token::TokenPayload;
         return Err(rtdb_index::read_token::DerivedReadToken::invalid());
     }
-    if parts.iter().any(|part| part.conflict.is_some()) {
-        return Ok(super::LiveWitness::Invalidated);
-    }
+    Ok(())
+}
+
+fn merge_witness_parts(parts: Vec<WitnessPart>, through: Version) -> WitnessPart {
     let mut merged: BTreeMap<u64, (rtdb_index::section::IndexDelta, bool)> = BTreeMap::new();
-    let (mut router, mut epoch, mut expiry) = (None, None, None);
+    let (mut router, mut epoch, mut expiry, mut conflict) = (None, None, None, None);
     let mut summary_slices = Vec::new();
     for part in parts {
         for (position, (writes, new_member)) in part.commits.into_iter().filter(|(position, _)| *position <= through.0) {
@@ -852,6 +843,30 @@ pub fn judge_witness_parts(
         epoch = epoch.into_iter().chain(part.epoch.filter(|version| *version <= through)).min();
         expiry = expiry.into_iter().chain(part.expiry).min();
         summary_slices.extend(part.summary_slices);
+        conflict = conflict.into_iter().chain(part.conflict).min();
+    }
+    WitnessPart { commits: merged, router, epoch, expiry, summary_slices, conflict }
+}
+
+/// The first conflict of a witnessed guard over the owners at its ordered predecessor.
+/// The caller checks the common cut and collects each part in unchanged mode under the effective read scope.
+pub fn judge_unchanged_witness_parts(
+    witness: &WitnessEvidence<WitnessSelection, SummaryWitness>, parts: Vec<WitnessPart>, through: Version,
+) -> Result<Option<Version>> {
+    require_witness_through(witness, through)?;
+    let WitnessPart { commits, router, epoch, conflict, .. } = merge_witness_parts(parts, through);
+    Ok(conflict.or_else(|| first_recheck(witness, Use::Unchanged, commits).into_iter().chain(router).chain(epoch).min()))
+}
+
+/// Folds the owner's observations at one retained cut into the live witness's next verdict.
+/// All signs of one version are compared together, including changes in different owner parts.
+pub fn judge_witness_parts(
+    witness: &WitnessEvidence<WitnessSelection, SummaryWitness>, parts: Vec<WitnessPart>, through: Version, now: Timestamp,
+) -> Result<super::LiveWitness> {
+    require_witness_through(witness, through)?;
+    let WitnessPart { commits: merged, router, epoch, expiry, summary_slices, conflict } = merge_witness_parts(parts, through);
+    if conflict.is_some() {
+        return Ok(super::LiveWitness::Invalidated);
     }
     if let Some(mut clock) = witness.footprint().summary_clock(witness.cut(), witness.selection().valid.section_window(), summary_slices) {
         let mut matcher = witness.footprint().matcher(Use::Live);
@@ -1835,10 +1850,13 @@ mod tests {
         let part = |commits| WitnessPart {
             commits, router: None, epoch: None, expiry: None, summary_slices: Vec::new(), conflict: None,
         };
-        let empty = part(BTreeMap::new());
-        let membership = part(BTreeMap::from([(6, (IndexDelta::from([(section, vec![grant])]), false))]));
-        assert!(matches!(judge_witness_parts(&witness, vec![empty, membership], Version(6), Timestamp(60)).unwrap(),
+        let owners = || vec![part(BTreeMap::new()), part(BTreeMap::from([
+            (6, (IndexDelta::from([(section.clone(), vec![grant.clone()])]), false)),
+        ]))];
+        assert!(matches!(judge_witness_parts(&witness, owners(), Version(6), Timestamp(60)).unwrap(),
             super::super::LiveWitness::Invalidated));
+        assert_eq!(judge_unchanged_witness_parts(&witness, owners(), Version(5)).unwrap(), None);
+        assert_eq!(judge_unchanged_witness_parts(&witness, owners(), Version(6)).unwrap(), Some(Version(6)));
     }
 
     /// SHARD-v2 ix-guard: the parts of a witness that spans two owners are judged by one matcher at one cut. A commit on
