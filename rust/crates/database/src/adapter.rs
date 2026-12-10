@@ -1,4 +1,8 @@
+use std::collections::BTreeMap;
+
+use rtdb_erasure::progress::EraseEvidence;
 use rtdb_index::generation::RouterRetirement;
+use uuid::Uuid;
 
 use {
     rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, coord::TimedCut as Cut},
@@ -117,48 +121,41 @@ impl DatabaseHandle {
         if !carries_confirmed(&entry, &evidence) {
             return Ok(ErasureState::Pending { erased, target, erase_by, family_masked });
         }
-        let mut databases: Vec<uuid::Uuid> = std::iter::once(site.database)
-            .chain(evidence.covered.keys().copied().filter(|db| *db != site.database))
-            .collect();
-        let mut logged = 0u64;
-        for database in &databases {
-            let unlogged = rtdb_fold_persisted::ledger::erase_ledger::unlogged_punctures(site.store.as_ref(), &site.domain, site.database, *database).await?;
-            if !unlogged.contains(position) {
-                logged += 1;
-            }
-        }
-        // The erase is purged only once every member's resolution is purged in turn, its log puncture logged, and every
-        // such member is a database the receipt names.
         let mut kept_totals = evidence.kept_totals.clone();
         kept_totals.extend(entry.kept_totals);
         let Some(members) = family_purged(&site, &family, &mut routers, &mut kept_totals).await? else {
             return Ok(ErasureState::Pending { erased, target, erase_by, family_masked });
         };
-        logged += members.iter().filter(|(_, logged)| *logged).count() as u64;
-        for (member, _) in members {
-            if !databases.contains(&member) { databases.push(member); }
+        let mut purge = MemberPurge::read(&site, site.database, position, evidence).await?;
+        for member in members {
+            purge.include(member)?;
         }
+        let databases = std::iter::once(site.database)
+            .chain(purge.logs.keys().copied().filter(|db| *db != site.database))
+            .map(rtdb_value::coord::DatabaseId::from_uuid).collect();
+        let logged = purge.logs.values().filter(|logged| **logged).count() as u64;
+        let evidence = purge.progress;
         let evidence = rtdb_typed::purge::PurgeFacts {
-            erased, observed, databases: databases.into_iter().map(rtdb_value::coord::DatabaseId::from_uuid).collect(),
+            erased, observed, databases,
             held: held.unwrap_or(0), backups: head.pins_before(erased.system_time), pages: evidence.patched,
             derived: evidence.sketch_pages, sections: evidence.index_sections, settled: evidence.settled.map(Timestamp),
             audited: &evidence.audited, routers: &routers, kept_totals,
             durable: Some(rtdb_typed::purge::DurablePurge {
                 logged, punctured: evidence.punctured, landed: &evidence.landed, judged: &evidence.judged,
-                keyrings: evidence.keyrings_digest(), landings_judged: evidence.landings_judged(),
+                keyrings: evidence.keyrings_digest(), landings_judged: purge.landings_judged,
             }),
         }.evidence();
         Ok(ErasureState::Purged { erased, observed, target, erase_by, evidence })
     }
 }
 
-/// Each member of `family`, with whether its log carries the puncture of its resolution, once every one resolved the
-/// erase and its own erase job purged that resolution in every region; `None` while one has not.
+/// The physical receipt evidence from each member whose own resolution has purged in every region.
+/// Returns `None` while any member still owes its resolution, coverage or regional settlement.
 async fn family_purged(
     site: &rtdb_writer::EraseSite, family: &[(uuid::Uuid, Option<(u64, rtdb_fold_persisted::ledger::erase_ledger::Entry)>)],
     routers: &mut std::collections::BTreeSet<RouterRetirement>,
     kept_totals: &mut std::collections::BTreeSet<rtdb_index::kept_total::KeptTotalIdentity>,
-) -> Result<Option<Vec<(uuid::Uuid, bool)>>> {
+) -> Result<Option<Vec<MemberPurge>>> {
     let store = site.store.as_ref();
     let mut members = Vec::new();
     for (member, resolved) in family {
@@ -174,16 +171,51 @@ async fn family_purged(
         let Some(retired) = retired_routers(site, *member, *at, entry, &evidence).await? else { return Ok(None) };
         if !carries_confirmed(entry, &evidence) { return Ok(None); }
         routers.extend(retired);
-        kept_totals.extend(evidence.kept_totals);
+        kept_totals.extend(evidence.kept_totals.iter().cloned());
         kept_totals.extend(entry.kept_totals.iter().cloned());
-        let logged = !rtdb_fold_persisted::ledger::erase_ledger::unlogged_punctures(store, &site.domain, *member, *member).await?.contains(*at);
-        members.push((*member, logged));
-        for shard in shards {
-            let logged = !rtdb_fold_persisted::ledger::erase_ledger::unlogged_punctures(store, &site.domain, *member, shard).await?.contains(*at);
-            members.push((shard, logged));
-        }
+        members.push(MemberPurge::read(site, *member, *at, evidence).await?);
     }
     Ok(Some(members))
+}
+
+/// Transient receipt facts from independently settled erase jobs.
+/// A stream can owe log punctures for more than one job and settles only when all of them are accounted for.
+struct MemberPurge {
+    progress: EraseEvidence,
+    logs: BTreeMap<Uuid, bool>,
+    landings_judged: bool,
+}
+
+impl MemberPurge {
+    async fn read(site: &rtdb_writer::EraseSite, issuer: Uuid, position: u64, progress: EraseEvidence) -> Result<Self> {
+        let mut logs = BTreeMap::new();
+        for &database in progress.covered.keys() {
+            let unlogged = rtdb_fold_persisted::ledger::erase_ledger::unlogged_punctures(site.store.as_ref(), &site.domain, issuer, database).await?;
+            logs.insert(database, !unlogged.contains(position));
+        }
+        let landings_judged = progress.landings_judged();
+        Ok(Self { progress, logs, landings_judged })
+    }
+
+    fn include(&mut self, member: Self) -> Result<()> {
+        let add = |left: u64, right: u64| left.checked_add(right).ok_or_else(|| {
+            Anomaly::from_code(rtdb_erasure::errors::ERASE_PROGRESS, "The family purge receipt exceeds its surface count")
+        });
+        self.progress.patched = add(self.progress.patched, member.progress.patched)?;
+        self.progress.punctured = add(self.progress.punctured, member.progress.punctured)?;
+        self.progress.sketch_pages = add(self.progress.sketch_pages, member.progress.sketch_pages)?;
+        self.progress.index_sections = add(self.progress.index_sections, member.progress.index_sections)?;
+        self.progress.settled = self.progress.settled.zip(member.progress.settled).map(|(left, right)| left.max(right));
+        self.progress.audited.extend(member.progress.audited);
+        self.progress.keyrings.extend(member.progress.keyrings);
+        self.progress.landed.extend(member.progress.landed);
+        self.progress.judged.extend(member.progress.judged);
+        self.landings_judged &= member.landings_judged;
+        for (database, logged) in member.logs {
+            self.logs.entry(database).and_modify(|settled| *settled &= logged).or_insert(logged);
+        }
+        Ok(())
+    }
 }
 
 /// Whether every shard database `entry` names confirmed the totals the erase kept (SHARD-v2 ix-guard, R28): each owner shard
@@ -205,4 +237,48 @@ async fn retired_routers(
     // Every shard database that held a copy retires it: the purge waits on each, not on the first to report (SHARD-v2).
     let members: std::collections::BTreeSet<[u8; 16]> = std::iter::once(*issuer.as_bytes()).chain(entry.shards.iter().copied()).collect();
     Ok(evidence.retired_routers(&members, rtdb_value::coord::Version(position), models.into_keys()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeSet;
+    use rtdb_keys::names::{KeyringId, LineageId};
+
+    #[test]
+    fn a_family_purge_receipt_includes_each_jobs_surfaces_and_counts_a_shared_log_once() {
+        let issuer = Uuid::from_u128(10);
+        let shared = Uuid::from_u128(11);
+        let child = Uuid::from_u128(12);
+        let ring = |id| KeyringId { lineage: LineageId([id; 16]), keyring: [id; 16] };
+        let mut purge = MemberPurge {
+            progress: EraseEvidence {
+                patched: 1, punctured: 2, sketch_pages: 3, index_sections: 4, settled: Some(5),
+                audited: ["issuer".to_owned()].into(), keyrings: [ring(1)].into(),
+                landed: ["landing".to_owned()].into(), ..EraseEvidence::default()
+            },
+            logs: BTreeMap::from([(issuer, true), (shared, false)]),
+            landings_judged: false,
+        };
+        purge.include(MemberPurge {
+            progress: EraseEvidence {
+                patched: 10, punctured: 20, sketch_pages: 30, index_sections: 40, settled: Some(50),
+                audited: ["child".to_owned()].into(), keyrings: [ring(1), ring(2)].into(),
+                landed: ["landing".to_owned()].into(), judged: ["landing".to_owned()].into(),
+                ..EraseEvidence::default()
+            },
+            logs: BTreeMap::from([(shared, true), (child, true)]),
+            landings_judged: true,
+        }).unwrap();
+        assert_eq!(purge.logs, BTreeMap::from([(issuer, true), (shared, false), (child, true)]));
+        let progress = &purge.progress;
+        assert_eq!((progress.patched, progress.punctured, progress.sketch_pages, progress.index_sections), (11, 22, 33, 44));
+        assert_eq!(progress.keyrings, BTreeSet::from([ring(1), ring(2)]));
+        assert_eq!(progress.audited, BTreeSet::from(["child".to_owned(), "issuer".to_owned()]));
+        assert_eq!(progress.settled, Some(50));
+        assert!(!purge.landings_judged);
+
+        purge.include(MemberPurge { progress: EraseEvidence::default(), logs: BTreeMap::new(), landings_judged: true }).unwrap();
+        assert_eq!(purge.progress.settled, None);
+    }
 }

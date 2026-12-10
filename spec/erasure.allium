@@ -329,8 +329,9 @@ rule FamilyEraseCompletesInTwoPhases {
     -- complete: every member's erase job covered its resolution and the recovery region holds every puncture it made.
     -- Until then, or past the legal deadline, it stays pending, so an unresolved or unpurged member shows as an
     -- overdue pending erase, never as a receipt.
-    -- The receipt lists every member among the databases the erase reached, and the log line counts each member's
-    -- punctures of its resolution.
+    -- The receipt includes the physical work, audit evidence and keyrings of the issuer and every settled member job.
+    -- The log line counts each distinct database only after all of its puncture obligations are accounted for.
+    -- A witnessed settlement time for the family is the latest witnessed settlement of all its jobs.
     when: FamilyEraseStatusRead(answer)
     ensures:
         answer.purged = (answer.root_purged and answer.every_member_purged)

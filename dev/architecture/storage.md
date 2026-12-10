@@ -33,6 +33,9 @@ The storage planner and independent audit open the shard catalogs listed by the 
 They follow each immutable reference under the home catalog's successor scope, including references to a shard that lost its placement.
 The outside-reach pass reads those catalogs to protect original objects still shared with a database outside the erase scope.
 Retained catalog references cover objects, while retired-log coverage comes from the witnessed disposal receipt.
+The hosted family receipt includes every settled member job's physical work, audited objects and keyrings.
+It counts each log once, after all of that log's puncture obligations are accounted for.
+The family settlement time is the latest witnessed settlement when every member supplied one.
 
 ## Home and serving accounts
 

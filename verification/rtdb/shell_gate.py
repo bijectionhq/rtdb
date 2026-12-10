@@ -3672,6 +3672,23 @@ class ShellTests(unittest.TestCase):
             ("Some(Vec::new())",),
         )
 
+    def test_the_family_purge_receipt_covers_each_members_work_and_counts_each_log_once(self):
+        shell = "erased-units"
+        work = "the family receipt includes every settled member's work and evidence"
+        logs = "the family receipt counts a log once after every job's punctures are accounted for"
+        for law, original, replacement in (
+            (work, "purge.include(member)?;", "let _ = member;"),
+            (work, "self.progress.keyrings.extend(member.progress.keyrings);", ""),
+            (work, "self.progress.audited.extend(member.progress.audited);", ""),
+            (work, "self.landings_judged &= member.landings_judged;", "self.landings_judged |= member.landings_judged;"),
+            (work, "self.progress.settled.zip(member.progress.settled).map(|(left, right)| left.max(right))", "self.progress.settled.max(member.progress.settled)"),
+            (logs, "unlogged_punctures(site.store.as_ref(), &site.domain, issuer, database).await?",
+             "unlogged_punctures(site.store.as_ref(), &site.domain, issuer, issuer).await?"),
+            (logs, ".and_modify(|settled| *settled &= logged).or_insert(logged)", ".or_insert(logged)"),
+            (logs, "purge.logs.values().filter(|logged| **logged).count()", "purge.logs.len()"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_the_erase_job_plans_every_shard_database_of_a_sharded_member(self):
         shell = "erase-shards"
         for law, original, replacement in (
