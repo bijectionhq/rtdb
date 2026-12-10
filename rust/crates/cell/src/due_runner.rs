@@ -54,9 +54,11 @@ use crate::registers::Registers;
 pub mod node_executor;
 pub mod register_disposal;
 pub(crate) mod row_deadlines;
+pub mod scope_ground;
 
+pub use scope_ground::ScopeGrounds;
 pub use node_executor::{
-    DeadlineHolder, NoSourceDuePort, NodeDueExecutor, NodeDueParts, NodePoolDueWork, PoolDueWork, SegmentDuePayload,
+    DeadlineHolder, NoSourceDuePort, NodeDueExecutor, NodeDueParts, NodePoolDueWork, PoolDueWork, ScopeJobLeft, SegmentDuePayload,
     SourceDuePort,
 };
 pub use register_disposal::{ControlRegisterDisposal, Disposal, RegisterDisposal};
@@ -421,6 +423,7 @@ pub(crate) async fn report_due(
                 timers.arm(&DueMarker::family_resolution(pool.clone(), db, *position), armed_by).await?;
             }
             DuePurpose::AfterErase(after) => arm_after_erase(registers, pool, db, after, armed_by).await?,
+            DuePurpose::ScopeJob { due, at_micros } => arm_scope_job(registers, pool, db, due, *at_micros, armed_by).await?,
             DuePurpose::LeaseRelease(release) => {
                 let marker = DueMarker::lease_release(pool.clone(), db, release.generation());
                 timers.arm_reported(&marker, armed_by, position).await?;
@@ -440,6 +443,17 @@ async fn arm_after_erase(registers: &Registers, pool: &Pool, issuer: Db, after: 
     let payload = serde_json::to_string(after)
         .map_err(|error| Anomaly::from_code(crate::errors::DUE_KEY, format!("An erase follow-up does not encode: {error}")))?;
     registers.timers().arm_named(&DueMarker::after_erase(pool.clone(), issuer, after), armed_by, Some(&payload)).await
+}
+
+/// Arms `scope`, a scoped-erase job of `issuer`, as one item keyed by the job, the erase it follows, the owner and the placement
+/// version, due at `at_micros` of the keeper-witnessed clock paced to milliseconds, its payload in the body (SHARD-v2 §5.1 R56).
+async fn arm_scope_job(
+    registers: &Registers, pool: &Pool, issuer: Db, scope: &crate::due::ScopeJobDue, at_micros: i64, armed_by: &str,
+) -> Result<()> {
+    let payload = serde_json::to_string(scope)
+        .map_err(|error| Anomaly::from_code(crate::errors::DUE_KEY, format!("A scoped-erase job does not encode: {error}")))?;
+    let marker = DueMarker::scope_job(pool.clone(), crate::due_queue::pacing_millis(at_micros), issuer, scope);
+    registers.timers().arm_named(&marker, armed_by, Some(&payload)).await
 }
 
 /// In-memory, non-persisted node work owned by [`DueRunner`] (T18, T39a).
@@ -1160,6 +1174,14 @@ impl DueRunner {
                 }
                 DuePurpose::AfterErase(after)
             }
+            DueKind::ScopeJob => {
+                let Some(payload) = timers.marker_name(claimed).await? else { return Ok(FireOutcome::Superseded) };
+                let due: crate::due::ScopeJobDue = serde_json::from_str(&payload).map_err(|_| malformed("scoped-erase job payload"))?;
+                if !marker.names_scope_job(db()?, &due) {
+                    return Err(malformed("matching scoped-erase job payload"));
+                }
+                DuePurpose::ScopeJob { due, at_micros }
+            }
             DueKind::Collect => DuePurpose::Collect { due_at_micros: Some(at_micros) },
             DueKind::Sweep => DuePurpose::Sweep { at_micros },
             DueKind::PinExpiry => DuePurpose::PinExpiry { at_micros },
@@ -1239,6 +1261,10 @@ impl std::fmt::Debug for CellDueReporter {
 impl DueReporter for CellDueReporter {
     fn arm_after_erase(&self, issuer: Uuid, after: crate::due::AfterErase) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
         Box::pin(async move { arm_after_erase(&self.registers, &self.pool, Db(issuer), &after, &self.armed_by).await })
+    }
+
+    fn arm_scope_job(&self, issuer: Uuid, due: crate::due::ScopeJobDue, at_micros: i64) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
+        Box::pin(async move { arm_scope_job(&self.registers, &self.pool, Db(issuer), &due, at_micros, &self.armed_by).await })
     }
 
     fn arm_family_resolution(

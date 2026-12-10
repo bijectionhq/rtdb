@@ -29,7 +29,7 @@
       ],
       "require": {
         "a follow-up's marker is keyed by the erase, what is owed, the owner and the placement version (SHARD-v2 R52, R53)": "id: format!\\(\"\\{issuer\\}\\.\\{:016x\\}-\\{owed\\}-\\{owner\\}-\\{:016x\\}\", after\\.position, after\\.placed\\)",
-        "arming a follow-up again finds the item it armed (SHARD-v2 R52, R53)": "matches!\\(marker\\.kind, DueKind::ResolveFamily \\| DueKind::LeaseRelease \\| DueKind::AfterErase\\) && armed\\.id == marker\\.id"
+        "arming a follow-up again finds the item it armed (SHARD-v2 R52, R53)": "matches!\\(marker\\.kind, DueKind::ResolveFamily \\| DueKind::LeaseRelease \\| DueKind::AfterErase \\| DueKind::ScopeJob\\) && armed\\.id == marker\\.id"
       }
     },
     {

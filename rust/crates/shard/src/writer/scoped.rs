@@ -70,6 +70,8 @@ impl ShardWriter {
 
     /// Freezes `units` under `plan` (K4) and reads their family after the freeze: the scope a scoped grant asks for.
     async fn freeze_family(&mut self, units: Vec<[u8; 32]>, plan: [u8; 32], resolves: Option<([u8; 16], u64)>) -> Result<ScopedAsk> {
+        // The owners' clears are armed before the freeze is decided (K4, R56), so a coordinator that dies after it leaves them a due.
+        self.arm_freeze_clears(&units).await?;
         let frozen = self.commit_anchors(AnchorCommit::Freeze { plan, units: units.clone() }).await?;
         let (places, anchors) = self.family_of(&units, Version(frozen.basis.position())).await?;
         Ok(ScopedAsk { scope: ScopedErase { units, plan, resolves }, places, anchors })

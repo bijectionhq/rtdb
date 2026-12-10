@@ -17,6 +17,53 @@ use {
 
 use super::DatabaseHandle;
 
+/// What a purged erase's receipt is made of: the router retirements and kept totals it lists and the evidence of every member's
+/// purge, once the erase is purged in every region and in every database it reached.
+struct Settled {
+    routers: std::collections::BTreeSet<RouterRetirement>,
+    kept_totals: std::collections::BTreeSet<rtdb_index::kept_total::KeptTotalIdentity>,
+    purge: MemberPurge,
+}
+
+/// The receipt of the erase at `position` of the site's database, whose committed ledger entry is `entry`: `None` while any
+/// database it reached has not covered it, the recovery region holds a punctured key, a router or a carry is unconfirmed or a family
+/// member still owes its resolution. A database of shards holds rows of its own in each shard's database, which its erase job
+/// covers like any other database's: the erase is purged for it only once every shard's purge is done (SHARD-v2 R5c).
+async fn settled(
+    site: &rtdb_writer::EraseSite, position: u64, entry: &rtdb_fold_persisted::ledger::erase_ledger::Entry,
+) -> Result<Option<Settled>> {
+    let evidence = rtdb_erasure::progress::EraseProgressRecords::new(site.store.as_ref(), &site.domain)
+        .evidence(site.database, position).await?;
+    let shards = entry.shards();
+    if !evidence.covered.contains_key(&site.database) || !evidence.recovery_settled()
+        || shards.iter().any(|shard| !evidence.covered.contains_key(shard))
+    {
+        return Ok(None);
+    }
+    let Some(mut routers) = retired_routers(site, site.database, position, entry, &evidence).await? else { return Ok(None) };
+    if !carries_confirmed(entry, &evidence) {
+        return Ok(None);
+    }
+    let mut kept_totals = evidence.kept_totals.clone();
+    let family = purge_family(site, position, entry).await?;
+    kept_totals.extend(entry.receipt_kept_totals().cloned());
+    let Some(members) = family_purged(site, &family, &mut routers, &mut kept_totals).await? else { return Ok(None) };
+    let mut purge = MemberPurge::read(site, site.database, position, evidence).await?;
+    for member in members {
+        purge.include(member)?;
+    }
+    Ok(Some(Settled { routers, kept_totals, purge }))
+}
+
+/// Whether the purge receipt of the erase at `position` of the site's database landed (SHARD-v2 §2, R1): the same settlement
+/// [`DatabaseHandle::erase_status`] answers `Purged` by, read from the ledger and the progress records alone, so no database is
+/// woken for it. An erase with no committed entry has no receipt.
+pub async fn purge_landed(site: &rtdb_writer::EraseSite, position: u64) -> Result<bool> {
+    let issuer = site.database;
+    let Some(committed) = site.committed_entry(issuer, position).await? else { return Ok(false) };
+    Ok(settled(site, position, &committed.into_entry()).await?.is_some())
+}
+
 impl DatabaseHandle {
     pub async fn adapter_writer(&self) -> Result<AdapterWriter> {
         self.writes.adapter_writer().await
@@ -135,32 +182,9 @@ impl DatabaseHandle {
         let (target, erase_by) = (rtdb_history::erasure_time::purge_target(entry.t_e), entry.erase_by);
         // The issuer's committed entry is the family mask. Member resolutions still evidence physical purge.
         let family_masked = true;
-        let evidence = rtdb_erasure::progress::EraseProgressRecords::new(site.store.as_ref(), &site.domain)
-            .evidence(site.database, position).await?;
-        // A database of shards holds rows of its own in each shard's database, which its erase job covers like any other
-        // database's: the erase is purged for it only once every shard's purge is done (SHARD-v2 R5c).
-        let shards = entry.shards();
-        if !evidence.covered.contains_key(&site.database) || !evidence.recovery_settled()
-            || shards.iter().any(|shard| !evidence.covered.contains_key(shard))
-        {
-            return Ok(ErasureState::Pending { erased, target, erase_by, family_masked });
-        }
-        let Some(mut routers) = retired_routers(&site, site.database, position, &entry, &evidence).await? else {
+        let Some(Settled { routers, kept_totals, purge }) = settled(&site, position, &entry).await? else {
             return Ok(ErasureState::Pending { erased, target, erase_by, family_masked });
         };
-        if !carries_confirmed(&entry, &evidence) {
-            return Ok(ErasureState::Pending { erased, target, erase_by, family_masked });
-        }
-        let mut kept_totals = evidence.kept_totals.clone();
-        let family = purge_family(&site, position, &entry).await?;
-        kept_totals.extend(entry.receipt_kept_totals().cloned());
-        let Some(members) = family_purged(&site, &family, &mut routers, &mut kept_totals).await? else {
-            return Ok(ErasureState::Pending { erased, target, erase_by, family_masked });
-        };
-        let mut purge = MemberPurge::read(&site, site.database, position, evidence).await?;
-        for member in members {
-            purge.include(member)?;
-        }
         let databases = std::iter::once(site.database)
             .chain(purge.logs.keys().copied().filter(|db| *db != site.database))
             .map(rtdb_value::coord::DatabaseId::from_uuid).collect();

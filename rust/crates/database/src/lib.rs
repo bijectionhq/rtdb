@@ -24,6 +24,7 @@ pub mod transaction;
 pub mod visibility;
 
 mod adapter;
+pub use adapter::purge_landed;
 mod read;
 pub use read::{MinCut, ReadAdmission, ReadConsistency, ReplicaCut, ReplicaRead};
 #[cfg(test)]

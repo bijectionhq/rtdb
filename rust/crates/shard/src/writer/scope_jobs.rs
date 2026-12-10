@@ -20,14 +20,25 @@
 //!
 //! Every job selects its work from the shard's own anchors and runs only at the anchor's current owner; nothing runs at
 //! N = 1, which registers no unit, nor in a database that has not switched.
+//!
+//! **Scheduling.** No lane keeps a clock for them. Each job is a due of the issuer targeted at its owner
+//! ([`rtdb_writer::due::ScopeJobDue`], armed as `AfterErase` is) that the due runner fires at the owner's writer, waking a cold
+//! database as every due that reaches a writer does ([`ShardWriter::run_scope_job`]): the scan at the switch-over
+//! ([`ShardWriter::switch_scope`] arms every owner's before it appends `Registering`), the freeze clear by the coordinator that
+//! froze the anchor, for the instant the bound X8 passes on the keeper-witnessed clock ([`ShardWriter::arm_freeze_clears`]), and
+//! the compaction by the writer that ledgers the erase, which waits for the erase's purge receipt. A due the pool paces early
+//! finds nothing due: the owner judges its work on its own head's witnessed time, and a job with work left answers `waiting`,
+//! which the pool asks again.
 
-use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::{Duration, Instant}};
+use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
 use rtdb_fold_persisted::{catalog::PublishRecord, errors::UNIT_ERASING, history::{UnitAnchor, anchor_cell, registered_place}};
 use rtdb_format::log_record::shard::{ScopeStage, ShardId};
 use rtdb_tx::{anchors::{AnchorCommit, Attach}, transact::HeadState};
-use rtdb_value::{cell::Cell, error::{Anomaly, Result}, id::Place, timestamp::Timestamp};
+use rtdb_value::{cell::Cell, error::Result, id::Place, timestamp::Timestamp};
+use rtdb_writer::due::{DueReporter, OwedScope, ScopeJobDue};
+use uuid::Uuid;
 
 use super::{SLOT_WINDOW_MAX, ShardWriter};
 
@@ -38,8 +49,17 @@ pub const FREEZE_CLEAR_AFTER: Duration = SLOT_WINDOW_MAX;
 /// The pairs one [`AnchorCommit::Backfill`] registers: its decision reads an anchor path for each.
 pub const BACKFILL_BATCH: usize = 256;
 
-/// How often a lane runs its shard's jobs while it has work for them.
-pub const SCOPE_JOBS_PERIOD: Duration = Duration::from_secs(5);
+/// Where a shard writer arms the due of a job an owner owes (SHARD-v2 §5.1 R56): the pool's due reporter, under the database the
+/// pool knows the shards by (home's).
+#[derive(Clone)]
+pub struct ScopeDues {
+    reporter: Arc<dyn DueReporter>,
+    issuer: Uuid,
+}
+
+impl ScopeDues {
+    pub fn new(reporter: Arc<dyn DueReporter>, issuer: Uuid) -> Self { Self { reporter, issuer } }
+}
 
 /// One older file or staged part as the switch-over scan read it.
 #[derive(Clone, Debug, Default)]
@@ -85,7 +105,8 @@ pub trait RetainedScopes: Send + Sync {
     async fn compact_retained(&self, tombstones: &BTreeMap<[u8; 32], UnitAnchor>) -> Result<()>;
 }
 
-/// What a shard's lane runs its jobs over.
+/// What a shard's jobs run over (SHARD-v2 §5.1 R56): where the scan reads its files, where a purge receipt is read and where
+/// retained versions are rewritten. The due runner builds it for the job it fires.
 #[derive(Clone)]
 pub struct ScopeJobs {
     pub backfill: Arc<dyn BackfillGround>,
@@ -93,18 +114,7 @@ pub struct ScopeJobs {
     pub retained: Arc<dyn RetainedScopes>,
 }
 
-/// A shard's jobs state: what it runs over, when it ran last, and whether its scan is complete.
-pub(super) struct JobsState {
-    jobs: ScopeJobs,
-    last: Option<Instant>,
-    scanned: bool,
-}
-
-impl JobsState {
-    pub(super) fn new(jobs: ScopeJobs) -> Self { Self { jobs, last: None, scanned: false } }
-}
-
-/// What one run of a shard's jobs did.
+/// What one run of a shard's job did.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct JobsReport {
     pub registered: usize,
@@ -113,6 +123,14 @@ pub struct JobsReport {
     pub cleared: usize,
     pub compacted: usize,
     pub switched: bool,
+    /// Work is left for a later run, which the pool asks for again: a scan that deferred a file, home waiting on another owner's
+    /// scan, or a freeze that stands younger than the bound.
+    pub waiting: bool,
+    /// The instant on the keeper-witnessed clock the work left comes due, where it has one: the instant the youngest freeze this
+    /// shard owns passes the bound.
+    pub until: Option<Timestamp>,
+    /// The owner's writer runs on another node, which runs its own jobs.
+    pub elsewhere: bool,
 }
 
 /// What a scan of this shard did.
@@ -132,63 +150,115 @@ impl BackfillReport {
 }
 
 impl ShardWriter {
-    /// This writer, running `jobs` from its lane (SHARD-v2 §5.1 R56).
-    pub(crate) fn with_scope_jobs(mut self, jobs: ScopeJobs) -> Self {
-        self.scope_jobs = Some(JobsState::new(jobs));
+    /// This writer, arming the dues of the jobs it owes or orders through `dues` (SHARD-v2 §5.1 R56).
+    pub(crate) fn with_scope_dues(mut self, dues: Option<ScopeDues>) -> Self {
+        self.scope_dues = dues;
         self
     }
 
-    /// How long until the jobs are next due, `None` where this writer runs none: it has no ground, its database registers no
-    /// unit (N = 1, or not switched), or it is fenced. Zero where they never ran.
-    pub(crate) fn scope_jobs_delay(&self) -> Option<Duration> {
-        let state = self.scope_jobs.as_ref()?;
-        if self.fenced() || !self.head().meta.shard_placement().registers_units() {
-            return None;
-        }
-        Some(state.last.map_or(Duration::ZERO, |last| SCOPE_JOBS_PERIOD.saturating_sub(last.elapsed())))
+    /// The due of `job` at `owner`, as this writer's placement map names the owner now: the database its stream lives in, home's
+    /// where it has none, and the map's version. `None` where this writer arms no due.
+    fn scope_due(&self, job: OwedScope, owner: ShardId, erase: u64) -> Option<(Uuid, ScopeJobDue)> {
+        let dues = self.scope_dues.as_ref()?;
+        let placement = self.head().meta.shard_placement();
+        let database = placement.stream_of(owner).map_or(dues.issuer, |stream| stream.database());
+        Some((dues.issuer, ScopeJobDue { job, owner: rtdb_writer::due::DueTarget::Shard(owner), placed: placement.version(), database, erase }))
     }
 
-    /// One run of this shard's jobs: the freeze clear, the compaction, and until this shard's scan is complete, the scan; then,
-    /// at home, the switch to `Scoped` once every shard's scan is. A job that fails does not stop the others; the first error
-    /// is answered after all ran, and the next run asks again.
-    pub(crate) async fn run_scope_jobs(&mut self) -> Result<JobsReport> {
-        let Some(state) = self.scope_jobs.as_mut() else { return Ok(JobsReport::default()) };
-        state.last = Some(Instant::now());
-        let (jobs, mut scanned) = (state.jobs.clone(), state.scanned);
+    /// Arms `job` at `owner`, no sooner than `at` on the keeper-witnessed clock: idempotent, and a due armed again keeps its
+    /// earlier instant.
+    async fn arm_scope_job(&self, job: OwedScope, owner: ShardId, at: Timestamp) -> Result<()> {
+        let (Some(dues), Some((issuer, due))) = (self.scope_dues.as_ref(), self.scope_due(job, owner, 0)) else { return Ok(()) };
+        dues.reporter.arm_scope_job(issuer, due, at.0).await
+    }
+
+    /// Arms the switch-over scan of every owner of the database (SHARD-v2 §6 step 2): home before it appends `Registering`, so a
+    /// writer that stops in between arms them again, and a scan fired before the stage folded finds it not registering and waits.
+    pub(crate) async fn arm_backfills(&self) -> Result<()> {
+        let placement = self.head().meta.shard_placement();
+        let owners: BTreeSet<ShardId> = placement.shards().filter(|shard| *shard == ShardId::HOME || !placement.ranges_of(*shard).is_empty()).collect();
+        for owner in owners {
+            self.arm_scope_job(OwedScope::Backfill, owner, Timestamp(0)).await?;
+        }
+        Ok(())
+    }
+
+    /// Arms the clear of the freezes `units` are about to take (K4): at the owner of each anchor, for the instant the bound X8
+    /// passes on the keeper-witnessed clock, before the freeze is decided, so a coordinator that dies after it has left the owner
+    /// a due that clears it. A freeze that closes or clears first leaves the due nothing to do.
+    pub(crate) async fn arm_freeze_clears(&self, units: &[[u8; 32]]) -> Result<()> {
+        let placement = self.head().meta.shard_placement();
+        let owners: BTreeSet<ShardId> = units.iter().map(|unit| placement.owner(anchor_cell(unit)).shard).collect();
+        let bound = i64::try_from(FREEZE_CLEAR_AFTER.as_micros()).unwrap_or(i64::MAX);
+        let at = Timestamp(self.head().cut().system_time.0.saturating_add(bound));
+        for owner in owners {
+            self.arm_scope_job(OwedScope::FreezeClear, owner, at).await?;
+        }
+        Ok(())
+    }
+
+    /// Runs `job`, which this shard owes (SHARD-v2 §5.1 R56), over `jobs`: what its due, fired by the due runner, asks. Answers
+    /// what it did and whether work is left for a later fire ([`JobsReport::waiting`]).
+    ///
+    /// - [`OwedScope::Backfill`]: this shard's scan, and at home, once no other owner's scan is owed, the switch to `Scoped`. A
+    ///   database that does not register units yet waits for its `ScopeSwitch{Registering}`.
+    /// - [`OwedScope::FreezeClear`]: the clear of every freeze the shard owns that stands since before the bound; one younger
+    ///   waits.
+    /// - [`OwedScope::Compaction`]: the compaction of the closed anchors whose purge receipt landed, in the live row and in every
+    ///   retained version.
+    ///
+    /// Nothing is owed at N = 1, nor in a database that registers no unit but for a scan, which waits for the switch.
+    pub async fn run_scope_job(&mut self, job: OwedScope, jobs: &ScopeJobs) -> Result<JobsReport> {
         let mut report = JobsReport::default();
-        let mut failed: Option<Anomaly> = None;
-        match self.clear_stale_freezes().await {
-            Ok(cleared) => report.cleared = cleared,
-            Err(error) => { failed.get_or_insert(error); }
-        }
-        match self.compact_purged(jobs.receipts.as_ref(), jobs.retained.as_ref()).await {
-            Ok(compacted) => report.compacted = compacted,
-            Err(error) => { failed.get_or_insert(error); }
-        }
-        if self.head().meta.shard_placement().unit_scopes().scoped() {
-            return failed.map_or(Ok(report), Err);
-        }
-        if !scanned {
-            match self.backfill_scope(jobs.backfill.as_ref()).await {
-                Ok(done) => {
-                    (report.registered, report.files, report.deferred) = (done.registered, done.files, done.deferred);
-                    scanned = done.complete();
-                    if let Some(state) = self.scope_jobs.as_mut() { state.scanned = scanned; }
+        let registers = self.head().meta.shard_placement().registers_units();
+        match job {
+            OwedScope::Backfill => {
+                if !registers {
+                    report.waiting = true;
+                    return Ok(report);
                 }
-                Err(error) => { failed.get_or_insert(error); }
+                if self.head().meta.shard_placement().unit_scopes().scoped() {
+                    return Ok(report);
+                }
+                let done = self.backfill_scope(jobs.backfill.as_ref()).await?;
+                (report.registered, report.files, report.deferred) = (done.registered, done.files, done.deferred);
+                if !done.complete() {
+                    report.waiting = true;
+                } else if self.shard == ShardId::HOME {
+                    if jobs.backfill.every_shard_scanned().await? {
+                        self.migrate_scope().await?;
+                        report.switched = true;
+                    } else {
+                        report.waiting = true;
+                    }
+                }
             }
-        }
-        if scanned && self.shard == ShardId::HOME {
-            match jobs.backfill.every_shard_scanned().await {
-                Ok(true) => match self.migrate_scope().await {
-                    Ok(_) => report.switched = true,
-                    Err(error) => { failed.get_or_insert(error); }
-                },
-                Ok(false) => {}
-                Err(error) => { failed.get_or_insert(error); }
+            OwedScope::FreezeClear if registers => {
+                report.cleared = self.clear_stale_freezes().await?;
+                if report.cleared > 0 {
+                    // The clears fold from the owner's own stream: what is left is judged over the head that holds them.
+                    self.catch_up().await?;
+                }
+                report.until = self.next_freeze_clear();
+                report.waiting = report.until.is_some();
             }
+            OwedScope::Compaction if registers => {
+                report.compacted = self.compact_purged(jobs.receipts.as_ref(), jobs.retained.as_ref()).await?;
+            }
+            OwedScope::FreezeClear | OwedScope::Compaction => {}
         }
-        failed.map_or(Ok(report), Err)
+        Ok(report)
+    }
+
+    /// The instant the first freeze this shard still holds on an anchor it owns, which no erase closed, passes the bound on the
+    /// keeper-witnessed clock: when a later fire clears it. `None` where it holds none.
+    pub(crate) fn next_freeze_clear(&self) -> Option<Timestamp> {
+        let placement = self.head().meta.shard_placement();
+        let bound = i64::try_from(FREEZE_CLEAR_AFTER.as_micros()).unwrap_or(i64::MAX);
+        placement.unit_scopes().anchors().iter()
+            .filter(|(unit, anchor)| anchor.closed.is_none() && placement.owner(anchor_cell(unit)).shard == self.shard)
+            .filter_map(|(_, anchor)| anchor.erasing.map(|erasing| Timestamp(erasing.since_micros.saturating_add(bound))))
+            .min()
     }
 
     /// The freezes this shard's anchors hold that stand since before `now` less [`FREEZE_CLEAR_AFTER`], by the plan each names

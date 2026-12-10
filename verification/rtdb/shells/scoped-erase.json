@@ -309,7 +309,7 @@
         "rust/crates/shard/src/writer/scope_jobs.rs"
       ],
       "require": {
-        "home appends Scoped only once its own scan is complete and every shard's is (SHARD-v2 §5.1 §6 step 3)": "if\\s*scanned\\s*\\&\\&\\s*self\\.shard\\s*==\\s*ShardId::HOME\\s*\\{\\s*match\\s*jobs\\.backfill\\.every_shard_scanned\\(\\)\\.await\\s*\\{\\s*Ok\\(true\\)\\s*=>"
+        "home appends Scoped only once its own scan is complete and every shard's is (SHARD-v2 §5.1 §6 step 3)": "if\\s*!done\\.complete\\(\\)\\s*\\{\\s*report\\.waiting\\s*=\\s*true;\\s*\\}\\s*else\\s*if\\s*self\\.shard\\s*==\\s*ShardId::HOME\\s*\\{\\s*if\\s*jobs\\.backfill\\.every_shard_scanned\\(\\)\\.await\\?\\s*\\{\\s*self\\.migrate_scope\\(\\)\\.await\\?;"
       }
     },
     {
@@ -334,6 +334,142 @@
       ],
       "require": {
         "an anchor change's record carries anchor changes and, for a registration, markers only (SHARD-v2 §5.1 K3, K4)": "matches!\\(effect,\\s*Effect::Anchor\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*Effect::Marker\\s*\\{\\s*\\.\\.\\s*\\}\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/writer/scope_jobs.rs"
+      ],
+      "require": {
+        "a scan fired before the database registers units waits for its switch, and runs nothing (SHARD-v2 §5.1 §6 step 2, R56)": "if\\s*!registers\\s*\\{\\s*report\\.waiting\\s*=\\s*true;\\s*return\\s*Ok\\(report\\);\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/writer.rs"
+      ],
+      "require": {
+        "the switch-over arms the scan of every owner before it appends Registering, so a writer that stops in between arms them again (SHARD-v2 §6 step 2, R56)": "if\\s*stage\\s*==\\s*rtdb_format::log_record::shard::ScopeStage::Registering\\s*\\{\\s*self\\.arm_backfills\\(\\)\\.await\\?;\\s*\\}\\s*let\\s*version\\s*=\\s*self\\.append_control_frame\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/writer/scope_jobs.rs"
+      ],
+      "require": {
+        "a scan is armed for every owner of the database, home and each shard that owns a place, and for no other (SHARD-v2 §6 step 2, R56)": "placement\\.shards\\(\\)\\.filter\\(\\|shard\\|\\s*\\*shard\\s*==\\s*ShardId::HOME\\s*\\|\\|\\s*!placement\\.ranges_of\\(\\*shard\\)\\.is_empty\\(\\)\\)\\.collect\\(\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/writer/scoped.rs"
+      ],
+      "require": {
+        "a coordinator arms the clear of each freeze at the owner of the anchor it freezes, before it decides the freeze (SHARD-v2 §5.1 K4, R56)": "self\\.arm_freeze_clears\\(\\&units\\)\\.await\\?;\\s*let\\s*frozen\\s*=\\s*self\\.commit_anchors\\(AnchorCommit::Freeze\\s*\\{\\s*plan,\\s*units:\\s*units\\.clone\\(\\)\\s*\\}\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/writer/scope_jobs.rs"
+      ],
+      "require": {
+        "one clear is armed per owner of the anchors a coordinator freezes (SHARD-v2 §5.1 K4, R56)": "units\\.iter\\(\\)\\.map\\(\\|unit\\|\\s*placement\\.owner\\(anchor_cell\\(unit\\)\\)\\.shard\\)\\.collect\\(\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/writer/scope_jobs.rs"
+      ],
+      "require": {
+        "a clear is armed for the instant X8 passes on the keeper-witnessed clock of the arming head, never on a wall clock (SHARD-v2 §5.1 K4, X8, R56)": "let\\s*at\\s*=\\s*Timestamp\\(self\\.head\\(\\)\\.cut\\(\\)\\.system_time\\.0\\.saturating_add\\(bound\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/writer/scope_jobs.rs"
+      ],
+      "require": {
+        "a job with work left asks again at the instant it comes due on the keeper-witnessed clock (SHARD-v2 §5.1 K4, R56)": "report\\.until\\s*=\\s*self\\.next_freeze_clear\\(\\);\\s*report\\.waiting\\s*=\\s*report\\.until\\.is_some\\(\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/writer/scope_jobs.rs"
+      ],
+      "require": {
+        "the first freeze this owner holds passes the bound at its freeze instant plus X8, counting only open anchors it owns (SHARD-v2 §5.1 K4, R56)": "\\.filter\\(\\|\\(unit,\\s*anchor\\)\\|\\s*anchor\\.closed\\.is_none\\(\\)\\s*\\&\\&\\s*placement\\.owner\\(anchor_cell\\(unit\\)\\)\\.shard\\s*==\\s*self\\.shard\\)\\s*\\.filter_map\\(\\|\\(_,\\s*anchor\\)\\|\\s*anchor\\.erasing\\.map\\(\\|erasing\\|\\s*Timestamp\\(erasing\\.since_micros\\.saturating_add\\(bound\\)\\)\\)\\)\\s*\\.min\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/lane.rs"
+      ],
+      "require": {
+        "a lane keeps no clock for the scoped-erase jobs: its driver selects on its stop, its queue, home's push and its expiry, in that order and no other (SHARD-v2 §5.1 R56)": "\\s*continue;\\s*\\}\\s*\\(\\)\\s*=\\s*async\\s*\\{\\s*tokio::time::sleep\\(expiry\\.expect\\(\"an\\s*armed\\s*expiry\"\\)\\)\\.await\\s*\\},\\s*if\\s*expiry\\.is_some\\(\\)\\s*=>\\s*\\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/erasure.rs"
+      ],
+      "require": {
+        "an erase by unit arms a compaction at each of its owners, and an erase that closed no unit arms none (SHARD-v2 §2, R56)": "if\\s*!entry\\.units\\.is_empty\\(\\)\\s*\\{\\s*for\\s*compaction\\s*in\\s*crate::due::ScopeJobDue::compactions\\(issuer,\\s*position,\\s*\\&shards,\\s*\\&owners\\)\\s*\\{\\s*reporter\\.arm_scope_job\\(issuer,\\s*compaction,\\s*0\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/due.rs"
+      ],
+      "require": {
+        "a compaction is owed at N = 1 by no one, which registers no unit (SHARD-v2 §2, R56)": "if\\s*!owners\\.sharded\\s*\\{\\s*return\\s*BTreeSet::new\\(\\);\\s*\\}\\s*std::iter::once\\(issuer\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/due.rs"
+      ],
+      "require": {
+        "a compaction is owed at the owner of the issuer's own stream and of each shard database its erase named, each at the placement version it was read at (SHARD-v2 §2, R56)": "job:\\s*OwedScope::Compaction,\\s*owner:\\s*owners\\.owner_of\\(database\\),\\s*placed:\\s*owners\\.placed,\\s*database,\\s*erase:\\s*position,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/due_runner/node_executor.rs"
+      ],
+      "require": {
+        "a compaction waits for its erase's purge receipt before anything is woken for it (SHARD-v2 §2, R1, R56)": "if\\s*!rtdb_database::purge_landed\\(\\&site,\\s*due\\.erase\\)\\.await\\?\\s*\\{\\s*return\\s*Err\\(scope_job_pending\\(\"the\\s*erase's\\s*purge\\s*receipt\\s*has\\s*not\\s*landed\"\\)\\);\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/due_runner/node_executor.rs"
+      ],
+      "require": {
+        "a job with work left asks again at the instant it comes due, or at the escalation ceiling, and never reports done (SHARD-v2 §5.1 R56)": "ScopeJobLeft::Nothing\\s*=>\\s*FireOutcome::Done,\\s*ScopeJobLeft::Until\\(micros\\)\\s*=>\\s*FireOutcome::Later\\s*\\{\\s*at:\\s*crate::due_queue::pacing_millis\\(micros\\)\\s*\\},\\s*ScopeJobLeft::Waiting\\s*=>\\s*FireOutcome::NotYet,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/sharded.rs"
+      ],
+      "require": {
+        "the owner of a due that runs on another node runs its own jobs there, and nothing runs here (SHARD-v2 R4, R56)": "let\\s*elsewhere\\s*=\\s*shard\\s*!=\\s*ShardId::HOME\\s*\\&\\&\\s*self\\.runs_elsewhere\\(\\&placement,\\s*shard\\);\\s*if\\s*elsewhere\\s*\\{\\s*return\\s*Ok\\(super::JobsReport\\s*\\{\\s*elsewhere:\\s*true,\\s*\\.\\.Default::default\\(\\)\\s*\\}\\);\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/adapter.rs"
+      ],
+      "require": {
+        "a purge receipt landed is the settlement the adapter answers Purged by, read from the ledger alone (SHARD-v2 §2, R1)": "Ok\\(settled\\(site,\\s*position,\\s*\\&committed\\.into_entry\\(\\)\\)\\.await\\?\\.is_some\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/adapter.rs"
+      ],
+      "require": {
+        "the adapter answers Purged by the same settlement a purge receipt is read by (SHARD-v2 §2, R1)": "let\\s*Some\\(Settled\\s*\\{\\s*routers,\\s*kept_totals,\\s*purge\\s*\\}\\)\\s*=\\s*settled\\(\\&site,\\s*position,\\s*\\&entry\\)\\.await\\?\\s*else\\s*\\{"
       }
     }
   ]

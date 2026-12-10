@@ -75,7 +75,7 @@ mod turns;
 pub use adoption::SHARD_TAIL_BELOW_HEAD;
 pub use cross::{PeerReads, SLOT_WINDOW_MAX, assemble_unique_claims};
 pub use scope_jobs::{
-    BACKFILL_BATCH, BackfillGround, BackfillReport, FREEZE_CLEAR_AFTER, FileScan, JobsReport, PurgeReceipts, RetainedScopes, SCOPE_JOBS_PERIOD,
+    BACKFILL_BATCH, BackfillGround, BackfillReport, FREEZE_CLEAR_AFTER, FileScan, JobsReport, PurgeReceipts, RetainedScopes, ScopeDues,
     ScopeJobs,
 };
 #[cfg(test)]
@@ -181,9 +181,8 @@ pub struct ShardWriter {
     /// The requests of the batch in flight, by index, that the fold-set check at its append withdrew because each was decided
     /// over a request it refused (SHARD-v2 §5.1 K10): they are decided again ([`Self::rerun_cascaded`]).
     cascaded: BTreeSet<usize>,
-    /// The scoped-erase jobs this lane runs over the shard's own anchors (SHARD-v2 §5.1 R56): the switch-over scan, the freeze
-    /// clear and the post-purge compaction. `None` runs none.
-    scope_jobs: Option<scope_jobs::JobsState>,
+    /// Where this writer arms the dues of the scoped-erase jobs it owes or orders (SHARD-v2 §5.1 R56). `None` arms none.
+    scope_dues: Option<scope_jobs::ScopeDues>,
 }
 
 /// The answers of a batch: each request's planned reply, or the receipt its landed frame produced. A request committed
@@ -235,7 +234,7 @@ impl ShardWriter {
             expiry: Default::default(), arming: None, typed_places: rtdb_tx::typed::placer::declared_place, calibration_due: true,
             system_nonce: *uuid::Uuid::new_v4().as_bytes(), system_sequence: 0, staging: None, attaching: BTreeMap::new(),
             cascaded: BTreeSet::new(),
-            scope_jobs: None,
+            scope_dues: None,
         })
     }
 
@@ -784,6 +783,11 @@ impl ShardWriter {
             return Err(home_only_refusal("Only home switches the database's erase scope"));
         }
         let record = ShardRecord::ScopeSwitch { stage };
+        // Every owner's scan is armed before the stage lands (SHARD-v2 §6 step 2, R56): a writer that stops in between arms them
+        // again, and a scan fired ahead of the stage finds the database not registering and waits.
+        if stage == rtdb_format::log_record::shard::ScopeStage::Registering {
+            self.arm_backfills().await?;
+        }
         let version = self.append_control_frame(Record::Shard(record.clone()), rtdb_history::Entry::default(), true).await?;
         self.pipeline.fold_control(|meta| meta.fold_shard_record(&record, version.0))?;
         self.globals_through = self.globals_through.max(version);

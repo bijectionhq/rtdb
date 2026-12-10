@@ -24,7 +24,7 @@ use crate::databases::WriterDatabases;
 use rtdb_writer::reclaim::DomainReclaim as _;
 use rtdb_shard::WriterShards as _;
 use crate::decide::{Outcome, Place};
-use crate::due::{AfterErase, AppDue, DuePurpose, DueTarget, OwedAfterErase, PendingRelease, RowDeadlineDue, SourceDemand};
+use crate::due::{AfterErase, AppDue, DuePurpose, DueTarget, OwedAfterErase, OwedScope, PendingRelease, RowDeadlineDue, ScopeJobDue, SourceDemand};
 use crate::due_queue::SegmentSubject;
 use crate::lifecycle::acts::LifecycleActs;
 use crate::lifecycle::seats::SeatKind;
@@ -127,10 +127,29 @@ pub trait PoolDueWork: Send + Sync {
     /// witnessed among the erase's progress records (SHARD-v2 R52, R53). Refused retryably where no writer is held here,
     /// and while the owner's witness is not recorded: a shard another node runs reports its own.
     async fn after_erase(&self, issuer: Db, after: &AfterErase) -> Result<()>;
+    /// Whether the scoped-erase job `due` of `issuer` can run now, read from the erase ledger and its progress records alone,
+    /// waking no database (SHARD-v2 §5.1 R56): a compaction is refused retryably until its erase's purge receipt landed, so a
+    /// cold database is woken for it once, when it has work.
+    async fn scope_job_owed(&self, issuer: Db, due: &ScopeJobDue) -> Result<()>;
+    /// Runs the scoped-erase job `due` on the writer of `issuer` this node holds, at the shard that owes it (SHARD-v2 §5.1 R56):
+    /// answers what it left to a later fire ([`ScopeJobLeft`]): nothing, work that comes due at an instant of the keeper-witnessed
+    /// clock, or work with no instant of its own. Refused retryably where no writer is held here.
+    async fn scope_job(&self, issuer: Db, due: &ScopeJobDue) -> Result<ScopeJobLeft>;
     /// Runs an application-contributed [`AppDue`] entry.
     async fn run_app_due(&self, _db: Db, _app: &AppDue) -> Result<FireOutcome> {
         Ok(FireOutcome::Done)
     }
+}
+
+/// What a scoped-erase job left to a later fire (SHARD-v2 §5.1 R56).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScopeJobLeft {
+    /// Nothing: the job's work is done.
+    Nothing,
+    /// Work is left that comes due at the instant, in microseconds of the keeper-witnessed clock.
+    Until(i64),
+    /// Work is left with no instant of its own: a scan that deferred a file, or home waiting on another owner's scan.
+    Waiting,
 }
 
 /// Encoded subject payload carried by [`DuePurpose::Fence`] and [`DuePurpose::Orphan`].
@@ -152,6 +171,9 @@ pub struct NodePoolDueWork {
     disposal: DisposalRunner,
     acts: Arc<LifecycleActs>,
     family_peers: Option<Arc<crate::agent::mover::Mover>>,
+    /// Where the files of a switch-over scan are read and the retained versions of an anchor table rewritten (SHARD-v2 §5.1 R56),
+    /// as the node composes them; none installed, a job that needs them is refused retryably.
+    scope_grounds: Option<Arc<dyn super::ScopeGrounds>>,
 }
 
 /// The pool's fired-index check resolves a row's slot by the same placement owner a fire does (SHARD-v2 R4, R12).
@@ -213,7 +235,13 @@ impl NodePoolDueWork {
             log.clone(),
             Arc::clone(&databases),
         );
-        Self { cell, pool, me, registers, log, databases, disposal, acts, family_peers: None }
+        Self { cell, pool, me, registers, log, databases, disposal, acts, family_peers: None, scope_grounds: None }
+    }
+
+    /// This work, running the scoped-erase jobs of the databases it holds over `grounds` (SHARD-v2 §5.1 R56).
+    pub fn with_scope_grounds(mut self, grounds: Arc<dyn super::ScopeGrounds>) -> Self {
+        self.scope_grounds = Some(grounds);
+        self
     }
 
     pub(crate) fn with_family_peers(mut self, peers: Arc<crate::agent::mover::Mover>) -> Self {
@@ -525,6 +553,10 @@ pub async fn report_owed_shard_fences(
     pending.map_or(Ok(()), Err)
 }
 
+fn scope_job_pending(what: &str) -> Anomaly {
+    Anomaly::from_code(crate::errors::SCOPE_JOB_PENDING, format!("A scoped-erase job waits: {what}"))
+}
+
 fn owner_fence_pending() -> Anomaly {
     Anomaly::from_code(rtdb_writer::errors::OWNER_FENCE_PENDING, "The erase still needs every shard database to fence its writes and flush against the committed family mask")
 }
@@ -628,6 +660,40 @@ impl PoolDueWork for NodePoolDueWork {
             return Err(after_erase_pending(after.owed));
         }
         Ok(())
+    }
+
+    async fn scope_job_owed(&self, issuer: Db, due: &ScopeJobDue) -> Result<()> {
+        if due.job != OwedScope::Compaction {
+            return Ok(());
+        }
+        // A compaction follows the erase it was armed for, once its purge receipt landed: read from the ledger and the progress
+        // records through a reader of the issuer, so a database that is parked stays so until the receipt is there.
+        let site = self.databases.opener().reader_database(issuer.0).await?.erase_site().await?;
+        if !rtdb_database::purge_landed(&site, due.erase).await? {
+            return Err(scope_job_pending("the erase's purge receipt has not landed"));
+        }
+        Ok(())
+    }
+
+    async fn scope_job(&self, issuer: Db, due: &ScopeJobDue) -> Result<ScopeJobLeft> {
+        use rtdb_shard::{ScopeJobs, WriterShards as _};
+
+        let grounds = self.scope_grounds.as_ref()
+            .ok_or_else(|| Anomaly::from_code(crate::errors::DUE_EXECUTOR, "No ground is installed for the scoped-erase jobs of a database"))?;
+        let seated = self.acts.residency().get(issuer).and_then(|tenancy| tenancy.held())
+            .ok_or_else(|| scope_job_pending("no writer of the database is held here"))?;
+        let writer = seated.seat.writer();
+        let jobs = ScopeJobs {
+            backfill: grounds.backfill(issuer, due),
+            receipts: Arc::new(super::scope_ground::LedgerReceipts::over(writer.erase_site().await?)),
+            retained: grounds.retained(issuer, due),
+        };
+        let report = writer.run_scope_job(*due, jobs).await?;
+        Ok(match (report.until, report.waiting) {
+            (Some(until), _) => ScopeJobLeft::Until(until.0),
+            (None, true) => ScopeJobLeft::Waiting,
+            (None, false) => ScopeJobLeft::Nothing,
+        })
     }
 
     async fn resolve_family(&self, issuer: Db, position: u64) -> Result<()> {
@@ -903,6 +969,37 @@ impl NodeDueExecutor {
         Ok(FireOutcome::Done)
     }
 
+    /// Fires `due`, a scoped-erase job of `issuer` (SHARD-v2 §5.1 R56), at the writer of the owner that owes it: the issuer's writer,
+    /// which runs every shard of its process and home, is reached here, waking a cold or suspended database for it as a due that
+    /// reaches a writer does, under a transient erase-only seat that parks again once the job ran. A compaction whose erase has not
+    /// purged is refused before anything is woken. A job with work left asks again at the instant it comes due on the
+    /// keeper-witnessed clock, or at the escalation ceiling where it has none.
+    async fn fire_scope_job(&self, issuer: Db, due: &ScopeJobDue) -> Result<FireOutcome> {
+        self.work.scope_job_owed(issuer, due).await?;
+        match self.classify_head(issuer).await? {
+            HeadFireState::EndDropped | HeadFireState::EndMoved | HeadFireState::OtherEnd => return Ok(FireOutcome::Superseded),
+            HeadFireState::Hot | HeadFireState::Cold | HeadFireState::Suspended => {}
+        }
+        if self.acts.residency().get(issuer).and_then(|tenancy| tenancy.held()).is_none() {
+            drop(self.acts.wake(issuer, false, SeatKind::Erasure).await?);
+        }
+        let ran = self.work.scope_job(issuer, due).await;
+        let transient = self.acts.residency().get(issuer).and_then(|tenancy| tenancy.held()).is_some_and(|seated| seated.transient_erase());
+        let left = if transient {
+            let parking = self.acts.park(issuer).await;
+            let left = ran?;
+            parking?;
+            left
+        } else {
+            ran?
+        };
+        Ok(match left {
+            ScopeJobLeft::Nothing => FireOutcome::Done,
+            ScopeJobLeft::Until(micros) => FireOutcome::Later { at: crate::due_queue::pacing_millis(micros) },
+            ScopeJobLeft::Waiting => FireOutcome::NotYet,
+        })
+    }
+
     async fn run_dispose(&self, db: Db) -> Result<FireOutcome> {
         let log = self.log.database(db.0);
         let head = match log.head().await {
@@ -1034,6 +1131,7 @@ impl DueExecutor for NodeDueExecutor {
                 Ok(FireOutcome::Done)
             }
             DuePurpose::AfterErase(after) => self.fire_after_erase(db, after).await,
+            DuePurpose::ScopeJob { due, .. } => self.fire_scope_job(db, due).await,
             DuePurpose::Collect { .. } => {
                 let collected = self.work.collect(db).await?;
                 Ok(if collected.pending == 0 { FireOutcome::Done } else { FireOutcome::NotYet })

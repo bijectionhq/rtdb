@@ -864,6 +864,9 @@ struct RecordingPoolWork {
     holders: Mutex<std::collections::BTreeMap<Db, Db>>,
     /// The erase follow-ups whose owner's witness is recorded.
     settled: Mutex<BTreeSet<rtdb_cell::due::AfterErase>>,
+    /// The erases whose purge receipt landed, and what the next scoped-erase job leaves to a later fire.
+    purged: Mutex<BTreeSet<u64>>,
+    scope_left: Mutex<Option<rtdb_cell::due_runner::node_executor::ScopeJobLeft>>,
 }
 
 #[async_trait]
@@ -915,6 +918,16 @@ impl rtdb_cell::due_runner::PoolDueWork for RecordingPoolWork {
         self.settled.lock().insert(*after);
         Ok(())
     }
+    async fn scope_job_owed(&self, _issuer: Db, due: &rtdb_cell::due::ScopeJobDue) -> Result<()> {
+        if due.job == rtdb_cell::due::OwedScope::Compaction && !self.purged.lock().contains(&due.erase) {
+            return Err(rtdb_value::error::Anomaly::from_code(rtdb_cell::errors::SCOPE_JOB_PENDING, "the purge receipt has not landed"));
+        }
+        Ok(())
+    }
+    async fn scope_job(&self, issuer: Db, due: &rtdb_cell::due::ScopeJobDue) -> Result<rtdb_cell::due_runner::node_executor::ScopeJobLeft> {
+        self.ops.lock().push(format!("scope_job:{issuer}:{:?}:{}", due.job, due.erase));
+        Ok(self.scope_left.lock().take().unwrap_or(rtdb_cell::due_runner::node_executor::ScopeJobLeft::Nothing))
+    }
 }
 
 #[tokio::test]
@@ -946,6 +959,39 @@ async fn an_erase_follow_up_fires_at_a_cold_owner_and_a_replayed_one_wakes_nothi
     let unsharded = AfterErase { owner: DueTarget::Unsharded, placed: 0, owed: OwedAfterErase::RouterRetirement, database: db.0, ..after };
     assert_eq!(runner.fire_purpose(db, &DuePurpose::AfterErase(unsharded)).await.unwrap(), FireOutcome::Done, "N = 1 fires the same due at home");
     assert_eq!(work.ops.lock().iter().filter(|op| op.starts_with("after_erase:")).count(), 2);
+}
+
+/// SHARD-v2 §5.1 R56 (unrun): a scoped-erase job is a due of the issuer that reaches its owner's writer, waking a cold database for
+/// it as every due that reaches a writer does; a compaction waits, before anything is woken, for the purge receipt of the erase it
+/// follows; a job with work left asks again at the instant it comes due, or at the ceiling where it has none.
+#[tokio::test]
+async fn a_scoped_erase_job_fires_at_its_owner_and_a_compaction_waits_for_its_erase_s_purge_receipt() {
+    use rtdb_cell::due::{DuePurpose, ScopeJobDue};
+    use rtdb_cell::due_runner::{FireOutcome, node_executor::ScopeJobLeft};
+    use rtdb_format::log_record::shard::ShardId;
+
+    let (_records, heads, _acts, _sources, work, _executor, runner) = due_harness();
+    let db = Db(Uuid::from_u128(716));
+    heads.insert_live(db, 2, 10, 1);
+
+    let compaction = ScopeJobDue::compaction(ShardId(2), 3, Uuid::from_u128(717), 9);
+    let purpose = DuePurpose::ScopeJob { due: compaction, at_micros: 0 };
+    assert!(runner.fire_purpose(db, &purpose).await.is_err(), "a compaction whose erase has not purged is refused");
+    assert!(heads.wakes.lock().is_empty(), "and wakes nothing");
+    assert!(work.ops.lock().iter().all(|op| !op.starts_with("scope_job:")));
+
+    work.purged.lock().insert(9);
+    assert_eq!(runner.fire_purpose(db, &purpose).await.unwrap(), FireOutcome::Done);
+    assert_eq!(*heads.wakes.lock(), vec![db], "the job's own due wakes its cold owner once its receipt landed");
+    assert_eq!(work.ops.lock().iter().filter(|op| op.starts_with("scope_job:")).count(), 1);
+
+    let freeze = ScopeJobDue::freeze_clear(ShardId(2), 3, Uuid::from_u128(717));
+    *work.scope_left.lock() = Some(ScopeJobLeft::Until(7_000_500));
+    assert_eq!(runner.fire_purpose(db, &DuePurpose::ScopeJob { due: freeze, at_micros: 0 }).await.unwrap(), FireOutcome::Later { at: 7_001 },
+        "a freeze still standing asks again when it passes the bound, paced to the millisecond");
+    *work.scope_left.lock() = Some(ScopeJobLeft::Waiting);
+    let scan = ScopeJobDue::backfill(ShardId::HOME, 3, db.0);
+    assert_eq!(runner.fire_purpose(db, &DuePurpose::ScopeJob { due: scan, at_micros: 0 }).await.unwrap(), FireOutcome::NotYet, "a scan with work left waits");
 }
 
 #[tokio::test]

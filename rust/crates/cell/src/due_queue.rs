@@ -110,13 +110,17 @@ pub enum DueKind {
     /// confirmation, targeted at the owner that owes it, its payload in the body (SHARD-v2 R52, R53). Reach the owner's
     /// writer, waking a cold database, unless the owner's witness is recorded already.
     AfterErase,
+    /// `scope_job/<issuer>.<job>`: a scoped-erase job the owner of an anchor table owes (the switch-over scan, the stale-freeze
+    /// clear, the post-purge compaction), targeted at the owner, its payload in the body (SHARD-v2 §5.1 R56). Reach the owner's
+    /// writer, waking a cold database, no sooner than the instant it was armed for.
+    ScopeJob,
 }
 
 impl DueKind {
-    pub const ALL: [Self; 19] = [
+    pub const ALL: [Self; 20] = [
         Self::Orphan, Self::Awake, Self::Unbound, Self::Fork, Self::ForkStaging, Self::ForkEdge, Self::Dispose, Self::Fence, Self::Erasure,
         Self::Collect, Self::Sweep, Self::PinExpiry, Self::Source, Self::RegisterDisposal, Self::RowDeadline, Self::ResolveFamily,
-        Self::RowExpiry, Self::LeaseRelease, Self::AfterErase,
+        Self::RowExpiry, Self::LeaseRelease, Self::AfterErase, Self::ScopeJob,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -140,6 +144,7 @@ impl DueKind {
             Self::RowExpiry => "row_expiry",
             Self::LeaseRelease => "lease_release",
             Self::AfterErase => "after_erase",
+            Self::ScopeJob => "scope_job",
         }
     }
 
@@ -153,7 +158,7 @@ impl DueKind {
     fn follows_database(self) -> bool {
         match self {
             Self::Erasure | Self::ResolveFamily | Self::Collect | Self::Sweep | Self::PinExpiry
-            | Self::Source | Self::RowDeadline | Self::RowExpiry | Self::LeaseRelease | Self::AfterErase => true,
+            | Self::Source | Self::RowDeadline | Self::RowExpiry | Self::LeaseRelease | Self::AfterErase | Self::ScopeJob => true,
             Self::Orphan | Self::Fence | Self::Awake | Self::Unbound | Self::Fork | Self::ForkStaging
             | Self::ForkEdge | Self::Dispose | Self::RegisterDisposal => false,
         }
@@ -162,7 +167,7 @@ impl DueKind {
     /// For these invitations the subject's token is part of the obligation's identity.
     fn keeps_id_when_retimed(self) -> bool {
         matches!(self, Self::Source | Self::RegisterDisposal | Self::RowDeadline | Self::ResolveFamily
-            | Self::LeaseRelease | Self::AfterErase)
+            | Self::LeaseRelease | Self::AfterErase | Self::ScopeJob)
     }
 }
 
@@ -222,6 +227,31 @@ impl DueMarker {
         let hex = |part: &str, len: usize| part.len() == len && part.bytes().all(|byte| byte.is_ascii_hexdigit());
         self.kind == DueKind::AfterErase && parts.len() == 4 && hex(parts[0], 16) && matches!(parts[1], "r" | "k" | "f")
             && (parts[2] == "u" || parts[2].strip_prefix('s').is_some_and(|shard| hex(shard, 8))) && hex(parts[3], 16)
+    }
+
+    /// The due of `scope`, a scoped-erase job of `issuer` (SHARD-v2 §5.1 R56), keyed by the job, the erase a compaction follows, the
+    /// owner and the placement version, and armed for `at` (pacing milliseconds): arming it again finds the same item, whatever
+    /// the later instant.
+    pub(crate) fn scope_job(pool: Pool, at: Millis, issuer: Db, scope: &crate::due::ScopeJobDue) -> Self {
+        use crate::due::{DueTarget, OwedScope};
+        let job = match scope.job { OwedScope::Backfill => 'b', OwedScope::FreezeClear => 'z', OwedScope::Compaction => 'c' };
+        let owner = match scope.owner { DueTarget::Unsharded => "u".to_owned(), DueTarget::Shard(shard) => format!("s{:08x}", shard.0) };
+        Self { pool, at, kind: DueKind::ScopeJob, id: format!("{issuer}.{job}{:016x}-{owner}-{:016x}-{}", scope.erase, scope.placed, scope.database.simple()) }
+    }
+
+    /// Whether `scope` is the job this marker names: the payload of its body is checked against its id.
+    pub(crate) fn names_scope_job(&self, issuer: Db, scope: &crate::due::ScopeJobDue) -> bool {
+        self.kind == DueKind::ScopeJob && self.id == Self::scope_job(self.pool.clone(), self.at, issuer, scope).id
+    }
+
+    /// Whether this marker's id is a scope job's: `<b|z|c><erase>-<u|s<shard>>-<placed>-<database>` after its issuer.
+    fn is_scope_job(&self) -> bool {
+        let Some((_, token)) = self.id.split_once('.') else { return false };
+        let parts: Vec<&str> = token.split('-').collect();
+        let hex = |part: &str, len: usize| part.len() == len && part.bytes().all(|byte| byte.is_ascii_hexdigit());
+        self.kind == DueKind::ScopeJob && parts.len() == 4
+            && parts[0].len() == 17 && matches!(&parts[0][..1], "b" | "z" | "c") && hex(&parts[0][1..], 16)
+            && (parts[1] == "u" || parts[1].strip_prefix('s').is_some_and(|shard| hex(shard, 8))) && hex(parts[2], 16) && hex(parts[3], 32)
     }
 
     pub(crate) fn lease_release(pool: Pool, db: Db, generation: u64) -> Self {
@@ -306,6 +336,7 @@ impl DueMarker {
         if marker.kind == DueKind::ResolveFamily { marker.family_erase_position()?; }
         if marker.kind == DueKind::LeaseRelease { marker.lease_generation()?; }
         if marker.kind == DueKind::AfterErase && !marker.is_after_erase() { return None; }
+        if marker.kind == DueKind::ScopeJob && !marker.is_scope_job() { return None; }
         Some(marker)
     }
 
@@ -617,7 +648,7 @@ fn armed_occurrence(index: &MarkerIndex, marker: &DueMarker, item: &str, body: &
     index.iter()
         .filter_map(|(key, entry)| Some((key, entry, DueMarker::from_index(&marker.pool, marker.subject(), key)?)))
         .find(|(_, entry, armed)| armed.kind == marker.kind && (sole
-            || (matches!(marker.kind, DueKind::ResolveFamily | DueKind::LeaseRelease | DueKind::AfterErase) && armed.id == marker.id)
+            || (matches!(marker.kind, DueKind::ResolveFamily | DueKind::LeaseRelease | DueKind::AfterErase | DueKind::ScopeJob) && armed.id == marker.id)
             || (untokened && entry.body.deadline == body.deadline)))
         .map(|(key, _, armed)| (key.clone(), armed))
 }

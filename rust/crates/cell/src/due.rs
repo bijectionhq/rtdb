@@ -8,8 +8,8 @@
 use std::time::Duration;
 
 pub use rtdb_writer::due::{
-    AfterErase, AppDue, DeriveInput, Disposition, DueKey, DuePurpose, DueReporter, DueSet, DueTarget, EndDisposition, OwedAfterErase, OwesAfterErase,
-    PendingRelease, Release, ReportApplied, ReportPosition, ReportStage, RowDeadlineDue,
+    AfterErase, AppDue, DeriveInput, Disposition, DueKey, DuePurpose, DueReporter, DueSet, DueTarget, EndDisposition, OwedAfterErase, OwedScope, OwesAfterErase,
+    PendingRelease, Release, ReportApplied, ReportPosition, ReportStage, RowDeadlineDue, ScopeJobDue,
     SourceDemand, derive, derive_from_reclaim,
 };
 

@@ -122,6 +122,9 @@ pub struct Sharded {
     memory: Arc<MemoryBudget>,
     /// The clock each shard's expiry sweep arms its timer on (SHARD-v2 R11).
     arming: rtdb_writer::expiry::ArmingClock,
+    /// Where each shard's writer arms the dues of the scoped-erase jobs it owes or orders (SHARD-v2 §5.1 R56): the pool's due
+    /// reporter under this database. `None` where the writer has none.
+    scope_dues: Option<super::ScopeDues>,
     limits: Limits,
     /// Where its shards' own databases are created: every shard, home included, owns a Logkeeper database (SHARD-v2 §2).
     own: Arc<dyn ShardDatabases>,
@@ -879,6 +882,35 @@ impl Sharded {
         Ok(confirmed)
     }
 
+    /// Runs `job`, a scoped-erase job the shard `due` names owes (SHARD-v2 §5.1 R56), over `jobs`, on that shard's writer at rest.
+    /// A shard another node runs runs its own jobs there: nothing runs here, and the report says so. A writer first folds what home
+    /// appended on its behalf, so a scan fired right after the switch reads the stage it was armed for.
+    pub(crate) async fn run_scope_job(
+        &mut self, due: &rtdb_writer::due::ScopeJobDue, jobs: &super::ScopeJobs,
+    ) -> Result<super::JobsReport> {
+        let Some(shard) = due.shard() else { return Ok(super::JobsReport::default()) };
+        self.resume();
+        self.rest().await?;
+        let placement = self.home.placement();
+        let elsewhere = shard != ShardId::HOME && self.runs_elsewhere(&placement, shard);
+        if elsewhere {
+            return Ok(super::JobsReport { elsewhere: true, ..Default::default() });
+        }
+        let writer = self.writers.get_mut(&shard).ok_or_else(|| Anomaly::from_code(rtdb_writer::errors::INCOMPLETE,
+            "No writer of the shard that owes a scoped-erase job runs here").with_context("shard", shard.0.into()))?;
+        writer.catch_up().await?;
+        writer.run_scope_job(due.job, jobs).await
+    }
+
+    /// Moves the database to the switch-over stage `stage` through home's writer at rest (SHARD-v2 §5.1 §6): `Registering` arms
+    /// every owner's scan before it lands. A stage never goes back.
+    pub(crate) async fn switch_scope(&mut self, stage: rtdb_format::log_record::shard::ScopeStage) -> Result<Version> {
+        self.resume();
+        self.rest().await?;
+        let writer = self.writers.get_mut(&ShardId::HOME).ok_or_else(|| invalid("Home's writer runs while shards do"))?;
+        writer.switch_scope(stage).await
+    }
+
     /// Fences, on every shard whose writer runs here, the writes and flush of each shard database of `members` against the
     /// committed family mask of the erase by unit at `erased_at` (SHARD-v2 R52, R53): each names its witness
     /// ([`ShardWriter::owner_fence_witness`]) once its writer applied the erase. A `member` no shard runs on any more, a shard
@@ -917,7 +949,7 @@ impl Sharded {
     pub(crate) fn resume(&mut self) {
         for (shard, writer) in std::mem::take(&mut self.writers) {
             let queue = self.queues.remove(&shard).unwrap_or_else(|| self.routes.open(shard));
-            let lane = Lane::spawn(writer.with_arming_clock(Arc::clone(&self.arming)), queue, Arc::clone(&self.routes), self.gate_of(shard), Arc::clone(&self.due));
+            let lane = Lane::spawn(writer.with_arming_clock(Arc::clone(&self.arming)).with_scope_dues(self.scope_dues.clone()), queue, Arc::clone(&self.routes), self.gate_of(shard), Arc::clone(&self.due));
             self.lanes.insert(shard, lane);
         }
         for (shard, mut queue) in std::mem::take(&mut self.queues) {
@@ -1478,6 +1510,7 @@ impl ShardedCore for WriterCore {
             routes: Arc::new(Routes::new(Arc::clone(&home))), due: home.roots_due(),
             roots: BTreeMap::new(), born: BTreeMap::new(), policy: None,
             memory: Arc::clone(&self.options().memory), arming: self.arming_clock(), limits: self.options().limits,
+            scope_dues: self.options().due_reporter.clone().map(|reporter| super::ScopeDues::new(reporter, self.options().database)),
             own: databases, own_ports: BTreeMap::new(), trimmed: BTreeMap::new(), endpoint: std::sync::OnceLock::new(),
             node: config.node.clone(), serving: config.serving.clone(), front: None,
             seat_intents: config.seat_intents.clone(), seat_candidates: config.seat_candidates.clone(), _failover: None,

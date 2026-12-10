@@ -31,7 +31,7 @@
         "rust/crates/database/src/adapter.rs"
       ],
       "require": {
-        "the receipt includes the owner confirmations from the sealed ledger": "let family = purge_family\\(&site, position, &entry\\)\\.await\\?;\\s*kept_totals\\.extend\\(entry\\.receipt_kept_totals\\(\\)\\.cloned\\(\\)\\);"
+        "the receipt includes the owner confirmations from the sealed ledger": "let family = purge_family\\(site, position, entry\\)\\.await\\?;\\s*kept_totals\\.extend\\(entry\\.receipt_kept_totals\\(\\)\\.cloned\\(\\)\\);"
       }
     }
   ]

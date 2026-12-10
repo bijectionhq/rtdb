@@ -19,7 +19,8 @@ use super::{
     placed::{anchored, defined, name_in, put_with, register_units, unit_anchored_at},
     *,
 };
-use crate::{BackfillGround, FileScan, PurgeReceipts, RetainedScopes, ScopeJobs};
+use crate::{BackfillGround, FileScan, PurgeReceipts, RetainedScopes, ScopeDues, ScopeJobs};
+use rtdb_writer::due::{DuePurpose, DueReporter, DueSet, OwedScope, ReportPosition, ScopeJobDue};
 
 /// Folds `change` into `writer`'s own anchor table, as an owner that had folded the records of it holds it.
 fn inject(writer: &mut ShardWriter, unit: &[u8; 32], change: AnchorChange) {
@@ -214,9 +215,8 @@ async fn s6_home_migrates_once_every_shard_s_scan_is_durable_and_not_before() {
         ground.scanned = scanned;
         let purges = Arc::new(Purges::default());
         let jobs = ScopeJobs { backfill: Arc::new(ground), receipts: purges.clone(), retained: purges };
-        let mut home = home.with_scope_jobs(jobs);
-        let report = home.run_scope_jobs().await.unwrap();
-        assert_eq!(report.switched, switched);
+        let report = home.run_scope_job(OwedScope::Backfill, &jobs).await.unwrap();
+        assert_eq!((report.switched, report.waiting), (switched, !switched), "home waits on another owner's scan, which a later fire asks again");
         two.catch_up().await.unwrap();
         assert_eq!(home.head().meta.shard_placement().scopes_erasure(), switched);
         assert_eq!(two.head().meta.shard_placement().scopes_erasure(), switched, "every shard folds the switch");
@@ -304,4 +304,104 @@ async fn k12_a_fork_member_derives_the_family_erase_and_compacts_its_anchor_afte
     let tombstone = anchor_of(&home, &unit_digest).unwrap();
     assert!(tombstone.compacted && tombstone.places.is_empty(), "the member's anchor holds no place id after its purge: {tombstone:?}");
     assert_eq!(receipts.rewritten.lock().unwrap()[0].get(&unit_digest), Some(&tombstone), "the inherited reference is rewritten to the tombstone");
+}
+
+/// A due reporter that records what is armed, in order, as the pool's would arm it.
+#[derive(Default)]
+struct Armed(Mutex<Vec<(uuid::Uuid, ScopeJobDue, i64)>>);
+
+impl Armed {
+    fn jobs(&self) -> Vec<(uuid::Uuid, ScopeJobDue, i64)> { self.0.lock().unwrap().clone() }
+}
+
+impl DueReporter for Armed {
+    fn report<'a>(
+        &'a self, database: uuid::Uuid, _: ReportPosition, set: &'a DueSet,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + Send + 'a>> {
+        Box::pin(async move {
+            for purpose in &set.entries {
+                if let DuePurpose::ScopeJob { due, at_micros } = purpose {
+                    self.0.lock().unwrap().push((database, *due, *at_micros));
+                }
+            }
+            Ok(())
+        })
+    }
+}
+
+fn jobs_over(ground: Files, purges: Arc<Purges>) -> ScopeJobs { ScopeJobs { backfill: Arc::new(ground), receipts: purges.clone(), retained: purges } }
+
+/// SHARD-v2 §5.1 §6 step 2, R56 (unrun): the move to `Registering` arms the scan of every owner as a due of the issuer targeted at
+/// it, at the database its stream lives in and the placement version, before the stage is appended; the move to `Scoped` arms none,
+/// and a writer with no reporter arms none.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s6_the_switch_to_registering_arms_each_owner_s_scan_as_a_due_and_the_scoped_switch_arms_none() {
+    let (_database, home, mut two) = defined().await;
+    let (armed, issuer) = (Arc::new(Armed::default()), uuid::Uuid::from_u128(0xd0));
+    let mut home = home.with_scope_dues(Some(ScopeDues::new(armed.clone(), issuer)));
+    home.switch_scope(ScopeStage::Registering).await.unwrap();
+    two.catch_up().await.unwrap();
+    let placement = home.head().meta.shard_placement().clone();
+    let expected: BTreeSet<(OwedScope, Option<ShardId>, uuid::Uuid, u64, i64)> = [ShardId::HOME, ShardId(2)].into_iter()
+        .map(|owner| (OwedScope::Backfill, Some(owner), placement.stream_of(owner).map_or(issuer, |stream| stream.database()), placement.version(), 0))
+        .collect();
+    let jobs = armed.jobs();
+    assert!(jobs.iter().all(|(under, ..)| *under == issuer), "armed as dues of the issuer");
+    assert_eq!(jobs.iter().map(|(_, due, at)| (due.job, due.shard(), due.database, due.placed, *at)).collect::<BTreeSet<_>>(), expected);
+    home.switch_scope(ScopeStage::Scoped).await.unwrap();
+    assert_eq!(armed.jobs().len(), jobs.len(), "the move to Scoped arms no scan");
+
+    let (_database, mut bare, _two) = defined().await;
+    bare.switch_scope(ScopeStage::Registering).await.unwrap();
+    assert!(bare.head().meta.shard_placement().registers_units(), "a writer with no reporter switches and arms nothing");
+}
+
+/// SHARD-v2 §5.1 K4, X8, R56 (unrun): a coordinator arms the clear of a freeze at the owner of each anchor it is about to freeze, for
+/// the instant the bound passes on the keeper-witnessed clock of its own head: the owner's due, not a lane's clock, clears it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn k4_a_coordinator_arms_the_freeze_clear_at_each_anchor_s_owner_for_the_instant_x8_passes() {
+    let (_database, mut home, mut two) = defined().await;
+    register_units(&mut home, &mut two).await;
+    let (armed, issuer) = (Arc::new(Armed::default()), uuid::Uuid::from_u128(0xd0));
+    let mut two = two.with_scope_dues(Some(ScopeDues::new(armed.clone(), issuer)));
+    let (at_home, at_two) = (digest(&unit_anchored_at(&two, ShardId::HOME)), digest(&unit_anchored_at(&two, ShardId(2))));
+    two.arm_freeze_clears(&[at_home, at_two, at_home]).await.unwrap();
+    let bound = two.head().cut().system_time.0 + i64::try_from(crate::FREEZE_CLEAR_AFTER.as_micros()).unwrap();
+    let jobs = armed.jobs();
+    assert_eq!(jobs.iter().map(|(_, due, at)| (due.job, due.shard(), *at)).collect::<BTreeSet<_>>(), BTreeSet::from([
+        (OwedScope::FreezeClear, Some(ShardId::HOME), bound), (OwedScope::FreezeClear, Some(ShardId(2)), bound),
+    ]), "one clear per owner, however many anchors it holds, at the bound on the head's witnessed time");
+}
+
+/// SHARD-v2 §5.1 R56 (unrun): a job the due runner fires runs what it owes and answers whether work is left: a freeze clear clears the
+/// stale freeze and waits on the live one; a compaction compacts what its receipts allow; a database that registers no unit owes
+/// no clear and no compaction, and its scan waits for the switch.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn r56_a_fired_job_runs_what_it_owes_and_answers_whether_work_is_left() {
+    let (_database, mut home, two) = defined().await;
+    let jobs = jobs_over(Files::of(Vec::new()), Arc::new(Purges::default()));
+    let mut two = two;
+    assert!(!two.head().meta.shard_placement().registers_units());
+    assert_eq!(two.run_scope_job(OwedScope::FreezeClear, &jobs).await.unwrap(), crate::JobsReport::default(), "nothing owed before the switch");
+    assert_eq!(two.run_scope_job(OwedScope::Compaction, &jobs).await.unwrap(), crate::JobsReport::default());
+    assert!(two.run_scope_job(OwedScope::Backfill, &jobs).await.unwrap().waiting, "a scan fired ahead of the stage waits for it");
+
+    register_units(&mut home, &mut two).await;
+    let (stale, live) = (digest(&unit_anchored_at(&home, ShardId::HOME)), {
+        let placement = home.head().meta.shard_placement().clone();
+        let first = digest(&unit_anchored_at(&home, ShardId::HOME));
+        digest(&(0u32..).map(|number| format!("young-{number}").into_bytes())
+            .find(|unit| placement.owner(anchor_cell(&digest(unit))).shard == ShardId::HOME && digest(unit) != first).unwrap())
+    });
+    let now = home.head().cut().system_time.0;
+    inject(&mut home, &stale, AnchorChange::Erasing { plan: [7; 32], since_micros: now - 6_000_000 });
+    inject(&mut home, &live, AnchorChange::Erasing { plan: [8; 32], since_micros: now });
+    let first = home.run_scope_job(OwedScope::FreezeClear, &jobs).await.unwrap();
+    assert_eq!((first.cleared, first.waiting), (1, true), "the stale freeze clears and the live one waits for a later fire");
+    assert_eq!(first.until, Some(Timestamp(now + 5_000_000)), "which comes due when the live freeze passes the bound");
+    home.catch_up().await.unwrap();
+    assert_eq!(anchor_of(&home, &stale).unwrap().erasing, None);
+    inject(&mut home, &live, AnchorChange::Clear { plan: [8; 32] });
+    let second = home.run_scope_job(OwedScope::FreezeClear, &jobs).await.unwrap();
+    assert_eq!((second.cleared, second.waiting, second.until), (0, false, None), "nothing is left for a later fire");
 }

@@ -58,6 +58,10 @@ pub(crate) enum Request {
     Start(NonZeroU32),
     Split { giver: ShardId, receiver: ShardId, places: Vec<PlaceRange>, node: Option<String> },
     Merge(ShardId),
+    /// Runs the scoped-erase job a due names on its owner's writer (SHARD-v2 §5.1 R56).
+    ScopeJob { due: rtdb_writer::due::ScopeJobDue, jobs: super::ScopeJobs },
+    /// Moves the database to a switch-over stage (SHARD-v2 §5.1 §6).
+    SwitchScope(rtdb_format::log_record::shard::ScopeStage),
 }
 
 /// The answer to a [`Request`].
@@ -67,6 +71,8 @@ pub(crate) enum Answer {
     Started,
     Split(Handoff),
     Merged(Version),
+    ScopeJob(super::JobsReport),
+    ScopeSwitched(Version),
 }
 
 fn no_runtime() -> Anomaly {
@@ -247,6 +253,8 @@ impl Plane for ShardPlane {
             }
             Request::Split { giver, receiver, places, node } => Answer::Split(core.split_shard(giver, receiver, places, node).await?),
             Request::Merge(shard) => Answer::Merged(core.merge_shard_back(shard).await?),
+            Request::ScopeJob { due, jobs } => Answer::ScopeJob(core.sharded_or_refuse()?.run_scope_job(&due, &jobs).await?),
+            Request::SwitchScope(stage) => Answer::ScopeSwitched(core.sharded_or_refuse()?.switch_scope(stage).await?),
         };
         Ok(Box::new(answer))
     }
@@ -280,6 +288,14 @@ pub trait WriterShards {
 
     /// Merges `shard` back into home, answering the version of the `Place` that gave its places back: idempotent.
     async fn merge_shard(&self, shard: ShardId) -> Result<Version>;
+
+    /// Runs `due`, a scoped-erase job its owner owes (SHARD-v2 §5.1 R56), over `jobs`, on the owner's writer: what the due runner
+    /// asks when the due fires. A database of one shard owes none and answers an empty report.
+    async fn run_scope_job(&self, due: rtdb_writer::due::ScopeJobDue, jobs: super::ScopeJobs) -> Result<super::JobsReport>;
+
+    /// Moves the database to the switch-over stage `stage` (SHARD-v2 §5.1 §6), answering the version of its `ScopeSwitch`. The
+    /// move to `Registering` arms the scan of every owner. A database of one shard has none to switch and refuses.
+    async fn switch_scope(&self, stage: rtdb_format::log_record::shard::ScopeStage) -> Result<Version>;
 }
 
 async fn ask(writer: &WriterHandle, request: Request) -> Result<Answer> {
@@ -328,6 +344,23 @@ impl WriterShards for WriterHandle {
     async fn merge_shard(&self, shard: ShardId) -> Result<Version> {
         match ask(self, Request::Merge(shard)).await? {
             Answer::Merged(version) => Ok(version),
+            _ => Err(no_runtime()),
+        }
+    }
+
+    async fn run_scope_job(&self, due: rtdb_writer::due::ScopeJobDue, jobs: super::ScopeJobs) -> Result<super::JobsReport> {
+        if !self.plane_running() {
+            return Ok(super::JobsReport::default());
+        }
+        match ask(self, Request::ScopeJob { due, jobs }).await? {
+            Answer::ScopeJob(report) => Ok(report),
+            _ => Err(no_runtime()),
+        }
+    }
+
+    async fn switch_scope(&self, stage: rtdb_format::log_record::shard::ScopeStage) -> Result<Version> {
+        match ask(self, Request::SwitchScope(stage)).await? {
+            Answer::ScopeSwitched(version) => Ok(version),
             _ => Err(no_runtime()),
         }
     }

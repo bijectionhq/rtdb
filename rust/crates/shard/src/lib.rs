@@ -152,7 +152,7 @@ pub use topology::{
 };
 pub use writer::{
     BACKFILL_BATCH, BackfillGround, BackfillReport, FREEZE_CLEAR_AFTER, FileScan, JobsReport, PeerReads, PurgeReceipts, RetainedScopes,
-    SCOPE_JOBS_PERIOD, SHARD_TAIL_BELOW_HEAD, ScopeJobs, assemble_unique_claims, cross_shard, row_cell, row_cell_by, ShardRequest, ShardWriter,
+    SHARD_TAIL_BELOW_HEAD, ScopeDues, ScopeJobs, assemble_unique_claims, cross_shard, row_cell, row_cell_by, ShardRequest, ShardWriter,
     ShardWriterParts,
 };
 

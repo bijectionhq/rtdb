@@ -181,8 +181,6 @@ async fn drive(
     loop {
         // This shard's own next expiry, armed over the places it owns (SHARD-v2 R11): a timer, never a decision input.
         let expiry = writer.expiry_delay();
-        // This shard's scoped-erase jobs (SHARD-v2 §5.1 R56): the switch-over scan, the freeze clear, the post-purge compaction.
-        let scope = writer.scope_jobs_delay();
         let first = tokio::select! {
             biased;
             () = stop.cancelled() => break,
@@ -203,12 +201,6 @@ async fn drive(
                     && let Err(error) = writer.catch_up().await
                 {
                     tracing::warn!(code = %error.code, shard = shard.0, "A shard writer did not fold the frames home appended on its behalf");
-                }
-                continue;
-            }
-            () = async { tokio::time::sleep(scope.expect("armed scope jobs")).await }, if scope.is_some() => {
-                if let Err(error) = writer.run_scope_jobs().await {
-                    tracing::warn!(code = %error.code, shard = writer.shard().0, "The shard's scoped-erase jobs will run again");
                 }
                 continue;
             }
@@ -271,12 +263,6 @@ async fn drive(
                 Ok(()) => moved.into_iter().for_each(|job| routes.dispatch(job)),
                 Err(error) => moved.into_iter().for_each(|job| job.reply.send(Err(error.clone()))),
             }
-        }
-        // A busy lane would never idle into its timer: its jobs run between batches once due.
-        if writer.scope_jobs_delay().is_some_and(|delay| delay.is_zero())
-            && let Err(error) = writer.run_scope_jobs().await
-        {
-            tracing::warn!(code = %error.code, shard = writer.shard().0, "The shard's scoped-erase jobs will run again");
         }
         if trim.must_flush() {
             due.notify_one();

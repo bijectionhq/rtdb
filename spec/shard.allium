@@ -455,7 +455,7 @@ entity ShardAppendAtCut {
 -- The switch-over scan registers (unit, place) with the owner's marker for every row of the retained history and the staged parts that predates the registration, and writes the fingerprint-set sidecar of each older file after its rows registered; it is restartable and idempotent, and home appends Scoped (the switch-over's Migrated) only once every shard's scan is durable.
 -- A freeze whose coordinator died is cleared by Clear{plan} once slot_window_max (X8) passed, only by the anchor's current owner, only for the named plan and only while the unit is open.
 -- Once a closed unit's purge receipt landed its anchor is reduced to {digest, closed, plan history} in the live row and every retained version; a fork member compacts its inherited reference after its own purge.
--- Rust: shard writer::scope_jobs (ScopeJobs, backfill_scope, clear_stale_freezes, compact_purged, migrate_scope), tx AnchorCommit::{Backfill, Clear, Compact}, maintenance::unit_backfill, UnitScopes::{tombstones, compacted}; the shell is scoped-erase.
+-- Rust: shard writer::scope_jobs (ScopeJobs, run_scope_job, arm_backfills, arm_freeze_clears, backfill_scope, clear_stale_freezes, compact_purged, migrate_scope), writer due::ScopeJobDue (each job is a due of the issuer targeted at its owner, never a lane clock), tx AnchorCommit::{Backfill, Clear, Compact}, maintenance::unit_backfill, UnitScopes::{tombstones, compacted}; the shell is scoped-erase.
 invariant AnAnchorIsKeptHonestByItsOwner {
     for anchor in AnchorAtCut:
         anchor.stale_freezes_left_past_x8 = 0
