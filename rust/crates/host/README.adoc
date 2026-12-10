@@ -19,6 +19,8 @@ Ordinary listener-setup failures close the unstarted node and drain its resource
 Inspection-only callers use `ServerDriver::close_without_run` to release bound listeners and drain resources without starting database workers.
 The active server owner requests listener shutdown and joins their connection work before stopping and joining the node.
 Configured tracing starts a bounded OTLP HTTP exporter under the server owner.
+OTLP and Azure Monitor use the process network and an Infrastructure grant for the configured collector origin.
+Supply the pinned HTTPS PEM bundle in `tracer.caCertificate` or the `!AzureMonitor` module's `caCertificate`.
 Shutdown closes trace admission after joining database work, drains admitted exports within thirty seconds and joins the exporter before returning.
 Trace exporter failures report diagnostics without failing user queries or transactions.
 Configured CloudWatch and Azure Monitor modules construct native clients and publish from the shared registry's sixty-second step accumulators.

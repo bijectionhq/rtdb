@@ -5,7 +5,8 @@ Configuration and credential aliases are passive values and lookups.
 The connection parser produces one immutable account, endpoint, and credential choice.
 Inline account keys and node-local alias connection strings retain the JVM precedence rules.
 Connection strings support account keys, SAS tokens, explicit Blob endpoints, endpoint suffixes, and Azurite development storage.
-The native store creates its container idempotently before returning.
+Opening the native store probes an existing container through the supplied `rtdb-outbound` Infrastructure client.
+The grant covers the exact storage endpoint and uses configured pins for HTTPS.
 Object keys include the configured prefix and the supplied storage-version and epoch root.
 Shared immutable publication retains conditional creation and exact retry comparisons.
 

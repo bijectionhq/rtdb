@@ -6,7 +6,8 @@
 -- External grants admit source destinations (Postgres hosts, brokers, schema registries and token endpoints) against the configured egress policy.
 -- External grants always refuse instance metadata.
 -- OIDC discovery and every issuer-advertised endpoint require HTTPS and an External grant scoped to the issuer host and configured endpoint hosts.
--- OIDC establishes trust using the issuer's configured pins.
+-- Each HTTPS exchange verifies the server under explicitly configured trust anchors.
+-- OIDC uses the anchor bundle attached to the issuer for discovery and all issuer-advertised endpoints.
 -- Infrastructure grants admit only the exact configured HTTP origins.
 -- Azure Blob Storage, GCS, the signed issuance function, OTLP and Azure Monitor connect with Infrastructure grants and supply configured anchors for HTTPS.
 -- A configured instance metadata service has a typed Infrastructure target that URL admission cannot produce.

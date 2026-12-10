@@ -2,7 +2,8 @@
 
 Implements byte storage against Google Cloud Storage.
 `GcsConfig` is an immutable passive value.
-`open` constructs a native storage client behind the shared immutable-publication adapter.
+`open` probes the bucket through the supplied `rtdb-outbound` Infrastructure client.
+The grant covers the exact storage endpoint and uses configured pins for HTTPS.
 The configured prefix and supplied storage-version and epoch root determine every object key.
 The project ID remains part of persisted configuration; GCS object requests address the globally named bucket.
 

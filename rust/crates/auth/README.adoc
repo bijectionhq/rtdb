@@ -29,6 +29,9 @@ Other database reads and writes check the authenticated `Principal`'s rights dir
 Configured users and superuser flags are exposed through a charged `AuthUsers` snapshot without password material.
 
 OIDC supports password, client-credentials, device, and refresh-token grants for authentication only.
+OIDC discovery and issuer-advertised endpoints use the HTTPS External scope supplied by `rtdb-outbound`.
+Configure the issuer's PEM anchors in `issuerCaCertificate` and list any other discovery endpoint hosts in `endpointHosts`.
+The HTTPS verifier uses only those pinned anchors.
 RTDB interprets no custom issuer claims: OIDC verifies the issuer, optional audience, and UserInfo `sub` to produce an issuer-qualified `AccountIdentity::Oidc`, and every OIDC login yields configured access.
 A `Principal`'s authority is exactly `Configured` or `Capability`; authority an issuer grants beyond configured access arrives only as a capability chain from a registered root.
 A `Trust` rule grants configured access to chainless connections only and confers no identity on a capability chain; to give chain sessions an account identity, put a proving method on the rule.

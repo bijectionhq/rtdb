@@ -128,7 +128,10 @@ A node holds a database only while the keepers admit its `Writer` claim on the d
 The `deployment` section names the object bucket and prefix, the storage domain and its KMS key home; the engine's `domainStorage` section carries only collection and cache settings.
 Every cloud deployment supplies `deployment.cloud.metrics.namespace` for its nodes' CloudWatch exporter.
 The cell module renders this destination as `rtdb.metrics` alongside the other deployment settings.
-Each process presents a node identity: `--trust FILE` with either `--certificate FILE --private-key FILE` (a PKCS#8 DER key) or `--identity-url URL`, the cell's issuance function; the image builds the `aws` feature that it needs.
+Each process presents a node identity using either certificate files or the cell's issuance function.
+For issuance, set `deployment.cloud.identity.issued.url` and the pinned HTTPS PEM bundle `deployment.cloud.identity.issued.caCertificate`.
+The deployment's separate `trust` bundle verifies the issued node certificates.
+Operator commands use `--trust FILE` and either `--certificate FILE --private-key FILE` or `--identity-url URL --identity-ca FILE`.
 The certificate names `{node, cell, pool}`; the control process's certificate names the cell's reserved pool `control`.
 Renewal installs a new chain over the same key, so writers never release because of it.
 `--registers` selects the conditional register store, for example `s3://BUCKET/PREFIX` in the image.

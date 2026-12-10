@@ -9,6 +9,19 @@ RTDB is an immutable, bitemporal SQL and XTQL database written in Rust, built on
 * *SQL and XTQL*: serves SQL and XTQL over PostgreSQL wire protocol (pgwire) and Arrow Flight SQL.
 * *Object-storage native*: stores columnar Arrow trie segments on S3, Azure Blob Storage, GCS, or local filesystem storage with consensus-backed log durability.
 
+== Outbound connections
+
+RTDB source adapters, OIDC, Azure Blob Storage, GCS, signed node issuance, OTLP and Azure Monitor reach HTTP endpoints through `rtdb-outbound` over `rtdb-net`.
+The client dials an admitted address from a single resolution, bounds response bodies, and follows no redirects.
+Source destinations use the node's `egress` policy under an External grant.
+OIDC uses an External grant for the issuer host and any explicit `authn.endpointHosts`, requires HTTPS for discovery and all discovered endpoints, and requires a pinned PEM bundle in `authn.issuerCaCertificate`.
+
+Each migrated infrastructure client uses an exact origin grant keyed by scheme, host and port.
+Supply the HTTPS CA bundle in `deployment.cloud.objects.azure.caCertificate`, `deployment.cloud.objects.gcs.caCertificate`, `deployment.cloud.identity.issued.caCertificate`, `tracer.caCertificate`, or the `caCertificate` of a `!AzureMonitor` module, as applicable.
+For operator commands that use `--identity-url`, pass the HTTPS bundle as `--identity-ca FILE` alongside the cell's separate `--trust FILE`.
+These HTTPS connections use the supplied pins exclusively.
+An instance-metadata target is available only through a typed Infrastructure grant for the configured metadata service.
+
 == Development
 
 See link:dev/README.adoc[Developing RTDB], link:dev/CODING.adoc[Coding practices], link:dev/architecture/README.md[Crate architecture], and link:spec/rtdb.allium[System guarantees].
