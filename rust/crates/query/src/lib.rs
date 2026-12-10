@@ -1,5 +1,7 @@
 mod point_read;
 mod side_indexes;
+mod text_scores;
+pub use text_scores::TextStatisticsFootprint;
 pub mod capture;
 pub use capture::{CommittedCapture, OverlaidCapture, ReadCapture, ReadLease};
 mod context;

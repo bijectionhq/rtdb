@@ -654,6 +654,7 @@ pub struct QueryContext {
     pub(crate) spill: Arc<SpillRegion>,
     pub(crate) tracing: QueryTracing,
     pub(crate) operator_root: Option<Arc<Self>>,
+    pub(crate) text_bindings: Option<Arc<crate::text_scores::TextBindings>>,
     pub(crate) snapshot_token: Option<Arc<str>>,
     pub(crate) query_cpu: Option<Arc<crate::QueryCpu>>,
     plaintext: Arc<PlaintextView>,
@@ -751,7 +752,7 @@ impl QueryContext {
                 Some((name, reservation))
             });
         }
-        Ok(Arc::new(Self { catalog, memory, current_time, timezone, session_env, statement_instant, host, options, cancellation: parent_cancellation.child_token(), owner_cancellation: owner_cancellation.child_token(), spill, tracing, operator_root: None, snapshot_token, query_cpu: cpu, plaintext, delivery_guard, visibility: reader_scope.into(), read_ctx }))
+        Ok(Arc::new(Self { catalog, memory, current_time, timezone, session_env, statement_instant, host, options, cancellation: parent_cancellation.child_token(), owner_cancellation: owner_cancellation.child_token(), spill, tracing, operator_root: None, text_bindings: None, snapshot_token, query_cpu: cpu, plaintext, delivery_guard, visibility: reader_scope.into(), read_ctx }))
     }
 
     /// This statement's context under the settings its own `SETTING` clause resolved to (Pass J §3.2): the clock it
@@ -1404,6 +1405,9 @@ fn spill_replay_honours_execution_and_owner_cancellation_and_releases_its_quota(
 }
 
 impl ExpressionContext for QueryContext {
+    fn text_scores(&self) -> Option<&dyn rtdb_lang::context::TextScores> {
+        self.text_bindings.as_deref().map(|bindings| bindings as &dyn rtdb_lang::context::TextScores)
+    }
     fn session_env(&self) -> &rtdb_lang::SessionEnv { &self.session_env }
     fn statement_instant(&self) -> rtdb_lang::StatementInstant { self.statement_instant }
     fn current_time(&self) -> rtdb_value::instant_text::Instant { self.current_time }

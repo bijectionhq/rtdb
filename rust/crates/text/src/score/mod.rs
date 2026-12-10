@@ -19,7 +19,7 @@ pub use weights::{Corpus, Statistics, stored_length};
 pub struct Scorer {
     query: Query,
     weights: Weights,
-    expanded_idfs: BTreeMap<String, f64>,
+    expanded_idfs: Option<BTreeMap<String, f64>>,
 }
 
 impl Scorer {
@@ -31,11 +31,11 @@ impl Scorer {
             }
         }
         let expanded_idfs = match statistics {
-            Statistics::Corpus(corpus) if query.has_patterns() => corpus.frequencies.iter()
-                .filter(|(token, _)| query.scores_token(token))
+            Statistics::Corpus(corpus) if query.has_patterns() => Some(corpus.frequencies.iter()
+                .filter(|(token, _)| corpus.documents != 0 && query.scores_token(token))
                 .map(|(token, &df)| (token.clone(), idf(i128::from(corpus.documents), i128::from(df))))
-                .collect(),
-            _ => BTreeMap::new(),
+                .collect()),
+            _ => None,
         };
         Self { query, weights, expanded_idfs }
     }
@@ -85,7 +85,7 @@ impl Scorer {
                 }
             }));
             matched.into_iter().map(|(token, tf)| {
-                let idf = self.expanded_idfs.get(&token).copied().unwrap_or(1.0);
+                let idf = self.expanded_idfs.as_ref().map_or(1.0, |terms| terms.get(&token).copied().unwrap_or_default());
                 self.weights.score_with_idf(idf, tf, length)
             }).sum()
         } else {

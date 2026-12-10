@@ -10,7 +10,7 @@ use rtdb_typed::index::{
     projection::{TEXT_DOCUMENT, TEXT_TERM, VersionId},
     section::{IndexRead, ScanDirection, SignedEntry},
 };
-use rtdb_text::{Analyzer, query::Query, score::{Scorer, Statistics}, spec::SearchSpec};
+use rtdb_text::{Analyzer, query::Query, spec::SearchSpec};
 use rtdb_value::{
     error::{Anomaly, Result},
     id::{Iid, TableRef},
@@ -304,7 +304,6 @@ impl IndexReader for SearchReader {
         let payload = SearchClaimPayload::decode(&claim.payload)?;
         let ordinal = declaration.columns.iter().position(|column| column == &payload.column)
             .ok_or_else(|| Anomaly::from_code(crate::errors::INVALID_CLAIM, "The search claim names an undeclared column"))?;
-        let text = partition.parameters.resolve_fixed_text(&payload.query)?;
         check_cancellation(partition)?;
         let range = prefix_range(ordered_place(b""));
         let held = captured_sections(
@@ -312,12 +311,13 @@ impl IndexReader for SearchReader {
         ).await?;
         let read = held.read();
         let now = partition.partition.read().cut().system_time.0;
-        let query = Query::analyzed(spec.analyzer, text).ok().filter(Query::supports_postings_intersection);
-        let Some(query) = query else { return document_candidates(&read, partition, now); };
         let mut charge = partition.memory.reserve(0)?;
         let allocation = Arc::get_mut(&mut charge).expect("the reader owns the posting reservation");
         match &claim.shape {
             ClaimShape::Narrow => {
+                let text = partition.parameters.resolve_fixed_text(&payload.query)?;
+                let query = Query::analyzed(spec.analyzer, text).ok().filter(Query::supports_postings_intersection);
+                let Some(query) = query else { return document_candidates(&read, partition, now); };
                 let mut hits = BTreeMap::<VersionId, usize>::new();
                 for (offset, term) in query.terms().iter().enumerate() {
                     for entry in term_entries(&read, term, partition.bounds, now) {
@@ -335,12 +335,12 @@ impl IndexReader for SearchReader {
                 Ok(IndexAnswer::Candidates(CandidateIids::from_set(iids, partition.memory)?))
             }
             ClaimShape::Ordered { descending: true, nulls_first, .. } => {
-                // SQL's scalar has the same row-local weights as the bound.
-                let scorer = Arc::new(Scorer::new(query, Statistics::Unit));
-                let Some(rank) = scorer.for_ranking() else { return document_candidates(&read, partition, now); };
+                let Some(rank) = partition.text_scorer.and_then(|scorer| scorer.for_ranking()) else {
+                    return document_candidates(&read, partition, now);
+                };
                 let direction = Direction::new(true, *nulls_first);
                 let mut scores = BTreeMap::<VersionId, f64>::new();
-                for (offset, term) in scorer.query().terms().iter().enumerate() {
+                for (offset, term) in rank.scorer().query().terms().iter().enumerate() {
                     for entry in term_entries(&read, term, partition.bounds, now) {
                         check_cancellation(partition)?;
                         let (frequency, length) = term_counts(entry)?;

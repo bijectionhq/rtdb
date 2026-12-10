@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use futures::StreamExt;
 use rtdb_fold_persisted::{read::Partition, snapshot::Snapshot};
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_plan::{ClaimShape, Scan, ScanPath};
+use rtdb_plan::{ClaimShape, Expr, ScalarId, Scan, ScanPath};
 use rtdb_columnar::ColumnBatch;
 use rtdb_query_operators::join_filters::Pushdowns;
 use rtdb_query_scan::{BoundMerge, CandidateIids, JoinFilterBuild, JoinFilterObservation, OrderedHeadSource, PartitionRead, PartitionScan, ScanFragment, ScanObservation, ScanPart, ScanParts, basis::bounds};
@@ -129,6 +129,7 @@ impl ScanCursor {
                     parameters,
                     memory: &execution.context.memory,
                     cancellation: &execution.context.cancellation,
+                    text_scorer: ordered_text_scorer(claim, &execution)?,
                 };
                 match reader.read(claim, declaration, &read_context).await? {
                     IndexAnswer::Ordered(stream) if matches!(claim.shape, ClaimShape::Ordered { .. }) => {
@@ -203,7 +204,7 @@ impl ScanCursor {
                 }
                 OpenedPartition::Primary(primary) => primary,
             };
-            let split_allowed = primary.candidate_iids.is_none() && scan.access.points().is_none();
+            let split_allowed = primary.candidate_iids.is_none() && scan.access.points().is_none() && context.text_bindings.is_none();
             let mut read = partition_read(scan.clone(), &execution, snapshot, storage, bounds, &primary,
                 pushdowns.clone(), canonical_entity_iids)?;
             read.confined = confined;
@@ -240,6 +241,31 @@ impl ScanCursor {
         let parts = ScanParts::new(parts, fragmenter, observation, Arc::clone(&execution.context.memory));
         Ok(Self { parts, _reservation: reservation })
     }
+}
+
+fn ordered_text_scorer<'a>(
+    claim: &rtdb_plan::AccessClaim, execution: &'a Execution,
+) -> Result<Option<&'a Arc<rtdb_text::score::Scorer>>> {
+    let ClaimShape::Ordered { order_key: Expr::Call { dispatch, args, .. }, .. } = &claim.shape else { return Ok(None); };
+    if dispatch.scalar_id() != ScalarId::SearchScore { return Ok(None); }
+    let [Expr::Column { id, .. }, probe, ..] = args.as_slice() else {
+        return Err(invalid(rtdb_lang::errors::REQUIRES_INDEX, "An ordered text claim requires a stored column"));
+    };
+    let probe = match probe {
+        Expr::Literal(value) => Some(value),
+        Expr::Parameter { index, .. } => execution.parameters.as_parameters().get(*index)?,
+        _ => None,
+    };
+    if matches!(probe, Some(rtdb_value::value::Value::Null | rtdb_value::value::Value::Undefined)) {
+        return Ok(None);
+    }
+    let analyzer = rtdb_plan::call_analyzer(ScalarId::SearchScore, args)?;
+    let scorer = match probe {
+        Some(rtdb_value::value::Value::Utf8(probe)) => execution.context.text_bindings.as_ref()
+            .and_then(|binding| binding.scorer(*id, probe, analyzer)),
+        _ => None,
+    };
+    scorer.map(Some).ok_or_else(|| invalid(rtdb_lang::errors::REQUIRES_INDEX, "An ordered text claim requires an admitted scorer"))
 }
 
 fn plan_bound_parameters(

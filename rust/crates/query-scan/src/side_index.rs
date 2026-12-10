@@ -42,6 +42,8 @@ pub struct PartitionReadContext<'a> {
     pub parameters: &'a BoundParameters,
     pub memory: &'a Arc<MemoryBudget>,
     pub cancellation: &'a CancellationToken,
+    /// Ordered text claims use the scorer already admitted for their SQL order expression.
+    pub text_scorer: Option<&'a Arc<rtdb_text::score::Scorer>>,
 }
 
 /// Passive read port implemented by each side-index plug-in.

@@ -4,10 +4,10 @@ use std::{
 };
 
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_fold_persisted::PartitionState;
+use rtdb_fold_persisted::{HeadState, catalog::PageCache, history::DbHead, meta::BranchTable, read};
 use rtdb_fold_persisted::live::TransactionBuffer;
 use rtdb_fold_persisted::snapshot::Snapshot;
-use rtdb_query_scan::side_index::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
+use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, Observation, PreparedQuery, QueryContext, QueryHost, QueryOptions, ReadSettings};
 use rtdb_value::labels::ReaderScope;
 use rtdb_sql::PrepareOptions;
 use rtdb_unit_store::cache::BufferPool;
@@ -41,21 +41,8 @@ fn history(include_hidden: bool) -> Result<Snapshot> {
 }
 
 async fn query(snapshot: &Snapshot, labels: impl IntoIterator<Item = u8>, sql: &str) -> Result<Vec<Vec<Value>>> {
-    let memory = MemoryBudget::new(1 << 24);
-    let scope = LabelScope {
-        read: labels.into_iter().map(|label| vec![label]).collect::<BTreeSet<_>>(),
-        ..LabelScope::default()
-    };
-    let storage = Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));
-    let governed = snapshot.clone().with_label_columns([(docs(), "label".into())].into());
-    let catalog = CatalogSnapshot::new(
-        "xtdb",
-        BTreeMap::from([("xtdb".into(), DatabaseSnapshot::new(vec![rtdb_fold_persisted::read::over_bare_snapshot(governed)], storage, rtdb_query_scan::side_index::open_source))]))?;
-    let prepared = rtdb_sql::prepare_in(sql, &catalog, &PrepareOptions::default(), &memory)?;
-    let cancellation = CancellationToken::new();
-    let settings = rtdb_query_scan::side_index::ReadSettings { reader_scope: ReaderScope::scoped(scope), ..rtdb_query_scan::side_index::ReadSettings::at(SYSTEM, "UTC") };
-    let context = QueryContext::hosted(catalog, rtdb_query_scan::side_index::QueryHost::detached(), rtdb_query_scan::side_index::Observation::unobserved(), settings, Arc::clone(&memory), QueryOptions::default(), &cancellation, &cancellation)?;
-    let mut cursor = PreparedQuery::from_prepared(prepared, &memory)?.execute(context, Vec::new()).await?;
+    let (cursor, _) = open(snapshot, labels, sql).await?;
+    let mut cursor = cursor;
     let mut rows = Vec::new();
     while let Some(page) = cursor.next_batch().await? {
         let batch = page.as_record_batch();
@@ -70,8 +57,47 @@ async fn query(snapshot: &Snapshot, labels: impl IntoIterator<Item = u8>, sql: &
     Ok(rows)
 }
 
+async fn open(snapshot: &Snapshot, labels: impl IntoIterator<Item = u8>, sql: &str) -> Result<(rtdb_query::QueryCursor, Option<rtdb_query::TextStatisticsFootprint>)> {
+    use rtdb_value::coord::{Cut, SpaceId, TimedCut};
+
+    let memory = MemoryBudget::new(1 << 24);
+    let scope = LabelScope {
+        read: labels.into_iter().map(|label| vec![label]).collect::<BTreeSet<_>>(),
+        ..LabelScope::default()
+    };
+    let storage = Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));
+    let units = rtdb_unit_store::memory::writer();
+    let database = [1; 16];
+    let head = HeadState::empty(SpaceId([1; 32]), DbHead::genesis(database), &units,
+        PageCache::new(Arc::clone(&memory)), Default::default(), rtdb_keys::memory::lineage_keys());
+    let cut = TimedCut { basis: Cut::new(database, 2), system_time: SYSTEM };
+    let declaration = rtdb_format::derived::IndexDeclaration {
+        table: docs(), generation: 1, name: "by_body".into(),
+        kind: rtdb_fold_persisted::index::sql::SEARCH_KIND, columns: vec!["body".into()], partition_columns: vec![],
+        spec: rtdb_text::spec::SearchSpec { analyzer: rtdb_text::Analyzer::Simple, history: false }.encode(),
+    };
+    let definition = BranchTable {
+        side_indexes: [(declaration.name.clone(), declaration)].into(),
+        visibility: Some(rtdb_value::labels::Visibility { column: "label".into() }),
+        ..BranchTable::default()
+    };
+    let meta = head.meta.advance(cut)?.define(docs(), definition, Timestamp::MIN)?;
+    let governed = snapshot.clone().with_label_columns([(docs(), "label".into())].into());
+    let read = read::read(&head.with_snapshot(governed).with_meta(Arc::new(meta)), None, cut)?;
+    let catalog = CatalogSnapshot::new(
+        "xtdb",
+        BTreeMap::from([("xtdb".into(), DatabaseSnapshot::new(vec![read], storage, rtdb_query::open_source))]))?;
+    let prepared = rtdb_sql::prepare_in(sql, &catalog, &PrepareOptions::default(), &memory)?;
+    let cancellation = CancellationToken::new();
+    let settings = ReadSettings { reader_scope: ReaderScope::scoped(scope), ..ReadSettings::at(SYSTEM, "UTC") };
+    let context = QueryContext::hosted(catalog, QueryHost::detached(), Observation::unobserved(), settings, Arc::clone(&memory), QueryOptions::default(), &cancellation, &cancellation)?;
+    let cursor = PreparedQuery::from_prepared(prepared, &memory)?.execute(context, Vec::new()).await?;
+    let footprint = cursor.text_statistics_footprint();
+    Ok((cursor, footprint))
+}
+
 #[tokio::test]
-async fn label_visibility_precedes_expression_errors_and_keeps_ranked_scores_row_local() -> Result<()> {
+async fn label_visibility_precedes_expression_errors_and_scopes_the_exact_corpus() -> Result<()> {
     let visible = history(false)?;
     let mixed = history(true)?;
     let rank = "SELECT _id, SEARCH_SCORE(body, 'report') AS score FROM docs \
@@ -80,6 +106,11 @@ async fn label_visibility_precedes_expression_errors_and_keeps_ranked_scores_row
     assert_eq!(query(&mixed, [1], rank).await?, expected_rank);
     assert_eq!(expected_rank.len(), 1);
     assert_eq!(expected_rank[0][0], Value::I64(1));
+    assert_ne!(query(&mixed, [1, 2], rank).await?, expected_rank);
+    let (_, footprint) = open(&mixed, 1..=65, rank).await?;
+    assert_eq!(footprint, Some(rtdb_query::TextStatisticsFootprint {
+        exact_statistics: true, text_statistics_partition_limit: true,
+    }));
 
     let divide = "SELECT _id, 100 / divisor FROM docs ORDER BY _id";
     let public = query(&visible, [1], divide).await?;
@@ -108,7 +139,7 @@ async fn a_match_on_an_admitted_erasures_value_returns_nothing() -> Result<()> {
             } else {
                 snapshot
             };
-            let database = DatabaseSnapshot::new(vec![rtdb_fold_persisted::read::over_bare_snapshot(snap)], storage, rtdb_query_scan::side_index::open_source);
+            let database = DatabaseSnapshot::new(vec![rtdb_fold_persisted::read::over_bare_snapshot(snap)], storage, rtdb_query::open_source);
             let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]))?;
             let prepared = rtdb_sql::prepare_in(sql, &catalog, &PrepareOptions::default(), &memory)?;
             let context = QueryContext::new(catalog, Arc::clone(&memory), SYSTEM, "UTC", QueryOptions::default(), &CancellationToken::new())?;

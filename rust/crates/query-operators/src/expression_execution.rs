@@ -29,6 +29,7 @@ pub trait ExpressionContext: BatchWork + Send {
     fn entropy(&self) -> Option<&dyn rtdb_effects::Entropy> { None }
     fn monotonic(&self) -> Option<&dyn rtdb_effects::Monotonic> { None }
     fn catalog(&self) -> Option<&dyn PgCatalogLookup>;
+    fn text_scores(&self) -> Option<&dyn rtdb_lang::context::TextScores> { None }
     fn snapshot_token(&self) -> Option<&str>;
     fn cancellation(&self) -> &CancellationToken;
     fn owner_cancellation(&self) -> &CancellationToken;
@@ -60,14 +61,16 @@ impl ExpressionExecution {
         cancellation: &'a TokenCancellation<'a>,
         names: &'a CatalogNamesAdapter<'a>,
     ) -> LangEvalContext<'a> {
-        self.context.session_env().eval_context(
+        let mut ctx = self.context.session_env().eval_context(
             self.context.statement_instant(),
             self.context.memory(),
             scope,
             cancellation,
             names,
             self.context.entropy(),
-        )
+        );
+        ctx.text_scores = self.context.text_scores();
+        ctx
     }
 
     pub fn eval_program_selection(

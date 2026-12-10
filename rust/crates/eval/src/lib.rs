@@ -72,6 +72,7 @@ mod tests {
         search_path: &'a [String],
     ) -> EvalContext<'a> {
         EvalContext {
+            text_scores: None,
             timezone: ZoneId::utc(),
             statement_instant: StatementInstant::pinned(Instant::new(1_700_000_000, 0).unwrap()),
             entropy: effects.entropy().as_ref(),

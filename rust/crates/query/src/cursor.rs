@@ -150,7 +150,14 @@ impl PreparedQuery {
         let mut pending = vec![self.relation()];
         while let Some(relation) = pending.pop() {
             if matches!(relation.node(), RelationNode::Apply { .. } | RelationNode::Mark { .. })
-                || (track_catalog && relation.expressions().into_iter().any(|expr| expr.volatility() >= rtdb_lang::Volatility::Stable))
+                || relation.expressions().into_iter().any(|expr| {
+                    if track_catalog && expr.volatility() >= rtdb_lang::Volatility::Stable { return true; }
+                    let mut corpus = false;
+                    expr.visit(&mut |expr| {
+                        corpus |= matches!(expr, Expr::Call { dispatch, .. } if dispatch.scalar_id() == rtdb_plan::ScalarId::SearchScore);
+                    });
+                    corpus
+                })
             {
                 return ClaimFootprint::default();
             }
@@ -400,7 +407,12 @@ impl PreparedQuery {
         let analysis = if matches!(&self.output, QueryOutput::Analyze(_)) || crate::trace::operator_evidence_enabled(&context) {
             Some(crate::analysis::AnalysisNode::new(runtime_schema.physical(), &context)?)
         } else { None };
-        let execution = Execution { context: Arc::clone(&context), parameters, outer: rtdb_query_operators::expression_execution::OuterRows::empty(&context.memory)?, bindings: None, analysis: analysis.clone() };
+        let mut execution = Execution { context: Arc::clone(&context), parameters, outer: rtdb_query_operators::expression_execution::OuterRows::empty(&context.memory)?, bindings: None, analysis: analysis.clone() };
+        let mut context = context;
+        if let Some(bindings) = crate::text_scores::TextBindings::open(runtime_schema.relation(), &execution).await? {
+            Arc::make_mut(&mut context).text_bindings = Some(Arc::new(bindings));
+            execution.context = Arc::clone(&context);
+        }
         let cancellation = context.cancellation.clone();
         let owner = context.owner_cancellation.clone();
         let operators = Arc::clone(&runtime_schema);
@@ -871,6 +883,10 @@ impl QueryCursor {
     }
     pub fn schema(&self) -> &Schema { self.schema.schema() }
     pub fn context(&self) -> &Arc<QueryContext> { &self.context }
+
+    pub fn text_statistics_footprint(&self) -> Option<crate::TextStatisticsFootprint> {
+        self.context.text_bindings.as_deref().map(|bindings| bindings.footprint)
+    }
     /// Batch fields derived from this execution's pinned catalog, before any rows are read.
     /// The advertised result fields remain available through `schema`.
     pub fn runtime_schema(&self) -> &Schema { self.runtime_schema.schema() }

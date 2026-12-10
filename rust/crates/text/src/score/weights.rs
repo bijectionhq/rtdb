@@ -6,8 +6,7 @@ use std::collections::BTreeMap;
 
 /// Corpus statistics for BM25 scoring.
 ///
-/// Index scans always score with `Unit` (row-local, independent of other rows or hidden labels).
-/// Corpus weights use statistics from the admitted documents of an indexed read.
+/// Indexed reads use statistics from their admitted corpus.
 #[derive(Clone, Copy, Debug)]
 pub enum Statistics<'a> {
     Unit,
@@ -74,7 +73,11 @@ impl Weights {
         let average = corpus.filter(|corpus| corpus.documents > 0 && corpus.tokens > 0)
             .map(|corpus| corpus.tokens as f64 / corpus.documents as f64);
         let idfs = terms.iter().map(|term| {
-            corpus.and_then(|corpus| corpus.frequencies.get(term).map(|&frequency| idf(i128::from(corpus.documents), i128::from(frequency)))).unwrap_or(1.0)
+            corpus.map_or(1.0, |corpus| {
+                if corpus.documents == 0 { return 0.0; }
+                let frequency = corpus.frequencies.get(term).copied().unwrap_or_default();
+                idf(i128::from(corpus.documents), i128::from(frequency))
+            })
         }).collect();
         Self { average, idfs }
     }

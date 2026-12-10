@@ -174,6 +174,7 @@ impl SessionEnv {
             allocation,
             cancellation,
             names,
+            text_scores: None,
             principal: &self.principal,
             database: &self.database,
             search_path: &self.search_path,

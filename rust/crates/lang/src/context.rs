@@ -115,6 +115,11 @@ impl Entropy for UnsupportedEntropy {
     }
 }
 
+/// Cut-bound text scorers admitted before the expression program runs.
+pub trait TextScores: Send + Sync {
+    fn score(&self, column: u32, probe: &str, analyzer: &str, document: &str) -> Result<f64>;
+}
+
 /// Passive evaluation context borrowed per run (Pass I §3.3, M10).
 /// Every port is non-optional: zone, statement instant, randomness, budget, cancellation, and catalog names.
 pub struct EvalContext<'a> {
@@ -125,6 +130,7 @@ pub struct EvalContext<'a> {
     pub allocation: &'a AllocationScope,
     pub cancellation: &'a dyn Cancellation,
     pub names: &'a dyn CatalogNamePort,
+    pub text_scores: Option<&'a dyn TextScores>,
     pub principal: &'a str,
     pub database: &'a str,
     pub search_path: &'a [String],

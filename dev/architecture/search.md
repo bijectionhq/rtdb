@@ -5,14 +5,20 @@ Spec: [search.allium](../../spec/search.allium) · Lean namespace: `RTDB.Search`
 ## Scope and invariants
 
 `rtdb-text` owns analyzers, MATCH queries, BM25 scoring and its window bound, and the typed corpus epoch and rank-stability box.
-`rtdb-search` owns SQL search claims, the row scalar and the corpus fingerprint.
+`rtdb-search` owns SQL search claims and the row-local match and term functions.
 A SQL claim takes the active declaration and signed document and term sections from the admitted capture.
 An exact conjunction or phrase nominates versions through term intersection, and the SQL residual checks the full grammar on resolved rows.
 Other bound search expressions nominate candidates from the signed document section for exact SQL evaluation.
-Ordered claims use the shared BM25 kernel with the SQL row scalar's unit weights.
+Statement admission binds `SEARCH_SCORE(column, probe[, analyzer])` to an active search declaration for its stored column and analyzer.
+The probe is a literal or bound text parameter.
+SQL expression evaluation and ordered claims both use that statement's BM25 scorer.
 Document sections also nominate rows whose score is zero or null so that the ordinary SQL sort retains them.
-Typed ranking uses the exact admitted corpus over signed sections as described in `index.md` (Round 27 and Wave 46 I4).
-The SQL row scalar takes the document, query and optional analyzer.
+SQL and typed ranking establish corpus statistics before residual predicates and use only versions admitted by the read scope.
+A current committed SQL read can use the sum of its admitted label epochs under the same 64-partition budget as typed reads.
+Historical and valid-time selections, overlays and unavailable epochs use exact signed corpus statistics.
+The cursor's text statistics footprint records exact statistics and whether the partition limit caused the fallback.
+Changing the corpus can therefore change scores and ordering even when a query's filter returns the same documents.
+Dropping the matching search declaration removes the binding for `SEARCH_SCORE`.
 Shared section repair replaces missing or damaged file sections inside the capture.
 The read reports memory admission failure as a typed anomaly.
 Historical and current SQL queries share the signed projection regardless of the declaration's `history` option.

@@ -85,6 +85,12 @@ pub enum LoweredNode {
         args: Vec<ProgramNode>,
         result_type: LogicalType,
     },
+    TextScore {
+        column: ColumnId,
+        analyzer: &'static str,
+        args: Vec<ProgramNode>,
+        result_type: LogicalType,
+    },
     Cast {
         input: Box<ProgramNode>,
         plan: CastPlan,
@@ -149,7 +155,7 @@ impl LoweredNode {
             | Self::Struct { data_type, .. }
             | Self::RowCopy { data_type, .. }
             | Self::Like { data_type, .. } => data_type,
-            Self::Call { result_type, .. } => result_type,
+            Self::Call { result_type, .. } | Self::TextScore { result_type, .. } => result_type,
             Self::Cast { plan, .. } => plan.result_type(),
             Self::Selection(sel) => sel.data_type(),
         }
@@ -273,7 +279,7 @@ fn node_retained_bytes(node: &ProgramNode) -> Result<usize> {
                         .and_then(|b| b.checked_add(node_retained_bytes(right).ok()?))
                         .ok_or_else(program_size_error)?;
                 }
-                LoweredNode::Call { args, .. } | LoweredNode::List { items: args, .. } => {
+                LoweredNode::Call { args, .. } | LoweredNode::TextScore { args, .. } | LoweredNode::List { items: args, .. } => {
                     for arg in args {
                         bytes = bytes
                             .checked_add(node_retained_bytes(arg)?)
@@ -612,6 +618,18 @@ impl<'a> ProgramBinder<'a> {
             }
 
             Expr::Call { dispatch, args, return_type } => {
+                if dispatch.scalar_id() == ScalarId::SearchScore {
+                    let [Expr::Column { id, .. }, probe, ..] = args.as_slice() else {
+                        return Err(Anomaly::from_code(rtdb_lang::errors::REQUIRES_INDEX, "SEARCH_SCORE requires a stored column"));
+                    };
+                    let analyzer = rtdb_plan::call_analyzer(ScalarId::SearchScore, args)?.name();
+                    let args = [&args[0], probe].into_iter()
+                        .map(|arg| self.bind_node(arg).map(|(node, _)| node))
+                        .collect::<Result<_>>()?;
+                    return Ok((ProgramNode::Lowered(LoweredNode::TextScore {
+                        column: *id, analyzer, args, result_type: return_type.clone(),
+                    }), NodeFacts { has_column_ref: true, volatility: Volatility::Stable, trivial_leaf: false }));
+                }
                 let mut bound_args = Vec::with_capacity(args.len());
                 let mut facts = NodeFacts {
                     has_column_ref: false,

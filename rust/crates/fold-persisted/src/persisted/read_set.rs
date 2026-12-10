@@ -748,6 +748,37 @@ pub async fn prefetch(
     Ok(set)
 }
 
+/// Resolves the labels of the exact signed document versions selected by a bitemporal read.
+/// The held snapshot supplies fork caps, erasures and private writes.
+pub async fn admit_index_versions(
+    snapshot: &Snapshot, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>,
+    table: &TableRef, label_column: &str,
+    mut versions: BTreeSet<rtdb_typed::index::projection::VersionId>,
+    visibility: &rtdb_value::labels::ReadVisibility, cancellation: &CancellationToken,
+) -> Result<BTreeSet<rtdb_typed::index::projection::VersionId>> {
+    if versions.is_empty() { return Ok(versions); }
+    let _reservation = memory.reserve(versions.len().saturating_mul(96))?;
+    let iids: Vec<_> = versions.iter().map(|version| Iid(version.iid)).collect::<BTreeSet<_>>().into_iter().collect();
+    let reader = Reader::whole(snapshot.clone(), storage, Arc::clone(memory));
+    let visibility_column = rtdb_value::labels::Visibility { column: label_column.to_owned() };
+    let mut admitted = BTreeSet::new();
+    reader.visit_selected(table, EventSelection::Selected(&iids), Some(&[label_column.to_owned()]), &mut |event| {
+        if cancellation.is_cancelled() {
+            return Err(Anomaly::from_code(crate::errors::CANCELLED, "Text statistics read cancelled"));
+        }
+        let version = crate::index::derive::version_of(&event);
+        if let StoredOperation::Put(cells) = &event.operation
+            && versions.remove(&version)
+            && visibility.admits_winner(true, visibility_column.label(cells)).map_err(Anomaly::from)?
+        {
+            admitted.insert(version);
+        }
+        Ok(())
+    }).await?;
+    if !versions.is_empty() { return Err(crate::index::section_missing(table)); }
+    Ok(admitted)
+}
+
 /// Every entity of `table` that some version at or below `head`'s cut put under one of `iids`, at any system or valid
 /// time: deleted entities and those only a historical file holds included, those the lineage's erasures already hide
 /// excepted. Every event matched is charged to `admission`.

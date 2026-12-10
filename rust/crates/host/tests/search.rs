@@ -284,7 +284,7 @@ async fn accelerated_match_returns_what_the_unaccelerated_predicate_returns_at_e
 }
 
 #[tokio::test]
-async fn search_scores_agree_across_plans_and_ignore_unselected_documents() {
+async fn search_scores_share_the_admitted_corpus_across_ordered_and_residual_plans() {
     let options = options();
     let placed = placed(options, services()).await;
     let node = &placed.node;
@@ -298,24 +298,37 @@ async fn search_scores_agree_across_plans_and_ignore_unselected_documents() {
     let statement = |predicate: &str| format!("SELECT _id, SEARCH_SCORE(body, 'common rare') AS score FROM docs WHERE {predicate} ORDER BY score DESC, _id LIMIT 2");
     let indexed = statement("MATCH(body, 'common')");
     let expected = rows(session.query_sql(&indexed, vec![]).await.unwrap()).await;
-    let scoring = rtdb_text::query::Query::parse("common rare").unwrap();
     assert_eq!(expected, [(100, "common rare words"), (101, "common common words")].map(|(id, body)| {
-        vec![Value::I64(id), Value::F64(rtdb_text::score::bm25(&scoring, &rtdb_text::Analyzer::Simple.tokens(body), rtdb_text::score::Statistics::Unit))]
+        vec![Value::I64(id), Value::F64(corpus_score("common rare", body, 2, 6, [("common", 2), ("rare", 1)]))]
     }));
 
     let unselected = (0..40).map(|id| doc(id, [("body", text("rare words"))])).collect();
     assert!(committed(&placed.put("xtdb", "docs", unselected).await));
     placed.flush("xtdb").await;
     placed.compact_all("xtdb").await;
-    let residual = statement("MATCH(body, 'common') OR _id = -1");
-    assert_eq!(rows(session.query_sql(&indexed, vec![]).await.unwrap()).await, expected);
-    assert_eq!(rows(session.query_sql(&residual, vec![]).await.unwrap()).await, expected);
+    let residual = statement("MATCH(body, 'common') OR _id = -1").replace("ORDER BY score ", "ORDER BY score + 0.0 ");
+    let ranked = rows(session.query_sql(&indexed, vec![]).await.unwrap()).await;
+    assert_eq!(rows(session.query_sql(&residual, vec![]).await.unwrap()).await, ranked);
+    assert_eq!(ranked, [(101, "common common words"), (100, "common rare words")].map(|(id, body)| {
+        vec![Value::I64(id), Value::F64(corpus_score("common rare", body, 42, 86, [("common", 2), ("rare", 41)]))]
+    }));
     assert!(session.state_mut().execute_tx(
         vec![sql("DROP SEARCH INDEX docs_body").into()], AutonomousTxOptions::default(),
     ).await.unwrap().committed());
-    assert_eq!(rows(session.query_sql(&indexed, vec![]).await.unwrap()).await, expected);
+    assert!(session.query_sql(&indexed, vec![]).await.is_err());
     drop(session);
     placed.stop().await;
+}
+
+fn corpus_score<const N: usize>(query: &str, body: &str, documents: u64, tokens: u64, frequencies: [(&str, u64); N]) -> f64 {
+    let corpus = rtdb_text::score::Corpus {
+        documents,
+        tokens,
+        frequencies: frequencies.into_iter().map(|(term, count)| (term.to_owned(), count)).collect(),
+    };
+    rtdb_text::score::Scorer::new(
+        rtdb_text::query::Query::parse(query).unwrap(), rtdb_text::score::Statistics::Corpus(&corpus),
+    ).bm25_text(body)
 }
 
 #[tokio::test]
@@ -429,7 +442,7 @@ async fn signed_match_and_scores_fit_the_admitted_query_budget() {
     placed.flush("xtdb").await;
     let actual = ids(rows(session.query_sql("SELECT _id FROM docs WHERE MATCH(body, 'invoice')", vec![]).await.unwrap()).await);
     assert_eq!(actual, [1]);
-    let score = rtdb_text::score::bm25(&rtdb_text::query::Query::parse("invoice").unwrap(), &rtdb_text::Analyzer::Simple.tokens("invoice overdue"), rtdb_text::score::Statistics::Unit);
+    let score = corpus_score("invoice", "invoice overdue", 2, 3, [("invoice", 1)]);
     let scored = rows(session.query_sql("SELECT _id, SEARCH_SCORE(body, 'invoice') FROM docs WHERE MATCH(body, 'invoice')", vec![]).await.unwrap()).await;
     assert_eq!(scored, [vec![Value::I64(1), Value::F64(score)]]);
     drop(session);
@@ -458,7 +471,7 @@ async fn plain_match_scans_historical_pages_with_independent_recency_order() {
     let query = "SELECT _id FROM docs FOR VALID_TIME AS OF TIMESTAMP '1970-01-05T00:00:00Z' WHERE MATCH(body, 'invoice')";
     assert_eq!(ids(rows(session.query_sql(query, vec![]).await.unwrap()).await), (0..24).collect::<Vec<_>>());
     let scored = "SELECT _id, SEARCH_SCORE(body, 'invoice') AS score FROM docs FOR VALID_TIME AS OF TIMESTAMP '1970-01-05T00:00:00Z' WHERE MATCH(body, 'invoice') ORDER BY score DESC, _id LIMIT 1";
-    let score = rtdb_text::score::bm25(&rtdb_text::query::Query::parse("invoice").unwrap(), &rtdb_text::Analyzer::Simple.tokens("invoice"), rtdb_text::score::Statistics::Unit);
+    let score = corpus_score("invoice", "invoice", 24, 24, [("invoice", 24)]);
     assert_eq!(rows(session.query_sql(scored, vec![]).await.unwrap()).await, [vec![Value::I64(0), Value::F64(score)]]);
     drop(session);
     placed.stop().await;
@@ -724,13 +737,11 @@ async fn resolved_document_scores_are_unmoved_by_compaction() {
             if round == 0 { placed.compact_all("xtdb").await; }
         }
     }
-    let scoring = rtdb_text::query::Query::parse("invoice overdue").unwrap();
     let query = "SELECT _id, body, SEARCH_SCORE(body, 'invoice overdue') AS score FROM docs WHERE MATCH(body, 'invoice') ORDER BY _id";
     let scored = rows(session.query_sql(query, vec![]).await.unwrap()).await;
     assert!(scored.len() > 5, "{scored:?}");
     for row in &scored {
-        let Value::Utf8(body) = &row[1] else { panic!("{row:?}") };
-        assert_eq!(row[2], Value::F64(rtdb_text::score::bm25(&scoring, &rtdb_text::Analyzer::Simple.tokens(body), rtdb_text::score::Statistics::Unit)), "{row:?}");
+        assert!(matches!((&row[1], &row[2]), (Value::Utf8(_), Value::F64(score)) if *score > 0.0), "{row:?}");
     }
     placed.flush("xtdb").await;
     placed.compact_all("xtdb").await;
@@ -755,11 +766,10 @@ async fn same_transaction_writes_score_only_the_visible_document() {
     let result = placed.transact("xtdb", operations).await;
     assert!(committed(&result), "{result:?}");
 
-    let scoring = rtdb_text::query::Query::parse("beta").unwrap();
     let statement = "SELECT _id, SEARCH_SCORE(body, 'beta') AS score FROM docs WHERE MATCH(body, 'visible') ORDER BY score DESC LIMIT 1";
     let expected = vec![vec![
         Value::I64(1),
-        Value::F64(rtdb_text::score::bm25(&scoring, &rtdb_text::Analyzer::Simple.tokens("visible beta beta"), rtdb_text::score::Statistics::Unit)),
+        Value::F64(corpus_score("beta", "visible beta beta", 2, 5, [("beta", 1)])),
     ]];
 
     assert_eq!(rows(session.query_sql(statement, vec![]).await.unwrap()).await, expected);

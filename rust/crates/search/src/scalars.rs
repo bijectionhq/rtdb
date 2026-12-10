@@ -1,15 +1,14 @@
 //! Row-local full-text search scalar definitions registered into [`rtdb_lang::FunctionCatalog`] at host assembly
 //! (Pass K §2, K-14, X3r''').
 //!
-//! Every scalar here is a pure function of its row and explicit arguments:
-//! - `SEARCH_SCORE(doc, query[, analyzer])` scores with `Statistics::Unit`.
-//! - No constructor accepts a `Read`, `Partition`, derived record, receipt, leaf header, or live state.
+//! These functions depend only on the row and their explicit arguments.
+//! SEARCH_SCORE runs in the expression program with the statement's admitted scorer.
 
 use rtdb_lang::{
     Body, ComputeOverload, EvalContext, FunctionDef, Kernel, Nameable, Params, ResultRule,
     ScalarId, TypePattern, Volatility,
 };
-use rtdb_text::{Analyzer, query::Query, score::{Scorer, Statistics, stored_length}};
+use rtdb_text::{Analyzer, query::Query, score::stored_length};
 use rtdb_value::{
     error::{Anomaly, Result},
     logical::{LogicalType, ScalarType},
@@ -50,27 +49,6 @@ fn eval_match(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     };
     let parsed = Query::analyzed(analyzer, query_text)?;
     Ok(Value::Bool(parsed.matches_text(doc_text)))
-}
-
-fn eval_search_score(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
-    let (doc, query_arg, analyzer_arg) = match args {
-        [doc, query] => (doc, query, None),
-        [doc, query, analyzer] => (doc, query, Some(analyzer)),
-        _ => return Err(type_err("SEARCH_SCORE expects 2 or 3 arguments")),
-    };
-    let analyzer = parse_analyzer(analyzer_arg)?;
-    if is_null(doc) || is_null(query_arg) {
-        return Ok(Value::Null);
-    }
-    let Value::Utf8(query_text) = query_arg else {
-        return Err(type_err("SEARCH_SCORE query must be a string"));
-    };
-    let Value::Utf8(doc_text) = doc else {
-        return Ok(Value::Null);
-    };
-    let parsed = Query::analyzed(analyzer, query_text)?;
-    let scorer = Scorer::new(parsed, Statistics::Unit);
-    Ok(Value::F64(scorer.bm25_text(doc_text)))
 }
 
 fn eval_search_length(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
@@ -152,10 +130,6 @@ fn eval_search_term_matches(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Va
     ))
 }
 
-fn f64_nullable() -> ResultRule {
-    ResultRule::FixedNullable(LogicalType::Scalar(ScalarType::F64))
-}
-
 /// Returns all row-local search scalar definitions for host-assembly registration into [`rtdb_lang::FunctionCatalog`].
 pub fn scalar_defs() -> Vec<FunctionDef> {
     vec![
@@ -171,24 +145,6 @@ pub fn scalar_defs() -> Vec<FunctionDef> {
                 kernel: Kernel::Elementwise(eval_match),
                 volatility: Volatility::Immutable,
             }]),
-        },
-        FunctionDef {
-            id: ScalarId::SearchScore,
-            names: Nameable::named("search_score"),
-            body: Body::Compute(vec![
-                ComputeOverload {
-                    params: Params::fixed([TypePattern::Any, TypePattern::Any]),
-                    result: f64_nullable(),
-                    kernel: Kernel::Elementwise(eval_search_score),
-                    volatility: Volatility::Immutable,
-                },
-                ComputeOverload {
-                    params: Params::fixed([TypePattern::Any, TypePattern::Any, TypePattern::Any]),
-                    result: f64_nullable(),
-                    kernel: Kernel::Elementwise(eval_search_score),
-                    volatility: Volatility::Immutable,
-                },
-            ]),
         },
         FunctionDef {
             id: ScalarId::SearchLength,
@@ -267,6 +223,7 @@ mod tests {
             timezone: rtdb_value::zone::ZoneId::utc(),
             entropy: &UnsupportedEntropy,
             names: &EmptyCatalogNames,
+            text_scores: None,
             principal: "test",
             database: "xtdb",
             search_path: &[],
@@ -292,7 +249,7 @@ mod tests {
     }
 
     #[test]
-    fn search_plugin_scalars_register_in_function_catalog_and_score_row_locally() {
+    fn search_scalars_register_with_the_deferred_corpus_score() {
         let catalog = FunctionCatalogBuilder::with_builtins()
             .register_plugin_scalars(scalar_defs())
             .build()
@@ -312,12 +269,6 @@ mod tests {
             Value::Utf8("\"brown fox\"".into()),
         ];
         assert_eq!(eval_match(&match_args, &ctx).unwrap(), Value::Bool(true));
-
-        let unit_args = [Value::Utf8("fox fox dog".into()), Value::Utf8("fox".into())];
-        let unit_score = eval_search_score(&unit_args, &ctx).unwrap();
-        let expected_unit =
-            Scorer::new(Query::parse("fox").unwrap(), Statistics::Unit).bm25_text("fox fox dog");
-        assert_eq!(unit_score, Value::F64(expected_unit));
 
         let arg_types = [
             LogicalType::Scalar(ScalarType::Utf8),

@@ -225,6 +225,7 @@ pub fn cast_target(value: &Value, target: &CastTarget, timezone: &str) -> Result
     let scope = AllocationScope::new(&budget)?;
     let path: [String; 0] = [];
     let ctx = EvalContext {
+        text_scores: None,
         timezone: zone,
         statement_instant: StatementInstant::pinned(Instant::default()),
         entropy: &UnsupportedEntropy,

@@ -1,15 +1,11 @@
 -- allium: 3
--- The SQL row-local search scalar and signed search sections.
+-- SQL score bindings and signed search sections.
 -- Wave 46 I4 removes caller-supplied statistics.
 -- The admitted corpus and ranking of the typed index are specified by index.allium.
 
 use "./history.allium" as history
 use "./catalog.allium" as catalog
 use "./read.allium" as read
-
-enum StatisticsMode {
-    unit
-}
 
 value SearchDefinition {
     name: String
@@ -22,7 +18,9 @@ value SearchDefinition {
 value ScoreInputs {
     document_text: String
     query_text: String
-    mode: StatisticsMode
+    corpus_binding: Bytes
+    exact_statistics: Boolean
+    text_statistics_partition_limit: Boolean
 }
 
 value SearchResultRow {
@@ -79,17 +77,21 @@ rule SearchCandidatesNarrowExactResolution {
 
 ---- Invariants
 
-invariant StatisticsFromArguments {
-    -- The SQL row scalar uses unit statistics for both accepted arities.
-    -- The optional argument fixes the analyzer.
+invariant PartitionLimitUsesExactStatistics {
+    -- SQL binds a stored column with an active signed search declaration and a literal or bound text probe.
+    -- A current committed read admits the same per-label statistics epochs as the typed section reader.
+    -- The read sums only its admitted visibility partitions, under one budget of 64.
+    -- Historical windows, private writes and unavailable epochs use exact admitted signed statistics.
     for inp in ScoreInputs:
-        inp.mode == unit
+        not inp.text_statistics_partition_limit or inp.exact_statistics
 }
 
-invariant ScoresFromArguments {
-    -- The same document, query text and analyzer produce the same score across scan plans, joins, time coordinates and artefact states.
-    for inp in ScoreInputs:
-        inp.mode == unit
+rule SortWithBoundStatistics {
+    -- Projection, residual evaluation and ordered bounds use the same statement-bound scorer.
+    -- Row filters and point restrictions apply after the admitted corpus is established.
+    when: SearchScoreOrdered(evaluated, ordered)
+    ensures:
+        evaluated.corpus_binding = ordered.corpus_binding
 }
 
 invariant ResultsOrderedByDescendingRelevance {

@@ -114,7 +114,7 @@ impl From<DecisionVisibility> for ReadVisibility {
 }
 
 impl ReadVisibility {
-    fn row_access(&self, governed: bool) -> RowAccess<'_> {
+    pub fn row_access(&self, governed: bool) -> RowAccess<'_> {
         match self {
             Self::Query(scope) => scope.for_table(governed),
             Self::Decision(visibility) => visibility.0.for_table(governed),

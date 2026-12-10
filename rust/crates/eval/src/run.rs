@@ -329,6 +329,23 @@ impl<'a> ProgramRun<'a> {
                 self.eval_call(dispatch, args, result_type, batch, mask, ctx)
             }
 
+            LoweredNode::TextScore { column, analyzer, args, .. } => {
+                let documents = self.eval_node_masked(&args[0], batch, mask, ctx)?;
+                let probes = self.eval_node_masked(&args[1], batch, mask, ctx)?;
+                documents.iter().zip(&probes).map(|(document, probe)| {
+                    let Value::Utf8(document) = document else { return Ok(Value::Null); };
+                    let Value::Utf8(probe) = probe else {
+                        return if matches!(probe, Value::Null | Value::Undefined) { Ok(Value::Null) } else {
+                            Err(Anomaly::from_code(rtdb_lang::errors::FUNCTION_TYPE_MISMATCH, "SEARCH_SCORE query must be a string"))
+                        };
+                    };
+                    let scores = ctx.text_scores.ok_or_else(|| {
+                        Anomaly::from_code(rtdb_lang::errors::REQUIRES_INDEX, "SEARCH_SCORE requires admitted text statistics")
+                    })?;
+                    Ok(Value::F64(scores.score(column.0, probe, analyzer, document)?))
+                }).collect()
+            }
+
             LoweredNode::Cast { input, plan } => {
                 let vals = self.eval_node_masked(input, batch, mask, ctx)?;
                 let mut out = Vec::with_capacity(vals.len());
