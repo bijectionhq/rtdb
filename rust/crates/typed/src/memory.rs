@@ -1378,6 +1378,49 @@ mod tests {
     }
 
     #[test]
+    fn signed_replacements_wake_only_the_summary_answers_that_change() {
+        use crate::query::Measure;
+
+        let scope = ReaderScope::Unrestricted;
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        let Mutation::Define(mut def) = definition() else { unreachable!() };
+        def.columns.push(ColumnDef { name: "n".into(), ty: ColumnType::Int64, nullable: true, backfill: None });
+        def.indexes.push(IndexDef { name: "ordered".into(), kind: IndexKind::Ordered { columns: vec!["body".into(), "n".into()] } });
+        def.indexes.push(IndexDef { name: "total".into(), kind: IndexKind::Total {
+            group_by: Vec::new(), sums: vec!["n".into()], keeps_erased: false, overflow: Default::default(),
+        } });
+        apply(&mut db, 1, vec![Mutation::Define(def)]);
+        let put_n = |id, n| {
+            let Mutation::Put { table, mut row } = put(id, "fox", b"one") else { unreachable!() };
+            row.columns.insert("n".into(), Term::Value(Value::Int64(n)));
+            Mutation::Put { table, row }
+        };
+        apply(&mut db, 2, vec![put_n(1, 1), put_n(2, 5), put_n(3, 10)]);
+        let queries = [
+            Shape::Count,
+            Shape::Total { index: "total".into(), group: Vec::new(), frame: None },
+            Shape::Aggregate { group_by: vec!["body".into()], measures: vec![Measure::Min("n".into())] },
+        ].map(|shape| Query { shape, ..text() });
+        let read = complete(db.read(&queries, None, &scope, 1 << 20, Timestamp(2))).unwrap();
+        let [count, total, groups] = read.witnesses.as_slice() else { panic!("three witnesses") };
+        let register = |sealed: &Option<Vec<u8>>| db.register_witness(sealed.as_ref().unwrap(), &scope).unwrap();
+        let [count, total, groups] = [count, total, groups].map(register);
+
+        apply(&mut db, 3, vec![put_n(2, 6), put_n(3, 9)]);
+        for held in [&count, &total, &groups] {
+            assert_eq!(db.witness_changes(held, &scope, Timestamp(3)).unwrap(), None);
+        }
+        apply(&mut db, 4, vec![put_n(1, 2)]);
+        let changed = Some(db.cut().basis.version());
+        assert_eq!(db.witness_changes(&count, &scope, Timestamp(4)).unwrap(), None);
+        assert_eq!(db.witness_changes(&total, &scope, Timestamp(4)).unwrap(), changed);
+        assert_eq!(db.witness_changes(&groups, &scope, Timestamp(4)).unwrap(), changed);
+
+        apply(&mut db, 5, vec![put_n(4, 7)]);
+        assert_eq!(db.witness_changes(&count, &scope, Timestamp(5)).unwrap(), Some(db.cut().basis.version()));
+    }
+
+    #[test]
     fn a_sealed_witness_survives_elapsed_time_until_its_cut_is_retired() {
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         let scope = ReaderScope::Unrestricted;

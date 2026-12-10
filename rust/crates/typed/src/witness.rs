@@ -11,8 +11,9 @@ use rtdb_value::read_token::{DerivedReadToken, TokenPayload};
 use rtdb_value::{coord::{TimedCut, Version}, error::Result, labels::ReaderScope, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 
-use super::{filter::{Predicate, ValidSelect}, model::TableName};
-use crate::{query::TotalFrame, text::epochs::{EpochSelection, TextEpochs}};
+use super::{filter::{Filter, Predicate, ValidSelect}, model::{TableName, Value}};
+use crate::{index::section::WideSummary, query::{AggregateFold, Measure, TotalFrame}, seek::AggregateFields,
+    submit::Overflow, text::epochs::{EpochSelection, TextEpochs}};
 
 mod answer;
 pub use answer::RecordedAnswer;
@@ -146,6 +147,85 @@ enum Sections {
     OrderedRanges(SectionKey),
     /// Each partition contributes only its own places to the combined statistics.
     Partitioned(BTreeMap<SectionKey, BTreeSet<Vec<u8>>>),
+    /// The ranges and input projection are also the arithmetic domain of a summary answer.
+    Summary(SectionKey, SummaryWitness),
+}
+
+pub(crate) type GroupInputs = BTreeMap<BTreeMap<String, Value>, i64>;
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct CoveredInputs {
+    fields: AggregateFields,
+    residual: Option<Filter>,
+}
+
+impl CoveredInputs {
+    pub(crate) fn new(fields: AggregateFields, residual: Option<Filter>) -> Self { Self { fields, residual } }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) enum SummaryWitness {
+    Count { covered: Option<CoveredInputs> },
+    Groups { covered: CoveredInputs, keys: Vec<String>, measures: Vec<Measure>, inputs: GroupInputs },
+    Total { sums: Vec<[u8; 32]>, overflow: Overflow },
+}
+
+impl SummaryWitness {
+    pub(crate) fn total(total: &WideSummary, overflow: Overflow) -> Self {
+        Self::Total { sums: total.sums.iter().map(|sum| sum.to_le_bytes()).collect(), overflow }
+    }
+
+    fn commit<'a>(&mut self, entries: impl Iterator<Item = &'a SignedEntry>) -> Effect {
+        let changed = match self {
+            Self::Count { covered } => {
+                let mut delta = 0i128;
+                for entry in entries {
+                    if let Some(covered) = covered {
+                        let Some(prefix) = covered.fields.prefix(&entry.key) else { return Effect::Recheck; };
+                        if covered.residual.as_ref().is_some_and(|filter| !prefix.matches(filter)) { continue; }
+                    }
+                    delta += i128::from(entry.signed_summary().rows);
+                }
+                delta != 0
+            }
+            Self::Groups { covered, keys, measures, inputs } => {
+                let mut deltas = GroupInputs::new();
+                for entry in entries {
+                    let Some(prefix) = covered.fields.prefix(&entry.key) else { return Effect::Recheck; };
+                    if covered.residual.as_ref().is_some_and(|filter| !prefix.matches(filter)) { continue; }
+                    *deltas.entry(prefix.fields).or_default() += entry.signed_summary().rows;
+                }
+                deltas.retain(|_, rows| *rows != 0);
+                if deltas.is_empty() { return Effect::Stable; }
+                let answer = |inputs: &GroupInputs| {
+                    let mut aggregate = AggregateFold::covered(keys, measures);
+                    for (fields, rows) in inputs { aggregate.push_repeated(fields, *rows); }
+                    aggregate.finish()
+                };
+                let before = answer(inputs);
+                for (fields, delta) in deltas {
+                    let rows = inputs.entry(fields).or_default();
+                    *rows += delta;
+                    if *rows < 0 { return Effect::Recheck; }
+                }
+                inputs.retain(|_, rows| *rows > 0);
+                answer(inputs) != before
+            }
+            Self::Total { sums, overflow } => {
+                use arrow_buffer::i256;
+                let delta = entries.fold(WideSummary::zero(sums.len()), |delta, entry| delta.add(&entry.signed_summary()));
+                let mut changed = delta.rows != 0;
+                for (sum, delta) in sums.iter_mut().zip(delta.sums) {
+                    let before = i256::from_le_bytes(*sum);
+                    let after = before + delta;
+                    changed |= crate::total::observed_sum(before, *overflow) != crate::total::observed_sum(after, *overflow);
+                    *sum = after.to_le_bytes();
+                }
+                changed
+            }
+        };
+        if changed { Effect::Recheck } else { Effect::Stable }
+    }
 }
 
 impl DerivedFootprint {
@@ -158,12 +238,14 @@ impl DerivedFootprint {
 
     fn merge_neighbours(&mut self) -> bool {
         self.projections.iter_mut().fold(false, |changed, projection| {
+            if matches!(projection.sections.as_ref(), Sections::Summary(..)) { return changed; }
             Arc::make_mut(&mut projection.keys).merge_neighbours() || changed
         })
     }
 
     fn cover_places(&mut self) -> bool {
         self.projections.iter_mut().fold(false, |changed, projection| {
+            if matches!(projection.sections.as_ref(), Sections::Summary(..)) { return changed; }
             Arc::make_mut(&mut projection.keys).cover_places() || changed
         })
     }
@@ -177,6 +259,13 @@ impl DerivedFootprint {
     pub fn ranges(section: SectionKey, ranges: Vec<rtdb_value::index_key::KeyRange>) -> Self {
         Self { projections: vec![ProjectionFootprint {
             sections: Arc::new(Sections::OrderedRanges(section)), keys: Arc::new(Footprint::keys(ranges)),
+            epochs: Arc::default(),
+        }], total_time: None }
+    }
+
+    pub(crate) fn summary(section: SectionKey, ranges: Vec<KeyRange>, summary: SummaryWitness) -> Self {
+        Self { projections: vec![ProjectionFootprint {
+            sections: Arc::new(Sections::Summary(section, summary)), keys: Arc::new(Footprint::keys(ranges)),
             epochs: Arc::default(),
         }], total_time: None }
     }
@@ -206,7 +295,7 @@ impl DerivedFootprint {
     pub fn visit_ranges(&self, mut visit: impl FnMut(&SectionKey, &KeyRange)) {
         for projection in &self.projections {
             match projection.sections.as_ref() {
-                Sections::OrderedRanges(section) => {
+                Sections::OrderedRanges(section) | Sections::Summary(section, _) => {
                     for range in projection.keys.ranges() { visit(section, range); }
                 }
                 Sections::Partitioned(partitions) => {
@@ -229,7 +318,7 @@ impl DerivedFootprint {
     pub fn sections(&self) -> impl Iterator<Item = &SectionKey> {
         self.projections.iter().flat_map(|part| {
             let (single, partitioned) = match part.sections.as_ref() {
-                Sections::OrderedRanges(key) => (Some(key), None),
+                Sections::OrderedRanges(key) | Sections::Summary(key, _) => (Some(key), None),
                 Sections::Partitioned(partitions) => (None, Some(partitions)),
             };
             single.into_iter().chain(partitioned.into_iter().flat_map(BTreeMap::keys))
@@ -241,19 +330,39 @@ impl DerivedFootprint {
     pub fn covers_place(&self, place: &[u8]) -> bool {
         let range = prefix_range(ordered_place(place));
         self.projections.iter().all(|part| match part.sections.as_ref() {
-            Sections::OrderedRanges(_) => part.keys.ranges_in(&range).next().is_some(),
+            Sections::OrderedRanges(_) | Sections::Summary(..) => part.keys.ranges_in(&range).next().is_some(),
             Sections::Partitioned(partitions) => partitions.values().any(|places| places.contains(place)),
         })
     }
 
     pub fn matcher(&self, use_as: Use) -> DerivedMatcher {
         DerivedMatcher { projections: self.projections.iter()
-            .map(|part| (Arc::clone(&part.sections), part.keys.matcher(use_as), Arc::clone(&part.epochs))).collect() }
+            .map(|part| {
+                let rule = match (part.sections.as_ref(), use_as) {
+                    (Sections::Summary(_, summary), Use::Live) => MatchRule::Summary(Arc::clone(&part.keys), summary.clone()),
+                    _ => MatchRule::Candidates(part.keys.matcher(use_as)),
+                };
+                (Arc::clone(&part.sections), rule, Arc::clone(&part.epochs))
+            }).collect() }
     }
 }
 
 pub struct DerivedMatcher {
-    projections: Vec<(Arc<Sections>, Matcher, Arc<TextEpochs>)>,
+    projections: Vec<(Arc<Sections>, MatchRule, Arc<TextEpochs>)>,
+}
+
+enum MatchRule {
+    Candidates(Matcher),
+    Summary(Arc<Footprint>, SummaryWitness),
+}
+
+impl MatchRule {
+    fn commit<'a>(&mut self, entries: impl Iterator<Item = &'a SignedEntry>, residual: &mut impl FnMut(&SignedEntry) -> bool) -> Effect {
+        match self {
+            Self::Candidates(matcher) => matcher.commit(entries, false, residual),
+            Self::Summary(keys, summary) => summary.commit(entries.filter(|entry| keys.contains_candidate(&entry.key) && residual(entry))),
+        }
+    }
 }
 
 impl DerivedMatcher {
@@ -278,9 +387,9 @@ impl DerivedMatcher {
         let mut effect = Effect::Stable;
         for (sections, matcher, _) in &mut self.projections {
             let result = match sections.as_ref() {
-                Sections::OrderedRanges(section) => {
+                Sections::OrderedRanges(section) | Sections::Summary(section, _) => {
                     let entries = writes.get(section).into_iter().flatten().filter(|entry| admitted(entry));
-                    matcher.commit(entries, false, &mut residual)
+                    matcher.commit(entries, &mut residual)
                 }
                 Sections::Partitioned(places) => {
                     let entries = places.iter().filter_map(|(key, places)| Some((places, writes.get(key)?)))
@@ -288,7 +397,7 @@ impl DerivedMatcher {
                             split_ordered_place(&entry.key).is_some_and(|(place, _)| places.contains(&place))
                         }))
                         .filter(|entry| admitted(entry));
-                    matcher.commit(entries, false, &mut residual)
+                    matcher.commit(entries, &mut residual)
                 }
             };
             if result == Effect::Recheck { effect = result; }
@@ -302,6 +411,22 @@ mod tests {
     use super::*;
     use crate::index::{projection::VersionId, section::{Sign, Summary}};
     use rtdb_value::id::TableRef;
+
+    #[test]
+    fn a_clamped_total_folds_quiet_changes_before_it_leaves_the_clamp() {
+        use arrow_buffer::i256;
+        use crate::index::section::Summary;
+
+        let max = i256::from_i128(i128::MAX);
+        let mut held = SummaryWitness::total(&WideSummary { rows: 1, length: 0, sums: vec![max] }, Overflow::Clamp);
+        let signed = |sum| SignedEntry {
+            key: Vec::new(), version: VersionId { iid: [1; 16], system_from: 1, ordinal: 0 },
+            at: 2, time: 2, sign: Sign::Plus, payload: vec![], summary: Summary { rows: 0, length: 0, sums: vec![sum] },
+        };
+        assert_eq!(held.commit([&signed(5)].into_iter()), Effect::Stable);
+        assert_eq!(held.commit([&signed(-3)].into_iter()), Effect::Stable);
+        assert_eq!(held.commit([&signed(-3)].into_iter()), Effect::Recheck);
+    }
 
     #[test]
     fn a_derived_witness_observes_only_its_place_generation_and_scope() {

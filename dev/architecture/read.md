@@ -126,6 +126,10 @@ The witness cut must be retained at registration and for each evaluation.
 Renewal rechecks the held witness context against the fresh authority.
 The unsharded evaluator starts from the witness cut, so registration includes changes that preceded the feed cursor.
 It evaluates admitted signed commits with the shared matcher in live mode and arms the feed for the next relevant row expiry.
+`Answer.summary_footprint` seals complete section-served counts, groups and totals under the same dependency envelope.
+The live matcher combines all admitted signs in each commit before comparing its answer.
+Counts compare their net change, totals compare the returned count and sums under the declared overflow policy, and grouped summaries fold signed multiplicities of covered inputs through the query's aggregate evaluator.
+The summary arithmetic uses its exact captured ranges, while partial aggregate pages keep their page frontier dependency.
 `WitnessInvalidated` names the observation cut and consumes the interest, allowing the client to read again and register a replacement under the same id.
 The invalidation carries no row data.
 A witness whose footprint spans places on several shards is judged under one `PinnedCut` (`ShardReads::live_witness`, SHARD-v2 ix-guard).

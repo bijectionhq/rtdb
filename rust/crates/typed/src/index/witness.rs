@@ -38,6 +38,8 @@ impl Footprint {
         self.candidates.iter().chain(self.text.iter().flat_map(|text| &text.documents))
     }
 
+    pub(crate) fn contains_candidate(&self, key: &[u8]) -> bool { contains(&self.candidates, key) }
+
     pub fn ranges_in<'a>(&'a self, (lo, hi): &'a KeyRange) -> impl Iterator<Item = &'a KeyRange> + 'a {
         let overlaps = move |ranges: &'a [KeyRange]| {
             let start = ranges.partition_point(|(_, end)| !end.is_empty() && end <= lo);

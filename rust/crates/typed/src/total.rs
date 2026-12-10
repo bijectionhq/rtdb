@@ -76,15 +76,19 @@ pub fn finish<R>(total: WideSummary, overflow: Overflow) -> Result<Answer<R>> {
         "A summarized projection has a negative count",
     ))?;
     let sums = total.sums.into_iter().map(|sum| {
-        match overflow {
-            Overflow::Refuse => sum.to_i128().ok_or_else(|| Anomaly::from_code(
+        observed_sum(sum, overflow).ok_or_else(|| Anomaly::from_code(
                 Kind::Incorrect(IncorrectKind::NumericValueOutOfRange).code(),
                 "A total sum exceeds the signed 128-bit coefficient domain",
-            )),
-            Overflow::Clamp => Ok(sum.to_i128().unwrap_or(if sum < i256::ZERO { i128::MIN } else { i128::MAX })),
-        }
+        ))
     }).collect::<Result<_>>()?;
     Ok(Answer::Total { count, sums })
+}
+
+pub(crate) fn observed_sum(sum: i256, overflow: Overflow) -> Option<i128> {
+    match overflow {
+        Overflow::Refuse => sum.to_i128(),
+        Overflow::Clamp => Some(sum.to_i128().unwrap_or(if sum < i256::ZERO { i128::MIN } else { i128::MAX })),
+    }
 }
 
 #[cfg(test)]

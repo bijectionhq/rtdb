@@ -45,7 +45,7 @@ use crate::{
     ranked_sections::RankedSectionsAtPlace,
     seek::{self as index, Index, ReadSeek},
     text::{Document, Hit, TextRead, epochs::{self, PartitionLimit, PublishedStatistics}},
-    witness::{DerivedFootprint, TotalTime},
+    witness::{CoveredInputs, DerivedFootprint, GroupInputs, SummaryWitness, TotalTime},
 };
 
 /// A row's read-local origin.
@@ -596,6 +596,7 @@ async fn aggregate_answer<S: SectionSource>(
     }
     let mut count = 0u64;
     let mut resume = None;
+    let mut group_inputs = GroupInputs::new();
     if let Some((first, last)) = ranges.first().zip(ranges.last()) {
         let sections = captured.sections(&key, &(first.0.clone(), last.1.clone()), &[], budget).await?;
         let read = sections.read();
@@ -638,6 +639,7 @@ async fn aggregate_answer<S: SectionSource>(
                         count = count.checked_add(added).ok_or_else(invalid_count)?;
                         if rows > 0 && let Some(groups) = &mut groups {
                             groups.push_repeated(&prefix.fields, rows);
+                            *group_inputs.entry(prefix.fields).or_default() += rows;
                         }
                     }
                     if end.is_empty() || (!remaining.1.is_empty() && end >= remaining.1) { break; }
@@ -652,19 +654,27 @@ async fn aggregate_answer<S: SectionSource>(
             lo.as_slice() < hi.as_slice()
         });
     }
-    let answer = if query.section_after.is_some() || resume.is_some() {
+    let residual = if plan.predicate_in_ranges { None } else { query.predicate.filter.clone() };
+    let covered = || CoveredInputs::new(plan.fields(), residual);
+    let (answer, dependency) = if query.section_after.is_some() || resume.is_some() {
         let fragment = match groups {
             Some(groups) => AggregateFragment::Groups(groups.finish_fragment()),
             None => AggregateFragment::Count(count),
         };
-        Answer::SectionAggregate { fragment, resume }
+        (Answer::SectionAggregate { fragment, resume }, DerivedFootprint::ranges(key, ranges))
     } else {
-        match groups {
-            Some(groups) => Answer::Groups(groups.finish()),
-            None => Answer::Count(count),
-        }
+        let (answer, summary) = match (&query.shape, groups) {
+            (Shape::Aggregate { group_by, measures }, Some(groups)) => (Answer::Groups(groups.finish()), SummaryWitness::Groups {
+                covered: covered(), keys: group_by.clone(), measures: measures.clone(), inputs: group_inputs,
+            }),
+            (Shape::Count, None) => (Answer::Count(count), SummaryWitness::Count {
+                covered: (!plan.predicate_in_ranges).then(covered),
+            }),
+            _ => unreachable!("only an aggregate or count uses this section"),
+        };
+        (answer, DerivedFootprint::summary(key, ranges, summary))
     };
-    Ok((answer, range_footprint(&query.predicate, key, ranges)))
+    Ok((answer, ReadFootprint { derived: Some(dependency), ..(&query.predicate).into() }))
 }
 
 fn range_footprint(predicate: &crate::filter::Predicate, key: SectionKey, ranges: Vec<KeyRange>) -> ReadFootprint {
@@ -1262,12 +1272,14 @@ async fn total_answer<S: SectionSource>(
         }
         ranges.sort_unstable();
     }
-    let footprint = |key, ranges, recheck_at| ReadFootprint {
-        derived: Some(DerivedFootprint::ranges(key, ranges).with_total_time(TotalTime { frame, recheck_at })),
+    let footprint = |key, ranges, recheck_at, summary| ReadFootprint {
+        derived: Some(DerivedFootprint::summary(key, ranges, summary).with_total_time(TotalTime { frame, recheck_at })),
         ..predicate.into()
     };
     let Some((first, last)) = ranges.first().zip(ranges.last()) else {
-        return Ok((Answer::Total { count: 0, sums: vec![0; sums.len()] }, footprint(key, ranges, None)));
+        let total = crate::index::section::WideSummary::zero(sums.len());
+        let summary = SummaryWitness::total(&total, *overflow);
+        return Ok((Answer::Total { count: 0, sums: vec![0; sums.len()] }, footprint(key, ranges, None, summary)));
     };
     let owned = captured.owner_sections(&key, &(first.0.clone(), last.1.clone()), &[], budget).await?;
     let reads: Vec<_> = owned.iter().map(ReadSections::read).collect();
@@ -1289,10 +1301,12 @@ async fn total_answer<S: SectionSource>(
         recheck_at = recheck_at.into_iter().chain(next).min();
         crate::total::partial(&read, &ranges, predicate.valid, frame.live_at.0, sums.len())
     }).collect();
-    let mut answer = crate::total::finish(crate::total::combine(&partials, sums.len()), *overflow)?;
+    let total = crate::total::combine(&partials, sums.len());
+    let summary = SummaryWitness::total(&total, *overflow);
+    let mut answer = crate::total::finish(total, *overflow)?;
     let Answer::Total { count, .. } = &mut answer else { unreachable!("the signed total answers a total") };
     *count = crate::total::add_kept(*count, kept)?;
-    Ok((answer, footprint(key, ranges, recheck_at)))
+    Ok((answer, footprint(key, ranges, recheck_at, summary)))
 }
 
 /// Resolves only the rows named by the selected index ranges, using the same visibility as a typed row read.

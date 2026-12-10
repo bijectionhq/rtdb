@@ -157,6 +157,10 @@ entity TypedRead {
     -- Its own effective read scope must match the seal at registration and renewal.
     -- The unsharded live evaluator begins at the witness cut, including changes before registration that the feed cursor already passed.
     -- The shared live matcher may invalidate the witness after a complete signed commit or when a matching row expires.
+    -- Complete section-served counts, groups and totals seal their summary dependency for registration on Changes.
+    -- For each complete admitted signed commit, the live matcher compares the returned summary value after combining every selected sign.
+    -- An equal count, total or grouped result stays quiet across that commit, including a clamped sum that stays at its bound or an extremum unaffected by replacement.
+    -- Independently proven structural invalidations still apply, and a partial aggregate page keeps its frontier dependency.
     -- The invalidation carries the observation cut and consumes the registration, so the client reads and registers a replacement.
     -- The invalidation exposes no row, score or posting data.
     -- Projection, visibility and erase invalidations require a new read.

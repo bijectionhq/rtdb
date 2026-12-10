@@ -312,9 +312,17 @@ pub struct AggregateFold<'a> {
 
 impl<'a> AggregateFold<'a> {
     pub fn new(def: &TableDef, keys: &'a [String], measures: &'a [Measure]) -> Self {
+        Self::with_sums(keys, measures, |column| def.column(column).is_some_and(|field| field.ty == ColumnType::Float64))
+    }
+
+    pub(crate) fn covered(keys: &'a [String], measures: &'a [Measure]) -> Self {
+        Self::with_sums(keys, measures, |_| false)
+    }
+
+    fn with_sums(keys: &'a [String], measures: &'a [Measure], floating: impl Fn(&str) -> bool) -> Self {
         let empty: Vec<_> = measures.iter().map(|measure| match measure {
             Measure::Count => MeasureFold::Count(0),
-            Measure::Sum(column) if def.column(column).is_some_and(|field| field.ty == ColumnType::Float64) => MeasureFold::FloatSum(None),
+            Measure::Sum(column) if floating(column) => MeasureFold::FloatSum(None),
             Measure::Sum(_) => MeasureFold::IntegerSum(None),
             Measure::Min(_) => MeasureFold::Min(None),
             Measure::Max(_) => MeasureFold::Max(None),

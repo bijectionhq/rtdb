@@ -559,6 +559,18 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("derived-read-footprint", law, original, mutants)
 
+    def test_live_summaries_bind_the_exact_scope_and_net_the_whole_commit(self):
+        live = "live summaries use the signed answer matcher on their exact candidate ranges"
+        arithmetic = "counts, groups and totals compare the value after the complete commit"
+        for law, original, mutants in (
+            (live, "(Sections::Summary(_, summary), Use::Live)", ("(Sections::Summary(_, summary), Use::Unchanged)",)),
+            (live, "keys.contains_candidate(&entry.key) && residual(entry)", ("residual(entry)",)),
+            (arithmetic, "delta += i128::from(entry.signed_summary().rows);", ("delta += i128::from(entry.summary.rows);",)),
+            (arithmetic, "answer(inputs) != before", ("true",)),
+            (arithmetic, "crate::total::observed_sum(before, *overflow) != crate::total::observed_sum(after, *overflow)", ("before != after",)),
+        ):
+            self.check_rejected_replacements("derived-read-footprint", law, original, mutants)
+
     def test_a_witness_over_several_owners_is_judged_by_each_owners_places_under_one_cut(self):
         shell = "derived-read-footprint"
         self.check_rejected_replacements(
@@ -7805,8 +7817,9 @@ class ShellTests(unittest.TestCase):
              'let partials: Vec<_> = reads.into_iter().map(|read| {',
              ('let partials: Vec<_> = reads.into_iter().take(1).map(|read| {',)),
             ("a total's overflow policy is applied once, to the combination of the owners' partials (SHARD-v2 typed reads, R35)",
-             'let mut answer = crate::total::finish(crate::total::combine(&partials, sums.len()), *overflow)?;',
-             ('let mut answer = crate::total::finish(partials[0].clone(), *overflow)?;', 'let mut answer = crate::total::finish(crate::total::combine(&partials, sums.len()), Overflow::Clamp)?;')),
+             'let total = crate::total::combine(&partials, sums.len());\n    let summary = SummaryWitness::total(&total, *overflow);\n    let mut answer = crate::total::finish(total, *overflow)?;',
+             ('let total = partials[0].clone();\n    let summary = SummaryWitness::total(&total, *overflow);\n    let mut answer = crate::total::finish(total, *overflow)?;',
+              'let total = crate::total::combine(&partials, sums.len());\n    let summary = SummaryWitness::total(&total, *overflow);\n    let mut answer = crate::total::finish(total, Overflow::Clamp)?;')),
             ("the typed feed of a placed table merges its owners' touches by version, each in its own position (SHARD-v2 typed reads)",
              '    touches.sort_by_key(|touch| touch.at);\n    let mut unique',
              ('    let mut unique', '    touches.sort_by_key(|touch| std::cmp::Reverse(touch.at));\n    let mut unique')),
@@ -7835,7 +7848,7 @@ class ShellTests(unittest.TestCase):
              'let tables = BTreeSet::from([key.table.clone()]);\n        let mut parts = Vec::with_capacity(placed.heads.len());',
              ('let tables = BTreeSet::from([key.table.clone()]);\n        Vec::<u8>::new().sort();\n        let mut parts = Vec::with_capacity(placed.heads.len());', 'let tables = BTreeSet::from([key.table.clone()]);\n        let _ = std::collections::BinaryHeap::<u8>::new();\n        let mut parts = Vec::with_capacity(placed.heads.len());')),
             ("a total never finishes an owner's partial itself: only the combination meets the overflow policy (SHARD-v2 typed reads, R35)",
-             'let mut answer = crate::total::finish(crate::total::combine(&partials, sums.len()), *overflow)?;',
+             'let mut answer = crate::total::finish(total, *overflow)?;',
              ('let mut answer = crate::total::answer(&reads[0].with_admitted_versions(admitted.as_ref()), &ranges, predicate.valid, cut.system_time.0, sums.len(), *overflow)?;',)),
         ):
             self.check_forbidden_replacements(shell, law, original, mutants)

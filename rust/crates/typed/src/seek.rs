@@ -358,22 +358,42 @@ pub struct AggregatePrefix<'a> {
     id: Option<Vec<u8>>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub(crate) struct AggregateFields {
+    columns: Vec<String>,
+    id: bool,
+}
+
+impl AggregateFields {
+    pub(crate) fn prefix<'a>(&self, entry: &'a [u8]) -> Option<AggregatePrefix<'a>> {
+        aggregate_prefix(entry, &self.columns, self.id)
+    }
+}
+
 impl AggregateIndex<'_> {
     pub fn prefix<'a>(&self, entry: &'a [u8]) -> Option<AggregatePrefix<'a>> {
-        let (_, mut rest) = split_ordered_place(entry)?;
-        let mut fields = std::collections::BTreeMap::new();
-        for column in &self.columns[..self.summary_fields] {
-            let (value, end) = super::derive::ordered_value(rest)?;
-            fields.insert(column.clone(), value);
-            rest = end;
-        }
-        let id = if self.summary_id {
-            let (id, end) = split_ordered_place(rest)?;
-            rest = end;
-            Some(id)
-        } else { None };
-        Some(AggregatePrefix { key: &entry[..entry.len() - rest.len()], fields, id })
+        aggregate_prefix(entry, &self.columns[..self.summary_fields], self.summary_id)
     }
+
+    pub(crate) fn fields(&self) -> AggregateFields {
+        AggregateFields { columns: self.columns[..self.summary_fields].to_vec(), id: self.summary_id }
+    }
+}
+
+fn aggregate_prefix<'a>(entry: &'a [u8], columns: &[String], includes_id: bool) -> Option<AggregatePrefix<'a>> {
+    let (_, mut rest) = split_ordered_place(entry)?;
+    let mut fields = std::collections::BTreeMap::new();
+    for column in columns {
+        let (value, end) = super::derive::ordered_value(rest)?;
+        fields.insert(column.clone(), value);
+        rest = end;
+    }
+    let id = if includes_id {
+        let (id, end) = split_ordered_place(rest)?;
+        rest = end;
+        Some(id)
+    } else { None };
+    Some(AggregatePrefix { key: &entry[..entry.len() - rest.len()], fields, id })
 }
 
 impl AggregatePrefix<'_> {
