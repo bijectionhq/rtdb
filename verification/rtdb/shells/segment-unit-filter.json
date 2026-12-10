@@ -1,26 +1,34 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/writer/src/flush_cut.rs"],
+      "paths": [
+        "rust/crates/writer/src/flush_cut.rs"
+      ],
       "require": {
         "every flushed data page supplies its attached units": "units\\.observe_page\\(page, memory\\)\\?;\\s*write_file_page\\(",
         "a flushed descriptor carries the segment unit filter": "unit_filter: Some\\(units\\.encode\\(\\)\\?\\),"
       }
     },
     {
-      "paths": ["rust/crates/maintenance/src/merge/layout.rs"],
+      "paths": [
+        "rust/crates/maintenance/src/merge/layout.rs"
+      ],
       "require": {
         "each compaction output collects units from its final data pages": "self\\.units\\.observe_page\\(batch, self\\.memory\\)\\?;[\\s\\S]*?self\\.data\\.write_event_page\\(batch, self\\.memory\\)\\?;"
       }
     },
     {
-      "paths": ["rust/crates/maintenance/src/key_tables.rs"],
+      "paths": [
+        "rust/crates/maintenance/src/key_tables.rs"
+      ],
       "require": {
         "a compaction descriptor carries its own output's filter": "let Normalized \\{[^}]*unit_filter \\} = output\\.normalize\\([\\s\\S]*?unit_filter: Some\\(unit_filter\\),"
       }
     },
     {
-      "paths": ["rust/crates/fold-persisted/src/catalog/unit_filter.rs"],
+      "paths": [
+        "rust/crates/fold-persisted/src/catalog/unit_filter.rs"
+      ],
       "require": {
         "a missing filter cannot rule out a segment": "let Some\\(filter\\) = self\\.unit_filter\\.as_deref\\(\\) else \\{ return Ok\\(true\\) \\};",
         "the filter hashes every binary attachment in each written put": "for unit in units\\.iter\\(\\) \\{\\s*if let Value::Binary\\(unit\\) = unit\\.as_ref\\(\\) \\{\\s*self\\.insert\\(UnitDigest::of\\(unit\\), memory\\)\\?;",
@@ -28,7 +36,9 @@
       }
     },
     {
-      "paths": ["rust/crates/erasure/src/passes/erasure/plan.rs"],
+      "paths": [
+        "rust/crates/erasure/src/passes/erasure/plan.rs"
+      ],
       "require": {
         "a filter negative skips exact data page lookup while a candidate still needs exact matching": "if !may_hold_unit_versions\\(table, file, erased, segments\\.closed_units\\)\\? \\{ return Ok\\(Some\\(BTreeSet::new\\(\\)\\)\\) \\}[\\s\\S]*?persisted::erased_pages_of\\(",
         "whole-row and derived model erases cannot be skipped by an attachment filter": "if closed_units\\.is_empty\\(\\) \\|\\| erased\\.of\\(table\\)\\.is_some\\(\\) \\|\\| !rtdb_typed::model::typed_table\\(&table\\.schema, &table\\.table\\) \\{\\s*return Ok\\(true\\);",
@@ -36,10 +46,20 @@
       }
     },
     {
-      "paths": ["rust/crates/erasure/src/passes/erasure/swap.rs"],
+      "paths": [
+        "rust/crates/erasure/src/passes/erasure/swap.rs"
+      ],
       "require": {
         "one exact data view search is shared by the attempt's retained roots": "let pages = SegmentPages::new\\(&self\\.storage, erased\\.closed_units\\);[\\s\\S]*?for member in due \\{[\\s\\S]*?for catalog in &plan\\.retained_catalogs\\(member\\)\\.await\\? \\{[\\s\\S]*?let index = pages\\.at\\(catalog\\);",
         "a clean data view does not skip independent section evidence": "if seen_metadata\\.contains\\(&metadata\\) \\{ continue; \\}[\\s\\S]*?if data\\.is_none\\(\\) && !routed && erased\\.held\\(descriptor, &reached\\)\\?\\.is_empty\\(\\)\\s*&& content\\.index_sections\\(self\\.storage\\.store\\(\\)\\.as_ref\\(\\), table, descriptor\\)\\.await\\? == Read::Clean\\s*\\{\\s*continue;\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/catalog/publish.rs"
+      ],
+      "require": {
+        "a merge re-admits the giver's live file with its whole descriptor, so a segment's unit filter survives a range-filtered adopt by reference (SHARD-v2 R53, R57)": "leaf\\.live\\.insert\\(name,\\s*file\\.clone\\(\\)\\);"
       }
     }
   ]

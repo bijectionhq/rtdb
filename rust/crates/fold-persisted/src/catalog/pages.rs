@@ -1909,6 +1909,26 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_range_filtered_catalog_keeps_each_file_s_segment_unit_filter() {
+        // SHARD-v2 R53, R57: a split receiver takes the giver's files by reference under its places; the filter is the
+        // file's, so a negative probe still proves a unit absent from the whole segment and so from the receiver's range of it.
+        let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
+        let cache = PageCache::new(MemoryBudget::new(1 << 20));
+        let filter = crate::catalog::SegmentUnits::default().encode().unwrap();
+        let mut file = l0(1);
+        file.unit_filter = Some(filter.clone());
+        let publication = Publication { table_oid: oid(&table()), base: Lsn(1), inputs: vec![], tail: Some((Version(0), Version(1))),
+            outputs: vec![output(1)], drop_markers_below: None, absorbs_erase: None, horizon: None };
+        let giver = BoundedCatalog::empty(database_id(), registry(), store.clone(), rtdb_keys::memory::object_name_key(), cache)
+            .step(Version(3), &CatalogEvent::Publish(crate::catalog::PublishRecord::new(&publication, vec![file]).unwrap())).unwrap();
+        let places = vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x60, 0, 0, 0]) }];
+        let receiver = giver.with_catalog_id(shard_catalog_id(database_id(), ShardId(2))).with_places(Some(places)).unwrap();
+        let held = receiver.tries(&table()).await.unwrap();
+        assert_eq!(held.descriptors().len(), 1);
+        assert_eq!(held.descriptors()[0].unit_filter, Some(filter), "the by-reference file keeps its filter under the receiver's places");
+    }
+
+    #[tokio::test]
     async fn the_root_of_roots_lists_each_shard_s_root_and_reaches_its_pages() {
         use futures::TryStreamExt as _;
         let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();

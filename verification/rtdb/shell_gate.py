@@ -8224,6 +8224,14 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("shard-capacity", seat, original, (replacement,))
 
+    def test_a_re_admitted_file_keeps_its_whole_descriptor_and_so_its_unit_filter(self):
+        law = "a merge re-admits the giver's live file with its whole descriptor, so a segment's unit filter survives a range-filtered adopt by reference (SHARD-v2 R53, R57)"
+        for original, replacement in (
+            ("leaf.live.insert(name, file.clone());", "leaf.live.insert(name, LiveFile::new(Default::default()).unwrap());"),
+            ("leaf.live.insert(name, file.clone());", ""),
+        ):
+            self.check_rejected_replacements("segment-unit-filter", law, original, (replacement,))
+
     def test_a_deadline_holder_is_answered_only_after_adoption_and_its_snapshot_is_bound_to_the_handoff(self):
         shell = "deadline-adopted"
         laws = {'owner': "a deadline holder is answered for a moved cell only once its owner's stream holds the Adopted of the Place that gave it the cell, else retryably (SHARD-v2 R63)", 'custody': 'the custody Place of a cell is the newest Place that moved it to its current owner and epoch (SHARD-v2 R63)', 'snap': "a handoff's slot snapshot is read again once the receiver holds it, and only a snapshot the giver still shows is the handoff's (SHARD-v2 R63)", 'note_writer': "every Adopted a shard's stream shows is told to its readers, which answer the deadline holder from it (SHARD-v2 R63) (the writer)", 'note_replay': "every Adopted a shard's stream shows is told to its readers, which answer the deadline holder from it (SHARD-v2 R63) (a replayed stream)", 'note_frames': "every Adopted a shard's stream shows is told to its readers, which answer the deadline holder from it (SHARD-v2 R63) (a forwarded or reopened frame)", 'remote': "a follower's participant head carries the adoptions its stream tail and listed root show (SHARD-v2 R63)", 'seated': "a root of the receiver's own listed above a Place is an adoption done, told to its readers (SHARD-v2 R63) (a seated start)", 'restart': "a root of the receiver's own listed above a Place is an adoption done, told to its readers (SHARD-v2 R63) (a restart)"}

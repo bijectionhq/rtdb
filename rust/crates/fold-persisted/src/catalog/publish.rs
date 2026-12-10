@@ -539,6 +539,31 @@ mod tests {
     }
 
     #[test]
+    fn a_re_admitted_file_keeps_its_segment_unit_filter() {
+        // SHARD-v2 R53: a merge re-admits the giver's files by reference, so a file's no-false-negative unit filter
+        // travels with its descriptor; an absent filter stays absent (unknown membership).
+        let filter = crate::catalog::SegmentUnits::default().encode().unwrap();
+        let filtered = |seq: u64| {
+            let p = flush(0, 5, seq);
+            let outputs = p.outputs.iter().map(|output| publication::File {
+                data: Some(publication::PhysicalObject { sealed: None,
+                    name: Some(output.name.into()), sha256: Some(output.digest.to_vec()), length: Some(1), version: None,
+                }),
+                trie_key: Some(rtdb_format::table_keys::TrieKey::l0(rtdb_value::coord::Version(output.name.seq)).unwrap().to_string()),
+                unit_filter: Some(filter.clone()),
+                ..Default::default()
+            }).collect();
+            PublishRecord::new(&p, outputs).unwrap()
+        };
+        let giver = TableCat::default().publish(Version(6), GIVER, &filtered(1)).unwrap();
+        let merged = TableCat::default().readmit(Version(10), PRODUCER, &giver, GIVER).unwrap();
+        assert_eq!(merged.live_entry(&name(1)).unwrap().descriptor().unit_filter, Some(filter), "the re-admitted descriptor is the giver's");
+        let unfiltered = TableCat::default().publish(Version(6), GIVER, &record(flush(0, 5, 2))).unwrap();
+        let merged = TableCat::default().readmit(Version(10), PRODUCER, &unfiltered, GIVER).unwrap();
+        assert_eq!(merged.live_entry(&name(2)).unwrap().descriptor().unit_filter, None);
+    }
+
+    #[test]
     fn a_file_an_erase_of_the_giver_still_taints_stays_tainted_after_re_admission() {
         let mut giver = TableCat::default().publish(Version(6), GIVER, &record(flush(0, 5, 1))).unwrap();
         giver.last_erase = Some(Version(7));
