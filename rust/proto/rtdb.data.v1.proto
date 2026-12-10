@@ -1495,6 +1495,23 @@ message ChangesOpen {
   // A feed binds no writer epoch; each interest's InterestAuthority names its own.
   reserved 7;
   reserved "writer_epoch";
+  // Enables partial commit pages. Omit for complete commit groups.
+  ChangePageOptions event_pages = 8;
+}
+
+message ChangePageOptions {
+  // When present, resume within the commit in ChangesOpen.after.
+  ChangeEventPosition after = 1;
+  // Zero selects the server maximum.
+  uint32 limit_events = 2;
+  // Maximum encoded bytes of RowChangePage.groups. Zero selects the server maximum.
+  uint32 limit_bytes = 3;
+}
+
+message ChangeEventPosition {
+  bytes event_key = 1;
+  // Projections of the same event are ordered by interest id.
+  uint64 interest = 2;
 }
 
 // The authority one interest is admitted, read and delivered under, apart
@@ -1557,6 +1574,7 @@ message InterestRegistered {
   // When the interest's authority lapses unless renewed: its leaf's expiry,
   // in microseconds since the Unix epoch. Absent, it does not lapse.
   optional sint64 lapses_at_micros = 3;
+  ChangeEventPosition after_event = 4;
 }
 
 // A live interest was renewed: its events after this reply are read under the
@@ -1625,17 +1643,21 @@ message RowChangeGroup {
 
 message RowChangePage {
   uint64 after = 1;
-  // The page covers (after, through.position], even with no visible groups.
+  // The version range covered, qualified by after_event and through_event.
+  // Without those fields the page covers (after, through.position].
   Cut through = 2;
   repeated RowChangeGroup groups = 3;
   SealEvidence sealed = 4;
+  ChangeEventPosition after_event = 5;
+  // If present, the commit at through.position is only partly covered.
+  ChangeEventPosition through_event = 6;
 }
 
 message ChangesReply {
   bytes database_id = 100;
   oneof outcome {
-    // The next page: its after is the previous page's through, or the open's
-    // after for the first.
+    // The next page starts at the previous page's complete or partial cursor,
+    // or at the open's cursor for the first page.
     RowChangePage page = 1;
     // Ends the feed.
     Refusal refusal = 2;

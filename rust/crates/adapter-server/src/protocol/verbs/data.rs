@@ -263,6 +263,9 @@ pub(crate) fn read(request: &proto::ReadRequest) -> Result<(), Status> {
 
 pub(crate) fn change_open(open: &proto::ChangesOpen) -> Result<(), Status> {
     database(&open.database_id)?;
+    if let Some(after) = open.event_pages.as_ref().and_then(|options| options.after.as_ref()) {
+        require(open.after != 0 && after.event_key.len() == 32, "invalid event cursor")?;
+    }
     require(
         open.seal_evidence() == proto::SealKind::Covering || open.require_seal_evidence,
         "an exact adapter seal is asked for with the seal evidence",
@@ -375,12 +378,14 @@ pub(crate) fn read_refusal(
 /// A live feed's page after `after`: it begins at the feed's position, ends at or above it, carries the seal the open
 /// asked for and no other, and its events name the interests live when it was read.
 pub(crate) fn change_page<A>(
-    page: &proto::RowChangePage, open: &proto::ChangesOpen, after: u64, interests: &InterestIndex<A>,
+    page: &proto::RowChangePage, open: &proto::ChangesOpen, after: u64,
+    after_event: Option<&proto::ChangeEventPosition>, interests: &InterestIndex<A>,
 ) -> Result<(), Status> {
     let invalid = || internal("invalid adapter changes page");
     let cut = page.through.as_ref().ok_or_else(invalid)?;
     let through = cut.position;
     if page.after != after
+        || page.after_event.as_ref() != after_event
         || cut.database_id != open.database_id
         || through < page.after
         || (open.limit_groups != 0 && page.groups.len() > open.limit_groups as usize)
@@ -388,11 +393,23 @@ pub(crate) fn change_page<A>(
     {
         return Err(invalid());
     }
+    if let Some(options) = &open.event_pages {
+        use rtdb_typed::changes::ChangeLimits;
+        let limits = ChangeLimits { groups: 0, events: options.limit_events, bytes: options.limit_bytes };
+        let (events, bytes) = page.groups.iter().fold((0usize, 0usize), |(events, bytes), group| {
+            (events.saturating_add(group.events.len()), bytes.saturating_add(prost::encoding::message::encoded_len(3, group)))
+        });
+        if events > limits.event_limit() || bytes > limits.byte_limit() {
+            return Err(invalid());
+        }
+    } else if page.after_event.is_some() || page.through_event.is_some() {
+        return Err(invalid());
+    }
     sealed(page.sealed.as_ref(), through)?;
     if open.require_seal_evidence {
         seal_kind(page.sealed.as_ref(), open.seal_evidence())?;
     }
-    change_groups(page, interests, through)
+    change_groups(page, interests, through, open.event_pages.is_some())
 }
 
 pub(crate) fn raise_floor(request: &proto::RaiseFloorRequest) -> Result<(), Status> {

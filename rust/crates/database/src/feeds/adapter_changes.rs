@@ -60,6 +60,8 @@ pub struct AdapterChangesRequest {
     pub table: TableRef,
     pub ranges: Vec<(Vec<u8>, Option<Vec<u8>>)>,
     pub after: u64,
+    /// Resume within `after`: its remaining event slots are still in the window.
+    pub include_after: bool,
     pub through: Option<u64>,
     pub scope: ReaderScope,
 }
@@ -101,7 +103,7 @@ pub async fn read_adapter_changes_from_floor(
     head: &CapturedHead, storage: &DatabaseFiles, request: &AdapterChangesRequest, min_floor: u64,
 ) -> Result<AdapterChanges> {
     let (after, through) = (request.after, request.through);
-    let (after_time, through, through_time) = match change_window(head, storage, after, through, min_floor).await? {
+    let (after_time, through, through_time) = match change_window(head, storage, after, request.include_after, through, min_floor).await? {
         ChangeWindow::Stopped(stopped) => return Ok(stopped),
         ChangeWindow::Open { after_time, through, through_time } => (after_time, through, through_time),
     };
@@ -181,7 +183,9 @@ pub async fn read_adapter_changes_merged(
     let source = ShardSections::new(Arc::clone(storage.engine_files()), Arc::clone(budget.0.reservation().budget()));
     let upper = request.through.unwrap_or(complete).min(complete).min(after.saturating_add(CHANGE_WINDOW));
     let history = FeedHistory::from_head(home);
-    if let Some(mark) = history.restore(after, upper.max(after)) {
+    let restore = history.restore(after, upper.max(after));
+    let finishes_cap = request.include_after && restore.is_some_and(|mark| mark.position == after);
+    if let Some(mark) = restore.filter(|_| !finishes_cap) {
         let cap_time = if mark.position == 0 { None } else { Some(line_time(&source, owners, line, mark.position).await?) };
         return Ok(AdapterChanges::Restored { cap: mark.position, at: mark.at, cap_time });
     }
@@ -191,7 +195,7 @@ pub async fn read_adapter_changes_merged(
         let floor = storage.batch_at(home, floor_time).await?.saturating_add(1);
         return expired_floor(home, storage, &history, home.cut(), floor).await;
     }
-    let through = history.bound(after, upper.max(after))?.through;
+    let through = if finishes_cap { after } else { history.bound(after, upper.max(after))?.through };
     let through_time = line_time(&source, owners, line, through).await?;
     let mut touches = Vec::new();
     for owner in owners {
@@ -223,6 +227,9 @@ async fn collect_touches(
     after: u64, after_time: Timestamp, through: u64, through_time: Timestamp,
 ) -> Result<Vec<AdapterTouch>> {
     let AdapterChangesRequest { table, ranges, scope, .. } = request;
+    let includes = |position| (after < position || (request.include_after && after == position)) && position <= through;
+    let includes_time = |time| (after_time < time || (request.include_after && after_time == time)) && time <= through_time;
+    let first = if request.include_after { after } else { after.saturating_add(1) };
     let current = head.cut();
     let from = rtdb_value::coord::TimedCut { basis: Basis::new(current.basis.database_id(), after), system_time: after_time };
     head.check_erasure_pending(from, &[table.clone()]).await?;
@@ -264,11 +271,11 @@ async fn collect_touches(
                     erased_from.observe(event);
                 }
                 let recorded = recorded_position(event);
-                let outside = match recorded {
-                    Some(position) => position <= after || position > through,
-                    None => event.system_from <= after_time || event.system_from > through_time,
+                let in_window = match recorded {
+                    Some(position) => includes(position),
+                    None => includes_time(event.system_from),
                 };
-                if outside { continue; }
+                if !in_window { continue; }
                 let hidden = |event: &StoredEvent| {
                     erasures.hides(event) || erased_from.covers(event)
                 };
@@ -280,9 +287,9 @@ async fn collect_touches(
                 };
                 changes.push((index, event, stamped.or(recorded), change));
             }
-            if let Some(t_e) = ledger.filter(|t_e| *t_e > after_time && *t_e <= through_time) {
+            if let Some(t_e) = ledger.filter(|t_e| includes_time(*t_e)) {
                 if !events.iter().any(|event| matches!(event.operation, StoredOperation::Erase) && event.system_from == t_e) {
-                    let at = position_at(head, storage, &mut positions, t_e).await?.max(after + 1);
+                    let at = position_at(head, storage, &mut positions, t_e).await?.max(first);
                     touches.push(AdapterTouch {
                         at, event_key: event_key(table, b"ledger", &[&newest.iid.0]), key: key.clone(),
                         change: AdapterChange::Erase { end: erase_end() },
@@ -291,7 +298,7 @@ async fn collect_touches(
                     });
                 }
             }
-            for (at, time) in erasures.exact_boundaries_of(newest.iid).filter(|(at, _)| after < at.0 && at.0 <= through) {
+            for (at, time) in erasures.exact_boundaries_of(newest.iid).filter(|(at, _)| includes(at.0)) {
                 touches.push(AdapterTouch {
                     at: at.0, event_key: event_key(table, b"ledger", &[&newest.iid.0]), key: key.clone(),
                     change: AdapterChange::Erase { end: erase_end() },
@@ -336,15 +343,15 @@ async fn collect_touches(
         let point = possible_iids.start() == possible_iids.end();
         let needs_range_erase = |iid: &Iid| possible_iids.contains(iid) && !named.contains(iid);
         let unnamed = erasures.entries()
-            .filter(|(iid, t_e)| *t_e > after_time && *t_e <= through_time && needs_range_erase(iid))
+            .filter(|(iid, t_e)| includes_time(*t_e) && needs_range_erase(iid))
             .map(|(_, t_e)| t_e).collect::<BTreeSet<_>>();
         let mut range_erases = BTreeMap::new();
         for t_e in unnamed {
-            let at = position_at(head, storage, &mut positions, t_e).await?.max(after + 1);
+            let at = position_at(head, storage, &mut positions, t_e).await?.max(first);
             range_erases.insert(at, t_e);
         }
         for (_, exact) in erasures.exact_boundaries().filter(|(iid, _)| needs_range_erase(iid)) {
-            range_erases.extend(exact.iter().filter(|(at, _)| after < at.0 && at.0 <= through).map(|(at, time)| (at.0, *time)));
+            range_erases.extend(exact.iter().filter(|(at, _)| includes(at.0)).map(|(at, time)| (at.0, *time)));
         }
         for (at, t_e) in range_erases {
             let latest_erasure = Some(at).filter(|position| *position <= through);
@@ -410,7 +417,7 @@ enum ChangeWindow {
 }
 
 async fn change_window(
-    head: &CapturedHead, storage: &DatabaseFiles, after: u64, through: Option<u64>, min_floor: u64,
+    head: &CapturedHead, storage: &DatabaseFiles, after: u64, include_after: bool, through: Option<u64>, min_floor: u64,
 ) -> Result<ChangeWindow> {
     let current = head.cut();
     let seen = current.basis.position();
@@ -420,7 +427,9 @@ async fn change_window(
     if after < min_floor {
         return expired_floor(head, storage, &history, current, min_floor).await.map(ChangeWindow::Stopped);
     }
-    if let Some(mark) = history.restore(after, upper.max(after)) {
+    let restore = history.restore(after, upper.max(after));
+    let finishes_cap = include_after && restore.is_some_and(|mark| mark.position == after);
+    if let Some(mark) = restore.filter(|_| !finishes_cap) {
         let cap_time = if mark.position == 0 { None } else { Some(time(mark.position).await?) };
         return Ok(ChangeWindow::Stopped(AdapterChanges::Restored { cap: mark.position, at: mark.at, cap_time }));
     }
@@ -440,15 +449,14 @@ async fn change_window(
     if after > seen {
         return Err(Anomaly::from_code(crate::errors::BASIS_UNRETAINED, "The cursor is past the applied head"));
     }
-    let bound = history.bound(after, upper.max(after))?;
-    let through = bound.through;
+    let through = if finishes_cap { after } else { history.bound(after, upper.max(after))?.through };
     Ok(ChangeWindow::Open { after_time, through, through_time: time(through).await? })
 
 }
 
 /// The ordinary feed cursor, restore and floor rules, with no row data.
-pub(crate) async fn read_adapter_progress(head: &CapturedHead, storage: &DatabaseFiles, after: u64) -> Result<AdapterChanges> {
-    match change_window(head, storage, after, None, 0).await? {
+pub(crate) async fn read_adapter_progress(head: &CapturedHead, storage: &DatabaseFiles, after: u64, include_after: bool) -> Result<AdapterChanges> {
+    match change_window(head, storage, after, include_after, None, 0).await? {
         ChangeWindow::Stopped(stopped) => Ok(stopped),
         ChangeWindow::Open { through, through_time, .. } => Ok(AdapterChanges::Touches {
             seen: head.cut().basis.position(),

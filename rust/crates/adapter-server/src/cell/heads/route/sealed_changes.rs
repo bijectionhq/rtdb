@@ -65,7 +65,10 @@ impl BoundHeads {
             sealed.head().check_not_undone(requested).map_err(|error| refusal(&error))?;
         }
         let target = request.through.unwrap_or(terminal);
-        let read = TypedChangesRead { interests, after: request.after, through: Some(target), limit_groups: request.limit_groups };
+        let read = TypedChangesRead {
+            interests, after: request.after, through: Some(target), limit_groups: request.limit_groups,
+            after_event: None, event_pages: None,
+        };
         let source = SealedChanges { sealed: &sealed };
         let response = match project_typed_changes(&source, database, read).await? {
             RowChangeResponse::Page(mut page) => {

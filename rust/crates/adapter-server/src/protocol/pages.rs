@@ -15,7 +15,7 @@ use {
     rtdb_typed::read::AdapterWork,
 };
 use rtdb_value::{coord::{DatabaseId, Version}, id::TableRef};
-use rtdb_typed::changes::{ChangeAction, ChangeGroup, RowChange, group_limit};
+use rtdb_typed::changes::{ChangeAction, ChangeGroup, ChangeLimits, RowChange, group_limit};
 use rtdb_typed::model::{Defined, TableName};
 
 use crate::protocol::{
@@ -39,6 +39,8 @@ pub struct TypedChangesRead<'a, A> {
     pub after: u64,
     pub through: Option<u64>,
     pub limit_groups: u32,
+    pub after_event: Option<&'a proto::ChangeEventPosition>,
+    pub event_pages: Option<&'a proto::ChangePageOptions>,
 }
 
 /// The typed change page `read` selects from `source`, each interest's events read as its own label scope reads them,
@@ -70,7 +72,8 @@ pub async fn project_typed_changes<A>(
         // Each scope reads the table once: a touch it withholds or hides reaches none of that scope's interests.
         for scope in read.interests.scopes(name) {
             let changes = source.touches(AdapterChangesRequest {
-                table: name.table_ref(), ranges: ranges.clone(), after: read.after, through: read.through, scope: scope.clone(),
+                table: name.table_ref(), ranges: ranges.clone(), after: read.after, include_after: read.after_event.is_some(),
+                through: read.through, scope: scope.clone(),
             }).await?;
             match changes {
                 AdapterChanges::Restored { cap, at, cap_time } => {
@@ -100,7 +103,11 @@ pub async fn project_typed_changes<A>(
     for (name, scope, touches) in touched {
         let def = &tables[name];
         for touch in touches {
-            if touch.at <= read.after || touch.at > through || touch.withheld || (!touch.visible && touch.before.is_empty()) { continue; }
+            if touch.at < read.after || (touch.at == read.after && read.after_event.is_none())
+                || touch.at > through || touch.withheld || (!touch.visible && touch.before.is_empty())
+            {
+                continue;
+            }
             let (place, id) = rtdb_value::place::split_key(&touch.key).ok_or_else(incomplete)?;
             let into_row = |valid, cells| rtdb_tx::typed::cells::row(def, &touch.key, valid, cells).map_err(|_| incomplete());
             let action = match &touch.change {
@@ -112,6 +119,11 @@ pub async fn project_typed_changes<A>(
             let change = RowChange { table: name.clone(), place: place.to_vec(), id: id.to_vec(), before, action };
             for (interest, selection, read_as) in read.interests.reading(name, place) {
                 if read_as != scope { continue; }
+                if touch.at == read.after && read.after_event.is_some_and(|after| {
+                    (touch.event_key.as_slice(), interest) <= (after.event_key.as_ref(), after.interest)
+                }) {
+                    continue;
+                }
                 let time = times.get(&touch.at).ok_or_else(incomplete)?;
                 if let Some(selected) = change.clone().select(selection, touch.visible, time.0) {
                     let writer_receipt = proto::ChangeWriterReceipt {
@@ -131,18 +143,75 @@ pub async fn project_typed_changes<A>(
         groups.retain(|at, _| *at <= last);
         through = last;
     }
-    let time = times.get(&through).ok_or_else(incomplete)?;
-    let groups = groups.into_iter().map(|(at, events)| {
-        typed_wire::changes::to_wire(ChangeGroup { at: Version(at), events }, &tables)
-            .map_err(|_| Reason::Unavailable(proto::Empty {}))
-    }).collect::<Outcome<Vec<_>>>()?;
+    let (groups, last, through_event) = match read.event_pages {
+        Some(options) => bounded_groups(groups, &tables, options, through)?,
+        None => {
+            let groups = groups.into_iter().map(|(at, events)| encode_group(at, events, &tables)).collect::<Outcome<Vec<_>>>()?;
+            (groups, through, None)
+        }
+    };
+    let time = times.get(&last).ok_or_else(incomplete)?;
     let page = proto::RowChangePage {
         after: read.after,
-        through: Some(proto::Cut { database_id: to_wire(database), position: through, time_micros: (through > 0).then_some(time.0) }),
+        through: Some(proto::Cut { database_id: to_wire(database), position: last, time_micros: (last > 0).then_some(time.0) }),
         groups,
         sealed: None,
+        after_event: read.after_event.cloned(),
+        through_event,
     };
     Ok(RowChangeResponse::Page(page))
+}
+
+fn encode_group(at: u64, events: Vec<InterestChange>, tables: &BTreeMap<TableName, Defined>) -> Outcome<proto::RowChangeGroup> {
+    typed_wire::changes::to_wire(ChangeGroup { at: Version(at), events }, tables)
+        .map_err(|_| Reason::Unavailable(proto::Empty {}))
+}
+
+fn delivery_position(event: &InterestChange) -> (&[u8], u64) {
+    (event.writer_receipt.as_ref().expect("projected writer receipt").event_key.as_ref(), event.interest)
+}
+
+fn bounded_groups(
+    groups: BTreeMap<u64, Vec<InterestChange>>, tables: &BTreeMap<TableName, Defined>,
+    options: &proto::ChangePageOptions, through: u64,
+) -> Outcome<(Vec<proto::RowChangeGroup>, u64, Option<proto::ChangeEventPosition>)> {
+    let limits = ChangeLimits { groups: 0, events: options.limit_events, bytes: options.limit_bytes };
+    let mut remaining_events = limits.event_limit();
+    let mut remaining_bytes = limits.byte_limit();
+    let mut page: Vec<proto::RowChangeGroup> = Vec::new();
+    for (at, mut events) in groups {
+        events.sort_by(|left, right| delivery_position(left).cmp(&delivery_position(right)));
+        events.dedup();
+        // A receipt can have several retained fragments. Stop before the entire receipt if its fragments do not fit.
+        let boundary = |count: usize| {
+            events.get(count).map_or(count, |next| {
+                let position = delivery_position(next);
+                events[..count].partition_point(|event| delivery_position(event) < position)
+            })
+        };
+        let mut count = boundary(remaining_events.min(events.len()));
+        while count > 0 {
+            let group = encode_group(at, events[..count].to_vec(), tables)?;
+            let bytes = prost::encoding::message::encoded_len(3, &group);
+            if bytes > remaining_bytes {
+                count = boundary(count / 2);
+                continue;
+            }
+            remaining_bytes -= bytes;
+            remaining_events -= count;
+            page.push(group);
+            if count < events.len() {
+                let (event_key, interest) = delivery_position(&events[count - 1]);
+                return Ok((page, at, Some(proto::ChangeEventPosition { event_key: event_key.to_vec().into(), interest })));
+            }
+            break;
+        }
+        if count == 0 {
+            let previous = page.last().ok_or_else(super::verbs::change_feed_bytes_refusal)?.at;
+            return Ok((page, previous, None));
+        }
+    }
+    Ok((page, through, None))
 }
 
 /// The refusal of a cursor below the floor, with the newest restore it missed, or the confirmation that it missed none.
@@ -374,7 +443,7 @@ mod tests {
 
     async fn read(interests: &InterestIndex) -> Vec<(String, Vec<(Vec<u8>, Option<Vec<u8>>)>)> {
         let source = Recording::default();
-        let read = TypedChangesRead { interests, after: 0, through: None, limit_groups: 0 };
+        let read = TypedChangesRead { interests, after: 0, through: None, limit_groups: 0, after_event: None, event_pages: None };
         project_typed_changes(&source, DatabaseId([1; 16]), read).await.unwrap();
         source.0.into_inner().unwrap()
     }
@@ -401,7 +470,7 @@ mod tests {
 
     /// A source whose one table holds one delete at `home` in batch 1, which a scope reading the label `red` is denied.
     #[derive(Default)]
-    struct Labelled(Mutex<Vec<ReaderScope>>);
+    struct Labelled(Mutex<Vec<ReaderScope>>, u8);
 
     #[async_trait::async_trait]
     impl TypedChangeSource for Labelled {
@@ -412,18 +481,18 @@ mod tests {
         async fn touches(&self, request: AdapterChangesRequest) -> Outcome<AdapterChanges> {
             let denied = !request.scope.for_table(true).admits(Some(b"blue"));
             self.0.lock().unwrap().push(request.scope);
-            let touch = rtdb_database::feeds::AdapterTouch {
+            let touches = (1..=self.1.max(1)).rev().map(|id| rtdb_database::feeds::AdapterTouch {
                 at: 1,
-                event_key: [4; 32],
-                key: rtdb_value::place::row_key(b"home", b"a"),
+                event_key: [id; 32],
+                key: rtdb_value::place::row_key(b"home", &[id]),
                 change: AdapterChange::Delete,
                 before: Vec::new(),
                 visible: !denied,
                 withheld: false,
                 latest_erasure: None,
-            };
+            }).collect();
             Ok(AdapterChanges::Touches {
-                seen: 1, through: 1, touches: vec![touch], times: BTreeMap::from([(1, Timestamp(7))]),
+                seen: 1, through: 1, touches, times: BTreeMap::from([(1, Timestamp(7))]),
                 memory: Arc::new(rtdb_database::read_files::ReadBudget::new(1024).unwrap()), placements: Vec::new(),
             })
         }
@@ -437,7 +506,7 @@ mod tests {
         interests.register(2, selection("items", &[b"home"]), Admission::request(ReaderScope::scoped(red.clone())), None).unwrap();
         interests.register(3, selection("items", &[b"home"]), Admission::request(ReaderScope::PublicOnly), None).unwrap();
         let source = Labelled::default();
-        let read = TypedChangesRead { interests: &interests, after: 0, through: None, limit_groups: 0 };
+        let read = TypedChangesRead { interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None, event_pages: None };
         let RowChangeResponse::Page(page) = project_typed_changes(&source, DatabaseId([1; 16]), read).await.unwrap() else {
             panic!("expected a page")
         };
@@ -445,7 +514,36 @@ mod tests {
         assert_eq!(page.groups.len(), 1);
         assert_eq!(page.groups[0].events.iter().map(|event| event.interest).collect::<Vec<_>>(), [1], "the denied scope's interest has no event");
         let receipt = page.groups[0].events[0].writer_receipt.as_ref().unwrap();
-        assert_eq!(receipt.event_key.as_ref(), &[4; 32]);
+        assert_eq!(receipt.event_key.as_ref(), &[1; 32]);
         assert_eq!(receipt.commit.as_ref().unwrap().position, 1);
+    }
+
+    #[tokio::test]
+    async fn hosted_changes_bound_count_and_bytes_inside_one_commit() {
+        let mut interests = InterestIndex::default();
+        interests.register(1, selection("items", &[b"home"]), Admission::request(ReaderScope::Unrestricted), None).unwrap();
+        interests.register(2, selection("items", &[b"home"]), Admission::request(ReaderScope::Unrestricted), None).unwrap();
+        let source = Labelled(Mutex::default(), 3);
+        let database = DatabaseId([1; 16]);
+        let limits = proto::ChangePageOptions { limit_events: 1, ..Default::default() };
+        let read = TypedChangesRead { interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None, event_pages: Some(&limits) };
+        let RowChangeResponse::Page(first) = project_typed_changes(&source, database, read).await.unwrap()
+            else { panic!("first fragment") };
+        let first_event = &first.groups[0].events[0];
+        assert_eq!((first_event.id.as_ref(), first_event.interest), (&[1][..], 1));
+        let after = first.through_event.as_ref().unwrap();
+        assert_eq!(after.event_key, first_event.writer_receipt.as_ref().unwrap().event_key);
+
+        let bytes = prost::encoding::message::encoded_len(3, &first.groups[0]) as u32;
+        let limits = proto::ChangePageOptions { limit_bytes: bytes, ..Default::default() };
+        let resume = TypedChangesRead { interests: &interests, after: 1, through: Some(1), limit_groups: 0, after_event: Some(after), event_pages: Some(&limits) };
+        let RowChangeResponse::Page(next) = project_typed_changes(&source, database, resume).await.unwrap()
+            else { panic!("resumed fragment") };
+        assert_eq!(next.after_event.as_ref(), Some(after));
+        assert_eq!(next.through.as_ref().unwrap().position, 1);
+        assert_eq!(next.groups[0].events.len(), 1);
+        assert_eq!(next.groups[0].events[0].interest, 2);
+        assert_eq!(next.groups[0].events[0].writer_receipt, first_event.writer_receipt);
+        assert_eq!(next.through_event.as_ref().unwrap().interest, 2);
     }
 }

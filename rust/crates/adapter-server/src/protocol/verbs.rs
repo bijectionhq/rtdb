@@ -262,6 +262,7 @@ pub fn change_feed_bytes_refusal() -> proto::refusal::Reason {
 pub struct FeedRead<'a, A> {
     pub interests: &'a InterestIndex<A>,
     pub after: u64,
+    pub after_event: Option<&'a proto::ChangeEventPosition>,
     pub open: &'a proto::ChangesOpen,
 }
 
@@ -409,6 +410,7 @@ pub fn change_feed<P: ChangeFeedPort>(
         let mut commands = Box::pin(commands);
         let mut interests = InterestIndex::<P::Authority>::default();
         let mut position = open.after;
+        let mut after_event = open.event_pages.as_ref().and_then(|options| options.after.clone());
         // The floors the feed last read, the baseline each advance is compared with; `None` when it carries none.
         let mut floors = match port.floors().await {
             Ok(floors) => floors,
@@ -458,6 +460,7 @@ pub fn change_feed<P: ChangeFeedPort>(
                                 owed = true;
                                 yield reply(Reply::Registered(proto::InterestRegistered {
                                     id, after: position, lapses_at_micros: lapses_at.map(WallTime::as_micros),
+                                    after_event: after_event.clone(),
                                 }));
                                 if let Some(mut baseline) = retained.clone().filter(|floor| floor.collected_before > 0) {
                                     let delivered = port.retained_floor_for(&mut baseline, &interests, Some(id)).await;
@@ -533,7 +536,7 @@ pub fn change_feed<P: ChangeFeedPort>(
                     yield reply(refused(reason));
                     break;
                 }
-                Step::Read => match port.page(FeedRead { interests: &interests, after: position, open: &open }).await {
+                Step::Read => match port.page(FeedRead { interests: &interests, after: position, after_event: after_event.as_ref(), open: &open }).await {
                     // The page is not delivered: the lapsed interests end, and the page is read again without them.
                     Ok(FeedPage::Lapsed(lapsed)) => {
                         let mut live = 0;
@@ -548,11 +551,12 @@ pub fn change_feed<P: ChangeFeedPort>(
                         }
                     }
                     Ok(FeedPage::Read(RowChangeResponse::Page(page), advances)) => {
-                        data::change_page(&page, &open, position, &interests)?;
+                        data::change_page(&page, &open, position, after_event.as_ref(), &interests)?;
                         let through = page.through.as_ref().map_or(position, |cut| cut.position);
-                        owed = through > position;
+                        owed = through > position || page.through_event != after_event;
                         if owed {
                             position = through;
+                            after_event = page.through_event.clone();
                             yield reply(Reply::Page(page));
                         }
                         witness_expiry = advances.next_expiry;

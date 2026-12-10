@@ -36,7 +36,7 @@
         "rust/crates/database/src/feeds/adapter_changes.rs"
       ],
       "require": {
-        "a feed window over a version that records its position is a window over positions": "Some\\(position\\)\\s*=>\\s*position\\s*<=\\s*after\\s*\\|\\|\\s*position\\s*>\\s*through,"
+        "a feed window over a version that records its position is a window over positions": "(?s)let includes = \\|position\\| \\(after < position \\|\\| \\(request\\.include_after && after == position\\)\\) && position <= through;.*?let in_window = match recorded \\{\\s*Some\\(position\\) => includes\\(position\\),"
       }
     },
     {

@@ -434,7 +434,7 @@ impl ReadCall {
         let polled = if request.interests.tables().next().is_none() {
             use rtdb_database::feeds::AdapterChanges;
             let head = witness_head.ok_or(Reason::IncompleteHistory(proto::Empty {}))?;
-            let progress = self.attachment().adapter_changes_progress(head, request.after).await
+            let progress = self.attachment().adapter_changes_progress(head, request.after, request.after_event.is_some()).await
                 .map_err(|error| refusal_of(&error))?;
             match progress {
                 AdapterChanges::Restored { cap, at, cap_time } =>
@@ -450,11 +450,13 @@ impl ReadCall {
                         time_micros: times.get(&through).filter(|_| through > 0).map(|time| time.0),
                     }),
                     groups: Vec::new(), sealed: None,
+                    after_event: request.after_event.cloned(), through_event: None,
                 }),
             }
         } else {
             let read = TypedChangesRead {
                 interests: request.interests, after: request.after, through: None, limit_groups: request.open.limit_groups,
+                after_event: request.after_event, event_pages: request.open.event_pages.as_ref(),
             };
             let source = AttachedChanges { attachment: self.attachment(), database, cancellation: &self.cancellation };
             project_typed_changes(&source, database, read).await?
@@ -1225,7 +1227,7 @@ mod tests {
             let mut interests = InterestIndex::default();
             interests.register_target(10, Target::Witnessed(witness), admission, None).unwrap();
             let open = typed_changes();
-            let read_feed = FeedRead { interests: &interests, after: page.cut.as_ref().unwrap().position, open: &open };
+            let read_feed = FeedRead { interests: &interests, after: page.cut.as_ref().unwrap().position, after_event: None, open: &open };
 
             let put = |name: &str| typed::Mutation::Put {
                 table: table.clone(),
@@ -1388,7 +1390,7 @@ mod tests {
                 let mut interests = InterestIndex::default();
                 interests.register(1, every_row(), Admission { authority: interest, scope: ReaderScope::Unrestricted, lapses_at: None }, None).unwrap();
                 let open = typed_changes();
-                port.change_page(FeedRead { interests: &interests, after: 0, open: &open }).await
+                port.change_page(FeedRead { interests: &interests, after: 0, after_event: None, open: &open }).await
             })
         }
 
@@ -1563,7 +1565,7 @@ mod tests {
             let bound = make_call(read).bind(replica(writer, &request), Right::Read).unwrap();
             let port = FeedPort::new(bound, None, RequestOrigin::default(), None, None);
             let page = port.change_page(FeedRead {
-                interests: &interests, after: declaration.basis.position(), open: &typed_changes(),
+                interests: &interests, after: declaration.basis.position(), after_event: None, open: &typed_changes(),
             }).await.unwrap();
             let FeedPage::Read(RowChangeResponse::Page(page), _) = page else { panic!("expected Changes page") };
             assert_eq!(page.groups.iter().flat_map(|group| &group.events).map(|event| event.interest).collect::<Vec<_>>(), [2]);

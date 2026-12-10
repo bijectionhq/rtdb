@@ -1230,6 +1230,7 @@ impl verbs::ChangeFeedPort for FeedBackend {
         };
         Ok(verbs::FeedPage::Read(RowChangeResponse::Page(proto::RowChangePage {
             after: read.after, through: Some(cut(head)), groups, sealed: None,
+            after_event: None, through_event: None,
         }), Default::default()))
     }
 
@@ -1372,7 +1373,7 @@ async fn an_interest_registers_at_the_feed_position_and_its_page_names_it() {
     let backend = FeedBackend::at(4);
     let (commands, mut replies) = open_feed(&backend, feed_open(2), 1 << 20);
     register(&commands, 11, at_home());
-    assert_eq!(next_outcome(&mut replies).await, Outcome::Registered(proto::InterestRegistered { id: 11, after: 2, lapses_at_micros: None }));
+    assert_eq!(next_outcome(&mut replies).await, Outcome::Registered(proto::InterestRegistered { id: 11, after: 2, lapses_at_micros: None, after_event: None }));
     let Outcome::Page(page) = next_outcome(&mut replies).await else { panic!("expected a page") };
     assert_eq!((page.after, page.through), (2, Some(cut(4))));
     assert_eq!(page.groups.len(), 1);
@@ -1392,7 +1393,7 @@ async fn a_feed_holds_far_more_than_sixty_four_interests_and_matches_each_by_pla
         register(&commands, id, proto::Selection { places: vec![place], ..items_selection() });
     }
     for id in 0..1000u64 {
-        assert_eq!(next_outcome(&mut replies).await, Outcome::Registered(proto::InterestRegistered { id, after: 0, lapses_at_micros: None }));
+        assert_eq!(next_outcome(&mut replies).await, Outcome::Registered(proto::InterestRegistered { id, after: 0, lapses_at_micros: None, after_event: None }));
     }
     backend.head.send_replace(9);
     let Outcome::Page(page) = next_outcome(&mut replies).await else { panic!("expected a page") };
@@ -1408,7 +1409,7 @@ async fn a_feed_waits_for_an_advance_and_reads_only_after_its_position() {
     let backend = FeedBackend::at(3);
     let (commands, mut replies) = open_feed(&backend, feed_open(3), 1 << 20);
     register(&commands, 1, at_home());
-    assert_eq!(next_outcome(&mut replies).await, Outcome::Registered(proto::InterestRegistered { id: 1, after: 3, lapses_at_micros: None }));
+    assert_eq!(next_outcome(&mut replies).await, Outcome::Registered(proto::InterestRegistered { id: 1, after: 3, lapses_at_micros: None, after_event: None }));
     assert!(poll!(replies.next()).is_pending(), "nothing after the head: the feed waits");
     backend.head.send_replace(5);
     let Outcome::Page(page) = next_outcome(&mut replies).await else { panic!("expected a page") };
@@ -1587,7 +1588,7 @@ async fn an_every_place_interest_is_admitted_by_its_own_chain_under_a_narrower_f
     register(&commands, 1, at_home());
     register_as(&commands, 2, every_item(), b"writer");
     assert!(matches!(next_outcome(&mut replies).await, Outcome::Registered(proto::InterestRegistered { id: 1, .. })));
-    assert_eq!(next_outcome(&mut replies).await, Outcome::Registered(proto::InterestRegistered { id: 2, after: 0, lapses_at_micros: None }));
+    assert_eq!(next_outcome(&mut replies).await, Outcome::Registered(proto::InterestRegistered { id: 2, after: 0, lapses_at_micros: None, after_event: None }));
     register(&commands, 3, every_item());
     let Outcome::InterestRefused(proto::InterestRefused { id: 3, refusal }) = next_outcome(&mut replies).await else {
         panic!("an interest without a chain of its own does not borrow another's")
@@ -1605,8 +1606,8 @@ async fn an_interest_whose_authority_lapses_unrenewed_is_ended_alone() {
     let (commands, mut replies) = open_feed(&backend, feed_open(0), 1 << 20);
     register_as(&commands, 1, at_home(), b"short");
     register_as(&commands, 2, at_home(), b"long");
-    assert_eq!(next_outcome(&mut replies).await, Outcome::Registered(proto::InterestRegistered { id: 1, after: 0, lapses_at_micros: Some(100) }));
-    assert_eq!(next_outcome(&mut replies).await, Outcome::Registered(proto::InterestRegistered { id: 2, after: 0, lapses_at_micros: Some(1_000) }));
+    assert_eq!(next_outcome(&mut replies).await, Outcome::Registered(proto::InterestRegistered { id: 1, after: 0, lapses_at_micros: Some(100), after_event: None }));
+    assert_eq!(next_outcome(&mut replies).await, Outcome::Registered(proto::InterestRegistered { id: 2, after: 0, lapses_at_micros: Some(1_000), after_event: None }));
     backend.now.send_replace(99);
     assert!(poll!(replies.next()).is_pending(), "nothing lapses before its time");
     backend.now.send_replace(100);
@@ -1702,17 +1703,18 @@ fn adapter_feed_reply_rejects_mismatched_change_coverage() {
         through: Some(cut(7)),
         groups: vec![],
         sealed: None,
+        after_event: None, through_event: None,
     };
-    assert!(data::change_page(&page, &open, 4, &interests).is_ok());
-    assert!(data::change_page(&page, &open, 3, &interests).is_err(), "a page starts at the feed's position");
+    assert!(data::change_page(&page, &open, 4, None, &interests).is_ok());
+    assert!(data::change_page(&page, &open, 3, None, &interests).is_err(), "a page starts at the feed's position");
 
     page.after = 5;
-    assert!(data::change_page(&page, &open, 4, &interests).is_err());
+    assert!(data::change_page(&page, &open, 4, None, &interests).is_err());
     page.after = 4;
     page.through.as_mut().unwrap().database_id = Bytes::from_static(&[2; 16]);
-    assert!(data::change_page(&page, &open, 4, &interests).is_err());
+    assert!(data::change_page(&page, &open, 4, None, &interests).is_err());
     page.through = Some(cut(3));
-    assert!(data::change_page(&page, &open, 4, &interests).is_err(), "a page never ends below its cursor");
+    assert!(data::change_page(&page, &open, 4, None, &interests).is_err(), "a page never ends below its cursor");
     page.through = Some(cut(7));
     let event = |interest, table: &str, event| proto::RowEvent {
         interest,
@@ -1725,7 +1727,7 @@ fn adapter_feed_reply_rejects_mismatched_change_coverage() {
     };
     let group = |events| proto::RowChangeGroup { at: 7, events, rows: vec![] };
     page.groups = vec![group(vec![event(7, "items", proto::row_event::Event::Touched(proto::Empty {}))])];
-    assert!(data::change_page(&page, &open, 4, &interests).is_ok());
+    assert!(data::change_page(&page, &open, 4, None, &interests).is_ok());
     for invalid in [
         group(vec![]),
         group(vec![event(8, "items", proto::row_event::Event::Touched(proto::Empty {}))]),
@@ -1733,7 +1735,7 @@ fn adapter_feed_reply_rejects_mismatched_change_coverage() {
         group(vec![event(7, "items", proto::row_event::Event::Put(0))]),
     ] {
         page.groups = vec![invalid];
-        assert!(data::change_page(&page, &open, 4, &interests).is_err(), "{:?}", page.groups);
+        assert!(data::change_page(&page, &open, 4, None, &interests).is_err(), "{:?}", page.groups);
     }
 }
 
@@ -3104,6 +3106,7 @@ fn a_sealed_changes_reply_carries_an_exact_seal_of_its_cut_and_relays_a_refusal(
         through: Some(cut(3)),
         groups: Vec::new(),
         sealed,
+        after_event: None, through_event: None,
     };
 
     for invalid in [None, Some(seal(3, proto::SealKind::Covering)), Some(seal(4, proto::SealKind::Exact))] {
@@ -3124,6 +3127,7 @@ fn a_sealed_changes_reply_carries_an_exact_seal_of_its_cut_and_relays_a_refusal(
     let zero_page = proto::RowChangePage {
         after: 0, through: Some(proto::Cut { database_id: to_wire(BOUND), position: 0, time_micros: None }),
         groups: Vec::new(), sealed: None,
+        after_event: None, through_event: None,
     };
     assert!(directory::sealed_change_page(&zero_page, &zero_request, &interests).is_ok());
     let zero_with_seal = proto::RowChangePage { sealed: Some(seal(1, proto::SealKind::Exact)), ..zero_page };

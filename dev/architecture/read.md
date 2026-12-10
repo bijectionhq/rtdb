@@ -208,6 +208,9 @@ The receipt binds the originating database, commit and pre-selection ordinal, so
 Embedded purge removes images in place and leaves an address-only event at the original ordinal for readers authorized to see the address.
 Each hosted typed row event carries a writer receipt with its commit cut and an opaque event key.
 The hosted key uses the event's retained identity and ordinal, independently of any before or after image and the interest that reads it.
+A data.v1 stream can request event pages, which bound both delivered event count and encoded row-group bytes.
+A page ending within a commit names its last event key and interest id, and continuation reads that commit inclusively before applying this exclusive position.
+The client reopens with the same interest identities if it resumes a partial commit across streams.
 Both use the same family admission and recheck it before releasing a page; a later erase the sealed member cannot resolve closes these reads for the remaining hold.
 Held query and typed answer delivery check the current family closure against the captured one and refuse if it advanced.
 Decoded typed history and SQL scans compare put attachments to the unit digests in their admitted family mask.

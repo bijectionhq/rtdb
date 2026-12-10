@@ -35,6 +35,23 @@
     },
     {
       "paths": [
+        "rust/crates/adapter-server/src/protocol/pages.rs"
+      ],
+      "require": {
+        "a partial hosted page resumes exclusively within the same commit": "touch\\.at == read\\.after && read\\.after_event\\.is_some_and\\(\\|after\\| \\{\\s*\\(touch\\.event_key\\.as_slice\\(\\), interest\\) <= \\(after\\.event_key\\.as_ref\\(\\), after\\.interest\\)\\s*\\}\\) \\{\\s*continue;",
+        "a partial hosted page bounds event count and encoded row groups": "(?s)let mut count = boundary\\(remaining_events\\.min\\(events\\.len\\(\\)\\)\\);.*?let bytes = prost::encoding::message::encoded_len\\(3, &group\\);\\s*if bytes > remaining_bytes \\{\\s*count = boundary\\(count / 2\\);\\s*continue;\\s*\\}.*?if count < events\\.len\\(\\) \\{\\s*let \\(event_key, interest\\) = delivery_position\\(&events\\[count - 1\\]\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/protocol/verbs.rs"
+      ],
+      "require": {
+        "the live stream emits cursor progress at the same commit": "owed = through > position \\|\\| page\\.through_event != after_event;\\s*if owed \\{\\s*position = through;\\s*after_event = page\\.through_event\\.clone\\(\\);\\s*yield reply\\(Reply::Page\\(page\\)\\);"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/writer/src/multi/backup.rs"
       ],
       "require": {

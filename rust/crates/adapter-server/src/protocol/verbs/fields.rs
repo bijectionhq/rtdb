@@ -164,17 +164,24 @@ pub(crate) fn valid_read_cut(cut: &proto::Cut) -> bool {
 }
 
 /// Each group lies in the page in order, is nonempty, and its events name live interests and their tables.
-pub(crate) fn change_groups<A>(page: &proto::RowChangePage, interests: &InterestIndex<A>, through: u64) -> Result<(), Status> {
+pub(crate) fn change_groups<A>(page: &proto::RowChangePage, interests: &InterestIndex<A>, through: u64, event_pages: bool) -> Result<(), Status> {
     use proto::row_event::Event;
 
     let invalid = || internal("invalid adapter changes page");
     let database = &page.through.as_ref().ok_or_else(invalid)?.database_id;
-    let mut previous = page.after;
+    let mut previous = None;
+    let mut last_position = None;
     for group in &page.groups {
-        if group.at <= previous || group.at > through || group.events.is_empty() {
+        if group.at < page.after
+            || (group.at == page.after && page.after_event.is_none())
+            || previous.is_some_and(|at| group.at <= at) || group.at > through || group.events.is_empty()
+        {
             return Err(invalid());
         }
-        previous = group.at;
+        previous = Some(group.at);
+        let after = page.after_event.as_ref().filter(|_| group.at == page.after)
+            .map(|event| (event.event_key.as_ref(), event.interest));
+        last_position = None;
         for event in &group.events {
             let receipt = event.writer_receipt.as_ref().ok_or_else(invalid)?;
             if receipt.event_key.len() != 32 || receipt.commit.as_ref().is_none_or(|cut| {
@@ -182,6 +189,11 @@ pub(crate) fn change_groups<A>(page: &proto::RowChangePage, interests: &Interest
             }) {
                 return Err(invalid());
             }
+            let position = (receipt.event_key.as_ref(), event.interest);
+            if event_pages && (after.is_some_and(|after| position <= after) || last_position.is_some_and(|last| position < last)) {
+                return Err(invalid());
+            }
+            last_position = Some(position);
             let selection = interests.get(event.interest).ok_or_else(invalid)?;
             let table = event.table.as_ref().map(|table| typed_wire::table_to_wire(&selection.table) == *table);
             if table != Some(true) || event.event.is_none()
@@ -190,6 +202,11 @@ pub(crate) fn change_groups<A>(page: &proto::RowChangePage, interests: &Interest
             {
                 return Err(invalid());
             }
+        }
+    }
+    if let Some(end) = &page.through_event {
+        if !event_pages || previous != Some(through) || last_position != Some((end.event_key.as_ref(), end.interest)) {
+            return Err(invalid());
         }
     }
     Ok(())

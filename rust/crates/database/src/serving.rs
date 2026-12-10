@@ -612,8 +612,8 @@ impl PlacedDatabase {
         }).await
     }
 
-    pub async fn adapter_changes_progress(&self, head: &CapturedHead, after: u64) -> Result<crate::feeds::AdapterChanges> {
-        self.serve(crate::feeds::read_adapter_progress(head, &self.storage, after)).await
+    pub async fn adapter_changes_progress(&self, head: &CapturedHead, after: u64, include_after: bool) -> Result<crate::feeds::AdapterChanges> {
+        self.serve(crate::feeds::read_adapter_progress(head, &self.storage, after, include_after)).await
     }
 
     pub async fn adapter_live_witness(
@@ -750,6 +750,7 @@ impl PlacedDatabase {
             table: rtdb_typed::model::held_table().table.table_ref(),
             ranges: Vec::new(),
             after: position - 1,
+            include_after: false,
             through: Some(position),
             scope: ReaderScope::Unrestricted,
         };

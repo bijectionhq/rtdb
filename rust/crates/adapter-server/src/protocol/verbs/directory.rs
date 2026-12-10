@@ -132,6 +132,8 @@ pub(crate) fn sealed_change_page(
     let cut = page.through.as_ref().ok_or_else(invalid)?;
     let through = cut.position;
     if page.after != request.after
+        || page.after_event.is_some()
+        || page.through_event.is_some()
         || cut.database_id != request.database_id
         || request.through.is_some_and(|target| through > target)
         || through < page.after
@@ -145,7 +147,7 @@ pub(crate) fn sealed_change_page(
     } else if page.sealed.is_some() {
         return Err(invalid());
     }
-    change_groups(page, interests, through)
+    change_groups(page, interests, through, false)
 }
 
 /// The most databases one heads read names.

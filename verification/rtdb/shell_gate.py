@@ -5919,11 +5919,16 @@ class ShellTests(unittest.TestCase):
             "is_none_or(|recorded| recorded <= time)",
             ("is_none_or(|recorded| recorded < time)", "is_none_or(|recorded| recorded >= time)"),
         )
+        law = "a feed window over a version that records its position is a window over positions"
+        window = "(after < position || (request.include_after && after == position)) && position <= through;"
+        self.check_rejected_replacements(shell, law, window, (
+            window.replace("after < position", "after <= position"),
+            window.replace("position <= through", "position < through"),
+            window.replace("request.include_after && ", ""),
+        ))
         self.check_rejected_replacements(
-            shell, "a feed window over a version that records its position is a window over positions",
-            "Some(position) => position <= after || position > through,",
-            ("Some(position) => position < after || position > through,", "Some(position) => position <= after || position >= through,",
-             "Some(_) => event.system_from <= after_time || event.system_from > through_time,"),
+            shell, law, "Some(position) => includes(position),",
+            ("Some(_) => includes_time(event.system_from),",),
         )
         self.check_rejected_replacements(
             shell, "the model's V11 refuses a time that falls with its version and no other",
@@ -9869,6 +9874,25 @@ class ShellTests(unittest.TestCase):
             "change-feed", "a hosted change receipt agrees with its page database and event commit",
             "cut.database_id != *database || cut.position != group.at",
             ("cut.position != group.at", "cut.database_id != *database"),
+        )
+
+    def test_hosted_change_pages_check_fragment_limits_and_same_commit_progress(self):
+        bound = "a partial hosted page bounds event count and encoded row groups"
+        for original, replacement in (
+            ("remaining_events.min(events.len())", "events.len()"),
+            ("if bytes > remaining_bytes", "if false"),
+            ("delivery_position(&events[count - 1])", "delivery_position(&events[count])"),
+        ):
+            self.check_rejected_replacements("change-feed", bound, original, (replacement,))
+        self.check_rejected_replacements(
+            "change-feed", "a partial hosted page resumes exclusively within the same commit",
+            "(touch.event_key.as_slice(), interest) <= (after.event_key.as_ref(), after.interest)",
+            ("(touch.event_key.as_slice(), interest) < (after.event_key.as_ref(), after.interest)",),
+        )
+        self.check_rejected_replacements(
+            "change-feed", "the live stream emits cursor progress at the same commit",
+            "owed = through > position || page.through_event != after_event;",
+            ("owed = through > position;",),
         )
 
     def test_adapter_erase_stays_under_the_selected_writer_through_the_pass_port(self):
