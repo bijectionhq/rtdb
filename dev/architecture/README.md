@@ -105,7 +105,8 @@ Filesystem and cloud providers are leaves named only by Roots, including in test
 - `rtdb-keys -> rtdb-reclaim` for the concluded disposal verdict that authorizes series retirement.
 - `rtdb-read-tiers -> rtdb-blob` for sealed-byte reads and `IoRegion` admission.
 - `rtdb-unit-store -> rtdb-blob`, `rtdb-keys`, `rtdb-read-tiers`, and `rtdb-scratch` for unit sealing, opening, read tiers, and plaintext-tier spill.
-- `rtdb-unit-store -> rtdb-store` for conditional storage of sealed units, `rtdb-trust` for signer custody, and `rtdb-log` for log evidence.
+- `rtdb-unit-store -> rtdb-store` for conditional storage of sealed units, `rtdb-trust` for pool signer values, and `rtdb-log` for log evidence.
+- The host implements due signer custody over the storage domain’s wrapped key generations.
 - `rtdb-trust` may use `rtdb-log` for evidence in capability proofs.
 - `rtdb-log` may use `rtdb-store` and `rtdb-blob` for terminal registers.
 - `rtdb-outbound -> rtdb-net` for address resolution, admitted-address dialing and TLS handshakes.

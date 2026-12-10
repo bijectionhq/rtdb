@@ -213,13 +213,14 @@ impl KeyHomeMedia {
 
     /// The due-ticket signing keys of `cell`'s `pool`, kept in this key home.
     #[cfg(feature = "hosted")]
-    pub fn due_signing_keys(&self, cell: &str, pool: &str) -> Result<rtdb_unit_store::crypt::due_signing::DueSigningKeys> {
+    pub fn due_signing_keys(&self, cell: &str, pool: &str) -> Result<crate::due_signing::DueSigningCustody> {
         let domain = rtdb_value::names::DomainName::try_from(self.domain.as_str().to_owned())?;
         let cell = rtdb_value::names::CellName::try_from(cell.to_owned())?;
         let pool = rtdb_value::names::PoolName::try_from(pool.to_owned())?;
-        Ok(rtdb_unit_store::crypt::due_signing::DueSigningKeys::new(
+        let keys = rtdb_unit_store::crypt::due_signing::DueSigningKeys::new(
             &domain, &cell, &pool, Arc::clone(&self.primary), Arc::clone(&self.secondary), Arc::clone(&self.kms),
-        ))
+        );
+        Ok(crate::due_signing::DueSigningCustody::new(keys))
     }
 
     /// The session-state keys of `cell`'s `pool`, kept in this key home.

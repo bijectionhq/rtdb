@@ -4161,7 +4161,6 @@ dependencies = [
  "futures",
  "http 1.5.0",
  "hyper-util",
- "keyhome",
  "logkeeper",
  "logkeeper-contract",
  "logkeeper-testkit",

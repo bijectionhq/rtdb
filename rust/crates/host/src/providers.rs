@@ -16,10 +16,11 @@ use rtdb_net::Network;
 use rtdb_observe::IncidentSink;
 use rtdb_source::SourceKind;
 use rtdb_unit_store::crypt::StorageDomain;
-use rtdb_unit_store::crypt::due_signing::DueSigningKeys;
 use rtdb_unit_store::crypt::session_state::SessionStateKeys;
 use rtdb_unit_store::keyrings::UnitKeyrings;
 use tokio::sync::watch;
+
+use crate::due_signing::DueSigningCustody;
 
 /// One process's port handles, sealed per role.
 pub enum Providers {
@@ -103,7 +104,7 @@ pub struct FollowerProviders {
     /// The pool's storage domain objects and shared key service.
     pub storage: StorageMedia,
     /// The pool's due-ticket signing keys, which the grant-root follower opens.
-    pub due_keys: DueSigningKeys,
+    pub due_keys: DueSigningCustody,
     /// The pool's session-state keys: a relayed read's session state opens under the pool's key.
     pub session_state: SessionStateKeys,
     /// The network transport port.
@@ -183,7 +184,7 @@ pub struct DomainMedia {
     /// What the domain's databases are stored through.
     pub storage: StorageMedia,
     /// The pool's due-ticket signing keys, kept in the domain's key home.
-    pub due_keys: DueSigningKeys,
+    pub due_keys: DueSigningCustody,
     /// The pool's session-state keys, kept in the domain's key home: every node of the pool seals portable session
     /// state under the same key.
     pub session_state: SessionStateKeys,

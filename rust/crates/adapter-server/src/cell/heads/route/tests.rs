@@ -269,16 +269,9 @@ impl Fixture {
         let heads = NodeHeads::new(HeadAccess::new(
             registers.clone(), Arc::clone(&logs), Some((Pool::new("pool"), Arc::clone(&feed))), Cell::new("cell"),
         ));
-        let due_keys = rtdb_unit_store::crypt::due_signing::DueSigningKeys::new(
-            &rtdb_value::names::DomainName::try_from("domain".to_owned()).unwrap(),
-            &rtdb_value::names::CellName::try_from("cell".to_owned()).unwrap(),
-            &rtdb_value::names::PoolName::try_from("pool".to_owned()).unwrap(),
-            Arc::new(keyhome::MemoryKeyBucket::new("primary")),
-            Arc::new(keyhome::MemoryKeyBucket::new("replica")), Arc::new(keyhome::MemoryKms::new(keyhome::Key32::new([2; 32]))),
-        );
         let source = rtdb_cell::grant_roots::GrantSource::new(registers.shared().clone(), Cell::new("cell"), Pool::new("pool"));
         let effects = rtdb_effects::system::effects();
-        let follower = rtdb_trust::trust_roots::follower::TrustRootFollower::new(Arc::clone(effects.monotonic()), source, due_keys);
+        let follower = rtdb_trust::trust_roots::follower::TrustRootFollower::new(Arc::clone(effects.monotonic()), source, SeedCustody(1));
         heads.attach_pool_watch("pool".into(), Arc::clone(effects.monotonic()), Arc::clone(effects.wall()), follower.freshness());
         let rotations = rtdb_cell::grant_roots::GrantRotations::new(registers.shared().clone(), Cell::new("cell"), Pool::new("pool"));
         drop(tokio::spawn(follower.follow(rotations, CancellationToken::new())));

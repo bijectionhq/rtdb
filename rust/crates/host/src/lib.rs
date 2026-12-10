@@ -24,6 +24,8 @@ pub mod memory;
 #[cfg(feature = "hosted")]
 pub mod providers;
 #[cfg(feature = "hosted")]
+pub mod due_signing;
+#[cfg(feature = "hosted")]
 pub mod spec;
 #[cfg(feature = "hosted")]
 pub mod process;

@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
 use keyhome::{KeyBucket, Kms, Result};
-use rtdb_trust::capability::{PoolSigner, SignerCustody};
-use rtdb_value::{error::Anomaly, names::{CellName, DomainName, PoolName}};
+use rtdb_trust::capability::PoolSigner;
+use rtdb_value::names::{CellName, DomainName, PoolName};
 
 use super::pool_keys::{PoolKeyPurpose, PoolKeys};
 
@@ -35,20 +35,6 @@ impl DueSigningKeys {
         let key = self.keys.open(version).await?;
         Ok(PoolSigner::new(version, key.as_bytes()))
     }
-}
-
-impl SignerCustody for DueSigningKeys {
-    async fn stage(&self, version: u64) -> rtdb_value::error::Result<PoolSigner> {
-        Self::stage(self, version).await.map_err(unavailable)
-    }
-
-    async fn open(&self, version: u64) -> rtdb_value::error::Result<PoolSigner> {
-        Self::open(self, version).await.map_err(unavailable)
-    }
-}
-
-fn unavailable(_: keyhome::Error) -> Anomaly {
-    Anomaly::from_code(crate::errors::GRANT_ROOTS, "Pool grant trust roots are unavailable")
 }
 
 #[cfg(test)]

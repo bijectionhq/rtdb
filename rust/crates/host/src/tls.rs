@@ -106,6 +106,7 @@ mod grant_rotation_tests {
     use std::sync::Arc;
     use keyhome::{Key32, MemoryKeyBucket, MemoryKms};
     use rtdb_cell::grant_roots::{GrantRoots, GrantRotations, GrantSource};
+    use crate::due_signing::DueSigningCustody;
     use rtdb_unit_store::crypt::due_signing::DueSigningKeys;
     use rtdb_trust::trust_roots::follower::TrustRootFollower;
     use rtdb_store::register::Pool;
@@ -124,7 +125,7 @@ mod grant_rotation_tests {
         let domain = rtdb_value::names::DomainName::try_from("domain".to_owned()).unwrap();
         let cell = rtdb_value::names::CellName::try_from("cell".to_owned()).unwrap();
         let pool_name = rtdb_value::names::PoolName::try_from("pool".to_owned()).unwrap();
-        let home = || DueSigningKeys::new(&domain, &cell, &pool_name, primary.clone(), replica.clone(), kms.clone());
+        let home = || DueSigningCustody::new(DueSigningKeys::new(&domain, &cell, &pool_name, primary.clone(), replica.clone(), kms.clone()));
         let effects = rtdb_effects::system::effects();
         let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
         let pool = Pool::new("pool");

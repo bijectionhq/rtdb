@@ -569,6 +569,8 @@ async fn pending_row_dues_survive_a_cold_owner_and_a_split_freezes_the_fired_row
     use rtdb_trust::capability::Attestation;
     use {rtdb_log::deadline::RowDeadlineRoots, rtdb_value::row_deadline::{Edit, Slots}};
     use rtdb_log::terminal_register::TerminalCause;
+    use rtdb_host::due_signing::DueSigningCustody;
+    use rtdb_trust::capability::SignerCustody;
     use rtdb_unit_store::crypt::due_signing::DueSigningKeys;
 
     let clock = Arc::new(AtomicI64::new(100));
@@ -586,7 +588,7 @@ async fn pending_row_dues_survive_a_cold_owner_and_a_split_freezes_the_fired_row
     let domain = rtdb_value::names::DomainName::try_from("domain".to_owned()).unwrap();
     let cell_name = rtdb_value::names::CellName::try_from("cell".to_owned()).unwrap();
     let pool_name = rtdb_value::names::PoolName::try_from("pool".to_owned()).unwrap();
-    let due_keys = || DueSigningKeys::new(&domain, &cell_name, &pool_name, due_key_bucket.clone(), due_replica_bucket.clone(), kms.clone());
+    let due_keys = || DueSigningCustody::new(DueSigningKeys::new(&domain, &cell_name, &pool_name, due_key_bucket.clone(), due_replica_bucket.clone(), kms.clone()));
     let signer = due_keys().stage(1).await.unwrap();
     GrantRoots::new(directory, rtdb_store::register::Cell::new("cell")).activate_signer(&pool, 1, &due_keys()).await.unwrap();
 
