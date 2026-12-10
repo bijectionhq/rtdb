@@ -1,6 +1,18 @@
 use serde::{Deserialize, Serialize};
+use rtdb_fold_core::index::section::{IndexRead, SignedEntry};
+use rtdb_value::{
+    error::{Anomaly, IncorrectKind, Kind, LimitKind, Result as ReadResult},
+    index_key::{KeyRange, skip_ordered_field, split_ordered_place},
+    place::row_key,
+};
 
-use crate::typed::model::F64;
+use crate::typed::{
+    derive::{VersionId, projection, sliced_entry_key},
+    index::{ordered_prefix, spatial_prefixes},
+    model::{F64, IndexKind, Row, TableDef, Value},
+};
+
+use super::{Query, RankedWindow, Shape};
 
 /// The mean Earth radius used by the typed spherical distance, in metres.
 pub const EARTH_RADIUS_M: f64 = 6_371_008.8;
@@ -13,6 +25,76 @@ pub enum SpatialArea {
     Near { lon: F64, lat: F64, radius_m: F64 },
     Intersects { wkb: Vec<u8> },
     Knn { lon: F64, lat: F64 },
+}
+
+/// A spatial read's bounded partition seeks and exact residual, shared by stored and staged points.
+pub struct SpatialProbe<'a> {
+    query: &'a Query,
+    column: &'a str,
+    area: Area,
+    prefixes: Vec<Vec<Value>>,
+    partition_width: usize,
+    inspected: usize,
+}
+
+pub struct SpatialCandidate {
+    pub key: Vec<u8>,
+    pub version: VersionId,
+    pub score: F64,
+}
+
+impl<'a> SpatialProbe<'a> {
+    pub fn new(def: &'a TableDef, query: &'a Query) -> Result<Self, String> {
+        let Shape::Spatial { index, area, .. } = &query.shape else { unreachable!() };
+        let index = def.index(index).ok_or("No spatial projection")?;
+        let IndexKind::Spatial { column, .. } = &index.kind else { return Err("No spatial projection".into()) };
+        let projection = projection(def, index, &[]).ok_or("No spatial projection")?;
+        let prefixes = spatial_prefixes(&projection.partitions, query.predicate.filter.as_ref())
+            .ok_or("A spatial read must fix every partition field within the prefix bound")?;
+        Ok(Self { query, column, area: area.prepare()?, prefixes, partition_width: projection.partitions.len(), inspected: 0 })
+    }
+
+    pub fn ranges<'p>(&'p self, place: &'p [u8]) -> impl Iterator<Item = KeyRange> + 'p {
+        self.prefixes.iter().map(move |prefix| ordered_prefix(place, prefix).expect("spatial partitions have ordered values"))
+    }
+
+    pub fn entries<'read, 'section>(
+        &self, read: &'read IndexRead<'section>, range: &KeyRange, now: i64,
+    ) -> impl Iterator<Item = &'section SignedEntry> + use<'read, 'section> {
+        read.scan_valid(range, self.query.predicate.valid.section_window(), now)
+    }
+
+    pub fn candidate<R: Clone>(
+        &mut self, entry: &SignedEntry, window: &RankedWindow<'_, R>, unrestricted: bool,
+    ) -> ReadResult<Option<SpatialCandidate>> {
+        if unrestricted { self.charge_candidate()?; }
+        let corrupt = || Anomaly::from_code(rtdb_fold_core::errors::CORRUPT_SECTION, "A spatial section has an invalid entry");
+        let (place, mut rest) = sliced_entry_key(&entry.key).and_then(split_ordered_place).ok_or_else(corrupt)?;
+        for _ in 0..self.partition_width { rest = skip_ordered_field(rest).ok_or_else(corrupt)?; }
+        let (id, rest) = rest.get(8..).and_then(split_ordered_place).ok_or_else(corrupt)?;
+        if id.is_empty() || !rest.is_empty() { return Err(corrupt()); }
+        let ([lon, lat, _expiry], []) = entry.payload.as_chunks::<8>() else { return Err(corrupt()); };
+        let Some(score) = self.area.score(f64::from_be_bytes(*lon), f64::from_be_bytes(*lat), window.lookahead_score()) else { return Ok(None) };
+        let key = row_key(&place, &id);
+        Ok((window.may_include(score, &id, &place) && !self.query.staged.edits(&key))
+            .then_some(SpatialCandidate { key, version: entry.version, score }))
+    }
+
+    pub fn charge_candidate(&mut self) -> ReadResult<()> {
+        const MAX_SPATIAL_CANDIDATES: usize = 1 << 16;
+        self.inspected += 1;
+        if self.inspected > MAX_SPATIAL_CANDIDATES {
+            return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::RowCount)).code(),
+                "The spatial read exceeds its section candidate limit"));
+        }
+        Ok(())
+    }
+
+    pub fn staged_score(&self, row: &Row) -> Option<F64> {
+        if !self.query.predicate.matches(row) { return None; }
+        let Value::Point { lon, lat } = row.columns.get(self.column)? else { return None };
+        self.area.score(lon.0, lat.0, None)
+    }
 }
 
 impl SpatialArea {

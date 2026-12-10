@@ -19,7 +19,7 @@ mod vector;
 pub use ranked::{Nearness, RankedCursor, RankedPage, RankedPosition, RankedWindow, ReadFootprint, VectorServed};
 pub use section::{SectionCursor, SectionPosition};
 pub use fuse::{TextProbe, VectorProbe};
-pub use spatial::{EARTH_RADIUS_M, MAX_WKB_BYTES, SpatialArea, haversine_m};
+pub use spatial::{EARTH_RADIUS_M, MAX_WKB_BYTES, SpatialArea, SpatialProbe, haversine_m};
 pub use staged::{MAX_STAGED_BYTES, MAX_STAGED_EDITS, Staged};
 pub use vector::{VectorCandidate, VectorCandidates, VectorRanking, VectorStatistics};
 
@@ -220,10 +220,10 @@ impl Query {
                     _ => Err(format!("The query vector does not fit index {name} of {}", def.table)),
                 }
             }
-            Shape::Spatial { index: name, area, project: projection, .. } => {
+            Shape::Spatial { index: name, project: projection, .. } => {
                 project(projection)?;
                 index(name, &|kind| matches!(kind, IndexKind::Spatial { .. }))?;
-                area.prepare()?;
+                SpatialProbe::new(def, self)?;
                 Ok(())
             }
             Shape::Fuse { .. } => {
@@ -234,14 +234,12 @@ impl Query {
         }
     }
 
-    pub fn ranked_window<R: Clone>(&self, cut: TimedCut) -> Result<Option<RankedWindow<'_, R>>, String> {
-        let (project, limit, after, ranking) = match &self.shape {
-            Shape::Spatial { index, area, project, limit, after } => {
-                (project, limit, after, self.ranked_digest(cut, project, *limit, (2u8, index, area)))
-            }
-            Shape::Rows { .. } | Shape::Count | Shape::Aggregate { .. } | Shape::Text { .. } | Shape::Vector { .. } | Shape::Total { .. } | Shape::Fuse { .. } => return Ok(None),
-        };
-        RankedWindow::new(Direction::Ascending, cut.basis, [0; 32], ranking, after.as_ref(), project, *limit, (&self.predicate).into()).map(Some)
+    pub fn spatial_window<R: Clone>(
+        &self, cut: TimedCut, generation: [u8; 32], admission: ([u8; 32], [u8; 32]),
+    ) -> Result<RankedWindow<'_, R>, String> {
+        let Shape::Spatial { index, area, project, limit, after } = &self.shape else { unreachable!() };
+        let ranking = self.ranked_digest(cut, project, *limit, (2u8, index, area, admission));
+        RankedWindow::new(Direction::Ascending, cut.basis, generation, ranking, after.as_ref(), project, *limit, (&self.predicate).into())
     }
 
     pub fn text_window<R: Clone>(
@@ -272,28 +270,6 @@ impl Query {
         Ok((candidates, VectorRanking {
             column, components: vector, predicate: &self.predicate, mode, window, examined: 0, budget: vector::VectorBudget::Flat,
         }))
-    }
-
-    /// Answers a spatial shape over its visible and staged placed rows.
-    pub fn answer_ranked_rows<'r, R: Clone + 'r>(
-        &self, def: &TableDef, visible: impl Iterator<Item = (&'r Row, &'r R)>,
-        staged: impl Iterator<Item = (&'r Row, &'r R)>, mut window: RankedWindow<'_, R>,
-    ) -> Result<Answer<(Row, R)>, String> {
-        match &self.shape {
-            Shape::Spatial { index, area, .. } => {
-                let IndexKind::Spatial { column } = &def.index(index).expect("a checked query names its index").kind else { unreachable!() };
-                let area = area.prepare()?;
-                for (row, extra) in visible.chain(staged).filter(|(row, _)| self.predicate.matches(row)) {
-                    if let Some(Value::Point { lon, lat }) = row.columns.get(column)
-                        && let Some(score) = area.score(lon.0, lat.0, window.lookahead_score())
-                    {
-                        window.add(row, extra, score);
-                    }
-                }
-                Ok(Answer::Ranked(window.finish()))
-            }
-            Shape::Rows { .. } | Shape::Count | Shape::Aggregate { .. } | Shape::Text { .. } | Shape::Vector { .. } | Shape::Total { .. } | Shape::Fuse { .. } => unreachable!(),
-        }
     }
 
     /// Answers rows, counts and aggregates over visible row versions at one cut.

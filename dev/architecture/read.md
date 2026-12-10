@@ -78,6 +78,9 @@ The ordered witness clips each run through the visible lookahead in that same or
 Covered aggregates seek equality and comparison bounds before evaluating covered residuals.
 Counts whose filter is fully represented by equality or membership prefixes take the signed summaries of those prefixes.
 Text and spatial readers return `Answer.Rows.ranked_resume` when another hit follows, and vector readers return `Answer.Nearest.resume` with their served mode, exactness, distance bound and examined count.
+Spatial reads open repaired sections for the selected prefixes, score encoded points, and fetch only candidates that can enter the page before applying visibility and the residual row predicate.
+Their cursor binds the section generation, effective scope and erasure admission.
+The scan enforces a logical candidate bound and uses the ordinary configured read memory budget.
 A ranked cursor pins the request to its retained cut before replica routing and seeks strictly after the last hit's rank position under the same query and staged overlay.
 Fuse takes a bounded window from each of the text and vector section readers under the same captured cut, predicate and staged overlay.
 It combines the windows by reciprocal rank with offset 60, carries the vector component's serving evidence, and pins its continuation to both projection identities and the fused order.

@@ -197,6 +197,10 @@ rule MatchDerivedCommit {
         recheck = (invalidated or candidate_change or (live and outside_box) or (not live and statistics_changed))
 }
 
+-- Typed spatial entries key a point by place, its declared partition tuple, cell and row identifier.
+-- Signed valid slices, expiry and erasure govern those entries at the same cut as point resolution.
+-- A typed spatial probe reads only the prefix ranges fixed by its predicate, with a logical candidate bound.
+
 rule RankFlatVectorsAtCut {
     -- I3 and OWNER-27-1: the mode defaults to approximate at the declaration's target, or 0.95 when omitted.
     -- An existing vector declaration without options opens with empty covered filter fields and the standard recall target.

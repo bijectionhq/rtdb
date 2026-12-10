@@ -2193,6 +2193,61 @@ async fn scoped_aggregates_admit_signed_temporal_slices_and_expiry_from_sections
 }
 
 #[tokio::test]
+async fn spatial_pages_seek_signed_points_and_resume_at_the_original_cut() {
+    use rtdb_session::feeds::AdapterReadEvidence::None as NoEvidence;
+    use rtdb_tx::{
+        adapter_request::{Mutation, Term},
+        typed::{model::{ColumnDef, ColumnType, F64, IndexDef, IndexKind, Value}, query::{Answer, Projection, Shape, SpatialArea}},
+    };
+    use rtdb_value::labels::ReaderScope;
+
+    let clock = Arc::new(AtomicI64::new(100));
+    let cell = PlacedCell::new({
+        let clock = Arc::clone(&clock);
+        Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
+    });
+    let id = Uuid::from_u128(1);
+    cell.create(id).await;
+    let mut writer = cell.writer(id, 1).await;
+    let epoch = writer.adapter_writer().await.unwrap().epoch;
+    let Mutation::Define(mut definition) = notes_definition() else { unreachable!() };
+    definition.columns.push(ColumnDef { name: "position".into(), ty: ColumnType::Point, nullable: true, backfill: None });
+    definition.indexes.push(IndexDef { name: "geo".into(), kind: IndexKind::Spatial { column: "position".into() } });
+    submit_typed!(&writer, epoch, 0, vec![Mutation::Define(definition)]);
+    let point = |id: &[u8], lon| {
+        let mut mutation = note_write(id, Some("geo"));
+        let Mutation::Put { row, .. } = &mut mutation else { unreachable!() };
+        row.columns.insert("position".into(), Term::Value(Value::Point { lon: F64(lon), lat: F64(0.0) }));
+        mutation
+    };
+    clock.fetch_add(10, Ordering::SeqCst);
+    let pinned = submit_typed!(&writer, epoch, 1, vec![
+        point(b"first", 1.0), point(b"second", 2.0), point(b"distant", 20.0), note_write(b"absent", Some("without point")),
+    ]).basis.position();
+    clock.fetch_add(61_000_000, Ordering::SeqCst);
+    assert!(writer.flush().await.unwrap().is_some());
+    submit_typed!(&writer, epoch, 2, vec![point(b"second", 30.0)]);
+    let driver = Attachment::new(DatabaseHandle::open(writer), Arc::clone(&cell.memory));
+    let cancel = CancellationToken::new();
+    let mut query = notes_query(Shape::Spatial {
+        index: "geo".into(), area: SpatialArea::Near { lon: F64(0.0), lat: F64(0.0), radius_m: F64(500_000.0) },
+        project: Projection::All, limit: 1, after: None,
+    });
+    let (page, _) = driver.adapter_read(vec![query.clone()], Some(pinned), NoEvidence, &ReaderScope::Unrestricted, &cancel).await.unwrap();
+    let Answer::Ranked(first) = &page.answers[0].answer else { panic!("expected a spatial page") };
+    assert_eq!(first.rows[0].0.0.id, b"first");
+    assert!(first.footprint.derived.is_some());
+    assert_ne!(first.resume.as_ref().unwrap().generation, [0; 32]);
+    assert_eq!(page.work[&notes().table_ref()].ordered_versions, 2);
+    let Shape::Spatial { after, .. } = &mut query.shape else { unreachable!() };
+    *after = first.resume.clone();
+    let (page, _) = driver.adapter_read(vec![query], Some(pinned), NoEvidence, &ReaderScope::Unrestricted, &cancel).await.unwrap();
+    let Answer::Ranked(last) = &page.answers[0].answer else { panic!("expected a spatial page") };
+    assert_eq!(last.rows[0].0.0.id, b"second");
+    assert!(last.resume.is_none());
+}
+
+#[tokio::test]
 async fn covered_aggregates_read_counts_and_groups_from_sections_without_row_bodies() {
     use rtdb_session::feeds::AdapterReadEvidence::None as NoEvidence;
     use rtdb_tx::{

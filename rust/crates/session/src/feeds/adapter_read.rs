@@ -43,7 +43,7 @@ use rtdb_tx::typed::{
     model::{Defined, IndexKind, Row, TableDef, TableName, Value as TypedValue, held_table},
     filter::{Keyset, ValidSelect},
     query::{AggregateFold, AggregateFragment, Answer, Nearness, Query, ReadFootprint, SectionCursor, SectionPosition,
-        Shape, VectorCandidate, VectorCandidates, VectorRanking, VectorStatistics, effective_limit},
+        Shape, SpatialProbe, VectorCandidate, VectorCandidates, VectorRanking, VectorStatistics, effective_limit},
     ranked_sections::RankedSectionsAtPlace,
     routers::CommittedRouter,
     text::{Document, Hit, TextRead},
@@ -158,15 +158,15 @@ pub(crate) async fn read_typed_at(
     let captured = OrderedRanges::open(head, storage, cut, &opened).await?;
     let mut admission = storage.read_budget()?;
     let definitions = registered(&captured, &mut admission).await?;
-    let mut plans = queries.iter().map(|query| {
+    let staged_additions = queries.iter().map(|query| {
         let defined = definitions.get(&query.predicate.table).ok_or_else(|| unknown_table(&query.predicate.table))?;
         query.check(&defined.def).map_err(invalid_predicate)?;
-        if let Shape::Text { after: Some(after), .. } | Shape::Fuse { after: Some(after), .. } = &query.shape
+        if let Shape::Text { after: Some(after), .. } | Shape::Fuse { after: Some(after), .. }
+            | Shape::Spatial { after: Some(after), .. } = &query.shape
             && after.cut != cut.basis
         {
             return Err(invalid_predicate("The ranked cursor names another cut"));
         }
-        let window = query.ranked_window::<AdapterOrigin>(cut).map_err(invalid_predicate)?;
         let visibility = visibility_at(head, &defined.def.table.table_ref(), cut.system_time);
         let access = scope.for_table(visibility.is_some());
         let additions = query.staged.additions(cut.system_time.0);
@@ -184,7 +184,7 @@ pub(crate) async fn read_typed_at(
                 visible
             }
         };
-        Ok((window, additions))
+        Ok(additions)
     }).collect::<Result<Vec<_>>>()?;
     let ordered_queries: BTreeMap<_, _> = queries.iter().enumerate().filter_map(|(number, query)| {
         if !query.staged.is_empty() { return None; }
@@ -244,6 +244,11 @@ pub(crate) async fn read_typed_at(
                 match &query.shape {
                     Shape::Text { .. } => {
                         let window = query.text_window::<AdapterOrigin>(cut, [0; 32], [0; 32]).map_err(invalid_predicate)?;
+                        section_answers.insert(number, (Answer::Ranked(window.finish()), None));
+                    }
+                    Shape::Spatial { .. } => {
+                        let window = query.spatial_window::<AdapterOrigin>(cut, [0; 32], (page_cut.scope, page_cut.erasures))
+                            .map_err(invalid_predicate)?;
                         section_answers.insert(number, (Answer::Ranked(window.finish()), None));
                     }
                     Shape::Vector { .. } => {
@@ -318,7 +323,7 @@ pub(crate) async fn read_typed_at(
                     let places = section_places(&query.predicate, &members);
                     let (answer, cost) = text_answer(
                         &[(&captured, places)], cut, defined, query, &derivation, &mut admission, access, visible,
-                        &plans[number].1,
+                        &staged_additions[number],
                     ).await?;
                     section_answers.insert(number, (answer, None));
                     pages = pages.saturating_add(cost.ordered_pages);
@@ -327,7 +332,7 @@ pub(crate) async fn read_typed_at(
                 Shape::Vector { .. } => {
                     let places = section_places(&query.predicate, &members);
                     let (answer, cost) = vector_answer(
-                        &captured, cut, defined, query, &places, &derivation, &mut admission, access, visible, &plans[number].1,
+                        &captured, cut, defined, query, &places, &derivation, &mut admission, access, visible, &staged_additions[number],
                     ).await?;
                     section_answers.insert(number, (answer, None));
                     pages = pages.saturating_add(cost.ordered_pages);
@@ -336,7 +341,16 @@ pub(crate) async fn read_typed_at(
                 Shape::Fuse { .. } => {
                     let places = section_places(&query.predicate, &members);
                     let (answer, cost) = fuse_answer(
-                        &captured, cut, defined, query, &places, &derivation, &mut admission, access, visible, &plans[number].1,
+                        &captured, cut, defined, query, &places, &derivation, &mut admission, access, visible, &staged_additions[number],
+                    ).await?;
+                    section_answers.insert(number, (answer, None));
+                    pages = pages.saturating_add(cost.ordered_pages);
+                    versions = versions.saturating_add(cost.ordered_versions);
+                }
+                Shape::Spatial { .. } => {
+                    let places = section_places(&query.predicate, &members);
+                    let (answer, cost) = spatial_answer(
+                        &captured, &page_cut, defined, query, &places, &derivation, &mut admission, access, visible, &staged_additions[number],
                     ).await?;
                     section_answers.insert(number, (answer, None));
                     pages = pages.saturating_add(cost.ordered_pages);
@@ -430,7 +444,7 @@ pub(crate) async fn read_typed_at(
         let (answer, section_footprint) = if let Some(result) = section_answers.remove(&number) {
             result
         } else {
-            let (window, additions) = &mut plans[number];
+            let additions = &staged_additions[number];
             let committed = &rows[&query.predicate.table];
             if query.has_float_sum(def) {
                 let count = committed.len().saturating_add(additions.len());
@@ -440,11 +454,7 @@ pub(crate) async fn read_typed_at(
                 .filter(|(row, _)| query.staged.is_empty() || !query.staged.edits(&row.key()))
                 .map(|(row, origin)| (row, origin));
             let staged = additions.iter().map(|&row| (row, &AdapterOrigin::Staged));
-            let answer = if let Some(window) = window.take() {
-                query.answer_ranked_rows(def, committed, staged, window).map_err(invalid_predicate)?
-            } else {
-                query.answer(def, committed.chain(staged))
-            };
+            let answer = query.answer(def, committed.chain(staged));
             (answer, None)
         };
         let visibility_column = visibility_at(head, &def.table.table_ref(), cut.system_time)
@@ -459,7 +469,7 @@ pub(crate) async fn read_typed_at(
 }
 
 fn is_section_query(query: &Query) -> bool {
-    matches!(query.shape, Shape::Text { .. } | Shape::Vector { .. } | Shape::Fuse { .. } | Shape::Total { .. })
+    matches!(query.shape, Shape::Text { .. } | Shape::Vector { .. } | Shape::Fuse { .. } | Shape::Total { .. } | Shape::Spatial { .. })
 }
 
 fn section_places(
@@ -605,6 +615,65 @@ async fn aggregate_answer(
 
 fn range_footprint(predicate: &rtdb_tx::typed::filter::Predicate, key: SectionKey, ranges: Vec<KeyRange>) -> ReadFootprint {
     ReadFootprint { derived: Some(DerivedFootprint::ranges(key, ranges)), ..predicate.into() }
+}
+
+async fn spatial_answer(
+    captured: &OrderedRanges<'_>, at: &SectionPageCut, defined: &Defined, query: &Query, places: &BTreeSet<Vec<u8>>,
+    derivation: &TypedDerivation, budget: &mut ReadBudget, access: RowAccess<'_>,
+    visible: impl Fn(&StructFields<Value>) -> bool + Copy, additions: &[&Row],
+) -> Result<(Answer<AdapterRow>, AdapterWork)> {
+    let Shape::Spatial { index, .. } = &query.shape else { unreachable!() };
+    let table = defined.def.table.table_ref();
+    let key = section_key(&defined.def, index, captured.generation(&table)).ok_or_else(|| invalid_predicate("No spatial projection"))?;
+    let generation = Sha256::new_with_prefix(b"rtdb.typed-spatial.cursor.generation\0")
+        .chain_update(key.generation.to_be_bytes()).chain_update(key.identity).finalize().into();
+    let mut window = query.spatial_window(at.cut, generation, (at.scope, at.erasures)).map_err(invalid_predicate)?;
+    let mut probe = SpatialProbe::new(&defined.def, query).map_err(invalid_predicate)?;
+    let mut ranges = Vec::new();
+    for range in places.iter().flat_map(|place| probe.ranges(place)) {
+        budget.charge((range.0.capacity() + range.1.capacity() + std::mem::size_of::<KeyRange>()) as u64)?;
+        ranges.push(range);
+    }
+    ranges.sort_unstable();
+    for row in additions {
+        if let Some(score) = probe.staged_score(row) {
+            window.add(row, &AdapterOrigin::Staged, score);
+        }
+    }
+    let mut work = AdapterWork { ordered_pages: 0, ordered_versions: 0 };
+    if let Some((first, last)) = ranges.first().zip(ranges.last()) {
+        let sections = captured.index_sections(&key, &(first.0.clone(), last.1.clone()), derivation, budget).await?;
+        let read = sections.read();
+        let unrestricted = access == RowAccess::All;
+        for range in &ranges {
+            let mut entries = probe.entries(&read, range, at.cut.system_time.0).peekable();
+            while entries.peek().is_some() {
+                let mut candidates = BTreeMap::<_, BTreeMap<_, _>>::new();
+                for entry in entries.by_ref().take(128) {
+                    if let Some(candidate) = probe.candidate(entry, &window, unrestricted)? {
+                        candidates.entry(candidate.key).or_default().insert(candidate.version, candidate.score);
+                    }
+                }
+                if candidates.is_empty() { continue; }
+                let found = seek_ranges(captured, &table, candidates.keys().map(|key| index::row_point(key)).collect(), budget).await?;
+                work.ordered_pages = work.ordered_pages.saturating_add(found.pages);
+                work.ordered_versions = work.ordered_versions.saturating_add(found.versions);
+                for (id, events) in found.entries.into_iter().flatten() {
+                    let EntityId::Binary(row_key) = &id else { continue };
+                    let Some(scores) = candidates.remove(row_key) else { continue };
+                    for (version, (row, origin)) in row_versions(captured, at.cut, defined, &id, &events, visible).await? {
+                        if let Some(&score) = scores.get(&version) && query.predicate.matches(&row) {
+                            if !unrestricted { probe.charge_candidate()?; }
+                            window.add_version(&row, &origin, score, version);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let mut page = window.finish();
+    page.footprint = range_footprint(&query.predicate, key, ranges);
+    Ok((Answer::Ranked(page), work))
 }
 
 /// One range's next ordered entry. Each heap merges either ascending suffixes or descending suffixes.
@@ -1146,7 +1215,6 @@ fn ordered_seeks<'q>(
     for query in queries.filter(|query| !is_section_query(query)) {
         let name = &query.predicate.table;
         let seek = definitions.get(name)
-            .filter(|_| !matches!(query.shape, Shape::Spatial { .. }))
             .and_then(|Defined { def, .. }| match index::predicate_seek(def, &query.predicate) {
                 ReadSeek::Places => None,
                 ReadSeek::Units { unit } => Some(IndexSeek { table: Index::Units.of(name), key: EntryKey::Units { unit } }),

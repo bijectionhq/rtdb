@@ -154,6 +154,9 @@ entity TypedRead {
     -- Text resumption requires the same section generation and candidate ranking after erasure and reader admission.
     -- A resumed page starts strictly after the last returned hit, with id, place and valid-time start breaking ties and text comparing version before valid-time start.
     -- Text orders by descending BM25 score, vector by ascending cosine distance, and spatial by ascending distance in metres or zero for containment and intersection.
+    -- Typed spatial reads stream signed point sections for the selected places and fixed partition prefixes.
+    -- The exact spatial predicate runs on the payload before row visibility and residual predicate checks at the same cut.
+    -- Spatial continuations bind the active section generation and read admission, with at most 128 hits per page.
     -- Typed vector candidates come from signed sections at the pinned cut.
     -- The vector query opts into exact mode or uses approximate mode at its declared or overridden recall target.
     -- Every vector answer carries the served mode, exactness, omitted-distance bound and examined count even when empty.

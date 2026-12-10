@@ -59,7 +59,8 @@ pub fn projection(def: &TableDef, index: &IndexDef, added: &[ColumnDef]) -> Opti
             let ColumnType::Vector { dims } = &field(column)?.ty else { return None };
             (Kind::Vector { column: column.clone(), dimensions: *dims, model: model.clone() }, filter_fields.clone(), Vec::new())
         }
-        IndexKind::Spatial { .. } => return None,
+        IndexKind::Spatial { column, .. } =>
+            (Kind::Spatial { column: column.clone() }, Vec::new(), Vec::new()),
     };
     let backfills: Vec<_> = index.fields().filter_map(|name| {
         let value = field(name)?.backfill.as_ref()?;
@@ -316,7 +317,7 @@ fn signed(
 }
 
 fn carries_valid_slices(projection: &Projection) -> bool {
-    matches!(projection.kind, Kind::Text { .. } | Kind::Vector { .. }) || whole_slices(projection)
+    matches!(projection.kind, Kind::Text { .. } | Kind::Vector { .. } | Kind::Spatial { .. }) || whole_slices(projection)
 }
 
 fn whole_slices(projection: &Projection) -> bool {
