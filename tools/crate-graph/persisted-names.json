@@ -2537,6 +2537,8 @@
    "rtdb.cell.v1.PoolLimits.max_record_bytes=4",
    "rtdb.cell.v1.PoolLimits.quota_bytes=3",
    "rtdb.cell.v1.PoolLimits.writer_appends_per_second=5",
+   "rtdb.cell.v1.PoolLimits.writer_submits_per_batch=6",
+   "rtdb.cell.v1.PoolLimits.writer_submits_per_second=7",
    "rtdb.cell.v1.PoolRetired.pool=1",
    "rtdb.cell.v1.PoolRetired.position=2",
    "rtdb.cell.v1.PoolWatchChange.committed=7",

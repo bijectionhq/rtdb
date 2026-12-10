@@ -876,6 +876,16 @@ pub struct MemberRecord {
 pub struct WriterAppendCapacity {
     pub appends_per_second: u64,
     pub valid_until_millis: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grouping: Option<WriterSubmitGrouping>,
+}
+
+/// A writer node's grouping observation expires independently of batches that carry no submits.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WriterSubmitGrouping {
+    pub submits_per_batch_milli: u64,
+    pub valid_until_millis: i64,
 }
 
 impl MemberRecord {
@@ -2158,7 +2168,11 @@ mod tests {
             },
             expires_at_millis: 100,
             utilization: 0.2,
-            writer_append_capacity: Some(WriterAppendCapacity { appends_per_second: 500, valid_until_millis: 80 }),
+            writer_append_capacity: Some(WriterAppendCapacity {
+                appends_per_second: 500,
+                valid_until_millis: 80,
+                grouping: Some(WriterSubmitGrouping { submits_per_batch_milli: 2_500, valid_until_millis: 70 }),
+            }),
         };
         let worker = MemberRecord {
             node: NodeId::new("w1"),
@@ -2208,6 +2222,20 @@ mod tests {
             "leases":[{"node":"n1","expires_at_millis":200,"utilization":0.2}]}}"#;
         let summary = ControlRecords::decode_summary(encoded).unwrap();
         assert_eq!(summary.leases[0].writer_append_capacity, None);
+    }
+
+    #[test]
+    fn a_membership_summary_with_only_append_capacity_decodes_without_grouping() {
+        let encoded = br#"{"format":1,"value":{"version":1,"through":0,"checkpoint":0,"log_floor":0,
+            "updated_at_millis":100,"refresh_by_millis":150,
+            "leases":[{"node":"n1","expires_at_millis":200,"utilization":0.2,
+                "writer_append_capacity":{"appends_per_second":500,"valid_until_millis":135}}]}}"#;
+        let summary = ControlRecords::decode_summary(encoded).unwrap();
+        assert_eq!(summary.leases[0].writer_append_capacity, Some(WriterAppendCapacity {
+            appends_per_second: 500,
+            valid_until_millis: 135,
+            grouping: None,
+        }));
     }
 
     #[tokio::test]

@@ -1543,13 +1543,24 @@ message PoolLimits {
   // The largest record a database appends.
   uint64 max_record_bytes = 4;
   // Estimated whole Logkeeper batches per second for one writer at its
-  // configured pipeline depth. Each observing node divides depth by its mean
+  // effective pipeline depth. Each observing node divides depth by its mean
   // acknowledged nonempty append round time in the current one-second bucket
   // and the preceding 59 buckets. The pool reports the lowest fresh estimate
   // from its live, undrained nodes. A node's observation expires when its
   // newest contributing bucket would leave the window. Absent without a
   // fresh estimate or when the membership summary is stale.
   optional uint64 writer_appends_per_second = 5;
+  // Lowest fresh per-node mean among the same live, undrained nodes, in
+  // thousandths of a submit per Logkeeper batch (2500 means 2.5), rounded down.
+  // Counts staged submits in acknowledged physical batches in the same window.
+  // Absent when the summary is stale or no eligible node has fresh grouping.
+  optional uint64 writer_submits_per_batch = 6;
+  // Whole submits per second for one writer, rounded down from
+  // writer_appends_per_second * writer_submits_per_batch / 1000, saturating at
+  // the uint64 maximum.
+  // Absent when either input is absent. Grouping rises with load, so this is
+  // a lower bound at low load, reporting capacity at the observed grouping.
+  optional uint64 writer_submits_per_second = 7;
 }
 
 message PoolHeadroom {

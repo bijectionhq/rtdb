@@ -27,7 +27,7 @@ use rtdb_store::register::CasOutcome;
 use rtdb_value::error::{Anomaly, Result};
 use tokio_util::sync::CancellationToken;
 
-use crate::records::{ControlFamily, ControlRecords, MemberRecord, MemberRole, WriterAppendCapacity};
+use crate::records::{ControlFamily, ControlRecords, MemberRecord, MemberRole, WriterAppendCapacity, WriterSubmitGrouping};
 pub use super::renew_step::{RenewState, RenewWriteOutcome, plan_renew, renew_step};
 
 /// Hook called on [`PresenceState::Displaced`] to stop admitting, leave placement, and park every
@@ -183,6 +183,10 @@ impl MembershipAgent {
             .map(|estimate| WriterAppendCapacity {
                 appends_per_second: estimate.appends_per_second,
                 valid_until_millis: now_millis.saturating_add(estimate.valid_for.as_millis() as i64),
+                grouping: estimate.grouping.map(|grouping| WriterSubmitGrouping {
+                    submits_per_batch_milli: grouping.submits_per_batch_milli,
+                    valid_until_millis: now_millis.saturating_add(grouping.valid_for.as_millis() as i64),
+                }),
             });
         MemberRecord {
             node: self.node.clone(),

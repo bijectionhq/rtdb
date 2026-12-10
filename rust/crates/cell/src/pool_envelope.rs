@@ -9,6 +9,7 @@ use std::num::NonZeroU32;
 use std::sync::Arc;
 
 use rtdb_effects::WallClock;
+use rtdb_log::append_capacity::SUBMITS_PER_BATCH_SCALE;
 use rtdb_store::register::{Millis, Pool};
 
 use crate::membership::{Membership, PoolView};
@@ -48,12 +49,27 @@ pub struct PoolEnvelope {
     pub pool: Pool,
     pub limits: PoolLimits,
     pub headroom: PoolHeadroom,
-    /// The lowest fresh estimate from a live, undrained node, in Logkeeper batches per second for one writer.
-    pub writer_appends_per_second: Option<u64>,
+    pub writer_capacity: Option<PoolWriterCapacity>,
+}
+
+/// The lowest fresh append capacity and grouping estimates for one writer among the pool's live, undrained nodes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PoolWriterCapacity {
+    pub appends_per_second: u64,
+    pub submits_per_batch_milli: Option<u64>,
+}
+
+impl PoolWriterCapacity {
+    /// Capacity at the observed grouping, in whole submits per second for one writer.
+    pub fn submits_per_second(&self) -> Option<u64> {
+        let grouping = u128::from(self.submits_per_batch_milli?);
+        let rate = u128::from(self.appends_per_second) * grouping / u128::from(SUBMITS_PER_BATCH_SCALE);
+        Some(rate.min(u128::from(u64::MAX)) as u64)
+    }
 }
 
 impl PoolView {
-    fn writer_appends_per_second(&self, now: Millis) -> Option<u64> {
+    fn writer_capacity(&self, now: Millis) -> Option<PoolWriterCapacity> {
         if now >= self.refresh_by() {
             return None;
         }
@@ -61,8 +77,16 @@ impl PoolView {
             .filter(|candidate| !candidate.record.draining())
             .filter_map(|candidate| candidate.record.writer_append_capacity)
             .filter(|estimate| estimate.valid_until_millis > now)
-            .map(|estimate| estimate.appends_per_second)
-            .min()
+            .map(|estimate| PoolWriterCapacity {
+                appends_per_second: estimate.appends_per_second,
+                submits_per_batch_milli: estimate.grouping
+                    .filter(|grouping| grouping.valid_until_millis > now)
+                    .map(|grouping| grouping.submits_per_batch_milli),
+            })
+            .reduce(|left, right| PoolWriterCapacity {
+                appends_per_second: left.appends_per_second.min(right.appends_per_second),
+                submits_per_batch_milli: left.submits_per_batch_milli.into_iter().chain(right.submits_per_batch_milli).min(),
+            })
     }
 
     /// The headroom this view's summary describes at `now`.
@@ -108,7 +132,7 @@ impl PoolEnvelopeSource {
             pool: self.pool.clone(),
             limits: self.limits,
             headroom: view.headroom(now),
-            writer_appends_per_second: view.writer_appends_per_second(now),
+            writer_capacity: view.writer_capacity(now),
         })
     }
 }
@@ -116,7 +140,7 @@ impl PoolEnvelopeSource {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::records::{MemberRecord, MemberRole, WriterAppendCapacity};
+    use crate::records::{MemberRecord, MemberRole, WriterAppendCapacity, WriterSubmitGrouping};
     use rtdb_store::register::NodeId;
 
     fn node(name: &str, expires_at_millis: Millis, utilization: f64, draining: bool) -> MemberRecord {
@@ -151,23 +175,42 @@ mod tests {
     }
 
     #[test]
-    fn writer_capacity_uses_the_lowest_fresh_rate_from_a_live_undrained_writer_node() {
+    fn writer_capacity_uses_the_lowest_fresh_rate_and_grouping_from_live_undrained_nodes() {
         let now = 1_000;
-        let measured = |mut record: MemberRecord, appends_per_second, valid_until_millis| {
-            record.writer_append_capacity = Some(WriterAppendCapacity { appends_per_second, valid_until_millis });
+        let measured = |mut record: MemberRecord, appends_per_second, valid_until_millis, grouping| {
+            record.writer_append_capacity = Some(WriterAppendCapacity { appends_per_second, valid_until_millis, grouping });
             record
         };
+        let grouping = |submits_per_batch_milli, valid_until_millis| {
+            Some(WriterSubmitGrouping { submits_per_batch_milli, valid_until_millis })
+        };
         let view = PoolView::published(7, now - 10, now + 50, vec![
-            measured(node("faster", now + 100, 0.0, false), 600, now + 60),
-            measured(node("slower", now + 100, 0.0, false), 450, now + 10),
+            measured(node("faster", now + 100, 0.0, false), 600, now + 60, grouping(1_333, now + 20)),
+            measured(node("slower", now + 100, 0.0, false), 450, now + 10, grouping(8_000, now + 8)),
             node("idle", now + 100, 0.0, false),
-            measured(node("draining", now + 100, 0.0, true), 1, now + 60),
-            measured(node("expired-lease", now, 0.0, false), 2, now + 60),
-            measured(node("expired-sample", now + 100, 0.0, false), 3, now),
+            measured(node("draining", now + 100, 0.0, true), 1, now + 60, grouping(1_000, now + 60)),
+            measured(node("expired-lease", now, 0.0, false), 2, now + 60, grouping(1_000, now + 60)),
+            measured(node("expired-sample", now + 100, 0.0, false), 3, now, grouping(1_000, now)),
+            measured(node("expired-grouping", now + 100, 0.0, false), 700, now + 40, grouping(1_000, now)),
         ]);
-        assert_eq!(view.writer_appends_per_second(now), Some(450));
-        assert_eq!(view.writer_appends_per_second(now + 10), Some(600));
-        assert_eq!(view.writer_appends_per_second(now + 50), None);
+        let capacity = view.writer_capacity(now).unwrap();
+        assert_eq!(capacity, PoolWriterCapacity { appends_per_second: 450, submits_per_batch_milli: Some(1_333) });
+        assert_eq!(capacity.submits_per_second(), Some(599));
+        let capacity = view.writer_capacity(now + 10).unwrap();
+        assert_eq!(capacity, PoolWriterCapacity { appends_per_second: 600, submits_per_batch_milli: Some(1_333) });
+        assert_eq!(capacity.submits_per_second(), Some(799));
+        let capacity = view.writer_capacity(now + 20).unwrap();
+        assert_eq!(capacity, PoolWriterCapacity { appends_per_second: 600, submits_per_batch_milli: None });
+        assert_eq!(capacity.submits_per_second(), None);
+        assert_eq!(view.writer_capacity(now + 50), None);
+    }
+
+    #[test]
+    fn writer_submit_capacity_keeps_observed_zero_and_saturates_large_products() {
+        let capacity = PoolWriterCapacity { appends_per_second: 0, submits_per_batch_milli: Some(2_500) };
+        assert_eq!(capacity.submits_per_second(), Some(0));
+        let capacity = PoolWriterCapacity { appends_per_second: u64::MAX, ..capacity };
+        assert_eq!(capacity.submits_per_second(), Some(u64::MAX));
     }
 
     #[test]
@@ -184,7 +227,7 @@ mod tests {
         let envelope = source.read().unwrap();
         assert_eq!(envelope.pool, pool);
         assert_eq!(envelope.limits, limits);
-        assert_eq!(envelope.writer_appends_per_second, None);
+        assert_eq!(envelope.writer_capacity, None);
         assert_eq!((envelope.headroom.summary_version, envelope.headroom.live_nodes), (3, 1));
         assert_eq!(envelope.headroom.free_node_capacity, 0.5);
     }

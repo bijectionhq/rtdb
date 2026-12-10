@@ -36,13 +36,20 @@ The headroom (`PoolHeadroom`) is the pool's membership summary: its version and 
 A node answers from the `PoolView` it already holds (`PoolEnvelopeSource`), with no register read, in time linear in the pool's members, and refuses Unavailable before it holds its pool's membership.
 A client replaces a pool's envelope only with one at a higher summary version.
 
-Nodes include their [writer append capacity estimate](log.md) in member renewals.
+Nodes include their [writer append capacity and submit grouping estimates](log.md) in member renewals.
 The observation follows the lease into the membership summary and does not enter the membership log.
-`PoolLimits.writer_appends_per_second` gives the lowest fresh estimate among live, undrained nodes that have observations, so a faster node does not set the threshold for a slower observed node.
-A node's observation expires at the end of the rolling window containing its latest sampled completion.
-A stale membership summary or no eligible observations leaves the field absent, while an estimate below one whole Logkeeper batch per second is present as zero.
-This signal is per writer in the addressed pool and supplies the capacity side of a split policy.
-Application demand can be measured by the client's existing range load accounting, with the comparison treated as a heuristic when logical mutations and Logkeeper batches have different units.
+`PoolLimits.writer_appends_per_second` gives the lowest fresh estimate in whole Logkeeper batches per second among live, undrained nodes that have observations.
+`PoolLimits.writer_submits_per_batch` gives the lowest fresh per-node mean among those nodes, in thousandths of a submit per Logkeeper batch, rounded down.
+Each node measures grouping over the same rolling one-minute window as append latency, counting submits in each acknowledged physical batch that group commit sent.
+Each observation ages out independently when its newest sampled completion bucket leaves that window.
+`PoolLimits.writer_submits_per_second` multiplies the two estimates at their declared scales, rounds down to whole submits per second, and saturates at the unsigned 64-bit maximum.
+The two minima make the product conservative across the observed nodes even if their lowest values come from different nodes.
+Grouping rises with load, so submit capacity at low load is a lower bound: it reports capacity at the observed grouping and never overestimates by assuming fuller batches.
+A stale summary or no eligible append observation leaves all three fields absent, and no eligible grouping leaves both submit fields absent.
+An observed rate below one whole batch or submit per second is present as zero.
+The capacity is for one writer in the addressed pool, so a split policy can compare it against the client's existing range submits per second without another per-database demand field.
+The cell.v1 fields are additive, and current membership readers accept earlier leases with no grouping.
+Coordinate the upgrade of membership participants before enabling the signal because older readers reject populated observation fields they do not recognize in the internal JSON records.
 
 ## Read followers
 

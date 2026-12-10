@@ -1408,7 +1408,7 @@ async fn the_route_feed_and_listing_admit_only_read_on_the_whole_cell() {
 async fn the_pool_envelope_publishes_limits_headroom_and_writer_capacity_from_membership() {
     use rtdb_cell::membership::{Membership, MembershipClient};
     use rtdb_cell::pool_envelope::{PoolEnvelopeSource, PoolLimits};
-    use rtdb_cell::records::{MemberRecord, MemberRole, WriterAppendCapacity};
+    use rtdb_cell::records::{MemberRecord, MemberRole, WriterAppendCapacity, WriterSubmitGrouping};
 
     let fixture = Fixture::new();
     let principal = reader(&["anything"]).await;
@@ -1435,7 +1435,11 @@ async fn the_pool_envelope_publishes_limits_headroom_and_writer_capacity_from_me
         },
         expires_at_millis: now + 60_000,
         utilization: 0.25,
-        writer_append_capacity: Some(WriterAppendCapacity { appends_per_second: 240, valid_until_millis: now + 60_000 }),
+        writer_append_capacity: Some(WriterAppendCapacity {
+            appends_per_second: 240,
+            valid_until_millis: now + 60_000,
+            grouping: Some(WriterSubmitGrouping { submits_per_batch_milli: 2_500, valid_until_millis: now + 45_000 }),
+        }),
     };
     let records = fixture.registers.control_records();
     let key = records.member_key(&pool, &node.node).unwrap();
@@ -1453,6 +1457,8 @@ async fn the_pool_envelope_publishes_limits_headroom_and_writer_capacity_from_me
     assert_eq!(published.limits, Some(proto::PoolLimits {
         max_nodes: Some(12), max_open_per_node: 400, quota_bytes: 1 << 30, max_record_bytes: 1 << 20,
         writer_appends_per_second: Some(240),
+        writer_submits_per_batch: Some(2_500),
+        writer_submits_per_second: Some(600),
     }));
     let headroom = published.headroom.unwrap();
     assert_eq!((headroom.live_nodes, headroom.draining_nodes, headroom.free_node_capacity), (1, 0, 0.75));
