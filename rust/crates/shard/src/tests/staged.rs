@@ -341,3 +341,56 @@ async fn a_publish_carrying_a_scoped_erase_installs_its_parts_closes_the_unit_an
     assert_eq!(two.head().meta.staging_root(), &StagingRoot::EMPTY, "the other publication's part carrying the unit is discarded");
     assert_eq!(home.head().meta.staging_root(), &StagingRoot::EMPTY);
 }
+
+/// SHARD-v2 §5.1 K6 (R56), a plain scoped erase that is not a Publish: after the erase's copies fold, the removal prepared on the
+/// staging ground discards every staged part that carries the closed unit at each owner that holds one, leaves a part of
+/// another unit, and run again over the result edits nothing (a replayed copy is a no-op). Key retirement
+/// (`Sharded::discard_closed_staged` then `retire_unheld`) runs over the page store's custody records, which this in-memory
+/// ground does not keep; `retire_unheld_payloads` is covered in `multi::writer::tests`. Unrun; guessed fixtures: the two-shard
+/// `placed` fixture switched to `Scoped`, and the staged parts of the protected-stage test.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn k6_a_plain_scoped_erase_discards_every_staged_part_carrying_the_unit_at_each_owner_and_a_replay_is_a_no_op() {
+    let (database, mut home, mut two) = defined().await;
+    super::placed::register_units(&mut home, &mut two).await;
+    home.switch_scope(rtdb_format::log_record::shard::ScopeStage::Scoped).await.unwrap();
+    two.catch_up().await.unwrap();
+    let ground = ground();
+    let (id, other) = (publication(&home), PublicationId { key: vec![8; 16], ..publication(&home) });
+    let keys = two.head().snapshot().lineage_keys().clone();
+    let (far, near) = (name_in(&keys, 0x80), name_in(&keys, 0xC0));
+    let unit = super::placed::unit_anchored_at(&two, ShardId::HOME);
+    let kept = (0u32..).map(|number| format!("kept-{number}").into_bytes()).find(|candidate| candidate != &unit).unwrap();
+    let digest = rtdb_value::unit_digest::UnitDigest::of(&unit);
+    // Another publication's parts carry the unit at both owners; the publication `id` carries another unit at shard 2.
+    stage_protected(&mut two, &ground, &other, &far, b"r9", 9, &unit).await.unwrap();
+    stage_protected(&mut home, &ground, &other, &near, b"r8", 8, &unit).await.unwrap();
+    stage_protected(&mut two, &ground, &id, &far, b"r7", 7, &kept).await.unwrap();
+    let before = two.head().meta.staging_root().charged_bytes();
+
+    let erase = super::expiring::typed(&home, 3, Vec::new(), vec![adapter::Mutation::Erase(adapter::EraseUnits {
+        units: [unit.clone()].into(), permit: [1; 32], hold: None,
+    })]);
+    assert!(applied(&super::expiring::judged(&mut home, erase).await), "the plain scoped erase commits");
+    assert!(super::executor::cross_frames(&database).iter().any(|(_, _, record)| matches!(record,
+        ShardRecord::Xact { outcome: rtdb_format::log_record::shard::XactOutcome::Commit, scoped: Some(scope), .. }
+            if scope.units == vec![digest.0])));
+    home.catch_up().await.unwrap();
+    two.catch_up().await.unwrap();
+    assert!(two.head().meta.shard_placement().is_unit_erased(&digest.0), "the copy folded the closure");
+
+    let closed = std::collections::BTreeSet::from([digest]);
+    let heads = BTreeMap::from([(ShardId::HOME, home.head().clone()), (ShardId(2), two.head().clone())]);
+    let edits = crate::staging::discard_closed_edits(&ground, &heads, &closed).await.unwrap();
+    assert_eq!(edits.iter().map(|(shard, _)| *shard).collect::<Vec<_>>(), vec![ShardId::HOME, ShardId(2)], "each owner holds a part");
+    ground.pages.finish().await.unwrap();
+    for (shard, edit) in edits {
+        let writer = if shard == ShardId::HOME { &mut home } else { &mut two };
+        writer.commit_staging_edit(edit).await.unwrap();
+    }
+    assert_eq!(home.head().meta.staging_root(), &StagingRoot::EMPTY, "home's part carrying the unit is discarded");
+    assert!(two.head().meta.staging_root().charged_bytes() < before, "shard 2's part carrying the unit is discarded");
+    assert_ne!(two.head().meta.staging_root(), &StagingRoot::EMPTY, "its part of another unit stays");
+
+    let heads = BTreeMap::from([(ShardId::HOME, home.head().clone()), (ShardId(2), two.head().clone())]);
+    assert!(crate::staging::discard_closed_edits(&ground, &heads, &closed).await.unwrap().is_empty(), "a replay edits nothing");
+}

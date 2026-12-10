@@ -130,6 +130,26 @@ impl Sharded {
         Ok(())
     }
 
+    /// K6 of a plain scoped erase (SHARD-v2 §5.1 K6, R56): discards, at every owner, each staged part that carries a unit of
+    /// `closed`, as an edit of the owner's own staging root ordered on its stream, then retires the keys of the parts no owner's
+    /// root names. Run once the erase's copies are folded (the writers are at rest); a Publish that erased already did this in
+    /// its settlements. Idempotent: a repeat, or a replayed copy, finds no part left and edits nothing.
+    pub(crate) async fn discard_closed_staged(
+        &mut self, ground: &StagingGround, buffers: &Arc<BufferPool>, closed: &BTreeSet<UnitDigest>,
+    ) -> Result<()> {
+        if closed.is_empty() {
+            return Ok(());
+        }
+        self.rest().await?;
+        let heads = self.heads(buffers).await?;
+        let removals = crate::staging::discard_closed_edits(ground, &heads, closed).await?;
+        // The pages of every owner's edit are opened by the root that names them: their keyring is published first.
+        ground.pages.finish().await?;
+        self.commit_edits(removals, buffers).await?;
+        // A repeat after a crash between the edit and the retirement settles the keys too.
+        Self::retire_unheld(ground, &self.heads(buffers).await?).await
+    }
+
     #[allow(clippy::too_many_arguments)]
     async fn stage_part(
         &mut self, ground: &StagingGround, buffers: &Arc<BufferPool>, id: &PublicationId, key: PartKey, expected: Option<Digest>, part: Part,

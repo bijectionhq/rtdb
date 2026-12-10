@@ -1699,6 +1699,15 @@ impl ShardedCore for WriterCore {
         if owed.is_empty() {
             return Ok(receipt);
         }
+        // K6: each committed erase discards, at every owner, the staged parts that carry its units, with the closure its copies
+        // folded, before the acknowledgement; a Publish's settlements did so already, and a repeat finds none.
+        let closed: BTreeSet<rtdb_value::unit_digest::UnitDigest> = owed.iter().filter(|erase| erase.end == crate::XactEnd::Commit)
+            .flat_map(|erase| erase.scope.units.iter().copied().map(rtdb_value::unit_digest::UnitDigest)).collect();
+        if !closed.is_empty() {
+            let ground = self.staging_ground()?;
+            let buffers = self.buffers();
+            self.sharded_or_refuse()?.discard_closed_staged(&ground, &buffers, &closed).await?;
+        }
         let placement = home.placement();
         let meta = self.state().transactions.head().meta.clone();
         let shards: BTreeMap<ShardId, uuid::Uuid> = placement.own_streams().map(|(shard, stream)| (shard, stream.database())).collect();

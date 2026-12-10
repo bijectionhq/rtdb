@@ -471,6 +471,30 @@
       "require": {
         "the adapter answers Purged by the same settlement a purge receipt is read by (SHARD-v2 §2, R1)": "let\\s*Some\\(Settled\\s*\\{\\s*routers,\\s*kept_totals,\\s*purge\\s*\\}\\)\\s*=\\s*settled\\(\\&site,\\s*position,\\s*\\&entry\\)\\.await\\?\\s*else\\s*\\{"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/sharded.rs"
+      ],
+      "require": {
+        "a scoped erase's acknowledgement waits for K6: the units of each committed erase are discarded from every owner's staged parts (SHARD-v2 §5.1 K6, R56)": "owed\\.iter\\(\\)\\.filter\\(\\|erase\\|\\s*erase\\.end\\s*==\\s*crate::XactEnd::Commit\\)\\s*\\.flat_map\\(\\|erase\\|\\s*erase\\.scope\\.units\\.iter\\(\\)\\.copied\\(\\)\\.map\\(rtdb_value::unit_digest::UnitDigest\\)\\)\\.collect\\(\\);\\s*if\\s*!closed\\.is_empty\\(\\)\\s*\\{\\s*let\\s*ground\\s*=\\s*self\\.staging_ground\\(\\)\\?;\\s*let\\s*buffers\\s*=\\s*self\\.buffers\\(\\);\\s*self\\.sharded_or_refuse\\(\\)\\?\\.discard_closed_staged\\(&ground,\\s*&buffers,\\s*&closed\\)\\.await\\?;\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/sharded/publication.rs"
+      ],
+      "require": {
+        "the K6 discard of a plain scoped erase edits each owner's own staging root, orders it on the owner's stream and then retires the keys no owner's root names (SHARD-v2 §5.1 K6, R37, R56)": "let\\s*removals\\s*=\\s*crate::staging::discard_closed_edits\\(ground,\\s*\\&heads,\\s*closed\\)\\.await\\?;\\s*//[^\\n]*\\s*ground\\.pages\\.finish\\(\\)\\.await\\?;\\s*self\\.commit_edits\\(removals,\\s*buffers\\)\\.await\\?;\\s*//[^\\n]*\\s*Self::retire_unheld\\(ground,\\s*\\&self\\.heads\\(buffers\\)\\.await\\?\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/staging.rs"
+      ],
+      "require": {
+        "the K6 removal of a plain scoped erase is prepared per owner over the root it holds and names the closed units, nothing else (SHARD-v2 §5.1 K6, R56)": "if\\s*let\\s*Some\\(removal\\)\\s*=\\s*directory\\.discard_closed_units\\(head\\.meta\\.staging_root\\(\\),\\s*closed\\)\\.await\\?\\s*\\{\\s*edits\\.push\\(\\(\\*shard,\\s*removal\\.edit\\)\\);\\s*\\}"
+      }
     }
   ]
 }

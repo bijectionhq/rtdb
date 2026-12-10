@@ -645,6 +645,29 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_a_plain_scoped_erase_discards_the_staged_parts_that_carry_its_units(self):
+        """SHARD-v2 §5.1 K6 (R56): every owner discards the staged parts carrying a closed unit before the acknowledgement; the keys retire after."""
+        shell = "scoped-erase"
+        discard = "a scoped erase's acknowledgement waits for K6: the units of each committed erase are discarded from every owner's staged parts (SHARD-v2 §5.1 K6, R56)"
+        edit = "the K6 discard of a plain scoped erase edits each owner's own staging root, orders it on the owner's stream and then retires the keys no owner's root names (SHARD-v2 §5.1 K6, R37, R56)"
+        removal = 'the K6 removal of a plain scoped erase is prepared per owner over the root it holds and names the closed units, nothing else (SHARD-v2 §5.1 K6, R56)'
+        for law, original, mutants in (
+            (discard, "self.sharded_or_refuse()?.discard_closed_staged(&ground, &buffers, &closed).await?;",
+             ("let _ = (&ground, &buffers, &closed);", "self.sharded_or_refuse()?.discard_closed_staged(&ground, &buffers, &BTreeSet::new()).await?;")),
+            (discard, ".filter(|erase| erase.end == crate::XactEnd::Commit)\n            .flat_map(|erase| erase.scope.units",
+             (".filter(|erase| erase.end != crate::XactEnd::Commit)\n            .flat_map(|erase| erase.scope.units", ".filter(|erase| true)\n            .flat_map(|erase| erase.scope.units")),
+            (discard, "if !closed.is_empty() {\n            let ground = self.staging_ground()?;", ("if closed.is_empty() {\n            let ground = self.staging_ground()?;",)),
+            (edit, "let removals = crate::staging::discard_closed_edits(ground, &heads, closed).await?;",
+             ("let removals: Vec<(ShardId, StagingRootEdit)> = Vec::new();",)),
+            (edit, "self.commit_edits(removals, buffers).await?;\n        // A repeat after a crash", ("let _ = removals;\n        // A repeat after a crash",)),
+            (edit, "Self::retire_unheld(ground, &self.heads(buffers).await?).await\n    }\n\n    #[allow(clippy::too_many_arguments)]\n    async fn stage_part(",
+             ("Ok(())\n    }\n\n    #[allow(clippy::too_many_arguments)]\n    async fn stage_part(",)),
+            (removal, "directory.discard_closed_units(head.meta.staging_root(), closed).await?",
+             ("directory.discard_closed_units(head.meta.staging_root(), &BTreeSet::new()).await?",)),
+            (removal, "edits.push((*shard, removal.edit));", ("edits.push((ShardId::HOME, removal.edit));", "let _ = removal;")),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_scoped_erase_jobs_run_on_dues_owned_by_their_owner(self):
         """SHARD-v2 §5.1 (R56): the scan, the freeze clear and the compaction are dues of the issuer targeted at their owner, on the keeper-witnessed clock."""
         shell = "scoped-erase"

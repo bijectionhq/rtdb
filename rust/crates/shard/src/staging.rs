@@ -40,6 +40,27 @@ pub fn part_owners(placement: &ShardPlacement, cell: PartCell) -> BTreeSet<Shard
     }
 }
 
+/// The K6 removal of a plain scoped erase (SHARD-v2 §5.1 K6, R56): for each owner whose `heads` hold a staged part that carries
+/// a unit of `closed`, the edit of its own staging root that discards every such part, prepared on `ground` over the root the
+/// owner holds. The owner's copy of the erase folded the closure at `v`; this is the removal beside it. An owner that holds none
+/// has no edit, so run again over the heads the edits produced it finds none: idempotent on a replayed copy.
+pub async fn discard_closed_edits(
+    ground: &rtdb_writer::publication::StagingGround, heads: &std::collections::BTreeMap<ShardId, HeadState>,
+    closed: &BTreeSet<rtdb_value::unit_digest::UnitDigest>,
+) -> Result<Vec<(ShardId, StagingRootEdit)>> {
+    let directory = ground.directory();
+    let mut edits = Vec::new();
+    for (shard, head) in heads {
+        if closed.is_empty() || head.meta.staging_root() == &rtdb_fold_persisted::history::StagingRoot::EMPTY {
+            continue;
+        }
+        if let Some(removal) = directory.discard_closed_units(head.meta.staging_root(), closed).await? {
+            edits.push((*shard, removal.edit));
+        }
+    }
+    Ok(edits)
+}
+
 /// Judges one owner's settlement of a publication at `head`, that owner's state at the granted predecessor (SHARD-v2 R37, R56
 /// K9, K10): its staging root is still the one the edit was prepared over, so the edit installs exactly the release it was built
 /// as; and no unit its parts carry was closed by an erase folded since they were staged.
