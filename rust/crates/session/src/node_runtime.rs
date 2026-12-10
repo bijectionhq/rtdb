@@ -306,7 +306,7 @@ fn same_serving_attachment(
     if database.application_placement() != requested.token.at()
         || !std::ptr::eq(database.serving(), requested.driver.as_ref())
     {
-        return Err(Anomaly::from_code(crate::errors::NOT_HELD, "Another database is attached at this name"));
+        return Err(Anomaly::from_code(rtdb_database::errors::DATABASE_NOT_HELD, "Another database is attached at this name"));
     }
     Ok(database)
 }

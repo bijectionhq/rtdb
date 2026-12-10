@@ -11,7 +11,7 @@ use rtdb_maintenance::jobs::DomainJobs;
 use rtdb_writer::{DatabaseOpener, PoolPorts, WriterHandle};
 use rtdb_store::register::{Cell, Pool};
 use rtdb_unit_store::{crypt::StorageDomain, keyrings::LeaseClock};
-use crate::DomainCollection;
+use crate::erasure_bridge::DomainCollection;
 use crate::registers::Registers;
 use crate::membership::Membership;
 use rtdb_identity::{NodeIdentity, PeerPolicy};
@@ -69,7 +69,7 @@ pub fn pool_ports(
 }
 
 /// The cell's terminal decisions, as its domain's collection asks whether one retains a database's root.
-pub fn terminal_retention(registers: &Registers, cell: Cell) -> Arc<dyn crate::TerminalRetentionReader> {
+pub fn terminal_retention(registers: &Registers, cell: Cell) -> Arc<dyn crate::erasure_bridge::TerminalRetentionReader> {
     Arc::new(CellTerminalRetentionReader { registers: registers.clone(), cell })
 }
 
@@ -79,7 +79,7 @@ struct CellTerminalRetentionReader {
 }
 
 #[async_trait::async_trait]
-impl crate::TerminalRetentionReader for CellTerminalRetentionReader {
+impl crate::erasure_bridge::TerminalRetentionReader for CellTerminalRetentionReader {
     async fn retains_terminal_root(&self, database: uuid::Uuid, through: u64) -> Result<bool> {
         Ok(self.registers.shared().terminals().terminal(&self.cell, rtdb_store::register::Db(database)).await?
             .is_some_and(|kept| kept.value.retain_until.is_some()

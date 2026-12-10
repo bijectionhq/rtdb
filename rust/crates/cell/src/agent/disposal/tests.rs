@@ -16,7 +16,7 @@ use crate::due_queue::DueMarker;
 
 struct TestDatabases {
     opener: DatabaseOpener,
-    collection: Arc<crate::DomainCollection>,
+    collection: Arc<crate::erasure_bridge::DomainCollection>,
     jobs: Arc<rtdb_maintenance::jobs::DomainJobs>,
 }
 
@@ -32,7 +32,7 @@ impl WriterDatabases for TestDatabases {
     async fn reader_database(&self, db: DatabaseId) -> Result<WriterHandle> { self.opener.reader_database(db.uuid()).await }
     async fn newest_root(&self, db: DatabaseId) -> Result<Option<ColdImage>> { self.opener.newest_root(db.uuid()).await }
     fn opener(&self) -> &DatabaseOpener { &self.opener }
-    fn collection(&self) -> &crate::DomainCollection { &self.collection }
+    fn collection(&self) -> &crate::erasure_bridge::DomainCollection { &self.collection }
     fn jobs(&self) -> &Arc<rtdb_maintenance::jobs::DomainJobs> { &self.jobs }
 }
 

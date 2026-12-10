@@ -31,7 +31,7 @@ pub struct PlacedCell {
     pub buffers: Arc<BufferPool>,
     logs: CellLogs,
     /// The domain's collection, which deletes through the leaf's retirement.
-    collection: Arc<crate::DomainCollection>,
+    collection: Arc<crate::erasure_bridge::DomainCollection>,
     /// The clock the cell's keyrings and masking marks are leased on.
     lease: Arc<ManualLeaseClock>,
 }
@@ -88,13 +88,13 @@ impl PlacedCell {
         let (keys, key_retirement) = LocalKeyService::default().with_retirement::<rtdb_reclaim::CondemnedSeries>();
         let domain = StorageDomain::new("test").unwrap();
         let incidents: Arc<dyn rtdb_observe::IncidentSink> = Arc::new(rtdb_observe::recording::IncidentRecorder::default());
-        let collection = Arc::new(crate::DomainCollection::new(
+        let collection = Arc::new(crate::erasure_bridge::DomainCollection::new(
             ByReachability::new(key_retirement),
-            crate::CollectionParts {
+            crate::erasure_bridge::CollectionParts {
                 domain: domain.clone(),
                 units: units.clone(),
                 keys: keys.clone(),
-                options: crate::erasure_options(&settings, Duration::from_secs(5 * 60), rtdb_writer::DEFAULT_ERASE_AUDIT_PAGES),
+                options: crate::erasure_bridge::erasure_options(&settings, Duration::from_secs(5 * 60), rtdb_writer::DEFAULT_ERASE_AUDIT_PAGES),
                 registers: registers.unwrap_or_else(|| rtdb_store::directory::Registers::new(spaces.registers)),
                 incidents: Arc::clone(&incidents),
                 terminals: None,
@@ -149,7 +149,7 @@ impl PlacedCell {
     }
 
     /// The domain's collection, which the cell's disposal and erase passes run through.
-    pub fn collection(&self) -> &Arc<crate::DomainCollection> {
+    pub fn collection(&self) -> &Arc<crate::erasure_bridge::DomainCollection> {
         &self.collection
     }
 

@@ -416,7 +416,7 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
 
     struct TestDatabases {
         opener: rtdb_writer::DatabaseOpener,
-        collection: Arc<crate::DomainCollection>,
+        collection: Arc<crate::erasure_bridge::DomainCollection>,
         jobs: Arc<rtdb_maintenance::jobs::DomainJobs>,
     }
     impl TestDatabases {
@@ -436,7 +436,7 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
             self.opener.newest_root(db.uuid()).await
         }
         fn opener(&self) -> &rtdb_writer::DatabaseOpener { &self.opener }
-        fn collection(&self) -> &crate::DomainCollection { &self.collection }
+        fn collection(&self) -> &crate::erasure_bridge::DomainCollection { &self.collection }
         fn jobs(&self) -> &Arc<rtdb_maintenance::jobs::DomainJobs> { &self.jobs }
     }
 

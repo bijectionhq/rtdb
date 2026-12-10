@@ -86,7 +86,7 @@ impl HostHandle {
     /// Attaches the database `name`, creating it in this node's pool when the name is unbound, and holds it in use on
     /// this node.
     pub async fn attach(&self, name: &str) -> Result<Attachment> {
-        rtdb_cell::DatabaseName::parse(name)?;
+        rtdb_cell::name::DatabaseName::parse(name)?;
         let node = self.node.as_ref()
             .ok_or_else(|| Anomaly::from_code(crate::errors::ATTACH_ROLE, "Only a node attaches a database"))?;
         let agent = &node.agent;

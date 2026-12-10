@@ -654,7 +654,7 @@ mod pool_desk {
         AccessAuthorizer, ActDispatcher, LifecycleAct, LifecycleDesk, LifecycleRead, LifecycleReadAnswer, LifecycleVerb,
     };
     use rtdb_cell::records::{ControlRecords, HistoryPolicy, LifecycleOutcome, RouteClaim};
-    use rtdb_cell::DatabaseName;
+    use rtdb_cell::name::DatabaseName;
     use rtdb_adapter_server::cell::lifecycle::PoolLifecycle;
     use rtdb_store::register::{Cell, Pool, RegisterStore};
     use rtdb_value::error::Result;

@@ -693,7 +693,7 @@ mod tests {
         }
         struct TestDatabases {
             opener: rtdb_writer::DatabaseOpener,
-            collection: Arc<crate::DomainCollection>,
+            collection: Arc<crate::erasure_bridge::DomainCollection>,
             jobs: Arc<rtdb_maintenance::jobs::DomainJobs>,
         }
         impl TestDatabases {
@@ -713,7 +713,7 @@ mod tests {
                 self.opener.newest_root(db.uuid()).await
             }
             fn opener(&self) -> &rtdb_writer::DatabaseOpener { &self.opener }
-            fn collection(&self) -> &crate::DomainCollection { &self.collection }
+            fn collection(&self) -> &crate::erasure_bridge::DomainCollection { &self.collection }
             fn jobs(&self) -> &Arc<rtdb_maintenance::jobs::DomainJobs> { &self.jobs }
         }
         struct NoopSources;

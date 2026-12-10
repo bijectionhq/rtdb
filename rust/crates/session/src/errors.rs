@@ -1,6 +1,6 @@
 //! The codes this crate raises, each bound to its kind at declaration.
 
-use rtdb_value::error::{Code, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, InterruptedKind, Kind, UnsupportedKind, LimitKind, NotFoundKind, RouteRefusal, UnavailableKind};
+use rtdb_value::error::{Code, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, InterruptedKind, Kind, UnsupportedKind, LimitKind, NotFoundKind, UnavailableKind};
 
 pub const NOT_A_TYPED_TABLE: Code = Code::new(
     "rtdb.adapter/not-a-typed-table",
@@ -294,4 +294,3 @@ pub const UNAVAILABLE: Code = Code::new(
     "rtdb/unavailable",
     Kind::Unavailable(UnavailableKind::Unavailable),
 );
-pub const NOT_HELD: Code = Code::new(rtdb_value::error::NOT_HELD, Kind::Route(RouteRefusal::NotHere { redirect: None }));

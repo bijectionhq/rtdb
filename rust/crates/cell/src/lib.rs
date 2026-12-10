@@ -45,8 +45,7 @@ pub mod due;
 pub mod due_queue;
 pub mod due_runner;
 pub mod fired_dues;
-mod erasure_bridge;
-pub use erasure_bridge::{CollectionParts, DomainCollection, ReadOnlyReclaim, TerminalRetentionReader, erasure_options};
+pub mod erasure_bridge;
 pub(crate) mod fresh;
 pub mod head_access;
 pub mod head_evidence;
@@ -89,7 +88,6 @@ pub(crate) fn pool_id(pool: &Pool) -> Result<PoolId> {
 pub(crate) fn pool_of(id: &PoolId) -> Pool { Pool::new(id.as_str()) }
 
 pub mod name;
-pub use name::DatabaseName;
 #[cfg(test)]
 pub(crate) mod test_support;
 #[cfg(test)]
