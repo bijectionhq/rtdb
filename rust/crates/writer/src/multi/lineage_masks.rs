@@ -78,7 +78,16 @@ impl WriterCore {
         if !erases.is_empty() {
             let masks = self.erasure_reader.current();
             if self.is_sharded() {
-                self.plane().lineage_mask(self, erases, &masks).await?;
+                // SHARD-v2 R57 §3.1, R51: the rows the new prefix of each ancestor's ledger names, which every owner retires from
+                // the text sources it holds when the record folds. No owner can read the ledger at a replay, so the record carries them.
+                let mut suffix = Vec::new();
+                for &(database, through) in &erases {
+                    let issuer = uuid::Uuid::from_bytes(database);
+                    let after = reflected_prefix(&self.head().meta, database);
+                    suffix.extend(self.erasure_reader.inherited_subjects(issuer, after, through).await?);
+                }
+                let subjects = rtdb_fold_persisted::history::masked_text_subjects(&suffix);
+                self.plane().lineage_mask(self, erases, &masks, subjects).await?;
                 return Ok(true);
             }
             use rtdb_fold_persisted::sections::{CensusSnapshot, LineageMask, PersistedCensus, TextEraseCorrections};
@@ -114,6 +123,7 @@ impl WriterCore {
             let mask_section = Framed::encode(&LineageMask {
                 erases: erases.into_iter().map(|(id, pos)| (DatabaseId(id), Version(pos))).collect(),
                 rows: Vec::new(),
+                subjects: Default::default(),
             })?.into_untyped();
             let census_section = Framed::encode(&CensusSnapshot {
                 entries: vec![PersistedCensus { shard: ShardId::HOME, digest }],

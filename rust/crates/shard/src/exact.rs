@@ -150,10 +150,9 @@ async fn fold_global(state: &mut TransactState, buffers: &Arc<BufferPool>, globa
                     .section(<rtdb_fold_persisted::sections::CensusSnapshot as Schema>::NAME)
                     .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::MISSING_SNAPSHOT, "The lineage mask carries no persisted census snapshot"))?
                     .decode()?;
-                let erases: Vec<([u8; 16], u64)> = mask.erases.iter().map(|(id, pos)| (id.0, pos.0)).collect();
                 let head = state.head();
                 let census = head.load_lineage_mask_census(&snapshot.entries, own).await?;
-                let folded = head.clone().with_folded_lineage_mask(&erases, census);
+                let folded = crate::text_sum::fold_lineage_mask(head, own, global.version.0, &mask, census)?;
                 state.rebase(crate::kept_owner::settle_masked_rows(folded, own, global.version.0, &mask.rows)?)?;
             }
             // SHARD-v2 A13: a history floor raise folds at home's version, as the live shard folds it.

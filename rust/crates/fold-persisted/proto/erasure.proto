@@ -29,9 +29,29 @@ message MaskedRowEntry {
   repeated bytes projections = 10;
 }
 
+// The erase marks an inherited mask holds for one row, as its text sources are retired by them (SHARD-v2 R57 §3.1, R51).
+message MaskedSubjectEntry {
+  optional string schema = 1;
+  optional string table = 2;
+  optional bytes row = 3;
+  // The latest whole-subject erase covering the row: every version at or below it (system time in microseconds, event ordinal).
+  optional int64 through_time = 4;
+  optional uint64 through_ordinal = 5;
+  // The versions the erases name exactly, each by its own system time and event ordinal.
+  repeated MaskedVersionMark exact = 6;
+}
+
+message MaskedVersionMark {
+  optional int64 time = 1;
+  optional uint64 ordinal = 2;
+}
+
 // Records inherited ancestor erasures applied to this database's fold.
 message LineageMask {
   repeated LineageMaskEntry erases = 1;
   // Additive (SHARD-v2 R44): the counted rows the inherited erases end. Empty at one shard.
   repeated MaskedRowEntry rows = 2;
+  // Additive (SHARD-v2 R57 §3.1, R51): the erase marks of every row the inherited erases name, which each owner retires from the
+  // text sources it holds (its set or its own partial) once, at the record's version. Empty at one shard.
+  repeated MaskedSubjectEntry subjects = 3;
 }

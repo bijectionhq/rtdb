@@ -30,7 +30,9 @@ pub use retention::RaisedFloor;
 pub use erasure::{KeptCarries, MaskedRow, SettledEvents};
 pub use source::Source;
 pub use staging::{StagedUnchangedPrefix, StagingAbandonReceipt, StagingPageReader, StagingPartRef, StagingRoot, StagingRootEdit};
-pub use text_epochs::{CorrectionKey, InheritedTextErase, MovedTextCorrections, TextSeat};
+pub use text_epochs::{
+    CorrectionKey, InheritedEraseMarks, InheritedTextErase, MaskedTextSubjects, MovedTextCorrections, TextSeat, masked_text_subjects,
+};
 pub use text_sample::{HistoryCorrection, TextSamplePublished, published_digest};
 pub use unit_scope::{
     AnchorChange, AnchorRefusal, CarriedScopes, Erasing, ScopedGrantEntry, UnitAnchor, UnitScopes, anchor_cell, path_refusal,
@@ -446,7 +448,11 @@ impl IndexHead {
             IndexFamily::ScopedHoldEdit(edit) => self.retention.hold_scoped(&edit),
             IndexFamily::StagingRootEdit(edit) => self.staging = edit.apply(&self.staging)?,
             // The anchor's sample of a shared place (SHARD-v2 R57 §3.1): its history advanced exactly as the anchor published it.
-            IndexFamily::TextSamplePublished(sample) => self.text_epochs.publish_sample(&sample)?,
+            IndexFamily::TextSamplePublished(sample) => {
+                let visibility = rtdb_value::labels::Visibility::builtin(&sample.key.table)
+                    .or_else(|| self.table(&sample.key.table)?.visibility.as_ref()).map(|visibility| visibility.column.clone());
+                self.text_epochs.publish_sample(&sample, visibility.as_deref())?
+            }
             IndexFamily::RootPublish(root) => self.catalog.root_published(root),
         }
         Ok(())

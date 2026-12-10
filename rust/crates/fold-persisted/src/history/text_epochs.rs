@@ -65,10 +65,37 @@ pub struct InheritedTextErase {
     pub affected_tables: BTreeSet<TableRef>,
 }
 
-#[derive(Default)]
-struct InheritedEraseMarks {
-    through: Option<EraseMark>,
-    exact: BTreeSet<EraseMark>,
+/// The erase marks an inherited mask holds for one row (SHARD-v2 R57 §3.1, R51): the latest whole-subject mark covering every
+/// version at or below it, and the versions named exactly.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct InheritedEraseMarks {
+    pub through: Option<EraseMark>,
+    pub exact: BTreeSet<EraseMark>,
+}
+
+/// The rows an inherited mask names, by table and iid, with their marks: what each owner retires from the text sources it holds
+/// when the mask's record folds ([`DbHead::with_masked_text`]), and what the sharded record carries
+/// ([`crate::sections::LineageMask::subjects`]), since no owner can read the ancestor's ledger at a replay.
+pub type MaskedTextSubjects = BTreeMap<(TableRef, Iid), InheritedEraseMarks>;
+
+/// The marks of the new committed prefix `suffix` of an ancestor ledger, by row.
+pub fn masked_text_subjects(suffix: &[ErasedSubjects]) -> MaskedTextSubjects {
+    let mut selected = MaskedTextSubjects::new();
+    for subjects in suffix {
+        for (table, rows) in &subjects.tables {
+            for (&iid, &ordinal) in rows {
+                let mark = EraseMark { time: subjects.t_e, ordinal };
+                let through = &mut selected.entry((table.clone(), iid)).or_default().through;
+                *through = (*through).max(Some(mark));
+            }
+        }
+        for (table, rows) in &subjects.versions {
+            for (&iid, versions) in rows {
+                selected.entry((table.clone(), iid)).or_default().exact.extend(versions);
+            }
+        }
+    }
+    selected
 }
 
 impl InheritedEraseMarks {
@@ -227,15 +254,21 @@ impl TextEpochs {
     /// Folds the anchor's sample record `sample` (SHARD-v2 R57 §3.1): the place's published history advanced by it, refused
     /// unless the fold reproduces the history the anchor published. A whole set held of the place until now is the owner's
     /// share: it stays its own partial, and only its history is advanced.
-    pub(crate) fn publish_sample(&mut self, sample: &super::TextSamplePublished) -> Result<()> {
+    ///
+    /// A place born split holds neither a set nor a history: its first sample starts from the empty history
+    /// ([`super::TextSamplePublished::born`]), under `visibility`, the table's.
+    pub(crate) fn publish_sample(&mut self, sample: &super::TextSamplePublished, visibility: Option<&str>) -> Result<()> {
         let address = (sample.key.clone(), sample.place.clone());
-        let held = Arc::clone(self.images.get(&address).ok_or_else(invalid)?);
-        let history = if held.is_history() { held.as_ref().clone() } else {
-            let own = (sample.key.clone(), sample.place.clone(), None);
-            if !self.partials.contains_key(&own) {
-                self.partials.insert(own, Arc::new(OwnerPartial::of_whole(&held)?));
+        let history = match self.images.get(&address).map(Arc::clone) {
+            None => sample.born(visibility)?,
+            Some(held) if held.is_history() => held.as_ref().clone(),
+            Some(held) => {
+                let own = (sample.key.clone(), sample.place.clone(), None);
+                if !self.partials.contains_key(&own) {
+                    self.partials.insert(own, Arc::new(OwnerPartial::of_whole(&held)?));
+                }
+                held.history()
             }
-            held.history()
         };
         // The corrections the anchor applies lie above its history floor and at or below the sample's cut, and each is applied once
         // per (decision, owner): a record naming one the ledger holds is refused, as a replay folds each record once.
@@ -346,25 +379,16 @@ impl DbHead {
     /// Resolves the new committed prefix of an ancestor ledger at the reflecting owner's admitted cut.
     /// The caller holds the complete prefix change and binds it to the same entry as this evidence.
     pub fn prepare_inherited_text_erase(&self, cut: TimedCut, suffix: &[ErasedSubjects]) -> Result<InheritedTextErase> {
-        let mut selected = BTreeMap::<_, InheritedEraseMarks>::new();
-        for subjects in suffix {
-            for (table, rows) in &subjects.tables {
-                for (&iid, &ordinal) in rows {
-                    let mark = EraseMark { time: subjects.t_e, ordinal };
-                    let through = &mut selected.entry((table, iid)).or_default().through;
-                    *through = (*through).max(Some(mark));
-                }
-            }
-            for (table, rows) in &subjects.versions {
-                for (&iid, versions) in rows {
-                    selected.entry((table, iid)).or_default().exact.extend(versions);
-                }
-            }
-        }
+        self.prepare_masked_text_erase(cut, &masked_text_subjects(suffix))
+    }
 
+    /// [`Self::prepare_inherited_text_erase`] over the marks of the rows a mask names ([`masked_text_subjects`]): what this owner
+    /// holds of each row, in a set or in its own partial, retired by those marks and nothing of another owner's.
+    pub fn prepare_masked_text_erase(&self, cut: TimedCut, selected: &MaskedTextSubjects) -> Result<InheritedTextErase> {
         let mut sources = TextEraseSources::new();
         let mut affected_tables = BTreeSet::new();
         for ((table, iid), marks) in selected {
+            let iid = *iid;
             affected_tables.insert(table.clone());
             // Where the row's source records are held: a set's, and, at a split place, the owner's own partial, which retires
             // what it holds of the row by the same marks and nothing of another owner's (SHARD-v2 R57 §3.1).
@@ -453,6 +477,29 @@ impl DbHead {
         Ok(next)
     }
 
+    /// Reflects one inherited mask of a placed database at this owner (SHARD-v2 R57 §3.1, R51), from the rows the record names
+    /// ([`LineageMask::subjects`](crate::sections::LineageMask::subjects)): the owner derives its own evidence from what it holds,
+    /// at each place it keeps whole the correction an unsharded mask folds, and at each place it keeps as partials the source
+    /// transition of its own partial alone, owed to the anchor like an erase's, through the same settle-once path as
+    /// [`Self::with_owner_corrected_lineage_mask`]. A repeat of the (decision, owner) folds nothing. A database with no placement,
+    /// one that has not admitted the evidence schema, and a record that names no row keep the earlier reading: the erases are
+    /// recorded and the text statistics are rebuilt.
+    pub fn with_masked_text(
+        &self, owner: u32, decision: Version, erases: &[([u8; 16], u64)], subjects: &MaskedTextSubjects, floor: Timestamp,
+    ) -> Result<Self> {
+        let admitted = self.admitted_schemas().schemas()
+            .any(|(family, id)| family == TextEraseCorrections::NAME && id == TextEraseCorrections::ID);
+        if self.shard_placement().is_absent() || !admitted || subjects.is_empty() {
+            return Ok(self.record_lineage_masks(erases));
+        }
+        if self.owner_corrections_settled(decision.0, owner) { return Ok(self.clone()); }
+        let head = self.head();
+        if decision <= head.basis.version() { return Err(invalid()); }
+        let cut = TimedCut { basis: rtdb_value::coord::Cut::new(head.basis.database_id(), decision.0), system_time: head.system_time };
+        let evidence = self.prepare_masked_text_erase(cut, subjects)?.corrections;
+        self.with_owner_corrected_lineage_mask(owner, decision, erases, evidence, floor)
+    }
+
     fn fold_corrected_lineage_mask(
         &self, decision: Version, erases: &[([u8; 16], u64)], evidence: TextEraseCorrections, owner: Option<u32>,
     ) -> Result<Self> {
@@ -527,17 +574,21 @@ impl DbHead {
         self.index.text_epochs.images.iter().filter(|(_, set)| set.is_history()).map(|(address, _)| address.clone()).collect()
     }
 
+    /// The shared places this owner holds its own partial of, by projection and place (SHARD-v2 R57 §3.1): the places the
+    /// anchors' tick discovers, a place born split holding no history until its anchor's first sample.
+    pub fn text_partial_places(&self) -> BTreeSet<(SectionKey, Vec<u8>)> {
+        self.index.text_epochs.partials.keys().map(|(key, place, _)| (key.clone(), place.clone())).collect()
+    }
+
     /// The anchor's sample record of `place` under `key` (SHARD-v2 R57 §3.1): the place's published history, as this head
     /// holds it, advanced from `sum`, every owner's exact partial summed at the pinned cut `sample`, with this head's history
     /// floor, and the digest of what it publishes. The caller is the owner of the place's anchor cell at `sample`; the record,
-    /// appended to its stream and folded ([`DbHead::fold_control`]), is the publication. Refused where this head holds no
-    /// history of the place.
+    /// appended to its stream and folded ([`DbHead::fold_control`]), is the publication. A place this head holds no
+    /// history of is born split: its first sample starts from the empty history ([`super::TextSamplePublished::born`]).
     pub fn text_sample(
         &self, key: &SectionKey, place: &[u8], sample: TimedCut, sum: BTreeMap<rtdb_index::text::epochs::TextLabel, rtdb_index::text::epochs::PartitionDelta>,
         owed: Vec<HistoryCorrection>,
     ) -> Result<super::TextSamplePublished> {
-        let held = self.text_epochs(key, place).ok_or_else(invalid)?;
-        let history = if held.is_history() { held.clone() } else { held.history() };
         let floor = Version(self.raised_floor().map_or(0, |floor| floor.position));
         // The signed corrections the owners owe the place's samples, each applied once per (decision, owner): those above the
         // history floor, visible at the sample's cut and not yet in this anchor's ledger, ordered, one of each.
@@ -549,6 +600,12 @@ impl DbHead {
         corrections.dedup_by_key(|correction| (correction.decision, correction.owner));
         let mut record = super::TextSamplePublished {
             key: key.clone(), place: place.to_vec(), sample, floor, sum, corrections, published: [0; 32],
+        };
+        // A place born split holds no history yet: its first sample starts from the empty one (SHARD-v2 R57 §3.1).
+        let history = match self.text_epochs(key, place) {
+            Some(held) if held.is_history() => held.clone(),
+            Some(held) => held.history(),
+            None => record.born(self.visibility(&key.table).map(|visibility| visibility.column.as_str()))?,
         };
         record.published = super::published_digest(&record.advance(&history)?)?;
         Ok(record)
@@ -1537,6 +1594,51 @@ mod tests {
         assert_eq!(reflected.text_partials(&key, b"split")?[0].1.label(None).documents, 1, "the erased row left the owner's partial");
         let owed = reflected.owed_text_corrections(&key, b"split");
         assert_eq!(owed.iter().map(|owed| (owed.decision, owed.owner)).collect::<Vec<_>>(), vec![(20, 3)], "owed to the anchor, by owner 3");
+        Ok(())
+    }
+
+    /// SHARD-v2 R57 §3.1: a place born split holds no set and so no history to sample. Its anchor starts the history empty at
+    /// the cut below its first sample and advances it by that sample, as any later one: the record reproduces on a replay, a
+    /// forged digest is refused, and the history is the published one (no source records). GUESSED fixture (unrun): the owner of
+    /// the anchor cell holds the only partial, two one-document rows, and the table has no visibility.
+    #[test]
+    fn a_place_born_split_publishes_on_its_first_sample() -> Result<()> {
+        use rtdb_index::text::epochs::sum_partials;
+        use rtdb_value::schema::Framed;
+
+        let cut = |at, clock| TimedCut { basis: Cut::new([1; 16], at), system_time: Timestamp(clock) };
+        let key = SectionKey { table: TableRef::new("app", "docs"), identity: [3; 32], generation: 2 };
+        let row = |id| VersionId { iid: [id; 16], system_from: 10, ordinal: 1 };
+        let document = (None, PartitionDelta {
+            corpus: CorpusDelta { documents: 1, length: 4, frequencies: BTreeMap::new() }, ..PartitionDelta::default()
+        });
+        let mut anchor = DbHead::genesis([1; 16]).advance(cut(10, 100))?;
+        anchor.fold_text_partial(&key, b"place", Version(10), &BTreeMap::from([(row(1), document.clone()), (row(2), document)]))?;
+        assert!(anchor.text_epochs(&key, b"place").is_none(), "born split: no set and no history yet");
+        assert!(anchor.text_partial_places().contains(&(key.clone(), b"place".to_vec())), "the owners' partials name the place");
+
+        let sum = sum_partials(anchor.text_partials(&key, b"place")?.iter().map(|(_, partial)| partial.as_ref()))?;
+        let record = anchor.text_sample(&key, b"place", cut(12, 120), sum.clone(), Vec::new())?;
+        let section = Framed::encode(&record)?.into_untyped();
+        let before = DbHead::restore(&anchor.snapshots()?, &crate::catalog::roots::host_inventory())?;
+        let published = anchor.fold_control(&section, 13)?;
+        let replayed = before.fold_control(&section, 13)?;
+        let history = published.text_epochs(&key, b"place").expect("the first sample published a history");
+        assert!(history.is_history(), "a history holds no source records");
+        assert_eq!(history.statistics(Version(12), &[]).unwrap().1.documents, 2);
+        assert_eq!(history.statistics(Version(12), &[]).unwrap().1.length, 8);
+        assert_eq!(crate::history::published_digest(history)?, record.published);
+        assert_eq!(crate::history::published_digest(replayed.text_epochs(&key, b"place").unwrap())?, record.published,
+            "a replay folds the record to the same history, from the record alone");
+        assert_eq!(published.text_partials(&key, b"place")?[0].1.label(None).documents, 2, "the owner's share stays its partial");
+
+        let mut forged = record.clone();
+        forged.published[0] ^= 1;
+        assert!(anchor.fold_control(&Framed::encode(&forged)?.into_untyped(), 13).is_err(), "a fold must reproduce the record");
+
+        // The next sample advances the history it started, and starts none again.
+        let later = published.text_sample(&key, b"place", cut(14, 140), sum, Vec::new())?;
+        assert!(published.fold_control(&Framed::encode(&later)?.into_untyped(), 15).is_ok());
         Ok(())
     }
 }

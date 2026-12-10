@@ -656,15 +656,29 @@ impl Sharded {
     /// holds no history and appends nothing: at N = 1 this is inert. Returns the number of samples appended.
     pub async fn sample_text(&mut self) -> Result<usize> {
         self.rest().await?;
-        if self.writers.values().all(|writer| writer.head().meta.text_history_places().is_empty()) {
+        if self.writers.values().all(|writer| {
+            writer.head().meta.text_history_places().is_empty() && writer.head().meta.text_partial_places().is_empty()
+        }) {
             return Ok(0);
+        }
+        // A place born split holds no set and no history until its anchor's first sample, and its anchor may own none of its rows:
+        // the owners' partials name it, and the shard that owns its anchor cell starts its history (SHARD-v2 R57 §3.1).
+        let mut born: BTreeMap<ShardId, BTreeMap<(rtdb_index::section::SectionKey, Vec<u8>), rtdb_value::id::Place>> = BTreeMap::new();
+        for writer in self.writers.values() {
+            for (key, name, place, anchor) in writer.shared_text_places()? {
+                if self.writers.get(&anchor).is_some_and(|anchored| anchored.head().meta.text_epochs(&key, &name).is_none()) {
+                    born.entry(anchor).or_default().insert((key, name), place);
+                }
+            }
         }
         let reads = self.reads();
         let mut sampled = 0;
         for (shard, writer) in self.writers.iter_mut() {
-            for (key, name, place) in writer.anchored_text_places()? {
+            let mut places = writer.anchored_text_places()?;
+            places.extend(born.remove(shard).into_iter().flatten().map(|((key, name), place)| (key, name, place)));
+            for (key, name, place) in places {
                 let at = writer.applied_through();
-                if writer.head().meta.text_epochs(&key, &name).is_none_or(|history| history.through() >= at) {
+                if writer.head().meta.text_epochs(&key, &name).is_some_and(|history| history.through() >= at) {
                     continue;
                 }
                 let cut = match reads.pin_cut_for(&BTreeSet::from([place]), at).await {
@@ -1167,6 +1181,7 @@ pub trait ShardedCore: Send + Sync {
     async fn resolve_sharded_family(&mut self, resolution: &rtdb_tx::request::FamilyResolution) -> Result<Receipt>;
     async fn apply_sharded_lineage_mask(
         &mut self, erases: Vec<([u8; 16], u64)>, masks: &rtdb_fold_core::erasure::LineageErasures,
+        subjects: rtdb_fold_persisted::history::MaskedTextSubjects,
     ) -> Result<()>;
     /// `shard`'s state at the cut `through` of home's log, which ends at `end`, `home` being home's head there
     /// (SHARD-v2 §2): its newest root listed at or below `through`, plus the frames of its own database through `through`,
@@ -1342,6 +1357,7 @@ impl ShardedCore for WriterCore {
 
     async fn apply_sharded_lineage_mask(
         &mut self, erases: Vec<([u8; 16], u64)>, masks: &rtdb_fold_core::erasure::LineageErasures,
+        subjects: rtdb_fold_persisted::history::MaskedTextSubjects,
     ) -> Result<()> {
         let epoch = self.authority()?;
         let publication = self.flush_read().publications_under(epoch).publication();
@@ -1364,7 +1380,7 @@ impl ShardedCore for WriterCore {
         sharded.commit_census_snapshots(folded, &publication, &names, &store, |entries| {
             let mask = Framed::encode(&LineageMask {
                 erases: erases.into_iter().map(|(id, pos)| (DatabaseId(id), Version(pos))).collect(),
-                rows,
+                rows, subjects,
             })?.into_untyped();
             let snapshot = Framed::encode(&CensusSnapshot { entries })?.into_untyped();
             rtdb_history::Entry::new(vec![mask, snapshot])

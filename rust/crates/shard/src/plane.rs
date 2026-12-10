@@ -131,8 +131,11 @@ impl Plane for ShardPlane {
         core.resolve_sharded_family(resolution).await
     }
 
-    async fn lineage_mask(&self, core: &mut WriterCore, erases: Vec<([u8; 16], u64)>, masks: &LineageErasures) -> Result<()> {
-        core.apply_sharded_lineage_mask(erases, masks).await
+    async fn lineage_mask(
+        &self, core: &mut WriterCore, erases: Vec<([u8; 16], u64)>, masks: &LineageErasures,
+        subjects: rtdb_fold_persisted::history::MaskedTextSubjects,
+    ) -> Result<()> {
+        core.apply_sharded_lineage_mask(erases, masks, subjects).await
     }
 
     async fn raise_floor(&self, core: &mut WriterCore, requested: u64) -> Result<FloorRaise> { raise_floor_sharded(core, requested).await }

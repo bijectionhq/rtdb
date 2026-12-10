@@ -663,6 +663,24 @@ impl ShardWriter {
         Ok(anchored)
     }
 
+    /// The shared places this shard holds its own partial of, each with the [`Place`](rtdb_value::id::Place) it lies at and the shard
+    /// that owns its anchor cell (SHARD-v2 R57 §3.1): what the anchors' tick discovers a place born split by, since that place
+    /// holds no set and no history until its anchor's first sample, and the anchor itself may own none of its rows.
+    pub fn shared_text_places(
+        &self,
+    ) -> Result<Vec<(rtdb_index::section::SectionKey, Vec<u8>, rtdb_value::id::Place, ShardId)>> {
+        let head = self.head();
+        let placement = head.meta.shard_placement();
+        let locator = rtdb_tx::typed::placer::Locator::new(head, self.typed_places);
+        let mut shared = Vec::new();
+        for (key, name) in head.meta.text_partial_places() {
+            let place = locator.place(&key.table, &name);
+            let anchor = placement.owner_at(place.anchor_cell(), placement.version())?.shard;
+            shared.push((key, name, place, anchor));
+        }
+        Ok(shared)
+    }
+
     /// Appends the anchor's sample `record`, already built over a pinned complete cut ([`crate::anchor_sample`]), to this
     /// shard's stream as a control entry and folds it into the head at the version it landed at. Returns that version.
     pub async fn publish_text_record(&mut self, record: &rtdb_fold_persisted::history::TextSamplePublished) -> Result<Version> {
@@ -1107,10 +1125,11 @@ impl ShardWriter {
                         .section(<rtdb_fold_persisted::sections::CensusSnapshot as Schema>::NAME)
                         .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::MISSING_SNAPSHOT, "The lineage mask carries no persisted census snapshot"))?
                         .decode()?;
-                    let erases: Vec<([u8; 16], u64)> = mask.erases.iter().map(|(id, pos)| (id.0, pos.0)).collect();
                     let head = self.pipeline.durable().head();
                     let census = head.load_lineage_mask_census(&snapshot.entries, self.shard).await?;
-                    let folded = head.clone().with_folded_lineage_mask(&erases, census);
+                    // The mask's erases, then this owner's text sources the record's rows name retired from what it holds, once
+                    // (SHARD-v2 R57 §3.1, R51), then the kept counts of its counted rows (R44).
+                    let folded = crate::text_sum::fold_lineage_mask(head, self.shard, global.version.0, &mask, census)?;
                     self.rebase(crate::kept_owner::settle_masked_rows(folded, self.shard, global.version.0, &mask.rows)?)?;
                 }
                 // SHARD-v2 A13, A21: a history floor raise folds at home's version `vg`, raising this shard's read floor

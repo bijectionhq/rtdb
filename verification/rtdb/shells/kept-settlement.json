@@ -110,7 +110,7 @@
       ],
       "require": {
         "the evidence of the rows a mask ends is captured BEFORE the mask applies to a shard's census (SHARD-v2 R44)": "captured\\.extend\\(writer\\.head\\(\\)\\.capture_masked_rows\\(\\&buffers,\\s*masks\\)\\.await\\?\\);\\s*folded\\.push\\(\\(shard,\\s*writer\\.head\\(\\)\\.census_for_lineage_masks\\(time,\\s*masks\\)\\?\\)\\);",
-        "the captured evidence rides in the lineage mask record (SHARD-v2 R44)": "rows,\\s*\\}\\)\\?\\.into_untyped\\(\\);"
+        "the captured evidence rides in the lineage mask record (SHARD-v2 R44)": "rows, subjects,\\s*\\}\\)\\?\\.into_untyped\\(\\);"
       }
     },
     {

@@ -189,6 +189,13 @@ impl PlaceEpochs {
     /// in the owner's partial ([`OwnerPartial::of_whole`]). Its live counts are the band reference of the next publication.
     pub fn history(&self) -> Self { Self { sources: None, ..self.clone() } }
 
+    /// The published history of a place that is born split, with no set to start from (SHARD-v2 R57 §3.1): every axis starts
+    /// empty at `cut`, the cut before the anchor's first sample, and advances on that sample through [`Self::publish_sum`] as any
+    /// later one does. It holds no source records: the owners' partials are the rows' records.
+    pub fn born_history(cut: TimedCut, visibility: Option<&str>) -> Result<Self> {
+        Self::from_partitions(cut, visibility, BTreeMap::new()).map(|empty| empty.history())
+    }
+
     /// Whether this set is a shared place's published history, held by its anchor, rather than one owner's whole set.
     pub fn is_history(&self) -> bool { self.sources.is_none() }
 

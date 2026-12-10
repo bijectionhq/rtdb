@@ -88,7 +88,7 @@
         "rust/crates/fold-persisted/src/history.rs"
       ],
       "require": {
-        "the anchor's sample is a control entry every replay folds into the place's history (SHARD-v2 R57 §3.1)": "IndexFamily::TextSamplePublished\\(sample\\) => self\\.text_epochs\\.publish_sample\\(&sample\\)\\?,"
+        "the anchor's sample is a control entry every replay folds into the place's history (SHARD-v2 R57 §3.1)": "IndexFamily::TextSamplePublished\\(sample\\) => \\{[\\s\\S]*?self\\.text_epochs\\.publish_sample\\(&sample, visibility\\.as_deref\\(\\)\\)\\?"
       }
     },
     {
@@ -132,7 +132,7 @@
       "require": {
         "the owners' signed corrections reach the anchor with the sum, read from every owner's pinned head (SHARD-v2 R57 §3.1, R51)": "let owed = owner_text_corrections\\(reader, cut, key, name, place\\)\\?;\\s*meta\\.text_sample\\(key, name, sample, sum, owed\\)",
         "an owner's owed corrections are read from its pinned head, one per (decision, owner) (SHARD-v2 R57 §3.1, R51)": "for correction in part\\.head\\(\\)\\.meta\\.owed_text_corrections\\(key, name\\) \\{\\s*owed\\.insert\\(\\(correction\\.decision, correction\\.owner\\), correction\\);",
-        "a sample is due only where it applies an owed correction or its sum drifted from the history's live counts (SHARD-v2 R57 §3.1)": "!record\\.corrections\\.is_empty\\(\\)\\s*\\|\\|\\s*meta\\.text_epochs\\(&record\\.key, &record\\.place\\)\\.is_some_and\\(\\|history\\| history\\.drifts_from\\(&record\\.sum\\)\\)"
+        "a sample is due only where it applies an owed correction or its sum drifted from the history's live counts (SHARD-v2 R57 §3.1)": "!record\\.corrections\\.is_empty\\(\\)\\s*\\|\\|\\s*match meta\\.text_epochs\\(&record\\.key, &record\\.place\\) \\{\\s*Some\\(history\\) => history\\.drifts_from\\(&record\\.sum\\),"
       },
       "forbid": {
         "no per-owner recount of owed corrections at the sample: they are the owners' own records (SHARD-v2 R57 §3.1, R51)": "\\b(?:RowHistories|catalog_rows|rebuild_partitions|rows_after_write|erase_signed)\\b"
@@ -191,7 +191,143 @@
         "the anchors sample on the tick after every serial commit, over writers at rest, as an unsplit place advances at its own commit (SHARD-v2 R57 §3.1)": "self\\.rest\\(\\)\\.await\\?;\\s*//[^\\n]*\\n\\s*//[^\\n]*\\n\\s*self\\.sample_text\\(\\)\\.await\\?;\\s*self\\.enforce_flush\\(\\)\\.await\\?;",
         "a tick samples a place only over the pinned complete cut of its owners, and leaves it to the next tick where they are not complete (SHARD-v2 R57 §3.1, V5')": "reads\\.pin_cut_for\\(&BTreeSet::from\\(\\[place\\]\\), at\\)\\.await \\{\\s*Ok\\(cut\\) => cut,\\s*Err\\(error\\) if error\\.code\\.name == rtdb_writer::errors::INCOMPLETE\\.name => continue,",
         "a tick appends a sample only where it is due, so an idle place appends nothing (SHARD-v2 R57 §3.1)": "if super::sample_due\\(&writer\\.head\\(\\)\\.meta, &record\\) \\{\\s*writer\\.publish_text_record\\(&record\\)\\.await\\?;",
-        "a tick never samples at or below the version the history stands at (SHARD-v2 R57 §3.1)": "is_none_or\\(\\|history\\| history\\.through\\(\\) >= at\\)"
+        "a tick never samples at or below the version the history stands at (SHARD-v2 R57 §3.1)": "is_some_and\\(\\|history\\| history\\.through\\(\\) >= at\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/text_sum.rs"
+      ],
+      "require": {
+        "a place born split has no history: its first sample is due once the owners' partials sum to anything (SHARD-v2 R57 \u00a73.1)": "None => !record\\.sum\\.is_empty\\(\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/text_sum.rs"
+      ],
+      "require": {
+        "an owner folds an inherited mask through the text sources it holds, then its census, once (SHARD-v2 R57 \u00a73.1, R51)": "head\\.meta\\.with_masked_text\\(shard\\.0, rtdb_value::coord::Version\\(at\\), &erases, &mask\\.subjects, floor\\)\\?;\\s*Ok\\(head\\.clone\\(\\)\\.with_meta\\(std::sync::Arc::new\\(meta\\.with_census_fold\\(census\\)\\)\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/lineage_masks.rs"
+      ],
+      "require": {
+        "a sharded mask record carries the rows its erases name, which every owner retires from its text sources (SHARD-v2 R57 \u00a73.1, R51)": "let subjects = rtdb_fold_persisted::history::masked_text_subjects\\(&suffix\\);\\s*self\\.plane\\(\\)\\.lineage_mask\\(self, erases, &masks, subjects\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/sharded.rs"
+      ],
+      "require": {
+        "the sharded mask's record holds the subjects the owners retire (SHARD-v2 R57 \u00a73.1, R51)": "rows, subjects,\\s*\\}\\)\\?\\.into_untyped\\(\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/sharded.rs"
+      ],
+      "require": {
+        "a place born split is found by its owners' partials and started by the shard that owns its anchor cell (SHARD-v2 R57 \u00a73.1)": "for \\(key, name, place, anchor\\) in writer\\.shared_text_places\\(\\)\\?[\\s\\S]*?places\\.extend\\(born\\.remove\\(shard\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/sharded.rs"
+      ],
+      "require": {
+        "a database none of whose places is shared holds no partial and no history, and its tick appends nothing (SHARD-v2 R57 \u00a73.1)": "text_history_places\\(\\)\\.is_empty\\(\\) && writer\\.head\\(\\)\\.meta\\.text_partial_places\\(\\)\\.is_empty\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/writer.rs"
+      ],
+      "require": {
+        "a shared place's anchor is the owner of its anchor cell at the placement (SHARD-v2 R57 \u00a73.1)": "for \\(key, name\\) in head\\.meta\\.text_partial_places\\(\\) \\{\\s*let place = locator\\.place\\(&key\\.table, &name\\);\\s*let anchor = placement\\.owner_at\\(place\\.anchor_cell\\(\\), placement\\.version\\(\\)\\)\\?\\.shard;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/writer.rs"
+      ],
+      "require": {
+        "a shard folds an inherited mask's text subjects live through the one owner path (SHARD-v2 R57 \u00a73.1, R51)": "crate::text_sum::fold_lineage_mask\\(head, self\\.shard, global\\.version\\.0, &mask, census\\)\\?"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/exact.rs"
+      ],
+      "require": {
+        "an exact replay folds an inherited mask's text subjects as the live fold does (SHARD-v2 R57 \u00a73.1, R51)": "crate::text_sum::fold_lineage_mask\\(head, own, global\\.version\\.0, &mask, census\\)\\?"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/text_epochs.rs"
+      ],
+      "require": {
+        "an inherited mask of a placed database retires the rows it names from the text sources this owner holds, and keeps the other places' statistics (SHARD-v2 R57 \u00a73.1, R51)": "if self\\.shard_placement\\(\\)\\.is_absent\\(\\) \\|\\| !admitted \\|\\| subjects\\.is_empty\\(\\) \\{\\s*return Ok\\(self\\.record_lineage_masks\\(erases\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/text_epochs.rs"
+      ],
+      "require": {
+        "an owner's mask evidence is derived from what it holds and settles once per (decision, owner) (SHARD-v2 R57 \u00a73.1, R51)": "if self\\.owner_corrections_settled\\(decision\\.0, owner\\) \\{ return Ok\\(self\\.clone\\(\\)\\); \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/text_epochs.rs"
+      ],
+      "require": {
+        "an owner's mask evidence is derived from what it holds and folds through the owner's corrected path (SHARD-v2 R57 \u00a73.1, R51)": "let evidence = self\\.prepare_masked_text_erase\\(cut, subjects\\)\\?\\.corrections;\\s*self\\.with_owner_corrected_lineage_mask\\(owner, decision, erases, evidence, floor\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/text_epochs.rs"
+      ],
+      "require": {
+        "the first sample of a place born split starts from the empty history, in the fold and at the anchor (SHARD-v2 R57 \u00a73.1)": "None => sample\\.born\\(visibility\\)\\?,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/text_epochs.rs"
+      ],
+      "require": {
+        "the anchor builds the first sample of a place born split from the empty history (SHARD-v2 R57 \u00a73.1)": "None => record\\.born\\(self\\.visibility\\(&key\\.table\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/text_sample.rs"
+      ],
+      "require": {
+        "a born history starts empty at the cut below the first sample, which advances it as any later one (SHARD-v2 R57 \u00a73.1)": "checked_sub\\(1\\)\\.filter\\(\\|before\\| \\*before > 0\\)[\\s\\S]*?PlaceEpochs::born_history\\(base, visibility\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/index/src/text/epochs/partials.rs"
+      ],
+      "require": {
+        "a born history holds no source records: the owners' partials are the rows' records (SHARD-v2 R57 \u00a73.1)": "Self::from_partitions\\(cut, visibility, BTreeMap::new\\(\\)\\)\\.map\\(\\|empty\\| empty\\.history\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/sections.rs"
+      ],
+      "require": {
+        "the mask record encodes and decodes the subjects the owners retire, each row once (SHARD-v2 R57 \u00a73.1, R51)": "subjects: self\\.subjects\\.iter\\(\\)\\.map\\(masked_subject_to_proto\\)\\.collect\\(\\)[\\s\\S]*?if subjects\\.insert\\(address, marks\\)\\.is_some\\(\\)"
       }
     }
   ]

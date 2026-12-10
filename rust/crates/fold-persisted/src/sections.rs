@@ -231,6 +231,10 @@ pub struct LineageMask {
     /// The counted rows the erases end, captured payload-free at their owners before the mask applied (SHARD-v2 R44). Additive:
     /// empty at one shard and in a record written before it.
     pub rows: Vec<crate::history::MaskedRow>,
+    /// The erase marks of the rows the erases name, which every owner retires from the text sources it holds when the record
+    /// folds (SHARD-v2 R57 §3.1, R51): no owner can read the ancestor's ledger at a replay. Additive: empty at one shard, where
+    /// the record's `TextEraseCorrections` section carries the evidence, and in a record written before it.
+    pub subjects: crate::history::MaskedTextSubjects,
 }
 
 impl Schema for LineageMask {
@@ -247,6 +251,7 @@ impl Schema for LineageMask {
                 position: Some(position.0),
             }).collect(),
             rows: self.rows.iter().map(masked_row_to_proto).collect(),
+            subjects: self.subjects.iter().map(masked_subject_to_proto).collect(),
         }.encode_to_vec())
     }
 
@@ -270,7 +275,15 @@ impl TryFrom<proto::LineageMask> for LineageMask {
             Ok((database_id, Version(position)))
         }).collect::<Result<Vec<_>>>()?;
         let rows = mask.rows.into_iter().map(masked_row_of_proto).collect::<Result<Vec<_>>>()?;
-        Ok(Self { erases, rows })
+        let mut subjects = crate::history::MaskedTextSubjects::new();
+        for subject in mask.subjects {
+            let (address, marks) = masked_subject_of_proto(subject)?;
+            // Distinct rows only, so a record has one encoding and a replay retires each row once.
+            if subjects.insert(address, marks).is_some() {
+                return Err(invalid("A lineage mask names a row's erase marks twice"));
+            }
+        }
+        Ok(Self { erases, rows, subjects })
     }
 }
 
@@ -282,6 +295,36 @@ fn masked_row_to_proto(row: &crate::history::MaskedRow) -> proto::MaskedRowEntry
         row: Some(row.row.to_vec()), version_time: Some(row.version.0), version_ordinal: Some(row.version.1), deadline: row.deadline,
         projections: row.projections.iter().map(|projection| projection.to_vec()).collect(),
     }
+}
+
+fn masked_subject_to_proto(
+    ((table, iid), marks): (&(rtdb_value::id::TableRef, rtdb_value::id::Iid), &crate::history::InheritedEraseMarks),
+) -> proto::MaskedSubjectEntry {
+    proto::MaskedSubjectEntry {
+        schema: Some(table.schema.clone()), table: Some(table.table.clone()), row: Some(iid.0.to_vec()),
+        through_time: marks.through.map(|mark| mark.time.0), through_ordinal: marks.through.map(|mark| mark.ordinal),
+        exact: marks.exact.iter().map(|mark| proto::MaskedVersionMark { time: Some(mark.time.0), ordinal: Some(mark.ordinal) }).collect(),
+    }
+}
+
+fn masked_subject_of_proto(
+    subject: proto::MaskedSubjectEntry,
+) -> Result<((rtdb_value::id::TableRef, rtdb_value::id::Iid), crate::history::InheritedEraseMarks)> {
+    use rtdb_fold_core::erasure::EraseMark;
+    let missing = || invalid("A lineage mask subject requires its table, its row and whole marks");
+    let through = match (subject.through_time, subject.through_ordinal) {
+        (Some(time), Some(ordinal)) => Some(EraseMark { time: rtdb_value::timestamp::Timestamp(time), ordinal }),
+        (None, None) => None,
+        _ => return Err(missing()),
+    };
+    let exact = subject.exact.into_iter().map(|mark| match (mark.time, mark.ordinal) {
+        (Some(time), Some(ordinal)) => Ok(EraseMark { time: rtdb_value::timestamp::Timestamp(time), ordinal }),
+        _ => Err(missing()),
+    }).collect::<Result<std::collections::BTreeSet<_>>>()?;
+    if through.is_none() && exact.is_empty() { return Err(missing()); }
+    let table = rtdb_value::id::TableRef::new(subject.schema.ok_or_else(missing)?, subject.table.ok_or_else(missing)?);
+    let row: [u8; 16] = subject.row.and_then(|bytes| bytes.try_into().ok()).ok_or_else(missing)?;
+    Ok(((table, rtdb_value::id::Iid(row)), crate::history::InheritedEraseMarks { through, exact }))
 }
 
 fn masked_row_of_proto(row: proto::MaskedRowEntry) -> Result<crate::history::MaskedRow> {
@@ -529,10 +572,29 @@ mod tests {
                 table: rtdb_value::id::TableRef::new("app", "rows"), generation: 2, place: b"eu".to_vec(), cell: rtdb_value::cell::Cell::At(7),
                 row: [3; 16], version: (90, 1), deadline: Some(500), projections: vec![[7; 32]],
             }],
+            subjects: crate::history::MaskedTextSubjects::from([
+                ((rtdb_value::id::TableRef::new("app", "rows"), rtdb_value::id::Iid([3; 16])), crate::history::InheritedEraseMarks {
+                    through: Some(rtdb_fold_core::erasure::EraseMark { time: rtdb_value::timestamp::Timestamp(80), ordinal: 2 }),
+                    exact: std::collections::BTreeSet::from([rtdb_fold_core::erasure::EraseMark { time: rtdb_value::timestamp::Timestamp(95), ordinal: 4 }]),
+                }),
+                ((rtdb_value::id::TableRef::new("app", "rows"), rtdb_value::id::Iid([4; 16])), crate::history::InheritedEraseMarks {
+                    through: None,
+                    exact: std::collections::BTreeSet::from([rtdb_fold_core::erasure::EraseMark { time: rtdb_value::timestamp::Timestamp(96), ordinal: 1 }]),
+                }),
+            ]),
         };
         assert_eq!(LineageMask::try_decode(&mask.encode().unwrap()).unwrap(), mask);
-        assert!(LineageMask { erases: Vec::new(), rows: Vec::new() }.encode().is_err());
-        assert!(LineageMask::try_decode(&proto::LineageMask { erases: Vec::new(), rows: Vec::new() }.encode_to_vec()).is_err());
+        assert!(LineageMask { erases: Vec::new(), rows: Vec::new(), subjects: Default::default() }.encode().is_err());
+        assert!(LineageMask::try_decode(&proto::LineageMask { erases: Vec::new(), rows: Vec::new(), subjects: Vec::new() }.encode_to_vec()).is_err());
+        // A subject that marks nothing, or names one row twice, is no record.
+        let mut empty = proto::LineageMask::decode(mask.encode().unwrap().as_slice()).unwrap();
+        empty.subjects[0].through_time = None;
+        empty.subjects[0].through_ordinal = None;
+        empty.subjects[0].exact.clear();
+        assert!(LineageMask::try_decode(&empty.encode_to_vec()).is_err());
+        let mut twice = proto::LineageMask::decode(mask.encode().unwrap().as_slice()).unwrap();
+        twice.subjects.push(twice.subjects[0].clone());
+        assert!(LineageMask::try_decode(&twice.encode_to_vec()).is_err());
 
         let register = rtdb_format::census::CensusRegister::with_counters(
             2,

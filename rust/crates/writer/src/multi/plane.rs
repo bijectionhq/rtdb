@@ -113,7 +113,10 @@ pub trait Plane: Send + Sync + 'static {
 
     async fn resolve_family(&self, core: &mut WriterCore, resolution: &FamilyResolution) -> Result<Receipt>;
 
-    async fn lineage_mask(&self, core: &mut WriterCore, erases: Vec<([u8; 16], u64)>, masks: &LineageErasures) -> Result<()>;
+    async fn lineage_mask(
+        &self, core: &mut WriterCore, erases: Vec<([u8; 16], u64)>, masks: &LineageErasures,
+        subjects: rtdb_fold_persisted::history::MaskedTextSubjects,
+    ) -> Result<()>;
 
     async fn raise_floor(&self, core: &mut WriterCore, requested: u64) -> Result<FloorRaise>;
 
@@ -210,7 +213,9 @@ impl Plane for NoPlane {
     async fn park(&self, _: &mut WriterCore) -> Result<Parked> { Err(unsupported()) }
     async fn edit_census(&self, _: &mut WriterCore, _: rtdb_format::census::CensusRegister) -> Result<()> { Err(unsupported()) }
     async fn resolve_family(&self, _: &mut WriterCore, _: &FamilyResolution) -> Result<Receipt> { Err(unsupported()) }
-    async fn lineage_mask(&self, _: &mut WriterCore, _: Vec<([u8; 16], u64)>, _: &LineageErasures) -> Result<()> { Err(unsupported()) }
+    async fn lineage_mask(
+        &self, _: &mut WriterCore, _: Vec<([u8; 16], u64)>, _: &LineageErasures, _: rtdb_fold_persisted::history::MaskedTextSubjects,
+    ) -> Result<()> { Err(unsupported()) }
     async fn raise_floor(&self, _: &mut WriterCore, _: u64) -> Result<FloorRaise> { Err(unsupported()) }
     async fn collection_evidence(&self, _: &WriterCore, _: &dyn WriterReclaim) -> Vec<ShardEvidence> { Vec::new() }
     async fn ledger_erase(&self, _: &mut WriterCore, _: Receipt) -> Result<Receipt> { Err(unsupported()) }

@@ -1019,4 +1019,101 @@ async fn an_indexed_selector_without_places_opens_only_the_owners_its_membership
 
     let whole = reads.pin_cut_for_membership(&source, &data, &no_places, None, &member_places, at.0, at).await.unwrap();
     assert_eq!(whole.shards().collect::<Vec<_>>(), [ShardId::HOME, ShardId(1), ShardId(2)], "no places and no group reads the whole table");
+
+/// SHARD-v2 R57 §3.1: a place born split, whose anchor holds no set, is found by its owners' partials and its anchor's first
+/// sample is due and publishes the history. GUESSED fixtures (unrun): `Owners` places `alpha` at shard 1, whose set is dropped
+/// and replaced by one one-document partial, the state of a place born split at the owner of its anchor cell.
+#[tokio::test]
+async fn a_place_born_split_with_no_set_is_found_by_its_partials_and_publishes_on_its_first_sample() {
+    use rtdb_index::{projection::VersionId, text::epochs::{CorpusDelta, PartitionDelta}};
+    let mut owners = Owners::open().await;
+    let key = owners.key.clone();
+    let place = ranked_places(&key.table, b"alpha");
+    let head = owners.one.head().clone();
+    let mut meta = head.meta.with_handed_text_epochs(
+        |table, name| *table == key.table && name == b"alpha", &Vec::new(), &Vec::new(),
+    );
+    let row = VersionId { iid: [7; 16], system_from: 1, ordinal: 1 };
+    let document = (None, PartitionDelta { corpus: CorpusDelta { documents: 1, length: 10, frequencies: Default::default() }, expiries: Default::default() });
+    meta.fold_text_partial(&key, b"alpha", owners.at, &std::collections::BTreeMap::from([(row, document)])).unwrap();
+    owners.one.rebase(head.with_meta(Arc::new(meta))).unwrap();
+    assert!(owners.one.head().meta.text_epochs(&key, b"alpha").is_none(), "no set and no history");
+    assert!(owners.one.head().meta.text_history_places().iter().all(|(_, name)| name != b"alpha"), "the history walk finds nothing");
+    let shared = owners.one.shared_text_places().unwrap();
+    assert!(shared.iter().any(|(held, name, _, anchor)| *held == key && name == b"alpha" && *anchor == ShardId(1)),
+        "the partials name the place and the shard that owns its anchor cell");
+
+    let sample = rtdb_value::coord::TimedCut {
+        basis: rtdb_value::coord::Cut::new(owners.one.head().cut().database_id(), owners.at.0),
+        system_time: owners.database.home.cut_time(owners.at).unwrap(),
+    };
+    let reads = reads_of(&owners.database, [owners.home.reader(), owners.one.reader()]);
+    let pinned = reads.pin_cut(&BTreeSet::from([ShardId(1)]), owners.at).await.unwrap();
+    let record = crate::anchor_sample(&reads.placement, ShardId(1), &pinned, sample, &owners.one.head().meta, &key, b"alpha", place).unwrap();
+    assert!(crate::sample_due(&owners.one.head().meta, &record), "a born place's first sample is due once the partials sum to anything");
+    owners.one.publish_text_record(&record).await.unwrap();
+    let history = owners.one.head().meta.text_epochs(&key, b"alpha").expect("the first sample published the history");
+    assert!(history.is_history());
+    assert_eq!(history.statistics(owners.at, &[]).unwrap().1.documents, 1);
+    let due_again = crate::anchor_sample(&reads.placement, ShardId(1), &pinned, sample, &owners.one.head().meta, &key, b"alpha", place);
+    assert!(due_again.map_or(true, |record| !crate::sample_due(&owners.one.head().meta, &record)), "the next tick finds the place idle");
+}
+
+/// SHARD-v2 R57 §3.1, R51: an inherited mask of a sharded database corrects the text statistics at the owner, at a place it keeps
+/// whole (its set: df and length) and at a place it shares (its own partial), by the rows the record names, **exactly once**: the
+/// record folded again changes nothing, and an owner that holds none of the rows keeps every statistic it holds. GUESSED
+/// fixtures (unrun): `Owners` shard 1 holds the rows (`whole` a set of rows 1 and 2, `shared` a partial of rows 3 and 4), the
+/// mask names rows 1 and 3 through a mark above them, and both owners have admitted the evidence schema.
+#[tokio::test]
+async fn a_sharded_inherited_mask_corrects_df_and_length_at_whole_and_split_places_exactly_once() {
+    use rtdb_fold_core::erasure::ErasedSubjects;
+    use rtdb_fold_persisted::{history::masked_text_subjects, sections::{LineageMask, TextEraseCorrections}};
+    use rtdb_index::{projection::VersionId, text::epochs::{CorpusDelta, PartitionDelta, PlaceEpochs}};
+    use rtdb_value::{coord::{Cut, DatabaseId, TimedCut}, id::Iid, schema::Schema, timestamp::Timestamp};
+    use std::collections::BTreeMap;
+
+    let owners = Owners::open().await;
+    let key = owners.key.clone();
+    let term = [7u8; 32];
+    let row = |id: u8| VersionId { iid: [id; 16], system_from: 50, ordinal: 1 };
+    let document = |length: i128| (None, PartitionDelta {
+        corpus: CorpusDelta { documents: 1, length, frequencies: BTreeMap::from([(term.to_vec(), 1)]) }, expiries: Default::default(),
+    });
+    let admit = |meta: &rtdb_fold_persisted::history::DbHead| meta.admit_schemas(
+        rtdb_history::admission::SchemaAdmitted::from_single(TextEraseCorrections::NAME, TextEraseCorrections::ID),
+        &rtdb_fold_persisted::catalog::roots::host_inventory(),
+    ).unwrap();
+    let one = owners.one.head().clone();
+    let at_set = TimedCut { basis: Cut::new(one.cut().database_id(), 1), system_time: Timestamp(1) };
+    let mut meta = admit(one.meta.as_ref());
+    meta.install_text_epochs(key.clone(), b"whole".to_vec(),
+        PlaceEpochs::from_sources(at_set, None, BTreeMap::from([(row(1), document(3)), (row(2), document(4))])).unwrap());
+    meta.fold_text_partial(&key, b"shared", Version(2), &BTreeMap::from([(row(3), document(5)), (row(4), document(6))])).unwrap();
+    let one = one.with_meta(Arc::new(meta));
+    let home = owners.home.head().clone().with_meta(Arc::new(admit(owners.home.head().meta.as_ref())));
+    let at = one.cut().basis.position().max(home.cut().basis.position()) + 1;
+
+    let subjects = masked_text_subjects(&[ErasedSubjects {
+        t_e: Timestamp(110),
+        tables: BTreeMap::from([(key.table.clone(), BTreeMap::from([(Iid(row(1).iid), 2), (Iid(row(3).iid), 2)]))]),
+        versions: BTreeMap::new(),
+    }]);
+    let mask = LineageMask { erases: vec![(DatabaseId([9; 16]), Version(7))], rows: Vec::new(), subjects };
+    let fold = |head: &rtdb_fold_persisted::head::HeadState, shard| {
+        crate::text_sum::fold_lineage_mask(head, shard, at, &mask, head.meta.census_fold().clone()).unwrap()
+    };
+
+    let folded = fold(&one, ShardId(1));
+    let whole = folded.meta.text_epochs(&key, b"whole").expect("the whole place keeps its set").statistics(Version(at), &[term]).unwrap().1;
+    assert_eq!((whole.documents, whole.length), (1, 4), "row 1 left the set: df and length corrected");
+    let shared = folded.meta.text_partials(&key, b"shared").unwrap()[0].1.label(None);
+    assert_eq!((shared.documents, shared.length, shared.terms[&term.to_vec()]), (1, 6, 1), "row 3 left the owner's own partial");
+
+    let again = fold(&folded, ShardId(1));
+    let whole_again = again.meta.text_epochs(&key, b"whole").unwrap().statistics(Version(at), &[term]).unwrap().1;
+    assert_eq!(whole_again, whole, "the same record applies once per (decision, owner)");
+    assert_eq!(again.meta.text_partials(&key, b"shared").unwrap()[0].1.label(None), shared);
+
+    let bystander = fold(&home, ShardId::HOME);
+    assert!(bystander.meta.text_epochs(&key, b"home").is_some(), "an owner of none of the rows keeps what it holds");
 }

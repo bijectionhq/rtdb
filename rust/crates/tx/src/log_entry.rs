@@ -758,6 +758,7 @@ mod tests {
                 rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::LineageMask {
                     erases: vec![(rtdb_value::coord::DatabaseId([1; 16]), Version(4))],
                     rows: Vec::new(),
+                    subjects: Default::default(),
                 }).unwrap().into_untyped(),
                 rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::CensusSnapshot {
                     entries: vec![rtdb_fold_persisted::sections::PersistedCensus {

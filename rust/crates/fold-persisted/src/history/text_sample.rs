@@ -61,6 +61,15 @@ impl TextSamplePublished {
         corrected.publish_sum(self.sample, self.floor, self.sum.clone())
     }
 
+    /// The history of a place born split, which no head holds until its first sample (SHARD-v2 R57 §3.1): empty, at the cut just
+    /// below this sample, under the table's visibility. The sample advances it as it does every later one, and a fold of the record
+    /// derives the same empty history from the record alone.
+    pub(super) fn born(&self, visibility: Option<&str>) -> Result<PlaceEpochs> {
+        let before = self.sample.basis.position().checked_sub(1).filter(|before| *before > 0).ok_or_else(invalid)?;
+        let base = TimedCut { basis: Cut::new(self.sample.basis.database_id(), before), system_time: self.sample.system_time };
+        PlaceEpochs::born_history(base, visibility)
+    }
+
     /// `history` advanced by this sample, refused unless it is the history the record published.
     pub fn publish(&self, history: &PlaceEpochs) -> Result<PlaceEpochs> {
         let next = self.advance(history)?;
