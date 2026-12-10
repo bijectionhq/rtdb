@@ -200,6 +200,10 @@ impl Admission {
     pub fn release(&mut self, bytes: u64) { self.charged = self.charged.saturating_sub(bytes); }
 }
 
+impl rtdb_typed::read::Admission for Admission {
+    fn charge(&mut self, bytes: u64) -> Result<()> { Admission::charge(self, bytes) }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

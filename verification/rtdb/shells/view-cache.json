@@ -107,7 +107,7 @@
         "rust/crates/query/src/context.rs"
       ],
       "require": {
-        "the statement gives its typed read to Query": "async fn opened\\(&self, tables: &\\[TableRef\\]\\) -> Result<Option<Self>> \\{\\s*let Some\\(admitted\\) = &self\\.admitted else \\{ return Ok\\(None\\) \\};\\s*let capture = admitted\\.open\\(tables, Arc::clone\\(&self\\.storage\\)\\)\\.await\\?;\\s*Ok\\(Some\\(Self::from_capture\\(capture, self\\.scan_factory\\)\\)\\)",
+        "the statement gives its typed read to Query": "async fn opened\\(&self, tables: &\\[TableRef\\]\\) -> Result<Option<Self>> \\{\\s*let Some\\(admitted\\) = &self\\.admitted else \\{ return Ok\\(None\\) \\};\\s*let capture = admitted\\.open\\(tables, Arc::clone\\(&self\\.storage\\)\\)\\.await\\?;\\s*let mut opened = Self::from_capture\\(capture, self\\.scan_factory\\);\\s*opened\\.cap_partitions\\(self\\.system_time_cap\\)\\?;\\s*Ok\\(Some\\(opened\\)\\)",
         "the held query opens each admitted database over the stored tables its statement scans": "(?s)pub\\(crate\\) async fn open_statement\\(mut self: Arc<Self>, scans: &\\[&TableBinding\\]\\) -> Result<Arc<Self>> \\{(?:(?!\\n    \\}).)*?if !scan\\.source\\(\\)\\.is_stored\\(\\)(?:(?!\\n    \\}).)*?let Some\\(snapshot\\) = self\\.catalog\\.databases\\[database\\]\\.opened\\(&tables\\)\\.await\\? else \\{ continue \\};(?:(?!\\n    \\}).)*?catalog\\.read_view = Arc::default\\(\\);\\s*Ok\\(self\\)"
       }
     },

@@ -9,7 +9,7 @@
       },
       "require": {
         "an owner's sections are kept to the places it owned at the cut before any merge (SHARD-v2 typed reads, R30)": "parts\\.push\\(kept\\);",
-        "an owner's section entry names its place and is kept only where that owner owned it at the cut (SHARD-v2 typed reads, R30)": "Ok\\(shard\\)\\s+=>\\s+\\{\\s+owned\\.insert\\(place,\\s+shard\\s+==\\s+\\*owner\\);\\s+shard\\s+==\\s+\\*owner\\s+\\}",
+        "an owner's section entry names its place and is kept only where that owner owned it at the cut (SHARD-v2 typed reads, R30)": "let kept = sections\\.retaining_places\\(\\|place\\| Ok\\(self\\.owner_of\\(&key\\.table, place\\)\\? == \\*owner\\)\\)\\?;",
         "a placed read judges expiry and visibility at the pinned cut's own time, the same for every owner (SHARD-v2 typed reads, R36)": "self\\.cut\\.system_time\\s+=\\s+cut\\.time\\(\\&source\\)\\.await\\?;",
         "a placed read's cursor binds the state of every owner it read (SHARD-v2 typed reads)": "erasures\\s+=\\s+source\\.bound_erasures\\(erasures\\);",
         "the kept residue of a placed place lies in the head of its owner at the cut (SHARD-v2 typed reads)": "let\\s+owner\\s+=\\s+self\\.owner_of\\(\\&key\\.table,\\s+place\\)\\?;\\s+let\\s+head\\s+=\\s+placed\\.heads\\.get\\(\\&owner\\)\\.ok_or_else\\(missing_rank_owner\\)\\?;"
@@ -46,6 +46,14 @@
       "require": {
         "a touch belongs to the owner of its place at the touch's version (SHARD-v2 typed reads)": "Ok\\(reads\\.owner_at\\(place,\\s+rtdb_value::coord::Version\\(touch\\.at\\)\\)\\?\\.shard\\s+==\\s+shard\\)",
         "the feed passes no version above the one every shard is complete through, home's Mark (V5', SHARD-v2 typed reads)": "\\&home_head,\\s+\\&owners,\\s+scoped\\.then_some\\(\\&line\\s+as\\s+\\&dyn\\s+crate::feeds::LineClock\\),\\s+\\&self\\.storage,\\s+request,\\s+through_all\\.version\\.0,\\s+owns,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/index.rs"
+      ],
+      "require": {
+        "owner authority decodes the place from the signed key and propagates errors": "let Some\\(\\(place, _\\)\\) = split_ordered_place\\(&entry\\.key\\) else \\{\\s*failure = Some\\(Anomaly::from_code\\(rtdb_typed::errors::CORRUPT_SECTION,[\\s\\S]*?match owns\\(&place\\) \\{\\s*Ok\\(keep\\) => \\{ last = Some\\(\\(ordered_place\\(&place\\), keep\\)\\); keep \\}\\s*Err\\(error\\) => \\{ failure = Some\\(error\\); false \\}[\\s\\S]*?failure\\.map_or\\(Ok\\(sections\\), Err\\)"
       }
     }
   ]

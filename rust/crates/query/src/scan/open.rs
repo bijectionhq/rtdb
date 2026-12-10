@@ -7,7 +7,7 @@ use rtdb_unit_store::cache::BufferPool;
 use rtdb_plan::{ClaimShape, Expr, ScalarId, Scan, ScanPath};
 use rtdb_columnar::ColumnBatch;
 use rtdb_query_operators::join_filters::Pushdowns;
-use rtdb_query_scan::{BoundMerge, CandidateIids, JoinFilterBuild, JoinFilterObservation, OrderedHeadSource, PartitionRead, PartitionScan, ScanFragment, ScanObservation, ScanPart, ScanParts, basis::bounds};
+use rtdb_query_scan::{BoundMerge, CandidateIids, JoinFilterBuild, JoinFilterObservation, OrderedHeadSource, PartitionRead, PartitionScan, ScanFragment, ScanObservation, ScanPart, ScanParts, basis::bounds_at};
 use rtdb_value::{error::Result, id::Iid, order::{Direction, OrderBound}, time::TemporalBounds};
 
 use rtdb_query_scan::side_index::{IndexAnswer, OrderedEntry, OrderedStream, PartitionReadContext};
@@ -116,7 +116,8 @@ impl ScanCursor {
             if visibility.filters_table(governed(snapshot)) { continue; }
             // The rows of the table this partition serves (SHARD-v1 §4): every row but in a read across shards.
             let Some(confined) = partition.share().of_table(snapshot.placement(&scan.table.name.table)) else { continue };
-            let bounds = bounds(&scan, snapshot, &execution).await?;
+            let system_limit = database.partition_system_limit(partition, &scan.table.name.table);
+            let bounds = bounds_at(&scan, system_limit, &execution).await?;
             if let (Some((claim, reader)), Some(parameters)) = (active_claim, bound_parameters.as_ref()) {
                 // SHARD-v2 ix-cut: a placed table's SQL sections are read from every owner under the pin the read was
                 // admitted with, and an owner with no evidence, or whose pin expired, refuses.

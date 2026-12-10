@@ -24,6 +24,7 @@ use rtdb_typed::{
     },
     model::{ColumnDef, RouterScheme},
     query::VectorCandidates,
+    read::OwnerSectionSource,
 };
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{
@@ -236,8 +237,8 @@ pub async fn captured_sections(
     let home = partition.snapshot().placement(table).is_home();
     let all = (Vec::new(), Vec::new());
     let range = if home { home_range } else { &all };
-    let sections = open_target(partition, storage, memory, target, range).await?;
     let mut admission = Admission::read(memory)?;
+    let sections = open_target(partition, storage, target, range, &mut admission).await?;
     let places = if home { vec![Vec::new()] } else { captured_places(&sections, partition, table, &mut admission)? };
     Ok(CapturedSections { sections, places, _memory: admission })
 }
@@ -273,9 +274,10 @@ pub fn captured_target(partition: &Partition, declaration: &IndexDeclaration, or
     partition.require_pinned(table)?;
     let missing = || section_missing(table);
     if partition.share().of_table(partition.snapshot().placement(table)).is_none() { return Err(missing()); }
-    if partition.declaration(table, &declaration.name).as_ref() != Some(declaration) { return Err(missing()); }
+    let held = partition.declaration(table, &declaration.name)
+        .filter(|held| held == declaration).ok_or_else(missing)?;
     let definition = partition.definition(table).ok_or_else(missing)?;
-    targets(declaration, definition.generation)?.into_iter().nth(ordinal).ok_or_else(missing)
+    targets(&held, definition.generation)?.into_iter().nth(ordinal).ok_or_else(missing)
 }
 
 pub async fn captured_router_sections(
@@ -290,28 +292,53 @@ pub async fn captured_router_sections(
     }
     let target = captured_target(partition, declaration, 0)?.with_router(router)?;
     let range = VectorCandidates::generation_range(&id.scope.place, id.staged_at.0);
-    open_target(partition, storage, memory, target, &range).await
+    let mut admission = Admission::read(memory)?;
+    open_target(partition, storage, target, &range, &mut admission).await
 }
 
 async fn open_target(
-    partition: &Partition, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>,
-    target: IndexTarget<'_>, range: &KeyRange,
+    partition: &Partition, storage: &Arc<BufferPool>, target: IndexTarget<'_>, range: &KeyRange, budget: &mut Admission,
 ) -> Result<IndexSections> {
-    let read = partition.read();
-    let snapshot = read.snapshot();
-    let private = snapshot.private_write_basis(&target.key.table);
-    let class = snapshot.placement(&target.key.table);
-    let derivation = CapturedDerivation { target, class, private };
-    let overlay_cut = snapshot.tx_basis().filter(|_| snapshot.has_overlays())
-        .and_then(|tx| u64::try_from(tx.tx_id.0).ok());
-    let cut = partition.cut().basis.position().max(overlay_cut.unwrap_or(0));
-    let sections = repaired_sections_at(snapshot, storage, &derivation.target.key, range, cut, Repair { memory, derivation: &derivation }).await?;
-    partition.require_pinned(&derivation.target.key.table)?;
-    Ok(sections)
+    let key = target.key.clone();
+    let source = CapturedOwnerSections { partition, storage, target };
+    source.owner_sections(&key, range, budget).await?.into_iter().next().ok_or_else(|| section_missing(&key.table))
+}
+
+/// One share of the pinned owner's snapshot. SQL scans merge the resulting ordered heads across shares.
+struct CapturedOwnerSections<'a> {
+    partition: &'a Partition,
+    storage: &'a Arc<BufferPool>,
+    target: IndexTarget<'a>,
+}
+
+impl OwnerSectionSource for CapturedOwnerSections<'_> {
+    type Budget = Admission;
+    type Sections = IndexSections;
+
+    async fn owner_sections(&self, key: &SectionKey, range: &KeyRange, budget: &mut Admission) -> Result<Vec<IndexSections>> {
+        let partition = self.partition;
+        partition.require_pinned(&key.table)?;
+        let snapshot = partition.snapshot();
+        let private = snapshot.private_write_basis(&key.table);
+        let class = snapshot.placement(&key.table);
+        let derivation = CapturedDerivation { target: &self.target, class, private };
+        let overlay_cut = snapshot.tx_basis().filter(|_| snapshot.has_overlays())
+            .and_then(|tx| u64::try_from(tx.tx_id.0).ok());
+        let cut = partition.cut().basis.position().max(overlay_cut.unwrap_or(0));
+        let memory = budget.reservation().budget();
+        let sections = repaired_sections_at(snapshot, self.storage, key, range, cut, Repair { memory, derivation: &derivation }).await?;
+        let sections = if partition.owner().is_some() && !class.is_home() {
+            sections.retaining_places(|place| Ok(owns_sql_place(partition, &key.table, place)))?
+        } else {
+            sections
+        };
+        partition.require_pinned(&key.table)?;
+        Ok(vec![sections])
+    }
 }
 
 struct CapturedDerivation<'a> {
-    target: IndexTarget<'a>,
+    target: &'a IndexTarget<'a>,
     class: &'a PlacementClass,
     private: Option<TransactionKey>,
 }
@@ -319,7 +346,7 @@ struct CapturedDerivation<'a> {
 impl SectionDerivation for CapturedDerivation<'_> {
     fn derive(&self, key: &SectionKey, file: &[StoredEvent], histories: &BTreeMap<Iid, Vec<StoredEvent>>) -> Result<Section> {
         if self.target.key != *key { return Err(section_missing(&key.table)); }
-        derive_file(&self.target, file, histories, |event| SqlImage::at_read(event, key, self.class, self.private))
+        derive_file(self.target, file, histories, |event| SqlImage::at_read(event, key, self.class, self.private))
     }
 }
 

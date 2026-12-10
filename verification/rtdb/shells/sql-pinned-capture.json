@@ -13,7 +13,9 @@
         "an owner part never reads above the cut its pin holds (SHARD-v2 ix-cut)": "if\\s+self\\.read\\.cut\\(\\)\\.basis\\.position\\(\\)\\s+>\\s+owner\\.cut\\.basis\\.position\\(\\)\\s+\\{",
         "a SQL system-time cap keeps the partition's owner pin (SHARD-v2 ix-cut)": "pub fn with_system_time_cap\\(self, cap: Option<Timestamp>\\) -> Result<Self> \\{\\s*Ok\\(Self \\{\\s*read: self\\.read\\.with_system_time_cap\\(cap\\)\\?,\\s*share: self\\.share,\\s*pin: self\\.pin,",
         "an owner partition is judged at the pinned cut and its one time, never its head's (SHARD-v2 ix-cut)": "PartitionPin::Owner\\(owner\\)\\s+=>\\s+owner\\.cut,",
-        "an owner's declarations are those of its pinned head at the cut's time (SHARD-v2 ix-cut)": "declarations_at\\(\\&self\\.read\\.head\\(\\)\\.meta,\\s+self\\.cut_time\\(\\)\\)"
+        "an owner's declarations are those of its pinned head at the cut's time (SHARD-v2 ix-cut)": "declarations_at\\(\\&self\\.read\\.head\\(\\)\\.meta,\\s+self\\.cut_time\\(\\)\\)",
+        "every partition uses its owner's prefix shares at the pinned version": "let shares = PartitionShare::shares_at\\(shard, placement, cut\\.basis\\.position\\(\\)\\)\\?;\\s*parts\\.extend\\(shares\\.into_iter\\(\\)\\.map\\(\\|share\\| Partition::new\\(read\\.clone\\(\\), share\\)\\.pinned\\(pin\\.clone\\(\\)\\)\\)\\);",
+        "an owner validates the table incarnation at the pin before resolving its declaration": "PartitionPin::Owner\\(_\\) => self\\.read\\.head\\(\\)\\.meta\\.definition_at\\(table, self\\.cut_time\\(\\)\\)\\s*\\.filter\\(\\|definition\\| !definition\\.dropped\\)[\\s\\S]*?self\\.definition\\(table\\)\\?\\.side_indexes\\.get\\(name\\)\\.cloned\\(\\)"
       }
     },
     {
@@ -31,7 +33,8 @@
       ],
       "require": {
         "captured SQL place enumeration admits only the canonical places its partition serves": "let \\(place, _\\) = split_ordered_place\\(&entry\\.key\\)\\.ok_or_else\\(\\|\\| section_missing\\(table\\)\\)\\?;\\s*range\\.0 = successor\\(&ordered_place\\(&place\\)\\);\\s*if owns_sql_place\\(partition, table, &place\\)[\\s\\S]*?let Place::At\\(prefix\\) = sql_place\\(snapshot\\.lineage_keys\\(\\), class, place\\) else \\{ return false; \\};\\s*share\\.is_none_or\\(\\|\\(lo, hi\\)\\| lo\\.0\\[\\.\\.4\\] <= prefix\\[\\.\\.\\] && prefix\\[\\.\\.\\] <= hi\\.0\\[\\.\\.4\\]\\)",
-        "repair rechecks the owner pin after opening the held SQL section": "let sections = repaired_sections_at[\\s\\S]*?\\.await\\?;\\s*partition\\.require_pinned\\(&derivation\\.target\\.key\\.table\\)\\?;\\s*Ok\\(sections\\)"
+        "repair rechecks the owner pin after opening the held SQL section": "let sections = repaired_sections_at[\\s\\S]*?\\.await\\?;[\\s\\S]*?partition\\.require_pinned\\(&key\\.table\\)\\?;\\s*Ok\\(vec!\\[sections\\]\\)",
+        "SQL opens the projection through the owner section source and filters signed entries before returning it": "source\\.owner_sections\\(&key, range, budget\\)\\.await\\?[\\s\\S]*?if partition\\.owner\\(\\)\\.is_some\\(\\) && !class\\.is_home\\(\\) \\{\\s*sections\\.retaining_places\\(\\|place\\| Ok\\(owns_sql_place\\(partition, &key\\.table, place\\)\\)\\)\\?"
       }
     },
     {
@@ -54,7 +57,8 @@
         "a placed text column's statistics are summed over every owner's places under one partition budget (SHARD-v2 ix-cut)": "let place_count = sources\\.iter\\(\\)\\.map\\(\\|source\\| source\\.places\\(\\)\\.len\\(\\)\\)\\.sum\\(\\);\\s*let mut budget = epochs::PartitionBudget::new\\(access, place_count\\)\\?;[\\s\\S]*?for source in sources \\{[\\s\\S]*?for place in source\\.places\\(\\) \\{[\\s\\S]*?budget\\.spend\\(&published\\.epochs\\);",
         "a placed text column's statistics are read from each pinned owner at the cut's version and time (SHARD-v2 ix-cut)": "cut\\.basis\\.version\\(\\),\\s+cut\\.system_time,\\s+valid_at,\\s+budget\\.remaining\\(\\),",
         "a placed text column's statistics require every owner's pin (SHARD-v2 ix-cut)": "for owner in owners \\{\\s*owner\\.require_pinned\\(table\\)\\?;\\s*let read = owner\\.read\\(\\);",
-        "an inadmissible place discards the published corpus and uses the exact pinned sections": "Ok\\(None\\) \\| Err\\(epochs::PartitionLimit\\) => \\{\\s*for source in &sources \\{\\s*let section = source\\.read\\(\\);[\\s\\S]*?else \\{ return Ok\\(None\\); \\};\\s*budget\\.spend\\(&published\\.epochs\\);"
+        "an inadmissible place discards the published corpus and uses the exact pinned sections": "Ok\\(None\\) \\| Err\\(epochs::PartitionLimit\\) => \\{\\s*for source in &sources \\{\\s*let section = source\\.read\\(\\);\\s*let exact = exact_statistics\\(execution, source, &section, &terms\\)\\?;\\s*accumulate\\(&mut totals, exact\\);[\\s\\S]*?else \\{ return Ok\\(None\\); \\};\\s*budget\\.spend\\(&published\\.epochs\\);",
+        "the SQL exact corpus uses the owner's system window at the admitted cut and expands placed patterns exactly": "let system_limit = database\\.partition_system_limit\\(owner, table\\);\\s*let bounds = rtdb_query_scan::basis::bounds_at\\(scan, system_limit, execution\\)\\.await\\?;[\\s\\S]*?if query\\.has_patterns\\(\\) && epoch_eligible && first\\.snapshot\\(\\)\\.placement\\(table\\)\\.is_home\\(\\) \\{[\\s\\S]*?let now = source\\.owner\\.cut_time\\(\\)\\.0;[\\s\\S]*?section\\.entries_bitemporal\\(&prefix_range\\(prefix\\), ScanDirection::Forward, source\\.bounds, now\\)"
       }
     },
     {
@@ -192,6 +196,23 @@
       ],
       "require": {
         "a node's seated followers are given their route to home (SHARD-v2 ix-interface 2)": "follower_home\\.clone\\(\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/query/src/context.rs"
+      ],
+      "require": {
+        "a placed SQL scan uses the pinned time and keeps the statement cap": "if partition\\.owner\\(\\)\\.is_some\\(\\) && !snapshot\\.placement\\(table\\)\\.is_home\\(\\) && !snapshot\\.has_overlays\\(\\) \\{\\s*let cut = partition\\.cut_time\\(\\);\\s*return Some\\(self\\.system_time_cap\\.map_or\\(cut, \\|cap\\| cap\\.min\\(cut\\)\\)\\);",
+        "the SQL planner reads claims from the captured declarations": "self\\.partitions\\(\\)\\.iter\\(\\)\\.flat_map\\(Partition::index_declarations\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/shard_placement.rs"
+      ],
+      "require": {
+        "a captured prefix range comes from the same historical map as point ownership": "fn prefix_ranges_at\\([^\\n]*\\n\\s*let ranges = self\\.step_at\\(at\\)\\?\\.map_or\\(&self\\.ranges, \\|step\\| &step\\.ranges\\);"
       }
     }
   ]

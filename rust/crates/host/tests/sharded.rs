@@ -639,32 +639,54 @@ async fn a_sql_delete_of_placed_rows_at_four_shards_deletes_each_on_its_shard() 
     sql_delete_of_placed_rows(4).await;
 }
 
-/// SHARD-v2 ix-cut, ix-stats (unrun, guessed fixture): a ranked read of a placed table across two owners takes the corpus
-/// statistics summed over both owners' label epochs, under the declaration in force at its cut.
 #[tokio::test]
-#[ignore = "needs the placed SQL activation guard lifted and a placed-aware captured_target (finish-rtdb ix-stage8)"]
-async fn a_placed_sql_bm25_query_across_two_owners_uses_the_cuts_declaration_and_summed_epochs() {
+async fn placed_sql_index_reads_merge_and_score_both_owners() {
     tokio::time::timeout(Duration::from_secs(30), async {
         let placed = Placed::start(local()).await;
         let (mut session, customers) = placed_orders(&placed, 2).await;
-        for (id, customer, text) in [(1, customers[0], "fox den"), (2, customers[1], "fox hunt"), (3, customers[1], "owl")] {
+        let index = session.state_mut().execute_tx(vec![
+            sql("CREATE SEARCH INDEX orders_note ON orders (note)"),
+            sql("CREATE INDEX orders_note_order ON orders (note, _id)"),
+        ], AutonomousTxOptions::default()).await.unwrap();
+        assert!(index.committed(), "{:?}", index.error());
+        for (id, customer, text) in [(1, customers[0], "fox hunt"), (2, customers[1], "fox den"), (3, customers[1], "owl")] {
             let written = session.state_mut().execute_tx(vec![insert(id, customer, text)], AutonomousTxOptions::default()).await.unwrap();
             assert!(written.committed(), "{text}: {:?}", written.error());
         }
-        let index = session.state_mut().execute_tx(vec![sql("CREATE SEARCH INDEX orders_note ON orders (note)")], AutonomousTxOptions::default()).await.unwrap();
-        assert!(index.committed(), "{:?}", index.error());
-        let ranked = rows(session.query_sql("SELECT _id FROM orders ORDER BY SEARCH_SCORE(note, 'fox') DESC, _id LIMIT 2", vec![]).await.unwrap()).await;
-        assert_eq!(ranked.len(), 2, "both owners' matching rows rank in one answer");
-        let both = rows(session.query_sql("SELECT COUNT(*) FROM orders WHERE SEARCH_SCORE(note, 'fox') > 0", vec![]).await.unwrap()).await;
-        assert_eq!(both, [vec![Value::I64(2)]], "the statistics span both owners: the one corpus of three documents scores one fox idf");
+        let ordered = "SELECT _id FROM orders ORDER BY note, _id LIMIT 2";
+        assert_eq!(rows(session.query_sql(ordered, vec![]).await.unwrap()).await, [
+            vec![Value::I64(2)], vec![Value::I64(1)],
+        ]);
+        let exact = "SELECT _id, SEARCH_SCORE(note, 'fox*') AS score FROM orders
+                     WHERE MATCH(note, 'fox*') ORDER BY score DESC, _id LIMIT 2";
+        let cursor = session.query_sql(exact, vec![]).await.unwrap();
+        assert_eq!(cursor.text_statistics_footprint(), Some(rtdb_query::TextStatisticsFootprint {
+            exact_statistics: true, text_statistics_partition_limit: false,
+        }));
+        let scored = rows(cursor).await;
+        let idf = (1.0_f64 + 1.5 / 2.5).ln();
+        let expected = idf * 2.2 / (1.0 + 1.2 * (0.25 + 0.75 * 2.0 / (5.0 / 3.0)));
+        assert_eq!(scored.len(), 2);
+        for (id, row) in (1..=2).zip(&scored) {
+            assert!(matches!(row.as_slice(), [Value::I64(actual), Value::F64(score)]
+                if *actual == id && (*score - expected).abs() < 1e-12), "{row:?}");
+        }
+        let literal = "SELECT _id FROM orders ORDER BY SEARCH_SCORE(note, 'fox') DESC, _id LIMIT 2";
+        assert_eq!(rows(session.query_sql(literal, vec![]).await.unwrap()).await, [
+            vec![Value::I64(1)], vec![Value::I64(2)],
+        ]);
+        let old = session.query_sql("SELECT _system_from FROM orders WHERE _id = 3", vec![]).await.unwrap();
+        let old = single(rows(old).await);
+        assert!(session.state_mut().execute_tx(vec![insert(4, customers[0], "fox fox fox")],
+            AutonomousTxOptions::default()).await.unwrap().committed());
+        let history = "SELECT _id, SEARCH_SCORE(note, 'fox') AS score FROM orders FOR SYSTEM_TIME AS OF ?
+                       WHERE MATCH(note, 'fox') ORDER BY score DESC, _id LIMIT 2";
+        assert_eq!(rows(session.query_sql(history, vec![old]).await.unwrap()).await, scored);
         placed.stop().await;
     }).await.unwrap();
 }
 
-/// SHARD-v2 ix-cut (unrun, guessed fixture): a SQL scan of a placed table inside a session transaction reads every owner under
-/// the pins its read basis took, and succeeds where it refused `rtdb.shard/pin-missing`.
 #[tokio::test]
-#[ignore = "needs the placed SQL activation guard lifted and a placed-aware captured_target (finish-rtdb ix-stage8)"]
 async fn a_session_transaction_scan_of_a_placed_table_reads_every_owner_under_its_pins() {
     tokio::time::timeout(Duration::from_secs(30), async {
         let placed = Placed::start(local()).await;
@@ -676,17 +698,30 @@ async fn a_session_transaction_scan_of_a_placed_table_reads_every_owner_under_it
             assert!(written.committed(), "{text}: {:?}", written.error());
         }
         let asserted = session.state_mut().execute_tx(
-            vec![sql("ASSERT (SELECT COUNT(*) FROM orders WHERE SEARCH_SCORE(note, 'fox') > 0) = 2")], AutonomousTxOptions::default(),
+            vec![insert(3, customers[0], "fox trail"),
+                 sql("ASSERT (SELECT COUNT(*) FROM orders WHERE SEARCH_SCORE(note, 'fox') > 0) = 3")],
+            AutonomousTxOptions::default(),
         ).await.unwrap();
         assert!(asserted.committed(), "a scan in the transaction reads both owners pinned: {:?}", asserted.error());
         placed.stop().await;
     }).await.unwrap();
 }
 
-/// SHARD-v2 ix-cut (unrun, guessed fixture): a follower's scan of a placed table holds its cut by a read lease at home and
-/// succeeds while it is held; a follower given no port to home refuses `rtdb.shard/pin-missing`.
+async fn open_ranked_sql(read: HeldRead, files: &DatabaseFiles, placed: &Placed, sql: &str) -> Result<QueryCursor> {
+    let memory = &placed.cell.memory;
+    let cut = read.cut();
+    let snapshot = rtdb_session::admitted_snapshot(read, files)?;
+    let catalog = CatalogSnapshot::new("xtdb", [("xtdb".to_owned(), snapshot)].into())?;
+    let prepared = rtdb_sql::prepare_in(sql, &catalog, &Default::default(), memory)?;
+    let host = rtdb_query::QueryHost { side_indexes: local().side_indexes, ..rtdb_query::QueryHost::detached() };
+    let cancellation = CancellationToken::new();
+    let context = QueryContext::hosted(catalog, host, rtdb_query::Observation::unobserved(),
+        rtdb_query::ReadSettings::at(cut.system_time, "UTC"), Arc::clone(memory), QueryOptions::default(),
+        &cancellation, &cancellation)?;
+    PreparedQuery::from_prepared(prepared, memory)?.execute(context, Vec::new()).await
+}
+
 #[tokio::test]
-#[ignore = "needs the placed SQL activation guard lifted and a placed-aware captured_target (finish-rtdb ix-stage8)"]
 async fn a_follower_scan_of_a_placed_table_succeeds_under_a_read_lease_and_refuses_without_one() {
     tokio::time::timeout(Duration::from_secs(30), async {
         let placed = Placed::start(local()).await;
@@ -710,9 +745,10 @@ async fn a_follower_scan_of_a_placed_table_succeeds_under_a_read_lease_and_refus
             let handle = if leased { handle.with_home_port(Arc::clone(&home)) } else { handle };
             let follower = Arc::new(Attachment::new(rtdb_database::serving::PlacedDatabase::new(handle, Arc::clone(&placed.cell.memory))));
             let assigned = follower.follower().unwrap();
-            let answered = assigned.query_sql(ReadSelector::at_least(fresh), "xtdb", text, node.now(), &cancellation).await;
+            let read = assigned.query_sql(ReadSelector::at_least(fresh), "xtdb", text, node.now(), &cancellation).await.unwrap();
+            let answered = open_ranked_sql(read, &follower.placed().handle().files(), &placed, text).await;
             if leased {
-                answered.expect("a lease at home holds every owner's cut, and the scan reads it");
+                assert_eq!(rows(answered.unwrap()).await, [vec![Value::I64(2)]]);
             } else {
                 assert_eq!(answered.err().expect("no lease at home, no pin").code.name, "rtdb.shard/pin-missing");
             }
@@ -728,10 +764,7 @@ impl rtdb_cell::pool_reads::FollowerHome for InProcessHome {
     fn port_of(&self, _: rtdb_value::coord::DatabaseId) -> Arc<dyn rtdb_writer::shard::ShardPort> { Arc::clone(&self.0) }
 }
 
-/// SHARD-v2 ix-interface 2 (unrun, guessed fixture): a follower of a database with placed shards, opened through
-/// `attach_home_port` as a read follower process opens it, holds a lease at home, and its placed scan succeeds.
 #[tokio::test]
-#[ignore = "needs the placed SQL activation guard lifted and a placed-aware captured_target (finish-rtdb ix-stage8)"]
 async fn a_follower_of_a_sharded_database_holds_a_lease_at_home_and_its_placed_scan_succeeds() {
     tokio::time::timeout(Duration::from_secs(30), async {
         let placed = Placed::start(local()).await;
@@ -755,8 +788,9 @@ async fn a_follower_of_a_sharded_database_holds_a_lease_at_home_and_its_placed_s
         assert!(handle.home_port().is_some(), "a database with placed shards gives its follower the port to home");
         let follower = Arc::new(Attachment::new(rtdb_database::serving::PlacedDatabase::new(handle, Arc::clone(&placed.cell.memory))));
         let text = "SELECT COUNT(*) FROM orders WHERE SEARCH_SCORE(note, 'fox') > 0";
-        follower.follower().unwrap().query_sql(ReadSelector::at_least(fresh), "xtdb", text, node.now(), &cancellation).await
-            .expect("the lease at home holds every owner's cut, and the scan reads it");
+        let read = follower.follower().unwrap().query_sql(ReadSelector::at_least(fresh), "xtdb", text, node.now(), &cancellation).await.unwrap();
+        let cursor = open_ranked_sql(read, &follower.placed().handle().files(), &placed, text).await.unwrap();
+        assert_eq!(rows(cursor).await, [vec![Value::I64(2)]]);
         placed.stop().await;
     }).await.unwrap();
 }

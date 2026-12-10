@@ -17,7 +17,7 @@ use crate::{
         section::{EraseMask, IndexRead, Section, SectionKey},
     },
     model::{Defined, TableName},
-    read::{AdapterRow, Admission, KeyIndex, LocalRankedSections, ReadSections, SectionSource, Seek, VectorRouting},
+    read::{AdapterRow, Admission, KeyIndex, LocalRankedSections, OwnerSectionSource, ReadSections, SectionSource, Seek, VectorRouting},
     seek::{places_key, units_key},
 };
 
@@ -67,9 +67,16 @@ fn inside((lo, hi): &KeyRange, key: &[u8]) -> bool {
     key >= lo.as_slice() && (hi.is_empty() || key < hi.as_slice())
 }
 
-impl SectionSource for MemorySections<'_> {
+impl OwnerSectionSource for MemorySections<'_> {
     type Budget = Budget;
     type Sections = HeldSections;
+
+    async fn owner_sections(&self, key: &SectionKey, range: &KeyRange, budget: &mut Budget) -> Result<Vec<HeldSections>> {
+        Ok(vec![self.sections(key, range, &[], budget).await?])
+    }
+}
+
+impl SectionSource for MemorySections<'_> {
     type RankedSections = LocalRankedSections<HeldSections>;
 
     fn vector_routing(&self) -> VectorRouting { VectorRouting::Exact }

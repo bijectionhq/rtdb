@@ -85,8 +85,8 @@ rule SearchCandidatesNarrowExactResolution {
 invariant PartitionLimitUsesExactStatistics {
     -- SQL binds a stored column with an active signed search declaration and a literal or bound text probe.
     -- A current committed read admits the same per-label statistics epochs as the typed section reader.
-    -- The read sums only its admitted visibility partitions, under one budget of 64.
-    -- Historical windows, private writes and unavailable epochs use exact admitted signed statistics.
+    -- The read sums its admitted visibility partitions across all selected owners under one budget of 64.
+    -- Historical windows, private writes, inspected reads, unavailable epochs and patterns on placed tables use exact admitted signed statistics at the pinned cut.
     for inp in ScoreInputs:
         not inp.text_statistics_partition_limit or inp.exact_statistics
 }

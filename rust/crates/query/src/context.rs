@@ -26,6 +26,7 @@ use crate::invalid;
 pub struct DatabaseSnapshot {
     partitions: Vec<Partition>,
     basis: Option<TemporalBasis>,
+    system_time_cap: Option<Timestamp>,
     pub storage: Arc<BufferPool>,
     scan_factory: fn(&Arc<BufferPool>) -> Arc<dyn rtdb_query_scan::ScanSource>,
     scan_source: Arc<dyn rtdb_query_scan::ScanSource>,
@@ -42,7 +43,7 @@ impl DatabaseSnapshot {
         let scan_source = scan_factory(&storage);
         let basis = reads.first().and_then(|read| temporal_basis_for_read(read).ok());
         let partitions = reads.into_iter().map(Partition::whole).collect();
-        Self { partitions, basis, storage, scan_factory, scan_source, admitted: None }
+        Self { partitions, basis, storage, scan_factory, scan_source, system_time_cap: None, admitted: None }
     }
 
     pub fn from_capture(
@@ -53,7 +54,7 @@ impl DatabaseSnapshot {
         let scan_source = scan_factory(&storage);
         let basis = Some(capture.basis());
         let partitions = capture.partitions().iter().cloned().collect();
-        Self { partitions, basis, storage, scan_factory, scan_source, admitted: None }
+        Self { partitions, basis, storage, scan_factory, scan_source, system_time_cap: capture.cap(), admitted: None }
     }
 
     /// A database the cell admitted and no statement has opened yet: its catalog at the cut, with no table resident,
@@ -112,7 +113,7 @@ impl DatabaseSnapshot {
         let index = self.snapshots().position(|held| std::ptr::eq(held, partition))?;
         Some(Self { partitions: vec![self.partitions[index].clone()],
             basis: self.basis, storage: Arc::clone(&self.storage), scan_factory: self.scan_factory, scan_source: Arc::clone(&self.scan_source),
-            admitted: None })
+            system_time_cap: self.system_time_cap, admitted: None })
     }
 
     /// A database with no partition, which holds no table.
@@ -135,10 +136,8 @@ impl DatabaseSnapshot {
     /// Each admitted read with the share of rows it serves.
     pub fn partitions(&self) -> &[Partition] { &self.partitions }
 
-    pub(crate) fn index_declarations(&self) -> impl Iterator<Item = &rtdb_format::derived::IndexDeclaration> {
-        self.partitions().iter().flat_map(|partition| {
-            partition.read().definitions().flat_map(|(_, definition)| definition.side_indexes.values())
-        })
+    pub(crate) fn index_declarations(&self) -> impl Iterator<Item = rtdb_format::derived::IndexDeclaration> + '_ {
+        self.partitions().iter().flat_map(Partition::index_declarations)
     }
 
     pub(crate) fn snapshots(&self) -> impl ExactSizeIterator<Item = &Snapshot> + Clone {
@@ -150,7 +149,9 @@ impl DatabaseSnapshot {
     async fn opened(&self, tables: &[TableRef]) -> Result<Option<Self>> {
         let Some(admitted) = &self.admitted else { return Ok(None) };
         let capture = admitted.open(tables, Arc::clone(&self.storage)).await?;
-        Ok(Some(Self::from_capture(capture, self.scan_factory)))
+        let mut opened = Self::from_capture(capture, self.scan_factory);
+        opened.cap_partitions(self.system_time_cap)?;
+        Ok(Some(opened))
     }
 
     pub fn basis(&self) -> Option<TemporalBasis> {
@@ -169,9 +170,27 @@ impl DatabaseSnapshot {
             .transpose()
     }
 
-    pub(crate) fn set_partition_cap(&mut self, index: usize, cap: Option<Timestamp>) -> Result<()> {
-        let partition = &mut self.partitions[index];
-        *partition = partition.clone().with_system_time_cap(cap)?;
+    pub(crate) fn partition_system_limit(&self, partition: &Partition, table: &TableRef) -> Option<Timestamp> {
+        let snapshot = partition.snapshot();
+        if partition.owner().is_some() && !snapshot.placement(table).is_home() && !snapshot.has_overlays() {
+            let cut = partition.cut_time();
+            return Some(self.system_time_cap.map_or(cut, |cap| cap.min(cut)));
+        }
+        self.system_limit(snapshot.system_time_cap())
+    }
+
+    fn cap_partitions(&mut self, cap: Option<Timestamp>) -> Result<()> {
+        let Some(cap) = cap else { return Ok(()); };
+        let shared = self.is_shared();
+        self.system_time_cap = Some(self.system_time_cap.map_or(cap, |held| held.min(cap)));
+        for partition in &mut self.partitions {
+            let snapshot = partition.snapshot();
+            let effective = snapshot.tx_basis().map(|head| {
+                let next = snapshot.system_time_cap().unwrap_or(head.system_time).min(cap);
+                if shared { next.min(head.system_time) } else { next }
+            });
+            *partition = partition.clone().with_system_time_cap(effective)?;
+        }
         Ok(())
     }
 
@@ -688,18 +707,8 @@ fn statement_instant(current_time: rtdb_value::instant_text::Instant, pinned: bo
 
 /// Lowers the system-time cap of every captured database partition to `cap`; refuses below the history floor.
 fn cap_system_time(catalog: &mut CatalogSnapshot, cap: Option<Timestamp>) -> Result<()> {
-    let Some(cap) = cap else { return Ok(()); };
     for (_, database) in catalog.database_snapshots_mut() {
-        let shared = database.is_shared();
-        for index in 0..database.partitions().len() {
-            let partition = database.partitions()[index].snapshot();
-            let effective = partition.tx_basis().map(|head| {
-                let existing = partition.system_time_cap().unwrap_or(head.system_time);
-                let next = existing.min(cap);
-                if shared { next.min(head.system_time) } else { next }
-            });
-            database.set_partition_cap(index, effective)?;
-        }
+        database.cap_partitions(cap)?;
     }
     Ok(())
 }

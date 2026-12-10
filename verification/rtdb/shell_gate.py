@@ -869,7 +869,7 @@ class ShellTests(unittest.TestCase):
             ("rare and mixed document frequencies include exactly the admitted posting contributions",
              "if mode.admits(label) { df += 1; }", ("df += 1;",)),
             ("SQL reads rare document frequencies from admitted postings at the pinned place",
-             "if mode.admits(label) { count += 1; }", ("count += 1;",)),
+             "if mode.admits(label) { *count += 1; }", ("*count += 1;",)),
         ):
             self.check_rejected_replacements("text-statistics-epoch", law, original, mutants)
 
@@ -1552,6 +1552,9 @@ class ShellTests(unittest.TestCase):
             ("the statement gives its typed read to Query",
              "let capture = admitted.open(tables, Arc::clone(&self.storage)).await?;",
              "let capture = admitted.unloaded(Arc::clone(&self.storage))?;"),
+            ("the statement gives its typed read to Query",
+             "opened.cap_partitions(self.system_time_cap)?;",
+             "opened.cap_partitions(None)?;"),
             ("the held query opens each admitted database over the stored tables its statement scans",
              "catalog.read_view = Arc::default();",
              ""),
@@ -5255,11 +5258,17 @@ class ShellTests(unittest.TestCase):
         for law, original, replacement in (
             (of_table, "Self::Shard { home, .. } if class.is_home() => home.then_some(None),",
              "Self::Shard { .. } if class.is_home() => Some(None),"),
-            (gaps, "let mut owned = others;", "let mut owned: Vec<(u64, u64)> = Vec::new();"),
-            (gaps, "owned.sort_unstable();", ""),
+            (gaps, "for (start, end, _) in ranges {", "for (start, end, _) in ranges.rev() {"),
+            (gaps, "gaps.push(Self::prefixes(next, start));", "gaps.push(Self::prefixes(next, end));"),
+            ("the other shards' ranges are every prefix range of a shard other than home",
+             "let mut ranges = placement.prefix_ranges_at(cut)?.peekable();",
+             "let mut ranges = placement.prefix_ranges_at(cut)?.take(1).peekable();"),
+            ("a shard other than home is read as one share per prefix range it owns",
+             "ranges.filter(|(_, _, owner)| *owner == shard)",
+             "ranges.filter(|(_, _, owner)| *owner != shard)"),
             ("a prefix share runs from its first prefix's lowest iid to its last prefix's highest",
              "iid(end - 1, 0xff)", "iid(end - 1, 0)"),
-            ("home alone is read whole", "if others.is_empty() {", "if true {"),
+            ("home alone is read whole", "if ranges.peek().is_none() {", "if true {"),
             ("a sharded capture reads each shard as one partition per share, each a clone of the shard's read",
              "Partition::new(read.clone(), share)", "Partition::new(read.clone(), PartitionShare::Whole)"),
             ("a shared capture caps each partition at the read's cap and its own head",
@@ -7770,16 +7779,19 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("text-statistics-epoch", law, original, mutants)
 
-    def test_placed_sql_activation_requires_pinned_capture_even_with_complete_coverage(self):
-        law = "a covered placed SQL declaration refuses activation while pinned capture is unavailable (wave 46 I5/I9)"
+    def test_placed_sql_activation_uses_all_owner_coverage(self):
+        law = "SQL activation waits for complete coverage at the decision basis (wave 46 I5/I9)"
         for original, mutants in (
-            ("if placed_activation {", ("if false {",)),
-            ("!view.head.snapshot().placement(table).is_home()", ("false",)),
-            ("Effect::Place { table: placed, placement } if placed == table && !placement.is_home()", (
-                "Effect::Place { .. } if false",
-            )),
+            ("Ok((key, coverage.complete()))", ("Ok((key, true))", "Ok((key, coverage.held > 0))")),
+            ("if targets.iter().all(|target| coverage[&target.key])", ("if targets.iter().any(|target| coverage[&target.key])",)),
+            ("if !incomplete { return Ok(Activation::Ready); }", ("return Ok(Activation::Ready);",)),
         ):
             self.check_rejected_replacements("sql-stage-shares", law, original, mutants)
+        self.check_forbidden_replacements(
+            "sql-stage-shares", "covered placed SQL declarations activate through the same decision as home (wave 46 I5/I9)",
+            "if !incomplete { return Ok(Activation::Ready); }",
+            ("if placed_activation { return Ok(Activation::Pending); }\n    if !incomplete { return Ok(Activation::Ready); }",),
+        )
 
     def test_a_placed_sql_scan_reads_every_owner_under_one_pinned_capture(self):
         shell = "sql-pinned-capture"
@@ -7808,6 +7820,9 @@ class ShellTests(unittest.TestCase):
              'PartitionPin::Owner(owner) => owner.cut,', ('PartitionPin::Owner(_) => self.read.cut(),',)),
             ("an owner's declarations are those of its pinned head at the cut's time (SHARD-v2 ix-cut)",
              'declarations_at(&self.read.head().meta, self.cut_time())', ('declarations_at(&self.read.head().meta, Timestamp::MAX)', 'declarations_at(&self.read.head().meta, self.read.cut().system_time)')),
+            ("an owner validates the table incarnation at the pin before resolving its declaration",
+             "self.read.head().meta.definition_at(table, self.cut_time())",
+             ("self.read.definition(table)", "self.read.head().meta.definition_at(table, self.read.cut().system_time)")),
             ('a side-index scan resolves its declaration from the pinned owner at the cut (SHARD-v2 ix-cut)',
              'partition.declaration(&scan.table.name.table, &claim.declaration_name)', ('partition.read().definition(&scan.table.name.table).and_then(|definition| definition.side_indexes.get(&claim.declaration_name)).cloned()',)),
             ("a placed text column's statistics are summed over every owner's places under one partition budget (SHARD-v2 ix-cut)",
@@ -7822,6 +7837,13 @@ class ShellTests(unittest.TestCase):
             ("an inadmissible place discards the published corpus and uses the exact pinned sections",
              'Ok(None) | Err(epochs::PartitionLimit) => {\n            for source in &sources {',
              ('Ok(None) | Err(epochs::PartitionLimit) => {\n            for source in sources.iter().take(1) {',)),
+            ("an inadmissible place discards the published corpus and uses the exact pinned sections",
+             'accumulate(&mut totals, exact);', ('drop(exact);',)),
+            ("the SQL exact corpus uses the owner's system window at the admitted cut and expands placed patterns exactly",
+             "let system_limit = database.partition_system_limit(owner, table);",
+             ("let system_limit = Some(owner.read().head().cut().system_time);",)),
+            ("the SQL exact corpus uses the owner's system window at the admitted cut and expands placed patterns exactly",
+             "&& first.snapshot().placement(table).is_home()", ("",)),
             ("a placed router read takes the routers of the pinned owner at the cut's time (SHARD-v2 ix-cut)",
              'system_time: context.partition.cut_time() };', ('system_time: read.cut().system_time };',)),
             ("a vector read judges its calibration against the pinned cut's time (SHARD-v2 ix-cut)",
@@ -7878,7 +7900,23 @@ class ShellTests(unittest.TestCase):
             ("captured SQL place enumeration admits only the canonical places its partition serves",
              "lo.0[..4] <= prefix[..] && prefix[..] <= hi.0[..4]", ("true", "lo.0[..4] <= prefix[..]")),
             ("repair rechecks the owner pin after opening the held SQL section",
-             "partition.require_pinned(&derivation.target.key.table)?;", ("",)),
+             "partition.require_pinned(&key.table)?;\n        Ok(vec![sections])", ("Ok(vec![sections])",)),
+            ("SQL opens the projection through the owner section source and filters signed entries before returning it",
+             "sections.retaining_places(|place| Ok(owns_sql_place(partition, &key.table, place)))?",
+             ("sections", "sections.retaining_places(|_| Ok(true))?")),
+            ("SQL opens the projection through the owner section source and filters signed entries before returning it",
+             "if partition.owner().is_some() && !class.is_home() {", ("if false {",)),
+            ("every partition uses its owner's prefix shares at the pinned version",
+             "PartitionShare::shares_at(shard, placement, cut.basis.position())?",
+             ("PartitionShare::shares_at(shard, placement, placement.version())?",)),
+            ("a captured prefix range comes from the same historical map as point ownership",
+             "let ranges = self.step_at(at)?.map_or(&self.ranges, |step| &step.ranges);", ("let ranges = &self.ranges;",)),
+            ("a placed SQL scan uses the pinned time and keeps the statement cap",
+             "let cut = partition.cut_time();\n            return Some(self.system_time_cap.map_or(cut, |cap| cap.min(cut)));",
+             ("let cut = partition.read().cut().system_time;\n            return Some(cut);", "return Some(partition.cut_time());")),
+            ("the SQL planner reads claims from the captured declarations",
+             "self.partitions().iter().flat_map(Partition::index_declarations)",
+             ("self.partitions().iter().flat_map(|partition| partition.snapshot().index_declarations().cloned())",)),
         ):
             self.check_rejected_replacements("sql-pinned-capture", law, original, mutants)
 
@@ -8008,8 +8046,12 @@ class ShellTests(unittest.TestCase):
              'parts.push(kept);',
              ('parts.push(sections);', '')),
             ("an owner's section entry names its place and is kept only where that owner owned it at the cut (SHARD-v2 typed reads, R30)",
-             'Ok(shard) => { owned.insert(place, shard == *owner); shard == *owner }',
-             ('Ok(shard) => { owned.insert(place, true); true }', 'Ok(shard) => { owned.insert(place, shard != *owner); shard != *owner }')),
+             "sections.retaining_places(|place| Ok(self.owner_of(&key.table, place)? == *owner))?",
+             ("sections.retaining_places(|_| Ok(true))?", "sections.retaining_places(|place| Ok(self.owner_of(&key.table, place)? != *owner))?")),
+            ("owner authority decodes the place from the signed key and propagates errors",
+             "match owns(&place) {", ("match Ok(true) {",)),
+            ("owner authority decodes the place from the signed key and propagates errors",
+             "failure.map_or(Ok(sections), Err)", ("Ok(sections)",)),
             ("a placed read judges expiry and visibility at the pinned cut's own time, the same for every owner (SHARD-v2 typed reads, R36)",
              'self.cut.system_time = cut.time(&source).await?;',
              ('', 'self.cut.system_time = self.head.cut().system_time;')),
@@ -10171,11 +10213,11 @@ class ShellTests(unittest.TestCase):
         shell = "ordered-packs"
         for law, original, replacements in (
             ("the SQL ordered read binds the active declaration and derives the section key under the pinned table incarnation",
-             "partition.declaration(table, &declaration.name).as_ref() != Some(declaration)",
-             ("partition.declaration(table, &declaration.name).is_none()",)),
+             ".filter(|held| held == declaration).ok_or_else(missing)?;",
+             (".ok_or_else(missing)?;",)),
             ("the SQL ordered read binds the active declaration and derives the section key under the pinned table incarnation",
-             "targets(declaration, definition.generation)?.into_iter().nth(ordinal)",
-             ("targets(declaration, declaration.generation)?.into_iter().nth(ordinal)",)),
+             "targets(&held, definition.generation)?.into_iter().nth(ordinal)",
+             ("targets(&held, declaration.generation)?.into_iter().nth(ordinal)",)),
             ("the SQL ordered read binds the active declaration and derives the section key under the pinned table incarnation",
              "let target = captured_target(partition, declaration, ordinal)?;",
              ("let target = targets(declaration, 0)?.into_iter().next().unwrap();",)),

@@ -130,7 +130,7 @@
         "rust/crates/query/src/text_scores.rs"
       ],
       "require": {
-        "SQL reads rare document frequencies from admitted postings at the pinned place": "(?s)let labels = label_index_versions\\(source\\.owner\\.snapshot\\(\\).*?source\\.admitted = Some\\(labels\\.keys\\(\\)\\.copied\\(\\)\\.collect\\(\\)\\);.*?let section = source\\.read\\(\\);\\s*for entry in place_entries\\(&section, source, place, TEXT_TERM, Some\\(term\\)\\) \\{.*?if mode\\.admits\\(label\\) \\{ count \\+= 1; \\}"
+        "SQL reads rare document frequencies from admitted postings at the pinned place": "(?s)let labels = label_index_versions\\(source\\.owner\\.snapshot\\(\\).*?source\\.admitted = Some\\(labels\\.keys\\(\\)\\.copied\\(\\)\\.collect\\(\\)\\);.*?let section = source\\.read\\(\\);\\s*for entry in place_entries\\(&section, source, place, TEXT_TERM, Some\\(term\\)\\) \\{.*?if mode\\.admits\\(label\\) \\{ \\*count \\+= 1; \\}"
       }
     },
     {

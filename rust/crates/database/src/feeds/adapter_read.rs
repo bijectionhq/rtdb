@@ -20,7 +20,7 @@ use rtdb_typed::{
     model::{Defined, TableName, held_table},
     query::{Query, Shape},
     ranked_sections::RankedSectionsAtPlace,
-    read::{self, AdapterOrigin, AdapterRow, AdapterWork, KeyIndex, LocalRankedSections, RankedSectionViews, SectionSource, Seek, TypedAnswer, unknown_table},
+    read::{self, AdapterOrigin, AdapterRow, AdapterWork, KeyIndex, LocalRankedSections, OwnerSectionSource, RankedSectionViews, SectionSource, Seek, TypedAnswer, unknown_table},
     seek::Index,
 };
 use rtdb_value::{
@@ -232,23 +232,7 @@ impl DurableSections<'_> {
         for (owner, head) in &placed.heads {
             let captured = OrderedRanges::open(head, self.storage, at_owner(head, self.cut), &tables).await?;
             let sections = captured.index_sections(key, range, &self.derivation, budget).await?;
-            let failure = std::cell::RefCell::new(None);
-            let owned = std::cell::RefCell::new(BTreeMap::<Vec<u8>, bool>::new());
-            let kept = sections.retaining(|entry| {
-                let Some((place, _)) = split_ordered_place(&entry.key) else {
-                    failure.borrow_mut().get_or_insert_with(|| Anomaly::from_code(
-                        rtdb_typed::errors::CORRUPT_SECTION, "A section entry of a placed table names no place",
-                    ));
-                    return false;
-                };
-                let mut owned = owned.borrow_mut();
-                if let Some(held) = owned.get(&place) { return *held; }
-                match self.owner_of(&key.table, &place) {
-                    Ok(shard) => { owned.insert(place, shard == *owner); shard == *owner }
-                    Err(error) => { failure.borrow_mut().get_or_insert(error); false }
-                }
-            });
-            if let Some(error) = failure.into_inner() { return Err(error); }
+            let kept = sections.retaining_places(|place| Ok(self.owner_of(&key.table, place)? == *owner))?;
             parts.push(kept);
         }
         Ok(parts)
@@ -316,9 +300,19 @@ fn at_owner(head: &CapturedHead, cut: Cut) -> Cut {
     Cut { basis: Basis::new(head.cut().basis.database_id(), cut.basis.position()), system_time: cut.system_time }
 }
 
-impl SectionSource for DurableSections<'_> {
+impl OwnerSectionSource for DurableSections<'_> {
     type Budget = ReadBudget;
     type Sections = IndexSections;
+
+    async fn owner_sections(&self, key: &SectionKey, range: &KeyRange, budget: &mut ReadBudget) -> Result<Vec<IndexSections>> {
+        if self.ranked.is_none() && self.placed_read(&key.table) {
+            return self.placed_sections(key, range, budget).await;
+        }
+        Ok(vec![self.sections(key, range, &[], budget).await?])
+    }
+}
+
+impl SectionSource for DurableSections<'_> {
     type RankedSections = RankedViews;
 
     fn text_statistics(
@@ -482,15 +476,6 @@ impl SectionSource for DurableSections<'_> {
             let derivation = RoutedDerivation { base: TypedDerivation { definitions }, routers: routers.to_vec() };
             self.range.index_sections(key, range, &derivation, budget).await
         }
-    }
-
-    async fn owner_sections(&self, key: &SectionKey, range: &KeyRange, routers: &[CommittedRouter], budget: &mut ReadBudget)
-        -> Result<Vec<IndexSections>>
-    {
-        if self.ranked.is_none() && self.placed_read(&key.table) {
-            return self.placed_sections(key, range, budget).await;
-        }
-        self.sections(key, range, routers, budget).await.map(|sections| vec![sections])
     }
 
     async fn routers(&self, budget: &mut ReadBudget) -> Result<Vec<CommittedRouter>> {

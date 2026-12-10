@@ -205,17 +205,21 @@ impl Partition {
     /// ([`crate::index::declarations_at`]), never a declaration a later version changed; a read of one shard reads its own
     /// definition as before.
     pub fn declarations(&self, table: &TableRef) -> Vec<rtdb_format::derived::IndexDeclaration> {
+        self.definition(table).map(|definition| definition.side_indexes.values().cloned().collect()).unwrap_or_default()
+    }
+
+    /// Active SQL declarations in this partition's catalog at its cut.
+    pub fn index_declarations(&self) -> Vec<rtdb_format::derived::IndexDeclaration> {
         match &self.pin {
-            PartitionPin::Owner(_) => crate::index::declarations_at(&self.read.head().meta, self.cut_time()).into_iter()
-                .filter(|declaration| &declaration.table == table).collect(),
-            PartitionPin::Whole | PartitionPin::Missing(_) => self.read.definition(table)
-                .map(|definition| definition.side_indexes.values().cloned().collect()).unwrap_or_default(),
+            PartitionPin::Owner(_) => crate::index::declarations_at(&self.read.head().meta, self.cut_time()),
+            PartitionPin::Whole | PartitionPin::Missing(_) => self.read.definitions()
+                .flat_map(|(_, definition)| definition.side_indexes.values().cloned()).collect(),
         }
     }
 
     /// The declaration `name` of `table` in force at the cut ([`Self::declarations`]).
     pub fn declaration(&self, table: &TableRef, name: &str) -> Option<rtdb_format::derived::IndexDeclaration> {
-        self.declarations(table).into_iter().find(|declaration| declaration.name == name)
+        self.definition(table)?.side_indexes.get(name).cloned()
     }
 }
 
@@ -566,15 +570,12 @@ impl DatabaseCapture {
         storage: Arc<BufferPool>,
         pins: Option<&CapturePins>,
     ) -> Result<Self> {
-        let parts: Vec<Partition> = reads
-            .into_iter()
-            .flat_map(|(shard, read)| {
-                let pin = pins.map_or(PartitionPin::Missing(shard), |pins| pins.of(shard));
-                PartitionShare::shares_of(shard, placement)
-                    .into_iter()
-                    .map(move |share| Partition::new(read.clone(), share).pinned(pin.clone()))
-            })
-            .collect();
+        let mut parts = Vec::new();
+        for (shard, read) in reads {
+            let pin = pins.map_or(PartitionPin::Missing(shard), |pins| pins.of(shard));
+            let shares = PartitionShare::shares_at(shard, placement, cut.basis.position())?;
+            parts.extend(shares.into_iter().map(|share| Partition::new(read.clone(), share).pinned(pin.clone())));
+        }
         let partitions = NonEmpty::try_from_vec(parts).ok_or_else(|| {
             Anomaly::from_code(crate::errors::NO_PART, "A sharded capture holds no partition")
         })?;

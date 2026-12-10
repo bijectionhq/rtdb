@@ -180,7 +180,8 @@ async fn bind(
         {
             return Err(section_missing(table));
         }
-        let bounds = rtdb_query_scan::basis::bounds(scan, read.snapshot(), execution).await?;
+        let system_limit = database.partition_system_limit(owner, table);
+        let bounds = rtdb_query_scan::basis::bounds_at(scan, system_limit, execution).await?;
         epoch_eligible &= bounds.system_time.lower() == owner.cut_time()
             && bounds.valid_time.lower() >= owner.cut_time() && !read.snapshot().has_overlays();
         let held = if hidden || read.snapshot().placement(table).is_home() {
@@ -236,16 +237,15 @@ async fn bind(
                 }
             }
         }
-        if query.has_patterns() && epoch_eligible {
+        if query.has_patterns() && epoch_eligible && first.snapshot().placement(table).is_home() {
             published = select_epochs(&sources, &key, &terms, access);
         }
     }
-    for source in &sources { source.owner.require_pinned(table)?; }
     let footprint = TextStatisticsFootprint {
         exact_statistics: !matches!(published, Ok(Some(_))),
         text_statistics_partition_limit: published.is_err(),
     };
-    let mut corpus = Corpus::default();
+    let mut totals = epochs::TextStatistics { documents: 0, length: 0, frequencies: vec![0; terms.len()] };
     match published {
         Ok(Some(statistics)) => {
             for (source, statistics) in sources.iter_mut().zip(statistics) {
@@ -275,11 +275,8 @@ async fn bind(
                     source.labels = Some(labels);
                 }
                 for (place, part) in source.places().iter().zip(statistics) {
-                    let stats = part.statistics;
-                    corpus.documents += u64::try_from(stats.documents).map_err(|_| section_missing(table))?;
-                    corpus.tokens += u64::try_from(stats.length).map_err(|_| section_missing(table))?;
-                    for ((term, count), mode) in terms.iter().zip(stats.frequencies).zip(part.rare) {
-                        let mut count = u64::try_from(count).map_err(|_| section_missing(table))?;
+                    let mut stats = part.statistics;
+                    for ((term, count), mode) in terms.iter().zip(&mut stats.frequencies).zip(part.rare) {
                         if mode.needs_postings() {
                             let section = source.read();
                             for entry in place_entries(&section, source, place, TEXT_TERM, Some(term)) {
@@ -289,34 +286,58 @@ async fn bind(
                                         .copied().ok_or_else(|| section_missing(table))?,
                                     _ => None,
                                 };
-                                if mode.admits(label) { count += 1; }
+                                if mode.admits(label) { *count += 1; }
                             }
                         }
-                        *corpus.frequencies.entry(term.clone()).or_default() += count;
                     }
+                    accumulate(&mut totals, stats);
                 }
             }
         }
         Ok(None) | Err(epochs::PartitionLimit) => {
             for source in &sources {
                 let section = source.read();
-                for entry in corpus_entries(&section, source, TEXT_DOCUMENT, None) {
-                    context.check_cancelled()?;
-                    corpus.documents += 1;
-                    corpus.tokens += u64::try_from(entry.summary.length).map_err(|_| section_missing(table))?;
-                }
-                for term in &terms {
-                    let mut frequency = 0;
-                    for _ in corpus_entries(&section, source, TEXT_TERM, Some(term)) {
-                        context.check_cancelled()?;
-                        frequency += 1;
-                    }
-                    *corpus.frequencies.entry(term.clone()).or_default() += frequency;
-                }
+                let exact = exact_statistics(execution, source, &section, &terms)?;
+                accumulate(&mut totals, exact);
             }
         }
     }
+    for source in &sources { source.owner.require_pinned(table)?; }
+    let count = |count| u64::try_from(count).map_err(|_| section_missing(table));
+    let corpus = Corpus {
+        documents: count(totals.documents)?,
+        tokens: count(totals.length)?,
+        frequencies: terms.into_iter().zip(totals.frequencies)
+            .map(|(term, frequency)| Ok((term, count(frequency)?))).collect::<Result<_>>()?,
+    };
     Ok((Scorer::new(query, Statistics::Corpus(&corpus)), footprint))
+}
+
+fn accumulate(total: &mut epochs::TextStatistics, part: epochs::TextStatistics) {
+    total.documents += part.documents;
+    total.length += part.length;
+    for (count, local) in total.frequencies.iter_mut().zip(part.frequencies) { *count += local; }
+}
+
+fn exact_statistics(
+    execution: &Execution, source: &CorpusSource<'_>, section: &IndexRead<'_>, terms: &BTreeSet<String>,
+) -> Result<epochs::TextStatistics> {
+    let mut documents = 0;
+    let mut length = 0;
+    for entry in corpus_entries(section, source, TEXT_DOCUMENT, None) {
+        execution.context.check_cancelled()?;
+        documents += 1;
+        length += i128::from(entry.summary.length);
+    }
+    let frequencies = terms.iter().map(|term| {
+        let mut frequency = 0;
+        for _ in corpus_entries(section, source, TEXT_TERM, Some(term)) {
+            execution.context.check_cancelled()?;
+            frequency += 1;
+        }
+        Ok(frequency)
+    }).collect::<Result<_>>()?;
+    Ok(epochs::TextStatistics { documents, length, frequencies })
 }
 
 struct CorpusSource<'a> {
@@ -350,7 +371,8 @@ fn place_entries<'read, 'section>(
     let mut prefix = ordered_place(place);
     prefix.push(kind);
     if let Some(term) = term { ordered_bytes(term.as_bytes(), &mut prefix); }
-    section.entries_bitemporal(&prefix_range(prefix), ScanDirection::Forward, source.bounds, source.owner.cut_time().0)
+    let now = source.owner.cut_time().0;
+    section.entries_bitemporal(&prefix_range(prefix), ScanDirection::Forward, source.bounds, now)
 }
 
 fn select_epochs(

@@ -1487,7 +1487,6 @@
    "rtdb.sql/control-size",
    "rtdb.sql/illegal-arg",
    "rtdb.sql/index-building",
-   "rtdb.sql/index-placement",
    "rtdb.sql/invalid-query-plan",
    "rtdb.sql/invalid-sql-tx-op",
    "rtdb.sql/lead-lag-default-expr",
@@ -11692,6 +11691,12 @@
     "proto.message rtdb.cell.v1.PoolHeadReplayContinuation.TransitionPoint"
    ],
    "reason": "Pass C \u00a73.5 and DEVIATIONS amendment 11 use the opaque FeedPosition for pool head replay, so retire the unused rtdb.cell.v1.PoolHeadReplayContinuation and its nested messages."
+  },
+  {
+   "names": [
+    "error.code rtdb.sql/index-placement"
+   ],
+   "reason": "Wave 46 I9: retire rtdb.sql/index-placement when a placed declaration can be read from its pinned owners; activation now uses all-owner signed coverage."
   }
  ]
 }

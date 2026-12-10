@@ -105,9 +105,11 @@ It nets that read's transaction-local events with the retained sections and appl
   A placed table's stage is global metadata that every owner folds on the pinned decision basis.
   A placed table's SQL scan reads every owner under the one pinned capture its read was admitted with (`CapturePins`), and refuses `rtdb.shard/pin-missing` where an owner has none and the pin's lease error where it lapsed.
   Lowering the SQL system-time cap retains those owner pins.
-  A placed scan takes its declarations, label epochs and routers from the pinned owners at the admitted cut.
-  The scorer sums the epochs of the selected places under one `PartitionBudget` and uses exact signed statistics from the same capture if any epoch is inadmissible.
-  A covered placed release refuses `rtdb.sql/index-placement` pending the complete capture handoff.
+  A placed scan takes its declarations, signed sections, label epochs and committed routers from the pinned owners at the admitted cut.
+  Each owner contributes only the places it held at the cut, and ordered SQL scans merge the owners' heads in index order.
+  The scorer admits published epochs across the selected places under one `PartitionBudget`.
+  Patterns on placed tables, historical windows, inspected reads, overlays, missing checkpoints and an exhausted epoch budget use the exact corpus from the same captured signed sections.
+  A release activates a placed declaration once signed-section coverage is complete across its owners.
 - Applying a write adds its entries to the active live segment's `HeadSection`; freezing a segment freezes its head sections with its rows, and erase masking applies to both.
 - A declared total (wave 46 I6, round-27 E7) is an ordered projection keyed by place and group values, with one count and the declared Int64 or Decimal sums.
   A Decimal input has precision from 1 to 38 digits and scale from zero through precision.

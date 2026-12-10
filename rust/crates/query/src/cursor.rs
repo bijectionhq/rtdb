@@ -1006,7 +1006,7 @@ fn collect_index_declarations(
     for (db, database) in catalog.database_snapshots() {
         for declaration in database.index_declarations() {
             seen.entry((db.as_str(), declaration.table.clone(), declaration.name.clone()))
-                .or_insert_with(|| declaration.clone());
+                .or_insert(declaration);
         }
     }
     seen.into_values().collect()

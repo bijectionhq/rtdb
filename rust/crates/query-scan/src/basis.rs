@@ -21,6 +21,11 @@ pub async fn bounds(
     snapshot: &Snapshot,
     work: &impl ScanBasis,
 ) -> Result<TemporalBounds> {
+    bounds_at(scan, work.system_limit(&scan.table.name.database, snapshot)?, work).await
+}
+
+/// Resolves both scan windows at the already admitted system limit.
+pub async fn bounds_at(scan: &Scan, system_limit: Option<Timestamp>, work: &impl ScanBasis) -> Result<TemporalBounds> {
     let valid = work.selector(&scan.valid_time).await?;
     let clock = if valid == Selector::Default {
         work.current_time().as_micros()?
@@ -29,7 +34,7 @@ pub async fn bounds(
     };
     let valid_time = valid.interval(clock)?;
     let system = work.selector(&scan.system_time).await?;
-    let system_time = if let Some(system_limit) = work.system_limit(&scan.table.name.database, snapshot)? {
+    let system_time = if let Some(system_limit) = system_limit {
         window(system_limit, clock, system, Selector::All)?.system_time
     } else {
         if system != Selector::Default {

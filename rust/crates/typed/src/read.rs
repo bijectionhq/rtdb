@@ -93,10 +93,17 @@ pub enum VectorRouting {
     Exact,
 }
 
-/// Resources and views are held by the caller at one admitted cut.
-pub trait SectionSource: Sync {
+/// Signed sections from the owners of an admitted cut, restricted to the places each owner held.
+pub trait OwnerSectionSource: Sync {
     type Budget: Admission;
     type Sections: ReadSections;
+
+    fn owner_sections(&self, key: &SectionKey, range: &KeyRange, budget: &mut Self::Budget)
+        -> impl Future<Output = Result<Vec<Self::Sections>>> + Send;
+}
+
+/// Resources and views are held by the caller at one admitted cut.
+pub trait SectionSource: OwnerSectionSource {
     type RankedSections: RankedSectionViews;
 
     fn generation(&self, table: &TableRef) -> u64;
@@ -126,16 +133,6 @@ pub trait SectionSource: Sync {
     fn sections(&self, key: &SectionKey, range: &KeyRange, routers: &[CommittedRouter], budget: &mut Self::Budget)
         -> impl Future<Output = Result<Self::Sections>> + Send;
     fn routers(&self, budget: &mut Self::Budget) -> impl Future<Output = Result<Vec<CommittedRouter>>> + Send;
-
-    /// The sections of `key` within `range` as each owner of the pinned cut holds them, in shard order, each holding
-    /// only the entries of the places that owner owned at the cut. A source with one owner has one set: `sections`.
-    /// A total reads each owner's set apart, so that each contributes a wide partial and the overflow policy acts once, on
-    /// their combination (SHARD-v2 R35).
-    fn owner_sections(&self, key: &SectionKey, range: &KeyRange, routers: &[CommittedRouter], budget: &mut Self::Budget)
-        -> impl Future<Output = Result<Vec<Self::Sections>>> + Send
-    {
-        async move { Ok(vec![self.sections(key, range, routers, budget).await?]) }
-    }
 
     /// Hold the owners of the selected places through every projection and row seek of this rank.
     fn open_ranked(
@@ -1281,7 +1278,7 @@ async fn total_answer<S: SectionSource>(
         let summary = SummaryWitness::total(&total, *overflow);
         return Ok((Answer::Total { count: 0, sums: vec![0; sums.len()] }, footprint(key, ranges, None, summary)));
     };
-    let owned = captured.owner_sections(&key, &(first.0.clone(), last.1.clone()), &[], budget).await?;
+    let owned = captured.owner_sections(&key, &(first.0.clone(), last.1.clone()), budget).await?;
     let reads: Vec<_> = owned.iter().map(ReadSections::read).collect();
     let admitted = if matches!(access, RowAccess::Labels(_)) && grouped_label.is_none() {
         let mut rows = BTreeSet::new();

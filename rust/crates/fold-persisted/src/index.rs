@@ -21,7 +21,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_core::erasure::LineageErasures;
 use rtdb_format::derived::IndexDeclaration;
 use rtdb_typed::index::{projection::VersionId, section::{EraseMask, IndexRead, Section, SectionKey, Sign, SignedEntry}};
-use rtdb_value::index_key::KeyRange;
+use rtdb_value::index_key::{KeyRange, ordered_place, split_ordered_place};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{error::{Anomaly, Result}, id::{Iid, TableRef}, timestamp::Timestamp};
 use sha2::{Digest as _, Sha256};
@@ -111,9 +111,29 @@ impl IndexSections {
 
     /// These sections without the entries `keep` refuses: the authority filter of a read across owners, which keeps only
     /// the entries of the places the owner held at the cut (SHARD-v2, R30: filtered before any merge).
-    pub fn retaining(&self, keep: impl Fn(&SignedEntry) -> bool) -> Self {
-        let sections: Vec<Section> = self.sections.iter().map(|section| section.retaining(&keep)).collect();
+    pub fn retaining(&self, mut keep: impl FnMut(&SignedEntry) -> bool) -> Self {
+        let sections: Vec<Section> = self.sections.iter().map(|section| section.retaining(&mut keep)).collect();
         Self { sections: sections.into(), mask: Arc::clone(&self.mask), cut: self.cut, _memory: self._memory.clone() }
+    }
+
+    /// Applies a cut's place authority to every signed entry before any owner runs are merged.
+    pub fn retaining_places(&self, mut owns: impl FnMut(&[u8]) -> Result<bool>) -> Result<Self> {
+        let mut failure = None;
+        let mut last: Option<(Vec<u8>, bool)> = None;
+        let sections = self.retaining(|entry| {
+            if failure.is_some() { return false; }
+            if let Some((prefix, keep)) = &last && entry.key.starts_with(prefix) { return *keep; }
+            let Some((place, _)) = split_ordered_place(&entry.key) else {
+                failure = Some(Anomaly::from_code(rtdb_typed::errors::CORRUPT_SECTION,
+                    "A signed index entry names no place"));
+                return false;
+            };
+            match owns(&place) {
+                Ok(keep) => { last = Some((ordered_place(&place), keep)); keep }
+                Err(error) => { failure = Some(error); false }
+            }
+        });
+        failure.map_or(Ok(sections), Err)
     }
 
     /// The sections of several owners at one cut as one set. Nothing is ordered here: the read over the union merges the
@@ -440,10 +460,6 @@ mod tests {
         sections.read().scan(&(Vec::new(), Vec::new())).iter().map(|entry| entry.key.clone()).collect()
     }
 
-    fn place_of(entry: &SignedEntry) -> Vec<u8> { rtdb_value::index_key::split_ordered_place(&entry.key).unwrap().0 }
-
-    /// The giver kept the entries of place `b`, which moved to the receiver: only the owner at the cut is read, and the union
-    /// of the owners' sections is read in the index's own key order. (Unrun; fixtures guessed.)
     #[test]
     fn owner_sections_keep_only_the_places_their_owner_held_and_merge_in_key_order() {
         let giver = held(vec![entry(&place_key(b"a", b"1"), 1, 3, Sign::Plus), entry(&place_key(b"b", b"1"), 2, 3, Sign::Plus)]);
@@ -451,11 +467,17 @@ mod tests {
         let stale = IndexSections::union([giver.clone(), receiver.clone()]).unwrap();
         assert_eq!(keys_of(&stale).len(), 4, "unfiltered, the giver's entry of the moved place b is read twice");
         let authoritative = IndexSections::union([
-            giver.retaining(|entry| place_of(entry) == b"a"),
-            receiver.retaining(|entry| place_of(entry) != b"a"),
+            giver.retaining_places(|place| Ok(place == b"a")).unwrap(),
+            receiver.retaining_places(|place| Ok(place != b"a")).unwrap(),
         ]).unwrap();
         assert_eq!(keys_of(&authoritative), [place_key(b"a", b"1"), place_key(b"b", b"0"), place_key(b"c", b"1")]);
         assert_eq!(authoritative.cut(), 9);
+    }
+
+    #[test]
+    fn filtering_owned_sections_refuses_a_key_without_a_place() {
+        let sections = held(vec![entry(b"unterminated", 1, 3, Sign::Plus)]);
+        assert_eq!(sections.retaining_places(|_| Ok(true)).err().unwrap().code.name, "rtdb.index/corrupt-section");
     }
 
     /// Two owners each hold an `i128::MAX` sum: each partial fits, their exact combination does not, and the policy acts once.

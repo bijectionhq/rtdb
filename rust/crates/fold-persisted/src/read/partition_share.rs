@@ -1,7 +1,7 @@
 use rtdb_format::log_record::shard::ShardId;
-use rtdb_value::id::{Iid, PlacementClass};
+use rtdb_value::{error::Result, id::{Iid, PlacementClass}};
 
-use crate::history::{PlacedRange, ShardPlacement};
+use crate::history::ShardPlacement;
 
 /// The top of the four-byte prefix space, the exclusive end of a range that reaches it.
 const TOP: u64 = 1 << 32;
@@ -30,28 +30,18 @@ impl PartitionShare {
     /// The partitions `shard`'s state is read as under `placement`: one per prefix range it owns, and, for home, one more
     /// for the tables placed at `Home`. Home owns every prefix no other shard's range covers; while no other shard owns
     /// one, home's state is read whole.
-    pub fn shares_of(shard: ShardId, placement: &ShardPlacement) -> Vec<Self> {
-        let others: Vec<(u64, u64)> = placement.shards().filter(|other| *other != ShardId::HOME)
-            .flat_map(|other| placement.ranges_of(other))
-            .filter_map(|range| match range {
-                PlacedRange::Prefixes { start, end } => Some((u64::from(start), end.map_or(TOP, u64::from))),
-                PlacedRange::Home => None,
-            })
-            .collect();
+    pub fn shares_at(shard: ShardId, placement: &ShardPlacement, cut: u64) -> Result<Vec<Self>> {
+        let mut ranges = placement.prefix_ranges_at(cut)?.peekable();
         if shard != ShardId::HOME {
-            return placement.ranges_of(shard).into_iter().filter_map(|range| match range {
-                PlacedRange::Prefixes { start, end } => Some(Self::prefixes(u64::from(start), end.map_or(TOP, u64::from))),
-                PlacedRange::Home => None,
-            }).collect();
+            return Ok(ranges.filter(|(_, _, owner)| *owner == shard)
+                .map(|(start, end, _)| Self::prefixes(start, end)).collect());
         }
-        if others.is_empty() {
-            return vec![Self::Whole];
+        if ranges.peek().is_none() {
+            return Ok(vec![Self::Whole]);
         }
-        let mut owned = others;
-        owned.sort_unstable();
         let mut gaps = Vec::new();
         let mut next = 0;
-        for (start, end) in owned {
+        for (start, end, _) in ranges {
             if next < start {
                 gaps.push(Self::prefixes(next, start));
             }
@@ -61,7 +51,7 @@ impl PartitionShare {
             gaps.push(Self::prefixes(next, TOP));
         }
         gaps.push(Self::Shard { placed: None, home: true });
-        gaps
+        Ok(gaps)
     }
 
     /// The share of the placed rows whose prefixes lie in `[start, end)`, `start < end <= 2^32`.
@@ -103,14 +93,26 @@ mod tests {
     fn each_shard_s_partitions_serve_only_the_rows_it_owns() {
         let placement = placement();
         let placed = |start: [u8; 4], end: [u8; 4]| PartitionShare::Shard { placed: Some((iid(start, 0), iid(end, 0xff))), home: false };
-        assert_eq!(PartitionShare::shares_of(ShardId(1), &placement), vec![placed([0x40, 0, 0, 0], [0x7f, 0xff, 0xff, 0xff])]);
-        assert_eq!(PartitionShare::shares_of(ShardId::HOME, &placement), vec![
+        assert_eq!(PartitionShare::shares_at(ShardId(1), &placement, 2).unwrap(), vec![placed([0x40, 0, 0, 0], [0x7f, 0xff, 0xff, 0xff])]);
+        assert_eq!(PartitionShare::shares_at(ShardId::HOME, &placement, 2).unwrap(), vec![
             placed([0, 0, 0, 0], [0x3f, 0xff, 0xff, 0xff]),
             placed([0xc0, 0, 0, 0], [0xff, 0xff, 0xff, 0xff]),
             PartitionShare::Shard { placed: None, home: true },
         ], "home owns every prefix no other shard's range covers, and every table placed at Home");
-        assert_eq!(PartitionShare::shares_of(ShardId::HOME, &ShardPlacement::default()), vec![PartitionShare::Whole],
+        assert_eq!(PartitionShare::shares_at(ShardId::HOME, &ShardPlacement::default(), 0).unwrap(), vec![PartitionShare::Whole],
             "home alone is read whole");
+    }
+
+    #[test]
+    fn partition_shares_follow_the_cut_across_a_placement_change() {
+        let placement = placement();
+        let share = PartitionShare::prefixes(0x8000_0000, 0xc000_0000);
+        assert!(PartitionShare::shares_at(ShardId(2), &placement, 1).unwrap().is_empty());
+        assert!(PartitionShare::shares_at(ShardId::HOME, &placement, 1).unwrap()
+            .contains(&PartitionShare::prefixes(0x8000_0000, TOP)));
+        assert_eq!(PartitionShare::shares_at(ShardId(2), &placement, 2).unwrap(), [share]);
+        assert!(PartitionShare::shares_at(ShardId::HOME, &placement, 2).unwrap()
+            .contains(&PartitionShare::prefixes(0xc000_0000, TOP)));
     }
 
     #[test]

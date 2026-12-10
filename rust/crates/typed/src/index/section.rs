@@ -236,7 +236,7 @@ impl Section {
     pub fn within(&self, range: &KeyRange) -> Section { Self::sorted(self.in_range(range).to_vec()) }
 
     /// This section without the entries `keep` refuses, as an erase rewrites a segment's section.
-    pub fn retaining(&self, keep: impl Fn(&SignedEntry) -> bool) -> Section {
+    pub fn retaining(&self, mut keep: impl FnMut(&SignedEntry) -> bool) -> Section {
         Self::sorted(self.entries.iter().filter(|entry| keep(entry)).cloned().collect())
     }
 

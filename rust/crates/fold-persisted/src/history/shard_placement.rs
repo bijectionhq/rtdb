@@ -370,6 +370,17 @@ impl ShardPlacement {
     /// log is trimmed: a cut below the version that map stands at is refused [`crate::errors::PLACEMENT_TRIMMED`]. A
     /// database of one shard folded no `Place`, so it answers home at every cut.
     pub fn owner_at(&self, place: Place, at: u64) -> Result<Owner> {
+        let step = self.step_at(at)?;
+        let Place::At(prefix) = place else { return Ok(self.home()) };
+        let prefix = u32::from_be_bytes(prefix);
+        let (ranges, epochs) = step.map_or((&self.ranges, &self.epochs), |step| (&step.ranges, &step.epochs));
+        Ok(match ranges.range(..=prefix).next_back() {
+            Some((_, &(end, shard))) if u64::from(prefix) < end => Owner { shard: ShardId(shard), epoch: epochs.get(&shard).copied() },
+            _ => self.home(),
+        })
+    }
+
+    fn step_at(&self, at: u64) -> Result<Option<&PlacementStep>> {
         let steps = &self.trail.0;
         let floor = steps.first().map_or(self.version, |step| step.version);
         if at < floor {
@@ -377,14 +388,13 @@ impl ShardPlacement {
                 "The placement map no longer holds the Place records below the cut")
                 .with_context("cut", at.into()).with_context("floor", floor.into()));
         }
-        let Place::At(prefix) = place else { return Ok(self.home()) };
-        let prefix = u32::from_be_bytes(prefix);
-        let found = steps.partition_point(|step| step.version <= at).checked_sub(1).map(|index| &steps[index]);
-        let (ranges, epochs) = found.map_or((&self.ranges, &self.epochs), |step| (&step.ranges, &step.epochs));
-        Ok(match ranges.range(..=prefix).next_back() {
-            Some((_, &(end, shard))) if u64::from(prefix) < end => Owner { shard: ShardId(shard), epoch: epochs.get(&shard).copied() },
-            _ => self.home(),
-        })
+        Ok(steps.partition_point(|step| step.version <= at).checked_sub(1).map(|index| &steps[index]))
+    }
+
+    /// Non-home ranges at the cut, in prefix order, with their exclusive end and owner.
+    pub(crate) fn prefix_ranges_at(&self, at: u64) -> Result<impl Iterator<Item = (u64, u64, ShardId)> + '_> {
+        let ranges = self.step_at(at)?.map_or(&self.ranges, |step| &step.ranges);
+        Ok(ranges.iter().map(|(&start, &(end, shard))| (u64::from(start), end, ShardId(shard))))
     }
 
     /// Every shard that owned `place` at `after` or at some version of `(after, through]` (SHARD-v2 R58): the owners a

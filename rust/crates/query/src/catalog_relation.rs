@@ -729,12 +729,9 @@ fn catalog_pages(
             VirtualRelationId::Indexes => {
                 let mut declarations = BTreeMap::new();
                 for declaration in context.catalog.database(database)?.index_declarations() {
-                    declarations
-                        .entry((&declaration.table, declaration.name.as_str()))
-                        .and_modify(|existing: &mut &rtdb_format::derived::IndexDeclaration| {
-                            if declaration.generation > existing.generation { *existing = declaration; }
-                        })
-                        .or_insert(declaration);
+                    let key = (declaration.table.clone(), declaration.name.clone());
+                    let existing = declarations.entry(key).or_insert_with(|| declaration.clone());
+                    if declaration.generation > existing.generation { *existing = declaration; }
                 }
                 for (index, declaration) in declarations.values().enumerate() {
                     context.check_cancelled_at(index)?;
