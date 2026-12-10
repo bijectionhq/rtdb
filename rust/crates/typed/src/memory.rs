@@ -405,16 +405,21 @@ impl MemoryDatabase {
         self.retained(since).map_err(|_| DerivedReadToken::invalid())?;
         let mut matcher = witness.footprint().matcher(use_as);
         let selection = witness.selection();
+        let predicate = selection.predicate();
         let time = witness.footprint().total_time();
         let valid = if time.is_some_and(|time| time.frame.moving_valid_time) { ValidSelect::All } else { selection.valid };
         let matching_commit = self.history.range((std::ops::Bound::Excluded(since), std::ops::Bound::Included(self.head))).find_map(|(&at, entry)| {
             let changed = entry.changes.get(&selection.table);
             let new_place = !selection.families.is_empty() && changed.is_some_and(|change| change.images.iter().any(|(_, row)|
-                selection.predicate().admits_place(&row.place) && !witness.footprint().covers_place(&row.place)));
-            let invalidated = new_place || changed.is_some_and(|change| change.wholesale.is_some());
+                predicate.admits_place(&row.place) && !witness.footprint().covers_place(&row.place)));
             let table = entry.state.tables.get(&selection.table);
             let label = table.and_then(|table| table.visibility.as_ref());
             let access = scope.for_table(label.is_some());
+            let place_changed = witness.footprint().is_place_selection() && changed.is_some_and(|change| {
+                change.images.iter().any(|(_, row)| predicate.matches(row)
+                    && access.admits(label.and_then(|label| typed_label(row, &label.column))))
+            });
+            let invalidated = place_changed || new_place || changed.is_some_and(|change| change.wholesale.is_some());
             let admitted = |signed: &crate::index::section::SignedEntry| {
                 table.into_iter().flat_map(|table| table.rows.values().flatten())
                     .find(|version| version.version == signed.version)
@@ -781,7 +786,7 @@ impl Predecessor for PredecessorView<'_> {
         let label = table.visibility.as_ref().map(|visibility| visibility.column.as_str());
         let access = self.scope.for_table(label.is_some());
         let possible = self.db.match_witness(witness, Use::Unchanged, self.scope, time).map_err(invalid)?.is_some()
-            || before.tables.get(name).is_some_and(|table| table.rows.values().flatten().any(|event| {
+            || (table.def.def.expires || !self.erased.is_empty()) && before.tables.get(name).is_some_and(|table| table.rows.values().flatten().any(|event| {
                 event.row.as_ref().is_some_and(|row| query.predicate.matches(row) && row.live_at(at.system_time.0)
                     && (event.erased(self.erased) || !row.live_at(time.0)))
             }));
@@ -920,6 +925,39 @@ mod tests {
         };
         assert_eq!((valid(None, 4), valid(None, 5), valid(None, 9), valid(None, 10)), (1, 0, 0, 1));
         assert_eq!(valid(Some(before), 5), 1);
+    }
+
+    #[test]
+    fn answer_guard_compares_complete_groups_with_or_without_a_section() {
+        use crate::query::Measure;
+        for indexed in [false, true] {
+            let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+            let Mutation::Define(mut def) = definition() else { unreachable!() };
+            if indexed {
+                def.indexes[0].kind = IndexKind::Ordered { columns: vec!["body".into()] };
+            } else {
+                def.indexes.clear();
+            }
+            apply(&mut db, 1, vec![Mutation::Define(def)]);
+            apply(&mut db, 2, vec![put(1, "original", b"subject")]);
+            let query = Query {
+                shape: Shape::Aggregate { group_by: vec!["body".into()], measures: vec![Measure::Count] },
+                ..text()
+            };
+            let read = complete(db.read(&[query], None, &ReaderScope::Unrestricted, 1 << 20, Timestamp(2))).unwrap();
+            let sealed = read.recorded_answers.into_iter().next().flatten().unwrap();
+            let check = |db: &mut MemoryDatabase, time| {
+                let request = Submit {
+                    database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: vec![time; 16],
+                    guards: vec![Guard::Answer { sealed: sealed.clone() }], ops: Vec::new(), alternative: None, within: None,
+                };
+                db.submit(&request, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(i64::from(time)))
+            };
+            apply(&mut db, 3, vec![put(1, "original", b"replacement")]);
+            assert!(matches!(check(&mut db, 4), Ok(Evidence::Validated { .. })));
+            apply(&mut db, 5, vec![put(1, "changed", b"replacement")]);
+            assert_eq!(check(&mut db, 6), Err(Refusal::AssertFailed { guard: 0 }));
+        }
     }
 
     #[test]

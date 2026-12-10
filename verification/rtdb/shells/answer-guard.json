@@ -10,7 +10,9 @@
       "paths": ["rust/crates/tx/src/transact/adapter_resolve.rs"],
       "require": {
         "a stable signed dependency skips re-evaluation": "(?s)let check = witnessed_changes\\(view, definitions, answer\\.witness\\(\\), scope, Use::Unchanged\\)\\?;.*?if first\\.is_none\\(\\) && expiry\\.is_none_or\\(\\|expiry\\| time < expiry\\) \\{\\s*return Ok\\(WitnessCheck::Checked \\{ first: None, expiry: None \\}\\);.*?sought_rows\\(view, defined, &query\\.predicate\\)\\?",
-        "only a different logical answer conflicts after re-evaluation": "Ok\\(conflict\\(!answer\\.agrees\\(&defined\\.def, admitted\\)\\?\\)\\)"
+        "only a different logical answer conflicts after re-evaluation": "Ok\\(conflict\\(!answer\\.agrees\\(&defined\\.def, admitted\\)\\?\\)\\)",
+        "an answer without sections rechecks writes only in admitted places and visibility": "(?s)if place_selection && histories\\.iter\\(\\)\\.any\\(\\|\\(key, events\\)\\| \\{\\s*rtdb_value::place::split_key\\(key\\)\\.is_some_and\\(\\|\\(place, _\\)\\| owned\\(place\\)\\).*?if access\\.admits_cell\\(label\\.and_then\\(\\|column\\| stored\\.get\\(column\\)\\)\\)\\)\\).*?return stale\\(conflict\\);",
+        "an answer without sections rechecks an admitted row that expires": "if !predicate\\.valid\\.admits\\(&row\\.valid\\) \\|\\| !access\\.admits\\(label\\) \\{ return None; \\}\\s*if place_selection \\{ return Some\\(Timestamp\\(expiry\\)\\); \\}"
       }
     }
   ]

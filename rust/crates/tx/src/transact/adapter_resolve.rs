@@ -574,8 +574,20 @@ fn witness_part_at(
             }
         }
     }
-    let histories = histories.into_iter().flat_map(|(_, events)| unmasked(view, &table, events)).collect();
-    let mut commits = crate::typed::derive::witness_commits(defined, generation, histories, at, predicate.valid, access, label, witness.footprint())?;
+    let place_selection = witness.footprint().is_place_selection();
+    if place_selection && histories.iter().any(|(key, events)| {
+        rtdb_value::place::split_key(key).is_some_and(|(place, _)| owned(place))
+            && events.iter().any(|event| matches!(&event.operation, StoredOperation::Put(stored)
+                if access.admits_cell(label.and_then(|column| stored.get(column)))))
+    }) {
+        return stale(conflict);
+    }
+    let mut commits = if place_selection {
+        BTreeMap::new()
+    } else {
+        let histories = histories.into_iter().flat_map(|(_, events)| unmasked(view, &table, events)).collect();
+        crate::typed::derive::witness_commits(defined, generation, histories, at, predicate.valid, access, label, witness.footprint())?
+    };
     if part {
         // An entry whose place another shard owns at the cut is that owner's to report; one whose place cannot be read
         // from its key stays, so a part never hides a change.
@@ -622,6 +634,7 @@ fn witness_part_at(
             });
             let expiry = row.expires?;
             if !predicate.valid.admits(&row.valid) || !access.admits(label) { return None; }
+            if place_selection { return Some(Timestamp(expiry)); }
             let writes = crate::typed::derive::witness_expiry(defined, generation, row, latest, expiry);
             let matched = witness.footprint().matcher(use_as).commit(&writes, false, |_| true, |_| true);
             (matched == rtdb_typed::index::witness::Effect::Recheck).then_some(Timestamp(expiry))

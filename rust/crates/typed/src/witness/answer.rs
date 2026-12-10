@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use bincode::Options;
 use rtdb_value::{
     coord::TimedCut, error::Result, hash::Digest, labels::ReaderScope,
@@ -6,11 +8,11 @@ use rtdb_value::{
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
-use super::{WitnessEvidence, WitnessSelection, witness_encoding};
+use super::{DerivedFootprint, WitnessEvidence, WitnessSelection, witness_encoding};
 use crate::{
     filter::Keyset,
     model::{Row, TableDef},
-    query::{AggregateFragment, Answer, Query, Shape},
+    query::{AggregateFragment, Answer, Group, GroupFragment, Query, Shape},
     read::{TypedAnswer, row_answer},
 };
 
@@ -26,18 +28,21 @@ pub struct RecordedAnswer {
 enum AnswerValue<'a> {
     Rows { rows: Vec<Row>, resume: &'a Option<Keyset> },
     Count(u64),
+    Groups(Cow<'a, [Group]>),
 }
 
 impl RecordedAnswer {
     const ENCODING: &'static [u8] = b"rtdb.answer\x01";
 
+    pub fn can_record(query: &Query) -> bool {
+        query.staged.is_empty() && query.section_after.is_none() && !query.predicate.every_place()
+            && matches!(query.shape, Shape::Rows { .. } | Shape::Count | Shape::Aggregate { .. })
+    }
+
     pub fn capture(cut: TimedCut, incarnation: u64, scope: &ReaderScope, query: &Query, answer: &TypedAnswer) -> Result<Option<Self>> {
-        if !query.staged.is_empty() || query.section_after.is_some() || query.predicate.every_place()
-            || !matches!(query.shape, Shape::Rows { .. } | Shape::Count)
-        {
-            return Ok(None);
-        }
-        let Some(footprint) = answer.read_footprint().and_then(|footprint| footprint.derived.clone()) else { return Ok(None) };
+        if !Self::can_record(query) { return Ok(None); }
+        let footprint = answer.read_footprint().and_then(|footprint| footprint.derived.clone())
+            .unwrap_or_else(DerivedFootprint::place_selection);
         let Some(digest) = digest(&answer.answer)? else { return Ok(None) };
         let witness = WitnessEvidence::new(cut, incarnation, scope, WitnessSelection::from(&query.predicate), footprint, cut.system_time);
         Ok(Some(Self { witness, query: query.clone(), digest }))
@@ -58,8 +63,13 @@ impl RecordedAnswer {
         while covered.witness.footprint.merge_neighbours() {
             if let Some(bytes) = covered.try_encode()? { return Ok(Some(bytes)); }
         }
-        if covered.witness.footprint.cover_places() { return covered.try_encode(); }
-        Ok(None)
+        if covered.witness.footprint.cover_places()
+            && let Some(bytes) = covered.try_encode()?
+        {
+            return Ok(Some(bytes));
+        }
+        covered.witness.footprint = DerivedFootprint::place_selection();
+        covered.try_encode()
     }
 
     fn try_encode(&self) -> Result<Option<Vec<u8>>> {
@@ -90,6 +100,9 @@ fn digest<R>(answer: &Answer<(Row, R)>) -> Result<Option<Digest>> {
         Answer::Count(count) | Answer::SectionAggregate {
             fragment: AggregateFragment::Count(count), resume: None,
         } => AnswerValue::Count(*count),
+        Answer::Groups(groups) => AnswerValue::Groups(Cow::Borrowed(groups)),
+        Answer::SectionAggregate { fragment: AggregateFragment::Groups(groups), resume: None } =>
+            AnswerValue::Groups(Cow::Owned(groups.iter().cloned().map(GroupFragment::into_group).collect())),
         _ => return Ok(None),
     };
     let bytes = witness_encoding().serialize(&value).map_err(|_| AnswerReadToken::invalid())?;

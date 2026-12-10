@@ -149,6 +149,13 @@ enum Sections {
 }
 
 impl DerivedFootprint {
+    /// An answer evaluated from row histories instead of a signed section.
+    pub(crate) fn place_selection() -> Self {
+        Self { projections: Vec::new(), total_time: None }
+    }
+
+    pub fn is_place_selection(&self) -> bool { self.projections.is_empty() }
+
     fn merge_neighbours(&mut self) -> bool {
         self.projections.iter_mut().fold(false, |changed, projection| {
             Arc::make_mut(&mut projection.keys).merge_neighbours() || changed

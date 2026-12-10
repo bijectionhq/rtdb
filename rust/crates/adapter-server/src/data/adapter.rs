@@ -283,11 +283,7 @@ impl ReadCall {
         self.admit_every_place(queries.iter().any(|query| query.query.predicate.every_place()))?;
         let tokens = self.attachment().read_tokens();
         let queries = crate::protocol::read_cursors::open_section_cursors(queries, &tokens).await?;
-        let answer_queries: Vec<_> = queries.iter().map(|query| {
-            (query.staged.is_empty() && query.section_after.is_none()
-                && matches!(query.shape, rtdb_typed::query::Shape::Rows { .. } | rtdb_typed::query::Shape::Count))
-                .then(|| query.clone())
-        }).collect();
+        let answer_queries: Vec<_> = queries.iter().map(|query| RecordedAnswer::can_record(query).then(|| query.clone())).collect();
         let selections: Vec<_> = queries.iter().map(|query| {
             (query.staged.is_empty() && !query.predicate.every_place())
                 .then(|| WitnessSelection::from(&query.predicate))

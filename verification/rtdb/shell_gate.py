@@ -11599,6 +11599,12 @@ class ShellTests(unittest.TestCase):
             ("only a different logical answer conflicts after re-evaluation",
              "Ok(conflict(!answer.agrees(&defined.def, admitted)?))",
              "Ok(conflict(true))"),
+            ("an answer without sections rechecks writes only in admitted places and visibility",
+             "if access.admits_cell(label.and_then(|column| stored.get(column)))))",
+             "if true))"),
+            ("an answer without sections rechecks an admitted row that expires",
+             "if place_selection { return Some(Timestamp(expiry)); }",
+             "if place_selection { return None; }"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

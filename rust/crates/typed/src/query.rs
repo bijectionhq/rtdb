@@ -89,7 +89,7 @@ pub struct Query {
     pub section_after: Option<SectionCursor>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Group {
     pub key: Vec<Value>,
     pub measures: Vec<Value>,
@@ -105,6 +105,18 @@ pub enum MeasureFragment {
 pub struct GroupFragment {
     pub key: Vec<Value>,
     pub measures: Vec<MeasureFragment>,
+}
+
+impl GroupFragment {
+    pub(crate) fn into_group(self) -> Group {
+        Group {
+            key: self.key,
+            measures: self.measures.into_iter().map(|measure| match measure {
+                MeasureFragment::Value(value) => value,
+                MeasureFragment::IntegerSum(sum) => MeasureFold::IntegerSum(Some(sum)).finish(),
+            }).collect(),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
