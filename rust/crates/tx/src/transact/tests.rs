@@ -491,6 +491,44 @@ fn a_held_copy_is_retained_where_its_source_place_lies() -> Result<()> {
     Ok(())
 }
 
+/// A kept-total carry is retained where its row's logical place lies, so a split, a merge or a transfer that moves the
+/// place moves the carry with it, and the giver keeps none (SHARD-v2 ix-guard, R28).
+#[test]
+fn a_kept_total_carry_is_retained_where_its_place_lies() -> Result<()> {
+    use crate::transact::db_writer::KeptCount;
+    let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
+    let budget = rtdb_budget::memory::MemoryBudget::new(1 << 20);
+    let head = HeadState::empty(
+        rtdb_value::coord::SpaceId([3; 32]), DbHead::genesis([1; 16]), &store,
+        rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&budget)), rtdb_format::trie::TrieConfig::default(),
+        rtdb_keys::memory::lineage_keys(),
+    );
+    let erase = |place: &[u8]| Effect::EraseVersions {
+        table: TableRef::new("app", "items"), id: EntityId::Binary(rtdb_value::place::row_key(place, b"r1")),
+        iid: rtdb_value::id::Iid([2; 16]), versions: Vec::new(), ends_visible: true,
+        kept_counts: std::collections::BTreeSet::from([KeptCount { index: "total".into(), projection: [1; 32] }]),
+    };
+    let (alpha, beta) = (erase(b"alpha"), erase(b"beta"));
+    let tx = ResolvedTransact {
+        fingerprint: [9; 32], receipt: receipt(b"key"), metadata: Metadata::default(), effects: vec![alpha.clone(), beta.clone()],
+        receipt_namespace: None, admitted_at: Timestamp(30), commit_ts: Timestamp(30), request: Some(request(b"key")),
+        adapter_frame: None, receipt_elsewhere: false, appended: None,
+    };
+    let (two, three) = (Place::At([2; 4]), Place::At([3; 4]));
+    let held = |owned: Place, places: fn(&[u8]) -> Place| -> Result<Vec<Effect>> {
+        Ok(tx.retaining_places_and_routers(&head, |place| place == owned, places)?.effects().to_vec())
+    };
+    let before: fn(&[u8]) -> Place = |name| if name == b"alpha" { Place::At([2; 4]) } else { Place::Home };
+    let (shard_two, home) = (held(two, before)?, held(Place::Home, before)?);
+    assert!(shard_two.contains(&alpha) && !shard_two.contains(&beta), "the owner keeps the carry of its own place only");
+    assert!(home.contains(&beta) && !home.contains(&alpha), "home keeps the carries of the places it locates at Home only");
+    // After a split moves alpha's place from shard 2 to shard 3, its carry follows it.
+    let moved: fn(&[u8]) -> Place = |name| if name == b"alpha" { Place::At([3; 4]) } else { Place::Home };
+    assert!(held(three, moved)?.contains(&alpha), "the receiver holds the carry of the place it received");
+    assert!(!held(two, moved)?.contains(&alpha), "the giver keeps none");
+    Ok(())
+}
+
 #[test]
 fn a_record_writing_a_typed_table_reads_the_registry_and_each_written_row_s_history_and_any_other_reads_nothing() -> Result<()> {
     let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();

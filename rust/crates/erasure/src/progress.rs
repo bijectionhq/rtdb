@@ -99,6 +99,18 @@ impl EraseEvidence {
         }).collect()
     }
 
+    /// The carry confirmations of every database of `shards`, the shard stream databases the erase's ledger entry names, for
+    /// each total the erase kept (`carried`, as the entry records them for the issuer) (SHARD-v2 ix-guard, R28): a shard
+    /// holds the payload-free counts of the places it owns, so the purge of the carry settles only once each shard database
+    /// confirmed every kept total under its own name. `None` while a shard has not. With no shard, as at N = 1, the
+    /// issuer's entry alone settles it.
+    pub fn confirmed_kept_totals(
+        &self, shards: &BTreeSet<[u8; 16]>, carried: &BTreeSet<KeptTotalIdentity>,
+    ) -> Option<BTreeSet<KeptTotalIdentity>> {
+        carried.iter().flat_map(|total| shards.iter().map(move |shard| KeptTotalIdentity { database: *shard, ..total.clone() }))
+            .map(|owed| self.kept_totals.get(&owed).cloned()).collect()
+    }
+
     /// Whether every landing recorded without a witness was judged since.
     pub fn landings_judged(&self) -> bool {
         self.landed.is_subset(&self.judged)
@@ -408,6 +420,27 @@ mod tests {
         );
         assert_eq!(evidence.retired_routers(&BTreeSet::from([issuer]), Version(20), [model]), Some(BTreeSet::from([retired(issuer)])),
             "a database of one shard settles on its own retirement, as before");
+    }
+
+    /// SHARD-v2 ix-guard (R28): each owner shard database confirms the totals the erase kept under its own name; the purge
+    /// waits for every one and lists them all.
+    #[test]
+    fn a_purge_waits_for_every_shard_database_to_confirm_the_totals_the_erase_kept() {
+        let (issuer, first, second) = ([1; 16], [2; 16], [3; 16]);
+        let total = |database| KeptTotalIdentity {
+            database, table: rtdb_value::id::TableRef::new("app", "events"), index: "total".into(), generation: 2, projection: [4; 32],
+        };
+        let carried = BTreeSet::from([total(issuer)]);
+        let shards = BTreeSet::from([first, second]);
+        let mut evidence = EraseEvidence { kept_totals: BTreeSet::from([total(first)]), ..Default::default() };
+        assert_eq!(evidence.confirmed_kept_totals(&shards, &carried), None, "a shard that has not confirmed holds the purge");
+        evidence.kept_totals.insert(KeptTotalIdentity { generation: 1, ..total(second) });
+        assert_eq!(evidence.confirmed_kept_totals(&shards, &carried), None, "a confirmation of another generation is no evidence");
+        evidence.kept_totals.insert(total(second));
+        assert_eq!(evidence.confirmed_kept_totals(&shards, &carried), Some(BTreeSet::from([total(first), total(second)])));
+        assert_eq!(evidence.confirmed_kept_totals(&BTreeSet::new(), &carried), Some(BTreeSet::new()),
+            "a database of one shard settles on the issuer's own entry, as before");
+        assert_eq!(evidence.confirmed_kept_totals(&shards, &BTreeSet::new()), Some(BTreeSet::new()), "an erase that kept no total owes none");
     }
 
     #[test]

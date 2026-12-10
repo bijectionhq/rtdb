@@ -97,6 +97,9 @@ impl DatabaseHandle {
         let Some(mut routers) = retired_routers(&site, site.database, position, &entry, &evidence).await? else {
             return Ok(ErasureState::Pending { erased, target, erase_by, family_masked });
         };
+        if !carries_confirmed(&entry, &evidence) {
+            return Ok(ErasureState::Pending { erased, target, erase_by, family_masked });
+        }
         let mut databases: Vec<uuid::Uuid> = std::iter::once(site.database)
             .chain(evidence.covered.keys().copied().filter(|db| *db != site.database))
             .collect();
@@ -148,6 +151,7 @@ async fn family_purged(
             return Ok(None);
         }
         let Some(retired) = retired_routers(site, *member, at, &entry, &evidence).await? else { return Ok(None) };
+        if !carries_confirmed(&entry, &evidence) { return Ok(None); }
         routers.extend(retired);
         kept_totals.extend(evidence.kept_totals);
         kept_totals.extend(entry.kept_totals.iter().cloned());
@@ -159,6 +163,14 @@ async fn family_purged(
         }
     }
     Ok(Some(members))
+}
+
+/// Whether every shard database `entry` names confirmed the totals the erase kept (SHARD-v2 ix-guard, R28): each owner shard
+/// holds the payload-free counts of the places it owns, and the purge receipt lists each shard's own. An erase that kept no
+/// total, or a database of one shard, owes none and the entry alone settles it.
+fn carries_confirmed(entry: &rtdb_fold_persisted::ledger::erase_ledger::Entry, evidence: &rtdb_erasure::progress::EraseEvidence) -> bool {
+    let shards: std::collections::BTreeSet<[u8; 16]> = entry.shards.iter().copied().collect();
+    evidence.confirmed_kept_totals(&shards, &entry.kept_totals).is_some()
 }
 
 async fn retired_routers(

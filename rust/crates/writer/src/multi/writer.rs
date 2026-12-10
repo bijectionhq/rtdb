@@ -89,6 +89,10 @@ enum Submission {
     RetireRouters {
         erased_at: Version, members: BTreeSet<Uuid>, models: BTreeSet<rtdb_value::id::Iid>, reply: Reply<BTreeSet<RouterRetirement>>,
     },
+    ConfirmKeptTotals {
+        erased_at: Version, members: BTreeSet<Uuid>, carried: BTreeSet<rtdb_typed::index::kept_total::KeptTotalIdentity>,
+        reply: Reply<BTreeSet<rtdb_typed::index::kept_total::KeptTotalIdentity>>,
+    },
 }
 
 /// Bypasses the ordered queue so withdrawal runs before the next group is admitted.
@@ -730,6 +734,15 @@ impl WriterHandle {
         self.request(|reply| Submission::RetireRouters { erased_at, members, models, reply }).await
     }
 
+    /// Confirms, on every shard that runs here, the totals an erase at `erased_at` kept: one confirmation per total for each
+    /// shard database of `members` that holds the carries of the places it owns, which the purge receipt lists and waits
+    /// for (SHARD-v2 ix-guard, R28). A database of one shard has no shard to confirm and answers nothing.
+    pub async fn confirm_kept_totals(
+        &self, erased_at: Version, members: BTreeSet<Uuid>, carried: BTreeSet<rtdb_typed::index::kept_total::KeptTotalIdentity>,
+    ) -> Result<BTreeSet<rtdb_typed::index::kept_total::KeptTotalIdentity>> {
+        self.request(|reply| Submission::ConfirmKeptTotals { erased_at, members, carried, reply }).await
+    }
+
     /// Publishes a job's output, planned against the chain's ledgers as `planned` records them, ordered between writes
     /// like a flush cut. Every derived publication of a Multi writer comes this way.
     pub async fn publish_job(&self, record: PublishRecord, planned: rtdb_fold_core::erasure::LedgerMark) -> Result<CatalogDecision> {
@@ -1279,6 +1292,11 @@ impl Writer {
                 }
                 Submission::RetireRouters { erased_at, members, models, reply } => {
                     let result = Box::pin(database.writes().retire_erased_routers(erased_at, members, models)).await;
+                    status.publish(&database);
+                    let _ = reply.send(result);
+                }
+                Submission::ConfirmKeptTotals { erased_at, members, carried, reply } => {
+                    let result = Box::pin(database.writes().confirm_kept_totals(erased_at, members, carried)).await;
                     status.publish(&database);
                     let _ = reply.send(result);
                 }
@@ -2194,6 +2212,19 @@ impl Writes<'_> {
             retired.insert(RouterRetirement { database: self.database.database_id(), model, retired_at });
         }
         Ok(retired)
+    }
+
+    /// The carry confirmations of the shards that run here for an erase at `erased_at` that kept `carried` totals (SHARD-v2
+    /// ix-guard, R28); none at N = 1, where the issuer's own entry holds them.
+    async fn confirm_kept_totals(
+        &mut self, erased_at: Version, members: BTreeSet<Uuid>,
+        carried: BTreeSet<rtdb_typed::index::kept_total::KeptTotalIdentity>,
+    ) -> Result<BTreeSet<rtdb_typed::index::kept_total::KeptTotalIdentity>> {
+        if self.database.sharded().is_none() { return Ok(BTreeSet::new()); }
+        self.database.refresh_for_write().await?;
+        let Role::Writer(_) = self.database.role() else { return Err(no_writer()); };
+        let issuer = self.database.options.database;
+        self.database.sharded_or_refuse()?.confirm_kept_totals(erased_at, issuer, &members, &carried).await
     }
 
     /// [`Self::retire_erased_routers`] on a database of shards: every shard that holds a copy of a model retires it in its

@@ -617,10 +617,10 @@ impl ResolvedTransact {
     pub fn retaining_places_and_routers(
         &self, head: &HeadState, owns: impl Fn(Place) -> bool, places: fn(&[u8]) -> Place,
     ) -> Result<Self> {
-        use crate::typed::{hold_places::hold_place, router_places::router_place};
-        // A router row lies at its generation's place and a held copy at its source place (SHARD-v2 R33): each follows
-        // its logical place, never the key's iid prefix.
-        let logical = |effect: &Effect| router_place(effect).or_else(|| hold_place(effect));
+        use crate::typed::{carry_places::carry_place, hold_places::hold_place, router_places::router_place};
+        // A router row lies at its generation's place, a held copy at its source place (SHARD-v2 R33) and a kept-total
+        // carry at its row's place (SHARD-v2 ix-guard, R28): each follows its logical place, never the key's iid prefix.
+        let logical = |effect: &Effect| router_place(effect).or_else(|| hold_place(effect)).or_else(|| carry_place(effect));
         let mut retained = self.retaining_places(head, &owns)?;
         retained.effects.retain(|effect| logical(effect).is_none());
         retained.effects.extend(self.effects.iter()

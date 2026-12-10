@@ -11,7 +11,8 @@
 //! The node-level acts are the host's: [`NodeSeatedHost::start`] starts a writer ([`rtdb_writer::shard::start_seated`], over the
 //! node's opener, its dial to home and its followed copy of home's head), and [`NodeSeatedHost::settle`] reports on every pass
 //! each router witness a running writer still owes ([`crate::due_runner::node_executor::report_owed_shard_routers`], which reads
-//! the erase ledger and the progress records, so a restart reports on its first pass and an erase fold is reported by the next).
+//! the erase ledger and the progress records, so a restart reports on its first pass and an erase fold is reported by the next)
+//! and each kept-total carry confirmation ([`crate::due_runner::node_executor::report_owed_shard_kept_totals`], SHARD-v2 R28).
 
 use std::{collections::BTreeSet, sync::{Arc, Mutex}, time::Duration};
 
@@ -263,7 +264,11 @@ impl SeatedHost for NodeSeatedHost {
         let opener = self.followers.opener.clone();
         let own = running.database();
         running.handle().with_writer(move |writer| Box::pin(async move {
-            crate::due_runner::node_executor::report_owed_shard_routers(&opener, writer, own, Db(database)).await
+            // Each owed report is attempted whichever the other did, and the first failure is the pass's answer: the pass
+            // is asked again until the router witnesses and the carry confirmations are all recorded.
+            let routers = crate::due_runner::node_executor::report_owed_shard_routers(&opener, writer, own, Db(database)).await;
+            let totals = crate::due_runner::node_executor::report_owed_shard_kept_totals(&opener, writer, own, Db(database)).await;
+            routers.and(totals)
         })).await?
     }
 }

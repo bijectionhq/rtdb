@@ -564,6 +564,41 @@ class ShellTests(unittest.TestCase):
             ("|| false",),
         )
 
+    def test_each_owner_shard_confirms_its_kept_totals_and_the_purge_waits_for_every_one(self):
+        shell = "shard-kept-totals"
+        for law, original, mutants in (
+            ("a shard database confirms each kept total under its own database name (SHARD-v2 ix-guard, R28)",
+             "KeptTotalIdentity { database: *shard, ..total.clone() }", ("KeptTotalIdentity { database: total.database, ..total.clone() }",)),
+            ("the carry settles only once every shard database confirmed every kept total (SHARD-v2 ix-guard, R28)",
+             ".map(|owed| self.kept_totals.get(&owed).cloned()).collect()", (".map(|owed| Some(owed)).collect()",)),
+            ("a purge is pending until every shard database confirmed the totals the erase kept (SHARD-v2 ix-guard, R28)",
+             "if !carries_confirmed(&entry, &evidence) {\n            return Ok(ErasureState::Pending",
+             ("if false && !carries_confirmed(&entry, &evidence) {\n            return Ok(ErasureState::Pending",)),
+            ("a family member's resolution is purged only once its shards confirmed their totals (SHARD-v2 ix-guard, R28)",
+             "if !carries_confirmed(&entry, &evidence) { return Ok(None); }", ("if false { return Ok(None); }",)),
+            ("the carry check asks every shard database the entry names",
+             "evidence.confirmed_kept_totals(&shards, &entry.kept_totals).is_some()",
+             ("evidence.confirmed_kept_totals(&shards, &entry.kept_totals).is_none()",)),
+            ("a shard confirms an erase's totals only once it applied the erase (SHARD-v2 ix-guard, R28)",
+             "!carried.is_empty() && self.applied_through() <= erased_at",
+             ("false", "!carried.is_empty() && self.applied_through() >= erased_at")),
+            ("a shard names its own stream database in each confirmation",
+             "KeptTotalIdentity { database: *database.as_bytes(), ..total.clone() }",
+             ("KeptTotalIdentity { database: total.database, ..total.clone() }",)),
+            ("a shard another node runs confirms for itself, and a local owner reports through Sharded (SHARD-v2 ix-guard, R28)",
+             "if self.runs_elsewhere(&placement, shard) { continue; }", ("",)),
+            ("every local owner shard's confirmation is collected",
+             "confirmed.extend(writer.kept_total_witnesses(database, erased_at, carried).await?);",
+             ("writer.kept_total_witnesses(database, erased_at, carried).await?;",)),
+            ("the erase job confirms the kept totals of the shards seated on this node (SHARD-v2 ix-guard, R28)",
+             "self.retire_routers(db).await?;\n        self.confirm_kept_totals(db).await", ("self.retire_routers(db).await",)),
+            ("a shard that confirms records its totals among the erase's progress records",
+             "progress.write(issuer.0, position, &EraseProgress::KeptTotal(total)).await?;", ("let _ = total;",)),
+            ("a node that seats a shard reports its owed carry confirmations on every reconcile pass (SHARD-v2 ix-guard, R28)",
+             "routers.and(totals)", ("routers",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_live_witness_registration_and_matching_use_admitted_evidence(self):
         self.check_rejected_replacements(
             "derived-read-footprint", "live registration redeems the seal under its own authority before admitting its read",
@@ -6240,6 +6275,12 @@ class ShellTests(unittest.TestCase):
              "if *table != held_table().table.table_ref() {\n        return None;\n    }", ("",)),
             ("a held copy's place is its source_place column (SHARD-v2 R33)",
              "Some(Value::Binary(place)) => Some(place.clone()),", ("Some(Value::Binary(_)) => Some(Vec::new()),",)),
+            ("a kept-total carry is retained where its row's logical place lies, as a router row is (SHARD-v2 ix-guard, R28)",
+             ".or_else(|| carry_place(effect));", (";",)),
+            ("only an erase that kept a count names a carry place (SHARD-v2 ix-guard, R28)",
+             "if kept_counts.is_empty() {\n        return None;\n    }", ("",)),
+            ("a carry's place is the place of its row's key (SHARD-v2 ix-guard, R28)",
+             "split_key(key).map(|(place, _)| place.to_vec())", ("Some(Vec::new())",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
         self.check_forbidden_replacements(

@@ -337,6 +337,60 @@ impl NodePoolDueWork {
         }
         Ok(())
     }
+
+    /// Once an erase that kept payload-free totals is applied, record the carry confirmation of every shard database its
+    /// entry names that a writer on this node holds (SHARD-v2 ix-guard, R28): each owner shard confirms the totals for the
+    /// places it owns, and the purge receipt lists them and waits for every shard. A shard another node runs reports for
+    /// itself ([`report_owed_shard_kept_totals`]); this job is asked again until it has.
+    async fn confirm_kept_totals(&self, db: Db) -> Result<()> {
+        use rtdb_erasure::progress::{EraseProgress, EraseProgressRecords};
+        use rtdb_fold_persisted::ledger::erase_ledger;
+        use rtdb_unit_store::{keyrings::PublicationKeys, publication::UploadTag};
+        use rtdb_value::coord::Version;
+
+        let opener = self.databases.opener();
+        let store = opener.store();
+        let domain = opener.domain_name();
+        let progress = EraseProgressRecords::new(store.as_ref(), domain);
+        for position in erase_ledger::listed(store.as_ref(), domain, db.0).await? {
+            let Some(entry) = erase_ledger::written_entry(store.as_ref(), domain, db.0, position).await? else { continue };
+            if entry.kept_totals.is_empty() || entry.shards.is_empty() { continue; }
+            let shards: std::collections::BTreeSet<[u8; 16]> = entry.shards.iter().copied().collect();
+            if progress.evidence(db.0, position).await?.confirmed_kept_totals(&shards, &entry.kept_totals).is_some() {
+                continue;
+            }
+            let mut seated = self.acts.residency().get(db).and_then(|tenancy| tenancy.held());
+            if seated.is_none() {
+                let _ = self.acts.wake(db, false, SeatKind::Erasure).await?;
+                seated = self.acts.residency().get(db).and_then(|tenancy| tenancy.held());
+            }
+            let seated = seated.ok_or_else(carry_confirmation_pending)?;
+            let result = async {
+                let writer = seated.seat.writer();
+                let head = writer.confirmed_head().await?;
+                let confirmed = writer.confirm_kept_totals(Version(position), entry.shards().into_iter().collect(), entry.kept_totals.clone()).await?;
+                let keys = Arc::new(PublicationKeys::new(Arc::clone(opener.units().keys()), head.meta.lineage_id()));
+                let marking = opener.units().sealing(Arc::clone(&keys), UploadTag::erase_job(Arc::clone(store), db.0, position));
+                let progress = EraseProgressRecords::new(&marking, domain);
+                for total in confirmed {
+                    progress.write(db.0, position, &EraseProgress::KeptTotal(total)).await?;
+                }
+                keys.publish().await
+            }.await;
+            if seated.transient_erase() {
+                let parking = self.acts.park(db).await;
+                result?;
+                parking?;
+            } else {
+                result?;
+            }
+            // A shard another node runs reports for itself: the purge waits for its confirmation.
+            if progress.evidence(db.0, position).await?.confirmed_kept_totals(&shards, &entry.kept_totals).is_none() {
+                return Err(carry_confirmation_pending());
+            }
+        }
+        Ok(())
+    }
 }
 
 /// What a node that runs a shard of `issuer`'s database does for an erase at `position` that names router models
@@ -396,6 +450,62 @@ pub async fn report_owed_shard_routers(
     pending.map_or(Ok(()), Err)
 }
 
+/// What a node that runs a shard of `issuer`'s database does for an erase at `position` that kept payload-free totals
+/// (SHARD-v2 ix-guard, R28): the shard confirms the totals it holds for the places it owns, naming `database`, the one its
+/// stream lives in, among the erase's progress records, where the purge status reads every shard's. No `rtdb.shard.v1`
+/// message carries it: the progress records are the delivery. Retryable while the shard has not applied the erase;
+/// recording the same confirmations again writes the same records.
+pub async fn report_shard_kept_totals(
+    opener: &rtdb_writer::DatabaseOpener, shard: &mut rtdb_writer::shard::ShardWriter, database: Uuid, issuer: Db, position: u64,
+    carried: &std::collections::BTreeSet<rtdb_typed::index::kept_total::KeptTotalIdentity>,
+) -> Result<()> {
+    use rtdb_erasure::progress::{EraseProgress, EraseProgressRecords};
+    use rtdb_unit_store::{crypt::lineage_secrets, keyrings::PublicationKeys, publication::UploadTag};
+
+    let confirmed = shard.kept_total_witnesses(database, rtdb_value::coord::Version(position), carried).await?;
+    let store = opener.store();
+    let lineage = lineage_secrets::lineage_of(store.as_ref(), issuer.0).await?;
+    let keys = Arc::new(PublicationKeys::new(Arc::clone(opener.units().keys()), rtdb_keys::names::LineageId(*lineage.as_bytes())));
+    let marking = opener.units().sealing(Arc::clone(&keys), UploadTag::erase_job(Arc::clone(store), issuer.0, position));
+    let progress = EraseProgressRecords::new(&marking, opener.domain_name());
+    for total in confirmed {
+        progress.write(issuer.0, position, &EraseProgress::KeptTotal(total)).await?;
+    }
+    keys.publish().await
+}
+
+/// Every carry confirmation the node that seats `shard`, a shard of `issuer`'s database whose stream lives in `database`,
+/// still owes (SHARD-v2 ix-guard, R28): each erase entry of `issuer`'s ledger that kept totals and lists `database` among
+/// its shards, and for which `database` has not confirmed every total among the erase's progress records, is reported by
+/// [`report_shard_kept_totals`]. A shard host calls it with [`report_owed_shard_routers`], so a restart before the report
+/// loses nothing: what is owed is read from the ledger and the progress records. An entry whose erase the shard has not
+/// applied is refused retryably by the shard, and does not hold back the others.
+pub async fn report_owed_shard_kept_totals(
+    opener: &rtdb_writer::DatabaseOpener, shard: &mut rtdb_writer::shard::ShardWriter, database: Uuid, issuer: Db,
+) -> Result<()> {
+    use rtdb_erasure::progress::EraseProgressRecords;
+    use rtdb_fold_persisted::ledger::erase_ledger;
+
+    let store = opener.store();
+    let domain = opener.domain_name();
+    let progress = EraseProgressRecords::new(store.as_ref(), domain);
+    let own = std::collections::BTreeSet::from([*database.as_bytes()]);
+    let mut pending = None;
+    for position in erase_ledger::listed(store.as_ref(), domain, issuer.0).await? {
+        let Some(entry) = erase_ledger::written_entry(store.as_ref(), domain, issuer.0, position).await? else { continue };
+        if entry.kept_totals.is_empty() || !entry.shards.contains(database.as_bytes()) { continue; }
+        if progress.evidence(issuer.0, position).await?.confirmed_kept_totals(&own, &entry.kept_totals).is_some() { continue; }
+        if let Err(error) = report_shard_kept_totals(opener, shard, database, issuer, position, &entry.kept_totals).await {
+            pending.get_or_insert(error);
+        }
+    }
+    pending.map_or(Ok(()), Err)
+}
+
+fn carry_confirmation_pending() -> Anomaly {
+    Anomaly::from_code(rtdb_typed::errors::STAGED_INDEX_UNCOVERED, "The erase still needs its kept totals confirmed by every shard database")
+}
+
 fn family_resolution_pending() -> Anomaly {
     Anomaly::from_code(rtdb_writer::errors::FAMILY_ERASE_UNRESOLVED, "A live fork-family member still owes its ordered erase resolution")
 }
@@ -409,7 +519,8 @@ impl PoolDueWork for NodePoolDueWork {
     async fn erase(&self, db: Db) -> Result<()> {
         let time = KeeperTime::new(&self.log.database(db.0));
         self.databases.collection().run_erasures(self.databases.opener(), &time, db.0).await?;
-        self.retire_routers(db).await
+        self.retire_routers(db).await?;
+        self.confirm_kept_totals(db).await
     }
 
     async fn resolve_family(&self, issuer: Db, position: u64) -> Result<()> {

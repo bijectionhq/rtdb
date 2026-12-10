@@ -1,0 +1,46 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/erasure/src/progress.rs"],
+      "require": {
+        "a shard database confirms each kept total under its own database name (SHARD-v2 ix-guard, R28)": "carried\\.iter\\(\\)\\.flat_map\\(\\|total\\| shards\\.iter\\(\\)\\.map\\(move \\|shard\\| KeptTotalIdentity \\{ database: \\*shard, \\.\\.total\\.clone\\(\\) \\}\\)\\)",
+        "the carry settles only once every shard database confirmed every kept total (SHARD-v2 ix-guard, R28)": "\\.map\\(\\|owed\\| self\\.kept_totals\\.get\\(&owed\\)\\.cloned\\(\\)\\)\\.collect\\(\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/database/src/adapter.rs"],
+      "require": {
+        "a purge is pending until every shard database confirmed the totals the erase kept (SHARD-v2 ix-guard, R28)": "if !carries_confirmed\\(&entry, &evidence\\) \\{\\s*return Ok\\(ErasureState::Pending",
+        "a family member's resolution is purged only once its shards confirmed their totals (SHARD-v2 ix-guard, R28)": "if !carries_confirmed\\(&entry, &evidence\\) \\{ return Ok\\(None\\); \\}",
+        "the carry check asks every shard database the entry names": "evidence\\.confirmed_kept_totals\\(&shards, &entry\\.kept_totals\\)\\.is_some\\(\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/writer/src/multi/shard/writer/carries.rs"],
+      "require": {
+        "a shard confirms an erase's totals only once it applied the erase (SHARD-v2 ix-guard, R28)": "!carried\\.is_empty\\(\\) && self\\.applied_through\\(\\) <= erased_at",
+        "a shard names its own stream database in each confirmation": "KeptTotalIdentity \\{ database: \\*database\\.as_bytes\\(\\), \\.\\.total\\.clone\\(\\) \\}"
+      }
+    },
+    {
+      "paths": ["rust/crates/writer/src/multi/shard/sharded.rs"],
+      "require": {
+        "a shard another node runs confirms for itself, and a local owner reports through Sharded (SHARD-v2 ix-guard, R28)": "if self\\.runs_elsewhere\\(&placement, shard\\) \\{ continue; \\}",
+        "every local owner shard's confirmation is collected": "confirmed\\.extend\\(writer\\.kept_total_witnesses\\(database, erased_at, carried\\)\\.await\\?\\);"
+      }
+    },
+    {
+      "paths": ["rust/crates/cell/src/due_runner/node_executor.rs"],
+      "require": {
+        "the erase job confirms the kept totals of the shards seated on this node (SHARD-v2 ix-guard, R28)": "self\\.retire_routers\\(db\\)\\.await\\?;\\s*self\\.confirm_kept_totals\\(db\\)\\.await",
+        "a shard that confirms records its totals among the erase's progress records": "progress\\.write\\(issuer\\.0, position, &EraseProgress::KeptTotal\\(total\\)\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": ["rust/crates/cell/src/shard_node.rs"],
+      "require": {
+        "a node that seats a shard reports its owed carry confirmations on every reconcile pass (SHARD-v2 ix-guard, R28)": "report_owed_shard_kept_totals\\(&opener, writer, own, Db\\(database\\)\\)\\.await;\\s*routers\\.and\\(totals\\)"
+      }
+    }
+  ]
+}

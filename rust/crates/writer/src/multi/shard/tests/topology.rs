@@ -764,3 +764,28 @@ async fn a_shard_reports_its_own_witness_naming_the_database_its_stream_lives_in
         rtdb_typed::index::generation::RouterRetirement { database: *stream.as_bytes(), model, retired_at: applied },
     ]), "a shard holding no copy of the model witnesses its own database at the version it applied above the erase");
 }
+
+/// SHARD-v2 ix-guard (R28): a shard confirms the totals an erase kept under its own stream database once it applied the
+/// erase, and a shard that has not owes its confirmation retryably. An erase that kept none owes nothing.
+#[tokio::test]
+async fn a_shard_confirms_the_kept_totals_of_an_erase_under_the_database_its_stream_lives_in() {
+    use rtdb_typed::index::kept_total::KeptTotalIdentity;
+    let database = Database::new();
+    database.home.place(vec![quarter(0x80)], ShardId(2), 1).await.unwrap();
+    let mut two = database.writer(ShardId(2), 1).await.with_typed_places(two_places);
+    let (issuer, stream) = ([1; 16], uuid::Uuid::from_u128(0x77));
+    let total = KeptTotalIdentity {
+        database: issuer, table: rtdb_value::id::TableRef::new("app", "events"), index: "total".into(), generation: 2, projection: [3; 32],
+    };
+    let carried = std::collections::BTreeSet::from([total.clone()]);
+    let erased_at = two.applied_through();
+    let pending = two.kept_total_witnesses(stream, erased_at, &carried).await.unwrap_err();
+    assert_eq!(pending.code, rtdb_typed::errors::STAGED_INDEX_UNCOVERED, "a shard that has not applied the erase owes its confirmation");
+    assert!(two.kept_total_witnesses(stream, erased_at, &Default::default()).await.unwrap().is_empty(), "an erase that kept no total owes none");
+
+    stage_router(&mut two, b"alpha").await.unwrap();
+    assert!(two.applied_through() > erased_at);
+    let confirmed = two.kept_total_witnesses(stream, erased_at, &carried).await.unwrap();
+    assert_eq!(confirmed, std::collections::BTreeSet::from([KeptTotalIdentity { database: *stream.as_bytes(), ..total }]),
+        "the shard names its own database, the one its stream lives in, for each total the erase kept");
+}

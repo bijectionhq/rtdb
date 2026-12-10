@@ -344,6 +344,8 @@ rule PurgeLeavesTombstones {
     -- Definition admission refuses ErasedAggregateField when a kept measure or key reads a covered field.
     -- With whole-row units, only an ungrouped count per logical place passes that admission.
     -- The signed transaction publishes the admitted carry at the erase cut, and a sealed ledger entry attests the published total identities independently of the erased versions.
+    -- Under shards the carry lies at its logical place in the owner shard's stream and moves with the place on a split, a merge or a transfer.
+    -- Each shard database the ledger entry names confirms every kept total under its own database, and the erase is purged only once every shard has confirmed.
     when: ErasePassReached(masked)
     ensures:
         masked.slotted = true

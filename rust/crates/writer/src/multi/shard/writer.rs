@@ -54,6 +54,7 @@ use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Place, TableRef}, coor
 use super::super::writer::FEATURES;
 use super::claims::{ClaimOpener, SHARD_CROSS_SHARD, placed};
 mod adoption;
+mod carries;
 mod cross;
 mod entry;
 mod expiry;

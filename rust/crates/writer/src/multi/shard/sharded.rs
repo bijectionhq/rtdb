@@ -656,6 +656,43 @@ impl Sharded {
         })).collect())
     }
 
+    /// Confirms, on every shard whose writer runs here, the totals an erase at `erased_at` kept (SHARD-v2 ix-guard, R28):
+    /// each shard database of `members` that holds the payload-free counts of the places it owns names `carried` under
+    /// its own database ([`ShardWriter::kept_total_witnesses`]), once its writer applied the erase. A `member` no shard
+    /// runs on any more, a shard merged away whose places and carries went to home with them, is confirmed by home once
+    /// home applied the erase. A shard another node runs is skipped, and so is its database: that node reports for it.
+    pub(crate) async fn confirm_kept_totals(
+        &mut self, erased_at: Version, home: uuid::Uuid, members: &BTreeSet<uuid::Uuid>,
+        carried: &BTreeSet<rtdb_typed::index::kept_total::KeptTotalIdentity>,
+    ) -> Result<BTreeSet<rtdb_typed::index::kept_total::KeptTotalIdentity>> {
+        use rtdb_typed::index::kept_total::KeptTotalIdentity;
+        self.resume();
+        self.rest().await?;
+        let placement = self.home.placement();
+        let mut confirmed = BTreeSet::new();
+        let mut seen: BTreeSet<uuid::Uuid> = BTreeSet::new();
+        for shard in placement.shards().filter(|shard| *shard != ShardId::HOME && !placement.ranges_of(*shard).is_empty()) {
+            let database = placement.stream_of(shard).map_or(home, |own| own.database());
+            if database == home { continue; }
+            seen.insert(database);
+            // A shard another node runs confirms in its own stream on its own node ([`ShardWriter::kept_total_witnesses`]).
+            if self.runs_elsewhere(&placement, shard) { continue; }
+            let writer = self.writers.get_mut(&shard).ok_or_else(|| Anomaly::from_code(crate::errors::INCOMPLETE,
+                "No writer of a shard that may hold a carry runs here").with_context("shard", shard.0.into()))?;
+            confirmed.extend(writer.kept_total_witnesses(database, erased_at, carried).await?);
+        }
+        let merged: Vec<uuid::Uuid> = members.iter().copied().filter(|member| *member != home && !seen.contains(member)).collect();
+        if !merged.is_empty() {
+            let writer = self.writers.get_mut(&ShardId::HOME)
+                .ok_or_else(|| invalid("Home's writer runs while shards do"))?;
+            writer.kept_total_witnesses(home, erased_at, carried).await?;
+            for member in merged {
+                confirmed.extend(carried.iter().map(|total| KeptTotalIdentity { database: *member.as_bytes(), ..total.clone() }));
+            }
+        }
+        Ok(confirmed)
+    }
+
     /// Starts every writer at rest as its own task over the queue it left, or a new one, and routes again the requests
     /// left in the queue of a shard that runs no writer any more, a merged one, to the shard that owns them now.
     pub(crate) fn resume(&mut self) {
