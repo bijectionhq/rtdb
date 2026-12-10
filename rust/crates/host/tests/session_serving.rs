@@ -3037,6 +3037,53 @@ async fn adapter_changes_refuse_below_the_pinned_floor() {
 }
 
 #[tokio::test]
+async fn adapter_changes_keep_a_receipted_slot_when_the_erased_rows_address_survives() {
+    use rtdb_database::feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest};
+    use rtdb_typed::submit::{EraseUnits, Mutation};
+
+    let clock = Arc::new(AtomicI64::new(100));
+    let cell = PlacedCell::new({
+        let clock = Arc::clone(&clock);
+        Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
+    });
+    let id = Uuid::from_u128(2);
+    cell.create(id).await;
+    let writer = cell.writer(id, 1).await;
+    let epoch = writer.adapter_writer().await.unwrap().epoch;
+    let table = notes().table_ref();
+    let start = submit_typed!(&writer, epoch, 9, vec![notes_definition()]).basis.position();
+    let Mutation::Put { table: named, mut row } = note_write(b"one", Some("private")) else { unreachable!() };
+    row.units.insert(b"erase".to_vec());
+    clock.store(110, Ordering::SeqCst);
+    let private = submit_typed!(&writer, epoch, 1, vec![Mutation::Put { table: named, row }]).basis.position();
+    clock.store(120, Ordering::SeqCst);
+    submit_typed!(&writer, epoch, 2, vec![note_write(b"one", Some("public"))]);
+    let seat = Seat::new(writer);
+    let driver = PlacedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory));
+    let request = AdapterChangesRequest {
+        table, ranges: Vec::new(), after: start, through: Some(private), include_after: false, scope: ReaderScope::Unrestricted,
+    };
+    let cancel = CancellationToken::new();
+    let AdapterChanges::Touches { touches, .. } = driver.adapter_changes(request.clone(), &cancel).await.unwrap()
+        else { panic!("first change page") };
+    let event_key = touches[0].event_key;
+    assert!(matches!(touches[0].change, AdapterChange::Put { .. }));
+
+    clock.store(130, Ordering::SeqCst);
+    submit_typed!(seat.handle(), epoch, 3, vec![Mutation::Erase(EraseUnits {
+        units: BTreeSet::from([b"erase".to_vec()]), permit: [9; 32], hold: None,
+    })]);
+    let AdapterChanges::Touches { touches, .. } = driver.adapter_changes(request, &cancel).await.unwrap()
+        else { panic!("address-only change page") };
+    let [redacted] = touches.as_slice() else { panic!("preserved event slot") };
+    assert_eq!(redacted.at, private);
+    assert_eq!(redacted.event_key, event_key);
+    assert_eq!(redacted.key, rtdb_value::place::row_key(b"public", b"one"));
+    assert_eq!(redacted.change, AdapterChange::ErasedImage);
+    assert!(redacted.visible && redacted.before.is_empty());
+}
+
+#[tokio::test]
 async fn adapter_read_reports_genesis_census_register_identity() {
     use rtdb_format::census::{CensusGroup, CensusRegister};
 

@@ -9927,6 +9927,21 @@ class ShellTests(unittest.TestCase):
             ("owed = through > position;",),
         )
 
+    def test_hosted_erased_images_keep_ordered_writer_receipts(self):
+        order = "hosted event keys sort repairs after the range erase and retain writer order"
+        self.check_rejected_replacements(
+            "change-feed", order, "EventOrder::RangeImage => (3, 0),", ("EventOrder::RangeImage => (0, 0),",),
+        )
+        self.check_rejected_replacements(
+            "change-feed", order, "key[1..9].copy_from_slice(&ordinal.to_be_bytes());",
+            ("key[1..9].copy_from_slice(&ordinal.to_le_bytes());",),
+        )
+        self.check_rejected_replacements(
+            "change-feed", "hosted redacted events keep the receipt of the writer event without reading its images",
+            "AdapterChange::ErasedImage => readable_address(head, table, key, event.system_from, scope),",
+            ("AdapterChange::ErasedImage => true,",),
+        )
+
     def test_adapter_erase_stays_under_the_selected_writer_through_the_pass_port(self):
         for law, original, replacement in (
             ("the adapter routes erasure under the selected writer lock",
@@ -11659,8 +11674,14 @@ class ShellTests(unittest.TestCase):
             ("cursors strictly below the pinned floor expire before reading history",
              "if after < min_floor {", "if after > 0 && after < min_floor {"),
             ("erased puts and deletes are masked before projection and paging",
-             "StoredOperation::Put(_) | StoredOperation::Delete | StoredOperation::Redacted if hidden(event) => continue,",
-             "StoredOperation::Put(_) if hidden(event) => continue,"),
+             "StoredOperation::Put(_) | StoredOperation::Delete if hidden(event) => (None, AdapterChange::ErasedImage),",
+             "StoredOperation::Put(_) if hidden(event) => (None, AdapterChange::ErasedImage),"),
+            ("erased puts and deletes are masked before projection and paging",
+             "StoredOperation::Redacted => (None, AdapterChange::ErasedImage),",
+             "StoredOperation::Redacted => (None, AdapterChange::Delete),"),
+            ("erased puts and deletes are masked before projection and paging",
+             "if matches!(change, AdapterChange::Put { .. } | AdapterChange::Delete)",
+             "if !matches!(change, AdapterChange::Erase { .. })"),
             ("sealed changes read refuses above terminal, enforces the pinned floor, attaches Exact seals, and re-confirms hold and auth before replying",
              "self.heads.access.confirm_sealed_hold(reader, &pool, id).await.map_err(sealed_error)?;",
              "let _ = (reader, &pool, id);"),

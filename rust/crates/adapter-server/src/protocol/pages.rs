@@ -113,7 +113,7 @@ pub async fn project_typed_changes<A>(
             let action = match &touch.change {
                 AdapterChange::Put { cells, valid } => ChangeAction::Put(into_row(*valid, cells)?),
                 AdapterChange::Delete => ChangeAction::Delete,
-                AdapterChange::Erase { .. } => ChangeAction::Erased,
+                AdapterChange::Erase { .. } | AdapterChange::ErasedImage => ChangeAction::Erased,
             };
             let before = touch.before.iter().map(|(valid, cells)| into_row(*valid, cells)).collect::<Outcome<Vec<_>>>()?;
             let change = RowChange { table: name.clone(), place: place.to_vec(), id: id.to_vec(), before, action };
