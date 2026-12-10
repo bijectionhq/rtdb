@@ -1160,8 +1160,6 @@ impl DueRunner {
             DueKind::Awake => DuePurpose::Awake { at_micros },
             DueKind::Dispose => DuePurpose::Dispose { at_micros },
             DueKind::Erasure => DuePurpose::Erase { due_at_micros: Some(at_micros) },
-            // Reserved (SHARD-v2 R53): a family wake armed before its deletion owes nothing; its fire drops it.
-            DueKind::ResolveFamily => return Ok(FireOutcome::Superseded),
             DueKind::AfterErase => {
                 let Some(payload) = timers.marker_name(claimed).await? else { return Ok(FireOutcome::Superseded) };
                 let after: crate::due::AfterErase = serde_json::from_str(&payload).map_err(|_| malformed("erase follow-up payload"))?;

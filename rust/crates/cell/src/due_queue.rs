@@ -87,10 +87,6 @@ pub enum DueKind {
     Fence,
     /// An erasure's puncture deadline, `erase_by − L_key`. Armed before the erase is acknowledged.
     Erasure,
-    /// Reserved: the family wake due, deleted by SHARD-v2 R53 (the purge receipt settles over the family window from durable
-    /// records and reads no member's resolution). Nothing arms it; an item armed before the cutover still parses, so its
-    /// subject's index and its shard's queue stay readable, and its fire drops it.
-    ResolveFamily,
     /// Collection of retired files (GC by reachability).
     Collect,
     /// The erasure-verification sample.
@@ -119,9 +115,9 @@ pub enum DueKind {
 }
 
 impl DueKind {
-    pub const ALL: [Self; 20] = [
+    pub const ALL: [Self; 19] = [
         Self::Orphan, Self::Awake, Self::Unbound, Self::Fork, Self::ForkStaging, Self::ForkEdge, Self::Dispose, Self::Fence, Self::Erasure,
-        Self::Collect, Self::Sweep, Self::PinExpiry, Self::Source, Self::RegisterDisposal, Self::RowDeadline, Self::ResolveFamily,
+        Self::Collect, Self::Sweep, Self::PinExpiry, Self::Source, Self::RegisterDisposal, Self::RowDeadline,
         Self::RowExpiry, Self::LeaseRelease, Self::AfterErase, Self::ScopeJob,
     ];
 
@@ -136,7 +132,6 @@ impl DueKind {
             Self::Dispose => "dispose",
             Self::Fence => "fence",
             Self::Erasure => "erasure",
-            Self::ResolveFamily => "resolve_family",
             Self::Collect => "collect",
             Self::Sweep => "sweep",
             Self::PinExpiry => "pin_expiry",
@@ -159,7 +154,7 @@ impl DueKind {
     /// still refers to the source objects that its invitation was armed to check.
     fn follows_database(self) -> bool {
         match self {
-            Self::Erasure | Self::ResolveFamily | Self::Collect | Self::Sweep | Self::PinExpiry
+            Self::Erasure | Self::Collect | Self::Sweep | Self::PinExpiry
             | Self::Source | Self::RowDeadline | Self::RowExpiry | Self::LeaseRelease | Self::AfterErase | Self::ScopeJob => true,
             Self::Orphan | Self::Fence | Self::Awake | Self::Unbound | Self::Fork | Self::ForkStaging
             | Self::ForkEdge | Self::Dispose | Self::RegisterDisposal => false,
@@ -168,7 +163,7 @@ impl DueKind {
 
     /// For these invitations the subject's token is part of the obligation's identity.
     fn keeps_id_when_retimed(self) -> bool {
-        matches!(self, Self::Source | Self::RegisterDisposal | Self::RowDeadline | Self::ResolveFamily
+        matches!(self, Self::Source | Self::RegisterDisposal | Self::RowDeadline
             | Self::LeaseRelease | Self::AfterErase | Self::ScopeJob)
     }
 }
@@ -197,12 +192,6 @@ pub fn pacing_millis(at_micros: i64) -> Millis {
 impl DueMarker {
     /// A marker about database `db`.
     pub fn of_db(pool: Pool, at: Millis, kind: DueKind, db: Db) -> Self { Self { pool, at, kind, id: db.to_string() } }
-
-    pub(crate) fn family_erase_position(&self) -> Option<u64> {
-        let (_, position) = self.id.split_once('.')?;
-        (self.kind == DueKind::ResolveFamily && position.len() == 16)
-            .then(|| u64::from_str_radix(position, 16).ok()).flatten()
-    }
 
     /// The due of `after`, a follow-up the erase of `issuer` owes, keyed by the erase, what is owed, the owner and the
     /// placement version (SHARD-v2 R52, R53): arming it again finds the same item.
@@ -331,7 +320,6 @@ impl DueMarker {
         let kind = DueKind::parse(kind)?;
         let marker = Self { pool: pool.clone(), at: at.parse().ok()?, kind, id };
         if marker.kind == DueKind::RowDeadline { marker.row_deadline_subject()?; }
-        if marker.kind == DueKind::ResolveFamily { marker.family_erase_position()?; }
         if marker.kind == DueKind::LeaseRelease { marker.lease_generation()?; }
         if marker.kind == DueKind::AfterErase && !marker.is_after_erase() { return None; }
         if marker.kind == DueKind::ScopeJob && !marker.is_scope_job() { return None; }
@@ -1672,18 +1660,12 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_family_wake_armed_before_the_cutover_still_parses_and_lists() {
-        let registers = Registers::in_memory();
+    async fn the_family_wake_kind_is_deleted_and_its_name_no_longer_parses() {
+        // SHARD-v2 R53 hard cutover: no state is read through a shim for a pre-cutover kind (unrun).
+        assert!(DueKind::ALL.iter().all(|kind| kind.as_str() != "resolve_family"));
+        assert_eq!(DueKind::parse("resolve_family"), None);
         let pool = Pool::new("p");
-        let timers = registers.timers();
-        let leftover = DueMarker { pool: pool.clone(), at: 0, kind: DueKind::ResolveFamily, id: format!("{}.{:016x}", db(4), 11) };
-        timers.arm(&leftover, "n").await.unwrap();
-        let work = timers.due(&pool, &leftover.prefix(), 0, 1).await.unwrap().pop().unwrap();
-
-        assert_eq!(work.marker, leftover, "the reserved kind's queue entry reads back");
-        assert_eq!(leftover.family_erase_position(), Some(11));
-        assert_eq!(DueMarker::parse(&leftover.key()).unwrap(), leftover);
-        assert_eq!(timers.markers_of(&pool, leftover.subject()).await.unwrap(), [leftover]);
+        assert_eq!(DueMarker::from_index(&pool, &db(4).to_string(), "0/resolve_family/000000000000000b"), None);
     }
 
     #[tokio::test]

@@ -29,7 +29,7 @@ pub(crate) use {definitions::Definitions, erasure::Erasure, lineage::Lineage, re
 pub use retention::RaisedFloor;
 pub use erasure::{KeptCarries, MaskedRow, SettledEvents};
 pub use source::Source;
-pub use staging::{StagedFoldSet, StagedUnchangedPrefix, StagingAbandonReceipt, StagingPageReader, StagingPartRef, StagingRoot, StagingRootEdit};
+pub use staging::{StagedFoldSet, StagedUnchangedPrefix, StagingAbandonReceipt, StagingPageReader, StagingPartRef, StagingRoot, StagingRootEdit, unit_custody_key};
 pub use text_epochs::{
     CorrectionKey, InheritedEraseMarks, InheritedTextErase, MaskedTextSubjects, MovedTextCorrections, TextSeat, masked_text_subjects,
 };

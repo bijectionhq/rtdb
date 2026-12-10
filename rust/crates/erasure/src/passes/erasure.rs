@@ -795,10 +795,11 @@ impl Collector {
     /// The databases of `members` whose staging still holds one of `units`, an erase's closed units (SHARD-v2 R53, R37), read
     /// from durable records alone: each member's staging root, and the key custody (`collection/staged-payload/…`) of the
     /// database whose lineage keys its parts, which custody deletes only once both regions hold the key's puncture or
-    /// retirement. A member holds them where a part its root's directory names carries one. Every member of a key group holds
-    /// them while a protected payload the group's database claimed is named by no staging root of the group: a discarded or
-    /// abandoned part's payload, whose units custody does not record, still awaiting its key's retirement. An erase that closes
-    /// no unit stages nothing to wait for.
+    /// retirement. A member holds them where its root's ordered unit-custody index names a part carrying one. Every member of a
+    /// key group holds them while a protected payload the group's database claimed is named by no staging root of the group
+    /// and its recorded units (every custody record carries them) intersect the erase's: a discarded or abandoned part's
+    /// payload still awaiting its key's retirement. An unrelated staged part, or payload, holds nothing, so one long-lived
+    /// Stage never pushes every receipt past the legal bound. An erase that closes no unit stages nothing to wait for.
     async fn staged_holding(&self, members: &[plan::Member], units: &[[u8; 32]]) -> Result<BTreeSet<[u8; 16]>> {
         let mut staged = BTreeSet::new();
         if units.is_empty() { return Ok(staged); }
@@ -811,7 +812,7 @@ impl Collector {
             group.0.push(*member.database.as_bytes());
             let Some(meta) = member.catalog.head_image()? else { continue };
             let root = meta.staging_root();
-            if root.carries_units(&reader, &closed).await? {
+            if root.carries_units(&reader, &self.storage.options().memory, &closed).await? {
                 staged.insert(*member.database.as_bytes());
             }
             group.1.extend(root.protected_payloads(&reader).await?);
@@ -821,7 +822,7 @@ impl Collector {
             let mut after = None;
             loop {
                 let (page, next) = records.staged_payload_page(keys, after.as_ref()).await?;
-                if page.iter().any(|payload| !held.contains(&payload.address)) {
+                if page.iter().any(|payload| !held.contains(&payload.address) && payload.units.intersects(&closed)) {
                     staged.extend(databases.iter().copied());
                     break;
                 }

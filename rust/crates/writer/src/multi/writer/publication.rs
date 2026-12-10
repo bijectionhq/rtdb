@@ -11,7 +11,7 @@ use rtdb_format::cow_page::{PageDescriptor, RootRef};
 use rtdb_unit_store::{
     allocation::ObjectAllocator, reclaim_ledger::{CollectionRecords, StagedPayloadKey}, unit_name::UnitName, unit_store::UnitStore,
 };
-use rtdb_value::{error::Result, object::PhysicalObjectName};
+use rtdb_value::{error::Result, object::PhysicalObjectName, unit_digest::ProtectedUnits};
 use uuid::Uuid;
 
 use super::super::{WriterCore, flush::Publication};
@@ -114,16 +114,18 @@ impl WriterCore {
 impl PublicationPages {
     pub(super) async fn finish(&self) -> Result<()> { Ok(self.output.keys.publish().await?) }
 
-    async fn upload(&self, descriptor: PageDescriptor, bytes: Bytes, protected: bool) -> Result<PhysicalObjectName> {
+    async fn upload(&self, descriptor: PageDescriptor, bytes: Bytes, protected: Option<&ProtectedUnits>) -> Result<PhysicalObjectName> {
         descriptor.validate()?;
         let address = self.allocator.allocate()?;
         let key = ObjectKey::new(address.to_string())?;
         let records = CollectionRecords::new(&self.reader);
         // The next uncheckpointed position protects the allocation across a lost append acknowledgement or writer change.
         records.claim_log_tail(self.database, self.next.0, std::slice::from_ref(&key)).await?;
-        if protected {
+        if let Some(units) = protected {
             let seal = self.output.keys.assign(&key).await?.seal;
-            records.claim_staged_payload(self.database, StagedPayloadKey { address, epoch: self.epoch, seal }).await?;
+            records.claim_staged_payload(
+                self.database, StagedPayloadKey { address, epoch: self.epoch, seal, units: units.clone() },
+            ).await?;
         }
         self.output.store.put_unit(&UnitName::new(key)?, &rtdb_seal::layout::FIXED, bytes).await?;
         Ok(address)
@@ -140,11 +142,13 @@ impl PageReader for PublicationPages {
 #[async_trait::async_trait]
 impl AllocatedPageStore for PublicationPages {
     async fn put_allocated(&self, descriptor: PageDescriptor, bytes: Bytes) -> Result<PhysicalObjectName> {
-        self.upload(descriptor, bytes, false).await
+        self.upload(descriptor, bytes, None).await
     }
 
-    async fn put_staged_payload(&self, descriptor: PageDescriptor, bytes: Bytes) -> Result<PhysicalObjectName> {
-        self.upload(descriptor, bytes, true).await
+    async fn put_staged_payload(
+        &self, descriptor: PageDescriptor, bytes: Bytes, units: &ProtectedUnits,
+    ) -> Result<PhysicalObjectName> {
+        self.upload(descriptor, bytes, Some(units)).await
     }
 }
 

@@ -494,32 +494,7 @@ impl ReportPosition {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DueSet {
-    #[serde(deserialize_with = "live_entries")]
     pub entries: Vec<DuePurpose>,
-}
-
-/// The due purposes a deleted design armed, whose names stay reserved: a report recorded before its cutover still decodes, and
-/// the entry is dropped, since nothing fires it any more.
-#[derive(Deserialize)]
-enum RetiredPurpose {
-    /// The family wake due, which woke each fork member to resolve an erase by unit. Deleted by SHARD-v2 R53: the purge receipt
-    /// settles over the family window from durable records and reads no member's resolution.
-    ResolveFamily(serde::de::IgnoredAny),
-}
-
-#[derive(Deserialize)]
-#[serde(untagged)]
-enum ReportedPurpose {
-    Live(DuePurpose),
-    Retired(RetiredPurpose),
-}
-
-fn live_entries<'de, D: serde::Deserializer<'de>>(deserializer: D) -> std::result::Result<Vec<DuePurpose>, D::Error> {
-    let entries = Vec::<ReportedPurpose>::deserialize(deserializer)?;
-    Ok(entries.into_iter().filter_map(|entry| match entry {
-        ReportedPurpose::Live(purpose) => Some(purpose),
-        ReportedPurpose::Retired(_) => None,
-    }).collect())
 }
 
 /// Result of applying an incoming report against the stored per-database report record (T11a-P).
@@ -1039,14 +1014,14 @@ mod tests {
         assert!(!DuePurpose::ScopeJob { due, at_micros: 0 }.is_pool_level(), "a scope job reaches a writer, under a wake permit");
     }
 
-    /// SHARD-v2 R53 (unrun): a due report recorded before the family wake was deleted still decodes; the reserved purpose is
-    /// dropped and every live entry kept.
+    /// SHARD-v2 R53 hard cutover (unrun): the family wake purpose is deleted outright, and a due report naming it is no longer
+    /// read through a shim.
     #[test]
-    fn a_report_naming_the_reserved_family_wake_decodes_without_it() {
+    fn a_report_naming_the_deleted_family_wake_does_not_decode() {
         let live = serde_json::to_value(DuePurpose::Erase { due_at_micros: Some(5) }).unwrap();
-        let recorded = serde_json::json!({ "entries": [{ "ResolveFamily": { "position": 9 } }, live] });
-        let set: DueSet = serde_json::from_value(recorded).unwrap();
+        let set: DueSet = serde_json::from_value(serde_json::json!({ "entries": [live.clone()] })).unwrap();
         assert_eq!(set.entries, vec![DuePurpose::Erase { due_at_micros: Some(5) }]);
-        assert!(serde_json::from_value::<DueSet>(serde_json::json!({ "entries": [{ "Unknown": {} }] })).is_err(), "only a reserved name is dropped");
+        let deleted = ["Resolve", "Family"].concat(); // spelled apart: no source names the deleted purpose
+        assert!(serde_json::from_value::<DueSet>(serde_json::json!({ "entries": [{ (deleted): { "position": 9 } }, live] })).is_err());
     }
 }

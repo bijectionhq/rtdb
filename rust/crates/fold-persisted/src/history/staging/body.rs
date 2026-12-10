@@ -3,7 +3,7 @@ use std::{collections::BTreeSet, sync::Arc};
 use rtdb_budget::memory::MemoryBudget;
 use bytes::Bytes;
 use rtdb_format::cow_page::{self, PageDescriptor, RootRef, Row};
-use rtdb_value::{error::{Anomaly, Result}, hash::Digest, unit_digest::UnitDigest};
+use rtdb_value::{error::{Anomaly, Result}, hash::Digest, unit_digest::{ProtectedUnits, UnitDigest}};
 use sha2::{Digest as _, Sha256};
 
 use crate::cow_tree::{self, AllocatedPageStore, Edit, NoSummary, PageReader};
@@ -39,13 +39,13 @@ impl StagingPartRef {
     pub async fn store_body(
         pages: &dyn AllocatedPageStore, memory: &Arc<MemoryBudget>, bytes: &[u8], digest: Digest, units: BTreeSet<UnitDigest>,
     ) -> Result<Self> {
-        if !units.is_empty() {
+        if let Some(protected) = ProtectedUnits::new(units.clone()) {
             let mut chunks = Vec::new();
             for chunk in bytes.chunks(BODY_PAGE_BYTES) {
                 let descriptor = PageDescriptor {
                     digest: cow_page::digest(chunk), length: chunk.len() as u64, height: 0,
                 };
-                let address = pages.put_staged_payload(descriptor, Bytes::copy_from_slice(chunk)).await?;
+                let address = pages.put_staged_payload(descriptor, Bytes::copy_from_slice(chunk), &protected).await?;
                 chunks.push(RootRef {
                     address, digest: descriptor.digest, length: descriptor.length, height: 0, summary: Vec::new(),
                 });

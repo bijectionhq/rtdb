@@ -38,23 +38,7 @@
         "rust/crates/writer/src/**/*.rs"
       ],
       "forbid": {
-        "the family wake due and the peer ResolveFamily are deleted: nothing arms, routes or runs a member's resolution for a receipt (SHARD-v2 R53)": "\\b(?:arm_family_resolution|resolve_family_member|resolve_family_in_pool|resolve_family_here|DuePurpose::ResolveFamily|DueKey::ResolveFamily|Request::ResolveFamily)\\b|\\bfamily_resolution\\(|\\bResolveFamily \\{ member:"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/writer/src/due.rs"
-      ],
-      "require": {
-        "a due report recorded before the cutover still decodes, its reserved family wake dropped (SHARD-v2 R53)": "#\\[serde\\(deserialize_with = \\\"live_entries\\\"\\)\\]\\s*pub entries: Vec<DuePurpose>,[\\s\\S]*?enum RetiredPurpose \\{[\\s\\S]*?ResolveFamily\\(serde::de::IgnoredAny\\),\\s*\\}[\\s\\S]*?ReportedPurpose::Live\\(purpose\\) => Some\\(purpose\\),\\s*ReportedPurpose::Retired\\(_\\) => None,"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/cell/src/due_runner.rs"
-      ],
-      "require": {
-        "a family wake armed before the cutover owes nothing, and its fire drops it (SHARD-v2 R53)": "DueKind::ResolveFamily => return Ok\\(FireOutcome::Superseded\\),"
+        "the family wake due, its DueKind and its reserved decode shims are deleted outright (a hard cutover, no reader of pre-cutover state), and the peer ResolveFamily: nothing arms, routes or runs a member's resolution for a receipt (SHARD-v2 R53)": "\\b(?:arm_family_resolution|resolve_family_member|resolve_family_in_pool|resolve_family_here|DuePurpose::ResolveFamily|DueKey::ResolveFamily|Request::ResolveFamily)\\b|\\bfamily_resolution\\(|\\bResolveFamily \\{ member:|\\bResolveFamily\\b|\\bRetiredPurpose\\b|\\blive_entries\\b|\\bReportedPurpose\\b|\\bfamily_erase_position\\b"
       }
     }
   ]

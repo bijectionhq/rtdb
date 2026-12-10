@@ -1,6 +1,8 @@
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, sync::Arc};
 
 use bytes::Bytes;
+use rtdb_budget::memory::MemoryBudget;
+use rtdb_value::unit_digest::UnitDigest;
 use rtdb_blob::key::ObjectKey;
 use rtdb_format::cow_page::RootRef;
 use rtdb_store::ObjectRead;
@@ -10,6 +12,15 @@ use rtdb_value::error::Result;
 use crate::cow_tree::{self, PageReader};
 
 use super::{PartBody, StagingPartRef, StagingRoot};
+
+/// The key of the ordered unit-custody index: a unit digest, a zero byte, then a part's opaque directory address. One layout
+/// for the editor that maintains the index and every reader of it.
+pub fn unit_custody_key(unit: UnitDigest, address: &[u8]) -> Vec<u8> {
+    let mut key = unit.0.to_vec();
+    key.push(0);
+    key.extend_from_slice(address);
+    key
+}
 
 pub struct StagingPageReader<'a> {
     store: &'a UnitStore,
@@ -43,18 +54,22 @@ impl StagingRoot {
         Ok(held)
     }
 
-    /// Whether a part this root's directory names carries one of `units`, read from the authenticated directory without opening
-    /// any staged body (SHARD-v2 R53, R37): the purge receipt of an erase that closes one waits until each such part is discarded
-    /// or abandoned.
-    pub async fn carries_units(&self, pages: &dyn PageReader, units: &BTreeSet<rtdb_value::unit_digest::UnitDigest>) -> Result<bool> {
-        let mut carries = false;
-        if let Some(directory) = self.directory() {
-            cow_tree::reachable_with_rows(pages, directory, |row| {
-                carries |= !StagingPartRef::decode(&row.value)?.units.is_disjoint(units);
-                Ok(())
-            }).await?;
+    /// Whether a part this root holds carries one of `units`, looked up through the ordered unit-custody index (one range per
+    /// unit), never the directory and no staged body (SHARD-v2 R53, R37): the purge receipt of an erase that closes one waits
+    /// until each such part is discarded or abandoned, and is not held by a part that carries none of them.
+    pub async fn carries_units(
+        &self, pages: &dyn PageReader, memory: &Arc<MemoryBudget>, units: &BTreeSet<UnitDigest>,
+    ) -> Result<bool> {
+        let Some(custody) = self.unit_custody() else { return Ok(false); };
+        for unit in units {
+            let range = unit_custody_key(*unit, &[])..{
+                let mut end = unit.0.to_vec();
+                end.push(1);
+                end
+            };
+            if !cow_tree::scan(pages, custody, range, memory).await?.is_empty() { return Ok(true); }
         }
-        Ok(carries)
+        Ok(false)
     }
 
     /// Includes every directory page, authenticated part body page and abandonment receipt page.

@@ -2181,8 +2181,8 @@ class ShellTests(unittest.TestCase):
             ("stage waits for source claims and arms the same obligation before retirement",
              "if entry.body.claim.is_some() {", ("if false {",)),
             ("database obligations move and pool admission and cleanup invitations stay",
-             "Self::Erasure | Self::ResolveFamily | Self::Collect | Self::Sweep | Self::PinExpiry",
-             ("Self::Erasure | Self::Collect | Self::Sweep | Self::PinExpiry",)),
+             "Self::Erasure | Self::Collect | Self::Sweep | Self::PinExpiry",
+             ("Self::Erasure | Self::Sweep | Self::PinExpiry",)),
             ("a fenced source neither starts a due nor supersedes a pending copy",
              "let outcome = if self.holds_due_for_move(&work.marker).await? { FireOutcome::NotYet } else { outcome };",
              ("let outcome = outcome;",)),
@@ -11023,7 +11023,9 @@ class ShellTests(unittest.TestCase):
              "records.claim_log_tail(self.database, self.next.0, std::slice::from_ref(&key)).await?;",
              ""),
             ("protected payload keys are registered before uploading sealed pages",
-             "records.claim_staged_payload(self.database, StagedPayloadKey { address, epoch: self.epoch, seal }).await?;", ""),
+             "records.claim_staged_payload(\n                self.database, StagedPayloadKey { address, epoch: self.epoch, seal, units: units.clone() },\n            ).await?;", ""),
+            ("protected payload keys are registered before uploading sealed pages",
+             "StagedPayloadKey { address, epoch: self.epoch, seal, units: units.clone() }", "StagedPayloadKey { address, epoch: self.epoch, seal, units: ProtectedUnits::new(Default::default()).unwrap() }"),
             ("only a settled root can release an unheld staged payload at or below the writer epoch",
              "if !self.flush_read().settled_for_flush(authority)? { return Err(rtdb_log::no_writer()); }", ""),
             ("only a settled root can release an unheld staged payload at or below the writer epoch",
@@ -11465,22 +11467,28 @@ class ShellTests(unittest.TestCase):
             "    let units: BTreeSet<[u8; 32]> = entry.units.iter().copied().collect();\n    let _ = rtdb_fold_persisted::ledger::erase_ledger::family_resolutions(site.store.as_ref(), &site.domain, site.database, position).await?;",
         ))
 
-    def test_the_family_wake_is_gone_and_its_reserved_leftovers_decode_and_drop(self):
+    def test_the_family_wake_is_deleted_outright_with_no_reserved_decode_shim(self):
         shell = "purge-receipt"
-        self.check_rejected_replacements(shell, "a due report recorded before the cutover still decodes, its reserved family wake dropped (SHARD-v2 R53)",
-            '#[serde(deserialize_with = "live_entries")]', ("",))
-        self.check_rejected_replacements(shell, "a due report recorded before the cutover still decodes, its reserved family wake dropped (SHARD-v2 R53)",
-            "ReportedPurpose::Retired(_) => None,", ("ReportedPurpose::Retired(_) => unreachable!(),",))
-        self.check_rejected_replacements(shell, "a family wake armed before the cutover owes nothing, and its fire drops it (SHARD-v2 R53)",
-            "DueKind::ResolveFamily => return Ok(FireOutcome::Superseded),", ("DueKind::ResolveFamily => return Ok(FireOutcome::NotYet),",))
-        self.check_forbidden_replacements(shell, "the family wake due and the peer ResolveFamily are deleted: nothing arms, routes or runs a member's resolution for a receipt (SHARD-v2 R53)",
+        law = "the family wake due, its DueKind and its reserved decode shims are deleted outright (a hard cutover, no reader of pre-cutover state), and the peer ResolveFamily: nothing arms, routes or runs a member's resolution for a receipt (SHARD-v2 R53)"
+        self.check_forbidden_replacements(shell, law,
             "    /// The pool's due owner reports a superseded upstream lease that it released.", (
                 "    ResolveFamily { member: DatabaseId, issuer: DatabaseId, position: u64 },\n    /// The pool's due owner reports a superseded upstream lease that it released.",
             ))
-        self.check_forbidden_replacements(shell, "the family wake due and the peer ResolveFamily are deleted: nothing arms, routes or runs a member's resolution for a receipt (SHARD-v2 R53)",
+        self.check_forbidden_replacements(shell, law,
             "        self.arm_after_erase(position).await?;\n        ledger.publish_and_mark(position).await?;", (
                 "        self.arm_family_resolution(position).await?;\n        self.arm_after_erase(position).await?;\n        ledger.publish_and_mark(position).await?;",
             ))
+        self.check_forbidden_replacements(shell, law,
+            "    Erasure,\n    /// Collection of retired files (GC by reachability).\n    Collect,", (
+                "    Erasure,\n    ResolveFamily,\n    /// Collection of retired files (GC by reachability).\n    Collect,",
+            ))
+        self.check_forbidden_replacements(shell, law,
+            "pub struct DueSet {\n    pub entries: Vec<DuePurpose>,\n}\n", (
+                "pub struct DueSet {\n    #[serde(deserialize_with = \"live_entries\")]\n    pub entries: Vec<DuePurpose>,\n}\nenum RetiredPurpose {}\n",
+            ))
+        self.check_forbidden_replacements(shell, law,
+            "            DueKind::Erasure => DuePurpose::Erase { due_at_micros: Some(at_micros) },\n",
+            ("            DueKind::Erasure => DuePurpose::Erase { due_at_micros: Some(at_micros) },\n            DueKind::ResolveFamily => return Ok(FireOutcome::Superseded),\n",))
 
     def test_an_owner_fences_its_writes_and_flush_against_the_committed_mask_and_a_purge_claims_before_it_rewrites(self):
         shell = "owner-mask-fence"
@@ -11556,17 +11564,42 @@ class ShellTests(unittest.TestCase):
             ("the family window names every database whose staging still holds the erase's units: a part carrying one, or a payload no root of its key group holds whose key custody is not retired in both regions (SHARD-v2 R53, R37)",
              "window.staged = self.staged_holding(members, units).await?;", ("",)),
             ("the family window names every database whose staging still holds the erase's units: a part carrying one, or a payload no root of its key group holds whose key custody is not retired in both regions (SHARD-v2 R53, R37)",
-             "if root.carries_units(&reader, &closed).await? {", ("if false {",)),
+             "if root.carries_units(&reader, &self.storage.options().memory, &closed).await? {", ("if false {",)),
             ("the family window names every database whose staging still holds the erase's units: a part carrying one, or a payload no root of its key group holds whose key custody is not retired in both regions (SHARD-v2 R53, R37)",
-             "if page.iter().any(|payload| !held.contains(&payload.address)) {", ("if false {",)),
+             "if page.iter().any(|payload| !held.contains(&payload.address) && payload.units.intersects(&closed)) {",
+             ("if false {", "if page.iter().any(|payload| !held.contains(&payload.address)) {",
+              "if page.iter().any(|payload| payload.units.intersects(&closed)) {")),
+            ("a staging hold intersects e's units (SHARD-v2 R53, R37): a protected payload no root of its key group holds holds the group only where its recorded units intersect the erase's",
+             "if page.iter().any(|payload| !held.contains(&payload.address) && payload.units.intersects(&closed)) {",
+             ("if page.iter().any(|payload| !held.contains(&payload.address)) {",
+              "if page.iter().any(|payload| !held.contains(&payload.address) && !payload.units.intersects(&closed)) {")),
             ("the family window names every database whose staging still holds the erase's units: a part carrying one, or a payload no root of its key group holds whose key custody is not retired in both regions (SHARD-v2 R53, R37)",
              "group.1.extend(root.protected_payloads(&reader).await?);", ("group.1.extend(records_of_every_payload);",)),
             ("a pass whose window found staging holding an erased unit leaves the erase owed and fails retryably, so its timer runs it again (SHARD-v2 R53, R37)",
              "                if !window.staged.is_empty() {\n                    staged_pending.push((position, entry.erase_by));\n                }\n", ("",)),
             ("a pass whose window found staging holding an erased unit leaves the erase owed and fails retryably, so its timer runs it again (SHARD-v2 R53, R37)",
              "return Err(Anomaly::from_code(crate::errors::ERASE_STAGING_HELD,", ("let _ = (crate::errors::ERASE_STAGING_HELD,",)),
-            ("a staging root carries an erased unit where any part its directory names carries one (SHARD-v2 R53, R37)",
-             "carries |= !StagingPartRef::decode(&row.value)?.units.is_disjoint(units);", ("carries |= false;",)),
+            ("a staging hold intersects e's units (SHARD-v2 R53, R37): a root holds only where its ordered unit-custody index names a part under one of them",
+             "if !cow_tree::scan(pages, custody, range, memory).await?.is_empty() { return Ok(true); }",
+             ("if cow_tree::scan(pages, custody, range, memory).await?.is_empty() { return Ok(true); }",
+              "if false { return Ok(true); }")),
+            ("a staging hold intersects e's units (SHARD-v2 R53, R37): a root holds only where its ordered unit-custody index names a part under one of them",
+             "let Some(custody) = self.unit_custody() else { return Ok(false); };",
+             ("let Some(custody) = self.unit_custody() else { return Ok(true); };",)),
+            ("custody without units cannot be constructed: the set a custody record carries is non-empty by construction (SHARD-v2 R53, R37)",
+             "if units.is_empty() { None } else { Some(Self(units)) }", ("Some(Self(units))",)),
+            ("custody without units cannot be constructed: a custody record carries a non-optional ProtectedUnits, and the set is non-empty by construction (SHARD-v2 R53, R37)",
+             "    pub units: ProtectedUnits,\n}", ("    pub units: Option<ProtectedUnits>,\n}",)),
+            ("custody without units cannot be read back: a record naming none, or written before units were recorded, is refused (SHARD-v2 R53, R37)",
+             "(units.len() == count).then(|| ProtectedUnits::new(units)).flatten()",
+             ("Some(ProtectedUnits::new(units)).flatten()",)),
+            ("custody without units cannot be read back: a record naming none, or written before units were recorded, is refused (SHARD-v2 R53, R37)",
+             "if *version != 2 {", ("if *version > 2 {",)),
+            ("a protected body is stored only with its units: the page store takes them with every payload it holds the key of (SHARD-v2 R53, R37) (body)",
+             "if let Some(protected) = ProtectedUnits::new(units.clone()) {", ("if !units.is_empty() {",)),
+            ("a protected body is stored only with its units: the page store takes them with every payload it holds the key of (SHARD-v2 R53, R37) (port)",
+             "async fn put_staged_payload(\n        &self, _page: PageDescriptor, _bytes: Bytes, _units: &rtdb_value::unit_digest::ProtectedUnits,",
+             ("async fn put_staged_payload(\n        &self, _page: PageDescriptor, _bytes: Bytes,",)),
             ("a retired database of the window settles only once its disposal is judged settled, and the pass records the disposal (SHARD-v2 R53)",
              ".chain(window_retired.iter().copied()).collect();", (".collect();",)),
             ("a retired database's settled disposal is recorded with its coverage, discharging its files in the receipt (SHARD-v2 R53)",

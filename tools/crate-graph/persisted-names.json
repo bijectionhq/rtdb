@@ -8162,7 +8162,6 @@
    "DueKind::orphan",
    "DueKind::pin_expiry",
    "DueKind::register_disposal",
-   "DueKind::resolve_family",
    "DueKind::row_deadline",
    "DueKind::row_expiry",
    "DueKind::scope_job",
@@ -8960,7 +8959,6 @@
    "RetiredObject::erasure_patch",
    "RetiredObject::published_object",
    "RetiredObject::root_object",
-   "RetiredPurpose::ResolveFamily",
    "RetryKey::Client",
    "RetryKey::Session",
    "Right::assert-reader-scope",
@@ -12876,6 +12874,13 @@
     "serde.variant Request::ResolveFamily"
    ],
    "reason": "SHARD-v2 R53: the family wake due (DuePurpose::ResolveFamily, DueKey::ResolveFamily) and the peer Request::ResolveFamily are deleted; the purge receipt settles over the family window from durable records alone. DueKind::resolve_family and RetiredPurpose::ResolveFamily stay reserved so pre-cutover items and reports decode and are dropped."
+  },
+  {
+   "names": [
+    "serde.variant DueKind::resolve_family",
+    "serde.variant RetiredPurpose::ResolveFamily"
+   ],
+   "reason": "SHARD-v2 R53: the family wake is deleted outright, a hard cutover. DueKind::resolve_family (the serialized timer kind name) and the decode-only RetiredPurpose::ResolveFamily shim are removed; the names stay reserved and are never reused, and a pre-cutover item or report naming them no longer parses."
   }
  ]
 }

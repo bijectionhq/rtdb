@@ -12,7 +12,7 @@ mod body;
 mod fold_set;
 mod objects;
 pub use fold_set::StagedFoldSet;
-pub use objects::StagingPageReader;
+pub use objects::{StagingPageReader, unit_custody_key};
 
 mod part_proto {
     include!(concat!(env!("OUT_DIR"), "/rtdb.tx.rs"));

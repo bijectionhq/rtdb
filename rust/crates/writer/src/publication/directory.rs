@@ -6,7 +6,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_core::erasure::LedgerMark;
 use rtdb_fold_persisted::{
     cow_tree::{self, AllocatedPageStore, Edit, NoSummary},
-    history::{ShardPlacement, StagedFoldSet, StagedUnchangedPrefix, StagingAbandonReceipt, StagingPartRef, StagingRoot, StagingRootEdit},
+    history::{ShardPlacement, StagedFoldSet, StagedUnchangedPrefix, StagingAbandonReceipt, StagingPartRef, StagingRoot, StagingRootEdit, unit_custody_key as custody_key},
     snapshot::Snapshot,
 };
 use rtdb_format::cow_page::{RootRef, Row};
@@ -376,13 +376,6 @@ fn part_charge(key: &PartKey, body_bytes: u64, units: usize, references: u64) ->
     body_bytes.checked_add(address_bytes)?.checked_add(custody_bytes)?.checked_add(references)
 }
 
-fn custody_key(unit: UnitDigest, address: &[u8]) -> Vec<u8> {
-    let mut key = unit.0.to_vec();
-    key.push(0);
-    key.extend_from_slice(address);
-    key
-}
-
 fn custody_edits(address: &[u8], previous: &BTreeSet<UnitDigest>, next: &BTreeSet<UnitDigest>) -> Vec<Edit> {
     let removed = previous.difference(next).map(|unit| {
         let key = custody_key(*unit, address);
@@ -501,6 +494,35 @@ mod tests {
         let settled = abandoned.unwrap().next;
         assert!(settled.unit_custody().is_none());
         assert!(!settled.reachable_objects(&pages).await.unwrap().contains(&custody));
+    }
+
+    /// SHARD-v2 R53, R37: a staging hold intersects the erase's units. An unrelated staged part holds no receipt; a part
+    /// carrying the erase's unit does, until it is replaced or released. (Unrun; fixtures follow the test above.)
+    #[tokio::test]
+    async fn only_a_staged_part_carrying_the_erases_unit_holds_its_receipt() {
+        use rtdb_index::total::Overflow;
+        use rtdb_typed::{model::TableName, submit::{Alternative, BoundedAdd, BoundedAddGroup, Condition}};
+
+        let pages = PackedPageStore::default();
+        let memory = MemoryBudget::new(1 << 20);
+        let directory = Directory::new(&pages, &memory);
+        let id = PublicationId { database: LogId::from_bytes([1; 32]), principal: [2; 32], key: vec![3; 16] };
+        let key = PartKey { cell: PartCell::HOME, name: vec![4] };
+        let body = |unit: &[u8]| Part::new(Vec::new(), Vec::new(), Some(Alternative {
+            condition: Condition::Adds(BoundedAddGroup::new(vec![BoundedAdd {
+                table: TableName::new("app", "counts").unwrap(), place: vec![5], id: vec![6], column: "count".into(),
+                delta: 1, min: 0, max: 10, overflow: Overflow::Refuse, expires: None,
+                units_on_create: [unit.to_vec()].into(),
+            }]).unwrap()),
+            on_false: Vec::new(),
+        })).unwrap();
+        let (_, stage) = directory.stage(&StagingRoot::EMPTY, &id, key, None, body(b"carried"), 1024, None).await.unwrap();
+        let held = stage.unwrap().next;
+        let carried = BTreeSet::from([UnitDigest::of(b"carried")]);
+        let unrelated = BTreeSet::from([UnitDigest::of(b"unrelated")]);
+        assert!(held.carries_units(&pages, &memory, &carried).await.unwrap(), "a part carrying the erase's unit holds its receipt");
+        assert!(!held.carries_units(&pages, &memory, &unrelated).await.unwrap(), "an unrelated staged part holds nothing");
+        assert!(!StagingRoot::EMPTY.carries_units(&pages, &memory, &carried).await.unwrap());
     }
 
     #[tokio::test]
