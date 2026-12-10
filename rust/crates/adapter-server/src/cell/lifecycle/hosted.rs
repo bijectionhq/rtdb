@@ -416,7 +416,7 @@ impl LifecycleApi {
                 }
             }
             Request::Suspend(req) => {
-                let scope = scope_ref(req.scope.as_ref()).map_err(|e| refusal(&e))?;
+                let scope = req.scope;
                 let name = self.resolve_name_for_db(scope.database_id).await.map_err(|e| refusal(&e))?;
                 let identity = SuspensionId {
                     database_id: scope.database_id.0,
@@ -436,7 +436,7 @@ impl LifecycleApi {
                 }
             }
             Request::ReadSuspension(req) => {
-                let scope = scope_ref(req.scope.as_ref()).map_err(|e| refusal(&e))?;
+                let scope = req.0;
                 let name = self.resolve_name_for_db(scope.database_id).await.map_err(|e| refusal(&e))?;
                 let read_req = LifecycleReadRequest {
                     name,
@@ -453,8 +453,7 @@ impl LifecycleApi {
                 }
             }
             Request::Resume(req) => {
-                let scope = scope_ref(req.scope.as_ref()).map_err(|e| refusal(&e))?;
-                let expected = resume_target(&req).map_err(|e| refusal(&e))?;
+                let scope = req.scope;
                 let name = self.resolve_name_for_db(scope.database_id).await.map_err(|e| refusal(&e))?;
                 let head_version = match self
                     .desk
@@ -478,7 +477,7 @@ impl LifecycleApi {
                     name,
                     pool: self.pool.clone(),
                     db: scope.database_id,
-                    expected_head: ExpectedHead { position: expected.position, version: head_version },
+                    expected_head: ExpectedHead { position: req.expected.position, version: head_version },
                 };
                 match self.desk.admit(caller, &key, now, cell_req).await {
                     Ok(outcome) => self.render_outcome(&outcome, None, None).await.unwrap_or_else(|e| Err(refusal(&e))),
@@ -811,16 +810,6 @@ fn restore_target(request: &proto::RestoreRequest) -> Result<TerminalCut> {
         .filter(|to| to.database_id == scope.database_id)
         .ok_or_else(|| Anomaly::from_code(crate::errors::RESTORE_CUT, "Restore requires a cut of the scoped database"))?;
     Ok(TerminalCut { position: to.position, time_micros: to.time_micros })
-}
-
-fn resume_target(request: &proto::ResumeRequest) -> Result<TerminalCut> {
-    let scope = request.scope.as_ref().ok_or_else(missing_scope)?;
-    let expected = request
-        .expected_head
-        .as_ref()
-        .filter(|cut| cut.database_id == scope.database_id)
-        .ok_or_else(|| Anomaly::from_code(crate::errors::RESUME_HEAD, "Resume requires the expected head of the scoped database"))?;
-    Ok(TerminalCut { position: expected.position, time_micros: expected.time_micros })
 }
 
 fn database_id(bytes: &[u8]) -> Result<Db> {

@@ -15,6 +15,7 @@ use bytes::Bytes;
 use futures::{Stream, StreamExt, stream::BoxStream};
 use tonic::Status;
 
+use crate::cell::decode::{DecodedReadSuspension, DecodedResume, DecodedSuspend};
 use crate::cell::heads::route::{BoundHeads, NodeHeads};
 use crate::cell::lifecycle::BoundLifecycle;
 use rtdb_effects::WallTime;
@@ -1364,12 +1365,11 @@ pub async fn suspend(backend: &BoundLifecycle, request: proto::SuspendRequest) -
     use proto::suspend_reply::Result as Answer;
     let verb = Verb::Suspend;
     let post = |error| status_after_handoff(verb, error);
-    lifecycle::suspend(&request)?;
-    let asked = request.clone();
-    let database_id = asked.scope.as_ref().expect("validated scope").database_id.clone();
-    let result = match backend.suspend(request).await {
+    let decoded = DecodedSuspend::try_from(&request)?;
+    let database_id = Bytes::copy_from_slice(decoded.scope.database_id.0.as_bytes());
+    let result = match backend.suspend(decoded).await {
         Ok(receipt) => {
-            lifecycle::suspension_receipt(&receipt, asked.scope.as_ref(), Some(asked.retry_key.as_ref())).map_err(post)?;
+            lifecycle::suspension_receipt(&receipt, request.scope.as_ref(), Some(request.retry_key.as_ref())).map_err(post)?;
             Answer::Suspended(receipt)
         }
         Err(reason) => Answer::Refusal(proto::Refusal::for_verb(verb, reason, true)),
@@ -1382,16 +1382,15 @@ pub async fn read_suspension(
 ) -> Result<proto::ReadSuspensionReply, Status> {
     use proto::read_suspension_reply::State;
     let verb = Verb::ReadSuspension;
-    lifecycle::read_suspension(&request)?;
-    let scope = request.scope.clone();
-    let database_id = scope.as_ref().expect("validated scope").database_id.clone();
-    let state = match backend.read_suspension(request).await {
+    let decoded = DecodedReadSuspension::try_from(&request)?;
+    let database_id = Bytes::copy_from_slice(decoded.0.database_id.0.as_bytes());
+    let state = match backend.read_suspension(decoded).await {
         Ok(SuspensionRead::Suspended(receipt)) => {
-            lifecycle::suspension_receipt(&receipt, scope.as_ref(), None)?;
+            lifecycle::suspension_receipt(&receipt, request.scope.as_ref(), None)?;
             State::Suspended(receipt)
         }
         Ok(SuspensionRead::Running(running)) => {
-            lifecycle::matching_scope(Some(&running), scope.as_ref())?;
+            lifecycle::matching_scope(Some(&running), request.scope.as_ref())?;
             State::Running(running)
         }
         Err(reason) => State::Refusal(proto::Refusal::for_verb(verb, reason, true)),
@@ -1403,12 +1402,11 @@ pub async fn resume(backend: &BoundLifecycle, request: proto::ResumeRequest) -> 
     use proto::resume_reply::Result as Answer;
     let verb = Verb::Resume;
     let post = |error| status_after_handoff(verb, error);
-    lifecycle::resume(&request)?;
-    let asked = request.clone();
-    let database_id = asked.scope.as_ref().expect("validated scope").database_id.clone();
-    let result = match backend.resume(request).await {
+    let decoded = DecodedResume::try_from(&request)?;
+    let database_id = Bytes::copy_from_slice(decoded.scope.database_id.0.as_bytes());
+    let result = match backend.resume(decoded).await {
         Ok(receipt) => {
-            lifecycle::resumption_receipt(&receipt, &asked).map_err(post)?;
+            lifecycle::resumption_receipt(&receipt, &request).map_err(post)?;
             Answer::Resumed(receipt)
         }
         Err(reason) => Answer::Refusal(proto::Refusal::for_verb(verb, reason, true)),

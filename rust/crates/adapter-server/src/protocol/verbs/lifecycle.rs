@@ -260,24 +260,6 @@ pub(crate) fn restore(request: &proto::RestoreRequest) -> Result<(), Status> {
     )
 }
 
-pub(crate) fn suspend(request: &proto::SuspendRequest) -> Result<(), Status> {
-    scope(request.scope.as_ref())?;
-    retry_key(&request.retry_key)
-}
-
-pub(crate) fn read_suspension(request: &proto::ReadSuspensionRequest) -> Result<(), Status> {
-    scope(request.scope.as_ref()).map(drop)
-}
-
-pub(crate) fn resume(request: &proto::ResumeRequest) -> Result<(), Status> {
-    let scope = scope(request.scope.as_ref())?;
-    retry_key(&request.retry_key)?;
-    require(
-        request.expected_head.as_ref().is_some_and(|cut| cut.database_id == scope.database_id),
-        "adapter resume requires the expected head of the same database",
-    )
-}
-
 /// A receipt answers the scope asked, under the retry key asked when one was, and fixes its fence cut in the scope's
 /// database with an exact seal that verifies with nothing else: its genesis inlined, signed under that genesis's segment
 /// key, of the batch holding the cut. Only a fence at position zero, which no batch holds, carries none.
@@ -302,7 +284,7 @@ pub(crate) fn suspension_receipt(
 pub(crate) fn resumption_receipt(receipt: &proto::ResumptionReceipt, asked: &proto::ResumeRequest) -> Result<(), Status> {
     let suspension = receipt.suspension.as_ref().ok_or_else(|| internal("adapter resume names no suspension"))?;
     suspension_receipt(suspension, asked.scope.as_ref(), None)?;
-    let scope = scope(asked.scope.as_ref())?;
+    let scope = asked.scope.as_ref().ok_or_else(|| internal("adapter resume names no scope"))?;
     let successor = serving_scope_reply(receipt.successor.as_ref(), &scope.database_id)?;
     let fence = suspension.fence_cut.as_ref().map_or(0, |cut| cut.position);
     let expected = asked.expected_head.as_ref().ok_or_else(|| internal("adapter resume names no expected head"))?;
@@ -781,17 +763,22 @@ mod suspension_tests {
     }
 
     #[test]
-    fn suspension_requests_name_a_scope_and_a_retry_key() {
-        assert!(suspend(&proto::SuspendRequest { scope: Some(scope(4)), retry_key: vec![9; 16].into() }).is_ok());
-        assert!(suspend(&proto::SuspendRequest { scope: None, retry_key: vec![9; 16].into() }).is_err());
-        assert!(suspend(&proto::SuspendRequest { scope: Some(scope(4)), retry_key: vec![9; 4].into() }).is_err());
-        assert!(read_suspension(&proto::ReadSuspensionRequest { scope: Some(proto::ScopeRef { database_id: vec![1; 3].into(), writer_epoch: 4 }) }).is_err());
-        assert!(resume(&proto::ResumeRequest { scope: Some(scope(4)), retry_key: vec![9; 16].into(), expected_head: Some(cut(7)) }).is_ok());
-        assert!(resume(&proto::ResumeRequest { scope: Some(scope(4)), retry_key: vec![9; 16].into(), expected_head: None }).is_err());
-        assert!(resume(&proto::ResumeRequest {
+    fn suspension_decoders_admit_a_scope_and_retry_key_and_bind_resume_to_the_same_database() {
+        use crate::cell::decode::{DecodedReadSuspension, DecodedResume, DecodedSuspend};
+
+        assert!(DecodedSuspend::try_from(&proto::SuspendRequest { scope: Some(scope(4)), retry_key: vec![9; 16].into() }).is_ok());
+        assert!(DecodedSuspend::try_from(&proto::SuspendRequest { scope: None, retry_key: vec![9; 16].into() }).is_err());
+        assert!(DecodedSuspend::try_from(&proto::SuspendRequest { scope: Some(scope(4)), retry_key: vec![9; 4].into() }).is_err());
+        assert!(DecodedReadSuspension::try_from(&proto::ReadSuspensionRequest { scope: Some(proto::ScopeRef { database_id: vec![1; 3].into(), writer_epoch: 4 }) }).is_err());
+        assert!(DecodedReadSuspension::try_from(&proto::ReadSuspensionRequest { scope: Some(scope(0)) }).is_err());
+        let resume = DecodedResume::try_from(&proto::ResumeRequest { scope: Some(scope(4)), retry_key: vec![9; 16].into(), expected_head: Some(cut(7)) }).unwrap();
+        assert_eq!(resume.scope.writer_epoch, 4);
+        assert_eq!(resume.scope.database_id.0.as_bytes().as_slice(), scope(4).database_id.as_ref());
+        assert!(DecodedResume::try_from(&proto::ResumeRequest { scope: Some(scope(4)), retry_key: vec![9; 16].into(), expected_head: None }).is_err());
+        assert!(DecodedResume::try_from(&proto::ResumeRequest {
             scope: Some(scope(4)), retry_key: vec![9; 16].into(),
             expected_head: Some(proto::Cut { database_id: vec![9; 16].into(), position: 7, time_micros: Some(700) }),
-        }).is_err());
+        }).is_err_and(|error| error.code() == tonic::Code::InvalidArgument));
     }
 
     #[test]

@@ -1,6 +1,7 @@
 mod hosted;
 
 use hosted::LifecycleApi;
+use super::decode::{DecodedReadSuspension, DecodedResume, DecodedSuspend};
 
 use std::sync::Arc;
 
@@ -120,7 +121,7 @@ enum Verb {
     Resume,
 }
 
-/// One wire lifecycle request, mapped onto `LifecycleRequest`/`LifecycleRead` by [`LifecycleApi`].
+/// A lifecycle request mapped onto `LifecycleRequest` or `LifecycleRead` by [`LifecycleApi`].
 #[derive(Clone, Debug, PartialEq)]
 enum Request {
     Create(proto::CreateRequest),
@@ -132,9 +133,9 @@ enum Request {
     BindSource(proto::BindSourceRequest),
     UnbindSource(proto::UnbindSourceRequest),
     SealTerminal(proto::SealTerminalRequest),
-    Suspend(proto::SuspendRequest),
-    ReadSuspension(proto::ReadSuspensionRequest),
-    Resume(proto::ResumeRequest),
+    Suspend(DecodedSuspend),
+    ReadSuspension(DecodedReadSuspension),
+    Resume(DecodedResume),
 }
 
 /// Rendered wire lifecycle reply.
@@ -290,21 +291,21 @@ impl BoundLifecycle {
         }
     }
 
-    pub async fn suspend(&self, request: proto::SuspendRequest) -> Reply<proto::SuspensionReceipt> {
+    pub(crate) async fn suspend(&self, request: DecodedSuspend) -> Reply<proto::SuspensionReceipt> {
         match self.run(Request::Suspend(request)).await? {
             Done::Suspended(receipt) => Ok(receipt),
             _ => Err(unavailable()),
         }
     }
 
-    pub async fn read_suspension(&self, request: proto::ReadSuspensionRequest) -> Reply<SuspensionRead> {
+    pub(crate) async fn read_suspension(&self, request: DecodedReadSuspension) -> Reply<SuspensionRead> {
         match self.run(Request::ReadSuspension(request)).await? {
             Done::SuspensionRead(read) => Ok(read),
             _ => Err(unavailable()),
         }
     }
 
-    pub async fn resume(&self, request: proto::ResumeRequest) -> Reply<proto::ResumptionReceipt> {
+    pub(crate) async fn resume(&self, request: DecodedResume) -> Reply<proto::ResumptionReceipt> {
         match self.run(Request::Resume(request)).await? {
             Done::Resumed(receipt) => Ok(receipt),
             _ => Err(unavailable()),

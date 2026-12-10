@@ -20,7 +20,6 @@ pub const UNAUTHORIZED: Code = Code::new("rtdb.multi/unauthorized", Kind::Forbid
 pub const POOL_UNSUPPORTED: Code = Code::new("rtdb.multi/pool-unsupported", Kind::Incorrect(IncorrectKind::Invalid));
 pub const RESTORE_CUT: Code = Code::new("rtdb.multi/restore-cut", Kind::Incorrect(IncorrectKind::Invalid));
 pub const RESTORE_RECEIPT: Code = Code::new("rtdb.multi/restore-receipt", Kind::Fault(FaultKind::Internal));
-pub const RESUME_HEAD: Code = Code::new("rtdb.multi/resume-head", Kind::Incorrect(IncorrectKind::Invalid));
 pub const RETRY_KEY_REUSED: Code = Code::new("rtdb.multi/retry-key-reused", Kind::Conflict(ConflictKind::KeyConflict));
 pub const ROOT_ADMIN: Code = Code::new("rtdb.cell-api/root-admin", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const SERVING_SCOPE: Code = Code::new("rtdb.multi/serving-scope", Kind::Incorrect(IncorrectKind::Invalid));

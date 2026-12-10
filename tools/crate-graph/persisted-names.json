@@ -958,7 +958,6 @@
    "rtdb.multi/restore-receipt",
    "rtdb.multi/restore-scope",
    "rtdb.multi/restore-target",
-   "rtdb.multi/resume-head",
    "rtdb.multi/retry-conflict",
    "rtdb.multi/retry-key-reused",
    "rtdb.multi/root-unsettled",
@@ -11795,6 +11794,12 @@
     "error.code rtdb/grouped-count-constraint"
    ],
    "reason": "Round 50 R45 requires one indistinguishable fit or full refusal for ordered capacity conditions. The distinct range and grouped count anomaly names are retired."
+  },
+  {
+   "names": [
+    "error.code rtdb.multi/resume-head"
+   ],
+   "reason": "Pass N section 3.3: resume rejects an invalid scoped cut at its single wire decoder; the second hosted decoder and its unreachable error code are retired."
   }
  ]
 }

@@ -538,6 +538,7 @@ rule DeclareLostWaitsQuietWindowAndCleansUpOnNotLost {
 
 rule SuspendDatabase {
     -- Amendment 8: suspending parks the database under a fresh SuspensionId, releases its idle seat, and defers pending row deadlines without dropping them.
+    -- Adapter suspension requests name an installed writer epoch and carry a 16 to 64 byte retry key.
     when: DatabaseSuspended(db, suspension_id)
     requires: db.standing == live or db.standing == parked
 
@@ -594,6 +595,7 @@ rule SuspendedFloorRaiseAdmitted {
 }
 
 rule ResumeDatabaseWithCas {
+    -- An adapter resume's expected cut names the database in its decoded suspension scope.
     -- Amendment 8 & Amendment 7: Resume requires mandatory expected_head CAS, retires the suspension writer_epoch with successor epoch + 1,
     -- and makes deferred row deadlines eligible to fire once.
     when: DatabaseResumed(db, expected_head)

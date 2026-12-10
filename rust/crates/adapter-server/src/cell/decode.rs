@@ -2,8 +2,13 @@
 
 use std::collections::BTreeSet;
 
+use bytes::Bytes;
+use rtdb_adapter_api::status::invalid_request_status;
+use rtdb_cell::records::{Db, ScopeRef};
+use rtdb_value::coord::TerminalCut;
 use rtdb_value::{coord::DatabaseId, error::{Anomaly, Code, IncorrectKind, Kind, LimitKind, Result}};
 use rtdb_adapter_api::cell::v1 as proto;
+use tonic::Status;
 
 pub const MAX_HEADS_QUERIES: usize = 1024;
 
@@ -78,6 +83,66 @@ impl TryFrom<proto::ForkFilterOpeningRequest> for DecodedForkFilterOpeningReques
             child_database_id: decode_database_id(&request.child_database_id)?,
         })
     }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct DecodedSuspend {
+    pub(crate) scope: ScopeRef,
+    pub(super) retry_key: Bytes,
+}
+
+impl TryFrom<&proto::SuspendRequest> for DecodedSuspend {
+    type Error = Status;
+
+    fn try_from(request: &proto::SuspendRequest) -> std::result::Result<Self, Status> {
+        let scope = decode_scope(request.scope.as_ref())?;
+        crate::protocol::verbs::fields::retry_key(&request.retry_key)?;
+        Ok(Self { scope, retry_key: request.retry_key.clone() })
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct DecodedReadSuspension(pub(crate) ScopeRef);
+
+impl TryFrom<&proto::ReadSuspensionRequest> for DecodedReadSuspension {
+    type Error = Status;
+
+    fn try_from(request: &proto::ReadSuspensionRequest) -> std::result::Result<Self, Status> {
+        decode_scope(request.scope.as_ref()).map(Self)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct DecodedResume {
+    pub(crate) scope: ScopeRef,
+    pub(super) retry_key: Bytes,
+    pub(super) expected: TerminalCut,
+}
+
+impl TryFrom<&proto::ResumeRequest> for DecodedResume {
+    type Error = Status;
+
+    fn try_from(request: &proto::ResumeRequest) -> std::result::Result<Self, Status> {
+        let scope = decode_scope(request.scope.as_ref())?;
+        crate::protocol::verbs::fields::retry_key(&request.retry_key)?;
+        let expected = request.expected_head.as_ref()
+            .filter(|cut| cut.database_id.as_ref() == scope.database_id.0.as_bytes())
+            .ok_or_else(|| invalid_request_status("adapter resume requires the expected head of the same database"))?;
+        Ok(Self {
+            scope,
+            retry_key: request.retry_key.clone(),
+            expected: TerminalCut { position: expected.position, time_micros: expected.time_micros },
+        })
+    }
+}
+
+fn decode_scope(scope: Option<&proto::ScopeRef>) -> std::result::Result<ScopeRef, Status> {
+    let scope = scope.ok_or_else(|| invalid_request_status("adapter request must name its serving scope"))?;
+    let database_id = uuid::Uuid::from_slice(&scope.database_id)
+        .map(Db)
+        .map_err(|_| invalid_request_status("adapter database id must be 16 bytes"))?;
+    crate::protocol::verbs::fields::require(scope.writer_epoch > 0, "adapter scope reference requires an installed writer epoch")?;
+    Ok(ScopeRef { database_id, writer_epoch: scope.writer_epoch })
 }
 
 #[cfg(test)]
