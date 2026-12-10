@@ -5,11 +5,11 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 use bincode::Options;
 use prost::Message;
 use rtdb_fold_core::erasure::{EraseMark, ErasedSubjects};
-use rtdb_index::{projection::VersionId, section::SectionKey, text::epochs::{OwnerPartial, PlaceEpochs, SourceDeltas, legacy}};
+use rtdb_index::{projection::VersionId, section::SectionKey, text::epochs::{ErasePartition, OwnerPartial, PlaceEpochs, PublishedCorrection, SourceDeltas, legacy}};
 use rtdb_value::{coord::{TimedCut, Version}, error::{Anomaly, Result}, id::{Iid, TableRef}, schema::{Ancestor, Schema, SchemaId}, timestamp::Timestamp};
 
-use super::DbHead;
-use crate::{proto, schemas::{AXIS_TEXT_EPOCHS_ID, CORPUS_TEXT_EPOCHS_ID, NONEXPIRING_TEXT_EPOCHS_ID, PARTIAL_SETS_TEXT_EPOCHS_ID, SAMPLED_TEXT_EPOCHS_ID, SOURCE_TEXT_EPOCHS_ID, TEXT_EPOCHS_SNAPSHOT_ID, TEXT_EPOCHS_SNAPSHOT_NAME, UNPARTITIONED_TEXT_EPOCHS_ID}, sections::{TextEraseCorrections, TextEraseSources}};
+use super::{DbHead, HistoryCorrection};
+use crate::{proto, schemas::{UNCORRECTED_TEXT_EPOCHS_ID, AXIS_TEXT_EPOCHS_ID, CORPUS_TEXT_EPOCHS_ID, NONEXPIRING_TEXT_EPOCHS_ID, PARTIAL_SETS_TEXT_EPOCHS_ID, SAMPLED_TEXT_EPOCHS_ID, SOURCE_TEXT_EPOCHS_ID, TEXT_EPOCHS_SNAPSHOT_ID, TEXT_EPOCHS_SNAPSHOT_NAME, UNPARTITIONED_TEXT_EPOCHS_ID}, sections::{TextEraseCorrections, TextEraseSources}};
 
 /// Where a partial an owner holds of a place came from (SHARD-v2 R57 §3.1): the giver's shard and the version of the `Place`
 /// that moved it to this owner. Never the shard alone, so a round trip of the same shards never overwrites one absorption
@@ -19,6 +19,36 @@ pub type PartialOrigin = (u32, u64);
 /// Where an owner's partial of a place lies in its register (SHARD-v2 R57 §3.1): projection, place, and `None` for the owner's
 /// own partial or the origin of one it absorbed.
 type PartialKey = (SectionKey, Vec<u8>, Option<PartialOrigin>);
+
+/// Where a signed historical correction lies (SHARD-v2 R57 §3.1, R51): projection, place, the version of the erase that made it,
+/// and the owner shard that authored it. The owner is fixed when the correction is authored and travels with it, so a partial
+/// that changes hands never gives the correction a second identity.
+pub type CorrectionKey = (SectionKey, Vec<u8>, u64, u32);
+
+/// The historical corrections a head holds at the places a handoff names: those the owners of a split place owe its anchor
+/// (`owed`), and the anchor's settle-once ledger of those it applied, each with the version of the sample that applied it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct MovedTextCorrections {
+    pub owed: Vec<(CorrectionKey, Arc<PublishedCorrection>)>,
+    pub settled: Vec<(CorrectionKey, Version)>,
+}
+
+impl MovedTextCorrections {
+    pub fn is_empty(&self) -> bool { self.owed.is_empty() && self.settled.is_empty() }
+}
+
+/// Where an owner stands at a place whose text history or set it holds, once a handoff moved the place's anchor cell
+/// (SHARD-v2 R57 §3.1): the owner of the anchor cell, an owner of other cells of the place, or no owner of it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TextSeat {
+    /// It owns the anchor cell: the published history is its own to keep and advance.
+    Anchor,
+    /// It owns other cells of the place only: its share is its partial, and a history or set it holds is a copy the anchor's
+    /// owner took at the handoff.
+    Share,
+    /// It owns no cell of the place: a history it holds is a copy, and its partials moved with its last cell.
+    Gone,
+}
 
 /// The text partials a head holds at the places a handoff names (SHARD-v2 R57 §3.1): each exact signed partial by projection
 /// and place, with `None` for the head's own partial and the origin of each it absorbed.
@@ -41,6 +71,20 @@ struct InheritedEraseMarks {
     exact: BTreeSet<EraseMark>,
 }
 
+impl InheritedEraseMarks {
+    /// The versions of the row `iid` among `held`, those a place keeps source records of, that the marks retire: the prefix
+    /// the ledger covers and the versions it names exactly.
+    fn retired(&self, iid: Iid, held: &[VersionId]) -> BTreeSet<VersionId> {
+        let whole = held.iter().copied().take_while(|version| {
+            self.through.is_some_and(|mark| mark.covers(Timestamp(version.system_from), version.ordinal))
+        });
+        let exact = self.exact.iter().map(|mark| VersionId {
+            iid: iid.0, system_from: mark.time.0, ordinal: mark.ordinal,
+        }).filter(|version| held.contains(version));
+        whole.chain(exact).collect()
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 pub(crate) struct TextEpochs {
     images: imbl::OrdMap<(SectionKey, Vec<u8>), Arc<PlaceEpochs>>,
@@ -54,6 +98,13 @@ pub(crate) struct TextEpochs {
     /// place keeps only its published history, at the owner of its anchor cell: a partial is never published, banded or read
     /// as a place's statistic, and a history never takes a delta.
     partials: imbl::OrdMap<PartialKey, Arc<OwnerPartial>>,
+    /// The signed historical corrections the owners of split places owe their anchors (SHARD-v2 R57 §3.1, R51): what an erase's
+    /// subtraction from an owner's partial corrects of the samples published before it, authored once at the owner and read by
+    /// the anchor at its next sample. Kept until the history floor passes the decision.
+    owed: imbl::OrdMap<CorrectionKey, Arc<PublishedCorrection>>,
+    /// The anchor's settle-once ledger of the corrections it applied, by the version of the sample that applied each: a
+    /// correction it holds is never applied again, whichever owner's head still shows it owed. It moves with the history.
+    settled: imbl::OrdMap<CorrectionKey, Version>,
 }
 
 impl TextEpochs {
@@ -143,16 +194,34 @@ impl TextEpochs {
     pub(crate) fn rewind(&mut self, cap: Version) -> Result<()> {
         let partials = self.partials.iter()
             .map(|(key, partial)| Ok((key.clone(), Arc::new(partial.at_restore_cap(cap)?)))).collect::<Result<_>>()?;
+        // A correction authored above the cap, and the sample that settled one, are rewound with the history they corrected.
+        let owed = self.owed.iter().filter(|((_, _, decision, _), _)| *decision <= cap.0).map(|(key, owed)| (key.clone(), Arc::clone(owed))).collect();
+        let settled = self.settled.iter().filter(|(_, sample)| **sample <= cap).map(|(key, sample)| (key.clone(), *sample)).collect();
         *self = Self::from_images(self.images.iter().filter_map(|(key, epochs)| {
             epochs.at_restore_cap(cap).map(|epochs| (key.clone(), Arc::new(epochs)))
         }));
         self.partials = partials;
+        self.owed = owed;
+        self.settled = settled;
         Ok(())
     }
 
     pub(crate) fn validate(&self, through: Version) -> Result<()> {
         self.images.values().try_for_each(|epochs| epochs.validate(through))?;
-        self.partials.values().try_for_each(|partial| partial.validate(through))
+        self.partials.values().try_for_each(|partial| partial.validate(through))?;
+        if self.owed.keys().any(|(_, _, decision, _)| *decision > through.0) || self.settled.values().any(|sample| *sample > through) {
+            return Err(invalid());
+        }
+        Ok(())
+    }
+
+    /// Drops the corrections of erases at or below the history floor `floor`: the anchor refuses to apply one there
+    /// ([`DbHead::text_sample`]), so neither side's record of it is consulted again.
+    fn compact_corrections(&mut self, floor: Version) {
+        if floor.0 == 0 { return; }
+        let below = |key: &CorrectionKey| key.2 <= floor.0;
+        for key in self.owed.keys().filter(|key| below(key)).cloned().collect::<Vec<_>>() { self.owed.remove(&key); }
+        for key in self.settled.keys().filter(|key| below(key)).cloned().collect::<Vec<_>>() { self.settled.remove(&key); }
     }
 
     /// Folds the anchor's sample record `sample` (SHARD-v2 R57 §3.1): the place's published history advanced by it, refused
@@ -168,9 +237,29 @@ impl TextEpochs {
             }
             held.history()
         };
+        // The corrections the anchor applies lie above its history floor and at or below the sample's cut, and each is applied once
+        // per (decision, owner): a record naming one the ledger holds is refused, as a replay folds each record once.
+        let settles: Vec<CorrectionKey> = sample.corrections.iter()
+            .map(|correction| (sample.key.clone(), sample.place.clone(), correction.decision, correction.owner)).collect();
+        if sample.corrections.iter().any(|correction| correction.decision <= sample.floor.0 || correction.decision > sample.sample.basis.position())
+            || settles.iter().any(|key| self.settled.contains_key(key))
+        {
+            return Err(invalid());
+        }
         let next = sample.publish(&history)?;
         self.replace(sample.key.clone(), sample.place.clone(), Arc::new(next));
+        for key in settles { self.settled.insert(key, sample.sample.basis.version()); }
+        self.compact_corrections(sample.floor);
         Ok(())
+    }
+
+    /// The projections and places whose own partial holds a source record of the row `iid` of `table` (SHARD-v2 R57 §3.1): where
+    /// an inherited erase of the row retires it at a split place. The register holds only the places several shards own, or
+    /// owned, so the walk is over those and no set.
+    fn partial_locations_of(&self, table: &TableRef, iid: Iid) -> BTreeSet<(SectionKey, Vec<u8>)> {
+        self.partials.iter().filter(|((key, _, origin), partial)| {
+            key.table == *table && origin.is_none() && partial.source_versions(iid.0).next().is_some()
+        }).map(|((key, place, _), _)| (key.clone(), place.clone())).collect()
     }
 
     /// The partials held of `place` under `key`, own first, then each absorbed one by origin.
@@ -277,18 +366,22 @@ impl DbHead {
         let mut affected_tables = BTreeSet::new();
         for ((table, iid), marks) in selected {
             affected_tables.insert(table.clone());
+            // Where the row's source records are held: a set's, and, at a split place, the owner's own partial, which retires
+            // what it holds of the row by the same marks and nothing of another owner's (SHARD-v2 R57 §3.1).
+            let mut held: Vec<(SectionKey, Vec<u8>, Vec<VersionId>)> = Vec::new();
+            for (key, place) in self.index.text_epochs.partial_locations_of(table, iid) {
+                let Some(own) = self.own_text_partial(&key, &place)? else { continue };
+                held.push((key, place, own.source_versions(iid.0).collect()));
+            }
             for (key, place) in self.text_locations_of(table, iid) {
                 let epochs = self.text_epochs(key, place).ok_or_else(invalid)?;
                 if !epochs.has_live_source_history() { continue; }
-                let whole = epochs.source_versions(iid.0).take_while(|version| {
-                    marks.through.is_some_and(|mark| mark.covers(Timestamp(version.system_from), version.ordinal))
-                });
-                let exact = marks.exact.iter().map(|mark| VersionId {
-                    iid: iid.0, system_from: mark.time.0, ordinal: mark.ordinal,
-                }).filter(|&version| epochs.contains_source_version(version));
-                let retired: BTreeSet<_> = whole.chain(exact).collect();
+                held.push((key.clone(), place.to_vec(), epochs.source_versions(iid.0).collect()));
+            }
+            for (key, place, versions) in held {
+                let retired = marks.retired(iid, &versions);
                 if !retired.is_empty() {
-                    sources.entry((key.clone(), place.to_vec())).or_default().retired.extend(retired);
+                    sources.entry((key, place)).or_default().retired.extend(retired);
                 }
             }
         }
@@ -299,6 +392,16 @@ impl DbHead {
     /// Applies evidence authenticated by the ordered erase at this cut.
     /// The caller supplies the complete signed transition for the affected places.
     pub fn with_text_erase_corrections(&self, evidence: TextEraseCorrections) -> Result<Self> {
+        self.fold_text_erase_corrections(evidence, None)
+    }
+
+    /// [`Self::with_text_erase_corrections`] for the evidence of `owner`, a shard of a placed database (SHARD-v2 R51): the one
+    /// path that folds a correction into a partial, which it records as owed to the place's anchor under that owner.
+    pub(crate) fn with_owner_text_erase_corrections(&self, owner: u32, evidence: TextEraseCorrections) -> Result<Self> {
+        self.fold_text_erase_corrections(evidence, Some(owner))
+    }
+
+    fn fold_text_erase_corrections(&self, evidence: TextEraseCorrections, owner: Option<u32>) -> Result<Self> {
         let cut = evidence.cut();
         if cut != self.head() { return Err(invalid()); }
         let floor = Version(self.raised_floor().map_or(0, |floor| floor.position));
@@ -307,7 +410,8 @@ impl DbHead {
         for ((key, place), labels) in places {
             if self.holds_text_partials(&key, &place) {
                 let edit = sources.remove(&(key.clone(), place.clone())).filter(|_| labels.is_empty()).ok_or_else(invalid)?;
-                next.erase_text_partial(&key, &place, cut.basis.version(), &edit)?;
+                // A partial is only ever corrected as a shard's: its owner authors the correction owed to the anchor.
+                next.erase_text_partial(&key, &place, cut.basis.version(), &edit, owner.ok_or_else(invalid)?)?;
                 continue;
             }
             let previous = self.text_epochs(&key, &place).ok_or_else(invalid)?;
@@ -327,10 +431,35 @@ impl DbHead {
     pub fn with_corrected_lineage_mask(
         &self, decision: Version, erases: &[([u8; 16], u64)], evidence: TextEraseCorrections,
     ) -> Result<Self> {
+        if !self.shard_placement().is_absent() { return Err(invalid()); }
+        self.fold_corrected_lineage_mask(decision, erases, evidence, None)
+    }
+
+    /// Reflects one inherited mask and `owner`'s authenticated numeric evidence at the same control entry of a placed database
+    /// (SHARD-v2 R57 §3.1, R51): the owner's evidence names, at each place it keeps whole, the correction an unsharded mask
+    /// folds, and, at each place it keeps as partials, the source transition of its own partial alone, which the partial
+    /// subtracts and owes the place's anchor as a signed correction like an erase's. Applied once per (decision, owner) through
+    /// the settle-once ledger of owner corrections: a repeat folds nothing, and a mask recorded twice records its erases once.
+    pub fn with_owner_corrected_lineage_mask(
+        &self, owner: u32, decision: Version, erases: &[([u8; 16], u64)], evidence: TextEraseCorrections, floor: Timestamp,
+    ) -> Result<Self> {
+        if self.shard_placement().is_absent() { return Err(invalid()); }
+        if self.index.erasure.settled_corrections.contains_key(&(decision.0, owner)) { return Ok(self.clone()); }
+        let mut next = self.fold_corrected_lineage_mask(decision, erases, evidence, Some(owner))?;
+        let time = next.head().system_time;
+        let erasure = &mut next.index_mut().erasure;
+        erasure.settled_corrections.insert((decision.0, owner), time);
+        erasure.compact_settlements(floor);
+        Ok(next)
+    }
+
+    fn fold_corrected_lineage_mask(
+        &self, decision: Version, erases: &[([u8; 16], u64)], evidence: TextEraseCorrections, owner: Option<u32>,
+    ) -> Result<Self> {
         let head = self.head();
         let admitted = self.admitted_schemas().schemas()
             .any(|(family, id)| family == TextEraseCorrections::NAME && id == TextEraseCorrections::ID);
-        if !self.shard_placement().is_absent() || !admitted || decision <= head.basis.version()
+        if !admitted || decision <= head.basis.version()
             || evidence.cut().basis != rtdb_value::coord::Cut::new(head.basis.database_id(), decision.0)
             || evidence.cut().system_time != head.system_time
         {
@@ -342,6 +471,13 @@ impl DbHead {
         let mut next = self.clone();
         for ((key, place), labels) in places {
             let edit = sources.remove(&(key.clone(), place.clone())).ok_or_else(invalid)?;
+            if self.holds_text_partials(&key, &place) {
+                // A split place's inherited erase subtracts from the partial of the owner of the erased rows' cells, with no
+                // label partition of the place, and is owed to the anchor like an erase's (SHARD-v2 R57 §3.1, R51).
+                if !labels.is_empty() { return Err(invalid()); }
+                next.erase_text_partial(&key, &place, decision, &edit, owner.ok_or_else(invalid)?)?;
+                continue;
+            }
             let previous = self.text_epochs(&key, &place).ok_or_else(invalid)?;
             let epochs = previous.apply_inherited_source_erasure(head, decision, &edit, labels, floor)?;
             let changed = edit.retired.iter().map(|version| version.iid).collect::<BTreeSet<_>>();
@@ -385,6 +521,12 @@ impl DbHead {
         Ok(moved)
     }
 
+    /// The places this head holds a published text history of (SHARD-v2 R57 §3.1): a shared place's history, which only the owner of
+    /// its anchor cell advances. What the anchor's sampling tick walks.
+    pub fn text_history_places(&self) -> Vec<(SectionKey, Vec<u8>)> {
+        self.index.text_epochs.images.iter().filter(|(_, set)| set.is_history()).map(|(address, _)| address.clone()).collect()
+    }
+
     /// The anchor's sample record of `place` under `key` (SHARD-v2 R57 §3.1): the place's published history, as this head
     /// holds it, advanced from `sum`, every owner's exact partial summed at the pinned cut `sample`, with this head's history
     /// floor, and the digest of what it publishes. The caller is the owner of the place's anchor cell at `sample`; the record,
@@ -392,14 +534,70 @@ impl DbHead {
     /// history of the place.
     pub fn text_sample(
         &self, key: &SectionKey, place: &[u8], sample: TimedCut, sum: BTreeMap<rtdb_index::text::epochs::TextLabel, rtdb_index::text::epochs::PartitionDelta>,
+        owed: Vec<HistoryCorrection>,
     ) -> Result<super::TextSamplePublished> {
         let held = self.text_epochs(key, place).ok_or_else(invalid)?;
         let history = if held.is_history() { held.clone() } else { held.history() };
         let floor = Version(self.raised_floor().map_or(0, |floor| floor.position));
-        let next = history.publish_sum(sample, floor, sum.clone())?;
-        Ok(super::TextSamplePublished {
-            key: key.clone(), place: place.to_vec(), sample, floor, sum, published: super::published_digest(&next)?,
-        })
+        // The signed corrections the owners owe the place's samples, each applied once per (decision, owner): those above the
+        // history floor, visible at the sample's cut and not yet in this anchor's ledger, ordered, one of each.
+        let mut corrections: Vec<HistoryCorrection> = owed.into_iter().filter(|correction| {
+            correction.decision > floor.0 && correction.decision <= sample.basis.position()
+                && !self.index.text_epochs.settled.contains_key(&(key.clone(), place.to_vec(), correction.decision, correction.owner))
+        }).collect();
+        corrections.sort_by_key(|correction| (correction.decision, correction.owner));
+        corrections.dedup_by_key(|correction| (correction.decision, correction.owner));
+        let mut record = super::TextSamplePublished {
+            key: key.clone(), place: place.to_vec(), sample, floor, sum, corrections, published: [0; 32],
+        };
+        record.published = super::published_digest(&record.advance(&history)?)?;
+        Ok(record)
+    }
+
+    /// The signed historical corrections the owners of `place` under `key` owe its anchor, as this head holds them (SHARD-v2
+    /// R57 §3.1, R51): the anchor reads them from every owner's pinned head at its sample ([`Self::text_sample`]). Held by the
+    /// owner that authored them, and by a receiver of its partial, so one correction can be shown by several heads: it is one
+    /// (decision, owner) either way.
+    pub fn owed_text_corrections(&self, key: &SectionKey, place: &[u8]) -> Vec<HistoryCorrection> {
+        let lo = (key.clone(), place.to_vec(), 0, 0);
+        let hi = (key.clone(), place.to_vec(), u64::MAX, u32::MAX);
+        self.index.text_epochs.owed.range(lo..=hi)
+            .map(|((_, _, decision, owner), correction)| HistoryCorrection { decision: *decision, owner: *owner, correction: correction.as_ref().clone() })
+            .collect()
+    }
+
+    /// Whether this head's ledger holds the correction of `owner`'s erase at `decision` as applied to `place` under `key`.
+    pub fn text_correction_settled(&self, key: &SectionKey, place: &[u8], decision: u64, owner: u32) -> bool {
+        self.index.text_epochs.settled.contains_key(&(key.clone(), place.to_vec(), decision, owner))
+    }
+
+    /// The corrections owed and settled at the places `keep` holds: what a handoff carries with them, whichever cells it moves,
+    /// so the owners and the anchor of the place find them wherever its partials and history come to lie.
+    pub fn moved_text_corrections(&self, keep: impl Fn(&TableRef, &[u8]) -> bool) -> MovedTextCorrections {
+        let epochs = &self.index.text_epochs;
+        MovedTextCorrections {
+            owed: epochs.owed.iter().filter(|((key, place, ..), _)| keep(&key.table, place))
+                .map(|(key, owed)| (key.clone(), Arc::clone(owed))).collect(),
+            settled: epochs.settled.iter().filter(|((key, place, ..), _)| keep(&key.table, place))
+                .map(|(key, sample)| (key.clone(), *sample)).collect(),
+        }
+    }
+
+    /// This head with a giver's corrections at the places `keep` holds joined to its own: a union, since a correction is the same
+    /// (decision, owner) wherever it is shown and a ledger entry the giver holds is settled at the place; a repeated handoff
+    /// changes nothing.
+    pub fn with_carried_text_corrections(&self, keep: impl Fn(&TableRef, &[u8]) -> bool, carried: &MovedTextCorrections) -> Self {
+        let held = &self.index.text_epochs;
+        let owed: Vec<_> = carried.owed.iter().filter(|((key, place, ..), _)| keep(&key.table, place))
+            .filter(|(key, _)| !held.owed.contains_key(key)).collect();
+        let settled: Vec<_> = carried.settled.iter().filter(|((key, place, ..), _)| keep(&key.table, place))
+            .filter(|(key, _)| !held.settled.contains_key(key)).collect();
+        if owed.is_empty() && settled.is_empty() { return self.clone(); }
+        let mut next = self.clone();
+        let epochs = &mut next.index_mut().text_epochs;
+        for (key, correction) in owed { epochs.owed.insert(key.clone(), Arc::clone(correction)); }
+        for (key, sample) in settled { epochs.settled.insert(key.clone(), *sample); }
+        next
     }
 
     /// The published histories of the places `keep` holds (SHARD-v2 R57 §3.1): a shared place's history as this head holds it,
@@ -452,10 +650,21 @@ impl DbHead {
     /// Retires the erased rows' records `edit` names from this owner's own partial of `place` under `key` at the erase cut
     /// `at`, with the same-cut changes it carries (SHARD-v2 R57 §3.1, R51, [`OwnerPartial::erase`]): the erase subtracts from
     /// the partial of the owner of the rows' cells, never from another owner's or from the place's published history.
-    fn erase_text_partial(&mut self, key: &SectionKey, place: &[u8], at: Version, edit: &rtdb_index::text::epochs::SourceErase) -> Result<()> {
+    fn erase_text_partial(
+        &mut self, key: &SectionKey, place: &[u8], at: Version, edit: &rtdb_index::text::epochs::SourceErase, owner: u32,
+    ) -> Result<()> {
         let own = self.own_text_partial(key, place)?.ok_or_else(invalid)?;
-        let (next, _) = own.erase(at, edit)?;
+        let (next, corrections) = own.erase(at, edit)?;
         self.install_own_partial(key, place, next);
+        // The erase corrected the samples published before it, which only the anchor holds: what each of this owner's erased
+        // sources contributed over its own sample intervals is owed to the anchor, signed, to be applied once at its next sample.
+        let owed = ErasePartition::published_of(&corrections);
+        let floor = Version(self.raised_floor().map_or(0, |floor| floor.position));
+        let epochs = &mut self.index_mut().text_epochs;
+        if !owed.is_empty() {
+            epochs.owed.insert((key.clone(), place.to_vec(), at.0, owner), Arc::new(owed));
+        }
+        epochs.compact_corrections(floor);
         Ok(())
     }
 
@@ -556,11 +765,48 @@ impl DbHead {
         Ok(next)
     }
 
+    /// This head without the published histories it holds at places whose anchor cell it no longer owns (SHARD-v2 R57 §3.1): the
+    /// owner of the anchor cell took the history at the handoff, set not added, and is the only one that advances it, so a copy
+    /// left here is never read and never advanced. `seat` says where this owner stands at each place it holds a set or history
+    /// of, `None` for a place it concerns not. An owner that keeps other cells of the place keeps its share as its partial: a
+    /// whole set it still held becomes its own partial first ([`OwnerPartial::of_whole`]), as a history never takes a share's
+    /// place; an owner of no cell keeps none (its partials moved), and a whole set it holds is the giver's of a place handed
+    /// whole, which this does not touch.
+    pub fn with_released_histories(&self, seat: impl Fn(&TableRef, &[u8]) -> Result<Option<TextSeat>>) -> Result<Self> {
+        let mut released = Vec::new();
+        for ((key, place), set) in self.index.text_epochs.images.iter() {
+            match seat(&key.table, place)? {
+                Some(TextSeat::Share) => {
+                    let share = if set.is_history() { None } else { Some(self.own_text_partial(key, place)?.ok_or_else(invalid)?) };
+                    released.push((key.clone(), place.clone(), share));
+                }
+                Some(TextSeat::Gone) if set.is_history() => released.push((key.clone(), place.clone(), None)),
+                Some(TextSeat::Anchor | TextSeat::Gone) | None => {}
+            }
+        }
+        if released.is_empty() { return Ok(self.clone()); }
+        let mut next = self.clone();
+        let epochs = &mut next.index_mut().text_epochs;
+        for (key, place, share) in released {
+            if let Some(share) = share {
+                epochs.partials.entry((key.clone(), place.clone(), None)).or_insert(share);
+            }
+            epochs.remove(&key, &place);
+        }
+        Ok(next)
+    }
+
     pub fn clear_text_place_epochs(&mut self, table: &TableRef, place: &[u8]) {
         let epochs = &mut self.index_mut().text_epochs;
         let partials: Vec<_> = epochs.partials.keys().filter(|(key, at, _)| key.table == *table && at == place).cloned().collect();
         for key in partials {
             epochs.partials.remove(&key);
+        }
+        let corrections: Vec<_> = epochs.owed.keys().chain(epochs.settled.keys())
+            .filter(|(key, at, ..)| key.table == *table && at == place).cloned().collect();
+        for key in corrections {
+            epochs.owed.remove(&key);
+            epochs.settled.remove(&key);
         }
         if let Some(keys) = epochs.by_place.remove(&(table.clone(), place.to_vec())) {
             for key in keys {
@@ -573,9 +819,15 @@ impl DbHead {
         let epochs = &mut self.index_mut().text_epochs;
         let partials = epochs.partials.iter().filter(|((key, place, _), _)| retain(key, place))
             .map(|(key, partial)| (key.clone(), Arc::clone(partial))).collect();
+        // The corrections of the places kept stay with them: a handoff that sets a place's sets and partials leaves what the
+        // owners owe its anchor, and what the anchor settled, to the union the carry makes.
+        let owed = epochs.owed.clone();
+        let settled = epochs.settled.clone();
         *epochs = TextEpochs::from_images(epochs.images.iter().filter(|((key, place), _)| retain(key, place))
             .map(|(key, epochs)| (key.clone(), Arc::clone(epochs))));
         epochs.partials = partials;
+        epochs.owed = owed;
+        epochs.settled = settled;
     }
 }
 
@@ -583,6 +835,10 @@ impl Schema for TextEpochs {
     const NAME: &'static str = TEXT_EPOCHS_SNAPSHOT_NAME;
     const ID: SchemaId = TEXT_EPOCHS_SNAPSHOT_ID;
     const ANCESTORS: &'static [Ancestor<Self>] = &[
+        Ancestor {
+            id: UNCORRECTED_TEXT_EPOCHS_ID,
+            decode_and_upgrade: Self::decode_uncorrected,
+        },
         Ancestor {
             id: PARTIAL_SETS_TEXT_EPOCHS_ID,
             decode_and_upgrade: Self::decode_partial_sets,
@@ -621,13 +877,41 @@ impl Schema for TextEpochs {
             let partials: BTreeMap<_, _> = self.partials.iter().collect();
             codec().serialize(&partials).map_err(|_| invalid())?
         };
-        Ok(proto::TextEpochsSnapshot { partitions_with_source_histories, owner_partials, ..Default::default() }.encode_to_vec())
+        // Likewise empty where no erase corrected a split place.
+        let history_corrections = if self.owed.is_empty() && self.settled.is_empty() { Vec::new() } else {
+            let owed: BTreeMap<_, _> = self.owed.iter().collect();
+            let settled: BTreeMap<_, _> = self.settled.iter().collect();
+            codec().serialize(&(owed, settled)).map_err(|_| invalid())?
+        };
+        Ok(proto::TextEpochsSnapshot { partitions_with_source_histories, owner_partials, history_corrections, ..Default::default() }.encode_to_vec())
     }
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {
         let snapshot = proto::TextEpochsSnapshot::decode(bytes).map_err(|_| invalid())?;
+        let mut epochs = Self::decode_uncorrected_snapshot(&snapshot)?;
+        if !snapshot.history_corrections.is_empty() {
+            let bytes = &snapshot.history_corrections;
+            let (owed, settled): (BTreeMap<CorrectionKey, Arc<PublishedCorrection>>, BTreeMap<CorrectionKey, Version>) =
+                codec().with_limit(bytes.len() as u64).deserialize(bytes).map_err(|_| invalid())?;
+            if owed.is_empty() && settled.is_empty() { return Err(invalid()); }
+            epochs.owed = owed.into_iter().collect();
+            epochs.settled = settled.into_iter().collect();
+        }
+        Ok(epochs)
+    }
+}
+
+impl TextEpochs {
+    /// The layout before the owners' historical corrections (SHARD-v2 R57 §3.1, R51): none was owed or settled.
+    fn decode_uncorrected(bytes: &[u8]) -> Result<Self> {
+        let snapshot = proto::TextEpochsSnapshot::decode(bytes).map_err(|_| invalid())?;
+        if !snapshot.history_corrections.is_empty() { return Err(invalid()); }
+        Self::decode_uncorrected_snapshot(&snapshot)
+    }
+
+    fn decode_uncorrected_snapshot(snapshot: &proto::TextEpochsSnapshot) -> Result<Self> {
         if !snapshot.absorbed_partials.is_empty() { return Err(invalid()); }
-        let mut epochs = Self::decode_own(&snapshot)?;
+        let mut epochs = Self::decode_own(snapshot)?;
         if !snapshot.owner_partials.is_empty() {
             let bytes = &snapshot.owner_partials;
             let partials: BTreeMap<PartialKey, Arc<OwnerPartial>> =
@@ -637,9 +921,7 @@ impl Schema for TextEpochs {
         }
         Ok(epochs)
     }
-}
 
-impl TextEpochs {
     fn decode_own(snapshot: &proto::TextEpochsSnapshot) -> Result<Self> {
         if !snapshot.places.is_empty() || !snapshot.partitions.is_empty()
             || !snapshot.partitions_with_expiry.is_empty() || !snapshot.partitions_with_axes.is_empty()
@@ -655,7 +937,9 @@ impl TextEpochs {
     /// The layout before origin-keyed partials (SHARD-v2 R57 §3.1): every set is the owner's own, and none was absorbed.
     fn decode_sources(bytes: &[u8]) -> Result<Self> {
         let snapshot = proto::TextEpochsSnapshot::decode(bytes).map_err(|_| invalid())?;
-        if !snapshot.absorbed_partials.is_empty() || !snapshot.owner_partials.is_empty() { return Err(invalid()); }
+        if !snapshot.absorbed_partials.is_empty() || !snapshot.owner_partials.is_empty() || !snapshot.history_corrections.is_empty() {
+            return Err(invalid());
+        }
         Self::decode_own(&snapshot)
     }
 
@@ -663,7 +947,7 @@ impl TextEpochs {
     /// set, under its origin. Each becomes the exact signed partial of that set's live counts ([`OwnerPartial::of_whole`]).
     fn decode_partial_sets(bytes: &[u8]) -> Result<Self> {
         let snapshot = proto::TextEpochsSnapshot::decode(bytes).map_err(|_| invalid())?;
-        if !snapshot.owner_partials.is_empty() { return Err(invalid()); }
+        if !snapshot.owner_partials.is_empty() || !snapshot.history_corrections.is_empty() { return Err(invalid()); }
         let mut epochs = Self::decode_own(&snapshot)?;
         if !snapshot.absorbed_partials.is_empty() {
             let bytes = &snapshot.absorbed_partials;
@@ -1092,7 +1376,7 @@ mod tests {
         }))).collect();
         let other = OwnerPartial::default().apply(Version(11), &grown)?;
         let sum = sum_partials([&own, &other])?;
-        let record = anchor.text_sample(&key, b"place", cut(12, 120), sum)?;
+        let record = anchor.text_sample(&key, b"place", cut(12, 120), sum, Vec::new())?;
         let section = Framed::encode(&record)?.into_untyped();
         let decoded: crate::history::TextSamplePublished = section.decode()?;
         assert_eq!(decoded, record, "the record round-trips");
@@ -1117,7 +1401,7 @@ mod tests {
         let keep = |table: &TableRef, place: &[u8]| *table == key.table && place == b"place";
         let successor = DbHead::genesis([1; 16]).advance(cut(13, 130))?
             .with_text_histories(keep, &published.moved_text_histories(keep))?;
-        let next = successor.text_sample(&key, b"place", cut(14, 140), sum_partials([&own])?)?;
+        let next = successor.text_sample(&key, b"place", cut(14, 140), sum_partials([&own])?, Vec::new())?;
         let continued = successor.fold_control(&Framed::encode(&next)?.into_untyped(), 15)?;
         assert_eq!(documents(&continued, 12), 300, "the new anchor holds what the old one published");
         assert_eq!(documents(&continued, 14), 200, "and publishes its own sample after it");
@@ -1144,7 +1428,7 @@ mod tests {
         })]);
         let evidence = owner.prepare_text_erase(cut(11, 110), sources)?;
         assert!(evidence.covers(&key, b"place"));
-        let applied = owner.advance(cut(11, 110))?.with_text_erase_corrections(evidence)?;
+        let applied = owner.advance(cut(11, 110))?.with_owner_text_erase_corrections(1, evidence)?;
         assert_eq!(applied.text_partials(&key, b"place")?[0].1.label(None).documents, 1, "the erased row left the owner's partial");
         assert!(applied.text_epochs(&key, b"place").is_none(), "no set is installed or recounted");
 
@@ -1153,6 +1437,106 @@ mod tests {
             SourceErase { retired: [row(1)].into_iter().collect(), changes: BTreeMap::new() })]))?;
         assert!(owner.advance(cut(11, 110))?.with_text_erase_corrections(labelled).is_err(),
             "a shared place's correction names no label partition of the place");
+        Ok(())
+    }
+
+    /// SHARD-v2 R57 §3.1, R51 (the signed carrier): an owner's erase at a split place owes the anchor its signed correction of the
+    /// samples published before it. The anchor applies it with its next sample, once per (decision, owner): the next sample
+    /// carries none, a record that names a settled one is refused, and the ledger and the owed set reopen from their snapshot.
+    /// GUESSED fixture (unrun): three one-document rows published at cut 10; the anchor is the owner.
+    #[test]
+    fn an_owner_s_erase_correction_reaches_the_anchor_s_published_history_once() -> Result<()> {
+        use rtdb_index::text::epochs::{SourceErase, sum_partials};
+        use rtdb_value::schema::Framed;
+
+        let cut = |at, clock| TimedCut { basis: Cut::new([1; 16], at), system_time: Timestamp(clock) };
+        let key = SectionKey { table: TableRef::new("app", "docs"), identity: [3; 32], generation: 2 };
+        let row = |id| VersionId { iid: [id; 16], system_from: 10, ordinal: 1 };
+        let document = (None, PartitionDelta {
+            corpus: CorpusDelta { documents: 1, length: 4, frequencies: BTreeMap::new() }, ..PartitionDelta::default()
+        });
+        let whole = PlaceEpochs::from_sources(cut(10, 100), None, BTreeMap::from([
+            (row(1), document.clone()), (row(2), document.clone()), (row(3), document),
+        ]))?;
+        let mut anchor = DbHead::genesis([1; 16]).advance(cut(10, 100))?;
+        anchor.install_text_epochs(key.clone(), b"place".to_vec(), whole);
+        // The place came to be shared: the set stays as the published history and the partial keeps the sources.
+        anchor.fold_text_partial(&key, b"place", Version(11), &BTreeMap::new())?;
+        let sources = BTreeMap::from([((key.clone(), b"place".to_vec()), SourceErase {
+            retired: [row(1)].into_iter().collect(), changes: BTreeMap::new(),
+        })]);
+        let evidence = anchor.prepare_text_erase(cut(12, 120), sources)?;
+        let erased = anchor.advance(cut(12, 120))?.with_owner_text_erase_corrections(1, evidence)?;
+        let owed = erased.owed_text_corrections(&key, b"place");
+        assert_eq!(owed.len(), 1, "the erase owes the anchor one correction, authored by its owner");
+        assert_eq!((owed[0].decision, owed[0].owner), (12, 1));
+        assert!(owed[0].correction[&None].iter().any(|subtraction| subtraction.count == 1), "the erased row's document, over its sample interval");
+
+        let documents = |head: &DbHead, at| head.text_epochs(&key, b"place").unwrap().statistics(Version(at), &[]).unwrap().1.documents;
+        assert_eq!(documents(&erased, 10), 3, "the published sample still counts the erased row");
+        let sum = |head: &DbHead| sum_partials(head.text_partials(&key, b"place").unwrap().iter().map(|(_, partial)| partial.as_ref()));
+        let record = erased.text_sample(&key, b"place", cut(13, 130), sum(&erased)?, owed.clone())?;
+        assert_eq!(record.corrections.len(), 1);
+        let decoded: crate::history::TextSamplePublished = Framed::encode(&record)?.into_untyped().decode()?;
+        assert_eq!(decoded, record, "the record carries its corrections");
+        let published = erased.fold_control(&Framed::encode(&record)?.into_untyped(), 14)?;
+        assert_eq!(documents(&published, 10), 2, "the correction subtracted the erased row from the sample it was published in");
+        assert!(published.text_correction_settled(&key, b"place", 12, 1));
+
+        let again = published.text_sample(&key, b"place", cut(15, 150), sum(&published)?, owed)?;
+        assert!(again.corrections.is_empty(), "a correction the ledger holds is applied once, though the owner still shows it owed");
+        let mut replayed = record.clone();
+        replayed.sample = cut(15, 150);
+        assert!(published.fold_control(&Framed::encode(&replayed)?.into_untyped(), 16).is_err(), "a settled correction is never applied again");
+
+        let reopened = DbHead::restore(&published.snapshots()?, &crate::catalog::roots::host_inventory())?;
+        assert!(reopened.text_correction_settled(&key, b"place", 12, 1), "the settle-once ledger is durable");
+        assert_eq!(reopened.owed_text_corrections(&key, b"place").len(), 1, "what is owed is durable");
+        Ok(())
+    }
+
+    /// SHARD-v2 R57 §3.1, R51: an inherited mask erases a row of a split place from the partial of the owner that holds its
+    /// record, never from another owner's or from the place's history, and the erase is owed to the anchor as a signed
+    /// correction like any other. GUESSED fixture (unrun): the head stands in for a placed owner, whose fold takes its shard
+    /// as `owner`; the partial of row `a` is at the owner that folds the mask.
+    #[test]
+    fn an_inherited_mask_at_a_split_place_goes_through_the_owner_s_partial_and_is_owed_to_the_anchor() -> Result<()> {
+        use rtdb_fold_core::erasure::ErasedSubjects;
+        use rtdb_history::admission::SchemaAdmitted;
+
+        let cut = |at, clock| TimedCut { basis: Cut::new([1; 16], at), system_time: Timestamp(clock) };
+        let table = TableRef::new("app", "docs");
+        let key = SectionKey { table: table.clone(), identity: [3; 32], generation: 2 };
+        let a = VersionId { iid: [1; 16], system_from: 50, ordinal: 1 };
+        let b = VersionId { iid: [2; 16], system_from: 50, ordinal: 1 };
+        let contribution = |documents, length| (None, PartitionDelta {
+            corpus: CorpusDelta { documents, length, frequencies: BTreeMap::new() }, ..PartitionDelta::default()
+        });
+        let inventory = crate::catalog::roots::host_inventory();
+        let mut head = DbHead::genesis([1; 16]).advance(cut(11, 110))?.admit_schemas(
+            SchemaAdmitted::from_single(TextEraseCorrections::NAME, TextEraseCorrections::ID), &inventory,
+        )?;
+        head.fold_text_partial(&key, b"split", Version(10), &BTreeMap::from([(a, contribution(1, 3)), (b, contribution(1, 4))]))?;
+        let suffix = [ErasedSubjects {
+            t_e: Timestamp(110),
+            tables: BTreeMap::from([(table.clone(), BTreeMap::from([(Iid(a.iid), 2)]))]),
+            versions: BTreeMap::new(),
+        }];
+        let plan = head.prepare_inherited_text_erase(cut(20, 110), &suffix)?;
+        let edits = plan.corrections.source_transitions();
+        assert_eq!(edits[&(key.clone(), b"split".to_vec())].retired, BTreeSet::from([a]), "the owner's partial holds the row's record");
+        assert!(plan.corrections.covers(&key, b"split"));
+
+        let section = rtdb_value::schema::Framed::encode(&plan.corrections)?.into_untyped();
+        let evidence: TextEraseCorrections = section.decode()?;
+        let erases = [([9; 16], 7)];
+        assert!(head.fold_corrected_lineage_mask(Version(20), &erases, evidence.clone(), None).is_err(),
+            "a partial is only ever corrected as a shard's");
+        let reflected = head.fold_corrected_lineage_mask(Version(20), &erases, evidence, Some(3))?;
+        assert_eq!(reflected.applied_erase_mask([9; 16]), Some(7));
+        assert_eq!(reflected.text_partials(&key, b"split")?[0].1.label(None).documents, 1, "the erased row left the owner's partial");
+        let owed = reflected.owed_text_corrections(&key, b"split");
+        assert_eq!(owed.iter().map(|owed| (owed.decision, owed.owner)).collect::<Vec<_>>(), vec![(20, 3)], "owed to the anchor, by owner 3");
         Ok(())
     }
 }

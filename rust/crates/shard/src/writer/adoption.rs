@@ -371,12 +371,16 @@ impl ShardWriter {
         let replaced = giver.meta.moved_owner_partials(replace)?;
         let absorbed = giver.meta.moved_owner_partials(absorb)?;
         let histories = giver.meta.moved_text_histories(anchor);
+        // What the owners owe the anchor and what the anchor settled move with every place the handoff touches, joined to the
+        // receiver's: a correction is the same (decision, owner) wherever it is shown, and a settled one is settled at the place.
+        let touched = |table: &rtdb_value::id::TableRef, at: &[u8]| moved.touches_place(table, at);
+        let corrections = giver.meta.moved_text_corrections(touched);
         let stale = |at: &dyn Fn(&rtdb_value::id::TableRef, &[u8]) -> bool| {
             !head.meta.moved_text_epochs(at).is_empty() || !head.meta.moved_text_partials(at).is_empty()
         };
         let stale = stale(&whole) || stale(&replace) || !head.meta.moved_text_epochs(anchor).is_empty();
         handoff.finish()?;
-        let carried = !sets.is_empty() || !replaced.is_empty() || !absorbed.is_empty() || !histories.is_empty();
+        let carried = !sets.is_empty() || !replaced.is_empty() || !absorbed.is_empty() || !histories.is_empty() || !corrections.is_empty();
         if !carried && !stale {
             return Ok(false);
         }
@@ -386,9 +390,42 @@ impl ShardWriter {
             meta = meta.with_absorbed_text_epochs(absorb, origin, &absorbed);
         }
         meta = meta.with_text_histories(anchor, &histories)?;
+        meta = meta.with_carried_text_corrections(touched, &corrections);
         handoff.finish()?;
         self.rebase(head.with_meta(Arc::new(meta)))?;
         Ok(carried)
+    }
+
+    /// Releases the published text histories this shard held of the places whose anchor cell the handoff of the `Place` at `place`
+    /// moved from it to `receiver`, once the receiver adopted it (SHARD-v2 R57 §3.1): the receiver was **set** the history at its
+    /// carry and is the only one that samples the place from then on, so the copy left here is never read nor advanced. A giver
+    /// that kept other cells of the place keeps its share as its partial ([`DbHead::with_released_histories`]). A handoff this
+    /// shard gave no cell in, or that moved no anchor cell, releases nothing; so does a repeat of the record.
+    pub(crate) fn release_handed_histories(&mut self, place: u64, receiver: ShardId) -> Result<()> {
+        let head = self.pipeline.durable().head().clone();
+        let placement = head.meta.shard_placement().clone();
+        let handoffs: Vec<_> = placement.changes(place.saturating_sub(1), place).into_iter()
+            .filter(|change| change.to.shard == receiver && change.from.contains(&self.shard)).collect();
+        if handoffs.is_empty() {
+            return Ok(());
+        }
+        let locator = Locator::new(&head, self.typed_places);
+        let (shard, at) = (self.shard, placement.version());
+        let meta = head.meta.with_released_histories(|table, name| {
+            let place = locator.place(table, name);
+            let anchor = place.anchor_cell();
+            if !handoffs.iter().any(|change| change.places.iter().any(|range| range.holds(anchor))) {
+                return Ok(None);
+            }
+            Ok(Some(if placement.owner_at(anchor, at)?.shard == shard {
+                rtdb_fold_persisted::history::TextSeat::Anchor
+            } else if placement.owner_shards_at(place, at)?.contains(&shard) {
+                rtdb_fold_persisted::history::TextSeat::Share
+            } else {
+                rtdb_fold_persisted::history::TextSeat::Gone
+            }))
+        })?;
+        self.pipeline.fold_control(|_| Ok(meta))
     }
 
     /// Carries the kept-total counts of the places a handoff moves, as the giver's partial of each (SHARD-v2 R57 §3.1): a

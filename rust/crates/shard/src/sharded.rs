@@ -626,8 +626,51 @@ impl Sharded {
         let reply = answer.await
             .unwrap_or_else(|_| Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A shard writer answers every request")));
         self.rest().await?;
+        // The anchors of the places several shards own sample them on the tick that follows every serial commit, as an unsplit
+        // place advances at its own commit (SHARD-v2 R57 §3.1). A tick that cannot sample yet retries at the next one.
+        self.sample_text().await?;
         self.enforce_flush().await?;
         reply
+    }
+
+    /// One tick of the anchors' sampling (SHARD-v2 R57 §3.1), over writers at rest: each shard that owns the anchor cell of a
+    /// place it holds a published history of pins the owners of the place complete at its own applied version, sums their exact
+    /// partials there, and, if the sum drifted from the history's live counts or an owner's signed correction is owed, appends
+    /// the sample as a record of its own stream ([`ShardWriter::publish_text_record`]). A place whose owners are not all complete
+    /// at the cut yet is left to the next tick, never sampled from a partial sum. A database none of whose places is shared
+    /// holds no history and appends nothing: at N = 1 this is inert. Returns the number of samples appended.
+    pub async fn sample_text(&mut self) -> Result<usize> {
+        self.rest().await?;
+        if self.writers.values().all(|writer| writer.head().meta.text_history_places().is_empty()) {
+            return Ok(0);
+        }
+        let reads = self.reads();
+        let mut sampled = 0;
+        for (shard, writer) in self.writers.iter_mut() {
+            for (key, name, place) in writer.anchored_text_places()? {
+                let at = writer.applied_through();
+                if writer.head().meta.text_epochs(&key, &name).is_none_or(|history| history.through() >= at) {
+                    continue;
+                }
+                let cut = match reads.pin_cut_for(&BTreeSet::from([place]), at).await {
+                    Ok(cut) => cut,
+                    Err(error) if error.code.name == rtdb_writer::errors::INCOMPLETE.name => continue,
+                    Err(error) => return Err(error),
+                };
+                let Some(time) = self.home.cut_time(at) else { continue };
+                let sample = rtdb_value::coord::TimedCut { basis: rtdb_value::coord::Cut::new(writer.head().cut().database_id(), at.0), system_time: time };
+                let record = match super::anchor_sample(&reads.placement, *shard, &cut, sample, &writer.head().meta, &key, &name, place) {
+                    Ok(record) => record,
+                    Err(error) if error.code.name == rtdb_writer::errors::INCOMPLETE.name => continue,
+                    Err(error) => return Err(error),
+                };
+                if super::sample_due(&writer.head().meta, &record) {
+                    writer.publish_text_record(&record).await?;
+                    sampled += 1;
+                }
+            }
+        }
+        Ok(sampled)
     }
 
     /// Resolves a fork family member's erase on home's writer, with every writer at rest, then has every shard fold the

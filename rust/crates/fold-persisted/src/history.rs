@@ -30,8 +30,8 @@ pub use retention::RaisedFloor;
 pub use erasure::{KeptCarries, MaskedRow, SettledEvents};
 pub use source::Source;
 pub use staging::{StagingAbandonReceipt, StagingPageReader, StagingPartRef, StagingRoot, StagingRootEdit};
-pub use text_epochs::InheritedTextErase;
-pub use text_sample::{TextSamplePublished, published_digest};
+pub use text_epochs::{CorrectionKey, InheritedTextErase, MovedTextCorrections, TextSeat};
+pub use text_sample::{HistoryCorrection, TextSamplePublished, published_digest};
 pub use unit_scope::{
     AnchorChange, AnchorRefusal, CarriedScopes, Erasing, ScopedGrantEntry, UnitAnchor, UnitScopes, anchor_cell, path_refusal,
     registered_place, reparent_cycle,

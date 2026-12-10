@@ -161,6 +161,19 @@ pub struct ErasePartition {
     pub live: PartitionDelta,
 }
 
+/// An owner's signed historical correction of the published samples of one place, by label: what the anchor of a place several
+/// shards own applies to its published history, once per (decision, owner) (SHARD-v2 R57 §3.1, R51).
+pub type PublishedCorrection = BTreeMap<TextLabel, Vec<SampleSubtraction>>;
+
+impl ErasePartition {
+    /// The published part of `corrections`, label by label, without the labels that correct no sample: an owner's carrier to the
+    /// anchor, which holds no live counts of the owner's partial.
+    pub fn published_of(corrections: &BTreeMap<TextLabel, ErasePartition>) -> PublishedCorrection {
+        corrections.iter().filter(|(_, correction)| !correction.published.is_empty())
+            .map(|(label, correction)| (*label, correction.published.clone())).collect()
+    }
+}
+
 pub struct PublishedStatistics {
     pub epochs: EpochSelection,
     pub statistics: TextStatistics,
@@ -703,6 +716,59 @@ impl PlaceEpochs {
             live.insert(label, correction.live);
         }
         Ok((next, live))
+    }
+
+    /// Whether `sum`, every owner's exact partial summed at a sample cut, differs from the live counts this history holds, label
+    /// by label (SHARD-v2 R57 §3.1): the drift a sample would fold in. A sample of a sum that does not differ changes no live
+    /// count and so, with no correction owed, publishes nothing the band could move: the anchor's tick skips it.
+    pub fn drifts_from(&self, sum: &BTreeMap<TextLabel, PartitionDelta>) -> bool {
+        let none = PartitionDelta::default();
+        let labels: BTreeSet<TextLabel> = sum.keys().copied().chain(self.images.partitions.keys().copied()).collect();
+        labels.into_iter().any(|label| {
+            let observed = sum.get(&label).unwrap_or(&none);
+            let live = self.images.partitions.get(&label).and_then(|epochs| epochs.live.as_ref()).map(|sampled| &sampled.value);
+            let (documents, length) = live.map_or((0, 0), |live| (live.documents, live.length));
+            let terms_differ = {
+                let held = live.map(|live| &live.terms);
+                observed.corpus.frequencies.iter().any(|(term, &count)| held.and_then(|held| held.get(term)).copied().unwrap_or(0) != count)
+                    || held.is_some_and(|held| held.iter().any(|(term, &count)| count != 0 && !observed.corpus.frequencies.contains_key(term)))
+            };
+            let deadlines = self.expiry.get(&label).and_then(|timeline| timeline.live.as_ref());
+            let expiries_differ = observed.expiries.iter().any(|(deadline, &count)| deadlines.and_then(|held| held.get(deadline)).copied().unwrap_or(0) != count)
+                || deadlines.is_some_and(|held| held.iter().any(|(deadline, &count)| count != 0 && !observed.expiries.contains_key(deadline)));
+            documents != observed.corpus.documents || length != observed.corpus.length || terms_differ || expiries_differ
+        })
+    }
+
+    /// Applies an owner's signed historical correction to this published history (SHARD-v2 R57 §3.1, R51): each label's
+    /// subtractions over the samples its intervals name, a negative count a give-back, as the anchor applies the signed
+    /// carrier of an erase at a place several shards own ([`OwnerPartial::erase`]). A label the history never published, and
+    /// so no sample to correct, is skipped. Give-backs apply before subtractions, so a term's frequency never falls under its
+    /// publication threshold between the two. A correction names samples below its decision `decision` only. The live counts
+    /// are untouched: the owner's partial already holds the erase, and the next sample's sum sets them.
+    pub fn correct_published(&self, decision: Version, corrections: &BTreeMap<TextLabel, Vec<SampleSubtraction>>) -> Result<Self> {
+        if !self.is_history() { return Err(invalid()); }
+        let mut next = self.clone();
+        for (label, subtractions) in corrections {
+            let Some(previous) = next.images.partitions.get_mut(label) else { continue };
+            let epochs = Arc::make_mut(previous);
+            let gives = subtractions.iter().filter(|subtraction| subtraction.count < 0);
+            let takes = subtractions.iter().filter(|subtraction| subtraction.count > 0);
+            for step in gives.chain(takes) {
+                if step.through >= decision || step.from > step.through { return Err(invalid()); }
+                let (window, amount) = (step.from..=step.through, step.count);
+                match step.axis {
+                    StatisticsAxis::Documents => epochs.documents.values.subtract(window, amount)?,
+                    StatisticsAxis::Length => epochs.length.values.subtract(window, amount)?,
+                    StatisticsAxis::Frequency(term) => {
+                        if let Some(axis) = epochs.terms.get_mut(term.as_slice()) {
+                            axis.values.subtract(window, amount)?;
+                        }
+                    }
+                }
+            }
+        }
+        Ok(next)
     }
 
     fn apply_expiries(&mut self, label: TextLabel, at: Version, delta: BTreeMap<i64, i128>, floor: Version) -> Result<()> {

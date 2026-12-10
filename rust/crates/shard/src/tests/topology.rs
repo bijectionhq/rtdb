@@ -1415,6 +1415,39 @@ async fn a_shared_place_s_published_history_moves_with_its_anchor_cell_and_is_se
     drop(giver_log);
 }
 
+/// SHARD-v2 R57 §3.1: a giver that handed off a place's anchor cell drops its copy of the published history once the receiver
+/// adopted, and keeps only its share, the partial of the set it held; the receiver's history is untouched. A giver whose
+/// handoff moved no anchor cell drops nothing. GUESSED fixtures (unrun), as the anchor-cell test's.
+#[tokio::test]
+async fn a_giver_drops_its_copy_of_the_history_once_the_receiver_of_its_anchor_cell_adopted() {
+    let database = Database::new();
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    let mut one = database.writer(ShardId(1), 1).await.with_typed_places(split_places);
+    one.catch_up().await.unwrap();
+    let giver_log = own_log_of(&database, ShardId(1)).await;
+    with_epochs(&mut one, &[(b"split", 640)]);
+
+    let first = 0x5000_0000u64 << 32;
+    let anchored = PlaceRange::Cells { start: first.to_be_bytes(), end: Some((first | 0x1000_0000).to_be_bytes()) };
+    let moved = split(&database.home, &mut one, ShardId(3), vec![anchored.clone()]).await.unwrap();
+    let mut three = database.writer(ShardId(3), 1).await.with_typed_places(split_places);
+    three.catch_up().await.unwrap();
+    assert!(three.carry_kept_totals(one.head(), moved.place, &[anchored]).unwrap());
+    one.catch_up().await.unwrap();
+    assert!(one.head().meta.text_epochs(&epoch_key(), b"split").is_some(), "until the Adoption the receiver reads the giver's history");
+
+    one.release_handed_histories(moved.place.0, ShardId(3)).unwrap();
+    assert!(one.head().meta.text_epochs(&epoch_key(), b"split").is_none(), "the giver drops its copy of the history");
+    let share = one.head().meta.text_partials(&epoch_key(), b"split").unwrap();
+    assert_eq!(share.iter().map(|(_, partial)| partial.label(None).documents).collect::<Vec<_>>(), vec![640],
+        "the giver keeps its share: the exact counts of the set it held, as its own partial");
+    assert!(three.head().meta.text_epochs(&epoch_key(), b"split").is_some_and(|set| set.is_history()), "the receiver keeps the history");
+    one.release_handed_histories(moved.place.0, ShardId(3)).unwrap();
+    assert_eq!(one.head().meta.text_partials(&epoch_key(), b"split").unwrap().len(), 1, "a repeat changes nothing");
+    one.release_handed_histories(moved.place.0, ShardId(4)).unwrap();
+    drop(giver_log);
+}
+
 /// SHARD-v2 R57 §3.1 (the lane-2 bug): a handoff of some cells of a place leaves the receiver's own text partial of it in
 /// place, never dropped and never replaced by the giver's, and the giver keeps its own; a handoff of the giver's last cell
 /// absorbs the giver's partial beside the receiver's under (giver shard, `Place` version), and a replay sets it again.

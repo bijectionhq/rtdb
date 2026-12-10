@@ -904,6 +904,40 @@ async fn an_incomplete_owner_sum_is_refused_and_only_the_anchor_publishes() {
     };
     assert!(stale(publish(ShardId::HOME)), "only the anchor cell's owner advances the history");
     assert!(!stale(publish(ShardId(1))), "the anchor cell's owner samples the complete sum");
+}
+
+/// SHARD-v2 R57 §3.1: the anchor's tick samples a place only where it is due. A sample whose sum equals the live counts of the
+/// published history, and applies no owed correction, appends nothing; once the owner's partial drifted from the history, the
+/// sample is due. GUESSED fixtures (unrun): `Owners` places `alpha` at shard 1, whose set is replaced by a published history
+/// (no sources), the state of a shared place at the owner of its anchor cell.
+#[tokio::test]
+async fn an_anchor_s_tick_samples_a_place_only_where_the_sum_drifted_from_the_published_history() {
+    use rtdb_index::{projection::VersionId, text::epochs::{CorpusDelta, PartitionDelta, PlaceEpochs}};
+    let mut owners = Owners::open().await;
+    let key = owners.key.clone();
+    let history = PlaceEpochs::from_corpus(Version(0), CorpusDelta::default()).unwrap().history();
+    install(&mut owners.one, &key, b"alpha", history);
+    let place = ranked_places(&key.table, b"alpha");
+    async fn due(owners: &Owners, key: &rtdb_index::section::SectionKey, place: rtdb_value::id::Place) -> bool {
+        let sample = rtdb_value::coord::TimedCut {
+            basis: rtdb_value::coord::Cut::new(owners.one.head().cut().database_id(), owners.at.0),
+            system_time: owners.database.home.cut_time(owners.at).unwrap(),
+        };
+        let reads = reads_of(&owners.database, [owners.home.reader(), owners.one.reader()]);
+        let pinned = reads.pin_cut(&BTreeSet::from([ShardId(1)]), owners.at).await.unwrap();
+        let record = crate::anchor_sample(&reads.placement, ShardId(1), &pinned, sample, &owners.one.head().meta, key, b"alpha", place).unwrap();
+        crate::sample_due(&owners.one.head().meta, &record)
+    }
+    assert!(!due(&owners, &key, place).await, "an idle place: its sum is the history's live counts, and nothing is owed");
+
+    let head = owners.one.head().clone();
+    let mut meta = head.meta.as_ref().clone();
+    let row = VersionId { iid: [7; 16], system_from: 1, ordinal: 1 };
+    let document = (None, PartitionDelta { corpus: CorpusDelta { documents: 1, length: 10, frequencies: Default::default() }, expiries: Default::default() });
+    meta.fold_text_partial(&key, b"alpha", owners.at, &std::collections::BTreeMap::from([(row, document)])).unwrap();
+    owners.one.rebase(head.with_meta(Arc::new(meta))).unwrap();
+    assert!(due(&owners, &key, place).await, "the owner's partial drifted from the history: the sample is due");
+}
 
 // ---- SHARD-v2 R41/R43 (needs-placeset-cursor): membership is read through the pinned iterator across owners ----
 

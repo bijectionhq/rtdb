@@ -164,8 +164,11 @@ impl<T: AxisValue> Samples<T> {
     }
 
     /// Updates the covered subtrees in place order, cloning at most the two boundary paths.
+    /// Subtracts `amount` from every sample in `samples`; a negative `amount` gives back what an earlier subtraction took
+    /// (SHARD-v2 R57 §3.1: the anchor applies an owner's signed correction with its sign). Whether a sign is admitted is the
+    /// caller's rule: an unsplit place's erase admits only a positive one.
     pub(super) fn subtract(&mut self, samples: RangeInclusive<Version>, amount: i128) -> Result<()> {
-        if samples.is_empty() || amount <= 0 { return Err(invalid()); }
+        if samples.is_empty() || amount == 0 { return Err(invalid()); }
         if let Some(node) = &self.0 { self.0 = Some(Node::subtract(node, &samples, amount)?); }
         Ok(())
     }

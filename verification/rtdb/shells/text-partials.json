@@ -7,7 +7,7 @@
       "require": {
         "only the owner of the place's anchor cell at the cut advances its published history (SHARD-v2 R57 \u00a73.1)": "if reader\\.owner_at\\(place\\.anchor_cell\\(\\), cut\\.version\\(\\)\\.0\\)\\?\\.shard != own \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_writer::errors::SHARD_STALE,",
         "a publication is sampled at the one pinned cut it summed (SHARD-v2 R57 \u00a73.1)": "if sample\\.basis\\.version\\(\\) != cut\\.version\\(\\) \\{",
-        "the history advances only from the complete owner sum (SHARD-v2 R57 \u00a73.1)": "let sum = owner_text_sum\\(reader, cut, key, name, place\\)\\?;\\s*meta\\.text_sample\\(key, name, sample, sum\\)",
+        "the history advances only from the complete owner sum (SHARD-v2 R57 \u00a73.1)": "let sum = owner_text_sum\\(reader, cut, key, name, place\\)\\?;[\\s\\S]*?meta\\.text_sample\\(key, name, sample, sum, owed\\)",
         "every owner at the cut must be pinned there, or the sum is refused retryably (SHARD-v2 R57 \u00a73.1, V5')": "let part = cut\\.part\\(shard\\)\\.ok_or_else\\(\\|\\| Anomaly::from_code\\(rtdb_writer::errors::INCOMPLETE,",
         "the owners' answers tile the place before they are summed (SHARD-v2 R57 \u00a74)": "require_cut_tiling\\(reader, cut, place\\)\\?;\\s*sum_partials\\(partials\\.iter\\(\\)\\.map\\(\\|partial\\| partial\\.as_ref\\(\\)\\)\\)"
       },
@@ -38,7 +38,7 @@
       "require": {
         "an owner of a shared place folds its rows' signed deltas into its own partial, never a set, and its whole set stays only as the published history (SHARD-v2 R57 §3.1)": "(?s)\\A(?=.*?let next = own\\.as_deref\\(\\)\\.cloned\\(\\)\\.unwrap_or_default\\(\\)\\.apply\\(at, changes\\)\\?;\\s*self\\.install_own_partial\\(key, place, next\\);)(?=.*?fn install_own_partial\\([^)]*\\) \\{.*?epochs\\.replace\\(key\\.clone\\(\\), place\\.to_vec\\(\\), Arc::new\\(set\\.history\\(\\)\\)\\);\\s*\\}\\s*epochs\\.partials\\.insert\\(\\(key\\.clone\\(\\), place\\.to_vec\\(\\), None\\), Arc::new\\(next\\)\\);)",
         "an owner's partial is its register's, else the exact counts of the whole set it held, never a history (SHARD-v2 R57 §3.1)": "match self\\.text_epochs\\(key, place\\) \\{\\s*Some\\(set\\) if !set\\.is_history\\(\\) => Ok\\(Some\\(Arc::new\\(OwnerPartial::of_whole\\(set\\)\\?\\)\\)\\),\\s*_ => Ok\\(None\\),\\s*\\}",
-        "the owner partials persist in their own snapshot field, apart from the sets and histories (SHARD-v2 R57 §3.1)": "Ok\\(proto::TextEpochsSnapshot \\{ partitions_with_source_histories, owner_partials, \\.\\.Default::default\\(\\) \\}\\.encode_to_vec\\(\\)\\)"
+        "the owner partials persist in their own snapshot field, apart from the sets and histories (SHARD-v2 R57 §3.1)": "Ok\\(proto::TextEpochsSnapshot \\{ partitions_with_source_histories, owner_partials, history_corrections, \\.\\.Default::default\\(\\) \\}\\.encode_to_vec\\(\\)\\)"
       }
     },
     {
@@ -80,7 +80,7 @@
         "rust/crates/fold-persisted/src/history/text_sample.rs"
       ],
       "require": {
-        "a sample record's fold must reproduce the history the anchor published (SHARD-v2 R57 §3.1)": "let next = history\\.publish_sum\\(self\\.sample, self\\.floor, self\\.sum\\.clone\\(\\)\\)\\?;\\s*if published_digest\\(&next\\)\\? != self\\.published \\{\\s*return Err\\(invalid\\(\\)\\);"
+        "a sample record's fold must reproduce the history the anchor published (SHARD-v2 R57 §3.1)": "let next = self\\.advance\\(history\\)\\?;\\s*if published_digest\\(&next\\)\\? != self\\.published \\{\\s*return Err\\(invalid\\(\\)\\);"
       }
     },
     {
@@ -112,7 +112,7 @@
         "rust/crates/fold-persisted/src/history/text_epochs.rs"
       ],
       "require": {
-        "a shared place's erase correction folds into the owner's own partial, carrying no label partition of the place (SHARD-v2 R57 §3.1, R51)": "if self\\.holds_text_partials\\(&key, &place\\) \\{\\s*let edit = sources\\.remove\\(&\\(key\\.clone\\(\\), place\\.clone\\(\\)\\)\\)\\.filter\\(\\|_\\| labels\\.is_empty\\(\\)\\)\\.ok_or_else\\(invalid\\)\\?;\\s*next\\.erase_text_partial\\(&key, &place, cut\\.basis\\.version\\(\\), &edit\\)\\?;",
+        "a shared place's erase correction folds into the owner's own partial, carrying no label partition of the place (SHARD-v2 R57 §3.1, R51)": "if self\\.holds_text_partials\\(&key, &place\\) \\{\\s*let edit = sources\\.remove\\(&\\(key\\.clone\\(\\), place\\.clone\\(\\)\\)\\)\\.filter\\(\\|_\\| labels\\.is_empty\\(\\)\\)\\.ok_or_else\\(invalid\\)\\?;\\s*// A partial is only ever corrected as a shard's[^\\n]*\\n\\s*next\\.erase_text_partial\\(&key, &place, cut\\.basis\\.version\\(\\), &edit, owner\\.ok_or_else\\(invalid\\)\\?\\)\\?;",
         "a shared place's correction is authored from the owner's partial and names no label partition (SHARD-v2 R57 §3.1, R51)": "if self\\.holds_text_partials\\(&key\\.0, &key\\.1\\) \\{\\s*let own = self\\.own_text_partial\\(&key\\.0, &key\\.1\\)\\?\\.ok_or_else\\(invalid\\)\\?;\\s*own\\.erase\\(cut\\.basis\\.version\\(\\), edit\\)\\?;\\s*return Ok\\(\\(key\\.clone\\(\\), BTreeMap::new\\(\\)\\)\\);"
       }
     },
@@ -123,6 +123,75 @@
       "require": {
         "a shared place's correction is charged to the owner of each erased row's cell at the granted cut (SHARD-v2 R57 §3.1, R51)": "if base\\.meta\\.holds_text_partials\\(key, name\\) \\{\\s*for version in edit\\.retired\\.iter\\(\\)\\.chain\\(edit\\.changes\\.keys\\(\\)\\) \\{\\s*let cell = rtdb_value::cell::Cell::At\\(Iid\\(version\\.iid\\)\\.cell\\(\\)\\);\\s*if placement\\.owner_at\\(cell, cut\\.basis\\.position\\(\\)\\)\\?\\.shard != owner \\{\\s*return Err\\(invalid_record\\(\\)\\);",
         "a shared place's erase retires the records the owner's partial holds (SHARD-v2 R57 §3.1, R51)": "let Some\\(own\\) = base\\.meta\\.own_text_partial\\(&key, &place\\)\\? else \\{ continue \\};\\s*let mut retired: BTreeSet<_> = selection\\.exact\\.iter\\(\\)\\.copied\\(\\)\\.filter\\(\\|version\\| own\\.contains_source\\(\\*version\\)\\)\\.collect\\(\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/text_sum.rs"
+      ],
+      "require": {
+        "the owners' signed corrections reach the anchor with the sum, read from every owner's pinned head (SHARD-v2 R57 §3.1, R51)": "let owed = owner_text_corrections\\(reader, cut, key, name, place\\)\\?;\\s*meta\\.text_sample\\(key, name, sample, sum, owed\\)",
+        "an owner's owed corrections are read from its pinned head, one per (decision, owner) (SHARD-v2 R57 §3.1, R51)": "for correction in part\\.head\\(\\)\\.meta\\.owed_text_corrections\\(key, name\\) \\{\\s*owed\\.insert\\(\\(correction\\.decision, correction\\.owner\\), correction\\);",
+        "a sample is due only where it applies an owed correction or its sum drifted from the history's live counts (SHARD-v2 R57 §3.1)": "!record\\.corrections\\.is_empty\\(\\)\\s*\\|\\|\\s*meta\\.text_epochs\\(&record\\.key, &record\\.place\\)\\.is_some_and\\(\\|history\\| history\\.drifts_from\\(&record\\.sum\\)\\)"
+      },
+      "forbid": {
+        "no per-owner recount of owed corrections at the sample: they are the owners' own records (SHARD-v2 R57 §3.1, R51)": "\\b(?:RowHistories|catalog_rows|rebuild_partitions|rows_after_write|erase_signed)\\b"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/text_sample.rs"
+      ],
+      "require": {
+        "a sample applies the owners' corrections of the published samples before it sets the sum (SHARD-v2 R57 §3.1, R51)": "for correction in &self\\.corrections \\{\\s*corrected = corrected\\.correct_published\\(Version\\(correction\\.decision\\), &correction\\.correction\\)\\?;\\s*\\}\\s*corrected\\.publish_sum\\(self\\.sample, self\\.floor, self\\.sum\\.clone\\(\\)\\)",
+        "a sample's corrections are ordered and distinct by (decision, owner), so a replay settles the same pairs (SHARD-v2 R57 §3.1, R51)": "pair\\[0\\]\\.decision, pair\\[0\\]\\.owner\\) < \\(pair\\[1\\]\\.decision, pair\\[1\\]\\.owner\\)",
+        "a record without corrections is the bytes it always was, and the schema before them still decodes (SHARD-v2 R57 §3.1, R51)": "corrections: if self\\.corrections\\.is_empty\\(\\) \\{ Vec::new\\(\\) \\}[\\s\\S]*?if !frame\\.corrections\\.is_empty\\(\\) \\{ return Err\\(invalid\\(\\)\\); \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/text_epochs.rs"
+      ],
+      "require": {
+        "an owner's erase owes the anchor its signed correction, authored under its own shard (SHARD-v2 R57 §3.1, R51)": "let owed = ErasePartition::published_of\\(&corrections\\);[\\s\\S]*?epochs\\.owed\\.insert\\(\\(key\\.clone\\(\\), place\\.to_vec\\(\\), at\\.0, owner\\), Arc::new\\(owed\\)\\);",
+        "a correction is applied once per (decision, owner): a record naming a settled one is refused and each it applies is settled (SHARD-v2 R57 §3.1, R51)": "settles\\.iter\\(\\)\\.any\\(\\|key\\| self\\.settled\\.contains_key\\(key\\)\\)[\\s\\S]*?for key in settles \\{ self\\.settled\\.insert\\(key, sample\\.sample\\.basis\\.version\\(\\)\\); \\}",
+        "the anchor takes only the owed corrections above its floor, visible at the cut and not yet settled (SHARD-v2 R57 §3.1, R51)": "correction\\.decision > floor\\.0 && correction\\.decision <= sample\\.basis\\.position\\(\\)\\s*&& !self\\.index\\.text_epochs\\.settled\\.contains_key\\(&\\(key\\.clone\\(\\), place\\.to_vec\\(\\), correction\\.decision, correction\\.owner\\)\\)",
+        "the owed corrections and the settle-once ledger persist in their own snapshot field (SHARD-v2 R57 §3.1, R51)": "let history_corrections = if self\\.owed\\.is_empty\\(\\) && self\\.settled\\.is_empty\\(\\) \\{ Vec::new\\(\\) \\} else \\{[\\s\\S]*?codec\\(\\)\\.serialize\\(&\\(owed, settled\\)\\)",
+        "a restore cap rewinds the owed corrections authored above it and the ledger entries its samples settled (SHARD-v2 R57 §3.1, R51)": "let owed = self\\.owed\\.iter\\(\\)\\.filter\\(\\|\\(\\(_, _, decision, _\\), _\\)\\| \\*decision <= cap\\.0\\)[\\s\\S]*?let settled = self\\.settled\\.iter\\(\\)\\.filter\\(\\|\\(_, sample\\)\\| \\*\\*sample <= cap\\)",
+        "an inherited mask at a split place subtracts from the owner's own partial with no label partition, owed to the anchor (SHARD-v2 R57 §3.1, R51)": "if self\\.holds_text_partials\\(&key, &place\\) \\{[\\s\\S]*?if !labels\\.is_empty\\(\\) \\{ return Err\\(invalid\\(\\)\\); \\}\\s*next\\.erase_text_partial\\(&key, &place, decision, &edit, owner\\.ok_or_else\\(invalid\\)\\?\\)\\?;",
+        "an inherited erase of a row at a split place retires what the owner's own partial holds of it, by the same marks (SHARD-v2 R57 §3.1, R51)": "for \\(key, place\\) in self\\.index\\.text_epochs\\.partial_locations_of\\(table, iid\\) \\{\\s*let Some\\(own\\) = self\\.own_text_partial\\(&key, &place\\)\\? else \\{ continue \\};\\s*held\\.push\\(\\(key, place, own\\.source_versions\\(iid\\.0\\)\\.collect\\(\\)\\)\\);",
+        "an owner's inherited-mask corrections settle once per (decision, owner) (SHARD-v2 R57 §3.1, R51)": "if self\\.index\\.erasure\\.settled_corrections\\.contains_key\\(&\\(decision\\.0, owner\\)\\) \\{ return Ok\\(self\\.clone\\(\\)\\); \\}",
+        "a giver keeps only its share where it no longer owns the anchor cell: its history copy goes, a whole set becomes its own partial first (SHARD-v2 R57 §3.1, R51)": "Some\\(TextSeat::Share\\) => \\{\\s*let share = if set\\.is_history\\(\\) \\{ None \\} else \\{ Some\\(self\\.own_text_partial\\(key, place\\)\\?\\.ok_or_else\\(invalid\\)\\?\\) \\};[\\s\\S]*?Some\\(TextSeat::Gone\\) if set\\.is_history\\(\\) => released\\.push[\\s\\S]*?epochs\\.partials\\.entry\\(\\(key\\.clone\\(\\), place\\.clone\\(\\), None\\)\\)\\.or_insert\\(share\\);\\s*\\}\\s*epochs\\.remove\\(&key, &place\\);",
+        "the corrections of a handoff's places join the receiver's, never replace them (SHARD-v2 R57 §3.1, R51)": "\\.filter\\(\\|\\(key, _\\)\\| !held\\.owed\\.contains_key\\(key\\)\\)[\\s\\S]*?\\.filter\\(\\|\\(key, _\\)\\| !held\\.settled\\.contains_key\\(key\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/writer/adoption.rs"
+      ],
+      "require": {
+        "the corrections owed and settled at the places a handoff touches move with it, joined to the receiver's (SHARD-v2 R57 §3.1, R51)": "let corrections = giver\\.meta\\.moved_text_corrections\\(touched\\);[\\s\\S]*?meta = meta\\.with_carried_text_corrections\\(touched, &corrections\\);",
+        "a giver releases its history copy only for the anchor cells the adopted handoff moved from it (SHARD-v2 R57 §3.1, R51)": "change\\.to\\.shard == receiver && change\\.from\\.contains\\(&self\\.shard\\)[\\s\\S]*?if !handoffs\\.iter\\(\\)\\.any\\(\\|change\\| change\\.places\\.iter\\(\\)\\.any\\(\\|range\\| range\\.holds\\(anchor\\)\\)\\) \\{\\s*return Ok\\(None\\);\\s*\\}\\s*Ok\\(Some\\(if placement\\.owner_at\\(anchor, at\\)\\?\\.shard == shard \\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/writer.rs"
+      ],
+      "require": {
+        "a giver releases its history copy when the receiver's adoption of its anchor cell folds (SHARD-v2 R57 §3.1, R51)": "if let Record::Shard\\(ShardRecord::Adoption \\{ place, shard \\}\\) = &global\\.record \\{\\s*self\\.release_handed_histories\\(\\*place, \\*shard\\)\\?;",
+        "the anchor's tick walks only the places whose anchor cell this shard owns and holds a history of (SHARD-v2 R57 §3.1)": "for \\(key, name\\) in head\\.meta\\.text_history_places\\(\\) \\{\\s*let place = locator\\.place\\(&key\\.table, &name\\);\\s*if placement\\.owner_at\\(place\\.anchor_cell\\(\\), placement\\.version\\(\\)\\)\\?\\.shard == self\\.shard \\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/sharded.rs"
+      ],
+      "require": {
+        "the anchors sample on the tick after every serial commit, over writers at rest, as an unsplit place advances at its own commit (SHARD-v2 R57 §3.1)": "self\\.rest\\(\\)\\.await\\?;\\s*//[^\\n]*\\n\\s*//[^\\n]*\\n\\s*self\\.sample_text\\(\\)\\.await\\?;\\s*self\\.enforce_flush\\(\\)\\.await\\?;",
+        "a tick samples a place only over the pinned complete cut of its owners, and leaves it to the next tick where they are not complete (SHARD-v2 R57 §3.1, V5')": "reads\\.pin_cut_for\\(&BTreeSet::from\\(\\[place\\]\\), at\\)\\.await \\{\\s*Ok\\(cut\\) => cut,\\s*Err\\(error\\) if error\\.code\\.name == rtdb_writer::errors::INCOMPLETE\\.name => continue,",
+        "a tick appends a sample only where it is due, so an idle place appends nothing (SHARD-v2 R57 §3.1)": "if super::sample_due\\(&writer\\.head\\(\\)\\.meta, &record\\) \\{\\s*writer\\.publish_text_record\\(&record\\)\\.await\\?;",
+        "a tick never samples at or below the version the history stands at (SHARD-v2 R57 §3.1)": "is_none_or\\(\\|history\\| history\\.through\\(\\) >= at\\)"
       }
     }
   ]

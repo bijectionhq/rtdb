@@ -581,7 +581,32 @@ impl ShardWriter {
         sample: rtdb_value::coord::TimedCut, key: &rtdb_index::section::SectionKey, name: &[u8], place: rtdb_value::id::Place,
     ) -> Result<Version> {
         let record = crate::text_sum::anchor_sample(reader, self.shard, cut, sample, &self.head().meta, key, name, place)?;
-        let section = rtdb_value::schema::Framed::encode(&record)?.into_untyped();
+        self.publish_text_record(&record).await
+    }
+
+    /// The places this shard is the anchor of and holds a published history of (SHARD-v2 R57 §3.1): the places its sampling
+    /// tick walks, with the [`Place`](rtdb_value::id::Place) each lies at. A place that came to one owner again keeps its history
+    /// and its partial, and is sampled as before: its statistics advance by the sum, never by a recount. A history this shard
+    /// holds of a place whose anchor cell it no longer owns is a copy ([`Self::release_handed_histories`] drops it) and is never
+    /// sampled; a place held whole advances at each commit, as at N = 1, and holds no history.
+    pub fn anchored_text_places(&self) -> Result<Vec<(rtdb_index::section::SectionKey, Vec<u8>, rtdb_value::id::Place)>> {
+        let head = self.head();
+        let placement = head.meta.shard_placement();
+        let locator = rtdb_tx::typed::placer::Locator::new(head, self.typed_places);
+        let mut anchored = Vec::new();
+        for (key, name) in head.meta.text_history_places() {
+            let place = locator.place(&key.table, &name);
+            if placement.owner_at(place.anchor_cell(), placement.version())?.shard == self.shard {
+                anchored.push((key, name, place));
+            }
+        }
+        Ok(anchored)
+    }
+
+    /// Appends the anchor's sample `record`, already built over a pinned complete cut ([`crate::anchor_sample`]), to this
+    /// shard's stream as a control entry and folds it into the head at the version it landed at. Returns that version.
+    pub async fn publish_text_record(&mut self, record: &rtdb_fold_persisted::history::TextSamplePublished) -> Result<Version> {
+        let section = rtdb_value::schema::Framed::encode(record)?.into_untyped();
         let version = self.append_control_frame(Record::Beacon, rtdb_history::Entry::new(vec![section.clone()])?, false).await?;
         self.pipeline.fold_control(|meta| meta.fold_control(&section, version.0))?;
         Ok(version)
@@ -1023,6 +1048,11 @@ impl ShardWriter {
             // every shard's placement map holds, as every replay of home's log folds them.
             Record::Shard(stage_2 @ (ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. } | ShardRecord::Reservation { .. })) => {
                 self.pipeline.fold_control(|meta| meta.fold_shard_record(stage_2, global.version.0))?;
+                // The receiver of a handoff of a place's anchor cell took the published history at its carry, before this record:
+                // a giver that keeps other cells of the place keeps only its share (SHARD-v2 R57 §3.1).
+                if let Record::Shard(ShardRecord::Adoption { place, shard }) = &global.record {
+                    self.release_handed_histories(*place, *shard)?;
+                }
             }
             // The switch-over stage (SHARD-v2 §5.1 §6): from `Registering` on, this shard registers every unit it lands.
             Record::Shard(switch @ ShardRecord::ScopeSwitch { .. }) => {

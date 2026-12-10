@@ -110,7 +110,7 @@ impl DbHead {
         if self.index.erasure.settled_corrections.contains_key(&key) {
             return Ok(self.clone());
         }
-        let mut next = self.with_text_erase_corrections(evidence)?;
+        let mut next = self.with_owner_text_erase_corrections(owner, evidence)?;
         let time = next.head().system_time;
         let erasure = &mut next.index_mut().erasure;
         erasure.settled_corrections.insert(key, time);

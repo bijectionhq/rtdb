@@ -25,4 +25,8 @@ message TextEpochsSnapshot {
   // and origin (none for its own; the giver shard and the version of the Place that moved it for an absorbed one), apart
   // from the published history the anchor keeps in field 6. Empty where no place was ever split.
   bytes owner_partials = 8;
+  // SHARD-v2 R57 §3.1, R51: the signed historical corrections the owners of a split place owe its anchor, keyed by projection,
+  // place, the erase's decision and the owner, and the anchor's settle-once ledger of those it applied, bincode-encoded.
+  // Empty where no erase corrected a split place.
+  bytes history_corrections = 9;
 }

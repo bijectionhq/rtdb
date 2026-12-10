@@ -115,8 +115,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let id: [u8; 32] = Sha256::digest(typed.encode_to_vec()).into();
             writeln!(schemas, "pub const TYPED_TEXT_WRITE_UPDATES_ID: rtdb_value::schema::SchemaId = rtdb_value::schema::SchemaId({id:?});")?;
         }
+        if symbol == "TEXT_SAMPLE_PUBLISHED" {
+            // The schema before the signed corrections (SHARD-v2 R57 §3.1, R51): fields 1 to 8.
+            let mut uncorrected = canonical.clone();
+            uncorrected.file[0].message_type[0].field.retain(|field| field.number() <= 8);
+            let id: [u8; 32] = Sha256::digest(uncorrected.encode_to_vec()).into();
+            writeln!(schemas, "pub const UNCORRECTED_TEXT_SAMPLE_PUBLISHED_ID: rtdb_value::schema::SchemaId = rtdb_value::schema::SchemaId({id:?});")?;
+        }
         if symbol == "TEXT_EPOCHS_SNAPSHOT" {
             let mut unpartitioned = canonical;
+            // The schema before the owners' historical corrections (SHARD-v2 R57 §3.1, R51): fields 1 to 8.
+            unpartitioned.file[0].message_type[0].field.retain(|field| field.number() <= 8);
+            let id: [u8; 32] = Sha256::digest(unpartitioned.encode_to_vec()).into();
+            writeln!(schemas, "pub const UNCORRECTED_TEXT_EPOCHS_ID: rtdb_value::schema::SchemaId = rtdb_value::schema::SchemaId({id:?});")?;
             // The schema before the owner-partial register (SHARD-v2 R57 §3.1): fields 1 to 7.
             unpartitioned.file[0].message_type[0].field.retain(|field| field.number() <= 7);
             let id: [u8; 32] = Sha256::digest(unpartitioned.encode_to_vec()).into();

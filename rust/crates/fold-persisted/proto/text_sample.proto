@@ -19,4 +19,7 @@ message TextSamplePublished {
   bytes sum = 7;
   // The SHA-256 of the published history, bincode-encoded, which a fold of this record must reproduce.
   bytes published = 8;
+  // SHARD-v2 R57 §3.1, R51: the owners' signed historical corrections of the published samples this publication applies before
+  // it sets the sum, once per (decision, owner), bincode-encoded. Empty where no erase corrected a split place's samples.
+  bytes corrections = 9;
 }

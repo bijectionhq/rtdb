@@ -252,7 +252,7 @@
   "rtdb.fold.TextEpochsSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "TextEpochs",
-   "schema_id": "proto:c3a8f0b33ccea42ff3ef294ded00eb3a8a28bbcad8e482c28e0ddd24e484fb50",
+   "schema_id": "proto:529a9eaf4e33202460becf631b29eeca9cabb551d4c6f0b717c243232c88891c",
    "ancestors": [
     "expr:AXIS_TEXT_EPOCHS_ID",
     "expr:CORPUS_TEXT_EPOCHS_ID",
@@ -260,6 +260,7 @@
     "expr:PARTIAL_SETS_TEXT_EPOCHS_ID",
     "expr:SAMPLED_TEXT_EPOCHS_ID",
     "expr:SOURCE_TEXT_EPOCHS_ID",
+    "expr:UNCORRECTED_TEXT_EPOCHS_ID",
     "expr:UNPARTITIONED_TEXT_EPOCHS_ID"
    ],
    "proto_scope": "rtdb.fold.TextEpochsSnapshot"
@@ -276,8 +277,10 @@
   "rtdb.fold.TextSamplePublished": {
    "crate": "rtdb-fold-persisted",
    "type": "TextSamplePublished",
-   "schema_id": "proto:a0f6ff6157f6dc9157c0a049953aca6fb7ef69bf4b8f9f75b264bd4aa9033f0c",
-   "ancestors": [],
+   "schema_id": "proto:1e2daa41bc509cc3b818134a372e0193ffc9190f10089dece1dfe6b9ae5fc15a",
+   "ancestors": [
+    "expr:UNCORRECTED_TEXT_SAMPLE_PUBLISHED_ID"
+   ],
    "proto_scope": "rtdb.fold.TextSamplePublished"
   },
   "rtdb.fold.TextWriteUpdates": {
@@ -4439,6 +4442,7 @@
    "rtdb.fold.TableSchemaEntry.declared=2",
    "rtdb.fold.TableSchemaEntry.open=1",
    "rtdb.fold.TextEpochsSnapshot.absorbed_partials=7",
+   "rtdb.fold.TextEpochsSnapshot.history_corrections=9",
    "rtdb.fold.TextEpochsSnapshot.owner_partials=8",
    "rtdb.fold.TextEpochsSnapshot.partitions=2",
    "rtdb.fold.TextEpochsSnapshot.partitions_with_axes=4",
@@ -4452,6 +4456,7 @@
    "rtdb.fold.TextEraseCorrections.source_transitions=5",
    "rtdb.fold.TextEraseCorrections.version=2",
    "rtdb.fold.TextSamplePublished.clock=5",
+   "rtdb.fold.TextSamplePublished.corrections=9",
    "rtdb.fold.TextSamplePublished.database=3",
    "rtdb.fold.TextSamplePublished.floor=6",
    "rtdb.fold.TextSamplePublished.key=1",

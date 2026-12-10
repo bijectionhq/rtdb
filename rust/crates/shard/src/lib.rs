@@ -92,7 +92,7 @@ pub use own_log::{
 };
 pub use own_db::{LogShardDatabases, OwnDbCore};
 pub use turns::HomeTurns;
-pub use text_sum::{anchor_sample, owner_text_sum};
+pub use text_sum::{anchor_sample, owner_text_corrections, owner_text_sum, sample_due};
 pub use remote_peers::{Adoption, DatabaseHeads, HomeView, ParticipantHead, ParticipantHeads, RemotePeers};
 #[cfg(test)]
 pub(crate) use remote_topology::repeated_split_for_tests;
