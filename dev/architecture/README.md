@@ -14,7 +14,7 @@ An unlisted dependency is forbidden unless its exact edge is recorded under [Kno
 | `rtdb` | [rtdb.allium](../../spec/rtdb.allium) | `RTDB.Env`, `RTDB.System` | [README.md](README.md) | workspace-wide guarantees and premises |
 | `history` | [history.allium](../../spec/history.allium) | `RTDB.Core.History` | [history.md](history.md) | `rtdb-history`, `rtdb-format`, `rtdb-fold-core`, `rtdb-fold-persisted` |
 | `writer` | [writer.allium](../../spec/writer.allium) | `RTDB.Writer` | [writer.md](writer.md) | `rtdb-writer`, `rtdb-tx`, `rtdb-resolve` |
-| `read` | [read.allium](../../spec/read.allium) | `RTDB.Read` | [read.md](read.md) | `rtdb-fold-persisted`, `rtdb-query`, `rtdb-query-scan`, `rtdb-query-operators`, `rtdb-session` |
+| `read` | [read.allium](../../spec/read.allium) | `RTDB.Read` | [read.md](read.md) | `rtdb-database`, `rtdb-fold-persisted`, `rtdb-query`, `rtdb-query-scan`, `rtdb-query-operators`, `rtdb-session` |
 | `catalog` | [catalog.allium](../../spec/catalog.allium) | `RTDB.Catalog` | [catalog.md](catalog.md) | `rtdb-fold-persisted`, `rtdb-format` |
 | `compaction` | [compaction.allium](../../spec/compaction.allium) | `RTDB.Reclaim.Compaction` | [compaction.md](compaction.md) | `rtdb-maintenance` |
 | `reclamation` | [reclamation.allium](../../spec/reclamation.allium) | `RTDB.Reclamation` | [reclamation.md](reclamation.md) | `rtdb-reclaim`, `rtdb-erasure` |
@@ -54,7 +54,8 @@ It also owns funded diagnostics and their persisted JSON encoding.
 `rtdb-seal` owns pure cryptographic sealing constructions (`Frames` and `Record`), key-source typing (`KeySource`, `KeyMaterial<S>`, `Sealed<S>`) and consumer-built AAD `Binding` with no I/O or key storage.
 It also owns the page and chunk descriptors consumed by the unit sealer.
 `rtdb-source-state` owns kind-agnostic persisted source values (`SourceKindId`, `Mark`, `Cursor`, `Frontier`, `UpstreamId`, `DecodeEnvironment`, `UpstreamLease`, `PendingRelease`, `SourceBinding`), source-family schemas, and the passive `SourceRegister`.
-`rtdb-wire` compiles all RTDB `.proto` definitions (`rtdb.error.v1`, `rtdb.session.v1`, `rtdb.gateway.v1`, `rtdb.v1`, `rtdb.admin.v1`, `rtdb.data.v1`, `rtdb.cell.v1`) and owns the single canonical `rtdb.error.v1.Error` codec, which carries an anomaly by its kind alone (field 2 `code` is reserved) and decodes it holding its kind's own code.
+`rtdb-wire` generates message bindings for `rtdb.error.v1`, `rtdb.session.v1`, `rtdb.gateway.v1`, `rtdb.v1`, `rtdb.admin.v1`, `rtdb.shard.v1` and the signed-birth messages in `rtdb.history`.
+It owns the canonical `rtdb.error.v1.Error` codec, which carries an anomaly by its kind alone (field 2 `code` is reserved) and decodes it holding its kind's own code.
 
 `rtdb-typed` owns the portable typed table and query models, signed derived sections, and cut-pinned query execution through its section source.
 
@@ -213,7 +214,7 @@ Roots supply the concrete services (`Monotonic`, `WallClock`, `Entropy`, `Incide
 
 **Crates.** `rtdb-database`.
 
-The database layer owns serving handles, followed replicas, typed reads and change pages, recorded erase status, and the node-local attachment catalog and its placement identities.
+The database layer owns serving handles, followed replicas, captured reads and file access, typed reads and change pages, recorded erase status, and the node-local attachment catalog and its placement identities.
 The cell supplies a scope checker when it opens a pool reader.
 The serving handle keeps its writer private and cancels bound work when its last owner drops.
 
@@ -269,14 +270,17 @@ Flight SQL and pgwire translate SQL requests and responses at session ports.
 The adapter bindings share one protocol module for request checks, refusals, evidence, and typed page projection.
 `rtdb-adapter-api` generates and owns the `rtdb.data.v1` and `rtdb.cell.v1` messages.
 `rtdb-adapter-api::typed` owns the typed message and Arrow row codecs.
-It owns the three gRPC clients and their path tables, and `AdminClient` reads and writes `rtdb.admin.v1` messages from `rtdb-wire`.
+Its client-side row codec writes self-contained Arrow IPC streams directly with `arrow_ipc::writer::StreamWriter`.
+The adapter server reuses the same codec for typed row pages.
+`rtdb-adapter-api` owns the three gRPC clients and their path tables, and its `AdminClient` reads and writes `rtdb.admin.v1` messages from `rtdb-wire`.
 `rtdb-adapter-api::evidence` signs and verifies floor and purge receipts with the caller's pool signer or verification slot.
-`rtdb-native-api` serves the `rtdb.v1` tonic gRPC protocol strictly through `rtdb-session` ports and owns native RPC translation.
+`rtdb-native-api` owns RPC translation for `rtdb.v1` over tonic.
+It uses `rtdb-session` for admission, SQL and transaction serving, and `rtdb-database` serving contracts for change feeds, file reads and read delivery.
 Arrow Flight carries Flight SQL only.
 `rtdb-xtdb-wire` is the wire-layer compatibility leaf owning the passive Transit client codec; no engine crate depends on it.
 
 **Forbidden knowledge.** Keep planning, query execution, kernel operations, runtime assembly and direct database state access out of protocol code.
-Route native and SQL requests through session, typed data requests through database serving, and pool lifecycle requests through cell.
+Route SQL and native transactions through session, typed data and native feed and file reads through database serving, and pool lifecycle requests through cell.
 
 **Allowed dependencies.** Foundation for all protocol crates.
 `rtdb-adapter-api` uses `rtdb-trust` for the injected receipt signer and verification slot.
