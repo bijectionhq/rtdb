@@ -397,17 +397,64 @@ impl Predecessor for ViewPredecessor {
     }
 }
 
+/// Which places of a witness one evaluation reads: the places a shard owns at the observation cut (SHARD-v2 ix-guard).
+/// `None` reads every place, the unsharded evaluation.
+pub type Owns<'a> = &'a (dyn Fn(&[u8]) -> bool + Send + Sync);
+
+/// One owner's observation of a witness since its cut: the complete signed commits that touched the places it owns, with
+/// whether each wrote a new family member, the first router lifecycle change and the first matching row expiry. The
+/// matcher has not seen them: [`judge_witness_parts`] feeds every owner's commits to one matcher, in version order.
+pub struct WitnessPart {
+    commits: BTreeMap<u64, (rtdb_typed::index::section::IndexDelta, bool)>,
+    router: Option<Version>,
+    expiry: Option<Timestamp>,
+    /// A change the part observed that is not a signed commit (a definition, an erase, a restore): the witness is stale.
+    conflict: Option<Version>,
+}
+
 enum WitnessCheck {
     Invalid,
     Checked { first: Option<Version>, expiry: Option<Timestamp> },
+}
+
+/// The first of `commits`, in version order, the footprint's matcher rechecks.
+fn first_recheck(
+    witness: &WitnessEvidence, use_as: Use,
+    commits: impl IntoIterator<Item = (u64, (rtdb_typed::index::section::IndexDelta, bool))>,
+) -> Option<Version> {
+    use rtdb_typed::index::witness::Effect as Matched;
+    let mut matcher = witness.footprint().matcher(use_as);
+    commits.into_iter().find_map(|(position, (writes, new_member))| {
+        (matcher.commit(&writes, new_member, |_| true, |_| true) == Matched::Recheck).then_some(Version(position))
+    })
 }
 
 fn witnessed_changes(
     view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, witness: &WitnessEvidence,
     scope: &rtdb_value::labels::ReaderScope, now: Timestamp, use_as: Use,
 ) -> Result<WitnessCheck> {
-    use rtdb_typed::index::witness::Effect;
+    Ok(match witness_part_at(view, definitions, witness, scope, now, use_as, None)? {
+        None => WitnessCheck::Invalid,
+        Some(part) => match part.conflict {
+            Some(conflict) => WitnessCheck::Checked { first: Some(conflict), expiry: None },
+            None => {
+                let first = first_recheck(witness, use_as, part.commits).into_iter().chain(part.router).min();
+                WitnessCheck::Checked { first, expiry: part.expiry }
+            }
+        },
+    })
+}
 
+/// The commits, router change and expiry the places `owns` admits saw since the witness's cut, at `view`'s head; `None`
+/// where the witness is invalid there. With `owns` the head is one owner's part of a sharded database: the head's own
+/// position may lie below the witness's cut (the owner wrote nothing since), and the cut's exact batch need not be one of
+/// its own, so the cut is judged by the caller's pinned cut ([`judge_witness_parts`]).
+fn witness_part_at(
+    view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, witness: &WitnessEvidence,
+    scope: &rtdb_value::labels::ReaderScope, now: Timestamp, use_as: Use, owns: Option<Owns<'_>>,
+) -> Result<Option<WitnessPart>> {
+    let part = owns.is_some();
+    let owned = |place: &[u8]| owns.is_none_or(|owns| owns(place));
     let head = view.cut;
     let at = witness.cut();
     let since = at.basis.position();
@@ -419,30 +466,37 @@ fn witnessed_changes(
         Use::Unchanged => witness.check_context(head.basis.database_id(), incarnation, scope, now),
     };
     if context.is_err()
-        || since > latest || meta.raised_floor().is_some_and(|floor| since < floor.position)
-        || meta.check_not_undone(since).is_err() || !meta.shard_placement().is_absent()
+        || (!part && since > latest) || meta.raised_floor().is_some_and(|floor| since < floor.position)
+        || meta.check_not_undone(since).is_err() || (!part && !meta.shard_placement().is_absent())
     {
-        return Ok(WitnessCheck::Invalid);
+        return Ok(None);
     }
-    let confirmed = match view.exact(at.basis) {
-        Ok(confirmed) => confirmed,
-        Err(error) if db_writer::needs_reads(&error) => return Err(error),
-        Err(_) => return Ok(WitnessCheck::Invalid),
+    let confirmed = if part {
+        at
+    } else {
+        match view.exact(at.basis) {
+            Ok(confirmed) => confirmed,
+            Err(error) if db_writer::needs_reads(&error) => return Err(error),
+            Err(_) => return Ok(None),
+        }
     };
     let window = i64::try_from(meta.readable_window().as_micros()).unwrap_or(i64::MAX);
     if confirmed != at || rtdb_typed::judge::judge_step::retired_basis(since, at.system_time.0, head.system_time.0, window) {
-        return Ok(WitnessCheck::Invalid);
+        return Ok(None);
     }
     let predicate = witness.selection().predicate();
     // Every-place selection requires a separate writer-epoch admission.
     if predicate.every_place() {
-        return Ok(WitnessCheck::Invalid);
+        return Ok(None);
     }
     let table = predicate.table.table_ref();
     let registry = cells::definitions();
     let definition_id = view.reads.entity_iid(&registry, &entity_id(&cells::definition_id(&predicate.table)))?;
-    let conflict = || WitnessCheck::Checked { first: Some(Version(latest)), expiry: None };
-    let Some(defined) = definitions.get(&predicate.table) else { return Ok(conflict()); };
+    let stale = |conflict: Version| Ok(Some(WitnessPart {
+        commits: BTreeMap::new(), router: None, expiry: None, conflict: Some(conflict),
+    }));
+    let conflict = Version(latest);
+    let Some(defined) = definitions.get(&predicate.table) else { return stale(conflict); };
     let current = meta.table(&table);
     let generation = current.map_or(0, |current| current.generation);
     let sections: BTreeMap<_, _> = rtdb_typed::derive::section_keys(&defined.def, generation)
@@ -451,7 +505,7 @@ fn witnessed_changes(
         || meta.defined_at(&table).is_some_and(|basis| basis.database_id() == head.basis.database_id() && basis.position() > since)
         || view.reads.point(&registry, definition_id)?.iter().any(|event| event.system_from > at.system_time)
     {
-        return Ok(conflict());
+        return stale(conflict);
     }
     let visibility = meta.visibility(&table);
     let access = scope.for_table(visibility.is_some());
@@ -459,7 +513,7 @@ fn witnessed_changes(
     let snapshot = view.head.snapshot();
     let erasures = snapshot.lineage_erasures();
     if erasures.inherited_t_e(&table).is_some_and(|erased| erased > at.system_time) {
-        return Ok(conflict());
+        return stale(conflict);
     }
     let keys = changed_rows(view, &predicate.table, &predicate, Version(since))?;
     let histories = points(view, &table, keys)?;
@@ -469,32 +523,42 @@ fn witnessed_changes(
             if masks.mark(iid).is_some_and(|mark| mark.time > at.system_time)
                 || masks.exact().any(|(erased, _, time)| erased == iid && time > at.system_time)
             {
-                return Ok(conflict());
+                return stale(conflict);
             }
         }
     }
     let histories = histories.into_iter().flat_map(|(_, events)| unmasked(view, &table, events)).collect();
-    let commits = crate::typed::derive::witness_commits(defined, generation, histories, at, predicate.valid, access, label, witness.footprint())?;
-    let mut matcher = witness.footprint().matcher(use_as);
-    let first = commits.into_iter().find_map(|(position, writes)| {
+    let mut commits = crate::typed::derive::witness_commits(defined, generation, histories, at, predicate.valid, access, label, witness.footprint())?;
+    if part {
+        // An entry whose place another shard owns at the cut is that owner's to report; one whose place cannot be read
+        // from its key stays, so a part never hides a change.
+        for writes in commits.values_mut() {
+            for entries in writes.values_mut() {
+                entries.retain(|entry| split_ordered_place(&entry.key).is_none_or(|(place, _)| owned(&place)));
+            }
+            writes.retain(|_, entries| !entries.is_empty());
+        }
+        commits.retain(|_, writes| !writes.is_empty());
+    }
+    let commits = commits.into_iter().map(|(position, writes)| {
         let new_member = !predicate.families.is_empty() && writes.values().flatten().any(|entry| {
             split_ordered_place(&entry.key).is_some_and(|(place, _)| !witness.footprint().covers_place(&place))
         });
-        (matcher.commit(&writes, new_member, |_| true, |_| true) == Effect::Recheck).then_some(Version(position))
-    });
+        (position, (writes, new_member))
+    }).collect();
     let learned: BTreeSet<_> = witness.footprint().sections()
         .filter(|key| matches!(sections.get(*key), Some(rtdb_typed::index::projection::Kind::Vector { .. })))
         .collect();
     let lifecycle = crate::typed::routers::router_generations_table();
-    let changed_router = if !learned.is_empty() && snapshot.contains_table(&lifecycle) {
+    let router = if !learned.is_empty() && snapshot.contains_table(&lifecycle) {
         let rows = view.reads.range(&lifecycle, &[], &[])?;
-        first_router_change(rows.iter().flat_map(|(_, events)| events), &learned, &predicate, at)?
+        first_router_change(rows.iter().flat_map(|(_, events)| events), &learned, &predicate, at, &owned)?
     } else {
         None
     };
-    let first = first.into_iter().chain(changed_router).min();
-    let expiry = if first.is_none() && defined.def.expires {
+    let expiry = if defined.def.expires {
         expiring_rows(view, defined, &predicate, at.system_time)?.into_iter().filter_map(|row| {
+            if !owned(&row.place) { return None; }
             let label = label.and_then(|column| match row.columns.get(column) {
                 Some(typed::Value::Binary(bytes)) => Some(bytes.as_slice()),
                 _ => None,
@@ -503,12 +567,68 @@ fn witnessed_changes(
             if !predicate.valid.admits(&row.valid) || !access.admits(label) { return None; }
             let writes = crate::typed::derive::witness_expiry(defined, generation, row, latest, expiry);
             let matched = witness.footprint().matcher(use_as).commit(&writes, false, |_| true, |_| true);
-            (matched == Effect::Recheck).then_some(Timestamp(expiry))
+            (matched == rtdb_typed::index::witness::Effect::Recheck).then_some(Timestamp(expiry))
         }).min()
     } else {
         None
     };
-    Ok(WitnessCheck::Checked { first, expiry })
+    Ok(Some(WitnessPart { commits, router, expiry, conflict: None }))
+}
+
+/// One owner's part of a live witness, read at that owner's published head (SHARD-v2 ix-guard): the commits, router change
+/// and expiry among the places `owns` admits. A witness whose footprint spans several owners is judged by reading each
+/// owner's part under one pinned cut and handing them all to [`judge_witness_parts`].
+pub async fn witness_part(
+    head: &HeadState, buffers: &Arc<rtdb_unit_store::cache::BufferPool>, witness: &WitnessEvidence,
+    scope: &rtdb_value::labels::ReaderScope, now: Timestamp, owns: Owns<'_>,
+) -> Result<WitnessPart> {
+    let mut admission = rtdb_fold_persisted::catalog::Admission::read(buffers.read_memory())?;
+    let (part, _) = super::read_until(head, buffers, &mut admission, BTreeSet::from([whole_table(&cells::definitions())]), |set| {
+        super::receipts::lookup_view(set, head, |view| {
+            witness_part_at(view, &definitions(view)?, witness, scope, now, Use::Live, Some(owns))
+        })
+    }).await?;
+    part.ok_or_else(|| {
+        use rtdb_value::read_token::TokenPayload;
+        rtdb_value::read_token::DerivedReadToken::invalid()
+    })
+}
+
+/// The one answer a witness gets from every owner's part, read under one pinned cut at `through`: the parts' commits are
+/// merged by version (the commits of one version across owners are one commit) and judged by the footprint's one
+/// matcher, so a statistic that combines several owners' places is seen whole. The witness is invalidated when any
+/// owner's part changed it at or below `through`, or any part saw a stale definition, erase or restore, or a matching
+/// row expired by `now`. A part above `through` cannot invalidate it: it reads what the cut reads. A witness minted
+/// above `through` is invalid there.
+pub fn judge_witness_parts(
+    witness: &WitnessEvidence, parts: Vec<WitnessPart>, through: Version, now: Timestamp,
+) -> Result<super::LiveWitness> {
+    if witness.cut().basis.position() > through.0 {
+        use rtdb_value::read_token::TokenPayload;
+        return Err(rtdb_value::read_token::DerivedReadToken::invalid());
+    }
+    if parts.iter().any(|part| part.conflict.is_some()) {
+        return Ok(super::LiveWitness::Invalidated);
+    }
+    let mut merged: BTreeMap<u64, (rtdb_typed::index::section::IndexDelta, bool)> = BTreeMap::new();
+    let (mut router, mut expiry) = (None, None);
+    for part in parts {
+        for (position, (writes, new_member)) in part.commits.into_iter().filter(|(position, _)| *position <= through.0) {
+            let slot = merged.entry(position).or_default();
+            for (key, entries) in writes {
+                slot.0.entry(key).or_default().extend(entries);
+            }
+            slot.1 |= new_member;
+        }
+        router = router.into_iter().chain(part.router.filter(|version| *version <= through)).min();
+        expiry = expiry.into_iter().chain(part.expiry).min();
+    }
+    let first = first_recheck(witness, Use::Live, merged).into_iter().chain(router).min();
+    Ok(match (first, expiry) {
+        (Some(_), _) => super::LiveWitness::Invalidated,
+        (None, Some(expiry)) if expiry <= now => super::LiveWitness::Invalidated,
+        (None, expiry) => super::LiveWitness::Stable { expiry },
+    })
 }
 
 /// Evaluate an already redeemed live witness at one held head, using the
@@ -537,6 +657,7 @@ pub async fn live_witness(
 /// An activation or taint can change the ranking without writing a signed row in the selected table.
 fn first_router_change<'a>(
     events: impl Iterator<Item = &'a StoredEvent>, learned: &BTreeSet<&SectionKey>, predicate: &Predicate, at: Cut,
+    owned: &dyn Fn(&[u8]) -> bool,
 ) -> Result<Option<Version>> {
     use rtdb_typed::index::generation::RouterGenerationState;
     use crate::typed::routers::decode_generation;
@@ -546,7 +667,7 @@ fn first_router_change<'a>(
         let StoredOperation::Put(cells) = &event.operation else { continue };
         let generation = decode_generation(cells)?;
         let scope = &generation.id().scope;
-        if !predicate.admits_place(&scope.place) || !learned.iter().any(|section| {
+        if !predicate.admits_place(&scope.place) || !owned(&scope.place) || !learned.iter().any(|section| {
             section.table == scope.table && section.identity == scope.projection && section.generation == scope.table_generation
         }) {
             continue;
@@ -1326,6 +1447,68 @@ mod tests {
 
     fn table() -> TableName { TableName::new("app", "accounts").unwrap() }
 
+    /// SHARD-v2 ix-guard: the parts of a witness that spans two owners are judged by one matcher at one cut. A commit on
+    /// either owner's place invalidates it, a commit above the cut or on a place outside the footprint does not, and a
+    /// stale part, an expired row or a cut below the witness's own is judged as the unsharded evaluator judges them.
+    #[test]
+    fn a_witness_spanning_two_owners_is_judged_by_one_matcher_at_one_cut() {
+        use rtdb_typed::{filter::ValidSelect, index::{projection::VersionId, section::{IndexDelta, Sign, SignedEntry, Summary}, witness::Footprint}};
+        use rtdb_value::index_key::{ordered_place, prefix_range};
+        use rtdb_typed::witness::{DerivedFootprint, WitnessSelection};
+
+        let key = SectionKey { table: table().table_ref(), identity: [4; 32], generation: 1 };
+        let (left, right) = (b"left".to_vec(), b"right".to_vec());
+        let footprint = DerivedFootprint::new(
+            BTreeMap::from([(key.clone(), BTreeSet::from([left.clone(), right.clone()]))]),
+            Footprint::keys(vec![prefix_range(ordered_place(&left)), prefix_range(ordered_place(&right))]),
+        );
+        let selection = WitnessSelection {
+            table: table(), places: BTreeSet::from([left.clone(), right.clone()]), families: BTreeSet::new(), valid: ValidSelect::All,
+        };
+        let cut = Cut { basis: rtdb_value::coord::Cut::new([1; 16], 5), system_time: Timestamp(50) };
+        let witness = WitnessEvidence::new(cut, 0, &rtdb_value::labels::ReaderScope::Unrestricted, selection, footprint, Timestamp(60));
+        let write = |place: &[u8], at: u64| -> (u64, (IndexDelta, bool)) {
+            let entry = SignedEntry {
+                key: ordered_place(place), version: VersionId { iid: [1; 16], system_from: at as i64, ordinal: 0 },
+                at, time: at as i64, sign: Sign::Minus, payload: Vec::new(), summary: Summary::default(),
+            };
+            (at, (BTreeMap::from([(key.clone(), vec![entry])]), false))
+        };
+        let part = |commits: Vec<(u64, (IndexDelta, bool))>| WitnessPart {
+            commits: commits.into_iter().collect(), router: None, expiry: None, conflict: None,
+        };
+        let judge = |parts: Vec<WitnessPart>, through: u64| judge_witness_parts(&witness, parts, Version(through), Timestamp(70));
+        let invalidated = |judged: Result<crate::transact::LiveWitness>| matches!(judged, Ok(crate::transact::LiveWitness::Invalidated));
+        let stable = |judged: Result<crate::transact::LiveWitness>| matches!(judged, Ok(crate::transact::LiveWitness::Stable { expiry: None }));
+
+        assert!(stable(judge(vec![part(vec![]), part(vec![])], 8)), "no owner wrote since the cut");
+        assert!(invalidated(judge(vec![part(vec![write(b"left", 7)]), part(vec![])], 8)), "a change on the first owner's place");
+        assert!(invalidated(judge(vec![part(vec![]), part(vec![write(b"right", 6)])], 8)), "a change on the second owner's place");
+        assert!(stable(judge(vec![part(vec![write(b"left", 9)]), part(vec![write(b"right", 9)])], 8)),
+            "a part that holds frames above the cut reads what the cut reads");
+        assert!(stable(judge(vec![part(vec![write(b"elsewhere", 7)]), part(vec![])], 8)), "a place outside the footprint is not read");
+        assert!(invalidated(judge(vec![part(vec![write(b"left", 8)]), part(vec![write(b"right", 8)])], 8)),
+            "the commits of one version across owners are one commit, at the cut itself");
+        assert!(judge(vec![part(vec![])], 4).is_err(), "a witness minted above the cut is not judged by it");
+
+        let mut stale = part(vec![]);
+        stale.conflict = Some(Version(20));
+        assert!(invalidated(judge(vec![part(vec![]), stale], 8)), "a stale definition on any owner invalidates, above the cut too");
+        let mut routed = part(vec![]);
+        routed.router = Some(Version(7));
+        assert!(invalidated(judge(vec![routed], 8)));
+        let mut late = part(vec![]);
+        late.router = Some(Version(9));
+        assert!(stable(judge(vec![late], 8)));
+        let (mut soon, mut later) = (part(vec![]), part(vec![]));
+        soon.expiry = Some(Timestamp(70));
+        later.expiry = Some(Timestamp(90));
+        assert!(invalidated(judge(vec![later, soon], 8)), "the earliest owner's expiry has passed");
+        let mut pending = part(vec![]);
+        pending.expiry = Some(Timestamp(90));
+        assert!(matches!(judge(vec![pending], 8), Ok(crate::transact::LiveWitness::Stable { expiry: Some(Timestamp(90)) })));
+    }
+
     #[test]
     fn a_vector_witness_detects_new_router_activation_or_taint_only_at_its_places() {
         use rtdb_typed::index::generation::{Coverage, RouterGeneration, RouterScope};
@@ -1356,13 +1539,13 @@ mod tests {
             event(12, staged(b"here", [3; 32]).activate(Version(12), coverage).unwrap()),
             event(15, retired),
         ];
-        assert_eq!(first_router_change(old_or_unrelated.iter(), &projected, &predicate, at).unwrap(), None);
+        assert_eq!(first_router_change(old_or_unrelated.iter(), &projected, &predicate, at, &|_| true).unwrap(), None);
         let changes = [
             event(14, tainted),
             event(13, staged(b"here", key.identity).activate(Version(13), coverage).unwrap()),
         ];
-        assert_eq!(first_router_change(changes.iter().take(1), &projected, &predicate, at).unwrap(), Some(Version(14)));
-        assert_eq!(first_router_change(changes.iter().chain(&old_or_unrelated), &projected, &predicate, at).unwrap(), Some(Version(13)));
+        assert_eq!(first_router_change(changes.iter().take(1), &projected, &predicate, at, &|_| true).unwrap(), Some(Version(14)));
+        assert_eq!(first_router_change(changes.iter().chain(&old_or_unrelated), &projected, &predicate, at, &|_| true).unwrap(), Some(Version(13)));
     }
 
     #[test]

@@ -110,6 +110,10 @@ The unsharded evaluator starts from the witness cut, so registration includes ch
 It evaluates admitted signed commits with the shared matcher in live mode and arms the feed for the next relevant row expiry.
 `WitnessInvalidated` names the observation cut and consumes the interest, allowing the client to read again and register a replacement under the same id.
 The invalidation carries no row data.
+A witness whose footprint spans places on several shards is judged under one `PinnedCut` (`ShardReads::live_witness`, SHARD-v2 ix-guard).
+Each place belongs to the part of the shard `owner_at(place, cut)` names, each owner's part reads the head the cut published for it, and a part above the cut's version cannot invalidate it.
+The parts' signed commits are merged by version and judged by the footprint's one matcher, so a statistic that combines several owners' places is seen whole.
+Any owner's part that changed the witness, or saw a stale definition, erase or restore, invalidates it.
 The feed also publishes restorable-floor advances (wave 46 R6): the writer's floor raise wakes it (`WriterCore::watch_restorable_floor`, through `Attachment::adapter_wait_floor_raised`), it reads the database's restorable floors unsealed (`NodeHeads::restorable_floors_unsealed`, compared only), and when any floor rose over the floors it last read, the database's own or a writer incarnation's (a retired ancestor's included), it pushes one `RestorableFloorsAdvanced` at its position, naming the live interests whose own call's principal `RestorableFloors` admits (`BoundHeads::floors_sealer`) and sealed by an admitting capability's pool signer; floors read at open are its baseline, and none admitting, nothing is pushed.
 A held Changes feed also emits `RetainedFloorAdvanced` when the durable head annex's `collected_before` increases, including when a collector in another process publishes it without a row append.
 The held feed checks the bound head at one-second intervals while interests are live.

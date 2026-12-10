@@ -47,6 +47,7 @@ mod park;
 mod pinned;
 mod index_read;
 mod ranked;
+mod witness;
 mod read_pins;
 mod remote_peers;
 mod remote_topology;

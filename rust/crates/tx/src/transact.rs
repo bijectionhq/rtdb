@@ -19,7 +19,9 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 mod adapter_resolve;
-pub use adapter_resolve::{ADAPTER_RECEIPT_RETENTION, adapter_receipt_retention, live_witness};
+pub use adapter_resolve::{
+    ADAPTER_RECEIPT_RETENTION, Owns, WitnessPart, adapter_receipt_retention, judge_witness_parts, live_witness, witness_part,
+};
 mod candidate;
 mod outcome;
 pub(crate) mod decide;

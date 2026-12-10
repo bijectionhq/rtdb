@@ -41,6 +41,9 @@ pub struct SectionSource {
 impl SectionSource {
     pub fn new(storage: Arc<BufferPool>, memory: Arc<MemoryBudget>) -> Self { Self { storage, memory } }
 
+    /// The storage the files of a pinned shard's segments are read through.
+    pub fn storage(&self) -> &Arc<BufferPool> { &self.storage }
+
     /// The definitions of `head` as they stood at `cut` (SHARD-v2 ix-cut): the typed registry, each table's generation
     /// and the committed routers read at the cut and its system time, not at the head's own cut. A definition a later
     /// version changed never reaches the derivation.

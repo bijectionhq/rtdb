@@ -473,15 +473,95 @@ class ShellTests(unittest.TestCase):
 
     def test_a_witnessed_guard_checks_ordered_signed_commits_at_the_predecessor(self):
         self.check_rejected_replacements(
-            "derived-read-footprint", "the ordered judge matches authenticated witness evidence from complete commits",
-            "matcher.commit(&writes, new_member, |_| true, |_| true) == Effect::Recheck",
-            ("false", "matcher.commit(&writes, new_member, |_| false, |_| true) == Effect::Recheck",
-             "matcher.commit(&writes, false, |_| true, |_| true) == Effect::Recheck"),
+            "derived-read-footprint", "one matcher judges every complete signed commit in version order (SHARD-v2 ix-guard)",
+            "matcher.commit(&writes, new_member, |_| true, |_| true) == Matched::Recheck",
+            ("false", "matcher.commit(&writes, new_member, |_| false, |_| true) == Matched::Recheck",
+             "matcher.commit(&writes, false, |_| true, |_| true) == Matched::Recheck"),
         )
         self.check_rejected_replacements(
             "derived-read-footprint", "the ordered judge matches authenticated witness evidence from complete commits",
             "Use::Unchanged => witness.check_context(head.basis.database_id(), incarnation, scope, now),",
             ("Use::Unchanged => Ok(()),",),
+        )
+
+    def test_a_witness_over_several_owners_is_judged_by_each_owners_places_under_one_cut(self):
+        shell = "derived-read-footprint"
+        self.check_rejected_replacements(
+            shell, "each place belongs to the part of the shard that owns it at the pinned cut (SHARD-v2 ix-guard)",
+            "Ok(owner) => owner.shard == shard,",
+            ("Ok(_owner) => true,", "Ok(owner) => owner.shard != shard,"),
+        )
+        self.check_rejected_replacements(
+            shell, "places route by owner_at at the cut's own version",
+            "self.owner_at(locate(place), version)",
+            ("self.owner_at(locate(place), Version(u64::MAX))", "self.owner_at(locate(place), Version(0))"),
+        )
+        self.check_rejected_replacements(
+            shell, "every owning shard's part is read at the head the cut published for it",
+            "for part in cut.parts() {",
+            ("for part in cut.parts().take(1) {",),
+        )
+        self.check_rejected_replacements(
+            shell, "an owner that cannot be named at the cut refuses the read instead of dropping its place",
+            "if let Some(error) = refused.into_inner().expect(\"the refusal lock is not poisoned\") {",
+            ("if let Some(error) = None::<Anomaly> {",),
+        )
+        self.check_rejected_replacements(
+            shell, "the parts are judged together at the cut's version",
+            "judge_witness_parts(witness, parts, version, now)",
+            ("judge_witness_parts(witness, parts, Version(u64::MAX), now)", "judge_witness_parts(witness, Vec::new(), version, now)"),
+        )
+
+    def test_the_parts_of_a_witness_are_merged_and_bounded_by_the_cut(self):
+        shell = "derived-read-footprint"
+        self.check_rejected_replacements(
+            shell, "every owner's commits are merged by version and judged by the one matcher (SHARD-v2 ix-guard)",
+            "first_recheck(witness, Use::Live, merged)",
+            ("first_recheck(witness, Use::Live, BTreeMap::new())",),
+        )
+        self.check_rejected_replacements(
+            shell, "an owner's part above the pinned cut cannot invalidate it",
+            ".filter(|(position, _)| *position <= through.0)",
+            (".filter(|(position, _)| *position >= through.0)", ".filter(|(_position, _)| true)"),
+        )
+        self.check_rejected_replacements(
+            shell, "a part's stale definition, erase or restore invalidates at any version",
+            "if parts.iter().any(|part| part.conflict.is_some()) {",
+            ("if parts.iter().any(|part| part.conflict.is_none()) {", "if false {"),
+        )
+        self.check_rejected_replacements(
+            shell, "a witness minted above the pinned cut is invalid there",
+            "if witness.cut().basis.position() > through.0 {",
+            ("if witness.cut().basis.position() < through.0 {", "if false {"),
+        )
+        self.check_rejected_replacements(
+            shell, "the commits of one version across owners are one commit",
+            "let slot = merged.entry(position).or_default();",
+            ("let slot = &mut (BTreeMap::new(), false);",),
+        )
+
+    def test_an_owners_part_reads_only_its_places_and_a_sharded_part_is_judged_by_the_cut(self):
+        shell = "derived-read-footprint"
+        self.check_rejected_replacements(
+            shell, "a witness part is judged by the caller's pinned cut, not by the owner's own batch (SHARD-v2 ix-guard)",
+            "let part = owns.is_some();",
+            ("let part = false;",),
+        )
+        self.check_rejected_replacements(
+            shell, "an owner's part reports only the places it owns at the cut (SHARD-v2 ix-guard)",
+            "entries.retain(|entry| split_ordered_place(&entry.key).is_none_or(|(place, _)| owned(&place)));",
+            ("entries.retain(|entry| split_ordered_place(&entry.key).is_none_or(|(_place, _)| true));",
+             "entries.retain(|entry| split_ordered_place(&entry.key).is_none_or(|(place, _)| !owned(&place)));"),
+        )
+        self.check_rejected_replacements(
+            shell, "an owner's expiring rows and router changes are its own places' only",
+            "if !owned(&row.place) { return None; }",
+            ("if !owned(&row.place) { return Some(Timestamp(0)); }",),
+        )
+        self.check_rejected_replacements(
+            shell, "an unsharded witness is still refused where the database is placed",
+            "|| (!part && !meta.shard_placement().is_absent())",
+            ("|| false",),
         )
 
     def test_live_witness_registration_and_matching_use_admitted_evidence(self):

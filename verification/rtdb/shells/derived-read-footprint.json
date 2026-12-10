@@ -15,7 +15,8 @@
     {
       "paths": ["rust/crates/tx/src/transact/adapter_resolve.rs"],
       "require": {
-        "the ordered judge matches authenticated witness evidence from complete commits": "(?s)Some\\(Ok\\(witness\\)\\) => witnessed_changes\\(view, [^\\n]+Use::Unchanged\\)\\?,.*?Use::Unchanged => witness\\.check_context\\(head\\.basis\\.database_id\\(\\), incarnation, scope, now\\),\\s*\\};\\s*if context\\.is_err\\(\\).*?let mut matcher = witness\\.footprint\\(\\)\\.matcher\\(use_as\\);\\s*let first = commits\\.into_iter\\(\\)\\.find_map\\(\\|\\(position, writes\\)\\| \\{\\s*let new_member = !predicate\\.families\\.is_empty\\(\\).*?!witness\\.footprint\\(\\)\\.covers_place\\(&place\\).*?\\(matcher\\.commit\\(&writes, new_member, \\|_\\| true, \\|_\\| true\\) == Effect::Recheck\\)\\.then_some\\(Version\\(position\\)\\)"
+        "the ordered judge matches authenticated witness evidence from complete commits": "(?s)Some\\(Ok\\(witness\\)\\) => witnessed_changes\\(view, [^\\n]+Use::Unchanged\\)\\?,.*?Use::Unchanged => witness\\.check_context\\(head\\.basis\\.database_id\\(\\), incarnation, scope, now\\),\\s*\\};\\s*if context\\.is_err\\(\\).*?let new_member = !predicate\\.families\\.is_empty\\(\\).*?!witness\\.footprint\\(\\)\\.covers_place\\(&place\\)",
+        "one matcher judges every complete signed commit in version order (SHARD-v2 ix-guard)": "(?s)let mut matcher = witness\\.footprint\\(\\)\\.matcher\\(use_as\\);\\s*commits\\.into_iter\\(\\)\\.find_map\\(\\|\\(position, \\(writes, new_member\\)\\)\\| \\{\\s*\\(matcher\\.commit\\(&writes, new_member, \\|_\\| true, \\|_\\| true\\) == Matched::Recheck\\)\\.then_some\\(Version\\(position\\)\\)"
       }
     },
     {
@@ -32,6 +33,41 @@
       ],
       "require": {
         "the live evaluator consumes the same ordered evidence with the live matcher": "witnessed_changes\\(view, &definitions\\(view\\)\\?, witness, scope, now, Use::Live\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve.rs"
+      ],
+      "require": {
+        "a witness part is judged by the caller's pinned cut, not by the owner's own batch (SHARD-v2 ix-guard)": "let part = owns\\.is_some\\(\\);",
+        "an owner's part reports only the places it owns at the cut (SHARD-v2 ix-guard)": "entries\\.retain\\(\\|entry\\| split_ordered_place\\(&entry\\.key\\)\\.is_none_or\\(\\|\\(place, _\\)\\| owned\\(&place\\)\\)\\);",
+        "an owner's expiring rows and router changes are its own places' only": "if !owned\\(&row\\.place\\) \\{ return None; \\}",
+        "an unsharded witness is still refused where the database is placed": "\\|\\| \\(!part && !meta\\.shard_placement\\(\\)\\.is_absent\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve.rs"
+      ],
+      "require": {
+        "every owner's commits are merged by version and judged by the one matcher (SHARD-v2 ix-guard)": "first_recheck\\(witness, Use::Live, merged\\)",
+        "an owner's part above the pinned cut cannot invalidate it": "\\.filter\\(\\|\\(position, _\\)\\| \\*position <= through\\.0\\)",
+        "a part's stale definition, erase or restore invalidates at any version": "if parts\\.iter\\(\\)\\.any\\(\\|part\\| part\\.conflict\\.is_some\\(\\)\\)",
+        "a witness minted above the pinned cut is invalid there": "if witness\\.cut\\(\\)\\.basis\\.position\\(\\) > through\\.0 \\{",
+        "the commits of one version across owners are one commit": "let slot = merged\\.entry\\(position\\)\\.or_default\\(\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/witness.rs"
+      ],
+      "require": {
+        "each place belongs to the part of the shard that owns it at the pinned cut (SHARD-v2 ix-guard)": "Ok\\(owner\\) => owner\\.shard == shard,",
+        "places route by owner_at at the cut's own version": "self\\.owner_at\\(locate\\(place\\), version\\)",
+        "every owning shard's part is read at the head the cut published for it": "for part in cut\\.parts\\(\\) \\{",
+        "an owner that cannot be named at the cut refuses the read instead of dropping its place": "if let Some\\(error\\) = refused\\.into_inner\\(\\)",
+        "the parts are judged together at the cut's version": "judge_witness_parts\\(witness, parts, version, now\\)"
       }
     }
   ]

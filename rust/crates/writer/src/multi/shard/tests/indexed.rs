@@ -295,3 +295,67 @@ async fn at_one_shard_the_retained_cut_is_home_s_single_part() {
     assert_eq!(cut.pinned().shards().collect::<Vec<_>>(), [ShardId::HOME]);
     assert_eq!(cut.pinned().part(ShardId::HOME).unwrap().version(), at);
 }
+
+/// A put of row `id` at `place` under part `part`.
+fn put_at(place: &[u8], id: &[u8], part: &[u8]) -> adapter::Mutation {
+    let adapter::Mutation::Put { table, mut row } = put_part(id, part) else { unreachable!() };
+    row.place = place.to_vec();
+    adapter::Mutation::Put { table, row }
+}
+
+/// SHARD-v2 ix-guard (R26): a sealed read witness over places on two shards is judged under one pinned cut. Each place is
+/// the part of the shard that owns it at the cut, so a commit on a place another shard owns is that owner's to report; a
+/// commit on a place a part owns invalidates the witness; and a part that holds frames above the cut reads only what the
+/// cut reads, so a later commit leaves a cut below it stable.
+#[tokio::test]
+async fn a_witness_over_places_on_two_shards_is_judged_under_one_cut_and_each_owner_reports_its_own_places() {
+    use rtdb_tx::transact::LiveWitness;
+    use rtdb_typed::{filter::ValidSelect, index::witness::Footprint, witness::{DerivedFootprint, WitnessEvidence, WitnessSelection}};
+    use rtdb_value::{index_key::{ordered_place, prefix_range}, labels::ReaderScope};
+
+    let database = Database::new();
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await;
+    let minted = write_parts(&mut home).await;
+    let cut = home.head().cut();
+    let key = section_key(&parts_definition(), "by_part", generation_of(home.head())).unwrap();
+    let (alpha, here) = (b"alpha".to_vec(), b"home".to_vec());
+    let footprint = DerivedFootprint::new(
+        std::collections::BTreeMap::from([(key.clone(), BTreeSet::from([alpha.clone(), here.clone()]))]),
+        Footprint::keys(vec![prefix_range(ordered_place(&alpha)), prefix_range(ordered_place(&here))]),
+    );
+    let selection = WitnessSelection {
+        table: parts_table(), places: BTreeSet::from([alpha.clone(), here.clone()]), families: BTreeSet::new(), valid: ValidSelect::All,
+    };
+    let incarnation = home.head().meta.incarnation_at(cut.basis.position());
+    let witness = WitnessEvidence::new(cut, incarnation, &ReaderScope::Unrestricted, selection, footprint, Timestamp(1));
+    assert_eq!(cut.basis.position(), minted.0, "the witness is minted at the cut the last write left");
+
+    let mut one = database.writer(ShardId(1), 1).await;
+    one.catch_up().await.unwrap();
+    let source = SectionSource::new(buffers_of(&database), MemoryBudget::new(1 << 24));
+    let places = BTreeSet::from([ONE, Place::Home]);
+    let reads = reads_of(&database, [home.reader(), one.reader()]);
+    let (reads, places, source, witness) = (&reads, &places, &source, &witness);
+    let judge = |at: Version| async move {
+        let pinned = reads.pin_cut_for(&places, at).await.unwrap();
+        assert_eq!(pinned.shards().collect::<Vec<_>>(), [ShardId::HOME, ShardId(1)], "both owners are parts of the one cut");
+        reads.live_witness(&pinned, &source, &witness, &ReaderScope::Unrestricted, Timestamp(1), ranked_places).await.unwrap()
+    };
+    assert!(matches!(judge(minted).await, LiveWitness::Stable { expiry: None }), "nothing changed on either owner");
+
+    // A commit on `alpha`, which shard 1 owns at the cut, is shard 1's to report: home's part does not take it.
+    let request = typed(&home, 4, vec![put_at(b"alpha", b"r2", b"a")]);
+    let reply = home.run(std::slice::from_ref(&request)).await;
+    let on_alpha = Version(version(&reply[0]));
+    one.catch_up().await.unwrap();
+    assert!(matches!(judge(on_alpha).await, LiveWitness::Stable { .. }), "home's part leaves out the place shard 1 owns at the cut");
+
+    // A commit on home's own place invalidates the witness from its version on, and no cut below it.
+    let request = typed(&home, 5, vec![put_at(b"home", b"r1", b"c")]);
+    let reply = home.run(std::slice::from_ref(&request)).await;
+    let on_home = Version(version(&reply[0]));
+    one.catch_up().await.unwrap();
+    assert!(matches!(judge(on_home).await, LiveWitness::Invalidated), "a change on either owner's place invalidates it");
+    assert!(matches!(judge(on_alpha).await, LiveWitness::Stable { .. }), "a cut below the change reads what the cut reads, whatever the parts hold above it");
+}
