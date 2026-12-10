@@ -52,7 +52,6 @@ tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
-rtdb-seal.workspace = true
 logkeeper-testkit.workspace = true
 rtdb-log = { workspace = true, features = ["memory"] }
 tokio = { workspace = true, features = ["test-util"] }

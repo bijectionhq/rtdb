@@ -1681,6 +1681,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 - `refactor(unit-store): remove the key service re-exports` (r3-paging 22). Built: no. From repo root, run `cargo test --locked -p rtdb-unit-store crypt`, `cargo test --locked -p rtdb-writer --lib` and `cargo test --locked -p rtdb-host --test config`.
 
+- `fix(storage): use Arrow paging for IPC trie metadata` (r3-paging 7). Built: no. From repo root, run `cargo test --locked -p rtdb-maintenance --lib merge`, `cargo test --locked -p rtdb-maintenance --test failures actual_metadata_upload_failure` and `cargo test --locked -p rtdb-writer --test erasure_suite`.
+
 ## Regressions
 
 - Resolved by deletion (`refactor(db,conformance,tools)!: delete the classic replication crate`, eg-s6/b2): flight-sql Store Append returning Internal "Source reader did not advance" lived in `replication/src/driver/intake.rs`, which no longer exists, and no node runs the classic intake.

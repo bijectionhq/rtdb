@@ -37,8 +37,9 @@ pub async fn rewrite(
     let mut outputs = Vec::with_capacity(descriptors.len());
     for (name, descriptor) in files.iter().zip(descriptors) {
         let mut descriptor = descriptor.as_ref().clone();
+        let metadata_pager: &'static dyn Paging = if descriptor.run_index.is_some() { &FIXED } else { &ARROW_FILE };
         let objects = descriptor.data.iter_mut().map(|object| (&ARROW_FILE as &'static dyn Paging, object))
-            .chain(descriptor.metadata.iter_mut().map(|object| (&FIXED as &'static dyn Paging, object)))
+            .chain(descriptor.metadata.iter_mut().map(|object| (metadata_pager, object)))
             .chain(descriptor.artefacts.iter_mut().filter_map(|artefact| artefact.object.as_mut()).map(|object| (&FIXED as &'static dyn Paging, object)))
             .chain(descriptor.sections.iter_mut().filter_map(|section| section.object.as_mut()).map(|object| (&FIXED as &'static dyn Paging, object)));
         for (pager, object) in objects {

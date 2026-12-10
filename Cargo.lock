@@ -4317,7 +4317,6 @@ dependencies = [
  "rtdb-observe",
  "rtdb-read-tiers",
  "rtdb-reclaim",
- "rtdb-seal",
  "rtdb-source-state",
  "rtdb-store",
  "rtdb-trust",
