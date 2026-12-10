@@ -1,0 +1,18 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/writer/src/publication.rs"],
+      "require": {
+        "a stage folds only on its publication and predecessor manifest": "if publication != self\\.id \\|\\| predecessor != self\\.manifest\\(\\) \\{ return Err\\(PublicationError::ManifestMoved\\); \\}",
+        "the staged byte charge replaces the replaced part's charge": "self\\.charged_bytes = \\(self\\.charged_bytes - prior\\)\\.checked_add\\(part\\.bytes\\)\\.ok_or\\(PublicationError::StagingExhausted\\)\\?;",
+        "publish binds the exact manifest before assembling the joint decision": "if self\\.manifest\\(\\) != manifest \\{ return Err\\(PublicationError::ManifestMoved\\); \\}\\s*let parts = self\\.parts\\.values\\(\\)\\.map\\(\\|part\\| &part\\.body\\)\\.chain\\(tail\\);\\s*let submit = publication::join\\(self\\.id\\.database, self\\.id\\.key\\.clone\\(\\), within, parts\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/tx/src/publication.rs"],
+      "require": {
+        "every part contributes guards, mutations and conditional effects to one decision": "for part in parts \\{\\s*guards\\.extend_from_slice\\(&part\\.guards\\);\\s*ops\\.extend_from_slice\\(&part\\.primary\\);\\s*if let Some\\(alternative\\) = &part\\.alternative \\{\\s*condition\\.append\\(&alternative\\.condition\\)\\?;\\s*on_false\\.extend_from_slice\\(&alternative\\.on_false\\);"
+      }
+    }
+  ]
+}

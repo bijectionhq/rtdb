@@ -13,6 +13,7 @@ pub mod follower;
 pub mod replay;
 pub mod restore_proof;
 pub mod adapter;
+pub mod publication;
 
 pub mod values;
 pub mod ingest;

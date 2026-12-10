@@ -8,6 +8,23 @@
 -- An anchored receipt status is read at the seated writer's fresh cut.
 -- An erasure receipt still waits for home to settle the erase ledger before it is returned at ingress.
 
+entity PublicationStage {
+    durable: Boolean
+    expected_manifest_held: Boolean
+    staged_bytes: Integer
+    replacement_bytes: Integer
+    prior_part_bytes: Integer
+}
+
+rule FoldAcknowledgedPublicationPart {
+    -- Stage records have no row effects.
+    -- A replacement binds the publication, predecessor manifest, participant and part name.
+    when: PublicationPartAcknowledged(stage)
+    requires: stage.durable and stage.expected_manifest_held
+    ensures:
+        stage.staged_bytes = stage.staged_bytes - stage.prior_part_bytes + stage.replacement_bytes
+}
+
 use "./history.allium" as history
 use "./log.allium" as log
 use "./read.allium" as read

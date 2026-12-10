@@ -878,6 +878,13 @@ message Submit {
   optional HistoryWindow within = 6;
 }
 
+// A staged fragment contributes to one eventual typed batch.
+message PublicationPart {
+  repeated TypedGuard guards = 1;
+  repeated Mutation ops = 2;
+  optional Alternative alternative = 3;
+}
+
 // ---- The canonical request.
 
 // The key an admission reads from a request's canonical bytes: `GuardedWrite.key`'s field, every other field skipped.

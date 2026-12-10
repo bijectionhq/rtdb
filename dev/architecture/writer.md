@@ -62,6 +62,16 @@ Every topology act that commits a remote seat appends its exact intent first und
 An intent abandoned before placement never authorizes a writer.
 The seated reconciler reads each home's placement under its seat epoch to decide which writers to start and stop.
 
+### Staged publication
+
+`rtdb_writer::publication::StagedPublication` owns the passive fold of a still-open publication and its part charges.
+A stage proposes a compare-and-replace of one participant and part key, bound to the predecessor manifest.
+The fold takes a proposal only after its durable acknowledgement, and a duplicate part returns the existing digest.
+It charges the canonical bytes and name of each live part, admitting only the increase against available staging stock.
+A terminal decision requires the exact manifest and orders the home or participant parts lexicographically by participant and key.
+`rtdb_tx::publication::PartKey` is the participant seam for SHARD-v2: a local publication can hold many parts at home, and an `Xact` can assign one part to each owner.
+The writer's active ordering path still needs durable Stage and Abandon records, staging-stock settlement and replay, and a bounded publication record for wide results.
+
 ## A receiver's database holds nothing before its Place (SHARD-v2 §2)
 
 A receiver's database holds nothing but its empty genesis until the `Place` that names its shard is durable in home's stream and folded into the placement the receiver applied.

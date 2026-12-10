@@ -328,6 +328,11 @@ entity TypedSubmit {
     applied: Boolean
 }
 
+-- A staged publication assembles one TypedSubmit from the exact keyed manifest and its terminal operations.
+-- Its condition members and selected mutations compose across parts under one assigned version and history time.
+-- A unit closed by any selected part is closed against every write of the selected arm.
+-- A participant fragment never has its own time window or receipt.
+
 entity TypedSubmitSession {
     -- The database name and writer epoch the session's first request named.
     bound_database: String

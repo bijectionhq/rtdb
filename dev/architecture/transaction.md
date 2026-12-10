@@ -54,6 +54,11 @@ The tombstone preserves the outer slices with their original data and units, as 
 A retract covering the commit instant cancels the ordered predecessor's armed deadlines and records those before-images in the normal cancellation receipt.
 For a Program-generation guard, submit an `Unchanged` guard on the exact catalog row by table, place and `_id`, with valid time `All` and the cut at which the Program generation was pinned.
 A change to that catalog record uses the ordinary assertion conflict and its guard ordinal.
+`rtdb_tx::publication` encodes an immutable typed part with no independent time or receipt key.
+Its joint decision uses one history window, one retry key and one typed submission.
+All common guards, selected effects and unit closure are judged over the union of the parts and the publication's terminal operations.
+Condition members in separate parts form one conditional group and share its resulting branch.
+Repeated add cells within that group fail its structural admission.
 The transaction fold derives row removals from the record's row effects and table declarations, including ordinary deletes and fork-family resolutions.
 The deadline table records row and table clear markers before the batch's own deadline edits, so a replay or restore folds the same removals.
 The typed submit frame records a cancellation for each prior slot at the first selected mutation that removed its row, and `rtdb.data.v1.Applied.cancelled_deadlines` carries the list on the original receipt and retries.

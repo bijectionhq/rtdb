@@ -1090,6 +1090,39 @@ fn a_program_generation_is_an_ordinary_row_scoped_unchanged_guard() {
     assert_eq!(decide(&view, &request).unwrap_err(), Refusal::AssertFailed { guard: 0 });
 }
 
+#[test]
+fn a_publication_closes_units_over_all_of_its_parts() {
+    use crate::publication::{self, Part};
+    let subject = b"subject".to_vec();
+    let write = Part::new(Vec::new(), vec![put_in(b"a", &[&subject])], None).unwrap();
+    let erase = Part::new(Vec::new(), vec![Mutation::Erase(EraseUnits {
+        units: BTreeSet::from([subject.clone()]), permit: [1; 32], hold: None,
+    })], None).unwrap();
+    for (mutation, parts) in [(0, [&write, &erase]), (1, [&erase, &write])] {
+        let submit = publication::join(DATABASE_ID, vec![1; 16], None, parts).unwrap();
+        assert_eq!(decide(&defined(), &submit).unwrap_err(), Refusal::Erased { mutation, unit: subject.clone() });
+    }
+}
+
+#[test]
+fn a_publication_selects_one_arm_for_all_of_its_parts() {
+    use crate::publication::{self, Part, PartError};
+    let fragment = |counter: BoundedAdd, primary, fallback| Part::new(
+        Vec::new(), vec![put(primary, "primary")], Some(Alternative {
+            condition: Condition::Adds(BoundedAddGroup::new(vec![counter]).unwrap()),
+            on_false: vec![put(fallback, "fallback")],
+        }),
+    ).unwrap();
+    let first = fragment(counter(1, None), b"a", b"x");
+    let second = fragment(BoundedAdd { id: b"d".to_vec(), ..counter(-1, None) }, b"b", b"y");
+    let request = publication::join(DATABASE_ID, vec![1; 16], None, [&first, &second]).unwrap();
+    let BatchOutcome::Writes { branch: Branch::Alternative, writes, .. } = outcome(&defined(), &request)
+        else { panic!("fallback writes") };
+    assert_eq!(writes.iter().filter_map(Write::row_key).map(|(_, key)| key).collect::<Vec<_>>(),
+        [row_key(b"home", b"x"), row_key(b"home", b"y")]);
+    assert_eq!(publication::join(DATABASE_ID, vec![1; 16], None, [&first, &first]), Err(PartError::DuplicateAddCell));
+}
+
 fn cancelled(outcome: BatchOutcome) -> Vec<(u32, Vec<u8>, String, u128)> {
     let BatchOutcome::Writes { cancelled, .. } = outcome else { panic!("writes") };
     cancelled.into_iter().map(|ended| (ended.mutation_ordinal, ended.address.key.bytes.to_vec(), ended.address.role, ended.armed.event_id.as_u128())).collect()

@@ -706,47 +706,71 @@ fn history_window_of(window: proto::HistoryWindow) -> Result<HistoryWindow> {
 }
 
 /// `submit` as a canonical request carries it and the adapter fingerprint digests it.
-pub(crate) fn submit(submit: &Submit) -> proto::Submit {
+fn alternative(alternative: &Alternative) -> proto::Alternative {
     use proto::alternative::{Adds, Condition as ProtoCondition, Guards};
+    proto::Alternative {
+        condition: Some(match &alternative.condition {
+            Condition::Guards(group) => ProtoCondition::Guards(Guards { guards: group.guards().iter().map(guard).collect() }),
+            Condition::Adds(group) => ProtoCondition::Adds(Adds { adds: group.adds().iter().map(bounded_add).collect() }),
+        }),
+        on_false: alternative.on_false.iter().map(mutation).collect(),
+    }
+}
+
+fn alternative_of(alternative: proto::Alternative) -> Result<Alternative> {
+    use proto::alternative::Condition as ProtoCondition;
+    Ok(Alternative {
+        condition: match required(alternative.condition, "an alternative's condition")? {
+            ProtoCondition::Guards(group) => Condition::Guards(
+                AssertionGroup::new(group.guards.into_iter().map(guard_of).collect::<Result<_>>()?)
+                    .ok_or_else(|| invalid("An adapter assertion group is non-empty"))?,
+            ),
+            ProtoCondition::Adds(group) => Condition::Adds(
+                BoundedAddGroup::new(group.adds.into_iter().map(bounded_add_of).collect::<Result<_>>()?)
+                    .ok_or_else(|| invalid("An adapter counter group names distinct cells that refuse overflow"))?,
+            ),
+        },
+        on_false: alternative.on_false.into_iter().map(mutation_of).collect::<Result<_>>()?,
+    })
+}
+
+pub(crate) fn submit(submit: &Submit) -> proto::Submit {
     proto::Submit {
         database_id: Some(submit.database_id.to_vec()),
         retry_key: Some(submit.retry_key.clone()),
         guards: submit.guards.iter().map(guard).collect(),
         ops: submit.ops.iter().map(mutation).collect(),
-        alternative: submit.alternative.as_ref().map(|alternative| proto::Alternative {
-            condition: Some(match &alternative.condition {
-                Condition::Guards(group) => ProtoCondition::Guards(Guards { guards: group.guards().iter().map(guard).collect() }),
-                Condition::Adds(group) => ProtoCondition::Adds(Adds { adds: group.adds().iter().map(bounded_add).collect() }),
-            }),
-            on_false: alternative.on_false.iter().map(mutation).collect(),
-        }),
+        alternative: submit.alternative.as_ref().map(alternative),
         within: submit.within.map(history_window),
     }
 }
 
 pub(crate) fn submit_of(submit: Option<proto::Submit>) -> Result<Submit> {
-    use proto::alternative::Condition as ProtoCondition;
     let submit = required(submit, "an adapter submission")?;
     Ok(Submit {
         database_id: array(required(submit.database_id, "a submission's database")?, "submission database")?,
         retry_key: required(submit.retry_key, "a submission's retry key")?,
         guards: submit.guards.into_iter().map(guard_of).collect::<Result<_>>()?,
         ops: submit.ops.into_iter().map(mutation_of).collect::<Result<_>>()?,
-        alternative: submit.alternative.map(|alternative| Ok::<_, rtdb_value::error::Anomaly>(Alternative {
-            condition: match required(alternative.condition, "an alternative's condition")? {
-                ProtoCondition::Guards(group) => Condition::Guards(
-                    AssertionGroup::new(group.guards.into_iter().map(guard_of).collect::<Result<_>>()?)
-                        .ok_or_else(|| invalid("An adapter assertion group is non-empty"))?,
-                ),
-                ProtoCondition::Adds(group) => Condition::Adds(
-                    BoundedAddGroup::new(group.adds.into_iter().map(bounded_add_of).collect::<Result<_>>()?)
-                        .ok_or_else(|| invalid("An adapter counter group names distinct cells that refuse overflow"))?,
-                ),
-            },
-            on_false: alternative.on_false.into_iter().map(mutation_of).collect::<Result<_>>()?,
-        })).transpose()?,
+        alternative: submit.alternative.map(alternative_of).transpose()?,
         within: submit.within.map(history_window_of).transpose()?,
     })
+}
+
+pub(crate) fn publication_part(part: &crate::publication::Part) -> proto::PublicationPart {
+    proto::PublicationPart {
+        guards: part.guards.iter().map(guard).collect(),
+        ops: part.primary.iter().map(mutation).collect(),
+        alternative: part.alternative.as_ref().map(alternative),
+    }
+}
+
+pub(crate) fn publication_part_of(wire: proto::PublicationPart) -> std::result::Result<crate::publication::Part, crate::publication::PartError> {
+    use crate::publication::{Part, PartError};
+    let guards = wire.guards.into_iter().map(guard_of).collect::<Result<_>>().map_err(|_| PartError::InvalidEncoding)?;
+    let ops = wire.ops.into_iter().map(mutation_of).collect::<Result<_>>().map_err(|_| PartError::InvalidEncoding)?;
+    let alternative = wire.alternative.map(alternative_of).transpose().map_err(|_| PartError::InvalidEncoding)?;
+    Part::new(guards, ops, alternative)
 }
 
 pub(crate) fn branch(branch: Branch) -> i32 {

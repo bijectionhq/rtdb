@@ -6,6 +6,7 @@ pub mod errors;
 pub mod incidents;
 pub mod flush_cut;
 pub mod opener;
+pub mod publication;
 mod multi;
 mod source_ingest;
 pub(crate) mod speculation;

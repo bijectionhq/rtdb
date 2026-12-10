@@ -7085,6 +7085,20 @@ class ShellTests(unittest.TestCase):
             ("Some(edge.through.0) == Some(segment.genesis.base.0)",),
         )
 
+    def test_staged_publication_folds_a_bound_manifest_and_judges_all_parts(self):
+        shell = "staged-publication"
+        for law, original, replacement in (
+            ("a stage folds only on its publication and predecessor manifest",
+             "publication != self.id || predecessor != self.manifest()", "publication != self.id"),
+            ("the staged byte charge replaces the replaced part's charge",
+             "(self.charged_bytes - prior).checked_add(part.bytes)", "self.charged_bytes.checked_add(part.bytes)"),
+            ("publish binds the exact manifest before assembling the joint decision",
+             "if self.manifest() != manifest { return Err(PublicationError::ManifestMoved); }", ""),
+            ("every part contributes guards, mutations and conditional effects to one decision",
+             "condition.append(&alternative.condition)?;", ""),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_saturating_adds_read_the_right_state_and_record_every_result(self):
         shell = "saturating-adds"
         select = "a bounded add's headroom and refusal read the evolving state"
