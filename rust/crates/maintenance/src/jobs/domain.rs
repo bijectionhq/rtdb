@@ -250,6 +250,13 @@ impl DomainJobs {
         let Some(value) = self.root_partition(db_id, root, Some(std::slice::from_ref(table))).await? else { return Ok(None); };
         let compactor = SegmentCompactor::new(Arc::clone(store), Arc::new(AtRoot(value)),
             Arc::clone(&self.memory), MergeConfig::default())?;
+        let compactor = if job.horizon().is_some() {
+            let head = self.root_head(db_id, &catalog).await?;
+            let projections = self.derived_kinds.sections().maintained(&head, &self.section_storage()).await?;
+            compactor.with_retained_projections(projections)
+        } else {
+            compactor
+        };
         compactor.execute(&job, cancellation).await.map(Some)
     }
 

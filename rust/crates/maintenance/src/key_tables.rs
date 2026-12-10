@@ -1,4 +1,4 @@
-use rtdb_fold_persisted::catalog::{PublishRecord, proto::publication};
+use rtdb_fold_persisted::catalog::{Admission, PublishRecord, proto::publication};
 use rtdb_format::catalog::entry::TableEntry;
 use rtdb_columnar::object_keys::TrieKey;
 use rtdb_columnar::page_layout::ObjectForm;
@@ -9,7 +9,7 @@ use bytes::Bytes;
 use rtdb_blob::key::ObjectKey;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_fold_core::index::section::{Section, Sign, SignedEntry};
-use rtdb_fold_persisted::index::{Beside, SectionKey, open_section, section_object};
+use rtdb_fold_persisted::index::{Beside, IndexDelta, SectionKey, open_section, section_object};
 use rtdb_format::event::{EncodedEvent as _, PageEvent};
 use rtdb_value::id::Iid;
 use rtdb_store::ObjectRead;
@@ -35,9 +35,11 @@ impl SegmentCompactor {
         let initial = outputs.next();
         let mut files = Vec::new();
         let mut written = Vec::new();
+        let mut pruned_sections = Vec::new();
         let mut names = FreshNames::new();
         for mut output in outputs.chain(initial) {
             written.push(output.written.take());
+            pruned_sections.push(output.pruned_sections.take());
             if cancellation.is_cancelled() {
                 return Err(crate::closed());
             }
@@ -71,7 +73,16 @@ impl SegmentCompactor {
                 ..Default::default()
             });
         }
-        self.carry_sections(job, &mut files, &written, &mut names).await?;
+        if self.projections.is_some() {
+            for (file, sections) in files.iter_mut().zip(pruned_sections) {
+                let Some(sections) = sections else { return Err(crate::invalid("A pruning output has no rebuilt sections")); };
+                for (key, entries) in sections.entries {
+                    file.sections.push(put_section(&self.store, &mut names, &key, &Section::new(entries)).await?);
+                }
+            }
+        } else {
+            self.carry_sections(job, &mut files, &written, &mut names).await?;
+        }
         let publication = Publication {
             table_oid: entry.oid,
             base: rtdb_value::coord::Lsn(job.base.0),
@@ -86,9 +97,8 @@ impl SegmentCompactor {
         if job.certifies_pruning { record.certify_pruning() } else { Ok(record) }
     }
 
-    /// Carries the inputs' index sections into the outputs (wave 46 I1, `dev/architecture/index.md`): each index's
-    /// sections are merged into one, netting the assertion and retraction of every version settled at or before the
-    /// job's horizon ([`Section::merge`]), and each entry goes with the output holding the event that wrote it
+    /// Carries the inputs' index sections into the outputs for a merge that retains history: each index's sections
+    /// are merged into one, and each entry goes with the output holding the event that wrote it
     /// ([`carrier`]), so every output's section holds exactly the entries its own rows wrote and the live files' sections
     /// still sum to the index at every retained cut. Where an input's section of an index is missing or damaged, no output
     /// carries one of that index: every read derives each output's again from its rows (`rtdb_fold_persisted::index::
@@ -102,7 +112,6 @@ impl SegmentCompactor {
                 table: job.table.clone(), identity: *identity, generation: *generation,
             }))
             .collect();
-        let horizon = job.horizon.map_or(i64::MIN, |horizon| horizon.0);
         'keys: for key in keys {
             let mut sections = Vec::with_capacity(job.inputs.len());
             for input in &job.inputs {
@@ -115,7 +124,7 @@ impl SegmentCompactor {
                 let Ok(section) = open_section(&bytes, object, &key.table, input.cap()) else { continue 'keys };
                 sections.push(section);
             }
-            let merged = Section::merge(sections, horizon)?;
+            let merged = Section::merge(sections, i64::MIN)?;
             let mut parts = vec![Vec::new(); files.len()];
             for entry in merged.entries() {
                 parts[carrier(entry, written)].push(entry.clone());
@@ -124,6 +133,24 @@ impl SegmentCompactor {
                 file.sections.push(put_section(&self.store, names, &key, &Section::new(part)).await?);
             }
         }
+        Ok(())
+    }
+}
+
+/// One pruning output's canonical entries from the disjoint retained IID tasks.
+pub(crate) struct PrunedSections {
+    entries: IndexDelta,
+    memory: Admission,
+}
+
+impl PrunedSections {
+    pub(crate) fn new(memory: &Arc<MemoryBudget>) -> Result<Self> {
+        Ok(Self { entries: IndexDelta::new(), memory: Admission::read(memory)? })
+    }
+
+    pub(crate) fn extend(&mut self, key: SectionKey, section: Section) -> Result<()> {
+        self.memory.charge(section.read_bytes())?;
+        self.entries.entry(key).or_default().extend(section.into_entries());
         Ok(())
     }
 }

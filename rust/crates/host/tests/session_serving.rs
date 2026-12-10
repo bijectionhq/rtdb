@@ -1655,6 +1655,81 @@ async fn a_lost_total_section_rederives_the_retraction_from_retained_rows() {
 }
 
 #[tokio::test]
+async fn a_pruned_total_rebuilds_surviving_slices_before_one_section_is_lost() {
+    use rtdb_session::feeds::AdapterReadEvidence::None as NoEvidence;
+    use rtdb_tx::{
+        adapter_request::{Instant, Mutation},
+        typed::{filter::ValidSelect, model::{IndexDef, IndexKind, Value}, query::{Answer, Shape}},
+    };
+    use rtdb_value::labels::ReaderScope;
+
+    let clock = Arc::new(AtomicI64::new(100));
+    let cell = PlacedCell::new({
+        let clock = Arc::clone(&clock);
+        Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
+    });
+    let id = Uuid::from_u128(1);
+    cell.create(id).await;
+    let mut writer = cell.writer(id, 1).await;
+    let epoch = writer.adapter_writer().await.unwrap().epoch;
+    let Mutation::Define(mut definition) = notes_definition() else { unreachable!() };
+    definition.valid_time = true;
+    definition.indexes.push(IndexDef {
+        name: "by_text".into(), kind: IndexKind::Total { group_by: vec!["text".into()], sums: Vec::new() },
+    });
+    let put = |text, until| {
+        let mut mutation = note_write(b"a", Some(text));
+        let Mutation::Put { row, .. } = &mut mutation else { unreachable!() };
+        row.valid_from = Some(Instant::At(0));
+        row.valid_to = Some(Instant::At(until));
+        mutation
+    };
+    submit_typed!(&writer, epoch, 0, vec![Mutation::Define(definition)]);
+    clock.fetch_add(10, Ordering::SeqCst);
+    submit_typed!(&writer, epoch, 1, vec![put("original", 20)]);
+    clock.fetch_add(61_000_000, Ordering::SeqCst);
+    assert!(writer.flush().await.unwrap().is_some());
+    let middle = submit_typed!(&writer, epoch, 2, vec![put("intermediate", 10)]);
+    clock.fetch_add(61_000_000, Ordering::SeqCst);
+    assert!(writer.flush().await.unwrap().is_some());
+    let floor = submit_typed!(&writer, epoch, 3, vec![put("current", 10)]);
+    clock.fetch_add(61_000_000, Ordering::SeqCst);
+    assert!(writer.flush().await.unwrap().is_some());
+    writer.raise_floor(floor.basis.position()).await.unwrap();
+
+    let driver = Attachment::new(DatabaseHandle::open(writer), Arc::clone(&cell.memory));
+    rewrite_erasures(&cell, id, &driver).await;
+    let head = driver.maintenance().applied_head().await.unwrap();
+    let table = notes().table_ref();
+    assert_eq!(head.catalog().pruned_through(&table), Some(floor.system_time));
+    let sections = head.snapshot().trie_entries(&table).into_iter().flat_map(|trie| {
+        trie.index_sections().sections.iter().map(|(_, object)| object.key.clone())
+    }).collect::<Vec<_>>();
+    let files = driver.handle().files();
+    assert!(!sections.is_empty());
+    for key in &sections {
+        let lease = files.engine_files().get(key).await.unwrap();
+        let section = rtdb_fold_core::index::section::Section::decode(lease.as_slice()).unwrap();
+        assert!(section.entries().iter().all(|entry| entry.time != middle.system_time.0));
+    }
+    let lost = sections.into_iter().last().unwrap();
+    cell.lose_units(&BTreeSet::from([lost])).await;
+    let query = |value: &str, at| {
+        let mut query = notes_query(Shape::Total { index: "by_text".into(), group: vec![Value::Utf8(value.into())] });
+        query.predicate.valid = ValidSelect::At(at);
+        query
+    };
+    let (page, _) = driver.adapter_read(
+        vec![query("original", 5), query("original", 15), query("current", 5)],
+        Some(floor.basis.position()), NoEvidence, &ReaderScope::Unrestricted, &CancellationToken::new(),
+    ).await.unwrap();
+    assert_eq!(page.answers.len(), 3);
+    for (answer, count) in page.answers.iter().zip([0, 1, 1]) {
+        assert_eq!(answer.answer, Answer::Total { count, sums: Vec::new() });
+    }
+}
+
+#[tokio::test]
 async fn a_typed_rows_page_resumes_after_its_last_row_in_either_direction() {
     let keys: [&[u8]; 5] = [b"a", b"b", b"c", b"d", b"e"];
     let (_cell, driver) = notes_table(notes_definition(), &keys.map(|key| (key, Some("v")))).await;

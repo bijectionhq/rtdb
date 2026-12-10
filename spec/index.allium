@@ -108,6 +108,15 @@ rule ReadTotal {
         count = sum(e in candidate_entries: if e.plus then e.rows else 0 - e.rows)
 }
 
+rule RebuildSectionsAtPruning {
+    -- A horizon merge derives each output's sections from its retained events and the retained histories across all outputs of the row.
+    -- The intermediate event that split an older surviving version may be gone, so its original delta cannot be carried forward.
+    -- Subsequent repair derives the output from those same retained events and histories.
+    when: PrunedSectionRead(published_answer, repaired_answer)
+    ensures:
+        published_answer = repaired_answer
+}
+
 rule RankTextAtCut {
     -- I4, round 27 converged 8 and E6: document count and length and each query term's document frequency are exact at the cut over the selected places.
     -- The projection's analyzer, including its stop-word policy, derives documents and postings and analyzes the probe.

@@ -161,6 +161,8 @@ impl Section {
 
     pub fn entries(&self) -> &[SignedEntry] { &self.entries }
 
+    pub fn into_entries(self) -> Vec<SignedEntry> { self.entries }
+
     pub fn is_empty(&self) -> bool { self.entries.is_empty() }
 
     /// The entry allocation and space for its lazy summaries when the section is held by a reader.
