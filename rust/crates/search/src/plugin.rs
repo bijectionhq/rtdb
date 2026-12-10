@@ -474,17 +474,10 @@ impl IndexReader for SearchReader {
                         }
                     }
                     for (iid, slots) in by_iid {
-                        if slots.iter().any(Option::is_none) {
-                            continue;
-                        }
-                        let phrase_ok = query.phrases().iter().all(|phrase| {
-                            let phrase_postings: Option<Vec<&crate::file::Posting>> = phrase
-                                .iter()
-                                .map(|&term| slots[term])
-                                .collect();
-                            phrase_postings.is_some_and(|list| crate::file::match_phrase(&list))
+                        let matched = query.matches_positioned(|term| {
+                            slots[term].map_or(&[], |posting| posting.positions.as_slice())
                         });
-                        if phrase_ok && !narrow_iids.contains(&iid) {
+                        if matched && !narrow_iids.contains(&iid) {
                             if charge_candidate().is_err() {
                                 return Ok(ReadOutcome::Decline(Decline::OverBudget));
                             }

@@ -433,23 +433,6 @@ pub async fn read_term_header(
     Ok(Some(TermLeafHeader::decode(&row.value)?))
 }
 
-/// Returns true iff `postings_by_term` contain consecutive token positions matching a phrase.
-pub fn match_phrase(postings_by_term: &[&Posting]) -> bool {
-    let Some((first, rest)) = postings_by_term.split_first() else {
-        return false;
-    };
-    if rest.is_empty() {
-        return !first.positions.is_empty();
-    }
-    first.positions.iter().any(|&start| {
-        rest.iter().enumerate().all(|(offset, posting)| {
-            start
-                .checked_add((offset + 1) as u32)
-                .is_some_and(|expected| posting.positions.binary_search(&expected).is_ok())
-        })
-    })
-}
-
 /// Conservative temporal check: an event can be visible only if its own valid and system intervals overlap `bounds`.
 pub fn posting_meets_bounds(posting: &Posting, bounds: TemporalBounds) -> bool {
     posting.valid_from < bounds.valid_time.upper().0
@@ -563,9 +546,14 @@ mod tests {
                 .await
                 .unwrap()
                 .expect("brown postings");
-        assert!(match_phrase(&[&brown_postings[0], &fox_postings[0]]));
-        assert!(match_phrase(&[&brown_postings[1], &fox_postings[1]]));
-        assert!(!match_phrase(&[&fox_postings[0], &brown_postings[0]]));
+        let query = Query::parse(r#""brown fox""#).unwrap();
+        let matched = |brown: &Posting, fox: &Posting| {
+            let positions = [brown.positions.as_slice(), fox.positions.as_slice()];
+            query.matches_positioned(|term| positions[term])
+        };
+        assert!(matched(&brown_postings[0], &fox_postings[0]));
+        assert!(matched(&brown_postings[1], &fox_postings[1]));
+        assert!(!matched(&fox_postings[0], &brown_postings[0]));
 
         assert!(
             read_term_postings(&residency, object, root, 0, "absent", &memory)
