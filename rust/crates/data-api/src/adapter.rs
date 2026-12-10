@@ -424,6 +424,28 @@ impl FeedPort {
 
     pub(crate) fn database_id(&self) -> DatabaseId { self.opened.database_id() }
 
+    async fn floor_delivery(
+        &self, interests: &InterestIndex<ReadCall>, registered: Option<InterestId>,
+    ) -> Option<(Vec<InterestId>, rtdb_cell_api::heads::route::FloorsSealer)> {
+        let (heads, database_id) = self.floors.as_ref()?;
+        let mut admitted = Vec::new();
+        let mut sealer = None::<rtdb_cell_api::heads::route::FloorsSealer>;
+        for (id, call) in interests.authorities() {
+            if registered.is_some_and(|registered| registered != id) {
+                continue;
+            }
+            let Ok(admission) = heads.bind(Arc::clone(&call.principal), None).floors_sealer(database_id).await else {
+                continue;
+            };
+            admitted.push(id);
+            if sealer.as_ref().is_none_or(|sealer| !sealer.signs() && admission.signs()) {
+                sealer = Some(admission);
+            }
+        }
+        admitted.sort_unstable();
+        Some((admitted, sealer?))
+    }
+
     /// The principal an interest's `chain` admits against the stream's client key, with the stream's account as its
     /// bearer. An empty chain reads under the stream's own credentials only when those are not a chain: a stream opened
     /// under a chain authorises only its open, so its interest without a chain of its own is refused `Unauthorized`.
@@ -537,23 +559,38 @@ impl ChangeFeedPort for FeedPort {
     /// Each interest is admitted to the floors by its own call's principal, as `RestorableFloors` admits a caller; the
     /// floors are sealed by an admitting capability's pool signer.
     async fn floors_for(&self, floors: &mut proto::RestorableFloors, interests: &InterestIndex<ReadCall>) -> Vec<InterestId> {
-        let Some((heads, database_id)) = &self.floors else { return Vec::new() };
-        let mut admitted = Vec::new();
-        let mut sealer = None::<rtdb_cell_api::heads::route::FloorsSealer>;
-        for (id, call) in interests.authorities() {
-            let Ok(admission) = heads.bind(Arc::clone(&call.principal), None).floors_sealer(database_id).await else {
-                continue;
-            };
-            admitted.push(id);
-            if sealer.as_ref().is_none_or(|sealer| !sealer.signs() && admission.signs()) {
-                sealer = Some(admission);
+        let Some((admitted, sealer)) = self.floor_delivery(interests, None).await else { return Vec::new() };
+        match sealer.seal(floors) {
+            Ok(()) => admitted,
+            Err(_) => Vec::new(),
+        }
+    }
+
+    async fn retained_floor(&self) -> Outcome<Option<proto::RetainedFloor>> {
+        let Some((heads, database_id)) = &self.floors else { return Ok(None) };
+        heads.retained_floor_unsealed(database_id).await.map(Some)
+    }
+
+    async fn retained_floor_advanced(&self, observed: u64) -> Outcome<proto::RetainedFloor> {
+        let Some((heads, database_id)) = &self.floors else { return std::future::pending().await };
+        loop {
+            let retained = heads.retained_floor_unsealed(database_id).await?;
+            if retained.collected_before > observed {
+                return Ok(retained);
             }
+            // A collector can publish in another process without appending a row or waking the writer.
+            self.opened.monotonic.sleep(Duration::from_secs(1)).await;
         }
-        if let Some(sealer) = sealer && sealer.seal(floors).is_err() {
-            return Vec::new();
+    }
+
+    async fn retained_floor_for(
+        &self, retained: &mut proto::RetainedFloor, interests: &InterestIndex<ReadCall>, registered: Option<InterestId>,
+    ) -> Vec<InterestId> {
+        let Some((admitted, sealer)) = self.floor_delivery(interests, registered).await else { return Vec::new() };
+        match sealer.seal_retained(retained) {
+            Ok(()) => admitted,
+            Err(_) => Vec::new(),
         }
-        admitted.sort_unstable();
-        admitted
     }
 }
 

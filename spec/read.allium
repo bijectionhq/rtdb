@@ -342,6 +342,11 @@ entity TypedChangeFeed {
     -- The feed publishes restorable-floor advances (wave 46 R6): it reads the database's restorable floors (history.allium IncarnationFloor) when it opens, as its baseline, and again each time the database's writer raises the floor; when any floor rose over the floors it last read, the database's own or a writer incarnation's of its restore chain (a retired ancestor's included), it pushes one RestorableFloorsAdvanced at its position, so a reader arms its compaction from the event and never polls or guesses with a time window.
     -- An advance is delivered under each live interest's own authority, never the opener's: it names the interests whose authority admits a RestorableFloors read of the database, is sealed as that read is by an admitting capability's pool signer, and is pushed only when one admits.
     -- Each rise the feed reads is pushed at most once; raises between two reads coalesce into one advance carrying the newest floors, and floors a new promotable fork lowers are no advance.
+    -- Collection advances wake a held Changes feed even when no record has applied since the prior page.
+    -- Each observed increase of collected_before emits RetainedFloorAdvanced with the floor, collected_before and seal from the same head observation.
+    -- It names only live interests admitted to a RetainedFloor read under their own authority.
+    -- A newly registered interest can receive the latest observed nonzero boundary at its registration position.
+    -- Multiple collection advances between observations can coalesce into the newest boundary.
     position: Integer
     live_interests: Integer
     charged_bytes: Integer

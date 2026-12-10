@@ -1093,6 +1093,7 @@ struct FeedBackend {
     /// The floor position the writer raised the head to, and the floors a read answers (none: the feed carries none).
     floor: Arc<tokio::sync::watch::Sender<u64>>,
     floors: Arc<Mutex<Option<proto::RestorableFloors>>>,
+    retained: Arc<tokio::sync::watch::Sender<Option<proto::RetainedFloor>>>,
 }
 
 impl FeedBackend {
@@ -1107,6 +1108,7 @@ impl FeedBackend {
             refused: None,
             floor: Arc::new(tokio::sync::watch::channel(0).0),
             floors: Default::default(),
+            retained: Arc::new(tokio::sync::watch::channel(None).0),
         }
     }
 
@@ -1204,6 +1206,31 @@ impl verbs::ChangeFeedPort for FeedBackend {
             .map(|(id, _)| id).collect::<Vec<_>>();
         admitted.sort_unstable();
         if !admitted.is_empty() { floors.seal = Bytes::from_static(b"sealed"); }
+        admitted
+    }
+
+    async fn retained_floor(&self) -> Outcome<Option<proto::RetainedFloor>> {
+        Ok(self.retained.borrow().clone())
+    }
+
+    async fn retained_floor_advanced(&self, observed: u64) -> Outcome<proto::RetainedFloor> {
+        let mut retained = self.retained.subscribe();
+        let next = retained.wait_for(|floor| floor.as_ref().is_some_and(|floor| floor.collected_before > observed)).await
+            .map_err(|_| proto::refusal::Reason::Unavailable(proto::Empty {}))?;
+        Ok(next.as_ref().unwrap().clone())
+    }
+
+    async fn retained_floor_for(
+        &self, retained: &mut proto::RetainedFloor, interests: &crate::protocol::interests::InterestIndex<Vec<u8>>,
+        registered: Option<u64>,
+    ) -> Vec<u64> {
+        let grants = self.grants.lock().unwrap();
+        let mut admitted = interests.authorities()
+            .filter(|(id, chain)| registered.is_none_or(|registered| registered == *id)
+                && grants.get(*chain).is_some_and(|grant| grant.reads_floors))
+            .map(|(id, _)| id).collect::<Vec<_>>();
+        admitted.sort_unstable();
+        if !admitted.is_empty() { retained.seal = Bytes::from_static(b"sealed-retained"); }
         admitted
     }
 }
@@ -3192,6 +3219,40 @@ async fn a_raise_of_a_retired_ancestor_incarnations_floor_reaches_the_descendant
         next_outcome(&mut replies).await,
         Outcome::FloorsAdvanced(proto::RestorableFloorsAdvanced { at: 9, floors: Some(sealed(capped)), interests: vec![2] }),
     );
+}
+
+#[tokio::test]
+async fn retained_floor_advance_wakes_held_changes_and_registration_can_catch_up() {
+    use proto::changes_reply::Outcome;
+
+    let backend = FeedBackend::at(9);
+    backend.grant(b"custody", Grant { reads_floors: true, ..Grant::default() });
+    backend.grant(b"reader", Grant::default());
+    let retained = |collected_before| proto::RetainedFloor {
+        floor: Some(cut(7)), collected_before, seal: Bytes::new(),
+    };
+    backend.retained.send_replace(Some(retained(0)));
+    let (commands, mut replies) = open_feed(&backend, feed_open(9), 1 << 20);
+    register_as(&commands, 1, at_home(), b"reader");
+    assert!(matches!(next_outcome(&mut replies).await, Outcome::Registered(_)));
+    register_as(&commands, 2, at_home(), b"custody");
+    assert!(matches!(next_outcome(&mut replies).await, Outcome::Registered(_)));
+    assert!(poll!(replies.next()).is_pending());
+
+    backend.retained.send_replace(Some(retained(6)));
+    let signed = proto::RetainedFloor { seal: Bytes::from_static(b"sealed-retained"), ..retained(6) };
+    assert_eq!(next_outcome(&mut replies).await, Outcome::RetainedFloorAdvanced(proto::RetainedFloorAdvanced {
+        at: 9, retained: Some(signed.clone()), interests: vec![2],
+    }));
+    backend.retained.send_replace(Some(retained(6)));
+    assert!(poll!(replies.next()).is_pending());
+
+    register_as(&commands, 3, at_home(), b"custody");
+    assert!(matches!(next_outcome(&mut replies).await, Outcome::Registered(_)));
+    assert_eq!(next_outcome(&mut replies).await, Outcome::RetainedFloorAdvanced(proto::RetainedFloorAdvanced {
+        at: 9, retained: Some(signed), interests: vec![3],
+    }));
+    assert!(poll!(replies.next()).is_pending());
 }
 
 #[tokio::test]

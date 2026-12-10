@@ -304,6 +304,18 @@ pub trait ChangeFeedPort: Send + Sync + 'static {
     /// answers their ids, ascending: an advance is delivered under each interest's own authority, never the opener's.
     /// No interest admitting, it answers none and leaves `floors` unsealed.
     async fn floors_for(&self, floors: &mut proto::RestorableFloors, interests: &InterestIndex<Self::Authority>) -> Vec<InterestId>;
+
+    /// The current unsealed retained floor, if the listener serves directory reads.
+    async fn retained_floor(&self) -> Outcome<Option<proto::RetainedFloor>>;
+
+    /// Waits for the durable collected-before position to exceed `observed`.
+    async fn retained_floor_advanced(&self, observed: u64) -> Outcome<proto::RetainedFloor>;
+
+    /// Seals and identifies the interests whose own authority admits this retained-floor observation.
+    /// A registration catch-up is delivered only to `registered`.
+    async fn retained_floor_for(
+        &self, retained: &mut proto::RetainedFloor, interests: &InterestIndex<Self::Authority>, registered: Option<InterestId>,
+    ) -> Vec<InterestId>;
 }
 
 /// Whether `next` raised any floor of `previous`: the database's own, or that of a writer incarnation both list.
@@ -334,6 +346,8 @@ pub(crate) fn floors_rose(previous: &proto::RestorableFloors, next: &proto::Rest
 /// a retired ancestor's included), it pushes one `RestorableFloorsAdvanced` at its position, sealed and delivered under
 /// the live interests whose own authority admits a `RestorableFloors` read, naming them; none admitting, nothing is
 /// pushed. Raises between two reads coalesce into one advance carrying the newest floors.
+/// Collection can also advance without an applied record. A held feed sends the durable retained floor under the same
+/// footprint authority, including a nonzero boundary found when registering an interest.
 pub fn change_feed<P: ChangeFeedPort>(
     bound: DatabaseId,
     open: proto::ChangesOpen,
@@ -348,6 +362,7 @@ pub fn change_feed<P: ChangeFeedPort>(
         Lapsed(WallTime),
         Advanced(Outcome<()>),
         FloorRaised(Outcome<u64>),
+        RetainedFloorAdvanced(Outcome<proto::RetainedFloor>),
         Read,
     }
     data::change_open(&open)?;
@@ -376,6 +391,17 @@ pub fn change_feed<P: ChangeFeedPort>(
                 return;
             }
         };
+        let mut retained = match port.retained_floor().await {
+            Ok(retained) => retained,
+            Err(reason) => {
+                yield reply(refused(reason));
+                return;
+            }
+        };
+        if let Some(baseline) = &retained {
+            directory::retained_floor_reply(&open.database_id, baseline)?;
+        }
+        let mut collection_update = port.retained_floor_advanced(retained.as_ref().map_or(0, |floor| floor.collected_before));
         let mut floor_seen = floors.as_ref().and_then(|floors| floors.database_floor.as_ref()).map_or(0, |cut| cut.position);
         // Whether a page read is owed: after a registration or an advance, until a read moves the position no further.
         let mut owed = false;
@@ -387,6 +413,7 @@ pub fn change_feed<P: ChangeFeedPort>(
                 biased;
                 command = commands.next() => Step::Command(command),
                 () = port.lapse(lapse.unwrap_or(WallTime::MAX)), if lapse.is_some() => Step::Lapsed(lapse.unwrap_or(WallTime::MAX)),
+                advanced = &mut collection_update, if reading && retained.is_some() => Step::RetainedFloorAdvanced(advanced),
                 () = std::future::ready(()), if reading && owed => Step::Read,
                 raised = port.floor_raised(floor_seen), if floors.is_some() => Step::FloorRaised(raised),
                 advanced = port.advanced(position), if reading && !owed => Step::Advanced(advanced),
@@ -404,6 +431,14 @@ pub fn change_feed<P: ChangeFeedPort>(
                                 yield reply(Reply::Registered(proto::InterestRegistered {
                                     id, after: position, lapses_at_micros: lapses_at.map(WallTime::as_micros),
                                 }));
+                                if let Some(mut baseline) = retained.clone().filter(|floor| floor.collected_before > 0) {
+                                    let delivered = port.retained_floor_for(&mut baseline, &interests, Some(id)).await;
+                                    if !delivered.is_empty() {
+                                        yield reply(Reply::RetainedFloorAdvanced(proto::RetainedFloorAdvanced {
+                                            at: position, retained: Some(baseline), interests: delivered,
+                                        }));
+                                    }
+                                }
                             }
                             Err(reason) => yield reply(interest_refused(id, reason)),
                         }
@@ -451,7 +486,21 @@ pub fn change_feed<P: ChangeFeedPort>(
                         }
                     }
                 }
-                Step::FloorRaised(Err(reason)) | Step::Advanced(Err(reason)) => {
+                Step::RetainedFloorAdvanced(Ok(mut next)) => {
+                    directory::retained_floor_reply(&open.database_id, &next)?;
+                    let seen = retained.as_ref().map_or(0, |floor| floor.collected_before);
+                    collection_update = port.retained_floor_advanced(seen.max(next.collected_before));
+                    if next.collected_before > seen {
+                        retained = Some(next.clone());
+                        let delivered = port.retained_floor_for(&mut next, &interests, None).await;
+                        if !delivered.is_empty() {
+                            yield reply(Reply::RetainedFloorAdvanced(proto::RetainedFloorAdvanced {
+                                at: position, retained: Some(next), interests: delivered,
+                            }));
+                        }
+                    }
+                }
+                Step::FloorRaised(Err(reason)) | Step::RetainedFloorAdvanced(Err(reason)) | Step::Advanced(Err(reason)) => {
                     yield reply(refused(reason));
                     break;
                 }

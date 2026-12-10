@@ -163,21 +163,10 @@ impl BoundHeads {
         let grant = self.footprint_grant().await?;
         let access = self.footprint_access(database_id, grant.as_ref()).await?;
         let Binding { pool, database, .. } = &access.binding;
-        let history = self.heads.access.retained_floor(pool, *database).await.map_err(|error| refusal(&error));
+        let retained = self.heads.retained_floor_at(pool, *database, database_id).await;
         access.check()?;
-        let history = history?;
-        let mut retained = proto::RetainedFloor {
-            floor: Some(proto::Cut {
-                database_id: database_id.clone(),
-                position: history.in_force.position,
-                time_micros: history.in_force.time_micros,
-            }),
-            collected_before: history.collected_before,
-            seal: Bytes::new(),
-        };
-        if let FloorsSealer(Some((cell, pool, signer))) = FloorsSealer::of(grant.as_ref())? {
-            crate::floor_seal::seal_retained(&mut retained, &cell, &pool, &signer).map_err(|error| refusal(&error))?;
-        }
+        let mut retained = retained?;
+        FloorsSealer::of(grant.as_ref())?.seal_retained(&mut retained)?;
         Ok(retained)
     }
 
@@ -275,6 +264,28 @@ impl NodeHeads {
         self.floors_at(binding.pool.as_str(), database, database_id).await
     }
 
+    /// One unsealed head observation for a held change feed.
+    /// The feed checks its own interests before delivery.
+    pub async fn retained_floor_unsealed(&self, database_id: &Bytes) -> Reply<proto::RetainedFloor> {
+        let database = uuid::Uuid::from_slice(database_id).map_err(|_| Reason::InvalidRequest(Empty {}))?;
+        let binding = self.access.footprint_binding(database).await.map_err(|error| refusal(&error))?
+            .map_err(|_| Reason::Unauthorized(Empty {}))?;
+        self.retained_floor_at(binding.pool.as_str(), database, database_id).await
+    }
+
+    async fn retained_floor_at(&self, pool: &str, database: uuid::Uuid, database_id: &Bytes) -> Reply<proto::RetainedFloor> {
+        let history = self.access.retained_floor(pool, database).await.map_err(|error| refusal(&error))?;
+        Ok(proto::RetainedFloor {
+            floor: Some(proto::Cut {
+                database_id: database_id.clone(),
+                position: history.in_force.position,
+                time_micros: history.in_force.time_micros,
+            }),
+            collected_before: history.collected_before,
+            seal: Bytes::new(),
+        })
+    }
+
     async fn floors_at(&self, pool: &str, database: uuid::Uuid, database_id: &Bytes) -> Reply<proto::RestorableFloors> {
         let history = self.seal_history.get().ok_or(Reason::Unavailable(Empty {}))?;
         let read = self.access.incarnation_floors(pool, database, history).await
@@ -301,6 +312,14 @@ impl FloorsSealer {
     pub fn seal(&self, floors: &mut proto::RestorableFloors) -> Reply<()> {
         if let Some((cell, pool, signer)) = &self.0 {
             crate::floor_seal::seal(floors, cell, pool, signer).map_err(|error| refusal(&error))?;
+        }
+        Ok(())
+    }
+
+    /// Seals a retained-floor snapshot for the same footprint authority.
+    pub fn seal_retained(&self, retained: &mut proto::RetainedFloor) -> Reply<()> {
+        if let Some((cell, pool, signer)) = &self.0 {
+            crate::floor_seal::seal_retained(retained, cell, pool, signer).map_err(|error| refusal(&error))?;
         }
         Ok(())
     }

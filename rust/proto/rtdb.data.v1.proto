@@ -1432,6 +1432,8 @@ message ChangesReply {
     InterestEnded ended = 8;
     // The database's restorable floors rose. The feed goes on.
     RestorableFloorsAdvanced floors_advanced = 9;
+    // The durable collection boundary advanced. The feed goes on.
+    RetainedFloorAdvanced retained_floor_advanced = 10;
   }
 }
 
@@ -1457,6 +1459,18 @@ message RestorableFloorsAdvanced {
   // signer of an admitting interest's capability (unsealed when every
   // admitting interest reads under configured credentials).
   RestorableFloors floors = 2;
+  // The ids of the live interests it is delivered under, ascending.
+  repeated uint64 interests = 3;
+}
+
+// The database's durable collected_before advanced, or a new interest
+// caught up to a nonzero boundary during registration. Advances can coalesce.
+// Each named interest must be authorized to read RetainedFloor.
+message RetainedFloorAdvanced {
+  // The feed position when the event is delivered.
+  uint64 at = 1;
+  // The same snapshot and pool-signer seal as a RetainedFloor read.
+  RetainedFloor retained = 2;
   // The ids of the live interests it is delivered under, ascending.
   repeated uint64 interests = 3;
 }
