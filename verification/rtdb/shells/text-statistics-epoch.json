@@ -147,7 +147,9 @@
       ],
       "require": {
         "signed changes keep the owner clock with the live sample and each publication": "(?s)fn publish\\(&mut self, cut: SampleCut, value: T\\) \\{\\s*self\\.values\\.insert\\(cut\\.at, Sampled \\{ clock: cut\\.clock, value \\}\\);.*?live\\.clock = cut\\.clock;",
-        "restore copies the original clock with each retained axis value": "(?s)fn rewind\\(&self, cap: Version\\) -> Option<Self> \\{\\s*self\\.at\\(cap\\)\\?;\\s*Some\\(Self \\{ values: self\\.values\\.range\\(\\.\\.=cap\\)\\.map\\(\\|\\(at, value\\)\\| \\(\\*at, \\*value\\)\\)\\.collect\\(\\) \\}\\).*?for \\(&at, &sample\\) in &successor\\.values \\{\\s*if result\\.latest\\(\\) != sample\\.value \\{ result\\.values\\.insert\\(at, sample\\); \\}"
+        "restore copies the original clock with each retained axis value": "(?s)fn rewind\\(&self, cap: Version\\) -> Option<Self> \\{\\s*self\\.at\\(cap\\)\\?;\\s*Some\\(Self \\{ values: self\\.values\\.range\\(\\.\\.=cap\\)\\.map\\(\\|\\(at, value\\)\\| \\(\\*at, \\*value\\)\\)\\.collect\\(\\) \\}\\).*?for \\(&at, &sample\\) in &successor\\.values \\{\\s*if result\\.latest\\(\\) != sample\\.value \\{ result\\.values\\.insert\\(at, sample\\); \\}",
+        "a signed change shares unaffected label and deadline state": "(?s)pub struct PlaceEpochs \\{\\s*images: LabelEpochImages,\\s*expiry: OrdMap<TextLabel, Arc<ExpiryTimeline>>,.*?pub struct LabelEpochImages \\{[^}]*partitions: OrdMap<TextLabel, Arc<CorpusEpochs>>,.*?struct ExpiryTimeline \\{[^}]*live: Option<OrdMap<i64, i128>>,\\s*minima: OrdMap<Version, Option<i64>>,",
+        "deadline pruning keeps the last baseline at or below the floor": "(?s)if let Some\\(baseline\\) = self\\.minima\\.range\\(\\.\\.=floor\\)\\.next_back\\(\\)\\.map\\(\\|\\(at, _\\)\\| \\*at\\) \\{\\s*while let Some\\(oldest\\) = self\\.minima\\.get_min\\(\\)\\.map\\(\\|\\(at, _\\)\\| \\*at\\)\\.filter\\(\\|at\\| \\*at < baseline\\) \\{\\s*self\\.minima\\.remove\\(&oldest\\);"
       }
     },
     {

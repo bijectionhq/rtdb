@@ -944,6 +944,21 @@ class ShellTests(unittest.TestCase):
             "previous.apply(cut, delta.corpus, floor)",
             ("previous.start(cut, delta.corpus)", "previous.apply(cut, CorpusDelta::default(), floor)"),
         )
+        self.check_rejected_replacements(
+            shell, "a signed change shares unaffected label and deadline state",
+            "partitions: OrdMap<TextLabel, Arc<CorpusEpochs>>,",
+            ("partitions: BTreeMap<TextLabel, Arc<CorpusEpochs>>,",),
+        )
+        self.check_rejected_replacements(
+            shell, "a signed change shares unaffected label and deadline state",
+            "live: Option<OrdMap<i64, i128>>,",
+            ("live: Option<BTreeMap<i64, i128>>,",),
+        )
+        self.check_rejected_replacements(
+            shell, "deadline pruning keeps the last baseline at or below the floor",
+            ".filter(|at| *at < baseline)",
+            (".filter(|at| *at <= baseline)",),
+        )
 
     def test_text_statistics_epoch_uses_current_slices_and_maintained_generations(self):
         shell = "text-statistics-epoch"

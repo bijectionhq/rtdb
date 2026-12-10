@@ -148,7 +148,7 @@ impl EpochSelection {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct PlaceEpochs {
     images: LabelEpochImages,
-    expiry: BTreeMap<TextLabel, Arc<ExpiryTimeline>>,
+    expiry: OrdMap<TextLabel, Arc<ExpiryTimeline>>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -157,7 +157,7 @@ pub struct LabelEpochImages {
     since: Version,
     through: Version,
     clock: Option<Timestamp>,
-    partitions: BTreeMap<TextLabel, Arc<CorpusEpochs>>,
+    partitions: OrdMap<TextLabel, Arc<CorpusEpochs>>,
 }
 
 /// Historical layouts are admitted only through the persisted schema's ancestor decoders.
@@ -167,7 +167,7 @@ pub mod legacy {
     #[derive(Deserialize)]
     pub struct AxesPlace {
         images: AxesLabels,
-        expiry: BTreeMap<TextLabel, Arc<ExpiryTimeline>>,
+        expiry: OrdMap<TextLabel, Arc<ExpiryTimeline>>,
     }
 
     #[derive(Deserialize)]
@@ -217,7 +217,7 @@ pub mod legacy {
     #[derive(Deserialize)]
     pub struct Place {
         images: Labels,
-        expiry: BTreeMap<TextLabel, Arc<ExpiryTimeline>>,
+        expiry: OrdMap<TextLabel, Arc<ExpiryTimeline>>,
     }
 
     #[derive(Deserialize)]
@@ -289,16 +289,15 @@ pub mod legacy {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct ExpiryTimeline {
     /// Absent after a rewind until the first successor write rebuilds the live histogram.
-    live: Option<BTreeMap<i64, i128>>,
-    minima: BTreeMap<Version, Option<i64>>,
+    live: Option<OrdMap<i64, i128>>,
+    minima: OrdMap<Version, Option<i64>>,
 }
 
 impl ExpiryTimeline {
-    fn empty() -> Self { Self { live: Some(BTreeMap::new()), minima: BTreeMap::new() } }
+    fn empty() -> Self { Self { live: Some(OrdMap::new()), minima: OrdMap::new() } }
 
-    fn apply(&self, at: Version, delta: BTreeMap<i64, i128>, floor: Version) -> Result<Self> {
-        let mut next = self.clone();
-        let live = next.live.as_mut().ok_or_else(invalid)?;
+    fn apply(mut self, at: Version, delta: BTreeMap<i64, i128>, floor: Version) -> Result<Self> {
+        let live = self.live.as_mut().ok_or_else(invalid)?;
         let before = live.keys().next().copied();
         for (expiry, change) in delta {
             let count = live.get(&expiry).copied().unwrap_or_default().checked_add(change)
@@ -306,11 +305,13 @@ impl ExpiryTimeline {
             if count == 0 { live.remove(&expiry); } else { live.insert(expiry, count); }
         }
         let after = live.keys().next().copied();
-        if before != after { next.minima.insert(at, after); }
-        if let Some((&baseline, _)) = next.minima.range(..=floor).next_back() {
-            next.minima = next.minima.split_off(&baseline);
+        if before != after { self.minima.insert(at, after); }
+        if let Some(baseline) = self.minima.range(..=floor).next_back().map(|(at, _)| *at) {
+            while let Some(oldest) = self.minima.get_min().map(|(at, _)| *at).filter(|at| *at < baseline) {
+                self.minima.remove(&oldest);
+            }
         }
-        Ok(next)
+        Ok(self)
     }
 
     fn earliest(&self, at: Version) -> Option<i64> {
@@ -323,7 +324,7 @@ impl ExpiryTimeline {
 }
 
 impl PlaceEpochs {
-    pub fn from_label_images(images: LabelEpochImages) -> Self { Self { images, expiry: BTreeMap::new() } }
+    pub fn from_label_images(images: LabelEpochImages) -> Self { Self { images, expiry: OrdMap::new() } }
 
     /// Constructs the checkpoint of a table without a visibility declaration.
     pub fn from_corpus(at: Version, corpus: CorpusDelta) -> Result<Self> {
@@ -340,7 +341,7 @@ impl PlaceEpochs {
         Self::from_label_images(LabelEpochImages {
             visibility: None, since: epoch.first(), through: epoch.through(),
             clock: epoch.live.as_ref().and_then(|sample| sample.clock),
-            partitions: BTreeMap::from([(None, epoch)]),
+            partitions: std::iter::once((None, epoch)).collect(),
         })
     }
 
@@ -355,7 +356,7 @@ impl PlaceEpochs {
         let at = cut.at;
         let mut out = Self::from_label_images(LabelEpochImages {
             visibility: visibility.map(str::to_owned), since: at, through: at, clock: cut.clock,
-            partitions: BTreeMap::new(),
+            partitions: OrdMap::new(),
         });
         for (label, delta) in corpora {
             out.images.partitions.insert(label, Arc::new(CorpusEpochs::from_corpus(cut, delta.corpus)?));
@@ -505,7 +506,7 @@ impl PlaceEpochs {
         if self.through() <= cap { return Some(self.clone()); }
         let partitions = self.images.partitions.iter().filter_map(|(label, epochs)| {
             epochs.at_restore_cap(cap).map(|epochs| (*label, Arc::new(epochs)))
-        }).collect::<BTreeMap<_, _>>();
+        }).collect();
         let expiry = self.expiry.iter().filter(|(label, _)| partitions.contains_key(label))
             .map(|(label, timeline)| (*label, Arc::new(timeline.rewind(cap)))).collect();
         let images = LabelEpochImages {
@@ -1050,6 +1051,20 @@ mod tests {
         let rewound = visible_sweep.at_restore_cap(Version(11)).unwrap();
         rewound.validate(Version(11)).unwrap();
         assert_eq!(rewound.earliest_expiry(&pinned.epochs, Version(11)), Some(30));
+    }
+
+    #[test]
+    fn text_statistics_deadline_pruning_keeps_the_floor_baseline_and_later_changes() -> Result<()> {
+        let before = ExpiryTimeline::empty()
+            .apply(Version(10), BTreeMap::from([(100, 1), (200, 1), (300, 1)]), Version(0))?
+            .apply(Version(12), BTreeMap::from([(100, -1)]), Version(0))?;
+        let after = before.clone().apply(Version(15), BTreeMap::from([(200, -1)]), Version(13))?;
+        assert_eq!(after.minima.keys().copied().collect::<Vec<_>>(), [Version(12), Version(15)]);
+        assert_eq!(after.earliest(Version(13)), Some(200));
+        assert_eq!(after.earliest(Version(14)), Some(200));
+        assert_eq!(after.earliest(Version(15)), Some(300));
+        assert_eq!(before.earliest(Version(10)), Some(100));
+        Ok(())
     }
 
     #[test]

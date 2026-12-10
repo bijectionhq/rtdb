@@ -177,6 +177,7 @@ rule ReadTotal {
 -- A private read overlay and tables with valid-time slices use exact statistics over their own admitted section view.
 -- A non-temporal text projection admits the physical from-commit slice at the relevant cut or commit instant.
 -- A partition checkpoint binds the earliest physically held expiry at each retained cut.
+-- Deadline pruning retains the last recorded minimum at or below the floor and all subsequent changes.
 -- For SQL text projections the same partition timeline binds future valid-time boundaries.
 -- Reconciliation at a SQL valid-time boundary applies the signed difference to that label partition under the usual per-axis publication rules.
 -- Each SQL text checkpoint uses the place key of its signed document entries and the source version's visibility label.

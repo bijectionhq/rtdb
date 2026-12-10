@@ -265,13 +265,18 @@ mod tests {
             BTreeMap::<Vec<u8>, ()>::new(),
         ))]);
         let image = (None::<String>, at, at, partitions);
-        let axes = (image, BTreeMap::<Option<[u8; 32]>, ()>::new());
+        let expiry = BTreeMap::from([(None::<[u8; 32]>, (
+            None::<BTreeMap<i64, i128>>, BTreeMap::from([(at, Some(40i64))]),
+        ))]);
+        let axes = (image, expiry);
         let partitions_with_axes = codec().serialize(&BTreeMap::from([(place.clone(), axes)])).unwrap();
         let bytes = proto::TextEpochsSnapshot { partitions_with_axes, ..Default::default() }.encode_to_vec();
         let upgraded = TextEpochs::decode_axes(&bytes)?;
         upgraded.validate(at)?;
         let (_, stats) = upgraded.0[&place].statistics(at, &[]).unwrap();
         assert_eq!((stats.documents, stats.length), (30, 90));
+        assert!(upgraded.0[&place].select(at, 39, Some([None]), &[], 1).unwrap().is_some());
+        assert!(upgraded.0[&place].select(at, 40, Some([None]), &[], 1).unwrap().is_none());
         assert!(TextEpochs::try_decode(&bytes).is_err());
         Ok(())
     }

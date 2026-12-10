@@ -314,6 +314,8 @@ The witness has no epoch dependency for the exact rare-term contribution.
 A ranking can combine up to 64 place and label partitions before falling back to exact admitted statistics.
 Private overlays and valid-time tables use their exact admitted corpus.
 Each label partition records its earliest physically held expiry at each retained cut.
+Signed updates share untouched label checkpoints, deadline counts and retained minima with the preceding head.
+Pruning a changed deadline timeline retains its baseline at or below the floor and every later minimum change.
 Once an admitted expiry is due, the read uses the exact admitted corpus until the sweep folds the signed retractions.
 The row-expiry sweep uses the same drift and denominator rules as other signed changes.
 A new projection or place without a checkpoint uses its exact corpus until its first publication.
