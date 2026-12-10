@@ -58,7 +58,7 @@ impl MetricsExporter {
                 )?),
                 ModuleSettings::CloudWatch { namespace } => {
                     #[cfg(feature = "cloudwatch")]
-                    { Arc::new(cloudwatch::CloudWatch::open(namespace, Arc::clone(&memory)).await?) }
+                    { Arc::new(cloudwatch::CloudWatch::open(namespace, Arc::clone(&memory), network.clone()).await?) }
                     #[cfg(not(feature = "cloudwatch"))]
                     { let _ = namespace; return Err(Anomaly::from_code(crate::errors::CLOUDWATCH_NOT_COMPILED, "CloudWatch metrics require the cloudwatch server feature")); }
                 }

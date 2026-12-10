@@ -1,7 +1,7 @@
 """Check the thin-shell rules in verification/rtdb/shells/<shell>.json.
 
 Each rule file has a checks array.
-Each check lists path globs and named require and forbid regular expressions.
+Each check lists path globs and named require and forbid regular expressions or a Cargo HTTPS feature law.
 Every glob must match a file.
 A required expression must match at least one file in the check.
 """
@@ -12,6 +12,7 @@ from pathlib import Path
 import re
 import sys
 import tempfile
+import tomllib
 import unittest
 
 from gate import ERRORS, HERE, ROOT
@@ -42,18 +43,65 @@ def shell_paths(root, patterns):
     return sorted(files)
 
 
+def cargo_aws_https_failures(root, sources, shell, law):
+    workspace = tomllib.loads((root / "Cargo.toml").read_text()).get("workspace", {}).get("dependencies", {})
+    connector_features = {
+        "default-https-client", "client-hyper", "tls-rustls", "legacy-client", "rustls",
+        "default-client", "legacy-rustls-ring", "rustls-aws-lc", "rustls-aws-lc-fips",
+        "rustls-ring", "s2n-tls",
+    }
+
+    def fields(dependency):
+        return dependency if isinstance(dependency, dict) else {}
+
+    def sdk(package):
+        return package.startswith("aws-sdk-") or package in {
+            "aws-config", "aws-smithy-runtime", "aws-smithy-http-client",
+        }
+
+    for path, source in sources.items():
+        manifest = tomllib.loads(source)
+        if manifest.get("package", {}).get("name") in {"rtdb-net", "rtdb-outbound"}:
+            continue
+        tables = [manifest, *manifest.get("target", {}).values()]
+        dependencies = [table.get(key, {}) for table in tables
+                        for key in ("dependencies", "dev-dependencies", "build-dependencies")]
+        dependencies.append(manifest.get("workspace", {}).get("dependencies", {}))
+        sdk_aliases = set()
+        for table in dependencies:
+            for name, dependency in table.items():
+                local = fields(dependency)
+                inherited = fields(workspace.get(name)) if local.get("workspace") else {}
+                package = local.get("package", inherited.get("package", name))
+                if not sdk(package):
+                    continue
+                sdk_aliases.add(name)
+                features = set(local.get("features", []))
+                defaults = "default" in features or local.get("default-features", inherited.get("default-features", True))
+                if (defaults and (package.startswith("aws-sdk-") or package == "aws-config")
+                        or features & connector_features):
+                    yield f"{path.relative_to(root)}: {shell}: forbidden {law} ({name})"
+        for entries in manifest.get("features", {}).values():
+            for entry in entries:
+                alias, _, feature = entry.partition("/")
+                if alias.removesuffix("?") in sdk_aliases and feature in connector_features | {"default"}:
+                    yield f"{path.relative_to(root)}: {shell}: forbidden {law} ({entry})"
+
+
 def check_shell(root, manifest):
     checks = json.loads(manifest.read_text())["checks"]
     if not checks:
         raise ValueError(f"{manifest.name}: no shell checks")
     failures = []
     for check in checks:
-        allowed = {"paths", "require", "forbid", "note"}
+        allowed = {"paths", "require", "forbid", "cargo_aws_https", "note"}
         if not check.get("paths") or check.keys() - allowed:
             raise ValueError(f"{manifest.name}: invalid shell check {check}")
-        if not any(check.get(key) for key in ("require", "forbid")):
+        if not any(check.get(key) for key in ("require", "forbid", "cargo_aws_https")):
             raise ValueError(f"{manifest.name}: shell check has no expressions")
         sources = {path: path.read_text() for path in shell_paths(root, check["paths"])}
+        if law := check.get("cargo_aws_https"):
+            failures.extend(cargo_aws_https_failures(root, sources, manifest.stem, law))
         for name, expression in check.get("forbid", {}).items():
             regex = re.compile(expression, re.MULTILINE)
             for path, source in sources.items():
@@ -478,6 +526,29 @@ class ShellTests(unittest.TestCase):
              ""),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
+
+    def test_aws_sdk_default_https_cannot_be_enabled_outside_transport_crates(self):
+        manifest = RULES / "aws-sdk-https.json"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "Cargo.toml").write_text((ROOT / "Cargo.toml").read_text())
+            driver = root / "rust/crates/s3/Cargo.toml"
+            driver.parent.mkdir(parents=True)
+            source = (ROOT / driver.relative_to(root)).read_text()
+            driver.write_text(source)
+            self.assertEqual(check_shell(root, manifest), [])
+            original = "aws-sdk-s3.workspace = true"
+            self.assertIn(original, source)
+            for replacement, suffix in (
+                ('aws-sdk-s3 = { workspace = true, features = ["default-https-client"] }', ""),
+                ('aliased = { package = "aws-sdk-s3", version = "1" }', ""),
+                ('aliased = { package = "aws-config", version = "1", default-features = false }',
+                 '\n[features]\nhttps = ["aliased?/client-hyper"]\n'),
+            ):
+                with self.subTest(replacement=replacement):
+                    driver.write_text(source.replace(original, replacement, 1) + suffix)
+                    failures = check_shell(root, manifest)
+                    self.assertTrue(any("forbidden an AWS SDK default HTTPS connector" in failure for failure in failures))
 
     def test_segment_unit_filters_cannot_omit_rows_or_claim_unproved_absence(self):
         shell = "segment-unit-filter"

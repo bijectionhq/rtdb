@@ -211,13 +211,7 @@ impl HttpClient<Infrastructure> {
         if request.uri().scheme() == Some(&http::uri::Scheme::HTTPS) {
             return self.stream_origin(request, connect_timeout, timeout, maximum_response_bytes).await;
         }
-        let destination = self.connector.aws_metadata(request.uri())?;
-        if request.headers().contains_key(http::header::AUTHORIZATION)
-            || request.headers().contains_key(http::header::PROXY_AUTHORIZATION)
-            || request.headers().contains_key("x-amz-security-token")
-        {
-            return Err(crate::egress::egress_denied("AWS metadata cannot carry service credentials"));
-        }
+        let destination = self.connector.aws_metadata(&request)?;
         let metadata_limit = NonZeroUsize::new(64 * 1024).expect("positive metadata limit");
         self.stream_metadata(&destination, request.map(box_body), connect_timeout, timeout,
             maximum_response_bytes.min(metadata_limit)).await

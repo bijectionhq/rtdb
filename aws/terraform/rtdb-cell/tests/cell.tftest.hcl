@@ -3,7 +3,7 @@ mock_provider "aws" {
     defaults = { region = "eu-north-1" }
   }
   mock_data "aws_partition" {
-    defaults = { partition = "aws" }
+    defaults = { partition = "aws", dns_suffix = "amazonaws.com" }
   }
   # Mock ARNs are random strings; resources that validate an ARN argument need well-formed ones.
   mock_resource "aws_lb" {
@@ -111,6 +111,8 @@ variables {
   private_subnet_ids = ["subnet-11111111", "subnet-22222222"]
   recovery_region    = "eu-west-1"
   issuer             = { filename = "tests/issuer.zip" }
+  issuer_https_ca_pem = "-----BEGIN CERTIFICATE-----\nfunction-url-fixture\n-----END CERTIFICATE-----"
+  aws_https_ca_pem   = "-----BEGIN CERTIFICATE-----\naws-api-fixture\n-----END CERTIFICATE-----"
   keepers = {
     subnet_ids            = ["subnet-aaaaaaaa", "subnet-bbbbbbbb", "subnet-cccccccc"]
     ami_id                = "ami-11111111"
@@ -156,6 +158,22 @@ run "the_cell_root_names_no_pool" {
   assert {
     condition     = length(output.genesis_databases) == 0
     error_message = "An empty declaration commissions no genesis databases."
+  }
+}
+
+run "the_cell_pins_aws_api_origins_for_tasks_and_the_issuer" {
+  command = apply
+  assert {
+    condition = (
+      strcontains(output.pool_contract.launcher, base64encode(var.aws_https_ca_pem)) &&
+      strcontains(output.pool_contract.launcher, "https://s3.eu-north-1.amazonaws.com") &&
+      strcontains(output.pool_contract.launcher, "https://kms.eu-west-1.amazonaws.com") &&
+      strcontains(output.pool_contract.launcher, "https://monitoring.eu-north-1.amazonaws.com") &&
+      strcontains(output.pool_contract.launcher, "export RTDB_AWS_METADATA=ecs") &&
+      aws_lambda_function.issuer[0].environment[0].variables.RTDB_AWS_HTTPS_CA_PEM == var.aws_https_ca_pem &&
+      aws_lambda_function.issuer[0].environment[0].variables.RTDB_AWS_HTTPS_ORIGINS == "https://acm-pca.eu-north-1.amazonaws.com"
+    )
+    error_message = "The tasks and ACM PCA issuer receive pinned grants for the AWS APIs they call."
   }
 }
 

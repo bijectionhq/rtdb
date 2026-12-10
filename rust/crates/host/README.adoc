@@ -27,6 +27,8 @@ Configured CloudWatch and Azure Monitor modules construct native clients and pub
 The exporter owner polls rollover independently of in-flight requests, skips overlapping publication for a destination and retains each request's metric snapshot through completion.
 Shutdown joins current sends and publishes the final partial step within a thirty-second drain period.
 CloudWatch requires the `cloudwatch` feature, included by `all-backends` and by the release image (`rtdb-cli/cloudwatch`), and uses the AWS SDK's default credential and region providers.
+The AWS HTTPS transport uses `RTDB_AWS_HTTPS_CA_PEM` and `RTDB_AWS_HTTPS_ORIGINS`, a whitespace-delimited list of exact HTTPS origins.
+Grant the credential provider its HTTPS origins as needed, and set `RTDB_AWS_METADATA` to `ecs`, `ec2-ipv4` or `ec2-ipv6` when the process obtains credentials from that metadata service.
 A provider registers rows as the process's own series, tagged with its `node-id`, or as a shared series (`MetricScope::Shared`) that carries the provider's tags so the metric store can aggregate across processes.
 A cloud node requires `deployment.cloud.metrics.namespace` and starts a CloudWatch exporter for that namespace at startup.
 The exporter publishes the shared `rtdb.pool.bounded_reads` series with the node's cell and pool, so the follower service can scale from zero even when the node loads its engine settings from a secret.

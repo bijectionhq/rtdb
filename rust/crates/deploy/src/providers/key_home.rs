@@ -4,14 +4,16 @@
 use std::sync::Arc;
 
 use keyhome::{AwsKms, KeyBucket, Kms, Versioning};
+use rtdb_effects::Effects;
 use rtdb_host::KeyHomeMedia;
 use rtdb_keys::{BucketKeyService, StorageDomain};
+use rtdb_outbound::AwsHttpClient;
 use rtdb_value::error::{Anomaly, Result};
 
 use crate::deployment::{Deployment, KmsKeyArn};
 
 /// The key home of `deployment`'s storage domain.
-pub(super) async fn open(deployment: &Deployment) -> Result<KeyHomeMedia> {
+pub(super) async fn open(deployment: &Deployment, effects: &Effects) -> Result<KeyHomeMedia> {
     let domain = StorageDomain::new(deployment.domain())?;
     let (primary, secondary, kms): (Arc<dyn KeyBucket>, Arc<dyn KeyBucket>, Arc<dyn Kms>) = match deployment {
         Deployment::Local(local) => {
@@ -23,10 +25,15 @@ pub(super) async fn open(deployment: &Deployment) -> Result<KeyHomeMedia> {
         }
         Deployment::Cloud(cloud) => {
             let keys = &cloud.keys;
-            let kms = AwsKms::with_replica(kms_client(&keys.kms_key_arn).await, keys.kms_key_arn.as_str().to_owned(),
-                kms_client(&keys.replica_kms_key_arn).await, keys.replica_kms_key_arn.as_str().to_owned(), domain.as_str());
-            (bucket("primary", &keys.primary_bucket, &keys.kms_key_arn).await?,
-             bucket("secondary", &keys.replica_bucket, &keys.replica_kms_key_arn).await?,
+            let http = super::aws_http(effects)?;
+            let primary = regional_config(http.clone(), &keys.kms_key_arn).await;
+            let replica = regional_config(http, &keys.replica_kms_key_arn).await;
+            let kms = AwsKms::with_replica(
+                aws_sdk_kms::Client::new(&primary), keys.kms_key_arn.as_str().to_owned(),
+                aws_sdk_kms::Client::new(&replica), keys.replica_kms_key_arn.as_str().to_owned(), domain.as_str(),
+            );
+            (bucket("primary", &keys.primary_bucket, &primary).await?,
+             bucket("secondary", &keys.replica_bucket, &replica).await?,
              Arc::new(kms))
         }
     };
@@ -35,13 +42,12 @@ pub(super) async fn open(deployment: &Deployment) -> Result<KeyHomeMedia> {
 
 /// The domain's `BucketKeyService` on its two key media: S3 buckets with KMS clients for each key's region, or
 /// directories under one local path.
-pub(super) async fn key_service(deployment: &Deployment) -> Result<BucketKeyService> {
+pub(super) async fn key_service(deployment: &Deployment, effects: &Effects) -> Result<BucketKeyService> {
     use rtdb_s3::key_bucket::{KmsDomainKey, S3KeyBucket};
     use rtdb_keys::Medium;
 
-    async fn medium(bucket: &str, key: &KmsKeyArn) -> Medium {
-        let aws = aws_config::defaults(aws_config::BehaviorVersion::latest())
-            .region(aws_config::Region::new(key.region().to_owned())).load().await;
+    async fn medium(http: AwsHttpClient, bucket: &str, key: &KmsKeyArn) -> Medium {
+        let aws = regional_config(http, key).await;
         Medium {
             bucket: Arc::new(S3KeyBucket::new(aws_sdk_s3::Client::new(&aws), bucket)),
             key: Arc::new(KmsDomainKey::new(aws_sdk_kms::Client::new(&aws), key.as_str().to_owned())),
@@ -51,8 +57,9 @@ pub(super) async fn key_service(deployment: &Deployment) -> Result<BucketKeyServ
     match deployment {
         Deployment::Local(local) => BucketKeyService::files(domain, local.keys.directory.clone()).await,
         Deployment::Cloud(cloud) => {
-            let primary = medium(&cloud.keys.primary_bucket, &cloud.keys.kms_key_arn).await;
-            let replica = medium(&cloud.keys.replica_bucket, &cloud.keys.replica_kms_key_arn).await;
+            let http = super::aws_http(effects)?;
+            let primary = medium(http.clone(), &cloud.keys.primary_bucket, &cloud.keys.kms_key_arn).await;
+            let replica = medium(http, &cloud.keys.replica_bucket, &cloud.keys.replica_kms_key_arn).await;
             BucketKeyService::open(domain, primary, replica).await
         }
     }
@@ -125,10 +132,8 @@ impl KeyBucket for S3KeyHomeBucket {
 
 /// The key-home bucket `bucket`, once S3 reports it has never had a versioning configuration: a deleted
 /// key must not survive as an old version (IDEAL §6), so the bucket is declared unversioned only then.
-async fn bucket(name: &str, bucket: &str, key: &KmsKeyArn) -> Result<Arc<dyn KeyBucket>> {
-    let aws = aws_config::defaults(aws_config::BehaviorVersion::latest())
-        .region(aws_config::Region::new(key.region().to_owned())).load().await;
-    let client = aws_sdk_s3::Client::new(&aws);
+async fn bucket(name: &str, bucket: &str, aws: &aws_config::SdkConfig) -> Result<Arc<dyn KeyBucket>> {
+    let client = aws_sdk_s3::Client::new(aws);
     let versioning = client.get_bucket_versioning().bucket(bucket).send().await
         .map_err(|error| Anomaly::from_code(crate::errors::KEY_HOME, format!("The key-home bucket {bucket}'s versioning could not be read: {error}")))?;
     require_never_versioned(bucket, &versioning)?;
@@ -140,10 +145,11 @@ async fn bucket(name: &str, bucket: &str, key: &KmsKeyArn) -> Result<Arc<dyn Key
     }))
 }
 
-async fn kms_client(key: &KmsKeyArn) -> aws_sdk_kms::Client {
-    let aws = aws_config::defaults(aws_config::BehaviorVersion::latest())
-        .region(aws_config::Region::new(key.region().to_owned())).load().await;
-    aws_sdk_kms::Client::new(&aws)
+async fn regional_config(http: AwsHttpClient, key: &KmsKeyArn) -> aws_config::SdkConfig {
+    aws_config::defaults(aws_config::BehaviorVersion::latest())
+        .http_client(http)
+        .region(aws_config::Region::new(key.region().to_owned()))
+        .load().await
 }
 
 /// Refuses a key-home bucket with any versioning configuration, suspended included: a suspended bucket still holds

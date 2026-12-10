@@ -7,9 +7,12 @@ use super::{MetricPublisher, points::{Destination, Point, Points, Unit}};
 
 pub(super) struct CloudWatch { client: Client, namespace: String, memory: Arc<MemoryBudget>, _reservation: Arc<MemoryReservation> }
 impl CloudWatch {
-    pub async fn open(namespace: &str, memory: Arc<MemoryBudget>) -> Result<Self> {
+    pub async fn open(namespace: &str, memory: Arc<MemoryBudget>, network: Arc<dyn rtdb_net::Network>) -> Result<Self> {
         let reservation = memory.reserve(namespace.len().checked_mul(8).and_then(|size| size.checked_add(65_536)).ok_or_else(|| invalid("CloudWatch namespace allocation size overflow"))?)?;
-        let configuration = tokio::time::timeout(Duration::from_secs(10), aws_config::load_defaults(aws_config::BehaviorVersion::latest())).await.map_err(|_| invalid("CloudWatch AWS configuration deadline expired"))?;
+        let http = rtdb_outbound::AwsHttpClient::from_environment(network, memory.clone())?;
+        let configuration = tokio::time::timeout(Duration::from_secs(10),
+            aws_config::defaults(aws_config::BehaviorVersion::latest()).http_client(http).load(),
+        ).await.map_err(|_| invalid("CloudWatch AWS configuration deadline expired"))?;
         Ok(Self { client: Client::new(&configuration), namespace: namespace.to_owned(), memory, _reservation: reservation })
     }
 }

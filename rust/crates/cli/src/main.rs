@@ -117,7 +117,7 @@ async fn run(arguments: Vec<String>) -> Result<()> {
             operator_dialer(&arguments, &effects).await?
                 .request_node_control(arguments.required("node")?, Request::Drain).await
         }
-        "source-credential" => source_credential(&arguments).await,
+        "source-credential" => source_credential(&arguments, &effects).await,
         "due-signing-key" => due_signing_key(&arguments, &effects).await,
         _ => Err(usage(format!("Unknown command {command}"))),
     }
@@ -201,11 +201,11 @@ fn print(answer: &impl serde::Serialize) -> Result<()> {
 }
 
 /// `source-credential`: one credential stored in the key home of the document's storage domain.
-async fn source_credential(arguments: &Arguments) -> Result<()> {
+async fn source_credential(arguments: &Arguments, effects: &rtdb_effects::Effects) -> Result<()> {
     let config = arguments.config()?;
     let name = rtdb_source_state::CredentialRef::new(arguments.required("name")?)?;
     let secret = rtdb_keys::secret_vault::Secret::new(std::fs::read(arguments.required("credential-file")?).map_err(io)?);
-    providers::key_home(&config.deployment).await?.source_credentials()?.put(name.key_home_name(), &secret).await
+    providers::key_home(&config.deployment, effects).await?.source_credentials()?.put(name.key_home_name(), &secret).await
 }
 
 /// `due-signing-key`: provisions or rotates the pool's wrapped due-ticket signing key, kept in the key home of the
@@ -220,7 +220,7 @@ async fn due_signing_key(arguments: &Arguments, effects: &rtdb_effects::Effects)
     if records.pool_domain(&pool).await?.is_some_and(|bound| bound.as_str() != config.deployment.domain()) {
         return Err(usage("The configuration names a different storage domain than the pool".into()));
     }
-    let keys = providers::key_home(&config.deployment).await?.due_signing_keys(&scope.cell, &scope.pool)?;
+    let keys = providers::key_home(&config.deployment, effects).await?.due_signing_keys(&scope.cell, &scope.pool)?;
     rtdb_cell::grant_roots::GrantRoots::new(space, rtdb_cell::peer::own_cell(&scope)).activate_signer(&pool, version, &keys).await
 }
 

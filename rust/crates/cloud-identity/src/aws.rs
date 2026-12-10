@@ -23,8 +23,7 @@ impl AwsDefaultChainSource {
         Self { provider, cache: Refreshing::new(wall, REFRESH_MARGIN) }
     }
 
-    pub async fn from_env_chain(wall: Arc<dyn WallClock>) -> Result<Self> {
-        let config = aws_config::load_defaults(aws_config::BehaviorVersion::latest()).await;
+    pub fn from_sdk_config(config: &aws_config::SdkConfig, wall: Arc<dyn WallClock>) -> Result<Self> {
         let provider = config.credentials_provider().ok_or_else(|| {
             Anomaly::from_code(crate::errors::AWS_CREDENTIALS, "AWS default credential chain yielded no provider")
         })?;

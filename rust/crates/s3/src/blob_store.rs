@@ -44,6 +44,7 @@ use rtdb_value::{
     position::{PhysicalObjectVersion, S3ObjectNamespace},
     timestamp::Timestamp,
 };
+use rtdb_outbound::AwsHttpClient;
 use serde::{Deserialize, Serialize};
 use url::Url;
 
@@ -131,28 +132,30 @@ impl S3BlobStore {
 
 pub(crate) async fn open_provider(
     config: &S3Config,
+    http: AwsHttpClient,
     credentials: Arc<dyn S3CredentialPort>,
     io: Arc<IoRegion>,
     storage_root: &StorageRoot,
 ) -> Result<OpenedProvider> {
-    let (store, profile) = open_probed(config, credentials, io).await?;
+    let (store, profile) = open_probed(config, http, credentials, io).await?;
     OpenedProvider::from_probed(profile, store, storage_root)
 }
 
 pub(crate) async fn open_retirement(
     config: &S3Config,
+    http: AwsHttpClient,
     credentials: Arc<dyn S3CredentialPort>,
     io: Arc<IoRegion>,
     storage_root: &StorageRoot,
 ) -> Result<RetirementHandle> {
-    let (store, _) = open_probed(config, credentials, io).await?;
+    let (store, _) = open_probed(config, http, credentials, io).await?;
     RetirementHandle::new(store, storage_root)
 }
 
 fn validate_endpoint(raw: Option<&str>) -> Result<Option<Url>> {
     let Some(raw) = raw else { return Ok(None) };
     let url = Url::parse(raw).map_err(|_| Error::probe_refused("s3", format!("invalid endpoint URL: {raw}")))?;
-    if !matches!(url.scheme(), "http" | "https")
+    if url.scheme() != "https"
         || url.host_str().is_none()
         || !url.username().is_empty()
         || url.password().is_some()
@@ -161,7 +164,7 @@ fn validate_endpoint(raw: Option<&str>) -> Result<Option<Url>> {
     {
         return Err(Error::probe_refused(
             "s3",
-            "S3 endpoint must be an HTTP(S) URL without credentials, query, or fragment",
+            "S3 endpoint must be an HTTPS URL without credentials, query, or fragment",
         ));
     }
     Ok(Some(url))
@@ -169,12 +172,14 @@ fn validate_endpoint(raw: Option<&str>) -> Result<Option<Url>> {
 
 fn build_sdk_client(
     config: &S3Config,
+    http: AwsHttpClient,
     region: &str,
     endpoint: Option<&Url>,
     credentials: Arc<dyn S3CredentialPort>,
 ) -> Client {
     let mut builder = aws_sdk_s3::config::Builder::new()
         .behavior_version(BehaviorVersion::latest())
+        .http_client(http)
         .region(Region::new(region.to_owned()))
         .credentials_provider(SharedCredentialsProvider::new(PortCredentialsProvider {
             port: credentials,
@@ -188,6 +193,7 @@ fn build_sdk_client(
 
 async fn open_probed(
     config: &S3Config,
+    http: AwsHttpClient,
     credentials: Arc<dyn S3CredentialPort>,
     io: Arc<IoRegion>,
 ) -> Result<(Arc<S3BlobStore>, ProviderProfile)> {
@@ -204,7 +210,7 @@ async fn open_probed(
         .as_deref()
         .filter(|r| !r.is_empty())
         .ok_or_else(|| Error::probe_refused("s3", "S3 region must be explicitly configured (no us-east-1 default)"))?;
-    let client = build_sdk_client(config, initial_region, endpoint.as_ref(), Arc::clone(&credentials));
+    let client = build_sdk_client(config, http.clone(), initial_region, endpoint.as_ref(), Arc::clone(&credentials));
 
     // Probe 1: HeadBucket — confirm bucket exists and discover exact bucket region.
     let head = client.head_bucket().bucket(&config.bucket).send().await.map_err(|error| {
@@ -216,7 +222,7 @@ async fn open_probed(
         .unwrap_or(initial_region)
         .to_owned();
     let client = if probed_region != initial_region {
-        build_sdk_client(config, &probed_region, endpoint.as_ref(), credentials)
+        build_sdk_client(config, http, &probed_region, endpoint.as_ref(), credentials)
     } else {
         client
     };

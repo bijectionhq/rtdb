@@ -1,0 +1,9 @@
+{
+  "checks": [
+    {
+      "paths": ["Cargo.toml", "rust/crates/*/Cargo.toml"],
+      "cargo_aws_https": "an AWS SDK default HTTPS connector",
+      "note": "The RTDB workspace leaves AWS transport to net and outbound. The SDK clients in RTDB receive the outbound connector explicitly."
+    }
+  ]
+}

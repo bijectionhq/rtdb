@@ -130,6 +130,9 @@ Every cloud deployment supplies `deployment.cloud.metrics.namespace` for its nod
 The cell module renders this destination as `rtdb.metrics` alongside the other deployment settings.
 Each process presents a node identity using either certificate files or the cell's issuance function.
 For issuance, set `deployment.cloud.identity.issued.url` and the pinned HTTPS PEM bundle `deployment.cloud.identity.issued.caCertificate`.
+The cell module's `aws_https_ca_pem` input pins the AWS APIs used by the released RTDB processes and issuance function.
+For operators running outside the module launcher, set `RTDB_AWS_HTTPS_CA_PEM` to the PEM bundle and `RTDB_AWS_HTTPS_ORIGINS` to the whitespace-delimited HTTPS origins of the AWS APIs and HTTPS credential providers the command uses.
+Explicitly configure `RTDB_AWS_METADATA` when the operator process uses ECS task credentials (`ecs`) or EC2 instance credentials (`ec2-ipv4` or `ec2-ipv6`).
 The deployment's separate `trust` bundle verifies the issued node certificates.
 Operator commands use `--trust FILE` and either `--certificate FILE --private-key FILE` or `--identity-url URL --identity-ca FILE`.
 The certificate names `{node, cell, pool}`; the control process's certificate names the cell's reserved pool `control`.

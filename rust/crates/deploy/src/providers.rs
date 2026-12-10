@@ -16,6 +16,7 @@ use rtdb_host::providers::{
 use rtdb_identity::{Certificate, IdentityPort, NodeIdentity, NodeKey, Policy, PoolAddress, Renewal, Standing, Trust};
 use rtdb_log::keeper::Scale;
 use rtdb_net::{Network, TcpNetwork};
+use rtdb_outbound::AwsHttpClient;
 use rtdb_value::error::{Anomaly, Result};
 use tokio::sync::watch;
 
@@ -51,7 +52,7 @@ pub async fn providers(deployment: &Deployment, process: &Process, effects: Effe
 async fn node_providers(deployment: &Deployment, scale: Scale, effects: Effects) -> Result<Providers> {
     let (identity, certification) = identity(deployment, &effects).await?;
     let registers = register_store(deployment, &effects).await?;
-    let key_home = key_home(deployment).await?;
+    let key_home = key_home(deployment, &effects).await?;
     let segment_keys = key_home.segment_keys().await?;
     let zones = keeper_zones(deployment.keepers().zones.iter().cloned())?;
     let (log, transport) = keepers::open(&identity, registers.clone(), scale, zones, &effects)?;
@@ -84,7 +85,7 @@ async fn node_providers(deployment: &Deployment, scale: Scale, effects: Effects)
 pub async fn worker_providers(deployment: &Deployment, effects: Effects) -> Result<Providers> {
     let (identity, certification) = identity(deployment, &effects).await?;
     let registers = register_store(deployment, &effects).await?;
-    let key_home = key_home(deployment).await?;
+    let key_home = key_home(deployment, &effects).await?;
     let storage = worker_storage_media(deployment, &key_home, &identity.scope(), &effects).await?;
     let network: Arc<dyn Network> = Arc::new(TcpNetwork::new(Arc::clone(effects.monotonic())));
     Ok(Providers::Worker(WorkerProviders {
@@ -105,7 +106,7 @@ pub async fn worker_providers(deployment: &Deployment, effects: Effects) -> Resu
 pub async fn follower_providers(deployment: &Deployment, scale: Scale, effects: Effects) -> Result<Providers> {
     let (identity, certification) = identity(deployment, &effects).await?;
     let registers = register_store(deployment, &effects).await?;
-    let key_home = key_home(deployment).await?;
+    let key_home = key_home(deployment, &effects).await?;
     let segment_keys = key_home.segment_keys().await?;
     let zones = keeper_zones(deployment.keepers().zones.iter().cloned())?;
     let (log, transport) = keepers::open(&identity, registers.clone(), scale, zones, &effects)?;
@@ -190,10 +191,12 @@ pub async fn open_identity(trust: &Path, source: &IdentitySource, effects: &Effe
         IdentitySource::Issued { url, ca_certificate } => {
             let anchors = rtdb_outbound::TrustAnchors::from_pem(ca_certificate.as_bytes())?;
             let network = Arc::new(TcpNetwork::new(Arc::clone(&monotonic)));
+            let memory = rtdb_budget::memory::MemoryBudget::new(2 << 20);
+            let aws = AwsHttpClient::from_environment(network.clone(), memory.clone())?;
             let endpoint = rtdb_outbound::InfrastructureEndpoint::new(url, Some(anchors))?;
             let grant = rtdb_outbound::Infrastructure::new(network, vec![endpoint], None)?;
-            let http = rtdb_outbound::HttpClient::new(grant, rtdb_budget::memory::MemoryBudget::new(2 << 20));
-            let port = rtdb_identity_aws::FunctionUrlPort::from_environment(url, trust.clone(), Arc::clone(&wall), http).await?;
+            let http = rtdb_outbound::HttpClient::new(grant, memory);
+            let port = rtdb_identity_aws::FunctionUrlPort::from_environment(url, trust.clone(), Arc::clone(&wall), http, aws).await?;
             let now = wall.now().to_system_time().unwrap_or(SystemTime::UNIX_EPOCH);
             let identity = NodeIdentity::obtain(port.as_ref(), trust, now).await?;
             let renewal = Renewal::spawn(identity.clone(), port as Arc<dyn IdentityPort>, Policy::default(), wall, monotonic);
@@ -269,8 +272,8 @@ pub async fn register_store(deployment: &Deployment, effects: &Effects) -> Resul
 }
 
 /// The key home of the deployment's storage domain.
-pub async fn key_home(deployment: &Deployment) -> Result<KeyHomeMedia> {
-    key_home::open(deployment).await
+pub async fn key_home(deployment: &Deployment, effects: &Effects) -> Result<KeyHomeMedia> {
+    key_home::open(deployment, effects).await
 }
 
 /// The media of the deployment's storage domain for a node of `scope`'s pool: its objects (opened at the
@@ -290,7 +293,7 @@ pub async fn domain_media(
             domain,
             objects,
             // A node over a storage domain disposes of its databases' key series, so it holds the retirement.
-            keys: Keys::Retiring(key_home::key_service(deployment).await?.with_retirement().1),
+            keys: Keys::Retiring(key_home::key_service(deployment, effects).await?.with_retirement().1),
             keyrings: key_home.keyrings(scope).await?,
         },
         due_keys: key_home.due_signing_keys(scope.cell.as_str(), scope.pool.as_str())?,
@@ -314,7 +317,7 @@ pub async fn worker_storage_media(
     Ok(StorageMedia {
         domain,
         objects,
-        keys: Keys::Shared(Arc::new(key_home::key_service(deployment).await?)),
+        keys: Keys::Shared(Arc::new(key_home::key_service(deployment, effects).await?)),
         keyrings: key_home.keyrings(scope).await?,
     })
 }
@@ -344,14 +347,15 @@ async fn cloud_objects(
     let wall = Arc::clone(effects.wall());
     match objects {
         CloudObjects::S3(location) => {
-            let aws = aws_config::defaults(aws_config::BehaviorVersion::latest()).load().await;
+            let http = aws_http(effects)?;
+            let aws = aws_config::defaults(aws_config::BehaviorVersion::latest()).http_client(http.clone()).load().await;
             let mut config = rtdb_s3::S3Config::new(location.bucket.clone());
             config.prefix = location.prefix.clone();
             config.region = aws.region().map(|region| region.as_ref().to_owned());
             let creds: Arc<dyn rtdb_s3::credential_port::S3CredentialPort> =
-                Arc::new(rtdb_cloud_identity::AwsDefaultChainSource::from_env_chain(wall).await?);
-            let opened = config.open(Arc::clone(&creds), Arc::clone(&io), root).await?;
-            let retirement = if with_retirement { Some(Arc::new(config.open_retirement(creds, io, root).await?)) } else { None };
+                Arc::new(rtdb_cloud_identity::AwsDefaultChainSource::from_sdk_config(&aws, wall)?);
+            let opened = config.open(http.clone(), Arc::clone(&creds), Arc::clone(&io), root).await?;
+            let retirement = if with_retirement { Some(Arc::new(config.open_retirement(http, creds, io, root).await?)) } else { None };
             Ok(OpenedObjects { opened, retirement })
         }
         CloudObjects::Azure(azure) => {
@@ -377,6 +381,12 @@ async fn cloud_objects(
             Ok(OpenedObjects { opened, retirement })
         }
     }
+}
+
+fn aws_http(effects: &Effects) -> Result<AwsHttpClient> {
+    AwsHttpClient::from_environment(
+        Arc::new(TcpNetwork::new(Arc::clone(effects.monotonic()))), rtdb_budget::memory::MemoryBudget::new(1 << 30),
+    )
 }
 
 fn cloud_object_http(

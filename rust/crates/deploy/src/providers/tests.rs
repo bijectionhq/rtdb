@@ -28,7 +28,7 @@ async fn a_local_deployment_keeps_its_registers_objects_and_keys_under_its_direc
     assert!(registers.get_tagged("probe").await.unwrap().is_some());
     assert!(directory.path().join("registers").exists());
 
-    let home = key_home(&deployment).await.unwrap();
+    let home = key_home(&deployment, &effects).await.unwrap();
     assert_eq!(home.domain().as_str(), "local");
     let scope = PoolAddress::new("cell", "pool").unwrap();
     let media = domain_media(&deployment, &home, &scope, &effects).await.unwrap();

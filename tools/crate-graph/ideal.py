@@ -69,7 +69,7 @@ USES = {
     'unit-store': 'blob keys log read-tiers scratch store trust',
     'azure': 'blob net outbound',
     'gcs': 'blob net outbound',
-    's3': 'blob keys',
+    's3': 'blob keys outbound',
     'store-fs': 'blob store',
     'source': 'keys net outbound tx',
     'source-kafka': 'net outbound source',

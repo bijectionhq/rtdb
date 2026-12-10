@@ -14,6 +14,7 @@ pub use version_step::valid_object_version;
 use std::sync::Arc;
 
 use rtdb_blob::{IoRegion, ObjectKey, OpenedProvider, RetirementHandle, StorageRoot, error::Result};
+use rtdb_outbound::AwsHttpClient;
 use serde::{Deserialize, Serialize};
 
 pub use blob_store::S3BlobStore;
@@ -57,21 +58,23 @@ impl S3Config {
     /// (`UnitSpace`, `ImmutableSpace`, `RegisterSpace`) under `storage_root` (Pass L §3.1).
     pub async fn open(
         &self,
+        http: AwsHttpClient,
         credentials: Arc<dyn credential_port::S3CredentialPort>,
         io: Arc<IoRegion>,
         storage_root: &StorageRoot,
     ) -> Result<OpenedProvider> {
-        blob_store::open_provider(self, credentials, io, storage_root).await
+        blob_store::open_provider(self, http, credentials, io, storage_root).await
     }
 
     /// Opens the retirement handle moved only to pass D's collector, using the retirement authority's
     /// credentials (Pass L §3.1, invariant 9).
     pub async fn open_retirement(
         &self,
+        http: AwsHttpClient,
         credentials: Arc<dyn credential_port::S3CredentialPort>,
         io: Arc<IoRegion>,
         storage_root: &StorageRoot,
     ) -> Result<RetirementHandle> {
-        blob_store::open_retirement(self, credentials, io, storage_root).await
+        blob_store::open_retirement(self, http, credentials, io, storage_root).await
     }
 }

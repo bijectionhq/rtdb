@@ -52,8 +52,8 @@ rtdb-native-api = { workspace = true, optional = true }
 rtdb-observe.workspace = true
 async-trait.workspace = true
 chrono.workspace = true
-aws-config = { version = "=1.13.0", optional = true }
-aws-sdk-cloudwatch = { version = "=1.136.0", default-features = false, features = ["default-https-client", "rt-tokio"], optional = true }
+aws-config = { workspace = true, optional = true }
+aws-sdk-cloudwatch = { version = "=1.136.0", default-features = false, features = ["rt-tokio"], optional = true }
 serde.workspace = true
 rtdb-outbound.workspace = true
 rtdb-source = { workspace = true, optional = true }

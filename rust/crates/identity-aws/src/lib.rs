@@ -30,7 +30,7 @@ use rtdb_value::error::{Anomaly, Code, Result};
 use rustls::pki_types::CertificateDer;
 
 use rtdb_effects::WallClock;
-use rtdb_outbound::{HttpClient, Infrastructure, NonZeroTimeout};
+use rtdb_outbound::{AwsHttpClient, HttpClient, Infrastructure, NonZeroTimeout};
 use rtdb_identity::{Certificate, Certified, ClientDomain, IdentityPort, NodeKey, NodeSubject, SubjectCodec, Trust, Usage,
     issuance::CertificateAuthority};
 
@@ -189,8 +189,10 @@ impl FunctionUrlPort {
     }
 
     /// Credentials from the ECS task role, through the default chain.
-    pub async fn from_environment(url: &str, trust: Trust, wall: Arc<dyn WallClock>, http: HttpClient<Infrastructure>) -> Result<Arc<Self>> {
-        let config = aws_config::load_defaults(aws_config::BehaviorVersion::latest()).await;
+    pub async fn from_environment(
+        url: &str, trust: Trust, wall: Arc<dyn WallClock>, http: HttpClient<Infrastructure>, aws: AwsHttpClient,
+    ) -> Result<Arc<Self>> {
+        let config = aws_config::defaults(aws_config::BehaviorVersion::latest()).http_client(aws).load().await;
         let region = config
             .region()
             .map(|region| region.as_ref().to_owned())

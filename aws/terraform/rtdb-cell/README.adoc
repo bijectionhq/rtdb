@@ -30,6 +30,7 @@ The cell passes `aws.replica` and nothing else for the recovery region: the modu
 | `identity` | Optional: an existing issuance function, in this account, and the cell's CA.
 | `ca`, `issuer`, `issuer_log_retention_days` | The module's own CA and the issuance function's zip, when `identity` is null.
 | `issuer_https_ca_pem` | The pinned HTTPS trust anchors for the issuance function URL.
+| `aws_https_ca_pem` | The pinned HTTPS trust anchors for S3, KMS, CloudWatch and the issuance function's ACM PCA connection.
 | `keepers` | The composed Logkeeper keepers: `subnet_ids` (one per zone, at least three), `per_zone`, `instance_type`, `ami_id`, `image_repository_name`, `image_digest`, `q_ms`, `segment_expiry_secs`, `metrics_security_group_ids`.
 | `assignment_root` | Optional: the cell's KMS assignment key by ARN (`kms_key_arn`), an asymmetric `SIGN_VERIFY` key whose public half the control process registers as the cell's first grant root at genesis.
 | `genesis_pools` | Initial data pool name by pool class for classes named by `genesis_databases`. Use those same names when applying the independent pool roots.

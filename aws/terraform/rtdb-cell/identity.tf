@@ -136,6 +136,8 @@ resource "aws_lambda_function" "issuer" {
       RTDB_ISSUER_CELL          = var.cell
       RTDB_ISSUER_CA_ARN        = aws_acmpca_certificate_authority.cell[0].arn
       RTDB_ISSUER_SUBJECT_CODEC = "logkeeper"
+      RTDB_AWS_HTTPS_CA_PEM     = var.aws_https_ca_pem
+      RTDB_AWS_HTTPS_ORIGINS    = "https://acm-pca.${local.region}.${local.aws_suffix}"
       # Every data pool certificate also names `<pool>.<hostname>`, which its nodes present to clients.
       RTDB_ISSUER_CLIENT_DOMAIN = var.ingress.dns.hostname
     }

@@ -115,10 +115,14 @@ async fn configure() -> Result<(Issuance<AwsAttestation>, PrivateCa), String> {
     if PoolAddress::control(&cell).is_err() {
         return Err("RTDB_ISSUER_CELL is not a cell name".into());
     }
-    let config = aws_config::load_defaults(aws_config::BehaviorVersion::latest()).await;
     use rtdb_identity::{SubjectCodec, UrnSubjectCodec};
     use rtdb_identity::subject::logkeeper::{KEEPERS_POOL, LogkeeperSubjectCodec};
     use std::{env::VarError, sync::Arc};
+
+    let network = Arc::new(rtdb_net::TcpNetwork::new(rtdb_effects::system::monotonic()));
+    let memory = rtdb_budget::memory::MemoryBudget::new(2 << 20);
+    let http = rtdb_outbound::AwsHttpClient::from_environment(network, memory).map_err(|error| error.to_string())?;
+    let config = aws_config::defaults(aws_config::BehaviorVersion::latest()).http_client(http).load().await;
 
     let (codec, reserved_pool): (Arc<dyn SubjectCodec>, _) = match std::env::var("RTDB_ISSUER_SUBJECT_CODEC").as_deref() {
         Ok("rtdb") | Err(VarError::NotPresent) => (Arc::new(UrnSubjectCodec::rtdb()), None),

@@ -21,6 +21,7 @@ locals {
   partition   = data.aws_partition.current.partition
   account     = data.aws_caller_identity.current.account_id
   region      = data.aws_region.current.region
+  aws_suffix  = data.aws_partition.current.dns_suffix
   peer_port   = 3001
   client_port = 6432
   jobs_port   = 3002
@@ -75,10 +76,27 @@ locals {
   # Run as `sh -ec SCRIPT rtdb`. It writes the trust anchor to a private directory, then the configuration document:
   # the deployment, the process section with the task's address and zone filled in, and the engine settings indented
   # under the process section's `engine`. Every process of the cell, the pools' included, runs it.
+  s3_primary = "s3.${local.region}.${local.aws_suffix}"
+  s3_replica = "s3.${var.recovery_region}.${local.aws_suffix}"
+  aws_api_origins = [for host in [
+    local.s3_primary,
+    local.s3_replica,
+    "${aws_s3_bucket.data.bucket}.${local.s3_primary}",
+    "${aws_s3_bucket.registers.bucket}.${local.s3_primary}",
+    "${aws_s3_bucket.primary_keys.bucket}.${local.s3_primary}",
+    "${aws_s3_bucket.replica_keys.bucket}.${local.s3_replica}",
+    "kms.${local.region}.${local.aws_suffix}",
+    "kms.${var.recovery_region}.${local.aws_suffix}",
+    "monitoring.${local.region}.${local.aws_suffix}",
+  ] : "https://${host}"]
+
   launcher = <<-SH
     umask 077
     cd "$(mktemp -d /tmp/rtdb.XXXXXXXX)"
     printf '%s' "$RTDB_TRUST" > trust.pem
+    export RTDB_AWS_HTTPS_CA_PEM="$(printf '%s' '${base64encode(var.aws_https_ca_pem)}' | base64 -d)"
+    export RTDB_AWS_HTTPS_ORIGINS='${join(" ", local.aws_api_origins)}'
+    export RTDB_AWS_METADATA=ecs
     address=127.0.0.1
     zone=local
     if [ "$${RTDB_ADVERTISE:-0}" = 1 ]; then

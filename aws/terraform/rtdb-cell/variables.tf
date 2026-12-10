@@ -125,6 +125,16 @@ variable "issuer_https_ca_pem" {
   }
 }
 
+variable "aws_https_ca_pem" {
+  description = "Pinned PEM trust anchors for AWS API hosts used by RTDB and by the ACM PCA issuance function."
+  type        = string
+  nullable    = false
+  validation {
+    condition     = can(regex("-----BEGIN CERTIFICATE-----", var.aws_https_ca_pem))
+    error_message = "Supply the PEM trust anchors for RTDB's AWS API connections."
+  }
+}
+
 variable "issuer_log_retention_days" {
   description = "Retention, in days, of the issuance function's log group, when this module creates the function."
   type        = number

@@ -10,15 +10,16 @@ use crate::deployment::S3Location;
 
 /// The registers under `location`, with conditional puts.
 pub(super) async fn s3(location: &S3Location, effects: &Effects) -> Result<rtdb_blob::RegisterSpace> {
-    let aws = aws_config::defaults(aws_config::BehaviorVersion::latest()).load().await;
+    let http = super::aws_http(effects)?;
+    let aws = aws_config::defaults(aws_config::BehaviorVersion::latest()).http_client(http.clone()).load().await;
     let mut cfg = rtdb_s3::S3Config::new(location.bucket.clone());
     cfg.region = aws.region().map(|r| r.as_ref().to_owned());
     cfg.endpoint = aws.endpoint_url().map(str::to_owned);
-    let creds = Arc::new(rtdb_cloud_identity::AwsDefaultChainSource::from_env_chain(Arc::clone(effects.wall())).await?);
+    let creds = Arc::new(rtdb_cloud_identity::AwsDefaultChainSource::from_sdk_config(&aws, Arc::clone(effects.wall()))?);
     let storage_root = match location.prefix.as_deref() {
         None | Some("") => StorageRoot::root(),
         Some(prefix) => StorageRoot::parse(prefix)?,
     };
-    let opened = cfg.open(creds, rtdb_blob::IoRegion::new(), &storage_root).await?;
+    let opened = cfg.open(http, creds, rtdb_blob::IoRegion::new(), &storage_root).await?;
     Ok(opened.registers)
 }

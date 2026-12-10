@@ -9,7 +9,7 @@
 -- Each HTTPS exchange verifies the server under explicitly configured trust anchors.
 -- OIDC uses the anchor bundle attached to the issuer for discovery and all issuer-advertised endpoints.
 -- Infrastructure grants admit only the exact configured HTTP origins.
--- Azure Blob Storage, GCS, the signed issuance function, OTLP and Azure Monitor connect with Infrastructure grants and supply configured anchors for HTTPS.
+-- Azure Blob Storage, GCS, AWS SDK HTTPS clients, the signed issuance function, OTLP and Azure Monitor connect with Infrastructure grants and supply configured anchors for HTTPS.
 -- A configured instance metadata service has a typed Infrastructure target that URL admission cannot produce.
 -- If any address in a resolution is refused, no address in that resolution is dialed.
 -- A dial uses only a resolved and admitted address.

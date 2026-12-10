@@ -72,20 +72,32 @@ pub struct Infrastructure {
 }
 
 impl Infrastructure {
-    pub(crate) fn aws_metadata(&self, uri: &http::Uri) -> Result<MetadataDestination> {
+    pub(crate) fn aws_metadata<B>(&self, request: &http::Request<B>) -> Result<MetadataDestination> {
         let service = match self.metadata {
             Some(service @ (MetadataService::Ec2Ipv4 | MetadataService::Ec2Ipv6 | MetadataService::Ecs)) => service,
             _ => return Err(egress_denied("AWS instance or task credentials require a configured metadata grant")),
         };
-        let matches_service = uri.host()
-            .and_then(|host| host.trim_start_matches('[').trim_end_matches(']').parse::<IpAddr>().ok())
-            .is_some_and(|host| host == service.address().ip());
-        if uri.scheme() != Some(&http::uri::Scheme::HTTP) || uri.port_u16().unwrap_or(80) != 80 || !matches_service {
-            return Err(egress_denied("AWS plaintext traffic is limited to the configured metadata service"));
-        }
+        let uri = request.uri();
         let path = uri.path_and_query().cloned()
             .ok_or_else(|| egress_denied("AWS metadata request requires a path"))?;
-        self.metadata(path)
+        let destination = self.metadata(path)?;
+        let matches_service = uri.authority().is_some_and(|authority| {
+            authority.as_str() == destination.http.http_authority() || authority.as_str() == service.address().to_string()
+        });
+        if uri.scheme() != Some(&http::uri::Scheme::HTTP) || !matches_service {
+            return Err(egress_denied("AWS plaintext traffic is limited to the configured metadata service"));
+        }
+        let headers = request.headers();
+        let service_auth = headers.get(http::header::AUTHORIZATION).is_some_and(|value| {
+            service != MetadataService::Ecs || request.method() != http::Method::GET
+                || value.as_bytes().starts_with(b"AWS4")
+        });
+        if service_auth || headers.contains_key(http::header::PROXY_AUTHORIZATION)
+            || headers.contains_key("x-amz-security-token") || headers.contains_key("x-amz-date")
+        {
+            return Err(egress_denied("AWS metadata cannot carry service credentials"));
+        }
+        Ok(destination)
     }
 
     pub fn new(
