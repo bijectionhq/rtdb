@@ -80,8 +80,8 @@
         "rust/crates/shard/src/own_log.rs"
       ],
       "require": {
-        "a split's receiver carries the moved places' kept totals from the giver's head before its Adopted (SHARD-v2 ix-guard, R28, V8)": "let carried = receiver\\.carry_kept_totals\\(giver_head, handoff\\.place, &handoff\\.places\\)\\?;\\s*(?://[^\\n]*\\s*)*let staged = [^;]*;\\s*Ok\\(\\(tail, carried(?: \\|\\| staged)?\\)\\)",
-        "a merge into home publishes the carries it folded before it appends its Adopted (SHARD-v2 ix-guard, R28, V8)": "let carried = home_writer\\.carry_kept_totals\\(giver\\.head\\(\\), handoff\\.place, &handoff\\.places\\)\\?;\\s*(?:let carried = home_writer\\.carry_staged_parts\\([^;]*;\\s*)?(?://[^\\n]*\\s*)*carries_durable = home_writer\\.publish_carries\\(flush, carried\\)\\.await\\?;\\s*let root = [^;]*;\\s*home_writer\\.append_adopted\\(",
+        "a split's receiver carries the moved places' kept totals from the giver's head before its Adopted (SHARD-v2 ix-guard, R28, V8)": "let carried = receiver\\.carry_kept_totals\\(giver_head, handoff\\.place, &handoff\\.places\\)\\?;\\s*(?://[^\\n]*\\s*)*let staged = receiver\\.carry_staged_parts\\(giver_head, handoff\\.place, &handoff\\.places\\)\\.await\\?;\\s*Ok\\(\\(tail, carried \\|\\| staged\\)\\)",
+        "a merge into home publishes the carries it folded before it appends its Adopted (SHARD-v2 ix-guard, R28, V8)": "let carried = home_writer\\.carry_kept_totals\\(giver\\.head\\(\\), handoff\\.place, &handoff\\.places\\)\\?;\\s*let carried = home_writer\\.carry_staged_parts\\(giver\\.head\\(\\), handoff\\.place, &handoff\\.places\\)\\.await\\? \\|\\| carried;\\s*(?://[^\\n]*\\s*)*carries_durable = home_writer\\.publish_carries\\(flush, carried\\)\\.await\\?;\\s*let root = [^;]*;\\s*home_writer\\.append_adopted\\(",
         "a merged giver is disposed of only once the carries are durable, beside its re-admission (SHARD-v2 ix-guard, R28, V8)": "home_writer\\.readmit_merged\\([^;]*;[\\s\\S]*?(?://[^\\n]*\\s*)*if !carries_durable \\{[^}]*\\}\\s*databases\\.dispose\\(port\\.database\\(\\)\\)\\.await\\?;"
       }
     },
@@ -90,7 +90,7 @@
         "rust/crates/shard/src/remote_topology.rs"
       ],
       "require": {
-        "a merge driven from home publishes the carries it folded from the followed head before it appends its Adopted (SHARD-v2 ix-guard, R28, V8)": "let followed = heads\\.durable_head\\(giver\\)\\.await\\?\\.head;\\s*let carried = home_writer\\.carry_kept_totals\\(&followed, handoff\\.place, &handoff\\.places\\)\\?;\\s*(?:let carried = home_writer\\.carry_staged_parts\\([^;]*;\\s*)?(?://[^\\n]*\\s*)*carries_durable = home_writer\\.publish_carries\\(flush, carried\\)\\.await\\?;\\s*let root = [^;]*;\\s*adopted = home_writer\\.append_adopted\\(",
+        "a merge driven from home publishes the carries it folded from the followed head before it appends its Adopted (SHARD-v2 ix-guard, R28, V8)": "let followed = heads\\.durable_head\\(giver\\)\\.await\\?\\.head;\\s*let carried = home_writer\\.carry_kept_totals\\(&followed, handoff\\.place, &handoff\\.places\\)\\?;\\s*let carried = home_writer\\.carry_staged_parts\\(&followed, handoff\\.place, &handoff\\.places\\)\\.await\\? \\|\\| carried;\\s*(?://[^\\n]*\\s*)*carries_durable = home_writer\\.publish_carries\\(flush, carried\\)\\.await\\?;\\s*let root = [^;]*;\\s*adopted = home_writer\\.append_adopted\\(",
         "a merge driven from home disposes of the giver only once the carries are durable (SHARD-v2 ix-guard, R28, V8)": "if !carries_durable \\{[^}]*\\}\\s*match databases\\.dispose\\(database\\)\\.await",
         "a receiver on another node carries from the giver's head it is handed (SHARD-v2 ix-guard, R28, V8)": "adopt_tail\\(complete, home_log, giver_log, giver_head, handoff, receiver, frontier, unpublished, flush\\)"
       }

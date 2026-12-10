@@ -6353,6 +6353,37 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_the_staged_part_carry_beside_the_kept_totals_and_slots_drops_neither(self):
+        # c1cba72496 widened these laws to admit the staged-part carry; each is pinned to its exact form again, so the carry
+        # can neither shadow away the kept-total flag nor stand in for a statement that undoes a carry (needs-xact-stage-2 audit).
+        staged_split = "let staged = receiver.carry_staged_parts(giver_head, handoff.place, &handoff.places).await?;"
+        staged_home = "let carried = home_writer.carry_staged_parts(giver.head(), handoff.place, &handoff.places).await? || carried;"
+        staged_remote = "let carried = home_writer.carry_staged_parts(&followed, handoff.place, &handoff.places).await? || carried;"
+        for shell, law, original, mutants in (
+            ("shard-kept-totals",
+             "a split's receiver carries the moved places' kept totals from the giver's head before its Adopted (SHARD-v2 ix-guard, R28, V8)",
+             "    Ok((tail, carried || staged))", ("    Ok((tail, staged))", "    Ok((tail, carried))")),
+            ("shard-kept-totals",
+             "a split's receiver carries the moved places' kept totals from the giver's head before its Adopted (SHARD-v2 ix-guard, R28, V8)",
+             staged_split, ("let staged = return Ok((tail, false));", "let staged = false;")),
+            ("shard-kept-totals",
+             "a merge into home publishes the carries it folded before it appends its Adopted (SHARD-v2 ix-guard, R28, V8)",
+             staged_home, (staged_home.replace("|| carried", "&& carried"), staged_home.replace(" || carried", ""))),
+            ("shard-kept-totals",
+             "a merge driven from home publishes the carries it folded from the followed head before it appends its Adopted (SHARD-v2 ix-guard, R28, V8)",
+             staged_remote, (staged_remote.replace("|| carried", "&& carried"), staged_remote.replace(" || carried", ""))),
+            ("shard-slots-move",
+             "a split's receiver carries the moved places' deadline slots into its own database before its Adopted (SHARD-v2 R12, SHARD-v1 V8)",
+             staged_split, (staged_split.replace("&handoff.places", "&[]"),)),
+            ("shard-slots-move",
+             "a merge into home carries the giver's deadline slots before home's Adopted (SHARD-v2 R12, V8)",
+             staged_home, (staged_home.replace("&handoff.places", "&[]"),)),
+            ("shard-slots-move",
+             "a merge driven from home carries the giver's slots, read from its taken-over database, before home's Adopted (SHARD-v2 R12, V8)",
+             staged_remote, (staged_remote.replace("&handoff.places", "&[]"),)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_the_owners_answers_tile_the_cell_space_at_the_pinned_cut(self):
         shell = "cell-tiling"
         names = "each owner's answer names exactly the cells it owns at the pinned cut (SHARD-v2 R57 §4)"
