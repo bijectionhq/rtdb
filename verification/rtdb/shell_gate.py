@@ -9662,6 +9662,23 @@ class ShellTests(unittest.TestCase):
             "/// Stateless verdict recomputed",
             ("pub fn make_condemned(id: SpaceId) -> CondemnedSeries { CondemnedSeries(id) }\n\n/// Stateless verdict recomputed",),
         )
+        gone_arm = "kernel_step::Disposal::Gone => DisposalVerdict::Gone(CondemnedSeries::from_gone(db)),"
+        self.check_rejected_replacements(
+            "disposal-tombstone",
+            "the Gone branch mints the database's CondemnedSeries",
+            gone_arm,
+            ("kernel_step::Disposal::Gone => DisposalVerdict::Sweep,",),
+        )
+        sweep_arm = "kernel_step::Disposal::Sweep => DisposalVerdict::Sweep,"
+        self.check_forbidden_replacements(
+            "disposal-tombstone",
+            "CondemnedSeries has no second construction site in disposal",
+            sweep_arm,
+            (
+                "kernel_step::Disposal::Sweep => DisposalVerdict::Gone(CondemnedSeries::from_gone(db)),",
+                "kernel_step::Disposal::Sweep => DisposalVerdict::Gone(CondemnedSeries(SpaceId::catalog(db.into()))),",
+            ),
+        )
 
     def test_pass_d_reclaim_kernel_laws_five_through_eight(self):
         # Law (5): only Known-unreachable is reclaimed; uncertified ranges project to Unknown and Unknown is Keep.

@@ -8,10 +8,12 @@
         "disposal_verdict never reads a local clock": "SystemTime|std::time::Instant|tokio::time|\\.wall\\b",
         "CondemnedSeries cannot expose a public field": "pub\\s+struct\\s+CondemnedSeries\\s*\\(\\s*pub\\b",
         "CondemnedSeries cannot expose a public constructor": "(?:pub\\s+fn\\s+\\w+\\s*\\([^)]*\\)\\s*->\\s*CondemnedSeries\\b|impl\\s+CondemnedSeries\\s*\\{(?:(?!\\n\\})[\\s\\S])*?pub\\s+fn\\s+\\w+\\s*\\([^)]*\\)\\s*->\\s*(?:Self|CondemnedSeries)\\b)",
+        "CondemnedSeries has no second construction site in disposal": "\\b(?:(?<!struct )CondemnedSeries\\s*\\(|Self\\s*::\\s*from_gone\\b|CondemnedSeries\\s*::\\s*from_gone\\b(?=[\\s\\S]*\\bCondemnedSeries\\s*::\\s*from_gone\\b))",
         "CondemnedSeries cannot implement Default or From": "impl\\s+(?:Default|From<[^>]*>)\\s+for\\s+CondemnedSeries\\b"
       },
       "require": {
-        "CondemnedSeries has a private field and only a module-private from_gone constructor": "pub\\s+struct\\s+CondemnedSeries\\(SpaceId\\);\\s*impl\\s+CondemnedSeries\\s*\\{\\s*fn\\s+from_gone\\(database:\\s*Uuid\\)\\s*->\\s*Self\\s*\\{\\s*Self\\(SpaceId::catalog\\(database\\.into\\(\\)\\)\\)\\s*\\}\\s*pub\\s+fn\\s+space\\(&self\\)\\s*->\\s*SpaceId\\s*\\{\\s*self\\.0\\s*\\}\\s*\\}"
+        "CondemnedSeries has a private field and only a module-private from_gone constructor": "pub\\s+struct\\s+CondemnedSeries\\(SpaceId\\);\\s*impl\\s+CondemnedSeries\\s*\\{\\s*fn\\s+from_gone\\(database:\\s*Uuid\\)\\s*->\\s*Self\\s*\\{\\s*Self\\(SpaceId::catalog\\(database\\.into\\(\\)\\)\\)\\s*\\}\\s*pub\\s+fn\\s+space\\(&self\\)\\s*->\\s*SpaceId\\s*\\{\\s*self\\.0\\s*\\}\\s*\\}",
+        "the Gone branch mints the database's CondemnedSeries": "kernel_step::Disposal::Gone\\s*=>\\s*DisposalVerdict::Gone\\(CondemnedSeries::from_gone\\(db\\)\\),"
       }
     },
     {
