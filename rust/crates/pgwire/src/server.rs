@@ -10,7 +10,6 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinSet;
-use tokio_rustls::server::TlsStream;
 use tokio_util::sync::CancellationToken;
 use crate::{ServerConfig, error::network};
 
@@ -19,7 +18,7 @@ use crate::{ServerConfig, error::network};
 pub async fn serve<S>(
     process: i32,
     stream: S,
-    address: SocketAddr,
+    address: Option<SocketAddr>,
     encrypted: bool,
     proof: ConnectionProof,
     host: SessionHost,
@@ -136,7 +135,7 @@ pub struct ServerStatus { pub active_connections: usize, pub pending_connections
 
 trait AcceptedIo: AsyncRead + AsyncWrite + Unpin + Send {}
 impl<T: AsyncRead + AsyncWrite + Unpin + Send> AcceptedIo for T {}
-type PendingConnection = (Box<dyn AcceptedIo>, SocketAddr, bool, ConnectionProof);
+type PendingConnection = (Box<dyn AcceptedIo>, Option<SocketAddr>, bool, ConnectionProof);
 
 #[derive(Clone)]
 pub struct ServerHandle {
@@ -152,17 +151,8 @@ impl ServerHandle {
     pub fn shutdown(&self) { self.shutdown.cancel(); }
     pub fn status(&self) -> ServerStatus { self.status.borrow().clone() }
     pub fn watch_status(&self) -> watch::Receiver<ServerStatus> { self.status.clone() }
-    pub fn accept_pool_client(&self, stream: TlsStream<TcpStream>, remote: SocketAddr) -> Result<()> {
-        let _ = stream.get_ref().0.set_nodelay(true);
-        let proof = match stream.get_ref().1.peer_certificates().and_then(|chain| chain.first()) {
-            Some(cert) => ConnectionProof::from_x509_der(cert.as_ref())?,
-            None => ConnectionProof::Anonymous,
-        };
-        self.pooled.try_send((Box::new(stream), remote, true, proof))
-            .map_err(|_| Anomaly::from_code(crate::errors::POOL_CAPACITY, "The pool pgwire listener cannot accept this connection"))
-    }
     /// Hands an already-accepted connection (from `rtdb-host`'s `AcceptLoop`) to this PostgreSQL server.
-    pub fn serve_connection<S>(&self, stream: S, remote: SocketAddr, encrypted: bool, proof: ConnectionProof) -> Result<()>
+    pub fn serve_connection<S>(&self, stream: S, remote: Option<SocketAddr>, encrypted: bool, proof: ConnectionProof) -> Result<()>
     where
         S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
     {
@@ -236,7 +226,7 @@ impl ServerDriver {
                 },
                 inspection = inspections.join_next(), if !inspections.is_empty() => match inspection {
                     Some(Err(error)) => { failure = Some(Anomaly::from_code(crate::errors::STARTUP_INSPECTION, error.to_string())); break; }
-                    Some(Ok(Some((stream, address)))) => Some((Box::new(stream) as Box<dyn AcceptedIo>, address, false, ConnectionProof::Anonymous)),
+                    Some(Ok(Some((stream, address)))) => Some((Box::new(stream) as Box<dyn AcceptedIo>, Some(address), false, ConnectionProof::Anonymous)),
                     Some(Ok(None)) | None => None,
                 },
                 pooled = self.pooled.recv(), if pooled_open => match pooled {
@@ -257,7 +247,7 @@ impl ServerDriver {
                         let pending_places = pending.len() + inspections.len();
                         if !self.config.gateway_listener {
                             if let Err(error) = stream.set_nodelay(true) { failure = Some(network(error)); break; }
-                            Some((Box::new(Rewound::new(stream)) as Box<dyn AcceptedIo>, address, false, ConnectionProof::Anonymous))
+                            Some((Box::new(Rewound::new(stream)) as Box<dyn AcceptedIo>, Some(address), false, ConnectionProof::Anonymous))
                         } else if tasks.len() + pending_places < self.config.maximum_connections.saturating_add(self.config.pending_connections) {
                             inspections.spawn(inspect_startup(stream, address, self.config.authentication_timeout));
                             None

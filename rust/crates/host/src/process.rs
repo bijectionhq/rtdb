@@ -46,7 +46,7 @@ use rtdb_edge::front::{FlightIngress, Front, PgwireIngress};
 use rtdb_edge::ingress::Ingress;
 use rtdb_cell::peer::advertised;
 use rtdb_cell::peer::node::{AdapterIngress, NodeHandler, ShardPorts};
-use rtdb_net::Network;
+use rtdb_net::{NetAddress, NetStream, Network};
 use rtdb_cell::zone_peers;
 
 /// How long a node's drain may take: inside ECS's `stopTimeout = 90` (SPEC §5.5).
@@ -349,16 +349,20 @@ pub(crate) async fn followed_attachment(
 
 struct PoolPgwire(rtdb_pgwire::ServerHandle);
 impl PgwireIngress for PoolPgwire {
-    fn client(&self, stream: tokio_rustls::server::TlsStream<tokio::net::TcpStream>, remote: SocketAddr) -> Result<()> {
-        self.0.accept_pool_client(stream, remote)
+    fn client(&self, stream: NetStream) -> Result<()> {
+        let peer = stream.peer_addr().as_tcp();
+        let proof = stream.connection_proof()?;
+        self.0.serve_connection(stream, peer, true, proof)
     }
 }
 
 pub(crate) struct PoolFlight(pub(crate) rtdb_flight_sql::ServerHandle);
 
 impl FlightIngress for PoolFlight {
-    fn client(&self, stream: tokio_rustls::server::TlsStream<tokio::net::TcpStream>, remote: SocketAddr) -> Result<()> {
-        self.0.accept_pool_client(stream, remote)
+    fn client(&self, stream: NetStream) -> Result<()> {
+        let peer = stream.peer_addr().as_tcp();
+        let proof = stream.connection_proof()?;
+        self.0.serve_connection(stream, peer, proof)
     }
 
 }
@@ -546,9 +550,19 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
     let pgwire = server.primary_pgwire().map(|handle| Arc::new(PoolPgwire(handle.clone())) as Arc<dyn PgwireIngress>);
     let flight = server.flight().map(|handle| Arc::new(PoolFlight(handle.clone())));
     let peer = settings.network.bind(settings.peer.into()).await?;
-    let client = TcpListener::bind(settings.client).await.map_err(io)?;
     let peer_address = peer.local_addr();
-    let client_address = client.local_addr().map_err(io)?;
+    let client_bind = match peer_address.as_memory() {
+        Some(name) => {
+            let port = match settings.client.port() {
+                0 => rtdb_edge::ingress::NODE_CLIENT_PORT,
+                port => port,
+            };
+            NetAddress::memory(format!("{name}:{port}"))
+        }
+        None => settings.client.into(),
+    };
+    let client = settings.network.bind(client_bind).await?;
+    let client_address = client.local_addr();
     let addr = advertised(&peer_address, settings.advertise_host.as_deref())?;
     let registers = settings.registers.clone();
     let Supervision { mut driver, commands, lifecycle: host_lifecycle } = HostDriver::supervise();
@@ -616,7 +630,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
     driver.spawn(server_driver.run());
     { let agent = Arc::clone(&agent); let cancellation = cancellation.clone(); driver.spawn(async move { agent.run(cancellation).await; Ok(()) }); }
     let front = Arc::new(Front { pool: pool.as_str().to_owned(), tls: settings.client_tls, pgwire, flight: flight.clone().map(|flight| flight as Arc<dyn FlightIngress>) });
-    driver.spawn(rtdb_edge::front::serve(client, front, cancellation.clone()));
+    driver.spawn(rtdb_edge::front::serve(client, front, effects.monotonic().clone(), cancellation.clone()));
     let heads = Arc::clone(&settings.heads);
     let roots_rotated = Arc::new(move |version| heads.roots_rotated(version));
     if let Some(front) = &shard_front {
@@ -665,19 +679,19 @@ pub(crate) async fn start_ingress(sections: IngressSections, providers: IngressP
     let IngressProviders { effects, trust, registers: store, network, observers: _observers } = providers;
     let wall = Arc::clone(effects.wall());
     let registers = Registers::new(store);
-    let membership_client = MembershipClient::new(network, cell.as_str(), trust)?;
+    let membership_client = MembershipClient::new(network.clone(), cell.as_str(), trust)?;
     let router = CellRouter::new(registers.clone(), cell, options.route_ttl, None, Arc::clone(&wall));
     let membership = Arc::clone(router.membership());
     let seats = rtdb_cell::head_access::SeatView::default();
     let seat_follower = rtdb_cell::head_access::SeatViewFollower::ingress(
         registers.control_records().seat_routes(), seats.clone(), Arc::clone(&membership),
     );
-    let ingress = Ingress::new(router, seats, options)?;
+    let ingress = Ingress::new(network.clone(), router, seats, options)?;
     let mut listeners = Vec::with_capacity(listen_addrs.len());
     let mut bound = Vec::with_capacity(listen_addrs.len());
     for addr in listen_addrs {
-        let listener = TcpListener::bind(addr).await.map_err(io)?;
-        bound.push(listener.local_addr().map_err(io)?);
+        let listener = network.bind(addr.into()).await?;
+        bound.push(listener.local_addr());
         listeners.push(listener);
     }
     let Supervision { mut driver, commands, lifecycle } = HostDriver::supervise();
@@ -705,7 +719,6 @@ pub(crate) async fn start_ingress(sections: IngressSections, providers: IngressP
     Ok((HostHandle::new(commands, lifecycle, None), driver))
 }
 
-fn io(error: std::io::Error) -> Anomaly { Anomaly::from_code(crate::errors::MULTI_LISTENER, error.to_string()) }
 
 /// What one process brings to its zone's peer cache.
 pub(crate) struct PeerCache<'a> {

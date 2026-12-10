@@ -4,7 +4,6 @@ use std::{future::Future, sync::Arc, sync::atomic::{AtomicU64, Ordering}, time::
 
 use rtdb_effects::Monotonic;
 use rtdb_value::error::Result;
-use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
@@ -67,6 +66,7 @@ pub struct Listening {
     metrics: Arc<AcceptMetrics>,
     monotonic: Arc<dyn Monotonic>,
     shutdown: CancellationToken,
+    shutdown_grace: Duration,
 }
 
 impl Listening {
@@ -86,7 +86,18 @@ impl Listening {
             metrics,
             monotonic,
             shutdown,
+            shutdown_grace: Duration::ZERO,
         }
+    }
+
+    pub fn with_permits(mut self, permits: Arc<Semaphore>) -> Self {
+        self.permits = permits;
+        self
+    }
+
+    pub fn with_shutdown_grace(mut self, grace: Duration) -> Self {
+        self.shutdown_grace = grace;
+        self
     }
 
     pub fn local_addr(&self) -> NetAddress {
@@ -108,6 +119,7 @@ impl Listening {
         let refuse = Arc::new(refuse);
         let mut backoff = self.config.backoff_initial;
         let mut tasks = JoinSet::new();
+        let connections = CancellationToken::new();
         // Keep saturated clients that wait on protocol refusal from accumulating tasks.
         let refusals = Arc::new(Semaphore::new(self.config.max_connections.max(1)));
 
@@ -136,7 +148,7 @@ impl Listening {
             };
 
             let within = self.config.handshake_timeout;
-            let shutdown = self.shutdown.clone();
+            let shutdown = connections.clone();
             let Ok(permit) = self.permits.clone().try_acquire_owned() else {
                 self.metrics.refused_permits.fetch_add(1, Ordering::Relaxed);
                 if let Ok(refusal_permit) = refusals.clone().try_acquire_owned() {
@@ -183,37 +195,18 @@ impl Listening {
                 }).await;
             });
         }
+        drop(self.listener);
+        if !self.shutdown_grace.is_zero()
+            && crate::timeout(self.monotonic.as_ref(), self.shutdown_grace, async {
+                while tasks.join_next().await.is_some() {}
+            }).await.is_some()
+        {
+            return Ok(());
+        }
+        connections.cancel();
         while tasks.join_next().await.is_some() {}
         Ok(())
     }
-}
-
-/// Runs the client front's raw connection tasks until cancelled.
-pub async fn serve_tcp<Serve, ServeFut>(
-    listener: TcpListener,
-    cancellation: CancellationToken,
-    serve: Serve,
-)
-where
-    Serve: Fn(TcpStream) -> ServeFut + Send + Sync,
-    ServeFut: std::future::Future<Output = ()> + Send + 'static,
-{
-    let tasks = tokio_util::task::TaskTracker::new();
-    loop {
-        let (client, _) = tokio::select! {
-            biased;
-            _ = cancellation.cancelled() => break,
-            accepted = listener.accept() => match accepted { Ok(accepted) => accepted, Err(_) => continue },
-        };
-        let _ = client.set_nodelay(true);
-        let cancellation = cancellation.child_token();
-        let connection = serve(client);
-        tasks.spawn(async move {
-            cancellation.run_until_cancelled(connection).await;
-        });
-    }
-    tasks.close();
-    tasks.wait().await;
 }
 
 #[cfg(test)]

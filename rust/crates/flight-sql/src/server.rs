@@ -16,8 +16,8 @@ use rtdb_net::{
 };
 use rtdb_session::host::SessionHost;
 use rtdb_value::error::{Anomaly, Result};
-use tokio::{net::TcpStream, sync::watch};
-use tokio_rustls::{rustls, server::TlsStream};
+use tokio::sync::watch;
+use rustls;
 use tokio_util::sync::CancellationToken;
 
 use crate::{FlightPorts, FlightTransport, service::Service};
@@ -39,7 +39,6 @@ pub struct ServerHandle {
     cancellation: CancellationToken,
     status: watch::Receiver<ServerStatus>,
     ingress: ConnectionIngress<GuardedTransport>,
-    monotonic: Arc<dyn rtdb_effects::Monotonic>,
 }
 
 impl ServerHandle {
@@ -47,14 +46,6 @@ impl ServerHandle {
     pub fn shutdown(&self) { self.cancellation.cancel(); }
     pub fn status(&self) -> ServerStatus { self.status.borrow().clone() }
     pub fn watch_status(&self) -> watch::Receiver<ServerStatus> { self.status.clone() }
-
-    pub fn accept_pool_client(&self, stream: TlsStream<TcpStream>, remote: SocketAddr) -> Result<()> {
-        let proof = match stream.get_ref().1.peer_certificates().and_then(|chain| chain.first()) {
-            Some(cert) => ConnectionProof::from_x509_der(cert.as_ref())?,
-            None => ConnectionProof::Anonymous,
-        };
-        self.serve_connection(NetStream::plain(stream, remote.into(), self.monotonic.clone()), Some(remote), proof)
-    }
 
     pub fn accept_pool_relay(&self, stream: NetStream, proof: ConnectionProof, remote: Option<SocketAddr>) -> Result<()> {
         self.serve_pooled(stream, RequestOrigin { proof, remote, relayed: true })
@@ -135,11 +126,10 @@ impl ServerDriver {
         let address = transport.address;
         let cancellation = sessions.node().cancellation().child_token();
         let (sender, receiver) = watch::channel(ServerStatus::default());
-        let monotonic = sessions.monotonic();
         let service = Service::new(sessions, authenticator, transport, ports, clock, cancellation.clone(), sender)?;
         let (ingress, incoming) = Incoming::channel(cancellation.clone());
         Ok((
-            ServerHandle { address, cancellation, status: receiver, ingress, monotonic },
+            ServerHandle { address, cancellation, status: receiver, ingress },
             Self { listener: None, service, incoming: Some(incoming), grpc: GrpcPathRouter::default() },
         ))
     }

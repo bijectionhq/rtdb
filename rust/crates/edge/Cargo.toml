@@ -8,16 +8,15 @@ publish.workspace = true
 description = "RTDB edge: the SNI splice, the node's client front and its peer relay"
 
 [dependencies]
-rtdb-crypto.workspace = true
 rtdb-value.workspace = true
 rtdb-cell.workspace = true
-rtdb-identity.workspace = true
 rtdb-net.workspace = true
+rtdb-effects.workspace = true
 logkeeper-contract.workspace = true
 async-trait.workspace = true
 parking_lot.workspace = true
 tokio.workspace = true
-tokio-rustls = "=0.26.6"
+rustls = { version = "=0.23.46", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 tokio-util.workspace = true
 tracing.workspace = true
 

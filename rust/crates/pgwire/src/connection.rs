@@ -34,7 +34,7 @@ pub(crate) struct ConnectionDriver {
     process: i32,
     stream: Stream,
     handoff: rtdb_database::delivery::DeliveryHandoff,
-    address: SocketAddr,
+    address: Option<SocketAddr>,
     encrypted: bool,
     proof: ConnectionProof,
     host: SessionHost,
@@ -50,7 +50,7 @@ impl ConnectionDriver {
     pub fn new(
         process: i32,
         stream: impl AsyncRead + AsyncWrite + Unpin + Send + 'static,
-        address: SocketAddr,
+        address: Option<SocketAddr>,
         encrypted: bool,
         proof: ConnectionProof,
         host: SessionHost,
@@ -206,7 +206,7 @@ impl ConnectionDriver {
 async fn startup(
     process: i32,
     transport: &mut Option<Stream>,
-    address: SocketAddr,
+    address: Option<SocketAddr>,
     mut encrypted: bool,
     mut proof: ConnectionProof,
     host: &SessionHost,
@@ -277,8 +277,8 @@ async fn startup(
                     }
                 }
                 let user = parsed.user.as_deref();
-                let remote = address.ip().to_string();
-                let matched_method = auth.method_for(user, Some(&remote));
+                let remote = address.map(|address| address.ip().to_string());
+                let matched_method = auth.method_for(user, remote.as_deref());
                 if !encrypted && let Some(method) = matched_method {
                     // Enforce N-4: no reusable secret method may run over a plaintext connection.
                     PlainMethod::try_from(method)?;
@@ -286,7 +286,7 @@ async fn startup(
                 let mut device_auth_completed = false;
                 let (outcome, proved_principal) = match matched_method {
                     None => (MethodOutcome::NoRule, None),
-                    Some(Method::Trust) => (auth.trust_outcome(user, Some(&remote))?, None),
+                    Some(Method::Trust) => (auth.trust_outcome(user, remote.as_deref())?, None),
                     Some(Method::Password) => {
                         Writer::new(&mut **stream, Arc::clone(host.memory())).auth(3).await.map_err(Failure::into_anomaly)?;
                         let password = Reader::new(&mut **stream, Arc::clone(host.memory()))

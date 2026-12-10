@@ -1,13 +1,12 @@
 //! The node terminates client TLS for its pool and hands the accepted stream to pgwire or Flight SQL in-process.
 
-use std::net::SocketAddr;
-use std::sync::Arc;
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 
+use rtdb_effects::Monotonic;
+use rtdb_net::{Acceptance, BoundListener, Hello, HelloPolicy, NetStream};
+use rtdb_net::listen::{AcceptConfig, AcceptMetrics, ListenerMode, Listening};
 use rtdb_value::error::{Anomaly, Result};
-use tokio::net::{TcpListener, TcpStream};
-use tokio_rustls::{LazyConfigAcceptor, server::TlsStream};
-use tokio_rustls::rustls::{ServerConfig, server::Acceptor};
+use rustls::ServerConfig;
 use tokio_util::sync::CancellationToken;
 
 /// ALPN of pgwire over direct TLS (PostgreSQL 17 `sslnegotiation=direct`).
@@ -42,11 +41,11 @@ impl<P, F> Served<P, F> {
 }
 
 pub trait PgwireIngress: Send + Sync {
-    fn client(&self, stream: TlsStream<TcpStream>, remote: SocketAddr) -> Result<()>;
+    fn client(&self, stream: NetStream) -> Result<()>;
 }
 
 pub trait FlightIngress: Send + Sync {
-    fn client(&self, stream: TlsStream<TcpStream>, remote: SocketAddr) -> Result<()>;
+    fn client(&self, stream: NetStream) -> Result<()>;
 
 }
 
@@ -59,43 +58,58 @@ pub struct Front {
 }
 
 /// Serves client connections on `listener` until cancelled.
-pub async fn serve(listener: TcpListener, front: Arc<Front>, cancellation: CancellationToken) -> Result<()> {
-    rtdb_net::listen::serve_tcp(listener, cancellation, move |client| {
-        let front = Arc::clone(&front);
+pub async fn serve(
+    listener: Box<dyn BoundListener>,
+    front: Arc<Front>,
+    monotonic: Arc<dyn Monotonic>,
+    cancellation: CancellationToken,
+) -> Result<()> {
+    let listening = Listening::new(
+        listener,
+        ListenerMode::Tls {
+            acceptance: Acceptance::ByHello(front.clone()),
+            alpn_protocols: vec![PGWIRE_ALPN.to_vec(), FLIGHT_ALPN.to_vec()],
+        },
+        AcceptConfig { handshake_timeout: HELLO_WITHIN, ..Default::default() },
+        Arc::new(AcceptMetrics::default()),
+        monotonic,
+        cancellation,
+    );
+    listening.run(move |stream| {
+        let front = front.clone();
         async move {
-            if let Err(error) = front.connection(client).await {
+            if let Err(error) = front.dispatch(stream) {
                 tracing::debug!(target: "rtdb_edge::front", code = %error.code.name, "Client connection ended");
             }
         }
-    }).await;
-    Ok(())
+    }, |_| async {}).await
 }
 
-impl Front {
-    async fn connection(&self, client: TcpStream) -> Result<()> {
-        let remote = client.peer_addr().map_err(io)?;
-        let start = tokio::time::timeout(HELLO_WITHIN, LazyConfigAcceptor::new(Acceptor::default(), client)).await
-            .map_err(|_| refused("The client did not send its ClientHello in time"))?.map_err(io)?;
-        let hello = start.client_hello();
-        if hello.server_name().and_then(crate::ingress::sni_pool).as_deref() != Some(self.pool.as_str()) {
+impl HelloPolicy for Front {
+    fn choose(&self, hello: &Hello<'_>) -> Result<Arc<ServerConfig>> {
+        if hello.server_name.and_then(crate::ingress::sni_pool).as_deref() != Some(self.pool.as_str()) {
             return Err(refused("The client must name this node's pool by SNI"));
         }
-        let offered: Vec<&[u8]> = hello.alpn().map(Iterator::collect).unwrap_or_default();
-        let served = Served::chosen(&offered, self.pgwire.as_ref(), self.flight.as_ref())
+        let served = Served::chosen(&hello.alpn, self.pgwire.as_ref(), self.flight.as_ref())
             .ok_or_else(|| refused("The client offered no ALPN this node serves (postgresql or h2)"))?;
         let mut config = (*self.tls).clone();
         config.alpn_protocols = vec![served.alpn().to_vec()];
-        let stream = start.into_stream(Arc::new(config)).await.map_err(io)?;
-        match served {
-            Served::Pgwire(pgwire) => pgwire.client(stream, remote)?,
-            Served::FlightSql(flight) => flight.client(stream, remote)?,
+        Ok(Arc::new(config))
+    }
+}
+
+impl Front {
+    fn dispatch(&self, stream: NetStream) -> Result<()> {
+        let Some(alpn) = stream.alpn_protocol() else { return Err(refused("No ALPN was negotiated")) };
+        match Served::chosen(&[alpn], self.pgwire.as_ref(), self.flight.as_ref()) {
+            Some(Served::Pgwire(pgwire)) => pgwire.client(stream),
+            Some(Served::FlightSql(flight)) => flight.client(stream),
+            None => Err(refused("The negotiated ALPN is unavailable")),
         }
-        Ok(())
     }
 }
 
 fn refused(message: &str) -> Anomaly { Anomaly::from_code(crate::errors::FRONT_REFUSED, message.to_owned()) }
-fn io(error: std::io::Error) -> Anomaly { Anomaly::from_code(crate::errors::FRONT_IO, error.to_string()) }
 
 #[cfg(test)]
 mod tests {
@@ -112,4 +126,42 @@ mod tests {
         assert_eq!(chosen(&[b"h2", b"postgresql"], false, true), Some(Served::FlightSql("flight")), "pgwire off");
         assert_eq!(chosen(&[b"postgresql"], false, true), None, "a node with pgwire off never speaks it");
     }
+    struct UnexpectedPgwire;
+
+    impl PgwireIngress for UnexpectedPgwire {
+        fn client(&self, _: NetStream) -> Result<()> { panic!("Wrong SNI reached pgwire") }
+    }
+
+    #[tokio::test]
+    async fn a_wrong_pool_sni_closes_before_any_server_handshake_bytes() {
+        use rtdb_net::{MemoryNetwork, NetAddress, Network};
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let clock = rtdb_effects::system::monotonic();
+        let net = MemoryNetwork::new(clock.clone());
+        let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+        let tls = ServerConfig::builder_with_provider(provider.clone()).with_safe_default_protocol_versions().unwrap()
+            .with_no_client_auth().with_cert_resolver(Arc::new(rustls::server::ResolvesServerCertUsingSni::new()));
+        let front = Arc::new(Front {
+            pool: "pool-a".into(), tls: Arc::new(tls), pgwire: Some(Arc::new(UnexpectedPgwire)), flight: None,
+        });
+        let mut client = rustls::ClientConfig::builder_with_provider(provider).with_safe_default_protocol_versions().unwrap()
+            .with_root_certificates(rustls::RootCertStore::empty()).with_no_client_auth();
+        client.alpn_protocols = vec![PGWIRE_ALPN.to_vec()];
+        let mut hello = rustls::ClientConnection::new(
+            Arc::new(client), rustls::pki_types::ServerName::try_from("pool-b.cell.example").unwrap(),
+        ).unwrap();
+        let listener = net.bind(NetAddress::ephemeral_memory()).await.unwrap();
+        let address = listener.local_addr();
+        let cancellation = CancellationToken::new();
+        let server = tokio::spawn(serve(listener, front, clock, cancellation.clone()));
+        let mut conn = net.dial(&address, HELLO_WITHIN).await.unwrap();
+        let mut bytes = Vec::new();
+        hello.write_tls(&mut bytes).unwrap();
+        conn.write_all(&bytes).await.unwrap();
+        assert_eq!(conn.read(&mut [0; 1]).await.unwrap(), 0);
+        cancellation.cancel();
+        server.await.unwrap().unwrap();
+    }
+
 }

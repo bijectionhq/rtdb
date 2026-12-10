@@ -36,7 +36,7 @@ subtle.workspace = true
 uuid.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
-tokio-rustls = "=0.26.6"
+rustls = { version = "=0.23.46", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 arrow-flight = { version = "=58.4.1", features = ["flight-sql"] }
 tonic = "=0.14.5"
 async-stream.workspace = true

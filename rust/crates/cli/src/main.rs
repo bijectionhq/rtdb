@@ -164,7 +164,7 @@ fn ready_payload(process: &Process, addresses: &Addresses) -> serde_json::Value 
         Process::Node(_) => serde_json::json!({
             "format": LOCAL_PROCESS_PROTOCOL,
             "peer": addresses.peer.as_ref().map(ToString::to_string),
-            "pgwire": addresses.client,
+            "pgwire": addresses.client.as_ref().map(ToString::to_string),
             "flight": addresses.flight,
             "node": addresses.node,
         }),
@@ -179,7 +179,7 @@ fn ready_payload(process: &Process, addresses: &Addresses) -> serde_json::Value 
         }),
         Process::Worker(_) | Process::Ingress(_) => serde_json::json!({
             "format": LOCAL_PROCESS_PROTOCOL,
-            "listen": addresses.listen,
+            "listen": addresses.listen.iter().map(ToString::to_string).collect::<Vec<_>>(),
         }),
     }
 }

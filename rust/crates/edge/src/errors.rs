@@ -3,7 +3,6 @@
 use rtdb_value::error::{Code, IncorrectKind, Kind, UnavailableKind};
 
 pub const CLIENT_HELLO: Code = Code::new("rtdb.edge/client-hello", Kind::Incorrect(IncorrectKind::Invalid));
-pub const FRONT_IO: Code = Code::new("rtdb.edge/front-io", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const FRONT_REFUSED: Code = Code::new("rtdb.edge/front-refused", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const HELLO_TIMEOUT: Code = Code::new("rtdb.edge/hello-timeout", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const INGRESS_IO: Code = Code::new("rtdb.edge/ingress-io", Kind::Unavailable(UnavailableKind::Unavailable));

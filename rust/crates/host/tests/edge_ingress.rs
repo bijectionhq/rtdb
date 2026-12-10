@@ -12,7 +12,7 @@ use rtdb_cell::registers::Registers;
 use rtdb_cell::records::{MemberRecord, MemberRole};
 use rtdb_cell::records::NameRecord;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::{TcpListener, TcpStream};
+use rtdb_net::{Acceptance, MemoryNetwork, NetAddress, Network};
 use tokio_util::sync::CancellationToken;
 
 struct Cluster { registers: Registers, cell: Cell, db: Db }
@@ -50,7 +50,7 @@ impl Cluster {
         records.members().create(&key, &record).await.unwrap();
     }
 
-    async fn ingress(&self, node_client_port: u16) -> Arc<Ingress> {
+    async fn ingress(&self, network: Arc<dyn Network>, node_client_port: u16) -> Arc<Ingress> {
         let wall = rtdb_effects::system::wall();
         let options = IngressOptions { k: 1, route_ttl: Duration::from_secs(600), node_within: Duration::from_secs(5), node_client_port, ..Default::default() };
         let routes = CellRouter::new(self.registers.clone(), self.cell.clone(), options.route_ttl, None, Arc::clone(&wall));
@@ -60,23 +60,23 @@ impl Cluster {
             &self.registers, &client, &Pool::new("pool-a"), &NodeId::new("pool-a-node"), wall.as_ref(),
             Duration::from_secs(10), false,
         ).await.unwrap();
-        Ingress::new(routes, Default::default(), options).unwrap()
+        Ingress::new(network, routes, Default::default(), options).unwrap()
     }
 }
 
 #[tokio::test]
 async fn the_edge_splices_end_to_end_tls_and_refuses_a_database_hostname() {
-    use tokio_rustls::{TlsAcceptor, TlsConnector, rustls::{
+    use rustls::{
         ClientConfig, RootCertStore, ServerConfig,
         pki_types::{PrivatePkcs8KeyDer, ServerName},
-    }};
+    };
 
     let cluster = Cluster::new().await;
     let host = "pool-a.cell-a.example.com";
     let key_pair = rcgen::KeyPair::generate().unwrap();
     let cert = rcgen::CertificateParams::new(vec![host.to_owned(), "orders.cell-a.example.com".to_owned()])
         .unwrap().self_signed(&key_pair).unwrap();
-    let provider = Arc::new(tokio_rustls::rustls::crypto::aws_lc_rs::default_provider());
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let mut tls = ServerConfig::builder_with_provider(provider.clone()).with_safe_default_protocol_versions().unwrap()
         .with_no_client_auth().with_single_cert(vec![cert.der().clone()], PrivatePkcs8KeyDer::from(key_pair.serialize_der()).into()).unwrap();
     tls.alpn_protocols = vec![b"h2".to_vec()];
@@ -85,14 +85,16 @@ async fn the_edge_splices_end_to_end_tls_and_refuses_a_database_hostname() {
     let mut tls_client = ClientConfig::builder_with_provider(provider).with_safe_default_protocol_versions().unwrap()
         .with_root_certificates(roots).with_no_client_auth();
     tls_client.alpn_protocols = vec![b"h2".to_vec()];
-    let connector = TlsConnector::from(Arc::new(tls_client));
+    let tls_client = Arc::new(tls_client);
+    let within = Duration::from_secs(5);
+    let network = Arc::new(MemoryNetwork::new(rtdb_effects::system::monotonic()));
 
-    let node = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let ingress = cluster.ingress(node.local_addr().unwrap().port()).await;
+    let mut node = network.bind(format!("127.0.0.1:{NODE_CLIENT_PORT}").parse().unwrap()).await.unwrap();
+    let ingress = cluster.ingress(network.clone(), NODE_CLIENT_PORT).await;
     let node = tokio::spawn(async move {
-        let (tcp, _) = node.accept().await.unwrap();
-        let mut connection = TlsAcceptor::from(Arc::new(tls)).accept(tcp).await.unwrap();
-        assert_eq!(connection.get_ref().1.server_name(), Some(host));
+        let mut connection = node.accept().await.unwrap()
+            .secure_server(&Acceptance::Tls(Arc::new(tls)), within).await.unwrap();
+        assert_eq!(connection.server_name(), Some(host));
         let mut input = [0; 7];
         connection.read_exact(&mut input).await.unwrap();
         assert_eq!(&input, b"request");
@@ -100,17 +102,17 @@ async fn the_edge_splices_end_to_end_tls_and_refuses_a_database_hostname() {
         connection.shutdown().await.unwrap();
     });
 
-    let edge = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let edge_address = edge.local_addr().unwrap();
+    let edge = network.bind(NetAddress::ephemeral_memory()).await.unwrap();
+    let edge_address = edge.local_addr();
     let cancellation = CancellationToken::new();
     let serving = tokio::spawn(serve(edge, ingress, cancellation.clone()));
-    let rejected = connector.connect(ServerName::try_from("orders.cell-a.example.com").unwrap(),
-        TcpStream::connect(edge_address).await.unwrap()).await;
+    let rejected = network.dial(&edge_address, within).await.unwrap()
+        .secure_client(ServerName::try_from("orders.cell-a.example.com").unwrap(), tls_client.clone(), within).await;
     assert!(rejected.is_err());
 
-    let mut connection = connector.connect(ServerName::try_from(host).unwrap(),
-        TcpStream::connect(edge_address).await.unwrap()).await.unwrap();
-    assert_eq!(connection.get_ref().1.alpn_protocol(), Some(b"h2".as_slice()));
+    let mut connection = network.dial(&edge_address, within).await.unwrap()
+        .secure_client(ServerName::try_from(host).unwrap(), tls_client, within).await.unwrap();
+    assert_eq!(connection.alpn_protocol(), Some(b"h2".as_slice()));
     connection.write_all(b"request").await.unwrap();
     let mut reply = [0; 8];
     connection.read_exact(&mut reply).await.unwrap();
@@ -124,12 +126,13 @@ async fn the_edge_splices_end_to_end_tls_and_refuses_a_database_hostname() {
 #[tokio::test]
 async fn a_client_that_opens_with_ssl_request_is_closed_unrouted() {
     let cluster = Cluster::new().await;
-    let ingress = cluster.ingress(NODE_CLIENT_PORT).await;
-    let edge = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let edge_address = edge.local_addr().unwrap();
+    let network = Arc::new(MemoryNetwork::new(rtdb_effects::system::monotonic()));
+    let ingress = cluster.ingress(network.clone(), NODE_CLIENT_PORT).await;
+    let edge = network.bind(NetAddress::ephemeral_memory()).await.unwrap();
+    let edge_address = edge.local_addr();
     let cancellation = CancellationToken::new();
     tokio::spawn(serve(edge, ingress, cancellation.clone()));
-    let mut client = TcpStream::connect(edge_address).await.unwrap();
+    let mut client = network.dial(&edge_address, Duration::from_secs(5)).await.unwrap();
     client.write_all(&[0, 0, 0, 8, 4, 210, 22, 47]).await.unwrap();
     let mut answer = Vec::new();
     client.read_to_end(&mut answer).await.unwrap();

@@ -80,8 +80,8 @@ fn bytes_that_are_not_a_client_hello_are_refused() {
 
 #[test]
 fn a_real_client_hello_names_its_server() {
-    use tokio_rustls::rustls::{ClientConfig, ClientConnection, RootCertStore, pki_types::ServerName};
-    let provider = Arc::new(tokio_rustls::rustls::crypto::aws_lc_rs::default_provider());
+    use rustls::{ClientConfig, ClientConnection, RootCertStore, pki_types::ServerName};
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let config = ClientConfig::builder_with_provider(provider).with_safe_default_protocol_versions().unwrap()
         .with_root_certificates(RootCertStore::empty()).with_no_client_auth();
     let mut connection = ClientConnection::new(Arc::new(config), ServerName::try_from("primary.cell-a.example.com").unwrap()).unwrap();
@@ -94,5 +94,6 @@ fn a_real_client_hello_names_its_server() {
 fn a_node_client_address_keeps_the_peer_host() {
     assert_eq!(client_address("10.0.0.7:7000", 6432).as_deref(), Some("10.0.0.7:6432"));
     assert_eq!(client_address("[fd00::7]:7000", 6432).as_deref(), Some("[fd00::7]:6432"));
+    assert_eq!(client_address("mem://node-a", 6432).as_deref(), Some("mem://node-a:6432"));
     assert_eq!(client_address("no-port", 6432), None);
 }

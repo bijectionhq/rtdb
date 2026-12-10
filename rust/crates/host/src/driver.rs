@@ -22,11 +22,11 @@ pub struct Addresses {
     /// Where verified peers reach a node or control process.
     pub peer: Option<rtdb_net::NetAddress>,
     /// Where the edge splices clients to a node.
-    pub client: Option<SocketAddr>,
+    pub client: Option<rtdb_net::NetAddress>,
     /// The node's own Flight SQL listener.
     pub flight: Option<SocketAddr>,
     /// The listeners of a worker or the edge.
-    pub listen: Vec<SocketAddr>,
+    pub listen: Vec<rtdb_net::NetAddress>,
     /// The node's member id, once it has published its member record.
     pub node: Option<String>,
 }

@@ -6,12 +6,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use parking_lot::Mutex;
+use rtdb_net::{BoundListener, NetStream, Network, dial_name, timeout};
+use rtdb_net::listen::{AcceptConfig, AcceptMetrics, ListenerMode, Listening};
 use rtdb_value::{error::{Anomaly, Result}, id::Place};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
-use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
-use tokio_util::task::TaskTracker;
 
 use rtdb_cell::{head_access::SeatView, routing::{CellRouter, seats::{SeatReply, SeatRoute}}};
 
@@ -61,6 +61,7 @@ impl Default for IngressOptions {
 }
 
 pub struct Ingress {
+    network: Arc<dyn Network>,
     router: CellRouter,
     seats: SeatView,
     options: IngressOptions,
@@ -69,12 +70,12 @@ pub struct Ingress {
 }
 
 impl Ingress {
-    pub fn new(router: CellRouter, seats: SeatView, options: IngressOptions) -> Result<Arc<Self>> {
+    pub fn new(network: Arc<dyn Network>, router: CellRouter, seats: SeatView, options: IngressOptions) -> Result<Arc<Self>> {
         if !(1..=Semaphore::MAX_PERMITS).contains(&options.maximum_connections) || options.maximum_connections_per_pool == 0 || options.k == 0 {
             return Err(Anomaly::from_code(crate::errors::INGRESS_LIMITS, "Ingress connection limits and k must be positive"));
         }
         Ok(Arc::new(Self {
-            router, seats,
+            network, router, seats,
             connections: Arc::new(Semaphore::new(options.maximum_connections)), per_pool: Mutex::default(),
             options,
         }))
@@ -90,14 +91,14 @@ impl Ingress {
         self.router.forward_by_hint(&self.seats, database, place, forward).await
     }
 
-    async fn splice(self: &Arc<Self>, mut client: TcpStream, remote: std::net::SocketAddr) -> Result<()> {
-        let (hello, server_name) = tokio::time::timeout(self.options.hello_within, read_client_hello(&mut client)).await
-            .map_err(|_| hello_timeout())??;
+    async fn splice(self: &Arc<Self>, mut client: NetStream) -> Result<()> {
+        let (hello, server_name) = timeout(self.network.monotonic().as_ref(), self.options.hello_within, read_client_hello(&mut client)).await
+            .ok_or_else(hello_timeout)??;
         let pool = server_name.as_deref().and_then(sni_pool)
             .ok_or_else(|| Anomaly::from_code(crate::errors::SNI, "The client must name the pool by SNI"))?;
         let _connection = self.admit_pool(&pool)
             .ok_or_else(|| Anomaly::overloaded(rtdb_value::error::Overload::Connections, "This pool has reached its connection limit"))?;
-        let candidates = self.router.pool_candidates(&pool, &remote.to_string());
+        let candidates = self.router.pool_candidates(&pool, &client.peer_addr().to_string());
         let Some((mut node, first)) = self.offer(&candidates, &hello).await else {
             return Err(Anomaly::from_code(crate::errors::NO_NODE, format!("No node serves pool {pool} now")));
         };
@@ -106,7 +107,7 @@ impl Ingress {
         Ok(())
     }
 
-    async fn offer(&self, candidates: &[String], hello: &[u8]) -> Option<(TcpStream, Vec<u8>)> {
+    async fn offer(&self, candidates: &[String], hello: &[u8]) -> Option<(NetStream, Vec<u8>)> {
         for addr in candidates.iter().take(self.options.k) {
             let Some(addr) = client_address(addr, self.options.node_client_port) else { continue };
             if let Some(answered) = self.offer_to(&addr, hello).await {
@@ -117,10 +118,9 @@ impl Ingress {
     }
 
     /// Sends the client's first flight to `addr` and waits for the node's first bytes. Closing first is a refusal.
-    async fn offer_to(&self, addr: &str, hello: &[u8]) -> Option<(TcpStream, Vec<u8>)> {
+    async fn offer_to(&self, addr: &str, hello: &[u8]) -> Option<(NetStream, Vec<u8>)> {
         let attempt = async {
-            let mut node = TcpStream::connect(addr).await.ok()?;
-            let _ = node.set_nodelay(true);
+            let mut node = dial_name(self.network.as_ref(), addr, self.options.node_within).await.ok()?;
             node.write_all(hello).await.ok()?;
             let mut first = vec![0; 1 << 14];
             let read = node.read(&mut first).await.ok()?;
@@ -129,7 +129,7 @@ impl Ingress {
                 (node, first)
             })
         };
-        tokio::time::timeout(self.options.node_within, attempt).await.ok().flatten()
+        timeout(self.network.monotonic().as_ref(), self.options.node_within, attempt).await.flatten()
     }
 
     fn admit_pool(self: &Arc<Self>, name: &str) -> Option<PoolConnection> {
@@ -154,35 +154,23 @@ impl Drop for PoolConnection {
 }
 
 /// Serves clients on `listener` until cancelled. pgwire and Flight SQL listeners are served alike.
-pub async fn serve(listener: TcpListener, ingress: Arc<Ingress>, cancellation: CancellationToken) -> Result<()> {
-    let tasks = TaskTracker::new();
-    let splices = CancellationToken::new();
-    let _cancel_splices = splices.clone().drop_guard();
-    loop {
-        let (client, remote) = tokio::select! {
-            biased;
-            _ = cancellation.cancelled() => break,
-            accepted = listener.accept() => accepted.map_err(io)?,
-        };
-        let Ok(permit) = Arc::clone(&ingress.connections).try_acquire_owned() else { continue };
-        let _ = client.set_nodelay(true);
-        let cancellation = splices.child_token();
-        let ingress = Arc::clone(&ingress);
-        tasks.spawn(async move {
-            let _permit = permit;
-            if let Some(Err(error)) = cancellation.run_until_cancelled(ingress.splice(client, remote)).await {
+pub async fn serve(listener: Box<dyn BoundListener>, ingress: Arc<Ingress>, cancellation: CancellationToken) -> Result<()> {
+    let listening = Listening::new(
+        listener,
+        ListenerMode::Plain,
+        AcceptConfig { max_connections: ingress.options.maximum_connections, ..Default::default() },
+        Arc::new(AcceptMetrics::default()),
+        ingress.network.monotonic().clone(),
+        cancellation,
+    ).with_permits(ingress.connections.clone()).with_shutdown_grace(ingress.options.shutdown_grace);
+    listening.run(move |client| {
+        let ingress = ingress.clone();
+        async move {
+            if let Err(error) = ingress.splice(client).await {
                 tracing::debug!(target: "rtdb_multi::ingress", code = %error.code.name, "Edge connection ended");
             }
-        });
-    }
-    drop(listener);
-    tasks.close();
-    if !ingress.options.shutdown_grace.is_zero() && tokio::time::timeout(ingress.options.shutdown_grace, tasks.wait()).await.is_ok() {
-        return Ok(());
-    }
-    splices.cancel();
-    tasks.wait().await;
-    Ok(())
+        }
+    }, |_| async {}).await
 }
 
 /// The first DNS label of the pool hostname.
@@ -193,6 +181,9 @@ pub fn sni_pool(host: &str) -> Option<String> {
 
 /// `addr`'s host at the nodes' client port.
 pub fn client_address(addr: &str, port: u16) -> Option<String> {
+    if let Some(name) = addr.strip_prefix("mem://").filter(|name| !name.is_empty()) {
+        return Some(format!("mem://{name}:{port}"));
+    }
     let (host, _) = addr.rsplit_once(':')?;
     (!host.is_empty()).then(|| format!("{host}:{port}"))
 }

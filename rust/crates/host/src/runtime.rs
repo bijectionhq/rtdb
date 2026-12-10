@@ -80,7 +80,8 @@ impl ListenerAccept {
                     move |conn| {
                         let handle = handle.clone();
                         async move {
-                            if let (Some(peer), Ok(proof)) = (conn.peer_addr().as_tcp(), conn.connection_proof()) {
+                            if let Ok(proof) = conn.connection_proof() {
+                                let peer = conn.peer_addr().as_tcp();
                                 let encrypted = conn.is_tls();
                                 let _ = handle.serve_connection(conn, peer, encrypted, proof);
                             }
