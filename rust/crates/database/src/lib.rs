@@ -97,6 +97,10 @@ struct BoundTasks {
 struct Followed {
     owner: Arc<()>,
     replica: crate::replica::ReplicaHandle,
+    /// The port to home a read lease is taken through (SHARD-v2 ix-interface 2, A21): a follower pins what it reads of a placed
+    /// table by one lease at home, which each owner's seat reads before it trims. `None` where the node reaches home by none, and
+    /// its reads of a placed table's SQL sections then refuse `rtdb.shard/pin-missing`.
+    home: Option<Arc<dyn rtdb_writer::shard::ShardPort>>,
 }
 
 /// What an attachment's database reports to the node's health checks.
@@ -121,6 +125,12 @@ impl DatabaseHandle {
         Self::followed(writes, None).await
     }
 
+    /// This follower reaching home through `port`, so its reads across shards hold their cut by a read lease there.
+    pub fn with_home_port(mut self, port: Arc<dyn rtdb_writer::shard::ShardPort>) -> Self {
+        if let Some(followed) = self.follower.as_mut() { followed.home = Some(port); }
+        self
+    }
+
     /// Follows a pool database under the scope authority that must check every scoped read.
     pub async fn follow_pool(writes: Arc<WriterHandle>, scope: Arc<dyn ReaderScope>) -> Result<Self> {
         Self::followed(writes, Some(scope)).await
@@ -130,7 +140,7 @@ impl DatabaseHandle {
         let owner = Arc::new(());
         let seed = writes.assign_follower(&owner).await?;
         let replica = crate::replica::ReplicaHandle::spawn(seed, writes.monotonic());
-        Ok(Self::assembled(writes, reader, Some(Followed { owner, replica })))
+        Ok(Self::assembled(writes, reader, Some(Followed { owner, replica, home: None })))
     }
 
     fn assembled(writes: Arc<WriterHandle>, reader: Option<Arc<dyn ReaderScope>>, follower: Option<Followed>) -> Self {

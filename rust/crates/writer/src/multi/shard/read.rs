@@ -255,6 +255,9 @@ impl ShardReader {
     /// Whether this reader reads a shard that runs on another node, or a follower of it ([`ShardProgress::is_remote`]).
     pub fn is_remote(&self) -> bool { self.progress.is_remote() }
 
+    /// The port this reader reaches home by: what a follower with no writer of its own takes a read lease through.
+    pub fn port(&self) -> Arc<dyn ShardPort> { Arc::clone(&self.port) }
+
     /// Takes the lease that holds `shards`' retention at `at` through this reader's port, for owners [`ShardReader::is_remote`]
     /// ([`ReadLease::take`]).
     pub async fn lease(&self, shards: BTreeSet<ShardId>, at: Version) -> Result<ReadLease> {

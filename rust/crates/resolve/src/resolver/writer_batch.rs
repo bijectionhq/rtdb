@@ -105,7 +105,7 @@ impl ResolutionBatch for WriterBatch {
         let Some(shards) = &self.shards else { return Ok(None) };
         let buffer = self.buffer.as_ref().ok_or_else(failed)?;
         let parts = shards.parts.iter().map(|(shard, part)| Ok((*shard, with_own_writes_over(part, buffer)?))).collect::<Result<Vec<_>>>()?;
-        Ok(Some(ShardBase { cut: shards.cut, placement: shards.placement.clone(), parts }))
+        Ok(Some(ShardBase { cut: shards.cut, placement: shards.placement.clone(), parts, pins: shards.pins.clone() }))
     }
 
     /// The system time standing in for the writer's, which its reads take as their clock.

@@ -100,6 +100,10 @@ impl Held {
     }
 }
 
+impl std::fmt::Debug for ReadLease {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.debug_struct("ReadLease").field("id", &self.id).finish_non_exhaustive() }
+}
+
 impl Drop for ReadLease {
     fn drop(&mut self) {
         self.renewing.abort();

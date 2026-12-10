@@ -10,7 +10,7 @@ use super::read_selector::{ReadPoint, ReadSelector};
 use rtdb_value::coord::TimedCut as Cut;
 
 pub use rtdb_writer::shard::{
-    FreshRead, Marks, PinnedCut, PinnedShard, PlacementChange, SHARD_CROSS_SHARD, SHARD_INCOMPLETE, ShardHead, ShardReads,
+    FreshRead, Marks, PinnedCut, PinnedShard, PlacementChange, ReadLease, SHARD_CROSS_SHARD, SHARD_INCOMPLETE, ShardHead, ShardReads,
 };
 
 use super::{DatabaseHandle, read_capture::{CapturedHead, DatabaseRead, admit_cut, exact}, read_files::DatabaseFiles};
@@ -60,6 +60,19 @@ pub struct ShardCuts {
     /// holds its retention through (SHARD-v2 ix-cut): `None` where it could not be opened and for a follower's read, whose
     /// scans of a placed table then refuse `rtdb.shard/pin-missing`.
     pub pinned: Option<std::sync::Arc<PinnedCut>>,
+    /// A follower's hold on the cut: the read lease at home that keeps every owner's retention at the cut ([`ShardCuts::leased`]).
+    pub lease: Option<std::sync::Arc<ReadLease>>,
+}
+
+/// One owner's part of a follower's cut, held while the read lease at home is: it refuses `rtdb/cut-retired` once home refused a
+/// renewal or the lease's last answered ttl passed.
+#[derive(Debug)]
+struct HeldLease {
+    lease: std::sync::Arc<ReadLease>,
+}
+
+impl HeldOwner for HeldLease {
+    fn require_held(&self) -> Result<()> { self.lease.require_held() }
 }
 
 /// One owner's part of the pinned cut a read holds, as the capture sees it: held while the cut's lease and the part's are.
@@ -78,6 +91,16 @@ impl HeldOwner for HeldPart {
 }
 
 impl ShardCuts {
+    /// This follower's cut held by one read lease at home over every owner it reads, taken through `home` at the cut's version
+    /// (SHARD-v2 ix-interface 2, A21): the owners' seats read the lease before they trim, so what the read needs stays. A lease
+    /// home refuses leaves the cut unpinned, which only a scan of a placed table's SQL sections refuses (`rtdb.shard/pin-missing`).
+    pub async fn leased(mut self, home: &std::sync::Arc<dyn rtdb_writer::shard::ShardPort>) -> Self {
+        let shards = self.parts.iter().map(|part| part.shard).collect();
+        let at = rtdb_value::coord::Version(self.cut.basis.position());
+        self.lease = ReadLease::take(std::sync::Arc::clone(home), shards, at).await.ok().map(std::sync::Arc::new);
+        self
+    }
+
     /// The part whose head the read answers its catalog from: home's where it touches home, else its first. [`select`]
     /// never returns cuts without a part.
     pub fn primary(&self) -> Option<&ShardCut> {
@@ -92,7 +115,7 @@ impl ShardCuts {
         for part in &self.parts {
             parts.push((part.shard, part.head.read(part.cut, &part.held(tables)).await?));
         }
-        DatabaseRead::sharded(self.cut, placement, parts)
+        DatabaseRead::sharded(self.cut, placement, parts, self.capture_pins())
     }
 
     /// The read across every part admitted for its statements to open (SHARD-v1 §4, Pass J D4): `v_r` stays the
@@ -105,12 +128,24 @@ impl ShardCuts {
         let parts = NonEmpty::try_from_vec(parts)
             .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::NO_PART, "A read across shards holds no part"))?;
         let shards = AdmittedShards::new(self.cut, placement, parts);
-        Ok(AdmittedRead::Shards(match &self.pinned {
-            Some(pinned) => shards.with_pins(CapturePins::new(self.cut, self.parts.iter().map(|part| {
-                (part.shard, std::sync::Arc::new(HeldPart { cut: std::sync::Arc::clone(pinned), shard: part.shard }) as std::sync::Arc<dyn HeldOwner>)
-            }).collect())),
+        Ok(AdmittedRead::Shards(match self.capture_pins() {
+            Some(pins) => shards.with_pins(pins),
             None => shards,
         }))
+    }
+
+    /// Every owner's pin at the one cut, held for as long as the capture carrying them lives (SHARD-v2 ix-cut): what a read of
+    /// a placed table's SQL sections reads each owner under. `None` where the cut could not be pinned.
+    pub fn capture_pins(&self) -> Option<CapturePins> {
+        if let Some(lease) = &self.lease {
+            return Some(CapturePins::new(self.cut, self.parts.iter().map(|part| {
+                (part.shard, std::sync::Arc::new(HeldLease { lease: std::sync::Arc::clone(lease) }) as std::sync::Arc<dyn HeldOwner>)
+            }).collect()));
+        }
+        let pinned = self.pinned.as_ref()?;
+        Some(CapturePins::new(self.cut, self.parts.iter().map(|part| {
+            (part.shard, std::sync::Arc::new(HeldPart { cut: std::sync::Arc::clone(pinned), shard: part.shard }) as std::sync::Arc<dyn HeldOwner>)
+        }).collect()))
     }
 }
 
@@ -262,5 +297,5 @@ async fn cuts_at(
         }
         latest.unwrap_or(first.system_time)
     };
-    Ok(ShardCuts { cut: Cut { basis: Basis::new(first.basis.database_id(), version), system_time }, parts, pinned: None })
+    Ok(ShardCuts { cut: Cut { basis: Basis::new(first.basis.database_id(), version), system_time }, parts, pinned: None, lease: None })
 }

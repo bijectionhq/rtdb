@@ -821,6 +821,11 @@ impl MultiFollower {
             }).collect();
             let cuts = sharded_read::complete_cuts(parts, &self.serving.storage, at, &admission).await?;
             admission.require_cut(cuts.cut.basis.position())?;
+            // SHARD-v2 ix-cut: the cut is held by one read lease at home, as a pinned cut over a remote owner is.
+            let cuts = match self.serving.handle.home_port() {
+                Some(home) => cuts.leased(&home).await,
+                None => cuts,
+            };
             return cuts.admitted().map(HeldRead::from);
         }
         let selected = crate::read_capture::resolve(&head, &self.serving.storage, at).await?;

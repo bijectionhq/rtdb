@@ -660,3 +660,63 @@ async fn a_placed_sql_bm25_query_across_two_owners_uses_the_cuts_declaration_and
         placed.stop().await;
     }).await.unwrap();
 }
+
+/// SHARD-v2 ix-cut (unrun, guessed fixture): a SQL scan of a placed table inside a session transaction reads every owner under
+/// the pins its read basis took, and succeeds where it refused `rtdb.shard/pin-missing`.
+#[tokio::test]
+#[ignore = "needs the placed SQL activation guard lifted and a placed-aware captured_target (finish-rtdb ix-stage8)"]
+async fn a_session_transaction_scan_of_a_placed_table_reads_every_owner_under_its_pins() {
+    tokio::time::timeout(Duration::from_secs(30), async {
+        let placed = Placed::start(local()).await;
+        let (mut session, customers) = placed_orders(&placed, 2).await;
+        let index = session.state_mut().execute_tx(vec![sql("CREATE SEARCH INDEX orders_note ON orders (note)")], AutonomousTxOptions::default()).await.unwrap();
+        assert!(index.committed(), "{:?}", index.error());
+        for (id, customer, text) in [(1, customers[0], "fox den"), (2, customers[1], "fox hunt")] {
+            let written = session.state_mut().execute_tx(vec![insert(id, customer, text)], AutonomousTxOptions::default()).await.unwrap();
+            assert!(written.committed(), "{text}: {:?}", written.error());
+        }
+        let asserted = session.state_mut().execute_tx(
+            vec![sql("ASSERT (SELECT COUNT(*) FROM orders WHERE SEARCH_SCORE(note, 'fox') > 0) = 2")], AutonomousTxOptions::default(),
+        ).await.unwrap();
+        assert!(asserted.committed(), "a scan in the transaction reads both owners pinned: {:?}", asserted.error());
+        placed.stop().await;
+    }).await.unwrap();
+}
+
+/// SHARD-v2 ix-cut (unrun, guessed fixture): a follower's scan of a placed table holds its cut by a read lease at home and
+/// succeeds while it is held; a follower given no port to home refuses `rtdb.shard/pin-missing`.
+#[tokio::test]
+#[ignore = "needs the placed SQL activation guard lifted and a placed-aware captured_target (finish-rtdb ix-stage8)"]
+async fn a_follower_scan_of_a_placed_table_succeeds_under_a_read_lease_and_refuses_without_one() {
+    tokio::time::timeout(Duration::from_secs(30), async {
+        let placed = Placed::start(local()).await;
+        let node = &placed.node;
+        let (mut session, customers) = placed_orders(&placed, 2).await;
+        let index = session.state_mut().execute_tx(vec![sql("CREATE SEARCH INDEX orders_note ON orders (note)")], AutonomousTxOptions::default()).await.unwrap();
+        assert!(index.committed(), "{:?}", index.error());
+        for (id, customer, text) in [(1, customers[0], "fox den"), (2, customers[1], "fox hunt")] {
+            let written = session.state_mut().execute_tx(vec![insert(id, customer, text)], AutonomousTxOptions::default()).await.unwrap();
+            assert!(written.committed(), "{text}: {:?}", written.error());
+        }
+        let writer = placed.serving("xtdb");
+        let cancellation = CancellationToken::new();
+        let fresh = writer.query().admit(ReadSelector::latest(), node.now(), &cancellation).await.unwrap().cut().basis;
+        let reads = writer.placed().handle().shard_reads().await.unwrap().expect("this node writes the database across shards");
+        reads.mark(rtdb_value::coord::Version(fresh.position())).await.unwrap();
+        let home = reads.readers[&rtdb_format::log_record::shard::ShardId::HOME].port();
+        let text = "SELECT COUNT(*) FROM orders WHERE SEARCH_SCORE(note, 'fox') > 0";
+        for leased in [true, false] {
+            let handle = rtdb_database::DatabaseHandle::follow(std::sync::Arc::new(placed.cell.reader(placed.database_id("xtdb")).await)).await.unwrap();
+            let handle = if leased { handle.with_home_port(Arc::clone(&home)) } else { handle };
+            let follower = Arc::new(Attachment::new(rtdb_database::serving::PlacedDatabase::new(handle, Arc::clone(&placed.cell.memory))));
+            let assigned = follower.follower().unwrap();
+            let answered = assigned.query_sql(ReadSelector::at_least(fresh), "xtdb", text, node.now(), &cancellation).await;
+            if leased {
+                answered.expect("a lease at home holds every owner's cut, and the scan reads it");
+            } else {
+                assert_eq!(answered.err().expect("no lease at home, no pin").code.name, "rtdb.shard/pin-missing");
+            }
+        }
+        placed.stop().await;
+    }).await.unwrap();
+}

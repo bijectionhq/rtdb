@@ -33,6 +33,9 @@ pub struct ShardBase {
     pub placement: ShardPlacement,
     /// In shard order, home's first: home's part holds every definition (V6).
     pub parts: Vec<(ShardId, Read)>,
+    /// Every owner's pin at `cut`, held while the write's read lives (SHARD-v2 ix-cut), so a SQL scan of a placed table inside the
+    /// write reads each owner under the pin its basis took; `None` where the cut could not be pinned.
+    pub pins: Option<rtdb_fold_persisted::read::CapturePins>,
 }
 
 impl ShardBase {

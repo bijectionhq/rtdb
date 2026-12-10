@@ -46,7 +46,7 @@ impl<'a> TransactionReads<'a> {
                 }))).collect::<Result<Vec<_>>>()?;
                 let basis = temporal_basis_for_read(&reads.first()
                     .ok_or_else(|| Anomaly::from_code(crate::errors::NO_PART, "A read across shards holds no part"))?.1)?;
-                DatabaseCapture::from_sharded(shards.cut, basis, None, &shards.placement, reads, storage, None)?
+                DatabaseCapture::from_sharded(shards.cut, basis, None, &shards.placement, reads, storage, shards.pins.as_ref())?
             }
         };
         let capture = OverlaidCapture::new(self.context.database.clone(), capture);

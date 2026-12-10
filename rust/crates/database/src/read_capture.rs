@@ -4,7 +4,7 @@ use rtdb_format::log_record::shard::ShardId;
 use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_fold_core::erasure::{EraseBasis, EraseHead};
-use rtdb_fold_persisted::read::{AdmittedCut, DatabaseCapture, Read, temporal_basis_for_read};
+use rtdb_fold_persisted::read::{AdmittedCut, CapturePins, DatabaseCapture, Read, temporal_basis_for_read};
 use super::read_selector::{ReadPoint, ReadSelector};
 use rtdb_fold_persisted::{HeadState, persisted::basis_ahead};
 use super::read_files::DatabaseFiles;
@@ -193,6 +193,9 @@ pub struct ShardParts {
     pub cut: Cut,
     pub placement: ShardPlacement,
     pub reads: Vec<(ShardId, Read)>,
+    /// Every owner's pin at the read's one cut, held while this read lives (SHARD-v2 ix-cut): a session write's read pins the
+    /// owners it touches at its basis the way a statement's does. `None` for a read the cut could not be pinned for.
+    pub pins: Option<CapturePins>,
 }
 
 impl From<Read> for DatabaseRead {
@@ -204,11 +207,11 @@ impl From<Read> for DatabaseRead {
 impl DatabaseRead {
     /// A read across shards at `cut` from each shard's admitted part, in shard order: it answers its erase basis and
     /// catalog from its first part, home's where the read touches home.
-    pub(crate) fn sharded(cut: Cut, placement: ShardPlacement, parts: Vec<(ShardId, DatabaseRead)>) -> Result<Self> {
+    pub(crate) fn sharded(cut: Cut, placement: ShardPlacement, parts: Vec<(ShardId, DatabaseRead)>, pins: Option<CapturePins>) -> Result<Self> {
         let reads: Vec<(ShardId, Read)> = parts.into_iter().map(|(shard, part)| (shard, part.0)).collect();
         let first = reads.first().map(|(_, read)| read.clone())
             .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::NO_PART, "A read across shards holds no part"))?;
-        Ok(Self(first, Some(Arc::new(ShardParts { cut, placement, reads }))))
+        Ok(Self(first, Some(Arc::new(ShardParts { cut, placement, reads, pins }))))
     }
 
     pub fn cut(&self) -> Cut {
@@ -233,27 +236,27 @@ impl DatabaseRead {
     /// every other shard's part at the same version. A read of one shard becomes `read`.
     pub fn with_shard_part(self, shard: ShardId, read: Read) -> Result<Self> {
         let Some(parts) = self.1 else { return Ok(Self(read, None)) };
-        let ShardParts { cut, placement, mut reads } = Arc::unwrap_or_clone(parts);
+        let ShardParts { cut, placement, mut reads, pins } = Arc::unwrap_or_clone(parts);
         let part = reads.iter_mut().find(|(owner, _)| *owner == shard)
             .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::NO_PART, "A read across shards holds no part of the write's shard"))?;
         part.1 = read;
         let first = reads.first().map(|(_, read)| read.clone())
             .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::NO_PART, "A read across shards holds no part"))?;
-        Ok(Self(first, Some(Arc::new(ShardParts { cut, placement, reads }))))
+        Ok(Self(first, Some(Arc::new(ShardParts { cut, placement, reads, pins }))))
     }
 
     /// The read a session write resolves against as one read across shards (SHARD-v1 §4, §6.2): every part at the
     /// read's version; `None` at one shard, whose write resolves against [`Self::into_engine_read`].
     pub fn shard_base(&self) -> Option<rtdb_tx::resolution::ShardBase> {
         let parts = self.1.as_deref()?;
-        Some(rtdb_tx::resolution::ShardBase { cut: parts.cut, placement: parts.placement.clone(), parts: parts.reads.clone() })
+        Some(rtdb_tx::resolution::ShardBase { cut: parts.cut, placement: parts.placement.clone(), parts: parts.reads.clone(), pins: parts.pins.clone() })
     }
 
     /// The read across shards `base` holds: a session write's parts with its own writes over each, which a read inside
     /// the write reads.
     pub fn across(base: rtdb_tx::resolution::ShardBase) -> Result<Self> {
-        let rtdb_tx::resolution::ShardBase { cut, placement, parts } = base;
-        Self::sharded(cut, placement, parts.into_iter().map(|(shard, read)| (shard, Self::from(read))).collect())
+        let rtdb_tx::resolution::ShardBase { cut, placement, parts, pins } = base;
+        Self::sharded(cut, placement, parts.into_iter().map(|(shard, read)| (shard, Self::from(read))).collect(), pins)
     }
 
     /// The database capture an execution engine reads (Pass J D4): today's one partition at one shard, and across
@@ -264,9 +267,9 @@ impl DatabaseRead {
         match self.1 {
             None => DatabaseCapture::from_read(self.0, files),
             Some(parts) => {
-                let ShardParts { cut, placement, reads } = Arc::unwrap_or_clone(parts);
+                let ShardParts { cut, placement, reads, pins } = Arc::unwrap_or_clone(parts);
                 let basis = temporal_basis_for_read(&self.0)?;
-                DatabaseCapture::from_sharded(cut, basis, None, &placement, reads, files, None)
+                DatabaseCapture::from_sharded(cut, basis, None, &placement, reads, files, pins.as_ref())
             }
         }
     }
@@ -283,10 +286,10 @@ impl DatabaseRead {
         let parts = match self.1 {
             None => None,
             Some(parts) => {
-                let ShardParts { cut, placement, reads } = Arc::unwrap_or_clone(parts);
+                let ShardParts { cut, placement, reads, pins } = Arc::unwrap_or_clone(parts);
                 let reads = reads.into_iter().map(|(shard, read)| Ok((shard, read.with_system_time_cap(cap)?)))
                     .collect::<Result<Vec<_>>>()?;
-                Some(Arc::new(ShardParts { cut, placement, reads }))
+                Some(Arc::new(ShardParts { cut, placement, reads, pins }))
             }
         };
         Ok(Self(self.0.with_system_time_cap(cap)?, parts))

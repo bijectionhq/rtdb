@@ -31,7 +31,10 @@
       ],
       "require": {
         "an owner's pin is held only while the cut's lease and the part's both are (SHARD-v2 ix-cut)": "self\\.cut\\.require_held\\(\\)\\?;",
-        "a read across shards pins every owner it touches at the version it answers at (SHARD-v2 ix-cut)": "cuts\\.pinned\\s+=\\s+reads\\.pin_cut\\(shards,\\s+rtdb_value::coord::Version\\(cuts\\.cut\\.basis\\.position\\(\\)\\)\\)\\.await\\.ok\\(\\)\\.map\\(std::sync::Arc::new\\);"
+        "a read across shards pins every owner it touches at the version it answers at (SHARD-v2 ix-cut)": "cuts\\.pinned\\s+=\\s+reads\\.pin_cut\\(shards,\\s+rtdb_value::coord::Version\\(cuts\\.cut\\.basis\\.position\\(\\)\\)\\)\\.await\\.ok\\(\\)\\.map\\(std::sync::Arc::new\\);",
+        "a session write's read across shards carries the pins its basis took (SHARD-v2 ix-cut)": "DatabaseRead::sharded\\(self\\.cut,\\s+placement,\\s+parts,\\s+self\\.capture_pins\\(\\)\\)",
+        "a follower's cut is held by a read lease at the cut's version over every owner it reads (SHARD-v2 ix-cut)": "ReadLease::take\\(std::sync::Arc::clone\\(home\\),\\s+shards,\\s+at\\)",
+        "a follower owner's pin is held while its read lease is (SHARD-v2 ix-cut)": "fn\\s+require_held\\(\\&self\\)\\s+\\->\\s+Result<\\(\\)>\\s+\\{\\s+self\\.lease\\.require_held\\(\\)\\s+\\}"
       }
     },
     {
@@ -67,6 +70,31 @@
       ],
       "require": {
         "a search read judges expiry at the pinned cut's time (SHARD-v2 ix-cut)": "let\\s+now\\s+=\\s+partition\\.partition\\.cut_time\\(\\)\\.0;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/read_capture.rs"
+      ],
+      "require": {
+        "a read across shards hands its pins to a session write's base (SHARD-v2 ix-cut)": "pins:\\s+parts\\.pins\\.clone\\(\\)\\s+\\}\\)",
+        "a read across shards opens its capture under the pins it holds (SHARD-v2 ix-cut)": "reads,\\s+files,\\s+pins\\.as_ref\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/resolve/src/resolver/transaction_reads.rs"
+      ],
+      "require": {
+        "a transaction's reads across shards open every partition under the pins of its base (SHARD-v2 ix-cut)": "reads,\\s+storage,\\s+shards\\.pins\\.as_ref\\(\\)\\)\\?"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/serving.rs"
+      ],
+      "require": {
+        "a follower's read across shards takes its lease at home before it is admitted (SHARD-v2 ix-cut)": "Some\\(home\\)\\s+=>\\s+cuts\\.leased\\(\\&home\\)\\.await,"
       }
     }
   ]
