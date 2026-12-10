@@ -657,7 +657,7 @@ class ShellTests(unittest.TestCase):
 
         self.check_rejected_replacements(
             "fold-subfolds", "restore adds its cap while preserving monotone subfolds",
-            "index.definitions.restore(cap, head.basis);\n        index.text_epochs = super::TextEpochs::default();",
+            "index.definitions.restore(cap, head.basis);\n        index.text_epochs.rewind(rtdb_value::coord::Version(position));",
             ("index.definitions.restore(cap, head.basis);",),
         )
 
@@ -680,6 +680,12 @@ class ShellTests(unittest.TestCase):
             "text-statistics-epoch", "an unapplied ancestor mask refuses the old text statistics",
             "if !self.head.meta.admits_text_statistics(&key.table, &self.erasures) {",
             ("if false {",),
+        )
+
+        self.check_rejected_replacements(
+            "text-statistics-epoch", "the authenticated root validates the epoch checkpoint at its own cut",
+            'None => return Err(invalid("The admitted text statistics snapshot is absent")),',
+            ("None => TextEpochs::default(),",),
         )
 
     def test_erased_totals_cannot_keep_covered_keys_measures_or_identity(self):

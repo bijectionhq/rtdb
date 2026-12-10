@@ -146,6 +146,8 @@ rule ReadTotal {
 -- Apply and replay publish the epoch from the complete signed corpus change at a commit.
 -- The authenticated head section binds the published image and its accumulated live drift to the projection, table generation, place and cut.
 -- Retained reads select the newest version of that image at or before their pinned cut.
+-- Restore keeps images through its surviving cap and derives the live corpus again before the first successor update.
+-- Installing a root that admits the epoch schema requires its authenticated checkpoint section.
 -- On each signed integer axis the live value lies within max(1, floor(epoch_axis / 64)) of the published value.
 -- Above the one-count minimum this is at most 1/64 of the published document count, total length or term frequency per place.
 -- If the epoch has document count N and total length L, live average length lies between (L - radius(L)) / (N + radius(N)) and (L + radius(L)) / max(1, N - radius(N)), with the lower bound clamped to zero.

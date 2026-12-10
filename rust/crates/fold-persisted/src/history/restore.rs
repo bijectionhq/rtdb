@@ -92,7 +92,7 @@ impl DbHead {
     /// erasure state and keeps its value, so a revocation, a transfer or a condemned key after the restore stays in force.
     pub fn restored(&self, restore: RestoreRecord) -> Result<Self> {
         let head = self.index.cut;
-        let (cap, at) = (restore.cap, restore.at);
+        let (cap, position, at) = (restore.cap, restore.position, restore.at);
         if at <= head.basis.position() || restore.position > head.basis.position() || cap >= head.system_time {
             return Err(Anomaly::from_code(crate::errors::RESTORE_PAST_HEAD, "A restore goes back to a batch below the head it restores"));
         }
@@ -100,7 +100,7 @@ impl DbHead {
         let index = next.index_mut();
         index.lineage.restore(restore)?;
         index.definitions.restore(cap, head.basis);
-        index.text_epochs = super::TextEpochs::default();
+        index.text_epochs.rewind(rtdb_value::coord::Version(position));
         // The cursor is the head's, above the cap, so ingest waits to be bound again at an explicit cursor.
         next.rest.0 = next.source().rewind(head.basis.database_id(), at)?;
         Ok(next)
@@ -120,7 +120,7 @@ impl DbHead {
         let changed = rtdb_value::coord::Cut::new(self.index.cut.basis.database_id(), restore.at);
         let index = restored.index_mut();
         index.definitions.restore_replica(restore.cap, changed);
-        index.text_epochs = super::TextEpochs::default();
+        index.text_epochs.rewind(rtdb_value::coord::Version(restore.position));
         index.lineage.record_restore(restore);
         restored
     }

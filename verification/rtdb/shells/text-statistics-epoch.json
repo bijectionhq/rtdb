@@ -38,7 +38,7 @@
         "rust/crates/fold-persisted/src/history.rs"
       ],
       "require": {
-        "the authenticated root validates the epoch checkpoint at its own cut": "let text_epochs: TextEpochs = snapshot\\(snapshots\\)\\?;\\s*text_epochs\\.validate\\(cut\\.basis\\.version\\(\\)\\)\\?;"
+        "the authenticated root validates the epoch checkpoint at its own cut": "(?s)let text_epochs: TextEpochs = match snapshots\\.decode_section\\(\\)\\? \\{\\s*Some\\(epochs\\) => epochs,\\s*None if admitted\\.schemas\\(\\)\\.all\\(\\|\\(family, _\\)\\| family != TextEpochs::NAME\\) => TextEpochs::default\\(\\),\\s*None => return Err\\(invalid\\(\"The admitted text statistics snapshot is absent\"\\)\\),\\s*\\};\\s*text_epochs\\.validate\\(cut\\.basis\\.version\\(\\)\\)\\?;"
       }
     },
     {

@@ -295,7 +295,7 @@ impl TransactState {
             let generation = definition.map_or(0, |definition| definition.generation);
             if index_targets(defined, generation).any(|target| {
                 matches!(target.projection.kind, Kind::Text { .. })
-                    && (effect.is_erase() || self.head.meta.text_epochs(&target.key, &place).is_none())
+                    && (effect.is_erase() || self.head.meta.current_text_checkpoint(&target.key, &place).is_none())
             }) {
                 let (lo, hi) = derive::epoch_place_range(&place);
                 keys.insert(ReadKey::Range { table: table.clone(), lo, hi });

@@ -14,6 +14,12 @@ use crate::{proto, schemas::{TEXT_EPOCHS_SNAPSHOT_ID, TEXT_EPOCHS_SNAPSHOT_NAME}
 pub(crate) struct TextEpochs(imbl::OrdMap<(SectionKey, Vec<u8>), Arc<PlaceEpochs>>);
 
 impl TextEpochs {
+    pub(crate) fn rewind(&mut self, cap: Version) {
+        self.0 = self.0.iter().filter_map(|(key, epochs)| {
+            epochs.at_restore_cap(cap).map(|epochs| (key.clone(), Arc::new(epochs)))
+        }).collect();
+    }
+
     pub(crate) fn validate(&self, through: Version) -> Result<()> {
         self.0.values().try_for_each(|epochs| epochs.validate(through))
     }
@@ -23,6 +29,11 @@ impl DbHead {
     /// The caller holds this register and the postings under the same authenticated head.
     pub fn text_epochs(&self, key: &SectionKey, place: &[u8]) -> Option<&PlaceEpochs> {
         self.index.text_epochs.0.get(&(key.clone(), place.to_vec())).map(Arc::as_ref)
+    }
+
+    pub fn current_text_checkpoint(&self, key: &SectionKey, place: &[u8]) -> Option<&PlaceEpochs> {
+        let marker = self.incarnation_at(self.head().basis.position());
+        self.text_epochs(key, place).filter(|epochs| epochs.through().0 >= marker)
     }
 
     /// A newly loaded ancestor mask may hide text before the owner can fold its lineage record.
@@ -82,6 +93,26 @@ mod tests {
     use super::*;
     use rtdb_typed::text::epochs::CorpusDelta;
     use rtdb_value::{coord::{Cut, TimedCut}, timestamp::Timestamp};
+
+    #[test]
+    fn text_statistics_snapshot_is_required_after_schema_admission() -> Result<()> {
+        use rtdb_history::{Entry, admission::SchemaAdmitted};
+
+        let inventory = crate::catalog::roots::host_inventory();
+        let without_epoch = |head: &DbHead| {
+            Entry::new(head.snapshots()?.sections().iter()
+                .filter(|section| section.family() != TextEpochs::NAME).cloned().collect())
+        };
+        let genesis = DbHead::genesis([1; 16]);
+        assert!(DbHead::restore(&without_epoch(&genesis)?, &inventory).is_ok());
+
+        let admitted = genesis.admit_schemas(
+            SchemaAdmitted::from_single(TextEpochs::NAME, TextEpochs::ID), &inventory,
+        )?;
+        assert!(DbHead::restore(&without_epoch(&admitted)?, &inventory).is_err());
+        assert!(DbHead::restore(&admitted.snapshots()?, &inventory).is_ok());
+        Ok(())
+    }
 
     #[test]
     fn text_statistics_reopen_with_the_same_published_and_live_corpus() -> Result<()> {

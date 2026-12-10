@@ -52,6 +52,24 @@ impl PlaceEpochs {
 
     pub fn version_at(&self, at: Version) -> Option<Version> { Some(self.epoch(at)?.at()) }
 
+    pub fn through(&self) -> Version { self.checkpoint.through() }
+
+    /// The published images at cuts surviving a restore. The next write reconstructs the live corpus.
+    pub fn at_restore_cap(&self, cap: Version) -> Option<Self> {
+        if self.through() <= cap { return Some(self.clone()); }
+        let epoch = self.epoch(cap)?.clone();
+        let older = self.older.range(..epoch.at()).map(|(at, image)| (*at, Arc::clone(image))).collect();
+        Some(Self { checkpoint: StatisticsPublisher::from_epoch(epoch).checkpoint(), older })
+    }
+
+    /// Keep surviving published cuts when the owner has rebuilt the restored live corpus.
+    pub fn with_restored_successor(&self, mut successor: Self) -> Self {
+        successor.older.clone_from(&self.older);
+        let epoch = self.checkpoint.published();
+        successor.older.insert(epoch.at(), Arc::new(epoch.clone()));
+        successor
+    }
+
     pub fn first_after(&self, at: Version) -> Option<Version> {
         use std::ops::Bound::{Excluded, Unbounded};
         self.older.range((Excluded(at), Unbounded)).next().map(|(at, _)| *at)
@@ -86,6 +104,27 @@ fn invalid() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn text_statistics_restore_keeps_surviving_images_through_the_first_new_write() {
+        let term = [1; 32];
+        let first = PlaceEpochs::from_corpus(Version(10), CorpusDelta {
+            documents: 640, length: 6400, frequencies: BTreeMap::from([(term.to_vec(), 64)]),
+        }).unwrap();
+        let drift = || CorpusDelta { documents: 10, length: 100, frequencies: BTreeMap::new() };
+        let within = first.apply(Version(11), drift(), Version(8)).unwrap();
+        let later = within.apply(Version(12), drift(), Version(8)).unwrap();
+        let rewound = later.at_restore_cap(Version(11)).unwrap();
+        assert_eq!(rewound.first_after(Version(11)), None);
+        assert_eq!(rewound.statistics(Version(13), &[term]), within.statistics(Version(11), &[term]));
+
+        let rebuilt = PlaceEpochs::from_corpus(Version(13), CorpusDelta {
+            documents: 650, length: 6500, frequencies: BTreeMap::from([(term.to_vec(), 64)]),
+        }).unwrap().start(Version(14), drift()).unwrap();
+        let resumed = rewound.with_restored_successor(rebuilt);
+        assert_eq!(resumed.version_at(Version(13)), Some(Version(10)));
+        assert_eq!(resumed.version_at(Version(14)), Some(Version(14)));
+    }
 
     #[test]
     fn text_statistics_keep_the_old_epoch_and_replay_pending_drift() {

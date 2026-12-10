@@ -1495,6 +1495,53 @@ async fn typed_text_matches_boolean_phrases_and_expanded_postings() {
 }
 
 #[tokio::test]
+async fn typed_text_scores_follow_the_published_epoch_across_flush() {
+    use rtdb_database::feeds::AdapterReadEvidence::None as NoEvidence;
+    use rtdb_typed::{model::{IndexDef, IndexKind}, query::{Answer, Projection, Shape}, submit::Mutation};
+    use rtdb_value::labels::ReaderScope;
+
+    let clock = Arc::new(AtomicI64::new(100));
+    let cell = PlacedCell::new({
+        let clock = Arc::clone(&clock);
+        Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
+    });
+    let id = Uuid::from_u128(1);
+    cell.create(id).await;
+    let mut writer = cell.writer(id, 1).await;
+    let epoch = writer.adapter_writer().await.unwrap().epoch;
+    let Mutation::Define(mut definition) = notes_definition() else { unreachable!() };
+    definition.indexes.push(IndexDef {
+        name: "by_text".into(),
+        kind: IndexKind::Text { column: "text".into(), analyzer: Default::default(), filter_fields: Vec::new() },
+    });
+    submit_typed!(&writer, epoch, 0, vec![Mutation::Define(definition)]);
+    clock.fetch_add(10, Ordering::SeqCst);
+    let initial = submit_typed!(&writer, epoch, 1, vec![note_write(b"a", Some("fox")), note_write(b"b", Some("owl"))]);
+    clock.fetch_add(10, Ordering::SeqCst);
+    let within = submit_typed!(&writer, epoch, 2, vec![note_write(b"c", Some("lynx"))]);
+    clock.fetch_add(61_000_000, Ordering::SeqCst);
+    assert!(writer.flush().await.unwrap().is_some());
+    let outside = submit_typed!(&writer, epoch, 3, vec![note_write(b"d", Some("hare"))]);
+
+    let driver = PlacedDatabase::new(DatabaseHandle::open(Arc::new(writer)), Arc::clone(&cell.memory));
+    let probe = notes_query(Shape::Text {
+        index: "by_text".into(), query: "fox".into(), project: Projection::All, limit: 1, after: None,
+    });
+    let mut scores = Vec::new();
+    for cut in [initial.basis, within.basis, outside.basis] {
+        let (read, _) = driver.adapter_read(
+            vec![probe.clone()], Some(cut.position()), NoEvidence, &ReaderScope::Unrestricted, &CancellationToken::new(),
+        ).await.unwrap();
+        let Answer::Ranked(page) = &read.answers[0].answer else { panic!("expected ranked notes") };
+        assert_eq!(page.rows.len(), 1);
+        assert_eq!(page.rows[0].0.0.id.as_slice(), b"a");
+        scores.push(page.rows[0].1);
+    }
+    assert_eq!(scores[0], scores[1]);
+    assert!(scores[2] > scores[1]);
+}
+
+#[tokio::test]
 async fn typed_text_pages_resume_at_their_cut_after_the_last_tied_hit() {
     use rtdb_database::feeds::AdapterReadEvidence::None as NoEvidence;
     use rtdb_typed::{submit::Mutation, model::{IndexDef, IndexKind}, query::{Answer, Projection, Shape}};

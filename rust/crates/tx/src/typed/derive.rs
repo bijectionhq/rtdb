@@ -236,7 +236,7 @@ pub fn derive_write(
             for target in indexes.iter().filter(|target| matches!(target.projection.kind, Kind::Text { .. })) {
                 for (place, mut corpus) in signed_corpus_delta(at, &delta[&target.key])? {
                     key_terms(&mut corpus, snapshot, &target.key, &place);
-                    let next = if let Some(previous) = meta.text_epochs(&target.key, &place) {
+                    let next = if let Some(previous) = meta.current_text_checkpoint(&target.key, &place) {
                         previous.apply(Version(at), corpus, floor)?
                     } else {
                         let previous = if snapshot.contains_table(table) {
@@ -245,7 +245,11 @@ pub fn derive_write(
                             Vec::new()
                         };
                         let baseline = place_corpus(defined, target, &place, base.cut(), previous, erasures, snapshot)?;
-                        baseline.start(Version(at), corpus)?
+                        let next = baseline.start(Version(at), corpus)?;
+                        match meta.text_epochs(&target.key, &place) {
+                            Some(previous) => previous.with_restored_successor(next),
+                            None => next,
+                        }
                     };
                     meta.install_text_epochs(target.key.clone(), place, next);
                 }

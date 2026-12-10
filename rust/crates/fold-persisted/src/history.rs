@@ -415,7 +415,7 @@ impl IndexHead {
         let cap = restore.cap;
         self.lineage.restore(restore)?;
         self.definitions.restore(cap, previous.basis);
-        self.text_epochs = TextEpochs::default();
+        self.text_epochs.rewind(position);
         Ok(())
     }
 
@@ -445,7 +445,11 @@ impl IndexHead {
         // any snapshot written under that schema is decoded.
         let admitted = AdmittedSchemas::restore(admitted_snapshot, inventory)?;
         let HeadCut(cut) = snapshot(snapshots)?;
-        let text_epochs: TextEpochs = snapshot(snapshots)?;
+        let text_epochs: TextEpochs = match snapshots.decode_section()? {
+            Some(epochs) => epochs,
+            None if admitted.schemas().all(|(family, _)| family != TextEpochs::NAME) => TextEpochs::default(),
+            None => return Err(invalid("The admitted text statistics snapshot is absent")),
+        };
         text_epochs.validate(cut.basis.version())?;
         Ok(Self {
             cut,

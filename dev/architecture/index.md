@@ -228,6 +228,9 @@ The ordered transaction stage and replay derive the same signed commit and updat
 A checkpoint holds the live corpus and the epoch selected at each retained cut.
 Each frequency axis is a private lineage-keyed identity under the projection and place.
 The root holds the epoch history independently of posting file flush, compaction and repair.
+A restore clips that history at the cap and seeds live drift from the surviving rows before the first successor update.
+A root predating admission of the epoch schema has no published corpus.
+A root that admits it must authenticate the checkpoint section.
 The publisher advances when any integer axis drifts beyond `max(1, floor(epoch_axis / 64))` or document count or total length crosses zero.
 BM25 scores cut-visible postings with that published statistics image.
 The bounded staleness is on the integer statistics inputs, as specified in `spec/index.allium`.
