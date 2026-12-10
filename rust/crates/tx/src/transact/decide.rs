@@ -10,6 +10,7 @@ use super::*;
 pub(crate) mod resolve;
 pub(crate) mod router;
 pub(crate) mod source;
+pub(super) mod sql_indexes;
 
 pub(crate) enum Decision {
     Answer(Receipt),
@@ -94,12 +95,22 @@ pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
     let unrestricted = DecisionVisibility::unrestricted();
     let visibility = visibility.unwrap_or(&unrestricted);
     let result = decide_ops(view, claims, OpsDecisionInput { request, cut, sample: now, time: decision_time, features, scope, visibility });
-    let (outcome, Decided { metadata, effects }) = match result {
+    let (outcome, decided) = match result {
         Ok(decision) => decision,
         Err(error) if db_writer::needs_reads(&error)
             || error.is(&Kind::Forbidden(ForbiddenKind::ProtectedRowUnreadable)) => return Err(error),
         Err(error) if error.is_caller_error() => (Outcome::Refused { error }, Decided::default()),
         Err(error) => return Err(error),
+    };
+    let building = || Anomaly::from_code(crate::errors::SQL_INDEX_BUILDING, "The SQL index is still being backfilled");
+    let (outcome, Decided { metadata, effects }, receipt_namespace) = match sql_indexes::plan(view, &decided)? {
+        sql_indexes::Activation::Ready => (outcome, decided, receipt_namespace),
+        sql_indexes::Activation::Pending => return Err(building()),
+        sql_indexes::Activation::Stage(metadata) => (
+            Outcome::Refused { error: building() },
+            Decided { metadata, effects: Vec::new() },
+            Some(sql_indexes::namespace(cut.basis)),
+        ),
     };
     let receipt = Receipt {
         key: request.key.clone(), basis: cut.basis, system_time: cut.system_time, outcome, replayed: false,

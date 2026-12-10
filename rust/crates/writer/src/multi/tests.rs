@@ -2440,6 +2440,7 @@ async fn census_native_secondary_index_bytes_match_the_live_recount_across_decla
         persisted::ReadKey,
     };
     use rtdb_format::census::{CensusGroup, CensusRegister};
+    use rtdb_maintenance::jobs::{JobBuilder, JobReply};
     use rtdb_tx::transact::Declaration;
 
     let cell = Cell::new();
@@ -2509,16 +2510,45 @@ async fn census_native_secondary_index_bytes_match_the_live_recount_across_decla
     })).await.unwrap();
     assert_recount(&writer).await;
 
-    writer.apply_transaction(&request(5, CatalogEffect::Declare {
+    let mut create = request(5, CatalogEffect::Declare {
         table: table(),
         change: Declaration::SideIndex(rtdb_tx::transact::SideIndexDeclaration {
             name: "body_search".into(),
             kind: rtdb_format::derived::KindId::literal("search"),
             columns: vec!["body".into()],
             partition_columns: Vec::new(),
-            spec: vec![1, 0, 0],
+            spec: b"\x01\x00\x06simple".to_vec(),
         }),
-    })).await.unwrap();
+    });
+    create.then.rows.extend(put_doc(5, 3, vec![("body", Value::Utf8("release".into()))]).then.rows);
+    let stage = writer.apply_transaction(&create).await.unwrap();
+    assert!(matches!(stage.outcome, rtdb_tx::transaction_api::settlement::Outcome::Refused { .. }));
+    let head = writer.head();
+    let definition = head.meta.table(&table()).unwrap();
+    assert!(definition.side_indexes.is_empty());
+    assert!(definition.staged_side_indexes.contains_key("body_search"));
+    assert_eq!(head.meta.census_aggregate().ungrouped().live_keys, 2);
+    assert_eq!(writer.apply_transaction(&create).await.unwrap_err().code, rtdb_tx::errors::SQL_INDEX_BUILDING);
+    assert_eq!(writer.head().cut().basis, stage.basis);
+
+    let authority = writer.authority().unwrap();
+    writer.flush_writer().flush_as(authority, super::super::flush::Trigger::Park).await.unwrap().unwrap();
+    let root = writer.flush_read().job_root().unwrap();
+    let requests = cell.jobs.section_requests(DATABASE, root).await.unwrap();
+    let [backfill] = requests.as_slice() else { panic!("expected one table's section backfill") };
+    let cancellation = tokio_util::sync::CancellationToken::new();
+    let built = cell.jobs.build(backfill, &cancellation).await.unwrap().unwrap();
+    let applied = writer.flush_writer().accept_job(backfill, JobReply::Built(built)).await.unwrap();
+    assert_eq!(applied, Some(rtdb_fold_persisted::catalog::Decision::Applied));
+
+    let activated = writer.apply_transaction(&create).await.unwrap();
+    assert_eq!(activated.outcome, rtdb_tx::transaction_api::settlement::Outcome::Then);
+    assert!(writer.apply_transaction(&create).await.unwrap().replayed);
+    let head = writer.head();
+    let definition = head.meta.table(&table()).unwrap();
+    assert!(definition.side_indexes.contains_key("body_search"));
+    assert!(definition.staged_side_indexes.is_empty());
+    assert_eq!(head.meta.census_aggregate().ungrouped().live_keys, 3);
     let before_drop = writer.head().cut().system_time;
     assert_recount(&writer).await;
 

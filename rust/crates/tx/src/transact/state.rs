@@ -481,6 +481,7 @@ impl TransactState {
         let head = self.cut();
         let expected_erasure = tx.effects.iter().any(Effect::is_erase)
             .then(|| rtdb_value::erasure_time::legal_erase_by(receipt.system_time));
+        let sql_stage = super::decide::sql_indexes::validate_stage(tx, &self.head.meta)?;
         if position <= head.basis.position()
             || receipt.basis.position() != position
             || receipt.basis.database_id() != head.basis.database_id()
@@ -489,7 +490,8 @@ impl TransactState {
             || tx.commit_ts < self.head.meta.census_fold().moment_time()
             || (head.basis.position() > 0 && receipt.system_time < head.system_time)
             || receipt.replayed || validate_key(&receipt.key).is_err()
-            || (matches!(&receipt.outcome, Outcome::Refused { .. }) && (!tx.effects.is_empty() || !tx.metadata.is_empty()))
+            || (matches!(&receipt.outcome, Outcome::Refused { .. }) && !sql_stage
+                && (!tx.effects.is_empty() || !tx.metadata.is_empty()))
             || receipt.erasure != expected_erasure
         {
             return Err(invalid_record());

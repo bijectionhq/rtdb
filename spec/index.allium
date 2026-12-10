@@ -442,6 +442,10 @@ rule RefuseDefineWhileBuilding {
 
 -- A pinned SQL table definition holds the staged declarations that apply and backfill maintain alongside the active declarations.
 -- Claim providers resolve active declarations as they stood at the read cut.
+-- A SQL release checks every new projection's signed-section coverage at the same decision basis as its guards.
+-- An uncovered home projection is staged for backfill without applying the release's other changes.
+-- The release remains retryable until coverage is complete, at which point its declaration and ordinary changes commit together.
+-- A SQL declaration on a placed table requires the owner publication path and refuses while that path is unavailable.
 
 rule ActivateStagedGeneration {
     -- E4, I5: a staged define is built, including a backfill of retained history, and committed atomically with its

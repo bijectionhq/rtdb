@@ -88,6 +88,10 @@ A read of an incomplete live segment reconstructs its section from retained row 
 - The pinned SQL catalog keeps staged declarations alongside active declarations.
   Apply and backfill maintain both sets under the table incarnation at their cut.
   SQL binding resolves active declarations from that cut.
+  A SQL release that adds a projection checks a signed-section coverage read at its decision basis.
+  When backfill is needed, the first home-table attempt commits only hidden stages and reports `rtdb.sql/index-building`.
+  The stage receipt has a separate namespace, so the same retry key can activate the index and commit the rest of the selected branch after coverage completes.
+  SQL declarations on placed tables refuse `rtdb.sql/index-placement` while the owner publication path is unavailable.
 - Applying a write adds its entries to the active live segment's `HeadSection`; freezing a segment freezes its head sections with its rows, and erase masking applies to both.
 - A declared total (wave 46 I6, round-27 E7) is an ordered projection keyed by place and group values, with one count and the declared Int64 or Decimal sums.
   A Decimal input has precision from 1 to 38 digits and scale from zero through precision.

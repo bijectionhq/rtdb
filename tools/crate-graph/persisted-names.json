@@ -1492,6 +1492,8 @@
    "rtdb.sql/batch-size",
    "rtdb.sql/control-size",
    "rtdb.sql/illegal-arg",
+   "rtdb.sql/index-building",
+   "rtdb.sql/index-placement",
    "rtdb.sql/invalid-query-plan",
    "rtdb.sql/invalid-sql-tx-op",
    "rtdb.sql/lead-lag-default-expr",

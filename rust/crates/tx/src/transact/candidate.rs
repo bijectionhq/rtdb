@@ -655,6 +655,7 @@ impl<'a> Candidate<'a> {
                 if self.meta.tables(self.cut.basis).any(|(other, definition)| {
                     (other != table && definition.indexes.contains_key(&index.name))
                         || definition.side_indexes.contains_key(&index.name)
+                        || definition.staged_side_indexes.contains_key(&index.name)
                 }) {
                     return Err(Anomaly::from_code(crate::errors::INDEX_EXISTS, "An index with that name already covers another table"));
                 }
@@ -684,7 +685,8 @@ impl<'a> Candidate<'a> {
                 }
                 if self.meta.tables(self.cut.basis).any(|(other, definition)| {
                     definition.indexes.contains_key(&side.name)
-                        || (other != table && definition.side_indexes.contains_key(&side.name))
+                        || (other != table && (definition.side_indexes.contains_key(&side.name)
+                            || definition.staged_side_indexes.contains_key(&side.name)))
                 }) {
                     return Err(Anomaly::from_code(crate::errors::INDEX_EXISTS, "An index with that name already has a different definition"));
                 }
@@ -703,6 +705,10 @@ impl<'a> Candidate<'a> {
                     }
                     return Ok(());
                 }
+                if definition.staged_side_indexes.get(&side.name).is_some_and(|prior| !prior.same_definition(&next)) {
+                    return Err(Anomaly::from_code(crate::errors::INDEX_EXISTS, "An index with that name already has a different staged definition"));
+                }
+                definition.staged_side_indexes.remove(&side.name);
                 definition.side_indexes.insert(side.name.clone(), next);
             }
             Declaration::Ttl(ttl) => {
@@ -764,7 +770,9 @@ impl<'a> Candidate<'a> {
                 if definition.constraints.values().any(|range| range.index == *name) {
                     return Err(Anomaly::from_code(crate::errors::INDEX_IN_USE, "A constraint of the table ranges over the index"));
                 }
-                if definition.indexes.remove(name).is_none() && definition.side_indexes.remove(name).is_none() {
+                if definition.indexes.remove(name).is_none() && definition.side_indexes.remove(name).is_none()
+                    && definition.staged_side_indexes.remove(name).is_none()
+                {
                     return Err(Anomaly::from_code(crate::errors::UNKNOWN_INDEX, "The table has no index of that name"));
                 }
             }

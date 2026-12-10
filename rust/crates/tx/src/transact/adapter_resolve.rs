@@ -832,7 +832,7 @@ fn entity_rows(view: &View<'_>, defined: &Defined, id: &[u8]) -> Result<Vec<type
 
 /// Every read of `reads`, each requested before any miss refuses the round, so that one round asks for every read the
 /// next needs instead of one at a time.
-fn all_read<T>(reads: impl IntoIterator<Item = Result<T>>) -> Result<Vec<T>> {
+pub(super) fn all_read<T>(reads: impl IntoIterator<Item = Result<T>>) -> Result<Vec<T>> {
     let mut found = Vec::new();
     let mut missing = None;
     for read in reads {

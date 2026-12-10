@@ -51,6 +51,8 @@ impl Metadata {
 
     pub fn is_empty(&self) -> bool { self.defines.is_empty() && self.hold.is_none() && self.source.is_none() }
 
+    pub(super) fn defines_only(&self) -> bool { !self.defines.is_empty() && self.hold.is_none() && self.source.is_none() }
+
     /// The table of the row its hold names, which folding the hold keys into an oid and an iid.
     pub(crate) fn addressed_table(&self) -> Option<&TableRef> {
         match &self.hold.as_ref()?.command {
