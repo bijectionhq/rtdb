@@ -225,6 +225,43 @@ impl<'a> TransactionOrder<'a> {
 }
 
 impl WriterCore {
+    /// Stage one keyed participant body against the caller's admitted staging stock.
+    pub async fn stage_publication_part(
+        &mut self, directory: &crate::publication::Directory<'_>, id: &rtdb_tx::publication::PublicationId,
+        key: rtdb_tx::publication::PartKey, expected: Option<[u8; 32]>, part: rtdb_tx::publication::Part,
+        staging_limit: u64,
+    ) -> Result<crate::publication::StagedPart> {
+        self.refresh_for_write().await?;
+        self.require_admitted(RequestKind::Write)?;
+        self.authority()?;
+        self.require_publication_database(id)?;
+        let current = self.state().transactions.head().meta.staging_root();
+        let (staged, edit) = directory.stage(current, id, key, expected, part, staging_limit).await?;
+        if let Some(edit) = edit { self.commit_staging_root(edit, staging_limit).await?; }
+        Ok(staged)
+    }
+
+    /// Abandon exactly the named publication manifest and answer the bytes released by its acknowledged edit.
+    pub async fn abandon_publication(
+        &mut self, directory: &crate::publication::Directory<'_>, id: &rtdb_tx::publication::PublicationId, manifest: [u8; 32],
+    ) -> Result<u64> {
+        self.refresh_for_write().await?;
+        self.require_admitted(RequestKind::Write)?;
+        self.authority()?;
+        self.require_publication_database(id)?;
+        let current = self.state().transactions.head().meta.staging_root();
+        let (released, edit) = directory.abandon(current, id, manifest).await?;
+        self.commit_staging_root(edit, 0).await?;
+        Ok(released)
+    }
+
+    fn require_publication_database(&self, id: &rtdb_tx::publication::PublicationId) -> Result<()> {
+        if id.database != rtdb_value::coord::LogId::of(self.head().cut().basis.database) {
+            return Err(Anomaly::from_code(crate::errors::STAGING_ROOT_MOVED, "The publication belongs to another database"));
+        }
+        Ok(())
+    }
+
     /// Commits the directory built by one Stage or Abandon over the current staging stock.
     /// The caller stores the immutable directory before requesting this installation.
     pub async fn commit_staging_root(
@@ -3475,6 +3512,34 @@ mod waiting_tests {
     use {rtdb_value::object::ObjectName, rtdb_fold_persisted::catalog::publish::Publication, rtdb_value::coord::Version};
 
     use super::*;
+
+    #[tokio::test]
+    async fn staged_parts_survive_writer_replay_and_abandon_has_no_row_effects() {
+        use crate::test_support::{Cell, DATABASE};
+        use rtdb_fold_persisted::cow_tree::PackedPageStore;
+        use rtdb_format::log_record::shard::ShardId;
+        use rtdb_tx::publication::{Part, PartKey, PublicationId};
+        use rtdb_value::coord::{DatabaseId, LogId};
+
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        let before = writer.head().cut();
+        let pages = PackedPageStore::default();
+        let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
+        let directory = crate::publication::Directory::new(&pages, &memory);
+        let id = PublicationId { database: LogId::of(DatabaseId(*DATABASE.as_bytes())), principal: [2; 32], key: vec![3; 16] };
+        let key = PartKey { participant: ShardId::HOME, name: vec![4] };
+        let part = Part::new(Vec::new(), Vec::new(), None).unwrap();
+        let staged = writer.stage_publication_part(&directory, &id, key.clone(), None, part.clone(), 1).await.unwrap();
+        drop(writer);
+        let mut writer = cell.writer(DATABASE, 2).await;
+        assert_eq!(writer.stage_publication_part(&directory, &id, key, None, part, 1).await.unwrap(), staged);
+        assert_eq!(writer.head().meta.staging_root().charged_bytes(), 1);
+        assert_eq!(writer.abandon_publication(&directory, &id, staged.manifest).await.unwrap(), 1);
+        assert_eq!(writer.head().meta.staging_root().charged_bytes(), 0);
+        assert_eq!(writer.head().cut(), before);
+    }
 
     #[tokio::test]
     async fn a_staging_directory_is_charged_at_its_order_point_without_moving_the_row_cut() {

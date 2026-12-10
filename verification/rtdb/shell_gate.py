@@ -7546,6 +7546,12 @@ class ShellTests(unittest.TestCase):
              "sections.push(Framed::encode(&self.staging)?.into_untyped());", ""),
             ("a staging directory install compares the predecessor and spends only the balance increase",
              "> staging_limit.saturating_sub(charged)", "> staging_limit"),
+            ("a directory only opens a publication's exact nonempty manifest",
+             "parts.is_empty() || manifest(&parts) != expected", "parts.is_empty()"),
+            ("a part load authenticates the body size and digest",
+             "|| publication::part_digest(&body) != part.digest", ""),
+            ("the staging stock admits growth before writing a part's body",
+             "> limit.saturating_sub(root.charged_bytes())", "> limit"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

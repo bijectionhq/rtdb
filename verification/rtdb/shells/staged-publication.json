@@ -49,6 +49,14 @@
       }
     },
     {
+      "paths": ["rust/crates/writer/src/publication/directory.rs"],
+      "require": {
+        "a directory only opens a publication's exact nonempty manifest": "if parts\\.is_empty\\(\\) \\|\\| manifest\\(&parts\\) != expected \\{ return Err\\(moved\\(\\)\\); \\}",
+        "a part load authenticates the body size and digest": "if body\\.len\\(\\) as u64 != part\\.body_bytes \\|\\| publication::part_digest\\(&body\\) != part\\.digest",
+        "the staging stock admits growth before writing a part's body": "(?s)if next_charge\\.saturating_sub\\(root\\.charged_bytes\\(\\)\\) > limit\\.saturating_sub\\(root\\.charged_bytes\\(\\)\\) \\{\\s*return Err\\(exhausted\\(\\)\\);\\s*\\}\\s*let body = self\\.write_body\\(&encoded\\).await\\?"
+      }
+    },
+    {
       "paths": ["rust/crates/tx/src/publication.rs"],
       "require": {
         "every part contributes guards, mutations and conditional effects to one decision": "for part in parts \\{\\s*guards\\.extend_from_slice\\(&part\\.guards\\);\\s*ops\\.extend_from_slice\\(&part\\.primary\\);\\s*if let Some\\(alternative\\) = &part\\.alternative \\{\\s*condition\\.append\\(&alternative\\.condition\\)\\?;\\s*on_false\\.extend_from_slice\\(&alternative\\.on_false\\);"

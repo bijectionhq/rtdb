@@ -49,6 +49,11 @@ rule ReleaseAbandonedPublication {
         stage.staged_bytes = 0
 }
 
+-- A directory leaf binds one participant and part key to its bounded body pages, digest and charge.
+-- Reading a manifest authenticates each part body before the writer can form the joint decision.
+-- Replacing one part changes only its own body and the path to its directory slot.
+-- A refused or interrupted directory write leaves the acknowledged directory and its charge standing.
+
 use "./history.allium" as history
 use "./log.allium" as log
 use "./read.allium" as read

@@ -6,7 +6,7 @@ use rtdb_value::{coord::LogId, hash::Digest};
 use sha2::{Digest as _, Sha256};
 
 mod edit;
-pub use edit::{Change, Edit, PublicationId};
+pub use edit::{Change, Edit, PartRef, PublicationId};
 
 /// One participant may contribute many named parts. A database by itself uses the home participant.
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -62,6 +62,10 @@ impl Part {
         if part.encode() != bytes { return Err(PartError::InvalidEncoding); }
         Ok(part)
     }
+}
+
+pub fn part_digest(bytes: &[u8]) -> Digest {
+    Sha256::new_with_prefix(b"rtdb.tx/staged-publication/part\0").chain_update(bytes).finalize().into()
 }
 
 /// Commitment to the exact keyed parts of a publication. The input is in ascending participant/name order.

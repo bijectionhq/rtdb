@@ -5,7 +5,9 @@ use std::collections::BTreeMap;
 use rtdb_typed::submit::HistoryWindow;
 use rtdb_tx::{publication::{self, Change, Edit, Part, PartError, PartKey, PublicationId}, transact::GuardedWrite};
 use rtdb_value::{coord::LogId, hash::Digest, labels::DecisionVisibility};
-use sha2::{Digest as _, Sha256};
+
+mod directory;
+pub use directory::{Directory, StagedPart};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PublicationError {
@@ -91,7 +93,7 @@ impl StagedPublication {
             return Err(PublicationError::InvalidKey);
         }
         let encoded = body.encode();
-        let digest = Sha256::new_with_prefix(b"rtdb.tx/staged-publication/part\0").chain_update(&encoded).finalize().into();
+        let digest = publication::part_digest(&encoded);
         let previous = self.parts.get(&address);
         if previous.is_some_and(|part| part.digest == digest) {
             return Ok(StageDecision::AlreadyDurable(digest));

@@ -10,6 +10,10 @@
 //! [`Plane::call`] carries the typed requests of the runtime's own handle (a split, a merge, a pin, a read side): the
 //! writer transports an opaque request to the actor task and an opaque answer back, and interprets neither, so it is not
 //! a way into the core.
+//!
+//! Staged-publication participant seam: `PublicationId` and `PartKey` identify each durable contribution,
+//! and [`crate::publication::Directory::prepare_publish`] assembles the manifest-bound write passed to [`Plane::write`].
+//! SHARD's Xact must supply the participant directory and retain the same joint receipt at its single granted version.
 
 use std::{any::Any, collections::BTreeSet, num::NonZeroU32, sync::Arc};
 

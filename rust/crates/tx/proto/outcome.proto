@@ -951,6 +951,13 @@ message PublicationEdit {
   }
 }
 
+// Directory leaf naming the bounded pages of one live part.
+message PublicationPartRef {
+  optional bytes root = 1;
+  optional bytes digest = 2;
+  optional uint64 body_bytes = 3;
+}
+
 // ---- The canonical request.
 
 // The key an admission reads from a request's canonical bytes: `GuardedWrite.key`'s field, every other field skipped.
