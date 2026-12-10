@@ -355,7 +355,7 @@ pub async fn run(runner: &mut impl Runner, vector: &Vector) -> Result<()> {
                 };
                 assert_eq!(
                     proposed.evolution(current).ok().as_ref(),
-                    expected,
+                    expected.as_ref(),
                     "{}",
                     vector.name
                 );

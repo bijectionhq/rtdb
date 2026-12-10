@@ -49,7 +49,7 @@ pub(crate) fn decide_anchors(view: &View<'_>, commit: &AnchorCommit, frame: Fram
         backfill_effects(view, attaches, &mut effects)?;
     }
     for unit in commit.units().iter().filter(|_| !commit.is_backfill()) {
-        let anchor = view.reads.anchor(unit)?.cloned().unwrap_or_default();
+        let anchor = view.reads.anchor(unit)?.unwrap_or_default();
         let change = match commit {
             AnchorCommit::Freeze { plan, .. } => {
                 if anchor.closed.is_some() || anchor.erasing.is_some_and(|erasing| erasing.plan == *plan) {
@@ -101,14 +101,14 @@ fn backfill_effects(view: &View<'_>, attaches: &[crate::anchors::Attach], effect
     let mut registered = std::collections::BTreeSet::new();
     let mut marked = std::collections::BTreeSet::new();
     for attach in attaches {
-        let own = view.reads.anchor(&attach.unit)?.cloned();
+        let own = view.reads.anchor(&attach.unit)?;
         let mut path = vec![own.clone()];
         let mut next = own.as_ref().and_then(|anchor| anchor.parent);
         while let Some(ancestor) = next {
             if path.len() >= MAX_ANCHOR_PATH {
                 return Err(Anomaly::from_code(rtdb_fold_persisted::errors::ANCHOR_INVALID, "A unit's anchor path is longer than any attach reads"));
             }
-            let anchor = view.reads.anchor(&ancestor)?.cloned();
+            let anchor = view.reads.anchor(&ancestor)?;
             next = anchor.as_ref().and_then(|anchor| anchor.parent);
             path.push(anchor);
         }
