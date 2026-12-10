@@ -258,8 +258,8 @@ impl<'a> ErasePlan<'a> {
     /// shard flushes its rows into a catalog of its own, which home's root of roots lists, so the erase reaches the
     /// shard's files through that root, covered under the shard stream's database id as the erase ledger names it.
     /// A shard merged back into home folded its files into home's catalog (so home's member covers them), and a
-    /// disposed giver's database holds none; neither is placed in the root, so neither is a member (the job records
-    /// them covered, [`gone_shards`]). A shard whose root home does not list yet has flushed no file to erase.
+    /// disposed giver's database holds none. Neither is placed in the root, so each uses its settled disposal receipt
+    /// for log coverage. A shard whose root home does not list yet has flushed no file to erase.
     /// `seen` holds the shard databases an earlier member already named: one is a member once.
     async fn shard_members(&self, home: &Member, seen: &BTreeSet<Uuid>) -> Result<Vec<Member>> {
         let Some(head) = home.catalog.head_image()? else { return Ok(Vec::new()) };

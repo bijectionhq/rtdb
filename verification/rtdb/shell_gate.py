@@ -3311,10 +3311,18 @@ class ShellTests(unittest.TestCase):
              "root: listed.root.clone(), catalog: Arc::new(catalog), through: listed.through.0", "root: listed.root.clone(), catalog: Arc::new(catalog), through: home.through"),
             ("a shard stream's database is a member once, whatever databases of the family seat it (SHARD-v2 R5c)",
              "if seen.contains(&database) || members.iter().any(|member| member.database == database) { continue; }", ""),
-            ("a shard stream's database that the issuer's root no longer places is covered with the issuer: its files were re-admitted into the issuer's catalog or its database is disposed (SHARD-v2 R5c)",
-             "&outcome.reached, &gone).await?;", "&outcome.reached, &[]).await?;"),
-            ("coverage is recorded for each gone shard database (SHARD-v2 R5c)",
-             "for database in gone {", "for database in gone.iter().take(0) {"),
+            ("a shard no longer placed needs disposal settlement as well as an audited object rewrite",
+             "&outcome.reached, &retired).await?;", "&outcome.reached, &BTreeMap::new()).await?;"),
+            ("a shard no longer placed needs disposal settlement as well as an audited object rewrite",
+             "if let Some(retired) = self.settled_retired_shards(retired).await? {", "if let Some(retired) = Some(BTreeMap::new()) {"),
+            ("retired shard storage requires its disposal receipt and a keeper witness past the key lease",
+             "records.disposal_settled(database).await? else { return Ok(None) }", "records.disposal_settled(database).await? else { continue }"),
+            ("retired shard storage requires its disposal receipt and a keeper witness past the key lease",
+             "receipt.lease_deadline.judge(now) == Verdict::Past", "receipt.lease_deadline.judge(now) != Verdict::NotYet"),
+            ("coverage is recorded through each retired shard log's terminal position",
+             "for (database, through) in retired {", "for (database, through) in retired.iter().take(0) {"),
+            ("coverage is recorded through each retired shard log's terminal position",
+             "through: *through", "through: 0"),
             ("a shard member's keys and successor scopes are those of the database whose keyring published it (SHARD-v2 R5c)",
              "follows(member.keys, &member.chain)", "follows(member.database, &member.chain)"),
         ):
@@ -8823,8 +8831,10 @@ class ShellTests(unittest.TestCase):
 
     def test_a_failed_erase_retains_prior_unresolved_current_and_later_positions(self):
         for original, replacements in (
-            ("let settled = [failed.as_slice(), unfinished.as_slice(), behind.as_slice()].concat();",
-             ("let settled = failed.clone();", "let settled = [failed.as_slice(), unfinished.as_slice()].concat();")),
+            ("let settled = [failed.as_slice(), unfinished.as_slice(), behind.as_slice(), retired_pending.as_slice()].concat();",
+             ("let settled = failed.clone();",
+              "let settled = [failed.as_slice(), unfinished.as_slice(), retired_pending.as_slice()].concat();",
+              "let settled = [failed.as_slice(), unfinished.as_slice(), behind.as_slice()].concat();")),
             ("*owed = Some(still_owed(&settled, &positions[index..]));",
              ("*owed = Some(still_owed(&settled, &positions[index + 1..]));",)),
             ("[settled, vec![(position, entry.erase_by)]].concat(), &positions[index + 1..]",
@@ -8840,11 +8850,12 @@ class ShellTests(unittest.TestCase):
             ("behind.push((position, entry.erase_by));", ("let _ = (position, entry.erase_by);",)),
             ("if !self.settle_recovery(marking.as_ref(), &domain, issuer, position).await? {",
              ("if false && !self.settle_recovery(marking.as_ref(), &domain, issuer, position).await? {",)),
-            ("*owed = Some(still_owed(&[failed.as_slice(), unfinished.as_slice(), behind.as_slice()].concat(), &[]));",
-             ("*owed = Some(still_owed(&[failed.as_slice(), unfinished.as_slice()].concat(), &[]));",)),
+            ("*owed = Some(still_owed(&[failed.as_slice(), unfinished.as_slice(), behind.as_slice(), retired_pending.as_slice()].concat(), &[]));",
+             ("*owed = Some(still_owed(&[failed.as_slice(), unfinished.as_slice(), retired_pending.as_slice()].concat(), &[]));",
+              "*owed = Some(still_owed(&[failed.as_slice(), unfinished.as_slice(), behind.as_slice()].concat(), &[]));")),
         ):
             self.check_rejected_replacements(
-                "page-successors", "the final owed set retains exactly failed and unfinished audits and erases whose recovery copies lag",
+                "page-successors", "the final owed set retains audit failures, lagging regional copies and unsettled retired shards",
                 original, replacements,
             )
 

@@ -301,6 +301,8 @@ rule EveryMemberResolvesTheFamilyErase {
     -- Home resolves before its own batch; a shard other than home refuses its batch, retryably, until it has folded
     -- home's resolution.
     -- The member's resolution is purged, and so its erase, only once every shard's database is covered by the erase job.
+    -- A shard named by the erase that left placement requires its final disposal receipt and a keeper witness past the receipt's key lease deadline.
+    -- The retired log contributes its certified terminal position.
     when: FamilyEraseRead(member)
     requires: member.unresolved_family_erase
     ensures:

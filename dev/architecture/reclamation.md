@@ -60,6 +60,8 @@ Physical erasure is exact only across every region: the erase job settles every 
 During one erase attempt, retained roots that read the same physical segment with the same overlay share its exact data-page lookup.
 Inherited roots share each rewritten page leaf, and each metadata view receives the evidence its own sections and derived objects require.
 A section retraction can name an erased version held in an earlier segment, so the data filter never stands in for signed section inspection.
+If a shard named by the erase leaves placement, the purge needs both coverage of its adopted objects and its final log disposal receipt.
+The erase pass records the retired log's terminal position once keeper time establishes that the receipt's key lease deadline has elapsed.
 The member's ordered resolution publishes a ledger entry for its own versions carrying the unit, which its ordinary erase due purges.
 Before advancing an issuer's masking mark, its writer durably arms a `resolve_family` due for the issuer and its erase position.
 The due reads the published mark and drives the ordinary ordered resolution at each live member's current pool.

@@ -106,6 +106,65 @@ async fn an_erase_by_unit_is_covered_in_home_s_database_and_in_each_shard_s() {
     }
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_merged_shard_erase_waits_for_disposal_and_the_witnessed_lease_deadline() {
+    use rtdb_unit_store::reclaim_ledger::{CollectionKey, CollectionRecords, DisposalSettled};
+
+    let clock = Arc::new(AtomicI64::new(100));
+    let cell = PlacedCell::new({
+        let clock = Arc::clone(&clock);
+        Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
+    });
+    cell.create(DATABASE).await;
+    let writer = cell.writer(DATABASE, 1).await;
+    writer.start_shards_with(std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    writer.split_shard(ShardId::HOME, ShardId(1), vec![PlaceRange::Prefixes {
+        start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]),
+    }]).await.unwrap();
+    let epoch = writer.adapter_writer().await.unwrap().epoch;
+    let database_id = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes();
+    for (retry, time, ops) in [
+        (1, 105, vec![define_placed()]),
+        (2, 110, vec![put(b"first", b"placed", UNIT)]),
+        (3, 120, vec![erase(UNIT)]),
+    ] {
+        clock.store(time, Ordering::SeqCst);
+        let request = adapter::Submit { database_id, retry_key: vec![retry; 16], guards: vec![], ops, alternative: None, within: None };
+        writer.adapter_submit(epoch, [4; 32], request, adapter::SubmitSeal::ReceiptOnly, None,
+            rtdb_value::labels::DecisionVisibility::unrestricted()).await.unwrap();
+        writer.flush().await.unwrap();
+    }
+
+    let position = rtdb_fold_persisted::ledger::erase_ledger::listed(cell.storage().units(), "test", DATABASE).await.unwrap()[0];
+    let entry = fixtures::suspension::erase_ledger_entry(&cell, "test", DATABASE, position).await;
+    let [retired] = entry.shards().try_into().expect("the erase named the one placed shard");
+    writer.merge_shard(ShardId(1)).await.unwrap();
+    writer.flush().await.unwrap();
+
+    let records = CollectionRecords::new(cell.store().as_ref());
+    let progress = rtdb_erasure::progress::EraseProgressRecords::new(cell.storage().units(), "test");
+    assert!(records.disposal_settled(retired).await.unwrap().is_none());
+    cell.set_keeper_interval(130, 130);
+    let pending = cell.collector().run_erasures(DATABASE).await.unwrap_err();
+    assert_eq!(pending.code.name, rtdb_log::errors::LOG_UNAVAILABLE.name);
+    assert!(!progress.covered(DATABASE, position).await.unwrap().contains_key(&retired));
+
+    let logkeeper_contract::Head::End { end, .. } = cell.logs().observer(retired).head().await.unwrap().value
+        else { panic!("merging closed the shard log") };
+    let settled = DisposalSettled { end: end.0, lease_deadline: rtdb_log::WitnessedDeadline::from_micros(4_000_000) };
+    let key = CollectionKey::DisposalSettled { database: retired }.encode().unwrap();
+    cell.store().create(&key, serde_json::to_vec(&settled).unwrap().into()).await.unwrap();
+
+    cell.set_keeper_interval(3_999_999, 4_000_001);
+    let pending = cell.collector().run_erasures(DATABASE).await.unwrap_err();
+    assert_eq!(pending.code.name, rtdb_log::errors::LOG_UNAVAILABLE.name);
+    assert!(!progress.covered(DATABASE, position).await.unwrap().contains_key(&retired));
+
+    cell.set_keeper_interval(4_000_000, 4_000_001);
+    cell.collector().run_erasures(DATABASE).await.unwrap();
+    assert_eq!(progress.covered(DATABASE, position).await.unwrap().get(&retired), Some(&end.0));
+}
+
 /// SHARD-v2 R5c, ix-guard R28 (unrun; fixtures guessed, see VERIFY-DEBT): rows of one unit sit in a base file shard 1 flushed
 /// and shard 2 took over by reference when `0x60..0x80` split off it. The erase by that unit is purged for both shards'
 /// databases: the receiver is an erase-plan member once its root is listed (0896b8cc5f), and the member's purge needs the

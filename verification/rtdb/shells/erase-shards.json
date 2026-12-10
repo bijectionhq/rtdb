@@ -17,7 +17,8 @@
         "rust/crates/erasure/src/passes/erasure.rs"
       ],
       "require": {
-        "a shard stream's database that the issuer's root no longer places is covered with the issuer: its files were re-admitted into the issuer's catalog or its database is disposed (SHARD-v2 R5c)": "let\\s+gone:\\s*Vec<Uuid>\\s*=\\s*entry\\.shards\\(\\)\\.into_iter\\(\\)\\.filter\\(\\|shard\\|\\s*!placed\\.contains\\(shard\\)\\)\\.collect\\(\\);\\s*record_coverage\\(marking\\.as_ref\\(\\),\\s*&domain,\\s*&erased,\\s*&members,\\s*&outcome\\.reached,\\s*&gone\\)"
+        "a shard no longer placed needs disposal settlement as well as an audited object rewrite": "if outcome\\.audit\\.as_ref\\(\\)\\.is_none_or\\(EraseAudit::passed\\) \\{\\s*let retired = entry\\.shards\\(\\)\\.into_iter\\(\\)\\.filter\\(\\|shard\\| !placed\\.contains\\(shard\\)\\);\\s*if let Some\\(retired\\) = self\\.settled_retired_shards\\(retired\\)\\.await\\? \\{[\\s\\S]*?record_coverage\\(marking\\.as_ref\\(\\), &domain, &erased, &members, &outcome\\.reached, &retired\\)\\.await\\?;\\s*\\} else \\{\\s*retired_pending\\.push\\(\\(position, entry\\.erase_by\\)\\);",
+        "retired shard storage requires its disposal receipt and a keeper witness past the key lease": "for database in retired \\{\\s*let Some\\(receipt\\) = records\\.disposal_settled\\(database\\)\\.await\\? else \\{ return Ok\\(None\\) \\};[\\s\\S]*?let now = self\\.time\\.bounded\\(\\)\\.await\\?;[\\s\\S]*?\\(receipt\\.lease_deadline\\.judge\\(now\\) == Verdict::Past\\)\\.then_some\\(\\(database, receipt\\.end\\)\\)"
       }
     },
     {
@@ -25,7 +26,7 @@
         "rust/crates/erasure/src/passes/erasure/audit.rs"
       ],
       "require": {
-        "coverage is recorded for each gone shard database (SHARD-v2 R5c)": "for\\s+database\\s+in\\s+gone\\s*\\{\\s*progress\\.write\\(erased\\.issuer,\\s*erased\\.position,\\s*&EraseProgress::Covered\\s*\\{\\s*db:\\s*\\*database\\.as_bytes\\(\\),\\s*through:\\s*0\\s*\\}\\)\\.await\\?;"
+        "coverage is recorded through each retired shard log's terminal position": "for \\(database, through\\) in retired \\{\\s*progress\\.write\\(erased\\.issuer, erased\\.position, &EraseProgress::Covered \\{ db: \\*database\\.as_bytes\\(\\), through: \\*through \\}\\)\\.await\\?;"
       }
     },
     {

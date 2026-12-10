@@ -26,8 +26,9 @@ use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_unit_store::page_view::{PageView, PatchPage};
 use rtdb_unit_store::keyrings::{KeyringRead, KeyringRegions, PublicationKeys, Successor};
+use rtdb_unit_store::reclaim_ledger::CollectionRecords;
 use {rtdb_value::{error::{Anomaly, ConflictKind, FaultKind, Kind, Result}, timestamp::Timestamp}, rtdb_value::object::ObjectName, rtdb_keys::names::UnitSeal};
-use rtdb_log::KeeperTime;
+use rtdb_log::{KeeperTime, Verdict};
 use uuid::Uuid;
 
 use self::audit::{AuditRecord, EraseAudit, ErasureAudit, record_coverage};
@@ -567,9 +568,11 @@ impl Collector {
         let family = family(issuer, &lost);
         let (mut failed, mut unfinished): (Vec<(u64, Timestamp)>, Vec<(u64, Timestamp)>) = (Vec::new(), Vec::new());
         let mut behind: Vec<(u64, Timestamp)> = Vec::new();
+        let mut retired_pending: Vec<(u64, Timestamp)> = Vec::new();
+        let placed: BTreeSet<Uuid> = own_meta.shard_placement().own_streams().map(|(_, stream)| stream.database()).collect();
         let mut incidents = Vec::new();
         for (index, &position) in positions.iter().enumerate() {
-            let settled = [failed.as_slice(), unfinished.as_slice(), behind.as_slice()].concat();
+            let settled = [failed.as_slice(), unfinished.as_slice(), behind.as_slice(), retired_pending.as_slice()].concat();
             *owed = Some(still_owed(&settled, &positions[index..]));
             let (entry, subjects) = erase_ledger::subjects(self.storage.store().as_ref(), &domain, issuer, position).await?;
             *owed = Some(still_owed(&[settled, vec![(position, entry.erase_by)]].concat(), &positions[index + 1..]));
@@ -622,18 +625,21 @@ impl Collector {
                 outcome.audit = Some(audit);
             }
             if outcome.audit.as_ref().is_none_or(EraseAudit::passed) {
-                // The purge receipt dates each settled surface from this record.
-                let at_micros = self.time.bounded().await.ok().map(|now| now.upper().0);
-                crate::progress::EraseProgressRecords::new(marking.as_ref(), &domain)
-                    .write(issuer, position, &crate::progress::EraseProgress::Settled { at_micros }).await?;
-                let placed: BTreeSet<Uuid> = own_meta.shard_placement().own_streams().map(|(_, stream)| stream.database()).collect();
-                let gone: Vec<Uuid> = entry.shards().into_iter().filter(|shard| !placed.contains(shard)).collect();
-                record_coverage(marking.as_ref(), &domain, &erased, &members, &outcome.reached, &gone).await?;
+                let retired = entry.shards().into_iter().filter(|shard| !placed.contains(shard));
+                if let Some(retired) = self.settled_retired_shards(retired).await? {
+                    // The purge receipt dates each settled surface from this record.
+                    let at_micros = self.time.bounded().await.ok().map(|now| now.upper().0);
+                    crate::progress::EraseProgressRecords::new(marking.as_ref(), &domain)
+                        .write(issuer, position, &crate::progress::EraseProgress::Settled { at_micros }).await?;
+                    record_coverage(marking.as_ref(), &domain, &erased, &members, &outcome.reached, &retired).await?;
+                } else {
+                    retired_pending.push((position, entry.erase_by));
+                }
             }
             marks.publish().await?;
             outcomes.insert(position, outcome);
         }
-        *owed = Some(still_owed(&[failed.as_slice(), unfinished.as_slice(), behind.as_slice()].concat(), &[]));
+        *owed = Some(still_owed(&[failed.as_slice(), unfinished.as_slice(), behind.as_slice(), retired_pending.as_slice()].concat(), &[]));
         if !incidents.is_empty() {
             return Err(ErasureIncident::failure(&incidents));
         }
@@ -653,7 +659,27 @@ impl Collector {
             return Err(Anomaly::from_code(crate::errors::ERASE_RECOVERY_BEHIND,
                 format!("The recovery region does not yet hold the punctures of {issuer}'s erases at {positions:?}")));
         }
+        if !retired_pending.is_empty() {
+            let positions: Vec<u64> = retired_pending.iter().map(|(position, _)| *position).collect();
+            return Err(Anomaly::from_code(rtdb_log::errors::LOG_UNAVAILABLE,
+                format!("Retired shard storage for {issuer}'s erases at {positions:?} has not settled")));
+        }
         Ok(outcomes)
+    }
+
+    /// Persistent R1 disposal evidence covers a retired log only after its regional key leases have elapsed.
+    async fn settled_retired_shards(&self, retired: impl Iterator<Item = Uuid>) -> Result<Option<BTreeMap<Uuid, u64>>> {
+        let records = CollectionRecords::new(self.storage.store().as_ref());
+        let mut receipts = Vec::new();
+        for database in retired {
+            let Some(receipt) = records.disposal_settled(database).await? else { return Ok(None) };
+            receipts.push((database, receipt));
+        }
+        if receipts.is_empty() { return Ok(Some(BTreeMap::new())) }
+        let now = self.time.bounded().await?;
+        Ok(receipts.into_iter().map(|(database, receipt)| {
+            (receipt.lease_deadline.judge(now) == Verdict::Past).then_some((database, receipt.end))
+        }).collect())
     }
 
     /// Settles every keyring the erase at `position` recorded, in any pass, in the key home's two regions, and records
