@@ -155,7 +155,8 @@ It nets that read's transaction-local events with the retained sections and appl
   A named total includes the payload-free counts whose place and carry interval it selects.
   A governed table admits a residue to label-scoped readers only when the label is the structural place.
   The purge receipt includes the owning database's projection identities from its sealed erase record and collects each settled owner's confirmations.
-  Under shards, a carry lies in the stream of the shard that owns its logical place and follows the place through a split, a merge and a seat transfer (`carry_place`, retained like a router row).
+  Under shards, a carry is counted in the signed partial of the shard that owns the erased row's cell at the erase (SHARD-v2 R57 §3.1).
+  A partial stays with its owner through a split and moves only with its owner's last cell of the place, absorbed under (giver shard, `Place` version).
   Each shard database named by the erase's ledger entry is a member: a shard that runs on the issuer's node confirms through `Sharded::confirm_kept_totals`, and a shard seated on another node confirms from its own node through the reconciler pass (`report_owed_shard_kept_totals`), each under its own database.
   The purge receipt lists every shard's totals and settles only once every shard database confirmed each total the erase kept (SHARD-v2 ix-guard, R28).
 - A flush writes each frozen head section beside the file it publishes for the table (`publication.File.sections`, `PAGE_FORMAT` 26), sealed, referenced and retired with the file.

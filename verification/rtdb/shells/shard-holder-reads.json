@@ -39,15 +39,6 @@
       "require": {
         "a hold is ordered by the decision of the owner of its source place, which for an erase, a global record, is home (SHARD-v2 R33)": "let mut decided = then\\.into_decided\\(\\);\\s*//[^\\n]*\\n\\s*//[^\\n]*\\n\\s*crate::typed::hold_places::require_owned_holds\\(\\s*\\&decided\\.effects,\\s*view\\.meta\\(\\)\\.shard_placement\\(\\),\\s*Version\\(position\\),\\s*\\&crate::typed::placer::Locator::new\\(view\\.head,\\s*typed_places\\),\\s*rtdb_format::log_record::shard::ShardId::HOME,\\s*\\)\\?;"
       }
-    },
-    {
-      "paths": [
-        "rust/crates/tx/src/typed/carry_places.rs"
-      ],
-      "require": {
-        "only an erase that kept a count names a carry place (SHARD-v2 ix-guard, R28)": "if kept_counts\\.is_empty\\(\\) \\{\\s*return None;\\s*\\}",
-        "a carry's place is the place of its row's key (SHARD-v2 ix-guard, R28)": "split_key\\(key\\)\\.map\\(\\|\\(place, _\\)\\| \\(table\\.clone\\(\\), place\\.to_vec\\(\\)\\)\\)"
-      }
     }
   ]
 }
