@@ -1,4 +1,4 @@
-use std::future::Future;
+use std::{collections::BTreeMap, future::Future};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -13,6 +13,7 @@ use rtdb_value::{error::{Anomaly, Result}, position::{TimeBasis, TransactionKey}
 use crate::txn::{CHARACTERISTICS_FIXED, ClientKey, KEYED_READ_ONLY, LATE_KEY};
 use crate::portable::{ReadFloor, SessionImage};
 use crate::settings::{HeldSettings, SessionClock, SessionSettings, SessionSettingsHandle};
+use crate::sql_preparation::{SqlPreparation, SqlPreparationImage, SqlPreparedBody};
 use crate::{QueryCapture, node_runtime::Database, connection::{CommitKey, OpenWrite, SessionPlacement}, session::{ReadWriteSettings, AccessSettings, AutonomousTxOptions, CommitMode, CommitResult, LastSubmittedTx, OptionUpdate, TransactionSettings, TransactionStatus}};
 use tokio_util::sync::CancellationToken;
 
@@ -233,6 +234,7 @@ pub struct SessionState {
     /// The settings the session opened with: what `RESET` and `DISCARD ALL` return to.
     initial: Arc<HeldSettings>,
     read_floor: Option<Arc<HeldReadFloor>>,
+    sql_preparations: BTreeMap<String, Arc<SqlPreparation>>,
     last_submitted: Option<LastSubmittedTx>,
     cancellation: CancellationToken,
 }
@@ -243,7 +245,7 @@ impl SessionState {
         service.check_open()?;
         let initial = HeldSettings::charge(initial, service.memory())?;
         Ok(Self { service, txn: TxnState::Idle, auto_commit: true, settings: Arc::clone(&initial), initial,
-            read_floor: None, last_submitted: None, cancellation: parent.child_token() })
+            read_floor: None, sql_preparations: BTreeMap::new(), last_submitted: None, cancellation: parent.child_token() })
     }
     /// The session's settings.
     pub fn settings(&self) -> &SessionSettings { &self.settings.settings }
@@ -376,29 +378,56 @@ impl SessionState {
             None => Ok(()),
         }
     }
-    /// The session's portable image (Pass N §3.4): its settings and its read floor. Only an idle session has one; a
-    /// handoff never carries an open transaction or a retry key.
+    pub fn install_sql_preparation(&mut self, name: String, source: String, body: SqlPreparedBody) -> Result<()> {
+        self.require_usable_transaction()?;
+        let image = SqlPreparationImage {
+            source,
+            search_path: self.settings().search_path().to_vec(),
+            timezone: self.effective_timezone().to_owned(),
+        };
+        let preparation = SqlPreparation::charge(&name, image, Some(body), self.service.memory())?;
+        self.sql_preparations.insert(name, preparation);
+        Ok(())
+    }
+
+    pub fn sql_preparation(&self, name: &str) -> Option<Arc<SqlPreparation>> {
+        self.sql_preparations.get(name).cloned()
+    }
+
+    /// Only an idle session has a portable image (Pass N §3.4).
     pub fn image(&self) -> Result<SessionImage> {
         self.ensure_open()?;
         if self.txn.is_open() {
             return Err(Anomaly::from_code(IMAGE_REQUIRES_IDLE, "A session image can only be taken of an idle session"));
         }
-        Ok(SessionImage { settings: self.settings().clone(), read_floor: self.read_floor.as_ref().map_or_else(ReadFloor::default, |floor| floor.value.clone()) })
+        let prepared = self.sql_preparations.iter().map(|(name, statement)| {
+            (name.clone(), statement.image().clone())
+        }).collect();
+        Ok(SessionImage {
+            settings: self.settings().clone(),
+            read_floor: self.read_floor.as_ref().map_or_else(ReadFloor::default, |floor| floor.value.clone()),
+            prepared,
+        })
     }
-    /// Restores an image into this idle session: its settings replace the session's, held on the session's own
-    /// database, and its read floor merges by database identity.
+    /// Restores the settings and SQL definitions into this idle session and merges its read floor by database identity.
+    /// Restored settings stay bound to the session's own database.
     pub fn restore(&mut self, image: SessionImage) -> Result<()> {
         self.ensure_open()?;
         if self.txn.is_open() {
             return Err(Anomaly::from_code(IMAGE_REQUIRES_IDLE, "A session image can only be restored into an idle session"));
         }
-        let SessionImage { settings, mut read_floor } = image;
+        let SessionImage { settings, mut read_floor, prepared } = image;
         let timezone = settings.timezone().to_owned();
         let settings = settings.with_database(self.settings().database()).with_timezone(&timezone)?;
         if let Some(current) = &self.read_floor { read_floor.merge(&current.value); }
         let read_floor = (!read_floor.is_empty()).then(|| HeldReadFloor::charge(read_floor, self.service.memory())).transpose()?;
+        let preparations = prepared.into_iter().map(|(name, image)| {
+            let preparation = SqlPreparation::charge(&name, image, None, self.service.memory())?;
+            Ok((name, preparation))
+        }).collect::<Result<_>>()?;
         self.replace_settings(settings)?;
         self.read_floor = read_floor;
+        self.sql_preparations = preparations;
         Ok(())
     }
     pub fn begin(&mut self) -> Result<()> {
@@ -502,6 +531,7 @@ impl SessionState {
         let next = self.settings().discarded(&self.initial.settings);
         self.replace_settings(next)?;
         self.read_floor = None;
+        self.sql_preparations.clear();
         self.last_submitted = None;
         Ok(())
     }

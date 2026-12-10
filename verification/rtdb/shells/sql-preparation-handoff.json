@@ -1,0 +1,17 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/session/src/session/state.rs"],
+      "require": {
+        "the idle session captures and restores its own SQL preparations": "let prepared = self\\.sql_preparations\\.iter\\(\\)\\.map\\(\\|\\(name, statement\\)\\| \\{\\s*\\(name\\.clone\\(\\), statement\\.image\\(\\)\\.clone\\(\\)\\)\\s*\\}\\)\\.collect\\(\\);[\\s\\S]*?let preparations = prepared\\.into_iter\\(\\).map\\(\\|\\(name, image\\)\\| \\{\\s*let preparation = SqlPreparation::charge\\(&name, image, None, self\\.service\\.memory\\(\\)\\)\\?;[\\s\\S]*?self\\.sql_preparations = preparations;"
+      }
+    },
+    {
+      "paths": ["rust/crates/pgwire/src/protocol.rs"],
+      "require": {
+        "an idle SQL PREPARE publishes its new session image before acknowledgement": "self\\.session\\.state_mut\\(\\)\\.install_sql_preparation\\(name, prepared\\.source\\(\\)\\.to_owned\\(\\), prepared\\.sql_body\\(\\)\\?\\)\\?;\\s*if complete_implicit \\{\\s*self\\.settle_simple_transaction\\(\\)\\.await\\?;\\s*\\}\\s*self\\.report_idle_state\\(writer\\)\\.await\\?;\\s*writer\\.string\\(b'C', \"PREPARE\"\\)",
+        "SQL EXECUTE and its description resolve the definition from the session": "Some\\(ControlKind::Execute\\(name\\)\\) => self\\.statement_for_sql\\(name\\)\\.await\\?\\.and_then\\(\\|inner\\| inner\\.columns\\.clone\\(\\)\\)[\\s\\S]*?let Some\\(definition\\) = self\\.session\\.state\\(\\)\\.sql_preparation\\(name\\)[\\s\\S]*?let inner = self\\.statement_for_sql\\(&name\\)\\.await\\?"
+      }
+    }
+  ]
+}

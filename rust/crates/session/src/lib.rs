@@ -25,6 +25,7 @@ pub use visibility::{ROW_VISIBILITY, ServingScope};
 
 pub mod snapshot_token;
 pub mod statement_settings;
+pub mod sql_preparation;
 
 mod scan_dispatch;
 pub use scan_dispatch::ScanDispatch;

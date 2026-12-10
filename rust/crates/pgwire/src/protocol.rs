@@ -11,8 +11,9 @@ use rtdb_pg_codec::{CellEncoder, Format, PgType, SessionEnvironment};
 use rtdb_session::{connection::{ControlKind, SessionControl}};
 use rtdb_session::connection::ControlArguments;
 use rtdb_session::BoundSqlArguments;
-use rtdb_session::{AdmittedSqlControl, StatementOptions};
-use rtdb_session::statement_batch::{BatchCommand, BatchControl, BatchExecution, BatchStatement, ExtendedParse, ExtendedStatement, PrepareChild, StatementBatch, StatementToPrepare};
+use rtdb_session::StatementOptions;
+use rtdb_session::sql_preparation::{PreparedSessionControl as PreparedControl, SqlPreparedBody};
+use rtdb_session::statement_batch::{BatchCommand, BatchExecution, BatchStatement, ExtendedParse, ExtendedStatement, PrepareChild, StatementBatch, StatementToPrepare};
 use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, value::Value};
 use tokio::io::AsyncWrite;
 use tokio_util::sync::CancellationToken;
@@ -38,15 +39,6 @@ enum PreparedKind { Empty, Query(PreparedSql), CopyOut(PreparedSql), Dml(Prepare
 /// How a portal's query cursor is opened: rows for the extended and simple protocols, Arrow columns for COPY TO.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Opened { Rows, CopyOut }
-enum PreparedControl { Batch(BatchControl), Extended(AdmittedSqlControl) }
-impl PreparedControl {
-    fn statement(&self) -> SessionControl<'_> {
-        match self {
-            Self::Batch(statement) => statement.statement(),
-            Self::Extended(control) => control.statement(),
-        }
-    }
-}
 struct PreparedShape {
     kind: PreparedKind,
     columns: Option<Arc<[Column]>>,
@@ -55,7 +47,7 @@ struct PreparedShape {
 enum PreparedBody {
     /// `command` is the upper-cased first word of `source`, which its command tags start with.
     Ordinary { source: String, command: String, kind: PreparedKind },
-    SqlPrepare(StatementToPrepare),
+    SqlPrepare(Arc<StatementToPrepare>),
 }
 struct Prepared { body: PreparedBody, oids: Vec<i32>, columns: Option<Arc<[Column]>>, _reservation: Arc<MemoryReservation> }
 impl Prepared {
@@ -69,6 +61,25 @@ impl Prepared {
         match self.ordinary_kind() {
             Some(PreparedKind::Control(control)) => Some(control.statement()),
             _ => None,
+        }
+    }
+
+    fn source(&self) -> &str {
+        match &self.body {
+            PreparedBody::Ordinary { source, .. } => source,
+            PreparedBody::SqlPrepare(syntax) => syntax.source(),
+        }
+    }
+
+    fn sql_body(&self) -> Result<SqlPreparedBody> {
+        match &self.body {
+            PreparedBody::SqlPrepare(syntax) => Ok(SqlPreparedBody::Prepare(Arc::clone(syntax))),
+            PreparedBody::Ordinary { kind, .. } => match kind {
+                PreparedKind::Query(prepared) | PreparedKind::Dml(prepared) => Ok(SqlPreparedBody::Sql(prepared.clone())),
+                PreparedKind::Control(control) => Ok(SqlPreparedBody::Control(control.clone())),
+                PreparedKind::CopyOut(prepared) => Ok(SqlPreparedBody::CopyOut(prepared.clone())),
+                PreparedKind::Empty => Err(protocol("PREPARE requires a statement")),
+            },
         }
     }
 
@@ -208,11 +219,7 @@ impl Portal {
 }
 
 #[derive(Clone, Copy)]
-struct PreparationSettings<'a> { search_path: &'a str, timezone: &'a str }
-
-fn search_path(value: &str) -> Vec<String> {
-    value.split(',').map(|name| name.trim().trim_matches('"').to_owned()).collect()
-}
+struct PreparationSettings<'a> { search_path: &'a [String], timezone: &'a str }
 
 fn parse_frontend_definition(bytes: &[u8]) -> Result<(&str, &str, Vec<i32>)> {
     let mut input = Input::new(bytes);
@@ -299,8 +306,12 @@ impl ProtocolSession {
     }
     fn ready(&self) -> u8 { match self.session.state().status() { TransactionStatus::Idle => b'I', TransactionStatus::Failed => b'E', _ => b'T' } }
     async fn report_ready<W: AsyncWrite + Unpin>(&mut self, writer: &mut Writer<W>) -> Step<()> {
-        let status = self.ready();
-        if status == b'I' && self.gateway_attached {
+        self.report_idle_state(writer).await?;
+        writer.ready(self.ready()).await
+    }
+
+    async fn report_idle_state<W: AsyncWrite + Unpin>(&mut self, writer: &mut Writer<W>) -> Step<()> {
+        if self.ready() == b'I' && self.gateway_attached {
             let image = self.session.state().image()?;
             let digest = image.digest()?;
             if self.handoff_dirty || self.reported_image != Some(digest) {
@@ -311,11 +322,10 @@ impl ProtocolSession {
                 self.handoff_dirty = false;
             }
         }
-        writer.ready(status).await
+        Ok(())
     }
 
-    /// The connection's handoff: the session's image and the connection's named statements, protocol-level and
-    /// SQL-level alike.
+    /// The connection's handoff includes the session image and named protocol Parse registrations.
     fn capture_handoff(&self, image: rtdb_session::portable::SessionImage) -> PgHandoff {
         let state = self.session.state();
         let statements = self
@@ -323,10 +333,7 @@ impl ProtocolSession {
             .iter()
             .filter(|(name, _)| !name.is_empty())
             .filter_map(|(name, registered)| {
-                let text = match &registered.prepared.body {
-                    PreparedBody::Ordinary { source, .. } => source.clone(),
-                    PreparedBody::SqlPrepare(syntax) => syntax.source().to_owned(),
-                };
+                let text = registered.prepared.source().to_owned();
                 let result_types = registered
                     .prepared
                     .columns
@@ -428,7 +435,7 @@ impl ProtocolSession {
             b'B' => {
                 self.extended = true;
                 let name = input.string()?; let statement = input.string()?;
-                let prepared = Arc::clone(&self.statements.get(statement).ok_or_else(|| protocol("no prepared statement"))?.prepared);
+                let prepared = self.statement_for_protocol(statement).await?.ok_or_else(|| protocol("no prepared statement"))?;
                 let count = usize::from(input.short()?); let formats = (0..count).map(|_| Format::from_code(input.short()? as i16)).collect::<Result<Vec<_>>>()?;
                 let count = usize::from(input.short()?);
                 if matches!(prepared.ordinary_kind(), Some(PreparedKind::Dml(_))) && count != prepared.oids.len() { self.record_transaction_error(); return Err(Anomaly::from_code(crate::errors::MISSING_ARG_TYPES, "Missing types for args - client must specify types for all non-null params in DML statements").into()); }
@@ -503,16 +510,15 @@ impl ProtocolSession {
                 let kind = input.byte()?; let name = input.string()?; input.end()?;
                 match kind {
                     b'S' => {
-                        if let Some(statement) = self.statements.get(name) {
-                            let statement = &statement.prepared;
+                        if let Some(statement) = self.statement_for_protocol(name).await? {
                             if statement.describes_parameters() {
                                 writer.parameters(&statement.oids).await?;
                             }
                             let columns = match statement.control().map(SessionControl::kind) {
-                                Some(ControlKind::Execute(name)) => self.statements.get(name).and_then(|inner| inner.prepared.columns.as_deref()),
-                                _ => statement.columns.as_deref(),
+                                Some(ControlKind::Execute(name)) => self.statement_for_sql(name).await?.and_then(|inner| inner.columns.clone()),
+                                _ => statement.columns.clone(),
                             };
-                            Self::description(columns, self.fallback(), writer).await?;
+                            Self::description(columns.as_deref(), self.fallback(), writer).await?;
                         } else {
                             writer.empty(b'n').await?;
                         }
@@ -614,16 +620,16 @@ impl ProtocolSession {
                 return Err(protocol("A prepared statement must contain exactly one statement"));
             }
             ExtendedStatement::Ordinary(source) => source,
-            ExtendedStatement::Prepare(syntax) => return self.retain_sql_prepare(syntax, oids),
+            ExtendedStatement::Prepare(syntax) => return self.retain_sql_prepare(Arc::new(syntax), oids),
         };
         let mut options = self.options();
-        if let Some(settings) = settings { options = StatementOptions::with_search_path(search_path(settings.search_path)); }
+        if let Some(settings) = settings { options = StatementOptions::with_search_path(settings.search_path.to_vec()); }
         let shape = if source.is_empty() {
             PreparedShape { kind: PreparedKind::Empty, columns: None, parameter_count: 0 }
         } else if let Some(control) = options.parse_control(source, self.host.memory())? {
             match control.statement().kind() {
                 ControlKind::CopyOut { query } => self.prepare_copy_out(query, options, &oids, settings).await?,
-                _ => control_shape(PreparedControl::Extended(control), oids.len())?,
+                _ => control_shape(PreparedControl::Extended(Arc::new(control)), oids.len())?,
             }
         } else {
             let context = self.session.prepare_statement_read(settings.map(|settings| settings.timezone), &self.token()).await?;
@@ -640,7 +646,7 @@ impl ProtocolSession {
     ) -> Result<(Arc<Prepared>, Option<(StatementAdmission, CancellationToken)>)> {
         let source = command.source();
         let mut options = self.options();
-        if let Some(settings) = settings { options = StatementOptions::with_search_path(search_path(settings.search_path)); }
+        if let Some(settings) = settings { options = StatementOptions::with_search_path(settings.search_path.to_vec()); }
         let mut read = None;
         let query = command.is_query();
         let (statement, allocation) = command.bind(&options)?;
@@ -656,7 +662,7 @@ impl ProtocolSession {
                     shape
                 }
                 ControlKind::CopyOut { query } => self.prepare_copy_out(query, options, &[], settings).await?,
-                _ => control_shape(PreparedControl::Batch(control), 0)?,
+                _ => control_shape(PreparedControl::Batch(Arc::new(control)), 0)?,
             },
             BatchStatement::Sql(syntax) => {
                 let token = self.token();
@@ -707,19 +713,49 @@ impl ProtocolSession {
         Ok(Arc::new(Prepared { body: PreparedBody::Ordinary { source: source.into(), command, kind }, oids, columns, _reservation: reservation }))
     }
 
-    fn retain_sql_prepare(&self, syntax: StatementToPrepare, oids: Vec<i32>) -> Result<Arc<Prepared>> {
+    fn retain_sql_prepare(&self, syntax: Arc<StatementToPrepare>, oids: Vec<i32>) -> Result<Arc<Prepared>> {
         let bound = oids.capacity().checked_mul(std::mem::size_of::<i32>())
             .and_then(|bytes| bytes.checked_add(8192)).ok_or_else(|| protocol("Prepared statement is too large"))?;
         let reservation = self.host.memory().reserve(bound)?;
         Ok(Arc::new(Prepared { body: PreparedBody::SqlPrepare(syntax), oids, columns: None, _reservation: reservation }))
     }
 
-    async fn install_sql_prepare<W: AsyncWrite + Unpin>(&mut self, name: Cow<'_, str>, _source: &str, prepared: Arc<Prepared>, writer: &mut Writer<W>) -> Step<()> {
-        Self::planning_warnings(&prepared, writer).await?;
-        if self.startup.gateway_listener && !name.is_empty() {
-            self.handoff_dirty = true;
+    async fn statement_for_sql(&mut self, name: &str) -> Result<Option<Arc<Prepared>>> {
+        let Some(definition) = self.session.state().sql_preparation(name) else { return Ok(None) };
+        let image = definition.image();
+        let Some(body) = definition.body() else {
+            let settings = PreparationSettings { search_path: &image.search_path, timezone: &image.timezone };
+            let prepared = self.prepare_client(&image.source, Vec::new(), Some(settings)).await?;
+            definition.remember_body(prepared.sql_body()?);
+            return Ok(Some(prepared));
+        };
+        let shape = match body {
+            SqlPreparedBody::Sql(prepared) => sql_shape(prepared.clone(), 0, false)?,
+            SqlPreparedBody::Control(control) => control_shape(control.clone(), 0)?,
+            SqlPreparedBody::CopyOut(prepared) => PreparedShape {
+                kind: PreparedKind::CopyOut(prepared.clone()), columns: None, parameter_count: prepared.parameter_count(),
+            },
+            SqlPreparedBody::Prepare(syntax) => return self.retain_sql_prepare(Arc::clone(syntax), Vec::new()).map(Some),
+        };
+        self.retain_prepared(&image.source, Vec::new(), shape).map(Some)
+    }
+
+    async fn statement_for_protocol(&mut self, name: &str) -> Result<Option<Arc<Prepared>>> {
+        match self.statements.get(name) {
+            Some(statement) => Ok(Some(Arc::clone(&statement.prepared))),
+            None => self.statement_for_sql(name).await,
         }
-        self.register_statement(name, prepared)?;
+    }
+
+    async fn install_sql_prepare<W: AsyncWrite + Unpin>(
+        &mut self, name: String, prepared: Arc<Prepared>, complete_implicit: bool, writer: &mut Writer<W>,
+    ) -> Step<()> {
+        Self::planning_warnings(&prepared, writer).await?;
+        self.session.state_mut().install_sql_preparation(name, prepared.source().to_owned(), prepared.sql_body()?)?;
+        if complete_implicit {
+            self.settle_simple_transaction().await?;
+        }
+        self.report_idle_state(writer).await?;
         writer.string(b'C', "PREPARE").await
     }
 
@@ -771,7 +807,7 @@ impl ProtocolSession {
                 let ControlResult::ExecuteArrow { name, arguments, allocation: _allocation } =
                     Box::pin(self.session.execute_session_control(statement, args.as_ref(), &token, control_options)).await?
                 else { return Err(protocol("EXECUTE did not produce arguments")); };
-                let inner = Arc::clone(&self.statements.get(&name).ok_or_else(|| protocol("no prepared statement"))?.prepared);
+                let inner = self.statement_for_sql(&name).await?.ok_or_else(|| protocol("no prepared statement"))?;
                 if !matches!(inner.ordinary_kind(), Some(PreparedKind::Query(_) | PreparedKind::Dml(_))) { return Err(Anomaly::from_code(crate::errors::UNSUPPORTED_EXECUTE, "EXECUTE only supports a prepared query or DML statement")); }
                 if matches!(inner.ordinary_kind(), Some(PreparedKind::Query(_))) && arguments.as_record_batch().num_columns() != inner.oids.len() { return Err(protocol("EXECUTE argument count differs from prepared statement")); }
                 let arguments = if arguments.as_record_batch().num_columns() == 0 { None } else {
@@ -903,7 +939,12 @@ impl ProtocolSession {
                     ControlResult::Command { tag, parameter_status, allocation: _allocation, .. } => {
                         if matches!(statement.kind(), ControlKind::Begin) { self.implicit = false; }
                         if let Some((name, value)) = parameter_status { writer.parameter(display_parameter(&name), if name == "standard_conforming_strings" { "on" } else { &value }).await?; }
-                        if matches!(statement.kind(), ControlKind::DiscardAll) { self.end_transaction(); self.statements.clear(); apply_startup(&mut self.session, &self.startup.parameters, writer).await?; }
+                        if matches!(statement.kind(), ControlKind::DiscardAll) {
+                            self.end_transaction();
+                            self.handoff_dirty |= self.statements.keys().any(|name| !name.is_empty());
+                            self.statements.clear();
+                            apply_startup(&mut self.session, &self.startup.parameters, writer).await?;
+                        }
                         if matches!(statement.kind(), ControlKind::SetRole) { return Ok(()); }
                         writer.string(b'C', &tag).await
                     }
@@ -933,12 +974,12 @@ impl ProtocolSession {
         let _allocation = self.session.admit_frontend_prepare_arrow(args.as_ref(), &portal.cancellation).await?;
         let memory = Arc::clone(self.host.memory());
         let prepared = self.prepare_sql_child(syntax.child(&memory)?, None).await?;
-        self.install_sql_prepare(Cow::Borrowed(syntax.name()), syntax.source(), prepared, writer).await
+        self.install_sql_prepare(syntax.name().to_owned(), prepared, false, writer).await
     }
 
     async fn prepare_sql_child(&mut self, child: PrepareChild<'_>, settings: Option<PreparationSettings<'_>>) -> Result<Arc<Prepared>> {
         match child {
-            PrepareChild::Prepare(child) => self.retain_sql_prepare(child, Vec::new()),
+            PrepareChild::Prepare(child) => self.retain_sql_prepare(Arc::new(child), Vec::new()),
             PrepareChild::Command(command) => self.prepare_batch_command(command, settings, false).await.map(|(prepared, _)| prepared),
         }
     }
@@ -1096,10 +1137,9 @@ impl ProtocolSession {
                 }
                 let token = self.token();
                 let _allocation = self.session.admit_frontend_prepare(&[], &token).await?;
-                let source = statement.source();
                 let (name, child) = statement.into_child()?;
                 let prepared = Box::pin(self.prepare_sql_child(child, None)).await?;
-                return self.install_sql_prepare(name.into(), source, prepared, writer).await;
+                return self.install_sql_prepare(name, prepared, commit_dml_before_reply, writer).await;
             }
         };
         let source = command.source();
@@ -2086,24 +2126,86 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_handoff_carries_the_session_image_and_only_named_statements() {
+    async fn a_handoff_separates_sql_preparations_and_named_parse_registrations() {
         let (mut frontend, driver, _cell) = test_frontend().await;
         frontend.session.state_mut().set_parameter("statement_timeout", Some("5s".into())).unwrap();
         frontend.session.state_mut().set_parameter("datestyle", Some("ISO".into())).unwrap();
         let prepared = frontend.prepare_client("SET TIME ZONE 'UTC'", Vec::new(), None).await.unwrap();
         frontend.register_statement(Cow::Borrowed("zone"), Arc::clone(&prepared)).unwrap();
+        frontend.session.state_mut().install_sql_preparation("zone".into(), prepared.source().into(), prepared.sql_body().unwrap()).unwrap();
         frontend.register_statement(Cow::Borrowed(""), prepared).unwrap();
         let image = frontend.session.state().image().unwrap();
         let handoff = frontend.capture_handoff(image.clone());
         assert_eq!(handoff.image, image);
         assert_eq!(&handoff.image.settings, frontend.session.state().settings());
         assert_eq!(handoff.image.settings.statement_timeout(), Some(std::time::Duration::from_secs(5)));
+        assert_eq!(handoff.image.prepared["zone"].source, "SET TIME ZONE 'UTC'");
         assert_eq!(handoff.statements.iter().map(|statement| statement.name.as_str()).collect::<Vec<_>>(), ["zone"]);
         let unchanged = frontend.session.state().image().unwrap().digest().unwrap();
         assert_eq!(unchanged, image.digest().unwrap(), "an unchanged session reports no new state");
         frontend.session.state_mut().set_parameter("datestyle", None).unwrap();
         assert_ne!(frontend.session.state().image().unwrap().digest().unwrap(), unchanged);
         frontend.close();
+        driver.close_without_run().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_lost_prepare_reply_restores_the_sql_definition_and_describes_execute() {
+        use prost::Message;
+        use rtdb_session::portable::Sealed;
+        use rtdb_wire::gateway::v1::{NodeFrame, node_frame};
+
+        let (mut original, original_driver, _original_cell) = test_frontend().await;
+        original.startup.gateway_listener = true;
+        let memory = Arc::clone(original.host.memory());
+        let mut writer = Writer::new(Vec::new(), Arc::clone(&memory));
+        original.message(&Frame {
+            tag: GATEWAY_SESSION_STATE_TAG, body: crate::handoff::encode_gateway_restore(None),
+            charge: memory.reserve(0).unwrap(),
+        }, &mut writer).await.unwrap();
+        original.simple("PREPARE named AS SELECT 7 AS n", &mut writer).await.unwrap();
+        let bytes = writer.into_inner();
+        let mut reader = crate::wire::Reader::new(bytes.as_slice(), memory);
+        let state = reader.read(1 << 20).await.unwrap().unwrap();
+        assert_eq!(state.tag, GATEWAY_SESSION_STATE_TAG);
+        let Some(node_frame::Frame::State(sealed)) = NodeFrame::decode(state.body.as_slice()).unwrap().frame else {
+            panic!("expected gateway handoff");
+        };
+        assert_eq!(reader.read(1 << 20).await.unwrap().unwrap().tag, b'C');
+        original.close();
+        original_driver.close_without_run().await.unwrap();
+
+        let (mut replacement, driver, _replacement_cell) = test_frontend().await;
+        replacement.startup.gateway_listener = true;
+        let memory = Arc::clone(replacement.host.memory());
+        let mut writer = Writer::new(Vec::new(), Arc::clone(&memory));
+        let sealed = Sealed::from_bytes(sealed);
+        replacement.message(&Frame {
+            tag: GATEWAY_SESSION_STATE_TAG, body: crate::handoff::encode_gateway_restore(Some(&sealed)),
+            charge: memory.reserve(0).unwrap(),
+        }, &mut writer).await.unwrap();
+        assert!(replacement.statements.is_empty());
+        let execute = replacement.prepare_client("EXECUTE named", Vec::new(), None).await.unwrap();
+        replacement.register_statement(Cow::Borrowed("run"), execute).unwrap();
+        let mut body = vec![b'S'];
+        crate::wire::cstring(&mut body, "run").unwrap();
+        let charge = memory.reserve(body.len()).unwrap();
+        replacement.message(&Frame { tag: b'D', body, charge }, &mut writer).await.unwrap();
+        let description = writer.into_inner();
+        let mut reader = crate::wire::Reader::new(description.as_slice(), Arc::clone(&memory));
+        let columns = reader.read(1 << 20).await.unwrap().unwrap();
+        assert_eq!(columns.tag, b'T');
+        assert_eq!(&columns.body[..4], b"\0\x01n\0");
+
+        let mut writer = Writer::new(Vec::new(), Arc::clone(&memory));
+        replacement.simple("EXECUTE named", &mut writer).await.unwrap();
+        let bytes = writer.into_inner();
+        let mut reader = crate::wire::Reader::new(bytes.as_slice(), memory);
+        assert_eq!(reader.read(1 << 20).await.unwrap().unwrap().tag, b'T');
+        let row = reader.read(1 << 20).await.unwrap().unwrap();
+        assert_eq!(row.tag, b'D');
+        assert_eq!(row.body, b"\0\x01\0\0\0\x017");
+        replacement.close();
         driver.close_without_run().await.unwrap();
     }
 
@@ -2340,8 +2442,9 @@ mod tests {
         let baseline = memory.used_bytes();
         let leaf = "SET TIME ZONE 'UTC'";
         let old = frontend.prepare_client("SET TIME ZONE 'Europe/Paris'", Vec::new(), None).await.unwrap();
-        let old_statement = Arc::downgrade(&old);
-        frontend.register_statement(Cow::Borrowed("target"), old).unwrap();
+        frontend.session.state_mut().install_sql_preparation("target".into(), old.source().into(), old.sql_body().unwrap()).unwrap();
+        drop(old);
+        let old_statement = Arc::downgrade(&frontend.session.state().sql_preparation("target").unwrap());
 
         let mut body = Vec::new();
         crate::wire::cstring(&mut body, "wire").unwrap();
@@ -2367,12 +2470,13 @@ mod tests {
         let mut writer = Writer::new(Vec::new(), Arc::clone(&memory));
         let error = refused(frontend.execute(&mut portal, 0, false, &mut writer).await);
         assert_eq!(error.code.name, "rtdb/memory-budget-exceeded");
-        assert_eq!(Arc::as_ptr(&frontend.statements["target"].prepared), old_statement.as_ptr());
+        assert_eq!(Arc::as_ptr(&frontend.session.state().sql_preparation("target").unwrap()), old_statement.as_ptr());
         drop(held);
         assert_eq!(memory.used_bytes(), retained);
 
         frontend.execute(&mut portal, 0, false, &mut writer).await.unwrap();
         assert!(old_statement.upgrade().is_none());
+        assert_eq!(frontend.session.state().sql_preparation("target").unwrap().image().source, leaf);
         frontend.portals.insert("portal".into(), portal);
         let mut body = vec![b'S'];
         crate::wire::cstring(&mut body, "wire").unwrap();

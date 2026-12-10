@@ -168,13 +168,13 @@ pub struct ReadPoint {
     pub timezone: String,
 }
 
-/// Portable idle session state for handoff and restore (Pass N §3.4): the session's settings and its read floor.
-/// By construction it holds no open transaction, no permit and no retry key. SQL-level `PREPARE`s are held by the
-/// frontend that registered them (pgwire's statement map), so they hand off in the frontend's record, not here.
+/// Portable idle session settings, read floor and SQL-level preparations (Pass N §3.4).
+/// By construction it holds no open transaction, permit, retry key or protocol registration.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SessionImage {
     pub settings: SessionSettings,
     pub read_floor: ReadFloor,
+    pub prepared: BTreeMap<String, crate::sql_preparation::SqlPreparationImage>,
 }
 
 impl SessionImage {
@@ -331,6 +331,7 @@ mod tests {
             settings: SessionSettings::new("app", "UTC", Some(Duration::from_secs(5))).unwrap()
                 .with_application_name(Some("client".into())),
             read_floor,
+            prepared: BTreeMap::new(),
         };
 
         let binding = PortableBinding::new("session-image")
@@ -375,9 +376,9 @@ mod tests {
     }
 
     #[test]
-    fn an_image_digest_changes_with_its_settings_or_floor_and_only_then() {
+    fn an_image_digest_changes_with_settings_floor_and_sql_preparations() {
         let settings = SessionSettings::new("app", "UTC", None).unwrap();
-        let image = SessionImage { settings: settings.clone(), read_floor: ReadFloor::default() };
+        let image = SessionImage { settings: settings.clone(), read_floor: ReadFloor::default(), prepared: BTreeMap::new() };
         assert_eq!(image.digest().unwrap(), image.clone().digest().unwrap());
         let renamed = SessionImage { settings: settings.with_application_name(Some("psql".into())), ..image.clone() };
         assert_ne!(renamed.digest().unwrap(), image.digest().unwrap());
@@ -385,5 +386,10 @@ mod tests {
         floor.advance([4u8; 16], Basis::new([4u8; 16], 1));
         let advanced = SessionImage { read_floor: floor, ..image.clone() };
         assert_ne!(advanced.digest().unwrap(), image.digest().unwrap());
+        let mut prepared = image.clone();
+        prepared.prepared.insert("n".into(), crate::sql_preparation::SqlPreparationImage {
+            source: "SELECT 1".into(), search_path: vec!["public".into()], timezone: "UTC".into(),
+        });
+        assert_ne!(prepared.digest().unwrap(), image.digest().unwrap());
     }
 }

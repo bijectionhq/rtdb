@@ -2519,6 +2519,20 @@ class ShellTests(unittest.TestCase):
             ("let _ = reads;",),
         )
 
+    def test_sql_preparations_are_carried_by_the_idle_session_image(self):
+        shell = "sql-preparation-handoff"
+        for law, original, replacement in (
+            ("the idle session captures and restores its own SQL preparations",
+             "self.sql_preparations = preparations;", "drop(preparations);"),
+            ("an idle SQL PREPARE publishes its new session image before acknowledgement",
+             "self.report_idle_state(writer).await?;\n        writer.string(b'C', \"PREPARE\").await",
+             "writer.string(b'C', \"PREPARE\").await?;\n        self.report_idle_state(writer).await"),
+            ("SQL EXECUTE and its description resolve the definition from the session",
+             "let inner = self.statement_for_sql(&name).await?",
+             "let inner = self.statements.get(&name).map(|entry| Arc::clone(&entry.prepared))"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_a_due_report_never_falls_below_what_the_head_owes(self):
         shell = "due-report"
         stage = "    Cover,\n    /// Confirmed post-seal report at log position `lsn`.\n    Sealed(u64),\n"

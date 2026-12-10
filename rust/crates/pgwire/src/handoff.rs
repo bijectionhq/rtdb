@@ -136,6 +136,7 @@ mod tests {
             image: SessionImage {
                 settings: SessionSettings::new("app", "UTC", None).unwrap().with_application_name(Some("psql".into())),
                 read_floor: ReadFloor::default(),
+                prepared: Default::default(),
             },
             statements: vec![PreparedPgStatement {
                 name: "s1".into(),

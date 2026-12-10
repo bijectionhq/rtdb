@@ -69,7 +69,10 @@ impl<'sql> BatchCommand<'sql> {
     pub fn bind(self, options: &StatementOptions) -> Result<(BatchStatement<'sql>, Arc<MemoryReservation>)> {
         let Self { syntax, _allocation } = self;
         let statement = match syntax {
-            ExecutableSyntax::Control(syntax) => BatchStatement::Control(BatchControl(syntax.bind(&options.0)?)),
+            ExecutableSyntax::Control(syntax) => BatchStatement::Control(BatchControl {
+                statement: syntax.bind(&options.0)?,
+                _allocation: Arc::clone(&_allocation),
+            }),
             ExecutableSyntax::Sql(syntax) => BatchStatement::Sql(StatementSyntax(syntax)),
         };
         Ok((statement, _allocation))
@@ -81,11 +84,14 @@ pub enum BatchStatement<'sql> {
     Sql(StatementSyntax<'sql>),
 }
 
-pub struct BatchControl(ControlStatement);
+pub struct BatchControl {
+    statement: ControlStatement,
+    _allocation: Arc<MemoryReservation>,
+}
 
 impl BatchControl {
     pub fn statement(&self) -> SessionControl<'_> {
-        SessionControl(&self.0)
+        SessionControl(&self.statement)
     }
 }
 
