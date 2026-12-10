@@ -1519,6 +1519,40 @@ async fn ordered_section_pages_seek_past_tied_keys_in_each_direction() {
 }
 
 #[tokio::test]
+async fn covered_aggregates_read_counts_and_groups_from_sections_without_row_bodies() {
+    use rtdb_session::feeds::AdapterReadEvidence::None as NoEvidence;
+    use rtdb_tx::{
+        adapter_request::Mutation,
+        typed::{filter::{Column, Compare, Filter}, model::{IndexDef, IndexKind, Value}, query::{Answer, Group, Measure, Shape}},
+    };
+    use rtdb_value::labels::ReaderScope;
+
+    let mut definition = notes_definition();
+    let Mutation::Define(def) = &mut definition else { unreachable!() };
+    def.indexes.push(IndexDef { name: "by_text".into(), kind: IndexKind::Ordered { columns: vec!["text".into()] } });
+    let (_cell, driver) = notes_table(definition, &[
+        (b"moved", Some("x")), (b"moved", Some("y")), (b"deleted", Some("x")),
+        (b"deleted", None), (b"kept", Some("y")), (b"other", Some("z")),
+    ]).await;
+    let mut grouped = notes_query(Shape::Aggregate {
+        group_by: vec!["text".into()],
+        measures: vec![Measure::Count, Measure::Min("text".into()), Measure::Max("text".into())],
+    });
+    grouped.predicate.filter = Some(Filter::Compare {
+        column: Column::Field("text".into()), op: Compare::Lt, value: Value::Utf8("z".into()),
+    });
+    let (page, _) = driver.adapter_read(
+        vec![notes_query(Shape::Count), grouped], None, NoEvidence, &ReaderScope::Unrestricted, &CancellationToken::new(),
+    ).await.unwrap();
+    assert_eq!(page.answers[0].answer, Answer::Count(3));
+    assert_eq!(page.answers[1].answer, Answer::Groups(vec![Group {
+        key: vec![Value::Utf8("y".into())],
+        measures: vec![Value::Int64(2), Value::Utf8("y".into()), Value::Utf8("y".into())],
+    }]));
+    assert_eq!(page.work[&notes().table_ref()].ordered_versions, 0);
+}
+
+#[tokio::test]
 async fn a_typed_section_seek_matches_a_row_scan_at_the_same_cut() {
     use rtdb_session::feeds::AdapterReadEvidence::None as NoEvidence;
     use rtdb_tx::{

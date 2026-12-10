@@ -43,7 +43,8 @@ use crate::erased_units::UnitDigest;
 
 use super::{
     filter::{Column, Compare, Filter, Keyset, OrderKey, Predicate},
-    model::{IndexKind, Row, TableDef, TableName, Value},
+    model::{ColumnType, IndexKind, Row, TableDef, TableName, Value},
+    query::{Measure, Query, Shape},
 };
 
 /// One index a typed table keeps.
@@ -338,6 +339,32 @@ pub fn ordered_indexes(def: &TableDef) -> impl Iterator<Item = (&str, &[String])
         IndexKind::Ordered { columns } => Some((index.name.as_str(), columns.as_slice())),
         _ => None,
     })
+}
+
+/// Chooses a section covering every column the predicate and measurements observe.
+/// A floating-point sum keeps row order because floating-point addition is order sensitive.
+pub fn aggregate_index<'a>(def: &'a TableDef, query: &Query) -> Option<(&'a str, &'a [String])> {
+    if def.valid_time || def.expires { return None; }
+    let (keys, measures) = match &query.shape {
+        Shape::Count => (&[][..], &[][..]),
+        Shape::Aggregate { group_by, measures } => (group_by.as_slice(), measures.as_slice()),
+        _ => return None,
+    };
+    ordered_indexes(def).filter(|(_, columns)| {
+        let field = |name: &String| columns.contains(name);
+        let covered = |column: &Column| match column {
+            Column::Id => true,
+            Column::Field(name) => field(name),
+            _ => false,
+        };
+        keys.iter().all(field)
+            && query.predicate.filter.as_ref().is_none_or(|filter| filter.references_only(&covered))
+            && measures.iter().all(|measure| match measure {
+                Measure::Count => true,
+                Measure::Sum(name) => field(name) && def.column(name).is_some_and(|column| column.ty == ColumnType::Int64),
+                Measure::Min(name) | Measure::Max(name) => field(name),
+            })
+    }).min_by_key(|(_, columns)| columns.len())
 }
 
 /// The entries at `place` whose leading indexed values are `prefix`.

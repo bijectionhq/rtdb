@@ -28,6 +28,10 @@ An ascending order uses the implicit ascending id tie break.
 A descending order specifies the id as descending, so the reader can reverse the complete suffix.
 The keyset bounds each range before scanning, and the reader merges the ordered ranges and resolves points in batches for the limit and one lookahead.
 The read counts logical candidates independent of the number of files and refuses on the candidate bound.
+On an unrestricted table without valid time or expiry, a covering ordered index can supply counts, groups, integer sums and extrema from its sections.
+An unfiltered count adds block summaries at the cut.
+Other covered aggregates decode the key values they need and use the same group accumulator as row-backed aggregates.
+An integer sum uses a signed 128-bit accumulator and converts to the answer type once per group.
 A `Query.total` names an `IndexDef.total` and supplies its group tuple in declaration order.
 The query predicate supplies the selected places and valid window.
 The reader folds that group's signed contributions from the sections at the cut, with no row lookups.

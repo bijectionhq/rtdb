@@ -99,6 +99,10 @@ entity TypedRead {
     -- For unrestricted rows at one place on a table without valid time, a compatible order reads the unpinned index suffix and id in order.
     -- The page intersects each range with the exclusive keyset bound, merges the suffixes, and point-reads only candidates it needs through the limit and one lookahead.
     -- The section page counts logical candidate entries and refuses once it exceeds its candidate limit.
+    -- For unrestricted tables without valid time or expiry, a covered count or grouped aggregate reads only its ordered index sections.
+    -- An unfiltered count adds section summaries at the cut.
+    -- A covered predicate and aggregate evaluate on the values carried by the sorted keys.
+    -- Integer group sums use exact intermediate arithmetic and return null if the final value cannot be represented.
     -- The entries are read through the one read path (index ReadAtCut): the head sections and the section beside
     -- every file visible at the cut, netted, with every erased version masked.
     -- A missing or damaged file section is derived again.

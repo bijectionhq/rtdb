@@ -10,6 +10,10 @@ pub const ORDERED_PAGE_WORK: Code = Code::new(
     "rtdb.adapter/ordered-page-work",
     Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::RowCount)),
 );
+pub const ORDERED_SUMMARY: Code = Code::new(
+    "rtdb.adapter/ordered-summary",
+    Kind::Fault(FaultKind::CorruptObject),
+);
 pub const UNKNOWN_ERASURE: Code = Code::new(
     "rtdb.adapter/unknown-erasure",
     Kind::NotFound(NotFoundKind::NotFound),

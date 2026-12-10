@@ -276,6 +276,7 @@
    "rtdb.adapter/invalid-submit-frame",
    "rtdb.adapter/not-a-typed-table",
    "rtdb.adapter/ordered-page-work",
+   "rtdb.adapter/ordered-summary",
    "rtdb.adapter/purge-seal",
    "rtdb.adapter/replay",
    "rtdb.adapter/row-deadline-edit",

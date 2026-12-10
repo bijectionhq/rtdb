@@ -111,6 +111,53 @@ pub fn ordered_field(value: &FieldValue<'_>, out: &mut Vec<u8>) -> bool {
     true
 }
 
+/// An owned scalar decoded from an ordered index key.
+#[derive(Clone, Debug, PartialEq)]
+pub enum OrderedField {
+    Null,
+    Bool(bool),
+    Int64(i64),
+    Float64(f64),
+    Utf8(String),
+    Binary(Vec<u8>),
+    Timestamp(i64),
+    Id(Vec<u8>),
+}
+
+/// Decodes the first ordered scalar and returns the remaining key bytes.
+pub fn split_ordered_field(key: &[u8]) -> Option<(OrderedField, &[u8])> {
+    let (tag, rest) = key.split_first()?;
+    let word = || rest.split_first_chunk::<8>().map(|(bytes, end)| (u64::from_be_bytes(*bytes), end));
+    Some(match tag {
+        1 => (OrderedField::Null, rest),
+        2 => {
+            let (byte, end) = rest.split_first()?;
+            let value = match byte { 0 => false, 1 => true, _ => return None };
+            (OrderedField::Bool(value), end)
+        }
+        3 | 7 => {
+            let (bits, end) = word()?;
+            let value = (bits ^ (1 << 63)) as i64;
+            (if *tag == 3 { OrderedField::Int64(value) } else { OrderedField::Timestamp(value) }, end)
+        }
+        4 => {
+            let (bits, end) = word()?;
+            let value = if bits >> 63 == 0 { !bits } else { bits ^ (1 << 63) };
+            (OrderedField::Float64(f64::from_bits(value)), end)
+        }
+        5 | 6 | 8 => {
+            let (bytes, end) = split_ordered_place(rest)?;
+            let value = match tag {
+                5 => OrderedField::Utf8(String::from_utf8(bytes).ok()?),
+                6 => OrderedField::Binary(bytes),
+                _ => OrderedField::Id(bytes),
+            };
+            (value, end)
+        }
+        _ => return None,
+    })
+}
+
 /// The bytes after one ordered value at the start of `key`.
 pub fn skip_ordered_field(key: &[u8]) -> Option<&[u8]> {
     let (tag, rest) = key.split_first()?;
@@ -162,6 +209,26 @@ mod tests {
         }
         for unkeyed in [FieldValue::Vector(Cow::Borrowed(&[1.0])), FieldValue::Point { lon: 0.0, lat: 0.0 }, FieldValue::Composite] {
             assert!(!ordered_field(&unkeyed, &mut Vec::new()));
+        }
+    }
+
+    #[test]
+    fn ordered_scalars_decode_their_value_and_preserve_the_tail() {
+        let cases = [
+            (FieldValue::Null, OrderedField::Null),
+            (FieldValue::Bool(true), OrderedField::Bool(true)),
+            (FieldValue::Int64(i64::MIN), OrderedField::Int64(i64::MIN)),
+            (FieldValue::Float64(-2.5), OrderedField::Float64(-2.5)),
+            (FieldValue::Float64(2.5), OrderedField::Float64(2.5)),
+            (FieldValue::Utf8("a\0b"), OrderedField::Utf8("a\0b".into())),
+            (FieldValue::Binary(b"\0a"), OrderedField::Binary(b"\0a".to_vec())),
+            (FieldValue::Timestamp(-12), OrderedField::Timestamp(-12)),
+            (FieldValue::Id(b"abc"), OrderedField::Id(b"abc".to_vec())),
+        ];
+        for (input, expected) in cases {
+            let mut key = encode(input);
+            key.extend_from_slice(b"tail");
+            assert_eq!(split_ordered_field(&key), Some((expected, b"tail".as_slice())));
         }
     }
 

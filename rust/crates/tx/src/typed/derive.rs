@@ -26,7 +26,10 @@ use rtdb_fold_persisted::{
     live::StagedWrite,
 };
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_format::{event::{StoredEvent, StoredOperation}, index_key::FieldValue};
+use rtdb_format::{
+    event::{StoredEvent, StoredOperation},
+    index_key::{FieldValue, OrderedField, split_ordered_field, split_ordered_place},
+};
 use rtdb_value::{
     error::{Anomaly, Result},
     id::{Iid, TableRef},
@@ -34,7 +37,7 @@ use rtdb_value::{
     value::Value as Stored,
 };
 
-use super::{cells, model::{Defined, ID, IndexKind, Row, TableDef, TableName}};
+use super::{cells, model::{Defined, F64, ID, IndexKind, Row, TableDef, TableName, ValidTime, Value}};
 
 /// The projection the typed store maintains for a declared index of `kind`.
 pub fn projection(kind: &IndexKind) -> Option<Projection> {
@@ -92,6 +95,34 @@ pub fn entry_row(entry: &[u8], arity: usize) -> Option<Vec<u8>> {
     }
     let (id, trailing) = rtdb_format::index_key::split_ordered_place(rest)?;
     (trailing.is_empty() && !id.is_empty()).then(|| rtdb_format::place::row_key(&place, &id))
+}
+
+/// Reads only the fields in the ordered key, sufficient for a planner-proven covered aggregate.
+pub fn ordered_row(entry: &[u8], columns: &[String]) -> Result<Row> {
+    let decode = || {
+        let (place, mut rest) = split_ordered_place(entry)?;
+        let mut values = BTreeMap::new();
+        for column in columns {
+            let (field, end) = split_ordered_field(rest)?;
+            rest = end;
+            let value = match field {
+                OrderedField::Null => Value::Null,
+                OrderedField::Bool(value) => Value::Bool(value),
+                OrderedField::Int64(value) => Value::Int64(value),
+                OrderedField::Float64(value) => Value::Float64(F64(value)),
+                OrderedField::Utf8(value) => Value::Utf8(value),
+                OrderedField::Binary(value) => Value::Binary(value),
+                OrderedField::Timestamp(value) => Value::Timestamp(value),
+                OrderedField::Id(value) => Value::Id(value),
+            };
+            values.insert(column.clone(), value);
+        }
+        let (id, rest) = split_ordered_place(rest)?;
+        (rest.is_empty() && !id.is_empty()).then_some(Row {
+            id, place, columns: values, valid: ValidTime::ALWAYS, expires: None, units: Default::default(),
+        })
+    };
+    decode().ok_or_else(|| Anomaly::from_code(rtdb_fold_core::errors::CORRUPT_SECTION, "An ordered aggregate has an invalid entry"))
 }
 
 /// The ordered entry key before its version and valid-time suffix.

@@ -42,7 +42,7 @@ use rtdb_tx::typed::{
     index::{self, Index, ReadSeek},
     model::{Defined, IndexKind, Row, TableDef, TableName, Value as TypedValue, held_table},
     filter::Keyset,
-    query::{Answer, Query, RankedCursor, Shape, effective_limit, ranked_limit},
+    query::{AggregateFold, Answer, Query, RankedCursor, Shape, effective_limit, ranked_limit},
     text::{Hit, TextRead},
 };
 use rtdb_format::place::{family_of, split_key};
@@ -143,16 +143,22 @@ pub(crate) async fn read_typed_at(
         let defined = definitions.get(&query.predicate.table).ok_or_else(|| unknown_table(&query.predicate.table))?;
         query.check(&defined.def).map_err(invalid_predicate)?;
     }
-    let ordered_pages: BTreeMap<_, _> = queries.iter().enumerate().filter_map(|(number, query)| {
-        let Shape::Rows { order, after, .. } = &query.shape else { return None };
+    let ordered_queries: BTreeMap<_, _> = queries.iter().enumerate().filter_map(|(number, query)| {
         let def = &definitions.get(&query.predicate.table)?.def;
         let access = scope.for_table(visibility_at(head, &query.predicate.table.table_ref(), cut.system_time).is_some());
         if access != RowAccess::All { return None; }
-        let plan = index::ordered_page(def, &query.predicate, order, after.as_ref())?;
+        let plan = match &query.shape {
+            Shape::Rows { order, after, .. } => OrderedQuery::Rows(index::ordered_page(def, &query.predicate, order, after.as_ref())?),
+            Shape::Count | Shape::Aggregate { .. } => {
+                let (name, columns) = index::aggregate_index(def, query)?;
+                OrderedQuery::Aggregate { name, columns }
+            }
+            _ => return None,
+        };
         Some((number, plan))
     }).collect();
     let remaining = queries.iter().enumerate().filter(|(number, query)| {
-        !ordered_pages.contains_key(number) && visible_table(&query.predicate.table)
+        !ordered_queries.contains_key(number) && visible_table(&query.predicate.table)
     }).map(|(_, query)| query);
     let seeks = ordered_seeks(&captured, remaining, &definitions);
     let entry_tables: BTreeSet<TableRef> = seeks.values().flatten().flatten()
@@ -205,11 +211,20 @@ pub(crate) async fn read_typed_at(
             }
         }
         for &(number, query) in &selected {
-            if let Some(plan) = ordered_pages.get(&number) {
-                let (answer, cost) = ordered_answer(&captured, cut, defined, query, plan, &derivation, &mut admission).await?;
+            if let Some(plan) = ordered_queries.get(&number) {
+                let answer = match plan {
+                    OrderedQuery::Rows(plan) => {
+                        let (answer, cost) = ordered_answer(&captured, cut, defined, query, plan, &derivation, &mut admission).await?;
+                        pages = pages.saturating_add(cost.ordered_pages);
+                        versions = versions.saturating_add(cost.ordered_versions);
+                        answer
+                    }
+                    OrderedQuery::Aggregate { name, columns } => {
+                        let places = section_places(&query.predicate, &members);
+                        aggregate_answer(&captured, defined, query, name, columns, &places, &derivation, &mut admission).await?
+                    }
+                };
                 section_answers.insert(number, answer);
-                pages = pages.saturating_add(cost.ordered_pages);
-                versions = versions.saturating_add(cost.ordered_versions);
                 continue;
             }
             match &query.shape {
@@ -232,7 +247,7 @@ pub(crate) async fn read_typed_at(
                 _ => {}
             }
         }
-        let selected: Vec<_> = selected.into_iter().filter(|(number, query)| !ordered_pages.contains_key(number) && !is_section_query(query))
+        let selected: Vec<_> = selected.into_iter().filter(|(number, query)| !ordered_queries.contains_key(number) && !is_section_query(query))
             .map(|(_, query)| &query.predicate).collect();
         // A query no index serves reads every row at its places, or the whole table where it selects every place; one
         // an index serves reads, at the places no such query reads whole, the rows its entries name.
@@ -325,6 +340,53 @@ fn section_places(
 
 fn invalid_predicate(message: impl Into<String>) -> Anomaly {
     Anomaly::from_code(crate::errors::INVALID_PREDICATE, message)
+}
+
+enum OrderedQuery<'a> {
+    Rows(index::OrderedPage),
+    Aggregate { name: &'a str, columns: &'a [String] },
+}
+
+async fn aggregate_answer(
+    captured: &OrderedRanges<'_>, defined: &Defined, query: &Query, name: &str, columns: &[String], places: &BTreeSet<Vec<u8>>,
+    derivation: &TypedDerivation, budget: &mut ReadBudget,
+) -> Result<Answer<AdapterRow>> {
+    let mut groups = match &query.shape {
+        Shape::Aggregate { group_by, measures } => Some(AggregateFold::new(&defined.def, group_by, measures)),
+        Shape::Count => None,
+        _ => unreachable!(),
+    };
+    let mut ranges = if query.predicate.every_place() { vec![index::whole_range()] }
+        else { places.iter().map(|place| index::place_entries(place)).collect::<Vec<_>>() };
+    ranges.sort_unstable();
+    let mut count = 0u64;
+    if let Some((first, last)) = ranges.first().zip(ranges.last()) {
+        let table = defined.def.table.table_ref();
+        let key = section_key(&defined.def, name, captured.generation(&table)).ok_or_else(|| invalid_predicate("No ordered aggregate projection"))?;
+        let sections = captured.index_sections(&key, &(first.0.clone(), last.1.clone()), derivation, budget).await?;
+        let read = sections.read();
+        if groups.is_none() && query.predicate.filter.is_none() {
+            count = ranges.iter().try_fold(0u64, |total, range| {
+                u64::try_from(read.summary(range, 0).rows).ok().and_then(|rows| total.checked_add(rows))
+                    .ok_or_else(|| Anomaly::from_code(crate::errors::ORDERED_SUMMARY, "The ordered sections have an invalid row count"))
+            })?;
+        } else {
+            for (examined, entry) in ranges.iter().flat_map(|range| read.entries(range, ScanDirection::Forward)).enumerate() {
+                if examined >= ORDERED_PAGE_CANDIDATES {
+                    return Err(Anomaly::from_code(crate::errors::ORDERED_PAGE_WORK, "The ordered aggregate exceeds its candidate limit"));
+                }
+                let row = rtdb_tx::typed::derive::ordered_row(&entry.key, columns)?;
+                if query.predicate.matches(&row) {
+                    count += 1;
+                    if let Some(groups) = &mut groups { groups.push(&row); }
+                }
+            }
+        }
+    }
+    Ok(match groups {
+        Some(groups) => Answer::Groups(groups.finish()),
+        None => Answer::Count(count),
+    })
 }
 
 /// One range's next ordered entry. Each heap merges either ascending suffixes or descending suffixes.

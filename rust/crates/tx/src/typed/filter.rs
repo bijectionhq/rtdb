@@ -126,6 +126,17 @@ pub enum Filter {
 }
 
 impl Filter {
+    /// Whether every column the filter observes can be supplied by a projection.
+    pub fn references_only(&self, admits: &impl Fn(&Column) -> bool) -> bool {
+        match self {
+            Self::Compare { column, .. } | Self::In { column, .. } | Self::Prefix { column, .. }
+            | Self::IsNull(column) | Self::Contains { column, .. } => admits(column),
+            Self::Keyset { order, .. } => admits(&Column::Id) && order.iter().all(|key| admits(&key.column)),
+            Self::And(terms) | Self::Or(terms) => terms.iter().all(|term| term.references_only(admits)),
+            Self::Not(term) => term.references_only(admits),
+        }
+    }
+
     /// The row is unexpired at `now`.
     pub fn live_at(now: i64) -> Self {
         Self::Or(vec![

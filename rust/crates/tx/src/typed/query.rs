@@ -220,18 +220,11 @@ impl Query {
             }
             Shape::Count => Answer::Count(selected.len() as u64),
             Shape::Aggregate { group_by, measures } => {
-                let mut groups: BTreeMap<Vec<Value>, Vec<&Row>> = BTreeMap::new();
-                if group_by.is_empty() {
-                    groups.insert(Vec::new(), Vec::new());
-                }
+                let mut groups = AggregateFold::new(def, group_by, measures);
                 for (row, _) in &selected {
-                    let key = group_by.iter().map(|column| row.columns.get(column).cloned().unwrap_or(Value::Null)).collect();
-                    groups.entry(key).or_default().push(row);
+                    groups.push(row);
                 }
-                Answer::Groups(groups.into_iter().map(|(key, rows)| Group {
-                    key,
-                    measures: measures.iter().map(|measure| measured(measure, &rows)).collect(),
-                }).collect())
+                Answer::Groups(groups.finish())
             }
             Shape::Text { .. } | Shape::Total { .. } => return None,
             Shape::Vector { index, vector, project, limit } => {
@@ -267,24 +260,74 @@ impl Query {
     }
 }
 
-fn column_values<'a>(rows: &'a [&'a Row], column: &'a String) -> impl Iterator<Item = &'a Value> + 'a {
-    rows.iter().filter_map(move |row| row.columns.get(column).filter(|value| !value.is_null()))
+/// Group measurements can fold either covered index values or resolved row values.
+pub struct AggregateFold<'a> {
+    keys: &'a [String],
+    measures: &'a [Measure],
+    empty: Vec<MeasureFold>,
+    groups: BTreeMap<Vec<Value>, Vec<MeasureFold>>,
 }
 
-fn measured(measure: &Measure, rows: &[&Row]) -> Value {
-    match measure {
-        Measure::Count => Value::Int64(rows.len() as i64),
-        Measure::Min(column) => column_values(rows, column).min().cloned().unwrap_or(Value::Null),
-        Measure::Max(column) => column_values(rows, column).max().cloned().unwrap_or(Value::Null),
-        Measure::Sum(column) => {
-            let mut values = column_values(rows, column).peekable();
-            match values.peek() {
-                None => Value::Null,
-                Some(Value::Float64(_)) => Value::Float64(F64(values.map(|value| match value { Value::Float64(float) => float.0, _ => 0.0 }).sum())),
-                Some(_) => values
-                    .try_fold(0i64, |sum, value| match value { Value::Int64(int) => sum.checked_add(*int), _ => Some(sum) })
-                    .map_or(Value::Null, Value::Int64),
-            }
+impl<'a> AggregateFold<'a> {
+    pub fn new(def: &TableDef, keys: &'a [String], measures: &'a [Measure]) -> Self {
+        let empty: Vec<_> = measures.iter().map(|measure| match measure {
+            Measure::Count => MeasureFold::Count(0),
+            Measure::Sum(column) if def.column(column).is_some_and(|field| field.ty == ColumnType::Float64) => MeasureFold::FloatSum(None),
+            Measure::Sum(_) => MeasureFold::IntegerSum(None),
+            Measure::Min(_) => MeasureFold::Min(None),
+            Measure::Max(_) => MeasureFold::Max(None),
+        }).collect();
+        let groups = if keys.is_empty() { BTreeMap::from([(Vec::new(), empty.clone())]) } else { BTreeMap::new() };
+        Self { keys, measures, empty, groups }
+    }
+
+    pub fn push(&mut self, row: &Row) {
+        let key = self.keys.iter().map(|column| row.columns.get(column).cloned().unwrap_or(Value::Null)).collect();
+        let empty = &self.empty;
+        let group = self.groups.entry(key).or_insert_with(|| empty.clone());
+        for (measure, fold) in self.measures.iter().zip(group) {
+            let value = match measure {
+                Measure::Count => None,
+                Measure::Sum(field) | Measure::Min(field) | Measure::Max(field) => row.columns.get(field).filter(|value| !value.is_null()),
+            };
+            fold.push(value);
+        }
+    }
+
+    pub fn finish(self) -> Vec<Group> {
+        self.groups.into_iter().map(|(key, measures)| Group {
+            key, measures: measures.into_iter().map(MeasureFold::finish).collect(),
+        }).collect()
+    }
+}
+
+#[derive(Clone)]
+enum MeasureFold {
+    Count(i64),
+    IntegerSum(Option<i128>),
+    FloatSum(Option<f64>),
+    Min(Option<Value>),
+    Max(Option<Value>),
+}
+
+impl MeasureFold {
+    fn push(&mut self, value: Option<&Value>) {
+        match (self, value) {
+            (Self::Count(count), _) => *count += 1,
+            (Self::IntegerSum(sum), Some(Value::Int64(value))) => *sum = Some(sum.unwrap_or_default() + i128::from(*value)),
+            (Self::FloatSum(sum), Some(Value::Float64(value))) => *sum = Some(sum.unwrap_or(-0.0) + value.0),
+            (Self::Min(best), Some(value)) if best.as_ref().is_none_or(|best| value < best) => *best = Some(value.clone()),
+            (Self::Max(best), Some(value)) if best.as_ref().is_none_or(|best| value > best) => *best = Some(value.clone()),
+            _ => {}
+        }
+    }
+
+    fn finish(self) -> Value {
+        match self {
+            Self::Count(count) => Value::Int64(count),
+            Self::IntegerSum(sum) => sum.and_then(|sum| i64::try_from(sum).ok()).map_or(Value::Null, Value::Int64),
+            Self::FloatSum(sum) => sum.map_or(Value::Null, |sum| Value::Float64(F64(sum))),
+            Self::Min(best) | Self::Max(best) => best.unwrap_or(Value::Null),
         }
     }
 }
@@ -351,6 +394,15 @@ mod tests {
         let rows = vec![row(b"a", b"p", i64::MAX, ""), row(b"b", b"p", 1, "")];
         let read = query(Shape::Aggregate { group_by: Vec::new(), measures: vec![Measure::Count, Measure::Sum("n".into())] });
         assert_eq!(read.answer(&def(), &rows), Some(Answer::Groups(vec![Group { key: Vec::new(), measures: vec![Value::Int64(2), Value::Null] }])));
+    }
+
+    #[test]
+    fn an_integer_sum_converts_only_after_all_values_contribute() {
+        let rows = vec![row(b"a", b"p", i64::MAX, ""), row(b"b", b"p", 1, ""), row(b"c", b"p", -1, "")];
+        let read = query(Shape::Aggregate { group_by: Vec::new(), measures: vec![Measure::Sum("n".into())] });
+        assert_eq!(read.answer(&def(), &rows), Some(Answer::Groups(vec![
+            Group { key: Vec::new(), measures: vec![Value::Int64(i64::MAX)] },
+        ])));
     }
 
     #[test]
