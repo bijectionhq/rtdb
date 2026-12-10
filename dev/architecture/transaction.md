@@ -88,6 +88,8 @@ A refusal to read a protected row discloses no condition or branch.
 `Mutation.require_unique` is an ordered condition of its arm over one place and the complete tuple of a declared ordered index.
 The judge clears the tuple's domain before reading the signed index prefix at the ordered predecessor.
 The count and the coverage proof share that predecessor, including the owner's cell tiling on a placed table.
+A split place's unique condition reaches every owner of its cells even when all mutations target one cell.
+After a writer takeover the current map and replayed owner sections establish the same prerequisite at the new ordered predecessor.
 It subtracts the old holders changed by the batch and adds the live matching rows of the final overlay, including puts and removals after the condition in that arm.
 A duplicate returns the capacity bit with no holder identities and no row effects.
 An index stage selected by a condition records its arm with the stage and returns that attribution on retry.

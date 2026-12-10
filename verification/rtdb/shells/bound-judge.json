@@ -1,6 +1,12 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/tx/src/typed/spread.rs"],
+      "require": {
+        "a unique condition reaches the owners of the whole place even if its writes reach one cell": "(?s)let other = \\|place: &Place\\| placement\\.owner_shards\\(\\*place\\)\\.iter\\(\\)\\.any\\(\\|shard\\| \\*shard != own\\);.*?self\\.reads\\.iter\\(\\)\\.any\\(other\\).*?Mutation::RequireUnique\\(condition\\) => place_of\\(&mut reach\\.reads, &condition\\.table, &condition\\.place\\)"
+      }
+    },
+    {
       "paths": [
         "rust/crates/tx/src/transact/adapter_resolve.rs"
       ],

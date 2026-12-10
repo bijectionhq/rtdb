@@ -16536,6 +16536,11 @@ class ShellTests(unittest.TestCase):
     def test_unique_conditions_are_decided_from_signed_holders_and_the_selected_overlay(self):
         shell = "bound-judge"
         for law, original, replacement in (
+            ("a unique condition reaches the owners of the whole place even if its writes reach one cell",
+             "Mutation::RequireUnique(condition) => place_of(&mut reach.reads, &condition.table, &condition.place)",
+             "Mutation::RequireUnique(_) => {}"),
+            ("a unique condition reaches the owners of the whole place even if its writes reach one cell",
+             "self.reads.iter().any(other)", "false"),
             ("unique prefix counts require signed coverage from every owner at their decision basis",
              "if !coverage?.complete() {\n                        return Err(rtdb_fold_persisted::index::section_missing(&table));", "if false { unreachable!();"),
             ("unique conditions run on the selected arm after materializing its overlay",

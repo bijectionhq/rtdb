@@ -56,6 +56,86 @@ fn erase(unit: &[u8]) -> adapter::Mutation {
     adapter::Mutation::Erase(adapter::EraseUnits { units: [unit.to_vec()].into(), permit: [5; 32], hold: None })
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn placed_uniqueness_uses_both_sides_of_a_cell_split_after_takeover() {
+    use rtdb_typed::model::{IndexDef, IndexKind};
+    use rtdb_value::place::row_key;
+
+    async fn submit(writer: &rtdb_writer::WriterHandle, retry: u8, ops: Vec<adapter::Mutation>) -> adapter::Evidence {
+        let epoch = writer.adapter_writer().await.unwrap().epoch;
+        let database_id = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes();
+        let request = adapter::Submit { database_id, retry_key: vec![retry; 16], guards: vec![], ops, alternative: None, within: None };
+        writer.adapter_submit(epoch, [4; 32], request, adapter::SubmitSeal::ReceiptOnly, None,
+            DecisionVisibility::unrestricted()).await.unwrap().0.adapter.unwrap()
+    }
+
+    fn assert_full(evidence: adapter::Evidence) {
+        let refusal = match evidence {
+            adapter::Evidence::Unrecorded(refusal) | adapter::Evidence::Refused(refusal) => refusal,
+            other => panic!("expected a capacity refusal, got {other:?}"),
+        };
+        let (_, cause) = refusal.site_and_cause();
+        let adapter::Refusal::CapacityExceeded(capacity) = cause else { panic!("expected a capacity refusal, got {cause:?}"); };
+        assert_eq!(capacity.full, Some(true));
+        assert!(capacity.scope.is_empty());
+    }
+
+    let clock = Arc::new(AtomicI64::new(100));
+    let cell = PlacedCell::new({
+        let clock = Arc::clone(&clock);
+        Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
+    });
+    cell.create(DATABASE).await;
+    let writer = cell.writer(DATABASE, 1).await;
+    let adapter::Mutation::Define(mut definition) = define_placed() else { unreachable!() };
+    definition.indexes.push(IndexDef { name: "by_value".into(), kind: IndexKind::Ordered { columns: vec!["value".into()] } });
+    clock.store(105, Ordering::SeqCst);
+    assert!(matches!(submit(&writer, 1, vec![adapter::Mutation::Define(definition)]).await, adapter::Evidence::Applied { .. }));
+
+    let place = b"one logical place";
+    let head = writer.confirmed_head().await.unwrap();
+    let table_ref = table().table_ref();
+    let located = |id: &[u8]| rtdb_tx::typed::placer::declared_cell(&head, &table_ref, &row_key(place, id));
+    let moved = b"existing";
+    let moved_cell = located(moved);
+    let moved_number = moved_cell.number().unwrap();
+    assert_ne!(moved_cell, moved_cell.place().anchor_cell());
+    let home = (0..256).map(|id| format!("candidate-{id}").into_bytes())
+        .find(|id| located(id) != moved_cell).unwrap();
+    let home_cell = located(&home);
+    assert_eq!(home_cell.place(), moved_cell.place());
+    let require = adapter::Mutation::RequireUnique(adapter::UniqueCondition {
+        table: table(), index: "by_value".into(), place: place.to_vec(), values: vec![Value::Binary(b"pii".to_vec())],
+    });
+    clock.store(110, Ordering::SeqCst);
+    assert!(matches!(submit(&writer, 2, vec![require.clone(), put(moved, place, UNIT)]).await, adapter::Evidence::Applied { .. }));
+    writer.flush().await.unwrap();
+
+    clock.store(120, Ordering::SeqCst);
+    writer.start_shards_with(std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    writer.split_shard(ShardId::HOME, ShardId(1), vec![PlaceRange::of_cells(moved_number, u128::from(moved_number) + 1)]).await.unwrap();
+    let reads = writer.shard_reads().await.unwrap().unwrap();
+    assert_eq!(reads.placement.owner(moved_cell).shard, ShardId(1));
+    assert_eq!(reads.placement.owner(home_cell).shard, ShardId::HOME);
+    clock.store(130, Ordering::SeqCst);
+    assert_full(submit(&writer, 3, vec![require.clone(), put(&home, place, UNIT)]).await);
+    writer.flush().await.unwrap();
+    writer.shutdown().await.unwrap();
+
+    clock.store(140, Ordering::SeqCst);
+    let writer = cell.writer(DATABASE, 2).await;
+    let reads = writer.shard_reads().await.unwrap().unwrap();
+    assert_eq!(reads.placement.owner(moved_cell).shard, ShardId(1));
+    assert_full(submit(&writer, 4, vec![require.clone(), put(&home, place, UNIT)]).await);
+
+    clock.store(150, Ordering::SeqCst);
+    let remove = adapter::Mutation::Delete { table: table(), place: place.to_vec(), id: moved.to_vec() };
+    let replace = submit(&writer, 5, vec![require.clone(), put(&home, place, UNIT), remove]).await;
+    assert!(matches!(replace, adapter::Evidence::Applied { .. }), "{replace:?}");
+    clock.store(160, Ordering::SeqCst);
+    assert_full(submit(&writer, 6, vec![require, put(moved, place, UNIT)]).await);
+}
+
 /// SHARD-v2 R5c: rows carrying a unit sit in both shards' databases; the erase by that unit names the shard's database
 /// in its ledger entry, and the erase job reads and rewrites the shard's files as it does home's, recording the shard's
 /// database covered. The member's purge needs home's and the shard's coverage both.
