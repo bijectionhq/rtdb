@@ -100,7 +100,7 @@ impl DbHead {
         let index = next.index_mut();
         index.lineage.restore(restore)?;
         index.definitions.restore(cap, head.basis);
-        index.text_epochs.rewind(rtdb_value::coord::Version(position));
+        index.text_epochs.rewind(rtdb_value::coord::Version(position))?;
         index.row_addresses.rewind(rtdb_value::coord::Version(position));
         index.staging = super::StagingRoot::EMPTY;
         // The cursor is the head's, above the cap, so ingest waits to be bound again at an explicit cursor.
@@ -117,16 +117,16 @@ impl DbHead {
     /// home record it ([`Lineage::record_restore`]), with no cap and no pin: a version in its undone interval
     /// `(position, at)` reads as undone here as on home ([`DbHead::check_not_undone`]), and the shard's next restore
     /// names it as its predecessor.
-    pub fn restored_global_replica(&self, restore: RestoreRecord) -> Self {
+    pub fn restored_global_replica(&self, restore: RestoreRecord) -> Result<Self> {
         let mut restored = self.clone();
         let changed = rtdb_value::coord::Cut::new(self.index.cut.basis.database_id(), restore.at);
         let index = restored.index_mut();
         index.definitions.restore_replica(restore.cap, changed);
-        index.text_epochs.rewind(rtdb_value::coord::Version(restore.position));
+        index.text_epochs.rewind(rtdb_value::coord::Version(restore.position))?;
         index.row_addresses.rewind(rtdb_value::coord::Version(restore.position));
         index.staging = super::StagingRoot::EMPTY;
         index.lineage.record_restore(restore);
-        restored
+        Ok(restored)
     }
 }
 
@@ -354,10 +354,10 @@ mod tests {
 
         assert_eq!(meta.restored_global_replica(Restore {
             position: 0, cap: Timestamp(200), at: 10, through: 9, root: [9; 32], kept: None, scope_change: None, previous_marker: None,
-        }).census_register(), &r3);
+        })?.census_register(), &r3);
         assert_eq!(meta.restored_global_replica(Restore {
             position: 0, cap: Timestamp(500), at: 10, through: 9, root: [9; 32], kept: None, scope_change: None, previous_marker: None,
-        }).census_register(), &r3);
+        })?.census_register(), &r3);
         Ok(())
     }
 

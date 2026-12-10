@@ -1389,10 +1389,10 @@ async fn a_partial_text_handoff_keeps_the_receiver_s_own_partial_and_absorbs_the
     let giver_log = own_log_of(&database, ShardId(1)).await;
     with_epochs(&mut one, &[(b"split", 640)]);
     with_epochs(&mut two, &[(b"split", 90)]);
-    let partials = |writer: &ShardWriter| writer.head().meta.text_partials(&epoch_key(), b"split")
-        .map(|(origin, epochs)| (origin, epochs.statistics(Version(1), &[]).map(|(_, statistics)| statistics.documents)))
+    let partials = |writer: &ShardWriter| writer.head().meta.text_partials(&epoch_key(), b"split").unwrap().into_iter()
+        .map(|(origin, partial)| (origin, partial.label(None).documents))
         .collect::<Vec<_>>();
-    assert_eq!(partials(&two), vec![(None, Some(90))]);
+    assert_eq!(partials(&two), vec![(None, 90)]);
 
     // Guessed fixture: the lower quarter of the lower half moves first, so the giver keeps a cell of the place.
     let first = 0x5000_0000u64 << 32;
@@ -1400,14 +1400,14 @@ async fn a_partial_text_handoff_keeps_the_receiver_s_own_partial_and_absorbs_the
     let some = split(&database.home, &mut one, ShardId(2), vec![quarter_of_half.clone()]).await.unwrap();
     two.catch_up().await.unwrap();
     assert!(!two.carry_kept_totals(one.head(), some.place, &[quarter_of_half]).unwrap(), "a handoff of some cells moves no partial");
-    assert_eq!(partials(&two), vec![(None, Some(90))], "the receiver keeps its own partial of the place it now shares");
-    assert_eq!(partials(&one), vec![(None, Some(640))], "the giver keeps its own, which still counts the rows it handed off");
+    assert_eq!(partials(&two), vec![(None, 90)], "the receiver keeps its own partial of the place it now shares");
+    assert_eq!(partials(&one), vec![(None, 640)], "the giver keeps its own, which still counts the rows it handed off");
 
     let rest = PlaceRange::Cells { start: (first | 0x4000_0000).to_be_bytes(), end: Some((first | 0x8000_0000).to_be_bytes()) };
     let last = split(&database.home, &mut one, ShardId(2), vec![rest.clone()]).await.unwrap();
     two.catch_up().await.unwrap();
     assert!(two.carry_kept_totals(one.head(), last.place, &[rest.clone()]).unwrap(), "the giver's last cell moves its partial");
-    let absorbed = vec![(None, Some(90)), (Some((1, last.place.0)), Some(640))];
+    let absorbed = vec![(None, 90), (Some((1, last.place.0)), 640)];
     assert_eq!(partials(&two), absorbed, "absorbed beside the receiver's own, under the giver and the Place version");
     assert!(two.carry_kept_totals(one.head(), last.place, &[rest]).unwrap());
     assert_eq!(partials(&two), absorbed, "a replay sets the absorbed partial again, never adds it twice");

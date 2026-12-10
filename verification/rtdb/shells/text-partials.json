@@ -9,7 +9,7 @@
         "a publication is sampled at the one pinned cut it summed (SHARD-v2 R57 \u00a73.1)": "if sample\\.basis\\.version\\(\\) != cut\\.version\\(\\) \\{",
         "the history advances only from the complete owner sum (SHARD-v2 R57 \u00a73.1)": "let sum = owner_text_sum\\(reader, cut, key, name, place\\)\\?;\\s*history\\.publish_sum\\(sample, floor, sum\\)",
         "every owner at the cut must be pinned there, or the sum is refused retryably (SHARD-v2 R57 \u00a73.1, V5')": "let part = cut\\.part\\(shard\\)\\.ok_or_else\\(\\|\\| Anomaly::from_code\\(rtdb_writer::errors::INCOMPLETE,",
-        "the owners' answers tile the place before they are summed (SHARD-v2 R57 \u00a74)": "require_cut_tiling\\(reader, cut, place\\)\\?;\\s*sum_partials\\(&partials\\)"
+        "the owners' answers tile the place before they are summed (SHARD-v2 R57 \u00a74)": "require_cut_tiling\\(reader, cut, place\\)\\?;\\s*sum_partials\\(partials\\.iter\\(\\)\\.map\\(\\|partial\\| partial\\.as_ref\\(\\)\\)\\)"
       },
       "forbid": {
         "no per-owner recount at the sample: each owner's partial is the one its pinned head holds (SHARD-v2 R57 \u00a73.1)": "\\b(?:RowHistories|catalog_rows|rebuild_partitions|rows_after_write|from_sources)\\b"
@@ -29,6 +29,34 @@
       "forbid": {
         "no per-owner recount: a partial is never seeded from rows, a rebuilt corpus or a catalog scan (SHARD-v2 R57 §3.1)": "\\b(?:RowHistories|StoredEvent|catalog_rows|rebuild_partitions|rows_after_write)\\b",
         "a partial is never banded or published itself; only the anchor's history from the sum is (SHARD-v2 R57 §3.1)": "\\b(?:advance_count|advance_frequency)\\b"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/text_epochs.rs"
+      ],
+      "require": {
+        "an owner of a shared place folds its rows' signed deltas into its own partial, never a set, and its whole set stays only as the published history (SHARD-v2 R57 §3.1)": "let next = own\\.as_deref\\(\\)\\.cloned\\(\\)\\.unwrap_or_default\\(\\)\\.apply\\(at, changes\\)\\?;[\\s\\S]*?epochs\\.replace\\(key\\.clone\\(\\), place\\.to_vec\\(\\), Arc::new\\(set\\.history\\(\\)\\)\\);\\s*\\}\\s*epochs\\.partials\\.insert\\(\\(key\\.clone\\(\\), place\\.to_vec\\(\\), None\\), Arc::new\\(next\\)\\);",
+        "an owner's partial is its register's, else the exact counts of the whole set it held, never a history (SHARD-v2 R57 §3.1)": "match self\\.text_epochs\\(key, place\\) \\{\\s*Some\\(set\\) if !set\\.is_history\\(\\) => Ok\\(Some\\(Arc::new\\(OwnerPartial::of_whole\\(set\\)\\?\\)\\)\\),\\s*_ => Ok\\(None\\),\\s*\\}",
+        "the owner partials persist in their own snapshot field, apart from the sets and histories (SHARD-v2 R57 §3.1)": "Ok\\(proto::TextEpochsSnapshot \\{ partitions_with_source_histories, owner_partials, \\.\\.Default::default\\(\\) \\}\\.encode_to_vec\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/index_derive.rs"
+      ],
+      "require": {
+        "a shared SQL text place takes this owner's deltas into its own partial before any set, seed or recount (SHARD-v2 R57 §3.1)": "if shared_text_place\\(meta, &target\\.key, &place, located\\) \\{\\s*meta\\.fold_text_partial\\(&target\\.key, &place, Version\\(at\\), &changes\\)\\?;\\s*continue;\\s*\\}\\s*let previous = meta\\.current_text_checkpoint",
+        "a place is kept as partials where it is split at the head's placement, or this owner holds a partial or history of it (SHARD-v2 R57 §3.1)": "meta\\.shard_placement\\(\\)\\.is_split\\(place\\) \\|\\| meta\\.holds_text_partials\\(key, name\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/typed/derive.rs"
+      ],
+      "require": {
+        "a shared typed text place takes this owner's deltas into its own partial before any seed from its rows (SHARD-v2 R57 §3.1)": "if index_derive::shared_text_place\\(meta, &target\\.key, &place, located\\) \\{\\s*meta\\.fold_text_partial\\(&target\\.key, &place, rtdb_value::coord::Version\\(at\\), &changes\\)\\?;\\s*continue;\\s*\\}\\s*if let TextPublication::Author \\{ erases, \\.\\. \\}",
+        "an erase never clears or recounts a shared typed place (SHARD-v2 R57 §3.1, R51)": "if index_derive::shared_text_table_place\\(meta, table, &place, located\\) \\{ continue; \\}\\s*if meta\\.text_checkpoints_at"
       }
     }
   ]

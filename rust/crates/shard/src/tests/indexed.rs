@@ -846,7 +846,7 @@ async fn an_incomplete_owner_sum_is_refused_and_only_the_anchor_publishes() {
 
     let pinned = reads.pin_cut(&BTreeSet::from([ShardId(1)]), owners.at).await.unwrap();
     let sum = crate::owner_text_sum(&reads.placement, &pinned, &owners.key, b"alpha", place).unwrap();
-    let held = owners.one.head().meta.text_partials(&owners.key, b"alpha").count();
+    let held = owners.one.head().meta.text_partials(&owners.key, b"alpha").unwrap().len();
     assert_eq!(sum.is_empty(), held == 0, "a complete sum is every owner's partial at the cut");
 
     let history = PlaceEpochs::from_corpus(Version(0), CorpusDelta::default()).unwrap();

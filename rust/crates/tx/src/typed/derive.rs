@@ -330,6 +330,14 @@ pub(crate) fn derive_write(
                 }
                 for (place, changes) in text_source_deltas(at, time, &delta[&target.key], &labels, snapshot, &target.key)? {
                     if text_erase.is_some_and(|evidence| evidence.covers(&target.key, &place)) { continue; }
+                    // A place several shards own takes this owner's deltas into its own partial: never a seed recounted
+                    // from this owner's rows, which would count again the moved rows the giver's partial still counts
+                    // (SHARD-v2 R57 §3.1).
+                    let located = super::placer::place_in(snapshot.lineage_keys(), snapshot.placement(table), &place);
+                    if index_derive::shared_text_place(meta, &target.key, &place, located) {
+                        meta.fold_text_partial(&target.key, &place, rtdb_value::coord::Version(at), &changes)?;
+                        continue;
+                    }
                     if let TextPublication::Author { erases, .. } = &mut text_publication
                         && let Some(edit) = erases.get_mut(&(target.key.clone(), place.clone()))
                     {
@@ -480,6 +488,11 @@ pub(crate) fn republish_erased_corpora(
     for effect in effects.iter().filter(|effect| effect.is_erase()) {
         if let Some((table, place)) = erased_epoch_place(effect) {
             if corrected.is_some_and(|evidence| evidence.covers_place(table, &place)) { continue; }
+            // A shared place's partials and published history are never cleared, and its statistics never recounted from
+            // this owner's rows: the erased rows' contributions leave the partial of the owner of their cells (SHARD-v2 R57
+            // §3.1, R51).
+            let located = super::placer::place_in(base.snapshot().lineage_keys(), base.snapshot().placement(table), &place);
+            if index_derive::shared_text_table_place(meta, table, &place, located) { continue; }
             if meta.text_checkpoints_at(table, &place).next().is_some() {
                 held.insert((table, place.clone()));
             }
@@ -1030,6 +1043,72 @@ mod tests {
         assert_eq!(stats(&decided), stats(&replayed));
         let (_, updated) = stats(&replayed);
         assert_eq!((updated.documents, updated.length), (1, 4));
+        Ok(())
+    }
+
+    /// SHARD-v2 R57 §3.1, the double count (#2): an owner that holds a partial of a place, and no set, folds a write's deltas
+    /// into its partial and never seeds a set from its own rows: `place_rows` is never read. GUESSED fixtures (unrun): the
+    /// partial is installed directly, as a receiver of moved rows holds one after a delete of a moved row.
+    #[test]
+    fn a_shared_place_s_write_folds_into_the_owner_s_partial_and_recounts_nothing() -> Result<()> {
+        use rtdb_fold_persisted::live::TransactionBuffer;
+        use rtdb_value::coord::{Cut, Version};
+
+        struct Histories { definition: StoredEvent }
+
+        impl RowHistories for Histories {
+            fn history(&self, _: &TableRef, _: Iid) -> Result<Vec<StoredEvent>> { Ok(Vec::new()) }
+
+            fn place_rows(&self, _: &TableRef, _: &[u8]) -> Result<Vec<Vec<StoredEvent>>> {
+                panic!("an owner of a shared place never recounts its rows")
+            }
+
+            fn catalog_rows(&self, _: &TableRef) -> Result<Vec<Vec<StoredEvent>>> {
+                Ok(vec![vec![self.definition.clone()]])
+            }
+        }
+
+        let cut = |at, clock| TimedCut { basis: Cut::new([1; 16], at), system_time: Timestamp(clock) };
+        let before = cut(2, 20);
+        let now = cut(3, 30);
+        let mut defined = parts();
+        defined.def.columns[0].ty = ColumnType::Utf8;
+        defined.def.indexes[0].kind = IndexKind::Text {
+            column: "part".into(), analyzer: Default::default(), filter_fields: Vec::new(),
+        };
+        let target = index_targets(&defined, 0, now.system_time.0).next().unwrap();
+        let key = target.key.clone();
+        let table = key.table.clone();
+        let store = rtdb_unit_store::memory::writer();
+        let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
+        let mut genesis = rtdb_fold_persisted::history::DbHead::genesis([1; 16]).advance(before)?;
+        // The receiver's partial after a delete of a moved row the giver still counts: one document below zero.
+        let moved = rtdb_index::projection::VersionId { iid: [9; 16], system_from: 1, ordinal: 1 };
+        let retracted = (None, PartitionDelta {
+            corpus: CorpusDelta { documents: -1, length: -2, frequencies: BTreeMap::new() }, ..PartitionDelta::default()
+        });
+        genesis.fold_text_partial(&key, b"home", Version(2), &BTreeMap::from([(moved, retracted)]))?;
+        let base = HeadState::empty(
+            rtdb_value::coord::SpaceId([3; 32]), genesis, &store,
+            rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&memory)), rtdb_format::trie::TrieConfig::default(),
+            rtdb_keys::memory::lineage_keys(),
+        );
+        let mut image = row(b"a", b"");
+        image.columns.insert("part".into(), Value::Utf8("one two".into()));
+        let mut buf = TransactionBuffer::new(base.snapshot().clone(), crate::transact::db_writer::tx_key(now)?, memory)?;
+        let StoredOperation::Put(stored) = put(1, 3, &image).operation else { unreachable!() };
+        buf.put_byte_key(table.clone(), stored, Interval::ALL)?;
+        let write = buf.stage()?;
+        let definition = event(2, 1, StoredOperation::Put(rtdb_value::ordered::StructFields::from([
+            (cells::DEFINITION_CELL.into(), cells::encode_definition(&defined)?),
+        ])));
+        let mut decided = base.meta.advance(now)?;
+        derive_write(&write, 3, &Histories { definition }, &base, &mut decided, None, TextPublication::Derived)?;
+        let partials = decided.text_partials(&key, b"home")?;
+        assert_eq!(partials.len(), 1, "the owner holds its own partial alone");
+        assert_eq!(partials[0].1.label(None).documents, 0, "the new row's +1 folds into the partial beside the moved row's -1");
+        assert_eq!(partials[0].1.through(), Version(3));
+        assert!(decided.text_epochs(&key, b"home").is_none(), "no set is seeded from the owner's rows");
         Ok(())
     }
 

@@ -24,7 +24,7 @@
       "require": {
         "home's restore keeps the definitions set by the cap": "self\\.tables\\s*=\\s*definitions_set_by\\(\\&self\\.tables,\\s*cap\\);",
         "a replica restore keeps the definitions set by the cap": "let\\s*definitions\\s*=\\s*definitions_set_by\\(\\&self\\.tables,\\s*cap\\);\\s*if\\s*definitions\\s*!=\\s*self\\.tables\\s*\\{\\s*\\*self\\s*=\\s*Definitions\\s*\\{\\s*tables:\\s*definitions,\\s*changed:\\s*Some\\(changed\\)\\s*\\};",
-        "the global replica restore takes the definitions back and records the restore": "index\\.definitions\\.restore_replica\\(restore\\.cap,\\s*changed\\);\\s*index\\.text_epochs\\.rewind\\(rtdb_value::coord::Version\\(restore\\.position\\)\\);\\s*index\\.row_addresses\\.rewind\\(rtdb_value::coord::Version\\(restore\\.position\\)\\);\\s*index\\.staging\\s*=\\s*super::StagingRoot::EMPTY;\\s*index\\.lineage\\.record_restore\\(restore\\);",
+        "the global replica restore takes the definitions back and records the restore": "index\\.definitions\\.restore_replica\\(restore\\.cap,\\s*changed\\);\\s*index\\.text_epochs\\.rewind\\(rtdb_value::coord::Version\\(restore\\.position\\)\\)\\?;\\s*index\\.row_addresses\\.rewind\\(rtdb_value::coord::Version\\(restore\\.position\\)\\);\\s*index\\.staging\\s*=\\s*super::StagingRoot::EMPTY;\\s*index\\.lineage\\.record_restore\\(restore\\);",
         "definitions_set_by filters each history by set_by and drops empty tables": "let\\s*history\\s*=\\s*history\\.iter\\(\\)\\.filter\\(\\|defined\\|\\s*defined\\.set_by\\(cap\\)\\)\\.cloned\\(\\)\\.collect::<Vec<_>>\\(\\);\\s*\\(!history\\.is_empty\\(\\)\\)\\.then\\(\\|\\|\\s*\\(table\\.clone\\(\\),\\s*Arc::new\\(history\\)\\)\\)",
         "an in-place restore is refused unless the record lies above the head, the position at or below it and the cap below its time": "if\\s*at\\s*<=\\s*head\\.basis\\.position\\(\\)\\s*\\|\\|\\s*restore\\.position\\s*>\\s*head\\.basis\\.position\\(\\)\\s*\\|\\|\\s*cap\\s*>=\\s*head\\.system_time\\s*\\{"
       }
@@ -34,7 +34,7 @@
         "rust/crates/fold-persisted/src/head.rs"
       ],
       "require": {
-        "a shard that never wrote or is at or below the cap restores only its global replica, keeping rows and cut; else in place at its own last batch at or below the position": "if\\s*cut\\.basis\\.position\\(\\)\\s*==\\s*0\\s*\\|\\|\\s*cut\\.system_time\\s*<=\\s*restore\\.cap\\s*\\{\\s*let\\s*meta\\s*=\\s*Arc::new\\(self\\.meta\\.restored_global_replica\\(restore\\)\\);\\s*return\\s*Ok\\(self\\.clone\\(\\)\\.with_meta\\(meta\\)\\);\\s*\\}\\s*let\\s*position\\s*=\\s*restore\\.position\\.min\\(cut\\.basis\\.position\\(\\)\\);\\s*self\\.restored\\(RestoreRecord\\s*\\{\\s*position,\\s*\\.\\.restore\\s*\\}\\)"
+        "a shard that never wrote or is at or below the cap restores only its global replica, keeping rows and cut; else in place at its own last batch at or below the position": "if\\s*cut\\.basis\\.position\\(\\)\\s*==\\s*0\\s*\\|\\|\\s*cut\\.system_time\\s*<=\\s*restore\\.cap\\s*\\{\\s*let\\s*meta\\s*=\\s*Arc::new\\(self\\.meta\\.restored_global_replica\\(restore\\)\\?\\);\\s*return\\s*Ok\\(self\\.clone\\(\\)\\.with_meta\\(meta\\)\\);\\s*\\}\\s*let\\s*position\\s*=\\s*restore\\.position\\.min\\(cut\\.basis\\.position\\(\\)\\);\\s*self\\.restored\\(RestoreRecord\\s*\\{\\s*position,\\s*\\.\\.restore\\s*\\}\\)"
       }
     },
     {

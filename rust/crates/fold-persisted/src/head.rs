@@ -319,7 +319,7 @@ impl HeadState {
     pub fn restored_shard(&self, restore: RestoreRecord) -> Result<Self> {
         let cut = self.cut();
         if cut.basis.position() == 0 || cut.system_time <= restore.cap {
-            let meta = Arc::new(self.meta.restored_global_replica(restore));
+            let meta = Arc::new(self.meta.restored_global_replica(restore)?);
             return Ok(self.clone().with_meta(meta));
         }
         let position = restore.position.min(cut.basis.position());

@@ -19,5 +19,10 @@ message TextEpochsSnapshot {
   bytes partitions_with_source_histories = 6;
   // SHARD-v2 R57 §3.1: the partials this owner absorbed from the owners that handed it their last cell of a place, keyed by
   // projection, place and origin (giver shard, version of the Place that moved it). Empty where no place was ever split.
+  // Read only by the ancestor decoder: the layout before the owner-partial register.
   bytes absorbed_partials = 7;
+  // SHARD-v2 R57 §3.1: the exact signed partials this owner holds of places several shards own, keyed by projection, place
+  // and origin (none for its own; the giver shard and the version of the Place that moved it for an absorbed one), apart
+  // from the published history the anchor keeps in field 6. Empty where no place was ever split.
+  bytes owner_partials = 8;
 }

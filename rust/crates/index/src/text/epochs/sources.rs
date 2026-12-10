@@ -139,6 +139,15 @@ impl Sources {
         Ok(())
     }
 
+    /// The sum, by label, of every record's current image: the share the records hold.
+    pub(super) fn totals(&self) -> BTreeMap<TextLabel, PartitionDelta> {
+        let mut totals = BTreeMap::<_, PartitionDelta>::new();
+        for source in self.0.values() {
+            if let Some(image) = source.current() { totals.entry(source.label).or_default().accumulate(image.clone()); }
+        }
+        totals
+    }
+
     pub(super) fn rewind(&self, cap: Version) -> Self {
         Self(self.0.iter().filter_map(|(version, source)| {
             let images = source.images.range(..=cap).map(|(at, image)| (*at, image.clone())).collect::<OrdMap<_, _>>();

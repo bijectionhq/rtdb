@@ -49,6 +49,13 @@ impl MovedPlaces {
         }
     }
 
+    /// The place the logical place `name` of `table` lies at, by the placer this handoff was opened with.
+    pub fn place_of(&self, table: &TableRef, name: &[u8]) -> Place { self.places.place(table, name) }
+
+    /// Whether the handoff moves the anchor cell of the logical place `name` of `table` (`Place::anchor_cell`): what a shared
+    /// place's published text history moves with (SHARD-v2 R57 §3.1).
+    pub fn holds_anchor(&self, table: &TableRef, name: &[u8]) -> bool { self.holds_cell(self.place_of(table, name).anchor_cell()) }
+
     /// Whether the handoff moves the logical place a kept-total carry lies at, named by its place bytes (R28).
     pub fn holds_carry(&self, table: &TableRef, place: &[u8]) -> bool { self.holds_place(self.places.place(table, place)) }
 

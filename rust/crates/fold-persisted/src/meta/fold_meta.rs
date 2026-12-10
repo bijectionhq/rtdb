@@ -1043,7 +1043,7 @@ mod tests {
         let defined = shard.apply_global(6, Timestamp(6), |stamped| stamped.define(table.clone(), BranchTable::default(), Timestamp::MIN))?;
         let restored = defined.restored_global_replica(RestoreRecord {
             position: 4, cap: Timestamp(4), at: 9, through: 9, root: [9; 32], kept: None, scope_change: None, previous_marker: None,
-        });
+        })?;
         assert_eq!(restored.head(), cut(2), "the shard's own cut stays");
         assert_eq!(restored.definitions().defined_at(&table), None);
         assert_eq!(restored.definitions().changed_catalog(), Some(cut(9).basis));
@@ -1060,7 +1060,7 @@ mod tests {
         };
         let shard = DbHead::genesis([1; 16]).advance(cut(2))?;
         assert!(shard.check_not_undone(6).is_ok(), "nothing is undone before the restore");
-        let restored = shard.restored_global_replica(restore(9, None));
+        let restored = shard.restored_global_replica(restore(9, None))?;
         assert_eq!(restored.head(), cut(2), "the shard's own cut stays");
         assert_eq!(restored.last_restore_marker(), Some(9));
         for position in [1, 2, 4, 9, 10] {

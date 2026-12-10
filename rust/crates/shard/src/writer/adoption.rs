@@ -281,14 +281,22 @@ impl ShardWriter {
         Ok(counts || epochs)
     }
 
-    /// Carries the moved places' text statistics as the giver's partial of each, per (key, place), opaquely and whole: no
-    /// label is picked, merged or summed here (SHARD-v2 ix-stats, R27, R36, R57 §3.1). A giver's partial moves only with its
-    /// last cell of the place, as a kept count's does ([`MovedPlaces::partials`]): a receiver that held no cell of the place
-    /// takes it as its own, dropping any stale copy; one that did keeps its own partial and absorbs the giver's beside it under
-    /// (giver shard, `Place` version). A handoff that moves some cells of a place and leaves the giver others moves no partial:
-    /// the giver keeps its own, which still counts the rows it handed off, and the receiver keeps its own, to which the moved
-    /// rows' later changes come as signed deltas. Nothing is recounted. Keyed by the `Place` like the counts: adopted, it does
-    /// nothing, and repeated before the `Adopted` it sets the same partials again.
+    /// Carries the moved places' text statistics, per (key, place), opaquely and whole: no label is picked, merged or summed
+    /// here, and nothing is recounted (SHARD-v2 ix-stats, R27, R36, R57 §3.1).
+    ///
+    /// - A place the giver held whole and gives whole to a receiver that held none of it, which no shard shares after the
+    ///   handoff, moves as its one set, as at N = 1.
+    /// - A shared place's partial moves only with the giver's last cell of it ([`MovedPlaces::partials`]): a receiver that held
+    ///   no cell of the place takes the giver's own partial as its own and each one the giver absorbed under its origin,
+    ///   dropping any stale copy; one that did keeps its own and absorbs the giver's beside it under (giver shard, `Place`
+    ///   version). A giver that keeps a cell keeps its partial, which still counts the rows it handed off; the moved rows'
+    ///   later changes come to the receiver's partial as signed deltas.
+    /// - A shared place's published history moves with its anchor cell (`Place::anchor_cell`), whatever else the handoff
+    ///   moves: the receiver that now owns the anchor cell is **set** the giver's history, as published, and only it
+    ///   samples the place from then on.
+    ///
+    /// Keyed by the `Place` like the counts: adopted, it does nothing, and repeated before the `Adopted` it sets the same
+    /// values again.
     fn carry_text_epochs(&mut self, giver: &HeadState, place: Version, places: &[PlaceRange]) -> Result<bool> {
         if self.adopted(place) {
             return Ok(false);
@@ -298,22 +306,37 @@ impl ShardWriter {
         let moved = MovedPlaces::new(places, Locator::new(&head, self.typed_places));
         let placement = head.meta.shard_placement().clone();
         let handoff = moved.partials(&placement, self.shard, place.0)?;
-        let replace = |table: &rtdb_value::id::TableRef, at: &[u8]| handoff.replaces(table, at);
+        // A place is shared at this handoff where several shards own its cells after it, or either side keeps it as partials.
+        let shared = |table: &rtdb_value::id::TableRef, at: &[u8]| {
+            placement.is_split(moved.place_of(table, at))
+                || giver.meta.holds_text_place_partials(table, at) || head.meta.holds_text_place_partials(table, at)
+        };
+        let whole = |table: &rtdb_value::id::TableRef, at: &[u8]| handoff.replaces(table, at) && !shared(table, at);
+        let replace = |table: &rtdb_value::id::TableRef, at: &[u8]| handoff.replaces(table, at) && shared(table, at);
         let absorb = |table: &rtdb_value::id::TableRef, at: &[u8]| handoff.absorbs(table, at);
-        let replaced = giver.meta.moved_text_partials(replace);
-        let absorbed = giver.meta.moved_text_partials(absorb);
-        let stale = head.meta.moved_text_partials(replace);
+        let anchor = |table: &rtdb_value::id::TableRef, at: &[u8]| moved.holds_anchor(table, at) && shared(table, at);
+        let sets = giver.meta.moved_text_epochs(whole);
+        let replaced = giver.meta.moved_owner_partials(replace)?;
+        let absorbed = giver.meta.moved_owner_partials(absorb)?;
+        let histories = giver.meta.moved_text_histories(anchor);
+        let stale = |at: &dyn Fn(&rtdb_value::id::TableRef, &[u8]) -> bool| {
+            !head.meta.moved_text_epochs(at).is_empty() || !head.meta.moved_text_partials(at).is_empty()
+        };
+        let stale = stale(&whole) || stale(&replace) || !head.meta.moved_text_epochs(anchor).is_empty();
         handoff.finish()?;
-        if replaced.is_empty() && absorbed.is_empty() && stale.is_empty() {
+        let carried = !sets.is_empty() || !replaced.is_empty() || !absorbed.is_empty() || !histories.is_empty();
+        if !carried && !stale {
             return Ok(false);
         }
-        let mut meta = head.meta.with_handed_text_epochs(replace, &replaced);
+        let mut meta = head.meta.with_handed_text_epochs(whole, &sets, &Vec::new())
+            .with_handed_text_epochs(replace, &Vec::new(), &replaced);
         if let Some(origin) = handoff.origin() {
             meta = meta.with_absorbed_text_epochs(absorb, origin, &absorbed);
         }
+        meta = meta.with_text_histories(anchor, &histories);
         handoff.finish()?;
         self.rebase(head.with_meta(Arc::new(meta)))?;
-        Ok(!replaced.is_empty() || !absorbed.is_empty())
+        Ok(carried)
     }
 
     /// Carries the kept-total counts of the places a handoff moves, as the giver's partial of each (SHARD-v2 R57 §3.1): a

@@ -461,7 +461,7 @@ impl IndexHead {
         let cap = restore.cap;
         self.lineage.restore(restore)?;
         self.definitions.restore(cap, previous.basis);
-        self.text_epochs.rewind(position);
+        self.text_epochs.rewind(position)?;
         self.row_addresses.rewind(position);
         self.staging = StagingRoot::EMPTY;
         Ok(())

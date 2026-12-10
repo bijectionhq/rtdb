@@ -1151,7 +1151,7 @@ class ShellTests(unittest.TestCase):
 
         self.check_rejected_replacements(
             "fold-subfolds", "restore adds its cap while preserving monotone subfolds",
-            "index.definitions.restore(cap, head.basis);\n        index.text_epochs.rewind(rtdb_value::coord::Version(position));",
+            "index.definitions.restore(cap, head.basis);\n        index.text_epochs.rewind(rtdb_value::coord::Version(position))?;",
             ("index.definitions.restore(cap, head.basis);",),
         )
 
@@ -3047,11 +3047,11 @@ class ShellTests(unittest.TestCase):
         replica = "a replica restore records home's mark with the same eviction and kept name, and keeps the fork caps and pins"
         home = "home's restore records its mark, evicts past MAX_RESTORES with the kept name, and names the kept fork"
         push = "self.restores.push(Restore { position, cap, at, through, root, kept: kept.as_ref().map(|kept| kept.child), scope_change, previous_marker });"
-        recorded = "        index.lineage.record_restore(restore);\n        restored\n    }"
+        recorded = "        index.lineage.record_restore(restore);\n        Ok(restored)\n    }"
         for law, original, replacement in (
-            (replica, recorded, "        restored\n    }"),
+            (replica, recorded, "        Ok(restored)\n    }"),
             (replica, recorded,
-             "        index.lineage.record_restore(restore);\n        index.lineage.caps.push(ForkCap { at: 0, position: 0, system_time: Timestamp::MIN });\n        restored\n    }"),
+             "        index.lineage.record_restore(restore);\n        index.lineage.caps.push(ForkCap { at: 0, position: 0, system_time: Timestamp::MIN });\n        Ok(restored)\n    }"),
             (replica, "        let mut restored = self.clone();\n        let changed",
              "        let mut restored = self.clone();\n        restored.index_mut().lineage.fork_pins = Default::default();\n        let changed"),
             (replica, push, push.replace("Restore { position,", "Restore { position: position.min(at),")),
@@ -4987,8 +4987,53 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements(shell, law, original, replacements)
         self.check_forbidden_replacements(shell,
             "no per-owner recount at the sample: each owner's partial is the one its pinned head holds (SHARD-v2 R57 §3.1)",
-            "    sum_partials(&partials)\n}",
-            ("    let _ = rows_after_write;\n    sum_partials(&partials)\n}",))
+            "    sum_partials(partials.iter().map(|partial| partial.as_ref()))\n}",
+            ("    let _ = rows_after_write;\n    sum_partials(partials.iter().map(|partial| partial.as_ref()))\n}",))
+
+    def test_a_shared_place_s_deltas_fold_into_the_owner_s_partial_and_its_history_moves_with_the_anchor_cell(self):
+        shell = "text-partials"
+        for law, original, replacements in (
+            ("an owner of a shared place folds its rows' signed deltas into its own partial, never a set, and its whole set stays only as the published history (SHARD-v2 R57 §3.1)",
+             "        epochs.partials.insert((key.clone(), place.to_vec(), None), Arc::new(next));",
+             ("        let _ = next;",)),
+            ("an owner of a shared place folds its rows' signed deltas into its own partial, never a set, and its whole set stays only as the published history (SHARD-v2 R57 §3.1)",
+             "            epochs.replace(key.clone(), place.to_vec(), Arc::new(set.history()));",
+             ("            epochs.replace(key.clone(), place.to_vec(), set);", "            let _ = set;")),
+            ("an owner's partial is its register's, else the exact counts of the whole set it held, never a history (SHARD-v2 R57 §3.1)",
+             "            Some(set) if !set.is_history() => Ok(Some(Arc::new(OwnerPartial::of_whole(set)?))),",
+             ("            Some(set) => Ok(Some(Arc::new(OwnerPartial::of_whole(set)?))),",)),
+            ("the owner partials persist in their own snapshot field, apart from the sets and histories (SHARD-v2 R57 §3.1)",
+             "Ok(proto::TextEpochsSnapshot { partitions_with_source_histories, owner_partials, ..Default::default() }.encode_to_vec())",
+             ("Ok(proto::TextEpochsSnapshot { partitions_with_source_histories, ..Default::default() }.encode_to_vec())",)),
+            ("a shared SQL text place takes this owner's deltas into its own partial before any set, seed or recount (SHARD-v2 R57 §3.1)",
+             "                if shared_text_place(meta, &target.key, &place, located) {",
+             ("                if false {",)),
+            ("a place is kept as partials where it is split at the head's placement, or this owner holds a partial or history of it (SHARD-v2 R57 §3.1)",
+             "    meta.shard_placement().is_split(place) || meta.holds_text_partials(key, name)",
+             ("    meta.shard_placement().is_split(place)", "    meta.holds_text_partials(key, name)")),
+            ("a shared typed text place takes this owner's deltas into its own partial before any seed from its rows (SHARD-v2 R57 §3.1)",
+             "                    if index_derive::shared_text_place(meta, &target.key, &place, located) {",
+             ("                    if false {",)),
+            ("an erase never clears or recounts a shared typed place (SHARD-v2 R57 §3.1, R51)",
+             "            if index_derive::shared_text_table_place(meta, table, &place, located) { continue; }",
+             ("            let _ = located;",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, replacements)
+        for law, original, replacements in (
+            ("a shared place's published history moves with its anchor cell and is set, never added, at the receiver that owns it (SHARD-v2 R57 §3.1)",
+             "        meta = meta.with_text_histories(anchor, &histories);\n",
+             ("",)),
+            ("a shared place's published history moves with its anchor cell and is set, never added, at the receiver that owns it (SHARD-v2 R57 §3.1)",
+             "moved.holds_anchor(table, at) && shared(table, at)",
+             ("handoff.replaces(table, at) && shared(table, at)",)),
+            ("a place moves as one set only where no shard shares it after the handoff; a shared place moves by partials (SHARD-v2 R57 §3.1)",
+             "handoff.replaces(table, at) && !shared(table, at)",
+             ("handoff.replaces(table, at)",)),
+            ("a place is shared at a handoff where several shards own it after it, or either side keeps it as partials (SHARD-v2 R57 §3.1)",
+             "            placement.is_split(moved.place_of(table, at))\n                || giver.meta.holds_text_place_partials(table, at) || head.meta.holds_text_place_partials(table, at)",
+             ("            placement.is_split(moved.place_of(table, at))",)),
+        ):
+            self.check_rejected_replacements("shard-kept-totals", law, original, replacements)
 
     def test_calibration_is_per_owner_and_a_copied_calibration_only_seeds_the_receiver(self):
         for shell, law, original, replacements in (
@@ -7192,7 +7237,7 @@ class ShellTests(unittest.TestCase):
              ''),
             (law7, '|| cap >= head.system_time {',
              '{'),
-            (law8, 'let meta = Arc::new(self.meta.restored_global_replica(restore));\n            return Ok(self.clone().with_meta(meta));',
+            (law8, 'let meta = Arc::new(self.meta.restored_global_replica(restore)?);\n            return Ok(self.clone().with_meta(meta));',
              'return Ok(self.clone());'),
             (law8, 'let position = restore.position.min(cut.basis.position());',
              'let position = restore.position;'),
@@ -9658,16 +9703,16 @@ class ShellTests(unittest.TestCase):
         shell = "shard-kept-totals"
         self.check_forbidden_replacements(shell,
             "a handoff of some cells of a place never drops the receiver's own text partial of it (SHARD-v2 R57 §3.1)",
-            "let mut meta = head.meta.with_handed_text_epochs(replace, &replaced);",
-            ("let mut meta = head.meta.with_handed_text_epochs(replace, &replaced).with_handed_text_epochs(absorb, &[]);",))
+            "            .with_handed_text_epochs(replace, &Vec::new(), &replaced);",
+            ("            .with_handed_text_epochs(replace, &Vec::new(), &replaced).with_handed_text_epochs(absorb, &Vec::new(), &Vec::new());",))
         durable = "    // The giver is the only copy of the carries until home's root holds them: it is disposed of only once they are durable.\n    if !carries_durable {\n"
         stats = "SHARD-v2 ix-stats, R27"
         for law, original, mutants in (
             (f"a handoff reads the giver's text partials of the places whose last cell it gives from its head, whole ({stats}, R57 §3.1)",
-             "let replaced = giver.meta.moved_text_partials(replace);", ("let replaced = Vec::new();", "let replaced = head.meta.moved_text_partials(replace);")),
+             "let replaced = giver.meta.moved_owner_partials(replace)?;", ("let replaced = Vec::new();", "let replaced = head.meta.moved_owner_partials(replace)?;")),
             ("a receiver that held no cell of the place takes the giver's text partial, one that did absorbs it under (giver shard, Place version) (SHARD-v2 R27, R57 §3.1)",
              "            meta = meta.with_absorbed_text_epochs(absorb, origin, &absorbed);",
-             ("            meta = meta.with_handed_text_epochs(absorb, &absorbed);", "            let _ = origin;")),
+             ("            meta = meta.with_handed_text_epochs(absorb, &Vec::new(), &absorbed);", "            let _ = origin;")),
             (f"an epoch handoff is keyed by the Place and writes nothing before the receiver's Place is durable ({stats})",
              "fn carry_text_epochs(&mut self, giver: &HeadState, place: Version, places: &[PlaceRange]) -> Result<bool> {\n        if self.adopted(place) {\n            return Ok(false);\n        }\n        self.require_placed()?;",
              ("fn carry_text_epochs(&mut self, giver: &HeadState, place: Version, places: &[PlaceRange]) -> Result<bool> {\n        if self.adopted(place) {\n            return Ok(false);\n        }",
@@ -9680,10 +9725,10 @@ class ShellTests(unittest.TestCase):
             (f"a handed epoch set replaces the receiver's stale sets at the moved places and only those ({stats})",
              "next.retain_text_epochs(|key, place| !keep(&key.table, place));", ("next.retain_text_epochs(|_, place| true);",)),
             (f"a handed epoch set is installed only at a moved place ({stats})",
-             "let kept: Vec<_> = partials.iter().filter(|(key, place, ..)| keep(&key.table, place)).collect();",
-             ("let kept: Vec<_> = partials.iter().collect();",)),
+             "for (key, place, set) in epochs.iter().filter(|(key, place, _)| keep(&key.table, place)) {",
+             ("for (key, place, set) in epochs.iter() {",)),
             ("an absorbed text partial is set under its origin, so a replayed handoff never adds it twice (SHARD-v2 R57 §3.1)",
-             "        for key in stale {\n            absorbed.remove(&key);",
+             "        for key in stale {\n            held.remove(&key);",
              ("        for key in stale {\n            let _ = key;",)),
             (f"an adoption publishes the receiver's carries and epoch sets before it appends its Adopted, whoever calls it ({stats})",
              "    receiver.publish_carries(flush, carried).await?;\n    receiver.append_adopted",

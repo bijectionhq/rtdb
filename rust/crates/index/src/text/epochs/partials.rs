@@ -84,6 +84,26 @@ impl OwnerPartial {
 
     pub fn through(&self) -> Version { self.through }
 
+    /// Refuses a partial folded past `through`, the cut of the head that holds it.
+    pub fn validate(&self, through: Version) -> Result<()> {
+        if self.through > through { return Err(invalid()); }
+        Ok(())
+    }
+
+    /// This partial as it stood at the restore cap `cap`: its per-row records rewound to `cap`, and its share by label their sum
+    /// there. Never a recount of rows: the records are the partial's own.
+    pub fn at_restore_cap(&self, cap: Version) -> Result<Self> {
+        if self.through <= cap { return Ok(self.clone()); }
+        let sources = self.sources.rewind(cap);
+        let mut labels = BTreeMap::new();
+        for (label, delta) in sources.totals() {
+            let mut share = LabelPartial::default();
+            share.add(&delta)?;
+            if !share.is_zero() { labels.insert(label, share); }
+        }
+        Ok(Self { through: cap, labels, sources })
+    }
+
     /// This owner's share of `label`, zero where it holds none.
     pub fn label(&self, label: TextLabel) -> LabelPartial { self.labels.get(&label).cloned().unwrap_or_default() }
 

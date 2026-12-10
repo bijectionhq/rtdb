@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 
 use rtdb_fold_persisted::history::ShardPlacement;
 use rtdb_format::log_record::shard::ShardId;
-use rtdb_index::{section::SectionKey, text::epochs::{OwnerPartial, PartitionDelta, PlaceEpochs, TextLabel, sum_partials}};
+use rtdb_index::{section::SectionKey, text::epochs::{PartitionDelta, PlaceEpochs, TextLabel, sum_partials}};
 use rtdb_value::{coord::{TimedCut, Version}, error::{Anomaly, Result}, id::Place};
 
 use super::pinned::PinnedCut;
@@ -28,12 +28,10 @@ pub fn owner_text_sum(
     for shard in owners {
         let part = cut.part(shard).ok_or_else(|| Anomaly::from_code(rtdb_writer::errors::INCOMPLETE,
             "An owner of the place is not pinned at the sample cut, so its partial is missing from the sum"))?;
-        for (_, set) in part.head().meta.text_partials(key, name) {
-            partials.push(OwnerPartial::of_whole(set)?);
-        }
+        partials.extend(part.head().meta.text_partials(key, name)?.into_iter().map(|(_, partial)| partial));
     }
     require_cut_tiling(reader, cut, place)?;
-    sum_partials(&partials)
+    sum_partials(partials.iter().map(|partial| partial.as_ref()))
 }
 
 /// The anchor `own`'s publication of `place` at the pinned cut `cut` (SHARD-v2 R57 §3.1): `history` advanced from the complete
