@@ -7,6 +7,7 @@ pub mod deterministic;
 pub mod entropy;
 pub mod manual;
 pub mod monotonic;
+pub mod recent_counts;
 pub mod system;
 pub mod wall;
 pub mod errors;

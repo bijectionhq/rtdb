@@ -231,6 +231,7 @@ mod tests {
             expires_at_millis,
             utilization,
             writer_append_capacity: None,
+            placement_load: None,
         }
     }
 

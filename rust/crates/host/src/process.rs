@@ -278,6 +278,7 @@ struct PoolAdapter {
     agent: std::sync::OnceLock<std::sync::Weak<Agent>>,
     /// The client bounded reads this node routes: its share of its pool's read demand.
     demand: Arc<PoolReadDemand>,
+    monotonic: Arc<dyn rtdb_effects::Monotonic>,
 }
 
 impl PoolAdapter {
@@ -307,7 +308,7 @@ impl rtdb_adapter_server::data::adapter::AdapterIngress for PoolAdapter {
         let agent = self.agent()?;
         let reads = agent.residency().reads();
         let db_id = reads.admit(name, principal.user_id()).await?;
-        if self.demand.place(&origin, &read) == ReadPlace::Pool
+        if self.demand.place(&origin, db_id, self.monotonic.now()) == ReadPlace::Pool
             && let Some(follower) = agent.mover().read_follower(db_id, origin.proof, origin.remote).await
         {
             return Ok(rtdb_adapter_server::data::adapter::ReaderTarget::Peer(follower));
@@ -506,6 +507,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
     let demand = Arc::new(PoolReadDemand::new(effects.monotonic().now(), settings.follower_read_target, settings.agent.admission.max_open));
     let adapter = Arc::new(PoolAdapter {
         pool: pool.as_str().to_owned(), memory: Arc::clone(&settings.memory), agent: Default::default(), demand: Arc::clone(&demand),
+        monotonic: Arc::clone(effects.monotonic()),
     });
     let pool_data = rtdb_adapter_server::data::service::PoolData {
         ingress: adapter.clone(),
@@ -556,7 +558,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
             None => opener,
         };
         let cell = rtdb_store::register::Cell::new(own_log.scope.cell.as_str());
-        let demand_registration = register_pool_read_demand(server.metrics(), &cell, &pool, demand)?;
+        let demand_registration = register_pool_read_demand(server.metrics(), &cell, &pool, Arc::clone(&demand))?;
         let grants = rtdb_cell::grant_roots::GrantSource::new(settings.registers.shared().clone(), cell.clone(), pool.clone());
         let roots = rtdb_trust::trust_roots::follower::TrustRootFollower::new(Arc::clone(effects.monotonic()), grants, due_keys);
         let rotations = rtdb_cell::grant_roots::GrantRotations::new(settings.registers.shared().clone(), cell, pool.clone());
@@ -658,6 +660,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
     }
     let shard_buffers = databases.opener().buffers();
     let source_dues = Arc::new(crate::resources::SourceDues(Arc::clone(&settings.sources)));
+    let read_clock = Arc::clone(effects.monotonic());
     let agent = Agent::new(AgentParts {
         network: settings.network.clone(),
         monotonic: Arc::clone(effects.monotonic()),
@@ -666,6 +669,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
         logs: settings.logs, databases, sources: settings.sources, source_dues,
         attachments: Arc::new(attachments), addr: addr.clone(), standing: settings.standing,
         options: agent_options,
+        read_placement: Some(Arc::new(move || demand.placement(read_clock.now()))),
     })?;
     let _ = adapter.agent.set(Arc::downgrade(&agent));
     if let Some(home) = follower_home {

@@ -895,6 +895,30 @@ pub struct MemberRecord {
     pub utilization: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub writer_append_capacity: Option<WriterAppendCapacity>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub placement_load: Option<MemberPlacementLoad>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DatabaseLoadCounts {
+    pub total: u64,
+    pub heaviest: Vec<(Db, u64)>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReadPlacementLoad {
+    pub reads: DatabaseLoadCounts,
+    pub follower_target_per_minute: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MemberPlacementLoad {
+    pub sampled_at_millis: i64,
+    pub appends: Option<DatabaseLoadCounts>,
+    pub reads: Option<ReadPlacementLoad>,
 }
 
 /// A writer node's observation, valid while both the sample and its member lease are current.
@@ -1028,6 +1052,7 @@ impl MemberRecord {
             expires_at_millis: self.expires_at_millis,
             utilization: self.utilization,
             writer_append_capacity: self.writer_append_capacity,
+            placement_load: self.placement_load.clone(),
         }
     }
 
@@ -1041,6 +1066,7 @@ impl MemberRecord {
             expires_at_millis: lease.expires_at_millis,
             utilization: lease.utilization,
             writer_append_capacity: lease.writer_append_capacity,
+            placement_load: lease.placement_load.clone(),
         }
     }
 }
@@ -1064,6 +1090,8 @@ pub struct MemberLease {
     pub utilization: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub writer_append_capacity: Option<WriterAppendCapacity>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub placement_load: Option<MemberPlacementLoad>,
 }
 
 /// One change to a pool's advertised membership.
@@ -2215,6 +2243,11 @@ mod tests {
                 valid_until_millis: 80,
                 grouping: Some(WriterSubmitGrouping { submits_per_batch_milli: 2_500, valid_until_millis: 70 }),
             }),
+            placement_load: Some(MemberPlacementLoad {
+                sampled_at_millis: 60,
+                appends: Some(DatabaseLoadCounts { total: 14, heaviest: vec![(Db(Uuid::from_u128(50)), 12)] }),
+                reads: None,
+            }),
         };
         let worker = MemberRecord {
             node: NodeId::new("w1"),
@@ -2230,6 +2263,7 @@ mod tests {
             expires_at_millis: 100,
             utilization: 0.0,
             writer_append_capacity: None,
+            placement_load: None,
         };
         let control = MemberRecord {
             node: NodeId::new("c1"),
@@ -2239,6 +2273,7 @@ mod tests {
             expires_at_millis: 100,
             utilization: 0.0,
             writer_append_capacity: None,
+            placement_load: None,
         };
         assert_eq!(node.writer_key(), Some([1; 32]));
         assert_eq!(worker.writer_key(), None);
@@ -2264,6 +2299,7 @@ mod tests {
             "leases":[{"node":"n1","expires_at_millis":200,"utilization":0.2}]}}"#;
         let summary = ControlRecords::decode_summary(encoded).unwrap();
         assert_eq!(summary.leases[0].writer_append_capacity, None);
+        assert_eq!(summary.leases[0].placement_load, None);
     }
 
     #[test]
@@ -2300,6 +2336,7 @@ mod tests {
             expires_at_millis: 1_000,
             utilization: 0.0,
             writer_append_capacity: None,
+            placement_load: None,
         };
         let key = records.member_key(&pool, &node).unwrap();
         records.members().create(&key, &record).await.unwrap();
@@ -2368,6 +2405,7 @@ mod tests {
                 expires_at_millis: 1_000,
                 utilization: 0.0,
                 writer_append_capacity: None,
+                placement_load: None,
             };
             records.members().create(&records.member_key(&pool, &node).unwrap(), &record).await.unwrap();
         }

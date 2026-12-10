@@ -1453,6 +1453,7 @@ async fn the_pool_envelope_publishes_limits_headroom_and_writer_capacity_from_me
             valid_until_millis: now + 60_000,
             grouping: Some(WriterSubmitGrouping { submits_per_batch_milli: 2_500, valid_until_millis: now + 45_000 }),
         }),
+        placement_load: None,
     };
     let records = fixture.registers.control_records();
     let key = records.member_key(&pool, &node.node).unwrap();

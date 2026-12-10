@@ -11683,6 +11683,8 @@ class ShellTests(unittest.TestCase):
              "rate_drift_ms.saturating_add(1)", "rate_drift_ms"),
             ("seat-roll", "only a quorum-acknowledged nonempty append publishes its send time",
              "*last = (*last).max(Some(sent));", "*last = (*last).max(Some((self.runtime_now)()));"),
+            ("seat-roll", "only a quorum-acknowledged nonempty append publishes its send time",
+             "capacity.acknowledge(&round, database, submits)", "capacity.acknowledge(&round, 0, submits)"),
             ("scoped-delivery", "a park invalidates the segment lease before sending its voluntary fence",
              "seat.stand().mark_fenced();\n            let (fenced, recovered)",
              "let (fenced, recovered)"),

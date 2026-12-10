@@ -44,6 +44,7 @@ impl Cluster {
             expires_at_millis: now + 600_000,
             utilization: 0.0,
             writer_append_capacity: None,
+            placement_load: None,
         };
         let records = self.registers.control_records();
         let key = records.member_key(&pool, &node).unwrap();
@@ -187,6 +188,7 @@ async fn the_cell_resolves_local_names_and_admits_live_peer_nodes() {
         expires_at_millis: wall_millis() + 60_000,
         utilization: 0.0,
         writer_append_capacity: None,
+        placement_load: None,
     };
     let tag = records.members().create(&member_key, &record).await.unwrap().applied().unwrap();
     assert!(!records.admits_pool_node(&pool, wall_millis(), &peer).await);

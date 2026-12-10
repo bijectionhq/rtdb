@@ -2,7 +2,7 @@
 //!
 //! Every client read a pool node routes reaches [`PoolAdapter::reader`](crate::process) once, after
 //! [`ReadConsistency::of`](rtdb_database::ReadConsistency::of) has decided it is bounded and minted its
-//! [`ReplicaRead`]. There, before the node chooses between its pool's follower and its own followed replica, it counts
+//! [`ReplicaRead`](rtdb_database::ReplicaRead). There, before the node chooses between its pool's follower and its own followed replica, it counts
 //! the read ([`PoolReadDemand::place`]), so a read relayed to a follower and one served here count alike.
 //! A head read is counted once at the node that certifies it ([`PoolReadDemand::place_certified`]).
 //! Both contribute to pool demand, and a certified read also widens its database's own follower placement.
@@ -16,11 +16,12 @@ use std::num::NonZeroU32;
 use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use rtdb_database::ReplicaRead;
 use rtdb_adapter_server::data::adapter::FollowerFanout;
+use rtdb_cell::records::{DatabaseLoadCounts, ReadPlacementLoad};
 use rtdb_effects::Tick;
+use rtdb_effects::recent_counts::RecentCounts;
 use rtdb_grpc::origin::RequestOrigin;
-use rtdb_store::register::{Cell, Pool};
+use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_value::error::Result;
 use rtdb_value::coord::DatabaseId;
 
@@ -46,6 +47,7 @@ pub(crate) struct PoolReadDemand {
     reads_per_minute: u64,
     tracked_databases: usize,
     certified: Mutex<BTreeMap<DatabaseId, ReadMinute>>,
+    placement: Mutex<RecentCounts<DatabaseId>>,
 }
 
 #[derive(Debug)]
@@ -61,22 +63,23 @@ impl PoolReadDemand {
         Self {
             total: AtomicU64::default(), started, reads_per_minute: u64::from(target.get()) * 60,
             tracked_databases: tracked_databases.max(1), certified: Mutex::default(),
+            placement: Mutex::default(),
         }
     }
 
     /// Counts `read` if a client sent it to this node, and says where it may be served.
-    pub(crate) fn place(&self, origin: &RequestOrigin, _read: &ReplicaRead) -> ReadPlace {
+    pub(crate) fn place(&self, origin: &RequestOrigin, database: DatabaseId, now: Tick) -> ReadPlace {
         if origin.relayed {
             return ReadPlace::Here;
         }
-        self.total.fetch_add(1, Ordering::Relaxed);
+        self.count(database, now);
         ReadPlace::Pool
     }
 
     /// Counts a head read once at its certifying writer, including when its pool has no follower yet.
     /// The current and previous minute keep the width stable across the reporting boundary.
     pub(crate) fn place_certified(&self, database: DatabaseId, now: Tick) -> FollowerFanout {
-        self.total.fetch_add(1, Ordering::Relaxed);
+        self.count(database, now);
         let minute = now.saturating_duration_since(self.started).as_secs() / 60;
         let mut databases = self.certified.lock().expect("certified read demand");
         if databases.len() == self.tracked_databases && !databases.contains_key(&database) {
@@ -96,6 +99,24 @@ impl PoolReadDemand {
         let width = reads.count.max(reads.previous).div_ceil(self.reads_per_minute);
         let width = NonZeroU32::new(u32::try_from(width).unwrap_or(u32::MAX)).expect("a read has been counted");
         FollowerFanout { width, ticket }
+    }
+
+    fn count(&self, database: DatabaseId, now: Tick) {
+        self.total.fetch_add(1, Ordering::Relaxed);
+        let second = now.saturating_duration_since(self.started).as_secs();
+        self.placement.lock().expect("read placement demand").record(second, database, 1);
+    }
+
+    pub(crate) fn placement(&self, now: Tick) -> ReadPlacementLoad {
+        let second = now.saturating_duration_since(self.started).as_secs();
+        let observed = self.placement.lock().expect("read placement demand").observe(second);
+        ReadPlacementLoad {
+            reads: DatabaseLoadCounts {
+                total: observed.total,
+                heaviest: observed.heaviest.into_iter().map(|(db, count)| (Db(uuid::Uuid::from_bytes(db.0)), count)).collect(),
+            },
+            follower_target_per_minute: self.reads_per_minute,
+        }
     }
 
     fn total(&self) -> u64 { self.total.load(Ordering::Relaxed) }
@@ -152,10 +173,12 @@ mod tests {
         assert_eq!(reads.len(), 2, "only a read naming its own cut and no writer epoch is bounded");
 
         // The first client read goes on to a follower, the second is served here: the count precedes that choice.
-        let (to_follower, served_here) = (&reads[0], &reads[1]);
-        assert_eq!(demand.place(&origin(false), to_follower), ReadPlace::Pool);
-        assert_eq!(demand.place(&origin(false), served_here), ReadPlace::Pool);
-        assert_eq!(demand.place(&origin(true), to_follower), ReadPlace::Here, "a member-relayed read is served here");
+        let now = det.effects().monotonic().now();
+        let (to_follower, served_here) = (DatabaseId([1; 16]), DatabaseId([2; 16]));
+        assert_eq!(demand.place(&origin(false), to_follower, now), ReadPlace::Pool);
+        assert_eq!(demand.place(&origin(false), served_here, now), ReadPlace::Pool);
+        assert_eq!(demand.place(&origin(true), to_follower, now), ReadPlace::Here, "a member-relayed read is served here");
+        assert_eq!(demand.placement(now).reads.heaviest, [(Db(uuid::Uuid::from_bytes(to_follower.0)), 1), (Db(uuid::Uuid::from_bytes(served_here.0)), 1)]);
 
         let expected = BTreeMap::from([("cell".to_owned(), "cell-a".to_owned()), ("pool".to_owned(), "app".to_owned())]);
         assert_eq!(published(&registry), vec![(expected, 2.0)], "two caller-bounded reads at ingress");

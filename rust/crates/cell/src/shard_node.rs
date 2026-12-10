@@ -477,7 +477,7 @@ mod tests {
             node: NodeId::new(receiver.node().to_string()), instance: Uuid::new_v4(), zone: "zone".into(),
             role: MemberRole::Node { writer_key: receiver.key().digest(), addr: bound.local_addr().to_string(),
                 cache: None, peer_cache: None, schemas: Default::default(), draining: false },
-            expires_at_millis: i64::MAX, utilization: 0.0, writer_append_capacity: None,
+            expires_at_millis: i64::MAX, utilization: 0.0, writer_append_capacity: None, placement_load: None,
         });
         let budget = rtdb_budget::memory::MemoryBudget::new(1 << 20);
         let buffers = Arc::new(rtdb_unit_store::cache::BufferPool::in_memory(1 << 20, clock.clone()));

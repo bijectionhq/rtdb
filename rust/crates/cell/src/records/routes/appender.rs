@@ -268,7 +268,7 @@ mod tests {
         let instance = Uuid::from_u128(1);
         let mut member = MemberRecord {
             node: node.clone(), instance, zone: "a".into(), role: MemberRole::Control { addr: "a:1".into() },
-            expires_at_millis: 100, utilization: 0.0, writer_append_capacity: None,
+            expires_at_millis: 100, utilization: 0.0, writer_append_capacity: None, placement_load: None,
         };
         let key = records.member_key(&control_pool, &node).unwrap();
         let member_tag = records.members().cas(&key, None, &member).await.unwrap().applied().unwrap();

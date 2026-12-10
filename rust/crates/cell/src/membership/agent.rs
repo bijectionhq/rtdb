@@ -21,13 +21,18 @@ use async_trait::async_trait;
 use parking_lot::Mutex;
 use rtdb_effects::WallClock;
 use rtdb_log::append_capacity::AppendCapacity;
-use rtdb_store::register::{NodeId, Pool};
+use rtdb_store::register::{Db, NodeId, Pool};
 use rtdb_blob::Tag;
 use rtdb_store::register::CasOutcome;
 use rtdb_value::error::{Anomaly, Result};
 use tokio_util::sync::CancellationToken;
 
-use crate::records::{ControlFamily, ControlRecords, MemberRecord, MemberRole, WriterAppendCapacity, WriterSubmitGrouping};
+use crate::records::{
+    ControlFamily, ControlRecords, DatabaseLoadCounts, MemberPlacementLoad, MemberRecord, MemberRole,
+    ReadPlacementLoad, WriterAppendCapacity, WriterSubmitGrouping,
+};
+
+pub type ObserveReadPlacement = dyn Fn() -> ReadPlacementLoad + Send + Sync;
 pub use super::renew_step::{RenewState, RenewWriteOutcome, plan_renew, renew_step};
 
 /// Hook called on [`PresenceState::Displaced`] to stop admitting, leave placement, and park every
@@ -123,6 +128,7 @@ pub struct MembershipAgent {
     role: Mutex<MemberRole>,
     utilization: Mutex<f64>,
     append_capacity: Option<Arc<AppendCapacity>>,
+    read_placement: Option<Arc<ObserveReadPlacement>>,
     config: MembershipConfig,
     records: ControlRecords,
     drain: Arc<dyn DisplacedDrain>,
@@ -149,6 +155,7 @@ impl MembershipAgent {
             role: Mutex::new(role),
             utilization: Mutex::new(0.0),
             append_capacity: None,
+            read_placement: None,
             config,
             records,
             drain,
@@ -158,6 +165,11 @@ impl MembershipAgent {
 
     pub(crate) fn with_append_capacity(mut self, capacity: Option<Arc<AppendCapacity>>) -> Self {
         self.append_capacity = capacity;
+        self
+    }
+
+    pub(crate) fn with_read_placement(mut self, read_placement: Option<Arc<ObserveReadPlacement>>) -> Self {
+        self.read_placement = read_placement;
         self
     }
 
@@ -188,6 +200,17 @@ impl MembershipAgent {
                     valid_until_millis: now_millis.saturating_add(grouping.valid_for.as_millis() as i64),
                 }),
             });
+        let placement_load = matches!(&role, MemberRole::Node { draining: false, .. }).then(|| MemberPlacementLoad {
+            sampled_at_millis: now_millis,
+            appends: self.append_capacity.as_ref().map(|capacity| {
+                let counts = capacity.demand();
+                DatabaseLoadCounts {
+                    total: counts.total,
+                    heaviest: counts.heaviest.into_iter().map(|(db, count)| (Db(uuid::Uuid::from_u128(db)), count)).collect(),
+                }
+            }),
+            reads: self.read_placement.as_ref().map(|read| read()),
+        });
         MemberRecord {
             node: self.node.clone(),
             instance: self.instance,
@@ -196,6 +219,7 @@ impl MembershipAgent {
             expires_at_millis: now_millis.saturating_add(self.config.ttl.as_millis() as i64),
             utilization: *self.utilization.lock(),
             writer_append_capacity,
+            placement_load,
         }
     }
 
@@ -459,6 +483,7 @@ mod tests {
             expires_at_millis: 1,
             utilization: 0.0,
             writer_append_capacity: None,
+            placement_load: None,
         };
         records.members().create(&stale_key, &stale).await.unwrap();
 
@@ -492,6 +517,7 @@ mod tests {
             expires_at_millis: 500,
             utilization: 0.1,
             writer_append_capacity: None,
+            placement_load: None,
         };
         let view = PoolView::published(1, 100, 5_100, vec![live.clone()]);
         assert_eq!(view.by_writer_key([3; 32], 200), MemberStatus::Live(live.clone()));

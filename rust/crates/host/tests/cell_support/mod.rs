@@ -348,6 +348,7 @@ impl Cell {
             // No peer listener: a planned move's dial to this address fails, and the database fails over after `q`.
             addr: "127.0.0.1:9".into(),
             standing,
+            read_placement: None,
             options: AgentOptions {
                 park_after: None, member_ttl: MEMBER_TTL, timers_every: Duration::from_millis(500), admission: options.admission,
                 // A tick inside a short segment lifetime's roll lead, and with no idle parking an idle database visited

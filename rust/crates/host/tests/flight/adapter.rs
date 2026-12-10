@@ -1122,6 +1122,7 @@ async fn signed_grant_root_rotation_through_a_tls_node_changes_the_rule_in_every
         expires_at_millis: wall.now().as_millis() + 60_000,
         utilization: 0.0,
         writer_append_capacity: None,
+        placement_load: None,
     };
     let control_member = write_member(&control, MemberRole::Control { addr: control_listener.local_addr().to_string() });
     let (plane, appender) = ControlPlane::new(store.space().clone(), cell.clone(), control_dialer, control_member.instance, Arc::clone(wall));

@@ -114,6 +114,7 @@ impl NodePresence {
         wall: Arc<dyn WallClock>, pool: Pool, node: MemberNode, membership: Arc<Membership>,
         registers: Registers, domain: Domain, writer: KeyDigest, addr: String, options: &AgentOptions,
         append_capacity: Option<Arc<AppendCapacity>>,
+        read_placement: Option<Arc<crate::membership::agent::ObserveReadPlacement>>,
     ) -> Self {
         let rank_id = options.cache.clone().unwrap_or_else(|| node.as_str().to_owned());
         let ttl = options.member_ttl.max(Duration::from_millis(100));
@@ -137,7 +138,7 @@ impl NodePresence {
             config,
             registers.control_records(),
             Arc::clone(&drain) as Arc<dyn DisplacedDrain>,
-        ).with_append_capacity(append_capacity));
+        ).with_append_capacity(append_capacity).with_read_placement(read_placement));
         Self { wall, pool, node, rank_id, membership, registers, domain, agent, drain, ttl, draining }
     }
 
@@ -380,11 +381,15 @@ pub struct AgentParts {
     pub addr: String,
     pub standing: Receiver<Standing>,
     pub options: AgentOptions,
+    pub read_placement: Option<Arc<crate::membership::agent::ObserveReadPlacement>>,
 }
 
 impl Agent {
     pub fn new(parts: AgentParts) -> Result<Arc<Self>> {
-        let AgentParts { network, monotonic, wall, identity, registers, logs, databases, sources, source_dues, attachments, addr, standing, options } = parts;
+        let AgentParts {
+            network, monotonic, wall, identity, registers, logs, databases, sources, source_dues,
+            attachments, addr, standing, options, read_placement,
+        } = parts;
         let pool = crate::peer::own_pool(&identity.scope())?;
         let writer_key: KeyDigest = identity.key().digest();
         let member = MemberNode::new(identity.node().to_string());
@@ -405,7 +410,7 @@ impl Agent {
         let domain = Domain::new(databases.opener().domain_name());
         let presence = Arc::new(NodePresence::new(
             Arc::clone(&wall), pool.clone(), member, membership, registers.clone(), domain, writer_key, addr, &options,
-            log.append_capacity().cloned(),
+            log.append_capacity().cloned(), read_placement,
         ));
         // The agent's `Admission` bounds the node's residency (memory, opens, writes in flight); the tenancy
         // registry adds none of its own.
@@ -581,7 +586,7 @@ mod tests {
         let presence = NodePresence::new(
             rtdb_effects::system::wall(), Pool::new("p"), MemberNode::new("n"), Arc::default(),
             registers.clone(), Domain::new("d"),
-            [1; 32], "localhost:1".into(), &options, None,
+            [1; 32], "localhost:1".into(), &options, None, None,
         );
         assert!(matches!(presence.publish(0.5).await.unwrap(), PresenceState::Active { .. }));
         let before = registers.control_records().read_member(&Pool::new("p"), presence.node()).await.unwrap().unwrap();

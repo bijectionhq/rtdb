@@ -1280,6 +1280,18 @@ rule PoolEnvelopePublishesWriterAppendCapacity {
             writer_appends_per_second == null
 }
 
+rule PoolPlacementLoadFollowsTheMemberLease {
+    -- R46 observes acknowledged physical appends and R13 ingress reads over the last minute.
+    -- A relayed read is counted once at admission, and only acknowledged nonempty appends add writer demand.
+    -- Each live node reports a total and a bounded set of the database ids with highest observed demand.
+    -- Observed demand expires with the sample and the lease, and does not change the membership log.
+    when: MemberLoadPublished(log, sampled_at, expires_at)
+    requires: sampled_at <= expires_at
+
+    ensures:
+        not log.leases_change_the_log
+}
+
 rule PoolEnvelopePublishesWriterSubmitCapacity {
     -- Nodes carry their submit-batch grouping in the same renewal and summary lease as append capacity, with its own expiry.
     -- From the same live, undrained nodes with a fresh append estimate, take the lowest fresh per-node mean grouping, rounded down in thousandths of a submit per Logkeeper batch.

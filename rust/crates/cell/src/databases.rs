@@ -241,7 +241,7 @@ mod tests {
             let key = records.member_key(&pool, &node).unwrap();
             let record = MemberRecord {
                 node, role, instance: Default::default(), zone: "zone".into(),
-                expires_at_millis: wall.now().as_millis() + 60_000, utilization: 0.0, writer_append_capacity: None,
+                expires_at_millis: wall.now().as_millis() + 60_000, utilization: 0.0, writer_append_capacity: None, placement_load: None,
             };
             records.members().create(&key, &record).await.unwrap();
         }

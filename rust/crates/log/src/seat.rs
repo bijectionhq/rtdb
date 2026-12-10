@@ -312,6 +312,7 @@ impl Seat {
                 .ok_or(WriteError::Definite(Refusal::Busy))
         }).transpose()?;
         let stand = self.stand();
+        let database = stand.segment.genesis.db.db.0;
         let sent = (self.runtime_now)();
         let nonempty = !records.is_empty();
         let outcome = observed(&stand, writer.send(at, records));
@@ -325,7 +326,7 @@ impl Seat {
             drop(held);
             if nonempty && let Some((capacity, round)) = round {
                 match &appended {
-                    Ok(_) => capacity.acknowledge(&round, submits),
+                    Ok(_) => capacity.acknowledge(&round, database, submits),
                     Err(WriteError::Unknown(_)) => capacity.unknown(&round),
                     Err(WriteError::Definite(_)) => {}
                 }

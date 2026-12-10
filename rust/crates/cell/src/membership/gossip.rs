@@ -239,6 +239,7 @@ mod tests {
             expires_at_millis: now + 60_000,
             utilization: 0.0,
             writer_append_capacity: None,
+            placement_load: None,
         };
         let target = Candidate::of(target_record.clone());
         let registers = Registers::in_memory();
@@ -297,6 +298,7 @@ mod tests {
             expires_at_millis: now + 600_000,
             utilization: 0.0,
             writer_append_capacity: None,
+            placement_load: None,
         };
         let node = GossipNode(Membership::default());
         advertise(&registers, &pool, &record(0)).await;

@@ -60,6 +60,9 @@ The observation follows the lease into the membership summary and does not enter
 `PoolLimits.writer_submits_per_batch` gives the lowest fresh per-node mean among those nodes, in thousandths of a submit per Logkeeper batch, rounded down.
 Each node measures grouping over the same rolling one-minute window as append latency, counting submits in each acknowledged physical batch that group commit sent.
 Each observation ages out independently when its newest sampled completion bucket leaves that window.
+The R46 placement load in the same lease counts the last minute's acknowledged nonempty appends and R13 ingress reads.
+Its exact totals include all observed databases.
+Its bounded per-database counts retain the largest observations so Control can identify which databases contribute load.
 `PoolLimits.writer_submits_per_second` multiplies the two estimates at their declared scales, rounds down to whole submits per second, and saturates at the unsigned 64-bit maximum.
 The two minima make the product conservative across the observed nodes even if their lowest values come from different nodes.
 Grouping rises with load, so submit capacity at low load is a lower bound: it reports capacity at the observed grouping and never overestimates by assuming fuller batches.
