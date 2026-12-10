@@ -18,10 +18,6 @@ pub const ALLOCATION_SIZE: Code = Code::new(
     "rtdb.expr/allocation-size",
     Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program)),
 );
-pub const PAGE_LAYOUT: Code = Code::new(
-    "rtdb.format/page-layout",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
 pub const ALLOCATION_OVERFLOW: Code = Code::new(
     "rtdb.tx/allocation-overflow",
     Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program)),

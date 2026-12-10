@@ -9,7 +9,6 @@ publish.workspace = true
 [dependencies]
 aes-siv = "0.7"
 bytes.workspace = true
-rtdb-budget.workspace = true
 rtdb-crypto.workspace = true
 rtdb-effects.workspace = true
 rtdb-value.workspace = true

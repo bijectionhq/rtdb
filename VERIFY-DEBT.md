@@ -1615,6 +1615,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `tidy(unit-store): relocate the reclaim ledger module` (r3-paging 23). Built: no. From repo root, run `cargo test --locked -p rtdb-unit-store reclaim_ledger` and `cargo test --locked -p rtdb-writer --lib multi::shard`.
 
 - `tidy(grpc): move HTTP/2 serving out of Flight SQL` (r1-grpc). Built: no. From the repository root, run `cargo test --locked -p rtdb-host --features multi --test flight` and `cargo test --locked -p rtdb-host --test runtime`.
+- `tidy(seal): own the page layout consumed by the sealer` (r3-paging 6). Built: no. From repo root, run `cargo test --locked -p rtdb-seal frames`, `cargo test --locked -p rtdb-scratch` and `cargo test --locked -p rtdb-columnar page_layout`.
 
 ## Regressions
 

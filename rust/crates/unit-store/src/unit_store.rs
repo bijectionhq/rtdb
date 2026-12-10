@@ -1672,7 +1672,7 @@ mod tests {
         use std::collections::BTreeMap;
         use crate::keyrings::LeafPuncture;
         use crate::page_view::PatchPage;
-        let page = rtdb_budget::page_layout::FIXED_PAGE_BYTES as usize;
+        let page = rtdb_seal::layout::FIXED_PAGE_BYTES as usize;
         let (raw, store, _) = store().await;
         let (base, patch) = (ObjectKey::new("~objects/b/1").unwrap(), ObjectKey::new("data/d/patches/i/0000000000000001-p.pages").unwrap());
         let original: Vec<u8> = (0..3 * page).map(|byte| (byte / page) as u8 + 1).collect();

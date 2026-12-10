@@ -19,7 +19,7 @@ use std::{
     },
 };
 
-use rtdb_budget::page_layout::{FIXED_PAGE_BYTES, PageLayout};
+use rtdb_seal::layout::{FIXED_PAGE_BYTES, PageLayout};
 use rtdb_effects::Entropy;
 use rtdb_seal::{
     Binding, FIXED_HEADER_BYTES, FRAME_TAG_BYTES, Frames, KeyMaterial, KeySource, SaltMode, Sealed,

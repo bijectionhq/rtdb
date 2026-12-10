@@ -23,7 +23,7 @@ use std::{
 use bytes::Bytes;
 use keyhome::{Keyring, Leaf};
 use sha2::{Digest, Sha256};
-use rtdb_budget::page_layout::{Chunk, ChunkOf, PageLayout};
+use rtdb_seal::layout::{Chunk, ChunkOf, PageLayout};
 use rtdb_budget::kernel::{LineageId, UnitSeal};
 
 use rtdb_keys::keyrings::key_error;
@@ -501,7 +501,7 @@ fn open_chunks(
 
 #[cfg(test)]
 mod tests {
-    use rtdb_budget::page_layout::FIXED_PAGE_BYTES;
+    use rtdb_seal::layout::FIXED_PAGE_BYTES;
 
     use super::*;
 

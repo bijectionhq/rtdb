@@ -8,7 +8,6 @@ publish.workspace = true
 
 [dependencies]
 bytes.workspace = true
-rtdb-budget.workspace = true
 rtdb-crypto.workspace = true
 rtdb-effects.workspace = true
 rtdb-seal.workspace = true

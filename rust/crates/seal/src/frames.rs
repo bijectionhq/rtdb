@@ -5,7 +5,7 @@ use std::{
 };
 
 use bytes::Bytes;
-use rtdb_budget::page_layout::{Chunk, ChunkOf, PageLayout};
+use crate::layout::{Chunk, ChunkOf, PageLayout};
 use rtdb_crypto::symmetric::{Aes256Gcm, HmacSha256, hkdf_sha256};
 use rtdb_effects::Entropy;
 use rtdb_value::error::{Anomaly, Result};
@@ -517,7 +517,7 @@ fn invalid_frame(message: &str) -> Anomaly {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_budget::page_layout::FIXED_PAGE_BYTES;
+    use crate::layout::FIXED_PAGE_BYTES;
 
     use super::*;
 

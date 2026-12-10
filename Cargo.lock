@@ -4379,6 +4379,7 @@ dependencies = [
  "async-trait",
  "half",
  "rtdb-budget",
+ "rtdb-seal",
  "rtdb-value",
  "serde",
  "serde_json",
@@ -5466,7 +5467,6 @@ name = "rtdb-scratch"
 version = "0.1.0"
 dependencies = [
  "bytes",
- "rtdb-budget",
  "rtdb-crypto",
  "rtdb-effects",
  "rtdb-seal",
@@ -5480,7 +5480,6 @@ version = "0.1.0"
 dependencies = [
  "aes-siv",
  "bytes",
- "rtdb-budget",
  "rtdb-crypto",
  "rtdb-effects",
  "rtdb-value",

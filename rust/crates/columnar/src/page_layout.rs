@@ -10,7 +10,7 @@
 use std::io::{Read, Seek, SeekFrom};
 
 use arrow_schema::{DataType, Field, UnionMode};
-use {rtdb_value::error::{Anomaly, Result}, rtdb_budget::page_layout::{Chunk, ChunkOf, PageLayout}};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_seal::layout::{Chunk, ChunkOf, PageLayout}};
 
 const ARROW_MAGIC: &[u8; 6] = b"ARROW1";
 
@@ -24,7 +24,7 @@ pub enum ObjectForm {
 }
 
 fn invalid(message: impl std::fmt::Display) -> Anomaly {
-    Anomaly::from_code(rtdb_budget::errors::PAGE_LAYOUT, message.to_string())
+    Anomaly::from_code(rtdb_seal::errors::PAGE_LAYOUT, message.to_string())
 }
 
 /// The pages of `plaintext`, laid out as `form`. An Arrow IPC file that does not parse is refused.
@@ -179,7 +179,7 @@ mod tests {
     use arrow_array::{ArrayRef, Int64Array, RecordBatch, StringArray};
     use arrow_schema::Schema;
 
-    use rtdb_budget::page_layout::FIXED_PAGE_BYTES;
+    use rtdb_seal::layout::FIXED_PAGE_BYTES;
 
     use super::*;
 

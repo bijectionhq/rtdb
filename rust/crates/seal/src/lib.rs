@@ -14,6 +14,7 @@
 pub mod errors;
 mod frames;
 mod key_source;
+pub mod layout;
 mod record;
 
 pub use frames::{
