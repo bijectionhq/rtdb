@@ -41,7 +41,7 @@ fn a_patch_of_supplied_iids_still_fills_valid_time_gaps() {
         let here = usize::from(matches!(input.node(), RelationNode::PatchGaps { .. }));
         here + input.children().iter().map(|child|gaps(child)).sum::<usize>()
     }
-    let Lowered::Rows(RowWrite { table, input, kind: RowKind::Patch }) = lower_sql("PATCH INTO docs RECORDS {_id: 1, v: 2}",&EmptyCatalog,&PrepareOptions::default()).unwrap() else { panic!() };
+    let Lowered::Rows(RowWrite { table, input, kind: RowKind::Patch, .. }) = lower_sql("PATCH INTO docs RECORDS {_id: 1, v: 2}",&EmptyCatalog,&PrepareOptions::default()).unwrap() else { panic!() };
     let mut binder = Binder::after(input.schema()).unwrap();
     let doc = input.schema().fields().iter().find(|field| field.name == "doc").unwrap().clone();
     let iid = Expr::Literal(Value::FixedSizeBinary(vec![0; 16]));

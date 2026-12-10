@@ -14,8 +14,6 @@ use crate::ivf::{self, Cell, Emission, VectorReceipt};
 
 pub const VECTOR_KIND: KindId = KindId::literal("vector");
 pub const VECTOR_FORMAT: FormatGeneration = FormatGeneration::new(ivf::FORMAT_VERSION).unwrap();
-/// A partition holding more indexed rows than this reads through the exact route instead.
-const MAX_ROWS: usize = 100_000;
 
 pub const DESCRIPTOR: KindDescriptor = KindDescriptor {
     id: VECTOR_KIND,
@@ -76,7 +74,7 @@ impl IndexSpec for VectorSpecCodec {
         }
         let mut dimensions: Option<u32> = None;
         let mut method = crate::Method::Ivf;
-        let mut recall: f64 = 0.9;
+        let mut recall: f64 = 1.0;
         for (key, value) in options {
             match key.as_str() {
                 "dimensions" => {
@@ -157,7 +155,7 @@ impl ClaimProvider for VectorClaimProvider {
                     nulls_first: first.nulls_first,
                 },
                 cost: 15,
-                payload: Vec::new(),
+                payload: vec![u8::from(context.top_k)],
             });
         }
         claims
@@ -189,6 +187,11 @@ impl IndexReader for VectorReader {
     ) -> Result<ReadOutcome> {
         let spec = VectorSpec::decode(&declaration.spec)?;
         let dimensions = spec.dimensions as usize;
+        let recall = match claim.payload.as_slice() {
+            [0] => 1.0,
+            [1] => spec.recall,
+            _ => return declined(Decline::NotCovered),
+        };
         let ClaimShape::Ordered { order_key, descending: false, nulls_first } = &claim.shape else {
             return declined(Decline::NotCovered);
         };
@@ -234,35 +237,36 @@ impl IndexReader for VectorReader {
         let mut clusters = Vec::new();
         let mut nulls = BTreeSet::new();
         let mut reservations = Vec::new();
-        let mut rows = 0usize;
-        let row_bytes = dimensions * size_of::<f64>() + 64;
+        let mut null_charge = partition.memory.reserve(0)?;
+        let null_charge_mut = Arc::get_mut(&mut null_charge).expect("the reader owns the null reservation");
+        let row_bytes = dimensions * size_of::<f64>() + 128;
         for (object, receipt) in owners {
             if partition.cancellation.is_cancelled() {
                 return Err(cancelled());
             }
             let Some(root) = &receipt.root else { continue };
             let pages = ResidencyPageReader::new(Arc::clone(partition.storage), object.clone());
-            let loaded = match ivf::load(&pages, root, dimensions, partition.memory).await {
+            let probe = ivf::Probe { components: &probe, recall, bounds: partition.bounds, cancellation: partition.cancellation };
+            let loaded = match ivf::load(&pages, root, dimensions, Some(probe), partition.memory).await {
                 Ok(loaded) => loaded,
                 Err(error) => return declined(Decline::of_read_error(&object, error)?),
             };
-            nulls.extend(loaded.nulls.iter().filter(|version| version.meets(partition.bounds)).map(|version| version.iid));
-            for mut cluster in loaded.clusters {
-                cluster.members.retain(|(version, _)| version.meets(partition.bounds));
-                rows += cluster.members.len();
-                if rows > MAX_ROWS {
+            for version in loaded.nulls {
+                if !nulls.contains(&version.iid)
+                    && null_charge_mut.grow_to(null_charge_mut.bytes().saturating_add(64)).is_err()
+                {
                     return declined(Decline::OverBudget);
                 }
-                let Some(reservation) = partition.memory.try_reserve(cluster.members.len() * row_bytes) else {
-                    return declined(Decline::OverBudget);
-                };
-                reservations.push(reservation);
-                clusters.push(cluster);
+                nulls.insert(version.iid);
             }
+            reservations.push(loaded.reservation);
+            clusters.extend(loaded.clusters.into_iter().filter(|cluster| !cluster.members.is_empty()));
         }
 
         // Cover live segments in the captured snapshot.
         let mut computed = Vec::new();
+        let mut live = partition.memory.reserve(0)?;
+        let live_charge = Arc::get_mut(&mut live).expect("the reader owns the live reservation");
         for segment in partition.snapshot.iter_segments(&declaration.table) {
             for (batch, start) in segment.batches_from(0) {
                 for offset in start..batch.len() {
@@ -280,12 +284,16 @@ impl IndexReader for VectorReader {
                     }
                     match ivf::event_cell(&event, column, dimensions)? {
                         Cell::Null => {
+                            if !nulls.contains(&header.iid)
+                                && null_charge_mut.grow_to(null_charge_mut.bytes().saturating_add(64)).is_err()
+                            {
+                                return declined(Decline::OverBudget);
+                            }
                             nulls.insert(header.iid);
                         }
                         Cell::Refused => return declined(Decline::NotCovered),
                         Cell::Vector(components) => {
-                            rows += 1;
-                            if rows > MAX_ROWS {
+                            if live_charge.grow_to(live_charge.bytes().saturating_add(row_bytes)).is_err() {
                                 return declined(Decline::OverBudget);
                             }
                             computed.push((header.iid, components));
@@ -294,10 +302,7 @@ impl IndexReader for VectorReader {
                 }
             }
         }
-        let Some(reservation) = partition.memory.try_reserve(computed.len() * row_bytes + nulls.len() * 32) else {
-            return declined(Decline::OverBudget);
-        };
-        reservations.push(reservation);
+        reservations.extend([live, null_charge]);
 
         let emission =
             Emission::new(probe, Direction::new(false, *nulls_first), clusters, computed, nulls, reservations)?;

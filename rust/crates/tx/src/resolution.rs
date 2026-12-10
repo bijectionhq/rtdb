@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
-use rtdb_budget::memory::MemoryBudget;
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use rtdb_columnar::FundedBatch;
 use rtdb_fold_persisted::{history::ShardPlacement, read::Read};
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_keys::claim_reads::ClaimReads;
@@ -16,7 +17,7 @@ use crate::{
     ArrowDocumentWrite,
     transact::{CatalogEffect, RowEffect},
     transaction_api::submission::{SubmitOptions, UserMetadata},
-    values::TxOp,
+    values::{SqlArguments, TxOp},
 };
 
 /// A session write's read of a database written across shards (SHARD-v1 §4): every shard's part at the read's version,
@@ -159,9 +160,31 @@ pub trait Resolver: Send + Sync {
     fn open_across(self: Arc<Self>, base: ShardBase, now: Timestamp, options: SubmitOptions) -> Result<Box<dyn ResolutionBatch>>;
 }
 
+/// Funded batches from the same statement execution that staged a mutation.
+pub struct ReturnedRows {
+    batches: Vec<FundedBatch>,
+    reservation: Arc<MemoryReservation>,
+}
+
+impl ReturnedRows {
+    pub fn new(memory: &Arc<MemoryBudget>) -> Result<Self> {
+        Ok(Self { batches: Vec::new(), reservation: memory.reserve(0)? })
+    }
+
+    pub fn push(&mut self, batch: FundedBatch) -> Result<()> {
+        let reservation = Arc::get_mut(&mut self.reservation).expect("the response owns its reservation");
+        reservation.grow_to(reservation.bytes().saturating_add(2 * size_of::<FundedBatch>()))?;
+        self.batches.push(batch);
+        Ok(())
+    }
+
+    pub fn batches(&self) -> &[FundedBatch] { &self.batches }
+}
+
 #[async_trait::async_trait]
 pub trait ResolutionBatch: Send + Sync {
     async fn apply(&mut self, operation: TxOp) -> Result<()>;
+    async fn apply_returning(&mut self, sql: &str, arguments: Option<&SqlArguments>) -> Result<ReturnedRows>;
     /// The read the batch resolves against: across shards, home's part.
     fn base(&self) -> &Read;
     fn read(&self) -> Result<Read>;

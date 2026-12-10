@@ -292,6 +292,9 @@ fn encode_leaf_value(postings: &[Posting]) -> Vec<u8> {
 fn decode_leaf_value(bytes: &[u8]) -> Result<(TermLeafHeader, Vec<Posting>)> {
     let header = TermLeafHeader::decode(bytes)?;
     let mut rest = &bytes[TermLeafHeader::ENCODED_LEN..];
+    if header.doc_freq as usize > rest.len() / Posting::FIXED_LEN {
+        return Err(corrupt("Search term posting count exceeds the leaf value"));
+    }
     let mut postings = Vec::with_capacity(header.doc_freq as usize);
     for _ in 0..header.doc_freq {
         postings.push(Posting::decode(&mut rest)?);
@@ -381,6 +384,13 @@ pub async fn build_packed_search_tree(
     Ok((object_bytes, receipt))
 }
 
+/// Decoded postings keep their query allowance until the owner has been evaluated.
+pub struct TermPostings {
+    pub header: TermLeafHeader,
+    pub postings: Vec<Posting>,
+    _reservation: Arc<rtdb_budget::memory::MemoryReservation>,
+}
+
 /// Reads the postings for `(column_idx, term)` from a Format 17 packed search `CowTree` through node [`BufferPool`].
 pub async fn read_term_postings(
     residency: &Arc<BufferPool>,
@@ -389,7 +399,7 @@ pub async fn read_term_postings(
     column_idx: u16,
     term: &str,
     memory: &Arc<MemoryBudget>,
-) -> Result<Option<(TermLeafHeader, Vec<Posting>)>> {
+) -> Result<Option<TermPostings>> {
     let reader = ResidencyPageReader::new(Arc::clone(residency), object);
     let key = term_key(column_idx, term);
     let upper = term_key_upper(column_idx, term);
@@ -397,7 +407,11 @@ pub async fn read_term_postings(
     let Some(row) = rows.into_iter().find(|r| r.key == key) else {
         return Ok(None);
     };
-    Ok(Some(decode_leaf_value(&row.value)?))
+    let header = TermLeafHeader::decode(&row.value)?;
+    let reservation = memory.reserve(row.value.len().saturating_mul(2)
+        .saturating_add((header.doc_freq as usize).saturating_mul(size_of::<Posting>())))?;
+    let (header, postings) = decode_leaf_value(&row.value)?;
+    Ok(Some(TermPostings { header, postings, _reservation: reservation }))
 }
 
 /// Reads only the [`TermLeafHeader`] for `(column_idx, term)` (useful for `doc_freq` intersection ordering and `OverBudget` checks).
@@ -530,7 +544,7 @@ mod tests {
         store.put_unit(&name, rtdb_columnar::page_layout::ObjectForm::Opaque, bytes.into()).await.unwrap();
         let residency = Arc::new(BufferPool::new(store, 4 << 20, rtdb_effects::system::monotonic()));
 
-        let (fox_header, fox_postings) =
+        let TermPostings { header: fox_header, postings: fox_postings, .. } =
             read_term_postings(&residency, object.clone(), root, 0, "fox", &memory)
                 .await
                 .unwrap()
@@ -544,7 +558,7 @@ mod tests {
         assert_eq!(fox_postings[1].iid, Iid([2; 16]));
         assert_eq!(fox_postings[1].positions, vec![1, 3]);
 
-        let (_, brown_postings) =
+        let TermPostings { postings: brown_postings, .. } =
             read_term_postings(&residency, object.clone(), root, 0, "brown", &memory)
                 .await
                 .unwrap()

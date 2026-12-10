@@ -62,6 +62,9 @@ entity Transaction {
     }
 }
 
+-- INSERT and UPDATE RETURNING project the new row image and DELETE RETURNING projects the removed image.
+-- Returned rows belong to the same staged resolution as the write and reporting them makes that resolution observed.
+
 ---- Rules
 
 rule BeginTransaction {

@@ -9,7 +9,7 @@ use rtdb_resolve::{ResolveContext, SqlResolve};
 use rtdb_tx::resolution::Resolver as _;
 use rtdb_tx::transaction_api::TransactionAuthorization;
 use rtdb_tx::transaction_api::submission::SubmitOptions;
-use rtdb_tx::{SqlArguments, TxOp};
+use rtdb_tx::{SqlArguments, resolution::ReturnedRows};
 use rtdb_value::{error::Result, timestamp::Timestamp, value::Value};
 use tokio_util::sync::CancellationToken;
 
@@ -19,7 +19,7 @@ impl TransactionAuthorization for Authorization {
 }
 
 #[tokio::test]
-async fn ignore_returning_keys_3668_mutates_and_reads_the_same_transaction() {
+async fn returning_projects_the_same_rows_that_the_transaction_changes() {
     let memory = MemoryBudget::new(1 << 28);
     {
         let state = PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys()).unwrap();
@@ -32,17 +32,31 @@ async fn ignore_returning_keys_3668_mutates_and_reads_the_same_transaction() {
         };
         let resolver = Arc::new(SqlResolve::new(context.clone()));
         let mut batch = resolver.open(over_bare_snapshot(state.value().snapshot()), Timestamp(100), SubmitOptions::default()).unwrap();
-        for sql in [
-            "INSERT INTO docs (_id,foo) VALUES (1,'bar') RETURNING * EXCLUDE foo",
-            "INSERT INTO docs (_id,foo) VALUES (2,'bar'),(3,'wuf') RETURNING _id",
-            "UPDATE docs SET foo='toto' WHERE _id=1 RETURNING _id+1,foo AS bar",
-            "DELETE FROM docs WHERE _id=3 RETURNING *",
-            "INSERT INTO docs RECORDS {_id:4,foo:'records'} RETURNING missing,unknown_function(1),1/0,?",
-        ] {
-            batch.apply(TxOp::Sql { sql: sql.into(), args: None }).await.unwrap();
+        let text = |value: &str| Value::Utf8(value.into());
+        let cases = [
+            ("INSERT INTO docs (_id,foo) VALUES (1,'bar') RETURNING * EXCLUDE foo",
+             vec![vec![Value::I64(1)]]),
+            ("INSERT INTO docs (_id,foo) VALUES (2,'bar'),(3,'wuf') RETURNING _id",
+             vec![vec![Value::I64(2)], vec![Value::I64(3)]]),
+            ("UPDATE docs SET foo='toto' WHERE _id=1 RETURNING _id+1,foo AS bar",
+             vec![vec![Value::I64(2), text("toto")]]),
+            ("DELETE FROM docs WHERE _id=3 RETURNING _id, foo",
+             vec![vec![Value::I64(3), text("wuf")]]),
+            ("INSERT INTO docs RECORDS {_id:4,foo:'records'} RETURNING foo",
+             vec![vec![text("records")]]),
+            ("UPDATE docs SET foo='bar' WHERE _id=2 RETURNING _id",
+             vec![]),
+        ];
+        for (sql, expected) in cases {
+            assert_eq!(returned_values(&batch.apply_returning(sql, None).await.unwrap()), expected, "{sql}");
         }
-        let arguments = SqlArguments::from_rows(vec![vec![Value::Utf8("parameter".into()), Value::I64(4)]], &memory).unwrap();
-        batch.apply(TxOp::Sql { sql: "UPDATE docs SET foo=? WHERE _id=? RETURNING $99,?,1/0".into(), args: Some(arguments) }).await.unwrap();
+        let arguments = SqlArguments::from_rows(
+            vec![vec![text("parameter"), Value::I64(4), text("returned")]], &memory,
+        ).unwrap();
+        let result = batch.apply_returning(
+            "UPDATE docs SET foo=? WHERE _id=? RETURNING foo, ?", Some(&arguments),
+        ).await.unwrap();
+        assert_eq!(returned_values(&result), [vec![text("parameter"), text("returned")]]);
         let read = batch.read().unwrap();
 
         let catalog = CatalogSnapshot::new(
@@ -62,4 +76,17 @@ async fn ignore_returning_keys_3668_mutates_and_reads_the_same_transaction() {
         assert_eq!(rows, [vec![Value::I64(1), Value::Utf8("toto".into())], vec![Value::I64(2), Value::Utf8("bar".into())], vec![Value::I64(4), Value::Utf8("parameter".into())]]);
     }
     assert_eq!(memory.used_bytes(), 0);
+}
+
+fn returned_values(result: &ReturnedRows) -> Vec<Vec<Value>> {
+    let mut values = Vec::new();
+    for page in result.batches() {
+        let batch = page.as_record_batch();
+        for row in 0..batch.num_rows() {
+            values.push(batch.schema_ref().fields().iter().zip(batch.columns())
+                .map(|(field, array)| read_value(field, array.as_ref(), row))
+                .collect::<Result<Vec<_>>>().unwrap());
+        }
+    }
+    values
 }

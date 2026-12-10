@@ -72,12 +72,12 @@ async fn time_queries(
         let mut matches = 0;
         for (key, receipt) in owners {
             if let Some(root) = &receipt.root
-                && let Some((_, postings)) =
+                && let Some(postings) =
                     read_term_postings(&pool, key.clone(), root, 0, "w7", &memory)
                         .await
                         .unwrap()
             {
-                matches += postings.len();
+                matches += postings.postings.len();
             }
         }
         (start.elapsed(), matches)

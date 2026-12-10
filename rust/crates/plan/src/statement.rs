@@ -1,4 +1,4 @@
-use crate::{ColumnId, Expr, QualifiedTable, Relation, TemporalFilter};
+use crate::{ColumnId, Expr, QualifiedTable, Relation, Schema, TemporalFilter};
 use rtdb_value::{logical::LogicalType, value::Value};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -9,12 +9,28 @@ pub enum AccessMode { ReadOnly, ReadWrite }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Dml {
-    Insert { table: QualifiedTable, input: Arc<Relation> },
-    Update { table: QualifiedTable, input: Arc<Relation>, target_columns: BTreeSet<ColumnId>, assignments: Vec<(String, Expr)>, valid_time: TemporalFilter },
-    Delete { table: QualifiedTable, input: Arc<Relation>, valid_time: TemporalFilter },
+    Insert { table: QualifiedTable, input: Arc<Relation>, returning: Option<Returning> },
+    Update { table: QualifiedTable, input: Arc<Relation>, assignments: Vec<(String, Expr)>, valid_time: TemporalFilter, returning: Option<Returning> },
+    Delete { table: QualifiedTable, input: Arc<Relation>, valid_time: TemporalFilter, returning: Option<Returning> },
     Erase { table: QualifiedTable, input: Arc<Relation> },
     Patch { table: QualifiedTable, input: Arc<Relation>, valid_time: TemporalFilter },
     Assert { input: Arc<Relation>, message: Option<String> },
+}
+
+/// The projected response fields and the row image used to stage the mutation.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Returning {
+    pub schema: Schema,
+    pub source_columns: BTreeSet<ColumnId>,
+}
+
+impl Dml {
+    pub fn returning(&self) -> Option<&Returning> {
+        match self {
+            Self::Insert { returning, .. } | Self::Update { returning, .. } | Self::Delete { returning, .. } => returning.as_ref(),
+            Self::Erase { .. } | Self::Patch { .. } | Self::Assert { .. } => None,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

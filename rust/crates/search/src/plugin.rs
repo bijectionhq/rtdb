@@ -12,7 +12,7 @@ use rtdb_query_scan::CandidateIids;
 use rtdb_text::Analyzer;
 use crate::Query;
 use rtdb_value::{
-    error::{Anomaly, Result},
+    error::{Anomaly, BusyKind, Kind, Result},
     id::{Iid, TableRef},
     order::{Direction, OrderBound, OrderKey, TotalF64},
     value::Value,
@@ -22,7 +22,6 @@ use crate::{bm25::Statistics, scorer::Scorer};
 
 pub const SEARCH_KIND: KindId = KindId::literal("search");
 pub const SEARCH_FORMAT: FormatGeneration = FormatGeneration::new(17).unwrap();
-const MAX_CANDIDATES: usize = 100_000;
 
 pub const DESCRIPTOR: KindDescriptor = KindDescriptor {
     id: SEARCH_KIND,
@@ -604,6 +603,9 @@ impl IndexReader for SearchReader {
 
         let mut narrow_iids: BTreeSet<Iid> = BTreeSet::new();
         let mut ordered_bounds: BTreeMap<Iid, f64> = BTreeMap::new();
+        let mut candidate_charge = partition.memory.reserve(0)?;
+        let allocation = Arc::get_mut(&mut candidate_charge).expect("the reader owns the candidate reservation");
+        let mut charge_candidate = || allocation.grow_to(allocation.bytes().saturating_add(96));
 
         for (object, receipt) in owners {
             if partition.cancellation.is_cancelled() {
@@ -613,7 +615,7 @@ impl IndexReader for SearchReader {
                 continue;
             };
 
-            // Read headers first to order intersection by ascending doc_freq (never a scorer input) and enforce OverBudget.
+            // Read headers first to order intersection by ascending doc_freq (never a scorer input).
             let mut headers = Vec::with_capacity(query.terms().len());
             let mut missing_term = false;
             for (term_idx, term) in query.terms().iter().enumerate() {
@@ -630,7 +632,9 @@ impl IndexReader for SearchReader {
                     Ok(Some(header)) => headers.push((term_idx, term.as_str(), header)),
                     Ok(None) => {
                         missing_term = true;
-                        break;
+                        if ordered_scorer.is_none() {
+                            break;
+                        }
                     }
                     Err(error) => return Ok(ReadOutcome::Decline(Decline::of_read_error(&object, error)?)),
                 }
@@ -639,14 +643,21 @@ impl IndexReader for SearchReader {
                 continue;
             }
             headers.sort_by_key(|(_, _, header)| header.doc_freq);
-            if let Some((_, _, rarest)) = headers.first()
-                && ordered_scorer.is_none()
-                && rarest.doc_freq as usize > MAX_CANDIDATES
-            {
+            let mut work_charge = partition.memory.reserve(0)?;
+            let work = Arc::get_mut(&mut work_charge).expect("the reader owns the posting reservation");
+            let map_bytes = match (&ordered_scorer, headers.first()) {
+                (None, Some((_, _, rarest))) => (rarest.doc_freq as usize).saturating_mul(
+                    96 + query.terms().len().saturating_mul(size_of::<Option<&crate::file::Posting>>()),
+                ),
+                (Some(_), _) => headers.iter().map(|(_, _, header)| header.doc_freq as usize)
+                    .fold(0usize, usize::saturating_add).saturating_mul(112),
+                _ => 0,
+            };
+            if work.grow_to(map_bytes).is_err() {
                 return Ok(ReadOutcome::Decline(Decline::OverBudget));
             }
 
-            let mut loaded_terms: Vec<(usize, Vec<crate::file::Posting>)> = Vec::with_capacity(headers.len());
+            let mut loaded_terms: Vec<(usize, crate::file::TermPostings)> = Vec::with_capacity(headers.len());
             for (term_idx, term, _) in headers {
                 match crate::file::read_term_postings(
                     partition.storage,
@@ -658,7 +669,7 @@ impl IndexReader for SearchReader {
                 )
                 .await
                 {
-                    Ok(Some((_, postings))) => loaded_terms.push((term_idx, postings)),
+                    Ok(Some(postings)) => loaded_terms.push((term_idx, postings)),
                     Ok(None) => {}
                     Err(error) => return Ok(ReadOutcome::Decline(Decline::of_read_error(&object, error)?)),
                 }
@@ -672,7 +683,7 @@ impl IndexReader for SearchReader {
                     // Group postings per IID across all terms for intersection & phrase verification.
                     let mut by_iid: BTreeMap<Iid, Vec<Option<&crate::file::Posting>>> = BTreeMap::new();
                     let (_, first_postings) = &loaded_terms[0];
-                    for posting in first_postings {
+                    for posting in &first_postings.postings {
                         if !crate::file::posting_meets_bounds(posting, partition.bounds) {
                             continue;
                         }
@@ -682,7 +693,7 @@ impl IndexReader for SearchReader {
                         slots[loaded_terms[0].0] = Some(posting);
                     }
                     for (term_idx, postings) in &loaded_terms[1..] {
-                        for posting in postings {
+                        for posting in &postings.postings {
                             if !crate::file::posting_meets_bounds(posting, partition.bounds) {
                                 continue;
                             }
@@ -705,11 +716,11 @@ impl IndexReader for SearchReader {
                                 .collect();
                             phrase_postings.is_some_and(|list| crate::file::match_phrase(&list))
                         });
-                        if phrase_ok {
-                            narrow_iids.insert(iid);
-                            if narrow_iids.len() > MAX_CANDIDATES {
+                        if phrase_ok && !narrow_iids.contains(&iid) {
+                            if charge_candidate().is_err() {
                                 return Ok(ReadOutcome::Decline(Decline::OverBudget));
                             }
+                            narrow_iids.insert(iid);
                         }
                     }
                 }
@@ -717,7 +728,7 @@ impl IndexReader for SearchReader {
                     // For each IID, sum per-term read-time bounds from `(tf, stored_len)` across matched terms.
                     let mut owner_bounds: BTreeMap<Iid, BTreeMap<usize, f64>> = BTreeMap::new();
                     for (term_idx, postings) in &loaded_terms {
-                        for posting in postings {
+                        for posting in &postings.postings {
                             if !crate::file::posting_meets_bounds(posting, partition.bounds) {
                                 continue;
                             }
@@ -739,12 +750,12 @@ impl IndexReader for SearchReader {
                     }
                     for (iid, per_term) in owner_bounds {
                         let sum: f64 = per_term.into_values().sum();
+                        if !ordered_bounds.contains_key(&iid) && charge_candidate().is_err() {
+                            return Ok(ReadOutcome::Decline(Decline::OverBudget));
+                        }
                         let entry = ordered_bounds.entry(iid).or_insert(0.0);
                         if sum > *entry {
                             *entry = sum;
-                        }
-                        if ordered_bounds.len() > MAX_CANDIDATES {
-                            return Ok(ReadOutcome::Decline(Decline::OverBudget));
                         }
                     }
                 }
@@ -771,23 +782,23 @@ impl IndexReader for SearchReader {
                     }
                     match &ordered_scorer {
                         None => {
-                            if query.matches_text(text) {
-                                narrow_iids.insert(header.iid);
-                                if narrow_iids.len() > MAX_CANDIDATES {
+                            if query.matches_text(text) && !narrow_iids.contains(&header.iid) {
+                                if charge_candidate().is_err() {
                                     return Ok(ReadOutcome::Decline(Decline::OverBudget));
                                 }
+                                narrow_iids.insert(header.iid);
                             }
                         }
                         Some((rank_scorer, _)) => {
                             let score = rank_scorer.scorer().bm25_text(text);
                             if score > 0.0 {
                                 let bound = score * (1.0 + 16.0 * f64::EPSILON);
+                                if !ordered_bounds.contains_key(&header.iid) && charge_candidate().is_err() {
+                                    return Ok(ReadOutcome::Decline(Decline::OverBudget));
+                                }
                                 let entry = ordered_bounds.entry(header.iid).or_insert(0.0);
                                 if bound > *entry {
                                     *entry = bound;
-                                }
-                                if ordered_bounds.len() > MAX_CANDIDATES {
-                                    return Ok(ReadOutcome::Decline(Decline::OverBudget));
                                 }
                             }
                         }
@@ -797,9 +808,11 @@ impl IndexReader for SearchReader {
         }
 
         match ordered_scorer {
-            None => Ok(ReadOutcome::Answer(IndexAnswer::Candidates(
-                CandidateIids::from_set(narrow_iids, partition.memory)?,
-            ))),
+            None => match CandidateIids::from_set(narrow_iids, partition.memory) {
+                Ok(candidates) => Ok(ReadOutcome::Answer(IndexAnswer::Candidates(candidates))),
+                Err(error) if error.kind == Kind::Busy(BusyKind::ResourceExhausted) => Ok(ReadOutcome::Decline(Decline::OverBudget)),
+                Err(error) => Err(error),
+            },
             Some((_, direction)) => {
                 let mut entries: Vec<(TotalF64, Iid)> = ordered_bounds
                     .into_iter()
@@ -809,6 +822,7 @@ impl IndexReader for SearchReader {
                     b_score.cmp(a_score).then_with(|| a_iid.cmp(b_iid))
                 });
                 let stream = futures::stream::iter(entries.into_iter().map(move |(score, iid)| {
+                    let _funded = &candidate_charge;
                     Ok(OrderedEntry {
                         iid,
                         bound: OrderBound::new(OrderKey::Float(score), Some(iid), direction),
@@ -990,6 +1004,7 @@ mod tests {
             columns: &columns,
             predicates: &[],
             order_by: Some(&[order_ok]),
+            top_k: false,
             declarations: std::slice::from_ref(&declaration),
         };
         let claims = SearchClaimProvider.propose(&context);

@@ -737,6 +737,33 @@ async fn bound_portal_executes_the_same_expression_as_a_simple_query() {
 }
 
 #[tokio::test]
+async fn pgwire_returns_inserted_updated_and_deleted_rows_and_resumes_a_returning_portal() {
+    let running = Running::start(ServerConfig::default(), None).await;
+    let mut client = Client::connect(&running.server, None).await;
+    for (sql, fields, completion) in [
+        ("INSERT INTO docs (_id, value) VALUES (1, 'old') RETURNING _id, value", ["1", "old"], "INSERT 0 1"),
+        ("UPDATE docs SET value='new' WHERE _id=1 RETURNING _id, value", ["1", "new"], "UPDATE 1"),
+        ("DELETE FROM docs WHERE _id=1 RETURNING _id, value", ["1", "new"], "DELETE 1"),
+    ] {
+        let frames = client.query(sql).await;
+        assert_eq!(tags(&frames), b"TDCZ");
+        assert_eq!(rows(&frames), [fields.into_iter().map(|text| Some(text.as_bytes().to_vec())).collect::<Vec<_>>()]);
+        assert!(frames.iter().any(|(tag, payload)| *tag == b'C' && *payload == cstring(completion)));
+    }
+
+    client.parse("s", "INSERT INTO docs (_id) VALUES (2), (3) RETURNING _id", &[]).await;
+    client.bind("p", "s").await;
+    client.execute("p", 1).await;
+    client.execute("p", 0).await;
+    client.send(b'S', &[]).await;
+    let frames = client.through(b'Z').await;
+    assert_eq!(tags(&frames), b"12DsDCZ");
+    assert_eq!(rows(&frames), [vec![Some(b"2".to_vec())], vec![Some(b"3".to_vec())]]);
+    drop(client);
+    running.stop().await;
+}
+
+#[tokio::test]
 async fn binary_bind_parameters_and_result_formats_use_declared_oids() {
     let running = Running::start(ServerConfig::default(), None).await;
     let mut client = Client::connect(&running.server, None).await;

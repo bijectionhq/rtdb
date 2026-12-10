@@ -23,6 +23,7 @@ use crate::subquery::{ExpressionInput, ExpressionScope, SubqueryValue, negated_o
 pub(crate) enum ReplacementKey {
     Expression(String),
     Aggregate(Span),
+    Window(Span),
 }
 pub(crate) type Replacements = BTreeMap<ReplacementKey, Field>;
 
@@ -150,8 +151,13 @@ impl ExpressionBinder<'_, '_> {
         input: &mut ExpressionInput<'_>,
         replacements: &Replacements,
     ) -> Result<Expr> {
-        if matches!(expression.kind, ast::ExprKind::Call { .. }) {
-            if let Some(field) = replacements.get(&ReplacementKey::Aggregate(expression.span)) {
+        if let ast::ExprKind::Call { over, .. } = &expression.kind {
+            let key = if over.is_some() {
+                ReplacementKey::Window(expression.span)
+            } else {
+                ReplacementKey::Aggregate(expression.span)
+            };
+            if let Some(field) = replacements.get(&key) {
                 return Ok(field.expression());
             }
         }
@@ -1229,17 +1235,17 @@ pub(crate) fn aggregate_calls(expr: &ast::Expr, output: &mut Vec<(Span, ast::Exp
     Ok(())
 }
 
-pub(crate) fn window_calls(source: &str, expr: &ast::Expr, output: &mut Vec<(String, ast::Expr)>) {
+pub(crate) fn window_calls<'a>(expr: &'a ast::Expr, output: &mut Vec<&'a ast::Expr>) {
     if let ast::ExprKind::InList { expr, .. } = &expr.kind {
-        window_calls(source, expr, output);
+        window_calls(expr, output);
         return;
     }
     if let ast::ExprKind::Call { over: Some(_), .. } = &expr.kind {
-        output.push((expr_key(source, expr), expr.clone()));
+        output.push(expr);
         return;
     }
     for child in children(expr) {
-        window_calls(source, child, output);
+        window_calls(child, output);
     }
 }
 

@@ -109,21 +109,19 @@ Both functions reject fractions outside `[0, 1]` up front with `rtdb.query-opera
 `tests/percentiles.rs` maps `test-ordered-set-aggregates`, `test-aggregate-filter`, and pgwire's `error-propagation`, and adds parameter, type, rank, and syntax assertions.
 These are source regressions; none has executed in Phase 1.
 
-INSERT, UPDATE, and DELETE accept RETURNING select lists and ignore them, as in the pinned planner.
-This includes INSERT RECORDS; ERASE and PATCH reject RETURNING.
-The parser validates select-list syntax without binding its names, functions, subqueries, or typed expressions.
-It checks cast types, literal forms and expression modifiers inside the list and its subqueries.
-The Direct and batch diagnostic entry points replay the reference grammar for rejected INSERT, UPDATE, and DELETE statements, including INSERT VALUES, RECORDS and query sources.
-The replay follows the source, predicates and assignments before it enters RETURNING, so an earlier syntax error takes precedence.
-The listener counts Unicode code points in each line and the lexer retains original UTF-8 byte spans.
-Subqueries also use the ordinary query grammar checks for join constraints, aliases, set operations and row-limiting clauses.
-Its passive borrowed `ReturningClause` descriptor retains the original token spans while the mutation prefix supplies parameter requirements and inline-XTQL descriptors.
-RETURNING-only parameters do not increase the prepared parameter count, and mutation-prefix question marks keep their original indices.
-The retained source SQL and statement span still include the clause.
-The pinned select-list grammar permits empty lists and omitted items after commas; an unqualified wildcard appears once, first or last.
-`tests/returning.rs` maps `ignore-returning-keys-3668`, with static-expansion and transaction-result sources in the transaction crate and shared preparation coverage in the node crate.
-These sources have not been compiled or executed.
-The separate PostgreSQL DML parameter-description path still needs qualification: pinned pgwire retains the client-supplied OID count, while the native shared preparation uses the parsed effective count.
+INSERT, UPDATE, and DELETE accept RETURNING select lists, including INSERT RECORDS.
+The list binds against the inserted row, the updated row, or the deleted row, respectively.
+An UPDATE returns each version it rewrites after change detection.
+The clause contributes parameters, literals and correlated subqueries to ordinary planning.
+PostgreSQL sends the projected rows and their command count, while transaction submission APIs still return the transaction outcome.
+Session RETURNING uses the statement's resolved attempt and requires a transaction without a client retry key.
+ERASE and PATCH reject RETURNING.
+
+A SELECT can use several ROW_NUMBER, LEAD and LAG expressions.
+WINDOW definitions are scoped to that SELECT and can inherit an earlier definition.
+Equal adjacent partitioning and ordering specifications share a window operator.
+Window frames and the existing unsupported function modifiers remain unsupported.
+
 `WITH RECURSIVE` retains the pinned planner's Unsupported anomaly `rtdb.sql/recursive-ctes`, including when the body does not refer to itself.
 Prepared-statement commands, COPY, and database lifecycle commands use the separate shared control parser described below.
 Table names, table aliases and their column lists, INSERT column lists, UPDATE assignment targets, and JOIN USING columns apply XTDB's reserved-word rules.

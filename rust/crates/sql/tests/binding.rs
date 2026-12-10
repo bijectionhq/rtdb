@@ -312,7 +312,7 @@ fn dynamic_temporal_filters_3068_bind_each_dimension() {
 #[test]
 fn insert_plan_keeps_column_names_and_lexical_parameters() {
     let prepared = prepare("INSERT INTO users (_id, region, price) VALUES (?, ?, ?)", &Fixture, &PrepareOptions::default()).unwrap();
-    let Statement::Dml(Dml::Insert { table, input }) = prepared.statement else { panic!("Expected insert") };
+    let Statement::Dml(Dml::Insert { table, input, .. }) = prepared.statement else { panic!("Expected insert") };
     assert_eq!(table.table, TableRef::new("public", "users"));
     assert_eq!(input.schema().fields().iter().map(|field| field.name.as_str()).collect::<Vec<_>>(), ["_id", "region", "price"]);
     assert_eq!(parameters(&input), [0, 1, 2]);

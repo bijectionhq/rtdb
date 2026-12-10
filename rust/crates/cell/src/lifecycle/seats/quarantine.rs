@@ -37,6 +37,9 @@ impl Seats {
     ) -> Result<()> {
         let (segment, held) = self.quarantined(db, evidence, seal)?;
         let through = Lsn(verified_through);
+        if through != held.last {
+            return Err(outside_bound(db, through));
+        }
         let head = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?.head;
         if let Place::Ended { .. } = decide::place(&head, self.me) {
             return Err(super::ended(db));

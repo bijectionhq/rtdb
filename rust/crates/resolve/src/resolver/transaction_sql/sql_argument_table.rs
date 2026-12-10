@@ -48,7 +48,7 @@ impl TransactionSql<'_, '_> {
         {
             let at_argument = |error: Anomaly| error.with_context("arg-idx", index.into());
             let (lowered, query, context) = self.plan_sql_statement(sql, Some(first), &mut planned).map_err(at_argument)?;
-            if let Lowered::Rows(RowWrite { table, input, kind: RowKind::Put { read_at } }) = &lowered
+            if let Lowered::Rows(RowWrite { table, input, kind: RowKind::Put { read_at }, returning: None }) = &lowered
                 && table.database == self.reads.context.database
                 && input.parameter_count() == page.as_record_batch().num_columns()
                 && let Some(maximum) = row_local_max_column(input.as_ref())
@@ -73,13 +73,13 @@ impl TransactionSql<'_, '_> {
                     Err(error) => return Err(error.with_context("sql", sql.into())),
                 }
             }
-            self.execute_lowered(lowered, query, context, Some(first), None)
+            self.execute_lowered(lowered, query, context, Some(first), None, None)
                 .await
                 .map_err(|error| at_argument(error.with_context("sql", sql.into())))?;
         }
         for row in rows {
             let (index, row) = row?;
-            self.execute_sql_typed(sql, Some(row), &mut planned)
+            self.execute_sql_typed(sql, Some(row), &mut planned, None)
                 .await
                 .map_err(|error| error.with_context("arg-idx", index.into()))?;
         }

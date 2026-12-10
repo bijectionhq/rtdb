@@ -4,19 +4,34 @@ use rtdb_plan::{ColumnId, Expr, Field, NamedExpr, Relation, RelationNode, Schema
 use rtdb_sql_syntax::ast;
 use rtdb_value::error::{Anomaly, Result};
 
-use crate::bind::{error, grammar_rejected, identifiers, unsupported};
+use crate::bind::{error, grammar_rejected, identifier, identifiers, unsupported};
 use crate::expression::{ExpressionBinder, Replacements};
 
 pub(crate) struct BoundWindow {
     keys: Vec<NamedExpr>,
     partition_by: Vec<ColumnId>,
     order_by: Vec<SortExpr>,
-    expression: WindowExpr,
+    expressions: Vec<WindowExpr>,
 }
 
 impl BoundWindow {
     pub(crate) fn output(&self) -> &Field {
-        &self.expression.field
+        &self.expressions[0].field
+    }
+
+    pub(crate) fn try_append(&mut self, next: Self) -> std::result::Result<(), Self> {
+        let same_partition = self.partition_by == next.partition_by;
+        let same_order = self.order_by.len() == next.order_by.len()
+            && self.order_by.iter().zip(&next.order_by).all(|(left, right)| {
+                left.descending == right.descending && left.nulls_first == right.nulls_first
+            })
+            && self.keys.iter().zip(&next.keys).all(|(left, right)| left.expr == right.expr);
+        if same_partition && same_order {
+            self.expressions.extend(next.expressions);
+            Ok(())
+        } else {
+            Err(next)
+        }
     }
 
     pub(crate) fn output_schema(&self) -> Result<Schema> {
@@ -24,7 +39,7 @@ impl BoundWindow {
             self.keys
                 .iter()
                 .map(|key| key.field.clone())
-                .chain([self.expression.field.clone()])
+                .chain(self.expressions.iter().map(|expression| expression.field.clone()))
                 .collect(),
         )
     }
@@ -35,16 +50,74 @@ impl BoundWindow {
         } else {
             Arc::new(input.extend(self.keys)?)
         };
-        let schema = input.schema().concat(&Schema::new(vec![self.expression.field.clone()])?)?;
+        let output = Schema::new(self.expressions.iter().map(|expression| expression.field.clone()).collect())?;
+        let schema = input.schema().concat(&output)?;
         Ok(Arc::new(Relation::new(
             schema,
             RelationNode::Window {
                 input,
                 partition_by: self.partition_by,
                 order_by: self.order_by,
-                expressions: vec![self.expression],
+                expressions: self.expressions,
             },
         )?))
+    }
+}
+
+/// A SELECT's definitions in declaration order, with inheritance resolved within that SELECT.
+pub(crate) struct NamedWindows<'a>(BTreeMap<String, WindowSpecification<'a>>);
+
+#[derive(Clone, Copy)]
+struct WindowSpecification<'a> {
+    partition_by: &'a [ast::Expr],
+    order_by: &'a [ast::OrderByExpr],
+    has_frame: bool,
+}
+
+impl<'a> NamedWindows<'a> {
+    pub(crate) fn resolve(definitions: &'a [ast::NamedWindow]) -> Result<Self> {
+        let mut windows = Self(BTreeMap::new());
+        for definition in definitions {
+            let name = identifier(&definition.name).normalized();
+            let specification = windows.inline(&definition.spec)?;
+            if windows.0.insert(name.clone(), specification).is_some() {
+                return Err(error(format!("Duplicate window {name}")));
+            }
+        }
+        Ok(windows)
+    }
+
+    fn named(&self, name: &ast::Ident) -> Result<WindowSpecification<'a>> {
+        let name = identifier(name).normalized();
+        self.0.get(&name).copied().ok_or_else(|| error(format!("Unknown window {name}")))
+    }
+
+    fn inline<'spec>(&self, spec: &'spec ast::WindowSpec) -> Result<WindowSpecification<'spec>>
+    where
+        'a: 'spec,
+    {
+        let mut specification = WindowSpecification {
+            partition_by: &spec.partition_by,
+            order_by: &spec.order_by,
+            has_frame: spec.frame.is_some(),
+        };
+        if let Some(base) = &spec.base_window {
+            let base = self.named(base)?;
+            if !specification.partition_by.is_empty() {
+                return Err(error("A derived window cannot specify PARTITION BY"));
+            }
+            if !specification.order_by.is_empty() && !base.order_by.is_empty() {
+                return Err(error("A derived window cannot override ORDER BY"));
+            }
+            if base.has_frame {
+                return Err(error("A window with a frame cannot be inherited"));
+            }
+            specification.partition_by = base.partition_by;
+            if specification.order_by.is_empty() {
+                specification.order_by = base.order_by;
+            }
+        }
+        Ok(specification)
     }
 }
 
@@ -53,6 +126,7 @@ pub(crate) fn bind_window(
     schema: &Schema,
     call: &ast::Expr,
     replacements: &Replacements,
+    definitions: &NamedWindows<'_>,
 ) -> Result<BoundWindow> {
     let ast::ExprKind::Call {
         name: fn_name,
@@ -77,10 +151,12 @@ pub(crate) fn bind_window(
             grammar_rejected(format!("{construct} on {name}"))
         }
     };
-    let Some(ast::WindowRef::Inline(specification)) = over else {
-        return Err(unsupported("TODO: Window names currently not supported!"));
+    let specification = match over {
+        Some(ast::WindowRef::Inline(specification)) => definitions.inline(specification)?,
+        Some(ast::WindowRef::Named(name)) => definitions.named(name)?,
+        None => return Err(error("Expected an OVER clause")),
     };
-    if specification.frame.is_some() {
+    if specification.has_frame {
         return Err(unsupported("TODO: Window frames currently not supported!"));
     }
     if filter.is_some() || !within_group.is_empty() {
@@ -161,7 +237,7 @@ pub(crate) fn bind_window(
         })
         .collect::<Result<Vec<_>>>()?;
     let field = expressions.internal_field(result_name, function.result_type(schema)?)?;
-    Ok(BoundWindow { keys, partition_by, order_by, expression: WindowExpr { field, function } })
+    Ok(BoundWindow { keys, partition_by, order_by, expressions: vec![WindowExpr { field, function }] })
 }
 
 const REFERENCE_WINDOW_FUNCTIONS: &[&str] = &[

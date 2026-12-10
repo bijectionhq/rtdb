@@ -12,7 +12,7 @@ use std::{sync::{Arc, Mutex, atomic::AtomicI64}, time::Duration};
 use uuid::Uuid;
 use rtdb_blob::{BlobStore as _, ReadContext, StorageRoot, memory::MemoryBlobStore};
 use rtdb_unit_store::{retirement::ObjectRetirement, unit_store::{PlaintextTier, UnitStore}};
-use super::{Collected, Reclamation};
+use super::{Collected, Disposal, Reclamation, disposal};
 
 const DATABASE: Uuid = Uuid::from_u128(0x123456789abcdef0123456789abcdef0);
 const CHILD: Uuid = Uuid::from_u128(0x223456789abcdef0123456789abcdef0);
@@ -402,11 +402,12 @@ async fn a_declared_loss_past_its_seals_disposes_its_dead_tail_while_a_drop_of_t
 
     const DROPPED: Uuid = Uuid::from_u128(0x423456789abcdef0123456789abcdef0);
     let (cell, store) = fixture();
-    cell.create(CHILD).await;
     cell.create(DROPPED).await;
     let store_ref = store.as_ref();
     let collection = CollectionRecords::new(store_ref);
     collection.write_root_register(DATABASE, 1, [(1, [9; 32])], None).await.unwrap();
+    lineage::record_child(store_ref, DROPPED, CHILD, lineage::Birth::Fork { at: 0, as_of: None }).await.unwrap();
+    assert_eq!(disposal(store_ref, CHILD).await.unwrap(), Disposal::Absent);
     let tail = ObjectKey::new(format!("~objects/{}/lost-tail", CHILD.simple())).unwrap();
     cell.raw.plant(&tail, Bytes::from_static(b"lost tail")).await;
     collection.claim(CHILD, Claimant::LogTail(7), None, tail.clone()).await.unwrap();

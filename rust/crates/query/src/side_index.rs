@@ -43,11 +43,12 @@ pub enum Decline {
 
 impl Decline {
     /// The decline for `artefact` when reading it failed with `error`: `Damaged` for a missing or corrupt object,
-    /// `Err` for every other fault (K-17).
+    /// `OverBudget` for exhausted read memory, and `Err` for every other fault (K-17).
     pub fn of_read_error(artefact: &ObjectKey, error: Anomaly) -> Result<Self> {
         let cause = match error.kind {
             Kind::NotFound(NotFoundKind::MissingObject) => DamageCause::Missing,
             Kind::Fault(FaultKind::CorruptObject) => DamageCause::Corrupt,
+            Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted) => return Ok(Self::OverBudget),
             _ => return Err(error),
         };
         Ok(Self::Damaged(Damage { artefact: artefact.clone(), cause }))

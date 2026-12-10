@@ -302,6 +302,15 @@ impl<'input> ParsedStatement<'input> {
         self.parameter_count
     }
 
+    pub fn has_returning(&self) -> bool {
+        match &self.tree.statement {
+            ast::Statement::Insert(insert) => !insert.returning.is_empty(),
+            ast::Statement::Update(update) => !update.returning.is_empty(),
+            ast::Statement::Delete(delete) => !delete.returning.is_empty(),
+            _ => false,
+        }
+    }
+
     pub fn ordered_index_command_tag(&self) -> Option<&'static str> {
         match &self.tree.statement {
             ast::Statement::CreateIndex(index) if index.kind.is_none() => Some("CREATE INDEX"),
@@ -746,15 +755,17 @@ impl OperandResolver<'_> {
         match statement {
             ast::Statement::Query(query) => self.visit_query(query),
             ast::Statement::Xtql(xtql) => self.resolve_xtql(xtql),
-            ast::Statement::Insert(insert) => match &mut insert.source {
-                ast::InsertSource::Query(query) => self.visit_query(query),
-                ast::InsertSource::Records(records) => {
-                    for e in records {
-                        self.visit_expr(e)?;
+            ast::Statement::Insert(insert) => {
+                match &mut insert.source {
+                    ast::InsertSource::Query(query) => self.visit_query(query)?,
+                    ast::InsertSource::Records(records) => {
+                        for e in records {
+                            self.visit_expr(e)?;
+                        }
                     }
-                    Ok(())
                 }
-            },
+                self.visit_select_items(&mut insert.returning)
+            }
             ast::Statement::Update(update) => {
                 for clause in &mut update.temporal {
                     self.visit_temporal(&mut clause.spec)?;
@@ -768,7 +779,7 @@ impl OperandResolver<'_> {
                 if let Some(sel) = &mut update.selection {
                     self.visit_expr(sel)?;
                 }
-                Ok(())
+                self.visit_select_items(&mut update.returning)
             }
             ast::Statement::Delete(delete) => {
                 for clause in &mut delete.temporal {
@@ -777,7 +788,7 @@ impl OperandResolver<'_> {
                 if let Some(sel) = &mut delete.selection {
                     self.visit_expr(sel)?;
                 }
-                Ok(())
+                self.visit_select_items(&mut delete.returning)
             }
             ast::Statement::Erase(erase) => {
                 for clause in &mut erase.temporal {
@@ -922,12 +933,17 @@ impl OperandResolver<'_> {
         }
     }
 
-    fn visit_select(&mut self, select: &mut ast::Select) -> Result<()> {
-        for item in &mut select.projection {
+    fn visit_select_items(&mut self, items: &mut [ast::SelectItem]) -> Result<()> {
+        for item in items {
             if let ast::SelectItem::Expr { expr, .. } = item {
                 self.visit_expr(expr)?;
             }
         }
+        Ok(())
+    }
+
+    fn visit_select(&mut self, select: &mut ast::Select) -> Result<()> {
+        self.visit_select_items(&mut select.projection)?;
         for table in &mut select.from {
             self.visit_table_with_joins(table)?;
         }

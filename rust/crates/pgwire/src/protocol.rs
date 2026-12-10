@@ -166,7 +166,21 @@ impl ResultLayout {
     }
 }
 
-enum PortalState { Query(QueryPortal), Ready }
+struct ReturningPortal {
+    rows: rtdb_tx::resolution::ReturnedRows,
+    read: StatementRead,
+    layout: Option<ResultLayout>,
+    batch: usize,
+    row: usize,
+    sent: u64,
+}
+
+enum PortalState {
+    Query(QueryPortal),
+    Returning(ReturningPortal),
+    ReturningDone(u64),
+    Ready,
+}
 struct PortalBinding {
     statement: Weak<Prepared>,
     _storage: Arc<MemoryReservation>,
@@ -187,7 +201,8 @@ impl Portal {
     fn retention_deadline(&self) -> Option<tokio::time::Instant> {
         match &self.state {
             PortalState::Query(query) => query.cursor.retention_deadline().map(rtdb_effects::Tick::into_tokio),
-            PortalState::Ready => None,
+            PortalState::Returning(returning) => returning.read.retention_deadline().map(rtdb_effects::Tick::into_tokio),
+            PortalState::Ready | PortalState::ReturningDone(_) => None,
         }
     }
 }
@@ -856,6 +871,17 @@ impl ProtocolSession {
                 if self.config.read_only { return Err(Anomaly::from_code(crate::errors::DML_IN_READ_ONLY_SERVER, "DML is not allowed on the READ ONLY server").into()); }
                 if self.session.state().is_read_only() { return Err(Anomaly::from_code(crate::errors::DML_IN_READ_ONLY_TX, "DML is not allowed in a READ ONLY transaction").with_context("query", source.into()).into()); }
                 self.begin_implicit(Some(false))?;
+                if statement.prepared_schema().is_some() {
+                    let token = portal.cancellation.clone();
+                    let _active = self.cancellations.enter(&token);
+                    if matches!(portal.state, PortalState::Ready) {
+                        let (rows, read) = self.session.execute_bound_returning(statement, portal.arguments.clone(), &token).await?;
+                        if commit_dml_before_reply { Box::pin(self.commit()).await?; }
+                        portal.state = PortalState::Returning(ReturningPortal { rows, read, layout: None, batch: 0, row: 0, sent: 0 });
+                    }
+                    return Box::pin(self.stream_returning(portal, command, limit, writer)).await
+                        .map_err(|failure| cancellation_wins(&token, failure));
+                }
                 self.session.state_mut().execute_bound_dml(statement, portal.arguments.clone(), portal.reuse_dml_plan).await?;
                 if commit_dml_before_reply { Box::pin(self.commit()).await?; }
                 match statement.ordered_index_command_tag() {
@@ -914,6 +940,52 @@ impl ProtocolSession {
         }
     }
 
+    async fn stream_returning<W: AsyncWrite + Unpin>(
+        &mut self, portal: &mut Portal, command: &str, limit: usize, writer: &mut Writer<W>,
+    ) -> Step<()> {
+        let command = if command == "INSERT" { "INSERT 0" } else { command };
+        let returning = match &mut portal.state {
+            PortalState::ReturningDone(sent) => return writer.command_rows(command, *sent).await,
+            PortalState::Returning(returning) => returning,
+            _ => return Err(protocol("RETURNING portal has no staged rows").into()),
+        };
+        let columns = portal.columns.as_deref().ok_or_else(|| protocol("RETURNING portal has no column descriptors"))?;
+        let token = &portal.cancellation;
+        let environment = self.environment()?;
+        let memory = self.host.node().query_memory();
+        let mut emitted = 0;
+        while let Some(batch) = returning.rows.batches().get(returning.batch) {
+            if limit != 0 && emitted == limit {
+                break;
+            }
+            ResultLayout::refresh(&mut returning.layout, batch.as_record_batch().schema_ref(), &memory)?;
+            let layout = returning.layout.as_ref().expect("a returned batch has an admitted layout");
+            let rows = (batch.num_rows() - returning.row).min(128);
+            let rows = if limit == 0 { rows } else { rows.min(limit - emitted) };
+            let grant = returning.read.delivery_grant().await?;
+            let handoff = writer.handoff().clone();
+            crate::wire::deliver(&grant, &handoff, token, async {
+                let result = write_result_rows(batch, columns, layout, &environment, &memory, returning.row..returning.row + rows, writer).await;
+                if grant.is_bounded() && !matches!(result, Err(Failure::Delivery(_))) { writer.flush().await?; }
+                result
+            }).await?;
+            returning.row += rows;
+            returning.sent = returning.sent.checked_add(rows as u64).ok_or_else(|| protocol("Result row count overflow"))?;
+            emitted += rows;
+            if returning.row == batch.num_rows() {
+                returning.batch += 1;
+                returning.row = 0;
+            }
+        }
+        if returning.batch < returning.rows.batches().len() {
+            writer.empty(b's').await?;
+            return writer.flush().await;
+        }
+        let sent = returning.sent;
+        portal.state = PortalState::ReturningDone(sent);
+        writer.command_rows(command, sent).await
+    }
+
     async fn stream<W: AsyncWrite + Unpin>(&mut self, portal: &mut Portal, command: &str, limit: usize, writer: &mut Writer<W>) -> Step<()> {
         let columns = portal.columns.as_deref().ok_or_else(|| protocol("Query portal has no column descriptors"))?;
         let token = &portal.cancellation;
@@ -926,32 +998,13 @@ impl ProtocolSession {
             }
             let Some(batch) = &query.batch else { break; };
             let layout = query.layout.as_ref().expect("A result batch has an admitted layout");
-            let schema = batch.as_record_batch().schema_ref();
             let rows = (batch.num_rows() - query.row).min(128);
             let rows = if limit == 0 { rows } else { rows.min(limit - emitted) };
             let grant = query.cursor.delivery_grant().await?;
             let consumption: Step<()> = async {
-                let _scratch = memory.reserve(4096)?;
-                let count = u16::try_from(columns.len()).map_err(|_| protocol("Too many columns"))?;
                 let handoff = writer.handoff().clone();
                 crate::wire::deliver(&grant, &handoff, token, async {
-                    let result: Step<()> = async {
-                        let encoders: Vec<_> = columns.iter().enumerate()
-                            .map(|(index, column)| CellEncoder::new(column.ty, column.format, &layout.types[index], &environment))
-                            .collect();
-                        for row in query.row..query.row + rows {
-                            let mut body = DataRow::new(&memory)?;
-                            body.reserve(2)?;
-                            body.bytes.extend_from_slice(&count.to_be_bytes());
-                            for (index, encoder) in encoders.iter().enumerate() {
-                                let array = batch.as_record_batch().column(index).as_ref();
-                                let cell = rtdb_columnar::ArrowCell { field: schema.field(index), array, row };
-                                write_cell(encoder, cell, &memory, &mut body)?;
-                            }
-                            writer.row_body(&body.bytes).await?;
-                        }
-                        Ok(())
-                    }.await;
+                    let result = write_result_rows(batch, columns, layout, &environment, &memory, query.row..query.row + rows, writer).await;
                     if grant.is_bounded() && !matches!(result, Err(Failure::Delivery(_))) {
                         writer.flush().await?;
                     }
@@ -1123,22 +1176,47 @@ fn pg_parameter_hints(oids: &[i32]) -> (Vec<Option<LogicalType>>, bool) {
 }
 
 fn sql_shape(prepared: PreparedSql, declared_parameters: usize, dynamic_pg: bool) -> Result<PreparedShape> {
-    if prepared.is_dml() {
-        Ok(PreparedShape { kind: PreparedKind::Dml(prepared), columns: None, parameter_count: declared_parameters })
-    } else {
-        let columns = prepared.prepared_schema().map(|schema| {
-            schema
-                .fields()
-                .iter()
-                .map(|field| {
-                    let ty = if dynamic_pg { PgType::Default } else { PgType::from_logical(&field.data_type)? };
-                    Ok(Column { name: field.name.clone(), ty, format: Format::Text })
-                })
-                .collect::<Result<Arc<[Column]>>>()
-        }).transpose()?;
-        let parameter_count = prepared.parameter_count();
-        Ok(PreparedShape { kind: PreparedKind::Query(prepared), columns, parameter_count })
+    let columns = prepared.prepared_schema().map(|schema| {
+        schema
+            .fields()
+            .iter()
+            .map(|field| {
+                let ty = if dynamic_pg { PgType::Default } else { PgType::from_logical(&field.data_type)? };
+                Ok(Column { name: field.name.clone(), ty, format: Format::Text })
+            })
+            .collect::<Result<Arc<[Column]>>>()
+    }).transpose()?;
+    let parameter_count = if prepared.is_dml() && columns.is_none() { declared_parameters } else { prepared.parameter_count() };
+    let kind = if prepared.is_dml() { PreparedKind::Dml(prepared) } else { PreparedKind::Query(prepared) };
+    Ok(PreparedShape { kind, columns, parameter_count })
+}
+
+async fn write_result_rows<W: AsyncWrite + Unpin>(
+    batch: &FundedBatch, columns: &[Column], layout: &ResultLayout, environment: &SessionEnvironment,
+    memory: &Arc<MemoryBudget>, rows: std::ops::Range<usize>, writer: &mut Writer<W>,
+) -> Step<()> {
+    let _scratch = memory.reserve(4096)?;
+    let count = u16::try_from(columns.len()).map_err(|_| protocol("Too many columns"))?;
+    let batch = batch.as_record_batch();
+    if columns.len() != batch.num_columns() {
+        return Err(protocol("Result batch differs from the prepared column descriptors").into());
     }
+    let schema = batch.schema_ref();
+    let encoders: Vec<_> = columns.iter().enumerate()
+        .map(|(index, column)| CellEncoder::new(column.ty, column.format, &layout.types[index], environment))
+        .collect();
+    for row in rows {
+        let mut body = DataRow::new(memory)?;
+        body.reserve(2)?;
+        body.bytes.extend_from_slice(&count.to_be_bytes());
+        for (index, encoder) in encoders.iter().enumerate() {
+            let array = batch.column(index).as_ref();
+            let cell = rtdb_columnar::ArrowCell { field: schema.field(index), array, row };
+            write_cell(encoder, cell, memory, &mut body)?;
+        }
+        writer.row_body(&body.bytes).await?;
+    }
+    Ok(())
 }
 
 /// A failure after the portal was cancelled reports the cancellation, unless the answer could not be delivered.

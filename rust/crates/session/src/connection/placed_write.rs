@@ -19,7 +19,7 @@ use rtdb_cell::database_handle::read_progress::InflightBasis;
 use rtdb_cell::database_handle::transaction::ResolvedEffects;
 use rtdb_keys::claim_reads::ClaimReads;
 use rtdb_query::OverlaidCapture;
-use rtdb_tx::resolution::{ResolutionBatch, WriteIntent};
+use rtdb_tx::resolution::{ResolutionBatch, ReturnedRows, WriteIntent};
 use rtdb_tx::transaction_api::submission::SubmitOptions;
 use rtdb_tx::transaction_result::TransactionResult;
 use rtdb_tx::values::TxOp;
@@ -99,6 +99,19 @@ impl PlacedWrite {
         }
         let database = self.attachment.upgrade().ok_or_else(|| Anomaly::from_code(crate::errors::TRANSACTION_ATTACHMENT, "The database was detached during the transaction"))?;
         apply_staged(database.as_ref(), &mut self.staged, operation).await
+    }
+
+    pub(crate) async fn apply_returning(&mut self, operation: &TxOp) -> Result<ReturnedRows> {
+        let TxOp::Sql { sql, args } = operation else {
+            return Err(Anomaly::from_code(crate::errors::STATEMENT_KIND, "RETURNING requires a SQL mutation"));
+        };
+        if let Some(across) = &mut self.staged.across {
+            let database = self.attachment.upgrade().ok_or_else(|| Anomaly::from_code(
+                crate::errors::TRANSACTION_ATTACHMENT, "The database was detached during the transaction",
+            ))?;
+            across.name(database.name(), operation, &database.memory)?;
+        }
+        self.staged.batch.apply_returning(sql, args.as_ref()).await
     }
 
     pub(crate) fn capture(&self, timezone: String) -> Result<QueryBasis<QueryCapture<Database>>> {

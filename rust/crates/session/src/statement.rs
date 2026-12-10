@@ -67,7 +67,7 @@ struct PreparedData {
 }
 enum PreparedResult {
     Query { schema: Schema, parameter_projection: bool },
-    Dml,
+    Dml { returning: Option<Schema> },
 }
 
 /// An immutable SQL preparation; each query execution binds against its supplied snapshot.
@@ -208,7 +208,7 @@ impl PreparedSql {
         plans: Option<&Arc<SharedPlans>>,
     ) -> Result<Self> {
         let source = parsed.source();
-        if parsed.kind() == StatementKind::Dml {
+        if parsed.kind() == StatementKind::Dml && !parsed.has_returning() {
             let mut options = PrepareOptions { search_path, ..Default::default() };
             let source_reservation = admit_source(source, context, &mut options)?;
             return Self::prepare_parsed(parsed, context, options, &[], false, parameter_hints.is_empty(), source_reservation, plans);
@@ -251,8 +251,20 @@ impl PreparedSql {
         let mut cached = None;
         let result = match parsed.kind() {
             StatementKind::Dml => {
-                if dml_notices { notices = parsed.bind(&context.catalog, &options)?.notices; }
-                PreparedResult::Dml
+                let returning = if dml_notices || parsed.has_returning() {
+                    let prepared = parsed.bind(&context.catalog, &options)?;
+                    notices = prepared.notices;
+                    for (index, ty) in prepared.parameter_types {
+                        if index < count && !options.parameter_types.contains_key(&index) { parameters[index] = ty; }
+                    }
+                    match prepared.statement {
+                        Statement::Dml(dml) => dml.returning().map(|output| output.schema.clone()),
+                        _ => None,
+                    }
+                } else {
+                    None
+                };
+                PreparedResult::Dml { returning }
             }
             StatementKind::Query => {
                 if let Some(plans) = plans { plans.record_read_preparation(); }
@@ -315,8 +327,13 @@ impl PreparedSql {
     pub fn notices(&self) -> &[SqlNotice] { &self.data.notices }
     pub fn ordered_index_command_tag(&self) -> Option<&'static str> { self.data.ordered_index_command_tag }
     pub fn selects_read_settings(&self) -> bool { self.data.snapshot_selector != Default::default() }
-    pub fn is_dml(&self) -> bool { matches!(&self.data.result, PreparedResult::Dml) }
-    pub fn prepared_schema(&self) -> Option<&Schema> { match &self.data.result { PreparedResult::Query { schema, .. } => Some(schema), PreparedResult::Dml => None } }
+    pub fn is_dml(&self) -> bool { matches!(&self.data.result, PreparedResult::Dml { .. }) }
+    pub fn prepared_schema(&self) -> Option<&Schema> {
+        match &self.data.result {
+            PreparedResult::Query { schema, .. } => Some(schema),
+            PreparedResult::Dml { returning } => returning.as_ref(),
+        }
+    }
 
     /// ADBC parameters are positional, have empty field names, and publish unknown nullable types.
     pub fn parameter_schema(&self) -> Result<Schema> {
@@ -995,7 +1012,10 @@ fn retained_bytes(source: &String, options: &PrepareOptions, parameters: &Vec<Lo
     bytes = bytes.checked_add(options.search_path.capacity().checked_mul(std::mem::size_of::<String>()).ok_or_else(size_error)?).and_then(|n| n.checked_add(parameters.capacity().checked_mul(std::mem::size_of::<LogicalType>())?)).ok_or_else(size_error)?;
     bytes = bytes.checked_add(notices.capacity().checked_mul(std::mem::size_of::<SqlNotice>()).ok_or_else(size_error)?).ok_or_else(size_error)?;
     for notice in notices { bytes = bytes.checked_add(notice.message.capacity()).ok_or_else(size_error)?; }
-    if let PreparedResult::Query { schema, .. } = result {
+    if let Some(schema) = match result {
+        PreparedResult::Query { schema, .. } => Some(schema),
+        PreparedResult::Dml { returning } => returning.as_ref(),
+    } {
         for field in schema.fields() { bytes = bytes.checked_add(field.data_type.retained_bytes()?).and_then(|n| n.checked_add(field.name.capacity())).and_then(|n| n.checked_add(256)).ok_or_else(size_error)?; }
     }
     Ok(bytes)

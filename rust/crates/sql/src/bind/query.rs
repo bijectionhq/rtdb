@@ -74,6 +74,7 @@ struct SelectProjection<'a> {
     items: &'a [ast::SelectItem],
     group_by: &'a [ast::Expr],
     having: Option<&'a ast::Expr>,
+    named_windows: &'a [ast::NamedWindow],
     distinct: bool,
 }
 
@@ -487,6 +488,7 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
                 items: &select.projection,
                 group_by: &select.group_by,
                 having: select.having.as_ref(),
+                named_windows: &select.named_windows,
                 distinct: select.distinct,
             },
             order_by,
@@ -521,6 +523,7 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
                             items: &select.projection,
                             group_by: &select.group_by,
                             having: select.having.as_ref(),
+                            named_windows: &select.named_windows,
                             distinct: select.distinct,
                         },
                         if last { order_by } else { None },
@@ -538,7 +541,7 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
         }];
         self.select_projection(
             input,
-            SelectProjection { items: &wildcard, group_by: &[], having: None, distinct: false },
+            SelectProjection { items: &wildcard, group_by: &[], having: None, named_windows: &[], distinct: false },
             order_by,
         )
     }
@@ -566,6 +569,35 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
     fn bind_filter(&mut self, mut input: Arc<Relation>, predicate: &ast::Expr) -> Result<Arc<Relation>> {
         let predicate = self.expression_binder().relational_expr(predicate, &mut input, &BTreeMap::new())?;
         Ok(Arc::new(input.filter(predicate)?))
+    }
+
+    pub(super) fn mutation_returning(
+        &mut self,
+        mut input: Arc<Relation>,
+        items: &[ast::SelectItem],
+        source_columns: BTreeSet<ColumnId>,
+    ) -> Result<(Arc<Relation>, Option<rtdb_plan::Returning>)> {
+        if items.is_empty() {
+            return Ok((input, None));
+        }
+        for item in items {
+            if let ast::SelectItem::Expr { expr, .. } = item {
+                let mut aggregates = Vec::new();
+                crate::expression::aggregate_calls(expr, &mut aggregates)?;
+                let mut windows = Vec::new();
+                crate::expression::window_calls(expr, &mut windows);
+                if !aggregates.is_empty() || !windows.is_empty() {
+                    return Err(error("RETURNING cannot contain an aggregate or window function at its outer level"));
+                }
+            }
+        }
+        let select = SelectProjection { items, group_by: &[], having: None, named_windows: &[], distinct: false };
+        let (expressions, _) = self.select_outputs(
+            &select, None, &mut ExpressionInput::Relational(&mut input), &mut BTreeMap::new(),
+        )?;
+        let schema = Schema::new(expressions.iter().map(|named| named.field.clone()).collect())?;
+        let input = Arc::new(input.extend(expressions)?);
+        Ok((input, Some(rtdb_plan::Returning { schema, source_columns })))
     }
 
     fn select_projection(
@@ -639,7 +671,7 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
             }
             let mut deferred = DeferredExpressionInput::new(source.concat(&Schema::new(aggregate_fields)?)?);
             let ((projected, names), demand) = self.with_inferred_group_scope(&source, |context| {
-                context.select_outputs(&select, &mut ExpressionInput::Deferred(&mut deferred), &mut replacements)
+                context.select_outputs(&select, order_by, &mut ExpressionInput::Deferred(&mut deferred), &mut replacements)
             })?;
             let keys = source
                 .fields()
@@ -654,7 +686,7 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
                 input = aggregate_relation(input, named_groups, aggregates)?;
             }
             let (projected, names) =
-                self.select_outputs(&select, &mut ExpressionInput::Relational(&mut input), &mut replacements)?;
+                self.select_outputs(&select, order_by, &mut ExpressionInput::Relational(&mut input), &mut replacements)?;
             (input, projected, names)
         };
         let mut distinct = select.distinct;
@@ -730,6 +762,7 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
     fn select_outputs(
         &mut self,
         select: &SelectProjection<'_>,
+        order_by: Option<&[ast::OrderByExpr]>,
         input: &mut ExpressionInput<'_>,
         replacements: &mut Replacements,
     ) -> Result<(Vec<NamedExpr>, BTreeSet<String>)> {
@@ -738,21 +771,34 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
             let predicate = self.expression_binder().expr_bound(having, input, replacements)?;
             input.attach(ExpressionAttachment::Filter(predicate))?;
         }
+        let definitions = crate::window::NamedWindows::resolve(select.named_windows)?;
         let mut windows = Vec::new();
         for item in projection {
             if let ast::SelectItem::Expr { expr, .. } = item {
-                crate::expression::window_calls(self.expressions.source(), expr, &mut windows);
+                crate::expression::window_calls(expr, &mut windows);
             }
         }
-        if windows.len() > 1 {
-            return Err(unsupported("TODO: only one window function supported at the moment!"));
+        for order in order_by.into_iter().flatten() {
+            crate::expression::window_calls(&order.expr, &mut windows);
         }
-        if let Some((key, function)) = windows.pop() {
+        let schema = input.relational_schema()?;
+        let mut bound: Vec<crate::window::BoundWindow> = Vec::new();
+        for function in windows {
             let window =
-                crate::window::bind_window(&mut self.expression_binder(), input.relational_schema()?, &function, replacements)?;
+                crate::window::bind_window(&mut self.expression_binder(), schema, function, replacements, &definitions)?;
             let field = window.output().clone();
+            replacements.insert(ReplacementKey::Window(function.span), field);
+            match bound.last_mut() {
+                Some(group) => {
+                    if let Err(window) = group.try_append(window) {
+                        bound.push(window);
+                    }
+                }
+                None => bound.push(window),
+            }
+        }
+        for window in bound {
             input.attach(ExpressionAttachment::Window(window))?;
-            replacements.insert(ReplacementKey::Expression(key), field);
         }
         let mut projected = Vec::new();
         for (index, item) in projection

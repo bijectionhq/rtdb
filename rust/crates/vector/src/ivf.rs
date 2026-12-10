@@ -401,57 +401,129 @@ pub struct Cluster {
     pub members: Vec<(Version, Vec<f64>)>,
 }
 
-/// One owner's object, decoded and checked.
-#[derive(Default)]
+/// An owner's selected clusters and nulls, with their retained allocation funded.
 pub struct Loaded {
     pub clusters: Vec<Cluster>,
     pub nulls: Vec<Version>,
+    pub reservation: Arc<MemoryReservation>,
 }
 
-/// Reads and decodes every row of one owner's object, refusing as corrupt anything the format does not allow.
-pub async fn load(pages: &dyn PageReader, root: &RootRef, dimensions: usize, memory: &Arc<MemoryBudget>) -> Result<Loaded> {
-    let rows = cow_tree::scan(pages, root, Vec::new()..vec![FAMILIES_END], memory).await?;
+pub struct Probe<'a> {
+    pub components: &'a [f64],
+    pub recall: f64,
+    pub bounds: TemporalBounds,
+    pub cancellation: &'a dyn CancelCheck,
+}
+
+/// Reads the directory before choosing which member ranges to visit.
+pub async fn load(
+    pages: &dyn PageReader,
+    root: &RootRef,
+    dimensions: usize,
+    probe: Option<Probe<'_>>,
+    memory: &Arc<MemoryBudget>,
+) -> Result<Loaded> {
+    let mut loaded = Loaded { clusters: Vec::new(), nulls: Vec::new(), reservation: memory.reserve(0)? };
+    let charge = Arc::get_mut(&mut loaded.reservation).expect("the reader owns the IVF reservation");
     let components = |bytes: &[u8]| -> Result<Vec<f64>> {
-        if bytes.len() != dimensions * 8 {
+        if bytes.len() != dimensions * size_of::<f64>() {
             return Err(corrupt("Vector components have the wrong length"));
         }
-        Ok(bytes.chunks_exact(8).map(|chunk| f64::from_be_bytes(chunk.try_into().unwrap())).collect())
+        let components: Vec<_> = bytes.chunks_exact(8).map(|chunk| f64::from_be_bytes(chunk.try_into().unwrap())).collect();
+        if !components.iter().all(|value| value.is_finite()) || components.iter().all(|value| *value == 0.0) {
+            return Err(corrupt("Vector components are invalid"));
+        }
+        Ok(components)
     };
-    let mut loaded = Loaded::default();
-    for row in rows {
+    let check_cancelled = || {
+        if probe.as_ref().is_some_and(|probe| probe.cancellation.is_cancelled()) { Err(cancelled()) } else { Ok(()) }
+    };
+    let matches = |version: Version| probe.as_ref().is_none_or(|probe| version.meets(probe.bounds));
+    let bytes_per_vector = dimensions.saturating_mul(size_of::<f64>());
+    cow_tree::visit(pages, root, Vec::new()..vec![MEMBER], &|_| true, memory, |row| {
+        check_cancelled()?;
         let (&family, rest) = row.key.split_first().ok_or_else(|| corrupt("Empty vector key"))?;
-        match family {
-            DIRECTORY => {
-                let cluster = cluster_index(rest)?;
-                if rest.len() != 4 || cluster != loaded.clusters.len() || row.value.len() < 8 {
-                    return Err(corrupt("Vector directory rows are malformed or out of order"));
-                }
-                let radius = f64::from_be_bytes(row.value[..8].try_into().unwrap());
-                if !(radius.is_finite() && radius >= 0.0) {
-                    return Err(corrupt("Vector cluster radius is invalid"));
-                }
-                loaded.clusters.push(Cluster { centroid: components(&row.value[8..])?, radius, members: Vec::new() });
-            }
-            MEMBER => {
-                let cluster = cluster_index(rest)?;
-                let version = Version::decode(&rest[4..])?;
-                let target = loaded.clusters.get_mut(cluster).ok_or_else(|| corrupt("Vector member names no cluster"))?;
-                let values = components(&row.value)?;
-                if !values.iter().all(|value| value.is_finite()) || values.iter().all(|value| *value == 0.0) {
-                    return Err(corrupt("Vector member components are invalid"));
-                }
-                target.members.push((version, values));
-            }
-            NULL => loaded.nulls.push(Version::decode(rest)?),
-            _ => return Err(corrupt("Unknown vector key family")),
+        if family != DIRECTORY || rest.len() != 4 || cluster_index(rest)? != loaded.clusters.len()
+            || loaded.clusters.len() >= MAX_CLUSTERS || row.value.len() < 8
+        {
+            return Err(corrupt("Vector directory rows are malformed or out of order"));
+        }
+        let radius = f64::from_be_bytes(row.value[..8].try_into().unwrap());
+        if !(radius.is_finite() && radius >= 0.0) {
+            return Err(corrupt("Vector cluster radius is invalid"));
+        }
+        charge.grow_to(charge.bytes().saturating_add(bytes_per_vector + 2 * size_of::<Cluster>()))?;
+        loaded.clusters.push(Cluster { centroid: components(&row.value[8..])?, radius, members: Vec::new() });
+        Ok(true)
+    }).await?;
+
+    let cluster_count = loaded.clusters.len();
+    charge.grow_to(charge.bytes().saturating_add(cluster_count.saturating_mul(3 * size_of::<usize>())))?;
+    let nprobe = probe_count(cluster_count, probe.as_ref().map_or(1.0, |probe| probe.recall));
+    let selected = probe.as_ref().filter(|_| nprobe < cluster_count)
+        .map(|probe| select_probes(&loaded.clusters, probe.components, nprobe));
+    let mut member_row = |row: Row| {
+        check_cancelled()?;
+        let rest = &row.key[1..];
+        let cluster = cluster_index(rest)?;
+        let version = Version::decode(&rest[4..])?;
+        let target = loaded.clusters.get_mut(cluster).ok_or_else(|| corrupt("Vector member names no cluster"))?;
+        if matches(version) {
+            // Covers retained components, geometric vector growth and the emission heap.
+            charge.grow_to(charge.bytes().saturating_add(bytes_per_vector + 128))?;
+            target.members.push((version, components(&row.value)?));
+        }
+        Ok(true)
+    };
+    if nprobe == cluster_count {
+        cow_tree::visit(pages, root, vec![MEMBER]..vec![NULL], &|_| true, memory, member_row).await?;
+    } else if let Some(selected) = selected {
+        for cluster in selected {
+            let member_key = |index: usize| {
+                let mut key = vec![MEMBER];
+                key.extend_from_slice(&(index as u32).to_be_bytes());
+                key
+            };
+            cow_tree::visit(pages, root, member_key(cluster)..member_key(cluster + 1), &|_| true, memory, &mut member_row).await?;
         }
     }
+
+    cow_tree::visit(pages, root, vec![NULL]..vec![FAMILIES_END], &|_| true, memory, |row| {
+        check_cancelled()?;
+        let version = Version::decode(&row.key[1..])?;
+        if matches(version) {
+            charge.grow_to(charge.bytes().saturating_add(2 * size_of::<Version>()))?;
+            loaded.nulls.push(version);
+        }
+        Ok(true)
+    }).await?;
     Ok(loaded)
 }
 
 fn cluster_index(rest: &[u8]) -> Result<usize> {
     let bytes = rest.get(..4).ok_or_else(|| corrupt("Vector key lacks its cluster"))?;
     Ok(u32::from_be_bytes(bytes.try_into().unwrap()) as usize)
+}
+
+fn probe_count(clusters: usize, recall: f64) -> usize {
+    (clusters as f64 * recall).ceil() as usize
+}
+
+/// Select by cluster lower bound and read the selected ranges in on-disk order.
+fn select_probes(clusters: &[Cluster], probe: &[f64], nprobe: usize) -> Vec<usize> {
+    let probe = unit(probe);
+    let mut ranks: Vec<_> = clusters.iter().enumerate()
+        .map(|(index, cluster)| (TotalF64::new(lower_bound(&probe, cluster)), index))
+        .collect();
+    ranks.sort_unstable();
+    let mut selected: Vec<_> = ranks.into_iter().take(nprobe).map(|(_, index)| index).collect();
+    selected.sort_unstable();
+    selected
+}
+
+fn lower_bound(probe: &[f64], cluster: &Cluster) -> f64 {
+    let reach = (angle(probe, &cluster.centroid) - cluster.radius).max(0.0);
+    1.0 - reach.cos() - RADIUS_SLACK
 }
 
 struct Pending {
@@ -485,9 +557,8 @@ impl Emission {
     ) -> Result<Self> {
         let probe_unit = unit(&probe);
         let mut pending: Vec<Pending> = clusters.into_iter().filter(|cluster| !cluster.members.is_empty()).map(|cluster| {
-            let reach = (angle(&probe_unit, &cluster.centroid) - cluster.radius).max(0.0);
             Pending {
-                lower_bound: TotalF64::new(1.0 - reach.cos() - RADIUS_SLACK),
+                lower_bound: TotalF64::new(lower_bound(&probe_unit, &cluster)),
                 members: cluster.members.into_iter().map(|(version, values)| (version.iid, values)).collect(),
             }
         }).collect();
@@ -637,7 +708,7 @@ mod tests {
         assert_eq!(receipt.spec_digest, spec_digest(&table, "embedding", &[1]));
 
         let pages = PackedPageStore::from_bytes(bytes);
-        let loaded = futures::executor::block_on(load(&pages, receipt.root.as_ref().unwrap(), 3, &memory)).unwrap();
+        let loaded = futures::executor::block_on(load(&pages, receipt.root.as_ref().unwrap(), 3, None, &memory)).unwrap();
         assert_eq!(loaded.nulls.iter().map(|version| version.iid).collect::<Vec<_>>(), [Iid([41; 16])]);
         let probe = vec![1.0, 0.1, 0.25];
         let mut expected: Vec<(TotalF64, Iid)> = loaded.clusters.iter()
@@ -662,6 +733,36 @@ mod tests {
         }
         assert_eq!(nulls[0].iid, Iid([41; 16]));
         assert_eq!(nulls[0].bound.key(), &OrderKey::Null);
+    }
+
+    #[test]
+    fn recall_limits_member_ranges_and_exact_mode_keeps_every_cluster() {
+        let memory = MemoryBudget::new(1 << 20);
+        let pages = PackedPageStore::default();
+        let mut edits = Vec::new();
+        for (cluster, component) in [(0u32, -1.0f64), (1, 1.0)] {
+            let mut key = vec![DIRECTORY];
+            key.extend_from_slice(&cluster.to_be_bytes());
+            let mut value = 0.0f64.to_be_bytes().to_vec();
+            value.extend_from_slice(&component.to_be_bytes());
+            edits.push(Edit::Put(Row { key, value }));
+            let mut key = vec![MEMBER];
+            key.extend_from_slice(&cluster.to_be_bytes());
+            Version {
+                iid: Iid([cluster as u8; 16]), system_from: 0, valid_from: 0, valid_to: 1,
+            }.encode(&mut key);
+            edits.push(Edit::Put(Row { key, value: component.to_be_bytes().to_vec() }));
+        }
+        edits.sort_by(|left, right| edit_key(left).cmp(edit_key(right)));
+        let root = futures::executor::block_on(cow_tree::apply(&pages, None, edits, &NoSummary, &memory)).unwrap().unwrap();
+        let cancellation = rtdb_fold_persisted::derived::CancelFlag::new();
+        let read = |recall| {
+            let probe = Probe { components: &[1.0], recall, bounds: TemporalBounds::default(), cancellation: &cancellation };
+            let loaded = futures::executor::block_on(load(&pages, &root, 1, Some(probe), &memory)).unwrap();
+            loaded.clusters.into_iter().map(|cluster| cluster.members.len()).collect::<Vec<_>>()
+        };
+        assert_eq!(read(0.5), [0, 1]);
+        assert_eq!(read(1.0), [1, 1]);
     }
 
     #[test]
@@ -690,7 +791,7 @@ mod tests {
             .unwrap()
             .unwrap();
         let pages = PackedPageStore::from_bytes(packed.into_bytes());
-        let refused = futures::executor::block_on(load(&pages, &root, 2, &memory)).err().unwrap();
+        let refused = futures::executor::block_on(load(&pages, &root, 2, None, &memory)).err().unwrap();
         assert_eq!(refused.kind, Kind::Fault(FaultKind::CorruptObject));
     }
 }

@@ -339,14 +339,11 @@ impl<'input> StatementBinder<'_, 'input> {
             ast::Statement::Query(query) => Ok(Statement::Query(self.query_binder().query(query)?)),
             ast::Statement::Xtql(xtql) => Ok(Statement::Query(self.query_binder().inline_xtql(xtql)?)),
             ast::Statement::Insert(insert) => {
-                if !insert.returning.is_empty() {
-                    return Err(unsupported("INSERT RETURNING"));
-                }
                 if let ast::InsertSource::Records(records) = &insert.source {
                     let (table, input, _) =
                         self.record_rows(false, &insert.table, &insert.columns, &[], records)?;
                     self.validate_insert_columns(&input)?;
-                    return Ok(Statement::Dml(Dml::Insert { table, input }));
+                    return self.bind_insert_returning(table, input, &insert.returning);
                 }
                 let InsertRows { table, input } = match self.insert_rows(insert) {
                     Ok(rows) => rows,
@@ -363,7 +360,7 @@ impl<'input> StatementBinder<'_, 'input> {
                     }
                 };
                 self.validate_insert_columns(&input)?;
-                Ok(Statement::Dml(Dml::Insert { table, input }))
+                self.bind_insert_returning(table, input, &insert.returning)
             }
             ast::Statement::Patch(patch) => {
                 if !patch.returning.is_empty() {
@@ -393,9 +390,6 @@ impl<'input> StatementBinder<'_, 'input> {
                 Ok(Statement::Dml(Dml::Patch { table, input, valid_time }))
             }
             ast::Statement::Update(update) => {
-                if !update.returning.is_empty() {
-                    return Err(unsupported("UPDATE RETURNING"));
-                }
                 if !update.from.is_empty() {
                     return Err(grammar_rejected("UPDATE FROM"));
                 }
@@ -413,13 +407,7 @@ impl<'input> StatementBinder<'_, 'input> {
                     .query_binder()
                     .mutation_base_table(&update.table, &update.temporal, alias.as_ref(), false)?;
                 let (target, valid_time) = scan_target(&input)?;
-                let target_columns = input
-                    .schema()
-                    .fields()
-                    .iter()
-                    .filter(|field| !matches!(field.name.as_str(), "_valid_time" | "_system_time"))
-                    .map(|field| field.id)
-                    .collect();
+                let target_fields = input.schema().fields().to_vec();
                 if let Some(predicate) = &update.selection {
                     let predicate = self.expression_binder().relational_expr(predicate, &mut input, &BTreeMap::new())?;
                     input = Arc::new(input.filter(predicate)?);
@@ -436,19 +424,19 @@ impl<'input> StatementBinder<'_, 'input> {
                 if assignments.iter().map(|(name, _)| name).collect::<BTreeSet<_>>().len() != assignments.len() {
                     return Err(error("UPDATE repeats an assignment"));
                 }
-                Ok(Statement::Dml(Dml::Update { table: target, input, target_columns, assignments, valid_time }))
+                let input = self.updated_rows(input, &target_fields, &assignments, alias.as_ref(), &target)?;
+                let columns = input.schema().fields().iter().map(|field| field.id).collect();
+                let (input, returning) = self.query_binder().mutation_returning(input, &update.returning, columns)?;
+                Ok(Statement::Dml(Dml::Update { table: target, input, assignments, valid_time, returning }))
             }
             ast::Statement::Delete(delete) => {
-                if !delete.returning.is_empty() {
-                    return Err(unsupported("DELETE RETURNING"));
-                }
-                self.bind_delete(&delete.table, &delete.temporal, delete.alias.as_ref(), delete.selection.as_ref(), false)
+                self.bind_delete(&delete.table, &delete.temporal, delete.alias.as_ref(), delete.selection.as_ref(), Some(&delete.returning))
             }
             ast::Statement::Erase(erase) => {
                 if !erase.returning.is_empty() {
                     return Err(unsupported("ERASE RETURNING"));
                 }
-                self.bind_delete(&erase.table, &erase.temporal, erase.alias.as_ref(), erase.selection.as_ref(), true)
+                self.bind_delete(&erase.table, &erase.temporal, erase.alias.as_ref(), erase.selection.as_ref(), None)
             }
             ast::Statement::Assert(assert) => {
                 let mut input = Arc::new(Relation::unit());
@@ -689,14 +677,80 @@ impl<'input> StatementBinder<'_, 'input> {
         }))
     }
 
+    fn bind_insert_returning(
+        &mut self, table: QualifiedTable, input: Arc<Relation>, items: &[ast::SelectItem],
+    ) -> Result<Statement> {
+        if items.is_empty() {
+            return Ok(Statement::Dml(Dml::Insert { table, input, returning: None }));
+        }
+        let qualifier = table.table.table.clone();
+        let mut input = self.query_binder().rename(input, Some(qualifier.clone()), None)?;
+        let columns = input.schema().fields().iter().map(|field| field.id).collect();
+        if let Some(binding) = self.input.catalog.table(&table)? {
+            let mut absent = Vec::new();
+            for (name, ty) in &binding.columns {
+                if rtdb_format::SystemColumn::from_name(name).is_some()
+                    || input.schema().fields().iter().any(|field| field.name == *name)
+                {
+                    continue;
+                }
+                let field = self.expressions.ids.field(name.clone(), Some(qualifier.clone()), ty.clone().maybe())?;
+                absent.push(NamedExpr { field, expr: Expr::Literal(Value::Null) });
+            }
+            if !absent.is_empty() {
+                input = Arc::new(input.extend(absent)?);
+            }
+        }
+        let (input, returning) = self.query_binder().mutation_returning(input, items, columns)?;
+        Ok(Statement::Dml(Dml::Insert { table, input, returning }))
+    }
+
+    fn updated_rows(
+        &mut self,
+        input: Arc<Relation>,
+        target_fields: &[Field],
+        assignments: &[(String, Expr)],
+        alias: Option<&ast::TableAlias>,
+        table: &QualifiedTable,
+    ) -> Result<Arc<Relation>> {
+        let qualifier = alias.map(|alias| identifier(&alias.name).normalized()).unwrap_or_else(|| table.table.table.clone());
+        let mut output = target_fields.iter()
+            .filter(|field| !assignments.iter().any(|(name, _)| *name == field.name))
+            .map(|field| NamedExpr { field: field.clone(), expr: field.expression() })
+            .collect::<Vec<_>>();
+        let mut evaluated = Vec::with_capacity(assignments.len());
+        let mut differences = Vec::with_capacity(assignments.len());
+        for (name, expression) in assignments {
+            let prior = target_fields.iter().find(|field| field.name == *name);
+            let mut field = self.expressions.ids.field(name.clone(), Some(qualifier.clone()), expression.data_type())?;
+            if let Some(prior) = prior {
+                field.qualifier = prior.qualifier.clone();
+            }
+            differences.push(Expr::unary(
+                UnaryOp::Not,
+                Expr::call(ScalarId::StrictEq, vec![
+                    field.expression(), prior.map(Field::expression).unwrap_or(Expr::Literal(Value::Null)),
+                ])?,
+            ));
+            evaluated.push(NamedExpr { field: field.clone(), expr: expression.clone() });
+            output.push(NamedExpr { field: field.clone(), expr: field.expression() });
+        }
+        let evaluated = Arc::new(input.extend(evaluated)?);
+        let differs = differences.into_iter().reduce(|left, right| Expr::binary(BinaryOp::Or, left, right))
+            .unwrap_or(Expr::Literal(Value::Bool(false)));
+        let changed = evaluated.filter(differs)?;
+        Ok(Arc::new(changed.project(output)?))
+    }
+
     fn bind_delete(
         &mut self,
         table: &ast::ObjectName,
         temporal: &[ast::TemporalClause],
         alias: Option<&ast::Ident>,
         selection: Option<&ast::Expr>,
-        erase: bool,
+        returning: Option<&[ast::SelectItem]>,
     ) -> Result<Statement> {
+        let erase = returning.is_none();
         let alias = alias.map(|a| ast::TableAlias { name: a.clone(), columns: Vec::new(), span: a.span });
         let mut input = self
             .query_binder()
@@ -705,15 +759,17 @@ impl<'input> StatementBinder<'_, 'input> {
             return Err(error("Mutation target must be a base table"));
         };
         let (target, valid_time) = (scan.table.name.clone(), scan.valid_time.clone());
+        let columns = input.schema().fields().iter().map(|field| field.id).collect();
         if let Some(predicate) = selection {
             let predicate = self.expression_binder().relational_expr(predicate, &mut input, &BTreeMap::new())?;
             input = Arc::new(input.filter(predicate)?);
         }
-        Ok(Statement::Dml(if erase {
-            Dml::Erase { table: target, input }
+        if let Some(items) = returning {
+            let (input, returning) = self.query_binder().mutation_returning(input, items, columns)?;
+            Ok(Statement::Dml(Dml::Delete { table: target, input, valid_time, returning }))
         } else {
-            Dml::Delete { table: target, input, valid_time }
-        }))
+            Ok(Statement::Dml(Dml::Erase { table: target, input }))
+        }
     }
 
     fn record_rows(
@@ -742,9 +798,6 @@ impl<'input> StatementBinder<'_, 'input> {
     }
 
     fn insert_rows(&mut self, insert: &ast::Insert) -> std::result::Result<InsertRows, InsertRowsError> {
-        if !insert.returning.is_empty() {
-            return Err(unsupported("INSERT RETURNING").into());
-        }
         let names = insert
             .columns
             .iter()

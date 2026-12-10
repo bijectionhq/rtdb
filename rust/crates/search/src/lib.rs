@@ -17,7 +17,7 @@ pub mod text_fingerprint;
 pub mod errors;
 
 pub use file::{
-    FORMAT_VERSION, Posting, SearchReceipt, SearchSummary, TermLeafHeader,
+    FORMAT_VERSION, Posting, SearchReceipt, SearchSummary, TermLeafHeader, TermPostings,
     build_packed_search_tree, match_phrase, read_term_header, read_term_postings, spec_digest,
     term_bound,
 };

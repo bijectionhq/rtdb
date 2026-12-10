@@ -412,6 +412,9 @@ entity FollowedRead {
     }
 }
 
+-- SELECT can evaluate several window functions with independently ordered partitions.
+-- A named window definition belongs to its SELECT and may inherit an earlier definition in that SELECT.
+
 ---- Rules
 
 rule CaptureReadAtCut {

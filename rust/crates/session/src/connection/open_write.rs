@@ -1,6 +1,6 @@
 use std::future::Future;
 
-use rtdb_tx::values::TxOp;
+use rtdb_tx::{resolution::ReturnedRows, values::TxOp};
 use rtdb_value::error::Result;
 
 use crate::{QueryCapture, node_runtime::Database, connection::{FirstAttempt, PlacedWrite, ClaimedWrite}, session::QueryBasis};
@@ -25,6 +25,12 @@ impl OpenWrite {
 
     pub async fn apply(&mut self, operation: TxOp) -> Result<()> {
         self.staged.apply(operation).await
+    }
+
+    pub async fn apply_returning(&mut self, operation: &TxOp) -> Result<ReturnedRows> {
+        let returned = self.staged.apply_returning(operation).await?;
+        self.read = true;
+        Ok(returned)
     }
 
     /// What a read inside the transaction reads; the transaction's first resolution then knows its client read from it.

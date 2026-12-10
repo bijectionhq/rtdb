@@ -574,6 +574,15 @@ impl Reclamation<'_> {
 
     async fn collect_confirmed(&self, log: &DatabaseLog, head: &Versioned<Head>) -> Result<Collected> {
         log.check_head(&head.value).map_err(rtdb_log::log_error)?;
+        if let Ok(lost) = rtdb_log::lost_end::LostEnd::checked(log.database(), &head.value) {
+            return match self.release_lost(lost).await {
+                Ok(collected) => Ok(collected),
+                Err(LossReleaseRefusal::Await(
+                    rtdb_reclaim::AwaitReason::SuccessorUnrooted { .. } | rtdb_reclaim::AwaitReason::UncertifiedCoverage,
+                )) => Ok(Collected::default()),
+                Err(error) => Err(error.into_anomaly(log.database())),
+            };
+        }
         let lost = rtdb_log::lost_end::LostEnd::is_lost(&head.value);
         self.collect_after_head(log.database(), lost, Some(head)).await
     }
@@ -1198,9 +1207,9 @@ impl Reclamation<'_> {
         let collection = CollectionRecords::new(store);
         let db_id = lost.db();
         match disposal(store, db_id).await? {
-            Disposal::Absent => return Ok(Collected::default()),
+            Disposal::Absent if !lineage::exists(store, db_id).await? => return Ok(Collected::default()),
             Disposal::Disposing => return Ok(self.dispose_pass(db_id).await?.0),
-            Disposal::Undisposed => {}
+            Disposal::Absent | Disposal::Undisposed => {}
         }
         if !collection.has_final_retirement(db_id).await? {
             let rooted = SuccessorRooted::read(store, self.storage.domain_name(), lost).await?;
@@ -1217,10 +1226,14 @@ impl Reclamation<'_> {
         let store = self.storage.store().as_ref();
         let collection = CollectionRecords::new(store);
         let db_id = lost.db();
-        if lost.successor() != dropped.db() || collection.has_final_retirement(db_id).await? || disposal(store, db_id).await? != Disposal::Undisposed {
+        if lost.successor() != dropped.db() || collection.has_final_retirement(db_id).await? {
             return Ok(());
         }
-        self.record_loss_release(db_id).await
+        match disposal(store, db_id).await? {
+            Disposal::Absent if !lineage::exists(store, db_id).await? => Ok(()),
+            Disposal::Disposing => Ok(()),
+            Disposal::Absent | Disposal::Undisposed => self.record_loss_release(db_id).await,
+        }
     }
 
     async fn release(&self, rooted: SuccessorRooted) -> Result<()> {

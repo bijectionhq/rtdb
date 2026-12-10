@@ -230,16 +230,19 @@ pub fn covered(keys: &[i64], ranges: &[KeyRange]) -> bool {
     keys.iter().any(|key| ranges.iter().any(|range| range.start <= *key && *key <= range.end))
 }
 
-/// The postings of one owner's object whose keys lie in `range`, refusing as corrupt any malformed row.
-pub async fn scan(pages: &dyn PageReader, root: &RootRef, range: KeyRange, memory: &Arc<MemoryBudget>) -> Result<Vec<Posting>> {
-    let rows = cow_tree::scan(pages, root, scan_range(range), memory).await?;
-    rows.iter().map(|row| {
+/// Visits the postings in `range` without retaining the matching tree rows.
+pub async fn visit(
+    pages: &dyn PageReader, root: &RootRef, range: KeyRange, memory: &Arc<MemoryBudget>,
+    mut visit: impl FnMut(Posting) -> Result<()> + Send,
+) -> Result<()> {
+    cow_tree::visit(pages, root, scan_range(range), &|_| true, memory, |row| {
         let posting = Posting::decode(&row.key)?;
         if !row.value.is_empty() || posting.key < range.start || posting.key > range.end {
             return Err(corrupt("Spatial posting row is malformed"));
         }
-        Ok(posting)
-    }).collect()
+        visit(posting)?;
+        Ok(true)
+    }).await
 }
 
 fn cancelled() -> Anomaly {
@@ -318,7 +321,10 @@ mod tests {
         let root = receipt.root.as_ref().unwrap();
         let mut found = BTreeSet::new();
         for range in &ranges {
-            found.extend(block_on(scan(&pages, root, *range, &memory)).unwrap().into_iter().map(|posting| posting.iid));
+            block_on(visit(&pages, root, *range, &memory, |posting| {
+                found.insert(posting.iid);
+                Ok(())
+            })).unwrap();
         }
         assert_eq!(found, BTreeSet::from([Iid([1; 16])]));
     }

@@ -131,7 +131,7 @@ fn statement_places(
     match statement {
         Statement::Query(relation) | Statement::Explain { relation, .. } => relation_places(relation, parameters, rows),
         Statement::Dml(dml) => match dml {
-            Dml::Insert { table, input } | Dml::Patch { table, input, .. } => {
+            Dml::Insert { table, input, .. } | Dml::Patch { table, input, .. } => {
                 Ok(combine_places(relation_places(input, parameters, rows)?, written_places(&rows(&table.table), input, parameters)))
             }
             Dml::Update { table, input, assignments, .. } => {
@@ -184,11 +184,12 @@ fn assigned_places(rows: &RowIids, assignments: &[(String, Expr)], parameters: &
 fn column_values(relation: &Relation, index: usize, parameters: &dyn IdentityParameters) -> Option<Vec<EntityId>> {
     match relation.node() {
         RelationNode::Values { rows } => rows.iter().map(|row| constant(row.get(index)?, parameters)).collect(),
-        RelationNode::Project { input, expressions } => {
+        RelationNode::Project { input, expressions } | RelationNode::Rename { input, expressions, .. } => {
             let Expr::Column { id, .. } = &expressions.get(index)?.expr else { return None };
             let inner = input.schema().fields().iter().position(|field| field.id == *id)?;
             column_values(input, inner, parameters)
         }
+        RelationNode::Extend { input, .. } if index < input.schema().len() => column_values(input, index, parameters),
         _ => None,
     }
 }

@@ -17,7 +17,7 @@ use rtdb_value::{
 
 use super::{OpenTransaction, SqlResolve};
 use crate::lower::{session_ops, unnamed_entities};
-use rtdb_tx::resolution::{ResolutionBatch, ResolvedWrite, Resolver, ShardBase};
+use rtdb_tx::resolution::{ResolutionBatch, ResolvedWrite, Resolver, ReturnedRows, ShardBase};
 use rtdb_tx::system_time::{DEFAULT_SYSTEM_TIME_LEAD_MICROS, TimeReq, assign, time_refusal};
 use rtdb_tx::transaction_api::submission::SubmitOptions;
 use rtdb_tx::TxOp;
@@ -120,6 +120,17 @@ impl ResolutionBatch for WriterBatch {
         tx.apply(&operation).await?;
         self.buffer = Some(tx.writes.buffer);
         Ok(())
+    }
+
+    async fn apply_returning(&mut self, sql: &str, arguments: Option<&rtdb_tx::SqlArguments>) -> Result<ReturnedRows> {
+        let buffer = self.buffer.take().ok_or_else(failed)?;
+        let mut tx = OpenTransaction::with_buffer(self.base.clone(), buffer, &self.options, &self.resolve.context);
+        tx.plans = Some(Arc::clone(&self.resolve.plans));
+        tx.reads.claim_reads = Some(Arc::clone(&self.reads));
+        tx.reads.shards = self.shards.clone();
+        let rows = tx.sql().execute_returning(sql, arguments).await?;
+        self.buffer = Some(tx.writes.buffer);
+        Ok(rows)
     }
 
     /// The staged operations and the read evidence their writer must check: across shards, at the read's version, which

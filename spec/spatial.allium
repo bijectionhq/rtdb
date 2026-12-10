@@ -31,6 +31,9 @@ value SpatialClaimOperands {
     has_cover: Boolean
 }
 
+-- Partition reads visit posting ranges incrementally and admit each distinct candidate under the query memory budget.
+-- Capacity refusal is reported as OverBudget and the partition uses the exact route.
+
 ---- Rules
 
 rule PublishSpatialPostings {

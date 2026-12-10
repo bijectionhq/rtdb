@@ -18,40 +18,33 @@ impl Catalog for Fixture {
 }
 
 #[test]
-fn returning_select_lists_do_not_bind_names_functions_or_errors_into_mutations() {
-    for mutation in ["INSERT INTO docs (_id,foo) VALUES (1,'bar')", "INSERT INTO docs RECORDS {_id:1,foo:'bar'}", "UPDATE docs SET foo='toto' WHERE _id=1", "DELETE FROM docs WHERE _id=1"] {
-        let expected = prepare(mutation, &Fixture, &PrepareOptions::default()).unwrap();
-        assert!(matches!(expected.statement, Statement::Dml(_)));
-        for returning in ["* EXCLUDE foo", "_id+1,foo AS bar", "missing,unknown_function(1),1/0", "SUBSTR(NULL)", "DATE 'not-a-date',TIMESTAMP 'not-a-time',CAST(1 AS DECIMAL(100))", "missing IS DISTINCT FROM other", "missing=ALL(ARRAY[1,2])", "percentile_cont(0.5) WITHIN GROUP (ORDER BY missing)", "missing AS DEFAULT", "*,_valid_time AS requested_period", "schema.missing.*", "* RENAME (missing._id AS first,other._id second)", "(SELECT missing FROM absent FOR ALL VALID_TIME)", "(XTQL 'not a query')", "(XTQL ('(fn [x] (rel x [x]))',$8,$9))", "", ",", "missing,,", ",*"] {
-            let sql = format!("{mutation} RETURNING {returning}");
-            let actual = prepare(&sql, &Fixture, &PrepareOptions::default()).unwrap();
-            assert_eq!(actual.statement, expected.statement, "{sql}");
-            assert_eq!(actual.parameter_types, expected.parameter_types, "{sql}");
-            assert_eq!(actual.source, sql);
-            assert_eq!(parse(&sql).unwrap()[0].span.end, sql.trim_end().len());
-        }
+fn returning_binds_the_mutation_row_image_and_projection_names() {
+    for sql in [
+        "INSERT INTO docs (_id,foo) VALUES (1,'bar') RETURNING docs._id AS id, foo",
+        "INSERT INTO docs RECORDS {_id:1,foo:'bar'} RETURNING _id AS id, foo",
+        "UPDATE docs AS d SET foo='toto' WHERE _id=1 RETURNING d._id AS id, d.foo",
+        "DELETE FROM docs WHERE _id=1 RETURNING _id AS id, foo",
+    ] {
+        let prepared = prepare(sql, &Fixture, &PrepareOptions::default()).unwrap();
+        let Statement::Dml(dml) = prepared.statement else { panic!("Expected DML") };
+        let fields = dml.returning().unwrap().schema.fields();
+        assert_eq!(fields.iter().map(|field| field.name.as_str()).collect::<Vec<_>>(), ["id", "foo"]);
+        assert_eq!(prepared.source, sql);
+        assert_eq!(parse(sql).unwrap()[0].span.end, sql.len());
     }
 }
 
 #[test]
-fn only_mutation_prefix_parameters_count_and_keep_their_original_indices() {
-    for (prefix, count) in [
-        ("INSERT INTO docs (_id,foo) VALUES (?,?)", 2),
-        ("INSERT INTO docs RECORDS {_id:?,foo:?}", 2),
-        ("UPDATE docs SET foo=$3 WHERE _id=?", 3),
-        ("DELETE FROM docs WHERE _id=?", 1),
-        ("INSERT INTO docs (_id,foo) XTQL '(fn [id] (rel [{:_id id :foo \"bar\"}] [_id foo]))'", 1),
+fn returning_parameters_follow_mutation_parameters() {
+    for (sql, count) in [
+        ("INSERT INTO docs (_id,foo) VALUES (?,?) RETURNING ?", 3),
+        ("INSERT INTO docs RECORDS {_id:?,foo:?} RETURNING $9", 9),
+        ("UPDATE docs SET foo=$3 WHERE _id=? RETURNING ?", 3),
+        ("DELETE FROM docs WHERE _id=? RETURNING ?, $5", 5),
     ] {
-        let sql = format!("{prefix} RETURNING $100,?,(XTQL '(fn [a b] (rel a [x]))')");
-        assert_eq!(parse(&sql).unwrap()[0].parameter_count(), count);
-        let expected = prepare(prefix, &Fixture, &PrepareOptions::default()).unwrap();
-        let actual = prepare(&sql, &Fixture, &PrepareOptions::default()).unwrap();
-        assert_eq!(actual.statement, expected.statement); assert_eq!(actual.parameter_types, expected.parameter_types);
+        assert_eq!(parse(sql).unwrap()[0].parameter_count(), count, "{sql}");
+        assert!(prepare(sql, &Fixture, &PrepareOptions::default()).is_ok(), "{sql}");
     }
-    assert_eq!(parse("DELETE FROM docs RETURNING ?,$99").unwrap()[0].parameter_count(), 0);
-    assert_eq!(parse("INSERT INTO docs (_id) SELECT 1 RETURNING (XTQL '(fn [a] (rel a [x]))')").unwrap()[0].parameter_count(), 0);
-    let sql = "INSERT INTO docs (_id,foo) VALUES (1,'RETURNING ?') RETURNING \"RETURNING\"";
-    assert_eq!(parse(sql).unwrap()[0].parameter_count(), 0);
 }
 
 #[test]
@@ -68,66 +61,29 @@ fn valid_insert_returning_preserves_the_values_planning_error() {
 
 #[test]
 fn update_scalar_subqueries_remain_valid_with_returning() {
-    let sql = "UPDATE docs SET foo = (SELECT 'toto') WHERE _id = 1 RETURNING \"select\"";
+    let sql = "UPDATE docs SET foo = (SELECT 'toto') WHERE _id = 1 RETURNING foo";
     assert!(parse(sql).is_ok());
     assert!(prepare(sql, &Fixture, &PrepareOptions::default()).is_ok());
 }
 
 #[test]
 fn returning_requires_select_list_syntax_and_is_rejected_by_erase_and_patch() {
-    for returning in ["x FROM docs", "x WHERE TRUE", "x ORDER BY x", "x LIMIT 1", "x UNION SELECT 1", "x FOR ALL VALID_TIME", "DISTINCT x", "x DEFAULT", "x AS 'text'", "x+", "f(", "* EXCLUDE ()", "* RENAME x", "* EXCLUDE t.x", "t.* RENAME t.x AS y", "x,*,y", ",*,y", "*,*", "x,*,", "* EXCEPT (x)", "* REPLACE (1 AS x)", "(XTQL ('bad',1))"] {
+    for returning in ["x FROM docs", "x WHERE TRUE", "x ORDER BY x", "x LIMIT 1", "x UNION SELECT 1", "x+", "f(", "* EXCLUDE ()"] {
         let sql = format!("INSERT INTO docs (_id) VALUES (1) RETURNING {returning}");
         assert!(parse(&sql).is_err(), "{sql}");
     }
-    for sql in ["ERASE FROM docs RETURNING *", "PATCH INTO docs RECORDS {_id:1} RETURNING *"] { assert!(parse(sql).is_err(), "{sql}"); }
-    let sql = "INSERT INTO docs (_id) VALUES (1) RETURNING x WHERE TRUE";
-    let error = parse(sql).unwrap_err();
-    assert_eq!(error.context["span"]["start"], serde_json::json!(sql.find("WHERE").unwrap()));
-}
-
-#[test]
-fn ignored_returning_expressions_still_require_sql_syntax() {
-    for suffix in [
-        "CAST(missing AS BLOB)",
-        "TRY_CAST(missing AS INT)",
-        "CAST(missing AS INT(10))",
-        "missing::BLOB",
-        "TIMESTAMP(3) '2000-01-01'",
-        "unknown_function(CAST(missing AS BLOB))",
-        "(SELECT CAST(missing AS BLOB) FROM absent)",
-        "(SELECT _id FROM absent FOR VALID_TIME AS OF CAST(missing AS BLOB))",
-        "(SELECT _id FROM absent FOR VALID_TIME FROM DATE '2000-01-01')",
-        "(SELECT _id FOR ALL VALID_TIME FROM absent)",
-        "(SELECT _id FROM absent AS z FOR ALL VALID_TIME)",
-        "(SELECT x FROM absent AS l JOIN absent AS r)",
-        "(SELECT x FROM absent AS l JOIN absent AS r USING (l.x))",
-        "(SELECT x FROM (VALUES (1)) AS v(x INT))",
-        "(SELECT TOP 1 x FROM absent)",
-        "(SELECT DISTINCT ON (x) x FROM absent)",
-        "(SELECT x FROM absent FETCH FIRST 1 ROWS WITH TIES)",
-        "(RECORDS ({a: 1}))",
-        "1 <=> 2",
-        "SUBSTRING('abc')",
-        "TRIM('abc', 'a')",
-        "COALESCE()",
-        "COUNT(ALL *)",
-        "ARRAY_AGG(DISTINCT missing)",
-        "ABS('abc' USING OCTETS)",
-        "unknown_function(missing) OVER ()",
-        "LAG(missing, ?) OVER ()",
+    for sql in [
+        "ERASE FROM docs RETURNING *",
+        "PATCH INTO docs RECORDS {_id:1} RETURNING *",
+        "INSERT INTO docs (_id) VALUES (1) RETURNING missing",
+        "DELETE FROM docs RETURNING unknown_function(1)",
+        "DELETE FROM docs RETURNING COUNT(*)",
+        "DELETE FROM docs RETURNING ROW_NUMBER() OVER ()",
     ] {
-        let sql = format!("INSERT INTO docs (_id) VALUES (1) RETURNING {suffix}");
-        let error = parse(&sql).unwrap_err();
-        assert_eq!(error.code.name, "rtdb.sql/sql-error", "{sql}");
+        assert!(prepare(sql, &Fixture, &PrepareOptions::default()).is_err(), "{sql}");
     }
-
-    let sql = "DELETE FROM docs RETURNING CAST(missing AS INT), missing::TEXT, \
-        COUNT(*), LAG(missing, 1) OVER (), CARDINALITY(ARRAY[missing]), SUBSTRING('abc' FROM 1), \
-        ABS(9223372036854775808), (SELECT a FROM absent FOR VALID_TIME FROM ? TO $7), \
-        (SELECT missing FROM absent AS l LEFT JOIN absent AS r USING (\"where\"))";
-    let prepared = prepare(sql, &Fixture, &PrepareOptions::default()).unwrap();
-    assert!(prepared.parameter_types.is_empty());
-    assert!(matches!(prepared.statement, Statement::Dml(_)));
+    let sql = "INSERT INTO docs (_id) VALUES (1) RETURNING x WHERE TRUE";
+    assert!(parse(sql).is_err());
 }
 
 fn parse(sql: &str) -> rtdb_value::error::Result<Vec<rtdb_sql::ParsedStatement<'_>>> {

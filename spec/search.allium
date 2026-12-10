@@ -54,6 +54,9 @@ entity SearchIndex {
     }
 }
 
+-- Partition reads admit decoded postings, intersection state and retained candidates under the query memory budget.
+-- Capacity refusal is reported as OverBudget and the partition uses the exact route.
+
 ---- Rules
 
 rule DefineSearchIndex {

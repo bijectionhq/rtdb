@@ -5,7 +5,7 @@ use rtdb_budget::memory::MemoryReservation;
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_query::{PreparedQuery, QueryContext, QueryCursor};
 use rtdb_columnar::documents::ArrowDocuments;
-use rtdb_tx::values::BoundArgumentRow;
+use rtdb_tx::{SqlArguments, resolution::ReturnedRows, values::BoundArgumentRow};
 use rtdb_value::{error::{Anomaly, Result}, id::{Iid, TableRef}, time::Interval, logical::LogicalType, ordered::StructFields, timestamp::Timestamp, value::Value};
 
 use crate::lower::dml::{self, Lowered, RowKind, RowWrite};
@@ -40,14 +40,30 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
     }
 
     pub(super) async fn execute_sql(&mut self, sql: &str, arguments: Option<&[Value]>) -> Result<()> {
-        self.execute_sql_typed(sql, arguments.map(|values| BoundArgumentRow::Values { values, types: None }), &mut None).await
+        self.execute_sql_typed(sql, arguments.map(|values| BoundArgumentRow::Values { values, types: None }), &mut None, None).await
+    }
+
+    pub(super) async fn execute_returning(&mut self, sql: &str, arguments: Option<&SqlArguments>) -> Result<ReturnedRows> {
+        let mut returned = ReturnedRows::new(&self.reads.context.memory)?;
+        let mut planned = None;
+        match arguments {
+            None => self.execute_sql_typed(sql, None, &mut planned, Some(&mut returned)).await?,
+            Some(arguments) => {
+                for indexed in arguments.indexed_bound_rows() {
+                    let (index, row) = indexed?;
+                    self.execute_sql_typed(sql, Some(row), &mut planned, Some(&mut returned)).await
+                        .map_err(|error| error.with_context("arg-idx", index.into()))?;
+                }
+            }
+        }
+        Ok(returned)
     }
 
     /// `planned` carries one operation's lowered statement from each argument row to the next, which reuses it while
     /// the transaction's catalog answers the planning's lookups the same.
-    async fn execute_sql_typed(&mut self, sql: &str, arguments: Option<BoundArgumentRow<'_>>, planned: &mut Option<PlannedStatement>) -> Result<()> {
+    async fn execute_sql_typed(&mut self, sql: &str, arguments: Option<BoundArgumentRow<'_>>, planned: &mut Option<PlannedStatement>, returned: Option<&mut ReturnedRows>) -> Result<()> {
         let (lowered, query, context) = self.plan_sql_statement(sql, arguments, planned)?;
-        self.execute_lowered(lowered, query, context, arguments, None).await.map_err(|error| error.with_context("sql", sql.into()))
+        self.execute_lowered(lowered, query, context, arguments, None, returned).await.map_err(|error| error.with_context("sql", sql.into()))
     }
 
     fn plan_sql_statement(&self, sql: &str, arguments: Option<BoundArgumentRow<'_>>, planned: &mut Option<PlannedStatement>)
@@ -88,8 +104,11 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
     }
 
     /// `query` is the lowered statement's input already prepared, where its planning prepared one.
-    async fn execute_lowered(&mut self, lowered: Lowered, query: Option<PreparedQuery>, context: Arc<QueryContext>, arguments: Option<BoundArgumentRow<'_>>, syntax: Option<Arc<MemoryReservation>>) -> Result<()> {
-        let RowWrite { table, input, kind } = match lowered {
+    async fn execute_lowered(
+        &mut self, lowered: Lowered, query: Option<PreparedQuery>, context: Arc<QueryContext>,
+        arguments: Option<BoundArgumentRow<'_>>, syntax: Option<Arc<MemoryReservation>>, returned: Option<&mut ReturnedRows>,
+    ) -> Result<()> {
+        let RowWrite { table, input, kind, returning } = match lowered {
             Lowered::Rows(rows) => rows,
             Lowered::Assert { input, message } => {
                 let mut cursor = execute(input, context, arguments, syntax, self.reads.claim_reads.as_deref()).await?;
@@ -110,29 +129,41 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
                 .ok_or_else(|| Anomaly::from_code(rtdb_columnar::errors::MUTATION_SCHEMA, "An update's put has no field its rows were read at"))).transpose()?,
             _ => None,
         };
+        let split = returning.map(|output| {
+            let at = input.schema().len() - output.len();
+            ((0..at).collect::<Vec<_>>(), (at..input.schema().len()).collect::<Vec<_>>())
+        });
         let mut cursor = match query {
             Some(query) => execute_prepared(&input, query, context, arguments, syntax, self.reads.claim_reads.as_deref()).await?,
             None => execute(input, context, arguments, syntax, self.reads.claim_reads.as_deref()).await?,
         };
+        if kind == RowKind::Patch {
+            return Box::pin(self.patch_sql_documents(&table.table, cursor)).await;
+        }
         let memory = &self.reads.context.memory;
-        match kind {
-            // The document patch prepares a put through this dispatcher.
-            RowKind::Patch => Box::pin(self.patch_sql_documents(&table.table, cursor)).await,
-            RowKind::Put { .. } => {
-                while let Some(batch) = cursor.next_batch().await? {
+        let mut returned = returned;
+        while let Some(batch) = cursor.next_batch().await? {
+            let projected = split.as_ref().map(|(columns, _)| batch.project(columns)).transpose()?;
+            let mutation = projected.as_ref().unwrap_or(&batch);
+            match kind {
+                RowKind::Put { .. } => {
                     let rows = self.writes.row_iids(&table.table);
-                    mutation_encoding::stage_put(&mut self.writes.buffer, &table.table, &rows, &batch, read_at, memory)?;
+                    mutation_encoding::stage_put(&mut self.writes.buffer, &table.table, &rows, mutation, read_at, memory)?;
                 }
-                Ok(())
+                RowKind::Delete | RowKind::Erase => {
+                    let tombstone = if kind == RowKind::Delete { Tombstone::Delete } else { Tombstone::Erase };
+                    mutation_encoding::stage_tombstones(&mut self.writes.buffer, &table.table, mutation.as_record_batch(), tombstone, memory)?;
+                }
+                RowKind::Patch => unreachable!("patch is executed before staging a batch"),
             }
-            RowKind::Delete | RowKind::Erase => {
-                let tombstone = if kind == RowKind::Delete { Tombstone::Delete } else { Tombstone::Erase };
-                while let Some(batch) = cursor.next_batch().await? {
-                    mutation_encoding::stage_tombstones(&mut self.writes.buffer, &table.table, batch.as_record_batch(), tombstone, memory)?;
-                }
-                Ok(())
+            if let Some((_, columns)) = &split
+                && let Some(returned) = returned.as_deref_mut()
+                && batch.num_rows() != 0
+            {
+                returned.push(batch.project(columns)?)?;
             }
         }
+        Ok(())
     }
 
     /// Stages a catalog statement in the transaction, which its later statements read.
@@ -346,7 +377,7 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
         };
         let table = QualifiedTable { database: self.reads.context.database.clone(), table: table.clone() };
         let put = dml::patch(table, input, temporal, Some(iids), &context.catalog)?;
-        Box::pin(self.execute_lowered(Lowered::Rows(put), None, context, arguments, None)).await
+        Box::pin(self.execute_lowered(Lowered::Rows(put), None, context, arguments, None, None)).await
     }
 }
 

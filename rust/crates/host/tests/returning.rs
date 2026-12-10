@@ -8,17 +8,19 @@ use rtdb_value::{timestamp::Timestamp, value::Value};
 use tokio_util::sync::CancellationToken;
 
 #[test]
-fn prepared_dml_requires_prefix_arguments_and_retains_full_source_sql() {
+fn prepared_dml_exposes_returning_schema_and_arguments_and_retains_full_sql() {
     let memory = MemoryBudget::new(1 << 25);
     let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
     let context = QueryContext::new(catalog, Arc::clone(&memory), Timestamp(0), "UTC", QueryOptions::default(), &CancellationToken::new()).unwrap();
     for (sql, values) in [
-        ("UPDATE absent SET value=? WHERE _id=? RETURNING $99,?", vec![Value::I64(7), Value::I64(1)]),
-        ("INSERT INTO absent RECORDS {_id:1} RETURNING ?,unknown_function(1)", vec![]),
+        ("UPDATE absent SET value=? WHERE _id=? RETURNING value,?", vec![Value::I64(7), Value::I64(1), Value::I64(9)]),
+        ("INSERT INTO absent RECORDS {_id:1} RETURNING _id", vec![]),
     ] {
         let prepared = PreparedSql::prepare(sql, &context, Default::default()).unwrap();
-        assert!(prepared.is_dml()); assert_eq!(prepared.parameter_count(), values.len());
+        assert!(prepared.is_dml());
+        assert!(prepared.prepared_schema().is_some());
+        assert_eq!(prepared.parameter_count(), values.len());
         let arguments = if values.is_empty() { None } else { Some(SqlArguments::from_rows(vec![values], &memory).unwrap()) };
         let TxOp::Sql { sql: retained, .. } = TxOp::from(prepared.dml_operation(arguments.map(Into::into)).unwrap()) else { panic!("Expected SQL operation") };
         assert_eq!(retained, sql);

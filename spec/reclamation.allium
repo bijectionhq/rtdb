@@ -72,6 +72,9 @@ entity ReclamationState {
     }
 }
 
+-- A checked declared loss with a rooted successor can retire a predecessor that has a lineage manifest but no root objects.
+-- Subsequent collection sweeps the predecessor after its last child and fork edge leave.
+
 ---- Rules
 
 rule CollectUnreachableObjects {

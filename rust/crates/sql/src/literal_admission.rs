@@ -151,15 +151,17 @@ impl LiteralAdmission {
 fn admit_statement(admission: &mut LiteralAdmission, statement: &ast::Statement) -> Result<()> {
     match statement {
         ast::Statement::Query(query) => admit_query(admission, query),
-        ast::Statement::Insert(insert) => match &insert.source {
-            ast::InsertSource::Query(query) => admit_query(admission, query),
-            ast::InsertSource::Records(records) => {
-                for expr in records {
-                    admit_expr(admission, expr)?;
+        ast::Statement::Insert(insert) => {
+            match & insert.source {
+                ast::InsertSource::Query(query) => admit_query(admission, query)?,
+                ast::InsertSource::Records(records) => {
+                    for expr in records {
+                        admit_expr(admission, expr)?;
+                    }
                 }
-                Ok(())
             }
-        },
+            admit_select_items(admission, &insert.returning)
+        }
         ast::Statement::Update(update) => {
             for clause in &update.temporal {
                 admit_temporal(admission, &clause.spec)?;
@@ -173,7 +175,7 @@ fn admit_statement(admission: &mut LiteralAdmission, statement: &ast::Statement)
             if let Some(sel) = &update.selection {
                 admit_expr(admission, sel)?;
             }
-            Ok(())
+            admit_select_items(admission, &update.returning)
         }
         ast::Statement::Delete(delete) => {
             for clause in &delete.temporal {
@@ -182,7 +184,7 @@ fn admit_statement(admission: &mut LiteralAdmission, statement: &ast::Statement)
             if let Some(sel) = &delete.selection {
                 admit_expr(admission, sel)?;
             }
-            Ok(())
+            admit_select_items(admission, &delete.returning)
         }
         ast::Statement::Erase(erase) => {
             for clause in &erase.temporal {
@@ -281,12 +283,17 @@ fn admit_query_body(admission: &mut LiteralAdmission, body: &ast::QueryBody) -> 
     }
 }
 
-fn admit_select(admission: &mut LiteralAdmission, select: &ast::Select) -> Result<()> {
-    for item in &select.projection {
+fn admit_select_items(admission: &mut LiteralAdmission, items: &[ast::SelectItem]) -> Result<()> {
+    for item in items {
         if let ast::SelectItem::Expr { expr, .. } = item {
             admit_expr(admission, expr)?;
         }
     }
+    Ok(())
+}
+
+fn admit_select(admission: &mut LiteralAdmission, select: &ast::Select) -> Result<()> {
+    admit_select_items(admission, &select.projection)?;
     for table in &select.from {
         admit_table_with_joins(admission, table)?;
     }

@@ -86,6 +86,43 @@ impl Session {
         Ok(StatementRead::new(context).with_claim_reads(claim_reads))
     }
 
+    /// Stages a mutation and retains its row output and delivery authority for the same attempt.
+    /// The caller obtains a delivery grant from the returned read before exposing a page.
+    pub async fn execute_bound_returning(
+        &mut self,
+        statement: &crate::PreparedSql,
+        arguments: Option<crate::BoundSqlArguments>,
+        cancellation: &CancellationToken,
+    ) -> Result<(rtdb_tx::resolution::ReturnedRows, StatementRead)> {
+        let autocommit = self.state.auto_commit() && self.state.status() == crate::session::TransactionStatus::Idle;
+        let result = async {
+            let returned = cancellation.run_until_cancelled(self.state.stage_bound_returning(statement, arguments)).await
+                .ok_or_else(|| Anomaly::from_code(rtdb_query_operators::errors::QUERY_CANCELLED, "RETURNING was cancelled"))??;
+            let read = self.open_statement_read(cancellation, true).await?;
+            if autocommit {
+                let committed = self.state.commit_tx(Some(crate::session::CommitMode::Sync)).await?;
+                match committed {
+                    crate::session::CommitResult::Executed(rtdb_tx::transaction_result::TransactionResult::Committed { .. }) => {}
+                    crate::session::CommitResult::Executed(tx) => {
+                        return Err(tx.error().cloned().unwrap_or_else(|| Anomaly::from_code(
+                            crate::errors::COMMIT_MODE, "RETURNING requires a committed transaction",
+                        )));
+                    }
+                    _ => return Err(Anomaly::from_code(crate::errors::COMMIT_MODE, "Synchronous submission returned no transaction result")),
+                }
+            }
+            Ok((returned, read))
+        }.await;
+        if result.is_err() {
+            if autocommit {
+                self.state.rollback_tx()?;
+            } else {
+                self.state.fail_transaction();
+            }
+        }
+        result
+    }
+
     pub async fn capture_statement_read(
         &mut self, cancellation: &CancellationToken,
     ) -> Result<(QueryBasis<QueryCapture<Database>>, StatementRead)> {

@@ -11,13 +11,12 @@ use rtdb_lang::spatial::{Location, Predicate, WORK_BYTES, WORK_STEPS};
 use rtdb_plan::{AccessClaim, BinaryOp, ClaimContext, ClaimProvider, ClaimShape, Expr, ParameterIndex, ScalarId};
 use rtdb_query::{Decline, IndexAnswer, IndexReader, PartitionReadContext, ReadOutcome, SideIndexPlugin};
 use rtdb_query_scan::CandidateIids;
-use rtdb_value::{error::{Anomaly, Result}, id::{Iid, TableRef}, numeric, time::EventOp, value::Value};
+use rtdb_value::{error::{Anomaly, BusyKind, Kind, Result}, id::{Iid, TableRef}, numeric, time::EventOp, value::Value};
 
 use crate::postings::{self, Keys, SpatialReceipt};
 
 pub const SPATIAL_KIND: KindId = KindId::literal("spatial");
 pub const SPATIAL_FORMAT: FormatGeneration = FormatGeneration::new(postings::FORMAT_VERSION).unwrap();
-const MAX_CANDIDATES: usize = 100_000;
 pub const TAGGED_WKB_V1: &str = "tagged-wkb-v1";
 
 pub const DESCRIPTOR: KindDescriptor = KindDescriptor {
@@ -379,6 +378,15 @@ impl IndexReader for SpatialReader {
         }
 
         let mut candidates: BTreeSet<Iid> = BTreeSet::new();
+        let mut charge = partition.memory.reserve(0)?;
+        let mut add = |iid| {
+            let allocation = Arc::get_mut(&mut charge).expect("the reader owns the candidate reservation");
+            if !candidates.contains(&iid) {
+                allocation.grow_to(allocation.bytes().saturating_add(64))?;
+                candidates.insert(iid);
+            }
+            Ok::<_, Anomaly>(())
+        };
         for (object, receipt) in owners {
             if partition.cancellation.is_cancelled() {
                 return Err(cancelled());
@@ -386,13 +394,17 @@ impl IndexReader for SpatialReader {
             let Some(root) = &receipt.root else { continue };
             let pages = ResidencyPageReader::new(Arc::clone(partition.storage), object.clone());
             for range in &ranges {
-                let found = match postings::scan(&pages, root, *range, partition.memory).await {
-                    Ok(found) => found,
-                    Err(error) => return declined(Decline::of_read_error(&object, error)?),
-                };
-                candidates.extend(found.iter().filter(|posting| posting.meets(partition.bounds)).map(|posting| posting.iid));
-                if candidates.len() > MAX_CANDIDATES {
-                    return declined(Decline::OverBudget);
+                let collect = postings::visit(&pages, root, *range, partition.memory, |posting| {
+                    if partition.cancellation.is_cancelled() {
+                        return Err(cancelled());
+                    }
+                    if posting.meets(partition.bounds) {
+                        add(posting.iid)?;
+                    }
+                    Ok(())
+                }).await;
+                if let Err(error) = collect {
+                    return declined(Decline::of_read_error(&object, error)?);
                 }
             }
         }
@@ -417,18 +429,19 @@ impl IndexReader for SpatialReader {
                         Keys::Null => {}
                         Keys::Refused => return declined(Decline::NotCovered),
                         Keys::Covering(keys) => {
-                            if postings::covered(&keys, &ranges) {
-                                candidates.insert(header.iid);
-                                if candidates.len() > MAX_CANDIDATES {
-                                    return declined(Decline::OverBudget);
-                                }
+                            if postings::covered(&keys, &ranges) && add(header.iid).is_err() {
+                                return declined(Decline::OverBudget);
                             }
                         }
                     }
                 }
             }
         }
-        Ok(ReadOutcome::Answer(IndexAnswer::Candidates(CandidateIids::from_set(candidates, partition.memory)?)))
+        match CandidateIids::from_set(candidates, partition.memory) {
+            Ok(candidates) => Ok(ReadOutcome::Answer(IndexAnswer::Candidates(candidates))),
+            Err(error) if error.kind == Kind::Busy(BusyKind::ResourceExhausted) => declined(Decline::OverBudget),
+            Err(error) => Err(error),
+        }
     }
 }
 

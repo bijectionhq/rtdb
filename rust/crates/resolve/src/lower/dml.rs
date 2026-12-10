@@ -21,6 +21,7 @@ pub struct RowWrite {
     pub table: QualifiedTable,
     pub input: Arc<Relation>,
     pub kind: RowKind,
+    pub returning: Option<Schema>,
 }
 
 /// The row effect each row of a [`RowWrite`] stages, and the shape its input has for it.
@@ -53,44 +54,26 @@ fn instant_type() -> LogicalType { LogicalType::Scalar(ScalarType::Timestamp { u
 fn timestamp_literal(value: i64) -> Expr { Expr::Literal(Value::Timestamp { value, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) }) }
 
 fn lower_dml(dml: Dml) -> Result<Lowered> {
-    let rows = |table, input, kind| Lowered::Rows(RowWrite { table, input, kind });
+    let rows = |table, input, kind, returning| Lowered::Rows(RowWrite { table, input, kind, returning });
     Ok(match dml {
-        Dml::Insert { table, input } => {
-            if !input.schema().fields().iter().any(|field| field.name == "_id") { return Err(invalid("INSERT requires an _id column")); }
-            rows(table, put(input)?, RowKind::Put { read_at: None })
-        }
-        Dml::Update { table, input, target_columns, assignments, .. } => {
-            let mut allocator = allocator(&input)?;
-            let old: BTreeMap<_, _> = input.schema().fields().iter().filter(|field| target_columns.contains(&field.id)).map(|field| (field.name.clone(), field.expression())).collect();
-            let mut expressions = Vec::new();
-            for field in input.schema().fields().iter().filter(|field| target_columns.contains(&field.id)) {
-                if !assignments.iter().any(|(name, _)| name == &field.name) { expressions.push(NamedExpr { field: field.clone(), expr: field.expression() }); }
+        Dml::Insert { table, input, returning } => {
+            if !input.schema().fields().iter().any(|field| field.name == "_id" && is_write_column(field, returning.as_ref())) {
+                return Err(invalid("INSERT requires an _id column"));
             }
-            let mut evaluated = Vec::with_capacity(assignments.len());
-            let mut differences = Vec::with_capacity(assignments.len());
-            for (name, expression) in assignments {
-                let field = allocator.field(name.clone(), None, expression.data_type())?;
-                differences.push(Expr::unary(
-                    UnaryOp::Not,
-                    Expr::call(
-                        rtdb_plan::ScalarId::StrictEq,
-                        vec![field.expression(), old.get(&name).cloned().unwrap_or(Expr::Literal(Value::Null))],
-                    )?,
-                ));
-                evaluated.push(NamedExpr { field: field.clone(), expr: expression });
-                expressions.push(NamedExpr { field: field.clone(), expr: field.expression() });
-            }
-            let evaluated = if evaluated.is_empty() { input } else { Arc::new(input.extend(evaluated)?) };
-            let differs = differences.into_iter().reduce(|left, right| Expr::binary(BinaryOp::Or, left, right)).unwrap_or(Expr::Literal(Value::Bool(false)));
-            let changed = Arc::new(evaluated.filter(differs)?);
-            let updated = Arc::new(changed.project(expressions)?);
-            let (input, read_at) = update_put(updated)?;
-            rows(table, input, RowKind::Put { read_at })
+            let (input, _) = put_columns(input, false, returning.as_ref())?;
+            rows(table, input, RowKind::Put { read_at: None }, returning.map(|output| output.schema))
         }
-        Dml::Delete { table, input, .. } => rows(table, select(input, &["_iid", "_valid_from", "_valid_to"])?, RowKind::Delete),
+        Dml::Update { table, input, returning, .. } => {
+            let (input, read_at) = put_columns(input, true, returning.as_ref())?;
+            rows(table, input, RowKind::Put { read_at }, returning.map(|output| output.schema))
+        }
+        Dml::Delete { table, input, returning, .. } => {
+            let input = select(input, &["_iid", "_valid_from", "_valid_to"], returning.as_ref())?;
+            rows(table, input, RowKind::Delete, returning.map(|output| output.schema))
+        }
         Dml::Erase { table, input } => {
-            let input = select(input, &["_iid"])?;
-            rows(table, Arc::new(Relation::new(input.schema().clone(), RelationNode::Distinct { input })?), RowKind::Erase)
+            let input = select(input, &["_iid"], None)?;
+            rows(table, Arc::new(Relation::new(input.schema().clone(), RelationNode::Distinct { input })?), RowKind::Erase, None)
         }
         Dml::Assert { input, message } => Lowered::Assert { input, message },
         Dml::Patch { table, input, valid_time } => {
@@ -100,7 +83,7 @@ fn lower_dml(dml: Dml) -> Result<Lowered> {
             let doc = Expr::Struct(input.schema().fields().iter().map(|field| (field.name.clone(), field.expression())).collect());
             let expressions = [("doc", doc), ("_valid_from", instant_cast(from.to_expr(true))), ("_valid_to", instant_cast(to.to_expr(false)))].into_iter()
                 .map(|(name, expr)| Ok(NamedExpr { field: binder.field(name, None, expr.data_type())?, expr })).collect::<Result<_>>()?;
-            rows(table, Arc::new(input.project(expressions)?), RowKind::Patch)
+            rows(table, Arc::new(input.project(expressions)?), RowKind::Patch, None)
         }
     })
 }
@@ -138,7 +121,7 @@ pub fn patch(table: QualifiedTable, input: Arc<Relation>, valid_time: TemporalFi
     let doc_args = vec![Expr::column(old_doc.id, old_doc.data_type.maybe()), new_doc];
     let doc = Expr::call(rtdb_plan::ScalarId::Patch, doc_args)?;
     let expressions = [("_valid_from", instant_cast(Expr::Coalesce(vec![old_from.expression(), from_expr]))), ("_valid_to", instant_cast(Expr::Coalesce(vec![old_to.expression(), to_expr]))), ("doc", doc)].into_iter().map(|(name, expr)| Ok(NamedExpr { field: binder.field(name, None, expr.data_type())?, expr })).collect::<Result<_>>()?;
-    Ok(RowWrite { table, input: Arc::new(joined.project(expressions)?), kind: RowKind::Put { read_at: None } })
+    Ok(RowWrite { table, input: Arc::new(joined.project(expressions)?), kind: RowKind::Put { read_at: None }, returning: None })
 }
 
 /// Builds typed [`PatchEndpoint`]s directly from the valid-time clause (Pass I §3.6, M23).
@@ -181,24 +164,18 @@ fn bind_patch_endpoint(expression: Expr, unbounded: i64) -> Result<PatchEndpoint
     }
 }
 
-/// The put of `input`'s rows: their valid time, defaulted, and their document.
-fn put(input: Arc<Relation>) -> Result<Arc<Relation>> {
-    let (put, _) = put_columns(input, false)?;
-    Ok(put)
-}
-
-/// The put of an update's rows, which also keeps the `_iid` each row was read at as the field it names.
-fn update_put(input: Arc<Relation>) -> Result<(Arc<Relation>, Option<ColumnId>)> {
-    put_columns(input, true)
-}
-
-fn put_columns(input: Arc<Relation>, read_at: bool) -> Result<(Arc<Relation>, Option<ColumnId>)> {
+/// The put of the row image, including an update's read IID and the fields returned to a caller.
+fn put_columns(input: Arc<Relation>, read_at: bool, returning: Option<&Returning>) -> Result<(Arc<Relation>, Option<ColumnId>)> {
     let mut allocator = allocator(&input)?;
-    let find = |name: &str| input.schema().fields().iter().find(|field| field.name == name).map(Field::expression);
+    let find = |name: &str| input.schema().fields().iter()
+        .find(|field| field.name == name && is_write_column(field, returning)).map(Field::expression);
     let now = Expr::call(rtdb_plan::ScalarId::CurrentTimestamp, vec![])?;
     let from = instant_cast(Expr::Coalesce(vec![find("_valid_from").unwrap_or(Expr::Literal(Value::Null)), now]));
     let to = instant_cast(Expr::Coalesce(vec![find("_valid_to").unwrap_or(Expr::Literal(Value::Null)), timestamp_literal(i64::MAX)]));
-    let fields = input.schema().fields().iter().filter(|field| !["_iid", "_valid_from", "_valid_to", "_system_from", "_system_to"].contains(&field.name.as_str())).cloned().collect();
+    let fields = input.schema().fields().iter().filter(|field| {
+        is_write_column(field, returning)
+            && !["_iid", "_valid_from", "_valid_to", "_system_from", "_system_to", "_valid_time", "_system_time"].contains(&field.name.as_str())
+    }).cloned().collect();
     let mut expressions = [("_valid_from", from), ("_valid_to", to), ("doc", Expr::RowCopy(fields))].into_iter()
         .map(|(name, expr)| Ok(NamedExpr { field: allocator.field(name, None, expr.data_type())?, expr })).collect::<Result<Vec<_>>>()?;
     let read_at = match find("_iid").filter(|_| read_at) {
@@ -210,17 +187,30 @@ fn put_columns(input: Arc<Relation>, read_at: bool) -> Result<(Arc<Relation>, Op
         }
         None => None,
     };
+    expressions.extend(returned_expressions(returning));
     Ok((Arc::new(input.project(expressions)?), read_at))
 }
 
 fn instant_cast(expr: Expr) -> Expr { Expr::cast_target(expr, rtdb_plan::CastTarget::fixed(instant_type())) }
-fn select(input: Arc<Relation>, names: &[&str]) -> Result<Arc<Relation>> {
-    let expressions = names.iter().map(|name| {
-        let field = input.schema().fields().iter().find(|field| field.name == *name).ok_or_else(|| invalid(format!("A row statement's input has no {name}")))?;
+fn select(input: Arc<Relation>, names: &[&str], returning: Option<&Returning>) -> Result<Arc<Relation>> {
+    let mut expressions = names.iter().map(|name| {
+        let field = input.schema().fields().iter().find(|field| field.name == *name && is_write_column(field, returning)).ok_or_else(|| invalid(format!("A row statement's input has no {name}")))?;
         Ok(NamedExpr { field: field.clone().unqualified(), expr: field.expression() })
-    }).collect::<Result<_>>()?;
+    }).collect::<Result<Vec<_>>>()?;
+    expressions.extend(returned_expressions(returning));
     Ok(Arc::new(input.project(expressions)?))
 }
+
+fn is_write_column(field: &Field, returning: Option<&Returning>) -> bool {
+    returning.is_none_or(|output| output.source_columns.contains(&field.id))
+}
+
+fn returned_expressions(returning: Option<&Returning>) -> impl Iterator<Item = NamedExpr> + '_ {
+    returning.into_iter().flat_map(|output| output.schema.fields()).map(|field| NamedExpr {
+        field: field.clone(), expr: field.expression(),
+    })
+}
+
 fn allocator(input: &Relation) -> Result<Binder> {
     Binder::after(input.schema())
 }

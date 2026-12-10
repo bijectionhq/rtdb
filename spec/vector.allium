@@ -89,7 +89,12 @@ rule ExecuteRankedIvfQuery {
 
 rule StreamCoveredVectorPartition {
     -- Pass K K-14r, K-31: the reader streams a covered partition in ascending cosine_distance order computed by the row kernel's arithmetic,
-    -- opening IVF clusters lazily in order of a sound lower bound, so a limited sort stops before the far clusters.
+    -- A bounded sort with a declared recall below one reads the ceiling of recall times the number of clusters of each owner.
+    -- The probe chooses clusters by the smallest angular lower bounds before reading the member ranges.
+    -- This probing policy is a heuristic target for recall.
+    -- Exact mode, including unbounded sorts and recall one, keeps all member ranges eligible.
+    -- Within the selected ranges, emission opens clusters by lower bound and can stop once the sort has enough rows.
+    -- Live versions and null candidates are retained independently of the probe count.
     when: VectorPartitionStreamed(gen, probe, stream)
     requires: gen.present
         and gen.digest_valid
@@ -109,6 +114,7 @@ rule StreamCoveredVectorPartition {
 rule DeclineVectorPartition {
     -- The reader declines whenever the exact route could answer differently: a probe the kernel refuses or nulls,
     -- an owner holding a refused vector, or a live row the kernel refuses; the exact route then reports any refusal.
+    -- The partition also declines when its query memory allowance refuses the retained candidate data.
     when: VectorPartitionDeclined(gen, probe)
     requires: not probe.accepted
         or probe.dimensions != gen.definition.dimensions

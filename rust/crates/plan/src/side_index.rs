@@ -39,6 +39,8 @@ pub struct ClaimContext<'a> {
     pub columns: &'a [Field],
     pub predicates: &'a [Expr],
     pub order_by: Option<&'a [SortExpr]>,
+    /// Whether this ordering feeds a bounded result.
+    pub top_k: bool,
     pub declarations: &'a [IndexDeclaration],
 }
 
@@ -84,7 +86,7 @@ pub fn attach_claims(
     if providers.is_empty() || declarations.is_empty() {
         return Ok(relation);
     }
-    attach_claims_inner(relation, providers, declarations, None)
+    attach_claims_inner(relation, providers, declarations, None, false)
 }
 
 fn attach_claims_inner(
@@ -92,6 +94,7 @@ fn attach_claims_inner(
     providers: &[&dyn ClaimProvider],
     declarations: &[IndexDeclaration],
     enclosing_order: Option<&[SortExpr]>,
+    top_k: bool,
 ) -> Result<Arc<Relation>> {
     stacker::maybe_grow(256 * 1024, 2 * 1024 * 1024, || match relation.node() {
         RelationNode::Sort { input, order_by } => {
@@ -100,6 +103,7 @@ fn attach_claims_inner(
                 providers,
                 declarations,
                 Some(order_by.as_slice()),
+                false,
             )?;
             if Arc::ptr_eq(&next, input) {
                 return Ok(relation);
@@ -115,6 +119,7 @@ fn attach_claims_inner(
                 providers,
                 declarations,
                 Some(order_by.as_slice()),
+                fetch.is_some(),
             )?;
             if Arc::ptr_eq(&next, input) {
                 return Ok(relation);
@@ -135,6 +140,7 @@ fn attach_claims_inner(
                 providers,
                 declarations,
                 enclosing_order,
+                top_k,
             )?;
             if Arc::ptr_eq(&next, input) {
                 return Ok(relation);
@@ -151,6 +157,7 @@ fn attach_claims_inner(
                 providers,
                 declarations,
                 translated.as_deref(),
+                top_k,
             )?;
             if Arc::ptr_eq(&next, input) {
                 return Ok(relation);
@@ -167,6 +174,7 @@ fn attach_claims_inner(
                 providers,
                 declarations,
                 translated.as_deref(),
+                top_k,
             )?;
             if Arc::ptr_eq(&next, input) {
                 return Ok(relation);
@@ -183,6 +191,7 @@ fn attach_claims_inner(
                 providers,
                 declarations,
                 translated.as_deref(),
+                top_k,
             )?;
             if Arc::ptr_eq(&next, input) {
                 return Ok(relation);
@@ -202,6 +211,7 @@ fn attach_claims_inner(
                 columns: &scan.columns,
                 predicates: &scan.predicates,
                 order_by: enclosing_order,
+                top_k,
                 declarations,
             };
             let next_claim = select_claim(providers, &context);
@@ -216,7 +226,7 @@ fn attach_claims_inner(
             )?))
         }
         _ => crate::with_children(&relation, |child| {
-            attach_claims_inner(Arc::clone(child), providers, declarations, None)
+            attach_claims_inner(Arc::clone(child), providers, declarations, None, false)
         }),
     })
 }
@@ -352,6 +362,7 @@ mod tests {
             columns: &[],
             predicates: &[],
             order_by: None,
+            top_k: false,
             declarations: &[],
         };
         assert_eq!(select_claim(&[&a, &b], &context), Some(cheap));

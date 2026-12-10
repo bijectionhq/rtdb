@@ -629,6 +629,31 @@ impl SessionState {
             if let Some(error) = result.error() { return Err(error.clone()); }
             return Ok(Some(result));
         }
+        self.stage_operation(operation, false).await?;
+        Ok(None)
+    }
+
+    pub(crate) async fn stage_bound_returning(
+        &mut self, statement: &crate::PreparedSql, arguments: Option<crate::BoundSqlArguments>,
+    ) -> Result<rtdb_tx::resolution::ReturnedRows> {
+        if statement.prepared_schema().is_none() {
+            return Err(Anomaly::from_code(crate::errors::STATEMENT_KIND, "Prepared statement has no RETURNING result"));
+        }
+        let operation = statement.dml_operation(arguments.map(crate::BoundSqlArguments::into_arguments))?;
+        self.revalidate().await?;
+        self.require_usable_transaction()?;
+        self.require_live_clock()?;
+        if matches!(&self.txn, TxnState::Writing(tx) if tx.key().is_some()) {
+            return Err(Anomaly::from_code(crate::errors::STATEMENT_KIND, "RETURNING requires a transaction without a client retry key"));
+        }
+        self.stage_operation(operation, true).await?.ok_or_else(|| {
+            Anomaly::from_code(crate::errors::TRANSACTION_STATE, "The write did not produce its RETURNING result")
+        })
+    }
+
+    async fn stage_operation(
+        &mut self, operation: TxOp, returning: bool,
+    ) -> Result<Option<rtdb_tx::resolution::ReturnedRows>> {
         let undeclared = match &self.txn {
             TxnState::Idle => Some(self.session_zones()?),
             TxnState::Reading(ReadTxn { pin: ReadPin::Undeclared, zones }) => Some(zones.clone()),
@@ -644,18 +669,14 @@ impl SessionState {
             return Err(Anomaly::from_code(crate::errors::TRANSACTION_STATE, "A write transaction stopped writing"));
         };
         let applied = match &mut tx.open {
-            Some(open) => open.apply(operation.operation().clone()).await,
-            None => Ok(()),
+            Some(open) if returning => open.apply_returning(operation.operation()).await.map(Some),
+            Some(open) => open.apply(operation.operation().clone()).await.map(|()| None),
+            None if returning => Err(Anomaly::from_code(crate::errors::TRANSACTION_STATE, "RETURNING requires a staged write")),
+            None => Ok(None),
         };
-        if let Err(error) = applied {
-            self.txn.fail();
-            return Err(error);
-        }
-        let TxnState::Writing(tx) = &mut self.txn else {
-            return Err(Anomaly::from_code(crate::errors::TRANSACTION_STATE, "A write transaction stopped writing"));
-        };
-        tx.buffer.append(operation, &memory)?;
-        Ok(None)
+        let result = applied.and_then(|rows| tx.buffer.append(operation, &memory).map(|()| rows));
+        if result.is_err() { self.txn.fail(); }
+        result
     }
     /// Opens a read-write transaction's snapshot at its first statement, where the service resolves statements as they
     /// run.

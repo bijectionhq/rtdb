@@ -316,19 +316,28 @@ async fn window_results_work_in_outer_filters_aggregate_inputs_and_wildcards() {
 }
 
 #[tokio::test]
-async fn inline_existing_names_and_window_definitions_are_inert_in_pinned_planner() {
-    for sql in [
-        "SELECT v,ROW_NUMBER() OVER(w) AS rn FROM (VALUES (2),(1)) AS t(v)",
-        "SELECT v,ROW_NUMBER() OVER(w) AS rn FROM (VALUES (2),(1)) AS t(v) WINDOW w AS (ORDER BY v)",
-        "SELECT v,ROW_NUMBER() OVER() AS rn FROM (VALUES (2),(1)) AS t(v) WINDOW w AS (ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)",
-    ] { assert_eq!(query(sql).await.unwrap().1, [vec![V::I64(2),V::I64(1)],vec![V::I64(1),V::I64(2)]], "{sql}"); }
+async fn named_windows_can_be_reused_and_extended_with_independent_orderings() {
+    let (_, rows) = query(
+        "SELECT v, ROW_NUMBER() OVER ascending AS rn, LAG(v) OVER (ascending) AS prev, \
+         LEAD(v) OVER descending AS next FROM (VALUES (2),(1),(3)) AS t(v) \
+         WINDOW base AS (), ascending AS (base ORDER BY v), descending AS (base ORDER BY v DESC) ORDER BY v",
+    ).await.unwrap();
+    assert_eq!(rows, [
+        vec![V::I64(1), V::I64(1), V::Null, V::Null],
+        vec![V::I64(2), V::I64(2), V::I64(1), V::I64(1)],
+        vec![V::I64(3), V::I64(3), V::I64(2), V::I64(2)],
+    ]);
 }
 
 #[tokio::test]
 async fn unsupported_window_surfaces_preserve_pinned_failures() {
     for sql in [
-        "SELECT ROW_NUMBER() OVER(),ROW_NUMBER() OVER()",
-        "SELECT ROW_NUMBER() OVER w WINDOW w AS ()",
+        "SELECT ROW_NUMBER() OVER missing",
+        "SELECT ROW_NUMBER() OVER(missing)",
+        "SELECT ROW_NUMBER() OVER w WINDOW w AS (), w AS ()",
+        "SELECT ROW_NUMBER() OVER w WINDOW w AS (w)",
+        "SELECT ROW_NUMBER() OVER w WINDOW w AS (ROWS UNBOUNDED PRECEDING)",
+        "SELECT ROW_NUMBER() OVER (w ORDER BY v DESC) FROM (VALUES (1)) AS t(v) WINDOW w AS (ORDER BY v)",
         "SELECT ROW_NUMBER() OVER(ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)",
         "SELECT ROW_NUMBER() OVER(RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)",
         "SELECT ROW_NUMBER() OVER(GROUPS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)",
