@@ -217,7 +217,7 @@ pub async fn evaluate_fragment_retained(context: Arc<QueryContext>, fragment: &S
     let owner = context.owner_cancellation.clone();
     let work = async {
         let database = context.catalog.database(fragment.database())?.clone();
-        let [snapshot] = database.partitions() else {
+        let [partition] = database.partitions() else {
             return Err(crate::invalid(crate::errors::FRAGMENT_PARTITIONS, "A fragment reads a database of one partition"));
         };
         let memory = Arc::clone(&context.memory);
@@ -231,7 +231,7 @@ pub async fn evaluate_fragment_retained(context: Arc<QueryContext>, fragment: &S
             analysis: None,
         };
         rtdb_query_scan::evaluate_fragment_batches(
-            snapshot,
+            partition.snapshot(),
             &database.storage,
             fragment,
             &memory,

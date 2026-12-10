@@ -168,7 +168,7 @@ impl Node {
         let admitted = self.admit_attached(database, Right::Read, principal, cancellation).await?;
         let held = self.admitted_database(admitted, database, placement)?;
         let build = |snapshot: DatabaseSnapshot, guard| {
-            basis.require_applied(database, snapshot.partitions().first().and_then(|partition| partition.tx_basis()))?;
+            basis.require_applied(database, snapshot.partitions().first().and_then(|partition| partition.snapshot().tx_basis()))?;
             let scope = principal.reader_scope(database);
             let settings = basis.read_settings(Some(guard));
             if basis.capture.as_ref().and_then(QueryCapture::claim_reads).is_some() {

@@ -203,15 +203,15 @@ impl IndexReader for VectorReader {
         };
         let Cell::Vector(probe) = ivf::classify(probe, dimensions) else { return declined(Decline::NotCovered) };
         let Some(column) = declaration.columns.first() else { return declined(Decline::NotCovered) };
-        if partition.snapshot.trie_catalog().fork_capped() {
+        if partition.snapshot().trie_catalog().fork_capped() {
             return declined(Decline::NotCovered);
         }
-        let Some(table_entry) = partition.snapshot.table_catalog().entry(&declaration.table) else {
+        let Some(table_entry) = partition.snapshot().table_catalog().entry(&declaration.table) else {
             return declined(Decline::NotCovered);
         };
         let expected_digest = ivf::spec_digest(&declaration.table, column, &declaration.spec);
 
-        let tries = partition.snapshot.trie_catalog().current_tries(&declaration.table);
+        let tries = partition.snapshot().trie_catalog().current_tries(&declaration.table);
         let mut owners = Vec::with_capacity(tries.len());
         for trie in tries {
             let resolved_view = trie.owner_view();
@@ -267,7 +267,7 @@ impl IndexReader for VectorReader {
         let mut computed = Vec::new();
         let mut live = partition.memory.reserve(0)?;
         let live_charge = Arc::get_mut(&mut live).expect("the reader owns the live reservation");
-        for segment in partition.snapshot.iter_segments(&declaration.table) {
+        for segment in partition.snapshot().iter_segments(&declaration.table) {
             for (batch, start) in segment.batches_from(0) {
                 for offset in start..batch.len() {
                     if offset % 128 == 0 && partition.cancellation.is_cancelled() {

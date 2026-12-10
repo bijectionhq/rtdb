@@ -2,7 +2,7 @@ use std::{collections::{BTreeSet, VecDeque}, sync::Arc};
 
 use async_trait::async_trait;
 use futures::StreamExt;
-use rtdb_fold_persisted::snapshot::Snapshot;
+use rtdb_fold_persisted::{read::Partition, snapshot::Snapshot};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_plan::{ClaimShape, Scan, ScanPath};
 use rtdb_columnar::ColumnBatch;
@@ -61,12 +61,12 @@ impl ScanCursor {
         let database_partitions = database.partitions();
         let storage = &database.storage;
         let scan = ScanAdmission::normalize(
-            scan, &context.catalog, database_partitions, execution.parameters.as_parameters(),
+            scan, &context.catalog, database_partitions.first().map(Partition::snapshot), execution.parameters.as_parameters(),
         )?;
         let visibility = execution.context.visibility();
         let governed = |snapshot: &Snapshot| snapshot.label_column(&scan.table.name.table).is_some();
-        let restricted = database_partitions.iter().any(|snapshot| visibility.restricts_table(governed(snapshot)));
-        let decision = database_partitions.iter().any(|snapshot| visibility.requires_inspection(governed(snapshot)));
+        let restricted = database.snapshots().any(|snapshot| visibility.restricts_table(governed(snapshot)));
+        let decision = database.snapshots().any(|snapshot| visibility.requires_inspection(governed(snapshot)));
         // A restricted decision must see the stored winners before content or join filters can affect its answer.
         let pushdowns = if decision { None } else { pushdowns };
         // A read across shards keeps each partition's scan to the rows its shard owns.
@@ -75,7 +75,7 @@ impl ScanCursor {
         let reservation = execution.context.memory.reserve(bytes)?;
         let canonical_entity_iids = scan.access.points().is_none()
             && pushdowns.as_ref().is_some_and(|filters| filters.needs_entity_iid_proof(&scan.columns))
-            && database_partitions.iter().all(|snapshot| snapshot.has_canonical_entity_iids(&scan.table.name.table));
+            && database.snapshots().all(|snapshot| snapshot.has_canonical_entity_iids(&scan.table.name.table));
         let observation = execution.scan_observation();
         let join_filter = pushdowns.as_ref()
             .and_then(|filters| filters.iid_evidence(&scan.columns, canonical_entity_iids,
@@ -92,7 +92,7 @@ impl ScanCursor {
         let projection = ScanProjection;
         let fragmenter = accelerate.then(|| execution.context.catalog.fragmenter.clone()).flatten();
         let _gatherer_charge = execution.context.memory.reserve(database_partitions.len().saturating_mul(size_of::<PointGatherer<'_>>()))?;
-        let gatherers: Vec<_> = database_partitions.iter().map(|partition| PointGatherer {
+        let gatherers: Vec<_> = database.snapshots().map(|partition| PointGatherer {
             scan: &scan, execution: &execution, pushdowns: pushdowns.clone(), partition, storage, observation: Arc::clone(&observation),
         }).collect();
         let active_claim = accelerate
@@ -113,11 +113,11 @@ impl ScanCursor {
         let mut parts = VecDeque::new();
         let mut ordered_heads: Vec<Box<dyn OrderedHeadSource>> = Vec::new();
         let mut exact_scans: VecDeque<PartitionScan<Execution>> = VecDeque::new();
-        for (partition, gatherer) in gatherers.iter().enumerate() {
+        for (partition, gatherer) in database_partitions.iter().zip(&gatherers) {
             let snapshot = gatherer.partition;
             if visibility.filters_table(governed(snapshot)) { continue; }
             // The rows of the table this partition serves (SHARD-v1 §4): every row but in a read across shards.
-            let Some(confined) = database.share(partition).of_table(snapshot.placement(&scan.table.name.table)) else { continue };
+            let Some(confined) = partition.share().of_table(snapshot.placement(&scan.table.name.table)) else { continue };
             let bounds = bounds(&scan, snapshot, &execution).await?;
             if let (Some((claim, reader)), Some(parameters)) = (active_claim, bound_parameters.as_ref()) {
                 let declaration = snapshot
@@ -129,8 +129,7 @@ impl ScanCursor {
                     Some(declaration) => {
                         let read_context = PartitionReadContext {
                             database: &scan.table.name.database,
-                            snapshot,
-                            share: database.share(partition),
+                            partition,
                             storage,
                             bounds,
                             parameters,
@@ -259,7 +258,7 @@ impl ScanCursor {
             }
         }
         let restoring_indexes = if accelerate && !execution.context.side_indexes().is_empty() {
-            database_partitions.iter().filter(|partition| partition.trie_catalog().fork_capped())
+            database.snapshots().filter(|partition| partition.trie_catalog().fork_capped())
                 .map(|partition| partition.trie_catalog().restoring_indexes().remaining() as u64).sum()
         } else { 0 };
         if restoring_indexes != 0 {

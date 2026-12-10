@@ -316,18 +316,18 @@ impl IndexReader for OrderedReader {
         partition: &PartitionReadContext<'_>,
     ) -> Result<ReadOutcome> {
         let _ = OrderedSpecCodec.render(&declaration.spec)?;
-        if partition.snapshot.trie_catalog().fork_capped() {
+        if partition.snapshot().trie_catalog().fork_capped() {
             return Ok(ReadOutcome::Decline(Decline::NotCovered));
         }
         let payload = OrderedClaimPayload::decode(&claim.payload)?;
-        let Some(table_entry) = partition.snapshot.table_catalog().entry(&declaration.table) else {
+        let Some(table_entry) = partition.snapshot().table_catalog().entry(&declaration.table) else {
             return Ok(ReadOutcome::Decline(Decline::NotCovered));
         };
         let expected_digest =
             KeyCodec::spec_digest(&declaration.table, &declaration.columns, &declaration.spec);
 
         let tries = partition
-            .snapshot
+            .snapshot()
             .trie_catalog()
             .current_tries(&declaration.table);
         let mut owners = Vec::with_capacity(tries.len());
@@ -430,7 +430,7 @@ impl IndexReader for OrderedReader {
         }
 
         // Cover live segments in the captured snapshot.
-        for segment in partition.snapshot.iter_segments(&declaration.table) {
+        for segment in partition.snapshot().iter_segments(&declaration.table) {
             for (batch, start) in segment.batches_from(0) {
                 for offset in start..batch.len() {
                     if offset % 128 == 0 && partition.cancellation.is_cancelled() {

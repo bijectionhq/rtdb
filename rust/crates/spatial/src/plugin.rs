@@ -347,14 +347,14 @@ impl IndexReader for SpatialReader {
         };
         drop(work_reservation);
 
-        if partition.snapshot.trie_catalog().fork_capped() {
+        if partition.snapshot().trie_catalog().fork_capped() {
             return declined(Decline::NotCovered);
         }
-        let Some(table_entry) = partition.snapshot.table_catalog().entry(&declaration.table) else {
+        let Some(table_entry) = partition.snapshot().table_catalog().entry(&declaration.table) else {
             return declined(Decline::NotCovered);
         };
         let expected_digest = postings::spec_digest(&declaration.table, column, &declaration.spec);
-        let tries = partition.snapshot.trie_catalog().current_tries(&declaration.table);
+        let tries = partition.snapshot().trie_catalog().current_tries(&declaration.table);
         let mut owners = Vec::with_capacity(tries.len());
         for trie in tries {
             let resolved_view = trie.owner_view();
@@ -410,7 +410,7 @@ impl IndexReader for SpatialReader {
         }
 
         // Cover live segments in the captured snapshot.
-        for segment in partition.snapshot.iter_segments(&declaration.table) {
+        for segment in partition.snapshot().iter_segments(&declaration.table) {
             for (batch, start) in segment.batches_from(0) {
                 for offset in start..batch.len() {
                     if offset % 128 == 0 && partition.cancellation.is_cancelled() {

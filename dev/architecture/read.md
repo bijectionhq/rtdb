@@ -6,6 +6,8 @@ Spec: [read.allium](../../spec/read.allium) · Lean namespace: `RTDB.Read` · Cr
 
 `rtdb-fold-persisted::read` captures an immutable `ReadCapture` at one admitted cut carrying `Basis`, `CensusRegister` version and digest, and readiness verdict (`Regressed | Writable | Fresh | Replaying | AtCut`).
 A statement reads a `rtdb-query::capture::ReadCapture`: `Committed`, a default database present by construction beside any others, or `Overlaid`, exactly one database read with a writer suffix or a transaction's own writes (a session's read-write transaction holds one as its `TransactionCapture`).
+The SQL database capture retains each partition's admitted read and owner share together through scan execution.
+A scan reader receives that partition and reads its row snapshot at the admitted cut.
 Index-time resolution reads through `CatalogSnapshot::overlaid`, which resolves tables only within its one database by construction, so no transaction-scope check remains.
 A statement's `QueryContext` takes the host's execution ports (entropy, monotonic and wall clocks, scan indexes, side indexes) as one `QueryHost` value when it is built (`QueryContext::hosted`; `QueryContext::new` is the detached host), and no builder sets one afterwards.
 A statement's context also takes one `Observation` when it is built (execution observer, tracer and span parent, application name, CPU budget): every statement a node serves, wire reads included, is observed through the node's configured observer and tracer, and `Observation::unobserved` stands only where none is configured.

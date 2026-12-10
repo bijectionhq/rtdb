@@ -42,7 +42,7 @@ pub fn definition_ordinal(
 ) -> rtdb_value::error::Result<Option<u32>> {
     use rtdb_plan::Catalog;
     let database = context.catalog.database(context.catalog.default_database())?;
-    Ok(database.partitions().iter().find_map(|snapshot| snapshot.table_catalog().definition_ordinal(key)))
+    Ok(database.snapshots().find_map(|snapshot| snapshot.table_catalog().definition_ordinal(key)))
 }
 
 mod index_source;

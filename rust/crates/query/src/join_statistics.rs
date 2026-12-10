@@ -104,7 +104,7 @@ fn table_distinct_estimate(catalog: &CatalogSnapshot, table: &QualifiedTable, co
         return Ok(Estimate::Unknown(UnknownEstimate::MissingDatabase));
     };
     let mut combined: Option<Vec<u8>> = None;
-    for partition in database.partitions() {
+    for partition in database.snapshots() {
         let Some(meta) = partition.table_catalog().metadata(&table.table) else { continue };
         if meta.row_count == 0 { continue; }
         let Some(sketch) = partition.column_sketches(&table.table).and_then(|sketches| sketches.get(column)) else {
@@ -131,7 +131,7 @@ pub(crate) fn table_rows_estimate(catalog: &CatalogSnapshot, table: &QualifiedTa
     let Ok(database) = catalog.database(&table.database) else {
         return Ok(Estimate::Unknown(UnknownEstimate::MissingDatabase));
     };
-    let partitions = database.partitions().iter().map(|partition| {
+    let partitions = database.snapshots().map(|partition| {
         let flushed = partition.table_catalog().metadata(&table.table).map(|meta| meta.row_count);
         let live = partition.iter_segments(&table.table).map(|segment| i64::from(segment.row_count())).sum::<i64>();
         (flushed, live)

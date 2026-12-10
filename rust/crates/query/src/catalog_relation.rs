@@ -761,10 +761,10 @@ fn catalog_pages(
                 }
             }
             VirtualRelationId::LiveTrieArtefacts => {
-                let snapshots = context.catalog.database(database)?.partitions();
-                let (files, _inventory) = artefact_inventory(&context, snapshots, physical_tables())?;
+                let snapshots = context.catalog.database(database)?.snapshots();
+                let (files, _inventory) = artefact_inventory(&context, snapshots.clone(), physical_tables())?;
                 for ((table, object), (historical, owner, artefact)) in files {
-                    let definition = snapshots.iter().find_map(|snapshot| {
+                    let definition = snapshots.clone().find_map(|snapshot| {
                         snapshot
                             .table_catalog()
                             .table_index_declarations(&table)
@@ -794,7 +794,7 @@ fn catalog_pages(
                 let groups: Vec<Vec<&Snapshot>> = if snapshot.is_shared() {
                     vec![snapshot.listed_partitions()]
                 } else {
-                    snapshot.partitions().iter().map(|partition| vec![partition]).collect()
+                    snapshot.snapshots().map(|partition| vec![partition]).collect()
                 };
                 for group in groups {
                     for (index, table) in physical_tables().enumerate() {
@@ -847,9 +847,9 @@ fn catalog_pages(
                 }
             }
             VirtualRelationId::TrieStats => {
-                let snapshots = context.catalog.database(database)?.partitions();
+                let snapshots = context.catalog.database(database)?.snapshots();
                 if projected("level") {
-                    for snapshot in snapshots {
+                    for snapshot in snapshots.clone() {
                         for (index, table) in physical_tables().enumerate() {
                             context.check_cancelled_at(index)?;
                             for (index, trie) in snapshot.trie_catalog().iter_tries(table).enumerate() {
@@ -1059,7 +1059,7 @@ type ArtefactFiles<'a> = BTreeMap<(&'a TableRef, String), (bool, String, &'a Art
 
 fn artefact_inventory<'a>(
     context: &QueryContext,
-    snapshots: &'a [Snapshot],
+    snapshots: impl Iterator<Item = &'a Snapshot>,
     tables: impl Iterator<Item = &'a TableRef> + Clone,
 ) -> Result<(ArtefactFiles<'a>, Arc<MemoryReservation>)> {
     let mut inventory = context.memory.reserve(1024)?;

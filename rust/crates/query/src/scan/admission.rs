@@ -20,21 +20,21 @@ impl ScanAdmission {
     }
 
     pub(crate) fn inferred_iids(
-        scan: &Scan, partitions: &[Snapshot], parameters: rtdb_eval::Parameters<'_>,
+        scan: &Scan, first: Option<&Snapshot>, parameters: rtdb_eval::Parameters<'_>,
     ) -> Option<BTreeSet<Iid>> {
-        let rows = partitions.first()?.row_iids(&scan.table.name.table).ok()?;
+        let rows = first?.row_iids(&scan.table.name.table).ok()?;
         TableKeys::for_scan(scan, &ScanParameters(parameters), &rows).into_iids()
     }
 
     pub(crate) fn normalize(
         mut scan: Scan,
         catalog: &CatalogSnapshot,
-        partitions: &[Snapshot],
+        first: Option<&Snapshot>,
         parameters: rtdb_eval::Parameters<'_>,
     ) -> Result<Scan> {
         Self::require_table(catalog, &scan)?;
         if scan.access.points().is_none()
-            && let Some(iids) = Self::inferred_iids(&scan, partitions, parameters)
+            && let Some(iids) = Self::inferred_iids(&scan, first, parameters)
         {
             scan.access.restrict(iids);
         }

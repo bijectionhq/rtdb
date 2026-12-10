@@ -8,7 +8,7 @@ use rtdb_blob::key::ObjectKey;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_persisted::{
     derived::{Damage, DamageCause, DerivedBuilder, KindDescriptor},
-    read::partition_share::PartitionShare,
+    read::Partition,
     snapshot::Snapshot,
 };
 use rtdb_format::derived::{IndexDeclaration, IndexSpec, KindId};
@@ -85,13 +85,16 @@ pub enum ReadOutcome {
 /// Passive read-time context handed to [`IndexReader::read`] for one captured partition.
 pub struct PartitionReadContext<'a> {
     pub database: &'a str,
-    pub snapshot: &'a Snapshot,
-    pub share: &'a PartitionShare,
+    pub partition: &'a Partition,
     pub storage: &'a Arc<BufferPool>,
     pub bounds: TemporalBounds,
     pub parameters: &'a BoundParameters,
     pub memory: &'a Arc<MemoryBudget>,
     pub cancellation: &'a CancellationToken,
+}
+
+impl PartitionReadContext<'_> {
+    pub fn snapshot(&self) -> &Snapshot { self.partition.snapshot() }
 }
 
 /// Passive read port implemented by each side-index plug-in.

@@ -578,7 +578,7 @@ impl Session {
             "latest_completed_txs" => {
                 let fields = vec![("db_name", text.clone()), ("part", LogicalType::Scalar(ScalarType::I32)), ("tx_id", integer.clone().maybe()), ("system_time", instant.clone().maybe())];
                 let rows = databases.keys().map(|name| {
-                    let key = context.catalog.database(name)?.partitions().first().and_then(|partition| partition.tx_basis());
+                    let key = context.catalog.database(name)?.partitions().first().and_then(|partition| partition.snapshot().tx_basis());
                     Ok(vec![Value::Utf8(name.clone()), Value::I32(0), key.map_or(Value::Null, |key| Value::I64(key.tx_id.0)), key.map_or(Value::Null, |key| timestamp(key.system_time))])
                 }).collect::<Result<Vec<_>>>()?;
                 (fields, rows)

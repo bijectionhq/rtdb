@@ -213,9 +213,12 @@ impl StatementRead {
 
     pub fn visible_time(&self, name: &str) -> Result<Option<rtdb_value::instant_text::Instant>> {
         let database = self.0.catalog.database(name)?;
-        Ok(database.partitions().first().and_then(|snapshot| snapshot.tx_basis().map(|head| {
-            snapshot.system_time_cap().map_or(head.system_time, |cap| cap.min(head.system_time)).into()
-        })))
+        Ok(database.partitions().first().and_then(|partition| {
+            let snapshot = partition.snapshot();
+            snapshot.tx_basis().map(|head| {
+                snapshot.system_time_cap().map_or(head.system_time, |cap| cap.min(head.system_time)).into()
+            })
+        }))
     }
 
     pub fn prepare(

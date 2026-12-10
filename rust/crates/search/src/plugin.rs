@@ -312,7 +312,7 @@ impl IndexReader for SearchReader {
         else {
             return Ok(ReadOutcome::Decline(Decline::NotCovered));
         };
-        if partition.snapshot.trie_catalog().fork_capped() {
+        if partition.snapshot().trie_catalog().fork_capped() {
             return Ok(ReadOutcome::Decline(Decline::NotCovered));
         }
 
@@ -346,11 +346,11 @@ impl IndexReader for SearchReader {
             };
         }
 
-        let Some(table_entry) = partition.snapshot.table_catalog().entry(&declaration.table) else {
+        let Some(table_entry) = partition.snapshot().table_catalog().entry(&declaration.table) else {
             return Ok(ReadOutcome::Decline(Decline::NotCovered));
         };
         let expected_digest = crate::file::spec_digest(&declaration.columns, &declaration.spec);
-        let tries = partition.snapshot.trie_catalog().current_tries(&declaration.table);
+        let tries = partition.snapshot().trie_catalog().current_tries(&declaration.table);
 
         // Verify complete Format 17 + OwnerView coverage across every live trie of this partition.
         let mut owners = Vec::with_capacity(tries.len());
@@ -524,7 +524,7 @@ impl IndexReader for SearchReader {
         }
 
         // Cover live segments in the captured snapshot.
-        for segment in partition.snapshot.iter_segments(&declaration.table) {
+        for segment in partition.snapshot().iter_segments(&declaration.table) {
             for (batch, start) in segment.batches_from(0) {
                 let col = batch.view().put_text_column(&payload.column);
                 for offset in start..batch.len() {

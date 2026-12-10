@@ -25,7 +25,7 @@ impl AccessPathSelection<'_> {
             return declared;
         }
         let Ok(database) = catalog.database(&scan.table.name.database) else { return declared; };
-        if ScanAdmission::inferred_iids(scan, database.partitions(), rtdb_eval::Parameters::Values(&[])).is_some() {
+        if ScanAdmission::inferred_iids(scan, database.snapshots().next(), rtdb_eval::Parameters::Values(&[])).is_some() {
             ScanPath::Points
         } else {
             declared

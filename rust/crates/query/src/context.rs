@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, OnceLock};
 
 use rtdb_fold_core::temporal::basis::Basis as TemporalBasis;
-use rtdb_fold_persisted::read::{AdmittedRead, DatabaseCapture as PersistedDatabaseCapture, Read, basis_for_window, partition_share::PartitionShare, temporal_basis_for_read};
+use rtdb_fold_persisted::read::{AdmittedRead, DatabaseCapture as PersistedDatabaseCapture, Partition, Read, basis_for_window, partition_share::PartitionShare, temporal_basis_for_read};
 use rtdb_query_operators::RuntimeSchema;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_fold_persisted::snapshot::Snapshot;
@@ -24,9 +24,7 @@ use crate::invalid;
 /// across shards (SHARD-v1 §4), where each partition serves the rows one shard owns.
 #[derive(Clone)]
 pub struct DatabaseSnapshot {
-    partitions: Vec<Snapshot>,
-    /// Parallel to `partitions`.
-    shares: Vec<PartitionShare>,
+    partitions: Vec<Partition>,
     basis: Option<TemporalBasis>,
     pub storage: Arc<BufferPool>,
     scan_factory: fn(&Arc<BufferPool>) -> Arc<dyn rtdb_query_scan::ScanSource>,
@@ -43,9 +41,8 @@ impl DatabaseSnapshot {
     ) -> Self {
         let scan_source = scan_factory(&storage);
         let basis = reads.first().and_then(|read| temporal_basis_for_read(read).ok());
-        let partitions: Vec<Snapshot> = reads.into_iter().map(Read::into_snapshot).collect();
-        let shares = vec![PartitionShare::Whole; partitions.len()];
-        Self { partitions, shares, basis, storage, scan_factory, scan_source, admitted: None }
+        let partitions = reads.into_iter().map(Partition::whole).collect();
+        Self { partitions, basis, storage, scan_factory, scan_source, admitted: None }
     }
 
     pub fn from_capture(
@@ -55,12 +52,8 @@ impl DatabaseSnapshot {
         let storage = Arc::clone(capture.storage());
         let scan_source = scan_factory(&storage);
         let basis = Some(capture.basis());
-        let (partitions, shares): (Vec<Snapshot>, Vec<PartitionShare>) = capture
-            .partitions()
-            .iter()
-            .map(|part| (part.snapshot().clone(), part.share().clone()))
-            .unzip();
-        Self { partitions, shares, basis, storage, scan_factory, scan_source, admitted: None }
+        let partitions = capture.partitions().iter().cloned().collect();
+        Self { partitions, basis, storage, scan_factory, scan_source, admitted: None }
     }
 
     /// A database the cell admitted and no statement has opened yet: its catalog at the cut, with no table resident,
@@ -73,21 +66,18 @@ impl DatabaseSnapshot {
         Ok(Self { admitted: Some(admitted), ..Self::from_capture(unloaded, scan_factory) })
     }
 
-    /// The rows the partition at `index` serves.
-    pub fn share(&self, index: usize) -> &PartitionShare { self.shares.get(index).unwrap_or(&PartitionShare::Whole) }
-
     /// Whether some partition serves less than every row: a read across shards, whose scans keep to each share and
     /// take neither an index's narrowing nor a split into fragments.
-    pub fn is_shared(&self) -> bool { self.shares.iter().any(|share| *share != PartitionShare::Whole) }
+    pub fn is_shared(&self) -> bool { self.partitions.iter().any(|part| *part.share() != PartitionShare::Whole) }
 
     /// The partitions a listing of the database's tables reads: every partition, except across shards (SHARD-v1 §4),
     /// where one shard's state is several partitions, one per share, and is listed once.
     pub fn listed_partitions(&self) -> Vec<&Snapshot> {
         if !self.is_shared() {
-            return self.partitions.iter().collect();
+            return self.snapshots().collect();
         }
         let mut listed: Vec<&Snapshot> = Vec::with_capacity(self.partitions.len());
-        for partition in &self.partitions {
+        for partition in self.snapshots() {
             if !listed.iter().any(|held| Arc::ptr_eq(held.trie_catalog_ref(), partition.trie_catalog_ref())) {
                 listed.push(partition);
             }
@@ -99,7 +89,7 @@ impl DatabaseSnapshot {
     /// catalog numbers its own tables, and the first partition holding it, home's where home holds it, names it.
     fn table_oid(&self, table: &TableRef) -> Result<Option<i32>> {
         let mut oid = None;
-        for snapshot in &self.partitions {
+        for snapshot in self.snapshots() {
             if !snapshot.contains_table(table) { continue; }
             if self.is_shared() {
                 return Ok(snapshot.table_entry(table).map(|entry| entry.oid as i32));
@@ -119,8 +109,8 @@ impl DatabaseSnapshot {
     /// This database narrowed to `partition`, one of its own snapshots, so still under the reads that built it;
     /// `None` where `partition` is not one of them.
     pub fn narrowed_to(&self, partition: &Snapshot) -> Option<Self> {
-        let index = self.partitions.iter().position(|held| std::ptr::eq(held, partition))?;
-        Some(Self { partitions: vec![self.partitions[index].clone()], shares: vec![self.share(index).clone()],
+        let index = self.snapshots().position(|held| std::ptr::eq(held, partition))?;
+        Some(Self { partitions: vec![self.partitions[index].clone()],
             basis: self.basis, storage: Arc::clone(&self.storage), scan_factory: self.scan_factory, scan_source: Arc::clone(&self.scan_source),
             admitted: None })
     }
@@ -142,8 +132,12 @@ impl DatabaseSnapshot {
         self.storage = storage;
     }
 
-    /// The filtered snapshot of each read.
-    pub fn partitions(&self) -> &[Snapshot] { &self.partitions }
+    /// Each admitted read with the share of rows it serves.
+    pub fn partitions(&self) -> &[Partition] { &self.partitions }
+
+    pub(crate) fn snapshots(&self) -> impl ExactSizeIterator<Item = &Snapshot> + Clone {
+        self.partitions.iter().map(Partition::snapshot)
+    }
 
     /// This database with the stored `tables` one statement scans opened from its admitted read, at the admitted cut
     /// and with every partition's share; `None` where its partitions were opened before the context was built.
@@ -177,7 +171,7 @@ impl DatabaseSnapshot {
 
     /// The iids of `table` in this database, which every partition derives under the same lineage key.
     pub fn iids(&self, table: &TableRef) -> Result<rtdb_keys::lineage::TableIids> {
-        self.partitions.first()
+        self.snapshots().next()
             .ok_or_else(|| Anomaly::from_code(crate::errors::NO_PARTITION, "A database snapshot has no partition to derive iids under"))?
             .id_iids(table)
     }
@@ -185,14 +179,14 @@ impl DatabaseSnapshot {
     /// How `table`'s rows are found from the `_id` and locality value a read binds (SHARD-v1 §7), which every partition
     /// derives under the same lineage key and placement class.
     pub fn row_iids(&self, table: &TableRef) -> Result<rtdb_keys::lineage::RowIids> {
-        self.partitions.first()
+        self.snapshots().next()
             .ok_or_else(|| Anomaly::from_code(crate::errors::NO_PARTITION, "A database snapshot has no partition to derive iids under"))?
             .row_iids(table)
     }
 
     /// The seeds this database's meta-file blooms are hashed under, which every partition shares with its lineage.
     pub fn stats_seed(&self) -> Result<rtdb_value::id::StatsSeed> {
-        self.partitions.first().map(Snapshot::stats_seed)
+        self.snapshots().next().map(Snapshot::stats_seed)
             .ok_or_else(|| Anomaly::from_code(crate::errors::NO_PARTITION, "A database snapshot has no partition to seed its statistics"))
     }
 }
@@ -303,7 +297,7 @@ impl CatalogSnapshot {
         self.check_view_lease()?;
         self.read_view.get_or_try_init(|| async {
             let owners: Vec<_> = self.databases.values().map(|database| {
-                let holds: Vec<_> = database.partitions.iter().map(Snapshot::delivery_holds).collect();
+                let holds: Vec<_> = database.snapshots().map(Snapshot::delivery_holds).collect();
                 (Arc::clone(&database.storage), holds)
             }).collect();
             Ok(rtdb_unit_store::HeldView::new(Arc::new(owners)))
@@ -330,7 +324,7 @@ impl CatalogSnapshot {
 
     fn table_name_sources<'a>(&'a self, database: &'a str) -> Result<impl Iterator<Item = (&'a str, &'a str)>> {
         let snapshot = self.database(database)?;
-        let stored = snapshot.partitions.iter().flat_map(Snapshot::table_names)
+        let stored = snapshot.snapshots().flat_map(Snapshot::table_names)
             .filter(|name| permits_stored_relation(name))
             .map(|name| (name.schema.as_str(), name.table.as_str()));
         let virtual_catalog = VirtualCatalog::rtdb();
@@ -354,7 +348,7 @@ impl CatalogSnapshot {
         let bytes = if let Some(spec) = virtual_catalog.lookup(table) {
             base.checked_add(spec.allocation_bound(database)?).ok_or_else(overflow)?
         } else {
-            snapshot.partitions.iter().filter(|part| part.contains_table(table))
+            snapshot.snapshots().filter(|part| part.contains_table(table))
                 .try_fold(base, |bytes, part| {
                     bytes.checked_add(part.table_schema_allocation_bound(database, table)?).ok_or_else(overflow)
                 })?
@@ -373,7 +367,7 @@ impl CatalogSnapshot {
     pub fn tables_reserved(&self, database: &str, memory: &Arc<MemoryBudget>) -> Result<rtdb_observe::CatalogRows<TableBinding>> {
         let overflow = || invalid(crate::errors::CATALOG_SIZE, "Table metadata allocation exceeds addressable memory");
         let mut bytes = VirtualCatalog::rtdb().allocation_bound(database)?;
-        for partition in &self.database(database)?.partitions { bytes = bytes.checked_add(partition.schema_allocation_bound(database)?).ok_or_else(overflow)?; }
+        for partition in self.database(database)?.snapshots() { bytes = bytes.checked_add(partition.schema_allocation_bound(database)?).ok_or_else(overflow)?; }
         let reservation = memory.reserve(bytes)?;
         Ok(rtdb_observe::CatalogRows::new(self.tables(database)?, reservation))
     }
@@ -386,12 +380,12 @@ impl CatalogSnapshot {
     fn binding(&self, database: &str, table: &TableRef) -> Result<Option<TableBinding>> {
         let name = QualifiedTable { database: database.to_owned(), table: table.clone() };
         if !self.permits_table(&name) { return Ok(None); }
-        let snapshots = &self.database(database)?.partitions;
+        let snapshots = self.database(database)?.snapshots();
         let mut binding = TableBinding::new(name, None, Default::default());
         if let Some(id) = binding.source().virtual_id() {
             return Ok(Some(VirtualCatalog::rtdb().binding(database, id)));
         }
-        if !snapshots.iter().any(|snapshot| snapshot.contains_table(table)) { return Ok(None); }
+        if !snapshots.clone().any(|snapshot| snapshot.contains_table(table)) { return Ok(None); }
         let mut columns: Option<StructFields<LogicalType>> = None;
         let oid = self.database(database)?.table_oid(table)?;
         for snapshot in snapshots {
@@ -446,7 +440,7 @@ fn include_table_oid(oid: &mut Option<i32>, snapshot: &Snapshot, table: &TableRe
 impl CatalogSnapshot {
     /// Whether `database` lists `table` among the relations `table_name_sources` enumerates.
     fn lists_relation(&self, _database: &str, snapshot: &DatabaseSnapshot, table: &TableRef) -> bool {
-        let stored = || snapshot.partitions.iter().any(|partition| partition.contains_table(table));
+        let stored = || snapshot.snapshots().any(|partition| partition.contains_table(table));
         let system = VirtualCatalog::rtdb().lookup(table).is_some();
         system || permits_stored_relation(table) && stored()
     }
@@ -455,7 +449,7 @@ impl CatalogSnapshot {
     fn relation_oid_in(snapshot: &DatabaseSnapshot, table: &TableRef) -> Result<i32> {
         let mut oid = None;
         if VirtualCatalog::rtdb().lookup(table).is_none() {
-            for partition in &snapshot.partitions {
+            for partition in snapshot.snapshots() {
                 if partition.contains_table(table) { include_table_oid(&mut oid, partition, table)?; }
             }
         }
@@ -467,7 +461,7 @@ impl rtdb_lang::PgCatalogLookup for CatalogSnapshot {
     fn relations(&self, allocation: &rtdb_budget::allocation::AllocationScope, visit: &mut dyn FnMut(i32, &TableRef) -> Result<()>) -> Result<()> {
         for (name, database) in self.database_snapshots() {
             let mut bytes = VirtualCatalog::rtdb().allocation_bound(name)?;
-            for partition in &database.partitions { bytes = bytes.checked_add(partition.schema_allocation_bound(name)?).ok_or_else(|| invalid(crate::errors::CATALOG_SIZE, "Relation lookup exceeds addressable memory"))?; }
+            for partition in database.snapshots() { bytes = bytes.checked_add(partition.schema_allocation_bound(name)?).ok_or_else(|| invalid(crate::errors::CATALOG_SIZE, "Relation lookup exceeds addressable memory"))?; }
             allocation.reserve(bytes)?;
             for table in self.tables(name)? { visit(rtdb_lang::pg_catalog::table_oid(table.oid, &table.name.table), &table.name.table)?; }
         }
@@ -691,7 +685,7 @@ fn cap_system_time(catalog: &mut CatalogSnapshot, cap: Option<Timestamp>) -> Res
     for (_, database) in catalog.database_snapshots_mut() {
         let shared = database.is_shared();
         for index in 0..database.partitions().len() {
-            let partition = &database.partitions()[index];
+            let partition = database.partitions()[index].snapshot();
             let effective = partition.tx_basis().map(|head| {
                 let existing = partition.system_time_cap().unwrap_or(head.system_time);
                 let next = existing.min(cap);
@@ -816,7 +810,7 @@ impl QueryContext {
             .with_lease(lease.clone())
             .with_retained_owner(self.clone());
         let _read_guard = self.read_ctx.enter(active_ctx);
-        for partition in self.catalog.database_snapshots().flat_map(|(_, database)| &database.partitions) {
+        for partition in self.catalog.database_snapshots().flat_map(|(_, database)| database.snapshots()) {
             if let Some(read) = partition.certified_read() {
                 self.plaintext.track_certified_read(read)?;
             }
@@ -1366,6 +1360,12 @@ mod accelerator_tests {
         );
         let sharded = DatabaseSnapshot::from_capture(capture, crate::open_source);
         assert_eq!(sharded.partitions().len(), 3);
+        assert_eq!(sharded.partitions()[0].read().cut(), read(&home).cut());
+        assert_eq!(sharded.partitions()[0].share(), &share(true, false));
+        assert_eq!(sharded.partitions()[1].share(), &share(false, true));
+        let narrowed = sharded.narrowed_to(sharded.partitions()[1].snapshot()).unwrap();
+        assert_eq!(narrowed.partitions()[0].read().cut(), sharded.partitions()[1].read().cut());
+        assert_eq!(narrowed.partitions()[0].share(), &share(false, true));
         let listed = sharded.listed_partitions();
         assert_eq!(listed.len(), 2, "home's two shares are one state");
         assert!(Arc::ptr_eq(listed[0].trie_catalog_ref(), home.trie_catalog_ref()));

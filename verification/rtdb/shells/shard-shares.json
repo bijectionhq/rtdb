@@ -30,9 +30,9 @@
         "rust/crates/query/src/context.rs"
       ],
       "require": {
-        "a snapshot keeps each partition's share from its capture": "\\.map\\(\\|part\\|\\s*\\(part\\.snapshot\\(\\)\\.clone\\(\\),\\s*part\\.share\\(\\)\\.clone\\(\\)\\)\\)\\s*\\.unzip\\(\\);",
-        "a narrowed snapshot keeps its partition's share": "shares:\\s*vec!\\[self\\.share\\(index\\)\\.clone\\(\\)\\]",
-        "a read is shared iff some partition serves less than every row": "pub\\s+fn\\s+is_shared\\(&self\\)\\s*->\\s*bool\\s*\\{\\s*self\\.shares\\.iter\\(\\)\\.any\\(\\|share\\|\\s*\\*share\\s*!=\\s*PartitionShare::Whole\\)\\s*\\}",
+        "a snapshot keeps each partition's share from its capture": "let partitions = capture\\.partitions\\(\\)\\.iter\\(\\)\\.cloned\\(\\)\\.collect\\(\\);",
+        "a narrowed snapshot keeps its partition's share": "let index = self\\.snapshots\\(\\)\\.position\\(\\|held\\| std::ptr::eq\\(held, partition\\)\\)\\?;\\s*Some\\(Self \\{ partitions: vec!\\[self\\.partitions\\[index\\]\\.clone\\(\\)\\]",
+        "a read is shared iff some partition serves less than every row": "pub\\s+fn\\s+is_shared\\(&self\\)\\s*->\\s*bool\\s*\\{\\s*self\\.partitions\\.iter\\(\\)\\.any\\(\\|part\\|\\s*\\*part\\.share\\(\\)\\s*!=\\s*PartitionShare::Whole\\)\\s*\\}",
         "a statement cap lowers each partition to the cap, and a shared one also to its own head": "let\\s+existing\\s*=\\s*partition\\.system_time_cap\\(\\)\\.unwrap_or\\(head\\.system_time\\);\\s*let\\s+next\\s*=\\s*existing\\.min\\(cap\\);\\s*if\\s+shared\\s*\\{\\s*next\\.min\\(head\\.system_time\\)\\s*\\}\\s*else\\s*\\{\\s*next\\s*\\}"
       }
     },
@@ -43,7 +43,7 @@
       "require": {
         "a shared read takes no index acceleration": "let\\s+accelerate\\s*=\\s*scan\\.nullness\\.is_empty\\(\\)\\s*&&\\s*!database\\.is_shared\\(\\)\\s*&&\\s*!restricted;",
         "an unaccelerated scan has no fragmenter": "let\\s+fragmenter\\s*=\\s*accelerate\\.then\\(\\|\\| execution\\.context\\.catalog\\.fragmenter\\.clone\\(\\)\\)\\.flatten\\(\\);",
-        "a partition whose share reads none of the table is skipped, and every other keeps its confinement": "let\\s+Some\\(confined\\)\\s*=\\s*database\\.share\\(partition\\)\\.of_table\\(snapshot\\.placement\\(&scan\\.table\\.name\\.table\\)\\)\\s*else\\s*\\{\\s*continue\\s*\\};",
+        "a partition whose share reads none of the table is skipped, and every other keeps its confinement": "let\\s+Some\\(confined\\)\\s*=\\s*partition\\.share\\(\\)\\.of_table\\(snapshot\\.placement\\(&scan\\.table\\.name\\.table\\)\\)\\s*else\\s*\\{\\s*continue\\s*\\};",
         "the primary path confines the partition read to its share": "let\\s+mut\\s+read\\s*=\\s*partition_read\\(scan\\.clone\\(\\),\\s*&execution,\\s*snapshot,\\s*storage,\\s*bounds,\\s*&primary,\\s*pushdowns\\.clone\\(\\),\\s*canonical_entity_iids\\)\\?;\\s*read\\.confined\\s*=\\s*confined;",
         "only a database of one partition splits into fragments": "\\(Some\\(fragmenter\\),\\s*Some\\(basis\\)\\)\\s+if\\s+split_allowed\\s*&&\\s*database_partitions\\.len\\(\\)\\s*==\\s*1\\s*&&"
       }

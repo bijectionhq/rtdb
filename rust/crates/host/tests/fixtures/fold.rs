@@ -187,7 +187,7 @@ mod tests {
         let docs = TableRef::new("public", "docs");
         let key = TransactionKey { tx_id: TxId(1), system_time: Timestamp(1) };
         database.put(key, docs.clone(), StructFields::from([("_id".into(), Value::I64(1))]), Interval::ALL, &MemoryBudget::new(1 << 20));
-        assert!(database.snapshot().partitions()[0].contains_table(&docs));
+        assert!(database.snapshot().partitions()[0].snapshot().contains_table(&docs));
         assert!(!empty_head([7; 16]).contains_table(&docs));
     }
 }
