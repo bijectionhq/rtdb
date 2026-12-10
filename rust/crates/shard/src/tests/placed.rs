@@ -190,6 +190,67 @@ async fn refused_everywhere(database: &Database, home: &mut ShardWriter, two: &m
     assert!(!written_at(two, far, b"r1").await && !written_at(home, near, b"r2").await, "no owner wrote its row");
 }
 
+/// The database registering the units every write lands (SHARD-v2 §5.1 §6): home switches it, and every writer folds the switch.
+pub(super) async fn register_units(home: &mut ShardWriter, two: &mut ShardWriter) {
+    home.switch_scope(rtdb_format::log_record::shard::ScopeStage::Registering).await.unwrap();
+    two.catch_up().await.unwrap();
+    assert!(home.head().meta.shard_placement().registers_units() && two.head().meta.shard_placement().registers_units());
+}
+
+/// A unit whose anchor cell `owner` owns by `writer`'s placement map.
+pub(super) fn unit_anchored_at(writer: &ShardWriter, owner: ShardId) -> Vec<u8> {
+    let placement = writer.head().meta.shard_placement();
+    (0u32..).map(|number| format!("unit-{number}").into_bytes())
+        .find(|unit| placement.owner(rtdb_fold_persisted::history::anchor_cell(&rtdb_value::unit_digest::UnitDigest::of(unit).0)).shard == owner)
+        .expect("a quarter of the anchors lies at every owner")
+}
+
+/// SHARD-v2 §5.1 K2, K3 (R56): once the database registers units, the first write of a unit into a place at its owner
+/// attaches it. Where the unit's anchor lies at another shard, the write runs as an `Xact` with that shard, which registers
+/// the place at the anchor, and the writing owner takes the marker; a second write of the unit there attaches nothing and
+/// stays the owner's own write.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn k3_a_first_write_of_a_unit_into_a_place_attaches_it_at_its_anchor_in_one_xact() {
+    let (database, mut home, mut two) = defined().await;
+    register_units(&mut home, &mut two).await;
+    let keys = two.head().snapshot().lineage_keys().clone();
+    let far = name_in(&keys, 0x80);
+    let unit = unit_anchored_at(&two, ShardId::HOME);
+    let digest = rtdb_value::unit_digest::UnitDigest::of(&unit).0;
+    let before = cross_frames(&database).len();
+    let request = anchored(&two, typed(&two, 2, Vec::new(), vec![put_with(&far, b"r1", &[&unit], None)]));
+    assert!(applied(&judged(&mut two, request).await), "the attach commits with the write");
+    assert!(cross_frames(&database).len() > before, "the write and its attach are one Xact with the anchor's owner");
+    home.catch_up().await.unwrap();
+    two.catch_up().await.unwrap();
+    let place = place_in(&keys, &class(), &far);
+    assert!(home.head().meta.shard_placement().unit_scopes().anchor(&digest).is_some_and(|anchor| anchor.places.contains(&place)),
+        "the anchor's owner registered the place");
+    assert!(two.head().meta.shard_placement().unit_scopes().is_marked(&digest, place), "the writing owner holds the marker");
+    assert!(!home.head().meta.shard_placement().unit_scopes().is_marked(&digest, place), "no other owner holds it");
+
+    let after = cross_frames(&database).len();
+    let again = anchored(&two, typed(&two, 3, Vec::new(), vec![put_with(&far, b"r2", &[&unit], None)]));
+    assert!(applied(&judged(&mut two, again).await));
+    assert_eq!(cross_frames(&database).len(), after, "a unit the owner marked at the place attaches nothing");
+}
+
+/// SHARD-v2 §5.1 K2 (R56): a write that would attach a unit whose anchor an erase froze is refused retryably, and nothing lands.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn k2_a_write_attaching_a_frozen_unit_is_refused_retryably() {
+    let (_database, mut home, mut two) = defined().await;
+    register_units(&mut home, &mut two).await;
+    let far = name_in(two.head().snapshot().lineage_keys(), 0x80);
+    let unit = unit_anchored_at(&two, ShardId(2));
+    let digest = rtdb_value::unit_digest::UnitDigest::of(&unit).0;
+    let frozen = two.head().meta.fold_anchor(&digest, &rtdb_fold_persisted::history::AnchorChange::Erasing { plan: [7; 32], since_micros: 1 }).unwrap();
+    two.rebase(two.head().with_meta(Arc::new(frozen))).unwrap();
+    let request = anchored(&two, typed(&two, 2, Vec::new(), vec![put_with(&far, b"r1", &[&unit], None)]));
+    let reply = two.run(std::slice::from_ref(&request)).await.remove(0);
+    assert!(reply.as_ref().is_err_and(|error| error.code == rtdb_fold_persisted::errors::UNIT_ERASING), "{reply:?}");
+    assert!(!written_at(&two, &far, b"r1").await);
+}
+
 /// R11: a row expired at the granted time refuses the whole transaction, judged once at the coordinator.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_expired_row_refuses_a_typed_transaction_on_every_owner() {

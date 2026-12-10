@@ -11,5 +11,7 @@ pub trait ReadBasis: Send + Sync + Sized {
     fn check_not_undone(&self, position: u64) -> Result<()>;
     fn surviving_position_at(&self, position: u64, time: Timestamp) -> u64;
     fn unresident<'a>(&self, tables: impl IntoIterator<Item = &'a TableRef>) -> Vec<TableRef>;
+    /// The placement map of the captured head, whose unit scopes (SHARD-v2 §5.1) answer a decision's anchor and marker reads.
+    fn shard_placement(&self) -> &crate::history::ShardPlacement;
     async fn make_resident(&self, tables: &[TableRef]) -> Result<Self>;
 }

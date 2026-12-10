@@ -1022,6 +1022,10 @@ impl ResolvedTransact {
                     RowCell::At(iid.cell())
                 }),
                 Effect::CountGroup { .. } | Effect::FamilyErase { .. } => owns.cell(RowCell::Home),
+                // A unit's anchor row lies at the owner of its anchor cell, its marker at the owner of the writing cell (SHARD-v2
+                // §5.1 K2, K3): one `Xact` carries both, and each owner keeps its own.
+                Effect::Anchor { unit, .. } => owns.cell(rtdb_fold_persisted::history::anchor_cell(unit)),
+                Effect::Marker { cell, .. } => owns.cell(*cell),
                 Effect::FoldExpired { table, place, projection, events } => {
                     let home = class(&table.table_ref()).is_home();
                     let events: BTreeSet<_> = events.iter().filter(|event| {
@@ -1205,7 +1209,8 @@ impl ResolvedTransact {
             Effect::Delete { table, id, .. } | Effect::DeletePlaced { table, id, .. } => Some(Ok((table.clone(), id.clone()))),
             Effect::Erase { .. } | Effect::EraseIid { .. } | Effect::EraseVersions { .. }
             | Effect::CountGroup { .. } | Effect::Place { .. }
-            | Effect::CensusIndex { .. } | Effect::FamilyErase { .. } | Effect::FoldExpired { .. } => None,
+            | Effect::CensusIndex { .. } | Effect::FamilyErase { .. } | Effect::FoldExpired { .. }
+            | Effect::Anchor { .. } | Effect::Marker { .. } => None,
         }).collect()
     }
 
@@ -1213,7 +1218,7 @@ impl ResolvedTransact {
     pub fn has_non_row_writes(&self) -> bool {
         !self.metadata.is_empty()
             || self.effects.iter().any(|effect| matches!(effect, Effect::Erase { .. } | Effect::EraseIid { .. } | Effect::EraseVersions { .. }
-                | Effect::FamilyErase { .. } | Effect::Place { .. }))
+                | Effect::FamilyErase { .. } | Effect::Place { .. } | Effect::Anchor { .. } | Effect::Marker { .. }))
     }
 
     pub fn erases(&self) -> bool { self.effects.iter().any(Effect::is_erase) }

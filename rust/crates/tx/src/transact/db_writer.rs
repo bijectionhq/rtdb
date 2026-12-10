@@ -371,6 +371,20 @@ impl<'a> Reads<'a> {
         self.held(ReadKey::CutTime { pos: position })?;
         self.set.cut_time(position)
     }
+
+    /// The anchor table row of `unit` as the owner of its anchor cell holds it at the decision's predecessor (SHARD-v2 §5.1
+    /// K2, [`ReadKey::Anchor`]).
+    pub(crate) fn anchor(&self, unit: &[u8; 32]) -> Result<Option<rtdb_fold_persisted::history::UnitAnchor>> {
+        self.held(ReadKey::Anchor { unit: *unit })?;
+        self.set.anchor(unit).map(|anchor| anchor.cloned())
+    }
+
+    /// Whether the owner of `cell` holds the marker of `unit` at `cell`'s place at the decision's predecessor (SHARD-v2 §5.1
+    /// K3, [`ReadKey::Marker`]).
+    pub(crate) fn marked(&self, unit: &[u8; 32], cell: rtdb_value::cell::Cell) -> Result<bool> {
+        self.held(ReadKey::Marker { unit: *unit, cell })?;
+        self.set.marked(unit, cell)
+    }
 }
 
 /// One effect of a resolved transaction on its rows, as the record carries it. Replaying the list onto a
@@ -416,6 +430,12 @@ pub enum Effect {
         table: rtdb_typed::model::TableName, place: Vec<u8>, projection: [u8; 32],
         events: BTreeSet<rtdb_typed::submit::ExpiredEvent>,
     },
+    /// SHARD-v2 §5.1 K2, K4, K6 (R56): a change of the anchor table row of the unit whose digest is `unit`, kept and folded at
+    /// the owner of the unit's anchor cell ([`rtdb_fold_persisted::history::anchor_cell`]). It stages no event.
+    Anchor { unit: [u8; 32], change: rtdb_fold_persisted::history::AnchorChange },
+    /// SHARD-v2 §5.1 K3 (R56): the marker of `unit` at the place of `cell`, the cell of the row whose write registered it,
+    /// kept and folded at that cell's owner, in the same record as the anchor's registration. It stages no event.
+    Marker { unit: [u8; 32], cell: rtdb_value::cell::Cell },
 }
 
 impl Effect {
@@ -426,7 +446,7 @@ impl Effect {
             | Self::EraseVersions { table, id, .. } => Some((table, id.clone())),
             Self::EraseIid { .. }
             | Self::CountGroup { .. } | Self::Place { .. } | Self::CensusIndex { .. } | Self::FamilyErase { .. }
-            | Self::FoldExpired { .. } => None,
+            | Self::FoldExpired { .. } | Self::Anchor { .. } | Self::Marker { .. } => None,
         }
     }
 
@@ -439,7 +459,8 @@ impl Effect {
         match self {
             Self::Put { table, .. } | Self::Delete { table, .. } | Self::Erase { table, .. } | Self::EraseIid { table, .. }
             | Self::DeletePlaced { table, .. } | Self::EraseVersions { table, .. } | Self::Place { table, .. } => Some(table),
-            Self::CountGroup { .. } | Self::CensusIndex { .. } | Self::FamilyErase { .. } | Self::FoldExpired { .. } => None,
+            Self::CountGroup { .. } | Self::CensusIndex { .. } | Self::FamilyErase { .. } | Self::FoldExpired { .. }
+            | Self::Anchor { .. } | Self::Marker { .. } => None,
         }
     }
 
@@ -516,7 +537,8 @@ pub fn row_removals(cut: Cut, metadata: &super::Metadata, effects: &[Effect]) ->
                 valid.contains(cut.system_time).then_some((table, id)),
             Effect::Erase { table, id } | Effect::EraseIid { table, id, .. } | Effect::EraseVersions { table, id, ends_visible: true, .. } => Some((table, id)),
             Effect::EraseVersions { ends_visible: false, .. } | Effect::FamilyErase { .. } | Effect::Put { .. }
-            | Effect::CountGroup { .. } | Effect::Place { .. } | Effect::CensusIndex { .. } | Effect::FoldExpired { .. } => None,
+            | Effect::CountGroup { .. } | Effect::Place { .. } | Effect::CensusIndex { .. } | Effect::FoldExpired { .. }
+            | Effect::Anchor { .. } | Effect::Marker { .. } => None,
         };
         if let Some((table, EntityId::Binary(key))) = removed && typed(table) {
             removals.rows.insert(RowAddress { table: table.clone(), row_key: key.clone() });
@@ -687,6 +709,10 @@ fn stage_over(
                 }
             }
             Effect::FamilyErase { .. } => meta = meta.record_erase()?,
+            // A unit's registration, freeze or closure at its anchor, and its marker at the writing owner (SHARD-v2 §5.1): fold
+            // state of the owner that keeps the effect, which no event carries.
+            Effect::Anchor { unit, change } => meta = meta.fold_anchor(unit, change)?,
+            Effect::Marker { unit, cell } => meta = meta.fold_marker(unit, rtdb_fold_persisted::history::registered_place(*cell)),
             Effect::FoldExpired { table, place, projection, events } => {
                 let table = table.table_ref();
                 let generation = meta.table(&table).ok_or_else(super::invalid_record)?.generation;

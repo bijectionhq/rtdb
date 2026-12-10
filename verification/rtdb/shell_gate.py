@@ -414,6 +414,46 @@ OWNER_CODES = (
 
 
 class ShellTests(unittest.TestCase):
+    def test_scoped_erase_registration_anchors_and_carries(self):
+        """SHARD-v2 §5.1 (R56) X12, K2, K3, K13: registration, the anchor path, routing and the Place carry."""
+        shell = "scoped-erase"
+        for law, original, mutants in (
+            ('every put registers each unit it lands at the owner of its cell (SHARD-v2 §5.1 K3)',
+             'let cell = row_cell(self.view.head.snapshot().lineage_keys(), table, &self.placement(table), &row.id, Some(&cells))?;\n                    self.register_units(cell, &units)?;',
+             ('let cell = row_cell(self.view.head.snapshot().lineage_keys(), table, &self.placement(table), &row.id, Some(&cells))?;\n                    let _ = (cell, &units);',)),
+            ('a unit the writing owner holds no marker of at the place attaches: its anchor registers the place and the owner takes the marker, in one record (SHARD-v2 §5.1 K3)',
+             'if !self.marked.insert((digest, cell)) || self.view.reads.marked(&digest, cell)? {\n                continue;\n            }\n            let anchor = self.attachable(&digest, unit)?;\n            if !anchor.is_some_and(|anchor| anchor.places.contains(&place)) && self.registered.insert((digest, place)) {\n                self.effects.push(Effect::Anchor {\n                    unit: digest, change: rtdb_fold_persisted::history::AnchorChange::Register { place },\n                });\n            }\n            self.effects.push(Effect::Marker { unit: digest, cell });',
+             ('if !self.marked.insert((digest, cell)) || true {\n                continue;\n            }\n            let anchor = self.attachable(&digest, unit)?;\n            if !anchor.is_some_and(|anchor| anchor.places.contains(&place)) && self.registered.insert((digest, place)) {\n                self.effects.push(Effect::Anchor {\n                    unit: digest, change: rtdb_fold_persisted::history::AnchorChange::Register { place },\n                });\n            }\n            self.effects.push(Effect::Marker { unit: digest, cell });', 'if !self.marked.insert((digest, cell)) || self.view.reads.marked(&digest, cell)? {\n                continue;\n            }\n            let anchor = self.attachable(&digest, unit)?;\n            if !anchor.is_some_and(|anchor| anchor.places.contains(&place)) && self.registered.insert((digest, place)) {\n                self.effects.push(Effect::Anchor {\n                    unit: digest, change: rtdb_fold_persisted::history::AnchorChange::Register { place },\n                });\n            }', 'if !self.marked.insert((digest, cell)) || self.view.reads.marked(&digest, cell)? {\n                continue;\n            }\n            let anchor = self.attachable(&digest, unit)?;\n            self.effects.push(Effect::Marker { unit: digest, cell });',)),
+            ('an attach reads its anchor path and is refused Erased under a closure and retryably under a freeze (SHARD-v2 §5.1 K2)',
+             'match path_refusal(path.iter().map(Option::as_ref)) {\n            Some(AnchorRefusal::Closed) => Err(Anomaly::erased(unit.to_vec())),\n            Some(AnchorRefusal::Erasing) => Err(Anomaly::from_code(rtdb_fold_persisted::errors::UNIT_ERASING,',
+             ('match path_refusal(path.iter().map(Option::as_ref)) {\n            Some(AnchorRefusal::Closed) => Ok(own),\n            Some(AnchorRefusal::Erasing) => Err(Anomaly::from_code(rtdb_fold_persisted::errors::UNIT_ERASING,', 'match path_refusal(path.iter().map(Option::as_ref).take(0)) {\n            Some(AnchorRefusal::Closed) => Err(Anomaly::erased(unit.to_vec())),\n            Some(AnchorRefusal::Erasing) => Err(Anomaly::from_code(rtdb_fold_persisted::errors::UNIT_ERASING,',)),
+            ('an anchor under a freeze or a closure registers no new place, and holds at most one plan (SHARD-v2 §5.1 K2, K4)',
+             'if self.refuses_attach().is_some() {\n                        return refuse("An anchor under a freeze or a closure registers no place");\n                    }\n                    next.places.insert(*place);',
+             ('next.places.insert(*place);',)),
+            ('an anchor holds at most one frozen plan (SHARD-v2 §5.1 K4)',
+             'Some(_) => return refuse("An anchor holds at most one plan"),',
+             ('Some(_) => {}',)),
+            ('an anchor change is kept at the owner of the anchor cell and a marker at the owner of the writing cell (SHARD-v2 §5.1 K2, K3)',
+             'Effect::Anchor { unit, .. } => owns.cell(rtdb_fold_persisted::history::anchor_cell(unit)),\n                Effect::Marker { cell, .. } => owns.cell(*cell),',
+             ('Effect::Anchor { .. } => owns.cell(RowCell::Home),\n                Effect::Marker { cell, .. } => owns.cell(*cell),', 'Effect::Anchor { unit, .. } => owns.cell(rtdb_fold_persisted::history::anchor_cell(unit)),\n                Effect::Marker { .. } => owns.cell(RowCell::Home),',)),
+            ('an anchor read goes to the owner of the anchor cell and a marker read to the owner of the writing cell (SHARD-v2 §5.1 K2, K3)',
+             'ReadKey::Anchor { unit } => vec![placement.owner(rtdb_fold_persisted::history::anchor_cell(unit)).shard],\n            ReadKey::Marker { cell, .. } => vec![placement.owner(*cell).shard],',
+             ('ReadKey::Anchor { .. } => vec![own],\n            ReadKey::Marker { cell, .. } => vec![placement.owner(*cell).shard],', 'ReadKey::Anchor { unit } => vec![placement.owner(rtdb_fold_persisted::history::anchor_cell(unit)).shard],\n            ReadKey::Marker { .. } => vec![own],',)),
+            ("an anchor and a marker are read from the owner's unit scopes at the read's head (SHARD-v2 §5.1 K2, K3)",
+             'set.anchors.insert(*unit, head.shard_placement().unit_scopes().anchor(unit).cloned());',
+             ('set.anchors.insert(*unit, None);',)),
+            ("a single shard's decision that attaches at another shard's anchor is withdrawn and runs again as an Xact with it (SHARD-v2 §5.1 K3)",
+             'if elsewhere.is_empty() {\n                        Ok(Decision::Append { position, entry })\n                    } else {\n                        self.pipeline.withdraw_from(position);\n                        self.attaching.insert(index, elsewhere);',
+             ('if true {\n                        Ok(Decision::Append { position, entry })\n                    } else {\n                        self.pipeline.withdraw_from(position);\n                        self.attaching.insert(index, elsewhere);', 'if elsewhere.is_empty() {\n                        Ok(Decision::Append { position, entry })\n                    } else {\n                        self.attaching.insert(index, elsewhere);',)),
+            ("a Place carries the giver's unit scopes with its kept totals before the Adopted (SHARD-v2 §5.1 K13)",
+             'let scopes = self.carry_scopes(giver, place, places)?;\n        Ok(counts || epochs || scopes)',
+             ('let scopes = false;\n        Ok(counts || epochs || scopes)',)),
+            ('a Place carries every closure the giver folded with the anchors and markers it moves (SHARD-v2 §5.1 K13)',
+             'self.scopes.moved(&cells, home, &self.erased_units)',
+             ('self.scopes.moved(&cells, home, &BTreeMap::new())',)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     logkeeper_root = None
 
     @classmethod
@@ -10723,7 +10763,7 @@ class ShellTests(unittest.TestCase):
              ("fn carry_text_epochs(&mut self, giver: &HeadState, place: Version, places: &[PlaceRange]) -> Result<bool> {\n        if self.adopted(place) {\n            return Ok(false);\n        }",
               "fn carry_text_epochs(&mut self, giver: &HeadState, place: Version, places: &[PlaceRange]) -> Result<bool> {\n        self.require_placed()?;")),
             (f"a handoff counts as carrying when it moved a kept count or an epoch set, so the same flush covers both ({stats})",
-             "Ok(counts || epochs)", ("Ok(counts)", "Ok(epochs)")),
+             "Ok(counts || epochs || scopes)", ("Ok(counts || scopes)", "Ok(epochs || scopes)")),
             (f"a head's epoch sets of some places are those it holds at them, each whole ({stats})",
              ".filter(|((key, place), _)| keep(&key.table, place))\n            .map(|((key, place), epochs)| (key.clone(), place.clone(), Arc::clone(epochs))).collect()",
              (".map(|((key, place), epochs)| (key.clone(), place.clone(), Arc::clone(epochs))).collect()",)),

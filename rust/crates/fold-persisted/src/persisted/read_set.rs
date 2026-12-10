@@ -47,15 +47,22 @@ pub enum ReadKey {
     /// rows of that generation carries the index's section. The answer is the sections' own
     /// ([`crate::index::SectionCoverage`]); a row count, or an empty row result, is never evidence of coverage.
     Coverage { table: TableRef, identity: [u8; 32], generation: u64 },
+    /// The anchor table row of the unit whose digest is `unit` (SHARD-v2 §5.1 K2), as the owner of its anchor cell holds it.
+    /// It reads no file: the anchor table is the owner's fold state.
+    Anchor { unit: [u8; 32] },
+    /// Whether the owner of `cell` holds the marker of `unit` at `cell`'s place (SHARD-v2 §5.1 K3): `unit` is registered
+    /// there by a write of that owner. It reads no file.
+    Marker { unit: [u8; 32], cell: rtdb_value::cell::Cell },
 }
 
 impl ReadKey {
-    /// The table whose files the key reads.
-    pub fn table(&self) -> TableRef {
+    /// The table whose files the key reads; `None` for an anchor or a marker, which read the owner's fold state alone.
+    pub fn table(&self) -> Option<TableRef> {
         match self {
-            Self::Point { table, .. } | Self::Range { table, .. } | Self::Seek { table, .. } | Self::Count { table, .. } | Self::Coverage { table, .. } => table.clone(),
-            Self::Receipt { .. } => receipts_table(),
-            Self::BatchTime { .. } | Self::CutTime { .. } => batches_table(),
+            Self::Point { table, .. } | Self::Range { table, .. } | Self::Seek { table, .. } | Self::Count { table, .. } | Self::Coverage { table, .. } => Some(table.clone()),
+            Self::Receipt { .. } => Some(receipts_table()),
+            Self::BatchTime { .. } | Self::CutTime { .. } => Some(batches_table()),
+            Self::Anchor { .. } | Self::Marker { .. } => None,
         }
     }
 }
@@ -128,6 +135,10 @@ pub struct ReadSet {
     batch_times: BTreeMap<u64, Option<Timestamp>>,
     cut_times: BTreeMap<u64, Option<Timestamp>>,
     coverages: BTreeMap<(TableRef, [u8; 32], u64), crate::index::SectionCoverage>,
+    /// The anchor table rows read (SHARD-v2 §5.1 K2), each as the owner of its cell held it; `None` where it holds none.
+    anchors: BTreeMap<[u8; 32], Option<crate::history::UnitAnchor>>,
+    /// Whether each owner read holds the marker of a unit at a cell's place (SHARD-v2 §5.1 K3).
+    markers: BTreeMap<([u8; 32], rtdb_value::cell::Cell), bool>,
     settled_deadlines: BTreeMap<uuid::Uuid, Option<Armed>>,
     /// Set when the set reads across shards for a decision at `below + 1` (SHARD-v1 §6.3 step 3): every other shard it
     /// adopted was read complete through `below`, and every cut time on every shard.
@@ -138,7 +149,8 @@ pub struct ReadSet {
 impl ReadSet {
     fn new(cut: Cut) -> Self {
         Self { cut, points: BTreeMap::new(), ranges: BTreeMap::new(), seeks: BTreeMap::new(), counts: BTreeMap::new(), receipts: BTreeMap::new(),
-            batch_times: BTreeMap::new(), cut_times: BTreeMap::new(), coverages: BTreeMap::new(), settled_deadlines: BTreeMap::new(), across: None, bytes: 0 }
+            batch_times: BTreeMap::new(), cut_times: BTreeMap::new(), coverages: BTreeMap::new(), anchors: BTreeMap::new(),
+            markers: BTreeMap::new(), settled_deadlines: BTreeMap::new(), across: None, bytes: 0 }
     }
 
     pub fn empty(cut: Cut) -> Self { Self::new(cut) }
@@ -215,7 +227,19 @@ impl ReadSet {
             ReadKey::BatchTime { pos } => self.batch_times.contains_key(pos),
             ReadKey::CutTime { pos } => self.cut_times.contains_key(pos),
             ReadKey::Coverage { table, identity, generation } => self.coverages.contains_key(&(table.clone(), *identity, *generation)),
+            ReadKey::Anchor { unit } => self.anchors.contains_key(unit),
+            ReadKey::Marker { unit, cell } => self.markers.contains_key(&(*unit, *cell)),
         }
+    }
+
+    /// The anchor table row of `unit` as its owner held it at this set's cut (SHARD-v2 §5.1 K2): `None` where it holds none.
+    pub fn anchor(&self, unit: &[u8; 32]) -> Result<Option<&crate::history::UnitAnchor>> {
+        self.anchors.get(unit).map(Option::as_ref).ok_or_else(miss)
+    }
+
+    /// Whether the owner of `cell` holds the marker of `unit` at `cell`'s place (SHARD-v2 §5.1 K3).
+    pub fn marked(&self, unit: &[u8; 32], cell: rtdb_value::cell::Cell) -> Result<bool> {
+        self.markers.get(&(*unit, cell)).copied().ok_or_else(miss)
     }
 
     /// Adds a later round's reads, fetched at the same cut.
@@ -231,6 +255,8 @@ impl ReadSet {
         self.batch_times.extend(other.batch_times);
         self.cut_times.extend(other.cut_times);
         self.coverages.extend(other.coverages);
+        self.anchors.extend(other.anchors);
+        self.markers.extend(other.markers);
         self.across = self.across.or(other.across);
         self.bytes = self.bytes.saturating_add(other.bytes);
         Ok(())
@@ -289,6 +315,17 @@ impl ReadSet {
                 None => coverage,
             };
             self.coverages.insert(key, joined);
+        }
+        // An anchor row lies at the one owner of its cell, so a row one shard served is kept over another's absence; a marker
+        // is the answer of the one owner of its cell, so either answer that holds it holds it.
+        for (unit, anchor) in other.anchors {
+            let kept = self.anchors.entry(unit).or_insert(None);
+            if kept.is_none() {
+                *kept = anchor;
+            }
+        }
+        for (key, marked) in other.markers {
+            *self.markers.entry(key).or_insert(false) |= marked;
         }
         self.bytes = self.bytes.saturating_add(other.bytes);
         Ok(())
@@ -474,6 +511,13 @@ impl ReadSet {
         for (anchor, namespace, key) in self.receipts.keys() {
             touched.insert(ReadKey::Receipt { anchor: *anchor, namespace: *namespace, key: key.clone() });
         }
+        // An attach a staged write folded changes an anchor or a marker its footprint does not name: any write changes them.
+        for unit in self.anchors.keys() {
+            touched.insert(ReadKey::Anchor { unit: *unit });
+        }
+        for (unit, cell) in self.markers.keys() {
+            touched.insert(ReadKey::Marker { unit: *unit, cell: *cell });
+        }
         for pos in self.batch_times.keys().filter(|pos| **pos > snapshot) {
             touched.insert(ReadKey::BatchTime { pos: *pos });
         }
@@ -496,7 +540,8 @@ impl ReadSet {
         let named: BTreeSet<TableRef> = touched.iter().filter_map(|key| match key {
             ReadKey::Point { table, .. } | ReadKey::Range { table, .. } | ReadKey::Seek { table, .. } => Some(table.clone()),
             ReadKey::Receipt { .. } => Some(receipts_table()),
-            ReadKey::Count { .. } | ReadKey::Coverage { .. } | ReadKey::BatchTime { .. } | ReadKey::CutTime { .. } => None,
+            ReadKey::Count { .. } | ReadKey::Coverage { .. } | ReadKey::BatchTime { .. } | ReadKey::CutTime { .. }
+            | ReadKey::Anchor { .. } | ReadKey::Marker { .. } => None,
         }).collect();
         let mut events = BTreeMap::<TableRef, Option<Vec<StoredEvent>>>::new();
         for table in named {
@@ -572,6 +617,10 @@ impl ReadSet {
                 ReadKey::Coverage { .. } => {
                     residual.insert(key);
                 }
+                // The owner's fold state at the new head: read again (SHARD-v2 §5.1).
+                ReadKey::Anchor { .. } | ReadKey::Marker { .. } => {
+                    residual.insert(key);
+                }
             }
         }
         self.bytes = self.bytes.saturating_add(charge.bytes);
@@ -597,6 +646,8 @@ impl ReadSet {
         self.batch_times.extend(fresh.batch_times);
         self.cut_times.extend(fresh.cut_times);
         self.coverages.extend(fresh.coverages);
+        self.anchors.extend(fresh.anchors);
+        self.markers.extend(fresh.markers);
         self.across = self.across.or(fresh.across);
         self.bytes = self.bytes.saturating_add(fresh.bytes);
         Ok(self)
@@ -662,7 +713,7 @@ pub async fn prefetch(
     if at != head.cut() {
         head.check_not_undone(at.basis.position())?;
     }
-    let named: BTreeSet<TableRef> = keys.iter().map(ReadKey::table).collect();
+    let named: BTreeSet<TableRef> = keys.iter().filter_map(ReadKey::table).collect();
     let missing = head.unresident(&named);
     let resident;
     let head = if missing.is_empty() { head } else {
@@ -745,6 +796,17 @@ pub async fn prefetch(
                 }
                 let coverage = crate::index::section_coverage(&reader.snapshot, &section, at.basis.position());
                 set.coverages.insert((table.clone(), *identity, *generation), coverage);
+            }
+            // The unit scopes are the owner's fold state (SHARD-v2 §5.1): read from the head's placement map. A decision reads
+            // them at the head it decides over; a participant held at `v` folds nothing above `v − 1` before it answers.
+            ReadKey::Anchor { unit } => {
+                charge.hold(std::mem::size_of::<([u8; 32], Option<crate::history::UnitAnchor>)>() * 2)?;
+                set.anchors.insert(*unit, head.shard_placement().unit_scopes().anchor(unit).cloned());
+            }
+            ReadKey::Marker { unit, cell } => {
+                charge.hold(std::mem::size_of::<(([u8; 32], rtdb_value::cell::Cell), bool)>() * 2)?;
+                let marked = head.shard_placement().unit_scopes().is_marked(unit, crate::history::registered_place(*cell));
+                set.markers.insert((*unit, *cell), marked);
             }
         }
     }

@@ -281,7 +281,34 @@ impl ShardWriter {
     pub(crate) fn carry_kept_totals(&mut self, giver: &HeadState, place: Version, places: &[PlaceRange]) -> Result<bool> {
         let counts = self.carry_kept_counts(giver, place, places)?;
         let epochs = self.carry_text_epochs(giver, place, places)?;
-        Ok(counts || epochs)
+        let scopes = self.carry_scopes(giver, place, places)?;
+        Ok(counts || epochs || scopes)
+    }
+
+    /// Carries the giver's unit scopes a `Place` moves (SHARD-v2 §5.1 K13): the anchors of the cells it moves, with any freeze
+    /// standing on them, every marker of a place a moved range meets, and every closure the giver folded, joined into this
+    /// receiver's head under the `Place` before its `Adopted`, in the same flush-before-`Adopted` step as the kept totals, so a
+    /// replay that finds the `Adopted` finds them. A closure the receiver folded first keeps its own version. Keyed by the
+    /// `Place` like the counts: adopted, it does nothing, and repeated before the `Adopted` it joins the same scopes again.
+    /// Nothing moves where the giver holds no scope: a database that never registered carries nothing.
+    fn carry_scopes(&mut self, giver: &HeadState, place: Version, places: &[PlaceRange]) -> Result<bool> {
+        if self.adopted(place) {
+            return Ok(false);
+        }
+        // A gated database folds every closure from home's global erase at every shard, and registers nothing (§6).
+        if !giver.meta.shard_placement().registers_units() {
+            return Ok(false);
+        }
+        self.require_placed()?;
+        let moved: Vec<PlacedRange> = places.iter().map(PlacedRange::from).collect();
+        let carried = giver.meta.shard_placement().moved_scopes(&moved);
+        if carried.is_empty() {
+            return Ok(false);
+        }
+        let head = self.pipeline.durable().head().clone();
+        let meta = head.meta.with_carried_scopes(&carried);
+        self.rebase(head.with_meta(Arc::new(meta)))?;
+        Ok(true)
     }
 
     /// Carries the staged publication parts whose cells the handoff moves from `giver`'s sealed staging root into this shard's

@@ -37,6 +37,9 @@ pub const SYSTEM_XACT_ANSWER: Code = Code::new("rtdb.shard/system-xact-answer", 
 /// The shard runtime was started twice.
 pub const RUNTIME_RUNNING: Code = Code::new("rtdb.shard/runtime-running", Kind::Conflict(ConflictKind::Conflict));
 pub const SHARD_CROSS_SHARD: Code = Code::new(super::SHARD_CROSS_SHARD, Kind::Unsupported(UnsupportedKind::Unsupported));
+/// A single shard's write that attaches a unit whose anchor lies at another shard (SHARD-v2 §5.1 K3): it stages nothing,
+/// and its writer re-plans it as an `Xact` with the anchor's owner. Retryable.
+pub const ATTACH_ELSEWHERE: Code = Code::new("rtdb.shard/attach-elsewhere", Kind::Busy(BusyKind::Busy));
 pub const SHARD_EXACT_ROOT_MISSING: Code = Code::new(super::SHARD_EXACT_ROOT_MISSING, Kind::Fault(FaultKind::Internal));
 pub const SHARD_FRESH_BEHIND: Code = Code::new(super::SHARD_FRESH_BEHIND, Kind::Busy(BusyKind::Busy));
 pub const SHARD_HOME_ONLY_ANCHOR_ELSEWHERE: Code =

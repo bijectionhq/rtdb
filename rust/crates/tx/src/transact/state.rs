@@ -290,7 +290,7 @@ impl TransactState {
                     })
                     && sql_indexes().any(|declaration| declaration.kind == rtdb_fold_persisted::index::sql::SEARCH_KIND) => Some(*iid),
                 Effect::EraseVersions { .. } | Effect::Place { .. } | Effect::CountGroup { .. } | Effect::CensusIndex { .. }
-                | Effect::FamilyErase { .. } | Effect::FoldExpired { .. } => None,
+                | Effect::FamilyErase { .. } | Effect::FoldExpired { .. } | Effect::Anchor { .. } | Effect::Marker { .. } => None,
             };
             if let Some(iid) = iid {
                 keys.insert(ReadKey::Point { table: table.clone(), iid });

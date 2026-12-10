@@ -292,6 +292,41 @@ message Effect {
     optional uint64 position = 2;
     repeated bytes units = 3;
   }
+  // SHARD-v2 §5.1 K2, K4, K6 (R56): a change of the anchor table row of the unit whose digest is `unit`, kept and folded at
+  // the owner of the unit's anchor cell. A place is no bytes for home, its 4-byte iid prefix otherwise.
+  message Anchor {
+    message Erasing {
+      optional bytes plan = 1;
+      optional sint64 since = 2;
+    }
+    message Close {
+      optional bytes plan = 1;
+      optional uint64 at = 2;
+    }
+    message Parent {
+      optional bytes parent = 1;
+    }
+    message Child {
+      optional bytes child = 1;
+      optional bool present = 2;
+    }
+    optional bytes unit = 1;
+    oneof change {
+      bytes register = 2;
+      Erasing erasing = 3;
+      bytes clear = 4;
+      Close close = 5;
+      Empty compact = 6;
+      Parent parent = 7;
+      Child child = 8;
+    }
+  }
+  // SHARD-v2 §5.1 K3 (R56): the marker of `unit` at the place of the writing `cell`, kept and folded at the cell's owner. An
+  // absent cell is home's.
+  message Marker {
+    optional bytes unit = 1;
+    optional uint64 cell = 2;
+  }
   oneof kind {
     Put put = 1;
     Delete delete = 2;
@@ -304,6 +339,9 @@ message Effect {
     CensusIndex census_index = 9;
     FamilyErase family_erase = 10;
     FoldedExpiry folded_expiry = 11;
+    // SHARD-v2 §5.1 (R56), additive: never written at N = 1 or by a database that registers no unit.
+    Anchor anchor = 12;
+    Marker marker = 13;
   }
 }
 

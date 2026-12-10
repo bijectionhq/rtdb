@@ -2852,3 +2852,11 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 - maps-to: SHARD-v2 R37, R57 §7, R56 K9/K10, X1-X4; `verification/rtdb/shells/staged-sharded.json`.
 - mutation-controls: `verification/rtdb/shell_gate.py::test_a_sharded_publication_settles_every_owner_at_one_grant_and_stages_at_the_cells_owner`.
 
+## SHARD-v2 §5.1 (R56) X12: registration contains a unit's rows (K2, K3, K13)
+
+- status: todo
+- cause: an erase by unit becomes an `Xact` scoped to the owners of the unit's registered places, so the registered places must contain every row of the unit, and a marker must never exist without its registration.
+- files: `rust/crates/tx/src/transact/candidate.rs` (`register_units`, `attachable`), `rust/crates/tx/src/transact.rs` (`retaining_places`: `Effect::{Anchor, Marker}`), `rust/crates/fold-persisted/src/history/unit_scope.rs` (`UnitAnchor::folded`, `path_refusal`, `UnitScopes::{moved, with_carried}`), `rust/crates/fold-persisted/src/persisted/read_set.rs` (`ReadKey::{Anchor, Marker}`), `rust/crates/shard/src/writer.rs` (`attaches_elsewhere`, `replan_attaches`), `rust/crates/shard/src/writer/adoption.rs` (`carry_scopes`).
+- obligation: (1) from `ScopeSwitch{Registering}` on, every committed put of a row carrying `U` at a cell of place `X` is preceded or accompanied, in one record, by `(U, X)` registered at `a(U)` and a marker `(U, X)` at the cell's owner at that version; (2) a marker never exists without its registration; (3) an attach whose anchor path holds a freeze or a closure at `u − 1` never commits; (4) an anchor holds at most one frozen plan; (5) a `Place` carries the moved anchors, the met places' markers and every closure before its `Adopted`; (6) N = 1 and a gated database register nothing.
+- maps-to: SHARD-v2 §5.1 K2, K3, K13, X12; `verification/rtdb/shells/scoped-erase.json`; `spec/shard.allium` `RegisteredPlacesHoldEveryRowOfTheUnit`.
+- mutation-controls: `verification/rtdb/shell_gate.py::test_scoped_erase_registration_anchors_and_carries`.

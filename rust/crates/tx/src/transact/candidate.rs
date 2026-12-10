@@ -37,7 +37,17 @@ pub(super) struct Candidate<'a> {
     census_indexes: BTreeMap<TableRef, Vec<(rtdb_value::id::Iid, Vec<(Interval, u64)>)>>,
     /// The placement class each table this arm declared placed holds (SHARD-v1 §7).
     placements: BTreeMap<TableRef, rtdb_value::id::PlacementClass>,
+    /// The places this arm registered a unit at its anchor (SHARD-v2 §5.1 K3): one registration per `(unit, place)`.
+    registered: BTreeSet<([u8; 32], rtdb_value::id::Place)>,
+    /// The writing cells this arm checked or marked a unit at (K3): one marker read and one marker per `(unit, cell)`.
+    marked: BTreeSet<([u8; 32], RowCell)>,
+    /// The units this arm closes in a database that scopes its erases (SHARD-v2 §5.1 K1): the scoped `Xact` carries their
+    /// closure to every participant, so no marker row is written, and every later put of this arm carrying one is refused.
+    closing: BTreeSet<[u8; 32]>,
 }
+
+/// The longest anchor path an attach reads (SHARD-v2 §5.1 K2): a deeper one is refused as no decision of this engine made it.
+const MAX_ANCHOR_PATH: usize = 64;
 
 /// What one arm decided: its metadata, and its effects in the order its record carries them.
 #[derive(Default)]
@@ -117,6 +127,10 @@ impl rtdb_typed::erase::ErasedUnits for Candidate<'_> {
         if self.meta.shard_placement().is_unit_erased(&digest) {
             return Ok(true);
         }
+        // An erase by unit this arm decides in a database that scopes its erases closes the unit here (SHARD-v2 §5.1 K13).
+        if self.closing.contains(&digest) {
+            return Ok(true);
+        }
         Ok(self.history(&erased_units::marker_table(), &erased_units::marker_id(unit))?.iter().any(|version| version.cells.is_some()))
     }
 }
@@ -129,8 +143,63 @@ impl<'a> Candidate<'a> {
             cut, metadata: Metadata::default(), effects: Vec::new(), own: BTreeMap::new(),
             touched: BTreeSet::new(), declared: BTreeSet::new(), scope,
             affected_labels: BTreeSet::new(), single_label: false, before: BTreeMap::new(), counts: BTreeMap::new(),
-            census_indexes: BTreeMap::new(), placements: BTreeMap::new(),
+            census_indexes: BTreeMap::new(), placements: BTreeMap::new(), registered: BTreeSet::new(), marked: BTreeSet::new(),
+            closing: BTreeSet::new(),
         })
+    }
+
+    /// Registers each of `units` a put of this arm lands at `cell` (SHARD-v2 §5.1 K3), in a database that registers units: a
+    /// unit the owner of `cell` holds no marker of at `cell`'s place, read at this decision's predecessor, attaches here, in
+    /// this decision: its anchor registers the place where it does not hold it yet ([`AnchorChange::Register`], at the owner of
+    /// the anchor's cell), and the owner of `cell` takes the marker ([`Effect::Marker`]), both in this one record, so a marker
+    /// never exists without its registration. An attach reads the unit's anchor path at the predecessor and is refused where
+    /// any anchor of it is frozen by an erase ([`rtdb_fold_persisted::errors::UNIT_ERASING`], retryable) or closed (`Erased`).
+    /// Inert where the database registers nothing: at N = 1, and before its switch-over.
+    ///
+    /// [`AnchorChange::Register`]: rtdb_fold_persisted::history::AnchorChange::Register
+    fn register_units(&mut self, cell: RowCell, units: &[Vec<u8>]) -> Result<()> {
+        if units.is_empty() || !self.meta.shard_placement().registers_units() {
+            return Ok(());
+        }
+        let place = rtdb_fold_persisted::history::registered_place(cell);
+        for unit in units {
+            let digest = rtdb_value::unit_digest::UnitDigest::of(unit).0;
+            if !self.marked.insert((digest, cell)) || self.view.reads.marked(&digest, cell)? {
+                continue;
+            }
+            let anchor = self.attachable(&digest, unit)?;
+            if !anchor.is_some_and(|anchor| anchor.places.contains(&place)) && self.registered.insert((digest, place)) {
+                self.effects.push(Effect::Anchor {
+                    unit: digest, change: rtdb_fold_persisted::history::AnchorChange::Register { place },
+                });
+            }
+            self.effects.push(Effect::Marker { unit: digest, cell });
+        }
+        Ok(())
+    }
+
+    /// The anchor of the unit with `digest` (whose plaintext is `unit`) at this decision's predecessor, once its whole anchor
+    /// path, the unit and each ancestor its parent links name, admits an attach (SHARD-v2 §5.1 K2): refused `Erased` where an
+    /// anchor of the path is closed, [`rtdb_fold_persisted::errors::UNIT_ERASING`] where one is frozen by an erase.
+    fn attachable(&self, digest: &[u8; 32], unit: &[u8]) -> Result<Option<rtdb_fold_persisted::history::UnitAnchor>> {
+        use rtdb_fold_persisted::history::{AnchorRefusal, path_refusal};
+        let own = self.view.reads.anchor(digest)?;
+        let mut path = vec![own.clone()];
+        let mut next = own.as_ref().and_then(|anchor| anchor.parent);
+        while let Some(ancestor) = next {
+            if path.len() >= MAX_ANCHOR_PATH {
+                return Err(Anomaly::from_code(rtdb_fold_persisted::errors::ANCHOR_INVALID, "A unit's anchor path is longer than any attach reads"));
+            }
+            let anchor = self.view.reads.anchor(&ancestor)?;
+            next = anchor.as_ref().and_then(|anchor| anchor.parent);
+            path.push(anchor);
+        }
+        match path_refusal(path.iter().map(Option::as_ref)) {
+            Some(AnchorRefusal::Closed) => Err(Anomaly::erased(unit.to_vec())),
+            Some(AnchorRefusal::Erasing) => Err(Anomaly::from_code(rtdb_fold_persisted::errors::UNIT_ERASING,
+                "A unit an erase froze attaches to no new place until the erase closes it or its freeze is cleared")),
+            None => Ok(own),
+        }
     }
 
     /// `table`'s placement class: the one this arm declared, else the head's.
@@ -361,6 +430,13 @@ impl<'a> Candidate<'a> {
     /// Marks `unit` closed at this decision: every later decision, and every later put of this one, that lands a row
     /// carrying it is refused `Erased` ([`erased_units`]).
     fn close_unit(&mut self, unit: &[u8]) -> Result<()> {
+        // A database that scopes its erases closes the unit by the scoped `Xact` that carries this decision (SHARD-v2 §5.1 K1,
+        // K6): every participant folds the closure at its version, so the decision writes no marker row at home and is no
+        // global record, and home is no participant unless the erase reaches it.
+        if self.meta.shard_placement().scopes_erasure() {
+            self.closing.insert(rtdb_value::unit_digest::UnitDigest::of(unit).0);
+            return Ok(());
+        }
         let id = erased_units::marker_id(unit);
         let cells = StructFields::from([("_id".to_owned(), id.as_value())]);
         self.write(&erased_units::marker_table(), id, Interval::ALL, Some((cells, None)))
@@ -376,6 +452,9 @@ impl<'a> Candidate<'a> {
                     // No write lands a row carrying a unit an erase ordered at or before this decision closed.
                     let units = erased_units::row_units(cells.get(rtdb_typed::model::UNITS));
                     rtdb_typed::erase::check_units(&*self, units.iter().map(Vec::as_slice))?;
+                    // The first write of a unit into a place at the owner of the row's cell attaches it (SHARD-v2 §5.1 K3).
+                    let cell = row_cell(self.view.head.snapshot().lineage_keys(), table, &self.placement(table), &row.id, Some(&cells))?;
+                    self.register_units(cell, &units)?;
                     if *if_absent && self.present(table, &row.id, valid, visibility)? {
                         return Err(Anomaly::from_code(crate::errors::ALREADY_PRESENT, "The put overlaps an existing row"));
                     }
@@ -950,4 +1029,104 @@ fn write_scope_error() -> Anomaly {
 
 fn labelled_time_error() -> Anomaly {
     Anomaly::from_code(crate::errors::LABELLED_TIME, "Labelled rows require explicit valid time and literal cells")
+}
+
+/// SHARD-v2 §5.1 K2, K3 (R56): a put's registration of the units it lands, over the anchor and marker reads at the decision's
+/// predecessor.
+#[cfg(test)]
+mod registration_tests {
+    use std::sync::Arc;
+
+    use rtdb_fold_persisted::{history::AnchorChange, persisted::{ReadKey, prefetch}};
+    use rtdb_format::log_record::shard::{ScopeStage, ShardRecord};
+    use rtdb_unit_store::unit_store::UnitStore;
+    use rtdb_fold_persisted::head::HeadState;
+    use rtdb_value::{cell::Cell, unit_digest::UnitDigest};
+
+    use super::*;
+
+    const CELL: Cell = Cell::At(0x0102_0304_0000_0005);
+
+    fn digest() -> [u8; 32] { UnitDigest::of(b"subject").0 }
+
+    fn head(registering: bool, anchor: &[AnchorChange], marked: bool) -> HeadState {
+        let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
+        let budget = rtdb_budget::memory::MemoryBudget::new(1 << 20);
+        let mut meta = DbHead::genesis([1; 16]);
+        if registering {
+            meta = meta.fold_shard_record(&ShardRecord::ScopeSwitch { stage: ScopeStage::Registering }, 0).unwrap();
+        }
+        for change in anchor {
+            meta = meta.fold_anchor(&digest(), change).unwrap();
+        }
+        if marked {
+            meta = meta.fold_marker(&digest(), CELL.place());
+        }
+        HeadState::empty(
+            rtdb_value::coord::SpaceId([3; 32]), meta, &store,
+            rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&budget)), rtdb_format::trie::TrieConfig::default(),
+            rtdb_keys::memory::lineage_keys(),
+        )
+    }
+
+    /// The effects `head`'s registration of the unit at [`CELL`] decides, its reads fetched at the head first.
+    async fn register(head: &HeadState) -> Result<Vec<Effect>> {
+        let budget = rtdb_budget::memory::MemoryBudget::new(1 << 20);
+        let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
+        let storage = Arc::new(rtdb_unit_store::cache::BufferPool::new(store, 1 << 20, rtdb_effects::system::monotonic()));
+        let keys = BTreeSet::from([ReadKey::Anchor { unit: digest() }, ReadKey::Marker { unit: digest(), cell: CELL }]);
+        let mut admission = rtdb_fold_persisted::catalog::Admission::read(&budget).unwrap();
+        let set = prefetch(head, &storage, &keys, head.cut(), &mut admission).await?;
+        let reads = Reads::new(&set, head);
+        let view = View { head, cut: head.cut(), reads: &reads };
+        let mut candidate = Candidate::new(&view, head.cut(), None)?;
+        candidate.register_units(CELL, &[b"subject".to_vec()])?;
+        Ok(candidate.effects)
+    }
+
+    #[tokio::test]
+    async fn k3_a_gated_database_registers_nothing() {
+        assert!(register(&head(false, &[], false)).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn k3_a_first_write_of_a_unit_into_a_place_registers_it_at_its_anchor_and_marks_it_at_the_writing_owner() {
+        let effects = register(&head(true, &[], false)).await.unwrap();
+        assert_eq!(effects, vec![
+            Effect::Anchor { unit: digest(), change: AnchorChange::Register { place: CELL.place() } },
+            Effect::Marker { unit: digest(), cell: CELL },
+        ]);
+    }
+
+    #[tokio::test]
+    async fn k3_a_unit_this_owner_marked_at_the_place_attaches_nothing() {
+        assert!(register(&head(true, &[AnchorChange::Register { place: CELL.place() }], true)).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn k3_a_place_another_owner_registered_takes_only_this_owner_s_marker() {
+        let effects = register(&head(true, &[AnchorChange::Register { place: CELL.place() }], false)).await.unwrap();
+        assert_eq!(effects, vec![Effect::Marker { unit: digest(), cell: CELL }]);
+    }
+
+    #[tokio::test]
+    async fn k2_an_attach_under_a_freeze_is_refused_retryably_and_after_a_closure_as_erased() {
+        let frozen = [AnchorChange::Erasing { plan: [7; 32], since_micros: 1 }];
+        let refused = register(&head(true, &frozen, false)).await.unwrap_err();
+        assert_eq!(refused.code, rtdb_fold_persisted::errors::UNIT_ERASING);
+        let closed = [frozen[0].clone(), AnchorChange::Close { plan: [7; 32], at: 3 }];
+        let refused = register(&head(true, &closed, false)).await.unwrap_err();
+        assert_eq!(refused.erased_unit(), Some(&b"subject"[..]));
+    }
+
+    #[tokio::test]
+    async fn k3_registration_reads_the_marker_and_the_anchor_or_asks_for_them() {
+        let head = head(true, &[], false);
+        let set = rtdb_fold_persisted::persisted::ReadSet::empty(head.cut());
+        let reads = Reads::new(&set, &head);
+        let view = View { head: &head, cut: head.cut(), reads: &reads };
+        let mut candidate = Candidate::new(&view, head.cut(), None).unwrap();
+        assert!(candidate.register_units(CELL, &[b"subject".to_vec()]).is_err());
+        assert_eq!(reads.misses(), BTreeSet::from([ReadKey::Marker { unit: digest(), cell: CELL }]));
+    }
 }

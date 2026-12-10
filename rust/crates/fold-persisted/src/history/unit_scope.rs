@@ -242,11 +242,11 @@ pub struct UnitScopes {
     /// The switch-over stage: 0 gated, 1 registering, 2 scoped.
     #[serde(default)]
     stage: u8,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[serde(default)]
     anchors: BTreeMap<[u8; 32], UnitAnchor>,
-    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    #[serde(default)]
     markers: BTreeSet<([u8; 32], Place)>,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[serde(default)]
     grants: BTreeMap<u64, ScopedGrantEntry>,
 }
 

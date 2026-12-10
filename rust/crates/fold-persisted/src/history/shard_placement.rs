@@ -202,7 +202,7 @@ pub struct ShardPlacement {
     /// The units' scopes this shard holds (SHARD-v2 §5.1, R56): the switch-over stage every shard folds from home's
     /// `ScopeSwitch`, the anchor table rows whose cells this shard owns, the markers of its writes, and, at home, the scoped
     /// grants whose entries it owes. A database that never switched folds none, and encodes no byte of them.
-    #[serde(default, skip_serializing_if = "UnitScopes::is_empty")]
+    #[serde(default)]
     scopes: UnitScopes,
     /// Every state of the map since this one began, for [`ShardPlacement::owner_at`]; not persisted.
     #[serde(skip)]

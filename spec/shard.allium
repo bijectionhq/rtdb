@@ -392,3 +392,23 @@ entity BoundRowsAtCut {
     delta: Integer
     refused: Boolean
 }
+
+-- SHARD-v2 §5.1 (R56) X12, K2, K3: a unit's family is the set of places it was written into, registered at its anchor.
+-- The anchor a(U) is the cell of U's digest; the anchor table names units by digest and places by their iid prefix only, and is the owner's fold state.
+-- The first write of a row carrying U into a place X, at the owner of the writing cell, attaches: one record registers (U, X) at a(U) and writes the marker (U, X) at the writing owner, so a marker never exists without its registration.
+-- An attach reads the anchor path at the decision's predecessor and is refused Erased under a closure and retryably (unit-erasing) under a freeze.
+-- A single shard's attach at another shard's anchor stages nothing and runs again as an Xact with that anchor's owner.
+-- A Place carries the anchors of the cells it moves, every marker of a place it meets and every closure the giver folded, before the Adopted (K13).
+-- Inert at N = 1 and before the database's ScopeSwitch{Registering}.
+-- Rust: tx Candidate::{register_units, attachable}, fold-persisted history::unit_scope, the shard writer's attaches_elsewhere and adoption carry_scopes; the shell is scoped-erase.
+invariant RegisteredPlacesHoldEveryRowOfTheUnit {
+    for family in UnitFamilyAtCut:
+        family.places_with_rows_unregistered = 0
+        family.markers_without_registration = 0
+}
+
+entity UnitFamilyAtCut {
+    cut: history/Cut
+    places_with_rows_unregistered: Integer
+    markers_without_registration: Integer
+}

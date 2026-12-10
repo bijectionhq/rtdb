@@ -684,6 +684,8 @@ impl crate::snapshot::ReadBasis for HeadState {
         HeadState::unresident(self, tables)
     }
 
+    fn shard_placement(&self) -> &crate::history::ShardPlacement { self.meta.shard_placement() }
+
     async fn make_resident(&self, tables: &[TableRef]) -> Result<Self> {
         HeadState::make_resident(self, tables).await
     }

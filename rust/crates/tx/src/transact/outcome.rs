@@ -378,6 +378,62 @@ fn kept_event_of(
     Ok(decoded)
 }
 
+/// A place as an anchor change carries it (SHARD-v2 §5.1): no bytes for `Home`, its 4-byte iid prefix otherwise.
+fn place_bytes(place: rtdb_value::id::Place) -> Vec<u8> {
+    match place {
+        rtdb_value::id::Place::Home => Vec::new(),
+        rtdb_value::id::Place::At(prefix) => prefix.to_vec(),
+    }
+}
+
+fn place_of(bytes: Vec<u8>) -> Result<rtdb_value::id::Place> {
+    match bytes.len() {
+        0 => Ok(rtdb_value::id::Place::Home),
+        _ => Ok(rtdb_value::id::Place::At(crate::family::array(bytes, "registered place")?)),
+    }
+}
+
+fn anchor_message(unit: &[u8; 32], change: &rtdb_fold_persisted::history::AnchorChange) -> proto::effect::Anchor {
+    use proto::effect::anchor::{self as message, Change};
+    use rtdb_fold_persisted::history::AnchorChange;
+    let change = match change {
+        AnchorChange::Register { place } => Change::Register(place_bytes(*place)),
+        AnchorChange::Erasing { plan, since_micros } => Change::Erasing(message::Erasing { plan: Some(plan.to_vec()), since: Some(*since_micros) }),
+        AnchorChange::Clear { plan } => Change::Clear(plan.to_vec()),
+        AnchorChange::Close { plan, at } => Change::Close(message::Close { plan: Some(plan.to_vec()), at: Some(*at) }),
+        AnchorChange::Compact => Change::Compact(proto::Empty {}),
+        AnchorChange::Parent { parent } => Change::Parent(message::Parent { parent: parent.map(|parent| parent.to_vec()) }),
+        AnchorChange::Child { child, present } => Change::Child(message::Child { child: Some(child.to_vec()), present: Some(*present) }),
+    };
+    proto::effect::Anchor { unit: Some(unit.to_vec()), change: Some(change) }
+}
+
+fn anchor_of(anchor: proto::effect::Anchor) -> Result<Effect> {
+    use proto::effect::anchor::Change;
+    use rtdb_fold_persisted::history::AnchorChange;
+    let digest = |bytes: Vec<u8>, name: &str| crate::family::array::<32>(bytes, name);
+    let unit = digest(required(anchor.unit, "an anchor's unit")?, "anchor unit")?;
+    let change = match required(anchor.change, "an anchor's change")? {
+        Change::Register(place) => AnchorChange::Register { place: place_of(place)? },
+        Change::Erasing(erasing) => AnchorChange::Erasing {
+            plan: digest(required(erasing.plan, "a freeze's plan")?, "freeze plan")?,
+            since_micros: required(erasing.since, "a freeze's time")?,
+        },
+        Change::Clear(plan) => AnchorChange::Clear { plan: digest(plan, "cleared plan")? },
+        Change::Close(close) => AnchorChange::Close {
+            plan: digest(required(close.plan, "a closure's plan")?, "closure plan")?,
+            at: required(close.at, "a closure's version")?,
+        },
+        Change::Compact(_) => AnchorChange::Compact,
+        Change::Parent(parent) => AnchorChange::Parent { parent: parent.parent.map(|parent| digest(parent, "parent unit")).transpose()? },
+        Change::Child(child) => AnchorChange::Child {
+            child: digest(required(child.child, "a child's unit")?, "child unit")?,
+            present: required(child.present, "whether a child is present")?,
+        },
+    };
+    Ok(Effect::Anchor { unit, change })
+}
+
 /// `effect` as the family carries it.
 pub(super) fn effect(effect: &Effect) -> proto::Effect {
     use proto::effect::{self as message, Kind};
@@ -414,6 +470,11 @@ pub(super) fn effect(effect: &Effect) -> proto::Effect {
         }),
         Effect::FamilyErase { issuer, position, units } => Kind::FamilyErase(message::FamilyErase {
             issuer: Some(issuer.to_vec()), position: Some(*position), units: units.iter().map(|unit| unit.to_vec()).collect(),
+        }),
+        Effect::Anchor { unit, change } => Kind::Anchor(anchor_message(unit, change)),
+        Effect::Marker { unit, cell } => Kind::Marker(message::Marker {
+            unit: Some(unit.to_vec()),
+            cell: match cell { rtdb_value::cell::Cell::Home => None, rtdb_value::cell::Cell::At(cell) => Some(*cell) },
         }),
         Effect::FoldExpired { table, place, projection, events } =>
             Kind::FoldedExpiry(family::typed::folded_expiry(table, place, projection, events)),
@@ -473,6 +534,11 @@ pub(super) fn effect_of(effect: proto::Effect) -> Result<Effect> {
             position: required(family.position, "a family erase's position")?,
             units: family.units.into_iter().map(|unit| array(unit, "family erase unit")).collect::<Result<_>>()?,
         },
+        Kind::Anchor(anchor) => anchor_of(anchor)?,
+        Kind::Marker(marker) => Effect::Marker {
+            unit: array(required(marker.unit, "a marker's unit")?, "marker unit")?,
+            cell: marker.cell.map_or(rtdb_value::cell::Cell::Home, rtdb_value::cell::Cell::At),
+        },
         Kind::FoldedExpiry(fold) => {
             let (table, place, projection, events) = family::typed::folded_expiry_of(fold)?;
             Effect::FoldExpired { table, place, projection, events }
@@ -518,6 +584,7 @@ mod tests {
     }
 
     fn every_effect() -> Vec<Effect> {
+        use rtdb_fold_persisted::history::AnchorChange;
         let table = TableRef::new("public", "docs");
         let valid = Interval::new(Timestamp(1), Timestamp(9)).unwrap();
         vec![
@@ -539,6 +606,18 @@ mod tests {
             Effect::DeletePlaced { table: table.clone(), id: EntityId::Binary(vec![1]), iid: Iid([8; 16]), valid: Interval::ALL },
             Effect::CensusIndex { table, rows: vec![(Iid([9; 16]), vec![(valid, 24)])] },
             Effect::FamilyErase { issuer: [3; 16], position: 11, units: vec![[0xaa; 32], [0xbb; 32]] },
+            // SHARD-v2 §5.1 (R56): every anchor change and a marker at a placed and at home's cell.
+            Effect::Anchor { unit: [0x11; 32], change: AnchorChange::Register { place: rtdb_value::id::Place::At([1, 2, 3, 4]) } },
+            Effect::Anchor { unit: [0x11; 32], change: AnchorChange::Register { place: rtdb_value::id::Place::Home } },
+            Effect::Anchor { unit: [0x11; 32], change: AnchorChange::Erasing { plan: [0x22; 32], since_micros: -5 } },
+            Effect::Anchor { unit: [0x11; 32], change: AnchorChange::Clear { plan: [0x22; 32] } },
+            Effect::Anchor { unit: [0x11; 32], change: AnchorChange::Close { plan: [0x22; 32], at: 40 } },
+            Effect::Anchor { unit: [0x11; 32], change: AnchorChange::Compact },
+            Effect::Anchor { unit: [0x11; 32], change: AnchorChange::Parent { parent: Some([0x33; 32]) } },
+            Effect::Anchor { unit: [0x11; 32], change: AnchorChange::Parent { parent: None } },
+            Effect::Anchor { unit: [0x11; 32], change: AnchorChange::Child { child: [0x44; 32], present: false } },
+            Effect::Marker { unit: [0x11; 32], cell: rtdb_value::cell::Cell::At(0x0102_0304_0000_0009) },
+            Effect::Marker { unit: [0x11; 32], cell: rtdb_value::cell::Cell::Home },
         ]
     }
 

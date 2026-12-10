@@ -169,6 +169,9 @@ pub struct ShardWriter {
     /// The staging ground the writer supplied for the operation the runtime runs now (SHARD-v2 R37, R57 §7): what a handoff
     /// carries or retires staged parts on, and a Stage or an Abandon allocates in. `None` outside such an operation.
     staging: Option<rtdb_writer::publication::StagingGround>,
+    /// The anchor owners each request of the batch in flight attaches a unit at, by its index, where they are other shards
+    /// (SHARD-v2 §5.1 K3): its single-shard decision was withdrawn and it runs again as an `Xact` with them.
+    attaching: BTreeMap<usize, BTreeSet<ShardId>>,
 }
 
 /// The answers of a batch: each request's planned reply, or the receipt its landed frame produced. A request committed
@@ -218,7 +221,7 @@ impl ShardWriter {
             peers: None,
             family, erasures, family_resolved: BTreeSet::new(),
             expiry: Default::default(), arming: None, typed_places: rtdb_tx::typed::placer::declared_place, calibration_due: true,
-            system_nonce: *uuid::Uuid::new_v4().as_bytes(), system_sequence: 0, staging: None,
+            system_nonce: *uuid::Uuid::new_v4().as_bytes(), system_sequence: 0, staging: None, attaching: BTreeMap::new(),
         })
     }
 
@@ -397,9 +400,25 @@ impl ShardWriter {
     /// Runs `requests` as one batch ([`Self::transact_batch_once`]), then re-plans each whose spend of an escrowed bound moved a row
     /// another shard holds ([`Self::replan_bound_spends`], SHARD-v2 R59).
     async fn transact_batch(&mut self, requests: &[Ready<'_>]) -> Vec<Result<Receipt>> {
+        self.attaching.clear();
         let mut replies = self.transact_batch_once(requests).await;
         self.replan_bound_spends(requests, &mut replies).await;
+        self.replan_attaches(requests, &mut replies).await;
         replies
+    }
+
+    /// Runs again, as a cross-shard transaction with the owners of the anchors it attaches at, each of `requests` whose
+    /// single-shard decision attached a unit whose anchor lies at another shard ([`crate::errors::ATTACH_ELSEWHERE`], SHARD-v2
+    /// §5.1 K3): the registration at the anchor and the marker here are one `Xact`. Nothing of the first attempt was staged.
+    pub(super) async fn replan_attaches(&mut self, requests: &[Ready<'_>], replies: &mut [Result<Receipt>]) {
+        let attaching = std::mem::take(&mut self.attaching);
+        for (index, (ready, reply)) in requests.iter().zip(replies.iter_mut()).enumerate() {
+            let Some(owners) = attaching.get(&index) else { continue };
+            if matches!(reply, Err(error) if error.code == crate::errors::ATTACH_ELSEWHERE) {
+                let participants = owners.iter().copied().chain([self.shard]).collect();
+                *reply = self.transact_cross(ready, participants).await;
+            }
+        }
     }
 
     /// Runs again, as a cross-shard transaction with `Home`, each of `requests` whose single-shard decision moved an escrowed bound's
@@ -670,6 +689,22 @@ impl ShardWriter {
         Ok(version)
     }
 
+    /// Moves the database to the switch-over stage `stage` (SHARD-v2 §5.1 §6), as home: a `ScopeSwitch`, a global record of
+    /// home's stream that gates every other shard's grants until it commits, so no shard decides above it before folding it,
+    /// folded into this writer's head at the version it landed at, as every other shard folds it from home's globals. A
+    /// stage never goes back. Refused on a shard other than home, which appends no global record. Returns its version.
+    pub async fn switch_scope(&mut self, stage: rtdb_format::log_record::shard::ScopeStage) -> Result<Version> {
+        if self.shard != ShardId::HOME {
+            return Err(home_only_refusal("Only home switches the database's erase scope"));
+        }
+        let record = ShardRecord::ScopeSwitch { stage };
+        let version = self.append_control_frame(Record::Shard(record.clone()), rtdb_history::Entry::default(), true).await?;
+        self.pipeline.fold_control(|meta| meta.fold_shard_record(&record, version.0))?;
+        self.globals_through = self.globals_through.max(version);
+        self.settle_live();
+        Ok(version)
+    }
+
     async fn append_control_frame(&mut self, record: Record, sections: rtdb_history::Entry, global: bool) -> Result<Version> {
         debug_assert!(sections.is_empty() || record == Record::Beacon, "a frame carries a record or sections, never both");
         if self.uncertain {
@@ -877,6 +912,22 @@ impl ShardWriter {
                     }
                 },
                 (decided, _) => decided,
+            };
+            // SHARD-v2 §5.1 K3: a decision that attaches a unit whose anchor another shard owns is withdrawn, staging nothing, and
+            // runs again as an `Xact` with that shard ([`Self::replan_attaches`]). A writer with no peers keeps it: it owns every
+            // cell it decides.
+            let decided = match decided {
+                Ok(Decision::Append { position, entry }) if self.peers.is_some() => {
+                    let elsewhere = attaches_elsewhere(&entry, self.head(), self.shard)?;
+                    if elsewhere.is_empty() {
+                        Ok(Decision::Append { position, entry })
+                    } else {
+                        self.pipeline.withdraw_from(position);
+                        self.attaching.insert(index, elsewhere);
+                        Err(Anomaly::from_code(crate::errors::ATTACH_ELSEWHERE, "A write attaches a unit whose anchor another shard owns"))
+                    }
+                }
+                decided => decided,
             };
             planned[index] = Some(match decided {
                 Ok(Decision::Append { position, entry }) => {
@@ -1195,6 +1246,23 @@ pub(super) fn holds_transaction(sections: &rtdb_history::Entry) -> bool {
 /// by `_id` alone of a table placed by another column, which the decision keys only where a put of the same request named its
 /// place, and otherwise refuses. A row of a home table is not checked: in stage 1 a row of a table no `PLACE BY` places lies
 /// where its request's anchor routes it.
+/// The shards other than `own` that the anchor changes and markers of the decided `entry` lie at by `head`'s placement
+/// (SHARD-v2 §5.1 K2, K3): empty for a decision that attaches nothing, or only at anchors and cells `own` owns.
+fn attaches_elsewhere(entry: &rtdb_history::Entry, head: &HeadState, own: ShardId) -> Result<BTreeSet<ShardId>> {
+    let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(entry)? else { return Ok(BTreeSet::new()) };
+    let placement = head.meta.shard_placement();
+    Ok(tx.effects().iter().filter_map(|effect| match effect {
+        rtdb_tx::transact::Effect::Anchor { unit, .. } => Some(placement.owner(rtdb_fold_persisted::history::anchor_cell(unit)).shard),
+        rtdb_tx::transact::Effect::Marker { cell, .. } => Some(placement.owner(*cell).shard),
+        _ => None,
+    }).filter(|shard| *shard != own).collect())
+}
+
+/// The refusal of an operation only home runs, asked of another shard.
+fn home_only_refusal(message: &'static str) -> Anomaly {
+    Anomaly::from_code(crate::errors::SHARD_HOME_ONLY_ANCHOR_ELSEWHERE, message)
+}
+
 fn misplaced_row(request: &GuardedWrite, head: &HeadState, shard: ShardId) -> Option<RowCell> {
     let placement = head.meta.shard_placement();
     row_cells(request, head).into_iter().find(|cell| placement.owner(*cell).shard != shard)

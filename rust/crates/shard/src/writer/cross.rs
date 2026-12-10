@@ -203,6 +203,10 @@ pub(in crate) fn split_keys(head: &HeadState, keys: BTreeSet<ReadKey>, own: Shar
             ReadKey::Range { table, .. } | ReadKey::Seek { table, .. } if *table == deadlines => every.iter().copied().collect(),
             ReadKey::Coverage { table, .. } if placed(table) => owners.iter().copied().collect(),
             ReadKey::Receipt { anchor, .. } => vec![placement.owner(anchor.anchor_cell()).shard],
+            // A unit's anchor row lies at the owner of its anchor cell, its marker at the owner of the writing cell (SHARD-v2 §5.1
+            // K2, K3): each is read there, at the decision's predecessor.
+            ReadKey::Anchor { unit } => vec![placement.owner(rtdb_fold_persisted::history::anchor_cell(unit)).shard],
+            ReadKey::Marker { cell, .. } => vec![placement.owner(*cell).shard],
             ReadKey::CutTime { .. } => every.iter().copied().collect(),
             ReadKey::BatchTime { .. } => vec![own],
             ReadKey::Point { .. } | ReadKey::Range { .. } | ReadKey::Seek { .. } | ReadKey::Count { .. } | ReadKey::Coverage { .. } =>
@@ -230,6 +234,8 @@ pub(in crate) fn require_peers_for(head: &HeadState, keys: &BTreeSet<ReadKey>, o
         ReadKey::Receipt { anchor, .. } => !matches!(anchor, rtdb_value::id::Place::Home),
         ReadKey::CutTime { .. } => true,
         ReadKey::BatchTime { .. } => false,
+        // Another owner's unit scopes (SHARD-v2 §5.1): an attach read as absent would register nothing it must.
+        ReadKey::Anchor { .. } | ReadKey::Marker { .. } => true,
     };
     let split = split_keys(head, keys.clone(), own, &BTreeSet::from([own]));
     let blind = split.iter().any(|(shard, owned)| *shard != own && owned.iter().any(&reaches_placed));

@@ -326,6 +326,60 @@ fn only_erasure_effects_leave_a_suspension_unbroken() {
     }));
 }
 
+/// SHARD-v2 §5.1 K2, K3 (R56): an attach's anchor registration is kept, and folded, only at the owner of the unit's anchor
+/// cell, and its marker only at the owner of the writing cell: one record carries both, each owner keeps its own.
+#[tokio::test]
+async fn k3_an_attach_s_registration_and_marker_are_each_kept_and_folded_at_their_own_owner() -> Result<()> {
+    use rtdb_fold_persisted::history::{AnchorChange, anchor_cell};
+    use rtdb_format::log_record::shard::{PlaceRange, ShardId, ShardRecord};
+
+    let receipt = receipt(b"key");
+    let before = Cut { basis: Basis::new(receipt.basis.database_id(), 2), system_time: Timestamp(20) };
+    let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
+    let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
+    let buffers = Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::clone(&store), 1 << 20, rtdb_effects::system::monotonic()));
+    // Shard 1 owns the places [0x40.., 0x80..): the unit's anchor lies there, the writing cell at 0x10.. is home's.
+    let placement = ShardRecord::Place {
+        places: vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }], shard: ShardId(1), epoch: 1, seat: None,
+    };
+    let meta = DbHead::genesis(before.basis.database_id()).advance(before)?.fold_shard_record(&placement, 1)?;
+    let head = HeadState::empty(
+        rtdb_value::coord::SpaceId([3; 32]), meta, &store,
+        rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&memory)), rtdb_format::trie::TrieConfig::default(),
+        rtdb_keys::memory::lineage_keys(),
+    );
+    let mut unit = [0; 32];
+    unit[0] = 0x50;
+    let cell = RowCell::At(0x1000_0000_0000_0001);
+    let place = cell.place();
+    let tx = ResolvedTransact {
+        fingerprint: [9; 32], receipt, metadata: Metadata::default(), receipt_namespace: None,
+        effects: vec![
+            Effect::Anchor { unit, change: AnchorChange::Register { place } },
+            Effect::Marker { unit, cell },
+        ],
+        admitted_at: Timestamp(30), commit_ts: Timestamp(30), request: Some(request(b"key")),
+        adapter_frame: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
+    };
+    assert_eq!(head.meta.shard_placement().owner(anchor_cell(&unit)).shard, ShardId(1));
+    let placement = head.meta.shard_placement();
+    let at_home = tx.retaining_places(&head, &OwnedBy { placement, shard: ShardId::HOME })?;
+    let at_anchor = tx.retaining_places(&head, &OwnedBy { placement, shard: ShardId(1) })?;
+    assert_eq!(at_home.effects(), &[Effect::Marker { unit, cell }][..]);
+    assert_eq!(at_anchor.effects(), &[Effect::Anchor { unit, change: AnchorChange::Register { place } }][..]);
+
+    let mut anchor_owner = TransactState::new(head.clone(), Arc::clone(&memory));
+    anchor_owner.apply_prefetched(&buffers, 3, TransactionRecord::Tx(at_anchor)).await?;
+    let scopes = anchor_owner.head().meta.shard_placement().unit_scopes().clone();
+    assert!(scopes.anchor(&unit).is_some_and(|anchor| anchor.places.contains(&place)));
+    assert!(!scopes.is_marked(&unit, place), "the anchor's owner holds no marker of a write it did not make");
+    let mut writer = TransactState::new(head, memory);
+    writer.apply_prefetched(&buffers, 3, TransactionRecord::Tx(at_home)).await?;
+    let scopes = writer.head().meta.shard_placement().unit_scopes().clone();
+    assert!(scopes.is_marked(&unit, place) && scopes.anchor(&unit).is_none());
+    Ok(())
+}
+
 /// SHARD-v1 §13 A4: a claim's basis above the head is refused unless the reads span shards, and then only at or below
 /// the version below the decision's, of this database. `exact` itself still refuses every basis above the head, though
 /// the batch-time lookup would answer one with the head's time. A basis an in-place restore undid is refused on every

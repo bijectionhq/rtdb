@@ -405,6 +405,8 @@ fn effect_masks(effect: &Effect) -> bool {
         Effect::Put { .. } | Effect::Delete { .. } | Effect::CountGroup { .. } | Effect::Place { .. } | Effect::DeletePlaced { .. }
         | Effect::CensusIndex { .. } => false,
         Effect::FoldExpired { .. } => false,
+        // An anchor change or a marker changes no row a cut reads (SHARD-v2 §5.1).
+        Effect::Anchor { .. } | Effect::Marker { .. } => false,
     }
 }
 
@@ -418,6 +420,10 @@ pub(crate) fn effect_commits_beyond_erasure(effect: &Effect) -> bool {
         Effect::Put { .. } | Effect::Delete { .. } => true,
         Effect::Place { .. } | Effect::DeletePlaced { .. } | Effect::CensusIndex { .. } => true,
         Effect::FoldExpired { .. } => false,
+        // A registration commits a write's place; a freeze, a clear, a closure or a compaction is the erase's own (SHARD-v2 §5.1).
+        Effect::Marker { .. } | Effect::Anchor { change: rtdb_fold_persisted::history::AnchorChange::Register { .. }
+            | rtdb_fold_persisted::history::AnchorChange::Parent { .. } | rtdb_fold_persisted::history::AnchorChange::Child { .. }, .. } => true,
+        Effect::Anchor { .. } => false,
     }
 }
 
@@ -546,6 +552,9 @@ pub fn gates_shard_grants(entry: &Entry<Record>) -> Result<bool> {
     }
     Ok(match &entry.record {
         Record::Shard(ShardRecord::Place { .. } | ShardRecord::Stream { .. }) => true,
+        // The switch-over stage (SHARD-v2 §5.1 §6): no shard decides above it before it folded it, so from `Registering` on
+        // every write of every shard registers the units it lands.
+        Record::Shard(ShardRecord::ScopeSwitch { .. }) => true,
         Record::Shard(_) => false,
         record => masking(record)?,
     })
