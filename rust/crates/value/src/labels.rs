@@ -2,10 +2,9 @@ use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{
-    error::{Anomaly, ForbiddenKind, Kind},
-    value::Value,
-};
+use crate::error::{Anomaly, ForbiddenKind, Kind};
+#[cfg(feature = "arrow")]
+use crate::value::Value;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LabelScope {
@@ -165,6 +164,7 @@ impl DecisionVisibility {
     }
 }
 
+#[cfg(feature = "arrow")]
 fn binary_label(value: Option<&Value>) -> Option<&[u8]> {
     match value {
         Some(Value::Binary(label) | Value::FixedSizeBinary(label)) => Some(label),
@@ -181,6 +181,7 @@ impl RowAccess<'_> {
         }
     }
 
+    #[cfg(feature = "arrow")]
     pub fn admits_cell(self, value: Option<&Value>) -> bool {
         self.admits(binary_label(value))
     }
@@ -204,6 +205,7 @@ mod tests {
         assert_eq!(LabelScope { write: BTreeSet::new(), ..scope }.main_read_database_id([3; 16]), expected);
     }
 
+    #[cfg(feature = "arrow")]
     #[test]
     fn only_a_nonempty_label_in_the_read_scope_is_visible() {
         let scope = ReaderScope::scoped(LabelScope {

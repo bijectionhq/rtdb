@@ -438,10 +438,11 @@ pub fn judge(
         return Judged::Borrowed { bound: parent, block: spent };
     }
     let Some(others) = others else {
-        return match parent.owners().any(|other| other != owner) {
-            true => Judged::NeedsBlocks(Missing { owners: parent.owners().filter(|other| *other != owner).collect() }),
-            false => past_full(on_full, owner, parent, block, add, now, BTreeMap::new()),
-        };
+        let owners: Vec<_> = parent.owners().filter(|other| *other != owner).collect();
+        if owners.is_empty() {
+            return past_full(on_full, owner, parent, block, add, now, BTreeMap::new());
+        }
+        return Judged::NeedsBlocks(Missing { owners });
     };
     let mut folded = others.clone();
     if let Err(missing) = parent.reclaim(owner, folded.iter_mut().map(|(other, block)| (*other, block))) {
