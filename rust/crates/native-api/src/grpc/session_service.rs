@@ -32,7 +32,7 @@ use rtdb_grpc::origin::GATEWAY_ANSWER_DEADLINE_HEADER;
 use rtdb_session::connection::{Caller, CallerOwner};
 use rtdb_session::host::SessionHost;
 use rtdb_session::node_runtime::{Database, Node};
-use rtdb_session::{Admitted, AdmittedStatus, NativeWrite, PreparedSql, SharedPlans, StatementOptions, StatementRead};
+use rtdb_session::{Admitted, AdmittedStatus, NativeWrite, PreparedSql, SharedPlans, StatementOptions, StatementAdmission};
 use rtdb_value::{error::{Anomaly, Code, Result as ValueResult}, logical::LogicalType};
 use rtdb_wire::session::v1::Capabilities;
 use tokio_util::sync::CancellationToken;
@@ -159,7 +159,7 @@ impl ReadPlanCache {
         &self,
         scope: Uuid,
         sql: &str,
-        context: &StatementRead,
+        context: &StatementAdmission,
         types: &[LogicalType],
         plans: Option<&Arc<SharedPlans>>,
     ) -> ValueResult<PreparedSql> {
@@ -186,7 +186,7 @@ impl ReadPlanCache {
 
 fn prepare_read(
     sql: &str,
-    context: &StatementRead,
+    context: &StatementAdmission,
     types: &[LogicalType],
     plans: Option<&Arc<SharedPlans>>,
 ) -> ValueResult<PreparedSql> {

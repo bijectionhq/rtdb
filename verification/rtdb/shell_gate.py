@@ -2493,6 +2493,24 @@ class ShellTests(unittest.TestCase):
                     self.assertEqual(len(failures), 1, failures)
                     self.assertIn("forbidden the writer performs no control-register I/O", failures[0])
 
+    def test_prepared_execution_carries_bound_settings_and_claims_into_the_context(self):
+        shell = "prepared-execution"
+        self.check_rejected_replacements(
+            shell, "prepared rows bind and resolve settings before the execution context starts",
+            "reads.record(query.transaction_claim_footprint(&context, rtdb_eval::Parameters::Values(&arguments)));",
+            ("let _ = reads;",),
+        )
+        self.check_rejected_replacements(
+            shell, "prepared Arrow execution starts with bound settings and records the claim before a fast projection",
+            "let settings = arrow_execution_settings(&read, query.settings(), &arguments)?;",
+            ("let settings = StatementSettings::default();",),
+        )
+        self.check_rejected_replacements(
+            shell, "prepared Arrow execution starts with bound settings and records the claim before a fast projection",
+            "reads.record(query.transaction_claim_footprint_arrow(&context, &arguments, 0, types)?);",
+            ("let _ = reads;",),
+        )
+
     def test_a_due_report_never_falls_below_what_the_head_owes(self):
         shell = "due-report"
         stage = "    Cover,\n    /// Confirmed post-seal report at log position `lsn`.\n    Sealed(u64),\n"

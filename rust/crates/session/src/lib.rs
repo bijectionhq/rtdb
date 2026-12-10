@@ -39,7 +39,7 @@ mod shared_plans;
 mod statement;
 pub mod statement_batch;
 mod statement_read;
-pub use statement_read::{ReadCpuAllowance, ResultCursor, Schema, StatementBinding, StatementPreparation, StatementRead};
+pub use statement_read::{ReadCpuAllowance, ResultCursor, Schema, StatementAdmission, StatementBinding, StatementPreparation, StatementRead};
 pub use rtdb_tx::resolution::ReturnedRows;
 pub use shared_plans::SharedPlans;
 pub use statement::{AdmittedSqlControl, PreparedSql, StatementOptions, prepare_query};

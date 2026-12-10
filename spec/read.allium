@@ -14,8 +14,11 @@ use "./history.allium" as history
 -- A bound C ABI query takes one argument row and returns a columnar cursor.
 -- A protocol preparation or schema request binds over an admitted catalog without pinning a bare BEGIN.
 -- A direct session query binds against its admitted catalog.
+-- Prepared protocol execution keeps the same admitted catalog, pins, observation and delivery guard through rebinding.
+-- Row and Arrow execution resolve statement settings from the bound plan and argument row before constructing the execution context.
 -- SQL execution uses the bound query's settings for that statement, including its clock and system-time cap.
 -- The transaction records the query's claim footprint before execution.
+-- A fast parameter projection runs in that same execution context.
 
 enum Readiness {
     regressed

@@ -13,7 +13,7 @@ use rtdb_columnar::{FundedBatch, arguments::{ArgumentBatch, ArgumentLimits}};
 use rtdb_database::read_selector::ReadSelector;
 use rtdb_keys::claims::ClaimEvidence;
 use rtdb_session::{
-    Admitted, AdmittedQuery, ROW_VISIBILITY, ResultCursor, StatementRead,
+    Admitted, AdmittedQuery, ROW_VISIBILITY, ResultCursor, StatementAdmission,
     node_runtime::Database,
     restart::{ReadRestarts, after_delivery},
 };
@@ -342,7 +342,7 @@ impl NativeService {
         let cut = read_cut.system_time;
         let clock = if exact { cut } else { clock };
         let inflight = InflightBasis::of(&read);
-        let context = StatementRead::admitted(
+        let context = StatementAdmission::admitted(
             &call.database,
             &replica.storage,
             read,
@@ -484,7 +484,7 @@ impl NativeService {
         let mut shared_plans = None;
         let (context, clock) = if admitted.scope().is_some() {
             let clock = continuation.map_or(now, |page| page.clock);
-            let context = StatementRead::admitted(
+            let context = StatementAdmission::admitted(
                 &call.database,
                 database.storage(),
                 read,
@@ -504,7 +504,7 @@ impl NativeService {
             }
             let context = call
                 .cancellation
-                .run_until_cancelled(self.node().wire_query_context_at_read(
+                .run_until_cancelled(self.node().wire_query_at_read(
                     &call.database,
                     call.caller.principal.as_ref(),
                     read,

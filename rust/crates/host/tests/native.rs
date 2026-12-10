@@ -886,7 +886,7 @@ async fn a_wire_read_is_traced_through_the_nodes_tracer() {
     let (tracer, mut receiver) = rtdb_observe::recording::trace_recording(rtdb_budget::memory::MemoryBudget::new(1 << 20), 32, true, false).unwrap();
     let placed = Placed::start(NodeServices { tracer: Some(tracer.clone()), ..local() }).await;
     let cancellation = CancellationToken::new();
-    let read = placed.node.wire_query_context("xtdb", placed::principal().as_ref(), false, &cancellation).await.unwrap();
+    let read = placed.node.admit_wire_statement("xtdb", placed::principal().as_ref(), false, &cancellation).await.unwrap();
     let prepared = read.binding().prepare(Default::default(), "SELECT 7 AS wire_traced", None).unwrap();
     let mut cursor = read.execute(&prepared, Vec::new()).await.unwrap();
     while cursor.next_batch().await.unwrap().is_some() {}

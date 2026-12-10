@@ -17,15 +17,17 @@ The IID and temporal bounds apply to key history resolution, and the seek still 
 Index-time resolution reads through `CatalogSnapshot::overlaid`, which resolves tables only within its one database by construction, so no transaction-scope check remains.
 An overlaid capture uses its private transaction time for SQL temporal bounds while retaining the admitted durable cut for catalog lookup.
 An explicit system-time cap still restricts the rows and signed entries visible through the overlay.
-The C ABI uses the session's `StatementRead` preparation and columnar execution ports and pulls batches through `ResultCursor`.
+The C ABI uses the session's statement preparation and `StatementAdmission` columnar execution ports and pulls batches through `ResultCursor`.
 It prepares and reads against the default database captured when it created the statement.
 A statement's `QueryContext` takes the host's execution ports (entropy, monotonic and wall clocks, scan indexes, side indexes) as one `QueryHost` value when it is built (`QueryContext::hosted`; `QueryContext::new` is the detached host), and no builder sets one afterwards.
 A statement's context also takes one `Observation` when it is built (execution observer, tracer and span parent, application name, CPU budget): every statement a node serves, wire reads included, is observed through the node's configured observer and tracer, and `Observation::unobserved` stands only where none is configured.
-It takes one `ReadSettings` value when it is built too (statement clock, time zone, system-time cap, snapshot token, reader scope, delivery guard), resolved by the session from the statement's basis, and every context holds its plaintext delivery scope from construction; a statement's own `SETTING` clause, known only once the statement is bound against the context's catalog, settles the context in one step (`QueryContext::settled` with the session-resolved `StatementSettings`).
+The context takes its clock, time zone, system-time cap, snapshot token, reader scope and delivery guard from the admitted basis and the bound statement settings.
+Every execution context holds its plaintext delivery scope from construction.
 SQL preparation, cached-plan rebinding and result-field emission consume a borrowed `QueryBinding` containing the catalog, time zone, dialect option, memory allowance, cancellation and preparation tracing.
 Direct session SQL and XTQL hold the selected catalog and its capture pins in `QueryAdmission` during binding.
 Protocol preparation and schema-only requests borrow the admitted catalog through `StatementPreparation` and leave a bare `BEGIN` pending.
-Direct SQL resolves statement settings against the bound plan and arguments, then opens the execution context once.
+Direct and prepared protocol SQL resolve statement settings against the bound plan and arguments, then open the execution context once.
+Row, Arrow and fast parameter-projection execution keep the admission's original catalog pins and observation.
 The session records the transaction's claim read from that same capture before the cursor executes.
 Any read strictly inside `(cap, marker)` of an in-place restore is refused with `Undone{marker, cap}`.
 Every successful tracked read returns a sealed `QueryClaim` whose footprint is fixed by the bound query and cut regardless of the rows returned (empty windows included).

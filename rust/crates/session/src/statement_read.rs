@@ -29,30 +29,60 @@ use tokio_util::sync::CancellationToken;
 use crate::{BoundSqlArguments, QueryCapture, node_runtime::Database, session::{Session, QueryBasis}, PreparedSql, SharedPlans, StatementOptions};
 use rtdb_value::labels::ReaderScope;
 
-/// A captured statement basis shared by preparation and execution.
+/// An opened read used to inspect its catalog or enforce delivery.
 #[derive(Clone)]
-pub struct StatementRead(
-    pub(crate) Arc<QueryContext>,
-    pub(crate) Option<Arc<rtdb_value::claim::ClaimReads>>,
-);
+pub struct StatementRead(pub(crate) Arc<QueryContext>);
 
 impl StatementRead {
     pub(crate) fn new(context: Arc<QueryContext>) -> Self {
-        Self(context, None)
+        Self(context)
+    }
+}
+
+/// One admitted protocol execution, retaining the catalog pins and transaction claim collector through binding.
+pub struct StatementAdmission {
+    read: QueryAdmission,
+    claims: Option<Arc<rtdb_value::claim::ClaimReads>>,
+}
+
+impl StatementAdmission {
+    pub(crate) fn over(read: QueryAdmission) -> Self {
+        Self { read, claims: None }
     }
 
-    pub(crate) fn with_claim_reads(mut self, reads: Option<Arc<rtdb_value::claim::ClaimReads>>) -> Self {
-        self.1 = reads;
+    /// A read over the cell's admitted `read` for a reader in `reader_scope`, whose statements each open the stored
+    /// tables they scan (Pass J §3.1), observed through `observation`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn admitted(
+        database: &str, storage: &DatabaseFiles, read: HeldRead, memory: Arc<MemoryBudget>, clock: Timestamp,
+        reader_scope: ReaderScope, observation: Observation, cancellation: &CancellationToken,
+    ) -> Result<Self> {
+        let settings = ReadSettings { reader_scope, ..ReadSettings::at(clock, "UTC") };
+        detached_admission(database, crate::admitted_snapshot(read, storage)?, memory, settings, observation, cancellation)
+            .map(Self::over)
+    }
+
+    pub fn binding(&self) -> StatementBinding<'_> {
+        StatementBinding(self.read.binding())
+    }
+
+    pub fn memory(&self) -> &Arc<MemoryBudget> { self.read.binding().memory }
+
+    pub fn retention_deadline(&self) -> Option<rtdb_effects::Tick> {
+        self.read.retention_deadline()
+    }
+
+    pub fn under_trace_parent(mut self, parent: Option<rtdb_observe::SpanContext>) -> Self {
+        self.read = self.read.under_trace_parent(parent);
         self
     }
 
-    /// This read with its statements' spans opened under `parent`, a caller's W3C trace context passed explicitly
-    /// (pass G: no ambient trace slot); `None` keeps the parent the read was built with.
-    pub fn under_trace_parent(self, parent: Option<rtdb_observe::SpanContext>) -> Self {
-        match parent {
-            Some(parent) => Self(self.0.under_span(Some(parent)), self.1),
-            None => self,
-        }
+    pub fn clock_result(self) -> Result<ResultCursor> {
+        self.open_read()?.clock_result()
+    }
+
+    pub(crate) fn open_read(self) -> Result<StatementRead> {
+        self.read.open(Default::default()).map(StatementRead::new)
     }
 }
 
@@ -158,20 +188,27 @@ impl Session {
         self.prepare_admission_in(Some(database), None, cancellation).await.map(StatementPreparation)
     }
 
-    /// Opens a checked read against the statement's default database and the session's read basis.
-    pub async fn open_statement_read_for(
+    /// Admits a checked execution against the default database held by the statement.
+    pub async fn admit_statement_read_for(
         &mut self, database: &str, cancellation: &CancellationToken,
-    ) -> Result<StatementRead> {
-        self.query_context_for(database, cancellation).await.map(StatementRead::new)
+    ) -> Result<StatementAdmission> {
+        cancellation.run_until_cancelled(async {
+            let basis = self.state.read_basis().await?;
+            let claims = basis.capture.as_ref().and_then(QueryCapture::claim_reads).cloned();
+            let read = self.service.query_admission(database, &basis, self.state.application_name(), cancellation).await?;
+            Ok(StatementAdmission { read, claims })
+        }).await.ok_or_else(|| Anomaly::from_code(rtdb_query_operators::errors::QUERY_CANCELLED, "Read admission was cancelled"))?
+    }
+
+    pub async fn admit_statement_read(&mut self, cancellation: &CancellationToken) -> Result<StatementAdmission> {
+        let database = self.state.database().to_owned();
+        self.admit_statement_read_for(&database, cancellation).await
     }
 
     pub async fn open_statement_read(
         &mut self, cancellation: &CancellationToken, checked: bool,
     ) -> Result<StatementRead> {
-        let basis = if checked { self.state.read_basis().await? } else { self.state.unchecked_read_basis().await? };
-        let claim_reads = basis.capture.as_ref().and_then(QueryCapture::claim_reads).cloned();
-        let context = self.query_context_at(&basis, cancellation).await?;
-        Ok(StatementRead::new(context).with_claim_reads(claim_reads))
+        self.query_context_with(cancellation, checked).await.map(StatementRead::new)
     }
 
     /// Stages a mutation and retains its row output and delivery authority for the same attempt.
@@ -215,16 +252,15 @@ impl Session {
         &mut self, cancellation: &CancellationToken,
     ) -> Result<(QueryBasis<QueryCapture<Database>>, StatementRead)> {
         let (basis, context) = self.read_context(cancellation).await?;
-        let claim_reads = basis.capture.as_ref().and_then(QueryCapture::claim_reads).cloned();
-        Ok((basis, StatementRead::new(context).with_claim_reads(claim_reads)))
+        Ok((basis, StatementRead::new(context)))
     }
 
-    pub async fn resume_statement_read(
+    pub async fn readmission_for_statement(
         &mut self, basis: &QueryBasis<QueryCapture<Database>>, cancellation: &CancellationToken,
-    ) -> Result<StatementRead> {
-        let claim_reads = basis.capture.as_ref().and_then(QueryCapture::claim_reads).cloned();
-        let context = self.query_context_at(basis, cancellation).await?;
-        Ok(StatementRead::new(context).with_claim_reads(claim_reads))
+    ) -> Result<StatementAdmission> {
+        let claims = basis.capture.as_ref().and_then(QueryCapture::claim_reads).cloned();
+        let read = self.query_admission_at(basis, cancellation).await?;
+        Ok(StatementAdmission { read, claims })
     }
 }
 
@@ -235,31 +271,12 @@ impl StatementRead {
         cancellation: &CancellationToken,
     ) -> Result<Self> {
         let snapshot = DatabaseSnapshot::without_partitions(Arc::clone(storage.engine_files()), open_source);
-        Self::over(database, snapshot, memory, ReadSettings::at(clock, "UTC"), observation, cancellation)
-    }
-
-    /// A read over the cell's admitted `read` for a reader in `reader_scope`, whose statements each open the stored
-    /// tables they scan (Pass J §3.1), observed through `observation`.
-    #[allow(clippy::too_many_arguments)]
-    pub fn admitted(
-        database: &str, storage: &DatabaseFiles, read: HeldRead, memory: Arc<MemoryBudget>, clock: Timestamp,
-        reader_scope: ReaderScope, observation: Observation, cancellation: &CancellationToken,
-    ) -> Result<Self> {
-        let settings = ReadSettings { reader_scope, ..ReadSettings::at(clock, "UTC") };
-        Self::over(database, crate::admitted_snapshot(read, storage)?, memory, settings, observation, cancellation)
-    }
-
-    fn over(
-        database: &str, snapshot: DatabaseSnapshot, memory: Arc<MemoryBudget>, settings: ReadSettings, observation: Observation,
-        cancellation: &CancellationToken,
-    ) -> Result<Self> {
-        let catalog = CatalogSnapshot::new(database, [(database.to_owned(), snapshot)].into())?;
-        QueryContext::hosted(catalog, QueryHost::detached(), observation, settings, memory, QueryOptions::default(), cancellation, cancellation)
-            .map(StatementRead::new)
+        detached_admission(database, snapshot, memory, ReadSettings::at(clock, "UTC"), observation, cancellation)?
+            .open(Default::default()).map(Self::new)
     }
 
     pub fn for_page(&self, cancellation: &CancellationToken) -> Self {
-        Self(self.0.for_wire_scope_page(cancellation), self.1.clone())
+        Self(self.0.for_wire_scope_page(cancellation))
     }
 
     pub fn check_cancelled(&self) -> Result<()> {
@@ -313,10 +330,6 @@ impl StatementRead {
         StatementBinding(self.0.binding())
     }
 
-    pub async fn execute(self, query: &PreparedSql, values: Vec<Value>) -> Result<ResultCursor> {
-        query.open_query_with_claims(self.0, values, self.1.as_deref()).await.map(ResultCursor)
-    }
-
     pub fn clock_result(self) -> Result<ResultCursor> {
         let context = self.0;
         let reservation = context.memory.reserve(8192)?;
@@ -332,6 +345,40 @@ impl StatementRead {
     pub fn memory(&self) -> &Arc<MemoryBudget> {
         &self.0.memory
     }
+}
+
+impl StatementAdmission {
+    pub async fn execute(self, query: &PreparedSql, values: Vec<Value>) -> Result<ResultCursor> {
+        query.open_query_with_claims(self.read, values, self.claims.as_deref()).await.map(ResultCursor)
+    }
+
+    pub async fn execute_query(
+        self,
+        prepared: &PreparedSql,
+        parameters: Option<&ArgumentBatch>,
+        track: bool,
+    ) -> Result<(ResultCursor, ClaimFootprint)> {
+        let memory = self.read.binding().memory;
+        let claims = self.claims.as_deref();
+        let (row, types, _row_charge) = if let Some(parameters) = parameters {
+            parameters.validate_columns(memory)?;
+            if let Some(result) = try_open_arrow(parameters, prepared, &self.read, track, claims).await? {
+                return Ok((ResultCursor::from(result.0), result.1));
+            }
+            let types = parameters.types();
+            let (row, charge) = parameters.first_row(memory)?;
+            (row, types, Some(charge))
+        } else {
+            (Vec::new(), &[][..], None)
+        };
+        if track {
+            let (cursor, footprint) = prepared.open_tracked_query_columns(self.read, row, types, claims).await?;
+            Ok((ResultCursor::from(cursor), footprint))
+        } else {
+            let cursor = prepared.open_query_columns_typed_with_claims(self.read, row, types, claims).await?;
+            Ok((ResultCursor::from(cursor), ClaimFootprint::default()))
+        }
+    }
 
     pub async fn execute_rows(
         self,
@@ -339,8 +386,8 @@ impl StatementRead {
         arguments: Option<&BoundSqlArguments>,
     ) -> Result<ResultCursor> {
         match arguments {
-            Some(args) => query.open_query_arrow_rows_with_claims(self.0, args.page(), args.types(), self.1.as_deref()).await,
-            None => query.open_query_with_claims(self.0, Vec::new(), self.1.as_deref()).await,
+            Some(args) => query.open_query_arrow_rows_with_claims(self.read, args.page(), args.types(), self.claims.as_deref()).await,
+            None => query.open_query_with_claims(self.read, Vec::new(), self.claims.as_deref()).await,
         }
         .map(ResultCursor)
     }
@@ -353,39 +400,12 @@ impl StatementRead {
     ) -> Result<ResultCursor> {
         let cursor = match arguments {
             Some(args) => query
-                .try_open_query_arrow_with_claims(self.0, args.page(), args.types(), self.1.as_deref())
+                .try_open_query_arrow_with_claims(self.read, args.page(), args.types(), self.claims.as_deref())
                 .await?
                 .ok_or_else(|| protocol_violation("Portal arguments have no rows"))?,
-            None => query.open_query_columns_typed_with_claims(self.0, Vec::new(), &[], self.1.as_deref()).await?,
+            None => query.open_query_columns_typed_with_claims(self.read, Vec::new(), &[], self.claims.as_deref()).await?,
         };
         Ok(ResultCursor(cursor))
-    }
-
-    pub async fn execute_query(
-        self,
-        prepared: &PreparedSql,
-        parameters: Option<&ArgumentBatch>,
-        track: bool,
-    ) -> Result<(ResultCursor, ClaimFootprint)> {
-        let context = self.0;
-        let (row, types, _row_charge) = if let Some(parameters) = parameters {
-            parameters.validate_columns(&context.memory)?;
-            if let Some(result) = try_open_arrow(parameters, prepared, &context, track).await? {
-                return Ok((ResultCursor::from(result.0), result.1));
-            }
-            let types = parameters.types();
-            let (row, charge) = parameters.first_row(&context.memory)?;
-            (row, types, Some(charge))
-        } else {
-            (Vec::new(), &[][..], None)
-        };
-        if track {
-            let (cursor, footprint) = prepared.open_tracked_query_columns(context, row, types).await?;
-            Ok((ResultCursor::from(cursor), footprint))
-        } else {
-            let cursor = prepared.open_query_columns_typed(context, row, types).await?;
-            Ok((ResultCursor::from(cursor), ClaimFootprint::default()))
-        }
     }
 
     pub async fn execute_uploaded_query(
@@ -394,18 +414,28 @@ impl StatementRead {
         parameters: Option<(&FundedBatch, &[LogicalType])>,
         memory: &Arc<MemoryBudget>,
     ) -> Result<ResultCursor> {
-        let context = self.0;
+        let claims = self.claims.as_deref();
         if let Some((batch, types)) = parameters {
             validate_argument_columns(batch.as_record_batch(), types, memory)?;
-            if let Some(cursor) = prepared.try_open_query_arrow(Arc::clone(&context), batch, types).await? {
-                return Ok(ResultCursor::from(cursor));
+            if batch.as_record_batch().num_rows() != 0 {
+                let cursor = prepared.try_open_query_arrow_with_claims(self.read, batch, types, claims).await?
+                    .ok_or_else(|| protocol_violation("Query arguments have no rows"))?;
+                return Ok(ResultCursor(cursor));
             }
             let (row, _values) = first_query_row(batch.as_record_batch(), types, memory)?;
-            return prepared.open_query_columns_typed(context, row, types).await.map(ResultCursor::from);
+            return prepared.open_query_columns_typed_with_claims(self.read, row, types, claims).await.map(ResultCursor::from);
         }
         let _values = memory.reserve(1024)?;
-        prepared.open_query_columns_typed(context, Vec::new(), &[]).await.map(ResultCursor::from)
+        prepared.open_query_columns_typed_with_claims(self.read, Vec::new(), &[], claims).await.map(ResultCursor::from)
     }
+}
+
+fn detached_admission(
+    database: &str, snapshot: DatabaseSnapshot, memory: Arc<MemoryBudget>, settings: ReadSettings,
+    observation: Observation, cancellation: &CancellationToken,
+) -> Result<QueryAdmission> {
+    let catalog = CatalogSnapshot::new(database, [(database.to_owned(), snapshot)].into())?;
+    QueryAdmission::new(catalog, QueryHost::detached(), observation, settings, memory, QueryOptions::default(), cancellation, cancellation)
 }
 
 fn binds_arrow_without_row_admission(batch: &RecordBatch) -> bool {
@@ -485,25 +515,27 @@ fn reserve_scalar_row_bound(
 async fn try_open_arrow(
     parameters: &ArgumentBatch,
     prepared: &PreparedSql,
-    context: &Arc<QueryContext>,
+    read: &QueryAdmission,
     track: bool,
+    claims: Option<&rtdb_value::claim::ClaimReads>,
 ) -> Result<Option<(QueryCursor, ClaimFootprint)>> {
+    let memory = read.binding().memory;
     let funded = parameters.batch();
     let batch = funded.as_record_batch();
     let types = parameters.types();
-    if track && prepared.parameter_count() != types.len() {
+    if batch.num_rows() == 0 || (track && prepared.parameter_count() != types.len()) {
         return Ok(None);
     }
     let skip_row_admission = binds_arrow_without_row_admission(batch);
     if !skip_row_admission {
-        let admit_collections = track || prepared.notices().is_empty() || context.execution_observer().is_none();
+        let admit_collections = track || prepared.notices().is_empty() || !read.observes_execution();
         if prepared.parameter_count() != types.len() {
             return Ok(None);
         }
-        if !can_bind_arrow(parameters, track, admit_collections, &context.memory) {
+        if !can_bind_arrow(parameters, track, admit_collections, memory) {
             if track && binds_tracked_byte_arguments(batch) {
-                let _row_admission = reserve_first_query_row(batch, types.len(), &context.memory)?;
-                return prepared.open_tracked_query_arrow(Arc::clone(context), funded, types).await.map(Some);
+                let _row_admission = reserve_first_query_row(batch, types.len(), memory)?;
+                return prepared.open_tracked_query_arrow(read.clone(), funded, types, claims).await.map(Some);
             }
             if !admit_collections {
                 return Ok(None);
@@ -512,11 +544,11 @@ async fn try_open_arrow(
             if !only_byte_runs && !can_bind_plain_scalar_runs(batch) {
                 return Ok(None);
             }
-            let _row_admission = reserve_first_query_row(batch, types.len(), &context.memory)?;
+            let _row_admission = reserve_first_query_row(batch, types.len(), memory)?;
             let observed = if only_byte_runs {
                 None
             } else {
-                let charge = context.memory.reserve(mul(types.len(), size_of::<LogicalType>())?)?;
+                let charge = memory.reserve(mul(types.len(), size_of::<LogicalType>())?)?;
                 let types = types
                     .iter()
                     .map(|ty| {
@@ -535,19 +567,19 @@ async fn try_open_arrow(
             };
             let types = observed.as_ref().map_or(types, |(types, _)| types.as_slice());
             if track {
-                return prepared.open_tracked_query_arrow(Arc::clone(context), funded, types).await.map(Some);
+                return prepared.open_tracked_query_arrow(read.clone(), funded, types, claims).await.map(Some);
             }
             return prepared
-                .try_open_query_arrow(Arc::clone(context), funded, types)
+                .try_open_query_arrow_with_claims(read.clone(), funded, types, claims)
                 .await
                 .map(|cursor| cursor.map(|cursor| (cursor, ClaimFootprint::default())));
         }
         if !track {
-            drop(reserve_scalar_row_bound(batch, &context.memory)?);
+            drop(reserve_scalar_row_bound(batch, memory)?);
         }
     }
     let result = if skip_row_admission && !track {
-        prepared.try_open_query_arrow(Arc::clone(context), funded, types).await
+        prepared.try_open_query_arrow_with_claims(read.clone(), funded, types, claims).await
     } else {
         let signed = if batch
             .schema_ref()
@@ -555,7 +587,7 @@ async fn try_open_arrow(
             .iter()
             .any(|field| field.data_type().is_unsigned_integer())
         {
-            let metadata = context.memory.reserve(schema_bound(batch.schema_ref())?)?;
+            let metadata = memory.reserve(schema_bound(batch.schema_ref())?)?;
             let Some(signed) = signed_batch(funded) else {
                 return Ok(None);
             };
@@ -565,7 +597,7 @@ async fn try_open_arrow(
         };
         let arguments = signed.as_ref().unwrap_or(funded);
         if track {
-            return prepared.open_tracked_query_arrow(Arc::clone(context), arguments, types).await.map(Some);
+            return prepared.open_tracked_query_arrow(read.clone(), arguments, types, claims).await.map(Some);
         }
         let observed = types
             .iter()
@@ -581,7 +613,7 @@ async fn try_open_arrow(
                 }
             })
             .collect::<Vec<_>>();
-        prepared.try_open_query_arrow(Arc::clone(context), arguments, &observed).await
+        prepared.try_open_query_arrow_with_claims(read.clone(), arguments, &observed, claims).await
     };
     result.map(|cursor| cursor.map(|cursor| (cursor, ClaimFootprint::default())))
 }

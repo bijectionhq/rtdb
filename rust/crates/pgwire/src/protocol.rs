@@ -4,7 +4,7 @@ use arrow_schema::SchemaRef;
 use rtdb_columnar::FundedBatch;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_session::host::SessionHost;
-use rtdb_session::{connection::{ControlExecutionOptions, ControlResult}, session::Session, PreparedSql, ResultCursor, StatementBinding, StatementRead};
+use rtdb_session::{connection::{ControlExecutionOptions, ControlResult}, session::Session, PreparedSql, ResultCursor, StatementAdmission, StatementBinding, StatementRead};
 use rtdb_session::session::{CommitResult, TransactionStatus};
 use rtdb_session::restart::{Restarts, after_delivery, restarts};
 use rtdb_pg_codec::{CellEncoder, Format, PgType, SessionEnvironment};
@@ -637,7 +637,7 @@ impl ProtocolSession {
 
     async fn prepare_batch_command(&mut self, command: BatchCommand<'_>,
         settings: Option<PreparationSettings<'_>>, executing: bool,
-    ) -> Result<(Arc<Prepared>, Option<(StatementRead, CancellationToken)>)> {
+    ) -> Result<(Arc<Prepared>, Option<(StatementAdmission, CancellationToken)>)> {
         let source = command.source();
         let mut options = self.options();
         if let Some(settings) = settings { options = StatementOptions::with_search_path(search_path(settings.search_path)); }
@@ -650,7 +650,7 @@ impl ProtocolSession {
                     if self.session.state().is_read_write() { return Err(protocol("COPY TO requires a read transaction")); }
                     let token = self.token();
                     let _active = self.cancellations.enter(&token);
-                    let context = self.session.open_statement_read(&token, true).await?;
+                    let context = self.session.admit_statement_read(&token).await?;
                     let shape = Self::copy_out_shape(query, options, &[], context.binding(), self.session.shared_plans())?;
                     read = Some((context, token));
                     shape
@@ -663,7 +663,7 @@ impl ProtocolSession {
                 let admitting = executing && query && !self.session.state().is_read_write();
                 let _active = admitting.then(|| self.cancellations.enter(&token));
                 let prepared = if admitting {
-                    let context = self.session.open_statement_read(&token, true).await?;
+                    let context = self.session.admit_statement_read(&token).await?;
                     let prepared = syntax.prepare(context.binding(), options, self.session.shared_plans())?;
                     read = Some((context, token));
                     prepared
@@ -731,7 +731,7 @@ impl ProtocolSession {
     }
 
     async fn bind(&mut self, prepared: Arc<Prepared>, arguments: Option<BoundSqlArguments>, mut charges: Vec<Arc<MemoryReservation>>,
-        formats: &[Format], read: Option<(StatementRead, CancellationToken)>,
+        formats: &[Format], read: Option<(StatementAdmission, CancellationToken)>,
     ) -> Result<Portal> {
         Box::pin(async move {
         let (read, token) = match read {
@@ -796,7 +796,7 @@ impl ProtocolSession {
     /// Opens the portal's query and pulls its first batch, opening it again on the newest root while a file it reads
     /// has gone. Nothing reaches the client before the first batch, so a restart never shows part of an answer.
     /// `read` is the context the statement was prepared on, if it is to run there; a restart takes a fresh one.
-    async fn open_primed(&mut self, portal: &mut Portal, query: &PreparedSql, opened: Opened, mut read: Option<StatementRead>) -> Result<QueryPortal> {
+    async fn open_primed(&mut self, portal: &mut Portal, query: &PreparedSql, opened: Opened, mut read: Option<StatementAdmission>) -> Result<QueryPortal> {
         let token = portal.cancellation.clone();
         let memory = Arc::clone(self.host.memory());
         let mut restarts = Restarts::default();
@@ -805,7 +805,7 @@ impl ProtocolSession {
                 let _active = self.cancellations.enter(&token);
                 let context = match read.take() {
                     Some(context) => context,
-                    None => self.session.open_statement_read(&token, true).await?,
+                    None => self.session.admit_statement_read(&token).await?,
                 };
                 let arguments = portal.arguments.as_ref();
                 let expected_types = portal.columns.as_ref().map(|columns| columns.iter().map(|column| column.ty).collect::<Vec<_>>());

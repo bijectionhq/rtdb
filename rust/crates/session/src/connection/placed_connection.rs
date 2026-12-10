@@ -112,6 +112,13 @@ impl Node {
         &self, database: &str, principal: &Principal, linearizable: bool,
         cancellation: &CancellationToken,
     ) -> Result<crate::StatementRead> {
+        self.admit_wire_statement(database, principal, linearizable, cancellation).await?.open_read()
+    }
+
+    pub async fn admit_wire_statement(
+        &self, database: &str, principal: &Principal, linearizable: bool,
+        cancellation: &CancellationToken,
+    ) -> Result<crate::StatementAdmission> {
         let current_time = self.query_instant();
         let local = self.catalog().database(database)?;
         let placement = Arc::downgrade(&local);
@@ -124,16 +131,16 @@ impl Node {
             has_await_floor: false, snapshot_time: None, current_time,
             timezone: self.default_timezone().to_owned(),
         };
-        self.query_admission_in_placement(database, &basis, principal, Some(&placement), false, false, None, cancellation).await?
-            .open(Default::default()).map(crate::StatementRead::new)
+        self.query_admission_in_placement(database, &basis, principal, Some(&placement), false, false, None, cancellation).await
+            .map(crate::StatementAdmission::over)
     }
 
-    /// Builds a wire query context directly over the cell's admitted `read`, whose statements each open the tables they
+    /// Admits a wire query directly over the cell's captured `read`, whose statements each open the tables they
     /// scan, at its cut, with `current_time`, under the admitted principal's row authority.
-    pub async fn wire_query_context_at_read(
+    pub async fn wire_query_at_read(
         &self, database: &str, principal: &Principal, read: HeldRead,
         current_time: rtdb_value::instant_text::Instant, cancellation: &CancellationToken,
-    ) -> Result<crate::StatementRead> {
+    ) -> Result<crate::StatementAdmission> {
         let admitted = self.admit_attached(database, Right::Read, principal, cancellation).await?;
         let held = self.admitted_database(admitted, database, None)?;
         let cut = read.cut().system_time;
@@ -142,7 +149,7 @@ impl Node {
             system_time_cap: Some(cut), reader_scope: principal.reader_scope(database),
             ..ReadSettings::at(current_time, self.default_timezone())
         };
-        self.build_query_admission(database, &held, snapshot, settings, false, None, cancellation)?.open(Default::default()).map(crate::StatementRead::new)
+        self.build_query_admission(database, &held, snapshot, settings, false, None, cancellation).map(crate::StatementAdmission::over)
     }
 
     /// After admission, waits up to `timeout` for the database's writer-confirmed head to reach or exceed `time`.

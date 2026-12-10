@@ -5,7 +5,7 @@ use arrow_schema::Schema;
 use bytes::Bytes;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_session::{connection::{ControlExecutionOptions, ControlKind, ControlResult, SessionControl}, session::Session, PreparedSql};
-use rtdb_session::{ResultCursor, StatementRead};
+use rtdb_session::{ResultCursor, StatementAdmission, StatementRead};
 use rtdb_session::UploadedSqlArguments;
 use rtdb_value::{error::Anomaly, logical::LogicalType};
 use rtdb_value::instant_text::Instant;
@@ -45,7 +45,7 @@ async fn within<T>(deadline: Option<tokio::time::Instant>, work: impl std::futur
     }
 }
 
-async fn open_query(prepared: &PreparedSql, context: StatementRead, params: Option<&wire::BoundParameters>, memory: &Arc<MemoryBudget>) -> Result<ResultCursor, Status> {
+async fn open_query(prepared: &PreparedSql, context: StatementAdmission, params: Option<&wire::BoundParameters>, memory: &Arc<MemoryBudget>) -> Result<ResultCursor, Status> {
     let params = match params {
         Some(params) => Some((params.funded_batch(), params.query_types(memory).await?)),
         None => None,
@@ -235,7 +235,7 @@ impl Service {
                     _ => return Err(invalid_ticket()),
                 };
                 let databases = self.0.node.catalog().database_names();
-                let context = Box::pin(native.resume_statement_read(&run.basis.query_basis(databases), &token)).await.map_err(status)?
+                let context = Box::pin(native.readmission_for_statement(&run.basis.query_basis(databases), &token)).await.map_err(status)?
                     .under_trace_parent(call.trace_parent);
                 let plans = native.shared_plans().cloned();
                 drop(native);

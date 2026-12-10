@@ -209,12 +209,13 @@ impl StatementHandle {
             match &mut state.source {
                 Source::Sql { text, prepared, .. } => {
                     if text.is_empty() { return Err(Anomaly::from_code(crate::errors::NO_SQL, "SQL query not set")); }
+                    if prepared.is_none() && args.is_some() {
+                        return Err(Anomaly::from_code(crate::errors::BIND_WITHOUT_PREPARE, "Call prepare before executing with bound arguments"));
+                    }
+                    let read = session.admit_statement_read_for(&statement.creation_database, &token).await?;
                     if prepared.is_none() {
-                        if args.is_some() { return Err(Anomaly::from_code(crate::errors::BIND_WITHOUT_PREPARE, "Call prepare before executing with bound arguments")); }
-                        let read = session.prepare_statement_read_for(&statement.creation_database, &token).await?;
                         *prepared = Some(read.binding().prepare(StatementOptions::default(), text, session.shared_plans())?);
                     }
-                    let read = session.open_statement_read_for(&statement.creation_database, &token).await?;
                     let prepared = prepared.as_ref().ok_or_else(not_prepared)?;
                     let row = args.map(|arguments| arguments.single_row().ok_or_else(incorrect_arg_count)).transpose()?;
                     read.execute_columns(prepared, row.as_ref()).await

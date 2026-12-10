@@ -73,6 +73,46 @@ async fn sql_execution_opens_under_its_bound_clock_without_changing_the_session_
 }
 
 #[tokio::test]
+async fn prepared_rows_and_columns_open_under_the_same_bound_clock() {
+    use arrow_array::{RecordBatch, TimestampMicrosecondArray};
+    use arrow_schema::{DataType, Field, Schema, TimeUnit};
+    use rtdb_columnar::FundedBatch;
+    use rtdb_session::{BoundSqlArguments, StatementOptions};
+
+    let (placed, mut session) = opened().await;
+    let memory = placed.node.memory();
+    let timezone = Some("UTC".into());
+    let schema = Schema::new(vec![Field::new("clock", DataType::Timestamp(TimeUnit::Microsecond, timezone), false)]);
+    let arg = Arc::new(TimestampMicrosecondArray::from(vec![123_456]).with_timezone("UTC"));
+    let batch = RecordBatch::try_new(Arc::new(schema), vec![arg]).unwrap();
+    let batch = FundedBatch::admit_raw(batch, memory).unwrap();
+    let arguments = BoundSqlArguments::from_canonical_row(batch, memory).unwrap();
+    let token = session.state().cancellation().child_token();
+    let rows = session.admit_statement_read(&token).await.unwrap();
+    let plan = rows.binding().prepare(
+        StatementOptions::with_parameter_types(arguments.types()),
+        "SETTING CLOCK_TIME = ? SELECT CURRENT_TIMESTAMP",
+        session.shared_plans(),
+    ).unwrap();
+    let columns = session.admit_statement_read(&token).await.unwrap();
+    let rows = rows.execute_rows(&plan, Some(&arguments)).await.unwrap();
+    let columns = columns.execute_columns(&plan, Some(&arguments)).await.unwrap();
+    for mut cursor in [rows, columns] {
+        let batch = cursor.next_batch().await.unwrap().unwrap();
+        let batch = batch.as_record_batch();
+        assert!(matches!(
+            read_value(batch.schema().field(0), batch.column(0).as_ref(), 0).unwrap(),
+            Value::Timestamp { value: 123_456, unit: rtdb_value::logical::TimeUnit::Microsecond, .. }
+        ));
+    }
+    let ordinary = session.query_sql("SELECT CURRENT_TIMESTAMP", vec![]).await.unwrap();
+    assert_ne!(ordinary.context().current_time.as_micros().unwrap(), Timestamp(123_456));
+    drop(ordinary);
+    drop(session);
+    placed.stop().await;
+}
+
+#[tokio::test]
 async fn a_bare_begin_pins_its_first_read_and_then_refuses_writes() {
     let (placed, mut session) = opened().await;
     let state = session.state_mut();

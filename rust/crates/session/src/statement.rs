@@ -6,7 +6,7 @@ use rtdb_budget::memory::MemoryReservation;
 use rtdb_plan::{Catalog, CatalogLookups, ColumnId, Field, PreparedStatement, RecordingCatalog, Schema, SqlNotice, Statement};
 use rtdb_observe::TraceValue;
 use rtdb_query_operators::RuntimeSchema;
-use rtdb_query::{PreparedQuery, QueryAdmission, QueryBinding, QueryContext, QueryCursor};
+use rtdb_query::{PreparedQuery, QueryAdmission, QueryBinding, QueryContext, QueryCursor, StatementSettings};
 use crate::shared_plans::{SharedPlan, SharedPlanKey, SharedPlans};
 use rtdb_sql::{DeferredStatementSyntax, ParsedStatement, PrepareOptions, StatementKind, StatementSyntaxBatch};
 use rtdb_tx::values::{SqlArguments, TxOp};
@@ -374,14 +374,14 @@ impl PreparedSql {
 
     pub(crate) async fn open_query_with_claims(
         &self,
-        context: Arc<QueryContext>,
+        read: impl ReadExecution,
         arguments: Vec<Value>,
         claim_reads: Option<&rtdb_value::claim::ClaimReads>,
     ) -> Result<QueryCursor> {
         let bound = arguments.iter().try_fold(1024usize, |bytes, value| bytes.checked_add(value.retained_bytes()?.checked_mul(8).ok_or_else(size_error)?).ok_or_else(size_error))?;
-        let _types = context.memory.reserve(bound)?;
+        let _types = read.binding().memory.reserve(bound)?;
         let types = arguments.iter().map(Value::logical_type).collect::<Vec<_>>();
-        self.open_query_batches(context, arguments, &types, false, false, claim_reads).await.map(|(cursor, _)| cursor)
+        self.open_query_batches(read, arguments, &types, false, false, claim_reads).await.map(|(cursor, _)| cursor)
     }
 
     /// Opens one argument row using its vector field types, preserving typed nulls and empty containers.
@@ -397,17 +397,19 @@ impl PreparedSql {
 
     pub(crate) async fn open_query_columns_typed_with_claims(
         &self,
-        context: Arc<QueryContext>,
+        read: impl ReadExecution,
         arguments: Vec<Value>,
         types: &[LogicalType],
         claim_reads: Option<&rtdb_value::claim::ClaimReads>,
     ) -> Result<QueryCursor> {
-        self.open_query_batches(context, arguments, types, true, false, claim_reads).await.map(|(cursor, _)| cursor)
+        self.open_query_batches(read, arguments, types, true, false, claim_reads).await.map(|(cursor, _)| cursor)
     }
 
-    pub async fn open_tracked_query_columns(&self, context: Arc<QueryContext>, arguments: Vec<Value>, types: &[LogicalType])
-        -> Result<(QueryCursor, rtdb_value::claim::ClaimFootprint)> {
-        self.open_query_batches(context, arguments, types, true, true, None).await
+    pub(crate) async fn open_tracked_query_columns(
+        &self, read: QueryAdmission, arguments: Vec<Value>, types: &[LogicalType],
+        claim_reads: Option<&rtdb_value::claim::ClaimReads>,
+    ) -> Result<(QueryCursor, rtdb_value::claim::ClaimFootprint)> {
+        self.open_query_batches(read, arguments, types, true, true, claim_reads).await
     }
 
     pub async fn try_open_query_arrow(&self, context: Arc<QueryContext>, arguments: &FundedBatch, types: &[LogicalType]) -> Result<Option<QueryCursor>> {
@@ -416,27 +418,21 @@ impl PreparedSql {
 
     pub(crate) async fn try_open_query_arrow_with_claims(
         &self,
-        context: Arc<QueryContext>,
+        read: impl ReadExecution,
         arguments: &FundedBatch,
         types: &[LogicalType],
         claim_reads: Option<&rtdb_value::claim::ClaimReads>,
     ) -> Result<Option<QueryCursor>> {
         if arguments.as_record_batch().num_rows() == 0 { return Ok(None); }
-        if arguments.as_record_batch().num_columns() != self.parameter_count() {
-            return Err(parameter_error("Argument count differs from the prepared statement"));
-        }
-        if claim_reads.is_none()
-            && let Some(cursor) = self.try_open_parameter_projection(Arc::clone(&context), arguments, types).await?
-        {
-            return Ok(Some(cursor));
-        }
-        self.open_arrow(context, arguments, types, true, None, claim_reads).await.map(Some)
+        self.open_arrow(read, arguments, types, true, None, claim_reads).await.map(Some)
     }
 
-    pub async fn open_tracked_query_arrow(&self, context: Arc<QueryContext>, arguments: &FundedBatch, types: &[LogicalType])
-        -> Result<(QueryCursor, rtdb_value::claim::ClaimFootprint)> {
+    pub(crate) async fn open_tracked_query_arrow(
+        &self, read: QueryAdmission, arguments: &FundedBatch, types: &[LogicalType],
+        claim_reads: Option<&rtdb_value::claim::ClaimReads>,
+    ) -> Result<(QueryCursor, rtdb_value::claim::ClaimFootprint)> {
         let mut footprint = Default::default();
-        let cursor = self.open_arrow(context, arguments, types, true, Some(&mut footprint), None).await?;
+        let cursor = self.open_arrow(read, arguments, types, true, Some(&mut footprint), claim_reads).await?;
         Ok((cursor, footprint))
     }
 
@@ -446,17 +442,17 @@ impl PreparedSql {
 
     pub(crate) async fn open_query_arrow_rows_with_claims(
         &self,
-        context: Arc<QueryContext>,
+        read: impl ReadExecution,
         arguments: &FundedBatch,
         types: &[LogicalType],
         claim_reads: Option<&rtdb_value::claim::ClaimReads>,
     ) -> Result<QueryCursor> {
-        self.open_arrow(context, arguments, types, false, None, claim_reads).await
+        self.open_arrow(read, arguments, types, false, None, claim_reads).await
     }
 
     async fn open_arrow(
         &self,
-        context: Arc<QueryContext>,
+        read: impl ReadExecution,
         arguments: &FundedBatch,
         types: &[LogicalType],
         columnar: bool,
@@ -471,13 +467,20 @@ impl PreparedSql {
         } else {
             arguments.slice(0, 1)?
         };
-        let arguments = self.cast_arrow_arguments(arguments, types, &context)?;
-        let query = deep(self.source(), || self.bind(&context, types, true))?;
-        let context = apply_arrow_settings(context, query.settings(), &arguments)?;
+        let binding = read.binding();
+        let arguments = self.cast_arrow_arguments(arguments, types, binding)?;
+        let query = deep(self.source(), || self.rebind(binding, types, true))?;
+        let settings = arrow_execution_settings(&read, query.settings(), &arguments)?;
+        let context = read.start(settings)?;
         if let Some(reads) = claim_reads {
             reads.record(query.transaction_claim_footprint_arrow(&context, &arguments, 0, types)?);
         }
         if claim.is_some() && !self.notices().is_empty() && let Some(observer) = context.execution_observer() { observer.record_query_warning(); }
+        if columnar && claim.is_none() && self.data.options.parameter_types.is_empty() && query.is_parameter_projection()
+            && let Some(cursor) = query.execute_parameter_projection(Arc::clone(&context), &arguments, types, Some(self.source())).await?
+        {
+            return Ok(cursor);
+        }
         let cursor = if columnar {
             query.execute_arrow_columns_with_claim(context, arguments, 0, types, Some(self.source()), claim).await?
         } else {
@@ -486,7 +489,7 @@ impl PreparedSql {
         Ok(cursor)
     }
 
-    fn cast_arrow_arguments(&self, arguments: FundedBatch, types: &[LogicalType], context: &QueryContext) -> Result<FundedBatch> {
+    fn cast_arrow_arguments(&self, arguments: FundedBatch, types: &[LogicalType], binding: QueryBinding<'_>) -> Result<FundedBatch> {
         use arrow_array::{ArrayRef, ListArray};
         use arrow_buffer::OffsetBuffer;
         use arrow_schema::DataType;
@@ -516,7 +519,7 @@ impl PreparedSql {
                         .and_then(|bytes| bytes.checked_add(512)).ok_or_else(size_error)?;
                     let bound = rtdb_columnar::ipc::schema_translation_bound(batch.schema_ref())?
                         .checked_add(slots).ok_or_else(size_error)?;
-                    let setup = rtdb_budget::allocation::AllocationScope::new(&context.memory)?;
+                    let setup = rtdb_budget::allocation::AllocationScope::new(binding.memory)?;
                     setup.reserve(bound)?;
                     replacement.insert((batch.schema_ref().fields().to_vec(), Vec::with_capacity(self.data.options.parameter_types.len()), setup))
                 }
@@ -536,16 +539,16 @@ impl PreparedSql {
                     (field, CastColumn::Settle { array: Arc::new(array), grant, shared })
                 }
                 None => if let Some((field, array)) = cast_arrow_integer(cell, source, &target, &allocation)?
-                    .map_or_else(|| cast_arrow_timestamp(cell, source, &target, &context.timezone, &allocation), |cast| Ok(Some(cast)))? {
+                    .map_or_else(|| cast_arrow_timestamp(cell, source, &target, binding.timezone, &allocation), |cast| Ok(Some(cast)))? {
                     let grant = allocation.into_reservation()?.expect("Argument cast has a construction grant");
                     (field, CastColumn::Settle { array, grant, shared: false })
                 } else {
                     allocation.reserve(rtdb_columnar::estimate_read_cell_bytes(field, array.as_ref(), 0)?)?;
                     let value = rtdb_columnar::read_execution_value_as(source, field, array.as_ref(), 0)?;
-                    let value = rtdb_lang::cast(&value, &target, &context.timezone)?;
+                    let value = rtdb_lang::cast(&value, &target, binding.timezone)?;
                     allocation.reserve(value.retained_bytes()?)?;
                     let logical = value.logical_type();
-                    let column = rtdb_columnar::copy_funded_column(&logical, std::slice::from_ref(&value), &context.memory)?;
+                    let column = rtdb_columnar::copy_funded_column(&logical, std::slice::from_ref(&value), binding.memory)?;
                     (rtdb_columnar::to_field(field.name(), &logical)?, CastColumn::Funded(column))
                 },
             };
@@ -556,7 +559,7 @@ impl PreparedSql {
         let schema_bytes = fields.iter().try_fold(256usize, |bytes, field| {
             field.size().checked_add(32).and_then(|size| bytes.checked_add(size)).ok_or_else(size_error)
         })?;
-        let schema_charge = context.memory.reserve(schema_bytes)?;
+        let schema_charge = binding.memory.reserve(schema_bytes)?;
         let page_bytes = batch.num_columns().checked_mul(std::mem::size_of::<ArrayRef>())
             .and_then(|bytes| bytes.checked_add(512)).ok_or_else(size_error)?;
         let page_bytes = batch.columns().iter().enumerate().try_fold(page_bytes, |bytes, (index, array)| {
@@ -566,7 +569,7 @@ impl PreparedSql {
             array.get_array_memory_size().checked_sub(array.get_buffer_memory_size())
                 .and_then(|size| bytes.checked_add(size)).ok_or_else(size_error)
         })?;
-        let mut reservation = context.memory.reserve(page_bytes)?;
+        let mut reservation = binding.memory.reserve(page_bytes)?;
         let page = Arc::get_mut(&mut reservation).expect("Argument batch owns its descriptor charge");
         let mut columns = arguments.columns().to_vec();
         for (index, cast) in pending {
@@ -588,7 +591,7 @@ impl PreparedSql {
             };
         }
         let batch = FundedBatch::from_columns(Arc::new(arrow_schema::Schema::new(fields)), columns, batch.num_rows())?;
-        let retained = context.memory.reserve_with_backing(0, [reservation, schema_charge].into_iter())?;
+        let retained = binding.memory.reserve_with_backing(0, [reservation, schema_charge].into_iter())?;
         Ok(batch.with_schema_reservation(retained))
     }
 
@@ -605,7 +608,7 @@ impl PreparedSql {
 
     async fn open_query_batches(
         &self,
-        context: Arc<QueryContext>,
+        read: impl ReadExecution,
         mut arguments: Vec<Value>,
         types: &[LogicalType],
         columnar: bool,
@@ -614,15 +617,13 @@ impl PreparedSql {
     ) -> Result<(QueryCursor, rtdb_value::claim::ClaimFootprint)> {
         if arguments.len() != self.parameter_count() { return Err(parameter_error("Argument count differs from the prepared statement")); }
         arguments.iter_mut().try_for_each(rtdb_columnar::admit_execution_value)?;
-        for (index, ty) in &self.data.options.parameter_types { arguments[*index] = rtdb_lang::cast(&arguments[*index], &rtdb_columnar::execution_type(ty), &context.timezone)?; }
-        let query = deep(self.source(), || self.bind(&context, types, true))?;
-        let fallback = context.current_time;
-        let context = crate::statement_settings::apply_statement_settings(
-            context,
-            query.settings(),
-            rtdb_eval::Parameters::Values(&arguments),
-            fallback,
+        let binding = read.binding();
+        for (index, ty) in &self.data.options.parameter_types { arguments[*index] = rtdb_lang::cast(&arguments[*index], &rtdb_columnar::execution_type(ty), binding.timezone)?; }
+        let query = deep(self.source(), || self.rebind(binding, types, true))?;
+        let settings = crate::statement_settings::execution_settings(
+            query.settings(), rtdb_eval::Parameters::Values(&arguments), binding.timezone, read.clock(), read.snapshot_token(),
         )?;
+        let context = read.start(settings)?;
         if let Some(reads) = claim_reads {
             reads.record(query.transaction_claim_footprint(&context, rtdb_eval::Parameters::Values(&arguments)));
         }
@@ -861,15 +862,37 @@ pub(crate) fn prepare_query_at_snapshot(
     Ok((query, admission.open(settings)?))
 }
 
-fn apply_arrow_settings(
-    context: Arc<QueryContext>,
+/// A caller-owned read supplies the captured inputs used for both binding and opening the statement.
+pub(crate) trait ReadExecution {
+    fn binding(&self) -> QueryBinding<'_>;
+    fn clock(&self) -> rtdb_value::instant_text::Instant;
+    fn snapshot_token(&self) -> Option<&str>;
+    fn start(self, settings: StatementSettings) -> Result<Arc<QueryContext>>;
+}
+
+impl ReadExecution for QueryAdmission {
+    fn binding(&self) -> QueryBinding<'_> { self.binding() }
+    fn clock(&self) -> rtdb_value::instant_text::Instant { self.clock() }
+    fn snapshot_token(&self) -> Option<&str> { self.snapshot_token() }
+    fn start(self, settings: StatementSettings) -> Result<Arc<QueryContext>> { self.open(settings) }
+}
+
+impl ReadExecution for Arc<QueryContext> {
+    fn binding(&self) -> QueryBinding<'_> { self.as_ref().binding() }
+    fn clock(&self) -> rtdb_value::instant_text::Instant { self.current_time }
+    fn snapshot_token(&self) -> Option<&str> { self.as_ref().snapshot_token() }
+    fn start(self, settings: StatementSettings) -> Result<Arc<QueryContext>> { self.settled(settings) }
+}
+
+fn arrow_execution_settings(
+    read: &impl ReadExecution,
     settings: &rtdb_plan::QuerySettings,
     arguments: &FundedBatch,
-) -> Result<Arc<QueryContext>> {
+) -> Result<StatementSettings> {
     if settings == &rtdb_plan::QuerySettings::default() {
-        return Ok(context);
+        return Ok(StatementSettings::default());
     }
-    let fallback = context.current_time;
+    let binding = read.binding();
     let param_indices = [
         settings.clock_time.as_ref(),
         settings.snapshot_time.as_ref(),
@@ -882,11 +905,10 @@ fn apply_arrow_settings(
     })
     .collect::<Vec<_>>();
     if param_indices.is_empty() {
-        return crate::statement_settings::apply_statement_settings(
-            context,
+        return crate::statement_settings::execution_settings(
             settings,
             rtdb_eval::Parameters::Values(&[]),
-            fallback,
+            binding.timezone, read.clock(), read.snapshot_token(),
         );
     }
     let batch = arguments.as_record_batch();
@@ -903,7 +925,7 @@ fn apply_arrow_settings(
             bytes = bytes.checked_add(cell).ok_or_else(size_error)?;
         }
     }
-    let _charge = context.memory.reserve(bytes)?;
+    let _charge = binding.memory.reserve(bytes)?;
     let mut values = vec![Value::Null; width];
     for &index in &param_indices {
         if index < batch.num_columns() {
@@ -914,11 +936,10 @@ fn apply_arrow_settings(
             )?;
         }
     }
-    crate::statement_settings::apply_statement_settings(
-        context,
+    crate::statement_settings::execution_settings(
         settings,
         rtdb_eval::Parameters::Values(&values),
-        fallback,
+        binding.timezone, read.clock(), read.snapshot_token(),
     )
 }
 
@@ -1742,14 +1763,14 @@ mod argument_cast_tests {
         overflowing[3] = Arc::new(Int64Array::from(vec![i64::from(i16::MAX) + 1]));
         let overflowing = RecordBatch::try_new(input.as_record_batch().schema(), overflowing).unwrap();
         let overflowing = FundedBatch::admit_raw(overflowing, &source_memory).unwrap();
-        let error = prepared.cast_arrow_arguments(overflowing, &types, &context).unwrap_err();
+        let error = prepared.cast_arrow_arguments(overflowing, &types, context.binding()).unwrap_err();
         let scalar_error = rtdb_lang::cast(&Value::I64(i64::from(i16::MAX) + 1), &LogicalType::Scalar(ScalarType::I16), "UTC").unwrap_err();
         assert_eq!(error.code, scalar_error.code);
         assert_eq!(error.message, scalar_error.message);
         assert_eq!(error.kind, scalar_error.kind);
         assert_eq!(memory.used_bytes(), before);
 
-        let output = prepared.cast_arrow_arguments(input, &types, &context).unwrap();
+        let output = prepared.cast_arrow_arguments(input, &types, context.binding()).unwrap();
         let record = output.as_record_batch();
         assert_eq!(record.num_rows(), 1);
         assert_eq!(record.schema_ref().field(1), &kept_field);

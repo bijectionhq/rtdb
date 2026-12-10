@@ -683,6 +683,7 @@ impl QueryHost {
 
 /// An admitted catalog and the inputs for one execution.
 /// Preparing a plan borrows the catalog while the admission still owns its capture pins.
+#[derive(Clone)]
 pub struct QueryAdmission {
     catalog: CatalogSnapshot,
     host: QueryHost,
@@ -726,7 +727,17 @@ impl QueryAdmission {
     }
 
     pub fn clock(&self) -> rtdb_value::instant_text::Instant { self.settings.clock }
+    pub fn observes_execution(&self) -> bool { self.observation.observer.is_some() }
     pub fn snapshot_token(&self) -> Option<&str> { self.settings.snapshot_token.as_deref() }
+
+    pub fn retention_deadline(&self) -> Option<rtdb_effects::Tick> {
+        self.catalog.read_lease().and_then(|lease| lease.provider_cutoff())
+    }
+
+    pub fn under_trace_parent(mut self, parent: Option<rtdb_observe::SpanContext>) -> Self {
+        if parent.is_some() { self.observation.parent = parent; }
+        self
+    }
 
     pub fn open(mut self, settings: StatementSettings) -> Result<Arc<QueryContext>> {
         let StatementSettings { clock, system_time_cap, clears_snapshot_token } = settings;

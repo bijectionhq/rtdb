@@ -1,0 +1,13 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/session/src/statement.rs"
+      ],
+      "require": {
+        "prepared rows bind and resolve settings before the execution context starts": "let query = deep\\(self\\.source\\(\\), \\|\\| self\\.rebind\\(binding, types, true\\)\\)\\?;\\s*let settings = crate::statement_settings::execution_settings\\(\\s*query\\.settings\\(\\), rtdb_eval::Parameters::Values\\(&arguments\\), binding\\.timezone, read\\.clock\\(\\), read\\.snapshot_token\\(\\),\\s*\\)\\?;\\s*let context = read\\.start\\(settings\\)\\?;\\s*if let Some\\(reads\\) = claim_reads \\{\\s*reads\\.record\\(query\\.transaction_claim_footprint\\(&context, rtdb_eval::Parameters::Values\\(&arguments\\)\\)\\);",
+        "prepared Arrow execution starts with bound settings and records the claim before a fast projection": "let query = deep\\(self\\.source\\(\\), \\|\\| self\\.rebind\\(binding, types, true\\)\\)\\?;\\s*let settings = arrow_execution_settings\\(&read, query\\.settings\\(\\), &arguments\\)\\?;\\s*let context = read\\.start\\(settings\\)\\?;\\s*if let Some\\(reads\\) = claim_reads \\{\\s*reads\\.record\\(query\\.transaction_claim_footprint_arrow\\(&context, &arguments, 0, types\\)\\?\\);\\s*\\}(?:(?!\\n    \\}\\n)[\\s\\S])*?query\\.execute_parameter_projection\\(Arc::clone\\(&context\\), &arguments, types, Some\\(self\\.source\\(\\)\\)\\)"
+      }
+    }
+  ]
+}

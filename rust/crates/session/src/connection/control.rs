@@ -227,19 +227,16 @@ impl Session {
         }).await.ok_or_else(cancelled)?
     }
 
-    pub(crate) async fn query_context_for(&mut self, database: &str, cancellation: &CancellationToken) -> Result<Arc<QueryContext>> {
-        cancellation.run_until_cancelled(async {
-            let basis = self.state.read_basis().await?;
-            self.service.query_context(database, &basis, self.state.application_name(), cancellation).await
-        }).await.ok_or_else(cancelled)?
-    }
-
     /// Revalidates and awaits this session before opening the supplied captured basis.
     /// `cancellation` must descend from `state().cancellation()`; this does not resolve the current transaction's access mode.
     pub async fn query_context_at(&mut self, basis: &QueryBasis<QueryCapture<Database>>, cancellation: &CancellationToken) -> Result<Arc<QueryContext>> {
+        self.query_admission_at(basis, cancellation).await?.open(Default::default())
+    }
+
+    pub(crate) async fn query_admission_at(&mut self, basis: &QueryBasis<QueryCapture<Database>>, cancellation: &CancellationToken) -> Result<QueryAdmission> {
         cancellation.run_until_cancelled(async {
             self.state.prepare_basis().await?;
-            self.service.query_context(self.state.database(), basis, self.state.application_name(), cancellation).await
+            self.service.query_admission(self.state.database(), basis, self.state.application_name(), cancellation).await
         }).await.ok_or_else(cancelled)?
     }
 
