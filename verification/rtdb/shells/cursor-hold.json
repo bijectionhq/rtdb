@@ -89,10 +89,10 @@
         "rust/crates/writer/src/multi/backup.rs"
       ],
       "require": {
-        "every owner is covered before the pin is ordered (SHARD-v2 R62)": "let cover = self\\.database\\.plane\\(\\)\\.cursor_cover\\(self\\.database, after\\)\\.await\\?;\\s*let grant = self\\.order_cursor_pin\\(&name, command, &cover\\)\\.await\\?;",
+        "every owner is covered before the pin is ordered (SHARD-v2 R62)": "let cover = self\\.database\\.plane\\(\\)\\.cursor_cover\\(self\\.database, after\\)\\.await\\?;\\s*let grant = self\\.order_cursor_pin\\(&name, command, cover\\.certified, cover\\.time\\)\\.await\\?;",
         "the cover is held until the ordered pin is installed on every owner": "\\.cursor_pin\\(self\\.database, &name, ordered\\)\\.await\\?;\\s*drop\\(cover\\);",
-        "a version only a remote owner holds is bounded by the retained certified cut, not by this head": "let newest = cover\\.certified\\.map_or\\(head\\.cut\\(\\)\\.basis\\.position\\(\\), \\|certified\\| certified\\.0\\);\\s*if after\\.0 < floor\\.position \\|\\| after\\.0 > newest \\{",
-        "its time is the version line's time across the owners where the runtime resolved one": "match cover\\.time \\{\\s*Some\\(time\\) => Some\\(time\\),"
+        "a version only a remote owner holds is bounded by the retained certified cut, not by this head": "let newest = certified\\.map_or\\(head\\.cut\\(\\)\\.basis\\.position\\(\\), \\|certified\\| certified\\.0\\);\\s*if after\\.0 < floor\\.position \\|\\| after\\.0 > newest \\{",
+        "its time is the version line's time across the owners where the runtime resolved one": "match covered_time \\{\\s*Some\\(time\\) => Some\\(time\\),"
       }
     },
     {

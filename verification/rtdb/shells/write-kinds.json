@@ -101,7 +101,7 @@
         "rust/crates/writer/src/errors.rs"
       ],
       "require": {
-        "SHARD_UNSUPPORTED is declared SHARD_UNSUPPORTED with kind Kind::Unsupported": "pub\\s+const\\s+SHARD_UNSUPPORTED:\\s*Code\\s*=\\s*Code::new\\(\\s*\"rtdb\\.shard/unsupported\",\\s*Kind::Unsupported\\(UnsupportedKind::Unsupported\\),?\\s*\\);"
+        "SHARD_UNSUPPORTED is declared SHARD_UNSUPPORTED with kind Kind::Unsupported": "pub\\s+const\\s+SHARD_UNSUPPORTED_NAME:\\s*&str\\s*=\\s*\"rtdb\\.shard/unsupported\";\\s*pub\\s+const\\s+SHARD_UNSUPPORTED:\\s*Code\\s*=\\s*Code::new\\(\\s*SHARD_UNSUPPORTED_NAME,\\s*Kind::Unsupported\\(UnsupportedKind::Unsupported\\),?\\s*\\);"
       }
     },
     {

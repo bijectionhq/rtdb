@@ -28,7 +28,7 @@
         "rust/crates/writer/src/multi/flush.rs"
       ],
       "require": {
-        "today's drop attempts": "pub\\(super\\)\\s*const\\s*DROP_ATTEMPTS:\\s*usize\\s*=\\s*4;"
+        "today's drop attempts": "pub\\s*const\\s*DROP_ATTEMPTS:\\s*usize\\s*=\\s*4;"
       }
     }
   ]

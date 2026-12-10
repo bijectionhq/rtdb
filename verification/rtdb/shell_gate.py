@@ -270,8 +270,14 @@ OWNER_CODES = (
      'pub const WRITER_EPOCH_STALE: Code =\n    Code::new(rtdb_value::error::WRITER_EPOCH_STALE, Kind::Conflict(ConflictKind::WriterEpochStale));',
      ('pub const WRITER_EPOCH_STALE: Code =\n    Code::new(rtdb_value::error::WRITER_EPOCH_STALE, Kind::Conflict(ConflictKind::Conflict));', 'pub const WRITER_EPOCH_STALE: Code =\n    Code::new("rtdb/renamed", Kind::Conflict(ConflictKind::WriterEpochStale));')),
     ('write-kinds', 'SHARD_UNSUPPORTED is declared SHARD_UNSUPPORTED with kind Kind::Unsupported',
-     'pub const SHARD_UNSUPPORTED: Code = Code::new("rtdb.shard/unsupported", Kind::Unsupported(UnsupportedKind::Unsupported));',
-     ('pub const SHARD_UNSUPPORTED: Code = Code::new("rtdb.shard/unsupported", Kind::Fault(FaultKind::Internal));', 'pub const SHARD_UNSUPPORTED: Code = Code::new("rtdb/renamed", Kind::Unsupported(UnsupportedKind::Unsupported));')),
+     'pub const SHARD_UNSUPPORTED_NAME: &str = "rtdb.shard/unsupported";\n'
+     'pub const SHARD_UNSUPPORTED: Code = Code::new(SHARD_UNSUPPORTED_NAME, Kind::Unsupported(UnsupportedKind::Unsupported));',
+     ('pub const SHARD_UNSUPPORTED_NAME: &str = "rtdb.shard/unsupported";\n'
+      'pub const SHARD_UNSUPPORTED: Code = Code::new(SHARD_UNSUPPORTED_NAME, Kind::Fault(FaultKind::Internal));',
+      'pub const SHARD_UNSUPPORTED_NAME: &str = "rtdb/renamed";\n'
+      'pub const SHARD_UNSUPPORTED: Code = Code::new(SHARD_UNSUPPORTED_NAME, Kind::Unsupported(UnsupportedKind::Unsupported));',
+      'pub const SHARD_UNSUPPORTED_NAME: &str = "rtdb.shard/unsupported";\n'
+      'pub const SHARD_UNSUPPORTED: Code = Code::new("rtdb/renamed", Kind::Unsupported(UnsupportedKind::Unsupported));')),
     ('suspension', 'SUSPENSION_NON_ERASE_RECORD is declared rtdb.multi/suspension-non-erase-record with kind Kind::Fault(FaultKind::NonEraseRecord)',
      'pub const SUSPENSION_NON_ERASE_RECORD: Code =\n    Code::new("rtdb.multi/suspension-non-erase-record", Kind::Fault(FaultKind::NonEraseRecord));',
      ('pub const SUSPENSION_NON_ERASE_RECORD: Code =\n    Code::new("rtdb.multi/suspension-non-erase-record", Kind::Fault(FaultKind::Internal));', 'pub const SUSPENSION_NON_ERASE_RECORD: Code =\n    Code::new("rtdb.multi/suspension-non-erase-record-renamed", Kind::Fault(FaultKind::NonEraseRecord));')),
@@ -4517,6 +4523,12 @@ class ShellTests(unittest.TestCase):
             ("a family member reads every other chain ledger's masking mark afresh before it decides a write (R5b)",
              "        self.refresh_ledgers_now().await?;\n        self.resolve_family_erasures().await\n    }",
              "        self.refresh_ledgers().await?;\n        self.resolve_family_erasures().await\n    }"),
+            ("a member resolves every unresolved family erase in its own log and writes its entry before it decides (R5c)",
+             "for erase in self.database.erasure_reader.current().unresolved() {", "for erase in [] {"),
+            ("a member resolves every unresolved family erase in its own log and writes its entry before it decides (R5c)",
+             "self.database.plane().resolve_family(self.database, &resolution).await?", "Box::pin(self.database.writes().apply_resolution(&resolution)).await?"),
+            ("a member resolves every unresolved family erase in its own log and writes its entry before it decides (R5c)",
+             "                self.database.erasure().ensure_owed_ledger_entry(receipt.basis.position()).await?;\n", ""),
             ("a serial write decision holds the family closure before it reads (R5b)",
              "let closure = self.database.erasure_work().hold_family_closure().await;\n        self.database.require_speculative_basis(basis)?;\n        closure?;",
              "self.database.require_speculative_basis(basis)?;"),
@@ -7830,19 +7842,19 @@ class ShellTests(unittest.TestCase):
         shell = "cursor-hold"
         for law, original, mutants in (
             ("every owner is covered before the pin is ordered (SHARD-v2 R62)",
-             "let cover = self.database.plane().cursor_cover(self.database, after).await?;\n        let grant = self.order_cursor_pin(&name, command, &cover).await?;",
-             ("let cover = CursorCover::local();\n        let grant = self.order_cursor_pin(&name, command, &cover).await?;",
-              "let grant = self.order_cursor_pin(&name, command, &CursorCover::local()).await?;\n        let cover = self.database.plane().cursor_cover(self.database, after).await?;")),
+             "let cover = self.database.plane().cursor_cover(self.database, after).await?;\n        let grant = self.order_cursor_pin(&name, command, cover.certified, cover.time).await?;",
+             ("let cover = CursorCover::local();\n        let grant = self.order_cursor_pin(&name, command, cover.certified, cover.time).await?;",
+              "let grant = self.order_cursor_pin(&name, command, None, None).await?;\n        let cover = self.database.plane().cursor_cover(self.database, after).await?;")),
             ("the cover is held until the ordered pin is installed on every owner",
              ".cursor_pin(self.database, &name, ordered).await?;\n        drop(cover);",
              (".cursor_pin(self.database, &name, ordered).await?;",
               "drop(cover);\n        self.database.plane().cursor_pin(self.database, &name, ordered).await?;")),
             ("a version only a remote owner holds is bounded by the retained certified cut, not by this head",
-             "let newest = cover.certified.map_or(head.cut().basis.position(), |certified| certified.0);\n        if after.0 < floor.position || after.0 > newest {",
+             "let newest = certified.map_or(head.cut().basis.position(), |certified| certified.0);\n        if after.0 < floor.position || after.0 > newest {",
              ("let newest = head.cut().basis.position();\n        if after.0 < floor.position || after.0 > newest {",
-              "let newest = cover.certified.map_or(head.cut().basis.position(), |certified| certified.0);\n        if after.0 < floor.position {")),
+              "let newest = certified.map_or(head.cut().basis.position(), |certified| certified.0);\n        if after.0 < floor.position {")),
             ("its time is the version line's time across the owners where the runtime resolved one",
-             "match cover.time {\n                Some(time) => Some(time),",
+             "match covered_time {\n                Some(time) => Some(time),",
              ("match None::<Timestamp> {\n                Some(time) => Some(time),",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
@@ -10171,7 +10183,7 @@ class ShellTests(unittest.TestCase):
              "        if let Some(root) = self.sharded_or_refuse()?.enforce_flush().await? {"),
             (again, "            self.erasure_work().refresh_ledgers_now().await?;\n            if !self.sharded_or_refuse()?.roots_overtaken() {",
              "            if !self.sharded_or_refuse()?.roots_overtaken() {"),
-            ("today's drop attempts", "pub(super) const DROP_ATTEMPTS: usize = 4;", "pub(super) const DROP_ATTEMPTS: usize = 1;"),
+            ("today's drop attempts", "pub const DROP_ATTEMPTS: usize = 4;", "pub const DROP_ATTEMPTS: usize = 1;"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
