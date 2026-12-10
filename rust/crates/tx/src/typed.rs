@@ -7,6 +7,7 @@ pub mod filter;
 pub mod index;
 pub mod model;
 pub mod query;
+pub mod routers;
 pub mod text;
 pub mod total;
 pub mod witness;

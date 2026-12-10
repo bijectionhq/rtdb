@@ -52,6 +52,10 @@ value PurgeLine {
 -- Its stage commit identifies the generation within that scope.
 -- Staged, Active, Tainted and Retired are disjoint phases.
 -- A retirement marker carries the generation identity and retirement cut.
+-- The place owner stages the learned model and training-unit provenance with the lifecycle row in one transaction.
+-- Activation requires complete section coverage at the same planned basis and admitted training units.
+-- Taint precludes activation and retirement requires removal of the learned model.
+-- The owner orders these transactions under its writer authority and its current lineage erase marks.
 
 ---- Rules
 

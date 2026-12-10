@@ -78,6 +78,9 @@ impl ResolvedTransact {
         if self.receipt_namespace == Some(crate::request::resolution_namespace()) {
             return super::decide::resolve::validate_admission(self);
         }
+        if self.receipt_namespace == Some(crate::typed::routers::router_namespace()) {
+            return super::decide::router::validate_admission(self);
+        }
         if let Some(request) = &self.request {
             // The request's key alone: `RequestKey` names `GuardedWrite.key`'s field and skips every other.
             let key = proto::RequestKey::decode(request.payload()).ok().and_then(|fields| fields.key).ok_or_else(invalid_record)?;

@@ -1,0 +1,139 @@
+//! The committed lifecycle rows for ordered vector sections.
+//! Each owner orders the same transaction behind its own writer and erase-ledger fences.
+
+use std::collections::BTreeSet;
+
+use rtdb_fold_core::index::generation::{Coverage, RouterGeneration, RouterGenerationId, RouterGenerationState, RouterScope};
+use rtdb_value::{coord::{Cut, Version}, error::{Anomaly, Result}, id::{EntityId, TableRef}, ordered::StructFields, value::Value};
+use sha2::{Digest, Sha256};
+
+use crate::transact::TxKey;
+
+pub fn router_generations_table() -> TableRef { TableRef::new("xt", "index_router_generations") }
+pub fn router_models_table() -> TableRef { TableRef::new("xt", "index_router_models") }
+
+/// The router and its calibration, together with the units of every training and calibration sample.
+#[derive(Clone, Debug)]
+pub struct RouterTraining {
+    pub model: Vec<u8>,
+    pub units: BTreeSet<[u8; 32]>,
+}
+
+#[derive(Clone, Debug)]
+pub enum RouterChange {
+    Stage { scope: RouterScope, training: RouterTraining },
+    Activate { id: RouterGenerationId, coverage: Coverage },
+    Taint { id: RouterGenerationId },
+    Retire { id: RouterGenerationId },
+}
+
+/// A change prepared against held data, backfill, and erasure state at `basis`.
+#[derive(Clone, Debug)]
+pub struct RouterCommit {
+    pub basis: Cut,
+    pub change: RouterChange,
+}
+
+impl RouterCommit {
+    pub fn target(&self) -> Option<&RouterGenerationId> {
+        match &self.change {
+            RouterChange::Stage { .. } => None,
+            RouterChange::Activate { id, .. } | RouterChange::Taint { id } | RouterChange::Retire { id } => Some(id),
+        }
+    }
+
+    pub fn retry(&self) -> Result<TxKey> {
+        let mut digest = Sha256::new_with_prefix(b"rtdb/router-generation/request/v1\0");
+        digest.update(self.basis.to_bytes());
+        match &self.change {
+            RouterChange::Stage { scope, training } => {
+                let scope = serde_json::to_vec(scope).map_err(|_| invalid_router_record())?;
+                digest.update([0]);
+                digest.update((scope.len() as u64).to_be_bytes());
+                digest.update(scope);
+                digest.update(Sha256::digest(&training.model));
+                for unit in &training.units { digest.update(unit); }
+            }
+            RouterChange::Activate { id, coverage } => {
+                digest.update([1]);
+                digest.update((coverage.segments).to_be_bytes());
+                digest.update((coverage.built).to_be_bytes());
+                digest.update(router_key(id)?.as_bytes());
+            }
+            RouterChange::Taint { id } => {
+                digest.update([2]);
+                digest.update(router_key(id)?.as_bytes());
+            }
+            RouterChange::Retire { id } => {
+                digest.update([3]);
+                digest.update(router_key(id)?.as_bytes());
+            }
+        }
+        Ok(TxKey { namespace: Some(router_namespace()), key: digest.finalize().to_vec() })
+    }
+
+    pub fn admission_bytes(&self) -> u64 {
+        match &self.change {
+            RouterChange::Stage { training, .. } => (training.model.len() as u64).saturating_add((training.units.len() as u64).saturating_mul(32)),
+            RouterChange::Activate { .. } | RouterChange::Taint { .. } | RouterChange::Retire { .. } => 0,
+        }
+    }
+}
+
+pub(crate) fn router_namespace() -> [u8; 32] { Sha256::digest(b"rtdb/router-generation/receipt/v1\0").into() }
+
+fn router_key(id: &RouterGenerationId) -> Result<String> {
+    serde_json::to_string(id).map_err(|_| invalid_router_record())
+}
+
+pub fn router_row_id(id: &RouterGenerationId) -> Result<EntityId> {
+    Ok(EntityId::String(router_key(id)?))
+}
+
+pub(crate) fn generation_cells(generation: &RouterGeneration) -> Result<StructFields<Value>> {
+    let (phase, version) = match generation.state() {
+        RouterGenerationState::Staged => ("staged", generation.id().staged_at),
+        RouterGenerationState::Active { activated_at } => ("active", activated_at),
+        RouterGenerationState::Tainted { tainted_at } => ("tainted", tainted_at),
+        RouterGenerationState::Retired { retired_at } => ("retired", retired_at),
+    };
+    Ok(StructFields::from([
+        ("_id".into(), Value::Utf8(router_key(generation.id())?)),
+        ("phase".into(), Value::Utf8(phase.into())),
+        ("version".into(), Value::U64(version.0)),
+    ]))
+}
+
+pub fn decode_generation(cells: &StructFields<Value>) -> Result<RouterGeneration> {
+    let (Some(Value::Utf8(id)), Some(Value::Utf8(phase)), Some(Value::U64(version))) =
+        (cells.get("_id"), cells.get("phase"), cells.get("version")) else { return Err(invalid_router_record()); };
+    let id: RouterGenerationId = serde_json::from_str(id).map_err(|_| invalid_router_record())?;
+    let at = Version(*version);
+    let state = match phase.as_str() {
+        "staged" if id.staged_at == at => RouterGenerationState::Staged,
+        "active" => RouterGenerationState::Active { activated_at: at },
+        "tainted" => RouterGenerationState::Tainted { tainted_at: at },
+        "retired" => RouterGenerationState::Retired { retired_at: at },
+        _ => return Err(invalid_router_record()),
+    };
+    RouterGeneration::from_record(id, state).map_err(|_| invalid_router_record())
+}
+
+pub(crate) fn training_cells(id: &RouterGenerationId, training: &RouterTraining) -> Result<StructFields<Value>> {
+    Ok(StructFields::from([
+        ("_id".into(), Value::Utf8(router_key(id)?)),
+        ("model".into(), Value::Binary(training.model.clone())),
+        ("training_units".into(), Value::Binary(training.units.iter().flatten().copied().collect())),
+    ]))
+}
+
+pub(crate) fn training_units(cells: &StructFields<Value>) -> Result<impl Iterator<Item = [u8; 32]> + '_> {
+    let Some(Value::Binary(bytes)) = cells.get("training_units") else { return Err(invalid_router_record()); };
+    let (units, trailing) = bytes.as_chunks::<32>();
+    if !trailing.is_empty() { return Err(invalid_router_record()); }
+    Ok(units.iter().copied())
+}
+
+pub(crate) fn invalid_router_record() -> Anomaly {
+    Anomaly::from_code(rtdb_fold_core::errors::CORRUPT_SECTION, "An index router has an invalid committed row")
+}

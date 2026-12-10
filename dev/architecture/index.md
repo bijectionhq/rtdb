@@ -32,6 +32,11 @@ The four kinds differ only in key, payload, group bound and residual check.
 - `RouterGenerationId` binds a stage version to a `RouterScope`, the table incarnation, projection identity and logical place (round 27 E2, I3).
   The logical place uses the bytes in the derived key and keeps its identity across owner changes.
   `RouterGenerationState` has disjoint staged, active, tainted and retired phases.
+  The place owner orders `RouterCommit` through the same transaction decision and replay path in `rtdb-tx`.
+  Staging writes the lifecycle row and a separate model row with training-unit provenance in one transaction.
+  Activation consumes coverage at the planned basis and checks that no training unit has been closed.
+  A tainted router cannot activate, and retirement refuses while the learned model row is still admitted.
+  The unsharded writer submits through `WriterHandle::commit_router` under the seat epoch and lineage erase-ledger fence.
 - `IndexSurface` names the purge surfaces of an index (I8): segment sections, head sections, and for vectors the router generations.
 
 Derived entries are never logged.

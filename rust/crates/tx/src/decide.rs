@@ -135,6 +135,10 @@ pub fn read_keys(
         Request::Write(write) => Ok(state::read_keys_for_write(&head.meta, head.snapshot(), write, authority)),
         Request::Source(step) => Ok(state::source_read_keys(head, step, &step.retry()?)),
         Request::Publication(_) | Request::Resolve(_) => Ok(BTreeSet::new()),
+        Request::Router(router) => {
+            let key = router.retry()?;
+            Ok(BTreeSet::from([crate::transact::TransactState::receipt_read_key(&key.key, key.namespace)]))
+        }
     }
 }
 
@@ -203,6 +207,10 @@ pub(crate) fn dispatch(
         }
         Request::Resolve(resolution) => {
             crate::transact::decide::resolve::decide_resolution(view, resolution, context.frame, context.now)
+                .map(DispatchOutcome::Transaction)
+        }
+        Request::Router(router) => {
+            crate::transact::decide::router::decide_router(view, router, context.frame, context.now)
                 .map(DispatchOutcome::Transaction)
         }
         Request::Publication(publication) => {

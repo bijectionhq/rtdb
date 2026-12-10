@@ -1,0 +1,116 @@
+//! Orders the place owner's router lifecycle rows through the ordinary transaction fold.
+
+use prost::Message as _;
+use rtdb_fold_core::index::generation::{RouterGeneration, RouterGenerationState};
+use rtdb_value::coord::Version;
+
+use crate::{family::proto, typed::routers::{
+    RouterChange, RouterCommit, decode_generation, generation_cells, invalid_router_record, router_generations_table,
+    router_models_table, router_namespace, router_row_id, training_cells, training_units,
+}};
+
+use super::*;
+
+const ADMISSION_DOMAIN: &[u8] = b"\xffrtdb.router-generation.v1\0";
+
+pub(in crate::transact) fn validate_admission(tx: &ResolvedTransact) -> Result<()> {
+    let payload = tx.request.as_ref().and_then(|request| request.as_bytes().strip_prefix(ADMISSION_DOMAIN))
+        .ok_or_else(invalid_record)?;
+    let key = proto::RequestKey::decode(payload).map_err(|_| invalid_record())?.key;
+    if key.as_deref() != Some(tx.receipt.key.as_slice()) || tx.receipt.key.as_slice() != tx.fingerprint.as_slice()
+        || tx.adapter_frame.is_some() || tx.receipt.erasure.is_some() || tx.admitted_at > tx.receipt.system_time
+        || !tx.metadata.is_empty() || !matches!(tx.receipt.outcome, Outcome::Then)
+    {
+        return Err(invalid_record());
+    }
+    let [Effect::Put { table, valid, cells }, rest @ ..] = tx.effects.as_slice() else { return Err(invalid_record()); };
+    if *table != router_generations_table() || *valid != Interval::ALL { return Err(invalid_record()); }
+    let generation = decode_generation(cells)?;
+    let written = Version(tx.receipt.basis.position());
+    match (generation.state(), rest) {
+        (RouterGenerationState::Staged, [Effect::Put { table, valid, cells: model }])
+            if generation.id().staged_at == written && *table == router_models_table() && *valid == Interval::ALL
+                && cells.get("_id") == model.get("_id") && matches!(model.get("model"), Some(Value::Binary(_))) => {
+            let _ = training_units(model)?;
+        }
+        (RouterGenerationState::Active { activated_at }, []) if activated_at == written => {}
+        (RouterGenerationState::Tainted { tainted_at }, []) if tainted_at == written => {}
+        (RouterGenerationState::Retired { retired_at }, []) if retired_at == written => {}
+        _ => return Err(invalid_record()),
+    }
+    Ok(())
+}
+
+pub(in crate::transact) fn retry_receipt(view: &View<'_>, request: &RouterCommit) -> Result<Option<Receipt>> {
+    let key = request.retry()?;
+    let Some(stored) = view.receipt(key.namespace, &key.key)? else { return Ok(None); };
+    stored.require_comparable_body()?;
+    if stored.fingerprint.as_slice() != key.key.as_slice() { return Err(invalid_record()); }
+    Ok(Some(replay(&stored.receipt)))
+}
+
+pub(crate) fn decide_router(view: &View<'_>, request: &RouterCommit, frame: Frame, now: Timestamp) -> Result<Decision> {
+    if let Some(receipt) = retry_receipt(view, request)? { return Ok(Decision::Answer(receipt)); }
+    if request.basis != view.cut.basis {
+        return Err(Anomaly::from_code(crate::errors::REQUIREMENT_FAILED, "The router plan's basis is no longer the writer's head"));
+    }
+    let time = frame.time.ok_or_else(invalid_record)?.map_err(crate::system_time::time_refusal)?;
+    let commit_ts = frame.commit_ts.ok_or_else(invalid_record)?;
+    let at = frame.position;
+    let erasures = view.head.snapshot().lineage_erasures();
+    let generation = if let Some(id) = request.target() {
+        let history = view.reads.history(&router_generations_table(), &router_row_id(id)?)?;
+        let cells = db_writer::visible(&history, view.cut.system_time).and_then(|version| version.cells.as_ref())
+            .ok_or_else(|| Anomaly::from_code(rtdb_fold_core::errors::NO_STAGED_INDEX, "The place has no such router generation"))?;
+        Some(decode_generation(cells)?)
+    } else { None };
+    let (generation, training) = match &request.change {
+        RouterChange::Stage { scope, training } => {
+            if training.model.is_empty() || training.units.iter().any(|unit| erasures.closes(unit)) {
+                return Err(Anomaly::from_code(rtdb_fold_core::errors::INVALID_PROJECTION, "The router model is empty or uses erased training units"));
+            }
+            (RouterGeneration::staged(scope.clone(), at), Some(training))
+        }
+        RouterChange::Activate { id, coverage } => {
+            let history = view.reads.history(&router_models_table(), &router_row_id(id)?)?;
+            let model = db_writer::visible(&history, view.cut.system_time).and_then(|version| version.cells.as_ref())
+                .ok_or_else(invalid_router_record)?;
+            if training_units(model)?.any(|unit| erasures.closes(&unit)) {
+                return Err(Anomaly::from_code(rtdb_fold_core::errors::INVALID_PROJECTION, "The router uses erased training units"));
+            }
+            (generation.ok_or_else(invalid_router_record)?.activate(at, *coverage)?, None)
+        }
+        RouterChange::Taint { .. } => {
+            let generation = generation.ok_or_else(invalid_router_record)?;
+            if matches!(generation.state(), RouterGenerationState::Tainted { .. }) {
+                return Err(Anomaly::from_code(rtdb_fold_core::errors::INVALID_PROJECTION, "The router generation is already tainted"));
+            }
+            (generation.taint(at)?, None)
+        }
+        RouterChange::Retire { id } => {
+            let history = view.reads.history(&router_models_table(), &router_row_id(id)?)?;
+            if db_writer::visible(&history, view.cut.system_time).is_some() {
+                return Err(Anomaly::from_code(rtdb_fold_core::errors::STAGED_INDEX_UNCOVERED, "The router model still has an admitted row"));
+            }
+            (generation.ok_or_else(invalid_router_record)?.retire(at)?, None)
+        }
+    };
+    let key = request.retry()?;
+    let fingerprint = key.key.as_slice().try_into().map_err(|_| invalid_record())?;
+    let canonical = proto::RequestKey { key: Some(key.key.clone()) }.encode_to_vec();
+    let cut = Cut { basis: Basis::new(view.cut.basis.database_id(), at.0), system_time: time };
+    let mut effects = vec![Effect::Put { table: router_generations_table(), valid: Interval::ALL, cells: generation_cells(&generation)? }];
+    if let Some(training) = training {
+        effects.push(Effect::Put { table: router_models_table(), valid: Interval::ALL, cells: training_cells(generation.id(), training)? });
+    }
+    let receipt = Receipt {
+        key: key.key, basis: cut.basis, system_time: time, outcome: Outcome::Then, replayed: false,
+        erasure: None, adapter: None, cancelled_deadlines: Vec::new(), not_after: None,
+    };
+    let tx = ResolvedTransact {
+        fingerprint, receipt, metadata: Metadata::default(), effects, receipt_namespace: Some(router_namespace()),
+        admitted_at: now, commit_ts, request: Some(CanonicalRequest([ADMISSION_DOMAIN, &canonical].concat())),
+        adapter_frame: None, receipt_elsewhere: false, appended: None,
+    };
+    Ok(Decision::Append { position: at.0, tx, cut })
+}

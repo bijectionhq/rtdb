@@ -43,6 +43,8 @@ pub enum Request {
     /// A fork family member's resolution of an erase by unit another database of its family issued: its writer's own,
     /// never a client's.
     Resolve(FamilyResolution),
+    /// A place owner's internal router lifecycle transaction.
+    Router(crate::typed::routers::RouterCommit),
 }
 
 /// A fork family member's resolution of `erase` (`spec/erasure.allium` `EveryMemberResolvesTheFamilyErase`): an erase of
@@ -86,6 +88,7 @@ impl Request {
             Self::Source(_) => RequestKind::Source,
             Self::Publication(_) => RequestKind::Publication,
             Self::Resolve(_) => RequestKind::Erasure,
+            Self::Router(_) => RequestKind::Write,
         }
     }
 
@@ -94,6 +97,9 @@ impl Request {
             Self::Write(write) => write.tables(),
             Self::Source(step) => step.tables().cloned().collect(),
             Self::Publication(_) | Self::Resolve(_) => BTreeSet::new(),
+            Self::Router(_) => BTreeSet::from([
+                crate::typed::routers::router_generations_table(), crate::typed::routers::router_models_table(),
+            ]),
         }
     }
 
@@ -102,6 +108,7 @@ impl Request {
             Self::Write(write) => write.admission_bytes(),
             Self::Source(step) => step.admission_bytes(),
             Self::Publication(_) | Self::Resolve(_) => Ok(0),
+            Self::Router(request) => Ok(request.admission_bytes()),
         }
     }
 }

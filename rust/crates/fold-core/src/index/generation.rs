@@ -7,6 +7,7 @@
 //! A committed schema therefore never names an uncovered index, no read mixes generations, and nothing is `Building`.
 
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::TableRef};
+use serde::{Deserialize, Serialize};
 
 use super::projection::Kind;
 
@@ -76,7 +77,7 @@ impl Generations {
 
 /// A vector index at one logical place, within one incarnation of its table.
 /// Place bytes are the typed index key's place, preserved when that place moves between owners.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct RouterScope {
     pub table: TableRef,
     pub projection: [u8; 32],
@@ -85,7 +86,7 @@ pub struct RouterScope {
 }
 
 /// The immutable identity of a committed router stage on the database's version line.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct RouterGenerationId {
     pub scope: RouterScope,
     pub staged_at: Version,
@@ -116,6 +117,55 @@ impl RouterGeneration {
     pub fn id(&self) -> &RouterGenerationId { &self.id }
 
     pub fn state(&self) -> RouterGenerationState { self.state }
+
+    /// Activate this staged router once its owner has proved coverage at the decision cut.
+    pub fn activate(self, at: Version, coverage: Coverage) -> Result<Self> {
+        if self.state != RouterGenerationState::Staged || at <= self.id.staged_at {
+            return Err(Anomaly::from_code(crate::errors::NO_STAGED_INDEX, "The router has no stage eligible for activation"));
+        }
+        if !coverage.complete() {
+            return Err(Anomaly::from_code(crate::errors::STAGED_INDEX_UNCOVERED, "The router does not cover every retained segment at its place"));
+        }
+        Ok(Self { state: RouterGenerationState::Active { activated_at: at }, ..self })
+    }
+
+    /// Fence a generation as soon as one of its training units is closed.
+    pub fn taint(self, at: Version) -> Result<Self> {
+        let last = match self.state {
+            RouterGenerationState::Staged => self.id.staged_at,
+            RouterGenerationState::Active { activated_at } => activated_at,
+            RouterGenerationState::Tainted { tainted_at } if at >= tainted_at => return Ok(self),
+            RouterGenerationState::Tainted { .. } | RouterGenerationState::Retired { .. } => return Err(invalid_router_transition()),
+        };
+        if at <= last { return Err(invalid_router_transition()); }
+        Ok(Self { state: RouterGenerationState::Tainted { tainted_at: at }, ..self })
+    }
+
+    /// Record the retirement of a tainted generation after the owner has removed all learned state and routed sections.
+    pub fn retire(self, at: Version) -> Result<Self> {
+        match self.state {
+            RouterGenerationState::Tainted { tainted_at } if at > tainted_at => {
+                Ok(Self { state: RouterGenerationState::Retired { retired_at: at }, ..self })
+            }
+            _ => Err(invalid_router_transition()),
+        }
+    }
+
+    /// Decode a committed state row without accepting an out-of-order lifecycle stamp.
+    pub fn from_record(id: RouterGenerationId, state: RouterGenerationState) -> Result<Self> {
+        let transitioned_at = match state {
+            RouterGenerationState::Staged => return Ok(Self { id, state }),
+            RouterGenerationState::Active { activated_at } => activated_at,
+            RouterGenerationState::Tainted { tainted_at } => tainted_at,
+            RouterGenerationState::Retired { retired_at } => retired_at,
+        };
+        if transitioned_at <= id.staged_at { return Err(invalid_router_transition()); }
+        Ok(Self { id, state })
+    }
+}
+
+fn invalid_router_transition() -> Anomaly {
+    Anomaly::from_code(crate::errors::INVALID_PROJECTION, "The router generation cannot take this transition")
 }
 
 /// One physical surface an index keeps, each listed in a `PurgeReceipt` once an erase has rewritten or released it.
@@ -183,5 +233,28 @@ mod tests {
         }
         assert_ne!(original.id(), RouterGeneration::staged(scope, Version(11)).id());
         assert_eq!(original.state(), RouterGenerationState::Staged);
+    }
+
+    #[test]
+    fn router_activation_requires_coverage_and_retirement_is_terminal() {
+        let scope = RouterScope {
+            table: TableRef::new("app", "items"), projection: [1; 32], table_generation: 3, place: b"alpha".to_vec(),
+        };
+        let staged = RouterGeneration::staged(scope, Version(10));
+        let covered = Coverage { segments: 2, built: 2 };
+        assert!(staged.clone().activate(Version(11), Coverage { segments: 2, built: 1 }).is_err());
+        assert!(staged.clone().activate(Version(10), covered).is_err());
+        let active = staged.clone().activate(Version(11), covered).unwrap();
+        assert_eq!(active.state(), RouterGenerationState::Active { activated_at: Version(11) });
+        assert!(active.clone().retire(Version(20)).is_err());
+        for generation in [staged, active] {
+            let tainted = generation.taint(Version(20)).unwrap();
+            assert!(tainted.clone().activate(Version(21), covered).is_err());
+            assert_eq!(tainted.clone().taint(Version(21)).unwrap(), tainted);
+            let retired = tainted.retire(Version(21)).unwrap();
+            assert_eq!(retired.state(), RouterGenerationState::Retired { retired_at: Version(21) });
+            assert!(retired.clone().activate(Version(22), covered).is_err());
+            assert!(retired.taint(Version(22)).is_err());
+        }
     }
 }

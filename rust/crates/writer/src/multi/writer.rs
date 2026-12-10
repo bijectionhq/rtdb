@@ -45,6 +45,7 @@ use rtdb_log::segment_log::{AppendFailure, Claim, retained_charge};
 
 use rtdb_tx::log_entry::RecordLog;
 use rtdb_tx::request::{FamilyResolution, Request, RequestKind, SourceRetry, SourceStep};
+use rtdb_tx::typed::routers::RouterCommit;
 use crate::speculation::{DecisionSnapshot, SnapshotMark, SpeculationDecision, SpeculativeHead};
 
 use super::flush::UploadedCut;
@@ -83,6 +84,7 @@ enum Submission {
     LeaseReleased { generation: u64, reply: Reply<()> },
     Ingest(Box<IngestBatch>, Reply<Ingested>),
     Publication(Box<PublicationRequest>, Reply<CatalogDecision>),
+    Router { writer_epoch: u64, planned: rtdb_fold_core::erasure::LedgerMark, request: Box<RouterCommit>, reply: Reply<Receipt> },
 }
 
 /// Bypasses the ordered queue so withdrawal runs before the next group is admitted.
@@ -707,6 +709,13 @@ impl IngestPort for WriterHandle {
 }
 
 impl WriterHandle {
+    /// Commits a router change on an unsharded seat under the writer and erase-ledger fences of its plan.
+    pub async fn commit_router(
+        &self, writer_epoch: u64, planned: rtdb_fold_core::erasure::LedgerMark, request: RouterCommit,
+    ) -> Result<Receipt> {
+        self.request(|reply| Submission::Router { writer_epoch, planned, request: Box::new(request), reply }).await
+    }
+
     /// Publishes a job's output, planned against the chain's ledgers as `planned` records them, ordered between writes
     /// like a flush cut. Every derived publication of a Multi writer comes this way.
     pub async fn publish_job(&self, record: PublishRecord, planned: rtdb_fold_core::erasure::LedgerMark) -> Result<CatalogDecision> {
@@ -1229,6 +1238,11 @@ impl Writer {
                 }
                 Submission::Ingest(batch, reply) => {
                     let result = Box::pin(async { database.source_ingest().ingest(*batch).await }).await;
+                    status.publish(&database);
+                    let _ = reply.send(result);
+                }
+                Submission::Router { writer_epoch, planned, request, reply } => {
+                    let result = Box::pin(database.writes().apply_router(writer_epoch, &planned, *request)).await;
                     status.publish(&database);
                     let _ = reply.send(result);
                 }
@@ -2099,6 +2113,58 @@ impl WriteView<'_> {
 }
 
 impl Writes<'_> {
+    async fn apply_router(
+        &mut self, writer_epoch: u64, planned: &rtdb_fold_core::erasure::LedgerMark, request: RouterCommit,
+    ) -> Result<Receipt> {
+        let result = Box::pin(self.apply_router_once(writer_epoch, planned, request)).await;
+        if result.is_err() { Box::pin(self.recover_after_failure()).await; }
+        result
+    }
+
+    async fn apply_router_once(
+        &mut self, writer_epoch: u64, planned: &rtdb_fold_core::erasure::LedgerMark, request: RouterCommit,
+    ) -> Result<Receipt> {
+        self.database.refresh_for_write().await?;
+        self.database.write_view().require_adapter_epoch(writer_epoch)?;
+        if self.database.sharded().is_some() { return Err(no_writer()); }
+        self.database.erasure_work().hold_family_closure().await?;
+        self.database.require_admitted(RequestKind::Write)?;
+        let view = self.database.write_view();
+        view.require_available_for_admission()?;
+        let key = request.retry()?;
+        let kernel = Request::Router(request);
+        let mut admission = view.reserve_unpublished(kernel.tables().iter(), kernel.admission_bytes()?)?;
+        let authority = self.database.authority()?;
+        let writer = self.database.write_state.writer.as_ref().ok_or_else(no_writer)?;
+        let witnessed = writer.keeper_time.bounded().await?;
+        let commit_ts = self.database.commit_time_at(witnessed.upper()).await?;
+        let stream = self.database.state().stream;
+        let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;
+        let grant = writer.grant_witnessed(stream, &witnessed)?;
+        let (head, reads) = writer.pipeline.read_keys_for(&kernel, None)?;
+        let frame = grant.frame().with_commit_ts(commit_ts.max(writer.pipeline.meta().census_fold().moment_time()));
+        let claims = VerifiedClaims::default();
+        let context = rtdb_tx::decide::DecisionContext::for_kernel(frame, witnessed.lower(), Timestamp::MIN, &claims);
+        let decision = resolve_prefetched(
+            &mut writer.pipeline, head, &self.database.buffers, reads, &mut admission,
+            |pipeline, reads| into_tx_decision(pipeline.decide_kernel(&kernel, reads, context)?),
+        ).await?;
+        writer.took(stream, grant, &decision)?;
+        let write = match plan(decision, authority, stream)?.holding(admission) {
+            Planned::Answer(receipt) => return Ok(receipt),
+            Planned::Append(write) => write,
+        };
+        let position = stream.version(write.at)?.0;
+        self.database.write_view().require_adapter_epoch(writer_epoch)?;
+        let ancestors = self.database.state().transactions.head().meta.ancestors().iter()
+            .map(|ancestor| Uuid::from_bytes(ancestor.database_id)).collect();
+        if self.database.ledger_overtaken(ancestors, planned).await? {
+            return Err(rtdb_fold_persisted::ledger::erase_ledger::overtaken_refusal());
+        }
+        let (_, receipts) = self.commit_one(authority, write).await?;
+        receipt_for(receipts, position, &key.key)
+    }
+
     /// Resolves and applies one local transaction in the serial order, as the pipeline's own transactions are.
     pub(super) async fn transact(&mut self, request: &GuardedWrite) -> Result<Receipt> {
         self.database.apply_serial_transaction(request, TransactionOrder::Local).await

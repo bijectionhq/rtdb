@@ -390,7 +390,7 @@ impl SpeculativeHead {
     ) -> Result<(HeadState, BTreeSet<ReadKey>)> {
         let head = match request {
             Request::Write(write) => self.read_head(write)?,
-            Request::Source(_) | Request::Resolve(_) => self.speculative()?,
+            Request::Source(_) | Request::Resolve(_) | Request::Router(_) => self.speculative()?,
             Request::Publication(_) => self.durable_read()?,
         };
         let keys = dispatch_read_keys(&head, request, authority)?;
@@ -422,6 +422,7 @@ impl SpeculativeHead {
             }
             Request::Source(step) => step.retry()?.key().clone(),
             Request::Resolve(resolution) => resolution.retry().0,
+            Request::Router(router) => router.retry()?,
             Request::Publication(_) => unreachable!("handled above"),
         };
         if self.deciding.contains_key(&identity) {

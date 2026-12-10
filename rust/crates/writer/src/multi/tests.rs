@@ -2217,6 +2217,38 @@ async fn the_actor_fences_a_move_at_its_settled_end() {
 }
 
 #[tokio::test]
+async fn the_unsharded_writer_commits_router_stages_once_under_its_epoch() {
+    use rtdb_fold_core::{erasure::LedgerMark, index::generation::{Coverage, RouterGenerationId, RouterScope}};
+    use rtdb_tx::typed::routers::{RouterChange, RouterCommit, RouterTraining};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let pipeline = crate::WriterHandle::new(cell.writer(DATABASE, 1).await);
+    let basis = pipeline.transact(put(1, 1, "before stage")).await.unwrap().basis;
+    let epoch = pipeline.adapter_writer().await.unwrap().epoch;
+    let scope = RouterScope {
+        table: TableRef::new("app", "items"), projection: [1; 32], table_generation: 0, place: b"alpha".to_vec(),
+    };
+    let request = RouterCommit { basis, change: RouterChange::Stage {
+        scope: scope.clone(), training: RouterTraining { model: vec![1], units: Default::default() },
+    } };
+    assert!(pipeline.commit_router(epoch + 1, LedgerMark::empty(), request.clone()).await.is_err());
+    let staged = pipeline.commit_router(epoch, LedgerMark::empty(), request.clone()).await.unwrap();
+    let retry = pipeline.commit_router(epoch, LedgerMark::empty(), request).await.unwrap();
+    assert_eq!(staged.basis, retry.basis);
+    assert!(retry.replayed);
+
+    let id = RouterGenerationId { scope, staged_at: Version(staged.basis.position()) };
+    let activate = |basis, built| RouterCommit { basis, change: RouterChange::Activate {
+        id: id.clone(), coverage: Coverage { segments: 1, built },
+    } };
+    assert!(pipeline.commit_router(epoch, LedgerMark::empty(), activate(basis, 1)).await.is_err());
+    assert!(pipeline.commit_router(epoch, LedgerMark::empty(), activate(staged.basis, 0)).await.is_err());
+    let activated = pipeline.commit_router(epoch, LedgerMark::empty(), activate(staged.basis, 1)).await.unwrap();
+    assert!(activated.basis.position() > staged.basis.position());
+}
+
+#[tokio::test]
 async fn a_continuous_writer_through_the_pipeline_still_cuts_and_a_follower_has_every_write() {
     let cell = Cell::new();
     cell.create(DATABASE).await;

@@ -203,6 +203,10 @@ impl TransactState {
                 Some(Self::receipt_read_key(&key.key, key.namespace))
             }
             Request::Publication(_) => None,
+            Request::Router(router) => {
+                let key = router.retry()?;
+                Some(Self::receipt_read_key(&key.key, key.namespace))
+            }
         })
     }
 
@@ -219,6 +223,7 @@ impl TransactState {
             Request::Source(step) => self.source_retry(set, &step.retry()?),
             Request::Resolve(resolution) => self.resolution_retry(set, resolution),
             Request::Publication(_) => Ok(Lookup::Found(None)),
+            Request::Router(router) => lookup_view(set, self.head(), |view| super::decide::router::retry_receipt(view, router)),
         }
     }
 
