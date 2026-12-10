@@ -1151,7 +1151,7 @@ mod tests {
             let writes = derive_rows(&defined, 0, vec![put(1, 2, &added)]).unwrap();
             for use_as in [Use::Live, Use::Unchanged] {
                 assert_eq!(
-                    footprint.matcher(use_as).commit(&writes, false, |_| true, |_| true),
+                    footprint.matcher(use_as).commit(&writes, false, |_, _| true, |_| true),
                     Effect::Recheck,
                     "{query} should depend on {token:?}",
                 );
@@ -1179,7 +1179,7 @@ mod tests {
         ).unwrap();
         assert_eq!(writes.keys().copied().collect::<Vec<_>>(), [3]);
         for use_as in [Use::Live, Use::Unchanged] {
-            assert_eq!(footprint.matcher(use_as).commit(&writes[&3], false, |_| true, |_| true), Effect::Recheck);
+            assert_eq!(footprint.matcher(use_as).commit(&writes[&3], false, |_, _| true, |_| true), Effect::Recheck);
         }
     }
 

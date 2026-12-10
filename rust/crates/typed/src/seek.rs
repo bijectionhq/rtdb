@@ -416,7 +416,7 @@ pub fn aggregate_index<'a>(
         Shape::Aggregate { group_by, measures } => (group_by.as_slice(), measures.as_slice()),
         _ => return None,
     };
-    let filter = query.predicate.filter.as_ref();
+    let filter = query.predicate.row_filter();
     let label_constraint = if let Some((name, labels)) = labels {
         let column = def.column(name)?;
         // Visibility reads the stored cell; an older version's virtual backfill is not authority.
@@ -440,7 +440,7 @@ pub fn aggregate_index<'a>(
             _ => false,
         };
         keys.iter().all(field)
-            && query.predicate.filter.as_ref().is_none_or(|filter| filter.references_only(&covered))
+            && filter.is_none_or(|filter| filter.references_only(&covered))
             && measures.iter().all(|measure| match measure {
                 Measure::Count => true,
                 Measure::Sum(name) => field(name) && def.column(name).is_some_and(|column| column.ty == ColumnType::Int64),
@@ -711,7 +711,7 @@ pub fn ordered_page(def: &TableDef, predicate: &Predicate, order: &[OrderKey], a
     } else {
         None
     };
-    let filter = predicate.filter.as_ref();
+    let filter = predicate.row_filter();
     for (name, columns) in ordered_indexes(def) {
         let Some(leading) = columns.len().checked_sub(order_fields.len()) else { continue };
         if !columns[leading..].iter().zip(order_fields).all(|(column, key)| key.column == Column::Field(column.clone())) {
@@ -794,13 +794,13 @@ pub(super) fn spatial_prefixes(columns: &[String], filter: Option<&Filter>) -> O
 /// ([`sought_unit`]); every row of the table where it selects every place, since an ordered index's entries lead with
 /// their place; and otherwise as [`read_seek`] chooses.
 pub fn predicate_seek(def: &TableDef, predicate: &Predicate) -> ReadSeek {
-    if let Some(unit) = predicate.filter.as_ref().and_then(sought_unit) {
+    if let Some(unit) = predicate.row_filter().and_then(sought_unit) {
         return ReadSeek::Units { unit };
     }
     if predicate.every_place() {
         return ReadSeek::Places;
     }
-    read_seek(def, predicate.filter.as_ref())
+    read_seek(def, predicate.row_filter())
 }
 
 #[cfg(test)]

@@ -36,7 +36,7 @@ use sha2::{Digest, Sha256};
 
 use crate::{
     derive::{ordered_keys, ordered_slices, section_key},
-    filter::{Keyset, ValidSelect},
+    filter::{IndexedMembership, Keyset, ValidSelect},
     index::{projection::VersionId, router::CommittedRouter, section::{IndexRead, ScanDirection, SectionKey}},
     model::{Defined, IndexKind, Row, TableDef, TableName, Value as TypedValue},
     query::{AggregateFold, AggregateFragment, Answer, Nearness, Query, ReadFootprint,
@@ -45,7 +45,7 @@ use crate::{
     ranked_sections::RankedSectionsAtPlace,
     seek::{self as index, Index, ReadSeek},
     text::{Document, Hit, TextRead, epochs::{self, PartitionLimit, PublishedStatistics}},
-    witness::{CoveredInputs, DerivedFootprint, GroupInputs, SummaryWitness, TotalTime},
+    witness::{CoveredInputs, DerivedFootprint, GroupInputs, MembershipRange, SummaryWitness, TotalTime},
 };
 
 /// A row's read-local origin.
@@ -83,6 +83,21 @@ impl TypedAnswer {
             Answer::Fused { page, .. } => Some(&page.footprint),
             _ => self.section_footprint.as_ref(),
         }
+    }
+
+    fn attach_membership(&mut self, membership: MembershipRange) -> Result<()> {
+        let footprint = match &mut self.answer {
+            Answer::Ranked(page) | Answer::Nearest { page, .. } | Answer::Fused { page, .. } => Some(&mut page.footprint),
+            _ => self.section_footprint.as_mut(),
+        };
+        let Some(footprint) = footprint else {
+            return Err(invalid_predicate("An indexed place set needs a signed read plan"));
+        };
+        let Some(data) = footprint.derived.take() else {
+            return Err(invalid_predicate("An indexed place set needs a signed read plan"));
+        };
+        footprint.derived = Some(data.with_membership(membership));
+        Ok(())
     }
 }
 
@@ -210,6 +225,54 @@ async fn index_entries<S: SectionSource>(
         }).collect()
 }
 
+async fn indexed_members<S: SectionSource>(
+    captured: &S, defined: &Defined, membership: &IndexedMembership, family: &[u8], scope: &ReaderScope,
+    budget: &mut S::Budget,
+) -> Result<(BTreeSet<Vec<u8>>, MembershipRange)> {
+    let def = &defined.def;
+    let Some(IndexKind::Ordered { columns }) = def.index(&membership.index).map(|index| &index.kind) else {
+        return Err(invalid_predicate("The place set names no ordered membership index"));
+    };
+    if def.valid_time || def.expires || membership.group.len() != columns.len()
+        || !membership.group.iter().zip(columns).all(|(value, name)| def.column(name).is_some_and(|column| {
+            if value.is_null() { column.nullable } else { column.ty.admits(value) }
+        }))
+    {
+        return Err(invalid_predicate("A place set needs a complete group of a non-temporal membership index"));
+    }
+    let table = def.table.table_ref();
+    let section = section_key(def, &membership.index, captured.generation(&table))
+        .ok_or_else(|| invalid_predicate("The place set names no membership section"))?;
+    let range = index::ordered_prefix(&membership.place, &membership.group)
+        .ok_or_else(|| invalid_predicate("A membership group value is not orderable"))?;
+    let dependency = MembershipRange { section, range, place: membership.place.clone(), family: family.to_vec() };
+    let access = scope.for_table(captured.visibility_column(&table).is_some());
+    if access == RowAccess::Hidden { return Ok((BTreeSet::new(), dependency)); }
+    let sections = captured.sections(&dependency.section, &dependency.range, &[], budget).await?;
+    let read = sections.read();
+    let admitted = if access == RowAccess::All {
+        None
+    } else {
+        let mut keys = BTreeSet::new();
+        for entry in read.entries(&dependency.range, ScanDirection::Forward) {
+            if let Some(member) = dependency.member(&entry.key) {
+                let key = row_key(&membership.place, &member);
+                budget.charge((key.len() + std::mem::size_of::<Vec<u8>>()) as u64)?;
+                keys.insert(key);
+            }
+        }
+        Some(admitted_versions(captured, defined, keys, None, budget).await?)
+    };
+    let mut places = BTreeSet::new();
+    for entry in read.with_admitted_versions(admitted.as_ref()).entries(&dependency.range, ScanDirection::Forward) {
+        if let Some(place) = dependency.member(&entry.key) {
+            budget.charge((place.len() + std::mem::size_of::<Vec<u8>>()) as u64)?;
+            places.insert(place);
+        }
+    }
+    Ok((places, dependency))
+}
+
 /// Answers typed queries at the section source's pinned cut.
 pub async fn answer<S: SectionSource>(
     captured: &mut S, admission: &mut S::Budget, definitions: &BTreeMap<TableName, Defined>, queries: &[Query],
@@ -251,6 +314,17 @@ pub async fn answer<S: SectionSource>(
         };
         Ok(additions)
     }).collect::<Result<Vec<_>>>()?;
+    let mut indexed = Vec::with_capacity(queries.len());
+    for query in queries {
+        let selection = if let Some(membership) = query.predicate.membership() {
+            let defined = definitions.get(&membership.table).ok_or_else(|| unknown_table(&membership.table))?;
+            let family = query.predicate.families.first().expect("a checked place set names one family");
+            Some(indexed_members(captured, defined, membership, family, scope, admission).await?)
+        } else {
+            None
+        };
+        indexed.push(selection);
+    }
     let ordered_queries: BTreeMap<_, _> = queries.iter().enumerate().filter_map(|(number, query)| {
         if !query.staged.is_empty() { return None; }
         let def = &definitions.get(&query.predicate.table)?.def;
@@ -280,6 +354,9 @@ pub async fn answer<S: SectionSource>(
     for (number, query) in queries.iter().enumerate() {
         if query.section_after.is_some() && !ordered_queries.contains_key(&number) {
             return Err(invalid_predicate("No ordered plan serves this section cursor"));
+        }
+        if query.predicate.membership().is_some() && !ordered_queries.contains_key(&number) && !is_section_query(query) {
+            return Err(invalid_predicate("An indexed place set needs a signed read plan"));
         }
     }
     let page_cut = SectionPageCut { cut, scope: scope.read_fingerprint(), erasures, incarnation };
@@ -336,7 +413,8 @@ pub async fn answer<S: SectionSource>(
             rows.insert(name.clone(), Vec::new());
             continue;
         }
-        let families: BTreeSet<Vec<u8>> = selected.iter().flat_map(|(_, query)| query.predicate.families.iter().cloned()).collect();
+        let families: BTreeSet<Vec<u8>> = selected.iter().filter(|(number, _)| indexed[*number].is_none())
+            .flat_map(|(_, query)| query.predicate.families.iter().cloned()).collect();
         let all_section_places = selected.iter().any(|(number, query)| {
             query.predicate.every_place() && (is_section_query(query) || match ordered_queries.get(number) {
                 Some(OrderedQuery::Rows(_)) => true,
@@ -359,8 +437,9 @@ pub async fn answer<S: SectionSource>(
             }
         }
         for &(number, query) in &selected {
+            let members = indexed[number].as_ref().map_or(&members, |(places, _)| places);
             if let Some(plan) = ordered_queries.get(&number) {
-                let places = section_places(&query.predicate, &members);
+                let places = section_places(&query.predicate, members);
                 let result = match plan {
                     OrderedQuery::Rows(plan) => {
                         let (answer, cost, footprint) =
@@ -380,7 +459,7 @@ pub async fn answer<S: SectionSource>(
             }
             match &query.shape {
                 Shape::Text { .. } | Shape::Vector { .. } | Shape::Fuse { .. } => {
-                    let places = section_places(&query.predicate, &members);
+                    let places = section_places(&query.predicate, members);
                     let index = match &query.shape {
                         Shape::Text { index, .. } | Shape::Vector { index, .. } => index,
                         Shape::Fuse { text, .. } => &text.index,
@@ -401,7 +480,7 @@ pub async fn answer<S: SectionSource>(
                     versions = versions.saturating_add(cost.ordered_versions);
                 }
                 Shape::Spatial { .. } => {
-                    let places = section_places(&query.predicate, &members);
+                    let places = section_places(&query.predicate, members);
                     let (answer, cost) = spatial_answer(
                         captured, &page_cut, defined, query, &places, admission, access, &staged_additions[number],
                     ).await?;
@@ -412,7 +491,7 @@ pub async fn answer<S: SectionSource>(
                 Shape::Total { index, group, frame } => {
                     let frame = frame.unwrap_or(TotalFrame { live_at: cut.system_time, moving_valid_time: false });
                     let (answer, footprint) = total_answer(
-                        captured, frame, defined, &query.predicate, index, group, &members, admission, access, visibility,
+                        captured, frame, defined, &query.predicate, index, group, members, admission, access, visibility,
                     ).await?;
                     section_answers.insert(number, (answer, Some(footprint)));
                 }
@@ -489,6 +568,7 @@ pub async fn answer<S: SectionSource>(
     }
     let answers = queries.iter().enumerate().map(|(number, query)| {
         let def = &definitions[&query.predicate.table].def;
+        let membership = indexed[number].take();
         let (answer, section_footprint) = if let Some(result) = section_answers.remove(&number) {
             result
         } else {
@@ -506,7 +586,9 @@ pub async fn answer<S: SectionSource>(
             (answer, None)
         };
         let visibility_column = captured.visibility_column(&def.table.table_ref()).map(str::to_owned);
-        Ok(TypedAnswer { def: def.clone(), visibility_column, answer, section_footprint })
+        let mut answer = TypedAnswer { def: def.clone(), visibility_column, answer, section_footprint };
+        if let Some((_, dependency)) = membership { answer.attach_membership(dependency)?; }
+        Ok(answer)
     }).collect::<Result<Vec<_>>>()?;
     Ok(ReadResult { answers, work })
 }
@@ -630,7 +712,7 @@ async fn aggregate_answer<S: SectionSource>(
                         end.clone()
                     } else { remaining.1.clone() };
                     let selected = (remaining.0.max(prefix.key.to_vec()), bounded_end);
-                    if plan.predicate_in_ranges || query.predicate.filter.as_ref().is_none_or(|filter| prefix.matches(filter)) {
+                    if plan.predicate_in_ranges || query.predicate.row_filter().is_none_or(|filter| prefix.matches(filter)) {
                         let rows = rows_in(&selected);
                         let added = u64::try_from(rows).map_err(|_| invalid_count())?;
                         count = count.checked_add(added).ok_or_else(invalid_count)?;
@@ -651,7 +733,7 @@ async fn aggregate_answer<S: SectionSource>(
             lo.as_slice() < hi.as_slice()
         });
     }
-    let residual = if plan.predicate_in_ranges { None } else { query.predicate.filter.clone() };
+    let residual = if plan.predicate_in_ranges { None } else { query.predicate.row_filter().cloned() };
     let covered = || CoveredInputs::new(plan.fields(), residual);
     let (answer, dependency) = if query.section_after.is_some() || resume.is_some() {
         let fragment = match groups {
@@ -1071,7 +1153,7 @@ async fn text_answer<S: SectionSource>(
     // Non-temporal rows use physical from-commit slices even though the typed selector is All.
     let valid = if defined.def.valid_time { query.predicate.valid } else { ValidSelect::At(cut.system_time.0) };
     let mut text = TextRead::new(*analyzer, terms, &valid, cut.system_time.0)?
-        .with_filter(filter_fields, query.predicate.filter.as_ref());
+        .with_filter(filter_fields, query.predicate.row_filter());
     let mut work = AdapterWork { ordered_pages: 0, ordered_versions: 0 };
     let table = defined.def.table.table_ref();
     let key = section_key(&defined.def, name, captured.generation(&table)).ok_or_else(|| invalid_predicate("No text projection"))?;
@@ -1247,6 +1329,7 @@ async fn total_answer<S: SectionSource>(
     let folds_expiry = *on_expire == crate::model::OnExpire::Fold;
     if *keeps_erased || folds_expiry {
         for place in captured.kept_erased_places(&key).filter(|place| predicate.admits_place(place) && admits_carry(place)) {
+            if predicate.membership().is_some() && !members.contains(place) { continue; }
             if !places.contains(place) {
                 budget.charge((std::mem::size_of::<Vec<u8>>() + place.len()) as u64)?;
                 places.insert(place.to_vec());

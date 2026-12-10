@@ -89,6 +89,14 @@ The writer opens the seal and checks its scope, restore incarnation and retained
 It seeks the changed keys at the selected places, reconstructs the signed commits from the retained versions with the apply deriver, and uses the shared matcher to decide the guard.
 The guard admits each sign under the visibility of the version it names, including a retraction caused by a hidden replacement.
 An admitted write at a new family member invalidates the witness of the previous place enumeration.
+An indexed place-set filter selects one named family through a complete group of an ordered membership index on another typed table.
+The host updates its membership rows in the same commit as the authority change.
+Each admitted membership row's id names one logical place in the family, so one operand can select more than 64 members.
+The reader opens the membership section at the data cut and applies the same reader scope independently to the membership table.
+An index-served answer binds the membership section, group range and generation alongside its data dependency.
+The live matcher and `Guard.witnessed` invalidate when the net membership of any member changes, including when a member joins an otherwise empty data range.
+On an indexed place-set read, writes at other family members stay outside the data footprint until a membership change.
+The current evaluator serves this operand on a single owner and refuses when the membership and data evidence would need independent shard routes.
 An expiry matches the same keys and statistics as a signed withdrawal.
 Scope unsupported by the single-owner judge uses the place-wide dependency, including staged pages, whole-table selections and text interval reads of valid-time tables.
 The node's shared read memory funds typed row seeks, section views, definitions and change pages, for both live and sealed reads.

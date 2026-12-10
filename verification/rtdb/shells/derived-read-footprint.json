@@ -1,14 +1,18 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/typed/src/witness.rs"],
+      "paths": [
+        "rust/crates/typed/src/witness.rs"
+      ],
       "require": {
         "live summaries use the signed answer matcher on their exact candidate ranges": "(?s)\\(Sections::Summary\\(_, summary\\), Use::Live\\) => MatchRule::Summary.*?Self::Summary\\(keys, summary\\) => summary\\.commit\\(entries\\.filter\\(\\|entry\\| keys\\.contains_candidate\\(&entry\\.key\\) && residual\\(entry\\)\\)\\)",
         "counts, groups and totals compare the value after the complete commit": "(?s)delta \\+= i128::from\\(entry\\.signed_summary\\(\\)\\.rows\\);\\s*\\}\\s*delta != 0.*?answer\\(inputs\\) != before.*?let delta = entries\\.fold\\(WideSummary::zero\\(sums\\.len\\(\\)\\), \\|delta, entry\\| delta\\.add\\(&entry\\.signed_summary\\(\\)\\)\\);.*?observed_sum\\(before, \\*overflow\\) != crate::total::observed_sum\\(after, \\*overflow\\)"
       }
     },
     {
-      "paths": ["rust/crates/typed/src/witness.rs"],
+      "paths": [
+        "rust/crates/typed/src/witness.rs"
+      ],
       "require": {
         "an oversized witness tries intermediate covers before covering places": "(?s)pub fn encode\\(&self\\).*?if let Some\\(bytes\\) = self\\.try_encode\\(\\)\\? \\{ return Ok\\(Some\\(bytes\\)\\); \\}.*?while covered\\.footprint\\.merge_neighbours\\(\\) \\{\\s*if let Some\\(bytes\\) = covered\\.try_encode\\(\\)\\? \\{ return Ok\\(Some\\(bytes\\)\\); \\}\\s*\\}\\s*if covered\\.footprint\\.cover_places\\(\\) \\{ return covered\\.try_encode\\(\\); \\}\\s*Ok\\(None\\)"
       }
@@ -36,7 +40,7 @@
       "note": "MOVED, not weakened: the ordered-judge law was moved from Effect::Recheck to Matched::Recheck in f376076117 and rebound across first_recheck and witness_part_at; its text and strength are unchanged.",
       "require": {
         "the ordered judge matches authenticated witness evidence from complete commits": "(?s)Some\\(Ok\\(witness\\)\\) => witnessed_changes\\(view, [^\\n]+Use::Unchanged\\)\\?,.*?let context = witness\\.check_context\\(head\\.basis\\.database_id\\(\\), incarnation, scope\\);\\s*if context\\.is_err\\(\\).*?let new_member = !predicate\\.families\\.is_empty\\(\\).*?!witness\\.footprint\\(\\)\\.covers_place\\(&place\\)",
-        "one matcher judges every complete signed commit in version order (SHARD-v2 ix-guard)": "(?s)let mut matcher = witness\\.footprint\\(\\)\\.matcher\\(use_as\\);\\s*commits\\.into_iter\\(\\)\\.find_map\\(\\|\\(position, \\(writes, new_member\\)\\)\\| \\{\\s*\\(matcher\\.commit\\(&writes, new_member, \\|_\\| true, \\|_\\| true\\) == Matched::Recheck\\)\\.then_some\\(Version\\(position\\)\\)",
+        "one matcher judges every complete signed commit in version order (SHARD-v2 ix-guard)": "(?s)let mut matcher = witness\\.footprint\\(\\)\\.matcher\\(use_as\\);\\s*commits\\.into_iter\\(\\)\\.find_map\\(\\|\\(position, \\(writes, new_member\\)\\)\\| \\{\\s*\\(matcher\\.commit\\(&writes, new_member, \\|_, _\\| true, \\|_\\| true\\) == Matched::Recheck\\)\\.then_some\\(Version\\(position\\)\\)",
         "both witness modes require a retained floor and the authenticated exact cut": "(?s)let context = witness\\.check_context\\(head\\.basis\\.database_id\\(\\), incarnation, scope\\);\\s*if context\\.is_err\\(\\).*?meta\\.raised_floor\\(\\)\\.is_some_and\\(\\|floor\\| since < floor\\.position\\).*?within_floor\\(at, view\\.head\\.catalog\\(\\)\\.fold\\(\\)\\.read_floor\\(\\)\\)\\.is_err\\(\\).*?meta\\.check_not_undone\\(since\\)\\.is_err\\(\\).*?return Ok\\(None\\);.*?match view\\.exact\\(at\\.basis\\).*?if confirmed != at \\{\\s*return Ok\\(None\\);"
       }
     },
@@ -89,6 +93,22 @@
         "every owning shard's part is read at the head the cut published for it": "for part in cut\\.parts\\(\\) \\{",
         "an owner that cannot be named at the cut refuses the read instead of dropping its place": "if let Some\\(error\\) = refused\\.into_inner\\(\\)",
         "the parts are judged together at the cut's version": "judge_witness_parts\\(witness, parts, version, now\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/read.rs"
+      ],
+      "require": {
+        "an indexed family reads its membership section under the same read scope and binds it to the data footprint": "(?s)footprint\\.derived = Some\\(data\\.with_membership\\(membership\\)\\);.*?let access = scope\\.for_table\\(captured\\.visibility_column\\(&table\\)\\.is_some\\(\\)\\);.*?captured\\.sections\\(&dependency\\.section, &dependency\\.range, &\\[\\], budget\\)\\.await\\?;.*?Some\\(admitted_versions\\(captured, defined, keys, None, budget\\)\\.await\\?\\)\\s*\\};\\s*let mut places = BTreeSet::new\\(\\);\\s*for entry in read\\.with_admitted_versions\\(admitted\\.as_ref\\(\\)\\)\\.entries\\(&dependency\\.range"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve.rs"
+      ],
+      "require": {
+        "indexed membership changes join the complete data commit and supersede synthetic new family members": "(?s)membership_commits\\(view, definitions, witness, membership, scope\\)\\?.*?commits\\.entry\\(position\\)\\.or_default\\(\\)\\.extend\\(writes\\);.*?let new_member = !predicate\\.families\\.is_empty\\(\\) && membership\\.is_none\\(\\) &&"
       }
     }
   ]

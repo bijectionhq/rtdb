@@ -23,7 +23,7 @@ use crate::{
     derive::{Asserted, Image, derive_event, index_targets, maintained_keys},
     erase::ErasedUnits,
     filter::Predicate,
-    index::{kept_total::KeptTotalIdentity, projection::VersionId, section::{IndexDelta, Section}, witness::{Effect, Use}},
+    index::{kept_total::KeptTotalIdentity, projection::VersionId, section::{IndexDelta, Section, SectionKey}, witness::{Effect, Use}},
     interest::Selection,
     judge::{BatchOutcome, PreparedBatch, Resolution, SubmitJudge},
     model::{Defined, Row, TableName, ValidTime, Value, held_table},
@@ -406,11 +406,13 @@ impl MemoryDatabase {
         let mut matcher = witness.footprint().matcher(use_as);
         let selection = witness.selection();
         let predicate = selection.predicate();
+        let membership = witness.footprint().membership();
+        let membership_table = membership.and_then(|index| TableName::new(&index.section.table.schema, &index.section.table.table));
         let time = witness.footprint().total_time();
         let valid = if time.is_some_and(|time| time.frame.moving_valid_time) { ValidSelect::All } else { selection.valid };
         let matching_commit = self.history.range((std::ops::Bound::Excluded(since), std::ops::Bound::Included(self.head))).find_map(|(&at, entry)| {
             let changed = entry.changes.get(&selection.table);
-            let new_place = !selection.families.is_empty() && changed.is_some_and(|change| change.images.iter().any(|(_, row)|
+            let new_place = membership.is_none() && !selection.families.is_empty() && changed.is_some_and(|change| change.images.iter().any(|(_, row)|
                 predicate.admits_place(&row.place) && !witness.footprint().covers_place(&row.place)));
             let table = entry.state.tables.get(&selection.table);
             let label = table.and_then(|table| table.visibility.as_ref());
@@ -419,12 +421,21 @@ impl MemoryDatabase {
                 change.images.iter().any(|(_, row)| predicate.matches(row)
                     && access.admits(label.and_then(|label| typed_label(row, &label.column))))
             });
-            let invalidated = place_changed || new_place || changed.is_some_and(|change| change.wholesale.is_some());
-            let admitted = |signed: &crate::index::section::SignedEntry| {
+            let membership_replaced = membership_table.as_ref().and_then(|table| entry.changes.get(table))
+                .is_some_and(|change| change.wholesale.is_some());
+            let invalidated = place_changed || new_place || membership_replaced || changed.is_some_and(|change| change.wholesale.is_some());
+            let admitted = |section: &SectionKey, signed: &crate::index::section::SignedEntry| {
+                let (table, valid, live_at) = if membership.is_some_and(|membership| &membership.section == section) {
+                    (membership_table.as_ref().and_then(|table| entry.state.tables.get(table)), ValidSelect::All, None)
+                } else {
+                    (table, valid, time.map(|time| time.frame.live_at))
+                };
+                let label = table.and_then(|table| table.visibility.as_ref());
+                let access = scope.for_table(label.is_some());
                 table.into_iter().flat_map(|table| table.rows.values().flatten())
                     .find(|version| version.version == signed.version)
                     .and_then(|event| event.row.as_ref())
-                    .is_some_and(|row| valid.admits(&row.valid) && time.is_none_or(|time| row.live_at(time.frame.live_at.0))
+                    .is_some_and(|row| valid.admits(&row.valid) && live_at.is_none_or(|time| row.live_at(time.0))
                         && access.admits(label.and_then(|label| typed_label(row, &label.column))))
             };
             (matcher.commit(&entry.delta, invalidated, admitted, |_| true) == Effect::Recheck).then_some(Version(at))
@@ -1419,6 +1430,69 @@ mod tests {
             assert_eq!(db.cut(), cut);
             assert_eq!(db.witness_changes(&registration, &scope, Timestamp(10)).unwrap(), Some(Version(cut.basis.position())));
         }
+    }
+
+    #[test]
+    fn one_indexed_place_set_reads_and_watches_more_than_sixty_four_members() {
+        use crate::filter::{Filter, IndexedMembership};
+
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        let scope = ReaderScope::Unrestricted;
+        let Mutation::Define(mut data) = definition() else { unreachable!() };
+        data.indexes.push(IndexDef { name: "ordered".into(), kind: IndexKind::Ordered { columns: vec!["body".into()] } });
+        let grants = TableName::new("app", "grants").unwrap();
+        let catalog = TableDef {
+            table: grants.clone(),
+            columns: vec![ColumnDef { name: "group".into(), ty: ColumnType::Utf8, nullable: false, backfill: None }],
+            indexes: vec![IndexDef { name: "by_group".into(), kind: IndexKind::Ordered { columns: vec!["group".into()] } }],
+            valid_time: false, expires: false, place_by: None,
+        };
+        apply(&mut db, 1, vec![Mutation::Define(data), Mutation::Define(catalog)]);
+        let member = |number| format!("tenant\0{number:03}").into_bytes();
+        let data_row = |number| {
+            let Mutation::Put { table, mut row } = put(number, "fox", b"public") else { unreachable!() };
+            row.place = member(number);
+            Mutation::Put { table, row }
+        };
+        let grant = |number, group: &str| Mutation::Put { table: grants.clone(), row: PutRow {
+            id: member(number), place: b"grant-index".to_vec(), units: BTreeSet::from([b"grants".to_vec()]),
+            expires: None, valid_from: None, valid_to: None,
+            columns: BTreeMap::from([("group".into(), Term::Value(Value::Utf8(group.into())))]),
+        } };
+        apply(&mut db, 2, (0..70).map(data_row).chain((0..69).map(|id| grant(id, "cleared"))).collect());
+        let query = Query {
+            predicate: Predicate {
+                table: table(), places: BTreeSet::new(), families: BTreeSet::from([b"tenant".to_vec()]), valid: ValidSelect::All,
+                filter: Some(Filter::PlaceSet { membership: IndexedMembership {
+                    table: grants.clone(), index: "by_group".into(), place: b"grant-index".to_vec(),
+                    group: vec![Value::Utf8("cleared".into())],
+                }, residual: None }),
+            },
+            shape: Shape::Count, staged: Default::default(), section_after: None,
+        };
+        let read = |db: &MemoryDatabase| complete(db.read(std::slice::from_ref(&query), None, &scope, 1 << 20, db.cut().system_time)).unwrap();
+        let initial = read(&db);
+        assert_eq!(initial.result.answers[0].answer, Answer::Count(69));
+        let sealed = initial.witnesses[0].as_ref().unwrap();
+        let watch = db.register_witness(sealed, &scope).unwrap();
+
+        apply(&mut db, 3, vec![grant(69, "other"), data_row(70)]);
+        assert_eq!(db.witness_changes(&watch, &scope, Timestamp(3)).unwrap(), None);
+
+        apply(&mut db, 4, vec![grant(69, "cleared")]);
+        assert_eq!(db.witness_changes(&watch, &scope, Timestamp(4)).unwrap(), Some(db.cut().basis.version()));
+        let current = read(&db);
+        assert_eq!(current.result.answers[0].answer, Answer::Count(70));
+        let current_watch = db.register_witness(current.witnesses[0].as_ref().unwrap(), &scope).unwrap();
+        let submit = Submit {
+            database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: vec![5; 16],
+            guards: vec![Guard::Witnessed { sealed: sealed.clone() }], alternative: None, within: None, ops: Vec::new(),
+        };
+        assert_eq!(db.submit(&submit, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(5)), Err(Refusal::AssertFailed { guard: 0 }));
+
+        apply(&mut db, 6, vec![grant(95, "cleared")]);
+        assert_eq!(db.witness_changes(&current_watch, &scope, Timestamp(6)).unwrap(), Some(db.cut().basis.version()));
+        assert_eq!(read(&db).result.answers[0].answer, Answer::Count(70));
     }
 
     #[test]

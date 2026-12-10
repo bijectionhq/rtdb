@@ -323,6 +323,8 @@ impl ReadCall {
             let now = rtdb_value::timestamp::Timestamp(self.wall.now().as_micros());
             for (selection, answer) in selections.into_iter().zip(&read.answers) {
                 let uses_text = matches!(&answer.answer, rtdb_typed::query::Answer::Ranked(_) | rtdb_typed::query::Answer::Fused { .. });
+                let indexed_members = answer.read_footprint().and_then(|footprint| footprint.derived.as_ref())
+                    .is_some_and(|footprint| footprint.membership().is_some());
                 let witness = match (selection, answer.read_footprint().and_then(|footprint| footprint.derived.clone())) {
                     (Some(selection), Some(footprint))
                         if !uses_text || !answer.def.valid_time || matches!(selection.valid, ValidSelect::At(_)) =>
@@ -332,6 +334,7 @@ impl ReadCall {
                     }
                     _ => None,
                 };
+                if indexed_members && witness.is_none() { return Err(Reason::InvalidReadWitness(proto::Empty {})); }
                 witnesses.push(witness);
             }
         }

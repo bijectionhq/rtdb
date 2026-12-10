@@ -153,7 +153,10 @@ pub fn effective_limit(limit: u32) -> usize {
 impl Query {
     /// Checks the query against its table's definition.
     pub fn check(&self, def: &TableDef) -> Result<(), String> {
-        self.predicate.check(def)?;
+        self.predicate.check_read(def)?;
+        if self.predicate.membership().is_some() && !self.staged.is_empty() {
+            return Err("An indexed place set requires a committed read".into());
+        }
         self.staged.check(&self.predicate, def)?;
         let project = |project: &Projection| match project {
             Projection::All => Ok(()),
@@ -212,7 +215,7 @@ impl Query {
                 let Some(IndexKind::Total { group_by, .. }) = def.index(name).map(|index| &index.kind) else {
                     return Err(format!("Table {} has no total projection {name}", def.table));
                 };
-                if self.predicate.filter.is_some() {
+                if self.predicate.row_filter().is_some() {
                     return Err("A total selects its group by its group values".to_owned());
                 }
                 if group.len() != group_by.len() || !group.iter().zip(group_by).all(|(value, name)| {

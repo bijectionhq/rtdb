@@ -149,6 +149,34 @@ enum Sections {
     Partitioned(BTreeMap<SectionKey, BTreeSet<Vec<u8>>>),
     /// The ranges and input projection are also the arithmetic domain of a summary answer.
     Summary(SectionKey, SummaryWitness),
+    Membership(MembershipRange),
+}
+
+/// A complete group in a membership section of another table.
+/// The indexed row id is a logical member of the selected family.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MembershipRange {
+    pub section: SectionKey,
+    pub range: KeyRange,
+    pub place: Vec<u8>,
+    pub family: Vec<u8>,
+}
+
+impl MembershipRange {
+    pub fn member(&self, key: &[u8]) -> Option<Vec<u8>> {
+        let (member, _) = split_ordered_place(key.strip_prefix(self.range.0.as_slice())?)?;
+        (rtdb_value::place::family_of(&member) == self.family.as_slice()).then_some(member)
+    }
+
+    fn changed<'a>(&self, entries: impl Iterator<Item = &'a SignedEntry>) -> Effect {
+        let mut delta = BTreeMap::<_, i64>::new();
+        for entry in entries {
+            if let Some(member) = self.member(&entry.key) {
+                *delta.entry(member).or_default() += entry.signed_summary().rows;
+            }
+        }
+        if delta.values().any(|rows| *rows != 0) { Effect::Recheck } else { Effect::Stable }
+    }
 }
 
 pub(crate) type GroupInputs = BTreeMap<BTreeMap<String, Value>, i64>;
@@ -238,14 +266,14 @@ impl DerivedFootprint {
 
     fn merge_neighbours(&mut self) -> bool {
         self.projections.iter_mut().fold(false, |changed, projection| {
-            if matches!(projection.sections.as_ref(), Sections::Summary(..)) { return changed; }
+            if matches!(projection.sections.as_ref(), Sections::Summary(..) | Sections::Membership(_)) { return changed; }
             Arc::make_mut(&mut projection.keys).merge_neighbours() || changed
         })
     }
 
     fn cover_places(&mut self) -> bool {
         self.projections.iter_mut().fold(false, |changed, projection| {
-            if matches!(projection.sections.as_ref(), Sections::Summary(..)) { return changed; }
+            if matches!(projection.sections.as_ref(), Sections::Summary(..) | Sections::Membership(_)) { return changed; }
             Arc::make_mut(&mut projection.keys).cover_places() || changed
         })
     }
@@ -268,6 +296,21 @@ impl DerivedFootprint {
             sections: Arc::new(Sections::Summary(section, summary)), keys: Arc::new(Footprint::keys(ranges)),
             epochs: Arc::default(),
         }], total_time: None }
+    }
+
+    pub(crate) fn with_membership(mut self, membership: MembershipRange) -> Self {
+        self.projections.push(ProjectionFootprint {
+            keys: Arc::new(Footprint::keys(vec![membership.range.clone()])),
+            sections: Arc::new(Sections::Membership(membership)), epochs: Arc::default(),
+        });
+        self
+    }
+
+    pub fn membership(&self) -> Option<&MembershipRange> {
+        self.projections.iter().find_map(|projection| match projection.sections.as_ref() {
+            Sections::Membership(membership) => Some(membership),
+            _ => None,
+        })
     }
 
     pub(crate) fn with_total_time(mut self, total_time: TotalTime) -> Self {
@@ -298,6 +341,7 @@ impl DerivedFootprint {
                 Sections::OrderedRanges(section) | Sections::Summary(section, _) => {
                     for range in projection.keys.ranges() { visit(section, range); }
                 }
+                Sections::Membership(membership) => visit(&membership.section, &membership.range),
                 Sections::Partitioned(partitions) => {
                     for (section, places) in partitions {
                         for place in places {
@@ -319,6 +363,7 @@ impl DerivedFootprint {
         self.projections.iter().flat_map(|part| {
             let (single, partitioned) = match part.sections.as_ref() {
                 Sections::OrderedRanges(key) | Sections::Summary(key, _) => (Some(key), None),
+                Sections::Membership(membership) => (Some(&membership.section), None),
                 Sections::Partitioned(partitions) => (None, Some(partitions)),
             };
             single.into_iter().chain(partitioned.into_iter().flat_map(BTreeMap::keys))
@@ -331,6 +376,7 @@ impl DerivedFootprint {
         let range = prefix_range(ordered_place(place));
         self.projections.iter().all(|part| match part.sections.as_ref() {
             Sections::OrderedRanges(_) | Sections::Summary(..) => part.keys.ranges_in(&range).next().is_some(),
+            Sections::Membership(_) => true,
             Sections::Partitioned(partitions) => partitions.values().any(|places| places.contains(place)),
         })
     }
@@ -380,7 +426,7 @@ impl DerivedMatcher {
         &mut self,
         writes: &IndexDelta,
         invalidated: bool,
-        mut admitted: impl FnMut(&SignedEntry) -> bool,
+        mut admitted: impl FnMut(&SectionKey, &SignedEntry) -> bool,
         mut residual: impl FnMut(&SignedEntry) -> bool,
     ) -> Effect {
         if invalidated { return Effect::Recheck; }
@@ -388,15 +434,19 @@ impl DerivedMatcher {
         for (sections, matcher, _) in &mut self.projections {
             let result = match sections.as_ref() {
                 Sections::OrderedRanges(section) | Sections::Summary(section, _) => {
-                    let entries = writes.get(section).into_iter().flatten().filter(|entry| admitted(entry));
+                    let entries = writes.get(section).into_iter().flatten().filter(|entry| admitted(section, entry));
                     matcher.commit(entries, &mut residual)
                 }
+                Sections::Membership(membership) => {
+                    let entries = writes.get(&membership.section).into_iter().flatten().filter(|entry| admitted(&membership.section, entry));
+                    membership.changed(entries)
+                }
                 Sections::Partitioned(places) => {
-                    let entries = places.iter().filter_map(|(key, places)| Some((places, writes.get(key)?)))
-                        .flat_map(|(places, entries)| entries.iter().filter(move |entry| {
+                    let entries = places.iter().filter_map(|(key, places)| Some((key, places, writes.get(key)?)))
+                        .flat_map(|(key, places, entries)| entries.iter().filter(move |entry| {
                             split_ordered_place(&entry.key).is_some_and(|(place, _)| places.contains(&place))
-                        }))
-                        .filter(|entry| admitted(entry));
+                        }).map(move |entry| (key, entry)))
+                        .filter_map(|(key, entry)| admitted(key, entry).then_some(entry));
                     matcher.commit(entries, &mut residual)
                 }
             };
@@ -445,9 +495,9 @@ mod tests {
         let hits = BTreeMap::from([(key, vec![signed(&keep)])]);
         for use_as in [Use::Live, Use::Unchanged] {
             let mut matcher = footprint.matcher(use_as);
-            assert_eq!(matcher.commit(&misses, false, |_| true, |_| true), Effect::Stable);
-            assert_eq!(matcher.commit(&hits, false, |_| false, |_| true), Effect::Stable);
-            assert_eq!(matcher.commit(&hits, false, |_| true, |_| true), Effect::Recheck);
+            assert_eq!(matcher.commit(&misses, false, |_, _| true, |_| true), Effect::Stable);
+            assert_eq!(matcher.commit(&hits, false, |_, _| false, |_| true), Effect::Stable);
+            assert_eq!(matcher.commit(&hits, false, |_, _| true, |_| true), Effect::Recheck);
         }
     }
 
@@ -473,7 +523,7 @@ mod tests {
         let posting = writes(b"/posting/fox/new");
         for use_as in [Use::Live, Use::Unchanged] {
             let mut matcher = footprint.matcher(use_as);
-            assert_eq!(matcher.commit(&unrelated, false, |_| true, |_| true), Effect::Stable);
+            assert_eq!(matcher.commit(&unrelated, false, |_, _| true, |_| true), Effect::Stable);
             assert_eq!(matcher.first_epoch_change(|_, _, _| None), None);
             assert_eq!(matcher.first_epoch_change(|key, logical_place, epochs| {
                 assert_eq!(key, &section);
@@ -481,7 +531,7 @@ mod tests {
                 assert_eq!(epochs, &selected);
                 Some(Version(10))
             }), Some(Version(10)));
-            assert_eq!(matcher.commit(&posting, false, |_| true, |_| true), Effect::Recheck);
+            assert_eq!(matcher.commit(&posting, false, |_, _| true, |_| true), Effect::Recheck);
         }
     }
 
@@ -499,10 +549,10 @@ mod tests {
         };
         let crossed = BTreeMap::from([(text.clone(), vec![entry(b"vector-place")]), (vector.clone(), vec![entry(b"text-place")])]);
         let mut matcher = footprint.matcher(Use::Unchanged);
-        assert_eq!(matcher.commit(&crossed, false, |_| true, |_| true), Effect::Stable);
+        assert_eq!(matcher.commit(&crossed, false, |_, _| true, |_| true), Effect::Stable);
         for (key, place) in [(text, b"text-place".as_slice()), (vector, b"vector-place".as_slice())] {
             let matching = BTreeMap::from([(key, vec![entry(place)])]);
-            assert_eq!(matcher.commit(&matching, false, |_| true, |_| true), Effect::Recheck);
+            assert_eq!(matcher.commit(&matching, false, |_, _| true, |_| true), Effect::Recheck);
         }
     }
 

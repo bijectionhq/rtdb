@@ -93,14 +93,20 @@ pub(crate) async fn read_typed_at(
     register: rtdb_format::census::CensusRegister, scope: &ReaderScope,
     shard_read: Option<(&ShardReads, &ReadAdmission)>,
 ) -> Result<AdapterRows> {
+    if queries.iter().any(|query| query.predicate.membership().is_some()) && !head.shard_placement().is_absent() {
+        return Err(Anomaly::from_code(rtdb_writer::errors::INCOMPLETE, "The pinned read does not hold a placed membership witness"));
+    }
     let registry = cells::definitions();
-    let names: BTreeSet<TableName> = queries.iter().map(|query| query.predicate.table.clone()).collect();
+    let names: BTreeSet<TableName> = queries.iter().flat_map(|query| {
+        std::iter::once(query.predicate.table.clone()).chain(query.predicate.membership().map(|index| index.table.clone()))
+    }).collect();
     let visible_table = |name: &TableName| {
         scope.for_table(visibility_at(head, &name.table_ref(), cut.system_time).is_some()) != RowAccess::Hidden
     };
     let mut opened: BTreeSet<TableRef> = names.iter().filter(|name| visible_table(name)).map(TableName::table_ref).collect();
     opened.extend(queries.iter()
         .filter(|query| visible_table(&query.predicate.table)
+            && query.predicate.membership().is_none()
             && (!query.predicate.families.is_empty() || (query.predicate.every_place()
                 && (read::is_section_query(query) || matches!(query.shape, Shape::Rows { .. } | Shape::Count | Shape::Aggregate { .. })))))
         .map(|query| Index::Places.of(&query.predicate.table)));

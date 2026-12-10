@@ -448,7 +448,7 @@ fn first_recheck(
     use rtdb_typed::index::witness::Effect as Matched;
     let mut matcher = witness.footprint().matcher(use_as);
     commits.into_iter().find_map(|(position, (writes, new_member))| {
-        (matcher.commit(&writes, new_member, |_| true, |_| true) == Matched::Recheck).then_some(Version(position))
+        (matcher.commit(&writes, new_member, |_, _| true, |_| true) == Matched::Recheck).then_some(Version(position))
     })
 }
 
@@ -508,12 +508,13 @@ fn witness_part_at(
     let owned = |place: &[u8]| owns.is_none_or(|owns| owns(place));
     let head = view.cut;
     let at = witness.cut();
+    let membership = witness.footprint().membership();
     let since = at.basis.position();
     let meta = view.meta();
     let latest = head.basis.position();
     let incarnation = meta.incarnation_at(latest);
     let context = witness.check_context(head.basis.database_id(), incarnation, scope);
-    if context.is_err()
+    if context.is_err() || (part && membership.is_some())
         || (!part && since > latest) || meta.raised_floor().is_some_and(|floor| since < floor.position)
         || rtdb_fold_persisted::read::within_floor(at, view.head.catalog().fold().read_floor()).is_err()
         || meta.check_not_undone(since).is_err() || (!part && !meta.shard_placement().is_absent())
@@ -549,7 +550,7 @@ fn witness_part_at(
     let generation = current.map_or(0, |current| current.generation);
     let sections: BTreeMap<_, _> = rtdb_typed::derive::section_keys(&defined.def, generation)
         .map(|(_, projection, key)| (key, projection.kind)).collect();
-    if witness.footprint().sections().any(|key| !sections.contains_key(key))
+    if witness.footprint().sections().filter(|key| key.table == table).any(|key| !sections.contains_key(key))
         || meta.defined_at(&table).is_some_and(|basis| basis.database_id() == head.basis.database_id() && basis.position() > since)
         || view.reads.point(&registry, definition_id)?.iter().any(|event| event.system_from > at.system_time)
     {
@@ -563,17 +564,21 @@ fn witness_part_at(
     if erasures.inherited_t_e(&table).is_some_and(|erased| erased > at.system_time) {
         return stale(conflict);
     }
-    let keys = changed_rows(view, &predicate.table, &predicate, Version(since))?;
-    let histories = points(view, &table, keys)?;
-    if let Some(masks) = erasures.table(&table) {
-        for (key, _) in &histories {
-            let iid = view.reads.entity_iid(&table, &entity_id(key))?;
-            if masks.mark(iid).is_some_and(|mark| mark.time > at.system_time)
-                || masks.exact().any(|(erased, _, time)| erased == iid && time > at.system_time)
-            {
-                return stale(conflict);
+    let selected = membership.map(|_| {
+        let mut places = BTreeSet::new();
+        witness.footprint().visit_ranges(|section, (lo, _)| {
+            if section.table == table && let Some((place, _)) = split_ordered_place(lo) {
+                places.insert(place);
             }
-        }
+        });
+        Predicate { places, families: BTreeSet::new(), ..predicate.clone() }
+    });
+    let admitted_places = selected.as_ref().unwrap_or(&predicate);
+    let data_empty = selected.as_ref().is_some_and(|selection| selection.places.is_empty());
+    let keys = if data_empty { BTreeSet::new() } else { changed_rows(view, &predicate.table, admitted_places, Version(since))? };
+    let histories = points(view, &table, keys)?;
+    if history_erased_since(view, &table, histories.iter().map(|(key, _)| key.as_slice()), at.system_time)? {
+        return stale(conflict);
     }
     let place_selection = witness.footprint().is_place_selection();
     if place_selection && histories.iter().any(|(key, events)| {
@@ -589,6 +594,12 @@ fn witness_part_at(
         let histories = histories.into_iter().flat_map(|(_, events)| unmasked(view, &table, events)).collect();
         crate::typed::derive::witness_commits(defined, generation, histories, at, predicate.valid, access, label, witness.footprint())?
     };
+    if let Some(membership) = membership {
+        let Some(changes) = membership_commits(view, definitions, witness, membership, scope)? else { return stale(conflict); };
+        for (position, writes) in changes {
+            commits.entry(position).or_default().extend(writes);
+        }
+    }
     if part {
         // An entry whose place another shard owns at the cut is that owner's to report; one whose place cannot be read
         // from its key stays, so a part never hides a change.
@@ -601,7 +612,7 @@ fn witness_part_at(
         commits.retain(|_, writes| !writes.is_empty());
     }
     let commits = commits.into_iter().map(|(position, writes)| {
-        let new_member = !predicate.families.is_empty() && writes.values().flatten().any(|entry| {
+        let new_member = !predicate.families.is_empty() && membership.is_none() && writes.values().flatten().any(|entry| {
             split_ordered_place(&entry.key).is_some_and(|(place, _)| !witness.footprint().covers_place(&place))
         });
         (position, (writes, new_member))
@@ -610,9 +621,9 @@ fn witness_part_at(
         .filter(|key| matches!(sections.get(*key), Some(rtdb_typed::index::projection::Kind::Vector { .. })))
         .collect();
     let lifecycle = crate::typed::routers::router_generations_table();
-    let router = if !learned.is_empty() && snapshot.contains_table(&lifecycle) {
+    let router = if !data_empty && !learned.is_empty() && snapshot.contains_table(&lifecycle) {
         let rows = view.reads.range(&lifecycle, &[], &[])?;
-        first_router_change(rows.iter().flat_map(|(_, events)| events), &learned, &predicate, at, &owned)?
+        first_router_change(rows.iter().flat_map(|(_, events)| events), &learned, admitted_places, at, &owned)?
     } else {
         None
     };
@@ -626,8 +637,8 @@ fn witness_part_at(
     });
     let expiry = if let Some(time) = witness.footprint().total_time() {
         time.recheck_at
-    } else if defined.def.expires {
-        expiring_rows(view, defined, &predicate, at.system_time)?.into_iter().filter_map(|row| {
+    } else if !data_empty && defined.def.expires {
+        expiring_rows(view, defined, admitted_places, at.system_time)?.into_iter().filter_map(|row| {
             if !owned(&row.place) { return None; }
             let label = label.and_then(|column| match row.columns.get(column) {
                 Some(typed::Value::Binary(bytes)) => Some(bytes.as_slice()),
@@ -637,7 +648,7 @@ fn witness_part_at(
             if !predicate.valid.admits(&row.valid) || !access.admits(label) { return None; }
             if place_selection { return Some(Timestamp(expiry)); }
             let writes = crate::typed::derive::witness_expiry(defined, generation, row, latest, expiry);
-            let matched = witness.footprint().matcher(use_as).commit(&writes, false, |_| true, |_| true);
+            let matched = witness.footprint().matcher(use_as).commit(&writes, false, |_, _| true, |_| true);
             (matched == rtdb_typed::index::witness::Effect::Recheck).then_some(Timestamp(expiry))
         }).min()
     } else {
@@ -645,6 +656,55 @@ fn witness_part_at(
     };
     let expiry = expiry.into_iter().chain(corpus_expiry).min();
     Ok(Some(WitnessPart { commits, router, epoch, expiry, conflict: None }))
+}
+
+fn history_erased_since<'a>(
+    view: &View<'_>, table: &TableRef, keys: impl Iterator<Item = &'a [u8]>, since: Timestamp,
+) -> Result<bool> {
+    let Some(masks) = view.head.snapshot().lineage_erasures().table(table) else { return Ok(false); };
+    for key in keys {
+        let iid = view.reads.entity_iid(table, &entity_id(key))?;
+        if masks.mark(iid).is_some_and(|mark| mark.time > since)
+            || masks.exact().any(|(erased, _, time)| erased == iid && time > since)
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+fn membership_commits(
+    view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, witness: &WitnessEvidence,
+    membership: &rtdb_typed::witness::MembershipRange, scope: &rtdb_value::labels::ReaderScope,
+) -> Result<Option<BTreeMap<u64, rtdb_typed::index::section::IndexDelta>>> {
+    let at = witness.cut();
+    let table = &membership.section.table;
+    let Some(name) = TableName::new(&table.schema, &table.table) else { return Ok(None); };
+    let Some(defined) = definitions.get(&name) else { return Ok(None); };
+    let generation = view.meta().table(table).map_or(0, |current| current.generation);
+    let registry = cells::definitions();
+    let definition_id = view.reads.entity_iid(&registry, &entity_id(&cells::definition_id(&name)))?;
+    let erasures = view.head.snapshot().lineage_erasures();
+    if !rtdb_typed::derive::section_keys(&defined.def, generation).any(|(_, _, key)| key == membership.section)
+        || view.reads.point(&registry, definition_id)?.iter().any(|event| event.system_from > at.system_time)
+        || erasures.inherited_t_e(table).is_some_and(|erased| erased > at.system_time)
+    {
+        return Ok(None);
+    }
+    let predicate = Predicate {
+        table: name.clone(), places: BTreeSet::from([membership.place.clone()]), families: BTreeSet::new(),
+        valid: rtdb_typed::filter::ValidSelect::All, filter: None,
+    };
+    let keys = changed_rows(view, &name, &predicate, at.basis.version())?;
+    let histories = points(view, table, keys)?;
+    if history_erased_since(view, table, histories.iter().map(|(key, _)| key.as_slice()), at.system_time)? {
+        return Ok(None);
+    }
+    let visibility = view.meta().visibility(table);
+    let access = scope.for_table(visibility.is_some());
+    let label = visibility.map(|visibility| visibility.column.as_str());
+    let histories = histories.into_iter().flat_map(|(_, events)| unmasked(view, table, events)).collect();
+    crate::typed::derive::witness_commits(defined, generation, histories, at, predicate.valid, access, label, witness.footprint()).map(Some)
 }
 
 /// One owner's part of a live witness, read at that owner's published head (SHARD-v2 ix-guard): the commits, router change

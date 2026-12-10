@@ -36,6 +36,7 @@ impl RecordedAnswer {
 
     pub fn can_record(query: &Query) -> bool {
         query.staged.is_empty() && query.section_after.is_none() && !query.predicate.every_place()
+            && query.predicate.membership().is_none()
             && matches!(query.shape, Shape::Rows { .. } | Shape::Count | Shape::Aggregate { .. })
     }
 

@@ -84,6 +84,11 @@ pub fn filter_to_wire(filter: &Filter) -> proto::Filter {
         Filter::And(terms) => Wire::And(filters(terms)),
         Filter::Or(terms) => Wire::Or(filters(terms)),
         Filter::Not(term) => Wire::Not(Box::new(filter_to_wire(term))),
+        Filter::PlaceSet { membership, residual } => Wire::PlaceSet(proto::filter::PlaceSet {
+            table: Some(table_to_wire(&membership.table)), index: membership.index.clone(),
+            place: Bytes::copy_from_slice(&membership.place), group: membership.group.iter().map(value_to_wire).collect(),
+            residual: residual.as_ref().map(|operand| filter_to_wire(operand).into()),
+        }.into()),
     };
     proto::Filter {
         filter: Some(filter),

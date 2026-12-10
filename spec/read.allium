@@ -171,6 +171,12 @@ entity TypedRead {
     -- Projection, visibility and erase invalidations require a new read.
     -- Single-owner selections of explicit places and families and non-staged section answers are eligible for this witness.
     -- An admitted write in a newly enumerated family member invalidates the witness of the previous enumeration.
+    -- An indexed place-set operand resolves one family through the admitted rows of one ordered membership group at the same cut as the data read.
+    -- Each membership row id names a logical place in the family.
+    -- The explicit place limit does not bound the number of admitted membership rows.
+    -- The derived dependency covers the membership section generation and group range as well as the selected data.
+    -- A membership change for an admitted place conflicts with a witnessed guard and wakes a witnessed interest, even when no data row changed.
+    -- A data change at a family place outside the admitted membership has no effect on that witness.
     -- For epoch-scored text the matcher evaluates the signed candidate ranges and the authenticated epoch changes independently.
     -- An exact-corpus text witness centers its stability box from the admitted corpus and candidate order, even when no row matches.
     -- A ranked continuation binds the ordering position to the same query and overlay and pins the exact retained cut before routing.

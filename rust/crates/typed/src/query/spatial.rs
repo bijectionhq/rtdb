@@ -45,7 +45,7 @@ impl<'a> SpatialProbe<'a> {
         let index = def.index(index).ok_or("No spatial projection")?;
         let IndexKind::Spatial { column, .. } = &index.kind else { return Err("No spatial projection".into()) };
         let projection = projection(def, index, &[]).ok_or("No spatial projection")?;
-        let prefixes = spatial_prefixes(&projection.partitions, query.predicate.filter.as_ref())
+        let prefixes = spatial_prefixes(&projection.partitions, query.predicate.row_filter())
             .ok_or("A spatial read must fix every partition field within the prefix bound")?;
         Ok(Self { query, column, area: area.prepare()?, prefixes, partition_width: projection.partitions.len(), inspected: 0 })
     }

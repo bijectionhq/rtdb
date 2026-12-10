@@ -602,9 +602,9 @@ class ShellTests(unittest.TestCase):
     def test_a_witnessed_guard_checks_ordered_signed_commits_at_the_predecessor(self):
         self.check_rejected_replacements(
             "derived-read-footprint", "one matcher judges every complete signed commit in version order (SHARD-v2 ix-guard)",
-            "matcher.commit(&writes, new_member, |_| true, |_| true) == Matched::Recheck",
-            ("false", "matcher.commit(&writes, new_member, |_| false, |_| true) == Matched::Recheck",
-             "matcher.commit(&writes, false, |_| true, |_| true) == Matched::Recheck"),
+            "matcher.commit(&writes, new_member, |_, _| true, |_| true) == Matched::Recheck",
+            ("false", "matcher.commit(&writes, new_member, |_, _| false, |_| true) == Matched::Recheck",
+             "matcher.commit(&writes, false, |_, _| true, |_| true) == Matched::Recheck"),
         )
         self.check_rejected_replacements(
             "derived-read-footprint", "the ordered judge matches authenticated witness evidence from complete commits",
@@ -640,6 +640,18 @@ class ShellTests(unittest.TestCase):
             (arithmetic, "delta += i128::from(entry.signed_summary().rows);", ("delta += i128::from(entry.summary.rows);",)),
             (arithmetic, "answer(inputs) != before", ("true",)),
             (arithmetic, "crate::total::observed_sum(before, *overflow) != crate::total::observed_sum(after, *overflow)", ("before != after",)),
+        ):
+            self.check_rejected_replacements("derived-read-footprint", law, original, mutants)
+
+    def test_an_indexed_family_depends_on_its_admitted_membership_group(self):
+        read = "an indexed family reads its membership section under the same read scope and binds it to the data footprint"
+        commits = "indexed membership changes join the complete data commit and supersede synthetic new family members"
+        for law, original, mutants in (
+            (read, "footprint.derived = Some(data.with_membership(membership));", ("footprint.derived = Some(data);",)),
+            (read, "keys.insert(key);\n            }\n        }\n        Some(admitted_versions(captured, defined, keys, None, budget).await?)", ("keys.insert(key);\n            }\n        }\n        Some(BTreeSet::new())",)),
+            (read, "read.with_admitted_versions(admitted.as_ref()).entries(&dependency.range", ("read.with_admitted_versions(None).entries(&dependency.range",)),
+            (commits, "commits.entry(position).or_default().extend(writes);", ("let _ = (position, writes);",)),
+            (commits, "!predicate.families.is_empty() && membership.is_none() &&", ("!predicate.families.is_empty() &&",)),
         ):
             self.check_rejected_replacements("derived-read-footprint", law, original, mutants)
 

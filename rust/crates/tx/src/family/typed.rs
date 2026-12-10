@@ -357,6 +357,10 @@ fn filter(filter: &Filter) -> proto::Filter {
         Filter::And(filters) => Kind::And(Filters { filters: filters.iter().map(self::filter).collect() }),
         Filter::Or(filters) => Kind::Or(Filters { filters: filters.iter().map(self::filter).collect() }),
         Filter::Not(negated) => Kind::Not(self::filter(negated).into()),
+        Filter::PlaceSet { membership, residual } => Kind::PlaceSet(proto::filter::PlaceSet {
+            table: Some(table(&membership.table)), index: Some(membership.index.clone()), place: Some(membership.place.clone()),
+            group: membership.group.iter().map(value).collect(), residual: residual.as_ref().map(|operand| self::filter(operand).into()),
+        }.into()),
     };
     proto::Filter { kind: Some(kind) }
 }
@@ -386,6 +390,16 @@ fn filter_of(filter: proto::Filter) -> Result<Filter> {
         Kind::And(and) => Filter::And(filters(and.filters)?),
         Kind::Or(or) => Filter::Or(filters(or.filters)?),
         Kind::Not(negated) => Filter::Not(Box::new(filter_of(unboxed::<proto::Filter>(negated))?)),
+        Kind::PlaceSet(set) => {
+            let set = unboxed::<proto::filter::PlaceSet>(set);
+            Filter::PlaceSet {
+                membership: rtdb_typed::filter::IndexedMembership {
+                    table: table_name_of(set.table)?, index: required(set.index, "a membership index")?,
+                    place: required(set.place, "a membership index place")?, group: values_of(set.group)?,
+                },
+                residual: set.residual.map(|operand| filter_of(unboxed::<proto::Filter>(operand)).map(Box::new)).transpose()?,
+            }
+        }
     })
 }
 

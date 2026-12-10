@@ -50,7 +50,7 @@ pub struct VectorCandidates<'q> {
 impl<'q> VectorCandidates<'q> {
     pub(super) fn new(predicate: &'q Predicate, filter_fields: &'q [String], now: i64, dimensions: usize, staged: &'q Staged) -> Self {
         Self {
-            filter: CoveredFilter::new(filter_fields, predicate.filter.as_ref()),
+            filter: CoveredFilter::new(filter_fields, predicate.row_filter()),
             window: predicate.valid.section_window(),
             now,
             code_bytes: dimensions.div_ceil(8),

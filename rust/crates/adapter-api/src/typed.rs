@@ -330,6 +330,13 @@ pub fn filter(filter: &proto::Filter) -> Result<Filter, Status> {
         Wire::And(all) => Filter::And(filters(all)?),
         Wire::Or(any) => Filter::Or(filters(any)?),
         Wire::Not(inner) => Filter::Not(Box::new(self::filter(inner)?)),
+        Wire::PlaceSet(set) => Filter::PlaceSet {
+            membership: rtdb_typed::filter::IndexedMembership {
+                table: table(set.table.as_ref())?, index: set.index.clone(), place: set.place.to_vec(),
+                group: set.group.iter().map(|operand| value(Some(operand))).collect::<Result<_, _>>()?,
+            },
+            residual: set.residual.as_ref().map(|operand| self::filter(operand).map(Box::new)).transpose()?,
+        },
     })
 }
 
@@ -769,11 +776,15 @@ pub fn selection(selection: &proto::Selection) -> Result<Selection, Status> {
     if !selection.places.iter().chain(&selection.families).all(|bytes| keyable(bytes)) {
         return Err(invalid("a selected place or family is longer than any key holds"));
     }
+    let filter = selection.filter.as_ref().map(filter).transpose()?;
+    if filter.as_ref().is_some_and(Filter::contains_place_set) {
+        return Err(invalid("an indexed place set is followed through a witnessed interest"));
+    }
     Ok(Selection {
         table: table(selection.table.as_ref())?,
         places: selection.places.iter().map(|place| place.to_vec()).collect(),
         families: selection.families.iter().map(|family| family.to_vec()).collect(),
-        filter: selection.filter.as_ref().map(filter).transpose()?,
+        filter,
         ids_only: selection.ids_only,
     })
 }

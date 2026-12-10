@@ -133,6 +133,24 @@ fn section() -> SealedSectionCursor {
 }
 
 #[test]
+fn codec_round_trips_an_indexed_place_set_and_its_residual() {
+    let mut selected = selection_predicate();
+    selected.places.clear();
+    selected.filter = Some(Filter::PlaceSet {
+        membership: rtdb_typed::filter::IndexedMembership {
+            table: TableName::new("app", "grants").unwrap(),
+            index: "by_clearance".into(), place: b"grant-index".to_vec(),
+            group: vec![Value::Binary(b"principal".to_vec())],
+        },
+        residual: Some(Box::new(Filter::IsNull(Column::Expires))),
+    });
+    let wire = protobuf(predicate_to_wire(&selected));
+    assert_eq!(predicate(Some(&wire)).unwrap(), selected);
+    let selection = proto::Selection { table: wire.table, filter: wire.filter, ..Default::default() };
+    assert!(super::selection(&selection).is_err());
+}
+
+#[test]
 fn codec_round_trips_every_typed_query_shape() {
     let project = Projection::Columns(BTreeSet::from(["name".to_owned()]));
     let opaque = section();

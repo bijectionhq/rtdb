@@ -40,7 +40,9 @@ impl CapturedHead {
         &self, storage: &DatabaseFiles, witness: &rtdb_typed::witness::WitnessEvidence,
         scope: &rtdb_value::labels::ReaderScope, now: rtdb_value::timestamp::Timestamp,
     ) -> Result<rtdb_tx::transact::LiveWitness> {
-        self.check_erasure_pending(self.cut(), &[witness.selection().table.table_ref()]).await?;
+        let mut tables = vec![witness.selection().table.table_ref()];
+        if let Some(membership) = witness.footprint().membership() { tables.push(membership.section.table.clone()); }
+        self.check_erasure_pending(self.cut(), &tables).await?;
         rtdb_tx::transact::live_witness(&self.0, storage.engine_files(), witness, scope, now).await
     }
 

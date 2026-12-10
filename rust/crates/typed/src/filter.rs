@@ -154,6 +154,16 @@ pub enum Filter {
     And(Vec<Filter>),
     Or(Vec<Filter>),
     Not(Box<Filter>),
+    /// Resolve a single family through a typed membership index at the read cut.
+    PlaceSet { membership: IndexedMembership, residual: Option<Box<Filter>> },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct IndexedMembership {
+    pub table: TableName,
+    pub index: String,
+    pub place: Vec<u8>,
+    pub group: Vec<Value>,
 }
 
 impl Filter {
@@ -165,6 +175,7 @@ impl Filter {
             Self::Keyset { order, .. } => admits(&Column::Id) && order.iter().all(|key| admits(&key.column)),
             Self::And(terms) | Self::Or(terms) => terms.iter().all(|term| term.references_only(admits)),
             Self::Not(term) => term.references_only(admits),
+            Self::PlaceSet { .. } => false,
         }
     }
 
@@ -209,6 +220,7 @@ impl Filter {
             Self::And(terms) => terms.iter().all(|term| term.matches_columns(read)),
             Self::Or(terms) => terms.iter().any(|term| term.matches_columns(read)),
             Self::Not(term) => !term.matches_columns(read),
+            Self::PlaceSet { .. } => false,
         }
     }
 
@@ -245,6 +257,16 @@ impl Filter {
                 nested.iter().try_for_each(|term| term.check_within(def, terms))
             }
             Self::Not(term) => term.check_within(def, terms),
+            Self::PlaceSet { .. } => Err("An indexed place set must be the outer filter of a typed read".to_owned()),
+        }
+    }
+
+    pub fn contains_place_set(&self) -> bool {
+        match self {
+            Self::PlaceSet { .. } => true,
+            Self::And(terms) | Self::Or(terms) => terms.iter().any(Self::contains_place_set),
+            Self::Not(term) => term.contains_place_set(),
+            _ => false,
         }
     }
 
@@ -322,7 +344,21 @@ pub struct Predicate {
 
 impl Predicate {
     pub fn matches(&self, row: &Row) -> bool {
-        self.admits_place(&row.place) && self.valid.admits(&row.valid) && self.filter.as_ref().is_none_or(|filter| filter.matches(row))
+        self.admits_place(&row.place) && self.valid.admits(&row.valid) && self.row_filter().is_none_or(|filter| filter.matches(row))
+    }
+
+    pub fn membership(&self) -> Option<&IndexedMembership> {
+        match &self.filter {
+            Some(Filter::PlaceSet { membership, .. }) => Some(membership),
+            _ => None,
+        }
+    }
+
+    pub fn row_filter(&self) -> Option<&Filter> {
+        match &self.filter {
+            Some(Filter::PlaceSet { residual, .. }) => residual.as_deref(),
+            filter => filter.as_ref(),
+        }
     }
 
     /// Whether the predicate names neither a place nor a family, and so selects every place of its table.
@@ -354,6 +390,20 @@ impl Predicate {
     }
 
     pub fn check(&self, def: &TableDef) -> Result<(), String> {
+        self.check_filter(def, self.filter.as_ref())
+    }
+
+    pub(crate) fn check_read(&self, def: &TableDef) -> Result<(), String> {
+        if let Some(membership) = self.membership()
+            && (!self.places.is_empty() || self.families.len() != 1 || self.families.first().is_none_or(Vec::is_empty)
+                || self.table == membership.table)
+        {
+            return Err("An indexed place set selects one named family through a different typed table".to_owned());
+        }
+        self.check_filter(def, self.row_filter())
+    }
+
+    fn check_filter(&self, def: &TableDef, filter: Option<&Filter>) -> Result<(), String> {
         if def.table != self.table {
             return Err("A predicate is checked against another table".to_owned());
         }
@@ -363,7 +413,7 @@ impl Predicate {
         if !def.valid_time && self.valid != ValidSelect::All {
             return Err(format!("Table {} has no valid time", def.table));
         }
-        self.filter.as_ref().map_or(Ok(()), |filter| filter.check(def))
+        filter.map_or(Ok(()), |filter| filter.check(def))
     }
 
     /// The ids the predicate pins its rows to, if its filter does.
