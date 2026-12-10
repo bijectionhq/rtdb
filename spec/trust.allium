@@ -103,6 +103,8 @@ rule RetireTokenKeyGeneration {
 }
 
 rule OidcConfersOnlyConfiguredAccess {
+    -- Discovery and issuer-advertised endpoints are admitted under the HTTPS External scope in source.allium.
+    -- The configured issuer supplies the trust anchors used on every exchange.
     -- RTDB interprets no issuer claim: an OIDC login is authenticated by its issuer, optional audience and UserInfo `sub` alone, and yields configured access for that issuer-qualified account.
     -- A principal's authority is exactly Configured or Capability; a claim such as `rtdb_workload_grant` confers nothing.
     -- Authority beyond configured access, a typed table's included, arrives only as a capability chain from a registered root.

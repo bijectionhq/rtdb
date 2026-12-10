@@ -1,6 +1,5 @@
 //! Native authentication, rights-based authorization, and capability admission.
 
-mod http;
 mod oidc;
 mod password;
 pub mod chain;
@@ -9,7 +8,6 @@ pub mod errors;
 use std::collections::BTreeMap;
 use std::net::IpAddr;
 use std::sync::Arc;
-use std::time::Duration;
 
 use async_trait::async_trait;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
@@ -29,7 +27,6 @@ use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 use zeroize::Zeroizing;
 
-pub use http::{HttpRequest, HttpResponse, HttpTransport, NativeHttp};
 pub use oidc::{DeviceAuthorization, OidcConfig};
 pub use password::PasswordHash;
 pub use rtdb_trust::{
@@ -446,32 +443,12 @@ pub struct Authenticator {
 }
 
 impl Authenticator {
-    pub async fn open_native(
-        config: AuthConfig,
-        memory: Arc<MemoryBudget>,
-        wall: Arc<dyn WallClock>,
-        timeout: Duration,
-        maximum_response_bytes: usize,
-    ) -> Result<Arc<Self>> {
-        let issuer_ca_pem = match &config {
-            AuthConfig::OpenIdConnect(config) => config.issuer_ca_pem.as_deref(),
-            _ => None,
-        };
-        let http = Arc::new(NativeHttp::with_issuer_ca(
-            Arc::clone(&memory),
-            timeout,
-            maximum_response_bytes,
-            issuer_ca_pem,
-        )?);
-        Self::open(config, memory, wall, http).await
-    }
-
     /// Discovery completes before returning; no task or runtime is started by this factory.
     pub async fn open(
         config: AuthConfig,
         memory: Arc<MemoryBudget>,
         wall: Arc<dyn WallClock>,
-        http: Arc<dyn HttpTransport>,
+        oidc: Option<Arc<dyn rtdb_outbound::HttpExchange>>,
     ) -> Result<Arc<Self>> {
         let authentication = match config {
             AuthConfig::SingleRootUser { password } => Authentication::SingleRootUser { password },
@@ -480,6 +457,7 @@ impl Authenticator {
                 Authentication::UserList { users, rules, grants, passwords }
             }
             AuthConfig::OpenIdConnect(config) => {
+                let http = oidc.ok_or_else(|| Anomaly::from_code(errors::HTTP, "OIDC requires an external HTTP exchange"))?;
                 Authentication::OpenIdConnect(oidc::Provider::open(config, Arc::clone(&memory), wall, http).await?)
             }
         };
@@ -1339,19 +1317,12 @@ mod tests {
                 rtdb_effects::WallTime::from_secs(1_700_000_000).unwrap()
             }
         }
-        struct NoHttp;
-        #[async_trait]
-        impl HttpTransport for NoHttp {
-            async fn request(&self, _: HttpRequest) -> Result<HttpResponse> {
-                Err(Anomaly::from_code(rtdb_value::error::Code::new("test/http", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal)), "Unexpected HTTP request"))
-            }
-        }
         let memory = MemoryBudget::new(1 << 20);
         let auth = Authenticator::open(
             AuthConfig::SingleRootUser { password: None },
             Arc::clone(&memory),
             Arc::new(FixedWall),
-            Arc::new(NoHttp),
+            None,
         ).await.unwrap();
 
         let err = auth.admit_login(

@@ -9,12 +9,12 @@ publish.workspace = true
 
 [features]
 default = []
-hosted = ["multi", "dep:rtdb-blob", "dep:rtdb-edge", "dep:rtdb-log", "rtdb-log/memory", "dep:rtdb-net", "dep:rtdb-store", "dep:logkeeper", "dep:logkeeper-contract", "dep:logkeeper-proto"]
-multi = ["dep:rtdb-fold-core", "dep:rtdb-keys", "dep:rtdb-store-fs", "dep:rtdb-unit-store", "dep:rtdb-erasure", "dep:rtdb-reclaim", "dep:rtdb-adapter-server", "dep:rtdb-native-api", "rtdb-flight-sql/multi", "dep:rtdb-writer", "dep:rtdb-shard-api", "dep:rtdb-maintenance", "dep:rtdb-identity", "dep:rtdb-outbound", "dep:rtdb-source"]
+hosted = ["multi", "dep:rtdb-blob", "dep:rtdb-edge", "dep:rtdb-log", "rtdb-log/memory", "dep:rtdb-store", "dep:logkeeper", "dep:logkeeper-contract", "dep:logkeeper-proto"]
+multi = ["dep:rtdb-fold-core", "dep:rtdb-keys", "dep:rtdb-store-fs", "dep:rtdb-unit-store", "dep:rtdb-erasure", "dep:rtdb-reclaim", "dep:rtdb-adapter-server", "dep:rtdb-native-api", "rtdb-flight-sql/multi", "dep:rtdb-writer", "dep:rtdb-shard-api", "dep:rtdb-maintenance", "dep:rtdb-identity", "dep:rtdb-source"]
 kafka-connect = ["source-kafka"]
-source-kafka = ["multi", "dep:rtdb-source", "dep:rtdb-source-kafka", "dep:rtdb-outbound"]
+source-kafka = ["multi", "dep:rtdb-source", "dep:rtdb-source-kafka"]
 pg-source = ["source-postgres"]
-source-postgres = ["multi", "dep:rtdb-source", "dep:rtdb-source-postgres", "dep:rtdb-outbound"]
+source-postgres = ["multi", "dep:rtdb-source", "dep:rtdb-source-postgres"]
 cloudwatch = ["dep:aws-config", "dep:aws-sdk-cloudwatch"]
 all-backends = ["source-kafka", "source-postgres", "cloudwatch"]
 
@@ -42,7 +42,7 @@ rtdb-cell.workspace = true
 rtdb-store = { workspace = true, optional = true }
 rtdb-edge = { workspace = true, optional = true }
 rtdb-log = { workspace = true, optional = true }
-rtdb-net = { workspace = true, optional = true }
+rtdb-net.workspace = true
 rtdb-fold-core = { workspace = true, optional = true }
 rtdb-fold-persisted.workspace = true
 rtdb-adapter-server = { workspace = true, optional = true }
@@ -53,7 +53,7 @@ chrono.workspace = true
 aws-config = { version = "=1.13.0", optional = true }
 aws-sdk-cloudwatch = { version = "=1.136.0", default-features = false, features = ["default-https-client", "rt-tokio"], optional = true }
 serde.workspace = true
-rtdb-outbound = { workspace = true, optional = true }
+rtdb-outbound.workspace = true
 rtdb-source = { workspace = true, optional = true }
 rtdb-source-kafka = { workspace = true, optional = true }
 rtdb-source-postgres = { workspace = true, optional = true }
@@ -125,7 +125,6 @@ rtdb-keys.workspace = true
 rtdb-log = { workspace = true, features = ["memory"] }
 rtdb-maintenance.workspace = true
 rtdb-native-api.workspace = true
-rtdb-outbound.workspace = true
 rtdb-pg-codec.workspace = true
 rtdb-plan.workspace = true
 rtdb-query-scan.workspace = true

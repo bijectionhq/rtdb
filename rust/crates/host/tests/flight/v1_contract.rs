@@ -2047,10 +2047,11 @@ async fn change_feed_revoked_configured_authority_between_snapshot_and_delivery_
     use std::collections::BTreeSet;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use rtdb_auth::{
-        AuthConfig, Authenticator, HttpRequest, HttpResponse, HttpTransport, Method, MethodRule,
+        AuthConfig, Authenticator, Method, MethodRule,
         OidcConfig, Secret,
     };
     use rtdb_budget::memory::MemoryBudget;
+    use rtdb_outbound::{HttpExchange, HttpRequest, HttpResponse};
     use rtdb_effects::{WallClock, WallTime};
     use rtdb_session::{
         admit,
@@ -2066,58 +2067,54 @@ async fn change_feed_revoked_configured_authority_between_snapshot_and_delivery_
     }
 
     struct RevocableOidc {
-        memory: Arc<MemoryBudget>,
         revoked: Arc<AtomicBool>,
         refresh_calls: Arc<AtomicUsize>,
         pre_read_done: Arc<tokio::sync::Notify>,
     }
 
     #[async_trait::async_trait]
-    impl HttpTransport for RevocableOidc {
-        async fn request(&self, request: HttpRequest) -> Result<HttpResponse> {
-            match request {
-                HttpRequest::Get { bearer: None, .. } => HttpResponse::new(
+    impl HttpExchange for RevocableOidc {
+        async fn execute(&self, request: HttpRequest) -> Result<HttpResponse> {
+            match request.destination.path_and_query() {
+                Some("/.well-known/openid-configuration") => HttpResponse::json(
                     200,
-                    serde_json::json!({
+                    &serde_json::json!({
                         "token_endpoint": "https://issuer.example/token",
                         "userinfo_endpoint": "https://issuer.example/userinfo",
                     }),
-                    &self.memory,
                 ),
-                HttpRequest::Form { fields, .. }
-                    if fields.get("grant_type").map(Secret::expose) == Some("refresh_token") =>
+                Some("/token")
+                    if url::form_urlencoded::parse(&request.body).any(|(key, value)| key == "grant_type" && value == "refresh_token") =>
                 {
                     self.refresh_calls.fetch_add(1, Ordering::AcqRel);
                     if self.revoked.load(Ordering::Acquire) {
-                        return HttpResponse::new(
+                        return HttpResponse::json(
                             401,
-                            serde_json::json!({"error": "invalid_grant"}),
-                            &self.memory,
+                            &serde_json::json!({"error": "invalid_grant"}),
                         );
                     }
                     self.pre_read_done.notify_one();
-                    HttpResponse::new(
+                    HttpResponse::json(
                         200,
-                        serde_json::json!({
+                        &serde_json::json!({
                             "access_token": "tok-refreshed",
                             "refresh_token": "ref",
                             "expires_in": 0,
                         }),
-                        &self.memory,
                     )
                 }
-                HttpRequest::Form { .. } => HttpResponse::new(
+                Some("/token") => HttpResponse::json(
                     200,
-                    serde_json::json!({
+                    &serde_json::json!({
                         "access_token": "tok",
                         "refresh_token": "ref",
                         "expires_in": 0,
                     }),
-                    &self.memory,
                 ),
-                HttpRequest::Get { bearer: Some(_), .. } => {
-                    HttpResponse::new(200, serde_json::json!({"sub": "alice"}), &self.memory)
+                Some("/userinfo") => {
+                    HttpResponse::json(200, &serde_json::json!({"sub": "alice"}))
                 }
+                path => panic!("unexpected OIDC endpoint {path:?}"),
             }
         }
     }
@@ -2131,7 +2128,7 @@ async fn change_feed_revoked_configured_authority_between_snapshot_and_delivery_
     let auth = Authenticator::open(
         AuthConfig::OpenIdConnect(OidcConfig {
             issuer_url: "https://issuer.example".parse().unwrap(),
-            issuer_ca_pem: None,
+            issuer_anchors: rtdb_outbound::TrustAnchors::new(vec![vec![1]]).unwrap(),            endpoint_hosts: Vec::new(),
             audience: None,
             client_id: "rtdb".into(),
             client_secret: Secret::new("secret"),
@@ -2139,12 +2136,11 @@ async fn change_feed_revoked_configured_authority_between_snapshot_and_delivery_
         }),
         Arc::clone(&memory),
         Arc::new(ZeroWall),
-        Arc::new(RevocableOidc {
-            memory,
+        Some(Arc::new(RevocableOidc {
             revoked: Arc::clone(&revoked),
             refresh_calls: Arc::clone(&refresh_calls),
             pre_read_done: Arc::clone(&pre_read_done),
-        }),
+        })),
     )
     .await
     .unwrap();

@@ -801,33 +801,33 @@ impl rtdb_effects::WallClock for ZeroWall {
     fn now(&self) -> rtdb_effects::WallTime { rtdb_effects::WallTime::from_micros(0) }
 }
 struct BlockingRefreshHttp {
-    memory: Arc<rtdb_budget::memory::MemoryBudget>,
     entered: Arc<Semaphore>,
     released: Arc<AtomicBool>,
 }
 #[async_trait]
-impl rtdb_auth::HttpTransport for BlockingRefreshHttp {
-    async fn request(&self, request: rtdb_auth::HttpRequest) -> Result<rtdb_auth::HttpResponse> {
-        let body = match request {
-            rtdb_auth::HttpRequest::Get { bearer: None, .. } => serde_json::json!({
+impl rtdb_outbound::HttpExchange for BlockingRefreshHttp {
+    async fn execute(&self, request: rtdb_outbound::HttpRequest) -> Result<rtdb_outbound::HttpResponse> {
+        let body = match request.destination.path_and_query() {
+            Some("/.well-known/openid-configuration") => serde_json::json!({
                 "token_endpoint": "https://issuer.example/token",
                 "userinfo_endpoint": "https://issuer.example/userinfo",
             }),
-            rtdb_auth::HttpRequest::Form { fields, .. }
-                if fields.get("grant_type").map(rtdb_auth::Secret::expose) == Some("refresh_token") =>
+            Some("/token")
+                if url::form_urlencoded::parse(&request.body).any(|(key, value)| key == "grant_type" && value == "refresh_token") =>
             {
                 let _release = ReleaseFlag(Arc::clone(&self.released));
                 self.entered.add_permits(1);
                 return futures::future::pending().await;
             }
-            rtdb_auth::HttpRequest::Form { .. } => serde_json::json!({
+            Some("/token") => serde_json::json!({
                 "access_token": "tok",
                 "refresh_token": "ref",
                 "expires_in": 0,
             }),
-            rtdb_auth::HttpRequest::Get { bearer: Some(_), .. } => serde_json::json!({ "sub": "subject" }),
+            Some("/userinfo") => serde_json::json!({ "sub": "subject" }),
+            path => panic!("unexpected OIDC endpoint {path:?}"),
         };
-        rtdb_auth::HttpResponse::new(200, body, &self.memory)
+        rtdb_outbound::HttpResponse::json(200, &body)
     }
 }
 
@@ -843,7 +843,7 @@ async fn caller_or_node_cancellation_drops_inflight_identity_refresh_before_quer
             let auth = rtdb_auth::Authenticator::open(
                 rtdb_auth::AuthConfig::OpenIdConnect(rtdb_auth::OidcConfig {
                     issuer_url: "https://issuer.example".parse().unwrap(),
-                    issuer_ca_pem: None,
+                    issuer_anchors: rtdb_outbound::TrustAnchors::new(vec![vec![1]]).unwrap(),                    endpoint_hosts: Vec::new(),
                     audience: None,
                     client_id: "rtdb".into(),
                     client_secret: rtdb_auth::Secret::new("secret"),
@@ -851,11 +851,10 @@ async fn caller_or_node_cancellation_drops_inflight_identity_refresh_before_quer
                 }),
                 Arc::clone(&memory),
                 Arc::new(ZeroWall),
-                Arc::new(BlockingRefreshHttp {
-                    memory,
+                Some(Arc::new(BlockingRefreshHttp {
                     entered: Arc::clone(&entered),
                     released: Arc::clone(&released),
-                }),
+                })),
             )
             .await
             .unwrap();

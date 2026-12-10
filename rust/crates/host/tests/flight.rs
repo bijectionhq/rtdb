@@ -8,7 +8,7 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use futures::{StreamExt, TryStreamExt};
 use prost::Message;
-use rtdb_auth::{AuthConfig, Authenticator, HttpRequest, HttpResponse, HttpTransport, Secret};
+use rtdb_auth::{AuthConfig, Authenticator, Secret};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_flight_sql::{FlightPorts, FlightTransport, ServerDriver, ServerHandle};
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
@@ -21,7 +21,7 @@ mod adapter;
 
 #[path = "flight_support/multi.rs"]
 mod support;
-use support::{DEFAULT_DATABASE, ManualClock, Metrics, NoHttp, Running, TickClock, pool_sessions};
+use support::{DEFAULT_DATABASE, ManualClock, Metrics, Running, TickClock, pool_sessions};
 
 #[path = "flight_support/client.rs"]
 mod flight_client;
@@ -1271,7 +1271,7 @@ async fn run_tickets_redeem_on_a_restarted_server_at_their_basis_while_inspectio
     client.update("INSERT INTO docs (_id) VALUES (2)", None).await;
 
     // A second server on the node has no sessions, as a restarted one does, and seals under the pool's one key.
-    let auth = Authenticator::open(AuthConfig::SingleRootUser { password: None }, MemoryBudget::new(64 << 20), Arc::new(TickClock(AtomicI64::new(1_000_000))), Arc::new(NoHttp)).await.unwrap();
+    let auth = Authenticator::open(AuthConfig::SingleRootUser { password: None }, MemoryBudget::new(64 << 20), Arc::new(TickClock(AtomicI64::new(1_000_000))), None).await.unwrap();
     let config = FlightTransport { address: "127.0.0.1:0".parse().unwrap(), ..Default::default() };
     let (restarted, driver) = ServerDriver::bind_with_clock(config, FlightPorts::default(), pool_sessions(&running.node), auth, Arc::new(ManualClock(AtomicI64::new(0)))).await.unwrap();
     let restarted_task = tokio::spawn(driver.run());

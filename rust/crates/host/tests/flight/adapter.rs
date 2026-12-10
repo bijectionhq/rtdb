@@ -1025,7 +1025,7 @@ async fn signed_grant_root_rotation_through_a_tls_node_changes_the_rule_in_every
     let local = Running::start(None, FlightTransport::default()).await;
     let auth = Authenticator::open(
         AuthConfig::SingleRootUser { password: Some(Secret::new("secret")) },
-        MemoryBudget::new(64 << 20), Arc::clone(wall), Arc::new(super::NoHttp),
+        MemoryBudget::new(64 << 20), Arc::clone(wall), None,
     ).await.unwrap();
     struct NoPoolSigner;
 

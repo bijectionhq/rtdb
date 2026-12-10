@@ -399,7 +399,7 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders)
     ));
     configuration = configuration.with_adapter_heads(Arc::clone(&heads));
     configuration.trust_roots = Some(heads.clone());
-    let sources = crate::resources::source_runtime_with(sources, &domain.credentials, &effects, configuration.egress.clone(), network, observers.incidents);
+    let sources = crate::resources::source_runtime_with(sources, &domain.credentials, &effects, configuration.egress.clone(), network.clone(), observers.incidents);
     let pool_limits = rtdb_cell::pool_envelope::PoolLimits {
         max_nodes,
         max_open_per_node: u32::try_from(agent.admission.max_open).unwrap_or(u32::MAX),

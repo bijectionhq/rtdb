@@ -244,29 +244,40 @@ fn startup_auth_rules_remain_ordered_and_default_oidc_to_reference_trust() {
     assert_eq!(users["alice"].encoded(), "encoded");
     assert_eq!(rules[0].method, Method::Password);
     assert_eq!(rules[1].remote_address.as_ref().map(|block| block.as_str()), Some("127.0.0.1"));
-    let config = decode("authn: !OpenIdConnect\n  issuerUrl: http://localhost:8080/realm\n  clientId: db\n  clientSecret: secret").unwrap();
-    let AuthConfig::OpenIdConnect(config) = config.auth else { panic!() };
-    assert_eq!(config.rules[0].method, Method::Trust);
-    assert!(config.audience.is_none());
+}
+
+fn oidc_config(url: &str) -> String {
+    format!("authn: !OpenIdConnect\n  issuerUrl: {url}\n  clientId: db\n  clientSecret: secret")
+}
+
+fn issuer_bundle() -> String {
+    let mut field = String::from("\n  issuerCaCertificate: |\n");
+    for line in include_str!("wire_fixtures/xtdb.example.com.crt").lines() {
+        field.push_str(&format!("    {line}\n"));
+    }
+    field
 }
 
 #[test]
-fn startup_bounds_private_oidc_issuer_trust_to_https() {
-    let https = "authn: !OpenIdConnect\n  issuerUrl: https://issuer.example/realm\n  clientId: db\n  clientSecret: secret";
-    let config = decode(&format!("{https}\n  issuerCaCertificate: private-ca")).unwrap();
+fn startup_requires_https_and_a_nonempty_pinned_issuer_bundle() {
+    let https = oidc_config("https://issuer.example/realm");
+    assert!(decode(&https).is_err());
+    assert!(decode(&format!("{https}\n  issuerCaCertificate: invalid")).is_err());
+    assert!(decode(&format!("{}{}", oidc_config("http://issuer.example"), issuer_bundle())).is_err());
+    let config = decode(&format!("{https}{}  endpointHosts: [login.example]", issuer_bundle())).unwrap();
     let AuthConfig::OpenIdConnect(config) = config.auth else { panic!() };
-    assert_eq!(config.issuer_ca_pem.as_deref(), Some("private-ca"));
-    assert!(decode(&format!("{https}\n  issuerCaCertificate: ''")).is_err());
-    assert!(decode(&format!("{}\n  issuerCaCertificate: private-ca", https.replace("https:", "http:"))).is_err());
+    assert_eq!(config.rules[0].method, Method::Trust);
+    assert!(config.audience.is_none());
+    assert_eq!(config.endpoint_hosts, ["login.example"]);
 }
 
 #[test]
 fn oidc_accepts_optional_audience_and_refuses_workload_grants() {
-    let oidc = "authn: !OpenIdConnect\n  issuerUrl: https://issuer.example/realm\n  clientId: db\n  clientSecret: secret";
-    let config = decode(&format!("{oidc}\n  audience: cell")).unwrap();
+    let oidc = format!("{}{}", oidc_config("https://issuer.example/realm"), issuer_bundle());
+    let config = decode(&format!("{oidc}  audience: cell")).unwrap();
     let AuthConfig::OpenIdConnect(config) = config.auth else { panic!() };
     assert_eq!(config.audience.as_deref(), Some("cell"));
-    assert!(decode(&format!("{oidc}\n  workloadGrants: {{audience: cell, clientIdPrefix: workload-}}")).is_err());
+    assert!(decode(&format!("{oidc}  workloadGrants: {{audience: cell, clientIdPrefix: workload-}}")).is_err());
 }
 
 #[test]

@@ -3,6 +3,7 @@ use std::sync::{Arc, atomic::{AtomicI64, AtomicUsize, Ordering}};
 
 use async_trait::async_trait;
 use rtdb_auth::*;
+use rtdb_outbound::{HttpExchange, HttpRequest, HttpResponse, HttpMethod};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_effects::{WallClock, WallTime};
 use rtdb_value::{error::Result, timestamp::Timestamp};
@@ -18,7 +19,6 @@ impl WallClock for TestClock {
 }
 
 struct Script {
-    memory: Arc<MemoryBudget>,
     responses: Mutex<VecDeque<(u16, Value)>>,
     forms: Mutex<Vec<Vec<(String, String)>>>,
     refreshes: AtomicUsize,
@@ -26,19 +26,20 @@ struct Script {
 }
 
 #[async_trait]
-impl HttpTransport for Script {
-    async fn request(&self, request: HttpRequest) -> Result<HttpResponse> {
-        if let HttpRequest::Form { fields, .. } = request {
-            if fields.get("grant_type").is_some_and(|value| value.expose() == "refresh_token") {
+impl HttpExchange for Script {
+    async fn execute(&self, request: HttpRequest) -> Result<HttpResponse> {
+        if request.method == HttpMethod::Post {
+            let fields: Vec<_> = url::form_urlencoded::parse(&request.body).into_owned().collect();
+            if fields.iter().any(|(key, value)| key == "grant_type" && value == "refresh_token") {
                 self.refreshes.fetch_add(1, Ordering::SeqCst);
                 if let Some(gate) = &self.refresh_gate {
                     gate.acquire().await.unwrap().forget();
                 }
             }
-            self.forms.lock().await.push(fields.into_iter().map(|(key, value)| (key, value.expose().into())).collect());
+            self.forms.lock().await.push(fields);
         }
         let (status, body) = self.responses.lock().await.pop_front().expect("unexpected OIDC HTTP request");
-        HttpResponse::new(status, body, &self.memory)
+        HttpResponse::json(status, &body)
     }
 }
 
@@ -63,7 +64,6 @@ async fn setup_with_audience(
     )]);
     responses.extend(extra);
     let script = Arc::new(Script {
-        memory: Arc::clone(&memory),
         responses: Mutex::new(responses),
         forms: Mutex::new(Vec::new()),
         refreshes: AtomicUsize::new(0),
@@ -73,7 +73,7 @@ async fn setup_with_audience(
     let auth = Authenticator::open(
         AuthConfig::OpenIdConnect(OidcConfig {
             issuer_url: "https://issuer.example".parse().unwrap(),
-            issuer_ca_pem: None,
+            issuer_anchors: rtdb_outbound::TrustAnchors::new(vec![vec![1]]).unwrap(),            endpoint_hosts: Vec::new(),
             audience,
             client_id: "configured-client".into(),
             client_secret: Secret::new("configured-secret"),
@@ -81,7 +81,7 @@ async fn setup_with_audience(
         }),
         memory,
         clock.clone(),
-        script.clone(),
+        Some(script.clone()),
     )
     .await
     .unwrap();
@@ -285,4 +285,46 @@ async fn principals_and_device_requests_keep_response_payloads_charged_until_the
     assert!(script.memory.used_bytes() >= 4096);
     drop(device);
     assert_eq!(script.memory.used_bytes(), 0);
+}
+
+#[tokio::test]
+async fn discovered_plaintext_or_metadata_token_endpoints_never_receive_secrets() {
+    for (field, destination) in [
+        ("token_endpoint", "http://issuer.example/token"),
+        ("token_endpoint", "https://169.254.169.254/token"),
+        ("token_endpoint", "https://[fd00:ec2::254]/token"),
+        ("userinfo_endpoint", "http://issuer.example/userinfo"),
+        ("jwks_uri", "https://unlisted.example/jwks"),
+        ("device_authorization_endpoint", "http://issuer.example/device"),
+    ] {
+        let mut discovery = json!({
+            "issuer": "https://issuer.example",
+            "token_endpoint": "https://issuer.example/token",
+            "userinfo_endpoint": "https://issuer.example/userinfo",
+        });
+        discovery[field] = json!(destination);
+        let script = Arc::new(Script {
+            responses: Mutex::new(VecDeque::from([(200, discovery)])),
+            forms: Mutex::new(Vec::new()),
+            refreshes: AtomicUsize::new(0),
+            refresh_gate: None,
+        });
+        let auth = Authenticator::open(
+            AuthConfig::OpenIdConnect(OidcConfig {
+                issuer_url: "https://issuer.example".parse().unwrap(),
+                issuer_anchors: rtdb_outbound::TrustAnchors::new(vec![vec![1]]).unwrap(),
+                endpoint_hosts: vec!["169.254.169.254".into(), "fd00:ec2::254".into()],
+                audience: None,
+                client_id: "configured-client".into(),
+                client_secret: Secret::new("never sent"),
+                rules: vec![MethodRule::any(Method::Password)],
+            }),
+            MemoryBudget::new(8 << 20),
+            Arc::new(TestClock(AtomicI64::new(0))),
+            Some(script.clone()),
+        ).await;
+        assert_eq!(auth.err().unwrap().code.name, "rtdb.auth/oidc-discovery", "{field} {destination}");
+        assert!(script.responses.lock().await.is_empty());
+        assert!(script.forms.lock().await.is_empty());
+    }
 }

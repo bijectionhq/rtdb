@@ -10,8 +10,7 @@ use std::{
     time::Duration,
 };
 
-use async_trait::async_trait;
-use rtdb_auth::{AuthConfig, Authenticator, HttpRequest, HttpResponse, HttpTransport, Secret};
+use rtdb_auth::{AuthConfig, Authenticator, Secret};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_database::read_tokens::ReadTokens;
 use rtdb_flight_sql::{FlightPorts, FlightTransport, ServerDriver, ServerHandle};
@@ -25,17 +24,13 @@ use rtdb_session::serving::Attachment;
 use rtdb_effects::{WallClock, WallTime};
 use crate::fixtures::placed_cell::PlacedCell;
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
-use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp}, rtdb_keys::lineage::TableIids};
+use {rtdb_value::{error::Result, id::TableRef, timestamp::Timestamp}, rtdb_keys::lineage::TableIids};
 use sha2::{Digest, Sha256};
 use tokio::task::JoinHandle;
 use uuid::Uuid;
-const HTTP_2: rtdb_value::error::Code = rtdb_value::error::Code::new("test/http", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal));
 
 pub const DEFAULT_DATABASE: &str = "xtdb";
 
-pub struct NoHttp;
-#[async_trait]
-impl HttpTransport for NoHttp { async fn request(&self, _: HttpRequest) -> Result<HttpResponse> { Err(Anomaly::from_code(HTTP_2, "Unexpected HTTP request")) } }
 pub struct Metrics;
 impl CatalogMetrics for Metrics { fn metrics(&self) -> Result<CatalogRows<CatalogMetric>> { Ok(CatalogRows::new(Vec::new(), Arc::new(()))) } }
 pub struct TickClock(pub AtomicI64);
@@ -159,7 +154,7 @@ impl Running {
 
     async fn open(setup: Setup, cell: Arc<PlacedCell>, ticks: Arc<TickClock>, names: Names) -> Self {
         let node_clock: Arc<dyn WallClock> = ticks.clone();
-        let auth = Authenticator::open(AuthConfig::SingleRootUser { password: setup.password.as_deref().map(Secret::new) }, MemoryBudget::new(64 << 20), node_clock.clone(), Arc::new(NoHttp)).await.unwrap();
+        let auth = Authenticator::open(AuthConfig::SingleRootUser { password: setup.password.as_deref().map(Secret::new) }, MemoryBudget::new(64 << 20), node_clock.clone(), None).await.unwrap();
         let services = NodeServices { clock: node_clock.clone(), tracer: setup.tracer.clone(),
             ..crate::fixtures::node::local_services(Arc::new(rtdb_session::AuthenticatorRoleAuthorization(auth.clone())), auth.clone(), Arc::new(Metrics)) };
         let (node, driver) = crate::fixtures::node::open(setup.options.clone(), services).await.unwrap(); let node_task = tokio::spawn(driver.run());

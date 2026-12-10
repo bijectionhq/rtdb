@@ -7,7 +7,7 @@
       "rules": [{"method": true, "user": true, "remoteAddress": true}]
     },
     "!OpenIdConnect": {
-      "issuerUrl": true, "issuerCaCertificate": true, "audience": true, "clientId": true, "clientSecret": true,
+      "issuerUrl": true, "issuerCaCertificate": true, "endpointHosts": true, "audience": true, "clientId": true, "clientSecret": true,
       "rules": [{"method": true, "user": true, "remoteAddress": true}]
     }
   }},

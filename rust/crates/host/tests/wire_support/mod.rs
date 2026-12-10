@@ -3,8 +3,7 @@
 use rtdb_cell::seat::Seat;
 use std::sync::{Arc, atomic::{AtomicI64, Ordering}};
 use std::time::Duration;
-use async_trait::async_trait;
-use rtdb_auth::{AuthConfig, Authenticator, HttpRequest, HttpResponse, HttpTransport, Secret};
+use rtdb_auth::{AuthConfig, Authenticator, Secret};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_session::node_runtime::{Node, NodeOptions, NodeServices};
 use rtdb_database::attached::PlacementAt;
@@ -13,20 +12,16 @@ use rtdb_effects::{WallClock, WallTime};
 use crate::fixtures::placed_cell::PlacedCell;
 use rtdb_pgwire::{ServerConfig, ServerDriver, ServerHandle};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
-use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
+use rtdb_value::{error::Result, timestamp::Timestamp};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio::task::JoinHandle;
 use uuid::Uuid;
-const HTTP_2: rtdb_value::error::Code = rtdb_value::error::Code::new("test/http", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal));
 
 const DATABASE: Uuid = Uuid::from_u128(0x5047_5749_5245);
 /// Past the test cell's flush age, so that the next flush cuts.
 const FLUSH_AGE_MICROS: i64 = 61_000_000;
 
-struct NoHttp;
-#[async_trait]
-impl HttpTransport for NoHttp { async fn request(&self, _: HttpRequest) -> Result<HttpResponse> { Err(Anomaly::from_code(HTTP_2, "Unexpected HTTP request")) } }
 struct Metrics;
 impl CatalogMetrics for Metrics { fn metrics(&self) -> Result<CatalogRows<CatalogMetric>> { Ok(CatalogRows::new(Vec::new(), Arc::new(()))) } }
 
@@ -72,7 +67,7 @@ impl Running {
         let multi = Arc::new(Attachment::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory)).with_writer_gate());
 
         let node_clock: Arc<dyn WallClock> = Arc::new(clock.clone());
-        let auth = Authenticator::open(authentication, MemoryBudget::new(64 << 20), Arc::clone(&node_clock), Arc::new(NoHttp)).await.unwrap();
+        let auth = Authenticator::open(authentication, MemoryBudget::new(64 << 20), Arc::clone(&node_clock), None).await.unwrap();
         let mut services = NodeServices { clock: node_clock, ..crate::fixtures::node::local_services(Arc::new(rtdb_session::AuthenticatorRoleAuthorization(auth.clone())), auth.clone(), Arc::new(Metrics)) };
         configure(&mut services);
         let (node, driver) = crate::fixtures::node::open(NodeOptions::default(), services).await.unwrap();

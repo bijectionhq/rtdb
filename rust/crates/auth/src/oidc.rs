@@ -1,7 +1,10 @@
+use std::num::NonZeroUsize;
+
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
+use rtdb_outbound::{Destination, EgressPolicy, HostRule, HttpAuth, HttpExchange, HttpMethod, HttpRequest, NonZeroTimeout, TransportSecurity, TrustAnchors};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_effects::WallClock;
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
@@ -11,31 +14,74 @@ use tokio_util::sync::CancellationToken;
 use url::Url;
 
 use crate::{
-    AccessPolicy, AccountIdentity, Authority, HttpRequest, HttpResponse, HttpTransport, MethodRule,
+    AccessPolicy, AccountIdentity, Authority, MethodRule,
     OidcSub, Principal, Secret,
 };
 
 #[derive(Clone, Debug)]
 pub struct OidcConfig {
     pub issuer_url: Url,
-    pub issuer_ca_pem: Option<String>,
+    pub issuer_anchors: TrustAnchors,
+    pub endpoint_hosts: Vec<String>,
     pub audience: Option<String>,
     pub client_id: String,
     pub client_secret: Secret,
     pub rules: Vec<MethodRule>,
 }
 
+impl OidcConfig {
+    /// The issuer and explicitly configured endpoint hosts share a pinned HTTPS scope.
+    pub fn egress(&self) -> EgressPolicy {
+        let issuer = self.issuer_url.host_str().into_iter()
+            .map(|host| host.trim_start_matches('[').trim_end_matches(']'));
+        EgressPolicy {
+            allowed_hosts: issuer.chain(self.endpoint_hosts.iter().map(String::as_str))
+                .map(|host| HostRule::Exact(host.to_owned())).collect(),
+            allow_private: true,
+            ..EgressPolicy::default()
+        }
+    }
+}
+
+const MAXIMUM_RESPONSE_BYTES: NonZeroUsize = NonZeroUsize::new(4 << 20).unwrap();
+
+struct JsonResponse {
+    status: u16,
+    body: Value,
+    _reservation: Arc<MemoryReservation>,
+}
+
+impl JsonResponse {
+    async fn exchange(http: &dyn HttpExchange, memory: &Arc<MemoryBudget>, request: HttpRequest) -> Result<Self> {
+        let response = http.execute(request).await?;
+        if response.body.len() > MAXIMUM_RESPONSE_BYTES.get() { return Err(body_limit()); }
+        let body = serde_json::from_slice(&response.body)
+            .map_err(|_| Anomaly::from_code(crate::errors::INVALID_RESPONSE, "OIDC endpoint returned invalid JSON"))?;
+        let reservation = memory.reserve(json_bytes(&body)?)?;
+        Ok(Self { status: response.status, body, _reservation: reservation })
+    }
+}
+
+fn request(destination: Destination, security: TransportSecurity, method: HttpMethod) -> HttpRequest {
+    HttpRequest {
+        destination, security, method, headers: Vec::new(), body: Vec::new().into(), auth: HttpAuth::None,
+        timeout: NonZeroTimeout::from_secs(30).expect("positive OIDC deadline"),
+        maximum_response_bytes: MAXIMUM_RESPONSE_BYTES,
+    }
+}
+
 pub(crate) struct Provider {
     issuer: Url,
     audience: Option<String>,
-    token_endpoint: Url,
-    userinfo_endpoint: Url,
-    device_endpoint: Option<Url>,
+    token_endpoint: Destination,
+    userinfo_endpoint: Destination,
+    device_endpoint: Option<Destination>,
     client_id: String,
     client_secret: Secret,
     pub rules: Vec<MethodRule>,
     wall: Arc<dyn WallClock>,
-    http: Arc<dyn HttpTransport>,
+    http: Arc<dyn HttpExchange>,
+    security: TransportSecurity,
     memory: Arc<MemoryBudget>,
 }
 
@@ -128,28 +174,37 @@ impl Provider {
         config: OidcConfig,
         memory: Arc<MemoryBudget>,
         wall: Arc<dyn WallClock>,
-        http: Arc<dyn HttpTransport>,
+        http: Arc<dyn HttpExchange>,
     ) -> Result<Arc<Self>> {
-        let discovery_url = Url::parse(&format!(
-            "{}/.well-known/openid-configuration",
-            config.issuer_url.as_str().trim_end_matches('/'),
-        ))
-        .map_err(|_| discovery_failed("Invalid OIDC discovery URL"))?;
-        let response = http.request(HttpRequest::Get { url: discovery_url.clone(), bearer: None }).await
-            .map_err(|_| discovery_failed(format!("Error thrown when fetching OIDC configuration from {discovery_url}")))?;
+        let policy = config.egress();
+        let admit = |url: &str| -> Result<Destination> {
+            policy.admit_url(url).map_err(|_| discovery_failed("OIDC endpoint is outside its HTTPS egress grant"))
+        };
+        admit(config.issuer_url.as_str())?;
+        if config.issuer_url.query().is_some() || config.issuer_url.fragment().is_some() {
+            return Err(discovery_failed("OIDC issuer must be an HTTPS URL without a query or fragment"));
+        }
+        let discovery_url = format!("{}/.well-known/openid-configuration", config.issuer_url.as_str().trim_end_matches('/'));
+        let security = TransportSecurity::VerifiedTls {
+            anchors: config.issuer_anchors, server_name: None, client_identity: None,
+        };
+        let discovery = request(admit(&discovery_url)?, security.clone(), HttpMethod::Get);
+        let response = JsonResponse::exchange(http.as_ref(), &memory, discovery).await
+            .map_err(|_| discovery_failed("Error fetching OIDC configuration"))?;
         if response.status != 200 {
-            return Err(discovery_failed(format!("Failed to discover OIDC configuration from {discovery_url}"))
+            return Err(discovery_failed("Failed to discover OIDC configuration")
                 .with_context("status", response.status.into()));
         }
-        let endpoint = |name: &str| -> Result<Url> {
-            let value = response.body.get(name).and_then(Value::as_str).ok_or_else(|| {
-                discovery_failed(format!("OIDC configuration missing required {name} from {discovery_url}"))
+        let endpoint = |name: &str| -> Result<Destination> {
+            let url = response.body.get(name).and_then(Value::as_str).ok_or_else(|| {
+                discovery_failed(format!("OIDC configuration missing required {name}"))
             })?;
-            Url::parse(value).map_err(|_| discovery_failed(format!("OIDC configuration contains invalid {name}")))
+            admit(url)
         };
         let device_endpoint = response.body.get("device_authorization_endpoint")
             .map(|_| endpoint("device_authorization_endpoint"))
             .transpose()?;
+        if response.body.get("jwks_uri").is_some() { endpoint("jwks_uri")?; }
         let token_endpoint = endpoint("token_endpoint")?;
         let userinfo_endpoint = endpoint("userinfo_endpoint")?;
         Ok(Arc::new(Self {
@@ -163,6 +218,7 @@ impl Provider {
             rules: config.rules,
             wall,
             http,
+            security,
             memory,
         }))
     }
@@ -182,14 +238,31 @@ impl Provider {
         fields([("client_id", self.client_id.as_str()), ("client_secret", self.client_secret.expose())])
     }
 
-    async fn token(&self, fields: BTreeMap<String, Secret>) -> Result<HttpResponse> {
+    async fn token(&self, fields: BTreeMap<String, Secret>) -> Result<JsonResponse> {
         let mut body = self.base_fields();
         body.extend(fields);
-        self.http.request(HttpRequest::Form { url: self.token_endpoint.clone(), fields: body }).await
+        self.post_form(&self.token_endpoint, body).await
     }
 
-    async fn userinfo(&self, token: &Token) -> Result<HttpResponse> {
-        self.http.request(HttpRequest::Get { url: self.userinfo_endpoint.clone(), bearer: Some(token.access.clone()) }).await
+    async fn userinfo(&self, token: &Token) -> Result<JsonResponse> {
+        let mut request = request(self.userinfo_endpoint.clone(), self.security.clone(), HttpMethod::Get);
+        request.auth = HttpAuth::Bearer(zeroize::Zeroizing::new(token.access.expose().to_owned()));
+        JsonResponse::exchange(self.http.as_ref(), &self.memory, request).await
+    }
+
+    async fn post_form(&self, destination: &Destination, fields: BTreeMap<String, Secret>) -> Result<JsonResponse> {
+        let capacity = fields.iter().try_fold(0usize, |size, (key, value)| {
+            size.checked_add(key.len())?.checked_add(value.expose().len())?.checked_add(2)
+        }).and_then(|size| size.checked_mul(3)).ok_or_else(body_limit)?;
+        let reservation = self.memory.reserve(capacity)?;
+        let mut encoder = url::form_urlencoded::Serializer::new(String::with_capacity(capacity));
+        for (key, value) in &fields { encoder.append_pair(key, value.expose()); }
+        let mut request = request(destination.clone(), self.security.clone(), HttpMethod::Post);
+        request.headers.push(("content-type".into(), "application/x-www-form-urlencoded".into()));
+        request.body = bytes::Bytes::from_owner(FormBody {
+            bytes: zeroize::Zeroizing::new(encoder.finish().into_bytes()), _reservation: reservation,
+        });
+        JsonResponse::exchange(self.http.as_ref(), &self.memory, request).await
     }
 
     /// The UserInfo account of `token` and its refreshable credentials. RTDB reads only `sub` (and `aud` when an
@@ -197,7 +270,7 @@ impl Provider {
     async fn authenticate_token(self: &Arc<Self>, token: Token, grant: RefreshGrant) -> Result<(AccountIdentity, Credentials)> {
         let response = self.userinfo(&token).await?;
         if response.status != 200 {
-            return Err(Anomaly::from_code(crate::errors::FAILED, format!("Failed to obtain user info from {}", self.userinfo_endpoint))
+            return Err(Anomaly::from_code(crate::errors::FAILED, format!("Failed to obtain user info from {}", self.userinfo_endpoint.authority()))
             .with_context("status", response.status.into()));
         }
         if !self.audience_matches(&response.body) {
@@ -283,9 +356,9 @@ impl Provider {
         })?;
         let mut body = self.base_fields();
         body.insert("scope".into(), Secret::new("openid"));
-        let response = self.http.request(HttpRequest::Form { url: endpoint.clone(), fields: body }).await?;
+        let response = self.post_form(endpoint, body).await?;
         if response.status != 200 {
-            return Err(Anomaly::from_code(crate::errors::FAILED, format!("Failed to obtain device info from {endpoint}"))
+            return Err(Anomaly::from_code(crate::errors::FAILED, format!("Failed to obtain device info from {}", endpoint.authority()))
                 .with_context("status", response.status.into()));
         }
         let interval = response.body.get("interval").and_then(Value::as_u64)
@@ -395,4 +468,26 @@ fn refresh_failed(status: Option<u16>) -> Anomaly {
 
 fn invalid(message: impl Into<String>) -> Anomaly {
     Anomaly::from_code(crate::errors::INVALID_RESPONSE, message)
+}
+
+struct FormBody {
+    bytes: zeroize::Zeroizing<Vec<u8>>,
+    _reservation: Arc<MemoryReservation>,
+}
+
+impl AsRef<[u8]> for FormBody {
+    fn as_ref(&self) -> &[u8] { self.bytes.as_slice() }
+}
+
+fn body_limit() -> Anomaly {
+    Anomaly::from_code(crate::errors::RESPONSE_TOO_LARGE, "OIDC exchange exceeds its byte limit")
+}
+fn json_bytes(value: &Value) -> Result<usize> {
+    let extra = match value {
+        Value::String(value) => value.capacity(),
+        Value::Array(values) => values.iter().try_fold(values.capacity() * std::mem::size_of::<Value>(), |bytes, value| bytes.checked_add(json_bytes(value)?).ok_or_else(body_limit))?,
+        Value::Object(values) => values.iter().try_fold(values.len() * (std::mem::size_of::<Value>() + 96), |bytes, (key, value)| bytes.checked_add(key.capacity()).and_then(|bytes| bytes.checked_add(json_bytes(value).ok()?)).ok_or_else(body_limit))?,
+        _ => 0,
+    };
+    std::mem::size_of::<Value>().checked_add(extra).ok_or_else(body_limit)
 }

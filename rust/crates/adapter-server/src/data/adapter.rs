@@ -1020,7 +1020,7 @@ pub(crate) fn purge_receipt(
 
 #[cfg(test)]
 mod tests {
-    use rtdb_auth::{AuthConfig, Authenticator, HttpRequest, HttpResponse, HttpTransport};
+    use rtdb_auth::{AuthConfig, Authenticator};
     use rtdb_budget::memory::MemoryBudget;
 
     use super::*;
@@ -1035,18 +1035,9 @@ mod tests {
         }));
     }
 
-    struct NoHttp;
-
-    #[async_trait::async_trait]
-    impl HttpTransport for NoHttp {
-        async fn request(&self, _: HttpRequest) -> rtdb_value::error::Result<HttpResponse> {
-            Err(Anomaly::from_code(rtdb_value::error::Code::new("test/http", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal)), "Unexpected HTTP request"))
-        }
-    }
-
     async fn call(writer_epoch: Option<u64>) -> Call<()> {
         let auth = Authenticator::open(
-            AuthConfig::default(), MemoryBudget::new(1 << 20), rtdb_effects::system::wall(), Arc::new(NoHttp),
+            AuthConfig::default(), MemoryBudget::new(1 << 20), rtdb_effects::system::wall(), None,
         ).await.unwrap();
         Call::unbound(
             rtdb_effects::system::monotonic(), rtdb_effects::system::wall(), auth.authenticate_trusted("client").unwrap(),

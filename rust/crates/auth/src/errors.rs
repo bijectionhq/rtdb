@@ -34,10 +34,6 @@ pub const HTTP: Code = Code::new(
     "rtdb.auth/http",
     Kind::Unavailable(UnavailableKind::Unavailable),
 );
-pub const HTTP_LIMIT: Code = Code::new(
-    "rtdb.auth/http-limit",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
 pub const INVALID_REMOTE_ADDRESS: Code = Code::new(
     "rtdb.auth/invalid-remote-address",
     Kind::Incorrect(IncorrectKind::Invalid),

@@ -3,7 +3,7 @@ use std::sync::Arc;
 use rtdb_tls::validation::PeerChainVerifier;
 use rtdb_value::error::{Anomaly, Result};
 use rustls::ClientConfig;
-use rustls_pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer, ServerName};
+use rustls_pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer, ServerName, pem::PemObject};
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
@@ -16,6 +16,16 @@ pub struct TrustAnchors {
 }
 
 impl TrustAnchors {
+    /// Parses explicit PEM roots and verifies that every certificate can be a trust anchor.
+    pub fn from_pem(pem: &[u8]) -> Result<Self> {
+        let invalid = |error: &dyn std::fmt::Display| Anomaly::from_code(crate::errors::OUTBOUND_TLS,
+            format!("Invalid TLS trust anchor bundle: {error}"));
+        let roots = CertificateDer::pem_slice_iter(pem).collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(|error| invalid(&error))?;
+        PeerChainVerifier::new(&roots).map_err(|error| invalid(&error))?;
+        Self::new(roots.into_iter().map(|certificate| certificate.as_ref().to_vec()).collect())
+    }
+
     pub fn new(certificates_der: Vec<Vec<u8>>) -> Result<Self> {
         if certificates_der.is_empty() {
             return Err(Anomaly::from_code(crate::errors::OUTBOUND_TLS, "VerifiedTls requires at least one pinned trust anchor certificate"));

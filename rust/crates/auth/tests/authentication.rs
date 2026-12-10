@@ -1,23 +1,17 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use async_trait::async_trait;
 use rtdb_auth::*;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_effects::{WallClock, WallTime};
-use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
+use rtdb_value::timestamp::Timestamp;
 
-struct NoHttp;
-#[async_trait]
-impl HttpTransport for NoHttp {
-    async fn request(&self, _: HttpRequest) -> Result<HttpResponse> { Err(Anomaly::from_code(rtdb_value::error::Code::new("test/http", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal)), "Unexpected HTTP request")) }
-}
 struct FixedWall;
 impl WallClock for FixedWall {
     fn now(&self) -> WallTime { WallTime::from_secs(1_700_000_000).unwrap() }
 }
 async fn open(config: AuthConfig) -> Arc<Authenticator> {
-    Authenticator::open(config, MemoryBudget::new(128 << 20), Arc::new(FixedWall), Arc::new(NoHttp)).await.unwrap()
+    Authenticator::open(config, MemoryBudget::new(128 << 20), Arc::new(FixedWall), None).await.unwrap()
 }
 
 #[test]
@@ -121,7 +115,7 @@ async fn concurrent_argon2_logins_leave_the_query_budget_alone() {
     let hash = PasswordHash::argon2id("secret", &MemoryBudget::new(64 << 20)).unwrap();
     let memory = MemoryBudget::new(1 << 20);
     let config = AuthConfig::UserList { users: BTreeMap::from([("alice".into(), hash)]), rules: vec![MethodRule::any(Method::Password)], grants: Default::default() };
-    let auth = Authenticator::open(config, Arc::clone(&memory), Arc::new(FixedWall), Arc::new(NoHttp)).await.unwrap();
+    let auth = Authenticator::open(config, Arc::clone(&memory), Arc::new(FixedWall), None).await.unwrap();
     let (first, second, wrong) = tokio::join!(auth.verify_password("alice", "secret"), auth.verify_password("alice", "secret"), auth.verify_password("alice", "wrong"));
     assert_eq!(first.unwrap().user_id(), Some("alice"));
     assert_eq!(second.unwrap().user_id(), Some("alice"));

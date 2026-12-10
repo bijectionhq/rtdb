@@ -84,12 +84,12 @@ USES = {
     'resolve': 'sql tx',
     'edge': 'cell identity net',  # Net supervises edge listeners and owns their sockets and TLS.
     'cell': 'database',
-    'auth': 'trust',
+    'auth': 'outbound trust',
     'session': 'auth cell database keys log tx',
     'adapter-api': 'trust',
     'adapter-server': 'grpc native-api trust log net tx',  # Peer relays carry NetStream.
     'shard-api': 'tx writer',
-    'flight-sql': 'grpc net trust',
+    'flight-sql': 'grpc net outbound trust',
     'grpc': 'tx',
     'native-api': 'grpc trust keys tx',
     'deploy': 'cloud-identity host',

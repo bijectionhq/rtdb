@@ -45,38 +45,40 @@ mod tests {
 
     #[tokio::test]
     async fn oidc_client_credentials_ignore_custom_claims_and_authenticate_account() {
-        use rtdb_auth::{AuthConfig, HttpRequest, HttpResponse, HttpTransport, MethodRule, OidcConfig, Secret};
+        use rtdb_auth::{AuthConfig, MethodRule, OidcConfig, Secret};
         use rtdb_budget::memory::MemoryBudget;
+        use rtdb_outbound::{HttpExchange, HttpRequest, HttpResponse};
         use serde_json::json;
 
-        struct Issuer(Arc<MemoryBudget>);
+        struct Issuer;
 
         #[async_trait::async_trait]
-        impl HttpTransport for Issuer {
-            async fn request(&self, request: HttpRequest) -> rtdb_value::error::Result<HttpResponse> {
-                let body = match request {
-                    HttpRequest::Get { bearer: None, .. } => json!({
+        impl HttpExchange for Issuer {
+            async fn execute(&self, request: HttpRequest) -> rtdb_value::error::Result<HttpResponse> {
+                let body = match request.destination.path_and_query() {
+                    Some("/.well-known/openid-configuration") => json!({
                         "token_endpoint": "https://issuer.example/token",
                         "userinfo_endpoint": "https://issuer.example/userinfo",
                     }),
-                    HttpRequest::Form { .. } => json!({"access_token":"token", "expires_in":60}),
-                    HttpRequest::Get { bearer: Some(_), .. } => {
+                    Some("/token") => json!({"access_token":"token", "expires_in":60}),
+                    Some("/userinfo") => {
                         json!({ "sub":"client", "rtdb_label_scope": { "ignored": true } })
                     }
+                    path => panic!("unexpected OIDC endpoint {path:?}"),
                 };
-                HttpResponse::new(200, body, &self.0)
+                HttpResponse::json(200, &body)
             }
         }
 
         let memory = MemoryBudget::new(8 << 20);
         let authenticator = Authenticator::open(AuthConfig::OpenIdConnect(OidcConfig {
             issuer_url: "https://issuer.example".parse().unwrap(),
-            issuer_ca_pem: None,
+            issuer_anchors: rtdb_outbound::TrustAnchors::new(vec![vec![1]]).unwrap(),            endpoint_hosts: Vec::new(),
             audience: None,
             client_id: "rtdb".into(),
             client_secret: Secret::new("configured"),
             rules: vec![MethodRule::any(Method::ClientCredentials)],
-        }), memory.clone(), rtdb_effects::system::wall(), Arc::new(Issuer(memory))).await.unwrap();
+        }), memory.clone(), rtdb_effects::system::wall(), Some(Arc::new(Issuer))).await.unwrap();
         let mut request = Request::new(());
         request.metadata_mut().insert("authorization", "Client Y2xpZW50OnNlY3JldA==".parse().unwrap());
         let credentials = Credentials::parse(request.metadata().as_ref()).unwrap();
@@ -88,17 +90,15 @@ mod tests {
 
     #[tokio::test]
     async fn trust_and_password_logins_produce_configured_principal() {
-        use rtdb_auth::{AuthConfig, NativeHttp, Secret};
+        use rtdb_auth::{AuthConfig, Secret};
         use rtdb_budget::memory::MemoryBudget;
-        use std::time::Duration;
 
         let memory = MemoryBudget::new(1 << 20);
         let mut request = Request::new(());
         request.metadata_mut().insert("authorization", "Basic eHRkYjpzZWNyZXQ=".parse().unwrap());
         let credentials = Credentials::parse(request.metadata().as_ref()).unwrap();
         for password in [None, Some(Secret::new("secret"))] {
-            let http = Arc::new(NativeHttp::new(memory.clone(), Duration::from_secs(1), 1024).unwrap());
-            let auth = Authenticator::open(AuthConfig::SingleRootUser { password }, memory.clone(), rtdb_effects::system::wall(), http).await.unwrap();
+            let auth = Authenticator::open(AuthConfig::SingleRootUser { password }, memory.clone(), rtdb_effects::system::wall(), None).await.unwrap();
             let caller = Authentication::new(auth, keyring()).authenticate(&credentials, None).await.unwrap();
             assert_eq!(caller.principal.user_id(), Some("xtdb"));
             assert!(caller.principal.capability().is_none());
@@ -169,30 +169,32 @@ mod tests {
 
     #[tokio::test]
     async fn authentication_rejection_messages_match_xtdb_authn() {
-        use rtdb_auth::{AuthConfig, HttpRequest, HttpResponse, HttpTransport, MethodRule, OidcConfig, Secret};
+        use rtdb_auth::{AuthConfig, MethodRule, OidcConfig, Secret};
         use rtdb_budget::memory::MemoryBudget;
+        use rtdb_outbound::{HttpExchange, HttpRequest, HttpResponse};
         use serde_json::json;
 
-        struct Issuer(Arc<MemoryBudget>);
+        struct Issuer;
         #[async_trait::async_trait]
-        impl HttpTransport for Issuer {
-            async fn request(&self, request: HttpRequest) -> rtdb_value::error::Result<HttpResponse> {
-                let body = match request {
-                    HttpRequest::Get { bearer: None, .. } => json!({
+        impl HttpExchange for Issuer {
+            async fn execute(&self, request: HttpRequest) -> rtdb_value::error::Result<HttpResponse> {
+                let body = match request.destination.path_and_query() {
+                    Some("/.well-known/openid-configuration") => json!({
                         "token_endpoint": "https://issuer.example/token",
                         "userinfo_endpoint": "https://issuer.example/userinfo",
                     }),
-                    HttpRequest::Form { .. } => json!({"access_token": "token", "expires_in": 60}),
-                    HttpRequest::Get { bearer: Some(_), .. } => json!({"sub": "client"}),
+                    Some("/token") => json!({"access_token": "token", "expires_in": 60}),
+                    Some("/userinfo") => json!({"sub": "client"}),
+                    path => panic!("unexpected OIDC endpoint {path:?}"),
                 };
-                HttpResponse::new(200, body, &self.0)
+                HttpResponse::json(200, &body)
             }
         }
 
         let memory = MemoryBudget::new(8 << 20);
         let authenticator = Authenticator::open(AuthConfig::OpenIdConnect(OidcConfig {
             issuer_url: "https://issuer.example".parse().unwrap(),
-            issuer_ca_pem: None,
+            issuer_anchors: rtdb_outbound::TrustAnchors::new(vec![vec![1]]).unwrap(),            endpoint_hosts: Vec::new(),
             audience: None,
             client_id: "rtdb".into(),
             client_secret: Secret::new("configured"),
@@ -201,7 +203,7 @@ mod tests {
                 MethodRule { method: Method::DeviceAuth, user: Some("dev".into()), remote_address: None },
                 MethodRule { method: Method::Password, user: Some("client".into()), remote_address: None },
             ],
-        }), memory.clone(), rtdb_effects::system::wall(), Arc::new(Issuer(memory))).await.unwrap();
+        }), memory.clone(), rtdb_effects::system::wall(), Some(Arc::new(Issuer))).await.unwrap();
         let auth = Authentication::new(authenticator, keyring());
 
         let err = auth.authenticate(&Credentials::None, None).await.err().unwrap();
@@ -252,24 +254,26 @@ mod tests {
 
     #[tokio::test]
     async fn authentication_rejections_match_xtdb_messages() {
-        use rtdb_auth::{AuthConfig, HttpRequest, HttpResponse, HttpTransport, MethodRule, OidcConfig, Secret};
+        use rtdb_auth::{AuthConfig, MethodRule, OidcConfig, Secret};
         use rtdb_budget::memory::MemoryBudget;
+        use rtdb_outbound::{HttpExchange, HttpRequest, HttpResponse};
         use serde_json::json;
 
-        struct Issuer(Arc<MemoryBudget>);
+        struct Issuer;
 
         #[async_trait::async_trait]
-        impl HttpTransport for Issuer {
-            async fn request(&self, request: HttpRequest) -> rtdb_value::error::Result<HttpResponse> {
-                let body = match request {
-                    HttpRequest::Get { bearer: None, .. } => json!({
+        impl HttpExchange for Issuer {
+            async fn execute(&self, request: HttpRequest) -> rtdb_value::error::Result<HttpResponse> {
+                let body = match request.destination.path_and_query() {
+                    Some("/.well-known/openid-configuration") => json!({
                         "token_endpoint": "https://issuer.example/token",
                         "userinfo_endpoint": "https://issuer.example/userinfo",
                     }),
-                    HttpRequest::Form { .. } => json!({"access_token": "token", "expires_in": 60}),
-                    HttpRequest::Get { bearer: Some(_), .. } => json!({"sub": "alice"}),
+                    Some("/token") => json!({"access_token": "token", "expires_in": 60}),
+                    Some("/userinfo") => json!({"sub": "alice"}),
+                    path => panic!("unexpected OIDC endpoint {path:?}"),
                 };
-                HttpResponse::new(200, body, &self.0)
+                HttpResponse::json(200, &body)
             }
         }
 
@@ -279,12 +283,12 @@ mod tests {
             async move {
                 let authenticator = Authenticator::open(AuthConfig::OpenIdConnect(OidcConfig {
                     issuer_url: "https://issuer.example".parse().unwrap(),
-                    issuer_ca_pem: None,
+                    issuer_anchors: rtdb_outbound::TrustAnchors::new(vec![vec![1]]).unwrap(),                    endpoint_hosts: Vec::new(),
                     audience: None,
                     client_id: "rtdb".into(),
                     client_secret: Secret::new("configured"),
                     rules,
-                }), Arc::clone(&memory), rtdb_effects::system::wall(), Arc::new(Issuer(memory))).await.unwrap();
+                }), Arc::clone(&memory), rtdb_effects::system::wall(), Some(Arc::new(Issuer))).await.unwrap();
                 Authentication::new(authenticator, keyring())
             }
         };

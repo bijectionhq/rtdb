@@ -146,9 +146,14 @@ impl ServerDriver {
             ) { Ok(tracing) => Some(tracing), Err(error) => { ::tracing::warn!("Failed to create tracer; tracing is disabled: {error}"); None } }
         } else { None };
         let tracer = tracing.as_ref().map(|(handle, _)| handle.recorder().clone() as Arc<dyn rtdb_observe::Tracer>);
-        let auth = Authenticator::open_native(
-            config.auth.clone(), Arc::clone(&memory), Arc::clone(effects.wall()), Duration::from_secs(30), 4 * 1024 * 1024,
-        ).await?;
+        let oidc: Option<Arc<dyn rtdb_outbound::HttpExchange>> = match &config.auth {
+            rtdb_auth::AuthConfig::OpenIdConnect(issuer) => {
+                let connector = rtdb_outbound::External::new(Arc::new(issuer.egress()), Arc::new(network.clone()));
+                Some(Arc::new(rtdb_outbound::HttpClient::new(connector, Arc::clone(&memory))))
+            }
+            _ => None,
+        };
+        let auth = Authenticator::open(config.auth.clone(), Arc::clone(&memory), Arc::clone(effects.wall()), oidc).await?;
         let authority: Arc<dyn TransactionAuthorization> =
             Arc::new(rtdb_session::AuthenticatorRoleAuthorization(auth.clone()));
         let (disk_cache, mut registrations) = crate::resources::open_disk_cache(&config, &memory, &metrics, Arc::clone(effects.monotonic()))?;

@@ -55,20 +55,33 @@ pub(super) fn decode(value: Yaml, environment: &impl Fn(&str) -> Option<String>)
             AuthConfig::UserList { users, rules: rules(fields.sequence("rules")?, Method::Password)?, grants }
         }
         "!OpenIdConnect" => {
+            let issuer_url: url::Url = fields.required_string("issuerUrl")?.parse()
+                .map_err(|_| invalid("issuerUrl must be an absolute HTTPS URL"))?;
+            if issuer_url.scheme() != "https" || issuer_url.host_str().is_none()
+                || !issuer_url.username().is_empty() || issuer_url.password().is_some()
+                || issuer_url.query().is_some() || issuer_url.fragment().is_some()
+            {
+                return Err(invalid("issuerUrl must be an HTTPS URL without credentials, query, or fragment"));
+            }
+            let pem = fields.required_string("issuerCaCertificate")?;
+            if pem.len() > 64 * 1024 {
+                return Err(invalid("issuerCaCertificate must be a PEM bundle up to 64 KiB"));
+            }
+            let issuer_anchors = rtdb_outbound::TrustAnchors::from_pem(pem.as_bytes())
+                .map_err(|_| invalid("issuerCaCertificate must contain valid pinned trust anchors"))?;
+            let endpoint_hosts = fields.sequence("endpointHosts")?.unwrap_or_default().into_iter()
+                .map(|value| {
+                    let host = scalar_string(&value, "endpointHosts")?;
+                    let host = url::Host::parse(&host).map_err(|_| invalid("endpointHosts must contain exact hostnames or IP literals"))?;
+                    Ok(host.to_string().trim_start_matches('[').trim_end_matches(']').to_owned())
+                }).collect::<Result<_>>()?;
             let config = OidcConfig {
-                issuer_url: fields.required_string("issuerUrl")?.parse()
-                    .map_err(|_| invalid("issuerUrl must be an absolute URL"))?,
-                issuer_ca_pem: fields.nullable_string("issuerCaCertificate")?,
+                issuer_url, issuer_anchors, endpoint_hosts,
                 audience: fields.nullable_string("audience")?,
                 client_id: fields.required_string("clientId")?,
                 client_secret: Secret::new(fields.required_string("clientSecret")?),
                 rules: rules(fields.sequence("rules")?, Method::Trust)?,
             };
-            if let Some(ca) = &config.issuer_ca_pem
-                && (config.issuer_url.scheme() != "https" || ca.trim().is_empty() || ca.len() > 64 * 1024)
-            {
-                return Err(invalid("issuerCaCertificate requires an HTTPS issuer and a PEM bundle up to 64 KiB"));
-            }
             AuthConfig::OpenIdConnect(config)
         }
         _ => return Err(invalid(format!("Unknown authentication configuration tag '{tag}'"))),

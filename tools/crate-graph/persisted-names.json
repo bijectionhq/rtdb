@@ -297,7 +297,6 @@
    "rtdb.auth/device-auth-unsupported",
    "rtdb.auth/failed",
    "rtdb.auth/http",
-   "rtdb.auth/http-limit",
    "rtdb.auth/invalid-remote-address",
    "rtdb.auth/invalid-response",
    "rtdb.auth/issuer-ca",
@@ -11408,6 +11407,12 @@
     "error.code rtdb.cell/peer-io"
    ],
    "reason": "ebc33567b2 added payload-free kept counts on erase; the peer-io code went with the net reshuffle"
+  },
+  {
+   "names": [
+    "error.code rtdb.auth/http-limit"
+   ],
+   "reason": "The outbound HTTP request requires a positive response limit by type."
   }
  ]
 }

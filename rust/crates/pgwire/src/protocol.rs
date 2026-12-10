@@ -1819,12 +1819,6 @@ mod tests {
         use std::time::Duration;
 
         struct Services;
-        #[async_trait::async_trait]
-        impl rtdb_auth::HttpTransport for Services {
-            async fn request(&self, _: rtdb_auth::HttpRequest) -> Result<rtdb_auth::HttpResponse> {
-                panic!("static authentication does not use HTTP");
-            }
-        }
         impl rtdb_observe::CatalogMetrics for Services {
             fn metrics(&self) -> Result<rtdb_observe::CatalogRows<rtdb_observe::CatalogMetric>> {
                 Ok(rtdb_observe::CatalogRows::new(Vec::new(), Arc::new(())))
@@ -1863,7 +1857,7 @@ mod tests {
         let fixtures = Arc::new(Services);
         let auth = rtdb_auth::Authenticator::open(
             rtdb_auth::AuthConfig::SingleRootUser { password: None },
-            MemoryBudget::new(1 << 20), rtdb_effects::system::wall(), fixtures.clone(),
+            MemoryBudget::new(1 << 20), rtdb_effects::system::wall(), None,
         ).await.unwrap();
         let identity = auth.authenticate_trusted("xtdb").unwrap();
         let services = rtdb_session::node_runtime::NodeServices {

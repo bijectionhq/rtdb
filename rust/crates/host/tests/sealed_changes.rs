@@ -1,6 +1,5 @@
 #![cfg(feature = "hosted")]
 
-const HTTP_2: rtdb_value::error::Code = rtdb_value::error::Code::new("test/http", rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::Internal));
 const POOL: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.test/pool", rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::NotFound));
 
 mod fixtures;
@@ -24,7 +23,7 @@ use rtdb_adapter_server::{
     },
 };
 use rtdb_auth::{
-    AuthConfig, Authenticator, HttpRequest, HttpResponse, HttpTransport, Method, MethodRule, PasswordHash,
+    AuthConfig, Authenticator, Method, MethodRule, PasswordHash,
     Principal,
 };
 use rtdb_budget::memory::MemoryBudget;
@@ -62,15 +61,6 @@ impl PoolLogs for CellLogs {
     }
 }
 
-struct NoHttp;
-
-#[async_trait::async_trait]
-impl HttpTransport for NoHttp {
-    async fn request(&self, _: HttpRequest) -> Result<HttpResponse> {
-        Err(Anomaly::from_code(HTTP_2, "Unexpected HTTP request"))
-    }
-}
-
 async fn reader(grants: &[&str]) -> Arc<Principal> {
     let auth = Authenticator::open(
         AuthConfig::UserList {
@@ -84,7 +74,7 @@ async fn reader(grants: &[&str]) -> Arc<Principal> {
         },
         MemoryBudget::new(1 << 20),
         rtdb_effects::system::wall(),
-        Arc::new(NoHttp),
+        None,
     )
     .await
     .unwrap();

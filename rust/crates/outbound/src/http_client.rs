@@ -63,6 +63,14 @@ pub struct HttpResponse {
     pub body: Bytes,
 }
 
+impl HttpResponse {
+    pub fn json(status: u16, body: &impl serde::Serialize) -> Result<Self> {
+        let body = serde_json::to_vec(body).map_err(|error| Anomaly::from_code(
+            crate::errors::OUTBOUND_HTTP, format!("Could not encode HTTP response JSON: {error}")))?;
+        Ok(Self { status, headers: Vec::new(), body: body.into() })
+    }
+}
+
 #[async_trait]
 pub trait HttpExchange: Send + Sync {
     async fn execute(&self, request: HttpRequest) -> Result<HttpResponse>;

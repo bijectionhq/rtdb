@@ -66,7 +66,6 @@ impl ChainAdmission {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
 
     use crate::AuthConfig;
     use rtdb_trust::trust_roots::TrustRootFreshness;
@@ -86,8 +85,8 @@ mod tests {
 
     async fn admission() -> ChainAdmission {
         let memory = MemoryBudget::new(1 << 20);
-        let authenticator = Authenticator::open_native(
-            AuthConfig::SingleRootUser { password: None }, memory, rtdb_effects::system::wall(), Duration::from_secs(1), 1024,
+        let authenticator = Authenticator::open(
+            AuthConfig::SingleRootUser { password: None }, memory, rtdb_effects::system::wall(), None,
         ).await.unwrap();
         ChainAdmission::new(authenticator, Arc::new(Unreachable))
     }
