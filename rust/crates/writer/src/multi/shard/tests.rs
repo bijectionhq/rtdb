@@ -759,13 +759,13 @@ async fn four_shard_writers_run_as_their_own_tasks_each_appending_to_its_own_log
 }
 
 /// A verifier that opens every claim to `footprint`: its regions, or the whole database for `None`.
-struct Footprint(Option<Vec<rtdb_keys::claims::ClaimRegion>>);
+struct Footprint(Option<Vec<rtdb_value::claim::ClaimRegion>>);
 
 impl ClaimVerifier for Footprint {
     fn verify(&self, _: &Claim) -> Result<ClaimEvidence> {
         Ok(ClaimEvidence {
             basis: rtdb_value::coord::Cut::new([1; 16], 0),
-            footprint: self.0.clone().map_or_else(rtdb_keys::claims::ClaimFootprint::default, rtdb_keys::claims::ClaimFootprint::from_regions),
+            footprint: self.0.clone().map_or_else(rtdb_value::claim::ClaimFootprint::default, rtdb_value::claim::ClaimFootprint::from_regions),
             binding: rtdb_keys::claims::ClaimBinding::default(),
         })
     }
@@ -777,7 +777,7 @@ fn claiming(key: &[u8], anchor: Place) -> GuardedWrite {
 
 #[tokio::test]
 async fn a_shard_refuses_a_claim_that_reaches_another_shard_s_places() {
-    use rtdb_keys::claims::ClaimRegion;
+    use rtdb_value::claim::ClaimRegion;
 
     // A database per footprint: each writer opens over an empty head, and home trims the `Place` once a writer of
     // shard 1 applied it, so a second fresh writer of the same database would never learn its places.

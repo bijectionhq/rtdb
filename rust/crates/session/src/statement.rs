@@ -383,7 +383,7 @@ impl PreparedSql {
     }
 
     pub async fn open_tracked_query_columns(&self, context: Arc<QueryContext>, arguments: Vec<Value>, types: &[LogicalType])
-        -> Result<(QueryCursor, rtdb_keys::claims::ClaimFootprint)> {
+        -> Result<(QueryCursor, rtdb_value::claim::ClaimFootprint)> {
         self.open_query_batches(context, arguments, types, true, true, None).await
     }
 
@@ -411,7 +411,7 @@ impl PreparedSql {
     }
 
     pub async fn open_tracked_query_arrow(&self, context: Arc<QueryContext>, arguments: &FundedBatch, types: &[LogicalType])
-        -> Result<(QueryCursor, rtdb_keys::claims::ClaimFootprint)> {
+        -> Result<(QueryCursor, rtdb_value::claim::ClaimFootprint)> {
         let mut footprint = Default::default();
         let cursor = self.open_arrow(context, arguments, types, true, Some(&mut footprint), None).await?;
         Ok((cursor, footprint))
@@ -437,7 +437,7 @@ impl PreparedSql {
         arguments: &FundedBatch,
         types: &[LogicalType],
         columnar: bool,
-        claim: Option<&mut rtdb_keys::claims::ClaimFootprint>,
+        claim: Option<&mut rtdb_value::claim::ClaimFootprint>,
         claim_reads: Option<&rtdb_keys::claim_reads::ClaimReads>,
     ) -> Result<QueryCursor> {
         if arguments.as_record_batch().num_columns() != self.parameter_count() {
@@ -588,7 +588,7 @@ impl PreparedSql {
         columnar: bool,
         track: bool,
         claim_reads: Option<&rtdb_keys::claim_reads::ClaimReads>,
-    ) -> Result<(QueryCursor, rtdb_keys::claims::ClaimFootprint)> {
+    ) -> Result<(QueryCursor, rtdb_value::claim::ClaimFootprint)> {
         if arguments.len() != self.parameter_count() { return Err(parameter_error("Argument count differs from the prepared statement")); }
         arguments.iter_mut().try_for_each(rtdb_columnar::admit_execution_value)?;
         for (index, ty) in &self.data.options.parameter_types { arguments[*index] = rtdb_lang::cast(&arguments[*index], &rtdb_columnar::execution_type(ty), &context.timezone)?; }

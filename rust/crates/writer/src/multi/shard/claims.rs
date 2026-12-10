@@ -8,7 +8,8 @@ use std::sync::Arc;
 
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_fold_persisted::{head::HeadState, history::{PlacedRange, ShardPlacement}};
-use rtdb_keys::{claims::{Claim, ClaimEvidence, ClaimRegion, ClaimVerifier}, tokens::TokenKeyRing};
+use rtdb_keys::{claims::{Claim, ClaimEvidence, ClaimVerifier}, tokens::TokenKeyRing};
+use rtdb_value::claim::ClaimRegion;
 use rtdb_unit_store::crypt::tokens::verify_claims_in;
 use rtdb_value::{error::{Anomaly, Result}, id::{Place, TableRef}};
 use uuid::Uuid;

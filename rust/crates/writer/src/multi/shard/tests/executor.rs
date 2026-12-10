@@ -574,8 +574,8 @@ impl ClaimVerifier for AtBasis {
     fn verify(&self, _: &Claim) -> Result<rtdb_keys::claims::ClaimEvidence> {
         let (basis, iid) = *self.0.lock().unwrap();
         let footprint = match iid {
-            Some(iid) => rtdb_keys::claims::ClaimFootprint::from_regions(vec![rtdb_keys::claims::ClaimRegion::Row { table: orders(), iid }]),
-            None => rtdb_keys::claims::ClaimFootprint::default(),
+            Some(iid) => rtdb_value::claim::ClaimFootprint::from_regions(vec![rtdb_value::claim::ClaimRegion::Row { table: orders(), iid }]),
+            None => rtdb_value::claim::ClaimFootprint::default(),
         };
         Ok(rtdb_keys::claims::ClaimEvidence { basis, footprint, binding: rtdb_keys::claims::ClaimBinding::default() })
     }

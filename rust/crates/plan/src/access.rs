@@ -4,10 +4,10 @@ use arrow_array::{Array, cast::AsArray};
 use arrow_schema::DataType;
 use rtdb_columnar::ArrowCell;
 use rtdb_keys::{
-    claims::{ClaimFootprint, ClaimRegion},
     lineage::RowIids,
 };
 use rtdb_value::{
+    claim::{ClaimFootprint, ClaimRegion},
     error::Result,
     id::{EntityId, Iid, Place},
     value::Value,

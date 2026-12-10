@@ -48,6 +48,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- Per commit: `tidy(value): move bounded claim footprints beside row identities` (r3-edges). Built: no. From repo root, run `cargo test --locked -p rtdb-value --lib claim`, `cargo test --locked -p rtdb-keys --lib claim`, and `cargo test --locked -p rtdb-host --features hosted --test session_serving`.
+
 - Per commit: `tidy(host): assemble due signer custody in the host` (r3-edges). Built: no. From repo root, run `cargo test --locked -p rtdb-host --features hosted --lib grant_rotation_tests`, `cargo test --locked -p rtdb-host --features hosted --test sealed_changes`, and `cargo test --locked -p rtdb-unit-store --lib due_signing`.
 
 - Per commit: `tidy(lang): move catalog OID derivation out of pg-codec` (r3-edges). Built: no. From repo root, run `cargo test --locked -p rtdb-lang --lib pg_catalog`, `cargo test --locked -p rtdb-query --lib catalog_relation`, and `cargo test --locked -p rtdb-plan --test null_typing`.

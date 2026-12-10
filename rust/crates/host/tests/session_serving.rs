@@ -409,7 +409,8 @@ async fn multi_serving_scoped_requires_preserves_projected_coordinates() {
 #[tokio::test]
 async fn native_decisions_refuse_unreadable_versions_and_occ_conflicts() {
     use rtdb_database::transaction::OrderedTransaction;
-    use rtdb_keys::claims::{ClaimEvidence, ClaimFootprint, ClaimRegion};
+    use rtdb_keys::claims::ClaimEvidence;
+    use rtdb_value::claim::{ClaimFootprint, ClaimRegion};
     use rtdb_tx::transact::{Guard, Version};
     use rtdb_value::{error::ForbiddenKind, labels::ReaderScope};
 

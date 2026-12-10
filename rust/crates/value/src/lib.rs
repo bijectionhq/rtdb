@@ -2,6 +2,7 @@
 
 pub mod rendezvous;
 pub mod calendar;
+pub mod claim;
 #[cfg(feature = "arrow")]
 pub mod calendar_value;
 #[cfg(feature = "arrow")]

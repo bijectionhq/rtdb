@@ -8,7 +8,8 @@ pub(crate) use {
 use crate::transaction_api::settlement::Outcome;
 use {
     rtdb_value::{labels::LabelScope, error::{Anomaly, Result}, id::{EntityId, Place, TableRef}, time::Interval, logical::{LogicalType, TimeUnit}, ordered::StructFields, timestamp::Timestamp, value::Value, coord::Cut as Basis},
-    rtdb_keys::claims::{Claim, ClaimEvidence, ClaimRegion, ClaimVerifier},
+    rtdb_keys::claims::{Claim, ClaimEvidence, ClaimVerifier},
+    rtdb_value::claim::ClaimRegion,
     rtdb_format::SystemColumn,
 };
 mod valid_time;

@@ -11,7 +11,7 @@ use rtdb_observe::ExecutionSample;
 use rtdb_plan::{Catalog, Expr, PhysicalNode, Relation, RelationNode, Schema};
 use rtdb_observe::{ExecutionError, ExecutionTimer};
 use rtdb_value::{logical::{ListKind, LogicalType, ScalarType}, error::Result, value::Value};
-use rtdb_keys::claims::ClaimFootprint;
+use rtdb_value::claim::ClaimFootprint;
 
 use crate::{QueryContext, context::{Execution, cancelled}, invalid, trace::CursorTrace};
 use rtdb_query_operators::result::{ResultArrowSchema, cached_column_batch, check_output_width};

@@ -944,7 +944,7 @@ async fn query_parameter_binding_preserves_result_types_and_errors() {
 #[tokio::test]
 async fn query_parameter_binding_tracks_the_same_row_as_scalar_binding() {
     use arrow_array::UInt64Array;
-    use {rtdb_value::id::TableRef, rtdb_keys::claims::{Claim, ClaimRegion}};
+    use {rtdb_value::id::TableRef, rtdb_keys::claims::Claim, rtdb_value::claim::ClaimRegion};
 
     let running = Running::start(Some("secret"), FlightTransport::default()).await;
     let mut client = V1::connect(&running.server, Some("xtdb:secret")).await;
@@ -1238,7 +1238,7 @@ async fn rtdb_v1_capabilities_paging_and_stable_errors() {
 
 #[tokio::test]
 async fn rtdb_v1_tokens_survive_database_and_flight_restart() {
-    use {rtdb_value::id::{EntityId, TableRef}, rtdb_keys::claims::{Claim, ClaimRegion}};
+    use {rtdb_value::id::{EntityId, TableRef}, rtdb_keys::claims::Claim, rtdb_value::claim::ClaimRegion};
 
     let mut request = input("SELECT n FROM wire_rows WHERE _id = 1 OR _id = 2 ORDER BY _id");
     // The Flight SQL update acknowledgement does not select an applied v1 cut.

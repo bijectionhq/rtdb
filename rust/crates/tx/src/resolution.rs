@@ -272,7 +272,8 @@ mod tests {
 
     #[test]
     fn resolved_write_keeps_catalog_and_row_effects_typed_apart() {
-        use rtdb_keys::claims::{ClaimBinding, ClaimFootprint};
+        use rtdb_keys::claims::ClaimBinding;
+        use rtdb_value::claim::ClaimFootprint;
         use rtdb_value::{coord::Cut, id::{EntityId, TableRef}};
 
         let table = TableRef::new("public", "docs");

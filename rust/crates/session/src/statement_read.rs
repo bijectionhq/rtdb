@@ -18,7 +18,7 @@ use rtdb_columnar::{
         validate_argument_columns,
     },
 };
-use rtdb_keys::claims::ClaimFootprint;
+use rtdb_value::claim::ClaimFootprint;
 pub use rtdb_plan::Schema;
 use rtdb_plan::{Binder, QualifiedTable, TableBinding};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, Observation, QueryContext, QueryCpu, QueryCursor, QueryHost, QueryOptions, ReadSettings, open_source};
