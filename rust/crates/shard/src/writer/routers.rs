@@ -168,7 +168,7 @@ impl ShardWriter {
             let head = self.pipeline.durable().head();
             kernel.tables().iter().map(|table| head.catalog().l0_count(table)).max().unwrap_or(0)
         };
-        self.admit_quota(kernel.admission_bytes()?, max_l0).await
+        self.admit_quota(kernel.admission_bytes()?, max_l0, true).await
     }
 
     /// Whether this owner's calibration pass has work to look for ([`Self::calibrate_routers`]).
@@ -183,7 +183,7 @@ impl ShardWriter {
             ReadKey::Range { table: lifecycle.clone(), lo: Vec::new(), hi: Vec::new() },
             ReadKey::Range { table: models.clone(), lo: Vec::new(), hi: Vec::new() },
         ]);
-        let mut admission = self.admit_quota(0, 0).await?;
+        let mut admission = self.admit_quota(0, 0, true).await?;
         let stored = prefetch(&head, &self.buffers, &keys, head.cut(), &mut admission).await?;
         rtdb_tx::typed::routers::committed_routers(&stored.catalog_rows(&lifecycle)?, &stored.catalog_rows(&models)?, head.snapshot())
     }
@@ -337,7 +337,7 @@ impl ShardWriter {
         let table = router_generations_table();
         let models = router_models_table();
         let keys = BTreeSet::from([ReadKey::Range { table: table.clone(), lo: Vec::new(), hi: Vec::new() }]);
-        let mut admission = self.admit_quota(0, 0).await?;
+        let mut admission = self.admit_quota(0, 0, true).await?;
         let stored = prefetch(&head, &self.buffers, &keys, head.cut(), &mut admission).await?;
         let mut held = Vec::new();
         for (_, events) in stored.range(&table, &[], &[])? {

@@ -339,7 +339,7 @@ impl WriterCore {
             successors: options.successors.followed_successors(Arc::clone(&store), options.units.units().clone(), options.database),
         };
         let flush_cut = FlushCut::new(&options.limits, options.flush_max_age, Arc::clone(&options.memory));
-        let unpublished = UnpublishedBudget::new(options.limits)?;
+        let unpublished = UnpublishedBudget::behind(options.limits, options.reclaim.erasure_behind(options.database))?;
         let seat = seat::WriterState::unseated(&options);
         let erasure_reader = Arc::new(rtdb_fold_persisted::ledger::erase_ledger::ErasureReader::new(
             Arc::clone(&store),

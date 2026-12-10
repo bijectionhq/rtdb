@@ -6,7 +6,7 @@
       ],
       "require": {
         "every flushed data page supplies its attached units": "units\\.observe_page\\(page, memory\\)\\?;\\s*write_file_page\\(",
-        "a flushed descriptor carries the segment unit filter": "unit_filter: Some\\(units\\.encode\\(\\)\\?\\),"
+        "a flushed descriptor carries the segment unit filter": "unit_filter: Some\\(evidence\\.filter\\),"
       }
     },
     {
@@ -22,7 +22,7 @@
         "rust/crates/maintenance/src/key_tables.rs"
       ],
       "require": {
-        "a compaction descriptor carries its own output's filter": "let Normalized \\{[^}]*unit_filter \\} = output\\.normalize\\([\\s\\S]*?unit_filter: Some\\(unit_filter\\),"
+        "a compaction descriptor carries its own output's filter": "let Normalized \\{[^}]*unit_filter, unit_set \\} = output\\.normalize\\([\\s\\S]*?unit_filter: Some\\(unit_filter\\),"
       }
     },
     {
@@ -31,7 +31,7 @@
       ],
       "require": {
         "a missing filter cannot rule out a segment": "let Some\\(filter\\) = filter else \\{ return Ok\\(true\\) \\};",
-        "the filter hashes every binary attachment in each written put": "for unit in units\\.iter\\(\\) \\{\\s*if let Value::Binary\\(unit\\) = unit\\.as_ref\\(\\) \\{\\s*self\\.insert\\(UnitDigest::of\\(unit\\), memory\\)\\?;",
+        "the filter hashes every binary attachment in each written put": "for unit in units\\.iter\\(\\) \\{\\s*if let Value::Binary\\(unit\\) = unit\\.as_ref\\(\\) \\{\\s*self\\.observe_unit\\(UnitDigest::of\\(unit\\), memory\\)\\?;",
         "a candidate is retained when any probed digest is positive": "std::iter::once\\(first\\)\\.chain\\(units\\)\\.any\\(\\|unit\\| \\{\\s*let \\(first, step\\) = digest_hashes\\(unit\\);\\s*filter\\.contains_hashes\\(first, step\\)"
       }
     },

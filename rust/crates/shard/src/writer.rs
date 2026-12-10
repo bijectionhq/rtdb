@@ -881,7 +881,7 @@ impl ShardWriter {
             let head = self.pipeline.durable().head();
             request.tables().iter().map(|table| head.catalog().l0_count(table)).max().unwrap_or(0)
         };
-        self.admit_quota(request.admission_bytes()?, max_l0).await
+        self.admit_quota(request.admission_bytes()?, max_l0, erases(request)).await
     }
 
     /// Holds the room in this owner's block of `U` that `requests` need ([`ShardWriter::hold_quota`]): every one's admission bytes but
@@ -900,9 +900,12 @@ impl ShardWriter {
     /// Admits `bytes` against this shard's block of `U`, asking nobody: the block is leased once the placement this writer holds names
     /// owners, and a batch moves it before its admissions where it is short ([`ShardWriter::hold_quota`]). Every admission of this
     /// writer but a system `Xact`'s goes through it.
-    pub(super) async fn admit_quota(&self, bytes: u64, max_l0: u32) -> Result<Admission> {
+    ///
+    /// A write is refused `rtdb/erasure-behind` while this database's physical removal is throttled (SHARD-v2 §5.1 K11); an
+    /// admission that `erasing` (an erase, a router change or a resolution, the maintenance of its removal) never is.
+    pub(super) async fn admit_quota(&self, bytes: u64, max_l0: u32, erasing: bool) -> Result<Admission> {
         self.lease_quota();
-        self.unpublished.admit(bytes, max_l0)
+        if erasing { self.unpublished.admit_erasing(bytes, max_l0) } else { self.unpublished.admit(bytes, max_l0) }
     }
 
     /// Admission of one request ready to decide: [`ShardWriter::admit`] and a granted serving write's grant current.
@@ -1215,6 +1218,11 @@ fn row_cells(request: &GuardedWrite, head: &HeadState) -> Vec<RowCell> {
 pub(super) fn home_only(request: &GuardedWrite) -> bool {
     request.adapter_submit().is_some_and(|(_, submit)| submit.sweep_entries().is_none() && request.anchor.is_home())
         || !request.then.catalog.is_empty() || !request.otherwise.catalog.is_empty()
+}
+
+/// Whether `request` erases by unit, alone or beside writes: the physical-removal throttle never refuses it (SHARD-v2 §5.1 K11).
+pub(super) fn erases(request: &GuardedWrite) -> bool {
+    request.adapter_submit().is_some_and(|(_, submit)| submit.erases())
 }
 
 /// The refusal of a typed submission that defines or drops a table, or erases by unit, and writes a place another shard

@@ -54,7 +54,7 @@ impl SegmentCompactor {
                 job.output.through(),
             )?
             .with_epoch(job.output.epoch());
-            let Normalized { data: data_file, metadata: meta_file, summary, run_index, unit_filter } = output.normalize(
+            let Normalized { data: data_file, metadata: meta_file, summary, run_index, unit_filter, unit_set } = output.normalize(
                 &self.config,
                 &self.memory,
                 snapshot.stats_seed(),
@@ -68,7 +68,9 @@ impl SegmentCompactor {
                 return Err(crate::closed());
             }
             let meta = self.put_fresh(&mut names, &FIXED, meta_file).await?;
+            let unit_set = rtdb_fold_persisted::catalog::put_unit_set(&self.store, names.next(), &unit_set).await?;
             files.push(publication::File {
+                artefacts: unit_set.into_iter().collect(),
                 data: Some(data),
                 metadata: Some(meta),
                 trie_key: Some(key.to_string()),

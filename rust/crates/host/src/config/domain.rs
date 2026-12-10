@@ -3,7 +3,7 @@ use std::{path::PathBuf, time::Duration};
 use super::yaml::{Yaml, YamlFields};
 use rtdb_value::error::Result;
 
-use super::{duration, invalid};
+use super::{duration, integer, invalid};
 
 /// `domainStorage`: how a process runs its storage domain's databases. Which domain, and the media its objects and
 /// keys live on, are the deployment's (`rtdb-deploy`).
@@ -17,6 +17,17 @@ pub struct DomainSettings {
     /// `T_INFLIGHT`: how long past an erase's admission work opened before it is still served
     /// (`rtdb_fold_core::erasure::policy`).
     pub erase_inflight: Duration,
+    /// `LEGAL_ERASURE_BOUND`: how long after an erase's admission every version of its units may remain in the database's data
+    /// and derived files (SHARD-v2 §5.1 K11, X20). A stated setting per regime; the default is 30 days.
+    pub legal_erasure_bound: Duration,
+    /// How long a rewrite may take: the physical-removal job takes up every file holding a closed unit by the erase's legal
+    /// deadline less this. The default is 28 days.
+    pub erase_rewrite_bound: Duration,
+    /// `W`: the deadline window the removal job runs once per, reading each file's Bloom filter. The default is one day.
+    pub erase_window: Duration,
+    /// Bytes per second the removal job rewrites at, as its projection of whether it finishes in time assumes. The default is
+    /// 64 MiB/s.
+    pub erase_rewrite_throughput: u64,
     pub plaintext_cache: Option<PlaintextCacheSettings>,
 }
 
@@ -26,6 +37,10 @@ impl Default for DomainSettings {
             collection_interval: Duration::from_secs(COLLECTION_INTERVAL_SECS),
             job_interval: Duration::from_secs(JOB_INTERVAL_SECS),
             erase_inflight: Duration::from_secs(ERASE_INFLIGHT_SECS),
+            legal_erasure_bound: Duration::from_secs(LEGAL_ERASURE_BOUND_SECS),
+            erase_rewrite_bound: Duration::from_secs(ERASE_REWRITE_BOUND_SECS),
+            erase_window: Duration::from_secs(ERASE_WINDOW_SECS),
+            erase_rewrite_throughput: ERASE_REWRITE_THROUGHPUT,
             plaintext_cache: None,
         }
     }
@@ -34,6 +49,10 @@ impl Default for DomainSettings {
 const COLLECTION_INTERVAL_SECS: u64 = 10 * 60;
 const JOB_INTERVAL_SECS: u64 = 30;
 const ERASE_INFLIGHT_SECS: u64 = 60 * 60;
+const LEGAL_ERASURE_BOUND_SECS: u64 = 30 * 24 * 60 * 60;
+const ERASE_REWRITE_BOUND_SECS: u64 = 28 * 24 * 60 * 60;
+const ERASE_WINDOW_SECS: u64 = 24 * 60 * 60;
+const ERASE_REWRITE_THROUGHPUT: u64 = 64 << 20;
 
 /// `domainStorage.plaintextCache`: the node's cache of opened units (DEC-E6), `memoryBytes` of them locked in memory,
 /// spilling up to `spillBytes` under `spillPath`, sealed under a key that dies with the process.
@@ -52,6 +71,11 @@ impl DomainSettings {
         let collection_interval = duration(&mut fields, "collectionInterval", COLLECTION_INTERVAL_SECS)?;
         let job_interval = duration(&mut fields, "jobInterval", JOB_INTERVAL_SECS)?;
         let erase_inflight = duration(&mut fields, "eraseInflight", ERASE_INFLIGHT_SECS)?;
+        let legal_erasure_bound = duration(&mut fields, "legalErasureBound", LEGAL_ERASURE_BOUND_SECS)?;
+        let erase_rewrite_bound = duration(&mut fields, "eraseRewriteBound", ERASE_REWRITE_BOUND_SECS)?;
+        let erase_window = duration(&mut fields, "eraseWindow", ERASE_WINDOW_SECS)?;
+        let erase_rewrite_throughput = u64::try_from(integer(&mut fields, "eraseRewriteThroughput", i64::try_from(ERASE_REWRITE_THROUGHPUT).unwrap_or(i64::MAX))?)
+            .map_err(|_| invalid("domainStorage.eraseRewriteThroughput must not be negative"))?;
         let plaintext_cache = fields.take_nullable("plaintextCache").map(PlaintextCacheSettings::decode).transpose()?;
         fields.finish()?;
         if collection_interval.is_zero() {
@@ -63,7 +87,15 @@ impl DomainSettings {
         #[cfg(feature = "multi")]
         rtdb_fold_core::erasure::EraseInflight::new(erase_inflight, rtdb_fold_core::erasure::ERASE_REWRITE_BOUND)
             .map_err(|error| invalid(format!("domainStorage.eraseInflight: {}", error.message.unwrap_or_default())))?;
-        Ok(Self { collection_interval, job_interval, erase_inflight, plaintext_cache })
+        #[cfg(feature = "multi")]
+        rtdb_fold_core::erasure::ErasurePolicy::new(rtdb_fold_core::erasure::EraseInflight::new(erase_inflight, rtdb_fold_core::erasure::ERASE_REWRITE_BOUND)
+            .map_err(|error| invalid(format!("domainStorage.eraseInflight: {}", error.message.unwrap_or_default())))?)
+            .with_bounds(legal_erasure_bound, erase_rewrite_bound, erase_window, erase_rewrite_throughput)
+            .map_err(|error| invalid(format!("domainStorage: {}", error.message.unwrap_or_default())))?;
+        Ok(Self {
+            collection_interval, job_interval, erase_inflight, legal_erasure_bound, erase_rewrite_bound, erase_window,
+            erase_rewrite_throughput, plaintext_cache,
+        })
     }
 }
 

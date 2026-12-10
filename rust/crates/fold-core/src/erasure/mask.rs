@@ -105,6 +105,9 @@ pub struct LineageErasures {
     /// The units the chain's erases by unit closed, each by its domain-separated digest
     /// (`rtdb_value::unit_digest::UnitDigest`), with each unit's earliest recorded in-flight deadline.
     closed: BTreeMap<[u8; 32], Timestamp>,
+    /// The legal deadline (`erase_by`) of each closed unit, the earliest where several erases closed it: the time by which the
+    /// physical-removal job must have removed every version of the unit from the database's data and derived files (X20).
+    due: BTreeMap<[u8; 32], Timestamp>,
     /// The tables an erase issued by another database of the chain names, each with the latest such erase's `t_e`: no
     /// `Erase` of this database's own log drops their column sketches, which may hold its subjects' values.
     inherited: BTreeMap<TableRef, Timestamp>,
@@ -248,6 +251,17 @@ impl LineageErasures {
         }
     }
 
+    /// Records the legal deadline `erase_by` of the erase that closed `units`; the earliest is kept.
+    pub fn due_units(&mut self, units: impl IntoIterator<Item = [u8; 32]>, erase_by: Timestamp) {
+        for unit in units {
+            let earliest = self.due.entry(unit).or_insert(erase_by);
+            *earliest = (*earliest).min(erase_by);
+        }
+    }
+
+    /// Every closed unit with the legal deadline of the erase that closed it, ascending by unit.
+    pub fn closed_due(&self) -> impl Iterator<Item = ([u8; 32], Timestamp)> + '_ { self.due.iter().map(|(unit, due)| (*unit, *due)) }
+
     /// Whether an erase of the chain closed the unit whose digest is `unit`.
     pub fn closes(&self, unit: &[u8; 32]) -> bool { self.closed.contains_key(unit) }
 
@@ -337,6 +351,9 @@ impl LineageErasures {
     fn merge(&mut self, other: &Self) {
         for (&unit, &deadline) in &other.closed {
             self.close_units([unit], deadline);
+        }
+        for (&unit, &erase_by) in &other.due {
+            self.due_units([unit], erase_by);
         }
         for (t_e, until) in &other.inflight_until {
             self.record_inflight_until(*t_e, *until);

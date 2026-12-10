@@ -190,6 +190,9 @@ impl TableCat {
         }
         let recorded = |live: &LiveFile, name: ObjectName| live.descriptor.object_names().any(|held| held == name);
         let held = |live: &LiveFile, name: ObjectName, file: &publication::DerivedFile| {
+            if file.is_unit_set() {
+                return live.descriptor.artefacts.iter().any(publication::DerivedFile::is_unit_set);
+            }
             let Some((identity, generation)) = file.index_sidecar_key().expect("checked sidecar") else {
                 return recorded(live, name);
             };
@@ -209,7 +212,8 @@ impl TableCat {
         // `at` is the log position this catalog folds the record at, as the planning cut `base` is (engine audit A39).
         if Lsn(at.0) <= record.publication().base { return Decision::BaseNotBeforePublication; }
         let witness: Option<Version> = None;
-        if !fresh.is_empty() && let Some(erase) = self.last_erase {
+        let only_unit_sets = record.derivations().iter().flat_map(|derivation| derivation.artefacts()).all(|(_, file)| file.is_unit_set());
+        if !fresh.is_empty() && !only_unit_sets && let Some(erase) = self.last_erase {
             if at <= erase || erase_since_plan(record.publication().base.0, erase.0, at.0, None) {
                 return Decision::ErasedSincePlan(erase);
             }
@@ -375,6 +379,7 @@ impl TableCat {
                 let descriptor = Arc::make_mut(&mut live.descriptor);
                 for (name, artefact) in derivation.artefacts() {
                     if descriptor.object_names().any(|held| held == *name) { continue; }
+                    if artefact.is_unit_set() && descriptor.artefacts.iter().any(publication::DerivedFile::is_unit_set) { continue; }
                     if let Some(key) = artefact.index_sidecar_key().expect("checked sidecar") && artefact.index_failure().is_none() {
                         descriptor.artefacts.retain(|held| held.index_failure().is_none()
                             || held.index_sidecar_key().ok().flatten() != Some(key));
@@ -542,7 +547,7 @@ mod tests {
     fn a_re_admitted_file_keeps_its_segment_unit_filter() {
         // SHARD-v2 R53: a merge re-admits the giver's files by reference, so a file's no-false-negative unit filter
         // travels with its descriptor; an absent filter stays absent (unknown membership).
-        let filter = crate::catalog::SegmentUnits::default().encode().unwrap();
+        let filter = crate::catalog::SegmentUnits::default().finish().unwrap().filter;
         let filtered = |seq: u64| {
             let p = flush(0, 5, seq);
             let outputs = p.outputs.iter().map(|output| publication::File {

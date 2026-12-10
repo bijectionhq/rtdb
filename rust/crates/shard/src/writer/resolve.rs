@@ -108,7 +108,7 @@ impl ShardWriter {
     /// every shard at `vg − 1`, the append, and the acknowledgement.
     async fn resolve_family_once(&mut self, resolution: &FamilyResolution) -> Result<Receipt> {
         self.fold_witnessed()?;
-        let mut admission = self.admit_quota(0, 0).await?;
+        let mut admission = self.admit_quota(0, 0, true).await?;
         let floor = (self.clock)();
         let _requested = self.progress.request();
         let ask = GrantAsk {

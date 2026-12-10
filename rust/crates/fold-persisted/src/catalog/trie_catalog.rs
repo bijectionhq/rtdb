@@ -96,6 +96,8 @@ pub enum TrieObjects {
         derived: Vec<(trie_pb::ArtefactRecord, PublishedObject)>,
         sections: TrieSections,
         unit_filter: Option<Arc<[u8]>>,
+        /// The sealed object holding the file's exact unit set (SHARD-v2 §5.1 K11), `None` for a file that has none yet.
+        unit_set: Option<PublishedObject>,
     },
 }
 
@@ -160,7 +162,8 @@ impl CatalogTrie {
             let size = metadata_file_size.ok_or_else(|| invalid("A published file with a run index has no metadata length"))?;
             index.validate_length(size)?;
         }
-        let artefacts = descriptor.artefacts.iter().filter(|file| file.index_sidecar_key().is_ok_and(|key| key.is_none()));
+        let artefacts = descriptor.artefacts.iter().filter(|file| !file.is_unit_set() && file.index_sidecar_key().is_ok_and(|key| key.is_none()));
+        let unit_set = descriptor.artefacts.iter().find(|file| file.is_unit_set()).map(|file| PublishedObject::of(&file.object, "unit set")).transpose()?;
         let derived = artefacts.clone().map(|file| {
             let record = file.metadata.clone().ok_or_else(|| invalid("A published derived file has no artefact record"))?;
             Ok((record, PublishedObject::of(&file.object, "derived")?))
@@ -168,7 +171,7 @@ impl CatalogTrie {
         let objects = TrieObjects::Published {
             data: PublishedObject::of(&descriptor.data, "data")?, metadata: PublishedObject::of(&descriptor.metadata, "metadata")?, derived,
             sections: TrieSections::of(descriptor)?,
-            unit_filter: descriptor.unit_filter.as_deref().map(Arc::from),
+            unit_filter: descriptor.unit_filter.as_deref().map(Arc::from), unit_set,
         };
         let iids = descriptor.summary.as_ref().map(catalog_pb::publication::Summary::iid_prefixes).transpose()?.flatten();
         Ok(Self { key, data_file_size, metadata: descriptor.summary.as_ref().and_then(|summary| summary.metadata.clone()),
@@ -187,6 +190,15 @@ impl CatalogTrie {
         match &self.objects {
             TrieObjects::Published { sections, .. } => sections,
             TrieObjects::Keyed => &NO_SECTIONS,
+        }
+    }
+
+    /// The sealed object holding this file's exact set of unit fingerprints, `None` for a file with none: one that predates the
+    /// sets and that the switch-over scan has not reached. A removal pass treats it as holding any unit.
+    pub fn unit_set_object(&self) -> Option<&PublishedObject> {
+        match &self.objects {
+            TrieObjects::Keyed => None,
+            TrieObjects::Published { unit_set, .. } => unit_set.as_ref(),
         }
     }
 

@@ -1,3 +1,4 @@
+mod erasure_behind;
 mod page_view;
 mod pages;
 mod pressure;
@@ -11,6 +12,7 @@ mod taint;
 mod tiered_publication;
 mod trie_catalog;
 mod unit_filter;
+mod unit_set;
 
 pub use page_view::{page_overlay, page_view};
 pub use pages::{
@@ -19,6 +21,7 @@ pub use pages::{
     root_name, root_ref, shard_catalog_id, write_census_snapshot,
 };
 pub use pages::read::{DEFAULT_SKETCH_FETCHES, PageCache, reachable_index_pages, reachable_pages};
+pub use erasure_behind::{ErasureBehind, ErasureBehindRegistry, ErasureStage, ErasureStep};
 pub use pressure::{Admission, Limits, Share, Shortfall, UnpublishedBudget, WritePressure, admit_bytes};
 pub use publication::{Decision, PublicationRequest, PublicationView};
 pub use crate::proto::catalog as proto;
@@ -32,7 +35,8 @@ pub use registry::{
     TableCatalog, TableMeta,
 };
 pub use successors::{NoSuccessors, Successors};
-pub use unit_filter::SegmentUnits;
+pub use unit_filter::{SegmentUnits, UnitEvidence, event_units};
+pub use unit_set::{UNIT_SET_ENCODING, UNIT_SET_KIND, UnitSet, fingerprint as unit_fingerprint, put_unit_set, read_unit_set, unit_set_sidecar};
 pub use taint::{OwedNotice, Taint};
 pub use trie_catalog::{
     CatalogTrie, PublishedObject, RestoringIndexes, Shard, TrieCatalog, TrieObjects, TrieSections, TrieState,

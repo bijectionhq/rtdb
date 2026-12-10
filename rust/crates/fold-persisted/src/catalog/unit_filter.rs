@@ -1,20 +1,33 @@
-use std::sync::Arc;
+use std::{collections::BTreeSet, sync::Arc};
 
 use arrow_array::{Array, RecordBatch};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_columnar::ColumnReader;
-use rtdb_format::{batch::EventBatch, bloom::{BLOOM_K, BloomFilter}};
+use rtdb_format::{batch::EventBatch, bloom::{BLOOM_K, BloomFilter}, event::{EncodedEvent, PageEvent, PutColumn}};
 use rtdb_typed::model::UNITS;
 use rtdb_value::{error::Result, unit_digest::UnitDigest, value::Value};
 
-use super::proto::publication;
+use super::{proto::publication, unit_set::{UnitSet, fingerprint}};
+
+/// What a segment's writer records of the units its rows are attached to (SHARD-v2 §5.1 K11): the Bloom filter the descriptor
+/// carries, which answers a removal pass for most files without a read, and the exact set a Bloom hit is checked against.
+pub struct UnitEvidence {
+    pub filter: Vec<u8>,
+    pub set: UnitSet,
+}
 
 /// A passive builder over the pages actually written to one immutable segment.
 #[derive(Default)]
 pub struct SegmentUnits {
     filter: BloomFilter,
     charge: Option<Arc<MemoryReservation>>,
+    /// The fingerprint of every unit inserted, which becomes the segment's exact set.
+    fingerprints: BTreeSet<u64>,
+    set_charge: Option<Arc<MemoryReservation>>,
 }
+
+/// The bytes one held fingerprint is charged at: its tree node, rounded up.
+const FINGERPRINT_CHARGE: usize = 48;
 
 impl SegmentUnits {
     pub fn observe_page(&mut self, batch: &RecordBatch, memory: &Arc<MemoryBudget>) -> Result<()> {
@@ -31,14 +44,27 @@ impl SegmentUnits {
             let Value::List(units) = reader.read(values, offset)? else { continue };
             for unit in units.iter() {
                 if let Value::Binary(unit) = unit.as_ref() {
-                    self.insert(UnitDigest::of(unit), memory)?;
+                    self.observe_unit(UnitDigest::of(unit), memory)?;
                 }
             }
         }
         Ok(())
     }
 
-    fn insert(&mut self, digest: UnitDigest, memory: &Arc<MemoryBudget>) -> Result<()> {
+    /// Records the unit whose digest is `digest` in the filter and the exact set, as if a row attached to it were observed.
+    pub fn observe_unit(&mut self, digest: UnitDigest, memory: &Arc<MemoryBudget>) -> Result<()> {
+        if self.fingerprints.insert(fingerprint(&digest.0)) {
+            let bytes = (self.fingerprints.len() * FINGERPRINT_CHARGE).next_power_of_two();
+            match &mut self.set_charge {
+                None => self.set_charge = Some(memory.reserve(bytes)?),
+                Some(charge) if charge.bytes() < bytes => Arc::get_mut(charge).expect("segment set owns its charge").grow_to(bytes)?,
+                Some(_) => {}
+            }
+        }
+        self.insert_filter(digest, memory)
+    }
+
+    fn insert_filter(&mut self, digest: UnitDigest, memory: &Arc<MemoryBudget>) -> Result<()> {
         let (first, step) = digest_hashes(digest);
         // Charge the sparse words and their containers before insertion, rounding upward to amortize growth.
         // A dense bitmap of 2^22 bits and its serialization fit below the ceiling.
@@ -53,7 +79,20 @@ impl SegmentUnits {
         Ok(())
     }
 
-    pub fn encode(self) -> Result<Vec<u8>> { self.filter.to_bytes() }
+    /// The Bloom filter the descriptor carries and the exact set of fingerprints beside it.
+    pub fn finish(self) -> Result<UnitEvidence> {
+        Ok(UnitEvidence { filter: self.filter.to_bytes()?, set: UnitSet::of(self.fingerprints) })
+    }
+}
+
+/// The digests of the units `event` is attached to, none for an event that carries no document (a delete, an erase marker, or a
+/// put of a table with no units column).
+pub fn event_units(event: &PageEvent, memory: &Arc<MemoryBudget>) -> Result<Vec<UnitDigest>> {
+    let Some(PutColumn::Stored(field, values, offset)) = event.put_column(UNITS) else { return Ok(Vec::new()) };
+    if values.is_null(offset) { return Ok(Vec::new()); }
+    let _cell = memory.reserve(rtdb_columnar::estimate_read_cell_bytes(field, values, offset)?)?;
+    let Value::List(units) = ColumnReader::new(field)?.read(values, offset)? else { return Ok(Vec::new()) };
+    Ok(units.iter().filter_map(|unit| match unit.as_ref() { Value::Binary(unit) => Some(UnitDigest::of(unit)), _ => None }).collect())
 }
 
 // The input is already a domain-separated SHA-256 digest. An odd step gives distinct positions for the five probes.
@@ -101,7 +140,7 @@ mod tests {
         let batch = build_event_batch(&rows, Some(fields), None).unwrap();
         let mut builder = SegmentUnits::default();
         builder.observe_page(&batch, &MemoryBudget::new(1 << 20)).unwrap();
-        let file = publication::File { unit_filter: Some(builder.encode().unwrap()), ..Default::default() };
+        let file = publication::File { unit_filter: Some(builder.finish().unwrap().filter), ..Default::default() };
         for unit in [b"recent".as_slice(), b"old".as_slice(), b"shared".as_slice()] {
             assert!(file.may_contain_units([UnitDigest::of(unit)]).unwrap());
         }
@@ -113,13 +152,13 @@ mod tests {
         let memory = MemoryBudget::new(1 << 20);
         let unit = |index: u32| UnitDigest::of(&index.to_le_bytes());
         let mut builder = SegmentUnits::default();
-        for i in 0..500 { builder.insert(unit(i), &memory).unwrap(); }
-        let file = publication::File { unit_filter: Some(builder.encode().unwrap()), ..Default::default() };
+        for i in 0..500 { builder.observe_unit(unit(i), &memory).unwrap(); }
+        let file = publication::File { unit_filter: Some(builder.finish().unwrap().filter), ..Default::default() };
         let decoded = publication::File::decode_descriptor_body(&file.descriptor_body()).unwrap();
         assert!((0..500).all(|i| decoded.may_contain_units([unit(i)]).unwrap()));
         assert!(!decoded.may_contain_units([unit(500), unit(501)]).unwrap());
         assert!(publication::File::default().may_contain_units([unit(0)]).unwrap());
-        let empty = publication::File { unit_filter: Some(SegmentUnits::default().encode().unwrap()), ..Default::default() };
+        let empty = publication::File { unit_filter: Some(SegmentUnits::default().finish().unwrap().filter), ..Default::default() };
         assert!(!empty.may_contain_units([unit(0)]).unwrap());
         assert!(publication::File { unit_filter: Some(vec![1]), ..Default::default() }.may_contain_units([unit(0)]).is_err());
     }

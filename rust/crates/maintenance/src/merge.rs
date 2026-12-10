@@ -653,6 +653,14 @@ impl SegmentCompactor {
                             Some(rtdb_fold_core::erasure::Slot::Erased) => false,
                         }
                     });
+                    // A version attached to a closed unit is removed whether or not an erase reported it (SHARD-v2 §5.1 K11): the
+                    // erase's reports are a first purge, and this is the exact one, so no version of the unit survives a merge.
+                    if mask.has_closed_units() {
+                        for event in events.iter_mut().filter(|event| event.op == EventOp::Put) {
+                            let units = rtdb_fold_persisted::catalog::event_units(event, &self.memory)?;
+                            if units.iter().any(|unit| mask.closes(&unit.0)) { event.op = EventOp::Delete; }
+                        }
+                    }
                 }
             }
             for (segment, events) in pages {
@@ -944,7 +952,7 @@ mod tests {
             let job = CompactionJob {
                 table, base: Version(4), inputs: Vec::new(), part: Vec::new(),
                 output: TrieKey::compacted(1, None, Vec::new(), [&inputs[0].key])?, recency_mode,
-                absorbs_erase: None, horizon: None, certifies_pruning: false, mask: None,
+                absorbs_erase: None, horizon: None, certifies_pruning: false, mask: None, purge: None,
             };
             let initial = MergeOutput::pending(spill_region(0), None, &[], schema.clone());
             let output = compactor.merge_tasks(&job, &mut inputs, &plan, initial, &CancellationToken::new()).await?;
@@ -988,7 +996,7 @@ mod tests {
         let job = CompactionJob {
             table: TableRef::new("xt", "idempotency_receipts"), base: Version(4), inputs: Vec::new(), part: Vec::new(),
             output: TrieKey::compacted(1, None, Vec::new(), [&inputs[0].key])?, recency_mode: RecencyMode::Preserve,
-            absorbs_erase: None, horizon, certifies_pruning: false, mask: None,
+            absorbs_erase: None, horizon, certifies_pruning: false, mask: None, purge: None,
         };
         let initial = MergeOutput::pending(spill_region(0), None, &[], schema);
         let output = compactor.merge_tasks(&job, &mut inputs, &plan, initial, &CancellationToken::new()).await?;
@@ -1002,6 +1010,67 @@ mod tests {
             }
         }
         Ok(events)
+    }
+
+    /// The `_units` column of a typed table (`rtdb_typed::model::UNITS`), which this crate does not depend on.
+    const UNITS_COLUMN: &str = "_units";
+
+    #[tokio::test]
+    async fn a_merge_removes_every_version_attached_to_a_closed_unit_and_its_unit_set_forgets_it() -> Result<()> {
+        use rtdb_fold_core::erasure::LineageErasures;
+        use rtdb_fold_persisted::catalog::unit_fingerprint;
+        use rtdb_value::{coord::Version, unit_digest::UnitDigest};
+
+        let memory = MemoryBudget::new(8 << 20);
+        let compactor = SegmentCompactor::new(
+            rtdb_unit_store::memory::writer(),
+            Arc::new(rtdb_fold_persisted::PartitionState::empty(rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys())?),
+            Arc::clone(&memory),
+            MergeConfig::default(),
+        )?;
+        let units_type = Value::List(vec![Value::Binary(vec![1])].into()).logical_type();
+        let fields = StructFields::from([(UNITS_COLUMN.into(), units_type)]);
+        let row = |n: u8, units: &[&[u8]]| StoredEvent {
+            position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid([n; 16]),
+            system_from: Timestamp(10), valid_time: Interval::ALL, recency: None,
+            operation: StoredOperation::Put(StructFields::from([(
+                UNITS_COLUMN.into(), Value::List(units.iter().map(|unit| Value::Binary(unit.to_vec())).collect::<Vec<_>>().into()),
+            )])),
+        };
+        let rows = [row(1, &[b"gone", b"shared"]), row(2, &[b"kept", b"shared"]), row(3, &[b"other", b"gone"])];
+        let batch = build_event_batch(&rows, Some(fields.clone()), None)?;
+        let bytes: Arc<[u8]> = rtdb_format::ipc::write_file(batch.schema_ref(), std::slice::from_ref(&batch))?.into();
+        let plan = MergePlan {
+            tasks: vec![planner::Task { path: Vec::new(), pages: vec![planner::Page { segment: 0, page: 0 }] }],
+            source_precedence: vec![0],
+        };
+        let schema = OutputSchema { put: Some(Arc::new(fields)), iid_encoding: None, recency: false, include_origins: false, include_positions: false };
+        let mut erased = LineageErasures::default();
+        erased.close_units([UnitDigest::of(b"gone").0], Timestamp(100));
+        let data = PrimaryReader { _opening: memory.reserve(bytes.len())?, reader: ArrowFile::open(Arc::clone(&bytes), None)? };
+        let mut inputs = [InputSegment { data, key: TrieKey::l0(Version(3))?, cap: None }];
+        let job = CompactionJob {
+            table: TableRef::new("public", "docs"), base: Version(5), inputs: Vec::new(), part: Vec::new(),
+            output: TrieKey::compacted(1, None, Vec::new(), [&inputs[0].key])?, recency_mode: RecencyMode::Preserve,
+            absorbs_erase: None, horizon: None, certifies_pruning: false, mask: Some(Arc::new(erased)), purge: Some(Timestamp(5)),
+        };
+        let initial = MergeOutput::pending(spill_region(u64::MAX), None, &[], schema);
+        let output = compactor.merge_tasks(&job, &mut inputs, &plan, initial, &CancellationToken::new()).await?;
+        let [current] = <[MergeOutput; 1]>::try_from(output).ok().expect("expected one current output");
+        let MergePages::Retained(pages) = &current.pages else { panic!("expected a retained page") };
+        let mut merged = Vec::new();
+        for page in &pages.batches {
+            let events = EventBatch::new(page.as_record_batch().clone())?;
+            for index in 0..events.len() { merged.push(events.read_event(index)?); }
+        }
+        let operation = |iid: u8| merged.iter().find(|event| event.iid == Iid([iid; 16])).map(|event| matches!(event.operation, StoredOperation::Put(_)));
+        assert_eq!((operation(1), operation(2), operation(3)), (Some(false), Some(true), Some(false)),
+            "a version attached to the closed unit is no longer a put, whether or not an erase reported it");
+        let normalized = current.normalize(&MergeConfig::default(), &memory, rtdb_keys::memory::stats_seed(), &CancellationToken::new())?;
+        let held = |unit: &[u8]| normalized.unit_set.contains(unit_fingerprint(&UnitDigest::of(unit).0));
+        assert!(held(b"kept") && held(b"shared"), "the units of the rows that remain stay in the set");
+        assert!(!held(b"gone") && !held(b"other"), "no unit of a removed version stays in the output's set");
+        Ok(())
     }
 
     #[tokio::test]
@@ -1045,7 +1114,7 @@ mod tests {
         let job = CompactionJob {
             table, base: Version(5), inputs: vec![input], part: Vec::new(),
             output: TrieKey::compacted(1, None, Vec::new(), [&inputs[0].key])?, recency_mode: RecencyMode::Preserve,
-            absorbs_erase: Some(Version(5)), horizon: None, certifies_pruning: false, mask: Some(Arc::new(erased)),
+            absorbs_erase: Some(Version(5)), horizon: None, certifies_pruning: false, mask: Some(Arc::new(erased)), purge: None,
         };
         let initial = MergeOutput::pending(spill_region(u64::MAX), None, &[], schema);
         let output = compactor.merge_tasks(&job, &mut inputs, &plan, initial, &CancellationToken::new()).await?;

@@ -154,9 +154,9 @@ pub trait JobBuilder: Send + Sync {
 /// The compaction `output` of `table` among the jobs `catalog` offers under `horizon`.
 pub async fn offered_compaction(
     catalog: &rtdb_fold_persisted::catalog::BoundedCatalog, mask: Option<std::sync::Arc<LineageErasures>>, table: &TableRef, output: &str,
-    horizon: Option<Timestamp>,
+    horizon: Option<Timestamp>, hits: &crate::unit_purge::UnitHits,
 ) -> Result<Option<CompactionJob>> {
-    Ok(crate::available_jobs_erasing(catalog, mask, horizon).await?.into_iter()
+    Ok(crate::available_jobs_purging(catalog, mask, horizon, hits, false).await?.into_iter()
         .find(|job| &job.table == table && job.output.to_string() == output))
 }
 

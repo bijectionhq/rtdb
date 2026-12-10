@@ -18,11 +18,27 @@ pub const VALID_TIME_GRAIN_MICROS: i64 = 35 * 86_400_000_000;
 /// Retryable: a re-opened read holds every erase acknowledged so far.
 pub const ERASED_SINCE_BASIS: &str = "rtdb/erased-since-basis";
 
+/// The deadline window `W` the physical-removal job collects its erases over (SHARD-v2 §5.1 K11): once per window it
+/// reads each file's Bloom filter and rewrites the files that truly hold a closed unit.
+pub const ERASE_WINDOW: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// The throughput the physical-removal job is assumed to rewrite at, in bytes per second, when it projects whether its
+/// rewrites finish by their deadlines (64 MiB/s).
+pub const ERASE_REWRITE_THROUGHPUT: u64 = 64 << 20;
+
 /// Deployment-wide erasure policy fixed per storage root.
+///
+/// `legal_bound` is `LEGAL_ERASURE_BOUND`, a stated setting configurable per regime: [`LEGAL_ERASURE_BOUND`] (30 days) is its
+/// default and no code path assumes it. `rewrite_bound` is the longest a rewrite may take: the physical-removal job must
+/// have taken up every file holding a closed unit by `erase_by - rewrite_bound`, so that its rewrite lands by `erase_by`.
+/// `window` is `W`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ErasurePolicy {
     pub legal_bound: Duration,
     pub rewrite_bound: Duration,
+    pub window: Duration,
+    /// Bytes per second the removal job rewrites at, as its projection of the finish assumes.
+    pub rewrite_throughput: u64,
     pub inflight: EraseInflight,
     pub valid_time_grain_micros: i64,
 }
@@ -32,9 +48,40 @@ impl ErasurePolicy {
         Self {
             legal_bound: LEGAL_ERASURE_BOUND,
             rewrite_bound: ERASE_REWRITE_BOUND,
+            window: ERASE_WINDOW,
+            rewrite_throughput: ERASE_REWRITE_THROUGHPUT,
             inflight,
             valid_time_grain_micros: VALID_TIME_GRAIN_MICROS,
         }
+    }
+
+    /// This policy under the bounds a regime states. Refuses [`crate::errors::INVALID_ERASURE_BOUNDS`] where a bound is zero,
+    /// or where the in-flight bound, the rewrite bound and a window do not fit in the legal bound.
+    pub fn with_bounds(self, legal_bound: Duration, rewrite_bound: Duration, window: Duration, rewrite_throughput: u64) -> Result<Self> {
+        let reserved = self.inflight.duration().checked_add(rewrite_bound).and_then(|total| total.checked_add(window));
+        if window.is_zero() || rewrite_throughput == 0 || reserved.is_none_or(|reserved| reserved > legal_bound) {
+            return Err(Anomaly::from_code(crate::errors::INVALID_ERASURE_BOUNDS, format!(
+                "The legal bound {legal_bound:?} must cover T_INFLIGHT {:?}, the rewrite bound {rewrite_bound:?} and a window of {window:?}, \
+                 and the window and the rewrite throughput must be positive", self.inflight.duration())));
+        }
+        Ok(Self { legal_bound, rewrite_bound, window, rewrite_throughput, ..self })
+    }
+
+    /// The legal deadline of an erase admitted at `t_e`: `t_e` plus the legal bound.
+    pub fn erase_by(&self, t_e: Timestamp) -> Timestamp { add(t_e, self.legal_bound) }
+
+    /// The time by which the removal job must have taken up every file holding a unit closed by an erase due at `erase_by`
+    /// and ordered its rewrite: the legal deadline less the rewrite bound. Rewrites run in the order of it.
+    pub fn rewrite_deadline(&self, erase_by: Timestamp) -> Timestamp { sub(erase_by, self.rewrite_bound) }
+
+    /// The deadline a window's collection is keyed by: the rewrite deadline less one window, so that an erase whose key falls
+    /// in the next window is collected in time to be taken up by its rewrite deadline.
+    pub fn collection_deadline(&self, erase_by: Timestamp) -> Timestamp { sub(self.rewrite_deadline(erase_by), self.window) }
+
+    /// Whether an erase due at `erase_by` belongs to the window that starts at `now`: its collection deadline falls at or
+    /// before the window's end, so an erase already late belongs to every window.
+    pub fn collected_in_window(&self, erase_by: Timestamp, now: Timestamp) -> bool {
+        self.collection_deadline(erase_by) <= add(now, self.window)
     }
 
     pub fn valid_time_grain_micros(&self) -> i64 {
@@ -87,6 +134,12 @@ impl EraseInflight {
         Timestamp(t_e.0.saturating_add(i64::try_from(self.0.as_micros()).unwrap_or(i64::MAX)))
     }
 }
+
+fn micros(duration: Duration) -> i64 { i64::try_from(duration.as_micros()).unwrap_or(i64::MAX) }
+
+fn add(time: Timestamp, duration: Duration) -> Timestamp { Timestamp(time.0.saturating_add(micros(duration))) }
+
+fn sub(time: Timestamp, duration: Duration) -> Timestamp { Timestamp(time.0.saturating_sub(micros(duration))) }
 
 /// Refuses [`ERASED_SINCE_BASIS`] once `witnessed_lower`, the lower bound of a fresh keeper witness, is past
 /// `deadline`, the earliest in-flight deadline of an erase the work's masks miss.
@@ -201,5 +254,39 @@ mod tests {
         let deadline = current.earliest_unheld_deadline(&held, |t_e| raised.deadline(t_e)).unwrap();
         assert_eq!(deadline, Timestamp(100 + hour));
         assert_eq!(require_within(deadline, Timestamp(100 + hour + 1)).unwrap_err().code.name, ERASED_SINCE_BASIS);
+    }
+
+    #[test]
+    fn the_legal_bound_is_a_stated_setting_whose_default_is_thirty_days() {
+        let policy = ErasurePolicy::default();
+        assert_eq!(policy.legal_bound, LEGAL_ERASURE_BOUND);
+        assert!(policy.with_bounds(policy.legal_bound, policy.rewrite_bound, policy.window, policy.rewrite_throughput).is_ok(), "the default is itself admissible");
+        let regime = policy.with_bounds(90 * 24 * HOUR, ERASE_REWRITE_BOUND, ERASE_WINDOW, 1).unwrap();
+        assert_eq!(regime.erase_by(Timestamp(5)), Timestamp(5 + 90 * 24 * 3_600_000_000));
+    }
+
+    #[test]
+    fn a_regime_whose_bounds_do_not_fit_its_legal_bound_is_refused() {
+        let policy = ErasurePolicy::default();
+        for (legal, rewrite, window, rate) in [
+            (10 * 24 * HOUR, ERASE_REWRITE_BOUND, ERASE_WINDOW, 1),
+            (30 * 24 * HOUR, ERASE_REWRITE_BOUND, Duration::ZERO, 1),
+            (30 * 24 * HOUR, ERASE_REWRITE_BOUND, ERASE_WINDOW, 0),
+            (30 * 24 * HOUR, 29 * 24 * HOUR + HOUR, ERASE_WINDOW, 1),
+        ] {
+            assert_eq!(policy.with_bounds(legal, rewrite, window, rate).unwrap_err().code, crate::errors::INVALID_ERASURE_BOUNDS);
+        }
+    }
+
+    #[test]
+    fn an_erase_is_collected_in_the_window_before_its_rewrite_deadline_and_every_window_once_late() {
+        let policy = ErasurePolicy::default().with_bounds(10 * 24 * HOUR, 5 * 24 * HOUR, 24 * HOUR, 1).unwrap();
+        let day = i64::try_from((24 * HOUR).as_micros()).unwrap();
+        let erase_by = Timestamp(10 * day);
+        assert_eq!(policy.rewrite_deadline(erase_by), Timestamp(5 * day));
+        assert_eq!(policy.collection_deadline(erase_by), Timestamp(4 * day));
+        assert!(!policy.collected_in_window(erase_by, Timestamp(2 * day)), "its key lies two windows past this one");
+        assert!(policy.collected_in_window(erase_by, Timestamp(3 * day)), "its key falls in the next window");
+        assert!(policy.collected_in_window(erase_by, Timestamp(9 * day)), "a late erase is in every window");
     }
 }

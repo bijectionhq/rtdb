@@ -67,6 +67,9 @@ pub struct UnpublishedBudget {
     live: Mutex<u64>,
     /// This owner's share of `U`. Taken only after `live` is released, never the other way round.
     quota: Mutex<Share>,
+    /// This database's physical removal against its deadlines (SHARD-v2 §5.1 K11): while throttled, a write is refused
+    /// `rtdb/erasure-behind`. It is the database's own, so no sibling database sees it.
+    behind: Arc<super::ErasureBehind>,
 }
 
 /// What one owner may hold of the database's `U`.
@@ -90,10 +93,22 @@ pub struct Shortfall {
 }
 
 impl UnpublishedBudget {
-    pub fn new(limits: Limits) -> Result<Arc<Self>> {
+    pub fn new(limits: Limits) -> Result<Arc<Self>> { Self::behind(limits, Arc::default()) }
+
+    /// A budget whose writes are throttled by `behind`, the standing the database's removal job keeps.
+    pub fn behind(limits: Limits, behind: Arc<super::ErasureBehind>) -> Result<Arc<Self>> {
         let limit = usize::try_from(limits.unpublished_bytes)
             .map_err(|_| Anomaly::from_code(crate::errors::UNPUBLISHED_LIMIT, "The unpublished byte limit exceeds addressable memory"))?;
-        Ok(Arc::new(Self { limits, budget: MemoryBudget::new(limit), live: Mutex::new(0), quota: Mutex::new(Share::Whole) }))
+        Ok(Arc::new(Self { limits, budget: MemoryBudget::new(limit), live: Mutex::new(0), quota: Mutex::new(Share::Whole), behind }))
+    }
+
+    /// Whether the database's removal is behind its deadlines past reprioritizing: its writes are refused.
+    pub fn throttled(&self) -> bool { self.behind.throttled() }
+
+    fn refuse_while_throttled(&self) -> Result<()> {
+        if !self.behind.throttled() { return Ok(()); }
+        Err(Anomaly::from_code(crate::errors::ERASURE_BEHIND,
+            "the database's physical removal is behind its deadlines; retry once it has caught up"))
     }
 
     pub fn limits(&self) -> &Limits { &self.limits }
@@ -161,6 +176,13 @@ impl UnpublishedBudget {
     /// Admits a batch of `batch` bytes touching tables whose largest level-0 count is `max_l0`, reserving its bytes.
     /// A refusal is `Anomaly::overloaded` and reserves nothing.
     pub fn admit(self: &Arc<Self>, batch: u64, max_l0: u32) -> Result<Admission> {
+        self.refuse_while_throttled()?;
+        self.admit_erasing(batch, max_l0)
+    }
+
+    /// [`Self::admit`] for a batch that erases, which the physical-removal throttle never refuses (SHARD-v2 §5.1 K11): an erase
+    /// is admitted whatever the removal's standing, and bounded by `U` alone.
+    pub fn admit_erasing(self: &Arc<Self>, batch: u64, max_l0: u32) -> Result<Admission> {
         let live = self.live.lock();
         admit_bytes(Self::total(*live, &self.budget), batch, max_l0, &Limits { unpublished_bytes: self.bound(), ..self.limits })
             .map_err(WritePressure::into_anomaly)?;
@@ -316,6 +338,35 @@ mod tests {
         drop(first);
         assert_eq!(budget.shortfall(0, 10), None, "a publish refunds the block here, asking nobody");
         assert_eq!(budget.shortfall(0, 1_000), Some(Shortfall { held: 0, need: 0 }), "past its spend window the owner renews before it admits");
+    }
+
+    #[test]
+    fn a_throttled_database_refuses_writes_and_admits_erases_and_system_xacts() {
+        let behind = Arc::new(super::super::ErasureBehind::default());
+        let budget = UnpublishedBudget::behind(LIMITS, Arc::clone(&behind)).unwrap();
+        assert!(budget.admit(1, 0).is_ok(), "a database on track admits writes");
+        behind.evaluate(false);
+        assert!(budget.admit(1, 0).is_ok(), "reprioritization alone admits writes");
+        behind.evaluate(false);
+        assert!(budget.throttled());
+        assert_eq!(budget.admit(1, 0).unwrap_err().code, crate::errors::ERASURE_BEHIND);
+        assert_eq!(budget.unpublished(), 0, "a refusal reserves nothing");
+        assert!(budget.admit_erasing(1, 0).is_ok(), "an erase is never refused");
+        assert!(budget.admit_system(1).is_ok(), "a system Xact is never refused");
+        behind.evaluate(true);
+        assert!(budget.admit(1, 0).is_ok(), "the throttle releases");
+    }
+
+    #[test]
+    fn the_throttle_of_one_budget_never_refuses_another() {
+        let registry = super::super::ErasureBehindRegistry::default();
+        let (behind, sibling) = (uuid::Uuid::from_u128(1), uuid::Uuid::from_u128(2));
+        let throttled = UnpublishedBudget::behind(LIMITS, registry.of(behind)).unwrap();
+        let free = UnpublishedBudget::behind(LIMITS, registry.of(sibling)).unwrap();
+        registry.of(behind).evaluate(false);
+        registry.of(behind).evaluate(false);
+        assert!(throttled.admit(1, 0).is_err());
+        assert!(free.admit(1, 0).is_ok());
     }
 
     #[test]

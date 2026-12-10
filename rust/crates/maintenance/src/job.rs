@@ -10,6 +10,8 @@ use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, 
 
 use rtdb_fold_core::erasure::LineageErasures;
 
+use crate::unit_purge::UnitHits;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RecencyMode { Partition, Preserve }
 
@@ -99,6 +101,9 @@ pub struct CompactionJob {
     pub(crate) certifies_pruning: bool,
     /// The one lineage erasure mask this merge applies to every input row.
     pub mask: Option<Arc<LineageErasures>>,
+    /// For a job that takes a file holding a closed unit (SHARD-v2 §5.1 K11): the earliest rewrite deadline of the units its
+    /// inputs hold. Such jobs run before every other, earliest deadline first.
+    pub(crate) purge: Option<Timestamp>,
 }
 
 impl CompactionJob {
@@ -130,12 +135,15 @@ impl CompactionJob {
 
     /// Where the planner orders this job, `indexed` saying whether its table declares an accelerated index.
     pub fn rank(&self, indexed: bool) -> JobRank {
-        if self.absorbs_erase.is_some() { JobRank::Erasure }
+        if self.absorbs_erase.is_some() || self.purge.is_some() { JobRank::Erasure }
         else if self.is_cap_rewrite() { if indexed { JobRank::RestoreIndexes } else { JobRank::Materialize } }
         else if self.is_horizon_rewrite() { JobRank::Horizon }
         else { JobRank::Compaction }
     }
     pub fn table(&self) -> &TableRef { &self.table }
+
+    /// The rewrite deadline of the closed units this job removes, `None` for a job that removes none.
+    pub fn purge_deadline(&self) -> Option<Timestamp> { self.purge }
 
     pub fn base(&self) -> Version { self.base }
 
@@ -210,6 +218,16 @@ pub async fn available_jobs(catalog: &BoundedCatalog) -> Result<Vec<CompactionJo
 pub async fn available_jobs_erasing(
     catalog: &BoundedCatalog, mask: Option<Arc<LineageErasures>>, horizon: Option<Timestamp>,
 ) -> Result<Vec<CompactionJob>> {
+    available_jobs_purging(catalog, mask, horizon, &UnitHits::none(), false).await
+}
+
+/// [`available_jobs_erasing`], with the physical removal of closed units planned in (SHARD-v2 §5.1 K11): every file of `hits`
+/// is taken by a job that applies `mask`, which drops each version attached to a closed unit, in the compaction that takes the
+/// file or in a rewrite of its own. Those jobs run first, in order of their rewrite deadline, earliest first, ahead of every
+/// other job. With `exclusive`, the database's removal is behind its deadlines and only those jobs are offered.
+pub async fn available_jobs_purging(
+    catalog: &BoundedCatalog, mask: Option<Arc<LineageErasures>>, horizon: Option<Timestamp>, hits: &UnitHits, exclusive: bool,
+) -> Result<Vec<CompactionJob>> {
     let base = catalog.at();
     // Completeness compares versions: the image's frontier, never the catalog position a job is planned at.
     let horizon = horizon.filter(|_| catalog.image_complete(catalog.frontier()));
@@ -228,6 +246,7 @@ pub async fn available_jobs_erasing(
             (Some(witness), Some(_)) if mask.as_ref().is_some_and(|erased| erased.hold_erase_at(ancestors, witness.0)) => Some(witness),
             _ => None,
         };
+        let planned = jobs.len();
         if let Some(horizon) = pruning.filter(|horizon| catalog.pruned_through(table).is_none_or(|pruned| pruned < *horizon))
             && let Some(job) = plan_pruning_job(&tries, base, witness, mask.as_ref(), horizon, meta.as_ref())?
         {
@@ -235,9 +254,50 @@ pub async fn available_jobs_erasing(
         } else {
             jobs.extend(table_jobs(&tries, base, witness, mask.as_ref(), horizon, meta.as_ref())?);
         }
+        if !hits.is_empty() {
+            let taken: BTreeSet<ObjectName> = jobs[planned..].iter().flat_map(CompactionJob::names).collect();
+            jobs.extend(plan_purge_jobs(&tries, base, witness, mask.as_ref(), hits, &taken, meta.as_ref())?);
+            for job in &mut jobs[planned..] {
+                job.purge = job.purge.or_else(|| job.names().filter_map(|name| hits.get(&name)).map(|hit| hit.rewrite_deadline).min());
+            }
+        }
     }
-    jobs.sort_by_key(|job| job.rank(indexed.contains(&job.table)));
-    Ok(jobs)
+    Ok(offer(jobs, &indexed, exclusive))
+}
+
+/// The jobs in the order they are offered: those that remove closed units first, earliest rewrite deadline first, then every other
+/// job by [`JobRank`]. While the database's removal is reprioritized (`exclusive`) and some job removes a closed unit, only those
+/// jobs are offered, so that every worker the database has goes to its removal.
+pub(crate) fn offer(mut jobs: Vec<CompactionJob>, indexed: &BTreeSet<TableRef>, exclusive: bool) -> Vec<CompactionJob> {
+    if exclusive && jobs.iter().any(|job| job.purge.is_some()) {
+        jobs.retain(|job| job.purge.is_some());
+    }
+    jobs.sort_by_key(|job| (job.rank(indexed.contains(&job.table)), job.purge));
+    jobs
+}
+
+/// Pure planner for the rewrite of each file above level 0 that holds a closed unit and that no job in `taken` takes: alone, at
+/// its own level and partition under the next epoch of its trie key, under `mask`. A tainted file is rewritten under the
+/// erase `witness` or not at all.
+pub fn plan_purge_jobs(
+    tries: &TableTries, base: Version, witness: Option<Version>, mask: Option<&Arc<LineageErasures>>, hits: &UnitHits,
+    taken: &BTreeSet<ObjectName>, fold: Option<&DbHead>,
+) -> Result<Vec<CompactionJob>> {
+    tries.files().iter().zip(tries.descriptors()).zip(tries.admitted().iter().zip(tries.capped_at())).zip(tries.tainted())
+        .filter(|(((meta, _), _), tainted)| {
+            meta.level >= 1 && !taken.contains(&meta.object.name) && hits.get(&meta.object.name).is_some() && (witness.is_some() || !*tainted)
+        })
+        .map(|(((meta, descriptor), (admitted, capped_at)), tainted)| {
+            let hit = hits.get(&meta.object.name).expect("filtered to a hit");
+            let input = CompactionInput::from_descriptor(meta, descriptor, (*admitted, *capped_at), fold)?;
+            let output = input.trie.key.clone().with_epoch(input.trie.key.epoch().saturating_add(1));
+            Ok(CompactionJob {
+                table: tries.table().clone(), base, part: meta.part.clone(), output, recency_mode: RecencyMode::Preserve,
+                inputs: vec![input], absorbs_erase: if tainted { witness } else { None }, horizon: None, certifies_pruning: false,
+                mask: mask.cloned(), purge: Some(hit.rewrite_deadline),
+            })
+        })
+        .collect()
 }
 
 pub async fn inherited_files_remain(catalog: &BoundedCatalog) -> Result<bool> {
@@ -267,7 +327,7 @@ fn plan_pruning_job(
     let output = TrieKey::compacted(1, None, Vec::new(), inputs.iter().map(|input| &input.trie.key))?.with_epoch(epoch);
     Ok(Some(CompactionJob {
         table: tries.table().clone(), base, inputs, part: Vec::new(), output, recency_mode: RecencyMode::Partition,
-        absorbs_erase: witness, horizon: Some(horizon), certifies_pruning: true, mask: mask.cloned(),
+        absorbs_erase: witness, horizon: Some(horizon), certifies_pruning: true, mask: mask.cloned(), purge: None,
     }))
 }
 
@@ -340,7 +400,7 @@ pub fn plan_fork_cap_jobs(
             let output = input.trie.key.clone().with_epoch(input.trie.key.epoch().saturating_add(1));
             Ok(CompactionJob {
                 table: tries.table().clone(), base, part: meta.part.clone(), output, recency_mode: RecencyMode::Preserve,
-                inputs: vec![input], absorbs_erase: None, horizon: None, certifies_pruning: false, mask: None,
+                inputs: vec![input], absorbs_erase: None, horizon: None, certifies_pruning: false, mask: None, purge: None,
             })
         })
         .collect()
@@ -368,7 +428,7 @@ pub fn plan_compaction_jobs(tries: &TableTries, base: Version, masked: bool, fol
         let output = TrieKey::compacted(1, None, Vec::new(), inputs.iter().map(|input| &input.trie.key))?;
         jobs.push(CompactionJob {
             table: table.clone(), base, inputs, part: Vec::new(), output, recency_mode, absorbs_erase: None,
-            horizon: None, certifies_pruning: false, mask: None,
+            horizon: None, certifies_pruning: false, mask: None, purge: None,
         });
         return Ok(jobs);
     }
@@ -383,7 +443,7 @@ pub fn plan_compaction_jobs(tries: &TableTries, base: Version, masked: bool, fol
         let output = TrieKey::compacted(i64::from(next), None, part.clone(), inputs.iter().map(|input| &input.trie.key))?;
         jobs.push(CompactionJob {
             table: table.clone(), base, inputs, part, output, recency_mode: RecencyMode::Preserve,
-            absorbs_erase: None, horizon: None, certifies_pruning: false, mask: None,
+            absorbs_erase: None, horizon: None, certifies_pruning: false, mask: None, purge: None,
         });
     }
     Ok(jobs)
@@ -411,7 +471,7 @@ pub(crate) mod tests {
         let table = TableRef::new("public", table);
         CompactionJob {
             output: TrieKey::l0(Version(99)).unwrap(), table, base: Version(1), inputs, part: Vec::new(), recency_mode: RecencyMode::Preserve,
-            absorbs_erase, horizon, certifies_pruning: false, mask: None,
+            absorbs_erase, horizon, certifies_pruning: false, mask: None, purge: None,
         }
     }
 
@@ -431,6 +491,36 @@ pub(crate) mod tests {
         assert_eq!(ranks, [
             (JobRank::Erasure, 8), (JobRank::RestoreIndexes, 7), (JobRank::Compaction, 2), (JobRank::Horizon, 6), (JobRank::Materialize, 1),
         ], "a capped historical file under the horizon still ranks as its table's cap rewrite");
+    }
+
+    fn purging(table: &str, seq: u64, deadline: i64) -> CompactionJob {
+        CompactionJob { purge: Some(Timestamp(deadline)), ..job(table, vec![input(seq, FileClass::Current, None)], None, None) }
+    }
+
+    fn order(jobs: &[CompactionJob]) -> Vec<u64> { jobs.iter().map(|job| job.inputs[0].meta.object.name.seq).collect() }
+
+    #[test]
+    fn jobs_that_remove_closed_units_run_first_earliest_deadline_first_ahead_of_compaction() {
+        let compaction = job("plain", (1..5).map(|seq| input(seq, FileClass::Current, None)).collect(), None, None);
+        let erasure = job("plain", vec![input(9, FileClass::Current, None)], Some(Version(1)), None);
+        let jobs = vec![compaction, purging("plain", 7, 300), erasure, purging("other", 8, 100), purging("plain", 6, 200)];
+        let offered = offer(jobs, &BTreeSet::new(), false);
+        assert_eq!(order(&offered), [9, 8, 6, 7, 1], "the erase witnesses first, then the removals by deadline, then compaction");
+    }
+
+    #[test]
+    fn a_reprioritized_removal_offers_only_its_jobs_and_an_on_track_one_offers_every_job() {
+        let compaction = || job("plain", (1..5).map(|seq| input(seq, FileClass::Current, None)).collect(), None, None);
+        let jobs = || vec![compaction(), purging("plain", 7, 300), purging("plain", 6, 200)];
+        assert_eq!(order(&offer(jobs(), &BTreeSet::new(), true)), [6, 7], "compaction waits while the removal is behind");
+        assert_eq!(order(&offer(jobs(), &BTreeSet::new(), false)), [6, 7, 1]);
+        assert_eq!(order(&offer(vec![compaction()], &BTreeSet::new(), true)), [1], "with nothing to remove, nothing is withheld");
+    }
+
+    #[test]
+    fn a_job_that_removes_closed_units_ranks_as_an_erasure() {
+        assert_eq!(purging("plain", 1, 5).rank(false), JobRank::Erasure);
+        assert_eq!(purging("plain", 1, 5).purge_deadline(), Some(Timestamp(5)));
     }
 
     #[test]

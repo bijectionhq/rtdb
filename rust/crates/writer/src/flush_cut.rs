@@ -274,9 +274,12 @@ pub(crate) async fn write_l0(
         min_system_from: Some(first_system_from.0),
         max_system_from: Some(last_system_from.0),
     }, rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS));
+    let evidence = units.finish()?;
+    let unit_set = rtdb_fold_persisted::catalog::put_unit_set(store, names.next(), &evidence.set).await?;
     Ok(publication::File {
         data: Some(physical(data_name, data)),
         metadata: Some(physical(metadata_name, metadata)),
+        artefacts: unit_set.into_iter().collect(),
         trie_key: Some(trie.to_string()),
         summary: Some(
             publication::Summary {
@@ -293,7 +296,7 @@ pub(crate) async fn write_l0(
             .with_iid_prefixes(iids),
         ),
         run_index: Some(run_index.into()),
-        unit_filter: Some(units.encode()?),
+        unit_filter: Some(evidence.filter),
         ..Default::default()
     })
 }

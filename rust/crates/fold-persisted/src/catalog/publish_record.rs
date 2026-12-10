@@ -355,6 +355,33 @@ impl publication::DerivedFile {
         Ok(Some((identity.try_into().expect("32 identity bytes"), generation)))
     }
 
+    /// The derived file naming a trie's exact unit set (SHARD-v2 §5.1 K11): the fingerprints of every unit its rows are
+    /// attached to, in the wire form of [`super::UnitSet`], stored as the sealed object `object`. A flush or compaction writes
+    /// it with the file; the switch-over scan adds it to files that predate it.
+    pub fn unit_set(object: publication::PhysicalObject, units: u64) -> Result<Self> {
+        let length = object.length.and_then(|length| i64::try_from(length).ok()).ok_or_else(|| missing("unit set object length"))?;
+        object.check_seal()?;
+        Ok(Self {
+            object: Some(object),
+            metadata: Some(rtdb_format::trie::proto::ArtefactRecord {
+                kind: Some(super::UNIT_SET_KIND.to_owned()),
+                encoding: Some(super::UNIT_SET_ENCODING.to_owned()),
+                definition_version: Some(0),
+                stats: Some(units.to_le_bytes().to_vec()),
+                scope: Some(rtdb_format::trie::proto::ArtefactScope::Trie as i32),
+                file_size: Some(length),
+                ..Default::default()
+            }),
+            planned: None,
+        })
+    }
+
+    /// Whether this is a trie's unit set, which no reader of derived files interprets and which a stale erase does not refuse:
+    /// a set built over rows an erase has reached holds their units still, a superset of what is left.
+    pub fn is_unit_set(&self) -> bool {
+        self.metadata.as_ref().is_some_and(|record| record.kind.as_deref() == Some(super::UNIT_SET_KIND))
+    }
+
     pub(crate) fn index_failure(&self) -> Option<&str> {
         let record = self.metadata.as_ref()?;
         if record.kind.as_deref() != Some(INDEX_SIDECAR) || record.encoding.as_deref() != Some(SECTION_FAILURE) { return None; }

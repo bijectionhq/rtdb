@@ -273,6 +273,8 @@ pub(crate) struct Normalized {
     pub(crate) summary: rtdb_fold_persisted::catalog::proto::publication::Summary,
     pub(crate) run_index: RunIndexRef,
     pub(crate) unit_filter: Vec<u8>,
+    /// The exact fingerprints of the units the output's rows are attached to (SHARD-v2 §5.1 K11), which its sidecar holds.
+    pub(crate) unit_set: rtdb_fold_persisted::catalog::UnitSet,
 }
 
 pub(super) fn normalize(input: &MergeOutput, config: &MergeConfig, memory: &Arc<MemoryBudget>, seed: StatsSeed,
@@ -318,7 +320,8 @@ fn normalize_to_files(input: &MergeOutput, memory: &Arc<MemoryBudget>, seed: Sta
     let sink = input.spill.create().map_err(crate::invalid)?;
     let (sink, run_index) = metadata.write_run_index(&directory_pages, BufWriter::with_capacity(8 * 1024, sink))?;
     let metadata = sink.into_inner().map_err(crate::invalid)?.finish().map_err(crate::invalid)?;
-    Ok(Normalized { data, metadata, summary, run_index, unit_filter: output.units.encode()? })
+    let evidence = output.units.finish()?;
+    Ok(Normalized { data, metadata, summary, run_index, unit_filter: evidence.filter, unit_set: evidence.set })
 }
 
 fn normalize_pages(

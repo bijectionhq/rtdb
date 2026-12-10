@@ -13,8 +13,8 @@ use std::sync::{Arc, Mutex};
 
 use futures::TryStreamExt;
 use {rtdb_value::object::ObjectRef, rtdb_keys::names::LineageId, rtdb_budget::memory::MemoryBudget};
-use rtdb_fold_core::erasure::{LedgerMark, LineageErasures};
-use rtdb_fold_persisted::catalog::{BoundedCatalog, Decision, PageCache, Successors, root_name, roots::FollowedSuccessors};
+use rtdb_fold_core::erasure::{ErasurePolicy, LedgerMark, LineageErasures};
+use rtdb_fold_persisted::catalog::{BoundedCatalog, Decision, ErasureBehindRegistry, ErasureStep, PageCache, Successors, root_name, roots::FollowedSuccessors};
 use rtdb_fold_persisted::derived::{DerivedKinds, DerivedPublisher};
 use rtdb_fold_persisted::ledger::erase_ledger;
 use rtdb_fold_persisted::live::LiveIndex;
@@ -35,7 +35,8 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::{JobBuilder, JobKind, JobRequest, JobRoot, offered_compaction};
-use crate::{CompactionExecutor, MergeConfig, SegmentCompactor, SnapshotSource, available_jobs_erasing, build_derived_job,
+use crate::unit_purge::{UnitHits, UnitPurge};
+use crate::{CompactionExecutor, MergeConfig, SegmentCompactor, SnapshotSource, available_jobs_purging, build_derived_job,
     plan_derived_jobs, uncovered_records};
 
 /// The successors a database's files are read through, as its erase jobs recorded them: the port the domain's
@@ -79,6 +80,16 @@ pub struct DomainJobs {
     derived_kinds: DerivedKinds,
     memory: Arc<MemoryBudget>,
     erase_ledger_bytes: u64,
+    removal: Removal,
+}
+
+/// The physical removal of closed units (SHARD-v2 §5.1 K11) as one domain's jobs plan it.
+struct Removal {
+    /// The pass that finds the files holding a closed unit; a worker that only builds a job runs it too, to plan the job again.
+    purge: UnitPurge,
+    /// Where a node that plans jobs for its databases' writers keeps each database's standing against its deadlines, and the
+    /// clock it judges the windows and its projection by; `None` for a node that only builds.
+    standing: Option<(Arc<ErasureBehindRegistry>, Arc<dyn rtdb_effects::WallClock>)>,
 }
 
 /// One job output's publication: its keyring, and the store that seals the output under it, tagged with the writer epoch the
@@ -149,7 +160,18 @@ impl DomainJobs {
         successors: Arc<dyn SuccessorSource>, derived_kinds: DerivedKinds, memory: Arc<MemoryBudget>, erase_ledger_bytes: u64,
     ) -> Self {
         let store: Arc<UnitStore> = Arc::new(units.clone());
-        Self { domain, units, store, page_cache, lineage_secrets, successors, derived_kinds, memory, erase_ledger_bytes }
+        let removal = Removal { purge: UnitPurge::new(ErasurePolicy::default()), standing: None };
+        Self { domain, units, store, page_cache, lineage_secrets, successors, derived_kinds, memory, erase_ledger_bytes, removal }
+    }
+
+    /// These jobs under the erasure `policy` of the deployment (its legal bound, rewrite bound, window and throughput are stated
+    /// settings, never constants), planning the physical removal of closed units for the writers of its databases: once per
+    /// window of `policy` it reads each file's Bloom filter, rewrites the files that truly hold a closed unit ahead of every
+    /// other job, earliest deadline first, and keeps each database's standing against its deadlines in `behind`, judged on
+    /// `clock`, which that database's writer throttles its writes by.
+    pub fn with_removal(mut self, policy: ErasurePolicy, behind: Arc<ErasureBehindRegistry>, clock: Arc<dyn rtdb_effects::WallClock>) -> Self {
+        self.removal = Removal { purge: UnitPurge::new(policy), standing: Some((behind, clock)) };
+        self
     }
 
     /// The storage domain the jobs are for.
@@ -188,15 +210,39 @@ impl DomainJobs {
     /// The compactions `root` of `db_id` offers, as requests a worker can build, each recording the erase ledgers of
     /// `db_id`'s lineage chain as they stand now.
     pub async fn compaction_requests(&self, db_id: Uuid, root: JobRoot) -> Result<Vec<JobRequest>> {
-        self.plan_compactions(db_id, root, |_| true).await
+        self.plan_compactions(db_id, root, |_| true, true).await
     }
 
     pub async fn pruning_requests(&self, db_id: Uuid, root: JobRoot) -> Result<Vec<JobRequest>> {
-        self.plan_compactions(db_id, root, |job| job.certifies_pruning).await
+        self.plan_compactions(db_id, root, |job| job.certifies_pruning, false).await
+    }
+
+    /// The files of `catalog` that hold a unit `erased` closed, and whether the database's removal is reprioritized so that only
+    /// those files' jobs are offered. With `evaluate`, this planning is one evaluation of the removal against its deadlines:
+    /// the first one past a deadline alerts `erasure-behind` and reprioritizes, the next one that is still past throttles the
+    /// database's writes, and one inside every deadline ends either.
+    async fn removal_standing(
+        &self, db_id: Uuid, catalog: &BoundedCatalog, erased: &LineageErasures, evaluate: bool,
+    ) -> Result<(UnitHits, bool)> {
+        let Some((registry, clock)) = &self.removal.standing else { return Ok((UnitHits::none(), false)) };
+        let now = rtdb_value::timestamp::Timestamp(clock.now().as_micros());
+        let hits = self.removal.purge.scan(catalog, erased, &self.store, &self.memory, Some(now)).await?;
+        let behind = registry.of(db_id);
+        if evaluate {
+            match behind.evaluate(hits.finish_within(now, self.removal.purge.policy())) {
+                ErasureStep::Alerted => tracing::error!(metric = "rtdb_erasure_behind_total", database = %db_id, files = hits.len(),
+                    "erasure-behind: the physical removal is projected past a deadline; its rewrites now run first, earliest deadline first"),
+                ErasureStep::Throttled => tracing::error!(metric = "rtdb_erasure_throttle_total", database = %db_id, files = hits.len(),
+                    "erasure-behind: reprioritizing did not bring the removal inside its deadlines; the database's writes are refused"),
+                ErasureStep::Recovered => tracing::info!(database = %db_id, "The physical removal is inside its deadlines again"),
+                ErasureStep::Held(_) => {}
+            }
+        }
+        Ok((hits, behind.reprioritized()))
     }
 
     async fn plan_compactions(
-        &self, db_id: Uuid, root: JobRoot, includes: impl Fn(&crate::job::CompactionJob) -> bool + Send,
+        &self, db_id: Uuid, root: JobRoot, includes: impl Fn(&crate::job::CompactionJob) -> bool + Send, evaluate: bool,
     ) -> Result<Vec<JobRequest>> {
         let Some(catalog) = self.root_catalog(db_id, root).await? else { return Ok(Vec::new()); };
         let chain = self.catalog_chain(db_id, &catalog).await?;
@@ -204,7 +250,8 @@ impl DomainJobs {
         let erased = Arc::new(erase_ledger::chain_erasures(
             self.store.as_ref(), self.domain.as_str(), &chain, &ledger, self.erase_ledger_bytes,
         ).await?);
-        Ok(available_jobs_erasing(&catalog, Some(erased), root.compaction_horizon()).await?.iter().filter(|job| includes(job))
+        let (hits, exclusive) = self.removal_standing(db_id, &catalog, &erased, evaluate).await?;
+        Ok(available_jobs_purging(&catalog, Some(erased), root.compaction_horizon(), &hits, exclusive).await?.iter().filter(|job| includes(job))
             .map(|job| JobRequest::compaction(*db_id.as_bytes(), root, ledger.clone(), job)).collect())
     }
 
@@ -249,7 +296,8 @@ impl DomainJobs {
         let erased = Arc::new(erase_ledger::chain_erasures(
             self.store.as_ref(), self.domain.as_str(), &chain, ledger, self.erase_ledger_bytes,
         ).await?);
-        let Some(job) = offered_compaction(&catalog, Some(erased), table, output, root.compaction_horizon()).await? else { return Ok(None); };
+        let hits = self.removal.purge.scan(&catalog, &erased, &self.store, &self.memory, None).await?;
+        let Some(job) = offered_compaction(&catalog, Some(erased), table, output, root.compaction_horizon(), &hits).await? else { return Ok(None); };
         let Some(value) = self.root_partition(db_id, root, Some(std::slice::from_ref(table))).await? else { return Ok(None); };
         let head = self.root_head(db_id, &catalog).await?;
         let storage = self.section_storage();

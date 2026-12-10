@@ -1,0 +1,213 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/catalog/unit_filter.rs"
+      ],
+      "require": {
+        "every observed unit enters the exact fingerprint set a Bloom hit is checked against (K11)": "if\\ self\\.fingerprints\\.insert\\(fingerprint\\(\\&digest\\.0\\)\\)\\ \\{",
+        "every observed unit enters the Bloom filter in front of the exact set (K11)": "\\ \\ \\ \\ \\ \\ \\ \\ self\\.insert_filter\\(digest,\\ memory\\)\\\n\\ \\ \\ \\ \\}",
+        "the evidence a segment finishes holds the set of units it observed (K11)": "set:\\ UnitSet::of\\(self\\.fingerprints\\)",
+        "a row's units are read from its put document only (K11)": "let\\ Some\\(PutColumn::Stored\\(field,\\ values,\\ offset\\)\\)\\ =\\ event\\.put_column\\(UNITS\\)\\ else\\ \\{\\ return\\ Ok\\(Vec::new\\(\\)\\)\\ \\};"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/catalog/unit_set.rs"
+      ],
+      "require": {
+        "a unit set has one canonical encoding, so no byte may follow its last fingerprint (K11)": "if\\ !rest\\.is_empty\\(\\)\\ \\{\\ return\\ Err\\(corrupt\\(\"bytes\\ follow\\ its\\ last\\ fingerprint\"\\)\\);\\ \\}",
+        "unit set membership is exact (K11)": "pub\\ fn\\ contains\\(\\&self,\\ fingerprint:\\ u64\\)\\ \\->\\ bool\\ \\{\\ self\\.0\\.binary_search\\(\\&fingerprint\\)\\.is_ok\\(\\)\\ \\}",
+        "an empty set writes no object, since the Bloom filter beside it is then exact (K11)": "if\\ set\\.is_empty\\(\\)\\ \\{\\ return\\ Ok\\(None\\);\\ \\}",
+        "a fingerprint is the first eight bytes of the unit digest (K11)": "u64::from_le_bytes\\(\\*digest\\.first_chunk::<8>\\(\\)\\.expect\\(\"a\\ unit\\ digest\\ has\\ 32\\ bytes\"\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/catalog/publish.rs"
+      ],
+      "require": {
+        "a unit set sidecar is admitted over a file an erase has reached, being a superset of what remains (K11)": "!fresh\\.is_empty\\(\\)\\ \\&\\&\\ !only_unit_sets\\ \\&\\&\\ let\\ Some\\(erase\\)\\ =\\ self\\.last_erase"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/ledger/erase_ledger.rs"
+      ],
+      "require": {
+        "an entry read records the legal deadline of each unit it closes (K11)": "erased\\.due_units\\(self\\.units\\.iter\\(\\)\\.copied\\(\\),\\ self\\.erase_by\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-core/src/erasure/mask.rs"
+      ],
+      "require": {
+        "a closed unit keeps the earliest legal deadline of the erases that closed it (K11)": "\\*earliest\\ =\\ \\(\\*earliest\\)\\.min\\(erase_by\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/flush_cut.rs"
+      ],
+      "require": {
+        "a flushed file writes its exact unit set beside it (K11)": "rtdb_fold_persisted::catalog::put_unit_set\\(store,\\ names\\.next\\(\\),\\ \\&evidence\\.set\\)\\.await\\?;",
+        "a flushed descriptor names its unit set (K11)": "artefacts:\\ unit_set\\.into_iter\\(\\)\\.collect\\(\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/maintenance/src/key_tables.rs"
+      ],
+      "require": {
+        "a compaction output writes its exact unit set beside it (K11)": "rtdb_fold_persisted::catalog::put_unit_set\\(\\&self\\.store,\\ names\\.next\\(\\),\\ \\&unit_set\\)\\.await\\?;",
+        "a compaction descriptor names its unit set (K11)": "artefacts:\\ unit_set\\.into_iter\\(\\)\\.collect\\(\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/maintenance/src/merge.rs"
+      ],
+      "require": {
+        "every version attached to a closed unit leaves a merge, whether or not an erase reported it (X20)": "if\\ units\\.iter\\(\\)\\.any\\(\\|unit\\|\\ mask\\.closes\\(\\&unit\\.0\\)\\)\\ \\{\\ event\\.op\\ =\\ EventOp::Delete;\\ \\}",
+        "the closed-unit predicate runs in every merge under a mask that closes a unit (X20)": "if\\ mask\\.has_closed_units\\(\\)\\ \\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/maintenance/src/unit_purge.rs"
+      ],
+      "require": {
+        "a file's Bloom filter is read first, and a miss reads no exact set (K11)": "if\\ bloom\\.is_empty\\(\\)\\ \\{\\ return\\ Ok\\(None\\);\\ \\}",
+        "a Bloom hit the exact set does not confirm triggers no rewrite (K11)": "let\\ exact:\\ Vec<Due>\\ =\\ bloom\\.into_iter\\(\\)\\.filter\\(\\|\\(unit,\\ _\\)\\|\\ set\\.contains\\(unit_fingerprint\\(unit\\)\\)\\)\\.collect\\(\\);",
+        "a file with no set is a candidate for every unit the filter hit (K11)": "let\\ Some\\(set\\)\\ =\\ set\\ else\\ \\{\\ return\\ earliest\\(\\&bloom\\)\\.map\\(\\|erase_by\\|\\ \\(erase_by,\\ false\\)\\)\\ \\};",
+        "a file whose Bloom filter is absent rules out no unit (K11)": "if\\ file\\.may_contain_units\\(\\[UnitDigest\\(unit\\)\\]\\)\\?\\ \\{\\ hits\\.push\\(\\(unit,\\ erase_by\\)\\);\\ \\}",
+        "only the erases whose rewrite deadline falls in the window are collected (K11)": "\\.filter\\(\\|\\(_,\\ erase_by\\)\\|\\ now\\.is_none_or\\(\\|now\\|\\ self\\.policy\\.collected_in_window\\(\\*erase_by,\\ now\\)\\)\\)\\.collect\\(\\);",
+        "the projection runs rewrites earliest deadline first (K11)": "order\\.sort_by_key\\(\\|hit\\|\\ \\(hit\\.rewrite_deadline,\\ hit\\.erase_by\\)\\);",
+        "the projection judges each rewrite against its file's legal deadline (K11)": "finish\\ <=\\ i128::from\\(hit\\.erase_by\\.0\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/maintenance/src/job.rs"
+      ],
+      "require": {
+        "a job that removes closed units ranks as an erasure, ahead of compaction (K11)": "if\\ self\\.absorbs_erase\\.is_some\\(\\)\\ \\|\\|\\ self\\.purge\\.is_some\\(\\)\\ \\{\\ JobRank::Erasure\\ \\}",
+        "removal jobs are offered earliest rewrite deadline first (K11)": "jobs\\.sort_by_key\\(\\|job\\|\\ \\(job\\.rank\\(indexed\\.contains\\(\\&job\\.table\\)\\),\\ job\\.purge\\)\\);",
+        "a reprioritized removal offers only its own jobs (K11)": "if\\ exclusive\\ \\&\\&\\ jobs\\.iter\\(\\)\\.any\\(\\|job\\|\\ job\\.purge\\.is_some\\(\\)\\)\\ \\{",
+        "a tainted file is rewritten for its closed units only under the erase witness (K11)": "\\(witness\\.is_some\\(\\)\\ \\|\\|\\ !\\*tainted\\)",
+        "a file in a compaction job inherits that job's removal deadline instead of a rewrite of its own (K11)": "let\\ taken:\\ BTreeSet<ObjectName>\\ =\\ jobs\\[planned\\.\\.\\]\\.iter\\(\\)\\.flat_map\\(CompactionJob::names\\)\\.collect\\(\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/catalog/erasure_behind.rs"
+      ],
+      "require": {
+        "falling behind alerts and reprioritizes, and never throttles first (K11)": "\\(ErasureStage::OnTrack,\\ false\\)\\ =>\\ \\(ErasureStage::Reprioritized,\\ ErasureStep::Alerted\\),",
+        "the throttle engages only when reprioritizing left the projection past a deadline (K11)": "\\(ErasureStage::Reprioritized,\\ false\\)\\ =>\\ \\(ErasureStage::Throttled,\\ ErasureStep::Throttled\\),",
+        "the throttle releases once the projection is inside every deadline (K11)": "\\(ErasureStage::Reprioritized\\ \\|\\ ErasureStage::Throttled,\\ true\\)\\ =>\\ \\(ErasureStage::OnTrack,\\ ErasureStep::Recovered\\),",
+        "a database's standing is its own, never a sibling's (K11)": "Arc::clone\\(self\\.databases\\.lock\\(\\)\\.entry\\(database\\)\\.or_default\\(\\)\\)",
+        "only the throttled stage refuses writes (K11)": "pub\\ fn\\ throttled\\(\\&self\\)\\ \\->\\ bool\\ \\{\\ self\\.stage\\(\\)\\ ==\\ ErasureStage::Throttled\\ \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/catalog/pressure.rs"
+      ],
+      "require": {
+        "a write is refused while the database's removal is throttled (K11)": "self\\.refuse_while_throttled\\(\\)\\?;\\\n\\ \\ \\ \\ \\ \\ \\ \\ self\\.admit_erasing\\(batch,\\ max_l0\\)",
+        "an erase is admitted whatever the removal's standing (K11)": "pub\\ fn\\ admit_erasing\\(self:\\ \\&Arc<Self>,\\ batch:\\ u64,\\ max_l0:\\ u32\\)\\ \\->\\ Result<Admission>\\ \\{\\\n\\ \\ \\ \\ \\ \\ \\ \\ let\\ live\\ =\\ self\\.live\\.lock\\(\\);",
+        "a system Xact is admitted whatever the removal's standing (K11)": "pub\\ fn\\ admit_system\\(self:\\ \\&Arc<Self>,\\ batch:\\ u64\\)\\ \\->\\ Result<Admission>\\ \\{\\\n\\ \\ \\ \\ \\ \\ \\ \\ let\\ reservation\\ =\\ self\\.reserve\\(batch\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/errors.rs"
+      ],
+      "require": {
+        "the throttle's refusal is Busy erasure-behind (K11)": "pub\\ const\\ ERASURE_BEHIND:\\ Code\\ =\\ Code::new\\(\"rtdb/erasure\\-behind\",\\ Kind::Busy\\(BusyKind::Busy\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/writer.rs"
+      ],
+      "require": {
+        "a request that erases is never throttled, whether or not it also writes (K11)": "if\\ request\\.adapter_submit\\(\\)\\.is_some_and\\(\\|\\(_,\\ submit\\)\\|\\ submit\\.erases\\(\\)\\)\\ \\{\\ Self::Never\\ \\}\\ else\\ \\{\\ Self::Always\\ \\}",
+        "a never-throttled admission reaches the erasing gate (K11)": "Throttle::Never\\ =>\\ self\\.database\\.write_state\\.unpublished\\.admit_erasing\\(bytes,\\ max_l0\\),",
+        "a family erase resolution is never throttled (K11)": "self\\.reserve_unpublished\\(std::iter::empty\\(\\),\\ 0,\\ Throttle::Never\\)",
+        "a source write is throttled like any other write (K11)": "self\\.reserve_unpublished\\(step\\.tables\\(\\),\\ step\\.admission_bytes\\(\\)\\?,\\ Throttle::Always\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi.rs"
+      ],
+      "require": {
+        "a database's budget is throttled by its own standing alone (K11)": "UnpublishedBudget::behind\\(options\\.limits,\\ options\\.reclaim\\.erasure_behind\\(options\\.database\\)\\)\\?"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/writer.rs"
+      ],
+      "require": {
+        "a shard writer's admission never throttles an erase (K11)": "if\\ erasing\\ \\{\\ self\\.unpublished\\.admit_erasing\\(bytes,\\ max_l0\\)\\ \\}\\ else\\ \\{\\ self\\.unpublished\\.admit\\(bytes,\\ max_l0\\)\\ \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/writer/resolve.rs"
+      ],
+      "require": {
+        "a shard's family erase resolution is admitted as an erase (K11)": "self\\.admit_quota\\(0,\\ 0,\\ true\\)\\.await\\?"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/maintenance/src/jobs/domain.rs"
+      ],
+      "require": {
+        "each database is evaluated against its own standing (K11)": "let\\ behind\\ =\\ registry\\.of\\(db_id\\);",
+        "the throttle is judged by the earliest-deadline-first projection of the rewrites owed (K11)": "match\\ behind\\.evaluate\\(hits\\.finish_within\\(now,\\ self\\.removal\\.purge\\.policy\\(\\)\\)\\)\\ \\{",
+        "only a reprioritized removal withholds the database's other jobs (K11)": "Ok\\(\\(hits,\\ behind\\.reprioritized\\(\\)\\)\\)",
+        "a planning round evaluates the removal once, and a pruning round never does (K11)": "self\\.plan_compactions\\(db_id,\\ root,\\ \\|job\\|\\ job\\.certifies_pruning,\\ false\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-core/src/erasure/policy.rs"
+      ],
+      "require": {
+        "the legal deadline of an erase is its admission plus the stated legal bound (K11)": "pub\\ fn\\ erase_by\\(\\&self,\\ t_e:\\ Timestamp\\)\\ \\->\\ Timestamp\\ \\{\\ add\\(t_e,\\ self\\.legal_bound\\)\\ \\}",
+        "a regime's bounds must fit inside its legal bound (K11)": "reserved\\.is_none_or\\(\\|reserved\\|\\ reserved\\ >\\ legal_bound\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/host/src/process.rs"
+      ],
+      "require": {
+        "the removal job runs under the deployment's stated legal bound (K11)": "\\.with_bounds\\(settings\\.legal_erasure_bound,\\ settings\\.erase_rewrite_bound,\\ settings\\.erase_window,\\ settings\\.erase_rewrite_throughput\\)",
+        "the node's jobs share the registry its writers' admission reads (K11)": "Arc::clone\\(collection\\.erasure_behind_registry\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/host/src/config/domain.rs"
+      ],
+      "require": {
+        "the legal erasure bound is read from the domain storage settings (K11)": "let\\ legal_erasure_bound\\ =\\ duration\\(\\&mut\\ fields,\\ \"legalErasureBound\",\\ LEGAL_ERASURE_BOUND_SECS\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/erasure_bridge.rs"
+      ],
+      "require": {
+        "a domain's writers read the standing its removal job writes, by database (K11)": "self\\.reach\\.behind\\(\\)\\.of\\(database\\)"
+      }
+    }
+  ]
+}

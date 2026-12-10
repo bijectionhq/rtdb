@@ -788,7 +788,7 @@ impl ShardWriter {
             let head = self.pipeline.durable().head();
             request.tables().iter().map(|table| head.catalog().l0_count(table)).max().unwrap_or(0)
         };
-        self.admit_quota(request.admission_bytes()?, max_l0).await
+        self.admit_quota(request.admission_bytes()?, max_l0, super::erases(request)).await
     }
 
     /// Admission of `work` (§3 step 2): a write's by [`Self::admit_cross`], a router change's by the router port's own fences

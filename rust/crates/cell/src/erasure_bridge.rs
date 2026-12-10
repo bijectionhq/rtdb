@@ -102,6 +102,12 @@ impl DomainCollection {
         ).with_masking_marks(opener.masking_marks().cloned())
     }
 
+    /// The standing of every database's physical removal: the registry the domain's removal job writes and its writers' admission
+    /// reads (SHARD-v2 §5.1 K11).
+    pub fn erasure_behind_registry(&self) -> &Arc<rtdb_fold_persisted::catalog::ErasureBehindRegistry> {
+        self.reach.behind()
+    }
+
     pub fn families(&self) -> &KeyHomeLineageSecrets {
         &self.families
     }
@@ -164,6 +170,10 @@ impl DomainReclaim for DomainCollection {
 
     async fn run_erasures(&self, opener: &DatabaseOpener, time: &KeeperTime, issuer: Uuid) -> Result<()> {
         self.reach.run_erasures(&self.erasure(opener), time, issuer).await
+    }
+
+    fn erasure_behind(&self, database: Uuid) -> Arc<rtdb_fold_persisted::catalog::ErasureBehind> {
+        self.reach.behind().of(database)
     }
 
     async fn dispose_ended(&self, opener: &DatabaseOpener, pool: &PoolLog, ended: LogEnded) -> Result<rtdb_writer::reclaim::DisposalProgress> {

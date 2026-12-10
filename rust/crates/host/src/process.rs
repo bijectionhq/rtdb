@@ -115,12 +115,20 @@ pub fn node_domain(
         reclaim: collection.clone(),
         ports,
     });
+    let removal = erasure_policy(&configuration.domain_storage)?;
     let jobs = Arc::new(DomainJobs::new(
         domain, opened.units, Arc::clone(opener.page_cache()), Arc::clone(&opened.settings.lineage_secrets),
         collection.clone(), crate::node_assembly::default_derived_kinds(), Arc::clone(&opened.settings.memory),
         opened.settings.erase_ledger_bytes,
-    ));
+    ).with_removal(removal, Arc::clone(collection.erasure_behind_registry()), Arc::clone(&opened.settings.wall)));
     Ok(NodeDomain { opener, collection, jobs })
+}
+
+/// The erasure policy the deployment states (SHARD-v2 §5.1 K11): its legal erasure bound and the bounds of the removal job inside
+/// it, whose defaults are `domainStorage`'s documented ones.
+fn erasure_policy(settings: &crate::config::DomainSettings) -> Result<rtdb_fold_core::erasure::ErasurePolicy> {
+    rtdb_fold_core::erasure::ErasurePolicy::new(EraseInflight::new(settings.erase_inflight, ERASE_REWRITE_BOUND)?)
+        .with_bounds(settings.legal_erasure_bound, settings.erase_rewrite_bound, settings.erase_window, settings.erase_rewrite_throughput)
 }
 
 /// The job planning and building of the storage domain over `media`, for a compaction worker (which never disposes and

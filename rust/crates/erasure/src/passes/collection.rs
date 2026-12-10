@@ -163,18 +163,23 @@ pub struct Reclamation<'a> {
 /// Objects are retired through the [`ErasureStorage`] each pass runs over, which holds the domain's object retirement.
 pub struct ByReachability {
     retirement: Option<rtdb_keys::KeyRetirement>,
+    /// Each database's physical removal against its deadlines, which the domain's removal job writes and its writers read.
+    behind: Arc<rtdb_fold_persisted::catalog::ErasureBehindRegistry>,
 }
 
 impl ByReachability {
     /// Production disposer/collector holding the key service's sole retirement capability by value (Pass D X13-p).
     pub fn new(retirement: rtdb_keys::KeyRetirement) -> Self {
-        Self { retirement: Some(retirement) }
+        Self { retirement: Some(retirement), behind: Arc::default() }
     }
 
     /// An executor that destroys no database key series: a compaction worker's successor source, or a test fixture.
     pub fn without_retirement() -> Self {
-        Self { retirement: None }
+        Self { retirement: None, behind: Arc::default() }
     }
+
+    /// The standing of every database's physical removal, shared with the domain's removal job (SHARD-v2 §5.1 K11).
+    pub fn behind(&self) -> &Arc<rtdb_fold_persisted::catalog::ErasureBehindRegistry> { &self.behind }
 
     pub async fn dispose(&self, storage: &ErasureStorage, pool: &rtdb_log::PoolLog, ended: rtdb_log::ended::LogEnded) -> Result<DisposalStep> {
         let log = pool.database(ended.db());

@@ -406,6 +406,10 @@ impl crate::reclaim::WriterReclaim for DatabaseOpener {
         self.reclaim.run_erasures(self, time, issuer).await
     }
 
+    fn erasure_behind(&self, database: Uuid) -> Arc<rtdb_fold_persisted::catalog::ErasureBehind> {
+        self.reclaim.erasure_behind(database)
+    }
+
     async fn dispose_ended(
         &self, pool: &rtdb_log::PoolLog, ended: rtdb_log::ended::LogEnded,
     ) -> Result<crate::reclaim::DisposalProgress> {

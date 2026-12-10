@@ -456,3 +456,26 @@ rule PurgeDurableAddressesRetainNoErasableMaterial {
     ensures:
         address.holds_erasable_material = false
 }
+
+rule ClosedUnitsAreRemovedFromDataAndDerivedFilesByTheirLegalDeadline {
+    -- X20 (SHARD-v2 §5.1 K11). By `t_e + LEGAL_ERASURE_BOUND`, every version of a closed unit is removed from the database's data files and derived files, independently of whether the erase's reported versions, its registration or its fold-set check were complete.
+    -- X20 covers data files and derived files only: index sections, witness files and held copies. Aggregate state (statistics, partials) holds contributions, not row content, and carries no fingerprint set: kept totals retain their contributions by declaration and R51 subtracts them by version.
+    -- Everything else that can hold an erased unit's bytes (log segments, seal archives, staged storage, `Xact` payloads, backups, uncatalogued copies) is outside X20 and belongs to key puncture or to trimming (SHARD-v2 §7 [PRE] 3).
+    -- `LEGAL_ERASURE_BOUND` is a stated setting of the deployment, configurable per regime, whose default is 30 days (`domainStorage.legalErasureBound`). It is validated with the rewrite bound, the window and T_INFLIGHT, which must fit inside it.
+    -- Fingerprint sets. Every data file a flush or a compaction writes carries, in a sealed sidecar named by its descriptor, the exact, ascending set of the 64-bit fingerprints of the units its rows are attached to, and its descriptor carries a Bloom filter over their digests in front of it. A derived file is built over the base rows of its trie and takes the units of every entry's base row, which its trie's set holds.
+    -- A fingerprint is the first eight bytes of the unit's digest, so a collision only widens the files a pass rewrites. A file whose set is empty needs no sidecar, the Bloom filter being then exact.
+    -- The erase job. The versions an erase reports are purged first, at the cost they have always had. Once per deadline window W the job then collects the erases whose rewrite deadline (their legal deadline less the rewrite bound) less W falls in the next window, and
+    --   1. reads each live file's Bloom filter against the closed units collected;
+    --   2. reads the file's exact set only on a Bloom hit, and drops a hit the set does not confirm, so a false positive triggers no rewrite;
+    --   3. treats a file that no set can be read for as a candidate for every unit the filter hit (fail-safe);
+    --   4. rewrites each remaining file through the erase mask, which removes every version attached to a closed unit, whether or not an erase reported it, and writes the output's own set from the rows that remain.
+    -- A file's verdict holds for the window it was reached in. Any merge under a mask that closes a unit removes the versions attached to it, so compaction is itself a removal path.
+    -- Switch-over. The registration backfill scan writes the set sidecar of each file that predates the sets, from the units it observed in the file's rows, as a derived publication that the catalog admits even over a file an erase has reached: the set it records holds those rows' units still, a superset.
+    -- Enforcement. Removal rewrites run before every other job, earliest deadline first.
+    --   Stage 1. When the projected finish of the rewrites owed, run earliest deadline first from now, is past a file's legal deadline, the job alerts `erasure-behind` and offers only removal jobs.
+    --   Stage 2. Only an evaluation made under stage 1 that still projects a finish past a deadline throttles the database: its new writes are refused Busy `erasure-behind` until an evaluation projects every finish inside its deadline.
+    -- The throttle is the one database's own. It is held in that database's unpublished-bytes admission, so no sibling database, pool or cell is refused by it. An erase, a family erase resolution, a router maintenance request and a system `Xact` are never refused by it. Erases are never refused.
+    when: ErasePassReached(erase)
+    ensures:
+        erase.closed_units_removed_by_legal_deadline = true
+}

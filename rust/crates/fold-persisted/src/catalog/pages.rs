@@ -1914,7 +1914,7 @@ mod tests {
         // file's, so a negative probe still proves a unit absent from the whole segment and so from the receiver's range of it.
         let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
         let cache = PageCache::new(MemoryBudget::new(1 << 20));
-        let filter = crate::catalog::SegmentUnits::default().encode().unwrap();
+        let filter = crate::catalog::SegmentUnits::default().finish().unwrap().filter;
         let mut file = l0(1);
         file.unit_filter = Some(filter.clone());
         let publication = Publication { table_oid: oid(&table()), base: Lsn(1), inputs: vec![], tail: Some((Version(0), Version(1))),

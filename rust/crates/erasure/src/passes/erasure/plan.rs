@@ -493,7 +493,7 @@ mod tests {
             ]),
         };
         let units = [UnitDigest::of(b"closed").0];
-        let empty = publication::File { unit_filter: Some(SegmentUnits::default().encode().unwrap()), ..Default::default() };
+        let empty = publication::File { unit_filter: Some(SegmentUnits::default().finish().unwrap().filter), ..Default::default() };
         assert!(!may_hold_unit_versions(&rows, &empty, &subjects, &units).unwrap());
         assert!(may_hold_unit_versions(&rows, &publication::File::default(), &subjects, &units).unwrap());
         assert!(may_hold_unit_versions(&model, &empty, &subjects, &units).unwrap());

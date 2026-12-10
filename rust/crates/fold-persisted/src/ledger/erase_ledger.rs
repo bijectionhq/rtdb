@@ -116,6 +116,7 @@ impl Entry {
         erased.record_exact_boundary(subjects, rtdb_value::coord::Version(position));
         erased.record_inflight_until(self.t_e, deadline);
         erased.close_units(self.units.iter().copied(), deadline);
+        erased.due_units(self.units.iter().copied(), self.erase_by);
         if self.resolves.is_empty() {
             erased.issue_family(*issuer.as_bytes(), position, self.units.iter().copied());
         }

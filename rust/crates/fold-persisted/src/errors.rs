@@ -25,6 +25,9 @@ pub const DERIVED_OVER_UNKNOWN_TRIE: Code =
     Code::new("rtdb.index/derived-over-unknown-trie", Kind::Incorrect(IncorrectKind::Invalid));
 pub const ERASED_SINCE_BASIS: Code = Code::new(rtdb_fold_core::erasure::ERASED_SINCE_BASIS, Kind::Busy(BusyKind::Busy));
 pub const ERASE_LEDGER: Code = Code::new("rtdb.multi/erase-ledger", Kind::Fault(FaultKind::Internal));
+/// A write was refused because the database's physical removal is behind its deadlines and reprioritizing it did not bring it
+/// inside them (SHARD-v2 §5.1 K11): retry once the removal job has caught up. Never raised for an erase.
+pub const ERASURE_BEHIND: Code = Code::new("rtdb/erasure-behind", Kind::Busy(BusyKind::Busy));
 pub const EVENT_ROW: Code = Code::new("rtdb.index/event-row", Kind::Incorrect(IncorrectKind::Invalid));
 pub const FEED_RESTORED: Code = Code::new("rtdb/feed-restored", Kind::Conflict(ConflictKind::Conflict));
 pub const FILE_LAYOUT_SIZE: Code = Code::new("rtdb.query/file-layout-size", Kind::Incorrect(IncorrectKind::Invalid));
@@ -165,6 +168,8 @@ pub const UNDECLARED_COLUMN: Code = Code::new("rtdb/undeclared-column", Kind::In
 pub const UNKNOWN_BASIS: Code = Code::new("rtdb/unknown-basis", Kind::Incorrect(IncorrectKind::UnknownBasis));
 /// The refusal of a bounded key range over a table holding an entity whose `_id` has no byte order.
 pub const UNORDERED_ID: Code = Code::new("rtdb/unordered-id", Kind::Unsupported(UnsupportedKind::Unsupported));
+/// A file's unit-fingerprint set is not in its wire form (SHARD-v2 §5.1 K11).
+pub const UNIT_SET: Code = Code::new("rtdb.catalog/unit-set", Kind::Fault(FaultKind::Internal));
 pub const UNPUBLISHED_LIMIT: Code = Code::new("rtdb.index/unpublished-limit", Kind::Incorrect(IncorrectKind::Invalid));
 pub const UNREGISTERED_ADDRESS: Code = Code::new("rtdb.fold/unregistered-address", Kind::Fault(FaultKind::Internal));
 pub const UNREGISTERED_TABLE: Code = Code::new("rtdb.catalog/unregistered-table", Kind::Fault(FaultKind::Internal));

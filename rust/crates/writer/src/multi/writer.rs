@@ -2547,7 +2547,7 @@ impl Writes<'_> {
         let head = self.database.head();
         let model_table = router_models_table();
         let table = router_generations_table();
-        let mut admission = self.database.write_view().reserve_unpublished([&table].into_iter(), 0)?;
+        let mut admission = self.database.write_view().reserve_unpublished([&table].into_iter(), 0, Throttle::Never)?;
         let keys = BTreeSet::from([ReadKey::Range { table: table.clone(), lo: Vec::new(), hi: Vec::new() }]);
         let stored = prefetch(&head, &self.database.buffers, &keys, head.cut(), &mut admission).await?;
         let mut relevant = BTreeMap::new();
@@ -2686,7 +2686,7 @@ impl Writes<'_> {
             _ => unreachable!("router submission only carries router requests"),
         };
         self.database.require_admitted(kernel.kind())?;
-        let mut admission = view.reserve_unpublished(kernel.tables().iter(), kernel.admission_bytes()?)?;
+        let mut admission = view.reserve_unpublished(kernel.tables().iter(), kernel.admission_bytes()?, Throttle::Never)?;
         let authority = self.database.authority()?;
         let writer = self.database.write_state.writer.as_ref().ok_or_else(no_writer)?;
         let witnessed = writer.keeper_time.bounded().await?;
@@ -3282,7 +3282,7 @@ impl WriteView<'_> {
     pub(super) fn admit(&self, request: &GuardedWrite) -> Result<Admission> {
         self.database.require_admitted(transact_kind(request))?;
         self.require_available_for_admission()?;
-        self.reserve_unpublished(request.tables().iter(), request.admission_bytes()?)
+        self.reserve_unpublished(request.tables().iter(), request.admission_bytes()?, Throttle::unless_erasing(request))
     }
 
     /// A family erase resolution is an erasure: a suspended database admits it, and an ordered park can resolve
@@ -3292,19 +3292,22 @@ impl WriteView<'_> {
         if self.database.seat.health.prefix().is_none() {
             return Err(no_writer());
         }
-        self.reserve_unpublished(std::iter::empty(), 0)
+        self.reserve_unpublished(std::iter::empty(), 0, Throttle::Never)
     }
 
     fn admit_source(&self, step: &SourceStep) -> Result<Admission> {
         self.database.require_admitted(RequestKind::Source)?;
         self.require_available_for_admission()?;
-        self.reserve_unpublished(step.tables(), step.admission_bytes()?)
+        self.reserve_unpublished(step.tables(), step.admission_bytes()?, Throttle::Always)
     }
 
-    fn reserve_unpublished<'a>(&self, tables: impl Iterator<Item = &'a TableRef>, bytes: u64) -> Result<Admission> {
+    fn reserve_unpublished<'a>(&self, tables: impl Iterator<Item = &'a TableRef>, bytes: u64, throttle: Throttle) -> Result<Admission> {
         let head = self.database.durable_transactions().head();
         let max_l0 = tables.map(|table| head.catalog().l0_count(table)).max().unwrap_or(0);
-        self.database.write_state.unpublished.admit(bytes, max_l0)
+        match throttle {
+            Throttle::Always => self.database.write_state.unpublished.admit(bytes, max_l0),
+            Throttle::Never => self.database.write_state.unpublished.admit_erasing(bytes, max_l0),
+        }
     }
 
     fn require_available_for_admission(&self) -> Result<()> {
@@ -3769,6 +3772,21 @@ impl Writes<'_> {
 /// [`rtdb_typed::submit::erases_only`] holds of its branches, the one classification pool ingress also wakes a
 /// parked suspended database by; a mixed submit, an erase beside anything else, and every other transaction are
 /// [`RequestKind::Write`].
+/// Whether an admission is refused while the database's physical removal is behind its deadlines (SHARD-v2 §5.1 K11): a write is,
+/// an erase and the maintenance of its removal never are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Throttle {
+    Always,
+    Never,
+}
+
+impl Throttle {
+    /// [`Throttle::Never`] for a request that erases, whether or not it also writes; otherwise [`Throttle::Always`].
+    pub(super) fn unless_erasing(request: &GuardedWrite) -> Self {
+        if request.adapter_submit().is_some_and(|(_, submit)| submit.erases()) { Self::Never } else { Self::Always }
+    }
+}
+
 pub(super) fn transact_kind(request: &GuardedWrite) -> RequestKind {
     let Some((_, submit)) = request.adapter_submit() else { return RequestKind::Write };
     let erase_only = request.otherwise.is_empty() && rtdb_typed::submit::erases_only(&submit.ops, submit.alternative.as_ref());
