@@ -7,13 +7,14 @@ use rtdb_fold_persisted::{
     history::DbHead,
     live::StagedWrite,
     meta::BranchTable,
+    sections::{SqlTextWriteEdit, TextWriteUpdates},
     snapshot::Snapshot,
 };
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_index::{derive::IndexTarget, projection::{Kind, TEXT_DOCUMENT, VersionId}, router::CommittedRouter, section::{IndexDelta, SectionKey, Sign, SignedEntry, ValidSlice}, text::epochs::{PlaceEpochs, SourceDeltas, TextLabel, source_label_deltas}};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::{Iid, PlacementClass, TableRef}, index_key::split_ordered_place, labels::Visibility};
 
-use crate::typed::derive::{LabelDeltas, RowHistories, key_terms, labelled_corpus_deltas, statistics_label};
+use crate::typed::derive::{LabelDeltas, RowHistories, TextPublication, key_terms, labelled_corpus_deltas, statistics_label};
 use crate::transact::Effect;
 
 const HOME: &[u8] = b"";
@@ -22,11 +23,13 @@ type PlaceSourceDeltas = BTreeMap<Vec<u8>, SourceDeltas>;
 pub(crate) fn needs_epoch_rows(
     meta: &DbHead, definition: &BranchTable, table: &TableRef, place: &[u8], time: i64,
     text_erase: Option<&rtdb_fold_persisted::sections::TextEraseCorrections>,
+    text_writes: Option<&TextWriteUpdates>,
 ) -> Result<bool> {
     let visibility = Visibility::builtin(table).or(definition.visibility.as_ref()).map(|label| label.column.as_str());
     for declaration in definition.maintained_sql_indexes().filter(|declaration| declaration.kind == sql::SEARCH_KIND) {
         for target in sql::targets(declaration, definition.generation)? {
             if text_erase.is_some_and(|evidence| evidence.covers(&target.key, place)) { continue; }
+            if text_writes.is_some_and(|updates| updates.covers_sql(&target.key, place)) { continue; }
             if meta.current_text_checkpoint(&target.key, place, visibility)
                 .is_none_or(|checkpoint| !checkpoint.due_partitions(time).is_empty())
             {
@@ -41,8 +44,14 @@ pub(crate) fn needs_epoch_rows(
 pub(crate) fn derive_write<'a>(
     write: &StagedWrite, at: u64, histories: &dyn RowHistories, snapshot: &Snapshot, meta: &mut DbHead, routers: &'a [CommittedRouter],
     text_erase: Option<&rtdb_fold_persisted::sections::TextEraseCorrections>,
+    publication: &mut TextPublication<'_>,
 ) -> Result<IndexDelta> {
     let mut delta = IndexDelta::new();
+    let recorded = match &*publication {
+        TextPublication::Replay(updates) => Some((*updates).sql_projections()),
+        _ => None,
+    };
+    let mut consumed = BTreeSet::new();
     for (table, written) in write.tables() {
         let class = if written.placement().is_home() { snapshot.placement(table) } else { written.placement() };
         let Some(definition) = meta.table(table).filter(|definition| !definition.dropped) else { continue; };
@@ -83,11 +92,23 @@ pub(crate) fn derive_write<'a>(
         let floor = Version(meta.raised_floor().map_or(0, |floor| floor.position));
         let visibility_column = visibility.as_ref().map(|label| label.column.as_str());
         for target in text {
+            let carried = recorded.and_then(|updates| updates.get(&target.key));
+            if let Some(places) = carried {
+                consumed.insert(target.key.clone());
+                for (place, edit) in places {
+                    if text_erase.is_some_and(|evidence| evidence.covers(&target.key, place)) {
+                        return Err(crate::transact::invalid_record());
+                    }
+                    let next = publish_sql_edit(meta, &target.key, place, visibility_column, edit.clone())?;
+                    meta.install_text_epochs(target.key.clone(), place.clone(), next);
+                }
+            }
             let mut places = sql_source_deltas(at, time, &table_delta[&target.key], &labels, snapshot, &target.key)?;
             if class.is_home() { places.entry(HOME.to_vec()).or_default(); }
             let mut work = Vec::new();
             for (place, changes) in places {
                 if text_erase.is_some_and(|evidence| evidence.covers(&target.key, &place)) { continue; }
+                if carried.is_some_and(|updates| updates.contains_key(&place)) { continue; }
                 let previous = meta.current_text_checkpoint(&target.key, &place, visibility_column).cloned();
                 let due = previous.as_ref().map_or_else(BTreeSet::new, |checkpoint| checkpoint.due_partitions(time));
                 work.push((place, changes, previous, due));
@@ -107,7 +128,17 @@ pub(crate) fn derive_write<'a>(
                 let next = match previous {
                     Some(previous) if previous.has_live_source_history() => {
                         let changes = previous.reconcile_sources(&due, changes, observed)?;
-                        previous.apply_sources(cut, changes, floor)?
+                        if let TextPublication::Author { erases, .. } = &mut *publication
+                            && let Some(edit) = erases.get_mut(&(target.key.clone(), place.clone()))
+                        {
+                            edit.changes = changes;
+                            continue;
+                        }
+                        let edit = SqlTextWriteEdit::Advance(changes);
+                        if let TextPublication::Author { sql, .. } = &mut *publication {
+                            sql.entry(target.key.clone()).or_default().insert(place.clone(), edit.clone());
+                        }
+                        publish_sql_edit(meta, &target.key, &place, visibility_column, edit)?
                     }
                     Some(previous) => {
                         let mut changes = source_label_deltas(&changes);
@@ -122,11 +153,11 @@ pub(crate) fn derive_write<'a>(
                         next
                     }
                     None => {
-                        let next = PlaceEpochs::from_sources(cut, visibility_column, observed)?;
-                        match meta.text_epochs(&target.key, &place).filter(|epochs| epochs.matches_visibility(visibility_column)) {
-                            Some(previous) => previous.with_restored_successor(next),
-                            None => next,
+                        let edit = SqlTextWriteEdit::Initialize(observed);
+                        if let TextPublication::Author { sql, .. } = &mut *publication {
+                            sql.entry(target.key.clone()).or_default().insert(place.clone(), edit.clone());
                         }
+                        publish_sql_edit(meta, &target.key, &place, visibility_column, edit)?
                     }
                 };
                 meta.install_text_epochs(target.key.clone(), place, next);
@@ -134,7 +165,32 @@ pub(crate) fn derive_write<'a>(
         }
         delta.extend(table_delta);
     }
+    if recorded.is_some_and(|updates| updates.len() != consumed.len()) {
+        return Err(crate::transact::invalid_record());
+    }
     Ok(delta)
+}
+
+fn publish_sql_edit(
+    meta: &DbHead, key: &SectionKey, place: &[u8], visibility: Option<&str>, edit: SqlTextWriteEdit,
+) -> Result<PlaceEpochs> {
+    let cut = meta.head();
+    let current = meta.current_text_checkpoint(key, place, visibility);
+    match edit {
+        SqlTextWriteEdit::Advance(changes) => {
+            let previous = current.filter(|epochs| epochs.has_live_source_history()).ok_or_else(crate::transact::invalid_record)?;
+            let floor = Version(meta.raised_floor().map_or(0, |floor| floor.position));
+            previous.apply_sources(cut, changes, floor)
+        }
+        SqlTextWriteEdit::Initialize(observed) => {
+            if current.is_some() { return Err(crate::transact::invalid_record()); }
+            let next = PlaceEpochs::from_sources(cut, visibility, observed)?;
+            Ok(match meta.text_epochs(key, place).filter(|epochs| epochs.matches_visibility(visibility)) {
+                Some(previous) => previous.with_restored_successor(next),
+                None => next,
+            })
+        }
+    }
 }
 
 fn rows_after_write(
@@ -263,6 +319,37 @@ mod tests {
         timestamp::Timestamp,
         value::Value,
     };
+
+    #[test]
+    fn sql_text_write_evidence_replays_the_numeric_seed_and_signed_boundary_transition() -> Result<()> {
+        use rtdb_fold_persisted::sections::{SqlTextWriteProjections, TextWriteProjections};
+        use rtdb_index::text::epochs::{CorpusDelta, PartitionDelta};
+        use rtdb_value::{coord::{Cut, TimedCut}, schema::Framed};
+
+        let cut = |at, clock| TimedCut { basis: Cut::new([1; 16], at), system_time: Timestamp(clock) };
+        let key = SectionKey { table: TableRef::new("public", "docs"), generation: 1, identity: [2; 32] };
+        let version = VersionId { iid: [3; 16], system_from: 90, ordinal: 1 };
+        let delta = |sign| BTreeMap::from([(version, (None, PartitionDelta {
+            corpus: CorpusDelta { documents: sign, length: 3 * sign, frequencies: BTreeMap::new() },
+            expiries: BTreeMap::from([(200, sign)]),
+        }))]);
+        let record = |at, edit| -> Result<TextWriteUpdates> {
+            let sql: SqlTextWriteProjections = BTreeMap::from([(key.clone(), BTreeMap::from([(HOME.to_vec(), edit)]))]);
+            let framed = Framed::encode(&TextWriteUpdates::new(at, TextWriteProjections::new(), sql)?)?.into_untyped();
+            framed.decode()
+        };
+        let mut meta = DbHead::genesis([1; 16]).advance(cut(10, 100))?;
+        let seed = record(cut(10, 100), SqlTextWriteEdit::Initialize(delta(1)))?;
+        let initial = publish_sql_edit(&meta, &key, HOME, None, seed.sql_projections()[&key][HOME].clone())?;
+        meta.install_text_epochs(key.clone(), HOME.to_vec(), initial);
+        let meta = meta.advance(cut(20, 200))?;
+        let advance = record(cut(20, 200), SqlTextWriteEdit::Advance(delta(-1)))?;
+        let updated = publish_sql_edit(&meta, &key, HOME, None, advance.sql_projections()[&key][HOME].clone())?;
+        assert!(updated.due_partitions(200).is_empty());
+        assert_eq!(updated.statistics(Version(10), &[]).unwrap().1.documents, 1);
+        assert_eq!(updated.statistics(Version(20), &[]).unwrap().1.documents, 0);
+        Ok(())
+    }
 
     #[test]
     fn placed_sql_text_deltas_keep_corpora_and_deadlines_under_the_signed_locality() {

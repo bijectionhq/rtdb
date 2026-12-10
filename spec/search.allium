@@ -44,6 +44,8 @@ entity SearchIndex {
 -- Home SQL apply and replay publish independent text statistics epochs from the signed changes under the label of each source version.
 -- New SQL checkpoints retain version-local numeric histories, including the future valid-time boundaries of each source version.
 -- Reconciliation at a due boundary folds the signed difference from those source images under the ordinary drift rules.
+-- An ordered SQL write records the authenticated numeric transition of each maintained source-backed projection and its first complete source image.
+-- Replay folds the recorded statistics independently of a later erase mask on source payloads.
 -- SQL scores rare term frequencies exactly from admitted posting ranges at the pinned cut.
 -- The next valid-time boundary of each label partition is authenticated with its epoch.
 -- A current read at or after an admitted boundary takes exact statistics until a table write rebuilds the affected partition.

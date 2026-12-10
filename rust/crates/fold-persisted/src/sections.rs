@@ -7,7 +7,7 @@ mod text_writes;
 pub use catalog::{BATCH_SEAL_BYTES, CatalogPublish, FlushCut, Removed, RootPublish, SketchesDropped};
 pub use rows::TxBatch;
 pub use text_erase::{TextEraseCorrections, TextErasePartitions, TextEraseSources};
-pub use text_writes::{TextWriteEdit, TextWriteProjections, TextWriteUpdates};
+pub use text_writes::{SqlTextWriteEdit, SqlTextWriteProjections, TextWriteEdit, TextWriteProjections, TextWriteUpdates};
 
 use std::collections::BTreeSet;
 

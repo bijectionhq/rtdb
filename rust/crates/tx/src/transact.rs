@@ -773,7 +773,13 @@ impl ResolvedTransact {
             // The text deltas of a place count into the partial of the shard that applies them (SHARD-v2 R57 §3.1).
             Ok(owns.partial_place(crate::typed::placer::place_in(keys, &class_of(&declared, head, &key.table), place)))
         };
-        let text_writes = self.text_writes().map(|updates| updates.retaining_places(keep_text_place)).transpose()?.flatten();
+        let keep_sql_text_place = |key: &rtdb_index::section::SectionKey, place: &[u8]| {
+            let class = class_of(&declared, head, &key.table);
+            owns.place(rtdb_fold_persisted::live::sql_place(keys, &class, place))
+        };
+        let text_writes = self.text_writes().map(|updates| {
+            updates.retaining_places(keep_text_place, keep_sql_text_place)
+        }).transpose()?.flatten();
         let text_erase = self.text_erase().map(|erase| erase.retaining_places(keep_text_place)).transpose()?.flatten();
         // The text section retains only complete places. Other sections are rebuilt over the receiving stream's catalog.
         let appended = (text_writes.is_some() || text_erase.is_some()).then_some(MetadataSections {

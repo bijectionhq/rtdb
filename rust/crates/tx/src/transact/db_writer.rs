@@ -22,7 +22,7 @@ use rtdb_fold_persisted::catalog::TableCatalog;
 use rtdb_fold_core::erasure::LineageErasures;
 use rtdb_fold_persisted::persisted::{ReadKey, ReadSet};
 use rtdb_fold_persisted::row_deadlines::{RowRemovals};
-use rtdb_fold_persisted::sections::{TextEraseCorrections, TextEraseSources, TextWriteProjections, TextWriteUpdates};
+use rtdb_fold_persisted::sections::{SqlTextWriteProjections, TextEraseCorrections, TextEraseSources, TextWriteProjections, TextWriteUpdates};
 use rtdb_value::schema::Schema;
 use rtdb_history::row_deadline::RowAddress;
 use crate::typed::derive::RowHistories;
@@ -680,6 +680,7 @@ fn stage_over(
     }
     use crate::typed::derive::TextPublication;
     let mut authored = TextWriteProjections::new();
+    let mut sql = SqlTextWriteProjections::new();
     let mut retiring = TextEraseSources::new();
     let publication = match text_writes {
         RecordTextWrites::Author if before.shard_placement().is_absent() && before.admitted_schemas().schemas()
@@ -689,7 +690,7 @@ fn stage_over(
             {
                 retiring = crate::typed::derive::text_erase::plan(base, &write, effects)?;
             }
-            TextPublication::Author { writes: &mut authored, erases: &mut retiring }
+            TextPublication::Author { writes: &mut authored, sql: &mut sql, erases: &mut retiring }
         }
         RecordTextWrites::Carried(Some(updates)) => TextPublication::Replay(updates),
         RecordTextWrites::Author | RecordTextWrites::Carried(None) => TextPublication::Derived,
@@ -697,7 +698,7 @@ fn stage_over(
     let index = crate::typed::derive::derive_write(&write, cut.basis.position(), histories, base, &mut meta, text_erase, publication)?;
     sections.text_writes = match text_writes {
         RecordTextWrites::Carried(updates) => updates.cloned(),
-        RecordTextWrites::Author if !authored.is_empty() => Some(TextWriteUpdates::new(cut, authored)?),
+        RecordTextWrites::Author if !authored.is_empty() || !sql.is_empty() => Some(TextWriteUpdates::new(cut, authored, sql)?),
         RecordTextWrites::Author => None,
     };
     let authored_erase = (!retiring.is_empty()).then(|| before.prepare_text_erase(cut, retiring)).transpose()?;

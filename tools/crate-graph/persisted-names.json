@@ -242,8 +242,10 @@
   "rtdb.fold.TextWriteUpdates": {
    "crate": "rtdb-fold-persisted",
    "type": "TextWriteUpdates",
-   "schema_id": "proto:47c655acba146ab8760fd49b1ad7d29eb96d82039a322907b020966f6a1298aa",
-   "ancestors": [],
+   "schema_id": "proto:b7744b4ede82f5ee6d2cc895659b3a681b14bdc5635491abc48fde046b6bce5e",
+   "ancestors": [
+    "expr:TYPED_TEXT_WRITE_UPDATES_ID"
+   ],
    "proto_scope": "rtdb.fold.TextWriteUpdates"
   },
   "rtdb.fold.TxBatch": {
@@ -4223,6 +4225,7 @@
    "rtdb.fold.TextWriteUpdates.clock=3",
    "rtdb.fold.TextWriteUpdates.database=1",
    "rtdb.fold.TextWriteUpdates.projections=4",
+   "rtdb.fold.TextWriteUpdates.sql_projections=5",
    "rtdb.fold.TextWriteUpdates.version=2",
    "rtdb.fold.TimeType.bit_width=2",
    "rtdb.fold.TimeType.unit=1",
@@ -8663,6 +8666,8 @@
    "SpatialResultKind::boolean",
    "SpatialResultKind::classification",
    "SpatialResultKind::distance",
+   "SqlTextWriteEdit::Advance",
+   "SqlTextWriteEdit::Initialize",
    "Standing::Ended",
    "Standing::Live",
    "Statement::Control",

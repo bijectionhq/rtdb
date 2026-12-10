@@ -8,4 +8,5 @@ message TextWriteUpdates {
   optional uint64 version = 2;
   optional sint64 clock = 3;
   bytes projections = 4;
+  bytes sql_projections = 5;
 }

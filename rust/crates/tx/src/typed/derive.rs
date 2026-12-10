@@ -22,7 +22,7 @@ use rtdb_index::{projection::{Kind, Projection, VersionId}, section::{Section, S
 use std::sync::Arc;
 
 use rtdb_fold_persisted::{head::HeadState, index::{Maintained, Projections, SectionDerivation, derive::{derive_event, derive_events, derive_file, version_of}, sql::SqlDerivation}, live::StagedWrite, snapshot::Snapshot};
-use rtdb_fold_persisted::sections::{TextEraseSources, TextWriteEdit, TextWriteProjections, TextWriteUpdates};
+use rtdb_fold_persisted::sections::{SqlTextWriteProjections, TextEraseSources, TextWriteEdit, TextWriteProjections, TextWriteUpdates};
 use rtdb_index::section::IndexDelta;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_index::read_token::TokenPayload;
@@ -231,7 +231,11 @@ pub(crate) fn key_terms(corpus: &mut rtdb_index::text::epochs::CorpusDelta, snap
 }
 
 pub(crate) enum TextPublication<'a> {
-    Author { writes: &'a mut TextWriteProjections, erases: &'a mut TextEraseSources },
+    Author {
+        writes: &'a mut TextWriteProjections,
+        sql: &'a mut SqlTextWriteProjections,
+        erases: &'a mut TextEraseSources,
+    },
     Replay(&'a TextWriteUpdates),
     Derived,
 }
@@ -256,13 +260,13 @@ pub(crate) fn derive_write(
     let routers = if snapshot.contains_table(&router_tables[0]) && (!typed.is_empty() || sql_routes()) {
         committed_routers(&histories.catalog_rows(&router_tables[0])?, &histories.catalog_rows(&router_tables[1])?, snapshot)?
     } else { Vec::new() };
-    let mut delta = index_derive::derive_write(write, at, histories, snapshot, meta, &routers, text_erase)?;
+    let mut delta = index_derive::derive_write(write, at, histories, snapshot, meta, &routers, text_erase, &mut text_publication)?;
     let replay = match text_publication {
         TextPublication::Replay(updates) => Some(updates.projections()),
         _ => None,
     };
     if typed.is_empty() {
-        if replay.is_some() { return Err(crate::transact::invalid_record()); }
+        if replay.is_some_and(|updates| !updates.is_empty()) { return Err(crate::transact::invalid_record()); }
         return Ok(delta);
     }
     let retiring_places: BTreeSet<_> = match &text_publication {
@@ -950,12 +954,13 @@ mod tests {
         ])));
         let histories = Histories { definition: definition.clone(), previous: Some(previous.clone()) };
         let mut captured = TextWriteProjections::new();
+        let mut sql = SqlTextWriteProjections::new();
         let mut retiring = TextEraseSources::new();
         let mut decided = base.meta.advance(now)?;
         derive_write(&write, 3, &histories, &base, &mut decided, None, TextPublication::Author {
-            writes: &mut captured, erases: &mut retiring,
+            writes: &mut captured, sql: &mut sql, erases: &mut retiring,
         })?;
-        let encoded = Framed::encode(&TextWriteUpdates::new(now, captured)?)?.into_untyped();
+        let encoded = Framed::encode(&TextWriteUpdates::new(now, captured, sql)?)?.into_untyped();
         let evidence = encoded.decode()?;
 
         let mut masks = LineageErasures::default();

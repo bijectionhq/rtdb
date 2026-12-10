@@ -20,6 +20,9 @@ Apply and replay publish text epochs from signed changes under the locality and 
 SQL publishes a partition's future valid-time boundaries in its authenticated deadline timeline.
 New SQL checkpoints preserve the numeric contribution of each exact source version under its own label and locality.
 When an admitted boundary is due, reconciliation replaces the live numeric images of just the due labels and folds the signed difference with the remaining labels' ordinary changes.
+The single owner records SQL numeric seeds and signed source changes in the ordered write section.
+Replay consumes the recorded transitions at their named projections and places even if a newer mask hides the before-images.
+Whole-place adoption routes those edits by the SQL table's canonical placement.
 When the statement clock reaches an admitted boundary, exact statistics serve that read until the next table write rebuilds the affected partition.
 An erase clears the home SQL projection's epochs at its cut, so subsequent scoring uses the masked signed corpus until publication resumes.
 The cursor's text statistics footprint records whether all corpus statistics were exact and whether the partition limit caused the fallback.
