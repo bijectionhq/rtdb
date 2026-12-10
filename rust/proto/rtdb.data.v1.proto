@@ -392,6 +392,8 @@ message Filter {
       bytes family = 1;
       // The registry selector. Its residual must be omitted.
       PlaceSet membership = 2;
+      // Literal data place, exclusive of family and membership. Presence permits the empty place.
+      optional bytes exact_destination = 3;
     }
     repeated Selector selectors = 1;
     Filter residual = 2;

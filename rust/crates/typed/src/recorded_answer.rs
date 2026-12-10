@@ -48,7 +48,7 @@ enum AnswerValue<'a> {
 
 impl RecordedAnswer {
     const ENCODING: &'static [u8] = b"rtdb.answer\x01";
-    const MEMBERSHIP_ENCODING: &'static [u8] = b"rtdb.answer.membership\x02";
+    const MEMBERSHIP_ENCODING: &'static [u8] = b"rtdb.answer.membership\x03";
 
     pub fn can_record(query: &Query) -> bool {
         !query.predicate.every_place()
@@ -63,8 +63,12 @@ impl RecordedAnswer {
     }
 
     fn admits_dependency(query: &Query, footprint: &DerivedFootprint<SummaryWitness>, captured: Timestamp) -> bool {
-        let mut selectors = query.predicate.memberships().peekable();
-        if query.predicate.has_membership() && selectors.peek().is_none() { return false; }
+        let mut selectors = query.predicate.memberships();
+        if matches!(query.predicate.filter, Some(crate::filter::Filter::PlaceSet { .. }))
+            && query.predicate.families.len() != 1
+        {
+            return false;
+        }
         let mut dependencies = footprint.memberships();
         Self::can_record(query) && selectors.all(|(family, membership)| {
             dependencies.next().is_some_and(|dependency| dependency.section.table == membership.table.table_ref()

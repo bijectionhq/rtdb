@@ -257,6 +257,15 @@ impl DurableSections<'_> {
             let data = definitions.get(&predicate.table).ok_or_else(|| unknown_table(&predicate.table))?;
             query.check(&data.def).map_err(|detail| Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, detail))?;
             let data = predicate.table.table_ref();
+            let destinations: BTreeSet<_> = predicate.exact_destinations().cloned().collect();
+            if !destinations.is_empty() {
+                let roots = destinations.iter().map(|name| locate(&data, name)).collect();
+                let exact_pin = reads.pin_cut_for(&roots, at).await?;
+                owners.extend(exact_pin.shards());
+                membership_pins.push(exact_pin);
+                if head.row_iids(&data).class().is_home() { home_tables.insert(data.clone()); }
+                selected_tables.insert(data.clone());
+            }
             for (family, membership) in predicate.memberships() {
                 let registry = definitions.get(&membership.table).ok_or_else(|| unknown_table(&membership.table))?;
                 let dependency = read::membership_dependency(

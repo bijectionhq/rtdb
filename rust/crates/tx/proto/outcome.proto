@@ -821,6 +821,8 @@ message Filter {
     message Selector {
       optional bytes family = 1;
       optional PlaceSet membership = 2;
+      // Literal data place, exclusive of family and membership. Presence permits the empty place.
+      optional bytes exact_destination = 3;
     }
     repeated Selector selectors = 1;
     optional Filter residual = 2;

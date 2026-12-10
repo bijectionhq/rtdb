@@ -188,7 +188,9 @@ entity TypedRead {
     -- Single-owner selections of explicit places and families and non-staged section answers are eligible for this witness.
     -- An admitted write in a newly enumerated family member invalidates the witness of the previous enumeration.
     -- An indexed place-set operand resolves one or more family selectors through admitted rows of ordered membership indexes on other tables at the same system cut as the data read.
-    -- Each selector names its family and a complete tuple, a leading tuple prefix or a half-open tuple range at its registry place.
+    -- An indexed selector names its family and a complete tuple, a leading tuple prefix or a half-open tuple range at its registry place.
+    -- A union may also carry literal exact destinations, including the empty place where it names a data destination.
+    -- The exact destination contributes its normal data dependency and is pinned under the data table's route.
     -- A bitemporal membership index uses its selector's valid selection, or the admitted cut's valid instant when omitted.
     -- The union admits each destination once before applying one residual, ranking, pagination or aggregation.
     -- The membership table's reader scope applies independently of the data table's scope.

@@ -375,9 +375,15 @@ fn filter(node: &Filter) -> proto::Filter {
         Filter::Not(negated) => Kind::Not(self::filter(negated).into()),
         Filter::PlaceSet { membership, residual } => Kind::PlaceSet(place_set(membership, residual.as_deref()).into()),
         Filter::PlaceSetUnion { union, residual } => Kind::PlaceSetUnion(proto::filter::PlaceSetUnion {
-            selectors: union.selectors().map(|selector| proto::filter::place_set_union::Selector {
-                family: Some(selector.family.clone()),
-                membership: Some(place_set(&selector.membership, None).into()),
+            selectors: union.selectors().map(|selector| match selector {
+                PlaceSetSelector::Indexed { family, membership } => proto::filter::place_set_union::Selector {
+                    family: Some(family.clone()),
+                    membership: Some(place_set(membership, None).into()),
+                    exact_destination: None,
+                },
+                PlaceSetSelector::ExactDestination(place) => proto::filter::place_set_union::Selector {
+                    family: None, membership: None, exact_destination: Some(place.clone()),
+                },
             }).collect(),
             residual: residual.as_deref().map(|operand| filter(operand).into()),
         }.into()),
@@ -470,10 +476,15 @@ fn filter_of(filter: proto::Filter) -> Result<Filter> {
         Kind::PlaceSetUnion(set) => {
             let set = unboxed::<proto::filter::PlaceSetUnion>(set);
             let selectors = set.selectors.into_iter().map(|selector| {
-                let family = required(selector.family.filter(|family| !family.is_empty()), "a selector family")?;
-                let membership = unboxed::<proto::filter::PlaceSet>(required(selector.membership, "a registry selector")?);
-                if membership.residual.is_some() { return Err(invalid("A union selector has no residual")); }
-                Ok(PlaceSetSelector { family, membership: indexed_membership_of(membership)? })
+                match (selector.exact_destination, selector.family, selector.membership) {
+                    (Some(place), None, None) => Ok(PlaceSetSelector::ExactDestination(place)),
+                    (None, Some(family), Some(membership)) if !family.is_empty() => {
+                        let membership = unboxed::<proto::filter::PlaceSet>(membership);
+                        if membership.residual.is_some() { return Err(invalid("A union selector has no residual")); }
+                        Ok(PlaceSetSelector::Indexed { family, membership: indexed_membership_of(membership)? })
+                    }
+                    _ => Err(invalid("A union selector needs an exact destination or a family and registry interval")),
+                }
             }).collect::<Result<Vec<_>>>()?;
             Filter::PlaceSetUnion {
                 union: PlaceSetUnion::new(selectors).ok_or_else(|| invalid("An empty place-set union"))?,
@@ -1345,7 +1356,7 @@ mod tests {
 
     #[test]
     fn a_place_set_union_preserves_each_selector_in_the_outcome() {
-        let selector = |family: &[u8], rank| PlaceSetSelector {
+        let selector = |family: &[u8], rank| PlaceSetSelector::Indexed {
             family: family.to_vec(),
             membership: IndexedMembership {
                 table: TableName::new("app", "registry").unwrap(), index: "by_rank".into(),
@@ -1355,7 +1366,9 @@ mod tests {
             },
         };
         let selected = Filter::PlaceSetUnion {
-            union: PlaceSetUnion::new([selector(b"first", 2), selector(b"second", 6)]).unwrap(),
+            union: PlaceSetUnion::new([
+                selector(b"first", 2), selector(b"second", 6), PlaceSetSelector::ExactDestination(Vec::new()),
+            ]).unwrap(),
             residual: Some(Box::new(Filter::IsNull(Column::Expires))),
         };
         let encoded = filter(&selected).encode_to_vec();

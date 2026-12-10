@@ -772,9 +772,14 @@ impl PlacedDatabase {
         self.serve(async {
             let head = &observed.head;
             let mut memberships = witness.footprint().memberships().peekable();
-            let (Some(placed), Some(_)) = (&observed.placed, memberships.peek()) else {
+            let Some(placed) = &observed.placed else {
                 return head.live_witness(&self.storage, witness, scope, now).await;
             };
+            if memberships.peek().is_none()
+                && (witness.selection().places.is_empty() || !witness.selection().families.is_empty())
+            {
+                return head.live_witness(&self.storage, witness, scope, now).await;
+            }
             witness.check_context(observed.cut.basis.database_id(), observed.incarnation(), scope)?;
             let tables: Vec<_> = std::iter::once(witness.selection().table.table_ref())
                 .chain(memberships.map(|membership| membership.section.table.clone())).collect();

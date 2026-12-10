@@ -661,7 +661,7 @@ fn answer_changed(
     let Some(defined) = definitions.get(table) else { return Ok(conflict(true)); };
     if query.check(&defined.def).is_err() { return Ok(conflict(true)); }
     let members = if query.predicate.has_membership() {
-        let mut members = BTreeSet::new();
+        let mut members: BTreeSet<_> = query.predicate.exact_destinations().cloned().collect();
         for (family, membership) in query.predicate.memberships() {
             let Some(registry) = definitions.get(&membership.table) else { return Ok(conflict(true)); };
             let registry_predicate = Predicate {

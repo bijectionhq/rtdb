@@ -408,7 +408,7 @@ pub async fn answer<S: SectionSource>(
     let mut indexed = Vec::with_capacity(queries.len());
     for query in queries {
         let selection = if query.predicate.has_membership() {
-            let mut members = BTreeSet::new();
+            let mut members: BTreeSet<_> = query.predicate.exact_destinations().cloned().collect();
             let mut dependencies = Vec::new();
             for (family, membership) in query.predicate.memberships() {
                 let defined = definitions.get(&membership.table).ok_or_else(|| unknown_table(&membership.table))?;

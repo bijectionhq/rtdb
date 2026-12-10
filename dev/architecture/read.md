@@ -102,8 +102,9 @@ It seeks the changed keys at the selected places, reconstructs the signed commit
 The guard admits each sign under the visibility of the version it names, including a retraction caused by a hidden replacement.
 An admitted write at a new family member invalidates the witness of the previous place enumeration.
 An indexed place-set filter selects one named family through an ordered membership index on another typed table.
-A `PlaceSetUnion` carries a nonempty list of family and registry selectors under one outer filter with an optional residual.
-Each selector accepts a complete indexed tuple, a tuple prefix or an ordered range with inclusive lower and exclusive upper tuple bounds.
+A `PlaceSetUnion` carries a nonempty list of exact destinations and indexed selectors under one outer filter with an optional residual.
+An exact destination carries the logical place bytes, including an empty place, and contributes the data dependency of that place.
+Each indexed selector accepts a complete indexed tuple, a tuple prefix or an ordered range with inclusive lower and exclusive upper tuple bounds.
 Unbounded range ends use the edge of the registry place.
 The host updates its membership rows in the same commit as the authority change.
 The operand declares an ordered Binary or Id column whose value names the destination in the family.
@@ -120,7 +121,7 @@ On a placed database the request uses the SHARD membership pin with the frame po
 Each registry selector is resolved at the line time of that frame.
 The registry and nominated data owners stay held through answer projection, including each registry for an empty selection.
 Live redemption holds the combined owner cut across the placement trail from observation to judgment.
-The adapter advertises this operand as `typed.place-set-union`.
+The adapter advertises the union as `typed.place-set-union` and the exact-destination arm as `typed.place-set-exact-destination`.
 Each owner's signed entries and hydrated rows are admitted by cell before their runs are merged.
 A committed placed answer can seal its membership dependency for a live interest.
 Live redemption certifies the current version line, pins the witness's owner routes, and matches their signed commits together.

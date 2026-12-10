@@ -344,7 +344,7 @@ impl ReadCall {
         let answer_queries: Vec<_> = queries.iter().map(|query| RecordedAnswer::can_record(query).then(|| query.clone())).collect();
         let selections: Vec<_> = queries.iter().map(|query| {
             (query.staged.is_empty() && !query.predicate.every_place())
-                .then(|| WitnessSelection::from(&query.predicate))
+                .then(|| (WitnessSelection::from(&query.predicate), query.predicate.exact_destinations().next().is_some()))
         }).collect();
         let read_evidence = match request.seal {
             Some(proto::SealKind::Exact) => AdapterReadEvidence::Exact,
@@ -402,8 +402,8 @@ impl ReadCall {
                 let indexed_members = answer.read_footprint().and_then(|footprint| footprint.derived.as_ref())
                     .is_some_and(|footprint| footprint.memberships().next().is_some());
                 let witness = match (selection, answer.read_footprint().and_then(|footprint| footprint.derived.clone())) {
-                    (Some(selection), Some(footprint))
-                        if (read.local_sections || (indexed_members && speculative.is_none()))
+                    (Some((selection, exact_destinations)), Some(footprint))
+                        if (read.local_sections || ((indexed_members || exact_destinations) && speculative.is_none()))
                             && (!uses_text || !answer.def.valid_time || matches!(selection.valid, ValidSelect::At(_))) =>
                     {
                         let evidence = WitnessEvidence::new(read.cut, read.incarnation, &scope, selection, footprint, now);
@@ -1482,29 +1482,33 @@ mod tests {
                 let cell = rtdb_tx::typed::placer::declared_cell(&head, &registry.table_ref(), &key);
                 head.meta.shard_placement().owner(cell).shard == owner
             }).unwrap();
-            let selector = |owner, family: &[u8], member: &[u8]| PlaceSetSelector {
-                family: family.to_vec(),
-                membership: IndexedMembership {
-                    table: registry.clone(), index: "by_member".into(), place: registry_place(owner),
-                    selector: MembershipSelector::Group(vec![Value::Binary(member.to_vec())]),
-                    valid: None, member_column: "member".into(),
-                },
+            let membership = |owner, member: &[u8]| IndexedMembership {
+                table: registry.clone(), index: "by_member".into(), place: registry_place(owner),
+                selector: MembershipSelector::Group(vec![Value::Binary(member.to_vec())]),
+                valid: None, member_column: "member".into(),
             };
-            let home = selector(ShardId::HOME, b"other", b"other\0empty");
-            let remote = selector(ShardId(1), b"team", b"team\0empty");
+            let home = membership(ShardId::HOME, b"other\0empty");
+            let remote = membership(ShardId(1), b"team\0empty");
             let base = Query {
                 predicate: Predicate {
-                    table, places: Default::default(), families: [home.family.clone()].into(), valid: ValidSelect::All,
-                    filter: Some(Filter::PlaceSet { membership: home.membership.clone(), residual: None }),
+                    table, places: Default::default(), families: [b"other".to_vec()].into(), valid: ValidSelect::All,
+                    filter: Some(Filter::PlaceSet { membership: home.clone(), residual: None }),
                 },
                 shape: Shape::Total { frame: None, index: "by_category".into(), group: vec![Value::Utf8("chosen".into())] },
                 staged: Default::default(), section_after: None,
             };
-            let placed = remote.membership.place.clone();
+            let placed = remote.place.clone();
             let union = Query {
                 predicate: Predicate {
                     families: Default::default(),
-                    filter: Some(Filter::PlaceSetUnion { union: PlaceSetUnion::new([home, remote]).unwrap(), residual: None }),
+                    filter: Some(Filter::PlaceSetUnion {
+                        union: PlaceSetUnion::new([
+                            PlaceSetSelector::Indexed { family: b"other".to_vec(), membership: home },
+                            PlaceSetSelector::Indexed { family: b"team".to_vec(), membership: remote },
+                            PlaceSetSelector::ExactDestination(b"direct\0compound".to_vec()),
+                        ]).unwrap(),
+                        residual: None,
+                    }),
                     ..base.predicate.clone()
                 },
                 ..base.clone()

@@ -502,11 +502,17 @@ pub fn filter(filter: &proto::Filter) -> Result<Filter, Status> {
         },
         Wire::PlaceSetUnion(set) => {
             let selectors = set.selectors.iter().map(|selector| {
-                let membership = selector.membership.as_ref().ok_or_else(|| invalid("missing registry selector"))?;
-                if selector.family.is_empty() || membership.residual.is_some() {
-                    return Err(invalid("a union selector names a family and a registry interval"));
+                match (&selector.exact_destination, &selector.membership) {
+                    (Some(place), None) if selector.family.is_empty() => {
+                        Ok(PlaceSetSelector::ExactDestination(place.to_vec()))
+                    }
+                    (None, Some(membership)) if !selector.family.is_empty() && membership.residual.is_none() => {
+                        Ok(PlaceSetSelector::Indexed {
+                            family: selector.family.to_vec(), membership: indexed_membership(membership)?,
+                        })
+                    }
+                    _ => Err(invalid("a union selector needs an exact destination or a family and registry interval")),
                 }
-                Ok(PlaceSetSelector { family: selector.family.to_vec(), membership: indexed_membership(membership)? })
             }).collect::<Result<Vec<_>, Status>>()?;
             Filter::PlaceSetUnion {
                 union: PlaceSetUnion::new(selectors).ok_or_else(|| invalid("an empty place-set union"))?,

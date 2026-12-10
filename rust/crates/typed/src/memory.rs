@@ -1124,7 +1124,7 @@ impl Predecessor for PredecessorView<'_> {
         if !possible { return Ok(None); }
         if query.check(&table.def.def).is_err() { return Ok(conflict()); }
         let members = if query.predicate.has_membership() {
-            let mut members = BTreeSet::new();
+            let mut members: BTreeSet<_> = query.predicate.exact_destinations().cloned().collect();
             for (family, membership) in query.predicate.memberships() {
                 let Some(registry) = self.db.state.tables.get(&membership.table) else { return Ok(conflict()); };
                 let label = registry.visibility.as_ref().map(|visibility| visibility.column.as_str());
@@ -2715,11 +2715,12 @@ mod tests {
         let a = b"team\0a";
         let b = b"other\0b";
         let c = b"other\0c";
+        let exact = b"direct\0compound\0destination";
         apply(&mut db, 2, vec![
-            member(1, a), member(2, b), member(3, c),
+            member(1, a), member(2, b), member(3, c), member(4, exact),
             grant(1, a, 10, 0), grant(2, a, 15, 0), grant(3, b, 40, 20),
         ]);
-        let selector = |family: &[u8], lower, upper, at| PlaceSetSelector {
+        let selector = |family: &[u8], lower, upper, at| PlaceSetSelector::Indexed {
             family: family.to_vec(),
             membership: IndexedMembership {
                 table: registry.clone(), index: "by_rank".into(), place: b"registry".to_vec(), member_column: "member".into(),
@@ -2735,6 +2736,9 @@ mod tests {
                 filter: Some(Filter::PlaceSetUnion {
                     union: PlaceSetUnion::new([
                         selector(b"team", 10, 12, 5), selector(b"team", 15, 17, 5), selector(b"other", 40, 45, 25),
+                        PlaceSetSelector::ExactDestination(exact.to_vec()),
+                        PlaceSetSelector::ExactDestination(a.to_vec()),
+                        PlaceSetSelector::ExactDestination(exact.to_vec()),
                     ]).unwrap(),
                     residual: None,
                 }),
@@ -2743,18 +2747,19 @@ mod tests {
         };
         let read = |db: &MemoryDatabase| complete(db.read(std::slice::from_ref(&query), None, &scope, 1 << 20, db.cut().system_time, None)).unwrap();
         let initial = read(&db);
-        assert_eq!(initial.result.answers[0].answer, Answer::Count(2));
+        assert_eq!(initial.result.answers[0].answer, Answer::Count(3));
         let seal = initial.witnesses[0].as_ref().unwrap();
         let watch = db.register_witness(seal, &scope).unwrap();
         let recorded = initial.recorded_answers[0].as_ref().unwrap();
         assert_eq!(watch.0.footprint().memberships().count(), 3);
+        assert!(watch.0.selection().places.contains(exact.as_slice()));
 
         apply(&mut db, 3, vec![grant(4, c, 39, 20), grant(5, c, 42, 0)]);
         assert_eq!(db.witness_changes(&watch, &scope, Timestamp(3)).unwrap(), None);
-        assert_eq!(read(&db).result.answers[0].answer, Answer::Count(2));
+        assert_eq!(read(&db).result.answers[0].answer, Answer::Count(3));
         apply(&mut db, 4, vec![grant(6, c, 42, 20)]);
         assert_eq!(db.witness_changes(&watch, &scope, Timestamp(4)).unwrap(), Some(db.cut().basis.version()));
-        assert_eq!(read(&db).result.answers[0].answer, Answer::Count(3));
+        assert_eq!(read(&db).result.answers[0].answer, Answer::Count(4));
         for (retry, guard) in [
             (5, Guard::Witnessed { sealed: seal.clone() }),
             (6, Guard::Answer { sealed: recorded.clone() }),

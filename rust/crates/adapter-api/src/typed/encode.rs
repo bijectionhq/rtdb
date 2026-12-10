@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use bytes::Bytes;
 use rtdb_typed::{
-    filter::{Column, Compare, Filter, IndexedMembership, KeysetSide, MembershipSelector, OrderKey, Predicate, ValidSelect},
+    filter::{Column, Compare, Filter, IndexedMembership, KeysetSide, MembershipSelector, OrderKey, PlaceSetSelector, Predicate, ValidSelect},
     interest::Selection,
     query::{Measure, Nearness, Projection, Query, Shape, SpatialArea, Staged},
     submit::Guard,
@@ -86,9 +86,15 @@ pub fn filter_to_wire(filter: &Filter) -> proto::Filter {
         Filter::Not(term) => Wire::Not(Box::new(filter_to_wire(term))),
         Filter::PlaceSet { membership, residual } => Wire::PlaceSet(place_set_to_wire(membership, residual.as_deref()).into()),
         Filter::PlaceSetUnion { union, residual } => Wire::PlaceSetUnion(proto::filter::PlaceSetUnion {
-            selectors: union.selectors().map(|selector| proto::filter::place_set_union::Selector {
-                family: Bytes::copy_from_slice(&selector.family),
-                membership: Some(place_set_to_wire(&selector.membership, None).into()),
+            selectors: union.selectors().map(|selector| match selector {
+                PlaceSetSelector::Indexed { family, membership } => proto::filter::place_set_union::Selector {
+                    family: Bytes::copy_from_slice(family),
+                    membership: Some(place_set_to_wire(membership, None).into()),
+                    exact_destination: None,
+                },
+                PlaceSetSelector::ExactDestination(place) => proto::filter::place_set_union::Selector {
+                    family: Bytes::new(), membership: None, exact_destination: Some(Bytes::copy_from_slice(place)),
+                },
             }).collect(),
             residual: residual.as_deref().map(|operand| filter_to_wire(operand).into()),
         }.into()),

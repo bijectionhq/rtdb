@@ -24,6 +24,7 @@
     "typed.live-section-repair",
     "typed.on-expire-fold",
     "typed.place-keyed-bounded-add",
+    "typed.place-set-exact-destination",
     "typed.place-set-union",
     "typed.read-request-bytes",
     "typed.stage-lease",

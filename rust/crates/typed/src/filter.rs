@@ -161,9 +161,9 @@ pub enum Filter {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-pub struct PlaceSetSelector {
-    pub family: Vec<u8>,
-    pub membership: IndexedMembership,
+pub enum PlaceSetSelector {
+    Indexed { family: Vec<u8>, membership: IndexedMembership },
+    ExactDestination(Vec<u8>),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -395,8 +395,22 @@ impl Predicate {
             _ => (None, None),
         };
         single.into_iter().chain(union.into_iter().flat_map(|union| {
-            union.selectors().map(|selector| (selector.family.as_slice(), &selector.membership))
+            union.selectors().filter_map(|selector| match selector {
+                PlaceSetSelector::Indexed { family, membership } => Some((family.as_slice(), membership)),
+                PlaceSetSelector::ExactDestination(_) => None,
+            })
         }))
+    }
+
+    pub fn exact_destinations(&self) -> impl Iterator<Item = &Vec<u8>> {
+        let union = match &self.filter {
+            Some(Filter::PlaceSetUnion { union, .. }) => Some(union),
+            _ => None,
+        };
+        union.into_iter().flat_map(|union| union.selectors()).filter_map(|selector| match selector {
+            PlaceSetSelector::Indexed { .. } => None,
+            PlaceSetSelector::ExactDestination(place) => Some(place),
+        })
     }
 
     pub fn row_filter(&self) -> Option<&Filter> {
@@ -415,7 +429,8 @@ impl Predicate {
     /// every place.
     pub fn admits_place(&self, place: &[u8]) -> bool {
         if self.has_membership() {
-            return self.memberships().any(|(family, _)| family == family_of(place));
+            return self.exact_destinations().any(|destination| destination.as_slice() == place)
+                || self.memberships().any(|(family, _)| family == family_of(place));
         }
         self.every_place() || self.places.contains(place) || self.families.contains(family_of(place))
     }
@@ -450,7 +465,7 @@ impl Predicate {
                 return Err("An indexed place set selects one named family".to_owned());
             }
             Some(Filter::PlaceSetUnion { .. }) if !self.places.is_empty() || !self.families.is_empty() => {
-                return Err("A place-set union names its families within the selectors".to_owned());
+                return Err("A place-set union names its destinations and families within the selectors".to_owned());
             }
             _ => {}
         }
@@ -669,7 +684,7 @@ pub struct WitnessSelection {
 impl From<&Predicate> for WitnessSelection {
     fn from(predicate: &Predicate) -> Self {
         Self {
-            table: predicate.table.clone(), places: predicate.places.clone(),
+            table: predicate.table.clone(), places: predicate.places.iter().chain(predicate.exact_destinations()).cloned().collect(),
             families: if predicate.has_membership() {
                 predicate.memberships().map(|(family, _)| family.to_vec()).collect()
             } else {
