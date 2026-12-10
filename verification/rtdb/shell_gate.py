@@ -3298,16 +3298,13 @@ class ShellTests(unittest.TestCase):
     def test_the_node_builds_a_shard_front_only_for_remote_shards_and_trusts_only_the_certificate(self):
         shell = "remote-port"
         for law, original, replacement in (
-            ("a database of one shard answers no endpoint and asks its writer for none",
-             "if !self.sharded.load(std::sync::atomic::Ordering::Acquire) {\n            return Ok(None);",
-             "if false {\n            return Ok(None);"),
-            ("home's endpoint is built once, when a node that serves remote shards asks",
+            ("home's endpoint is built once, when the writer opens the front for a shard seated elsewhere",
              "self.endpoint.get_or_init(|| Arc::new(super::HomeEndpoint::new(", "Arc::new(super::HomeEndpoint::new("),
             ("a node serving home to remote shards builds the one shard peer front", "ShardFront::new()", "ShardFront::new(Vec::new())"),
             ("a node whose shards run in process builds no shard peer front", "ShardHome::Local => None,", "ShardHome::Local => Some(Arc::new(crate::shard_front::ShardFront::new())),"),
-            ("a node holding no home of a sharded database admits no shard peer",
-             "let Some(endpoint) = writer.shard_endpoint().await? else { return Ok(false) };",
-             "let endpoint = writer.shard_endpoint().await?.unwrap();"),
+            ("a node admits a shard peer only to a home its writer opened, waking a parked one first",
+             "let endpoint = self.endpoint_or_wake(db_id).await?;",
+             "let endpoint = self.endpoint(db_id).unwrap();"),
             ("a follower certificate is a follower and may not name a shard",
              "(PoolRole::Follower, Some(_)) => Err(", "(PoolRole::Follower, Some(_)) => Ok(CallerRole::Follower), (_, _) if false => Err("),
             ("a member is a shard's writer only where the placement seats this node",
@@ -3319,6 +3316,14 @@ class ShellTests(unittest.TestCase):
              "return matches!(request, Request::ShardPort { .. });"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
+        self.check_forbidden_replacements(
+            shell, "no lazy shard endpoint: the writer hands home's endpoint to no peer front on request, it opens the front itself when it wakes",
+            "    StartShardsWith { shards: std::num::NonZeroU32, reply: Reply<()> },\n",
+            ("    StartShardsWith { shards: std::num::NonZeroU32, reply: Reply<()> },\n    ShardEndpoint { reply: Reply<()> },\n",))
+        self.check_forbidden_replacements(
+            shell, "the front opens no endpoint on a request: only the writer's wake does",
+            "    pub fn close(&self, db_id: DatabaseId) {",
+            ("    pub async fn lazily(&self, writer: &WriterHandle) { let _ = writer.shard_endpoint().await; }\n    pub fn close(&self, db_id: DatabaseId) {",))
         self.check_forbidden_replacements(
             shell, "the host builds no endpoint of its own",
             "    let shard_ports = shard_front.clone()",
@@ -3840,6 +3845,35 @@ class ShellTests(unittest.TestCase):
             "  rpc UnbindSource(UnbindSourceRequest) returns (UnbindSourceReply);",
             ("  rpc UnbindSource(UnbindSourceRequest) returns (UnbindSourceReply);\n  rpc SplitShard(SplitShardRequest) returns (SplitShardReply);",
              "  rpc UnbindSource(UnbindSourceRequest) returns (UnbindSourceReply);\n  rpc Merge(MergeRequest) returns (MergeReply);"))
+
+    def test_the_writer_opens_the_shard_front_eagerly_and_closes_it_with_its_runtime(self):
+        shell = "shard-remote-run"
+        for law, original, replacement in (
+            ("a wake with a shard seated on another node opens the front before the runtime serves",
+             "        sharded.serve_seated_elsewhere();\n", ""),
+            ("a split that seats a shard on another node opens the front",
+             "        self.publish().await?;\n        self.serve_seated_elsewhere();\n", "        self.publish().await?;\n"),
+            ("the front opens only while placement seats a shard on another node, and once",
+             "if self.front.is_none() && self.any_seated_elsewhere() {", "if self.front.is_none() {"),
+            ("the writer's runtime closes the front it opened when it parks or drops",
+             "fn drop(&mut self) { self.serving.close(self.database); }", "fn drop(&mut self) {}"),
+            ("ShardFront::open has a caller: the writer's ShardServing hook",
+             "ShardFront::open(self, DatabaseId::from_uuid(database), endpoint);", "let _ = (database, endpoint);"),
+            ("a parked home is woken through the node's wake path on the first dial",
+             "agent.residency().wake(db_id, rtdb_cell::agent::residency::WakeKind::Demand).await?",
+             "rtdb_cell::peer::Verdict::Gone"),
+            ("the opener's writers open and close the node's shard front",
+             "ports.shard_serving = Some(Arc::clone(front) as Arc<dyn rtdb_writer::shard::ShardServing>)", "ports.shard_serving = None"),
+            ("the front's wake path is the node's agent",
+             "front.attach_wake(Arc::new(crate::shard_front::AgentWake(Arc::downgrade(&agent))));", ""),
+            ("a writer opened by the node carries the node's front",
+             "serving: self.ports.shard_serving.clone(),", "serving: None,"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+        self.check_forbidden_replacements(
+            shell, "a front is never opened lazily or without a writer: the lease is the one opener",
+            "impl Drop for FrontLease {",
+            ("pub fn open_front() {}\nimpl Drop for FrontLease {", "static LAZY: std::sync::OnceLock<()> = std::sync::OnceLock::new();\nimpl Drop for FrontLease {"))
 
     def test_only_the_fence_places_without_waiting_on_home_s_slot(self):
         shell = "fence-place"

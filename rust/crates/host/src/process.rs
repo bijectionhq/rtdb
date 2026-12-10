@@ -467,6 +467,13 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
     ));
     let lifecycle = Arc::new(PoolLifecycle::new(desk, pool.clone(), Arc::clone(effects.wall())));
     settings.configuration = settings.configuration.with_adapter_lifecycle(lifecycle.clone());
+    // SHARD-v2 R4: the shard peer front is built only where the node serves home to remote shards; a node of databases of
+    // one shard, and a node whose shards all run in process, builds none and listens on nothing for it. The databases'
+    // writers open and close it as they wake and park; the wake path is attached once the agent exists.
+    let shard_front = match settings.shard_home {
+        ShardHome::Local => None,
+        ShardHome::Remote => Some(Arc::new(crate::shard_front::ShardFront::new())),
+    };
     let demand = Arc::new(PoolReadDemand::default());
     let adapter = Arc::new(PoolAdapter {
         pool: pool.as_str().to_owned(), memory: Arc::clone(&settings.memory), agent: Default::default(), demand: Arc::clone(&demand),
@@ -502,6 +509,10 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
             },
             parent_roots,
         )?;
+        let opener = match &shard_front {
+            Some(front) => opener.reattached(|ports| ports.shard_serving = Some(Arc::clone(front) as Arc<dyn rtdb_writer::shard::ShardServing>)),
+            None => opener,
+        };
         let cell = rtdb_store::register::Cell::new(own_log.scope.cell.as_str());
         let demand_registration = register_pool_read_demand(server.metrics(), &cell, &pool, demand)?;
         let grants = rtdb_cell::grant_roots::GrantSource::new(settings.registers.shared().clone(), cell.clone(), pool.clone());
@@ -595,12 +606,9 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
     driver.spawn(rtdb_edge::front::serve(client, front, cancellation.clone()));
     let heads = Arc::clone(&settings.heads);
     let roots_rotated = Arc::new(move |version| heads.roots_rotated(version));
-    // SHARD-v2 R4: the shard peer front is built only where the node serves home to remote shards; a node of databases of
-    // one shard, and a node whose shards all run in process, builds none and listens on nothing for it.
-    let shard_front = match settings.shard_home {
-        ShardHome::Local => None,
-        ShardHome::Remote => Some(Arc::new(crate::shard_front::ShardFront::new())),
-    };
+    if let Some(front) = &shard_front {
+        front.attach_wake(Arc::new(crate::shard_front::AgentWake(Arc::downgrade(&agent))));
+    }
     let shard_ports = shard_front.clone().map(|front| front as Arc<dyn rtdb_edge::relay::ShardPorts>);
     let handler = Arc::new(NodeHandler { node: Arc::clone(&agent) as Arc<dyn NodeActs>, shard_ports, flight, roots_rotated, membership });
     driver.spawn(rtdb_cell::peer::serve(peer, settings.identity, Arc::clone(effects.wall()), handler, cancellation.clone()));

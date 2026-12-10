@@ -3558,3 +3558,69 @@ async fn every_read_path_of_an_idle_shard_refuses_below_the_raised_floor_and_ans
     let fresh = reads.fresh(&shard_one, None).await.unwrap();
     assert!(fresh.version >= floor, "a fresh read answers at or above the floor");
 }
+
+/// The node's shard peer front as a test sees it: what the writer opened and closed, in order.
+#[derive(Default)]
+struct FrontLog {
+    events: std::sync::Mutex<Vec<(&'static str, Uuid)>>,
+}
+
+impl FrontLog {
+    fn events(&self) -> Vec<(&'static str, Uuid)> { self.events.lock().unwrap().clone() }
+}
+
+impl crate::multi::shard::ShardServing for FrontLog {
+    fn open(&self, database: Uuid, _endpoint: Arc<crate::multi::shard::HomeEndpoint>) { self.events.lock().unwrap().push(("open", database)); }
+    fn close(&self, database: Uuid) { self.events.lock().unwrap().push(("close", database)); }
+}
+
+#[tokio::test]
+async fn home_opens_its_front_when_a_split_seats_a_shard_elsewhere_and_closes_it_with_the_writer() {
+    use rtdb_format::log_record::shard::ShardId;
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut first = wake(&cell, &handle, cold).await;
+    let front = Arc::new(FrontLog::default());
+    first.options.node = Some("node-a".to_owned());
+    first.options.serving = Some(Arc::clone(&front) as Arc<dyn crate::multi::shard::ShardServing>);
+    first.start_shards_with(std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    assert!(front.events().is_empty(), "no shard is seated elsewhere: the front stays closed");
+
+    first.split_shard(ShardId::HOME, ShardId(1), shard_one_places(), uuid::Uuid::new_v4(), Some("node-b".to_owned())).await.unwrap();
+    assert_eq!(front.events(), vec![("open", DATABASE)], "the split that seats a shard on node-b opens the front, once");
+    assert!(first.sharded().unwrap().serves_front());
+
+    drop(first.sharded.take());
+    assert_eq!(front.events(), vec![("open", DATABASE), ("close", DATABASE)], "the runtime's drop closes the front");
+}
+
+#[tokio::test]
+async fn a_wake_with_a_shard_seated_elsewhere_opens_the_front_before_it_serves_and_a_wake_at_one_shard_opens_none() {
+    use rtdb_format::log_record::shard::ShardId;
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut first = wake(&cell, &handle, cold).await;
+    let silent = Arc::new(FrontLog::default());
+    first.options.serving = Some(Arc::clone(&silent) as Arc<dyn crate::multi::shard::ShardServing>);
+    assert!(first.placed_shards().is_none() && first.sharded().is_none(), "N = 1 builds no runtime");
+    assert!(silent.events().is_empty(), "N = 1 opens no front");
+
+    first.options.node = Some("node-a".to_owned());
+    first.start_shards_with(std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    first.split_shard(ShardId::HOME, ShardId(1), shard_one_places(), uuid::Uuid::new_v4(), Some("node-b".to_owned())).await.unwrap();
+    first.shard_flush().await.unwrap();
+
+    let won = reseal(&cell, &mut first).await;
+    let mut second = writer_database(&cell).await;
+    let woken = Arc::new(FrontLog::default());
+    second.options.node = Some("node-a".to_owned());
+    second.options.serving = Some(Arc::clone(&woken) as Arc<dyn crate::multi::shard::ShardServing>);
+    second.seat_lifecycle().open_writer(won).await.unwrap();
+    assert_eq!(woken.events(), vec![("open", DATABASE)], "the wake serves the shard seated on node-b before it answers");
+    let sharded = second.sharded().expect("the placement names shard 1");
+    assert!(sharded.writer(ShardId(1)).is_none(), "node-a starts no shard seated on node-b");
+}

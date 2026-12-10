@@ -1,0 +1,51 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/sharded.rs"
+      ],
+      "require": {
+        "a wake with a shard seated on another node opens the front before the runtime serves": "sharded\\.serve_seated_elsewhere\\(\\);\\s*self\\.sharded\\s*=",
+        "a split that seats a shard on another node opens the front": "self\\.publish\\(\\)\\.await\\?;\\s*self\\.serve_seated_elsewhere\\(\\);",
+        "the front opens only while placement seats a shard on another node, and once": "self\\.front\\.is_none\\(\\)\\s*&&\\s*self\\.any_seated_elsewhere\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/serving.rs"
+      ],
+      "require": {
+        "the writer's runtime closes the front it opened when it parks or drops": "impl\\s+Drop\\s+for\\s+FrontLease\\s*\\{\\s*fn\\s+drop\\(&mut\\s+self\\)\\s*\\{\\s*self\\.serving\\.close\\(self\\.database\\);\\s*\\}"
+      },
+      "forbid": {
+        "a front is never opened lazily or without a writer: the lease is the one opener": "pub\\s+fn\\s+open_front|OnceCell|OnceLock"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/host/src/shard_front.rs"
+      ],
+      "require": {
+        "ShardFront::open has a caller: the writer's ShardServing hook": "fn\\s+open\\(&self,\\s*database:\\s*uuid::Uuid,\\s*endpoint:\\s*Arc<HomeEndpoint>\\)\\s*\\{\\s*ShardFront::open\\(self,",
+        "a parked home is woken through the node's wake path on the first dial": "residency\\(\\)\\.wake\\(db_id,\\s*rtdb_cell::agent::residency::WakeKind::Demand\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/host/src/process.rs"
+      ],
+      "require": {
+        "the opener's writers open and close the node's shard front": "ports\\.shard_serving\\s*=\\s*Some\\(Arc::clone\\(front\\)",
+        "the front's wake path is the node's agent": "front\\.attach_wake\\(Arc::new\\(crate::shard_front::AgentWake\\(Arc::downgrade\\(&agent\\)\\)\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/opener.rs"
+      ],
+      "require": {
+        "a writer opened by the node carries the node's front": "serving:\\s*self\\.ports\\.shard_serving\\.clone\\(\\)"
+      }
+    }
+  ]
+}

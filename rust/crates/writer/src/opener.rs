@@ -94,6 +94,9 @@ pub struct PoolPorts {
     pub row_deadline_store: Option<RegisterStore>,
     /// The node the opener's writers run on, which `MultiOptions::node` names (SHARD-v2 R4).
     pub shard_node: Option<String>,
+    /// The node's shard peer front, which the opener's writers open for a database that has a shard seated on another node
+    /// (SHARD-v2 R4); `None` where the node serves no remote shard.
+    pub shard_serving: Option<Arc<dyn crate::shard::ShardServing>>,
 }
 
 /// What an opener is built from: each field is the assembly's.
@@ -256,6 +259,7 @@ impl DatabaseOpener {
             erase_inflight: self.settings.erase_inflight,
             shards: std::num::NonZeroU32::MIN,
             node: self.ports.shard_node.clone(),
+            serving: self.ports.shard_serving.clone(),
         };
         let db_log = SegmentLog::new(db_id).with_record_protection(Arc::new(options.record_keys.protection(db_id, founder)));
         WriterCore::open(options, db_log)

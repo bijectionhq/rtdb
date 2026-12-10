@@ -13,42 +13,93 @@
 //!   `FORBIDDEN`;
 //! - the pool is checked before this ([`rtdb_cell::peer::admits`]), and the node's `admits_pool_node` for members.
 //!
-//! A node of a database of one shard holds no [`HomeEndpoint`] ([`WriterHandle::shard_endpoint`] answers `None`), so it
-//! registers none here, and a request for it is refused: N = 1 listens on nothing and builds no endpoint.
+//! The front is opened by the database's writer as it wakes with a shard seated on another node ([`ShardServing`]) and
+//! closed by the same writer when it parks or drops; a database of one shard, or whose shards all run in process, never
+//! opens one, so N = 1 listens on nothing and builds no endpoint. A peer that dials a parked home goes through the node's
+//! wake path ([`ShardWake`]).
 
-use std::{collections::BTreeMap, io, sync::{Arc, Mutex}};
+use std::{collections::BTreeMap, io, sync::{Arc, Mutex, OnceLock}};
 
 use rtdb_cell::peer::{Answer, Dialer, Request, Transport};
 use rtdb_edge::relay::{ShardPorts, ShardSession};
 use rtdb_identity::{Certified, PoolRole};
 use rtdb_shard_api::{CallerRole, Dial, Duplex, ShardId, serve_connection};
 use rtdb_value::{coord::DatabaseId, error::{Anomaly, Result}};
-use rtdb_writer::{WriterHandle, shard::HomeEndpoint};
+use rtdb_writer::shard::{HomeEndpoint, ShardServing};
 
 use crate::errors::{SHARD_FRONT_FORBIDDEN, SHARD_FRONT_NO_HOME};
 
 /// The shard peer front of one node: the endpoints of the databases whose home it holds.
+///
+/// A database's writer opens its entry as it wakes with a shard seated on another node, through [`ShardServing`], and
+/// closes it when it parks or drops: the front never builds an endpoint itself and never opens one on a request. A peer that
+/// dials a database whose home is not awake here goes through the node's wake path ([`ShardWake`]), which wakes the
+/// writer, which opens its front; the caller retries the typed retryable refusal the wake raises.
 pub struct ShardFront {
     endpoints: Mutex<BTreeMap<DatabaseId, Arc<HomeEndpoint>>>,
+    wake: OnceLock<Arc<dyn ShardWake>>,
+}
+
+/// How the front asks the node to wake the home of a database a shard peer dials while it is parked.
+#[async_trait::async_trait]
+pub(crate) trait ShardWake: Send + Sync {
+    /// Wakes `db_id` here; whether this node now holds its home. A wake that cannot run answers its typed refusal.
+    async fn wake(&self, db_id: DatabaseId) -> Result<bool>;
 }
 
 impl ShardFront {
-    pub fn new() -> Self { Self { endpoints: Mutex::new(BTreeMap::new()) } }
+    pub fn new() -> Self { Self { endpoints: Mutex::new(BTreeMap::new()), wake: OnceLock::new() } }
 
-    /// Serves `db_id`'s home to its shard peers if its writer runs more than one shard: asks the writer for its endpoint,
-    /// which a database of one shard does not build. Answers whether the database is served.
-    pub async fn open(&self, db_id: DatabaseId, writer: &WriterHandle) -> Result<bool> {
-        let Some(endpoint) = writer.shard_endpoint().await? else { return Ok(false) };
+    /// Installs the node's wake path, once the node's agent exists.
+    pub(crate) fn attach_wake(&self, wake: Arc<dyn ShardWake>) { let _ = self.wake.set(wake); }
+
+    /// Serves `db_id`'s home to its shard peers through `endpoint`: called by the database's writer as it wakes with a
+    /// shard seated on another node.
+    pub fn open(&self, db_id: DatabaseId, endpoint: Arc<HomeEndpoint>) {
         self.endpoints.lock().unwrap_or_else(|error| error.into_inner()).insert(db_id, endpoint);
-        Ok(true)
     }
 
-    /// Stops serving `db_id`'s home: the node no longer holds it.
+    /// Stops serving `db_id`'s home: its writer parked or dropped.
     pub fn close(&self, db_id: DatabaseId) { self.endpoints.lock().unwrap_or_else(|error| error.into_inner()).remove(&db_id); }
+
+    /// Whether `db_id`'s home is served.
+    #[cfg(test)]
+    fn serves(&self, db_id: DatabaseId) -> bool { self.endpoint(db_id).is_some() }
 
     fn endpoint(&self, db_id: DatabaseId) -> Option<Arc<HomeEndpoint>> {
         self.endpoints.lock().unwrap_or_else(|error| error.into_inner()).get(&db_id).cloned()
     }
+
+    /// The endpoint of `db_id`, waking its home through the node when it is not served: the writer's wake opens the front
+    /// before it answers, so the first dial of a parked database finds it.
+    async fn endpoint_or_wake(&self, db_id: DatabaseId) -> Result<Arc<HomeEndpoint>> {
+        if let Some(endpoint) = self.endpoint(db_id) { return Ok(endpoint); }
+        if let Some(wake) = self.wake.get() && wake.wake(db_id).await?
+            && let Some(endpoint) = self.endpoint(db_id)
+        {
+            return Ok(endpoint);
+        }
+        Err(Anomaly::from_code(SHARD_FRONT_NO_HOME, "This node holds no home of a database with a shard seated on another node".to_owned()))
+    }
+}
+
+/// The node's wake path as the front's: the agent wakes the database for demand, which seats its writer, whose wake opens the
+/// front. Held weakly: the agent owns the databases whose writers hold the front.
+pub(crate) struct AgentWake(pub(crate) std::sync::Weak<rtdb_cell::agent::Agent>);
+
+#[async_trait::async_trait]
+impl ShardWake for AgentWake {
+    async fn wake(&self, db_id: DatabaseId) -> Result<bool> {
+        let agent = self.0.upgrade().ok_or_else(|| Anomaly::from_code(crate::errors::ADAPTER_STARTING, "The pool node is unavailable"))?;
+        let verdict = agent.residency().wake(db_id, rtdb_cell::agent::residency::WakeKind::Demand).await?;
+        Ok(matches!(verdict, rtdb_cell::peer::Verdict::Accept { .. }))
+    }
+}
+
+impl ShardServing for ShardFront {
+    fn open(&self, database: uuid::Uuid, endpoint: Arc<HomeEndpoint>) { ShardFront::open(self, DatabaseId::from_uuid(database), endpoint); }
+
+    fn close(&self, database: uuid::Uuid) { ShardFront::close(self, DatabaseId::from_uuid(database)); }
 }
 
 /// Who `peer` is to the home of `endpoint`, from its certificate alone, and the shard a member claims only to be checked.
@@ -97,8 +148,7 @@ impl ShardSession for Session {
 #[async_trait::async_trait]
 impl ShardPorts for ShardFront {
     async fn admit(&self, peer: &Certified, db_id: DatabaseId, shard: Option<u32>) -> Result<Box<dyn ShardSession>> {
-        let endpoint = self.endpoint(db_id)
-            .ok_or_else(|| Anomaly::from_code(SHARD_FRONT_NO_HOME, "This node holds no home of a database of more than one shard".to_owned()))?;
+        let endpoint = self.endpoint_or_wake(db_id).await?;
         let role = caller_role(peer, shard, &endpoint)?;
         Ok(Box::new(Session { endpoint, role }))
     }
@@ -191,5 +241,47 @@ mod tests {
     async fn a_node_holding_no_home_of_a_database_admits_no_shard_peer() {
         let front = ShardFront::new();
         assert!(front.endpoint(DatabaseId::from_log_number(1)).is_none(), "nothing is served until a database of shards opens");
+        assert!(front.endpoint_or_wake(DatabaseId::from_log_number(1)).await.is_err(), "a node with no wake path opens nothing on a request");
+    }
+
+    #[tokio::test]
+    async fn the_writer_opens_the_front_and_its_drop_closes_it() {
+        let front = ShardFront::new();
+        let (endpoint, database) = endpoint().await;
+        let db_id = DatabaseId::from_uuid(database);
+        ShardServing::open(&front, database, Arc::new(endpoint));
+        assert!(front.serves(db_id), "the writer's wake serves the database");
+        ShardServing::close(&front, database);
+        assert!(!front.serves(db_id), "a park or a drop stops serving it");
+    }
+
+    /// The node's wake path: waking the database makes its writer open the front, as the writer's wake does.
+    struct WakesIntoFront {
+        front: Arc<ShardFront>,
+        parked: Mutex<Option<HomeEndpoint>>,
+        wakes: std::sync::atomic::AtomicUsize,
+    }
+
+    #[async_trait::async_trait]
+    impl ShardWake for WakesIntoFront {
+        async fn wake(&self, db_id: DatabaseId) -> Result<bool> {
+            self.wakes.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let endpoint = self.parked.lock().unwrap().take().expect("the database wakes once");
+            self.front.open(db_id, Arc::new(endpoint));
+            Ok(true)
+        }
+    }
+
+    #[tokio::test]
+    async fn a_parked_homes_front_opens_through_the_wake_on_the_first_dial() {
+        let front = Arc::new(ShardFront::new());
+        let (endpoint, database) = endpoint().await;
+        let db_id = DatabaseId::from_uuid(database);
+        let wake = Arc::new(WakesIntoFront { front: Arc::clone(&front), parked: Mutex::new(Some(endpoint)), wakes: Default::default() });
+        front.attach_wake(wake.clone());
+        assert!(!front.serves(db_id), "a parked database serves nothing");
+        front.endpoint_or_wake(db_id).await.expect("the wake opened the front");
+        front.endpoint_or_wake(db_id).await.expect("a second dial finds it open");
+        assert_eq!(wake.wakes.load(std::sync::atomic::Ordering::SeqCst), 1, "only the first dial wakes");
     }
 }

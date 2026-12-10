@@ -122,13 +122,17 @@ pub struct Sharded {
     own_ports: BTreeMap<ShardId, Arc<OwnLogPort>>,
     /// The `through` of the root each own log was last trimmed below, so a root is trimmed once.
     trimmed: BTreeMap<ShardId, Lsn>,
-    /// Home's endpoint for shard writers and followers on other machines (SHARD-v2 R4): built the first time a node that
-    /// serves them asks ([`Sharded::endpoint`]), never by a database whose shards all run here, and never at N = 1,
-    /// which builds no `Sharded` at all.
+    /// Home's endpoint for shard writers and followers on other machines (SHARD-v2 R4): built when this writer opens the
+    /// node's front for a shard seated elsewhere ([`Sharded::serve_seated_elsewhere`]), never by a database whose shards all
+    /// run here, and never at N = 1, which builds no `Sharded` at all.
     endpoint: std::sync::OnceLock<Arc<super::HomeEndpoint>>,
     /// The node this runtime runs on (SHARD-v2 R4): the seat a shard it runs in this process is recorded under, and the
     /// bound between the shards it runs and the ones other nodes run. `None` runs every shard here, seatless.
     node: Option<String>,
+    /// The node's shard peer front, if it has one (SHARD-v2 R4), and the lease that keeps it open for this database while
+    /// this runtime lives ([`Sharded::serve_seated_elsewhere`]).
+    serving: Option<Arc<dyn super::ShardServing>>,
+    front: Option<super::serving::FrontLease>,
 }
 
 fn invalid(message: &str) -> Anomaly { Anomaly::from_code(crate::multi::shard::errors::TOPOLOGY_INVALID, message.to_owned()) }
@@ -168,6 +172,25 @@ impl Sharded {
         }
         Ok(self.home.placement())
     }
+
+    /// Whether placement seats the writer of any shard that owns places on a node other than this one.
+    fn any_seated_elsewhere(&self) -> bool {
+        let placement = self.home.placement();
+        placement.shards().any(|shard| !placement.ranges_of(shard).is_empty() && self.seated_elsewhere(shard))
+    }
+
+    /// Opens the node's shard peer front for this database when a shard is seated on another node and the front is not
+    /// open yet (SHARD-v2 R4). Eager: called as this writer wakes and after a split that seats a shard elsewhere, never
+    /// when a peer dials. The lease it keeps closes the front when this runtime is dropped, on a park or a dropped writer.
+    pub(crate) fn serve_seated_elsewhere(&mut self) {
+        let Some(serving) = self.serving.clone() else { return };
+        if self.front.is_none() && self.any_seated_elsewhere() {
+            self.front = Some(super::serving::FrontLease::open(serving, self.database, self.endpoint()));
+        }
+    }
+
+    /// Whether the node's front serves this database's home.
+    pub fn serves_front(&self) -> bool { self.front.is_some() }
 
     /// Home's endpoint for peers that run a shard of this database on another machine, or a follower that holds no
     /// writer of it: the one [`HomeEndpoint`](super::HomeEndpoint) over this home and the shards' databases, whose memo
@@ -503,6 +526,7 @@ impl Sharded {
             giving.catch_up().await?;
         }
         self.publish().await?;
+        self.serve_seated_elsewhere();
         Ok(handoff)
     }
 
@@ -1029,7 +1053,7 @@ impl WriterCore {
             roots: BTreeMap::new(), born: BTreeMap::new(), policy: None,
             memory: Arc::clone(&self.options.memory), arming: self.arming_clock(), limits: self.options.limits,
             own: databases, own_ports: BTreeMap::new(), trimmed: BTreeMap::new(), endpoint: std::sync::OnceLock::new(),
-            node: self.options.node.clone(),
+            node: self.options.node.clone(), serving: self.options.serving.clone(), front: None,
         };
         // The shards' flushes mask under the ledgers as last read; every later refresh hands them the new reading.
         sharded.erasures(self.erasure_reader.current(), self.erasure_reader.read_mark());
@@ -1037,6 +1061,8 @@ impl WriterCore {
         if placement.own_streams().next().is_some() {
             self.wake_own_shards(&mut sharded, &home_head).await?;
         }
+        // SHARD-v2 R4: a wake with a shard seated on another node serves it at once; the writer owns the front.
+        sharded.serve_seated_elsewhere();
         self.sharded = Some(Box::new(sharded));
         Ok(())
     }
@@ -1122,9 +1148,6 @@ impl WriterCore {
 
     /// The stage-1 shard runtime, while the database runs more than one shard.
     pub fn sharded(&self) -> Option<&Sharded> { self.sharded.as_deref() }
-
-    /// Home's endpoint for shards on other machines; `None` while the database runs one shard (N = 1 builds none).
-    pub fn shard_endpoint(&self) -> Option<Arc<super::HomeEndpoint>> { self.sharded().map(Sharded::endpoint) }
 
     /// What the serving layer reads a database of shards through ([`Sharded::reads`]); `None` while it runs one shard.
     pub fn shard_reads(&self) -> Option<ShardReads> { self.sharded().map(Sharded::reads) }

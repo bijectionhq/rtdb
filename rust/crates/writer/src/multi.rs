@@ -145,6 +145,9 @@ pub struct MultiOptions {
     /// this process the shards whose seat is it or that have none, and leaves the shards seated on other nodes to those
     /// nodes. `None`, which tests and a process of no pool use, runs every shard in this process.
     pub node: Option<String>,
+    /// The node's shard peer front (SHARD-v2 R4): the writer opens it for this database as it wakes with a shard seated on
+    /// another node and closes it when it parks or drops. `None` where the node serves no remote shard, and always at N = 1.
+    pub serving: Option<Arc<dyn shard::ShardServing>>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
