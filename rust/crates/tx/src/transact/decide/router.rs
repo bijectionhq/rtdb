@@ -68,17 +68,31 @@ pub(crate) fn decide_router(view: &View<'_>, request: &RouterCommit, frame: Fram
     let (generation, training) = match &request.change {
         RouterChange::Stage { scope, training } => {
             rtdb_fold_core::index::router::RouterModel::decode(&training.model)?;
+            if view.head.snapshot().iter_segments(&scope.table).next().is_some() {
+                return Err(Anomaly::from_code(rtdb_fold_core::errors::STAGED_INDEX_UNCOVERED, "The place's pre-stage rows must be flushed for the router backfill"));
+            }
             if training.units.iter().any(|unit| erasures.closes(unit)) {
                 return Err(Anomaly::from_code(rtdb_fold_core::errors::INVALID_PROJECTION, "The router model uses erased training units"));
             }
             (RouterGeneration::staged(scope.clone(), at), Some(training))
         }
         RouterChange::Activate { id, coverage } => {
-            let history = view.reads.history(&router_models_table(), &router_row_id(id)?)?;
+            let table = router_models_table();
+            let entity = router_row_id(id)?;
+            let history = view.reads.history(&table, &entity)?;
             let model = db_writer::visible(&history, view.cut.system_time).and_then(|version| version.cells.as_ref())
                 .ok_or_else(invalid_router_record)?;
             if training_units(model)?.any(|unit| erasures.closes(&unit)) {
                 return Err(Anomaly::from_code(rtdb_fold_core::errors::INVALID_PROJECTION, "The router uses erased training units"));
+            }
+            let model_iid = view.reads.entity_iid(&table, &entity)?;
+            let key = rtdb_fold_persisted::index::SectionKey {
+                table: id.scope.table.clone(),
+                identity: rtdb_fold_core::index::generation::router_section_identity(model_iid),
+                generation: id.scope.table_generation,
+            };
+            if !rtdb_fold_persisted::index::unsectioned(view.head.snapshot(), &key).is_empty() {
+                return Err(Anomaly::from_code(rtdb_fold_core::errors::STAGED_INDEX_UNCOVERED, "The learned router's backfill is incomplete"));
             }
             (generation.ok_or_else(invalid_router_record)?.activate(at, *coverage)?, None)
         }

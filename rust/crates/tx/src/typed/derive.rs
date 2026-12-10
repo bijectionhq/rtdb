@@ -16,7 +16,7 @@ use std::collections::BTreeMap;
 pub use rtdb_fold_core::index::projection::VersionId;
 use rtdb_fold_core::{
     erasure::{LineageErasures, Slot},
-    index::{projection::{FlatRouting, Kind, Ordered, Projection, RowImage}, section::{Section, Sign, SignedEntry, ValidSlice}},
+    index::{projection::{FlatRouting, Kind, Ordered, Projection, RowImage, VectorRouting}, section::{Section, Sign, SignedEntry, ValidSlice}},
 };
 use std::sync::Arc;
 
@@ -24,6 +24,7 @@ use rtdb_fold_persisted::{
     head::HeadState,
     index::{IndexDelta, Maintained, Projections, SectionDerivation, SectionKey},
     live::StagedWrite,
+    snapshot::Snapshot,
 };
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_format::{
@@ -38,7 +39,7 @@ use rtdb_value::{
 };
 use sha2::{Digest, Sha256};
 
-use super::{cells, model::{ColumnDef, ColumnType, Defined, F64, ID, IndexDef, IndexKind, Row, TableDef, TableName, ValidTime, Value}};
+use super::{cells, routers::{CommittedRouter, committed_routers, router_generations_table, router_models_table}, model::{ColumnDef, ColumnType, Defined, F64, ID, IndexDef, IndexKind, Row, TableDef, TableName, ValidTime, Value}};
 
 /// The projection the typed store maintains for a declared or staged index.
 pub fn projection(def: &TableDef, index: &IndexDef, added: &[ColumnDef]) -> Option<Projection> {
@@ -195,8 +196,8 @@ pub trait RowHistories {
     /// Every event of the entity `iid` of `table` at the write's basis, newest first.
     fn history(&self, table: &TableRef, iid: Iid) -> Result<Vec<StoredEvent>>;
 
-    /// Each row of the definition registry ([`cells::definitions`]) at the write's basis, its events newest first.
-    fn registry(&self) -> Result<Vec<Vec<StoredEvent>>>;
+    /// Each row of a catalog table at the write's basis, its events newest first.
+    fn catalog_rows(&self, table: &TableRef) -> Result<Vec<Vec<StoredEvent>>>;
 }
 
 /// A follower's or a replay's prefetch of the reads a record derives its entries from
@@ -204,8 +205,8 @@ pub trait RowHistories {
 impl RowHistories for rtdb_fold_persisted::persisted::ReadSet {
     fn history(&self, table: &TableRef, iid: Iid) -> Result<Vec<StoredEvent>> { Ok(self.point(table, iid)?.to_vec()) }
 
-    fn registry(&self) -> Result<Vec<Vec<StoredEvent>>> {
-        Ok(self.range(&cells::definitions(), &[], &[])?.iter().map(|(_, events)| events.clone()).collect())
+    fn catalog_rows(&self, table: &TableRef) -> Result<Vec<Vec<StoredEvent>>> {
+        Ok(self.range(table, &[], &[])?.iter().map(|(_, events)| events.clone()).collect())
     }
 }
 
@@ -250,14 +251,45 @@ fn outside(remaining: &[(i64, i64)], (lo, hi): (i64, i64)) -> Vec<(i64, i64)> {
     }).collect()
 }
 
+struct IndexTarget<'a> {
+    projection: Projection,
+    added: &'a [ColumnDef],
+    router: Option<&'a CommittedRouter>,
+    key: SectionKey,
+}
+
+fn index_targets<'a>(defined: &'a Defined, generation: u64) -> impl Iterator<Item = IndexTarget<'a>> + 'a {
+    maintained_keys(defined, generation).map(|(_, projection, added, key)| IndexTarget { projection, added, router: None, key })
+}
+
+fn router_target<'a>(defined: &'a Defined, router: &'a CommittedRouter) -> Result<Option<IndexTarget<'a>>> {
+    let scope = &router.generation.id().scope;
+    if defined.def.table.table_ref() != scope.table { return Ok(None); }
+    let Some((_, projection, added, _)) = maintained_keys(defined, scope.table_generation)
+        .find(|(.., key)| key.identity == scope.projection) else { return Ok(None) };
+    if !matches!(projection.kind, Kind::Vector { dimensions, .. } if usize::from(dimensions) == router.model.dimensions()) {
+        return Err(super::routers::invalid_router_record());
+    }
+    Ok(Some(IndexTarget { projection, added, router: Some(router), key: router.key.clone() }))
+}
+
 /// One version's entries for the valid-time slices that an event asserts or ends.
 fn signed(
-    projection: &Projection, added: &[ColumnDef], stamp: (u64, i64), image: &Image, sign: Sign, slices: &[(i64, i64)], whole: bool,
+    target: &IndexTarget<'_>, stamp: (u64, i64), image: &Image, sign: Sign, slices: &[(i64, i64)], whole: bool,
     entries: &mut Vec<SignedEntry>,
 ) {
-    let projected = IndexImage { image, added };
+    let projected = IndexImage { image, added: target.added };
+    let learned;
+    let routing: &dyn VectorRouting = if let Some(router) = target.router {
+        if image.row.place != router.generation.id().scope.place { return; }
+        learned = router.model.for_generation(router.generation.id().staged_at.0);
+        &learned
+    } else {
+        &FlatRouting
+    };
+    let projection = &target.projection;
     if matches!(projection.kind, Kind::Text { .. } | Kind::Vector { .. } | Kind::Ordered(Ordered::Total { .. })) {
-        let derived = projection.derive(&projected, &FlatRouting);
+        let derived = projection.derive(&projected, routing);
         for &(from, to) in slices {
             if from >= to { continue; }
             entries.extend(derived.entries.iter().map(|(key, payload, summary)| {
@@ -276,14 +308,14 @@ fn signed(
             Sign::Minus => (Some(&projected as &dyn RowImage), None),
             Sign::Plus => (None, Some(&projected as &dyn RowImage)),
         };
-        entries.extend(projection.delta(stamp, before, after, &FlatRouting));
+        entries.extend(projection.delta(stamp, before, after, routing));
     }
 }
 
 /// Apply an event over the same timeline for write, history replay and file repair.
 fn derive_event(
     held: &mut Vec<Asserted>, event: &StoredEvent, put: Option<Image>, stamp: Option<(u64, i64)>,
-    indexes: &[(Projection, &[ColumnDef], SectionKey)], delta: &mut IndexDelta,
+    indexes: &[IndexTarget<'_>], delta: &mut IndexDelta,
 ) {
     let replaced = if matches!(event.operation, StoredOperation::Erase) { (i64::MIN, i64::MAX) } else { span(&event.valid_time) };
     for mut version in std::mem::take(held) {
@@ -293,16 +325,16 @@ fn derive_event(
             let ended: Vec<_> = previous.iter().map(|&(from, to)| (from.max(replaced.0), to.min(replaced.1)))
                 .filter(|(from, to)| from < to).collect();
             if !ended.is_empty() {
-                for (projection, added, key) in indexes {
-                    let entries = delta.entry(key.clone()).or_default();
-                    if matches!(projection.kind, Kind::Ordered(Ordered::Total { .. })) {
+                for target in indexes {
+                    let entries = delta.entry(target.key.clone()).or_default();
+                    if matches!(target.projection.kind, Kind::Ordered(Ordered::Total { .. })) {
                         let replaced_slices: Vec<_> = previous.iter().copied()
                             .filter(|&(from, to)| from < replaced.1 && to > replaced.0).collect();
                         let fragments = outside(&replaced_slices, replaced);
-                        signed(projection, added, stamp, &version.image, Sign::Minus, &replaced_slices, true, entries);
-                        signed(projection, added, stamp, &version.image, Sign::Plus, &fragments, true, entries);
+                        signed(target, stamp, &version.image, Sign::Minus, &replaced_slices, true, entries);
+                        signed(target, stamp, &version.image, Sign::Plus, &fragments, true, entries);
                     } else {
-                        signed(projection, added, stamp, &version.image, Sign::Minus, &ended, version.remaining.is_empty(), entries);
+                        signed(target, stamp, &version.image, Sign::Minus, &ended, version.remaining.is_empty(), entries);
                     }
                 }
             }
@@ -312,8 +344,8 @@ fn derive_event(
     if let Some(image) = put {
         let remaining = vec![span(&event.valid_time)];
         if let Some(stamp) = stamp {
-            for (projection, added, key) in indexes {
-                signed(projection, added, stamp, &image, Sign::Plus, &remaining, true, delta.entry(key.clone()).or_default());
+            for target in indexes {
+                signed(target, stamp, &image, Sign::Plus, &remaining, true, delta.entry(target.key.clone()).or_default());
             }
         }
         held.push(Asserted { image, remaining });
@@ -361,7 +393,7 @@ fn asserted(
 fn definitions(write: &StagedWrite, histories: &dyn RowHistories) -> Result<BTreeMap<TableName, Defined>> {
     let mut definitions = BTreeMap::new();
     let mut named: BTreeMap<Iid, TableName> = BTreeMap::new();
-    for events in histories.registry()? {
+    for events in histories.catalog_rows(&cells::definitions())? {
         if let Some(event) = events.first() && let StoredOperation::Put(stored) = &event.operation {
             let defined = cells::decode_definition(stored)?;
             named.insert(event.iid, defined.def.table.clone());
@@ -390,20 +422,28 @@ fn definitions(write: &StagedWrite, histories: &dyn RowHistories) -> Result<BTre
 /// versions `histories` holds at the write's basis.
 pub fn derive_write(
     write: &StagedWrite, at: u64, generation: impl Fn(&TableRef) -> u64, histories: &dyn RowHistories,
-    erasures: &LineageErasures,
+    snapshot: &Snapshot,
 ) -> Result<IndexDelta> {
     let typed: Vec<&TableRef> = write.tables().keys().filter(|table| TableName::new(&table.schema, &table.table).is_some()).collect();
     if typed.is_empty() { return Ok(IndexDelta::new()); }
     let definitions = definitions(write, histories)?;
+    let router_tables = [router_generations_table(), router_models_table()];
+    let routers = if snapshot.contains_table(&router_tables[0]) {
+        committed_routers(&histories.catalog_rows(&router_tables[0])?, &histories.catalog_rows(&router_tables[1])?, snapshot)?
+    } else { Vec::new() };
+    let erasures = snapshot.lineage_erasures();
     let time = write.tx_key().system_time.0;
     let mut delta = IndexDelta::new();
     for table in typed {
         let Some(name) = TableName::new(&table.schema, &table.table) else { continue };
         let Some(defined) = definitions.get(&name) else { continue };
         let generation = generation(table);
-        let indexes: Vec<_> = maintained_keys(defined, generation).map(|(_, projection, added, key)| (projection, added, key)).collect();
+        let mut indexes: Vec<_> = index_targets(defined, generation).collect();
+        for router in routers.iter().filter(|router| router.key.generation == generation && router.key.table == *table) {
+            indexes.extend(router_target(defined, router)?);
+        }
         if indexes.is_empty() { continue; }
-        for (.., key) in &indexes { delta.entry(key.clone()).or_default(); }
+        for target in &indexes { delta.entry(target.key.clone()).or_default(); }
         let Some(batch) = write.tables().get(table).and_then(|written| written.batch()) else { continue };
         let mut rows: BTreeMap<Iid, Vec<Asserted>> = BTreeMap::new();
         for row in 0..batch.len() {
@@ -458,7 +498,7 @@ pub fn registry_definitions(events: Vec<StoredEvent>) -> Result<BTreeMap<TableNa
 /// commit order), as a filtered fork's birth file holds them: every put asserts its version and every later event of
 /// its row retracts what it leaves with no visible valid time.
 pub fn derive_rows(defined: &Defined, generation: u64, events: Vec<StoredEvent>) -> Result<BTreeMap<SectionKey, Vec<SignedEntry>>> {
-    let indexes: Vec<_> = maintained_keys(defined, generation).map(|(_, projection, added, key)| (projection, added, key)).collect();
+    let indexes: Vec<_> = index_targets(defined, generation).collect();
     derive_events(defined, generation, &indexes, events, |_| true)
 }
 
@@ -467,27 +507,27 @@ pub fn derive_rows(defined: &Defined, generation: u64, events: Vec<StoredEvent>)
 /// order over the versions before it, and only those the file holds emit their entries, so the file's section is
 /// derived again exactly as the writer derived it at apply (round-27 E1 repair, `dev/architecture/index.md`).
 fn derive_file(
-    defined: &Defined, key: &SectionKey, projection: Projection, added: &[ColumnDef],
+    defined: &Defined, target: IndexTarget<'_>,
     file: &[StoredEvent], histories: &BTreeMap<Iid, Vec<StoredEvent>>,
 ) -> Result<Vec<SignedEntry>> {
     let held: std::collections::BTreeSet<(Iid, i64, u64)> = file.iter()
         .map(|event| (event.iid, event.system_from.0, event.header().ordinal())).collect();
     let events: Vec<StoredEvent> = histories.values().flatten().cloned().collect();
-    let indexes = [(projection, added, key.clone())];
-    let mut derived = derive_events(defined, key.generation, &indexes, events, |event| {
+    let key = target.key.clone();
+    let mut derived = derive_events(defined, key.generation, &[target], events, |event| {
         held.contains(&(event.iid, event.system_from.0, event.header().ordinal()))
     })?;
-    Ok(derived.remove(key).unwrap_or_default())
+    Ok(derived.remove(&key).unwrap_or_default())
 }
 
 /// The entries `events` (in any order; applied in commit order per row) derive for `indexes`, emitting those of the
 /// events `emit` admits.
 fn derive_events(
-    defined: &Defined, generation: u64, indexes: &[(Projection, &[ColumnDef], SectionKey)], mut events: Vec<StoredEvent>,
+    defined: &Defined, generation: u64, indexes: &[IndexTarget<'_>], mut events: Vec<StoredEvent>,
     emit: impl Fn(&StoredEvent) -> bool,
 ) -> Result<BTreeMap<SectionKey, Vec<SignedEntry>>> {
     events.sort_by_key(|event| (event.system_from, event.header().ordinal()));
-    let mut delta: BTreeMap<SectionKey, Vec<SignedEntry>> = indexes.iter().map(|(.., key)| (key.clone(), Vec::new())).collect();
+    let mut delta: BTreeMap<SectionKey, Vec<SignedEntry>> = indexes.iter().map(|target| (target.key.clone(), Vec::new())).collect();
     if indexes.is_empty() { return Ok(delta); }
     let mut rows: BTreeMap<Iid, Vec<Asserted>> = BTreeMap::new();
     for event in events {
@@ -517,8 +557,27 @@ impl SectionDerivation for TypedDerivation {
         let missing = || rtdb_fold_persisted::index::section_missing(&key.table);
         let name = TableName::new(&key.table.schema, &key.table.table).ok_or_else(missing)?;
         let defined = self.definitions.get(&name).ok_or_else(missing)?;
-        let (_, projection, added, _) = maintained_keys(defined, key.generation).find(|(.., held)| held == key).ok_or_else(missing)?;
-        derive_file(defined, key, projection, added, file, histories).map(Section::new)
+        let target = index_targets(defined, key.generation).find(|held| held.key == *key).ok_or_else(missing)?;
+        derive_file(defined, target, file, histories).map(Section::new)
+    }
+}
+
+/// The generation models are held with the definition at the cut for repair and backfill.
+pub struct RoutedDerivation {
+    pub base: TypedDerivation,
+    pub routers: Vec<CommittedRouter>,
+}
+
+impl SectionDerivation for RoutedDerivation {
+    fn derive(&self, key: &SectionKey, file: &[StoredEvent], histories: &BTreeMap<Iid, Vec<StoredEvent>>) -> Result<Section> {
+        let Some(router) = self.routers.iter().find(|router| router.key == *key) else {
+            return self.base.derive(key, file, histories);
+        };
+        let missing = || rtdb_fold_persisted::index::section_missing(&key.table);
+        let name = TableName::new(&key.table.schema, &key.table.table).ok_or_else(missing)?;
+        let defined = self.base.definitions.get(&name).ok_or_else(missing)?;
+        let target = router_target(defined, router)?.ok_or_else(missing)?;
+        derive_file(defined, target, file, histories).map(Section::new)
     }
 }
 
@@ -532,16 +591,33 @@ pub struct TypedProjections;
 #[async_trait::async_trait]
 impl Projections for TypedProjections {
     async fn maintained(&self, head: &HeadState, storage: &Arc<BufferPool>) -> Result<Maintained> {
-        let keys = std::collections::BTreeSet::from([crate::transact::db_writer::whole_table(&cells::definitions())]);
+        use crate::transact::db_writer::whole_table;
+        let router_tables = [router_generations_table(), router_models_table()];
+        let mut keys = std::collections::BTreeSet::from([whole_table(&cells::definitions())]);
+        let routed = head.snapshot().contains_table(&router_tables[0]);
+        if routed { keys.extend(router_tables.iter().map(whole_table)); }
         let reads = rtdb_fold_persisted::persisted::read_with_limit(head, storage, &keys, head.cut(), REGISTRY_READ_BYTES).await?;
-        let definitions = registry_definitions(RowHistories::registry(&reads)?.into_iter().flatten().collect())?;
+        let definitions = registry_definitions(reads.catalog_rows(&cells::definitions())?.into_iter().flatten().collect())?;
+        let routers = if routed {
+            committed_routers(&reads.catalog_rows(&router_tables[0])?, &reads.catalog_rows(&router_tables[1])?, head.snapshot())?
+        } else { Vec::new() };
         let time = head.cut().system_time;
-        let keys = definitions.values().flat_map(|defined| {
+        let mut keys: Vec<_> = definitions.values().flat_map(|defined| {
             let table = defined.def.table.table_ref();
             let generation = head.meta.definition_at(&table, time).map_or(0, |definition| definition.generation);
             maintained_keys(defined, generation).map(|(.., key)| key).collect::<Vec<_>>()
         }).collect();
-        Ok(Maintained { keys, derivation: Box::new(TypedDerivation { definitions }) })
+        for router in &routers {
+            let scope = &router.generation.id().scope;
+            let Some(name) = TableName::new(&scope.table.schema, &scope.table.table) else { continue };
+            let Some(defined) = definitions.get(&name) else { continue };
+            if head.meta.definition_at(&scope.table, time).is_some_and(|definition| definition.generation == scope.table_generation)
+                && router_target(defined, router)?.is_some()
+            {
+                keys.push(router.key.clone());
+            }
+        }
+        Ok(Maintained { keys, derivation: Box::new(RoutedDerivation { base: TypedDerivation { definitions }, routers }) })
     }
 }
 
@@ -786,6 +862,43 @@ mod tests {
             assert_eq!(hits.len(), 2);
             assert!((hits[0].score.0 - expected).abs() < 1e-12);
         }
+    }
+
+    #[test]
+    fn learned_router_sections_share_signed_replay_and_repair_at_one_place() {
+        use rtdb_fold_core::index::{generation::{RouterGeneration, RouterScope, router_section_identity}, router::RouterModel};
+        use rtdb_value::coord::Version;
+        use crate::typed::model::F32;
+
+        let mut defined = parts();
+        defined.def.columns.push(ColumnDef { name: "v".into(), ty: ColumnType::Vector { dims: 2 }, nullable: true, backfill: None });
+        defined.def.indexes[0].kind = IndexKind::Vector { column: "v".into(), filter_fields: Vec::new(), recall: None };
+        let projection = section_key(&defined.def, "by_part", 0).unwrap();
+        let scope = RouterScope {
+            table: projection.table.clone(), projection: projection.identity, table_generation: 0, place: b"home".to_vec(),
+        };
+        let training: Vec<_> = (0..512).map(|row| [1.0, row as f32 - 256.0]).collect();
+        let model = RouterModel::train(2, &training.iter().map(|point| point.as_slice()).collect::<Vec<_>>()).unwrap().unwrap();
+        let key = SectionKey { identity: router_section_identity(Iid([4; 16])), ..projection };
+        let router = CommittedRouter { generation: RouterGeneration::staged(scope, Version(8)), model, key: key.clone() };
+        let vector = |id, place: &[u8], side| {
+            let mut row = row(id, b"");
+            row.place = place.to_vec();
+            row.columns.insert("v".into(), Value::Vector(vec![F32(1.0), F32(side)]));
+            row
+        };
+        let old = put(1, 1, &vector(b"a", b"home", -40.0));
+        let new = put(1, 2, &vector(b"a", b"home", 40.0));
+        let elsewhere = put(2, 1, &vector(b"b", b"annex", 50.0));
+        let target = router_target(&defined, &router).unwrap().unwrap();
+        let events = vec![new.clone(), old.clone(), elsewhere.clone()];
+        let signed = derive_events(&defined, 0, &[target], events.clone(), |_| true).unwrap();
+        assert_eq!(signed[&key].len(), 3);
+        assert!(signed[&key].iter().any(|entry| entry.version == version_of(&old) && entry.sign == Sign::Minus));
+        assert!(signed[&key].iter().all(|entry| entry.key.starts_with(&rtdb_fold_core::index::projection::vector_generation_prefix(b"home", 8))));
+        let histories = BTreeMap::from([(old.iid, vec![new, old]), (elsewhere.iid, vec![elsewhere])]);
+        let derivation = RoutedDerivation { base: TypedDerivation { definitions: BTreeMap::from([(defined.def.table.clone(), defined)]) }, routers: vec![router] };
+        assert_eq!(derivation.derive(&key, &events, &histories).unwrap(), Section::new(signed[&key].clone()));
     }
 
     #[test]

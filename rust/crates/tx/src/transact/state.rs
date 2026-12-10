@@ -234,6 +234,7 @@ impl TransactState {
         }
         if !keys.is_empty() {
             keys.insert(whole_table(&crate::typed::cells::definitions()));
+            router_reads(snapshot, &mut keys);
         }
         keys
     }
@@ -621,6 +622,14 @@ pub fn read_keys_for_write(
     read_keys(meta, snapshot, request, authority)
 }
 
+fn router_reads(snapshot: &rtdb_fold_persisted::snapshot::Snapshot, keys: &mut BTreeSet<ReadKey>) {
+    let routers = crate::typed::routers::router_generations_table();
+    if snapshot.contains_table(&routers) {
+        keys.insert(whole_table(&routers));
+        keys.insert(whole_table(&crate::typed::routers::router_models_table()));
+    }
+}
+
 /// The keys every decision of `request` reads before it can say anything: its receipt, the rows
 /// its guards and writes name, and the tables its whole-table predicates scan.
 /// A written row of a placed table is read at the place its locality value gives it (SHARD-v1 §7); one whose locality
@@ -650,6 +659,7 @@ pub(super) fn read_keys(
     }
     if let Some((_, submit)) = request.adapter_submit() {
         super::adapter_resolve::read_keys(lineage_keys, submit, &mut keys);
+        router_reads(snapshot, &mut keys);
         for table in submit.tables() {
             constrained(meta, &table.table_ref(), &mut keys);
         }

@@ -61,6 +61,10 @@ value PurgeLine {
 -- A tie stays together even where that prevents a split.
 -- The model row carries the validated router encoding and the digests of all units represented by its samples.
 -- The internal router rows are unavailable as SQL relations.
+-- A stage starts after its pre-stage table rows are in retained files, so backfill and apply cover the whole place.
+-- Every later write derives signed entries for the staged model from the same before-image and timeline as the flat section.
+-- Maintained files, repaired files and pruning merges derive that generation with the same model.
+-- Activation checks the file catalog for missing sections before recording the cutover.
 
 ---- Rules
 

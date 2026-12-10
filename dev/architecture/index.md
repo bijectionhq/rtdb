@@ -41,6 +41,10 @@ The four kinds differ only in key, payload, group bound and residual check.
   Learned binary splits use cosine pivots and grow in depth with the population.
   The split keeps ties together and leaves at least 64 samples in each child.
   The writer and replay validate the same model encoding, and the router rows stay outside the SQL relation catalog.
+  The stage requires its pre-stage table rows to have flushed, so existing section maintenance can backfill them.
+  `rtdb-tx::typed::derive` emits the staged model's signed entries for its place through the same apply and replay path as the flat entries.
+  `RoutedDerivation` uses the committed model for section repair, retained-run backfill and pruning compaction.
+  Activation checks for every live file's section in the held catalog as well as the owner's supplied coverage.
 - `IndexSurface` names the purge surfaces of an index (I8): segment sections, head sections, and for vectors the router generations.
 
 Derived entries are never logged.

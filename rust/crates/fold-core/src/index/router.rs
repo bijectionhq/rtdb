@@ -26,6 +26,8 @@ enum Node {
 }
 
 impl RouterModel {
+    pub fn dimensions(&self) -> usize { self.dimensions }
+
     /// Learn deterministic cosine splits from the supplied population of one place.
     /// A tie across a split is kept together, even if this prevents creating two minimum-size clusters.
     pub fn train(dimensions: usize, population: &[&[f32]]) -> Result<Option<Self>> {

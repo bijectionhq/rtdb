@@ -155,8 +155,8 @@ pub(crate) struct Reads<'a> {
 impl RowHistories for Reads<'_> {
     fn history(&self, table: &TableRef, iid: Iid) -> Result<Vec<StoredEvent>> { Ok(self.point(table, iid)?.to_vec()) }
 
-    fn registry(&self) -> Result<Vec<Vec<StoredEvent>>> {
-        Ok(self.range(&crate::typed::cells::definitions(), &[], &[])?.iter().map(|(_, events)| events.clone()).collect())
+    fn catalog_rows(&self, table: &TableRef) -> Result<Vec<Vec<StoredEvent>>> {
+        Ok(self.range(table, &[], &[])?.iter().map(|(_, events)| events.clone()).collect())
     }
 }
 
@@ -602,7 +602,7 @@ fn stage_over(
         }
     }
     let generation = |table: &TableRef| meta.table(table).map_or(0, |definition| definition.generation);
-    let index = crate::typed::derive::derive_write(&write, cut.basis.position(), generation, histories, base.snapshot().lineage_erasures())?;
+    let index = crate::typed::derive::derive_write(&write, cut.basis.position(), generation, histories, base.snapshot())?;
     let write = write.with_index(index);
     Ok(Staged { write: Arc::new(write), meta: Arc::new(meta), sections })
 }

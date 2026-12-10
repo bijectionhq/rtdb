@@ -1,10 +1,13 @@
 //! The committed lifecycle rows for ordered vector sections.
 //! Each owner orders the same transaction behind its own writer and erase-ledger fences.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_fold_core::index::generation::{Coverage, RouterGeneration, RouterGenerationId, RouterGenerationState, RouterScope};
 use rtdb_fold_core::index::router::RouterModel;
+use rtdb_fold_core::index::generation::{masked_router_sections, router_section_identity};
+use rtdb_fold_persisted::{index::SectionKey, snapshot::Snapshot};
+use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_value::{coord::{Cut, Version}, error::{Anomaly, Result}, id::EntityId, ordered::StructFields, value::Value};
 use sha2::{Digest, Sha256};
 
@@ -157,4 +160,46 @@ pub(crate) fn training_units(cells: &StructFields<Value>) -> Result<impl Iterato
 
 pub(crate) fn invalid_router_record() -> Anomaly {
     Anomaly::from_code(rtdb_fold_core::errors::CORRUPT_SECTION, "An index router has an invalid committed row")
+}
+
+/// A learned model as signed section derivation sees it at one captured basis.
+pub struct CommittedRouter {
+    pub generation: RouterGeneration,
+    pub model: RouterModel,
+    pub key: SectionKey,
+}
+
+pub fn committed_routers(
+    lifecycle: &[Vec<StoredEvent>], models: &[Vec<StoredEvent>], snapshot: &Snapshot,
+) -> Result<Vec<CommittedRouter>> {
+    let models_table = router_models_table();
+    let masked = masked_router_sections(snapshot.lineage_erasures());
+    let mut admitted = BTreeMap::new();
+    for history in models {
+        let Some(event) = history.first() else { continue };
+        let StoredOperation::Put(cells) = &event.operation else { continue };
+        let Some(Value::Utf8(id)) = cells.get("_id") else { return Err(invalid_router_record()); };
+        admitted.insert(id.as_str(), (event.iid, cells));
+    }
+    lifecycle.iter().filter_map(|history| match &history.first()?.operation {
+        StoredOperation::Put(cells) => Some(cells),
+        _ => None,
+    }).filter_map(|cells| {
+        let result = (|| {
+            let generation = decode_generation(cells)?;
+            if matches!(generation.state(), RouterGenerationState::Tainted { .. } | RouterGenerationState::Retired { .. }) {
+                return Ok(None);
+            }
+            let id = router_key(generation.id())?;
+            let expected = snapshot.iids(&models_table).of(&EntityId::String(id.clone()));
+            if masked.contains(&router_section_identity(expected)) { return Ok(None); }
+            let (model_iid, cells) = admitted.get(id.as_str()).ok_or_else(invalid_router_record)?;
+            if masked.contains(&router_section_identity(*model_iid)) { return Ok(None); }
+            let model = decode_model(cells)?;
+            let scope = &generation.id().scope;
+            let key = SectionKey { table: scope.table.clone(), identity: router_section_identity(*model_iid), generation: scope.table_generation };
+            Ok(Some(CommittedRouter { generation, model, key }))
+        })();
+        result.transpose()
+    }).collect()
 }
