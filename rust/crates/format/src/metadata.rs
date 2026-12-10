@@ -186,6 +186,24 @@ impl<'a> ColumnStatistics<'a> {
         }
     }
 
+    /// Timestamp bound rounded down from the stored floating-point seconds.
+    pub fn min_timestamp(self) -> Option<Timestamp> {
+        self.timestamp_bound("min", true)
+    }
+
+    /// Timestamp bound rounded up from the stored floating-point seconds.
+    pub fn max_timestamp(self) -> Option<Timestamp> {
+        self.timestamp_bound("max", false)
+    }
+
+    fn timestamp_bound(self, key: &str, lower: bool) -> Option<Timestamp> {
+        let seconds = self.bound("date-times", key)?;
+        if !seconds.is_finite() { return None; }
+        let epsilon = seconds.abs() * f64::EPSILON * 4.0 + 0.000001;
+        let micros = (seconds + if lower { -epsilon } else { epsilon }) * 1_000_000.0;
+        Some(Timestamp(if lower { micros.floor() as i64 } else { micros.ceil() as i64 }))
+    }
+
     /// The least and greatest prefix of the column's values on the page; see `statistics::byte_bounds_meet`.
     pub fn byte_bounds(self) -> Option<(&'a [u8], &'a [u8])> {
         let bytes = self.0.field("bytes")?;
@@ -1461,6 +1479,21 @@ mod metadata_wave_tests {
             }
         }
 
+    }
+
+    #[test]
+    fn timestamp_statistics_round_outward_with_either_endpoint_missing() {
+        let columns = LeafColumns::new(vec![Value::Struct(StructFields::from([
+            ("col-name".into(), Value::Utf8("from".into())),
+            ("root-col?".into(), Value::Bool(true)),
+            ("date-times".into(), Value::Struct(StructFields::from([
+                ("max".into(), Value::F64(-2.0)),
+            ]))),
+        ]))]);
+        let statistics = columns.statistics().unwrap();
+        let from = statistics.root_column("from").unwrap();
+        assert_eq!(from.min_timestamp(), None);
+        assert!(from.max_timestamp().unwrap() > Timestamp(-2_000_000));
     }
 
     #[test]

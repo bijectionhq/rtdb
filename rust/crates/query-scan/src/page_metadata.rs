@@ -171,15 +171,13 @@ pub fn may_satisfy_not_null(scan: &Scan, columns: &rtdb_format::metadata::LeafSt
 }
 
 pub fn page_temporal(columns: &rtdb_format::metadata::LeafStatistics<'_>) -> Option<TemporalSummary> {
-    let bound = |name: &str, key: &str, lower: bool| -> Option<Timestamp> {
-        let seconds = columns.root_column(name)?.bound("date-times", key)?;
-        if !seconds.is_finite() { return None; }
-        let epsilon = seconds.abs() * f64::EPSILON * 4.0 + 0.000001;
-        let micros = (seconds + if lower { -epsilon } else { epsilon }) * 1_000_000.0;
-        Some(Timestamp(if lower { micros.floor() as i64 } else { micros.ceil() as i64 }))
-    };
-    Some(TemporalSummary { min_valid_from: bound("_valid_from", "min", true)?, max_valid_to: bound("_valid_to", "max", false)?,
-        min_system_from: bound("_system_from", "min", true)?, max_system_from: bound("_system_from", "max", false)? })
+    let system = columns.root_column("_system_from")?;
+    Some(TemporalSummary {
+        min_valid_from: columns.root_column("_valid_from")?.min_timestamp()?,
+        max_valid_to: columns.root_column("_valid_to")?.max_timestamp()?,
+        min_system_from: system.min_timestamp()?,
+        max_system_from: system.max_timestamp()?,
+    })
 }
 
 #[cfg(test)]
