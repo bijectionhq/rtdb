@@ -276,14 +276,6 @@ impl SessionState {
     pub fn session_timezone(&self) -> &str { self.txn.zones().map_or(self.settings().timezone(), |zones| &zones.session) }
     pub fn effective_await_token(&self) -> Option<&str> { self.txn.await_token().or(self.await_token.as_deref()) }
     pub fn last_submitted(&self) -> Option<&LastSubmittedTx> { self.last_submitted.as_ref() }
-    pub fn last_submitted_await_token(&self) -> Option<&str> {
-        if let Some(LastSubmittedTx::Submitted(tx)) = self.last_submitted()
-            && let Some(receipt) = &tx.placed_receipt
-        {
-            return Some(receipt);
-        }
-        self.effective_await_token()
-    }
     pub fn cancellation(&self) -> &CancellationToken { &self.cancellation }
     pub fn status(&self) -> TransactionStatus {
         match &self.txn {
@@ -729,13 +721,9 @@ impl SessionState {
         &mut self, database: String, submitted: SubmittedTx, mode: CommitMode,
         observer: Option<Arc<dyn rtdb_observe::ExecutionObserver>>,
     ) -> Result<CommitResult> {
-        let token = if let Some(receipt) = &submitted.placed_receipt {
-            receipt.clone()
-        } else {
-            let next = TxBasis { databases: BTreeMap::from([(database.clone(), vec![submitted.tx_id])]) };
-            let token = match &self.await_token { Some(token) => decode_tx_basis(token)?.merge(&next)?, None => next };
-            encode_tx_basis(&token)
-        };
+        let next = TxBasis { databases: BTreeMap::from([(database.clone(), vec![submitted.tx_id])]) };
+        let token = match &self.await_token { Some(token) => decode_tx_basis(token)?.merge(&next)?, None => next };
+        let token = encode_tx_basis(&token);
         match mode {
             CommitMode::Async => {
                 self.set_await_token(Some(token))?;
@@ -743,15 +731,15 @@ impl SessionState {
                 Ok(CommitResult::Submitted(submitted))
             }
             CommitMode::Sync => {
-                let (result, applied) = match submitted.settled.clone() {
-                    Some(result) => (result, None),
+                let result = match submitted.settled.clone() {
+                    Some(result) => result,
                     None => {
                         let _await = rtdb_observe::ExecutionSample::new(observer.clone(), rtdb_observe::ExecutionTimer::TxAwait);
                         self.service.await_submission(&database, &submitted, &self.cancellation).await?
                     }
                 };
                 if matches!(result, TransactionResult::Aborted { .. }) { if let Some(observer) = &observer { observer.record_error(rtdb_observe::ExecutionError::Transaction); } }
-                self.set_await_token(Some(applied.unwrap_or(token)))?;
+                self.set_await_token(Some(token))?;
                 self.last_submitted = Some(LastSubmittedTx::Executed(result.clone()));
                 Ok(CommitResult::Executed(result))
             }

@@ -4,7 +4,6 @@ use rtdb_value::{error::{Anomaly, Result}, position::{TransactionKey, TxId}};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SubmittedTx {
     pub tx_id: TxId,
-    pub placed_receipt: Option<String>,
     /// The outcome, where the database decided the transaction before its submission returned: a placed Multi
     /// database's writer decides a session write as it is submitted.
     pub settled: Option<TransactionResult>,

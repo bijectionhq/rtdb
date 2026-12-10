@@ -211,7 +211,7 @@ impl Node {
         let monotonic = self.monotonic();
         let clocks = SubmitClocks { wall: self.clock().as_ref(), monotonic: monotonic.as_ref() };
         let result = crate::connection::submit_placed_write(&database, operations, options, open, visibility, submitting, clocks, || self.now(), cancellation).await?;
-        Ok(SubmittedTx { tx_id: result.tx_key().tx_id, placed_receipt: None, settled: Some(result) })
+        Ok(SubmittedTx { tx_id: result.tx_key().tx_id, settled: Some(result) })
     }
 
     /// Opens a read-write transaction on `database` at a tracked read of it ([`OpenWrite`]).
@@ -408,10 +408,9 @@ impl SessionPlacement {
     pub(crate) async fn commit_transaction(&self, database: &str, open: OpenWrite, operations: Vec<TxOp>, options: SubmitOptions, commit: CommitKey, cancellation: &CancellationToken) -> Result<SubmittedTx> {
         self.node.submit(database, operations, options, Some(open), commit, self.identity.as_ref(), Some(&self.placement()), cancellation).await
     }
-    pub(crate) async fn await_submission(&self, _database: &str, submitted: &SubmittedTx, _cancellation: &CancellationToken) -> Result<(TransactionResult, Option<String>)> {
-        let result = submitted.settled.clone()
-            .ok_or_else(|| Anomaly::from_code(crate::errors::SUBMISSION, "A database's writer returned no outcome"))?;
-        Ok((result, None))
+    pub(crate) async fn await_submission(&self, _database: &str, submitted: &SubmittedTx, _cancellation: &CancellationToken) -> Result<TransactionResult> {
+        submitted.settled.clone()
+            .ok_or_else(|| Anomaly::from_code(crate::errors::SUBMISSION, "A database's writer returned no outcome"))
     }
 }
 

@@ -64,7 +64,7 @@ impl Service {
                     let mut results = Vec::new();
                     if let Some(last) = native.state().last_submitted() {
                         let error_bound = match last { LastSubmittedTx::Executed(tx) => tx.error().map(outcome_error_bound).transpose()?.unwrap_or(0), _ => 0 };
-                        let await_token = native.state().last_submitted_await_token();
+                        let await_token = native.state().effective_await_token();
                         let bound = wire::add(error_bound, wire::add(8192, wire::mul(await_token.map_or(0, str::len), 16)?)?)?;
                         let _scratch = self.memory().reserve(bound).map_err(status)?;
                         let (tx_id, time, committed, error) = match last {
