@@ -15,3 +15,43 @@ pub const REPLICA_CLOSED: Code = Code::new("rtdb/replica-closed", Kind::Unavaila
 pub const RESTRICTED_PEER_DECISION: Code = Code::new("rtdb.peer/restricted-decision", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const UNKNOWN_DB: Code = Code::new("rtdb.cell/unknown-db", Kind::Incorrect(IncorrectKind::Invalid));
 pub const UNKNOWN_ERASURE: Code = Code::new("rtdb.adapter/unknown-erasure", Kind::NotFound(NotFoundKind::NotFound));
+pub const BASIS_UNRETAINED: Code = Code::new(
+    "rtdb/basis-unretained",
+    Kind::NotFound(NotFoundKind::NotFound),
+);
+pub const CHANGE_BASIS_AHEAD: Code = Code::new(
+    "rtdb/change-basis-ahead",
+    Kind::Unavailable(UnavailableKind::Unavailable),
+);
+pub const CHANGE_LIMIT: Code = Code::new(
+    "rtdb/change-limit",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+pub const CHANGE_RANGE: Code = Code::new(
+    "rtdb/change-range",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+pub const CURSOR_EXPIRED: Code = Code::new(
+    "rtdb/cursor-expired",
+    Kind::NotFound(NotFoundKind::NotFound),
+);
+pub const FOLLOWER_PROGRESS_UNAVAILABLE: Code = Code::new(
+    "rtdb/follower-progress-unavailable",
+    Kind::Unavailable(UnavailableKind::Unavailable),
+);
+pub const FOREIGN_BASIS: Code = Code::new(
+    "rtdb/foreign-basis",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+pub const NOT_A_TYPED_TABLE: Code = Code::new(
+    "rtdb.adapter/not-a-typed-table",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+pub const READ_EMPTY: Code = Code::new(
+    "rtdb.shard/read-empty",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+pub const TRANSACTION_ORDER: Code = Code::new(
+    "rtdb/transaction-order",
+    Kind::Fault(FaultKind::Internal),
+);

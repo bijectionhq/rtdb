@@ -19,7 +19,7 @@
     },
     {
       "paths": [
-        "rust/crates/session/src/feeds/adapter_changes.rs"
+        "rust/crates/database/src/feeds/adapter_changes.rs"
       ],
       "require": {
         "cursors strictly below the pinned floor expire before reading history": "if\\s+after\\s+<\\s+min_floor\\s+\\{\\s+return\\s+expired_floor\\(head,\\s+storage,\\s+&history,\\s+current,\\s+min_floor\\)\\.await\\.map\\(ChangeWindow::Stopped\\);\\s+\\}",

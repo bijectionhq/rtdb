@@ -4046,6 +4046,7 @@ Each row names a commit whose `Verify:` trailer cites removed crates or tests; t
 - Per commit: `tidy(tx): own the history floor response types` (r1-database). Built: no. From repository root, run `cargo test --locked -p rtdb-writer --lib multi::tests::floor_raise` and `cargo test --locked -p rtdb-host --test flight adapter_floor`.
 - Per commit: `refactor(session): remove the cell dependency from database serving consumers` (r1-database). Built: no. From repository root, run `cargo test --locked -p rtdb-session --lib serving::multi` and `cargo test --locked -p rtdb-host --test session_serving`.
 - Per commit: `tidy(session): remove the unused SQL history timestamp decoder from feeds` (r1-database). Built: no. From repository root, run `cargo test --locked -p rtdb-session --lib feeds`.
+- Per commit: `tidy(database): relocate typed and retained change pages from session` (r1-database). Built: no. From repository root, run `cargo test --locked -p rtdb-database --lib feeds`, `cargo test --locked -p rtdb-host --test sealed_changes` and the Verus retained_change_history proof.
 
 - r2-outbound slice 1, admitted-address dialing and bounded HTTP. Built: no. From the repo root run `cargo test --locked -p rtdb-outbound --lib`, `cargo test --locked -p rtdb-source --lib contract`, and `cargo test --locked -p rtdb-host --test postgres_source`.
 - `tidy(keys): relocate custody names` (r3-ids). Built: no. From the repository root, run `cargo test --locked -p rtdb-keys --lib record_tests` and `cargo test --locked -p rtdb-writer --lib multi::shard::model`.

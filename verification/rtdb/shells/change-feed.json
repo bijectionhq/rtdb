@@ -86,7 +86,7 @@
     },
     {
       "paths": [
-        "rust/crates/session/src/feeds/retained_changes/feed.rs"
+        "rust/crates/database/src/feeds/retained_changes/feed.rs"
       ],
       "require": {
         "the change-feed delta projection applies erase masking before range filtering": "(?s)fn project<'a, G>\\(.*?let mut admission = admit\\(basis, effect\\);\\s*if matches!\\(touch, Touch::Erase\\(_\\)\\) \\{\\s*admission\\.latest_erasure = None;\\s*\\}\\s*if admission\\s*\\.latest_erasure\\s*\\.is_some_and\\(\\|erasure\\| erasure <= basis\\.seen && at < erasure\\)\\s*\\{\\s*return GroupAdmission \\{\\s*visible: false,\\s*withheld: false,\\s*latest_erasure: admission\\.latest_erasure,\\s*\\};\\s*\\}\\s*if !selection\\.selects\\(touch\\) \\{.*?fn selected_page<'a, G>\\(.*?project_batches\\(.*?\\|basis, at, effect\\| project\\(request\\.selection, basis, at, effect, &mut admit\\)"

@@ -1,13 +1,12 @@
 mod feed;
 mod merged;
 mod adapter_read;
-pub(crate) mod adapter_changes;
+mod adapter_changes;
 pub mod retained_changes;
 mod follower_read;
 
 pub use feed::{ChangeGroup, ChangeImages, ChangeKind, ChangeOrder, ChangePage, ChangeRow, ChangeSource, Changes, CHANGE_IMAGE_READ_BYTES, append_change_rows, change_page};
 pub use merged::{StreamFeed, merge_by_version, merged_change_page, owned_window};
-pub use adapter_read::{AdapterReadDelivery, AdapterReadEvidence, AdapterReadGrant, AdapterRows, read_definition, read_typed};
-pub use adapter_changes::{AdapterChange, AdapterChanges, AdapterChangesRequest, AdapterTouch, ExpiredRestore, read_adapter_changes, read_adapter_changes_from_floor};
+pub use adapter_read::{AdapterReadDelivery, AdapterReadEvidence, AdapterReadGrant, AdapterRows, read_definition, read_typed, read_typed_at};
+pub use adapter_changes::{AdapterChange, AdapterChanges, AdapterChangesRequest, AdapterTouch, ExpiredRestore, read_adapter_changes, read_adapter_changes_from_floor, read_adapter_progress};
 pub use follower_read::MultiFollowerProgress;
-pub(crate) use adapter_read::read_typed_at;

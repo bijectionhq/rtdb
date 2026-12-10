@@ -14,7 +14,7 @@ use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_auth::{AuthUser, AuthUsers};
 use rtdb_query::{CatalogSnapshot, PreparedQuery, QueryContext, QueryCursor, QueryOptions};
 use rtdb_session::session::AutonomousTxOptions;
-use rtdb_session::feeds::{ChangeImages, ChangeKind, ChangeOrder, Changes};
+use rtdb_database::feeds::{ChangeImages, ChangeKind, ChangeOrder, Changes};
 use rtdb_session::node_runtime::NodeServices;
 use rtdb_session::serving::Attachment;
 use rtdb_tx::TxOp;

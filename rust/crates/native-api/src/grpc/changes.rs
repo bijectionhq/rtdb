@@ -12,7 +12,7 @@ use arrow_buffer::{Buffer, OffsetBuffer};
 use arrow_schema::{ArrowError, DataType, Field, Schema, TimeUnit as ArrowTime};
 use rtdb_auth::Right;
 use rtdb_history::lineage::RestoreMark;
-use rtdb_session::feeds::{ChangeImages, ChangeKind, ChangeOrder, Changes};
+use rtdb_database::feeds::{ChangeImages, ChangeKind, ChangeOrder, Changes};
 use rtdb_session::node_runtime::Database;
 use rtdb_value::{
     coord::Cut as Basis,

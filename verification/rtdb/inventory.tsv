@@ -258,7 +258,7 @@ rust/crates/search/src/rank_windows.rs	search_windows	verus	keep	r-w4-query	RTDB
 rust/crates/search/src/rectangle.rs	search_visibility	verus	retire	r-w4-query	moved to fold-core/src/temporal/rectangle.rs (Pass J §3.3/§6)	design	retired
 rust/crates/server/src/multi/activation/retirement/decision.rs	replicated_terminal_disposal	verus	rewrite	eg-multi-agent	replacement disposal proof (ER-15); old activation removed in 693c12075e	design	retired
 rust/crates/session/src/connection/native/transaction_evidence.rs	hosted_transaction_evidence	verus	retire	eg-multi-serve	retire with the C.4 / D.3 mechanism	design	retired
-rust/crates/session/src/feeds/retained_changes.rs	retained_change_history	verus	keep	r-w2-fold	session/src/feeds/retained_changes.rs	design	active
+rust/crates/database/src/feeds/retained_changes.rs	retained_change_history	verus	keep	r-w2-fold	database/src/feeds/retained_changes.rs	design	active
 rust/crates/session/src/shared_plan_entries.rs	shared_plans	verus	keep	r-w4-query	RTDB.Query	design	active
 rust/crates/storage/src/lease_decision.rs	read_lease	verus	retire	r-w3-storage	legacy cutoff covered by Storage regression during caller migration	design	retired
 rust/crates/storage/src/log/guarded_sample.rs	guarded_append_sample	verus	retire	r-w6-tenure	classic local-clock sample retired after placed log cutover; surviving cutoff in RTDB.Writer.AppendWitness	design	retired
@@ -1678,12 +1678,12 @@ verification/verus/reset_retirement/laws.rs	-	verus	merge	r-w3-reclaim	reclaim_k
 verification/verus/reset_retirement/laws.rs	reset_retirement	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
 verification/verus/reset_retirement/proof.rs	-	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
 verification/verus/reset_retirement/proof.rs	reset_retirement	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
-verification/verus/retained_change_history/area.json	-	verus	rewrite	r-w2-fold	session/src/feeds/retained_changes.rs	design	active
-verification/verus/retained_change_history/area.json	retained_change_history	verus	rewrite	r-w2-fold	session/src/feeds/retained_changes.rs	design	active
-verification/verus/retained_change_history/kernel_laws.rs	-	verus	keep	r-w2-fold	session/src/feeds/retained_changes.rs	design	active
-verification/verus/retained_change_history/kernel_laws.rs	retained_change_history	verus	keep	r-w2-fold	session/src/feeds/retained_changes.rs	design	active
-verification/verus/retained_change_history/proof.rs	-	verus	rewrite	r-w2-fold	session/src/feeds/retained_changes.rs	design	active
-verification/verus/retained_change_history/proof.rs	retained_change_history	verus	rewrite	r-w2-fold	session/src/feeds/retained_changes.rs	design	active
+verification/verus/retained_change_history/area.json	-	verus	rewrite	r-w2-fold	database/src/feeds/retained_changes.rs	design	active
+verification/verus/retained_change_history/area.json	retained_change_history	verus	rewrite	r-w2-fold	database/src/feeds/retained_changes.rs	design	active
+verification/verus/retained_change_history/kernel_laws.rs	-	verus	keep	r-w2-fold	database/src/feeds/retained_changes.rs	design	active
+verification/verus/retained_change_history/kernel_laws.rs	retained_change_history	verus	keep	r-w2-fold	database/src/feeds/retained_changes.rs	design	active
+verification/verus/retained_change_history/proof.rs	-	verus	rewrite	r-w2-fold	database/src/feeds/retained_changes.rs	design	active
+verification/verus/retained_change_history/proof.rs	retained_change_history	verus	rewrite	r-w2-fold	database/src/feeds/retained_changes.rs	design	active
 verification/verus/retained_control_position/area.json	-	verus	retire	r-w9-retire-docs	input deleted at 6b28d62a2d; was: hosted platform	design	retired
 verification/verus/retained_control_position/area.json	retained_control_position	verus	retire	r-w9-retire-docs	area retained_control_position deleted at 6b28d62a2d; was: hosted platform	design	retired
 verification/verus/retained_control_position/laws.rs	-	verus	retire	r-w9-retire-docs	input deleted at 55a5d21041; was: hosted platform	design	retired

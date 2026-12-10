@@ -2,10 +2,6 @@
 
 use rtdb_value::error::{Code, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, InterruptedKind, Kind, UnsupportedKind, LimitKind, NotFoundKind, UnavailableKind};
 
-pub const NOT_A_TYPED_TABLE: Code = Code::new(
-    "rtdb.adapter/not-a-typed-table",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
 pub const DUPLICATE_HANDLE: Code = Code::new(
     "rtdb.flight-sql/duplicate-handle",
     Kind::Fault(FaultKind::Internal),
@@ -234,44 +230,12 @@ pub const NO_PART: Code = Code::new(
     "rtdb.shard/no-part",
     Kind::Fault(FaultKind::Internal),
 );
-pub const READ_EMPTY: Code = Code::new(
-    "rtdb.shard/read-empty",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
 pub const UNKNOWN_KIND: Code = Code::new(
     "rtdb.side-index/unknown-kind",
     Kind::Unsupported(UnsupportedKind::Unsupported),
 );
-pub const BASIS_UNRETAINED: Code = Code::new(
-    "rtdb/basis-unretained",
-    Kind::NotFound(NotFoundKind::NotFound),
-);
-pub const CHANGE_BASIS_AHEAD: Code = Code::new(
-    "rtdb/change-basis-ahead",
-    Kind::Unavailable(UnavailableKind::Unavailable),
-);
-pub const CHANGE_LIMIT: Code = Code::new(
-    "rtdb/change-limit",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
-pub const CHANGE_RANGE: Code = Code::new(
-    "rtdb/change-range",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
 pub const CLOCK_TIME_IN_TRANSACTION: Code = Code::new(
     "rtdb/clock-time-in-transaction",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
-pub const CURSOR_EXPIRED: Code = Code::new(
-    "rtdb/cursor-expired",
-    Kind::NotFound(NotFoundKind::NotFound),
-);
-pub const FOLLOWER_PROGRESS_UNAVAILABLE: Code = Code::new(
-    "rtdb/follower-progress-unavailable",
-    Kind::Unavailable(UnavailableKind::Unavailable),
-);
-pub const FOREIGN_BASIS: Code = Code::new(
-    "rtdb/foreign-basis",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
 pub const IDEMPOTENCY_CONFLICT: Code = Code::new(
@@ -285,10 +249,6 @@ pub const REQUEST_CANCELLED: Code = Code::new(
 pub const SOURCE_BARRIER_IN_TRANSACTION: Code = Code::new(
     "rtdb/source-barrier-in-transaction",
     Kind::Incorrect(IncorrectKind::Invalid),
-);
-pub const TRANSACTION_ORDER: Code = Code::new(
-    "rtdb/transaction-order",
-    Kind::Fault(FaultKind::Internal),
 );
 pub const UNAVAILABLE: Code = Code::new(
     "rtdb/unavailable",

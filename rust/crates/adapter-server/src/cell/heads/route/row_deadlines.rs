@@ -1,7 +1,7 @@
 use prost::Message;
 use rtdb_cell::head_access::{PendingRowDuesError, PendingRowPosition, SealedChangesError};
 use rtdb_cell::head_access::{ArmedDeadlinePosition, Db, FiredDue, FiredDueGate, FiredDuePosition, FiredKey, FiredRow, FiredSelection, FiredTables, HeadAccess, Pool, RowDeadlineTimer, RowRange};
-use rtdb_session::feeds::ExpiredRestore;
+use rtdb_database::feeds::ExpiredRestore;
 use rtdb_value::{id::TableRef, timestamp::Timestamp};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;

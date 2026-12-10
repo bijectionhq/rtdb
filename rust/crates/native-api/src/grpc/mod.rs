@@ -2,7 +2,7 @@
 
 pub fn cursor_expired() -> tonic::Status {
     rtdb_wire::grpc::anomaly(Anomaly::from_code(
-        rtdb_session::errors::CURSOR_EXPIRED,
+        rtdb_database::errors::CURSOR_EXPIRED,
         "Resume from a fresh query",
     ))
 }

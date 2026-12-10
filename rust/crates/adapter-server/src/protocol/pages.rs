@@ -10,7 +10,7 @@
 use std::collections::BTreeMap;
 
 use {
-    rtdb_session::feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest, AdapterRows},
+    rtdb_database::feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest, AdapterRows},
     rtdb_typed::read::{AdapterOrigin, AdapterRow, AdapterWork, TypedAnswer},
 };
 use rtdb_value::id::TableRef;
@@ -202,7 +202,7 @@ fn encode_group(at: u64, selected: Vec<Selected>, tables: &BTreeMap<TableName, D
 }
 
 /// The refusal of a cursor below the floor, with the newest restore it missed, or the confirmation that it missed none.
-pub fn cursor_expired(floor: proto::Cut, last_restore: Option<rtdb_session::feeds::ExpiredRestore>) -> Reason {
+pub fn cursor_expired(floor: proto::Cut, last_restore: Option<rtdb_database::feeds::ExpiredRestore>) -> Reason {
     use proto::refusal::cursor_expired::Restores;
     let restores = match last_restore {
         Some(restore) => Restores::LastRestore(proto::ChangesRestored {
@@ -548,7 +548,7 @@ mod tests {
         async fn touches(&self, request: AdapterChangesRequest) -> Outcome<AdapterChanges> {
             let denied = !request.scope.for_table(true).admits(Some(b"blue"));
             self.0.lock().unwrap().push(request.scope);
-            let touch = rtdb_session::feeds::AdapterTouch {
+            let touch = rtdb_database::feeds::AdapterTouch {
                 at: 1,
                 key: rtdb_value::place::row_key(b"home", b"a"),
                 change: AdapterChange::Delete,

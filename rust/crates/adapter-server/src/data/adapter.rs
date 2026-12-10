@@ -30,7 +30,7 @@ use rtdb_auth::{Coverage, Principal, Right};
 use rtdb_value::labels::ReaderScope;
 use rtdb_cell::handoff::HandToSuccessor;
 use rtdb_effects::{WallClock, WallTime};
-use rtdb_session::feeds::AdapterReadDelivery;
+use rtdb_database::feeds::AdapterReadDelivery;
 use rtdb_session::node_runtime::Database;
 use rtdb_session::serving::{AdapterLifecyclePort, Attachment};
 use {rtdb_tx::transact::LiveWitness, rtdb_typed::witness::WitnessEvidence};
@@ -273,7 +273,7 @@ impl ReadCall {
     /// lineage's erase ledgers apply as they do to every read. Unchecked: a read is served only through
     /// [`ReadCall::checked_read`].
     async fn read(&self, request: ReadRequest) -> Outcome<AdapterRead> {
-        use rtdb_session::feeds::AdapterReadEvidence;
+        use rtdb_database::feeds::AdapterReadEvidence;
         use rtdb_typed::{filter::ValidSelect, witness::{WitnessEvidence, WitnessSelection}};
 
         let database = self.database_id();
@@ -371,7 +371,7 @@ impl ReadCall {
     ) -> Outcome<RowChangeResponse> {
         let database = self.database_id();
         let polled = if request.interests.tables().next().is_none() {
-            use rtdb_session::feeds::AdapterChanges;
+            use rtdb_database::feeds::AdapterChanges;
             let head = witness_head.ok_or(Reason::IncompleteHistory(proto::Empty {}))?;
             let progress = self.attachment().adapter_changes_progress(head, request.after).await
                 .map_err(|error| refusal_of(&error))?;
@@ -712,7 +712,7 @@ impl TypedChangeSource for AttachedChanges<'_> {
             .map_err(|error| read_cut_refusal(self.database, None, &error))
     }
 
-    async fn touches(&self, request: rtdb_session::feeds::AdapterChangesRequest) -> Outcome<rtdb_session::feeds::AdapterChanges> {
+    async fn touches(&self, request: rtdb_database::feeds::AdapterChangesRequest) -> Outcome<rtdb_database::feeds::AdapterChanges> {
         self.attachment.adapter_changes(request, self.cancellation).await.map_err(|error| refusal_of(&error))
     }
 }
@@ -1627,15 +1627,15 @@ mod tests {
             let followed = rtdb_database::DatabaseHandle::follow(std::sync::Arc::new(cell.reader(DATABASE).await)).await.unwrap();
             let follower = Attachment::new(followed, Arc::clone(&cell.memory));
             for evidence in [
-                rtdb_session::feeds::AdapterReadEvidence::None,
-                rtdb_session::feeds::AdapterReadEvidence::Digest,
-                rtdb_session::feeds::AdapterReadEvidence::Exact,
+                rtdb_database::feeds::AdapterReadEvidence::None,
+                rtdb_database::feeds::AdapterReadEvidence::Digest,
+                rtdb_database::feeds::AdapterReadEvidence::Exact,
             ] {
                 let refused = follower.adapter_read(Vec::new(), None, evidence, &ReaderScope::Unrestricted, &CancellationToken::new()).await.err()
                     .expect("a replica refuses a head read");
                 assert_eq!(refused.code, rtdb_database::errors::DATABASE_NOT_HELD);
             }
-            writer.adapter_read(Vec::new(), None, rtdb_session::feeds::AdapterReadEvidence::None, &ReaderScope::Unrestricted, &CancellationToken::new())
+            writer.adapter_read(Vec::new(), None, rtdb_database::feeds::AdapterReadEvidence::None, &ReaderScope::Unrestricted, &CancellationToken::new())
                 .await.expect("the writer answers a head read at its confirmed head");
         }
 

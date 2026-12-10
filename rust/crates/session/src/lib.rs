@@ -6,7 +6,6 @@ pub use admission::{Admitted, AdmittedStatus, Ports, ServiceAdmission, admit, ch
 
 pub mod connection;
 pub mod cut;
-pub mod feeds;
 pub mod host;
 pub mod session;
 pub mod serving;

@@ -3,7 +3,7 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use async_trait::async_trait;
-use rtdb_database::{
+use crate::{
     delivery::{AnswerRead, DeliveryGrant},
     ordered_reads::{IndexSections, OrderedRanges, OrderedSeek},
     read_capture::CapturedHead,
@@ -53,7 +53,7 @@ pub struct AdapterRows {
 
 /// Answers `queries` at the head, or at the applied position `at` within the history window.
 pub async fn read_typed(head: &CapturedHead, storage: &DatabaseFiles, queries: &[Query], at: Option<u64>, scope: &ReaderScope) -> Result<AdapterRows> {
-    let cut = rtdb_database::ordered_reads::adapter_read_cut(head, storage, at).await?;
+    let cut = crate::ordered_reads::adapter_read_cut(head, storage, at).await?;
     let register = match at {
         Some(position) => head.census_register_at(position).clone(),
         None => head.census_register().clone(),
@@ -74,13 +74,13 @@ fn byte_range((lo, hi): KeyRange) -> Result<TypedRange> {
 /// Seeks each of `ranges` of `table` in key order.
 async fn seek_ranges(
     captured: &OrderedRanges<'_>, table: &TableRef, ranges: Vec<KeyRange>, admission: &mut ReadBudget,
-) -> Result<rtdb_database::ordered_reads::OrderedHistories> {
+) -> Result<crate::ordered_reads::OrderedHistories> {
     let ranges = ranges.into_iter().map(byte_range).collect::<Result<Vec<_>>>()?;
     let seeks: Vec<_> = ranges.iter().map(|range| OrderedSeek { range, reverse: false, wanted: None }).collect();
     captured.seek(table, &seeks, admission).await
 }
 
-pub(crate) async fn read_typed_at(
+pub async fn read_typed_at(
     head: &CapturedHead, storage: &DatabaseFiles, queries: &[Query], cut: Cut,
     register: rtdb_format::census::CensusRegister, scope: &ReaderScope,
 ) -> Result<AdapterRows> {
@@ -253,7 +253,7 @@ async fn registered(captured: &OrderedRanges<'_>, admission: &mut ReadBudget) ->
 
 /// The defined `table` at the head, under which the typed change feed reads its rows.
 pub async fn read_definition(head: &CapturedHead, storage: &DatabaseFiles, table: &TableName) -> Result<Defined> {
-    let cut = rtdb_database::ordered_reads::adapter_read_cut(head, storage, None).await?;
+    let cut = crate::ordered_reads::adapter_read_cut(head, storage, None).await?;
     let captured = OrderedRanges::open(head, storage, cut, &BTreeSet::from([cells::definitions()])).await?;
     let mut admission = storage.read_budget()?;
     registered(&captured, &mut admission).await?.remove(table).ok_or_else(|| unknown_table(table))
@@ -280,18 +280,18 @@ pub enum AdapterReadEvidence {
 }
 
 /// The session's custody grant for handing one adapter response frame to the transport.
-pub struct AdapterReadGrant(rtdb_database::delivery::DeliveryGrant);
+pub struct AdapterReadGrant(crate::delivery::DeliveryGrant);
 
 impl AdapterReadGrant {
     pub fn is_bounded(&self) -> bool {
         self.0.is_bounded()
     }
 
-    pub fn transport(&self) -> &rtdb_database::delivery::DeliveryGrant {
+    pub fn transport(&self) -> &crate::delivery::DeliveryGrant {
         &self.0
     }
 
-    pub fn into_transport(self) -> rtdb_database::delivery::DeliveryGrant {
+    pub fn into_transport(self) -> crate::delivery::DeliveryGrant {
         self.0
     }
 }

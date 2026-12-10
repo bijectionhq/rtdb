@@ -6,7 +6,7 @@ use std::{collections::BTreeSet, net::IpAddr, sync::{Arc, Weak}, time::Duration}
 
 use async_trait::async_trait;
 use crate::connection::Writer;
-use crate::feeds::{
+use rtdb_database::feeds::{
     ChangeGroup, ChangeOrder, ChangePage, ChangeSource, Changes, MultiFollowerProgress,
     StreamFeed, change_page, merged_change_page,
 };
@@ -703,8 +703,8 @@ impl Attachment {
     /// head holds every commit acknowledged before the call, and a followed attachment refuses it
     /// ([`DatabaseHandle::confirm_head_read`]).
     pub async fn adapter_read(
-        &self, queries: Vec<rtdb_typed::query::Query>, at: Option<u64>, evidence: crate::feeds::AdapterReadEvidence, scope: &ReaderScope, cancellation: &CancellationToken,
-    ) -> Result<(crate::feeds::AdapterRows, Arc<dyn crate::feeds::AdapterReadDelivery>)> {
+        &self, queries: Vec<rtdb_typed::query::Query>, at: Option<u64>, evidence: rtdb_database::feeds::AdapterReadEvidence, scope: &ReaderScope, cancellation: &CancellationToken,
+    ) -> Result<(rtdb_database::feeds::AdapterRows, Arc<dyn rtdb_database::feeds::AdapterReadDelivery>)> {
         let at = at.map_or(TypedCut::Head, TypedCut::Exact);
         self.typed_read(queries, at, evidence, scope, cancellation).await
     }
@@ -713,9 +713,9 @@ impl Attachment {
     /// once its replica applied the cut, waiting for it until the cut's deadline, or the writer's head. Refused
     /// `rtdb/basis-ahead` when the head is still below the cut; never answered below it.
     pub async fn adapter_read_at_least(
-        &self, queries: Vec<rtdb_typed::query::Query>, min_cut: MinCut, evidence: crate::feeds::AdapterReadEvidence,
+        &self, queries: Vec<rtdb_typed::query::Query>, min_cut: MinCut, evidence: rtdb_database::feeds::AdapterReadEvidence,
         scope: &ReaderScope, cancellation: &CancellationToken,
-    ) -> Result<(crate::feeds::AdapterRows, Arc<dyn crate::feeds::AdapterReadDelivery>)> {
+    ) -> Result<(rtdb_database::feeds::AdapterRows, Arc<dyn rtdb_database::feeds::AdapterReadDelivery>)> {
         self.typed_read(queries, TypedCut::AtLeast(min_cut), evidence, scope, cancellation).await
     }
 
@@ -724,8 +724,8 @@ impl Attachment {
     /// `until`. Refused `rtdb/basis-ahead` while the replica is still below it; never answered at the replica's own head.
     pub async fn adapter_read_replica(
         &self, queries: Vec<rtdb_typed::query::Query>, read: ReplicaRead, until: rtdb_effects::Tick,
-        evidence: crate::feeds::AdapterReadEvidence, scope: &ReaderScope, cancellation: &CancellationToken,
-    ) -> Result<(crate::feeds::AdapterRows, Arc<dyn crate::feeds::AdapterReadDelivery>)> {
+        evidence: rtdb_database::feeds::AdapterReadEvidence, scope: &ReaderScope, cancellation: &CancellationToken,
+    ) -> Result<(rtdb_database::feeds::AdapterRows, Arc<dyn rtdb_database::feeds::AdapterReadDelivery>)> {
         let min_cut = MinCut { position: read.applied_through(), until };
         let at = match read.cut() {
             ReplicaCut::AtLeast(_) => TypedCut::AtLeast(min_cut),
@@ -735,10 +735,10 @@ impl Attachment {
     }
 
     async fn typed_read(
-        &self, queries: Vec<rtdb_typed::query::Query>, at: TypedCut, evidence: crate::feeds::AdapterReadEvidence,
+        &self, queries: Vec<rtdb_typed::query::Query>, at: TypedCut, evidence: rtdb_database::feeds::AdapterReadEvidence,
         scope: &ReaderScope, cancellation: &CancellationToken,
-    ) -> Result<(crate::feeds::AdapterRows, Arc<dyn crate::feeds::AdapterReadDelivery>)> {
-        use crate::feeds::{AdapterReadEvidence::{self, Digest, Exact}, read_typed_at};
+    ) -> Result<(rtdb_database::feeds::AdapterRows, Arc<dyn rtdb_database::feeds::AdapterReadDelivery>)> {
+        use rtdb_database::feeds::{AdapterReadEvidence::{self, Digest, Exact}, read_typed_at};
         self.serve(async {
             let (rows, view) = cancellation.run_until_cancelled(async {
                 let admission = match at {
@@ -785,22 +785,22 @@ impl Attachment {
                         }
                     };
                     let rows = read_typed_at(&head, &storage, &queries, cut, register, scope).await?;
-                    Ok::<_, Anomaly>(crate::feeds::AdapterRows { frame_digest, exact_seal, ..rows })
+                    Ok::<_, Anomaly>(rtdb_database::feeds::AdapterRows { frame_digest, exact_seal, ..rows })
                 }).await
             }).await.ok_or_else(interrupted)??;
-            Ok((rows, view as Arc<dyn crate::feeds::AdapterReadDelivery>))
+            Ok((rows, view as Arc<dyn rtdb_database::feeds::AdapterReadDelivery>))
         }).await
     }
 
     /// The typed row changes of the selected tables after a feed cursor, or the marker of the restore the cursor sits
     /// in.
     pub async fn adapter_changes(
-        &self, request: crate::feeds::AdapterChangesRequest, _cancellation: &CancellationToken,
-    ) -> Result<crate::feeds::AdapterChanges> {
+        &self, request: rtdb_database::feeds::AdapterChangesRequest, _cancellation: &CancellationToken,
+    ) -> Result<rtdb_database::feeds::AdapterChanges> {
         self.serve(async {
             let head = self.current_head().await?;
             let head = self.handle.admit_replica_read(None).await?.mask(&head);
-            crate::feeds::read_adapter_changes(&head, &self.storage, &request).await
+            rtdb_database::feeds::read_adapter_changes(&head, &self.storage, &request).await
         }).await
     }
 
@@ -811,8 +811,8 @@ impl Attachment {
         }).await
     }
 
-    pub async fn adapter_changes_progress(&self, head: &CapturedHead, after: u64) -> Result<crate::feeds::AdapterChanges> {
-        self.serve(crate::feeds::adapter_changes::progress(head, &self.storage, after)).await
+    pub async fn adapter_changes_progress(&self, head: &CapturedHead, after: u64) -> Result<rtdb_database::feeds::AdapterChanges> {
+        self.serve(rtdb_database::feeds::read_adapter_progress(head, &self.storage, after)).await
     }
 
     pub async fn adapter_live_witness(
@@ -828,7 +828,7 @@ impl Attachment {
     ) -> Result<rtdb_typed::model::Defined> {
         self.serve(async {
             let head = self.current_head().await?;
-            crate::feeds::read_definition(&head, &self.storage, table).await
+            rtdb_database::feeds::read_definition(&head, &self.storage, table).await
         }).await
     }
 
@@ -945,18 +945,18 @@ impl Attachment {
 impl Attachment {
     /// The `sys.held` copies the batch at `position` put, or none once that batch is no longer retained.
     async fn erase_held(&self, head: &CapturedHead, position: u64) -> Result<Option<u64>> {
-        let request = crate::feeds::AdapterChangesRequest {
+        let request = rtdb_database::feeds::AdapterChangesRequest {
             table: rtdb_typed::model::held_table().table.table_ref(),
             ranges: Vec::new(),
             after: position - 1,
             through: Some(position),
             scope: ReaderScope::Unrestricted,
         };
-        Ok(match crate::feeds::read_adapter_changes(head, &self.storage, &request).await? {
-            crate::feeds::AdapterChanges::Touches { touches, .. } => Some(
-                touches.iter().filter(|touch| touch.at == position && matches!(touch.change, crate::feeds::AdapterChange::Put { .. })).count() as u64,
+        Ok(match rtdb_database::feeds::read_adapter_changes(head, &self.storage, &request).await? {
+            rtdb_database::feeds::AdapterChanges::Touches { touches, .. } => Some(
+                touches.iter().filter(|touch| touch.at == position && matches!(touch.change, rtdb_database::feeds::AdapterChange::Put { .. })).count() as u64,
             ),
-            crate::feeds::AdapterChanges::Restored { .. } | crate::feeds::AdapterChanges::Expired { .. } => None,
+            rtdb_database::feeds::AdapterChanges::Restored { .. } | rtdb_database::feeds::AdapterChanges::Expired { .. } => None,
         })
     }
 }

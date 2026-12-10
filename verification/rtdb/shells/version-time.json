@@ -33,7 +33,7 @@
     },
     {
       "paths": [
-        "rust/crates/session/src/feeds/adapter_changes.rs"
+        "rust/crates/database/src/feeds/adapter_changes.rs"
       ],
       "require": {
         "a feed window over a version that records its position is a window over positions": "Some\\(position\\)\\s*=>\\s*position\\s*<=\\s*after\\s*\\|\\|\\s*position\\s*>\\s*through,"

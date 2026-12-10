@@ -37,7 +37,7 @@ use crate::protocol::{
 use rtdb_auth::chain::ChainAdmission;
 use rtdb_grpc::admission::{Admitted, AdmittedRoutes, Route};
 use rtdb_grpc::origin::GATEWAY_ANSWER_DEADLINE_HEADER;
-use rtdb_session::feeds::{AdapterReadDelivery, AdapterReadGrant};
+use rtdb_database::feeds::{AdapterReadDelivery, AdapterReadGrant};
 use rtdb_session::node_runtime::{Database, Node};
 use rtdb_value::error::Anomaly;
 use tonic::{

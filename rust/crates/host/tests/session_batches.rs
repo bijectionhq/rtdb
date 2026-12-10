@@ -7,13 +7,13 @@ use rtdb_database::retained_batches::read_applied_batches;
 use fixtures::fold::FlushedDocs;
 use rtdb_value::{coord::{Cut as Basis, TimedCut as Cut}, id::{EntityId, TableRef}, timestamp::Timestamp};
 
-use rtdb_session::feeds::{ChangeSource, change_page};
+use rtdb_database::feeds::{ChangeSource, change_page};
 
 fn docs() -> TableRef { TableRef::new("public", "docs") }
 
 /// A change page over a table no batch wrote, from the cap of a restore of the docs head back to batch 2 by the
 /// record at 10, which the head has folded, through `until`.
-async fn page_from_the_cap(until: u64) -> rtdb_session::feeds::ChangePage {
+async fn page_from_the_cap(until: u64) -> rtdb_database::feeds::ChangePage {
     use rtdb_session::{feeds::{ChangeImages, ChangeOrder, Changes}};
     let database = FlushedDocs::without_the_later_file().await;
     let (head, storage) = (database.restored(Some(Cut { basis: Basis::new([1; 16], 10), system_time: Timestamp(100) })), database.storage());

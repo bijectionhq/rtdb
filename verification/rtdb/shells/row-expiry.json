@@ -45,7 +45,7 @@
     },
     {
       "paths": [
-        "rust/crates/session/src/feeds/adapter_read.rs"
+        "rust/crates/database/src/feeds/adapter_read.rs"
       ],
       "require": {
         "a typed read answers only rows live at its cut": "if\\s+row\\.live_at\\(cut\\.system_time\\.0\\)\\s*\\{\\s*rows\\.push"

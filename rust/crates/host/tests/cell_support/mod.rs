@@ -87,7 +87,7 @@ use rtdb_host::{PlacedOptions, ServerDriver, ServerHandle};
 use rtdb_unit_store::keyrings::UnitKeyrings;
 use rtdb_format::derived::KindId;
 use rtdb_tx::transact::{CatalogEffect, Cell as TxCell, Declaration, Effects, Receipt, Row, RowEffect, GuardedWrite, Window};
-use rtdb_session::feeds::AdapterReadEvidence;
+use rtdb_database::feeds::AdapterReadEvidence;
 use {
     rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{EntityId, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value},
     rtdb_database::read_selector::ReadSelector,

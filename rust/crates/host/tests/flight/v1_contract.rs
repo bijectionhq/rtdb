@@ -1928,10 +1928,10 @@ async fn change_feed_revoked_capability_between_snapshot_and_delivery_delivers_n
     use rtdb_auth::{LabelCoverage, Principal};
     use rtdb_crypto::{KeyDigest, PublicKey, signed::Signed};
     use rtdb_effects::WallTime;
+    use rtdb_database::feeds::{ChangeImages, ChangeOrder, Changes};
     use rtdb_session::{
         admit,
         connection::{Caller, CallerOwner},
-        feeds::{ChangeImages, ChangeOrder, Changes},
     };
     use rtdb_trust::{
         admin::{Held, RootRegisterWrite, Successor, TrustRootAdmin},
@@ -2053,10 +2053,10 @@ async fn change_feed_revoked_configured_authority_between_snapshot_and_delivery_
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_outbound::{HttpExchange, HttpRequest, HttpResponse};
     use rtdb_effects::{WallClock, WallTime};
+    use rtdb_database::feeds::{ChangeImages, ChangeOrder, Changes};
     use rtdb_session::{
         admit,
         connection::{Caller, CallerOwner},
-        feeds::{ChangeImages, ChangeOrder, Changes},
     };
 
     struct ZeroWall;

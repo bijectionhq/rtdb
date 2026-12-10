@@ -852,9 +852,9 @@ async fn a_split_parent_answers_typed_snapshot_reads_from_its_pinned_floor_withi
     let follower = rtdb_session::serving::Attachment::new(follower, Arc::clone(&cell.memory));
     for (scope, expected) in [(rtdb_value::labels::ReaderScope::PublicOnly, 0), (rtdb_value::labels::ReaderScope::Unrestricted, 3)] {
         let head = rtdb_database::read_capture::CapturedHead::from(writer.applied_head().await.unwrap());
-        let live = rtdb_session::feeds::read_typed(&head, follower.files(), std::slice::from_ref(&query), Some(second), &scope).await.unwrap();
+        let live = rtdb_database::feeds::read_typed(&head, follower.files(), std::slice::from_ref(&query), Some(second), &scope).await.unwrap();
         let (followed, _) = follower.adapter_read_replica(
-            vec![query.clone()], bound, until, rtdb_session::feeds::AdapterReadEvidence::None, &scope, &cancel,
+            vec![query.clone()], bound, until, rtdb_database::feeds::AdapterReadEvidence::None, &scope, &cancel,
         ).await.unwrap();
         for answer in [&live.answers[0].answer, &followed.answers[0].answer] {
             assert!(matches!(answer, rtdb_typed::query::Answer::Count(count) if *count == expected));

@@ -3,7 +3,7 @@
 //! for the length of its terminal retention hold (round-30 J8b). A Capture snapshot epoch taken before a split
 //! finishes here; new epochs open on the children.
 
-use rtdb_session::feeds::read_typed;
+use rtdb_database::feeds::read_typed;
 use rtdb_value::error::{Kind, NotFoundKind};
 
 use crate::protocol::pages::{cut_evidence, sealed_exactly, typed_read_page};

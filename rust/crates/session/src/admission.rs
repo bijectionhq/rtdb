@@ -1,3 +1,4 @@
+use rtdb_database::feeds::{ChangePage, Changes};
 use std::sync::Arc;
 
 use {
@@ -14,7 +15,6 @@ use rtdb_value::labels::ReaderScope;
 use crate::{
     AdmittedQuery, NativeWrite, ServingScope, StatementRead, TransactionWriter,
     connection::Caller,
-    feeds::{ChangePage, Changes},
     node_runtime::{Database, Node},
 };
 
