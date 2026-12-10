@@ -69,6 +69,15 @@ impl RankedCut {
         }).collect()
     }
 
+    /// The epoch set of `place`, from the owner the cut routed it to and as that owner's pinned head holds it (SHARD-v2
+    /// ix-stats, R27): statistics are read per owner under the one pinned cut, never from the shard that owns the place
+    /// now, and the set is handed on whole, so the reader's per-clearance summing (R36) is the only code that reads a label.
+    pub fn text_epochs(&self, key: &SectionKey, place: &[u8]) -> Option<(ShardId, &rtdb_typed::text::epochs::PlaceEpochs)> {
+        let (shard, _) = self.parts.iter().find(|(_, part)| part.places.contains(place))?;
+        let epochs = self.cut.part(*shard)?.head().meta.text_epochs(key, place)?;
+        Some((*shard, epochs))
+    }
+
     /// Each owner's wide partial of a total over `ranges` at the cut, in shard order. No overflow policy has acted on
     /// any of them: a partial may pass the signed i128 boundary and still be exact (SHARD-v2 R35).
     pub fn total_partials(

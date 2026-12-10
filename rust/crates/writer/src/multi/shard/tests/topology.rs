@@ -111,13 +111,13 @@ async fn a_split_gives_places_to_a_new_shard_which_adopts_the_giver_s_tail_once(
 
     let giver_log = own_log_of(&database, ShardId(1)).await;
     let mut two = ShardWriter::new(parts(&database, ShardId(2), 1).await).unwrap();
-    let adopted = adopt_own(&database.home, database.log.as_ref(), giver_log.as_ref(), one.head(), &handoff, &mut two, Version(0), ROOMY)
+    let adopted = adopt_own(&database.home, database.log.as_ref(), giver_log.as_ref(), one.head(), &handoff, &mut two, Version(0), ROOMY, None)
         .await.unwrap().unwrap();
     assert!(adopted.through > handoff.place);
     assert!(two.adopted(handoff.place));
     assert_eq!(two.applied_through(), Version(written), "the receiver's state is the giver's through the Place (V8)");
     assert_eq!(two.places(), vec![PlacedRange::Prefixes { start: 0x4000_0000, end: Some(0x6000_0000) }]);
-    assert_eq!(adopt_own(&database.home, database.log.as_ref(), giver_log.as_ref(), one.head(), &handoff, &mut two, Version(0), ROOMY).await.unwrap(), None,
+    assert_eq!(adopt_own(&database.home, database.log.as_ref(), giver_log.as_ref(), one.head(), &handoff, &mut two, Version(0), ROOMY, None).await.unwrap(), None,
         "Adopted is idempotent, keyed by the Place's version");
 
     let frames = database.own_frames(ShardId(2));
@@ -149,7 +149,7 @@ async fn a_receiver_does_not_adopt_before_the_giver_is_complete_through_the_plac
     let granted = giver.grant(early).await.unwrap();
     let later = Handoff { place: Version(granted.grants[0].version.0 + 1), ..handoff.clone() };
     let mut two = ShardWriter::new(parts(&database, ShardId(2), 1).await).unwrap();
-    let refused = adopt_own(&database.home, database.log.as_ref(), giver.log().as_ref(), one.head(), &later, &mut two, Version(0), ROOMY).await.unwrap_err();
+    let refused = adopt_own(&database.home, database.log.as_ref(), giver.log().as_ref(), one.head(), &later, &mut two, Version(0), ROOMY, None).await.unwrap_err();
     assert_eq!(refused.code, crate::multi::shard::errors::GIVER_INCOMPLETE);
     assert!(!two.adopted(later.place));
 
@@ -504,7 +504,7 @@ async fn an_own_merge_crashed_between_the_adopt_and_the_readmission_readmits_whe
 
 /// The places the tests' typed rows lie at: `moved` in the prefixes a split gives away, `kept` and `ended` in the giver's
 /// quarter outside them, and every other name at home.
-fn slot_places(name: &[u8]) -> Place {
+pub(super) fn slot_places(name: &[u8]) -> Place {
     match name {
         b"moved" => ONE,
         b"kept" => Place::At([0x70, 0, 0, 0]),
@@ -554,7 +554,7 @@ async fn a_split_carries_the_deadline_slots_of_the_moved_places_to_the_receiver_
     let receiver_log = own_log_of(&database, ShardId(2)).await;
     assert!(slots_of(receiver_log.as_ref()).await.is_empty(), "the receiver holds no slot before it adopts");
 
-    adopt_own(&database.home, database.log.as_ref(), giver_log.as_ref(), one.head(), &handoff, &mut two, Version(0), ROOMY).await.unwrap().unwrap();
+    adopt_own(&database.home, database.log.as_ref(), giver_log.as_ref(), one.head(), &handoff, &mut two, Version(0), ROOMY, None).await.unwrap().unwrap();
     assert_eq!(
         slots_of(receiver_log.as_ref()).await,
         std::collections::BTreeMap::from([(slot_row(b"moved").row_key, 10)]),
@@ -563,7 +563,7 @@ async fn a_split_carries_the_deadline_slots_of_the_moved_places_to_the_receiver_
 
     // Adopted once per Place: asked again, the handoff changes nothing, even where the receiver re-armed the slot since.
     seeded(receiver_log.as_ref(), &[(b"moved", 77, 1)]).await;
-    assert_eq!(adopt_own(&database.home, database.log.as_ref(), giver_log.as_ref(), one.head(), &handoff, &mut two, Version(0), ROOMY).await.unwrap(), None);
+    assert_eq!(adopt_own(&database.home, database.log.as_ref(), giver_log.as_ref(), one.head(), &handoff, &mut two, Version(0), ROOMY, None).await.unwrap(), None);
     assert_eq!(slots_of(receiver_log.as_ref()).await, std::collections::BTreeMap::from([(slot_row(b"moved").row_key, 77)]));
     assert!(slots_of(giver_log.as_ref()).await.contains_key(&slot_row(b"kept").row_key), "the giver keeps the slots of the places it keeps");
 }
@@ -699,7 +699,7 @@ async fn a_generation_follows_its_place_through_a_split_and_only_the_receiver_ma
     let mut two = ShardWriter::new(parts(&database, ShardId(2), 1).await).unwrap().with_typed_places(router_places);
     assert!(two.held_router_generations().await.unwrap().is_empty(), "a receiver holds nothing of the place before it adopts it");
 
-    adopt_own(&database.home, database.log.as_ref(), giver_log.as_ref(), one.head(), &handoff, &mut two, Version(0), ROOMY).await.unwrap().unwrap();
+    adopt_own(&database.home, database.log.as_ref(), giver_log.as_ref(), one.head(), &handoff, &mut two, Version(0), ROOMY, None).await.unwrap().unwrap();
     let held = two.held_router_generations().await.unwrap();
     assert_eq!(held.iter().map(|(generation, _)| generation.id().clone()).collect::<Vec<_>>(), [id.clone()],
         "the receiver holds the generation of the place it was given");
@@ -717,7 +717,7 @@ async fn a_generation_of_a_place_the_giver_keeps_stays_with_it_through_a_split()
     let kept = stage_router(&mut one, b"kept").await.unwrap();
     let handoff = split(&database.home, &mut one, ShardId(2), vec![prefixes(0x40, 0x60)]).await.unwrap();
     let mut two = ShardWriter::new(parts(&database, ShardId(2), 1).await).unwrap().with_typed_places(kept_places);
-    adopt_own(&database.home, database.log.as_ref(), giver_log.as_ref(), one.head(), &handoff, &mut two, Version(0), ROOMY).await.unwrap().unwrap();
+    adopt_own(&database.home, database.log.as_ref(), giver_log.as_ref(), one.head(), &handoff, &mut two, Version(0), ROOMY, None).await.unwrap().unwrap();
     assert!(two.held_router_generations().await.unwrap().is_empty(), "the receiver holds no generation of a place it was not given");
     router_change(&mut one, RouterChange::Activate { id: generation_staged_by(&kept, b"kept"), coverage: covered() }).await.unwrap();
 }
@@ -814,7 +814,7 @@ async fn a_split_carries_the_kept_totals_of_the_moved_places_though_the_givers_l
     let mut two = ShardWriter::new(parts(&database, ShardId(2), 1).await).unwrap().with_typed_places(slot_places);
     assert!(two.head().meta.moved_carries(|_| true).is_empty(), "the receiver holds no carry before it adopts");
 
-    adopt_own(&database.home, database.log.as_ref(), giver_log.as_ref(), one.head(), &handoff, &mut two, Version(0), ROOMY).await.unwrap().unwrap();
+    adopt_own(&database.home, database.log.as_ref(), giver_log.as_ref(), one.head(), &handoff, &mut two, Version(0), ROOMY, None).await.unwrap().unwrap();
     assert_eq!(
         two.head().meta.moved_carries(|_| true), KeptCarries::from([(at(b"moved"), 3)]),
         "the receiver's carry for the moved places equals the giver's, and no other place's",
@@ -948,4 +948,120 @@ async fn a_merged_giver_is_not_disposed_of_before_home_publishes_the_carries() {
     assert_eq!(*events.lock().unwrap(), vec!["flush 2".to_owned(), "dispose".to_owned()],
         "home publishes the two carries it folded first, and the giver's database is disposed of after");
     assert_eq!(home.head().meta.moved_carries(|_| true), giver_carries(), "home's carries for the merged places are the giver's");
+}
+
+pub(super) fn epoch_key() -> rtdb_typed::index::section::SectionKey {
+    rtdb_typed::index::section::SectionKey { table: TableRef::new("app", "docs"), identity: [3; 32], generation: 2 }
+}
+
+/// One place's epoch set over a corpus of `documents`, opaque to the shard layer.
+fn epoch_set(documents: u32) -> rtdb_typed::text::epochs::PlaceEpochs {
+    use rtdb_typed::text::epochs::{CorpusDelta, PlaceEpochs};
+    PlaceEpochs::from_corpus(Version(1), CorpusDelta {
+        documents: documents.into(), length: (documents * 10).into(), frequencies: Default::default(),
+    }).unwrap()
+}
+
+/// Gives `writer`'s head the epoch set of each `(place, documents)`.
+pub(super) fn with_epochs(writer: &mut ShardWriter, sets: &[(&[u8], u32)]) {
+    let head = writer.head().clone();
+    let mut meta = head.meta.as_ref().clone();
+    for (place, documents) in sets {
+        meta.install_text_epochs(epoch_key(), place.to_vec(), epoch_set(*documents));
+    }
+    writer.rebase(head.with_meta(Arc::new(meta))).unwrap();
+}
+
+/// The places whose epoch set a head holds.
+pub(super) fn epoch_places(head: &rtdb_fold_persisted::history::DbHead) -> Vec<Vec<u8>> {
+    head.moved_text_epochs(|_| true).into_iter().map(|(_, place, _)| place).collect()
+}
+
+/// What a head's epoch set at `place` answers, for comparing the receiver's with the giver's.
+pub(super) fn documents_at(head: &rtdb_fold_persisted::history::DbHead, place: &[u8]) -> Option<(Version, u64)> {
+    head.text_epochs(&epoch_key(), place)?.statistics(Version(1), &[]).map(|(at, statistics)| (at, u64::try_from(statistics.documents).unwrap()))
+}
+
+/// A flush that notes the places whose epoch sets the head it published held and whether the `Place` was adopted yet,
+/// and refuses its first call when told to (a crash before the `Adopted`).
+pub(super) struct EpochFlush {
+    pub(super) place: Version,
+    pub(super) seen: Mutex<Vec<(Vec<Vec<u8>>, bool)>>,
+    pub(super) fail_first: std::sync::atomic::AtomicBool,
+}
+
+impl EpochFlush {
+    pub(super) fn new(place: Version, fail_first: bool) -> Self {
+        Self { place, seen: Mutex::new(Vec::new()), fail_first: std::sync::atomic::AtomicBool::new(fail_first) }
+    }
+}
+
+#[async_trait::async_trait]
+impl ShardFlush for EpochFlush {
+    async fn flush(&self, writer: &mut ShardWriter, through: Version) -> Result<ShardRoot> {
+        self.seen.lock().unwrap().push((epoch_places(&writer.head().meta), writer.adopted(self.place)));
+        if self.fail_first.swap(false, std::sync::atomic::Ordering::SeqCst) {
+            return Err(Anomaly::from_code(crate::multi::shard::errors::TOPOLOGY_INVALID, "the flush was lost"));
+        }
+        Ok(listed_root(writer.head(), writer.shard(), through))
+    }
+}
+
+/// SHARD-v2 ix-stats (R27): a place's epoch set moves whole with its place from the giver's head, replaces the receiver's
+/// stale copy, is in the root published before the `Adopted` (the epochs alone make the handoff carry), and a crash
+/// between the two finds the same set again.
+#[tokio::test]
+async fn an_epoch_set_follows_its_place_across_a_split_and_survives_a_crash_before_adopted() {
+    let database = Database::new();
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    let mut one = database.writer(ShardId(1), 1).await.with_typed_places(slot_places);
+    let giver_log = own_log_of(&database, ShardId(1)).await;
+    with_epochs(&mut one, &[(b"moved", 640), (b"kept", 90)]);
+    let handoff = split(&database.home, &mut one, ShardId(2), vec![prefixes(0x40, 0x60)]).await.unwrap();
+    let mut two = ShardWriter::new(parts(&database, ShardId(2), 1).await).unwrap().with_typed_places(slot_places);
+    assert!(epoch_places(&two.head().meta).is_empty(), "the receiver holds no epoch set before it adopts");
+    with_epochs(&mut two, &[(b"moved", 1)]);
+
+    let complete = database.home.complete_through(handoff.giver, handoff.place);
+    let (_, carried) = crate::multi::shard::own_log::stage_adoption(
+        complete, database.log.as_ref(), giver_log.as_ref(), one.head(), &handoff, &mut two, Version(0), ROOMY,
+    ).await.unwrap();
+    assert!(carried, "a moved place's epoch set alone makes the handoff carry, so its flush runs");
+    let flush = EpochFlush::new(handoff.place, false);
+    assert!(two.publish_carries(Some(&flush), carried).await.unwrap());
+    assert_eq!(*flush.seen.lock().unwrap(), vec![(vec![b"moved".to_vec()], false)],
+        "the root published before the Adopted holds the moved place's set, and not the kept place's");
+    assert!(!two.adopted(handoff.place), "the receiver crashes here");
+
+    // The repeat stages the same handoff again, changes nothing, and appends the Adopted.
+    let (again, carried) = crate::multi::shard::own_log::stage_adoption(
+        complete, database.log.as_ref(), giver_log.as_ref(), one.head(), &handoff, &mut two, Version(0), ROOMY,
+    ).await.unwrap();
+    assert!(carried);
+    two.append_adopted(handoff.place, handoff.giver, None, again).await.unwrap().unwrap();
+    assert_eq!(epoch_places(&two.head().meta), vec![b"moved".to_vec()]);
+    assert_eq!(documents_at(&two.head().meta, b"moved"), documents_at(&one.head().meta, b"moved"),
+        "the receiver's statistics for the moved place are the giver's, not its stale copy's");
+    assert_eq!(documents_at(&two.head().meta, b"moved").map(|(_, documents)| documents), Some(640));
+    assert_eq!(epoch_places(&one.head().meta).len(), 2, "the giver keeps what it held");
+}
+
+/// SHARD-v2 ix-stats (R27): a merge publishes the epoch sets it folded home before the `Adopted`, and the giver's database
+/// is disposed of only after.
+#[tokio::test]
+async fn a_merged_giver_s_epoch_sets_are_published_by_home_before_the_giver_is_disposed_of() {
+    let database = Database::new();
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await.with_typed_places(slot_places);
+    let mut one = database.writer(ShardId(1), 1).await.with_typed_places(slot_places);
+    let port = own_port(&database, ShardId(1)).await;
+    with_epochs(&mut one, &[(b"moved", 640)]);
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let databases = JournalDatabases { inner: database.databases.as_ref(), events: Arc::clone(&events) };
+    let flush = SnapshotFlush { place: Version(0), seen: Mutex::new(Vec::new()), events: Some(Arc::clone(&events)) };
+
+    merge_own_into_home(&database.home, &port, &databases, one, &mut home, None, u64::MAX, Some(&flush)).await.unwrap();
+    assert_eq!(*events.lock().unwrap(), vec!["flush 0".to_owned(), "dispose".to_owned()],
+        "home flushes for the epoch set though it folded no kept count, and the giver is disposed of after");
+    assert_eq!(documents_at(&home.head().meta, b"moved").map(|(_, documents)| documents), Some(640));
 }

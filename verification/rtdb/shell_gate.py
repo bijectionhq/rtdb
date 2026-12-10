@@ -6387,6 +6387,31 @@ class ShellTests(unittest.TestCase):
     def test_a_kept_total_carry_moves_with_its_place_from_the_givers_head_and_is_durable_before_adopted(self):
         shell = "shard-kept-totals"
         durable = "    // The giver is the only copy of the carries until home's root holds them: it is disposed of only once they are durable.\n    if !carries_durable {\n"
+        stats = "SHARD-v2 ix-stats, R27"
+        for law, original, mutants in (
+            (f"a handoff reads the giver's text epoch sets of the moved places from its head, whole ({stats})",
+             "let epochs = giver.meta.moved_text_epochs(|at| moved.holds_carry(at));", ("let epochs = Vec::new();",)),
+            (f"the receiver's epoch sets of the moved places become exactly the giver's ({stats})",
+             "let meta = head.meta.with_handed_text_epochs(|at| moved.holds_carry(at), &epochs);",
+             ("let meta = head.meta.as_ref().clone();",)),
+            (f"an epoch handoff is keyed by the Place and writes nothing before the receiver's Place is durable ({stats})",
+             "fn carry_text_epochs(&mut self, giver: &HeadState, place: Version, places: &[PlaceRange]) -> Result<bool> {\n        if self.adopted(place) {\n            return Ok(false);\n        }\n        self.require_placed()?;",
+             ("fn carry_text_epochs(&mut self, giver: &HeadState, place: Version, places: &[PlaceRange]) -> Result<bool> {\n        if self.adopted(place) {\n            return Ok(false);\n        }",
+              "fn carry_text_epochs(&mut self, giver: &HeadState, place: Version, places: &[PlaceRange]) -> Result<bool> {\n        self.require_placed()?;")),
+            (f"a handoff counts as carrying when it moved a kept count or an epoch set, so the same flush covers both ({stats})",
+             "Ok(counts || epochs)", ("Ok(counts)", "Ok(epochs)")),
+            (f"a head's epoch sets of some places are those it holds at them, each whole ({stats})",
+             ".filter(|((_, place), _)| keep(place))\n            .map(|((key, place), epochs)| (key.clone(), place.clone(), Arc::clone(epochs))).collect()",
+             (".map(|((key, place), epochs)| (key.clone(), place.clone(), Arc::clone(epochs))).collect()",)),
+            (f"a handed epoch set replaces the receiver's stale sets at the moved places and only those ({stats})",
+             "next.retain_text_epochs(|_, place| !keep(place));", ("next.retain_text_epochs(|_, place| true);",)),
+            (f"a handed epoch set is installed only at a moved place ({stats})",
+             "if keep(place) {\n                map.insert(", ("if true {\n                map.insert(",)),
+            (f"an adoption publishes the receiver's carries and epoch sets before it appends its Adopted, whoever calls it ({stats})",
+             "    receiver.publish_carries(flush, carried).await?;\n    receiver.append_adopted",
+             ("    receiver.append_adopted", "    let _ = (flush, carried);\n    receiver.append_adopted")),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
         for law, original, mutants in (
             ("a handoff reads the giver's carries of the moved places from its head, root and tail alike, never the replayed tail alone (SHARD-v2 ix-guard, R28, V8)",
              "let carries = giver.meta.moved_carries(|at| moved.holds_carry(at));", ("let carries = Default::default();",)),
@@ -6425,8 +6450,8 @@ class ShellTests(unittest.TestCase):
             ("a merge driven from home disposes of the giver only once the carries are durable (SHARD-v2 ix-guard, R28, V8)",
              "    if !carries_durable {\n", ("    if false {\n",)),
             ("a receiver on another node carries from the giver's head it is handed (SHARD-v2 ix-guard, R28, V8)",
-             "adopt_tail(complete, home_log, giver_log, giver_head, handoff, receiver, frontier, unpublished)",
-             ("adopt_tail(complete, home_log, giver_log, &HeadState::default(), handoff, receiver, frontier, unpublished)",)),
+             "adopt_tail(complete, home_log, giver_log, giver_head, handoff, receiver, frontier, unpublished, flush)",
+             ("adopt_tail(complete, home_log, giver_log, &HeadState::default(), handoff, receiver, frontier, unpublished, flush)",)),
             ("a split's giver hands its head, not its log tail, to the receiver's adoption (SHARD-v2 ix-guard, R28, V8)",
              "&giver_head, &handoff, &mut writer", ("&base, &handoff, &mut writer",)),
             ("a split's receiver root, listed in the root of roots, holds the carries before its Adopted is appended (SHARD-v2 ix-guard, R28, V8)",

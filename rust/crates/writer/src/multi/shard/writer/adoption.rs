@@ -211,7 +211,36 @@ impl ShardWriter {
     /// that `Place` is adopted it does nothing, and run again before it, it finds the same counts and changes none. The
     /// receiver holds nothing before its `Place` ([`Self::require_placed`]). The counts reach the receiver's own root with
     /// its next flush, as the census it rebases at the split does.
+    ///
+    /// The moved places' text statistics epoch sets travel in the same step (SHARD-v2 ix-stats, R27): each place's set,
+    /// whole, from the giver's head into the receiver's, so the same flush-before-`Adopted` makes both durable. Answers
+    /// whether the handoff carried a kept count or an epoch set, which is what its caller flushes for.
     pub(crate) fn carry_kept_totals(&mut self, giver: &HeadState, place: Version, places: &[PlaceRange]) -> Result<bool> {
+        let counts = self.carry_kept_counts(giver, place, places)?;
+        let epochs = self.carry_text_epochs(giver, place, places)?;
+        Ok(counts || epochs)
+    }
+
+    /// Carries the moved places' text statistics epoch sets, per (key, place), opaquely and whole: no label is picked,
+    /// merged or summed here (SHARD-v2 ix-stats, R27, R36). Keyed by the `Place` like the counts: adopted, it does
+    /// nothing, and repeated before the `Adopted` it replaces the receiver's sets with the same giver's sets.
+    fn carry_text_epochs(&mut self, giver: &HeadState, place: Version, places: &[PlaceRange]) -> Result<bool> {
+        if self.adopted(place) {
+            return Ok(false);
+        }
+        self.require_placed()?;
+        let moved = MovedPlaces::new(places, self.typed_places);
+        let epochs = giver.meta.moved_text_epochs(|at| moved.holds_carry(at));
+        let head = self.pipeline.durable().head().clone();
+        if epochs.is_empty() && head.meta.moved_text_epochs(|at| moved.holds_carry(at)).is_empty() {
+            return Ok(false);
+        }
+        let meta = head.meta.with_handed_text_epochs(|at| moved.holds_carry(at), &epochs);
+        self.rebase(head.with_meta(Arc::new(meta)))?;
+        Ok(!epochs.is_empty())
+    }
+
+    fn carry_kept_counts(&mut self, giver: &HeadState, place: Version, places: &[PlaceRange]) -> Result<bool> {
         if self.adopted(place) {
             return Ok(false);
         }

@@ -472,7 +472,7 @@ async fn census_moments_are_preserved_through_shard_split_cross_shard_move_and_m
         globals_through: frontier,
         family: crate::multi::shard::FamilyClosure::alone(),
     }).unwrap();
-    adopt_own(&database.home, database.log.as_ref(), database.log.as_ref(), home.head(), &split_handoff, &mut shard1, frontier, 16 << 20).await.unwrap();
+    adopt_own(&database.home, database.log.as_ref(), database.log.as_ref(), home.head(), &split_handoff, &mut shard1, frontier, 16 << 20, None).await.unwrap();
     registry.join(&mut shard1);
 
     assert_eq!(home.head().meta.census_aggregate().ungrouped().live_keys, 1);
@@ -524,7 +524,7 @@ async fn census_moments_are_preserved_through_shard_split_cross_shard_move_and_m
         globals_through: frontier2,
         family: crate::multi::shard::FamilyClosure::alone(),
     }).unwrap();
-    adopt_own(&database.home, database.log.as_ref(), database.log.as_ref(), home.head(), &split2, &mut shard2, frontier2, 16 << 20).await.unwrap();
+    adopt_own(&database.home, database.log.as_ref(), database.log.as_ref(), home.head(), &split2, &mut shard2, frontier2, 16 << 20, None).await.unwrap();
     registry.join(&mut shard2);
 
     keeper_clock.store(50_000, Ordering::SeqCst);

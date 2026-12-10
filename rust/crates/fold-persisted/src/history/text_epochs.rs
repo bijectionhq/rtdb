@@ -48,6 +48,32 @@ impl DbHead {
         self.index_mut().text_epochs.0.insert((key, place), Arc::new(epochs));
     }
 
+    /// The epoch sets this head holds at the places `keep` holds, each whole and as published (SHARD-v2 ix-stats, R27): what
+    /// a handoff of those places carries. Never read per label here; a set moves as one value.
+    pub fn moved_text_epochs(&self, keep: impl Fn(&[u8]) -> bool) -> Vec<(SectionKey, Vec<u8>, Arc<PlaceEpochs>)> {
+        self.index.text_epochs.0.iter().filter(|((_, place), _)| keep(place))
+            .map(|((key, place), epochs)| (key.clone(), place.clone(), Arc::clone(epochs))).collect()
+    }
+
+    /// This head with the epoch sets at the places `keep` holds made exactly `epochs`, the giver's: the receiver's statistics
+    /// for the moved places equal the giver's, and none of its stale copy survives. Idempotent: a handoff repeated
+    /// replaces the same sets with the same sets.
+    pub fn with_handed_text_epochs(&self, keep: impl Fn(&[u8]) -> bool, epochs: &[(SectionKey, Vec<u8>, Arc<PlaceEpochs>)]) -> Self {
+        let held = self.moved_text_epochs(&keep);
+        if held.len() == epochs.len() && held.iter().zip(epochs).all(|(a, b)| a.0 == b.0 && a.1 == b.1 && Arc::ptr_eq(&a.2, &b.2)) {
+            return self.clone();
+        }
+        let mut next = self.clone();
+        next.retain_text_epochs(|_, place| !keep(place));
+        let map = &mut next.index_mut().text_epochs.0;
+        for (key, place, set) in epochs {
+            if keep(place) {
+                map.insert((key.clone(), place.clone()), Arc::clone(set));
+            }
+        }
+        next
+    }
+
     pub fn clear_text_epochs(&mut self, table: &TableRef) {
         self.retain_text_epochs(|key, _| &key.table != table);
     }

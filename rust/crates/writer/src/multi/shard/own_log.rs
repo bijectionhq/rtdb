@@ -561,7 +561,7 @@ pub fn copied_within(frames: &[CommittedFrame], unpublished: u64) -> Result<rtdb
 /// giver's, so no reference into it would read. Idempotent, keyed by the `Place`'s version.
 pub async fn adopt_own(
     home: &Home, home_log: &dyn StreamTail, giver_log: &dyn HomeLog, giver_head: &HeadState, handoff: &super::Handoff,
-    receiver: &mut ShardWriter, frontier: Version, unpublished: u64,
+    receiver: &mut ShardWriter, frontier: Version, unpublished: u64, flush: Option<&dyn ShardFlush>,
 ) -> Result<Option<Bound>> {
     if receiver.shard() != handoff.receiver {
         return Err(Anomaly::from_code(crate::multi::shard::errors::TOPOLOGY_INVALID, "Only the shard a Place gave places to adopts its tail"));
@@ -569,16 +569,19 @@ pub async fn adopt_own(
     if receiver.adopted(handoff.place) {
         return Ok(None);
     }
-    adopt_tail(home.complete_through(handoff.giver, handoff.place), home_log, giver_log, giver_head, handoff, receiver, frontier, unpublished).await
+    adopt_tail(home.complete_through(handoff.giver, handoff.place), home_log, giver_log, giver_head, handoff, receiver, frontier, unpublished, flush).await
 }
 
 /// [`adopt_own`] once the giver's completeness through the `Place` is known: in process from home's ledger, or, for a
 /// receiver on another machine, from home's answer ([`super::remote_topology::adopt_over`]).
 pub(super) async fn adopt_tail(
     complete: bool, home_log: &dyn StreamTail, giver_log: &dyn HomeLog, giver_head: &HeadState, handoff: &super::Handoff,
-    receiver: &mut ShardWriter, frontier: Version, unpublished: u64,
+    receiver: &mut ShardWriter, frontier: Version, unpublished: u64, flush: Option<&dyn ShardFlush>,
 ) -> Result<Option<Bound>> {
-    let (tail, _) = stage_adoption(complete, home_log, giver_log, giver_head, handoff, receiver, frontier, unpublished).await?;
+    let (tail, carried) = stage_adoption(complete, home_log, giver_log, giver_head, handoff, receiver, frontier, unpublished).await?;
+    // The carries and the text statistics epochs the handoff folded in are published before the `Adopted` a replay would
+    // otherwise find without them, whoever owns the receiver's flush (SHARD-v2 ix-guard, R28, ix-stats, R27).
+    receiver.publish_carries(flush, carried).await?;
     receiver.append_adopted(handoff.place, handoff.giver, None, tail).await
 }
 

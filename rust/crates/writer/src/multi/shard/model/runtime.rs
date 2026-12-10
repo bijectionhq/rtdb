@@ -1030,7 +1030,7 @@ impl Runtime {
                 continue;
             };
             let adopted = adopt_own(
-                &self.home, self.log.as_ref(), giver_log.as_ref(), &giver_head, &pending.handoff, &mut pending.writer, pending.frontier, UNPUBLISHED,
+                &self.home, self.log.as_ref(), giver_log.as_ref(), &giver_head, &pending.handoff, &mut pending.writer, pending.frontier, UNPUBLISHED, None,
             ).await;
             match adopted {
                 Ok(_) => {

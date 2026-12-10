@@ -140,15 +140,51 @@ async fn a_split_is_placed_once_and_adopted_once_by_a_receiver_on_another_machin
     let mut fresh = ShardWriter::new(parts_on(&loopback.database, receiver, handoff.epoch, Arc::clone(&receiver_port) as Arc<dyn ShardPort>)).unwrap();
     let giver_log = ReadTail(loopback.databases.reader(loopback.database_of(1)).unwrap());
     let giver_reader = loopback.databases.reader(loopback.database_of(1)).unwrap();
-    let adopted = adopt_over(&*side, loopback.database.log.as_ref(), giver_reader.as_ref(), one.head(), &handoff, &mut fresh, Version(0), 16 << 20)
+    let adopted = adopt_over(&*side, loopback.database.log.as_ref(), giver_reader.as_ref(), one.head(), &handoff, &mut fresh, Version(0), 16 << 20, None)
         .await.unwrap().expect("the receiver adopts the giver's tail");
     assert_eq!(fresh.applied_through(), Version(written), "the receiver's state is the giver's through the Place (V8)");
     assert!(adopted.through >= handoff.place);
     assert_eq!(
-        adopt_over(&*side, loopback.database.log.as_ref(), giver_reader.as_ref(), one.head(), &handoff, &mut fresh, Version(0), 16 << 20).await.unwrap(),
+        adopt_over(&*side, loopback.database.log.as_ref(), giver_reader.as_ref(), one.head(), &handoff, &mut fresh, Version(0), 16 << 20, None).await.unwrap(),
         None, "Adopted is idempotent, keyed by the Place's version");
     assert!(giver_log.tail(giver, Version(0), Version(u64::MAX)).await.unwrap().iter().any(|frame| frame.version.0 == written),
         "the giver's tail is read from its database's read seat");
+}
+
+/// SHARD-v2 ix-stats (R27): a receiver on another machine takes the moved place's epoch set whole from the giver's head,
+/// publishes it before its `Adopted` through the flush its caller holds, and a flush lost before the `Adopted` leaves
+/// the receiver unadopted, the repeat finding the same set.
+#[tokio::test]
+async fn an_epoch_set_follows_its_place_to_a_receiver_on_another_machine_and_survives_a_lost_flush() {
+    use super::topology::{EpochFlush, documents_at, epoch_places, slot_places, with_epochs};
+    let loopback = Loopback::new();
+    let ports = loopback.staged(2).await;
+    let giver = ShardId(1);
+    let mut one = loopback.database.writer_on(giver, 1, Arc::clone(&ports[&giver]) as Arc<dyn ShardPort>).await;
+    one.transact(&[delete(b"a", ONE)]).await;
+
+    let receiver = ShardId(2);
+    let side = loopback.side(&loopback.database.home);
+    prepare_own(&loopback.database.home, receiver, &*loopback.shards(), HOME_DATABASE).await.unwrap();
+    let handoff = split_remote(&loopback.database.home, loopback.database.log.as_ref(), giver, receiver, vec![prefixes(0x40, 0x60)], "node-b", None).await.unwrap();
+    one.catch_up().await.unwrap();
+    with_epochs(&mut one, &[(b"moved", 640), (b"kept", 90)]);
+    let receiver_port = loopback.node_of(2, Arc::clone(&side)).await;
+    let mut fresh = ShardWriter::new(parts_on(&loopback.database, receiver, handoff.epoch, Arc::clone(&receiver_port) as Arc<dyn ShardPort>))
+        .unwrap().with_typed_places(slot_places);
+    let giver_reader = loopback.databases.reader(loopback.database_of(1)).unwrap();
+
+    let flush = EpochFlush::new(handoff.place, true);
+    let lost = adopt_over(&*side, loopback.database.log.as_ref(), giver_reader.as_ref(), one.head(), &handoff, &mut fresh, Version(0), 16 << 20, Some(&flush)).await;
+    assert!(lost.is_err(), "a flush that fails stops the adoption before its Adopted");
+    assert!(!fresh.adopted(handoff.place), "the receiver crashed before its Adopted");
+
+    adopt_over(&*side, loopback.database.log.as_ref(), giver_reader.as_ref(), one.head(), &handoff, &mut fresh, Version(0), 16 << 20, Some(&flush))
+        .await.unwrap().expect("the repeat adopts");
+    assert_eq!(*flush.seen.lock().unwrap(), vec![(vec![b"moved".to_vec()], false), (vec![b"moved".to_vec()], false)],
+        "each flush ran before the Adopted and held only the moved place's set");
+    assert_eq!(epoch_places(&fresh.head().meta), vec![b"moved".to_vec()]);
+    assert_eq!(documents_at(&fresh.head().meta, b"moved"), documents_at(&one.head().meta, b"moved"));
 }
 
 /// A seat journal a test reads: what it was asked to record, and whether placement already held the shard when it was.

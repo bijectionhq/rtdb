@@ -342,7 +342,7 @@ pub async fn merge_remote(
 /// `Place`'s version.
 pub async fn adopt_over(
     home: &dyn HomeSide, home_log: &dyn StreamTail, giver_log: &dyn HomeLog, giver_head: &HeadState, handoff: &Handoff,
-    receiver: &mut ShardWriter, frontier: Version, unpublished: u64,
+    receiver: &mut ShardWriter, frontier: Version, unpublished: u64, flush: Option<&dyn super::ShardFlush>,
 ) -> Result<Option<Bound>> {
     if receiver.shard() != handoff.receiver {
         return Err(invalid("Only the shard a Place gave places to adopts its tail"));
@@ -351,7 +351,7 @@ pub async fn adopt_over(
         return Ok(None);
     }
     let complete = home.completeness(handoff.giver, handoff.place).await?;
-    adopt_tail(complete, home_log, giver_log, giver_head, handoff, receiver, frontier, unpublished).await
+    adopt_tail(complete, home_log, giver_log, giver_head, handoff, receiver, frontier, unpublished, flush).await
 }
 
 /// Fails over `shard`, whose writer on `failed` died at epoch `failed_epoch` (SHARD-v1 §9, SHARD-v2 §7): the head CAS
