@@ -121,6 +121,8 @@ entity EraseStatusAnswer {
     -- The state of the erase a typed submit recorded at a batch.
     -- A pending answer carries the operational purge target, 24 hours after the erase, and the legal deadline, 30 days after it.
     -- The erase's admission time and legal deadline, in either answer, are those its erase ledger entry recorded before the erase was acknowledged, never recomputed at the read.
+    -- In a deployment with masking registers, erase status answers no decision until the live mark covers the requested entry.
+    -- The family reports masked only once the live mark of each member covers its resolving entry.
     -- An erasure id naming a batch whose ledger holds no entry names no erase, and is answered no decision.
     -- A purged answer carries a receipt built only from what the erase job recorded.
     -- The embedded plane closes the same unit digests for every family member before it acknowledges the erase.

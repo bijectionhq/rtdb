@@ -175,6 +175,17 @@ pub struct EraseSite {
     /// How many of the database's erases may wait for their erase job before another is refused.
     pub erase_backlog: usize,
     pub erase_inflight: rtdb_fold_core::erasure::EraseInflight,
+    masking_marks: Option<rtdb_fold_persisted::ledger::erase_ledger::MaskingMarks>,
+}
+
+impl EraseSite {
+    /// Reads the erase named by the receipt, after checking publication where the domain has masking registers.
+    pub async fn committed_entry(&self, issuer: uuid::Uuid, position: u64) -> Result<Option<rtdb_fold_persisted::ledger::erase_ledger::Entry>> {
+        match &self.masking_marks {
+            Some(marks) => marks.committed_entry(self.store.as_ref(), issuer, position).await,
+            None => rtdb_fold_persisted::ledger::erase_ledger::written_entry(self.store.as_ref(), &self.domain, issuer, position).await,
+        }
+    }
 }
 
 impl super::erasure::ErasureView<'_> {
@@ -186,6 +197,7 @@ impl super::erasure::ErasureView<'_> {
             database: self.database.options.database,
             erase_backlog: self.database.options.erase_backlog,
             erase_inflight: self.database.options.erase_inflight,
+            masking_marks: self.database.options.masking_marks.clone(),
         }
     }
 }

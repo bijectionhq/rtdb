@@ -234,7 +234,7 @@
         "rust/crates/database/src/adapter.rs"
       ],
       "require": {
-        "a root's erase by unit is purged only once every live family member purged its resolution (R5c)": "let\\s+Some\\(members\\)\\s*=\\s*family_purged\\(&site,\\s*&family,\\s*&mut\\s+routers,\\s*&mut\\s+kept_totals\\)\\.await\\?\\s*else\\s*\\{\\s*return\\s+Ok\\(ErasureState::Pending\\s*\\{\\s*erased,\\s*target,\\s*erase_by,\\s*family_masked\\s*\\}\\);\\s*\\};[\\s\\S]*?async\\s+fn\\s+family_purged\\([\\s\\S]*?let\\s+Some\\(at\\)\\s*=\\s*\\*resolved\\s+else\\s*\\{\\s*return\\s+Ok\\(None\\)\\s*\\};[\\s\\S]*?if\\s+!evidence\\.covered\\.contains_key\\(member\\)\\s*\\|\\|\\s*!evidence\\.recovery_settled\\(\\)\\s*\\|\\|\\s*shards\\.iter\\(\\)\\.any\\(\\|shard\\|\\s*!evidence\\.covered\\.contains_key\\(shard\\)\\)\\s*\\{\\s*return\\s+Ok\\(None\\);\\s*\\}"
+        "a root's erase by unit is purged only once every live family member purged its resolution (R5c)": "let\\s+Some\\(members\\)\\s*=\\s*family_purged\\(&site,\\s*&family,\\s*&mut\\s+routers,\\s*&mut\\s+kept_totals\\)\\.await\\?\\s*else\\s*\\{\\s*return\\s+Ok\\(ErasureState::Pending\\s*\\{\\s*erased,\\s*target,\\s*erase_by,\\s*family_masked\\s*\\}\\);\\s*\\};[\\s\\S]*?async\\s+fn\\s+family_purged\\([\\s\\S]*?let\\s+Some\\(\\(at,\\s*entry\\)\\)\\s*=\\s*resolved\\s+else\\s*\\{\\s*return\\s+Ok\\(None\\)\\s*\\};[\\s\\S]*?if\\s+!evidence\\.covered\\.contains_key\\(member\\)\\s*\\|\\|\\s*!evidence\\.recovery_settled\\(\\)\\s*\\|\\|\\s*shards\\.iter\\(\\)\\.any\\(\\|shard\\|\\s*!evidence\\.covered\\.contains_key\\(shard\\)\\)\\s*\\{\\s*return\\s+Ok\\(None\\);\\s*\\}"
       }
     }
   ]

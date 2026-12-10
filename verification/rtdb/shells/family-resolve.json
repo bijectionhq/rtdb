@@ -91,7 +91,7 @@
       ],
       "require": {
         "an erase is pending until every shard's database of the issuer is covered (SHARD-v2 R5c)": "let\\s+shards\\s*=\\s*entry\\.shards\\(\\);(?:\\s*//[^\\n]*)*\\s*if\\s+!evidence\\.covered\\.contains_key\\(&site\\.database\\)\\s*\\|\\|\\s*!evidence\\.recovery_settled\\(\\)\\s*\\|\\|\\s*shards\\.iter\\(\\)\\.any\\(\\|shard\\|\\s*!evidence\\.covered\\.contains_key\\(shard\\)\\)",
-        "a member's resolution is purged only once every shard's database of the member is covered (SHARD-v2 R5c)": "let\\s+Some\\(entry\\)\\s*=\\s*rtdb_fold_persisted::ledger::erase_ledger::written_entry\\(store,\\s*&site\\.domain,\\s*\\*member,\\s*at\\)\\.await\\?\\s*else\\s*\\{\\s*return\\s+Ok\\(None\\);\\s*\\};\\s*let\\s+shards\\s*=\\s*entry\\.shards\\(\\);"
+        "a member's resolution is purged only once every shard's database of the member is covered (SHARD-v2 R5c)": "let\\s+Some\\(\\(at,\\s*entry\\)\\)\\s*=\\s*resolved\\s+else\\s*\\{\\s*return\\s+Ok\\(None\\)\\s*\\};[\\s\\S]*?let\\s+shards\\s*=\\s*entry\\.shards\\(\\);\\s*if !evidence\\.covered\\.contains_key\\(member\\)[\\s\\S]*?shards\\.iter\\(\\)\\.any\\(\\|shard\\| !evidence\\.covered\\.contains_key\\(shard\\)\\)"
       }
     },
     {

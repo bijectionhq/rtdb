@@ -27,6 +27,7 @@
         "rust/crates/fold-persisted/src/ledger/erase_ledger.rs"
       ],
       "require": {
+        "erase status opens only entries covered by the live mark": "match self\\.read\\(issuer\\)\\.await\\?\\.erase \\{\\s*Some\\(through\\) if through == position => entry\\(store, &self\\.domain, issuer, position\\)\\.await\\.map\\(Some\\),\\s*Some\\(through\\) if through > position => written_entry\\(store, &self\\.domain, issuer, position\\)\\.await,\\s*_ => Ok\\(None\\),\\s*\\}",
         "the entry supplies its original page names for key publication": "(?s)let written = entry\\(units, domain, issuer, position\\)\\.await\\?;\\s*let mut keys = vec!\\[entry_key\\(domain, issuer, position\\)\\?\\];.*?keys\\.push\\(page_key\\(domain, issuer, position, table, page\\)\\?\\);\\s*\\}\\s*\\}\\s*units\\.publish_stored_names\\(keys\\)\\.await\\?;",
         "an erase's sealed ledger entry is create only and preserves a racing winner": "ciborium::into_writer\\(&Entry\\s*\\{\\s*tables,\\s*t_e,\\s*erase_by,\\s*scope,\\s*source_cursor,\\s*inflight_micros,\\s*units,\\s*resolves,\\s*shards,\\s*kept_totals\\s*\\},\\s*&mut\\s+bytes\\)\\.map_err\\(corrupt\\)\\?;\\s*match\\s+put_unit\\(sealing,\\s*entry_key\\(domain,\\s*issuer,\\s*position\\)\\?,\\s*Bytes::from\\(bytes\\)\\)\\.await\\s*\\{\\s*(?://[^\\n]*\\s*)*Ok\\(\\(\\)\\)\\s*\\|\\s*Err\\(rtdb_blob::error::Error::ConflictingObject\\(_\\)\\)\\s*=>\\s*Ok\\(\\(\\)\\),\\s*Err\\(error\\)\\s*=>\\s*Err\\(error\\.into\\(\\)\\),\\s*\\}\\s*\\}",
         "a new or recovered ledger entry publishes keys before raising and reading its mark": "(?s)publish_entry_keys\\(&self\\.units, &self\\.domain, self\\.database, position\\)\\.await\\?;\\s*if let Some\\(marks\\) = &self\\.marks \\{\\s*marks\\.advance\\(self\\.database, MaskingMark \\{ erase: Some\\(position\\) \\}\\)\\.await\\?;\\s*return marks\\.read\\(self\\.database\\)\\.await\\?\\.erase\\.filter\\(\\|&at\\| at >= position\\)"
@@ -42,10 +43,20 @@
     },
     {
       "paths": [
+        "rust/crates/writer/src/multi/adapter_submit.rs"
+      ],
+      "require": {
+        "hosted erase status uses the configured marks": "match &self\\.masking_marks \\{\\s*Some\\(marks\\) => marks\\.committed_entry\\(self\\.store\\.as_ref\\(\\), issuer, position\\)\\.await,",
+        "the erase site receives the domain masking marks": "masking_marks: self\\.database\\.options\\.masking_marks\\.clone\\(\\),"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/database/src/adapter.rs"
       ],
       "require": {
-        "the receipt returns the bound from its ledger entry": "let\\s+Some\\(entry\\)\\s*=\\s*rtdb_fold_persisted::ledger::erase_ledger::written_entry\\(site\\.store\\.as_ref\\(\\),\\s*&site\\.domain,\\s*site\\.database,\\s*position\\)\\.await\\?\\s*else\\s*\\{\\s*return\\s+Err\\(Anomaly::from_code\\(crate::errors::UNKNOWN_ERASURE,[^;]*;\\s*\\};\\s*let\\s+erased\\s*=\\s*Cut\\s*\\{\\s*basis:\\s*erased,\\s*system_time:\\s*entry\\.t_e\\s*\\};\\s*let\\s+\\(target,\\s*erase_by\\)\\s*=\\s*\\(rtdb_history::erasure_time::purge_target\\(entry\\.t_e\\),\\s*entry\\.erase_by\\);"
+        "each member counts only after its resolving entry is committed": "Some\\(at\\) => site\\.committed_entry\\(member, at\\)\\.await\\?\\.map\\(\\|entry\\| \\(at, entry\\)\\),\\s*None => None,\\s*\\};\\s*family\\.push\\(\\(member, resolved\\)\\);[\\s\\S]*?let family_masked = family\\.iter\\(\\)\\.all\\(\\|\\(_, resolved\\)\\| resolved\\.is_some\\(\\)\\);",
+        "the receipt returns the bound from its ledger entry": "let\\s+Some\\(entry\\)\\s*=\\s*site\\.committed_entry\\(site\\.database,\\s*position\\)\\.await\\?\\s*else\\s*\\{\\s*return\\s+Err\\(Anomaly::from_code\\(crate::errors::UNKNOWN_ERASURE,[^;]*;\\s*\\};\\s*let\\s+erased\\s*=\\s*Cut\\s*\\{\\s*basis:\\s*erased,\\s*system_time:\\s*entry\\.t_e\\s*\\};\\s*let\\s+\\(target,\\s*erase_by\\)\\s*=\\s*\\(rtdb_history::erasure_time::purge_target\\(entry\\.t_e\\),\\s*entry\\.erase_by\\);"
       },
       "forbid": {
         "the erase status never recomputes the legal deadline": "legal_erase_by\\("

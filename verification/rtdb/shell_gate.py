@@ -891,7 +891,7 @@ class ShellTests(unittest.TestCase):
              "if !carries_confirmed(&entry, &evidence) {\n            return Ok(ErasureState::Pending",
              ("if false && !carries_confirmed(&entry, &evidence) {\n            return Ok(ErasureState::Pending",)),
             ("a family member's resolution is purged only once its shards confirmed their totals (SHARD-v2 ix-guard, R28)",
-             "if !carries_confirmed(&entry, &evidence) { return Ok(None); }", ("if false { return Ok(None); }",)),
+             "if !carries_confirmed(entry, &evidence) { return Ok(None); }", ("if false { return Ok(None); }",)),
             ("the carry check asks every shard database the entry names",
              "evidence.confirmed_kept_totals(&shards, &entry.kept_totals).is_some()",
              ("evidence.confirmed_kept_totals(&shards, &entry.kept_totals).is_none()",)),
@@ -3104,8 +3104,9 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements("placed-erase-receipt", law, "system_time: entry.t_e };", ("system_time: observed };",))
         self.check_rejected_replacements(
             "placed-erase-receipt", law,
-            "written_entry(site.store.as_ref(), &site.domain, site.database, position).await?",
-            ("written_entry(site.store.as_ref(), &site.domain, site.database, position + 1).await?",),
+            "site.committed_entry(site.database, position).await?",
+            ("site.committed_entry(site.database, position + 1).await?",
+             "rtdb_fold_persisted::ledger::erase_ledger::written_entry(site.store.as_ref(), &site.domain, site.database, position).await?"),
         )
         self.check_rejected_replacements(
             "placed-erase-receipt", law,
@@ -3117,6 +3118,28 @@ class ShellTests(unittest.TestCase):
             "let observed = head.cut().system_time;",
             ("let observed = head.cut().system_time; let _ = rtdb_history::erasure_time::legal_erase_by(observed);",),
         )
+
+    def test_erase_status_requires_publication_of_the_issuer_and_member_entries(self):
+        shell = "placed-erase-receipt"
+        for law, original, replacements in (
+            ("erase status opens only entries covered by the live mark",
+             "match self.read(issuer).await?.erase {\n            Some(through) if through == position",
+             ("match self.leased(issuer).await?.erase {\n            Some(through) if through == position",
+              "match Some(position) {\n            Some(through) if through == position")),
+            ("erase status opens only entries covered by the live mark",
+             "Some(through) if through == position => entry(store, &self.domain, issuer, position).await.map(Some),",
+             ("Some(through) if through >= position => written_entry(store, &self.domain, issuer, position).await,",)),
+            ("each member counts only after its resolving entry is committed",
+             "site.committed_entry(member, at).await?.map(|entry| (at, entry))",
+             ("site.committed_entry(site.database, position).await?.map(|entry| (at, entry))",)),
+            ("hosted erase status uses the configured marks",
+             "Some(marks) => marks.committed_entry(self.store.as_ref(), issuer, position).await,",
+             ("Some(_) => rtdb_fold_persisted::ledger::erase_ledger::written_entry(self.store.as_ref(), &self.domain, issuer, position).await,",)),
+            ("the erase site receives the domain masking marks",
+             "masking_marks: self.database.options.masking_marks.clone(),",
+             ("masking_marks: None,",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, replacements)
 
     def test_a_racing_erase_record_write_adopts_the_winner(self):
         law = "an erase's sealed ledger entry is create only and preserves a racing winner"

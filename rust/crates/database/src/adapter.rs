@@ -75,14 +75,25 @@ impl DatabaseHandle {
         let observed = head.cut().system_time;
         let site = self.writes.erase_site().await?;
         let position = erased.position();
-        let Some(entry) = rtdb_fold_persisted::ledger::erase_ledger::written_entry(site.store.as_ref(), &site.domain, site.database, position).await? else {
-            return Err(Anomaly::from_code(crate::errors::UNKNOWN_ERASURE, "No erase is recorded at this position"));
+        let Some(entry) = site.committed_entry(site.database, position).await? else {
+            return Err(Anomaly::from_code(crate::errors::UNKNOWN_ERASURE, "No erase is published at this position"));
         };
         let erased = Cut { basis: erased, system_time: entry.t_e };
         let (target, erase_by) = (rtdb_history::erasure_time::purge_target(entry.t_e), entry.erase_by);
         // An erase by unit this database issued reaches every other live member of its fork family through that
         // member's own resolution: the family has masked it once every one resolved it in its own log.
-        let family = if !entry.units.is_empty() && entry.resolves.is_empty() { rtdb_fold_persisted::ledger::erase_ledger::family_resolutions(site.store.as_ref(), &site.domain, site.database, position).await? } else { Vec::new() };
+        let mut family = Vec::new();
+        if !entry.units.is_empty() && entry.resolves.is_empty() {
+            for (member, resolved) in rtdb_fold_persisted::ledger::erase_ledger::family_resolutions(
+                site.store.as_ref(), &site.domain, site.database, position,
+            ).await? {
+                let resolved = match resolved {
+                    Some(at) => site.committed_entry(member, at).await?.map(|entry| (at, entry)),
+                    None => None,
+                };
+                family.push((member, resolved));
+            }
+        }
         let family_masked = family.iter().all(|(_, resolved)| resolved.is_some());
         let evidence = rtdb_erasure::progress::EraseProgressRecords::new(site.store.as_ref(), &site.domain)
             .evidence(site.database, position).await?;
@@ -138,33 +149,31 @@ impl DatabaseHandle {
 /// Each member of `family`, with whether its log carries the puncture of its resolution, once every one resolved the
 /// erase and its own erase job purged that resolution in every region; `None` while one has not.
 async fn family_purged(
-    site: &rtdb_writer::EraseSite, family: &[(uuid::Uuid, Option<u64>)], routers: &mut std::collections::BTreeSet<RouterRetirement>,
+    site: &rtdb_writer::EraseSite, family: &[(uuid::Uuid, Option<(u64, rtdb_fold_persisted::ledger::erase_ledger::Entry)>)],
+    routers: &mut std::collections::BTreeSet<RouterRetirement>,
     kept_totals: &mut std::collections::BTreeSet<rtdb_index::kept_total::KeptTotalIdentity>,
 ) -> Result<Option<Vec<(uuid::Uuid, bool)>>> {
     let store = site.store.as_ref();
     let mut members = Vec::new();
     for (member, resolved) in family {
-        let Some(at) = *resolved else { return Ok(None) };
-        let evidence = rtdb_erasure::progress::EraseProgressRecords::new(store, &site.domain).evidence(*member, at).await?;
+        let Some((at, entry)) = resolved else { return Ok(None) };
+        let evidence = rtdb_erasure::progress::EraseProgressRecords::new(store, &site.domain).evidence(*member, *at).await?;
         // The member's resolution reached every shard's database too (SHARD-v2 R5c): it is purged once each is.
-        let Some(entry) = rtdb_fold_persisted::ledger::erase_ledger::written_entry(store, &site.domain, *member, at).await? else {
-            return Ok(None);
-        };
         let shards = entry.shards();
         if !evidence.covered.contains_key(member) || !evidence.recovery_settled()
             || shards.iter().any(|shard| !evidence.covered.contains_key(shard))
         {
             return Ok(None);
         }
-        let Some(retired) = retired_routers(site, *member, at, &entry, &evidence).await? else { return Ok(None) };
-        if !carries_confirmed(&entry, &evidence) { return Ok(None); }
+        let Some(retired) = retired_routers(site, *member, *at, entry, &evidence).await? else { return Ok(None) };
+        if !carries_confirmed(entry, &evidence) { return Ok(None); }
         routers.extend(retired);
         kept_totals.extend(evidence.kept_totals);
         kept_totals.extend(entry.kept_totals.iter().cloned());
-        let logged = !rtdb_fold_persisted::ledger::erase_ledger::unlogged_punctures(store, &site.domain, *member, *member).await?.contains(at);
+        let logged = !rtdb_fold_persisted::ledger::erase_ledger::unlogged_punctures(store, &site.domain, *member, *member).await?.contains(*at);
         members.push((*member, logged));
         for shard in shards {
-            let logged = !rtdb_fold_persisted::ledger::erase_ledger::unlogged_punctures(store, &site.domain, *member, shard).await?.contains(at);
+            let logged = !rtdb_fold_persisted::ledger::erase_ledger::unlogged_punctures(store, &site.domain, *member, shard).await?.contains(*at);
             members.push((shard, logged));
         }
     }

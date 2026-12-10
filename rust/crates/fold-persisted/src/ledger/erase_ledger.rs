@@ -190,6 +190,15 @@ impl MaskingMarks {
         Ok(MaskingMarkRegisters::new(self.registers.objects()).masking_mark(&self.domain, Db(db)).await?.map(|mark| mark.value).unwrap_or_default())
     }
 
+    /// Reads an erase status from the committed prefix, using the live mark before opening the entry.
+    pub async fn committed_entry(&self, store: &UnitStore, issuer: Uuid, position: u64) -> Result<Option<Entry>> {
+        match self.read(issuer).await?.erase {
+            Some(through) if through == position => entry(store, &self.domain, issuer, position).await.map(Some),
+            Some(through) if through > position => written_entry(store, &self.domain, issuer, position).await,
+            _ => Ok(None),
+        }
+    }
+
     /// The positions a purge may act on and whether a prepared suffix still needs publication.
     /// Take the mark before listing, so a concurrent preparation cannot become a purge target.
     pub async fn purge_positions(&self, store: &UnitStore, issuer: Uuid) -> Result<(Vec<u64>, bool)> {
@@ -1079,6 +1088,28 @@ mod tests {
         assert_eq!(marks.purge_positions(store.as_ref(), issuer).await.unwrap(), (vec![3, 5], false));
         marks.advance(issuer, MaskingMark { erase: Some(7) }).await.unwrap();
         assert!(marks.purge_positions(store.as_ref(), issuer).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn erase_status_entries_are_visible_only_through_the_live_mark() {
+        let store = rtdb_unit_store::memory::writer();
+        let clock = Arc::new(rtdb_keys::memory::ManualLeaseClock::default());
+        let marks = MaskingMarks::new(Registers::in_memory(), "test".into(), clock);
+        let (issuer, member) = (Uuid::from_u128(42), Uuid::from_u128(43));
+        for (database, position, resolves) in [(issuer, 3, Vec::new()), (member, 5, vec![(issuer.into_bytes(), 3)])] {
+            write(store.as_ref(), "test", database, position, Timestamp(10), Timestamp(20), &[], &[], &[[1; 32]],
+                &resolves, &[issuer, member], None, EraseInflight::default()).await.unwrap();
+            assert!(marks.committed_entry(store.as_ref(), database, position).await.unwrap().is_none());
+            assert_eq!(marks.leased(database).await.unwrap().erase, None);
+            marks.advance(database, MaskingMark { erase: Some(position) }).await.unwrap();
+            let committed = marks.committed_entry(store.as_ref(), database, position).await.unwrap().unwrap();
+            assert_eq!(committed.resolves, resolves);
+            assert_eq!(committed.erase_by, Timestamp(20));
+            assert!(marks.committed_entry(store.as_ref(), database, position - 1).await.unwrap().is_none());
+        }
+        marks.advance(issuer, MaskingMark { erase: Some(7) }).await.unwrap();
+        assert!(marks.committed_entry(store.as_ref(), issuer, 7).await.is_err());
+        assert!(marks.committed_entry(store.as_ref(), issuer, 3).await.unwrap().is_some());
     }
 
     /// The fork family's closure: a unit the root's erase by unit closed is closed for a fork taken before the erase, a

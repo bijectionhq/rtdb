@@ -26,7 +26,9 @@ Every other family member owes the root's erase by unit a resolution of its own 
 The writer resolves the family closure before freezing a flush cut, including on park and on recovery of an open cut.
 Before admitting the uploaded files, it checks the closure again and re-uploads under the new mask if a resolution tainted a table during the upload.
 A member's resolving entry names the erase it resolves (`Entry.resolves`, the issuer and its position) beside the versions it erased and the units' digests, so its own erase job purges them and its own progress records evidence them (spec/erasure.allium, `EveryMemberResolvesTheFamilyErase`).
-`erase_ledger::family_resolutions` lists each live member with its resolving entry; the root's erase status reports `ErasePending.family_masked` once every member resolved, and `Purged` only once each member's erase job covered its resolution and settled its punctures (`FamilyEraseCompletesInTwoPhases`).
+`erase_ledger::family_resolutions` locates each live member's resolving entry.
+Hosted erase status reads the live masking mark before it opens the issuer's entry and before it counts any member's resolution.
+The root's erase status reports `ErasePending.family_masked` once every member's resolution is published and `Purged` once each member's erase job covered its resolution and settled its punctures (`FamilyEraseCompletesInTwoPhases`).
 
 ## Home and serving accounts
 
