@@ -88,6 +88,7 @@ fn api_harness() -> (Arc<LifecycleApi>, Arc<RecordingDispatcher>, ControlRecords
         60_000,
         Arc::new(AllowAuthorized),
         dispatcher.clone(),
+        rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,
     ));
     let api = LifecycleApi::new(desk.clone(), Pool::new("pool-1"), rtdb_effects::system::wall(), Arc::new(PlaceInPool { desk }));
     (api, dispatcher, records)

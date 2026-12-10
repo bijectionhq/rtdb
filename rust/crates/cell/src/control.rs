@@ -31,7 +31,7 @@ use crate::name::DatabaseName;
 use crate::peer::{self, Answer, Dialer, Handler};
 use crate::pool_envelope::{PoolClass, placement_pool};
 use crate::records::{
-    ControlFamily, ControlRecords, DatabaseClass, DropOrigin, DropRecord, HistoryPolicy,
+    ControlFamily, ControlRecords, DatabaseClass, DropOrigin, HistoryPolicy,
     JournalReply, JournalRequest, LifecycleOutcome, NameRecord, NamedRecord, Provisioned, QuarantineBound, QuarantineRecord, QuarantineStatus,
     ReceiptKey, RetryId, RouteAppender, RouteAppends,
     ScopeRef, ServingScope,
@@ -396,6 +396,7 @@ impl ControlPlane {
         dialer: Dialer,
         instance: Uuid,
         wall: Arc<dyn WallClock>,
+        legal_erasure_bound: Duration,
     ) -> (Arc<Self>, RouteAppender) {
         let grant_roots = crate::grant_roots::GrantRoots::new(registers.clone(), cell.clone());
         let registers = Registers::new(registers);
@@ -412,6 +413,7 @@ impl ControlPlane {
             MAX_FUTURE_SKEW_MILLIS,
             Arc::new(AllowAuthorized),
             dispatcher,
+            legal_erasure_bound,
         );
         (Arc::new(Self {
             grant_roots,
@@ -580,11 +582,7 @@ impl ControlPlane {
                     LifecycleReadAnswer::ForkTime { lo_micros, .. } => lo_micros,
                     other => return Err(unexpected_read(&other)),
                 };
-                let bound = i64::try_from(rtdb_history::erasure_time::LEGAL_ERASURE_BOUND.as_micros()).unwrap_or(i64::MAX);
-                let record = DropRecord {
-                    unreadable_by_micros: lo_micros.saturating_add(bound),
-                    origin: DropOrigin::default(),
-                };
+                let record = self.desk.drop_record(lo_micros, DropOrigin::default());
                 let scope = if quarantined { DropScope::EvenQuarantined } else { DropScope::Ordinary };
                 let (now, key) = self.fresh_receipt_key();
                 match self

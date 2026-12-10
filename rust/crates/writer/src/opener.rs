@@ -207,6 +207,12 @@ impl DatabaseOpener {
         self.domain.clone()
     }
 
+    /// `domainStorage.legalErasureBound` as configured for this deployment: the bound every erase and every database
+    /// drop this node admits is stamped with.
+    pub fn legal_erasure_bound(&self) -> Duration {
+        self.settings.legal_erasure_bound
+    }
+
     pub fn domain_name(&self) -> &str {
         self.domain.as_str()
     }

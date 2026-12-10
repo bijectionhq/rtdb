@@ -134,6 +134,7 @@ fn setup() -> (ControlRecords, LifecycleDesk) {
         records.clone(),
         Arc::new(NoopReporter),
         Arc::new(StubHeads::default()),
+        rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,
     ));
     let desk = LifecycleDesk::new(
         cell,
@@ -142,6 +143,7 @@ fn setup() -> (ControlRecords, LifecycleDesk) {
         60_000,
         Arc::new(AllowAuthorized),
         Arc::new(Direct(acts)),
+        rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,
     );
     (records, desk)
 }

@@ -992,11 +992,7 @@ impl LifecycleActs {
             return Ok(false);
         }
         let (lo, _) = self.heads.fork_time().await?;
-        let bound = i64::try_from(rtdb_history::erasure_time::LEGAL_ERASURE_BOUND.as_micros()).unwrap_or(i64::MAX);
-        let drop_record = DropRecord {
-            unreadable_by_micros: lo.saturating_add(bound),
-            origin: crate::records::DropOrigin::default(),
-        };
+        let drop_record = DropRecord::stamp(lo, self.legal_erasure_bound, crate::records::DropOrigin::default());
         let standing_set = self.heads.derive(db, self.standing_disposition(db)).await?;
         let dropped_set = self.heads.derive(db, Disposition::Ended(EndDisposition::Dropped)).await?;
         let decision = TerminalDecision::Dropped { end_position: view.position };

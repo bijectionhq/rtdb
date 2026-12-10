@@ -636,6 +636,17 @@ pub struct DropRecord {
     pub origin: DropOrigin,
 }
 
+impl DropRecord {
+    /// The record of a drop admitted when the keepers' witnessed time was at least `fork_time_lo_micros`, promising
+    /// unreadability within `legal_erasure_bound` of it. The bound is the one configured where the drop is admitted
+    /// (`domainStorage.legalErasureBound`); it is stamped here, once, and the record is create-only, so a later change
+    /// of the setting never moves this drop's deadline (K11).
+    pub fn stamp(fork_time_lo_micros: i64, legal_erasure_bound: Duration, origin: DropOrigin) -> Self {
+        let bound = i64::try_from(legal_erasure_bound.as_micros()).unwrap_or(i64::MAX);
+        Self { unreadable_by_micros: fork_time_lo_micros.saturating_add(bound), origin }
+    }
+}
+
 /// The admitted caller metadata of a drop, empty for an operator or timer drop.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

@@ -502,6 +502,7 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
             registers.control_records(),
             reporter,
             node_heads,
+            rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,
         ))
     };
     let (source, destination) = (lifecycle(&from), lifecycle(&to));

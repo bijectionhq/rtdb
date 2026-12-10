@@ -14,8 +14,8 @@
         "rust/crates/adapter-server/src/cell/lifecycle/hosted.rs"
       ],
       "require": {
-        "the drop records a checked keeper lower bound plus the legal erasure bound": "let\\s+lo_micros\\s*=\\s*self\\.fork_time_lower\\(caller,\\s*&name\\)\\.await\\.map_err\\(\\|e\\|\\s*refusal\\(&e\\)\\)\\?;\\s*let\\s+bound\\s*=\\s*i64::try_from\\(rtdb_history::erasure_time::LEGAL_ERASURE_BOUND\\.as_micros\\(\\)\\)\\.unwrap_or\\(i64::MAX\\);\\s*let\\s+record\\s*=\\s*DropRecord\\s*\\{\\s*unreadable_by_micros:\\s*lo_micros\\.saturating_add\\(bound\\),",
-        "the drop reply returns the recorded deadline": "LifecycleOutcome::Dropped\\s*\\{\\s*database,\\s*\\.\\.\\s*\\}\\s*=>\\s*\\{\\s*let\\s+recorded\\s*=\\s*self\\.desk\\.records\\(\\)\\.dropped\\(&self\\.pool,\\s*\\*database\\)\\.await\\?;[\\s\\S]*?Done::Dropped\\(proto::Dropped\\s*\\{\\s*database_id:\\s*wire\\(\\*database\\),\\s*unreadable_by_micros:\\s*record\\.unreadable_by_micros,\\s*caller_label:\\s*Some\\(Bytes::copy_from_slice\\(&record\\.origin\\.caller_label\\)\\),\\s*\\}\\)"
+        "the drop reply returns the recorded deadline": "LifecycleOutcome::Dropped\\s*\\{\\s*database,\\s*\\.\\.\\s*\\}\\s*=>\\s*\\{\\s*let\\s+recorded\\s*=\\s*self\\.desk\\.records\\(\\)\\.dropped\\(&self\\.pool,\\s*\\*database\\)\\.await\\?;[\\s\\S]*?Done::Dropped\\(proto::Dropped\\s*\\{\\s*database_id:\\s*wire\\(\\*database\\),\\s*unreadable_by_micros:\\s*record\\.unreadable_by_micros,\\s*caller_label:\\s*Some\\(Bytes::copy_from_slice\\(&record\\.origin\\.caller_label\\)\\),\\s*\\}\\)",
+        "the drop records a checked keeper lower bound, stamped under the desk's configured legal erasure bound (K11)": "let\\s+lo_micros\\s*=\\s*self\\.fork_time_lower\\(caller,\\s*&name\\)\\.await\\.map_err\\(\\|e\\|\\s*refusal\\(&e\\)\\)\\?;\\s*let\\s+record\\s*=\\s*self\\.desk\\.drop_record\\(lo_micros,"
       }
     },
     {
@@ -145,6 +145,92 @@
       ],
       "require": {
         "a disposal asking to fire later re-fires when it asked, and an admitted drop whose head never seals is a failure that escalates": "None => Ok\\(FireOutcome::Done\\),\\s*Some\\(at\\) => Ok\\(FireOutcome::Later \\{ at \\}\\),[\\s\\S]*?Head::Hot \\{ \\.\\. \\} \\| Head::Cold\\(\\.\\.\\) => Ok\\(FireOutcome::Failed \\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/desk.rs"
+      ],
+      "require": {
+        "every drop a desk admits is stamped with the bound the desk was configured with (K11)": "DropRecord::stamp\\(fork_time_lo_micros,\\s*self\\.legal_erasure_bound,\\s*origin\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/acts/verbs.rs"
+      ],
+      "require": {
+        "a drop a node ends itself is stamped with that node's configured bound (K11)": "DropRecord::stamp\\(lo,\\s*self\\.legal_erasure_bound,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/control.rs"
+      ],
+      "require": {
+        "the control plane's drop is stamped through its desk's configured bound (K11)": "let\\s+record\\s*=\\s*self\\.desk\\.drop_record\\(lo_micros,\\s*DropOrigin::default\\(\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/agent.rs"
+      ],
+      "require": {
+        "a node's lifecycle acts take the bound its storage domain is configured with (K11)": "databases\\.opener\\(\\)\\.legal_erasure_bound\\(\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/host/src/process.rs"
+      ],
+      "require": {
+        "a node's lifecycle desk takes the deployment's stated legal erasure bound (K11)": "lifecycle_acts\\.clone\\(\\),\\s*storage_configuration\\.domain_storage\\.legal_erasure_bound,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/host/src/control.rs"
+      ],
+      "require": {
+        "the control process's desk takes the deployment's stated legal erasure bound (K11)": "Arc::clone\\(&peer_wall\\),\\s*legal_erasure_bound\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/deploy/src/config.rs"
+      ],
+      "require": {
+        "the control process states its legal erasure bound from its configuration (K11)": "legal_erasure_bound:\\s*self\\.legal_erasure_bound_secs\\.map_or_else\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/control.rs",
+        "rust/crates/cell/src/records.rs",
+        "rust/crates/cell/src/lifecycle/acts/verbs.rs",
+        "rust/crates/adapter-server/src/cell/lifecycle/hosted.rs",
+        "rust/crates/host/src/control.rs",
+        "rust/crates/host/src/process.rs"
+      ],
+      "forbid": {
+        "a drop's deadline never carries the default bound: it comes from the configured bound or the stamped record (K11)": "LEGAL_ERASURE_BOUND|erasure_time::legal_erase_by\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/**/*.rs",
+        "rust/crates/adapter-server/src/**/*.rs",
+        "rust/crates/host/src/**/*.rs",
+        "rust/crates/deploy/src/**/*.rs",
+        "rust/crates/writer/src/**/*.rs",
+        "rust/crates/tx/src/**/*.rs",
+        "rust/crates/shard/src/**/*.rs",
+        "rust/crates/maintenance/src/**/*.rs",
+        "rust/crates/erasure/src/**/*.rs",
+        "rust/crates/fold-persisted/src/**/*.rs"
+      ],
+      "forbid": {
+        "no erase or drop deadline is a literal thirty days: it comes from the configured bound or the stamped record (K11)": "\\b30\\s*\\*\\s*24\\s*\\*|\\b30\\s*\\*\\s*86_?400\\b|\\b2_?592_?000\\b|\\b30\\s*\\*\\s*60\\s*\\*\\s*60\\s*\\*\\s*24\\b|(?:from_days|days)\\(\\s*30\\s*\\)"
       }
     }
   ]

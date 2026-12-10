@@ -324,6 +324,8 @@ pub struct LifecycleActs {
     records: ControlRecords,
     due_reporter: Arc<dyn DueReporter>,
     heads: Arc<dyn HeadAuthority>,
+    /// `domainStorage.legalErasureBound` as configured on this node; stamps the drops this node ends itself.
+    legal_erasure_bound: Duration,
 }
 
 impl LifecycleActs {
@@ -334,8 +336,9 @@ impl LifecycleActs {
         records: ControlRecords,
         due_reporter: Arc<dyn DueReporter>,
         heads: Arc<dyn HeadAuthority>,
+        legal_erasure_bound: Duration,
     ) -> Self {
-        Self { cell, pool, residency, records, due_reporter, heads }
+        Self { cell, pool, residency, records, due_reporter, heads, legal_erasure_bound }
     }
 
     pub fn residency(&self) -> &Arc<Residency> { &self.residency }
@@ -902,6 +905,7 @@ mod tests {
             records.clone(),
             trace.clone(),
             trace.clone(),
+            rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,
         );
         let db = Db(Uuid::from_u128(1));
         let id = SuspensionId { database_id: db.0, writer_epoch: 4, retry_key: b"k".to_vec() };
@@ -967,6 +971,7 @@ mod tests {
             records.clone(),
             trace.clone(),
             trace.clone(),
+            rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,
         );
         let db = Db(Uuid::from_u128(2));
         // writer_epoch (12) is strictly greater than head_version (4 -> 5 after suspend).
@@ -1042,6 +1047,7 @@ mod tests {
             records,
             trace.clone(),
             trace.clone(),
+            rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,
         );
         let db = Db(Uuid::from_u128(3));
         let tenancy = residency.tenancy(db);
@@ -1088,6 +1094,7 @@ mod tests {
             records.clone(),
             trace.clone(),
             trace.clone(),
+            rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,
         );
         (trace, acts, records, residency)
     }

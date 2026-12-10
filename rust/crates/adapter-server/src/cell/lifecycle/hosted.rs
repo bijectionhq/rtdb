@@ -151,11 +151,7 @@ impl LifecycleApi {
             None => return Err(gone(GoneCause::Unspecified)),
         };
         let lo_micros = self.fork_time_lower(caller, &name).await.map_err(|e| refusal(&e))?;
-        let bound = i64::try_from(rtdb_history::erasure_time::LEGAL_ERASURE_BOUND.as_micros()).unwrap_or(i64::MAX);
-        let record = DropRecord {
-            unreadable_by_micros: lo_micros.saturating_add(bound),
-            origin: DropOrigin::default(),
-        };
+        let record = self.desk.drop_record(lo_micros, DropOrigin::default());
         let (now, key) = self.receipt_key(caller, &[]);
         let req = LifecycleRequest::Drop {
             name,
@@ -183,15 +179,11 @@ impl LifecycleApi {
                 let scope = req.scope;
                 let name = self.resolve_name_for_db(scope.database_id).await.map_err(|e| refusal(&e))?;
                 let lo_micros = self.fork_time_lower(caller, &name).await.map_err(|e| refusal(&e))?;
-                let bound = i64::try_from(rtdb_history::erasure_time::LEGAL_ERASURE_BOUND.as_micros()).unwrap_or(i64::MAX);
-                let record = DropRecord {
-                    unreadable_by_micros: lo_micros.saturating_add(bound),
-                    origin: DropOrigin {
-                        caller_label: req.caller_label.to_vec(),
-                        retry: None,
-                        scope_epoch: Some(scope.writer_epoch),
-                    },
-                };
+                let record = self.desk.drop_record(lo_micros, DropOrigin {
+                    caller_label: req.caller_label.to_vec(),
+                    retry: None,
+                    scope_epoch: Some(scope.writer_epoch),
+                });
                 let (now, key) = self.receipt_key(caller, &req.retry_key);
                 let cell_req = LifecycleRequest::Drop {
                     name,

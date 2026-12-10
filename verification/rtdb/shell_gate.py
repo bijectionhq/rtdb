@@ -2657,10 +2657,56 @@ class ShellTests(unittest.TestCase):
             "Duration::from_secs(30 * 24 * 60 * 60)", ("Duration::from_secs(31 * 24 * 60 * 60)",),
         )
         self.check_rejected_replacements(
-            "drop-deadline", "the drop records a checked keeper lower bound plus the legal erasure bound",
-            "unreadable_by_micros: lo_micros.saturating_add(bound),", ("unreadable_by_micros: lo_micros,",),
+            "drop-deadline", "the drop records a checked keeper lower bound, stamped under the desk's configured legal erasure bound (K11)",
+            "self.desk.drop_record(lo_micros, ", ("self.desk.drop_record(0, ",),
             occurrences=2,
         )
+
+    def test_drop_deadlines_state_the_configured_bound(self):
+        shell = "drop-deadline"
+        default = "rtdb_history::erasure_time::LEGAL_ERASURE_BOUND"
+        for law, original, mutants in (
+            ("every drop a desk admits is stamped with the bound the desk was configured with (K11)",
+             "DropRecord::stamp(fork_time_lo_micros, self.legal_erasure_bound, origin)",
+             (f"DropRecord::stamp(fork_time_lo_micros, {default}, origin)",
+              "DropRecord::stamp(fork_time_lo_micros, std::time::Duration::ZERO, origin)")),
+            ("a drop a node ends itself is stamped with that node's configured bound (K11)",
+             "DropRecord::stamp(lo, self.legal_erasure_bound,",
+             (f"DropRecord::stamp(lo, {default},",)),
+            ("the control plane's drop is stamped through its desk's configured bound (K11)",
+             "let record = self.desk.drop_record(lo_micros, DropOrigin::default());",
+             (f"let record = DropRecord::stamp(lo_micros, {default}, DropOrigin::default());",)),
+            ("a node's lifecycle acts take the bound its storage domain is configured with (K11)",
+             "databases.opener().legal_erasure_bound(),",
+             (f"{default},",)),
+            ("a node's lifecycle desk takes the deployment's stated legal erasure bound (K11)",
+             "storage_configuration.domain_storage.legal_erasure_bound,",
+             (f"{default},",)),
+            ("the control process's desk takes the deployment's stated legal erasure bound (K11)",
+             "Arc::clone(&peer_wall), legal_erasure_bound);",
+             (f"Arc::clone(&peer_wall), {default});",)),
+            ("the control process states its legal erasure bound from its configuration (K11)",
+             "legal_erasure_bound: self.legal_erasure_bound_secs.map_or_else(",
+             ("legal_erasure_bound: None::<u64>.map_or_else(",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+        for law, original, mutants in (
+            ("a drop's deadline never carries the default bound: it comes from the configured bound or the stamped record (K11)",
+             "DropRecord::stamp(lo, self.legal_erasure_bound,",
+             (f"DropRecord::stamp(lo, {default},",)),
+            ("a drop's deadline never carries the default bound: it comes from the configured bound or the stamped record (K11)",
+             "pub struct ControlPlane {",
+             ("fn stray(now: Timestamp) { rtdb_history::erasure_time::legal_erase_by(now); }\npub struct ControlPlane {",)),
+            ("no erase or drop deadline is a literal thirty days: it comes from the configured bound or the stamped record (K11)",
+             "pub struct ControlPlane {",
+             ("const DROP_BOUND_SECS: u64 = 30 * 24 * 60 * 60;\npub struct ControlPlane {",
+              "const DROP_BOUND_SECS: u64 = 30 * 86_400;\npub struct ControlPlane {",
+              "const DROP_BOUND_SECS: u64 = 2_592_000;\npub struct ControlPlane {")),
+            ("no erase or drop deadline is a literal thirty days: it comes from the configured bound or the stamped record (K11)",
+             "const LEGAL_ERASURE_BOUND_SECS: u64 = rtdb_history::erasure_time::LEGAL_ERASURE_BOUND.as_secs();",
+             ("const LEGAL_ERASURE_BOUND_SECS: u64 = 30 * 24 * 60 * 60;",)),
+        ):
+            self.check_forbidden_replacements(shell, law, original, mutants)
         self.check_rejected_replacements(
             "fold-subfolds", "closed erasure positions never regress and open coalescing can only tighten",
             "update_with(newest, deadline, std::cmp::min)", ("update_with(newest, deadline, std::cmp::max)",),

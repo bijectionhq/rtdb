@@ -224,6 +224,10 @@ pub struct ControlProcess {
     pub assignment_root: Option<AssignmentRoot>,
     #[serde(default)]
     pub genesis_databases: Vec<GenesisDatabase>,
+    /// `domainStorage.legalErasureBound` in seconds, which every database drop the control process admits states its
+    /// deadline under (K11). Absent, the documented default of the same setting on a node.
+    #[serde(default)]
+    pub legal_erasure_bound_secs: Option<u64>,
 }
 
 fn enabled() -> bool { true }
@@ -486,6 +490,9 @@ impl ControlProcess {
                 home_account: self.home_account.clone(),
                 assignment_root: self.assignment_root.clone(),
                 genesis_databases: self.genesis_databases.clone(),
+                legal_erasure_bound: self.legal_erasure_bound_secs.map_or_else(
+                    || rtdb_host::config::DomainSettings::default().legal_erasure_bound, Duration::from_secs,
+                ),
             }),
         }
     }

@@ -433,6 +433,7 @@ impl Agent {
             let acts = Arc::new(LifecycleActs::new(
                 cell_id.clone(), pool.clone(), Arc::clone(&tenancies),
                 registers.control_records().with_route_control(route_control), reporter, node_heads,
+                databases.opener().legal_erasure_bound(),
             ));
             Residency::new(
                 me.clone(), Arc::clone(&monotonic), acts, seats, presence.clone(), standing, databases.clone(),

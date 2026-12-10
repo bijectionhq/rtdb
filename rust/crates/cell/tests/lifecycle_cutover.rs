@@ -291,6 +291,7 @@ fn harness() -> (ControlRecords, Arc<FakeHeads>, Arc<LifecycleActs>, Arc<DirectD
         records.clone(),
         heads.clone(),
         heads.clone(),
+        rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,
     ));
     let dispatcher = Arc::new(DirectDispatcher { acts: acts.clone(), dispatches: Mutex::new(Vec::new()) });
     let policy = HistoryPolicy::new(Duration::from_secs(3600), Duration::from_secs(86_400)).unwrap();
@@ -301,6 +302,7 @@ fn harness() -> (ControlRecords, Arc<FakeHeads>, Arc<LifecycleActs>, Arc<DirectD
         30_000,
         Arc::new(AllowAll),
         dispatcher.clone(),
+        rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,
     );
     (records, heads, acts, dispatcher, desk)
 }
@@ -1011,6 +1013,7 @@ fn due_harness_on(registers: rtdb_cell::registers::Registers) -> DueHarness {
         records.clone(),
         heads.clone(),
         heads.clone(),
+        rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,
     ));
     let sources = Arc::new(RecordingSourceDue::default());
     let work = Arc::new(RecordingPoolWork::default());

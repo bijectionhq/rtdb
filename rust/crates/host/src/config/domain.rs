@@ -49,7 +49,7 @@ impl Default for DomainSettings {
 const COLLECTION_INTERVAL_SECS: u64 = 10 * 60;
 const JOB_INTERVAL_SECS: u64 = 30;
 const ERASE_INFLIGHT_SECS: u64 = 60 * 60;
-const LEGAL_ERASURE_BOUND_SECS: u64 = 30 * 24 * 60 * 60;
+const LEGAL_ERASURE_BOUND_SECS: u64 = rtdb_history::erasure_time::LEGAL_ERASURE_BOUND.as_secs();
 const ERASE_REWRITE_BOUND_SECS: u64 = 28 * 24 * 60 * 60;
 const ERASE_WINDOW_SECS: u64 = 24 * 60 * 60;
 const ERASE_REWRITE_THROUGHPUT: u64 = 64 << 20;

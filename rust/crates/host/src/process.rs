@@ -531,6 +531,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
         60_000,
         Arc::new(AllowAuthorized),
         lifecycle_acts.clone(),
+        storage_configuration.domain_storage.legal_erasure_bound,
     ));
     // SHARD-v2 R4: the shard peer front is built only where the node serves home to remote shards; a node of databases of
     // one shard, and a node whose shards all run in process, builds none and listens on nothing for it. The databases'

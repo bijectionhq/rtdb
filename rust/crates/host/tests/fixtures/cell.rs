@@ -751,6 +751,7 @@ pub fn node(
         registers.control_records(),
         reporter,
         node_heads,
+        rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,
     ));
     let pool_work = Arc::new(NodePoolDueWork::new(
         Arc::clone(effects.wall()),

@@ -1016,6 +1016,7 @@ mod pool_desk {
         let pool = Arc::new(AnsweringPool { records: records.clone(), acts: Mutex::default() });
         let desk = Arc::new(LifecycleDesk::new(
             Cell::new("c"), records, HistoryPolicy::default(), 60_000, access.clone(), pool.clone(),
+            rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,
         ));
         let placement = Arc::new(TestPlacement(desk.clone()));
         (Arc::new(PoolLifecycle::new(desk, Pool::new("p"), rtdb_effects::system::wall(), placement)), access, pool)
@@ -1298,7 +1299,7 @@ async fn signed_grant_root_rotation_through_a_tls_node_changes_the_rule_in_every
         placement_load: None,
     };
     let control_member = write_member(&control, MemberRole::Control { addr: control_listener.local_addr().to_string() });
-    let (plane, appender) = ControlPlane::new(store.space().clone(), cell.clone(), control_dialer, control_member.instance, Arc::clone(wall));
+    let (plane, appender) = ControlPlane::new(store.space().clone(), cell.clone(), control_dialer, control_member.instance, Arc::clone(wall), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
     let node_member = write_member(&node, MemberRole::Node {
         writer_key: node.key_digest(), addr: "127.0.0.1:1".into(), peer_cache: None,
         cache: None, schemas: Default::default(), draining: false,
