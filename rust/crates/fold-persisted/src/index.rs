@@ -14,7 +14,7 @@
 pub mod derive;
 pub mod sql;
 
-use std::{collections::BTreeMap, sync::Arc};
+use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_blob::error::Error as StorageError;
 use rtdb_budget::memory::MemoryBudget;
@@ -30,7 +30,7 @@ use rtdb_unit_store::unit_store::UnitStore;
 use crate::catalog::{Admission, CatalogTrie, PublishedObject};
 use crate::head::HeadState;
 use rtdb_format::event::StoredEvent;
-use crate::snapshot::Snapshot;
+use crate::snapshot::{Snapshot, stored_event_slot, unit_mask_column};
 use futures::{StreamExt, TryStreamExt};
 use tokio_util::sync::CancellationToken;
 
@@ -412,8 +412,63 @@ pub async fn repaired_sections_at(
         let runs = file_sections(snapshot, storage, trie, key, repair, range, &mut memory).await?;
         sections.extend(runs);
     }
-    let mask = EraseMask::for_sections(&sections, |version| hidden(erased, &key.table, version));
+    let mask = section_mask(snapshot, storage, &key.table, &sections, cut, repair.memory, &mut memory).await?;
     Ok(IndexSections { sections: sections.into(), mask: Arc::new(mask), cut, _memory: vec![Arc::new(memory)] })
+}
+
+/// A retraction can name a put from a different segment. Check the original version's
+/// attachments within the same snapshot before either sign contributes to an answer.
+async fn section_mask(
+    snapshot: &Snapshot, storage: &Arc<BufferPool>, table: &TableRef, sections: &[Section], cut: u64,
+    budget: &Arc<MemoryBudget>, memory: &mut Admission,
+) -> Result<EraseMask> {
+    let erased = snapshot.lineage_erasures();
+    let mut mask = EraseMask::for_sections(sections, |version| hidden(erased, table, version));
+    let Some(column) = unit_mask_column(erased, table) else { return Ok(mask) };
+    let mut scratch = Admission::read(budget)?;
+    let mut versions = BTreeSet::new();
+    for entry in sections.iter().flat_map(Section::entries) {
+        if entry.at <= cut && !mask.hides(&entry.version) && versions.insert(entry.version) {
+            scratch.charge(96)?;
+        }
+    }
+    if versions.is_empty() { return Ok(mask) }
+    let mut iids = Vec::new();
+    for version in &versions {
+        let iid = Iid(version.iid);
+        if iids.last() != Some(&iid) {
+            scratch.charge(2 * std::mem::size_of::<Iid>() as u64)?;
+            iids.push(iid);
+        }
+    }
+    let selected = crate::persisted::EventSelection::Selected(&iids);
+    let columns = [column.to_owned()];
+    let mut observe = |event: StoredEvent| {
+        let version = derive::version_of(&event);
+        if versions.contains(&version) && !mask.hides(&version) && stored_event_slot(erased, table, &event).is_some() {
+            memory.charge(2 * std::mem::size_of::<VersionId>() as u64)?;
+            mask.extend([version]);
+        }
+        Ok(())
+    };
+    for segment in snapshot.iter_segments(table) {
+        for row in segment.ordered_events()? {
+            if selected.meets(row.header.iid, row.header.iid) {
+                let source = row.source;
+                observe(source.batch.view().read_event_with_put_columns(source.row, Some(&columns))?)?;
+            }
+        }
+    }
+    if let Some(entry) = snapshot.table_entry(table) {
+        let cancellation = CancellationToken::new();
+        for trie in snapshot.trie_entries(table) {
+            if !trie.may_contain_units(erased.closed_units().map(rtdb_value::unit_digest::UnitDigest))? { continue; }
+            crate::persisted::trie_events_in(storage, budget, &cancellation, &entry.slug, trie, selected, Some(&columns), |event| {
+                if trie.hides(&event.header()) { Ok(()) } else { observe(event) }
+            }).await?;
+        }
+    }
+    Ok(mask)
 }
 
 /// Reads a complete set of runs, or derives all of them again if one is missing or damaged.
@@ -507,6 +562,51 @@ mod tests {
             key: key.to_vec(), version: VersionId { iid: [iid; 16], system_from: i64::from(iid), ordinal: 0 }, at,
             time: i64::try_from(at).unwrap_or(i64::MAX), sign,
             payload: Vec::new(), summary: Summary { rows: 1, length: 0, sums: Vec::new() },
+        }
+    }
+
+    #[tokio::test]
+    async fn a_unit_mask_excludes_both_signs_of_only_the_matching_version() {
+        use crate::live::{IndexBatch, LiveIndex, LiveTable, TableWrite};
+        use rtdb_format::{event::StoredOperation, trie::TrieConfig};
+        use rtdb_value::{ordered::StructFields, position::{TransactionKey, TxId}, time::Interval, unit_digest::UnitDigest, value::Value};
+
+        let memory = MemoryBudget::new(1 << 24);
+        let storage = Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));
+        let table = TableRef::new("app", "rows");
+        let put = |at, unit: &[u8]| StoredEvent {
+            position: None, origin: None, entity_key: None, commit_position: 0, iid: Iid([1; 16]), system_from: Timestamp(at),
+            valid_time: Interval::ALL, recency: None, operation: StoredOperation::Put(StructFields::from([
+                (rtdb_typed::model::UNITS.into(), Value::list(vec![Value::Binary(unit.to_vec())])),
+            ])),
+        };
+        let closed = put(1, b"closed");
+        let kept = put(2, b"kept");
+        let mut segment = LiveTable::new(table.clone(), TrieConfig::default());
+        for event in [&closed, &kept] {
+            let rows = IndexBatch::copy_events(std::slice::from_ref(event), &StructFields::new(), &memory).unwrap();
+            segment = segment.append(&TableWrite::new(StructFields::new(), Some(rows)), event.system_from).unwrap();
+        }
+        let snapshot = Snapshot::new(Arc::default(), Arc::default(), Arc::new(LiveIndex::new(None, TrieConfig::default())),
+            rtdb_keys::memory::lineage_keys()).with_transaction_segments(
+                TransactionKey { tx_id: TxId(3), system_time: Timestamp(3) },
+                &BTreeMap::from([(table.clone(), Arc::new(segment))]),
+            ).unwrap();
+        let mut masks = LineageErasures::default();
+        masks.close_units([UnitDigest::of(b"closed").0]);
+        let snapshot = snapshot.with_lineage_erasures(Arc::new(masks));
+        let hidden = derive::version_of(&closed);
+        let redacted = SignedEntry { version: hidden, ..entry(b"hidden", 1, 1, Sign::Plus) };
+        let retraction = SignedEntry { version: hidden, ..entry(b"hidden", 1, 3, Sign::Minus) };
+        let mut assertion = entry(b"kept", 1, 2, Sign::Plus);
+        assertion.version = derive::version_of(&kept);
+        let sections = [Section::new(vec![redacted, assertion.clone()]), Section::new(vec![retraction])];
+        for cut in [2, 3] {
+            let mask = section_mask(&snapshot, &storage, &table, &sections, cut, &memory, &mut Admission::read(&memory).unwrap()).await.unwrap();
+            assert!(mask.hides(&hidden));
+            let found = IndexRead::new(&sections, cut, &mask).entries(&(Vec::new(), Vec::new()), rtdb_index::section::ScanDirection::Forward)
+                .cloned().collect::<Vec<_>>();
+            assert_eq!(found, [assertion.clone()]);
         }
     }
 

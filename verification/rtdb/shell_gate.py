@@ -591,8 +591,8 @@ class ShellTests(unittest.TestCase):
             ("a compaction descriptor carries its own output's filter",
              "unit_filter: Some(unit_filter),", "unit_filter: None,"),
             ("a missing filter cannot rule out a segment",
-             "let Some(filter) = self.unit_filter.as_deref() else { return Ok(true) };",
-             "let Some(filter) = self.unit_filter.as_deref() else { return Ok(false) };"),
+             "let Some(filter) = filter else { return Ok(true) };",
+             "let Some(filter) = filter else { return Ok(false) };"),
             ("the filter hashes every binary attachment in each written put",
              "for unit in units.iter() {", "for unit in units.iter().take(1) {"),
             ("a candidate is retained when any probed digest is positive",
@@ -643,6 +643,33 @@ class ShellTests(unittest.TestCase):
              "Ok(_) if prepared => return Err", ("Ok(_) if false => return Err",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutations)
+
+    def test_a_signed_read_applies_the_original_versions_committed_unit_mask(self):
+        shell = "captured-erasure"
+        for law, original, mutants in (
+            ("a signed read carries the attachment mask into the returned sections",
+             "let mask = section_mask(snapshot, storage, &key.table, &sections, cut, repair.memory, &mut memory).await?;",
+             ("let mask = EraseMask::for_sections(&sections, |version| hidden(erased, &key.table, version));",)),
+            ("both signs nominate their exact version and both are hidden by one unit match",
+             "entry.at <= cut && !mask.hides(&entry.version) && versions.insert(entry.version)",
+             ("entry.sign == Sign::Plus && entry.at <= cut && versions.insert(entry.version)",)),
+            ("both signs nominate their exact version and both are hidden by one unit match",
+             "stored_event_slot(erased, table, &event).is_some()",
+             ("erased.table(table).is_some()",)),
+            ("the signed mask checks live rows and matching original file versions under the fork cap",
+             "if trie.hides(&event.header()) { Ok(()) } else { observe(event) }",
+             ("observe(event)",)),
+            ("the signed mask checks live rows and matching original file versions under the fork cap",
+             "if !trie.may_contain_units(erased.closed_units().map(rtdb_value::unit_digest::UnitDigest))? { continue; }",
+             ("if trie.may_contain_units(erased.closed_units().map(rtdb_value::unit_digest::UnitDigest))? { continue; }",)),
+            ("published epochs cannot substitute for sections when they lack the unit or historical mask",
+             "erasures.has_inherited_unit_masks() && crate::snapshot::unit_mask_column(erasures, &key.table).is_some()",
+             ("false",)),
+            ("published epochs cannot substitute for sections when they lack the unit or historical mask",
+             "table.exact().any(|(_, _, erased_at)| erased_at > system_time)",
+             ("false",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
 
     def test_a_frozen_flush_masks_attached_unit_rows_and_their_entries(self):
         shell = "captured-erasure"

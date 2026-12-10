@@ -65,15 +65,19 @@ fn digest_hashes(digest: UnitDigest) -> (i32, i32) {
 impl publication::File {
     /// False only when this segment's authenticated descriptor supplies negative evidence for every requested unit.
     pub fn may_contain_units(&self, units: impl IntoIterator<Item = UnitDigest>) -> Result<bool> {
-        let mut units = units.into_iter();
-        let Some(first) = units.next() else { return Ok(false) };
-        let Some(filter) = self.unit_filter.as_deref() else { return Ok(true) };
-        let filter = BloomFilter::from_bytes(filter)?;
-        Ok(std::iter::once(first).chain(units).any(|unit| {
-            let (first, step) = digest_hashes(unit);
-            filter.contains_hashes(first, step)
-        }))
+        may_contain_units(self.unit_filter.as_deref(), units)
     }
+}
+
+pub(super) fn may_contain_units(filter: Option<&[u8]>, units: impl IntoIterator<Item = UnitDigest>) -> Result<bool> {
+    let mut units = units.into_iter();
+    let Some(first) = units.next() else { return Ok(false) };
+    let Some(filter) = filter else { return Ok(true) };
+    let filter = BloomFilter::from_bytes(filter)?;
+    Ok(std::iter::once(first).chain(units).any(|unit| {
+        let (first, step) = digest_hashes(unit);
+        filter.contains_hashes(first, step)
+    }))
 }
 
 #[cfg(test)]

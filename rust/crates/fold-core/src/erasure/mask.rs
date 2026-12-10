@@ -250,6 +250,11 @@ impl LineageErasures {
 
     pub fn has_closed_units(&self) -> bool { !self.closed.is_empty() }
 
+    pub fn closed_units(&self) -> impl Iterator<Item = [u8; 32]> + '_ { self.closed.iter().copied() }
+
+    /// An inherited mask can reach versions beyond the coordinates in the issuer's ledger.
+    pub fn has_inherited_unit_masks(&self) -> bool { !self.family.is_empty() }
+
     /// Records the erase by unit `issuer` issued at `position`, closing `units`: an entry of a ledger read as the
     /// issuer's, not as a resolution of another's. Records nothing for an erase that closed no unit.
     pub fn issue_family(&mut self, issuer: [u8; 16], position: u64, units: impl IntoIterator<Item = [u8; 32]>) {

@@ -237,6 +237,10 @@ Held query and typed answer delivery check the current family closure against th
 Decoded typed history and SQL scans compare put attachments to the unit digests in their admitted family mask.
 A unit match becomes a tombstone at the original version's coordinate and valid-time interval before row selection.
 Projected reads fetch the unit column for the mask even when the caller omits it.
+Signed sections apply the same mask to assertions and retractions by the original version's IID, system time and ordinal.
+The reader checks the attachment column in candidate segments, including where the retraction lives in another segment.
+Only a negative authenticated unit filter rules out a segment before the check.
+For an inherited unit mask, text reads use exact masked section summaries when epoch evidence cannot account for fork-local versions.
 
 ## Followed reads
 

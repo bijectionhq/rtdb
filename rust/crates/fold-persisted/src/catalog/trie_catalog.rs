@@ -95,6 +95,7 @@ pub enum TrieObjects {
         metadata: PublishedObject,
         derived: Vec<(trie_pb::ArtefactRecord, PublishedObject)>,
         sections: TrieSections,
+        unit_filter: Option<Arc<[u8]>>,
     },
 }
 
@@ -167,6 +168,7 @@ impl CatalogTrie {
         let objects = TrieObjects::Published {
             data: PublishedObject::of(&descriptor.data, "data")?, metadata: PublishedObject::of(&descriptor.metadata, "metadata")?, derived,
             sections: TrieSections::of(descriptor)?,
+            unit_filter: descriptor.unit_filter.as_deref().map(Arc::from),
         };
         let iids = descriptor.summary.as_ref().map(catalog_pb::publication::Summary::iid_prefixes).transpose()?.flatten();
         Ok(Self { key, data_file_size, metadata: descriptor.summary.as_ref().and_then(|summary| summary.metadata.clone()),
@@ -186,6 +188,14 @@ impl CatalogTrie {
             TrieObjects::Published { sections, .. } => sections,
             TrieObjects::Keyed => &NO_SECTIONS,
         }
+    }
+
+    pub(crate) fn may_contain_units(&self, units: impl IntoIterator<Item = rtdb_value::unit_digest::UnitDigest>) -> Result<bool> {
+        let filter = match &self.objects {
+            TrieObjects::Keyed => None,
+            TrieObjects::Published { unit_filter, .. } => unit_filter.as_deref(),
+        };
+        super::unit_filter::may_contain_units(filter, units)
     }
 
     /// This trie read under a fork's cap.

@@ -2,6 +2,24 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/fold-persisted/src/index.rs"
+      ],
+      "require": {
+        "a signed read carries the attachment mask into the returned sections": "let mask = section_mask\\(snapshot, storage, &key\\.table, &sections, cut, repair\\.memory, &mut memory\\)\\.await\\?;\\s*Ok\\(IndexSections \\{ sections: sections\\.into\\(\\), mask: Arc::new\\(mask\\), cut,",
+        "both signs nominate their exact version and both are hidden by one unit match": "for entry in sections\\.iter\\(\\)\\.flat_map\\(Section::entries\\) \\{\\s*if entry\\.at <= cut && !mask\\.hides\\(&entry\\.version\\) && versions\\.insert\\(entry\\.version\\)[\\s\\S]*?let version = derive::version_of\\(&event\\);\\s*if versions\\.contains\\(&version\\) && !mask\\.hides\\(&version\\) && stored_event_slot\\(erased, table, &event\\)\\.is_some\\(\\) \\{\\s*memory\\.charge\\([^;]+;\\s*mask\\.extend\\(\\[version\\]\\);",
+        "the signed mask checks live rows and matching original file versions under the fork cap": "for segment in snapshot\\.iter_segments\\(table\\) \\{[\\s\\S]*?observe\\(source\\.batch\\.view\\(\\)\\.read_event_with_put_columns\\(source\\.row, Some\\(&columns\\)\\)\\?\\)\\?;[\\s\\S]*?for trie in snapshot\\.trie_entries\\(table\\) \\{\\s*if !trie\\.may_contain_units\\(erased\\.closed_units\\(\\)\\.map\\(rtdb_value::unit_digest::UnitDigest\\)\\)\\? \\{ continue; \\}\\s*crate::persisted::trie_events_in\\(storage, budget, &cancellation, &entry\\.slug, trie, selected, Some\\(&columns\\), \\|event\\| \\{\\s*if trie\\.hides\\(&event\\.header\\(\\)\\) \\{ Ok\\(\\(\\)\\) \\} else \\{ observe\\(event\\) \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/read.rs"
+      ],
+      "require": {
+        "published epochs cannot substitute for sections when they lack the unit or historical mask": "if erasures\\.has_inherited_unit_masks\\(\\) && crate::snapshot::unit_mask_column\\(erasures, &key\\.table\\)\\.is_some\\(\\) \\{\\s*return Ok\\(None\\);\\s*\\}\\s*if erasures\\.table\\(&key\\.table\\)\\.is_some_and\\(\\|table\\| \\{\\s*table\\.exact\\(\\)\\.any\\(\\|\\(_, _, erased_at\\)\\| erased_at > system_time\\)\\s*\\|\\| table\\.marks\\(\\)\\.any\\(\\|\\(_, mark\\)\\| mark\\.time > system_time\\)\\s*\\}\\) \\{\\s*return Ok\\(None\\);"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/fold-persisted/src/read.rs"
       ],
       "require": {

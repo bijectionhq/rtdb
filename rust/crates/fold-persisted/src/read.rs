@@ -171,6 +171,17 @@ pub fn published_text_statistics_at_clock(
     if !head.meta.admits_text_statistics(&key.table, erasures) {
         return Ok(None);
     }
+    // An issuer's coordinates cannot certify a fork's historical text epochs.
+    // Exact summaries net the signed entries under the captured unit mask.
+    if erasures.has_inherited_unit_masks() && crate::snapshot::unit_mask_column(erasures, &key.table).is_some() {
+        return Ok(None);
+    }
+    if erasures.table(&key.table).is_some_and(|table| {
+        table.exact().any(|(_, _, erased_at)| erased_at > system_time)
+            || table.marks().any(|(_, mark)| mark.time > system_time)
+    }) {
+        return Ok(None);
+    }
     let visibility = head.meta.visibility_at(&key.table, system_time).map(|held| held.column.as_str());
     let Some(epochs) = head.meta.text_epochs(key, place).filter(|epochs| epochs.matches_visibility(visibility)) else {
         return Ok(None);

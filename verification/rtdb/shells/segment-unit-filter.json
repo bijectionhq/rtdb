@@ -30,7 +30,7 @@
         "rust/crates/fold-persisted/src/catalog/unit_filter.rs"
       ],
       "require": {
-        "a missing filter cannot rule out a segment": "let Some\\(filter\\) = self\\.unit_filter\\.as_deref\\(\\) else \\{ return Ok\\(true\\) \\};",
+        "a missing filter cannot rule out a segment": "let Some\\(filter\\) = filter else \\{ return Ok\\(true\\) \\};",
         "the filter hashes every binary attachment in each written put": "for unit in units\\.iter\\(\\) \\{\\s*if let Value::Binary\\(unit\\) = unit\\.as_ref\\(\\) \\{\\s*self\\.insert\\(UnitDigest::of\\(unit\\), memory\\)\\?;",
         "a candidate is retained when any probed digest is positive": "std::iter::once\\(first\\)\\.chain\\(units\\)\\.any\\(\\|unit\\| \\{\\s*let \\(first, step\\) = digest_hashes\\(unit\\);\\s*filter\\.contains_hashes\\(first, step\\)"
       }

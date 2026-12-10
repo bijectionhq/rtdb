@@ -119,7 +119,7 @@
         "rust/crates/fold-persisted/src/read.rs"
       ],
       "require": {
-        "an unapplied ancestor mask refuses the old text statistics": "if !head\\.meta\\.admits_text_statistics\\(&key\\.table, erasures\\) \\{\\s*return Ok\\(None\\);\\s*\\}\\s*let visibility = head\\.meta\\.visibility_at\\([^;]*;\\s*let Some\\(epochs\\) = head\\.meta\\.text_epochs\\(key, place\\)\\.filter\\(\\|epochs\\| epochs\\.matches_visibility\\(visibility\\)\\)",
+        "an unapplied ancestor mask refuses the old text statistics": "if !head\\.meta\\.admits_text_statistics\\(&key\\.table, erasures\\) \\{\\s*return Ok\\(None\\);\\s*\\}[\\s\\S]*?let visibility = head\\.meta\\.visibility_at\\([^;]*;\\s*let Some\\(epochs\\) = head\\.meta\\.text_epochs\\(key, place\\)\\.filter\\(\\|epochs\\| epochs\\.matches_visibility\\(visibility\\)\\)",
         "a restricted corpus selects only readable label digests": "(?s)let allowed = match access \\{\\s*RowAccess::All => None,\\s*RowAccess::Labels\\(labels\\) => Some\\(labels\\.iter\\(\\)\\.filter\\(\\|label\\| !label\\.is_empty\\(\\)\\)\\s*\\.map\\(\\|label\\| Some\\(lineage\\.text_statistics_label\\(label\\)\\)\\)\\),\\s*RowAccess::Hidden => return Ok\\(None\\),\\s*\\};\\s*epochs\\.select\\([^;]*, allowed, &terms, limit\\)"
       }
     },

@@ -599,6 +599,9 @@ entity FollowedRead {
     -- A read naming an exact position is answered at exactly that position once the replica has applied it.
     -- Bounded admission reads the active head register and durable family closure before waiting for replica apply.
     -- An exact mirror can be reused only when every current masking mark still agrees with its captured ledger prefix.
+    -- Signed reads check the original version's unit attachments under that prefix before either assertion or retraction contributes.
+    -- A segment filter can rule out a unit match, while a positive or missing filter requires the exact attachment check.
+    -- An inherited unit mask can reach versions beyond the issuer's recorded coordinates, so uncertified text epochs give way to exact masked sections.
     -- AtLeast and Exact refuse CutRetired when the requested bound or selected cut is below the observed floor, including when the follower has yet to fold a raise its writer already answered.
     -- A bound below the live floor is refused before resolving family masks.
     -- A replica without the live floor source cannot admit the read; a granted capture uses the member's current durable masks.
