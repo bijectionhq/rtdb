@@ -95,8 +95,15 @@ impl RowAddresses {
 
     /// The original writer positions that have routing evidence.
     pub fn positioned_rows(&self) -> Option<impl ExactSizeIterator<Item = (&RowAddress, [u8; 32])>> {
+        self.positioned_rows_from(None)
+    }
+
+    /// Seek to the inclusive receipt without re-examining the consumed prefix of a wide commit.
+    pub fn positioned_rows_from(&self, first: Option<[u8; 32]>) -> Option<impl ExactSizeIterator<Item = (&RowAddress, [u8; 32])>> {
         let Events::Routed(routed) = &self.events else { return None; };
-        routed.writer_receipts.as_ref().map(|receipts| routed.rows.iter().zip(receipts.iter().copied()))
+        let receipts = routed.writer_receipts.as_ref()?;
+        let start = first.map_or(0, |first| receipts.partition_point(|receipt| *receipt < first));
+        Some(routed.rows[start..].iter().zip(receipts[start..].iter().copied()))
     }
 
     pub fn local_slots(&self) -> Option<&[RowSlot]> {

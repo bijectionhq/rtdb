@@ -21,7 +21,7 @@
         "rust/crates/database/src/serving.rs"
       ],
       "require": {
-        "a typed feed over explicit places is bounded by those places' owners, and waits on no other shard (SHARD-v2 R58)": "let\\s+scope\\s+=\\s+reads\\.owners_of_places\\(selected\\.as_ref\\(\\),\\s+after,\\s+window_end\\)\\?;[\\s\\S]*?let\\s+through_all\\s+=\\s+reads\\.fresh\\(\\&scope,\\s+basis\\)\\.await\\?;",
+        "a typed feed over explicit places is bounded by those places' owners, and waits on no other shard (SHARD-v2 R58)": "let\\s+mut\\s+scope\\s+=\\s+reads\\.owners_of_places\\(selected\\.as_ref\\(\\),\\s+after,\\s+window_end\\)\\?;\\s*if request\\.scan_events\\.is_some\\(\\) && selected\\.is_none\\(\\) \\{\\s*for change in reads\\.placement\\.changes\\(after\\.0, window_end\\.0\\) \\{\\s*scope\\.extend\\(change\\.from\\);[\\s\\S]*?let\\s+through_all\\s+=\\s+reads\\.fresh\\(\\&scope,\\s+basis\\)\\.await\\?;",
         "the places a feed selects are the places its key ranges name whole, and any other range follows every shard (SHARD-v2 R58)": "rtdb_value::place::places_of_ranges\\(\\&request\\.ranges\\)"
       }
     },

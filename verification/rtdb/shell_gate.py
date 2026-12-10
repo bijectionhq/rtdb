@@ -10665,7 +10665,7 @@ class ShellTests(unittest.TestCase):
              'let through_time = line_time(&source, owners, line, through).await?;',
              ('let through_time = home.cut().system_time;',)),
             ('the placement changes of the window come with the page (SHARD-v2 typed reads)',
-             'placements: placements(after, through),',
+             'placements: placement.changes(after, through),',
              ('placements: Vec::new(),',)),
             ("a touch belongs to the owner of its place at the touch's version (SHARD-v2 typed reads)",
              'Ok(reads.owner_at(cell, rtdb_value::coord::Version(touch.at))?.shard == shard)',
@@ -11142,7 +11142,11 @@ class ShellTests(unittest.TestCase):
             ("a typed feed over explicit places is bounded by those places' owners, and waits on no other shard (SHARD-v2 R58)",
              "let through_all = reads.fresh(&scope, basis).await?;", ("let through_all = reads.fresh(&reads.every_shard(), basis).await?;",)),
             ("a typed feed over explicit places is bounded by those places' owners, and waits on no other shard (SHARD-v2 R58)",
-             "let scope = reads.owners_of_places(selected.as_ref(), after, window_end)?;", ("let scope = reads.every_shard();",)),
+             "let mut scope = reads.owners_of_places(selected.as_ref(), after, window_end)?;", ("let mut scope = reads.every_shard();",)),
+            ("a typed feed over explicit places is bounded by those places' owners, and waits on no other shard (SHARD-v2 R58)",
+             "if request.scan_events.is_some() && selected.is_none() {", ("if request.scan_events.is_some() {",)),
+            ("a typed feed over explicit places is bounded by those places' owners, and waits on no other shard (SHARD-v2 R58)",
+             "scope.extend(change.from);", ("scope.insert(change.to.shard);",)),
             ("the places a feed selects are the places its key ranges name whole, and any other range follows every shard (SHARD-v2 R58)",
              "rtdb_value::place::places_of_ranges(&request.ranges)", ("None::<std::collections::BTreeSet<Vec<u8>>>",)),
             ("a placed typed read pins and waits on the owners of the places its queries name, never every shard unless a query follows every place (SHARD-v2 R58)",
@@ -12639,8 +12643,8 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             "change-feed", "hosted redacted events keep the receipt of the writer event without reading its images",
-            "if !request.retains_event(at, receipt) { continue; }\n                let change = match &event.operation",
-            ("if false { continue; }\n                let change = match &event.operation",),
+            "if !request.retains_event(at, receipt) { continue; }\n                if !within_frontier(at, receipt) { continue; }\n                let change = match &event.operation",
+            ("if false { continue; }\n                if !within_frontier(at, receipt) { continue; }\n                let change = match &event.operation",),
         )
 
     def test_hosted_erased_images_keep_ordered_writer_receipts(self):
@@ -12662,6 +12666,25 @@ class ShellTests(unittest.TestCase):
             "admits_reader(scope, &Access { governed })",
             ("true",),
         )
+
+    def test_hosted_positioned_change_pages_stop_at_the_admitted_owner_frontier(self):
+        for law, original, mutant in (
+            ("positioned feed scans signed historical owners at its inclusive receipt with bounded work",
+             "commit.positioned_rows_from(after).into_iter().flatten()", "commit.positioned_rows().into_iter().flatten()"),
+            ("positioned feed scans signed historical owners at its inclusive receipt with bounded work",
+             "bytes: u64::MAX, examined };", "bytes: u64::MAX, examined: usize::MAX };"),
+            ("an owner page that stops early bounds the positioned feed before image materialization",
+             "let frontier = local.into_iter().chain(routed).min();", "let frontier = local;"),
+            ("a routed marker requires a whole table read and scope and has no competing row image",
+             "Some(scan) if request.ranges.is_empty() =>", "Some(scan) =>"),
+            ("a routed marker requires a whole table read and scope and has no competing row image",
+             "|| event.table != request.table || !admits_reader(&request.scope, &event.access)", "|| event.table != request.table"),
+            ("a positioned page merges only through the earliest table or scope frontier",
+             "frontier = frontier.min(", "frontier = frontier.max("),
+            ("a private owner scan frontier is never the public cursor",
+             "event_key: receipt.event_key.clone(), interest: event.interest", "event_key: [0; 32].to_vec().into(), interest: event.interest"),
+        ):
+            self.check_rejected_replacements("change-feed", law, original, (mutant,))
 
     def test_adapter_erase_stays_under_the_selected_writer_through_the_pass_port(self):
         for law, original, replacement in (

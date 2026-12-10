@@ -635,7 +635,12 @@ impl PlacedDatabase {
             .map(|names| names.into_iter().map(|name| row_iids.place(&rtdb_value::id::EntityId::Binary(name))).collect());
         let after = rtdb_value::coord::Version(request.after);
         let window_end = rtdb_value::coord::Version(reads.placement.version().max(request.after));
-        let scope = reads.owners_of_places(selected.as_ref(), after, window_end)?;
+        let mut scope = reads.owners_of_places(selected.as_ref(), after, window_end)?;
+        if request.scan_events.is_some() && selected.is_none() {
+            for change in reads.placement.changes(after.0, window_end.0) {
+                scope.extend(change.from);
+            }
+        }
         let scoped = scope != reads.every_shard();
         let basis = if scoped { reads.placement.mark_w().map(rtdb_value::coord::Version) } else { None };
         let through_all = reads.fresh(&scope, basis).await?;
@@ -665,7 +670,7 @@ impl PlacedDatabase {
         };
         let page = crate::feeds::read_adapter_changes_merged(
             &home_head, &owners, scoped.then_some(&line as &dyn crate::feeds::LineClock), &self.storage, request, through_all.version.0, owns,
-            |after, through| reads.placement.changes(after, through),
+            &reads.placement,
         ).await?;
         self.handle.require_current_family(&InflightBasis::of(&home_head)).await?;
         Ok(page)
@@ -897,6 +902,7 @@ impl PlacedDatabase {
             ranges: Vec::new(),
             after: position - 1,
             after_event: None,
+            scan_events: None,
             through: Some(position),
             scope: ReaderScope::Unrestricted,
         };

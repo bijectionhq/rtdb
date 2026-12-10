@@ -17,8 +17,11 @@ use std::{collections::{BTreeMap, BTreeSet}, ops::RangeInclusive, sync::Arc};
 
 use rtdb_format::{event::{ChangeEventOrder, StoredEvent, StoredOperation, change_event_key, writer_change_key}, log_record::shard::ShardId};
 use rtdb_value::id::RowIids;
-use rtdb_fold_persisted::{history::IndexHead, sections::RowAddresses};
-use rtdb_shard::{Access, EventPosition, Marker, PlacementChange, SectionSource as ShardSections, admits_reader};
+use rtdb_fold_persisted::{history::{IndexHead, ShardPlacement}, sections::RowAddresses};
+use rtdb_shard::{
+    Access, EventAddress, EventPosition, Marker, MergedPage, PageLimits, PlacementChange, ScanEvent,
+    SectionSource as ShardSections, admits_reader, merge_change_pages, scan_historical_change_owner,
+};
 use rtdb_value::coord::Version;
 use rtdb_typed::{changes::{CHANGE_WINDOW, prior_images}, model::ValidTime};
 use crate::read_capture::CapturedHead;
@@ -67,6 +70,8 @@ pub struct AdapterChangesRequest {
     /// Resume within `after` at this inclusive writer receipt.
     /// The adapter resolves how many interests already received the receipt itself.
     pub after_event: Option<[u8; 32]>,
+    /// The positioned feed's requested event limit, before interest expansion.
+    pub scan_events: Option<usize>,
     pub through: Option<u64>,
     pub scope: ReaderScope,
 }
@@ -98,6 +103,8 @@ pub enum AdapterChanges {
     /// end at. `seen` is the applied head.
     Touches {
         seen: u64, through: u64, touches: Vec<AdapterTouch>, times: BTreeMap<u64, Timestamp>, memory: Arc<ReadBudget>,
+        /// Internal completeness bound in the final commit, absent when that commit is complete.
+        through_event: Option<[u8; 32]>,
         /// Signed positions whose row histories no longer contain an event.
         markers: Vec<Marker>,
         /// The placement changes of the `Place` records at versions in `(after, through]` (SHARD-v2 ix-interface 3): a place that
@@ -116,7 +123,7 @@ pub async fn read_adapter_changes_from_floor(
     head: &CapturedHead, storage: &DatabaseFiles, request: &AdapterChangesRequest, min_floor: u64,
 ) -> Result<AdapterChanges> {
     let (after, through) = (request.after, request.through);
-    let (after_time, through, through_time) = match change_window(head, storage, after, request.after_event.is_some(), through, min_floor).await? {
+    let (after_time, mut through, mut through_time) = match change_window(head, storage, after, request.after_event.is_some(), through, min_floor).await? {
         ChangeWindow::Stopped(stopped) => return Ok(stopped),
         ChangeWindow::Open { after_time, through, through_time } => (after_time, through, through_time),
     };
@@ -124,15 +131,24 @@ pub async fn read_adapter_changes_from_floor(
     let seen = current.basis.position();
     let time = |position: u64| batch_time_at(head, storage, current, position);
     let mut budget = storage.read_budget()?;
-    let touches = collect_touches(head, storage, request, &mut budget, after, after_time, through, through_time).await?;
-    let markers = read_address_markers([(ShardId::HOME, head.fold().meta.index().as_ref())], request, through, &touches, &mut budget)?;
+    let index = head.fold().meta.index().as_ref();
+    let frontier = request.scan_events.and_then(|limit| local_slot_frontier(index, request, through, limit));
+    if let Some(position) = frontier {
+        through = position.at.0;
+        through_time = time(through).await?;
+    }
+    let touches = collect_touches(head, storage, request, &mut budget, after, after_time, through, through_time, frontier).await?;
+    let markers = read_address_markers([(ShardId::HOME, index)], request, through, frontier, &touches, &mut budget)?;
     let mut times = BTreeMap::from([(through, through_time)]);
     for at in touches.iter().map(|touch| touch.at).chain(markers.iter().map(|marker| marker.position.at.0)) {
         if let std::collections::btree_map::Entry::Vacant(entry) = times.entry(at) {
             entry.insert(time(at).await?);
         }
     }
-    Ok(AdapterChanges::Touches { seen, through, touches, markers, times, memory: Arc::new(budget), placements: Vec::new() })
+    Ok(AdapterChanges::Touches {
+        seen, through, touches, markers, times, memory: Arc::new(budget), placements: Vec::new(),
+        through_event: frontier.map(|position| position.key),
+    })
 }
 
 /// One stream of a feed across shards: a shard and the head it published once it was complete.
@@ -176,15 +192,15 @@ async fn line_time(source: &ShardSections, owners: &[OwnerFeed<'_>], line: Optio
 /// - One version line: each owner's touches are read in the one window (its ends' times are the line's, not a stream's), kept
 ///   only where `owns` says the stream owned the key's place at the touch's version, and merged by version. A touch two streams
 ///   both hold (a receiver's adopted tail, a copy home took back after a merge) is emitted once.
-/// - Restores, the floor and the window's end are home's (its head carries the global records), and the cursor is a version
-///   only: it carries nothing of the tables a scope filters.
+/// - Restores, the floor and the window's end are home's (its head carries the global records).
+///   Positioned feeds also stop at the owner scans' common receipt frontier.
 /// - The placement changes of the window come with the page, so a reader re-routes its places by them.
 ///
 /// The shard layer orders nothing here: the order is each touch's own position.
 pub async fn read_adapter_changes_merged(
     home: &CapturedHead, owners: &[OwnerFeed<'_>], line: Option<&dyn LineClock>, storage: &DatabaseFiles,
     request: &AdapterChangesRequest, complete: u64,
-    owns: impl Fn(ShardId, &AdapterTouch) -> Result<bool>, placements: impl Fn(u64, u64) -> Vec<PlacementChange>,
+    owns: impl Fn(ShardId, &AdapterTouch) -> Result<bool>, placement: &ShardPlacement,
 ) -> Result<AdapterChanges> {
     if owners.is_empty() {
         return Err(Anomaly::from_code(crate::errors::READ_EMPTY, "A feed reads at least one stream"));
@@ -210,10 +226,21 @@ pub async fn read_adapter_changes_merged(
         return expired_floor(home, storage, &history, home.cut(), floor).await;
     }
     let through = if finishes_cap { after } else { history.bound(after, upper.max(after))?.through };
+    let scan = request.scan_events.map(|requested| {
+        scan_routed_addresses(
+            owners.iter().map(|owner| (owner.shard, owner.head.fold().meta.index().as_ref())),
+            placement, request, Version(through), requested,
+        )
+    }).transpose()?;
+    let index = home.fold().meta.index().as_ref();
+    let local = request.scan_events.and_then(|limit| local_slot_frontier(index, request, through, limit));
+    let routed = scan.as_ref().filter(|scan| !scan.exhausted).and_then(|scan| scan.through);
+    let frontier = local.into_iter().chain(routed).min();
+    let through = frontier.map_or(through, |position| position.at.0);
     let through_time = line_time(&source, owners, line, through).await?;
     let mut touches = Vec::new();
     for owner in owners {
-        for touch in collect_touches(owner.head, storage, request, &mut budget, after, after_time, through, through_time).await? {
+        for touch in collect_touches(owner.head, storage, request, &mut budget, after, after_time, through, through_time, frontier).await? {
             if owns(owner.shard, &touch)? { touches.push(touch); }
         }
     }
@@ -222,8 +249,37 @@ pub async fn read_adapter_changes_merged(
     for touch in touches {
         if !unique.iter().rev().take_while(|held| held.at == touch.at).any(|held| *held == touch) { unique.push(touch); }
     }
-    let address_heads = owners.iter().map(|owner| (owner.shard, owner.head.fold().meta.index().as_ref()));
-    let markers = read_address_markers(address_heads, request, through, &unique, &mut budget)?;
+    let markers = match scan {
+        Some(scan) if request.ranges.is_empty() => {
+            let first = Version(request.after.saturating_add(u64::from(request.after_event.is_none())));
+            let mut markers = if first <= Version(through) {
+                collect_address_markers(
+                    index.row_addresses(first..=Version(through))
+                        .filter(|commit| commit.local_slots().is_some()).map(|commit| (ShardId::HOME, commit, index)),
+                    request, frontier, &unique, &mut budget,
+                )?
+            } else {
+                Vec::new()
+            };
+            for event in scan.events {
+                let position = event.address.position;
+                if frontier.is_some_and(|end| position > end)
+                    || event.table != request.table || !admits_reader(&request.scope, &event.access)
+                    || unique.binary_search_by_key(&(position.at.0, position.key), |touch| (touch.at, touch.event_key)).is_ok()
+                {
+                    continue;
+                }
+                budget.charge((std::mem::size_of::<Marker>() + event.table.schema.len() + event.table.table.len()) as u64)?;
+                markers.push(event.marker());
+            }
+            markers
+        }
+        Some(_) => Vec::new(),
+        None => read_address_markers(
+            owners.iter().map(|owner| (owner.shard, owner.head.fold().meta.index().as_ref())),
+            request, through, None, &unique, &mut budget,
+        )?,
+    };
     let mut times = BTreeMap::from([(through, through_time)]);
     for at in unique.iter().map(|touch| touch.at).chain(markers.iter().map(|marker| marker.position.at.0)) {
         if let std::collections::btree_map::Entry::Vacant(entry) = times.entry(at) {
@@ -231,13 +287,64 @@ pub async fn read_adapter_changes_merged(
         }
     }
     Ok(AdapterChanges::Touches {
-        seen: complete, through, touches: unique, markers, times, memory: Arc::new(budget), placements: placements(after, through),
+        seen: complete, through, touches: unique, markers, times, memory: Arc::new(budget), placements: placement.changes(after, through),
+        through_event: frontier.map(|position| position.key),
     })
+}
+
+fn local_slot_frontier(
+    index: &IndexHead, request: &AdapterChangesRequest, through: u64, requested: usize,
+) -> Option<EventPosition> {
+    let first = request.after.saturating_add(u64::from(request.after_event.is_none()));
+    if first > through { return None; }
+    let mut positions = index.row_addresses(Version(first)..=Version(through)).flat_map(|commit| {
+        let at = commit.version();
+        let slots = commit.local_slots().unwrap_or_default();
+        let start = request.after_event.filter(|_| at.0 == request.after)
+            .map_or(0, |key| slots.partition_point(|slot| slot.writer_receipt < key));
+        slots[start..].iter().map(move |slot| EventPosition { at, key: slot.writer_receipt })
+    });
+    let last = positions.nth(requested.max(1))?;
+    positions.next().map(|_| last)
+}
+
+fn scan_routed_addresses<'a>(
+    heads: impl IntoIterator<Item = (ShardId, &'a IndexHead)>, placement: &ShardPlacement,
+    request: &AdapterChangesRequest, through: Version, requested: usize,
+) -> Result<MergedPage> {
+    let first = Version(request.after.saturating_add(u64::from(request.after_event.is_none())));
+    if first > through {
+        return Ok(MergedPage { events: Vec::new(), through: None, exhausted: true });
+    }
+    // The inclusive resume receipt may already have reached an interest. Keep room for the next receipt.
+    let examined = requested.saturating_add(1).max(2);
+    let limits = PageLimits { events: examined, bytes: u64::MAX, examined };
+    let pages = heads.into_iter().map(|(shard, head)| {
+        let events = head.row_addresses(first..=through).flat_map(|commit| {
+            let at = commit.version();
+            let after = request.after_event.filter(|_| at.0 == request.after);
+            commit.positioned_rows_from(after).into_iter().flatten().map(move |(row, key)| {
+                ScanEvent {
+                    address: EventAddress { position: EventPosition { at, key }, cell: row.cell },
+                    table: row.table.clone(),
+                    access: Access { governed: row.governed },
+                    bytes: (row.table.schema.len() + row.table.table.len() + 32) as u64,
+                }
+            })
+        });
+        scan_historical_change_owner(placement, shard, through, events, None, limits, &ReaderScope::Unrestricted)
+    }).collect::<Result<Vec<_>>>()?;
+    let common = pages.iter().filter(|page| !page.exhausted).filter_map(|page| page.through).min();
+    let mut merged = merge_change_pages(pages, limits);
+    if !merged.exhausted && merged.events.len() < limits.events {
+        merged.through = common.or(merged.through);
+    }
+    Ok(merged)
 }
 
 fn read_address_markers<'a>(
     heads: impl IntoIterator<Item = (ShardId, &'a IndexHead)>, request: &AdapterChangesRequest,
-    through: u64, touches: &[AdapterTouch], budget: &mut ReadBudget,
+    through: u64, frontier: Option<EventPosition>, touches: &[AdapterTouch], budget: &mut ReadBudget,
 ) -> Result<Vec<Marker>> {
     // A routing cell cannot prove membership in a requested row-key range.
     let first = request.after.saturating_add(u64::from(request.after_event.is_none()));
@@ -247,25 +354,28 @@ fn read_address_markers<'a>(
     let commits = heads.into_iter().flat_map(|(shard, head)| {
         head.row_addresses(Version(first)..=Version(through)).map(move |commit| (shard, commit, head))
     });
-    collect_address_markers(commits, request, touches, budget)
+    collect_address_markers(commits, request, frontier, touches, budget)
 }
 
 fn collect_address_markers<'a>(
     commits: impl IntoIterator<Item = (ShardId, &'a RowAddresses, &'a IndexHead)>, request: &AdapterChangesRequest,
-    touches: &[AdapterTouch], budget: &mut ReadBudget,
+    frontier: Option<EventPosition>, touches: &[AdapterTouch], budget: &mut ReadBudget,
 ) -> Result<Vec<Marker>> {
     let mut markers = BTreeMap::new();
     for (shard, commit, head) in commits {
         let at = commit.version();
         if let Some(slots) = commit.local_slots() {
             if shard == ShardId::HOME && admits_local_marker(head, commit, request) {
-                for slot in slots {
+                let start = request.after_event.filter(|_| at.0 == request.after)
+                    .map_or(0, |key| slots.partition_point(|slot| slot.writer_receipt < key));
+                for slot in &slots[start..] {
+                    let position = EventPosition { at, key: slot.writer_receipt };
+                    if frontier.is_some_and(|end| position > end) { break; }
                     if slot.table != request.table || !request.retains_event(at.0, slot.writer_receipt)
                         || touches.binary_search_by_key(&(at.0, slot.writer_receipt), |touch| (touch.at, touch.event_key)).is_ok()
                     {
                         continue;
                     }
-                    let position = EventPosition { at, key: slot.writer_receipt };
                     if let std::collections::btree_map::Entry::Vacant(entry) = markers.entry(position) {
                         budget.charge((std::mem::size_of::<Marker>() + slot.table.schema.len() + slot.table.table.len()) as u64)?;
                         entry.insert(Marker { position, table: slot.table.clone() });
@@ -274,9 +384,11 @@ fn collect_address_markers<'a>(
             }
             continue;
         }
-        let Some(rows) = commit.positioned_rows() else { continue; };
+        let after = request.after_event.filter(|_| at.0 == request.after);
+        let Some(rows) = commit.positioned_rows_from(after) else { continue; };
         for (row, key) in rows {
             let position = EventPosition { at, key };
+            if frontier.is_some_and(|end| position > end) { break; }
             if row.table != request.table || row.owner != shard.0 || !request.retains_event(at.0, key)
                 || !admits_reader(&request.scope, &Access { governed: row.governed })
                 || touches.binary_search_by_key(&(at.0, key), |touch| (touch.at, touch.event_key)).is_ok()
@@ -304,11 +416,12 @@ fn admits_local_marker(head: &IndexHead, commit: &RowAddresses, request: &Adapte
 /// the caller.
 async fn collect_touches(
     head: &CapturedHead, storage: &DatabaseFiles, request: &AdapterChangesRequest, budget: &mut ReadBudget,
-    after: u64, after_time: Timestamp, through: u64, through_time: Timestamp,
+    after: u64, after_time: Timestamp, through: u64, through_time: Timestamp, frontier: Option<EventPosition>,
 ) -> Result<Vec<AdapterTouch>> {
     let AdapterChangesRequest { table, ranges, scope, .. } = request;
     let includes = |position| (after < position || (request.after_event.is_some() && after == position)) && position <= through;
     let includes_time = |time| (after_time < time || (request.after_event.is_some() && after_time == time)) && time <= through_time;
+    let within_frontier = |at, key| frontier.is_none_or(|end| (EventPosition { at: Version(at), key }) <= end);
     let first = if request.after_event.is_some() { after } else { after.saturating_add(1) };
     let current = head.cut();
     let from = rtdb_value::coord::TimedCut { basis: Basis::new(current.basis.database_id(), after), system_time: after_time };
@@ -370,6 +483,7 @@ async fn collect_touches(
                 };
                 let receipt = writer_change_key(table, event.header());
                 if !request.retains_event(at, receipt) { continue; }
+                if !within_frontier(at, receipt) { continue; }
                 let change = match &event.operation {
                     StoredOperation::Put(_) | StoredOperation::Delete if hidden => AdapterChange::ErasedImage,
                     StoredOperation::Put(cells) => AdapterChange::Put { cells: cells.clone(), valid: event.valid_time },
@@ -383,7 +497,7 @@ async fn collect_touches(
                 if !events.iter().any(|event| matches!(event.operation, StoredOperation::Erase) && event.system_from == t_e) {
                     let at = position_at(head, storage, &mut positions, t_e).await?.max(first);
                     let receipt = change_event_key(table, ChangeEventOrder::Ledger, &[&newest.iid.0]);
-                    if request.retains_event(at, receipt) {
+                    if request.retains_event(at, receipt) && within_frontier(at, receipt) {
                         touches.push(AdapterTouch {
                             at, event_key: receipt, key: key.clone(), change: AdapterChange::Erase { end: erase_end() },
                             visible: readable_before(head, table, events, t_e, scope), before: Vec::new(), withheld, latest_erasure,
@@ -395,7 +509,7 @@ async fn collect_touches(
                 let visible = readable_address(head, table, key, time, scope)
                     || readable_before(head, table, events, time, scope);
                 let erase_receipt = change_event_key(table, ChangeEventOrder::Ledger, &[&newest.iid.0]);
-                if request.retains_event(at.0, erase_receipt) {
+                if request.retains_event(at.0, erase_receipt) && within_frontier(at.0, erase_receipt) {
                     touches.push(AdapterTouch {
                         at: at.0, event_key: erase_receipt, key: key.clone(),
                         change: AdapterChange::Erase { end: erase_end() }, visible,
@@ -404,7 +518,7 @@ async fn collect_touches(
                 }
                 let image_receipt = change_event_key(table, ChangeEventOrder::ExactImage, &[&newest.iid.0]);
                 let at_cut = |event: &StoredEvent| recorded_position(event).is_none_or(|position| position <= at.0);
-                if request.retains_event(at.0, image_receipt) && visible
+                if request.retains_event(at.0, image_receipt) && within_frontier(at.0, image_receipt) && visible
                     && let Some(survivor) = erasures.visible_at(events, time, at_cut)
                     && readable_at(head, table, survivor, time, scope)
                     && let StoredOperation::Put(cells) = &survivor.operation
@@ -477,7 +591,7 @@ async fn collect_touches(
                 (_, _) => access_at(head, table, t_e, scope) == RowAccess::All,
             };
             let receipt = change_event_key(table, ChangeEventOrder::RangeErase, &[lo, range_end]);
-            if request.retains_event(at, receipt) {
+            if request.retains_event(at, receipt) && within_frontier(at, receipt) {
                 touches.push(AdapterTouch {
                     at, event_key: receipt, key: lo.clone(),
                     change: AdapterChange::Erase { end: hi.clone() }, before: Vec::new(), visible, withheld, latest_erasure,
@@ -488,7 +602,7 @@ async fn collect_touches(
                 let Some(event) = events.iter().find(|event| event.system_from <= t_e) else { continue };
                 if erasures.hides(event) { continue; }
                 let receipt = change_event_key(table, ChangeEventOrder::RangeImage, &[lo, range_end, &event.iid.0]);
-                if !request.retains_event(at, receipt) { continue; }
+                if !request.retains_event(at, receipt) || !within_frontier(at, receipt) { continue; }
                 let StoredOperation::Put(cells) = &event.operation else { continue };
                 let change = AdapterChange::Put { cells: cells.clone(), valid: event.valid_time };
                 touches.push(AdapterTouch {
@@ -575,6 +689,7 @@ pub(crate) async fn read_adapter_progress(head: &CapturedHead, storage: &Databas
         ChangeWindow::Open { through, through_time, .. } => Ok(AdapterChanges::Touches {
             seen: head.cut().basis.position(),
             through,
+            through_event: None,
             touches: Vec::new(),
             markers: Vec::new(),
             times: BTreeMap::from([(through, through_time)]),
@@ -742,14 +857,14 @@ mod tests {
             before: Vec::new(), visible: true, withheld: false, latest_erasure: None,
         };
         let mut request = AdapterChangesRequest {
-            table, ranges: Vec::new(), after: 6, after_event: Some([3; 32]), through: Some(6),
+            table, ranges: Vec::new(), after: 6, after_event: Some([3; 32]), scan_events: None, through: Some(6),
             scope: ReaderScope::Unrestricted,
         };
         let head = rtdb_fold_persisted::history::DbHead::genesis([1; 16]);
         let markers = |request: &AdapterChangesRequest| {
             collect_address_markers(
                 [(ShardId(1), &commit, head.index().as_ref()), (ShardId(2), &commit, head.index().as_ref()), (ShardId(2), &commit, head.index().as_ref())],
-                request, std::slice::from_ref(&surviving), &mut ReadBudget::new(1024).unwrap(),
+                request, None, std::slice::from_ref(&surviving), &mut ReadBudget::new(1024).unwrap(),
             ).unwrap().into_iter().map(|marker| (marker.position, marker.table)).collect::<Vec<_>>()
         };
         let delivered = |key| (EventPosition { at: Version(6), key: [key; 32] }, request.table.clone());
@@ -759,6 +874,53 @@ mod tests {
         assert_eq!(markers(&request), vec![public.clone()]);
         request.scope = ReaderScope::PublicOnly;
         assert_eq!(markers(&request), vec![public]);
+    }
+
+    #[test]
+    fn historical_address_scan_keeps_the_giver_and_resumes_at_the_original_receipt() {
+        use rtdb_fold_persisted::{history::DbHead, sections::RowAddress};
+        use rtdb_format::log_record::shard::{PlaceRange, ShardRecord};
+        use rtdb_value::{cell::Cell, coord::TimedCut};
+
+        let moved = PlaceRange::Cells { start: 5u64.to_be_bytes(), end: Some(6u64.to_be_bytes()) };
+        let placement = ShardPlacement::default().fold_record(&ShardRecord::Place {
+            places: vec![moved.clone()], shard: ShardId(1), epoch: 1, seat: None,
+        }, 12).unwrap().fold_record(&ShardRecord::Place {
+            places: vec![moved], shard: ShardId(2), epoch: 1, seat: None,
+        }, 20).unwrap();
+        let table = TableRef::new("public", "notes");
+        let row = || RowAddress { table: table.clone(), cell: Cell::At(5), owner: 1, governed: true };
+        let record = |keys: &[u8]| RowAddresses::from_writer(
+            [1; 16], Version(15), keys.iter().map(|&key| (row(), [key; 32])).collect(),
+        ).unwrap();
+        let head = |keys: &[u8]| {
+            let mut head = DbHead::genesis([1; 16]).advance_at(
+                TimedCut { basis: Basis::new([1; 16], 15), system_time: Timestamp(10) }, Timestamp(10),
+            ).unwrap();
+            head.record_row_addresses(record(keys)).unwrap();
+            head
+        };
+        let giver = head(&[1, 3, 5]);
+        let receiver = head(&[3, 5]);
+        let mut request = AdapterChangesRequest {
+            table, ranges: Vec::new(), after: 12, after_event: None, scan_events: Some(1), through: Some(20),
+            scope: ReaderScope::Unrestricted,
+        };
+        let scan = |request: &AdapterChangesRequest| {
+            scan_routed_addresses(
+                [(ShardId(1), giver.index().as_ref()), (ShardId(2), receiver.index().as_ref())],
+                &placement, request, Version(20), 1,
+            ).unwrap()
+        };
+        let page = scan(&request);
+        assert_eq!(page.through, Some(EventPosition { at: Version(15), key: [3; 32] }));
+        assert!(!page.exhausted);
+        assert_eq!(page.events.iter().map(|event| event.address.position.key).collect::<Vec<_>>(), vec![[1; 32], [3; 32]]);
+        request.after = 15;
+        request.after_event = Some([3; 32]);
+        let resumed = scan(&request);
+        assert_eq!(resumed.events.iter().map(|event| event.address.position.key).collect::<Vec<_>>(), vec![[3; 32], [5; 32]]);
+        assert_eq!(resumed.through.unwrap().key, [5; 32]);
     }
 
     fn row_iids(class: PlacementClass) -> RowIids {

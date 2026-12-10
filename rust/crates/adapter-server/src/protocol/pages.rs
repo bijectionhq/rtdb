@@ -53,15 +53,45 @@ pub async fn project_typed_changes<A>(
     if read.interests.is_empty() {
         return Err(Reason::InvalidRequest(proto::Empty {}));
     }
+    let mut scanned = None;
+    loop {
+        match project_change_window(source, database, &read, scanned).await? {
+            ProjectedChanges::Answer(answer) => return Ok(answer),
+            ProjectedChanges::Continue(end) => {
+                if scanned.is_some_and(|previous| end <= previous) {
+                    return Err(Reason::IncompleteHistory(proto::Empty {}));
+                }
+                scanned = Some(end);
+            }
+        }
+    }
+}
+
+enum ProjectedChanges {
+    Answer(RowChangeResponse),
+    Continue((u64, [u8; 32])),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum CommitEnd {
+    Event([u8; 32]),
+    Complete,
+}
+
+async fn project_change_window<A>(
+    source: &dyn TypedChangeSource, database: DatabaseId, read: &TypedChangesRead<'_, A>, scanned: Option<(u64, [u8; 32])>,
+) -> Outcome<ProjectedChanges> {
     let after_event = read.after_event.map(|after| after.event_key.as_ref().try_into()).transpose()
         .map_err(|_| Reason::InvalidRequest(proto::Empty {}))?;
+    let scan_after = scanned.map_or(read.after, |(at, _)| at);
+    let scan_receipt = scanned.map(|(_, key)| key).or(after_event);
     let mut tables = BTreeMap::new();
     for table in read.interests.tables() {
         let def = source.definition(table).await?;
         tables.insert(table.clone(), def);
     }
     let mut seen = u64::MAX;
-    let mut through = u64::MAX;
+    let mut frontier = (u64::MAX, CommitEnd::Complete);
     let mut touched = Vec::with_capacity(tables.len());
     let mut touch_memory = Vec::new();
     let mut times = BTreeMap::new();
@@ -73,12 +103,12 @@ pub async fn project_typed_changes<A>(
         // Each scope reads the table once: a touch it withholds or hides reaches none of that scope's interests.
         for scope in read.interests.scopes(name) {
             let changes = source.touches(AdapterChangesRequest {
-                table: name.table_ref(), ranges: ranges.clone(), after: read.after, after_event,
-                through: read.through, scope: scope.clone(),
+                table: name.table_ref(), ranges: ranges.clone(), after: scan_after, after_event: scan_receipt,
+                through: read.through, scope: scope.clone(), scan_events: read.event_pages.map(ChangeLimits::event_limit),
             }).await?;
             match changes {
                 AdapterChanges::Restored { cap, at, cap_time } => {
-                    return Ok(RowChangeResponse::Restored { cap, at, cap_time_micros: cap_time.map(|time| time.0) });
+                    return Ok(ProjectedChanges::Answer(RowChangeResponse::Restored { cap, at, cap_time_micros: cap_time.map(|time| time.0) }));
                 }
                 AdapterChanges::Expired { floor, floor_time, last_restore } => {
                     let floor = proto::Cut { database_id: to_wire(database), position: floor, time_micros: floor_time.map(|time| time.0) };
@@ -86,9 +116,9 @@ pub async fn project_typed_changes<A>(
                 }
                 // A place that moved owners changes where its touches were read, never which touches the page holds: interests
                 // select by place, so the placement events (`placements`) need no re-routing here and the page's wire shape is unchanged.
-                AdapterChanges::Touches { seen: table_seen, through: table_through, touches, markers, times: table_times, memory, .. } => {
+                AdapterChanges::Touches { seen: table_seen, through: table_through, through_event, touches, markers, times: table_times, memory, .. } => {
                     seen = seen.min(table_seen);
-                    through = through.min(table_through);
+                    frontier = frontier.min((table_through, through_event.map_or(CommitEnd::Complete, CommitEnd::Event)));
                     times.extend(table_times);
                     touched.push((name, scope, touches, markers));
                     touch_memory.push(memory);
@@ -99,6 +129,11 @@ pub async fn project_typed_changes<A>(
     if read.through.is_some_and(|requested| requested > seen) {
         return Err(Reason::Unindexed(proto::Empty {}));
     }
+    let (mut through, end) = frontier;
+    let within_scan = |at, key| {
+        scanned.is_none_or(|position| (at, key) > position)
+            && (at, CommitEnd::Event(key)) <= frontier
+    };
     let incomplete = || Reason::IncompleteHistory(proto::Empty {});
     let mut groups = BTreeMap::<u64, Vec<InterestChange>>::new();
     let writer_receipt = |at, event_key: [u8; 32]| -> Outcome<proto::ChangeWriterReceipt> {
@@ -112,7 +147,7 @@ pub async fn project_typed_changes<A>(
         let def = &tables[name];
         for touch in touches {
             if touch.at < read.after || (touch.at == read.after && read.after_event.is_none())
-                || touch.at > through || touch.withheld || (!touch.visible && touch.before.is_empty())
+                || !within_scan(touch.at, touch.event_key) || touch.withheld || (!touch.visible && touch.before.is_empty())
             {
                 continue;
             }
@@ -156,7 +191,7 @@ pub async fn project_typed_changes<A>(
             for marker in markers {
                 let at = marker.position.at.0;
                 let key = marker.position.key;
-                if marker.table != name.table_ref() || at > through || at < read.after
+                if marker.table != name.table_ref() || !within_scan(at, key) || at < read.after
                     || (at == read.after && read.after_event.is_none())
                 {
                     continue;
@@ -175,19 +210,32 @@ pub async fn project_typed_changes<A>(
             }
         }
     }
+    if let CommitEnd::Event(key) = end
+        && groups.is_empty()
+    {
+        // A private scan boundary may name an event no interest can read. Resume it internally.
+        return Ok(ProjectedChanges::Continue((through, key)));
+    }
     let limit = group_limit(read.limit_groups);
     if groups.len() > limit {
         let last = *groups.keys().nth(limit - 1).expect("a group within the limit");
         groups.retain(|at, _| *at <= last);
         through = last;
     }
-    let (groups, last, through_event) = match read.event_pages {
+    let (groups, mut last, mut through_event) = match read.event_pages {
         Some(limits) => bounded_groups(groups, &tables, limits, through)?,
         None => {
             let groups = groups.into_iter().map(|(at, events)| encode_group(at, events, &tables)).collect::<Outcome<Vec<_>>>()?;
             (groups, through, None)
         }
     };
+    if matches!(end, CommitEnd::Event(_)) && last == frontier.0 && through_event.is_none() {
+        let group = groups.last().ok_or_else(incomplete)?;
+        let event = group.events.last().ok_or_else(incomplete)?;
+        let receipt = event.writer_receipt.as_ref().ok_or_else(incomplete)?;
+        last = group.at;
+        through_event = Some(proto::ChangeEventPosition { event_key: receipt.event_key.clone(), interest: event.interest });
+    }
     let time = times.get(&last).ok_or_else(incomplete)?;
     let page = proto::RowChangePage {
         after: read.after,
@@ -197,7 +245,7 @@ pub async fn project_typed_changes<A>(
         after_event: read.after_event.cloned(),
         through_event,
     };
-    Ok(RowChangeResponse::Page(page))
+    Ok(ProjectedChanges::Answer(RowChangeResponse::Page(page)))
 }
 
 fn encode_group(at: u64, events: Vec<InterestChange>, tables: &BTreeMap<TableName, Defined>) -> Outcome<proto::RowChangeGroup> {
@@ -461,7 +509,7 @@ mod tests {
             let through = self.1.last().map_or(0, |touch| touch.at)
                 .max(self.2.last().map_or(0, |marker| marker.position.at.0));
             Ok(AdapterChanges::Touches {
-                seen: through, through, touches: self.1.clone(), markers: self.2.clone(), times: BTreeMap::from([(through, Timestamp(7))]),
+                seen: through, through, through_event: None, touches: self.1.clone(), markers: self.2.clone(), times: BTreeMap::from([(through, Timestamp(7))]),
                 memory: Arc::new(rtdb_database::read_files::ReadBudget::new(1024).unwrap()), placements: Vec::new(),
             })
         }
@@ -570,7 +618,7 @@ mod tests {
                 latest_erasure: None,
             }).collect();
             Ok(AdapterChanges::Touches {
-                seen: 1, through: 1, touches, markers: Vec::new(), times: BTreeMap::from([(1, Timestamp(7))]),
+                seen: 1, through: 1, through_event: None, touches, markers: Vec::new(), times: BTreeMap::from([(1, Timestamp(7))]),
                 memory: Arc::new(rtdb_database::read_files::ReadBudget::new(1024).unwrap()), placements: Vec::new(),
             })
         }
@@ -690,5 +738,56 @@ mod tests {
         assert!(event.id.is_empty() && event.place.is_empty() && event.before.is_empty());
         assert!(second.groups[0].rows.is_empty());
         assert!(second.through_event.is_none());
+    }
+
+    struct BoundedOwnerSource;
+
+    #[async_trait::async_trait]
+    impl TypedChangeSource for BoundedOwnerSource {
+        async fn definition(&self, table: &TableName) -> Outcome<Defined> {
+            Recording::default().definition(table).await
+        }
+
+        async fn touches(&self, request: AdapterChangesRequest) -> Outcome<AdapterChanges> {
+            assert_eq!(request.scan_events, Some(1));
+            let (through_event, markers) = match request.after_event {
+                None => (Some([2; 32]), Vec::new()),
+                Some(key) if key == [2; 32] => (Some([4; 32]), vec![rtdb_shard::Marker {
+                    position: rtdb_shard::EventPosition { at: Version(1), key: [3; 32] },
+                    table: request.table,
+                }]),
+                Some(key) if key == [3; 32] => (None, vec![rtdb_shard::Marker {
+                    position: rtdb_shard::EventPosition { at: Version(1), key: [5; 32] },
+                    table: request.table,
+                }]),
+                _ => panic!("unexpected source cursor"),
+            };
+            Ok(AdapterChanges::Touches {
+                seen: 1, through: 1, through_event, touches: Vec::new(), markers, times: BTreeMap::from([(1, Timestamp(7))]),
+                memory: Arc::new(rtdb_database::read_files::ReadBudget::new(1024).unwrap()), placements: Vec::new(),
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn hosted_changes_only_publish_delivered_receipts_at_the_owner_frontier() {
+        let mut interests = InterestIndex::default();
+        interests.register(1, selection("items", &[]), Admission::request(ReaderScope::Unrestricted), None).unwrap();
+        let limits = ChangeLimits { events: 1, ..Default::default() };
+        let database = DatabaseId([1; 16]);
+        let read = |after, after_event| TypedChangesRead {
+            interests: &interests, after, through: None, limit_groups: 0, after_event, event_pages: Some(limits),
+        };
+        let RowChangeResponse::Page(first) = project_typed_changes(&BoundedOwnerSource, database, read(0, None)).await.unwrap()
+            else { panic!("expected first page") };
+        let after = first.through_event.as_ref().unwrap();
+        assert_eq!(after.event_key.as_ref(), &[3; 32]);
+        assert_eq!(first.groups[0].events.len(), 1);
+        assert_eq!(first.groups[0].events[0].writer_receipt.as_ref().unwrap().event_key, after.event_key);
+
+        let RowChangeResponse::Page(next) = project_typed_changes(&BoundedOwnerSource, database, read(1, Some(after))).await.unwrap()
+            else { panic!("expected resumed page") };
+        assert_eq!(next.groups[0].events[0].writer_receipt.as_ref().unwrap().event_key.as_ref(), &[5; 32]);
+        assert!(next.through_event.is_none());
     }
 }

@@ -371,6 +371,10 @@ entity TypedFeedPage {
     -- A resumed partial commit retains its version in both boundaries until it is complete.
     -- Retained-history projection starts at the boundary's writer receipt before materializing its images.
     -- The boundary receipt stays eligible there because higher interest ids can still need that same event.
+    -- For a positioned placed feed, each signed owner page bounds the candidate window inside its final commit.
+    -- The merged page uses the earliest incomplete receipt across owners, tables and scopes.
+    -- When there is no event to deliver at a partial frontier, the hosted feed resumes internally.
+    -- A public intra-commit cursor always names the last delivered event and interest.
     -- Event pages preserve writer order and deliver erasure markers before their replacement images.
     -- A live typed feed in a fork family retains its admitted ancestor mask across pages and idle waits, including when its tables are placed.
     -- Each owner of a placed page uses the shared closure, and delivery rechecks it after the owners' pages have been merged.
