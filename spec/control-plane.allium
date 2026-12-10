@@ -359,6 +359,7 @@ entity PoolHeadReplayPage {
 
     invariant NeverCompleteWhileChangesRemain {
         -- A page that stopped early (its limit, a full page, or a gap it surfaces next) is never complete; it carries its position as the continuation.
+        -- The continuation bytes are the opaque FeedPosition encoding also carried by the page's position.
         not (complete and undelivered_remains)
     }
 

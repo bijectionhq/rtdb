@@ -233,6 +233,7 @@ The due runner populates the family projection from existing exact-table fired i
 New fires, settles and restores maintain the family projection alongside the exact-table index.
 The pool watch reads the fired index by database for each change that advanced a fired root.
 `PoolFeed` maintains an opaque `FeedPosition` over LKVIEW-v1 range cursors: ranges close only on terminal `Successors`, merge successors wait until every intersecting predecessor is drained, and `keeper_floor` repair replays losslessly or surfaces explicit `Reset { reason: Gap }`.
+An incomplete `PoolHeadReplayPage` copies the opaque `FeedPosition` bytes from its `position` into `continuation`, and a resume request sends those bytes back unchanged.
 R48 gives pool watch and head replay pages a horizon vector keyed by keeper range interval and birth view.
 The feed samples only ranges intersecting the union of the requested intervals and uses a keeper's inclusive acceptance-time watermark once the delivered cursor has drained that range.
 A selection is complete through the minimum of the certified timestamps across its intersecting ranges.

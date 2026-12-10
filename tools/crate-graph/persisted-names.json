@@ -2521,14 +2521,6 @@
    "rtdb.cell.v1.PoolFeedShardHorizon.birth_view=2",
    "rtdb.cell.v1.PoolFeedShardHorizon.complete_through_us=3",
    "rtdb.cell.v1.PoolFeedShardHorizon.interval=1",
-   "rtdb.cell.v1.PoolHeadReplayContinuation.SnapshotPoint.database_id=2",
-   "rtdb.cell.v1.PoolHeadReplayContinuation.SnapshotPoint.feed_key=1",
-   "rtdb.cell.v1.PoolHeadReplayContinuation.TransitionPoint.fragment=1",
-   "rtdb.cell.v1.PoolHeadReplayContinuation.TransitionPoint.sequence=2",
-   "rtdb.cell.v1.PoolHeadReplayContinuation.floor_digest=6",
-   "rtdb.cell.v1.PoolHeadReplayContinuation.selection_digest=3",
-   "rtdb.cell.v1.PoolHeadReplayContinuation.snapshot=4",
-   "rtdb.cell.v1.PoolHeadReplayContinuation.transition=5",
    "rtdb.cell.v1.PoolHeadReplayPage.changes=3",
    "rtdb.cell.v1.PoolHeadReplayPage.complete=5",
    "rtdb.cell.v1.PoolHeadReplayPage.continuation=4",
@@ -5326,9 +5318,6 @@
    "rtdb.cell.v1.PoolEnvelopeRequest",
    "rtdb.cell.v1.PoolFeedRequest",
    "rtdb.cell.v1.PoolFeedShardHorizon",
-   "rtdb.cell.v1.PoolHeadReplayContinuation",
-   "rtdb.cell.v1.PoolHeadReplayContinuation.SnapshotPoint",
-   "rtdb.cell.v1.PoolHeadReplayContinuation.TransitionPoint",
    "rtdb.cell.v1.PoolHeadReplayPage",
    "rtdb.cell.v1.PoolHeadReplayReply",
    "rtdb.cell.v1.PoolHeadReplayRequest",
@@ -11664,6 +11653,22 @@
     "error.code rtdb.shard/ranked-pins-pending"
    ],
    "reason": "SHARD-v2 ix-cut: rtdb.shard/ranked-pins-pending removed; a placed ranked read takes its declarations, label epochs and routers from the pinned owners"
+  },
+  {
+   "names": [
+    "proto.field rtdb.cell.v1.PoolHeadReplayContinuation.SnapshotPoint.database_id=2",
+    "proto.field rtdb.cell.v1.PoolHeadReplayContinuation.SnapshotPoint.feed_key=1",
+    "proto.field rtdb.cell.v1.PoolHeadReplayContinuation.TransitionPoint.fragment=1",
+    "proto.field rtdb.cell.v1.PoolHeadReplayContinuation.TransitionPoint.sequence=2",
+    "proto.field rtdb.cell.v1.PoolHeadReplayContinuation.floor_digest=6",
+    "proto.field rtdb.cell.v1.PoolHeadReplayContinuation.selection_digest=3",
+    "proto.field rtdb.cell.v1.PoolHeadReplayContinuation.snapshot=4",
+    "proto.field rtdb.cell.v1.PoolHeadReplayContinuation.transition=5",
+    "proto.message rtdb.cell.v1.PoolHeadReplayContinuation",
+    "proto.message rtdb.cell.v1.PoolHeadReplayContinuation.SnapshotPoint",
+    "proto.message rtdb.cell.v1.PoolHeadReplayContinuation.TransitionPoint"
+   ],
+   "reason": "Pass C \u00a73.5 and DEVIATIONS amendment 11 use the opaque FeedPosition for pool head replay, so retire the unused rtdb.cell.v1.PoolHeadReplayContinuation and its nested messages."
   }
  ]
 }

@@ -358,27 +358,6 @@ message PoolHeadReplayPage {
   repeated PoolFeedShardHorizon shard_horizons = 9;
 }
 
-// Opaque to clients. The binding covers the original request, point and floor.
-
-message PoolHeadReplayContinuation {
-  reserved 1, 2, 7, 8;
-  reserved "feed_key", "database_id", "keeper";
-  message SnapshotPoint {
-    bytes feed_key = 1;
-    bytes database_id = 2;
-  }
-  message TransitionPoint {
-    uint32 fragment = 1;
-    uint64 sequence = 2;
-  }
-  bytes selection_digest = 3;
-  oneof point {
-    SnapshotPoint snapshot = 4;
-    TransitionPoint transition = 5;
-  }
-  bytes floor_digest = 6;
-}
-
 // ArmedDeadlines. Served by a node of pool. A writer epoch is refused Forbidden.
 // One page of the pool's armed row deadlines across its databases: deadlines
 // set and not yet fired, read from the due queue's per-shard time index, whose

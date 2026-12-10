@@ -71,6 +71,15 @@ pub mod cell {
             }
         }
     }
+
+    #[cfg(test)]
+    #[test]
+    fn replay_exposes_no_separate_continuation_message() {
+        let schema = include_str!("../../../proto/rtdb.cell.v1.proto");
+        let tokens: Vec<_> = schema.split_whitespace().collect();
+        assert!(tokens.windows(2).any(|declaration| declaration == ["message", "PoolHeadReplayPage"]));
+        assert!(!tokens.windows(2).any(|declaration| declaration == ["message", "PoolHeadReplayContinuation"]));
+    }
 }
 
 pub mod client;
