@@ -686,6 +686,7 @@ message TypedGuard {
   oneof kind {
     Unchanged unchanged = 1;
     Predicate absent = 2;
+    bytes witnessed = 3;
   }
 }
 

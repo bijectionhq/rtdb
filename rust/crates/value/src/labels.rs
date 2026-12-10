@@ -150,6 +150,8 @@ impl DecisionVisibility {
         ReaderScope::Unrestricted.for_decision()
     }
 
+    pub fn read_scope(&self) -> &ReaderScope { &self.0 }
+
     pub fn require(&self, governed: bool, label: Option<&[u8]>) -> Result<(), ProtectedRowUnreadable> {
         self.0.for_table(governed).admits(label).then_some(()).ok_or(ProtectedRowUnreadable)
     }

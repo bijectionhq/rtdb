@@ -44,6 +44,12 @@ The typed matcher selects the footprint's generations and places from an ordered
 Derived witness payloads use the database's AES-SIV read-token envelope with a distinct purpose and a five-minute expiry.
 The encrypted payload binds the captured cut and restore incarnation, the section identities and ranges, the valid selector and a digest of effective read authority.
 The encoded plaintext limit is 16 KiB, above which the place scope is sufficient to describe the fallback dependency.
+An index-served answer carries either `ReadFootprint.derived` or `ReadFootprint.place_wide`.
+A typed mutation submits the opaque bytes through `Guard.witnessed`.
+The writer opens the seal and checks its scope, restore incarnation and retained cut at the ordered predecessor.
+It seeks the changed keys at the selected places, reconstructs the signed commits from the retained versions with the apply deriver, and uses the shared matcher to decide the guard.
+The guard admits each sign under the visibility of the version it names, including a retraction caused by a hidden replacement.
+Scope unsupported by the single-owner judge uses the place-wide dependency, including staged pages, place families, whole-table selections and interval reads of valid-time tables.
 The node's shared read memory funds typed row seeks, section views, definitions and change pages, for both live and sealed reads.
 Held row and change results retain their admission while the response is projected.
 Preparation evidence reports the configured memory bound.

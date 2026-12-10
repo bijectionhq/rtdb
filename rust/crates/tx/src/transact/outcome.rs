@@ -231,7 +231,7 @@ fn adapter_refusal(refusal: &Refusal) -> Result<proto::AdapterRefusal> {
         Refusal::InvalidKey => Kind::InvalidKey(proto::Empty {}),
         Refusal::EvidenceUnavailable => Kind::EvidenceUnavailable(proto::Empty {}),
         Refusal::Erased { mutation, ref unit } => Kind::Erased(proto::adapter_refusal::Erased { mutation: Some(mutation as u64), unit: Some(unit.clone()) }),
-        Refusal::HistoryRegressed { .. } | Refusal::ProtectedRowUnreadable => {
+        Refusal::HistoryRegressed { .. } | Refusal::ProtectedRowUnreadable | Refusal::InvalidReadWitness => {
             return Err(Anomaly::from_code(crate::errors::RECORD_ENCODING, "An admission refusal is answered without a record"));
         }
     };

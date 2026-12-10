@@ -241,8 +241,10 @@ pub fn read_cut(database: DatabaseId, read: &AdapterRows) -> proto::Cut {
 /// and the sealed read build their page here, so the two answer alike.
 pub fn typed_read_page(
     cut: proto::Cut, read: &AdapterRows, tables: &[TableRef], evidence: Option<proto::ReadCutEvidence>, estimate: bool,
+    witnesses: &[Option<Vec<u8>>],
 ) -> Outcome<proto::ReadPage> {
-    let answers = read.answers.iter().map(answer_to_wire).collect::<Result<Vec<_>, _>>()
+    let answers = read.answers.iter().enumerate()
+        .map(|(index, answer)| answer_to_wire(answer, witnesses.get(index).and_then(Option::as_deref))).collect::<Result<Vec<_>, _>>()
         .map_err(|_| Reason::Unavailable(proto::Empty {}))?;
     let preparation = estimate.then(|| preparation(tables, &read.work, read.memory.limit_bytes()));
     let mut defined = std::collections::BTreeSet::new();
@@ -264,7 +266,7 @@ pub fn typed_read_page(
 
 /// One query's answer on the wire: its rows as one Arrow stream under the table's definition, each with its origin
 /// and, ranked, its score.
-fn answer_to_wire(answer: &TypedAnswer) -> Result<proto::Answer, Status> {
+fn answer_to_wire(answer: &TypedAnswer, witness: Option<&[u8]>) -> Result<proto::Answer, Status> {
     use proto::answer::{Answer as Wire, Groups, Rows, Total};
     use rtdb_tx::typed::query::Answer;
 
@@ -275,7 +277,7 @@ fn answer_to_wire(answer: &TypedAnswer) -> Result<proto::Answer, Status> {
                 arrow_ipc: typed_rows::encode(&answer.def, &rows, Some(&extras))?,
                 resume: resume.as_ref().map(typed_wire::keyset_to_wire),
                 ranked_resume: None,
-                footprint: None,
+                footprint: answer.section_footprint.as_ref().map(|footprint| typed_wire::footprint_to_wire(footprint, witness)),
             })
         }
         Answer::Count(count) => Wire::Count(*count),
@@ -288,22 +290,29 @@ fn answer_to_wire(answer: &TypedAnswer) -> Result<proto::Answer, Status> {
             arrow_ipc: ranked_ipc(&answer.def, page)?,
             resume: None,
             ranked_resume: page.resume.as_ref().map(typed_wire::ranked_cursor_to_wire),
-            footprint: Some(typed_wire::footprint_to_wire(&page.footprint)),
+            footprint: Some(typed_wire::footprint_to_wire(&page.footprint, witness)),
         }),
         Answer::Nearest { page, served } => Wire::Nearest(proto::answer::Nearest {
             arrow_ipc: ranked_ipc(&answer.def, page)?,
             resume: page.resume.as_ref().map(typed_wire::ranked_cursor_to_wire),
-            footprint: Some(typed_wire::footprint_to_wire(&page.footprint)),
+            footprint: Some(typed_wire::footprint_to_wire(&page.footprint, witness)),
             served: Some(typed_wire::vector_served_to_wire(served)),
         }),
         Answer::Fused { page, served } => Wire::Fused(proto::answer::Fused {
             arrow_ipc: ranked_ipc(&answer.def, page)?,
             resume: page.resume.as_ref().map(typed_wire::ranked_cursor_to_wire),
-            footprint: Some(typed_wire::footprint_to_wire(&page.footprint)),
+            footprint: Some(typed_wire::footprint_to_wire(&page.footprint, witness)),
             vector_served: Some(typed_wire::vector_served_to_wire(served)),
         }),
     };
-    Ok(proto::Answer { answer: Some(wire) })
+    Ok(proto::Answer {
+        answer: Some(wire),
+        summary_footprint: match &answer.answer {
+            Answer::Count(_) | Answer::Groups(_) | Answer::Total { .. } =>
+                answer.section_footprint.as_ref().map(|footprint| typed_wire::footprint_to_wire(footprint, witness)),
+            _ => None,
+        },
+    })
 }
 
 fn read_extra(origin: &AdapterOrigin, score: Option<f64>) -> typed_rows::ReadExtra {
@@ -410,9 +419,9 @@ mod tests {
                 },
                 served: VectorServed { mode: Nearness::Exact, exact: true, bound: F64(2.0), examined: 0 },
             },
-            summary_footprint: None,
+            section_footprint: None,
         };
-        let Some(proto::answer::Answer::Nearest(wire)) = answer_to_wire(&answer).unwrap().answer else {
+        let Some(proto::answer::Answer::Nearest(wire)) = answer_to_wire(&answer, None).unwrap().answer else {
             panic!("expected nearest answer");
         };
         let served = wire.served.unwrap();

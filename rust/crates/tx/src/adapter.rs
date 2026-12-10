@@ -180,9 +180,10 @@ impl<'v, V: Predecessor> AtCommit<'v, V> {
 /// A row expired at the commit's time is absent to an `absent` guard, and one that expired since an `unchanged`
 /// guard's basis conflicts with it at the head.
 fn guard_conflict<V: Predecessor>(view: &AtCommit<'_, V>, head: Head, guard: &Guard, index: usize) -> Result<Option<Version>, Refusal> {
-    let predicate = guard.predicate();
-    let def = &view.definition(&predicate.table)?.ok_or(Refusal::UnknownTable)?.def;
-    predicate.check(def).map_err(|_| Refusal::InvalidMutation { mutation: index })?;
+    if let Some(predicate) = guard.predicate() {
+        let def = &view.definition(&predicate.table)?.ok_or(Refusal::UnknownTable)?.def;
+        predicate.check(def).map_err(|_| Refusal::InvalidMutation { mutation: index })?;
+    }
     match guard {
         Guard::Absent { predicate } => {
             let visible = view.visible(&predicate.table, predicate)?;
@@ -210,6 +211,7 @@ fn guard_conflict<V: Predecessor>(view: &AtCommit<'_, V>, head: Head, guard: &Gu
                 .chain(view.expired_since(changes, predicate)?.then_some(predecessor))
                 .min())
         }
+        Guard::Witnessed { sealed } => view.view.witness_conflict(sealed, Timestamp(view.time)),
     }
 }
 

@@ -24,6 +24,7 @@ use crate::adapter_request::{self as adapter, ChangeError, Evidence, Head, HeldD
 use crate::typed::{cells, filter::Predicate, index::{self, Index, PlaceSeeks}, model::{self as typed, Defined, TableDef, TableName}};
 use crate::erased_units;
 use rtdb_fold_persisted::index::SectionKey;
+use crate::typed::witness::WitnessEvidence;
 
 /// Writer-internal lowered operation produced by [`lower`] for an adapter submission, in the submission's order.
 /// Keeps `EraseVersions` strictly writer-internal: no [`Effects`] branch can carry it.
@@ -101,6 +102,7 @@ pub(super) fn read_keys(
                 keys.extend(change_keys(predicate, *since));
                 keys.insert(ReadKey::BatchTime { pos: *since });
             }
+            adapter::Guard::Witnessed { .. } => {}
         }
     }
 }
@@ -189,6 +191,7 @@ struct ViewPredecessor {
     rows: BTreeMap<(TableName, Vec<u8>), Vec<typed::Row>>,
     sought: BTreeMap<Predicate, Vec<typed::Row>>,
     changes: BTreeMap<(Predicate, Version), std::result::Result<TableChanges, ChangeError>>,
+    witnesses: BTreeMap<Vec<u8>, WitnessCheck>,
     unit_versions: Vec<UnitVersion>,
     /// Each unit read, with whether an erase at or before the head closed it.
     erased: BTreeMap<Vec<u8>, bool>,
@@ -203,8 +206,10 @@ struct ViewPredecessor {
 
 impl ViewPredecessor {
     fn read(
-        view: &View<'_>, key: Vec<u8>, submit: &adapter::Submit, stored: Option<&StoredReceipt>, retention: std::time::Duration,
+        view: &View<'_>, key: Vec<u8>, request: &super::AdapterSubmission, stored: Option<&StoredReceipt>,
+        retention: std::time::Duration, now: Timestamp,
     ) -> Result<Self> {
+        let submit = &request.submit;
         let head = head(view);
         let retention = adapter_receipt_retention(retention, view.meta().readable_window());
         let expired = |time: Timestamp| receipt_expired(time, retention, view.meta().witnessed_lo());
@@ -215,7 +220,8 @@ impl ViewPredecessor {
         };
         let mut predecessor = Self {
             head, key, receipt, definitions: BTreeMap::new(), label_columns: BTreeMap::new(), rows: BTreeMap::new(), sought: BTreeMap::new(),
-            changes: BTreeMap::new(), unit_versions: Vec::new(), erased: BTreeMap::new(), covered: BTreeMap::new(), deadlines: BTreeMap::new(),
+            changes: BTreeMap::new(), witnesses: BTreeMap::new(), unit_versions: Vec::new(), erased: BTreeMap::new(),
+            covered: BTreeMap::new(), deadlines: BTreeMap::new(),
             root: view.meta().ancestors().is_empty(),
         };
         if predecessor.receipt.is_some() {
@@ -229,7 +235,18 @@ impl ViewPredecessor {
         predecessor.covered = covered(view, &predecessor.definitions, submit);
         let mut ids: BTreeSet<(TableName, Vec<u8>)> = submit.rows();
         for guard in submit.all_guards() {
-            let predicate = guard.predicate();
+            if let adapter::Guard::Witnessed { sealed } = guard {
+                if predecessor.witnesses.contains_key(sealed) { continue; }
+                let result = match request.witnesses.get(sealed) {
+                    Some(Ok(witness)) => witnessed_changes(view, &predecessor.definitions, witness, request.visibility.read_scope(), now)?,
+                    Some(Err(error)) if !error.is(&rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::InvalidReadWitness)) =>
+                        return Err(error.clone()),
+                    _ => WitnessCheck::Invalid,
+                };
+                predecessor.witnesses.insert(sealed.clone(), result);
+                continue;
+            }
+            let Some(predicate) = guard.predicate() else { unreachable!("witness handled above") };
             let Some(def) = predecessor.definitions.get(&predicate.table) else { continue };
             match guard {
                 adapter::Guard::Absent { .. } => match predicate.pinned_keys() {
@@ -246,6 +263,7 @@ impl ViewPredecessor {
                         predecessor.changes.insert((predicate.clone(), since), changes);
                     }
                 }
+                adapter::Guard::Witnessed { .. } => unreachable!("witness handled above"),
             }
         }
         for (table, id) in ids {
@@ -350,6 +368,14 @@ impl Predecessor for ViewPredecessor {
         }
     }
 
+    fn witness_conflict(&self, sealed: &[u8], time: Timestamp) -> std::result::Result<Option<Version>, Refusal> {
+        match self.witnesses.get(sealed).ok_or(Refusal::InvalidReadWitness)? {
+            WitnessCheck::Invalid => Err(Refusal::InvalidReadWitness),
+            WitnessCheck::Checked { first, expiry } =>
+                Ok(first.or_else(|| expiry.filter(|expiry| *expiry <= time).map(|_| self.head.cut.through))),
+        }
+    }
+
     fn unit_versions(&self) -> std::result::Result<&[UnitVersion], Refusal> {
         Ok(&self.unit_versions)
     }
@@ -364,6 +390,97 @@ impl Predecessor for ViewPredecessor {
         if !self.definitions.contains_key(table) { return Ok(Vec::new()); }
         self.deadlines.get(&(table.clone(), key.map(<[u8]>::to_vec))).cloned().ok_or(Refusal::EvidenceUnavailable)
     }
+}
+
+enum WitnessCheck {
+    Invalid,
+    Checked { first: Option<Version>, expiry: Option<Timestamp> },
+}
+
+fn witnessed_changes(
+    view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, witness: &WitnessEvidence,
+    scope: &rtdb_value::labels::ReaderScope, now: Timestamp,
+) -> Result<WitnessCheck> {
+    use rtdb_fold_core::index::witness::{Effect, Use};
+
+    let head = view.cut;
+    let at = witness.cut();
+    let since = at.basis.position();
+    let meta = view.meta();
+    let latest = head.basis.position();
+    let incarnation = meta.incarnation_at(latest);
+    if witness.check_context(head.basis.database_id(), incarnation, scope, now).is_err()
+        || since > latest || meta.raised_floor().is_some_and(|floor| since < floor.position)
+        || meta.check_not_undone(since).is_err() || !meta.shard_placement().is_absent()
+    {
+        return Ok(WitnessCheck::Invalid);
+    }
+    let confirmed = match view.exact(at.basis) {
+        Ok(confirmed) => confirmed,
+        Err(error) if db_writer::needs_reads(&error) => return Err(error),
+        Err(_) => return Ok(WitnessCheck::Invalid),
+    };
+    let window = i64::try_from(meta.readable_window().as_micros()).unwrap_or(i64::MAX);
+    if confirmed != at || crate::adapter::judge_step::retired_basis(since, at.system_time.0, head.system_time.0, window) {
+        return Ok(WitnessCheck::Invalid);
+    }
+    let predicate = witness.selection().predicate();
+    // Closed explicit places can be judged from this owner's retained histories.
+    if predicate.places.is_empty() || !predicate.families.is_empty() {
+        return Ok(WitnessCheck::Invalid);
+    }
+    let table = predicate.table.table_ref();
+    let registry = cells::definitions();
+    let definition_id = view.reads.entity_iid(&registry, &entity_id(&cells::definition_id(&predicate.table)))?;
+    let conflict = || WitnessCheck::Checked { first: Some(Version(latest)), expiry: None };
+    let Some(defined) = definitions.get(&predicate.table) else { return Ok(conflict()); };
+    let current = meta.table(&table);
+    let generation = current.map_or(0, |current| current.generation);
+    let sections: BTreeSet<_> = crate::typed::derive::section_keys(&defined.def, generation).map(|(.., key)| key).collect();
+    if witness.footprint().sections().any(|key| !sections.contains(key))
+        || meta.defined_at(&table).is_some_and(|basis| basis.database_id() == head.basis.database_id() && basis.position() > since)
+        || view.reads.point(&registry, definition_id)?.iter().any(|event| event.system_from > at.system_time)
+    {
+        return Ok(conflict());
+    }
+    let visibility = current.and_then(|definition| definition.visibility.as_ref());
+    let access = scope.for_table(visibility.is_some());
+    let label = visibility.map(|visibility| visibility.column.as_str());
+    let snapshot = view.head.snapshot();
+    let erasures = snapshot.lineage_erasures();
+    if erasures.inherited_t_e(&table).is_some_and(|erased| erased > at.system_time) {
+        return Ok(conflict());
+    }
+    let keys = changed_rows(view, &predicate.table, &predicate, Version(since))?;
+    let histories = points(view, &table, keys)?;
+    if let Some(masks) = erasures.table(&table) {
+        for (key, _) in &histories {
+            let iid = view.reads.entity_iid(&table, &entity_id(key))?;
+            if masks.mark(iid).is_some_and(|mark| mark.time > at.system_time)
+                || masks.exact().any(|(erased, _, time)| erased == iid && time > at.system_time)
+            {
+                return Ok(conflict());
+            }
+        }
+    }
+    let histories = histories.into_iter().flat_map(|(_, events)| unmasked(view, &table, events)).collect();
+    let commits = crate::typed::derive::witness_commits(defined, generation, histories, at, predicate.valid, access, label)?;
+    let mut matcher = witness.footprint().matcher(Use::Unchanged);
+    let first = commits.into_iter().find_map(|(position, writes)| {
+        (matcher.commit(&writes, false, |_| true, |_| true) == Effect::Recheck).then_some(Version(position))
+    });
+    let expiry = if first.is_none() && defined.def.expires {
+        expiring_rows(view, defined, &predicate, at.system_time)?.into_iter().filter(|row| {
+            let label = label.and_then(|column| match row.columns.get(column) {
+                Some(typed::Value::Binary(bytes)) => Some(bytes.as_slice()),
+                _ => None,
+            });
+            predicate.valid.admits(&row.valid) && access.admits(label)
+        }).filter_map(|row| row.expires.map(Timestamp)).min()
+    } else {
+        None
+    };
+    Ok(WitnessCheck::Checked { first, expiry })
 }
 
 /// The folded deadline table's key ranges that hold the deadlines of the row at storage key `key` of `table`, with the
@@ -787,8 +904,9 @@ pub(super) struct AdapterResolve<'a> {
 /// at `position`, at the time its grant assigned; everything else answers at the head.
 pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Result<Decision> {
     let AdapterResolve { request, principal, submit, stored, position, time, commit_ts, now, canonical_request, receipt_retention } = input;
-    let predecessor = ViewPredecessor::read(view, request.key.clone(), submit, stored, receipt_retention)?;
-    let visibility = &request.adapter.as_ref().ok_or_else(invalid_record)?.visibility;
+    let adapter = request.adapter.as_ref().ok_or_else(invalid_record)?;
+    let predecessor = ViewPredecessor::read(view, request.key.clone(), adapter, stored, receipt_retention, now)?;
+    let visibility = &adapter.visibility;
     let resolved = SubmitJudge::judge_at(&predecessor, visibility, *principal, submit, now, |previous| match time {
         Some(Ok(granted)) => Ok(granted),
         Some(Err(refusal)) => Err(refusal.into()),

@@ -124,6 +124,10 @@ entity TypedRead {
     -- A derived witness envelope authenticates the database, cut, incarnation, section identities, valid selector and effective read scope.
     -- A witness can be opened only before its sealed expiry, with a readable token key and the same database, incarnation and read scope.
     -- An envelope over the size bound uses the whole-place dependency instead.
+    -- A witnessed guard sends the sealed dependency unchanged.
+    -- The unsharded decision authenticates it and judges ordered signed commits between its captured cut and the decision predecessor.
+    -- Projection, visibility and erase invalidations require a new read.
+    -- Explicit single-owner place selections and non-staged section answers are eligible for this witness.
     -- Its initial stability box uses the admitted corpus and candidate order from those same sections, even when no row matches.
     -- A ranked continuation binds the ordering position to the same query and overlay and pins the exact retained cut before routing.
     -- Text resumption requires the same section generation and candidate ranking after erasure and reader admission.

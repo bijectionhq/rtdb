@@ -29,6 +29,8 @@ impl CapturedHead {
         self.0.cut()
     }
 
+    pub fn incarnation_at(&self, position: u64) -> u64 { self.0.meta.incarnation_at(position) }
+
     pub fn check_not_undone(&self, position: u64) -> Result<()> {
         self.0.meta.check_not_undone(position)
     }

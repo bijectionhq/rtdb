@@ -34,6 +34,15 @@ impl From<&Predicate> for WitnessSelection {
     }
 }
 
+impl WitnessSelection {
+    pub fn predicate(&self) -> Predicate {
+        Predicate {
+            table: self.table.clone(), places: self.places.clone(), families: self.families.clone(),
+            valid: self.valid, filter: None,
+        }
+    }
+}
+
 /// The payload RTDB seals under the database's read-token key.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WitnessEvidence {
@@ -154,6 +163,16 @@ impl DerivedFootprint {
                 }
             }
         }
+    }
+
+    pub fn sections(&self) -> impl Iterator<Item = &SectionKey> {
+        self.projections.iter().flat_map(|part| {
+            let (single, partitioned) = match part.sections.as_ref() {
+                Sections::OrderedRanges(key) => (Some(key), None),
+                Sections::Partitioned(partitions) => (None, Some(partitions)),
+            };
+            single.into_iter().chain(partitioned.into_iter().flat_map(BTreeMap::keys))
+        })
     }
 
     pub fn matcher(&self, use_as: Use) -> DerivedMatcher {

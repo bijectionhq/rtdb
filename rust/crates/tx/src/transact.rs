@@ -56,6 +56,9 @@ pub struct AdapterSubmission {
     pub submit: crate::adapter_request::Submit,
     /// Request-local authority, excluded from its canonical bytes.
     pub(crate) visibility: rtdb_value::labels::DecisionVisibility,
+    /// Opened by the writer's token key port. Canonical request bytes contain
+    /// the received seals and exclude this request-local evidence.
+    pub(crate) witnesses: std::collections::BTreeMap<Vec<u8>, Result<crate::typed::witness::WitnessEvidence>>,
 }
 
 /// The kernel's guarded write (pass E): guards judged at the order point, then the `then` [`Effects`] when they hold
@@ -112,10 +115,25 @@ impl GuardedWrite {
             then: Effects::default(),
             otherwise: Effects::default(),
             requires: Vec::new(),
-            adapter: Some(AdapterSubmission { principal, submit, visibility }),
+            adapter: Some(AdapterSubmission { principal, submit, visibility, witnesses: Default::default() }),
             request_digest: None,
             request_memory: None, anchor: Default::default(),
         }
+    }
+
+    pub async fn open_adapter_witnesses(
+        mut self, database: uuid::Uuid, keys: &dyn rtdb_keys::tokens::TokenKeyRing,
+    ) -> Self {
+        if let Some(adapter) = &mut self.adapter {
+            for guard in adapter.submit.all_guards() {
+                let crate::adapter_request::Guard::Witnessed { sealed } = guard else { continue };
+                if adapter.witnesses.contains_key(sealed) { continue; }
+                let opened = rtdb_unit_store::crypt::tokens::open_derived_read(database, keys, sealed).await
+                    .and_then(|evidence| crate::typed::witness::WitnessEvidence::decode(&evidence));
+                adapter.witnesses.insert(sealed.clone(), opened);
+            }
+        }
+        self
     }
 
     /// Whether authority must accompany this request to a decision that evaluates user-supplied conditions.

@@ -55,7 +55,7 @@ impl BoundHeads {
             })?;
             cut_evidence(Some(digest), Some(sealed_exactly(exact, &cut)?))
         };
-        let page = typed_read_page(cut, &read, &tables, Some(evidence), request.preparation_estimate)?;
+        let page = typed_read_page(cut, &read, &tables, Some(evidence), request.preparation_estimate, &[])?;
         // The hold and the authority are confirmed again after the read, so a page never outlives either.
         self.heads.access.confirm_sealed_hold(reader, &pool, id).await.map_err(sealed_error)?;
         if self.sealed_read_scope(id).await? != (pool, scope) {

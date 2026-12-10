@@ -573,6 +573,14 @@ impl DbHead {
 
     pub fn restore_coverage(&self, floor: u64) -> RestoreCoverage { self.index.lineage.restore_coverage(floor) }
 
+    /// The latest restore marker at the cut, or birth for the first incarnation.
+    pub fn incarnation_at(&self, position: u64) -> u64 {
+        match self.restore_coverage(position) {
+            RestoreCoverage::Last(mark) => mark.at,
+            RestoreCoverage::None => 0,
+        }
+    }
+
     pub fn restores(&self) -> &[Restore] { self.index.lineage.restores() }
 
     pub fn succeeds_loss(&self) -> Option<[u8; 16]> { self.index.lineage.succeeds_loss() }

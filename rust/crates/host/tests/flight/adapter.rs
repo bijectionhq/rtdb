@@ -1440,7 +1440,7 @@ mod erase {
         let reply = client.read_outcome(request).await;
         let read_reply::Outcome::Page(page) = reply else { panic!("expected a read page: {reply:?}") };
         match page.answers.as_slice() {
-            [proto::Answer { answer: Some(proto::answer::Answer::Count(count)) }] => *count,
+            [proto::Answer { answer: Some(proto::answer::Answer::Count(count)), .. }] => *count,
             other => panic!("expected one count answer: {other:?}"),
         }
     }

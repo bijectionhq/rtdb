@@ -74,8 +74,17 @@ pub struct AdapterWork {
 pub struct TypedAnswer {
     pub def: TableDef,
     pub answer: Answer<AdapterRow>,
-    /// The signed ranges used by an index-served aggregate.
-    pub summary_footprint: Option<ReadFootprint>,
+    /// The signed ranges used by an ordered page or an index-served aggregate.
+    pub section_footprint: Option<ReadFootprint>,
+}
+
+impl TypedAnswer {
+    pub fn read_footprint(&self) -> Option<&ReadFootprint> {
+        match &self.answer {
+            Answer::Ranked(page) | Answer::Nearest { page, .. } | Answer::Fused { page, .. } => Some(&page.footprint),
+            _ => self.section_footprint.as_ref(),
+        }
+    }
 }
 
 /// The answer of each query at one cut, with the census register in force there, and when asked for, the SHA-256 of
@@ -84,6 +93,9 @@ pub struct TypedAnswer {
 #[derive(Debug)]
 pub struct AdapterRows {
     pub cut: Cut,
+    pub incarnation: u64,
+    /// One owner can supply complete ordered commit evidence for this cut.
+    pub local_sections: bool,
     pub register: rtdb_format::census::CensusRegister,
     pub answers: Vec<TypedAnswer>,
     pub frame_digest: Option<[u8; 32]>,
@@ -390,7 +402,7 @@ pub(crate) async fn read_typed_at(
     }
     let answers = queries.iter().enumerate().map(|(number, query)| {
         let def = &definitions[&query.predicate.table].def;
-        let (answer, summary_footprint) = if let Some(result) = section_answers.remove(&number) {
+        let (answer, section_footprint) = if let Some(result) = section_answers.remove(&number) {
             result
         } else {
             let (window, additions) = &mut plans[number];
@@ -405,9 +417,13 @@ pub(crate) async fn read_typed_at(
             };
             (answer, None)
         };
-        Ok(TypedAnswer { def: def.clone(), answer, summary_footprint })
+        Ok(TypedAnswer { def: def.clone(), answer, section_footprint })
     }).collect::<Result<Vec<_>>>()?;
-    Ok(AdapterRows { cut, register, answers, frame_digest: None, exact_seal: None, work, memory: Arc::new(admission) })
+    let incarnation = head.incarnation_at(cut.basis.position());
+    let local_sections = head.shard_placement().is_absent();
+    Ok(AdapterRows {
+        cut, incarnation, local_sections, register, answers, frame_digest: None, exact_seal: None, work, memory: Arc::new(admission),
+    })
 }
 
 fn is_section_query(query: &Query) -> bool {
@@ -610,7 +626,7 @@ async fn vector_answer(
             }
         }
         if active.len() == places.len() {
-            return vector_ann_answer(captured, cut, defined, query, active.into_values().collect(), key, ranges, budget, visible, additions).await;
+            return vector_ann_answer(captured, cut, defined, query, active.into_values().collect(), budget, visible, additions).await;
         }
     }
     let generation = Sha256::new_with_prefix(b"rtdb.typed-vector.cursor.generation\0")
@@ -632,7 +648,7 @@ async fn vector_answer(
 
 async fn vector_ann_answer(
     captured: &OrderedRanges<'_>, cut: Cut, defined: &Defined, query: &Query, routers: Vec<CommittedRouter>,
-    key: SectionKey, ranges: Vec<KeyRange>, budget: &mut ReadBudget,
+    budget: &mut ReadBudget,
     visible: impl Fn(&StructFields<Value>) -> bool + Copy, additions: &[&Row],
 ) -> Result<(Answer<AdapterRow>, AdapterWork)> {
     let Shape::Vector { index, vector, near, limit, .. } = &query.shape else { unreachable!() };
@@ -683,9 +699,7 @@ async fn vector_ann_answer(
         let candidates = plan.score_cell(&source, id.staged_at.0, &path, &mut inspected);
         score_vector_candidates(captured, cut, defined, candidates, &mut ranking, &mut work, budget, visible).await?;
     }
-    let Answer::Nearest { mut page, served } = ranking.finish_calibrated(omitted_bound)? else { unreachable!() };
-    page.footprint = range_footprint(&query.predicate, key, ranges);
-    Ok((Answer::Nearest { page, served }, work))
+    Ok((ranking.finish_calibrated(omitted_bound)?, work))
 }
 
 async fn score_vector_candidates(

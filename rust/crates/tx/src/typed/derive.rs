@@ -27,13 +27,16 @@ use rtdb_fold_persisted::{
     snapshot::Snapshot,
 };
 use rtdb_unit_store::cache::BufferPool;
+use rtdb_keys::tokens::TokenPayload;
 use rtdb_format::{
     event::{StoredEvent, StoredOperation},
     index_key::{FieldValue, OrderedField, split_ordered_field, split_ordered_place},
 };
 use rtdb_value::{
+    coord::TimedCut,
     error::{Anomaly, Result},
     id::{Iid, TableRef},
+    labels::RowAccess,
     time::Interval,
     value::Value as Stored,
 };
@@ -500,6 +503,41 @@ pub fn registry_definitions(events: Vec<StoredEvent>) -> Result<BTreeMap<TableNa
 pub fn derive_rows(defined: &Defined, generation: u64, events: Vec<StoredEvent>) -> Result<BTreeMap<SectionKey, Vec<SignedEntry>>> {
     let indexes: Vec<_> = index_targets(defined, generation).collect();
     derive_events(defined, generation, &indexes, events, |_| true)
+}
+
+/// Reconstruct both signs of each retained commit from the same derivation as apply.
+/// The caller supplies complete changed-row histories and reports wholesale
+/// invalidations before deriving them. Visibility is applied to an entry's
+/// source version even when an invisible replacement caused its retraction.
+pub fn witness_commits(
+    defined: &Defined, generation: u64, events: Vec<StoredEvent>, after: TimedCut,
+    valid: super::filter::ValidSelect, access: RowAccess<'_>, label_column: Option<&str>,
+) -> Result<BTreeMap<u64, IndexDelta>> {
+    let window = valid.section_window();
+    let committed = |event: &StoredEvent| event.system_from > after.system_time;
+    if events.iter().filter(|event| committed(event)).any(|event| {
+        event.position.is_none_or(|position| u64::try_from(position.transaction.0)
+            .map_or(true, |at| at <= after.basis.position()))
+    }) {
+        return Err(rtdb_keys::tokens::DerivedReadToken::invalid());
+    }
+    let indexes: Vec<_> = section_keys(&defined.def, generation).map(|(_, projection, key)| (projection, &[][..], key)).collect();
+    let admitted: std::collections::BTreeSet<_> = events.iter().filter_map(|event| {
+        let StoredOperation::Put(stored) = &event.operation else { return None };
+        access.admits_cell(label_column.and_then(|column| stored.get(column))).then(|| version_of(event))
+    }).collect();
+    let delta = derive_events(defined, generation, &indexes, events, committed)?;
+    let mut commits = BTreeMap::<u64, IndexDelta>::new();
+    for (projection, _, section) in indexes {
+        let sliced = matches!(projection.kind, Kind::Text { .. } | Kind::Vector { .. } | Kind::Ordered(Ordered::Total { .. }));
+        for entry in delta.get(&section).into_iter().flatten().filter(|entry| admitted.contains(&entry.version)) {
+            if sliced && !ValidSlice::split(&entry.key).is_some_and(|(_, slice)| slice.from < window.to && window.from < slice.to) {
+                continue;
+            }
+            commits.entry(entry.at).or_default().entry(section.clone()).or_default().push(entry.clone());
+        }
+    }
+    Ok(commits)
 }
 
 /// The entries the events of one file (`file`) wrote for the index `projection` keyed `key`, given each of their rows'

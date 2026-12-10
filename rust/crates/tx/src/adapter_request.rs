@@ -118,12 +118,15 @@ pub enum Guard {
     Unchanged { predicate: Predicate, since: u64 },
     /// No row version visible at the predecessor satisfies `predicate`.
     Absent { predicate: Predicate },
+    /// An authenticated dependency of an earlier index-served read.
+    Witnessed { sealed: Vec<u8> },
 }
 
 impl Guard {
-    pub fn predicate(&self) -> &Predicate {
+    pub fn predicate(&self) -> Option<&Predicate> {
         match self {
-            Self::Unchanged { predicate, .. } | Self::Absent { predicate } => predicate,
+            Self::Unchanged { predicate, .. } | Self::Absent { predicate } => Some(predicate),
+            Self::Witnessed { .. } => None,
         }
     }
 }
@@ -395,7 +398,7 @@ impl Submit {
     /// Every typed table the submission names, its registry included where it defines or drops one.
     pub fn tables(&self) -> BTreeSet<TableName> {
         let mut tables = BTreeSet::new();
-        tables.extend(self.all_guards().map(|guard| guard.predicate().table.clone()));
+        tables.extend(self.all_guards().filter_map(|guard| Some(guard.predicate()?.table.clone())));
         tables.extend(self.all_adds().map(|add| add.table.clone()));
         for op in self.all_ops() {
             match op {
@@ -573,6 +576,8 @@ pub enum Refusal {
     EvidenceUnavailable,
     #[serde(skip)]
     ProtectedRowUnreadable,
+    #[serde(skip)]
+    InvalidReadWitness,
 }
 
 /// The effect of one bounded add of the selected arm.
@@ -683,6 +688,8 @@ pub trait Predecessor: crate::erased_units::ErasedUnits {
     fn visible(&self, table: &TableName, predicate: &Predicate) -> Result<Vec<&Row>, Refusal>;
     /// What changed at the predicate's places after `after`, read from its table's change index.
     fn changes(&self, predicate: &Predicate, after: Version) -> Result<&TableChanges, ChangeError>;
+    /// First conflicting commit or expiry for this authenticated derived read.
+    fn witness_conflict(&self, sealed: &[u8], time: Timestamp) -> Result<Option<Version>, Refusal>;
     /// Every stored version, in every typed table, that carries one of the submission's erased units, sought through
     /// each table's unit index.
     fn unit_versions(&self) -> Result<&[UnitVersion], Refusal>;

@@ -475,7 +475,8 @@ impl WriterHandle {
         &self, epoch: u64, principal: [u8; 32], submit: rtdb_tx::adapter_request::Submit, seal: rtdb_tx::adapter_request::SubmitSeal,
         grant: Option<rtdb_tx::adapter_request::SubmitGrant>, visibility: rtdb_value::labels::DecisionVisibility,
     ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
-        let request = GuardedWrite::adapter_admitted(principal, submit, visibility);
+        let request = GuardedWrite::adapter_admitted(principal, submit, visibility)
+            .open_adapter_witnesses(Uuid::from_bytes(self.database_id), self.tokens.as_ref()).await;
         let claims = self.verify_claims(&request, None).await;
         self.order(request, claims, |reply| Origin::Typed { epoch, grant, seal, reply }).await
     }

@@ -340,6 +340,8 @@ message Guard {
     Unchanged unchanged = 1;
     // No row version visible at the decision satisfies the predicate.
     Predicate absent = 2;
+    // The opaque derived dependency returned by an index-served Read.
+    bytes witnessed = 3;
   }
 }
 
@@ -1101,12 +1103,18 @@ message Group {
   repeated TypedValue measures = 2;
 }
 
-// Whole-place dependency of a ranked read, independent of its returned hits.
+// Dependency of an index-served read, independent of the number of results.
 // Empty places and families select the entire table.
 message ReadFootprint {
   Table table = 1;
   repeated bytes places = 2;
   repeated bytes families = 3;
+  oneof dependency {
+    // Opaque authenticated dependency. Pass these bytes unchanged to a witnessed guard.
+    bytes derived = 4;
+    // Use the table, places and families to make a whole-place guard.
+    Empty place_wide = 5;
+  }
 }
 
 message VectorServed {
@@ -1172,6 +1180,8 @@ message Answer {
     Total total = 20;
     Fused fused = 21;
   }
+  // Present for a section-served count, group aggregate or total.
+  ReadFootprint summary_footprint = 22;
 }
 
 message ReadPage {

@@ -314,9 +314,14 @@ pub fn queries(queries: &[proto::Query]) -> Result<Vec<Query>, Status> {
     queries.iter().map(query).collect()
 }
 
-pub fn footprint_to_wire(footprint: &ReadFootprint) -> proto::ReadFootprint {
+pub fn footprint_to_wire(footprint: &ReadFootprint, witness: Option<&[u8]>) -> proto::ReadFootprint {
+    use proto::read_footprint::Dependency;
     let places = |keys: &BTreeSet<Vec<u8>>| keys.iter().map(|key| Bytes::copy_from_slice(key)).collect();
-    proto::ReadFootprint { table: Some(table_to_wire(&footprint.table)), places: places(&footprint.places), families: places(&footprint.families) }
+    let dependency = witness.map_or(Dependency::PlaceWide(proto::Empty {}), |token| Dependency::Derived(Bytes::copy_from_slice(token)));
+    proto::ReadFootprint {
+        table: Some(table_to_wire(&footprint.table)), places: places(&footprint.places), families: places(&footprint.families),
+        dependency: Some(dependency),
+    }
 }
 
 pub fn vector_served_to_wire(served: &VectorServed) -> proto::VectorServed {

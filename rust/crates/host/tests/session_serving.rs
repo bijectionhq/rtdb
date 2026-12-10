@@ -2004,7 +2004,7 @@ async fn typed_totals_use_signed_sections_at_historical_and_current_cuts() {
         ] {
             let (page, _) = driver.adapter_read(vec![query.clone()], Some(cut.position()), NoEvidence, scope, &cancel).await.unwrap();
             assert_eq!(page.answers[0].answer, Answer::Total { count, sums: vec![sum] });
-            assert_eq!(page.answers[0].summary_footprint.as_ref().and_then(|footprint| footprint.derived.as_ref()).is_some(),
+            assert_eq!(page.answers[0].section_footprint.as_ref().and_then(|footprint| footprint.derived.as_ref()).is_some(),
                 scope != &ReaderScope::PublicOnly);
             assert_eq!(page.work.get(&notes().table_ref()).map(|work| work.ordered_versions),
                 (scope == &ReaderScope::Unrestricted).then_some(0));

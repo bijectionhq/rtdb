@@ -11,6 +11,12 @@
       "require": {
         "read witness redemption authenticates the envelope before opening its evidence and checks its context": "let payload = tokens::open_derived_read\\(self\\.database_id, self\\.keys\\.as_ref\\(\\), token\\)\\.await\\?;\\s*let witness = WitnessEvidence::decode\\(&payload\\)\\?;\\s*witness\\.check_context\\(\\*self\\.database_id\\.as_bytes\\(\\), incarnation, scope, now\\)\\?;"
       }
+    },
+    {
+      "paths": ["rust/crates/tx/src/transact/adapter_resolve.rs"],
+      "require": {
+        "the ordered judge matches authenticated witness evidence from complete commits": "(?s)Some\\(Ok\\(witness\\)\\) => witnessed_changes\\(view,.*?witness\\.check_context\\(head\\.basis\\.database_id\\(\\), incarnation, scope, now\\)\\.is_err\\(\\).*?let mut matcher = witness\\.footprint\\(\\)\\.matcher\\(Use::Unchanged\\);\\s*let first = commits\\.into_iter\\(\\)\\.find_map\\(\\|\\(position, writes\\)\\| \\{\\s*\\(matcher\\.commit\\(&writes, false, \\|_\\| true, \\|_\\| true\\) == Effect::Recheck\\)\\.then_some\\(Version\\(position\\)\\)"
+      }
     }
   ]
 }

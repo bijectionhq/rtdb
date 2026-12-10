@@ -56,6 +56,7 @@ pub(crate) fn guarded_write_of(message: proto::GuardedWrite) -> Result<GuardedWr
             principal: array(required(adapter.principal, "a submission's principal")?, "principal")?,
             submit: typed::submit_of(adapter.submit)?,
             visibility: rtdb_value::labels::DecisionVisibility::unrestricted(),
+            witnesses: Default::default(),
         })).transpose()?,
         request_digest: None,
         request_memory: None,

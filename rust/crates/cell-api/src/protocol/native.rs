@@ -176,6 +176,7 @@ fn submit_refusal(database: DatabaseId, refusal: tx::Refusal) -> proto::refusal:
         tx::Refusal::RowDeadline { .. } => Reason::InvalidRequest(Empty {}),
         tx::Refusal::RowAbsent { mutation } => Reason::RowAbsent(refusal::RowAbsent { mutation_index: index(mutation) }),
         tx::Refusal::ProtectedRowUnreadable => Reason::ProtectedRowUnreadable(proto::Empty {}),
+        tx::Refusal::InvalidReadWitness => Reason::InvalidReadWitness(proto::Empty {}),
         tx::Refusal::UnknownTable => Reason::UnknownTable(Empty {}),
         tx::Refusal::InvalidMutation { mutation } => index(mutation)
             .map_or(Reason::InvalidRequest(Empty {}), |mutation_index| {
@@ -330,6 +331,7 @@ fn lower_guard(guard: &proto::Guard) -> Result<tx::Guard, Status> {
             since: unchanged.since,
         }),
         Some(Guard::Absent(predicate)) => Ok(tx::Guard::Absent { predicate: typed_wire::predicate(Some(predicate))? }),
+        Some(Guard::Witnessed(sealed)) => Ok(tx::Guard::Witnessed { sealed: sealed.to_vec() }),
         None => Err(invalid_request_status("missing adapter guard")),
     }
 }

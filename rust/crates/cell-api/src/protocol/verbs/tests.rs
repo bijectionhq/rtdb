@@ -186,7 +186,7 @@ impl TestBackend {
         let (register_version, register_digest) = ungrouped_register();
         let page = |position, complete| proto::ReadPage {
             cut: Some(cut(position)),
-            answers: request.queries.iter().map(|_| proto::Answer { answer: Some(proto::answer::Answer::Count(1)) }).collect(),
+            answers: request.queries.iter().map(|_| proto::Answer { answer: Some(proto::answer::Answer::Count(1)), summary_footprint: None }).collect(),
             complete,
             register_version,
             register_digest: register_digest.clone(),

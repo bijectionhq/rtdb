@@ -270,12 +270,17 @@ impl ReadCall {
     /// [`ReadCall::checked_read`].
     async fn read(&self, request: ReadRequest) -> Outcome<AdapterRead> {
         use rtdb_session::feeds::AdapterReadEvidence;
+        use rtdb_tx::typed::{filter::ValidSelect, witness::{WitnessEvidence, WitnessSelection}};
 
         let database = self.database_id();
         let queries = typed_wire::queries(&request.queries)
             .map_err(|_| Reason::InvalidPredicate(proto::Empty {}))?;
         let tables = queries.iter().map(|query| query.predicate.table.table_ref()).collect::<Vec<_>>();
         self.admit_every_place(queries.iter().any(|query| query.predicate.every_place()))?;
+        let selections: Vec<_> = queries.iter().map(|query| {
+            (query.staged.is_empty() && !query.predicate.places.is_empty() && query.predicate.families.is_empty())
+                .then(|| WitnessSelection::from(&query.predicate))
+        }).collect();
         let read_evidence = match rtdb_cell_api::protocol::read_seal_kind(&request) {
             Some(proto::SealKind::Exact) => AdapterReadEvidence::Exact,
             Some(proto::SealKind::Covering) => AdapterReadEvidence::Digest,
@@ -306,7 +311,24 @@ impl ReadCall {
             AdapterReadEvidence::Digest => Some(cut_evidence(read.frame_digest, tip_evidence(self.attachment(), &self.cancellation).await)),
             AdapterReadEvidence::None => None,
         };
-        let page = typed_read_page(cut, &read, &tables, evidence, request.preparation_estimate)?;
+        let mut witnesses = Vec::new();
+        if read.local_sections {
+            let tokens = self.attachment().read_tokens();
+            let now = rtdb_value::timestamp::Timestamp(self.wall.now().as_micros());
+            for (selection, answer) in selections.into_iter().zip(&read.answers) {
+                let witness = match (selection, answer.read_footprint().and_then(|footprint| footprint.derived.clone())) {
+                    (Some(selection), Some(footprint))
+                        if !answer.def.valid_time || matches!(selection.valid, ValidSelect::At(_)) =>
+                    {
+                        let evidence = WitnessEvidence::new(read.cut, read.incarnation, &scope, selection, footprint, now);
+                        tokens.seal_witness(&evidence).await.map_err(|error| refusal_of(&error))?
+                    }
+                    _ => None,
+                };
+                witnesses.push(witness);
+            }
+        }
+        let page = typed_read_page(cut, &read, &tables, evidence, request.preparation_estimate, &witnesses)?;
         let chunks: ReadStream = Box::pin(futures::stream::iter([Ok(page)]));
         Ok(AdapterRead { chunks, delivery: view })
     }
@@ -574,7 +596,7 @@ impl WriteCall {
             DataSubmitError::EnvelopeExceeded => Reason::AppendEnvelopeExceeded(proto::Empty {}),
             DataSubmitError::Malformed(_) => Reason::IncompleteHistory(proto::Empty {}),
         })?;
-        self.admit_every_place(submit.all_guards().any(|guard| guard.predicate().every_place()))?;
+        self.admit_every_place(submit.all_guards().filter_map(|guard| guard.predicate()).any(|predicate| predicate.every_place()))?;
         let principal = match self.principal.user_id() {
             Some(user) => rtdb_tx::adapter_request::principal_digest(user),
             None => self.principal.receipt_namespace().into_bytes(),
@@ -989,6 +1011,75 @@ mod tests {
 
         fn typed_changes() -> proto::ChangesOpen {
             proto::ChangesOpen { database_id: TENANT.to_wire(), ..Default::default() }
+        }
+
+        #[tokio::test]
+        async fn a_sealed_total_guard_ignores_another_group_and_rejects_tampering() {
+            use rtdb_tx::{adapter_request as typed, typed::model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableDef, TableName, Value}};
+            let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
+            let (writer, epoch) = writer(&cell, &Registers::in_memory()).await;
+            let table = TableName::new("app", "totals").unwrap();
+            let decide = |retry, op: Option<typed::Mutation>, guard: Option<typed::Guard>| {
+                let writer = Arc::clone(&writer);
+                async move {
+                    let request = typed::Submit {
+                        database_id: rtdb_budget::kernel::log_database_id(writer.database_id()).0,
+                        retry_key: vec![retry; 16], guards: guard.into_iter().collect(), ops: op.into_iter().collect(),
+                        alternative: None, within: None,
+                    };
+                    writer.adapter_submit(
+                        epoch, [7; 32], request, typed::SubmitSeal::ReceiptOnly, None,
+                        ReaderScope::Unrestricted.for_decision(), &CancellationToken::new(),
+                    ).await.unwrap().0
+                }
+            };
+            decide(1, Some(typed::Mutation::Define(TableDef {
+                table: table.clone(),
+                columns: vec![ColumnDef { name: "group".into(), ty: ColumnType::Utf8, nullable: false, backfill: None }],
+                indexes: vec![IndexDef {
+                    name: "by_group".into(),
+                    kind: IndexKind::Total { group_by: vec!["group".into()], sums: Vec::new() },
+                }],
+                valid_time: false, expires: false,
+            })), None::<typed::Guard>).await;
+            let query = proto::Query {
+                predicate: Some(proto::Predicate {
+                    table: Some(typed_wire::table_to_wire(&table)), places: vec![bytes::Bytes::from_static(b"home")],
+                    ..Default::default()
+                }),
+                shape: Some(proto::query::Shape::Total(proto::query::Total {
+                    index: "by_group".into(), group: vec![proto::TypedValue {
+                        value: Some(proto::typed_value::Value::Utf8("chosen".into())),
+                    }],
+                })),
+                staged: None,
+            };
+            let mut answer = reading(&writer, epoch).await.checked_read(ReadRequest { queries: vec![query], ..read() })
+                .await.unwrap().chunks;
+            let page = answer.next().await.unwrap().unwrap();
+            let Some(proto::read_footprint::Dependency::Derived(sealed)) =
+                page.answers[0].summary_footprint.as_ref().and_then(|footprint| footprint.dependency.clone())
+            else { panic!("expected an authenticated total footprint"); };
+
+            let put = |name: &str| typed::Mutation::Put {
+                table: table.clone(),
+                row: typed::PutRow {
+                    id: name.as_bytes().to_vec(), place: b"home".to_vec(), units: Default::default(),
+                    valid_from: None, valid_to: None, expires: None,
+                    columns: [("group".into(), typed::Term::Value(Value::Utf8(name.into())))].into(),
+                },
+            };
+            let guard = || Some(typed::Guard::Witnessed { sealed: sealed.to_vec() });
+            decide(2, Some(put("other")), None).await;
+            let stable = decide(3, None, guard()).await;
+            assert!(matches!(stable.adapter, Some(typed::Evidence::Validated { .. })));
+            decide(4, Some(put("chosen")), None).await;
+            let stale = decide(5, None, guard()).await;
+            assert!(matches!(stale.adapter, Some(typed::Evidence::Unrecorded(typed::Refusal::AssertFailed { guard: 0 }))));
+            let mut tampered = sealed.to_vec();
+            *tampered.last_mut().unwrap() ^= 1;
+            let invalid = decide(6, None, Some(typed::Guard::Witnessed { sealed: tampered })).await;
+            assert_eq!(invalid.adapter, Some(typed::Evidence::Unrecorded(typed::Refusal::InvalidReadWitness)));
         }
 
         /// A selection of every place of `public.rows`, which only an interest bound to the writer epoch follows.

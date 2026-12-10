@@ -471,6 +471,13 @@ class ShellTests(unittest.TestCase):
             ("let _ = (incarnation, scope, now);",),
         )
 
+    def test_a_witnessed_guard_checks_ordered_signed_commits_at_the_predecessor(self):
+        self.check_rejected_replacements(
+            "derived-read-footprint", "the ordered judge matches authenticated witness evidence from complete commits",
+            "matcher.commit(&writes, false, |_| true, |_| true) == Effect::Recheck",
+            ("false", "matcher.commit(&writes, false, |_| false, |_| true) == Effect::Recheck"),
+        )
+
     def test_terminal_row_deadline_retirement_preserves_only_the_frozen_fired_index(self):
         retire = "annex.row_deadlines = RowDeadlineRoots { slots: None, fired: roots.fired };"
         self.check_rejected_replacements(
@@ -7101,6 +7108,9 @@ class ShellTests(unittest.TestCase):
             ("the actor orders typed submits, erases included, in its write queue behind every write before them",
              "self.order(request, claims, |reply| Origin::Typed { epoch, grant, seal, reply }).await",
              "self.order(request, claims, |reply| Origin::Typed { epoch: 0, grant, seal, reply }).await"),
+            ("the actor orders typed submits, erases included, in its write queue behind every write before them",
+             ".open_adapter_witnesses(Uuid::from_bytes(self.database_id), self.tokens.as_ref()).await;",
+             ";"),
             ("the actor orders typed submits, erases included, in its write queue behind every write before them",
              "self.input\n            .send(Submission::Write(work))",
              "self.control\n            .send(Submission::Write(work))"),
