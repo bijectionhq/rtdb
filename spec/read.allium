@@ -350,7 +350,7 @@ entity TypedFeedPage {
     -- An event page obeys the event and encoded row-group byte limits even inside one commit.
     -- The page resumes exclusively after the last delivered event identity and interest id when a commit was only partly delivered.
     -- A resumed partial commit retains its version in both boundaries until it is complete.
-    -- Event pages preserve writer order and deliver range erasures before the replacement images.
+    -- Event pages preserve writer order and deliver erasure markers before their replacement images.
     -- A historical event with an admitted address retains its receipt when an erase replaces its images with an address-only event.
     -- A selection naming no place and no family follows every place; admission grants it only to an interest whose
     -- own authority is bound to the database's current writer epoch, so a sealed read, which binds no epoch, never
@@ -366,7 +366,13 @@ entity TypedFeedPage {
     -- A ledger erasure with no readable key counts as unnamed in an interest when the ledger proves the key lies inside that interest's half-open range.
     -- An erasure known to lie outside the interest's range triggers no range erase for that interest.
     -- When the ledger cannot resolve membership and the key may lie in the range, the feed still emits an erase of the requested range.
-    -- Each range erase uses the interest's exact start and end and re-sends the surviving puts in the same batch.
+    -- A hosted range erase of a place or a subrange of it carries the interest's exact half-open storage-key bounds.
+    -- Its end is absent when the range is unbounded.
+    -- It re-sends the surviving puts in the same batch.
+    -- For an exact erasure with a retained row address, the feed looks up the row at the erasing commit under the captured erase masks.
+    -- A surviving point image is re-sent as an ordinary put without a before image after the marker in the same commit, subject to the interest's visibility, selection, and expiry.
+    -- An erased version that masks the valid instant, or a delete at that instant, contributes no replacement image.
+    -- The replacement put has its own stable event identity so a page may resume between the marker and the put.
     after: Integer
     through: Integer
     sealed_read: Boolean

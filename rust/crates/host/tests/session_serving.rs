@@ -3173,7 +3173,7 @@ async fn adapter_changes_refuse_below_the_pinned_floor() {
 }
 
 #[tokio::test]
-async fn adapter_changes_keep_a_receipted_slot_when_the_erased_rows_address_survives() {
+async fn adapter_changes_keep_the_receipted_slot_and_resend_the_survivor_at_the_erase() {
     use rtdb_database::feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest};
     use rtdb_typed::submit::{EraseUnits, Mutation};
 
@@ -3193,7 +3193,14 @@ async fn adapter_changes_keep_a_receipted_slot_when_the_erased_rows_address_surv
     clock.store(110, Ordering::SeqCst);
     let private = submit_typed!(&writer, epoch, 1, vec![Mutation::Put { table: named, row }]).basis.position();
     clock.store(120, Ordering::SeqCst);
-    submit_typed!(&writer, epoch, 2, vec![note_write(b"one", Some("public"))]);
+    let public = submit_typed!(&writer, epoch, 2, vec![
+        note_write(b"one", Some("public")),
+        note_write(b"masked-head", Some("older")),
+    ]).basis.position();
+    let Mutation::Put { table: named, mut row } = note_write(b"masked-head", Some("private")) else { unreachable!() };
+    row.units.insert(b"erase".to_vec());
+    clock.store(125, Ordering::SeqCst);
+    let masked = submit_typed!(&writer, epoch, 5, vec![Mutation::Put { table: named, row }]).basis.position();
     let seat = Seat::new(writer);
     let driver = PlacedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory));
     let request = AdapterChangesRequest {
@@ -3206,10 +3213,12 @@ async fn adapter_changes_keep_a_receipted_slot_when_the_erased_rows_address_surv
     assert!(matches!(touches[0].change, AdapterChange::Put { .. }));
 
     clock.store(130, Ordering::SeqCst);
-    submit_typed!(seat.handle(), epoch, 3, vec![Mutation::Erase(EraseUnits {
+    let erased = submit_typed!(seat.handle(), epoch, 3, vec![Mutation::Erase(EraseUnits {
         units: BTreeSet::from([b"erase".to_vec()]), permit: [9; 32], hold: None,
-    })]);
-    let AdapterChanges::Touches { touches, .. } = driver.adapter_changes(request, &cancel).await.unwrap()
+    })]).basis.position();
+    clock.store(140, Ordering::SeqCst);
+    submit_typed!(seat.handle(), epoch, 4, vec![note_write(b"one", Some("later"))]);
+    let AdapterChanges::Touches { touches, .. } = driver.adapter_changes(request.clone(), &cancel).await.unwrap()
         else { panic!("address-only change page") };
     let [redacted] = touches.as_slice() else { panic!("preserved event slot") };
     assert_eq!(redacted.at, private);
@@ -3217,6 +3226,24 @@ async fn adapter_changes_keep_a_receipted_slot_when_the_erased_rows_address_surv
     assert_eq!(redacted.key, rtdb_value::place::row_key(b"public", b"one"));
     assert_eq!(redacted.change, AdapterChange::ErasedImage);
     assert!(redacted.visible && redacted.before.is_empty());
+
+    assert!(public < masked && masked < erased);
+    let request = AdapterChangesRequest { after: masked, through: Some(erased), ..request };
+    let AdapterChanges::Touches { touches, .. } = driver.adapter_changes(request, &cancel).await.unwrap()
+        else { panic!("erase batch") };
+    let [first, second, survivor] = touches.as_slice() else { panic!("expected two erases and a survivor: {touches:?}") };
+    assert!(touches.iter().all(|touch| touch.at == erased && touch.visible && touch.before.is_empty()));
+    assert!(first.event_key < second.event_key && second.event_key < survivor.event_key);
+    let key = rtdb_value::place::row_key(b"public", b"one");
+    let masked_key = rtdb_value::place::row_key(b"public", b"masked-head");
+    assert_eq!(BTreeSet::from([&first.key, &second.key]), BTreeSet::from([&key, &masked_key]));
+    for touch in [first, second] {
+        let end = [touch.key.as_slice(), &[0u8]].concat();
+        assert_eq!(touch.change, AdapterChange::Erase { end: Some(end) });
+    }
+    assert_eq!(survivor.key, key);
+    let AdapterChange::Put { cells, .. } = &survivor.change else { panic!("expected a surviving put") };
+    assert_eq!(cells.get("text"), Some(&rtdb_value::value::Value::Utf8("public".into())));
 }
 
 #[tokio::test]

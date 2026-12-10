@@ -126,6 +126,7 @@ fn events(page: &proto::RowChangePage) -> Vec<(u64, Vec<u8>, &'static str)> {
             Some(Event::Put(_)) => "put",
             Some(Event::Delete(_)) => "delete",
             Some(Event::Erased(_)) => "erased",
+            Some(Event::ErasedRange(_)) => "erased_range",
             Some(Event::Touched(_)) => "touched",
             Some(Event::Schema(_)) => "schema",
             None => "none",

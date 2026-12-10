@@ -6,7 +6,8 @@
 //! erase in the lineage's erase ledgers touches each key whose iid it names at the batch its admission time belongs to,
 //! and the puts any erase hides are never delivered. An erase that hides every put of its key is delivered without the
 //! key's bytes, which no erased version is read for: as the erase of a requested range of that one key, or as the erase
-//! of a wider requested range with the keys it still holds put again beside it. A label-scoped reader admits only the
+//! of a wider requested range with the keys it still holds put again beside it. Exact version erasures of a named key
+//! deliver the key's surviving point image as a put at the erasing commit. A label-scoped reader admits only the
 //! touches the rtdb.v1 feed would show it, and custody withholds every touch from it while the database holds custody
 //! groups. A cursor at or inside a restore's undone interval reads the restore's marker, and a page stops at the next
 //! restore's position, as `Lineage::feed_bound` decides. A cursor below the retained history reads the floor and the
@@ -205,7 +206,7 @@ pub async fn read_adapter_changes_merged(
             if owns(owner.shard, &touch)? { touches.push(touch); }
         }
     }
-    touches.sort_by_key(|touch| touch.at);
+    touches.sort_by_key(|touch| (touch.at, touch.event_key));
     let mut unique: Vec<AdapterTouch> = Vec::with_capacity(touches.len());
     for touch in touches {
         if !unique.iter().rev().take_while(|held| held.at == touch.at).any(|held| *held == touch) { unique.push(touch); }
@@ -262,7 +263,9 @@ async fn collect_touches(
                 Some(time) => Some(position_at(head, storage, &mut positions, time).await?),
                 None => None,
             };
-            let latest_erasure = latest.filter(|position| *position <= through);
+            let latest_exact = erasures.exact_boundaries_of(newest.iid)
+                .map(|(at, _)| at.0).filter(|at| *at <= through).max();
+            let latest_erasure = latest.filter(|position| *position <= through).max(latest_exact);
             latest_erasures.insert(key.as_slice(), latest_erasure);
             // Newest first: an erase hides every put at or below it, and a scoped delete is delivered only after a put
             // the scope could read.
@@ -302,12 +305,26 @@ async fn collect_touches(
                 }
             }
             for (at, time) in erasures.exact_boundaries_of(newest.iid).filter(|(at, _)| includes(at.0)) {
+                let visible = readable_address(head, table, key, time, scope)
+                    || readable_before(head, table, events, time, scope);
                 touches.push(AdapterTouch {
                     at: at.0, event_key: event_key(table, EventOrder::Ledger, &[&newest.iid.0]), key: key.clone(),
-                    change: AdapterChange::Erase { end: erase_end() },
-                    visible: readable_before(head, table, events, time, scope),
+                    change: AdapterChange::Erase { end: erase_end() }, visible,
                     before: Vec::new(), withheld, latest_erasure,
                 });
+                let at_cut = |event: &StoredEvent| recorded_position(event).is_none_or(|position| position <= at.0);
+                if visible
+                    && let Some(survivor) = erasures.visible_at(events, time, at_cut)
+                    && readable_at(head, table, survivor, time, scope)
+                    && let StoredOperation::Put(cells) = &survivor.operation
+                {
+                    budget.charge(Value::document_retained_bytes(cells)? as u64)?;
+                    touches.push(AdapterTouch {
+                        at: at.0, event_key: event_key(table, EventOrder::ExactImage, &[&newest.iid.0]), key: key.clone(),
+                        change: AdapterChange::Put { cells: cells.clone(), valid: survivor.valid_time },
+                        before: Vec::new(), visible: true, withheld, latest_erasure,
+                    });
+                }
             }
             for (index, event, stamped, change) in changes.into_iter().rev() {
                 let visible = match &change {
@@ -359,12 +376,20 @@ async fn collect_touches(
         for (at, t_e) in range_erases {
             let latest_erasure = Some(at).filter(|position| *position <= through);
             let range_end = hi.as_deref().unwrap_or_default();
+            let visible = match (scope, split_key(lo)) {
+                (ReaderScope::Scoped { .. }, Some((place, _))) => {
+                    place_key_range(place).is_some_and(|(_, place_end)| {
+                        place_end.as_deref().is_none_or(|end| hi.as_deref().is_some_and(|hi| hi <= end))
+                    }) && readable_address(head, table, lo, t_e, scope)
+                }
+                (ReaderScope::Scoped { .. }, None) => false,
+                (_, _) => access_at(head, table, t_e, scope) == RowAccess::All,
+            };
             touches.push(AdapterTouch {
                 at, event_key: event_key(table, EventOrder::RangeErase, &[lo, range_end]), key: lo.clone(),
-                change: AdapterChange::Erase { end: hi.clone() }, before: Vec::new(),
-                visible: access_at(head, table, t_e, scope) != RowAccess::Hidden, withheld, latest_erasure,
+                change: AdapterChange::Erase { end: hi.clone() }, before: Vec::new(), visible, withheld, latest_erasure,
             });
-            if point { continue; }
+            if point || !visible { continue; }
             for (key, events) in held {
                 let Some(event) = events.iter().find(|event| event.system_from <= t_e) else { continue };
                 if erasures.hides(event) { continue; }
@@ -379,7 +404,7 @@ async fn collect_touches(
             }
         }
     }
-    touches.sort_by_key(|touch| touch.at);
+    touches.sort_by_key(|touch| (touch.at, touch.event_key));
     Ok(touches)
 }
 
@@ -409,6 +434,7 @@ enum EventOrder {
     Writer(u64),
     RangeErase,
     RangeImage,
+    ExactImage,
 }
 
 fn event_key(table: &TableRef, order: EventOrder, fields: &[&[u8]]) -> [u8; 32] {
@@ -417,6 +443,7 @@ fn event_key(table: &TableRef, order: EventOrder, fields: &[&[u8]]) -> [u8; 32] 
         EventOrder::Writer(ordinal) => (1, ordinal),
         EventOrder::RangeErase => (2, 0),
         EventOrder::RangeImage => (3, 0),
+        EventOrder::ExactImage => (4, 0),
     };
     let mut hash = Sha256::new();
     hash.update(b"rtdb.data.v1/change-event/v1\0");
@@ -508,9 +535,13 @@ fn readable_address(head: &CapturedHead, table: &TableRef, key: &[u8], at: Times
 }
 
 fn readable(head: &CapturedHead, table: &TableRef, event: &StoredEvent, scope: &ReaderScope) -> bool {
+    readable_at(head, table, event, event.system_from, scope)
+}
+
+fn readable_at(head: &CapturedHead, table: &TableRef, event: &StoredEvent, at: Timestamp, scope: &ReaderScope) -> bool {
     use crate::visibility::visibility_at;
     let StoredOperation::Put(cells) = &event.operation else { return false };
-    let visibility = visibility_at(head, table, event.system_from);
+    let visibility = visibility_at(head, table, at);
     if visibility.is_none() && matches!(scope, ReaderScope::Scoped { .. }) {
         return false;
     }
@@ -599,6 +630,8 @@ async fn position_at(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rtdb_keys::lineage::LineageKeys;
+    use rtdb_value::{id::{KEY_PLACE_COLUMN, PlacementClass}, place::row_key};
 
     #[test]
     fn event_keys_order_writer_operations_and_erase_repairs() {
@@ -608,19 +641,14 @@ mod tests {
         let write = |ordinal| event_key(&table, EventOrder::Writer(ordinal), &[iid]);
         let reset = event_key(&table, EventOrder::RangeErase, &[b"lo", b"hi"]);
         let repair = event_key(&table, EventOrder::RangeImage, &[b"lo", b"hi", iid]);
+        let survivor = event_key(&table, EventOrder::ExactImage, &[iid]);
         assert!(ledger < write(1));
         assert!(write(1) < write(256));
         assert!(write(u64::MAX) < reset);
         assert!(reset < repair);
+        assert!(repair < survivor);
         assert_ne!(write(1), event_key(&table, EventOrder::Writer(1), &[&[8; 16]]));
     }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use rtdb_keys::lineage::LineageKeys;
-    use rtdb_value::{id::{KEY_PLACE_COLUMN, PlacementClass}, place::row_key};
 
     fn row_iids(class: PlacementClass) -> RowIids {
         let keys = LineageKeys::derive(&[0x5a; 32]).unwrap();

@@ -7,7 +7,7 @@
 //! interest index, keeps those whose own scope the touch was read under, matches their filters, and pages the events by
 //! batch, or returns the marker of the restore the cursor sits in.
 
-use rtdb_adapter_api::typed::{self as typed_wire, changes::InterestChange};
+use rtdb_adapter_api::typed::{self as typed_wire, changes::{HostedChange, InterestChange}};
 use std::collections::BTreeMap;
 
 use {
@@ -109,13 +109,20 @@ pub async fn project_typed_changes<A>(
             }
             let (place, id) = rtdb_value::place::split_key(&touch.key).ok_or_else(incomplete)?;
             let into_row = |valid, cells| rtdb_tx::typed::cells::row(def, &touch.key, valid, cells).map_err(|_| incomplete());
-            let action = match &touch.change {
-                AdapterChange::Put { cells, valid } => ChangeAction::Put(into_row(*valid, cells)?),
-                AdapterChange::Delete => ChangeAction::Delete,
-                AdapterChange::Erase { .. } | AdapterChange::ErasedImage => ChangeAction::Erased,
+            let change = match &touch.change {
+                AdapterChange::Erase { end } if !end.as_deref().is_some_and(|end| end.strip_suffix(&[0]) == Some(touch.key.as_slice())) => {
+                    HostedChange::ErasedRange { table: name.clone(), place: place.to_vec(), id: id.to_vec(), end: end.clone() }
+                }
+                change => {
+                    let action = match change {
+                        AdapterChange::Put { cells, valid } => ChangeAction::Put(into_row(*valid, cells)?),
+                        AdapterChange::Delete => ChangeAction::Delete,
+                        AdapterChange::Erase { .. } | AdapterChange::ErasedImage => ChangeAction::Erased,
+                    };
+                    let before = touch.before.iter().map(|(valid, cells)| into_row(*valid, cells)).collect::<Outcome<Vec<_>>>()?;
+                    HostedChange::Row(RowChange { table: name.clone(), place: place.to_vec(), id: id.to_vec(), before, action })
+                }
             };
-            let before = touch.before.iter().map(|(valid, cells)| into_row(*valid, cells)).collect::<Outcome<Vec<_>>>()?;
-            let change = RowChange { table: name.clone(), place: place.to_vec(), id: id.to_vec(), before, action };
             for (interest, selection, read_as) in read.interests.reading(name, place) {
                 if read_as != scope { continue; }
                 if touch.at == read.after && read.after_event.is_some_and(|after| {
@@ -124,7 +131,11 @@ pub async fn project_typed_changes<A>(
                     continue;
                 }
                 let time = times.get(&touch.at).ok_or_else(incomplete)?;
-                if let Some(selected) = change.clone().select(selection, touch.visible, time.0) {
+                let selected = match &change {
+                    HostedChange::Row(change) => change.clone().select(selection, touch.visible, time.0).map(HostedChange::Row),
+                    HostedChange::ErasedRange { .. } => touch.visible.then(|| change.clone()),
+                };
+                if let Some(selected) = selected {
                     let writer_receipt = proto::ChangeWriterReceipt {
                         commit: Some(proto::Cut { database_id: to_wire(database), position: touch.at, time_micros: Some(time.0) }),
                         event_key: touch.event_key.to_vec().into(),
@@ -402,9 +413,9 @@ mod tests {
         assert_eq!(certificate_of(&short), None);
     }
 
-    /// A source with no touches that records the key ranges each table's read asks for.
+    /// A source that records the key ranges each table's read asks for.
     #[derive(Default)]
-    struct Recording(Mutex<Vec<(String, Vec<(Vec<u8>, Option<Vec<u8>>)>)>>);
+    struct Recording(Mutex<Vec<(String, Vec<(Vec<u8>, Option<Vec<u8>>)>)>>, Vec<rtdb_database::feeds::AdapterTouch>);
 
     #[async_trait::async_trait]
     impl TypedChangeSource for Recording {
@@ -414,8 +425,9 @@ mod tests {
 
         async fn touches(&self, request: AdapterChangesRequest) -> Outcome<AdapterChanges> {
             self.0.lock().unwrap().push((request.table.table.clone(), request.ranges));
+            let through = self.1.last().map_or(0, |touch| touch.at);
             Ok(AdapterChanges::Touches {
-                seen: 0, through: 0, touches: Vec::new(), times: BTreeMap::from([(0, Timestamp(0))]),
+                seen: through, through, touches: self.1.clone(), times: BTreeMap::from([(through, Timestamp(7))]),
                 memory: Arc::new(rtdb_database::read_files::ReadBudget::new(1024).unwrap()), placements: Vec::new(),
             })
         }
@@ -463,6 +475,41 @@ mod tests {
             ("items".to_owned(), Vec::new()),
             ("other".to_owned(), vec![place_range(b"home")]),
         ]);
+    }
+
+    #[tokio::test]
+    async fn hosted_changes_keep_the_storage_bounds_of_a_range_erase() {
+        let place = b"a\xff";
+        let (start, end) = rtdb_value::place::place_key_range(place).unwrap();
+        let point = rtdb_value::place::row_key(place, b"id");
+        let point_end = [point.as_slice(), &[0u8]].concat();
+        let erase = |ordinal, key, end| rtdb_database::feeds::AdapterTouch {
+            at: 1, event_key: [ordinal; 32], key, change: AdapterChange::Erase { end },
+            before: Vec::new(), visible: true, withheld: false, latest_erasure: Some(1),
+        };
+        let source = Recording(Mutex::default(), vec![
+            erase(1, start.clone(), end.clone()),
+            erase(2, point, Some(point_end)),
+        ]);
+        let mut interests = InterestIndex::default();
+        interests.register(1, selection("items", &[place]), Admission::request(ReaderScope::Unrestricted), None).unwrap();
+        let read = TypedChangesRead { interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None, event_pages: None };
+        let RowChangeResponse::Page(page) = project_typed_changes(&source, DatabaseId([1; 16]), read).await.unwrap()
+            else { panic!("expected a page") };
+        let [range, point] = page.groups[0].events.as_slice() else { panic!("expected a range and a point") };
+        assert_eq!(range.place.as_ref(), place);
+        assert!(range.id.is_empty());
+        assert_eq!(range.event, Some(proto::row_event::Event::ErasedRange(proto::ByteRange {
+            start: start.into(), end: end.clone().map(Into::into),
+        })));
+        assert_eq!(point.id.as_ref(), b"id");
+        assert!(matches!(point.event, Some(proto::row_event::Event::Erased(_))));
+
+        let table = TableName::new("public", "items").unwrap();
+        let decoded = typed_wire::changes::from_wire(&page.groups[0], &BTreeMap::new()).unwrap();
+        assert_eq!(decoded.events[0].change, HostedChange::ErasedRange {
+            table, place: place.to_vec(), id: Vec::new(), end,
+        });
     }
 
     /// A source whose one table holds one delete at `home` in batch 1, which a scope reading the label `red` is denied.

@@ -15,8 +15,15 @@ use crate::{data::v1 as proto, status::invalid_request_status};
 #[derive(Clone, Debug, PartialEq)]
 pub struct InterestChange {
     pub interest: u64,
-    pub change: RowChange,
+    pub change: HostedChange,
     pub writer_receipt: Option<proto::ChangeWriterReceipt>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum HostedChange {
+    Row(RowChange),
+    /// The end is a storage-key bound and may be the successor of a place prefix rather than a row key.
+    ErasedRange { table: TableName, place: Vec<u8>, id: Vec<u8>, end: Option<Vec<u8>> },
 }
 
 /// Encode one group, including each interest's projected rows.
@@ -27,20 +34,29 @@ pub fn to_wire(group: ChangeGroup<InterestChange>, tables: &BTreeMap<TableName, 
     let mut rows = BTreeMap::<TableName, Vec<Row>>::new();
     let mut events = Vec::with_capacity(group.events.len());
     for InterestChange { interest, change, writer_receipt } in group.events {
-        let RowChange { table, place, id, before, action } = change;
-        let mut append = |row| {
-            let table_rows = rows.entry(table.clone()).or_default();
-            let index = u32::try_from(table_rows.len()).map_err(|_| invalid())?;
-            table_rows.push(row);
-            Ok(index)
-        };
-        let before = before.into_iter().map(&mut append).collect::<Result<Vec<_>, Status>>()?;
-        let event = match action {
-            ChangeAction::Put(row) => Event::Put(append(row)?),
-            ChangeAction::Touched => Event::Touched(proto::Empty {}),
-            ChangeAction::Delete => Event::Delete(proto::Empty {}),
-            ChangeAction::Erased => Event::Erased(proto::Empty {}),
-            ChangeAction::Schema => Event::Schema(proto::Empty {}),
+        let (table, place, id, before, event) = match change {
+            HostedChange::Row(RowChange { table, place, id, before, action }) => {
+                let mut append = |row| {
+                    let table_rows = rows.entry(table.clone()).or_default();
+                    let index = u32::try_from(table_rows.len()).map_err(|_| invalid())?;
+                    table_rows.push(row);
+                    Ok(index)
+                };
+                let before = before.into_iter().map(&mut append).collect::<Result<Vec<_>, Status>>()?;
+                let event = match action {
+                    ChangeAction::Put(row) => Event::Put(append(row)?),
+                    ChangeAction::Touched => Event::Touched(proto::Empty {}),
+                    ChangeAction::Delete => Event::Delete(proto::Empty {}),
+                    ChangeAction::Erased => Event::Erased(proto::Empty {}),
+                    ChangeAction::Schema => Event::Schema(proto::Empty {}),
+                };
+                (table, place, id, before, event)
+            }
+            HostedChange::ErasedRange { table, place, id, end } => {
+                let start = rtdb_value::place::row_key(&place, &id);
+                let range = proto::ByteRange { start: start.into(), end: end.map(Into::into) };
+                (table, place, id, Vec::new(), Event::ErasedRange(range))
+            }
         };
         events.push(proto::RowEvent {
             interest, table: Some(super::table_to_wire(&table)), place: place.into(), id: id.into(), before, event: Some(event), writer_receipt,
@@ -87,6 +103,21 @@ pub fn from_wire(group: &proto::RowChangeGroup, tables: &BTreeMap<TableName, Def
             Event::Delete(_) => ChangeAction::Delete,
             Event::Erased(_) => ChangeAction::Erased,
             Event::Schema(_) => ChangeAction::Schema,
+            Event::ErasedRange(range) => {
+                let Some((place, id)) = rtdb_value::place::split_key(range.start.as_ref()) else { return Err(invalid()) };
+                if place != event.place.as_ref() || id != event.id.as_ref() || !event.before.is_empty()
+                    || range.end.as_ref().is_some_and(|end| end <= &range.start)
+                {
+                    return Err(invalid());
+                }
+                return Ok(InterestChange {
+                    interest: event.interest,
+                    change: HostedChange::ErasedRange {
+                        table, place: place.to_vec(), id: id.to_vec(), end: range.end.as_ref().map(|end| end.to_vec()),
+                    },
+                    writer_receipt: event.writer_receipt.clone(),
+                });
+            }
         };
         if !event.before.is_empty() && matches!(action, ChangeAction::Touched | ChangeAction::Erased | ChangeAction::Schema) {
             return Err(invalid());
@@ -95,7 +126,7 @@ pub fn from_wire(group: &proto::RowChangeGroup, tables: &BTreeMap<TableName, Def
         let bytes = |value: &Bytes| value.to_vec();
         Ok(InterestChange {
             interest: event.interest,
-            change: RowChange { table, place: bytes(&event.place), id: bytes(&event.id), before, action },
+            change: HostedChange::Row(RowChange { table, place: bytes(&event.place), id: bytes(&event.id), before, action }),
             writer_receipt: event.writer_receipt.clone(),
         })
     }).collect::<Result<_, Status>>()?;
@@ -126,9 +157,9 @@ mod tests {
                 commit: Some(proto::Cut { database_id: Bytes::from_static(&[9; 16]), position: 9, time_micros: Some(12) }),
                 event_key: Bytes::from(vec![after.id[0]; 32]),
             }),
-            change: RowChange {
+            change: HostedChange::Row(RowChange {
                 table: table.clone(), place: after.place.clone(), id: after.id.clone(), before, action: ChangeAction::Put(after),
-            },
+            }),
         };
         let group = ChangeGroup { at: Version(9), events: vec![
             event(vec![row(1, "before")], row(1, "after")), event(Vec::new(), row(2, "second")),
