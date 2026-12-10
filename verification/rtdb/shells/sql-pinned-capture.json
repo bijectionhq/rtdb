@@ -27,6 +27,15 @@
     },
     {
       "paths": [
+        "rust/crates/fold-persisted/src/index/sql.rs"
+      ],
+      "require": {
+        "captured SQL place enumeration admits only the canonical places its partition serves": "let \\(place, _\\) = split_ordered_place\\(&entry\\.key\\)\\.ok_or_else\\(\\|\\| section_missing\\(table\\)\\)\\?;\\s*range\\.0 = successor\\(&ordered_place\\(&place\\)\\);\\s*if owns_sql_place\\(partition, table, &place\\)[\\s\\S]*?let Place::At\\(prefix\\) = sql_place\\(snapshot\\.lineage_keys\\(\\), class, place\\) else \\{ return false; \\};\\s*share\\.is_none_or\\(\\|\\(lo, hi\\)\\| lo\\.0\\[\\.\\.4\\] <= prefix\\[\\.\\.\\] && prefix\\[\\.\\.\\] <= hi\\.0\\[\\.\\.4\\]\\)",
+        "repair rechecks the owner pin after opening the held SQL section": "let sections = repaired_sections_at[\\s\\S]*?\\.await\\?;\\s*partition\\.require_pinned\\(&derivation\\.target\\.key\\.table\\)\\?;\\s*Ok\\(sections\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/database/src/sharded_read.rs"
       ],
       "require": {
@@ -42,10 +51,10 @@
         "rust/crates/query/src/text_scores.rs"
       ],
       "require": {
-        "a placed text column's statistics are summed over every owner's places under one partition budget (SHARD-v2 ix-cut)": "let\\s+mut\\s+budget\\s+=\\s+epochs::PartitionBudget::new\\(access,\\s+places\\.len\\(\\)\\)",
-        "a placed text column's statistics are read from each pinned owner at the cut's version and time (SHARD-v2 ix-cut)": "cut\\.basis\\.version\\(\\),\\s+cut\\.system_time,\\s+\\*valid_at,\\s+budget\\.remaining\\(\\),",
-        "a placed text column's statistics require every owner's pin (SHARD-v2 ix-cut)": "owner\\.require_pinned\\(table\\)\\?;\\s*\\s+\\s+\\s+\\s+\\s+\\s+\\s+\\s+let\\s+read\\s+=\\s+owner\\.read\\(\\);",
-        "a placed text column's statistics are never summed from a head's later epochs: a place without a checkpoint refuses (SHARD-v2 ix-cut)": "else\\s+\\{\\s+return\\s+Err\\(section_missing\\(table\\)\\);\\s+\\};\\s*\\s+\\s+\\s+\\s+\\s+\\s+\\s+\\s+budget\\.spend\\(\\&published\\.epochs\\);"
+        "a placed text column's statistics are summed over every owner's places under one partition budget (SHARD-v2 ix-cut)": "let place_count = sources\\.iter\\(\\)\\.map\\(\\|source\\| source\\.places\\(\\)\\.len\\(\\)\\)\\.sum\\(\\);\\s*let mut budget = epochs::PartitionBudget::new\\(access, place_count\\)\\?;[\\s\\S]*?for source in sources \\{[\\s\\S]*?for place in source\\.places\\(\\) \\{[\\s\\S]*?budget\\.spend\\(&published\\.epochs\\);",
+        "a placed text column's statistics are read from each pinned owner at the cut's version and time (SHARD-v2 ix-cut)": "cut\\.basis\\.version\\(\\),\\s+cut\\.system_time,\\s+valid_at,\\s+budget\\.remaining\\(\\),",
+        "a placed text column's statistics require every owner's pin (SHARD-v2 ix-cut)": "for owner in owners \\{\\s*owner\\.require_pinned\\(table\\)\\?;\\s*let read = owner\\.read\\(\\);",
+        "an inadmissible place discards the published corpus and uses the exact pinned sections": "Ok\\(None\\) \\| Err\\(epochs::PartitionLimit\\) => \\{\\s*for source in &sources \\{\\s*let section = source\\.read\\(\\);[\\s\\S]*?else \\{ return Ok\\(None\\); \\};\\s*budget\\.spend\\(&published\\.epochs\\);"
       }
     },
     {

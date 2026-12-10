@@ -245,27 +245,33 @@ fn find_search_predicate<'a>(
 pub struct SearchReader;
 
 fn term_entries<'read, 'section>(
-    read: &'read IndexRead<'section>, term: &str, bounds: TemporalBounds, now: i64,
+    read: &'read IndexRead<'section>, places: &'read [Vec<u8>], term: &'read str, bounds: TemporalBounds, now: i64,
 ) -> impl Iterator<Item = &'section SignedEntry> + use<'read, 'section> {
-    let mut prefix = ordered_place(b"");
-    prefix.push(TEXT_TERM);
-    ordered_bytes(term.as_bytes(), &mut prefix);
-    read.entries_bitemporal(&prefix_range(prefix), ScanDirection::Forward, bounds, now)
+    places.iter().flat_map(move |place| {
+        let mut prefix = ordered_place(place);
+        prefix.push(TEXT_TERM);
+        ordered_bytes(term.as_bytes(), &mut prefix);
+        read.entries_bitemporal(&prefix_range(prefix), ScanDirection::Forward, bounds, now)
+    })
 }
 
 fn document_entries<'read, 'section>(
-    read: &'read IndexRead<'section>, bounds: TemporalBounds, now: i64,
+    read: &'read IndexRead<'section>, places: &'read [Vec<u8>], bounds: TemporalBounds, now: i64,
 ) -> impl Iterator<Item = &'section SignedEntry> + use<'read, 'section> {
-    let mut prefix = ordered_place(b"");
-    prefix.push(TEXT_DOCUMENT);
-    read.entries_bitemporal(&prefix_range(prefix), ScanDirection::Forward, bounds, now)
+    places.iter().flat_map(move |place| {
+        let mut prefix = ordered_place(place);
+        prefix.push(TEXT_DOCUMENT);
+        read.entries_bitemporal(&prefix_range(prefix), ScanDirection::Forward, bounds, now)
+    })
 }
 
-fn document_candidates(read: &IndexRead<'_>, partition: &PartitionReadContext<'_>, now: i64) -> Result<IndexAnswer> {
+fn document_candidates(
+    read: &IndexRead<'_>, places: &[Vec<u8>], partition: &PartitionReadContext<'_>, now: i64,
+) -> Result<IndexAnswer> {
     let mut charge = partition.memory.reserve(0)?;
     let admission = Arc::get_mut(&mut charge).expect("the reader owns the document reservation");
     let mut iids = BTreeSet::new();
-    for entry in document_entries(read, partition.bounds, now) {
+    for entry in document_entries(read, places, partition.bounds, now) {
         check_cancellation(partition)?;
         let iid = Iid(entry.version.iid);
         if !iids.contains(&iid) {
@@ -307,9 +313,10 @@ impl IndexReader for SearchReader {
         check_cancellation(partition)?;
         let range = prefix_range(ordered_place(b""));
         let held = captured_sections(
-            partition.partition.read(), partition.storage, partition.memory, declaration, ordinal, &range,
+            partition.partition, partition.storage, partition.memory, declaration, ordinal, &range,
         ).await?;
         let read = held.read();
+        let places = held.places();
         let now = partition.partition.cut_time().0;
         let mut charge = partition.memory.reserve(0)?;
         let allocation = Arc::get_mut(&mut charge).expect("the reader owns the posting reservation");
@@ -317,10 +324,10 @@ impl IndexReader for SearchReader {
             ClaimShape::Narrow => {
                 let text = partition.parameters.resolve_fixed_text(&payload.query)?;
                 let query = Query::analyzed(spec.analyzer, text).ok().filter(Query::supports_postings_intersection);
-                let Some(query) = query else { return document_candidates(&read, partition, now); };
+                let Some(query) = query else { return document_candidates(&read, places, partition, now); };
                 let mut hits = BTreeMap::<VersionId, usize>::new();
                 for (offset, term) in query.terms().iter().enumerate() {
-                    for entry in term_entries(&read, term, partition.bounds, now) {
+                    for entry in term_entries(&read, places, term, partition.bounds, now) {
                         check_cancellation(partition)?;
                         if offset == 0 {
                             allocation.grow_to(allocation.bytes().saturating_add(96))?;
@@ -336,12 +343,12 @@ impl IndexReader for SearchReader {
             }
             ClaimShape::Ordered { descending: true, nulls_first, .. } => {
                 let Some(rank) = partition.text_scorer.and_then(|scorer| scorer.for_ranking()) else {
-                    return document_candidates(&read, partition, now);
+                    return document_candidates(&read, places, partition, now);
                 };
                 let direction = Direction::new(true, *nulls_first);
                 let mut scores = BTreeMap::<VersionId, f64>::new();
                 for (offset, term) in rank.scorer().query().terms().iter().enumerate() {
-                    for entry in term_entries(&read, term, partition.bounds, now) {
+                    for entry in term_entries(&read, places, term, partition.bounds, now) {
                         check_cancellation(partition)?;
                         let (frequency, length) = term_counts(entry)?;
                         let bound = rank.term_bound(offset, frequency, length);
@@ -353,7 +360,7 @@ impl IndexReader for SearchReader {
                 }
 
                 let mut leading = BTreeMap::<Iid, OwnedOrderKey>::new();
-                for document in document_entries(&read, partition.bounds, now) {
+                for document in document_entries(&read, places, partition.bounds, now) {
                     check_cancellation(partition)?;
                     let key = document_bound(
                         scores.remove(&document.version).unwrap_or_default(),
@@ -441,10 +448,10 @@ mod tests {
             system_time: Interval::from_micros(time, time + 1).unwrap(),
             valid_time: Interval::ALL,
         };
-        assert_eq!(term_entries(&read, "fox", at(10), 20).map(|entry| term_counts(entry).unwrap()).collect::<Vec<_>>(), [(2, 3)]);
-        assert!(term_entries(&read, "fox", at(20), 20).next().is_none());
+        assert_eq!(term_entries(&read, &[Vec::new()], "fox", at(10), 20).map(|entry| term_counts(entry).unwrap()).collect::<Vec<_>>(), [(2, 3)]);
+        assert!(term_entries(&read, &[Vec::new()], "fox", at(20), 20).next().is_none());
         assert!(!Query::analyzed(Analyzer::Simple, "NOT fox").unwrap().supports_postings_intersection());
-        assert_eq!(document_entries(&read, at(20), 20).map(|entry| (entry.version.system_from, entry.summary.length)).collect::<Vec<_>>(), [(20, 0)]);
+        assert_eq!(document_entries(&read, &[Vec::new()], at(20), 20).map(|entry| (entry.version.system_from, entry.summary.length)).collect::<Vec<_>>(), [(20, 0)]);
         assert_eq!(document_bound(0.0, 0, true), OrderKey::Null);
         assert_eq!(document_bound(0.0, 0, false), OrderKey::Float(TotalF64::new(0.0)));
     }

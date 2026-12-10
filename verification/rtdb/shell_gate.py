@@ -7408,13 +7408,17 @@ class ShellTests(unittest.TestCase):
             ('a side-index scan resolves its declaration from the pinned owner at the cut (SHARD-v2 ix-cut)',
              'partition.declaration(&scan.table.name.table, &claim.declaration_name)', ('partition.read().definition(&scan.table.name.table).and_then(|definition| definition.side_indexes.get(&claim.declaration_name)).cloned()',)),
             ("a placed text column's statistics are summed over every owner's places under one partition budget (SHARD-v2 ix-cut)",
-             'let mut budget = epochs::PartitionBudget::new(access, places.len())', ('let mut budget = epochs::PartitionBudget::new(access, 0)',)),
+             'let mut budget = epochs::PartitionBudget::new(access, place_count)', ('let mut budget = epochs::PartitionBudget::new(access, 0)',)),
             ("a placed text column's statistics are read from each pinned owner at the cut's version and time (SHARD-v2 ix-cut)",
-             'cut.basis.version(), cut.system_time, *valid_at, budget.remaining(),', ('read.cut().basis.version(), read.cut().system_time, *valid_at, budget.remaining(),', 'cut.basis.version(), cut.system_time, *valid_at, usize::MAX,')),
+             'cut.basis.version(), cut.system_time, valid_at, budget.remaining(),', ('read.cut().basis.version(), read.cut().system_time, valid_at, budget.remaining(),', 'cut.basis.version(), cut.system_time, valid_at, usize::MAX,')),
             ("a placed text column's statistics require every owner's pin (SHARD-v2 ix-cut)",
              'owner.require_pinned(table)?;\n        let read = owner.read();', ('let read = owner.read();',)),
-            ("a placed text column's statistics are never summed from a head's later epochs: a place without a checkpoint refuses (SHARD-v2 ix-cut)",
-             'else { return Err(section_missing(table)); };\n        budget.spend(&published.epochs);', ('else { continue; };\n        budget.spend(&published.epochs);',)),
+            ("an inadmissible place discards the published corpus and uses the exact pinned sections",
+             'else { return Ok(None); };\n            budget.spend(&published.epochs);',
+             ('else { continue; };\n            budget.spend(&published.epochs);',)),
+            ("an inadmissible place discards the published corpus and uses the exact pinned sections",
+             'Ok(None) | Err(epochs::PartitionLimit) => {\n            for source in &sources {',
+             ('Ok(None) | Err(epochs::PartitionLimit) => {\n            for source in sources.iter().take(1) {',)),
             ("a placed router read takes the routers of the pinned owner at the cut's time (SHARD-v2 ix-cut)",
              'system_time: context.partition.cut_time() };', ('system_time: read.cut().system_time };',)),
             ("a vector read judges its calibration against the pinned cut's time (SHARD-v2 ix-cut)",
@@ -7441,6 +7445,17 @@ class ShellTests(unittest.TestCase):
              "cuts.pinned = reads.pin_cut(shards,", ("cuts.pinned = None; drop(reads.pin_cut(shards,",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_sql_sections_admit_canonical_places_and_keep_the_ranked_budget(self):
+        for law, original, mutants in (
+            ("captured SQL place enumeration admits only the canonical places its partition serves",
+             "if owns_sql_place(partition, table, &place) {", ("if true {",)),
+            ("captured SQL place enumeration admits only the canonical places its partition serves",
+             "lo.0[..4] <= prefix[..] && prefix[..] <= hi.0[..4]", ("true", "lo.0[..4] <= prefix[..]")),
+            ("repair rechecks the owner pin after opening the held SQL section",
+             "partition.require_pinned(&derivation.target.key.table)?;", ("",)),
+        ):
+            self.check_rejected_replacements("sql-pinned-capture", law, original, mutants)
 
     def test_a_row_iid_and_a_sql_place_key_share_one_locality_derivation(self):
         shell = "placed-row-keys"
@@ -7487,7 +7502,7 @@ class ShellTests(unittest.TestCase):
               "locality_value(table, class, id, document)?.map_or_else(|| vec![0], |locality| locality.handle_bytes())")),
             ("a SQL place key is located by the lineage as the row's iid is placed (SHARD-v2 one SQL place key)",
              "Ok(locality) if !key.is_empty() => keys.place_of(class, &locality),",
-             ("Ok(locality) if !key.is_empty() => Place::Home,", "Ok(locality) if !key.is_empty() => place_in(keys, class, key),")),
+             ("Ok(locality) if !key.is_empty() => Place::Home,", "Ok(locality) if !key.is_empty() => keys.place_of(class, &EntityId::Binary(key.to_vec())),")),
             ("SQL signed row images take their place only from the canonical SQL place key (wave 46 I1/I9)",
              "sql_place_key(table, class, &id, Some(cells))", ("Ok(Vec::new())", "Ok(id.handle_bytes())")),
             ("SQL signed row images take their place only from the canonical SQL place key (wave 46 I1/I9)",
@@ -9654,17 +9669,22 @@ class ShellTests(unittest.TestCase):
         shell = "ordered-packs"
         for law, original, replacements in (
             ("the SQL ordered read binds the active declaration and derives the section key under the pinned table incarnation",
-             "definition.side_indexes.get(&declaration.name) == Some(declaration)",
-             ("definition.side_indexes.contains_key(&declaration.name)",)),
+             "partition.declaration(table, &declaration.name).as_ref() != Some(declaration)",
+             ("partition.declaration(table, &declaration.name).is_none()",)),
             ("the SQL ordered read binds the active declaration and derives the section key under the pinned table incarnation",
              "targets(declaration, definition.generation)?.into_iter().nth(ordinal)",
              ("targets(declaration, declaration.generation)?.into_iter().nth(ordinal)",)),
             ("the SQL ordered read binds the active declaration and derives the section key under the pinned table incarnation",
-             "let target = captured_target(read, declaration, ordinal)?;",
+             "let target = captured_target(partition, declaration, ordinal)?;",
              ("let target = targets(declaration, 0)?.into_iter().next().unwrap();",)),
-            ("the SQL routed read opens only an active home generation of the captured declaration",
-             "router.activation().is_none_or(|activation| activation > read.cut().basis.version())",
+            ("the SQL routed read opens only an active generation serving its captured place",
+             "router.activation().is_none_or(|activation| activation > partition.cut().basis.version())",
              ("router.activation().is_none()", "false")),
+            ("the SQL routed read opens only an active generation serving its captured place",
+             "!owns_sql_place(partition, &declaration.table, &id.scope.place)", ("false",)),
+            ("the SQL routed read opens only an active generation serving its captured place",
+             "VectorCandidates::generation_range(&id.scope.place, id.staged_at.0)",
+             ('VectorCandidates::generation_range(b"", id.staged_at.0)',)),
             ("the pinned owner file supplies the requested SectionKey's object and its fork cap",
              "sections.section(key).map_or(Beside::Missing, Beside::Held)",
              ("sections.section(&other_key).map_or(Beside::Missing, Beside::Held)",)),

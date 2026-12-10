@@ -4,7 +4,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use sha2::{Digest, Sha256};
 
-use crate::{history::DbHead, live::sql_place_key, read::Read, snapshot::Snapshot};
+use crate::{catalog::Admission, history::DbHead, live::{sql_place, sql_place_key}, read::Partition, snapshot::Snapshot};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_format::{
     derived::{IndexDeclaration, KindId},
@@ -19,16 +19,17 @@ use rtdb_typed::{
     index::{
         projection::{Kind, Ordered, Projection, RowImage, SQL_VECTOR_RECIPE, SqlVector, VersionId},
         router::{CommittedRouter, invalid_record},
-        section::{IndexDelta, Section, SectionKey},
+        section::{IndexDelta, IndexRead, Section, SectionKey},
         spatial::{COVER_RECIPE, SpatialImage},
     },
     model::{ColumnDef, RouterScheme},
+    query::VectorCandidates,
 };
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{
     error::Result,
-    id::{Iid, PlacementClass, TableRef},
-    index_key::{FieldValue, KeyRange},
+    id::{Iid, Place, PlacementClass, TableRef},
+    index_key::{FieldValue, KeyRange, ordered_place, split_ordered_place, successor},
     position::TransactionKey,
     timestamp::Timestamp,
     value::Value,
@@ -212,50 +213,101 @@ pub fn derive_target(
     derive_file(target, file, histories, |event| SqlImage::at_read(event, &target.key, class, None))
 }
 
-/// Opens a home SQL projection from an admitted read, with its transaction-local writes in the same view.
-pub async fn captured_sections(
-    read: &Read, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>,
-    declaration: &IndexDeclaration, ordinal: usize, range: &KeyRange,
-) -> Result<IndexSections> {
-    let target = captured_target(read, declaration, ordinal)?;
-    open_target(read, storage, memory, target, range).await
+/// The signed sections and logical places of one admitted partition.
+pub struct CapturedSections {
+    sections: IndexSections,
+    places: Vec<Vec<u8>>,
+    _memory: Admission,
 }
 
-pub fn captured_target(read: &Read, declaration: &IndexDeclaration, ordinal: usize) -> Result<IndexTarget<'static>> {
+impl CapturedSections {
+    pub fn places(&self) -> &[Vec<u8>] { &self.places }
+
+    pub fn read(&self) -> IndexRead<'_> { self.sections.read() }
+}
+
+/// Opens a SQL projection with its transaction-local writes and selects the places this partition serves.
+pub async fn captured_sections(
+    partition: &Partition, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>,
+    declaration: &IndexDeclaration, ordinal: usize, home_range: &KeyRange,
+) -> Result<CapturedSections> {
+    let target = captured_target(partition, declaration, ordinal)?;
     let table = &declaration.table;
-    let snapshot = read.snapshot();
+    let home = partition.snapshot().placement(table).is_home();
+    let all = (Vec::new(), Vec::new());
+    let range = if home { home_range } else { &all };
+    let sections = open_target(partition, storage, memory, target, range).await?;
+    let mut admission = Admission::read(memory)?;
+    let places = if home { vec![Vec::new()] } else { captured_places(&sections, partition, table, &mut admission)? };
+    Ok(CapturedSections { sections, places, _memory: admission })
+}
+
+fn captured_places(
+    sections: &IndexSections, partition: &Partition, table: &TableRef, admission: &mut Admission,
+) -> Result<Vec<Vec<u8>>> {
+    let mut places = Vec::new();
+    let mut range = (Vec::new(), Vec::new());
+    while let Some(entry) = sections.first_signed(&range) {
+        let (place, _) = split_ordered_place(&entry.key).ok_or_else(|| section_missing(table))?;
+        range.0 = successor(&ordered_place(&place));
+        if owns_sql_place(partition, table, &place) {
+            admission.charge((2 * size_of::<Vec<u8>>() + place.capacity()) as u64)?;
+            places.push(place);
+        }
+    }
+    Ok(places)
+}
+
+fn owns_sql_place(partition: &Partition, table: &TableRef, place: &[u8]) -> bool {
+    let snapshot = partition.snapshot();
+    let class = snapshot.placement(table);
+    let Some(share) = partition.share().of_table(class) else { return false; };
+    if class.is_home() { return place.is_empty(); }
+    if place.is_empty() { return false; }
+    let Place::At(prefix) = sql_place(snapshot.lineage_keys(), class, place) else { return false; };
+    share.is_none_or(|(lo, hi)| lo.0[..4] <= prefix[..] && prefix[..] <= hi.0[..4])
+}
+
+pub fn captured_target(partition: &Partition, declaration: &IndexDeclaration, ordinal: usize) -> Result<IndexTarget<'static>> {
+    let table = &declaration.table;
+    partition.require_pinned(table)?;
     let missing = || section_missing(table);
-    let definition = read.definition(table).filter(|definition| {
-        snapshot.placement(table).is_home() && definition.side_indexes.get(&declaration.name) == Some(declaration)
-    }).ok_or_else(missing)?;
+    if partition.share().of_table(partition.snapshot().placement(table)).is_none() { return Err(missing()); }
+    if partition.declaration(table, &declaration.name).as_ref() != Some(declaration) { return Err(missing()); }
+    let definition = partition.definition(table).ok_or_else(missing)?;
     targets(declaration, definition.generation)?.into_iter().nth(ordinal).ok_or_else(missing)
 }
 
 pub async fn captured_router_sections(
-    read: &Read, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>,
-    declaration: &IndexDeclaration, router: &CommittedRouter, range: &KeyRange,
+    partition: &Partition, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>,
+    declaration: &IndexDeclaration, router: &CommittedRouter,
 ) -> Result<IndexSections> {
-    if !router.generation.id().scope.place.is_empty()
-        || router.activation().is_none_or(|activation| activation > read.cut().basis.version())
+    let id = router.generation.id();
+    if !owns_sql_place(partition, &declaration.table, &id.scope.place)
+        || router.activation().is_none_or(|activation| activation > partition.cut().basis.version())
     {
         return Err(section_missing(&declaration.table));
     }
-    let target = captured_target(read, declaration, 0)?.with_router(router)?;
-    open_target(read, storage, memory, target, range).await
+    let target = captured_target(partition, declaration, 0)?.with_router(router)?;
+    let range = VectorCandidates::generation_range(&id.scope.place, id.staged_at.0);
+    open_target(partition, storage, memory, target, &range).await
 }
 
 async fn open_target(
-    read: &Read, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>,
+    partition: &Partition, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>,
     target: IndexTarget<'_>, range: &KeyRange,
 ) -> Result<IndexSections> {
+    let read = partition.read();
     let snapshot = read.snapshot();
     let private = snapshot.private_write_basis(&target.key.table);
     let class = snapshot.placement(&target.key.table);
     let derivation = CapturedDerivation { target, class, private };
     let overlay_cut = snapshot.tx_basis().filter(|_| snapshot.has_overlays())
         .and_then(|tx| u64::try_from(tx.tx_id.0).ok());
-    let cut = read.cut().basis.position().max(overlay_cut.unwrap_or(0));
-    repaired_sections_at(snapshot, storage, &derivation.target.key, range, cut, Repair { memory, derivation: &derivation }).await
+    let cut = partition.cut().basis.position().max(overlay_cut.unwrap_or(0));
+    let sections = repaired_sections_at(snapshot, storage, &derivation.target.key, range, cut, Repair { memory, derivation: &derivation }).await?;
+    partition.require_pinned(&derivation.target.key.table)?;
+    Ok(sections)
 }
 
 struct CapturedDerivation<'a> {
@@ -312,7 +364,7 @@ mod tests {
     use rtdb_format::ordered_index_key::Atom;
     use rtdb_typed::index::section::{EraseMask, IndexRead, ScanDirection};
     use rtdb_value::{
-        index_key::{ordered_place, prefix_range, split_ordered_place},
+        index_key::prefix_range,
         ordered::StructFields,
         position::TxId,
         time::{EventPosition, Interval, TemporalBounds},
@@ -369,8 +421,9 @@ mod tests {
         assert_eq!(database_capture(capped).system_limit(None), Some(Timestamp(15)));
         assert_eq!(capture.cut(), cut);
         let range = prefix_range(ordered_place(b""));
+        let capture = Partition::whole(capture);
         let held = captured_sections(&capture, &storage, &memory, &declaration, 0, &range).await.unwrap();
-        assert_eq!(held.cut(), 2);
+        assert_eq!(held.sections.cut(), 2);
         let scores = |system, valid| {
             let bounds = TemporalBounds {
                 system_time: Interval::from_micros(system, system + 1).unwrap(),
@@ -387,6 +440,75 @@ mod tests {
         assert_eq!(scores(20, 25), [Atom::Integer(21)]);
         let newer = IndexDeclaration { generation: 2, ..declaration };
         assert!(captured_sections(&capture, &storage, &memory, &newer, 0, &range).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn captured_sql_places_follow_the_admitted_owners_even_with_retained_foreign_rows() {
+        use crate::{HeadState, catalog::PageCache, live::TransactionBuffer, meta::BranchTable,
+            read::{self, HeldOwner, OwnerPin, PartitionPin, partition_share::PartitionShare}};
+        use rtdb_format::log_record::shard::ShardId;
+        use rtdb_value::{coord::{Cut, SpaceId, TimedCut}, id::EntityId};
+
+        #[derive(Debug)]
+        struct Held;
+        impl HeldOwner for Held {
+            fn require_held(&self) -> Result<()> { Ok(()) }
+        }
+
+        let memory = MemoryBudget::new(32 << 20);
+        let storage = Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));
+        let units: Arc<rtdb_unit_store::unit_store::UnitStore> = rtdb_unit_store::memory::writer();
+        let database = [1; 16];
+        let table = TableRef::new("public", "scores");
+        let class = PlacementClass::PlaceBy { column: "region".into() };
+        let head = HeadState::empty(
+            SpaceId([1; 32]), DbHead::genesis(database), &units, PageCache::new(Arc::clone(&memory)),
+            Default::default(), rtdb_keys::memory::lineage_keys(),
+        ).with_declared_placements(&BTreeMap::from([(table.clone(), class)])).unwrap();
+        let declaration = IndexDeclaration {
+            table: table.clone(), name: "by_score".into(), kind: ORDERED_KIND, columns: vec!["score".into()],
+            partition_columns: vec![], generation: 1, spec: vec![1],
+        };
+        let cut = TimedCut { basis: Cut::new(database, 1), system_time: Timestamp(10) };
+        let tx = TransactionKey { tx_id: TxId(1), system_time: cut.system_time };
+        let mut write = TransactionBuffer::new(head.snapshot().clone(), tx, Arc::clone(&memory)).unwrap();
+        for (id, region) in [(7, "east"), (8, "west")] {
+            write.put(table.clone(), StructFields::from([
+                ("_id".into(), Value::I64(id)), ("score".into(), Value::I64(21)),
+                ("region".into(), Value::Utf8(region.into())),
+            ]), Interval::ALL).unwrap();
+        }
+        let snapshot = head.snapshot().with_applied(&write.stage().unwrap()).unwrap();
+        let definition = BranchTable {
+            side_indexes: BTreeMap::from([(declaration.name.clone(), declaration.clone())]),
+            ..BranchTable::default()
+        };
+        let meta = head.meta.advance(cut).unwrap().define(table.clone(), definition, Timestamp::MIN).unwrap();
+        let head = head.with_snapshot(snapshot).with_meta(Arc::new(meta));
+        let read = read::read(&head, None, cut).unwrap();
+        let range = prefix_range(ordered_place(b""));
+        let east = EntityId::String("east".into()).handle_bytes();
+        let west = EntityId::String("west".into()).handle_bytes();
+        let class = read.snapshot().placement(&table);
+        let locate = |place: &[u8]| sql_place(read.snapshot().lineage_keys(), class, place);
+        let Place::At(east_prefix) = locate(&east) else { panic!("east is placed") };
+        assert_ne!(Place::At(east_prefix), locate(&west));
+        let bound = |fill| {
+            let mut iid = [fill; 16];
+            iid[..4].copy_from_slice(&east_prefix);
+            Iid(iid)
+        };
+        let shard = ShardId(1);
+        let share = PartitionShare::Shard { placed: Some((bound(0), bound(u8::MAX))), home: false };
+        let east_owner = Partition::new(read.clone(), share).pinned(PartitionPin::Missing(shard));
+        let missing = captured_sections(&east_owner, &storage, &memory, &declaration, 0, &range).await;
+        assert!(matches!(missing, Err(error) if error.code.name == crate::errors::PIN_MISSING.name));
+        let east_owner = east_owner.pinned(PartitionPin::Owner(OwnerPin { shard, cut, held: Arc::new(Held) }));
+        let held = captured_sections(&east_owner, &storage, &memory, &declaration, 0, &range).await.unwrap();
+        assert_eq!(held.places(), &[east.clone()]);
+        let whole = Partition::whole(read);
+        let held = captured_sections(&whole, &storage, &memory, &declaration, 0, &range).await.unwrap();
+        assert_eq!(held.places().iter().collect::<BTreeSet<_>>(), BTreeSet::from([&east, &west]));
     }
 
     #[test]

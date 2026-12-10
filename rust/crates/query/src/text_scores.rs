@@ -4,7 +4,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_fold_persisted::{
-    index::{section_missing, sql::{SEARCH_KIND, captured_sections, captured_target}},
+    index::{section_missing, sql::{CapturedSections, SEARCH_KIND, captured_sections, captured_target}},
     persisted::admit_index_versions,
     read::{Partition, published_text_statistics_at_clock},
 };
@@ -15,13 +15,14 @@ use rtdb_text::{
     spec::SearchSpec,
 };
 use rtdb_typed::{
-    index::{projection::{TEXT_DOCUMENT, TEXT_TERM}, section::ScanDirection},
+    index::{projection::{TEXT_DOCUMENT, TEXT_TERM, VersionId}, section::{IndexRead, ScanDirection, SectionKey, SignedEntry}},
     text::epochs,
 };
 use rtdb_value::{
     error::{Anomaly, Result},
     index_key::{ordered_bytes, ordered_place, prefix_range, split_ordered_place},
     labels::RowAccess,
+    time::TemporalBounds,
     value::Value,
 };
 
@@ -145,98 +146,106 @@ async fn bind(
     ScanAdmission::require_table(&context.catalog, scan)?;
     let table = &scan.table.name.table;
     let database = context.catalog.database(&scan.table.name.database)?;
-    // A placed table read across shards is ranked over every owner, each under its pin (SHARD-v2 ix-stats).
-    let mut shards = BTreeSet::new();
-    let placed: Vec<&Partition> = database.partitions().iter().filter(|partition| {
-        let placement = partition.snapshot().placement(table);
-        !placement.is_home() && partition.owner().is_some() && partition.share().of_table(placement).is_some()
-    }).filter(|partition| shards.insert(partition.owner())).collect();
-    if !placed.is_empty() { return bind_placed(execution, scan, column, analyzer, probe, &placed).await; }
     let mut owners = database.partitions().iter().filter(|partition| {
         let placement = partition.snapshot().placement(table);
-        placement.is_home() && partition.share().of_table(placement) == Some(None)
-    });
-    let partition = owners.next().ok_or_else(|| section_missing(table))?;
-    if owners.next().is_some() { return Err(section_missing(table)); }
-    let read = partition.read();
-    let definition = read.definition(table).ok_or_else(requires_index)?;
-    let (declaration, ordinal) = definition.side_indexes.values()
+        partition.share().of_table(placement).is_some()
+    }).peekable();
+    let first = *owners.peek().ok_or_else(|| section_missing(table))?;
+    first.require_pinned(table)?;
+    let (declaration, ordinal) = first.declarations(table).into_iter()
         .filter(|declaration| declaration.kind == SEARCH_KIND)
         .find_map(|declaration| {
             let spec = SearchSpec::decode(&declaration.spec).ok()?;
             if spec.analyzer != analyzer { return None; }
-            Some((declaration, declaration.columns.iter().position(|name| name == column)?))
+            let ordinal = declaration.columns.iter().position(|name| name == column)?;
+            Some((declaration, ordinal))
         }).ok_or_else(requires_index)?;
-    let section_key = captured_target(read, declaration, ordinal)?.key;
+    let key = captured_target(first, &declaration, ordinal)?.key;
     let query = Query::analyzed(analyzer, probe)?;
-    let bounds = rtdb_query_scan::basis::bounds(scan, read.snapshot(), execution).await?;
-    let place: &[u8] = b"";
-    let cut = read.cut();
     let visibility = context.visibility();
-    let label_column = read.snapshot().label_column(table);
+    let label_column = first.snapshot().label_column(table);
     let access = visibility.row_access(label_column.is_some());
-    if access == RowAccess::Hidden && visibility.filters_table(true) {
+    let hidden = access == RowAccess::Hidden && visibility.filters_table(true);
+
+    let range = prefix_range(ordered_place(b""));
+    let mut sources = Vec::new();
+    let mut epoch_eligible = matches!(scan.system_time, TemporalFilter::Default)
+        && matches!(scan.valid_time, TemporalFilter::Default)
+        && !visibility.requires_inspection(label_column.is_some());
+    for owner in owners {
+        owner.require_pinned(table)?;
+        let read = owner.read();
+        if owner.cut() != first.cut() || read.snapshot().label_column(table) != label_column
+            || captured_target(owner, &declaration, ordinal)?.key != key
+        {
+            return Err(section_missing(table));
+        }
+        let bounds = rtdb_query_scan::basis::bounds(scan, read.snapshot(), execution).await?;
+        epoch_eligible &= bounds.system_time.lower() == owner.cut_time()
+            && bounds.valid_time.lower() >= owner.cut_time() && !read.snapshot().has_overlays();
+        let held = if hidden || read.snapshot().placement(table).is_home() {
+            None
+        } else {
+            Some(captured_sections(owner, &database.storage, &context.memory, &declaration, ordinal, &range).await?)
+        };
+        sources.push(CorpusSource { owner, bounds, held, admitted: None });
+    }
+    if hidden {
         return Ok((Scorer::new(query, Statistics::Corpus(&Corpus::default())), TextStatisticsFootprint::default()));
     }
 
     let mut terms: BTreeSet<String> = query.literal_terms().map(|(term, _)| term.to_owned()).collect();
-    let range = prefix_range(ordered_place(place));
-    let mut held = None;
-    let mut admitted = None;
     let mut scratch = context.memory.reserve(0)?;
     let allocation = Arc::get_mut(&mut scratch).expect("opening a scorer owns its scratch");
-    let epoch_eligible = matches!(scan.system_time, TemporalFilter::Default)
-        && matches!(scan.valid_time, TemporalFilter::Default)
-        && bounds.system_time.lower() == cut.system_time
-        && bounds.valid_time.lower() >= cut.system_time
-        && !read.snapshot().has_overlays()
-        && !visibility.requires_inspection(label_column.is_some());
-
-    // Pattern expansion needs the same admitted dictionary even on the published path.
     let mut published = if epoch_eligible && !query.has_patterns() {
-        select_epochs(read, &section_key, place, &terms, access, bounds.valid_time.lower())
+        select_epochs(&sources, &key, &terms, access)
     } else {
         Ok(None)
     };
     if !matches!(published, Ok(Some(_))) {
-        held = Some(captured_sections(read, &database.storage, &context.memory, declaration, ordinal, &range).await?);
-        if let Some(label_column) = label_column && visibility.restricts_table(true) {
-            let documents = text_range(TEXT_DOCUMENT, None);
-            let section = held.as_ref().expect("opened section").read();
-            let mut versions = BTreeSet::new();
-            for entry in section.entries_bitemporal(&documents, ScanDirection::Forward, bounds, cut.system_time.0) {
-                allocation.grow_to(allocation.bytes().saturating_add(96))?;
-                versions.insert(entry.version);
+        for source in &mut sources {
+            if source.held.is_none() {
+                source.held = Some(captured_sections(source.owner, &database.storage, &context.memory, &declaration, ordinal, &range).await?);
             }
-            admitted = Some(admit_index_versions(read.snapshot(), &database.storage, &context.memory,
-                table, label_column, versions, visibility, &context.cancellation).await?);
-        }
-        if query.has_patterns() {
-            let section = held.as_ref().expect("opened section").read().with_admitted_versions(admitted.as_ref());
-            for entry in section.entries_bitemporal(&text_range(TEXT_TERM, None), ScanDirection::Forward, bounds, cut.system_time.0) {
-                context.check_cancelled()?;
-                let (_, key) = split_ordered_place(&entry.key).ok_or_else(|| section_missing(table))?;
-                let key = key.strip_prefix(&[TEXT_TERM]).ok_or_else(|| section_missing(table))?;
-                let (term, _) = split_ordered_place(key).ok_or_else(|| section_missing(table))?;
-                let term = String::from_utf8(term).map_err(|_| section_missing(table))?;
-                if query.pattern_match(&term).is_some_and(|scoring| scoring) && !terms.contains(&term) {
-                    allocation.grow_to(allocation.bytes().saturating_add(term.len()).saturating_add(128))?;
-                    terms.insert(term);
+            if let Some(label_column) = label_column && visibility.restricts_table(true) {
+                let held = source.held.as_ref().expect("opened section");
+                let section = held.read();
+                let mut versions = BTreeSet::new();
+                for entry in corpus_entries(&section, source, TEXT_DOCUMENT, None) {
+                    allocation.grow_to(allocation.bytes().saturating_add(96))?;
+                    versions.insert(entry.version);
+                }
+                source.admitted = Some(admit_index_versions(source.owner.snapshot(), &database.storage, &context.memory,
+                    table, label_column, versions, visibility, &context.cancellation).await?);
+            }
+            if query.has_patterns() {
+                let section = source.read();
+                for entry in corpus_entries(&section, source, TEXT_TERM, None) {
+                    context.check_cancelled()?;
+                    let (_, key) = split_ordered_place(&entry.key).ok_or_else(|| section_missing(table))?;
+                    let key = key.strip_prefix(&[TEXT_TERM]).ok_or_else(|| section_missing(table))?;
+                    let (term, _) = split_ordered_place(key).ok_or_else(|| section_missing(table))?;
+                    let term = String::from_utf8(term).map_err(|_| section_missing(table))?;
+                    if query.pattern_match(&term).is_some_and(|scoring| scoring) && !terms.contains(&term) {
+                        allocation.grow_to(allocation.bytes().saturating_add(term.len()).saturating_add(128))?;
+                        terms.insert(term);
+                    }
                 }
             }
-            if epoch_eligible {
-                published = select_epochs(read, &section_key, place, &terms, access, bounds.valid_time.lower());
-            }
+        }
+        if query.has_patterns() && epoch_eligible {
+            published = select_epochs(&sources, &key, &terms, access);
         }
     }
+    for source in &sources { source.owner.require_pinned(table)?; }
     let footprint = TextStatisticsFootprint {
         exact_statistics: !matches!(published, Ok(Some(_))),
         text_statistics_partition_limit: published.is_err(),
     };
-    let corpus = match published {
+    let mut corpus = Corpus::default();
+    match published {
         Ok(Some(statistics)) => {
-            let mut corpus = Corpus::default();
-            for (_, part) in statistics {
+            for part in statistics {
                 let stats = part.statistics;
                 corpus.documents += u64::try_from(stats.documents).map_err(|_| section_missing(table))?;
                 corpus.tokens += u64::try_from(stats.length).map_err(|_| section_missing(table))?;
@@ -244,121 +253,80 @@ async fn bind(
                     *corpus.frequencies.entry(term.clone()).or_default() += u64::try_from(count).map_err(|_| section_missing(table))?;
                 }
             }
-            corpus
         }
         Ok(None) | Err(epochs::PartitionLimit) => {
-            let section = held.as_ref().expect("exact statistics opened the section").read()
-                .with_admitted_versions(admitted.as_ref());
-            let mut corpus = Corpus::default();
-            for entry in section.entries_bitemporal(&text_range(TEXT_DOCUMENT, None), ScanDirection::Forward, bounds, cut.system_time.0) {
-                context.check_cancelled()?;
-                corpus.documents += 1;
-                corpus.tokens += u64::try_from(entry.summary.length).map_err(|_| section_missing(table))?;
-            }
-            for term in terms {
-                let mut frequency = 0;
-                for _ in section.entries_bitemporal(&text_range(TEXT_TERM, Some(&term)), ScanDirection::Forward, bounds, cut.system_time.0) {
+            for source in &sources {
+                let section = source.read();
+                for entry in corpus_entries(&section, source, TEXT_DOCUMENT, None) {
                     context.check_cancelled()?;
-                    frequency += 1;
+                    corpus.documents += 1;
+                    corpus.tokens += u64::try_from(entry.summary.length).map_err(|_| section_missing(table))?;
                 }
-                corpus.frequencies.insert(term, frequency);
+                for term in &terms {
+                    let mut frequency = 0;
+                    for _ in corpus_entries(&section, source, TEXT_TERM, Some(term)) {
+                        context.check_cancelled()?;
+                        frequency += 1;
+                    }
+                    *corpus.frequencies.entry(term.clone()).or_default() += frequency;
+                }
             }
-            corpus
         }
-    };
+    }
     Ok((Scorer::new(query, Statistics::Corpus(&corpus)), footprint))
 }
 
-/// The scorer of a placed table's text column, its corpus statistics summed over every owner (SHARD-v2 ix-stats, ix-cut).
-///
-/// Every input is the pinned owner's, taken at the cut and its one time: the declaration in force there
-/// ([`Partition::declaration`]), the owner's label epochs at each place it holds ([`rtdb_fold_persisted::read::published_text_statistics_at_clock`]
-/// at the pinned version and time) summed under the one [`epochs::PartitionBudget`] the whole read spends, never a head's later
-/// declaration or epoch. Evidence that is missing refuses: an owner with no pin, a statement the published epochs cannot answer
-/// (patterns, an overlay, a historical or inspected read, a place without a checkpoint, a spent budget) refuses
-/// `rtdb.index/section-missing` rather than summing a head's.
-async fn bind_placed(
-    execution: &Execution, scan: &Scan, column: &str, analyzer: Analyzer, probe: &str, owners: &[&Partition],
-) -> Result<(Scorer, TextStatisticsFootprint)> {
-    let context = &execution.context;
-    let table = &scan.table.name.table;
-    let query = Query::analyzed(analyzer, probe)?;
-    let visibility = context.visibility();
-    let label_column = owners[0].snapshot().label_column(table);
-    let access = visibility.row_access(label_column.is_some());
-    if access == RowAccess::Hidden && visibility.filters_table(true) {
-        return Ok((Scorer::new(query, Statistics::Corpus(&Corpus::default())), TextStatisticsFootprint::default()));
+struct CorpusSource<'a> {
+    owner: &'a Partition,
+    bounds: TemporalBounds,
+    held: Option<CapturedSections>,
+    admitted: Option<BTreeSet<VersionId>>,
+}
+
+impl CorpusSource<'_> {
+    fn places(&self) -> &[Vec<u8>] {
+        const HOME: &[Vec<u8>] = &[Vec::new()];
+        self.held.as_ref().map_or(HOME, CapturedSections::places)
     }
-    let terms: BTreeSet<String> = query.literal_terms().map(|(term, _)| term.to_owned()).collect();
-    if query.has_patterns() { return Err(section_missing(table)); }
-    let mut keyed = Vec::with_capacity(owners.len());
-    for owner in owners {
-        owner.require_pinned(table)?;
-        let read = owner.read();
-        let bounds = rtdb_query_scan::basis::bounds(scan, read.snapshot(), execution).await?;
-        let time = owner.cut_time();
-        let eligible = matches!(scan.system_time, TemporalFilter::Default)
-            && matches!(scan.valid_time, TemporalFilter::Default)
-            && bounds.system_time.lower() == time
-            && bounds.valid_time.lower() >= time
-            && !read.snapshot().has_overlays()
-            && !visibility.requires_inspection(label_column.is_some());
-        if !eligible { return Err(section_missing(table)); }
-        let (declaration, ordinal) = owner.declarations(table).into_iter()
-            .filter(|declaration| declaration.kind == SEARCH_KIND)
-            .find_map(|declaration| {
-                let spec = SearchSpec::decode(&declaration.spec).ok()?;
-                if spec.analyzer != analyzer { return None; }
-                let ordinal = declaration.columns.iter().position(|name| name == column)?;
-                Some((declaration, ordinal))
-            }).ok_or_else(requires_index)?;
-        let generation = read.head().meta.definition_at(table, time).map(|definition| definition.generation)
-            .ok_or_else(|| section_missing(table))?;
-        let key = rtdb_fold_persisted::index::sql::targets(&declaration, generation)?.into_iter().nth(ordinal)
-            .ok_or_else(|| section_missing(table))?.key;
-        keyed.push((*owner, key, bounds.valid_time.lower()));
+
+    fn read(&self) -> IndexRead<'_> {
+        self.held.as_ref().expect("exact statistics opened the section").read().with_admitted_versions(self.admitted.as_ref())
     }
-    let places: Vec<(usize, Vec<u8>)> = keyed.iter().enumerate()
-        .flat_map(|(index, (owner, key, _))| owner.read().head().meta.text_epoch_places(key).into_iter().map(move |place| (index, place)))
-        .collect();
-    let mut budget = epochs::PartitionBudget::new(access, places.len()).map_err(|_| section_missing(table))?;
-    let term_bytes: Vec<&[u8]> = terms.iter().map(|term| term.as_bytes()).collect();
-    let mut corpus = Corpus::default();
-    for (index, place) in places {
-        context.check_cancelled()?;
-        let (owner, key, valid_at) = &keyed[index];
+}
+
+fn corpus_entries<'read, 'section>(
+    section: &'read IndexRead<'section>, source: &'read CorpusSource<'_>, kind: u8, term: Option<&'read str>,
+) -> impl Iterator<Item = &'section SignedEntry> + use<'read, 'section> {
+    let bounds = source.bounds;
+    let now = source.owner.cut_time().0;
+    source.places().iter().flat_map(move |place| {
+        let mut prefix = ordered_place(place);
+        prefix.push(kind);
+        if let Some(term) = term { ordered_bytes(term.as_bytes(), &mut prefix); }
+        section.entries_bitemporal(&prefix_range(prefix), ScanDirection::Forward, bounds, now)
+    })
+}
+
+fn select_epochs(
+    sources: &[CorpusSource<'_>], key: &SectionKey, terms: &BTreeSet<String>, access: RowAccess<'_>,
+) -> std::result::Result<Option<Vec<epochs::PublishedStatistics>>, epochs::PartitionLimit> {
+    let place_count = sources.iter().map(|source| source.places().len()).sum();
+    let mut budget = epochs::PartitionBudget::new(access, place_count)?;
+    let terms: Vec<_> = terms.iter().map(|term| term.as_bytes()).collect();
+    let mut images = Vec::new();
+    for source in sources {
+        let owner = source.owner;
         let read = owner.read();
         let cut = owner.cut();
-        let Some(published) = published_text_statistics_at_clock(
-            read.head(), read.snapshot().lineage_erasures(), key, &place, &term_bytes, access,
-            cut.basis.version(), cut.system_time, *valid_at, budget.remaining(),
-        ).map_err(|_| section_missing(table))? else { return Err(section_missing(table)); };
-        budget.spend(&published.epochs);
-        let stats = published.statistics;
-        corpus.documents += u64::try_from(stats.documents).map_err(|_| section_missing(table))?;
-        corpus.tokens += u64::try_from(stats.length).map_err(|_| section_missing(table))?;
-        for (term, count) in terms.iter().zip(stats.frequencies) {
-            *corpus.frequencies.entry(term.clone()).or_default() += u64::try_from(count).map_err(|_| section_missing(table))?;
+        let valid_at = source.bounds.valid_time.lower();
+        for place in source.places() {
+            let Some(published) = published_text_statistics_at_clock(
+                read.head(), read.snapshot().lineage_erasures(), key, place, &terms, access,
+                cut.basis.version(), cut.system_time, valid_at, budget.remaining(),
+            )? else { return Ok(None); };
+            budget.spend(&published.epochs);
+            images.push(published);
         }
     }
-    Ok((Scorer::new(query, Statistics::Corpus(&corpus)), TextStatisticsFootprint::default()))
-}
-
-fn text_range(kind: u8, term: Option<&str>) -> rtdb_value::index_key::KeyRange {
-    let mut prefix = ordered_place(b"");
-    prefix.push(kind);
-    if let Some(term) = term { ordered_bytes(term.as_bytes(), &mut prefix); }
-    prefix_range(prefix)
-}
-
-fn select_epochs<'a>(
-    read: &rtdb_fold_persisted::read::Read, key: &rtdb_typed::index::section::SectionKey,
-    place: &'a [u8], terms: &BTreeSet<String>, access: RowAccess<'_>, valid_at: rtdb_value::timestamp::Timestamp,
-) -> std::result::Result<Option<Vec<(&'a [u8], epochs::PublishedStatistics)>>, epochs::PartitionLimit> {
-    let terms: Vec<_> = terms.iter().map(|term| term.as_bytes()).collect();
-    let cut = read.cut();
-    epochs::admit(access, std::iter::once(place), |place, access, limit| {
-        published_text_statistics_at_clock(read.head(), read.snapshot().lineage_erasures(), key, place,
-            &terms, access, cut.basis.version(), cut.system_time, valid_at, limit)
-    })
+    Ok(Some(images))
 }

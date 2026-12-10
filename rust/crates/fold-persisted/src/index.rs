@@ -102,6 +102,13 @@ impl IndexSections {
 
     pub fn cut(&self) -> u64 { self.cut }
 
+    /// The first signed key in a range at this cut, including retracted keys needed for historical reads.
+    fn first_signed(&self, range: &KeyRange) -> Option<&SignedEntry> {
+        self.sections.iter().filter_map(|section| {
+            section.in_range(range).iter().find(|entry| entry.at <= self.cut && !self.mask.hides(&entry.version))
+        }).min_by(|left, right| left.key.cmp(&right.key))
+    }
+
     /// These sections without the entries `keep` refuses: the authority filter of a read across owners, which keeps only
     /// the entries of the places the owner held at the cut (SHARD-v2, R30: filtered before any merge).
     pub fn retaining(&self, keep: impl Fn(&SignedEntry) -> bool) -> Self {

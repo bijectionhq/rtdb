@@ -140,7 +140,6 @@
         "rust/crates/tx/src/typed/placer.rs"
       ],
       "require": {
-        "a SQL place key is located by the lineage as the row's iid is placed (SHARD-v2 one SQL place key)": "Ok\\(locality\\)\\s+if\\s+!key\\.is_empty\\(\\)\\s+=>\\s+keys\\.place_of\\(class,\\s+&locality\\),",
         "the declared placer locates a typed table's names as bytes and every other table's as SQL place keys (SHARD-v2 one SQL place key)": "if\\s+rtdb_typed::model::typed_table\\(&table\\.schema,\\s+&table\\.table\\)\\s+\\{"
       }
     },
@@ -149,6 +148,7 @@
         "rust/crates/fold-persisted/src/live/transaction.rs"
       ],
       "require": {
+        "a SQL place key is located by the lineage as the row's iid is placed (SHARD-v2 one SQL place key)": "Ok\\(locality\\)\\s+if\\s+!key\\.is_empty\\(\\)\\s+=>\\s+keys\\.place_of\\(class,\\s+&locality\\),",
         "a SQL row's place key is empty at Home and otherwise the typed handle of the locality value its iid is keyed by (SHARD-v2 one SQL place key)": "locality_value\\(table,\\s+class,\\s+id,\\s+document\\)\\?\\s*\\.map_or_else\\(Vec::new,\\s+\\|locality\\|\\s+locality\\.handle_bytes\\(\\)\\)",
         "a row's iid is keyed by the one locality derivation a SQL place key shares (SHARD-v2 one SQL place key)": "Ok\\(match\\s+locality_value\\(table,\\s+class,\\s+id,\\s+document\\)\\?\\s+\\{"
       }

@@ -69,7 +69,9 @@ Each merge task has a disjoint IID range and derives a row's changes against tha
 A signed change from a pruned intermediate event cannot survive as a dependency in an output.
 A subsequent file repair uses the same retained history and derives the same contributions at readable cuts.
 A read of an incomplete live segment reconstructs its section from retained row history and replaces the segment's partial section for that read.
-A captured home SQL section validates its active declaration and table incarnation against the admitted read.
+A captured SQL section validates its active declaration and table incarnation against the admitted partition.
+Ordered, search, spatial and vector claims restrict their signed ranges to the canonical places its share serves.
+The reader checks the owner pin again after section repair.
 It nets that read's transaction-local events with the retained sections and applies the same version erasure mask.
 
 - `SectionKey { table, identity, generation }` names one index's sections: the table, the projection identity and the table generation the entries were derived under, so a table dropped and defined anew starts with no entry.
@@ -103,8 +105,9 @@ It nets that read's transaction-local events with the retained sections and appl
   A placed table's stage is global metadata that every owner folds on the pinned decision basis.
   A placed table's SQL scan reads every owner under the one pinned capture its read was admitted with (`CapturePins`), and refuses `rtdb.shard/pin-missing` where an owner has none and the pin's lease error where it lapsed.
   Lowering the SQL system-time cap retains those owner pins.
-  A placed scan takes its declarations, label epochs and routers from the pinned owners at the cut and its one time (`Partition::cut`, `declaration`): the epochs of every owner's places are summed through the one `PartitionBudget`, and a statement the published epochs cannot answer refuses `rtdb.index/section-missing` rather than read a head's.
-  A covered placed release refuses `rtdb.sql/index-placement` while the all-owner declaration, statistics and router capture path is unavailable.
+  A placed scan takes its declarations, label epochs and routers from the pinned owners at the admitted cut.
+  The scorer sums the epochs of the selected places under one `PartitionBudget` and uses exact signed statistics from the same capture if any epoch is inadmissible.
+  A covered placed release refuses `rtdb.sql/index-placement` pending the complete capture handoff.
 - Applying a write adds its entries to the active live segment's `HeadSection`; freezing a segment freezes its head sections with its rows, and erase masking applies to both.
 - A declared total (wave 46 I6, round-27 E7) is an ordered projection keyed by place and group values, with one count and the declared Int64 or Decimal sums.
   A Decimal input has precision from 1 to 38 digits and scale from zero through precision.
@@ -265,8 +268,9 @@ The answer reports the requested mode, whether scoring was exact, the bound on o
 Flat vector entries use the same section and head purge surfaces as text.
 A learned generation requires a place-owner log write, coverage and activation at one cut, and a retraining and retirement obligation on erasure.
 
-Home SQL index claims read the same signed section model and mask erased versions until the erasure rewrite replaces their section objects.
+SQL index claims read the same signed section model and mask erased versions until the erasure rewrite replaces their section objects.
 Placed SQL claims require the pinned owner section capture.
+Ranked SQL uses the pinned owners' declarations, statistics and routers and refuses an owner whose pin is absent or expired.
 
 The `VectorUncalibrated` refusal window is one logical cut, the generation's activation cut while it is still the reader's applied head, for approximate reads above the small-population bound.
 Later and historical reads without an applicable curve can use the generation's learned cells under the independent distance certificate and the same work bound.
@@ -277,6 +281,7 @@ Later and historical reads without an applicable curve can use the generation's 
 
 R27 and R36 publish immutable statistics for each text projection, logical place and R18 visibility label in the authenticated head's `TextEpochsSnapshot`.
 SQL and typed text projections share the corpus checkpoint, publisher and per-read label partition budget.
+The SQL scorer admits its captured places together under one budget and combines their statistics before scoring any candidate.
 SQL apply groups signed corpus changes and valid-time boundaries by the row's canonical place key before updating a label checkpoint.
 An owner carries those same keys at handoff.
 SQL erasure drops the affected place's epoch history and the signed corpus supplies exact statistics until publication resumes.

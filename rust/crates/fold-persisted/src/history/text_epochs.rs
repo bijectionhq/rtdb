@@ -31,12 +31,6 @@ impl DbHead {
         self.index.text_epochs.0.get(&(key.clone(), place.to_vec())).map(Arc::as_ref)
     }
 
-    /// The places this head holds an epoch set of `key` at, in place order: what a read summing the key's statistics at this head
-    /// asks one by one ([`Self::text_epochs`]) under one partition budget (SHARD-v2 ix-stats).
-    pub fn text_epoch_places(&self, key: &SectionKey) -> Vec<Vec<u8>> {
-        self.index.text_epochs.0.iter().filter(|((held, _), _)| held == key).map(|((_, place), _)| place.clone()).collect()
-    }
-
     pub fn current_text_checkpoint(
         &self, key: &SectionKey, place: &[u8], visibility: Option<&str>,
     ) -> Option<&PlaceEpochs> {

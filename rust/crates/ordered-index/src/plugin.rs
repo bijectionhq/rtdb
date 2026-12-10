@@ -282,8 +282,8 @@ fn key_range_for_predicate(op: ClaimOp, atom: &Atom) -> std::ops::Range<Vec<u8>>
     }
 }
 
-fn section_range(predicate: Option<&(ClaimOp, Atom)>) -> KeyRange {
-    let place = ordered_place(b"");
+fn section_range(place: &[u8], predicate: Option<&(ClaimOp, Atom)>) -> KeyRange {
+    let place = ordered_place(place);
     let Some((op, atom)) = predicate else { return prefix_range(place); };
     let range = key_range_for_predicate(*op, atom);
     ([place.as_slice(), &range.start].concat(), [place.as_slice(), &range.end].concat())
@@ -326,9 +326,9 @@ impl IndexReader for OrderedReader {
         if partition.cancellation.is_cancelled() {
             return Err(Anomaly::from_code(crate::errors::CANCELLED, "Ordered index read cancelled"));
         }
-        let range = section_range(resolved_predicate.as_ref());
+        let range = section_range(b"", resolved_predicate.as_ref());
         let held = captured_sections(
-            partition.partition.read(), partition.storage, partition.memory, declaration, 0, &range,
+            partition.partition, partition.storage, partition.memory, declaration, 0, &range,
         ).await?;
         let read = held.read();
         let now = partition.partition.cut_time().0;
@@ -336,7 +336,11 @@ impl IndexReader for OrderedReader {
         let mut ordered_rows = Vec::new();
         let mut order_memory = partition.memory.reserve(0)?;
 
-        for entry in read.entries_bitemporal(&range, ScanDirection::Forward, partition.bounds, now) {
+        let entries = held.places().iter().flat_map(|place| {
+            let range = section_range(place, resolved_predicate.as_ref());
+            read.entries_bitemporal(&range, ScanDirection::Forward, partition.bounds, now)
+        });
+        for entry in entries {
             if partition.cancellation.is_cancelled() {
                 return Err(Anomaly::from_code(crate::errors::CANCELLED, "Ordered index read cancelled"));
             }
@@ -436,7 +440,7 @@ mod tests {
         let mask = EraseMask::default();
         let read = IndexRead::new(&sections, 1, &mask);
         let scan = |op| {
-            let range = section_range(Some(&(op, Atom::Integer(21))));
+            let range = section_range(b"", Some(&(op, Atom::Integer(21))));
             read.entries_bitemporal(&range, ScanDirection::Forward, TemporalBounds::default(), 10)
                 .map(|entry| (entry.version.iid[0], section_lead(entry).unwrap())).collect::<Vec<_>>()
         };

@@ -430,6 +430,12 @@ rule RefuseDefineWhileBuilding {
 -- Read-time reconstruction leaves activation coverage incomplete until complete sections are published.
 -- A captured SQL read derives its transaction-local overlay against the same retained history.
 -- Its active declaration and table incarnation come from the admitted cut.
+-- Each SQL claim selects signed ranges under the canonical place keys that its admitted partition serves.
+-- A ranked vector claim uses only the committed router and calibration for its selected place and generation.
+-- The SQL score corpus admits every selected place under one visibility partition budget.
+-- Ranked SQL across shards uses the owners' pinned declarations, label statistics and routers.
+-- Missing or expired owner evidence refuses.
+-- If any published epoch is inadmissible, scoring uses the complete exact corpus from the same pinned partitions.
 
 -- The signed prefix of a SQL put is the typed handle of the locality value used to key its IID and the empty byte string at Home.
 -- Apply, replay, repair and backfill derive that prefix from the row under the table's placement class.

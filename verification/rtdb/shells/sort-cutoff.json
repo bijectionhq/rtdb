@@ -17,7 +17,7 @@
     {
       "paths": ["rust/crates/search/src/plugin.rs"],
       "require": {
-        "ordered text bounds use the admitted scorer and the signed posting's frequency and length": "(?s)let Some\\(rank\\) = partition\\.text_scorer\\.and_then\\(\\|scorer\\| scorer\\.for_ranking\\(\\)\\) else \\{\\s*return document_candidates\\(&read, partition, now\\);.*?let \\(frequency, length\\) = term_counts\\(entry\\)\\?;\\s*let bound = rank\\.term_bound\\(offset, frequency, length\\);"
+        "ordered text bounds use the admitted scorer and the signed posting's frequency and length": "(?s)let Some\\(rank\\) = partition\\.text_scorer\\.and_then\\(\\|scorer\\| scorer\\.for_ranking\\(\\)\\) else \\{\\s*return document_candidates\\(&read, places, partition, now\\);.*?let \\(frequency, length\\) = term_counts\\(entry\\)\\?;\\s*let bound = rank\\.term_bound\\(offset, frequency, length\\);"
       }
     },
     {

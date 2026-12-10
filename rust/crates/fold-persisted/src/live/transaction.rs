@@ -15,7 +15,7 @@ use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_format::batch::{EventBatch, owned_event_batch};
 use rtdb_format::trie::TrieConfig;
 use {
-    rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, PLACEMENT_IMMUTABLE, PLACEMENT_LOCALITY, PlacementClass, TableRef}, time::{EventHeader, EventOp, EventPosition, Interval, RowVersion}, logical::LogicalType, timestamp::Timestamp, position::TransactionKey, value::Value},
+    rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, PLACEMENT_IMMUTABLE, PLACEMENT_LOCALITY, Place, PlacementClass, TableRef}, time::{EventHeader, EventOp, EventPosition, Interval, RowVersion}, logical::LogicalType, timestamp::Timestamp, position::TransactionKey, value::Value},
     rtdb_keys::lineage::TableIids,
 };
 
@@ -637,6 +637,14 @@ pub fn sql_place_key(
     table: &TableRef, class: &PlacementClass, id: &EntityId, document: Option<&StructFields<Value>>,
 ) -> Result<Vec<u8>> {
     Ok(locality_value(table, class, id, document)?.map_or_else(Vec::new, |locality| locality.handle_bytes()))
+}
+
+/// Locates the row IID place named by a canonical SQL place key.
+pub fn sql_place(keys: &rtdb_keys::lineage::LineageKeys, class: &PlacementClass, key: &[u8]) -> Place {
+    match EntityId::from_handle_bytes(key) {
+        Ok(locality) if !key.is_empty() => keys.place_of(class, &locality),
+        _ => keys.place_of(class, &EntityId::Binary(key.to_vec())),
+    }
 }
 
 #[cfg(test)]

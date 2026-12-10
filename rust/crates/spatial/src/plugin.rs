@@ -321,14 +321,18 @@ impl IndexReader for SpatialReader {
         let cover = cover(&payload, partition)?;
         let range = prefix_range(ordered_place(b""));
         let held = captured_sections(
-            partition.partition.read(), partition.storage, partition.memory, declaration, 0, &range,
+            partition.partition, partition.storage, partition.memory, declaration, 0, &range,
         ).await?;
         let read = held.read();
-        let now = partition.partition.read().cut().system_time.0;
+        let now = partition.partition.cut_time().0;
         let mut candidates = BTreeSet::new();
         let mut charge = partition.memory.reserve(0)?;
         let allocation = Arc::get_mut(&mut charge).expect("the reader owns the candidate reservation");
-        for entry in read.entries_bitemporal(&range, ScanDirection::Forward, partition.bounds, now) {
+        let entries = held.places().iter().flat_map(|place| {
+            let range = prefix_range(ordered_place(place));
+            read.entries_bitemporal(&range, ScanDirection::Forward, partition.bounds, now)
+        });
+        for entry in entries {
             if partition.cancellation.is_cancelled() { return Err(cancelled()); }
             let iid = Iid(entry.version.iid);
             if !candidates.contains(&iid) && meets_cover(entry, declaration.partition_columns.len(), cover.as_deref())? {

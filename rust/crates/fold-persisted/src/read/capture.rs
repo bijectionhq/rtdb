@@ -182,6 +182,15 @@ impl Partition {
     /// The system time of [`Self::cut`].
     pub fn cut_time(&self) -> Timestamp { self.cut().system_time }
 
+    /// The table incarnation at the same admitted cut as its declarations.
+    pub fn definition(&self, table: &TableRef) -> Option<&crate::meta::BranchTable> {
+        match &self.pin {
+            PartitionPin::Owner(_) => self.read.head().meta.definition_at(table, self.cut_time())
+                .filter(|definition| !definition.dropped),
+            PartitionPin::Whole | PartitionPin::Missing(_) => self.read.definition(table),
+        }
+    }
+
     /// The shard this partition's pin names, `None` for a read of one shard.
     pub fn owner(&self) -> Option<ShardId> {
         match &self.pin {
@@ -740,7 +749,7 @@ mod tests {
         let pins = CapturePins::new(head.cut(), BTreeMap::from([(ShardId(1), Arc::clone(&lease) as Arc<dyn HeldOwner>)]));
         let part = partition_of(&head, pins.of(ShardId(1)));
         part.require_pinned(&table).unwrap();
-        let capped = part.with_system_time_cap(Some(head.cut().system_time)).unwrap();
+        let capped = part.with_system_time_cap(None).unwrap();
         capped.require_pinned(&table).unwrap();
         lease.0.store(false, std::sync::atomic::Ordering::Release);
         assert!(capped.require_pinned(&table).is_err());

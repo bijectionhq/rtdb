@@ -11,6 +11,7 @@
 //! text statistics epochs and the ranked reads. A name is located by its table, never by its bytes alone.
 
 use rtdb_keys::lineage::{LineageKeys, RowIids};
+use rtdb_fold_persisted::live::sql_place;
 use rtdb_value::{
     error::{Anomaly, Result},
     id::{EntityId, Iid, KEY_PLACE_COLUMN, Place, PlacementClass, TableRef},
@@ -26,16 +27,6 @@ pub type TypedPlaces = fn(&HeadState, &TableRef, &[u8]) -> Place;
 /// The place the logical place `name` lies at in a table of placement class `class`: `Home` for a table not placed.
 pub fn place_in(keys: &LineageKeys, class: &PlacementClass, name: &[u8]) -> Place {
     keys.place_of(class, &EntityId::Binary(name.to_vec()))
-}
-
-/// The [`Place`] a SQL place key `key` lies at under `class`: `Home` for the empty key of a table not placed, otherwise
-/// the place `row_iid` takes for the locality value the key's handle names.
-/// A key that is no handle is located as the typed placer locates a name.
-pub fn sql_place(keys: &LineageKeys, class: &PlacementClass, key: &[u8]) -> Place {
-    match EntityId::from_handle_bytes(key) {
-        Ok(locality) if !key.is_empty() => keys.place_of(class, &locality),
-        _ => place_in(keys, class, key),
-    }
 }
 
 /// The place the logical place `name` of `table` lies at under `head`'s catalog: the one placer. A typed table's names

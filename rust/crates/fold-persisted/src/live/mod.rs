@@ -10,4 +10,4 @@ pub use state::{
     StagedWrite, TableWrite, document_type_bytes, identical_types,
 };
 
-pub use transaction::{TransactionBase, TransactionBuffer, row_iid, sql_place_key};
+pub use transaction::{TransactionBase, TransactionBuffer, row_iid, sql_place, sql_place_key};
