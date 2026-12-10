@@ -28,5 +28,10 @@ tokio-util.workspace = true
 url.workspace = true
 zeroize.workspace = true
 
+[dev-dependencies]
+rcgen = "=0.14.10"
+rtdb-net.workspace = true
+rustls = { version = "=0.23.46", default-features = false, features = ["aws_lc_rs", "std"] }
+
 [lints]
 workspace = true
