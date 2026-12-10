@@ -61,6 +61,8 @@ Once the caller supplies the witnessed time at the one-minute warning, the embed
 The durable retention register folds cursor enrollments and their acknowledged commit moves through `HistoryPin`.
 The opening record position identifies the enrollment across replay and checkpoint, and a move must name that generation and preserve its original expiry.
 The move replaces the cut in the same live quota slot and rejects an older position or time.
+The retention controls and checkpoint registers admit the earlier signed named-pin descriptor.
+An older pin or checkpoint cannot carry a cursor enrollment.
 The single-owner writer resolves the cursor on its retained version line and starts the deadline from a fresh keeper witness.
 The enrollment is admitted through the same writer ordering as a transition to multiple owners.
 A live single-owner enrollment prevents that transition until expiry, so the floor cannot be transferred ahead of an outstanding consumer.

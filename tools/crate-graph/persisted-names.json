@@ -4,7 +4,9 @@
    "crate": "rtdb-fold-persisted",
    "type": "CatalogHead",
    "schema_id": "proto:8b1d950760e65e98b0826daa604be83c26868f1a0ce138d866ad7067599d3b5a",
-   "ancestors": [],
+   "ancestors": [
+    "expr:crate::schemas::NAMED_CATALOG_HEAD_SNAPSHOT_ID"
+   ],
    "proto_scope": "rtdb.fold.CatalogHeadSnapshot"
   },
   "rtdb.fold.CatalogPublish": {
@@ -39,14 +41,18 @@
    "crate": "rtdb-fold-persisted",
    "type": "Definitions",
    "schema_id": "proto:8b1d950760e65e98b0826daa604be83c26868f1a0ce138d866ad7067599d3b5a",
-   "ancestors": [],
+   "ancestors": [
+    "expr:crate::schemas::NAMED_DEFINITIONS_SNAPSHOT_ID"
+   ],
    "proto_scope": "rtdb.fold.DefinitionsSnapshot"
   },
   "rtdb.fold.ErasureSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "Erasure",
    "schema_id": "proto:8b1d950760e65e98b0826daa604be83c26868f1a0ce138d866ad7067599d3b5a",
-   "ancestors": [],
+   "ancestors": [
+    "expr:crate::schemas::NAMED_ERASURE_SNAPSHOT_ID"
+   ],
    "proto_scope": "rtdb.fold.ErasureSnapshot"
   },
   "rtdb.fold.FlushCut": {
@@ -60,42 +66,54 @@
    "crate": "rtdb-fold-persisted",
    "type": "HeadCut",
    "schema_id": "proto:8b1d950760e65e98b0826daa604be83c26868f1a0ce138d866ad7067599d3b5a",
-   "ancestors": [],
+   "ancestors": [
+    "expr:crate::schemas::NAMED_HEAD_CUT_SNAPSHOT_ID"
+   ],
    "proto_scope": "rtdb.fold.HeadCutSnapshot"
   },
   "rtdb.fold.HeadWitnessSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "HeadWitness",
    "schema_id": "proto:8b1d950760e65e98b0826daa604be83c26868f1a0ce138d866ad7067599d3b5a",
-   "ancestors": [],
+   "ancestors": [
+    "expr:crate::schemas::NAMED_HEAD_WITNESS_SNAPSHOT_ID"
+   ],
    "proto_scope": "rtdb.fold.HeadWitnessSnapshot"
   },
   "rtdb.fold.HistoryFloorRaised": {
    "crate": "rtdb-fold-persisted",
    "type": "HistoryFloorRaised",
    "schema_id": "proto:46756f4b129effc40cb4038b418fdd20d1808ae9a0ebd000e2bb1cc1fd50536d",
-   "ancestors": [],
+   "ancestors": [
+    "expr:crate::schemas::NAMED_HISTORY_FLOOR_RAISED_ID"
+   ],
    "proto_scope": "rtdb.fold.HistoryFloorRaised"
   },
   "rtdb.fold.HistoryPin": {
    "crate": "rtdb-fold-persisted",
    "type": "HistoryPin",
    "schema_id": "proto:46756f4b129effc40cb4038b418fdd20d1808ae9a0ebd000e2bb1cc1fd50536d",
-   "ancestors": [],
+   "ancestors": [
+    "expr:crate::schemas::NAMED_HISTORY_PIN_ID"
+   ],
    "proto_scope": "rtdb.fold.HistoryPin"
   },
   "rtdb.fold.HistoryPinReleased": {
    "crate": "rtdb-fold-persisted",
    "type": "HistoryPinReleased",
    "schema_id": "proto:46756f4b129effc40cb4038b418fdd20d1808ae9a0ebd000e2bb1cc1fd50536d",
-   "ancestors": [],
+   "ancestors": [
+    "expr:crate::schemas::NAMED_HISTORY_PIN_RELEASED_ID"
+   ],
    "proto_scope": "rtdb.fold.HistoryPinReleased"
   },
   "rtdb.fold.HistoryWindow": {
    "crate": "rtdb-fold-persisted",
    "type": "HistoryWindow",
    "schema_id": "proto:46756f4b129effc40cb4038b418fdd20d1808ae9a0ebd000e2bb1cc1fd50536d",
-   "ancestors": [],
+   "ancestors": [
+    "expr:crate::schemas::NAMED_HISTORY_WINDOW_ID"
+   ],
    "proto_scope": "rtdb.fold.HistoryWindow"
   },
   "rtdb.fold.LineageMask": {
@@ -109,7 +127,9 @@
    "crate": "rtdb-fold-persisted",
    "type": "Lineage",
    "schema_id": "proto:8b1d950760e65e98b0826daa604be83c26868f1a0ce138d866ad7067599d3b5a",
-   "ancestors": [],
+   "ancestors": [
+    "expr:crate::schemas::NAMED_LINEAGE_SNAPSHOT_ID"
+   ],
    "proto_scope": "rtdb.fold.LineageSnapshot"
   },
   "rtdb.fold.LiveRowsSnapshot": {
@@ -137,7 +157,9 @@
    "crate": "rtdb-fold-persisted",
    "type": "Retention",
    "schema_id": "proto:8b1d950760e65e98b0826daa604be83c26868f1a0ce138d866ad7067599d3b5a",
-   "ancestors": [],
+   "ancestors": [
+    "expr:crate::schemas::NAMED_RETENTION_SNAPSHOT_ID"
+   ],
    "proto_scope": "rtdb.fold.RetentionSnapshot"
   },
   "rtdb.fold.RootPublish": {

@@ -64,6 +64,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let id: [u8; 32] = Sha256::digest(canonical.encode_to_vec()).into();
         writeln!(schemas, "pub const {symbol}_NAME: &str = {name:?};")?;
         writeln!(schemas, "pub const {symbol}_ID: rtdb_value::schema::SchemaId = rtdb_value::schema::SchemaId({id:?});")?;
+        if canonical.file.iter().any(|file| file.name() == "retention.proto") {
+            let named_pins = before_cursor_pins(&canonical)?;
+            let id: [u8; 32] = Sha256::digest(named_pins.encode_to_vec()).into();
+            writeln!(schemas, "pub const NAMED_{symbol}_ID: rtdb_value::schema::SchemaId = rtdb_value::schema::SchemaId({id:?});")?;
+        }
         if symbol == "SHARD_PLACEMENT_SNAPSHOT" {
             // The schema before cells (SHARD-v2 R57 §2): this file without the cell entry and the snapshot's field 13.
             let mut prefixes = canonical.clone();
@@ -107,6 +112,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     staging.protoc_executable(protoc_bin_vendored::protoc_bin_path()?);
     staging.compile_protos(&["proto/staging_part.proto"], &["proto"])?;
     Ok(())
+}
+
+fn before_cursor_pins(canonical: &FileDescriptorSet) -> Result<FileDescriptorSet, &'static str> {
+    let mut previous = canonical.clone();
+    let pins = previous.file.iter_mut().find(|file| file.name() == "retention.proto")
+        .and_then(|file| file.message_type.iter_mut().find(|message| message.name() == "HistoryPin"))
+        .ok_or("the named-pin descriptor is absent")?;
+    // Proto3 optional fields have a synthetic oneof, which is also part of the signed schema ID.
+    let cursor = pins.field.last().filter(|field| field.number() == 6 && field.name() == "cursor_started_at_micros");
+    let oneof_index = cursor.and_then(|field| field.oneof_index).ok_or("the cursor field's synthetic oneof is absent")?;
+    if Some(oneof_index as usize) != pins.oneof_decl.len().checked_sub(1)
+        || pins.oneof_decl.last().is_none_or(|oneof| oneof.name() != "_cursor_started_at_micros")
+    {
+        return Err("the cursor field must be the final named-pin descriptor addition");
+    }
+    pins.field.pop();
+    pins.oneof_decl.pop();
+    Ok(previous)
 }
 
 fn include_dependencies<'a>(

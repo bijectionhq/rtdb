@@ -7,7 +7,7 @@ use crate::catalog::publish::ForkEdge;
 use prost::Message;
 use rtdb_keys::names::LineageId;
 use rtdb_fold_core::ancestry::Ancestor;
-use rtdb_value::schema::{Schema, SchemaId};
+use rtdb_value::schema::{Ancestor as SchemaAncestor, Schema, SchemaId};
 use rtdb_history::lineage::{RestoreMark, fork_pins::{ForkPins, PinnedRoot}, restore::RestoreScopeChange};
 use rtdb_value::{
     coord::{Cut as Basis, SpaceId, TimedCut, Version},
@@ -35,6 +35,9 @@ pub struct HeadCut(pub TimedCut);
 impl Schema for HeadCut {
     const NAME: &'static str = HEAD_CUT_SNAPSHOT_NAME;
     const ID: SchemaId = HEAD_CUT_SNAPSHOT_ID;
+    const ANCESTORS: &'static [SchemaAncestor<Self>] = &[SchemaAncestor {
+        id: crate::schemas::NAMED_HEAD_CUT_SNAPSHOT_ID, decode_and_upgrade: Self::try_decode,
+    }];
 
     fn encode(&self) -> Result<Vec<u8>> {
         Ok(proto::HeadCutSnapshot { basis: Some(basis_entry(self.0.basis)), system_time: Some(self.0.system_time.0) }.encode_to_vec())
@@ -64,6 +67,9 @@ impl HeadWitness {
 impl Schema for HeadWitness {
     const NAME: &'static str = HEAD_WITNESS_SNAPSHOT_NAME;
     const ID: SchemaId = HEAD_WITNESS_SNAPSHOT_ID;
+    const ANCESTORS: &'static [SchemaAncestor<Self>] = &[SchemaAncestor {
+        id: crate::schemas::NAMED_HEAD_WITNESS_SNAPSHOT_ID, decode_and_upgrade: Self::try_decode,
+    }];
 
     fn encode(&self) -> Result<Vec<u8>> {
         Ok(proto::HeadWitnessSnapshot { witnessed_lo: self.0.map(|lo| lo.0) }.encode_to_vec())
@@ -104,6 +110,9 @@ impl CatalogHead {
 impl Schema for CatalogHead {
     const NAME: &'static str = CATALOG_HEAD_SNAPSHOT_NAME;
     const ID: SchemaId = CATALOG_HEAD_SNAPSHOT_ID;
+    const ANCESTORS: &'static [SchemaAncestor<Self>] = &[SchemaAncestor {
+        id: crate::schemas::NAMED_CATALOG_HEAD_SNAPSHOT_ID, decode_and_upgrade: Self::try_decode,
+    }];
 
     fn encode(&self) -> Result<Vec<u8>> {
         let last_root_publish = self.last_root_publish.as_ref()
@@ -132,6 +141,9 @@ impl Schema for CatalogHead {
 impl Schema for Lineage {
     const NAME: &'static str = LINEAGE_SNAPSHOT_NAME;
     const ID: SchemaId = LINEAGE_SNAPSHOT_ID;
+    const ANCESTORS: &'static [SchemaAncestor<Self>] = &[SchemaAncestor {
+        id: crate::schemas::NAMED_LINEAGE_SNAPSHOT_ID, decode_and_upgrade: Self::try_decode,
+    }];
 
     fn encode(&self) -> Result<Vec<u8>> {
         Ok(proto::LineageSnapshot {
@@ -242,6 +254,9 @@ fn decode_restore(restore: proto::RestoreEntry) -> Result<Restore> {
 impl Schema for Retention {
     const NAME: &'static str = RETENTION_SNAPSHOT_NAME;
     const ID: SchemaId = RETENTION_SNAPSHOT_ID;
+    const ANCESTORS: &'static [SchemaAncestor<Self>] = &[SchemaAncestor {
+        id: crate::schemas::NAMED_RETENTION_SNAPSHOT_ID, decode_and_upgrade: Self::decode_named,
+    }];
 
     fn encode(&self) -> Result<Vec<u8>> {
         Ok(proto::RetentionSnapshot {
@@ -317,9 +332,22 @@ impl Schema for Retention {
     }
 }
 
+impl Retention {
+    fn decode_named(bytes: &[u8]) -> Result<Self> {
+        let snapshot = Self::try_decode(bytes)?;
+        if snapshot.pins.values().any(|pin| pin.cursor_started.is_some()) {
+            return Err(invalid("The named pin snapshot schema cannot encode a cursor enrollment"));
+        }
+        Ok(snapshot)
+    }
+}
+
 impl Schema for Erasure {
     const NAME: &'static str = ERASURE_SNAPSHOT_NAME;
     const ID: SchemaId = ERASURE_SNAPSHOT_ID;
+    const ANCESTORS: &'static [SchemaAncestor<Self>] = &[SchemaAncestor {
+        id: crate::schemas::NAMED_ERASURE_SNAPSHOT_ID, decode_and_upgrade: Self::try_decode,
+    }];
 
     fn encode(&self) -> Result<Vec<u8>> {
         Ok(proto::ErasureSnapshot {
@@ -377,6 +405,9 @@ impl Schema for Erasure {
 impl Schema for Definitions {
     const NAME: &'static str = DEFINITIONS_SNAPSHOT_NAME;
     const ID: SchemaId = DEFINITIONS_SNAPSHOT_ID;
+    const ANCESTORS: &'static [SchemaAncestor<Self>] = &[SchemaAncestor {
+        id: crate::schemas::NAMED_DEFINITIONS_SNAPSHOT_ID, decode_and_upgrade: Self::try_decode,
+    }];
 
     fn encode(&self) -> Result<Vec<u8>> {
         Ok(proto::DefinitionsSnapshot {
@@ -879,6 +910,36 @@ mod tests {
     use rtdb_value::coord::TimedCut;
 
     use super::super::{KeptFork, RestoreRecord};
+
+    #[test]
+    fn checkpoint_registers_read_the_pre_cursor_retention_descriptor() -> Result<()> {
+        use crate::schemas::{
+            NAMED_CATALOG_HEAD_SNAPSHOT_ID, NAMED_DEFINITIONS_SNAPSHOT_ID, NAMED_ERASURE_SNAPSHOT_ID,
+            NAMED_HEAD_CUT_SNAPSHOT_ID, NAMED_HEAD_WITNESS_SNAPSHOT_ID, NAMED_LINEAGE_SNAPSHOT_ID,
+            NAMED_RETENTION_SNAPSHOT_ID,
+        };
+        use rtdb_value::schema::Framed;
+
+        assert!(CatalogHead::reads(NAMED_CATALOG_HEAD_SNAPSHOT_ID));
+        assert!(Definitions::reads(NAMED_DEFINITIONS_SNAPSHOT_ID));
+        assert!(Erasure::reads(NAMED_ERASURE_SNAPSHOT_ID));
+        assert!(HeadCut::reads(NAMED_HEAD_CUT_SNAPSHOT_ID));
+        assert!(HeadWitness::reads(NAMED_HEAD_WITNESS_SNAPSHOT_ID));
+        assert!(Lineage::reads(NAMED_LINEAGE_SNAPSHOT_ID));
+        assert_ne!(Retention::ID, NAMED_RETENTION_SNAPSHOT_ID);
+        let mut retention = Retention::default();
+        let held = HeldPin { time: Timestamp(10), expires: Timestamp(100), at: Some(3), after: Some(2), cursor_started: None };
+        retention.apply_pin("nightly".into(), held, None, 2)?;
+        let old = |bytes| Framed::from_parts(Retention::NAME.into(), NAMED_RETENTION_SNAPSHOT_ID, bytes);
+        assert_eq!(old(retention.encode()?).decode::<Retention>()?.pins.get("nightly"), Some(&held));
+
+        let window = rtdb_history::history_pin::CursorPinWindow::starting(Timestamp(20), Some(Timestamp(10)))?;
+        retention.apply_cursor_pin("cursor".into(), HeldPin {
+            time: Timestamp(10), expires: window.expires, at: Some(4), after: Some(3), cursor_started: Some(Timestamp(20)),
+        }, 4, Some(Timestamp(20)), 2)?;
+        assert!(old(retention.encode()?).decode::<Retention>().is_err());
+        Ok(())
+    }
 
     #[test]
     fn definitions_round_trip_declared_types_indexes_and_carried_runs() -> Result<()> {

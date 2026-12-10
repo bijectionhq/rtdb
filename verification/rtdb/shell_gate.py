@@ -10706,6 +10706,20 @@ class ShellTests(unittest.TestCase):
             "self.retention.witnessed_time() >= pin.window.warn_at", ("self.cut().system_time >= pin.window.warn_at",),
         )
 
+    def test_cursor_pin_history_admits_the_prior_descriptor_without_cursor_data(self):
+        for law, original in (
+            ("the named pin descriptor removes the optional field and its synthetic oneof before hashing", "pins.oneof_decl.pop();"),
+            ("the named pin descriptor removes the optional field and its synthetic oneof before hashing", "pins.field.pop();"),
+            ("the older named snapshot schema rejects cursor data", "snapshot.pins.values().any(|pin| pin.cursor_started.is_some())"),
+        ):
+            replacement = "" if original.endswith(";") else "false"
+            self.check_rejected_replacements("fold-meta", law, original, (replacement,))
+        self.check_rejected_replacements(
+            "fold-meta", "the older named control schema rejects cursor data",
+            "if pin.cursor_started.is_some() {\n            return Err(invalid(\"The named pin schema cannot encode a cursor enrollment\"));",
+            ("if false {\n            return Err(invalid(\"The named pin schema cannot encode a cursor enrollment\"));",),
+        )
+
     def test_change_receipts_name_the_page_database_and_event_commit(self):
         self.check_rejected_replacements(
             "change-feed", "a hosted change receipt agrees with its page database and event commit",

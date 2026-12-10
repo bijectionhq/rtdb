@@ -262,6 +262,7 @@ entity DurableCursorPin {
     -- Advance replaces the pinned commit in that same live slot only with a strictly later position and a nondecreasing system time.
     -- A stale generation, a deadline change or a move at or after witnessed expiry is refused.
     -- A retention snapshot preserves the enrollment generation, acknowledged commit and deadline.
+    -- Older signed named-pin controls and root snapshots open under their admitted descriptor without cursor enrollments.
     -- Single-owner writer admission resolves the commit under the restorable floor and computes the expiry using fresh keeper time.
     -- The writer refuses to start multiple-owner custody while a single-owner cursor enrollment is live.
     enrolled_at: Integer
