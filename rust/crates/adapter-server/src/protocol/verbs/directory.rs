@@ -221,14 +221,6 @@ pub(crate) fn restore_chain_reply(
     Ok(())
 }
 
-pub(crate) fn restorable_floors_request(request: &proto::RestorableFloorsRequest) -> Result<(), Status> {
-    database(&request.database_id)
-}
-
-pub(crate) fn retained_floor_request(request: &proto::RetainedFloorRequest) -> Result<(), Status> {
-    database(&request.database_id)
-}
-
 pub(crate) fn retained_floor_reply(database_id: &[u8], retained: &proto::RetainedFloor) -> Result<(), Status> {
     if retained.floor.as_ref().is_some_and(|floor| {
         floor.database_id.as_ref() == database_id && retained.collected_before <= floor.position
@@ -316,23 +308,6 @@ pub(crate) fn pool_watch(request: &proto::PoolWatchRequest) -> Result<(), Status
             require(last.segment_id.len() == 16 && !last.genesis.is_empty() && last.seal.len() == logkeeper_contract::BATCH_SEAL_BYTES,
                 "adapter pool watch requires the cursor seal and inline genesis")?;
         }
-    }
-    Ok(())
-}
-
-pub(crate) fn logical_census_request(request: &proto::LogicalCensusRequest) -> Result<(), Status> {
-    require(!request.databases.is_empty(), "a logical census names 1 to 1024 databases")?;
-    require_limit(
-        request.databases.len() <= MAX_HEADS,
-        proto::refusal::LimitKind::BatchSize,
-        MAX_HEADS as u64,
-        "a logical census names 1 to 1024 databases",
-    )?;
-    let mut ids = BTreeSet::new();
-    for query in &request.databases {
-        database(&query.database_id)?;
-        require(query.expected_head_version != 0, "a logical census names a positive head version")?;
-        require(ids.insert(query.database_id.as_ref()), "a logical census names each database once")?;
     }
     Ok(())
 }

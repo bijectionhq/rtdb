@@ -2532,6 +2532,19 @@ class ShellTests(unittest.TestCase):
             ("let _ = reads;",),
         )
 
+    def test_history_evidence_calls_pass_decoded_requests(self):
+        shell = "history-evidence-requests"
+        self.check_rejected_replacements(
+            shell, "history evidence directory calls pass decoded database identities",
+            "backend.restorable_floors(database).await",
+            ("backend.restorable_floors(&request.database_id).await",),
+        )
+        self.check_rejected_replacements(
+            shell, "logical census dispatches decoded identities and versions and retains its batch evidence checks",
+            "directory::logical_census_batch_reply(&request, &databases)?;",
+            ("let _ = &request;",),
+        )
+
     def test_point_directory_calls_pass_decoded_database_identities(self):
         shell = "route-journal"
         self.check_rejected_replacements(

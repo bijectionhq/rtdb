@@ -1,0 +1,11 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/adapter-server/src/protocol/verbs.rs"],
+      "require": {
+        "history evidence directory calls pass decoded database identities": "let DecodedFloorRequest\\(database\\) = DecodedFloorRequest::try_from\\(request\\)\\?;[\\s\\S]*?backend\\.restorable_floors\\(database\\)\\.await[\\s\\S]*?let DecodedFloorRequest\\(database\\) = DecodedFloorRequest::try_from\\(request\\)\\?;[\\s\\S]*?backend\\.retained_floor\\(database\\)\\.await",
+        "logical census dispatches decoded identities and versions and retains its batch evidence checks": "let DecodedCensusRequest\\(queries\\) = DecodedCensusRequest::try_from\\(\\&request\\)\\?;\\s*let outcome = match backend\\.logical_census\\(queries\\)\\.await \\{\\s*Ok\\(databases\\) => \\{\\s*directory::logical_census_batch_reply\\(\\&request, \\&databases\\)\\?;"
+      }
+    }
+  ]
+}

@@ -149,6 +149,7 @@ The surfaces render it typed: `rtdb.data.v1` `Refusal.moved`, `rtdb.error.v1` `E
 
 The adapter passes typed database identities to the directory for Route, ServingScope and ConfirmScopes.
 ConfirmScopes retains request order while checking each database's authority and current scope.
+The floor evidence routes receive typed databases, and the census route receives a typed database and positive expected head version for each query.
 Each pool has its own permanent CAS at `route-journal-bounds/<cell>/<pool>/bounds` and immutable pages at `route-journal/<cell>/<pool>/<last-position>`.
 A single bounds CAS commits up to 32 entries at consecutive positions and holds their projection data until the page is archived.
 The live control members rank by rendezvous on the pool ID.

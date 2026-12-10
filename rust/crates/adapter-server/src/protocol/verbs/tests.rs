@@ -2544,18 +2544,25 @@ fn logical_census_refuses_unary_frames_and_oversized_or_duplicate_batches() {
     legacy.extend([4; 16]);
     legacy.extend([0x10, 1]);
     let retired = proto::LogicalCensusRequest::decode(legacy.as_slice()).unwrap();
-    assert!(directory::logical_census_request(&retired).is_err());
+    assert!(DecodedCensusRequest::try_from(&retired).is_err());
     let mut batch = proto::LogicalCensusRequest { databases: (1u128..=1024).map(|id| proto::LogicalCensusQuery {
         database_id: id.to_be_bytes().to_vec().into(), expected_head_version: 1,
     }).collect() };
-    assert!(directory::logical_census_request(&batch).is_ok());
+    let DecodedCensusRequest(decoded) = DecodedCensusRequest::try_from(&batch).unwrap();
+    assert_eq!(decoded.len(), 1024);
+    assert_eq!(decoded[0].database, DatabaseId(1u128.to_be_bytes()));
+    assert_eq!(decoded[1023].database, DatabaseId(1024u128.to_be_bytes()));
+    assert_eq!(decoded[0].expected_head_version.get(), 1);
     batch.databases.push(proto::LogicalCensusQuery {
         database_id: 1025u128.to_be_bytes().to_vec().into(), expected_head_version: 1,
     });
-    assert!(directory::logical_census_request(&batch).is_err());
+    assert!(DecodedCensusRequest::try_from(&batch).is_err());
     batch.databases.pop();
+    let expected_head_version = std::mem::replace(&mut batch.databases[1].expected_head_version, 0);
+    assert!(DecodedCensusRequest::try_from(&batch).is_err());
+    batch.databases[1].expected_head_version = expected_head_version;
     batch.databases[1] = batch.databases[0].clone();
-    assert!(directory::logical_census_request(&batch).is_err());
+    assert!(DecodedCensusRequest::try_from(&batch).is_err());
 }
 
 #[test]

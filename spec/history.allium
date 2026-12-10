@@ -111,6 +111,7 @@ entity HistoryFold {
 
 entity IncarnationFloor {
     -- The restorable floor of one writer incarnation of a database (rtdb.data.v1 RestorableFloors, wave 46 R2), read in one head observation and sealed by the pool signer under its own domain.
+    -- The admitted RestorableFloors and RetainedFloor requests provide a decoded database identity to the evidence route.
     -- A database's writer incarnations are its birth and each in-place restore, which opens one at its marker and retires the one before; RTDB pairs every restore record of the chain with the incarnation it retired, so a reader never pairs them itself.
     -- The live incarnation's floor is the database's restorable floor, the restore chain's end.
     -- A retired incarnation's floor is the chain end's floor where that floor lies at or below the cap of the restore that retired it, otherwise that cap: a restore may still reinstate any cut from the chain end's floor up, and nothing of the incarnation above its cap can come back, a cut inside an undone span being never reinstated.

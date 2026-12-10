@@ -422,6 +422,7 @@ entity PoolFeedShardHorizon {
 -- A directory request bound to a writer epoch names it in its typed writer_epoch field; the directory reads go straight to their evidence route and wake no database.
 -- The admitted Route, ServingScope and ConfirmScopes calls decode database identities before the directory reads them.
 -- ConfirmScopes names between one and 1024 distinct databases and returns their scopes or refusals in request order.
+-- An admitted LogicalCensus request decodes distinct database identities and positive expected head versions before the directory reads them.
 -- The pool feed, feed position and head replay are bound to no writer epoch, and naming one is refused Forbidden.
 -- A watch session is the bidirectional WatchSession call: it needs a keyed client certificate on a direct connection, binds no writer epoch, and refuses a pool-feed selection naming one InvalidRequest.
 -- The pool feed is a watch-session subscription; PoolWatch is one poll of it.

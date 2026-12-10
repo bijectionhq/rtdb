@@ -13,6 +13,7 @@ use crate::protocol::{Outcome as Reply, gone, seal_evidence::seal_evidence};
 use rtdb_auth::{AccessTarget, LabelCoverage, Principal, Right, TrustRootLookup};
 use rtdb_cell::head_access::{Binding, ForkFilterReader, HeadAccess, SealedChangesReader, ServingEpoch};
 use rtdb_cell::head_evidence::{BindingRefusal, NameGone};
+use crate::data::decode::CensusQuery;
 use rtdb_value::coord::DatabaseId;
 use rtdb_value::error::{Anomaly, Result};
 
@@ -166,15 +167,15 @@ impl BoundHeads {
         Ok(self.footprints(queries).await)
     }
 
-    pub async fn restorable_floors(&self, database_id: &Bytes) -> Reply<proto::RestorableFloors> {
-        self.incarnation_floors(database_id).await
+    pub async fn restorable_floors(&self, database: DatabaseId) -> Reply<proto::RestorableFloors> {
+        self.incarnation_floors(database).await
     }
 
-    pub async fn retained_floor(&self, database_id: &Bytes) -> Reply<proto::RetainedFloor> {
-        self.retained_history_floor(database_id).await
+    pub async fn retained_floor(&self, database: DatabaseId) -> Reply<proto::RetainedFloor> {
+        self.retained_history_floor(database).await
     }
 
-    pub async fn logical_census(&self, queries: Vec<proto::LogicalCensusQuery>) -> Reply<Vec<proto::LogicalCensusEntry>> {
+    pub(crate) async fn logical_census(&self, queries: Vec<CensusQuery>) -> Reply<Vec<proto::LogicalCensusEntry>> {
         Ok(self.censuses(queries).await)
     }
 

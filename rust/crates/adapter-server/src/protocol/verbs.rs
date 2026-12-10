@@ -24,6 +24,7 @@ use crate::cell::decode::{
 };
 use crate::cell::heads::route::{BoundHeads, NodeHeads};
 use crate::cell::lifecycle::BoundLifecycle;
+use crate::data::decode::{DecodedCensusRequest, DecodedFloorRequest};
 use rtdb_effects::WallTime;
 use rtdb_history::history_pin::FeedHoldRequest;
 use rtdb_value::{coord::{DatabaseId, WriterEpoch}};
@@ -856,30 +857,32 @@ pub async fn restorable_floors(
     backend: &BoundHeads, request: proto::RestorableFloorsRequest,
 ) -> Result<proto::RestorableFloorsReply, Status> {
     use proto::restorable_floors_reply::Outcome;
-    directory::restorable_floors_request(&request)?;
-    let outcome = match backend.restorable_floors(&request.database_id).await {
+    let DecodedFloorRequest(database) = DecodedFloorRequest::try_from(request)?;
+    let database_id = Bytes::copy_from_slice(&database.0);
+    let outcome = match backend.restorable_floors(database).await {
         Ok(floors) => {
-            directory::restorable_floors_reply(&request.database_id, &floors)?;
+            directory::restorable_floors_reply(&database_id, &floors)?;
             Outcome::Floors(floors)
         }
         Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::RestorableFloors, reason, true)),
     };
-    Ok(proto::RestorableFloorsReply { database_id: request.database_id, outcome: Some(outcome) })
+    Ok(proto::RestorableFloorsReply { database_id, outcome: Some(outcome) })
 }
 
 pub async fn retained_floor(
     backend: &BoundHeads, request: proto::RetainedFloorRequest,
 ) -> Result<proto::RetainedFloorReply, Status> {
     use proto::retained_floor_reply::Outcome;
-    directory::retained_floor_request(&request)?;
-    let outcome = match backend.retained_floor(&request.database_id).await {
+    let DecodedFloorRequest(database) = DecodedFloorRequest::try_from(request)?;
+    let database_id = Bytes::copy_from_slice(&database.0);
+    let outcome = match backend.retained_floor(database).await {
         Ok(retained) => {
-            directory::retained_floor_reply(&request.database_id, &retained)?;
+            directory::retained_floor_reply(&database_id, &retained)?;
             Outcome::Retained(retained)
         }
         Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::RetainedFloor, reason, true)),
     };
-    Ok(proto::RetainedFloorReply { database_id: request.database_id, outcome: Some(outcome) })
+    Ok(proto::RetainedFloorReply { database_id, outcome: Some(outcome) })
 }
 
 pub async fn retained_footprint(
@@ -901,8 +904,8 @@ pub async fn logical_census(
     backend: &BoundHeads, request: proto::LogicalCensusRequest,
 ) -> Result<proto::LogicalCensusReply, Status> {
     use proto::logical_census_reply::Outcome;
-    directory::logical_census_request(&request)?;
-    let outcome = match backend.logical_census(request.databases.clone()).await {
+    let DecodedCensusRequest(queries) = DecodedCensusRequest::try_from(&request)?;
+    let outcome = match backend.logical_census(queries).await {
         Ok(databases) => {
             directory::logical_census_batch_reply(&request, &databases)?;
             Outcome::Read(proto::LogicalCensuses { databases })

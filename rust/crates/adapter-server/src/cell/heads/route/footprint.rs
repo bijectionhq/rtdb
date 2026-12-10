@@ -61,9 +61,7 @@ impl BoundHeads {
         }))
     }
 
-    async fn footprint_access(&self, database_id: &Bytes, grant: Option<&FootprintGrant<'_>>) -> Reply<FootprintAccess> {
-        let database = uuid::Uuid::from_slice(database_id).map_err(|_|
-            Reason::InvalidRequest(Empty {}))?;
+    async fn footprint_access(&self, database: uuid::Uuid, grant: Option<&FootprintGrant<'_>>) -> Reply<FootprintAccess> {
         let node = &self.heads;
         let unauthorized = || Reason::Unauthorized(Default::default());
         let (binding, capability) = if let Some(grant) = grant {
@@ -105,13 +103,15 @@ impl BoundHeads {
                 }
             }
         } else {
-            (node.resolve(&self.principal, database_id, None).await.map_err(|error| refusal(&error))??, None)
+            (node.resolve_database(&self.principal, database, None).await.map_err(|error| refusal(&error))??, None)
         };
         Ok(FootprintAccess { binding, capability })
     }
 
     async fn footprint(&self, database_id: &Bytes, grant: &Reply<Option<FootprintGrant<'_>>>) -> Reply<proto::RetainedFootprint> {
-        let access = self.footprint_access(database_id, grant.as_ref().map_err(Clone::clone)?.as_ref()).await?;
+        let grant = grant.as_ref().map_err(Clone::clone)?.as_ref();
+        let database = uuid::Uuid::from_slice(database_id).map_err(|_| Reason::InvalidRequest(Empty {}))?;
+        let access = self.footprint_access(database, grant).await?;
         let Binding { pool, database, .. } = &access.binding;
         let node = &self.heads;
         let footprint = node.access.retained_footprint(pool, *database, node.footprint_inventory.get()).await;
@@ -139,11 +139,12 @@ impl BoundHeads {
 
     /// The restorable floor of every writer incarnation of one database, admitted as its footprint is, sealed by the
     /// pool signer of a capability's pool (wave 46 R2).
-    pub(super) async fn incarnation_floors(&self, database_id: &Bytes) -> Reply<proto::RestorableFloors> {
+    pub(super) async fn incarnation_floors(&self, database: DatabaseId) -> Reply<proto::RestorableFloors> {
         let grant = self.footprint_grant().await?;
-        let access = self.footprint_access(database_id, grant.as_ref()).await?;
+        let access = self.footprint_access(uuid::Uuid::from_bytes(database.0), grant.as_ref()).await?;
+        let database_id = Bytes::copy_from_slice(&database.0);
         let Binding { pool, database, .. } = &access.binding;
-        let read = self.heads.floors_at(pool, *database, database_id).await;
+        let read = self.heads.floors_at(pool, *database, &database_id).await;
         access.check()?;
         let mut floors = read?;
         FloorsSealer::of(grant.as_ref())?.seal(&mut floors)?;
@@ -154,47 +155,50 @@ impl BoundHeads {
     /// seals them for it; refused as that read is refused.
     pub async fn floors_sealer(&self, database_id: &Bytes) -> Reply<FloorsSealer> {
         let grant = self.footprint_grant().await?;
-        let access = self.footprint_access(database_id, grant.as_ref()).await?;
+        let database = uuid::Uuid::from_slice(database_id).map_err(|_| Reason::InvalidRequest(Empty {}))?;
+        let access = self.footprint_access(database, grant.as_ref()).await?;
         access.check()?;
         FloorsSealer::of(grant.as_ref())
     }
 
-    pub(super) async fn retained_history_floor(&self, database_id: &Bytes) -> Reply<proto::RetainedFloor> {
+    pub(super) async fn retained_history_floor(&self, database: DatabaseId) -> Reply<proto::RetainedFloor> {
         let grant = self.footprint_grant().await?;
-        let access = self.footprint_access(database_id, grant.as_ref()).await?;
+        let access = self.footprint_access(uuid::Uuid::from_bytes(database.0), grant.as_ref()).await?;
+        let database_id = Bytes::copy_from_slice(&database.0);
         let Binding { pool, database, .. } = &access.binding;
-        let retained = self.heads.retained_floor_at(pool, *database, database_id).await;
+        let retained = self.heads.retained_floor_at(pool, *database, &database_id).await;
         access.check()?;
         let mut retained = retained?;
         FloorsSealer::of(grant.as_ref())?.seal_retained(&mut retained)?;
         Ok(retained)
     }
 
-    pub(super) async fn censuses(&self, queries: Vec<proto::LogicalCensusQuery>) -> Vec<proto::LogicalCensusEntry> {
+    pub(super) async fn censuses(&self, queries: Vec<CensusQuery>) -> Vec<proto::LogicalCensusEntry> {
         use proto::logical_census_entry::Outcome;
 
         if queries.is_empty() { return Vec::new(); }
         let grant = &self.footprint_grant().await;
         stream::iter(queries).map(|query| async move {
-            let outcome = self.census(&query, grant).await.unwrap_or_else(|reason| {
+            let database_id = Bytes::copy_from_slice(&query.database.0);
+            let outcome = self.census(query, &database_id, grant).await.unwrap_or_else(|reason| {
                 Outcome::Refusal(proto::Refusal::new(reason, crate::protocol::RefusalEffect::NotApplied))
             });
-            proto::LogicalCensusEntry { database_id: query.database_id, outcome: Some(outcome) }
+            proto::LogicalCensusEntry { database_id, outcome: Some(outcome) }
         }).buffered(IN_FLIGHT).collect().await
     }
 
     async fn census(
-        &self, query: &proto::LogicalCensusQuery, grant: &Reply<Option<FootprintGrant<'_>>>,
+        &self, query: CensusQuery, database_id: &Bytes, grant: &Reply<Option<FootprintGrant<'_>>>,
     ) -> Reply<proto::logical_census_entry::Outcome> {
         use proto::{SuspensionIdentity, logical_census::{Contents, Group, Groups}, logical_census_entry::{HeadChanged, Outcome}};
 
-        let access = self.footprint_access(&query.database_id, grant.as_ref().map_err(Clone::clone)?.as_ref()).await?;
+        let access = self.footprint_access(uuid::Uuid::from_bytes(query.database.0), grant.as_ref().map_err(Clone::clone)?.as_ref()).await?;
         let Binding { pool, database, .. } = &access.binding;
         let node = &self.heads;
-        let result = node.access.logical_census(pool, *database, query.expected_head_version, node.footprint_inventory.get()).await;
+        let result = node.access.logical_census(pool, *database, query.expected_head_version.get(), node.footprint_inventory.get()).await;
         access.check()?;
         let cut_message = |cut: rtdb_value::coord::TerminalCut| proto::Cut {
-            database_id: query.database_id.clone(), position: cut.position, time_micros: cut.time_micros,
+            database_id: database_id.clone(), position: cut.position, time_micros: cut.time_micros,
         };
         Ok(match result.map_err(|error| refusal(&error))? {
             Census::HeadChanged(current) => Outcome::HeadChanged(HeadChanged {
@@ -206,7 +210,7 @@ impl BoundHeads {
                     retry_key: held.retry_key.into(),
                     scope: Some(proto::ServingScope {
                         r#ref: Some(proto::ScopeRef {
-                            database_id: query.database_id.clone(), writer_epoch: held.scope.writer_epoch,
+                            database_id: database_id.clone(), writer_epoch: held.scope.writer_epoch,
                         }),
                         pool: pool.clone(),
                         cell: node.access.cell().to_owned(),
