@@ -10089,14 +10089,21 @@ class ShellTests(unittest.TestCase):
             ("a row expired at the cut is the expiry fold's, never an inherited mask's (SHARD-v2 R44)",
              "if !event.unexpired_at(time.0) {", ("if false {",)),
             ("the pass claims the rewrite of the complete owner inventory durably before its first rewrite, and records its work under the same pass (SHARD-v2 R53)",
-             "if !claimed.is_empty() {", ("if false {",)),
+             "let has_claim = !claimed.is_empty();\n            if has_claim {",
+             ("let has_claim = !claimed.is_empty();\n            if false {",)),
             ("the pass claims the rewrite of the complete owner inventory durably before its first rewrite, and records its work under the same pass (SHARD-v2 R53)",
              "owners.current.iter().chain(owners.retired.iter())", ("owners.current.iter()",)),
             ("the pass claims the rewrite of the complete owner inventory durably before its first rewrite, and records its work under the same pass (SHARD-v2 R53)",
              "                marks.publish().await?;\n            }\n            let mut outcome", ("            }\n            let mut outcome",)),
             ("the pass's work record names the pass that claimed (SHARD-v2 R53)",
-             "                    pass,\n                    patched: outcome.patched as u64,",
-             ("                    pass: Uuid::new_v4().into_bytes(),\n                    patched: outcome.patched as u64,",)),
+             "if let Some(swept) = outcome.swept(pass, has_claim) {",
+             ("if let Some(swept) = outcome.swept(Uuid::new_v4().into_bytes(), has_claim) {",)),
+            ("a claimed pass with no work records completion only if it lost no pages (SHARD-v2 R53)",
+             "changed || (has_claim && self.lost.is_empty())",
+             ("changed", "changed || has_claim")),
+            ("the pass publishes landed work before the separate settlement and audit (SHARD-v2 R53)",
+             ".write(issuer, position, &swept).await?;\n                marks.publish().await?;",
+             (".write(issuer, position, &swept).await?;",)),
             ("a pass's work is attributed to the exact owners its own claim named (SHARD-v2 R53)",
              "if let Some(owners) = self.rewrite_claims.get(pass) {", ("if let Some(owners) = self.rewrite_claims.values().next() {",)),
             ("a claim without a work record is an unfinished rewrite (SHARD-v2 R53)",
@@ -13715,6 +13722,11 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(
             "terminal-disposal", "erasure rewrites and judges punctures against the ledger deadline even on held roots",
             judge, (judge.replace("entry.erase_by", "entry.erase_by.max(hold_until)"),),
+        )
+        rewrite = "swap.rebuild(&erased, &family, writer_epoch, &members, &covered, entry.erase_by, &mut content, &intent).await?;"
+        self.check_rejected_replacements(
+            "terminal-disposal", "erasure rewrites and judges punctures against the ledger deadline even on held roots",
+            rewrite, (rewrite.replace("entry.erase_by", "entry.erase_by.max(hold_until)"),),
         )
 
     def test_terminal_disposal_cannot_renew_a_parents_hold_for_a_child(self):

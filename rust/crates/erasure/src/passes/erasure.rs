@@ -341,6 +341,37 @@ pub struct EraseOutcome {
     pub lost: BTreeMap<ObjectKey, BTreeSet<u32>>,
 }
 
+impl EraseOutcome {
+    fn swept(&self, pass: [u8; 16], has_claim: bool) -> Option<crate::progress::EraseProgress> {
+        let changed = [self.patched, self.punctured, self.sketch_pages, self.index_sections]
+            .into_iter().any(|count| count != 0);
+        (changed || (has_claim && self.lost.is_empty())).then_some(crate::progress::EraseProgress::Swept {
+            pass,
+            patched: self.patched as u64,
+            punctured: self.punctured as u64,
+            sketch_pages: self.sketch_pages as u64,
+            index_sections: self.index_sections as u64,
+        })
+    }
+}
+
+#[test]
+fn a_claimed_sweep_with_no_work_records_completion_only_if_no_pages_were_lost() {
+    use crate::progress::EraseProgress;
+    let pass = [8; 16];
+    let mut outcome = EraseOutcome::default();
+    assert_eq!(outcome.swept(pass, false), None);
+    assert_eq!(outcome.swept(pass, true), Some(EraseProgress::Swept {
+        pass, patched: 0, punctured: 0, sketch_pages: 0, index_sections: 0,
+    }));
+    outcome.lost.insert(ObjectKey::new("lost").unwrap(), BTreeSet::from([1]));
+    assert_eq!(outcome.swept(pass, true), None);
+    outcome.patched = 2;
+    assert_eq!(outcome.swept(pass, true), Some(EraseProgress::Swept {
+        pass, patched: 2, punctured: 0, sketch_pages: 0, index_sections: 0,
+    }));
+}
+
 /// An erase whose deadline the domain missed (IDEAL §6.2 step 5, §7 Disposal). Each is counted
 /// (`crate::incidents`) and raised as the error of the pass that found it, so the cell's timer
 /// that ran the pass logs it and fires again; the work it reports is already done.
@@ -601,7 +632,8 @@ impl Collector {
             // record to the owners its own claim named, whatever a retry or a later owner change does to the placement.
             let pass = Uuid::new_v4().into_bytes();
             let claimed: BTreeSet<[u8; 16]> = owners.current.iter().chain(owners.retired.iter()).map(|database| *database.as_bytes()).collect();
-            if !claimed.is_empty() {
+            let has_claim = !claimed.is_empty();
+            if has_claim {
                 crate::progress::EraseProgressRecords::new(marking.as_ref(), &domain)
                     .write(issuer, position, &crate::progress::EraseProgress::RewriteClaimed { pass, owners: claimed }).await?;
                 marks.publish().await?;
@@ -610,20 +642,17 @@ impl Collector {
             if outcome.punctured > 0 {
                 erase_ledger::record_punctured(marking.as_ref(), &domain, issuer, position).await?;
             }
+            // Count work that landed independently of the fallible recovery settlement and audit.
+            if let Some(swept) = outcome.swept(pass, has_claim) {
+                crate::progress::EraseProgressRecords::new(marking.as_ref(), &domain)
+                    .write(issuer, position, &swept).await?;
+                marks.publish().await?;
+            }
             swap.judge_punctures(marking.as_ref(), &domain, issuer, position, entry.erase_by, &mut outcome).await?;
             if !self.settle_recovery(marking.as_ref(), &domain, issuer, position).await? {
                 tracing::error!(metric = "rtdb_erasure_recovery_behind", %issuer, position,
                     "The recovery region's copy of a keyring this erase punctured does not hold the puncture yet; the erase stays pending");
                 behind.push((position, entry.erase_by));
-            }
-            // The purge receipt sums each surface's work over these records: every pass names its own, so an erase
-            // whose work a failed or unfinished audit split across passes counts every part of it.
-            if outcome.patched + outcome.punctured + outcome.sketch_pages + outcome.index_sections > 0 {
-                crate::progress::EraseProgressRecords::new(marking.as_ref(), &domain).write(issuer, position, &crate::progress::EraseProgress::Swept {
-                    pass,
-                    patched: outcome.patched as u64, punctured: outcome.punctured as u64, sketch_pages: outcome.sketch_pages as u64,
-                    index_sections: outcome.index_sections as u64,
-                }).await?;
             }
             for (object, pages) in &outcome.lost {
                 let incident = ErasureIncident::LostPage { issuer, position, object: object.clone(), pages: pages.clone(), erase_by: entry.erase_by };

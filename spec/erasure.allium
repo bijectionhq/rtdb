@@ -14,6 +14,9 @@
 -- A historical catalog pinned as fork birth evidence protects no unpublished parts of the parent.
 -- Section entries and retractions can reach a version independently of the segment's data.
 -- The content audit checks exact versions independently of the planning filter.
+-- A claimed rewrite pass that finds no work and loses no pages records a zero-work result under its claim.
+-- Successful swaps record landed work before the separate audit and recovery-region settlement can fail.
+-- Work counts alone supply no coverage or regional settlement evidence.
 -- In a deployment with masking registers, physical purge and its audit take the same committed ledger prefix as read admission.
 -- The due remains outstanding when the ledger lists a prepared suffix beyond that mark.
 -- A captured family closure matches a typed put by its attached unit digests even without a row-coordinate match in the ledger.
