@@ -950,14 +950,15 @@ impl FlushRead<'_> {
     /// [`rtdb_reclaim::due_items`], so a pass deletes what the root just published retired whether
     /// or not the writer is still running then.
     pub(super) async fn arm_collect(&self) {
-        let Some(reporter) = self.database.options.due_reporter.clone() else { return };
-        let reported = match self.database.erasure().due_report(true, Disposition::Serving).await {
-            Ok((position, set)) => reporter.report(self.database.options.database, position, &set).await,
-            Err(error) => Err(error),
-        };
-        if let Err(error) = reported {
+        if let Err(error) = self.report_collection().await {
             tracing::warn!(database = %self.database.options.database, code = %error.code.name, "Could not report the collection due item");
         }
+    }
+
+    pub(super) async fn report_collection(&self) -> Result<()> {
+        let Some(reporter) = self.database.options.due_reporter.clone() else { return Ok(()) };
+        let (position, set) = self.database.erasure().due_report(true, Disposition::Serving).await?;
+        reporter.report(self.database.options.database, position, &set).await
     }
 
     /// Writes the root `publish` names as `db/<db>/roots/<through>`, exact at its cut's tip, the record its `FlushCut` follows, with the

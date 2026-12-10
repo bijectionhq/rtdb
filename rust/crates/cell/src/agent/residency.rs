@@ -648,6 +648,28 @@ impl Residency {
         }
     }
 
+    pub(super) async fn prune_history(&self, db: Db, parked: bool) -> Result<()> {
+        let database = DatabaseId::from(db.0);
+        let kind = WakeKind::Erasure;
+        if !matches!(self.wake_admitted(database, kind).await?, Verdict::Accept { .. }) {
+            return Err(not_held());
+        }
+        let hold = self.use_holding_for(database, kind)?.ok_or_else(not_held)?;
+        let handle = self.seats().held(db).ok_or_else(not_held)?;
+        let cancellation = tokio_util::sync::CancellationToken::new();
+        let result = async {
+            handle.writer().flush().await?;
+            self.jobs.prune_history(db.0, handle.writer(), &cancellation).await?;
+            handle.writer().reclaim_keys().await
+        }.await;
+        drop(hold);
+        if parked {
+            let erase_only = self.holdings.lock().get(&database).is_some_and(|holding| holding.erase_only.is_some());
+            self.park_idle(database, erase_only).await?;
+        }
+        result
+    }
+
     /// Starts the database's source ingest, if it runs a source. Like the job loop it is not on the open's path: a source
     /// that does not start is logged and the database serves without ingesting it.
     async fn run_source(&self, db_id: DatabaseId, serving: &DatabaseHandle) {

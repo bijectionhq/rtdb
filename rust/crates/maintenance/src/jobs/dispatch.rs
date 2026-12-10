@@ -81,6 +81,19 @@ impl JobDispatcher {
         let mut requests = self.jobs.compaction_requests(db_id, root).await?;
         requests.extend(self.jobs.artefact_requests(db_id, root, cancellation).await?);
         requests.extend(self.jobs.section_requests(db_id, root).await?);
+        self.publish_requests(db_writer, requests, cancellation).await
+    }
+
+    /// Drives the complete-table rewrites owed by an explicit floor raise.
+    pub async fn prune_history(&self, db_id: Uuid, writer: &dyn JobWriter, cancellation: &CancellationToken) -> Result<()> {
+        let Some(root) = writer.job_root().await else { return Ok(()) };
+        let requests = self.jobs.pruning_requests(db_id, root).await?;
+        self.publish_requests(writer, requests, cancellation).await.map(drop)
+    }
+
+    async fn publish_requests(
+        &self, db_writer: &dyn JobWriter, requests: Vec<JobRequest>, cancellation: &CancellationToken,
+    ) -> Result<Vec<Decision>> {
         let mut decisions = Vec::new();
         for request in requests {
             if cancellation.is_cancelled() { break; }

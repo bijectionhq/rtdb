@@ -85,7 +85,7 @@ pub trait PoolDueWork: Send + Sync {
     async fn erase(&self, db: Db) -> Result<()>;
     /// Drives the ordered resolution of one marked erase in its live family.
     async fn resolve_family(&self, issuer: Db, position: u64) -> Result<()>;
-    /// Pool-level file collection pass (`collect_parked`), waking no database and reporting outstanding retirements.
+    /// Pool-level file collection pass, driving any writer work an explicit history raise still owes.
     async fn collect(&self, db: Db) -> Result<rtdb_erasure::Collected>;
     /// Pool-level disposal of a checked dropped `End` head. Returns `Some(next_at_ms)` if work remains.
     async fn dispose(&self, ended: LogEnded) -> Result<Option<Millis>>;
@@ -354,7 +354,17 @@ impl PoolDueWork for NodePoolDueWork {
     }
 
     async fn collect(&self, db: Db) -> Result<rtdb_erasure::Collected> {
-        self.databases.collection().collect_parked(self.databases.opener(), &self.log, db.0).await
+        let collection = self.databases.collection();
+        let opener = self.databases.opener();
+        let collected = collection.collect_parked(opener, &self.log, db.0).await?;
+        if collected.pending > 0 && let Some(mover) = &self.family_peers {
+            let log = self.log.database(db.0);
+            let head = log.head().await.map_err(log_error)?;
+            if collection.history_writer_needed(opener, &log, &head).await? {
+                mover.prune_history_here(db, matches!(head.value, Head::Cold(..))).await?;
+            }
+        }
+        Ok(collected)
     }
 
     async fn dispose(&self, ended: LogEnded) -> Result<Option<Millis>> {

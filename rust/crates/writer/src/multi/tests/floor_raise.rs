@@ -178,6 +178,25 @@ async fn a_takeover_resumes_a_floor_raise_interrupted_before_collection() {
 }
 
 #[tokio::test]
+async fn parking_preserves_the_due_for_an_unpruned_raise() {
+    use crate::due::{Disposition, DueKey};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let receipts = four_rooted_writes(&cell, &mut writer).await;
+    writer.raise_floor(receipts[2].basis.position()).await.unwrap();
+
+    let (_, due) = writer.erasure().due_report(false, Disposition::Parked).await.unwrap();
+    assert!(due.by_key().contains_key(&DueKey::Collect));
+    let parked = writer.seat_lifecycle().park_cold().await.unwrap();
+    let cold = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
+    let log = cell.logs.observer(DATABASE);
+    let collector = rtdb_erasure::ByReachability::without_retirement();
+    assert!(collector.history_writer_needed(&cell.passes, &log, &cold).await.unwrap());
+}
+
+#[tokio::test]
 async fn retained_floor_certifies_only_after_pruning_root_release_and_key_leases() {
     use rtdb_log::restorable_floor::RetainedHistory;
 

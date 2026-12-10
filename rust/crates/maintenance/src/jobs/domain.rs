@@ -185,13 +185,23 @@ impl DomainJobs {
     /// The compactions `root` of `db_id` offers, as requests a worker can build, each recording the erase ledgers of
     /// `db_id`'s lineage chain as they stand now.
     pub async fn compaction_requests(&self, db_id: Uuid, root: JobRoot) -> Result<Vec<JobRequest>> {
+        self.plan_compactions(db_id, root, |_| true).await
+    }
+
+    pub async fn pruning_requests(&self, db_id: Uuid, root: JobRoot) -> Result<Vec<JobRequest>> {
+        self.plan_compactions(db_id, root, |job| job.certifies_pruning).await
+    }
+
+    async fn plan_compactions(
+        &self, db_id: Uuid, root: JobRoot, includes: impl Fn(&crate::job::CompactionJob) -> bool + Send,
+    ) -> Result<Vec<JobRequest>> {
         let Some(catalog) = self.root_catalog(db_id, root).await? else { return Ok(Vec::new()); };
         let chain = self.catalog_chain(db_id, &catalog).await?;
         let ledger = erase_ledger::mark(self.store.as_ref(), self.domain.as_str(), &chain).await?;
         let erased = Arc::new(erase_ledger::chain_erasures(
             self.store.as_ref(), self.domain.as_str(), &chain, &ledger, self.erase_ledger_bytes,
         ).await?);
-        Ok(available_jobs_erasing(&catalog, Some(erased), root.compaction_horizon()).await?.iter()
+        Ok(available_jobs_erasing(&catalog, Some(erased), root.compaction_horizon()).await?.iter().filter(|job| includes(job))
             .map(|job| JobRequest::compaction(*db_id.as_bytes(), root, ledger.clone(), job)).collect())
     }
 

@@ -335,7 +335,7 @@ impl ErasureView<'_> {
     }
 
     /// Derives this database's whole [`crate::due::DueSet`] at its folded head via Pass D's pure
-    /// [`rtdb_reclaim::due_items`] (`DueItem::{Erase, Collect, Dispose}`). Writes nothing and reads no clock.
+    /// [`rtdb_reclaim::due_items`] (`DueItem::{Erase, Collect, Dispose}`).
     pub async fn due_report(
         &self,
         root_moved: bool,
@@ -351,10 +351,23 @@ impl ErasureView<'_> {
             .map(|due| (database, due))
             .into_iter()
             .collect();
+        let collection_pending = root_moved || match (meta.raised_floor(), self.database.db_log.seat()) {
+            (None, _) => false,
+            (Some(_), None) => true,
+            (Some(raised), Some(seat)) => {
+                let history = seat.log.observe_head().await.and_then(|head| {
+                    rtdb_log::restorable_floor::RetainedHistory::from_head(&head.head)
+                });
+                history.map_or(true, |history| {
+                    history.in_force.time_micros.is_none_or(|time| time < raised.time.0)
+                        || history.collected_before < raised.position.min(history.in_force.position)
+                })
+            }
+        };
         let evidence = rtdb_reclaim::DueEvidence {
             database,
             owed_erases,
-            collection_pending: root_moved,
+            collection_pending,
             ending: None,
             disposal_remaining: false,
         };

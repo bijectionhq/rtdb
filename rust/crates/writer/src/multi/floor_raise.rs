@@ -90,7 +90,11 @@ impl WriterCore {
         let _ = self.flush_writer().finish_raised_floor(writer_epoch).await?;
         let log = &self.db_log.seat().ok_or_else(no_writer)?.log;
         let observed = log.observe_head().await.map_err(rtdb_log::log_error)?;
-        let floor = RestorableFloor::from_head(&observed.head).map_err(rtdb_log::log_error)?;
+        let history = rtdb_log::restorable_floor::RetainedHistory::from_head(&observed.head).map_err(rtdb_log::log_error)?;
+        let floor = history.in_force;
+        if history.collected_before < raised_to.min(floor.position) {
+            self.flush_read().report_collection().await?;
+        }
         Ok(FloorRaise { requested, raised_to, floor, clamp })
     }
 
@@ -139,7 +143,11 @@ impl WriterCore {
         }
         let log = &self.db_log.seat().ok_or_else(no_writer)?.log;
         let observed = log.observe_head().await.map_err(rtdb_log::log_error)?;
-        let floor = RestorableFloor::from_head(&observed.head).map_err(rtdb_log::log_error)?;
+        let history = rtdb_log::restorable_floor::RetainedHistory::from_head(&observed.head).map_err(rtdb_log::log_error)?;
+        let floor = history.in_force;
+        if history.collected_before < floor.position {
+            self.flush_read().report_collection().await?;
+        }
         Ok(FloorRaise { requested, raised_to, floor, clamp })
     }
 

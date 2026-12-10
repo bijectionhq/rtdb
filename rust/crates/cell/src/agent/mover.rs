@@ -165,6 +165,10 @@ impl Mover {
         writer.confirm_head_read().await
     }
 
+    pub(crate) async fn prune_history_here(&self, db: Db, parked: bool) -> Result<()> {
+        self.residency.prune_history(db, parked).await
+    }
+
     /// A planned move to the member `to` at `addr`: this node stops, drains and fences its segment, then asks `to` to
     /// seal the head to itself. If `to` does not, the database waits for the `awake` timer's failover.
     async fn hand_over(&self, db_id: DatabaseId, to: KeyDigest, addr: &str) -> Result<()> {

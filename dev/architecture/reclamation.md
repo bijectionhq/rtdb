@@ -13,6 +13,9 @@ Once a pruned root is the checked recovery basis and the floor's original seal i
 Registered roots, claims, open fork edges and birth references continue to protect their roots.
 Collection checks the observed head against its log and takes the target database from that same log.
 A collection due that finds outstanding retirement records stays armed for another pass without waking a parked database.
+An explicit raise keeps its collection due through a park and through suspension.
+When the due still owes a pruning publication or a covered log drop, it takes an erasure-purpose writer hold and dispatches the complete-table rewrites.
+The timer returns an idle writer it woke to its parked state and continues waiting for storage and lease settlement.
 The collection catalog records each admitted log drop by database, segment identity and fenced extent.
 An intent survives restart, and its settlement includes a witnessed deadline for segment key leases.
 At Logkeeper pin `cc4b1c9e`, drop admission requires a fenced segment and a verified checkpoint covering its end.

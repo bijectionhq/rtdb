@@ -16,6 +16,35 @@ pub struct ShardCollectionEvidence {
     pub collected_before: Lsn,
 }
 
+impl ByReachability {
+    /// A due wakes a cold database only when an explicit raise needs writer work.
+    pub async fn history_writer_needed(&self, storage: &ErasureStorage, log: &DatabaseLog, head: &Versioned<Head>) -> Result<bool> {
+        let history = RetainedHistory::from_head(head).map_err(rtdb_log::log_error)?;
+        if matches!(head.value, Head::End { .. }) || history.in_force.position == history.collected_before {
+            return Ok(false);
+        }
+        let store = storage.store().as_ref();
+        let db = log.database();
+        let Some(ColdRoot::Root(root)) = placed_roots::newest_cold(store, db).await? else { return Ok(false) };
+        let reader = Reclamation::over(storage, KeeperTime::new(log));
+        let catalog = reader.collection_catalog(db, &root).await?;
+        let Some(meta) = catalog.head_image()? else { return Ok(false) };
+        let Some(raised) = meta.raised_floor() else { return Ok(false) };
+        if !catalog.shard_roots().is_empty() || meta.shard_placement().shards().next().is_some() {
+            return Ok(false);
+        }
+        let at = raised.position.min(history.in_force.position);
+        if at <= history.collected_before { return Ok(false); }
+        if !root_serves_pruned_floor(&root, &catalog, at, raised.time).await? || meta.fork_edge().is_some() {
+            return Ok(true);
+        }
+        if let Some(checkpoint) = head.value.checkpoint() {
+            return Ok(log.parked_undropped(checkpoint).await.map_err(rtdb_log::log_error)?.is_some());
+        }
+        Ok(false)
+    }
+}
+
 impl Reclamation<'_> {
     /// Publishes a clean pass's evidence on the observed head.
     /// Returns whether collection still owes work on the explicit raise in that head's catalog.
@@ -47,6 +76,7 @@ impl Reclamation<'_> {
         };
         if required <= history.collected_before { return Ok(false); }
         if retirements_pending != 0
+            || meta.fork_edge().is_some()
             || self.storage.fork_staging(rtdb_store::register::Db(db))?.has_writers().await?
             || !rtdb_unit_store::seal_archive::Archive::new(store, self.storage.domain_name(), db).retired(required).await?.is_empty()
             || !root_serves_pruned_floor(newest, &catalog, required, raised.time).await?
@@ -57,7 +87,15 @@ impl Reclamation<'_> {
             match root {
                 ColdRoot::Root(root) if root_identity(root) == root_identity(newest) => {}
                 ColdRoot::Root(root) => {
-                    if !root_serves_pruned_floor(root, &self.collection_catalog(db, root).await?, required, raised.time).await? {
+                    if root.root_publish.writer_history_floor < required {
+                        return Ok(true);
+                    }
+                    let copy = match self.collection_catalog(db, root).await {
+                        Ok(copy) => copy,
+                        Err(error) if error.category() == rtdb_value::error::AnomalyCategory::NotFound => return Ok(true),
+                        Err(error) => return Err(error),
+                    };
+                    if !root_serves_pruned_floor(root, &copy, required, raised.time).await? {
                         return Ok(true);
                     }
                 }
