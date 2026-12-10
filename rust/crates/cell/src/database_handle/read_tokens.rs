@@ -1,8 +1,9 @@
 use std::sync::Arc;
 
-use rtdb_keys::{claims::{Claim, ClaimEvidence}, tokens::TokenKeyRing};
+use rtdb_keys::{claims::{Claim, ClaimEvidence}, tokens::{DerivedReadToken, TokenKeyRing, TokenPayload}};
+use rtdb_tx::typed::witness::WitnessEvidence;
 use rtdb_unit_store::crypt::tokens::{self, TokenIssuer};
-use rtdb_value::{coord::{Cut as Basis, PageToken}, error::Result, labels::LabelScope, timestamp::Timestamp};
+use rtdb_value::{coord::{Cut as Basis, PageToken}, error::Result, labels::{LabelScope, ReaderScope}, timestamp::Timestamp};
 use uuid::Uuid;
 
 /// A database's paging and claim evidence, bound to its [`TokenKeyRing`] port.
@@ -23,6 +24,27 @@ impl ReadTokens {
 
     pub async fn open_claim(&self, claim: &Claim) -> Result<ClaimEvidence> {
         tokens::open_claim(self.database_id, self.keys.as_ref(), claim).await
+    }
+
+    /// An overbound footprint has no token and the answer uses its place scope.
+    pub async fn seal_witness(&self, evidence: &WitnessEvidence) -> Result<Option<Vec<u8>>> {
+        if evidence.cut().basis.database_id() != *self.database_id.as_bytes() {
+            return Err(DerivedReadToken::invalid());
+        }
+        let Some(payload) = evidence.encode()? else { return Ok(None); };
+        let issuer = tokens::issuer(self.database_id, Arc::clone(&self.keys)).await?;
+        let token = issuer.seal_derived_read(&payload)?;
+        issuer.check_readable().await?;
+        Ok(Some(token))
+    }
+
+    pub async fn open_witness(
+        &self, token: &[u8], incarnation: u64, scope: &ReaderScope, now: Timestamp,
+    ) -> Result<WitnessEvidence> {
+        let payload = tokens::open_derived_read(self.database_id, self.keys.as_ref(), token).await?;
+        let witness = WitnessEvidence::decode(&payload)?;
+        witness.check_context(*self.database_id.as_bytes(), incarnation, scope, now)?;
+        Ok(witness)
     }
 
     pub async fn seal_scoped_claim(&self, basis: Basis, scope: &LabelScope) -> Result<Claim> {

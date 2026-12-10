@@ -69,6 +69,26 @@ impl ReaderScope {
         DecisionVisibility(self)
     }
 
+    /// The effective read scope, including the distinction between public and
+    /// unrestricted reads. A capability's write-only labels do not affect it.
+    pub fn read_fingerprint(&self) -> [u8; 32] {
+        use sha2::{Digest, Sha256};
+        let mut hash = Sha256::new();
+        hash.update(b"rtdb.read/visibility/v1\0");
+        match self {
+            Self::PublicOnly => hash.update([0]),
+            Self::Unrestricted => hash.update([1]),
+            Self::Scoped { labels } => {
+                hash.update([2]);
+                for label in &labels.read {
+                    hash.update((label.len() as u64).to_be_bytes());
+                    hash.update(label);
+                }
+            }
+        }
+        hash.finalize().into()
+    }
+
     pub fn for_table(&self, governed: bool) -> RowAccess<'_> {
         match (self, governed) {
             (_, false) | (Self::Unrestricted, true) => RowAccess::All,

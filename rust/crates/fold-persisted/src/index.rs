@@ -30,7 +30,7 @@ use crate::snapshot::Snapshot;
 /// Which head section and which segment sections hold an index's entries: the table, the projection's identity
 /// ([`rtdb_fold_core::index::projection::Projection::identity`]) and the generation of the table the entries were
 /// derived under, so a table dropped and defined anew starts with no entry.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
 pub struct SectionKey {
     pub table: TableRef,
     pub identity: [u8; 32],

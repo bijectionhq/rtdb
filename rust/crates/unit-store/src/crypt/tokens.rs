@@ -1,10 +1,10 @@
 use crate::delivery::erased_under_view;
 use std::sync::Arc;
 
-use rtdb_keys::tokens::{TokenKeyMaterial, TokenKeyRing, TokenPayload, TokenSealer};
+use rtdb_keys::tokens::{DerivedReadToken, TokenKeyMaterial, TokenKeyRing, TokenPayload, TokenSealer};
 use rtdb_crypto::symmetric::fill_random;
 use {
-    rtdb_value::{labels::LabelScope, error::{Anomaly, Result}, timestamp::Timestamp, coord::{Cut as Basis, PageToken}},
+    rtdb_value::{labels::LabelScope, error::{Anomaly, Kind, NotFoundKind, Result}, timestamp::Timestamp, coord::{Cut as Basis, PageToken}},
     rtdb_keys::claims::{Claim, ClaimBinding, ClaimEvidence, ClaimVerifier},
     rtdb_budget::kernel::DatabaseId,
 };
@@ -232,6 +232,19 @@ pub async fn open_claim(database_id: Uuid, keys: &dyn TokenKeyRing, claim: &Clai
     Ok(evidence)
 }
 
+pub async fn open_derived_read(database: Uuid, keys: &dyn TokenKeyRing, token: &[u8]) -> Result<Zeroizing<Vec<u8>>> {
+    let active = |error: Anomaly| {
+        if matches!(error.kind, Kind::NotFound(NotFoundKind::NotFound | NotFoundKind::KeyExpired)) {
+            DerivedReadToken::invalid()
+        } else {
+            error
+        }
+    };
+    let (payload, material) = open_token::<DerivedReadToken>(database, keys, token).await.map_err(active)?;
+    keys.check_readable(material.generation).await.map_err(active)?;
+    Ok(payload)
+}
+
 pub async fn verify_claims_in<'a>(
     database_id: Uuid,
     keys: &dyn TokenKeyRing,
@@ -334,6 +347,10 @@ async fn open_token<P: TokenPayload>(
 }
 
 impl TokenIssuer {
+    pub fn seal_derived_read(&self, evidence: &[u8]) -> Result<Vec<u8>> {
+        seal_token::<DerivedReadToken>(self.database_id, &self.material, evidence)
+    }
+
     pub async fn seal_claim(&self, evidence: &ClaimEvidence) -> Result<Claim> {
         if evidence.basis.database_id() != *self.database_id.as_bytes() {
             return Err(Claim::invalid());
@@ -448,6 +465,23 @@ mod tests {
                 .map(|encoded| TokenKey::decode(encoded))
                 .transpose()
         }
+    }
+
+    #[tokio::test]
+    async fn a_derived_read_token_refuses_tampering_and_a_foreign_database() {
+        let database = Uuid::from_u128(42);
+        let kms = service().await;
+        let metadata = TokenKey::create(kms.as_ref(), generation(0)).await.unwrap().encode();
+        let ring: Arc<dyn TokenKeyRing> = Arc::new(StoredTokenKeyRing::new(kms, DOMAIN, Arc::new(Keys(vec![metadata]))));
+        let proof = issuer(database, Arc::clone(&ring)).await.unwrap().seal_derived_read(b"footprint").unwrap();
+        assert_eq!(open_derived_read(database, ring.as_ref(), &proof).await.unwrap().as_slice(), b"footprint");
+        assert_eq!(open_derived_read(Uuid::from_u128(43), ring.as_ref(), &proof).await.unwrap_err().kind,
+            DerivedReadToken::invalid().kind);
+        assert!(open_claim(database, ring.as_ref(), &Claim::from_bytes(proof.clone())).await.is_err());
+        let mut tampered = proof;
+        *tampered.last_mut().unwrap() ^= 1;
+        assert_eq!(open_derived_read(database, ring.as_ref(), &tampered).await.unwrap_err().kind,
+            DerivedReadToken::invalid().kind);
     }
 
     #[tokio::test]

@@ -101,6 +101,7 @@ pub fn anomaly_refusal(error: &Anomaly) -> Option<Reason> {
         Kind::NotFound(NotFoundKind::KeyExpired) => Reason::KeyExpired(Empty {}),
         Kind::NotFound(NotFoundKind::IncompleteHistory) => Reason::IncompleteHistory(Empty {}),
         Kind::Incorrect(IncorrectKind::InvalidPredicate) => Reason::InvalidPredicate(Empty {}),
+        Kind::Incorrect(IncorrectKind::InvalidReadWitness) => Reason::InvalidReadWitness(Empty {}),
         Kind::Incorrect(IncorrectKind::HoldConflict) => Reason::HoldConflict(Empty {}),
         Kind::Incorrect(IncorrectKind::OutOfWindow) => Reason::OutOfWindow(OutOfWindow {
             latest_until_micros: error.context.get("latest-until").and_then(|until| until.as_i64()),
@@ -403,6 +404,7 @@ mod tests {
             (Kind::Conflict(ConflictKind::PoolClosed), Reason::PoolClosed(Empty {})),
             (Kind::NotFound(NotFoundKind::Table), Reason::UnknownTable(Empty {})),
             (Kind::Incorrect(IncorrectKind::InvalidPredicate), Reason::InvalidPredicate(Empty {})),
+            (Kind::Incorrect(IncorrectKind::InvalidReadWitness), Reason::InvalidReadWitness(Empty {})),
             (Kind::Forbidden(ForbiddenKind::LedgerClass), Reason::LedgerClass(Empty {})),
             (Kind::Forbidden(ForbiddenKind::ProtectedRowUnreadable), Reason::ProtectedRowUnreadable(Empty {})),
         ];

@@ -2536,6 +2536,8 @@ message Refusal {
     Empty grant_root_rotation_not_authorized = 76;
     // DEFINITE: a decision would read a protected version outside the caller's visibility.
     Empty protected_row_unreadable = 77;
+    // DEFINITE: the derived read witness is invalid for this scope or has expired.
+    Empty invalid_read_witness = 78;
   }
   // A retained change feed masks a group an admitted erase covers; it never
   // refuses it.

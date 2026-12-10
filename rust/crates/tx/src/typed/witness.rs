@@ -2,26 +2,111 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use bincode::Options;
 use rtdb_fold_core::index::{
     section::SignedEntry,
     witness::{Effect, Footprint, Matcher, Use},
 };
 use rtdb_fold_persisted::index::{IndexDelta, SectionKey};
 use rtdb_format::index_key::split_ordered_place;
+use rtdb_keys::tokens::{DerivedReadToken, TokenPayload};
+use rtdb_value::{coord::TimedCut, error::Result, labels::ReaderScope, timestamp::Timestamp};
+use serde::{Deserialize, Serialize};
+
+use super::{filter::{Predicate, ValidSelect}, model::TableName};
+
+/// A witness's read scope. It includes the temporal selector and every place the
+/// query may read, including family members not present at the captured cut.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WitnessSelection {
+    pub table: TableName,
+    pub places: BTreeSet<Vec<u8>>,
+    pub families: BTreeSet<Vec<u8>>,
+    pub valid: ValidSelect,
+}
+
+impl From<&Predicate> for WitnessSelection {
+    fn from(predicate: &Predicate) -> Self {
+        Self {
+            table: predicate.table.clone(), places: predicate.places.clone(),
+            families: predicate.families.clone(), valid: predicate.valid,
+        }
+    }
+}
+
+/// The payload RTDB seals under the database's read-token key.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WitnessEvidence {
+    cut: TimedCut,
+    incarnation: u64,
+    scope: [u8; 32],
+    expires_at: Timestamp,
+    selection: WitnessSelection,
+    footprint: DerivedFootprint,
+}
+
+impl WitnessEvidence {
+    const LIFETIME_MICROS: i64 = 5 * 60 * 1_000_000;
+
+    pub fn new(
+        cut: TimedCut, incarnation: u64, scope: &ReaderScope, selection: WitnessSelection,
+        footprint: DerivedFootprint, now: Timestamp,
+    ) -> Self {
+        Self {
+            cut, incarnation, scope: scope.read_fingerprint(),
+            expires_at: Timestamp(now.0.saturating_add(Self::LIFETIME_MICROS)), selection, footprint,
+        }
+    }
+
+    pub fn cut(&self) -> TimedCut { self.cut }
+
+    pub fn selection(&self) -> &WitnessSelection { &self.selection }
+
+    pub fn footprint(&self) -> &DerivedFootprint { &self.footprint }
+
+    /// Validate against the same captured incarnation and effective read authority
+    /// the evaluator uses. The evaluator also checks that the cut is retained.
+    pub fn check_context(&self, database: [u8; 16], incarnation: u64, scope: &ReaderScope, now: Timestamp) -> Result<()> {
+        if self.cut.basis.database_id() != database || self.incarnation != incarnation
+            || self.scope != scope.read_fingerprint() || now >= self.expires_at
+        {
+            return Err(DerivedReadToken::invalid());
+        }
+        Ok(())
+    }
+
+    pub fn encode(&self) -> Result<Option<Vec<u8>>> {
+        match witness_encoding().serialized_size(self) {
+            Ok(size) if size <= DerivedReadToken::MAX_BYTES as u64 =>
+                witness_encoding().serialize(self).map(Some).map_err(|_| DerivedReadToken::invalid()),
+            Ok(_) => Ok(None),
+            Err(_) => Err(DerivedReadToken::invalid()),
+        }
+    }
+
+    pub fn decode(authenticated: &[u8]) -> Result<Self> {
+        witness_encoding().with_limit(DerivedReadToken::MAX_BYTES as u64)
+            .deserialize(authenticated).map_err(|_| DerivedReadToken::invalid())
+    }
+}
+
+fn witness_encoding() -> impl Options {
+    bincode::DefaultOptions::new().with_fixint_encoding().reject_trailing_bytes()
+}
 
 /// The signed-section dependencies of one read.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DerivedFootprint {
     projections: Vec<ProjectionFootprint>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 struct ProjectionFootprint {
     sections: Sections,
     keys: Footprint,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 enum Sections {
     /// The ranges themselves delimit the selection of places.
     OrderedRanges(SectionKey),
@@ -137,5 +222,38 @@ mod tests {
             let matching = BTreeMap::from([(key, vec![entry(place)])]);
             assert_eq!(matcher.commit(&matching, false, |_| true, |_| true), Effect::Recheck);
         }
+    }
+
+    #[test]
+    fn a_witness_is_bounded_and_checks_the_read_scope_and_incarnation() {
+        use rtdb_value::{coord::Cut, labels::LabelScope};
+        let scope = |read, write| ReaderScope::scoped(LabelScope {
+            read: BTreeSet::from([vec![read]]), write: BTreeSet::from([vec![write]]),
+        });
+        let table = TableName::new("app", "docs").unwrap();
+        let section = SectionKey { table: table.table_ref(), identity: [3; 32], generation: 7 };
+        let cut = TimedCut { basis: Cut::new([1; 16], 42), system_time: Timestamp(45) };
+        let make = |place: Vec<u8>| {
+            let range = prefix_range(ordered_place(&place));
+            let selection = WitnessSelection {
+                table: table.clone(), places: BTreeSet::from([place]), families: BTreeSet::new(), valid: ValidSelect::All,
+            };
+            WitnessEvidence::new(cut, 41, &scope(9, 8), selection, DerivedFootprint::ranges(section.clone(), vec![range]), Timestamp(50))
+        };
+        let original = make(b"place".to_vec());
+        let decoded = WitnessEvidence::decode(&original.encode().unwrap().unwrap()).unwrap();
+        assert_eq!(decoded, original);
+        assert!(decoded.check_context([1; 16], 41, &scope(9, 2), Timestamp(51)).is_ok());
+        for (database, incarnation, reader, now) in [
+            ([2; 16], 41, scope(9, 8), 51),
+            ([1; 16], 42, scope(9, 8), 51),
+            ([1; 16], 41, scope(8, 8), 51),
+            ([1; 16], 41, ReaderScope::Unrestricted, 51),
+            ([1; 16], 41, scope(9, 8), 50 + WitnessEvidence::LIFETIME_MICROS),
+        ] {
+            assert_eq!(decoded.check_context(database, incarnation, &reader, Timestamp(now)).unwrap_err().kind,
+                DerivedReadToken::invalid().kind);
+        }
+        assert_eq!(make(vec![7; DerivedReadToken::MAX_BYTES]).encode().unwrap(), None);
     }
 }

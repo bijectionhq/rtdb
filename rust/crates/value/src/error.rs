@@ -127,6 +127,8 @@ pub enum IncorrectKind {
     LimitExceeded(LimitKind),
     /// A typed read's or guard's predicate does not check against its table's definition.
     InvalidPredicate,
+    /// A derived read witness is malformed, foreign to the read scope or expired.
+    InvalidReadWitness,
     /// A pin's name is held at another time, or a feed hold's id names a hold from another cursor.
     HoldConflict,
     /// A pin's expiry is absent or beyond the history window.
@@ -531,6 +533,7 @@ impl Kind {
             Self::Incorrect(IncorrectKind::InvalidArgBinary) => "rtdb.error/incorrect-invalid-arg-binary",
             Self::Incorrect(IncorrectKind::UnknownBasis) => "rtdb.error/incorrect-unknown-basis",
             Self::Incorrect(IncorrectKind::InvalidPredicate) => "rtdb.error/incorrect-invalid-predicate",
+            Self::Incorrect(IncorrectKind::InvalidReadWitness) => "rtdb.error/incorrect-invalid-read-witness",
             Self::Incorrect(IncorrectKind::HoldConflict) => "rtdb.error/incorrect-hold-conflict",
             Self::Incorrect(IncorrectKind::OutOfWindow) => "rtdb.error/incorrect-out-of-window",
             Self::Incorrect(IncorrectKind::NotDisposed) => "rtdb.error/incorrect-not-disposed",

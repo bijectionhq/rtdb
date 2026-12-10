@@ -33,6 +33,7 @@ pub fn wire_kind(kind: &Kind) -> ErrorKind {
         Kind::Incorrect(IncorrectKind::UnknownBasis) => ErrorKind::IncorrectUnknownBasis,
         Kind::Incorrect(IncorrectKind::LimitExceeded(_)) => ErrorKind::IncorrectLimitExceeded,
         Kind::Incorrect(IncorrectKind::InvalidPredicate) => ErrorKind::IncorrectInvalidPredicate,
+        Kind::Incorrect(IncorrectKind::InvalidReadWitness) => ErrorKind::IncorrectInvalidReadWitness,
         Kind::Incorrect(IncorrectKind::HoldConflict) => ErrorKind::IncorrectHoldConflict,
         Kind::Incorrect(IncorrectKind::OutOfWindow) => ErrorKind::IncorrectOutOfWindow,
         Kind::Unsupported(UnsupportedKind::Unsupported) => ErrorKind::Unsupported,
@@ -304,6 +305,7 @@ pub fn decode_anomaly(wire: &Error) -> Anomaly {
             Kind::Incorrect(IncorrectKind::LimitExceeded(limit.unwrap_or(NativeLimit::Program)))
         }
         ErrorKind::IncorrectInvalidPredicate => Kind::Incorrect(IncorrectKind::InvalidPredicate),
+        ErrorKind::IncorrectInvalidReadWitness => Kind::Incorrect(IncorrectKind::InvalidReadWitness),
         ErrorKind::IncorrectHoldConflict => Kind::Incorrect(IncorrectKind::HoldConflict),
         ErrorKind::IncorrectOutOfWindow => Kind::Incorrect(IncorrectKind::OutOfWindow),
         ErrorKind::Unsupported => Kind::Unsupported(UnsupportedKind::Unsupported),
@@ -547,6 +549,7 @@ mod tests {
     fn every_decision_leaf_round_trips_on_its_own_error_kind() {
         let leaves = [
             (Kind::Incorrect(IncorrectKind::InvalidPredicate), ErrorKind::IncorrectInvalidPredicate),
+            (Kind::Incorrect(IncorrectKind::InvalidReadWitness), ErrorKind::IncorrectInvalidReadWitness),
             (Kind::Incorrect(IncorrectKind::HoldConflict), ErrorKind::IncorrectHoldConflict),
             (Kind::Incorrect(IncorrectKind::OutOfWindow), ErrorKind::IncorrectOutOfWindow),
             (Kind::NotFound(NotFoundKind::KeyExpired), ErrorKind::NotFoundKeyExpired),

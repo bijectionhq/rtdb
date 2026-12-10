@@ -41,6 +41,9 @@ A ranked page contains at most 128 hits and carries the query's whole-place foot
 Internally a text page also carries its derived-key footprint in the exact section generations that served its selected places.
 The ranker centers its text stability box from the same signed statistics and certifies the candidate order through lookahead.
 The typed matcher selects the footprint's generations and places from an ordered commit before passing admitted entries to the shared matcher.
+Derived witness payloads use the database's AES-SIV read-token envelope with a distinct purpose and a five-minute expiry.
+The encrypted payload binds the captured cut and restore incarnation, the section identities and ranges, the valid selector and a digest of effective read authority.
+The encoded plaintext limit is 16 KiB, above which the place scope is sufficient to describe the fallback dependency.
 The node's shared read memory funds typed row seeks, section views, definitions and change pages, for both live and sealed reads.
 Held row and change results retain their admission while the response is projected.
 Preparation evidence reports the configured memory bound.

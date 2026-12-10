@@ -19,6 +19,19 @@ pub trait TokenPayload {
     fn invalid() -> Anomaly;
 }
 
+/// Distinct envelope purpose for typed derived-index read evidence.
+pub struct DerivedReadToken;
+
+impl TokenPayload for DerivedReadToken {
+    const PURPOSE: &'static str = "rtdb.read/derived-witness/v1";
+    const MAX_BYTES: usize = 16 * 1024;
+
+    fn invalid() -> Anomaly {
+        let kind = rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::InvalidReadWitness);
+        Anomaly::from_code(kind.code(), "The derived read witness is invalid or expired")
+    }
+}
+
 /// Unwrapped symmetric key material for one token key generation.
 #[derive(Clone)]
 pub struct TokenKeyMaterial {

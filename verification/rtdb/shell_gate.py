@@ -457,6 +457,20 @@ class ShellTests(unittest.TestCase):
             (".map(|(text, _)| text);", ".map(|(_, vector)| vector);"),
         )
 
+    def test_opening_a_derived_read_witness_needs_its_seal_and_read_context(self):
+        self.check_rejected_replacements(
+            "derived-read-footprint",
+            "read witness redemption authenticates the envelope before opening its evidence and checks its context",
+            "let payload = tokens::open_derived_read(self.database_id, self.keys.as_ref(), token).await?;",
+            ("let payload = token;",),
+        )
+        self.check_rejected_replacements(
+            "derived-read-footprint",
+            "read witness redemption authenticates the envelope before opening its evidence and checks its context",
+            "witness.check_context(*self.database_id.as_bytes(), incarnation, scope, now)?;",
+            ("let _ = (incarnation, scope, now);",),
+        )
+
     def test_terminal_row_deadline_retirement_preserves_only_the_frozen_fired_index(self):
         retire = "annex.row_deadlines = RowDeadlineRoots { slots: None, fired: roots.fired };"
         self.check_rejected_replacements(

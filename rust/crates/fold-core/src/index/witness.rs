@@ -1,11 +1,12 @@
 //! A projection read's dependencies and their matching against one complete signed commit.
 
 use rtdb_format::index_key::KeyRange;
+use serde::{Deserialize, Serialize};
 
 use super::section::{Sign, SignedEntry};
 
 /// A read's candidate key ranges and, for text, the ranges supplying its corpus statistics.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Footprint {
     candidates: Vec<KeyRange>,
     text: Option<TextFootprint>,
@@ -35,7 +36,7 @@ impl Footprint {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 struct TextFootprint {
     documents: Vec<KeyRange>,
     terms: Vec<Vec<KeyRange>>,
@@ -121,7 +122,7 @@ fn contains(ranges: &[KeyRange], key: &[u8]) -> bool {
 }
 
 /// Exact signed corpus totals. Frequencies follow the read's query term order.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TextStatistics {
     pub documents: i128,
     pub length: i128,
@@ -163,7 +164,7 @@ pub struct TextCandidate {
     pub frequencies: Vec<(usize, u32)>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 struct CountBand { min: i128, max: i128 }
 
 impl CountBand {
@@ -177,13 +178,13 @@ impl CountBand {
 
 /// A recentered box on document count, average length and each query term's frequency.
 /// An exact center is used when the candidate order cannot be certified in a wider box.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TextStability {
     center: TextStatistics,
     bounds: Option<TextBounds>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 struct TextBounds {
     documents: CountBand,
     length: CountBand,
