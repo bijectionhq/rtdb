@@ -15,14 +15,26 @@
     {
       "paths": ["rust/crates/tx/src/transact/db_writer.rs"],
       "require": {
-        "a record publishes the folded count under its original logical place": "Effect::FoldExpired \\{ table, place, projection, count \\} => \\{\\s*meta = meta\\.keep_total_count\\(&table\\.table_ref\\(\\), place, \\*projection, \\*count, floor\\)\\?;"
+        "a record publishes the folded event once under its original logical place": "(?s)Effect::FoldExpired \\{ table, place, projection, events \\} => \\{.*?for event in events.*?split_key\\(&event\\.key\\)\\.is_some_and\\(\\|\\(name, _\\)\\| name == place\\).*?if owner == kept_owner.*?place: place\\.clone\\(\\).*?meta = meta\\.settle_kept_event\\(&event, floor\\)\\?;"
       }
     },
     {
       "paths": ["rust/crates/tx/src/transact/adapter_resolve.rs"],
       "require": {
         "a logged folded count exactly matches its submit frame": "written != effected \\|\\| folded != applied_folds",
-        "a family resolution transfers only its current expired event into the same lowered effects": "(?s)let ended = events\\.iter\\(\\)\\s*\\.find\\(.*?\\.filter\\(\\|event\\| versions\\.contains\\(.*?ended\\.map\\(cells::expiry\\)\\.transpose\\(\\)\\?\\.flatten\\(\\)\\.is_some_and\\(\\|expiry\\| expiry <= at\\.0\\).*?if expired \\{.*?expiry_fold_projections\\(&definitions\\[&table\\], at\\.0\\).*?ops\\.extend\\(folded\\.into_iter\\(\\)\\.map\\(\\|\\(\\(table, place, projection\\), count\\)\\| LoweredOp::FoldExpired"
+        "a family resolution transfers only its current expired event into the same lowered effects": "(?s)let ended = events\\.iter\\(\\)\\s*\\.find\\(.*?\\.filter\\(\\|event\\| versions\\.contains\\(.*?if definitions\\[&table\\]\\.def\\.expires && let Some\\(ended\\) = ended \\{\\s*expired_put\\(&key, ended, at\\)\\?.*?if let Some\\(event\\) = expired \\{.*?expiry_fold_projections\\(&definitions\\[&table\\], at\\.0\\).*?ops\\.extend\\(folded\\.into_iter\\(\\)\\.map\\(\\|\\(\\(table, place, projection\\), events\\)\\| LoweredOp::FoldExpired"
+      }
+    },
+    {
+      "paths": ["rust/crates/tx/src/transact/adapter_resolve.rs"],
+      "require": {
+        "expiry evidence contains the predecessor version ordinal and its elapsed deadline": "(?s)fn expired_put.*?cells::expiry\\(stored\\)\\?\\.filter\\(\\|expiry\\| \\*expiry <= at\\.0\\).*?ordinal: event\\.header\\(\\)\\.ordinal\\(\\).*?ExpiredEvent \\{ key: key\\.to_vec\\(\\), version, deadline \\}"
+      }
+    },
+    {
+      "paths": ["rust/crates/tx/src/transact/candidate.rs"],
+      "require": {
+        "an expiry fold authenticates the exact predecessor event before authoring an effect": "(?s)LoweredOp::FoldExpired \\{ table, place, projection, events \\} => \\{\\s*for event in events \\{\\s*if super::adapter_resolve::expired_event\\(self\\.view, &table\\.table_ref\\(\\), &event\\.key, cut\\.system_time\\)\\?\\.as_ref\\(\\) != Some\\(event\\).*?return Err\\(super::db_writer::kept_event_forged.*?self\\.effects\\.push\\(Effect::FoldExpired"
       }
     },
     {

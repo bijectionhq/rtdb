@@ -22,7 +22,7 @@ use super::state::View;
 use super::*;
 use {rtdb_typed::judge::{BatchOutcome, Resolution, SubmitJudge}, crate::adapter::SubmitFrame};
 use super::frame::GrantedTime;
-use rtdb_typed::submit::{self as adapter, ChangeError, Evidence, Head, HeldDeadline, Predecessor, Refusal, RetainedReceipt, TableChanges, UnitVersion, VersionAt};
+use rtdb_typed::submit::{self as adapter, ChangeError, Evidence, ExpiredEvent, Head, HeldDeadline, Predecessor, Refusal, RetainedReceipt, TableChanges, UnitVersion, VersionAt};
 use {
     crate::typed::cells,
     rtdb_typed::{filter::Predicate, seek::{self as index, Index, PlaceSeeks}, model::{self as typed, Defined, SectionCoverage, TableDef, TableName}},
@@ -48,7 +48,7 @@ pub(super) enum LoweredOp {
     },
     /// The units the selected arm's erases close, each marked in [`erased_units::marker_table`].
     CloseUnits(BTreeSet<Vec<u8>>),
-    FoldExpired { table: TableName, place: Vec<u8>, projection: [u8; 32], count: u64 },
+    FoldExpired { table: TableName, place: Vec<u8>, projection: [u8; 32], events: BTreeSet<ExpiredEvent> },
 }
 
 /// The units the operations of the selected arm erase, which its batch closes.
@@ -205,6 +205,7 @@ struct ViewPredecessor {
     definitions: BTreeMap<TableName, Defined>,
     label_columns: BTreeMap<TableName, String>,
     rows: BTreeMap<(TableName, Vec<u8>), Vec<typed::Row>>,
+    expiry_versions: BTreeMap<(TableName, Vec<u8>), rtdb_index::projection::VersionId>,
     sought: BTreeMap<Predicate, Vec<typed::Row>>,
     changes: BTreeMap<(Predicate, Version), std::result::Result<TableChanges, ChangeError>>,
     witnesses: BTreeMap<Vec<u8>, WitnessCheck>,
@@ -245,7 +246,7 @@ impl ViewPredecessor {
         };
         let mut predecessor = Self {
             head, key, publication_manifest: request.publication_manifest, receipt,
-            definitions: BTreeMap::new(), label_columns: BTreeMap::new(), rows: BTreeMap::new(), sought: BTreeMap::new(),
+            definitions: BTreeMap::new(), label_columns: BTreeMap::new(), rows: BTreeMap::new(), expiry_versions: BTreeMap::new(), sought: BTreeMap::new(),
             changes: BTreeMap::new(), witnesses: BTreeMap::new(), answers: BTreeMap::new(), unit_versions: Vec::new(), erased: BTreeMap::new(),
             coverage: BTreeMap::new(), deadlines: BTreeMap::new(),
             has_open_ancestor: !view.meta().ancestors().is_empty() && !request.closed_ancestors,
@@ -321,6 +322,13 @@ impl ViewPredecessor {
         for (table, id) in ids {
             let Some(def) = predecessor.definitions.get(&table) else { continue };
             let rows = entity_rows(view, def, &id)?;
+            if let Some(time) = assigned
+                && rtdb_typed::index_projection::expiry_fold_projections(def, time.0).next().is_some()
+                && rows.iter().any(|row| row.valid.contains(time.0) && !row.live_at(time.0))
+            {
+                let event = expired_event(view, &table.table_ref(), &id, time)?.ok_or_else(invalid_record)?;
+                predecessor.expiry_versions.insert((table.clone(), id.clone()), event.version);
+            }
             predecessor.rows.insert((table, id), rows);
         }
         // The parents of every bound of a table a definition names, read whole: the judge deletes those the definition ends, and every
@@ -430,6 +438,10 @@ impl Predecessor for ViewPredecessor {
     fn versions(&self, table: &TableName, id: &[u8]) -> std::result::Result<&[typed::Row], Refusal> {
         if !self.definitions.contains_key(table) { return Ok(&[]); }
         self.rows.get(&(table.clone(), id.to_vec())).map(Vec::as_slice).ok_or(Refusal::EvidenceUnavailable)
+    }
+
+    fn expiry_version(&self, table: &TableName, key: &[u8], _: i64) -> std::result::Result<rtdb_index::projection::VersionId, Refusal> {
+        self.expiry_versions.get(&(table.clone(), key.to_vec())).copied().ok_or(Refusal::EvidenceUnavailable)
     }
 
     fn visible(&self, table: &TableName, predicate: &Predicate) -> std::result::Result<Vec<&typed::Row>, Refusal> {
@@ -1166,6 +1178,25 @@ fn entity_rows(view: &View<'_>, defined: &Defined, id: &[u8]) -> Result<Vec<type
     cells::visible_rows(defined, id, unmasked(view, &table, view.reads.point(&table, iid)?).iter())
 }
 
+fn expired_put(key: &[u8], event: &StoredEvent, at: Timestamp) -> Result<Option<ExpiredEvent>> {
+    let StoredOperation::Put(stored) = &event.operation else { return Ok(None); };
+    let Some(deadline) = cells::expiry(stored)?.filter(|expiry| *expiry <= at.0) else { return Ok(None); };
+    let version = rtdb_index::projection::VersionId {
+        iid: event.iid.0, system_from: event.system_from.0, ordinal: event.header().ordinal(),
+    };
+    Ok(Some(ExpiredEvent { key: key.to_vec(), version, deadline }))
+}
+
+/// Authenticates a fold against the current unmasked predecessor, including the original expiry deadline.
+pub(super) fn expired_event(view: &View<'_>, table: &TableRef, key: &[u8], at: Timestamp) -> Result<Option<ExpiredEvent>> {
+    let iid = view.reads.entity_iid(table, &entity_id(key))?;
+    let events = unmasked(view, table, view.reads.point(table, iid)?);
+    match events.iter().find(|event| matches!(event.operation, StoredOperation::Erase) || event.valid_time.contains(at)) {
+        Some(ended) => expired_put(key, ended, at),
+        None => Ok(None),
+    }
+}
+
 /// Every read of `reads`, each requested before any miss refuses the round, so that one round asks for every read the
 /// next needs instead of one at a time.
 pub(super) fn all_read<T>(reads: impl IntoIterator<Item = Result<T>>) -> Result<Vec<T>> {
@@ -1409,19 +1440,16 @@ pub(super) fn resolution_ops(view: &View<'_>, units: &BTreeSet<[u8; 32]>, at: Ti
         let ended = events.iter()
             .find(|event| matches!(event.operation, StoredOperation::Erase) || event.valid_time.contains(at))
             .filter(|event| versions.contains(&VersionAt { system_from: event.system_from, ordinal: event.header().ordinal() }))
-            .and_then(|event| match &event.operation {
-                StoredOperation::Put(stored) => Some(stored),
-                _ => None,
-            });
-        let expired = if definitions[&table].def.expires {
-            ended.map(cells::expiry).transpose()?.flatten().is_some_and(|expiry| expiry <= at.0)
+            .filter(|event| matches!(&event.operation, StoredOperation::Put(_)));
+        let expired = if definitions[&table].def.expires && let Some(ended) = ended {
+            expired_put(&key, ended, at)?
         } else {
-            false
+            None
         };
         Ok((table, key, versions, carried, ended.is_some(), expired))
     }))?;
     let mut ops = Vec::with_capacity(rows.len() * 2);
-    let mut folded = BTreeMap::new();
+    let mut folded = BTreeMap::<_, BTreeSet<_>>::new();
     for (table, key, versions, carried, ends_visible, expired) in rows {
         ops.push(LoweredOp::EraseVersions {
             table: table.table_ref(), id: entity_id(&key),
@@ -1430,10 +1458,10 @@ pub(super) fn resolution_ops(view: &View<'_>, units: &BTreeSet<[u8; 32]>, at: Ti
             ends_visible,
         });
         let logical_place = rtdb_value::place::split_key(&key).map(|(place, _)| place);
-        if expired {
+        if let Some(event) = expired {
             let place = logical_place.ok_or_else(invalid_record)?;
             for projection in rtdb_typed::index_projection::expiry_fold_projections(&definitions[&table], at.0) {
-                *folded.entry((table.clone(), place.to_vec(), projection)).or_insert(0) += 1;
+                folded.entry((table.clone(), place.to_vec(), projection)).or_default().insert(event.clone());
             }
         }
         let place = logical_place.filter(|_| view.head.snapshot().placement(&table.table_ref()).placed_by_key_place());
@@ -1447,7 +1475,7 @@ pub(super) fn resolution_ops(view: &View<'_>, units: &BTreeSet<[u8; 32]>, at: Ti
             }));
         }
     }
-    ops.extend(folded.into_iter().map(|((table, place, projection), count)| LoweredOp::FoldExpired { table, place, projection, count }));
+    ops.extend(folded.into_iter().map(|((table, place, projection), events)| LoweredOp::FoldExpired { table, place, projection, events }));
     Ok(ops)
 }
 
@@ -1601,7 +1629,7 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
         tx: ResolvedTransact {
             fingerprint: *batch.fingerprint(), receipt, metadata, effects, receipt_namespace: None, admitted_at: now, commit_ts,
             request: Some(canonical_request),
-            adapter_frame: Some(frame), receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
+            adapter_frame: Some(frame), receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: single_shard, appended: None,
         },
         cut,
     })
@@ -1746,8 +1774,8 @@ pub(super) fn lower(
                 let is_placed = placed(&table.table_ref()) || defined_placed.contains(&table.table_ref());
                 entries(&mut ops, index::expiry_ends(table, key, expiries), None, is_placed);
             }
-            adapter::Write::FoldExpired { table, place, projection, count } => {
-                ops.push(LoweredOp::FoldExpired { table: table.clone(), place: place.clone(), projection: *projection, count: *count });
+            adapter::Write::FoldExpired { table, place, projection, events } => {
+                ops.push(LoweredOp::FoldExpired { table: table.clone(), place: place.clone(), projection: *projection, events: events.clone() });
             }
         }
     }
@@ -1828,17 +1856,28 @@ pub(super) fn check_record(tx: &ResolvedTransact, head: Cut) -> Result<()> {
                 adapter::Branch::Primary => submit.ops.as_slice(),
                 adapter::Branch::Alternative => &submit.alternative.as_ref().ok_or_else(invalid_record)?.on_false,
             };
+            let mut ended_rows = BTreeSet::new();
+            let mut erased_versions = BTreeSet::new();
+            if writes.iter().any(|write| matches!(write, adapter::Write::FoldExpired { .. })) {
+                for write in writes {
+                    match write {
+                        adapter::Write::Put { table, row } => { ended_rows.insert((table, row.key())); }
+                        adapter::Write::Delete { table, key, .. } => { ended_rows.insert((table, key.clone())); }
+                        adapter::Write::Erase { table, key, versions, ends_visible: true, .. } => {
+                            erased_versions.extend(versions.iter().map(|version| ((table, key.clone()), *version)));
+                        }
+                        _ => {}
+                    }
+                }
+            }
             for write in writes {
                 let allowed = match (page, write) {
-                    (_, adapter::Write::FoldExpired { table, place, count, .. }) => {
-                        let ended: BTreeSet<_> = writes.iter().filter_map(|write| match write {
-                            adapter::Write::Put { table: ended, row } if ended == table => Some(row.key()),
-                            adapter::Write::Delete { table: ended, key, .. }
-                            | adapter::Write::Erase { table: ended, key, ends_visible: true, .. } if ended == table => Some(key.clone()),
-                            _ => None,
-                        }).filter(|key| rtdb_value::place::split_key(key).is_some_and(|(name, _)| name == place))
-                            .collect();
-                        *count > 0 && *count <= ended.len() as u64
+                    (_, adapter::Write::FoldExpired { table, events, .. }) => {
+                        !events.is_empty() && events.iter().all(|event| {
+                            let row = (table, event.key.clone());
+                            let version = VersionAt { system_from: Timestamp(event.version.system_from), ordinal: event.version.ordinal };
+                            event.deadline <= receipt.system_time.0 && (ended_rows.contains(&row) || erased_versions.contains(&(row, version)))
+                        })
                     }
                     (Some(entries), adapter::Write::Delete { table, key, valid: adapter::DeleteValidTime::All }) => {
                         entries.iter().any(|entry| entry.table == *table && entry.key == *key)
@@ -1948,11 +1987,11 @@ pub(super) fn check_record(tx: &ResolvedTransact, head: Cut) -> Result<()> {
                 _ => Err(invalid_record()),
             }).collect::<Result<BTreeSet<_>>>()?;
             let folded = writes.iter().filter_map(|write| match write {
-                adapter::Write::FoldExpired { table, place, projection, count } => Some((table, place, projection, count)),
+                adapter::Write::FoldExpired { table, place, projection, events } => Some((table, place, projection, events)),
                 _ => None,
             }).collect::<Vec<_>>();
             let applied_folds = tx.effects.iter().filter_map(|effect| match effect {
-                Effect::FoldExpired { table, place, projection, count } => Some((table, place, projection, count)),
+                Effect::FoldExpired { table, place, projection, events } => Some((table, place, projection, events)),
                 _ => None,
             }).collect::<Vec<_>>();
             // The placements a record declares are the frame's defines': a table placed by its key's place, and each of its

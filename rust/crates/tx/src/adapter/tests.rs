@@ -62,6 +62,10 @@ impl Predecessor for View {
         Ok(self.rows.get(&(table.clone(), id.to_vec())).map_or(&[], Vec::as_slice))
     }
 
+    fn expiry_version(&self, _: &TableName, _: &[u8], _: i64) -> Result<rtdb_index::projection::VersionId, Refusal> {
+        Err(Refusal::EvidenceUnavailable)
+    }
+
     fn visible(&self, table: &TableName, _: &rtdb_typed::filter::Predicate) -> Result<Vec<&Row>, Refusal> {
         Ok(self.rows.iter().filter(|((name, _), _)| name == table).flat_map(|(_, rows)| rows).collect())
     }
@@ -966,6 +970,9 @@ fn a_predecessor_that_cannot_answer_for_a_unit_leaves_the_evidence_unavailable()
         fn definition(&self, table: &TableName) -> Result<Option<&Defined>, Refusal> { self.0.definition(table) }
         fn row(&self, table: &TableName, id: &[u8]) -> Result<Option<&Row>, Refusal> { self.0.row(table, id) }
         fn versions(&self, table: &TableName, id: &[u8]) -> Result<&[Row], Refusal> { self.0.versions(table, id) }
+        fn expiry_version(&self, table: &TableName, id: &[u8], time: i64) -> Result<rtdb_index::projection::VersionId, Refusal> {
+            self.0.expiry_version(table, id, time)
+        }
         fn visible(&self, table: &TableName, predicate: &Predicate) -> Result<Vec<&Row>, Refusal> { self.0.visible(table, predicate) }
         fn changes(&self, predicate: &Predicate, after: Version) -> Result<&TableChanges, ChangeError> { self.0.changes(predicate, after) }
         fn witness_conflict(&self, sealed: &[u8], time: Timestamp) -> Result<Option<Version>, Refusal> { self.0.witness_conflict(sealed, time) }

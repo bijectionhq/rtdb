@@ -14,6 +14,7 @@ use rtdb_value::{error::Result, timestamp::Timestamp};
 
 use super::{array, invalid, narrow, proto, required, table_of, table_ref, unboxed};
 use rtdb_typed::bound::RuntimeBound;
+use rtdb_typed::submit::ExpiredEvent;
 use rtdb_typed::submit::{SystemOrigin, AddResult, Alternative, AssertionGroup, BoundedAdd, BoundedAddGroup, Branch, Condition, DeleteValidTime, EraseUnits, Guard, HistoryWindow, Hold, HoldAt, Instant, Key, Lineage, Mutation, PutRow, RowDeadlineAddress, RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited, Submit, Term, VersionAt, Write};
 use rtdb_index::total::Overflow;
 use rtdb_typed::filter::{IndexedMembership, MembershipSelector};
@@ -1121,19 +1122,40 @@ fn version_at_of(version: proto::VersionAt) -> Result<VersionAt> {
     })
 }
 
-pub(crate) fn folded_expiry(name: &TableName, place: &[u8], projection: &[u8; 32], count: u64) -> proto::FoldedExpiry {
+pub(crate) fn folded_expiry(name: &TableName, place: &[u8], projection: &[u8; 32], events: &BTreeSet<ExpiredEvent>) -> proto::FoldedExpiry {
     proto::FoldedExpiry {
-        table: Some(table(name)), place: Some(place.to_vec()), projection: Some(projection.to_vec()), count: Some(count),
+        table: Some(table(name)), place: Some(place.to_vec()), projection: Some(projection.to_vec()),
+        events: events.iter().map(|event| proto::folded_expiry::Event {
+            key: Some(event.key.clone()), iid: Some(event.version.iid.to_vec()),
+            version: Some(version_at(&VersionAt { system_from: Timestamp(event.version.system_from), ordinal: event.version.ordinal })),
+            deadline_micros: Some(event.deadline),
+        }).collect(),
     }
 }
 
-pub(crate) fn folded_expiry_of(fold: proto::FoldedExpiry) -> Result<(TableName, Vec<u8>, [u8; 32], u64)> {
-    let place = required(fold.place, "an expired count's place")?;
-    let count = required(fold.count, "an expired count")?;
-    if place.is_empty() || place.len() > rtdb_typed::model::MAX_KEY_BYTES || count == 0 {
-        return Err(invalid("An expired count needs a place and a positive contribution"));
+pub(crate) fn folded_expiry_of(fold: proto::FoldedExpiry) -> Result<(TableName, Vec<u8>, [u8; 32], BTreeSet<ExpiredEvent>)> {
+    let place = required(fold.place, "an expiry fold's place")?;
+    if place.is_empty() || place.len() > rtdb_typed::model::MAX_KEY_BYTES || fold.events.is_empty() {
+        return Err(invalid("An expiry fold needs a place and at least one event"));
     }
-    Ok((table_name_of(fold.table)?, place, array(required(fold.projection, "an expired count's projection")?, "projection")?, count))
+    let mut events = BTreeSet::<ExpiredEvent>::new();
+    for event in fold.events {
+        let key = required(event.key, "an expired event's key")?;
+        if !rtdb_value::place::split_key(&key).is_some_and(|(name, id)| name == place && !id.is_empty()
+            && id.len() <= rtdb_typed::model::MAX_KEY_BYTES)
+            || events.last().is_some_and(|prior| prior.key >= key)
+        {
+            return Err(invalid("An expiry fold's keys must be distinct, ordered and at its place"));
+        }
+        let source = version_at_of(required(event.version, "an expired event's version")?)?;
+        let version = rtdb_index::projection::VersionId {
+            iid: array(required(event.iid, "an expired event's iid")?, "iid")?,
+            system_from: source.system_from.0,
+            ordinal: source.ordinal,
+        };
+        events.insert(ExpiredEvent { key, version, deadline: required(event.deadline_micros, "an expired event's deadline")? });
+    }
+    Ok((table_name_of(fold.table)?, place, array(required(fold.projection, "an expiry fold's projection")?, "projection")?, events))
 }
 
 /// `write` as a submit frame carries it.
@@ -1163,7 +1185,7 @@ pub(crate) fn write(write: &Write) -> proto::Write {
         Write::EndExpiries { table: ended, key, expiries } => Kind::EndExpiries(EndExpiries {
             table: Some(table(ended)), key: Some(key.clone()), expiries: expiries.iter().copied().collect(),
         }),
-        Write::FoldExpired { table, place, projection, count } => Kind::FoldedExpiry(folded_expiry(table, place, projection, *count)),
+        Write::FoldExpired { table, place, projection, events } => Kind::FoldedExpiry(folded_expiry(table, place, projection, events)),
     };
     proto::Write { kind: Some(kind) }
 }
@@ -1211,8 +1233,8 @@ pub(crate) fn write_of(write: proto::Write) -> Result<Write> {
             }
         }
         Kind::FoldedExpiry(fold) => {
-            let (table, place, projection, count) = folded_expiry_of(fold)?;
-            Write::FoldExpired { table, place, projection, count }
+            let (table, place, projection, events) = folded_expiry_of(fold)?;
+            Write::FoldExpired { table, place, projection, events }
         }
     })
 }
@@ -1414,14 +1436,25 @@ mod tests {
     }
 
     #[test]
-    fn folded_expiry_round_trips_as_a_positive_grouped_count() {
-        let folded = Write::FoldExpired { table: notes(), place: b"one".to_vec(), projection: [11; 32], count: 3 };
+    fn folded_expiry_round_trips_exact_ordered_row_versions() {
+        let event = |name, ordinal| ExpiredEvent {
+            key: rtdb_value::place::row_key(b"one", name),
+            version: rtdb_index::projection::VersionId { iid: [2; 16], system_from: 7, ordinal },
+            deadline: 9,
+        };
+        let events = BTreeSet::from([event(b"a", 4), event(b"b", 5)]);
+        let folded = Write::FoldExpired { table: notes(), place: b"one".to_vec(), projection: [11; 32], events: events.clone() };
         assert_eq!(write_of(write(&folded)).unwrap(), folded);
-        let mut invalid = folded_expiry(&notes(), b"one", &[11; 32], 0);
-        assert!(folded_expiry_of(invalid.clone()).is_err());
-        invalid.count = Some(3);
-        invalid.place = Some(Vec::new());
-        assert!(folded_expiry_of(invalid).is_err());
+        let canonical = folded_expiry(&notes(), b"one", &[11; 32], &events);
+        let mut duplicate = canonical.clone();
+        duplicate.events[1] = duplicate.events[0].clone();
+        let mut reversed = canonical.clone();
+        reversed.events.reverse();
+        let mut unnamed = canonical.clone();
+        unnamed.events[0].iid = None;
+        for invalid in [duplicate, reversed, unnamed, proto::FoldedExpiry { events: Vec::new(), ..canonical }] {
+            assert!(folded_expiry_of(invalid).is_err());
+        }
     }
 }
 

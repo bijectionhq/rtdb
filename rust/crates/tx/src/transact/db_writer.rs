@@ -412,7 +412,10 @@ pub enum Effect {
     /// record's [`Self::EraseVersions`] name the versions of the member's own history carrying one of them. It stages
     /// no event, and owes the member's own ledger entry, which records the resolution.
     FamilyErase { issuer: [u8; 16], position: u64, units: Vec<[u8; 32]> },
-    FoldExpired { table: rtdb_typed::model::TableName, place: Vec<u8>, projection: [u8; 32], count: u64 },
+    FoldExpired {
+        table: rtdb_typed::model::TableName, place: Vec<u8>, projection: [u8; 32],
+        events: BTreeSet<rtdb_typed::submit::ExpiredEvent>,
+    },
 }
 
 impl Effect {
@@ -684,8 +687,31 @@ fn stage_over(
                 }
             }
             Effect::FamilyErase { .. } => meta = meta.record_erase()?,
-            Effect::FoldExpired { table, place, projection, count } => {
-                meta = meta.keep_total_count(&table.table_ref(), place, *projection, *count, floor)?;
+            Effect::FoldExpired { table, place, projection, events } => {
+                let table = table.table_ref();
+                let generation = meta.table(&table).ok_or_else(super::invalid_record)?.generation;
+                let class = base.snapshot().placement(&table);
+                if !rtdb_index::projection::Projection::is_expiry_folded_count(projection) {
+                    return Err(kept_event_forged("An expiry fold names a projection that does not retain expired events"));
+                }
+                for event in events {
+                    let iid = crate::typed::placer::row_iid(base.snapshot().lineage_keys(), &class, &table, &event.key)?;
+                    if iid.0 != event.version.iid || event.deadline > cut.system_time.0
+                        || event.version.system_from >= cut.system_time.0
+                        || !rtdb_value::place::split_key(&event.key).is_some_and(|(name, _)| name == place)
+                    {
+                        return Err(kept_event_forged("An expiry fold names a different place, row, or expiry than its ending permits"));
+                    }
+                    let owner = before.shard_placement().owner(kept_event_cell(base, &table, iid)).shard;
+                    if owner == kept_owner {
+                        let event = rtdb_index::kept_total::KeptEvent {
+                            database: cut.basis.database_id(), ended_at: cut.basis.position(), owner: owner.0,
+                            table: table.clone(), generation, projection: *projection, place: place.clone(), row: iid.0,
+                            version: (event.version.system_from, event.version.ordinal), deadline: Some(event.deadline),
+                        };
+                        meta = meta.settle_kept_event(&event, floor)?;
+                    }
+                }
             }
             Effect::CountGroup { group, count } => {
                 let table = group_counts_table();

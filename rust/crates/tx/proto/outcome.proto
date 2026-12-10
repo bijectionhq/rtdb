@@ -1301,10 +1301,18 @@ message Lineage {
 }
 
 message FoldedExpiry {
+  message Event {
+    optional bytes key = 1;
+    optional bytes iid = 2;
+    optional VersionAt version = 3;
+    optional sint64 deadline_micros = 4;
+  }
   optional TypedTable table = 1;
   optional bytes place = 2;
   optional bytes projection = 3;
-  optional uint64 count = 4;
+  reserved 4;
+  reserved "count";
+  repeated Event events = 5;
 }
 
 // One typed write a decided batch makes.

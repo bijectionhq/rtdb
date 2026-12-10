@@ -286,9 +286,14 @@ impl<'a> Candidate<'a> {
                         self.close_unit(unit)?;
                     }
                 }
-                super::adapter_resolve::LoweredOp::FoldExpired { table, place, projection, count } => {
+                super::adapter_resolve::LoweredOp::FoldExpired { table, place, projection, events } => {
+                    for event in events {
+                        if super::adapter_resolve::expired_event(self.view, &table.table_ref(), &event.key, cut.system_time)?.as_ref() != Some(event) {
+                            return Err(super::db_writer::kept_event_forged("An expiry fold names a different event than its ordered predecessor"));
+                        }
+                    }
                     self.effects.push(Effect::FoldExpired {
-                        table: table.clone(), place: place.clone(), projection: *projection, count: *count,
+                        table: table.clone(), place: place.clone(), projection: *projection, events: events.clone(),
                     });
                 }
             }

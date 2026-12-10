@@ -6,6 +6,7 @@ use {rtdb_value::hash::Digest, rtdb_value::coord::Version};
 use rtdb_value::{labels::DecisionVisibility, timestamp::Timestamp};
 use crate::submit::{erasure_id, AddResult, BoundedAdd, Branch, ChangeError, Condition, Guard, Head, Instant, Key, Lineage, Mutation, Predecessor, PutRow, Recorded, Refusal, RetainedReceipt, RowDeadlineAddress, RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited, Submit, SubmitSite, TableChanges, Term, VersionAt, Write, DeleteValidTime, ExpiryEntry, SWEEP_PRINCIPAL, SYSTEM_PRINCIPAL};
 use rtdb_index::total::Overflow;
+use crate::submit::ExpiredEvent;
 use crate::{erase::held_image, filter::Predicate, model::{expiry_live_at, held_table, hold_unit, ColumnType, Defined, Row, StageLease, StagedIndex, TableDef, TableName, ValidTime, Value}};
 use rtdb_value::place::row_key;
 use sha2::{Digest as _, Sha256};
@@ -912,18 +913,23 @@ fn folded_expiry<V: Predecessor>(view: &AtCommit<'_, V>, overlay: &Overlay<'_, V
             ended.insert((table, key));
         }
     }
-    let mut counts = BTreeMap::new();
+    let mut folds = BTreeMap::<_, BTreeSet<_>>::new();
     for (table, key) in ended {
         let Some(defined) = view.definition(table)? else { continue; };
         if !defined.def.expires { continue; }
         let mut targets = crate::index_projection::expiry_fold_projections(defined, view.time).peekable();
         if targets.peek().is_none() { continue; }
         let Some(row) = view.stored_row(table, &key)?.filter(|row| !row.live_at(view.time)) else { continue; };
+        let event = ExpiredEvent {
+            version: view.view.expiry_version(table, &key, view.time)?,
+            deadline: row.expires.ok_or(Refusal::EvidenceUnavailable)?,
+            key,
+        };
         for projection in targets {
-            *counts.entry((table.clone(), row.place.clone(), projection)).or_insert(0) += 1;
+            folds.entry((table.clone(), row.place.clone(), projection)).or_default().insert(event.clone());
         }
     }
-    Ok(counts.into_iter().map(|((table, place, projection), count)| Write::FoldExpired { table, place, projection, count }).collect())
+    Ok(folds.into_iter().map(|((table, place, projection), events)| Write::FoldExpired { table, place, projection, events }).collect())
 }
 
 /// Decides the writer's page of candidates at its assigned time over the stored versions.

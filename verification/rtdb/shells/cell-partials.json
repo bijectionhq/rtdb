@@ -55,7 +55,7 @@
       ],
       "require": {
         "an aggregate delta lies in the partial of the owner of its row's cell by default (SHARD-v2 R57 \u00a73.1)": "fn partial\\(&self, cell: RowCell\\) -> bool \\{ self\\.cell\\(cell\\) \\}",
-        "a fold of expired rows counts into the partial of the shard that swept them": "Effect::FoldExpired \\{ table, place, \\.\\. \\} => owns\\.partial_place\\("
+        "each folded expired event travels with the partial of the owner of its cell": "(?s)Effect::FoldExpired \\{ table, place, projection, events \\} => \\{.*?RowCell::At\\(rtdb_value::id::Iid\\(event\\.version\\.iid\\)\\.cell\\(\\)\\).*?owns\\.partial\\(cell\\).*?effects\\.push\\(Effect::FoldExpired"
       }
     },
     {

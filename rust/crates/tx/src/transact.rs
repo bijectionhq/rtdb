@@ -767,7 +767,7 @@ pub trait Owns {
     /// of each router generation of it (SHARD-v2 R57 §3: a router is per (table, place, owner)).
     fn copy(&self, place: Place) -> bool;
 
-    /// Whether a delta of a place aggregate that names no row (an expiry fold) is this shard's partial of `place`.
+    /// Whether evidence for a place aggregate is in this shard's partial of `place`.
     fn partial_place(&self, place: Place) -> bool;
 
     /// Whether the aggregate delta the row at `cell` counts (a kept count) is this shard's partial: the shard that owns the row's
@@ -913,8 +913,8 @@ impl ResolvedTransact {
     /// `head`, or from the transaction's own `Place` effect where it declares one. Its receipt row moves with its anchor's
     /// cell: applied only where `owns` holds [`ResolvedTransact::anchor`]'s first cell, so a home-anchored receipt stays with home's
     /// owner and a receipt anchored at a moved place moves with it. A transaction whose rows and receipt all lie in
-    /// `owns` is unchanged. The kept count an erase counts follows the row's cell and an expiry fold the shard that swept it, each
-    /// into that owner's partial of the place (SHARD-v2 R57 §3.1).
+    /// `owns` is unchanged. A kept contribution from erase or expiry follows the ended row's cell into that owner's
+    /// partial of the place (SHARD-v2 R57 §3.1).
     pub fn retaining_places(&self, head: &HeadState, owns: &impl Owns) -> Result<Self> {
         if self.text_erase().is_some_and(|evidence| !evidence.has_sources()) {
             return Err(invalid_record());
@@ -949,8 +949,17 @@ impl ResolvedTransact {
                     RowCell::At(iid.cell())
                 }),
                 Effect::CountGroup { .. } | Effect::FamilyErase { .. } => owns.cell(RowCell::Home),
-                // A fold of the expired rows of a place counts into the partial of the owner that swept them (SHARD-v2 R57 §3.1).
-                Effect::FoldExpired { table, place, .. } => owns.partial_place(crate::typed::placer::declared_place(head, &table.table_ref(), place)),
+                Effect::FoldExpired { table, place, projection, events } => {
+                    let home = class(&table.table_ref()).is_home();
+                    let events: BTreeSet<_> = events.iter().filter(|event| {
+                        let cell = if home { RowCell::Home } else { RowCell::At(rtdb_value::id::Iid(event.version.iid).cell()) };
+                        owns.partial(cell)
+                    }).cloned().collect();
+                    if !events.is_empty() {
+                        effects.push(Effect::FoldExpired { table: table.clone(), place: place.clone(), projection: *projection, events });
+                    }
+                    continue;
+                }
                 Effect::CensusIndex { table, rows } => {
                     if class(table).is_home() {
                         if owns.cell(RowCell::Home) {

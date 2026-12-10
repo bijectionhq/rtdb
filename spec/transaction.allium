@@ -154,7 +154,9 @@ rule CommitTransaction {
 -- An event total declared with on_expire Fold counts an eligible event through its lifetime and after expiry.
 -- The admitted event table has expiry and no custom valid-time slices, and carries only input-independent counts under whole-row unit coverage.
 -- The ordered write that removes an expired event retracts its signed entry and adds its payload-free count to the same projection and logical place at one cut.
--- The batch carries the count once per original expired event, including when a replacement ends it before a sweep.
+-- Each carry names the original event's row iid, version ordinal, system time and deadline, authenticated at the ordered predecessor.
+-- The owner of that row's cell settles the event once, including when a replacement ends it before a sweep.
+-- A receiver of the cell obtains an earlier owner's settled contributions only through the carry handoff.
 -- An ordered family erase resolution uses the exact versions it ends to perform the same transfer.
 -- A live event removed by that resolution carries a count only under a keeps-erased declaration.
 -- An ordered count-range or grouped-count capacity condition judges the selected batch overlay at the assigned time.

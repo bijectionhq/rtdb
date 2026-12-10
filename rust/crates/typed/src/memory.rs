@@ -932,12 +932,12 @@ impl State {
                         self.expiries.remove(&(expires, table.clone(), key.clone()));
                     }
                 }
-                Write::FoldExpired { table, place, projection, count } => {
+                Write::FoldExpired { table, place, projection, events } => {
                     use rtdb_index::section::SectionKey;
                     let generation = self.tables.get(table).ok_or_else(|| Refusal::UnknownTable { table: table.clone() })?.generation;
                     let key = SectionKey { table: table.table_ref(), identity: *projection, generation };
                     let held = self.kept_counts.entry((key, place.clone(), Timestamp(time))).or_default();
-                    *held = held.checked_add(*count).ok_or(Refusal::EvidenceUnavailable)?;
+                    *held = held.checked_add(events.len() as u64).ok_or(Refusal::EvidenceUnavailable)?;
                 }
             }
         }
@@ -1047,6 +1047,13 @@ impl Predecessor for PredecessorView<'_> {
     }
     fn versions(&self, table: &TableName, key: &[u8]) -> Result<&[Row], Refusal> {
         Ok(self.rows.get(&(table.clone(), key.to_vec())).map_or(&[][..], Vec::as_slice))
+    }
+    fn expiry_version(&self, table: &TableName, key: &[u8], time: i64) -> Result<VersionId, Refusal> {
+        let data = self.db.state.tables.get(table).ok_or(Refusal::EvidenceUnavailable)?;
+        let events = data.rows.get(key).ok_or(Refusal::EvidenceUnavailable)?;
+        data.visible(events, |event| event.erased(self.erased)).into_iter()
+            .find_map(|(row, event)| row.valid.contains(time).then_some(event.version))
+            .ok_or(Refusal::EvidenceUnavailable)
     }
     fn visible(&self, table: &TableName, predicate: &Predicate) -> Result<Vec<&Row>, Refusal> {
         Ok(self.rows.iter().filter(|((name, _), _)| name == table).flat_map(|(_, rows)| rows)
@@ -2788,7 +2795,9 @@ mod tests {
         apply(&mut db, 1, vec![Mutation::Define(def)]);
         let Mutation::Put { table, mut row } = put(1, "event", b"subject") else { unreachable!() };
         row.expires = Some(crate::submit::Instant::At(10));
-        apply(&mut db, 2, vec![Mutation::Put { table, row }]);
+        let Mutation::Put { row: mut sibling, .. } = put(2, "another event", b"subject") else { unreachable!() };
+        sibling.expires = row.expires;
+        apply(&mut db, 2, vec![Mutation::Put { table: table.clone(), row }, Mutation::Put { table, row: sibling }]);
         let basis = db.cut().basis.position();
         let total = |db: &MemoryDatabase, position, now| {
             let query = Query {
@@ -2800,7 +2809,7 @@ mod tests {
             let read = complete(db.read(&[query], position, &ReaderScope::Unrestricted, 1 << 20, Timestamp(now), None)).unwrap();
             read.result.answers.into_iter().next().unwrap().answer
         };
-        let expected = Answer::Total { count: 1, sums: Vec::new() };
+        let expected = Answer::Total { count: 2, sums: Vec::new() };
         assert_eq!(total(&db, Some(basis), 9), expected);
         assert_eq!(total(&db, Some(basis), 10), expected);
         let query = Query { shape: Shape::Total { index: "events".into(), group: Vec::new(), frame: None }, ..text() };
@@ -2827,7 +2836,7 @@ mod tests {
         let rows = Query { shape: Shape::Count, ..text() };
         let read = complete(db.read(&[rows], None, &ReaderScope::Unrestricted, 1 << 20, Timestamp(11), None)).unwrap();
         assert_eq!(read.result.answers[0].answer, Answer::Count(0));
-        let Mutation::Put { table, mut row } = put(2, "new event", b"subject") else { unreachable!() };
+        let Mutation::Put { table, mut row } = put(3, "new event", b"subject") else { unreachable!() };
         row.expires = Some(crate::submit::Instant::At(20));
         apply(&mut db, 12, vec![Mutation::Put { table, row }]);
         assert_eq!(db.witness_changes(&witness, &scope, Timestamp(12)).unwrap(), Some(db.cut().basis.version()));

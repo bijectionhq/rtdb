@@ -640,13 +640,18 @@ fn an_expiry_fold_is_kept_by_the_owner_that_swept_and_not_replayed_by_a_receiver
         rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&budget)), rtdb_format::trie::TrieConfig::default(),
         rtdb_keys::memory::lineage_keys(),
     );
-    let fold = Effect::FoldExpired { table: rtdb_typed::model::TableName::try_from("app.items".to_owned()).unwrap(), place: b"alpha".to_vec(), projection: [1; 32], count: 2 };
+    let event = rtdb_typed::submit::ExpiredEvent {
+        key: rtdb_value::place::row_key(b"alpha", b"event"),
+        version: rtdb_index::projection::VersionId { iid: [9; 16], system_from: 3, ordinal: 7 },
+        deadline: 8,
+    };
+    let fold = Effect::FoldExpired { table: rtdb_typed::model::TableName::try_from("app.items".to_owned()).unwrap(),
+        place: b"alpha".to_vec(), projection: [1; 32], events: [event].into() };
     let tx = ResolvedTransact {
         fingerprint: [9; 32], receipt: receipt(b"key"), metadata: Metadata::default(), effects: vec![fold.clone()],
         receipt_namespace: None, admitted_at: Timestamp(30), commit_ts: Timestamp(30), request: Some(request(b"key")),
         adapter_frame: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
     };
-    // Guessed fixture: the declared place of the table's rows is `Home` at an empty head, so the owner of Home keeps the fold.
     let at_home = tx.retaining_places(&head, &crate::transact::ByPlace::new(|place| place == Place::Home))?;
     assert!(at_home.effects().contains(&fold));
     let elsewhere = tx.retaining_places(&head, &crate::transact::ByPlace::new(|place| place != Place::Home))?;

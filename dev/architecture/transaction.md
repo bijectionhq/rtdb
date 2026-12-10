@@ -90,6 +90,8 @@ Whole-row unit membership covers every application column, so the admitted fold 
 Folded event tables have expiry without custom valid-time slices and may use their structural place for visibility.
 The signed section keeps the count until the first ordered removal, when replay applies a payload-free count under the same section generation and logical place, using the R28 carry register.
 An ordered expiry sweep, replacement, typed erase or family erase resolution that ends the expired version applies that transition in the same cut.
+The ordered writer authenticates each row iid, version and deadline against the predecessor and seals the exact event set in the transaction.
+Each owner's partial settles those events through the R44 per-event ledger, including when a place spans multiple owners.
 A family resolution tests the deadline of the current event it names at its assigned time, then records the carry with the version erase.
 The page names at most 64 entries from the `expires` index, and the judge reads their rows' stored versions at the predecessor.
 If the assigned commit time precedes any entry's expiry, the whole page waits without a write.

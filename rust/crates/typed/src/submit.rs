@@ -860,6 +860,8 @@ pub trait Predecessor: crate::erase::ErasedUnits {
     fn row(&self, table: &TableName, id: &[u8]) -> Result<Option<&Row>, Refusal>;
     /// Every visible version of a row at the head, one per valid-time segment.
     fn versions(&self, table: &TableName, id: &[u8]) -> Result<&[Row], Refusal>;
+    /// Physical identity of the predecessor event visible at `time`, even after its expiry.
+    fn expiry_version(&self, table: &TableName, key: &[u8], time: i64) -> Result<rtdb_index::projection::VersionId, Refusal>;
     /// Every version visible at the head that a guard's predicate may match, sought at the predicate's places alone.
     fn visible(&self, table: &TableName, predicate: &Predicate) -> Result<Vec<&Row>, Refusal>;
     /// What changed at the predicate's places after `after`, read from its table's change index.
@@ -980,6 +982,14 @@ impl Lineage {
     }
 }
 
+/// A predecessor event transferred from the signed expiry total into its carry.
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub struct ExpiredEvent {
+    pub key: Vec<u8>,
+    pub version: rtdb_index::projection::VersionId,
+    pub deadline: i64,
+}
+
 /// One typed write a decided batch makes.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Write {
@@ -993,8 +1003,8 @@ pub enum Write {
     /// Ends the `expires` entries at `expiries` naming the row at storage key `key`, and touches no row: a sweep's
     /// ([`Mutation::SweepExpired`]), for a row it removes or a version no longer visible.
     EndExpiries { table: TableName, key: Vec<u8>, expiries: BTreeSet<i64> },
-    /// The count that takes over from expired signed entries removed by this batch.
-    FoldExpired { table: TableName, place: Vec<u8>, projection: Digest, count: u64 },
+    /// The exact expired events whose signed entries this batch removes.
+    FoldExpired { table: TableName, place: Vec<u8>, projection: Digest, events: BTreeSet<ExpiredEvent> },
     /// Erases exactly `versions` of the row at storage key `key`, the stored versions that carry an erased unit: each
     /// reads as a tombstone over its own valid-time slice from then on, and every other version of the row stays as it
     /// was. `units` are the erased units the row carried, whose unit index entries the erase ends. `ends_visible` is

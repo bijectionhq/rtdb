@@ -415,8 +415,8 @@ pub(super) fn effect(effect: &Effect) -> proto::Effect {
         Effect::FamilyErase { issuer, position, units } => Kind::FamilyErase(message::FamilyErase {
             issuer: Some(issuer.to_vec()), position: Some(*position), units: units.iter().map(|unit| unit.to_vec()).collect(),
         }),
-        Effect::FoldExpired { table, place, projection, count } =>
-            Kind::FoldedExpiry(family::typed::folded_expiry(table, place, projection, *count)),
+        Effect::FoldExpired { table, place, projection, events } =>
+            Kind::FoldedExpiry(family::typed::folded_expiry(table, place, projection, events)),
         Effect::CensusIndex { table, rows } => Kind::CensusIndex(message::CensusIndex {
             table: Some(table_ref(table)),
             rows: rows.iter().map(|(row, slices)| proto::CensusRow {
@@ -474,8 +474,8 @@ pub(super) fn effect_of(effect: proto::Effect) -> Result<Effect> {
             units: family.units.into_iter().map(|unit| array(unit, "family erase unit")).collect::<Result<_>>()?,
         },
         Kind::FoldedExpiry(fold) => {
-            let (table, place, projection, count) = family::typed::folded_expiry_of(fold)?;
-            Effect::FoldExpired { table, place, projection, count }
+            let (table, place, projection, events) = family::typed::folded_expiry_of(fold)?;
+            Effect::FoldExpired { table, place, projection, events }
         }
         Kind::DeletePlaced(delete) => Effect::DeletePlaced {
             table: table_of(delete.table)?, id: entity_id_of(delete.id)?, iid: iid_of(delete.iid)?, valid: interval_of(delete.valid)?,

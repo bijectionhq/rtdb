@@ -78,7 +78,8 @@ The placement map answers by cell and by place: `owner_at(cell, cut)` for a row,
 There is no per-place owner.
 A request anchored at a place is routed by the first cell of that place and coordinates only; its rows decide its participants by their own cells.
 Aggregates are signed per-owner partials (SHARD-v2 R57 §3.1).
-A kept count lies in the partial of the owner of its erased row's cell, and an expiry fold in the partial of the shard that swept; a partial moves only with its owner's last cell of the place, by the handoff's carry, and a receiver that owned other cells absorbs it under (giver shard, `Place` version).
+A kept contribution from erase or expiry lies in the partial of the owner of its row's cell.
+A partial moves with its owner's last cell of the place by the handoff's carry, and a receiver that owned other cells absorbs it under (giver shard, `Place` version).
 A read sums the partials of every owner of `owners_at(place, cut)`, waits (bounded, then refuses retryably) for a handoff folded at the cut but not yet adopted, and checks that the owners' answers tile the place's cell space.
 A text statistic of a place several shards own is summed from every owner's exact sections at the cut, never from one owner's partial.
 A router is per (table, place, owner): each owner holds and calibrates the generations of the sections it owns, and a read routes through every owner's at the cut.
