@@ -1450,7 +1450,6 @@
    "rtdb.shard/pin-missing",
    "rtdb.shard/placement-invalid",
    "rtdb.shard/placement-trimmed",
-   "rtdb.shard/ranked-pins-pending",
    "rtdb.shard/read-empty",
    "rtdb.shard/readmit",
    "rtdb.shard/root-unlisted",
@@ -11634,6 +11633,12 @@
     "error.code rtdb.sql/index-placement"
    ],
    "reason": "SHARD-v2 ix-cut: rtdb.sql/index-placement removed; a placed SQL index activates once every owner covers it and its scans read under the pinned capture"
+  },
+  {
+   "names": [
+    "error.code rtdb.shard/ranked-pins-pending"
+   ],
+   "reason": "SHARD-v2 ix-cut: rtdb.shard/ranked-pins-pending removed; a placed ranked read takes its declarations, label epochs and routers from the pinned owners"
   }
  ]
 }

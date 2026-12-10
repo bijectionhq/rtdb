@@ -57,7 +57,7 @@ impl IndexReader for VectorReader {
         let mut candidates = Candidates::new(Direction::new(false, *nulls_first), partition)?;
 
         let limits_match_cut = partition.bounds.system_time.is_point()
-            && partition.bounds.system_time.lower() == read.cut().system_time
+            && partition.bounds.system_time.lower() == partition.partition.cut_time()
             && partition.bounds.valid_time.is_point()
             && !read.snapshot().has_overlays();
         if limit != 0 && spec.recall < 1.0 && limits_match_cut

@@ -638,3 +638,25 @@ async fn a_sql_delete_of_placed_rows_at_two_shards_deletes_each_on_its_shard() {
 async fn a_sql_delete_of_placed_rows_at_four_shards_deletes_each_on_its_shard() {
     sql_delete_of_placed_rows(4).await;
 }
+
+/// SHARD-v2 ix-cut, ix-stats (unrun, guessed fixture): a ranked read of a placed table across two owners takes the corpus
+/// statistics summed over both owners' label epochs, under the declaration in force at its cut.
+#[tokio::test]
+#[ignore = "needs the placed SQL activation guard lifted and a placed-aware captured_target (finish-rtdb ix-stage8)"]
+async fn a_placed_sql_bm25_query_across_two_owners_uses_the_cuts_declaration_and_summed_epochs() {
+    tokio::time::timeout(Duration::from_secs(30), async {
+        let placed = Placed::start(local()).await;
+        let (mut session, customers) = placed_orders(&placed, 2).await;
+        for (id, customer, text) in [(1, customers[0], "fox den"), (2, customers[1], "fox hunt"), (3, customers[1], "owl")] {
+            let written = session.state_mut().execute_tx(vec![insert(id, customer, text)], AutonomousTxOptions::default()).await.unwrap();
+            assert!(written.committed(), "{text}: {:?}", written.error());
+        }
+        let index = session.state_mut().execute_tx(vec![sql("CREATE SEARCH INDEX orders_note ON orders (note)")], AutonomousTxOptions::default()).await.unwrap();
+        assert!(index.committed(), "{:?}", index.error());
+        let ranked = rows(session.query_sql("SELECT _id FROM orders ORDER BY SEARCH_SCORE(note, 'fox') DESC, _id LIMIT 2", vec![]).await.unwrap()).await;
+        assert_eq!(ranked.len(), 2, "both owners' matching rows rank in one answer");
+        let both = rows(session.query_sql("SELECT COUNT(*) FROM orders WHERE SEARCH_SCORE(note, 'fox') > 0", vec![]).await.unwrap()).await;
+        assert_eq!(both, [vec![Value::I64(2)]], "the statistics span both owners: the one corpus of three documents scores one fox idf");
+        placed.stop().await;
+    }).await.unwrap();
+}

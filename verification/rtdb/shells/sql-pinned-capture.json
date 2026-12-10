@@ -12,7 +12,8 @@
         "an owner's pin must be held, or the read refuses (SHARD-v2 ix-cut)": "owner\\.held\\.require_held\\(\\)",
         "an owner part never reads above the cut its pin holds (SHARD-v2 ix-cut)": "if\\s+self\\.read\\.cut\\(\\)\\.basis\\.position\\(\\)\\s+>\\s+owner\\.cut\\.basis\\.position\\(\\)\\s+\\{",
         "a SQL system-time cap keeps the partition's owner pin (SHARD-v2 ix-cut)": "pub fn with_system_time_cap\\(self, cap: Option<Timestamp>\\) -> Result<Self> \\{\\s*Ok\\(Self \\{\\s*read: self\\.read\\.with_system_time_cap\\(cap\\)\\?,\\s*share: self\\.share,\\s*pin: self\\.pin,",
-        "a ranked read of a placed table across shards refuses until the pinned owners' inputs are threaded (SHARD-v2 ix-cut)": "_\\s+=>\\s+Err\\(Anomaly::from_code\\(crate::errors::RANKED_PINS_PENDING,"
+        "an owner partition is judged at the pinned cut and its one time, never its head's (SHARD-v2 ix-cut)": "PartitionPin::Owner\\(owner\\)\\s+=>\\s+owner\\.cut,",
+        "an owner's declarations are those of its pinned head at the cut's time (SHARD-v2 ix-cut)": "declarations_at\\(\\&self\\.read\\.head\\(\\)\\.meta,\\s+self\\.cut_time\\(\\)\\)"
       }
     },
     {
@@ -21,7 +22,7 @@
       ],
       "require": {
         "a side-index scan of a partition requires the partition's owner pin before it reads sections (SHARD-v2 ix-cut)": "partition\\.require_pinned\\(&scan\\.table\\.name\\.table\\)\\?;",
-        "a ranked side-index claim passes the interim placed-table guard before it reads sections (SHARD-v2 ix-cut)": "partition\\.refuse_ranked_placed\\(&scan\\.table\\.name\\.table\\)\\?;"
+        "a side-index scan resolves its declaration from the pinned owner at the cut (SHARD-v2 ix-cut)": "partition\\.declaration\\(\\&scan\\.table\\.name\\.table,\\s+\\&claim\\.declaration_name\\)"
       }
     },
     {
@@ -31,6 +32,41 @@
       "require": {
         "an owner's pin is held only while the cut's lease and the part's both are (SHARD-v2 ix-cut)": "self\\.cut\\.require_held\\(\\)\\?;",
         "a read across shards pins every owner it touches at the version it answers at (SHARD-v2 ix-cut)": "cuts\\.pinned\\s+=\\s+reads\\.pin_cut\\(shards,\\s+rtdb_value::coord::Version\\(cuts\\.cut\\.basis\\.position\\(\\)\\)\\)\\.await\\.ok\\(\\)\\.map\\(std::sync::Arc::new\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/query/src/text_scores.rs"
+      ],
+      "require": {
+        "a placed text column's statistics are summed over every owner's places under one partition budget (SHARD-v2 ix-cut)": "let\\s+mut\\s+budget\\s+=\\s+epochs::PartitionBudget::new\\(access,\\s+places\\.len\\(\\)\\)",
+        "a placed text column's statistics are read from each pinned owner at the cut's version and time (SHARD-v2 ix-cut)": "cut\\.basis\\.version\\(\\),\\s+cut\\.system_time,\\s+\\*valid_at,\\s+budget\\.remaining\\(\\),",
+        "a placed text column's statistics require every owner's pin (SHARD-v2 ix-cut)": "owner\\.require_pinned\\(table\\)\\?;\\s*\\s+\\s+\\s+\\s+\\s+\\s+\\s+\\s+let\\s+read\\s+=\\s+owner\\.read\\(\\);",
+        "a placed text column's statistics are never summed from a head's later epochs: a place without a checkpoint refuses (SHARD-v2 ix-cut)": "else\\s+\\{\\s+return\\s+Err\\(section_missing\\(table\\)\\);\\s+\\};\\s*\\s+\\s+\\s+\\s+\\s+\\s+\\s+\\s+budget\\.spend\\(\\&published\\.epochs\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/host/src/node_assembly.rs"
+      ],
+      "require": {
+        "a placed router read takes the routers of the pinned owner at the cut's time (SHARD-v2 ix-cut)": "system_time:\\s+context\\.partition\\.cut_time\\(\\)\\s+\\};"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/vector/src/read.rs"
+      ],
+      "require": {
+        "a vector read judges its calibration against the pinned cut's time (SHARD-v2 ix-cut)": "partition\\.bounds\\.system_time\\.lower\\(\\)\\s+==\\s+partition\\.partition\\.cut_time\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/search/src/plugin.rs"
+      ],
+      "require": {
+        "a search read judges expiry at the pinned cut's time (SHARD-v2 ix-cut)": "let\\s+now\\s+=\\s+partition\\.partition\\.cut_time\\(\\)\\.0;"
       }
     }
   ]

@@ -118,18 +118,13 @@ impl ScanCursor {
             let Some(confined) = partition.share().of_table(snapshot.placement(&scan.table.name.table)) else { continue };
             let bounds = bounds(&scan, snapshot, &execution).await?;
             if let (Some((claim, reader)), Some(parameters)) = (active_claim, bound_parameters.as_ref()) {
-                let declaration = partition.read().definition(&scan.table.name.table)
-                    .and_then(|definition| definition.side_indexes.get(&claim.declaration_name))
-                    .filter(|decl| decl.kind == claim.kind && decl.generation == claim.declaration_generation)
-                    .ok_or_else(|| rtdb_fold_persisted::index::section_missing(&scan.table.name.table))?;
                 // SHARD-v2 ix-cut: a placed table's SQL sections are read from every owner under the pin the read was
                 // admitted with, and an owner with no evidence, or whose pin expired, refuses.
                 partition.require_pinned(&scan.table.name.table)?;
-                if matches!(claim.shape, ClaimShape::Ordered { .. })
-                    && (claim.kind == rtdb_fold_persisted::index::sql::SEARCH_KIND || claim.kind == rtdb_format::vector_index_spec::VECTOR_KIND)
-                {
-                    partition.refuse_ranked_placed(&scan.table.name.table)?;
-                }
+                // The declaration in force at the cut, from the pinned owner at the cut's time, never the head's.
+                let declaration = partition.declaration(&scan.table.name.table, &claim.declaration_name)
+                    .filter(|decl| decl.kind == claim.kind && decl.generation == claim.declaration_generation)
+                    .ok_or_else(|| rtdb_fold_persisted::index::section_missing(&scan.table.name.table))?;
                 let read_context = PartitionReadContext {
                     partition,
                     storage,
@@ -139,7 +134,7 @@ impl ScanCursor {
                     cancellation: &execution.context.cancellation,
                     text_scorer: ordered_text_scorer(claim, &execution)?,
                 };
-                match reader.read(claim, declaration, &read_context).await? {
+                match reader.read(claim, &declaration, &read_context).await? {
                     IndexAnswer::Ordered(stream) if matches!(claim.shape, ClaimShape::Ordered { .. }) => {
                         if let Some(analysis) = &execution.analysis {
                             analysis.record_scan_path(ScanPath::Claimed)?;

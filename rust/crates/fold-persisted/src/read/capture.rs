@@ -168,16 +168,45 @@ impl Partition {
 }
 
 impl Partition {
-    /// Interim guard (SHARD-v2 ix-cut, removed with the pinned scan inputs): a ranked (BM25 or vector) read of a placed table across
-    /// shards refuses `rtdb.shard/ranked-pins-pending` (Busy, retryable) rather than use declarations, label epochs or routers of a
-    /// head instead of the pinned owners' at the cut. A read of one shard, and a home table, are not affected.
-    pub fn refuse_ranked_placed(&self, table: &TableRef) -> Result<()> {
+    /// The cut this partition's read is judged at (SHARD-v2 ix-cut): the pinned cut of an owner of a read across shards, the one
+    /// version and system time (`PinnedCut::time`, home's time of the version line) every owner is read at; the read's own cut
+    /// for a read of one shard. Expiry, visibility, declarations in force, label epochs and a router's calibration are all
+    /// decided at it, never at an owner head's later time.
+    pub fn cut(&self) -> Cut {
         match &self.pin {
-            PartitionPin::Whole => Ok(()),
-            _ if self.read.snapshot().placement(table).is_home() => Ok(()),
-            _ => Err(Anomaly::from_code(crate::errors::RANKED_PINS_PENDING,
-                "A ranked read of a placed table awaits the pinned owners' declarations, statistics and routers")),
+            PartitionPin::Owner(owner) => owner.cut,
+            PartitionPin::Whole | PartitionPin::Missing(_) => self.read.cut(),
         }
+    }
+
+    /// The system time of [`Self::cut`].
+    pub fn cut_time(&self) -> Timestamp { self.cut().system_time }
+
+    /// The shard this partition's pin names, `None` for a read of one shard.
+    pub fn owner(&self) -> Option<ShardId> {
+        match &self.pin {
+            PartitionPin::Owner(owner) => Some(owner.shard),
+            PartitionPin::Missing(shard) => Some(*shard),
+            PartitionPin::Whole => None,
+        }
+    }
+
+    /// The SQL declarations of `table` in force at the cut (SHARD-v2 ix-cut): for an owner of a read across shards, those of
+    /// its pinned head at [`Self::cut_time`], resolved by the one path the typed definitions resolve through
+    /// ([`crate::index::declarations_at`]), never a declaration a later version changed; a read of one shard reads its own
+    /// definition as before.
+    pub fn declarations(&self, table: &TableRef) -> Vec<rtdb_format::derived::IndexDeclaration> {
+        match &self.pin {
+            PartitionPin::Owner(_) => crate::index::declarations_at(&self.read.head().meta, self.cut_time()).into_iter()
+                .filter(|declaration| &declaration.table == table).collect(),
+            PartitionPin::Whole | PartitionPin::Missing(_) => self.read.definition(table)
+                .map(|definition| definition.side_indexes.values().cloned().collect()).unwrap_or_default(),
+        }
+    }
+
+    /// The declaration `name` of `table` in force at the cut ([`Self::declarations`]).
+    pub fn declaration(&self, table: &TableRef, name: &str) -> Option<rtdb_format::derived::IndexDeclaration> {
+        self.declarations(table).into_iter().find(|declaration| declaration.name == name)
     }
 }
 
@@ -720,17 +749,31 @@ mod tests {
         assert!(absent.require_pinned(&table).is_err());
     }
 
-    /// SHARD-v2 ix-cut (unrun, guessed fixture): the interim guard refuses a ranked read of a placed table across shards.
+    /// SHARD-v2 ix-cut (unrun, guessed fixture): an owner's partition is judged at the pinned cut and a read of one shard at its own.
     #[test]
-    fn a_ranked_read_of_a_placed_table_across_shards_refuses_retryably_until_its_inputs_are_pinned() {
+    fn an_owner_partition_takes_its_cut_and_time_from_the_pin_and_a_whole_partition_from_its_read() {
+        let (head, _storage, _table) = placed_head();
+        let lease: Arc<dyn HeldOwner> = Arc::new(Lease(std::sync::atomic::AtomicBool::new(true)));
+        let later = Cut { basis: head.cut().basis, system_time: Timestamp(head.cut().system_time.0 + 7) };
+        let pins = CapturePins::new(later, BTreeMap::from([(ShardId(1), lease)]));
+        let owner = partition_of(&head, pins.of(ShardId(1)));
+        assert_eq!(owner.cut_time(), later.system_time, "an owner is judged at the pinned cut's time, not its head's");
+        assert_eq!(owner.owner(), Some(ShardId(1)));
+        let whole = partition_of(&head, PartitionPin::Whole);
+        assert_eq!(whole.cut_time(), head.cut().system_time);
+        assert_eq!(whole.owner(), None);
+    }
+
+    /// SHARD-v2 ix-cut (unrun, guessed fixture): an owner's declarations are those of its pinned head at the cut's time.
+    #[test]
+    fn an_owner_partition_resolves_its_declarations_at_the_cut_time() {
         let (head, _storage, table) = placed_head();
-        let lease = Arc::new(Lease(std::sync::atomic::AtomicBool::new(true)));
-        let pins = CapturePins::new(head.cut(), BTreeMap::from([(ShardId(1), lease as Arc<dyn HeldOwner>)]));
-        let refused = partition_of(&head, pins.of(ShardId(1))).refuse_ranked_placed(&table).unwrap_err();
-        assert_eq!(refused.code.name, crate::errors::RANKED_PINS_PENDING.name);
-        assert!(matches!(refused.kind, rtdb_value::error::Kind::Busy(_)), "the refusal is retryable");
-        partition_of(&head, pins.of(ShardId(1))).refuse_ranked_placed(&TableRef::new("public", "plain")).unwrap();
-        partition_of(&head, PartitionPin::Whole).refuse_ranked_placed(&table).unwrap();
+        let lease: Arc<dyn HeldOwner> = Arc::new(Lease(std::sync::atomic::AtomicBool::new(true)));
+        let pins = CapturePins::new(head.cut(), BTreeMap::from([(ShardId(1), lease)]));
+        let owner = partition_of(&head, pins.of(ShardId(1)));
+        assert_eq!(owner.declarations(&table), crate::index::declarations_at(&head.meta, head.cut().system_time)
+            .into_iter().filter(|declaration| declaration.table == table).collect::<Vec<_>>());
+        assert!(owner.declaration(&table, "absent").is_none());
     }
 
     #[tokio::test]
