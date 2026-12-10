@@ -35,7 +35,7 @@
         "rust/crates/writer/src/multi/shard/index_read.rs"
       ],
       "require": {
-        "a pinned shard's index sections come from the one read path, sections_at, over its head's snapshot at the cut": "sections_at\\(head\\.snapshot\\(\\),\\s*&self\\.storage,\\s*key,\\s*range,\\s*cut\\.0\\)\\.await"
+        "a pinned shard's index sections come from the one read path, repaired_sections_at, over its head's snapshot at the cut": "repaired_sections_at\\(head\\.snapshot\\(\\),\\s*&self\\.storage,\\s*key,\\s*range,\\s*cut\\.0,\\s*repair\\)\\.await"
       }
     },
     {

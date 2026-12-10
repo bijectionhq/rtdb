@@ -3245,10 +3245,10 @@ class ShellTests(unittest.TestCase):
 
     def test_a_pinned_shard_reads_its_index_sections_through_the_one_read_path(self):
         self.check_rejected_replacements(
-            "pin-floor", "a pinned shard's index sections come from the one read path, sections_at, over its head's snapshot at the cut",
-            "sections_at(head.snapshot(), &self.storage, key, range, cut.0).await",
-            ("sections_at(head.snapshot(), &self.storage, key, range, u64::MAX).await",
-             "sections_at(head.snapshot(), &self.storage, key, &(Vec::new(), Vec::new()), cut.0).await"))
+            "pin-floor", "a pinned shard's index sections come from the one read path, repaired_sections_at, over its head's snapshot at the cut",
+            "repaired_sections_at(head.snapshot(), &self.storage, key, range, cut.0, repair).await",
+            ("repaired_sections_at(head.snapshot(), &self.storage, key, range, u64::MAX, repair).await",
+             "repaired_sections_at(head.snapshot(), &self.storage, key, &(Vec::new(), Vec::new()), cut.0, repair).await"))
 
     def test_a_decided_write_applies_only_after_its_index_reads_are_prefetched(self):
         shell = "index-prefetch"

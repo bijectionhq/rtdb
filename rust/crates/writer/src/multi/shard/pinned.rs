@@ -50,7 +50,8 @@ impl PinnedShard {
 
     /// The sections of `key` within `range` the part reads at the cut's version: the head sections and the section of
     /// every segment visible there, under the same pin, so neither a flush, a compaction nor a trim drops one while the
-    /// cut lives. Refused `rtdb.index/section-missing` for a visible segment holding none (no empty fallback).
+    /// cut lives. A visible segment whose section is missing or damaged has it derived again; refused
+    /// `rtdb.index/section-missing` where that is impossible (no empty fallback).
     pub async fn index(&self, source: &SectionSource, key: &SectionKey, range: &KeyRange) -> Result<IndexSections> {
         source.sections(&self.head, key, range, self.version).await
     }

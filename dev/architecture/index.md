@@ -53,8 +53,7 @@ The writer derives them at apply from the row it writes and the before-image it 
   This is a staged generation's backfill, and the persistent repair of a section a merge could not carry; a domain whose databases declare no index runs `NoIndexes`.
 - `repaired_sections_at(snapshot, storage, key, range, cut, repair)` is the one read path: every live segment's head section and the section beside every live file of the table, under the lineage's erase ledgers.
   A file whose rows all predate the key's generation holds none of its entries and is passed over; a file whose section is missing, does not match its digest or does not decode has it derived again through the `Repair` it is given, so the answer is the same and there is no decline.
-  `sections_at` is the same read for a reader holding no derivation: a missing section refuses `rtdb.index/section-missing` and a damaged one `rtdb.index/corrupt-section`.
-  The typed adapter read (`OrderedRanges::index_entries`) reads ordered-index entries through `repaired_sections_at`; the SHARD-v2 `SectionSource` reads through `sections_at` until it is handed a `Repair` (`status/ix-model.md`, shard needs).
+  The typed adapter read (`OrderedRanges::index_entries`) reads ordered-index entries through `repaired_sections_at`; a pinned shard cut's `SectionSource` reads through it too, handing it the memory it is charged to and the typed store's derivation at the pinned head, so a missing or damaged section of a shard's file is derived again in memory (nothing is enqueued; each shard's own maintenance writes it back); an index no definition maintains refuses `rtdb.index/section-missing`.
 
 ## Status
 

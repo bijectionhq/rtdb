@@ -6,7 +6,7 @@
 //! rows and writes each beside the file it publishes for the table; a merge writes its inputs' sections, netted, beside
 //! its output. Nothing derived is logged: every replica derives the same entries from the same log.
 //!
-//! A read at a cut ([`sections_at`]) takes every live segment's head section and the section of every live file of the
+//! A read at a cut ([`repaired_sections_at`]) takes every live segment's head section and the section of every live file of the
 //! table, under the lineage's erase ledgers. Coverage is exact: a live file that holds a row written at or after the
 //! index's generation and whose section is missing or damaged has it derived again ([`SectionDerivation`]) from the
 //! file's rows and the versions they retract, and the answer is the same; there is no decline.
@@ -215,13 +215,6 @@ pub async fn repaired_sections_at(
     snapshot: &Snapshot, storage: &Arc<BufferPool>, key: &SectionKey, range: &KeyRange, cut: u64, repair: Repair<'_>,
 ) -> Result<IndexSections> {
     read_sections(snapshot, storage, key, range, cut, Some(repair)).await
-}
-
-/// [`repaired_sections_at`] for a reader that holds no [`SectionDerivation`] (a pinned shard cut until SHARD-v2 hands it
-/// one): a visible file whose section is missing refuses `rtdb.index/section-missing`, and a damaged one
-/// `rtdb.index/corrupt-section`.
-pub async fn sections_at(snapshot: &Snapshot, storage: &Arc<BufferPool>, key: &SectionKey, range: &KeyRange, cut: u64) -> Result<IndexSections> {
-    read_sections(snapshot, storage, key, range, cut, None).await
 }
 
 async fn read_sections(

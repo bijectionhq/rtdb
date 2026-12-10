@@ -105,7 +105,7 @@ async fn a_typed_write_to_an_indexed_table_commits_and_its_entries_are_read_thro
     let cut = reads.pin_cut_for(&BTreeSet::from([Place::Home]), at).await.unwrap();
     let part = cut.part(ShardId::HOME).unwrap();
     let key = section_key(&parts_definition(), "by_part", generation_of(part.head())).unwrap();
-    let source = SectionSource::new(buffers_of(&database));
+    let source = SectionSource::new(buffers_of(&database), MemoryBudget::new(1 << 24));
     let sections = part.index(&source, &key, &(Vec::new(), Vec::new())).await.unwrap();
     let row = rtdb_format::place::row_key(b"home", b"r1");
     assert_eq!(rows_at(&sections, b"b"), [row], "the row's newest version asserts its entry");
@@ -185,4 +185,31 @@ async fn a_decided_typed_write_applied_without_its_index_reads_is_refused_read_s
         }
     }
     panic!("a typed write to an indexed table applied with no index reads ({applied} frames)");
+}
+
+/// What repairs a visible file's section in a pinned shard cut: the derivation `SectionSource` hands the one read path
+/// is the typed store's over the head's own definitions. A file's section derived again holds the entries its rows
+/// wrote; a key naming no index of the head (a generation never staged) is refused `section-missing`, so a repair
+/// that cannot happen never answers an empty set. (The end-to-end read over a flushed file whose section object is
+/// deleted needs a flushing shard harness; the one read path itself is `repaired_sections_at`.)
+#[tokio::test]
+async fn a_pinned_shard_derives_a_section_again_through_the_head_s_definitions_and_refuses_an_unknown_index() {
+    use rtdb_fold_persisted::index::Projections;
+
+    let database = Database::new();
+    let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await;
+    let at = write_parts(&mut home).await;
+    let reads = reads_of(&database, [home.reader()]);
+    let cut = reads.pin_cut_for(&BTreeSet::from([Place::Home]), at).await.unwrap();
+    let head = cut.part(ShardId::HOME).unwrap().head();
+    let maintained = rtdb_tx::typed::derive::TypedProjections.maintained(head, &buffers_of(&database)).await.unwrap();
+
+    let key = section_key(&parts_definition(), "by_part", generation_of(head)).unwrap();
+    assert!(maintained.keys.contains(&key), "the head's definitions maintain the index the cut reads");
+    let empty = maintained.derivation.derive(&key, &[], &Default::default()).unwrap();
+    assert!(empty.entries().is_empty(), "a file holding no rows derives a section holding no entries");
+
+    let unknown = section_key(&parts_definition(), "by_part", generation_of(head) + 7).unwrap();
+    let refused = maintained.derivation.derive(&unknown, &[], &Default::default()).unwrap_err();
+    assert_eq!(refused.code.name, rtdb_fold_core::errors::SECTION_MISSING.name, "an index no definition maintains is not repaired as empty");
 }

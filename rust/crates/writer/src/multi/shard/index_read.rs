@@ -2,37 +2,49 @@
 //!
 //! A secondary-index read at a cut `v` sees exactly the rows visible at `v`: the head section the writer derived at
 //! apply, and the section written beside each segment (file) visible at `v`. There is one read path for them,
-//! [`rtdb_fold_persisted::index::sections_at`], the one an ordinary read reaches through `OrderedRanges::index_entries`;
-//! a [`SectionSource`] hands a pinned shard's state to it with the storage the files are read through. The owned
+//! [`rtdb_fold_persisted::index::repaired_sections_at`], the one an ordinary read reaches through
+//! `OrderedRanges::index_entries`; a [`SectionSource`] hands a pinned shard's state to it with the storage the files are
+//! read through, the memory a repair is charged to and the typed store's derivation at the pinned head. The owned
 //! [`IndexSections`] it returns holds the sections and the erase mask, so a statistics phase and a scoring phase read
 //! them through [`IndexSections::read`] from the one pinned snapshot. The pin ([`super::ReadPin`]) keeps every segment
 //! the sections name from being compacted away or retired while the cut lives.
 //!
-//! A segment visible at the cut that has no section of the index is refused `rtdb.index/section-missing` by
-//! `sections_at`: an empty set would silently drop that segment's rows from counts and BM25 statistics. There is no
-//! empty fallback.
+//! A segment visible at the cut whose section of the index is missing or damaged has it derived again from its own rows
+//! and their histories, in memory, exactly as the unsharded read does: nothing is enqueued, each shard being its own
+//! database whose maintenance backfills and repairs the stored section (`JobKind::Sections`). Where the derivation
+//! cannot (the key names no index the head's definitions maintain) the read is refused `rtdb.index/section-missing`:
+//! an empty set would silently drop that segment's rows from counts and BM25 statistics. There is no empty fallback.
+//! `IndexBuilding` is a write-side refusal (a define staging an index that is still backfilled) and is decided by the
+//! shard's writer like any typed submission; a read of a staged generation is repaired like any other.
 
 use std::sync::Arc;
 
 use rtdb_fold_persisted::head::HeadState;
-use rtdb_fold_persisted::index::sections_at;
+use rtdb_budget::memory::MemoryBudget;
+use rtdb_fold_persisted::index::{Projections, Repair, repaired_sections_at};
 pub use rtdb_fold_persisted::index::{IndexSections, SectionKey};
 use rtdb_format::index_key::KeyRange;
+use rtdb_tx::typed::derive::TypedProjections;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{coord::Version, error::Result};
 
-/// Where the sections of an index are read from: the storage the files of a pinned shard's segments are read through.
+/// Where the sections of an index are read from: the storage the files of a pinned shard's segments are read through,
+/// and the memory the rows a repair reads are charged to.
 #[derive(Clone)]
 pub struct SectionSource {
     storage: Arc<BufferPool>,
+    memory: Arc<MemoryBudget>,
 }
 
 impl SectionSource {
-    pub fn new(storage: Arc<BufferPool>) -> Self { Self { storage } }
+    pub fn new(storage: Arc<BufferPool>, memory: Arc<MemoryBudget>) -> Self { Self { storage, memory } }
 
     /// The sections of `key` within `range` that `head` reads at `cut`: its head sections and the section beside each
-    /// live file of the table. Refused `rtdb.index/section-missing` for a visible file with none.
+    /// live file of the table, each missing or damaged one derived again. Refused `rtdb.index/section-missing` where the
+    /// head's definitions maintain no such index.
     pub async fn sections(&self, head: &HeadState, key: &SectionKey, range: &KeyRange, cut: Version) -> Result<IndexSections> {
-        sections_at(head.snapshot(), &self.storage, key, range, cut.0).await
+        let maintained = TypedProjections.maintained(head, &self.storage).await?;
+        let repair = Repair { memory: &self.memory, derivation: maintained.derivation.as_ref() };
+        repaired_sections_at(head.snapshot(), &self.storage, key, range, cut.0, repair).await
     }
 }
