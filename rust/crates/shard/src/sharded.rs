@@ -1715,10 +1715,9 @@ impl ShardedCore for WriterCore {
     }
 
     async fn resolve_family_before_flush(&mut self) -> Result<()> {
-        let mut erasure = self.erasure_work();
-        erasure.finish_owed_erasure().await?;
-        erasure.resolve_family_erasures().await?;
-        erasure.require_family_resolved()
+        // SHARD-v2 R52, §5.1 K12: no flush waits on a member's resolution; a scoped member's derived erase is driven by the
+        // erase's due. The owed entry is finished, as today's cut finishes it.
+        self.erasure_work().finish_owed_erasure().await
     }
 
     async fn shard_enforce_flush(&mut self) -> Result<()> {

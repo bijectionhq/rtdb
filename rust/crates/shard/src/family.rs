@@ -16,10 +16,8 @@
 //! rows, signed sections, ranked statistics and change pages alike, whether the owner holds it in its live rows, its own
 //! files or a base it adopted by reference. No owner read waits for any member's resolution of the erase.
 //!
-//! A sharded member still resolves each family erase once, on home, as a global record at a version `vg` of the one
-//! version line (SHARD-v2 R5c, [`super::writer`]), until that resolution is retired: home resolves before its batch, and
-//! a shard other than home refuses its batch, retryably, until it has folded home's resolution ([`awaits_resolution`]).
-//! No read consults it.
+//! No member resolves a family erase through home's stream (SHARD-v2 R52): no shard waits for one before its batch or its
+//! flush, and a member that switched to the scoped erase resolves by its derived erase (§5.1 K12).
 //!
 //! The fresh read goes to the object store through the reader, as the unsharded path does, and never through home, so a
 //! shard writer or reader in another process reads the family root's ledger without home's process. Nothing here runs
@@ -27,8 +25,8 @@
 
 use std::sync::Arc;
 
-use rtdb_fold_core::erasure::{FamilyErase, LedgerMark, LineageErasures, PublicationAdmission, admit_publication};
-use rtdb_fold_persisted::{head::HeadState, history::ShardPlacement, ledger::erase_ledger::{AncestorMarks, ErasureReader}};
+use rtdb_fold_core::erasure::{LedgerMark, LineageErasures, PublicationAdmission, admit_publication};
+use rtdb_fold_persisted::{head::HeadState, ledger::erase_ledger::{AncestorMarks, ErasureReader}};
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::error::Result;
 use uuid::Uuid;
@@ -183,11 +181,4 @@ pub fn admit_owner(head: &HeadState, committed: &Arc<LineageErasures>) -> HeadSt
     let mut masks = (**committed).clone();
     masks.extend(own);
     head.with_lineage_erasures(Arc::new(masks))
-}
-
-/// Whether any of the family erases `owed` is one home has not resolved as far as `placement` has folded: a resolution
-/// closes each unit it names in the erased-units ledger of every shard at its own version, so a unit still open there
-/// is one whose resolution this placement map does not hold (SHARD-v2 R5c). Only the writer's batch consults it.
-pub(super) fn awaits_resolution(owed: &[FamilyErase], placement: &ShardPlacement) -> bool {
-    owed.iter().any(|erase| erase.units.iter().any(|unit| !placement.is_unit_erased(unit)))
 }

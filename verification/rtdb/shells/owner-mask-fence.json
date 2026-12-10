@@ -15,7 +15,7 @@
         "rust/crates/shard/src/writer.rs"
       ],
       "require": {
-        "an owner's write fence reads the committed mask afresh before every batch and installs it under every decision (SHARD-v2 R52, R53)": "pub\\(super\\)\\s*async\\s*fn\\s*hold_family\\(\\&mut\\s*self\\)\\s*\\->\\s*Result<\\(\\)>\\s*\\{\\s*self\\.hold_committed\\(\\)\\.await\\?;\\s*self\\.hold_family_resolved\\(\\)\\.await\\s*\\}"
+        "an owner's write fence reads the committed mask afresh before every batch and installs it under every decision (SHARD-v2 R52, R53)": "pub\\(super\\)\\s*async\\s*fn\\s*hold_family\\(\\&mut\\s*self\\)\\s*\\->\\s*Result<\\(\\)>\\s*\\{\\s*self\\.hold_committed\\(\\)\\.await\\s*\\}"
       }
     },
     {

@@ -153,9 +153,6 @@ pub struct ShardWriter {
     family: Arc<FamilyClosure>,
     /// The lineage erasures the pipeline decides under now.
     erasures: Arc<LineageErasures>,
-    /// The family erases, by issuer and position, whose resolution this writer, home, appended since it was built
-    /// (SHARD-v2 R5c): its member's ledger entry for one lands later, so its erase stays unresolved until then.
-    family_resolved: BTreeSet<([u8; 16], u64)>,
     /// This shard's expiry sweep over the places it owns at its cut (SHARD-v2 R11); inspecting until a pass arms it.
     expiry: rtdb_writer::expiry::Schedule,
     /// The clock the sweep arms its timer on and bounds its nominations by; `None` runs no sweep. No decision reads it.
@@ -226,7 +223,7 @@ impl ShardWriter {
             unpublished, buffers, port, claims, clock, globals_through, adopted: BTreeSet::new(), readmitted: BTreeSet::new(), unrooted_base: false, census_before_merge: BTreeMap::new(), progress, last_frame: None,
             uncertain: false,
             peers: None,
-            family, erasures, family_resolved: BTreeSet::new(),
+            family, erasures,
             expiry: Default::default(), arming: None, typed_places: rtdb_tx::typed::placer::declared_place, calibration_due: true,
             system_nonce: *uuid::Uuid::new_v4().as_bytes(), system_sequence: 0, staging: None, attaching: BTreeMap::new(),
             cascaded: BTreeSet::new(),
@@ -521,8 +518,7 @@ impl ShardWriter {
     /// decision of the batch, a cross-shard coordinator's included, then reads its pipeline's lineage erasures. Nothing
     /// was submitted, so a failure here leaves no outcome unknown.
     pub(super) async fn hold_family(&mut self) -> Result<()> {
-        self.hold_committed().await?;
-        self.hold_family_resolved().await
+        self.hold_committed().await
     }
 
     /// The owner's write fence (SHARD-v2 R52, R53): every decision of the batch reads the committed family mask, read afresh
@@ -1254,9 +1250,6 @@ impl ShardWriter {
             // erased-units ledger, in the placement map its root persists and a replay of home's log rebuilds.
             let closed: Vec<[u8; 32]> = rtdb_tx::erased_units::closed_by(tx.effects()).into_iter().map(|digest| digest.0).collect();
             self.close_units(&closed, global.version)?;
-            // A fork family member's resolution erases the versions of this shard's own rows that carry its units
-            // (SHARD-v2 R5c), at the record's version: a write decided below it is erased, one above it is refused.
-            self.fold_resolution(&tx, global.version).await?;
             // A definition that ends an escrowed bound deletes the bound's blocks lying here, at the record's version (SHARD-v2 R59).
             self.fold_bound_blocks(&tx, global.version).await?;
         }

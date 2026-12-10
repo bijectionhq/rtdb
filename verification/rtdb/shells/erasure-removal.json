@@ -158,10 +158,10 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/writer/resolve.rs"
+        "rust/crates/shard/src/writer/routers.rs"
       ],
       "require": {
-        "a shard's family erase resolution is admitted as an erase (K11)": "self\\.admit_quota\\(0,\\ 0,\\ true\\)\\.await\\?"
+        "a shard's family erase resolution is admitted as an erase (K11)": "self\\.admit_quota\\(kernel\\.admission_bytes\\(\\)\\?,\\s*max_l0,\\s*true\\)\\.await"
       }
     },
     {

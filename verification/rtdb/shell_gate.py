@@ -508,8 +508,8 @@ class ShellTests(unittest.TestCase):
              'if last.is_some_and(|last| marked.is_none_or(|marked| marked < last)) {',
              ('if false {',)),
             ('a member that scopes its erases resolves a family erase by its derived erase, a write-free scoped Xact (SHARD-v2 §5.1 K12)',
-             'if self.head().meta.shard_placement().scopes_erasure() && self.peers.is_some() {\n            return self.derive_erase(resolution).await;',
-             ('if false && self.peers.is_some() {\n            return self.derive_erase(resolution).await;',)),
+             '"A placed member that has not switched to the scoped erase resolves no family erase"));\n        }\n        self.derive_erase(resolution).await',
+             ('"A placed member that has not switched to the scoped erase resolves no family erase"));\n        }\n        Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED, "unresolved"))',)),
             ("a scoped grant's participants are every owner of each family place and each anchor (SHARD-v2 §5.1 K5, X11)",
              'places.chain(anchors).chain(units).collect()',
              ('anchors.chain(units).collect()',)),
@@ -967,8 +967,8 @@ class ShellTests(unittest.TestCase):
              'if erasing { self.unpublished.admit_erasing(bytes, max_l0) } else { self.unpublished.admit(bytes, max_l0) }',
              ('if erasing { self.unpublished.admit(bytes, max_l0) } else { self.unpublished.admit_erasing(bytes, max_l0) }', 'self.unpublished.admit_erasing(bytes, max_l0)')),
             ("a shard's family erase resolution is admitted as an erase (K11)",
-             'self.admit_quota(0, 0, true).await?',
-             ('self.admit_quota(0, 0, false).await?',)),
+             'self.admit_quota(kernel.admission_bytes()?, max_l0, true).await',
+             ('self.admit_quota(kernel.admission_bytes()?, max_l0, false).await',)),
             ('each database is evaluated against its own standing (K11)',
              'let behind = registry.of(db_id);',
              ('let behind = registry.of(Uuid::nil());',)),
@@ -1230,8 +1230,8 @@ class ShellTests(unittest.TestCase):
             ("    admission.require_cut(version)?;\n    for (_, head) in &heads { admission.require_resolved_at(head.shard_placement())?; }\n    let heads",))
         self.check_forbidden_replacements(
             shell, "no read gate waits on a member's resolution of a family erase (SHARD-v2 R52)",
-            "/// Whether any of the family erases `owed`",
-            ("pub fn require_resolved_in(masks: &LineageErasures, placement: &ShardPlacement) -> Result<()> { Ok(()) }\n/// Whether any of the family erases `owed`",))
+            "/// An owner's state as a read admitted under `committed`",
+            ("pub fn require_resolved_in(masks: &LineageErasures, placement: &ShardPlacement) -> Result<()> { Ok(()) }\n/// An owner's state as a read admitted under `committed`",))
 
     def test_a_frozen_flush_masks_attached_unit_rows_and_their_entries(self):
         shell = "captured-erasure"
@@ -4608,81 +4608,6 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
-    def test_a_family_erase_is_resolved_on_home_over_every_shard_and_waited_for_by_the_others(self):
-        shell = "family-resolve"
-        for law, original, replacement in (
-            ("home's resolution of a family erase asks a global grant, so it gates every shard but home through its version (SHARD-v2 §5 V6', R5c)",
-             "global: true }],", "global: false }],"),
-            ("the resolution's unit seek reads every shard at the version below its own (SHARD-v2 R5c)",
-             "cross::resolve_kernel_across(&mut self.pipeline, &buffers, peers, self.shard, &kernel, admission,",
-             "cross::resolve_kernel_across(&mut self.pipeline, &buffers, None, self.shard, &kernel, admission,"),
-            ("only home appends a family erase's resolution (SHARD-v2 R5c)",
-             "if self.shard != ShardId::HOME {\n            return Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED, \"Only home",
-             "if false {\n            return Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED, \"Only home"),
-            ("home resolves each family erase it has not resolved before its batch (SHARD-v2 R5c)",
-             "self.family_resolved.insert(key);", "let _ = key;"),
-            ("a shard other than home refuses its batch, retryably, until home's resolution is folded on it (SHARD-v2 R5c)",
-             "if self.awaits_home_resolution(&owed) {\n            return Err(", "if false {\n            return Err("),
-            ("a shard that refuses first takes what home forwarded, since the resolution is a global only a grant or a catch-up ships (SHARD-v2 R5c)",
-             "self.catch_up().await?;", "let _ = ();"),
-            ("a shard folds a resolution into the rows it owns, at the record's version (SHARD-v2 R5c)",
-             "shard: own })?.with_kept_owner(own);", "shard: ShardId::HOME })?.with_kept_owner(own);"),
-            ("a shard folds a resolution into the rows it owns, at the record's version (SHARD-v2 R5c)",
-             "&rtdb_tx::transact::OwnedBy { placement: &placement, shard: own }", "&rtdb_tx::transact::ByPlace::new(|_| true)"),
-            ("a record at or below the shard's head folds nothing again (SHARD-v2 R5c)",
-             "|| version.0 <= self.pipeline.durable().cut().basis.position()", "|| false"),
-            ("a resolution whose grant wrote nothing releases its versions, so home's gate does not wait on them (SHARD-v2 R5c)",
-             "Ok(Decision::Answer(receipt)) => {\n                self.release_granted(versions).await;\n",
-             "Ok(Decision::Answer(receipt)) => {\n"),
-            ("a shard writer's hold of the family closure ends in its resolution hold (SHARD-v2 R5c)",
-             "        self.hold_committed().await?;\n        self.hold_family_resolved().await\n    }", "        self.hold_committed().await?;\n        Ok(())\n    }"),
-            ("a shard applies a resolution global to its own rows before any later version (SHARD-v2 R5c)",
-             "            self.fold_resolution(&tx, global.version).await?;\n", ""),
-            ("a replay of home's log folds each resolution global into the rows the shard owns, as the live shard does (SHARD-v2 R5c)",
-             "            fold_resolution(state, buffers, global.version, &global.sections, own).await?;\n", ""),
-            ("home's part folds its own frames whole, and a replay folds a resolution's effects only at a version above its head (SHARD-v2 R5c)",
-             "\n        || version.0 <= state.cut().basis.position()", ""),
-            ("a kernel decision's unit seek reads the other shards' rows through the peer read rounds, not this shard's head alone (SHARD-v2 R5c)",
-             "Some(peers) => resolve_keys_across(pipeline, buffers, peers, head, keys, admission, decide).await,",
-             "Some(_) => resolve_prefetched(pipeline, head, buffers, keys, admission, decide).await,"),
-            ("a database of shards resolves a family erase on home's writer with every writer at rest, then every shard folds it (SHARD-v2 R5c)",
-             "        self.resume();\n        self.rest().await?;\n        let home = self.writers.get_mut(",
-             "        self.rest().await?;\n        let home = self.writers.get_mut("),
-            ("a database of shards resolves a family erase on home's writer with every writer at rest, then every shard folds it (SHARD-v2 R5c)",
-             "        for writer in self.writers.values_mut() {\n            writer.catch_up().await?;\n        }\n        Ok(receipt)",
-             "        Ok(receipt)"),
-            ("a member of a database of shards resolves through home's writer, and waits for its shard runtime (SHARD-v2 R5c)",
-             "if !sharded && self.database.options.shards.get() > 1 {\n            return Ok(());\n        }",
-             "if false {\n            return Ok(());\n        }"),
-            ("an erase entry names the shard streams' databases its database owned when it wrote the entry (SHARD-v2 R5c)",
-             "resolves: owed.resolves(), scope, shards,", "resolves: owed.resolves(), scope, shards: Vec::new(),"),
-            ("an erase by unit on a database of shards is acknowledged only once its ledger entry is written and its family-resolution due armed (SHARD-v2 R5c)",
-             "Ok(receipt) if receipt.erasure.is_some() => database.ledger_sharded_erase(receipt).await,", "Ok(receipt) if receipt.erasure.is_some() => Ok(receipt),"),
-            ("a sharded erase writes its owed ledger entry, which arms the family-resolution due, then reports its dues (SHARD-v2 R5c)",
-             "self.erasure_work().finish_owed_erasure().await?;\n        self.erasure().report_due().await;\n        Ok(receipt)", "self.erasure().report_due().await;\n        Ok(receipt)"),
-            ("a sharded erase writes its owed ledger entry, which arms the family-resolution due, then reports its dues (SHARD-v2 R5c)",
-             "self.applied_through(receipt.basis.position()).await?;\n        self.erasure_work()", "self.erasure_work()"),
-            ("a resolution is awaited while any unit it names is open in the shard's erased-units ledger (SHARD-v2 R5c)",
-             "erase.units.iter().any(|unit| !placement.is_unit_erased(unit))", "erase.units.iter().any(|unit| placement.is_unit_erased(unit))"),
-            ("a fork family member's resolution closes each unit it names at its own version (SHARD-v2 R5c)",
-             "Effect::FamilyErase { units, .. } => units.iter().map(|unit| UnitDigest(*unit)).collect(),", "Effect::FamilyErase { .. } => Vec::new(),"),
-            ("an erase entry's shard streams are written once each and absent at N = 1 (SHARD-v2 R5c)",
-             "    #[serde(default, skip_serializing_if = \"Vec::is_empty\")]\n    pub shards:", "    #[serde(default)]\n    pub shards:"),
-            ("an erase is pending until every shard's database of the issuer is covered (SHARD-v2 R5c)",
-             "\n            || shards.iter().any(|shard| !evidence.covered.contains_key(shard))\n        {\n            return Ok(ErasureState::Pending",
-             "\n        {\n            return Ok(ErasureState::Pending"),
-            ("a member's resolution is purged only once every shard's database of the member is covered (SHARD-v2 R5c)",
-             "let shards = entry.shards();\n        if !evidence.covered.contains_key(member)",
-             "let shards = Vec::<uuid::Uuid>::new();\n        if !evidence.covered.contains_key(member)"),
-        ):
-            self.check_rejected_replacements(shell, law, original, (replacement,))
-
-        self.check_rejected_replacements(
-            "erased-units", "a root's erase by unit is purged only once every live family member purged its resolution (R5c)",
-            "family_purged(&site, &family, &mut routers, &mut kept_totals).await?",
-            ("Some(Vec::new())",),
-        )
-
     def test_the_family_purge_receipt_covers_each_members_work_and_counts_each_log_once(self):
         shell = "erased-units"
         work = "the family receipt includes every settled member's work and evidence"
@@ -5365,12 +5290,9 @@ class ShellTests(unittest.TestCase):
             ("a shard flush reads the ledgers afresh before it flushes, and runs what a root runs once the roots are cut",
              "self.resolve_family_before_flush().await?;\n        let mut root = self.sharded_or_refuse()?.flush_all().await?;",
              "let mut root = self.sharded_or_refuse()?.flush_all().await?;"),
-            ("a database of shards resolves its family erases through home before any flush freezes a shard's rows",
-             "erasure.resolve_family_erasures().await?;\n        erasure.require_family_resolved()\n    }\n\n    async fn shard_enforce_flush",
-             "erasure.require_family_resolved()\n    }\n\n    async fn shard_enforce_flush"),
-            ("a database of shards resolves its family erases through home before any flush freezes a shard's rows",
-             "erasure.finish_owed_erasure().await?;\n        erasure.resolve_family_erasures().await?;\n        erasure.require_family_resolved()\n    }\n\n    async fn shard_enforce_flush",
-             "erasure.finish_owed_erasure().await?;\n        erasure.resolve_family_erasures().await?;\n        Ok(())\n    }\n\n    async fn shard_enforce_flush"),
+            ("a database of shards finishes its owed erase entry before a flush and waits on no member's resolution (SHARD-v2 R52, §5.1 K12)",
+             "self.erasure_work().finish_owed_erasure().await\n    }\n\n    async fn shard_enforce_flush",
+             "Ok(())\n    }\n\n    async fn shard_enforce_flush"),
             ("a park resolves its family erases while the shard runtime runs, before it merges the shards",
              "            self.resolve_family_before_flush().await?;\n        }\n        let mut sharded = self.take_plane()",
              "        }\n        let mut sharded = self.take_plane()"),
@@ -11079,7 +11001,7 @@ class ShellTests(unittest.TestCase):
             ("a flush fence holds its files unrooted at the earlier of the marks (SHARD-v2 R52, R53)",
              "(Some(held), Some(read)) => Some(held.earliest(read)),", ("(Some(held), Some(_)) => Some(held),",)),
             ("an owner's write fence reads the committed mask afresh before every batch and installs it under every decision (SHARD-v2 R52, R53)",
-             "        self.hold_committed().await?;\n        self.hold_family_resolved().await", ("        self.hold_family_resolved().await",)),
+             "        self.hold_committed().await\n    }\n\n    /// The owner's write fence", ("        Ok(())\n    }\n\n    /// The owner's write fence",)),
             ("an owner's flush freezes its rows under the committed family mask read afresh (SHARD-v2 R52, R53)",
              "let (erased, mark) = self.fenced(head).await?;",
              ("let (erased, mark) = self.erased.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();",)),
@@ -12514,7 +12436,7 @@ class ShellTests(unittest.TestCase):
             ("a live shard deletes its blocks of an ended bound as it folds the definition, at its version (SHARD-v2 R59)",
              "self.fold_bound_blocks(&tx, global.version).await?;", ("",)),
             ("a replayed shard deletes its blocks of an ended bound as it folds the definition, at its version (SHARD-v2 R59)",
-             "fold_resolution(state, buffers, global.version, &global.sections, own).await?;\n            fold_bound_blocks(state, buffers, global.version, &global.sections, own).await",
+             "fold_table_free_meta(state, global.version, &global.sections)?;\n            fold_bound_blocks(state, buffers, global.version, &global.sections, own).await",
              ("fold_resolution(state, buffers, global.version, &global.sections, own).await",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)

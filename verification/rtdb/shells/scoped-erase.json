@@ -125,7 +125,7 @@
         "rust/crates/shard/src/writer/resolve.rs"
       ],
       "require": {
-        "a member that scopes its erases resolves a family erase by its derived erase, a write-free scoped Xact (SHARD-v2 §5.1 K12)": "if\\s*self\\.head\\(\\)\\.meta\\.shard_placement\\(\\)\\.scopes_erasure\\(\\)\\s*\\&\\&\\s*self\\.peers\\.is_some\\(\\)\\s*\\{\\s*return\\s*self\\.derive_erase\\(resolution\\)\\.await;"
+        "a member that scopes its erases resolves a family erase by its derived erase, a write-free scoped Xact (SHARD-v2 §5.1 K12)": "\"A\\s*placed\\s*member\\s*that\\s*has\\s*not\\s*switched\\s*to\\s*the\\s*scoped\\s*erase\\s*resolves\\s*no\\s*family\\s*erase\"\\)\\);\\s*\\}\\s*self\\.derive_erase\\(resolution\\)\\.await"
       }
     },
     {

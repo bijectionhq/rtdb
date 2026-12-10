@@ -119,6 +119,11 @@ impl ErasureWork<'_> {
         if !sharded && self.database.options.shards.get() > 1 {
             return Ok(());
         }
+        // SHARD-v2 R52, §5.1 K12: a placed database resolves only by a scoped member's derived erase; one that has not switched
+        // resolves nothing, its reads admitting the committed family mask and its versions leaving through the normal purge.
+        if sharded && !self.database.state().transactions.head().meta.shard_placement().scopes_erasure() {
+            return Ok(());
+        }
         self.finish_owed_erasure().await?;
         let resolved = async {
             for erase in self.database.erasure_reader.current().unresolved() {
