@@ -146,8 +146,12 @@ pub fn reach(snapshot: &Snapshot, submit: &Submit) -> Reach {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use rtdb_format::log_record::shard::{PlaceRange, ShardRecord};
     use rtdb_fold_persisted::history::DbHead;
+    use rtdb_typed::submit::{Key, RowDeadlineAddress, RowDeadlineEdit};
+    use rtdb_value::{place::row_key, row_deadline::Edit};
 
     use super::*;
 
@@ -168,6 +172,38 @@ mod tests {
     fn a_submission_naming_no_placed_table_is_home_s_work_and_reaches_no_place() {
         assert!(Reach::default().is_home());
         assert!(!reaching(&[], false).is_home());
+    }
+
+    #[test]
+    fn a_deadline_only_submit_routes_to_the_owner_of_its_row() {
+        let store = rtdb_unit_store::memory::writer();
+        let budget = rtdb_budget::memory::MemoryBudget::new(1 << 20);
+        let head = crate::transact::HeadState::empty(
+            rtdb_value::coord::SpaceId([3; 32]), DbHead::genesis([1; 16]), &store,
+            rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&budget)), rtdb_format::trie::TrieConfig::default(),
+            rtdb_keys::memory::lineage_keys(),
+        );
+        let table = TableName::new("app", "wake").unwrap().table_ref();
+        let class = PlacementClass::PlaceBy { column: KEY_PLACE_COLUMN.into() };
+        let snapshot = head.snapshot().with_declared_placements(&[(table.clone(), class.clone())].into()).unwrap();
+        let two = placement(2, 0x40, 0x80);
+        let (place, anchor) = (0u16..).map(|id| {
+            let place = id.to_be_bytes();
+            (place, place_in(snapshot.lineage_keys(), &class, &place))
+        }).find(|(_, anchor)| two.owner(*anchor).shard == ShardId(2)).unwrap();
+        let submit = Submit {
+            database_id: [0; 32], retry_key: vec![1], guards: vec![], alternative: None, within: None,
+            ops: vec![Mutation::RowDeadline(RowDeadlineEdit {
+                address: RowDeadlineAddress {
+                    key: Key { table, bytes: row_key(&place, b"duty").into() }, role: "work".into(),
+                },
+                edit: Edit::Cancel { event_id: uuid::Uuid::from_u128(1) },
+            })],
+        };
+        let reach = reach(&snapshot, &submit);
+        assert_eq!(reach.places(), &BTreeSet::from([anchor]));
+        assert_eq!(reach.anchor(&two), Some(anchor));
+        assert_eq!(reach.owners(&two), BTreeSet::from([ShardId(2)]));
     }
 
     #[test]

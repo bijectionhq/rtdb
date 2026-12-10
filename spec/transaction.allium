@@ -432,6 +432,7 @@ rule RefuseWriteExpiredAtItsCommit {
 }
 
 rule RefuseDeadlineOnAbsentRow {
+    -- In a placed table, a deadline edit routes to its row's owner even when the submit contains only deadline edits.
     -- A set or a move arms a row deadline only on a row present at the batch's commit time: live then in the batch's
     -- own overlay (Row::live_at), so a row the batch puts or adds to counts, and one never put, one the batch removes
     -- in any order, or one expired at the commit does not.

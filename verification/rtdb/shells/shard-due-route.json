@@ -2,6 +2,14 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/typed/src/submit.rs"
+      ],
+      "require": {
+        "a deadline-only submit names the deadline row's table for owner routing": "Mutation::RowDeadline\\(edit\\) => tables\\.extend\\(edit\\.address\\.key\\.typed_table\\(\\)\\),"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/writer/src/multi/shard/home_log.rs"
       ],
       "require": {

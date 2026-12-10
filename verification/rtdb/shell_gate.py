@@ -7401,6 +7401,8 @@ class ShellTests(unittest.TestCase):
     def test_a_shards_row_deadline_is_homes_and_resolved_to_its_owner_when_it_fires(self):
         shell = "shard-due-route"
         for law, original, replacement in (
+            ("a deadline-only submit names the deadline row's table for owner routing",
+             "Mutation::RowDeadline(edit) => tables.extend(edit.address.key.typed_table()),", "Mutation::RowDeadline(_) => {},"),
             ("a shard's frame settles through a writer that reports under home's database, never under its own (SHARD-v2 R4, R12)",
              "seat, rtdb_store::register::Db(self.db_log.database), sink.home,", "seat, rtdb_store::register::Db(self.db_log.database), rtdb_store::register::Db(self.db_log.database),"),
             ("a shard's frame names its shard as the hint of the deadlines it arms (SHARD-v2 R4)",

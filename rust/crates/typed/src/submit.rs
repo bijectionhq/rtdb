@@ -66,6 +66,10 @@ pub struct Key {
     pub bytes: Bytes,
 }
 
+impl Key {
+    fn typed_table(&self) -> Option<TableName> { TableName::new(&self.table.schema, &self.table.table) }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct RowDeadlineAddress {
     pub key: Key,
@@ -443,7 +447,8 @@ impl Submit {
                 Mutation::DropTable { table, .. } | Mutation::Put { table, .. } | Mutation::Delete { table, .. }
                 | Mutation::Retract { table, .. } => { tables.insert(table.clone()); }
                 Mutation::SweepExpired(entries) => tables.extend(entries.iter().map(|entry| entry.table.clone())),
-                Mutation::Add(_) | Mutation::Erase(_) | Mutation::RowDeadline(_) => {}
+                Mutation::RowDeadline(edit) => tables.extend(edit.address.key.typed_table()),
+                Mutation::Add(_) | Mutation::Erase(_) => {}
             }
         }
         tables
@@ -503,7 +508,7 @@ impl Submit {
                     rows.insert((table.clone(), row_key(place, id)));
                 }
                 Mutation::RowDeadline(edit) => {
-                    if let Some(table) = TableName::new(&edit.address.key.table.schema, &edit.address.key.table.table) {
+                    if let Some(table) = edit.address.key.typed_table() {
                         rows.insert((table, edit.address.key.bytes.to_vec()));
                     }
                 }
