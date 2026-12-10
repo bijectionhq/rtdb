@@ -2282,6 +2282,10 @@ message Refusal {
     // The certified distance bound required of calibration, when diagnosed.
     optional double expected_calibration_bound = 1;
   }
+  message VectorWork {
+    // When known, the strict omitted-distance bound needed to certify the requested continuation.
+    optional double expected_calibration_bound = 1;
+  }
 
   message GrantRootRotationStale {
     // Absent if the named root is not registered.
@@ -2690,8 +2694,10 @@ message Refusal {
     Empty invalid_read_witness = 78;
     // DEFINITE: a total configured to keep erased contributions reads an erasable field.
     Empty erased_aggregate_field = 79;
-    // The approximate vector read needs committed calibration that certifies the request.
+    // The read head is the router's activation and its first calibration is pending.
     VectorUncalibrated vector_uncalibrated = 80;
+    // The selected work or requested continuation exceeded the certified ranked window.
+    VectorWork vector_work = 81;
   }
   // A retained change feed masks a group an admitted erase covers; it never
   // refuses it.

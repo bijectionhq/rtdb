@@ -574,7 +574,7 @@ mod tests {
     }
 
     #[test]
-    fn default_vector_mode_scores_small_populations_exactly_and_refuses_uncalibrated_recall() {
+    fn default_vector_mode_scores_small_populations_exactly_and_enforces_the_flat_bound() {
         let read = vector_query(None);
         let mode = Nearness::Approximate { recall: F64(0.95) };
         let visible = [vector_row(b"a", b"p", [-1.0, 0.0]), vector_row(b"b", b"p", [0.0, 1.0])];
@@ -585,7 +585,7 @@ mod tests {
         assert_eq!(served, VectorServed { mode, exact: true, bound: F64(2.0), examined: 3 });
 
         let large: Vec<_> = (0u16..257).map(|id| vector_row(&id.to_be_bytes(), b"p", [1.0, 0.0])).collect();
-        assert!(vector_page(&read, &large, &[]).is_err());
+        assert_eq!(vector_page(&read, &large, &[]).unwrap_err().code.name, crate::errors::VECTOR_WORK.name);
         let mut filtered = read;
         filtered.predicate.filter = Some(Filter::Compare {
             column: Column::Id, op: crate::filter::Compare::Eq, value: Value::Id(vec![0, 0]),

@@ -10,7 +10,7 @@ use crate::protocol::proto::{
     refusal::{
         Erased, Expired, Fenced, Gone, GoneCause, GrantRootRotationStale, HeadMoved, LimitExceeded, LimitKind, Moved, NameTaken, OutOfWindow,
         OverloadDimension, Overloaded, Reason, RowAbsent, Suspended, Undone, Unsupported,
-        Unauthorized, VectorUncalibrated, WriterEpochStale,
+        Unauthorized, VectorUncalibrated, VectorWork, WriterEpochStale,
     },
 };
 
@@ -106,6 +106,10 @@ pub fn anomaly_refusal(error: &Anomaly) -> Option<Reason> {
         Kind::Unavailable(UnavailableKind::VectorUncalibrated) => Reason::VectorUncalibrated(VectorUncalibrated {
             expected_calibration_bound: error.expected_calibration_bound(),
         }),
+        Kind::Incorrect(IncorrectKind::LimitExceeded(AnomalyLimit::RowCount))
+            if error.code.name == rtdb_typed::errors::VECTOR_WORK.name => Reason::VectorWork(VectorWork {
+                expected_calibration_bound: error.expected_calibration_bound(),
+            }),
         Kind::Incorrect(IncorrectKind::HoldConflict) => Reason::HoldConflict(Empty {}),
         Kind::Incorrect(IncorrectKind::OutOfWindow) => Reason::OutOfWindow(OutOfWindow {
             latest_until_micros: error.context.get("latest-until").and_then(|until| until.as_i64()),
@@ -409,6 +413,14 @@ mod tests {
         assert_eq!(anomaly_refusal(&error.with_expected_calibration_bound(0.25)), Some(Reason::VectorUncalibrated(VectorUncalibrated {
             expected_calibration_bound: Some(0.25),
         })));
+    }
+
+    #[test]
+    fn vector_work_refusal_carries_a_continuations_diagnosed_bound() {
+        let error = Anomaly::from_code(rtdb_typed::errors::VECTOR_WORK, "continuation exceeds the certified window");
+        assert_eq!(anomaly_refusal(&error), Some(Reason::VectorWork(VectorWork { expected_calibration_bound: None })));
+        assert_eq!(anomaly_refusal(&error.with_expected_calibration_bound(0.25)),
+            Some(Reason::VectorWork(VectorWork { expected_calibration_bound: Some(0.25) })));
     }
 
     #[test]

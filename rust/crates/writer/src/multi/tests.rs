@@ -2220,13 +2220,19 @@ async fn the_actor_fences_a_move_at_its_settled_end() {
 async fn the_unsharded_writer_commits_router_stages_once_under_its_epoch() {
     use {
         rtdb_fold_core::erasure::LedgerMark,
-        rtdb_typed::index::generation::{Coverage, RouterGenerationId, RouterScope},
+        rtdb_typed::index::{generation::{Coverage, RouterGenerationId, RouterScope}, router::{RouterCalibration, RouterModel}},
     };
-    use rtdb_tx::typed::routers::{RouterChange, RouterCommit, RouterSample, RouterTraining};
+    use rtdb_tx::typed::derive::RowHistories;
+    use rtdb_tx::typed::routers::{
+        RouterCalibrationCommit, RouterChange, RouterCommit, RouterSample, RouterTraining, committed_routers,
+        router_generations_table, router_models_table,
+    };
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
-    let pipeline = crate::WriterHandle::new(cell.writer(DATABASE, 1).await);
+    let writer = cell.writer(DATABASE, 1).await;
+    let buffers = writer.buffers();
+    let pipeline = crate::WriterHandle::new(writer);
     let basis = pipeline.transact(put(1, 1, "before stage")).await.unwrap().basis;
     let epoch = pipeline.adapter_writer().await.unwrap().epoch;
     let scope = RouterScope {
@@ -2237,6 +2243,7 @@ async fn the_unsharded_writer_commits_router_stages_once_under_its_epoch() {
     let samples: Vec<_> = vectors.iter().map(|components| RouterSample { components, units: &units }).collect();
     let training = RouterTraining::fit(2, &samples).unwrap().unwrap();
     assert_eq!(training.units, units);
+    let model = RouterModel::decode(&training.model).unwrap();
     let request = RouterCommit { basis, change: RouterChange::Stage { scope: scope.clone(), training } };
     assert!(pipeline.commit_router(epoch + 1, LedgerMark::empty(), request.clone()).await.is_err());
     let staged = pipeline.commit_router(epoch, LedgerMark::empty(), request.clone()).await.unwrap();
@@ -2252,7 +2259,44 @@ async fn the_unsharded_writer_commits_router_stages_once_under_its_epoch() {
     assert!(pipeline.commit_router(epoch, LedgerMark::empty(), activate(staged.basis, 0)).await.is_err());
     let activated = pipeline.commit_router(epoch, LedgerMark::empty(), activate(staged.basis, 1)).await.unwrap();
     assert!(activated.basis.position() > staged.basis.position());
+
+    let measure = |at| {
+        let inputs: Vec<_> = samples.iter().map(|sample| sample.components).collect();
+        RouterCalibration::measure(&model, at, &inputs).unwrap()
+    };
+    let calibration = measure(activated.basis.version());
+    let publish = RouterCalibrationCommit { basis: activated.basis, id: id.clone(), calibration: calibration.clone(), units: BTreeSet::from([[3; 32]]) };
+    let wrong = RouterCalibrationCommit { calibration: measure(staged.basis.version()), ..publish.clone() };
+    assert!(pipeline.commit_router_calibration(epoch, LedgerMark::empty(), wrong).await.is_err());
+    let published = pipeline.commit_router_calibration(epoch, LedgerMark::empty(), publish.clone()).await.unwrap();
+    let replayed = pipeline.commit_router_calibration(epoch, LedgerMark::empty(), publish).await.unwrap();
+    assert!(replayed.replayed);
+    assert_eq!(replayed.basis, published.basis);
+    assert!(published.basis.position() > activated.basis.position());
+
+    let latest = pipeline.applied_head().await.unwrap();
+    let [lifecycle, models] = [router_generations_table(), router_models_table()];
+    let keys = [&lifecycle, &models].into_iter().map(|table| rtdb_fold_persisted::persisted::ReadKey::Range {
+        table: table.clone(), lo: Vec::new(), hi: Vec::new(),
+    }).collect();
+    for (basis, system_time, expected) in [(activated.basis, activated.system_time, None),
+        (published.basis, published.system_time, Some(calibration))] {
+        let cut = rtdb_value::coord::TimedCut { basis, system_time };
+        let held = rtdb_fold_persisted::persisted::read_with_limit(&latest, &buffers, &keys, cut, 1 << 20).await.unwrap();
+        let model_rows = held.catalog_rows(&models).unwrap();
+        let routers = committed_routers(&held.catalog_rows(&lifecycle).unwrap(), &model_rows, latest.snapshot()).unwrap();
+        let rtdb_format::event::StoredOperation::Put(model_row) = &model_rows[0][0].operation else { unreachable!() };
+        let Some(Value::Binary(provenance)) = model_row.get("training_units") else { unreachable!() };
+        let mut units = vec![2; 32];
+        if expected.is_some() { units.extend([3; 32]); }
+        assert_eq!(provenance, &units);
+        assert_eq!(routers.len(), 1);
+        assert_eq!(routers[0].generation.id(), &id);
+        assert_eq!(routers[0].activation(), Some(activated.basis.version()));
+        assert_eq!(routers[0].calibration, expected);
+    }
 }
+
 
 #[tokio::test]
 async fn a_continuous_writer_through_the_pipeline_still_cuts_and_a_follower_has_every_write() {

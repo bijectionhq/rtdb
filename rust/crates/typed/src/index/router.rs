@@ -2,7 +2,7 @@
 
 use std::{cmp::Ordering, collections::BTreeMap};
 
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::{coord::Version, error::{Anomaly, Result}};
 
 use super::projection::VectorRouting;
 
@@ -11,6 +11,7 @@ const MIN_LEAF: usize = 64;
 pub const FLAT_POPULATION: usize = 256;
 const MAX_DEPTH: usize = 10;
 const MAX_DIMENSIONS: usize = 4096;
+pub const MAX_CALIBRATION_SAMPLE: usize = 1024;
 const MAX_CALIBRATION_PROBES: usize = 16;
 const MAX_CALIBRATION_NEIGHBOURS: usize = 128;
 const BOUND_SLACK: f64 = 1e-8;
@@ -20,7 +21,6 @@ const BOUND_SLACK: f64 = 1e-8;
 pub struct RouterModel {
     dimensions: usize,
     root: Node,
-    calibration: Vec<Vec<u16>>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -53,8 +53,7 @@ impl RouterModel {
         let depth = (ratio.ilog2() as usize).div_ceil(2).min(MAX_DEPTH);
         let root = Node::train(points.clone(), depth);
         if matches!(root, Node::Leaf { .. }) { return Ok(None); }
-        let calibration = Self::calibrate(&root, &points);
-        Ok(Some(Self { dimensions, root, calibration }))
+        Ok(Some(Self { dimensions, root }))
     }
 
     pub fn for_generation(&self, generation: u64) -> LearnedRouting<'_> { LearnedRouting { generation, model: self } }
@@ -66,48 +65,10 @@ impl RouterModel {
         Ok(self.root.cells(&point))
     }
 
-    /// A cell budget measured on the place's own leave-one-out probes.
-    /// Readers independently verify the requested recall against the bound of unopened cells.
-    pub fn calibrated_cells(&self, limit: usize, recall: f64) -> Option<usize> {
-        if limit == 0 || !recall.is_finite() || !(0.0..=1.0).contains(&recall) || recall == 0.0 {
-            return None;
-        }
-        let required = (limit as f64 * recall).ceil() as usize;
-        if self.calibration.is_empty() { return None; }
-        let mut budget = 0;
-        for trial in &self.calibration {
-            let mut cells = trial.get(..limit)?.to_vec();
-            let (_, result, _) = cells.select_nth_unstable(required - 1);
-            budget = budget.max(usize::from(*result));
-        }
-        Some(budget)
-    }
-
-    fn calibrate(root: &Node, points: &[Vec<f64>]) -> Vec<Vec<u16>> {
-        let placement: Vec<_> = points.iter().map(|point| root.route(point)).collect();
-        let probes = points.len().div_ceil(MAX_CALIBRATION_PROBES);
-        (0..points.len()).step_by(probes).map(|test| {
-            let probe = &points[test];
-            let order: BTreeMap<_, _> = root.cells(probe).into_iter().enumerate()
-                .map(|(index, cell)| (cell.path, (index + 1) as u16)).collect();
-            let mut neighbours: Vec<_> = points.iter().enumerate().filter(|(index, _)| *index != test)
-                .map(|(index, point)| (dot(probe, point), index)).collect();
-            neighbours.sort_unstable_by(|left, right| right.0.total_cmp(&left.0).then(left.1.cmp(&right.1)));
-            neighbours.into_iter().take(MAX_CALIBRATION_NEIGHBOURS).map(|(_, index)| order[&placement[index]]).collect()
-        }).collect()
-    }
-
     pub fn encode(&self) -> Vec<u8> {
         let mut bytes = MAGIC.to_vec();
         bytes.extend_from_slice(&(self.dimensions as u16).to_be_bytes());
         self.root.encode(&mut bytes);
-        if !self.calibration.is_empty() {
-            bytes.push(self.calibration.len() as u8);
-            for trial in &self.calibration {
-                bytes.push(trial.len() as u8);
-                for cells in trial { bytes.extend_from_slice(&cells.to_be_bytes()); }
-            }
-        }
         bytes
     }
 
@@ -119,25 +80,107 @@ impl RouterModel {
         if count <= FLAT_POPULATION as u64 || matches!(root, Node::Leaf { .. }) {
             return Err(invalid_model());
         }
-        let mut calibration = Vec::new();
+        // A model written before activation-cut calibration may carry training-time trials.
+        // Validate that persisted encoding without admitting those trials for serving.
         if !bytes.is_empty() {
-            let [probes] = take(&mut bytes).ok_or_else(invalid_model)?;
-            if !(1..=MAX_CALIBRATION_PROBES).contains(&usize::from(probes)) { return Err(invalid_model()); }
-            let leaves = root.leaves();
-            for _ in 0..probes {
-                let [neighbours] = take(&mut bytes).ok_or_else(invalid_model)?;
-                if usize::from(neighbours) != MAX_CALIBRATION_NEIGHBOURS { return Err(invalid_model()); }
-                let trial = (0..neighbours).map(|_| {
-                    let cells = u16::from_be_bytes(take(&mut bytes).ok_or_else(invalid_model)?);
-                    if cells == 0 || usize::from(cells) > leaves { return Err(invalid_model()); }
-                    Ok(cells)
-                }).collect::<Result<_>>()?;
-                calibration.push(trial);
-            }
+            decode_trials(&mut bytes, root.leaves())?;
         }
         if !bytes.is_empty() { return Err(invalid_model()); }
-        Ok(Self { dimensions, root, calibration })
+        Ok(Self { dimensions, root })
     }
+
+    pub fn leaves(&self) -> usize { self.root.leaves() }
+}
+
+/// Exact neighbour ranks on a bounded sample at one generation's activation cut.
+/// Each trial records the probe-order position of each exact cosine neighbour's leaf.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RouterCalibration {
+    activated_at: Version,
+    trials: Vec<Vec<u16>>,
+}
+
+impl RouterCalibration {
+    pub fn activated_at(&self) -> Version { self.activated_at }
+
+    pub fn measure(model: &RouterModel, activated_at: Version, vectors: &[&[f32]]) -> Result<Self> {
+        if vectors.len() > MAX_CALIBRATION_SAMPLE { return Err(invalid_model()); }
+        if vectors.len() < 2 { return Ok(Self { activated_at, trials: Vec::new() }); }
+        let placement = vectors.iter().map(|vector| {
+            if vector.len() != model.dimensions { return Err(invalid_model()); }
+            normalized(vector).map(|point| model.root.route(&point)).ok_or_else(invalid_model)
+        }).collect::<Result<Vec<_>>>()?;
+        let stride = vectors.len().div_ceil(MAX_CALIBRATION_PROBES);
+        let trials = (0..vectors.len()).step_by(stride).map(|test| {
+            let probe = vectors[test];
+            let order: BTreeMap<_, _> = model.probe(probe)?.into_iter().enumerate()
+                .map(|(index, cell)| (cell.path, (index + 1) as u16)).collect();
+            let mut neighbours: Vec<_> = vectors.iter().enumerate().filter(|(index, _)| *index != test)
+                .map(|(index, point)| {
+                    let distance = cosine_distance(point.iter().copied(), probe.iter().copied()).ok_or_else(invalid_model)?;
+                    Ok((distance, index))
+                }).collect::<Result<_>>()?;
+            neighbours.sort_unstable_by(|left, right| left.0.total_cmp(&right.0).then(left.1.cmp(&right.1)));
+            Ok(neighbours.into_iter().take(MAX_CALIBRATION_NEIGHBOURS).map(|(_, index)| order[&placement[index]]).collect())
+        }).collect::<Result<_>>()?;
+        Ok(Self { activated_at, trials })
+    }
+
+    /// The smallest list count meeting the target on every measured trial.
+    pub fn cells(&self, limit: usize, recall: f64, leaves: usize) -> usize {
+        if limit == 0 || !recall.is_finite() || !(0.0 < recall && recall <= 1.0) { return leaves; }
+        self.trials.iter().map(|trial| {
+            let mut cells = trial[..limit.min(trial.len())].to_vec();
+            let required = (cells.len() as f64 * recall).ceil() as usize;
+            let (_, result, _) = cells.select_nth_unstable(required - 1);
+            usize::from(*result)
+        }).max().unwrap_or(leaves)
+    }
+
+    pub fn encode(&self) -> Vec<u8> {
+        let mut bytes = self.activated_at.0.to_be_bytes().to_vec();
+        bytes.push(self.trials.len() as u8);
+        for trial in &self.trials {
+            bytes.push(trial.len() as u8);
+            for cells in trial { bytes.extend_from_slice(&cells.to_be_bytes()); }
+        }
+        bytes
+    }
+
+    pub fn decode(mut bytes: &[u8], leaves: usize) -> Result<Self> {
+        let activated_at = Version(u64::from_be_bytes(take(&mut bytes).ok_or_else(invalid_model)?));
+        let trials = decode_trials(&mut bytes, leaves)?;
+        if !bytes.is_empty() { return Err(invalid_model()); }
+        Ok(Self { activated_at, trials })
+    }
+}
+
+fn decode_trials(bytes: &mut &[u8], leaves: usize) -> Result<Vec<Vec<u16>>> {
+    let [probes] = take(bytes).ok_or_else(invalid_model)?;
+    if usize::from(probes) > MAX_CALIBRATION_PROBES { return Err(invalid_model()); }
+    (0..probes).map(|_| {
+        let [neighbours] = take(bytes).ok_or_else(invalid_model)?;
+        if !(1..=MAX_CALIBRATION_NEIGHBOURS).contains(&usize::from(neighbours)) { return Err(invalid_model()); }
+        (0..neighbours).map(|_| {
+            let cells = u16::from_be_bytes(take(bytes).ok_or_else(invalid_model)?);
+            if cells == 0 || usize::from(cells) > leaves { return Err(invalid_model()); }
+            Ok(cells)
+        }).collect()
+    }).collect()
+}
+
+/// Cosine rescoring and calibration use the same arithmetic on the original f32 components.
+pub(crate) fn cosine_distance(
+    stored: impl ExactSizeIterator<Item = f32>, probe: impl ExactSizeIterator<Item = f32>,
+) -> Option<f64> {
+    if stored.len() != probe.len() { return None; }
+    let (dot, stored_norm, probe_norm) = stored.zip(probe).fold((0.0, 0.0, 0.0), |(dot, stored_norm, probe_norm), (stored, probe)| {
+        let stored = f64::from(stored);
+        let probe = f64::from(probe);
+        (dot + stored * probe, stored_norm + stored * stored, probe_norm + probe * probe)
+    });
+    let divisor = stored_norm.sqrt() * probe_norm.sqrt();
+    (divisor.is_finite() && divisor > 0.0).then(|| 1.0 - (dot / divisor).clamp(-1.0, 1.0))
 }
 
 impl Node {
@@ -325,6 +368,33 @@ mod tests {
     }
 
     #[test]
+    fn activation_calibration_round_trips_and_budgets_the_exact_cosine_neighbours() {
+        let training: Vec<[f32; 2]> = (0..512).map(|row| [1.0, row as f32 - 256.0]).collect();
+        let inputs: Vec<_> = training.iter().map(|point| point.as_slice()).collect();
+        let model = RouterModel::train(2, &inputs).unwrap().unwrap();
+        let sample = [[1.0, 5.0], [1.0, 11.0], [1.0, -9.0], [1.0, -22.0]];
+        let sample: Vec<_> = sample.iter().map(|vector| vector.as_slice()).collect();
+        let calibration = RouterCalibration::measure(&model, Version(23), &sample).unwrap();
+        let opened = calibration.cells(3, 2.0 / 3.0, model.leaves());
+        for (probe, trial) in sample.iter().zip(&calibration.trials) {
+            assert_eq!(trial.len(), 3);
+            assert!(trial.iter().filter(|&&position| usize::from(position) <= opened).count() >= 2);
+            let order = model.probe(probe).unwrap();
+            let nearest = sample.iter().filter(|point| *point != probe)
+                .min_by(|left, right| {
+                    let distance = |point: &[f32]| cosine_distance(point.iter().copied(), probe.iter().copied()).unwrap();
+                    distance(left).total_cmp(&distance(right))
+                }).unwrap();
+            assert_eq!(order[usize::from(trial[0]) - 1].path, model.for_generation(1).route(nearest));
+        }
+        let bytes = calibration.encode();
+        let restored = RouterCalibration::decode(&bytes, model.leaves()).unwrap();
+        assert_eq!(restored, calibration);
+        assert_eq!(restored.activated_at(), Version(23));
+        assert!(RouterCalibration::decode(&bytes[..bytes.len() - 1], model.leaves()).is_err());
+    }
+
+    #[test]
     fn calibrated_cell_order_bounds_the_distance_of_every_member() {
         let points: Vec<[f32; 2]> = (0..512).map(|row| [1.0, row as f32 - 256.0]).collect();
         let source: Vec<_> = points.iter().map(|point| point.as_slice()).collect();
@@ -332,7 +402,8 @@ mod tests {
         let probe = [-1.0, -0.5];
         let cells = model.probe(&probe).unwrap();
         assert!(cells.windows(2).all(|pair| pair[0].lower_bound <= pair[1].lower_bound));
-        let budget = model.calibrated_cells(64, 0.95).unwrap();
+        let calibration = RouterCalibration::measure(&model, Version(8), &source).unwrap();
+        let budget = calibration.cells(64, 0.95, model.leaves());
         assert!((1..=cells.len()).contains(&budget));
         let query = normalized(&probe).unwrap();
         let routing = model.for_generation(1);
@@ -345,13 +416,13 @@ mod tests {
 }
 
 use super::{generation::{RouterGeneration, RouterGenerationState}, section::SectionKey};
-use rtdb_value::coord::Version;
-
 /// A learned model as signed section derivation sees it at one captured basis.
 #[derive(Clone)]
 pub struct CommittedRouter {
     pub generation: RouterGeneration,
     pub model: RouterModel,
+    pub calibration: Option<RouterCalibration>,
+    pub lifecycle_time: rtdb_value::timestamp::Timestamp,
     pub key: SectionKey,
 }
 

@@ -461,7 +461,7 @@ pub fn decode_anomaly(wire: &Error) -> Anomaly {
         anomaly = anomaly.with_retry_after(delay);
     }
     if let Some(bound) = wire.expected_calibration_bound
-        && anomaly.is(&Kind::Unavailable(UnavailableKind::VectorUncalibrated))
+        && anomaly.admits_calibration_bound()
     {
         anomaly = anomaly.with_expected_calibration_bound(bound);
     }
@@ -526,6 +526,17 @@ mod tests {
         assert_eq!(decoded.expected_calibration_bound(), Some(0.25));
         let unrelated = Error { kind: ErrorKind::Unavailable as i32, ..wire };
         assert_eq!(decode_anomaly(&unrelated).expected_calibration_bound(), None);
+    }
+
+    #[test]
+    fn vector_work_diagnostics_survive_the_existing_row_count_wire_kind() {
+        let kind = Kind::Incorrect(IncorrectKind::LimitExceeded(NativeLimit::RowCount));
+        let error = Anomaly::from_code(kind.code(), "vector continuation").with_expected_calibration_bound(0.25);
+        let wire = encode_anomaly(&error);
+        assert_eq!(wire.kind, ErrorKind::IncorrectLimitExceeded as i32);
+        let decoded = decode_anomaly(&wire);
+        assert!(decoded.is(&kind));
+        assert_eq!(decoded.expected_calibration_bound(), Some(0.25));
     }
 
     #[test]

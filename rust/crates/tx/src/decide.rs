@@ -149,6 +149,10 @@ pub fn read_keys(
             let key = router.retry()?;
             Ok(BTreeSet::from([crate::transact::TransactState::receipt_read_key(&key.key, key.namespace)]))
         }
+        Request::RouterCalibration(router) => {
+            let key = router.retry()?;
+            Ok(BTreeSet::from([crate::transact::TransactState::receipt_read_key(&key.key, key.namespace)]))
+        }
     }
 }
 
@@ -222,6 +226,10 @@ pub(crate) fn dispatch(
         }
         Request::Router(router) => {
             crate::transact::decide::router::decide_router(view, router, context.frame, context.now)
+                .map(DispatchOutcome::Transaction)
+        }
+        Request::RouterCalibration(router) => {
+            crate::transact::decide::router::decide_calibration(view, router, context.frame, context.now)
                 .map(DispatchOutcome::Transaction)
         }
         Request::Publication(publication) => {

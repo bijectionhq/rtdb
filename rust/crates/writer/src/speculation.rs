@@ -390,7 +390,7 @@ impl SpeculativeHead {
     ) -> Result<(HeadState, BTreeSet<ReadKey>)> {
         let head = match request {
             Request::Write(write) => self.read_head(write)?,
-            Request::Source(_) | Request::Resolve(_) | Request::Router(_) => self.speculative()?,
+            Request::Source(_) | Request::Resolve(_) | Request::Router(_) | Request::RouterCalibration(_) => self.speculative()?,
             Request::Publication(_) => self.durable_read()?,
         };
         let keys = dispatch_read_keys(&head, request, authority)?;
@@ -416,7 +416,7 @@ impl SpeculativeHead {
         context: DecisionContext<'_>,
         resident: &HeadState,
     ) -> Result<SpeculationDecision> {
-        if !matches!(request, Request::Router(_)) || self.cut != resident.cut() {
+        if !matches!(request, Request::Router(_) | Request::RouterCalibration(_)) || self.cut != resident.cut() {
             return Err(order_error("A router decision requires its resident speculative head"));
         }
         self.decide_kernel_with_head(request, reads, context, Some(resident))
@@ -447,6 +447,7 @@ impl SpeculativeHead {
             Request::Source(step) => step.retry()?.key().clone(),
             Request::Resolve(resolution) => resolution.retry().0,
             Request::Router(router) => router.retry()?,
+            Request::RouterCalibration(router) => router.retry()?,
             Request::Publication(_) => unreachable!("handled above"),
         };
         if self.deciding.contains_key(&identity) {

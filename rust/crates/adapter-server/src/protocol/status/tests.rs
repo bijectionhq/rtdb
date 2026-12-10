@@ -192,6 +192,7 @@ fn all_reasons() -> Vec<Reason> {
         Reason::InvalidReadWitness(Empty {}),
         Reason::ErasedAggregateField(Empty {}),
         Reason::VectorUncalibrated(refusal::VectorUncalibrated { expected_calibration_bound: Some(0.25) }),
+        Reason::VectorWork(refusal::VectorWork { expected_calibration_bound: Some(0.25) }),
         Reason::Internal(Empty {}),
         Reason::Cancelled(Empty {}),
     ]

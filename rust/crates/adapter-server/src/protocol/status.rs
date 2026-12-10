@@ -88,6 +88,7 @@ pub fn effect_for(verb: Verb, reason: &Reason, after_handoff: bool) -> RefusalEf
         | Reason::InvalidReadWitness(_)
         | Reason::ErasedAggregateField(_)
         | Reason::VectorUncalibrated(_)
+        | Reason::VectorWork(_)
         | Reason::Forbidden(_)
         | Reason::Unsupported(_)
         | Reason::HoldConflict(_)
@@ -138,7 +139,8 @@ pub fn status_code(reason: &Reason) -> Code {
         | Reason::ErasedAggregateField(_)
         | Reason::OutOfWindow(_)
         | Reason::AppendEnvelopeExceeded(_)
-        | Reason::LimitExceeded(_) => Code::InvalidArgument,
+        | Reason::LimitExceeded(_)
+        | Reason::VectorWork(_) => Code::InvalidArgument,
         Reason::Unsupported(_) => Code::Unimplemented,
         Reason::Overloaded(_) => Code::ResourceExhausted,
         Reason::Gone(_)

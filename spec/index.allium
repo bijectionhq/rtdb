@@ -257,8 +257,8 @@ rule RankFlatVectorsAtCut {
     -- The statistics phase counts inspected and covered candidates per place before the scoring phase reads candidates from those same pinned sections.
     -- The combined inspection bound applies across all selected places.
     -- Exact requests and small filtered populations rank exactly within the logical work bound.
-    -- An approximate request beyond the flat population bound requires committed calibration and cannot return a heuristic approximation in its absence.
-    -- A calibration refusal reports VectorUncalibrated and carries the required hit's distance when diagnosed.
+    -- An unmodelled place beyond the flat population bound refuses VectorWork without returning a heuristic approximation.
+    -- A continuation with insufficient certified recall refuses VectorWork and carries the required hit's distance when diagnosed.
     -- The omitted-cell certificate must strictly exceed that distance to certify the requested prefix.
     -- For a vector read witness, activation and taint change the ranking basis at the affected place.
     -- This dependency is checked even when those transitions write no row in the indexed table.
@@ -271,9 +271,22 @@ rule RankFlatVectorsAtCut {
             not state.erased.contains(v)
 }
 
+rule CalibrateLearnedVectorsAtActivation {
+    -- The writer pins the activation cut and measures the place router from at most 1,024 selected visible vectors and 16 exact-cosine probes.
+    -- The model row's next version commits the calibration, activation identity and every sampled unit behind the current erase fence.
+    -- An erase of a sample unit taints the generation and erases its model versions with their calibration.
+    when: VectorCalibrationCommitted(activated_at, measured_at, published_at)
+
+    ensures:
+        measured_at = activated_at
+        activated_at < published_at
+}
+
 rule RankLearnedVectorsAtCut {
     -- A learned read selects each place's active generation at its pinned cut.
-    -- It opens cells in conservative order using the model's calibration on the place's own data.
+    -- It opens cells in conservative order and uses the committed activation calibration to set its minimum list budget.
+    -- Only a large approximate ranking at the single activation cut may refuse VectorUncalibrated, while it remains the reader's applied head.
+    -- A retained cut after the reader advances, or a later cut awaiting publication, can serve from learned cells under the independent distance certificate and work bound.
     -- Covered filters run on entries before point reads and examined counts only passing vectors that receive an exact score.
     -- Small filtered populations open every cell.
     -- A certified prefix must satisfy the requested recall before the reader omits a cell.

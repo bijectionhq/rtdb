@@ -1,7 +1,7 @@
 //! Plans place router changes off the writer task using the existing signed section and row read paths.
 
 use std::{
-    collections::{BTreeSet, BinaryHeap},
+    collections::{BTreeMap, BTreeSet, BinaryHeap},
     sync::Arc,
 };
 
@@ -16,12 +16,12 @@ use rtdb_fold_persisted::{
 use rtdb_format::event::StoredOperation;
 use rtdb_value::index_key::split_ordered_place;
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_value::{error::Result, id::Iid, value::Value as StoredValue};
+use rtdb_value::{coord::{Cut, TimedCut}, error::Result, id::Iid, value::Value as StoredValue};
 use sha2::{Digest, Sha256};
 
 use {
-    super::{cells, derive::{RowHistories, TypedDerivation, registry_definitions, version_of}, routers::{RouterChange, RouterCommit, RouterSample, RouterTraining, committed_routers, router_generations_table, router_models_table}},
-    rtdb_typed::{index::router::{invalid_record as invalid_router_record, CommittedRouter}, derive::{section_keys, sliced_entry_key}, filter::ValidSelect, model::{ColumnType, Defined, IndexKind, TableName, Value}},
+    super::{cells, derive::{RowHistories, TypedDerivation, registry_definitions, version_of}, routers::{RouterCalibrationCommit, RouterChange, RouterCommit, RouterSample, RouterTraining, committed_routers, router_generations_table, router_models_table}},
+    rtdb_typed::{index::router::{invalid_record as invalid_router_record, CommittedRouter, MAX_CALIBRATION_SAMPLE, RouterCalibration}, derive::{section_keys, sliced_entry_key}, filter::ValidSelect, model::{ColumnType, Defined, IndexKind, TableName, Value}, query::VectorCandidates},
 };
 use {rtdb_value::unit_digest::UnitDigest, crate::transact::db_writer::whole_table};
 
@@ -35,14 +35,14 @@ struct Population {
 }
 
 impl Population {
-    fn add(&mut self, version: VersionId, admission: &mut Admission) -> Result<()> {
+    fn add(&mut self, version: VersionId, limit: usize, admission: &mut Admission) -> Result<()> {
         self.rows += 1;
         let priority = Sha256::new_with_prefix(b"rtdb.router.training-sample.v1\0")
             .chain_update(version.iid)
             .finalize()
             .into();
         let point = (priority, version);
-        if self.sample.len() < SAMPLE_LIMIT {
+        if self.sample.len() < limit {
             admission.charge(2 * std::mem::size_of_val(&point) as u64)?;
             self.sample.push(point);
         } else if let Some(mut worst) = self.sample.peek_mut()
@@ -58,6 +58,62 @@ impl Population {
 pub enum RouterMaintenance {
     AwaitingFlush,
     Commit(RouterCommit),
+    Calibrate(CalibrationTarget),
+}
+
+/// The generation and projection whose exact cohort the owner will hold at activation.
+pub struct CalibrationTarget {
+    router: CommittedRouter,
+    derivation: TypedDerivation,
+    defined: Defined,
+    column: String,
+}
+
+impl CalibrationTarget {
+    pub fn activation(&self) -> rtdb_value::coord::Version {
+        self.router.activation().expect("only active generations can be calibrated")
+    }
+
+    pub async fn measure(
+        self, head: &HeadState, buffers: &Arc<BufferPool>, memory: &Arc<MemoryBudget>,
+        cancelled: impl Fn() -> bool,
+    ) -> Result<Option<RouterCalibrationCommit>> {
+        let active = self.activation();
+        let id = self.router.generation.id();
+        let cut = TimedCut {
+            basis: Cut::new(head.cut().basis.database_id(), active.0),
+            system_time: self.router.lifecycle_time,
+        };
+        let key = rtdb_typed::index::section::SectionKey {
+            table: id.scope.table.clone(), identity: id.scope.projection, generation: id.scope.table_generation,
+        };
+        let missing = head.unresident([&key.table]);
+        let resident = if missing.is_empty() { head.clone() } else { head.make_resident(&missing).await? };
+        let range = VectorCandidates::flat_range(&id.scope.place);
+        let held = repaired_sections_at(
+            resident.snapshot(), buffers, &key, &range, active.0, Repair { memory, derivation: &self.derivation },
+        ).await?;
+        let mut sample = Population::default();
+        let mut sample_memory = Admission::read(memory)?;
+        let window = ValidSelect::At(cut.system_time.0).section_window();
+        for entry in held.read().scan_valid(&range, window, cut.system_time.0) {
+            if cancelled() { return Ok(None); }
+            sample.add(entry.version, MAX_CALIBRATION_SAMPLE, &mut sample_memory)?;
+        }
+        let mut admission = Admission::read(memory)?;
+        let Some(points) = sample_rows(
+            &resident, cut, buffers, memory, &self.defined, &self.column, self.router.model.dimensions(),
+            sample, &mut admission, &cancelled,
+        ).await? else { return Ok(None) };
+        let vectors: Vec<_> = points.iter().map(|(components, _)| components.as_slice()).collect();
+        let calibration = RouterCalibration::measure(&self.router.model, active, &vectors)?;
+        Ok(Some(RouterCalibrationCommit {
+            basis: head.cut().basis,
+            id: id.clone(),
+            calibration,
+            units: points.into_iter().flat_map(|(_, units)| units).collect(),
+        }))
+    }
 }
 
 pub async fn plan_router_maintenance(
@@ -105,6 +161,23 @@ pub async fn plan_router_maintenance(
             change,
         }))
     };
+    for router in &routers {
+        let scope = &router.generation.id().scope;
+        let Some(activated_at) = router.activation() else { continue };
+        if router.calibration.is_some() || activation_retired(head, router, activated_at)
+            || head.meta.definition_at(&scope.table, cut.system_time).map(|definition| definition.generation) != Some(scope.table_generation)
+        {
+            continue;
+        }
+        let Some(name) = TableName::new(&scope.table.schema, &scope.table.table) else { continue };
+        let Some(defined) = derivation.definitions.get(&name) else { continue };
+        let Some((index, ..)) = section_keys(&defined.def, scope.table_generation)
+            .find(|(.., key)| key.identity == scope.projection) else { continue };
+        let Some(IndexKind::Vector { column, .. }) = defined.def.index(index).map(|index| &index.kind) else { continue };
+        return Ok(Some(RouterMaintenance::Calibrate(CalibrationTarget {
+            router: router.clone(), derivation: TypedDerivation { definitions: BTreeMap::from([(name, defined.clone())]) }, defined: defined.clone(), column: column.clone(),
+        })));
+    }
     if let Some(change) = activation(head, &derivation, &routers).await? {
         return Ok(commit(change));
     }
@@ -114,6 +187,7 @@ pub async fn plan_router_maintenance(
         && snapshot.iter_segments(&lifecycle).next().is_some();
     let maintained: BTreeSet<_> = routers
         .iter()
+        .filter(|router| router.calibration.is_some() || router.activation().is_none_or(|at| !activation_retired(head, router, at)))
         .map(|router| &router.generation.id().scope)
         .collect();
     for defined in derivation.definitions.values() {
@@ -187,7 +261,7 @@ pub async fn plan_router_maintenance(
                 let mut population = Population::default();
                 let mut sample_memory = Admission::read(memory)?;
                 if needs_model {
-                    population.add(first, &mut sample_memory)?;
+                    population.add(first, SAMPLE_LIMIT, &mut sample_memory)?;
                 }
                 while entries
                     .peek()
@@ -198,7 +272,7 @@ pub async fn plan_router_maintenance(
                     }
                     let (_, version) = entries.next().expect("peeked place")?;
                     if needs_model {
-                        population.add(version, &mut sample_memory)?;
+                        population.add(version, SAMPLE_LIMIT, &mut sample_memory)?;
                     }
                 }
                 if population.rows <= FLAT_POPULATION {
@@ -222,6 +296,13 @@ pub async fn plan_router_maintenance(
         }
     }
     Ok(awaiting_flush.then_some(RouterMaintenance::AwaitingFlush))
+}
+
+fn activation_retired(
+    head: &HeadState, router: &CommittedRouter, at: rtdb_value::coord::Version,
+) -> bool {
+    router.lifecycle_time < head.catalog().fold().read_floor()
+        || head.meta.raised_floor().is_some_and(|floor| at.0 < floor.position)
 }
 
 async fn activation(
@@ -284,9 +365,30 @@ async fn train_population(
     population: Population,
     cancelled: &impl Fn() -> bool,
 ) -> Result<Option<RouterTraining>> {
+    let mut admission = Admission::read(memory)?;
+    let Some(held) = sample_rows(
+        head, head.cut(), buffers, memory, defined, column, dimensions, population, &mut admission, cancelled,
+    ).await? else { return Ok(None) };
+    let samples: Vec<_> = held.iter().map(|(components, units)| RouterSample { components, units }).collect();
+    RouterTraining::fit(dimensions, &samples)
+}
+
+type SampledVector = (Vec<f32>, BTreeSet<[u8; 32]>);
+
+async fn sample_rows(
+    head: &HeadState,
+    cut: TimedCut,
+    buffers: &Arc<BufferPool>,
+    memory: &Arc<MemoryBudget>,
+    defined: &Defined,
+    column: &str,
+    dimensions: usize,
+    population: Population,
+    admission: &mut Admission,
+    cancelled: &impl Fn() -> bool,
+) -> Result<Option<Vec<SampledVector>>> {
     let table = defined.def.table.table_ref();
     let points = population.sample.into_sorted_vec();
-    let mut admission = Admission::read(memory)?;
     let retained = (points.len() as u64)
         .saturating_mul(dimensions as u64)
         .saturating_mul(24);
@@ -304,7 +406,7 @@ async fn train_population(
             })
             .collect();
         let mut batch_memory = Admission::read(memory)?;
-        let reads = prefetch(head, buffers, &keys, head.cut(), &mut batch_memory).await?;
+        let reads = prefetch(head, buffers, &keys, cut, &mut batch_memory).await?;
         for (_, version) in batch {
             let event = reads
                 .point(&table, Iid(version.iid))?
@@ -331,11 +433,7 @@ async fn train_population(
             held.push((components, units));
         }
     }
-    let samples: Vec<_> = held
-        .iter()
-        .map(|(components, units)| RouterSample { components, units })
-        .collect();
-    RouterTraining::fit(dimensions, &samples)
+    Ok(Some(held))
 }
 
 #[cfg(test)]
@@ -356,9 +454,9 @@ mod tests {
             ordinal: 0,
         };
         for i in 0..rows {
-            forward.add(version(i), &mut forward_memory).unwrap();
+            forward.add(version(i), SAMPLE_LIMIT, &mut forward_memory).unwrap();
             reverse
-                .add(version(rows - i - 1), &mut reverse_memory)
+                .add(version(rows - i - 1), SAMPLE_LIMIT, &mut reverse_memory)
                 .unwrap();
         }
         assert_eq!(forward.rows, rows);

@@ -46,7 +46,7 @@ use rtdb_log::segment_log::{AppendFailure, Claim, retained_charge};
 use rtdb_tx::log_entry::RecordLog;
 use rtdb_tx::request::{FamilyResolution, Request, RequestKind, SourceRetry, SourceStep};
 use rtdb_typed::index::generation::{RouterGenerationState, RouterRetirement};
-use rtdb_tx::typed::routers::{RouterChange, RouterCommit, decode_generation, router_generations_table, router_models_table, router_row_id};
+use rtdb_tx::typed::routers::{RouterCalibrationCommit, RouterChange, RouterCommit, decode_generation, router_generations_table, router_models_table, router_row_id};
 use crate::speculation::{DecisionSnapshot, SnapshotMark, SpeculationDecision, SpeculativeHead};
 
 use super::flush::UploadedCut;
@@ -85,7 +85,7 @@ enum Submission {
     LeaseReleased { generation: u64, reply: Reply<()> },
     Ingest(Box<IngestBatch>, Reply<Ingested>),
     Publication(Box<PublicationRequest>, Reply<CatalogDecision>),
-    Router { writer_epoch: u64, planned: rtdb_fold_core::erasure::LedgerMark, request: Box<RouterCommit>, reply: Reply<Receipt> },
+    Router { writer_epoch: u64, planned: rtdb_fold_core::erasure::LedgerMark, request: Box<Request>, reply: Reply<Receipt> },
     RetireRouters {
         erased_at: Version, members: BTreeSet<Uuid>, models: BTreeSet<rtdb_value::id::Iid>, reply: Reply<BTreeSet<RouterRetirement>>,
     },
@@ -722,7 +722,15 @@ impl WriterHandle {
     pub async fn commit_router(
         &self, writer_epoch: u64, planned: rtdb_fold_core::erasure::LedgerMark, request: RouterCommit,
     ) -> Result<Receipt> {
-        self.request(|reply| Submission::Router { writer_epoch, planned, request: Box::new(request), reply }).await
+        self.request(|reply| Submission::Router { writer_epoch, planned, request: Box::new(Request::Router(request)), reply }).await
+    }
+
+    pub(super) async fn commit_router_calibration(
+        &self, writer_epoch: u64, planned: rtdb_fold_core::erasure::LedgerMark, request: RouterCalibrationCommit,
+    ) -> Result<Receipt> {
+        self.request(|reply| Submission::Router {
+            writer_epoch, planned, request: Box::new(Request::RouterCalibration(request)), reply,
+        }).await
     }
 
     /// Commits retirement for the router models the completed erase audit named, on every shard that holds a copy of
@@ -773,14 +781,32 @@ impl rtdb_maintenance::jobs::JobWriter for WriterHandle {
             return Ok(());
         }
         let Role::Writer(epoch) = self.status().role else { return Ok(()) };
-        let (head, publisher) = self.planned_head().await?;
-        let action = plan_router_maintenance(&head, &self.buffers, &self.memory, || cancellation.is_cancelled()).await?;
-        drop(head);
-        if cancellation.is_cancelled() { return Ok(()); }
-        match action {
-            Some(RouterMaintenance::AwaitingFlush) => self.flush().await.map(drop),
-            Some(RouterMaintenance::Commit(request)) => self.commit_router(epoch.0, publisher.planned, request).await.map(drop),
-            None => Ok(()),
+        let mut activation_pin = None;
+        loop {
+            let (head, publisher) = self.planned_head().await?;
+            let action = plan_router_maintenance(&head, &self.buffers, &self.memory, || cancellation.is_cancelled()).await?;
+            if cancellation.is_cancelled() { return Ok(()); }
+            match action {
+                Some(RouterMaintenance::AwaitingFlush) => return self.flush().await.map(drop),
+                Some(RouterMaintenance::Commit(request)) => {
+                    let activating = matches!(&request.change, RouterChange::Activate { .. });
+                    if activating && activation_pin.is_none() {
+                        activation_pin = Some(self.pin_read(head.cut().basis.version()).await?.0);
+                        self.commit_router(epoch.0, publisher.planned, request).await?;
+                        continue;
+                    }
+                    return self.commit_router(epoch.0, publisher.planned, request).await.map(drop);
+                }
+                Some(RouterMaintenance::Calibrate(target)) => {
+                    let (_pin, held) = self.pin_read(target.activation()).await?;
+                    let calibration = target.measure(&held, &self.buffers, &self.memory, || cancellation.is_cancelled()).await?;
+                    if let Some(calibration) = calibration {
+                        self.commit_router_calibration(epoch.0, publisher.planned, calibration).await?;
+                    }
+                    return Ok(());
+                }
+                None => return Ok(()),
+            }
         }
     }
 }
@@ -2206,7 +2232,7 @@ impl Writes<'_> {
                         change: RouterChange::Retire { id: generation.id().clone(), erased_at },
                     };
                     let mark = self.database.erasure_reader.mark();
-                    Version(self.apply_router(epoch.0, &mark, request).await?.basis.position())
+                    Version(self.apply_router(epoch.0, &mark, Request::Router(request)).await?.basis.position())
                 }
             };
             retired.insert(RouterRetirement { database: self.database.database_id(), model, retired_at });
@@ -2254,9 +2280,9 @@ impl Writes<'_> {
     }
 
     async fn apply_router(
-        &mut self, writer_epoch: u64, planned: &rtdb_fold_core::erasure::LedgerMark, request: RouterCommit,
+        &mut self, writer_epoch: u64, planned: &rtdb_fold_core::erasure::LedgerMark, request: Request,
     ) -> Result<Receipt> {
-        if let RouterChange::Retire { id, erased_at } = &request.change {
+        if let Request::Router(RouterCommit { change: RouterChange::Retire { id, erased_at }, .. }) = &request {
             let table = router_models_table();
             let model = self.database.head().snapshot().iids(&table).of(&router_row_id(id)?);
             self.require_router_purge(*erased_at, model).await?;
@@ -2282,21 +2308,27 @@ impl Writes<'_> {
     }
 
     async fn apply_router_once(
-        &mut self, writer_epoch: u64, planned: &rtdb_fold_core::erasure::LedgerMark, request: RouterCommit,
+        &mut self, writer_epoch: u64, planned: &rtdb_fold_core::erasure::LedgerMark, kernel: Request,
     ) -> Result<Receipt> {
         self.database.refresh_for_write().await?;
         self.database.write_view().require_adapter_epoch(writer_epoch)?;
         if self.database.sharded().is_some() {
-            // The owner of the place orders it, behind its own epoch and seat and the planned ledgers (SHARD-v2 ix-routers).
+            // The owner orders lifecycle writes behind its own epoch, seat and planned ledgers.
             self.database.require_admitted(RequestKind::Write)?;
-            return self.database.sharded_or_refuse()?.commit_router(planned.clone(), request).await;
+            if let Request::Router(request) = kernel {
+                return self.database.sharded_or_refuse()?.commit_router(planned.clone(), request).await;
+            }
+            return Err(Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED,
+                "Router calibration requires the shard owner's retained activation cut"));
         }
         self.database.erasure_work().hold_family_closure().await?;
         let view = self.database.write_view();
         view.require_available_for_admission()?;
-        let key = request.retry()?;
-        let scope_table = request.scope().table.clone();
-        let kernel = Request::Router(request);
+        let (key, scope_table) = match &kernel {
+            Request::Router(request) => (request.retry()?, request.scope().table.clone()),
+            Request::RouterCalibration(request) => (request.retry()?, request.id.scope.table.clone()),
+            _ => unreachable!("router submission only carries router requests"),
+        };
         self.database.require_admitted(kernel.kind())?;
         let mut admission = view.reserve_unpublished(kernel.tables().iter(), kernel.admission_bytes()?)?;
         let authority = self.database.authority()?;

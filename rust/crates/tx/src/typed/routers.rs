@@ -9,7 +9,7 @@ use rtdb_fold_persisted::index::masked_router_sections;
 use rtdb_typed::index::router::CommittedRouter;
 
 use rtdb_typed::index::generation::{Coverage, RouterGeneration, RouterGenerationId, RouterGenerationState, RouterScope};
-use rtdb_typed::index::router::RouterModel;
+use rtdb_typed::index::router::{RouterCalibration, RouterModel};
 use rtdb_typed::index::generation::router_section_identity;
 use rtdb_typed::index::section::SectionKey;
 use rtdb_fold_persisted::snapshot::Snapshot;
@@ -21,7 +21,7 @@ use crate::transact::TxKey;
 
 pub use rtdb_typed::index::generation::{router_generations_table, router_models_table};
 
-/// The router and its calibration, together with the units of every training and calibration sample.
+/// The router tree and the units of every training sample.
 #[derive(Clone, Debug)]
 pub struct RouterTraining {
     pub model: Vec<u8>,
@@ -112,6 +112,29 @@ impl RouterCommit {
     }
 }
 
+/// A measured place router, published through the same receipt and model-row transaction as its lifecycle.
+#[derive(Clone, Debug)]
+pub struct RouterCalibrationCommit {
+    pub basis: Cut,
+    pub id: RouterGenerationId,
+    pub calibration: RouterCalibration,
+    pub units: BTreeSet<[u8; 32]>,
+}
+
+impl RouterCalibrationCommit {
+    pub fn retry(&self) -> Result<TxKey> {
+        let mut digest = Sha256::new_with_prefix(b"rtdb/router-generation/calibration/v1\0");
+        digest.update(router_key(&self.id)?.as_bytes());
+        digest.update(self.calibration.encode());
+        for unit in &self.units { digest.update(unit); }
+        Ok(TxKey { namespace: Some(router_namespace()), key: digest.finalize().to_vec() })
+    }
+
+    pub fn admission_bytes(&self) -> u64 {
+        (self.calibration.encode().len() as u64).saturating_add((self.units.len() as u64).saturating_mul(32))
+    }
+}
+
 pub(crate) fn router_namespace() -> [u8; 32] { Sha256::digest(b"rtdb/router-generation/receipt/v1\0").into() }
 
 fn router_key(id: &RouterGenerationId) -> Result<String> {
@@ -164,6 +187,32 @@ pub fn decode_model(cells: &StructFields<Value>) -> Result<RouterModel> {
     RouterModel::decode(bytes).map_err(|_| invalid_record())
 }
 
+pub(crate) fn decode_calibration(cells: &StructFields<Value>, model: &RouterModel) -> Result<Option<RouterCalibration>> {
+    match cells.get("calibration") {
+        None => Ok(None),
+        Some(Value::Binary(bytes)) => RouterCalibration::decode(bytes, model.leaves()).map(Some).map_err(|_| invalid_record()),
+        Some(_) => Err(invalid_record()),
+    }
+}
+
+pub(crate) fn calibrated_cells(
+    row: &StructFields<Value>, request: &RouterCalibrationCommit,
+) -> Result<StructFields<Value>> {
+    let Some(Value::Binary(model)) = row.get("model") else { return Err(invalid_record()) };
+    let units: BTreeSet<_> = training_units(row)?.chain(request.units.iter().copied()).collect();
+    Ok(StructFields::from([
+        ("_id".into(), Value::Utf8(router_key(&request.id)?)),
+        ("model".into(), Value::Binary(model.clone())),
+        ("training_units".into(), Value::Binary(units.into_iter().flatten().collect())),
+        ("calibration".into(), Value::Binary(request.calibration.encode())),
+    ]))
+}
+
+pub(crate) fn model_id(cells: &StructFields<Value>) -> Result<RouterGenerationId> {
+    let Some(Value::Utf8(id)) = cells.get("_id") else { return Err(invalid_record()); };
+    serde_json::from_str(id).map_err(|_| invalid_record())
+}
+
 pub(crate) fn training_units(cells: &StructFields<Value>) -> Result<impl Iterator<Item = [u8; 32]> + '_> {
     let Some(Value::Binary(bytes)) = cells.get("training_units") else { return Err(invalid_record()); };
     let (units, trailing) = bytes.as_chunks::<32>();
@@ -185,10 +234,13 @@ pub fn committed_routers(
         let Some(Value::Utf8(id)) = cells.get("_id") else { return Err(invalid_record()); };
         admitted.insert(id.as_str(), (event.iid, cells));
     }
-    lifecycle.iter().filter_map(|history| match &history.first()?.operation {
-        StoredOperation::Put(cells) => Some(cells),
-        _ => None,
-    }).filter_map(|cells| {
+    lifecycle.iter().filter_map(|history| {
+        let event = history.first()?;
+        match &event.operation {
+            StoredOperation::Put(cells) => Some((cells, event.system_from)),
+            _ => None,
+        }
+    }).filter_map(|(cells, lifecycle_time)| {
         let result = (|| {
             let generation = decode_generation(cells)?;
             if matches!(generation.state(), RouterGenerationState::Tainted { .. } | RouterGenerationState::Retired { .. }) {
@@ -200,9 +252,15 @@ pub fn committed_routers(
             let (model_iid, cells) = admitted.get(id.as_str()).ok_or_else(invalid_router_record)?;
             if masked.contains(&router_section_identity(*model_iid)) { return Ok(None); }
             let model = decode_model(cells)?;
+            let calibration = decode_calibration(cells, &model)?;
+            if let Some(calibration) = &calibration
+                && generation.state() != (RouterGenerationState::Active { activated_at: calibration.activated_at() })
+            {
+                return Err(invalid_record());
+            }
             let scope = &generation.id().scope;
             let key = SectionKey { table: scope.table.clone(), identity: router_section_identity(*model_iid), generation: scope.table_generation };
-            Ok(Some(CommittedRouter { generation, model, key }))
+            Ok(Some(CommittedRouter { generation, model, calibration, lifecycle_time, key }))
         })();
         result.transpose()
     }).collect()

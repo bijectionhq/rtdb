@@ -101,6 +101,8 @@ pub trait SectionSource: Sync {
 
     fn generation(&self, table: &TableRef) -> u64;
     fn vector_routing(&self) -> VectorRouting { VectorRouting::Calibrated }
+    /// The latest captured basis of a durable reader, even when it answers an older retained cut.
+    fn applied_version(&self) -> Option<rtdb_value::coord::Version> { None }
     fn visibility_column(&self, table: &TableRef) -> Option<&str>;
     /// The published corpus this source holds at its pinned cut. A source
     /// without a published corpus serves the exact admitted section summary.
@@ -874,7 +876,7 @@ async fn vector_answer<S: SectionSource>(
     let generation = Sha256::new_with_prefix(b"rtdb.typed-vector.cursor.generation\0")
         .chain_update(key.generation.to_be_bytes()).chain_update(key.identity).finalize().into();
     let (plan, mut ranking) = query.vector_rank(&defined.def, cut, generation).map_err(invalid_predicate)?;
-    if captured.vector_routing() == VectorRouting::Exact { ranking = ranking.without_router(); }
+    if captured.vector_routing() == VectorRouting::Exact || matches!(access, RowAccess::Labels(_)) { ranking = ranking.without_router(); }
     for row in additions { ranking.add(row, &AdapterOrigin::Staged, None)?; }
     let mut work = AdapterWork { ordered_pages: 0, ordered_versions: 0 };
     if let Some((first, last)) = ranges.first().zip(ranges.last()) {
@@ -931,14 +933,22 @@ async fn vector_ann_answer<S: SectionSource>(
     let mut inputs = Vec::new();
     let mut cells = Vec::new();
     let mut calibration_remaining = 0;
+    let mut awaiting_activation_calibration = false;
     for (place, router) in routers.iter().enumerate() {
         let id = router.generation.id();
         let range = VectorCandidates::generation_range(&id.scope.place, id.staged_at.0);
         let places = BTreeSet::from([id.scope.place.clone()]);
         let sections = captured.ranked_sections(&router.key, &range, &places, &routers, budget).await?;
-        let calibrated = router.model.calibrated_cells(limit, target).ok_or_else(|| {
-            Anomaly::from_code(crate::errors::VECTOR_UNCALIBRATED, "The selected router has no calibration for this recall")
-        })?;
+        let calibrated = match &router.calibration {
+            Some(calibration) => calibration.cells(limit, target, router.model.leaves()),
+            None => {
+                // Once the reader advances past activation, an older retained cut can
+                // still establish recall without reaching into later model versions.
+                let at = Some(cut.basis.version());
+                awaiting_activation_calibration |= router.activation() == at && captured.applied_version() == at;
+                0
+            }
+        };
         for (index, cell) in router.model.probe(&vector)?.into_iter().enumerate() {
             let required = index < calibrated;
             calibration_remaining += required as usize;
@@ -971,6 +981,9 @@ async fn vector_ann_answer<S: SectionSource>(
             let candidates = plan.score_cell(&source, id.staged_at.0, &path, &mut inspected);
             score_vector_candidates(captured, defined, candidates, &mut ranking, &mut work, budget, None).await?;
         }
+    }
+    if awaiting_activation_calibration && ranking.passed_small_population_bound() {
+        return Err(Anomaly::from_code(crate::errors::VECTOR_UNCALIBRATED, "The router's activation cut is awaiting its first calibration"));
     }
     Ok((ranking.finish_calibrated(omitted_bound)?, work))
 }

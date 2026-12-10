@@ -45,6 +45,7 @@ pub enum Request {
     Resolve(FamilyResolution),
     /// A place owner's internal router lifecycle transaction.
     Router(crate::typed::routers::RouterCommit),
+    RouterCalibration(crate::typed::routers::RouterCalibrationCommit),
 }
 
 /// A fork family member's resolution of `erase` (`spec/erasure.allium` `EveryMemberResolvesTheFamilyErase`): an erase of
@@ -89,7 +90,7 @@ impl Request {
             Self::Publication(_) => RequestKind::Publication,
             Self::Resolve(_) => RequestKind::Erasure,
             Self::Router(router) if matches!(router.change, crate::typed::routers::RouterChange::Retire { .. }) => RequestKind::Erasure,
-            Self::Router(_) => RequestKind::Write,
+            Self::Router(_) | Self::RouterCalibration(_) => RequestKind::Write,
         }
     }
 
@@ -98,7 +99,7 @@ impl Request {
             Self::Write(write) => write.tables(),
             Self::Source(step) => step.tables().cloned().collect(),
             Self::Publication(_) | Self::Resolve(_) => BTreeSet::new(),
-            Self::Router(_) => BTreeSet::from([
+            Self::Router(_) | Self::RouterCalibration(_) => BTreeSet::from([
                 crate::typed::routers::router_generations_table(), crate::typed::routers::router_models_table(),
             ]),
         }
@@ -110,6 +111,7 @@ impl Request {
             Self::Source(step) => step.admission_bytes(),
             Self::Publication(_) | Self::Resolve(_) => Ok(0),
             Self::Router(request) => Ok(request.admission_bytes()),
+            Self::RouterCalibration(request) => Ok(request.admission_bytes()),
         }
     }
 }

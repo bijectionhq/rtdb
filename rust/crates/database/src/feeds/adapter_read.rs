@@ -221,6 +221,8 @@ impl SectionSource for DurableSections<'_> {
 
     fn generation(&self, table: &TableRef) -> u64 { self.range.generation(table) }
 
+    fn applied_version(&self) -> Option<rtdb_value::coord::Version> { Some(self.head.cut().basis.version()) }
+
     fn visibility_column(&self, table: &TableRef) -> Option<&str> {
         visibility_at(self.head, table, self.cut.system_time).map(|visibility| visibility.column.as_str())
     }

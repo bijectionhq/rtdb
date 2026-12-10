@@ -5,7 +5,7 @@ use rtdb_typed::index::generation::{RouterGeneration, RouterGenerationState};
 use rtdb_value::coord::Version;
 
 use {
-    crate::{family::proto, typed::routers::{RouterChange, RouterCommit, decode_generation, decode_model, generation_cells, router_generations_table, router_models_table, router_namespace, router_row_id, training_cells, training_units}},
+    crate::{family::proto, typed::routers::{RouterCalibrationCommit, RouterChange, RouterCommit, calibrated_cells, decode_calibration, decode_generation, decode_model, generation_cells, model_id, router_generations_table, router_models_table, router_namespace, router_row_id, training_cells, training_units}},
     rtdb_typed::index::router::invalid_record as invalid_router_record,
 };
 
@@ -24,15 +24,27 @@ pub(in crate::transact) fn validate_admission(tx: &ResolvedTransact) -> Result<(
         return Err(invalid_record());
     }
     let [Effect::Put { table, valid, cells }, rest @ ..] = tx.effects.as_slice() else { return Err(invalid_record()); };
-    if *table != router_generations_table() || *valid != Interval::ALL { return Err(invalid_record()); }
-    let generation = decode_generation(cells)?;
+    if *valid != Interval::ALL { return Err(invalid_record()); }
     let written = Version(tx.receipt.basis.position());
+    if *table == router_models_table() && rest.is_empty() {
+        let id = model_id(cells)?;
+        let model = decode_model(cells)?;
+        let calibration = decode_calibration(cells, &model)?.ok_or_else(invalid_record)?;
+        let _ = training_units(cells)?;
+        if id.staged_at >= calibration.activated_at() || calibration.activated_at() >= written {
+            return Err(invalid_record());
+        }
+        return Ok(());
+    }
+    if *table != router_generations_table() { return Err(invalid_record()); }
+    let generation = decode_generation(cells)?;
     match (generation.state(), rest) {
         (RouterGenerationState::Staged, [Effect::Put { table, valid, cells: model }])
             if generation.id().staged_at == written && *table == router_models_table() && *valid == Interval::ALL
                 && cells.get("_id") == model.get("_id") && matches!(model.get("model"), Some(Value::Binary(_))) => {
             let _ = training_units(model)?;
-            decode_model(model)?;
+            let decoded = decode_model(model)?;
+            if decode_calibration(model, &decoded)?.is_some() { return Err(invalid_record()); }
         }
         (RouterGenerationState::Active { activated_at }, []) if activated_at == written => {}
         (RouterGenerationState::Tainted { tainted_at }, []) if tainted_at == written => {}
@@ -42,8 +54,7 @@ pub(in crate::transact) fn validate_admission(tx: &ResolvedTransact) -> Result<(
     Ok(())
 }
 
-pub(in crate::transact) fn retry_receipt(view: &View<'_>, request: &RouterCommit) -> Result<Option<Receipt>> {
-    let key = request.retry()?;
+pub(in crate::transact) fn retry_receipt(view: &View<'_>, key: &TxKey) -> Result<Option<Receipt>> {
     let Some(stored) = view.receipt(key.namespace, &key.key)? else { return Ok(None); };
     stored.require_comparable_body()?;
     if stored.fingerprint.as_slice() != key.key.as_slice() { return Err(invalid_record()); }
@@ -51,12 +62,11 @@ pub(in crate::transact) fn retry_receipt(view: &View<'_>, request: &RouterCommit
 }
 
 pub(crate) fn decide_router(view: &View<'_>, request: &RouterCommit, frame: Frame, now: Timestamp) -> Result<Decision> {
-    if let Some(receipt) = retry_receipt(view, request)? { return Ok(Decision::Answer(receipt)); }
+    let key = request.retry()?;
+    if let Some(receipt) = retry_receipt(view, &key)? { return Ok(Decision::Answer(receipt)); }
     if request.basis != view.cut.basis {
         return Err(Anomaly::from_code(crate::errors::REQUIREMENT_FAILED, "The router plan's basis is no longer the writer's head"));
     }
-    let time = frame.time.ok_or_else(invalid_record)?.map_err(crate::system_time::time_refusal)?;
-    let commit_ts = frame.commit_ts.ok_or_else(invalid_record)?;
     let at = frame.position;
     let erasures = view.head.snapshot().lineage_erasures();
     let generation = if let Some(id) = request.target() {
@@ -117,14 +127,55 @@ pub(crate) fn decide_router(view: &View<'_>, request: &RouterCommit, frame: Fram
             (generation.retire(at)?, None)
         }
     };
-    let key = request.retry()?;
-    let fingerprint = key.key.as_slice().try_into().map_err(|_| invalid_record())?;
-    let canonical = proto::RequestKey { key: Some(key.key.clone()) }.encode_to_vec();
-    let cut = Cut { basis: Basis::new(view.cut.basis.database_id(), at.0), system_time: time };
     let mut effects = vec![Effect::Put { table: router_generations_table(), valid: Interval::ALL, cells: generation_cells(&generation)? }];
     if let Some(training) = training {
         effects.push(Effect::Put { table: router_models_table(), valid: Interval::ALL, cells: training_cells(generation.id(), training)? });
     }
+    append_router(view, key, effects, frame, now)
+}
+
+pub(crate) fn decide_calibration(
+    view: &View<'_>, request: &RouterCalibrationCommit, frame: Frame, now: Timestamp,
+) -> Result<Decision> {
+    let key = request.retry()?;
+    if let Some(receipt) = retry_receipt(view, &key)? { return Ok(Decision::Answer(receipt)); }
+    let active_at = request.calibration.activated_at();
+    if request.basis.database_id() != view.cut.basis.database_id()
+        || request.basis.version() > view.cut.basis.version()
+        || active_at > request.basis.version()
+    {
+        return Err(Anomaly::from_code(crate::errors::REQUIREMENT_FAILED, "The calibration does not name a retained activation of this writer"));
+    }
+    let entity = router_row_id(&request.id)?;
+    let generation_history = view.reads.history(&router_generations_table(), &entity)?;
+    let generation = db_writer::visible(&generation_history, view.cut.system_time)
+        .and_then(|row| row.cells.as_ref()).ok_or_else(invalid_router_record)?;
+    if decode_generation(generation)?.state() != (RouterGenerationState::Active { activated_at: active_at }) {
+        return Err(Anomaly::from_code(crate::errors::REQUIREMENT_FAILED, "The router is no longer active at the measured generation"));
+    }
+    let table = router_models_table();
+    let model_history = view.reads.history(&table, &entity)?;
+    let row = db_writer::visible(&model_history, view.cut.system_time)
+        .and_then(|row| row.cells.as_ref()).ok_or_else(invalid_router_record)?;
+    let model = decode_model(row)?;
+    if decode_calibration(row, &model)?.is_some() {
+        return Err(Anomaly::from_code(crate::errors::REQUIREMENT_FAILED, "The activation already has a committed calibration"));
+    }
+    let erasures = view.head.snapshot().lineage_erasures();
+    if training_units(row)?.chain(request.units.iter().copied()).any(|unit| erasures.closes(&unit)) {
+        return Err(Anomaly::from_code(rtdb_typed::errors::INVALID_PROJECTION, "The calibration uses erased sample units"));
+    }
+    let cells = calibrated_cells(row, request)?;
+    append_router(view, key, vec![Effect::Put { table, valid: Interval::ALL, cells }], frame, now)
+}
+
+fn append_router(view: &View<'_>, key: TxKey, effects: Vec<Effect>, frame: Frame, now: Timestamp) -> Result<Decision> {
+    let time = frame.time.ok_or_else(invalid_record)?.map_err(crate::system_time::time_refusal)?;
+    let commit_ts = frame.commit_ts.ok_or_else(invalid_record)?;
+    let at = frame.position;
+    let fingerprint = key.key.as_slice().try_into().map_err(|_| invalid_record())?;
+    let canonical = proto::RequestKey { key: Some(key.key.clone()) }.encode_to_vec();
+    let cut = Cut { basis: Basis::new(view.cut.basis.database_id(), at.0), system_time: time };
     let receipt = Receipt {
         key: key.key, basis: cut.basis, system_time: time, outcome: Outcome::Then, replayed: false,
         erasure: None, adapter: None, cancelled_deadlines: Vec::new(), not_after: None,
@@ -151,25 +202,28 @@ pub(in crate::transact) fn erase_models(
     let mut effects = Vec::new();
     let mut missing = false;
     for (_, events) in view.reads.range(&table, &[], &[])? {
+        let mut versions = Vec::new();
+        let mut affected = None;
         for event in events {
             let rtdb_format::event::StoredOperation::Put(model) = &event.operation else { continue };
             let mark = rtdb_fold_core::erasure::EraseMark { time: event.system_from, ordinal: event.header().ordinal() };
-            if erasures.slot(&table, event.iid, mark.time, mark.ordinal).is_some()
-                || !training_units(model)?.any(|unit| units.contains(&unit))
-            {
-                continue;
+            if erasures.slot(&table, event.iid, mark.time, mark.ordinal).is_some() { continue; }
+            versions.push(mark);
+            if training_units(model)?.any(|unit| units.contains(&unit)) {
+                let id = model.get("_id").ok_or_else(invalid_router_record)?.entity_id()?;
+                affected = Some((id, event.iid));
             }
-            let id = model.get("_id").ok_or_else(invalid_router_record)?.entity_id()?;
-            let history = match view.reads.history(&generations, &id) {
-                Err(error) if db_writer::needs_reads(&error) => { missing = true; continue; }
-                history => history?,
-            };
-            let lifecycle = db_writer::visible(&history, view.cut.system_time).and_then(|row| row.cells.as_ref())
-                .ok_or_else(invalid_router_record)?;
-            let tainted = decode_generation(lifecycle)?.taint(at)?;
-            effects.push(Effect::Put { table: generations.clone(), valid: Interval::ALL, cells: generation_cells(&tainted)? });
-            effects.push(Effect::EraseVersions { table: table.clone(), id, iid: event.iid, versions: vec![mark], ends_visible: true, kept_counts: Default::default() });
         }
+        let Some((id, iid)) = affected else { continue };
+        let history = match view.reads.history(&generations, &id) {
+            Err(error) if db_writer::needs_reads(&error) => { missing = true; continue; }
+            history => history?,
+        };
+        let lifecycle = db_writer::visible(&history, view.cut.system_time).and_then(|row| row.cells.as_ref())
+            .ok_or_else(invalid_router_record)?;
+        let tainted = decode_generation(lifecycle)?.taint(at)?;
+        effects.push(Effect::Put { table: generations.clone(), valid: Interval::ALL, cells: generation_cells(&tainted)? });
+        effects.push(Effect::EraseVersions { table: table.clone(), id, iid, versions, ends_visible: true, kept_counts: Default::default() });
     }
     if missing { return Err(db_writer::need_reads()); }
     Ok(effects)

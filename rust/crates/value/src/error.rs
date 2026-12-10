@@ -827,13 +827,15 @@ impl Anomaly {
         })
     }
 
-    /// The distance bound a vector calibration refusal requires, when the producer diagnosed one.
+    /// The omitted-distance bound a vector refusal requires, when the producer diagnosed one.
     pub fn expected_calibration_bound(&self) -> Option<f64> {
-        if self.is(&Kind::Unavailable(UnavailableKind::VectorUncalibrated)) {
-            self.context.get("expected-calibration-bound")?.as_f64()
-        } else {
-            None
-        }
+        if !self.admits_calibration_bound() { return None; }
+        self.context.get("expected-calibration-bound")?.as_f64()
+    }
+
+    pub fn admits_calibration_bound(&self) -> bool {
+        matches!(self.kind, Kind::Unavailable(UnavailableKind::VectorUncalibrated)
+            | Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::RowCount)))
     }
 
     pub fn with_expected_calibration_bound(self, bound: f64) -> Self {

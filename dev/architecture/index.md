@@ -204,7 +204,13 @@ The default mode requests approximate service at the declaration's recall target
 An approximate request with no learned place refuses above 256 passing vectors.
 When a request combines learned and untrained places, it scores the untrained places exactly and caps each at 256 passing vectors.
 An unrestricted approximate read opens the active model's sections at its pinned cut.
-Leave-one-out probes on the place's training population supply the initial cell budget.
+After activation the place owner pins that version and selects up to 1,024 visible vectors from its signed flat section by deterministic hash priority.
+Up to 16 leave-one-out probes compare the learned lists with exact cosine neighbours from that held sample.
+The next model-row commit binds the measured list budget to the activation version and unions the sampled units with the training provenance.
+The router tree and signed section identity stay the same.
+A sample unit erase taints the entire generation and purges the model versions and their learned sections.
+The writer makes the calibration its next router job and keeps the activation pinned through publication in the same maintenance pass.
+If the activation cut has retired across a restart, the planner stages a new generation from a retained cut.
 The angular separation of the remaining learned cells supplies a conservative cosine-distance bound, and the ranker certifies the requested prefix against that bound before returning an approximate page.
 It uses the same fixed candidate selection for a continuation and refuses if it cannot certify that page.
 When the required hit of the page is known, the refusal carries its distance as the threshold the omitted-cell bound must exceed.
@@ -220,8 +226,9 @@ A learned generation requires a place-owner log write, coverage and activation a
 The cutover of the SQL side-index plug-ins follows stage 8 of the lane plan (`status/ix-model.md`).
 Until those land, the SQL side indexes keep their per-owner records, and an erased version's entries stay in section objects, masked at every read, until the page patch rewrites them.
 
-A vector read that needs committed calibration returns `VectorUncalibrated`.
-The typed refusal and ingress error carry `expected_calibration_bound` when the error has a diagnosed certified distance bound.
+The `VectorUncalibrated` refusal window is one logical cut, the generation's activation cut while it is still the reader's applied head, for approximate reads above the small-population bound.
+Later and historical reads without an applicable curve can use the generation's learned cells under the independent distance certificate and the same work bound.
+`VectorWork` reports a work refusal or an uncertified continuation and carries `expected_calibration_bound` when the required distance is known.
 
 
 ## Published text statistics

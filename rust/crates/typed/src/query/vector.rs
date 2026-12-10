@@ -9,6 +9,7 @@ use rtdb_value::error::{Anomaly, Result};
 use crate::{derive::{CoveredFilter, sliced_entry_key}, index::projection::VersionId, filter::Predicate, model::{F32, F64, Row, Value}, ranked_sections::RankedSectionSource};
 
 use super::{Answer, Nearness, RankedWindow, Staged, VectorServed};
+use crate::index::router::cosine_distance;
 
 /// Small filtered populations use exact cosine scoring in either requested mode.
 const FLAT_CANDIDATES: u64 = 256;
@@ -161,7 +162,7 @@ impl<R: Clone> VectorRanking<'_, R> {
 
     pub fn require_flat_place_limit(&self, limit: u64) -> Result<()> {
         if self.examined > limit {
-            return Err(Anomaly::from_code(crate::errors::VECTOR_UNCALIBRATED, "A selected place exceeds its exact fallback and needs a committed calibration"));
+            return Err(Anomaly::from_code(crate::errors::VECTOR_WORK, "A selected place without a learned router exceeds the flat ranking bound"));
         }
         Ok(())
     }
@@ -171,7 +172,7 @@ impl<R: Clone> VectorRanking<'_, R> {
         let Some(Value::Vector(stored)) = row.columns.get(self.column) else { return Ok(()) };
         let Some(distance) = cosine_distance(stored, self.components) else { return Ok(()) };
         if matches!(self.mode, Nearness::Approximate { .. }) && matches!(self.budget, VectorBudget::Flat) && self.examined == FLAT_CANDIDATES {
-            return Err(Anomaly::from_code(crate::errors::VECTOR_UNCALIBRATED, "The selected vector population needs a committed calibration for the requested recall"));
+            return Err(Anomaly::from_code(crate::errors::VECTOR_WORK, "The vector population without a learned router exceeds the flat ranking bound"));
         }
         self.examined += 1;
         if let VectorBudget::Calibrated { required, first_scores } = &mut self.budget {
@@ -197,10 +198,10 @@ impl<R: Clone> VectorRanking<'_, R> {
 
     pub fn finish_calibrated(self, omitted_bound: Option<f64>) -> Result<Answer<(Row, R)>> {
         let Some(bound) = omitted_bound else { return Ok(self.finish()); };
-        let uncalibrated = || Anomaly::from_code(crate::errors::VECTOR_UNCALIBRATED, "The open vector cells do not certify the requested recall");
-        let Nearness::Approximate { recall } = self.mode else { return Err(uncalibrated()); };
+        let uncertified = || Anomaly::from_code(crate::errors::VECTOR_WORK, "The open vector cells do not certify the requested continuation");
+        let Nearness::Approximate { recall } = self.mode else { return Err(uncertified()); };
         if !self.window.certifies_recall(bound, recall.0) {
-            let error = uncalibrated();
+            let error = uncertified();
             return Err(match self.window.required_distance_bound(recall.0) {
                 Some(required) => error.with_expected_calibration_bound(required),
                 None => error,
@@ -211,15 +212,4 @@ impl<R: Clone> VectorRanking<'_, R> {
             served: VectorServed { mode: self.mode, exact: false, bound: F64(bound), examined: self.examined },
         })
     }
-}
-
-fn cosine_distance(stored: &[F32], probe: &[F32]) -> Option<F64> {
-    if stored.len() != probe.len() { return None; }
-    let (dot, stored_norm, probe_norm) = stored.iter().zip(probe).fold((0.0, 0.0, 0.0), |(dot, stored_norm, probe_norm), (stored, probe)| {
-        let stored = f64::from(stored.0);
-        let probe = f64::from(probe.0);
-        (dot + stored * probe, stored_norm + stored * stored, probe_norm + probe * probe)
-    });
-    let divisor = stored_norm.sqrt() * probe_norm.sqrt();
-    (divisor.is_finite() && divisor > 0.0).then(|| F64(1.0 - (dot / divisor).clamp(-1.0, 1.0)))
 }
