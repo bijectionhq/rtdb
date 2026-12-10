@@ -390,7 +390,7 @@ impl TransactState {
         claims: &dyn ClaimVerifier, authority: Option<ScopedTransact<'_>>,
     ) -> Result<Resolved> {
         let visibility = authority.map(|authority| rtdb_value::labels::ReaderScope::scoped(authority.labels.clone()).for_decision());
-        let input = Input { request, position, time: None, commit_ts: None, now, features, claims, authority, visibility: visibility.as_ref() };
+        let input = Input { request, position, time: None, commit_ts: None, now, features, claims, authority, visibility: visibility.as_ref(), typed_places: crate::typed::hold_places::home_place };
         resolve(&self.head, &self.memory, self.adapter_receipt_retention, reads, input)
     }
 
@@ -572,6 +572,8 @@ pub(crate) struct Input<'a> {
     pub(crate) claims: &'a dyn ClaimVerifier,
     pub(crate) authority: Option<ScopedTransact<'a>>,
     pub(crate) visibility: Option<&'a rtdb_value::labels::DecisionVisibility>,
+    /// Locates a typed row's place name (SHARD-v2 R33).
+    pub(crate) typed_places: fn(&[u8]) -> Place,
 }
 
 /// Resolves `input.request` at `head`, through `set`. A decision that missed a read reports every

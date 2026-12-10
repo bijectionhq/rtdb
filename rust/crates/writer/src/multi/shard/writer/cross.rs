@@ -556,7 +556,7 @@ impl ShardWriter {
         let context = rtdb_tx::decide::DecisionContext::for_write(
             frame,
             floor,
-            rtdb_tx::decide::WriteContext::new(FEATURES, claims, None).with_visibility(ready.visibility),
+            rtdb_tx::decide::WriteContext::new(FEATURES, claims, None).with_visibility(ready.visibility).with_typed_places(self.typed_places),
         );
         let decided = resolve_across(&mut self.pipeline, &buffers, peers, request, admission,
             |pipeline, reads: &ReadSet| super::super::super::writer::into_tx_decision(pipeline.decide_kernel(&kernel, reads, context)?)).await;

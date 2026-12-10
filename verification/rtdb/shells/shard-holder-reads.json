@@ -26,7 +26,16 @@
       ],
       "require": {
         "only a copy in sys.held names a hold place (SHARD-v2 R33)": "if \\*table != held_table\\(\\)\\.table\\.table_ref\\(\\) \\{\\s*return None;\\s*\\}",
-        "a held copy's place is its source_place column (SHARD-v2 R33)": "Some\\(Value::Binary\\(place\\)\\) => Some\\(place\\.clone\\(\\)\\),"
+        "a held copy's place is its source_place column (SHARD-v2 R33)": "Some\\(Value::Binary\\(place\\)\\) => Some\\(place\\.clone\\(\\)\\),",
+        "a hold whose source place another shard owns at the grant is refused Busy, retryable (SHARD-v2 R33)": "if placement\\.owner_at\\(places\\(&place\\), grant\\.0\\)\\?\\.shard != ShardId::HOME \\{\\s*return Err\\(Anomaly::from_code\\(\\s*crate::errors::HOLD_OFF_HOME,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve.rs"
+      ],
+      "require": {
+        "a hold is decided only where its source place is home's at the grant (SHARD-v2 R33)": "let mut decided = then\\.into_decided\\(\\);\\s*// A hold is decided by home alone[^\\n]*\\n\\s*crate::typed::hold_places::require_home_holds\\(&decided\\.effects, view\\.meta\\(\\)\\.shard_placement\\(\\), Version\\(position\\), typed_places\\)\\?;"
       }
     }
   ]

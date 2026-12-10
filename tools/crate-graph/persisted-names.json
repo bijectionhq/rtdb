@@ -1431,6 +1431,7 @@
    "rtdb.shard/fork-unflushed",
    "rtdb.shard/fresh-behind",
    "rtdb.shard/giver-incomplete",
+   "rtdb.shard/hold-off-home",
    "rtdb.shard/home-only-anchor-elsewhere",
    "rtdb.shard/home-slot-held",
    "rtdb.shard/home-unreachable",

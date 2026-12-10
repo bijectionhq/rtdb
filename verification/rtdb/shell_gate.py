@@ -2889,11 +2889,11 @@ class ShellTests(unittest.TestCase):
             (admitted, "Self::Restricted { visibility, .. } => Some(visibility),", "Self::Restricted { .. } => None,"),
             (ready, "let visibility = request.visibility();", "let visibility = None;"),
             ("a shard writer's batch decision reads under the caller's visibility (SHARD-v2 §4)",
-             "WriteContext::new(FEATURES, claims, None).with_visibility(ready.visibility),",
-             "WriteContext::new(FEATURES, claims, None),"),
+             "WriteContext::new(FEATURES, claims, None).with_visibility(ready.visibility).with_typed_places(self.typed_places),",
+             "WriteContext::new(FEATURES, claims, None).with_typed_places(self.typed_places),"),
             ("a cross-shard coordinator's decision, which reads every other shard at v - 1, reads under the caller's visibility (SHARD-v2 §4)",
-             "WriteContext::new(FEATURES, claims, None).with_visibility(ready.visibility),",
-             "WriteContext::new(FEATURES, claims, None),"),
+             "WriteContext::new(FEATURES, claims, None).with_visibility(ready.visibility).with_typed_places(self.typed_places),",
+             "WriteContext::new(FEATURES, claims, None).with_typed_places(self.typed_places),"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -6068,6 +6068,20 @@ class ShellTests(unittest.TestCase):
             ("                if !admits.admits(&FiredDue { db: due.db, timer: due.timer() }).await? { continue; }\n"
              "                dues.push(due);\n                if dues.len() >= limit {",),
         )
+
+    def test_a_hold_is_decided_only_where_home_owns_its_source_place_at_the_grant(self):
+        shell = "shard-holder-reads"
+        check = ("crate::typed::hold_places::require_home_holds(&decided.effects, view.meta().shard_placement(), "
+                 "Version(position), typed_places)?;")
+        for law, original, mutants in (
+            ("a hold is decided only where its source place is home's at the grant (SHARD-v2 R33)",
+             check, ("", check.replace("Version(position)", "Version(0)"), check.replace("&decided.effects", "&[]"))),
+            ("a hold whose source place another shard owns at the grant is refused Busy, retryable (SHARD-v2 R33)",
+             "if placement.owner_at(places(&place), grant.0)?.shard != ShardId::HOME {",
+             ("if false {", "if placement.owner_at(places(&place), grant.0)?.shard == ShardId::HOME {",
+              "if placement.owner(places(&place)).shard != ShardId::HOME {")),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
 
     def test_a_row_deadline_slot_moves_with_its_place_and_a_missing_one_is_a_fault(self):
         shell = "shard-slots-move"

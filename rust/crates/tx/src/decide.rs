@@ -16,6 +16,7 @@ use rtdb_keys::claims::ClaimVerifier;
 use rtdb_value::{
     coord::{Cut as Basis, Version},
     error::{Anomaly, Result},
+    id::Place,
     labels::DecisionVisibility,
     timestamp::Timestamp,
 };
@@ -40,6 +41,8 @@ pub struct WriteContext<'a> {
     pub authority: Option<ScopedTransact<'a>>,
     pub visibility: Option<&'a DecisionVisibility>,
     pub adapter_receipt_retention: Duration,
+    /// Locates a typed row's place name: home's by default, until typed places are placed (SHARD-v2 R33).
+    pub typed_places: fn(&[u8]) -> Place,
 }
 
 impl<'a> WriteContext<'a> {
@@ -54,11 +57,18 @@ impl<'a> WriteContext<'a> {
             authority,
             visibility: None,
             adapter_receipt_retention: ADAPTER_RECEIPT_RETENTION,
+            typed_places: crate::typed::hold_places::home_place,
         }
     }
 
     pub fn with_visibility(mut self, visibility: Option<&'a DecisionVisibility>) -> Self {
         self.visibility = visibility;
+        self
+    }
+
+    /// This context, with the typed places `places` locates a place name at, as a hold's source place is checked (SHARD-v2 R33).
+    pub fn with_typed_places(mut self, places: fn(&[u8]) -> Place) -> Self {
+        self.typed_places = places;
         self
     }
 }
@@ -196,6 +206,7 @@ pub(crate) fn dispatch(
                 claims: context.write.claims,
                 authority: context.write.authority,
                 visibility: context.write.visibility,
+                typed_places: context.write.typed_places,
             };
             decide_request(view, input, context.write.adapter_receipt_retention)
                 .map(DispatchOutcome::Transaction)

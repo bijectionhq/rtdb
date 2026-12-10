@@ -683,7 +683,7 @@ impl ShardWriter {
                     let context = rtdb_tx::decide::DecisionContext::for_write(
                         grant.frame(),
                         window_now,
-                        rtdb_tx::decide::WriteContext::new(FEATURES, claims, None).with_visibility(ready.visibility),
+                        rtdb_tx::decide::WriteContext::new(FEATURES, claims, None).with_visibility(ready.visibility).with_typed_places(self.typed_places),
                     );
                     super::super::writer::into_tx_decision(pipeline.decide_kernel(&kernel, reads, context)?)
                 }).await;

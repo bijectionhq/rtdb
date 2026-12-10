@@ -25,6 +25,9 @@ pub const FORWARDED_TRANSACTION: Code =
     Code::new("rtdb/forwarded-transaction", Kind::Incorrect(IncorrectKind::Invalid));
 pub const GROUPED_COUNT_CONSTRAINT: Code =
     Code::new("rtdb/grouped-count-constraint", Kind::Conflict(ConflictKind::Conflict));
+/// A hold decided at home whose source place another shard owns at the grant: only home decides a hold until the owner-shard
+/// port lands, so the call is retried once the place is home's again (SHARD-v2 R33).
+pub const HOLD_OFF_HOME: Code = Code::new("rtdb.shard/hold-off-home", Kind::Busy(BusyKind::Busy));
 pub const IDEMPOTENCY_KEY: Code = Code::new("rtdb/idempotency-key", Kind::Conflict(ConflictKind::KeyConflict));
 pub const INCORRECT_SQL_ARG_COUNT: Code =
     Code::new("rtdb.resolve/incorrect-sql-arg-count", Kind::Incorrect(IncorrectKind::Invalid));

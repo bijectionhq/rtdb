@@ -978,12 +978,14 @@ pub(super) struct AdapterResolve<'a> {
     pub(super) now: Timestamp,
     pub(super) canonical_request: CanonicalRequest,
     pub(super) receipt_retention: std::time::Duration,
+    /// Locates a typed row's place name, as a hold's source place is checked (SHARD-v2 R33).
+    pub(super) typed_places: fn(&[u8]) -> Place,
 }
 
 /// One adapter submission, decided at `view`. A submission that resolves to writes records them, and its submit frame,
 /// at `position`, at the time its grant assigned; everything else answers at the head.
 pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Result<Decision> {
-    let AdapterResolve { request, principal, submit, stored, position, time, commit_ts, now, canonical_request, receipt_retention } = input;
+    let AdapterResolve { request, principal, submit, stored, position, time, commit_ts, now, canonical_request, receipt_retention, typed_places } = input;
     let adapter = request.adapter.as_ref().ok_or_else(invalid_record)?;
     let predecessor = ViewPredecessor::read(view, request.key.clone(), adapter, stored, receipt_retention, now)?;
     let visibility = &adapter.visibility;
@@ -1021,6 +1023,8 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
             then.execute_adapter(&lower(writes, &closed, position, cut.system_time)?, &request.key)?;
             then.check_constraints()?;
             let mut decided = then.into_decided();
+            // A hold is decided by home alone, so its source place must be home's at the grant (SHARD-v2 R33).
+            crate::typed::hold_places::require_home_holds(&decided.effects, view.meta().shard_placement(), Version(position), typed_places)?;
             let digests = closed.iter().map(|unit| rtdb_value::unit_digest::UnitDigest::of(unit).0).collect();
             decided.effects.extend(super::decide::router::erase_models(view, &digests, Version(position))?);
             (Outcome::Then, decided)
