@@ -622,6 +622,9 @@ impl Reclamation<'_> {
         &self, log: &DatabaseLog, head: &Versioned<Head>, evidence: &[ShardCollectionEvidence],
     ) -> Result<Collected> {
         log.check_head(&head.value).map_err(rtdb_log::log_error)?;
+        // Pending segment drops are carried out first: a checked loss returns below and must not strand them. Only the
+        // key deletion is re-driven here; the seated writer's own resume also asks the keepers to drop the bytes.
+        CollectionRecords::new(self.storage.store().as_ref()).resume_segment_drops(log, None).await?;
         if let Ok(lost) = rtdb_log::lost_end::LostEnd::checked(log.database(), &head.value) {
             return match self.release_lost(lost).await {
                 Ok(collected) => Ok(collected),
@@ -632,7 +635,6 @@ impl Reclamation<'_> {
             };
         }
         let lost = rtdb_log::lost_end::LostEnd::is_lost(&head.value);
-        CollectionRecords::new(self.storage.store().as_ref()).resume_segment_drops(log).await?;
         let mut collected = self.collect_after_head(log.database(), lost, Some(head), Some(log)).await?;
         if !lost && self.certify_history_collection(log, head, collected.pending, evidence).await? {
             collected.pending += 1;

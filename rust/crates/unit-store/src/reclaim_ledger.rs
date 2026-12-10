@@ -947,17 +947,43 @@ impl<'a> CollectionRecords<'a> {
     pub async fn record_segment_drop(
         &self, database: Uuid, segment: Uuid, extent: SegmentExtent,
     ) -> Result<SegmentRetirement> {
+        self.begin_segment_drop(database, segment, extent).await.map(|(retirement, _)| retirement)
+    }
+
+    /// [`Self::record_segment_drop`], also answering whether this call created the record: only a record no earlier
+    /// attempt left can be withdrawn ([`Self::withdraw_segment_drop`]), since an earlier attempt may have sent the key
+    /// deletion before it failed.
+    pub async fn begin_segment_drop(
+        &self, database: Uuid, segment: Uuid, extent: SegmentExtent,
+    ) -> Result<(SegmentRetirement, bool)> {
         let key = CollectionKey::SegmentRetirement { database, segment }.encode()?;
         let pending = SegmentRetirement::pending(extent)?;
         match self.store.create(&key, pending.encode()?).await? {
-            CreateOutcome::Created(_) => Ok(pending),
+            CreateOutcome::Created(_) => Ok((pending, true)),
             CreateOutcome::Occupied => {
                 let bytes = self.store.read_object(&key, ObjectRead::Fresh).await?;
                 let current = SegmentRetirement::decode(&bytes)?;
                 if current.extent != extent {
                     return Err(malformed_retirement());
                 }
-                Ok(current)
+                Ok((current, false))
+            }
+        }
+    }
+
+    /// Withdraws the pending drop this attempt recorded when Logkeeper refused it as still needed: the refusal comes
+    /// from the drop's admission, before `K_S` is deleted, so nothing is left to resume, and a later admission records
+    /// the drop afresh. A pending record must not outlive a refused admission, since a resume deletes `K_S`.
+    /// A settled record is kept.
+    pub async fn withdraw_segment_drop(&self, database: Uuid, segment: Uuid) -> Result<()> {
+        let key = CollectionKey::SegmentRetirement { database, segment }.encode()?;
+        loop {
+            let Some((bytes, tag)) = self.store.get_tagged(&key).await? else { return Ok(()) };
+            if matches!(SegmentRetirement::decode(&bytes)?.state, SegmentRetirementState::Settled(_)) {
+                return Ok(());
+            }
+            if self.store.delete_tagged(&key, &tag).await? {
+                return Ok(());
             }
         }
     }
@@ -1001,13 +1027,44 @@ impl<'a> CollectionRecords<'a> {
         self.settle_segment_drop(log.database(), segment, until).await
     }
 
-    /// Re-drives each pending drop with the key home, even when no keeper describes the segment.
+    /// Re-drives each pending drop, even when no keeper describes the segment.
+    ///
+    /// A pending record exists only once the drop was authorized: admitted by Logkeeper under a covering checkpoint, or
+    /// by a checked terminal End. A crash may have struck before or after the key deletion and before the keepers were
+    /// asked to drop the ciphertext bytes. So where `coverage` (the seated writer's newest checkpoint) covers the
+    /// extent and the current predecessor chain still describes the segment, the drop is sent again through Logkeeper's
+    /// `drop_segment`, which deletes `K_S` and asks every keeper to drop its bytes too. Any definite refusal there
+    /// (bytes already gone, a weaker coverage than the admission's) falls back to deleting `K_S` with the key home,
+    /// which the record authorizes; an unknown outcome is retried by the next resume.
     /// Returns the dropped identities so a seated writer can release any cached tail references.
-    pub async fn resume_segment_drops(&self, log: &rtdb_log::DatabaseLog) -> Result<Vec<Uuid>> {
+    pub async fn resume_segment_drops(
+        &self, log: &rtdb_log::DatabaseLog, coverage: Option<&logkeeper_contract::Checkpoint>,
+    ) -> Result<Vec<Uuid>> {
+        use logkeeper_contract::{Lsn, WriteError};
+
         let mut dropped = Vec::new();
         for (segment, retirement) in self.segment_retirements(log.database()).await? {
             if retirement.state == SegmentRetirementState::Pending {
-                log.settle_admitted_segment_drop(segment).await?;
+                let described = match coverage {
+                    Some(coverage) if retirement.extent.end <= coverage.through.0 => {
+                        match log.segment_holding(Lsn(retirement.extent.base)).await {
+                            Ok(Some(described)) if described.id.0 == segment.as_u128() => Some((described, coverage)),
+                            _ => None,
+                        }
+                    }
+                    _ => None,
+                };
+                let keepers_dropped = match described {
+                    Some((described, coverage)) => match log.maintenance.drop_segment(&described, coverage).await {
+                        Ok(()) => true,
+                        Err(WriteError::Definite(_)) => false,
+                        Err(error) => return Err(rtdb_log::write_error(error)),
+                    },
+                    None => false,
+                };
+                if !keepers_dropped {
+                    log.settle_admitted_segment_drop(segment).await?;
+                }
                 self.acknowledge_segment_drop(log, segment).await?;
             }
             dropped.push(segment);

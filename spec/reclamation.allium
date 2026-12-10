@@ -85,7 +85,10 @@ entity SegmentRetirement {
     -- Pending survives a process or keeper restart.
     -- An admitted genesis can certify where the database's own log begins, including a fork or a declared-loss successor.
     -- A missing segment description supplies no coverage or settlement.
-    -- On restart or takeover, the collection pass re-drives unsettled drops through the key home using their durable admission, even when the keepers no longer describe them.
+    -- When the drop's own admission refuses it as still needed, the key was not deleted: the record that attempt made is withdrawn, so no pending record outlives a refused admission.
+    -- A record an earlier attempt left stays pending, since that attempt may have sent the key deletion.
+    -- On restart or takeover, the collection pass re-drives unsettled drops through the key home using their durable admission, even when the keepers no longer describe them, and before it releases a checked loss.
+    -- A seated writer's resume first sends the drop again through the log under its newest covering checkpoint where the predecessor chain still describes the segment, so a crash between the key deletion and the keepers' drop leaves no ciphertext bytes behind; any definite refusal there falls back to the key home.
     -- Only a successful regional deletion acknowledges a drop.
     -- Keeper byte removal is best effort.
     -- After a successful regional deletion the same record stores a witnessed deadline for outstanding segment key leases.

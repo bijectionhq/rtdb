@@ -30,7 +30,7 @@ use rtdb_fold_persisted::catalog::publish::RootPublish;
 use rtdb_fold_persisted::catalog::ShardRoot;
 use rtdb_fold_persisted::placed_roots::{ColdImage, ColdRoot, RootRef, publication, put_birth_root, recovery::{Won, walk}};
 use rtdb_log::{DatabaseLog, seat::Seat, WitnessedTime, log_anomaly, write_anomaly};
-use rtdb_log::segment_log::{DropCoveredError, DropDisposition, FreshHead, SeatedLog, SegmentLog, commitment::RecordProtection, log_error, segment_log_error};
+use rtdb_log::segment_log::{DropCoveredError, FreshHead, SeatedLog, SegmentLog, commitment::RecordProtection, log_error, segment_log_error};
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, coord::WriterEpoch};
 use uuid::Uuid;
 
@@ -289,14 +289,13 @@ impl ShardDatabases for LogShardDatabases {
         });
         // Every drop goes through the drop-intent journal, as home's does (c3058b2cd9): the admitted extent is recorded
         // before the segment goes and its keys settle after, so the settled extents tile the log a disposal receipt needs
-        // (SHARD-v2 R1). A drop a crash left pending resumes first.
-        let dropped = CollectionRecords::new(self.store.as_ref()).resume_segment_drops(&seat.log).await?;
+        // (SHARD-v2 R1). A drop a crash left pending resumes first, asking the keepers to drop its bytes under this checkpoint.
+        let dropped = CollectionRecords::new(self.store.as_ref()).resume_segment_drops(&seat.log, Some(&checkpoint)).await?;
         let dropped: Vec<_> = dropped.into_iter().map(|id| SegmentId(id.as_u128())).collect();
         seat.writer.forget(&dropped);
         let (store, log, covering) = (self.store.as_ref(), &seat.log, &checkpoint);
         db_log.drop_covered_with(&checkpoint, &fetch, through, |segment, end| async move {
-            super::super::cut_evidence::drop_journalled_segment(store, log, &segment, end, covering).await?;
-            Ok(DropDisposition::Dropped)
+            super::super::cut_evidence::drop_journalled_segment(store, log, &segment, end, covering).await
         }).await.map_err(|error| match error {
             DropCoveredError::Evidence(error) => error,
             DropCoveredError::Log(error) => segment_log_error(error),

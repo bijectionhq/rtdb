@@ -34,6 +34,7 @@ sha2.workspace = true
 rtdb-observe.workspace = true
 bytes.workspace = true
 keyhome.workspace = true
+logkeeper-contract.workspace = true
 parking_lot.workspace = true
 tokio.workspace = true
 uuid.workspace = true
@@ -43,7 +44,6 @@ libc = "0.2"
 
 [dev-dependencies]
 rtdb-format.workspace = true
-logkeeper-contract.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 rtdb-effects = { workspace = true, features = ["deterministic"] }
 

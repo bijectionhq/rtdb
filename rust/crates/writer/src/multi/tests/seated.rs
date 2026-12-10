@@ -852,6 +852,65 @@ async fn collection_resumes_a_segment_drop_after_keeper_bytes_are_already_gone()
 }
 
 #[tokio::test]
+async fn a_drop_refused_as_still_needed_withdraws_its_own_pending_record_and_keeps_the_key() {
+    use rtdb_unit_store::reclaim_ledger::{CollectionRecords, SegmentRetirementState};
+
+    let cell = Cell::new();
+    let world = Mem::new();
+    let (_, cold) = born(&cell, &world).await;
+    let faults = Arc::new(FaultLog::new(world.handle(&cell, KEY)));
+    let (keys, verifier) = world.roles();
+    let log = DatabaseLog::over(Arc::clone(&faults), keys, verifier, rtdb_log::CellLimits::TEST_DEFAULT, &scope(), DATABASE);
+    let mut writer = wake(&cell, &log, cold).await;
+    writer.apply_transaction(&put(1, 1, "still needed")).await.unwrap();
+    let segment = writer.db_log.seat().unwrap().segment();
+    let parked = writer.seat_lifecycle().park_cold().await.unwrap();
+    let cold = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
+    let coverage = cold.value.checkpoint().unwrap();
+
+    faults.inject(LogCall::DropSegment, WriteError::Definite(Refusal::Needed { through: coverage.through }));
+    writer.write_view().drop_parked_history(&log, &segment, coverage).await.unwrap_err();
+    let records = CollectionRecords::new(cell.store.as_ref());
+    assert!(records.segment_retirements(DATABASE).await.unwrap().is_empty());
+    assert!(world.holds_key(segment.id));
+
+    writer.write_view().drop_parked_history(&log, &segment, coverage).await.unwrap();
+    assert!(!world.holds_key(segment.id));
+    let settled = records.segment_retirements(DATABASE).await.unwrap();
+    assert!(matches!(settled[0].1.state, SegmentRetirementState::Settled(_)));
+}
+
+#[tokio::test]
+async fn a_resumed_segment_drop_asks_the_keepers_to_drop_the_bytes_under_its_coverage() {
+    use rtdb_unit_store::reclaim_ledger::{CollectionRecords, SegmentRetirementState};
+
+    let cell = Cell::new();
+    let world = Mem::new();
+    let (_, cold) = born(&cell, &world).await;
+    let faults = Arc::new(FaultLog::new(world.handle(&cell, KEY)));
+    let (keys, verifier) = world.roles();
+    let log = DatabaseLog::over(Arc::clone(&faults), keys, verifier, rtdb_log::CellLimits::TEST_DEFAULT, &scope(), DATABASE);
+    let mut writer = wake(&cell, &log, cold).await;
+    writer.apply_transaction(&put(1, 1, "resumed")).await.unwrap();
+    let segment = writer.db_log.seat().unwrap().segment();
+    let parked = writer.seat_lifecycle().park_cold().await.unwrap();
+    let cold = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
+    let coverage = cold.value.checkpoint().unwrap();
+
+    faults.inject(LogCall::DropSegment, WriteError::unknown(UnknownCause::Keepers));
+    writer.write_view().drop_parked_history(&log, &segment, coverage).await.unwrap_err();
+    let records = CollectionRecords::new(cell.store.as_ref());
+    assert_eq!(records.segment_retirements(DATABASE).await.unwrap()[0].1.state, SegmentRetirementState::Pending);
+
+    let dropped = records.resume_segment_drops(&log, Some(coverage)).await.unwrap();
+    assert_eq!(dropped, vec![Uuid::from_u128(segment.id.0)]);
+    assert!(!world.holds_key(segment.id));
+    assert!(matches!(log.segments.genesis(segment.id, &segment.genesis.members).await, Err(Refusal::NotFound)));
+    let settled = records.segment_retirements(DATABASE).await.unwrap();
+    assert!(matches!(settled[0].1.state, SegmentRetirementState::Settled(_)));
+}
+
+#[tokio::test]
 async fn archived_birth_evidence_is_collected_strictly_below_the_committed_floor_or_on_disposal() {
     use rtdb_unit_store::{crypt::lineage, seal_archive::Archive};
     use rtdb_log::restorable_floor::RestorableFloor;

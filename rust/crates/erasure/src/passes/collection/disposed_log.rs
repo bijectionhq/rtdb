@@ -57,7 +57,7 @@ pub(super) async fn retire(
             _ => break,
         };
     }
-    records.resume_segment_drops(log).await?;
+    records.resume_segment_drops(log, None).await?;
     Ok(false)
 }
 

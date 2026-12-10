@@ -729,14 +729,16 @@ impl FlushWriter<'_> {
     pub(super) async fn drop_covered_segments(&mut self, writer_epoch: AppendAuthority) -> Result<()> {
         self.database.require_authority(writer_epoch)?;
         let seat = self.database.db_log.seat().ok_or_else(no_writer)?;
-        let dropped = CollectionRecords::new(self.database.store.as_ref()).resume_segment_drops(&seat.log).await?;
+        let coverage = rtdb_fold_persisted::placed_roots::newest_checkpoint(self.database.store.as_ref(), self.database.options.database).await?;
+        // A resumed drop asks the keepers to drop the segment's bytes under the newest checkpoint, not only its key.
+        let dropped = CollectionRecords::new(self.database.store.as_ref()).resume_segment_drops(&seat.log, coverage.as_ref()).await?;
         let dropped: Vec<_> = dropped.into_iter().map(|id| logkeeper_contract::SegmentId(id.as_u128())).collect();
         seat.writer.forget(&dropped);
-        let Some(coverage) = rtdb_fold_persisted::placed_roots::newest_checkpoint(self.database.store.as_ref(), self.database.options.database).await? else {
+        let Some(coverage) = coverage else {
             return Ok(());
         };
         // An unreachable log fails only the drop, which the next flush retries: it fences nothing, so the writer stays.
-        use rtdb_log::segment_log::{DropCoveredError, DropDisposition};
+        use rtdb_log::segment_log::DropCoveredError;
 
         let database = &*self.database;
         let log = &database.db_log.seat().ok_or_else(no_writer)?.log;
@@ -748,8 +750,7 @@ impl FlushWriter<'_> {
             let writes = database.write_view();
             writes.keep_segment_evidence(writer_epoch, log, head, &segment, end).await.map_err(DropCoveredError::Evidence)?;
             writes.puncture_segment_records(log, &segment, end, checkpoint).await.map_err(DropCoveredError::Evidence)?;
-            writes.drop_admitted_history(log, &segment, end, checkpoint).await?;
-            Ok(DropDisposition::Dropped)
+            writes.drop_admitted_history(log, &segment, end, checkpoint).await
         }).await;
         match result {
             Ok(()) => {}
