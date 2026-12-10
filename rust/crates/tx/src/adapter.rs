@@ -36,11 +36,14 @@ pub(crate) fn fingerprint(submit: &Submit) -> Result<Digest, Refusal> {
     Ok(digest.finalize().into())
 }
 
-pub(crate) fn submission_fingerprint(submit: &Submit, publication_manifest: Option<Digest>) -> Result<Digest, Refusal> {
+pub(crate) fn submission_fingerprint(
+    submit: &Submit, publication_manifest: Option<Digest>, publication_intent: Option<Digest>,
+) -> Result<Digest, Refusal> {
     let submit = fingerprint(submit)?;
     Ok(match publication_manifest {
         Some(manifest) => Sha256::new_with_prefix(b"rtdb.data.v1/publish/fingerprint\0")
-            .chain_update(manifest).chain_update(submit).finalize().into(),
+            .chain_update(manifest).chain_update(submit).chain_update(publication_intent.as_slice().as_flattened())
+            .finalize().into(),
         None => submit,
     })
 }

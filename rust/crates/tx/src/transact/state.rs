@@ -601,7 +601,7 @@ impl TransactState {
     fn publish(&mut self, receipt: Receipt, tx: &ResolvedTransact, effects: Vec<Effect>) -> Result<Applied> {
         check_publication(&receipt, tx)?;
         let cut = Cut { basis: receipt.basis, system_time: receipt.system_time };
-        let stored = StoredReceipt::of(receipt.clone(), tx);
+        let stored = StoredReceipt::of(receipt.clone(), tx)?;
         // A shard taking over places writes the receipt row only when its anchor place is among them (SHARD-v1 §9).
         let row = if tx.receipt_elsewhere() { None } else { Some(stored.row(tx.receipt_namespace)?) };
         // A record read from an entry stages under the history floor its definitions were decided over, and must build
@@ -760,7 +760,7 @@ pub(crate) fn prepare(
                 }
                 tx.receipt.cancelled_deadlines = cancelled?;
             }
-            let stored = StoredReceipt::of(tx.receipt.clone(), &tx);
+            let stored = StoredReceipt::of(tx.receipt.clone(), &tx)?;
             let row = stored.row(tx.receipt_namespace)?;
             let floor = head.catalog().fold().read_floor();
             let record = RecordBody { metadata: &tx.metadata, effects: &tx.effects, text_erase: None, foreign_deadlines: &tx.foreign_deadlines };

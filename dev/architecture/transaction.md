@@ -133,3 +133,6 @@ The transaction decoder verifies that a staged publication's retained receipt be
 The submit frame repeats the manifest so its digest identifies a receipt for that publication.
 A successful publication folds its staging-root change as transaction metadata at the same version as its receipt.
 An effect-free successful publication also receives an applied receipt at its own version.
+The fingerprint covers the complete ordered submission and a terminal commitment to the manifest, optional terminal part and time window.
+The applied receipt retains this terminal commitment for exact retries after the staging release.
+The normal typed receipt-retention bound and key-conflict outcomes apply.

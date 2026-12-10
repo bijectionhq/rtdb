@@ -235,6 +235,11 @@ impl WriterCore {
         self.require_admitted(RequestKind::Write)?;
         self.authority()?;
         self.require_publication_database(id)?;
+        let receipt_key = rtdb_tx::publication::receipt_key(&id.principal, &id.key);
+        let read = TransactState::receipt_read_key(&receipt_key, None);
+        self.write_view().durable_lookup(BTreeSet::from([read]), |state, reads| {
+            state.require_open_publication(reads, &receipt_key)
+        }).await?;
         let current = self.state().transactions.head().meta.staging_root();
         let (staged, edit) = directory.stage(current, id, key, expected, part, staging_limit).await?;
         if let Some(edit) = edit { self.commit_staging_root(edit, staging_limit).await?; }
@@ -261,10 +266,23 @@ impl WriterCore {
         manifest: [u8; 32], tail: Option<&rtdb_tx::publication::Part>, within: Option<rtdb_typed::submit::HistoryWindow>,
         visibility: DecisionVisibility,
     ) -> Result<Receipt> {
+        use rtdb_tx::publication::{publish_intent, receipt_key};
+
         self.refresh_for_write().await?;
         self.require_admitted(RequestKind::Write)?;
         self.authority()?;
         self.require_publication_database(id)?;
+        self.require_locally_clear()?;
+        let key = receipt_key(&id.principal, &id.key);
+        let intent = publish_intent(manifest, tail, within);
+        let read = TransactState::receipt_read_key(&key, None);
+        let (retry, _) = self.write_view().durable_lookup(BTreeSet::from([read]), |state, reads| {
+            state.retry_publication(reads, &key, intent)
+        }).await?;
+        if let Some(receipt) = retry {
+            self.erasure_work().finish_owed_erasure().await?;
+            return Ok(receipt);
+        }
         let current = self.state().transactions.head().meta.staging_root();
         let request = directory.prepare_publish(current, id, manifest, tail, within, visibility).await?
             .open_adapter_witnesses(self.options.database, self.tokens.as_ref()).await;
@@ -272,6 +290,9 @@ impl WriterCore {
     }
 
     fn require_publication_database(&self, id: &rtdb_tx::publication::PublicationId) -> Result<()> {
+        if !(16..=64).contains(&id.key.len()) {
+            return Err(Anomaly::from_code(rtdb_tx::errors::INVALID_IDEMPOTENCY_KEY, "A publication key must contain 16 to 64 bytes"));
+        }
         if id.database != rtdb_value::coord::LogId::of(self.head().cut().basis.database) {
             return Err(Anomaly::from_code(crate::errors::STAGING_ROOT_MOVED, "The publication belongs to another database"));
         }
@@ -3538,7 +3559,7 @@ mod waiting_tests {
         use rtdb_fold_persisted::cow_tree::PackedPageStore;
         use rtdb_format::log_record::shard::ShardId;
         use rtdb_tx::publication::{self, Part, PartKey, PublicationId};
-        use rtdb_typed::submit::Evidence;
+        use rtdb_typed::submit::{Evidence, HistoryWindow, Refusal};
         use rtdb_value::coord::{DatabaseId, LogId};
 
         let cell = Cell::new();
@@ -3550,7 +3571,8 @@ mod waiting_tests {
         let directory = crate::publication::Directory::new(&pages, &memory);
         let id = PublicationId { database: LogId::of(DatabaseId(*DATABASE.as_bytes())), principal: [3; 32], key: vec![4; 16] };
         let part = Part::new(Vec::new(), Vec::new(), None).unwrap();
-        let staged = writer.stage_publication_part(&directory, &id, PartKey { participant: ShardId::HOME, name: vec![1] }, None, part, 1).await.unwrap();
+        let part_key = PartKey { participant: ShardId::HOME, name: vec![1] };
+        let staged = writer.stage_publication_part(&directory, &id, part_key.clone(), None, part.clone(), 1).await.unwrap();
         let receipt = writer.publish_publication(&directory, &id, staged.manifest, None, None, DecisionVisibility::unrestricted()).await.unwrap();
         let Some(Evidence::Applied { head, .. }) = receipt.adapter else { panic!("applied receipt") };
         assert_eq!(head.cut.through, receipt.basis.version());
@@ -3562,6 +3584,23 @@ mod waiting_tests {
         let reopened = writer.writes().tx_status(&key).await.unwrap();
         assert_eq!(reopened.basis, receipt.basis);
         assert_eq!(writer.head().meta.staging_root().charged_bytes(), 0);
+
+        let empty_pages = PackedPageStore::default();
+        let released = crate::publication::Directory::new(&empty_pages, &memory);
+        let replayed = writer.publish_publication(&released, &id, staged.manifest, None, None, DecisionVisibility::unrestricted()).await.unwrap();
+        assert!(replayed.replayed);
+        assert_eq!(replayed, reopened);
+        for (manifest, tail, within) in [
+            ([0; 32], None, None),
+            (staged.manifest, Some(&part), None),
+            (staged.manifest, None, Some(HistoryWindow::NotBefore(Timestamp(3)))),
+        ] {
+            let changed = writer.publish_publication(&released, &id, manifest, tail, within, DecisionVisibility::unrestricted()).await.unwrap();
+            assert!(matches!(changed.adapter, Some(Evidence::Unrecorded(Refusal::KeyConflict))));
+        }
+        let error = writer.stage_publication_part(&released, &id, part_key, None, part, 1).await.unwrap_err();
+        assert_eq!(error.code, rtdb_tx::errors::IDEMPOTENCY_KEY);
+        assert_eq!(writer.head().cut().basis, receipt.basis);
     }
 
     #[tokio::test]

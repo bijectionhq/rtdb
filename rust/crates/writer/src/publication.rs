@@ -140,7 +140,7 @@ impl StagedPublication {
         let parts = self.parts.values().map(|part| &part.body).chain(tail);
         let submit = publication::join(self.id.database, self.id.key.clone(), within, parts)
             .map_err(PublicationError::InvalidPart)?;
-        Ok(GuardedWrite::publication_admitted(self.id.principal, submit, manifest, visibility))
+        Ok(GuardedWrite::publication_admitted(self.id.principal, submit, manifest, tail, visibility))
     }
 }
 

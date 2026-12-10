@@ -88,6 +88,22 @@ pub fn receipt_key(principal: &Digest, key: &[u8]) -> Vec<u8> {
         .finalize().to_vec()
 }
 
+/// What a Publish retry can prove after the acknowledged staging release.
+pub fn publish_intent(manifest: Digest, tail: Option<&Part>, within: Option<HistoryWindow>) -> Digest {
+    use prost::Message as _;
+
+    let mut digest = Sha256::new_with_prefix(b"rtdb.tx/staged-publication/intent\0");
+    digest.update(manifest);
+    digest.update([u8::from(tail.is_some())]);
+    if let Some(tail) = tail {
+        digest.update(part_digest(&tail.encode()));
+    }
+    if let Some(window) = within {
+        digest.update(crate::family::typed::history_window(window).encode_to_vec());
+    }
+    digest.finalize().into()
+}
+
 #[derive(Default)]
 enum ConditionParts {
     #[default]

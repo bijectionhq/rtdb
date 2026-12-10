@@ -731,7 +731,7 @@ fn mutation_of(mutation: proto::Mutation) -> Result<Mutation> {
     })
 }
 
-fn history_window(window: HistoryWindow) -> proto::HistoryWindow {
+pub(crate) fn history_window(window: HistoryWindow) -> proto::HistoryWindow {
     use proto::history_window::{Between, Kind};
     proto::HistoryWindow {
         kind: Some(match window {

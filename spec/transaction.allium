@@ -373,6 +373,9 @@ entity TypedSubmit {
 -- The same receipt key with a different manifest conflicts even if the assembled operations match.
 -- The successful publication's staging transition is transaction metadata and folds with the receipt and selected effects.
 -- A refused publication keeps the directory and its charge.
+-- A successful receipt retains a commitment to the manifest, terminal part and time window.
+-- An exact retry returns that receipt at its original cut after the staged bodies are released.
+-- A changed terminal request under that key conflicts.
 
 entity TypedSubmitSession {
     -- The database name and writer epoch the session's first request named.

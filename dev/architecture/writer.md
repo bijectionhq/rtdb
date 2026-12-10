@@ -90,6 +90,7 @@ A joint decision checks the exact manifest and verifies each opened part against
 The deployment still needs to supply the allocated-page store with staging reachability and erasure custody.
 On the single-log writer, `WriterCore::publish_publication` judges that assembled write at its ordered predecessor.
 An applied publication records its staging release in the same transaction as its receipt and row effects, including when its branch leaves the rows unchanged.
+The writer consults the durable receipt before opening a directory for Publish and refuses further staging under a completed key while that receipt is retained.
 An assertion refusal leaves the publication open.
 SHARD can hand a manifest-bound `Directory::prepare_publish` result to `Plane::write` and carry the participant decision and its receipt at the Xact grant.
 The publication path still needs authenticated replay for effects wider than one transaction frame, incremental guard validation, and the public verbs.

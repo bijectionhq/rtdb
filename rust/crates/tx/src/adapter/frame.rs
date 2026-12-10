@@ -54,7 +54,7 @@ impl SubmitFrame {
         Ok(Self {
             predecessor, position, time, observed, principal: submission.principal, retry_key: submission.submit.retry_key.clone(),
             publication_manifest: submission.publication_manifest,
-            fingerprint: super::submission_fingerprint(&submission.submit, submission.publication_manifest)
+            fingerprint: super::submission_fingerprint(&submission.submit, submission.publication_manifest, submission.publication_intent)
                 .map_err(|_| invalid_frame())?,
             outcome: BatchOutcome::Writes {
                 branch, writes: Vec::new(), adds: Vec::new(), condition_adds: Vec::new(),

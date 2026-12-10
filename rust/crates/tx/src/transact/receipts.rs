@@ -40,16 +40,24 @@ pub(crate) struct StoredReceipt {
     pub(crate) receipt: Receipt,
     pub(super) fingerprint: ReceiptFingerprint,
     pub(super) receipt_namespace: Option<[u8; 32]>,
+    pub(super) publication_intent: Option<[u8; 32]>,
     /// The place its row is anchored at, which the row's `_id` carries rather than its body (SHARD-v1 §11 F8).
     pub(super) anchor: Place,
 }
 
 impl StoredReceipt {
-    pub(super) fn of(receipt: Receipt, tx: &ResolvedTransact) -> Self {
-        Self {
+    pub(super) fn of(receipt: Receipt, tx: &ResolvedTransact) -> Result<Self> {
+        let publication_intent = if tx.metadata.staging().is_some() {
+            tx.canonical_request().ok_or_else(invalid_record)?.decode()?.adapter
+                .ok_or_else(invalid_record)?.publication_intent
+        } else {
+            None
+        };
+        Ok(Self {
             receipt, fingerprint: tx.fingerprint.into(), receipt_namespace: tx.receipt_namespace,
+            publication_intent,
             anchor: tx.anchor(),
-        }
+        })
     }
 
     /// The row's body: its receipt, adapter evidence included, its fingerprint unless redacted, and its namespace.
@@ -59,16 +67,21 @@ impl StoredReceipt {
             receipt: Some(super::outcome::receipt(&self.receipt)?),
             fingerprint: self.fingerprint.0.map(|digest| digest.to_vec()),
             receipt_namespace: self.receipt_namespace.map(|namespace| namespace.to_vec()),
+            publication_intent: self.publication_intent.map(|digest| digest.to_vec()),
         }.encode_to_vec())
     }
 
     /// The receipt a row's body holds. Its anchor is its row's `_id`'s, never its body's, so it decodes at `Home`.
     pub(crate) fn decode(bytes: &[u8]) -> Result<Self> {
         let stored: crate::family::proto::StoredReceipt = crate::family::decode(bytes)?;
+        if stored.publication_intent.is_some() && stored.fingerprint.is_none() {
+            return Err(invalid_record());
+        }
         Ok(Self {
             receipt: super::outcome::receipt_of(stored.receipt)?,
             fingerprint: ReceiptFingerprint(stored.fingerprint.map(|digest| crate::family::array(digest, "receipt fingerprint")).transpose()?),
             receipt_namespace: stored.receipt_namespace.map(|namespace| crate::family::array(namespace, "receipt namespace")).transpose()?,
+            publication_intent: stored.publication_intent.map(|digest| crate::family::array(digest, "publication intent")).transpose()?,
             anchor: Place::Home,
         })
     }
@@ -83,6 +96,12 @@ impl StoredReceipt {
             return Err(crate::ledger::retry_unverifiable(self.receipt.basis.position()));
         }
         Ok(())
+    }
+
+    fn is_applied_publication(&self) -> bool {
+        // The lookup key is in the publication domain. A redacted body still occupies that key.
+        self.fingerprint.digest().is_none()
+            || matches!(self.receipt.adapter.as_ref(), Some(rtdb_typed::submit::Evidence::Applied { .. }))
     }
 }
 
@@ -132,6 +151,41 @@ pub(crate) fn lookup_view<T>(
 }
 
 impl TransactState {
+    /// A successful Publish consumes its key. A late Stage must not recreate its open directory.
+    pub fn require_open_publication(&self, set: &ReadSet, key: &[u8]) -> Result<Lookup<()>> {
+        lookup(set, self.head(), |reads| {
+            if let Some(stored) = find_receipt(reads, key, None)?
+                && stored.is_applied_publication()
+            {
+                return Err(conflicting_key());
+            }
+            Ok(())
+        })
+    }
+
+    /// Compares the exact terminal request at the durable head, before touching any retired part body.
+    pub fn retry_publication(&self, set: &ReadSet, key: &[u8], intent: [u8; 32]) -> Result<Lookup<Option<Receipt>>> {
+        use super::adapter_resolve::{adapter_receipt_retention, answer, receipt_expired};
+        use rtdb_typed::submit::{Evidence, Refusal};
+
+        lookup(set, self.head(), |reads| {
+            let Some(stored) = find_receipt(reads, key, None)? else { return Ok(None); };
+            if !stored.is_applied_publication() { return Ok(None); }
+            let meta = &self.head().meta;
+            let retention = adapter_receipt_retention(self.adapter_receipt_retention(), meta.readable_window());
+            let refusal = if receipt_expired(stored.receipt.system_time, retention, meta.witnessed_lo()) {
+                Refusal::KeyExpired
+            } else {
+                match stored.publication_intent {
+                    Some(original) if original == intent => return Ok(Some(replay(&stored.receipt))),
+                    Some(_) => Refusal::KeyConflict,
+                    None => Refusal::RetryUnverifiable { position: stored.receipt.basis.version() },
+                }
+            };
+            Ok(Some(answer(key, self.head().cut(), Evidence::Unrecorded(refusal))))
+        })
+    }
+
     /// The read a `TxStatus` for `key` needs.
     pub fn receipt_read_key(key: &[u8], namespace: Option<[u8; 32]>) -> rtdb_fold_persisted::persisted::ReadKey {
         ReceiptRow::read_key(namespace, key)

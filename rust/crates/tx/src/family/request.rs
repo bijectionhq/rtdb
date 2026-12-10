@@ -42,6 +42,7 @@ pub(crate) fn guarded_write(request: &GuardedWrite) -> proto::GuardedWrite {
             principal: Some(adapter.principal.to_vec()),
             submit: Some(typed::submit(&adapter.submit)),
             publication_manifest: adapter.publication_manifest.map(|digest| digest.to_vec()),
+            publication_intent: adapter.publication_intent.map(|digest| digest.to_vec()),
         }),
     }
 }
@@ -56,14 +57,20 @@ pub(crate) fn guarded_write_of(message: proto::GuardedWrite) -> Result<GuardedWr
         then: effects_of(required(message.then, "a request's then branch")?)?,
         otherwise: effects_of(required(message.otherwise, "a request's otherwise branch")?)?,
         requires: message.requires.into_iter().map(guard_of).collect::<Result<_>>()?,
-        adapter: message.adapter.map(|adapter| Ok::<_, rtdb_value::error::Anomaly>(AdapterSubmission {
-            principal: array(required(adapter.principal, "a submission's principal")?, "principal")?,
-            submit: typed::submit_of(adapter.submit)?,
-            publication_manifest: adapter.publication_manifest.map(|digest| array(digest, "publication manifest")).transpose()?,
-            publication_settlement: None,
-            visibility: rtdb_value::labels::DecisionVisibility::unrestricted(),
-            witnesses: Default::default(), answers: Default::default(), closed_ancestors: false,
-        })).transpose()?,
+        adapter: message.adapter.map(|adapter| {
+            if adapter.publication_intent.is_some() && adapter.publication_manifest.is_none() {
+                return Err(invalid("A publication intent requires a manifest"));
+            }
+            Ok(AdapterSubmission {
+                principal: array(required(adapter.principal, "a submission's principal")?, "principal")?,
+                submit: typed::submit_of(adapter.submit)?,
+                publication_manifest: adapter.publication_manifest.map(|digest| array(digest, "publication manifest")).transpose()?,
+                publication_intent: adapter.publication_intent.map(|digest| array(digest, "publication intent")).transpose()?,
+                publication_settlement: None,
+                visibility: rtdb_value::labels::DecisionVisibility::unrestricted(),
+                witnesses: Default::default(), answers: Default::default(), closed_ancestors: false,
+            })
+        }).transpose()?,
         request_digest: None,
         request_memory: None,
         anchor: Default::default(),

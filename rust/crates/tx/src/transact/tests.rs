@@ -16,7 +16,7 @@ fn receipt(key: &[u8]) -> Receipt {
 
 fn stored(key: &[u8]) -> StoredReceipt {
     StoredReceipt {
-        receipt: receipt(key), fingerprint: [9; 32].into(), receipt_namespace: Some([1; 32]),
+        receipt: receipt(key), fingerprint: [9; 32].into(), receipt_namespace: Some([1; 32]), publication_intent: None,
         anchor: Default::default(),
     }
 }
@@ -169,7 +169,7 @@ fn request_value(key: Vec<u8>) -> GuardedWrite {
         otherwise: Effects::rows(vec![RowEffect::Delete { table, ids: vec![EntityId::String("b".into())], valid: Some(Interval::new(Timestamp(1), Timestamp(2)).unwrap().into()) }]),
         requires: Vec::new(),
         adapter: Some(AdapterSubmission { principal: [6; 32], visibility: rtdb_value::labels::DecisionVisibility::unrestricted(),
-            publication_manifest: None, publication_settlement: None,
+            publication_manifest: None, publication_intent: None, publication_settlement: None,
             witnesses: Default::default(), answers: Default::default(), closed_ancestors: false, submit: Submit {
             database_id: [3; 32], retry_key: vec![5; 16], guards: Vec::new(),
             ops: vec![Mutation::Delete { table: TableName::new("app", "notes").unwrap(), place: b"p".to_vec(), id: b"a".to_vec() }],
@@ -196,7 +196,7 @@ fn publication_receipts_share_a_key_across_manifests_but_bind_the_exact_manifest
     let adapter = request_value(vec![4; 16]).adapter.unwrap();
     let ordinary = GuardedWrite::adapter(adapter.principal, adapter.submit.clone());
     let make = |manifest| GuardedWrite::publication_admitted(
-        adapter.principal, adapter.submit.clone(), manifest, DecisionVisibility::unrestricted(),
+        adapter.principal, adapter.submit.clone(), manifest, None, DecisionVisibility::unrestricted(),
     );
     let first = make([1; 32]);
     let changed = make([2; 32]);
@@ -205,11 +205,20 @@ fn publication_receipts_share_a_key_across_manifests_but_bind_the_exact_manifest
     for (write, manifest) in [(first, [1; 32]), (changed, [2; 32])] {
         let decoded = write.canonical_request().unwrap().decode().unwrap();
         assert_eq!(decoded.key, write.key);
-        assert_eq!(decoded.adapter.unwrap().publication_manifest, Some(manifest));
+        let submission = decoded.adapter.unwrap();
+        assert_eq!(submission.publication_manifest, Some(manifest));
+        assert_eq!(submission.publication_intent, Some(crate::publication::publish_intent(manifest, None, None)));
     }
-    let fingerprint = |manifest| crate::adapter::submission_fingerprint(&adapter.submit, manifest).unwrap();
+    let fingerprint = |manifest| crate::adapter::submission_fingerprint(&adapter.submit, manifest, None).unwrap();
     assert_ne!(fingerprint(Some([1; 32])), fingerprint(Some([2; 32])));
     assert_ne!(fingerprint(Some([1; 32])), fingerprint(None));
+
+    let empty_tail = crate::publication::Part::new(Vec::new(), Vec::new(), None).unwrap();
+    let without_tail = crate::publication::publish_intent([1; 32], None, None);
+    let with_tail = crate::publication::publish_intent([1; 32], Some(&empty_tail), None);
+    assert_ne!(without_tail, with_tail);
+    let fingerprint = |intent| crate::adapter::submission_fingerprint(&adapter.submit, Some([1; 32]), Some(intent)).unwrap();
+    assert_ne!(fingerprint(without_tail), fingerprint(with_tail));
 }
 
 #[test]

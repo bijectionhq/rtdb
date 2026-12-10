@@ -71,6 +71,8 @@ pub struct AdapterSubmission {
     pub submit: rtdb_typed::submit::Submit,
     /// The exact ordered parts of a publication, when it is this submission's source.
     pub(crate) publication_manifest: Option<[u8; 32]>,
+    /// The caller's exact terminal operation, comparable after the staged bytes are released.
+    pub(crate) publication_intent: Option<[u8; 32]>,
     /// Ordered storage transition prepared by the writer for publication. Its acknowledged value is transaction metadata.
     pub(crate) publication_settlement: Option<rtdb_fold_persisted::history::StagingRootEdit>,
     /// Request-local authority, excluded from its canonical bytes.
@@ -133,9 +135,11 @@ impl GuardedWrite {
     }
 
     pub fn publication_admitted(
-        principal: [u8; 32], submit: rtdb_typed::submit::Submit, manifest: [u8; 32], visibility: DecisionVisibility,
+        principal: [u8; 32], submit: rtdb_typed::submit::Submit, manifest: [u8; 32],
+        tail: Option<&crate::publication::Part>, visibility: DecisionVisibility,
     ) -> Self {
-        Self::typed_request(principal, submit, Some(manifest), visibility)
+        let intent = crate::publication::publish_intent(manifest, tail, submit.within);
+        Self::typed_request(principal, submit, Some((manifest, intent)), visibility)
     }
 
     pub fn settle_publication(mut self, edit: rtdb_fold_persisted::history::StagingRootEdit) -> Result<Self> {
@@ -148,8 +152,9 @@ impl GuardedWrite {
 
     fn typed_request(
         principal: [u8; 32], submit: rtdb_typed::submit::Submit,
-        publication_manifest: Option<[u8; 32]>, visibility: DecisionVisibility,
+        publication: Option<([u8; 32], [u8; 32])>, visibility: DecisionVisibility,
     ) -> Self {
+        let (publication_manifest, publication_intent) = publication.unzip();
         Self {
             key: crate::adapter::submission_key(&principal, &submit.retry_key, publication_manifest),
             require: Vec::new(),
@@ -159,7 +164,7 @@ impl GuardedWrite {
             otherwise: Effects::default(),
             requires: Vec::new(),
             adapter: Some(AdapterSubmission {
-                principal, submit, publication_manifest, publication_settlement: None, visibility,
+                principal, submit, publication_manifest, publication_intent, publication_settlement: None, visibility,
                 witnesses: Default::default(), answers: Default::default(), closed_ancestors: false,
             }),
             request_digest: None,

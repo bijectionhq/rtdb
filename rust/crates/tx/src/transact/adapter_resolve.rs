@@ -74,7 +74,7 @@ pub fn adapter_receipt_retention(configured: std::time::Duration, history_window
 
 /// Whether a receipt, or a retry, stamped `time` has expired once the folded keeper-witnessed lower bound on now
 /// passes it by `retention`. The node's clock never decides it, so every replica of the log agrees.
-fn receipt_expired(time: Timestamp, retention: std::time::Duration, witnessed_lo: Option<Timestamp>) -> bool {
+pub(super) fn receipt_expired(time: Timestamp, retention: std::time::Duration, witnessed_lo: Option<Timestamp>) -> bool {
     let retention = i64::try_from(retention.as_micros()).unwrap_or(i64::MAX);
     witnessed_lo.is_some_and(|lo| lo.0 >= time.0.saturating_add(retention))
 }
@@ -1364,14 +1364,14 @@ fn unerased_puts(events: Vec<StoredEvent>) -> impl Iterator<Item = StoredEvent> 
 }
 
 /// An answer that records nothing: a replay, a validation or an unrecorded refusal, at the decision's head.
-fn answer(request: &GuardedWrite, cut: Cut, evidence: Evidence) -> Receipt {
+pub(super) fn answer(key: &[u8], cut: Cut, evidence: Evidence) -> Receipt {
     let outcome = match &evidence {
         Evidence::Unrecorded(cause) if matches!(cause.site_and_cause().1, Refusal::IndexBuilding { .. }) =>
             Outcome::Refused { error: index_building() },
         _ => Outcome::Then,
     };
     Receipt {
-        key: request.key.clone(), basis: cut.basis, system_time: cut.system_time, outcome, replayed: false,
+        key: key.to_vec(), basis: cut.basis, system_time: cut.system_time, outcome, replayed: false,
         erasure: None, adapter: Some(evidence), cancelled_deadlines: Vec::new(), not_after: None,
     }
 }
@@ -1420,12 +1420,12 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
     let assigned = assign(head(view).time.map(|time| time.0)).ok()
         .filter(|assigned| submit.within.is_none_or(|within| within.judge(*assigned).is_ok()));
     let predecessor = ViewPredecessor::read(view, request.key.clone(), adapter, stored, receipt_retention, assigned)?;
-    let fingerprint = |submit: &adapter::Submit| crate::adapter::submission_fingerprint(submit, adapter.publication_manifest);
+    let fingerprint = |submit: &adapter::Submit| crate::adapter::submission_fingerprint(submit, adapter.publication_manifest, adapter.publication_intent);
     let resolved = SubmitJudge::judge_at(&predecessor, visibility, *principal, submit, now, fingerprint, assign);
     let resolution = match resolved {
         Ok(resolution) => resolution,
         Err(Refusal::ProtectedRowUnreadable) => return Err(rtdb_value::labels::ProtectedRowUnreadable.into()),
-        Err(refusal) => return Ok(Decision::Answer(answer(request, view.cut, Evidence::Unrecorded(refusal)))),
+        Err(refusal) => return Ok(Decision::Answer(answer(&request.key, view.cut, Evidence::Unrecorded(refusal)))),
     };
     let batch = match resolution {
         Resolution::Replay(_) => {
@@ -1433,7 +1433,7 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
             return Ok(Decision::Answer(replay(&stored.receipt)));
         }
         Resolution::Validated { head, branch } if adapter.publication_settlement.is_none() => {
-            return Ok(Decision::Answer(answer(request, view.cut, Evidence::Validated { head, branch })));
+            return Ok(Decision::Answer(answer(&request.key, view.cut, Evidence::Validated { head, branch })));
         }
         Resolution::Validated { head, branch } => SubmitFrame::validated_publication(
             head, Version(position), assigned.ok_or_else(invalid_record)?, now, adapter, branch,
@@ -1651,7 +1651,8 @@ pub(super) fn check_record(tx: &ResolvedTransact, head: Cut) -> Result<()> {
     };
     let request = tx.request.as_ref().ok_or_else(invalid_record)?.decode().map_err(|_| invalid_record())?;
     let (principal, submit) = request.adapter_submit().ok_or_else(invalid_record)?;
-    let manifest = request.adapter.as_ref().ok_or_else(invalid_record)?.publication_manifest;
+    let adapter = request.adapter.as_ref().ok_or_else(invalid_record)?;
+    let manifest = adapter.publication_manifest;
     let frame = SubmitFrame::decode(frame_bytes)?;
     let receipt = &tx.receipt;
     let applied = frame.head();
@@ -1661,7 +1662,7 @@ pub(super) fn check_record(tx: &ResolvedTransact, head: Cut) -> Result<()> {
         || request.key != crate::adapter::submission_key(principal, &submit.retry_key, manifest) || receipt.key != request.key
         || frame.publication_manifest() != manifest
         || tx.metadata.staging().is_some_and(|edit| manifest.is_none() || edit.next.charged_bytes() >= edit.predecessor.charged_bytes())
-        || (manifest.is_some() && crate::adapter::submission_fingerprint(submit, manifest).ok().as_ref() != Some(&tx.fingerprint))
+        || (manifest.is_some() && crate::adapter::submission_fingerprint(submit, manifest, adapter.publication_intent).ok().as_ref() != Some(&tx.fingerprint))
         || frame.principal() != principal || frame.retry_key() != submit.retry_key.as_slice()
         || frame.fingerprint() != &tx.fingerprint
         || frame.predecessor().cut != (LogCut { log: db_log, through: Version(predecessor) })

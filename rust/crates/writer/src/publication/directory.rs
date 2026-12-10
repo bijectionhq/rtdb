@@ -98,7 +98,7 @@ impl<'a> Directory<'a> {
         let submit = publication::join(id.database, id.key.clone(), within, parts.iter().chain(tail))
             .map_err(|_| invalid("The publication parts do not form one submission"))?;
         let (_, settlement) = self.remove(root, id, &entries).await?;
-        let mut request = GuardedWrite::publication_admitted(id.principal, submit, expected, visibility)
+        let mut request = GuardedWrite::publication_admitted(id.principal, submit, expected, tail, visibility)
             .settle_publication(settlement)?;
         request.request_memory = Some(memory);
         Ok(request)
