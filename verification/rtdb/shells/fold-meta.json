@@ -20,7 +20,7 @@
     },
     {
       "paths": [
-        "rust/crates/value/src/history_pin.rs"
+        "rust/crates/history/src/history_pin.rs"
       ],
       "require": {
         "pins hold strictly before their expiry": "fn\\s+holds\\(&self,\\s+witnessed_lo:\\s+Option<Timestamp>\\)\\s+->\\s+bool\\s+\\{\\s*witnessed_lo\\.is_none_or\\(\\|lo\\|\\s+lo\\s+<\\s+self\\.expires\\)\\s*\\}"

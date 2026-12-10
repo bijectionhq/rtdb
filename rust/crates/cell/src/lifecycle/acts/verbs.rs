@@ -8,7 +8,7 @@
 
 use std::time::Duration;
 
-use rtdb_value::fork_filter::ForkFilter;
+use rtdb_history::fork_filter::ForkFilter;
 use rtdb_store::register::{Db, Pool};
 use rtdb_store::register::CasOutcome;
 use rtdb_value::error::{Anomaly, Result};
@@ -21,7 +21,7 @@ use super::{
 use crate::lifecycle::source_declaration::SourceDeclaration;
 use crate::decide::LossEvidence;
 use crate::due::{Disposition, DueSet, EndDisposition};
-use rtdb_value::fork_filter::admit_fork_filter;
+use rtdb_history::fork_filter::admit_fork_filter;
 use crate::lifecycle::desk::{DropScope, GenesisDatabase, IdClaim, LifecycleAct};
 use crate::name::DatabaseName;
 use crate::records::{
@@ -975,7 +975,7 @@ impl LifecycleActs {
             return Ok(false);
         }
         let (lo, _) = self.heads.fork_time().await?;
-        let bound = i64::try_from(rtdb_value::erasure_time::LEGAL_ERASURE_BOUND.as_micros()).unwrap_or(i64::MAX);
+        let bound = i64::try_from(rtdb_history::erasure_time::LEGAL_ERASURE_BOUND.as_micros()).unwrap_or(i64::MAX);
         let drop_record = DropRecord {
             unreadable_by_micros: lo.saturating_add(bound),
             origin: crate::records::DropOrigin::default(),

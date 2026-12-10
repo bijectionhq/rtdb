@@ -18,7 +18,7 @@ use std::sync::Arc;
 use rtdb_value::coord::TimedCut as Cut;
 use rtdb_fold_persisted::persisted::history::{ForkFrom, RestorableRange, basis_retired, before_history};
 use rtdb_log::restorable_floor::RestorableFloor;
-use rtdb_value::fork_filter::ForkFilter;
+use rtdb_history::fork_filter::ForkFilter;
 use rtdb_value::coord::DatabaseId;
 use logkeeper_contract::{Checkpoint, RootBasis, root_digest};
 use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_fold_persisted::catalog::publish::RootPublish};

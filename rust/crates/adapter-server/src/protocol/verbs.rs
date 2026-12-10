@@ -18,7 +18,8 @@ use tonic::Status;
 use crate::cell::heads::route::{BoundHeads, NodeHeads};
 use crate::cell::lifecycle::BoundLifecycle;
 use rtdb_effects::WallTime;
-use rtdb_value::{coord::{DatabaseId, WriterEpoch}, history_pin::FeedHoldRequest};
+use rtdb_history::history_pin::FeedHoldRequest;
+use rtdb_value::{coord::{DatabaseId, WriterEpoch}};
 
 use crate::protocol::{
     APPEND_ENVELOPE, RefusalEffect, Verb,

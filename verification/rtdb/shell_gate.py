@@ -393,7 +393,8 @@ class ShellTests(unittest.TestCase):
         print(f"Listed stale mutation {control_id}: {reason}", file=sys.stderr)
         self.skipTest(reason)
 
-    def check_rejected_replacements(self, shell, law, original, replacements, *, source_root=ROOT, manifest=None, control_id=None):
+    def check_rejected_replacements(self, shell, law, original, replacements, *, source_root=ROOT, manifest=None,
+                                    control_id=None, occurrences=1):
         manifest = manifest or RULES / f"{shell}.json"
         check = next((check for check in json.loads(manifest.read_text())["checks"]
                       if law in check.get("require", {})), None)
@@ -406,7 +407,7 @@ class ShellTests(unittest.TestCase):
             self.stale_control(control_id, f"{shell}: {law}: mutation source is absent: {original!r}")
         self.assertEqual(len(matches), 1, (law, original))
         relative, = matches
-        self.assertEqual(sources[relative].count(original), 1, (law, original))
+        self.assertEqual(sources[relative].count(original), occurrences, (law, original))
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             driver = root / relative
@@ -419,7 +420,7 @@ class ShellTests(unittest.TestCase):
             self.assertEqual(check_shell(root, manifest), [])
             for replacement in replacements:
                 with self.subTest(replacement=replacement):
-                    driver.write_text(sources[relative].replace(original, replacement, 1))
+                    driver.write_text(sources[relative].replace(original, replacement, occurrences))
                     self.assertEqual(check_shell(root, manifest), [f"{shell}: missing {law} in {', '.join(paths)}"])
 
     def check_forbidden_replacements(self, shell, law, original, replacements, *, source_root=ROOT, manifest=None):
@@ -1361,6 +1362,28 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(
             "change-feed", "folding a repeated pin keeps the later expiry",
             "expires: held.expires.max(pin.expires)", ("expires: held.expires.min(pin.expires)",),
+        )
+
+    def test_history_pin_stops_holding_at_the_witnessed_expiry(self):
+        for shell, law in (
+            ("fold-meta", "pins hold strictly before their expiry"),
+            ("fold-subfolds", "a pin holds strictly before the witnessed lower bound reaches expiry"),
+        ):
+            self.check_rejected_replacements(shell, law, "lo < self.expires", ("lo <= self.expires",))
+
+    def test_history_erasure_bound_cannot_be_extended(self):
+        self.check_rejected_replacements(
+            "predicate-erasure", "the legal bound is thirty days",
+            "Duration::from_secs(30 * 24 * 60 * 60)", ("Duration::from_secs(31 * 24 * 60 * 60)",),
+        )
+        self.check_rejected_replacements(
+            "drop-deadline", "the drop records a checked keeper lower bound plus the legal erasure bound",
+            "unreadable_by_micros: lo_micros.saturating_add(bound),", ("unreadable_by_micros: lo_micros,",),
+            occurrences=2,
+        )
+        self.check_rejected_replacements(
+            "fold-subfolds", "closed erasure positions never regress and open coalescing can only tighten",
+            "update_with(newest, deadline, std::cmp::min)", ("update_with(newest, deadline, std::cmp::max)",),
         )
 
     def test_read_admission_rejects_another_head_or_a_missing_erasure_gate(self):
@@ -2536,10 +2559,10 @@ class ShellTests(unittest.TestCase):
 
     def test_a_purge_receipt_states_the_bound_its_ledger_entry_recorded(self):
         law = "the receipt returns the bound from its ledger entry"
-        bound = "(rtdb_value::erasure_time::purge_target(entry.t_e), entry.erase_by)"
+        bound = "(rtdb_history::erasure_time::purge_target(entry.t_e), entry.erase_by)"
         self.check_rejected_replacements("placed-erase-receipt", law, bound, (
-            "(rtdb_value::erasure_time::purge_target(entry.t_e), rtdb_value::erasure_time::legal_erase_by(entry.t_e))",
-            "(rtdb_value::erasure_time::purge_target(observed), entry.erase_by)",
+            "(rtdb_history::erasure_time::purge_target(entry.t_e), rtdb_history::erasure_time::legal_erase_by(entry.t_e))",
+            "(rtdb_history::erasure_time::purge_target(observed), entry.erase_by)",
         ))
         self.check_rejected_replacements("placed-erase-receipt", law, "system_time: entry.t_e };", ("system_time: observed };",))
         self.check_rejected_replacements(
@@ -2555,7 +2578,7 @@ class ShellTests(unittest.TestCase):
         self.check_forbidden_replacements(
             "placed-erase-receipt", "the erase status never recomputes the legal deadline",
             "let observed = head.cut().system_time;",
-            ("let observed = head.cut().system_time; let _ = rtdb_value::erasure_time::legal_erase_by(observed);",),
+            ("let observed = head.cut().system_time; let _ = rtdb_history::erasure_time::legal_erase_by(observed);",),
         )
 
     def test_a_racing_erase_record_write_adopts_the_winner(self):
@@ -9109,9 +9132,11 @@ class ShellTests(unittest.TestCase):
             ("cell admission bounds the entry count",
              "if filter.entries().len() > MAX_FORK_FILTER_ENTRIES {", "if false {"),
             ("hosted fork filter decode bounds the entry count before allocating",
-             "if request.filter.len() > rtdb_value::fork_filter::MAX_FORK_FILTER_ENTRIES {", "if false {"),
+             "if request.filter.len() > rtdb_history::fork_filter::MAX_FORK_FILTER_ENTRIES {", "if false {"),
+            ("fork preparation requires cell range admission",
+             "rtdb_history::fork_filter::admit_fork_filter(filter)?;", ""),
             ("fork request and receipt validation bind filter entries to the birth filter digest",
-             "request.filter.len() <= rtdb_value::fork_filter::MAX_FORK_FILTER_ENTRIES", "true"),
+             "request.filter.len() <= rtdb_history::fork_filter::MAX_FORK_FILTER_ENTRIES", "true"),
             ("fork request and receipt validation bind filter entries to the birth filter digest",
              "point.filter.is_some() != !request.filter.is_empty()", "false"),
         ):

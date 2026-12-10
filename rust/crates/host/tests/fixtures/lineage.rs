@@ -12,7 +12,7 @@ use rtdb_fold_persisted::{
     placed_roots::{ColdImage, ForkCut, put_birth_root},
 };
 use rtdb_format::census::CensusRegister;
-use rtdb_value::fork_filter::ForkFilter;
+use rtdb_history::fork_filter::ForkFilter;
 use rtdb_value::{coord::TimedCut, timestamp::Timestamp};
 use rtdb_writer::WriterHandle;
 use uuid::Uuid;

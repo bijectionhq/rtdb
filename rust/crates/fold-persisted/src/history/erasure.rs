@@ -1,6 +1,6 @@
 //! The legal deadline of each erase whose deadline has not yet passed.
 
-use rtdb_value::erasure_time::LEGAL_ERASURE_BOUND;
+use rtdb_history::erasure_time::LEGAL_ERASURE_BOUND;
 use {rtdb_value::{error::Result, timestamp::Timestamp}, rtdb_value::coord::EraseBy};
 use rtdb_typed::index::section::SectionKey;
 use rtdb_value::{error::Anomaly, id::TableRef};
@@ -127,7 +127,7 @@ impl Erasure {
             self.deadlines.remove(&oldest);
             self.closed_through = Some(self.closed_through.map_or(oldest, |closed| closed.max(oldest)));
         }
-        let deadline = rtdb_value::erasure_time::legal_erase_by(now);
+        let deadline = rtdb_history::erasure_time::legal_erase_by(now);
         if self.deadlines.len() >= OPEN_ERASURES && let Some(newest) = self.deadlines.get_max().map(|(at, _)| *at) {
             self.deadlines = self.deadlines.clone().update_with(newest, deadline, std::cmp::min);
         } else {

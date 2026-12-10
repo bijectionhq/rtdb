@@ -804,7 +804,7 @@ async fn an_erase_punctures_what_an_ended_ancestor_holds_that_only_its_subtree_r
 async fn a_late_puncture_is_raised_as_an_incident_and_counted() {
     let (cell, _parent, _child) = erased_in_a_family().await;
     let before = cell.incidents.count(rtdb_erasure::incidents::PUNCTURE_LATE_TOTAL);
-    let bound = i64::try_from(rtdb_value::erasure_time::LEGAL_ERASURE_BOUND.as_micros()).unwrap();
+    let bound = i64::try_from(rtdb_history::erasure_time::LEGAL_ERASURE_BOUND.as_micros()).unwrap();
     cell.set_keeper_interval(3_000 + bound, 3_000 + bound + 5);
     let raised = Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap_err();
     assert_eq!(raised.code, rtdb_erasure::errors::ERASURE_INCIDENT, "the pass that found it fails with it");

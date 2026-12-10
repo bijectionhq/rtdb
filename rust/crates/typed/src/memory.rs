@@ -5,11 +5,11 @@ use std::{
     sync::{Arc, Mutex},
 };
 
+use rtdb_history::fork_filter::{ForkFilter, admit_fork_filter};
 use rtdb_value::hash::Digest;
 use rtdb_value::{
     coord::{Cut, DatabaseId, LogCut, LogId, TimedCut, Version},
     error::{Anomaly, BusyKind, IncorrectKind, Kind},
-    fork_filter::{ForkFilter, admit_fork_filter},
     labels::{DecisionVisibility, ReaderScope, RowAccess, Visibility},
     read_token::{AnswerReadToken, DerivedReadToken, TokenPayload, TokenSealer},
     row_deadline::{RowAddress, Slots},
@@ -1022,7 +1022,8 @@ mod tests {
 
     #[test]
     fn memory_selective_fork_materializes_rows_and_sections_with_their_origins() {
-        use rtdb_value::{fork_filter::{ForkFilterEntry, ForkIdRange}, place::Selector};
+        use rtdb_history::fork_filter::{ForkFilterEntry, ForkIdRange};
+        use rtdb_value::place::Selector;
 
         let mut parent = MemoryDatabase::create([1; 16], [9; 32]);
         let mut control = MemoryDatabase::create([3; 16], [7; 32]);
@@ -1145,7 +1146,8 @@ mod tests {
 
     #[test]
     fn memory_reclaim_stops_at_live_hold_until_release() {
-        use rtdb_value::{error::NotFoundKind, history_pin::FeedHoldRequest};
+        use rtdb_history::history_pin::FeedHoldRequest;
+        use rtdb_value::error::NotFoundKind;
 
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         apply(&mut db, 1, vec![definition()]);
@@ -1176,7 +1178,7 @@ mod tests {
 
     #[test]
     fn memory_reclaim_honors_witnessed_expiry_and_linked_fork_birth() {
-        use rtdb_value::history_pin::FeedHoldRequest;
+        use rtdb_history::history_pin::FeedHoldRequest;
 
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
         apply(&mut db, 1, vec![definition()]);

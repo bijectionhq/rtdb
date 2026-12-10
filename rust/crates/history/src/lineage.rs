@@ -1,7 +1,7 @@
 pub mod fork_pins;
 pub mod restore;
 
-use rtdb_value::fork_filter::ForkFilter;
+use crate::fork_filter::ForkFilter;
 pub use restore::{KeptFork, RestoreCutProof, RestoreScopeChange, Restored, RestoredCutSeal, restore_cap_time_micros};
 
 use prost::Message;

@@ -1,6 +1,7 @@
 //! The typed data-plane codec for a retained-cut hold.
 
-use rtdb_value::{coord::{DatabaseId, Version}, history_pin::FeedHoldRequest, timestamp::Timestamp};
+use rtdb_history::history_pin::FeedHoldRequest;
+use rtdb_value::{coord::{DatabaseId, Version}, timestamp::Timestamp};
 use tonic::Status;
 
 use crate::{data::v1::HoldRequest, status::invalid_request_status};

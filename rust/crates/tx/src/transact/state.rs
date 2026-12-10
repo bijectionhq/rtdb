@@ -540,7 +540,7 @@ impl TransactState {
         let receipt = &tx.receipt;
         let head = self.cut();
         let expected_erasure = tx.effects.iter().any(Effect::is_erase)
-            .then(|| rtdb_value::erasure_time::legal_erase_by(receipt.system_time));
+            .then(|| rtdb_history::erasure_time::legal_erase_by(receipt.system_time));
         let sql_stage = super::decide::sql_indexes::validate_stage(tx, &self.head.meta)?;
         if position <= head.basis.position()
             || receipt.basis.position() != position

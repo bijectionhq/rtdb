@@ -787,7 +787,7 @@ async fn deployments_are_administered_through_a_real_lifecycle_desk_over_the_adm
     });
     let deleted = client.delete_deployment(cell.request(admin::DeleteDeploymentRequest { deployment: "ledger".into() }))
         .await.unwrap().into_inner();
-    let bound = i64::try_from(rtdb_value::erasure_time::LEGAL_ERASURE_BOUND.as_micros()).unwrap();
+    let bound = i64::try_from(rtdb_history::erasure_time::LEGAL_ERASURE_BOUND.as_micros()).unwrap();
     assert_eq!(deleted.unreadable_by_micros, 1_000 + bound, "the erasure deadline is the fork-time floor plus the legal bound");
     let proof = proto::Dropped::decode(deleted.proof.as_slice()).unwrap();
     assert_eq!((proof.database_id, proof.unreadable_by_micros), (Bytes::from_static(&TENANT.0), deleted.unreadable_by_micros));

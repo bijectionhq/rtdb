@@ -16,7 +16,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use rtdb_format::census::CensusRegister;
-use rtdb_value::fork_filter::ForkFilter;
+use rtdb_history::fork_filter::ForkFilter;
 use rtdb_source_state::Cursor;
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};

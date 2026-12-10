@@ -74,5 +74,3 @@ pub const UNRESOLVABLE_OBJECT_NAME: Code = Code::new(
     "rtdb.format/unresolvable-object-name",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
-pub const FORK_RANGE: Code = Code::new("rtdb/fork-range", Kind::Incorrect(IncorrectKind::Invalid));
-pub const SPLIT_FILTER: Code = Code::new("rtdb/split-filter", Kind::Fault(FaultKind::Internal));

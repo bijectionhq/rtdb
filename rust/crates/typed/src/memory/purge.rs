@@ -5,9 +5,9 @@ use std::{
     sync::{Arc, Weak},
 };
 
+use rtdb_history::erasure_time::{legal_erase_by, purge_target};
 use rtdb_value::{
     coord::{DatabaseId, TimedCut, Version},
-    erasure_time::{legal_erase_by, purge_target},
     error::{Anomaly, IncorrectKind, Kind, NotFoundKind},
     timestamp::Timestamp,
     unit_digest::UnitDigest,

@@ -1903,7 +1903,7 @@ async fn a_fork_with_a_birth_window_out_of_bounds_is_refused_before_its_edge_ope
     let sealed = writer.seat_lifecycle().seal_parked(parked.clone()).await.unwrap();
 
     let mut parent = cell.storage.reader_state(DATABASE).await.unwrap();
-    for window in [Duration::ZERO, rtdb_value::history_pin::MAX_HISTORY_WINDOW + Duration::from_micros(1)] {
+    for window in [Duration::ZERO, rtdb_history::history_pin::MAX_HISTORY_WINDOW + Duration::from_micros(1)] {
         let refused = parent.forks().fork_cold(OTHER, ForkFrom::Head, window).await.unwrap_err();
         assert_eq!(refused.code.name, "rtdb.multi/history-window");
     }

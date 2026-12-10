@@ -9,7 +9,7 @@ use super::*;
 fn receipt(key: &[u8]) -> Receipt {
     Receipt {
         key: key.to_vec(), basis: Basis::new([7; 16], 3), system_time: Timestamp(30), outcome: Outcome::Then,
-        replayed: false, erasure: Some(rtdb_value::erasure_time::legal_erase_by(Timestamp(30))),
+        replayed: false, erasure: Some(rtdb_history::erasure_time::legal_erase_by(Timestamp(30))),
         adapter: None, cancelled_deadlines: Vec::new(), not_after: None,
     }
 }

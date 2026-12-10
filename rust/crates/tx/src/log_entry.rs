@@ -647,7 +647,7 @@ mod tests {
     #[test]
     fn opened_fork_requires_the_salt_derived_from_its_record() {
         use rtdb_history::lineage::{FilterDigest, ForkOrigin, ForkPoint, ForkedBirth, fork_filter_digest};
-        use {rtdb_value::fork_filter::ForkFilter, rtdb_value::{coord::{Cut, TimedCut}, timestamp::Timestamp}};
+        use {rtdb_history::fork_filter::ForkFilter, rtdb_value::{coord::{Cut, TimedCut}, timestamp::Timestamp}};
 
         let database = uuid::Uuid::from_u128(1);
         let filter = ForkFilter::family(rtdb_value::id::TableRef::new("app", "rows"), b"orders/").unwrap();

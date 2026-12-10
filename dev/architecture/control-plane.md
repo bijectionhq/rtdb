@@ -8,7 +8,7 @@ Spec: [control-plane.allium](../../spec/control-plane.allium) · Lean namespace:
 `rtdb-cell` records each database's `DatabaseClass` (`Data` or `Ledger`) immutably in its create-only name-binding `NamedRecord`, from `CreateRequest.class`.
 A ledger database is never forked, restored, rewound or succeeded after a declared loss: the control process and the pool node both refuse those acts `LEDGER_CLASS`, answered `Refusal.ledger_class`.
 The control plane enforces the shared `MAX_FORK_FILTER_ENTRIES = 64` bound from `rtdb-value::fork_filter`.
-A fork filter is a set of (table, place selector, optional id range) entries in canonical sorted order (`rtdb_value::fork_filter::ForkFilter`); a parent row is inherited when an entry names its table, its selector admits the row's place and its id range holds the row's id.
+A fork filter is a set of (table, place selector, optional id range) entries in canonical sorted order (`rtdb_history::fork_filter::ForkFilter`); a parent row is inherited when an entry names its table, its selector admits the row's place and its id range holds the row's id.
 Entries of one table select disjoint, non-adjacent rows; raw key ranges are not accepted.
 `rtdb-edge` serves ingress and peer relay through `rtdb-cell::routing::CellRouter`, which resolves `route/` and ranks a pool's published `PoolView`; no second routing port or pool-membership monitor exists.
 A node's client front (`rtdb_edge::front`) terminates TLS for its pool's SNI name and speaks the protocol the client's ALPN offers that the node serves, pgwire (`postgresql`) before Flight SQL (`h2`).

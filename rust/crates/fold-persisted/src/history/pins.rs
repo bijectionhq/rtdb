@@ -10,7 +10,8 @@
 //! that asks the keepers for a witness lets a parked database's expired pin go without a write. Only an early release
 //! is logged (`HistoryPinReleased`).
 
-use rtdb_value::{error::Result, history_pin::{HeldPin, check_window, fold_pin}, timestamp::Timestamp};
+use rtdb_history::history_pin::{HeldPin, check_window, fold_pin};
+use rtdb_value::{error::Result, timestamp::Timestamp};
 
 use crate::history::DbHead;
 
@@ -67,7 +68,8 @@ impl Retention {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_value::{error::{PIN_CONFLICT, PIN_OUT_OF_WINDOW}, history_pin::MAX_HISTORY_WINDOW};
+    use rtdb_history::history_pin::MAX_HISTORY_WINDOW;
+    use rtdb_value::error::{PIN_CONFLICT, PIN_OUT_OF_WINDOW};
     use crate::{history::control_section, meta::HeadLimits, sections::{HistoryPin, HistoryPinReleased}};
 
     /// The head after folding the history pin `name` logged at `version`.

@@ -5,9 +5,11 @@ use rtdb_value::error::{Code, FaultKind, IncorrectKind, Kind};
 pub const ABSENT_SNAPSHOT: Code = Code::new("rtdb.history/absent-snapshot", Kind::Incorrect(IncorrectKind::Invalid));
 pub const DUPLICATE_CLAIM: Code = Code::new("rtdb.history/duplicate-claim", Kind::Incorrect(IncorrectKind::Invalid));
 pub const FORK_PIN: Code = Code::new("rtdb/fork-pin", Kind::Fault(FaultKind::Internal));
+pub const FORK_RANGE: Code = Code::new("rtdb/fork-range", Kind::Incorrect(IncorrectKind::Invalid));
 pub const INVALID_ADMISSION: Code =
     Code::new("rtdb.history/invalid-admission", Kind::Incorrect(IncorrectKind::Invalid));
 pub const INVALID_BIRTH: Code = Code::new("rtdb.history/invalid-birth", Kind::Incorrect(IncorrectKind::Invalid));
 pub const INVALID_ENTRY: Code = Code::new("rtdb.history/invalid-entry", Kind::Incorrect(IncorrectKind::Invalid));
 pub const INVALID_RESTORE: Code = Code::new("rtdb.history/invalid-restore", Kind::Fault(FaultKind::Internal));
 pub const MISSING_SNAPSHOT: Code = Code::new("rtdb.history/missing-snapshot", Kind::Incorrect(IncorrectKind::Invalid));
+pub const SPLIT_FILTER: Code = Code::new("rtdb/split-filter", Kind::Fault(FaultKind::Internal));

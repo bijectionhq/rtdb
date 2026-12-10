@@ -45,7 +45,7 @@
         "rust/crates/database/src/adapter.rs"
       ],
       "require": {
-        "the receipt returns the bound from its ledger entry": "let\\s+Some\\(entry\\)\\s*=\\s*rtdb_fold_persisted::ledger::erase_ledger::written_entry\\(site\\.store\\.as_ref\\(\\),\\s*&site\\.domain,\\s*site\\.database,\\s*position\\)\\.await\\?\\s*else\\s*\\{\\s*return\\s+Err\\(Anomaly::from_code\\(crate::errors::UNKNOWN_ERASURE,[^;]*;\\s*\\};\\s*let\\s+erased\\s*=\\s*Cut\\s*\\{\\s*basis:\\s*erased,\\s*system_time:\\s*entry\\.t_e\\s*\\};\\s*let\\s+\\(target,\\s*erase_by\\)\\s*=\\s*\\(rtdb_value::erasure_time::purge_target\\(entry\\.t_e\\),\\s*entry\\.erase_by\\);"
+        "the receipt returns the bound from its ledger entry": "let\\s+Some\\(entry\\)\\s*=\\s*rtdb_fold_persisted::ledger::erase_ledger::written_entry\\(site\\.store\\.as_ref\\(\\),\\s*&site\\.domain,\\s*site\\.database,\\s*position\\)\\.await\\?\\s*else\\s*\\{\\s*return\\s+Err\\(Anomaly::from_code\\(crate::errors::UNKNOWN_ERASURE,[^;]*;\\s*\\};\\s*let\\s+erased\\s*=\\s*Cut\\s*\\{\\s*basis:\\s*erased,\\s*system_time:\\s*entry\\.t_e\\s*\\};\\s*let\\s+\\(target,\\s*erase_by\\)\\s*=\\s*\\(rtdb_history::erasure_time::purge_target\\(entry\\.t_e\\),\\s*entry\\.erase_by\\);"
       },
       "forbid": {
         "the erase status never recomputes the legal deadline": "legal_erase_by\\("

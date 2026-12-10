@@ -2025,7 +2025,7 @@ async fn a_fork_of_an_awake_parent_at_a_cut_inside_its_history_carries_the_exact
 async fn a_filtered_fork_hides_id_bounds_until_its_birth_record_is_opened() {
     use rtdb_cell::head_evidence::{ConfirmedKind, ParkedEvidence};
     use rtdb_value::coord::TerminalCut;
-    use {rtdb_history::lineage::restore::RestoreCutProof, rtdb_value::fork_filter::ForkFilter, rtdb_log::sealed_frame::SealedBirth};
+    use {rtdb_history::lineage::restore::RestoreCutProof, rtdb_history::fork_filter::ForkFilter, rtdb_log::sealed_frame::SealedBirth};
 
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
@@ -2043,10 +2043,10 @@ async fn a_filtered_fork_hides_id_bounds_until_its_birth_record_is_opened() {
     // storage key of that place and id.
     let start = b"id-start";
     let end = b"id-stop";
-    let filter = ForkFilter::new(vec![rtdb_value::fork_filter::ForkFilterEntry::new(
+    let filter = ForkFilter::new(vec![rtdb_history::fork_filter::ForkFilterEntry::new(
         rtdb_value::id::TableRef::new("public", "docs"),
         rtdb_value::place::Selector::Places([b"patient".to_vec()].into()),
-        Some(rtdb_value::fork_filter::ForkIdRange::new(start.to_vec(), Some(end.to_vec())).unwrap()),
+        Some(rtdb_history::fork_filter::ForkIdRange::new(start.to_vec(), Some(end.to_vec())).unwrap()),
     ).unwrap()]).unwrap();
     let outcome = node.acts().prepare_fork(child, PreparedFork {
         parent,
@@ -2054,7 +2054,7 @@ async fn a_filtered_fork_hides_id_bounds_until_its_birth_record_is_opened() {
         evidence: parent_seal.bytes().unwrap(),
         filter: Some(filter.clone()),
         feed_key: b"filtered-fork".to_vec(),
-        window: rtdb_value::history_pin::MAX_HISTORY_WINDOW,
+        window: rtdb_history::history_pin::MAX_HISTORY_WINDOW,
         expires_at: now_micros().div_euclid(1_000) + 60_000,
     }).await.unwrap();
     let LifecycleOutcome::Forked { child: prepared_child, birth_bytes, .. } = outcome else {
@@ -2219,7 +2219,7 @@ async fn a_fork_at_an_old_cut_inside_a_dropped_segment_carries_its_exact_seal() 
 async fn a_sealed_parent_forks_from_retained_exact_cuts_until_its_hold_expires() {
     use rtdb_log::{restorable_floor::RestorableFloor, sealed_frame::SealedBirth};
     use rtdb_value::coord::TerminalCut;
-    use {rtdb_value::fork_filter::ForkFilter, rtdb_value::error::{CUT_RETIRED, CUT_UNSEALABLE}};
+    use {rtdb_history::fork_filter::ForkFilter, rtdb_value::error::{CUT_RETIRED, CUT_UNSEALABLE}};
 
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
@@ -2258,7 +2258,7 @@ async fn a_sealed_parent_forks_from_retained_exact_cuts_until_its_hold_expires()
         evidence,
         filter: Some(filter.clone()),
         feed_key: b"retained-fork".to_vec(),
-        window: rtdb_value::history_pin::MAX_HISTORY_WINDOW,
+        window: rtdb_history::history_pin::MAX_HISTORY_WINDOW,
         expires_at: now_micros().div_euclid(1_000) + 60_000,
     });
     let cut = TerminalCut { position, time_micros: Some(time) };
@@ -2293,7 +2293,7 @@ async fn a_sealed_parent_forks_from_retained_exact_cuts_until_its_hold_expires()
         evidence: end_evidence,
         filter: None,
         feed_key: b"retained-end-fork".to_vec(),
-        window: rtdb_value::history_pin::MAX_HISTORY_WINDOW,
+        window: rtdb_history::history_pin::MAX_HISTORY_WINDOW,
         expires_at: now_micros().div_euclid(1_000) + 60_000,
     }).await.unwrap() else { panic!("expected Forked outcome") };
     assert_eq!(prepared_end, end_child);
@@ -2324,7 +2324,7 @@ async fn a_plain_drop_cannot_supply_a_reserved_fork_even_with_exact_evidence() {
         evidence,
         filter: None,
         feed_key: b"dropped-fork".to_vec(),
-        window: rtdb_value::history_pin::MAX_HISTORY_WINDOW,
+        window: rtdb_history::history_pin::MAX_HISTORY_WINDOW,
         expires_at: now_micros().div_euclid(1_000) + 60_000,
     }).await;
     assert!(refused.is_err());

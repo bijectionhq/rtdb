@@ -11,11 +11,12 @@ use rtdb_fold_persisted::{
 use rtdb_history::lineage::restore::RestoreScopeChange;
 use rtdb_log::{DatabaseLog, FreshProbe, restorable_floor::RestorableFloor, writer_seal::WriterSeal};
 use rtdb_maintenance::jobs::{JobReply, JobRequest, JobRoot};
-use rtdb_value::{coord::TerminalCut, history_pin::HeldPin};
+use rtdb_history::history_pin::HeldPin;
+use rtdb_value::coord::TerminalCut;
 use rtdb_store::{fork_upload::staging::WritingForkStaging};
 use crate::due::{Disposition, DueSet, ReportPosition};
 use {
-    rtdb_value::fork_filter::ForkFilter,
+    rtdb_history::fork_filter::ForkFilter,
     rtdb_typed::submit::{AdapterHandoff, AdapterWriter},
     rtdb_value::{coord::{TimedCut as Cut, DatabaseId}, timestamp::Timestamp},
 };

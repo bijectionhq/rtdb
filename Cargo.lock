@@ -4140,6 +4140,7 @@ dependencies = [
  "prost-build",
  "protoc-bin-vendored",
  "rtdb-crypto",
+ "rtdb-history",
  "rtdb-trust",
  "rtdb-typed",
  "rtdb-value",
@@ -4651,6 +4652,7 @@ name = "rtdb-fold-core"
 version = "0.1.0"
 dependencies = [
  "rtdb-budget",
+ "rtdb-history",
  "rtdb-value",
  "serde",
  "sha2 0.10.9",
@@ -5920,6 +5922,7 @@ dependencies = [
  "imbl",
  "rtdb-budget",
  "rtdb-geometry",
+ "rtdb-history",
  "rtdb-text",
  "rtdb-value",
  "serde",

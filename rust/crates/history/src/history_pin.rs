@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{coord::{DatabaseId, Version}, error::{Anomaly, Code, IncorrectKind, Kind, Overload, Result, PIN_CONFLICT, PIN_OUT_OF_WINDOW}, timestamp::Timestamp};
+use rtdb_value::{coord::{DatabaseId, Version}, error::{Anomaly, Code, IncorrectKind, Kind, Overload, Result, PIN_CONFLICT, PIN_OUT_OF_WINDOW}, timestamp::Timestamp};
 
 /// The greatest supported history window and distance from a pin's cut to its expiry.
 pub const MAX_HISTORY_WINDOW: Duration = Duration::from_secs(35 * 24 * 60 * 60);
@@ -84,4 +84,19 @@ pub fn feed_pin_name(principal: &[u8], hold_id: u64) -> String {
     name.update(b"\0");
     name.update(hold_id.to_be_bytes());
     name.finalize().iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn feed_pin_renewal_preserves_its_cursor_and_never_shortens_expiry() {
+        let pin = HeldPin { time: Timestamp(10), expires: Timestamp(20), at: Some(3), after: Some(2) };
+        assert_eq!(feed_renewal("feed", pin, 2, Timestamp(19)).unwrap(), None);
+        assert_eq!(feed_renewal("feed", pin, 2, Timestamp(21)).unwrap(), Some(Timestamp(21)));
+        assert_eq!(feed_renewal("feed", pin, 3, Timestamp(21)).unwrap_err().code, CONFLICT);
+        assert!(pin.holds(Some(Timestamp(19))));
+        assert!(!pin.holds(Some(Timestamp(20))));
+    }
 }

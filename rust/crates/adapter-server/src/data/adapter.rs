@@ -26,7 +26,7 @@ use crate::protocol::{
 };
 use rtdb_database::{MinCut, ReplicaRead};
 use rtdb_value::coord::{DatabaseId, WriterEpoch};
-use rtdb_value::history_pin::{FeedHoldRequest, feed_pin_name};
+use rtdb_history::history_pin::{FeedHoldRequest, feed_pin_name};
 use rtdb_auth::{Coverage, Principal, Right};
 use rtdb_value::labels::ReaderScope;
 use rtdb_cell::handoff::HandToSuccessor;

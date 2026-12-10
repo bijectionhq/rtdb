@@ -386,7 +386,7 @@ impl WriterCore {
     pub fn token_keys(&self) -> Arc<dyn TokenKeyRing> { Arc::clone(&self.tokens) }
 
     /// Has compaction keep the versions superseded within the last `window` of system time in this database's
-    /// current files, from the record this appends on; refuses a window past [`rtdb_value::history_pin::MAX_HISTORY_WINDOW`].
+    /// current files, from the record this appends on; refuses a window past [`rtdb_history::history_pin::MAX_HISTORY_WINDOW`].
     pub async fn set_history_window(&mut self, window: Duration) -> Result<()> {
         self.require_admitted(rtdb_tx::request::RequestKind::Write)?;
         let writer_epoch = self.authority()?;

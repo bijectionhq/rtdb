@@ -23,7 +23,7 @@ use {
     rtdb_value::labels::Visibility,
 };
 
-use rtdb_value::history_pin::HeldPin;
+use rtdb_history::history_pin::HeldPin;
 
 use super::{DeclaredSchema, Definitions, Erasure, HeldScope, Lineage, Restore, Retention, TableSchema};
 

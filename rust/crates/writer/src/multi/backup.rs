@@ -1,12 +1,12 @@
 //! Pins at a time in the history window.
 //!
 //! A pin is a folded, named hold on a time in this database's own history: it keeps the history floor and the
-//! compaction horizon at or below its time until it is released or expires, at most [`MAX_HISTORY_WINDOW`](rtdb_value::history_pin::MAX_HISTORY_WINDOW) after it.
+//! compaction horizon at or below its time until it is released or expires, at most [`MAX_HISTORY_WINDOW`](rtdb_history::history_pin::MAX_HISTORY_WINDOW) after it.
 //! What it keeps stays in the database's own files, so erasure reaches it as it reaches any other history.
 //! A fork or restore at a pin's time is restorable for as long as the pin holds.
 
 use rtdb_format::log_record::Record;
-use rtdb_value::history_pin::{HeldPin, PIN_EXPIRY, feed_renewal};
+use rtdb_history::history_pin::{HeldPin, PIN_EXPIRY, feed_renewal};
 use rtdb_log::{log_error, no_writer, restorable_floor::RestorableFloor};
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, coord::Cut as Basis};
 
@@ -18,7 +18,7 @@ impl Forks<'_> {
     /// Pins this database's history from `time` under `name` until `expires`. A repeat with the same name and time
     /// keeps the later expiry.
     /// Refuses `basis-retired` below [`ForkHistory::restorable_range`] or past the head, `PIN_OUT_OF_WINDOW` for an
-    /// expiry not after `time` or beyond [`MAX_HISTORY_WINDOW`](rtdb_value::history_pin::MAX_HISTORY_WINDOW) of it, `rtdb/pin-conflict` for a name held at another
+    /// expiry not after `time` or beyond [`MAX_HISTORY_WINDOW`](rtdb_history::history_pin::MAX_HISTORY_WINDOW) of it, `rtdb/pin-conflict` for a name held at another
     /// time, and `Overloaded{pins}` once the database's pin quota is full.
     pub async fn pin_time(&mut self, name: &str, time: Timestamp, expires: Timestamp) -> Result<HeldPin> {
         self.database.refresh().await?;

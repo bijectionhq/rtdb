@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 
-use rtdb_value::history_pin::{HeldPin, MAX_HISTORY_WINDOW};
+use rtdb_history::history_pin::{HeldPin, MAX_HISTORY_WINDOW};
 
 use crate::meta::{DEFAULT_HISTORY_WINDOW, Map};
 

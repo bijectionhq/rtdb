@@ -376,9 +376,9 @@ fn places(places: &[&[u8]]) -> rtdb_value::place::Selector {
 }
 
 /// The fork filter entry of the adapter rows `selector` admits, with ids in `ids` when given.
-fn adapter_entry(selector: rtdb_value::place::Selector, ids: Option<(&[u8], Option<&[u8]>)>) -> rtdb_value::fork_filter::ForkFilterEntry {
-    let ids = ids.map(|(start, end)| rtdb_value::fork_filter::ForkIdRange::new(start.to_vec(), end.map(<[u8]>::to_vec)).unwrap());
-    rtdb_value::fork_filter::ForkFilterEntry::new(adapter_table().table_ref(), selector, ids).unwrap()
+fn adapter_entry(selector: rtdb_value::place::Selector, ids: Option<(&[u8], Option<&[u8]>)>) -> rtdb_history::fork_filter::ForkFilterEntry {
+    let ids = ids.map(|(start, end)| rtdb_history::fork_filter::ForkIdRange::new(start.to_vec(), end.map(<[u8]>::to_vec)).unwrap());
+    rtdb_history::fork_filter::ForkFilterEntry::new(adapter_table().table_ref(), selector, ids).unwrap()
 }
 
 /// The census counts only adapter rows in its groups exactly: its ungrouped totals also hold the typed table's
@@ -715,7 +715,7 @@ async fn census_register_edit_recounts_the_same_rows_under_the_new_selectors() {
 
 fn assert_filtered_genesis(
     log: &rtdb_log::segment_log::SegmentLog, at: logkeeper_contract::Lsn, opened: &[u8],
-    fork: &rtdb_fold_persisted::placed_roots::ForkRoot, filter: rtdb_value::fork_filter::ForkFilter,
+    fork: &rtdb_fold_persisted::placed_roots::ForkRoot, filter: rtdb_history::fork_filter::ForkFilter,
 ) {
     use rtdb_value::schema::Schema;
     use rtdb_history::{Entry, lineage::{ForkCatalog, ForkFilterOpening}};
@@ -743,7 +743,7 @@ async fn a_filtered_fork_re_roots_and_keeps_its_cut_rows_through_parent_collecti
     use rtdb_fold_persisted::placed_roots::{ColdImage, ColdRoot, put_birth_root};
     use rtdb_format::census::CensusRegister;
     use rtdb_tx::log_entry::RecordLog;
-    use rtdb_value::fork_filter::ForkFilter;
+    use rtdb_history::fork_filter::ForkFilter;
 
     let cell = Cell::new();
     let left = adapter_group("left", places(&[&family_place(b"left/a")]));
@@ -842,7 +842,7 @@ async fn a_multi_entry_filtered_fork_holds_exactly_the_union_of_its_entries() {
     use rtdb_fold_persisted::placed_roots::{ColdRoot, put_birth_root};
     use rtdb_value::coord::TimedCut as Cut;
     use rtdb_tx::log_entry::RecordLog;
-    use rtdb_value::fork_filter::ForkFilter;
+    use rtdb_history::fork_filter::ForkFilter;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -2399,7 +2399,7 @@ async fn fork_birth_starts_moments_at_independent_birth_time_and_register_edit_r
     };
     use rtdb_format::census::{CensusCounter, CensusRegister};
     use rtdb_value::coord::TimedCut as Cut;
-    use rtdb_value::fork_filter::ForkFilter;
+    use rtdb_history::fork_filter::ForkFilter;
 
     fn assert_zero_integral(aggregate: &Aggregate, at: Timestamp) {
         let t = at.0 as u128;

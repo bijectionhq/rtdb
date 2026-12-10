@@ -407,7 +407,7 @@ impl ControlPlane {
                     LifecycleReadAnswer::ForkTime { lo_micros, .. } => lo_micros,
                     other => return Err(unexpected_read(&other)),
                 };
-                let bound = i64::try_from(rtdb_value::erasure_time::LEGAL_ERASURE_BOUND.as_micros()).unwrap_or(i64::MAX);
+                let bound = i64::try_from(rtdb_history::erasure_time::LEGAL_ERASURE_BOUND.as_micros()).unwrap_or(i64::MAX);
                 let record = DropRecord {
                     unreadable_by_micros: lo_micros.saturating_add(bound),
                     origin: DropOrigin::default(),
@@ -990,7 +990,7 @@ mod tests {
     #[test]
     fn default_history_policy_matches_storage() {
         let policy = HistoryPolicy::default();
-        assert_eq!(policy.max_window, rtdb_value::history_pin::MAX_HISTORY_WINDOW);
+        assert_eq!(policy.max_window, rtdb_history::history_pin::MAX_HISTORY_WINDOW);
         assert_eq!(policy.default_window, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW);
     }
 
@@ -1023,10 +1023,10 @@ mod tests {
     fn a_history_window_is_bounded() {
         use crate::decide::check_history_window;
         assert!(check_history_window(Duration::from_secs(1)).is_ok());
-        assert!(check_history_window(rtdb_value::history_pin::MAX_HISTORY_WINDOW).is_ok());
+        assert!(check_history_window(rtdb_history::history_pin::MAX_HISTORY_WINDOW).is_ok());
         assert_eq!(check_history_window(Duration::ZERO).unwrap_err().code.name, "rtdb.multi/history-window");
         assert_eq!(
-            check_history_window(rtdb_value::history_pin::MAX_HISTORY_WINDOW + Duration::from_secs(1)).unwrap_err().code.name,
+            check_history_window(rtdb_history::history_pin::MAX_HISTORY_WINDOW + Duration::from_secs(1)).unwrap_err().code.name,
             "rtdb.multi/history-window"
         );
     }

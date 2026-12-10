@@ -103,7 +103,7 @@
       "require": {
         "the fork receipt exposes the birth proof without the filter opening": "let\\s+sealed_birth\\s*=\\s*SealedBirth::decode\\(birth_bytes\\)\\?;\\s*let\\s+birth\\s*=\\s*crate::protocol::seal_evidence::fork_birth\\(&sealed_birth\\)\\?;\\s*Done::Forked\\(proto::Forked\\s*\\{\\s*database_id:\\s*wire\\(\\*child\\),\\s*at:\\s*request\\.parent_cut\\.clone\\(\\),\\s*sealed:\\s*request\\.parent_seal\\.clone\\(\\),\\s*scope:\\s*Some\\(scope_proto\\(&scope\\)\\),\\s*birth:\\s*Some\\(birth\\),\\s*\\}\\)",
         "the split receipt copies the ordered child digests and explicit source": "fn\\s+terminal_split\\(children:\\s+\\&\\[\\(Db,\\s+\\[u8;\\s+32\\]\\)\\],\\s+source:\\s+Option<TerminalSource>\\)\\s+\\->\\s+proto::TerminalSplit\\s+\\{\\s+proto::TerminalSplit\\s+\\{\\s+children:\\s+children\\s*\\.iter\\(\\)\\s*\\.map\\(\\|\\(db,\\s+digest\\)\\|\\s+proto::SplitChild\\s+\\{\\s+database_id:\\s+wire\\(\\*db\\),\\s+filter_digest:\\s+Bytes::copy_from_slice\\(digest\\),\\s+\\}\\)\\s*\\.collect\\(\\),\\s+source:\\s+source\\.map\\(\\|source\\|\\s+proto::Cut\\s+\\{\\s+database_id:\\s+wire\\(source\\.database\\),\\s+position:\\s+source\\.cut\\.position,\\s+time_micros:\\s+source\\.cut\\.time_micros,\\s+\\}\\),\\s+\\}\\s+\\}",
-        "hosted fork filter decode bounds the entry count before allocating": "if\\s+request\\.filter\\.len\\(\\)\\s+>\\s+rtdb_value::fork_filter::MAX_FORK_FILTER_ENTRIES\\s+\\{[\\s\\S]*?let\\s+filter\\s+=\\s+super::fork_filter\\(\\&request\\.filter\\)\\?;\\s+rtdb_value::fork_filter::admit_fork_filter\\(\\&filter\\)\\?;"
+        "hosted fork filter decode bounds the entry count before allocating": "if\\s+request\\.filter\\.len\\(\\)\\s+>\\s+rtdb_history::fork_filter::MAX_FORK_FILTER_ENTRIES\\s+\\{[\\s\\S]*?let\\s+filter\\s+=\\s+super::fork_filter\\(\\&request\\.filter\\)\\?;\\s+rtdb_history::fork_filter::admit_fork_filter\\(\\&filter\\)\\?;"
       }
     },
     {
@@ -134,7 +134,7 @@
     },
     {
       "paths": [
-        "rust/crates/value/src/fork_filter.rs"
+        "rust/crates/history/src/fork_filter.rs"
       ],
       "require": {
         "fork filter enforces sorted disjoint non-adjacent entries and canonical bytes": "if\\s+self\\.entries\\.is_empty\\(\\)\\s+\\{[\\s\\S]*?for\\s+entry\\s+in\\s+\\&self\\.entries\\s+\\{\\s+entry\\.check\\(\\)\\?;\\s+\\}\\s+for\\s+pair\\s+in\\s+self\\.entries\\.windows\\(2\\)\\s+\\{\\s+if\\s+pair\\[0\\]\\s+>=\\s+pair\\[1\\]\\s+\\{[\\s\\S]*?if\\s+!disjoint\\s+\\{[\\s\\S]*?if\\s+filter\\.split_bytes\\(\\)\\?\\.as_slice\\(\\)\\s+!=\\s+bytes\\s+\\{"
@@ -142,7 +142,7 @@
     },
     {
       "paths": [
-        "rust/crates/value/src/fork_filter.rs"
+        "rust/crates/history/src/fork_filter.rs"
       ],
       "require": {
         "cell admission bounds the entry count": "pub\\s+const\\s+MAX_FORK_FILTER_ENTRIES:\\s+usize\\s+=\\s+64;\\s+pub\\s+fn\\s+admit_fork_filter\\(filter:\\s+&ForkFilter\\)\\s+->\\s+Result<\\(\\)>\\s+\\{\\s+if\\s+filter\\.entries\\(\\)\\.len\\(\\)\\s+>\\s+MAX_FORK_FILTER_ENTRIES\\s+\\{\\s+return\\s+Err\\(Anomaly::from_code\\(crate::errors::FORK_RANGE,"
@@ -153,7 +153,7 @@
         "rust/crates/cell/src/lifecycle/seats.rs"
       ],
       "require": {
-        "fork preparation requires cell range admission": "let\\s+selection\\s*=\\s*match\\s+filter\\s*\\{\\s*Some\\(filter\\)\\s*=>\\s*\\{\\s*rtdb_value::fork_filter::admit_fork_filter\\(filter\\)\\?;"
+        "fork preparation requires cell range admission": "let\\s+selection\\s*=\\s*match\\s+filter\\s*\\{\\s*Some\\(filter\\)\\s*=>\\s*\\{\\s*rtdb_history::fork_filter::admit_fork_filter\\(filter\\)\\?;"
       }
     },
     {
@@ -169,7 +169,7 @@
         "rust/crates/adapter-server/src/protocol/verbs/lifecycle.rs"
       ],
       "require": {
-        "fork request and receipt validation bind filter entries to the birth filter digest": "if\\s+!request\\.filter\\.is_empty\\(\\)\\s+\\{\\s+require\\(\\s+request\\.filter\\.len\\(\\)\\s+<=\\s+rtdb_value::fork_filter::MAX_FORK_FILTER_ENTRIES,[\\s\\S]*?\\)\\?;\\s+crate::cell::lifecycle::fork_filter\\(\\&request\\.filter\\)[\\s\\S]*?point\\.filter\\.is_some\\(\\)\\s+!=\\s+!request\\.filter\\.is_empty\\(\\)"
+        "fork request and receipt validation bind filter entries to the birth filter digest": "if\\s+!request\\.filter\\.is_empty\\(\\)\\s+\\{\\s+require\\(\\s+request\\.filter\\.len\\(\\)\\s+<=\\s+rtdb_history::fork_filter::MAX_FORK_FILTER_ENTRIES,[\\s\\S]*?\\)\\?;\\s+crate::cell::lifecycle::fork_filter\\(\\&request\\.filter\\)[\\s\\S]*?point\\.filter\\.is_some\\(\\)\\s+!=\\s+!request\\.filter\\.is_empty\\(\\)"
       }
     },
     {
@@ -206,7 +206,7 @@
     },
     {
       "paths": [
-        "rust/crates/value/src/errors.rs"
+        "rust/crates/history/src/errors.rs"
       ],
       "require": {
         "FORK_RANGE is declared rtdb/fork-range with kind Kind::Incorrect(IncorrectKind::Invalid)": "pub\\s+const\\s+FORK_RANGE:\\s*Code\\s*=\\s*Code::new\\(\\s*\"rtdb/fork\\-range\",\\s*Kind::Incorrect\\(IncorrectKind::Invalid\\),?\\s*\\);"

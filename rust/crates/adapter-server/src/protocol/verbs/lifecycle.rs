@@ -184,11 +184,11 @@ pub(crate) fn fork(request: &proto::ForkRequest) -> Result<(), Status> {
     require(request.parent_seal.is_some() && cut.time_micros.is_some(), "adapter fork requires an exact cut and its writer seal")?;
     if !request.filter.is_empty() {
         require(
-            request.filter.len() <= rtdb_value::fork_filter::MAX_FORK_FILTER_ENTRIES,
+            request.filter.len() <= rtdb_history::fork_filter::MAX_FORK_FILTER_ENTRIES,
             "adapter fork filter admits at most 64 entries",
         )?;
         crate::cell::lifecycle::fork_filter(&request.filter)
-            .and_then(|filter| rtdb_value::fork_filter::admit_fork_filter(&filter))
+            .and_then(|filter| rtdb_history::fork_filter::admit_fork_filter(&filter))
             .map_err(|error| invalid_request_status(error.message.unwrap_or_default()))?;
     }
     custody_seal(request.parent_seal.as_ref(), cut.position)
@@ -593,7 +593,7 @@ mod seal_terminal_tests {
             birth: Some(seal_evidence::tests::birth_evidence(
                 [3; 16], fork.parent_cut.as_ref().unwrap().database_id.as_ref().try_into().unwrap(),
                 fork.parent_cut.as_ref().unwrap().position, None,
-                Some(rtdb_value::fork_filter::ForkFilter::family(rtdb_value::id::TableRef::new("app", "rows"), &[0xff]).unwrap()),
+                Some(rtdb_history::fork_filter::ForkFilter::family(rtdb_value::id::TableRef::new("app", "rows"), &[0xff]).unwrap()),
             )),
         };
         let requested = fork(3);
@@ -836,7 +836,7 @@ mod suspension_tests {
             entry(places(&[b"home"]), ids(b"c", None)),
         ])).is_ok());
 
-        let max_entries: Vec<_> = (0..rtdb_value::fork_filter::MAX_FORK_FILTER_ENTRIES)
+        let max_entries: Vec<_> = (0..rtdb_history::fork_filter::MAX_FORK_FILTER_ENTRIES)
             .map(|i| entry(family(&[b'f', i as u8 + 1]), None))
             .collect();
         assert!(fork(&base(max_entries.clone())).is_ok());

@@ -79,7 +79,7 @@ impl DatabaseHandle {
             return Err(Anomaly::from_code(crate::errors::UNKNOWN_ERASURE, "No erase is recorded at this position"));
         };
         let erased = Cut { basis: erased, system_time: entry.t_e };
-        let (target, erase_by) = (rtdb_value::erasure_time::purge_target(entry.t_e), entry.erase_by);
+        let (target, erase_by) = (rtdb_history::erasure_time::purge_target(entry.t_e), entry.erase_by);
         // An erase by unit this database issued reaches every other live member of its fork family through that
         // member's own resolution: the family has masked it once every one resolved it in its own log.
         let family = if !entry.units.is_empty() && entry.resolves.is_empty() { rtdb_fold_persisted::ledger::erase_ledger::family_resolutions(site.store.as_ref(), &site.domain, site.database, position).await? } else { Vec::new() };

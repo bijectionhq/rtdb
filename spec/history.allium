@@ -2,6 +2,7 @@
 -- History subsystem: positions, cuts, log fold, recovery (image capture, install, cursor, base selection),
 -- restore chains, derived-salt openings, signed births, and intra-database shard stream coordinates.
 -- Imports neither log nor storage; restorable_floor and head enter selection as parameters.
+-- The history kernel supplies fork selection, feed pin policy and physical erasure time bounds to both the durable fold and the portable typed engine.
 
 -- The database identity is encoded as exactly 16 bytes on the adapter wire.
 value DatabaseId {

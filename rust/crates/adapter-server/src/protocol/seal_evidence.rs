@@ -262,9 +262,9 @@ pub fn verify_birth(
 
 pub fn verify_fork_filter_opening(
     evidence: &proto::ForkBirthEvidence, opening: &proto::ForkFilterOpening,
-) -> Result<rtdb_value::fork_filter::ForkFilter, SealRefused> {
+) -> Result<rtdb_history::fork_filter::ForkFilter, SealRefused> {
     use rtdb_history::lineage::{ForkFilterOpening};
-    use rtdb_value::fork_filter::ForkFilter;
+    use rtdb_history::fork_filter::ForkFilter;
 
     let birth = verify_fork_birth(evidence)?;
     let digest = birth.point().and_then(|point| point.filter).ok_or(SealRefused::Malformed)?;

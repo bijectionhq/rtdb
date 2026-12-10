@@ -5,7 +5,7 @@ use std::{sync::Arc, time::Duration};
 
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp};
 
-use rtdb_value::erasure_time::LEGAL_ERASURE_BOUND;
+use rtdb_history::erasure_time::LEGAL_ERASURE_BOUND;
 
 use super::LineageErasures;
 
