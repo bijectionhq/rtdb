@@ -165,7 +165,7 @@ fn ready_payload(process: &Process, addresses: &Addresses) -> serde_json::Value 
             "format": LOCAL_PROCESS_PROTOCOL,
             "peer": addresses.peer.as_ref().map(ToString::to_string),
             "pgwire": addresses.client.as_ref().map(ToString::to_string),
-            "flight": addresses.flight,
+            "flight": addresses.flight.as_ref().map(ToString::to_string),
             "node": addresses.node,
         }),
         Process::Control(_) => serde_json::json!({

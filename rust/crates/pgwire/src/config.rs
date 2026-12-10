@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
-use std::net::{Ipv4Addr, SocketAddr};
+use std::net::Ipv4Addr;
+use rtdb_net::NetAddress;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -27,7 +28,7 @@ impl ListenerTransport {
 
 #[derive(Clone)]
 pub struct ServerConfig {
-    pub address: SocketAddr,
+    pub address: NetAddress,
     pub maximum_connections: usize,
     pub pending_connections: usize,
     pub authentication_timeout: Duration,
@@ -45,7 +46,7 @@ pub struct ServerConfig {
 impl Default for ServerConfig {
     fn default() -> Self {
         Self {
-            address: (Ipv4Addr::LOCALHOST, 0).into(),
+            address: NetAddress::Tcp((Ipv4Addr::LOCALHOST, 0).into()),
             maximum_connections: 42,
             pending_connections: 42,
             authentication_timeout: Duration::from_secs(60),

@@ -966,7 +966,6 @@ async fn signed_grant_root_rotation_through_a_tls_node_changes_the_rule_in_every
         trust_roots::follower::TrustRootFollower,
     };
     use rtdb_value::{names::{NodeId as CertifiedNodeId, RootId}, timestamp::Timestamp};
-    use tokio::net::TcpListener;
     use tokio_util::sync::CancellationToken;
 
     let effects = system::effects();
@@ -1067,9 +1066,8 @@ async fn signed_grant_root_rotation_through_a_tls_node_changes_the_rule_in_every
     let mut tls = rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
         .with_safe_default_protocol_versions().unwrap().with_root_certificates(trusted).with_no_client_auth();
     tls.alpn_protocols = vec![b"h2".to_vec()];
-    let tcp = tokio::net::TcpStream::connect(server.address()).await.unwrap();
-    let stream = tokio_rustls::TlsConnector::from(Arc::new(tls))
-        .connect("pool-a.cell.test".try_into().unwrap(), tcp).await.unwrap();
+    let tcp = rtdb_net::TcpNetwork::new(effects.monotonic().clone()).dial(server.address(), Duration::from_secs(2)).await.unwrap();
+    let stream = tcp.secure_client("pool-a.cell.test".try_into().unwrap(), Arc::new(tls), Duration::from_secs(2)).await.unwrap();
     let stream = Mutex::new(Some(stream));
     let channel = Channel::from_static("http://pool-a.cell.test").connect_with_connector(tower::service_fn(move |_: http::Uri| {
         let stream = stream.lock().unwrap().take();

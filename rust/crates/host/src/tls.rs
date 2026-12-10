@@ -1,7 +1,7 @@
 use std::{fs::File, io::Read, path::Path, sync::Arc};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::error::{Anomaly, Result};
-use tokio_rustls::rustls::{self, server::{ClientHello, ResolvesServerCert}, sign::CertifiedKey};
+use rustls::{self, server::{ClientHello, ResolvesServerCert}, sign::CertifiedKey};
 use zeroize::Zeroizing;
 use crate::config::PemIdentitySettings;
 const MAX_CERTIFICATE_BYTES: usize = 1024 * 1024;

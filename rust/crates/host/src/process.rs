@@ -252,7 +252,7 @@ struct NodeSettings {
     /// Where the node accepts client TLS from the edge (`front`): the peer listener's host at the cell's client port.
     client: SocketAddr,
     /// What the node presents to clients: its own identity, following renewals, under its pool's client hostname.
-    client_tls: Arc<tokio_rustls::rustls::ServerConfig>,
+    client_tls: Arc<rustls::ServerConfig>,
     /// The address peers use when the listener binds on all interfaces.
     advertise_host: Option<String>,
     /// Where the node serves its disk cache to its zone's nodes and workers (`--peer-cache-port`, default
@@ -499,7 +499,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
     let placed = PlacedOptions { pool_data: Some(pool_data), control_lifecycle: Some(control_lifecycle), ..Default::default() };
     let session_state = session_state_keyring(&domain.session_state).await?;
     let (server, server_driver) = Box::pin(ServerDriver::open_placed_application(
-        settings.configuration, settings.allocation_limit_bytes, memory, placed, session_state, effects.clone(),
+        settings.configuration, settings.allocation_limit_bytes, memory, placed, session_state, effects.clone(), settings.network.clone(),
     )).await?;
     let opened = async {
         let own_log = settings.logs.pools.of(&pool)?;
@@ -612,7 +612,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
     {
         let (registers, pool, node) = (registers.clone(), agent.pool().clone(), rtdb_store::register::NodeId::new(agent.node_id()));
         let addresses = Addresses {
-            peer: Some(peer_address), client: Some(client_address), flight: server.addresses().flight_sql,
+            peer: Some(peer_address), client: Some(client_address), flight: server.addresses().flight_sql.clone(),
             listen: Vec::new(), node: Some(agent.node_id().to_owned()),
         };
         let monotonic = Arc::clone(effects.monotonic());

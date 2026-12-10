@@ -52,7 +52,6 @@ pub(crate) const PRIVATE_INPUT: Code = Code::new("rtdb.server/private-input", Ki
 pub(crate) const RENDER_LIMIT: Code = Code::new("rtdb.metrics/render-limit", Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program)));
 /// The `Providers` variant does not match the `ProcessSpec`'s `Role`.
 pub const ROLE_MISMATCH: Code = Code::new("rtdb.host/role-mismatch", Kind::Incorrect(IncorrectKind::Invalid));
-pub(crate) const SERVER_LISTENER: Code = Code::new("rtdb.server/listener", Kind::Unavailable(UnavailableKind::Unavailable));
 pub(crate) const SERVER_TASK: Code = Code::new("rtdb.server/task", Kind::Fault(FaultKind::Internal));
 pub(crate) const TRACING_EXPORT: Code = Code::new("rtdb.tracing/export", Kind::Incorrect(IncorrectKind::Invalid));
 pub(crate) const TRACING_TASK: Code = Code::new("rtdb.tracing/task", Kind::Fault(FaultKind::Internal));

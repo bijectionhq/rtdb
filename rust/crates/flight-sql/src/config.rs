@@ -1,4 +1,5 @@
-use std::{net::{IpAddr, Ipv4Addr, SocketAddr}, sync::Arc, time::Duration};
+use std::{net::{IpAddr, Ipv4Addr}, sync::Arc, time::Duration};
+use rtdb_net::NetAddress;
 use rtdb_session::node_runtime::Database;
 use rtdb_value::error::{Anomaly, Result};
 
@@ -11,9 +12,9 @@ pub trait FlightPeerVerifier: std::fmt::Debug + Send + Sync {
 
 /// Pure transport and session-lease tunables for a Flight SQL listener (Pass N §3.3).
 /// Collaborator ports are supplied separately via [`FlightPorts`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FlightTransport {
-    pub address: SocketAddr,
+    pub address: NetAddress,
     pub transaction_idle_timeout: Duration,
     pub prepared_statement_idle_timeout: Duration,
     pub session_idle_timeout: Duration,
@@ -27,7 +28,7 @@ pub struct FlightTransport {
 impl Default for FlightTransport {
     fn default() -> Self {
         Self {
-            address: SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), 9839),
+            address: NetAddress::Tcp((Ipv4Addr::UNSPECIFIED, 9839).into()),
             transaction_idle_timeout: Duration::from_secs(1800),
             prepared_statement_idle_timeout: Duration::from_secs(1800),
             session_idle_timeout: Duration::from_secs(1800),
@@ -43,7 +44,7 @@ impl Default for FlightTransport {
 impl FlightTransport {
     /// Development TLS is confined to loopback.
     pub fn validate_development_tls_address(&self) -> Result<()> {
-        if self.address.ip().is_loopback() {
+        if self.address.as_tcp().is_some_and(|address| address.ip().is_loopback()) {
             Ok(())
         } else {
             Err(Anomaly::from_code(crate::errors::DEVELOPMENT_TLS, "Development Flight TLS requires a loopback address"))

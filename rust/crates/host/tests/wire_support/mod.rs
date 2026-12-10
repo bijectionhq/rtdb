@@ -80,8 +80,8 @@ impl Running {
         use rtdb_net::{Network, TcpNetwork, listen::{AcceptConfig, AcceptMetrics, ListenerMode, Listening}};
         let clock_port = sessions.monotonic();
         let network = TcpNetwork::new(clock_port.clone());
-        let listener = network.bind(config.address.into()).await.unwrap();
-        config.address = listener.local_addr().as_tcp().unwrap();
+        let listener = network.bind(config.address.clone()).await.unwrap();
+        config.address = listener.local_addr();
         let permits = config.maximum_connections.saturating_add(config.pending_connections);
         let (server, driver) = ServerDriver::without_listener(config, sessions, auth, roots).unwrap();
         let listening = Listening::new(
@@ -127,7 +127,7 @@ impl Client {
         Self::connect_named(server, password, None).await
     }
     pub async fn connect_named(server: &ServerHandle, password: Option<&str>, name: Option<&str>) -> Self {
-        let mut stream = TcpStream::connect(server.address()).await.unwrap();
+        let mut stream = TcpStream::connect(server.address().as_tcp().unwrap()).await.unwrap();
         let mut bytes = 196608i32.to_be_bytes().to_vec();
         bytes.extend_from_slice(b"user\0xtdb\0database\0xtdb\0");
         if let Some(name) = name {

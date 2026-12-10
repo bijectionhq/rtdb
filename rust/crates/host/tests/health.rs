@@ -26,7 +26,7 @@ async fn health_listener_routes_real_requests_and_joins_idle_connections() {
     let (node, node_driver) = rtdb_host::node_assembly::open(NodeOptions::default(), services).await.unwrap();
     let node_task = tokio::spawn(node_driver.run());
     let config = HealthConfig { drain_timeout: Duration::from_millis(100), ..Default::default() };
-    let (health, driver) = HealthDriver::bind(config, node.clone(), Arc::new(Fixtures), &CancellationToken::new()).await.unwrap();
+    let (health, driver) = HealthDriver::bind(config, &rtdb_net::TcpNetwork::new(node.monotonic()), node.clone(), Arc::new(Fixtures), &CancellationToken::new()).await.unwrap();
     let task = tokio::spawn(driver.run());
     let base = format!("http://{}", health.address());
     let endpoint = rtdb_outbound::InfrastructureEndpoint::new(&base, None).unwrap();
@@ -48,11 +48,11 @@ async fn health_listener_routes_real_requests_and_joins_idle_connections() {
     assert_eq!(send(http::Method::GET, "system/finish-block").await.unwrap().status(), 405);
     assert_eq!(send(http::Method::POST, "system/finish-block?db=absent").await.unwrap().status(), 500);
     assert_eq!(send(http::Method::GET, "missing").await.unwrap().status(), 404);
-    let idle = tokio::net::TcpStream::connect(health.address()).await.unwrap();
+    let idle = tokio::net::TcpStream::connect(health.address().as_tcp().unwrap()).await.unwrap();
     health.shutdown();
     tokio::time::timeout(Duration::from_secs(5), task).await.unwrap().unwrap().unwrap();
     drop(idle);
-    assert!(tokio::net::TcpStream::connect(health.address()).await.is_err());
+    assert!(tokio::net::TcpStream::connect(health.address().as_tcp().unwrap()).await.is_err());
     node.shutdown();
     node_task.await.unwrap().unwrap();
 }

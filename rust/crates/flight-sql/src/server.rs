@@ -10,7 +10,7 @@ use rtdb_grpc::{
     router::GrpcPathRouter,
     server::{ConnectionIngress, Incoming},
 };
-use rtdb_net::{NetStream, listen::Listening};
+use rtdb_net::{NetAddress, NetStream, listen::Listening};
 use rtdb_session::host::SessionHost;
 use rtdb_value::error::Result;
 use tokio::sync::watch;
@@ -31,14 +31,14 @@ type GuardedTransport = EgressIo<NetStream>;
 
 #[derive(Clone)]
 pub struct ServerHandle {
-    address: SocketAddr,
+    address: NetAddress,
     cancellation: CancellationToken,
     status: watch::Receiver<ServerStatus>,
     ingress: ConnectionIngress<GuardedTransport>,
 }
 
 impl ServerHandle {
-    pub fn address(&self) -> SocketAddr { self.address }
+    pub fn address(&self) -> &NetAddress { &self.address }
     pub fn shutdown(&self) { self.cancellation.cancel(); }
     pub fn status(&self) -> ServerStatus { self.status.borrow().clone() }
     pub fn watch_status(&self) -> watch::Receiver<ServerStatus> { self.status.clone() }
@@ -89,7 +89,7 @@ impl ServerDriver {
 
     pub fn without_listener_with_clock(transport: FlightTransport, ports: FlightPorts, sessions: SessionHost, authenticator: Arc<Authenticator>, clock: Arc<dyn WallClock>) -> Result<(ServerHandle, Self)> {
         transport.validate()?;
-        let address = transport.address;
+        let address = transport.address.clone();
         let cancellation = sessions.node().cancellation().child_token();
         let (sender, receiver) = watch::channel(ServerStatus::default());
         let service = Service::new(sessions, authenticator, transport, ports, clock, cancellation.clone(), sender)?;

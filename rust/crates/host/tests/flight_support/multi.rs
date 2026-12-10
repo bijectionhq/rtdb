@@ -309,8 +309,8 @@ pub async fn bind_flight(
     };
     let clock = sessions.monotonic();
     let network = TcpNetwork::new(clock.clone());
-    let bound = network.bind(transport.address.into()).await?;
-    transport.address = bound.local_addr().as_tcp().expect("TCP listener address");
+    let bound = network.bind(transport.address.clone()).await?;
+    transport.address = bound.local_addr();
     let (server, driver) = ServerDriver::without_listener_with_clock(transport, ports, sessions, auth, wall)?;
     let config = AcceptConfig { handshake_timeout: std::time::Duration::from_secs(5), ..Default::default() };
     let listener = Listening::new(bound, mode, config, Arc::new(AcceptMetrics::default()), clock, tokio_util::sync::CancellationToken::new());

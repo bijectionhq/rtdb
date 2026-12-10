@@ -324,7 +324,8 @@ impl Cell {
             Arc::new(rtdb_net::MemoryNetwork::new(Arc::clone(effects.monotonic()))));
         // Every node of the test cell seals portable session state under the one key its pool shares.
         let session_state = rtdb_session::portable::SessionStateKeyring::new(rtdb_session::portable::SessionStateKey::new(1, [0x53; 32]));
-        let (server, driver) = Box::pin(ServerDriver::open_placed_application(configuration, ALLOCATION_LIMIT, Arc::clone(&memory), placed, session_state, effects.clone())).await?;
+        let network = Arc::new(rtdb_net::TcpNetwork::new(effects.monotonic().clone()));
+        let (server, driver) = Box::pin(ServerDriver::open_placed_application(configuration, ALLOCATION_LIMIT, Arc::clone(&memory), placed, session_state, effects.clone(), network.clone())).await?;
         let node_id = rtdb_store::register::NodeId::new(identity.node().to_string());
         let pool = Pool::new(options.pool.as_str());
         let membership = Arc::default();
@@ -334,7 +335,7 @@ impl Cell {
         let pgwire = server.primary_pgwire().ok_or_else(|| Anomaly::from_code(PGWIRE, "The node has no pgwire listener"))?.address();
         let (_standing, standing) = watch::channel(Standing::Serving { not_after: identity.not_after() });
         let agent = Agent::new(AgentParts {
-            network: Arc::new(rtdb_net::MemoryNetwork::new(effects.monotonic().clone())),
+            network,
             monotonic: Arc::clone(effects.monotonic()),
             wall: Arc::clone(effects.wall()),
             identity: identity.clone(),

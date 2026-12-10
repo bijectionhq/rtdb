@@ -89,7 +89,6 @@ tokio-util.workspace = true
 serde_json.workspace = true
 serde_yaml.workspace = true
 url.workspace = true
-tokio-rustls = "=0.26.6"
 zeroize.workspace = true
 futures.workspace = true
 fs2.workspace = true

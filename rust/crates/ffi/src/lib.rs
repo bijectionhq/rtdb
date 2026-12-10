@@ -918,7 +918,7 @@ unsafe extern "C" fn memory_used(database: u64, out: *mut usize, error: *mut u64
 unsafe extern "C" fn database_pgwire_port(database: u64, out: *mut i32, error: *mut u64) -> i32 {
     unsafe {
         call(error, || {
-            let port = handles::database(database)?.0.server.addresses().pgwire.map_or(-1, |address| i32::from(address.port()));
+            let port = handles::database(database)?.0.server.addresses().pgwire.as_ref().and_then(|address| address.as_tcp()).map_or(-1, |address| i32::from(address.port()));
             *output(out)? = port;
             Ok(())
         })
@@ -930,7 +930,7 @@ unsafe extern "C" fn database_pgwire_client_host(
 ) -> i32 {
     unsafe {
         call(error, || {
-            let address = handles::database(database)?.0.server.addresses().pgwire;
+            let address = handles::database(database)?.0.server.addresses().pgwire.as_ref().and_then(|address| address.as_tcp());
             write_client_host(address, out, capacity, length)
         })
     }
@@ -963,7 +963,7 @@ unsafe extern "C" fn database_read_only_pgwire_client_host(
         call(error, || {
             let database = handles::database(database)?;
             let _admitted = database.0.enter()?;
-            write_client_host(database.0.server.addresses().read_only_pgwire, out, capacity, length)
+            write_client_host(database.0.server.addresses().read_only_pgwire.as_ref().and_then(|address| address.as_tcp()), out, capacity, length)
         })
     }
 }
@@ -974,7 +974,7 @@ unsafe extern "C" fn database_read_only_pgwire_port(database: u64, out: *mut i32
             let database = handles::database(database)?;
             let _admitted = database.0.enter()?;
             *output(out)? =
-                database.0.server.addresses().read_only_pgwire.map_or(-1, |address| i32::from(address.port()));
+                database.0.server.addresses().read_only_pgwire.as_ref().and_then(|address| address.as_tcp()).map_or(-1, |address| i32::from(address.port()));
             Ok(())
         })
     }
@@ -985,7 +985,7 @@ unsafe extern "C" fn database_healthz_port(database: u64, out: *mut i32, error: 
         call(error, || {
             let database = handles::database(database)?;
             let _admitted = database.0.enter()?;
-            *output(out)? = database.0.server.addresses().health.map_or(-1, |address| i32::from(address.port()));
+            *output(out)? = database.0.server.addresses().health.as_ref().and_then(|address| address.as_tcp()).map_or(-1, |address| i32::from(address.port()));
             Ok(())
         })
     }

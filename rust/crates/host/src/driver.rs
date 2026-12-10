@@ -4,7 +4,6 @@
 //! [`HostHandle`](crate::handle::HostHandle) is the passive side callers hold.
 
 use std::any::Any;
-use std::net::SocketAddr;
 use std::time::Duration;
 
 use futures::future::BoxFuture;
@@ -24,7 +23,7 @@ pub struct Addresses {
     /// Where the edge splices clients to a node.
     pub client: Option<rtdb_net::NetAddress>,
     /// The node's own Flight SQL listener.
-    pub flight: Option<SocketAddr>,
+    pub flight: Option<rtdb_net::NetAddress>,
     /// The listeners of a worker or the edge.
     pub listen: Vec<rtdb_net::NetAddress>,
     /// The node's member id, once it has published its member record.

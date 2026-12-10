@@ -51,6 +51,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - Per commit: `test(verification): rebind shard routing to the row-keying port` (r3-edges). Built: no. From repo root, run the advisory shell gate and its mutation checks.
 
 - Per commit: `test(crate-graph): assert the Logkeeper dependency directions` (r3-edges). Built: no. From repo root, run `python3 -B tools/crate-graph/tools/test_ideal.py`.
+- `refactor(host): use the process network for every listener` (r2-net). Built: no. From repo root, run `cargo test --locked -p rtdb-host a_node_assembled_over_memory_media`, `cargo test --locked -p rtdb-host --test runtime`, and `cargo test --locked -p rtdb-host --test health`.
 
 - Per commit: `refactor(read-tiers): use the shared node ID for peer-cache affinity` (r3-edges). Built: no. From repo root, run `cargo test --locked -p rtdb-read-tiers --lib peer`, `cargo test --locked -p rtdb-cell --lib membership_cache_peers`, and `cargo test --locked -p rtdb-unit-store --test read_tiers`.
 

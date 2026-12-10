@@ -20,7 +20,7 @@ use rtdb_log::memory::{KeeperPorts, KeeperSet};
 use rtdb_net::{MemoryNetwork, Network};
 use rtdb_keys::StorageDomain;
 use rtdb_value::error::{Anomaly, Result};
-use tokio_rustls::rustls::pki_types::CertificateDer;
+use rustls::pki_types::CertificateDer;
 
 use crate::providers::{
     Certification, ControlProviders, FollowerProviders, DomainMedia, IngressProviders, Keys, NodeProviders, Observers, OpenedObjects,

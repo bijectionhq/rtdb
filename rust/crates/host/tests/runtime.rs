@@ -9,7 +9,7 @@ async fn open(config: NodeConfiguration) -> Result<(ServerHandle, ServerDriver)>
 
 async fn open_with_allocation(config: NodeConfiguration, limit: usize) -> Result<(ServerHandle, ServerDriver)> {
     let memory = rtdb_budget::memory::MemoryBudget::new(config.node_options(limit)?.execution_memory_bytes);
-    ServerDriver::open_placed_application(config, limit, memory, PlacedOptions::default(), rtdb_session::portable::SessionStateKeyring::new(rtdb_session::portable::SessionStateKey::new(1, [0x53; 32])), rtdb_effects::system::effects()).await
+    ServerDriver::open_placed_application(config, limit, memory, PlacedOptions::default(), rtdb_session::portable::SessionStateKeyring::new(rtdb_session::portable::SessionStateKey::new(1, [0x53; 32])), rtdb_effects::system::effects(), std::sync::Arc::new(rtdb_net::TcpNetwork::new(rtdb_effects::system::monotonic()))).await
 }
 
 #[tokio::test]
@@ -51,16 +51,16 @@ async fn production_composition_binds_drives_and_joins_all_listeners() {
     let addresses = server.addresses().clone();
     let task = tokio::spawn(driver.run());
     let network = rtdb_net::TcpNetwork::new(rtdb_effects::system::monotonic());
-    let mut health = rtdb_net::Network::dial(&network, &addresses.health.unwrap().into(), Duration::from_secs(2)).await.unwrap();
+    let mut health = rtdb_net::Network::dial(&network, &addresses.health.as_ref().unwrap().into(), Duration::from_secs(2)).await.unwrap();
     tokio::io::AsyncWriteExt::write_all(&mut health, b"GET /healthz/ready HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n").await.unwrap();
     let mut response = Vec::new();
     tokio::io::AsyncReadExt::read_to_end(&mut health, &mut response).await.unwrap();
     assert!(response.starts_with(b"HTTP/1.1 200"));
-    let idle = TcpStream::connect(addresses.pgwire.unwrap()).await.unwrap();
-    let read_only = TcpStream::connect(addresses.read_only_pgwire.unwrap()).await.unwrap();
+    let idle = TcpStream::connect(addresses.pgwire.as_ref().unwrap().as_tcp().unwrap()).await.unwrap();
+    let read_only = TcpStream::connect(addresses.read_only_pgwire.as_ref().unwrap().as_tcp().unwrap()).await.unwrap();
     server.shutdown();
     tokio::time::timeout(Duration::from_secs(10), task).await.unwrap().unwrap().unwrap();
-    for address in [addresses.pgwire, addresses.read_only_pgwire, addresses.flight_sql, addresses.health].into_iter().flatten() { assert!(TcpStream::connect(address).await.is_err()); }
+    for address in [addresses.pgwire, addresses.read_only_pgwire, addresses.flight_sql, addresses.health].into_iter().flatten() { assert!(TcpStream::connect(address.as_tcp().unwrap()).await.is_err()); }
     assert!(server.node().cancellation().is_cancelled());
     drop((idle, read_only));
 }
@@ -70,7 +70,7 @@ async fn flight_sql_accepts_the_upstream_wildcard_host() {
     let yaml = "server: null\nflightSql: {host: '*', port: 0}";
     let config = NodeConfiguration::from_yaml_with_environment(yaml, &|_| None, false, std::time::UNIX_EPOCH).unwrap();
     let (server, driver) = open(config).await.unwrap();
-    let address = server.addresses().flight_sql.unwrap();
+    let address = server.addresses().flight_sql.as_ref().unwrap().as_tcp().unwrap();
     assert_eq!(address.ip(), std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED));
     assert_ne!(address.port(), 0);
     driver.close_without_run().await.unwrap();
@@ -94,7 +94,7 @@ async fn closing_without_run_releases_bound_listeners_and_resource_owners() {
     let config = NodeConfiguration::from_yaml_with_environment(&yaml, &|_| None, false, std::time::UNIX_EPOCH).unwrap();
     let (server, driver) = open(config).await.unwrap(); let addresses = server.addresses().clone();
     driver.close_without_run().await.unwrap(); assert!(server.node().cancellation().is_cancelled());
-    for address in [addresses.pgwire, addresses.flight_sql].into_iter().flatten() { assert!(TcpStream::connect(address).await.is_err()); }
+    for address in [addresses.pgwire, addresses.flight_sql].into_iter().flatten() { assert!(TcpStream::connect(address.as_tcp().unwrap()).await.is_err()); }
     drop(server);
     let cache = rtdb_read_tiers::DiskCache::open(directory.path(), 12345, rtdb_budget::memory::MemoryBudget::new(1 << 20), std::sync::Arc::clone(rtdb_effects::system::effects().monotonic())).unwrap(); cache.close_and_wait().await;
 }

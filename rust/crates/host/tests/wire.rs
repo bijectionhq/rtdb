@@ -14,7 +14,7 @@ use rtdb_value::{error::Result, names::{CellName, RootId}, timestamp::Timestamp}
 use support::{Client, Running, cstring, error_fields, rows, tags};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
-use tokio_rustls::rustls::pki_types::CertificateDer;
+use rustls::pki_types::CertificateDer;
 
 fn initial_statement_mismatch(line: usize, column: usize) -> String {
     format!(
@@ -235,7 +235,7 @@ async fn a_cancel_request_stops_a_large_sorted_query() {
     client.bind("", "").await;
     let mut describe = vec![b'P']; describe.extend_from_slice(&cstring("")); client.send(b'D', &describe).await;
     client.execute("", 0).await; client.send(b'S', &[]).await;
-    let (address, process) = (running.server.address(), client.process);
+    let (address, process) = (running.server.address().as_tcp().unwrap(), client.process);
     let canceller = tokio::spawn(async move {
         tokio::time::sleep(Duration::from_millis(2000)).await;
         let mut socket = TcpStream::connect(address).await.unwrap();
@@ -652,7 +652,7 @@ async fn a_read_only_pgwire_listener_refuses_copy_before_accepting_input() {
 #[tokio::test]
 async fn ssl_decline_can_continue_to_startup_and_oversized_preauth_frame_is_rejected() {
     let running = Running::start(ServerConfig::default(), None).await;
-    let mut stream = TcpStream::connect(running.server.address()).await.unwrap();
+    let mut stream = TcpStream::connect(running.server.address().as_tcp().unwrap()).await.unwrap();
     stream.write_all(&[0, 0, 0, 8, 4, 210, 22, 47]).await.unwrap(); assert_eq!(stream.read_u8().await.unwrap(), b'N');
     stream.write_i32(10_005).await.unwrap();
     let mut client = Client { stream, process: 0 }; assert_eq!(client.receive().await.0, b'E');
@@ -663,7 +663,7 @@ async fn ssl_decline_can_continue_to_startup_and_oversized_preauth_frame_is_reje
 #[tokio::test]
 async fn a_placed_server_refuses_unknown_rtdb_startup_parameters() {
     let running = Running::start(ServerConfig { gateway_listener: true, ..Default::default() }, None).await;
-    let mut stream = TcpStream::connect(running.server.address()).await.unwrap();
+    let mut stream = TcpStream::connect(running.server.address().as_tcp().unwrap()).await.unwrap();
     let mut startup = 196608i32.to_be_bytes().to_vec();
     startup.extend_from_slice(b"user\0xtdb\0database\0xtdb\0");
     startup.extend_from_slice(&cstring("rtdb.gateway_await_token"));
@@ -683,7 +683,7 @@ async fn a_placed_server_refuses_unknown_rtdb_startup_parameters() {
 async fn shutdown_joins_connections_waiting_for_authentication_and_extended_sync() {
     let config = ServerConfig { drain_timeout: Duration::from_millis(1), ..Default::default() };
     let running = Running::start(config, None).await;
-    let _unauthenticated = TcpStream::connect(running.server.address()).await.unwrap();
+    let _unauthenticated = TcpStream::connect(running.server.address().as_tcp().unwrap()).await.unwrap();
     let mut client = Client::connect(&running.server, None).await;
     client.parse("s", "SELECT 1", &[]).await; client.send(b'H', &[]).await; assert_eq!(client.receive().await.0, b'1');
     running.stop().await;
@@ -1130,32 +1130,33 @@ async fn arrow_stream_copy_preflights_the_tail_before_any_commit_and_keeps_decod
 }
 
 #[derive(Debug)]
-struct PinnedCertificate(tokio_rustls::rustls::pki_types::CertificateDer<'static>);
-impl tokio_rustls::rustls::client::danger::ServerCertVerifier for PinnedCertificate {
-    fn verify_server_cert(&self, certificate: &tokio_rustls::rustls::pki_types::CertificateDer<'_>, _: &[tokio_rustls::rustls::pki_types::CertificateDer<'_>], _: &tokio_rustls::rustls::pki_types::ServerName<'_>, _: &[u8], _: tokio_rustls::rustls::pki_types::UnixTime) -> std::result::Result<tokio_rustls::rustls::client::danger::ServerCertVerified, tokio_rustls::rustls::Error> {
-        if certificate.as_ref() != self.0.as_ref() { return Err(tokio_rustls::rustls::Error::General("Unexpected certificate".into())); }
-        Ok(tokio_rustls::rustls::client::danger::ServerCertVerified::assertion())
+struct PinnedCertificate(rustls::pki_types::CertificateDer<'static>);
+impl rustls::client::danger::ServerCertVerifier for PinnedCertificate {
+    fn verify_server_cert(&self, certificate: &rustls::pki_types::CertificateDer<'_>, _: &[rustls::pki_types::CertificateDer<'_>], _: &rustls::pki_types::ServerName<'_>, _: &[u8], _: rustls::pki_types::UnixTime) -> std::result::Result<rustls::client::danger::ServerCertVerified, rustls::Error> {
+        if certificate.as_ref() != self.0.as_ref() { return Err(rustls::Error::General("Unexpected certificate".into())); }
+        Ok(rustls::client::danger::ServerCertVerified::assertion())
     }
-    fn verify_tls12_signature(&self, message: &[u8], certificate: &tokio_rustls::rustls::pki_types::CertificateDer<'_>, signature: &tokio_rustls::rustls::DigitallySignedStruct) -> std::result::Result<tokio_rustls::rustls::client::danger::HandshakeSignatureValid, tokio_rustls::rustls::Error> {
-        tokio_rustls::rustls::crypto::verify_tls12_signature(message, certificate, signature, &tokio_rustls::rustls::crypto::aws_lc_rs::default_provider().signature_verification_algorithms)
+    fn verify_tls12_signature(&self, message: &[u8], certificate: &rustls::pki_types::CertificateDer<'_>, signature: &rustls::DigitallySignedStruct) -> std::result::Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+        rustls::crypto::verify_tls12_signature(message, certificate, signature, &rustls::crypto::aws_lc_rs::default_provider().signature_verification_algorithms)
     }
-    fn verify_tls13_signature(&self, message: &[u8], certificate: &tokio_rustls::rustls::pki_types::CertificateDer<'_>, signature: &tokio_rustls::rustls::DigitallySignedStruct) -> std::result::Result<tokio_rustls::rustls::client::danger::HandshakeSignatureValid, tokio_rustls::rustls::Error> {
-        tokio_rustls::rustls::crypto::verify_tls13_signature(message, certificate, signature, &tokio_rustls::rustls::crypto::aws_lc_rs::default_provider().signature_verification_algorithms)
+    fn verify_tls13_signature(&self, message: &[u8], certificate: &rustls::pki_types::CertificateDer<'_>, signature: &rustls::DigitallySignedStruct) -> std::result::Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+        rustls::crypto::verify_tls13_signature(message, certificate, signature, &rustls::crypto::aws_lc_rs::default_provider().signature_verification_algorithms)
     }
-    fn supported_verify_schemes(&self) -> Vec<tokio_rustls::rustls::SignatureScheme> { tokio_rustls::rustls::crypto::aws_lc_rs::default_provider().signature_verification_algorithms.supported_schemes() }
+    fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> { rustls::crypto::aws_lc_rs::default_provider().signature_verification_algorithms.supported_schemes() }
 }
 
 #[tokio::test]
 async fn ssl_upgrade_authenticates_and_queries_over_the_owned_tls_transport() {
-    use tokio_rustls::rustls::{self, pki_types::{CertificateDer, PrivateKeyDer, ServerName, pem::PemObject}};
+    use rustls::{self, pki_types::{CertificateDer, PrivateKeyDer, ServerName, pem::PemObject}};
     let certificate = CertificateDer::from_pem_slice(include_bytes!("wire_fixtures/xtdb.example.com.crt")).unwrap();
     let key = PrivateKeyDer::from_pem_slice(include_bytes!("wire_fixtures/xtdb.example.com.key")).unwrap();
     let tls = rustls::ServerConfig::builder_with_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider())).with_safe_default_protocol_versions().unwrap().with_no_client_auth().with_single_cert(vec![certificate.clone()], key).unwrap();
     let running = Running::start(ServerConfig { transport: rtdb_pgwire::ListenerTransport::Tls(Arc::new(tls)), ..Default::default() }, None).await;
     let client = rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider())).with_safe_default_protocol_versions().unwrap().dangerous().with_custom_certificate_verifier(Arc::new(PinnedCertificate(certificate))).with_no_client_auth();
-    let mut socket = TcpStream::connect(running.server.address()).await.unwrap();
+    let network = rtdb_net::TcpNetwork::new(rtdb_effects::system::monotonic());
+    let mut socket = rtdb_net::Network::dial(&network, running.server.address(), Duration::from_secs(5)).await.unwrap();
     socket.write_all(&[0, 0, 0, 8, 4, 210, 22, 47]).await.unwrap(); assert_eq!(socket.read_u8().await.unwrap(), b'S');
-    let mut socket = tokio_rustls::TlsConnector::from(Arc::new(client)).connect(ServerName::try_from("xtdb.example.com").unwrap(), socket).await.unwrap();
+    let mut socket = socket.secure_client(ServerName::try_from("xtdb.example.com").unwrap(), Arc::new(client), Duration::from_secs(5)).await.unwrap();
     let mut startup = 196608i32.to_be_bytes().to_vec(); startup.extend_from_slice(b"user\0xtdb\0database\0xtdb\0\0");
     socket.write_i32(startup.len() as i32 + 4).await.unwrap(); socket.write_all(&startup).await.unwrap();
     async fn receive<S: tokio::io::AsyncRead + Unpin>(socket: &mut S) -> (u8, Vec<u8>) { let tag = socket.read_u8().await.unwrap(); let length = socket.read_i32().await.unwrap(); let mut bytes = vec![0; (length - 4) as usize]; socket.read_exact(&mut bytes).await.unwrap(); (tag, bytes) }
@@ -2078,7 +2079,7 @@ async fn an_extended_execute_describes_the_rows_of_the_statement_it_names() {
 
 /// A trusted startup as `user` on the primary database: the client, or the error the startup was refused with.
 async fn start_as(server: &ServerHandle, user: &str) -> std::result::Result<Client, String> {
-    let mut stream = TcpStream::connect(server.address()).await.unwrap();
+    let mut stream = TcpStream::connect(server.address().as_tcp().unwrap()).await.unwrap();
     let mut bytes = 196608i32.to_be_bytes().to_vec();
     for field in ["user", user, "database", "xtdb"] { bytes.extend_from_slice(&cstring(field)); }
     bytes.push(0);
@@ -2420,7 +2421,7 @@ async fn show_transaction_isolation_reads_session_parameter_unlike_isolation_lev
 #[tokio::test]
 async fn startup_sends_default_application_name_before_server_parameters() {
     async fn connect_params(server: &ServerHandle, extra: &[(&str, &str)]) -> (Client, Vec<(String, String)>) {
-        let mut stream = TcpStream::connect(server.address()).await.unwrap();
+        let mut stream = TcpStream::connect(server.address().as_tcp().unwrap()).await.unwrap();
         let mut bytes = 196608i32.to_be_bytes().to_vec();
         for (key, value) in [("user", "xtdb"), ("database", "xtdb")].into_iter().chain(extra.iter().copied()) {
             bytes.extend_from_slice(&cstring(key));
@@ -2567,7 +2568,7 @@ fn client_issuer_root() -> RootId {
 
 /// A TLS listener configured like a multi cell node, with a registered root and no ordinary authentication rules.
 async fn start_chain_server(registered: &PoolSigner) -> (Running, CertificateDer<'static>) {
-    use tokio_rustls::rustls::{self, pki_types::{PrivateKeyDer, pem::PemObject}};
+    use rustls::{self, pki_types::{PrivateKeyDer, pem::PemObject}};
     use rtdb_trust::{
         capability::{PoolRoots, RootCeiling, RootRule, RootSet, RootTransition},
         trust_roots::TrustRootFreshness,
@@ -2600,9 +2601,9 @@ async fn start_chain_server(registered: &PoolSigner) -> (Running, CertificateDer
 async fn chain_client(
     server: &ServerHandle, certificate: CertificateDer<'static>, client: ClientKey,
     chain_for_key: impl FnOnce(rtdb_crypto::KeyDigest) -> Chain,
-) -> std::result::Result<Client<tokio_rustls::client::TlsStream<TcpStream>>, (u8, Vec<u8>)> {
+) -> std::result::Result<Client<rtdb_net::NetStream>, (u8, Vec<u8>)> {
     use rtdb_crypto::ConnectionProof;
-    use tokio_rustls::rustls::{self, pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer, ServerName}};
+    use rustls::{self, pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer, ServerName}};
     let self_signed = || {
         let key = rcgen::KeyPair::generate().unwrap();
         let certificate = rcgen::CertificateParams::new(Vec::<String>::new()).unwrap().self_signed(&key).unwrap();
@@ -2625,10 +2626,11 @@ async fn chain_client(
     } else {
         builder.with_no_client_auth()
     };
-    let mut socket = TcpStream::connect(server.address()).await.unwrap();
+    let network = rtdb_net::TcpNetwork::new(rtdb_effects::system::monotonic());
+    let mut socket = rtdb_net::Network::dial(&network, server.address(), Duration::from_secs(5)).await.unwrap();
     socket.write_all(&[0, 0, 0, 8, 4, 210, 22, 47]).await.unwrap();
     assert_eq!(socket.read_u8().await.unwrap(), b'S');
-    let mut socket = tokio_rustls::TlsConnector::from(Arc::new(client)).connect(ServerName::try_from("xtdb.example.com").unwrap(), socket).await.unwrap();
+    let mut socket = socket.secure_client(ServerName::try_from("xtdb.example.com").unwrap(), Arc::new(client), Duration::from_secs(5)).await.unwrap();
     let mut startup = 196608i32.to_be_bytes().to_vec();
     startup.extend_from_slice(b"user\0workload\0database\0xtdb\0rtdb.capability_chain\0");
     startup.extend_from_slice(&cstring(&chain.encode_base64url()));

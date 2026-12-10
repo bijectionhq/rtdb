@@ -147,7 +147,7 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
     let placed = PlacedOptions { pool_data: Some(pool_data), ..Default::default() };
     let session_state = staged_session_state_keyring(&session_state).await?;
     let (server, server_driver) = Box::pin(ServerDriver::open_placed_application(
-        configuration, allocation_limit_bytes, Arc::clone(&memory), placed, session_state, effects.clone(),
+        configuration, allocation_limit_bytes, Arc::clone(&memory), placed, session_state, effects.clone(), network.clone(),
     )).await?;
     let opened = async {
         let own_log = logs.lifecycle_logs().pools.of(&pool)?;

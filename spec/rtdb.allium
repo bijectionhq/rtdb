@@ -1,4 +1,7 @@
 -- allium: 3
+
+-- The process's network provider owns every node-role listener and its address.
+-- In-memory media bind and connect through the same port without opening operating-system sockets.
 -- System-level guarantee catalogue and environment premise vocabulary for RTDB.
 -- Elaborates to RTDB.Env (premises, importing no other RTDB module) and RTDB.System.Guarantee_<Name>.
 
