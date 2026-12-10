@@ -1863,6 +1863,76 @@ async fn an_ancestor_mask_settles_armed_and_fired_slots_in_the_childs_head() {
 }
 
 #[tokio::test]
+async fn retention_collection_preserves_the_deadline_state_settled_by_the_delete() {
+    use rtdb_fold_persisted::row_deadlines::{RowAddress, RowDeadlineIndex};
+    use rtdb_log::deadline::{RowDeadlineHead, row::Edit};
+    use rtdb_store::register::{Db, Pool};
+
+    struct Timer;
+    impl crate::due::DueReporter for Timer {
+        fn report<'a>(&'a self, _: Uuid, _: crate::due::ReportPosition, _: &'a crate::due::DueSet) -> futures::future::BoxFuture<'a, Result<()>> {
+            Box::pin(async { Ok(()) })
+        }
+
+        fn arm_row_deadline<'a>(&'a self, _: Uuid, _: &'a crate::due::RowDeadlineDue) -> futures::future::BoxFuture<'a, Result<()>> {
+            Box::pin(async { Ok(()) })
+        }
+    }
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, epoch) = writer_with_history(&cell).await;
+    writer.set_history_window(Duration::from_micros(1)).await.unwrap();
+    writer.options.due_reporter = Some(Arc::new(Timer));
+    let objects = writer.options.row_deadline_store.clone().unwrap();
+    let arm = |id: &[u8]| adapter::Mutation::RowDeadline(adapter::RowDeadlineEdit {
+        address: adapter::RowDeadlineAddress { key: deadline_key(id), role: "owner".into() },
+        edit: Edit::Set { at_micros: 900_000 },
+    });
+    cell.at(10_000);
+    let put = submission(&cell, &writer, 1, vec![], vec![
+        put_value(b"gone", b"v"), put_value(b"kept", b"v"), arm(b"gone"), arm(b"kept"),
+    ]);
+    submit(&mut writer, epoch, put).await;
+    writer.flush_writer().flush().await.unwrap().unwrap();
+    let table = adapter_table().table_ref();
+    let old_files = table_files(writer.head().catalog(), &table).await;
+    assert!(!old_files.is_empty());
+
+    cell.at(20_000);
+    let delete = submission(&cell, &writer, 2, vec![], vec![delete(b"gone")]);
+    let receipt = submit(&mut writer, epoch, delete).await;
+    let Some(Evidence::Applied { cancelled, .. }) = &receipt.adapter else { panic!("applied delete: {receipt:?}"); };
+    assert_eq!(cancelled.len(), 1);
+    writer.flush_writer().flush().await.unwrap().unwrap();
+
+    let log = cell.logs.observer(DATABASE);
+    let read = |head| match RowDeadlineHead::from_head(&head).unwrap() {
+        RowDeadlineHead::Open(roots) => roots,
+        head => panic!("open deadline head: {head:?}"),
+    };
+    let settled = read(log.head().await.unwrap());
+    cell.at(30_000);
+    publish_root(&mut writer, 31).await;
+    compact_all(&cell, DATABASE, &mut writer).await;
+    cell.at(40_000);
+    publish_root(&mut writer, 32).await;
+    cell.at(50_000);
+    publish_root(&mut writer, 33).await;
+    collect_all(&cell).await;
+    for file in old_files {
+        assert!(!cell.stored(&file).await);
+    }
+    assert_eq!(read(log.head().await.unwrap()), settled);
+    let memory = Arc::clone(&writer.options.memory);
+    let pool = Pool::new(log.db.pool.as_str());
+    let index = RowDeadlineIndex::new(&objects, &memory, &pool, Db(DATABASE));
+    let row = |id: &[u8]| RowAddress { table: table.clone(), row_key: adapter_key(id) };
+    assert!(index.slots(settled, &row(b"gone")).await.unwrap().is_empty());
+    assert_eq!(index.slots(settled, &row(b"kept")).await.unwrap().armed().count(), 1);
+}
+
+#[tokio::test]
 async fn the_ordered_expiry_sweep_cancels_row_deadlines_and_replays_its_receipt() {
     use rtdb_fold_persisted::row_deadlines::{RowAddress, RowDeadlineIndex};
     use rtdb_log::deadline::{RowDeadlineHead, row::Edit};

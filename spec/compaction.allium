@@ -30,6 +30,7 @@ entity Compactor {
 
     invariant HorizonNeverExceedsPinsOrFloor {
         -- A horizon rewrite drops only versions fully superseded at or before the safe horizon (never past live pins or history floor).
+        -- It preserves head row membership and the deadline state already settled by logical removals.
         for job in queued_jobs:
             job.horizon != null implies (
                 job.horizon.value <= history_floor.value

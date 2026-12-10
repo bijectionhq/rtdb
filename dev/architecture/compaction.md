@@ -7,6 +7,7 @@ Spec: [compaction.allium](../../spec/compaction.allium) · Lean namespace: `RTDB
 `rtdb-maintenance` selects jobs via `available_jobs` in priority order: erasure rewrites first, then cap rewrites of indexed tables, standard L0/L1/Ln compactions, horizon rewrites, and remaining cap rewrites.
 Ordinary compaction never picks an input admitted before the table's latest erase; erasure rewrites apply recorded erase masks and witness the latest erase.
 Horizon rewrites drop only versions fully superseded at or before the safe horizon (never past live pins or history floor) and retain erase markers until all older inputs are rewritten.
+Row removal settles deadlines before history collection, which reclaims superseded versions and preserves the settled head's deadline roots.
 
 ## Layout and representation independence
 
