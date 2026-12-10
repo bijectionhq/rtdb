@@ -776,6 +776,11 @@ impl Anomaly {
         Self::from_code(Kind::Busy(BusyKind::Overloaded(dimension)).code(), message)
     }
 
+    /// The fit or full result of an ordered constraint, without occupancy or domain details.
+    pub fn capacity_exceeded() -> Self {
+        Self::from_code(Kind::Conflict(ConflictKind::CapacityExceeded).code(), "Capacity exceeded")
+    }
+
     pub fn invalid_entity_id(message: impl Into<String>) -> Self {
         Self::from_code(crate::errors::INVALID_ENTITY_ID, message)
     }

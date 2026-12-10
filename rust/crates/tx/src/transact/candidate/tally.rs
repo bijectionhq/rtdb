@@ -156,7 +156,7 @@ impl Candidate<'_> {
     pub(super) fn check_grouped_counts(&self) -> Result<()> {
         for (_, rule, count) in self.constrained_groups() {
             if count.at(rule.valid_at.unwrap_or(self.cut.system_time)) > rule.n {
-                return Err(capacity_exceeded());
+                return Err(Anomaly::capacity_exceeded());
             }
         }
         Ok(())

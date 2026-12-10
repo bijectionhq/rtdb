@@ -19,7 +19,7 @@ impl Forks<'_> {
     /// keeps the later expiry.
     /// Refuses `basis-retired` below [`ForkHistory::restorable_range`] or past the head, `PIN_OUT_OF_WINDOW` for an
     /// expiry not after `time` or beyond [`MAX_HISTORY_WINDOW`](rtdb_history::history_pin::MAX_HISTORY_WINDOW) of it, `rtdb/pin-conflict` for a name held at another
-    /// time, and `Overloaded{pins}` once the database's pin quota is full.
+    /// time, and `CapacityExceeded` once the database's pin quota is full.
     pub async fn pin_time(&mut self, name: &str, time: Timestamp, expires: Timestamp) -> Result<HeldPin> {
         self.database.refresh().await?;
         self.pin_from(name, time, expires, None).await

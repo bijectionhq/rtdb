@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-use rtdb_value::{coord::{DatabaseId, Version}, error::{Anomaly, Code, IncorrectKind, Kind, Overload, Result, PIN_CONFLICT, PIN_OUT_OF_WINDOW}, timestamp::Timestamp};
+use rtdb_value::{coord::{DatabaseId, Version}, error::{Anomaly, Code, IncorrectKind, Kind, Result, PIN_CONFLICT, PIN_OUT_OF_WINDOW}, timestamp::Timestamp};
 
 /// The greatest supported history window and distance from a pin's cut to its expiry.
 pub const MAX_HISTORY_WINDOW: Duration = Duration::from_secs(35 * 24 * 60 * 60);
@@ -81,8 +81,7 @@ pub fn fold_pin(name: &str, pin: HeldPin, held: Option<HeldPin>, count: usize, l
         }
         Some(_) => Err(Anomaly::from_code(CONFLICT, "A pin of that name holds another time")
             .with_context("pin", name.into())),
-        None if count >= limit => Err(Anomaly::overloaded(Overload::Pins,
-            "the database's pin quota is full; retry once a pin is released or expires")),
+        None if count >= limit => Err(Anomaly::capacity_exceeded()),
         None => Ok(pin),
     }
 }

@@ -4,7 +4,7 @@
 //! expires. It holds the database's own files, so erasure reaches what it keeps as it reaches any other history.
 //! A pin expires once the folded keeper-witnessed lower bound on now reaches its expiry: never by a node's clock, nor
 //! by a batch's system time, which a writer's clock stamps. Writer, followers and roots fold the same witnesses, so
-//! they drop a pin alike. A database holds at most its quota of pins; one more refuses `Overloaded{pins}`.
+//! they drop a pin alike. A database holds at most its quota of pins; one more refuses `CapacityExceeded`.
 //! A pin past its expiry is also inert with nothing folded: what decides retention or schedules work from pins reads
 //! [`DbHead::live_pins`], which also takes a keeper-witnessed lower bound its caller fetched itself, so a collector
 //! that asks the keepers for a witness lets a parked database's expired pin go without a write. Only an early release
@@ -153,13 +153,20 @@ mod tests {
     }
 
     #[test]
-    fn the_pin_quota_refuses_overloaded_pins() -> Result<()> {
+    fn the_ordered_pin_quota_reports_capacity_and_reuses_released_or_expired_slots() -> Result<()> {
+        use rtdb_value::error::{ConflictKind, Kind};
+
         assert_eq!(HeadLimits::default().pins, 64);
         let limits = HeadLimits { pins: 1, ..HeadLimits::default() };
         let meta = pin(&DbHead::genesis([1; 16]).with_limits(limits), "first", 1, 100)?;
         let error = pin(&meta, "second", 2, 100).unwrap_err();
-        assert_eq!(error.overload(), Some(rtdb_value::error::Overload::Pins));
-        assert!(pin(&meta, "first", 1, 100).is_ok(), "a repeat of a held pin is not a new one");
+        assert_eq!(error.kind, Kind::Conflict(ConflictKind::CapacityExceeded));
+        assert!(error.context.is_empty());
+        let renewed = pin(&meta, "first", 1, 125)?;
+        assert_eq!(renewed.pin("first").unwrap().expires, Timestamp(125));
+        assert!(pin(&renewed.witnessed(Timestamp(124)), "second", 2, 200).is_err());
+        assert!(pin(&renewed.witnessed(Timestamp(125)), "second", 2, 200)?.pin("second").is_some());
+        assert!(pin(&release(&renewed, "first")?, "second", 2, 200)?.pin("second").is_some());
         Ok(())
     }
 }

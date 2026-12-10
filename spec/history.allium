@@ -207,6 +207,8 @@ entity FeedHold {
     -- Taking it refuses BasisRetired when after is below the restorable floor or past the head: a client that reads at cut c and then holds { after: c } learns from the hold's answer whether c was still held, and its recorded cut is the hold's own record, after c.
     -- It holds until the folded keeper-witnessed lower bound on now reaches until, never by a node's clock; a repeat at the same after renews to a later until, and the same hold id at another after refuses HoldConflict.
     -- An until more than the maximum history window (35 days) after the pinned time refuses OutOfWindow, on a renewal as on the first hold, so a client caps a renewal at that time plus the window.
+    -- Ordering admits a new pin only when the live keyed pin count fits the database quota, after dropping expired pins by witnessed time.
+    -- A renewal retains its slot, and a full quota refuses CapacityExceeded without count or pin details.
     database: DatabaseId
     after: LogPosition
     -- The pin is live and its database is not disposed.

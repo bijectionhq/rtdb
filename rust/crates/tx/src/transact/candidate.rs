@@ -816,17 +816,12 @@ impl<'a> Candidate<'a> {
         for (_, definition) in constrained {
             for range in definition.constraints.values() {
                 if !self.count_at_most(range, cut.system_time)? {
-                    return Err(capacity_exceeded());
+                    return Err(Anomaly::capacity_exceeded());
                 }
             }
         }
         self.check_grouped_counts()
     }
-}
-
-fn capacity_exceeded() -> Anomaly {
-    use rtdb_value::error::{ConflictKind, Kind};
-    Anomaly::from_code(Kind::Conflict(ConflictKind::CapacityExceeded).code(), "Capacity exceeded")
 }
 
 fn require_constraint_clearance(visibility: &DecisionVisibility, governed: bool, fixed_label: Option<&[u8]>) -> Result<()> {
