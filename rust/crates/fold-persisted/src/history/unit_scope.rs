@@ -80,6 +80,14 @@ impl UnitAnchor {
     pub fn frozen_under(&self, plan: &[u8; 32]) -> bool { self.erasing.is_some_and(|erasing| erasing.plan == *plan) && self.closed.is_none() }
 }
 
+impl UnitAnchor {
+    /// The tombstone `{digest, closed, plan history}` of this anchor (§2), once the unit's purge receipt landed: `None` for a
+    /// unit not closed, which has no tombstone. Holds no place, parent, child or freeze.
+    pub fn tombstone(&self) -> Option<Self> {
+        self.closed.map(|closed| Self { closed: Some(closed), plans: self.plans.clone(), compacted: true, ..Self::default() })
+    }
+}
+
 /// Why an attach is refused at an anchor (K2).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AnchorRefusal {
@@ -276,6 +284,26 @@ impl UnitScopes {
 
     pub fn anchor(&self, unit: &[u8; 32]) -> Option<&UnitAnchor> { self.anchors.get(unit) }
 
+    /// The tombstone of every anchor the post-purge compaction already reduced (§2): what a retained version of the anchor table
+    /// is rewritten to ([`Self::compacted`]).
+    pub fn tombstones(&self) -> BTreeMap<[u8; 32], UnitAnchor> {
+        self.anchors.iter().filter(|(_, anchor)| anchor.compacted).map(|(unit, anchor)| (*unit, anchor.clone())).collect()
+    }
+
+    /// These scopes as a retained version of them is rewritten once a unit's purge receipt landed (§2): each anchor `tombstones`
+    /// names is replaced by its tombstone, whether this version held it open, frozen or closed, so no retained version of the
+    /// anchor table keeps a place id of a purged unit. An anchor no tombstone names, and every marker, stay as they are. Folding
+    /// the same tombstones twice changes nothing.
+    pub fn compacted(&self, tombstones: &BTreeMap<[u8; 32], UnitAnchor>) -> Self {
+        let mut next = self.clone();
+        for (unit, tombstone) in tombstones {
+            if let Some(anchor) = next.anchors.get_mut(unit) {
+                *anchor = tombstone.clone();
+            }
+        }
+        next
+    }
+
     pub fn anchors(&self) -> &BTreeMap<[u8; 32], UnitAnchor> { &self.anchors }
 
     /// Whether this owner holds the marker `(unit, place)`: `unit` is registered at `place` by a write of this owner (K3).
@@ -410,6 +438,24 @@ mod tests {
         assert_eq!((tombstone.closed, tombstone.plans.clone(), tombstone.compacted), (Some(9), vec![[7; 32]], true));
         assert!(tombstone.folded(&AnchorChange::Register { place: place(1) }).is_err());
         assert_eq!(tombstone.folded(&AnchorChange::Compact).unwrap(), tombstone);
+    }
+
+    #[test]
+    fn a_retained_version_is_rewritten_to_the_tombstone_and_keeps_no_place_id() {
+        let open = UnitScopes::default().fold_anchor(&unit(1), &AnchorChange::Register { place: place(7) }).unwrap()
+            .fold_anchor(&unit(2), &AnchorChange::Register { place: place(8) }).unwrap()
+            .fold_marker(&unit(1), place(7));
+        let closed = open.fold_anchor(&unit(1), &AnchorChange::Erasing { plan: [9; 32], since_micros: 1 }).unwrap()
+            .fold_anchor(&unit(1), &AnchorChange::Close { plan: [9; 32], at: 4 }).unwrap()
+            .fold_anchor(&unit(1), &AnchorChange::Compact).unwrap();
+        let tombstones = closed.tombstones();
+        assert_eq!(tombstones.keys().copied().collect::<Vec<_>>(), vec![unit(1)]);
+        let rewritten = open.compacted(&tombstones);
+        let row = rewritten.anchor(&unit(1)).unwrap();
+        assert!(row.places.is_empty() && row.compacted && row.closed == Some(4) && row.plans == vec![[9; 32]], "{row:?}");
+        assert_eq!(rewritten.anchor(&unit(2)), open.anchor(&unit(2)), "an anchor no tombstone names stays");
+        assert_eq!(rewritten.compacted(&tombstones), rewritten, "a rewrite folded twice");
+        assert_eq!(UnitAnchor::default().tombstone(), None, "an open unit has no tombstone");
     }
 
     #[test]

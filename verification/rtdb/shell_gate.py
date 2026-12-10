@@ -590,6 +590,61 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_scoped_erase_jobs_freeze_clear_compaction_and_backfill(self):
+        """SHARD-v2 §5.1 (R56) K4, §2, §6: the stale-freeze clear, the post-purge compaction and the switch-over scan."""
+        shell = "scoped-erase"
+        for law, original, mutants in (
+            ("a freeze is cleared only by its anchor's current owner, only while the unit is open, and only once it stands since before X8 (SHARD-v2 §5.1 K4)",
+             'if anchor.closed.is_none() && erasing.since_micros < before.0 && placement.owner(anchor_cell(unit)).shard == self.shard {',
+             ('if erasing.since_micros < before.0 && placement.owner(anchor_cell(unit)).shard == self.shard {', 'if anchor.closed.is_none() && placement.owner(anchor_cell(unit)).shard == self.shard {', 'if anchor.closed.is_none() && erasing.since_micros < before.0 {', 'if anchor.closed.is_none() && erasing.since_micros < i64::MAX && placement.owner(anchor_cell(unit)).shard == self.shard {',)),
+            ('a freeze stands for X8, the bound a coordinator waits its participants by, before it is cleared (SHARD-v2 §5.1 K4, X8)',
+             'pub const FREEZE_CLEAR_AFTER: Duration = SLOT_WINDOW_MAX;',
+             ('pub const FREEZE_CLEAR_AFTER: Duration = Duration::ZERO;',)),
+            ('a clear names the plan it clears and the bound it is cleared before (SHARD-v2 §5.1 K4)',
+             'self.commit_anchors(AnchorCommit::Clear { plan, units, before }).await?;',
+             ('self.commit_anchors(AnchorCommit::Clear { plan: [0; 32], units, before }).await?;', 'self.commit_anchors(AnchorCommit::Clear { plan, units, before: Timestamp(i64::MAX) }).await?;',)),
+            ("a clear clears only the named plan's freeze, standing since before its bound, of an open unit (SHARD-v2 §5.1 K4)",
+             '.filter(|erasing| erasing.plan == *plan && erasing.since_micros < before.0 && anchor.closed.is_none())',
+             ('.filter(|erasing| erasing.since_micros < before.0 && anchor.closed.is_none())', '.filter(|erasing| erasing.plan == *plan && anchor.closed.is_none())', '.filter(|erasing| erasing.plan == *plan && erasing.since_micros < before.0)',)),
+            ("a unit's anchor compacts only once its purge receipt landed (SHARD-v2 §5.1 §2)",
+             '.filter(|(at, _)| purged.contains(at))',
+             ('.filter(|_| true)', '.filter(|(at, _)| !purged.contains(at))',)),
+            ('every retained version of the anchor table is rewritten to the tombstones, whether or not the live row had work (SHARD-v2 §5.1 §2)',
+             'if !tombstones.is_empty() {\n            retained.compact_retained(&tombstones).await?;\n        }',
+             ('if false {\n            retained.compact_retained(&tombstones).await?;\n        }', 'if compacted > 0 && !tombstones.is_empty() {\n            retained.compact_retained(&tombstones).await?;\n        }',)),
+            ("a compaction compacts only a closed unit's anchor not compacted yet (SHARD-v2 §5.1 §2)",
+             'AnchorCommit::Compact { .. } => (anchor.closed.is_some() && !anchor.compacted).then_some(AnchorChange::Compact),',
+             ('AnchorCommit::Compact { .. } => (!anchor.compacted).then_some(AnchorChange::Compact),', 'AnchorCommit::Compact { .. } => Some(AnchorChange::Compact),',)),
+            ('a tombstone is the digest, the closure and the plan history alone: no place, parent, child or freeze (SHARD-v2 §5.1 §2)',
+             'Self { closed: Some(closed), plans: self.plans.clone(), compacted: true, ..Self::default() }',
+             ('Self { closed: Some(closed), plans: self.plans.clone(), compacted: true, ..self.clone() }',)),
+            ('a retained version of the anchor table is rewritten to the tombstone of each purged unit (SHARD-v2 §5.1 §2)',
+             '*anchor = tombstone.clone();',
+             ('*anchor = anchor.clone();',)),
+            ('the scan registers only the pairs this owner has not marked and only at cells it owns (SHARD-v2 §5.1 §6 step 2)',
+             '.filter(|(_, cell)| placement.owner(*cell).shard == self.shard)\n            .filter(|(unit, cell)| !scopes.is_marked(unit, registered_place(*cell)))',
+             ('.filter(|(unit, cell)| !scopes.is_marked(unit, registered_place(*cell)))', '.filter(|(_, cell)| placement.owner(*cell).shard == self.shard)', '.filter(|(_, cell)| placement.owner(*cell).shard == self.shard)\n            .filter(|(unit, cell)| scopes.is_marked(unit, registered_place(*cell)))',)),
+            ('a file whose unit an erase froze is deferred to the next pass, never published as covered (SHARD-v2 §5.1 §6 step 2)',
+             'Err(error) if error.code == UNIT_ERASING => {\n                        deferred = true;\n                        break;\n                    }',
+             ('Err(error) if false => {\n                        deferred = true;\n                        break;\n                    }', 'Err(error) if error.code == UNIT_ERASING => {\n                        break;\n                    }',)),
+            ("a file's sidecar is published only after its pairs are registered (SHARD-v2 §5.1 §6 step 2)",
+             'if deferred {\n                report.deferred += 1;\n                continue;\n            }',
+             ('if false {\n                report.deferred += 1;\n                continue;\n            }',)),
+            ("home appends Scoped only once its own scan is complete and every shard's is (SHARD-v2 §5.1 §6 step 3)",
+             'if scanned && self.shard == ShardId::HOME {\n            match jobs.backfill.every_shard_scanned().await {\n                Ok(true) =>',
+             ('if self.shard == ShardId::HOME {\n            match jobs.backfill.every_shard_scanned().await {\n                Ok(true) =>', 'if scanned && self.shard == ShardId::HOME {\n            match jobs.backfill.every_shard_scanned().await {\n                Ok(_) =>',)),
+            ('a registration skips a unit whose anchor path is closed and refuses, retryably, one an erase froze (SHARD-v2 §5.1 K2, §6)',
+             'Some(AnchorRefusal::Closed) => continue,\n            Some(AnchorRefusal::Erasing) => return Err(Anomaly::from_code(rtdb_fold_persisted::errors::UNIT_ERASING,',
+             ('Some(AnchorRefusal::Closed) => {}\n            Some(AnchorRefusal::Erasing) => return Err(Anomaly::from_code(rtdb_fold_persisted::errors::UNIT_ERASING,', 'Some(AnchorRefusal::Closed) => continue,\n            Some(AnchorRefusal::Erasing) => continue,\n            Some(AnchorRefusal::Closed) if false => return Err(Anomaly::from_code(rtdb_fold_persisted::errors::UNIT_ERASING,',)),
+            ('a registration writes the marker with it, in one record (SHARD-v2 §5.1 K3, §6)',
+             'effects.push(Effect::Marker { unit: attach.unit, cell: attach.cell });',
+             ('let _ = Effect::Marker { unit: attach.unit, cell: attach.cell };',)),
+            ("an anchor change's record carries anchor changes and, for a registration, markers only (SHARD-v2 §5.1 K3, K4)",
+             'matches!(effect, Effect::Anchor { .. } | Effect::Marker { .. })',
+             ('matches!(effect, Effect::Anchor { .. })', 'matches!(effect, Effect::Anchor { .. } | Effect::Marker { .. } | Effect::Put { .. })',)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     logkeeper_root = None
 
     @classmethod

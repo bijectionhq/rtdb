@@ -1,0 +1,307 @@
+//! A shard's scoped-erase jobs (SHARD-v2 §5.1 §2, §6, K4, R56): the switch-over scan, the stale-freeze clear and the post-purge
+//! compaction, and a fork member's derived erase run end to end. The fixtures are guesses and unrun.
+
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::{Arc, Mutex},
+};
+
+use async_trait::async_trait;
+use rtdb_fold_core::erasure::FamilyErase;
+use rtdb_fold_persisted::history::{AnchorChange, UnitAnchor, anchor_cell};
+use rtdb_format::log_record::shard::{ScopeStage, XactOutcome};
+use rtdb_tx::{anchors::AnchorCommit, request::FamilyResolution};
+use rtdb_value::{cell::Cell, error::Anomaly, unit_digest::UnitDigest};
+
+use super::{
+    executor::{cross_frames, family_before_erase, root_erases},
+    expiring::{applied, judged, typed},
+    placed::{anchored, defined, name_in, put_with, register_units, unit_anchored_at},
+    *,
+};
+use crate::{BackfillGround, FileScan, PurgeReceipts, RetainedScopes, ScopeJobs};
+
+/// Folds `change` into `writer`'s own anchor table, as an owner that had folded the records of it holds it.
+fn inject(writer: &mut ShardWriter, unit: &[u8; 32], change: AnchorChange) {
+    let meta = writer.head().meta.fold_anchor(unit, &change).unwrap();
+    writer.rebase(writer.head().with_meta(Arc::new(meta))).unwrap();
+}
+
+fn digest(unit: &[u8]) -> [u8; 32] { UnitDigest::of(unit).0 }
+
+fn anchor_of(writer: &ShardWriter, unit: &[u8; 32]) -> Option<UnitAnchor> {
+    writer.head().meta.shard_placement().unit_scopes().anchor(unit).cloned()
+}
+
+/// A ground that lists `files`, fails once when asked for the file named `fail_at`, and reports every shard scanned as `scanned`.
+struct Files {
+    files: Vec<FileScan>,
+    fail_at: Mutex<Option<String>>,
+    scanned: bool,
+    published: Mutex<Vec<String>>,
+}
+
+impl Files {
+    fn of(files: Vec<FileScan>) -> Self { Self { files, fail_at: Mutex::new(None), scanned: true, published: Mutex::new(Vec::new()) } }
+}
+
+#[async_trait]
+impl BackfillGround for Files {
+    async fn next(&self, _: &rtdb_fold_persisted::head::HeadState, after: Option<&str>) -> Result<Option<FileScan>> {
+        let next = match after {
+            None => self.files.first(),
+            Some(after) => self.files.iter().skip_while(|file| file.name != after).nth(1),
+        };
+        if let Some(file) = next
+            && self.fail_at.lock().unwrap().as_deref() == Some(file.name.as_str())
+        {
+            self.fail_at.lock().unwrap().take();
+            return Err(Anomaly::from_code(super::TEST_LOST, "The scan was interrupted"));
+        }
+        Ok(next.cloned())
+    }
+
+    async fn publish_sidecar(&self, _: rtdb_fold_persisted::catalog::PublishRecord) -> Result<()> { Ok(()) }
+
+    async fn every_shard_scanned(&self) -> Result<bool> { Ok(self.scanned) }
+}
+
+fn file(name: &str, attaches: impl IntoIterator<Item = ([u8; 32], Cell)>) -> FileScan {
+    FileScan { name: name.to_owned(), attaches: attaches.into_iter().collect(), sidecar: None }
+}
+
+/// Purge receipts that landed for exactly `landed`, and the tombstones the retained versions were rewritten to.
+#[derive(Default)]
+struct Purges {
+    landed: BTreeSet<u64>,
+    rewritten: Mutex<Vec<BTreeMap<[u8; 32], UnitAnchor>>>,
+}
+
+#[async_trait]
+impl PurgeReceipts for Purges {
+    async fn purged(&self, positions: &BTreeSet<u64>) -> Result<BTreeSet<u64>> {
+        Ok(positions.intersection(&self.landed).copied().collect())
+    }
+}
+
+#[async_trait]
+impl RetainedScopes for Purges {
+    async fn compact_retained(&self, tombstones: &BTreeMap<[u8; 32], UnitAnchor>) -> Result<()> {
+        self.rewritten.lock().unwrap().push(tombstones.clone());
+        Ok(())
+    }
+}
+
+/// A cell of the quarter shard 2 owns, by its place and coordinate.
+fn cell_at(place: u32, coordinate: u32) -> Cell { Cell::At(u64::from(place) << 32 | u64::from(coordinate)) }
+
+/// SHARD-v2 §5.1 K4, X8: the owner of an anchor clears a freeze whose coordinator died, once `slot_window_max` passed since
+/// it, by the plan it names; a freeze younger than the bound is a live coordinator's and stands, a freeze of another plan stays,
+/// and a shard that does not own the anchor selects none.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn k4_a_stale_freeze_is_cleared_by_its_anchor_s_owner_after_x8_and_a_live_one_is_not() {
+    let (_database, mut home, mut two) = defined().await;
+    register_units(&mut home, &mut two).await;
+    let (stale, live) = (digest(&unit_anchored_at(&home, ShardId::HOME)), {
+        let placement = home.head().meta.shard_placement().clone();
+        let other = (0u32..).map(|number| format!("live-{number}").into_bytes())
+            .find(|unit| placement.owner(anchor_cell(&digest(unit))).shard == ShardId::HOME && digest(unit) != digest(&unit_anchored_at(&home, ShardId::HOME)))
+            .unwrap();
+        digest(&other)
+    });
+    let now = home.head().cut().system_time.0;
+    let (stale_plan, live_plan) = ([7; 32], [8; 32]);
+    inject(&mut home, &stale, AnchorChange::Erasing { plan: stale_plan, since_micros: now - 6_000_000 });
+    inject(&mut home, &live, AnchorChange::Erasing { plan: live_plan, since_micros: now });
+
+    let (plans, before) = home.stale_freezes();
+    assert_eq!(plans, BTreeMap::from([(stale_plan, vec![stale])]), "only the freeze older than X8 is stale");
+    assert_eq!(before.0, now - 5_000_000);
+    inject(&mut two, &stale, AnchorChange::Erasing { plan: stale_plan, since_micros: now - 6_000_000 });
+    assert!(two.stale_freezes().0.is_empty(), "a shard that does not own the anchor clears no freeze of it");
+
+    let wrong = home.commit_anchors(AnchorCommit::Clear { plan: [9; 32], units: vec![stale], before }).await;
+    assert!(wrong.is_ok(), "a clear of another plan is decided and changes nothing");
+    home.catch_up().await.unwrap();
+    assert!(anchor_of(&home, &stale).is_some_and(|anchor| anchor.erasing.is_some()), "another plan's clear leaves the freeze");
+
+    assert_eq!(home.clear_stale_freezes().await.unwrap(), 1);
+    home.catch_up().await.unwrap();
+    assert_eq!(anchor_of(&home, &stale).unwrap().erasing, None, "the stale freeze is cleared");
+    assert_eq!(anchor_of(&home, &stale).unwrap().plans, vec![stale_plan], "the plan history keeps the cleared plan");
+    assert!(anchor_of(&home, &live).is_some_and(|anchor| anchor.erasing.is_some_and(|erasing| erasing.plan == live_plan)), "a live freeze stands");
+    assert_eq!(home.clear_stale_freezes().await.unwrap(), 0, "nothing stale is left to clear");
+}
+
+/// SHARD-v2 §5.1 K4: a clear of a freeze whose erase closed the unit in the meantime changes nothing: only an open, frozen anchor
+/// of the named plan clears.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn k4_a_clear_leaves_a_closed_unit_s_anchor_as_it_is() {
+    let (_database, mut home, mut two) = defined().await;
+    register_units(&mut home, &mut two).await;
+    let unit = digest(&unit_anchored_at(&home, ShardId::HOME));
+    inject(&mut home, &unit, AnchorChange::Erasing { plan: [7; 32], since_micros: 1 });
+    inject(&mut home, &unit, AnchorChange::Close { plan: [7; 32], at: 9 });
+    assert!(home.stale_freezes().0.is_empty(), "a closed unit holds no freeze to clear");
+    home.commit_anchors(AnchorCommit::Clear { plan: [7; 32], units: vec![unit], before: Timestamp(i64::MAX) }).await.unwrap();
+    home.catch_up().await.unwrap();
+    assert_eq!(anchor_of(&home, &unit).unwrap().closed, Some(9));
+}
+
+/// SHARD-v2 §6 step 2: the scan registers each (unit, place) its files' rows attach at the unit's anchor with the owner's marker,
+/// is interrupted, and resumes: what it registered is marked and left out, the rest registers, and a third run registers
+/// nothing. A cell another shard owns is left to that shard.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s6_an_interrupted_backfill_resumes_and_registers_each_pair_once() {
+    let (_database, mut home, mut two) = defined().await;
+    register_units(&mut home, &mut two).await;
+    let (at_home, at_two) = (digest(&unit_anchored_at(&two, ShardId::HOME)), digest(&unit_anchored_at(&two, ShardId(2))));
+    let (first, second, third) = (cell_at(0x8000_0000, 1), cell_at(0x8100_0000, 2), cell_at(0x8200_0000, 3));
+    let elsewhere = cell_at(0x4000_0000, 9);
+    let ground = Files::of(vec![
+        file("f1", [(at_home, first), (at_home, elsewhere)]),
+        file("f2", [(at_two, second)]),
+        file("f3", [(at_home, third)]),
+    ]);
+    *ground.fail_at.lock().unwrap() = Some("f2".to_owned());
+
+    let interrupted = two.backfill_scope(&ground).await;
+    assert!(interrupted.is_err(), "the scan stopped at the second file");
+    home.catch_up().await.unwrap();
+    two.catch_up().await.unwrap();
+    let place = |cell: Cell| rtdb_fold_persisted::history::registered_place(cell);
+    assert!(two.head().meta.shard_placement().unit_scopes().is_marked(&at_home, place(first)), "the first file's pair is marked");
+    assert!(anchor_of(&home, &at_home).is_some_and(|anchor| anchor.places.contains(&place(first))), "and registered at its anchor");
+    assert!(!two.head().meta.shard_placement().unit_scopes().is_marked(&at_two, place(second)), "the second file was not reached");
+    assert!(!two.head().meta.shard_placement().unit_scopes().is_marked(&at_home, place(elsewhere)), "another owner's cell is not marked here");
+
+    let resumed = two.backfill_scope(&ground).await.unwrap();
+    assert_eq!((resumed.registered, resumed.files, resumed.deferred), (2, 3, 0), "the pairs not yet marked register, every file is covered");
+    assert!(resumed.complete());
+    home.catch_up().await.unwrap();
+    two.catch_up().await.unwrap();
+    for (unit, cell) in [(at_home, first), (at_two, second), (at_home, third)] {
+        assert!(two.head().meta.shard_placement().unit_scopes().is_marked(&unit, place(cell)));
+    }
+    assert!(anchor_of(&two, &at_two).is_some_and(|anchor| anchor.places.contains(&place(second))), "an anchor this shard owns registers locally");
+    assert_eq!(two.backfill_scope(&ground).await.unwrap().registered, 0, "a scan run again over registered files changes nothing");
+}
+
+/// SHARD-v2 §5.1 K2, §6: a file whose unit an erase froze is deferred, not failed, and registers once the freeze clears.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s6_a_file_holding_a_frozen_unit_is_deferred_and_registers_after_the_freeze_clears() {
+    let (_database, mut home, mut two) = defined().await;
+    register_units(&mut home, &mut two).await;
+    let unit = digest(&unit_anchored_at(&two, ShardId(2)));
+    let ground = Files::of(vec![file("f1", [(unit, cell_at(0x8000_0000, 1))])]);
+    inject(&mut two, &unit, AnchorChange::Erasing { plan: [7; 32], since_micros: 1 });
+    let deferred = two.backfill_scope(&ground).await.unwrap();
+    assert_eq!((deferred.registered, deferred.deferred), (0, 1));
+    assert!(!deferred.complete(), "a scan that deferred a file is not durable");
+    inject(&mut two, &unit, AnchorChange::Clear { plan: [7; 32] });
+    let done = two.backfill_scope(&ground).await.unwrap();
+    assert_eq!((done.registered, done.deferred), (1, 0));
+    assert!(done.complete());
+}
+
+/// SHARD-v2 §6 step 3: home appends `Scoped`, the switch-over's `Migrated`, only once its own scan is complete and every shard's is.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s6_home_migrates_once_every_shard_s_scan_is_durable_and_not_before() {
+    for (scanned, switched) in [(false, false), (true, true)] {
+        let (_database, mut home, mut two) = defined().await;
+        register_units(&mut home, &mut two).await;
+        let mut ground = Files::of(Vec::new());
+        ground.scanned = scanned;
+        let purges = Arc::new(Purges::default());
+        let jobs = ScopeJobs { backfill: Arc::new(ground), receipts: purges.clone(), retained: purges };
+        let mut home = home.with_scope_jobs(jobs);
+        let report = home.run_scope_jobs().await.unwrap();
+        assert_eq!(report.switched, switched);
+        two.catch_up().await.unwrap();
+        assert_eq!(home.head().meta.shard_placement().scopes_erasure(), switched);
+        assert_eq!(two.head().meta.shard_placement().scopes_erasure(), switched, "every shard folds the switch");
+        if switched {
+            assert!(home.migrate_scope().await.unwrap().is_none(), "a scoped database migrates once");
+        }
+    }
+}
+
+/// SHARD-v2 §2: once a closed unit's purge receipt landed, its anchor is compacted in the live row and in every retained version;
+/// a unit whose receipt has not landed keeps its row, and the tombstone holds no place id.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s2_compaction_leaves_no_place_ids_once_the_purge_receipt_landed() {
+    let (_database, mut home, mut two) = defined().await;
+    register_units(&mut home, &mut two).await;
+    let (purged, waiting) = (digest(&unit_anchored_at(&home, ShardId::HOME)), {
+        let placement = home.head().meta.shard_placement().clone();
+        let first = digest(&unit_anchored_at(&home, ShardId::HOME));
+        digest(&(0u32..).map(|number| format!("waiting-{number}").into_bytes())
+            .find(|unit| placement.owner(anchor_cell(&digest(unit))).shard == ShardId::HOME && digest(unit) != first).unwrap())
+    });
+    let place = rtdb_value::id::Place::At([0x5a, 0x6b, 0x7c, 0x8d]);
+    for (unit, at) in [(purged, 9), (waiting, 12)] {
+        inject(&mut home, &unit, AnchorChange::Register { place });
+        inject(&mut home, &unit, AnchorChange::Erasing { plan: [7; 32], since_micros: 1 });
+        inject(&mut home, &unit, AnchorChange::Close { plan: [7; 32], at });
+    }
+    let receipts = Purges { landed: BTreeSet::from([9]), ..Purges::default() };
+    assert_eq!(home.compact_purged(&receipts, &receipts).await.unwrap(), 1, "only the unit whose receipt landed compacts");
+    home.catch_up().await.unwrap();
+    let tombstone = anchor_of(&home, &purged).unwrap();
+    assert!(tombstone.compacted && tombstone.places.is_empty() && tombstone.children.is_empty() && tombstone.parent.is_none(),
+        "the live row holds no place id: {tombstone:?}");
+    assert_eq!((tombstone.closed, tombstone.plans.clone()), (Some(9), vec![[7; 32]]));
+    assert!(!anchor_of(&home, &waiting).unwrap().compacted && anchor_of(&home, &waiting).unwrap().places.contains(&place));
+    let rewritten = receipts.rewritten.lock().unwrap();
+    assert_eq!(rewritten.len(), 1, "the retained versions were rewritten once");
+    assert_eq!(rewritten[0].keys().copied().collect::<Vec<_>>(), vec![purged]);
+    assert!(rewritten[0].values().all(|row| row.places.is_empty() && row.compacted), "the rewrite names no place id");
+    drop(rewritten);
+    assert_eq!(home.compact_purged(&receipts, &receipts).await.unwrap(), 0, "a compacted anchor is compacted once");
+    assert_eq!(receipts.rewritten.lock().unwrap().len(), 2, "a retained rewrite that failed once is asked again");
+}
+
+/// SHARD-v2 §5.1 K12 (R56; unrun, the fixture's family root is the ledger fixture's): a fork member resolves a family erase by a
+/// derived scoped `Xact` of its own, which gates no grant and closes the unit at the member's anchor and at the owner of the
+/// place its row lies in; once the member's purge receipt landed, the member compacts the anchor of its inherited reference.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn k12_a_fork_member_derives_the_family_erase_and_compacts_its_anchor_after_its_purge() {
+    let (database, mut home, mut two) = defined().await;
+    register_units(&mut home, &mut two).await;
+    home.switch_scope(ScopeStage::Scoped).await.unwrap();
+    two.catch_up().await.unwrap();
+    let (own, root) = (uuid::Uuid::from_u128(0xd0), uuid::Uuid::from_u128(0xd1));
+    let (family, marks) = family_before_erase(&database, own, root).await;
+    home.with_family(Arc::clone(&family));
+    two.with_family(Arc::clone(&family));
+
+    let far = name_in(two.head().snapshot().lineage_keys(), 0x80);
+    let unit = unit_anchored_at(&two, ShardId::HOME);
+    let unit_digest = digest(&unit);
+    let write = anchored(&two, typed(&two, 2, Vec::new(), vec![put_with(&far, b"r1", &[&unit], None)]));
+    assert!(applied(&judged(&mut two, write).await), "the member's row of the unit lands and registers its place");
+    home.catch_up().await.unwrap();
+    two.catch_up().await.unwrap();
+    let registered = anchor_of(&home, &unit_digest).unwrap().places;
+    assert!(!registered.is_empty());
+
+    root_erases(&database, &marks, root, &[&unit]).await;
+    let erase = FamilyErase { issuer: *root.as_bytes(), position: 4, units: BTreeSet::from([unit_digest]) };
+    home.derive_erase(&FamilyResolution { erase }).await.unwrap();
+    assert!(database.home.uncommitted_globals().is_empty(), "the derived erase gates no grant");
+    assert!(cross_frames(&database).iter().any(|(_, _, record)| matches!(record,
+        ShardRecord::Xact { outcome: XactOutcome::Commit, scoped: Some(scope), .. }
+            if scope.units == vec![unit_digest] && scope.resolves == Some((*root.as_bytes(), 4)))), "the member's own Xact names the erase it resolves");
+    home.catch_up().await.unwrap();
+    two.catch_up().await.unwrap();
+    let closed = anchor_of(&home, &unit_digest).unwrap();
+    assert!(closed.closed.is_some() && closed.erasing.is_none(), "the anchor closed under the derived erase");
+    assert!(two.head().meta.shard_placement().is_unit_erased(&unit_digest), "the owner of the family's place folded the closure");
+
+    let receipts = Purges { landed: BTreeSet::from([closed.closed.unwrap()]), ..Purges::default() };
+    assert_eq!(home.compact_purged(&receipts, &receipts).await.unwrap(), 1);
+    home.catch_up().await.unwrap();
+    let tombstone = anchor_of(&home, &unit_digest).unwrap();
+    assert!(tombstone.compacted && tombstone.places.is_empty(), "the member's anchor holds no place id after its purge: {tombstone:?}");
+    assert_eq!(receipts.rewritten.lock().unwrap()[0].get(&unit_digest), Some(&tombstone), "the inherited reference is rewritten to the tombstone");
+}

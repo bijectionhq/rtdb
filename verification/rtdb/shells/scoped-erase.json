@@ -207,6 +207,134 @@
       "require": {
         "every grant carries home's mark, and the ledger writer's publication raises it (SHARD-v2 §5.1 K9)": "state\\.erased_through\\s*=\\s*Some\\(state\\.erased_through\\.map_or\\(newest,\\s*\\|known\\|\\s*known\\.max\\(newest\\)\\)\\);"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/writer/scope_jobs.rs"
+      ],
+      "require": {
+        "a freeze is cleared only by its anchor's current owner, only while the unit is open, and only once it stands since before X8 (SHARD-v2 §5.1 K4)": "if\\s*anchor\\.closed\\.is_none\\(\\)\\s*\\&\\&\\s*erasing\\.since_micros\\s*<\\s*before\\.0\\s*\\&\\&\\s*placement\\.owner\\(anchor_cell\\(unit\\)\\)\\.shard\\s*==\\s*self\\.shard\\s*\\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/writer/scope_jobs.rs"
+      ],
+      "require": {
+        "a freeze stands for X8, the bound a coordinator waits its participants by, before it is cleared (SHARD-v2 §5.1 K4, X8)": "pub\\s*const\\s*FREEZE_CLEAR_AFTER:\\s*Duration\\s*=\\s*SLOT_WINDOW_MAX;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/writer/scope_jobs.rs"
+      ],
+      "require": {
+        "a clear names the plan it clears and the bound it is cleared before (SHARD-v2 §5.1 K4)": "self\\.commit_anchors\\(AnchorCommit::Clear\\s*\\{\\s*plan,\\s*units,\\s*before\\s*\\}\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/decide/anchors.rs"
+      ],
+      "require": {
+        "a clear clears only the named plan's freeze, standing since before its bound, of an open unit (SHARD-v2 §5.1 K4)": "\\.filter\\(\\|erasing\\|\\s*erasing\\.plan\\s*==\\s*\\*plan\\s*\\&\\&\\s*erasing\\.since_micros\\s*<\\s*before\\.0\\s*\\&\\&\\s*anchor\\.closed\\.is_none\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/writer/scope_jobs.rs"
+      ],
+      "require": {
+        "a unit's anchor compacts only once its purge receipt landed (SHARD-v2 §5.1 §2)": "\\.filter\\(\\|\\(at,\\s*_\\)\\|\\s*purged\\.contains\\(at\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/writer/scope_jobs.rs"
+      ],
+      "require": {
+        "every retained version of the anchor table is rewritten to the tombstones, whether or not the live row had work (SHARD-v2 §5.1 §2)": "if\\s*!tombstones\\.is_empty\\(\\)\\s*\\{\\s*retained\\.compact_retained\\(\\&tombstones\\)\\.await\\?;\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/decide/anchors.rs"
+      ],
+      "require": {
+        "a compaction compacts only a closed unit's anchor not compacted yet (SHARD-v2 §5.1 §2)": "AnchorCommit::Compact\\s*\\{\\s*\\.\\.\\s*\\}\\s*=>\\s*\\(anchor\\.closed\\.is_some\\(\\)\\s*\\&\\&\\s*!anchor\\.compacted\\)\\.then_some\\(AnchorChange::Compact\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/unit_scope.rs"
+      ],
+      "require": {
+        "a tombstone is the digest, the closure and the plan history alone: no place, parent, child or freeze (SHARD-v2 §5.1 §2)": "Self\\s*\\{\\s*closed:\\s*Some\\(closed\\),\\s*plans:\\s*self\\.plans\\.clone\\(\\),\\s*compacted:\\s*true,\\s*\\.\\.Self::default\\(\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/unit_scope.rs"
+      ],
+      "require": {
+        "a retained version of the anchor table is rewritten to the tombstone of each purged unit (SHARD-v2 §5.1 §2)": "\\*anchor\\s*=\\s*tombstone\\.clone\\(\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/writer/scope_jobs.rs"
+      ],
+      "require": {
+        "the scan registers only the pairs this owner has not marked and only at cells it owns (SHARD-v2 §5.1 §6 step 2)": "\\.filter\\(\\|\\(_,\\s*cell\\)\\|\\s*placement\\.owner\\(\\*cell\\)\\.shard\\s*==\\s*self\\.shard\\)\\s*\\.filter\\(\\|\\(unit,\\s*cell\\)\\|\\s*!scopes\\.is_marked\\(unit,\\s*registered_place\\(\\*cell\\)\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/writer/scope_jobs.rs"
+      ],
+      "require": {
+        "a file whose unit an erase froze is deferred to the next pass, never published as covered (SHARD-v2 §5.1 §6 step 2)": "Err\\(error\\)\\s*if\\s*error\\.code\\s*==\\s*UNIT_ERASING\\s*=>\\s*\\{\\s*deferred\\s*=\\s*true;\\s*break;\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/writer/scope_jobs.rs"
+      ],
+      "require": {
+        "a file's sidecar is published only after its pairs are registered (SHARD-v2 §5.1 §6 step 2)": "if\\s*deferred\\s*\\{\\s*report\\.deferred\\s*\\+=\\s*1;\\s*continue;\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/writer/scope_jobs.rs"
+      ],
+      "require": {
+        "home appends Scoped only once its own scan is complete and every shard's is (SHARD-v2 §5.1 §6 step 3)": "if\\s*scanned\\s*\\&\\&\\s*self\\.shard\\s*==\\s*ShardId::HOME\\s*\\{\\s*match\\s*jobs\\.backfill\\.every_shard_scanned\\(\\)\\.await\\s*\\{\\s*Ok\\(true\\)\\s*=>"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/decide/anchors.rs"
+      ],
+      "require": {
+        "a registration skips a unit whose anchor path is closed and refuses, retryably, one an erase froze (SHARD-v2 §5.1 K2, §6)": "Some\\(AnchorRefusal::Closed\\)\\s*=>\\s*continue,\\s*Some\\(AnchorRefusal::Erasing\\)\\s*=>\\s*return\\s*Err\\(Anomaly::from_code\\(rtdb_fold_persisted::errors::UNIT_ERASING,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/decide/anchors.rs"
+      ],
+      "require": {
+        "a registration writes the marker with it, in one record (SHARD-v2 §5.1 K3, §6)": "effects\\.push\\(Effect::Marker\\s*\\{\\s*unit:\\s*attach\\.unit,\\s*cell:\\s*attach\\.cell\\s*\\}\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/decide/anchors.rs"
+      ],
+      "require": {
+        "an anchor change's record carries anchor changes and, for a registration, markers only (SHARD-v2 §5.1 K3, K4)": "matches!\\(effect,\\s*Effect::Anchor\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*Effect::Marker\\s*\\{\\s*\\.\\.\\s*\\}\\)"
+      }
     }
   ]
 }

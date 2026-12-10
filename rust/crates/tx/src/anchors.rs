@@ -9,7 +9,9 @@
 
 use sha2::{Digest, Sha256};
 
-use rtdb_value::timestamp::Timestamp;
+use std::borrow::Cow;
+
+use rtdb_value::{cell::Cell, timestamp::Timestamp};
 
 use crate::transact::TxKey;
 
@@ -25,13 +27,26 @@ pub enum AnchorCommit {
     Clear { plan: [u8; 32], units: Vec<[u8; 32]>, before: Timestamp },
     /// Compacts each of `units`' anchors to its tombstone once its purge receipt landed (§2).
     Compact { units: Vec<[u8; 32]> },
+    /// Registers each of `attaches` for rows a file of this owner already holds (K3, §6 step 2): the switch-over scan's attach,
+    /// in one record with its markers. Idempotent: a pair already marked at this owner is left as it is, a unit closed is
+    /// skipped (its rows are removed by the fingerprint sets, K11), and a unit frozen by an erase refuses the whole
+    /// registration retryably, which the scan asks again once the erase closes or clears it.
+    Backfill { attaches: Vec<Attach> },
+}
+
+/// One row-bearing cell of this owner a unit is attached at, as the switch-over scan found it in an older file or staged part.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Attach {
+    pub unit: [u8; 32],
+    pub cell: Cell,
 }
 
 impl AnchorCommit {
     /// The units whose anchors it changes.
-    pub fn units(&self) -> &[[u8; 32]] {
+    pub fn units(&self) -> Cow<'_, [[u8; 32]]> {
         match self {
-            Self::Freeze { units, .. } | Self::Clear { units, .. } | Self::Compact { units } => units,
+            Self::Freeze { units, .. } | Self::Clear { units, .. } | Self::Compact { units } => Cow::Borrowed(units),
+            Self::Backfill { attaches } => Cow::Owned(attaches.iter().map(|attach| attach.unit).collect()),
         }
     }
 
@@ -50,8 +65,21 @@ impl AnchorCommit {
                 digest.update(before.0.to_be_bytes());
             }
             Self::Compact { .. } => digest.update(b"compact\0"),
+            Self::Backfill { attaches } => {
+                digest.update(b"backfill\0");
+                for attach in attaches {
+                    digest.update(match attach.cell {
+                        Cell::Home => [0u8; 9],
+                        Cell::At(cell) => {
+                            let mut bytes = [1u8; 9];
+                            bytes[1..].copy_from_slice(&cell.to_be_bytes());
+                            bytes
+                        }
+                    });
+                }
+            }
         }
-        for unit in self.units() {
+        for unit in self.units().iter() {
             digest.update(unit);
         }
         TxKey { namespace: Some(anchor_namespace()), key: digest.finalize().to_vec() }
@@ -59,6 +87,9 @@ impl AnchorCommit {
 
     /// The bytes it is admitted with: each unit's anchor change.
     pub fn admission_bytes(&self) -> u64 { (self.units().len() as u64).saturating_mul(96) }
+
+    /// Whether it is the switch-over scan's registration, which lands markers at the scanning owner besides anchor changes.
+    pub fn is_backfill(&self) -> bool { matches!(self, Self::Backfill { .. }) }
 }
 
 /// The receipt namespace of the anchor table's changes.
@@ -85,5 +116,15 @@ mod tests {
         assert_ne!(freeze.retry(), AnchorCommit::Clear { plan: scoped_plan(b"key"), units: vec![[1; 32]], before: Timestamp(5) }.retry());
         assert_eq!(freeze.retry().namespace, Some(anchor_namespace()));
         assert_eq!(scoped_plan(b"key"), scoped_plan(b"key"));
+    }
+
+    #[test]
+    fn a_backfill_names_its_pairs_and_the_cell_of_each() {
+        let at = |cell| AnchorCommit::Backfill { attaches: vec![Attach { unit: [1; 32], cell }] };
+        assert_eq!(at(Cell::At(7)).retry(), at(Cell::At(7)).retry(), "a retry of the same scan step names its receipt again");
+        assert_ne!(at(Cell::At(7)).retry(), at(Cell::At(8)).retry());
+        assert_ne!(at(Cell::At(7)).retry(), at(Cell::Home).retry());
+        assert_eq!(at(Cell::Home).units().as_ref(), &[[1; 32]]);
+        assert!(at(Cell::Home).is_backfill() && !AnchorCommit::Compact { units: vec![] }.is_backfill());
     }
 }

@@ -10,6 +10,7 @@ mod key_tables;
 mod merge;
 pub mod page_values;
 mod publication;
+pub mod unit_backfill;
 pub mod unit_purge;
 
 pub use derived_lane::{

@@ -450,3 +450,22 @@ entity ShardAppendAtCut {
     landed_units_closed_since_decision: Integer
     decisions_over_refused_kept: Integer
 }
+
+-- SHARD-v2 §5.1 (R56) K4, §2, §6: a shard's anchor table stays honest by three jobs run at the anchor's current owner.
+-- The switch-over scan registers (unit, place) with the owner's marker for every row of the retained history and the staged parts that predates the registration, and writes the fingerprint-set sidecar of each older file after its rows registered; it is restartable and idempotent, and home appends Scoped (the switch-over's Migrated) only once every shard's scan is durable.
+-- A freeze whose coordinator died is cleared by Clear{plan} once slot_window_max (X8) passed, only by the anchor's current owner, only for the named plan and only while the unit is open.
+-- Once a closed unit's purge receipt landed its anchor is reduced to {digest, closed, plan history} in the live row and every retained version; a fork member compacts its inherited reference after its own purge.
+-- Rust: shard writer::scope_jobs (ScopeJobs, backfill_scope, clear_stale_freezes, compact_purged, migrate_scope), tx AnchorCommit::{Backfill, Clear, Compact}, maintenance::unit_backfill, UnitScopes::{tombstones, compacted}; the shell is scoped-erase.
+invariant AnAnchorIsKeptHonestByItsOwner {
+    for anchor in AnchorAtCut:
+        anchor.stale_freezes_left_past_x8 = 0
+        anchor.purged_places_kept = 0
+        anchor.unmarked_rows_after_scan = 0
+}
+
+entity AnchorAtCut {
+    cut: history/Cut
+    stale_freezes_left_past_x8: Integer
+    purged_places_kept: Integer
+    unmarked_rows_after_scan: Integer
+}

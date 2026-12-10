@@ -344,6 +344,15 @@ impl ShardPlacement {
         Ok(next)
     }
 
+    /// This map as a retained version of it is rewritten once units' purge receipts landed (SHARD-v2 §5.1 §2): every anchor
+    /// `tombstones` names is replaced by its tombstone ([`UnitScopes::compacted`]), in a root's placement snapshot and in the
+    /// inherited reference a fork member holds of its parent's. Nothing else changes.
+    pub fn compact_anchors(&self, tombstones: &std::collections::BTreeMap<[u8; 32], crate::history::UnitAnchor>) -> Self {
+        let mut next = self.clone();
+        next.scopes = self.scopes.compacted(tombstones);
+        next
+    }
+
     /// The marker `(unit, place)` folded at this owner (K3).
     pub fn fold_marker(&self, unit: &[u8; 32], place: Place) -> Self {
         let mut next = self.clone();
@@ -1764,6 +1773,29 @@ mod tests {
             anchors: vec![proto::UnitAnchorEntry { unit: Some(vec![1; 32]), compacted: Some(true), ..Default::default() }],
             ..Default::default()
         }.encode_to_vec()).is_err(), "a compacted anchor is a closed unit's tombstone");
+    }
+
+    /// SHARD-v2 §5.1 §2: a retained version of the anchor table, rewritten to the tombstones the live row folded, encodes no
+    /// place id of the purged unit, and a unit no tombstone names keeps its row.
+    #[test]
+    fn a_compacted_snapshot_holds_no_place_id_of_a_purged_unit() {
+        let place = Place::At([0x5a, 0x6b, 0x7c, 0x8d]);
+        let before = ShardPlacement::default()
+            .fold_anchor(&[1; 32], &AnchorChange::Register { place }).unwrap()
+            .fold_anchor(&[2; 32], &AnchorChange::Register { place: Place::At([0x11, 0x22, 0x33, 0x44]) }).unwrap();
+        let live = before
+            .fold_anchor(&[1; 32], &AnchorChange::Erasing { plan: [7; 32], since_micros: 1 }).unwrap()
+            .fold_anchor(&[1; 32], &AnchorChange::Close { plan: [7; 32], at: 3 }).unwrap()
+            .fold_anchor(&[1; 32], &AnchorChange::Compact).unwrap();
+        let retained = before.compact_anchors(&live.unit_scopes().tombstones());
+        let bytes = retained.encode().unwrap();
+        assert!(!bytes.windows(4).any(|window| window == [0x5a, 0x6b, 0x7c, 0x8d]), "the purged unit's place id is gone");
+        assert!(bytes.windows(4).any(|window| window == [0x11, 0x22, 0x33, 0x44]), "another unit's registration stays");
+        let decoded = ShardPlacement::try_decode(&bytes).unwrap();
+        assert_eq!(decoded, retained);
+        let row = decoded.unit_scopes().anchor(&[1; 32]).unwrap();
+        assert!(row.places.is_empty() && row.compacted && row.closed == Some(3) && row.plans == vec![[7; 32]]);
+        assert_eq!(retained.compact_anchors(&live.unit_scopes().tombstones()), retained);
     }
 
     /// SHARD-v2 §5.1 K13: a `Place` carries the giver's closures with the anchors and markers it moves, and the receiver keeps

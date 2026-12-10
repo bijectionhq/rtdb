@@ -20,7 +20,7 @@ pub(in crate::transact) fn validate_admission(tx: &ResolvedTransact) -> Result<(
     if key.as_deref() != Some(tx.receipt.key.as_slice()) || tx.receipt.key.as_slice() != tx.fingerprint.as_slice()
         || tx.adapter_frame.is_some() || tx.receipt.erasure.is_some() || tx.admitted_at > tx.receipt.system_time
         || !tx.metadata.is_empty() || !matches!(tx.receipt.outcome, Outcome::Then)
-        || !tx.effects.iter().all(|effect| matches!(effect, Effect::Anchor { .. }))
+        || !tx.effects.iter().all(|effect| matches!(effect, Effect::Anchor { .. } | Effect::Marker { .. }))
     {
         return Err(invalid_record());
     }
@@ -36,14 +36,20 @@ pub(in crate::transact) fn validate_admission(tx: &ResolvedTransact) -> Result<(
 /// - A clear clears only the named plan's freeze, and only one that stands since before its bound.
 /// - A compaction compacts only a closed unit's anchor not compacted yet.
 ///
+/// - A backfill registers each (unit, cell) the switch-over scan found, as an attach does ([`backfill_effects`]), and records
+///   the marker of each at the scanning owner in the same record.
+///
 /// A change that changes no anchor still records its receipt, so its retry answers it.
 pub(crate) fn decide_anchors(view: &View<'_>, commit: &AnchorCommit, frame: Frame, now: Timestamp) -> Result<Decision> {
     let key = commit.retry();
     if let Some(receipt) = super::router::retry_receipt(view, &key)? { return Ok(Decision::Answer(receipt)); }
     let time = frame.time.ok_or_else(invalid_record)?.map_err(crate::system_time::time_refusal)?;
     let mut effects = Vec::new();
-    for unit in commit.units() {
-        let anchor = view.reads.anchor(unit)?.unwrap_or_default();
+    if let AnchorCommit::Backfill { attaches } = commit {
+        backfill_effects(view, attaches, &mut effects)?;
+    }
+    for unit in commit.units().iter().filter(|_| !commit.is_backfill()) {
+        let anchor = view.reads.anchor(unit)?.cloned().unwrap_or_default();
         let change = match commit {
             AnchorCommit::Freeze { plan, .. } => {
                 if anchor.closed.is_some() || anchor.erasing.is_some_and(|erasing| erasing.plan == *plan) {
@@ -59,6 +65,7 @@ pub(crate) fn decide_anchors(view: &View<'_>, commit: &AnchorCommit, frame: Fram
                 .filter(|erasing| erasing.plan == *plan && erasing.since_micros < before.0 && anchor.closed.is_none())
                 .map(|_| AnchorChange::Clear { plan: *plan }),
             AnchorCommit::Compact { .. } => (anchor.closed.is_some() && !anchor.compacted).then_some(AnchorChange::Compact),
+            AnchorCommit::Backfill { .. } => None,
         };
         if let Some(change) = change {
             effects.push(Effect::Anchor { unit: *unit, change });
@@ -79,4 +86,46 @@ pub(crate) fn decide_anchors(view: &View<'_>, commit: &AnchorCommit, frame: Fram
         adapter_frame: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
     };
     Ok(Decision::Append { position: at.0, tx, cut })
+}
+
+/// The longest anchor path a registration reads: a unit and the ancestors its parent links name.
+const MAX_ANCHOR_PATH: usize = 64;
+
+/// The effects registering `attaches` (SHARD-v2 §5.1 §6 step 2): for each (unit, cell) not yet marked at this owner, a marker
+/// at the cell and, where the unit's anchor does not name the cell's place yet, its registration, in the one record. A unit whose
+/// anchor path holds a closed anchor is skipped, since a closed unit takes no registration and the fingerprint sets remove its
+/// rows (K11); one whose path holds a freeze refuses [`rtdb_fold_persisted::errors::UNIT_ERASING`] for the whole step, so a
+/// registration never lands under a freeze (K2) and the scan asks again once the erase closed or cleared it.
+fn backfill_effects(view: &View<'_>, attaches: &[crate::anchors::Attach], effects: &mut Vec<Effect>) -> Result<()> {
+    use rtdb_fold_persisted::history::{AnchorRefusal, path_refusal, registered_place};
+    let mut registered = std::collections::BTreeSet::new();
+    let mut marked = std::collections::BTreeSet::new();
+    for attach in attaches {
+        let own = view.reads.anchor(&attach.unit)?.cloned();
+        let mut path = vec![own.clone()];
+        let mut next = own.as_ref().and_then(|anchor| anchor.parent);
+        while let Some(ancestor) = next {
+            if path.len() >= MAX_ANCHOR_PATH {
+                return Err(Anomaly::from_code(rtdb_fold_persisted::errors::ANCHOR_INVALID, "A unit's anchor path is longer than any attach reads"));
+            }
+            let anchor = view.reads.anchor(&ancestor)?.cloned();
+            next = anchor.as_ref().and_then(|anchor| anchor.parent);
+            path.push(anchor);
+        }
+        match path_refusal(path.iter().map(Option::as_ref)) {
+            Some(AnchorRefusal::Closed) => continue,
+            Some(AnchorRefusal::Erasing) => return Err(Anomaly::from_code(rtdb_fold_persisted::errors::UNIT_ERASING,
+                "A unit an erase froze registers no place until the erase closes it or its freeze is cleared")),
+            None => {}
+        }
+        if !marked.insert((attach.unit, attach.cell)) || view.reads.marked(&attach.unit, attach.cell)? {
+            continue;
+        }
+        let place = registered_place(attach.cell);
+        if !own.is_some_and(|anchor| anchor.places.contains(&place)) && registered.insert((attach.unit, place)) {
+            effects.push(Effect::Anchor { unit: attach.unit, change: AnchorChange::Register { place } });
+        }
+        effects.push(Effect::Marker { unit: attach.unit, cell: attach.cell });
+    }
+    Ok(())
 }

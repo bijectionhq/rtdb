@@ -37,6 +37,7 @@ mod placed;
 mod quota;
 mod reads;
 mod reservations;
+mod scope_jobs;
 mod rowlife;
 mod remote;
 mod remote_peers;

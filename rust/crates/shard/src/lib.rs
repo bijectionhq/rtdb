@@ -150,7 +150,11 @@ pub use topology::{
     FailedOver, GIVER_INCOMPLETE, Handoff, Merged, StreamTail, TOPOLOGY_INVALID, appended_split, give_back, merged_at, retire, split, split_seated,
     stream_shard, successor_node,
 };
-pub use writer::{PeerReads, SHARD_TAIL_BELOW_HEAD, assemble_unique_claims, cross_shard, row_cell, row_cell_by, ShardRequest, ShardWriter, ShardWriterParts};
+pub use writer::{
+    BACKFILL_BATCH, BackfillGround, BackfillReport, FREEZE_CLEAR_AFTER, FileScan, JobsReport, PeerReads, PurgeReceipts, RetainedScopes,
+    SCOPE_JOBS_PERIOD, SHARD_TAIL_BELOW_HEAD, ScopeJobs, assemble_unique_claims, cross_shard, row_cell, row_cell_by, ShardRequest, ShardWriter,
+    ShardWriterParts,
+};
 
 use logkeeper_contract::Lsn;
 use rtdb_fold_persisted::history::DbHead;

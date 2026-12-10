@@ -87,6 +87,10 @@ impl ShardWriter {
     pub(crate) async fn commit_anchors(&mut self, commit: AnchorCommit) -> Result<Receipt> {
         let placement = self.head().meta.shard_placement();
         let mut owners: BTreeSet<ShardId> = commit.units().iter().map(|unit| placement.owner(anchor_cell(unit)).shard).collect();
+        // A registration lands its markers at the scanning owner, which therefore takes part even where it owns no anchor.
+        if commit.is_backfill() {
+            owners.insert(self.shard);
+        }
         let kernel = Request::Anchors(commit);
         let planned = self.family.mark();
         if owners.iter().all(|owner| *owner == self.shard) {
