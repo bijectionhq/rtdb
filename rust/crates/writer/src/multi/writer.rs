@@ -39,6 +39,7 @@ use tokio::{
 use tokio_util::{sync::CancellationToken, task::AbortOnDropHandle};
 
 use rtdb_log::frame_header::FrameCoordinates;
+use rtdb_log::append_capacity::AppendKind;
 use crate::acknowledged::{self, Acknowledged};
 use rtdb_log::segment_log::{AppendFailure, Claim, retained_charge};
 
@@ -776,7 +777,7 @@ impl Authority {
     ) -> std::result::Result<Appended, AttemptError> {
         let mut batch = self.prepare(writes, reserve).await?;
         loop {
-            match self.send(batch).await {
+            match self.send(batch, AppendKind::Other).await {
                 Sending::Sent(sent) => return sent.await.map_err(AppendFailed::into_error),
                 Sending::Busy(prepared) => {
                     batch = prepared;
@@ -883,8 +884,8 @@ impl Authority {
     /// Claims `batch`'s positions on the log and sends it without waiting for its outcome (Logkeeper API-v1 §5.4): the
     /// [`Sent`] resolves after every batch sent before it. `Busy` and `Refused` claim nothing and hand the batch back;
     /// `Refused` is `Gap` when an earlier batch failed with nothing sent and the claim position rewound below it.
-    pub(super) async fn send(&self, batch: Prepared) -> Sending {
-        let pending = match self.db_log.send(batch.records.clone()).await {
+    pub(super) async fn send(&self, batch: Prepared, kind: AppendKind) -> Sending {
+        let pending = match self.db_log.send(batch.records.clone(), kind).await {
             Ok(Claim::Sent(pending)) => pending,
             Ok(Claim::Busy) => return Sending::Busy(batch),
             Err(error) => return Sending::Refused(AttemptError::SegmentLog(error), batch),
@@ -1522,7 +1523,7 @@ async fn burst(
                     }
                 }
             };
-            match authority.send(batch).await {
+            match authority.send(batch, AppendKind::Submits).await {
                 Sending::Sent(sent) => flight.push_back(InFlight { waiters, writer_epoch: authority.writer_epoch, sent }),
                 Sending::Busy(batch) => {
                     unclaimed.push_front((waiters, batch));

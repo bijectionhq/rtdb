@@ -20,7 +20,7 @@ use rtdb_cell::records::NameRecord;
 use rtdb_cell::PoolLogs;
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_cell::registers::Registers;
-use rtdb_log::{PoolLog, seat::Seat, scoped_head::{RecordedCut, ScopedHeadRegisters}};
+use rtdb_log::{PoolLog, append_capacity::AppendKind, seat::Seat, scoped_head::{RecordedCut, ScopedHeadRegisters}};
 use rtdb_log::writer_seal::WriterSeal;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
@@ -1552,7 +1552,7 @@ async fn heads_uses_one_observation_across_concurrent_head_replacement() {
     let writer = Seat::new(writer.unwrap(), Vec::new(), std::time::Instant::now)
         .with_scoped_heads(Some(Arc::clone(&fixture.scoped_heads)));
     let first = 9i64.to_be_bytes();
-    writer.append(Lsn(1), vec![evidence_record(&first)]).await.unwrap();
+    writer.append(Lsn(1), vec![evidence_record(&first)], AppendKind::Other).await.unwrap();
     writer.roll(writer.segment().id, None).await.unwrap();
     let first_roll = fixture.log.head(&address).await.unwrap().unwrap();
     let key = head_key(&address);
@@ -2030,7 +2030,7 @@ async fn serving_scope_survives_an_in_place_roll_and_changes_at_the_next_install
     let (hot, writer) = fixture.log.seal(&database, cold.version, Next::Hot { checkpoint: None }).await.unwrap().into_parts();
     let writer = Seat::new(writer.unwrap(), Vec::new(), std::time::Instant::now)
         .with_scoped_heads(Some(Arc::clone(&fixture.scoped_heads)));
-    writer.append(Lsn(1), vec![evidence_record(b"before roll")]).await.unwrap();
+    writer.append(Lsn(1), vec![evidence_record(b"before roll")], AppendKind::Other).await.unwrap();
     let principal = reader(&["orders"]).await;
     let route = Arc::clone(&fixture.heads);
     let before = route.bind(Arc::clone(&principal), None).serving_scope(query.database_id.clone()).await.unwrap();

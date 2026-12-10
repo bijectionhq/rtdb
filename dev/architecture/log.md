@@ -20,6 +20,9 @@ A group that encounters the adaptive limit partway through defers its remaining 
 The effective depth divided by the mean round time in the current bucket and 59 preceding buckets, rounded down, estimates how many Logkeeper batches a single writer could acknowledge per second.
 The node has no estimate once the window contains no acknowledgements.
 `SegmentLog::send` splits a batch at the log's limits and sends its groups behind one another; a later group the seat cannot take now is sent by the pending batch after every earlier group returned, through the rolling `Seat::append`, and the batch `holds` the pipeline until then.
+The writer marks groups of staged submits explicitly, so the seat can count the submits in each acknowledged physical batch, including a split group's deferred batches.
+The same ring records submit-batch count and total submits, giving their arithmetic mean rounded down to thousandths of a submit per batch.
+The grouping observation is absent until one of those batches is sampled and expires when the newest sampled submit batch leaves the window, even while other append rounds keep the latency estimate fresh.
 A batch's failure is `AppendFailure::Definite` only when nothing of it was sent (an equivocation never is); unknown on any group, or a failure after a group committed, is unknown for the whole batch.
 A ledger database's segment keepers must lie in a failure domain no data database's segment uses; Logkeeper's keeper placement does not yet take the class, so this is owed (`LedgerReplicasApartFromData`).
 Under SHARD-v1, every genesis frame (`Created`, `Forked`, `DeclaredLoss`) is sealed at aligned offset 0 so `version == position` at birth, and `logkeeper_contract` types remain confined to the Logkeeper adapter.

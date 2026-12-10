@@ -11,12 +11,22 @@ use rtdb_effects::{Monotonic, Tick};
 use tokio::sync::Notify;
 
 const WINDOW_SECONDS: usize = 60;
+pub const SUBMITS_PER_BATCH_SCALE: u64 = 1_000;
+
+/// A batch from RTDB's writer queue has exactly one record per staged submit, even after a log-limit split.
+#[derive(Clone, Copy)]
+pub enum AppendKind {
+    Submits,
+    Other,
+}
 
 #[derive(Clone, Copy, Default)]
 struct Bucket {
     second: u64,
     count: u64,
     elapsed: Duration,
+    submit_batches: u64,
+    submits: u64,
 }
 
 /// Shared by the node's seats for one pool. Feedback changes the per-seat admission limit for future sends.
@@ -69,6 +79,15 @@ pub struct Estimate {
     pub appends_per_second: u64,
     /// Time until the newest contributing bucket leaves the window if no more samples arrive.
     pub valid_for: Duration,
+    pub grouping: Option<Grouping>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Grouping {
+    /// Mean submits per physical Logkeeper batch, rounded down in thousandths.
+    pub submits_per_batch_milli: u64,
+    /// Time until the newest sampled submit batch's bucket leaves the window.
+    pub valid_for: Duration,
 }
 
 impl AppendCapacity {
@@ -114,7 +133,7 @@ impl AppendCapacity {
         }
     }
 
-    pub(crate) fn acknowledge(&self, round: &Round) {
+    pub(crate) fn acknowledge(&self, round: &Round, submits: Option<NonZeroUsize>) {
         let mut state = self.state.lock();
         let now = self.clock.now();
         let elapsed = now - round.sent;
@@ -128,6 +147,10 @@ impl AppendCapacity {
         }
         bucket.count = bucket.count.saturating_add(1);
         bucket.elapsed = bucket.elapsed.saturating_add(elapsed);
+        if let Some(submits) = submits {
+            bucket.submit_batches = bucket.submit_batches.saturating_add(1);
+            bucket.submits = bucket.submits.saturating_add(submits.get() as u64);
+        }
 
         if round.generation != state.generation {
             return;
@@ -146,22 +169,36 @@ impl AppendCapacity {
         }
     }
 
-    /// Effective depth divided by the mean round time of acknowledgements in the current and previous 59 seconds.
+    /// Effective-depth capacity and mean grouping from the current and previous 59 completion-second buckets.
     pub fn estimate(&self) -> Option<Estimate> {
         let state = self.state.lock();
         let age = self.clock.now() - self.origin;
         let mut newest = None;
+        let mut newest_submit_batch = None;
         let (mut count, mut elapsed_nanos) = (0u128, 0u128);
+        let (mut submit_batches, mut submits) = (0u128, 0u128);
         for bucket in state.buckets.iter().filter(|bucket| {
             bucket.count > 0 && age.as_secs().saturating_sub(bucket.second) < WINDOW_SECONDS as u64
         }) {
             newest = newest.max(Some(bucket.second));
             count += u128::from(bucket.count);
             elapsed_nanos += bucket.elapsed.as_nanos();
+            if bucket.submit_batches > 0 {
+                newest_submit_batch = newest_submit_batch.max(Some(bucket.second));
+                submit_batches += u128::from(bucket.submit_batches);
+                submits += u128::from(bucket.submits);
+            }
         }
-        let expiry = Duration::from_secs(newest?.saturating_add(WINDOW_SECONDS as u64));
+        let valid_for = |second: u64| {
+            Duration::from_secs(second.saturating_add(WINDOW_SECONDS as u64)).saturating_sub(age)
+        };
+        let valid_for_rate = valid_for(newest?);
         let rate = count * state.depth as u128 * 1_000_000_000 / elapsed_nanos;
-        Some(Estimate { appends_per_second: rate.min(u128::from(u64::MAX)) as u64, valid_for: expiry.saturating_sub(age) })
+        let grouping = newest_submit_batch.map(|second| {
+            let mean = submits * u128::from(SUBMITS_PER_BATCH_SCALE) / submit_batches;
+            Grouping { submits_per_batch_milli: mean.min(u128::from(u64::MAX)) as u64, valid_for: valid_for(second) }
+        });
+        Some(Estimate { appends_per_second: rate.min(u128::from(u64::MAX)) as u64, valid_for: valid_for_rate, grouping })
     }
 }
 
@@ -177,23 +214,42 @@ mod tests {
         let capacity = AppendCapacity::new(NonZeroUsize::MIN, clock.clone());
         let occupancy = Arc::new(PipelineOccupancy::default());
         effects.block_on(async move {
-            capacity.acknowledge(&capacity.claim(&occupancy).unwrap());
+            capacity.acknowledge(&capacity.claim(&occupancy).unwrap(), NonZeroUsize::new(9));
             assert_eq!(capacity.estimate(), None);
             let round = capacity.claim(&occupancy).unwrap();
             clock.sleep(Duration::from_millis(100)).await;
-            capacity.acknowledge(&round);
+            capacity.acknowledge(&round, NonZeroUsize::new(2));
             drop(round);
-            assert_eq!(capacity.estimate().unwrap().appends_per_second, 10);
+            assert_eq!(capacity.estimate().unwrap(), Estimate {
+                appends_per_second: 10,
+                valid_for: Duration::from_millis(59_900),
+                grouping: Some(Grouping { submits_per_batch_milli: 2_000, valid_for: Duration::from_millis(59_900) }),
+            });
 
             clock.sleep(Duration::from_millis(900)).await;
             let round = capacity.claim(&occupancy).unwrap();
             clock.sleep(Duration::from_millis(300)).await;
-            capacity.acknowledge(&round);
-            assert_eq!(capacity.estimate().unwrap().appends_per_second, 5);
+            capacity.acknowledge(&round, NonZeroUsize::new(5));
+            drop(round);
+            let estimate = capacity.estimate().unwrap();
+            assert_eq!(estimate.appends_per_second, 5);
+            assert_eq!(estimate.grouping.unwrap().submits_per_batch_milli, 3_500);
 
             clock.sleep(Duration::from_millis(58_700)).await;
-            assert_eq!(capacity.estimate(), Some(Estimate { appends_per_second: 3, valid_for: Duration::from_secs(1) }));
+            assert_eq!(capacity.estimate(), Some(Estimate {
+                appends_per_second: 3,
+                valid_for: Duration::from_secs(1),
+                grouping: Some(Grouping { submits_per_batch_milli: 5_000, valid_for: Duration::from_secs(1) }),
+            }));
+            let round = capacity.claim(&occupancy).unwrap();
             clock.sleep(Duration::from_secs(1)).await;
+            capacity.acknowledge(&round, None);
+            assert_eq!(capacity.estimate(), Some(Estimate {
+                appends_per_second: 1,
+                valid_for: Duration::from_secs(60),
+                grouping: None,
+            }));
+            clock.sleep(Duration::from_secs(60)).await;
             assert_eq!(capacity.estimate(), None);
         });
     }
@@ -210,14 +266,14 @@ mod tests {
                 assert!(capacity.claim(&seat).is_none());
                 clock.sleep(Duration::from_millis(20)).await;
                 for round in &rounds {
-                    capacity.acknowledge(round);
+                    capacity.acknowledge(round, None);
                 }
                 assert_eq!(capacity.estimate().unwrap().appends_per_second, (depth + 1).min(4) * 50);
             }
 
             let stalled: Vec<_> = (0..4).map(|_| capacity.claim(&seat).unwrap()).collect();
             clock.sleep(Duration::from_millis(40)).await;
-            capacity.acknowledge(&stalled[0]);
+            capacity.acknowledge(&stalled[0], None);
             assert_eq!(capacity.state.lock().depth, 2);
             assert!(capacity.claim(&seat).is_none());
             capacity.unknown(&stalled[1]);

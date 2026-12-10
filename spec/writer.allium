@@ -128,6 +128,7 @@ rule GroupCommitQueuedWrites {
     -- A batchable write (no erase, not validation-only) is decided in arrival order on the speculative head, so each decision reads the head every earlier decision of its group staged, and a later write's guards see an earlier write's effects.
     -- A write whose order fails at its decision (a typed submit's bound epoch, a grant's scope or expiry) is refused before it is decided and takes no position; the rest of its group is unaffected.
     -- The decided writes append as one batch at consecutive positions; each keeps its own receipt, matched by position and retry key.
+    -- Group commit marks the batch as submit work, with one frame per staged submit, so the log counts the submits separately in each acknowledged physical batch even if it has to split the group.
     -- Several batches of a burst are in flight at once (Logkeeper API-v1 §5.4, the tier's pipeline_depth): each claims its positions when it is sent, in position order, and is published when it lands, oldest first.
     -- A send the seat refuses Busy claims nothing and is sent again, first, once a batch in flight returned or the seat is ready.
     -- A batch that reserves row deadlines on the head goes alone, with nothing in flight, and nothing is sent behind it until it lands; so does a batch whose rest the seat sends only after a roll in place.

@@ -142,6 +142,18 @@ rule WriterAppendCapacityEstimated {
             appends_per_second == null
 }
 
+rule WriterSubmitGroupingEstimated {
+    -- In the same window and across the same seats, count one sample per acknowledged Logkeeper batch of staged submits with a positive measured round time.
+    -- Each sample counts the staged submits in that physical batch, including when a writer group must be sent as several batches at the log limits.
+    -- Divide total submits by the number of sampled submit batches and round down to thousandths of a submit per batch.
+    -- A grouping observation expires when the newest sampled submit batch's completion bucket leaves the window.
+    when: SubmitGroupingRead(tier, submits_per_batch, acknowledged_submit_batches)
+    requires: tier.open
+    ensures:
+        if acknowledged_submit_batches == 0:
+            submits_per_batch == null
+}
+
 rule SegmentFenceRejectsStaleEpoch {
     -- Handoff or higher epoch fences the previous segment; the stale seat transitions to fenced and never appends again.
     when: SegmentHandoff(log, new_genesis, old_seat)

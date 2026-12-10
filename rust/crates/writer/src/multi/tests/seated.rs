@@ -3205,12 +3205,13 @@ async fn faulted(cell: &Cell) -> (Arc<FaultLog<MemoryLog>>, WriterCore) {
 
 #[tokio::test]
 async fn a_segment_log_keeps_several_batches_in_flight_and_a_definite_failure_fails_those_behind_it_and_rewinds() {
+    use rtdb_log::append_capacity::AppendKind;
     use rtdb_log::segment_log::{AppendFailure, Claim};
     let cell = Cell::new();
     let (faults, writer) = faulted(&cell).await;
     let next = Lsn(writer.state().head.0 + 1);
     let record = |at: u64| (Lsn(at), KeeperRecord::plain(bytes::Bytes::from_static(b"x"), [0; 32]));
-    let send = |at: u64| writer.db_log.send(vec![record(at)]);
+    let send = |at: u64| writer.db_log.send(vec![record(at)], AppendKind::Other);
 
     let Ok(Claim::Sent(first)) = send(next.0).await else { panic!("the first batch is claimed") };
     let Ok(Claim::Sent(second)) = send(next.0 + 1).await else { panic!("a second batch is claimed with the first in flight") };

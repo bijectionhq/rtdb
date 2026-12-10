@@ -2,6 +2,7 @@
 
 use std::{
     iter::once,
+    num::NonZeroUsize,
     sync::{
         Arc, Mutex, MutexGuard, PoisonError,
         atomic::{AtomicBool, Ordering},
@@ -17,7 +18,7 @@ use rtdb_history::lineage::{ForkOrigin, ForkedBirth, LossStart};
 use rtdb_value::{coord::DatabaseId, error::Anomaly};
 use tokio::{sync::{OwnedRwLockReadGuard, RwLock}, time::Instant};
 
-use crate::{DatabaseLog, append_capacity::{AppendCapacity, PipelineOccupancy}, roll_lead};
+use crate::{DatabaseLog, append_capacity::{AppendCapacity, AppendKind, PipelineOccupancy}, roll_lead};
 
 fn loss_undeclared(db: uuid::Uuid) -> Anomaly {
     Anomaly::from_code(crate::errors::LOSS_UNDECLARED, format!("{db}'s declared loss has not been sealed on its predecessor"))
@@ -227,9 +228,9 @@ impl Seat {
     /// - `Expired` when the batch would outgrow the archive, or the segment's roll is due: [`Self::append`] rolls in
     ///   place and sends it again, once nothing is in flight;
     /// - `Fenced` once the capability was withdrawn, and every other pre-send refusal of `Writer::send`.
-    pub fn send(&self, at: Lsn, records: Vec<Record>) -> WriteResult<Pending> {
+    pub fn send(&self, at: Lsn, records: Vec<Record>, kind: AppendKind) -> WriteResult<Pending> {
         let held = Arc::clone(&self.held).try_read_owned().map_err(|_| WriteError::Definite(Refusal::Busy))?;
-        self.send_on(held, at, records)
+        self.send_on(held, at, records, kind)
     }
 
     /// Resolves once [`Self::send`] would not refuse `Busy`: no roll or withdrawal holds the capability and its pipeline
@@ -265,8 +266,8 @@ impl Seat {
     /// its outcome. When the batch would outgrow the archive or the segment's roll is due, the seat rolls in place and
     /// sends it again at `at`: an `Expired` batch holds nowhere (API-v1 §5.2). Every other outcome is the caller's: an
     /// `Unknown` is settled by the recovered end and the caller's keyed retry, never sent again here.
-    pub async fn append(&self, at: Lsn, records: Vec<Record>) -> WriteResult<Appended> {
-        let (segment, outcome) = self.send_waiting(at, &records).await;
+    pub async fn append(&self, at: Lsn, records: Vec<Record>, kind: AppendKind) -> WriteResult<Appended> {
+        let (segment, outcome) = self.send_waiting(at, &records, kind).await;
         match outcome {
             Err(WriteError::Definite(Refusal::Expired)) => {}
             outcome => return outcome?.await,
@@ -274,16 +275,16 @@ impl Seat {
         if self.roll(segment, None).await.is_err() {
             return Err(WriteError::Definite(Refusal::Expired));
         }
-        self.send_waiting(at, &records).await.1?.await
+        self.send_waiting(at, &records, kind).await.1?.await
     }
 
-    async fn send_waiting(&self, at: Lsn, records: &[Record]) -> (SegmentId, WriteResult<Pending>) {
+    async fn send_waiting(&self, at: Lsn, records: &[Record], kind: AppendKind) -> (SegmentId, WriteResult<Pending>) {
         loop {
             let held = Arc::clone(&self.held).read_owned().await;
             let segment = self.stand().segment.id;
             let Some(writer) = held.as_ref() else { return (segment, Err(WriteError::Definite(Refusal::Fenced))) };
             self.wait_for_pipeline_room(writer.as_ref()).await;
-            match self.send_on(held, at, records.to_vec()) {
+            match self.send_on(held, at, records.to_vec(), kind) {
                 Err(WriteError::Definite(Refusal::Busy)) => {}
                 outcome => return (segment, outcome),
             }
@@ -291,13 +292,17 @@ impl Seat {
     }
 
     /// Sends on the capability `held` shares; the [`Pending`] keeps it shared until the outcome returns.
-    fn send_on(&self, held: OwnedRwLockReadGuard<Option<Box<dyn Writer>>>, at: Lsn, records: Vec<Record>) -> WriteResult<Pending> {
+    fn send_on(&self, held: OwnedRwLockReadGuard<Option<Box<dyn Writer>>>, at: Lsn, records: Vec<Record>, kind: AppendKind) -> WriteResult<Pending> {
         let writer = held.as_ref().ok_or(WriteError::Definite(Refusal::Fenced))?;
         if self.archive_limit.is_some_and(|limit| {
             at.0.saturating_sub(writer.segment().genesis.base.0).saturating_add(records.len() as u64) > limit
         }) {
             return Err(WriteError::Definite(Refusal::Expired));
         }
+        let submits = match kind {
+            AppendKind::Submits => NonZeroUsize::new(records.len()),
+            AppendKind::Other => None,
+        };
         let round = self.append_capacity.as_ref().map(|capacity| {
             capacity.claim(&self.pipeline_occupancy)
                 .map(|round| (Arc::clone(capacity), round))
@@ -317,7 +322,7 @@ impl Seat {
             drop(held);
             if nonempty && let Some((capacity, round)) = round {
                 match &appended {
-                    Ok(_) => capacity.acknowledge(&round),
+                    Ok(_) => capacity.acknowledge(&round, submits),
                     Err(WriteError::Unknown(_)) => capacity.unknown(&round),
                     Err(WriteError::Definite(_)) => {}
                 }
@@ -602,19 +607,21 @@ mod tests {
             let writer = Seat::new(Box::new(DelayedAck(capability, monotonic)), Vec::new(), now)
                 .with_append_capacity(Some(Arc::clone(&capacity)));
             let at = writer.segment().genesis.base;
-            assert!(writer.send(Lsn(at.0 + 1), record()).unwrap().await.is_err());
-            writer.send(at, Vec::new()).unwrap().await.unwrap();
+            assert!(writer.send(Lsn(at.0 + 1), record(), AppendKind::Submits).unwrap().await.is_err());
+            writer.send(at, Vec::new(), AppendKind::Other).unwrap().await.unwrap();
             assert_eq!(capacity.estimate(), None);
 
-            let pending = writer.send(at, record()).unwrap();
+            let pending = writer.send(at, [record(), record()].concat(), AppendKind::Submits).unwrap();
             assert_eq!(capacity.estimate(), None);
-            assert!(matches!(writer.send(Lsn(at.0 + 1), record()), Err(WriteError::Definite(Refusal::Busy))));
+            assert!(matches!(writer.send(Lsn(at.0 + 2), record(), AppendKind::Submits), Err(WriteError::Definite(Refusal::Busy))));
             assert!(!writer.room().await);
             pending.await.unwrap();
-            assert_eq!(capacity.estimate().unwrap().appends_per_second, 20);
-            let first = writer.send(Lsn(at.0 + 1), record()).unwrap();
-            let second = writer.send(Lsn(at.0 + 2), record()).unwrap();
-            assert!(matches!(writer.send(Lsn(at.0 + 3), record()), Err(WriteError::Definite(Refusal::Busy))));
+            let estimate = capacity.estimate().unwrap();
+            assert_eq!(estimate.appends_per_second, 20);
+            assert_eq!(estimate.grouping.unwrap().submits_per_batch_milli, 2_000);
+            let first = writer.send(Lsn(at.0 + 2), record(), AppendKind::Other).unwrap();
+            let second = writer.send(Lsn(at.0 + 3), record(), AppendKind::Other).unwrap();
+            assert!(matches!(writer.send(Lsn(at.0 + 4), record(), AppendKind::Other), Err(WriteError::Definite(Refusal::Busy))));
             first.await.unwrap();
             second.await.unwrap();
         });
@@ -634,7 +641,7 @@ mod tests {
                 move || monotonic.now().into_std()
             };
             let writer = Seat::new(Box::new(DelayedAck(capability, monotonic)), Vec::new(), now);
-            writer.append(writer.segment().genesis.base, record()).await.unwrap();
+            writer.append(writer.segment().genesis.base, record(), AppendKind::Other).await.unwrap();
             assert!(writer.has_head_lease(100).is_none());
         });
     }
@@ -657,7 +664,7 @@ mod tests {
             assert!(writer.has_head_lease(100).is_none());
 
             let sent = monotonic.now().into_std();
-            writer.append(segment.genesis.base, record()).await.unwrap();
+            writer.append(segment.genesis.base, record(), AppendKind::Other).await.unwrap();
             let deadline = sent + Duration::from_millis(100);
             assert_eq!(writer.has_head_lease(100), Some(deadline));
             monotonic.sleep(Duration::from_millis(97)).await;
@@ -668,7 +675,7 @@ mod tests {
             writer.roll(segment.id, None).await.unwrap();
             let segment = writer.segment();
             assert!(writer.has_head_lease(100).is_none());
-            writer.append(segment.genesis.base, record()).await.unwrap();
+            writer.append(segment.genesis.base, record(), AppendKind::Other).await.unwrap();
             assert!(writer.has_head_lease(100).is_some());
             Maintenance::fence(&log, &segment).await.unwrap();
             assert!(!writer.unfenced(&log).await);
@@ -754,8 +761,8 @@ mod tests {
         let (_world, _log, writer) = hot_writer().await;
         let writer = Seat::new(writer, Vec::new(), std::time::Instant::now);
         let base = writer.segment().genesis.base;
-        let first = writer.send(base, record()).expect("the first claim");
-        let second = writer.send(Lsn(base.0 + 1), record()).expect("a second claim with the first in flight");
+        let first = writer.send(base, record(), AppendKind::Other).expect("the first claim");
+        let second = writer.send(Lsn(base.0 + 1), record(), AppendKind::Other).expect("a second claim with the first in flight");
         assert_eq!((first.at(), second.at(), second.last()), (base, Lsn(base.0 + 1), Lsn(base.0 + 1)));
         assert!(tokio::time::timeout(Duration::ZERO, writer.withdraw()).await.is_err(),
             "the capability is shared with every append in flight");
@@ -783,12 +790,12 @@ mod tests {
         let writer = Seat::new(writer, Vec::new(), std::time::Instant::now);
         let base = writer.segment().genesis.base;
         faults.inject(logkeeper_testkit::LogCall::Append, WriteError::Definite(Refusal::Unreachable));
-        let failed = writer.send(base, record()).expect("claimed");
-        let behind = writer.send(Lsn(base.0 + 1), record()).expect("claimed behind it");
+        let failed = writer.send(base, record(), AppendKind::Other).expect("claimed");
+        let behind = writer.send(Lsn(base.0 + 1), record(), AppendKind::Other).expect("claimed behind it");
         assert_eq!(failed.await, Err(WriteError::Definite(Refusal::Unreachable)));
         assert!(matches!(behind.await, Err(WriteError::Definite(_))), "a later append fails definitely behind a definite failure");
         assert!(!writer.needs_reseal(), "nothing was sent, so the capability stands");
-        assert_eq!(writer.append(base, record()).await.map(|appended| appended.end), Ok(base),
+        assert_eq!(writer.append(base, record(), AppendKind::Other).await.map(|appended| appended.end), Ok(base),
             "sent again from the rewound position");
     }
 
@@ -798,8 +805,8 @@ mod tests {
         let writer = Seat::new(writer, Vec::new(), std::time::Instant::now);
         let base = writer.segment().genesis.base;
         faults.inject(logkeeper_testkit::LogCall::Append, WriteError::unknown(logkeeper_contract::UnknownCause::Keepers));
-        let unknown = writer.send(base, record()).expect("claimed");
-        let behind = writer.send(Lsn(base.0 + 1), record()).expect("claimed behind it");
+        let unknown = writer.send(base, record(), AppendKind::Other).expect("claimed");
+        let behind = writer.send(Lsn(base.0 + 1), record(), AppendKind::Other).expect("claimed behind it");
         assert!(matches!(unknown.await, Err(WriteError::Unknown(_))));
         assert!(matches!(behind.await, Err(WriteError::Unknown(_))), "a later append is unknown behind an unknown one");
     }
@@ -813,7 +820,7 @@ mod tests {
         assert_eq!(taken.segment().id, segment.id);
         assert!(writer.withdraw().await.is_none(), "one capability, taken once");
         let at = Lsn(segment.genesis.base.0);
-        assert_eq!(writer.append(at, record()).await, Err(WriteError::Definite(Refusal::Fenced)));
+        assert_eq!(writer.append(at, record(), AppendKind::Other).await, Err(WriteError::Definite(Refusal::Fenced)));
         assert!(!writer.needs_reseal(), "a withdrawn writer is resealed by whoever took its capability");
     }
 
@@ -824,7 +831,7 @@ mod tests {
         let segment = writer.segment();
         world.lock().unwrap().forge_resign(segment.id);
         let records = vec![Record::plain(bytes::Bytes::from_static(b"a"), [0; 32]), Record::plain(bytes::Bytes::from_static(b"b"), [0; 32])];
-        let refused = writer.append(segment.genesis.base, records).await;
+        let refused = writer.append(segment.genesis.base, records, AppendKind::Other).await;
         assert!(matches!(&refused, Err(WriteError::Definite(Refusal::Equivocated { held: Some(_), .. }))), "{refused:?}");
         assert!(writer.needs_reseal(), "the capability is compromised");
         assert!(!writer.unfenced(&log).await, "it seals onward by teardown");
@@ -835,7 +842,7 @@ mod tests {
         let (_world, log, writer) = hot_writer().await;
         let writer = Seat::new(writer, Vec::new(), std::time::Instant::now);
         let old = writer.segment();
-        let first = writer.append(old.genesis.base, record()).await.expect("an append on the old segment").end;
+        let first = writer.append(old.genesis.base, record(), AppendKind::Other).await.expect("an append on the old segment").end;
 
         assert_eq!(writer.roll(old.id, None).await, Ok(first), "the roll recovers the old segment's end");
         let stand = writer.stand();
@@ -848,7 +855,7 @@ mod tests {
 
         assert_eq!(writer.roll(old.id, None).await, Ok(first), "a second roll off the same segment rolls nothing");
         assert_eq!(writer.segment().id, stand.segment.id);
-        assert_eq!(writer.append(Lsn(first.0 + 1), record()).await.map(|appended| appended.end), Ok(Lsn(first.0 + 1)));
+        assert_eq!(writer.append(Lsn(first.0 + 1), record(), AppendKind::Other).await.map(|appended| appended.end), Ok(Lsn(first.0 + 1)));
     }
 
     #[tokio::test]
@@ -857,10 +864,10 @@ mod tests {
         world.lock().unwrap().set_max_segment_records(1);
         let writer = Seat::new(writer, Vec::new(), std::time::Instant::now);
         let old = writer.segment();
-        let first = writer.append(old.genesis.base, record()).await.expect("the old segment's one record").end;
+        let first = writer.append(old.genesis.base, record(), AppendKind::Other).await.expect("the old segment's one record").end;
 
         let second = Lsn(first.0 + 1);
-        assert_eq!(writer.append(second, record()).await.map(|appended| appended.end), Ok(second),
+        assert_eq!(writer.append(second, record(), AppendKind::Other).await.map(|appended| appended.end), Ok(second),
             "the expired batch is sent again on the fresh segment");
         let fresh = writer.segment();
         assert_ne!(fresh.id, old.id);
@@ -881,7 +888,7 @@ mod tests {
         assert!(stand.tail.is_empty());
         let Some(Head::Hot { segment, .. }) = logkeeper_contract::HeadReads::head(&log, old.db()).await.unwrap().map(|head| head.value) else { panic!("still awake") };
         assert_eq!(segment, old.id, "the head is unchanged");
-        assert_eq!(writer.append(old.genesis.base, record()).await.map(|appended| appended.end), Ok(old.genesis.base),
+        assert_eq!(writer.append(old.genesis.base, record(), AppendKind::Other).await.map(|appended| appended.end), Ok(old.genesis.base),
             "the capability came back and appends on");
     }
 
@@ -900,13 +907,13 @@ mod tests {
             };
             let writer = Seat::new(writer, Vec::new(), now).rolling_within(Duration::from_millis(800));
             let old = writer.segment();
-            let first = writer.append(old.genesis.base, record()).await.expect("an append on the old segment").end;
+            let first = writer.append(old.genesis.base, record(), AppendKind::Other).await.expect("an append on the old segment").end;
             monotonic.sleep(Duration::from_millis(610)).await;
             assert!(writer.needs_reseal(), "within the roll lead of its lifetime");
             assert!(writer.unfenced(&log).await, "a segment due by its lifetime is unfenced, so it rolls in place");
 
             let in_flight = Lsn(first.0 + 1);
-            let (appended, rolled) = tokio::join!(writer.append(in_flight, record()), writer.roll(old.id, None));
+            let (appended, rolled) = tokio::join!(writer.append(in_flight, record(), AppendKind::Other), writer.roll(old.id, None));
             assert_eq!(appended.map(|appended| appended.end), Ok(in_flight), "the append in flight lands");
             let end = rolled.expect("the roll");
             let stand = writer.stand();
@@ -928,7 +935,7 @@ mod tests {
         let (world, log, writer) = hot_writer().await;
         let writer = Seat::new(writer, Vec::new(), std::time::Instant::now);
         let old = writer.segment();
-        let first = writer.append(old.genesis.base, record()).await.expect("an append on the old segment").end;
+        let first = writer.append(old.genesis.base, record(), AppendKind::Other).await.expect("an append on the old segment").end;
         world.lock().unwrap().lose_member(old.id);
         assert!(writer.needs_reseal(), "a degraded segment must roll");
         assert!(writer.unfenced(&log).await, "a lost member fences nothing: the writer is still the writer");
@@ -938,7 +945,7 @@ mod tests {
         assert_ne!(stand.segment.id, old.id);
         assert_eq!(stand.tail.iter().map(|segment| segment.id).collect::<Vec<_>>(), vec![old.id]);
         assert!(!writer.needs_reseal(), "the fresh members are whole");
-        assert_eq!(writer.append(Lsn(first.0 + 1), record()).await.map(|appended| appended.end), Ok(Lsn(first.0 + 1)));
+        assert_eq!(writer.append(Lsn(first.0 + 1), record(), AppendKind::Other).await.map(|appended| appended.end), Ok(Lsn(first.0 + 1)));
     }
 
     #[tokio::test]
@@ -948,7 +955,7 @@ mod tests {
         let old = writer.segment();
         Maintenance::fence(&log, &old).await.expect("a fence of the seat's segment");
         assert!(!writer.unfenced(&log).await, "the keepers answer the segment fenced");
-        assert_eq!(writer.append(old.genesis.base, record()).await.map(|appended| appended.end), Err(WriteError::Definite(Refusal::Fenced)));
+        assert_eq!(writer.append(old.genesis.base, record(), AppendKind::Other).await.map(|appended| appended.end), Err(WriteError::Definite(Refusal::Fenced)));
         assert!(!writer.unfenced(&log).await, "an append answered `Fenced` marks the segment too");
     }
 
@@ -960,11 +967,11 @@ mod tests {
             Arc::new(NoRoots));
         world.lock().unwrap().silence([1; 32]);
         let writer = Seat::new(Box::new(FencerSealsFirst { inner: writer, fencer }), Vec::new(), std::time::Instant::now);
-        let first = writer.append(old.genesis.base, record()).await.expect("an append before the check").end;
+        let first = writer.append(old.genesis.base, record(), AppendKind::Other).await.expect("an append before the check").end;
 
         assert!(writer.unfenced(&log).await, "the check passes");
         let after_check = Lsn(first.0 + 1);
-        assert_eq!(writer.append(after_check, record()).await.map(|appended| appended.end), Ok(after_check),
+        assert_eq!(writer.append(after_check, record(), AppendKind::Other).await.map(|appended| appended.end), Ok(after_check),
             "an append after the check");
         assert!(matches!(writer.roll(old.id, None).await, Err(WriteError::Definite(Refusal::HeadMoved { .. }))),
             "the fencer's CAS won");
@@ -985,7 +992,7 @@ mod tests {
         let old = writer.segment();
         assert!(writer.unfenced(&log).await, "the check passes");
         Maintenance::fence(&log, &old).await.expect("a fence after the check");
-        assert_eq!(writer.append(old.genesis.base, record()).await.map(|appended| appended.end), Err(WriteError::Definite(Refusal::Fenced)),
+        assert_eq!(writer.append(old.genesis.base, record(), AppendKind::Other).await.map(|appended| appended.end), Err(WriteError::Definite(Refusal::Fenced)),
             "a call drained after the check is answered `Fenced`");
 
         assert_eq!(writer.roll(old.id, None).await, Err(WriteError::Definite(Refusal::Fenced)), "no roll in place");

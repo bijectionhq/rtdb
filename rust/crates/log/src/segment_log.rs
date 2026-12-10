@@ -15,6 +15,8 @@ use logkeeper_contract::{
 use rtdb_value::{coord::WriterEpoch, error::{Anomaly, AnomalyCategory, FaultKind, Kind, Result}};
 use uuid::Uuid;
 
+use crate::append_capacity::AppendKind;
+
 /// Wakes a waiter when its database applies a new log position, or when the log holds an entry the database has not applied, such as one another writer appended.
 /// It never holds the database, so the waiter reads afresh after each wake.
 #[derive(Clone)]
@@ -610,7 +612,7 @@ impl SegmentLog {
         &self, records: Vec<(Lsn, KeeperRecord)>,
     ) -> SegmentLogResult<(Lsn, Option<TimeWitness>)> {
         loop {
-            match self.send(records.clone()).await? {
+            match self.send(records.clone(), AppendKind::Other).await? {
                 Claim::Sent(pending) => return pending.await.map_err(AppendFailure::into_error),
                 Claim::Busy => self.ready().await,
             }
@@ -638,7 +640,7 @@ impl SegmentLog {
     /// of a later group leaves the batch partly sent, so its outcome is unknown.
     ///
     /// [`Seat::append`]: crate::seat::Seat::append
-    pub async fn send(&self, records: Vec<(Lsn, KeeperRecord)>) -> SegmentLogResult<Claim> {
+    pub async fn send(&self, records: Vec<(Lsn, KeeperRecord)>, kind: AppendKind) -> SegmentLogResult<Claim> {
         let seat = self.seated_on()?;
         let first = records.first().ok_or(SegmentLogError::Unavailable)?.0;
         for (index, (lsn, record)) in records.iter().enumerate() {
@@ -656,7 +658,7 @@ impl SegmentLog {
         let mut refused = None;
         while let Some((at, group)) = groups.next() {
             let outcome = loop {
-                let outcome = seat.writer.send(at, group.clone());
+                let outcome = seat.writer.send(at, group.clone(), kind);
                 // A later group waits for room in the pipeline, never for the capability: a roll or a withdrawal
                 // waiting for it waits for this batch's own earlier groups too.
                 if matches!(outcome, Err(WriteError::Definite(Refusal::Busy))) && !sent.is_empty() && seat.writer.room().await {
@@ -692,7 +694,7 @@ impl SegmentLog {
             }
             for (at, group) in deferred {
                 let expected = Lsn(at.0 + group.len() as u64 - 1);
-                landed.group(&witnessed, at, expected, writer.append(at, group).await)?;
+                landed.group(&witnessed, at, expected, writer.append(at, group, kind).await)?;
             }
             landed.into_head()
         };

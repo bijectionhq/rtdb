@@ -1236,6 +1236,10 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_placed_timed_append_requires_its_own_witness_and_a_strict_cutoff(self):
+        self.check_rejected_replacements(
+            "append-witness", "the placed append updates the witness at the acknowledged end and checks that end",
+            "if appended.end != expected {", ("if false {",),
+        )
         upper = "let upper = witnessed.map_or(Timestamp::MAX, |witness| Timestamp(witness.hi));"
         self.check_rejected_replacements(
             "append-witness", "the append upper bound comes from the keepers or fails closed",
@@ -2443,8 +2447,8 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             "seat-roll", "an append in flight shares the capability until its outcome returns, so a roll or withdrawal waits for it",
-            "Arc::clone(&self.held).try_read_owned().map_err(|_| WriteError::Definite(Refusal::Busy))?;\n        self.send_on(held, at, records)",
-            ("Arc::clone(&self.held).try_read_owned().map_err(|_| WriteError::Definite(Refusal::Busy))?;\n        drop(held);\n        self.send(at, records)",),
+            "Arc::clone(&self.held).try_read_owned().map_err(|_| WriteError::Definite(Refusal::Busy))?;\n        self.send_on(held, at, records, kind)",
+            ("Arc::clone(&self.held).try_read_owned().map_err(|_| WriteError::Definite(Refusal::Busy))?;\n        drop(held);\n        self.send(at, records, kind)",),
         )
 
     def test_group_commit_of_queued_writes_at_home_and_at_a_shard_writer(self):
