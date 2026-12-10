@@ -5,9 +5,11 @@ use std::time::Duration;
 
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 
-use crate::meta::{DEFAULT_HISTORY_WINDOW, MAX_HISTORY_WINDOW, Map};
+use rtdb_value::history_pin::{HeldPin, MAX_HISTORY_WINDOW};
 
-use super::{HeldPin, HeldScope};
+use crate::meta::{DEFAULT_HISTORY_WINDOW, Map};
+
+use super::HeldScope;
 
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Retention {

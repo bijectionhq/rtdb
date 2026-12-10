@@ -2054,7 +2054,7 @@ async fn a_filtered_fork_hides_id_bounds_until_its_birth_record_is_opened() {
         evidence: parent_seal.bytes().unwrap(),
         filter: Some(filter.clone()),
         feed_key: b"filtered-fork".to_vec(),
-        window: rtdb_fold_persisted::meta::MAX_HISTORY_WINDOW,
+        window: rtdb_value::history_pin::MAX_HISTORY_WINDOW,
         expires_at: now_micros().div_euclid(1_000) + 60_000,
     }).await.unwrap();
     let LifecycleOutcome::Forked { child: prepared_child, birth_bytes, .. } = outcome else {
@@ -2258,7 +2258,7 @@ async fn a_sealed_parent_forks_from_retained_exact_cuts_until_its_hold_expires()
         evidence,
         filter: Some(filter.clone()),
         feed_key: b"retained-fork".to_vec(),
-        window: rtdb_fold_persisted::meta::MAX_HISTORY_WINDOW,
+        window: rtdb_value::history_pin::MAX_HISTORY_WINDOW,
         expires_at: now_micros().div_euclid(1_000) + 60_000,
     });
     let cut = TerminalCut { position, time_micros: Some(time) };
@@ -2293,7 +2293,7 @@ async fn a_sealed_parent_forks_from_retained_exact_cuts_until_its_hold_expires()
         evidence: end_evidence,
         filter: None,
         feed_key: b"retained-end-fork".to_vec(),
-        window: rtdb_fold_persisted::meta::MAX_HISTORY_WINDOW,
+        window: rtdb_value::history_pin::MAX_HISTORY_WINDOW,
         expires_at: now_micros().div_euclid(1_000) + 60_000,
     }).await.unwrap() else { panic!("expected Forked outcome") };
     assert_eq!(prepared_end, end_child);
@@ -2324,7 +2324,7 @@ async fn a_plain_drop_cannot_supply_a_reserved_fork_even_with_exact_evidence() {
         evidence,
         filter: None,
         feed_key: b"dropped-fork".to_vec(),
-        window: rtdb_fold_persisted::meta::MAX_HISTORY_WINDOW,
+        window: rtdb_value::history_pin::MAX_HISTORY_WINDOW,
         expires_at: now_micros().div_euclid(1_000) + 60_000,
     }).await;
     assert!(refused.is_err());

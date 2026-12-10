@@ -239,7 +239,7 @@ impl Default for HeadLimits {
     fn default() -> Self {
         Self {
             tables: 16_384, definitions_per_table: 256, scoped_holds: 256,
-            pins: 64,
+            pins: rtdb_value::history_pin::DEFAULT_PIN_LIMIT,
         }
     }
 }
@@ -260,9 +260,6 @@ pub struct ForkCap {
     pub position: u64,
     pub system_time: Timestamp,
 }
-
-/// The most history a database may keep versions for in its current files.
-pub const MAX_HISTORY_WINDOW: Duration = Duration::from_secs(35 * 24 * 60 * 60);
 
 /// The history window of a database whose log sets none (O7).
 pub const DEFAULT_HISTORY_WINDOW: Duration = Duration::from_secs(7 * 24 * 60 * 60);
@@ -687,10 +684,10 @@ mod tests {
     fn the_history_window_is_set_up_to_35_days() -> Result<()> {
         let meta = DbHead::genesis([1; 16]);
         assert_eq!(meta.retention().history_window(), Duration::ZERO);
-        let most = u64::try_from(MAX_HISTORY_WINDOW.as_micros()).unwrap();
+        let most = u64::try_from(rtdb_value::history_pin::MAX_HISTORY_WINDOW.as_micros()).unwrap();
         let window = |micros| crate::history::control_section(&crate::sections::HistoryWindow { micros });
         let set = meta.fold_control(&window(most), 1)?;
-        assert_eq!(set.retention().history_window(), MAX_HISTORY_WINDOW);
+        assert_eq!(set.retention().history_window(), rtdb_value::history_pin::MAX_HISTORY_WINDOW);
         assert_eq!(set.fold_control(&window(0), 2)?.retention().history_window(), Duration::ZERO, "a window can shrink");
         assert_eq!(set.fold_control(&window(most + 1), 2).unwrap_err().code.name, "rtdb.multi/history-window");
         assert_eq!(set.head(), meta.head(), "a control record folds at the head's cut");

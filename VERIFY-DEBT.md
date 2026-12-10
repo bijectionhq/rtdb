@@ -48,6 +48,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(history): share feed pin decisions with portable callers` (r-memory). Built: no. From repo root, run `cargo test --locked -p rtdb-fold-persisted --lib history::pins` and `cargo test --locked -p rtdb-writer --lib a_raise_is_clamped_by_a_live_hold`.
+
 - `fix(crate-graph): read the current purity report in trends` (r-fixup). Built: no. The trend fixture and manifest-only graph report ran. Cargo-backed report input was unrun.
 
 - `docs(typed): repoint transaction and window references` (r-fixup). Built: no. The manifest-only stale-reference check and adapter-window shell ran. Lean was unrun.

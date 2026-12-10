@@ -15,8 +15,15 @@
         "rust/crates/fold-persisted/src/history/pins.rs"
       ],
       "require": {
-        "pins hold strictly before their expiry": "fn\\s+holds\\(&self,\\s+witnessed_lo:\\s+Option<Timestamp>\\)\\s+->\\s+bool\\s+\\{\\s*witnessed_lo\\.is_none_or\\(\\|lo\\|\\s+lo\\s+<\\s+self\\.expires\\)\\s*\\}",
         "expiry drops each pin outside its hold": "fn\\s+expire_pins\\(&mut\\s+self,\\s+witnessed_lo:\\s+Option<Timestamp>\\)\\s+\\{\\s*let\\s+expired:\\s+Vec<_>\\s+=\\s+self\\.pins\\.iter\\(\\)\\.filter\\(\\|\\(_,\\s+held\\)\\|\\s+!held\\.holds\\(witnessed_lo\\)\\)\\s*\\.map\\(\\|\\(name,\\s+_\\)\\|\\s+name\\.clone\\(\\)\\)\\.collect\\(\\);\\s*for\\s+name\\s+in\\s+expired\\s+\\{\\s*self\\.pins\\.remove\\(&name\\);\\s*\\}\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/value/src/history_pin.rs"
+      ],
+      "require": {
+        "pins hold strictly before their expiry": "fn\\s+holds\\(&self,\\s+witnessed_lo:\\s+Option<Timestamp>\\)\\s+->\\s+bool\\s+\\{\\s*witnessed_lo\\.is_none_or\\(\\|lo\\|\\s+lo\\s+<\\s+self\\.expires\\)\\s*\\}"
       }
     },
     {

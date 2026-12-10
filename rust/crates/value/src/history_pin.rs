@@ -1,0 +1,66 @@
+//! Passive history pin policy shared by the durable fold and the embedded data plane.
+
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+
+use crate::{error::{Anomaly, Code, IncorrectKind, Kind, Overload, Result, PIN_CONFLICT, PIN_OUT_OF_WINDOW}, timestamp::Timestamp};
+
+/// The greatest supported history window and distance from a pin's cut to its expiry.
+pub const MAX_HISTORY_WINDOW: Duration = Duration::from_secs(35 * 24 * 60 * 60);
+pub const DEFAULT_PIN_LIMIT: usize = 64;
+
+const CONFLICT: Code = Code::new(PIN_CONFLICT, Kind::Incorrect(IncorrectKind::HoldConflict));
+const OUT_OF_WINDOW: Code = Code::new(PIN_OUT_OF_WINDOW, Kind::Incorrect(IncorrectKind::OutOfWindow));
+pub const PIN_EXPIRY: Code = Code::new("rtdb/pin-expiry", Kind::Incorrect(IncorrectKind::Invalid));
+
+/// A folded pin: it holds history from `time` while the folded keeper-witnessed lower bound is below `expires`.
+/// `at` is the position of the record that first set it, which a repeat of the same pin answers with, and `after` the
+/// feed cursor a feed hold was taken from, which a repeat must name exactly.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HeldPin {
+    pub time: Timestamp,
+    pub expires: Timestamp,
+    #[serde(default)]
+    pub at: Option<u64>,
+    #[serde(default)]
+    pub after: Option<u64>,
+}
+
+impl HeldPin {
+    pub fn holds(&self, witnessed_lo: Option<Timestamp>) -> bool {
+        witnessed_lo.is_none_or(|lo| lo < self.expires)
+    }
+}
+
+/// A live feed hold keeps its original cut and appends only an extension of its expiry.
+pub fn feed_renewal(name: &str, held: HeldPin, after: u64, until: Timestamp) -> Result<Option<Timestamp>> {
+    if held.after != Some(after) {
+        return Err(Anomaly::from_code(CONFLICT, "The hold id names a hold from another cursor")
+            .with_context("pin", name.into()));
+    }
+    Ok((until > held.expires).then_some(until))
+}
+
+pub fn check_window(pin: HeldPin) -> Result<()> {
+    let most = i64::try_from(MAX_HISTORY_WINDOW.as_micros()).unwrap_or(i64::MAX);
+    if pin.expires <= pin.time || pin.expires.0.saturating_sub(pin.time.0) > most {
+        return Err(Anomaly::from_code(OUT_OF_WINDOW, "A pin expires after its time and within the maximum history window of it")
+            .with_context("latest-until", pin.time.0.saturating_add(most).into()));
+    }
+    Ok(())
+}
+
+/// Fold a pin after the owner has removed elapsed entries from its pin register.
+pub fn fold_pin(name: &str, pin: HeldPin, held: Option<HeldPin>, count: usize, limit: usize) -> Result<HeldPin> {
+    match held {
+        Some(held) if held.time == pin.time && held.after == pin.after => {
+            Ok(HeldPin { expires: held.expires.max(pin.expires), at: held.at.or(pin.at), ..pin })
+        }
+        Some(_) => Err(Anomaly::from_code(CONFLICT, "A pin of that name holds another time")
+            .with_context("pin", name.into())),
+        None if count >= limit => Err(Anomaly::overloaded(Overload::Pins,
+            "the database's pin quota is full; retry once a pin is released or expires")),
+        None => Ok(pin),
+    }
+}

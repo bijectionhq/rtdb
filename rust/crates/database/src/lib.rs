@@ -282,7 +282,7 @@ impl DatabaseHandle {
 
     pub async fn pin_time(
         &self, name: &str, time: rtdb_value::timestamp::Timestamp, expires: rtdb_value::timestamp::Timestamp,
-    ) -> Result<rtdb_fold_persisted::history::HeldPin> {
+    ) -> Result<rtdb_value::history_pin::HeldPin> {
         self.writes.pin_time(name, time, expires).await
     }
 

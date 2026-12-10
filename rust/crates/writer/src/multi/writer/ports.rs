@@ -4,7 +4,6 @@ use logkeeper_contract::{Checkpoint, Head, HeadVersion, Lsn, RootBasis, SegmentR
 use rtdb_fold_core::erasure::EraseInflight;
 use rtdb_fold_persisted::{
     census::Aggregate,
-    history::HeldPin,
     persisted::history::{ForkFrom, RestorableRange},
     placed_roots::{ColdImage, recovery::{Withdrawn, Won}},
     catalog::Decision,
@@ -12,7 +11,7 @@ use rtdb_fold_persisted::{
 use rtdb_history::lineage::restore::RestoreScopeChange;
 use rtdb_log::{DatabaseLog, FreshProbe, restorable_floor::RestorableFloor, writer_seal::WriterSeal};
 use rtdb_maintenance::jobs::{JobReply, JobRequest, JobRoot};
-use rtdb_value::coord::TerminalCut;
+use rtdb_value::{coord::TerminalCut, history_pin::HeldPin};
 use rtdb_store::{fork_upload::staging::WritingForkStaging};
 use crate::due::{Disposition, DueSet, ReportPosition};
 use {

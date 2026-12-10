@@ -10,32 +10,11 @@
 //! that asks the keepers for a witness lets a parked database's expired pin go without a write. Only an early release
 //! is logged (`HistoryPinReleased`).
 
-use rtdb_value::{error::{Anomaly, PIN_CONFLICT, PIN_OUT_OF_WINDOW, Result}, timestamp::Timestamp};
+use rtdb_value::{error::Result, history_pin::{HeldPin, check_window, fold_pin}, timestamp::Timestamp};
 
-use serde::{Deserialize, Serialize};
-
-use crate::{history::DbHead, meta::MAX_HISTORY_WINDOW};
+use crate::history::DbHead;
 
 use super::Retention;
-
-/// A folded pin: it holds history from `time` while the folded keeper-witnessed lower bound is below `expires`.
-/// `at` is the position of the record that first set it, which a repeat of the same pin answers with, and `after` the
-/// feed cursor a feed hold was taken from, which a repeat must name exactly.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct HeldPin {
-    pub time: Timestamp,
-    pub expires: Timestamp,
-    #[serde(default)]
-    pub at: Option<u64>,
-    #[serde(default)]
-    pub after: Option<u64>,
-}
-
-impl HeldPin {
-    fn holds(&self, witnessed_lo: Option<Timestamp>) -> bool {
-        witnessed_lo.is_none_or(|lo| lo < self.expires)
-    }
-}
 
 impl DbHead {
     /// The pin `name`, while it holds.
@@ -64,24 +43,10 @@ impl DbHead {
 
 impl Retention {
     pub(crate) fn apply_pin(&mut self, name: String, pin: HeldPin, witnessed_lo: Option<Timestamp>, limit: usize) -> Result<()> {
-        let most = i64::try_from(MAX_HISTORY_WINDOW.as_micros()).unwrap_or(i64::MAX);
-        if pin.expires <= pin.time || pin.expires.0.saturating_sub(pin.time.0) > most {
-            return Err(Anomaly::from_code(crate::errors::PIN_OUT_OF_WINDOW, "A pin expires after its time and within the maximum history window of it")
-                .with_context("latest-until", pin.time.0.saturating_add(most).into()));
-        }
+        check_window(pin)?;
         self.expire_pins(witnessed_lo);
-        if !self.pins.contains_key(&name) && self.pins.len() >= limit {
-            return Err(Anomaly::overloaded(rtdb_value::error::Overload::Pins,
-                "the database's pin quota is full; retry once a pin is released or expires"));
-        }
-        match self.pins.get(&name) {
-            Some(held) if held.time == pin.time && held.after == pin.after => {
-                self.pins.insert(name, HeldPin { expires: held.expires.max(pin.expires), at: held.at.or(pin.at), ..pin });
-            }
-            Some(_) => return Err(Anomaly::from_code(crate::errors::PIN_CONFLICT, "A pin of that name holds another time")
-                .with_context("pin", name.into())),
-            None => { self.pins.insert(name, pin); }
-        }
+        let pin = fold_pin(&name, pin, self.pins.get(&name).copied(), self.pins.len(), limit)?;
+        self.pins.insert(name, pin);
         Ok(())
     }
 
@@ -102,6 +67,7 @@ impl Retention {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rtdb_value::{error::{PIN_CONFLICT, PIN_OUT_OF_WINDOW}, history_pin::MAX_HISTORY_WINDOW};
     use crate::{history::control_section, meta::HeadLimits, sections::{HistoryPin, HistoryPinReleased}};
 
     /// The head after folding the history pin `name` logged at `version`.

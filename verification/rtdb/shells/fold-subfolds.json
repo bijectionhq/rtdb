@@ -13,8 +13,15 @@
         "rust/crates/fold-persisted/src/history/pins.rs"
       ],
       "require": {
-        "a pin holds strictly before the witnessed lower bound reaches expiry": "witnessed_lo\\.is_none_or\\(\\|lo\\|\\s+lo\\s+<\\s+self\\.expires\\)",
         "expiry removes every pin that no longer holds": "let\\s+expired:\\s+Vec<_>\\s+=\\s+self\\.pins\\.iter\\(\\)\\.filter\\(\\|\\(_,\\s+held\\)\\|\\s+!held\\.holds\\(witnessed_lo\\)\\)\\s+\\.map\\(\\|\\(name,\\s+_\\)\\|\\s+name\\.clone\\(\\)\\)\\.collect\\(\\);\\s+for\\s+name\\s+in\\s+expired\\s+\\{\\s+self\\.pins\\.remove\\(\\&name\\);\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/value/src/history_pin.rs"
+      ],
+      "require": {
+        "a pin holds strictly before the witnessed lower bound reaches expiry": "witnessed_lo\\.is_none_or\\(\\|lo\\|\\s+lo\\s+<\\s+self\\.expires\\)"
       }
     },
     {
@@ -119,7 +126,7 @@
         "rust/crates/fold-persisted/src/catalog/publication.rs"
       ],
       "require": {
-        "the publication decision checks its prospective horizon against the writer’s current bound": "check_bounds\\(record, self\\.compaction_horizon, self\\.last_restore\\)\\?;\\s*Ok\\(self\\.catalog\\.decide\\(at, record\\)\\)[\\s\\S]*?publication\\.horizon\\.is_some_and\\(\\|horizon\\| horizon > compaction_horizon\\)"
+        "the publication decision checks its prospective horizon against the writer\u2019s current bound": "check_bounds\\(record, self\\.compaction_horizon, self\\.last_restore\\)\\?;\\s*Ok\\(self\\.catalog\\.decide\\(at, record\\)\\)[\\s\\S]*?publication\\.horizon\\.is_some_and\\(\\|horizon\\| horizon > compaction_horizon\\)"
       }
     },
     {

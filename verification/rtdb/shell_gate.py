@@ -1125,6 +1125,13 @@ class ShellTests(unittest.TestCase):
             ("self.pin_from(name, held.time, held.expires, Some(after)).await?;", ""),
         )
 
+    def test_feed_renewal_must_select_the_later_requested_expiry(self):
+        self.check_rejected_replacements(
+            "change-feed", "a feed renewal selects the requested expiry only when later",
+            "(until > held.expires).then_some(until)",
+            ("(until < held.expires).then_some(until)", "(until > held.expires).then_some(held.expires)"),
+        )
+
     def test_folding_a_repeated_pin_cannot_take_the_earlier_expiry(self):
         self.check_rejected_replacements(
             "change-feed", "folding a repeated pin keeps the later expiry",

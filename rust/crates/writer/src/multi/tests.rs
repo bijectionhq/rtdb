@@ -444,7 +444,7 @@ async fn a_fork_child_born_with_a_narrower_window_than_its_parents_publishes_und
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut parent = cell.writer(DATABASE, 1).await;
-    parent.set_history_window(rtdb_fold_persisted::meta::MAX_HISTORY_WINDOW).await.unwrap();
+    parent.set_history_window(rtdb_value::history_pin::MAX_HISTORY_WINDOW).await.unwrap();
     parent.apply_transaction(&put(1, 1, "shared")).await.unwrap();
     let (at, root) = parent.forks().retained_root(None).await.unwrap();
     let floor = parent.history_floor();
@@ -480,7 +480,7 @@ async fn a_database_born_with_a_one_day_window_has_a_one_day_floor_from_its_firs
 #[tokio::test]
 async fn a_birth_window_out_of_bounds_is_refused_and_nothing_is_created() {
     let cell = Cell::new();
-    for window in [Duration::ZERO, rtdb_fold_persisted::meta::MAX_HISTORY_WINDOW + Duration::from_micros(1)] {
+    for window in [Duration::ZERO, rtdb_value::history_pin::MAX_HISTORY_WINDOW + Duration::from_micros(1)] {
         let refused = cell.logs.create_windowed(DATABASE, window).await.unwrap_err();
         assert_eq!(refused.code.name, "rtdb.multi/history-window");
         assert!(cell.logs.head(DATABASE).await.is_err(), "no head was created");
@@ -1309,7 +1309,7 @@ async fn a_fork_at_a_cut_between_two_writes_has_the_first_and_not_the_second_and
 
 /// The latest expiry a pin at `time` may take.
 fn longest(time: Timestamp) -> Timestamp {
-    Timestamp(time.0 + i64::try_from(rtdb_fold_persisted::meta::MAX_HISTORY_WINDOW.as_micros()).unwrap())
+    Timestamp(time.0 + i64::try_from(rtdb_value::history_pin::MAX_HISTORY_WINDOW.as_micros()).unwrap())
 }
 
 /// A database whose one-microsecond window has passed the first of three flushed writes, a second apart, with a pin
@@ -1349,7 +1349,7 @@ async fn a_pin_holds_the_floor_and_the_horizon_and_its_release_lets_them_rise() 
     let raised = RestorableFloor::from_head(&log.head().await.unwrap()).unwrap();
     assert!(raised.position > held.position);
     assert_eq!(writer.forks().pin_time("late", time, longest(time)).await.unwrap_err().code.name, "rtdb/basis-retired");
-    writer.set_history_window(rtdb_fold_persisted::meta::MAX_HISTORY_WINDOW).await.unwrap();
+    writer.set_history_window(rtdb_value::history_pin::MAX_HISTORY_WINDOW).await.unwrap();
     assert_eq!(RestorableFloor::from_head(&log.head().await.unwrap()).unwrap(), raised);
     writer.set_history_window(Duration::from_micros(1)).await.unwrap();
     cell.at(4_000_000);
@@ -2745,7 +2745,7 @@ async fn narrowing_the_window_raises_the_floor_and_evicts_and_widening_never_low
     assert_eq!(writer.head().meta.definition_at(&table(), narrow).and_then(|definition| definition.ttl_micros), Some(2_000_000),
         "the definition in force at the raised floor is kept");
 
-    writer.set_history_window(rtdb_fold_persisted::meta::MAX_HISTORY_WINDOW).await.unwrap();
+    writer.set_history_window(rtdb_value::history_pin::MAX_HISTORY_WINDOW).await.unwrap();
     publish_root(&mut writer, 14).await;
     assert_eq!(writer.history_floor(), narrow, "widening the window does not lower the floor");
 
@@ -2761,7 +2761,7 @@ async fn a_history_window_survives_failover_from_a_root_and_a_follower_reads_it(
     cell.create(DATABASE).await;
     let mut first = cell.writer(DATABASE, 1).await;
     assert_eq!(first.history_window(), rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, "a database is born with its window");
-    let refused = first.set_history_window(rtdb_fold_persisted::meta::MAX_HISTORY_WINDOW + Duration::from_micros(1)).await.unwrap_err();
+    let refused = first.set_history_window(rtdb_value::history_pin::MAX_HISTORY_WINDOW + Duration::from_micros(1)).await.unwrap_err();
     assert_eq!(refused.code.name, "rtdb.multi/history-window");
     assert_eq!(first.history_window(), rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, "a refused window appends nothing");
 
@@ -2778,10 +2778,10 @@ async fn a_history_window_survives_failover_from_a_root_and_a_follower_reads_it(
 
     let mut second = cell.writer(DATABASE, 2).await;
     assert_eq!(second.history_window(), window, "the root carries the window across the failover");
-    second.set_history_window(rtdb_fold_persisted::meta::MAX_HISTORY_WINDOW).await.unwrap();
+    second.set_history_window(rtdb_value::history_pin::MAX_HISTORY_WINDOW).await.unwrap();
     let mut follower = cell.reader(DATABASE).await;
     follower.refresh().await.unwrap();
-    assert_eq!(follower.history_window(), rtdb_fold_persisted::meta::MAX_HISTORY_WINDOW, "a follower replays the record past its root");
+    assert_eq!(follower.history_window(), rtdb_value::history_pin::MAX_HISTORY_WINDOW, "a follower replays the record past its root");
 }
 
 #[tokio::test]

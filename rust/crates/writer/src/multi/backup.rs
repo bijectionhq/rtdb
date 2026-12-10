@@ -1,12 +1,12 @@
 //! Pins at a time in the history window.
 //!
 //! A pin is a folded, named hold on a time in this database's own history: it keeps the history floor and the
-//! compaction horizon at or below its time until it is released or expires, at most [`MAX_HISTORY_WINDOW`](rtdb_fold_persisted::meta::MAX_HISTORY_WINDOW) after it.
+//! compaction horizon at or below its time until it is released or expires, at most [`MAX_HISTORY_WINDOW`](rtdb_value::history_pin::MAX_HISTORY_WINDOW) after it.
 //! What it keeps stays in the database's own files, so erasure reaches it as it reaches any other history.
 //! A fork or restore at a pin's time is restorable for as long as the pin holds.
 
 use rtdb_format::log_record::Record;
-use rtdb_fold_persisted::history::HeldPin;
+use rtdb_value::history_pin::{HeldPin, PIN_EXPIRY, feed_renewal};
 use rtdb_log::{log_error, no_writer, restorable_floor::RestorableFloor};
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, coord::Cut as Basis};
 
@@ -18,7 +18,7 @@ impl Forks<'_> {
     /// Pins this database's history from `time` under `name` until `expires`. A repeat with the same name and time
     /// keeps the later expiry.
     /// Refuses `basis-retired` below [`ForkHistory::restorable_range`] or past the head, `PIN_OUT_OF_WINDOW` for an
-    /// expiry not after `time` or beyond [`MAX_HISTORY_WINDOW`](rtdb_fold_persisted::meta::MAX_HISTORY_WINDOW) of it, `rtdb/pin-conflict` for a name held at another
+    /// expiry not after `time` or beyond [`MAX_HISTORY_WINDOW`](rtdb_value::history_pin::MAX_HISTORY_WINDOW) of it, `rtdb/pin-conflict` for a name held at another
     /// time, and `Overloaded{pins}` once the database's pin quota is full.
     pub async fn pin_time(&mut self, name: &str, time: Timestamp, expires: Timestamp) -> Result<HeldPin> {
         self.database.refresh().await?;
@@ -48,7 +48,7 @@ impl Forks<'_> {
             })?.into_untyped();
             let pinned = meta.fold_control(&checked, meta.head().basis.position())?;
             let held = pinned.pin(name).map(|held| HeldPin { at: original_at, ..held })
-                .ok_or_else(|| Anomaly::from_code(crate::errors::PIN_EXPIRY, "The pin would expire before it is held"))?;
+                .ok_or_else(|| Anomaly::from_code(PIN_EXPIRY, "The pin would expire before it is held"))?;
             let section = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryPin {
                 name: name.to_owned(), time: time.0, expires: held.expires.0, after: after.map(rtdb_value::coord::Version),
                 original_at: held.at.map(rtdb_value::coord::Version),
@@ -83,12 +83,8 @@ impl Forks<'_> {
     pub async fn hold_feed(&mut self, name: &str, after: u64, until: Timestamp) -> Result<rtdb_value::coord::TimedCut> {
         self.database.refresh().await?;
         let held = match self.database.head().meta.pin(name) {
-            Some(held) if held.after != Some(after) => {
-                return Err(Anomaly::from_code(crate::errors::PIN_CONFLICT, "The hold id names a hold from another cursor")
-                    .with_context("pin", name.into()));
-            }
             Some(held) => {
-                if until > held.expires {
+                if let Some(until) = feed_renewal(name, held, after, until)? {
                     self.pin_from(name, held.time, until, Some(after)).await?;
                 }
                 held

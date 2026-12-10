@@ -997,7 +997,7 @@ impl Node {
         };
         let child = Db(uuid::Uuid::new_v4());
         let name = DatabaseName::parse(child_name)?;
-        match self.acts().fork(parent, child, &name, cut, filter, rtdb_fold_persisted::meta::MAX_HISTORY_WINDOW).await? {
+        match self.acts().fork(parent, child, &name, cut, filter, rtdb_value::history_pin::MAX_HISTORY_WINDOW).await? {
             LifecycleOutcome::Forked { child, birth_bytes, .. } => Ok((child, birth_bytes)),
             other => Err(Anomaly::from_code(FORK, format!("fork answered {other:?}"))),
         }

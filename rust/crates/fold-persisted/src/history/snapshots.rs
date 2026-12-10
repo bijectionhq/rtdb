@@ -23,7 +23,9 @@ use {
     rtdb_value::labels::Visibility,
 };
 
-use super::{DeclaredSchema, Definitions, Erasure, HeldPin, HeldScope, Lineage, Restore, Retention, TableSchema};
+use rtdb_value::history_pin::HeldPin;
+
+use super::{DeclaredSchema, Definitions, Erasure, HeldScope, Lineage, Restore, Retention, TableSchema};
 
 /// The cut of an index head: the last transaction it folded. A root image records it beside the register snapshots,
 /// so the head restored from the image stands where the head that wrote it stood.

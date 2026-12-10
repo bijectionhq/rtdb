@@ -246,7 +246,7 @@ impl Default for HistoryPolicy {
     fn default() -> Self {
         Self {
             default_window: Duration::from_secs(7 * 86_400),
-            max_window: rtdb_fold_persisted::meta::MAX_HISTORY_WINDOW,
+            max_window: rtdb_value::history_pin::MAX_HISTORY_WINDOW,
         }
     }
 }
@@ -254,7 +254,7 @@ impl Default for HistoryPolicy {
 impl HistoryPolicy {
     pub fn new(default_window: Duration, max_window: Duration) -> Result<Self> {
         if default_window.is_zero() || max_window.is_zero() || default_window > max_window
-            || max_window > rtdb_fold_persisted::meta::MAX_HISTORY_WINDOW
+            || max_window > rtdb_value::history_pin::MAX_HISTORY_WINDOW
         {
             return Err(Anomaly::from_code(rtdb_fold_persisted::errors::HISTORY_WINDOW, "Invalid pool HistoryPolicy bounds"));
         }
