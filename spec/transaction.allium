@@ -447,6 +447,8 @@ entity ExpirySweep {
 
 rule SweepExpiredRows {
     -- A page nominates at most 64 entries of the expires index and reads the stored versions of their rows.
+    -- The embedded database enumerates the expiry index at a retained cut through a caller-supplied witnessed cutoff, with an exclusive continuation.
+    -- Its snapshots record the same expiry entry puts and ends so the sweep can nominate an old expiry on a re-extended row without deleting the live row.
     -- If the assigned commit time T precedes the expiry of any nominated entry, the page waits without a write.
     -- A row whose every visible version has _expires at or before T is deleted over all valid time.
     -- The delete records the row's change and ends its deadlines.

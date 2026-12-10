@@ -29,8 +29,8 @@ use crate::{
     query::Query,
     read::{self, AdapterOrigin, ReadResult},
     submit::{
-        ChangeError, Evidence, Guard, Head, HeldDeadline, Predecessor, Refusal, RetainedReceipt,
-        Submit, TableChanges, UnitVersion, Write, DeleteValidTime,
+        ChangeError, Evidence, ExpiryEntry, Guard, Head, HeldDeadline, Predecessor, Refusal, RetainedReceipt,
+        Submit, TableChanges, UnitVersion, Write, DeleteValidTime, SWEEP_PAGE_SIZE,
     },
     witness::{WitnessEvidence, WitnessSelection},
 };
@@ -77,6 +77,7 @@ struct State {
     tables: BTreeMap<TableName, Table>,
     sections: BTreeMap<crate::index::section::SectionKey, Section>,
     deadlines: BTreeMap<RowAddress, Slots>,
+    expiries: BTreeSet<(i64, TableName, Vec<u8>)>,
     kept_counts: BTreeMap<(crate::index::section::SectionKey, Vec<u8>, Timestamp), u64>,
 }
 
@@ -341,6 +342,20 @@ impl MemoryDatabase {
         Ok(Changes::Page { through: self.timed_cut(through, &self.history[&through].state), groups })
     }
 
+    /// One bounded page of the live expiry index at a retained cut, ordered by expiry, table and storage key.
+    /// Keep the cut and inclusive witnessed cutoff fixed when continuing after the last returned entry.
+    pub fn expired_keys(&self, at: u64, through: Timestamp, after: Option<&ExpiryEntry>) -> Result<Vec<ExpiryEntry>> {
+        use std::ops::Bound::{Excluded, Unbounded};
+
+        let state = self.retained(at)?;
+        let from = after.map_or(Unbounded, |entry| Excluded((entry.expires, entry.table.clone(), entry.key.clone())));
+        Ok(state.expiries.range((from, Unbounded))
+            .take_while(|(expires, _, _)| !crate::model::expiry_live_at(Some(*expires), through.0))
+            .take(SWEEP_PAGE_SIZE)
+            .map(|(expires, table, key)| ExpiryEntry { table: table.clone(), key: key.clone(), expires: *expires })
+            .collect())
+    }
+
     pub fn register_witness(&self, sealed: &[u8], scope: &ReaderScope, now: Timestamp) -> Result<RegisteredWitness> {
         let witness = self.open_witness(sealed)?;
         witness.check_context(self.id, self.state.incarnation, scope, now)?;
@@ -528,12 +543,17 @@ impl State {
                 }
                 Write::Drop(table) => {
                     self.tables.remove(table);
+                    self.expiries.retain(|(_, name, _)| name != table);
                     self.sections.retain(|key, _| key.table != table.table_ref());
                     changes.entry(table.clone()).or_default().wholesale = Some(Version(at));
                 }
                 Write::Put { table, row } => {
                     if table.schema == "sys" && table.name == "held" { *held += 1; }
-                    self.apply_row(database, table, row.key(), Some(row.clone()), row.valid, at, time, ordinal, erased, delta, changes, feed);
+                    let key = row.key();
+                    if let Some(expires) = row.expires {
+                        self.expiries.insert((expires, table.clone(), key.clone()));
+                    }
+                    self.apply_row(database, table, key, Some(row.clone()), row.valid, at, time, ordinal, erased, delta, changes, feed);
                 }
                 Write::Delete { table, key, valid } => {
                     let valid = match valid { DeleteValidTime::All => ValidTime::ALWAYS, DeleteValidTime::FromCommit => ValidTime { from: time, to: None } };
@@ -565,7 +585,11 @@ impl State {
                     }
                     closed.extend(units.iter().map(|unit| UnitDigest::of(unit)));
                 }
-                Write::EndExpiries { .. } => {}
+                Write::EndExpiries { table, key, expiries } => {
+                    for &expires in expiries {
+                        self.expiries.remove(&(expires, table.clone(), key.clone()));
+                    }
+                }
             }
         }
         for (key, entries) in delta.iter() {
@@ -759,6 +783,37 @@ mod tests {
         let read = complete(db.read(&[text()], at, &ReaderScope::Unrestricted, 1 << 20, Timestamp(20))).unwrap();
         let Answer::Ranked(page) = &read.result.answers[0].answer else { panic!("ranked page") };
         page.rows.iter().map(|((row, _), score)| (row.id.clone(), *score)).collect()
+    }
+
+    #[test]
+    fn memory_expired_keys_are_bounded_retained_and_ended_by_the_shared_sweep() {
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        let Mutation::Define(mut def) = definition() else { unreachable!() };
+        def.expires = true;
+        apply(&mut db, 1, vec![Mutation::Define(def)]);
+        let expiring = |id, expires| {
+            let Mutation::Put { table, mut row } = put(id, "fox", b"one") else { unreachable!() };
+            row.expires = Some(expires);
+            Mutation::Put { table, row }
+        };
+        apply(&mut db, 2, (0..=SWEEP_PAGE_SIZE as u8).map(|id| expiring(id, 10)).collect());
+        apply(&mut db, 3, vec![expiring(0, 20)]);
+        let basis = db.cut().basis.position();
+
+        assert!(db.expired_keys(basis, Timestamp(9), None).unwrap().is_empty());
+        let first = db.expired_keys(basis, Timestamp(10), None).unwrap();
+        assert_eq!(first.len(), SWEEP_PAGE_SIZE);
+        let last = db.expired_keys(basis, Timestamp(10), first.last()).unwrap();
+        assert_eq!(last.len(), 1);
+        assert!(db.expired_keys(basis, Timestamp(10), last.last()).unwrap().is_empty());
+
+        let sweep = Submit::sweep(LogId::of(DatabaseId(db.id)).bytes(), basis, first.clone());
+        db.submit(&sweep, crate::submit::SWEEP_PRINCIPAL, &DecisionVisibility::unrestricted(), Timestamp(10)).unwrap();
+        let now = db.cut().basis.position();
+        assert_eq!(db.expired_keys(now, Timestamp(10), None).unwrap(), last);
+        assert_eq!(db.expired_keys(basis, Timestamp(10), None).unwrap(), first);
+        assert_eq!(db.expired_keys(now, Timestamp(20), last.last()).unwrap()[0].expires, 20);
+        assert_eq!(hits(&db, None).iter().map(|(id, _)| id[0]).collect::<Vec<_>>(), [0]);
     }
 
     #[test]
