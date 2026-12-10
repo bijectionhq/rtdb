@@ -73,10 +73,14 @@ fn a_window_and_its_fit_survive_the_wire_and_an_open_one_adds_no_bytes() {
         version: Version(4), terminal: None, time: Ok(Timestamp(9)), fit: WindowFit::Late, commit_ts: Timestamp(9),
         witnessed_lo: Timestamp(8), shard: ShardId(1), epoch: 2, home_epoch: WriterEpoch(1),
     };
-    let reply = rtdb_shard::Granted { grants: vec![granted], globals: Vec::new(), stream: Vec::new() };
+    let reply = rtdb_shard::Granted { grants: vec![granted], globals: Vec::new(), stream: Vec::new(), erased_through: Some(Version(7)) };
     let back = codec::granted_from(&codec::granted(&reply).unwrap()).unwrap();
     assert_eq!(back.grants[0].fit, WindowFit::Late);
     assert_eq!(back, reply);
+    // SHARD-v2 §5.1 K9: a home that does not know its mark says nothing, and the shard reads its ledger again at the append.
+    let unknown = rtdb_shard::Granted { erased_through: None, ..reply };
+    assert_eq!(codec::granted(&unknown).unwrap().erased_through, None);
+    assert_eq!(codec::granted_from(&codec::granted(&unknown).unwrap()).unwrap(), unknown);
 }
 
 #[test]

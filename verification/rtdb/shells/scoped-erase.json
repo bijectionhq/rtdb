@@ -135,6 +135,78 @@
       "require": {
         "a scoped grant's participants are every owner of each family place and each anchor (SHARD-v2 §5.1 K5, X11)": "places\\.chain\\(anchors\\)\\.chain\\(units\\)\\.collect\\(\\)"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/writer.rs"
+      ],
+      "require": {
+        "a batch's decisions are checked at their append against the fold set there, and a refusal cascades (SHARD-v2 §5.1 K9, K10, X19)": "Ok\\(Some\\(folds\\)\\)\\s*=>\\s*self\\.cascade\\(\\&folds,\\s*frames,\\s*released,\\s*\\&mut\\s*planned\\)\\.map\\(\\|\\(frames,\\s*released,\\s*_\\)\\|\\s*\\(frames,\\s*released\\)\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/writer/fold_set.rs"
+      ],
+      "require": {
+        "the fold set at the append is read again where the grant's mark names a newer own entry, home does not know it, or the chain is forked (SHARD-v2 §5.1 K9)": "let\\s*moved\\s*=\\s*granted\\.is_none_or\\(\\|marked\\|\\s*marked\\.0\\s*>\\s*read\\);\\s*let\\s*committed\\s*=\\s*if\\s*moved\\s*\\|\\|\\s*self\\.family\\.forked\\(\\)\\s*\\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/writer/fold_set.rs"
+      ],
+      "require": {
+        "the fold set at the append closes a unit by the committed family mask or by a copy the shard folded (SHARD-v2 §5.1 K9)": "self\\.committed\\.closes\\(unit\\)\\s*\\|\\|\\s*self\\.copies\\.shard_placement\\(\\)\\.is_unit_erased\\(unit\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/writer/fold_set.rs"
+      ],
+      "require": {
+        "the units a decision lands are its puts' units and the units it registers (SHARD-v2 §5.1 K9)": "Effect::Put\\s*\\{\\s*cells,\\s*\\.\\.\\s*\\}\\s*=>\\s*rtdb_tx::erased_units::row_units\\(cells\\.get\\(rtdb_typed::model::UNITS\\)\\)\\.into_iter\\(\\)\\s*\\.map\\(\\|unit\\|\\s*UnitDigest::of\\(\\&unit\\)\\.0\\)\\.collect::<Vec<_>>\\(\\),\\s*Effect::Marker\\s*\\{\\s*unit,\\s*\\.\\.\\s*\\}\\s*\\|\\s*Effect::Anchor\\s*\\{\\s*unit,\\s*change:\\s*AnchorChange::Register\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\}\\s*=>\\s*vec!\\[\\*unit\\],"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/writer/fold_set.rs"
+      ],
+      "require": {
+        "a refusal at the append withdraws every decision from its version on, moving the speculative generation, and decides the suffix again (SHARD-v2 §5.1 K10)": "self\\.pipeline\\.withdraw_from\\(at\\.0\\);\\s*let\\s*\\(kept,\\s*withdrawn\\):\\s*\\(Vec<ShardFrame>,\\s*Vec<ShardFrame>\\)\\s*=\\s*frames\\.into_iter\\(\\)\\.partition\\(\\|frame\\|\\s*frame\\.version\\s*<\\s*at\\);\\s*released\\.extend\\(withdrawn\\.iter\\(\\)\\.map\\(\\|frame\\|\\s*frame\\.version\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/writer/fold_set.rs"
+      ],
+      "require": {
+        "a request decided over a refused one is withdrawn and decided again (SHARD-v2 §5.1 K10)": "self\\.cascaded\\.insert\\(index\\);\\s*decided_over_refused\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/writer/cross.rs"
+      ],
+      "require": {
+        "a cross-shard transaction's writes and staged parts are checked at its append, and one decided over a withdrawn write refuses and runs again (SHARD-v2 §5.1 K9, K10)": "_\\s*if\\s*withdrawn\\s*=>\\s*Ok\\(Decided::Withdrawn\\),\\s*Ok\\(Decided::Writes\\s*\\{\\s*shares,\\s*receipt\\s*\\}\\)\\s*=>\\s*\\{\\s*let\\s*request\\s*=\\s*work\\.write\\(\\)\\.map\\(\\|ready\\|\\s*\\&\\*ready\\.transact\\);\\s*match\\s*folds\\.closed_in_xact\\(\\&shares,\\s*request\\)\\s*\\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/writer/cross.rs"
+      ],
+      "require": {
+        "the cross-shard fold set is read after every participant answered, right before the Xact (SHARD-v2 §5.1 K9)": "let\\s*\\(frames,\\s*released,\\s*decided\\)\\s*=\\s*match\\s*self\\.folds_at_append\\(\\&decided_under,\\s*granted\\.erased_through\\)\\.await\\s*\\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/home/scoped.rs"
+      ],
+      "require": {
+        "every grant carries home's mark, and the ledger writer's publication raises it (SHARD-v2 §5.1 K9)": "state\\.erased_through\\s*=\\s*Some\\(state\\.erased_through\\.map_or\\(newest,\\s*\\|known\\|\\s*known\\.max\\(newest\\)\\)\\);"
+      }
     }
   ]
 }

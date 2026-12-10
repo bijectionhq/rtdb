@@ -164,6 +164,10 @@ struct HomeState {
     /// The version through which the ledger writer wrote every committed scoped erase's entry and raised the masking mark
     /// (SHARD-v2 §5.1 K8): the owed map starts above it. A reseated home starts at 0 and the writer finds the entries it wrote.
     scoped_marked: Version,
+    /// The grant's mark (SHARD-v2 §5.1 K9): the newest entry of the database's own erase ledger home knows the masking mark
+    /// passed, which every grant carries ([`Granted::erased_through`]); `None` while home does not know it, and every shard
+    /// then reads its ledger again at its append.
+    erased_through: Option<Version>,
 }
 
 /// A restore or placement record refused because a participant it involves has an open cross-shard transaction: it
@@ -380,6 +384,10 @@ pub struct HomeResume {
     /// The versions of visible-class global records the old home began and had not committed, as far as the new home
     /// learned them: a frame the old home granted above one is void (SHARD-v2 §7 condition 4).
     pub gating: BTreeSet<Version>,
+    /// The newest entry of the database's own erase ledger the masking mark passed, as the seated writer last read it
+    /// (SHARD-v2 §5.1 K9): the grant's mark home starts from. `None` where it was not read: every shard then reads its ledger
+    /// again at its append until home learns it.
+    pub erased_through: Option<Version>,
 }
 
 impl HomeResume {
@@ -403,7 +411,7 @@ impl HomeResume {
     pub fn after(last: Version, last_time: Option<Timestamp>) -> Self {
         Self {
             last, last_time, last_commit_ts: Timestamp::MIN, stream: None, globals: Vec::new(), home_epoch: 0,
-            xacts: XactLedger::default(), gating: BTreeSet::new(),
+            xacts: XactLedger::default(), gating: BTreeSet::new(), erased_through: None,
         }
     }
 
@@ -619,7 +627,7 @@ impl Home {
     }
 
     fn open(log: Arc<dyn HomeLog>, stream: FrameCoordinates, home_epoch: WriterEpoch, meta: DbHead, resume: HomeResume) -> Arc<Self> {
-        let HomeResume { last, last_time, last_commit_ts, stream: home_stream, globals, xacts, gating, .. } = resume;
+        let HomeResume { last, last_time, last_commit_ts, stream: home_stream, globals, xacts, gating, erased_through, .. } = resume;
         // SHARD-v2 §5.1 K8: every scoped grant the log recorded is a scoped transaction, decided by its `Xact` or voided by its
         // coordinator's installed end; a successor rebuilds them before it raises any mark.
         let mut xacts = xacts;
@@ -694,6 +702,7 @@ impl Home {
                 reservations,
                 takeover,
                 scoped_marked: Version(0),
+                erased_through,
             }),
             globals_committed: watch::channel(0).0,
             idle: Notify::new(),
@@ -1919,7 +1928,7 @@ impl Home {
                         commit_ts, witnessed_lo, shard: grant.shard, epoch: grant.epoch, home_epoch: grant.home_epoch,
                     }).collect();
                     let stream = pushed_frames(&state, ask.shard, ask.applied_through);
-                    return Ok(Some(Granted { grants, globals, stream }));
+                    return Ok(Some(Granted { grants, globals, stream, erased_through: state.erased_through }));
                 }
                 let kick = held && self.queue_due(&mut state) && !std::mem::replace(&mut state.appending, true);
                 // Stage 2: the wait may have made a frame due that only this shard's own writer appends.
@@ -2037,7 +2046,7 @@ impl Home {
                             version: grant.version, terminal: grant.terminal, time: grant.time, fit: grant.fit,
                             commit_ts, witnessed_lo, shard: grant.shard, epoch: grant.epoch, home_epoch,
                         }).collect(),
-                        globals, stream,
+                        globals, stream, erased_through: state.erased_through,
                     };
                     (Some(granted), lead)
                 } else {

@@ -103,6 +103,15 @@ impl FamilyClosure {
         self.read.as_ref().map_or_else(|| LedgerMark::empty(), |read| read.reader.mark())
     }
 
+    /// Whether the database's chain holds a ledger other than its own (a fork member, a restore-chain incarnation), as the
+    /// database last read it: such a chain's closures move with ledgers no grant reports, so a decision's fold set is read
+    /// again at its append (SHARD-v2 §5.1 K9). A chain not yet read counts as one. A closure with no family has none.
+    pub fn forked(&self) -> bool {
+        let Some(read) = &self.read else { return false };
+        let own = *read.database.as_bytes();
+        read.reader.read_mark().is_none_or(|mark| mark.0.iter().any(|(database, _)| *database != own))
+    }
+
     /// Whether a ledger of the chain holds an entry newer than `planned` records, as the database last read it
     /// ([`FamilyClosure::hold`] reads afresh first): a change planned before that entry is planned again, so it never
     /// carries a model or a generation the entry erased (SHARD-v2 ix-routers, the ledger fence of the owner port).

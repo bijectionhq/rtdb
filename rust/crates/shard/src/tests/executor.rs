@@ -971,11 +971,18 @@ const FAMILY_LEDGER_BYTES: u64 = 1 << 20;
 pub(super) async fn family_before_erase(
     database: &Database, own: uuid::Uuid, root: uuid::Uuid,
 ) -> (Arc<FamilyClosure>, rtdb_fold_persisted::ledger::erase_ledger::MaskingMarks) {
+    family_over(database, own, &[own, root]).await
+}
+
+/// `own`'s closure over `chain`, as `own`'s database read the chain's ledgers once (home's refresh), and the chain's marks.
+pub(super) async fn family_over(
+    database: &Database, own: uuid::Uuid, chain: &[uuid::Uuid],
+) -> (Arc<FamilyClosure>, rtdb_fold_persisted::ledger::erase_ledger::MaskingMarks) {
     use rtdb_fold_persisted::ledger::erase_ledger::{AncestorMarks, ErasureReader, MaskingMarks};
     let clock = Arc::new(rtdb_keys::memory::ManualLeaseClock::default());
     let marks = MaskingMarks::new(rtdb_log::terminal_register::Registers::in_memory(), "test".into(), clock);
     let reader = Arc::new(ErasureReader::new(Arc::clone(&database.store), "test".into(), own, Some(marks.clone())));
-    reader.refresh(&[own, root], FAMILY_LEDGER_BYTES, AncestorMarks::Fresh).await.unwrap();
+    reader.refresh(chain, FAMILY_LEDGER_BYTES, AncestorMarks::Fresh).await.unwrap();
     (FamilyClosure::over(reader, Arc::clone(&database.store), own, FAMILY_LEDGER_BYTES), marks)
 }
 
@@ -984,10 +991,18 @@ pub(super) async fn family_before_erase(
 pub(super) async fn root_erases(
     database: &Database, marks: &rtdb_fold_persisted::ledger::erase_ledger::MaskingMarks, root: uuid::Uuid, units: &[&[u8]],
 ) {
+    ledger_erases(&database.store, marks, root, units).await;
+}
+
+/// `issuer`'s erase by unit of `units` at position 4 of its ledger: its entry written and its masking mark raised, the order
+/// that precedes the erase's acknowledgement.
+pub(super) async fn ledger_erases(
+    store: &Arc<UnitStore>, marks: &rtdb_fold_persisted::ledger::erase_ledger::MaskingMarks, root: uuid::Uuid, units: &[&[u8]],
+) {
     use rtdb_fold_persisted::ledger::erase_ledger::{EraseLedger, OwedEntry};
     let digests: Vec<[u8; 32]> = units.iter().map(|unit| rtdb_value::unit_digest::UnitDigest::of(unit).0).collect();
-    let ledger = EraseLedger::new(Arc::clone(&database.store), database.store.as_ref().clone(), "test".into(), root, Some(marks.clone()));
-    ledger.write(database.store.as_ref(), OwedEntry {
+    let ledger = EraseLedger::new(Arc::clone(store), store.as_ref().clone(), "test".into(), root, Some(marks.clone()));
+    ledger.write(store.as_ref(), OwedEntry {
         position: 4, t_e: Timestamp(40), erase_by: Timestamp(80), erased: &[], versions: &[], units: &digests, resolves: &[], scope: vec![root], shards: Vec::new(),
         source_cursor: None, inflight: rtdb_fold_core::erasure::EraseInflight::default(),
     }).await.unwrap();
@@ -1291,4 +1306,213 @@ mod restricted {
         }
         assert!(written(&writers[0], ids[0]).await && written(&writers[1], ids[1]).await);
     }
+}
+
+/// An erase by unit of `units` in `issuer`'s ledger that [`EraseAtGrant`] writes once (SHARD-v2 §5.1 K9).
+struct PendingErase {
+    store: Arc<UnitStore>,
+    marks: rtdb_fold_persisted::ledger::erase_ledger::MaskingMarks,
+    issuer: uuid::Uuid,
+    units: Vec<Vec<u8>>,
+}
+
+/// A shard's port that writes [`PendingErase`] once, as home answers the shard's next grant (a batch's or a cross-shard
+/// transaction's), and sets the grant's mark to `mark` where it is given (SHARD-v2 §5.1 K9): the shard's fence was read before
+/// the grant, so its decisions are made without the closure and only their append can see it.
+struct EraseAtGrant {
+    inner: Arc<dyn ShardPort>,
+    pending: Arc<Mutex<Option<PendingErase>>>,
+    mark: Option<Option<Version>>,
+}
+
+impl EraseAtGrant {
+    async fn granted(&self, granted: Granted) -> Granted {
+        let pending = self.pending.lock().unwrap().take();
+        if let Some(PendingErase { store, marks, issuer, units }) = pending {
+            let units: Vec<&[u8]> = units.iter().map(Vec::as_slice).collect();
+            ledger_erases(&store, &marks, issuer, &units).await;
+        }
+        match self.mark {
+            Some(mark) => Granted { erased_through: mark, ..granted },
+            None => granted,
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl ShardPort for EraseAtGrant {
+    async fn grant(&self, ask: GrantAsk) -> Result<Granted> {
+        let granted = self.inner.grant(ask).await?;
+        Ok(self.granted(granted).await)
+    }
+
+    async fn submit(&self, batch: FrameBatch) -> Result<Option<Bound>> { self.inner.submit(batch).await }
+
+    async fn forwarded(&self, shard: ShardId, after: Version, globals_after: Version) -> Result<Forwarded> {
+        self.inner.forwarded(shard, after, globals_after).await
+    }
+
+    async fn stream_round(&self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch) -> Result<StreamRound> {
+        self.inner.stream_round(shard, epoch, home_epoch).await
+    }
+
+    async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> { self.inner.completeness(shard, through).await }
+
+    fn witnessed_lower(&self) -> Timestamp { self.inner.witnessed_lower() }
+
+    fn carried_witness(&self) -> Option<Timestamp> { self.inner.carried_witness() }
+
+    async fn mark(&self, through: Version) -> Result<Version> { self.inner.mark(through).await }
+
+    async fn reopen(&self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch, after: Version, owed: Vec<Version>) -> Result<Reopened> {
+        self.inner.reopen(shard, epoch, home_epoch, after, owed).await
+    }
+
+    async fn grant_xact(&self, ask: XactAsk) -> Result<Granted> {
+        let granted = self.inner.grant_xact(ask).await?;
+        Ok(self.granted(granted).await)
+    }
+
+    async fn xact_ready(&self, v: Version) -> Result<()> { self.inner.xact_ready(v).await }
+
+    async fn xact_end(&self, v: Version) -> Result<XactEnd> { self.inner.xact_end(v).await }
+}
+
+/// Two shards whose shard 1 submits through [`EraseAtGrant`] over `pending`, the database switched to the scoped erase (SHARD-v2
+/// §5.1 §6), every writer folding the switch.
+async fn scoped_with_erase_at_grant(pending: &Arc<Mutex<Option<PendingErase>>>, mark: Option<Option<Version>>) -> (Database, Vec<ShardWriter>) {
+    let armed = Arc::clone(pending);
+    let wrap = move |_: &Database, base: Arc<dyn ShardPort>, shard: ShardId| -> Arc<dyn ShardPort> {
+        if shard == ShardId(1) { Arc::new(EraseAtGrant { inner: base, pending: Arc::clone(&armed), mark }) } else { base }
+    };
+    let (database, mut writers) = placed(2, wrap, Arc::new(NoClaims)).await;
+    writers[0].switch_scope(rtdb_format::log_record::shard::ScopeStage::Registering).await.unwrap();
+    writers[0].switch_scope(rtdb_format::log_record::shard::ScopeStage::Scoped).await.unwrap();
+    writers[1].catch_up().await.unwrap();
+    assert!(writers.iter().all(|writer| writer.head().meta.shard_placement().scopes_erasure()));
+    (database, writers)
+}
+
+/// `count` distinct `orders` ids whose places `shard` owns, by `writer`'s placement map.
+fn ids_on(writer: &ShardWriter, shard: ShardId, count: usize) -> Vec<i64> {
+    (0..).filter(|id| id_on_shard(writer, *id) == shard).take(count).collect()
+}
+
+/// Whether `reply` is K9's refusal: the write landed a unit closed between its decision and its append.
+fn erased_since_decision(reply: &Result<Receipt>) -> bool {
+    reply.as_ref().is_err_and(|error| error.code == rtdb_fold_persisted::errors::UNIT_ERASED_SINCE_DECISION)
+}
+
+/// SHARD-v2 §5.1 K9, K10 (R56), a fork member: the family root's erase by unit lands after the member's shard read the chain
+/// for its batch and before the batch's append. The write landing the unit is refused at the append, retryably, from the lineage
+/// mark read again there; the write decided below it lands as decided; the write decided above it, over the refused one, is
+/// withdrawn and decided again at a later grant, and lands. A retry of the refused write is refused `Erased` at its decision.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn k9_k10_a_fork_member_refuses_at_its_append_a_unit_its_root_closed_after_the_decision_and_decides_the_suffix_again() {
+    let pending = Arc::new(Mutex::new(None));
+    // The grant's mark names no own entry past the one the batch read: only the chain's being forked reads it again.
+    let (database, mut writers) = scoped_with_erase_at_grant(&pending, Some(Some(Version(0)))).await;
+    let (own, root) = (uuid::Uuid::from_u128(0x9a0), uuid::Uuid::from_u128(0x9a1));
+    let (family, marks) = family_before_erase(&database, own, root).await;
+    for writer in &mut writers {
+        writer.with_family(Arc::clone(&family));
+    }
+    let unit = super::placed::unit_anchored_at(&writers[1], ShardId(1));
+    let ids = ids_on(&writers[1], ShardId(1), 3);
+    *pending.lock().unwrap() = Some(PendingErase { store: Arc::clone(&database.store), marks, issuer: root, units: vec![unit.clone()] });
+
+    let requests = [
+        put(b"k9-below", ONE, &[ids[0]]),
+        put_carrying(b"k9-carrier", ONE, ids[1], &[&unit]),
+        put(b"k9-above", ONE, &[ids[2]]),
+    ].map(ShardRequest::Plain);
+    let replies = writers[1].run(&requests).await;
+    assert!(erased_since_decision(&replies[1]), "the unit closed between decision and append refuses the write: {replies:?}");
+    let below = replies[0].as_ref().expect("the write decided below the refused one lands as decided").basis.position();
+    let above = replies[2].as_ref().expect("the write decided over the refused one is decided again and lands").basis.position();
+    assert!(above > below + 2, "the withdrawn write took a grant of its own after the round: {below} {above}");
+    assert!(written(&writers[1], ids[0]).await && written(&writers[1], ids[2]).await);
+    assert!(!written(&writers[1], ids[1]).await, "no row of the closed unit landed");
+
+    let retry = writers[1].run(&[ShardRequest::Plain(put_carrying(b"k9-carrier-again", ONE, ids[1], &[&unit]))]).await.remove(0);
+    assert_eq!(erased_unit_of(&retry).as_deref(), Some(unit.as_slice()), "the retry decides under the closure: {retry:?}");
+}
+
+/// SHARD-v2 §5.1 K9 (R56), a non-participant: an erase by unit of the database's own ledger is published after the shard read
+/// it for its batch; the grant carries the mark past the entry, so the shard reads its ledger again at the append and refuses
+/// the write landing the unit, though no copy of the erase reached it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn k9_a_non_participant_refuses_at_its_append_a_unit_the_grant_s_mark_names_closed() {
+    let pending = Arc::new(Mutex::new(None));
+    let (database, mut writers) = scoped_with_erase_at_grant(&pending, Some(Some(Version(4)))).await;
+    let own = uuid::Uuid::from_u128(0x9b0);
+    let (family, marks) = family_over(&database, own, &[own]).await;
+    for writer in &mut writers {
+        writer.with_family(Arc::clone(&family));
+    }
+    assert!(!family.forked(), "the database's chain holds its own ledger alone");
+    let unit = super::placed::unit_anchored_at(&writers[1], ShardId(1));
+    let id = ids_on(&writers[1], ShardId(1), 1)[0];
+    *pending.lock().unwrap() = Some(PendingErase { store: Arc::clone(&database.store), marks, issuer: own, units: vec![unit.clone()] });
+
+    let reply = writers[1].run(&[ShardRequest::Plain(put_carrying(b"k9-own", ONE, id, &[&unit]))]).await.remove(0);
+    assert!(erased_since_decision(&reply), "{reply:?}");
+    assert!(!written(&writers[1], id).await);
+    assert!(!writers[1].head().meta.shard_placement().is_unit_erased(&rtdb_value::unit_digest::UnitDigest::of(&unit).0),
+        "no copy reached the shard: the grant's mark alone named the closure");
+}
+
+/// SHARD-v2 §5.1 K9 (R56), a cross-shard coordinator: the family root's erase lands while the transaction's grant is answered,
+/// after the coordinator read the chain. Its `Xact` is a `Refuse`, its reply the retryable K9 refusal, and no owner writes.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn k9_a_cross_shard_transaction_landing_a_unit_closed_since_its_decision_refuses_everywhere() {
+    let pending = Arc::new(Mutex::new(None));
+    let (database, mut writers) = scoped_with_erase_at_grant(&pending, Some(Some(Version(0)))).await;
+    let (own, root) = (uuid::Uuid::from_u128(0x9c0), uuid::Uuid::from_u128(0x9c1));
+    let (family, marks) = family_before_erase(&database, own, root).await;
+    for writer in &mut writers {
+        writer.with_family(Arc::clone(&family));
+    }
+    let unit = super::placed::unit_anchored_at(&writers[1], ShardId(1));
+    let ids = [id_on(&writers[1], ShardId::HOME), id_on(&writers[1], ShardId(1))];
+    *pending.lock().unwrap() = Some(PendingErase { store: Arc::clone(&database.store), marks, issuer: root, units: vec![unit.clone()] });
+    let mut write = put(b"k9-across", ONE, &ids);
+    carry_units(&mut write, &[&unit]);
+
+    let reply = writers[1].transact(&[write]).await.remove(0);
+    assert!(erased_since_decision(&reply), "{reply:?}");
+    let v = first_xact(&database);
+    assert_eq!(database.home.xact_end(Version(v)).await.unwrap(), XactEnd::Refuse);
+    for writer in &mut writers {
+        writer.catch_up().await.unwrap();
+    }
+    assert!(!written(&writers[0], ids[0]).await && !written(&writers[1], ids[1]).await, "no shard wrote its row");
+}
+
+/// SHARD-v2 §5.1 K9 (R56), a participant whose copy folded after its decision: the fold set at the append closes a unit a
+/// decided entry lands through the shard's own folded closures, as well as through the committed mask; an entry landing no
+/// such unit passes, and a database that does not scope its erases checks nothing.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn k9_the_fold_set_at_the_append_closes_a_unit_by_a_copy_or_by_the_committed_mask() {
+    use crate::writer::AppendFolds;
+    let pending = Arc::new(Mutex::new(None));
+    let (database, mut writers) = scoped_with_erase_at_grant(&pending, None).await;
+    let unit = super::placed::unit_anchored_at(&writers[1], ShardId(1));
+    let digest = rtdb_value::unit_digest::UnitDigest::of(&unit).0;
+    let id = ids_on(&writers[1], ShardId(1), 1)[0];
+    let landed = writers[1].run(&[ShardRequest::Plain(put_carrying(b"k9-copy", ONE, id, &[&unit]))]).await.remove(0);
+    let at = landed.expect("the unit is open").basis.position();
+    let entry = database.own_frames(ShardId(1)).into_iter()
+        .find(|(lsn, frame)| frame.version(*lsn).is_ok_and(|version| version.0 == at))
+        .map(|(_, frame)| frame.sections).expect("the write's frame");
+
+    let meta = Arc::clone(&writers[1].head().meta);
+    let open = AppendFolds::new(rtdb_fold_core::erasure::LineageErasures::none(), Arc::clone(&meta));
+    assert_eq!(open.closed_in_entry(&entry).unwrap(), None, "nothing closes the unit");
+    let copied = AppendFolds::new(rtdb_fold_core::erasure::LineageErasures::none(), Arc::new(meta.close_units(&[digest], at + 1)));
+    assert_eq!(copied.closed_in_entry(&entry).unwrap(), Some(digest), "the copy folded since the decision closes it");
+    let mut masks = rtdb_fold_core::erasure::LineageErasures::default();
+    masks.close_units([digest], Timestamp(1));
+    let committed = AppendFolds::new(Arc::new(masks), meta);
+    assert_eq!(committed.closed_in_entry(&entry).unwrap(), Some(digest), "the committed mask read at the append closes it");
 }

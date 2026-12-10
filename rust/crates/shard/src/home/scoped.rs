@@ -128,9 +128,17 @@ impl Home {
 
     /// The ledger writer wrote the entry of every committed scoped erase at or below `through` and raised the masking mark past
     /// them (SHARD-v2 §5.1 K8): home forgets them, and its next `ScopedGrant` records the mark, so its log's fold forgets them too.
-    pub fn scoped_marked(&self, through: Version) {
+    /// `newest` is the newest entry the ledger holds past the mark now, which every later grant carries as its mark (K9): a
+    /// shard whose decision read the ledger below it reads it again before its append.
+    pub fn scoped_marked(&self, through: Version, newest: Option<Version>) {
         let mut state = self.lock();
         state.scoped_marked = state.scoped_marked.max(through);
         state.xacts.forget_scoped(through);
+        if let Some(newest) = newest {
+            state.erased_through = Some(state.erased_through.map_or(newest, |known| known.max(newest)));
+        }
     }
+
+    /// The grant's mark home holds now (SHARD-v2 §5.1 K9).
+    pub fn erased_through(&self) -> Option<Version> { self.lock().erased_through }
 }

@@ -171,6 +171,11 @@ pub struct Granted {
     pub grants: Vec<ShardGrant>,
     pub globals: Vec<GlobalRecord>,
     pub stream: Vec<CommittedFrame>,
+    /// The grant's mark (SHARD-v2 §5.1 K9): the newest entry of the database's own erase ledger home knows the masking mark
+    /// passed, `Version(0)` for none; `None` where home does not know it (a reseated home before it learned it, or a home that
+    /// does not say). A decision made under an older read of the ledger is checked again at its append. Only a database that
+    /// scopes its erases reads it.
+    pub erased_through: Option<Version>,
 }
 
 /// A coordinator's ask for a cross-shard transaction's grant (SHARD-v2 §4 X1): a framed grant `(v, v + 1)`, `v` the

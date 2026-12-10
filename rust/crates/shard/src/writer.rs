@@ -61,6 +61,9 @@ pub(in crate) use cross::{owners_owed, require_every_owner, require_peers_for, s
 mod entry;
 mod expiry;
 mod fence;
+mod fold_set;
+#[cfg(test)]
+pub(in crate) use fold_set::AppendFolds;
 pub use expiry::{row_cell, row_cell_by};
 mod resolve;
 mod routers;
@@ -173,6 +176,9 @@ pub struct ShardWriter {
     /// The anchor owners each request of the batch in flight attaches a unit at, by its index, where they are other shards
     /// (SHARD-v2 §5.1 K3): its single-shard decision was withdrawn and it runs again as an `Xact` with them.
     attaching: BTreeMap<usize, BTreeSet<ShardId>>,
+    /// The requests of the batch in flight, by index, that the fold-set check at its append withdrew because each was decided
+    /// over a request it refused (SHARD-v2 §5.1 K10): they are decided again ([`Self::rerun_cascaded`]).
+    cascaded: BTreeSet<usize>,
 }
 
 /// The answers of a batch: each request's planned reply, or the receipt its landed frame produced. A request committed
@@ -223,6 +229,7 @@ impl ShardWriter {
             family, erasures, family_resolved: BTreeSet::new(),
             expiry: Default::default(), arming: None, typed_places: rtdb_tx::typed::placer::declared_place, calibration_due: true,
             system_nonce: *uuid::Uuid::new_v4().as_bytes(), system_sequence: 0, staging: None, attaching: BTreeMap::new(),
+            cascaded: BTreeSet::new(),
         })
     }
 
@@ -412,7 +419,9 @@ impl ShardWriter {
     /// another shard holds ([`Self::replan_bound_spends`], SHARD-v2 R59).
     async fn transact_batch(&mut self, requests: &[Ready<'_>]) -> Vec<Result<Receipt>> {
         self.attaching.clear();
+        self.cascaded.clear();
         let mut replies = self.transact_batch_once(requests).await;
+        self.rerun_cascaded(requests, &mut replies).await;
         self.replan_bound_spends(requests, &mut replies).await;
         self.replan_attaches(requests, &mut replies).await;
         replies
@@ -430,6 +439,31 @@ impl ShardWriter {
                 *reply = self.transact_cross(ready, participants).await;
             }
         }
+    }
+
+    /// Decides again, as a batch of their own, each of `requests` the fold-set check at its append withdrew because it was decided
+    /// over a request it refused (SHARD-v2 §5.1 K10), up to [`READMISSIONS`] rounds; one still withdrawn then keeps its retryable
+    /// answer. Nothing of a withdrawn decision was appended, and its versions were released.
+    pub(super) async fn rerun_cascaded(&mut self, requests: &[Ready<'_>], replies: &mut [Result<Receipt>]) {
+        let mut cascaded: Vec<usize> = std::mem::take(&mut self.cascaded).into_iter().filter(|index| *index < requests.len()).collect();
+        let mut rounds = 0;
+        while !cascaded.is_empty() && rounds < READMISSIONS {
+            rounds += 1;
+            let again: Vec<Ready<'_>> = cascaded.iter().map(|index| requests[*index].again()).collect();
+            // The attaches the outer batch planned stay keyed by its own indices; the round's are re-keyed to them.
+            let outer = std::mem::take(&mut self.attaching);
+            let answered = self.transact_batch_once(&again).await;
+            let round = std::mem::replace(&mut self.attaching, outer);
+            self.attaching.extend(round.into_iter().filter_map(|(at, owners)| cascaded.get(at).map(|index| (*index, owners))));
+            let next: Vec<usize> = std::mem::take(&mut self.cascaded).into_iter().filter_map(|at| cascaded.get(at).copied()).collect();
+            for (at, reply) in answered.into_iter().enumerate() {
+                if let Some(index) = cascaded.get(at) {
+                    replies[*index] = reply;
+                }
+            }
+            cascaded = next;
+        }
+        self.cascaded.clear();
     }
 
     /// Runs again, as a cross-shard transaction with `Home`, each of `requests` whose single-shard decision moved an escrowed bound's
@@ -471,6 +505,11 @@ impl ShardWriter {
                         return requests.iter().map(|_| Err(error.clone())).collect();
                     }
                     readmissions += 1;
+                    // A re-admitted batch decides under the committed mask read again (SHARD-v2 §5.1 K9): its grant may come
+                    // from a home that does not know the mark its first fence was read under.
+                    if let Err(error) = self.hold_committed().await {
+                        return requests.iter().map(|_| Err(error.clone())).collect();
+                    }
                 }
             }
         }
@@ -519,6 +558,8 @@ impl ShardWriter {
     async fn attempt(&mut self, requests: &[Ready<'_>]) -> Result<Vec<Result<Receipt>>> {
         self.settle().await?;
         self.fold_witnessed()?;
+        // The family mask this attempt's decisions read: the fold set the append checks against (SHARD-v2 §5.1 K9).
+        let decided_under = Arc::clone(&self.erasures);
         let mut planned: Vec<Option<Planned>> = requests.iter().map(|_| None).collect();
         let mut admitted = Vec::new();
         for (index, ready) in requests.iter().enumerate() {
@@ -548,7 +589,18 @@ impl ShardWriter {
             };
             let granted = self.port.grant(ask).await?;
             let versions: Vec<Version> = granted.grants.iter().flat_map(|grant| std::iter::once(grant.version).chain(grant.terminal)).collect();
+            let marked = granted.erased_through;
             let decided = self.decide_granted(requests, admitted, granted, &*opened, &mut planned).await;
+            // SHARD-v2 §5.1 K9, K10: a decision that lands a unit closed between it and this append is refused, and the decisions
+            // made over it are withdrawn and decided again.
+            let decided = match decided {
+                Ok((frames, released)) => match self.folds_at_append(&decided_under, marked).await {
+                    Ok(None) => Ok((frames, released)),
+                    Ok(Some(folds)) => self.cascade(&folds, frames, released, &mut planned).map(|(frames, released, _)| (frames, released)),
+                    Err(error) => Err(error),
+                },
+                Err(error) => Err(error),
+            };
             let (frames, released) = match decided {
                 Ok(decided) => decided,
                 Err(error) => {

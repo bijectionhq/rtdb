@@ -618,6 +618,9 @@ enum Attempted {
     Answered(Result<Receipt>),
     /// Its decision wrote on shards its grant named no participant for (§6.3 step 4): the shards it wrote.
     Missed(BTreeSet<ShardId>),
+    /// Its decision read a write sharing its append that the fold-set check at the append withdrew (SHARD-v2 §5.1 K10): its
+    /// `Xact` refused, and it is decided again.
+    Withdrawn,
 }
 
 /// The single-shard writes that share a cross-shard transaction's grant and append, and their answers once it is over.
@@ -632,6 +635,8 @@ enum Decided {
     Writes { shares: Vec<Share>, receipt: Receipt },
     Answered(Result<Receipt>),
     Missed(BTreeSet<ShardId>),
+    /// It read a write sharing its append that the fold-set check at the append withdrew (SHARD-v2 §5.1 K10).
+    Withdrawn,
 }
 
 impl ShardWriter {
@@ -693,6 +698,14 @@ impl ShardWriter {
             match self.cross_attempt(work, &participants, &mut alone).await {
                 Ok(Attempted::Committed(receipt)) => return Ok(receipt),
                 Ok(Attempted::Answered(reply)) => return reply,
+                // SHARD-v2 §5.1 K10: decided over a write withdrawn at the append; decided again, under the mask read again.
+                Ok(Attempted::Withdrawn) => {
+                    readmissions += 1;
+                    if readmissions > READMISSIONS {
+                        return Err(super::fold_set::decided_over_refused());
+                    }
+                    self.hold_committed().await?;
+                }
                 Ok(Attempted::Missed(wrote)) => {
                     misses += 1;
                     participants.extend(wrote);
@@ -716,6 +729,8 @@ impl ShardWriter {
                         return Err(error);
                     }
                     readmissions += 1;
+                    // A re-admitted transaction decides under the committed mask read again (SHARD-v2 §5.1 K9).
+                    self.hold_committed().await?;
                 }
             }
         }
@@ -762,6 +777,14 @@ impl ShardWriter {
             Ok(Attempted::Answered(reply)) => {
                 joined.replies.push(reply);
                 joined.replies
+            }
+            // SHARD-v2 §5.1 K10: a write ahead of it was refused at the append and the writes above it withdrawn; those run again,
+            // then the transaction, which read them, runs again as it would alone.
+            Ok(Attempted::Withdrawn) => {
+                let mut replies = joined.replies;
+                self.rerun_cascaded(neighbours, &mut replies).await;
+                replies.push(self.transact_cross(ready, participants).await);
+                replies
             }
             // The writes landed with the transaction's `Refuse`; it retries naming the shards its decision wrote.
             Ok(Attempted::Missed(wrote)) => {
@@ -845,6 +868,8 @@ impl ShardWriter {
     /// them landed (unless the error leaves the outcome unknown, [`is_definite`]).
     async fn cross_attempt(&mut self, work: CrossWork<'_, '_>, participants: &BTreeSet<ShardId>, joined: &mut Joined<'_, '_>) -> Result<Attempted> {
         self.settle().await?;
+        // The family mask this attempt's decisions read: the fold set the append checks against (SHARD-v2 §5.1 K9).
+        let decided_under = Arc::clone(&self.erasures);
         let mut admission = self.admit_work(work).await?;
         // SHARD-v2 R45: a constraint domain the writer does not clear is refused before any participant is held (X1) and
         // before any owner's partial or claim is read.
@@ -898,7 +923,7 @@ impl ShardWriter {
 
         // The writes ahead of it decide first, at their own versions below `v`, on the head the transaction then decides at.
         let (frames, released) = if admitted.is_empty() { (Vec::new(), Vec::new()) } else {
-            let ahead = Granted { grants: granted.grants[..granted.grants.len() - 1].to_vec(), globals: Vec::new(), stream: Vec::new() };
+            let ahead = Granted { grants: granted.grants[..granted.grants.len() - 1].to_vec(), globals: Vec::new(), stream: Vec::new(), erased_through: granted.erased_through };
             match self.decide_granted(joined.writes, admitted, ahead, &*opened, &mut planned).await {
                 Ok(decided) => decided,
                 Err(error) => return Err(self.refuse_granted(&granted, transaction, participants, error).await),
@@ -935,7 +960,48 @@ impl ShardWriter {
             Some(before) if before <= grant.commit_ts => Err(late()),
             _ => Ok(()),
         };
+        // SHARD-v2 §5.1 K9, K10: the fold set at the append, read once the participants answered, right before the `Xact`. A write
+        // ahead of the transaction that lands a unit closed since its decision is refused, the writes above it are withdrawn,
+        // and the transaction, decided over them, refuses and runs again; a transaction that itself lands such a unit refuses
+        // it. A fold set that cannot be read appends none of the writes and refuses the transaction, retryably.
+        let (frames, released, decided) = match self.folds_at_append(&decided_under, granted.erased_through).await {
+            Ok(None) => (frames, released, decided),
+            Ok(Some(folds)) => {
+                let (frames, released, withdrawn) = match self.cascade(&folds, frames, released, &mut planned) {
+                    Ok(cascaded) => cascaded,
+                    Err(error) => return Err(self.refuse_granted(&granted, transaction, participants, error).await),
+                };
+                let decided = match decided {
+                    _ if withdrawn => Ok(Decided::Withdrawn),
+                    Ok(Decided::Writes { shares, receipt }) => {
+                        let request = work.write().map(|ready| &*ready.transact);
+                        match folds.closed_in_xact(&shares, request) {
+                            Ok(Some(unit)) => Ok(Decided::Answered(Err(super::fold_set::erased_since_decision(&unit)))),
+                            Ok(None) => Ok(Decided::Writes { shares, receipt }),
+                            Err(error) => Err(error),
+                        }
+                    }
+                    decided => decided,
+                };
+                (frames, released, decided)
+            }
+            Err(error) => {
+                let first = frames.first().map(|frame| frame.version);
+                if let Some(first) = first {
+                    self.pipeline.withdraw_from(first.0);
+                }
+                let mut released = released;
+                released.extend(frames.iter().map(|frame| frame.version));
+                for slot in planned.iter_mut() {
+                    if matches!(slot, Some(Planned::Frame { .. })) {
+                        *slot = Some(Planned::Reply(Err(stale("The fold set at the append could not be read"))));
+                    }
+                }
+                (Vec::new(), released, Err(stale(&format!("The fold set at the append could not be read: {}", error.message.as_deref().unwrap_or_default()))))
+            }
+        };
         let (outcome, shares, attempted) = match decided {
+            Ok(Decided::Withdrawn) => (XactOutcome::Refuse, Vec::new(), Ok(Attempted::Withdrawn)),
             Ok(Decided::Writes { shares, receipt }) => match (answered, timed) {
                 (Ok(()), Ok(())) => (XactOutcome::Commit, shares, Ok(Attempted::Committed(receipt))),
                 (Err(error), _) => (XactOutcome::Refuse, Vec::new(), Err(error)),

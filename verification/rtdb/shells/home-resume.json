@@ -36,7 +36,7 @@
         "rust/crates/shard/src/runtime.rs"
       ],
       "require": {
-        "the runtime's home resumes above the newest stream head at its head's time, and not at one shard": "if\\s*shards\\.get\\(\\)\\s*==\\s*1\\s*\\{\\s*return\\s*Err\\(Anomaly::from_code\\(rtdb_writer::errors::SHARD_UNSUPPORTED,\\s*\"A\\s*database\\s*of\\s*one\\s*shard\\s*runs\\s*today's\\s*writer\\s*and\\s*no\\s*shard\\s*runtime\"\\)\\);\\s*\\}[\\s\\S]*?let\\s*last\\s*=\\s*match\\s*home_stream\\s*\\{\\s*Some\\(last\\)\\s*=>\\s*last,\\s*None\\s*=>\\s*stream\\.version\\(head\\)\\?,\\s*\\};[\\s\\S]*?let\\s*resume\\s*=\\s*HomeResume\\s*\\{\\s*stream:\\s*home_stream,\\s*\\.\\.HomeResume::after\\(last,\\s*Some\\(durable\\.head\\(\\)\\.cut\\(\\)\\.system_time\\)\\)\\s*\\};[\\s\\S]*?let\\s*home\\s*=\\s*Home::resuming\\(Arc::clone\\(\\&log\\)\\s*as\\s*Arc<dyn\\s*HomeLog>,\\s*stream,\\s*epoch,\\s*meta,\\s*resume\\)\\?;"
+        "the runtime's home resumes above the newest stream head at its head's time, and not at one shard": "if\\s*shards\\.get\\(\\)\\s*==\\s*1\\s*\\{\\s*return\\s*Err\\(Anomaly::from_code\\(rtdb_writer::errors::SHARD_UNSUPPORTED,\\s*\"A\\s*database\\s*of\\s*one\\s*shard\\s*runs\\s*today's\\s*writer\\s*and\\s*no\\s*shard\\s*runtime\"\\)\\);\\s*\\}[\\s\\S]*?let\\s*last\\s*=\\s*match\\s*home_stream\\s*\\{\\s*Some\\(last\\)\\s*=>\\s*last,\\s*None\\s*=>\\s*stream\\.version\\(head\\)\\?,\\s*\\};[\\s\\S]*?let\\s*resume\\s*=\\s*HomeResume\\s*\\{\\s*stream:\\s*home_stream,\\s*erased_through,\\s*\\.\\.HomeResume::after\\(last,\\s*Some\\(durable\\.head\\(\\)\\.cut\\(\\)\\.system_time\\)\\)\\s*\\};[\\s\\S]*?let\\s*home\\s*=\\s*Home::resuming\\(Arc::clone\\(\\&log\\)\\s*as\\s*Arc<dyn\\s*HomeLog>,\\s*stream,\\s*epoch,\\s*meta,\\s*resume\\)\\?;"
       }
     },
     {

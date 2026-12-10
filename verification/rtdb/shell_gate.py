@@ -550,6 +550,40 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_scoped_erase_fold_set_check_and_cascade(self):
+        """SHARD-v2 §5.1 (R56) K9, K10, X19: the fold-set check at append and its cascade."""
+        shell = "scoped-erase"
+        for law, original, mutants in (
+            ("a batch's decisions are checked at their append against the fold set there, and a refusal cascades (SHARD-v2 §5.1 K9, K10, X19)",
+             'Ok(Some(folds)) => self.cascade(&folds, frames, released, &mut planned).map(|(frames, released, _)| (frames, released)),',
+             ('Ok(Some(_folds)) => Ok((frames, released)),',)),
+            ("the fold set at the append is read again where the grant's mark names a newer own entry, home does not know it, or the chain is forked (SHARD-v2 §5.1 K9)",
+             'let moved = granted.is_none_or(|marked| marked.0 > read);\n        let committed = if moved || self.family.forked() {',
+             ('let moved = granted.is_some_and(|marked| marked.0 > read);\n        let committed = if moved || self.family.forked() {', 'let moved = granted.is_none_or(|marked| marked.0 > read);\n        let committed = if moved {', 'let moved = granted.is_none_or(|marked| marked.0 > read);\n        let committed = if self.family.forked() {',)),
+            ('the fold set at the append closes a unit by the committed family mask or by a copy the shard folded (SHARD-v2 §5.1 K9)',
+             'self.committed.closes(unit) || self.copies.shard_placement().is_unit_erased(unit)',
+             ('self.committed.closes(unit)', 'self.copies.shard_placement().is_unit_erased(unit)',)),
+            ("the units a decision lands are its puts' units and the units it registers (SHARD-v2 §5.1 K9)",
+             'Effect::Put { cells, .. } => rtdb_tx::erased_units::row_units(cells.get(rtdb_typed::model::UNITS)).into_iter()\n            .map(|unit| UnitDigest::of(&unit).0).collect::<Vec<_>>(),\n        Effect::Marker { unit, .. } | Effect::Anchor { unit, change: AnchorChange::Register { .. } } => vec![*unit],',
+             ('Effect::Marker { unit, .. } | Effect::Anchor { unit, change: AnchorChange::Register { .. } } => vec![*unit],', 'Effect::Put { cells, .. } => rtdb_tx::erased_units::row_units(cells.get(rtdb_typed::model::UNITS)).into_iter()\n            .map(|unit| UnitDigest::of(&unit).0).collect::<Vec<_>>(),',)),
+            ('a refusal at the append withdraws every decision from its version on, moving the speculative generation, and decides the suffix again (SHARD-v2 §5.1 K10)',
+             'self.pipeline.withdraw_from(at.0);\n        let (kept, withdrawn): (Vec<ShardFrame>, Vec<ShardFrame>) = frames.into_iter().partition(|frame| frame.version < at);\n        released.extend(withdrawn.iter().map(|frame| frame.version));',
+             ('let (kept, withdrawn): (Vec<ShardFrame>, Vec<ShardFrame>) = frames.into_iter().partition(|frame| frame.version < at);\n        released.extend(withdrawn.iter().map(|frame| frame.version));', 'self.pipeline.withdraw_from(at.0);\n        let (kept, withdrawn): (Vec<ShardFrame>, Vec<ShardFrame>) = frames.into_iter().partition(|frame| frame.version <= at);\n        released.extend(withdrawn.iter().map(|frame| frame.version));',)),
+            ('a request decided over a refused one is withdrawn and decided again (SHARD-v2 §5.1 K10)',
+             'self.cascaded.insert(index);\n                decided_over_refused()',
+             ('decided_over_refused()',)),
+            ("a cross-shard transaction's writes and staged parts are checked at its append, and one decided over a withdrawn write refuses and runs again (SHARD-v2 §5.1 K9, K10)",
+             '_ if withdrawn => Ok(Decided::Withdrawn),\n                    Ok(Decided::Writes { shares, receipt }) => {\n                        let request = work.write().map(|ready| &*ready.transact);\n                        match folds.closed_in_xact(&shares, request) {',
+             ('_ if false => Ok(Decided::Withdrawn),\n                    Ok(Decided::Writes { shares, receipt }) => {\n                        let request = work.write().map(|ready| &*ready.transact);\n                        match folds.closed_in_xact(&shares, request) {', '_ if withdrawn => Ok(Decided::Withdrawn),\n                    Ok(Decided::Writes { shares, receipt }) => {\n                        let request = work.write().map(|ready| &*ready.transact);\n                        match Ok::<Option<[u8; 32]>, Anomaly>(None) {',)),
+            ('the cross-shard fold set is read after every participant answered, right before the Xact (SHARD-v2 §5.1 K9)',
+             'let (frames, released, decided) = match self.folds_at_append(&decided_under, granted.erased_through).await {',
+             ('let (frames, released, decided) = match Ok::<Option<super::fold_set::AppendFolds>, Anomaly>(None) {',)),
+            ("every grant carries home's mark, and the ledger writer's publication raises it (SHARD-v2 §5.1 K9)",
+             'state.erased_through = Some(state.erased_through.map_or(newest, |known| known.max(newest)));',
+             ('state.erased_through = state.erased_through.or(Some(Version(0)));',)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     logkeeper_root = None
 
     @classmethod

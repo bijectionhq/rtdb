@@ -123,7 +123,13 @@ impl RuntimeCore for WriterCore {
         let meta = durable.head().meta.as_ref().clone();
         // Home's own state holds the newest time of its stream; a shard opened later reports its own
         // (`Home::raise_time`), so home resumes above the log's maximum `(v, t)` (SHARD-v1 §5).
-        let resume = HomeResume { stream: home_stream, ..HomeResume::after(last, Some(durable.head().cut().system_time)) };
+        // SHARD-v2 §5.1 K9: the grant's mark starts from the newest entry of the database's own ledger the writer last read; a
+        // ledger it never read leaves it unknown, and every shard reads its ledger again at its append until home learns it.
+        let erased_through = self.erasure_reader().read_mark()
+            .map(|mark| Version(mark.newest(*self.options().database.as_bytes()).unwrap_or(0)));
+        let resume = HomeResume {
+            stream: home_stream, erased_through, ..HomeResume::after(last, Some(durable.head().cut().system_time))
+        };
         let mut segment = SegmentHomeLog::new(self.segment_log().clone(), epoch, head)?
             .with_census_fence_reader(self.options().census_fence_reader.clone());
         if let Some(deadlines) = self.shard_deadlines() {

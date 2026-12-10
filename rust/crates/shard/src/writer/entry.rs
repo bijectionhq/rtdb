@@ -54,9 +54,17 @@ pub(super) struct Ready<'a> {
     pub(super) visibility: Option<&'a DecisionVisibility>,
 }
 
+#[derive(Clone, Copy)]
 pub(super) enum Kind {
     Plain,
     Granted { expiry: Timestamp },
+}
+
+impl Ready<'_> {
+    /// The same request, ready to decide again (SHARD-v2 §5.1 K10).
+    pub(super) fn again(&self) -> Ready<'_> {
+        Ready { transact: std::borrow::Cow::Borrowed(&*self.transact), kind: self.kind, visibility: self.visibility }
+    }
 }
 
 impl Kind {

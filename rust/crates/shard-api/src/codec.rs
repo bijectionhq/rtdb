@@ -273,6 +273,7 @@ pub fn granted(granted: &Granted) -> Result<pb::Granted> {
         grants: granted.grants.iter().map(grant).collect(),
         globals: granted.globals.iter().map(global).collect::<Result<_>>()?,
         stream: committed_all(&granted.stream)?,
+        erased_through: granted.erased_through.map(|version| version.0),
     })
 }
 
@@ -281,6 +282,7 @@ pub fn granted_from(wire: &pb::Granted) -> Result<Granted> {
         grants: wire.grants.iter().map(grant_from).collect::<Result<_>>()?,
         globals: wire.globals.iter().map(global_from).collect::<Result<_>>()?,
         stream: committed_all_from(&wire.stream)?,
+        erased_through: wire.erased_through.map(Version),
     })
 }
 

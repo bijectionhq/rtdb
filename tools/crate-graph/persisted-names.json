@@ -4861,6 +4861,7 @@
    "rtdb.shard.v1.GrantReply.granted=1",
    "rtdb.shard.v1.GrantRequest.ask=2",
    "rtdb.shard.v1.GrantRequest.key=1",
+   "rtdb.shard.v1.Granted.erased_through=4",
    "rtdb.shard.v1.Granted.globals=2",
    "rtdb.shard.v1.Granted.grants=1",
    "rtdb.shard.v1.Granted.stream=3",

@@ -1697,7 +1697,7 @@ impl ShardedCore for WriterCore {
         if last.is_some_and(|last| marked.is_none_or(|marked| marked < last)) {
             return Err(Anomaly::from_code(rtdb_writer::errors::INCOMPLETE, "A scoped erase's entry is not published past its version yet"));
         }
-        home.scoped_marked(through);
+        home.scoped_marked(through, last);
         Ok(receipt)
     }
 

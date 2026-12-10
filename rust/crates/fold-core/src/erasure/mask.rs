@@ -388,6 +388,10 @@ impl LineageErasures {
     /// Records that the reading database's own ledger was read through its newest entry, `newest`.
     pub fn read_own_through(&mut self, newest: Option<u64>) { self.own_read_through = newest; }
 
+    /// The newest entry of the reading database's own ledger these masks were read through; `None` where it was read
+    /// holding none, or not read. The fold set a decision is made under names it (SHARD-v2 §5.1 K9).
+    pub fn own_read_through_entry(&self) -> Option<u64> { self.own_read_through }
+
     /// Records that the ledger of `database`, another of the chain, was read through its newest entry, `newest`.
     pub fn read_through(&mut self, database: [u8; 16], newest: Option<u64>) {
         match newest {

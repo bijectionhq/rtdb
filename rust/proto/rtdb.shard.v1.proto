@@ -147,6 +147,9 @@ message Granted {
   repeated Grant grants = 1;
   repeated GlobalRecord globals = 2;
   repeated CommittedFrame stream = 3;
+  // SHARD-v2 §5.1 K9: the newest entry of the database's own erase ledger home knows the masking mark passed, 0 for none;
+  // absent where home does not know it, and the shard reads its ledger again at the append.
+  optional uint64 erased_through = 4;
 }
 
 // Every reply carries error, set when home refused the call; the other fields are then empty.
