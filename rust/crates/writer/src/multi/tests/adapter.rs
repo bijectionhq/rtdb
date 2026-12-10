@@ -1681,6 +1681,92 @@ async fn a_fork_family_resolution_and_an_ordinary_multi_row_delete_end_the_remov
 }
 
 #[tokio::test]
+async fn the_ordered_expiry_sweep_cancels_row_deadlines_and_replays_its_receipt() {
+    use rtdb_fold_persisted::row_deadlines::{RowAddress, RowDeadlineIndex};
+    use rtdb_log::deadline::{RowDeadlineHead, row::Edit};
+    use rtdb_store::register::{Db, Pool, RegisterStore};
+
+    struct Timer;
+    impl crate::due::DueReporter for Timer {
+        fn report<'a>(&'a self, _: Uuid, _: crate::due::ReportPosition, _: &'a crate::due::DueSet) -> futures::future::BoxFuture<'a, Result<()>> {
+            Box::pin(async { Ok(()) })
+        }
+
+        fn arm_row_deadline<'a>(&'a self, _: Uuid, _: &'a crate::due::RowDeadlineDue) -> futures::future::BoxFuture<'a, Result<()>> {
+            Box::pin(async { Ok(()) })
+        }
+    }
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+    let objects = RegisterStore::in_memory();
+    writer.options.row_deadline_store = Some(objects.clone());
+    writer.options.due_reporter = Some(Arc::new(Timer));
+    cell.at(1_000);
+
+    let mut definition = adapter_definition();
+    definition.expires = true;
+    let expiring = |id: &[u8], expires| {
+        let adapter::Mutation::Put { table, mut row } = put_value(id, b"value") else { unreachable!() };
+        row.expires = Some(expires);
+        adapter::Mutation::Put { table, row }
+    };
+    let arm = |id: &[u8], role: &str, at_micros| adapter::Mutation::RowDeadline(adapter::RowDeadlineEdit {
+        address: adapter::RowDeadlineAddress { key: deadline_key(id), role: role.into() },
+        edit: Edit::Set { at_micros },
+    });
+    let request = submission(&cell, &writer, 1, vec![], vec![
+        adapter::Mutation::Define(definition),
+        expiring(b"gone", 10_000), expiring(b"kept", 90_000),
+        arm(b"gone", "fire", 5_000), arm(b"gone", "wait", 20_000), arm(b"kept", "wait", 20_000),
+    ]);
+    let receipt = submit(&mut writer, epoch, request).await;
+    let Some(Evidence::Applied { row_deadlines, .. }) = &receipt.adapter else { panic!("applied arm: {receipt:?}"); };
+    let expected: Vec<_> = row_deadlines[..2].iter().map(|deadline| adapter::RowDeadlineCancelled {
+        mutation_ordinal: 0,
+        address: deadline.address.clone(),
+        armed: deadline.armed.unwrap(),
+    }).collect();
+
+    let row = |id: &[u8]| RowAddress { table: adapter_table().table_ref(), row_key: adapter_key(id) };
+    let log = cell.logs.observer(DATABASE);
+    let pool = Pool::new(log.db.pool.as_str());
+    let memory = Arc::clone(&writer.options.memory);
+    let index = RowDeadlineIndex::new(&objects, &memory, &pool, Db(DATABASE));
+    let observed = log.head().await.unwrap();
+    let roots = |head| match RowDeadlineHead::from_head(&head).unwrap() {
+        RowDeadlineHead::Open(roots) => roots,
+        head => panic!("open deadline head: {head:?}"),
+    };
+    cell.at(5_000);
+    let (fired, _) = index.stage_fire(roots(observed.clone()), row(b"gone"), "fire", expected[0].armed.event_id, 5_000).await.unwrap().unwrap();
+    log.compare_row_deadline_roots(observed, fired).await.unwrap();
+
+    cell.at(10_001);
+    let page = adapter::Submit::sweep(rtdb_budget::kernel::log_database_id(DATABASE).0, receipt.basis.position(), vec![
+        adapter::ExpiryEntry { table: adapter_table(), key: adapter_key(b"gone"), expires: 10_000 },
+        adapter::ExpiryEntry { table: adapter_table(), key: adapter_key(b"kept"), expires: 10_000 },
+    ]);
+    let swept = writer.writes().adapter_submit(epoch, adapter::SWEEP_PRINCIPAL, page.clone()).await.unwrap();
+    let Some(Evidence::Applied { cancelled, .. }) = &swept.adapter else { panic!("applied sweep: {swept:?}"); };
+    assert_eq!(cancelled, &expected);
+    let after = roots(log.head().await.unwrap());
+    assert!(index.slots(after, &row(b"gone")).await.unwrap().is_empty());
+    assert_eq!(after.fired, None);
+    assert_eq!(index.slots(after, &row(b"kept")).await.unwrap().armed().count(), 1);
+    assert_eq!(adapter_rows(&writer).await, [(b"kept".to_vec(), b"value".to_vec())]);
+
+    drop(writer);
+    let mut reopened = cell.writer(DATABASE, 1).await;
+    let epoch = reopened.writes().adapter_writer().await.unwrap().epoch;
+    let replayed = reopened.writes().adapter_submit(epoch, adapter::SWEEP_PRINCIPAL, page).await.unwrap();
+    assert!(replayed.replayed);
+    assert_eq!(replayed.adapter, swept.adapter);
+}
+
+#[tokio::test]
 async fn in_place_restore_rewinds_row_deadlines_and_rekeys_fired_above_cap() {
     use rtdb_fold_persisted::row_deadlines::{RowAddress, RowDeadlineIndex, restored_deadline_event_id};
     use rtdb_log::deadline::{RowDeadlineHead, row::{Armed, Edit, Slot}};

@@ -463,7 +463,6 @@ impl Submit {
                     }
                 }
                 Mutation::SweepExpired(entries) => rows.extend(entries.iter().map(|entry| (entry.table.clone(), entry.key.clone()))),
-                Mutation::SweepExpired(entries) => rows.extend(entries.iter().map(|entry| (entry.table.clone(), entry.key.clone()))),
                 Mutation::Define(_) | Mutation::DropTable { .. } | Mutation::Add(_) | Mutation::Erase(_) => {}
             }
         }
