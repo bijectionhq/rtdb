@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use rtdb_value::error::{Anomaly, Code, IncorrectKind, Kind, LimitKind, Result};
-use rtdb_wire::cell::v1 as proto;
+use rtdb_adapter_api::cell::v1 as proto;
 use uuid::Uuid;
 
 pub const MAX_HEADS_QUERIES: usize = 1024;
@@ -90,7 +90,7 @@ impl TryFrom<proto::ForkFilterOpeningRequest> for DecodedForkFilterOpeningReques
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_wire::data::v1::HeadQuery;
+    use rtdb_adapter_api::data::v1::HeadQuery;
 
     #[test]
     fn heads_request_enforces_distinct_ids_and_1024_limit() {

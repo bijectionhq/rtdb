@@ -4129,6 +4129,9 @@ version = "0.1.0"
 dependencies = [
  "futures",
  "http 1.5.0",
+ "prost",
+ "prost-build",
+ "protoc-bin-vendored",
  "rtdb-wire",
  "tokio",
  "tonic",

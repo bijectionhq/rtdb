@@ -4,10 +4,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         std::path::PathBuf::from(root),
         protoc_bin_vendored::include_path()?,
     ];
-    let adapter_protos = [
-        "../../proto/rtdb.data.v1.proto",
-        "../../proto/rtdb.cell.v1.proto",
-    ];
     let core_protos = [
         "../../proto/rtdb.error.v1.proto",
         "../../proto/rtdb.session.v1.proto",
@@ -16,14 +12,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "../../proto/rtdb.admin.v1.proto",
         "../../proto/rtdb.shard.v1.proto",
     ];
-    for proto in adapter_protos.iter().chain(core_protos.iter()) {
+    for proto in &core_protos {
         println!("cargo:rerun-if-changed={proto}");
     }
-
-    let mut adapter_config = prost_build::Config::new();
-    adapter_config.protoc_executable(protoc_bin_vendored::protoc_bin_path()?);
-    adapter_config.bytes(["."]);
-    adapter_config.compile_protos(&adapter_protos, &include)?;
 
     let mut core_config = prost_build::Config::new();
     core_config.protoc_executable(protoc_bin_vendored::protoc_bin_path()?);

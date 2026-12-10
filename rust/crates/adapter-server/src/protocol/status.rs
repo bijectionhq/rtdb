@@ -22,7 +22,7 @@ use crate::protocol::{
     },
 };
 
-pub use rtdb_wire::data::v1::RefusalEffect;
+pub use rtdb_adapter_api::data::v1::RefusalEffect;
 
 /// Verb-derived refusal construction for [`Refusal`].
 pub trait RefusalVerbExt: Sized {

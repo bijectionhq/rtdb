@@ -1,7 +1,7 @@
 //! Parse-don't-validate `TryFrom<proto>` decoders for `rtdb.data.v1` requests (I09-54).
 
 use rtdb_value::error::{Anomaly, Code, IncorrectKind, Kind, Result};
-use rtdb_wire::data::v1 as proto;
+use rtdb_adapter_api::data::v1 as proto;
 use uuid::Uuid;
 
 const INVALID_DATA_REQUEST: Code = Code::new(

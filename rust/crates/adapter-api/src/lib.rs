@@ -1,9 +1,79 @@
 #![forbid(unsafe_code)]
 
-//! Wire messages (`rtdb.data.v1`, `rtdb.cell.v1` and `rtdb.admin.v1`, compiled once in `rtdb-wire` and
-//! published here per DEVIATIONS Amendment 10) and their gRPC clients.
+//! The RTDB adapter's `rtdb.data.v1` and `rtdb.cell.v1` wire messages and gRPC clients.
 
-pub use rtdb_wire::{admin, cell, data};
+pub use rtdb_wire::admin;
+
+pub mod data {
+    pub mod v1 {
+        include!(concat!(env!("OUT_DIR"), "/rtdb.data.v1.rs"));
+
+        /// Whether a refused adapter operation may have mutated durable state.
+        ///
+        /// Cannot represent `EFFECT_UNSPECIFIED`, making unspecified wire refusals unconstructible.
+        #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+        pub enum RefusalEffect {
+            NotApplied,
+            MayHaveApplied,
+        }
+
+        impl From<RefusalEffect> for refusal::Effect {
+            fn from(effect: RefusalEffect) -> Self {
+                match effect {
+                    RefusalEffect::NotApplied => Self::NotApplied,
+                    RefusalEffect::MayHaveApplied => Self::MayHaveApplied,
+                }
+            }
+        }
+
+        impl Refusal {
+            /// Construct a wire refusal with an explicit non-unspecified effect.
+            pub fn new(reason: refusal::Reason, effect: RefusalEffect) -> Self {
+                Self {
+                    reason: Some(reason),
+                    recorded_cut: None,
+                    effect: refusal::Effect::from(effect).into(),
+                }
+            }
+
+            /// Construct a durably recorded Submit refusal (DEFINITE: no mutation applied).
+            pub fn recorded(cut: Cut, reason: refusal::Reason) -> Self {
+                Self {
+                    reason: Some(reason),
+                    recorded_cut: Some(cut),
+                    effect: refusal::Effect::NotApplied.into(),
+                }
+            }
+        }
+
+        impl ServingScope {
+            pub fn placed(scope: ScopeRef, pool: impl Into<String>, cell: impl Into<String>) -> Self {
+                Self {
+                    r#ref: Some(scope),
+                    pool: pool.into(),
+                    cell: cell.into(),
+                }
+            }
+        }
+    }
+}
+
+pub mod cell {
+    pub mod v1 {
+        include!(concat!(env!("OUT_DIR"), "/rtdb.cell.v1.rs"));
+
+        impl From<&seal_terminal_request::Cause> for terminal_sealed::Cause {
+            fn from(cause: &seal_terminal_request::Cause) -> Self {
+                match cause {
+                    seal_terminal_request::Cause::SuccessorDatabaseId(id) => {
+                        Self::SuccessorDatabaseId(id.clone())
+                    }
+                    seal_terminal_request::Cause::Split(split) => Self::Split(split.clone()),
+                }
+            }
+        }
+    }
+}
 
 pub mod client;
 
