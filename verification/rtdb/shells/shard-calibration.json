@@ -32,7 +32,7 @@
       ],
       "require": {
         "a generation is calibrated only where the planner's owner test says its place is owned": "let Some\\(activated_at\\) = router\\.activation\\(\\) else \\{ continue \\};\\s*if !owns\\(&scope\\.table,\\s*&scope\\.place\\) \\{ continue; \\}",
-        "a trained SQL router uses the numeric section entry's place as its scope": "match training_place\\(&entry\\.key\\) \\{\\s*Ok\\(Some\\(place\\)\\) => Some\\(Ok\\(\\(place, entry\\.version\\)\\)\\),\\s*Ok\\(None\\) => None,[\\s\\S]*?let \\(place, first\\) = entry\\?;\\s*let scope = RouterScope \\{[\\s\\S]*?table_generation: section\\.generation,\\s*place,",
+        "a trained SQL router uses the numeric section entry's place as its scope": "\\.filter_map\\(training_entry\\);[\\s\\S]*?let \\(place, first\\) = entry\\?;\\s*let scope = RouterScope \\{[\\s\\S]*?table_generation: section\\.generation,\\s*place,\\s*\\};[\\s\\S]*?fn training_entry\\(entry: &rtdb_index::section::SignedEntry\\) -> Option<Result<\\(Vec<u8>, VersionId\\)>>\\s*\\{\\s*training_place\\(&entry\\.key\\)\\.map\\(\\|place\\| place\\.map\\(\\|place\\| \\(place, entry\\.version\\)\\)\\)\\.transpose\\(\\)\\s*\\}",
         "the activation sample reads the same place as its committed router": "let range = rtdb_index::projection::vector_flat_range\\(&id\\.scope\\.place\\);"
       }
     },

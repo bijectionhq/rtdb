@@ -7996,6 +7996,17 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_routed_owner_sections_keep_all_selected_evidence(self):
+        law = "owner metadata sections keep the selected text and row addresses and default the other fields"
+        original = "Self { text_erase, text_writes, row_addresses, routed: true, ..Self::default() }"
+        for shell in ("adopted-replay", "share-row-addresses"):
+            self.check_rejected_replacements(shell, law, original, (
+                original.replace("routed: true", "routed: false"),
+                original.replace("text_erase,", "text_erase: None,"),
+                original.replace("text_writes,", "text_writes: None,"),
+                original.replace("row_addresses,", "row_addresses: None,"),
+            ))
+
     def test_a_share_and_an_adopted_copy_carry_the_original_writer_receipts(self):
         shell = "share-row-addresses"
         for law, original, mutants in (
@@ -8003,6 +8014,9 @@ class ShellTests(unittest.TestCase):
              "let row_addresses = self.row_addresses().and_then(|addresses| addresses.retaining(|row| owns.cell(row.cell)));",
              ("let row_addresses = None;",
               "let row_addresses = self.row_addresses().and_then(|addresses| addresses.retaining(|_| true));")),
+            ("a share and an adopted copy keep the addresses of the cells they own, each with the writer receipt the coordinator signed (fd-cursor 394d9647cf, SHARD-v2 R61)",
+             "MetadataSections::routed(text_erase, text_writes, row_addresses)",
+             ("MetadataSections::routed(text_erase, text_writes, None)",)),
             ("an encoded share carries its row addresses and a decoded one restores them (fd-cursor 394d9647cf, SHARD-v2 R61)",
              "row_addresses: tx.row_addresses().map(super::entry::owner_section).transpose()?,",
              ("row_addresses: None,",)),
@@ -8647,8 +8661,8 @@ class ShellTests(unittest.TestCase):
              'Effect::Place { .. } => owns(Place::Home),'),
             (law10, 'Ok(Self { effects, receipt_elsewhere, appended, ..self.clone() })',
              'Ok(Self { effects, receipt_elsewhere, appended, metadata: Metadata::default(), ..self.clone() })'),
-            (law10, 'text_erase, text_writes, row_addresses, routed: true, ..MetadataSections::default()',
-             'text_erase, text_writes, row_addresses, routed: true, ..self.appended.clone().unwrap_or_default()'),
+            (law10, 'MetadataSections::routed(text_erase, text_writes, row_addresses)',
+             'self.appended.clone().unwrap_or_default()'),
             ("a retained typed text transition counts into the partial of the shard that applies it and follows the transaction placement",
              'let place = crate::typed::placer::place_in(keys, &class_of(&declared, head, &key.table), place);',
              'let place = Place::Home;'),
@@ -11763,8 +11777,13 @@ class ShellTests(unittest.TestCase):
     def test_sql_vector_maintenance_uses_the_same_place_to_train_and_calibrate(self):
         for law, original, mutants in (
             ("a trained SQL router uses the numeric section entry's place as its scope",
-             "Ok(Some(place)) => Some(Ok((place, entry.version))),",
-             ("Ok(Some(place)) => Some(Ok((Vec::new(), entry.version))),",)),
+             "training_place(&entry.key).map(|place| place.map(|place| (place, entry.version))).transpose()",
+             ("training_place(&entry.key).map(|place| place.map(|_| (Vec::new(), entry.version))).transpose()",
+              "training_place(&entry.key).ok().flatten().map(|place| Ok((place, entry.version)))")),
+            ("a trained SQL router uses the numeric section entry's place as its scope",
+             ".filter_map(training_entry);", (".filter_map(|_| None);",)),
+            ("a trained SQL router uses the numeric section entry's place as its scope",
+             "table_generation: section.generation,\n                place,", ("table_generation: section.generation,\n                place: Vec::new(),",)),
             ("the activation sample reads the same place as its committed router",
              "let range = rtdb_index::projection::vector_flat_range(&id.scope.place);",
              ('let range = rtdb_index::projection::vector_flat_range(b"");',)),
@@ -11849,6 +11868,10 @@ class ShellTests(unittest.TestCase):
              'cut.basis.version(), cut.system_time, valid_at, budget.remaining(),', ('read.cut().basis.version(), read.cut().system_time, valid_at, budget.remaining(),', 'cut.basis.version(), cut.system_time, valid_at, usize::MAX,')),
             ("a placed text column's statistics require every owner's pin (SHARD-v2 ix-cut)",
              'owner.require_pinned(table)?;\n        let read = owner.read();', ('let read = owner.read();',)),
+            ("a placed text column's statistics require every owner's pin (SHARD-v2 ix-cut)",
+             'for owner in database.partitions() {\n        if !owns_table(owner) { continue; }',
+             ('for owner in [first] {\n        if !owns_table(owner) { continue; }',
+              'for owner in database.partitions() {')),
             ("an inadmissible place discards the published corpus and uses the exact pinned sections",
              'else { return Ok(None); };\n            budget.spend(&published.epochs);',
              ('else { continue; };\n            budget.spend(&published.epochs);',)),
@@ -17210,7 +17233,16 @@ class ShellTests(unittest.TestCase):
             ("the reservation takes the earlier attempt's evidence and matches its signed dependency",
              "dependency.matcher(Use::Unchanged).commit(delta, invalidated, |_, _| true, |_| true) == Effect::Recheck", "true"),
             ("answer footprints come only from an authenticated observation of the conflicting submission",
-             "footprint: self.reservation_footprint(request, visibility.read_scope()),", "footprint: Ok(Vec::new()),"),
+             "self.reservation_footprint(request, visibility.read_scope()),", "Ok(Vec::new()),"),
+            ("answer footprints come only from an authenticated observation of the conflicting submission",
+             "Guard::Answer { sealed } => {\n                let answer = self.open_recorded_answer(sealed).map_err(invalid)?;",
+             "Guard::Answer { sealed } => {\n                let answer = self.decode_recorded_answer(sealed).map_err(invalid)?;"),
+            ("answer footprints come only from an authenticated observation of the conflicting submission",
+             "self.id, principal, self.state.incarnation,\n                        self.reservation_footprint(request, visibility.read_scope()),",
+             "self.id, principal, 0,\n                        self.reservation_footprint(request, visibility.read_scope()),"),
+            ("the embedded conflict constructor keeps the deciding attempt identity and its guard footprint",
+             "Self { database, principal, incarnation, footprint, deciding: None }",
+             "Self { database, principal, incarnation, footprint: Ok(Vec::new()), deciding: None }"),
             ("lapse is the earlier of the deadline and attempt lease",
              "deadline.min(Timestamp(now.0.saturating_add(lease)))", "deadline"),
             ("a lapsed ticket refuses before looking up an admitted turn",

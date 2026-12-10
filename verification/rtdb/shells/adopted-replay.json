@@ -2,6 +2,14 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/tx/src/transact/entry.rs"
+      ],
+      "require": {
+        "owner metadata sections keep the selected text and row addresses and default the other fields": "fn\\s+routed\\(\\s*text_erase:\\s*Option<TextEraseCorrections>,\\s*text_writes:\\s*Option<TextWriteUpdates>,\\s*row_addresses:\\s*Option<RowAddresses>,?\\s*\\)\\s*->\\s*Self\\s*\\{\\s*Self\\s*\\{\\s*text_erase,\\s*text_writes,\\s*row_addresses,\\s*routed:\\s*true,\\s*\\.\\.Self::default\\(\\)\\s*\\}\\s*\\}"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/tx/src/replay.rs"
       ],
       "require": {
@@ -20,7 +28,7 @@
         "rust/crates/tx/src/transact.rs"
       ],
       "require": {
-        "retaining_places keeps the transaction's metadata and every placement class": "Effect::Place\\s*\\{\\s*\\.\\.\\s*\\}\\s*=>\\s*true,[\\s\\S]*?let\\s+appended\\s*=\\s*\\(text_writes\\.is_some\\(\\) \\|\\| text_erase\\.is_some\\(\\) \\|\\| row_addresses\\.is_some\\(\\)\\)\\.then_some\\(MetadataSections\\s*\\{\\s*text_erase,\\s*text_writes,\\s*row_addresses,\\s*routed:\\s*true,\\s*\\.\\.MetadataSections::default\\(\\)\\s*\\}\\);[\\s\\S]*?Ok\\(Self\\s*\\{\\s*effects,\\s*receipt_elsewhere,\\s*appended,\\s*\\.\\.self\\.clone\\(\\)\\s*\\}\\)",
+        "retaining_places keeps the transaction's metadata and every placement class": "Effect::Place\\s*\\{\\s*\\.\\.\\s*\\}\\s*=>\\s*true,[\\s\\S]*?let\\s+appended\\s*=\\s*\\(text_writes\\.is_some\\(\\) \\|\\| text_erase\\.is_some\\(\\) \\|\\| row_addresses\\.is_some\\(\\)\\)\\s*\\.then\\(\\|\\|\\s*MetadataSections::routed\\(text_erase,\\s*text_writes,\\s*row_addresses\\)\\);[\\s\\S]*?Ok\\(Self\\s*\\{\\s*effects,\\s*receipt_elsewhere,\\s*appended,\\s*\\.\\.self\\.clone\\(\\)\\s*\\}\\)",
         "retaining_places keeps a group-count effect iff Home is owned": "Effect::CountGroup\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*Effect::FamilyErase\\s*\\{\\s*\\.\\.\\s*\\}\\s*=>\\s*owns\\.cell\\(RowCell::Home\\),",
         "retaining_places keeps a put iff its row's cell is owned": "Effect::Put\\s*\\{\\s*table,\\s*cells,\\s*\\.\\.\\s*\\}\\s*=>\\s*\\{[^}]*owns\\.cell\\(row_cell\\(keys,\\s*table,\\s*&class\\(table\\),\\s*&id,\\s*Some\\(cells\\)\\)\\?\\)\\s*\\}",
         "retaining_places keeps a delete or erase iff its row's cell is owned": "Effect::Delete\\s*\\{\\s*table,\\s*id,\\s*\\.\\.\\s*\\}\\s*\\|\\s*Effect::Erase\\s*\\{\\s*table,\\s*id\\s*\\}\\s*=>\\s*\\{\\s*owns\\.cell\\(row_cell\\(keys,\\s*table,\\s*&class\\(table\\),\\s*id,\\s*None\\)\\?\\)\\s*\\}",

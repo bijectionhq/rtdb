@@ -2,10 +2,18 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/tx/src/transact/entry.rs"
+      ],
+      "require": {
+        "owner metadata sections keep the selected text and row addresses and default the other fields": "fn\\s+routed\\(\\s*text_erase:\\s*Option<TextEraseCorrections>,\\s*text_writes:\\s*Option<TextWriteUpdates>,\\s*row_addresses:\\s*Option<RowAddresses>,?\\s*\\)\\s*->\\s*Self\\s*\\{\\s*Self\\s*\\{\\s*text_erase,\\s*text_writes,\\s*row_addresses,\\s*routed:\\s*true,\\s*\\.\\.Self::default\\(\\)\\s*\\}\\s*\\}"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/tx/src/transact.rs"
       ],
       "require": {
-        "a share and an adopted copy keep the addresses of the cells they own, each with the writer receipt the coordinator signed (fd-cursor 394d9647cf, SHARD-v2 R61)": "let\\s+row_addresses\\s+=\\s+self\\.row_addresses\\(\\)\\.and_then\\(\\|addresses\\|\\s+addresses\\.retaining\\(\\|row\\|\\s+owns\\.cell\\(row\\.cell\\)\\)\\);[\\s\\S]*?text_erase,\\s+text_writes,\\s+row_addresses,\\s+routed:\\s+true"
+        "a share and an adopted copy keep the addresses of the cells they own, each with the writer receipt the coordinator signed (fd-cursor 394d9647cf, SHARD-v2 R61)": "let\\s+row_addresses\\s+=\\s+self\\.row_addresses\\(\\)\\.and_then\\(\\|addresses\\|\\s+addresses\\.retaining\\(\\|row\\|\\s+owns\\.cell\\(row\\.cell\\)\\)\\);[\\s\\S]*?MetadataSections::routed\\(text_erase,\\s*text_writes,\\s*row_addresses\\)"
       }
     },
     {
