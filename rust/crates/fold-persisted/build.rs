@@ -113,6 +113,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         if symbol == "TEXT_EPOCHS_SNAPSHOT" {
             let mut unpartitioned = canonical;
+            // The schema before origin-keyed owner partials (SHARD-v2 R57 §3.1): fields 1 to 6.
+            unpartitioned.file[0].message_type[0].field.retain(|field| field.number() <= 6);
+            let id: [u8; 32] = Sha256::digest(unpartitioned.encode_to_vec()).into();
+            writeln!(schemas, "pub const SOURCE_TEXT_EPOCHS_ID: rtdb_value::schema::SchemaId = rtdb_value::schema::SchemaId({id:?});")?;
             unpartitioned.file[0].message_type[0].field.retain(|field| field.number() <= 5);
             let id: [u8; 32] = Sha256::digest(unpartitioned.encode_to_vec()).into();
             writeln!(schemas, "pub const SAMPLED_TEXT_EPOCHS_ID: rtdb_value::schema::SchemaId = rtdb_value::schema::SchemaId({id:?});")?;

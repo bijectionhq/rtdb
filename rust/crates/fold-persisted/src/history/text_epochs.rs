@@ -9,7 +9,16 @@ use rtdb_index::{projection::VersionId, section::SectionKey, text::epochs::{Plac
 use rtdb_value::{coord::{TimedCut, Version}, error::{Anomaly, Result}, id::{Iid, TableRef}, schema::{Ancestor, Schema, SchemaId}, timestamp::Timestamp};
 
 use super::DbHead;
-use crate::{proto, schemas::{AXIS_TEXT_EPOCHS_ID, CORPUS_TEXT_EPOCHS_ID, NONEXPIRING_TEXT_EPOCHS_ID, SAMPLED_TEXT_EPOCHS_ID, TEXT_EPOCHS_SNAPSHOT_ID, TEXT_EPOCHS_SNAPSHOT_NAME, UNPARTITIONED_TEXT_EPOCHS_ID}, sections::{TextEraseCorrections, TextEraseSources}};
+use crate::{proto, schemas::{AXIS_TEXT_EPOCHS_ID, CORPUS_TEXT_EPOCHS_ID, NONEXPIRING_TEXT_EPOCHS_ID, SAMPLED_TEXT_EPOCHS_ID, SOURCE_TEXT_EPOCHS_ID, TEXT_EPOCHS_SNAPSHOT_ID, TEXT_EPOCHS_SNAPSHOT_NAME, UNPARTITIONED_TEXT_EPOCHS_ID}, sections::{TextEraseCorrections, TextEraseSources}};
+
+/// Where a partial an owner holds of a place came from (SHARD-v2 R57 §3.1): the giver's shard and the version of the `Place`
+/// that moved it to this owner. Never the shard alone, so a round trip of the same shards never overwrites one absorption
+/// with another.
+pub type PartialOrigin = (u32, u64);
+
+/// The text partials a head holds at the places a handoff names (SHARD-v2 R57 §3.1): each set by projection and place, with
+/// `None` for the head's own partial and the origin of each it absorbed.
+pub type MovedTextPartials = Vec<(SectionKey, Vec<u8>, Option<PartialOrigin>, Arc<PlaceEpochs>)>;
 
 /// Numeric evidence for the freshly reflected subjects of an inherited mask.
 /// Affected tables also include legacy or restored projections whose source histories are unavailable.
@@ -29,6 +38,9 @@ pub(crate) struct TextEpochs {
     images: imbl::OrdMap<(SectionKey, Vec<u8>), Arc<PlaceEpochs>>,
     by_place: imbl::OrdMap<(TableRef, Vec<u8>), imbl::OrdSet<SectionKey>>,
     by_iid: imbl::OrdMap<(TableRef, Iid), imbl::OrdSet<(SectionKey, Vec<u8>)>>,
+    /// The partials this owner absorbed from givers of their last cell of a place it also owns (SHARD-v2 R57 §3.1), by
+    /// projection, place and origin. Summed with the owner's own image of the place, never carried apart from it.
+    absorbed: imbl::OrdMap<(SectionKey, Vec<u8>, PartialOrigin), Arc<PlaceEpochs>>,
 }
 
 impl TextEpochs {
@@ -78,13 +90,17 @@ impl TextEpochs {
     }
 
     pub(crate) fn rewind(&mut self, cap: Version) {
+        let absorbed = self.absorbed.iter().filter_map(|(key, epochs)| {
+            epochs.at_restore_cap(cap).map(|epochs| (key.clone(), Arc::new(epochs)))
+        }).collect();
         *self = Self::from_images(self.images.iter().filter_map(|(key, epochs)| {
             epochs.at_restore_cap(cap).map(|epochs| (key.clone(), Arc::new(epochs)))
         }));
+        self.absorbed = absorbed;
     }
 
     pub(crate) fn validate(&self, through: Version) -> Result<()> {
-        self.images.values().try_for_each(|epochs| epochs.validate(through))
+        self.images.values().chain(self.absorbed.values()).try_for_each(|epochs| epochs.validate(through))
     }
 }
 
@@ -211,33 +227,81 @@ impl DbHead {
         Ok(next)
     }
 
-    /// The epoch sets this head holds at the places `keep` holds, each whole and as published (SHARD-v2 ix-stats, R27): what
-    /// a handoff of those places carries. Never read per label here; a set moves as one value.
+    /// The epoch sets this head holds as its own at the places `keep` holds, each whole and as published (SHARD-v2 ix-stats,
+    /// R27). Never read per label here; a set moves as one value.
     pub fn moved_text_epochs(&self, keep: impl Fn(&TableRef, &[u8]) -> bool) -> Vec<(SectionKey, Vec<u8>, Arc<PlaceEpochs>)> {
         self.index.text_epochs.images.iter().filter(|((key, place), _)| keep(&key.table, place))
             .map(|((key, place), epochs)| (key.clone(), place.clone(), Arc::clone(epochs))).collect()
     }
 
-    /// This head with the epoch sets at the places `keep` holds made exactly `epochs`, the giver's: the receiver's statistics
-    /// for the moved places equal the giver's, and none of its stale copy survives. Idempotent: a handoff repeated
-    /// replaces the same sets with the same sets.
-    pub fn with_handed_text_epochs(&self, keep: impl Fn(&TableRef, &[u8]) -> bool, epochs: &[(SectionKey, Vec<u8>, Arc<PlaceEpochs>)]) -> Self {
-        let held = self.moved_text_epochs(&keep);
-        if held.len() == epochs.len() && held.iter().zip(epochs).all(|(a, b)| a.0 == b.0 && a.1 == b.1 && Arc::ptr_eq(&a.2, &b.2)) {
+    /// This owner's partial of the places `keep` holds, own and absorbed (SHARD-v2 R57 §3.1): what a handoff of this owner's
+    /// last cell of those places carries. Each set moves as one value, its origin with it.
+    pub fn moved_text_partials(&self, keep: impl Fn(&TableRef, &[u8]) -> bool) -> MovedTextPartials {
+        let own = self.index.text_epochs.images.iter().filter(|((key, place), _)| keep(&key.table, place))
+            .map(|((key, place), epochs)| (key.clone(), place.clone(), None, Arc::clone(epochs)));
+        let absorbed = self.index.text_epochs.absorbed.iter().filter(|((key, place, _), _)| keep(&key.table, place))
+            .map(|((key, place, origin), epochs)| (key.clone(), place.clone(), Some(*origin), Arc::clone(epochs)));
+        own.chain(absorbed).collect()
+    }
+
+    /// The text partials this owner holds of `place` under `key`, own (`None`) and absorbed (by origin): together they are
+    /// this owner's exact share of the place, which the anchor sums with every other owner's at one cut (SHARD-v2 R57 §3.1).
+    pub fn text_partials<'a>(&'a self, key: &SectionKey, place: &[u8]) -> impl Iterator<Item = (Option<PartialOrigin>, &'a PlaceEpochs)> + 'a {
+        let own = self.text_epochs(key, place).map(|epochs| (None, epochs));
+        let lo = (key.clone(), place.to_vec(), (0, 0));
+        let hi = (key.clone(), place.to_vec(), (u32::MAX, u64::MAX));
+        own.into_iter().chain(self.index.text_epochs.absorbed.range(lo..=hi).map(|((_, _, origin), epochs)| (Some(*origin), epochs.as_ref())))
+    }
+
+    /// This head with its partials at the places `keep` holds made exactly `partials`, the giver's (SHARD-v2 R27, R57 §3.1):
+    /// the receiver held no cell of those places, so the giver's own partial becomes its own, each partial the giver absorbed
+    /// stays under its origin, and none of the receiver's stale copy survives. Idempotent: a handoff repeated sets the same
+    /// partials again.
+    pub fn with_handed_text_epochs(&self, keep: impl Fn(&TableRef, &[u8]) -> bool, partials: &[(SectionKey, Vec<u8>, Option<PartialOrigin>, Arc<PlaceEpochs>)]) -> Self {
+        let held = self.moved_text_partials(&keep);
+        let kept: Vec<_> = partials.iter().filter(|(key, place, ..)| keep(&key.table, place)).collect();
+        if held.len() == kept.len() && held.iter().zip(&kept).all(|(a, b)| a.0 == b.0 && a.1 == b.1 && a.2 == b.2 && Arc::ptr_eq(&a.3, &b.3)) {
             return self.clone();
         }
         let mut next = self.clone();
         next.retain_text_epochs(|key, place| !keep(&key.table, place));
-        for (key, place, set) in epochs {
-            if keep(&key.table, place) {
-                next.index_mut().text_epochs.replace(key.clone(), place.clone(), Arc::clone(set));
+        let epochs = &mut next.index_mut().text_epochs;
+        for (key, place, origin, set) in kept {
+            match origin {
+                None => epochs.replace(key.clone(), place.clone(), Arc::clone(set)),
+                Some(origin) => { epochs.absorbed.insert((key.clone(), place.clone(), *origin), Arc::clone(set)); }
             }
+        }
+        next
+    }
+
+    /// This head with the giver's partials at the places `keep` holds absorbed beside its own (SHARD-v2 R57 §3.1): the receiver
+    /// owns other cells of those places and keeps its own partial of each; the giver's own partial is **set** under `origin`
+    /// (the giver's shard and the version of the `Place` that moved it), and each one the giver absorbed is set under its own
+    /// origin. A replayed handoff sets the same entries, and an absorption under another `Place` version never overwrites this
+    /// one.
+    pub fn with_absorbed_text_epochs(
+        &self, keep: impl Fn(&TableRef, &[u8]) -> bool, origin: PartialOrigin,
+        partials: &[(SectionKey, Vec<u8>, Option<PartialOrigin>, Arc<PlaceEpochs>)],
+    ) -> Self {
+        let mut next = self.clone();
+        let absorbed = &mut next.index_mut().text_epochs.absorbed;
+        let stale: Vec<_> = absorbed.keys().filter(|(key, place, held)| keep(&key.table, place) && *held == origin).cloned().collect();
+        for key in stale {
+            absorbed.remove(&key);
+        }
+        for (key, place, from, set) in partials.iter().filter(|(key, place, ..)| keep(&key.table, place)) {
+            absorbed.insert((key.clone(), place.clone(), from.unwrap_or(origin)), Arc::clone(set));
         }
         next
     }
 
     pub fn clear_text_place_epochs(&mut self, table: &TableRef, place: &[u8]) {
         let epochs = &mut self.index_mut().text_epochs;
+        let absorbed: Vec<_> = epochs.absorbed.keys().filter(|(key, at, _)| key.table == *table && at == place).cloned().collect();
+        for key in absorbed {
+            epochs.absorbed.remove(&key);
+        }
         if let Some(keys) = epochs.by_place.remove(&(table.clone(), place.to_vec())) {
             for key in keys {
                 if let Some(removed) = epochs.images.remove(&(key.clone(), place.to_vec())) {
@@ -249,8 +313,11 @@ impl DbHead {
 
     fn retain_text_epochs(&mut self, mut retain: impl FnMut(&SectionKey, &[u8]) -> bool) {
         let epochs = &mut self.index_mut().text_epochs;
+        let absorbed = epochs.absorbed.iter().filter(|((key, place, _), _)| retain(key, place))
+            .map(|(key, epochs)| (key.clone(), Arc::clone(epochs))).collect();
         *epochs = TextEpochs::from_images(epochs.images.iter().filter(|((key, place), _)| retain(key, place))
             .map(|(key, epochs)| (key.clone(), Arc::clone(epochs))));
+        epochs.absorbed = absorbed;
     }
 }
 
@@ -258,6 +325,10 @@ impl Schema for TextEpochs {
     const NAME: &'static str = TEXT_EPOCHS_SNAPSHOT_NAME;
     const ID: SchemaId = TEXT_EPOCHS_SNAPSHOT_ID;
     const ANCESTORS: &'static [Ancestor<Self>] = &[
+        Ancestor {
+            id: SOURCE_TEXT_EPOCHS_ID,
+            decode_and_upgrade: Self::decode_sources,
+        },
         Ancestor {
             id: UNPARTITIONED_TEXT_EPOCHS_ID,
             decode_and_upgrade: Self::decode_unpartitioned,
@@ -283,24 +354,48 @@ impl Schema for TextEpochs {
     fn encode(&self) -> Result<Vec<u8>> {
         let places: BTreeMap<_, _> = self.images.iter().collect();
         let partitions_with_source_histories = codec().serialize(&places).map_err(|_| invalid())?;
-        Ok(proto::TextEpochsSnapshot { partitions_with_source_histories, ..Default::default() }.encode_to_vec())
+        // Empty where no place was ever split, so the snapshot of a database of one owner is the bytes it always was.
+        let absorbed_partials = if self.absorbed.is_empty() { Vec::new() } else {
+            let absorbed: BTreeMap<_, _> = self.absorbed.iter().collect();
+            codec().serialize(&absorbed).map_err(|_| invalid())?
+        };
+        Ok(proto::TextEpochsSnapshot { partitions_with_source_histories, absorbed_partials, ..Default::default() }.encode_to_vec())
     }
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {
         let snapshot = proto::TextEpochsSnapshot::decode(bytes).map_err(|_| invalid())?;
+        let mut epochs = Self::decode_own(&snapshot)?;
+        if !snapshot.absorbed_partials.is_empty() {
+            let bytes = &snapshot.absorbed_partials;
+            let absorbed: BTreeMap<(SectionKey, Vec<u8>, PartialOrigin), Arc<PlaceEpochs>> =
+                codec().with_limit(bytes.len() as u64).deserialize(bytes).map_err(|_| invalid())?;
+            if absorbed.is_empty() { return Err(invalid()); }
+            epochs.absorbed = absorbed.into_iter().collect();
+        }
+        Ok(epochs)
+    }
+}
+
+impl TextEpochs {
+    fn decode_own(snapshot: &proto::TextEpochsSnapshot) -> Result<Self> {
         if !snapshot.places.is_empty() || !snapshot.partitions.is_empty()
             || !snapshot.partitions_with_expiry.is_empty() || !snapshot.partitions_with_axes.is_empty()
             || !snapshot.partitions_with_sample_clocks.is_empty()
         {
             return Err(invalid());
         }
-        let bytes = snapshot.partitions_with_source_histories;
-        let places: BTreeMap<_, _> = codec().with_limit(bytes.len() as u64).deserialize(&bytes).map_err(|_| invalid())?;
+        let bytes = &snapshot.partitions_with_source_histories;
+        let places: BTreeMap<_, _> = codec().with_limit(bytes.len() as u64).deserialize(bytes).map_err(|_| invalid())?;
         Ok(Self::from_images(places))
     }
-}
 
-impl TextEpochs {
+    /// The layout before origin-keyed partials (SHARD-v2 R57 §3.1): every set is the owner's own, and none was absorbed.
+    fn decode_sources(bytes: &[u8]) -> Result<Self> {
+        let snapshot = proto::TextEpochsSnapshot::decode(bytes).map_err(|_| invalid())?;
+        if !snapshot.absorbed_partials.is_empty() { return Err(invalid()); }
+        Self::decode_own(&snapshot)
+    }
+
     fn decode_unpartitioned(bytes: &[u8]) -> Result<Self> {
         let snapshot = proto::TextEpochsSnapshot::decode(bytes).map_err(|_| invalid())?;
         if !snapshot.partitions.is_empty() || !snapshot.partitions_with_expiry.is_empty() || !snapshot.partitions_with_axes.is_empty()
@@ -456,7 +551,7 @@ mod tests {
         let snapshot = giver.index.text_epochs.encode()?;
         let reopened = DbHead::restore(&giver.snapshots()?, &crate::catalog::roots::host_inventory())?;
         let keep = |table: &TableRef, place: &[u8]| *table == key.table && place == b"place";
-        let receiver = open()?.with_handed_text_epochs(keep, &reopened.moved_text_epochs(keep));
+        let receiver = open()?.with_handed_text_epochs(keep, &reopened.moved_text_partials(keep));
         assert_eq!(receiver.index.text_epochs.encode()?, snapshot);
 
         let before = receiver.text_epochs(&key, b"place").unwrap();

@@ -114,10 +114,13 @@
         "rust/crates/shard/src/writer/adoption.rs"
       ],
       "require": {
-        "a handoff reads the giver's text epoch sets of the moved places from its head, whole (SHARD-v2 ix-stats, R27)": "let epochs = giver\\.meta\\.moved_text_epochs\\(whole\\);",
-        "the receiver's epoch sets of the moved places become exactly the giver's (SHARD-v2 ix-stats, R27)": "let meta = head\\.meta\\.with_handed_text_epochs\\(whole, &epochs\\)\\.with_handed_text_epochs\\(touched, &\\[\\]\\);\\s*self\\.rebase\\(head\\.with_meta\\(Arc::new\\(meta\\)\\)\\)",
+        "a handoff reads the giver's text partials of the places whose last cell it gives from its head, whole (SHARD-v2 ix-stats, R27, R57 §3.1)": "let replaced = giver\\.meta\\.moved_text_partials\\(replace\\);\\s*let absorbed = giver\\.meta\\.moved_text_partials\\(absorb\\);",
+        "a receiver that held no cell of the place takes the giver's text partial, one that did absorbs it under (giver shard, Place version) (SHARD-v2 R27, R57 §3.1)": "let mut meta = head\\.meta\\.with_handed_text_epochs\\(replace, &replaced\\);\\s*if let Some\\(origin\\) = handoff\\.origin\\(\\) \\{\\s*meta = meta\\.with_absorbed_text_epochs\\(absorb, origin, &absorbed\\);\\s*\\}",
         "an epoch handoff is keyed by the Place and writes nothing before the receiver's Place is durable (SHARD-v2 ix-stats, R27)": "fn carry_text_epochs\\([^{]*\\{\\s*if self\\.adopted\\(place\\) \\{\\s*return Ok\\(false\\);\\s*\\}\\s*self\\.require_placed\\(\\)\\?;",
         "a handoff counts as carrying when it moved a kept count or an epoch set, so the same flush covers both (SHARD-v2 ix-stats, R27)": "let counts = self\\.carry_kept_counts\\(giver, place, places\\)\\?;\\s*let epochs = self\\.carry_text_epochs\\(giver, place, places\\)\\?;\\s*Ok\\(counts \\|\\| epochs\\)"
+      },
+      "forbid": {
+        "a handoff of some cells of a place never drops the receiver's own text partial of it (SHARD-v2 R57 §3.1)": "with_handed_text_epochs\\([a-z_]+, &\\[\\]\\)"
       }
     },
     {
@@ -127,7 +130,8 @@
       "require": {
         "a head's epoch sets of some places are those it holds at them, each whole (SHARD-v2 ix-stats, R27)": "\\.filter\\(\\|\\(\\(key, place\\), _\\)\\| keep\\(&key\\.table, place\\)\\)\\s*\\.map\\(\\|\\(\\(key, place\\), epochs\\)\\| \\(key\\.clone\\(\\), place\\.clone\\(\\), Arc::clone\\(epochs\\)\\)\\)\\.collect\\(\\)",
         "a handed epoch set replaces the receiver's stale sets at the moved places and only those (SHARD-v2 ix-stats, R27)": "next\\.retain_text_epochs\\(\\|key, place\\| !keep\\(&key\\.table, place\\)\\);",
-        "a handed epoch set is installed only at a moved place (SHARD-v2 ix-stats, R27)": "if keep\\(&key\\.table, place\\) \\{\\s*next\\.index_mut\\(\\)\\.text_epochs\\.replace\\("
+        "a handed epoch set is installed only at a moved place (SHARD-v2 ix-stats, R27)": "let kept: Vec<_> = partials\\.iter\\(\\)\\.filter\\(\\|\\(key, place, \\.\\.\\)\\| keep\\(&key\\.table, place\\)\\)\\.collect\\(\\);",
+        "an absorbed text partial is set under its origin, so a replayed handoff never adds it twice (SHARD-v2 R57 §3.1)": "let stale: Vec<_> = absorbed\\.keys\\(\\)\\.filter\\(\\|\\(key, place, held\\)\\| keep\\(&key\\.table, place\\) && \\*held == origin\\)\\.cloned\\(\\)\\.collect\\(\\);\\s*for key in stale \\{\\s*absorbed\\.remove\\(&key\\);"
       }
     },
     {

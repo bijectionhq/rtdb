@@ -55,8 +55,7 @@ impl MovedPlaces {
     /// Whether the handoff moves the row `row`: the cell its base row lies at.
     pub fn holds(&self, row: &RowAddress) -> bool { self.holds_cell(self.places.cell(&row.table, &row.row_key)) }
 
-    /// Whether the handoff moves some cell of `place`, whole or in part: what makes the receiver's published statistics of the
-    /// place its owner's no longer (SHARD-v2 R57 §3.1).
+    /// Whether the handoff moves some cell of `place`, whole or in part.
     pub fn touches_place(&self, table: &TableRef, name: &[u8]) -> bool {
         match self.places.place(table, name).cells() {
             None => self.ranges.contains(&PlacedRange::Home),

@@ -17,4 +17,7 @@ message TextEpochsSnapshot {
   bytes partitions_with_sample_clocks = 5;
   // Sample clocks and retained numeric contribution histories keyed by source version.
   bytes partitions_with_source_histories = 6;
+  // SHARD-v2 R57 §3.1: the partials this owner absorbed from the owners that handed it their last cell of a place, keyed by
+  // projection, place and origin (giver shard, version of the Place that moved it). Empty where no place was ever split.
+  bytes absorbed_partials = 7;
 }

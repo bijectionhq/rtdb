@@ -202,7 +202,7 @@
         "rust/crates/fold-persisted/src/history/text_epochs.rs"
       ],
       "require": {
-        "the authenticated checkpoint persists the sampled axis values across reopen": "(?s)let partitions_with_source_histories = codec\\(\\)\\.serialize\\(&places\\)\\.map_err\\(\\|_\\| invalid\\(\\)\\)\\?;\\s*Ok\\(proto::TextEpochsSnapshot \\{ partitions_with_source_histories, \\.\\.Default::default\\(\\) \\}\\.encode_to_vec\\(\\)\\).*?let bytes = snapshot\\.partitions_with_source_histories;"
+        "the authenticated checkpoint persists the sampled axis values across reopen": "(?s)let partitions_with_source_histories = codec\\(\\)\\.serialize\\(&places\\)\\.map_err\\(\\|_\\| invalid\\(\\)\\)\\?;.*?Ok\\(proto::TextEpochsSnapshot \\{ partitions_with_source_histories, absorbed_partials, \\.\\.Default::default\\(\\) \\}\\.encode_to_vec\\(\\)\\).*?let bytes = &snapshot\\.partitions_with_source_histories;"
       }
     },
     {

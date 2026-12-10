@@ -1188,8 +1188,8 @@ class ShellTests(unittest.TestCase):
              "if text_erase.is_some_and(|evidence| evidence.covers(&target.key, &place)) { continue; }",
              ("", "if text_erase.is_some() { continue; }")),
             ("the authenticated checkpoint persists the sampled axis values across reopen",
-             "let bytes = snapshot.partitions_with_source_histories;",
-             ("let bytes = snapshot.partitions_with_axes;", "let bytes = snapshot.partitions_with_sample_clocks;")),
+             "let bytes = &snapshot.partitions_with_source_histories;",
+             ("let bytes = &snapshot.partitions_with_axes;", "let bytes = &snapshot.partitions_with_sample_clocks;")),
             ("source provenance and its label corpus apply the same signed transition",
              "history.apply(at, &changes)?;",
              ("", "history.apply(at, &SourceDeltas::new())?;")),
@@ -9258,14 +9258,18 @@ class ShellTests(unittest.TestCase):
 
     def test_a_kept_total_carry_moves_with_its_place_from_the_givers_head_and_is_durable_before_adopted(self):
         shell = "shard-kept-totals"
+        self.check_forbidden_replacements(shell,
+            "a handoff of some cells of a place never drops the receiver's own text partial of it (SHARD-v2 R57 §3.1)",
+            "let mut meta = head.meta.with_handed_text_epochs(replace, &replaced);",
+            ("let mut meta = head.meta.with_handed_text_epochs(replace, &replaced).with_handed_text_epochs(absorb, &[]);",))
         durable = "    // The giver is the only copy of the carries until home's root holds them: it is disposed of only once they are durable.\n    if !carries_durable {\n"
         stats = "SHARD-v2 ix-stats, R27"
         for law, original, mutants in (
-            (f"a handoff reads the giver's text epoch sets of the moved places from its head, whole ({stats})",
-             "let epochs = giver.meta.moved_text_epochs(whole);", ("let epochs = Vec::new();",)),
-            (f"the receiver's epoch sets of the moved places become exactly the giver's ({stats})",
-             "let meta = head.meta.with_handed_text_epochs(whole, &epochs).with_handed_text_epochs(touched, &[]);",
-             ("let meta = head.meta.as_ref().clone();", "let meta = head.meta.with_handed_text_epochs(whole, &epochs);")),
+            (f"a handoff reads the giver's text partials of the places whose last cell it gives from its head, whole ({stats}, R57 §3.1)",
+             "let replaced = giver.meta.moved_text_partials(replace);", ("let replaced = Vec::new();", "let replaced = head.meta.moved_text_partials(replace);")),
+            ("a receiver that held no cell of the place takes the giver's text partial, one that did absorbs it under (giver shard, Place version) (SHARD-v2 R27, R57 §3.1)",
+             "            meta = meta.with_absorbed_text_epochs(absorb, origin, &absorbed);",
+             ("            meta = meta.with_handed_text_epochs(absorb, &absorbed);", "            let _ = origin;")),
             (f"an epoch handoff is keyed by the Place and writes nothing before the receiver's Place is durable ({stats})",
              "fn carry_text_epochs(&mut self, giver: &HeadState, place: Version, places: &[PlaceRange]) -> Result<bool> {\n        if self.adopted(place) {\n            return Ok(false);\n        }\n        self.require_placed()?;",
              ("fn carry_text_epochs(&mut self, giver: &HeadState, place: Version, places: &[PlaceRange]) -> Result<bool> {\n        if self.adopted(place) {\n            return Ok(false);\n        }",
@@ -9278,8 +9282,11 @@ class ShellTests(unittest.TestCase):
             (f"a handed epoch set replaces the receiver's stale sets at the moved places and only those ({stats})",
              "next.retain_text_epochs(|key, place| !keep(&key.table, place));", ("next.retain_text_epochs(|_, place| true);",)),
             (f"a handed epoch set is installed only at a moved place ({stats})",
-             "if keep(&key.table, place) {\n                next.index_mut().text_epochs.replace(",
-             ("if true {\n                next.index_mut().text_epochs.replace(",)),
+             "let kept: Vec<_> = partials.iter().filter(|(key, place, ..)| keep(&key.table, place)).collect();",
+             ("let kept: Vec<_> = partials.iter().collect();",)),
+            ("an absorbed text partial is set under its origin, so a replayed handoff never adds it twice (SHARD-v2 R57 §3.1)",
+             "        for key in stale {\n            absorbed.remove(&key);",
+             ("        for key in stale {\n            let _ = key;",)),
             (f"an adoption publishes the receiver's carries and epoch sets before it appends its Adopted, whoever calls it ({stats})",
              "    receiver.publish_carries(flush, carried).await?;\n    receiver.append_adopted",
              ("    receiver.append_adopted", "    let _ = (flush, carried);\n    receiver.append_adopted")),

@@ -272,40 +272,48 @@ impl ShardWriter {
     /// receiver holds nothing before its `Place` ([`Self::require_placed`]). The counts reach the receiver's own root with
     /// its next flush, as the census it rebases at the split does.
     ///
-    /// The moved places' text statistics epoch sets travel in the same step (SHARD-v2 ix-stats, R27): each place's set,
-    /// whole, from the giver's head into the receiver's, so the same flush-before-`Adopted` makes both durable. Answers
-    /// whether the handoff carried a kept count or an epoch set, which is what its caller flushes for.
+    /// The moved places' text statistics partials travel in the same step (SHARD-v2 ix-stats, R27, R57 §3.1), so the same
+    /// flush-before-`Adopted` makes both durable. Answers whether the handoff carried a kept count or a text partial, which is
+    /// what its caller flushes for.
     pub(crate) fn carry_kept_totals(&mut self, giver: &HeadState, place: Version, places: &[PlaceRange]) -> Result<bool> {
         let counts = self.carry_kept_counts(giver, place, places)?;
         let epochs = self.carry_text_epochs(giver, place, places)?;
         Ok(counts || epochs)
     }
 
-    /// Carries the moved places' text statistics epoch sets, per (key, place), opaquely and whole: no label is picked,
-    /// merged or summed here (SHARD-v2 ix-stats, R27, R36). Keyed by the `Place` like the counts: adopted, it does
-    /// nothing, and repeated before the `Adopted` it replaces the receiver's sets with the same giver's sets.
-    ///
-    /// A set is the total of the place only while one shard owns the whole of it (SHARD-v2 R57 §3.1): the set of a place the
-    /// handoff moves whole is the giver's, and moves. A handoff that moves some cells of a place and not all of them leaves the
-    /// receiver's set of that place **dropped**, never merged, since a set cannot be summed here without relabelling its
-    /// epochs: a place several shards own is read from its sections at the cut, and its set is published again by its owner
-    /// once one shard owns it whole.
+    /// Carries the moved places' text statistics as the giver's partial of each, per (key, place), opaquely and whole: no
+    /// label is picked, merged or summed here (SHARD-v2 ix-stats, R27, R36, R57 §3.1). A giver's partial moves only with its
+    /// last cell of the place, as a kept count's does ([`MovedPlaces::partials`]): a receiver that held no cell of the place
+    /// takes it as its own, dropping any stale copy; one that did keeps its own partial and absorbs the giver's beside it under
+    /// (giver shard, `Place` version). A handoff that moves some cells of a place and leaves the giver others moves no partial:
+    /// the giver keeps its own, which still counts the rows it handed off, and the receiver keeps its own, to which the moved
+    /// rows' later changes come as signed deltas. Nothing is recounted. Keyed by the `Place` like the counts: adopted, it does
+    /// nothing, and repeated before the `Adopted` it sets the same partials again.
     fn carry_text_epochs(&mut self, giver: &HeadState, place: Version, places: &[PlaceRange]) -> Result<bool> {
         if self.adopted(place) {
             return Ok(false);
         }
         self.require_placed()?;
-        let moved = MovedPlaces::new(places, Locator::new(self.pipeline.durable().head(), self.typed_places));
-        let whole = |table: &rtdb_value::id::TableRef, at: &[u8]| moved.holds_carry(table, at);
-        let touched = |table: &rtdb_value::id::TableRef, at: &[u8]| moved.touches_place(table, at) && !moved.holds_carry(table, at);
-        let epochs = giver.meta.moved_text_epochs(whole);
         let head = self.pipeline.durable().head().clone();
-        if epochs.is_empty() && head.meta.moved_text_epochs(whole).is_empty() && head.meta.moved_text_epochs(touched).is_empty() {
+        let moved = MovedPlaces::new(places, Locator::new(&head, self.typed_places));
+        let placement = head.meta.shard_placement().clone();
+        let handoff = moved.partials(&placement, self.shard, place.0)?;
+        let replace = |table: &rtdb_value::id::TableRef, at: &[u8]| handoff.replaces(table, at);
+        let absorb = |table: &rtdb_value::id::TableRef, at: &[u8]| handoff.absorbs(table, at);
+        let replaced = giver.meta.moved_text_partials(replace);
+        let absorbed = giver.meta.moved_text_partials(absorb);
+        let stale = head.meta.moved_text_partials(replace);
+        handoff.finish()?;
+        if replaced.is_empty() && absorbed.is_empty() && stale.is_empty() {
             return Ok(false);
         }
-        let meta = head.meta.with_handed_text_epochs(whole, &epochs).with_handed_text_epochs(touched, &[]);
+        let mut meta = head.meta.with_handed_text_epochs(replace, &replaced);
+        if let Some(origin) = handoff.origin() {
+            meta = meta.with_absorbed_text_epochs(absorb, origin, &absorbed);
+        }
+        handoff.finish()?;
         self.rebase(head.with_meta(Arc::new(meta)))?;
-        Ok(!epochs.is_empty())
+        Ok(!replaced.is_empty() || !absorbed.is_empty())
     }
 
     /// Carries the kept-total counts of the places a handoff moves, as the giver's partial of each (SHARD-v2 R57 §3.1): a

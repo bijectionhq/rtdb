@@ -1373,3 +1373,43 @@ async fn a_kept_event_the_giver_settled_settles_nothing_at_the_receiver_after_a_
     two.carry_kept_totals(one.head(), handoff.place, &[split_half(false)]).unwrap();
     assert!(two.head().meta.kept_event_settled(&event), "a replay of the handoff changes nothing");
 }
+
+/// SHARD-v2 R57 §3.1 (the lane-2 bug): a handoff of some cells of a place leaves the receiver's own text partial of it in
+/// place, never dropped and never replaced by the giver's, and the giver keeps its own; a handoff of the giver's last cell
+/// absorbs the giver's partial beside the receiver's under (giver shard, `Place` version), and a replay sets it again.
+#[tokio::test]
+async fn a_partial_text_handoff_keeps_the_receiver_s_own_partial_and_absorbs_the_giver_s_last() {
+    let database = Database::new();
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    database.home.place(vec![split_half(true)], ShardId(2), 1).await.unwrap();
+    let mut one = database.writer(ShardId(1), 1).await.with_typed_places(split_places);
+    let mut two = database.writer(ShardId(2), 1).await.with_typed_places(split_places);
+    one.catch_up().await.unwrap();
+    two.catch_up().await.unwrap();
+    let giver_log = own_log_of(&database, ShardId(1)).await;
+    with_epochs(&mut one, &[(b"split", 640)]);
+    with_epochs(&mut two, &[(b"split", 90)]);
+    let partials = |writer: &ShardWriter| writer.head().meta.text_partials(&epoch_key(), b"split")
+        .map(|(origin, epochs)| (origin, epochs.statistics(Version(1), &[]).map(|(_, statistics)| statistics.documents)))
+        .collect::<Vec<_>>();
+    assert_eq!(partials(&two), vec![(None, Some(90))]);
+
+    // Guessed fixture: the lower quarter of the lower half moves first, so the giver keeps a cell of the place.
+    let first = 0x5000_0000u64 << 32;
+    let quarter_of_half = PlaceRange::Cells { start: first.to_be_bytes(), end: Some((first | 0x4000_0000).to_be_bytes()) };
+    let some = split(&database.home, &mut one, ShardId(2), vec![quarter_of_half.clone()]).await.unwrap();
+    two.catch_up().await.unwrap();
+    assert!(!two.carry_kept_totals(one.head(), some.place, &[quarter_of_half]).unwrap(), "a handoff of some cells moves no partial");
+    assert_eq!(partials(&two), vec![(None, Some(90))], "the receiver keeps its own partial of the place it now shares");
+    assert_eq!(partials(&one), vec![(None, Some(640))], "the giver keeps its own, which still counts the rows it handed off");
+
+    let rest = PlaceRange::Cells { start: (first | 0x4000_0000).to_be_bytes(), end: Some((first | 0x8000_0000).to_be_bytes()) };
+    let last = split(&database.home, &mut one, ShardId(2), vec![rest.clone()]).await.unwrap();
+    two.catch_up().await.unwrap();
+    assert!(two.carry_kept_totals(one.head(), last.place, &[rest.clone()]).unwrap(), "the giver's last cell moves its partial");
+    let absorbed = vec![(None, Some(90)), (Some((1, last.place.0)), Some(640))];
+    assert_eq!(partials(&two), absorbed, "absorbed beside the receiver's own, under the giver and the Place version");
+    assert!(two.carry_kept_totals(one.head(), last.place, &[rest]).unwrap());
+    assert_eq!(partials(&two), absorbed, "a replay sets the absorbed partial again, never adds it twice");
+    drop(giver_log);
+}
