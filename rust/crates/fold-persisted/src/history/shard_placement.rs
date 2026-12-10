@@ -114,6 +114,11 @@ pub struct ShardPlacement {
     /// ranges and epoch, and a failover's `Place` moves it with the epoch.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     seats: BTreeMap<u32, String>,
+    /// Every database that held a shard's stream and gave it back (`Stream` of the nil id, or of another database), by
+    /// shard number: the earlier storage incarnations of the shard (SHARD-v2 R1). A history floor receipt covers a shard
+    /// only once each of them is collected or gone, so the record outlives the merge that retired the database.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    retired: BTreeMap<u32, BTreeSet<[u8; 16]>>,
     /// Every state of the map since this one began, for [`ShardPlacement::owner_at`]; not persisted.
     #[serde(skip)]
     trail: PlacementTrail,
@@ -187,7 +192,12 @@ impl ShardPlacement {
         self.version == 0 && self.ranges.is_empty() && self.epochs.is_empty() && self.streams.is_empty() && self.prepared.is_empty()
             && self.lease.is_none() && self.mark_w.is_none() && self.last_grants.is_empty() && self.fences.is_empty()
             && self.erased_units.is_empty()
-            && self.seats.is_empty()
+            && self.seats.is_empty() && self.retired.is_empty()
+    }
+
+    /// The databases that held `shard`'s stream before its current one, in database order (SHARD-v2 R1).
+    pub fn retired_of(&self, shard: ShardId) -> impl Iterator<Item = uuid::Uuid> + '_ {
+        self.retired.get(&shard.0).into_iter().flatten().map(|database| uuid::Uuid::from_bytes(*database))
     }
 
     /// The node that holds `shard`'s writer seat, as its newest `Place` recorded it; `None` for home, for a shard that
@@ -268,6 +278,9 @@ impl ShardPlacement {
             return Err(Anomaly::from_code(crate::errors::TRANSACTION_ORDER, "A Stream folds above the shard's last one"));
         }
         self.prepared.remove(&shard.0);
+        if let Some(gave) = self.streams.get(&shard.0).map(|current| current.database).filter(|gave| *gave != database) {
+            self.retired.entry(shard.0).or_default().insert(gave);
+        }
         if database == [0; 16] {
             self.streams.remove(&shard.0);
         } else {
@@ -525,6 +538,9 @@ impl Schema for ShardPlacement {
                 digest: Some(digest.to_vec()), version: Some(version),
             }).collect(),
             seats: self.seats.iter().map(|(&shard, node)| proto::ShardSeatEntry { shard: Some(shard), node: Some(node.clone()) }).collect(),
+            retired: self.retired.iter().flat_map(|(&shard, databases)| databases.iter().map(move |database| proto::RetiredStreamEntry {
+                shard: Some(shard), database: Some(database.to_vec()),
+            })).collect(),
         }.encode_to_vec())
     }
 
@@ -565,6 +581,14 @@ impl Schema for ShardPlacement {
             Ok(streams)
         };
         let seats = snapshot_seats(snapshot.seats, &epochs)?;
+        let mut retired = BTreeMap::<u32, BTreeSet<[u8; 16]>>::new();
+        for entry in snapshot.retired {
+            let shard = not_home(entry.shard.ok_or_else(|| field("a retired stream's shard"))?)?;
+            let database: [u8; 16] = entry.database.and_then(|bytes| bytes.try_into().ok()).ok_or_else(|| field("a 16-byte retired database"))?;
+            if database == [0; 16] || !retired.entry(shard).or_default().insert(database) {
+                return Err(invalid_snapshot("A shard retires a database once, and never the nil id"));
+            }
+        }
         Ok(Self {
             version: snapshot.version.ok_or_else(|| field("its version"))?,
             ranges,
@@ -580,6 +604,7 @@ impl Schema for ShardPlacement {
             fences: versions_by_shard(snapshot.fences.into_iter().map(|entry| (entry.shard, entry.version)), "a fence")?,
             erased_units: erased_units(snapshot.erased_units)?,
             seats,
+            retired,
             trail: PlacementTrail::default(),
         })
     }
@@ -748,6 +773,12 @@ mod tests {
         assert_eq!(placement.stream(ShardId(1), [8; 16], 4).unwrap_err().code.name, "rtdb/transaction-order");
         placement.stream(ShardId(1), [0; 16], 9).unwrap();
         assert_eq!(placement.stream_of(ShardId(1)), None, "the nil id gives the stream back to home's log");
+        assert_eq!(placement.retired_of(ShardId(1)).collect::<Vec<_>>(), vec![uuid::Uuid::from_bytes([9; 16])], "the database it held is retired, not forgotten");
+        let decoded = ShardPlacement::try_decode(&placement.encode().unwrap()).unwrap();
+        assert_eq!(decoded.retired_of(ShardId(1)).collect::<Vec<_>>(), placement.retired_of(ShardId(1)).collect::<Vec<_>>());
+        placement.prepare(ShardId(1), [7; 16], 10).unwrap();
+        placement.stream(ShardId(1), [7; 16], 11).unwrap();
+        assert_eq!(placement.retired_of(ShardId(1)).count(), 1, "a database that never held the stream back is not retired");
         assert_eq!(placement.prepare(ShardId::HOME, [1; 16], 10).unwrap_err().code.name, PLACEMENT_INVALID);
         assert_eq!(placement.stream(ShardId::HOME, [1; 16], 10).unwrap_err().code.name, PLACEMENT_INVALID);
     }

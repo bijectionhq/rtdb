@@ -153,6 +153,15 @@ impl DomainReclaim for DomainCollection {
         self.reach.collect(&self.erasure(opener), log, head).await
     }
 
+    async fn collect_with_shard_evidence(
+        &self, opener: &DatabaseOpener, log: &DatabaseLog, head: &Versioned<Head>, evidence: &[rtdb_writer::reclaim::ShardEvidence],
+    ) -> Result<()> {
+        let evidence: Vec<_> = evidence.iter().map(|proof| rtdb_erasure::ShardCollectionEvidence {
+            shard: proof.shard, placement_epoch: proof.placement_epoch, collected_before: proof.collected_before,
+        }).collect();
+        self.reach.collect_with_shard_evidence(&self.erasure(opener), log, head, &evidence).await
+    }
+
     async fn run_erasures(&self, opener: &DatabaseOpener, time: &KeeperTime, issuer: Uuid) -> Result<()> {
         self.reach.run_erasures(&self.erasure(opener), time, issuer).await
     }

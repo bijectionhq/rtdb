@@ -157,7 +157,7 @@
   "rtdb.fold.ShardPlacementSnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "ShardPlacement",
-   "schema_id": "proto:57a4d77c933e411142d88ff4b1378516c1972d08066aa55e4f0cae0cc24dea15",
+   "schema_id": "proto:ccd74b3505b4ce865232e60f9c9af603dba223f16f30a77bf86fff155527cfa3",
    "ancestors": [],
    "proto_scope": "rtdb.fold.ShardPlacementSnapshot"
   },
@@ -3815,6 +3815,8 @@
    "rtdb.fold.RetentionSnapshot.raised_time=5",
    "rtdb.fold.RetentionSnapshot.scoped=1",
    "rtdb.fold.RetentionSnapshot.window_micros=3",
+   "rtdb.fold.RetiredStreamEntry.database=2",
+   "rtdb.fold.RetiredStreamEntry.shard=1",
    "rtdb.fold.RootPublish.chain=4",
    "rtdb.fold.RootPublish.codec=3",
    "rtdb.fold.RootPublish.fold=5",
@@ -3889,6 +3891,7 @@
    "rtdb.fold.ShardPlacementSnapshot.mark_w=7",
    "rtdb.fold.ShardPlacementSnapshot.prepared=5",
    "rtdb.fold.ShardPlacementSnapshot.ranges=2",
+   "rtdb.fold.ShardPlacementSnapshot.retired=12",
    "rtdb.fold.ShardPlacementSnapshot.seats=11",
    "rtdb.fold.ShardPlacementSnapshot.streams=4",
    "rtdb.fold.ShardPlacementSnapshot.version=1",
@@ -5536,6 +5539,7 @@
    "rtdb.fold.RestoreEntry",
    "rtdb.fold.RestoreMarkEntry",
    "rtdb.fold.RetentionSnapshot",
+   "rtdb.fold.RetiredStreamEntry",
    "rtdb.fold.RootPublish",
    "rtdb.fold.RunEndEncodedType",
    "rtdb.fold.ScalarTypeEntry",

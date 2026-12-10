@@ -264,6 +264,70 @@ impl Sharded {
         Ok(rose)
     }
 
+    /// Runs a collection pass over each shard's own database (SHARD-v2 R1 at N > 1): the segments and files below the raised
+    /// floor that a shard's trim and floor raise made collectable go in the shard's own Logkeeper database, which certifies
+    /// what it collected on its own head ([`ShardDatabases::storage`]). A pass that fails changes nothing and is tried again
+    /// by the next collection of home.
+    pub(crate) async fn collect_own_databases(&self, reclaim: &dyn crate::reclaim::WriterReclaim) {
+        for (shard, stream) in self.home.placement().own_streams() {
+            let Some(log) = self.own.database_log(stream.database()) else { continue };
+            let collected = async {
+                let observed = log.observe_head().await.map_err(rtdb_log::log_error)?;
+                reclaim.collect(&log, &observed.head).await
+            }.await;
+            if let Err(error) = collected {
+                tracing::warn!(code = %error.code.name, shard = shard.0, "Could not collect a shard's own database");
+            }
+        }
+    }
+
+    /// What each shard has collected, on home's position line (SHARD-v2 R1 at N > 1, A13, A21; see [`super::collection_evidence`]
+    /// for the rules): one value per shard the placement names, at the shard's placement epoch. A shard that cannot show
+    /// its collection, a silent one, one with an incarnation not yet gone, is left out, which leaves home's history floor
+    /// receipt pending: nothing is claimed that a shard has not done. Empty while no floor was raised.
+    pub(crate) async fn collection_evidence(&self) -> Vec<crate::reclaim::ShardEvidence> {
+        let Some(raised) = self.home_head().and_then(|head| head.meta.raised_floor()) else { return Vec::new() };
+        let raised = Version(raised.position);
+        let placement = self.home.placement();
+        let mut evidence = Vec::new();
+        for shard in placement.shards() {
+            let Some(placement_epoch) = placement.epoch(shard) else { continue };
+            let view = self.storage_view(&placement, shard).await;
+            if let Some(collected_before) = super::collection_evidence::home_line(&view, raised) {
+                evidence.push(crate::reclaim::ShardEvidence { shard, placement_epoch, collected_before });
+            }
+        }
+        evidence
+    }
+
+    /// What home reads of `shard`'s storage: the database that holds its stream now, with its newest root and, where no root
+    /// covers its log, its frames; and each database that held the stream before. Every database is read where it lies, in
+    /// the pool, so a shard whose writer runs on another node is read the same way.
+    async fn storage_view(&self, placement: &ShardPlacement, shard: ShardId) -> super::collection_evidence::ShardStorageView {
+        use super::collection_evidence::{CurrentIncarnation, ShardStorageView, covering_root};
+        let mut retired = Vec::new();
+        for database in placement.retired_of(shard) {
+            retired.push(self.own.storage(database).await.ok());
+        }
+        let current = match placement.stream_of(shard) {
+            None => None,
+            Some(stream) => {
+                let (database, since) = (stream.database(), Version(stream.since));
+                let root = self.roots.get(&shard).cloned();
+                let frames = if covering_root(root.as_ref(), since).is_some() {
+                    Some(Vec::new())
+                } else {
+                    match self.own.reader(database).await {
+                        Ok(log) => log.stream_end(shard, since).await.ok(),
+                        Err(_) => None,
+                    }
+                };
+                Some(CurrentIncarnation { storage: self.own.storage(database).await.ok(), since, root, frames })
+            }
+        };
+        ShardStorageView { current, retired }
+    }
+
     /// The shards running here, home included, at rest or as tasks.
     pub fn shards(&self) -> BTreeSet<ShardId> { self.writers.keys().chain(self.lanes.keys()).copied().collect() }
 

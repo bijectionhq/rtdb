@@ -251,6 +251,14 @@ impl ByReachability {
         Reclamation::over(storage, KeeperTime::new(log)).with_retirement_opt(self.retirement.as_ref()).collect_confirmed(log, head).await.map(drop)
     }
 
+    /// [`Self::collect`] of a database of more than one shard, given what each shard has collected (SHARD-v2 R1).
+    pub async fn collect_with_shard_evidence(
+        &self, storage: &ErasureStorage, log: &DatabaseLog, head: &Versioned<Head>, evidence: &[ShardCollectionEvidence],
+    ) -> Result<()> {
+        Reclamation::over(storage, KeeperTime::new(log)).with_retirement_opt(self.retirement.as_ref())
+            .collect_confirmed_with_shard_evidence(log, head, evidence).await.map(drop)
+    }
+
     pub async fn run_erasures(&self, storage: &ErasureStorage, time: &KeeperTime, issuer: Uuid) -> Result<()> {
         Collector::over(storage, time.clone()).run_erasures(issuer).await.map(drop)
     }

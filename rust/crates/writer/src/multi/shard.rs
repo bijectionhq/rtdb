@@ -28,6 +28,7 @@
 //! (`writer/src/multi/sequencer.rs`) with no gate, writes no `Place`, and its log holds one stream.
 
 mod catalog_flush;
+mod collection_evidence;
 mod claims;
 mod exact;
 mod family;
@@ -66,7 +67,7 @@ use std::sync::Arc;
 
 pub use home::{ATTACH_TTL, Attached, Home, HomeResume, LEASE_MICROS, LEASE_VERSIONS, MARK_BACKSTOP, MARK_FULL_EVERY, PendingGlobal, SHARD_LEASE_DUE};
 pub use own_log::{
-    MemoryShardDatabases, OwnLogPort, SHARD_TAIL_OVER_U, ShardDatabases, adopt_own, copied, copied_within, dispose_prepared, fail_over_own,
+    MemoryShardDatabases, OwnLogPort, OwnStorage, SHARD_TAIL_OVER_U, ShardDatabases, adopt_own, copied, copied_within, dispose_prepared, fail_over_own,
     merge_own_into_home, own_tail,
 };
 pub use own_db::LogShardDatabases;

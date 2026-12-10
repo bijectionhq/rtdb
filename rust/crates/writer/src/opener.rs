@@ -355,6 +355,13 @@ impl crate::reclaim::WriterReclaim for DatabaseOpener {
         self.reclaim.collect(self, log, head).await
     }
 
+    async fn collect_with_shard_evidence(
+        &self, log: &rtdb_log::DatabaseLog, head: &logkeeper_contract::Versioned<logkeeper_contract::Head>,
+        evidence: &[crate::reclaim::ShardEvidence],
+    ) -> Result<()> {
+        self.reclaim.collect_with_shard_evidence(self, log, head, evidence).await
+    }
+
     async fn run_erasures(&self, time: &rtdb_log::KeeperTime, issuer: Uuid) -> Result<()> {
         self.reclaim.run_erasures(self, time, issuer).await
     }

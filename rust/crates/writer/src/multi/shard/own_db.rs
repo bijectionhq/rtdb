@@ -34,7 +34,7 @@ use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, coord::WriterEp
 use uuid::Uuid;
 
 use super::home_log::{HomeLog, SegmentHomeLog};
-use super::own_log::ShardDatabases;
+use super::own_log::{OwnStorage, ShardDatabases};
 
 /// How many times a disposal reads the head again after it moved or reported another end.
 const DISPOSE_ATTEMPTS: usize = 4;
@@ -172,6 +172,21 @@ impl ShardDatabases for LogShardDatabases {
         }
         Err(Anomaly::from_code(crate::multi::shard::errors::DISPOSE_HEAD_MOVED, "The shard database's head kept moving while it was disposed of"))
     }
+
+    /// The position of `database`'s own log below which its head certifies every copy collected
+    /// ([`rtdb_log::restorable_floor::RetainedHistory`]). A database whose head is gone is erased; one that ended is
+    /// disposed of and its erasure is not finished, so it certifies nothing yet.
+    async fn storage(&self, database: Uuid) -> Result<OwnStorage> {
+        match self.log_of(database).head().await {
+            Err(Refusal::NotFound) => Ok(OwnStorage::Gone),
+            Err(error) => Err(log_anomaly(error)),
+            Ok(head) if matches!(head.value, Head::End { .. }) => Err(ended()),
+            Ok(head) => rtdb_log::restorable_floor::RetainedHistory::from_head(&head)
+                .map(|history| OwnStorage::Collected(history.collected_before)).map_err(log_anomaly),
+        }
+    }
+
+    fn database_log(&self, database: Uuid) -> Option<DatabaseLog> { Some(self.log_of(database)) }
 
     /// A read-only seat on the segment the head names, above the fenced segments down to its newest root object: it
     /// reads the stream back and appends nothing (`Seat::reading`).

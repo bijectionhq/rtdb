@@ -3516,6 +3516,87 @@ class ShellTests(unittest.TestCase):
             "admission.require_cut(version)?;\n    for (_, head) in &heads {",
             ("for (_, head) in &heads {",))
 
+    def test_a_shards_collected_prefix_is_evidence_on_homes_line_for_every_storage_incarnation(self):
+        shell = "floor-evidence"
+        self.check_rejected_replacements(
+            shell, "a shard shows collection only while every retired incarnation of it is gone (SHARD-v2 R1)",
+            "if !view.retired.iter().all(|retired| matches!(retired, Some(OwnStorage::Gone))) {",
+            ("if !view.retired.iter().any(|retired| matches!(retired, Some(OwnStorage::Gone))) {",
+             "if !view.retired.iter().all(|retired| !matches!(retired, None)) {",))
+        self.check_rejected_replacements(
+            shell, "a shard whose database certified no position, or cannot be read, shows nothing (SHARD-v2 R1)",
+            "let Some(OwnStorage::Collected(collected)) = current.storage else { return None };",
+            ("let Some(OwnStorage::Collected(collected)) = current.storage else { return Some(Lsn(raised.0)) };",
+             "let collected = match current.storage { Some(OwnStorage::Collected(collected)) => collected, _ => u64::MAX };",))
+        self.check_rejected_replacements(
+            shell, "a log collected past its root's checkpoint maps to the root's frontier, never beyond it (SHARD-v2 R1)",
+            "Some(root) if collected > root.through.0 => Some(Lsn(root.frontier.0)),",
+            ("Some(root) if collected >= root.through.0 => Some(Lsn(root.frontier.0)),",
+             "Some(root) if collected > root.through.0 => Some(Lsn(raised.0)),",))
+        self.check_rejected_replacements(
+            shell, "a log collected short of its root's checkpoint claims no more than its Stream's version (SHARD-v2 R1)",
+            "Some(_) => Some(Lsn(current.since.0)),",
+            ("Some(_) => Some(Lsn(raised.0)),",))
+        self.check_rejected_replacements(
+            shell, "an unrooted log maps its first uncollected frame, and an unreadable one shows nothing (SHARD-v2 R1)",
+            "frames.iter().find(|frame| frame.lsn.0 >= collected).map_or(raised.0, |frame| frame.version.0)",
+            ("frames.iter().find(|frame| frame.lsn.0 >= collected).map_or(raised.0, |frame| raised.0)",
+             "frames.iter().find(|frame| frame.lsn.0 > collected).map_or(raised.0, |frame| frame.version.0)",))
+        self.check_rejected_replacements(
+            shell, "each shard the placement names reports at its placement epoch, and one that shows nothing is left out (SHARD-v2 R1)",
+            "if let Some(collected_before) = super::collection_evidence::home_line(&view, raised) {",
+            ("if let Some(collected_before) = super::collection_evidence::home_line(&view, raised).or(Some(Lsn(raised.0))) {",))
+        self.check_rejected_replacements(
+            shell, "every storage incarnation a shard retired is read before the shard reports (SHARD-v2 R1)",
+            "for database in placement.retired_of(shard) {",
+            ("for database in std::iter::empty::<uuid::Uuid>() {",))
+        self.check_rejected_replacements(
+            shell, "a shard's evidence is read from the database that holds its stream now, with its newest root",
+            "let root = self.roots.get(&shard).cloned();",
+            ("let root = None::<ShardRoot>;",))
+        self.check_rejected_replacements(
+            shell, "a stream given back, or replaced, retires the database that held it and the placement keeps it (SHARD-v2 R1)",
+            "self.retired.entry(shard.0).or_default().insert(gave);",
+            ("drop(gave);",))
+        self.check_rejected_replacements(
+            shell, "the placement snapshot carries the retired databases of each shard",
+            "retired: self.retired.iter().flat_map(",
+            ("retired: Vec::new().into_iter().flat_map(",))
+        self.check_rejected_replacements(
+            shell, "a shard database whose head is gone is erased, and one that ended is not yet (SHARD-v2 R1)",
+            "Ok(head) if matches!(head.value, Head::End { .. }) => Err(ended()),",
+            ("Ok(head) if matches!(head.value, Head::End { .. }) => Ok(OwnStorage::Gone),",))
+        self.check_rejected_replacements(
+            shell, "a shard database's collected position is the one its head certifies",
+            "OwnStorage::Collected(history.collected_before)",
+            ("OwnStorage::Collected(history.in_force.position)",))
+        self.check_rejected_replacements(
+            shell, "shard databases that certify no collection refuse, and the shard shows nothing (SHARD-v2 R1)",
+            "Err(Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED, \"These shard databases certify no collection\"))",
+            ("Ok(OwnStorage::Gone)",))
+        self.check_rejected_replacements(
+            shell, "a database of shards collects with every shard's evidence, and a database of one shard with none (SHARD-v2 R1, N = 1)",
+            "return reclaim.collect_with_shard_evidence(&seat.log, &head, &evidence).await;",
+            ("return reclaim.collect_with_shard_evidence(&seat.log, &head, &[]).await;",
+             "return reclaim.collect(&seat.log, &head).await;",))
+        self.check_rejected_replacements(
+            shell, "a database of shards collects with every shard's evidence, and a database of one shard with none (SHARD-v2 R1, N = 1)",
+            "        reclaim.collect(&seat.log, &head).await\n",
+            ("        reclaim.collect_with_shard_evidence(&seat.log, &head, &[]).await\n",))
+        self.check_rejected_replacements(
+            shell, "each shard's own database is collected before its evidence is read (SHARD-v2 R1)",
+            "sharded.collect_own_databases(reclaim.as_ref()).await;",
+            ("",))
+        self.check_rejected_replacements(
+            shell, "the cell hands each shard's evidence, epoch and position as they are, to collection (SHARD-v2 R1)",
+            "shard: proof.shard, placement_epoch: proof.placement_epoch, collected_before: proof.collected_before,",
+            ("shard: proof.shard, placement_epoch: 0, collected_before: proof.collected_before,",
+             "shard: proof.shard, placement_epoch: proof.placement_epoch, collected_before: rtdb_value::coord::Lsn(u64::MAX),",))
+        self.check_rejected_replacements(
+            shell, "collection passes the shards' evidence to the confirmed pass (SHARD-v2 R1)",
+            ".collect_confirmed_with_shard_evidence(log, head, evidence).await.map(drop)",
+            (".collect_confirmed_with_shard_evidence(log, head, &[]).await.map(drop)",))
+
     def test_a_shard_root_records_the_restorable_floor_of_its_own_database(self):
         shell = "restorable-floor"
         home = "writer_history_floor: history_floor,"
@@ -6537,12 +6618,13 @@ class ShellTests(unittest.TestCase):
     def test_collection_cannot_delete_before_the_annex_raise_completes(self):
         awake = (
             "let head = self.advance_history_floor(self.database.authority()?).await?;\n"
-            "        self.database.options.reclaim.collect(&seat.log, &head).await"
+            "        let reclaim = &self.database.options.reclaim;"
         )
         awake_early = (
             "let raise = self.advance_history_floor(self.database.authority()?);\n"
             "        let head = seat.log.head().await.map_err(rtdb_log::log_error)?;\n"
-            "        self.database.options.reclaim.collect(&seat.log, &head).await?;\n"
+            "        let reclaim = &self.database.options.reclaim;\n"
+            "        reclaim.collect(&seat.log, &head).await?;\n"
             "        raise.await.map(drop)"
         )
         parked = (

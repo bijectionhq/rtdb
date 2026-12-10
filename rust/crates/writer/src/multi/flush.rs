@@ -865,7 +865,15 @@ impl FlushRead<'_> {
     pub(super) async fn collect(&self) -> Result<()> {
         let Some(seat) = self.database.db_log.seat() else { return Ok(()) };
         let head = self.advance_history_floor(self.database.authority()?).await?;
-        self.database.options.reclaim.collect(&seat.log, &head).await
+        let reclaim = &self.database.options.reclaim;
+        // N > 1: each shard's own database is collected first, then every shard's collected prefix on home's line joins
+        // home's own bound (SHARD-v2 R1, A21). N = 1 passes no evidence, and collects as before.
+        if let Some(sharded) = self.database.sharded() {
+            sharded.collect_own_databases(reclaim.as_ref()).await;
+            let evidence = sharded.collection_evidence().await;
+            return reclaim.collect_with_shard_evidence(&seat.log, &head, &evidence).await;
+        }
+        reclaim.collect(&seat.log, &head).await
     }
 
     pub(super) async fn collect_or_warn(&self) {

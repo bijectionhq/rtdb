@@ -1,0 +1,77 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/collection_evidence.rs"
+      ],
+      "require": {
+        "a shard shows collection only while every retired incarnation of it is gone (SHARD-v2 R1)": "if\\s+!view\\.retired\\.iter\\(\\)\\.all\\(\\|retired\\|\\s+matches!\\(retired,\\s+Some\\(OwnStorage::Gone\\)\\)\\)\\s+\\{\\s+return\\s+None;\\s+\\}",
+        "a shard whose database certified no position, or cannot be read, shows nothing (SHARD-v2 R1)": "let\\s+Some\\(OwnStorage::Collected\\(collected\\)\\)\\s+=\\s+current\\.storage\\s+else\\s+\\{\\s+return\\s+None\\s+\\};",
+        "a log collected past its root's checkpoint maps to the root's frontier, never beyond it (SHARD-v2 R1)": "Some\\(root\\)\\s+if\\s+collected\\s+>\\s+root\\.through\\.0\\s+=>\\s+Some\\(Lsn\\(root\\.frontier\\.0\\)\\),",
+        "a log collected short of its root's checkpoint claims no more than its Stream's version (SHARD-v2 R1)": "Some\\(_\\)\\s+=>\\s+Some\\(Lsn\\(current\\.since\\.0\\)\\),",
+        "an unrooted log maps its first uncollected frame, and an unreadable one shows nothing (SHARD-v2 R1)": "let\\s+frames\\s+=\\s+current\\.frames\\.as_ref\\(\\)\\?;\\s+Some\\(Lsn\\(frames\\.iter\\(\\)\\.find\\(\\|frame\\|\\s+frame\\.lsn\\.0\\s+>=\\s+collected\\)\\.map_or\\(raised\\.0,\\s+\\|frame\\|\\s+frame\\.version\\.0\\)\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/sharded.rs"
+      ],
+      "require": {
+        "each shard the placement names reports at its placement epoch, and one that shows nothing is left out (SHARD-v2 R1)": "let\\s+Some\\(placement_epoch\\)\\s+=\\s+placement\\.epoch\\(shard\\)\\s+else\\s+\\{\\s+continue\\s+\\};[\\s\\S]*?if\\s+let\\s+Some\\(collected_before\\)\\s+=\\s+super::collection_evidence::home_line\\(&view,\\s+raised\\)\\s+\\{\\s+evidence\\.push",
+        "every storage incarnation a shard retired is read before the shard reports (SHARD-v2 R1)": "for\\s+database\\s+in\\s+placement\\.retired_of\\(shard\\)\\s+\\{\\s+retired\\.push\\(self\\.own\\.storage\\(database\\)\\.await\\.ok\\(\\)\\);\\s+\\}",
+        "a shard's evidence is read from the database that holds its stream now, with its newest root": "let\\s+root\\s+=\\s+self\\.roots\\.get\\(&shard\\)\\.cloned\\(\\);[\\s\\S]*?storage:\\s+self\\.own\\.storage\\(database\\)\\.await\\.ok\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/shard_placement.rs"
+      ],
+      "require": {
+        "a stream given back, or replaced, retires the database that held it and the placement keeps it (SHARD-v2 R1)": "if\\s+let\\s+Some\\(gave\\)\\s+=\\s+self\\.streams\\.get\\(&shard\\.0\\)\\.map\\(\\|current\\|\\s+current\\.database\\)\\.filter\\(\\|gave\\|\\s+\\*gave\\s+!=\\s+database\\)\\s+\\{\\s+self\\.retired\\.entry\\(shard\\.0\\)\\.or_default\\(\\)\\.insert\\(gave\\);",
+        "the placement snapshot carries the retired databases of each shard": "retired:\\s+self\\.retired\\.iter\\(\\)\\.flat_map\\(\\|\\(&shard,\\s+databases\\)\\|\\s+databases\\.iter\\(\\)\\.map\\(move\\s+\\|database\\|\\s+proto::RetiredStreamEntry"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/own_db.rs"
+      ],
+      "require": {
+        "a shard database whose head is gone is erased, and one that ended is not yet (SHARD-v2 R1)": "Err\\(Refusal::NotFound\\)\\s+=>\\s+Ok\\(OwnStorage::Gone\\),\\s+Err\\(error\\)\\s+=>\\s+Err\\(log_anomaly\\(error\\)\\),\\s+Ok\\(head\\)\\s+if\\s+matches!\\(head\\.value,\\s+Head::End\\s+\\{\\s+\\.\\.\\s+\\}\\)\\s+=>\\s+Err\\(ended\\(\\)\\),",
+        "a shard database's collected position is the one its head certifies": "RetainedHistory::from_head\\(&head\\)\\s+\\.map\\(\\|history\\|\\s+OwnStorage::Collected\\(history\\.collected_before\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/own_log.rs"
+      ],
+      "require": {
+        "shard databases that certify no collection refuse, and the shard shows nothing (SHARD-v2 R1)": "Err\\(Anomaly::from_code\\(crate::errors::SHARD_UNSUPPORTED,\\s+\\\"These shard databases certify no collection\\\"\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/flush.rs"
+      ],
+      "require": {
+        "a database of shards collects with every shard's evidence, and a database of one shard with none (SHARD-v2 R1, N = 1)": "if\\s+let\\s+Some\\(sharded\\)\\s+=\\s+self\\.database\\.sharded\\(\\)\\s+\\{[\\s\\S]*?sharded\\.collection_evidence\\(\\)\\.await;\\s+return\\s+reclaim\\.collect_with_shard_evidence\\(&seat\\.log,\\s+&head,\\s+&evidence\\)\\.await;\\s+\\}\\s+reclaim\\.collect\\(&seat\\.log,\\s+&head\\)\\.await",
+        "each shard's own database is collected before its evidence is read (SHARD-v2 R1)": "sharded\\.collect_own_databases\\(reclaim\\.as_ref\\(\\)\\)\\.await;\\s+let\\s+evidence\\s+=\\s+sharded\\.collection_evidence\\(\\)\\.await;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/erasure_bridge.rs"
+      ],
+      "require": {
+        "the cell hands each shard's evidence, epoch and position as they are, to collection (SHARD-v2 R1)": "placement_epoch:\\s+proof\\.placement_epoch,\\s+collected_before:\\s+proof\\.collected_before,[\\s\\S]*?collect_with_shard_evidence\\(&self\\.erasure\\(opener\\),\\s+log,\\s+head,\\s+&evidence\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/erasure/src/passes/collection.rs"
+      ],
+      "require": {
+        "collection passes the shards' evidence to the confirmed pass (SHARD-v2 R1)": "\\.collect_confirmed_with_shard_evidence\\(log,\\s+head,\\s+evidence\\)\\.await\\.map\\(drop\\)"
+      }
+    }
+  ]
+}

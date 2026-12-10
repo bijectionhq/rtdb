@@ -410,6 +410,12 @@ impl ParkedFloorReader for WriterParkedFloor {
 
 /// The domain's passes over `opener`'s units, keeping its reclaim registers in `registers` and retiring objects through
 /// `objects`.
+fn erasure_evidence(evidence: &[crate::reclaim::ShardEvidence]) -> Vec<rtdb_erasure::ShardCollectionEvidence> {
+    evidence.iter().map(|proof| rtdb_erasure::ShardCollectionEvidence {
+        shard: proof.shard, placement_epoch: proof.placement_epoch, collected_before: proof.collected_before,
+    }).collect()
+}
+
 fn erasure_storage(opener: &DatabaseOpener, registers: rtdb_store::directory::Registers, objects: ObjectRetirement) -> ErasureStorage {
     let settings = opener.settings();
     ErasureStorage::new(
@@ -454,6 +460,14 @@ impl DomainReclaim for DomainCollection {
         self.reach.collect(&erasure_storage(opener, self.registers.clone(), self.objects.clone()), log, head).await
     }
 
+    async fn collect_with_shard_evidence(
+        &self, opener: &DatabaseOpener, log: &rtdb_log::DatabaseLog,
+        head: &logkeeper_contract::Versioned<logkeeper_contract::Head>, evidence: &[crate::reclaim::ShardEvidence],
+    ) -> Result<()> {
+        let storage = erasure_storage(opener, self.registers.clone(), self.objects.clone());
+        self.reach.collect_with_shard_evidence(&storage, log, head, &erasure_evidence(evidence)).await
+    }
+
     async fn run_erasures(&self, opener: &DatabaseOpener, time: &rtdb_log::KeeperTime, issuer: Uuid) -> Result<()> {
         self.reach.run_erasures(&erasure_storage(opener, self.registers.clone(), self.objects.clone()), time, issuer).await
     }
@@ -480,6 +494,13 @@ impl DomainReclaim for FixtureCollection {
         head: &logkeeper_contract::Versioned<logkeeper_contract::Head>,
     ) -> Result<()> {
         ByReachability::without_retirement().collect(&self.0, log, head).await
+    }
+
+    async fn collect_with_shard_evidence(
+        &self, _: &DatabaseOpener, log: &rtdb_log::DatabaseLog,
+        head: &logkeeper_contract::Versioned<logkeeper_contract::Head>, evidence: &[crate::reclaim::ShardEvidence],
+    ) -> Result<()> {
+        ByReachability::without_retirement().collect_with_shard_evidence(&self.0, log, head, &erasure_evidence(evidence)).await
     }
 
     async fn run_erasures(&self, _: &DatabaseOpener, time: &rtdb_log::KeeperTime, issuer: Uuid) -> Result<()> {

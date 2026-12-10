@@ -57,6 +57,30 @@ pub trait ShardDatabases: Send + Sync {
         let _ = (database, root);
         Ok(())
     }
+
+    /// What `database`'s own storage has collected (SHARD-v2 R1 at N > 1, A21): the position of its own log strictly below
+    /// which every copy is dropped and settled, as its head certifies it, or that the database is gone. A database that
+    /// reports neither refuses, and the history floor receipt of its shard stays pending.
+    async fn storage(&self, database: Uuid) -> Result<OwnStorage> {
+        let _ = database;
+        Err(Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED, "These shard databases certify no collection"))
+    }
+
+    /// `database`'s Logkeeper log, which a collection pass runs over; `None` where the database has no log of its own to
+    /// collect.
+    fn database_log(&self, database: Uuid) -> Option<rtdb_log::DatabaseLog> {
+        let _ = database;
+        None
+    }
+}
+
+/// The collection state of one shard database (SHARD-v2 R1, [`ShardDatabases::storage`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OwnStorage {
+    /// Every copy strictly below this position of the database's own log is dropped and settled.
+    Collected(u64),
+    /// The database is erased: nothing of it is left to collect.
+    Gone,
 }
 
 /// The code of a copied adopted tail past `U` (SHARD-v1 §8 merge step 2 in stage 2): the giver flushes first, so its tail
@@ -662,6 +686,9 @@ struct MemoryShardDatabase {
     /// The seat that may append: every earlier seat is fenced.
     seat: Mutex<u64>,
     disposed: Mutex<bool>,
+    /// The position strictly below which the database's own log is collected, and whether its erasure finished.
+    collected: Mutex<u64>,
+    erased: Mutex<bool>,
 }
 
 /// A writer's seat on a memory shard database.
@@ -681,6 +708,22 @@ impl MemoryShardDatabases {
     /// A reader of `database`'s log, as a follower opens one: it reads the stream back, and appends nothing.
     pub fn reader(&self, database: Uuid) -> Result<Arc<dyn HomeLog>> {
         Ok(Arc::new(MemorySeat { database: self.database(database)?, seat: 0 }))
+    }
+
+    /// Records that every copy of `database`'s own log strictly below `position` is collected, as a collection pass over a
+    /// Logkeeper database certifies it. Monotone.
+    pub fn collect_below(&self, database: Uuid, position: u64) {
+        if let Ok(database) = self.database(database) {
+            let mut collected = database.collected.lock().unwrap_or_else(|error| error.into_inner());
+            *collected = (*collected).max(position);
+        }
+    }
+
+    /// Records that the erasure of the disposed `database` finished: it reports [`OwnStorage::Gone`] from now on.
+    pub fn erase(&self, database: Uuid) {
+        if let Ok(database) = self.database(database) {
+            *database.erased.lock().unwrap_or_else(|error| error.into_inner()) = true;
+        }
     }
 
     /// Whether `database` exists and has not been disposed of.
@@ -704,6 +747,7 @@ impl ShardDatabases for MemoryShardDatabases {
         }
         let created = Arc::new(MemoryShardDatabase {
             log: MemoryHomeLog::starting_at(Lsn(1)), seat: Mutex::new(1), disposed: Mutex::new(false),
+            collected: Mutex::new(0), erased: Mutex::new(false),
         });
         databases.insert(database, Arc::clone(&created));
         Ok(Arc::new(MemorySeat { database: created, seat: 1 }))
@@ -727,6 +771,18 @@ impl ShardDatabases for MemoryShardDatabases {
     }
 
     async fn reader(&self, database: Uuid) -> Result<Arc<dyn HomeLog>> { MemoryShardDatabases::reader(self, database) }
+
+    async fn storage(&self, database: Uuid) -> Result<OwnStorage> {
+        let database = self.database(database)?;
+        if *database.erased.lock().unwrap_or_else(|error| error.into_inner()) {
+            return Ok(OwnStorage::Gone);
+        }
+        if *database.disposed.lock().unwrap_or_else(|error| error.into_inner()) {
+            return Err(Anomaly::from_code(rtdb_log::errors::DATABASE_ENDED, "The shard's database ended and its erasure has not finished"));
+        }
+        let collected = *database.collected.lock().unwrap_or_else(|error| error.into_inner());
+        Ok(OwnStorage::Collected(collected))
+    }
 
     /// Drops every frame of `database`'s log at or below the root's `through`.
     async fn trim(&self, database: Uuid, root: &ShardRoot) -> Result<()> {

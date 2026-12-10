@@ -25,6 +25,14 @@ Keeper byte removal is best effort.
 Collection advances through contiguous settled segment extents and stops at the first missing extent or outstanding lease.
 An admitted genesis identifies the first local log position even when a fork's parent publication and the child's birth cut differ.
 The bound also requires complete-table pruning, retired-object settlement and evidence from every required shard storage incarnation.
+At N > 1 home supplies that evidence from the shards' own Logkeeper databases (SHARD-v2 R1, A21).
+Each placed shard reports the position on home's line below which it has collected, at its placement epoch.
+A shard's own database certifies its collected position on its head, and the shard's newest root maps that position onto home's line: the root's frontier once the log is collected past the root's checkpoint, else the version of the `Stream` that named the database, else the first uncollected frame of an unrooted log.
+A failover or re-seating takes the same database over, so one head covers every writer seat.
+A merge retires the database in the placement map, and the shard reports only once every retired database is erased.
+A shard that shows nothing, or cannot be read, is left out, and the receipt stays pending.
+A shard whose stream lives in home's own log has no storage of its own and covers the whole raise.
+A database of one shard passes no evidence.
 A clean pass records a candidate on the head and a later pass certifies it after its witnessed lease deadline.
 A loss release records final retirement before collection can proceed.
 The first release requires the named successor's own registered root or a checked drop of that successor.

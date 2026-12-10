@@ -2598,3 +2598,12 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 - obligation: extend the V8 handoff statement (`ShardedOrder.tla`, the adopted-replay laws) so the receiver's deadline-slot map restricted to the moved places equals the giver's at the `Place`, and a repeat of the handoff changes nothing (keyed by the `Place` version). No law of the ordering model changes; the slot map is a state component beside the folded rows.
 - maps-to: SHARD-v2 R12, SHARD-v1 V8; `verification/rtdb/shells/shard-slots-move.json`.
 - mutation-controls: `verification/rtdb/shell_gate.py::test_a_row_deadline_slot_moves_with_its_place_and_a_missing_one_is_a_fault` (no carry before `Adopted`, the receiver's stale slots kept, the unmoved places carried, the carry not published by head CAS, a missing slot a quiet end).
+
+## SHARD-v2 R1: a shard's collected prefix is evidence for the history floor receipt (v2-floor-evidence)
+
+- status: todo
+- cause: `ShardPlacement` keeps the databases a shard's stream left (`retired`, snapshot field 12), `Sharded::collection_evidence` joins each shard's certified collection onto home's line, and `FlushRead::collect` hands it to `collect_confirmed_with_shard_evidence`.
+- files: `rust/crates/fold-persisted/src/history/shard_placement.rs` (`stream`, `retired_of`), `rust/crates/writer/src/multi/shard/collection_evidence.rs` (`home_line`), `rust/crates/writer/src/multi/shard/sharded.rs` (`collection_evidence`, `storage_view`, `collect_own_databases`), `rust/crates/writer/src/multi/flush.rs` (`collect`).
+- obligation: a floor receipt (`collected_before` reaching the raise) implies every shard's every storage incarnation through the placement epoch has collected below the raise: the minimum over the current database's mapped position and the retired databases, each gone, is at or above the raise.
+- maps-to: SHARD-v2 R1, A13, A21; `verification/rtdb/shells/floor-evidence.json`.
+- mutation-controls: `verification/rtdb/shell_gate.py::test_a_shards_collected_prefix_is_evidence_on_homes_line_for_every_storage_incarnation` (a retired incarnation not required gone, a silent shard assumed collected, the root's through taken inclusively, no evidence passed, the epoch dropped).

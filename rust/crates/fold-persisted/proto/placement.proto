@@ -51,6 +51,12 @@ message ShardSeatEntry {
   optional string node = 2;
 }
 
+// A database that held `shard`'s stream and gave it back: an earlier storage incarnation of the shard (SHARD-v2 R1).
+message RetiredStreamEntry {
+  optional uint32 shard = 1;
+  optional bytes database = 2;
+}
+
 message ShardPlacementSnapshot {
   optional uint64 version = 1;
   repeated PlacedRangeEntry ranges = 2;
@@ -63,4 +69,5 @@ message ShardPlacementSnapshot {
   repeated ShardFenceEntry fences = 9;
   repeated ErasedUnitEntry erased_units = 10;
   repeated ShardSeatEntry seats = 11;
+  repeated RetiredStreamEntry retired = 12;
 }

@@ -3471,6 +3471,33 @@ async fn a_raise_at_two_shards_is_folded_on_both_and_refuses_reads_below_it_on_t
     assert!(!sharded.roots().is_empty(), "the raise published each shard's root");
 }
 
+/// SHARD-v2 R1 at N > 1: once a raise is in force, each shard of the placement reports what it has collected on home's line
+/// at its placement epoch, below the raise while its own database has certified nothing; before any raise it reports none.
+#[tokio::test]
+async fn each_shard_reports_its_collected_prefix_at_its_placement_epoch_once_a_floor_is_raised() {
+    use rtdb_format::log_record::shard::ShardId;
+    use rtdb_value::id::Place;
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.options.shards = std::num::NonZeroU32::new(2).unwrap();
+    writer.start_shards().await.unwrap();
+    writer.split_shard(ShardId::HOME, ShardId(1), shard_one_places()).await.unwrap();
+    writer.shard_transact(&placed_put(1, 1, "low", Place::At([0x50, 0, 0, 0]))).await.unwrap();
+    let high = writer.shard_transact(&placed_put(2, 2, "high", Place::Home)).await.unwrap();
+    writer.shard_flush().await.unwrap();
+    assert!(writer.sharded().unwrap().collection_evidence().await.is_empty(), "no raise, no evidence");
+
+    let raised = writer.raise_floor(high.basis.position()).await.unwrap();
+    let sharded = writer.sharded().unwrap();
+    let evidence = sharded.collection_evidence().await;
+    let epoch = sharded.home().placement().epoch(ShardId(1)).unwrap();
+    assert_eq!(evidence.iter().map(|proof| (proof.shard, proof.placement_epoch)).collect::<Vec<_>>(), vec![(ShardId(1), epoch)]);
+    assert!(evidence[0].collected_before.0 < raised.raised_to, "its own database certified nothing yet: the receipt stays pending");
+}
+
 /// SHARD-v2 A21: a pin on shard 1 clamps the raise and the reply names shard 1.
 #[tokio::test]
 async fn a_pin_on_shard_two_clamps_a_raise_and_the_reply_names_the_shard() {
