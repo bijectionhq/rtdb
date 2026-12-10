@@ -300,18 +300,6 @@ impl Attachment {
         self
     }
 
-    pub async fn drain_writer(&self) -> Result<()> {
-        let WriterGate::Owned(gate) = &self.writer_gate else { return Err(interrupted()); };
-        gate.close();
-        gate.wait_drained().await;
-        Ok(())
-    }
-
-    pub async fn close_writer(&self) -> Result<()> {
-        self.drain_writer().await?;
-        self.handle.shutdown_writer().await
-    }
-
     async fn current_head(&self) -> Result<CapturedHead> {
         self.handle.current_head().await
     }

@@ -32,12 +32,9 @@ use rtdb_keys::tokens::TokenKeyRing;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_tx::transaction_api::settlement::Outcome;
 use rtdb_tx::{ingest::{SourceRunHandle, SourceRuntime}, transact::Receipt};
-use {
-    rtdb_value::error::{Anomaly, Kind, RouteRefusal, Result},
-    rtdb_source_state::{Cursor, SourceBinding},
-};
+use rtdb_value::error::{Anomaly, Kind, RouteRefusal, Result};
 use rtdb_maintenance::jobs::{JobDispatcher, JobPacing};
-use rtdb_writer::{BindSourceRequest, Parked, Role, WriterHandle, start_source_ingest};
+use rtdb_writer::{BindSourceRequest, Role, WriterHandle, start_source_ingest};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -239,13 +236,6 @@ impl DatabaseHandle {
         self.writes.fence_for_move().await
     }
 
-    /// Parks the database between ordered writes, after stopping its source and its job loop.
-    pub async fn park(&self) -> Result<Parked> {
-        self.stop_source();
-        self.stop_jobs();
-        self.writes.park().await
-    }
-
     /// Plans and dispatches this writer's jobs now, then on each notification of `demand`, paced by `pacing`
     /// (`JobDispatcher::run`), until the writer shuts down or parks. A later call replaces the running loop.
     pub async fn run_jobs(&self, dispatcher: Arc<JobDispatcher>, pacing: JobPacing, demand: Arc<tokio::sync::Notify>) -> Result<()> {
@@ -259,14 +249,6 @@ impl DatabaseHandle {
             previous.cancel();
         }
         Ok(())
-    }
-
-    pub(crate) async fn source_at_head(&self) -> Option<(SourceBinding, Option<Cursor>)> {
-        self.writes.source_start().await.ok().flatten().map(|(binding, start)| (binding, start.cursor))
-    }
-
-    pub(crate) async fn source_at_newest_root(&self) -> Result<Option<(SourceBinding, Option<Cursor>)>> {
-        Ok(self.writes.source_at_newest_root().await?.map(|(binding, start)| (binding, start.cursor)))
     }
 
     /// Starts supervising the database's running source, if it runs one, via the root-injected
