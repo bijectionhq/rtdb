@@ -2806,3 +2806,11 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 - obligation: (1) every owner state a read across shards reads (fresh, pinned, ranked, witness, certified, followed) is admitted under a family mask read at or after the read began, through every chain ledger's live masking mark, so a version carrying a unit an erase acknowledged before the read hides at every owner and at every retained cut; (2) the admitted mask is the committed mask joined with the owner's own folded masks, so admission never shows a version either hides; (3) no read waits on, or consults, any member's resolution; (4) N = 1 unchanged.
 - maps-to: SHARD-v2 R52; `verification/rtdb/shells/owner-family-admission.json`.
 - mutation-controls: `verification/rtdb/shell_gate.py::test_every_owner_read_is_admitted_under_the_committed_family_mask`.
+## SHARD-v2 R59 with R45: a bound refuses only a cleared writer; an uncleared debit is owed as debt
+
+- status: todo
+- cause: a writer the bound is above must never learn whether a spend fits (R45 `ConstraintAboveWriter` law), so an uncleared debit commits and owes what free cannot cover, and a capacity refusal names its bound and carries the fit/full bit only for a cleared writer.
+- files: `rust/crates/budget/src/escrow/bound.rs`, `rust/crates/typed/src/judge/bounds.rs`, `rust/crates/typed/src/submit.rs`.
+- obligation: (1) the judge's outcome for a writer the bound is above is independent of the bound's rows beyond what the batch itself supplies: it never refuses on fit, and the refusal type carries no fit bit for it; (2) conservation `Σ(spent + headroom) + free = max + debt` holds across `overdraw`; (3) while `debt > 0` no block spends headroom locally (every lease at the owing cut is lapsed), so a cleared spend is refused exactly when `Σ spent + delta > max`; (4) only the selected arm's writes reach the bounds judge.
+- maps-to: SHARD-v2 R59, R45, R39; `verification/rtdb/shells/{bound-judge,escrow-bounds}.json`.
+- mutation-controls: `verification/rtdb/shell_gate.py::test_the_writers_clearance_decides_whether_a_bound_refuses_or_owes_and_no_fit_bit_reaches_a_writer_it_is_above`.

@@ -217,8 +217,13 @@ fn submit_refusal(database: DatabaseId, refusal: &tx::Refusal) -> proto::refusal
         tx::Refusal::KeyConflict => Reason::KeyConflict(Empty {}),
         tx::Refusal::KeyExpired => Reason::KeyExpired(Empty {}),
         tx::Refusal::Erased { mutation, ref unit } => Reason::Erased(refusal::Erased { mutation_index: index(mutation), unit: Bytes::copy_from_slice(unit) }),
-        tx::Refusal::CapacityExceeded => Reason::CapacityExceeded(Empty {}),
-        tx::Refusal::ConstraintAboveWriter => Reason::ConstraintAboveWriter(Empty {}),
+        // The bound the refused write named, and the fit/full bit only where the judge gave it: to a writer cleared for the bound.
+        tx::Refusal::CapacityExceeded(ref capacity) => Reason::CapacityExceeded(refusal::CapacityExceeded {
+            table: Some(typed_wire::table_to_wire(&capacity.table)),
+            index: capacity.index.clone(),
+            scope: capacity.scope.iter().map(typed_wire::value_to_wire).collect(),
+            full: capacity.full,
+        }),
         // A bound row the judge had not read is re-read and judged again before any answer; one that reaches here is evidence
         // the resolver could not gather, as `EvidenceUnavailable` is.
         tx::Refusal::InvalidKey | tx::Refusal::EvidenceUnavailable | tx::Refusal::BoundUnread { .. } => {

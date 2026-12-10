@@ -44,7 +44,7 @@ async fn a_shards_system_borrow_is_an_xact_with_home_where_the_parent_lies() {
     assert_eq!(lent.headroom, MAX / 2);
     // GUESS: a second borrow within what is free is lent again; a borrow past every block once none holds headroom is refused.
     let refused = two.system_xact(borrow(ShardId(2), MAX, 1)).await.unwrap();
-    assert_eq!(refused.adapter, Some(Evidence::Unrecorded(Refusal::CapacityExceeded)), "the owner alone holds all of it, spent");
+    assert!(matches!(refused.adapter, Some(Evidence::Unrecorded(Refusal::CapacityExceeded(_)))), "the owner alone holds all of it, spent");
 }
 
 #[tokio::test]

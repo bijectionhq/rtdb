@@ -9,7 +9,10 @@ use rtdb_typed::{
     bound::{self, BoundKey, RuntimeBound},
     judge::{BatchOutcome, Resolution},
     model::{ColumnDef, ColumnType, Defined, IndexDef, IndexKind, Row, TableDef, TableName, TotalBound, ValidTime, Value},
-    submit::{BoundedAdd, Mutation, PutRow, Refusal, SYSTEM_PRINCIPAL, Submit, SystemOrigin, Term, Write},
+    submit::{
+        Alternative, BoundedAdd, BoundedAddGroup, Branch, Capacity, Condition, Mutation, PutRow, Refusal, SYSTEM_PRINCIPAL, Submit,
+        SubmitSite, SystemOrigin, Term, Write,
+    },
 };
 
 use super::{View, decide, outcome, submit};
@@ -71,6 +74,9 @@ fn view(max: u64, sum: &str, rows: &[Row]) -> View {
     view
 }
 
+/// The refusal of `seats`' bound at label `l` to a cleared writer, with the fit/full bit.
+fn capacity(full: bool) -> Refusal { Capacity::refused(seats(), "charges".to_owned(), vec![Value::Utf8("l".to_owned())], true, full) }
+
 fn key(max: u64, sum: &str) -> BoundKey { BoundKey::of(&seats(), "charges", &total_bound(max, sum), &seat(b"any", 0)) }
 
 fn with_parent(view: &mut View, key: &BoundKey, parent: &BoundRow) {
@@ -121,7 +127,7 @@ fn a_spend_past_the_bound_refuses_capacity_exceeded_and_a_refund_is_never_refuse
     let mut full = view(2, "", &[seat(b"a", 1), seat(b"b", 1)]);
     with_parent(&mut full, &key(2, ""), &BoundRow { max: 2, free: 0, debt: 0, blocks: [(0, 2)].into(), asked: Default::default() });
     with_block(&mut full, &key(2, ""), 0, &BlockRow { spent: 2, headroom: 0, lease_until: ALIVE, lent_under: 2 });
-    assert_eq!(decide(&full, &submit(vec![put_seat(b"c", 1)])).unwrap_err(), Refusal::CapacityExceeded);
+    assert_eq!(decide(&full, &submit(vec![put_seat(b"c", 1)])).unwrap_err(), capacity(true), "2 of 2 spent: full");
     let (_, blocks) = moved(&writes(&full, vec![delete_seat(b"a")]));
     assert_eq!((blocks[&0].spent, blocks[&0].headroom), (1, 1), "a refund moves spent back into headroom");
     let (parent, blocks) = moved(&writes(&full, vec![delete_seat(b"a"), put_seat(b"c", 1)]));
@@ -149,7 +155,7 @@ fn a_refusal_comes_only_after_every_other_owners_headroom_is_folded_back_at_one_
     assert!(parent.accounts().conserved());
     let mut five = four;
     five.push(put_seat(b"g", 1));
-    assert_eq!(decide(&view, &submit(five)).unwrap_err(), Refusal::CapacityExceeded, "4 + 2 spent and 5 more exceed 10, exactly");
+    assert_eq!(decide(&view, &submit(five)).unwrap_err(), capacity(false), "4 + 2 spent and 5 more exceed 10, exactly; a smaller spend fits");
 }
 
 #[test]
@@ -171,7 +177,7 @@ fn lowering_the_maximum_owes_debt_and_refuses_new_spends_until_the_total_is_back
     let mut lowered = view(3, "", &rows);
     with_parent(&mut lowered, &key(3, ""), &BoundRow { max: 10, free: 4, debt: 0, blocks: [(0, 6)].into(), asked: Default::default() });
     with_block(&mut lowered, &key(3, ""), 0, &BlockRow { spent: 5, headroom: 1, lease_until: ALIVE, lent_under: 10 });
-    assert_eq!(decide(&lowered, &submit(vec![put_seat(b"f", 1)])).unwrap_err(), Refusal::CapacityExceeded,
+    assert_eq!(decide(&lowered, &submit(vec![put_seat(b"f", 1)])).unwrap_err(), capacity(true),
         "headroom lent under 10 does not spend under 3");
     let (parent, blocks) = moved(&writes(&lowered, vec![delete_seat(b"a"), delete_seat(b"b"), delete_seat(b"c")]));
     assert_eq!(parent, None, "a refund asks nobody");
@@ -199,7 +205,7 @@ fn a_bounded_add_spends_its_delta_on_a_sum_bound() {
     let (parent, blocks) = moved(&writes(&view, vec![add(3)]));
     assert!(parent.is_some(), "past the block: a borrow in the same commit");
     assert_eq!(blocks[&0].spent, 6);
-    assert_eq!(decide(&view, &submit(vec![add(8)])).unwrap_err(), Refusal::CapacityExceeded, "3 + 8 exceeds 10");
+    assert_eq!(decide(&view, &submit(vec![add(8)])).unwrap_err(), capacity(false), "3 + 8 exceeds 10");
     let (_, blocks) = moved(&writes(&view, vec![add(-3)]));
     assert_eq!(blocks[&0].spent, 0, "a credit is never refused");
 }
@@ -255,19 +261,124 @@ fn judge_as(view: &View, visibility: &rtdb_value::labels::DecisionVisibility, op
     rtdb_typed::judge::SubmitJudge::judge_at(view, visibility, super::PRINCIPAL, &submit(ops), at, super::super::fingerprint, |_| Ok(at))
 }
 
-#[test]
-fn a_bound_above_the_writers_clearance_refuses_constraint_above_writer_before_its_fit_is_judged() {
+fn cleared(label: &[u8]) -> rtdb_value::labels::DecisionVisibility {
     use rtdb_value::labels::{LabelScope, ReaderScope};
-    let cleared = |label: &[u8]| ReaderScope::scoped(LabelScope { read: [label.to_vec()].into(), write: [label.to_vec()].into() }).for_decision();
-    let spans = governed(&[]);
-    assert_eq!(judge_as(&spans, &cleared(b"low"), vec![put_tenant_seat(b"c")]).unwrap_err(), Refusal::ConstraintAboveWriter,
-        "a bound over every label is above a writer cleared for one: refused before the full bound could answer CapacityExceeded");
-    assert_eq!(decide(&spans, &submit(vec![put_tenant_seat(b"c")])).unwrap_err(), Refusal::CapacityExceeded, "an unrestricted writer learns the fit");
+    ReaderScope::scoped(LabelScope { read: [label.to_vec()].into(), write: [label.to_vec()].into() }).for_decision()
+}
+
+/// The refusal of `governed`'s full bound at tenant `low` (its scope `scope`), with the fit/full bit only where `cleared`.
+fn tenant_capacity(scope: &[&str], cleared: bool) -> Refusal {
+    let values = scope.iter().map(|_| Value::Binary(b"low".to_vec())).collect();
+    Capacity::refused(seats(), "charges".to_owned(), values, cleared, true)
+}
+
+/// A row of `governed`'s `seats` at tenant `low`.
+fn governed_row(id: &[u8]) -> Row {
+    let mut row = seat(id, 1);
+    row.columns.insert("tenant".to_owned(), Value::Binary(b"low".to_vec()));
+    row
+}
+
+/// The writes of a batch `visibility`'s writer commits.
+fn committed(view: &View, visibility: &rtdb_value::labels::DecisionVisibility, ops: Vec<Mutation>) -> Vec<Write> {
+    let Ok(Resolution::Append(batch)) = judge_as(view, visibility, ops) else { panic!("the batch commits") };
+    let BatchOutcome::Writes { writes, .. } = batch.into_outcome() else { panic!("writes") };
+    writes
+}
+
+#[test]
+fn a_cleared_refusal_names_the_bound_and_carries_the_fit_bit() {
     let fixed = governed(&["tenant"]);
-    assert_eq!(judge_as(&fixed, &cleared(b"low"), vec![put_tenant_seat(b"c")]).unwrap_err(), Refusal::CapacityExceeded,
-        "a bound whose scope fixes the writer's own label is within its clearance");
-    assert_eq!(judge_as(&fixed, &cleared(b"high"), vec![put_tenant_seat(b"c")]).unwrap_err(), Refusal::ConstraintAboveWriter,
-        "a bound at another label is above the writer");
+    let refused = judge_as(&fixed, &cleared(b"low"), vec![put_tenant_seat(b"c")]).unwrap_err();
+    assert_eq!(refused, tenant_capacity(&["tenant"], true), "a bound whose scope fixes the writer's own label is within its clearance");
+    let Refusal::CapacityExceeded(capacity) = refused else { unreachable!("a capacity refusal") };
+    assert_eq!((capacity.table, capacity.index.as_str(), capacity.scope, capacity.full),
+        (seats(), "charges", vec![Value::Binary(b"low".to_vec())], Some(true)), "the identity the write supplied, and the bit: full");
+    assert_eq!(decide(&governed(&[]), &submit(vec![put_tenant_seat(b"c")])).unwrap_err(), tenant_capacity(&[], true),
+        "an unrestricted writer is cleared for a bound over every label");
+}
+
+#[test]
+fn an_uncleared_refusal_carries_no_fit_bit() {
+    let Refusal::CapacityExceeded(capacity) = Capacity::refused(seats(), "charges".to_owned(), Vec::new(), false, true) else {
+        unreachable!("a capacity refusal")
+    };
+    assert_eq!(capacity.full, None, "the fit/full bit reaches only a writer cleared for the bound");
+    for (view, visibility) in [(governed(&[]), cleared(b"low")), (governed(&["tenant"]), cleared(b"high"))] {
+        assert!(!matches!(judge_as(&view, &visibility, vec![put_tenant_seat(b"c")]), Err(Refusal::CapacityExceeded(_))),
+            "a writer the bound is above is never refused on fit: no refusal, so no bit");
+    }
+}
+
+#[test]
+fn an_uncleared_debit_creates_debt_and_commits() {
+    // Above the writer: a bound over every label, to a writer cleared for one; a bound at another label.
+    for (view, visibility) in [(governed(&[]), cleared(b"low")), (governed(&["tenant"]), cleared(b"high"))] {
+        let writes = committed(&view, &visibility, vec![put_tenant_seat(b"c")]);
+        assert!(writes.iter().any(|write| matches!(write, Write::Put { table, .. } if *table == seats())), "the debit itself commits");
+        let (parent, blocks) = moved(&writes);
+        let parent = parent.expect("the debt is the parent's");
+        assert_eq!((parent.free, parent.debt, parent.granted(0)), (0, 1, 3), "2 of 2 spent, the third owed");
+        assert!(parent.accounts().conserved());
+        assert_eq!((blocks[&0].spent, blocks[&0].headroom), (3, 0));
+        assert_eq!(blocks[&0].live_headroom(2, NOW), 0, "the debt lapses the block: no refund is spent locally while it stands");
+    }
+}
+
+#[test]
+fn a_later_cleared_spend_is_judged_against_max_plus_debt() {
+    let scope = ["tenant"];
+    let (parent, blocks) = moved(&committed(&governed(&scope), &cleared(b"high"), vec![put_tenant_seat(b"c")]));
+    let parent = parent.expect("the parent owes 1");
+    let key = BoundKey::of(&seats(), "charges", &TotalBound { sum: String::new(), max: 2, scope: vec!["tenant".to_owned()] },
+        &governed_row(b"c"));
+    // The bound as the debit left it, holding `rows` and the block `block`.
+    let at = |rows: &[&[u8]], block: &BlockRow| {
+        let mut view = governed(&scope);
+        view.rows.retain(|(table, _), _| *table != seats());
+        for id in rows {
+            let row = governed_row(id);
+            view.rows.insert((seats(), row.key()), vec![row]);
+        }
+        with_parent(&mut view, &key, &parent);
+        with_block(&mut view, &key, 0, block);
+        view
+    };
+    let owed = at(&[b"a", b"b", b"c"], &blocks[&0]);
+    assert_eq!(judge_as(&owed, &cleared(b"low"), vec![put_tenant_seat(b"d")]).unwrap_err(), tenant_capacity(&scope, true),
+        "3 spent against a maximum of 2 with 1 owed: full, for a cleared writer");
+    let refunded = moved(&committed(&owed, &cleared(b"low"), vec![delete_seat(b"a")])).1[&0];
+    assert_eq!(judge_as(&at(&[b"b", b"c"], &refunded), &cleared(b"low"), vec![put_tenant_seat(b"d")]).unwrap_err(),
+        tenant_capacity(&scope, true), "the refund's headroom pays the debt back before any is lent: 2 of 2 spent, still full");
+    let room = moved(&committed(&at(&[b"b", b"c"], &refunded), &cleared(b"low"), vec![delete_seat(b"b")])).1[&0];
+    assert!(matches!(judge_as(&at(&[b"c"], &room), &cleared(b"low"), vec![put_tenant_seat(b"d")]), Ok(Resolution::Append(_))),
+        "1 of 2 spent once the debt is paid: the spend borrows the room back");
+}
+
+#[test]
+fn only_the_arm_a_condition_selects_is_judged_against_a_bound() {
+    // `seats` is full at 2. The condition adds 1 to seat `a`'s amount, true while it stays at most `max`; it changes no count.
+    let mut full = view(2, "", &[seat(b"a", 1), seat(b"b", 1)]);
+    with_parent(&mut full, &key(2, ""), &BoundRow { max: 2, free: 0, debt: 0, blocks: [(0, 2)].into(), asked: Default::default() });
+    with_block(&mut full, &key(2, ""), 0, &BlockRow { spent: 2, headroom: 0, lease_until: ALIVE, lent_under: 2 });
+    let condition = |max| BoundedAdd {
+        table: seats(), place: b"home".to_vec(), id: b"a".to_vec(), column: "amount".to_owned(), delta: 1, min: i64::MIN, max,
+        overflow: Overflow::Refuse, expires: None, units_on_create: Default::default(),
+    };
+    let request = |max, primary: Vec<Mutation>, on_false: Vec<Mutation>| Submit {
+        alternative: Some(Alternative { condition: Condition::Adds(BoundedAddGroup::new(vec![condition(max)]).unwrap()), on_false }),
+        ..submit(primary)
+    };
+    let over = || vec![put_seat(b"c", 1)];
+    let within = |id: &[u8]| vec![put_seat(id, 5)];
+    let BatchOutcome::Writes { branch, .. } = outcome(&full, &request(1, over(), within(b"a"))) else { panic!("writes") };
+    assert_eq!(branch, Branch::Alternative, "the condition is false: the primary arm's spend past the bound is never judged");
+    let BatchOutcome::Writes { branch, .. } = outcome(&full, &request(10, within(b"b"), over())) else { panic!("writes") };
+    assert_eq!(branch, Branch::Primary, "the condition is true: the alternative arm's spend past the bound is never judged");
+    assert_eq!(decide(&full, &request(10, over(), within(b"a"))).unwrap_err(), capacity(true).at(SubmitSite::Primary),
+        "the selected arm is judged, and its refusal names the arm");
+    assert_eq!(decide(&full, &request(1, within(b"a"), over())).unwrap_err(), capacity(true).at(SubmitSite::Alternative));
+}
 
 fn system(view: &View, origin: SystemOrigin) -> Result<Resolution, Refusal> {
     let submit = Submit::system(super::DATABASE_ID.bytes(), vec![7; 32], origin);
@@ -293,7 +404,8 @@ fn a_system_borrow_of_a_runtime_bound_writes_its_parent_and_block_alone() {
     assert_eq!(parent.map(|parent| (parent.free, parent.granted(0))), Some((50, 50)));
     assert_eq!((blocks[&0].spent, blocks[&0].headroom, blocks[&0].lease_until), (0, 50, ALIVE));
     let over = SystemOrigin::EscrowBorrow { bound: RuntimeBound::UnpublishedBytes, max: 100, owner: 0, held: 95, need: 6 };
-    assert_eq!(system(&view(10, "", &[]), over).unwrap_err(), Refusal::CapacityExceeded,
+    let runtime = RuntimeBound::UnpublishedBytes.key();
+    assert_eq!(system(&view(10, "", &[]), over).unwrap_err(), Capacity::refused(runtime.table, runtime.index, Vec::new(), true, false),
         "95 held and 6 more exceed 100, and no other owner holds any headroom");
 }
 

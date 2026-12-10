@@ -8,7 +8,7 @@ use rtdb_value::error::{
 use crate::protocol::proto::{
     Cut, Empty, ScopeRef, ServingScope, SuspensionIdentity,
     refusal::{
-        Erased, Expired, Fenced, Gone, GoneCause, GrantRootRotationStale, HeadMoved, LimitExceeded, LimitKind, Moved, NameTaken, OutOfWindow,
+        CapacityExceeded, Erased, Expired, Fenced, Gone, GoneCause, GrantRootRotationStale, HeadMoved, LimitExceeded, LimitKind, Moved, NameTaken, OutOfWindow,
         OverloadDimension, Overloaded, Reason, RowAbsent, Suspended, Undone, UnknownTable, Unsupported,
         Unauthorized, VectorUncalibrated, VectorWork, WriterEpochStale,
     },
@@ -94,7 +94,8 @@ pub fn anomaly_refusal(error: &Anomaly) -> Option<Reason> {
         Kind::Conflict(ConflictKind::Expired) => Reason::Expired(Expired { mutation_index: None }),
         Kind::Conflict(ConflictKind::RowAbsent) => Reason::RowAbsent(RowAbsent { mutation_index: None }),
         Kind::Conflict(ConflictKind::GenerationEnded) => Reason::GenerationEnded(Empty {}),
-        Kind::Conflict(ConflictKind::CapacityExceeded) => Reason::CapacityExceeded(Empty {}),
+        // An ordered capacity condition of the SQL path names no bound and carries no fit/full bit beyond the refusal itself.
+        Kind::Conflict(ConflictKind::CapacityExceeded) => Reason::CapacityExceeded(CapacityExceeded::default()),
         Kind::Conflict(ConflictKind::PublicationMoved) => Reason::PublicationMoved(Empty {}),
         Kind::Busy(BusyKind::StagingExhausted) => Reason::StagingExhausted(Empty {}),
         Kind::Conflict(ConflictKind::PoolNotEmpty) => Reason::PoolNotEmpty(Empty {}),
@@ -453,7 +454,7 @@ mod tests {
             (Kind::Conflict(ConflictKind::Erased { unit: b"subject".to_vec() }), Reason::Erased(Erased { mutation_index: None, unit: b"subject".to_vec().into() })),
             (Kind::Conflict(ConflictKind::Expired), Reason::Expired(Expired { mutation_index: None })),
             (Kind::Conflict(ConflictKind::RowAbsent), Reason::RowAbsent(RowAbsent { mutation_index: None })),
-            (Kind::Conflict(ConflictKind::CapacityExceeded), Reason::CapacityExceeded(Empty {})),
+            (Kind::Conflict(ConflictKind::CapacityExceeded), Reason::CapacityExceeded(CapacityExceeded::default())),
             (Kind::Conflict(ConflictKind::PoolNotEmpty), Reason::PoolNotEmpty(Empty {})),
             (Kind::Conflict(ConflictKind::PoolClosed), Reason::PoolClosed(Empty {})),
             (Kind::NotFound(NotFoundKind::Table), Reason::UnknownTable(UnknownTable { table: None })),

@@ -1,7 +1,7 @@
 use rtdb_adapter_api::{data::v1 as wire, typed};
 use rtdb_typed::{
     model::Defined,
-    submit::{Mutation, Refusal, Submit, SubmitSite, WindowSide},
+    submit::{Capacity, Mutation, Refusal, Submit, SubmitSite, WindowSide},
 };
 use rtdb_value::{
     coord::{DatabaseId, LogCut, LogId, Version},
@@ -213,8 +213,12 @@ fn cause(reason: Reason) -> Result<Refusal> {
         Reason::ProtectedRowUnreadable(_) => Refusal::ProtectedRowUnreadable,
         Reason::InvalidReadWitness(_) => Refusal::InvalidReadWitness,
         Reason::ErasedAggregateField(_) => Refusal::ErasedAggregateField,
-        Reason::CapacityExceeded(_) => Refusal::CapacityExceeded,
-        Reason::ConstraintAboveWriter(_) => Refusal::ConstraintAboveWriter,
+        Reason::CapacityExceeded(reason) => Refusal::CapacityExceeded(Box::new(Capacity {
+            table: typed::table(reason.table.as_ref())?,
+            index: reason.index,
+            scope: reason.scope.iter().map(|value| typed::value(Some(value))).collect::<std::result::Result<_, _>>()?,
+            full: reason.full,
+        })),
         other => return Err(format!("unexpected submit refusal {other:?}").into()),
     })
 }

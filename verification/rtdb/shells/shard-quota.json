@@ -25,7 +25,7 @@
       ],
       "require": {
         "a block of U moves only by a system Xact that states what the owner holds (SHARD-v2 R59)": "SystemOrigin::EscrowBorrow\\s+\\{\\s+bound:\\s+RuntimeBound::UnpublishedBytes,\\s+max,\\s+owner:\\s+u64::from\\(self\\.shard\\.0\\),\\s+held,\\s+need\\s+\\}",
-        "a shard refuses Overloaded only on the escrow's refusal, which comes only once no other owner holds headroom, and waits while asked owners give theirs back (SHARD-v2 R59)": "Some\\(Evidence::Unrecorded\\(Refusal::CapacityExceeded\\)\\)\\s+=>\\s+return\\s+Err\\(WritePressure::UnpublishedBytes\\.into_anomaly\\(\\)\\),[\\s\\S]*?tokio::time::sleep\\(pause\\)\\.await;"
+        "a shard refuses Overloaded only on the escrow's refusal, which comes only once no other owner holds headroom, and waits while asked owners give theirs back (SHARD-v2 R59)": "Some\\(Evidence::Unrecorded\\(Refusal::CapacityExceeded\\(_\\)\\)\\)\\s+=>\\s+return\\s+Err\\(WritePressure::UnpublishedBytes\\.into_anomaly\\(\\)\\),[\\s\\S]*?tokio::time::sleep\\(pause\\)\\.await;"
       }
     },
     {

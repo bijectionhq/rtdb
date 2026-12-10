@@ -707,13 +707,10 @@ pub enum Refusal {
     ErasedAggregateField,
     At { site: SubmitSite, cause: Box<Self> },
     /// A write would take a declared total above its bound's maximum (SHARD-v2 R59, R45): judged at the commit, only after every
-    /// other owner's headroom was folded back at one cut. It discloses the one fit/full bit and nothing of the total.
-    CapacityExceeded,
-    /// A write moves a bound its writer's clearance does not dominate (SHARD-v2 R59, R45): a bound on a governed table is a constraint
-    /// over the labels its scope fixes, every label where its scope fixes none. Judged before any bound is, so the writer learns
-    /// nothing of whether the spend fits. An admission refusal, answered without a record, as [`Self::ProtectedRowUnreadable`] is.
-    #[serde(skip)]
-    ConstraintAboveWriter,
+    /// other owner's headroom was folded back at one cut, and only for a writer cleared for the bound (one the bound is above owes
+    /// the spend as debt instead, and is never refused on fit). It names the bound and carries the one fit/full bit, nothing of the
+    /// total ([`Capacity`]).
+    CapacityExceeded(Box<Capacity>),
     /// Not an answer: the judge needs the bound rows at these storage keys, which the predecessor has not read. The resolver reads
     /// them and judges again at the same cut, so the outcome is the serial one (SHARD-v2 R59).
     #[serde(skip)]
@@ -723,7 +720,7 @@ pub enum Refusal {
 impl Refusal {
     pub fn at(self, site: SubmitSite) -> Self {
         match self {
-            Self::At { .. } | Self::ProtectedRowUnreadable | Self::ConstraintAboveWriter | Self::BoundUnread { .. } => self,
+            Self::At { .. } | Self::ProtectedRowUnreadable | Self::BoundUnread { .. } => self,
             cause => Self::At { site, cause: Box::new(cause) },
         }
     }
@@ -733,6 +730,28 @@ impl Refusal {
             Self::At { site, cause } => (Some(*site), cause),
             cause => (None, cause),
         }
+    }
+}
+
+/// What a capacity refusal says (SHARD-v2 R59, R45): the bound's identity, which the refused write itself supplied (the table it
+/// writes, the bounded total's index, the values of the bound's scope columns), and the one fit/full bit, present only for a writer
+/// whose clearance dominates the bound's domain. A writer the bound is above is never refused on fit: its spend is owed as debt.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct Capacity {
+    pub table: TableName,
+    /// The bounded total's index.
+    pub index: String,
+    /// The values of the bound's `scope` columns in their declared order: the scope group the bound is held at.
+    pub scope: Vec<TypedValue>,
+    /// The fit/full bit (R45): `true` when the bound has no room for any positive spend, `false` when it has room, only less than
+    /// the write asked for. `None` for a writer not cleared for the bound's domain, which never learns it.
+    pub full: Option<bool>,
+}
+
+impl Capacity {
+    /// The refusal of a spend of the bound `table`.`index` at `scope`, carrying the fit/full bit only where `cleared`.
+    pub fn refused(table: TableName, index: String, scope: Vec<TypedValue>, cleared: bool, full: bool) -> Refusal {
+        Refusal::CapacityExceeded(Box::new(Self { table, index, scope, full: cleared.then_some(full) }))
     }
 }
 

@@ -73,7 +73,7 @@ async fn u_refuses_exactly_at_the_database_total_and_a_publish_refunds() {
     assert!(applied_receipt(&two.system_xact(borrow(ShardId(2), granted, rest - granted)).await.unwrap()),
         "U/2 at shard 1 and the rest at shard 2 is exactly U");
     let over = two.system_xact(borrow(ShardId(2), rest, 1)).await.unwrap();
-    assert_eq!(over.adapter, Some(Evidence::Unrecorded(Refusal::CapacityExceeded)),
+    assert!(matches!(over.adapter, Some(Evidence::Unrecorded(Refusal::CapacityExceeded(_)))),
         "one byte past the database's total is refused, and only once no owner holds headroom");
     // A publish refunds in memory; the next movement states what shard 2 holds, and the byte fits.
     let refunded = two.system_xact(borrow(ShardId(2), rest - 1, 1)).await.unwrap();
@@ -130,5 +130,5 @@ async fn a_split_gives_the_givers_headroom_back_so_the_receiver_refuses_only_at_
         let id = format!("r{n}");
         assert!(applied(&spend(&mut one, retry, &far, id.as_bytes()).await), "the receiver's spend {n} succeeds: 1 + {} of 8 is under the bound", n + 1);
     }
-    assert_eq!(spend(&mut one, 10, &far, b"over").await, Evidence::Unrecorded(Refusal::CapacityExceeded), "the eighth row past the one at home holds the bound: refused");
+    assert!(matches!(spend(&mut one, 10, &far, b"over").await, Evidence::Unrecorded(Refusal::CapacityExceeded(_))), "the eighth row past the one at home holds the bound: refused");
 }

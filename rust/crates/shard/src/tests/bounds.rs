@@ -71,7 +71,7 @@ async fn a_refusal_comes_only_after_homes_headroom_is_reclaimed_at_one_cut_and_a
         let id = format!("r{n}");
         assert!(applied(&spend(&mut two, retry, &far, id.as_bytes()).await), "shard 2's spend {n} fits once home's unspent headroom is back");
     }
-    assert_eq!(spend(&mut two, 10, &far, b"over").await, Evidence::Unrecorded(Refusal::CapacityExceeded),
+    assert!(matches!(spend(&mut two, 10, &far, b"over").await, Evidence::Unrecorded(Refusal::CapacityExceeded(_))),
         "1 row at home and 7 at shard 2 hold the whole bound: refused, after the reclaim");
     let delete = anchored(&two, typed(&two, 11, Vec::new(), vec![adapter::Mutation::Delete { table: placed(), place: far.clone(), id: b"r0".to_vec() }]));
     assert!(applied(&judged(&mut two, delete).await), "a refund is never refused");
@@ -87,7 +87,7 @@ async fn at_one_owner_every_movement_is_homes_own_write_and_the_bound_refuses_ex
     for retry in [2u8, 3] {
         assert!(applied(&judged(&mut home, typed(&home, retry, Vec::new(), vec![put(b"home", &[retry])])).await));
     }
-    assert_eq!(judged(&mut home, typed(&home, 4, Vec::new(), vec![put(b"home", b"over")])).await, Evidence::Unrecorded(Refusal::CapacityExceeded));
+    assert!(matches!(judged(&mut home, typed(&home, 4, Vec::new(), vec![put(b"home", b"over")])).await, Evidence::Unrecorded(Refusal::CapacityExceeded(_))));
     assert_eq!(xacts(&database), 0, "N = 1 opens no transaction");
 }
 

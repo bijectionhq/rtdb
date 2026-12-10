@@ -1,6 +1,6 @@
 use rtdb_typed::{
-    model::{SectionCoverage, TableName},
-    submit::{Head, Refusal, SubmitSite, WindowSide},
+    model::{SectionCoverage, TableName, Value},
+    submit::{Capacity, Head, Refusal, SubmitSite, WindowSide},
 };
 use rtdb_value::{
     coord::{DatabaseId, LogCut, LogId, Version},
@@ -37,7 +37,6 @@ pub enum RefusalKind {
     InvalidReadWitness,
     ErasedAggregateField,
     CapacityExceeded,
-    ConstraintAboveWriter,
     At,
 }
 
@@ -68,8 +67,7 @@ impl From<&Refusal> for RefusalKind {
             Refusal::Erased { .. } => Self::Erased,
             Refusal::HistoryRegressed { .. } => Self::HistoryRegressed,
             Refusal::EvidenceUnavailable | Refusal::BoundUnread { .. } => Self::EvidenceUnavailable,
-            Refusal::CapacityExceeded => Self::CapacityExceeded,
-            Refusal::ConstraintAboveWriter => Self::ConstraintAboveWriter,
+            Refusal::CapacityExceeded(_) => Self::CapacityExceeded,
             Refusal::ProtectedRowUnreadable => Self::ProtectedRowUnreadable,
             Refusal::InvalidReadWitness => Self::InvalidReadWitness,
             Refusal::ErasedAggregateField => Self::ErasedAggregateField,
@@ -185,8 +183,10 @@ pub fn refusal_catalogue() -> Vec<(RefusalKind, Refusal)> {
         ),
         (Kind::InvalidReadWitness, Refusal::InvalidReadWitness),
         (Kind::ErasedAggregateField, Refusal::ErasedAggregateField),
-        (Kind::CapacityExceeded, Refusal::CapacityExceeded),
-        (Kind::ConstraintAboveWriter, Refusal::ConstraintAboveWriter),
+        (
+            Kind::CapacityExceeded,
+            Capacity::refused(table.clone(), "seats".to_owned(), vec![Value::Utf8("l".to_owned())], true, true),
+        ),
         (
             Kind::At,
             Refusal::UnknownTable { table }.at(SubmitSite::Alternative),

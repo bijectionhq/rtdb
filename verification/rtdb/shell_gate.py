@@ -9189,8 +9189,8 @@ class ShellTests(unittest.TestCase):
              "if condition_adds.is_empty() { cause } else { cause.at(SubmitSite::Condition) }",
              "cause"),
             ("an already located or protected-row refusal keeps its original disclosure",
-             "Self::At { .. } | Self::ProtectedRowUnreadable | Self::ConstraintAboveWriter | Self::BoundUnread { .. } => self,",
-             "Self::At { .. } | Self::ConstraintAboveWriter | Self::BoundUnread { .. } => self,"),
+             "Self::At { .. } | Self::ProtectedRowUnreadable | Self::BoundUnread { .. } => self,",
+             "Self::At { .. } | Self::BoundUnread { .. } => self,"),
             ("the public submission reply carries the refusal site alongside the existing reason",
              "refusal_site = site.map(|site| site as i32);", "refusal_site = None;"),
             ("a counter created from zero starts with its supplied erasure units",
@@ -10566,16 +10566,23 @@ class ShellTests(unittest.TestCase):
             ("a listed owner's block that reads as absent is unread, never an empty block a refusal could rest on (SHARD-v2 R59)",
              "Read::Row(None) if !listed => BlockRow::default(),", ("Read::Row(None) => BlockRow::default(),",)),
             ("a bound refuses CapacityExceeded only where the ledger refused after its reclaim at one cut (SHARD-v2 R59)",
-             "Judged::Refused(_) => return Err(Unread::Refused(Refusal::CapacityExceeded)),",
-             ("Judged::Refused(_) => break,", "Judged::Refused(_) => return Err(Unread::Refused(Refusal::EvidenceUnavailable)),")),
+             "return Err(Unread::Refused(capacity));",
+             ("break;", "return Err(Unread::Refused(Refusal::EvidenceUnavailable));")),
             ("a batch's refunds are judged before its spends, so a refund in the batch funds them (SHARD-v2 R59)",
              "spends.sort_by_key(|(_, delta)| *delta);", ("spends.sort_by_key(|(_, delta)| -*delta);",)),
             ("a bound row the judge has not read re-plans the batch at the same view and refuses nothing (SHARD-v2 R59)",
              "if !predecessor.read_bound_rows(view, keys)? {", ("if true {",)),
             ("a capacity refusal is recorded and answered as the one fit/full bit (SHARD-v2 R59, R45)",
-             "Refusal::CapacityExceeded => Kind::CapacityExceeded(proto::Empty {}),", ("Refusal::CapacityExceeded => Kind::EvidenceUnavailable(proto::Empty {}),",)),
+             "Refusal::CapacityExceeded(ref capacity) => Kind::CapacityExceeded(CapacityExceeded {",
+             ("Refusal::CapacityExceeded(ref capacity) => Kind::EvidenceUnavailable(proto::Empty {}); (CapacityExceeded {",)),
+            ("a capacity refusal is recorded and answered as the one fit/full bit (SHARD-v2 R59, R45)",
+             "            full: capacity.full,\n        }),\n        Refusal::HistoryRegressed", ("            full: Some(true),\n        }),\n        Refusal::HistoryRegressed",)),
             ("a capacity refusal reaches data.v1 as Refusal.capacity_exceeded (SHARD-v2 R59, R45)",
-             "tx::Refusal::CapacityExceeded => Reason::CapacityExceeded(Empty {}),", ("tx::Refusal::CapacityExceeded => Reason::IncompleteHistory(Empty {}),",)),
+             "tx::Refusal::CapacityExceeded(ref capacity) => Reason::CapacityExceeded(refusal::CapacityExceeded {",
+             ("tx::Refusal::CapacityExceeded(ref capacity) => Reason::IncompleteHistory(Empty {}); (refusal::CapacityExceeded {",)),
+            ("a capacity refusal reaches data.v1 as Refusal.capacity_exceeded (SHARD-v2 R59, R45)",
+             "scope: capacity.scope.iter().map(typed_wire::value_to_wire).collect(),\n            full: capacity.full,",
+             ("scope: Vec::new(),\n            full: capacity.full,", "scope: capacity.scope.iter().map(typed_wire::value_to_wire).collect(),\n            full: Some(true),")),
             ("a single shard's write that moves a bound row another shard holds stages nothing, for its writer to re-plan as an Xact (SHARD-v2 R59)",
              "if let Some(own) = single_shard.filter(|_| decided.metadata.defines().is_empty()) {",
              ("if let Some(own) = single_shard.filter(|_| false) {", "if let Some(own) = single_shard.filter(|_| decided.metadata.defines().is_empty() && false) {")),
@@ -10595,25 +10602,37 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
-    def test_a_bound_on_a_governed_table_is_cleared_as_an_r45_constraint_before_its_fit_is_judged(self):
+    def test_the_writers_clearance_decides_whether_a_bound_refuses_or_owes_and_no_fit_bit_reaches_a_writer_it_is_above(self):
+        # SHARD-v2 R59 with R45, reworking 7308bb135b: clearance no longer gates before the fit; it picks the refusal or the debt.
         shell = "bound-judge"
         domain = "a bound on a governed table covers the label its scope fixes, and every label where its scope fixes none (SHARD-v2 R59, R45)"
+        decides = "the writer's clearance decides what a spend past the reclaim does, never whether it is judged: refused for a writer cleared for the bound, owed as debt for one the bound is above (SHARD-v2 R59, R45)"
+        cleared = "a writer is cleared for a bound exactly where its decision visibility admits the bound's domain (SHARD-v2 R59, R45)"
+        commits = "a spend owed as debt commits: its rows move as a reclaim's do (SHARD-v2 R59, R45)"
+        no_bit = "no fit bit to an uncleared caller: a capacity refusal carries the fit/full bit only for a writer cleared for the bound (SHARD-v2 R59, R45)"
+        never = "an uncleared debit never refuses on fit: past the reclaim at one cut it commits, owing what free cannot cover as debt (SHARD-v2 R59, R45)"
+        lapse = "a debt lapses every block's lease at its cut, so no refund's headroom is spent locally while the debt stands (SHARD-v2 R59, R45)"
+        owed = "an owed spend takes what is free and owes the rest as debt, all spent at its block, so the account stays conserved (SHARD-v2 R59, R45)"
+        bit = "the fit/full bit says whether the bound has room for any spend, nothing of the total (SHARD-v2 R59, R45)"
         for law, original, mutants in (
-            ("a bound above its writer's clearance is refused ConstraintAboveWriter before any bound is judged, so no fit/full bit reaches it (SHARD-v2 R59, R45)",
-             "view.visibility.require(state.domain.governed, state.domain.label.as_deref()).map_err(|_| Refusal::ConstraintAboveWriter)?;",
-             ("let _ = view.visibility.require(state.domain.governed, state.domain.label.as_deref());",
-              "view.visibility.require(false, state.domain.label.as_deref()).map_err(|_| Refusal::ConstraintAboveWriter)?;",
-              "view.visibility.require(state.domain.governed, state.domain.label.as_deref()).map_err(|_| Refusal::CapacityExceeded)?;")),
             (domain, "let label = column.filter(|column| scope.iter().any(|scoped| scoped == column))", ("let label = column",)),
             (domain, "Self { governed: column.is_some(), label }", ("Self { governed: false, label }",)),
-            ("a bound above the writer answers as every other R45 constraint does (SHARD-v2 R59, R45)",
-             "Err(Refusal::ConstraintAboveWriter) => return Err(super::candidate::constraint_above_writer()),",
-             ("Err(Refusal::ConstraintAboveWriter) => return Err(rtdb_value::labels::ProtectedRowUnreadable.into()),",)),
-            ("a bound above the writer reaches data.v1 as Refusal.constraint_above_writer (SHARD-v2 R59, R45)",
-             "tx::Refusal::ConstraintAboveWriter => Reason::ConstraintAboveWriter(Empty {}),",
-             ("tx::Refusal::ConstraintAboveWriter => Reason::CapacityExceeded(Empty {}),",)),
-            ("a refusal for a bound above the writer is an admission refusal, never recorded (SHARD-v2 R59, R45)",
-             "| Refusal::ConstraintAboveWriter | Refusal::BoundUnread { .. } => {", ("| Refusal::BoundUnread { .. } => {",)),
+            (decides, "if self.cleared { OnFull::Refuse } else { OnFull::Owe }",
+             ("if true { OnFull::Refuse } else { OnFull::Owe }", "if self.cleared { OnFull::Owe } else { OnFull::Refuse }")),
+            (decides, "parent.as_ref(), others.as_ref(), bound.on_full()) {", ("parent.as_ref(), others.as_ref(), OnFull::Refuse) {",)),
+            (decides, "let cleared = Domain::of(label, &total.bound.scope, row).cleared(view);", ("let cleared = Domain::RUNTIME.cleared(view);",)),
+            (cleared, "view.visibility.require(self.governed, self.label.as_deref()).is_ok()",
+             ("view.visibility.require(false, self.label.as_deref()).is_ok()", "true || view.visibility.require(self.governed, self.label.as_deref()).is_ok()")),
+            (commits, "| Judged::Owed { bound: lent, block, others: folded } => {", (" => {",)),
+            (no_bit, "full: cleared.then_some(full)", ("full: Some(full)", "full: (!cleared).then_some(full)")),
+            (never, "OnFull::Owe => {\n            parent.overdraw(owner, &mut block, add);",
+             ("OnFull::Owe => {\n            return Judged::Refused(refusal(&parent, &block, add));",)),
+            (lapse, "block.lapse(now);\n            others.values_mut().for_each(|other| other.lapse(now));",
+             ("let _ = now;", "block.lapse(now);\n            let _ = &mut others;")),
+            (owed, "self.debt = self.debt.saturating_add(add - taken);\n        self.credit(owner, add);",
+             ("self.debt = self.debt;\n        self.credit(owner, add);", "self.debt = self.debt.saturating_add(add - taken);\n        self.credit(owner, taken);")),
+            (bit, "pub const fn full(&self) -> bool { self.spent >= self.max }",
+             ("pub const fn full(&self) -> bool { true }", "pub const fn full(&self) -> bool { self.spent + self.delta > self.max }")),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
@@ -10721,7 +10740,7 @@ class ShellTests(unittest.TestCase):
             (held, "if let Err(error) = self.hold_quota_for(requests.iter().map(|ready| &*ready.transact)).await {", ("if let Err(error) = Ok::<(), Anomaly>(()) {",)),
             (outside, "if system::is_system(request) {\n            return self.unpublished.admit_system(", ("if true {\n            return self.unpublished.admit_system(",)),
             (moves, "max, owner: u64::from(self.shard.0), held, need };", ("max, owner: u64::from(self.shard.0), held: 0, need };",)),
-            (refuse, "Some(Evidence::Unrecorded(Refusal::CapacityExceeded)) => return Err(WritePressure::UnpublishedBytes.into_anomaly()),", ("Some(Evidence::Unrecorded(Refusal::CapacityExceeded)) => {}",)),
+            (refuse, "Some(Evidence::Unrecorded(Refusal::CapacityExceeded(_))) => return Err(WritePressure::UnpublishedBytes.into_anomaly()),", ("Some(Evidence::Unrecorded(Refusal::CapacityExceeded(_))) => {}",)),
             (refuse, "tokio::time::sleep(pause).await;", ("",)),
             (merge, "receiver.fold_blocks_of(giver.shard(), bounds).await?;", ("let _ = bounds;",)),
             (split, "giver.fold_own_headroom().await?;\n    Ok(Handoff", ("let _ = &giver;\n    Ok(Handoff", "Ok(Handoff")),

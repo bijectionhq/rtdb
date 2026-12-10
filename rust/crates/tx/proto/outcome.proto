@@ -399,6 +399,14 @@ message AdapterRefusal {
     optional uint64 mutation = 1;
     optional bytes owner = 2;
   }
+  // SHARD-v2 R59, R45: the bound a capacity refusal names, as the refused write supplied it (its table, the bounded total's index,
+  // its scope columns' values in their declared order), and the one fit/full bit, present only for a writer cleared for the bound.
+  message CapacityExceeded {
+    optional TypedTable table = 1;
+    optional string index = 2;
+    repeated TypedValue scope = 3;
+    optional bool full = 4;
+  }
   oneof kind {
     WindowSide outside_window = 1;
     sint64 not_after_predecessor = 2;
@@ -423,8 +431,9 @@ message AdapterRefusal {
     uint64 row_absent = 21;
     IndexBuilding index_building = 22;
     StageHeld stage_held = 24;
-    // SHARD-v2 R59, R45: a write would take a bounded total above its maximum, after a reclaim at one cut. One fit/full bit.
-    Empty capacity_exceeded = 25;
+    // SHARD-v2 R59, R45: a write would take a bounded total above its maximum, after a reclaim at one cut. Wire-compatible with the
+    // Empty it was: an empty message decodes as the bound named by nothing, which no record holds.
+    CapacityExceeded capacity_exceeded = 25;
   }
   optional SubmitSite site = 23;
 }

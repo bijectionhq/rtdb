@@ -2643,6 +2643,18 @@ message Refusal {
   reserved "pool_head_replay_history_lost";
   message RetryUnverifiable { uint64 position = 1; }
   message InvalidMutation { uint32 mutation_index = 1; }
+  // SHARD-v2 R59, R45: the bound a capacity refusal names. Wire-compatible with the Empty it replaces: every field is new.
+  message CapacityExceeded {
+    // The bound's identity, as the refused write itself supplied it: the table it writes, the bounded total's index, and the
+    // values of the bound's scope columns in their declared order. Absent for an ordered capacity condition of the SQL path.
+    Table table = 1;
+    string index = 2;
+    repeated TypedValue scope = 3;
+    // The one fit/full bit, present only for a writer cleared for the bound's domain: true when the bound has no room for any
+    // positive spend, false when it has room, only less than the write asked for. A writer the bound is above is never refused
+    // on fit (its spend commits, owed as the bound's debt), and never receives this bit.
+    optional bool full = 4;
+  }
   message UnknownTable { Table table = 1; }
   message IncompatibleDefinition {
     uint32 mutation_index = 1;
@@ -3047,7 +3059,7 @@ message Refusal {
     // The selected work or requested continuation exceeded the certified ranked window.
     VectorWork vector_work = 81;
     // DEFINITE (NOT_APPLIED): an ordered capacity condition is full for this batch.
-    Empty capacity_exceeded = 82;
+    CapacityExceeded capacity_exceeded = 82;
     // DEFINITE (NOT_APPLIED): the writer cannot observe the constraint's domain.
     Empty constraint_above_writer = 83;
     StageHeld stage_held = 84;

@@ -853,9 +853,9 @@ fn require_constraint_clearance(visibility: &DecisionVisibility, governed: bool,
     visibility.require(governed, fixed_label).map_err(|_| constraint_above_writer())
 }
 
-/// The R45 refusal of a writer whose clearance does not dominate a constraint's domain: a SQL constraint's, and a typed bound's
-/// (SHARD-v2 R59), alike.
-pub(super) fn constraint_above_writer() -> Anomaly {
+/// The R45 refusal of a writer whose clearance does not dominate a SQL constraint's domain, identity-free. A typed bound's writer is
+/// never refused so: one the bound is above owes its spend as debt (SHARD-v2 R59).
+fn constraint_above_writer() -> Anomaly {
     use rtdb_value::error::{ForbiddenKind, Kind};
     Anomaly::from_code(Kind::Forbidden(ForbiddenKind::ConstraintAboveWriter).code(), "The constraint is above the writer")
 }

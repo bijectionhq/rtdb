@@ -216,7 +216,7 @@ fn evidence_of(evidence: proto::AdapterEvidence, head: Head) -> Result<Evidence>
 
 fn adapter_refusal(refusal: &Refusal) -> Result<proto::AdapterRefusal> {
     use family::typed::table;
-    use proto::adapter_refusal::{GuardVersion, IncompatibleDefinition, IndexBuilding, Kind, StageHeld};
+    use proto::adapter_refusal::{CapacityExceeded, GuardVersion, IncompatibleDefinition, IndexBuilding, Kind, StageHeld};
     let guard_version = |guard: usize, version: LogVersion| GuardVersion { guard: Some(guard as u64), version: Some(version.0) };
     let (site, cause) = refusal.site_and_cause();
     let kind = match *cause {
@@ -252,9 +252,14 @@ fn adapter_refusal(refusal: &Refusal) -> Result<proto::AdapterRefusal> {
         Refusal::InvalidKey => Kind::InvalidKey(proto::Empty {}),
         Refusal::EvidenceUnavailable => Kind::EvidenceUnavailable(proto::Empty {}),
         Refusal::Erased { mutation, ref unit } => Kind::Erased(proto::adapter_refusal::Erased { mutation: Some(mutation as u64), unit: Some(unit.clone()) }),
-        Refusal::CapacityExceeded => Kind::CapacityExceeded(proto::Empty {}),
+        Refusal::CapacityExceeded(ref capacity) => Kind::CapacityExceeded(CapacityExceeded {
+            table: Some(table(&capacity.table)),
+            index: Some(capacity.index.clone()),
+            scope: capacity.scope.iter().map(family::typed::value).collect(),
+            full: capacity.full,
+        }),
         Refusal::HistoryRegressed { .. } | Refusal::ProtectedRowUnreadable | Refusal::InvalidReadWitness | Refusal::ErasedAggregateField
-        | Refusal::ConstraintAboveWriter | Refusal::BoundUnread { .. } => {
+        | Refusal::BoundUnread { .. } => {
             return Err(Anomaly::from_code(crate::errors::RECORD_ENCODING, "An admission refusal is answered without a record"));
         }
         Refusal::At { .. } => return Err(family::invalid("A refusal has more than one submission site")),
@@ -319,7 +324,12 @@ fn adapter_refusal_of(refusal: proto::AdapterRefusal) -> Result<Refusal> {
         Kind::KeyExpired(_) => Refusal::KeyExpired,
         Kind::InvalidKey(_) => Refusal::InvalidKey,
         Kind::EvidenceUnavailable(_) => Refusal::EvidenceUnavailable,
-        Kind::CapacityExceeded(_) => Refusal::CapacityExceeded,
+        Kind::CapacityExceeded(capacity) => Refusal::CapacityExceeded(Box::new(rtdb_typed::submit::Capacity {
+            table: table_name_of(capacity.table)?,
+            index: required(capacity.index, "a refused bound's index")?,
+            scope: capacity.scope.into_iter().map(|value| family::typed::value_of(Some(value))).collect::<Result<_>>()?,
+            full: capacity.full,
+        })),
         Kind::Erased(erased) => Refusal::Erased {
             mutation: index(required(erased.mutation, "an erased unit's mutation")?, "refused mutation")?,
             unit: required(erased.unit, "an erased unit")?,

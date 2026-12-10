@@ -166,7 +166,7 @@ impl ShardWriter {
             let receipt = self.system_xact(borrow).await?;
             match receipt.adapter {
                 Some(Evidence::Applied { .. } | Evidence::Validated { .. }) => {}
-                Some(Evidence::Unrecorded(Refusal::CapacityExceeded)) => return Err(WritePressure::UnpublishedBytes.into_anomaly()),
+                Some(Evidence::Unrecorded(Refusal::CapacityExceeded(_))) => return Err(WritePressure::UnpublishedBytes.into_anomaly()),
                 other => return Err(Anomaly::from_code(crate::errors::SYSTEM_XACT_ANSWER, format!("A borrow of U answered {other:?}"))),
             }
             self.take_quota_block().await?;

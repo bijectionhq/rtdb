@@ -159,6 +159,15 @@ pub fn ending<'d>(committed: &'d TableDef, next: Option<&TableDef>) -> impl Iter
     }).map(|(index, _)| index)
 }
 
+/// The values of `bound`'s scope columns in `row`, in their declared order: the scope group `row` lies in, which names the bound in
+/// a capacity refusal ([`crate::submit::Capacity`]).
+pub fn scope_values(bound: &TotalBound, row: &Row) -> Vec<Value> {
+    bound.scope.iter().map(|name| match name.as_str() {
+        PLACE => Value::Binary(row.place.clone()),
+        name => row.columns.get(name).cloned().unwrap_or(Value::Null),
+    }).collect()
+}
+
 /// One bound: the bounded total `index` of `table` at one scope group, `scope` the encoded values of its scope columns.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct BoundKey {
@@ -170,11 +179,7 @@ pub struct BoundKey {
 impl BoundKey {
     /// The bound `bound` (index `index` of `table`) puts `row` in.
     pub fn of(table: &TableName, index: &str, bound: &TotalBound, row: &Row) -> Self {
-        let values: Vec<Value> = bound.scope.iter().map(|name| match name.as_str() {
-            PLACE => Value::Binary(row.place.clone()),
-            name => row.columns.get(name).cloned().unwrap_or(Value::Null),
-        }).collect();
-        Self { table: table.clone(), index: index.to_owned(), scope: scope_bytes(&values) }
+        Self { table: table.clone(), index: index.to_owned(), scope: scope_bytes(&scope_values(bound, row)) }
     }
 
     /// The bound's identity: its table's prefix ([`table_prefix`]), then a digest of its table, index and scope group.

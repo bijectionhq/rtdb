@@ -9,11 +9,14 @@
 //! - past it, the parent row lends, and the batch writes the parent and the block: at N = 1 both lie at `Home` and it stays a local
 //!   write, at N > 1 it is an `Xact` between the block's owner and the parent's;
 //! - past what is free, every other owner's headroom is folded back at the same cut, and the batch writes every block it moved;
-//! - only then, where the spend still does not fit, the batch is refused [`Refusal::CapacityExceeded`].
+//! - only then, where the spend still does not fit, the batch is refused [`Refusal::CapacityExceeded`], naming the bound and
+//!   carrying the one fit/full bit ([`Capacity`]).
 //!
-//! A bound on a governed table is an R45 constraint over the labels its scope fixes (every label, where its scope fixes none): a
-//! batch that moves one its writer's clearance does not dominate is refused [`Refusal::ConstraintAboveWriter`] before any bound is
-//! judged, so it learns nothing of whether a spend fits.
+//! A bound on a governed table is an R45 constraint over the labels its scope fixes (every label, where its scope fixes none). The
+//! writer's clearance decides which of two paths a spend past the reclaim takes, never whether it is judged: a writer whose
+//! clearance dominates the bound's domain is refused as above; a writer the bound is above is never refused on fit, so it learns
+//! nothing of whether the spend fits ([`OnFull::Owe`]): the batch commits, and what free could not cover is owed as the parent's
+//! `debt`, against which every later spend of a cleared writer is judged (`max + debt`, as after a lowering).
 //!
 //! A bound lives as long as the definition declaring it ([`ended`]): a batch that drops its table, or redefines it without the bound
 //! (lifted, or its index dropped), deletes its parent and every block its parent lists, in the same commit, and a table the batch
@@ -30,13 +33,13 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_budget::escrow::bound::{self as ledger, BlockRow, Borrowed, BoundRow, Judged};
+use rtdb_budget::escrow::bound::{self as ledger, BlockRow, Borrowed, BoundRow, Judged, OnFull};
 
 use super::{AtCommit, Overlay};
 use crate::{
     bound::{self, BoundKey},
     model::{IndexKind, PLACE, Row, TableDef, TableName, TotalBound, Value},
-    submit::{DeleteValidTime, Predecessor, Refusal, SystemOrigin, Write},
+    submit::{Capacity, DeleteValidTime, Predecessor, Refusal, SystemOrigin, Write},
 };
 
 /// A bounded total of a table.
@@ -89,8 +92,8 @@ impl From<Refusal> for Unread {
     fn from(refusal: Refusal) -> Self { Self::Refused(refusal) }
 }
 
-/// The domain an R45 constraint covers, which its writer's clearance must dominate (SHARD-v2 R59, R45): for a bound on a governed
-/// table, the label its scope fixes, or every label where the scope holds no label column.
+/// The domain an R45 constraint covers (SHARD-v2 R59, R45): for a bound on a governed table, the label its scope fixes, or every
+/// label where the scope holds no label column. A writer whose clearance dominates it is cleared for the bound.
 struct Domain {
     governed: bool,
     label: Option<Vec<u8>>,
@@ -112,12 +115,18 @@ impl Domain {
         }).filter(|label| !label.is_empty());
         Self { governed: column.is_some(), label }
     }
+
+    /// Whether the writer `view` judges for is cleared for the bound: may learn its fit/full bit, and be refused on it.
+    fn cleared<V: Predecessor>(&self, view: &AtCommit<'_, V>) -> bool { view.visibility.require(self.governed, self.label.as_deref()).is_ok() }
 }
 
 /// What one bound holds at the cut as the judge has read and moved it.
 struct Held {
     max: u64,
-    domain: Domain,
+    /// The values of the bound's scope columns, its identity in a refusal: what the batch's own rows hold.
+    scope: Vec<Value>,
+    /// The writer is cleared for the bound's domain ([`Domain::cleared`]): a spend that does not fit is refused, else owed as debt.
+    cleared: bool,
     /// The batch drops or defines its table anew: every bound starts unlent, and no row of the table's earlier generation is read.
     fresh: bool,
     /// Each owner's signed net change of the bound in this batch.
@@ -129,11 +138,15 @@ struct Held {
 }
 
 impl Held {
-    fn new(max: u64, domain: Domain, fresh: bool) -> Self {
+    fn new(max: u64, scope: Vec<Value>, cleared: bool, fresh: bool) -> Self {
         Self {
-            max, domain, fresh, spends: BTreeMap::new(), parent: None, blocks: BTreeMap::new(), moved_parent: false, moved: BTreeSet::new(),
+            max, scope, cleared, fresh, spends: BTreeMap::new(), parent: None, blocks: BTreeMap::new(), moved_parent: false,
+            moved: BTreeSet::new(),
         }
     }
+
+    /// What a spend of this bound that does not fit after the reclaim does: the writer's clearance decides (R45).
+    const fn on_full(&self) -> OnFull { if self.cleared { OnFull::Refuse } else { OnFull::Owe } }
 
     /// `owner`'s block, read once. A block row is written whenever a parent lists its owner, so a listed owner whose block reads as
     /// absent lies where this read did not reach, and is unread.
@@ -222,15 +235,13 @@ pub(super) fn spend<V: Predecessor>(view: &AtCommit<'_, V>, overlay: &Overlay<'_
         for total in totals.iter().filter(|total| !(*erase_only && total.keeps_erased)) {
             for (row, sign) in [(before.as_ref(), -1i128), (after.as_ref(), 1)] {
                 let Some(row) = row else { continue };
-                let entry = held.entry(BoundKey::of(table, total.index, total.bound, row))
-                    .or_insert_with(|| Held::new(total.bound.max, Domain::of(label, &total.bound.scope, row), fresh));
+                let entry = held.entry(BoundKey::of(table, total.index, total.bound, row)).or_insert_with(|| {
+                    let cleared = Domain::of(label, &total.bound.scope, row).cleared(view);
+                    Held::new(total.bound.max, bound::scope_values(total.bound, row), cleared, fresh)
+                });
                 *entry.spends.entry(owner).or_insert(0) += sign * quantity(total.bound, row);
             }
         }
-    }
-    // R45: every bound the batch moves is cleared before any is judged, so no fit/full bit reaches a writer it is above.
-    for state in held.values().filter(|state| state.spends.values().any(|delta| *delta != 0)) {
-        view.visibility.require(state.domain.governed, state.domain.label.as_deref()).map_err(|_| Refusal::ConstraintAboveWriter)?;
     }
     let mut unread = Vec::new();
     for (key, state) in &mut held {
@@ -304,7 +315,7 @@ fn judge_bound<V: Predecessor>(view: &AtCommit<'_, V>, key: &BoundKey, bound: &m
         let block = bound.block(view, key, owner, false)?;
         let (mut parent, mut others) = (None, None);
         loop {
-            match ledger::judge(owner, block, delta, bound.max, view.time, parent.as_ref(), others.as_ref()) {
+            match ledger::judge(owner, block, delta, bound.max, view.time, parent.as_ref(), others.as_ref(), bound.on_full()) {
                 Judged::Local(after) => {
                     if after != block {
                         bound.moved.insert(owner);
@@ -319,7 +330,8 @@ fn judge_bound<V: Predecessor>(view: &AtCommit<'_, V>, key: &BoundKey, bound: &m
                     bound.moved.insert(owner);
                     break;
                 }
-                Judged::Reclaimed { bound: lent, block, others: folded } => {
+                // A spend owed as debt by a writer the bound is above moves the rows as a reclaim does: it commits.
+                Judged::Reclaimed { bound: lent, block, others: folded } | Judged::Owed { bound: lent, block, others: folded } => {
                     bound.parent = Some(lent);
                     bound.moved_parent = true;
                     bound.blocks.insert(owner, block);
@@ -332,7 +344,10 @@ fn judge_bound<V: Predecessor>(view: &AtCommit<'_, V>, key: &BoundKey, bound: &m
                     }
                     break;
                 }
-                Judged::Refused(_) => return Err(Unread::Refused(Refusal::CapacityExceeded)),
+                Judged::Refused(refused) => {
+                    let capacity = Capacity::refused(key.table.clone(), key.index.clone(), bound.scope.clone(), bound.cleared, refused.full());
+                    return Err(Unread::Refused(capacity));
+                }
                 Judged::NeedsParent => parent = Some(bound.parent(view, key)?),
                 Judged::NeedsBlocks(_) => {
                     let read = parent.clone().unwrap_or_else(|| BoundRow::new(bound.max));
@@ -353,7 +368,8 @@ fn refusal(unread: Unread) -> Refusal {
 
 /// The rows a system `Xact` moves (SHARD-v2 R59): the runtime's own movement of escrowed bounds, decided alone in its submission and
 /// judged at its commit over the rows read at one cut, as a client's spend is. It writes `sys.bounds` and `sys.bound_blocks` and
-/// nothing else. A borrow that does not fit once no other owner holds any headroom is refused [`Refusal::CapacityExceeded`].
+/// nothing else. A borrow that does not fit once no other owner holds any headroom is refused [`Refusal::CapacityExceeded`]: a
+/// runtime bound's domain is no label's, so the runtime moving it is cleared for it.
 pub(super) fn system<V: Predecessor>(view: &AtCommit<'_, V>, origin: &SystemOrigin) -> Result<Vec<Write>, Refusal> {
     match origin {
         SystemOrigin::EscrowBorrow { bound, max, owner, held, need } => escrow_borrow(view, &bound.key(), *max, *owner, *held, *need),
@@ -390,7 +406,7 @@ fn moved_rows(key: &BoundKey, parent: &BoundRow, read: &BTreeMap<u64, BlockRow>,
 /// An owner's borrow (or renewal) of its block of the runtime bound `key`, stating that it holds `held`
 /// ([`ledger::borrow`]).
 fn escrow_borrow<V: Predecessor>(view: &AtCommit<'_, V>, key: &BoundKey, max: u64, owner: u64, held: u64, need: u64) -> Result<Vec<Write>, Refusal> {
-    let mut state = Held::new(max, Domain::RUNTIME, false);
+    let mut state = Held::new(max, Vec::new(), Domain::RUNTIME.cleared(view), false);
     let parent = state.parent(view, key).map_err(refusal)?;
     let block = state.block(view, key, owner, parent.blocks.contains_key(&owner)).map_err(refusal)?;
     let mut others = None;
@@ -403,7 +419,9 @@ fn escrow_borrow<V: Predecessor>(view: &AtCommit<'_, V>, key: &BoundKey, max: u6
                 moved.insert(owner, after);
                 return Ok(moved_rows(key, &lent, &read, &moved));
             }
-            Borrowed::Refused(_) => return Err(Refusal::CapacityExceeded),
+            Borrowed::Refused(refused) => {
+                return Err(Capacity::refused(key.table.clone(), key.index.clone(), Vec::new(), state.cleared, refused.full()));
+            }
             Borrowed::NeedsBlocks(_) => others = Some(state.others(view, key, &parent, owner).map_err(refusal)?),
         }
     }
@@ -412,7 +430,7 @@ fn escrow_borrow<V: Predecessor>(view: &AtCommit<'_, V>, key: &BoundKey, max: u6
 /// An owner gives its block of the runtime bound `key` back at `held` ([`BoundRow::give_back`]). Nothing moves for an owner the
 /// parent neither lists nor asked, holding nothing.
 fn give_back<V: Predecessor>(view: &AtCommit<'_, V>, key: &BoundKey, max: u64, owner: u64, held: u64) -> Result<Vec<Write>, Refusal> {
-    let mut state = Held::new(max, Domain::RUNTIME, false);
+    let mut state = Held::new(max, Vec::new(), Domain::RUNTIME.cleared(view), false);
     let mut parent = state.parent(view, key).map_err(refusal)?;
     let listed = parent.blocks.contains_key(&owner);
     if !listed && !parent.asked.contains(&owner) && held == 0 {

@@ -20,6 +20,12 @@
 //!   next folds pay back first. Spent above the new maximum is never refused retroactively: new spends refuse until the total is
 //!   back under it. A block lent under a higher maximum is not spendable until it is re-lent ([`BlockRow::lent_under`]), so a
 //!   lowering binds the next spend of every owner.
+//! - **Debt of a writer the bound is above (R45).** A spend by a writer whose clearance does not dominate the bound's domain must
+//!   not learn whether it fits, so it is never refused on fit ([`OnFull::Owe`]): where the reclaim at one cut leaves too little
+//!   free, it commits all the same, taking what is free and owing the rest as `debt` ([`BoundRow::overdraw`]). Conservation holds,
+//!   and a later spend of a cleared writer is judged against `max + debt` exactly as after a lowering: it refuses until folds and
+//!   refunds have paid the debt back and freed room. A debt lapses the lease of every block at the cut ([`BlockRow::lapse`]), so a
+//!   refund's headroom is never spent locally while the debt stands: it is spent only once re-lent, and the lend pays the debt first.
 //!
 //! Time is the commit's history time in microseconds, which every replay of the commit judges at again: a lease decision is a
 //! pure function of the rows and the commit.
@@ -77,6 +83,10 @@ impl BlockRow {
         if now < self.lease_until && self.lent_under <= max { self.headroom } else { 0 }
     }
 
+    /// Ends the lease at `now`: the headroom the block holds, and any a refund later returns to it, is not spendable until the
+    /// parent lends again, which pays the parent's debt back first.
+    pub fn lapse(&mut self, now: i64) { self.lease_until = self.lease_until.min(now); }
+
     /// A signed spend of `delta` at `now` under `max`. A positive delta is the block's own bounded add: headroom into spent, asking
     /// nobody; [`Short`] says what the parent must lend first. A negative delta is a refund or a credit and is never refused: it
     /// moves spent back into headroom (no more than was spent), lapsed lease or not.
@@ -100,7 +110,7 @@ pub struct BoundRow {
     pub max: u64,
     /// What the parent can lend now.
     pub free: u64,
-    /// What the blocks hold above a lowered maximum, until folds pay it back.
+    /// What the blocks hold above the maximum (a lowering, or a spend owed by a writer the bound is above), until folds pay it back.
     pub debt: u64,
     /// Each owner's outstanding block, `spent + headroom` as the last movement left it.
     pub blocks: BTreeMap<u64, u64>,
@@ -132,6 +142,22 @@ pub struct Refused {
     pub spent: u64,
     /// What the refused spend asked for.
     pub delta: u64,
+}
+
+impl Refused {
+    /// The one fit/full bit (R45) a writer cleared for the bound may learn: `true` when the bound has no room for any positive
+    /// spend, `false` when it has room, only less than this spend asked for.
+    pub const fn full(&self) -> bool { self.spent >= self.max }
+}
+
+/// What a spend does that does not fit once every other owner's headroom is folded back at one cut (SHARD-v2 R59 with R45).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OnFull {
+    /// The spend is refused ([`Judged::Refused`]): its writer is cleared for the bound, and learns that it does not fit.
+    Refuse,
+    /// The spend commits and what free cannot cover is owed as debt ([`Judged::Owed`]): the bound is above its writer, which
+    /// learns nothing of whether it fits.
+    Owe,
 }
 
 impl BoundRow {
@@ -247,6 +273,19 @@ impl BoundRow {
         ended.spent = 0;
         self.asked.remove(&from);
         returned
+    }
+
+    /// Commits `owner`'s spend of `add` that the reclaim at one cut could not make room for ([`OnFull::Owe`]): its own headroom
+    /// folded back first, then the spend taken from what is free and the remainder owed as debt, all of it spent at the block.
+    /// Conserved: the block grows by `add`, and `free` falls and `debt` rises by `add` between them. Returns what is owed.
+    pub fn overdraw(&mut self, owner: u64, block: &mut BlockRow, add: u64) -> u64 {
+        self.fold(owner, block);
+        let taken = add.min(self.free);
+        self.free -= taken;
+        self.debt = self.debt.saturating_add(add - taken);
+        self.credit(owner, add);
+        block.spent = block.spent.saturating_add(add);
+        add - taken
     }
 
     /// Restates `owner`'s block of a volatile bound at `held`, what it holds of the quantity now. The parent's account of the block
@@ -366,8 +405,12 @@ pub enum Judged {
     Borrowed { bound: BoundRow, block: BlockRow },
     /// A reclaim at one cut made room: the parent and every block row change, in the same commit.
     Reclaimed { bound: BoundRow, block: BlockRow, others: BTreeMap<u64, BlockRow> },
-    /// Every block was folded back at one cut and the spend does not fit.
+    /// Every block was folded back at one cut and the spend does not fit, for a writer cleared for the bound ([`OnFull::Refuse`]).
     Refused(Refused),
+    /// Every block was folded back at one cut and the spend did not fit, but its writer is one the bound is above ([`OnFull::Owe`]):
+    /// it commits, owing what free could not cover as debt ([`BoundRow::overdraw`]). The parent, the block and every block the
+    /// reclaim folded change in the same commit.
+    Owed { bound: BoundRow, block: BlockRow, others: BTreeMap<u64, BlockRow> },
     /// The judge needs the parent row, which it has not read.
     NeedsParent,
     /// The judge needs these owners' blocks to reclaim at one cut.
@@ -375,9 +418,12 @@ pub enum Judged {
 }
 
 /// The pure decision of one spend. `bound` is the parent row read at the cut (`None` while unread; a parent never lent reads as
-/// [`BoundRow::new`]), `others` every other owner's block read at the cut (`None` while unread).
+/// [`BoundRow::new`]), `others` every other owner's block read at the cut (`None` while unread). `on_full` is what a spend that
+/// does not fit after the reclaim does: refused for a writer cleared for the bound, owed as debt for one it is above.
+#[allow(clippy::too_many_arguments)]
 pub fn judge(
     owner: u64, block: BlockRow, delta: i64, max: u64, now: i64, bound: Option<&BoundRow>, others: Option<&BTreeMap<u64, BlockRow>>,
+    on_full: OnFull,
 ) -> Judged {
     if let Ok(spent) = block.spend(delta, max, now) {
         return Judged::Local(spent);
@@ -394,7 +440,7 @@ pub fn judge(
     let Some(others) = others else {
         return match parent.owners().any(|other| other != owner) {
             true => Judged::NeedsBlocks(Missing { owners: parent.owners().filter(|other| *other != owner).collect() }),
-            false => refused(&parent, &block, add),
+            false => past_full(on_full, owner, parent, block, add, now, BTreeMap::new()),
         };
     };
     let mut folded = others.clone();
@@ -405,11 +451,26 @@ pub fn judge(
         let spent = block.spend(delta, max, now).expect("a block lent the spend holds it");
         return Judged::Reclaimed { bound: parent, block: spent, others: folded };
     }
-    refused(&parent, &block, add)
+    past_full(on_full, owner, parent, block, add, now, folded)
 }
 
-/// The refusal at one cut: every other block holds only what it spent, so all the blocks hold but the asker's own headroom is spent.
-fn refused(parent: &BoundRow, block: &BlockRow, delta: u64) -> Judged { Judged::Refused(refusal(parent, block, delta)) }
+/// A spend that does not fit once every other block was folded back at one cut: refused to a writer cleared for the bound, every
+/// other block then holding only what it spent, so all the blocks hold but the asker's own headroom is spent; committed and owed
+/// as debt for a writer the bound is above, which is never refused on fit. A debt lapses every block's lease at the cut, its own
+/// and every other the reclaim read: no refund's headroom is spent locally while the debt stands.
+fn past_full(
+    on_full: OnFull, owner: u64, mut parent: BoundRow, mut block: BlockRow, add: u64, now: i64, mut others: BTreeMap<u64, BlockRow>,
+) -> Judged {
+    match on_full {
+        OnFull::Refuse => Judged::Refused(refusal(&parent, &block, add)),
+        OnFull::Owe => {
+            parent.overdraw(owner, &mut block, add);
+            block.lapse(now);
+            others.values_mut().for_each(|other| other.lapse(now));
+            Judged::Owed { bound: parent, block, others }
+        }
+    }
+}
 
 fn refusal(parent: &BoundRow, block: &BlockRow, delta: u64) -> Refused {
     let spent = parent.accounts().blocks.saturating_sub(block.headroom);
@@ -494,7 +555,7 @@ mod tests {
         let mut bound = BoundRow::new(100);
         let block = lent(&mut bound, 1, 10);
         assert_eq!(block.headroom, 50, "half of what is free");
-        let Judged::Local(after) = judge(1, block, 7, 100, NOW, None, None) else { panic!("a local spend asks nobody") };
+        let Judged::Local(after) = judge(1, block, 7, 100, NOW, None, None, OnFull::Refuse) else { panic!("a local spend asks nobody") };
         assert_eq!((after.spent, after.headroom), (7, 43));
         assert_eq!(after.granted(), block.granted(), "a spend moves nothing between owner and parent");
     }
@@ -505,7 +566,7 @@ mod tests {
         let block = lent(&mut bound, 1, 10).spend(50, 100, NOW).expect("within the block");
         assert_eq!((block.spent, block.headroom, bound.free), (50, 0, 50));
         assert!(matches!(judge(1, block, 5, 100, NOW, None, None), Judged::NeedsParent), "only a block out of room reads the parent");
-        let Judged::Borrowed { bound: after, block } = judge(1, block, 5, 100, NOW, Some(&bound), None) else { panic!("borrowed") };
+        let Judged::Borrowed { bound: after, block } = judge(1, block, 5, 100, NOW, Some(&bound), None, OnFull::Refuse) else { panic!("borrowed") };
         assert_eq!((block.spent, block.headroom), (55, 20), "half of the 50 free, of which the spend took 5");
         assert_eq!(after.free, 25);
         assert!(after.accounts().conserved());
@@ -523,12 +584,12 @@ mod tests {
         assert!(matches!(judge(1, a, 30, 100, NOW, Some(&bound), None), Judged::NeedsBlocks(Missing { ref owners }) if *owners == vec![2]),
             "{free} free is short: B's headroom must come back before anyone is refused");
         let others = BTreeMap::from([(2, b)]);
-        let Judged::Reclaimed { bound: after, block, others } = judge(1, a, 30, 100, NOW, Some(&bound), Some(&others)) else { panic!("room after the reclaim") };
+        let Judged::Reclaimed { bound: after, block, others } = judge(1, a, 30, 100, NOW, Some(&bound), Some(&others), OnFull::Refuse) else { panic!("room after the reclaim") };
         assert_eq!(others[&2].headroom, 0);
         assert_eq!(others[&2].spent, 5, "the reclaim never takes what B spent");
         assert_eq!(block.spent, 80);
         assert!(after.accounts().conserved());
-        let Judged::Refused(refused) = judge(1, block, 16, 100, NOW, Some(&after), Some(&others)) else { panic!("exactly full") };
+        let Judged::Refused(refused) = judge(1, block, 16, 100, NOW, Some(&after), Some(&others), OnFull::Refuse) else { panic!("exactly full") };
         assert_eq!(refused, Refused { max: 100, spent: 85, delta: 16 }, "refused only when Σ spent + delta exceeds max");
         assert!(matches!(judge(1, block, 15, 100, NOW, Some(&after), Some(&others)), Judged::Borrowed { .. } | Judged::Reclaimed { .. }));
     }
@@ -565,7 +626,7 @@ mod tests {
         assert_eq!((bound.free, bound.debt), (0, 0 + 20), "50 was free, 70 cut: 50 from free and 20 owed");
         assert!(bound.accounts().conserved());
         assert_eq!(block.live_headroom(30, NOW), 0, "headroom lent under 100 is not spendable under 30");
-        let Judged::Refused(refused) = judge(1, block, 1, 30, NOW, Some(&bound), Some(&BTreeMap::new())) else { panic!("over the new max") };
+        let Judged::Refused(refused) = judge(1, block, 1, 30, NOW, Some(&bound), Some(&BTreeMap::new()), OnFull::Refuse) else { panic!("over the new max") };
         assert_eq!(refused.spent, 40, "the 40 spent stays: never refused retroactively");
         let refunded = block.spend(-15, 30, NOW).unwrap();
         let mut back = bound.clone();
@@ -578,7 +639,7 @@ mod tests {
     #[test]
     fn one_owner_holds_the_parent_and_the_block_and_every_movement_is_local() {
         let bound = BoundRow::new(8);
-        let Judged::Borrowed { bound, block } = judge(0, BlockRow::default(), 8, 8, NOW, Some(&bound), None) else { panic!("lent") };
+        let Judged::Borrowed { bound, block } = judge(0, BlockRow::default(), 8, 8, NOW, Some(&bound), None, OnFull::Refuse) else { panic!("lent") };
         assert_eq!(block.spent, 8);
         assert!(matches!(judge(0, block, 1, 8, NOW, Some(&bound), None), Judged::Refused(_)), "no other owner: the parent alone decides");
     }
@@ -594,6 +655,51 @@ mod tests {
         assert_eq!(bound.granted(1), 0);
         assert_eq!(bound.granted(2), receiver.granted());
         assert!(bound.accounts().conserved());
+    }
+
+    #[test]
+    fn the_fit_bit_says_whether_the_bound_is_full_or_only_short_of_this_spend() {
+        assert!(Refused { max: 10, spent: 10, delta: 1 }.full(), "no positive spend fits");
+        assert!(!Refused { max: 10, spent: 8, delta: 3 }.full(), "a smaller spend would fit");
+    }
+
+    #[test]
+    fn a_spend_owed_by_a_writer_the_bound_is_above_commits_as_debt_and_a_cleared_spend_is_judged_against_max_plus_debt() {
+        let mut bound = BoundRow::new(10);
+        let block = lent(&mut bound, 1, 10).spend(8, 10, NOW).unwrap();
+        let others = BTreeMap::new();
+        assert!(matches!(judge(1, block, 5, 10, NOW, Some(&bound), Some(&others), OnFull::Refuse), Judged::Refused(_)),
+            "8 + 5 exceeds 10: a cleared writer is refused");
+        let Judged::Owed { bound: owed, block, others: folded } = judge(1, block, 5, 10, NOW, Some(&bound), Some(&others), OnFull::Owe) else {
+            panic!("a writer the bound is above is never refused on fit")
+        };
+        assert!(folded.is_empty());
+        assert_eq!((block.spent, block.headroom, owed.free, owed.debt), (13, 0, 0, 3), "the 2 free taken, the 3 past it owed");
+        assert!(owed.accounts().conserved());
+        assert_eq!(block.spend(-1, 10, NOW).unwrap().live_headroom(10, NOW), 0, "a refund's headroom is not spent locally while the debt stands");
+        let Judged::Refused(refused) = judge(1, block, 1, 10, NOW, Some(&owed), Some(&others), OnFull::Refuse) else {
+            panic!("a cleared spend is judged against max + debt")
+        };
+        assert!(refused.full(), "13 spent of 10: full");
+        let refunded = block.spend(-4, 10, NOW).unwrap();
+        let mut paid = owed.clone();
+        let mut folded = refunded;
+        paid.fold(1, &mut folded);
+        assert_eq!((paid.debt, paid.free, folded.spent), (0, 1, 9), "the refund paid the debt back first, then freed room");
+        assert!(matches!(judge(1, folded, 1, 10, NOW, Some(&paid), Some(&others), OnFull::Refuse), Judged::Borrowed { .. }));
+    }
+
+    #[test]
+    fn a_debt_comes_only_after_the_reclaim_at_one_cut() {
+        let mut bound = BoundRow::new(10);
+        let a = lent(&mut bound, 1, 5).spend(5, 10, NOW).unwrap();
+        let b = lent(&mut bound, 2, 1);
+        assert!(matches!(judge(1, a, 4, 10, NOW, Some(&bound), None, OnFull::Owe), Judged::NeedsBlocks(_)), "no debt before every block is read");
+        let others = BTreeMap::from([(2, b)]);
+        let Judged::Reclaimed { bound, .. } = judge(1, a, 4, 10, NOW, Some(&bound), Some(&others), OnFull::Owe) else {
+            panic!("the reclaim made room: nothing is owed")
+        };
+        assert_eq!(bound.debt, 0);
     }
 
     #[test]
