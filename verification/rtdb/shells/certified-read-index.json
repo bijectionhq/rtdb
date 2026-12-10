@@ -31,6 +31,14 @@
       "require": {
         "a certified replica read admits the live floor and family closure and must apply and select its exact cut": "(?s)let admission = match at \\{(?:(?!\\n                \\};).)*?TypedCut::AtLeast\\(min_cut\\) \\| TypedCut::ExactApplied\\(min_cut\\) =>\\s*Some\\(self\\.handle\\.admit_replica_read\\(Some\\(min_cut\\.position\\)\\)\\.await\\?\\),\\s*\\};\\s*let admission = admission\\.as_ref\\(\\);\\s*match at \\{(?:(?!\\n                \\}).)*?TypedCut::AtLeast\\(min_cut\\) \\| TypedCut::ExactApplied\\(min_cut\\) => \\{\\s*self\\.handle\\.admitted_head\\(min_cut\\.position, min_cut\\.until\\)\\.await\\?;\\s*\\}(?:(?!\\n                \\}).)*?\\n                \\}\\s*self\\.handle\\.protected_answer\\(Arc::clone\\(&self\\.memory\\), admission, \\|head, read_ctx\\| async move \\{.*?TypedCut::Exact\\(position\\) \\| TypedCut::ExactApplied\\(MinCut \\{ position, \\.\\. \\}\\) => Some\\(position\\),.*?let cut = crate::ordered_reads::adapter_read_cut\\(&head, &storage, exact\\)\\.await\\?;"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/data/service.rs"
+      ],
+      "require": {
+        "each relay fences pages at the serving deadline": "(?s)async fn relay_read\\(.*?request\\.metadata_mut\\(\\)\\.insert\\(GATEWAY_ANSWER_DEADLINE_HEADER, tonic::metadata::MetadataValue::from_static\\(\"forward\"\\)\\);.*?let wire_deadline = replies\\.metadata\\(\\)\\.get\\(GATEWAY_ANSWER_DEADLINE_HEADER\\)\\.cloned\\(\\);.*?egress\\.restrict\\(cutoff\\)\\.map_err\\(\\|_\\| relay_read_deadline\\(\\)\\)\\?;.*?let fenced = wire_deadline\\.is_some\\(\\);.*?if matches!\\(&reply\\.outcome, Some\\(proto::read_reply::Outcome::Page\\(_\\)\\)\\) && !fenced \\{\\s*Err\\(relay_read_deadline\\(\\)\\)\\?;"
+      }
     }
   ]
 }

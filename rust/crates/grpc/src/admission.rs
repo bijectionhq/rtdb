@@ -35,6 +35,8 @@ pub enum Route {
     Public,
     /// A call a direct client makes, under the concurrent-call limit.
     Ordinary,
+    /// A data read, which a pool member may also relay on its client's behalf.
+    Read,
     /// A writer call, which a pool member may also relay on its client's behalf.
     Writer,
     /// A long-lived watch session: a direct keyed TLS connection only, charged to the bounded watch memory scope and
@@ -200,8 +202,8 @@ impl AdmissionLayer {
             return Err(Status::unavailable("The listener is stopping"));
         }
         let origin = origin.copied().ok_or_else(|| Status::unavailable("The call arrived on no accepted connection"))?;
-        if origin.relayed && route != Route::Writer {
-            return Err(Status::permission_denied("The peer relay serves only writer calls"));
+        if origin.relayed && !matches!(route, Route::Read | Route::Writer) {
+            return Err(Status::permission_denied("The peer relay serves only data reads and writer calls"));
         }
         let delivery_route = headers.get(GATEWAY_ANSWER_DEADLINE_HEADER);
         let (memory, permit) = match route {
@@ -211,7 +213,7 @@ impl AdmissionLayer {
                 }
                 (&inner.watch_memory, None)
             }
-            Route::Public | Route::Ordinary | Route::Writer => {
+            Route::Public | Route::Ordinary | Route::Read | Route::Writer => {
                 let permit = Arc::clone(&inner.permits).try_acquire_owned()
                     .map_err(|_| Status::resource_exhausted("The concurrent-call limit is reached"))?;
                 (&inner.memory, Some(permit))
@@ -222,7 +224,7 @@ impl AdmissionLayer {
         });
         let reservation = memory.reserve(header_bytes).map_err(|error| match route {
             Route::Watch => Status::resource_exhausted("The watch-session memory limit is reached"),
-            Route::Public | Route::Ordinary | Route::Writer => Status::resource_exhausted(error.message.unwrap_or_default()),
+            Route::Public | Route::Ordinary | Route::Read | Route::Writer => Status::resource_exhausted(error.message.unwrap_or_default()),
         })?;
         let scope = Arc::new(CallScope {
             cancellation: inner.cancellation.child_token(),
@@ -356,6 +358,7 @@ mod tests {
                 "/t.T/Watch" => Some(Route::Watch),
                 "/t.T/Write" => Some(Route::Writer),
                 "/t.T/Read" => Some(Route::Ordinary),
+                "/t.T/DataRead" => Some(Route::Read),
                 "/t.T/Public" => Some(Route::Public),
                 _ => None,
             }
@@ -421,12 +424,14 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_relayed_connection_serves_only_writer_calls() {
+    async fn a_relayed_connection_serves_only_data_reads_and_writer_calls() {
         let mut service = layer().await.admit(Probe);
         let refused = service.call(request("/t.T/Read", true, ConnectionProof::Anonymous)).await.unwrap();
         assert!(refused.headers().get("x-admitted").is_none());
         let written = service.call(request("/t.T/Write", true, ConnectionProof::Anonymous)).await.unwrap();
         assert!(admitted(&written));
+        let read = service.call(request("/t.T/DataRead", true, ConnectionProof::Anonymous)).await.unwrap();
+        assert!(admitted(&read));
     }
 
     #[tokio::test]
@@ -489,7 +494,7 @@ mod tests {
         let layer = layer().await;
         let mut service = layer.admit(Probe);
         let relayed = service.call(request("/t.T/Public", true, ConnectionProof::Anonymous)).await.unwrap();
-        assert!(relayed.headers().get("x-public").is_none(), "the peer relay serves only writer calls");
+        assert!(relayed.headers().get("x-public").is_none(), "the peer relay needs a data read or writer call");
 
         let held: Vec<_> = (0..4).map(|_| Arc::clone(&layer.0.permits).try_acquire_owned().unwrap()).collect();
         let exhausted = service.call(request("/t.T/Public", false, ConnectionProof::Anonymous)).await.unwrap();

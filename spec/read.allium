@@ -447,6 +447,18 @@ entity ReadIndexBatch {
     }
 }
 
+entity RelayedRead {
+    -- Authenticated pool relays admit data reads under the original caller's credentials.
+    -- Each relay retains the serving process's answer deadline on its downstream socket before forwarding a page.
+    forwarded_page: Boolean
+    has_live_serving_deadline: Boolean
+    downstream_deadline_installed: Boolean
+
+    invariant ForwardedPagesStayWithinServingDeadline {
+        forwarded_page implies (has_live_serving_deadline and downstream_deadline_installed)
+    }
+}
+
 entity PoolRead {
     -- One read of a pool's database, routed by the one consistency its request asks for.
     -- A read bound to a writer epoch, or naming neither a min cut nor an exact position (a head read, whatever kind of

@@ -150,6 +150,8 @@ The resulting `ReadIndex` names the position that the probe observed even if the
 A followed attachment accepts the certified cut for its own database through `ReplicaRead::from_read_index` and uses the same exact-applied path as a caller's exact read.
 Its live-floor and family-closure admission also applies to the certified cut.
 A database with placed shards needs a home-certified complete cut across the owners.
+The authenticated pool relay admits `Data.Read` under the caller's own credentials.
+The serving process returns a protected page's delivery deadline in `x-rtdb-answer-deadline`, which each relay installs on its downstream connection before forwarding any page.
 
 Every pool read is routed by one consistency, decided once from its request by `rtdb-cell::database_handle::ReadConsistency::of`: a read bound to a writer epoch, or naming neither `min_cut` nor `at`, is `Linearizable`; otherwise a read naming `min_cut` is bounded at least by it, and else one naming `at` by that exact position (`ReadConsistency::Bounded(ReplicaRead)`).
 A head read is linearizable whatever seal evidence it asks for, so an optimistic base, a writer's opening head read and a sealed head all see the database's latest commit.

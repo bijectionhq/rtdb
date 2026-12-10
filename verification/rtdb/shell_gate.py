@@ -11579,6 +11579,14 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_a_relay_refuses_a_page_without_installing_its_deadline(self):
+        law = "each relay fences pages at the serving deadline"
+        for original in (
+            "            egress.restrict(cutoff).map_err(|_| relay_read_deadline())?;",
+            "                    Err(relay_read_deadline())?;",
+        ):
+            self.check_rejected_replacements("certified-read-index", law, original, ("",))
+
     def test_owner_declared_codes_keep_their_text_and_kind(self):
         for shell, law, original, replacements in OWNER_CODES:
             with self.subTest(shell=shell, law=law):

@@ -124,7 +124,8 @@ impl AdmittedRoutes for DataService {
         match path {
             data_paths::SUBMIT | data_paths::CHANGES | data_paths::ERASE_STATUS | data_paths::HOLD | data_paths::UNHOLD
             | data_paths::HANDOFF | data_paths::RAISE_FLOOR => Some(Route::Writer),
-            data_paths::READ | data_paths::SEALED_CHANGES | data_paths::SEALED_READ | data_paths::PENDING_ROW_DUES
+            data_paths::READ => Some(Route::Read),
+            data_paths::SEALED_CHANGES | data_paths::SEALED_READ | data_paths::PENDING_ROW_DUES
             | data_paths::RETAINED_FOOTPRINT | data_paths::RESTORABLE_FLOORS | data_paths::RETAINED_FLOOR | data_paths::LOGICAL_CENSUS
             | data_paths::CAPABILITIES => Some(Route::Ordinary),
             _ => None,
@@ -214,6 +215,10 @@ async fn relay(peer: rtdb_net::NetStream) -> Result<DataClient<Channel>, Status>
 
 fn relayed_reply<T>(reply: Result<Result<Response<T>, Status>, Status>) -> Result<Response<T>, Status> {
     reply?.map_err(|error| status_from_external(error, RefusalEffect::MayHaveApplied))
+}
+
+fn relay_read_deadline() -> Status {
+    unavailable_status("The peer answer has no live delivery deadline", RefusalEffect::NotApplied)
 }
 
 /// The capability right a capability principal needs for a data directory read.
@@ -378,7 +383,7 @@ impl DataService {
         rtdb_adapter_api::typed::pin_typed_read(&mut body)?;
         let (reading, held) = match self.reader(&admitted, &body).await? {
             Placed::Here(reading, held) => (reading, held),
-            Placed::Peer(peer) => return self.relay_read(admitted, peer, request_metadata, body).await,
+            Placed::Peer(peer) => return self.relay_read(admitted, &egress, peer, request_metadata, body).await,
         };
         let database = reading.database().clone();
         let bound = reading.database_id();
@@ -547,15 +552,36 @@ impl DataService {
     /// bounded one to the follower the pool placed the database's reads on, which answers at or above the read's cut
     /// once it has applied it, or refuses `rtdb/basis-ahead`. Either answer comes back unchanged.
     async fn relay_read(
-        &self, admitted: Admitted, peer: rtdb_net::NetStream, metadata: MetadataMap, body: proto::ReadRequest,
+        &self, admitted: Admitted, egress: &ConnectionEgress, peer: rtdb_net::NetStream, metadata: MetadataMap, body: proto::ReadRequest,
     ) -> Result<Response<Replies<proto::ReadReply>>, Status> {
         let mut client = relay(peer).await?;
-        let replies = relayed_reply(run(&admitted, client.read(relayed(&metadata, body)), RefusalEffect::NotApplied).await)?;
-        let replies: Replies<proto::ReadReply> = Box::pin(replies.into_inner().map(move |reply| {
-            let _admitted = &admitted;
-            reply.map_err(|error| status_from_external(error, RefusalEffect::NotApplied))
-        }));
-        Ok(Response::new(replies))
+        let mut request = relayed(&metadata, body);
+        request.metadata_mut().insert(GATEWAY_ANSWER_DEADLINE_HEADER, tonic::metadata::MetadataValue::from_static("forward"));
+        let replies = run(&admitted, client.read(request), RefusalEffect::NotApplied).await?
+            .map_err(|error| status_from_external(error, RefusalEffect::NotApplied))?;
+        let wire_deadline = replies.metadata().get(GATEWAY_ANSWER_DEADLINE_HEADER).cloned();
+        if let Some(value) = &wire_deadline {
+            let cutoff = value.to_str().ok().and_then(|value| value.parse().ok())
+                .and_then(|until| DeliveryCutoff::from_wire_nanos(until, Arc::clone(&self.0.monotonic), Arc::clone(&self.0.wall)))
+                .ok_or_else(relay_read_deadline)?;
+            egress.restrict(cutoff).map_err(|_| relay_read_deadline())?;
+        }
+        let mut replies = replies.into_inner();
+        let fenced = wire_deadline.is_some();
+        let routed = admitted.routed_delivery();
+        let replies: Replies<proto::ReadReply> = Box::pin(async_stream::try_stream! {
+            while let Some(reply) = next(&admitted, &mut replies, RefusalEffect::NotApplied).await? {
+                if matches!(&reply.outcome, Some(proto::read_reply::Outcome::Page(_))) && !fenced {
+                    Err(relay_read_deadline())?;
+                }
+                yield reply;
+            }
+        });
+        let mut response = Response::new(replies);
+        if routed && let Some(value) = wire_deadline {
+            response.metadata_mut().insert(GATEWAY_ANSWER_DEADLINE_HEADER, value);
+        }
+        Ok(response)
     }
 
     async fn hold(&self, request: Request<proto::HoldRequest>) -> Result<Response<proto::HoldReply>, Status> {
@@ -955,7 +981,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn writer_rpcs_and_the_change_feed_admit_as_writer_calls_and_every_other_data_rpc_as_an_ordinary_call() {
+    fn read_and_writer_calls_can_be_relayed_and_directory_calls_are_ordinary() {
         for path in [
             data_paths::SUBMIT, data_paths::CHANGES, data_paths::ERASE_STATUS, data_paths::HOLD, data_paths::UNHOLD,
             data_paths::HANDOFF, data_paths::RAISE_FLOOR,
@@ -963,12 +989,13 @@ mod tests {
             assert_eq!(DataService::route(path), Some(Route::Writer), "{path}");
         }
         for path in [
-            data_paths::READ, data_paths::SEALED_CHANGES, data_paths::SEALED_READ, data_paths::PENDING_ROW_DUES,
+            data_paths::SEALED_CHANGES, data_paths::SEALED_READ, data_paths::PENDING_ROW_DUES,
             data_paths::RETAINED_FOOTPRINT, data_paths::RESTORABLE_FLOORS, data_paths::RETAINED_FLOOR, data_paths::LOGICAL_CENSUS,
             data_paths::CAPABILITIES,
         ] {
             assert_eq!(DataService::route(path), Some(Route::Ordinary), "{path}");
         }
+        assert_eq!(DataService::route(data_paths::READ), Some(Route::Read));
         assert_eq!(DataService::route("/rtdb.data.v1.Data/NoSuchMethod"), None);
         assert_eq!(DataService::route("/rtdb.cell.v1.Cell/Heads"), None);
     }
