@@ -412,6 +412,27 @@ pub(super) fn erased_unit(view: &View<'_>, unit: &[u8]) -> Result<bool> {
     Ok(view.reads.history(&erased_units::marker_table(), &erased_units::marker_id(unit))?.iter().any(|version| version.cells.is_some()))
 }
 
+impl super::TransactState {
+    /// Point reads for the local closure markers of all units in a proposed Stage.
+    pub fn staging_unit_reads(&self, units: &BTreeSet<Vec<u8>>) -> BTreeSet<ReadKey> {
+        let lineage_keys = self.head().snapshot().lineage_keys();
+        let table = erased_units::marker_table();
+        units.iter().map(|unit| point(lineage_keys, &table, &erased_units::marker_id(unit))).collect()
+    }
+
+    /// Uses the same folded closures as a typed row decision, at this Stage's held head.
+    pub fn require_staging_units_open(
+        &self, reads: &rtdb_fold_persisted::persisted::ReadSet, units: &BTreeSet<Vec<u8>>,
+    ) -> Result<super::Lookup<()>> {
+        super::receipts::lookup_view(reads, self.head(), |view| {
+            for unit in units {
+                if erased_unit(view, unit)? { return Err(Anomaly::erased(unit.clone())); }
+            }
+            Ok(())
+        })
+    }
+}
+
 impl Predecessor for ViewPredecessor {
     fn head(&self) -> Head {
         self.head

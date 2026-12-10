@@ -228,6 +228,11 @@ pub(super) enum TransactionOrder<'a> {
     Granted { epoch: u64, expiry: Timestamp, erases: bool },
 }
 
+enum StagingRootInstall<'a> {
+    Stage { units: &'a BTreeSet<Vec<u8>>, staging_limit: u64 },
+    Abandon,
+}
+
 impl<'a> TransactionOrder<'a> {
     fn visibility(self) -> Option<&'a DecisionVisibility> {
         match self {
@@ -257,11 +262,8 @@ impl WriterCore {
         part.validate_cell(snapshot, key.cell).map_err(|_| Anomaly::from_code(
             rtdb_fold_persisted::errors::PLACEMENT_LOCALITY, "The staged writes are outside their part's cell range",
         ))?;
-        if let Some(unit) = part.new_units().into_iter().find(|unit|
-            snapshot.lineage_erasures().closes(&rtdb_value::unit_digest::UnitDigest::of(unit).0))
-        {
-            return Err(Anomaly::erased(unit));
-        }
+        let units = part.new_units();
+        self.require_staging_units_open(&units).await?;
         let receipt_key = rtdb_tx::publication::receipt_key(&id.principal, &id.key);
         let read = TransactState::receipt_read_key(&receipt_key, None);
         self.write_view().durable_lookup(BTreeSet::from([read]), |state, reads| {
@@ -273,7 +275,7 @@ impl WriterCore {
         let (staged, edit) = directory.stage(meta.staging_root(), id, key, expected, part, staging_limit, meta.witnessed_lo()).await?;
         if let Some(edit) = edit {
             pages.finish().await?;
-            self.commit_staging_root(admission, id, edit, staging_limit).await?;
+            self.commit_staging_root(admission, id, edit, StagingRootInstall::Stage { units: &units, staging_limit }).await?;
         }
         Ok(staged)
     }
@@ -293,9 +295,17 @@ impl WriterCore {
         let (released, edit) = directory.abandon(meta.staging_root(), id, manifest, witnessed.lower(), expires_at).await?;
         if let Some(edit) = edit {
             pages.finish().await?;
-            self.commit_staging_root(admission, id, edit, 0).await?;
+            self.commit_staging_root(admission, id, edit, StagingRootInstall::Abandon).await?;
         }
         Ok(released)
+    }
+
+    async fn require_staging_units_open(&mut self, units: &BTreeSet<Vec<u8>>) -> Result<()> {
+        if units.is_empty() { return Ok(()); }
+        self.erasure_work().refresh_ledgers_now().await?;
+        let reads = self.durable_transactions().staging_unit_reads(units);
+        self.write_view().durable_lookup(reads, |state, reads| state.require_staging_units_open(reads, units)).await?;
+        Ok(())
     }
 
     /// Orders all parts as one typed decision and releases their stock only with the applied receipt.
@@ -358,9 +368,19 @@ impl WriterCore {
     /// The caller stores the immutable directory before requesting this installation.
     async fn commit_staging_root(
         &mut self, admission: PublicationAdmission, id: &rtdb_tx::publication::PublicationId,
-        edit: rtdb_fold_persisted::history::StagingRootEdit, staging_limit: u64,
+        edit: rtdb_fold_persisted::history::StagingRootEdit, install: StagingRootInstall<'_>,
     ) -> Result<()> {
-        self.begin_publication(admission, id).await?;
+        let order = self.begin_publication(admission, id).await?;
+        let staging_limit = match install {
+            StagingRootInstall::Stage { units, staging_limit } => {
+                self.require_staging_units_open(units).await?;
+                if let TransactionOrder::Granted { expiry: expires_at, .. } = order {
+                    self.require_grant_unexpired(expires_at)?;
+                }
+                staging_limit
+            }
+            StagingRootInstall::Abandon => 0,
+        };
         let epoch = self.authority()?;
         let current = self.state().transactions.head().meta.staging_root();
         if current == &edit.next { return Ok(()); }
@@ -3986,13 +4006,15 @@ mod waiting_tests {
             None,
         ).unwrap();
         let stage = StagingRootEdit { predecessor: StagingRoot::EMPTY, next: next.clone() };
-        let refused = writer.commit_staging_root(admission, &id, stage.clone(), 2047).await.unwrap_err();
+        let units = BTreeSet::new();
+        let install = |staging_limit| StagingRootInstall::Stage { units: &units, staging_limit };
+        let refused = writer.commit_staging_root(admission, &id, stage.clone(), install(2047)).await.unwrap_err();
         assert_eq!(refused.code, crate::errors::STAGING_EXHAUSTED);
         assert_eq!(writer.head().meta.staging_root(), &StagingRoot::EMPTY);
-        writer.commit_staging_root(admission, &id, stage.clone(), 2048).await.unwrap();
+        writer.commit_staging_root(admission, &id, stage.clone(), install(2048)).await.unwrap();
         assert_eq!(writer.head().meta.staging_root(), &next);
-        writer.commit_staging_root(admission, &id, stage, 0).await.unwrap();
-        writer.commit_staging_root(admission, &id, StagingRootEdit { predecessor: next, next: StagingRoot::EMPTY }, 0).await.unwrap();
+        writer.commit_staging_root(admission, &id, stage, install(0)).await.unwrap();
+        writer.commit_staging_root(admission, &id, StagingRootEdit { predecessor: next, next: StagingRoot::EMPTY }, StagingRootInstall::Abandon).await.unwrap();
         assert_eq!(writer.head().meta.staging_root(), &StagingRoot::EMPTY);
         assert_eq!(writer.head().cut(), before);
     }
@@ -4016,10 +4038,48 @@ mod waiting_tests {
         let cut = writer.head().cut();
         cell.time.store(expiry.0, std::sync::atomic::Ordering::SeqCst);
         let edit = StagingRootEdit { predecessor: StagingRoot::EMPTY, next: StagingRoot::EMPTY };
-        let error = writer.commit_staging_root(admission, &id, edit, 0).await.unwrap_err();
+        let error = writer.commit_staging_root(admission, &id, edit, StagingRootInstall::Abandon).await.unwrap_err();
         assert_eq!(error.code, crate::errors::WORKLOAD_GRANT);
         assert_eq!(writer.head().meta.staging_root(), &StagingRoot::EMPTY);
         assert_eq!(writer.head().cut(), cut);
+    }
+
+    #[tokio::test]
+    async fn a_unit_closed_after_stage_preparation_prevents_root_installation() {
+        use crate::test_support::{Cell, DATABASE};
+        use rtdb_fold_persisted::history::StagingRoot;
+        use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
+        use rtdb_typed::submit::Submit;
+
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        let binding = writer.writes().adapter_writer().await.unwrap();
+        let admission = PublicationAdmission { writer: binding, grant: None };
+        let id = PublicationId { database: binding.db_log, principal: [1; 32], key: vec![2; 16] };
+        let part_key = PartKey { cell: PartCell::HOME, name: b"part".to_vec() };
+        let subject = b"subject".to_vec();
+        let adapter::Mutation::Add(counter) = add() else { unreachable!() };
+        let part = Part::new(Vec::new(), vec![adapter::Mutation::Add(BoundedAdd {
+            units_on_create: [subject.clone()].into(), ..counter
+        })], None).unwrap();
+        let units = part.new_units();
+        writer.require_staging_units_open(&units).await.unwrap();
+        let pages = writer.publication_pages().unwrap();
+        let directory = crate::publication::Directory::new(&pages, &writer.options.memory);
+        let (_, edit) = directory.stage(&StagingRoot::EMPTY, &id, part_key, None, part, 4096, None).await.unwrap();
+        pages.finish().await.unwrap();
+        let erase = GuardedWrite::adapter(id.principal, Submit {
+            database_id: id.database.bytes(), retry_key: vec![6; 16], guards: vec![], ops: vec![erase()],
+            alternative: None, within: None,
+        });
+        let receipt = writer.apply_transaction(&erase).await.unwrap();
+        assert!(receipt.erasure.is_some());
+        let staging = StagingRootInstall::Stage { units: &units, staging_limit: 4096 };
+        let error = writer.commit_staging_root(admission, &id, edit.unwrap(), staging).await.unwrap_err();
+        assert_eq!(error.erased_unit(), Some(subject.as_slice()));
+        assert_eq!(writer.head().meta.staging_root(), &StagingRoot::EMPTY);
+        assert_eq!(writer.head().cut().basis, receipt.basis);
     }
 
     #[tokio::test]

@@ -59,7 +59,8 @@ rule ReleaseAbandonedPublication {
 -- The charge includes the canonical cell address, part name and body.
 -- The charge includes each unit digest in the part descriptor and its unit-prefixed key in the custody tree.
 -- Stage indexes the protected units of row data contributed by either arm and by the condition's counter creations.
--- Stage refuses known closed units before allocating the part body.
+-- Stage checks folded closures and freshly reads lineage masks before allocating a protected part body.
+-- Before installing the protected Stage after page I/O, it repeats the closure check and refuses an intervening closure.
 -- Replacement and settlement update the directory, unit custody and stock balance in one root edit.
 -- A scoped erase participant finds staged parts by the closed digests in the reverse custody index.
 -- It verifies each hit against the part descriptor and releases a part's charge and all of its custody entries once.

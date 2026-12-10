@@ -153,6 +153,8 @@ SHARD can hand a manifest-bound `Directory::prepare_publish` result to `Plane::w
 The deployment configures the database's durable staging stock at `DatabaseOpener::with_staging_stock`, with a default of 64 MiB per database.
 The hosted Stage command gets this limit from the ordered writer and checks the growth before allocating part pages.
 Stage and Abandon confirm the same database, writer epoch and grant again before installing their root edits after page I/O.
+For a protected Stage the single-log writer judges unit closure both before writing its body and at root installation.
+Each check uses the typed transaction's closure predicate at the durable head, with fresh lineage masks and the folded closure markers.
 The publication path still needs staged-key erasure, authenticated replay for effects wider than one transaction frame, and incremental guard validation.
 
 The shard runtime above this single-log writer is its own subsystem: see [shard.md](shard.md).

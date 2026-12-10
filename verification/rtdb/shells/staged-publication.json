@@ -85,9 +85,16 @@
         "Publish checks the binding before consulting the terminal receipt": "let order = self\\.begin_publication\\(admission, id\\)\\.await\\?;\\s*let key = receipt_key\\(&id\\.principal, &id\\.key\\);",
         "queued publication checks both the bound epoch and grant expiry": "let epoch = admission\\.writer\\.epoch;\\s*match admission\\.grant \\{\\s*Some\\(rtdb_typed::submit::SubmitGrant \\{ expiry, erases \\}\\) => \\{\\s*self\\.require_scope_admitting\\(epoch, None, RequestKind::Write\\)\\.await\\?;\\s*self\\.require_grant_unexpired\\(expiry\\)\\?;\\s*Ok\\(TransactionOrder::Granted \\{ epoch, expiry, erases \\}\\)\\s*\\}\\s*None => \\{\\s*self\\.write_view\\(\\)\\.require_adapter_epoch\\(admission\\.writer\\.epoch\\)\\?;",
         "an exact Publish retry answers before opening released staging pages": "(?s)state\\.retry_publication\\(reads, &key, intent\\).*?if let Some\\(receipt\\) = retry \\{\\s*self\\.erasure_work\\(\\)\\.finish_owed_erasure\\(\\)\\.await\\?;\\s*return Ok\\(receipt\\);\\s*\\}\\s*let pages = self\\.publication_pages\\(\\)\\?;\\s*let directory = crate::publication::Directory::new\\(&pages, &self\\.options\\.memory\\);\\s*let current = .*?;\\s*let request = directory\\.prepare_publish",
-        "the staging keyring publishes before ordering the root edit": "if let Some\\(edit\\) = edit \\{\\s*pages\\.finish\\(\\)\\.await\\?;\\s*self\\.commit_staging_root\\(admission, id, edit, staging_limit\\)\\.await\\?;",
-        "Abandon publishes its keyring before ordering its release": "if let Some\\(edit\\) = edit \\{\\s*pages\\.finish\\(\\)\\.await\\?;\\s*self\\.commit_staging_root\\(admission, id, edit, 0\\)\\.await\\?;",
-        "staging root installation rechecks publication admission before append": "(?s)async fn commit_staging_root\\(.*?\\) -> Result<\\(\\)> \\{\\s*self\\.begin_publication\\(admission, id\\)\\.await\\?;\\s*let epoch = self\\.authority\\(\\)\\?;"
+        "the staging keyring publishes before ordering the root edit": "if let Some\\(edit\\) = edit \\{\\s*pages\\.finish\\(\\)\\.await\\?;\\s*self\\.commit_staging_root\\(admission, id, edit, StagingRootInstall::Stage \\{ units: &units, staging_limit \\}\\)\\.await\\?;",
+        "Abandon publishes its keyring before ordering its release": "if let Some\\(edit\\) = edit \\{\\s*pages\\.finish\\(\\)\\.await\\?;\\s*self\\.commit_staging_root\\(admission, id, edit, StagingRootInstall::Abandon\\)\\.await\\?;",
+        "staging root installation rechecks publication admission before append": "(?s)async fn commit_staging_root\\(.*?\\) -> Result<\\(\\)> \\{\\s*let order = self\\.begin_publication\\(admission, id\\)\\.await\\?;[^{}]*match install \\{.*?\\};\\s*let epoch = self\\.authority\\(\\)\\?;",
+        "a protected Stage checks closures before allocation and again at installation": "(?s)let units = part\\.new_units\\(\\);\\s*self\\.require_staging_units_open\\(&units\\)\\.await\\?;.*?async fn require_staging_units_open\\(.*?\\{\\s*if units\\.is_empty\\(\\) \\{ return Ok\\(\\(\\)\\); \\}\\s*self\\.erasure_work\\(\\)\\.refresh_ledgers_now\\(\\)\\.await\\?;\\s*let reads = self\\.durable_transactions\\(\\)\\.staging_unit_reads\\(units\\);\\s*self\\.write_view\\(\\)\\.durable_lookup\\(reads, \\|state, reads\\| state\\.require_staging_units_open\\(reads, units\\)\\)\\.await\\?;.*?StagingRootInstall::Stage \\{ units, staging_limit \\} => \\{\\s*self\\.require_staging_units_open\\(units\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": ["rust/crates/tx/src/transact/adapter_resolve.rs"],
+      "require": {
+        "staging uses the typed transaction closure predicate for every staged unit": "(?s)pub fn require_staging_units_open\\(.*?lookup_view\\(reads, self\\.head\\(\\), \\|view\\| \\{\\s*for unit in units \\{\\s*if erased_unit\\(view, unit\\)\\? \\{ return Err\\(Anomaly::erased\\(unit\\.clone\\(\\)\\)\\); \\}"
       }
     },
     {
