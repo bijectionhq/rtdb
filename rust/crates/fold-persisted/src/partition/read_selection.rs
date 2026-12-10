@@ -1,9 +1,6 @@
 #![allow(unexpected_cfgs)]
 
-#[cfg(not(verus_keep_ghost))]
-use rtdb_budget::position::CatalogCut;
-#[cfg(verus_keep_ghost)]
-use rtdb_budget::position::CatalogCut;
+use super::CatalogCut;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -20,7 +17,7 @@ pub(super) fn catalog_matches_cut(published: CatalogCut, requested: CatalogCut) 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_budget::position::{ReplicaPosition, StorageEpoch, StorageVersion};
+    use {rtdb_value::position::ReplicaPosition, rtdb_value::position::StorageEpoch, rtdb_value::position::StorageVersion};
 
     #[test]
     fn installed_read_selection_rejects_ahead_and_foreign_catalogs() {

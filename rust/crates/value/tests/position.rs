@@ -1,4 +1,4 @@
-use rtdb_budget::position::{ReplicaPosition, SourcePosition, StorageEpoch};
+use {rtdb_value::position::ReplicaPosition, rtdb_value::position::SourcePosition, rtdb_value::position::StorageEpoch};
 
 #[test]
 fn message_ids_preserve_epoch_offsets_and_before_first_sentinels() {

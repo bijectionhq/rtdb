@@ -12,7 +12,7 @@ mod egress;
 use std::{collections::{BTreeMap, BTreeSet}, path::PathBuf, time::Duration};
 use rtdb_auth::{AuthConfig, Secret};
 use yaml::{Yaml, YamlFields, parse_yaml, resolve_env_vars, scalar_string};
-use {rtdb_value::error::{Anomaly, Result}, rtdb_budget::position::SourcePosition};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_value::position::SourcePosition};
 
 pub use remotes::RemoteConfig;
 pub use bounded::{ConfigurationEnvironment, EnvironmentValue, ParsedConfiguration, ParsedYamlDocument};

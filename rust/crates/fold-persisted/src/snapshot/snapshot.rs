@@ -7,7 +7,7 @@ use crate::snapshot::hold::{ReadHolds, SnapshotMemos};
 
 use {
     rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, id::{StatsSeed, TableRef}, timestamp::Timestamp, coord::Version, position::TransactionKey},
-    rtdb_budget::position::{CatalogCheckpoint, CatalogCut},
+    crate::partition::CatalogCheckpoint, crate::partition::CatalogCut,
     rtdb_keys::lineage::{LineageKeys, TableIids},
 };
 

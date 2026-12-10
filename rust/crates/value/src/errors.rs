@@ -51,3 +51,12 @@ pub const TZDB_UNAVAILABLE: Code = Code::new("rtdb/tzdb-unavailable", Kind::Faul
 pub const UNKNOWN_ARROW_EXTENSION: Code = Code::new("rtdb/unknown-arrow-extension", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const VALUE_SIZE_OVERFLOW: Code = Code::new("rtdb/value-size-overflow", Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program)));
 pub const ZONE_TIME_OVERFLOW: Code = Code::new("rtdb/time-overflow", Kind::Incorrect(IncorrectKind::NumericValueOutOfRange));
+
+pub const INVALID_LOG_EPOCH: Code = Code::new(
+    "rtdb.budget/invalid-log-epoch",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+pub const INVALID_LOG_OFFSET: Code = Code::new(
+    "rtdb.budget/invalid-log-offset",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);

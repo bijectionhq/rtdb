@@ -1351,7 +1351,7 @@ def main():
         "rust/crates/unit-store/src/unit_store.rs",
         "rust/crates/s3/src/lib.rs",
         "rust/crates/s3/src/blob_store.rs",
-        "rust/crates/budget/src/position.rs",
+        "rust/crates/value/src/position.rs",
         "rust/crates/log/src/lib.rs",
         "rust/crates/log/src/segment_log.rs",
         "rust/crates/unit-store/src/cache.rs",

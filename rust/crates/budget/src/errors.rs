@@ -2,14 +2,6 @@
 
 use rtdb_value::error::{BusyKind, Code, FaultKind, IncorrectKind, Kind, LimitKind};
 
-pub const INVALID_LOG_EPOCH: Code = Code::new(
-    "rtdb.budget/invalid-log-epoch",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
-pub const INVALID_LOG_OFFSET: Code = Code::new(
-    "rtdb.budget/invalid-log-offset",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
 pub const ALLOCATION_SCOPE: Code = Code::new(
     "rtdb.expr/allocation-scope",
     Kind::Fault(FaultKind::Internal),

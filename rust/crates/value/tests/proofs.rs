@@ -1,4 +1,4 @@
-use {rtdb_budget::position::{ReplicaPosition, SourcePosition, StorageEpoch}, rtdb_value::coord::Version};
+use {rtdb_value::position::ReplicaPosition, rtdb_value::position::SourcePosition, rtdb_value::position::StorageEpoch, rtdb_value::coord::Version};
 
 const LAST_OFFSET: i64 = (1 << 48) - 1;
 const EPOCHS: [StorageEpoch; 3] = [StorageEpoch(0), StorageEpoch(1), StorageEpoch(32767)];

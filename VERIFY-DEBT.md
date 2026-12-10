@@ -4008,3 +4008,4 @@ Each row names a commit whose `Verify:` trailer cites removed crates or tests; t
 
 - r2-outbound slice 1, admitted-address dialing and bounded HTTP. Built: no. From the repo root run `cargo test --locked -p rtdb-outbound --lib`, `cargo test --locked -p rtdb-source --lib contract`, and `cargo test --locked -p rtdb-host --test postgres_source`.
 - `tidy(keys): relocate custody names` (r3-ids). Built: no. From the repository root, run `cargo test --locked -p rtdb-keys --lib record_tests` and `cargo test --locked -p rtdb-writer --lib multi::shard::model`.
+- `tidy(position): move positions out of budget` (r3-ids). Built: no. From the repository root, run `cargo test --locked -p rtdb-value --test position`, `cargo test --locked -p rtdb-value --test proofs log_positions` and `cargo test --locked -p rtdb-fold-persisted --lib installed_read_selection`.

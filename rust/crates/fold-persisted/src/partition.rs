@@ -6,12 +6,29 @@ use parking_lot::{Mutex, RwLock};
 use rtdb_columnar::object_keys::TrieKey;
 use rtdb_format::trie::TrieConfig;
 use {
-    rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, position::{TransactionKey, TxId}},
-    rtdb_budget::position::{CatalogCheckpoint, ReplicaPosition},
+    rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, position::{ReplicaPosition, StorageEpoch, StorageVersion, TransactionKey, TxId}},
     rtdb_keys::lineage::LineageKeys,
 };
 
-use rtdb_budget::position::CatalogCut;
+use serde::{Deserialize, Serialize};
+
+/// The installed replica prefix captured with a physical catalog.
+/// The log epoch is explicit because its empty prefix is encoded as epoch base minus one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CatalogCut {
+    pub storage_version: StorageVersion,
+    pub storage_epoch: StorageEpoch,
+    pub replica_epoch: StorageEpoch,
+    pub through: ReplicaPosition,
+}
+
+/// The published root used to reconstruct an admitted catalog cut.
+#[derive(Clone, Copy, Debug)]
+pub struct CatalogCheckpoint {
+    pub boundary: ReplicaPosition,
+    pub root: [u8; 32],
+}
+
 use crate::head::HeadState;
 use crate::snapshot::{Snapshot, CatalogPublication};
 use crate::catalog::BoundedCatalog;
@@ -392,7 +409,7 @@ mod tests {
 
     #[test]
     fn the_published_snapshot_keeps_its_published_checkpoint() {
-        use rtdb_budget::position::{StorageEpoch, StorageVersion};
+        use {rtdb_value::position::StorageEpoch, rtdb_value::position::StorageVersion};
 
         let state = PartitionState::empty(TrieConfig::default(), rtdb_keys::memory::lineage_keys()).unwrap();
         let cut = CatalogCut {

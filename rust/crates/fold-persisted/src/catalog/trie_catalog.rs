@@ -658,7 +658,7 @@ impl TrieCatalog {
     }
 
     pub fn without_artefacts_at(&self, table: &TableRef, entries: impl IntoIterator<Item = (TrieKey, trie_pb::ArtefactRecord)>,
-        _position: Option<rtdb_budget::position::ReplicaPosition>) -> Self {
+        _position: Option<rtdb_value::position::ReplicaPosition>) -> Self {
         let mut next = self.clone();
         if let Some(state) = next.table_mut(table) {
             for (key, record) in entries {
