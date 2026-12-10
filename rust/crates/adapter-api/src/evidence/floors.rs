@@ -1,6 +1,6 @@
 //! The pool signer's seals over a database's restorable floors (wave 46 R2) and over a raise of its floor (wave 46 R1).
 //!
-//! The floors are sealed as a purge receipt is ([`crate::protocol::receipts::purge`]): a COSE_Sign1 envelope by the pool signer of
+//! The floors are sealed as a purge receipt is ([`crate::evidence::purge`]): a COSE_Sign1 envelope by the pool signer of
 //! the database's pool, under its own domain, over the signer's activation, the cell and pool, and the SHA-256 digest
 //! of the floors' canonical content (every field but `seal`, in field order, each length-prefixed or fixed-width).
 //! No new key signs it.
@@ -9,10 +9,12 @@ use bytes::Bytes;
 use minicbor::{Decoder, Encoder};
 use rtdb_crypto::signed::{Signable, Signed};
 use rtdb_trust::capability::{PoolSigner, PoolSignerSlot};
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Code, IncorrectKind, Kind, Result};
 use sha2::{Digest as _, Sha256};
 
-use crate::protocol::proto;
+use crate::data::v1 as proto;
+
+const FLOORS_SEAL: Code = Code::new("rtdb.adapter/floors-seal", Kind::Incorrect(IncorrectKind::Invalid));
 
 /// What the pool signer signs for a database's restorable floors.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -121,7 +123,7 @@ pub fn seal(floors: &mut proto::RestorableFloors, cell: &str, pool: &str, signer
 pub fn verify(floors: &proto::RestorableFloors, slot: &PoolSignerSlot) -> Result<FloorsSeal> {
     let statement = Signed::<FloorsSeal>::from_bytes(&floors.seal)?.verify(slot.key())?;
     if statement.activation != slot.version() || statement.floors != restorable_floors_digest(floors) {
-        return Err(Anomaly::from_code(crate::errors::FLOORS_SEAL, "The restorable floors' seal does not bind their content"));
+        return Err(Anomaly::from_code(FLOORS_SEAL, "The restorable floors' seal does not bind their content"));
     }
     Ok(statement)
 }
@@ -197,7 +199,7 @@ pub fn seal_raise(raised: &mut proto::RaisedFloor, database_id: &[u8], cell: &st
 pub fn verify_raise(raised: &proto::RaisedFloor, database_id: &[u8], slot: &PoolSignerSlot) -> Result<RaiseSeal> {
     let statement = Signed::<RaiseSeal>::from_bytes(&raised.seal)?.verify(slot.key())?;
     if statement.activation != slot.version() || statement.raised != raised_floor_digest(database_id, raised) {
-        return Err(Anomaly::from_code(crate::errors::FLOORS_SEAL, "The raised floor's seal does not bind its content"));
+        return Err(Anomaly::from_code(FLOORS_SEAL, "The raised floor's seal does not bind its content"));
     }
     Ok(statement)
 }
@@ -255,7 +257,7 @@ pub fn seal_retained(retained: &mut proto::RetainedFloor, cell: &str, pool: &str
 pub fn verify_retained(retained: &proto::RetainedFloor, slot: &PoolSignerSlot) -> Result<RetainedFloorSeal> {
     let statement = Signed::<RetainedFloorSeal>::from_bytes(&retained.seal)?.verify(slot.key())?;
     if statement.activation != slot.version() || statement.retained != retained_floor_digest(retained) {
-        return Err(Anomaly::from_code(crate::errors::FLOORS_SEAL, "The retained floor seal does not bind its content"));
+        return Err(Anomaly::from_code(FLOORS_SEAL, "The retained floor seal does not bind its content"));
     }
     Ok(statement)
 }
@@ -343,7 +345,7 @@ mod tests {
     fn the_seal_statement_round_trips_under_its_own_domain() {
         let statement = FloorsSeal { activation: 2, cell: "c".into(), pool: "p".into(), floors: [5; 32] };
         assert_eq!(FloorsSeal::decode_cbor(&statement.encode_cbor()), Some(statement));
-        assert_ne!(FloorsSeal::DOMAIN, crate::protocol::receipts::purge::PurgeSeal::DOMAIN);
+        assert_ne!(FloorsSeal::DOMAIN, crate::evidence::purge::PurgeSeal::DOMAIN);
     }
 
     fn raised() -> proto::RaisedFloor {

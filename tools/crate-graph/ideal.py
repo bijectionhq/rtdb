@@ -83,6 +83,7 @@ USES = {
     'edge': 'cell identity',
     'auth': 'trust',
     'session': 'auth cell keys log tx',
+    'adapter-api': 'trust',
     'adapter-server': 'grpc native-api trust log tx',
     'shard-api': 'tx writer',
     'flight-sql': 'grpc net trust',

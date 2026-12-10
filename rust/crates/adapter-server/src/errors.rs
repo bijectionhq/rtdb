@@ -18,8 +18,6 @@ pub const NAME_TAKEN: Code = Code::new("rtdb/name-taken", Kind::Conflict(Conflic
 pub const UNAUTHORIZED: Code = Code::new("rtdb.multi/unauthorized", Kind::Forbidden(ForbiddenKind::PermissionDenied));
 /// The pool refused a feature it does not support; the `feature` context names it.
 pub const POOL_UNSUPPORTED: Code = Code::new("rtdb.multi/pool-unsupported", Kind::Incorrect(IncorrectKind::Invalid));
-pub const FLOORS_SEAL: Code = Code::new("rtdb.adapter/floors-seal", Kind::Incorrect(IncorrectKind::Invalid));
-pub const PURGE_SEAL: Code = Code::new("rtdb.adapter/purge-seal", Kind::Incorrect(IncorrectKind::Invalid));
 pub const RESTORE_CUT: Code = Code::new("rtdb.multi/restore-cut", Kind::Incorrect(IncorrectKind::Invalid));
 pub const RESTORE_RECEIPT: Code = Code::new("rtdb.multi/restore-receipt", Kind::Fault(FaultKind::Internal));
 pub const RESUME_HEAD: Code = Code::new("rtdb.multi/resume-head", Kind::Incorrect(IncorrectKind::Invalid));

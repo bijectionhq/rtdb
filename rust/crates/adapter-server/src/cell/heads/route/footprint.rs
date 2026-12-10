@@ -311,7 +311,7 @@ impl FloorsSealer {
     /// Seals `floors` as `RestorableFloors` seals them; a configured principal's leaves them unsealed.
     pub fn seal(&self, floors: &mut proto::RestorableFloors) -> Reply<()> {
         if let Some((cell, pool, signer)) = &self.0 {
-            crate::protocol::receipts::floors::seal(floors, cell, pool, signer).map_err(|error| refusal(&error))?;
+            rtdb_adapter_api::evidence::floors::seal(floors, cell, pool, signer).map_err(|error| refusal(&error))?;
         }
         Ok(())
     }
@@ -319,7 +319,7 @@ impl FloorsSealer {
     /// Seals a retained-floor snapshot for the same footprint authority.
     pub fn seal_retained(&self, retained: &mut proto::RetainedFloor) -> Reply<()> {
         if let Some((cell, pool, signer)) = &self.0 {
-            crate::protocol::receipts::floors::seal_retained(retained, cell, pool, signer).map_err(|error| refusal(&error))?;
+            rtdb_adapter_api::evidence::floors::seal_retained(retained, cell, pool, signer).map_err(|error| refusal(&error))?;
         }
         Ok(())
     }

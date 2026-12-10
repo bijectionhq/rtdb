@@ -4127,12 +4127,20 @@ dependencies = [
 name = "rtdb-adapter-api"
 version = "0.1.0"
 dependencies = [
+ "base64",
+ "bytes",
  "futures",
  "http 1.5.0",
+ "minicbor",
  "prost",
  "prost-build",
  "protoc-bin-vendored",
+ "rtdb-crypto",
+ "rtdb-trust",
+ "rtdb-value",
  "rtdb-wire",
+ "serde_json",
+ "sha2 0.10.9",
  "tokio",
  "tonic",
  "tonic-prost",

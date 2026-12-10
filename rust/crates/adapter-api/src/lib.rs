@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 
-//! The RTDB adapter's `rtdb.data.v1` and `rtdb.cell.v1` wire messages and gRPC clients.
+//! The RTDB adapter's `rtdb.data.v1` and `rtdb.cell.v1` wire messages with gRPC clients and receipt evidence.
 
 pub use rtdb_wire::admin;
 
@@ -76,5 +76,6 @@ pub mod cell {
 }
 
 pub mod client;
+pub mod evidence;
 
 pub use client::{AdminClient, CellClient, DataClient, RootAdminClient, admin_paths, cell_paths, data_paths};

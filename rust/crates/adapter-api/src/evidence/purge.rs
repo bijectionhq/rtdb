@@ -10,10 +10,12 @@ use bytes::Bytes;
 use minicbor::{Decoder, Encoder};
 use rtdb_crypto::signed::{Signable, Signed};
 use rtdb_trust::capability::{PoolSigner, PoolSignerSlot};
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Code, IncorrectKind, Kind, Result};
 use sha2::{Digest as _, Sha256};
 
-use crate::protocol::proto;
+use crate::data::v1 as proto;
+
+const PURGE_SEAL: Code = Code::new("rtdb.adapter/purge-seal", Kind::Incorrect(IncorrectKind::Invalid));
 
 /// What the pool signer signs for a purge receipt.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -141,7 +143,7 @@ pub fn seal(receipt: &mut proto::PurgeReceipt, cell: &str, pool: &str, signer: &
 pub fn verify(receipt: &proto::PurgeReceipt, slot: &PoolSignerSlot) -> Result<PurgeSeal> {
     let statement = Signed::<PurgeSeal>::from_bytes(&receipt.seal)?.verify(slot.key())?;
     if statement.activation != slot.version() || statement.receipt != receipt_digest(receipt) {
-        return Err(Anomaly::from_code(crate::errors::PURGE_SEAL, "The purge receipt's seal does not bind its content"));
+        return Err(Anomaly::from_code(PURGE_SEAL, "The purge receipt's seal does not bind its content"));
     }
     Ok(statement)
 }

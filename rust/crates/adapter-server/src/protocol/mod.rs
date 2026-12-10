@@ -12,7 +12,6 @@ mod anomaly;
 mod database;
 pub mod interests;
 pub mod pages;
-pub mod receipts;
 mod native;
 mod ports;
 mod retention;

@@ -825,7 +825,7 @@ impl WriteCall {
         };
         if let Some(capability) = self.principal.capability() {
             let signer = capability.pool_signer().ok_or(Reason::Unavailable(proto::Empty {}))?;
-            crate::protocol::receipts::floors::seal_raise(
+            rtdb_adapter_api::evidence::floors::seal_raise(
                 &mut raised, &request.database_id, capability.cell().as_str(), capability.pool().as_str(), &signer,
             ).map_err(|error| refusal_of(&error))?;
         }
@@ -838,7 +838,7 @@ impl WriteCall {
     fn seal_receipt(&self, receipt: &mut proto::PurgeReceipt) -> Outcome<()> {
         let Some(capability) = self.principal.capability() else { return Ok(()) };
         let signer = capability.pool_signer().ok_or(Reason::Unavailable(proto::Empty {}))?;
-        crate::protocol::receipts::purge::seal(receipt, capability.cell().as_str(), capability.pool().as_str(), &signer)
+        rtdb_adapter_api::evidence::purge::seal(receipt, capability.cell().as_str(), capability.pool().as_str(), &signer)
             .map_err(|error| refusal_of(&error))
     }
 

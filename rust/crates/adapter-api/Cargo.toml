@@ -7,8 +7,14 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+bytes.workspace = true
+minicbor = { version = "=2.3.1", features = ["alloc"] }
 prost.workspace = true
+rtdb-crypto.workspace = true
+rtdb-trust.workspace = true
+rtdb-value.workspace = true
 rtdb-wire.workspace = true
+sha2.workspace = true
 tonic = "=0.14.5"
 tonic-prost = "=0.14.5"
 
@@ -17,8 +23,10 @@ prost-build.workspace = true
 protoc-bin-vendored.workspace = true
 
 [dev-dependencies]
+base64.workspace = true
 futures.workspace = true
 http.workspace = true
+serde_json.workspace = true
 tokio.workspace = true
 tower = { version = "=0.5.3", features = ["util"] }
 
