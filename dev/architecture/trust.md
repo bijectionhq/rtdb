@@ -49,6 +49,11 @@ Every link of a chain under it carries an access field (Read 1, Write 2, Shape 4
 A feed-key interval leaf admits a database request only when the named database's birth feed key lies inside it.
 A footprint census client is an assigned leaf with `Coverage::Cell`, rights only `ReadFootprint` and access Read: it reads `RetainedFootprint` and `LogicalCensus` for every database of every pool and nothing else, so it needs no stored key and no root of its own.
 
+The [v2 wire vectors](../../rust/crates/trust/testdata/capability-v2.json) give the parent digest, leafless prefix and complete chain for a single-signature assignment and a two-signature operator delegation.
+Both name cell `cell`, root version 1 and a database whose ID and birth key are 16 bytes of value 4.
+The assignment root uses the Ed25519 seed made of 32 bytes of value 7, and the threshold root uses the seeds of value 1 and 2.
+In both cases the delegate uses the seed of value 3, and the leaf names the 32-byte subject digest of value 9.
+
 ## Grant-root administration
 
 Grant roots are the cell's: one `RootSet` in the cell's `grant-roots` register (`GrantClass::CellAdmin`, which nodes read and only control writes), published only by `rtdb_trust::admin::TrustRootAdmin` (read, `RootSet::apply`, publish over the read tag).

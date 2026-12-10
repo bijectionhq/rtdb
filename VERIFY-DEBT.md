@@ -58,6 +58,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `tidy(trust): extract capability delegation traversal` (p1-rtdb-trust). Built: no. From the repo root run `cargo test --locked -p rtdb-trust capability::tests`.
 
 - `feat(trust): carry and verify leafless capability prefixes` (p1-rtdb-trust). Built: no. From the repo root run `cargo test --locked -p rtdb-trust prefix` and `cargo test --locked -p rtdb-crypto prepared_ed25519_signature_matches_synchronous_signing`.
+
+- `test(trust): publish capability v2 golden vectors` (p1-rtdb-trust). Built: no. From the repo root run `cargo test --locked -p rtdb-trust capability_v2_matches_published_golden_vectors`.
 - `feat(geometry): share spatial evaluation and borrowed admission` (p3-geo R7). Built: no. From repository root, run `cargo test --locked -p rtdb-geometry --features bindings --lib` and `cargo check --locked -p rtdb-geometry --target wasm32-wasip1`.
 
 - `tidy(geometry): put the shared quadrature rule in geodesy` (p3-geo R7). Built: no. From repository root, run `cargo test --locked -p rtdb-geometry --lib`.

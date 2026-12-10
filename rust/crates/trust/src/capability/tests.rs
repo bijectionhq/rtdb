@@ -541,6 +541,74 @@ fn prefix_refuses_noncanonical_empty_and_oversized_encodings() {
 }
 
 #[test]
+fn capability_v2_matches_published_golden_vectors() {
+    let vectors: serde_json::Value =
+        serde_json::from_str(include_str!("../../testdata/capability-v2.json")).unwrap();
+    let (assignment_key, k1, k2, delegate) = (signer(7), signer(1), signer(2), signer(3));
+    let rights = RightSet::only(Right::Read).with(Right::ReadProtected);
+    let assignment_access = Access::from_bits(3).unwrap();
+    let assignment_issuers = [&assignment_key];
+    let threshold_issuers = [&k1, &k2];
+    let cases = [
+        ("assignment", ASSIGNMENT_ROOT, single(&assignment_key), assignment_issuers.as_slice(),
+            rights.with(Right::Write), 1_000, Some(assignment_access)),
+        ("operator_threshold", "usher", threshold(2, &threshold_issuers), threshold_issuers.as_slice(),
+            RightSet::ALL, 300_000_010, None),
+    ];
+    for (name, root_name, rule, issuers, delegation_rights, delegation_expiry, access) in cases {
+        let expected = &vectors[name];
+        let prefix_bytes = URL_SAFE_NO_PAD.decode(expected["prefix_cbor_base64url"].as_str().unwrap()).unwrap();
+        let chain_bytes = URL_SAFE_NO_PAD.decode(expected["chain_cbor_base64url"].as_str().unwrap()).unwrap();
+        let id = root_id(root_name);
+        let roots = RootSet::genesis().apply(RootTransition::Register {
+            id: id.clone(),
+            ceiling: RootCeiling { coverage: Coverage::Cell, rights: RightSet::ALL },
+            rule,
+        }).unwrap();
+        let roots = in_pool(&roots);
+        let root = RootRef::Operator(id);
+        let coverage = db_coverage(DB, &DB, LabelCoverage::All);
+        let delegation = Delegation {
+            cell: cell(),
+            root: root.clone(),
+            root_version: 1,
+            parent_digest: [0; 32],
+            delegate: delegate.public_key().clone(),
+            coverage: coverage.clone(),
+            rights: delegation_rights,
+            expires_at: Timestamp(delegation_expiry),
+            access,
+        };
+        let parent_digest = Chain::link_digest(&delegation);
+        let digest_hex: String = parent_digest.iter().map(|byte| format!("{byte:02x}")).collect();
+        assert_eq!(digest_hex, expected["parent_digest_hex"].as_str().unwrap(), "{name}");
+        let leaf = Leaf {
+            cell: cell(),
+            root: root.clone(),
+            root_version: 1,
+            parent_digest,
+            subject_key: SUBJECT_KEY,
+            coverage,
+            rights,
+            expires_at: Timestamp(100),
+            access: access.map(|_| Access::from_bits(1).unwrap()),
+        };
+        let prepared = Signed::prepare(&delegation, SignatureAlgorithm::Ed25519).unwrap();
+        let signatures = issuers.iter().map(|issuer| {
+            prepared.attach(&issuer.sign_cose(prepared.signing_bytes()).unwrap()).unwrap()
+        }).collect();
+        let prefix = Prefix::new(cell(), root, 1, RootSigned::new(signatures).unwrap()).unwrap();
+        assert_eq!(prefix.encode_cbor(), prefix_bytes, "{name}");
+        let decoded_prefix = Prefix::decode_cbor(&prefix_bytes).unwrap();
+        assert_eq!(decoded_prefix.verify(&roots, Timestamp(20)).unwrap(), delegation, "{name}");
+        assert_eq!(decoded_prefix.finish(Signed::sign(&leaf, &delegate).unwrap()).unwrap().encode_cbor(), chain_bytes, "{name}");
+        let decoded_chain = Chain::decode_cbor(&chain_bytes).unwrap();
+        assert_eq!(decoded_chain.encode_cbor(), chain_bytes, "{name}");
+        assert_eq!(decoded_chain.verify(&roots, SUBJECT_KEY, Timestamp(20)).unwrap(), leaf, "{name}");
+    }
+}
+
+#[test]
 fn a_threshold_rotation_needs_k_distinct_signers_of_the_current_rule() {
     let (k1, k2, k3) = (signer(1), signer(2), signer(3));
     let ceiling = RootCeiling { coverage: Coverage::Cell, rights: RightSet::only(Right::Read) };
