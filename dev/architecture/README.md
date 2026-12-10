@@ -208,8 +208,8 @@ Roots supply the concrete services (`Monotonic`, `WallClock`, `Entropy`, `Incide
 
 **Crate.** `rtdb-database`.
 
-The database layer owns the serving handle, followed replicas, the node-local attachment catalog and its placement identities, and recorded erase status.
-The cell supplies scope admission for pool readers and controls the lifetime of the writer seats.
+The database layer owns serving handles, followed replicas, typed reads and change pages, recorded erase status, and the node-local attachment catalog and its placement identities.
+The cell supplies a scope checker when it opens a pool reader.
 The serving handle keeps its writer private and cancels bound work when its last owner drops.
 
 The database layer uses Foundation, non-leaf Storage and log, Index, and the Write path.
@@ -222,15 +222,15 @@ The cell, session and protocols use its serving and placement contracts.
 **Owns.** The cell owns database lifecycle, names, routes, members, timers and writer residency.
 The cell owns the class-based register records (`RegisterFamily`) and the lifecycle retry records that arm due timers.
 The cell confirms database heads and owns the pool change feed's opaque positions, scheduling and continuity checks.
-`rtdb-cell` is the only crate that hands out database handles.
-Session, protocols and edge access `rtdb-writer`, `rtdb-tx`, `rtdb-log`, `rtdb-fold-persisted` and `rtdb-keys` only through those handles.
+`rtdb-cell::seat::Seat` owns the writer's job and source supervision, fencing, parking and administration.
+The cell hands serving consumers a placed database through the `rtdb-database` attachment port.
 The edge serves ingress using the cell's routing contract.
 The cell owns the peer protocol, including adapter and shard relay admission.
 
 **Forbidden knowledge.** Keep session and transaction state, client protocol translation and query execution out of control-plane policy.
 The edge obtains ingress candidates, local name resolution and peer membership decisions through cell ports.
 
-**Allowed dependencies.** `rtdb-cell` may use Foundation, non-leaf Storage and log, Index and Write path to carry out lifecycle work.
+**Allowed dependencies.** `rtdb-cell` may use Foundation, non-leaf Storage and log, Index, Write path and Database serving to carry out lifecycle work.
 `rtdb-edge` may use Foundation, `rtdb-cell` for routing and `rtdb-identity` for peer authentication.
 `rtdb-edge` uses `rtdb-net` for sockets, TLS and listener supervision.
 
@@ -239,13 +239,14 @@ The edge obtains ingress candidates, local name resolution and peer membership d
 **Crates.** `rtdb-auth`, `rtdb-session`.
 
 **Owns.** `rtdb-auth` owns native credentials, OIDC authentication, `Principal`, rights-based authorization, and capability admission against `rtdb-trust`.
-`rtdb-session` owns connections, session state, transactions, prepared-statement caching and reads through acquired database handles.
+`rtdb-session` owns connections, session state, SQL transaction resolution, prepared-statement caching and held query delivery.
 
 **Forbidden knowledge.** Keep client framing, concrete backends and side-index implementations out of the session.
-Database lifecycle, placement and kernel access go through the cell's contracts.
+Session gets placement, read admission and ordered submission from `rtdb-database`.
 
 **Allowed dependencies.** `rtdb-auth` uses Foundation (`rtdb-budget`, `rtdb-crypto`, `rtdb-effects`, `rtdb-observe`, `rtdb-value`) and `rtdb-trust`, plus `rtdb-outbound` for the OIDC exchange.
-`rtdb-session` uses Foundation and the query engine for SQL and query execution, the cell and auth for lifecycle and admission, and the defining contracts in keys, log, Store, fold and transaction crates.
+`rtdb-session` uses Foundation and the query engine for SQL and query execution, `rtdb-auth` for authorization, and `rtdb-database` for placed serving.
+Its direct contracts may include transaction requests, resolution and receipts from `rtdb-tx`, claim and lineage-key types from `rtdb-keys`, and log evidence from `rtdb-log`.
 The concrete resolver and side-index plug-ins are supplied at assembly.
 
 ## 9. Protocols
@@ -257,8 +258,8 @@ The host assembles the router from the services it serves.
 Request origin and the per-connection answer-egress fence travel as separate request extensions.
 Data, Native and Flight SQL require the fence before dispatch.
 `rtdb-wire` owns the conversion between a typed anomaly and its gRPC status metadata.
-Flight SQL, pgwire and `rtdb-adapter-server` translate wire requests and responses at session and cell ports.
-`rtdb-adapter-server::data` serves `rtdb.data.v1` through session ports.
+Flight SQL and pgwire translate SQL requests and responses at session ports.
+`rtdb-adapter-server::data` serves `rtdb.data.v1` through placed database ports and pool routing.
 `rtdb-adapter-server::cell` and `rtdb-adapter-server::admin` serve `rtdb.cell.v1` and `rtdb.admin.v1` through cell ports with constructor-injected collaborators.
 The adapter bindings share one protocol module for request checks, refusals, evidence, and typed page projection.
 `rtdb-adapter-api` generates and owns the `rtdb.data.v1` and `rtdb.cell.v1` messages.
@@ -270,11 +271,11 @@ Arrow Flight carries Flight SQL only.
 `rtdb-xtdb-wire` is the wire-layer compatibility leaf owning the passive Transit client codec; no engine crate depends on it.
 
 **Forbidden knowledge.** Keep planning, query execution, kernel operations, runtime assembly and direct database state access out of protocol code.
-Route data operations through the session and lifecycle operations through the cell.
+Route native and SQL requests through session, typed data requests through database serving, and pool lifecycle requests through cell.
 
 **Allowed dependencies.** Foundation for all protocol crates.
 `rtdb-adapter-api` uses `rtdb-trust` for the injected receipt signer and verification slot.
-The servers use auth, session and cell for admission and requests, and native-api and adapter-api for messages and framing.
+The servers use auth for admission and the relevant session, database serving or cell ports for requests.
 Flight SQL reports the server version from `rtdb-lang`.
 Flight SQL and pgwire obtain SQL control classifications, result schemas and cursors through session ports.
 `rtdb-adapter-server` uses `rtdb-net::NetStream` to relay data and operator connections.
@@ -321,16 +322,18 @@ The layer permissions alone would admit some of them, so each is its own rule in
 
 | Source | Target | Reason |
 | --- | --- | --- |
-| `rtdb-flight-sql` | `rtdb-fold-persisted` | A protocol translator reaches database reads only through session and cell ports. |
-| `rtdb-flight-sql` | `rtdb-store` | A protocol translator reaches stored objects only through the cell. |
-| `rtdb-native-api` | `rtdb-fold-persisted` | A protocol translator reaches database reads only through session and cell ports. |
-| `rtdb-native-api` | `rtdb-store` | A protocol translator reaches stored objects only through the cell. |
+| `rtdb-adapter-server` | `rtdb-session` | The adapter uses placed database contracts. |
+| `rtdb-flight-sql` | `rtdb-fold-persisted` | The session provides the protocol translator's read ports. |
+| `rtdb-flight-sql` | `rtdb-store` | The database serving layer owns access to stored objects. |
+| `rtdb-native-api` | `rtdb-fold-persisted` | The session provides the protocol translator's read ports. |
+| `rtdb-native-api` | `rtdb-store` | The database serving layer owns access to stored objects. |
 | `rtdb-ordered-index` | `rtdb-store` | Section objects are reached only through the ordered-index section media. |
 | `rtdb-ordered-index` | `tokio` | Runtime and file access go through ports the host implements. |
-| `rtdb-session` | `rtdb-fold-core` | Session reaches databases only through cell handles and ports. |
-| `rtdb-session` | `rtdb-fold-persisted` | Session reaches databases only through cell handles and ports. |
-| `rtdb-session` | `rtdb-store` | Session reaches stored objects only through the cell. |
-| `rtdb-session` | `rtdb-writer` | Session reaches databases only through cell handles and ports. |
+| `rtdb-session` | `rtdb-cell` | Session uses the database attachment contract. |
+| `rtdb-session` | `rtdb-fold-core` | The database serving layer provides session's read and write ports. |
+| `rtdb-session` | `rtdb-fold-persisted` | The database serving layer provides session's read and write ports. |
+| `rtdb-session` | `rtdb-store` | The database serving layer owns access to stored objects. |
+| `rtdb-session` | `rtdb-writer` | The database serving layer provides session's read and write ports. |
 | `rtdb-source-kafka` | `rtdb-query` | A source adapter never executes queries. |
 | `rtdb-source-postgres` | `rtdb-query` | A source adapter never executes queries. |
 
