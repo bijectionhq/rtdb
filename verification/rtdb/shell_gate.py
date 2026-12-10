@@ -9023,6 +9023,8 @@ class ShellTests(unittest.TestCase):
         lower = "lowering the bound reclaims every block (SHARD-v2 R59)"
         asym = "an owner spends a block for only two thirds of its lease, so it stops before the parent can re-lend it and no byte is admitted twice (SHARD-v2 R59, asymmetric lease)"
         quiet = "a parent that started afresh lends nothing until every lease before it has lapsed (SHARD-v2 R59)"
+        refund = "a refund or a credit is a negative spend: it is never refused, asks nobody, and lowers the quantity (SHARD-v2 R59)"
+        spend = "a positive spend is the block's own bounded add: it borrows only when the block has no room (SHARD-v2 R59)"
         conserve = "the blocks held plus the parent's free amount equal the maximum, plus the surplus of an unreclaimed lowering, at every cut (SHARD-v2 R59 conservation)"
         fold = "a fold returns the unspent balance to the parent and keeps what the owner spent (SHARD-v2 R59, topology)"
         moved = "a handoff moves an ended owner's spent block to its receiver and leaves the ended owner nothing, so no block is orphaned (SHARD-v2 R59, topology)"
@@ -9037,6 +9039,9 @@ class ShellTests(unittest.TestCase):
             (lower, "if max < self.max {", ("if false {",)),
             (quiet, "quiet_until: now + LEASE_TTL", ("quiet_until: now",)),
             (asym, "Term::Until(sent + lent.ttl * 2 / 3)", ("Term::Until(sent + lent.ttl)", "Term::Until(sent + lent.ttl * 2)")),
+            (refund, "if delta <= 0 {", ("if delta < 0 {", "if false {")),
+            (refund, "return Ok(used.saturating_sub(delta.unsigned_abs()));", ("return self.admit(used, delta.unsigned_abs(), now).map(|()| used);",)),
+            (spend, "self.admit(used, add, now).map(|()| used.saturating_add(add))", ("Ok(used.saturating_add(add))",)),
             (conserve, "self.blocks.saturating_add(self.free) == self.max.saturating_add(self.debt)",
              ("self.blocks.saturating_add(self.free) <= self.max.saturating_add(self.debt)", "self.blocks.saturating_add(self.free) == self.max")),
             (fold, "holding.granted = holding.granted.min(used);\n        holding.state = State::Folded;", ("holding.granted = holding.granted;\n        holding.state = State::Folded;",)),

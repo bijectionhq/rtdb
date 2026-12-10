@@ -95,6 +95,17 @@ impl Block {
         if need <= capacity { Ok(()) } else { Err(Short { missing: need - capacity }) }
     }
 
+    /// A signed spend on a total's bounded quantity (SHARD-v2 R59): `delta` is what a write adds to the quantity the owner holds `used`
+    /// of, and the answer is the new `used`. A positive delta is [`Block::admit`]; a negative one is a refund or a credit, which is never
+    /// refused: it lowers `used` (to nothing at the least), asks nobody, and holds even when the block lapsed or was folded back.
+    pub fn spend(&self, used: u64, delta: i64, now: Instant) -> Result<u64, Short> {
+        if delta <= 0 {
+            return Ok(used.saturating_sub(delta.unsigned_abs()));
+        }
+        let add = delta.unsigned_abs();
+        self.admit(used, add, now).map(|()| used.saturating_add(add))
+    }
+
     /// Whether the parent told the owner to fold its unspent balance back, or the spendable term is in its last half and wants renewing.
     pub fn wants_contact(&self, now: Instant) -> bool {
         self.revoked
@@ -553,6 +564,38 @@ mod tests {
     }
 
     // Fixtures below are guesses (unrun): a bound of 100, owners 1 and 2.
+
+    #[test]
+    fn a_signed_spend_is_local_and_a_refund_is_never_refused() {
+        let now = Instant::now();
+        let sovereign = Block::sovereign(100);
+        assert_eq!(sovereign.spend(0, 60, now), Ok(60), "at one owner every spend is a local add");
+        assert_eq!(sovereign.spend(60, 41, now), Err(Short { missing: 1 }));
+        assert_eq!(sovereign.spend(60, -10, now), Ok(50), "a credit lowers the quantity");
+        assert_eq!(sovereign.spend(5, -10, now), Ok(0), "a refund below nothing stops at nothing");
+        let lapsed = Block::empty();
+        assert_eq!(lapsed.spend(40, -40, now), Ok(0), "a refund is accepted by a block that holds nothing");
+        assert_eq!(lapsed.spend(0, 1, now), Err(Short { missing: 1 }), "a spend there borrows");
+        let (mut parent, now) = parent(100);
+        let mut block = Block::empty();
+        ask(&mut block, &mut parent, 1, 0, 10, false, now);
+        ask(&mut block, &mut parent, 1, 10, 0, true, now);
+        assert_eq!(block.spend(10, -10, now), Ok(0), "a folded block still takes a refund");
+    }
+
+    #[test]
+    fn a_lowered_maximum_reclaims_and_refuses_only_at_the_new_limit() {
+        let (mut parent, now) = parent(100);
+        let (mut a, mut b) = (Block::empty(), Block::empty());
+        ask(&mut a, &mut parent, 1, 0, 30, false, now);
+        parent.lower(40);
+        // A learns of the reclaim at its next call and folds to the 30 it spent.
+        let reply = ask(&mut a, &mut parent, 1, 30, 0, false, now);
+        assert!(matches!(reply, Reply::Lent(Lent { revoke: true, .. })));
+        ask(&mut a, &mut parent, 1, 30, 0, true, now);
+        assert!(parent.accounts().conserved());
+        assert!(matches!(ask(&mut b, &mut parent, 2, 0, 20, true, now), Reply::Refused(Refused { max: 40, held: 30 })), "10 are free of 40");
+    }
 
     #[test]
     fn blocks_plus_free_equal_the_maximum_at_every_step() {
