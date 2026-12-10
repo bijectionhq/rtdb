@@ -6759,7 +6759,7 @@ class ShellTests(unittest.TestCase):
             ("a before image must also be live at the batch's time",
              "self.before.retain(|row| row.live_at(at) && selection.matches(row));",
              "self.before.retain(|row| selection.matches(row));"),
-            ("a typed read answers only rows live at its cut", "if row.live_at(cut.system_time.0) {", "if true {"),
+            ("a typed read answers only rows live at its evaluation time", "if row.live_at(live_at.0) {", "if true {"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -7400,8 +7400,8 @@ class ShellTests(unittest.TestCase):
              'let owner = self.owner_of(&key.table, place)?;\n            let head = placed.heads.get(&owner).ok_or_else(missing_rank_owner)?;',
              ('let head = placed.heads.values().next().ok_or_else(missing_rank_owner)?;',)),
             ("a total reads each owner's sections apart and takes each one's wide partial (SHARD-v2 typed reads, R35)",
-             'let partials: Vec<_> = reads.iter().map(|read| crate::total::partial(',
-             ('let partials: Vec<_> = reads.iter().take(1).map(|read| crate::total::partial(',)),
+             'let partials: Vec<_> = reads.into_iter().map(|read| {',
+             ('let partials: Vec<_> = reads.into_iter().take(1).map(|read| {',)),
             ("a total's overflow policy is applied once, to the combination of the owners' partials (SHARD-v2 typed reads, R35)",
              'let mut answer = crate::total::finish(crate::total::combine(&partials, sums.len()), *overflow)?;',
              ('let mut answer = crate::total::finish(partials[0].clone(), *overflow)?;', 'let mut answer = crate::total::finish(crate::total::combine(&partials, sums.len()), Overflow::Clamp)?;')),

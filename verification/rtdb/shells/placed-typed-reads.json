@@ -20,7 +20,7 @@
         "rust/crates/typed/src/read.rs"
       ],
       "require": {
-        "a total reads each owner's sections apart and takes each one's wide partial (SHARD-v2 typed reads, R35)": "let\\s+partials:\\s+Vec<_>\\s+=\\s+reads\\.iter\\(\\)\\.map\\(\\|read\\|\\s+crate::total::partial\\(",
+        "a total reads each owner's sections apart and takes each one's wide partial (SHARD-v2 typed reads, R35)": "let\\s+partials:\\s+Vec<_>\\s+=\\s+reads\\.into_iter\\(\\)\\.map\\(\\|read\\|\\s+\\{[^}]*crate::total::partial\\(",
         "a total's overflow policy is applied once, to the combination of the owners' partials (SHARD-v2 typed reads, R35)": "let\\s+mut\\s+answer\\s+=\\s+crate::total::finish\\(crate::total::combine\\(\\&partials,\\s+sums\\.len\\(\\)\\),\\s+\\*overflow\\)\\?;"
       },
       "forbid": {
