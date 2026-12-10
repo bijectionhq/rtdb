@@ -1,14 +1,7 @@
-use std::collections::BTreeMap;
-
-use bytes::Bytes;
 use rtdb_adapter_api::{data::v1 as wire, typed};
-use rtdb_history::row_deadline::Edit;
-use rtdb_index::total::Overflow;
 use rtdb_typed::{
-    model::{Defined, Row, TableName, ValidTime},
-    submit::{
-        HistoryWindow, HoldAt, Instant, Mutation, PutRow, Refusal, SubmitSite, Term, WindowSide,
-    },
+    model::Defined,
+    submit::{Mutation, Refusal, Submit, SubmitSite, WindowSide},
 };
 use rtdb_value::{
     coord::{DatabaseId, LogCut, LogId, Version},
@@ -22,21 +15,18 @@ impl Adapter {
     pub(super) async fn submit_batch(&mut self, batch: &Batch) -> Result<Decision> {
         use wire::submit_reply::Outcome;
 
-        let (mutations, rows, definitions) = encode_mutations(batch, &self.definitions)?;
         let mut retry = self.scope.as_bytes().to_vec();
         retry.push(batch.retry);
-        let body = wire::SubmitRequest {
-            database: self.target.name.clone(),
-            database_id: Bytes::copy_from_slice(&self.target.id),
-            writer_epoch: self.target.writer_epoch,
-            retry_key: retry.into(),
-            guards: batch.guards.iter().map(typed::guard_to_wire).collect(),
-            mutations,
+        let database = DatabaseId(self.target.id);
+        let submit = Submit {
+            database_id: LogId::of(database).bytes(),
+            retry_key: retry,
+            guards: batch.guards.clone(),
+            ops: batch.ops.clone(),
             alternative: None,
-            within: batch.within.map(window_to_wire),
-            rows,
-            seal_evidence: wire::SealKind::Exact as i32,
+            within: batch.within,
         };
+        let body = typed::submit_to_wire(&submit, database, &self.target.name, self.target.writer_epoch, wire::SealKind::Exact)?;
         let request = self.request(stream::iter([body]));
         let mut replies = match self.data.submit(request).await {
             Ok(reply) => reply.into_inner(),
@@ -68,7 +58,17 @@ impl Adapter {
                     {
                         assert_eq!(previous, (cut, seal), "an exact receipt changed on replay");
                     }
-                    self.definitions = definitions;
+                    for op in &batch.ops {
+                        match op {
+                            Mutation::Define(def) | Mutation::DefineGoverned { def, .. } => {
+                                self.definitions.insert(def.table.clone(), Defined::fresh(def.clone()));
+                            }
+                            Mutation::DropTable { table, .. } => {
+                                self.definitions.remove(table);
+                            }
+                            _ => {}
+                        }
+                    }
                     Decision::Applied(Receipt {
                         position,
                         digest: applied.batch_digest.as_ref().try_into()?,
@@ -104,224 +104,6 @@ impl Adapter {
             },
         )
     }
-}
-
-fn window_to_wire(window: HistoryWindow) -> wire::HistoryWindow {
-    let (not_before, before) = match window {
-        HistoryWindow::NotBefore(not_before) => (Some(not_before.0), None),
-        HistoryWindow::Before(before) => (None, Some(before.0)),
-        HistoryWindow::Between { not_before, before } => (Some(not_before.0), Some(before.0)),
-    };
-    wire::HistoryWindow {
-        not_before_micros: not_before,
-        before_micros: before,
-    }
-}
-
-type Definitions = BTreeMap<TableName, Defined>;
-
-fn encode_mutations(
-    batch: &Batch,
-    committed: &Definitions,
-) -> Result<(Vec<wire::Mutation>, Vec<wire::TableRows>, Definitions)> {
-    use wire::mutation::Op;
-
-    let mut definitions = committed.clone();
-    let mut rows = BTreeMap::<TableName, Vec<Row>>::new();
-    let mut mutations = Vec::new();
-    for mutation in &batch.ops {
-        let op = match mutation {
-            Mutation::Define(def) => {
-                definitions.insert(def.table.clone(), Defined::fresh(def.clone()));
-                Op::Define(typed::definition_to_wire(def, None))
-            }
-            Mutation::DefineGoverned { def, visibility } => {
-                definitions.insert(def.table.clone(), Defined::fresh(def.clone()));
-                Op::Define(typed::definition_to_wire(def, Some(&visibility.column)))
-            }
-            Mutation::Stage { table, def, lease } => {
-                mutations.push(typed::stage_to_wire(table, def, lease));
-                continue;
-            }
-            Mutation::DropTable { table, permit } => {
-                definitions.remove(table);
-                Op::DropTable(wire::DropTable {
-                    table: Some(typed::table_to_wire(table)),
-                    permit_digest: Bytes::copy_from_slice(permit),
-                })
-            }
-            Mutation::Put { table, row } => {
-                let table_rows = rows.entry(table.clone()).or_default();
-                let index = u32::try_from(table_rows.len())?;
-                let (row, terms) = put(row);
-                table_rows.push(row);
-                Op::Put(wire::Put {
-                    table: Some(typed::table_to_wire(table)),
-                    row: index,
-                    terms,
-                })
-            }
-            Mutation::Delete { table, place, id } => Op::Delete(row_id(table, place, id)),
-            Mutation::Add(add) => Op::Add(wire::BoundedAdd {
-                table: Some(typed::table_to_wire(&add.table)),
-                place: Bytes::copy_from_slice(&add.place),
-                id: Bytes::copy_from_slice(&add.id),
-                column: add.column.clone(),
-                delta: add.delta,
-                min: add.min,
-                max: add.max,
-                overflow: match add.overflow {
-                    Overflow::Clamp => wire::Overflow::Clamp,
-                    Overflow::Refuse => wire::Overflow::Refuse,
-                } as i32,
-                expires_at_micros: add.expires,
-                units_on_create: add
-                    .units_on_create
-                    .iter()
-                    .cloned()
-                    .map(Bytes::from)
-                    .collect(),
-            }),
-            Mutation::Erase(erase) => Op::Erase(wire::EraseUnits {
-                units: erase.units.iter().cloned().map(Bytes::from).collect(),
-                permit_digest: Bytes::copy_from_slice(&erase.permit),
-                hold: erase.hold.as_ref().map(|hold| {
-                    let (place, source_place) = match &hold.at {
-                        HoldAt::Place(place) => (Bytes::copy_from_slice(place), None),
-                        HoldAt::Source => (Bytes::new(), Some(wire::Empty {})),
-                    };
-                    wire::Hold {
-                        id: hold.id.clone().into(),
-                        place,
-                        source_place,
-                    }
-                }),
-            }),
-            Mutation::RowDeadline(deadline) => {
-                use wire::row_deadline_edit::{Cancel, Edit as Wire, Move};
-                let key = &deadline.address.key;
-                Op::RowDeadline(wire::RowDeadlineEdit {
-                    address: Some(wire::RowDeadlineAddress {
-                        table: Some(wire::Table {
-                            schema: key.table.schema.clone(),
-                            name: key.table.table.clone(),
-                        }),
-                        row_key: key.bytes.clone(),
-                        purpose: deadline.address.role.clone(),
-                    }),
-                    edit: Some(match deadline.edit {
-                        Edit::Set { at_micros } => Wire::SetAtMicros(at_micros),
-                        Edit::Move {
-                            event_id,
-                            at_micros,
-                        } => Wire::Move(Move {
-                            event_id: Bytes::copy_from_slice(event_id.as_bytes()),
-                            at_micros,
-                        }),
-                        Edit::Cancel { event_id } => Wire::Cancel(Cancel {
-                            event_id: Bytes::copy_from_slice(event_id.as_bytes()),
-                        }),
-                    }),
-                })
-            }
-            Mutation::Retract {
-                table,
-                place,
-                id,
-                from,
-                to,
-            } => {
-                let bound = |instant| wire::ValidTimeBound {
-                    bound: Some(match instant {
-                        Instant::At(at) => wire::valid_time_bound::Bound::AtMicros(at),
-                        Instant::CommitTime { plus_micros } => {
-                            wire::valid_time_bound::Bound::CommitTimePlusMicros(plus_micros)
-                        }
-                    }),
-                };
-                Op::Retract(wire::Retract {
-                    row: Some(row_id(table, place, id)),
-                    from: from.map(bound),
-                    to: to.map(bound),
-                })
-            }
-            Mutation::SweepExpired(_) => {
-                return Err("writers sweep expiry through their maintenance port".into());
-            }
-        };
-        mutations.push(wire::Mutation { op: Some(op) });
-    }
-    let rows = rows
-        .into_iter()
-        .map(|(table, rows)| {
-            let def = definitions
-                .get(&table)
-                .or_else(|| committed.get(&table))
-                .ok_or("missing fixture put definition")?;
-            Ok(wire::TableRows {
-                table: Some(typed::table_to_wire(&table)),
-                arrow_ipc: typed::rows::encode(&def.def, &rows, None)?,
-            })
-        })
-        .collect::<Result<_>>()?;
-    Ok((mutations, rows, definitions))
-}
-
-fn row_id(table: &TableName, place: &[u8], id: &[u8]) -> wire::RowId {
-    wire::RowId {
-        table: Some(typed::table_to_wire(table)),
-        id: Bytes::copy_from_slice(id),
-        place: Bytes::copy_from_slice(place),
-    }
-}
-
-fn put(row: &PutRow) -> (Row, Vec<wire::CommitTerm>) {
-    use wire::commit_term::Term as Wire;
-
-    let mut terms = Vec::new();
-    let columns = row
-        .columns
-        .iter()
-        .filter_map(|(column, value)| {
-            let term = match value {
-                Term::Value(value) => return Some((column.clone(), value.clone())),
-                Term::CommitTime { plus_micros } => Wire::CommitTimePlusMicros(*plus_micros),
-                Term::CommitPosition => Wire::CommitPosition(wire::Empty {}),
-            };
-            terms.push(wire::CommitTerm {
-                column: column.clone(),
-                term: Some(term),
-            });
-            None
-        })
-        .collect();
-    let mut instant = |column: &str, instant| match instant {
-        None => None,
-        Some(Instant::At(at)) => Some(at),
-        Some(Instant::CommitTime { plus_micros }) => {
-            terms.push(wire::CommitTerm {
-                column: column.into(),
-                term: Some(Wire::CommitTimePlusMicros(plus_micros)),
-            });
-            None
-        }
-    };
-    let valid = ValidTime {
-        from: instant("_valid_from", row.valid_from).unwrap_or(ValidTime::ALWAYS.from),
-        to: instant("_valid_to", row.valid_to),
-    };
-    let expires = instant("_expires", row.expires);
-    (
-        Row {
-            id: row.id.clone(),
-            place: row.place.clone(),
-            units: row.units.clone(),
-            valid,
-            expires,
-            columns,
-        },
-        terms,
-    )
 }
 
 fn cause(reason: Reason) -> Result<Refusal> {

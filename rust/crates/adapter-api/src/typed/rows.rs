@@ -14,6 +14,7 @@ use arrow_schema::{DataType, Field, Fields, Schema, TimeUnit};
 use bytes::Bytes;
 use rtdb_typed::model::{self as typed, ColumnType, EXPIRES, F32, F64, FieldType, ID, PLACE, Row, TableDef, UNITS, VALID_FROM, VALID_TO, ValidTime, Value};
 use rtdb_typed::query::ComponentRanks;
+use rtdb_typed::submit::{Instant, PutRow, Term};
 use tonic::Status;
 
 use crate::status::invalid_request_status;
@@ -213,6 +214,9 @@ fn build(ty: &ColumnType, values: &[&Value]) -> Result<ArrayRef, Status> {
                     _ => return Err(mismatch()),
                 }
             }
+            if fields.is_empty() {
+                return Ok(Arc::new(StructArray::new_empty_fields(values.len(), Some(NullBuffer::from(valid)))));
+            }
             let columns = fields.iter().map(|field_type| {
                 let children: Vec<&Value> = values.iter().map(|value| match value {
                     Value::Struct(members) => members.get(&field_type.name).unwrap_or(&null),
@@ -231,6 +235,13 @@ fn timestamps(values: impl Iterator<Item = Option<i64>>) -> ArrayRef {
 
 /// Encode `rows` of the table `def` as one Arrow IPC stream, with `extras` when they answer a read.
 pub fn encode(def: &TableDef, rows: &[Row], extras: Option<ReadExtras<'_>>) -> Result<Bytes, Status> {
+    let valid_from = rows.iter().map(|row| (row.valid != ValidTime::ALWAYS).then_some(row.valid.from));
+    encode_with_valid_from(def, rows, valid_from, extras)
+}
+
+fn encode_with_valid_from(
+    def: &TableDef, rows: &[Row], valid_from: impl Iterator<Item = Option<i64>>, extras: Option<ReadExtras<'_>>,
+) -> Result<Bytes, Status> {
     let mut fields = system_fields();
     let mut columns: Vec<ArrayRef> = Vec::with_capacity(fields.len() + def.columns.len() + 3);
     columns.push(Arc::new(rows.iter().map(|row| Some(row.id.as_slice())).collect::<BinaryArray>()));
@@ -241,8 +252,7 @@ pub fn encode(def: &TableDef, rows: &[Row], extras: Option<ReadExtras<'_>>) -> R
         units.append(true);
     }
     columns.push(Arc::new(units.finish()));
-    let bounded = |row: &Row| row.valid != ValidTime::ALWAYS;
-    columns.push(timestamps(rows.iter().map(|row| bounded(row).then_some(row.valid.from))));
+    columns.push(timestamps(valid_from));
     columns.push(timestamps(rows.iter().map(|row| row.valid.to)));
     columns.push(timestamps(rows.iter().map(|row| row.expires)));
     let null = Value::Null;
@@ -461,24 +471,60 @@ fn decode_with<T>(
     Ok(rows)
 }
 
-/// The definition-free reading of a table's rows: the columns each row carries, typed from their Arrow types. A
-/// submit's rows are decoded so before the judge, which checks them against the definition at ordering.
+/// Read a table's row images without a definition, typing each column from its Arrow type.
 pub fn decode_untyped(bytes: &[u8]) -> Result<Vec<Row>, Status> {
+    decode(&untyped_layout(bytes)?, bytes)
+}
+
+/// One submitted Arrow row, retaining whether the caller supplied a lower valid-time bound.
+pub struct SubmitRow {
+    pub(super) row: Row,
+    pub(super) valid_from: Option<i64>,
+}
+
+impl SubmitRow {
+    pub fn image(&self) -> &Row { &self.row }
+
+    /// The put's literal values, with any absent bounds left for the judge's defaults.
+    pub fn put(&self) -> PutRow {
+        let row = &self.row;
+        PutRow {
+            id: row.id.clone(),
+            place: row.place.clone(),
+            units: row.units.clone(),
+            valid_from: self.valid_from.map(Instant::At),
+            valid_to: row.valid.to.map(Instant::At),
+            expires: row.expires.map(Instant::At),
+            columns: row.columns.iter().map(|(name, value)| (name.clone(), Term::Value(value.clone()))).collect(),
+        }
+    }
+}
+
+pub(super) fn decode_submit(bytes: &[u8]) -> Result<Vec<SubmitRow>, Status> {
+    Ok(decode_with(&untyped_layout(bytes)?, bytes, &[], |batch, index| micros(batch, VALID_FROM, index))?
+        .into_iter().map(|(row, valid_from)| SubmitRow { row, valid_from }).collect())
+}
+
+pub(super) fn encode_submit(layout: &TableDef, rows: Vec<SubmitRow>) -> Result<Bytes, Status> {
+    let (rows, valid_from): (Vec<_>, Vec<_>) = rows.into_iter().map(|row| (row.row, row.valid_from)).unzip();
+    encode_with_valid_from(layout, &rows, valid_from.into_iter(), None)
+}
+
+fn untyped_layout(bytes: &[u8]) -> Result<TableDef, Status> {
     let reader = StreamReader::try_new(Cursor::new(bytes), None).map_err(|_| invalid("typed rows are not an Arrow IPC stream"))?;
     let system = [ID, PLACE, UNITS, VALID_FROM, VALID_TO, EXPIRES];
     let columns = reader.schema().fields().iter()
         .filter(|field| !system.contains(&field.name().as_str()))
         .map(|field| Ok(typed::ColumnDef { name: field.name().clone(), ty: column_type(field)?, nullable: true, backfill: None }))
         .collect::<Result<Vec<_>, Status>>()?;
-    let def = TableDef {
+    Ok(TableDef {
         table: typed::TableName { schema: "app".to_owned(), name: "rows".to_owned() },
         columns,
         indexes: Vec::new(),
         valid_time: true,
         expires: true,
         place_by: None,
-    };
-    decode(&def, bytes)
+    })
 }
 
 fn column_type(field: &Field) -> Result<ColumnType, Status> {

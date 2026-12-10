@@ -1,11 +1,12 @@
 use rtdb_adapter_api::status::invalid_request_status;
 use rtdb_adapter_api::typed as typed_wire;
+use rtdb_adapter_api::typed::rows::SubmitRow;
 use crate::protocol::database::{admit, to_wire};
 use rtdb_value::coord::DatabaseId;
 use std::collections::BTreeMap;
 
 use bytes::Bytes;
-use rtdb_typed::{submit as tx, model::{Row, TableName, ValidTime}};
+use rtdb_typed::{submit as tx, model::TableName};
 use rtdb_value::{id::TableRef, timestamp::Timestamp};
 use tonic::Status;
 
@@ -277,7 +278,7 @@ pub fn lower_submit_branches(
 }
 
 /// Charges a typed submission's envelope (`AppendEnvelope`) with the key and value bytes of the typed row each put of
-/// either arm names, each time it names it ([`Row::charged_bytes`]): a put with its row is one operation, and the
+/// either arm names, each time it names it ([`rtdb_typed::model::Row::charged_bytes`]): a put with its row is one operation, and the
 /// encoded submission with every charged row is the whole. A row a thousand puts name costs a thousand times its
 /// bytes, so a submission can materialise no more than its envelope however its puts share rows.
 /// Over either bound it refuses `AppendEnvelopeExceeded`, before anything is lowered; the wire size was bounded
@@ -285,7 +286,7 @@ pub fn lower_submit_branches(
 /// A put naming no row is left to [`lower_put`], which refuses it.
 fn charge_named_rows(
     request: &proto::SubmitRequest,
-    rows: &BTreeMap<TableName, Vec<Row>>,
+    rows: &BTreeMap<TableName, Vec<SubmitRow>>,
 ) -> Result<(), DataSubmitError> {
     use proto::mutation::Op;
 
@@ -297,7 +298,7 @@ fn charge_named_rows(
         let Some(Op::Put(put)) = &mutation.op else { continue };
         let Ok(table) = typed_wire::table(put.table.as_ref()) else { continue };
         let Some(row) = rows.get(&table).and_then(|rows| rows.get(put.row as usize)) else { continue };
-        let row_bytes = row.charged_bytes();
+        let row_bytes = row.image().charged_bytes();
         if prost::Message::encoded_len(mutation).saturating_add(row_bytes) > envelope.max_bytes_per_operation as usize {
             return Err(DataSubmitError::EnvelopeExceeded);
         }
@@ -311,7 +312,7 @@ fn charge_named_rows(
 
 fn lower_branches(
     request: &proto::SubmitRequest,
-    rows: &BTreeMap<TableName, Vec<Row>>,
+    rows: &BTreeMap<TableName, Vec<SubmitRow>>,
 ) -> Result<(Vec<tx::Mutation>, Option<tx::Alternative>), DataSubmitError> {
     use proto::alternative::Condition;
 
@@ -362,23 +363,14 @@ fn permit(digest: &[u8]) -> Result<[u8; 32], Status> {
 }
 
 /// The put of the row at `put.row` of its table's rows, its commit terms over the row's own values.
-fn lower_put(put: &proto::Put, rows: &BTreeMap<TableName, Vec<Row>>) -> Result<tx::Mutation, Status> {
+fn lower_put(put: &proto::Put, rows: &BTreeMap<TableName, Vec<SubmitRow>>) -> Result<tx::Mutation, Status> {
     use proto::commit_term::Term;
     use rtdb_typed::model::{EXPIRES, VALID_FROM, VALID_TO};
 
     let table = typed_wire::table(put.table.as_ref())?;
     let row = rows.get(&table).and_then(|rows| rows.get(put.row as usize))
         .ok_or_else(|| invalid_request_status("a put names a missing typed row"))?;
-    let bounded = row.valid != ValidTime::ALWAYS;
-    let mut put_row = tx::PutRow {
-        id: row.id.clone(),
-        place: row.place.clone(),
-        units: row.units.clone(),
-        valid_from: bounded.then_some(tx::Instant::At(row.valid.from)),
-        valid_to: row.valid.to.map(tx::Instant::At),
-        expires: row.expires.map(tx::Instant::At),
-        columns: row.columns.iter().map(|(name, value)| (name.clone(), tx::Term::Value(value.clone()))).collect(),
-    };
+    let mut put_row = row.put();
     for term in &put.terms {
         let plus = match term.term.as_ref().ok_or_else(|| invalid_request_status("missing commit term"))? {
             Term::CommitTimePlusMicros(plus) => Some(*plus),
@@ -451,7 +443,7 @@ fn lower_retract(retract: &proto::Retract) -> Result<tx::Mutation, Status> {
 
 fn lower_mutations(
     mutations: &[proto::Mutation],
-    rows: &BTreeMap<TableName, Vec<Row>>,
+    rows: &BTreeMap<TableName, Vec<SubmitRow>>,
 ) -> Result<Vec<tx::Mutation>, DataSubmitError> {
     use proto::mutation::Op;
 
@@ -494,6 +486,84 @@ mod tests {
     use super::*;
 
     #[test]
+    fn typed_submit_encoder_round_trips_both_mutation_arms_and_their_puts() {
+        use prost::Message;
+        use rtdb_typed::{filter::{Predicate, ValidSelect}, model::{StageLease, TableDef, Value}};
+        use rtdb_value::coord::{LogId, WriterEpoch};
+
+        let database = DatabaseId([7; 16]);
+        let db_log = LogId::of(database);
+        let table = TableName::new("app", "records").unwrap();
+        let another = TableName::new("app", "other").unwrap();
+        let def = TableDef {
+            table: table.clone(), columns: vec![], indexes: vec![], valid_time: true, expires: true, place_by: None,
+        };
+        let make_put = |table: &TableName, id: &[u8], data, valid_from, valid_to| tx::Mutation::Put {
+            table: table.clone(),
+            row: tx::PutRow {
+                id: id.to_vec(), place: b"home".to_vec(), units: [b"unit".to_vec()].into(),
+                valid_from, valid_to,
+                expires: Some(tx::Instant::CommitTime { plus_micros: 5 }),
+                columns: [
+                    ("data".into(), tx::Term::Value(data)),
+                    ("ordered".into(), tx::Term::CommitPosition),
+                    ("at".into(), tx::Term::CommitTime { plus_micros: 1 }),
+                ].into(),
+            },
+        };
+        let guard = tx::Guard::Absent { predicate: Predicate {
+            table: table.clone(), places: [b"home".to_vec()].into(), families: Default::default(),
+            valid: ValidSelect::All, filter: None,
+        } };
+        let bounded = tx::BoundedAdd {
+            table: table.clone(), place: b"home".to_vec(), id: b"counter".to_vec(), column: "counter".into(),
+            delta: 2, min: 0, max: 10, overflow: rtdb_index::total::Overflow::Refuse, expires: Some(100),
+            units_on_create: [b"unit".to_vec()].into(),
+        };
+        let add_condition = tx::Condition::Adds(tx::BoundedAddGroup::new(vec![bounded.clone()]).unwrap());
+        let guard_condition = tx::Condition::Guards(tx::AssertionGroup::new(vec![guard.clone()]).unwrap());
+        for condition in [guard_condition, add_condition] {
+            let submit = tx::Submit {
+                database_id: db_log.bytes(), retry_key: vec![3; 16], guards: vec![guard.clone()],
+                ops: vec![
+                    make_put(&table, b"primary", Value::List(vec![]), None, Some(tx::Instant::At(30))),
+                    make_put(&another, b"other", Value::Struct(BTreeMap::new()), Some(tx::Instant::At(i64::MIN)), None),
+                    tx::Mutation::Stage {
+                        table: table.clone(), def: def.clone(),
+                        lease: StageLease { owner: b"builder".to_vec(), expires_at_micros: 120 },
+                    },
+                    tx::Mutation::Add(bounded.clone()),
+                ],
+                alternative: Some(tx::Alternative {
+                    condition,
+                    on_false: vec![
+                        make_put(
+                            &table, b"fallback", Value::List(vec![Value::Id(vec![5])]),
+                            Some(tx::Instant::CommitTime { plus_micros: 4 }), None,
+                        ),
+                        tx::Mutation::RowDeadline(tx::RowDeadlineEdit {
+                            address: tx::RowDeadlineAddress {
+                                key: tx::Key { table: table.table_ref(), bytes: rtdb_value::place::row_key(b"home", b"fallback").into() },
+                                role: "wake".into(),
+                            },
+                            edit: rtdb_history::row_deadline::Edit::Set { at_micros: 75 },
+                        }),
+                    ],
+                }),
+                within: tx::HistoryWindow::between(Timestamp(10), Timestamp(20)),
+            };
+            let wire = typed_wire::submit_to_wire(&submit, database, "named", Some(4), proto::SealKind::Exact).unwrap();
+            assert_eq!(wire.database, "named");
+            assert_eq!(wire.database_id.as_ref(), database.0);
+            assert_eq!(wire.writer_epoch, Some(4));
+            assert_eq!(wire.seal_evidence(), proto::SealKind::Exact);
+            assert_eq!(wire.rows.len(), 2);
+            let binding = WriterBinding { database, db_log, epoch: WriterEpoch(4) };
+            assert_eq!(lower_data_submit(&binding, &wire, wire.encoded_len()).unwrap(), submit);
+        }
+    }
+
+    #[test]
     fn a_wire_duty_tags_only_the_payload_and_arms_the_custody_wake() {
         use rtdb_adapter_api::typed::duty;
         use rtdb_typed::{duty::{DutyAddress, PAYLOAD, PURPOSE}, model::Value};
@@ -505,6 +575,7 @@ mod tests {
         let enrollment = duty::enroll(&address, b"opaque".to_vec(), units, 10).unwrap();
         let rows = typed_wire::submit_rows(&[enrollment.rows]).unwrap();
         let [wake, body] = rows[&table].as_slice() else { panic!("expected both duty rows"); };
+        let (wake, body) = (wake.image(), body.image());
         let guard = typed_wire::guard(&enrollment.guard).unwrap();
         assert!(guard.predicate().unwrap().matches(wake));
         assert!(!guard.predicate().unwrap().matches(body));

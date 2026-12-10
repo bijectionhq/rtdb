@@ -1,0 +1,271 @@
+use std::collections::BTreeMap;
+
+use bytes::Bytes;
+use rtdb_history::row_deadline::Edit;
+use rtdb_index::total::Overflow;
+use rtdb_typed::{
+    model::{self, ColumnDef, ColumnType, FieldType, Row, TableDef, TableName, ValidTime, Value},
+    submit::{BoundedAdd, Condition, HistoryWindow, HoldAt, Instant, Mutation, PutRow, RowDeadlineEdit, Submit, Term},
+};
+use rtdb_value::coord::{DatabaseId, LogId};
+use tonic::Status;
+
+use super::{definition_to_wire, guard_to_wire, invalid, proto, rows, stage_to_wire, table_to_wire};
+
+/// Encode a typed submission as one complete Data Submit request.
+///
+/// The database ID identifies the routed database and must match the log identity in `submit`.
+/// The primary and alternative arms share one Arrow stream per table, with a row ordinal for each put.
+/// Literal values determine the Arrow column types, and commit terms travel with their put for the writer to resolve.
+/// The writer checks the request against the definitions at ordering and authorizes it under the authenticated caller.
+///
+/// Returns InvalidRequest for a mismatched log identity, unencodable rows or an internal expiry sweep.
+pub fn submit_to_wire(
+    submit: &Submit, database: DatabaseId, name: &str, writer_epoch: Option<u64>, seal_evidence: proto::SealKind,
+) -> Result<proto::SubmitRequest, Status> {
+    if submit.database_id != LogId::of(database).bytes() {
+        return Err(invalid("a typed submission must bind the routed database log"));
+    }
+
+    let mut puts = BTreeMap::new();
+    let mutations = mutations_to_wire(&submit.ops, &mut puts)?;
+    let alternative = submit.alternative.as_ref().map(|alternative| {
+        use proto::alternative::Condition as Wire;
+
+        let condition = match &alternative.condition {
+            Condition::Guards(group) => Wire::Guards(proto::AssertionGroup {
+                guards: group.guards().iter().map(guard_to_wire).collect(),
+            }),
+            Condition::Adds(group) => Wire::Adds(proto::BoundedAddGroup {
+                adds: group.adds().iter().map(add_to_wire).collect(),
+            }),
+        };
+        Ok::<_, Status>(proto::Alternative {
+            condition: Some(condition),
+            on_false: mutations_to_wire(&alternative.on_false, &mut puts)?,
+        })
+    }).transpose()?;
+    let rows = puts.into_iter().map(|(table, puts)| {
+        Ok(proto::TableRows { table: Some(table_to_wire(table)), arrow_ipc: put_rows_to_wire(table, puts)? })
+    }).collect::<Result<_, Status>>()?;
+    let within = submit.within.map(|window| {
+        let (not_before_micros, before_micros) = match window {
+            HistoryWindow::NotBefore(at) => (Some(at.0), None),
+            HistoryWindow::Before(at) => (None, Some(at.0)),
+            HistoryWindow::Between { not_before, before } => (Some(not_before.0), Some(before.0)),
+        };
+        proto::HistoryWindow { not_before_micros, before_micros }
+    });
+
+    Ok(proto::SubmitRequest {
+        database: name.to_owned(),
+        database_id: Bytes::copy_from_slice(&database.0),
+        writer_epoch,
+        retry_key: Bytes::copy_from_slice(&submit.retry_key),
+        guards: submit.guards.iter().map(guard_to_wire).collect(),
+        mutations,
+        alternative,
+        seal_evidence: seal_evidence as i32,
+        within,
+        rows,
+    })
+}
+
+fn mutations_to_wire<'a>(
+    mutations: &'a [Mutation], puts: &mut BTreeMap<&'a TableName, Vec<rows::SubmitRow>>,
+) -> Result<Vec<proto::Mutation>, Status> {
+    use proto::mutation::Op;
+
+    mutations.iter().map(|mutation| {
+        let op = match mutation {
+            Mutation::Define(def) => Op::Define(definition_to_wire(def, None)),
+            Mutation::DefineGoverned { def, visibility } => Op::Define(definition_to_wire(def, Some(&visibility.column))),
+            Mutation::Stage { table, def, lease } => return Ok(stage_to_wire(table, def, lease)),
+            Mutation::DropTable { table, permit } => Op::DropTable(proto::DropTable {
+                table: Some(table_to_wire(table)),
+                permit_digest: Bytes::copy_from_slice(permit),
+            }),
+            Mutation::Put { table, row } => {
+                let rows = puts.entry(table).or_default();
+                let ordinal = u32::try_from(rows.len()).map_err(|_| invalid("a submit has too many puts in one table"))?;
+                let (row, terms) = put_image(row)?;
+                rows.push(row);
+                Op::Put(proto::Put { table: Some(table_to_wire(table)), row: ordinal, terms })
+            }
+            Mutation::Delete { table, place, id } => Op::Delete(row_id(table, place, id)),
+            Mutation::Add(add) => Op::Add(add_to_wire(add)),
+            Mutation::Erase(erase) => Op::Erase(proto::EraseUnits {
+                units: erase.units.iter().map(|unit| Bytes::copy_from_slice(unit)).collect(),
+                permit_digest: Bytes::copy_from_slice(&erase.permit),
+                hold: erase.hold.as_ref().map(|hold| {
+                    let (place, source_place) = match &hold.at {
+                        HoldAt::Place(place) => (Bytes::copy_from_slice(place), None),
+                        HoldAt::Source => (Bytes::new(), Some(proto::Empty {})),
+                    };
+                    proto::Hold { id: Bytes::copy_from_slice(&hold.id), place, source_place }
+                }),
+            }),
+            Mutation::RowDeadline(deadline) => Op::RowDeadline(deadline_to_wire(deadline)),
+            Mutation::Retract { table, place, id, from, to } => {
+                use proto::valid_time_bound::Bound;
+
+                let bound = |instant| proto::ValidTimeBound {
+                    bound: Some(match instant {
+                        Instant::At(at) => Bound::AtMicros(at),
+                        Instant::CommitTime { plus_micros } => Bound::CommitTimePlusMicros(plus_micros),
+                    }),
+                };
+                Op::Retract(proto::Retract { row: Some(row_id(table, place, id)), from: from.map(bound), to: to.map(bound) })
+            }
+            Mutation::SweepExpired(_) => return Err(invalid("an expiry sweep requires the writer's maintenance port")),
+        };
+        Ok(proto::Mutation { op: Some(op) })
+    }).collect()
+}
+
+fn row_id(table: &TableName, place: &[u8], id: &[u8]) -> proto::RowId {
+    proto::RowId {
+        table: Some(table_to_wire(table)),
+        id: Bytes::copy_from_slice(id),
+        place: Bytes::copy_from_slice(place),
+    }
+}
+
+fn add_to_wire(add: &BoundedAdd) -> proto::BoundedAdd {
+    proto::BoundedAdd {
+        table: Some(table_to_wire(&add.table)),
+        place: Bytes::copy_from_slice(&add.place),
+        id: Bytes::copy_from_slice(&add.id),
+        column: add.column.clone(),
+        delta: add.delta,
+        min: add.min,
+        max: add.max,
+        overflow: match add.overflow {
+            Overflow::Clamp => proto::Overflow::Clamp,
+            Overflow::Refuse => proto::Overflow::Refuse,
+        } as i32,
+        expires_at_micros: add.expires,
+        units_on_create: add.units_on_create.iter().map(|unit| Bytes::copy_from_slice(unit)).collect(),
+    }
+}
+
+fn deadline_to_wire(deadline: &RowDeadlineEdit) -> proto::RowDeadlineEdit {
+    use proto::row_deadline_edit::{Cancel, Edit as Wire, Move};
+
+    let key = &deadline.address.key;
+    let edit = match deadline.edit {
+        Edit::Set { at_micros } => Wire::SetAtMicros(at_micros),
+        Edit::Move { event_id, at_micros } => Wire::Move(Move { event_id: Bytes::copy_from_slice(event_id.as_bytes()), at_micros }),
+        Edit::Cancel { event_id } => Wire::Cancel(Cancel { event_id: Bytes::copy_from_slice(event_id.as_bytes()) }),
+    };
+    proto::RowDeadlineEdit {
+        address: Some(proto::RowDeadlineAddress {
+            table: Some(proto::Table { schema: key.table.schema.clone(), name: key.table.table.clone() }),
+            row_key: key.bytes.clone(),
+            purpose: deadline.address.role.clone(),
+        }),
+        edit: Some(edit),
+    }
+}
+
+fn put_image(row: &PutRow) -> Result<(rows::SubmitRow, Vec<proto::CommitTerm>), Status> {
+    use proto::commit_term::Term as Wire;
+
+    let mut columns = BTreeMap::new();
+    let mut terms = Vec::new();
+    for (column, term) in &row.columns {
+        if !model::declared_identifier(column) {
+            return Err(invalid("a put field must have a declared column name"));
+        }
+        let term = match term {
+            Term::Value(value) => {
+                columns.insert(column.clone(), value.clone());
+                continue;
+            }
+            Term::CommitTime { plus_micros } => Wire::CommitTimePlusMicros(*plus_micros),
+            Term::CommitPosition => Wire::CommitPosition(proto::Empty {}),
+        };
+        terms.push(proto::CommitTerm { column: column.clone(), term: Some(term) });
+    }
+    let mut literal = |column: &str, instant| match instant {
+        None => None,
+        Some(Instant::At(at)) => Some(at),
+        Some(Instant::CommitTime { plus_micros }) => {
+            terms.push(proto::CommitTerm { column: column.to_owned(), term: Some(Wire::CommitTimePlusMicros(plus_micros)) });
+            None
+        }
+    };
+    let valid_from = literal(model::VALID_FROM, row.valid_from);
+    let valid = ValidTime {
+        from: valid_from.unwrap_or(ValidTime::ALWAYS.from),
+        to: literal(model::VALID_TO, row.valid_to),
+    };
+    let expires = literal(model::EXPIRES, row.expires);
+    let image = Row { id: row.id.clone(), place: row.place.clone(), units: row.units.clone(), valid, expires, columns };
+    Ok((rows::SubmitRow { row: image, valid_from }, terms))
+}
+
+fn put_rows_to_wire(table: &TableName, puts: Vec<rows::SubmitRow>) -> Result<Bytes, Status> {
+    let mut values = BTreeMap::<&str, Vec<&Value>>::new();
+    for put in &puts {
+        for (name, value) in &put.image().columns {
+            values.entry(name).or_default().push(value);
+        }
+    }
+    let columns = values.into_iter().map(|(name, values)| {
+        let ty = column_type_of(&values)?;
+        if values.iter().any(|value| !value.is_null() && !ty.admits(value)) {
+            return Err(invalid("put values in one column must share a typed Arrow representation"));
+        }
+        Ok(ColumnDef { name: name.to_owned(), ty, nullable: true, backfill: None })
+    }).collect::<Result<_, Status>>()?;
+    let layout = TableDef {
+        table: table.clone(), columns, indexes: Vec::new(), valid_time: true, expires: true, place_by: None,
+    };
+    rows::encode_submit(&layout, puts)
+}
+
+fn column_type_of(values: &[&Value]) -> Result<ColumnType, Status> {
+    let Some(first) = values.iter().copied().find(|value| !value.is_null()) else {
+        return Ok(ColumnType::Binary);
+    };
+    Ok(match first {
+        Value::Null => unreachable!("null was excluded"),
+        Value::Bool(_) => ColumnType::Bool,
+        Value::Int64(_) => ColumnType::Int64,
+        Value::Float64(_) => ColumnType::Float64,
+        Value::Decimal { scale, .. } => ColumnType::decimal(u32::from(model::MAX_DECIMAL_PRECISION), u32::from(*scale))
+            .ok_or_else(|| invalid("a put decimal needs a valid scale"))?,
+        Value::Utf8(_) => ColumnType::Utf8,
+        Value::Binary(_) => ColumnType::Binary,
+        Value::Timestamp(_) => ColumnType::Timestamp,
+        Value::Id(_) => ColumnType::Id,
+        Value::Vector(vector) => ColumnType::Vector {
+            dims: u16::try_from(vector.len()).map_err(|_| invalid("a put vector is too wide"))?,
+        },
+        Value::Point { .. } => ColumnType::Point,
+        Value::List(_) => {
+            let items = values.iter().flat_map(|value| match value {
+                Value::List(items) => items.as_slice(),
+                _ => &[],
+            }).collect::<Vec<_>>();
+            ColumnType::List(Box::new(column_type_of(&items)?))
+        }
+        Value::Struct(_) => {
+            let mut members = BTreeMap::<&str, Vec<&Value>>::new();
+            for value in values {
+                if let Value::Struct(fields) = value {
+                    for (name, field) in fields {
+                        members.entry(name).or_default().push(field);
+                    }
+                }
+            }
+            ColumnType::Struct(members.into_iter().map(|(name, values)| {
+                if !model::declared_identifier(name) {
+                    return Err(invalid("a struct member must have a declared name"));
+                }
+                Ok(FieldType { name: name.to_owned(), ty: column_type_of(&values)?, nullable: true })
+            }).collect::<Result<_, Status>>()?)
+        }
+    })
+}

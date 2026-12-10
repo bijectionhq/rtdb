@@ -23,8 +23,10 @@ pub mod purge;
 mod retention;
 mod answer;
 mod encode;
+mod submit;
 pub use answer::{DecodedAnswer, answer, answer_to_wire, sealed_answer_to_wire};
 pub use encode::{filter_to_wire, guard_to_wire, predicate_to_wire, query_to_wire, selection_to_wire};
+pub use submit::submit_to_wire;
 
 fn invalid(message: &'static str) -> Status {
     invalid_request_status(message)
@@ -903,8 +905,8 @@ pub fn selection(selection: &proto::Selection) -> Result<Selection, Status> {
 }
 
 /// The rows a submit carries, by table, decoded without definitions: the judge checks each put against its table.
-pub fn submit_rows(rows: &[proto::TableRows]) -> Result<BTreeMap<TableName, Vec<rtdb_typed::model::Row>>, Status> {
-    rows.iter().map(|rows| Ok((table(rows.table.as_ref())?, self::rows::decode_untyped(&rows.arrow_ipc)?))).collect()
+pub fn submit_rows(rows: &[proto::TableRows]) -> Result<BTreeMap<TableName, Vec<rows::SubmitRow>>, Status> {
+    rows.iter().map(|rows| Ok((table(rows.table.as_ref())?, self::rows::decode_submit(&rows.arrow_ipc)?))).collect()
 }
 
 pub fn guard(wire: &proto::Guard) -> Result<rtdb_typed::submit::Guard, Status> {

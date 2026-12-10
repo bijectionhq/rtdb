@@ -313,6 +313,10 @@ rule FailSessionTransaction {
 -- A database request names its database's current name, and the writer epoch it is bound to, in typed request fields.
 -- A Submit call is one session: its first request binds the session's database and writer epoch, and a later request
 -- naming another database or epoch is refused InvalidRequest and never reaches the writer.
+-- A typed submit encodes both mutation arms with one Arrow stream per table and gives every put an ordinal in that stream.
+-- A put's unresolved commit terms accompany its ordinal and take their values at ordering.
+-- An absent lower valid-time bound is resolved by the judge, while an explicit minimum timestamp is a literal bound.
+-- An expiry sweep is writer-internal and has no client submit encoding.
 
 enum Overflow {
     refuse
