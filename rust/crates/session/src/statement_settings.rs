@@ -85,19 +85,27 @@ pub fn apply_statement_settings(
     parameters: rtdb_eval::Parameters<'_>,
     clock_fallback: Instant,
 ) -> Result<Arc<QueryContext>> {
-    if settings == &QuerySettings::default() {
-        return Ok(context);
-    }
-    let resolved = resolve_settings(settings, parameters, &context.timezone, clock_fallback)?;
+    let settings = execution_settings(settings, parameters, &context.timezone, clock_fallback, context.snapshot_token())?;
+    context.settled(settings)
+}
+
+pub(crate) fn execution_settings(
+    settings: &QuerySettings,
+    parameters: rtdb_eval::Parameters<'_>,
+    timezone: &str,
+    clock_fallback: Instant,
+    snapshot_token: Option<&str>,
+) -> Result<StatementSettings> {
+    let resolved = resolve_settings(settings, parameters, timezone, clock_fallback)?;
     let clears_snapshot_token = match resolved.snapshot_token {
         None => false,
         Some(None) => true,
-        Some(Some(token)) if context.snapshot_token() == Some(token.as_str()) => false,
+        Some(Some(token)) if snapshot_token == Some(token.as_str()) => false,
         Some(Some(_)) => {
             return Err(Anomaly::from_code(crate::errors::INVALID_SNAPSHOT_TOKEN, "SNAPSHOT_TOKEN must be redeemed through the session before execution"));
         }
     };
-    context.settled(StatementSettings { clock: resolved.clock_time, system_time_cap: resolved.snapshot_time, clears_snapshot_token })
+    Ok(StatementSettings { clock: resolved.clock_time, system_time_cap: resolved.snapshot_time, clears_snapshot_token })
 }
 
 fn setting_value<'a>(

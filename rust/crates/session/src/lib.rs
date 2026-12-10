@@ -42,7 +42,7 @@ mod statement_read;
 pub use statement_read::{ReadCpuAllowance, ResultCursor, Schema, StatementRead};
 pub use rtdb_tx::resolution::ReturnedRows;
 pub use shared_plans::SharedPlans;
-pub use statement::{AdmittedSqlControl, PreparedSql, StatementOptions, prepare_query, prepare_query_at_snapshot};
+pub use statement::{AdmittedSqlControl, PreparedSql, StatementOptions, prepare_query};
 
 mod capture_context;
 pub use capture_context::open_captured_context;

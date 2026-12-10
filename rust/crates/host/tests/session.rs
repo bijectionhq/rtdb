@@ -49,6 +49,30 @@ fn insert() -> TxOp { TxOp::sql("INSERT INTO docs (_id, value) VALUES (1, 1)".in
 fn read_write() -> TransactionSettings { TransactionSettings { access: Some(AccessSettings::ReadWrite(ReadWriteSettings::default())), ..Default::default() } }
 
 #[tokio::test]
+async fn sql_execution_opens_under_its_bound_clock_without_changing_the_session_clock() {
+    let (placed, mut session) = opened().await;
+    let value = Value::Timestamp {
+        value: 123_456,
+        unit: rtdb_value::logical::TimeUnit::Microsecond,
+        timezone: Some("UTC".into()),
+    };
+    let mut cursor = session.query_sql("SETTING CLOCK_TIME = ? SELECT CURRENT_TIMESTAMP", vec![value]).await.unwrap();
+    let batch = cursor.next_batch().await.unwrap().unwrap();
+    let batch = batch.as_record_batch();
+    assert!(matches!(
+        read_value(batch.schema().field(0), batch.column(0).as_ref(), 0).unwrap(),
+        Value::Timestamp { value: 123_456, unit: rtdb_value::logical::TimeUnit::Microsecond, .. }
+    ));
+    drop(cursor);
+
+    let cursor = session.query_sql("SELECT CURRENT_TIMESTAMP", vec![]).await.unwrap();
+    assert_ne!(cursor.context().current_time.as_micros().unwrap(), Timestamp(123_456));
+    drop(cursor);
+    drop(session);
+    placed.stop().await;
+}
+
+#[tokio::test]
 async fn a_bare_begin_pins_its_first_read_and_then_refuses_writes() {
     let (placed, mut session) = opened().await;
     let state = session.state_mut();

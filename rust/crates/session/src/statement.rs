@@ -6,7 +6,7 @@ use rtdb_budget::memory::MemoryReservation;
 use rtdb_plan::{Catalog, CatalogLookups, ColumnId, Field, PreparedStatement, RecordingCatalog, Schema, SqlNotice, Statement};
 use rtdb_observe::TraceValue;
 use rtdb_query_operators::RuntimeSchema;
-use rtdb_query::{PreparedQuery, QueryBinding, QueryContext, QueryCursor};
+use rtdb_query::{PreparedQuery, QueryAdmission, QueryBinding, QueryContext, QueryCursor};
 use crate::shared_plans::{SharedPlan, SharedPlanKey, SharedPlans};
 use rtdb_sql::{DeferredStatementSyntax, ParsedStatement, PrepareOptions, StatementKind, StatementSyntaxBatch};
 use rtdb_tx::values::{SqlArguments, TxOp};
@@ -821,26 +821,22 @@ fn admit_source(source: &str, context: QueryBinding<'_>, options: &mut PrepareOp
     context.memory.reserve(source.len().checked_add(256).ok_or_else(size_error)?)
 }
 
-pub async fn prepare_query_at_snapshot(
-    source: &str, context: Arc<QueryContext>, options: &PrepareOptions, arguments: &[Value],
+pub(crate) fn prepare_query_at_snapshot(
+    source: &str, admission: QueryAdmission, options: &PrepareOptions, arguments: &[Value],
 ) -> Result<(PreparedQuery, Arc<QueryContext>)> {
-    let memory = Arc::clone(&context.memory);
-    let parsed = one_statement(source, &memory)?;
-    let fallback = context.current_time;
-    let context = crate::statement_settings::apply_statement_settings(
-        context,
-        &parsed.snapshot_selector()?,
-        rtdb_eval::Parameters::Values(arguments),
-        fallback,
-    )?;
-    let prepared = parsed.bind(&context.catalog, options)?;
-    let context = crate::statement_settings::apply_statement_settings(
-        context,
+    let binding = admission.binding();
+    binding.check_cancelled()?;
+    let parsed = one_statement(source, binding.memory)?;
+    let prepared = parsed.bind(binding.catalog, options)?;
+    let settings = crate::statement_settings::execution_settings(
         &prepared.settings,
         rtdb_eval::Parameters::Values(arguments),
-        fallback,
+        binding.timezone,
+        admission.clock(),
+        admission.snapshot_token(),
     )?;
-    Ok((PreparedQuery::from_prepared_in(prepared, &context.catalog, &memory)?, context))
+    let query = optimize_read(prepared, binding, binding.memory)?;
+    Ok((query, admission.open(settings)?))
 }
 
 fn apply_arrow_settings(

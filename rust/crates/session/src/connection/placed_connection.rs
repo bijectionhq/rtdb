@@ -4,7 +4,7 @@ use rtdb_database::attached::PlacementToken;
 use rtdb_format::basis::{decode_tx_basis, encode_tx_basis};
 use rtdb_value::coord::{Cut as Basis, DatabaseId};
 use crate::portable::ReadFloor;
-use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryContext, ReadSettings};
+use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryAdmission, QueryContext, ReadSettings};
 use rtdb_tx::values::TxOp;
 use rtdb_tx::transaction_api::submission::SubmitOptions;
 use rtdb_tx::transaction_result::{SubmittedTx, TransactionResult};
@@ -103,7 +103,7 @@ impl Node {
     }
 
     pub async fn query_context(&self, database: &str, basis: &QueryBasis<QueryCapture<Database>>, principal: &Principal, cancellation: &CancellationToken) -> Result<Arc<QueryContext>> {
-        self.query_context_in_placement(database, basis, principal, None, false, true, None, cancellation).await
+        self.query_admission_in_placement(database, basis, principal, None, false, true, None, cancellation).await?.open(Default::default())
     }
 
     /// Captures one database with the node's clock and time zone, from its writer's confirmed head when `linearizable`.
@@ -124,8 +124,8 @@ impl Node {
             has_await_floor: false, snapshot_time: None, current_time,
             timezone: self.default_timezone().to_owned(),
         };
-        self.query_context_in_placement(database, &basis, principal, Some(&placement), false, false, None, cancellation).await
-            .map(crate::StatementRead::new)
+        self.query_admission_in_placement(database, &basis, principal, Some(&placement), false, false, None, cancellation).await?
+            .open(Default::default()).map(crate::StatementRead::new)
     }
 
     /// Builds a wire query context directly over the cell's admitted `read`, whose statements each open the tables they
@@ -142,7 +142,7 @@ impl Node {
             system_time_cap: Some(cut), reader_scope: principal.reader_scope(database),
             ..ReadSettings::at(current_time, self.default_timezone())
         };
-        self.build_query_context(database, &held, snapshot, settings, false, None, cancellation).map(crate::StatementRead::new)
+        self.build_query_admission(database, &held, snapshot, settings, false, None, cancellation)?.open(Default::default()).map(crate::StatementRead::new)
     }
 
     /// After admission, waits up to `timeout` for the database's writer-confirmed head to reach or exceed `time`.
@@ -164,7 +164,7 @@ impl Node {
     /// Reads `database` at `basis` through the Multi head its driver serves: the capture `basis` carries, or one this read
     /// opens at the selector derived from `basis` and `linearizable`.
     #[allow(clippy::too_many_arguments)]
-    async fn query_context_in_placement(&self, database: &str, basis: &QueryBasis<QueryCapture<Database>>, principal: &Principal, placement: Option<&Weak<Database>>, linearizable: bool, include_virtual_providers: bool, application_name: Option<&str>, cancellation: &CancellationToken) -> Result<Arc<QueryContext>> {
+    async fn query_admission_in_placement(&self, database: &str, basis: &QueryBasis<QueryCapture<Database>>, principal: &Principal, placement: Option<&Weak<Database>>, linearizable: bool, include_virtual_providers: bool, application_name: Option<&str>, cancellation: &CancellationToken) -> Result<QueryAdmission> {
         let admitted = self.admit_attached(database, Right::Read, principal, cancellation).await?;
         let held = self.admitted_database(admitted, database, placement)?;
         let build = |snapshot: DatabaseSnapshot, guard| {
@@ -173,10 +173,10 @@ impl Node {
             let settings = basis.read_settings(Some(guard));
             if basis.capture.as_ref().and_then(QueryCapture::claim_reads).is_some() {
                 let settings = settings.for_decision(scope.for_decision());
-                self.build_query_context(database, &held, snapshot, settings, include_virtual_providers, application_name, cancellation)
+                self.build_query_admission(database, &held, snapshot, settings, include_virtual_providers, application_name, cancellation)
             } else {
                 let settings = ReadSettings { reader_scope: scope, ..settings };
-                self.build_query_context(database, &held, snapshot, settings, include_virtual_providers, application_name, cancellation)
+                self.build_query_admission(database, &held, snapshot, settings, include_virtual_providers, application_name, cancellation)
             }
         };
         let delivery = |attachment, inflight| {
@@ -262,10 +262,10 @@ impl SessionPlacement {
         self.node.attached_database(&self.database, Some(&self.placement()))
     }
 
-    async fn query_context_at_cut(&self, database: &str, basis: &QueryBasis<QueryCapture<Database>>, linearizable: bool,
+    async fn query_admission_at_cut(&self, database: &str, basis: &QueryBasis<QueryCapture<Database>>, linearizable: bool,
         application_name: &str, cancellation: &CancellationToken,
-    ) -> Result<Arc<QueryContext>> {
-        self.while_placed(database, || self.query_context_on_attachment(database, basis, linearizable, application_name, cancellation)).await
+    ) -> Result<QueryAdmission> {
+        self.while_placed(database, || self.query_admission_on_attachment(database, basis, linearizable, application_name, cancellation)).await
     }
 
     async fn while_placed<T, F: Future<Output = Result<T>>>(&self, database: &str, read: impl FnMut() -> F) -> Result<T> {
@@ -276,10 +276,10 @@ impl SessionPlacement {
         ).await
     }
 
-    async fn query_context_on_attachment(&self, database: &str, basis: &QueryBasis<QueryCapture<Database>>, linearizable: bool,
+    async fn query_admission_on_attachment(&self, database: &str, basis: &QueryBasis<QueryCapture<Database>>, linearizable: bool,
         application_name: &str, cancellation: &CancellationToken,
-    ) -> Result<Arc<QueryContext>> {
-        self.node.query_context_in_placement(database, basis, self.identity.as_ref(), Some(&self.placement()), linearizable, true, Some(application_name), cancellation).await
+    ) -> Result<QueryAdmission> {
+        self.node.query_admission_in_placement(database, basis, self.identity.as_ref(), Some(&self.placement()), linearizable, true, Some(application_name), cancellation).await
     }
 
     async fn fresh_snapshot_basis_once(&self, default_sql_clock: Option<rtdb_value::instant_text::Instant>, cancellation: &CancellationToken)
@@ -303,12 +303,16 @@ impl SessionPlacement {
     pub(crate) fn shared_plans(&self) -> &Arc<crate::SharedPlans> { self.node.shared_plans() }
 
     pub(crate) async fn query_context(&self, database: &str, basis: &QueryBasis<QueryCapture<Database>>, application_name: &str, cancellation: &CancellationToken) -> Result<Arc<QueryContext>> {
-        self.query_context_at_cut(database, basis, false, application_name, cancellation).await
+        self.query_admission(database, basis, application_name, cancellation).await?.open(Default::default())
+    }
+
+    pub(crate) async fn query_admission(&self, database: &str, basis: &QueryBasis<QueryCapture<Database>>, application_name: &str, cancellation: &CancellationToken) -> Result<QueryAdmission> {
+        self.query_admission_at_cut(database, basis, false, application_name, cancellation).await
     }
 
     pub(crate) async fn inspection_context(&self, database: &str, basis: &QueryBasis<QueryCapture<Database>>, application_name: &str, cancellation: &CancellationToken) -> Result<Arc<QueryContext>> {
         let linearizable = basis.capture.is_none() && basis.resume_token.is_none();
-        self.query_context_at_cut(database, basis, linearizable, application_name, cancellation).await
+        self.query_admission_at_cut(database, basis, linearizable, application_name, cancellation).await?.open(Default::default())
     }
 
     pub(crate) async fn await_durable_source(&self, database: &str, cancellation: &CancellationToken) -> Result<()> {

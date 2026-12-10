@@ -22,6 +22,9 @@ A statement's `QueryContext` takes the host's execution ports (entropy, monotoni
 A statement's context also takes one `Observation` when it is built (execution observer, tracer and span parent, application name, CPU budget): every statement a node serves, wire reads included, is observed through the node's configured observer and tracer, and `Observation::unobserved` stands only where none is configured.
 It takes one `ReadSettings` value when it is built too (statement clock, time zone, system-time cap, snapshot token, reader scope, delivery guard), resolved by the session from the statement's basis, and every context holds its plaintext delivery scope from construction; a statement's own `SETTING` clause, known only once the statement is bound against the context's catalog, settles the context in one step (`QueryContext::settled` with the session-resolved `StatementSettings`).
 SQL preparation, cached-plan rebinding and result-field emission consume a borrowed `QueryBinding` containing the catalog, time zone, dialect option, memory allowance, cancellation and preparation tracing.
+Direct session SQL and XTQL hold the selected catalog and its capture pins in `QueryAdmission` during binding.
+Direct SQL resolves statement settings against the bound plan and arguments, then opens the execution context once.
+The session records the transaction's claim read from that same capture before the cursor executes.
 Any read strictly inside `(cap, marker)` of an in-place restore is refused with `Undone{marker, cap}`.
 Every successful tracked read returns a sealed `QueryClaim` whose footprint is fixed by the bound query and cut regardless of the rows returned (empty windows included).
 Stateless `QueryContinuation` tokens reopen the exact same basis, statement instant, query digest, and parameter digest across pages.

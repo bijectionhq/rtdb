@@ -681,6 +681,65 @@ impl QueryHost {
     }
 }
 
+/// An admitted catalog and the inputs for one execution.
+/// Preparing a plan borrows the catalog while the admission still owns its capture pins.
+pub struct QueryAdmission {
+    catalog: CatalogSnapshot,
+    host: QueryHost,
+    observation: Observation,
+    settings: ReadSettings<rtdb_value::labels::ReadVisibility>,
+    memory: Arc<MemoryBudget>,
+    options: QueryOptions,
+    cancellation: CancellationToken,
+    owner_cancellation: CancellationToken,
+}
+
+impl QueryAdmission {
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        mut catalog: CatalogSnapshot, host: QueryHost, observation: Observation,
+        settings: ReadSettings<impl Into<rtdb_value::labels::ReadVisibility>>,
+        memory: Arc<MemoryBudget>, options: QueryOptions,
+        cancellation: &CancellationToken, owner_cancellation: &CancellationToken,
+    ) -> Result<Self> {
+        if options.batch_rows == 0 || options.list_batch_rows == 0 || options.sort_memory_bytes == 0 {
+            return Err(invalid(crate::errors::INVALID_OPTIONS, "Batch rows and sort bytes must be positive"));
+        }
+        let _ = catalog.database(&catalog.default_database)?;
+        cap_system_time(&mut catalog, settings.system_time_cap)?;
+        let ReadSettings { clock, pinned, timezone, system_time_cap, snapshot_token, reader_scope, delivery_guard } = settings;
+        let settings = ReadSettings { clock, pinned, timezone, system_time_cap, snapshot_token, reader_scope: reader_scope.into(), delivery_guard };
+        Ok(Self {
+            catalog, host, observation, settings, memory, options,
+            cancellation: cancellation.child_token(), owner_cancellation: owner_cancellation.child_token(),
+        })
+    }
+
+    pub fn binding(&self) -> QueryBinding<'_> {
+        QueryBinding {
+            catalog: &self.catalog, memory: &self.memory, timezone: &self.settings.timezone,
+            generate_series_end_exclusive: self.options.generate_series_end_exclusive,
+            cancellation: &self.cancellation, owner_cancellation: &self.owner_cancellation,
+            tracer: self.observation.tracer.as_ref().filter(|tracer| tracer.query_enabled()),
+            parent: self.observation.parent,
+        }
+    }
+
+    pub fn clock(&self) -> rtdb_value::instant_text::Instant { self.settings.clock }
+    pub fn snapshot_token(&self) -> Option<&str> { self.settings.snapshot_token.as_deref() }
+
+    pub fn open(mut self, settings: StatementSettings) -> Result<Arc<QueryContext>> {
+        let StatementSettings { clock, system_time_cap, clears_snapshot_token } = settings;
+        cap_system_time(&mut self.catalog, system_time_cap)?;
+        if let Some((clock, pinned)) = clock {
+            self.settings.clock = clock;
+            self.settings.pinned = pinned;
+        }
+        if clears_snapshot_token { self.settings.snapshot_token = None; }
+        QueryContext::start(self)
+    }
+}
+
 #[derive(Clone)]
 pub struct QueryContext {
     pub catalog: CatalogSnapshot,
@@ -760,13 +819,12 @@ impl QueryContext {
     /// of each, so its per-row checks never contend on a token every query shares.
     #[allow(clippy::too_many_arguments)]
     pub fn hosted(catalog: CatalogSnapshot, host: QueryHost, observation: Observation, settings: ReadSettings<impl Into<rtdb_value::labels::ReadVisibility>>, memory: Arc<MemoryBudget>, options: QueryOptions, parent_cancellation: &CancellationToken, owner_cancellation: &CancellationToken) -> Result<Arc<Self>> {
-        if options.batch_rows == 0 || options.list_batch_rows == 0 || options.sort_memory_bytes == 0 {
-            return Err(invalid(crate::errors::INVALID_OPTIONS, "Batch rows and sort bytes must be positive"));
-        }
-        let _ = catalog.database(&catalog.default_database)?;
-        let ReadSettings { clock: current_time, pinned, timezone, system_time_cap, snapshot_token, reader_scope, delivery_guard } = settings;
-        let mut catalog = catalog;
-        cap_system_time(&mut catalog, system_time_cap)?;
+        Self::start(QueryAdmission::new(catalog, host, observation, settings, memory, options, parent_cancellation, owner_cancellation)?)
+    }
+
+    fn start(admission: QueryAdmission) -> Result<Arc<Self>> {
+        let QueryAdmission { mut catalog, host, observation, settings, memory, options, cancellation, owner_cancellation } = admission;
+        let ReadSettings { clock: current_time, pinned, timezone, snapshot_token, reader_scope: visibility, delivery_guard, .. } = settings;
         let read_ctx = rtdb_unit_store::ReadContextSlot::new(
             rtdb_unit_store::ReadContext::foreground().with_lease(catalog.read_lease()),
         );
@@ -784,7 +842,7 @@ impl QueryContext {
                 Some((name, reservation))
             });
         }
-        Ok(Arc::new(Self { catalog, memory, current_time, timezone, session_env, statement_instant, host, options, cancellation: parent_cancellation.child_token(), owner_cancellation: owner_cancellation.child_token(), spill, tracing, operator_root: None, text_bindings: None, snapshot_token, query_cpu: cpu, plaintext, delivery_guard, visibility: reader_scope.into(), read_ctx }))
+        Ok(Arc::new(Self { catalog, memory, current_time, timezone, session_env, statement_instant, host, options, cancellation, owner_cancellation, spill, tracing, operator_root: None, text_bindings: None, snapshot_token, query_cpu: cpu, plaintext, delivery_guard, visibility, read_ctx }))
     }
 
     /// This statement's context under the settings its own `SETTING` clause resolved to (Pass J §3.2): the clock it

@@ -58,9 +58,10 @@ impl Session {
     pub async fn query_sql(&mut self, sql: &str, arguments: Vec<Value>) -> Result<QueryCursor> {
         let basis = self.state.read_basis().await?;
         let claim_reads = basis.capture.as_ref().and_then(QueryCapture::claim_reads).cloned();
-        let context = self.service.query_context(self.state.database(), &basis, self.state.application_name(), self.state.cancellation()).await?;
-        let options = rtdb_sql::PrepareOptions { parameter_types: arguments.iter().enumerate().map(|(index, value)| (index, rtdb_columnar::execution_type(&value.logical_type()))).collect(), default_timezone: context.timezone.clone(), generate_series_end_exclusive: context.options.generate_series_end_exclusive, ..Default::default() };
-        let (prepared, context) = crate::prepare_query_at_snapshot(sql, context, &options, &arguments).await?;
+        let admission = self.service.query_admission(self.state.database(), &basis, self.state.application_name(), self.state.cancellation()).await?;
+        let binding = admission.binding();
+        let options = rtdb_sql::PrepareOptions { parameter_types: arguments.iter().enumerate().map(|(index, value)| (index, rtdb_columnar::execution_type(&value.logical_type()))).collect(), default_timezone: binding.timezone.to_owned(), generate_series_end_exclusive: binding.generate_series_end_exclusive, ..Default::default() };
+        let (prepared, context) = crate::statement::prepare_query_at_snapshot(sql, admission, &options, &arguments)?;
         if let Some(reads) = &claim_reads {
             reads.record(prepared.transaction_claim_footprint(&context, rtdb_eval::Parameters::Values(&arguments)));
         }
@@ -69,10 +70,13 @@ impl Session {
     pub async fn query_xtql(&mut self, source: &str, arguments: Vec<Value>) -> Result<QueryCursor> {
         let basis = self.state.read_basis().await?;
         let claim_reads = basis.capture.as_ref().and_then(QueryCapture::claim_reads).cloned();
-        let context = self.service.query_context(self.state.database(), &basis, self.state.application_name(), self.state.cancellation()).await?;
-        let options = rtdb_xtql::CompileOptions { parameter_types: arguments.iter().map(|value| rtdb_columnar::execution_type(&value.logical_type())).collect(), default_timezone: context.timezone.clone(), ..Default::default() };
-        let prepared = rtdb_xtql::compile_in(source, &context.catalog, &options, &context.memory)?;
-        let query = PreparedQuery::from_prepared(prepared, &context.memory)?;
+        let admission = self.service.query_admission(self.state.database(), &basis, self.state.application_name(), self.state.cancellation()).await?;
+        let binding = admission.binding();
+        binding.check_cancelled()?;
+        let options = rtdb_xtql::CompileOptions { parameter_types: arguments.iter().map(|value| rtdb_columnar::execution_type(&value.logical_type())).collect(), default_timezone: binding.timezone.to_owned(), ..Default::default() };
+        let prepared = rtdb_xtql::compile_in(source, binding.catalog, &options, binding.memory)?;
+        let query = PreparedQuery::from_prepared(prepared, binding.memory)?;
+        let context = admission.open(Default::default())?;
         if let Some(reads) = &claim_reads {
             reads.record(query.transaction_claim_footprint(&context, rtdb_eval::Parameters::Values(&arguments)));
         }
