@@ -315,7 +315,7 @@ impl ControlPlane {
         }
         let canonical = serde_json::to_vec(&request)
             .map_err(|error| Anomaly::from_code(crate::errors::REQUEST_FINGERPRINT, error.to_string()))?;
-        let fingerprint = hex::encode(Sha256::digest(canonical));
+        let fingerprint = rtdb_value::ordered_hex::hex_bytes(&Sha256::digest(canonical));
         let owner = RetryId::new(&order.principal, order.key.as_bytes());
         if records.named(cell, db).await?.is_none() {
             let pool = self.choose_pool(&request.pool_class, db, None, None).await?;

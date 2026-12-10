@@ -455,8 +455,8 @@ fn lower_add(add: &proto::BoundedAdd) -> Result<tx::BoundedAdd, Status> {
         min: add.min,
         max: add.max,
         overflow: match add.overflow() {
-            proto::Overflow::Refuse => tx::Overflow::Refuse,
-            proto::Overflow::Clamp => tx::Overflow::Clamp,
+            proto::Overflow::Refuse => rtdb_index::total::Overflow::Refuse,
+            proto::Overflow::Clamp => rtdb_index::total::Overflow::Clamp,
         },
         expires: add.expires_at_micros,
         units_on_create: add.units_on_create.iter().map(|unit| unit.to_vec()).collect(),

@@ -1,6 +1,6 @@
 //! Refusal and anomaly codes raised by a placed database and its catalog.
 
-use rtdb_value::error::{Code, ConflictKind, FaultKind, IncorrectKind, InterruptedKind, Kind, NotFoundKind, RouteRefusal, UnavailableKind, UnsupportedKind};
+use rtdb_value::error::{Code, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, InterruptedKind, Kind, NotFoundKind, RouteRefusal, UnavailableKind, UnsupportedKind};
 
 pub const ANCHOR_UNPLACED: Code = Code::new("rtdb.place/anchor-unplaced", Kind::Fault(FaultKind::Internal));
 pub const ANSWER_EGRESS: Code = Code::new("rtdb.cell/answer-egress", Kind::Unavailable(UnavailableKind::Unavailable));

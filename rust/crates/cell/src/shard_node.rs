@@ -98,12 +98,13 @@ impl NodeShards {
                 }
             };
             let mut corroborated = false;
-            for hint in hints.values().filter_map(|pool| pool.get(&Db(database))).flatten()
-                .filter(|hint| hint.node.as_str() == self.node)
-            {
-                corroborated |= hint.matches_placement(&placement);
-                if let Err(error) = self.source.compact(hint, &placement).await {
-                    tracing::warn!(code = %error.code, %database, "Could not compact a superseded shard seat hint");
+            for pool in hints.values() {
+                let Some(seats) = pool.get(&Db(database)) else { continue };
+                for hint in seats.iter().filter(|hint| hint.node.as_str() == self.node) {
+                    corroborated |= hint.matches_placement(&placement);
+                    if let Err(error) = self.source.compact(hint, &placement).await {
+                        tracing::warn!(code = %error.code, %database, "Could not compact a superseded shard seat hint");
+                    }
                 }
             }
             changes.push(changed);

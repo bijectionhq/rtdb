@@ -95,15 +95,15 @@ impl ControlRecords {
             (Vec::new(), Vec::new())
         };
         let keys = self.store.list(prefix.as_str(), after.as_deref(), limit).await?;
-        let routes = stream::iter(&keys)
-            .map(|key| self.indexed_route(cell, pool, key))
+        let after = (keys.len() == limit).then(|| keys.last().cloned()).flatten();
+        let routes = stream::iter(keys)
+            .map(|key| async move { self.indexed_route(cell, pool, &key).await })
             .buffered(ROUTE_READS)
             .try_filter_map(|slot| async move {
                 Ok(slot.and_then(|slot| slot.routed().filter(|route| route.pool == *pool).cloned()))
             })
             .try_collect()
             .await?;
-        let after = if keys.len() == limit { keys.into_iter().last() } else { None };
         Ok(RouteSnapshot { position, routes, closed_pools, draining_pools, after })
     }
 }

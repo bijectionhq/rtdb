@@ -49,6 +49,10 @@ pub(super) struct PoolReference {
     admitted: Uuid,
 }
 
+impl PoolReference {
+    pub(super) fn pool(&self) -> &Pool { &self.pool }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct PlacedRoute {
@@ -119,6 +123,7 @@ pub struct RouteSlot {
 }
 
 impl RouteSlot {
+    pub(super) fn state(&self) -> &RouteState { &self.state }
     pub(super) fn routed(&self) -> Option<&RouteRecord> { self.state.routed() }
 }
 
@@ -336,7 +341,7 @@ impl ControlRecords {
                 let closed = ClosedRoutePool { pool: pool.clone(), position: entry.position };
                 let _ = self.route_pool_drains().create(&self.route_pool_drain_key(cell, pool)?, &closed).await?;
             }
-            RouteEvent::Route { .. } => {
+            RouteEvent::Route { .. } | RouteEvent::BirthReserved { .. } => {
                 let projection = entry.projection.as_ref().ok_or_else(|| unavailable("Route entry has no projection"))?;
                 let key = self.route_key(cell, projection.database)?;
                 if let Some(slot) = self.routes().read(&key).await?
@@ -511,17 +516,19 @@ impl ControlRecords {
         let mut after = None;
         loop {
             let keys = self.store.list(prefix.as_str(), after.as_deref(), SCAN_PAGE).await?;
-            let mut slots = stream::iter(&keys).map(|key| self.indexed_route(cell, pool, key)).buffered(ROUTE_READS);
+            let full = keys.len() == SCAN_PAGE;
+            after = keys.last().cloned();
+            let mut slots = stream::iter(keys).map(|key| async move {
+                self.indexed_route(cell, pool, &key).await
+            }).buffered(ROUTE_READS);
             while let Some(slot) = slots.try_next().await? {
                 if slot.is_some() {
                     return Ok(true);
                 }
             }
-            drop(slots);
-            if keys.len() < SCAN_PAGE {
+            if !full {
                 return Ok(false);
             }
-            after = keys.into_iter().last();
         }
     }
 

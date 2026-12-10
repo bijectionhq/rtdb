@@ -175,7 +175,7 @@ impl DatabaseFactory {
             side_indexes: Arc::clone(&self.side_indexes),
             cancellation: cancellation.clone(), default_timezone: self.options.default_timezone.clone(), authorization: Arc::clone(&self.authorization),
             execution_observer: self.execution_observer.clone(), tracer: self.tracer.clone() });
-        let fragment_origin = rtdb_query_scan::FragmentOrigin { database: driver.database_id() };
+        let fragment_origin = rtdb_query_scan::FragmentOrigin { database: driver.placed().database_id() };
         static ATTACHMENTS: AtomicU64 = AtomicU64::new(0);
         Ok(Arc::new(Database {
             attachment: ATTACHMENTS.fetch_add(1, Ordering::Relaxed), protected_equality_epoch: uuid::Uuid::new_v4(), name, storage, resolve, memory,

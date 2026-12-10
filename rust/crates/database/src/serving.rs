@@ -645,10 +645,12 @@ impl PlacedDatabase {
                     let shard_reads = if needs_shards {
                         self.handle.shard_reads().await?
                     } else { None };
-                    let rows = read_typed_at(
+                    let mut rows = read_typed_at(
                         &head, &storage, &queries, cut, register, scope, shard_reads.as_ref().map(|reads| (reads, admission)), report_work,
                     ).await?;
-                    Ok::<_, Anomaly>(crate::feeds::AdapterRows { frame_digest, exact_seal, ..rows })
+                    rows.frame_digest = frame_digest;
+                    rows.exact_seal = exact_seal;
+                    Ok::<_, Anomaly>(rows)
                 }).await
             }).await.ok_or_else(interrupted)??;
             Ok((rows, view as Arc<dyn crate::feeds::AdapterReadDelivery>))

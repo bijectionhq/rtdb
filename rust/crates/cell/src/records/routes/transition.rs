@@ -225,7 +225,7 @@ impl RouteIntent {
                     },
                     Relocation::DirectoryMove => RouteState::Routed(destination),
                 };
-                return Ok((generation, RouteChange::Moved { from, to }, state));
+                return Ok((RouteEvent::Route { database, generation, change: RouteChange::Moved { from, to } }, state));
             }
             (RouteWrite::Vacate, RouteState::Routed(placed)) => {
                 (RouteChange::Gone { pool: placed.route.pool.clone() }, RouteState::Vacant)

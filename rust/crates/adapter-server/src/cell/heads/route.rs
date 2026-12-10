@@ -47,6 +47,8 @@ pub struct NodeHeads {
 }
 
 impl NodeHeads {
+    pub fn access(&self) -> &HeadAccess { &self.access }
+
     pub fn route_view_follower(&self) -> rtdb_cell::head_access::RouteViewFollower {
         self.access.route_view_follower()
     }

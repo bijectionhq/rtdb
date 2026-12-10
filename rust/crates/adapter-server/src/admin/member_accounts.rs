@@ -8,7 +8,7 @@ use std::{
     task::{Context, Poll},
 };
 
-use rtdb_adapter_api::{cell::v1 as proto, cell_paths};
+use rtdb_adapter_api::{cell::v1 as proto, cell_paths, data::v1 as data};
 use rtdb_cell::control::ControlPlane;
 use rtdb_identity::accounts::{AccountEdit, AccountId, MemberAccount, MemberState};
 use rtdb_value::error::{Anomaly, OutcomeEffect};
@@ -41,7 +41,7 @@ impl MemberAccountsService {
             Ok(proto::MemberAccountState::Closed) => MemberState::Closed,
             Ok(proto::MemberAccountState::Unspecified) | Err(_) => {
                 return Err(crate::protocol::status::status_from_refusal(
-                    proto::Refusal::new(proto::refusal::Reason::InvalidRequest(proto::Empty {}), RefusalEffect::NotApplied),
+                    data::Refusal::new(data::refusal::Reason::InvalidRequest(data::Empty {}), RefusalEffect::NotApplied),
                     "The member account state must be open or closed",
                 ));
             }

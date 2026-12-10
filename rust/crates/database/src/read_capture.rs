@@ -18,7 +18,7 @@ pub struct CapturedHead(HeadState);
 
 impl CapturedHead {
     /// The head's state: what a node that runs a shard of this database reads home's placement and roots from.
-    pub(crate) fn state(&self) -> &HeadState { &self.0 }
+    pub fn state(&self) -> &HeadState { &self.0 }
 }
 
 impl From<HeadState> for CapturedHead {

@@ -13,7 +13,8 @@ use {
     rtdb_database::read_selector::ReadSelector,
 };
 
-use crate::{AdmittedQuery, feeds::{CHANGE_IMAGE_READ_BYTES, ChangeGroup, ChangeOrder, ChangePage, ChangeSource, Changes, append_change_rows}};
+use crate::AdmittedQuery;
+use rtdb_database::feeds::{CHANGE_IMAGE_READ_BYTES, ChangeGroup, ChangeOrder, ChangePage, ChangeSource, Changes, append_change_rows};
 
 pub const ROW_VISIBILITY: &str = "row-visibility";
 

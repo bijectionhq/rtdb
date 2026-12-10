@@ -387,7 +387,8 @@ pub async fn report_shard_routers(
     for witness in witnesses {
         progress.write(issuer.0, position, &EraseProgress::RouterRetired(witness)).await?;
     }
-    keys.publish().await
+    keys.publish().await?;
+    Ok(())
 }
 
 /// Every witness the node that seats `shard`, a shard of `issuer`'s database whose stream lives in `database`, still owes
@@ -444,7 +445,8 @@ pub async fn report_shard_kept_totals(
     for total in confirmed {
         progress.write(issuer.0, position, &EraseProgress::KeptTotal(total)).await?;
     }
-    keys.publish().await
+    keys.publish().await?;
+    Ok(())
 }
 
 /// Every carry confirmation the node that seats `shard`, a shard of `issuer`'s database whose stream lives in `database`,
@@ -491,7 +493,8 @@ pub async fn report_shard_fence(
     let keys = Arc::new(PublicationKeys::new(Arc::clone(opener.units().keys()), rtdb_keys::names::LineageId(*lineage.as_bytes())));
     let marking = opener.units().sealing(Arc::clone(&keys), UploadTag::erase_job(Arc::clone(store), issuer.0, position));
     EraseProgressRecords::new(&marking, opener.domain_name()).write(issuer.0, position, &EraseProgress::OwnerFenced(fence)).await?;
-    keys.publish().await
+    keys.publish().await?;
+    Ok(())
 }
 
 /// Every mask fence the node that seats `shard`, a shard of `issuer`'s database whose stream lives in `database`, still owes

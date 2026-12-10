@@ -504,7 +504,7 @@ fn census_register(declaration: Option<&proto::CensusRegister>) -> rtdb_value::e
                 .map(|group| {
                     let invalid = |message: &str| Anomaly::from_code(rtdb_format::errors::REGISTER, message.to_owned());
                     let table = group.table.as_ref().ok_or_else(|| invalid("A census group must name a table"))?;
-                    let selector = selector(group.selector.as_ref()).map_err(invalid)?;
+                    let selector = super::lifecycle::selector(group.selector.as_ref()).map_err(invalid)?;
                     Ok(CensusGroup { name: group.name.clone(), table: TableRef::new(&table.schema, &table.name), selector })
                 })
                 .collect::<rtdb_value::error::Result<_>>()?;

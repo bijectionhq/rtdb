@@ -6,6 +6,7 @@ use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_store::register::{CasOutcome, Register, RegisterKey, Tagged};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use uuid::Uuid;
 use rtdb_value::error::{Anomaly, Result};
 
 use super::routes::{Admission, Relocation, RouteState, RouteStep};
@@ -102,7 +103,7 @@ impl ControlRecords {
     pub(crate) async fn reserve_birth_pool(&self, cell: &Cell, pool: &Pool, db: Db) -> Result<Pool> {
         self.transit_route(cell, db, None, |current| Ok(match current {
             RouteState::Vacant => RouteStep::ReserveBirth { pool: pool.clone() },
-            RouteState::BirthReserved(reference) => RouteStep::Done(reference.pool.clone()),
+            RouteState::BirthReserved(reference) => RouteStep::Done(reference.pool().clone()),
             RouteState::Routed(placed) => RouteStep::Done(placed.route.pool.clone()),
             _ => return Err(move_conflict(db)),
         })).await
@@ -110,8 +111,8 @@ impl ControlRecords {
 
     pub(crate) async fn birth_pool(&self, cell: &Cell, db: Db) -> Result<Option<Pool>> {
         let slot = self.routes().read(&self.route_key(cell, db)?).await?;
-        Ok(slot.and_then(|slot| match slot.value.state {
-            RouteState::BirthReserved(reference) => Some(reference.pool),
+        Ok(slot.and_then(|slot| match slot.value.state() {
+            RouteState::BirthReserved(reference) => Some(reference.pool().clone()),
             state => state.routed().map(|route| route.pool.clone()),
         }))
     }
@@ -120,7 +121,7 @@ impl ControlRecords {
     async fn claim_database_route(&self, cell: &Cell, pool: &Pool, db: Db) -> Result<RouteRecord> {
         self.transit_route(cell, db, Some(pool), |current| Ok(match current {
             RouteState::Vacant => RouteStep::Claim { pool: pool.clone() },
-            RouteState::BirthReserved(reference) if reference.pool == *pool => RouteStep::PublishBirth,
+            RouteState::BirthReserved(reference) if reference.pool() == pool => RouteStep::PublishBirth,
             RouteState::Routed(placed) if placed.route.pool == *pool => RouteStep::Done(placed.route.clone()),
             _ => return Err(move_conflict(db)),
         })).await
@@ -278,7 +279,7 @@ impl ControlRecords {
 
     async fn require_name_publication_pool(&self, cell: &Cell, pool: &Pool, db: Db) -> Result<()> {
         let slot = self.routes().read(&self.route_key(cell, db)?).await?;
-        if slot.is_some_and(|slot| matches!(slot.value.state, RouteState::BirthReserved(reference) if reference.pool == *pool)) {
+        if slot.is_some_and(|slot| matches!(slot.value.state(), RouteState::BirthReserved(reference) if reference.pool() == pool)) {
             return Ok(());
         }
         self.require_open_route_pool(cell, pool).await
@@ -385,8 +386,8 @@ impl ControlRecords {
 
     pub(crate) async fn holds_move_reservation(&self, cell: &Cell, db: Db, relocation: &Relocation) -> Result<bool> {
         let slot = self.routes().read(&self.route_key(cell, db)?).await?;
-        Ok(slot.is_some_and(|slot| matches!(slot.value.state,
-            RouteState::Moving { relocation: ref owner, .. } if owner == relocation)))
+        Ok(slot.is_some_and(|slot| matches!(slot.value.state(),
+            RouteState::Moving { relocation: owner, .. } if owner == relocation)))
     }
 
     /// Releases an admitted class relocation only after its source ended for a different cause.

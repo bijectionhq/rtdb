@@ -18,7 +18,7 @@ use tokio_util::sync::CancellationToken;
 
 use rtdb_auth::{Principal, Right};
 use crate::admission::authorize_principal;
-use crate::{LogQueryCapture, connection::{OpenWrite, PlacedSession, SubmitClocks}, session::{QueryBasis, Session}, QueryCapture, serving::ServingAttachment};
+use crate::{LogQueryCapture, connection::{OpenWrite, PlacedSession, SubmitClocks}, session::{QueryBasis, Session}, QueryCapture};
 use crate::txn::{ClientKey, SubmissionKey, Submitting};
 
 /// What a commit submits under: its transaction's client key, if it declared one, and the statement timeout bounding
@@ -420,9 +420,9 @@ impl SessionPlacement {
     }
 }
 
-async fn open_log_sql<A: ServingAttachment>(
-    attachment: &Arc<A>, at: ReadSelector, now: Timestamp, cancellation: &CancellationToken,
-) -> Result<LogQueryCapture<A>> {
+async fn open_log_sql(
+    attachment: &Arc<Database>, at: ReadSelector, now: Timestamp, cancellation: &CancellationToken,
+) -> Result<LogQueryCapture<Database>> {
     let read = attachment.serving().query().admit(at, now, cancellation).await.map_err(|error| {
         if at.is_linearizable() && error.is(&rtdb_value::error::Kind::Route(rtdb_value::error::RouteRefusal::NoWriter)) {
             lost_placement(attachment.name())

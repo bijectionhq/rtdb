@@ -285,7 +285,7 @@ impl NodeHeads {
     pub async fn retained_floor_unsealed(&self, database_id: &Bytes) -> Reply<proto::RetainedFloor> {
         let database = uuid::Uuid::from_slice(database_id).map_err(|_| Reason::InvalidRequest(Empty {}))?;
         let binding = self.access.footprint_binding(database).await.map_err(|error| refusal(&error))?
-            .map_err(|_| Reason::Unauthorized(Empty {}))?;
+            .map_err(|_| Reason::Unauthorized(Default::default()))?;
         self.retained_floor_at(binding.pool.as_str(), database, database_id).await
     }
 
