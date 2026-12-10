@@ -164,7 +164,7 @@ pub fn expiry_table(index: &TableRef) -> Option<TableName> {
 /// ([`crate::submit::Write::EndExpiries`]).
 pub fn expiry_ends(table: &TableName, key: &[u8], expiries: &BTreeSet<i64>) -> Vec<Entry> {
     let Some((place, id)) = split_key(key) else { return Vec::new() };
-    expiries.iter().map(|expires| Entry::End { index: Index::Expires.of(table), key: expires_key(place, *expires, id) }).collect()
+    expiries.iter().map(|expires| Entry::End { index: Index::Expires.of(table), key: expires_key(place, *expires, id), place: place.to_vec() }).collect()
 }
 
 /// The `expires` entries at `place` whose expiry lies in `[from, to)`, either end open where `None`.
@@ -205,21 +205,22 @@ pub fn entry_row(key: &[u8], skip: usize) -> Option<Vec<u8>> {
     Some(row_key(&place, rest.get(skip..)?))
 }
 
-/// One index entry a batch writes.
+/// One index entry a batch writes. Every entry names the `place` of the row it indexes: where its table is placed
+/// (SHARD-v2), the entry lies at that place, as the row does.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Entry {
     /// Puts the entry at `key` of `index`, naming the row at storage key `row`.
-    Put { index: TableRef, key: Vec<u8>, row: Vec<u8> },
+    Put { index: TableRef, key: Vec<u8>, row: Vec<u8>, place: Vec<u8> },
     /// Erases the entry at `key` of `index`.
-    Erase { index: TableRef, key: Vec<u8> },
+    Erase { index: TableRef, key: Vec<u8>, place: Vec<u8> },
     /// Ends the entry at `key` of `index` from the batch on, as a delete ends a row: reads at earlier cuts keep it.
-    End { index: TableRef, key: Vec<u8> },
+    End { index: TableRef, key: Vec<u8>, place: Vec<u8> },
 }
 
 /// The entries a put of `row` into `table` by the batch at `position` writes.
 pub fn put_entries(table: &TableName, row: &Row, position: u64) -> Vec<Entry> {
     let key = row.key();
-    let put = |index: Index, entry: Vec<u8>| Entry::Put { index: index.of(table), key: entry, row: key.clone() };
+    let put = |index: Index, entry: Vec<u8>| Entry::Put { index: index.of(table), key: entry, row: key.clone(), place: row.place.clone() };
     let mut entries = vec![put(Index::Places, places_key(&row.place)), put(Index::Changes, changes_key(&row.place, position, &row.id))];
     entries.extend(row.units.iter().map(|unit| put(Index::Units, units_key(unit, &key))));
     if let Some(expires) = row.expires {
@@ -232,9 +233,9 @@ pub fn put_entries(table: &TableName, row: &Row, position: u64) -> Vec<Entry> {
 /// and for an erase, the end of every `units` entry of the erased `units` the row carried.
 pub fn removal_entries(table: &TableName, key: &[u8], position: u64, erased: bool, units: &BTreeSet<Vec<u8>>) -> Vec<Entry> {
     let Some((place, id)) = split_key(key) else { return Vec::new() };
-    let mut entries = vec![Entry::Put { index: Index::Changes.of(table), key: changes_key(place, position, id), row: key.to_vec() }];
+    let mut entries = vec![Entry::Put { index: Index::Changes.of(table), key: changes_key(place, position, id), row: key.to_vec(), place: place.to_vec() }];
     if erased {
-        entries.extend(units.iter().map(|unit| Entry::Erase { index: Index::Units.of(table), key: units_key(unit, key) }));
+        entries.extend(units.iter().map(|unit| Entry::Erase { index: Index::Units.of(table), key: units_key(unit, key), place: place.to_vec() }));
     }
     entries
 }
@@ -929,6 +930,7 @@ mod tests {
             ],
             valid_time: false,
             expires: false,
+            place_by: None,
         }
     }
 

@@ -162,7 +162,7 @@ impl WriterCore {
         // A write behind the cursor may have made another row eligible. Finish this pass, then rescan.
         scan.revisit |= scan.basis != basis;
         scan.basis = basis;
-        let step = expiry_step(&head, &self.buffers, &self.options.memory, &scan, &|_| true).await?;
+        let step = expiry_step(&head, &self.buffers, &self.options.memory, &scan, &|_, _| true).await?;
         let mut wrote = false;
         match step {
             Step::Page { after, entries } => {
@@ -212,10 +212,11 @@ impl WriterCore {
 
 /// The next step of the pass `scan` at `head`: a bounded page of due entries at the next occupied place `owns` holds, the
 /// place's earliest future expiry, or a place or an index skipped. A shard passes the places it owns at its cut, so its
-/// pass seeks and iterates its cursor over those places alone (SHARD-v2 R11).
+/// pass seeks and iterates its cursor over those places alone (SHARD-v2 R11); `owns` judges a place under the typed table
+/// whose expiry index is scanned, since the table's placement locates it.
 pub(in crate::multi) async fn expiry_step(
     head: &HeadState, buffers: &Arc<BufferPool>, memory: &Arc<rtdb_budget::memory::MemoryBudget>, scan: &Scan,
-    owns: &(dyn Fn(&[u8]) -> bool + Sync),
+    owns: &(dyn Fn(&TableRef, &[u8]) -> bool + Sync),
 ) -> Result<Step> {
     let Some(table) = expiry_indexes(head).find(|index| scan.cursor.as_ref().is_none_or(|cursor| *index >= &cursor.index)) else {
         return Ok(Step::End);
@@ -240,7 +241,8 @@ pub(in crate::multi) async fn expiry_step(
     };
     let (place, expires, _) = index::split_expires_key(&first)
         .ok_or_else(|| sweep_error("Malformed expiry index key"))?;
-    if !owns(&place) {
+    let typed = index::expiry_table(table).ok_or_else(|| sweep_error("Expected a typed expiry index"))?;
+    if !owns(&typed.table_ref(), &place) {
         // A place another shard owns at the cut is that shard's to sweep: the cursor moves past all of it.
         return Ok(Step::Skip(Cursor { index: table.clone(), from: index::place_entries(&place).1 }));
     }
@@ -259,7 +261,6 @@ pub(in crate::multi) async fn expiry_step(
     let keys = expiry_keys(head, buffers, memory, table, first.as_slice().max(start.as_slice()), &end, SWEEP_PAGE_SIZE).await?;
     let last = keys.last().ok_or_else(|| sweep_error("A repeated seek at the same cut lost its first expiry key"))?;
     let after = cursor.after(last.0.clone());
-    let typed = index::expiry_table(table).ok_or_else(|| sweep_error("Expected a typed expiry index"))?;
     let entries = keys.into_iter().filter(|(_, live)| *live).map(|(key, _)| {
         let (_, expires, id) = index::split_expires_key(&key)
             .ok_or_else(|| sweep_error("Malformed expiry index key"))?;

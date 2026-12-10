@@ -7,7 +7,7 @@ use rtdb_format::log_record::{Record, shard::{AdoptedTail, PlaceRange, ShardId, 
 
 use rtdb_value::schema::Schema;
 use rtdb_fold_persisted::{catalog::BoundedCatalog, head::HeadState, history::PlacedRange};
-use rtdb_tx::{system_time::TimeReq, transact::{TransactState, TransactionRecord}};
+use rtdb_tx::{system_time::TimeReq, transact::{TransactState, TransactionRecord}, typed::placer::Locator};
 use rtdb_value::{error::{Anomaly, Result}, id::Place, coord::Version, timestamp::Timestamp};
 
 use super::{ShardWriter, holds_transaction};
@@ -202,7 +202,7 @@ impl ShardWriter {
     /// idempotent: a handoff repeated after a crash between the two finds the same slots and changes nothing.
     pub(crate) async fn carry_slots(&self, giver: &dyn HomeLog, places: &[PlaceRange]) -> Result<()> {
         self.require_placed()?;
-        let moved = MovedPlaces::new(places, self.typed_places);
+        let moved = MovedPlaces::new(places, Locator::new(self.pipeline.durable().head(), self.typed_places));
         let slots = giver.moved_slots(&moved).await?;
         self.port.adopt_slots(&moved, slots).await
     }
@@ -232,13 +232,13 @@ impl ShardWriter {
             return Ok(false);
         }
         self.require_placed()?;
-        let moved = MovedPlaces::new(places, self.typed_places);
-        let epochs = giver.meta.moved_text_epochs(|at| moved.holds_carry(at));
+        let moved = MovedPlaces::new(places, Locator::new(self.pipeline.durable().head(), self.typed_places));
+        let epochs = giver.meta.moved_text_epochs(|table, at| moved.holds_carry(table, at));
         let head = self.pipeline.durable().head().clone();
-        if epochs.is_empty() && head.meta.moved_text_epochs(|at| moved.holds_carry(at)).is_empty() {
+        if epochs.is_empty() && head.meta.moved_text_epochs(|table, at| moved.holds_carry(table, at)).is_empty() {
             return Ok(false);
         }
-        let meta = head.meta.with_handed_text_epochs(|at| moved.holds_carry(at), &epochs);
+        let meta = head.meta.with_handed_text_epochs(|table, at| moved.holds_carry(table, at), &epochs);
         self.rebase(head.with_meta(Arc::new(meta)))?;
         Ok(!epochs.is_empty())
     }
@@ -248,14 +248,14 @@ impl ShardWriter {
             return Ok(false);
         }
         self.require_placed()?;
-        let moved = MovedPlaces::new(places, self.typed_places);
-        let carries = giver.meta.moved_carries(|at| moved.holds_carry(at));
+        let moved = MovedPlaces::new(places, Locator::new(self.pipeline.durable().head(), self.typed_places));
+        let carries = giver.meta.moved_carries(|table, at| moved.holds_carry(table, at));
         let head = self.pipeline.durable().head().clone();
         let carried = !carries.is_empty();
-        if head.meta.moved_carries(|at| moved.holds_carry(at)) == carries {
+        if head.meta.moved_carries(|table, at| moved.holds_carry(table, at)) == carries {
             return Ok(carried);
         }
-        let meta = head.meta.with_handed_carries(|at| moved.holds_carry(at), &carries)?;
+        let meta = head.meta.with_handed_carries(|table, at| moved.holds_carry(table, at), &carries)?;
         self.rebase(head.with_meta(Arc::new(meta)))?;
         Ok(carried)
     }

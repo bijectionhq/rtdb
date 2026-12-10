@@ -797,6 +797,7 @@ mod tests {
                 column: "body".into(), analyzer: Default::default(), filter_fields: Vec::new(),
             } }],
             valid_time: false, expires: false,
+            place_by: None,
         })
     }
 

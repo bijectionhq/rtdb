@@ -493,8 +493,8 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             shell, "places route by owner_at at the cut's own version",
-            "self.owner_at(locate(place), version)",
-            ("self.owner_at(locate(place), Version(u64::MAX))", "self.owner_at(locate(place), Version(0))"),
+            "self.owner_at(locate(&table, place), version)",
+            ("self.owner_at(locate(&table, place), Version(u64::MAX))", "self.owner_at(locate(&table, place), Version(0))"),
         )
         self.check_rejected_replacements(
             shell, "every owning shard's part is read at the head the cut published for it",
@@ -3736,8 +3736,8 @@ class ShellTests(unittest.TestCase):
         shell = "shard-calibration"
         for law, original, replacements in (
             ("a calibration is ordered by the place's owner only, as every router change but a retirement is (SHARD-v2 ix-routers)",
-             "Request::RouterCalibration(request) => Ok((&request.id.scope.place, true)),",
-             ("Request::RouterCalibration(request) => Ok((&request.id.scope.place, false)),",)),
+             "Request::RouterCalibration(request) => Ok((&request.id.scope.table, &request.id.scope.place, true)),",
+             ("Request::RouterCalibration(request) => Ok((&request.id.scope.table, &request.id.scope.place, false)),",)),
             ("a calibration is ordered through the router port, under the owner's epoch, seat and planned ledgers",
              "self.commit_router_kernel(planned, Request::RouterCalibration(request)).await",
              ("self.pipeline.acknowledge(0).map(|_| unreachable!())",)),
@@ -3759,7 +3759,7 @@ class ShellTests(unittest.TestCase):
             ("an adopted place makes the receiver's calibration pass due: its generations moved with it",
              "self.calibration_due = true;", ("",)),
             ("a generation is calibrated only where the planner's owner test says its place is owned",
-             "if !owns(&scope.place) { continue; }", ("",)),
+             "if !owns(&scope.table, &scope.place) { continue; }", ("",)),
             ("every shard writer that runs here, home's included, runs its own calibration pass",
              "for writer in self.writers.values_mut() {\n            if writer.calibrate_routers(cancelled).await? {",
              ("for writer in self.writers.values_mut().filter(|writer| writer.shard() != ShardId::HOME) {\n            if writer.calibrate_routers(cancelled).await? {",)),
@@ -4877,9 +4877,9 @@ class ShellTests(unittest.TestCase):
              'if self.rooted(held) {'),
             (law2, '|at| placement.owner(at).shard == ShardId::HOME',
              '|_at| true'),
-            (law2, 'tx.retaining_places_and_routers(&head, |at| placement.owner(at).shard == ShardId::HOME, home_place)?',
+            (law2, 'tx.retaining_places_and_routers(&head, |at| placement.owner(at).shard == ShardId::HOME, crate::typed::placer::declared_place)?',
              'tx.retaining_places(&head, |at| placement.owner(at).shard == ShardId::HOME)?'),
-            (law2, 'ShardId::HOME, home_place)?', 'ShardId::HOME, |_| Place::At([1; 4]))?'),
+            (law2, 'ShardId::HOME, crate::typed::placer::declared_place)?', 'ShardId::HOME, |_, _, _| Place::At([1; 4]))?'),
             ("home's cut time covers every adopted frame", 'self.transactions.apply_prefetched(&self.buffers, at.0, TransactionRecord::Tx(retained)).await?;',
              'let _ = retained;'),
             ("home's cut time covers every adopted frame", '            let TransactionRecord::Tx(tx) = record;\n            let head = self.transactions.head().clone();',
@@ -6739,7 +6739,7 @@ class ShellTests(unittest.TestCase):
             ("home's writer resolves the owner of the row's place from its placement at its head, through owner_at (SHARD-v2 R4)",
              "self.owner_at(place, Version(self.placement.version()))?", "self.owner_at(place, Version(0))?"),
             ("the node resolves a shard's deadline through the writer that holds home, and wakes it where none is held (SHARD-v2 R4)",
-             "reads.deadline_owner(home.0, &row.row_key)?", "reads.deadline_owner(home.0, &[])?"),
+             "reads.deadline_owner(home.0, &row.table, &row.row_key)?", "reads.deadline_owner(home.0, &row.table, &[])?"),
             ("a due is fired against the database that holds its slot, and recorded under home (SHARD-v2 R4)",
              "&memory, pool, holder.database);\n    let row = RowAddress", "&memory, pool, db);\n    let row = RowAddress"),
         ):
@@ -6772,13 +6772,13 @@ class ShellTests(unittest.TestCase):
             ("only a copy in sys.held names a hold place (SHARD-v2 R33)",
              "if *table != held_table().table.table_ref() {\n        return None;\n    }", ("",)),
             ("a held copy's place is its source_place column (SHARD-v2 R33)",
-             "Some(Value::Binary(place)) => Some(place.clone()),", ("Some(Value::Binary(_)) => Some(Vec::new()),",)),
+             "Some(Value::Binary(place)) => Some((source, place.clone())),", ("Some(Value::Binary(_)) => Some((source, Vec::new())),",)),
             ("a kept-total carry is retained where its row's logical place lies, as a router row is (SHARD-v2 ix-guard, R28)",
              ".or_else(|| carry_place(effect));", (";",)),
             ("only an erase that kept a count names a carry place (SHARD-v2 ix-guard, R28)",
              "if kept_counts.is_empty() {\n        return None;\n    }", ("",)),
             ("a carry's place is the place of its row's key (SHARD-v2 ix-guard, R28)",
-             "split_key(key).map(|(place, _)| place.to_vec())", ("Some(Vec::new())",)),
+             "split_key(key).map(|(place, _)| (table.clone(), place.to_vec()))", ("Some((table.clone(), Vec::new()))",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
         self.check_forbidden_replacements(
@@ -6864,15 +6864,17 @@ class ShellTests(unittest.TestCase):
 
     def test_a_hold_is_decided_only_where_home_owns_its_source_place_at_the_grant(self):
         shell = "shard-holder-reads"
-        check = ("crate::typed::hold_places::require_home_holds(&decided.effects, view.meta().shard_placement(), "
-                 "Version(position), typed_places)?;")
+        check = ("crate::typed::hold_places::require_home_holds(\n"
+                 "                &decided.effects, view.meta().shard_placement(), Version(position),\n"
+                 "                &crate::typed::placer::Locator::new(view.head, typed_places),\n"
+                 "            )?;")
         for law, original, mutants in (
             ("a hold is decided only where its source place is home's at the grant (SHARD-v2 R33)",
              check, ("", check.replace("Version(position)", "Version(0)"), check.replace("&decided.effects", "&[]"))),
             ("a hold whose source place another shard owns at the grant is refused Busy, retryable (SHARD-v2 R33)",
-             "if placement.owner_at(places(&place), grant.0)?.shard != ShardId::HOME {",
-             ("if false {", "if placement.owner_at(places(&place), grant.0)?.shard == ShardId::HOME {",
-              "if placement.owner(places(&place)).shard != ShardId::HOME {")),
+             "if placement.owner_at(places.place(&table, &place), grant.0)?.shard != ShardId::HOME {",
+             ("if false {", "if placement.owner_at(places.place(&table, &place), grant.0)?.shard == ShardId::HOME {",
+              "if placement.owner(places.place(&table, &place)).shard != ShardId::HOME {")),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
@@ -6924,9 +6926,9 @@ class ShellTests(unittest.TestCase):
         stats = "SHARD-v2 ix-stats, R27"
         for law, original, mutants in (
             (f"a handoff reads the giver's text epoch sets of the moved places from its head, whole ({stats})",
-             "let epochs = giver.meta.moved_text_epochs(|at| moved.holds_carry(at));", ("let epochs = Vec::new();",)),
+             "let epochs = giver.meta.moved_text_epochs(|table, at| moved.holds_carry(table, at));", ("let epochs = Vec::new();",)),
             (f"the receiver's epoch sets of the moved places become exactly the giver's ({stats})",
-             "let meta = head.meta.with_handed_text_epochs(|at| moved.holds_carry(at), &epochs);",
+             "let meta = head.meta.with_handed_text_epochs(|table, at| moved.holds_carry(table, at), &epochs);",
              ("let meta = head.meta.as_ref().clone();",)),
             (f"an epoch handoff is keyed by the Place and writes nothing before the receiver's Place is durable ({stats})",
              "fn carry_text_epochs(&mut self, giver: &HeadState, place: Version, places: &[PlaceRange]) -> Result<bool> {\n        if self.adopted(place) {\n            return Ok(false);\n        }\n        self.require_placed()?;",
@@ -6935,12 +6937,12 @@ class ShellTests(unittest.TestCase):
             (f"a handoff counts as carrying when it moved a kept count or an epoch set, so the same flush covers both ({stats})",
              "Ok(counts || epochs)", ("Ok(counts)", "Ok(epochs)")),
             (f"a head's epoch sets of some places are those it holds at them, each whole ({stats})",
-             ".filter(|((_, place), _)| keep(place))\n            .map(|((key, place), epochs)| (key.clone(), place.clone(), Arc::clone(epochs))).collect()",
+             ".filter(|((key, place), _)| keep(&key.table, place))\n            .map(|((key, place), epochs)| (key.clone(), place.clone(), Arc::clone(epochs))).collect()",
              (".map(|((key, place), epochs)| (key.clone(), place.clone(), Arc::clone(epochs))).collect()",)),
             (f"a handed epoch set replaces the receiver's stale sets at the moved places and only those ({stats})",
-             "next.retain_text_epochs(|_, place| !keep(place));", ("next.retain_text_epochs(|_, place| true);",)),
+             "next.retain_text_epochs(|key, place| !keep(&key.table, place));", ("next.retain_text_epochs(|_, place| true);",)),
             (f"a handed epoch set is installed only at a moved place ({stats})",
-             "if keep(place) {\n                map.insert(", ("if true {\n                map.insert(",)),
+             "if keep(&key.table, place) {\n                map.insert(", ("if true {\n                map.insert(",)),
             (f"an adoption publishes the receiver's carries and epoch sets before it appends its Adopted, whoever calls it ({stats})",
              "    receiver.publish_carries(flush, carried).await?;\n    receiver.append_adopted",
              ("    receiver.append_adopted", "    let _ = (flush, carried);\n    receiver.append_adopted")),
@@ -6948,15 +6950,15 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements(shell, law, original, mutants)
         for law, original, mutants in (
             ("a handoff reads the giver's carries of the moved places from its head, root and tail alike, never the replayed tail alone (SHARD-v2 ix-guard, R28, V8)",
-             "let carries = giver.meta.moved_carries(|at| moved.holds_carry(at));", ("let carries = Default::default();",)),
+             "let carries = giver.meta.moved_carries(|table, at| moved.holds_carry(table, at));", ("let carries = Default::default();",)),
             ("the receiver's carries of the moved places become exactly the giver's, so none of its stale copy survives (SHARD-v2 ix-guard, R28, V8)",
-             "let meta = head.meta.with_handed_carries(|at| moved.holds_carry(at), &carries)?;",
+             "let meta = head.meta.with_handed_carries(|table, at| moved.holds_carry(table, at), &carries)?;",
              ("let meta = head.meta.as_ref().clone();",)),
             ("a carry handoff is keyed by the Place and writes nothing before the receiver's Place is durable (SHARD-v2 ix-guard, R28, V8)",
-             "self.require_placed()?;\n        let moved = MovedPlaces::new(places, self.typed_places);\n        let carries",
-             ("let moved = MovedPlaces::new(places, self.typed_places);\n        let carries",)),
+             "self.require_placed()?;\n        let moved = MovedPlaces::new(places, Locator::new(self.pipeline.durable().head(), self.typed_places));\n        let carries",
+             ("let moved = MovedPlaces::new(places, Locator::new(self.pipeline.durable().head(), self.typed_places));\n        let carries",)),
             ("a repeated carry handoff finds the same counts and changes none (SHARD-v2 ix-guard, R28, V8)",
-             "if head.meta.moved_carries(|at| moved.holds_carry(at)) == carries {\n            return Ok(carried);\n        }",
+             "if head.meta.moved_carries(|table, at| moved.holds_carry(table, at)) == carries {\n            return Ok(carried);\n        }",
              ("",)),
             ("carries are made durable by flushing the writer, only when the handoff carried some (SHARD-v2 ix-guard, R28, V8)",
              "flush.flush(self, through).await?;", ("let _ = through;",)),
@@ -6964,12 +6966,12 @@ class ShellTests(unittest.TestCase):
              "let Some(flush) = flush.filter(|_| due) else { return Ok(true) };",
              ("let Some(flush) = flush else { return Ok(true) };", "let Some(flush) = flush.filter(|_| false) else { return Ok(true) };")),
             ("a head's carries of some places are its kept counts at those places (SHARD-v2 ix-guard, R28, V8)",
-             ".filter(|((_, place, _), _)| keep(place))\n            .map(|(key, rows)| (key.clone(), *rows)).collect()",
+             ".filter(|((section, place, _), _)| keep(&section.table, place))\n            .map(|(key, rows)| (key.clone(), *rows)).collect()",
              (".map(|(key, rows)| (key.clone(), *rows)).collect()",)),
             ("a handed carry replaces the receiver's stale counts at the moved places and only those (SHARD-v2 ix-guard, R28, V8)",
              "for key in stale {\n            kept.remove(&key);\n        }", ("for key in stale {\n            drop(key);\n        }",)),
             ("a handed carry replaces the receiver's stale counts at the moved places and only those (SHARD-v2 ix-guard, R28, V8)",
-             "if keep(&key.1) && *rows != 0 {", ("if *rows != 0 {",)),
+             "if keep(&key.0.table, &key.1) && *rows != 0 {", ("if *rows != 0 {",)),
             ("a split's receiver carries the moved places' kept totals from the giver's head before its Adopted (SHARD-v2 ix-guard, R28, V8)",
              "    let carried = receiver.carry_kept_totals(giver_head, handoff.place, &handoff.places)?;\n", ("    let carried = false;\n",)),
             ("a merge into home publishes the carries it folded before it appends its Adopted (SHARD-v2 ix-guard, R28, V8)",
@@ -7053,15 +7055,15 @@ class ShellTests(unittest.TestCase):
             ("a pending-dues page reads home's database and every owning shard database (SHARD-v2 R12)",
              ".chain(shards.iter().map(|held| (held.shard, held.db, held.roots)))", ".chain(std::iter::empty())"),
             ("a fired slot is listed only from the database of the shard that owns its row's place now, never from a giver's stale copy (SHARD-v2 R12)",
-             "if owner_of(&placement, database, &row.row).0 != shard { continue; }", ""),
+             "if owner_of(&head, database, &row.row).0 != shard { continue; }", ""),
             ("a pending-dues cursor binds every owning database's roots (SHARD-v2 R12)",
              "pending_cursor_root(read.roots, &shard_roots, suspended)", "pending_cursor_root(read.roots, &[], suspended)"),
             ("a row's pending slot is read at the database of the shard that owns its place now (SHARD-v2 R12)",
-             "let (owner, db) = owner_of(&placement, database, &row);", "let (owner, db) = (ShardId::HOME, Db(database));"),
+             "let (owner, db) = owner_of(&head, database, &row);", "let (owner, db) = (ShardId::HOME, Db(database));"),
             ("every shard that owns a place, and no merged one, has its database read (SHARD-v2 R12)",
              ".filter(|(shard, _)| !placement.ranges_of(*shard).is_empty())", ".filter(|(_, _)| true)"),
             ("the pool's fired-index check resolves the row's slot through the placement owner, and reads that owner's database (SHARD-v2 R12)",
-             "owners.deadline_database(due.db, &due.timer.row_key).await?", "owners.deadline_database(due.db, &[]).await?"),
+             "owners.deadline_database(due.db, &due.timer.table, &due.timer.row_key).await?", "owners.deadline_database(due.db, &due.timer.table, &[]).await?"),
             ("the pool's fired-index check resolves the row's slot through the placement owner, and reads that owner's database (SHARD-v2 R12)",
              "self.standing_at(pool, due, holder).await?;", "self.standing_at(pool, due, due.db).await?;"),
             ("a slot whose owner cannot be resolved here is never judged spurious (SHARD-v2 R12)",
@@ -7069,7 +7071,7 @@ class ShellTests(unittest.TestCase):
             ("the fired-index check reads the slots of the database it resolved, not the due's (SHARD-v2 R12)",
              "&memory, pool, holder);", "&memory, pool, due.db);"),
             ("the pool's owner resolver is the one a fire reads: home's writer names the owner of the row's place (SHARD-v2 R4, R12)",
-             "reads.deadline_owner(home.0, row_key)?.database", "reads.deadline_owner(home.0, &[])?.database"),
+             "reads.deadline_owner(home.0, table, row_key)?.database", "reads.deadline_owner(home.0, table, &[])?.database"),
             ("the node installs its placement-owner resolver into the pool's head access (SHARD-v2 R12)",
              "settings.heads.access().install_deadline_owners(agent.deadline_owners());", ""),
         ):
@@ -7096,15 +7098,15 @@ class ShellTests(unittest.TestCase):
             ("a tail a receiver adopts keeps a router generation where its logical place lies (SHARD-v2 ix-routers I3)",
              "tx.retaining_places_and_routers(&head, owns, self.typed_places)?", ("tx.retaining_places(&head, owns)?",)),
             ("a copied tail folds a router generation by its logical place (SHARD-v2 ix-routers I3)",
-             "placement.owner(place).shard == own, self.typed_places)?;", ("placement.owner(place).shard == own, |_| Place::Home)?;",)),
+             "placement.owner(place).shard == own, self.typed_places)?;", ("placement.owner(place).shard == own, |_, _, _| Place::Home)?;",)),
             ("a router lifecycle row is kept where its scope's place lies, never at home (SHARD-v2 ix-routers I3)",
-             "logical(effect).is_some_and(|place| owns(places(&place)))", ("logical(effect).is_some_and(|_| owns(Place::Home))",)),
+             "logical(effect).is_some_and(|(table, place)| owns(places(head, &table, &place)))", ("logical(effect).is_some_and(|_| owns(Place::Home))",)),
             ("the router rows the home-class retention kept are replaced by those the logical place retains (SHARD-v2 ix-routers I3)",
              "retained.effects.retain(|effect| logical(effect).is_none());", ("retained.effects.retain(|_| true);",)),
             ("a router change goes to the shard that owns its place at home's placement map (SHARD-v2 ix-routers I3)",
              "let owner = self.home.placement().owner(located).shard;", ("let owner = ShardId::HOME;",)),
             ("a router change locates its place as the shard writers locate typed places (SHARD-v2 ix-routers I3)",
-             ".typed_place(&place);", (".typed_place(&[]);",)),
+             ".typed_place(&table, &place);", (".typed_place(&table, &[]);",)),
             ("every shard that owns a range, and home, retires the copy it holds (SHARD-v2 ix-routers I3)",
              ".filter(|shard| !placement.ranges_of(*shard).is_empty()).collect();",
              (".filter(|_| false).collect();",)),
@@ -7167,7 +7169,7 @@ class ShellTests(unittest.TestCase):
             ("the purge status waits for the retirement of every shard database the erase reached (SHARD-v2 ix-routers I3)",
              "std::iter::once(*issuer.as_bytes()).chain(entry.shards.iter().copied())", ("std::iter::once(*issuer.as_bytes())",)),
             ("a ranked read routes each place to the shard that owned it at the read's cut (SHARD-v2 ix-routers I4)",
-             "self.owner_at(locate(name), at)?.shard", ("self.owner_at(locate(name), Version(u64::MAX))?.shard",)),
+             "self.owner_at(locate(&key.table, name), at)?.shard", ("self.owner_at(locate(&key.table, name), Version(u64::MAX))?.shard",)),
             ("a ranked read pins every owning shard under one cut (SHARD-v2 ix-routers I4)",
              "self.pin_cut(&routed.keys().copied().collect(), at)", ("self.pin_cut(&BTreeSet::from([ShardId::HOME]), at)",)),
             ("the ranked read holds its cut until it is dropped (SHARD-v2 ix-routers I4)",
@@ -7177,11 +7179,73 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, replacements)
 
+    def test_a_typed_table_is_placed_by_one_declaration_one_placer_and_never_changes_its_placement(self):
+        shell = "typed-place"
+        v = "SHARD-v2 typed place_by"
+        for law, original, mutants in (
+            (f"a table's placement is part of its definition and never changes: a define that adds, changes or drops it is refused ({v})",
+             'if self.place_by != current.place_by { return Err(format!("Table {table} cannot change how it is placed")); }',
+             ("", 'if false { return Err(format!("Table {table} cannot change how it is placed")); }')),
+            (f"a typed table is placed only by its key's own place, the one column that never changes with an update ({v})",
+             "if self.place_by.as_ref().is_some_and(|place_by| place_by.column != PLACE) {", ("if false {",)),
+            (f"a placed table declares the one catalog placement SQL PLACE BY declares, for itself and each index table ahead of their storage ({v})",
+             "if def.place_by.is_some() || placed(&table) {", ("if placed(&table) {", "if def.place_by.is_some() && false {")),
+            (f"a delete of a row of a placed table names its key's place as its locality value ({v})",
+             "Some((place, _)) if is_placed => RowEffect::DeletePlaced { table: table.table_ref(), rows: vec![located(key, place)], valid },",
+             ("Some((place, _)) if false => RowEffect::DeletePlaced { table: table.table_ref(), rows: vec![located(key, place)], valid },",)),
+            (f"an index entry of a placed table carries the place cell its locality is read from ({v})",
+             "if placed { cells.insert(typed::PLACE.to_owned(), Value::Binary(place)); }", ("", "if false { cells.insert(typed::PLACE.to_owned(), Value::Binary(place)); }")),
+            (f"an erase of an index entry of a placed table names its row's place ({v})",
+             "index::Entry::Erase { index, key, place } if placed => {", ("index::Entry::Erase { index, key, place } if false => {",)),
+            (f"a record declares only the placements its frame's defines declare ({v})",
+             "|| tx.declared_placements().iter().any(|(table, class)| declared.get(table) != Some(class))", ("", "|| false")),
+            (f"a decision prefetches a typed row at the iid of the place its key carries ({v})",
+             "let typed_point = |table: &TableRef, key: &[u8]| typed_point(lineage_keys, &class(table), table, key);",
+             ("let typed_point = |table: &TableRef, key: &[u8]| point(lineage_keys, table, &entity_id(key));",)),
+            (f"the one placer locates a logical place by the placement class of its table, as the lineage places a SQL locality value ({v})",
+             "keys.place_of(class, &EntityId::Binary(name.to_vec()))", ("Place::Home", "keys.place_of(&PlacementClass::Home, &EntityId::Binary(name.to_vec()))")),
+            (f"the declared placement of a table is read from the head's catalog ({v})",
+             "place_in(snapshot.lineage_keys(), snapshot.placement(table), name)",
+             ("place_in(snapshot.lineage_keys(), &PlacementClass::Home, name)",)),
+            (f"a submission that is open has one owner only where no other shard holds a range ({v})",
+             "if placement.shards().any(|shard| shard != ShardId::HOME && !placement.ranges_of(shard).is_empty()) {", ("if false {",)),
+            (f"a submission's receipt is anchored at the least place its single owner holds ({v})",
+             "self.places.iter().copied().find(|place| placement.owner(*place).shard == owner)", ("self.places.iter().copied().next()",)),
+            (f"a typed submission is decided by the one shard that owns every place it reaches, and one that spans owners is refused ({v})",
+             "Some(owner) if owner == self.shard => {}", ("Some(_) => {}",)),
+            (f"a typed submission is decided by the one shard that owns every place it reaches, and one that spans owners is refused ({v})",
+             "None => return Err(typed_cross_shard()),", ("None => {}",)),
+            (f"a typed submission's rows lie at the places it reaches ({v})",
+             "places.extend(rtdb_tx::typed::spread::reach(head.snapshot(), submit).places().iter().copied());", ("",)),
+            (f"an admitted typed submission is anchored at the place of its single owner, and one that spans owners is refused ({v})",
+             "transact.anchor = reach.anchor(head.meta.shard_placement()).ok_or_else(super::writer::typed_cross_shard)?;",
+             ("transact.anchor = reach.anchor(head.meta.shard_placement()).unwrap_or(Place::Home);",)),
+            (f"a typed submission is never a cross-shard transaction until the owners run one ({v})",
+             "if ready.transact.adapter_submit().is_some() {\n            return None;\n        }", ("",)),
+            (f"a point read or scan of a placed table reads each owner at one pinned cut and keeps the places that owner owned at it ({v})",
+             "if let Some(place) = place && self.owner_of(&table, &place)? != *owner { continue; }",
+             ("if let Some(place) = place && false { continue; }",)),
+            (f"a read of a placed table's index sections that is not ranked is refused, never answered from home's head alone ({v})",
+             "if self.ranked.is_none() && self.placed_read(&key.table) {", ("if false {",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+        self.check_forbidden_replacements(
+            shell, f"a typed definition declares no catalog placement of its own: the one declaration is lowered in the adapter's lower ({v})",
+            "use rtdb_keys::lineage::{LineageKeys, RowIids};\n",
+            ("use rtdb_keys::lineage::{LineageKeys, RowIids};\nfn declares() { let _ = Declaration::Place(PlacementClass::Home); }\n",),
+        )
+        self.check_forbidden_replacements(
+            shell, f"no placer locates a typed place by its bytes alone: every locator names the table ({v})",
+            "pub(super) fn typed_cross_shard() -> Anomaly {",
+            ("fn home_place(_: &[u8]) -> Place { Place::Home }\npub(super) fn typed_cross_shard() -> Anomaly {",
+             "static PLACES: fn(&[u8]) -> Place = |_| Place::Home;\npub(super) fn typed_cross_shard() -> Anomaly {"),
+        )
+
     def test_a_shard_sweeps_only_the_places_it_owns_and_arms_its_own_next_expiry(self):
         shell = "shard-sweep"
         for law, original, replacement in (
             ("a shard's pass skips a place another shard owns at its cut, whole (SHARD-v2 R11)",
-             "if !owns(&place) {", "if false {"),
+             "if !owns(&typed.table_ref(), &place) {", "if false {"),
             ("a shard's arming ends with the head and with the placement map it was found at, so a split or a merge inspects again (SHARD-v2 R11)",
              "if basis == checked && placement == seen => next_expiry,", "if basis == checked => next_expiry,"),
             ("a shard owns a typed place when its placement map at the cut names the shard its owner (SHARD-v2 R11)",
@@ -7192,8 +7256,12 @@ class ShellTests(unittest.TestCase):
              "write.anchor = anchor;", ""),
             ("a shard arms the earliest future expiry among its own places, found by a complete pass at the head and placement it holds (SHARD-v2 R11)",
              "Work::Armed { basis, placement, next_expiry: scan.next_expiry }", "Work::Armed { basis, placement: 0, next_expiry: scan.next_expiry }"),
-            ("the one adapter submission a shard other than home runs is its own expiry sweep (SHARD-v2 R11)",
-             "submit.sweep_entries().is_none())", "true)"),
+            ("an adapter submission is home's alone unless it is an expiry sweep or a typed submission anchored at its owner's place (SHARD-v2 R11)",
+             "submit.sweep_entries().is_none() && request.anchor.is_home())", "true)"),
+            ("an adapter submission is home's alone unless it is an expiry sweep or a typed submission anchored at its owner's place (SHARD-v2 R11)",
+             "submit.sweep_entries().is_none() && request.anchor.is_home())", "submit.sweep_entries().is_none())"),
+            ("an adapter submission is home's alone unless it is an expiry sweep or a typed submission anchored at its owner's place (SHARD-v2 R11)",
+             "submit.sweep_entries().is_none() && request.anchor.is_home())", "request.anchor.is_home())"),
             ("each shard's lane runs its own sweep when its own next expiry is due (SHARD-v2 R11)",
              "match writer.sweep_expiry_page().await {", "match Ok::<bool, Anomaly>(false) {"),
         ):

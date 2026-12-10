@@ -504,7 +504,7 @@ async fn an_own_merge_crashed_between_the_adopt_and_the_readmission_readmits_whe
 
 /// The places the tests' typed rows lie at: `moved` in the prefixes a split gives away, `kept` and `ended` in the giver's
 /// quarter outside them, and every other name at home.
-pub(super) fn slot_places(name: &[u8]) -> Place {
+pub(super) fn slot_places(_: &HeadState, _: &TableRef, name: &[u8]) -> Place {
     match name {
         b"moved" => ONE,
         b"kept" => Place::At([0x70, 0, 0, 0]),
@@ -525,7 +525,14 @@ fn armed_slots(at_micros: i64, event: u128) -> rtdb_value::row_deadline::Slots {
 
 /// Every place there is: what the tests read a database's slots, and seed them, through.
 fn everywhere() -> crate::multi::shard::MovedPlaces {
-    crate::multi::shard::MovedPlaces::new(&[PlaceRange::Home, PlaceRange::Prefixes { start: [0; 4], end: None }], slot_places)
+    // A head that places no table: `slot_places` ignores the head and the table, as every seam of these tests does.
+    let store: Arc<rtdb_unit_store::unit_store::UnitStore> = rtdb_unit_store::memory::writer();
+    let head = HeadState::empty(DatabaseId([3; 32]), DbHead::genesis([1; 16]), &store, PageCache::new(MemoryBudget::new(1 << 20)),
+        rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys());
+    crate::multi::shard::MovedPlaces::new(
+        &[PlaceRange::Home, PlaceRange::Prefixes { start: [0; 4], end: None }],
+        rtdb_tx::typed::placer::Locator::new(&head, slot_places),
+    )
 }
 
 /// Makes the slots `log`'s database holds exactly `rows`, each armed at the time given.
@@ -610,11 +617,11 @@ async fn a_receiver_whose_database_holds_no_deadline_store_refuses_the_slots_it_
 use rtdb_typed::index::generation::{Coverage, RouterGenerationId, RouterScope};
 use rtdb_tx::typed::routers::{RouterChange, RouterCommit, RouterTraining};
 
-fn router_places(name: &[u8]) -> Place {
+fn router_places(_: &HeadState, _: &TableRef, name: &[u8]) -> Place {
     if name == b"alpha" { ONE } else { Place::Home }
 }
 
-fn kept_places(name: &[u8]) -> Place {
+fn kept_places(_: &HeadState, _: &TableRef, name: &[u8]) -> Place {
     if name == b"kept" { Place::At([0x70, 0, 0, 0]) } else { ONE }
 }
 
@@ -829,7 +836,7 @@ async fn a_shard_reports_retirement_only_of_what_its_stream_ordered_and_a_shard_
     assert_eq!(pending.code, rtdb_typed::errors::STAGED_INDEX_UNCOVERED, "a shard that has not applied the erase owes its report");
 }
 
-fn two_places(_: &[u8]) -> Place { Place::At([0x80, 0, 0, 0]) }
+fn two_places(_: &HeadState, _: &TableRef, _: &[u8]) -> Place { Place::At([0x80, 0, 0, 0]) }
 
 #[tokio::test]
 async fn a_shard_reports_its_own_witness_naming_the_database_its_stream_lives_in() {
@@ -891,30 +898,30 @@ async fn a_split_carries_the_kept_totals_of_the_moved_places_though_the_givers_l
     let at = |place: &[u8]| (key.clone(), place.to_vec(), Timestamp(100));
     let giver_holds: KeptCarries = KeptCarries::from([(at(b"moved"), 3), (at(b"kept"), 1)]);
     let head = one.head().clone();
-    let meta = head.meta.with_handed_carries(|_| true, &giver_holds).unwrap();
+    let meta = head.meta.with_handed_carries(|_, _| true, &giver_holds).unwrap();
     one.rebase(head.with_meta(std::sync::Arc::new(meta))).unwrap();
-    assert_eq!(one.head().meta.moved_carries(|_| true), giver_holds);
+    assert_eq!(one.head().meta.moved_carries(|_, _| true), giver_holds);
 
     let handoff = split(&database.home, &mut one, ShardId(2), vec![prefixes(0x40, 0x60)]).await.unwrap();
     let mut two = ShardWriter::new(parts(&database, ShardId(2), 1).await).unwrap().with_typed_places(slot_places);
-    assert!(two.head().meta.moved_carries(|_| true).is_empty(), "the receiver holds no carry before it adopts");
+    assert!(two.head().meta.moved_carries(|_, _| true).is_empty(), "the receiver holds no carry before it adopts");
 
     adopt_own(&database.home, database.log.as_ref(), giver_log.as_ref(), one.head(), &handoff, &mut two, Version(0), ROOMY, None).await.unwrap().unwrap();
     assert_eq!(
-        two.head().meta.moved_carries(|_| true), KeptCarries::from([(at(b"moved"), 3)]),
+        two.head().meta.moved_carries(|_, _| true), KeptCarries::from([(at(b"moved"), 3)]),
         "the receiver's carry for the moved places equals the giver's, and no other place's",
     );
     assert_eq!(two.head().meta.kept_erased_count(&key, b"moved", Timestamp(100), Timestamp::MAX).unwrap(), 3,
         "a purge reads the moved place's total at its new owner");
-    assert_eq!(one.head().meta.moved_carries(|_| true), giver_holds, "the giver keeps what it held");
+    assert_eq!(one.head().meta.moved_carries(|_, _| true), giver_holds, "the giver keeps what it held");
 
     // Keyed by the Place: asked again, the handoff changes nothing, even where the receiver's count moved since.
     let changed = KeptCarries::from([(at(b"moved"), 9)]);
     let head = two.head().clone();
-    let meta = head.meta.with_handed_carries(|_| true, &changed).unwrap();
+    let meta = head.meta.with_handed_carries(|_, _| true, &changed).unwrap();
     two.rebase(head.with_meta(std::sync::Arc::new(meta))).unwrap();
     two.carry_kept_totals(one.head(), handoff.place, &[prefixes(0x40, 0x60)]).unwrap();
-    assert_eq!(two.head().meta.moved_carries(|_| true), changed);
+    assert_eq!(two.head().meta.moved_carries(|_, _| true), changed);
 }
 
 /// A receiver holds nothing before the `Place` that names it (`require_placed`), carries included.
@@ -938,7 +945,7 @@ struct SnapshotFlush {
 #[async_trait::async_trait]
 impl ShardFlush for SnapshotFlush {
     async fn flush(&self, writer: &mut ShardWriter, through: Version) -> Result<ShardRoot> {
-        let carries = writer.head().meta.moved_carries(|_| true);
+        let carries = writer.head().meta.moved_carries(|_, _| true);
         if let Some(events) = &self.events {
             events.lock().unwrap().push(format!("flush {}", carries.len()));
         }
@@ -974,7 +981,7 @@ fn giver_carries() -> rtdb_fold_persisted::history::KeptCarries {
 
 fn with_carries(writer: &mut ShardWriter, carries: &rtdb_fold_persisted::history::KeptCarries) {
     let head = writer.head().clone();
-    let meta = head.meta.with_handed_carries(|_| true, carries).unwrap();
+    let meta = head.meta.with_handed_carries(|_, _| true, carries).unwrap();
     writer.rebase(head.with_meta(Arc::new(meta))).unwrap();
 }
 
@@ -1007,9 +1014,9 @@ async fn the_carries_are_published_before_the_receivers_adopted_so_a_crash_betwe
         complete, database.log.as_ref(), giver_log.as_ref(), one.head(), &handoff, &mut two, Version(0), ROOMY,
     ).await.unwrap();
     assert!(carried);
-    assert_eq!(two.head().meta.moved_carries(|_| true), moved);
+    assert_eq!(two.head().meta.moved_carries(|_, _| true), moved);
     two.append_adopted(handoff.place, handoff.giver, None, again).await.unwrap().unwrap();
-    assert_eq!(two.head().meta.moved_carries(|_| true), moved);
+    assert_eq!(two.head().meta.moved_carries(|_, _| true), moved);
     let unpublished = two.publish_carries(None, true).await.unwrap();
     assert!(unpublished, "a caller with no flush has nothing to publish");
 }
@@ -1032,7 +1039,7 @@ async fn a_merged_giver_is_not_disposed_of_before_home_publishes_the_carries() {
     assert!(merged.adopted.is_some());
     assert_eq!(*events.lock().unwrap(), vec!["flush 2".to_owned(), "dispose".to_owned()],
         "home publishes the two carries it folded first, and the giver's database is disposed of after");
-    assert_eq!(home.head().meta.moved_carries(|_| true), giver_carries(), "home's carries for the merged places are the giver's");
+    assert_eq!(home.head().meta.moved_carries(|_, _| true), giver_carries(), "home's carries for the merged places are the giver's");
 }
 
 pub(super) fn epoch_key() -> rtdb_typed::index::section::SectionKey {
@@ -1059,7 +1066,7 @@ pub(super) fn with_epochs(writer: &mut ShardWriter, sets: &[(&[u8], u32)]) {
 
 /// The places whose epoch set a head holds.
 pub(super) fn epoch_places(head: &rtdb_fold_persisted::history::DbHead) -> Vec<Vec<u8>> {
-    head.moved_text_epochs(|_| true).into_iter().map(|(_, place, _)| place).collect()
+    head.moved_text_epochs(|_, _| true).into_iter().map(|(_, place, _)| place).collect()
 }
 
 /// What a head's epoch set at `place` answers, for comparing the receiver's with the giver's.

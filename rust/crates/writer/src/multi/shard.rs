@@ -124,7 +124,7 @@ pub use topology::{
     FailedOver, GIVER_INCOMPLETE, Handoff, Merged, StreamTail, TOPOLOGY_INVALID, appended_split, give_back, merged_at, retire, split, split_seated,
     stream_shard, successor_node,
 };
-pub use writer::{PeerReads, SHARD_TAIL_BELOW_HEAD, row_place, ShardRequest, ShardWriter, ShardWriterParts};
+pub use writer::{PeerReads, SHARD_TAIL_BELOW_HEAD, cross_shard, row_place, row_place_by, ShardRequest, ShardWriter, ShardWriterParts};
 
 use logkeeper_contract::Lsn;
 use rtdb_fold_persisted::history::DbHead;

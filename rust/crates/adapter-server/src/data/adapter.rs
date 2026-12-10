@@ -1129,6 +1129,7 @@ mod tests {
                     kind: IndexKind::Total { group_by: vec!["group".into()], sums: Vec::new(), keeps_erased: false, overflow: Default::default() },
                 }],
                 valid_time: false, expires: false,
+                place_by: None,
             })), None::<typed::Guard>).await;
             let query = proto::Query {
                 predicate: Some(proto::Predicate {

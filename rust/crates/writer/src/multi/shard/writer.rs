@@ -58,8 +58,7 @@ mod carries;
 mod cross;
 mod entry;
 mod expiry;
-pub use expiry::row_place;
-pub(crate) use expiry::row_place_by;
+pub use expiry::{row_place, row_place_by};
 mod resolve;
 mod routers;
 
@@ -152,8 +151,9 @@ pub struct ShardWriter {
     expiry: crate::multi::expiry::Schedule,
     /// The clock the sweep arms its timer on and bounds its nominations by; `None` runs no sweep. No decision reads it.
     arming: Option<crate::multi::expiry::ArmingClock>,
-    /// Locates a typed row's place name ([`expiry::home_place`]).
-    typed_places: fn(&[u8]) -> Place,
+    /// Locates a typed row's place name under its table: the one placer, [`declared_place`](rtdb_tx::typed::placer::declared_place),
+    /// which a test replaces to put a place on another owner without hashing one.
+    typed_places: rtdb_tx::typed::placer::TypedPlaces,
     /// Whether this owner's exact-cosine calibration pass has work to look for (SHARD-v2 ix-routers): set at a new seat, after an
     /// activation it ordered and after a place was adopted, cleared by a pass that found nothing to calibrate.
     calibration_due: bool,
@@ -188,7 +188,7 @@ impl ShardWriter {
             uncertain: false,
             peers: None,
             family, erasures, family_resolved: BTreeSet::new(),
-            expiry: Default::default(), arming: None, typed_places: expiry::home_place, calibration_due: true,
+            expiry: Default::default(), arming: None, typed_places: rtdb_tx::typed::placer::declared_place, calibration_due: true,
         })
     }
 
@@ -761,6 +761,19 @@ impl ShardWriter {
         if self.shard != ShardId::HOME && home_only(request) {
             return Err(moved(placement.version(), ShardId::HOME));
         }
+        // A typed submission over placed tables is decided by the one shard that owns every place it reaches, at the head
+        // this writer holds now (SHARD-v2): one that spans owners is a cross-shard typed transaction, refused until the
+        // writers run those (lane 2), and one whose owner is another shard than the anchor's names it.
+        if let Some((_, submit)) = request.adapter_submit() && submit.sweep_entries().is_none() {
+            let reach = rtdb_tx::typed::spread::reach(self.head().snapshot(), submit);
+            if !reach.is_home() {
+                match reach.single_owner(placement) {
+                    Some(owner) if owner == self.shard => {}
+                    Some(owner) => return Err(misrouted(placement.version(), owner)),
+                    None => return Err(typed_cross_shard()),
+                }
+            }
+        }
         if let Some(place) = misplaced_row(request, self.head(), self.shard) {
             return Err(misrouted(placement.version(), placement.owner(place).shard));
         }
@@ -934,6 +947,7 @@ fn misplaced_row(request: &GuardedWrite, head: &HeadState, shard: ShardId) -> Op
 
 /// The place of each row of a placed table `request` writes whose place it names, by `head`'s lineage keys and table
 /// classes ([`misplaced_row`] says which rows): the places a cross-shard transaction takes its slots by (SHARD-v1 §6.1).
+/// A typed submission adds the places it reaches that it can name ([`rtdb_tx::typed::spread::reach`]).
 fn row_places(request: &GuardedWrite, head: &HeadState) -> Vec<Place> {
     let keys = head.snapshot().lineage_keys();
     let rows_of = |table: &TableRef| rtdb_keys::lineage::RowIids::new(keys.table(table), head.snapshot().placement(table).clone());
@@ -943,6 +957,11 @@ fn row_places(request: &GuardedWrite, head: &HeadState) -> Vec<Place> {
         Place::At(prefix)
     };
     let mut places = Vec::new();
+    // A typed submission's rows lie where its tables place them: at the place its keys carry in a table placed by it, and
+    // at `Home` in a table no `place_by` places (SHARD-v2).
+    if let Some((_, submit)) = request.adapter_submit() && submit.sweep_entries().is_none() {
+        places.extend(rtdb_tx::typed::spread::reach(head.snapshot(), submit).places().iter().copied());
+    }
     for effect in request.then.rows.iter().chain(&request.otherwise.rows) {
         match effect {
             RowEffect::Put { table, rows, .. } => {
@@ -954,7 +973,7 @@ fn row_places(request: &GuardedWrite, head: &HeadState) -> Vec<Place> {
                     let locality = match iids.locality_column() {
                         None => Some(row.id.clone()),
                         Some(column) => match row.cells.get(column) {
-                            Some(Cell::Value(value)) => value.entity_id().ok(),
+                            Some(Cell::Value(value)) => value.owned_entity_id().ok(),
                             _ => None,
                         },
                     };
@@ -985,10 +1004,26 @@ fn row_places(request: &GuardedWrite, head: &HeadState) -> Vec<Place> {
 }
 
 /// Whether `request` does anything but row work: a definition, custody, a store, a source, an adapter submission or a
-/// branch. Home owns all of it. The one adapter submission a shard other than home runs is its own expiry sweep, which
-/// only deletes the rows it expires at the places the shard owns, anchored at the place of its page (SHARD-v2 R11).
+/// branch. Home owns all of it. The adapter submissions a shard other than home runs are its own expiry sweep, which
+/// only deletes the rows it expires at the places the shard owns, anchored at the place of its page (SHARD-v2 R11), and a
+/// typed submission over placed tables that one owner decides, which names the place of its rows as its anchor
+/// ([`ShardWriter::route`] checks it: the admission anchors it, a definition, a drop and an erase stay at `Home`).
 pub(super) fn home_only(request: &GuardedWrite) -> bool {
-    request.adapter_submit().is_some_and(|(_, submit)| submit.sweep_entries().is_none()) || !request.then.catalog.is_empty() || !request.otherwise.catalog.is_empty()
+    request.adapter_submit().is_some_and(|(_, submit)| submit.sweep_entries().is_none() && request.anchor.is_home())
+        || !request.then.catalog.is_empty() || !request.otherwise.catalog.is_empty()
+}
+
+/// The refusal of a typed submission that reaches places of more than one shard, or every place of a database whose places
+/// more than one shard holds: a cross-shard typed transaction, which no writer runs until typed cross-shard transactions
+/// land (SHARD-v2 §4). Definite: nothing of it was granted.
+pub(super) fn typed_cross_shard() -> Anomaly {
+    cross_shard("A typed submission reaches places that more than one shard owns, which no writer runs as one transaction yet")
+}
+
+/// The refusal of work that reaches the places of more than one shard where only one owner can run it: a typed submission
+/// or read whose rows lie at several owners (SHARD-v2 §4). Unsupported, retryable by no one: the work is never admitted.
+pub fn cross_shard(message: &'static str) -> Anomaly {
+    Anomaly::from_code(crate::multi::shard::errors::SHARD_CROSS_SHARD, message)
 }
 
 /// Whether home's own `request` may write a global record of the visible class (V6): anything but puts and deletes,

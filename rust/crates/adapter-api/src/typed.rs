@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use bytes::Bytes;
 use prost::Message;
-use rtdb_typed::{filter::{Column, Compare, Filter, Keyset, KeysetSide, OrderKey, Predicate, ValidSelect}, model::{ColumnDef, ColumnType, F32, F64, FieldType, IndexDef, IndexKind, MAX_KEY_BYTES, MAX_QUERIES, Row, TableDef, TableName, ValidTime, Value}, query::{Group, MAX_STAGED_BYTES, MAX_STAGED_EDITS, MAX_WKB_BYTES, Measure, Nearness, Projection, Query, RankedCursor, RankedPosition, ReadFootprint, Shape, SpatialArea, Staged, TextProbe, VectorProbe, VectorServed}};
+use rtdb_typed::{filter::{Column, Compare, Filter, Keyset, KeysetSide, OrderKey, Predicate, ValidSelect}, model::{ColumnDef, ColumnType, F32, F64, FieldType, IndexDef, IndexKind, MAX_KEY_BYTES, MAX_QUERIES, PlaceBy, Row, TableDef, TableName, ValidTime, Value}, query::{Group, MAX_STAGED_BYTES, MAX_STAGED_EDITS, MAX_WKB_BYTES, Measure, Nearness, Projection, Query, RankedCursor, RankedPosition, ReadFootprint, Shape, SpatialArea, Staged, TextProbe, VectorProbe, VectorServed}};
 use rtdb_value::{coord::Cut, labels::Visibility};
 use tonic::Status;
 
@@ -171,6 +171,7 @@ pub fn definition(def: &proto::TableDef) -> Result<DecodedDefinition, Status> {
         }).collect::<Result<_, Status>>()?,
         valid_time: def.valid_time,
         expires: def.expires,
+        place_by: def.place_by.as_ref().map(|place_by| PlaceBy { column: place_by.column.clone() }),
     };
     def.validate().map_err(|_| invalid("an invalid typed table definition"))?;
     Ok(DecodedDefinition { def, visibility })
@@ -233,6 +234,7 @@ pub fn definition_to_wire(def: &TableDef, visibility: Option<&str>) -> proto::Ta
         valid_time: def.valid_time,
         expires: def.expires,
         visibility: visibility.map(|column| proto::table_def::Visibility { column: column.to_owned() }),
+        place_by: def.place_by.as_ref().map(|place_by| proto::table_def::PlaceBy { column: place_by.column.clone() }),
     }
 }
 
@@ -619,6 +621,25 @@ pub fn pin_typed_read(request: &mut proto::ReadRequest) -> Result<(), Status> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_public_definition_round_trips_its_placement_and_admits_only_its_keys_place() {
+        let table = TableName::new("app", "placed").unwrap();
+        let wire = proto::TableDef {
+            table: Some(table_to_wire(&table)),
+            place_by: Some(proto::table_def::PlaceBy { column: "_place".into() }),
+            ..Default::default()
+        };
+        let DecodedDefinition { def, .. } = definition(&wire).unwrap();
+        assert_eq!(def.place_by, Some(PlaceBy::place()));
+        assert_eq!(definition_to_wire(&def, None), wire);
+        let unplaced = proto::TableDef { place_by: None, ..wire.clone() };
+        assert_eq!(definition(&unplaced).unwrap().def.place_by, None);
+        for column in ["", "_id", "owner"] {
+            let invalid_wire = proto::TableDef { place_by: Some(proto::table_def::PlaceBy { column: column.into() }), ..wire.clone() };
+            assert!(definition(&invalid_wire).is_err(), "{column:?}");
+        }
+    }
 
     #[test]
     fn a_public_definition_round_trips_vector_router_and_spatial_partition() {

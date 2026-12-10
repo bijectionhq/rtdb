@@ -13,7 +13,7 @@ use rtdb_value::coord::{LogCut, LogId, Version};
 use super::candidate::{Candidate, Decided};
 use super::decide::Decision;
 use rtdb_value::coord::TimedCut as Cut;
-use super::db_writer::{Effect, point, whole_table};
+use super::db_writer::{Effect, point, typed_point, whole_table};
 use rtdb_fold_persisted::persisted::ReadKey;
 use rtdb_fold_core::erasure::{EraseMark, Slot};
 use super::state::View;
@@ -83,11 +83,13 @@ fn receipt_expired(time: Timestamp, retention: std::time::Duration, witnessed_lo
 /// What these reads reveal (a family's member places, the rows a change, unit or expiry entry names, the tables an
 /// erase reaches) the next round reads.
 pub(super) fn read_keys(
-    lineage_keys: &rtdb_keys::lineage::LineageKeys, submit: &adapter::Submit, keys: &mut BTreeSet<ReadKey>,
+    lineage_keys: &rtdb_keys::lineage::LineageKeys, class: &dyn Fn(&TableRef) -> rtdb_value::id::PlacementClass, submit: &adapter::Submit,
+    keys: &mut BTreeSet<ReadKey>,
 ) {
+    let typed_point = |table: &TableRef, key: &[u8]| typed_point(lineage_keys, &class(table), table, key);
     keys.insert(whole_table(&cells::definitions()));
     for (table, key) in submit.rows() {
-        keys.insert(point(lineage_keys, &table.table_ref(), &entity_id(&key)));
+        keys.insert(typed_point(&table.table_ref(), &key));
     }
     for unit in submit.put_units() {
         keys.insert(point(lineage_keys, &erased_units::marker_table(), &erased_units::marker_id(&unit)));
@@ -100,7 +102,7 @@ pub(super) fn read_keys(
     for guard in submit.all_guards() {
         match guard {
             adapter::Guard::Absent { predicate } => match predicate.pinned_keys() {
-                Some(pinned) => keys.extend(pinned.iter().map(|key| point(lineage_keys, &predicate.table.table_ref(), &entity_id(key)))),
+                Some(pinned) => keys.extend(pinned.iter().map(|key| typed_point(&predicate.table.table_ref(), key))),
                 None => keys.extend(sought_keys(predicate)),
             },
             adapter::Guard::Unchanged { predicate, since } => {
@@ -1083,9 +1085,15 @@ pub(super) fn resolution_ops(view: &View<'_>, units: &BTreeSet<[u8; 32]>, at: Ti
             permit_digest: None,
             ends_visible,
         });
+        let place = rtdb_value::place::split_key(&key).map(|(place, _)| place.to_vec())
+            .filter(|_| view.head.snapshot().placement(&table.table_ref()).placed_by_key_place());
         for unit in carried {
-            ops.push(LoweredOp::Row(RowEffect::Erase {
-                table: Index::Units.of(&table), ids: vec![entity_id(&index::units_key(&unit, &key))], permit_digest: None,
+            let entry = entity_id(&index::units_key(&unit, &key));
+            ops.push(LoweredOp::Row(match &place {
+                Some(place) => RowEffect::ErasePlaced {
+                    table: Index::Units.of(&table), rows: vec![PlacedEntity { id: entry, locality: entity_id(place) }], permit_digest: None,
+                },
+                None => RowEffect::Erase { table: Index::Units.of(&table), ids: vec![entry], permit_digest: None },
             }));
         }
     }
@@ -1123,8 +1131,8 @@ pub(super) struct AdapterResolve<'a> {
     pub(super) now: Timestamp,
     pub(super) canonical_request: CanonicalRequest,
     pub(super) receipt_retention: std::time::Duration,
-    /// Locates a typed row's place name, as a hold's source place is checked (SHARD-v2 R33).
-    pub(super) typed_places: fn(&[u8]) -> Place,
+    /// Locates a typed row's place name under its table, as a hold's source place is checked (SHARD-v2 R33).
+    pub(super) typed_places: crate::typed::placer::TypedPlaces,
 }
 
 /// One adapter submission, decided at `view`. A submission that resolves to writes records them, and its submit frame,
@@ -1160,16 +1168,21 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
         Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "The adapter batch must follow the applied prefix"))?;
     let frame = batch.encode_frame()?;
     let evidence = SubmitFrame::decode(&frame)?.evidence(adapter::batch_digest(&frame));
+    // The tables the head places by their keys' places; a table this batch defines placed is placed from its define on.
+    let placed = |table: &TableRef| view.head.snapshot().placement(table).placed_by_key_place();
     let cut = Cut { basis: Basis::new(view.cut.basis.database_id(), position), system_time: batch.time() };
     let (outcome, Decided { metadata, effects }) = match batch.outcome() {
         BatchOutcome::Writes { branch, writes, .. } => {
             let mut then = Candidate::new(view, cut, None)?;
             let closed = closed_units(submit, *branch)?;
-            then.execute_adapter(&lower(writes, &closed, position, cut.system_time)?, &request.key)?;
+            then.execute_adapter(&lower(writes, &closed, position, cut.system_time, &placed)?, &request.key)?;
             then.check_constraints()?;
             let mut decided = then.into_decided();
             // A hold is decided by home alone, so its source place must be home's at the grant (SHARD-v2 R33).
-            crate::typed::hold_places::require_home_holds(&decided.effects, view.meta().shard_placement(), Version(position), typed_places)?;
+            crate::typed::hold_places::require_home_holds(
+                &decided.effects, view.meta().shard_placement(), Version(position),
+                &crate::typed::placer::Locator::new(view.head, typed_places),
+            )?;
             let digests = closed.iter().map(|unit| rtdb_value::unit_digest::UnitDigest::of(unit).0).collect();
             decided.effects.extend(super::decide::router::erase_models(view, &digests, Version(position))?);
             (Outcome::Then, decided)
@@ -1177,7 +1190,7 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
         // A stage commits its table's definition alone, and the request is refused around it.
         BatchOutcome::Staged { writes, .. } => {
             let mut then = Candidate::new(view, cut, None)?;
-            then.execute_adapter(&lower(writes, &BTreeSet::new(), position, cut.system_time)?, &request.key)?;
+            then.execute_adapter(&lower(writes, &BTreeSet::new(), position, cut.system_time, &placed)?, &request.key)?;
             then.check_constraints()?;
             (Outcome::Refused { error: index_building() }, then.into_decided())
         }
@@ -1212,8 +1225,15 @@ fn index_building() -> Anomaly {
 /// schema redeclaring a dropped table; an evolving definition keeps the table's rows, and only a drop empties it and
 /// its indexes. Each put, delete and erase writes its index entries ([`index`]) beside the row. The units `closed` the
 /// batch's erases close are marked first ([`LoweredOp::CloseUnits`]), so no put of the batch carries one.
+///
+/// A table placed by its key's place (SHARD-v2) declares that placement, the one SQL `PLACE BY` declares, for itself and
+/// each of its index tables ahead of its storage, and every row and index entry of it is keyed at its place: a put
+/// carries the `_place` cell its locality is read from, and a delete or erase names the place as its row's locality value
+/// ([`RowEffect::DeletePlaced`], [`RowEffect::ErasePlaced`]). `placed` says which tables the head already places; a table
+/// the batch defines placed is placed from its define on. A table that is not placed lowers exactly as before.
 pub(super) fn lower(
     writes: &[adapter::Write], closed: &BTreeSet<Vec<u8>>, position: u64, commit_time: Timestamp,
+    placed: &dyn Fn(&TableRef) -> bool,
 ) -> Result<Vec<LoweredOp>> {
     use rtdb_value::time::Interval;
     let from_commit = || Interval::new(commit_time, Timestamp::MAX).map(ValidTime::Literal);
@@ -1222,17 +1242,30 @@ pub(super) fn lower(
     if !closed.is_empty() {
         ops.push(LoweredOp::CloseUnits(closed.clone()));
     }
+    let mut defined_placed: BTreeSet<TableRef> = BTreeSet::new();
     let put = |table: TableRef, id: &[u8], stored: StructFields<Value>, valid| RowEffect::Put {
         table,
         rows: vec![Row { id: entity_id(id), valid, cells: stored.into_iter().map(|(name, value)| (name, Cell::Value(value))).collect() }],
         if_absent: false,
     };
-    let entries = |ops: &mut Vec<LoweredOp>, entries: Vec<index::Entry>, permit: Option<[u8; 32]>| {
+    // The row `id` of a placed table, named with the locality value that places it: its key's place.
+    let located = |id: &[u8], place: &[u8]| PlacedEntity { id: entity_id(id), locality: entity_id(place) };
+    let entries = |ops: &mut Vec<LoweredOp>, entries: Vec<index::Entry>, permit: Option<[u8; 32]>, placed: bool| {
         for entry in entries {
             ops.push(LoweredOp::Row(match entry {
-                index::Entry::Put { index, key, row } => put(index, &key, StructFields::from([(index::ROW_CELL.to_owned(), Value::Binary(row))]), None),
-                index::Entry::Erase { index, key } => RowEffect::Erase { table: index, ids: vec![entity_id(&key)], permit_digest: permit },
-                index::Entry::End { index, key } => RowEffect::Delete {
+                index::Entry::Put { index, key, row, place } => {
+                    let mut cells = StructFields::from([(index::ROW_CELL.to_owned(), Value::Binary(row))]);
+                    if placed { cells.insert(typed::PLACE.to_owned(), Value::Binary(place)); }
+                    put(index, &key, cells, None)
+                }
+                index::Entry::Erase { index, key, place } if placed => {
+                    RowEffect::ErasePlaced { table: index, rows: vec![located(&key, &place)], permit_digest: permit }
+                }
+                index::Entry::Erase { index, key, .. } => RowEffect::Erase { table: index, ids: vec![entity_id(&key)], permit_digest: permit },
+                index::Entry::End { index, key, place } if placed => RowEffect::DeletePlaced {
+                    table: index, rows: vec![located(&key, &place)], valid: Some(ValidTime::Literal(rtdb_value::time::Interval::ALL)),
+                },
+                index::Entry::End { index, key, .. } => RowEffect::Delete {
                     table: index, ids: vec![entity_id(&key)], valid: Some(ValidTime::Literal(rtdb_value::time::Interval::ALL)),
                 },
             }));
@@ -1242,6 +1275,18 @@ pub(super) fn lower(
         match write {
             adapter::Write::Define { def, lineage, visibility } => {
                 let table = def.table.table_ref();
+                // A table is placed by what it declares and never changes it: a define of a table the head places that
+                // does not repeat the declaration is refused `rtdb.place/immutable`, as the catalog keeps the class the
+                // table was declared with, even across a drop.
+                if def.place_by.is_some() || placed(&table) {
+                    let class = def.place_by.as_ref().map_or(rtdb_value::id::PlacementClass::Home, |place_by|
+                        rtdb_value::id::PlacementClass::PlaceBy { column: place_by.column.clone() });
+                    for placed_table in std::iter::once(table.clone()).chain(Index::ALL.map(|kind| kind.of(&def.table))) {
+                        ops.push(LoweredOp::Catalog(CatalogEffect::Declare { table: placed_table, change: Declaration::Place(class.clone()) }));
+                    }
+                }
+                if def.place_by.is_some() { defined_placed.insert(table.clone()); }
+                let places_entries = def.place_by.is_some() || placed(&table);
                 ops.push(LoweredOp::TypedStorage { table: table.clone(), columns: system_schema() });
                 if let Some(visibility) = visibility {
                     ops.push(LoweredOp::Catalog(CatalogEffect::Declare {
@@ -1249,7 +1294,7 @@ pub(super) fn lower(
                     }));
                 }
                 for kind in Index::ALL {
-                    ops.push(LoweredOp::TypedStorage { table: kind.of(&def.table), columns: index_schema() });
+                    ops.push(LoweredOp::TypedStorage { table: kind.of(&def.table), columns: index_schema(places_entries) });
                 }
                 let id = cells::definition_id(&def.table);
                 let stored = cells::encode_definition(&lineage.defined(def.clone(), position))?;
@@ -1261,6 +1306,7 @@ pub(super) fn lower(
                 ops.push(LoweredOp::Row(RowEffect::Delete { table: registry.clone(), ids: vec![entity_id(&cells::definition_id(table))], valid: None }));
             }
             adapter::Write::Put { table, row } => {
+                let is_placed = placed(&table.table_ref()) || defined_placed.contains(&table.table_ref());
                 let stored = cells::cells(row)?;
                 let valid = if row.valid == typed::ValidTime::ALWAYS {
                     from_commit()?
@@ -1268,26 +1314,34 @@ pub(super) fn lower(
                     ValidTime::Literal(Interval::from_micros(row.valid.from, row.valid.to.unwrap_or(i64::MAX))?)
                 };
                 ops.push(LoweredOp::Row(put(table.table_ref(), &row.key(), stored, Some(valid))));
-                entries(&mut ops, index::put_entries(table, row, position), None);
+                entries(&mut ops, index::put_entries(table, row, position), None, is_placed);
             }
             adapter::Write::Delete { table, key, valid } => {
+                let is_placed = placed(&table.table_ref()) || defined_placed.contains(&table.table_ref());
                 let valid = match valid {
                     adapter::DeleteValidTime::FromCommit => Some(from_commit()?),
                     adapter::DeleteValidTime::All => Some(ValidTime::Literal(Interval::ALL)),
                 };
-                ops.push(LoweredOp::Row(RowEffect::Delete { table: table.table_ref(), ids: vec![entity_id(key)], valid }));
-                entries(&mut ops, index::removal_entries(table, key, position, false, &BTreeSet::new()), None);
+                ops.push(LoweredOp::Row(match rtdb_value::place::split_key(key) {
+                    Some((place, _)) if is_placed => RowEffect::DeletePlaced { table: table.table_ref(), rows: vec![located(key, place)], valid },
+                    _ => RowEffect::Delete { table: table.table_ref(), ids: vec![entity_id(key)], valid },
+                }));
+                entries(&mut ops, index::removal_entries(table, key, position, false, &BTreeSet::new()), None, is_placed);
             }
             adapter::Write::Erase { table, key, permit, units, versions, ends_visible } => {
+                let is_placed = placed(&table.table_ref()) || defined_placed.contains(&table.table_ref());
                 ops.push(LoweredOp::EraseVersions {
                     table: table.table_ref(), id: entity_id(key),
                     versions: versions.iter().map(|version| EraseMark { time: version.system_from, ordinal: version.ordinal }).collect(),
                     permit_digest: Some(*permit),
                     ends_visible: *ends_visible,
                 });
-                entries(&mut ops, index::removal_entries(table, key, position, true, units), Some(*permit));
+                entries(&mut ops, index::removal_entries(table, key, position, true, units), Some(*permit), is_placed);
             }
-            adapter::Write::EndExpiries { table, key, expiries } => entries(&mut ops, index::expiry_ends(table, key, expiries), None),
+            adapter::Write::EndExpiries { table, key, expiries } => {
+                let is_placed = placed(&table.table_ref()) || defined_placed.contains(&table.table_ref());
+                entries(&mut ops, index::expiry_ends(table, key, expiries), None, is_placed);
+            }
         }
     }
     Ok(ops)
@@ -1298,9 +1352,14 @@ fn system_schema() -> StructFields<LogicalType> {
     StructFields::from([(typed::PLACE.to_owned(), LogicalType::Scalar(rtdb_value::logical::ScalarType::Binary))])
 }
 
-/// The one column of every index entry: the storage key of the row it names.
-fn index_schema() -> StructFields<LogicalType> {
-    StructFields::from([(index::ROW_CELL.to_owned(), LogicalType::Scalar(rtdb_value::logical::ScalarType::Binary))])
+/// The columns of an index table's entries: the storage key of the row each names, and, where the table is placed, the
+/// place cell the entry's own place is read from, as its rows' are.
+fn index_schema(placed: bool) -> StructFields<LogicalType> {
+    let mut schema = StructFields::from([(index::ROW_CELL.to_owned(), LogicalType::Scalar(rtdb_value::logical::ScalarType::Binary))]);
+    if placed {
+        schema.insert(typed::PLACE.to_owned(), LogicalType::Scalar(rtdb_value::logical::ScalarType::Binary));
+    }
+    schema
 }
 
 /// The checks a follower makes of an adapter record against the submit frame it carries, with no prior rows: the
@@ -1409,7 +1468,7 @@ pub(super) fn check_record(tx: &ResolvedTransact, head: Cut) -> Result<()> {
             // Match deletes over their exact valid-time interval as well as their keys.
             let from_commit = rtdb_value::time::Interval::new(receipt.system_time, Timestamp::MAX)?;
             let closed = closed_units(&submit, *branch)?;
-            let written = lower(writes, &closed, applied.cut.through.0, receipt.system_time)?.iter().flat_map(|op| match op {
+            let written = lower(writes, &closed, applied.cut.through.0, receipt.system_time, &|_| false)?.iter().flat_map(|op| match op {
                 LoweredOp::Row(RowEffect::Put { table, rows, .. }) => rows.iter().map(|row| (table.clone(), row.id.clone(), 0u8, None)).collect::<Vec<_>>(),
                 LoweredOp::CloseUnits(units) => units.iter().map(|unit| (erased_units::marker_table(), erased_units::marker_id(unit), 0, None)).collect(),
                 LoweredOp::Row(RowEffect::Delete { table, ids, valid }) => {
@@ -1423,16 +1482,31 @@ pub(super) fn check_record(tx: &ResolvedTransact, head: Cut) -> Result<()> {
                 LoweredOp::EraseVersions { table, id, .. } => vec![(table.clone(), id.clone(), 2, None)],
                 _ => Vec::new(),
             }).collect::<BTreeSet<_>>();
-            let effected = tx.effects.iter().filter(|effect| !effect.is_tally()).map(|effect| match effect {
+            let effected = tx.effects.iter().filter(|effect| !effect.is_tally() && !matches!(effect, Effect::Place { .. })).map(|effect| match effect {
                 Effect::Put { table, cells, .. } => match cells.get("_id") {
                     Some(Value::Binary(key)) => Ok((table.clone(), entity_id(key), 0, None)),
                     _ => Err(invalid_record()),
                 },
-                Effect::Delete { table, id, valid } => Ok((table.clone(), id.clone(), 1, Some((valid.lower(), valid.upper())))),
-                Effect::Erase { table, id } | Effect::EraseVersions { table, id, .. } => Ok((table.clone(), id.clone(), 2, None)),
+                Effect::Delete { table, id, valid } | Effect::DeletePlaced { table, id, valid, .. } => {
+                    Ok((table.clone(), id.clone(), 1, Some((valid.lower(), valid.upper()))))
+                }
+                Effect::Erase { table, id } | Effect::EraseIid { table, id, .. } | Effect::EraseVersions { table, id, .. } => {
+                    Ok((table.clone(), id.clone(), 2, None))
+                }
                 _ => Err(invalid_record()),
             }).collect::<Result<BTreeSet<_>>>()?;
-            if receipt.outcome != Outcome::Then || written != effected {
+            // The placements a record declares are the frame's defines': a table placed by its key's place, and each of its
+            // index tables, and no other.
+            let declared: BTreeMap<TableRef, rtdb_value::id::PlacementClass> = writes.iter().filter_map(|write| match write {
+                adapter::Write::Define { def, .. } => def.place_by.as_ref().map(|place_by| (def, place_by)),
+                _ => None,
+            }).flat_map(|(def, place_by)| {
+                std::iter::once(def.table.table_ref()).chain(Index::ALL.map(|kind| kind.of(&def.table)))
+                    .map(|table| (table, rtdb_value::id::PlacementClass::PlaceBy { column: place_by.column.clone() })).collect::<Vec<_>>()
+            }).collect();
+            if receipt.outcome != Outcome::Then || written != effected
+                || tx.declared_placements().iter().any(|(table, class)| declared.get(table) != Some(class))
+            {
                 return Err(invalid_record());
             }
         }
@@ -1639,7 +1713,7 @@ mod tests {
     #[test]
     fn a_put_writes_its_place_change_unit_and_expiry_entries_beside_the_row() {
         let put = row(b"a", &[b"u1", b"u2"], Some(900));
-        let ops = lower(&[adapter::Write::Put { table: table(), row: put.clone() }], &BTreeSet::new(), 7, Timestamp(20)).unwrap();
+        let ops = lower(&[adapter::Write::Put { table: table(), row: put.clone() }], &BTreeSet::new(), 7, Timestamp(20), &|_| false).unwrap();
         let place = put.place.clone();
         assert_eq!(written(&ops), BTreeSet::from([
             (table().table_ref(), put.key(), 0),
@@ -1655,7 +1729,7 @@ mod tests {
     fn a_delete_records_its_change_and_an_erase_ends_the_erased_units_entries_only() {
         let key = row(b"a", &[], None).key();
         let place = b"tenant\0a".to_vec();
-        let deleted = lower(&[adapter::Write::Delete { table: table(), key: key.clone(), valid: adapter::DeleteValidTime::FromCommit }], &BTreeSet::new(), 8, Timestamp(20)).unwrap();
+        let deleted = lower(&[adapter::Write::Delete { table: table(), key: key.clone(), valid: adapter::DeleteValidTime::FromCommit }], &BTreeSet::new(), 8, Timestamp(20), &|_| false).unwrap();
         assert_eq!(written(&deleted), BTreeSet::from([
             (table().table_ref(), key.clone(), 1),
             (Index::Changes.of(&table()), index::changes_key(&place, 8, b"a"), 0),
@@ -1664,7 +1738,7 @@ mod tests {
         let erase = adapter::Write::Erase {
             table: table(), key: key.clone(), permit: [1; 32], units: [b"u1".to_vec()].into(), versions: vec![version], ends_visible: true,
         };
-        let lowered = lower(&[erase], &BTreeSet::new(), 9, Timestamp(20)).unwrap();
+        let lowered = lower(&[erase], &BTreeSet::new(), 9, Timestamp(20), &|_| false).unwrap();
         assert!(lowered.iter().any(|op| matches!(op, LoweredOp::EraseVersions { versions, .. }
             if *versions == [EraseMark { time: Timestamp(5), ordinal: 2 }])), "an erase by unit names exactly its versions");
         assert!(!lowered.iter().any(|op| matches!(op, LoweredOp::Row(RowEffect::Erase { table: erased, .. }) if *erased == table().table_ref())),
@@ -1676,6 +1750,120 @@ mod tests {
         ]));
     }
 
+    fn placed_table() -> TableName { TableName::new("app", "placed").unwrap() }
+
+    fn placed_def() -> TableDef {
+        TableDef {
+            table: placed_table(), columns: Vec::new(), indexes: Vec::new(), valid_time: false, expires: true,
+            place_by: Some(typed::PlaceBy::place()),
+        }
+    }
+
+    fn locality(place: &[u8]) -> EntityId { EntityId::Binary(place.to_vec()) }
+
+    #[test]
+    fn a_placed_define_declares_its_placement_for_the_table_and_each_index_table_ahead_of_their_storage() {
+        let class = rtdb_value::id::PlacementClass::PlaceBy { column: "_place".into() };
+        let ops = lower(
+            &[adapter::Write::Define { def: placed_def(), lineage: adapter::Lineage::Fresh, visibility: None }],
+            &BTreeSet::new(), 3, Timestamp(20), &|_| false,
+        ).unwrap();
+        let declared: Vec<_> = ops.iter().take(5).map(|op| match op {
+            LoweredOp::Catalog(CatalogEffect::Declare { table, change: Declaration::Place(placed) }) => (table.clone(), placed.clone()),
+            other => panic!("a placement is declared first: {:?}", std::mem::discriminant(other)),
+        }).collect();
+        let tables: BTreeSet<TableRef> = Index::ALL.iter().map(|kind| kind.of(&placed_table())).chain([placed_table().table_ref()]).collect();
+        assert_eq!(declared.iter().map(|(table, _)| table.clone()).collect::<BTreeSet<_>>(), tables);
+        assert!(declared.iter().all(|(_, placed)| *placed == class), "every table declares the one placement SQL PLACE BY declares");
+        let storage: Vec<_> = ops.iter().filter_map(|op| match op {
+            LoweredOp::TypedStorage { table, columns } => Some((table.clone(), columns.contains_key(typed::PLACE))),
+            _ => None,
+        }).collect();
+        assert!(storage.iter().all(|(_, has_place)| *has_place), "every index table of a placed table stores the place cell");
+        assert_eq!(storage.len(), 5);
+    }
+
+    #[test]
+    fn a_table_without_place_by_declares_no_placement_and_lowers_as_before() {
+        let def = TableDef { place_by: None, ..placed_def() };
+        let ops = lower(
+            &[adapter::Write::Define { def, lineage: adapter::Lineage::Fresh, visibility: None }], &BTreeSet::new(), 3, Timestamp(20), &|_| false,
+        ).unwrap();
+        assert!(!ops.iter().any(|op| matches!(op, LoweredOp::Catalog(CatalogEffect::Declare { change: Declaration::Place(_), .. }))));
+        assert!(ops.iter().all(|op| !matches!(op, LoweredOp::TypedStorage { columns, .. } if columns.len() > 1)),
+            "the index tables of an unplaced table keep their one cell");
+    }
+
+    #[test]
+    fn a_define_that_drops_the_placement_the_head_holds_declares_home_so_the_catalog_refuses_it() {
+        let unplaced = TableDef { place_by: None, ..placed_def() };
+        let ops = lower(
+            &[adapter::Write::Define { def: unplaced, lineage: adapter::Lineage::Fresh, visibility: None }],
+            &BTreeSet::new(), 3, Timestamp(20), &|table| *table == placed_table().table_ref(),
+        ).unwrap();
+        assert!(ops.iter().any(|op| matches!(op, LoweredOp::Catalog(CatalogEffect::Declare { table, change: Declaration::Place(class) })
+            if *table == placed_table().table_ref() && class.is_home())),
+            "the declaration of Home over a placed table is refused rtdb.place/immutable by the catalog");
+    }
+
+    #[test]
+    fn a_placed_table_keys_its_rows_and_entries_at_the_place_its_key_carries() {
+        let table = placed_table();
+        let placed = |checked: &TableRef| *checked == table.table_ref();
+        let put = typed::Row {
+            id: b"a".to_vec(), place: b"tenant".to_vec(), units: [b"u1".to_vec()].into(), valid: typed::ValidTime::ALWAYS,
+            expires: Some(900), columns: BTreeMap::new(),
+        };
+        let ops = lower(&[adapter::Write::Put { table: table.clone(), row: put.clone() }], &BTreeSet::new(), 7, Timestamp(20), &placed).unwrap();
+        let rows: Vec<_> = ops.iter().filter_map(|op| match op { LoweredOp::Row(RowEffect::Put { table, rows, .. }) => Some((table.clone(), &rows[0])), _ => None }).collect();
+        assert_eq!(rows.len(), 5, "the row and its four index entries");
+        for (written, row) in &rows {
+            let has_place = matches!(row.cells.get(typed::PLACE), Some(Cell::Value(Value::Binary(place))) if place == b"tenant");
+            assert!(has_place, "{written}: every row and entry carries the place cell its locality is read from");
+        }
+        let key = put.key();
+        let deleted = lower(&[adapter::Write::Delete { table: table.clone(), key: key.clone(), valid: adapter::DeleteValidTime::FromCommit }], &BTreeSet::new(), 8, Timestamp(20), &placed).unwrap();
+        let deletes: Vec<_> = deleted.iter().filter_map(|op| match op { LoweredOp::Row(RowEffect::DeletePlaced { table, rows, .. }) => Some((table.clone(), rows.clone())), _ => None }).collect();
+        assert_eq!(deletes.len(), 1);
+        assert_eq!(deletes[0].0, table.table_ref());
+        assert_eq!(deletes[0].1, vec![PlacedEntity { id: EntityId::Binary(key.clone()), locality: locality(b"tenant") }]);
+        assert!(!deleted.iter().any(|op| matches!(op, LoweredOp::Row(RowEffect::Delete { table: deleted, .. }) if *deleted == table.table_ref())),
+            "a placed row is never deleted by its _id alone");
+        let version = adapter::VersionAt { system_from: Timestamp(5), ordinal: 2 };
+        let erase = adapter::Write::Erase {
+            table: table.clone(), key: key.clone(), permit: [1; 32], units: [b"u1".to_vec()].into(), versions: vec![version], ends_visible: true,
+        };
+        let erased = lower(&[erase], &BTreeSet::new(), 9, Timestamp(20), &placed).unwrap();
+        assert!(erased.iter().any(|op| matches!(op, LoweredOp::Row(RowEffect::ErasePlaced { table: units, rows, .. })
+            if *units == Index::Units.of(&table) && rows[0].locality == locality(b"tenant"))),
+            "an erased unit's entry is erased at its row's place");
+        let swept = lower(&[adapter::Write::EndExpiries { table: table.clone(), key, expiries: [900].into() }], &BTreeSet::new(), 8, Timestamp(20), &placed).unwrap();
+        assert!(swept.iter().any(|op| matches!(op, LoweredOp::Row(RowEffect::DeletePlaced { table: ended, .. }) if *ended == Index::Expires.of(&table))),
+            "an expiry entry is ended at its row's place");
+    }
+
+    #[test]
+    fn a_table_defined_in_the_same_batch_is_placed_from_its_define_on() {
+        let key = typed::Row { id: b"a".to_vec(), place: b"tenant".to_vec(), units: BTreeSet::new(), valid: typed::ValidTime::ALWAYS, expires: None, columns: BTreeMap::new() };
+        let writes = [
+            adapter::Write::Define { def: placed_def(), lineage: adapter::Lineage::Fresh, visibility: None },
+            adapter::Write::Delete { table: placed_table(), key: key.key(), valid: adapter::DeleteValidTime::FromCommit },
+        ];
+        let ops = lower(&writes, &BTreeSet::new(), 3, Timestamp(20), &|_| false).unwrap();
+        assert!(ops.iter().any(|op| matches!(op, LoweredOp::Row(RowEffect::DeletePlaced { table, .. }) if *table == placed_table().table_ref())));
+    }
+
+    #[test]
+    fn a_decision_reads_a_placed_typed_row_at_the_iid_of_the_place_its_key_carries() {
+        let keys = rtdb_keys::lineage::LineageKeys::derive(&[0x5a; 32]).unwrap();
+        let class = rtdb_value::id::PlacementClass::PlaceBy { column: "_place".into() };
+        let key = rtdb_value::place::row_key(b"tenant", b"a");
+        let ReadKey::Point { iid, .. } = typed_point(&keys, &class, &placed_table().table_ref(), &key) else { panic!("a point read") };
+        assert_eq!(iid.0[..4], keys.place("", &locality(b"tenant")), "the prefetch reads where the row was written");
+        let unplaced = typed_point(&keys, &rtdb_value::id::PlacementClass::Home, &placed_table().table_ref(), &key);
+        assert_eq!(unplaced, point(&keys, &placed_table().table_ref(), &EntityId::Binary(key)), "a table not placed is read at Home as before");
+    }
+
     #[test]
     fn a_sweep_lowers_to_its_row_s_delete_and_change_and_ends_exactly_the_entries_it_names() {
         let key = row(b"a", &[], None).key();
@@ -1684,7 +1872,7 @@ mod tests {
             adapter::Write::Delete { table: table(), key: key.clone(), valid: adapter::DeleteValidTime::All },
             adapter::Write::EndExpiries { table: table(), key: key.clone(), expiries: [110, 300].into() },
         ];
-        let lowered = lower(&swept, &BTreeSet::new(), 8, Timestamp(20)).unwrap();
+        let lowered = lower(&swept, &BTreeSet::new(), 8, Timestamp(20), &|_| false).unwrap();
         assert_eq!(written(&lowered), BTreeSet::from([
             (table().table_ref(), key.clone(), 1),
             (Index::Changes.of(&table()), index::changes_key(&place, 8, b"a"), 0),
@@ -1710,7 +1898,7 @@ mod tests {
             guards: vec![adapter::Guard::Absent { predicate: predicate.clone() }, adapter::Guard::Unchanged { predicate, since: 3 }],
         };
         let mut keys = BTreeSet::new();
-        read_keys(&rtdb_keys::lineage::LineageKeys::derive(&[0x5a; 32]).unwrap(), &submit, &mut keys);
+        read_keys(&rtdb_keys::lineage::LineageKeys::derive(&[0x5a; 32]).unwrap(), &|_| rtdb_value::id::PlacementClass::Home, &submit, &mut keys);
         let seek = |table: TableRef, (lo, hi): KeyRange| ReadKey::Seek { table, lo, hi };
         assert!(keys.contains(&seek(table().table_ref(), index::place_rows(b"solo"))));
         assert!(keys.contains(&seek(Index::Places.of(&table()), index::family_entries(b"tenant"))));
@@ -1730,7 +1918,7 @@ mod tests {
     fn guarded(guards: Vec<adapter::Guard>) -> BTreeSet<ReadKey> {
         let submit = adapter::Submit { database_id: [0; 32], retry_key: vec![1; 16], ops: Vec::new(), alternative: None, within: None, guards };
         let mut keys = BTreeSet::new();
-        read_keys(&rtdb_keys::lineage::LineageKeys::derive(&[0x5a; 32]).unwrap(), &submit, &mut keys);
+        read_keys(&rtdb_keys::lineage::LineageKeys::derive(&[0x5a; 32]).unwrap(), &|_| rtdb_value::id::PlacementClass::Home, &submit, &mut keys);
         keys
     }
 
@@ -1761,10 +1949,10 @@ mod tests {
     #[test]
     fn an_evolving_definition_records_the_position_of_the_define_that_added_each_column() {
         let column = |name: &str| typed::ColumnDef { name: name.to_owned(), ty: typed::ColumnType::Int64, nullable: true, backfill: Some(typed::Value::Int64(0)) };
-        let def = TableDef { table: table(), columns: vec![column("a"), column("b")], indexes: Vec::new(), valid_time: false, expires: false };
+        let def = TableDef { table: table(), columns: vec![column("a"), column("b")], indexes: Vec::new(), valid_time: false, expires: false, place_by: None };
         let lineage = adapter::Lineage::Evolves { added: BTreeMap::from([("a".to_owned(), 2)]), adds: BTreeSet::from(["b".to_owned()]), staged: Vec::new() };
         let registry = cells::definitions();
-        let stored = lower(&[adapter::Write::Define { def: def.clone(), lineage, visibility: None }], &BTreeSet::new(), 4, Timestamp(20)).unwrap().into_iter().find_map(|op| match op {
+        let stored = lower(&[adapter::Write::Define { def: def.clone(), lineage, visibility: None }], &BTreeSet::new(), 4, Timestamp(20), &|_| false).unwrap().into_iter().find_map(|op| match op {
             LoweredOp::Row(RowEffect::Put { table, rows, .. }) if table == registry => Some(rows[0].cells.iter().map(|(name, cell)| match cell {
                 Cell::Value(value) => (name.clone(), value.clone()),
                 _ => panic!("a definition is a plain value"),
@@ -1779,11 +1967,12 @@ mod tests {
         let visibility = Visibility { column: typed::PLACE.into() };
         let def = TableDef {
             table: table(), columns: Vec::new(), indexes: Vec::new(), valid_time: false, expires: false,
+            place_by: None,
         };
         let writes = [adapter::Write::Define {
             def, lineage: adapter::Lineage::Fresh, visibility: Some(visibility.clone()),
         }];
-        let lowered = lower(&writes, &BTreeSet::new(), 3, Timestamp(20)).unwrap();
+        let lowered = lower(&writes, &BTreeSet::new(), 3, Timestamp(20), &|_| false).unwrap();
         assert!(matches!(&lowered[1], LoweredOp::Catalog(CatalogEffect::Declare {
             table: written, change: Declaration::Visibility(declared),
         }) if *written == table().table_ref() && declared == &visibility));
@@ -1797,9 +1986,10 @@ mod tests {
             indexes: vec![typed::IndexDef { name: "by_part".to_owned(), kind: typed::IndexKind::Ordered { columns: vec!["part".to_owned()] } }],
             valid_time: false,
             expires: false,
+            place_by: None,
         };
         let fixed: BTreeSet<TableRef> = Index::ALL.iter().map(|kind| kind.of(&table())).chain([table().table_ref()]).collect();
-        let fresh = lower(&[adapter::Write::Define { def, lineage: adapter::Lineage::Fresh, visibility: None }], &BTreeSet::new(), 3, Timestamp(20)).unwrap();
+        let fresh = lower(&[adapter::Write::Define { def, lineage: adapter::Lineage::Fresh, visibility: None }], &BTreeSet::new(), 3, Timestamp(20), &|_| false).unwrap();
         for op in &fresh {
             if let LoweredOp::TypedStorage { table, .. } = op {
                 assert!(fixed.contains(table), "{table} is declared beside the typed table");

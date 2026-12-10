@@ -59,10 +59,10 @@
         "rust/crates/writer/src/multi/shard/writer/adoption.rs"
       ],
       "require": {
-        "a handoff reads the giver's carries of the moved places from its head, root and tail alike, never the replayed tail alone (SHARD-v2 ix-guard, R28, V8)": "let carries = giver\\.meta\\.moved_carries\\(\\|at\\| moved\\.holds_carry\\(at\\)\\);",
-        "the receiver's carries of the moved places become exactly the giver's, so none of its stale copy survives (SHARD-v2 ix-guard, R28, V8)": "let meta = head\\.meta\\.with_handed_carries\\(\\|at\\| moved\\.holds_carry\\(at\\), &carries\\)\\?;\\s*self\\.rebase\\(head\\.with_meta\\(Arc::new\\(meta\\)\\)\\)",
-        "a carry handoff is keyed by the Place and writes nothing before the receiver's Place is durable (SHARD-v2 ix-guard, R28, V8)": "if self\\.adopted\\(place\\) \\{\\s*return Ok\\(false\\);\\s*\\}\\s*self\\.require_placed\\(\\)\\?;\\s*let moved = MovedPlaces::new\\(places, self\\.typed_places\\);\\s*let carries",
-        "a repeated carry handoff finds the same counts and changes none (SHARD-v2 ix-guard, R28, V8)": "if head\\.meta\\.moved_carries\\(\\|at\\| moved\\.holds_carry\\(at\\)\\) == carries \\{\\s*return Ok\\(carried\\);\\s*\\}",
+        "a handoff reads the giver's carries of the moved places from its head, root and tail alike, never the replayed tail alone (SHARD-v2 ix-guard, R28, V8)": "let carries = giver\\.meta\\.moved_carries\\(\\|table, at\\| moved\\.holds_carry\\(table, at\\)\\);",
+        "the receiver's carries of the moved places become exactly the giver's, so none of its stale copy survives (SHARD-v2 ix-guard, R28, V8)": "let meta = head\\.meta\\.with_handed_carries\\(\\|table, at\\| moved\\.holds_carry\\(table, at\\), &carries\\)\\?;\\s*self\\.rebase\\(head\\.with_meta\\(Arc::new\\(meta\\)\\)\\)",
+        "a carry handoff is keyed by the Place and writes nothing before the receiver's Place is durable (SHARD-v2 ix-guard, R28, V8)": "if self\\.adopted\\(place\\) \\{\\s*return Ok\\(false\\);\\s*\\}\\s*self\\.require_placed\\(\\)\\?;\\s*let moved = MovedPlaces::new\\(places, Locator::new\\(self\\.pipeline\\.durable\\(\\)\\.head\\(\\), self\\.typed_places\\)\\);\\s*let carries",
+        "a repeated carry handoff finds the same counts and changes none (SHARD-v2 ix-guard, R28, V8)": "if head\\.meta\\.moved_carries\\(\\|table, at\\| moved\\.holds_carry\\(table, at\\)\\) == carries \\{\\s*return Ok\\(carried\\);\\s*\\}",
         "carries are made durable by flushing the writer, only when the handoff carried some (SHARD-v2 ix-guard, R28, V8)": "let due = carried \\|\\| self\\.unrooted_base;\\s*let Some\\(flush\\) = flush\\.filter\\(\\|_\\| due\\) else \\{ return Ok\\(true\\) \\};\\s*let through = self\\.applied_through\\(\\);\\s*flush\\.flush\\(self, through\\)\\.await\\?;"
       }
     },
@@ -71,8 +71,8 @@
         "rust/crates/fold-persisted/src/history/erasure.rs"
       ],
       "require": {
-        "a head's carries of some places are its kept counts at those places (SHARD-v2 ix-guard, R28, V8)": "\\.filter\\(\\|\\(\\(_, place, _\\), _\\)\\| keep\\(place\\)\\)\\s*\\.map\\(\\|\\(key, rows\\)\\| \\(key\\.clone\\(\\), \\*rows\\)\\)\\.collect\\(\\)",
-        "a handed carry replaces the receiver's stale counts at the moved places and only those (SHARD-v2 ix-guard, R28, V8)": "for key in stale \\{\\s*kept\\.remove\\(&key\\);\\s*\\}\\s*for \\(key, rows\\) in carries \\{\\s*if keep\\(&key\\.1\\) && \\*rows != 0 \\{"
+        "a head's carries of some places are its kept counts at those places (SHARD-v2 ix-guard, R28, V8)": "\\.filter\\(\\|\\(\\(section, place, _\\), _\\)\\| keep\\(&section\\.table, place\\)\\)\\s*\\.map\\(\\|\\(key, rows\\)\\| \\(key\\.clone\\(\\), \\*rows\\)\\)\\.collect\\(\\)",
+        "a handed carry replaces the receiver's stale counts at the moved places and only those (SHARD-v2 ix-guard, R28, V8)": "for key in stale \\{\\s*kept\\.remove\\(&key\\);\\s*\\}\\s*for \\(key, rows\\) in carries \\{\\s*if keep\\(&key\\.0\\.table, &key\\.1\\) && \\*rows != 0 \\{"
       }
     },
     {
@@ -114,8 +114,8 @@
         "rust/crates/writer/src/multi/shard/writer/adoption.rs"
       ],
       "require": {
-        "a handoff reads the giver's text epoch sets of the moved places from its head, whole (SHARD-v2 ix-stats, R27)": "let epochs = giver\\.meta\\.moved_text_epochs\\(\\|at\\| moved\\.holds_carry\\(at\\)\\);",
-        "the receiver's epoch sets of the moved places become exactly the giver's (SHARD-v2 ix-stats, R27)": "let meta = head\\.meta\\.with_handed_text_epochs\\(\\|at\\| moved\\.holds_carry\\(at\\), &epochs\\);\\s*self\\.rebase\\(head\\.with_meta\\(Arc::new\\(meta\\)\\)\\)",
+        "a handoff reads the giver's text epoch sets of the moved places from its head, whole (SHARD-v2 ix-stats, R27)": "let epochs = giver\\.meta\\.moved_text_epochs\\(\\|table, at\\| moved\\.holds_carry\\(table, at\\)\\);",
+        "the receiver's epoch sets of the moved places become exactly the giver's (SHARD-v2 ix-stats, R27)": "let meta = head\\.meta\\.with_handed_text_epochs\\(\\|table, at\\| moved\\.holds_carry\\(table, at\\), &epochs\\);\\s*self\\.rebase\\(head\\.with_meta\\(Arc::new\\(meta\\)\\)\\)",
         "an epoch handoff is keyed by the Place and writes nothing before the receiver's Place is durable (SHARD-v2 ix-stats, R27)": "fn carry_text_epochs\\([^{]*\\{\\s*if self\\.adopted\\(place\\) \\{\\s*return Ok\\(false\\);\\s*\\}\\s*self\\.require_placed\\(\\)\\?;",
         "a handoff counts as carrying when it moved a kept count or an epoch set, so the same flush covers both (SHARD-v2 ix-stats, R27)": "let counts = self\\.carry_kept_counts\\(giver, place, places\\)\\?;\\s*let epochs = self\\.carry_text_epochs\\(giver, place, places\\)\\?;\\s*Ok\\(counts \\|\\| epochs\\)"
       }
@@ -125,9 +125,9 @@
         "rust/crates/fold-persisted/src/history/text_epochs.rs"
       ],
       "require": {
-        "a head's epoch sets of some places are those it holds at them, each whole (SHARD-v2 ix-stats, R27)": "\\.filter\\(\\|\\(\\(_, place\\), _\\)\\| keep\\(place\\)\\)\\s*\\.map\\(\\|\\(\\(key, place\\), epochs\\)\\| \\(key\\.clone\\(\\), place\\.clone\\(\\), Arc::clone\\(epochs\\)\\)\\)\\.collect\\(\\)",
-        "a handed epoch set replaces the receiver's stale sets at the moved places and only those (SHARD-v2 ix-stats, R27)": "next\\.retain_text_epochs\\(\\|_, place\\| !keep\\(place\\)\\);",
-        "a handed epoch set is installed only at a moved place (SHARD-v2 ix-stats, R27)": "if keep\\(place\\) \\{\\s*map\\.insert\\("
+        "a head's epoch sets of some places are those it holds at them, each whole (SHARD-v2 ix-stats, R27)": "\\.filter\\(\\|\\(\\(key, place\\), _\\)\\| keep\\(&key\\.table, place\\)\\)\\s*\\.map\\(\\|\\(\\(key, place\\), epochs\\)\\| \\(key\\.clone\\(\\), place\\.clone\\(\\), Arc::clone\\(epochs\\)\\)\\)\\.collect\\(\\)",
+        "a handed epoch set replaces the receiver's stale sets at the moved places and only those (SHARD-v2 ix-stats, R27)": "next\\.retain_text_epochs\\(\\|key, place\\| !keep\\(&key\\.table, place\\)\\);",
+        "a handed epoch set is installed only at a moved place (SHARD-v2 ix-stats, R27)": "if keep\\(&key\\.table, place\\) \\{\\s*map\\.insert\\("
       }
     },
     {

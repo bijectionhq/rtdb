@@ -16,7 +16,6 @@ use rtdb_keys::claims::ClaimVerifier;
 use rtdb_value::{
     coord::{Cut as Basis, Version},
     error::{Anomaly, Result},
-    id::Place,
     labels::DecisionVisibility,
     timestamp::Timestamp,
 };
@@ -41,8 +40,9 @@ pub struct WriteContext<'a> {
     pub authority: Option<ScopedTransact<'a>>,
     pub visibility: Option<&'a DecisionVisibility>,
     pub adapter_receipt_retention: Duration,
-    /// Locates a typed row's place name: home's by default, until typed places are placed (SHARD-v2 R33).
-    pub typed_places: fn(&[u8]) -> Place,
+    /// Locates a typed row's place name under its table: the one placer ([`crate::typed::placer::declared_place`]) by
+    /// default (SHARD-v2 R33).
+    pub typed_places: crate::typed::placer::TypedPlaces,
 }
 
 impl<'a> WriteContext<'a> {
@@ -57,7 +57,7 @@ impl<'a> WriteContext<'a> {
             authority,
             visibility: None,
             adapter_receipt_retention: ADAPTER_RECEIPT_RETENTION,
-            typed_places: crate::typed::hold_places::home_place,
+            typed_places: crate::typed::placer::declared_place,
         }
     }
 
@@ -67,7 +67,7 @@ impl<'a> WriteContext<'a> {
     }
 
     /// This context, with the typed places `places` locates a place name at, as a hold's source place is checked (SHARD-v2 R33).
-    pub fn with_typed_places(mut self, places: fn(&[u8]) -> Place) -> Self {
+    pub fn with_typed_places(mut self, places: crate::typed::placer::TypedPlaces) -> Self {
         self.typed_places = places;
         self
     }

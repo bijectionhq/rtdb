@@ -323,7 +323,7 @@ pub(crate) fn republish_erased_corpora(
     let mut held = BTreeSet::new();
     for effect in effects.iter().filter(|effect| effect.is_erase()) {
         if let Some((table, place)) = erased_epoch_place(effect) {
-            if meta.moved_text_epochs(|at| at == place.as_slice()).iter().any(|(key, _, _)| &key.table == table) {
+            if !meta.moved_text_epochs(|epoch_table, at| epoch_table == table && at == place.as_slice()).is_empty() {
                 held.insert((table, place.clone()));
             }
             meta.clear_text_place_epochs(table, &place);
@@ -637,6 +637,7 @@ mod tests {
             indexes: vec![IndexDef { name: "by_part".to_owned(), kind: IndexKind::Ordered { columns: vec!["part".to_owned()] } }],
             valid_time: false,
             expires: false,
+            place_by: None,
         })
     }
 

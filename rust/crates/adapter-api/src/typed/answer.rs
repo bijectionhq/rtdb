@@ -524,6 +524,7 @@ mod tests {
                 indexes: Vec::new(),
                 valid_time: false,
                 expires: false,
+                place_by: None,
             },
             answer: Answer::Nearest {
                 page: RankedPage {
@@ -598,6 +599,7 @@ mod tests {
             indexes: Vec::new(),
             valid_time: false,
             expires: false,
+            place_by: None,
         };
         let hit = |id, ranks| {
             (

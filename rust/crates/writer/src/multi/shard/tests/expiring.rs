@@ -20,6 +20,7 @@ pub(super) fn lasting_definition() -> TableDef {
         indexes: Vec::new(),
         valid_time: false,
         expires: true,
+        place_by: None,
     }
 }
 

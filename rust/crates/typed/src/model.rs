@@ -403,6 +403,21 @@ impl std::fmt::Display for TableName {
     }
 }
 
+/// How a table is placed across owners (SHARD-v2): the column whose value places each of its rows, and each entry of its
+/// index tables, at the place the owner of that value serves.
+/// The one column a typed table is placed by is its key's own [`PLACE`], so a row's place follows from its key and never
+/// changes with an update ([`PlaceBy::column`] is checked by [`TableDef::validate`]).
+/// It lowers to the catalog's `Declaration::Place(PlacementClass::PlaceBy { column })` that SQL `PLACE BY` declares.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlaceBy {
+    pub column: String,
+}
+
+impl PlaceBy {
+    /// The placement a typed table placed by its own place declares.
+    pub fn place() -> Self { Self { column: PLACE.to_owned() } }
+}
+
 /// A table's whole definition. Defining an identical definition again changes nothing; any other definition replaces
 /// the table and drops its rows.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -414,6 +429,11 @@ pub struct TableDef {
     pub valid_time: bool,
     /// The table uses `_expires`.
     pub expires: bool,
+    /// The table is placed across owners by its key's place; absent, it stays at Home, unplaced. A definition keeps
+    /// the placement it was made with: a later define that adds, changes or drops it is refused
+    /// ([`TableDef::evolution`]). A definition stored before placement existed holds none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub place_by: Option<PlaceBy>,
 }
 
 impl TableDef {
@@ -426,6 +446,7 @@ impl TableDef {
         if self.table != current.table { return Err(format!("Table {table} cannot evolve {}", current.table)); }
         if self.valid_time != current.valid_time { return Err(format!("Table {table} cannot change whether it keeps valid time")); }
         if current.expires && !self.expires { return Err(format!("Table {table} cannot remove its lifetime")); }
+        if self.place_by != current.place_by { return Err(format!("Table {table} cannot change how it is placed")); }
         for column in &current.columns {
             let Some(next) = self.column(&column.name) else { return Err(format!("Table {table} cannot remove column {}", column.name)) };
             if next.ty != column.ty { return Err(format!("Column {} of {table} cannot change its type", column.name)); }
@@ -465,6 +486,9 @@ impl TableDef {
         }
         if let Some(column) = self.columns.iter().find(|column| !column.ty.valid()) {
             return Err(format!("Column {} of {} has an invalid type", column.name, self.table));
+        }
+        if self.place_by.as_ref().is_some_and(|place_by| place_by.column != PLACE) {
+            return Err(format!("Table {} can be placed only by {PLACE}, the place its keys carry", self.table));
         }
         if self.indexes.iter().map(|index| &index.name).collect::<BTreeSet<_>>().len() != self.indexes.len() {
             return Err(format!("Table {} declares an index twice", self.table));
@@ -645,6 +669,7 @@ pub fn held_table() -> TableDef {
         }],
         valid_time: false,
         expires: false,
+        place_by: None,
     }
 }
 
@@ -672,6 +697,41 @@ mod tests {
         assert!(backfilled(Some(Value::Int64(1))).evolution(&current).is_err());
         assert!(backfilled(Some(Value::Int64(0))).evolution(&backfilled(None)).is_err());
         assert_eq!(backfilled(Some(Value::Int64(0))).evolution(&current).unwrap(), current);
+    }
+
+    fn placed(place_by: Option<PlaceBy>) -> TableDef {
+        let mut def = held_table();
+        def.table = TableName::new("app", "t").unwrap();
+        def.place_by = place_by;
+        def
+    }
+
+    #[test]
+    fn a_define_cannot_add_change_or_drop_a_tables_placement() {
+        let placed_by_place = placed(Some(PlaceBy::place()));
+        assert_eq!(placed_by_place.evolution(&placed_by_place).unwrap(), placed_by_place, "repeating the placement changes nothing");
+        assert!(placed(None).evolution(&placed(None)).is_ok(), "an unplaced table stays unplaced");
+        assert!(placed_by_place.evolution(&placed(None)).is_err(), "a placement cannot be added");
+        assert!(placed(None).evolution(&placed_by_place).is_err(), "a placement cannot be dropped");
+        let other = placed(Some(PlaceBy { column: "hold".to_owned() }));
+        assert!(other.evolution(&placed_by_place).is_err(), "a placement cannot be changed");
+    }
+
+    #[test]
+    fn only_a_tables_own_place_places_it() {
+        assert!(placed(Some(PlaceBy::place())).validate().is_ok());
+        for column in ["", "_id", "hold", "_units"] {
+            assert!(placed(Some(PlaceBy { column: column.to_owned() })).validate().is_err(), "{column:?}");
+        }
+    }
+
+    #[test]
+    fn a_definition_stored_before_placement_decodes_unplaced_and_an_unplaced_one_encodes_no_placement() {
+        let json = serde_json::to_string(&placed(None)).unwrap();
+        assert!(!json.contains("place_by"), "{json}");
+        assert_eq!(serde_json::from_str::<TableDef>(&json).unwrap().place_by, None);
+        let placed_json = serde_json::to_string(&placed(Some(PlaceBy::place()))).unwrap();
+        assert_eq!(serde_json::from_str::<TableDef>(&placed_json).unwrap().place_by, Some(PlaceBy::place()));
     }
 
     #[test]

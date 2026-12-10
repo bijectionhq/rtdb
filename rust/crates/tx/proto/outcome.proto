@@ -607,6 +607,8 @@ message TypedTableDef {
   optional bool valid_time = 4;
   optional bool expires = 5;
   optional string visibility_column = 6;
+  // The column that places the table's rows across owners (SHARD-v2), absent for a table at Home.
+  optional string place_by_column = 7;
 }
 
 message TypedColumn {

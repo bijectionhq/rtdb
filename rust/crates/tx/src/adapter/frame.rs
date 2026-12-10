@@ -284,7 +284,7 @@ mod tests {
     #[test]
     fn a_frame_s_writes_and_results_round_trip_and_its_bytes_are_the_batch_digest_s() {
         let notes = TableName::new("app", "notes").unwrap();
-        let def = TableDef { table: notes.clone(), columns: Vec::new(), indexes: Vec::new(), valid_time: false, expires: true };
+        let def = TableDef { table: notes.clone(), columns: Vec::new(), indexes: Vec::new(), valid_time: false, expires: true, place_by: None };
         let writes = vec![
             Write::Define { def, lineage: Lineage::Evolves { added: [("n".to_owned(), 4)].into(), adds: ["m".to_owned()].into(), staged: Vec::new() }, visibility: None },
             Write::Delete { table: notes.clone(), key: b"k".to_vec(), valid: rtdb_typed::submit::DeleteValidTime::FromCommit },
@@ -303,7 +303,7 @@ mod tests {
     fn a_stage_frame_round_trips_as_one_evolving_define_and_answers_index_building() {
         use rtdb_typed::model::{ColumnDef, ColumnType, IndexDef, IndexKind, StagedIndex, Value};
         let notes = TableName::new("app", "notes").unwrap();
-        let def = TableDef { table: notes.clone(), columns: Vec::new(), indexes: Vec::new(), valid_time: false, expires: false };
+        let def = TableDef { table: notes.clone(), columns: Vec::new(), indexes: Vec::new(), valid_time: false, expires: false, place_by: None };
         let staged = vec![StagedIndex {
             index: IndexDef { name: "by_n".to_owned(), kind: IndexKind::Ordered { columns: vec!["n".to_owned()] } },
             added_columns: vec![ColumnDef { name: "n".to_owned(), ty: ColumnType::Int64, nullable: false, backfill: Some(Value::Int64(8)) }],

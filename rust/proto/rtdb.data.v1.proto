@@ -247,6 +247,9 @@ message IndexDef {
 // Only the app schema is defined by a submit; sys.held is built in.
 message TableDef {
   message Visibility { string column = 1; }
+  // The column whose value places each row of the table, and of its index tables, across owners (SHARD-v2).
+  // The column is `_place`, the place the row's key carries, so a row's place is fixed by its key.
+  message PlaceBy { string column = 1; }
 
   Table table = 1;
   repeated ColumnDef columns = 2;
@@ -257,6 +260,9 @@ message TableDef {
   // A definition can establish a stable visibility column before the table has rows.
   // Omission preserves any visibility already declared.
   Visibility visibility = 6;
+  // Placement is part of the table's definition and never changes: a define that adds, changes or drops it is refused.
+  // Omission leaves the table unplaced at Home, as a table defined before this field.
+  PlaceBy place_by = 7;
 }
 
 message Column {

@@ -23,6 +23,7 @@ fn parts_definition() -> TableDef {
         indexes: vec![IndexDef { name: "by_part".to_owned(), kind: IndexKind::Ordered { columns: vec!["part".to_owned()] } }],
         valid_time: false,
         expires: false,
+        place_by: None,
     }
 }
 
@@ -207,7 +208,7 @@ async fn a_pinned_shard_derives_a_section_again_through_the_head_s_definitions_a
     assert_eq!(refused.code.name, rtdb_typed::errors::SECTION_MISSING.name, "an index no definition maintains is not repaired as empty");
 }
 
-fn ranked_places(name: &[u8]) -> Place {
+fn ranked_places(_: &TableRef, name: &[u8]) -> Place {
     if name == b"alpha" { ONE } else { Place::Home }
 }
 
@@ -232,7 +233,7 @@ async fn a_ranked_read_routes_each_place_to_its_owner_at_the_cut_and_keeps_that_
     let everything = (Vec::new(), Vec::new());
 
     let reads = reads_of(&database, [home.reader(), one.reader()]);
-    let cut = reads.ranked_cut(&places, ranked_places, at, &source, &key, &everything).await.unwrap();
+    let cut = reads.ranked_cut(&places, &ranked_places, at, &source, &key, &everything).await.unwrap();
     assert_eq!(cut.version(), at);
     assert_eq!(cut.shards().collect::<Vec<_>>(), [ShardId::HOME, ShardId(1)], "each place routes to the shard that owns it at the cut");
     assert_eq!(cut.places_of(ShardId(1)), Some(&BTreeSet::from([b"alpha".to_vec()])));
@@ -247,7 +248,7 @@ async fn a_ranked_read_routes_each_place_to_its_owner_at_the_cut_and_keeps_that_
     let after = reads_of(&database, [home.reader(), one.reader()]);
     assert_eq!(after.owner_at(ONE, split).unwrap().shard, ShardId(3), "from the Place on, alpha is the receiver's");
     assert_eq!(served(&cut), statistics, "the scoring phase reads the owners the cut was opened at");
-    let again = after.ranked_cut(&places, ranked_places, at, &source, &key, &everything).await.unwrap();
+    let again = after.ranked_cut(&places, &ranked_places, at, &source, &key, &everything).await.unwrap();
     assert_eq!(served(&again), statistics, "a read at the same cut still routes to that cut's owners, not the current ones");
     drop((cut, again));
     assert!(!one.reader().pinned(), "the pins release once the read has delivered");
@@ -291,7 +292,7 @@ async fn at_one_shard_the_retained_cut_is_home_s_single_part() {
     let places = BTreeSet::from([b"home".to_vec()]);
     let key = section_key(&parts_definition(), "by_part", generation_of(home.head())).unwrap();
     let source = SectionSource::new(buffers_of(&database), MemoryBudget::new(1 << 24));
-    let cut = reads.ranked_cut(&places, ranked_places, at, &source, &key, &(Vec::new(), Vec::new())).await.unwrap();
+    let cut = reads.ranked_cut(&places, &ranked_places, at, &source, &key, &(Vec::new(), Vec::new())).await.unwrap();
     assert_eq!(cut.pinned().shards().collect::<Vec<_>>(), [ShardId::HOME]);
     assert_eq!(cut.pinned().part(ShardId::HOME).unwrap().version(), at);
 }
@@ -304,7 +305,7 @@ fn put_at(place: &[u8], id: &[u8], part: &[u8]) -> adapter::Mutation {
 }
 
 /// Every place of the read is shard 1's at the cut.
-fn all_on_one(_: &[u8]) -> Place { ONE }
+fn all_on_one(_: &TableRef, _: &[u8]) -> Place { ONE }
 
 /// SHARD-v2 ix-guard (R26): a sealed read witness over places on two shards is judged under one pinned cut. A commit on a
 /// place a part owns at the cut invalidates the witness, and a cut below it reads only what the cut reads, whatever the
@@ -340,10 +341,10 @@ async fn a_witness_over_places_on_two_shards_is_judged_under_one_cut_and_each_ow
     let places = BTreeSet::from([ONE, Place::Home]);
     let reads = reads_of(&database, [home.reader(), one.reader()]);
     let (reads, places, source, witness) = (&reads, &places, &source, &witness);
-    let judge = |at: Version, locate: fn(&[u8]) -> Place| async move {
+    let judge = |at: Version, locate: fn(&TableRef, &[u8]) -> Place| async move {
         let pinned = reads.pin_cut_for(places, at).await.unwrap();
         assert_eq!(pinned.shards().collect::<Vec<_>>(), [ShardId::HOME, ShardId(1)], "both owners are parts of the one cut");
-        reads.live_witness(&pinned, source, witness, &ReaderScope::Unrestricted, locate).await.unwrap()
+        reads.live_witness(&pinned, source, witness, &ReaderScope::Unrestricted, &locate).await.unwrap()
     };
     assert!(matches!(judge(minted, ranked_places).await, LiveWitness::Stable { expiry: None }), "nothing changed on either owner");
 
@@ -375,6 +376,7 @@ fn docs_definition() -> TableDef {
         }],
         valid_time: false,
         expires: false,
+        place_by: None,
     }
 }
 
@@ -484,7 +486,7 @@ impl Owners {
         let places = BTreeSet::from([b"alpha".to_vec(), b"home".to_vec()]);
         let source = SectionSource::new(buffers_of(&self.database), MemoryBudget::new(1 << 24));
         let reads = reads_of(&self.database, [self.home.reader(), self.one.reader()]);
-        reads.ranked_cut(&places, ranked_places, at, &source, &self.key, &(Vec::new(), Vec::new())).await.unwrap()
+        reads.ranked_cut(&places, &ranked_places, at, &source, &self.key, &(Vec::new(), Vec::new())).await.unwrap()
     }
 }
 
@@ -573,7 +575,7 @@ async fn a_witness_is_invalidated_by_an_admitted_label_epoch_change_on_either_ow
         let source = SectionSource::new(buffers_of(&owners.database), MemoryBudget::new(1 << 24));
         let reads = reads_of(&owners.database, [owners.home.reader(), owners.one.reader()]);
         let pinned = reads.pin_cut_for(&places, later).await.unwrap();
-        reads.live_witness(&pinned, &source, &witness, &ReaderScope::Unrestricted, ranked_places).await.unwrap()
+        reads.live_witness(&pinned, &source, &witness, &ReaderScope::Unrestricted, &ranked_places).await.unwrap()
     }
 
     assert!(matches!(judged(&[]).await, LiveWitness::Stable { .. }), "no label epoch changed on either owner");

@@ -18,7 +18,7 @@ use std::sync::Mutex;
 
 use rtdb_tx::transact::{LiveWitness, judge_witness_parts, witness_part};
 use rtdb_typed::witness::WitnessEvidence;
-use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::Place, labels::ReaderScope};
+use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::{Place, TableRef}, labels::ReaderScope};
 
 use super::index_read::SectionSource;
 use super::pinned::PinnedCut;
@@ -26,24 +26,26 @@ use super::read::ShardReads;
 
 impl ShardReads {
     /// Judges `witness`, minted at or below `cut`'s version, under that one pinned cut: each owner's part is read at the
-    /// head the cut published for it over the places it owns at the cut (`locate` places the witness's typed place names,
+    /// head the cut published for it over the places it owns at the cut (`locate` places the witness's typed place names under its table,
     /// as [`ShardReads::ranked_cut`] does), and the parts are judged together. Answers [`LiveWitness::Invalidated`] when
     /// any owner's part changed what the witness read, and [`LiveWitness::Stable`] with the earliest row expiry
     /// otherwise; a witness this cut cannot judge (minted above it, or no longer retained) is refused as an invalid read
     /// witness, as the unsharded evaluator refuses it.
     pub async fn live_witness(
-        &self, cut: &PinnedCut, source: &SectionSource, witness: &WitnessEvidence, scope: &ReaderScope, locate: fn(&[u8]) -> Place,
+        &self, cut: &PinnedCut, source: &SectionSource, witness: &WitnessEvidence, scope: &ReaderScope,
+        locate: &(dyn Fn(&TableRef, &[u8]) -> Place + Sync),
     ) -> Result<LiveWitness> {
         // A cut whose lease at home lapsed is never read: what its parts held may have been trimmed.
         cut.require_held()?;
         // Row expiry is judged at the cut's one time, as a ranked read judges it (SHARD-v2 R36), not at a caller's instant.
         let now = cut.time(source).await?;
+        let table = witness.selection().predicate().table.table_ref();
         let version: Version = cut.version();
         let refused: Mutex<Option<Anomaly>> = Mutex::new(None);
         let mut parts = Vec::new();
         for part in cut.parts() {
             let shard = part.shard();
-            let owns = |place: &[u8]| match self.owner_at(locate(place), version) {
+            let owns = |place: &[u8]| match self.owner_at(locate(&table, place), version) {
                 Ok(owner) => owner.shard == shard,
                 Err(error) => {
                     // The place's owner cannot be named at the cut: the part keeps it and the read is refused below, so

@@ -660,12 +660,14 @@ impl Sharded {
         use rtdb_tx::typed::routers::RouterChange;
         self.resume();
         self.rest().await?;
-        let place = match &request.change {
-            RouterChange::Stage { scope, .. } => scope.place.clone(),
-            RouterChange::Activate { id, .. } | RouterChange::Taint { id } | RouterChange::Retire { id, .. } => id.scope.place.clone(),
+        let (table, place) = match &request.change {
+            RouterChange::Stage { scope, .. } => (scope.table.clone(), scope.place.clone()),
+            RouterChange::Activate { id, .. } | RouterChange::Taint { id } | RouterChange::Retire { id, .. } => {
+                (id.scope.table.clone(), id.scope.place.clone())
+            }
         };
         let located = self.writers.get(&ShardId::HOME)
-            .ok_or_else(|| invalid("Home's writer runs while shards do"))?.typed_place(&place);
+            .ok_or_else(|| invalid("Home's writer runs while shards do"))?.typed_place(&table, &place);
         let owner = self.home.placement().owner(located).shard;
         let writer = self.writers.get_mut(&owner).ok_or_else(|| Anomaly::from_code(crate::errors::INCOMPLETE,
             "No writer of the shard that owns the router's place runs here").with_context("shard", owner.0.into()))?;
@@ -1344,13 +1346,14 @@ impl WriterCore {
         Ok(())
     }
 
-    /// An adapter submission at N > 1, which home runs: one that anchors its receipt at a place is refused
-    /// `rtdb.place/anchor-unsupported`, a granted one is checked as [`Self::shard_granted`], and any other must name
-    /// home's writer epoch, or it is refused [`ADAPTER_FENCED`](rtdb_value::error::ADAPTER_FENCED) as today's writer
-    /// refuses an epoch it no longer holds.
+    /// An adapter submission at N > 1: one over tables no `place_by` places is home's, a granted one is checked as
+    /// [`Self::shard_granted`], and any other must name home's writer epoch, or it is refused
+    /// [`ADAPTER_FENCED`](rtdb_value::error::ADAPTER_FENCED) as today's writer refuses an epoch it no longer holds. One over
+    /// placed tables is anchored at the place of its single owner ([`Self::anchor_typed`]) and so routed to that owner.
     pub(crate) async fn shard_adapter(
         &self, epoch: u64, transact: GuardedWrite, grant: Option<rtdb_typed::submit::SubmitGrant>,
     ) -> Result<ShardRequest> {
+        let transact = self.anchor_typed(transact)?;
         match grant {
             Some(grant) => {
                 let kind = super::super::writer::granted_kind(&transact, grant.erases);
@@ -1365,6 +1368,26 @@ impl WriterCore {
                 Ok(ShardRequest::Plain(transact))
             }
         }
+    }
+
+    /// A typed submission over placed tables (SHARD-v2), anchored at the place of the one shard that owns every place it
+    /// reaches, so it routes to that owner and decides there: its receipt lies at the anchor, and a placement move that
+    /// takes the anchor's place away answers it `Moved`. The anchor is the least place the owner holds that the submission
+    /// names, which is the same for a retry. A submission over no placed table keeps its `Home` anchor, a definition, a
+    /// drop and an erase reach `Home` or every place, and one that spans owners is a cross-shard typed transaction, which
+    /// no writer runs yet (SHARD-v2 §4, lane 2): refused [`SHARD_CROSS_SHARD`](crate::multi::shard::errors::SHARD_CROSS_SHARD).
+    fn anchor_typed(&self, mut transact: GuardedWrite) -> Result<GuardedWrite> {
+        let Some((_, submit)) = transact.adapter_submit() else { return Ok(transact) };
+        if submit.sweep_entries().is_some() {
+            return Ok(transact);
+        }
+        let head = self.state().transactions.head();
+        let reach = rtdb_tx::typed::spread::reach(head.snapshot(), submit);
+        if reach.is_home() {
+            return Ok(transact);
+        }
+        transact.anchor = reach.anchor(head.meta.shard_placement()).ok_or_else(super::writer::typed_cross_shard)?;
+        Ok(transact)
     }
 
     /// Brings the database's merged view of home's log through the frame at `position`, which home has appended: a

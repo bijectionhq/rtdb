@@ -1831,6 +1831,7 @@ fn submit_with_rows(bodies: &[usize]) -> proto::SubmitRequest {
         indexes: Vec::new(),
         valid_time: true,
         expires: true,
+        place_by: None,
     };
     let rows: Vec<Row> = bodies.iter().enumerate().map(|(index, bytes)| Row {
         id: (index as u64).to_be_bytes().to_vec(),

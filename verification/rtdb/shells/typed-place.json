@@ -1,0 +1,99 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/typed/src/model.rs"
+      ],
+      "require": {
+        "a table's placement is part of its definition and never changes: a define that adds, changes or drops it is refused (SHARD-v2 typed place_by)": "if\\s+self\\.place_by\\s+!=\\s+current\\.place_by\\s+\\{\\s+return\\s+Err\\(format!\\(\\\"Table\\s+\\{table\\}\\s+cannot\\s+change\\s+how\\s+it\\s+is\\s+placed\\\"\\)\\);\\s+\\}",
+        "a typed table is placed only by its key's own place, the one column that never changes with an update (SHARD-v2 typed place_by)": "if\\s+self\\.place_by\\.as_ref\\(\\)\\.is_some_and\\(\\|place_by\\|\\s+place_by\\.column\\s+!=\\s+PLACE\\)\\s+\\{\\s+return\\s+Err\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve.rs"
+      ],
+      "require": {
+        "a placed table declares the one catalog placement SQL PLACE BY declares, for itself and each index table ahead of their storage (SHARD-v2 typed place_by)": "if\\s+def\\.place_by\\.is_some\\(\\)\\s+\\|\\|\\s+placed\\(&table\\)\\s+\\{\\s+let\\s+class\\s+=\\s+def\\.place_by\\.as_ref\\(\\)\\.map_or\\(rtdb_value::id::PlacementClass::Home,\\s+\\|place_by\\|\\s+rtdb_value::id::PlacementClass::PlaceBy\\s+\\{\\s+column:\\s+place_by\\.column\\.clone\\(\\)\\s+\\}\\);\\s+for\\s+placed_table\\s+in\\s+std::iter::once\\(table\\.clone\\(\\)\\)\\.chain\\(Index::ALL\\.map\\(\\|kind\\|\\s+kind\\.of\\(&def\\.table\\)\\)\\)\\s+\\{\\s+ops\\.push\\(LoweredOp::Catalog\\(CatalogEffect::Declare\\s+\\{\\s+table:\\s+placed_table,\\s+change:\\s+Declaration::Place\\(class\\.clone\\(\\)\\)\\s+\\}\\)\\);",
+        "a delete of a row of a placed table names its key's place as its locality value (SHARD-v2 typed place_by)": "Some\\(\\(place,\\s+_\\)\\)\\s+if\\s+is_placed\\s+=>\\s+RowEffect::DeletePlaced\\s+\\{\\s+table:\\s+table\\.table_ref\\(\\),\\s+rows:\\s+vec!\\[located\\(key,\\s+place\\)\\],\\s+valid\\s+\\}",
+        "an index entry of a placed table carries the place cell its locality is read from (SHARD-v2 typed place_by)": "if\\s+placed\\s+\\{\\s+cells\\.insert\\(typed::PLACE\\.to_owned\\(\\),\\s+Value::Binary\\(place\\)\\);\\s+\\}",
+        "an erase of an index entry of a placed table names its row's place (SHARD-v2 typed place_by)": "index::Entry::Erase\\s+\\{\\s+index,\\s+key,\\s+place\\s+\\}\\s+if\\s+placed\\s+=>\\s+\\{\\s+RowEffect::ErasePlaced\\s+\\{\\s+table:\\s+index,\\s+rows:\\s+vec!\\[located\\(&key,\\s+&place\\)\\],\\s+permit_digest:\\s+permit\\s+\\}",
+        "a record declares only the placements its frame's defines declare (SHARD-v2 typed place_by)": "\\|\\|\\s+tx\\.declared_placements\\(\\)\\.iter\\(\\)\\.any\\(\\|\\(table,\\s+class\\)\\|\\s+declared\\.get\\(table\\)\\s+!=\\s+Some\\(class\\)\\)",
+        "a decision prefetches a typed row at the iid of the place its key carries (SHARD-v2 typed place_by)": "let\\s+typed_point\\s+=\\s+\\|table:\\s+&TableRef,\\s+key:\\s+&\\[u8\\]\\|\\s+typed_point\\(lineage_keys,\\s+&class\\(table\\),\\s+table,\\s+key\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/typed/placer.rs"
+      ],
+      "require": {
+        "the one placer locates a logical place by the placement class of its table, as the lineage places a SQL locality value (SHARD-v2 typed place_by)": "pub\\s+fn\\s+place_in\\(keys:\\s+&LineageKeys,\\s+class:\\s+&PlacementClass,\\s+name:\\s+&\\[u8\\]\\)\\s+->\\s+Place\\s+\\{\\s+keys\\.place_of\\(class,\\s+&EntityId::Binary\\(name\\.to_vec\\(\\)\\)\\)\\s+\\}",
+        "the declared placement of a table is read from the head's catalog (SHARD-v2 typed place_by)": "place_in\\(snapshot\\.lineage_keys\\(\\),\\s+snapshot\\.placement\\(table\\),\\s+name\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/**/*.rs",
+        "rust/crates/adapter-api/src/**/*.rs",
+        "rust/crates/tx/src/typed/**/*.rs"
+      ],
+      "forbid": {
+        "a typed definition declares no catalog placement of its own: the one declaration is lowered in the adapter's lower (SHARD-v2 typed place_by)": "^[^/\\n]*(Declaration::Place\\(|Effect::Place\\s*\\{)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/**/*.rs",
+        "rust/crates/writer/src/**/*.rs",
+        "rust/crates/database/src/**/*.rs",
+        "rust/crates/cell/src/**/*.rs"
+      ],
+      "forbid": {
+        "no placer locates a typed place by its bytes alone: every locator names the table (SHARD-v2 typed place_by)": "fn\\(&\\[u8\\]\\)\\s*->\\s*Place|\\bfn\\s+home_place\\b"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/typed/spread.rs"
+      ],
+      "require": {
+        "a submission that is open has one owner only where no other shard holds a range (SHARD-v2 typed place_by)": "if\\s+self\\.open\\s+\\{[^}]*?if\\s+placement\\.shards\\(\\)\\.any\\(\\|shard\\|\\s+shard\\s+!=\\s+ShardId::HOME\\s+&&\\s+!placement\\.ranges_of\\(shard\\)\\.is_empty\\(\\)\\)\\s+\\{\\s+return\\s+None;\\s+\\}",
+        "a submission's receipt is anchored at the least place its single owner holds (SHARD-v2 typed place_by)": "self\\.places\\.iter\\(\\)\\.copied\\(\\)\\.find\\(\\|place\\|\\s+placement\\.owner\\(\\*place\\)\\.shard\\s+==\\s+owner\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/writer.rs"
+      ],
+      "require": {
+        "a typed submission is decided by the one shard that owns every place it reaches, and one that spans owners is refused (SHARD-v2 typed place_by)": "let\\s+reach\\s+=\\s+rtdb_tx::typed::spread::reach\\(self\\.head\\(\\)\\.snapshot\\(\\),\\s+submit\\);\\s+if\\s+!reach\\.is_home\\(\\)\\s+\\{\\s+match\\s+reach\\.single_owner\\(placement\\)\\s+\\{\\s+Some\\(owner\\)\\s+if\\s+owner\\s+==\\s+self\\.shard\\s+=>\\s+\\{\\}\\s+Some\\(owner\\)\\s+=>\\s+return\\s+Err\\(misrouted\\(placement\\.version\\(\\),\\s+owner\\)\\),\\s+None\\s+=>\\s+return\\s+Err\\(typed_cross_shard\\(\\)\\),",
+        "a typed submission's rows lie at the places it reaches (SHARD-v2 typed place_by)": "places\\.extend\\(rtdb_tx::typed::spread::reach\\(head\\.snapshot\\(\\),\\s+submit\\)\\.places\\(\\)\\.iter\\(\\)\\.copied\\(\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/sharded.rs"
+      ],
+      "require": {
+        "an admitted typed submission is anchored at the place of its single owner, and one that spans owners is refused (SHARD-v2 typed place_by)": "transact\\.anchor\\s*=\\s*reach\\.anchor\\(head\\.meta\\.shard_placement\\(\\)\\)\\.ok_or_else\\(super::writer::typed_cross_shard\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/writer/cross.rs"
+      ],
+      "require": {
+        "a typed submission is never a cross-shard transaction until the owners run one (SHARD-v2 typed place_by)": "if\\s+ready\\.transact\\.adapter_submit\\(\\)\\.is_some\\(\\)\\s+\\{\\s+return\\s+None;\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/feeds/adapter_read.rs"
+      ],
+      "require": {
+        "a point read or scan of a placed table reads each owner at one pinned cut and keeps the places that owner owned at it (SHARD-v2 typed place_by)": "if\\s+let\\s+Some\\(placed\\)\\s+=\\s+self\\.placed\\.as_ref\\(\\)\\.filter\\(\\|_\\|\\s+self\\.placed_read\\(&table\\)\\)\\s+\\{[\\s\\S]*?self\\.owner_of\\(&table,\\s+&place\\)\\?\\s+!=\\s+\\*owner",
+        "a read of a placed table's index sections that is not ranked is refused, never answered from home's head alone (SHARD-v2 typed place_by)": "if\\s+self\\.ranked\\.is_none\\(\\)\\s+&&\\s+self\\.placed_read\\(&key\\.table\\)\\s+\\{\\s+return\\s+Err\\(cross_shard\\("
+      }
+    }
+  ]
+}

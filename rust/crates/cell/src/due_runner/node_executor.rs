@@ -149,10 +149,10 @@ pub struct NodePoolDueWork {
 /// writer, where this node holds it, names the owner of the row's place at its head (`ShardReads::deadline_owner`).
 #[async_trait]
 impl crate::head_access::DeadlineOwners for NodePoolDueWork {
-    async fn deadline_database(&self, home: Db, row_key: &[u8]) -> Result<Option<Db>> {
+    async fn deadline_database(&self, home: Db, table: &rtdb_value::id::TableRef, row_key: &[u8]) -> Result<Option<Db>> {
         let Some(seated) = self.acts.residency().get(home).and_then(|tenancy| tenancy.held()) else { return Ok(None) };
         let Some(reads) = seated.seat.writer().shard_reads().await? else { return Ok(Some(home)) };
-        Ok(Some(Db(reads.deadline_owner(home.0, row_key)?.database)))
+        Ok(Some(Db(reads.deadline_owner(home.0, table, row_key)?.database)))
     }
 }
 
@@ -598,7 +598,7 @@ impl PoolDueWork for NodePoolDueWork {
         };
         // A database that runs one shard again holds every slot at its own head.
         let Some(reads) = seated.seat.writer().shard_reads().await? else { return Ok(DeadlineHolder::at(home)) };
-        let owner = reads.deadline_owner(home.0, &row.row_key)?;
+        let owner = reads.deadline_owner(home.0, &row.table, &row.row_key)?;
         // A due a shard armed whose row's place lies at another shard now moved since: its slot moved with the place.
         let moved = matches!(row.target, DueTarget::Shard(armed_by) if armed_by != owner.shard);
         Ok(DeadlineHolder { database: Db(owner.database), moved })

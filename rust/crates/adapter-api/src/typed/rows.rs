@@ -476,6 +476,7 @@ pub fn decode_untyped(bytes: &[u8]) -> Result<Vec<Row>, Status> {
         indexes: Vec::new(),
         valid_time: true,
         expires: true,
+        place_by: None,
     };
     decode(&def, bytes)
 }

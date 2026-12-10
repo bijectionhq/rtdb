@@ -49,7 +49,7 @@
       ],
       "require": {
         "a due's slot is resolved when it fires, by home's writer, and the hint names no database (SHARD-v2 R4)": "DueTarget::Unsharded\\s*=>\\s*DeadlineHolder::at\\(db\\),\\s*DueTarget::Shard\\(_\\)\\s*=>\\s*self\\.work\\.deadline_holder\\(db,\\s*row\\)\\.await\\?,",
-        "the node resolves a shard's deadline through the writer that holds home, and wakes it where none is held (SHARD-v2 R4)": "let Some\\(seated\\)\\s*=\\s*self\\.acts\\.residency\\(\\)\\.get\\(home\\)[\\s\\S]*?self\\.acts\\.wake\\(home,[\\s\\S]*?shard_reads\\(\\)\\.await\\?[\\s\\S]*?reads\\.deadline_owner\\(home\\.0,\\s*&row\\.row_key\\)\\?"
+        "the node resolves a shard's deadline through the writer that holds home, and wakes it where none is held (SHARD-v2 R4)": "let Some\\(seated\\)\\s*=\\s*self\\.acts\\.residency\\(\\)\\.get\\(home\\)[\\s\\S]*?self\\.acts\\.wake\\(home,[\\s\\S]*?shard_reads\\(\\)\\.await\\?[\\s\\S]*?reads\\.deadline_owner\\(home\\.0,\\s*&row\\.table,\\s*&row\\.row_key\\)\\?"
       }
     },
     {

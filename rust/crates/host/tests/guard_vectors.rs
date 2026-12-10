@@ -30,7 +30,7 @@ fn definition(extra: Option<&str>) -> TableDef {
     let column = |name: &str, ty| ColumnDef { name: name.to_owned(), ty, nullable: true, backfill: None };
     let mut columns = vec![column("n", ColumnType::Int64), column("s", ColumnType::Utf8)];
     columns.extend(extra.map(|extra| column(extra, ColumnType::Utf8)));
-    TableDef { table: table(), columns, indexes: Vec::new(), valid_time: true, expires: true }
+    TableDef { table: table(), columns, indexes: Vec::new(), valid_time: true, expires: true, place_by: None }
 }
 
 fn column(name: &str) -> Column {

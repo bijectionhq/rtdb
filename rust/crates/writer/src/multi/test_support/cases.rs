@@ -177,6 +177,7 @@ macro_rules! writer_case_helpers {
                 indexes: Vec::new(),
                 valid_time: false,
                 expires: false,
+                place_by: None,
             }
         }
 

@@ -22,7 +22,7 @@ use rtdb_typed::index::projection::VersionId;
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_value::index_key::KeyRange;
 use rtdb_typed::ranked_sections::RankedSectionsAtPlace;
-use rtdb_value::{coord::Version, error::Result, id::Place};
+use rtdb_value::{coord::Version, error::Result, id::{Place, TableRef}};
 
 use rtdb_typed::{filter::ValidSelect, query::Answer, submit::Overflow, total};
 use rtdb_typed::index::section::{SectionKey, WideSummary};
@@ -178,17 +178,18 @@ impl RankedCut {
 }
 
 impl ShardReads {
-    /// Opens the ranked read of `places`, typed place names `locate` places, at `at` (SHARD-v2 ix-routers, I4): each name
+    /// Opens the ranked read of `places`, typed place names `locate` places under the table of `key`, at `at` (SHARD-v2 ix-routers, I4): each name
     /// routes to the shard `owner_at(place, at)` names, the owners' retention is pinned at `at` and each is waited
     /// complete through it ([`ShardReads::pin_cut`]), and each reads its sections of `key` within `range` once, under the
     /// pin. A read of no place is home's, as [`ShardReads::pin_cut_for`] answers it.
     pub async fn ranked_cut(
-        &self, places: &BTreeSet<Vec<u8>>, locate: fn(&[u8]) -> Place, at: Version, source: &SectionSource, key: &SectionKey,
+        &self, places: &BTreeSet<Vec<u8>>, locate: &(dyn Fn(&TableRef, &[u8]) -> Place + Sync), at: Version, source: &SectionSource,
+        key: &SectionKey,
         range: &KeyRange,
     ) -> Result<RankedCut> {
         let mut routed: BTreeMap<ShardId, BTreeSet<Vec<u8>>> = BTreeMap::new();
         for name in places {
-            routed.entry(self.owner_at(locate(name), at)?.shard).or_default().insert(name.clone());
+            routed.entry(self.owner_at(locate(&key.table, name), at)?.shard).or_default().insert(name.clone());
         }
         if routed.is_empty() {
             routed.insert(ShardId::HOME, BTreeSet::new());

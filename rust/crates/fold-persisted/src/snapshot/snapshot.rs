@@ -153,6 +153,9 @@ impl Snapshot {
     /// `table`'s placement class (SHARD-v1 §7): `Home` unless a committed write declared it placed.
     pub fn placement(&self, table: &TableRef) -> &rtdb_value::id::PlacementClass { self.visible.table_catalog.placement(table) }
 
+    /// Whether a committed write declared any table placed.
+    pub fn has_placed_tables(&self) -> bool { self.visible.table_catalog.has_placed() }
+
     /// The erases of this database's lineage chain its reads apply: every version they name at or below their `t_e`
     /// reads as absent, unflushed rows included.
     pub fn lineage_erasures(&self) -> &Arc<rtdb_fold_core::erasure::LineageErasures> { &self.visible.erased }

@@ -447,11 +447,17 @@ pub struct DeadlineOwner {
 }
 
 impl ShardReads {
-    /// The owner of the row stored at `row_key`, resolved from this placement map at its head (`owner_at(place, head)`):
-    /// the shard a due armed under `home` reaches when it fires, whichever shard armed it. A shard whose stream lives in
-    /// home's log holds its slots in `home`; one with its own database holds them there.
-    pub fn deadline_owner(&self, home: uuid::Uuid, row_key: &[u8]) -> Result<DeadlineOwner> {
-        self.deadline_owner_of(home, super::writer::row_place(row_key))
+    /// The owner of the row stored at `row_key` of `table`, resolved from this placement map at its head
+    /// (`owner_at(place, head)`): the shard a due armed under `home` reaches when it fires, whichever shard armed it. A
+    /// shard whose stream lives in home's log holds its slots in `home`; one with its own database holds them there. The
+    /// row's place is located by its table's placement in home's published head; with no home head published here nothing
+    /// is placed that this runtime could resolve, and the row lies at `Home`.
+    pub fn deadline_owner(&self, home: uuid::Uuid, table: &rtdb_value::id::TableRef, row_key: &[u8]) -> Result<DeadlineOwner> {
+        let place = match self.readers.get(&ShardId::HOME).and_then(|reader| reader.head()) {
+            Some(head) => super::writer::row_place(&head, table, row_key),
+            None => rtdb_value::id::Place::Home,
+        };
+        self.deadline_owner_of(home, place)
     }
 
     /// [`Self::deadline_owner`] for a row at `place`: the shard `owner_at(place, head)` names, where the head is the

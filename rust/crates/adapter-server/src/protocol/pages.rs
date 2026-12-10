@@ -273,7 +273,7 @@ mod tests {
     #[async_trait::async_trait]
     impl TypedChangeSource for Recording {
         async fn definition(&self, table: &TableName) -> Outcome<Defined> {
-            Ok(Defined::fresh(TableDef { table: table.clone(), columns: Vec::new(), indexes: Vec::new(), valid_time: false, expires: false }))
+            Ok(Defined::fresh(TableDef { table: table.clone(), columns: Vec::new(), indexes: Vec::new(), valid_time: false, expires: false, place_by: None }))
         }
 
         async fn touches(&self, request: AdapterChangesRequest) -> Outcome<AdapterChanges> {
@@ -336,7 +336,7 @@ mod tests {
     #[async_trait::async_trait]
     impl TypedChangeSource for Labelled {
         async fn definition(&self, table: &TableName) -> Outcome<Defined> {
-            Ok(Defined::fresh(TableDef { table: table.clone(), columns: Vec::new(), indexes: Vec::new(), valid_time: false, expires: false }))
+            Ok(Defined::fresh(TableDef { table: table.clone(), columns: Vec::new(), indexes: Vec::new(), valid_time: false, expires: false, place_by: None }))
         }
 
         async fn touches(&self, request: AdapterChangesRequest) -> Outcome<AdapterChanges> {

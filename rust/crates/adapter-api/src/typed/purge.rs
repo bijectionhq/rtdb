@@ -159,6 +159,7 @@ mod tests {
         };
         submit(&mut db, 1, vec![Mutation::Define(TableDef {
             table: table.clone(), columns: Vec::new(), indexes: Vec::new(), valid_time: false, expires: false,
+            place_by: None,
         })]);
         submit(&mut db, 2, vec![Mutation::Put { table, row: PutRow {
             id: b"one".to_vec(), place: b"home".to_vec(), units: [b"private".to_vec()].into(),

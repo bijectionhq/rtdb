@@ -83,8 +83,12 @@ fn shard_databases(placement: &ShardPlacement) -> Vec<(ShardId, Db)> {
 
 /// The shard that owns `row`'s place at `placement`'s head, and the database that holds that shard's slots: home's own for
 /// home and for a shard whose stream lies in home's log (SHARD-v2 R4).
-fn owner_of(placement: &ShardPlacement, home: Uuid, row: &RowAddress) -> (ShardId, Db) {
-    owner_at_place(placement, home, rtdb_writer::shard::row_place(&row.row_key))
+fn owner_of(head: &rtdb_database::read_capture::CapturedHead, home: Uuid, row: &RowAddress) -> (ShardId, Db) {
+    // A typed row's place is located by its table's placement in the head: `Home` for a table no placement declares.
+    let place = rtdb_value::place::split_key(&row.row_key).map_or(rtdb_value::id::Place::Home, |(name, _)| {
+        head.row_iids(&row.table).place(&rtdb_value::id::EntityId::Binary(name.to_vec()))
+    });
+    owner_at_place(head.shard_placement(), home, place)
 }
 
 fn owner_at_place(placement: &ShardPlacement, home: Uuid, place: rtdb_value::id::Place) -> (ShardId, Db) {
@@ -105,7 +109,7 @@ struct RowDeadlineRead {
 #[async_trait::async_trait]
 pub trait DeadlineOwners: Send + Sync {
     /// `None` where this node cannot resolve it (it holds no writer of `home`); `home` itself where `home` runs one shard.
-    async fn deadline_database(&self, home: Db, row_key: &[u8]) -> Result<Option<Db>>;
+    async fn deadline_database(&self, home: Db, table: &rtdb_value::id::TableRef, row_key: &[u8]) -> Result<Option<Db>>;
 }
 
 /// Decides whether a caller may see one fired deadline: the caller's authority over its table and database.
@@ -275,7 +279,7 @@ impl HeadAccess {
         // The slot lies at the database of the shard that owns the row's place now, never at the giver's stale copy; where
         // the owner cannot be resolved here the due's database is read as before, and a verdict of spurious is withheld.
         let (holder, resolved) = match self.owners.get() {
-            Some(owners) => match owners.deadline_database(due.db, &due.timer.row_key).await? {
+            Some(owners) => match owners.deadline_database(due.db, &due.timer.table, &due.timer.row_key).await? {
                 Some(holder) => (holder, true),
                 None => (due.db, false),
             },
@@ -358,7 +362,7 @@ impl HeadAccess {
         let mut pending = BTreeMap::new();
         for row in selected {
             // The row's slot is where its place's owner holds it now, home's or a shard's own database (SHARD-v2 R12).
-            let (owner, db) = owner_of(&placement, database, &row);
+            let (owner, db) = owner_of(&head, database, &row);
             let roots = match shards.iter().find(|held| held.shard == owner) {
                 Some(held) => held.roots,
                 None => read.roots,
@@ -439,7 +443,7 @@ impl HeadAccess {
                 let complete = scanned.len() < 64;
                 for row in scanned {
                     fired_after = Some(row.key());
-                    if owner_of(&placement, database, &row.row).0 != shard { continue; }
+                    if owner_of(&head, database, &row.row).0 != shard { continue; }
                     // A shard's removal of a row ends its slots in the same append (R12): a slot its database holds is a
                     // live row's. Home's rows are read at home's cut, as at one shard.
                     if shard == ShardId::HOME && !row_is_visible(&head, &files, &row.row).await? { continue; }
@@ -469,7 +473,7 @@ impl HeadAccess {
                             },
                         };
                         if start_after.as_ref().is_none_or(|after| row.key() > *after) && selection.contains(&row.row)
-                            && owner_of(&placement, database, &row.row).0 == shard
+                            && owner_of(&head, database, &row.row).0 == shard
                         {
                             deferred.push((shard, row));
                         }

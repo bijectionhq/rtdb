@@ -174,6 +174,9 @@ impl TableCatalog {
         self.placements.get(table).unwrap_or(&HOME)
     }
 
+    /// Whether any table is declared placed: no table lies off `Home` in a database that places none.
+    pub fn has_placed(&self) -> bool { !self.placements.is_empty() }
+
     /// Every placed table's class, by its oid, as a schema page records them.
     pub fn placements_by_oid(&self) -> Vec<(u32, PlacementClass)> {
         self.placements.iter().filter_map(|(table, class)| Some((self.entries.get(table)?.oid, class.clone()))).collect()

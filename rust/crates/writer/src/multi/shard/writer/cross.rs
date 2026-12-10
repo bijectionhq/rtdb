@@ -288,6 +288,11 @@ impl ShardWriter {
         if !matches!(ready.kind, Kind::Plain | Kind::Granted { .. }) {
             return None;
         }
+        // A typed submission is decided by one owner: one that spans owners is refused at admission
+        // ([`ShardWriter::route`]) until typed cross-shard transactions land (SHARD-v2 §4, lane 2).
+        if ready.transact.adapter_submit().is_some() {
+            return None;
+        }
         let placement = self.head().meta.shard_placement();
         let mut shards: BTreeSet<ShardId> = row_places(&ready.transact, self.head()).into_iter()
             .map(|place| placement.owner(place).shard).collect();

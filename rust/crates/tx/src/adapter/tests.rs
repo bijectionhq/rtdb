@@ -95,6 +95,7 @@ fn def() -> TableDef {
         indexes: Vec::new(),
         valid_time: false,
         expires: false,
+        place_by: None,
     }
 }
 
@@ -499,6 +500,7 @@ fn the_kernel_defines_a_sys_table_and_an_in_guard_over_its_binary_column_judges(
         }],
         valid_time: false,
         expires: false,
+        place_by: None,
     };
     let BatchOutcome::Writes { writes, .. } = outcome(&View::default(), &submit(vec![Mutation::Define(parts.clone())])) else { panic!("writes") };
     assert!(matches!(&writes[0], Write::Define { lineage: Lineage::Fresh, .. }));
@@ -685,6 +687,32 @@ fn a_redefine_changing_a_backfill_is_refused_and_one_omitting_it_keeps_it() {
         Refusal::IncompatibleDefinition { mutation: 0 });
     let BatchOutcome::Writes { writes, .. } = outcome(&view, &submit(vec![Mutation::Define(with_count(None))])) else { panic!("writes") };
     assert!(writes.is_empty(), "omitting the backfill keeps it, so the definition is unchanged");
+}
+
+fn placed_view() -> View {
+    let placed = TableDef { place_by: Some(rtdb_typed::model::PlaceBy::place()), ..def() };
+    View { definitions: [(table(), Defined::fresh(placed))].into(), ..View::default() }
+}
+
+#[test]
+fn a_define_cannot_add_change_or_drop_a_tables_placement() {
+    let placed = TableDef { place_by: Some(rtdb_typed::model::PlaceBy::place()), ..def() };
+    assert_eq!(decide(&defined(), &submit(vec![Mutation::Define(placed.clone())])).unwrap_err(),
+        Refusal::IncompatibleDefinition { mutation: 0 }, "an unplaced table cannot be placed later");
+    assert_eq!(decide(&placed_view(), &submit(vec![Mutation::Define(def())])).unwrap_err(),
+        Refusal::IncompatibleDefinition { mutation: 0 }, "a placed table cannot be unplaced");
+    let other = TableDef { place_by: Some(rtdb_typed::model::PlaceBy { column: "owner".to_owned() }), ..def() };
+    assert_eq!(decide(&placed_view(), &submit(vec![Mutation::Define(other)])).unwrap_err(),
+        Refusal::InvalidMutation { mutation: 0 }, "only a table's own place places it");
+    let BatchOutcome::Writes { writes, .. } = outcome(&placed_view(), &submit(vec![Mutation::Define(placed)])) else { panic!("writes") };
+    assert!(writes.is_empty(), "repeating the placement changes nothing");
+}
+
+#[test]
+fn a_fresh_define_may_place_its_table_by_its_keys_place() {
+    let placed = TableDef { place_by: Some(rtdb_typed::model::PlaceBy::place()), ..def() };
+    let BatchOutcome::Writes { writes, .. } = outcome(&View::default(), &submit(vec![Mutation::Define(placed.clone())])) else { panic!("writes") };
+    assert!(matches!(writes.as_slice(), [Write::Define { def, lineage: Lineage::Fresh, .. }] if *def == placed));
 }
 
 #[test]

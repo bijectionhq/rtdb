@@ -5,7 +5,7 @@
         "rust/crates/writer/src/multi/expiry.rs"
       ],
       "require": {
-        "a shard's pass skips a place another shard owns at its cut, whole (SHARD-v2 R11)": "if\\s*!owns\\(&place\\)\\s*\\{[^}]*?return\\s*Ok\\(Step::Skip\\(Cursor\\s*\\{\\s*index:\\s*table\\.clone\\(\\),\\s*from:\\s*index::place_entries\\(&place\\)\\.1\\s*\\}\\)\\);",
+        "a shard's pass skips a place another shard owns at its cut, whole (SHARD-v2 R11)": "if\\s*!owns\\(&typed\\.table_ref\\(\\),\\s*&place\\)\\s*\\{[^}]*?return\\s*Ok\\(Step::Skip\\(Cursor\\s*\\{\\s*index:\\s*table\\.clone\\(\\),\\s*from:\\s*index::place_entries\\(&place\\)\\.1\\s*\\}\\)\\);",
         "a shard's arming ends with the head and with the placement map it was found at, so a split or a merge inspects again (SHARD-v2 R11)": "Work::Armed\\s*\\{\\s*basis:\\s*checked,\\s*placement:\\s*seen,\\s*next_expiry\\s*\\}\\s*if\\s*basis\\s*==\\s*checked\\s*&&\\s*placement\\s*==\\s*seen\\s*=>\\s*next_expiry,"
       }
     },
@@ -14,7 +14,7 @@
         "rust/crates/writer/src/multi/shard/writer/expiry.rs"
       ],
       "require": {
-        "a shard owns a typed place when its placement map at the cut names the shard its owner (SHARD-v2 R11)": "owned\\.owner_at\\(typed_places\\(name\\),\\s*basis\\)\\.is_ok_and\\(\\|owner\\|\\s*owner\\.shard\\s*==\\s*shard\\)",
+        "a shard owns a typed place when its placement map at the cut names the shard its owner (SHARD-v2 R11)": "owned\\.owner_at\\(locator\\.place\\(table,\\s*name\\),\\s*basis\\)\\.is_ok_and\\(\\|owner\\|\\s*owner\\.shard\\s*==\\s*shard\\)",
         "a page is decided as an ordinary write at the grant the shard takes, never at a clock (SHARD-v2 R11, \u00a76)": "self\\.run\\(&\\[ShardRequest::Plain\\(write\\)\\]\\)\\.await\\.remove\\(0\\)\\?",
         "a page is anchored at the place of its entries, so the shard that owns it runs it (SHARD-v2 R11)": "write\\.anchor\\s*=\\s*anchor;",
         "a shard arms the earliest future expiry among its own places, found by a complete pass at the head and placement it holds (SHARD-v2 R11)": "Work::Armed\\s*\\{\\s*basis,\\s*placement,\\s*next_expiry:\\s*scan\\.next_expiry\\s*\\}"
@@ -25,7 +25,7 @@
         "rust/crates/writer/src/multi/shard/writer.rs"
       ],
       "require": {
-        "the one adapter submission a shard other than home runs is its own expiry sweep (SHARD-v2 R11)": "request\\.adapter_submit\\(\\)\\.is_some_and\\(\\|\\(_,\\s*submit\\)\\|\\s*submit\\.sweep_entries\\(\\)\\.is_none\\(\\)\\)"
+        "an adapter submission is home's alone unless it is an expiry sweep or a typed submission anchored at its owner's place (SHARD-v2 R11)": "request\\.adapter_submit\\(\\)\\.is_some_and\\(\\|\\(_,\\s*submit\\)\\|\\s*submit\\.sweep_entries\\(\\)\\.is_none\\(\\)\\s+&&\\s+request\\.anchor\\.is_home\\(\\)\\)"
       }
     },
     {

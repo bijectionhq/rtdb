@@ -63,6 +63,9 @@ pub const PLACEMENT_LOCALITY: &str = "rtdb.place/locality";
 /// The refusal of a malformed placement class: an empty or internal locality column, or an empty group name.
 pub const PLACEMENT_INVALID: &str = "rtdb.place/invalid";
 
+/// The column of a typed row that holds the place its key carries (SHARD-v2): the column a typed table is placed by.
+pub const KEY_PLACE_COLUMN: &str = "_place";
+
 /// A table's placement class (SHARD-v1 §7), fixed when the table is declared.
 /// `Home` is the class of every table that declares none, whose rows keep the 16-byte iid at `Home`.
 /// `PlaceBy` places each row at `HMAC(K_place, locality value)[..4]`; `Group` places it the same way under the group's
@@ -110,8 +113,13 @@ impl PlacementClass {
     /// Whether a row's place follows from its `_id` alone, so a delete or erase by id can address it.
     pub fn placed_by_id(&self) -> bool { self.column() == Some("_id") }
 
-    /// Refuses [`PLACEMENT_INVALID`] for an empty locality column, an internal column other than `_id`, or an empty
-    /// group name.
+    /// Whether a typed table's rows are placed by the place their keys carry (SHARD-v2): the one column other than `_id`
+    /// an internal column may place a table by, since a typed row's key holds it and it never changes with an update.
+    pub fn placed_by_key_place(&self) -> bool { self.column() == Some(KEY_PLACE_COLUMN) }
+
+    /// Refuses [`PLACEMENT_INVALID`] for an empty locality column, an internal column other than `_id` and
+    /// [`KEY_PLACE_COLUMN`], or an empty group name. The one validation both a SQL `PLACE BY` and a typed definition's
+    /// placement go through.
     pub fn validate(&self) -> Result<()> {
         let invalid = |message: &str| Anomaly::from_code(crate::errors::PLACEMENT_INVALID, message.to_owned());
         if let Self::Group { name, .. } = self && name.is_empty() {
@@ -119,7 +127,9 @@ impl PlacementClass {
         }
         match self.column() {
             Some("") => Err(invalid("A placement needs a locality column")),
-            Some(column) if column.starts_with('_') && column != "_id" => Err(invalid("A table cannot be placed by an internal column")),
+            Some(column) if column.starts_with('_') && column != "_id" && column != KEY_PLACE_COLUMN => {
+                Err(invalid("A table cannot be placed by an internal column"))
+            }
             _ => Ok(()),
         }
     }
@@ -553,5 +563,14 @@ mod placement_tests {
             assert_eq!(class.validate().unwrap_err().code.name, PLACEMENT_INVALID, "{class:?}");
         }
         assert!(PlacementClass::PlaceBy { column: "_id".into() }.validate().is_ok());
+    }
+
+    #[test]
+    fn a_typed_table_is_placed_by_the_place_its_keys_carry() {
+        let class = PlacementClass::PlaceBy { column: KEY_PLACE_COLUMN.into() };
+        assert!(class.validate().is_ok());
+        assert!(class.placed_by_key_place() && !class.placed_by_id());
+        assert!(!PlacementClass::PlaceBy { column: "customer".into() }.placed_by_key_place());
+        assert!(!PlacementClass::Home.placed_by_key_place());
     }
 }

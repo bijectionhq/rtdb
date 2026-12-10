@@ -474,8 +474,14 @@ impl PlacedDatabase {
         self.serve(async {
             let (rows, view) = cancellation.run_until_cancelled(async {
                 let ranked = queries.iter().any(rtdb_typed::read::is_ranked_query);
+                // A table placed across shards has its rows at its owners (SHARD-v2): a read of one reads every owner at
+                // one admitted cut, as a ranked read does. A database of one shard places nothing and reads as before.
+                let placed = self.handle.shard_reads().await?.is_some() && {
+                    let head = self.current_head().await?;
+                    queries.iter().any(|query| !head.row_iids(&query.predicate.table.table_ref()).class().is_home())
+                };
                 let admission = match at {
-                    TypedCut::Head if ranked => Some(self.handle.admit_replica_read(None).await?),
+                    TypedCut::Head if ranked || placed => Some(self.handle.admit_replica_read(None).await?),
                     TypedCut::Head => None,
                     TypedCut::Exact(position) => Some(self.handle.admit_replica_read(Some(position)).await?),
                     TypedCut::AtLeast(min_cut) | TypedCut::ExactApplied(min_cut) =>
@@ -518,7 +524,7 @@ impl PlacedDatabase {
                                 .map_or((None, None), |cut| (Some(cut.digest()), Some(cut.witness))),
                         }
                     };
-                    let shard_reads = if ranked && !head.shard_placement().is_absent() {
+                    let shard_reads = if (ranked || placed) && !head.shard_placement().is_absent() {
                         self.handle.shard_reads().await?
                     } else { None };
                     let rows = read_typed_at(
@@ -538,6 +544,11 @@ impl PlacedDatabase {
     ) -> Result<crate::feeds::AdapterChanges> {
         self.serve(async {
             let head = self.current_head().await?;
+            // The changes of a table placed across shards lie at its owners; home's head holds only its own, so the feed would
+            // answer a partial history: it is refused until a feed merges the owners' (SHARD-v2).
+            if !head.shard_placement().is_absent() && !head.row_iids(&request.table).class().is_home() {
+                return Err(rtdb_writer::shard::cross_shard("The change feed of a table placed across shards reads every owner, which no feed does yet"));
+            }
             let head = self.handle.admit_replica_read(None).await?.mask(&head);
             crate::feeds::read_adapter_changes(&head, &self.storage, &request).await
         }).await

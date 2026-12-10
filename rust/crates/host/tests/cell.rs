@@ -2364,6 +2364,7 @@ async fn family_erasure_due_resolves_idle_members_and_purge_waits_for_each() {
         table: table.clone(),
         columns: vec![ColumnDef { name: "value".to_owned(), ty: ColumnType::Binary, nullable: true, backfill: None }],
         indexes: vec![], valid_time: false, expires: false,
+        place_by: None,
     }), put(1)]).await;
     let (parked, _) = node.fork(parent, "parked", None, None).await.unwrap();
     let (suspended, _) = node.fork(parent, "suspended", None, None).await.unwrap();

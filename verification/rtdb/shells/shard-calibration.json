@@ -5,7 +5,7 @@
         "rust/crates/writer/src/multi/shard/writer/routers.rs"
       ],
       "require": {
-        "a calibration is ordered by the place's owner only, as every router change but a retirement is (SHARD-v2 ix-routers)": "Request::RouterCalibration\\(request\\) => Ok\\(\\(&request\\.id\\.scope\\.place, true\\)\\),",
+        "a calibration is ordered by the place's owner only, as every router change but a retirement is (SHARD-v2 ix-routers)": "Request::RouterCalibration\\(request\\) => Ok\\(\\(&request\\.id\\.scope\\.table,\\s*&request\\.id\\.scope\\.place,\\s*true\\)\\),",
         "a calibration is ordered through the router port, under the owner's epoch, seat and planned ledgers": "self\\.commit_router_kernel\\(planned, Request::RouterCalibration\\(request\\)\\)\\.await",
         "an owner calibrates only the places it owns at its epoch": "owner\\.shard == shard && owner\\.epoch\\.is_none_or\\(\\|held\\| held == epoch\\)",
         "an owner plans its calibration over its own head, for its own places only": "plan_router_maintenance_for\\(&head, &buffers, &memory, &owns, cancelled\\)\\.await\\?;",
@@ -31,7 +31,7 @@
         "rust/crates/tx/src/typed/router_maintenance.rs"
       ],
       "require": {
-        "a generation is calibrated only where the planner's owner test says its place is owned": "let Some\\(activated_at\\) = router\\.activation\\(\\) else \\{ continue \\};\\s*if !owns\\(&scope\\.place\\) \\{ continue; \\}"
+        "a generation is calibrated only where the planner's owner test says its place is owned": "let Some\\(activated_at\\) = router\\.activation\\(\\) else \\{ continue \\};\\s*if !owns\\(&scope\\.table,\\s*&scope\\.place\\) \\{ continue; \\}"
       }
     },
     {

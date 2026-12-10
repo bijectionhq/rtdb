@@ -61,6 +61,19 @@ pub(crate) fn point(lineage_keys: &LineageKeys, table: &TableRef, id: &EntityId)
     ReadKey::Point { table: table.clone(), iid: lineage_keys.table(table).of(id) }
 }
 
+/// Whether `table` is a typed table, never one of the index tables (`name$index`) that hold its entries.
+pub(crate) fn typed_data_table(table: &TableRef) -> bool { rtdb_typed::model::typed_table(&table.schema, &table.table) }
+
+/// The read of the typed row stored at `key` of `table`, whose placement class is `class`, at the iid it lies under
+/// (SHARD-v2): at the place its key carries where the class places the table by it, and at `Home` otherwise. A key that
+/// names no place in a placed table is read at `Home`, where nothing lies: the decision that keys it refuses it.
+pub(crate) fn typed_point(lineage_keys: &LineageKeys, class: &rtdb_value::id::PlacementClass, table: &TableRef, key: &[u8]) -> ReadKey {
+    match crate::typed::placer::row_iid(lineage_keys, class, table, key) {
+        Ok(iid) => ReadKey::Point { table: table.clone(), iid },
+        Err(_) => point(lineage_keys, table, &EntityId::Binary(key.to_vec())),
+    }
+}
+
 /// The read a count constraint over `index` makes, evaluated at `at`.
 pub(crate) fn count_key(range: &CountRange, index: &IndexDefinition, at: Timestamp) -> ReadKey {
     let range_key = if index.is_compound() {
@@ -217,12 +230,18 @@ impl<'a> Reads<'a> {
         self.placed.borrow().get(&(table.clone(), id.clone())).and_then(|row| row.vacated)
     }
 
-    /// The iid `id`'s row of `table` is read under: the one the decision keyed it at, else its iid at `Home`, or at
-    /// the place `_id` gives a table placed by id. Refuses [`PLACEMENT_LOCALITY`] for another placed table's row the
-    /// decision has not keyed, whose locality value it does not know.
+    /// The iid `id`'s row of `table` is read under: the one the decision keyed it at, else its iid at `Home`, at the
+    /// place `_id` gives a table placed by id, or at the place a typed table's key carries when the table is placed by
+    /// its key's place (SHARD-v2): a typed row is read where it was written, whatever the decision has keyed. Refuses
+    /// [`PLACEMENT_LOCALITY`] for another placed table's row the decision has not keyed, whose locality value it does not
+    /// know.
     pub(crate) fn entity_iid(&self, table: &TableRef, id: &EntityId) -> Result<Iid> {
         if let Some(iid) = self.placed_iid(table, id) { return Ok(iid); }
-        rtdb_fold_persisted::live::row_iid(&self.lineage_keys, table, self.catalog.placement(table), id, None)
+        let class = self.catalog.placement(table);
+        if let (true, EntityId::Binary(key)) = (typed_data_table(table) && class.placed_by_key_place(), id) {
+            return crate::typed::placer::row_iid(&self.lineage_keys, class, table, key);
+        }
+        rtdb_fold_persisted::live::row_iid(&self.lineage_keys, table, class, id, None)
     }
 
     fn held(&self, key: ReadKey) -> Result<()> {

@@ -25,7 +25,7 @@ use rtdb_value::{
     coord::{Cut as Basis, TimedCut as Cut},
     error::{Anomaly, Result},
     id::{EntityId, TableRef, TypedRange},
-    index_key::{KeyRange, ordered_place, prefix_range},
+    index_key::{KeyRange, ordered_place, prefix_range, split_ordered_place},
     place::split_key,
     labels::{ReaderScope, RowAccess},
     ordered::StructFields,
@@ -33,7 +33,7 @@ use rtdb_value::{
     value::Value,
 };
 use tokio_util::sync::CancellationToken;
-use rtdb_writer::shard::{RankedCut, SectionSource as ShardSections, ShardReads};
+use rtdb_writer::shard::{PinnedCut, RankedCut, SectionSource as ShardSections, ShardReads, cross_shard};
 
 use crate::feeds::{AdapterChanges, AdapterChangesRequest};
 
@@ -108,8 +108,15 @@ pub(crate) async fn read_typed_at(
     let mut source = DurableSections {
         head, storage, cut, scope, range: captured, units: None,
         derivation: TypedDerivation { definitions: definitions.clone() },
-        shard_read, ranked: None, ranked_pins: Vec::new(),
+        shard_read, ranked: None, ranked_pins: Vec::new(), placed: None,
     };
+    // The rows and index entries of a table placed across owners lie at its owners' places, so a read of it that spans
+    // shards reads every owner at one pinned cut (SHARD-v2): a database of one shard reads its one head, as before.
+    let placed_tables: Vec<TableRef> = names.iter().map(TableName::table_ref)
+        .filter(|table| !head.row_iids(table).class().is_home()).collect();
+    if !placed_tables.is_empty() && !head.shard_placement().is_absent() {
+        source.open_placed(&placed_tables).await?;
+    }
     let result = read::answer(
         &mut source, &mut admission, &definitions, queries, cut, scope,
         head.erasure_fingerprint(), head.incarnation_at(head.cut().basis.position()),
@@ -132,6 +139,46 @@ struct DurableSections<'a> {
     shard_read: Option<(&'a ShardReads, &'a ReadAdmission)>,
     ranked: Option<RoutedRank>,
     ranked_pins: Vec<RankedPin>,
+    /// The owners' heads at one pinned cut, for a read of placed tables that is not ranked.
+    placed: Option<PlacedCut>,
+}
+
+/// The pinned cut of every shard a read of placed tables reads, and each shard's head at it: a placed table's rows and
+/// index entries are read from the owner of their place at the cut, never from home's head alone.
+struct PlacedCut {
+    _cut: Arc<PinnedCut>,
+    heads: BTreeMap<ShardId, CapturedHead>,
+}
+
+impl DurableSections<'_> {
+    /// Whether `table` is placed in this read's catalog and the read spans shards.
+    fn placed_read(&self, table: &TableRef) -> bool {
+        self.placed.is_some() && !self.head.row_iids(table).class().is_home()
+    }
+
+    /// The shard that owned the logical place `name` of `table` at this read's cut.
+    fn owner_of(&self, table: &TableRef, name: &[u8]) -> Result<ShardId> {
+        let (reads, _) = self.shard_read.ok_or_else(missing_rank_owner)?;
+        let place = self.head.row_iids(table).place(&EntityId::Binary(name.to_vec()));
+        Ok(reads.owner_at(place, self.cut.basis.version())?.shard)
+    }
+
+    /// Pins every shard at this read's cut and holds each owner's head, for the reads of `tables`.
+    async fn open_placed(&mut self, tables: &[TableRef]) -> Result<()> {
+        let (reads, admission) = self.shard_read.ok_or_else(missing_rank_owner)?;
+        admission.require_cut(self.cut.basis.position())?;
+        let cut = reads.pin_cut(&reads.every_shard(), self.cut.basis.version()).await?;
+        let mut heads = BTreeMap::new();
+        for part in cut.parts() {
+            let head = CapturedHead::from(part.head().clone());
+            admission.require_resolved_at(head.shard_placement())?;
+            let head = admission.mask_ranked_owner(&head);
+            rtdb_fold_persisted::read::check_erasure_pending(head.fold(), at_owner(&head, self.cut), tables).await?;
+            heads.insert(part.shard(), head);
+        }
+        self.placed = Some(PlacedCut { _cut: Arc::new(cut), heads });
+        Ok(())
+    }
 }
 
 /// Retains the owners' cuts through answer projection.
@@ -236,11 +283,33 @@ impl SectionSource for DurableSections<'_> {
     async fn keys(&self, index: KeyIndex, table: &TableName, ranges: Vec<KeyRange>, budget: &mut ReadBudget)
         -> Result<Seek<Vec<u8>>>
     {
+        let table = index.table(table);
+        if let Some(placed) = self.placed.as_ref().filter(|_| self.placed_read(&table)) {
+            // Each owner answers for the places it owned at the cut: an entry of a place that moved away stays in the giver's head.
+            let tables = BTreeSet::from([table.clone()]);
+            let mut found = Seek { entries: Vec::new(), pages: 0u64, versions: 0u64 };
+            for (owner, head) in &placed.heads {
+                let captured = OrderedRanges::open(head, self.storage, at_owner(head, self.cut), &tables).await?;
+                let seek = seek_ranges(&captured, &table, ranges.clone(), budget).await?;
+                for (id, history) in seek.entries.into_iter().flatten() {
+                    if index == KeyIndex::Units && captured.visible(&table, &history).is_none() { continue; }
+                    let EntityId::Binary(bytes) = id else { continue };
+                    let place = match index {
+                        KeyIndex::Places => split_ordered_place(&bytes).map(|(place, _)| place),
+                        KeyIndex::Units => rtdb_typed::seek::unit_row(&bytes).and_then(|row| split_key(&row).map(|(place, _)| place.to_vec())),
+                    };
+                    if let Some(place) = place && self.owner_of(&table, &place)? != *owner { continue; }
+                    found.entries.push(bytes);
+                }
+                found.pages = found.pages.saturating_add(seek.pages);
+                found.versions = found.versions.saturating_add(seek.versions);
+            }
+            return Ok(found);
+        }
         let captured = match index {
             KeyIndex::Places => &self.range,
             KeyIndex::Units => self.units.as_ref().expect("the typed reader opens the unit indexes it seeks"),
         };
-        let table = index.table(table);
         let found = seek_ranges(captured, &table, ranges, budget).await?;
         let entries = found.entries.into_iter().flatten()
             .filter(|(_, history)| index == KeyIndex::Places || captured.visible(&table, history).is_some())
@@ -253,7 +322,36 @@ impl SectionSource for DurableSections<'_> {
         -> Result<Seek<Vec<(VersionId, AdapterRow)>>>
     {
         let Some(ranked) = &self.ranked else {
-            return seek_rank_rows(self.head, &self.range, self.cut, self.scope, def, ranges, budget).await;
+            let table = def.def.table.table_ref();
+            let Some(placed) = self.placed.as_ref().filter(|_| self.placed_read(&table)) else {
+                return seek_rank_rows(self.head, &self.range, self.cut, self.scope, def, ranges, budget).await;
+            };
+            // A range of one place is its owner's; a range of no one place, every owner's, whose rows are kept where the
+            // owner owned their place at the cut.
+            let tables = BTreeSet::from([table.clone()]);
+            let mut found = Seek { entries: Vec::new(), pages: 0u64, versions: 0u64 };
+            for (owner, head) in &placed.heads {
+                let mut mine = Vec::new();
+                for range in &ranges {
+                    match split_key(&range.0) {
+                        Some((place, _)) if self.owner_of(&table, place)? != *owner => {}
+                        _ => mine.push(range.clone()),
+                    }
+                }
+                if mine.is_empty() { continue; }
+                let captured = OrderedRanges::open(head, self.storage, at_owner(head, self.cut), &tables).await?;
+                let rows = seek_rank_rows(head, &captured, self.cut, self.scope, def, mine, budget).await?;
+                for group in rows.entries {
+                    let mut kept = Vec::with_capacity(group.len());
+                    for found_row in group {
+                        if self.owner_of(&table, &(found_row.1).0.place)? == *owner { kept.push(found_row); }
+                    }
+                    found.entries.push(kept);
+                }
+                found.pages = found.pages.saturating_add(rows.pages);
+                found.versions = found.versions.saturating_add(rows.versions);
+            }
+            return Ok(found);
         };
         let mut by_owner = BTreeMap::<_, Vec<_>>::new();
         for range in ranges {
@@ -277,6 +375,11 @@ impl SectionSource for DurableSections<'_> {
     async fn sections(&self, key: &SectionKey, range: &KeyRange, routers: &[CommittedRouter], budget: &mut ReadBudget)
         -> Result<IndexSections>
     {
+        // The sections of a placed table lie at its owners. A read that is not ranked has no pinned owner to read them from
+        // and would answer from home's head alone, a partial answer: it is refused until the reads that merge them land.
+        if self.ranked.is_none() && self.placed_read(&key.table) {
+            return Err(cross_shard("A read over the index sections of a table placed across shards reads every owner, which only a ranked read does"));
+        }
         if routers.is_empty() {
             self.range.index_sections(key, range, &self.derivation, budget).await
         } else {
@@ -306,7 +409,10 @@ impl SectionSource for DurableSections<'_> {
         let first = bounds.next().expect("nonempty selection");
         let range = bounds.fold(first, |(lo, hi), (next_lo, next_hi)| (lo.min(next_lo), hi.max(next_hi)));
         let storage = ShardSections::new(Arc::clone(self.storage.engine_files()), Arc::clone(budget.0.reservation().budget()));
-        let cut = reads.ranked_cut(places, rtdb_tx::typed::hold_places::home_place, self.cut.basis.version(), &storage, key, &range).await?;
+        // Each place name lies where its table's placement puts it: the one placer, over this head's catalog.
+        let head = self.head;
+        let locate = move |table: &TableRef, name: &[u8]| head.row_iids(table).place(&EntityId::Binary(name.to_vec()));
+        let cut = reads.ranked_cut(places, &locate, self.cut.basis.version(), &storage, key, &range).await?;
         let mut heads = BTreeMap::new();
         let mut owners = BTreeMap::new();
         for part in cut.pinned().parts() {

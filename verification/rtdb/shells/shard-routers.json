@@ -6,7 +6,7 @@
       ],
       "require": {
         "only the place's current owner, at its own epoch, orders a router change (SHARD-v2 ix-routers I3)": "owner\\.shard == self\\.shard && owner\\.epoch\\.is_none_or\\(\\|epoch\\| epoch == self\\.epoch\\)",
-        "a retirement of a held copy is the one router change a shard that is not the owner orders (SHARD-v2 ix-routers I3)": "!matches!\\(request\\.change,\\s*RouterChange::Retire \\{ \\.\\. \\}\\)\\)\\),",
+        "a retirement of a held copy is the one router change a shard that is not the owner orders (SHARD-v2 ix-routers I3)": "!matches!\\(request\\.change,\\s*RouterChange::Retire \\{ \\.\\. \\}\\)\\)\\)",
         "the owner is judged before the grant is asked (SHARD-v2 ix-routers I3)": "self\\.require_router_authority\\(kernel\\)\\?;[\\s\\S]*?self\\.port\\.grant\\(ask\\)",
         "a change planned before a newer erase ledger entry is refused and planned again (SHARD-v2 ix-routers I3)": "if self\\.family\\.overtaken\\(planned\\) \\{\\s*return Err\\(rtdb_fold_persisted::ledger::erase_ledger::overtaken_refusal\\(\\)\\);",
         "a change is decided under the grant of this shard's epoch and seat (SHARD-v2 ix-routers I3)": "self\\.take_granted\\(granted\\)\\.await\\?;\\s*self\\.check_grant\\(&grant\\)\\?;",
@@ -29,7 +29,7 @@
         "rust/crates/tx/src/transact.rs"
       ],
       "require": {
-        "a router lifecycle row is kept where its scope's place lies, never at home (SHARD-v2 ix-routers I3)": "logical\\(effect\\)\\.is_some_and\\(\\|place\\| owns\\(places\\(&place\\)\\)\\)",
+        "a router lifecycle row is kept where its scope's place lies, never at home (SHARD-v2 ix-routers I3)": "logical\\(effect\\)\\.is_some_and\\(\\|\\(table, place\\)\\| owns\\(places\\(head, &table, &place\\)\\)\\)",
         "the router rows the home-class retention kept are replaced by those the logical place retains (SHARD-v2 ix-routers I3)": "retained\\.effects\\.retain\\(\\|effect\\| logical\\(effect\\)\\.is_none\\(\\)\\);"
       }
     },
@@ -39,7 +39,7 @@
       ],
       "require": {
         "a router change goes to the shard that owns its place at home's placement map (SHARD-v2 ix-routers I3)": "let owner = self\\.home\\.placement\\(\\)\\.owner\\(located\\)\\.shard;",
-        "a router change locates its place as the shard writers locate typed places (SHARD-v2 ix-routers I3)": "\\.typed_place\\(&place\\);",
+        "a router change locates its place as the shard writers locate typed places (SHARD-v2 ix-routers I3)": "\\.typed_place\\(&table, &place\\);",
         "every shard that owns a range, and home, retires the copy it holds (SHARD-v2 ix-routers I3)": "\\.filter\\(\\|shard\\| !placement\\.ranges_of\\(\\*shard\\)\\.is_empty\\(\\)\\)\\.collect\\(\\);\\s*shards\\.insert\\(ShardId::HOME\\);",
         "each shard retires in its own stream (SHARD-v2 ix-routers I3)": "let retired = writer\\.retire_routers\\(erased_at,\\s*models\\)\\.await\\?;",
         "a database's witness is the version its last shard retired the model at (SHARD-v2 ix-routers I3)": "\\.and_modify\\(\\|held\\| \\*held = \\(\\*held\\)\\.max\\(at\\)\\)",
@@ -96,7 +96,7 @@
         "rust/crates/writer/src/multi/shard/ranked.rs"
       ],
       "require": {
-        "a ranked read routes each place to the shard that owned it at the read's cut (SHARD-v2 ix-routers I4)": "routed\\.entry\\(self\\.owner_at\\(locate\\(name\\),\\s*at\\)\\?\\.shard\\)",
+        "a ranked read routes each place to the shard that owned it at the read's cut (SHARD-v2 ix-routers I4)": "routed\\.entry\\(self\\.owner_at\\(locate\\(&key\\.table,\\s*name\\),\\s*at\\)\\?\\.shard\\)",
         "a ranked read pins every owning shard under one cut (SHARD-v2 ix-routers I4)": "self\\.pin_cut\\(&routed\\.keys\\(\\)\\.copied\\(\\)\\.collect\\(\\),\\s*at\\)",
         "the ranked read holds its cut until it is dropped (SHARD-v2 ix-routers I4)": "Ok\\(RankedCut \\{ cut,\\s*time,\\s*parts \\}\\)",
         "both phases count the row versions the reader admitted (SHARD-v2 ix-routers I4)": "\\.with_admitted_versions\\(admitted\\.get\\(shard\\)\\)"

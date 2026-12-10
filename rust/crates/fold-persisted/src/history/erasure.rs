@@ -56,27 +56,27 @@ impl DbHead {
 
     /// The kept counts at the logical places `keep` holds, as this head's root and tail hold them now (SHARD-v2 ix-guard,
     /// R28, SHARD-v1 V8): what a handoff of those places carries, whether the erase that counted them lies in the log tail
-    /// or was trimmed below the giver's root.
-    pub fn moved_carries(&self, keep: impl Fn(&[u8]) -> bool) -> KeptCarries {
+    /// or was trimmed below the giver's root. A logical place is named under its table, whose placement locates it.
+    pub fn moved_carries(&self, keep: impl Fn(&TableRef, &[u8]) -> bool) -> KeptCarries {
         self.index.erasure.kept_counts.iter()
-            .filter(|((_, place, _), _)| keep(place))
+            .filter(|((section, place, _), _)| keep(&section.table, place))
             .map(|(key, rows)| (key.clone(), *rows)).collect()
     }
 
     /// This head with the kept counts at the places `keep` holds made exactly `carries`, the giver's: the receiver's state for
     /// the moved places equals the giver's. Idempotent: a handoff repeated changes nothing.
-    pub fn with_handed_carries(&self, keep: impl Fn(&[u8]) -> bool, carries: &KeptCarries) -> Result<Self> {
+    pub fn with_handed_carries(&self, keep: impl Fn(&TableRef, &[u8]) -> bool, carries: &KeptCarries) -> Result<Self> {
         if self.moved_carries(&keep) == *carries {
             return Ok(self.clone());
         }
         let mut next = self.clone();
         let kept = &mut next.index_mut().erasure.kept_counts;
-        let stale: Vec<_> = kept.iter().filter(|((_, place, _), _)| keep(place)).map(|(key, _)| key.clone()).collect();
+        let stale: Vec<_> = kept.iter().filter(|((section, place, _), _)| keep(&section.table, place)).map(|(key, _)| key.clone()).collect();
         for key in stale {
             kept.remove(&key);
         }
         for (key, rows) in carries {
-            if keep(&key.1) && *rows != 0 {
+            if keep(&key.0.table, &key.1) && *rows != 0 {
                 kept.insert(key.clone(), *rows);
             }
         }

@@ -24,23 +24,24 @@ use {
     rtdb_typed::submit::{Evidence, Refusal, SWEEP_PRINCIPAL, Submit, WindowSide},
     rtdb_tx::transact::GuardedWrite,
 };
-use rtdb_value::{error::Result, id::Place};
+use rtdb_tx::{transact::HeadState, typed::placer::{Locator, TypedPlaces}};
+use rtdb_value::{error::Result, id::{Place, TableRef}};
 
 use crate::multi::expiry::{ArmingClock, CLOCK_RETRY_MICROS, Scan, Step, Work, expiry_indexes, expiry_step, sweep_error};
 
 use super::{ShardRequest, ShardWriter};
 
-/// The place a typed row's place name lies at. Typed submissions are home's work, so every typed row lies at home until
-/// typed places are placed: the one function a placement of them replaces.
-pub(crate) fn home_place(_: &[u8]) -> Place { Place::Home }
+/// The place the typed row stored at `row_key` of `table` lies at under `head`'s catalog: where a row deadline's due finds
+/// the shard that owns the row (SHARD-v2 R4), and how a handoff tells which rows it moves (SHARD-v2 R12). `places` locates
+/// the key's place name under the table, [`declared_place`](rtdb_tx::typed::placer::declared_place) in every database. A
+/// key that names no place lies at home.
+pub fn row_place(head: &HeadState, table: &TableRef, row_key: &[u8]) -> Place {
+    row_place_by(&Locator::new(head, rtdb_tx::typed::placer::declared_place), table, row_key)
+}
 
-/// The place the typed row stored at `row_key` lies at: where a row deadline's due finds the shard that owns the row
-/// (SHARD-v2 R4). A key that names no place lies at home.
-pub fn row_place(row_key: &[u8]) -> Place { row_place_by(home_place, row_key) }
-
-/// [`row_place`] with the typed places `places` locate a place name at: how a handoff tells which rows it moves (SHARD-v2 R12).
-pub(crate) fn row_place_by(places: fn(&[u8]) -> Place, row_key: &[u8]) -> Place {
-    split_key(row_key).map_or(Place::Home, |(name, _)| places(name))
+/// [`row_place`] under `locator`, which the placer a writer holds may have replaced.
+pub fn row_place_by(locator: &Locator, table: &TableRef, row_key: &[u8]) -> Place {
+    split_key(row_key).map_or(Place::Home, |(name, _)| locator.place(table, name))
 }
 
 impl ShardWriter {
@@ -50,8 +51,8 @@ impl ShardWriter {
         self
     }
 
-    /// This writer, locating a typed row's place name at `places` ([`home_place`] by default).
-    pub(crate) fn with_typed_places(mut self, places: fn(&[u8]) -> Place) -> Self {
+    /// This writer, locating a typed row's place name at `places` (the declared placement by default).
+    pub(crate) fn with_typed_places(mut self, places: TypedPlaces) -> Self {
         self.typed_places = places;
         self
     }
@@ -114,16 +115,17 @@ impl ShardWriter {
         // The places the shard owns at its cut: every other place is skipped whole.
         let step = {
             let memory = Arc::clone(self.pipeline.durable().memory());
-            let (shard, typed_places) = (self.shard, self.typed_places);
+            let (shard, locator) = (self.shard, Locator::new(&head, self.typed_places));
             let owned = head.meta.shard_placement().clone();
-            let owns = move |name: &[u8]| owned.owner_at(typed_places(name), basis).is_ok_and(|owner| owner.shard == shard);
+            let owns = move |table: &TableRef, name: &[u8]| owned.owner_at(locator.place(table, name), basis).is_ok_and(|owner| owner.shard == shard);
             expiry_step(&head, &self.buffers, &memory, &scan, &owns).await?
         };
         let mut wrote = false;
         match step {
             Step::Page { after, entries } => {
                 if !entries.is_empty() {
-                    let anchor = entries.first().and_then(|entry| split_key(&entry.key)).map_or(Place::Home, |(name, _)| (self.typed_places)(name));
+                    let anchor = entries.first().and_then(|entry| split_key(&entry.key).map(|(name, _)| (self.typed_places)(&head, &entry.table.table_ref(), name)))
+                        .unwrap_or(Place::Home);
                     let database = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(cut.basis.database_id())).bytes();
                     let mut write = GuardedWrite::adapter(SWEEP_PRINCIPAL, Submit::sweep(database, basis, entries));
                     write.anchor = anchor;

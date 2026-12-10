@@ -613,11 +613,12 @@ impl ResolvedTransact {
     }
 
     /// [`Self::retaining_places`], with each router lifecycle row (SHARD-v2 ix-routers) kept where `owns` holds the typed
-    /// place its generation's scope names, `places` locating that name at a [`Place`], instead of at `Home`: a router
-    /// generation follows its logical place across a split, a merge and a seat transfer. Every other effect is retained
+    /// place its generation's scope names, `places` locating that name under the scope's table at a [`Place`], instead
+    /// of at `Home`: a router generation follows its logical place across a split, a merge and a seat transfer. A held
+    /// copy follows its source place and a kept-total carry its row's place the same way. Every other effect is retained
     /// exactly as [`Self::retaining_places`] retains it.
     pub fn retaining_places_and_routers(
-        &self, head: &HeadState, owns: impl Fn(Place) -> bool, places: fn(&[u8]) -> Place,
+        &self, head: &HeadState, owns: impl Fn(Place) -> bool, places: crate::typed::placer::TypedPlaces,
     ) -> Result<Self> {
         use crate::typed::{carry_places::carry_place, hold_places::hold_place, router_places::router_place};
         // A router row lies at its generation's place, a held copy at its source place (SHARD-v2 R33) and a kept-total
@@ -626,7 +627,7 @@ impl ResolvedTransact {
         let mut retained = self.retaining_places(head, &owns)?;
         retained.effects.retain(|effect| logical(effect).is_none());
         retained.effects.extend(self.effects.iter()
-            .filter(|effect| logical(effect).is_some_and(|place| owns(places(&place)))).cloned());
+            .filter(|effect| logical(effect).is_some_and(|(table, place)| owns(places(head, &table, &place)))).cloned());
         Ok(retained)
     }
 

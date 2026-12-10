@@ -12,7 +12,6 @@ use rtdb_fold_persisted::history::{KeptFork, Restore};
 use logkeeper_contract::Lsn;
 use rtdb_log::SegmentLogError;
 use rtdb_value::coord::WriterEpoch;
-use rtdb_value::id::Place;
 use crate::transact::{Receipt, TransactState, TransactionRecord};
 use {
     rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, coord::Version, position::TransactionKey},
@@ -696,7 +695,7 @@ impl Committed {
             let TransactionRecord::Tx(tx) = record;
             let head = self.transactions.head().clone();
             let placement = head.meta.shard_placement().clone();
-            let retained = tx.retaining_places_and_routers(&head, |at| placement.owner(at).shard == ShardId::HOME, home_place)?;
+            let retained = tx.retaining_places_and_routers(&head, |at| placement.owner(at).shard == ShardId::HOME, crate::typed::placer::declared_place)?;
             self.transactions.apply_prefetched(&self.buffers, at.0, TransactionRecord::Tx(retained)).await?;
         }
         if merged {
@@ -1260,11 +1259,6 @@ impl Committed {
         Ok(receipt)
     }
 }
-
-/// Where home's replay locates a router generation's typed place: at `Home`, as every shard writer does until typed places
-/// are placed (`ShardWriter::typed_places`), so a replay of an `Adopted` retains router rows by the rule `apply_tail` and
-/// `fold_copied` apply (SHARD-v2 ix-routers).
-fn home_place(_: &[u8]) -> Place { Place::Home }
 
 /// Whether `record` is one of the cross-shard protocol's (SHARD-v2 §4), which only a multi-stream database holds.
 fn cross_shard(record: &ShardRecord) -> bool {

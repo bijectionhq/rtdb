@@ -479,6 +479,9 @@ impl<'input> StatementBinder<'_, 'input> {
                     },
                 };
                 placement.validate()?;
+                if placement.placed_by_key_place() {
+                    return Err(error("PLACE BY _place places a typed table by its key, and no SQL table has that column"));
+                }
                 Ok(Statement::Ddl(Ddl::CreateTable { table: self.target(&ct.name)?, columns, placement }))
             }
             ast::Statement::CreateIndex(idx) => self.bind_create_index(idx),

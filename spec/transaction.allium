@@ -247,6 +247,12 @@ rule FailSessionTransaction {
 -- at its head before it applies the record, so every replica holds the same entries.
 -- A table defined anew starts a generation whose sections hold every version put since, so every index is sought;
 -- dropping the table leaves its sections unread, and an evolving definition that removes an index stops reading it.
+-- A table defined with place_by is placed across the owners of a sharded database by the place its keys carry (SHARD-v2):
+-- its definition declares the one catalog placement SQL PLACE BY declares, PlaceBy over _place, for the table and for
+-- each of its index tables, and every row and index entry of it lies at the place its key names. A table defined without
+-- place_by stays at Home, unplaced, as every table was before placement.
+-- A typed submission over placed tables is decided by the one shard that owns every place it reaches, and its receipt is
+-- anchored at the least of those places; one that spans owners is refused, until typed cross-shard transactions land.
 -- Typed tables are served by the gRPC service rtdb.data.v1.Data on the pool's one listener, routed by path.
 -- A database request names its database's current name, and the writer epoch it is bound to, in typed request fields.
 -- A Submit call is one session: its first request binds the session's database and writer epoch, and a later request
@@ -521,6 +527,9 @@ rule DefineTypedTable {
 rule RefuseIncompatibleDefinition {
     -- Any other change to a defined table, a changed or newly set backfill on a kept column included, refuses the batch
     -- IncompatibleDefinition; a drop and a define reinstall it.
+    -- A table's placement is part of its definition and never changes: a define that adds, changes or drops place_by is
+    -- refused IncompatibleDefinition, and a define after a drop that does not repeat the placement the catalog holds for the
+    -- table is refused rtdb.place/immutable.
     when: TypedDefinitionIncompatible(submit)
     ensures:
         submit.applied = false

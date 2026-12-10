@@ -1224,6 +1224,7 @@ fn notes_definition() -> rtdb_typed::submit::Mutation {
         indexes: Vec::new(),
         valid_time: false,
         expires: false,
+        place_by: None,
     })
 }
 

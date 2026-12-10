@@ -27,6 +27,7 @@ mod gate;
 mod group;
 mod indexed;
 mod lost_global;
+mod placed;
 mod reads;
 mod rowlife;
 mod remote;

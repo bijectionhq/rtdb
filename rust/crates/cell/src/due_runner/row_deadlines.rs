@@ -463,7 +463,7 @@ mod tests {
         struct Owner(Arc<std::sync::Mutex<Db>>);
         #[async_trait::async_trait]
         impl DeadlineOwners for Owner {
-            async fn deadline_database(&self, _: Db, _: &[u8]) -> Result<Option<Db>> { Ok(Some(*self.0.lock().unwrap())) }
+            async fn deadline_database(&self, _: Db, _: &rtdb_value::id::TableRef, _: &[u8]) -> Result<Option<Db>> { Ok(Some(*self.0.lock().unwrap())) }
         }
 
         let det = rtdb_effects::deterministic::DeterministicEffects::new(
@@ -545,7 +545,7 @@ mod tests {
         struct Owners(Arc<std::sync::Mutex<BTreeMap<Vec<u8>, Db>>>);
         #[async_trait::async_trait]
         impl DeadlineOwners for Owners {
-            async fn deadline_database(&self, _: Db, row_key: &[u8]) -> Result<Option<Db>> {
+            async fn deadline_database(&self, _: Db, _: &rtdb_value::id::TableRef, row_key: &[u8]) -> Result<Option<Db>> {
                 Ok(self.0.lock().unwrap().get(row_key).copied())
             }
         }
@@ -807,6 +807,7 @@ mod tests {
                     indexes: Vec::new(),
                     valid_time: false,
                     expires: false,
+                    place_by: None,
                 }),
                 Mutation::Put {
                     table,
@@ -1030,6 +1031,7 @@ mod tests {
                     indexes: Vec::new(),
                     valid_time: false,
                     expires: false,
+                    place_by: None,
                 }),
                 Mutation::Put {
                     table,
@@ -1236,6 +1238,7 @@ mod tests {
                     indexes: Vec::new(),
                     valid_time: false,
                     expires: false,
+                    place_by: None,
                 }),
                 Mutation::Put {
                     table,

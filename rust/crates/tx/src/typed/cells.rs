@@ -233,6 +233,7 @@ mod tests {
             indexes: Vec::new(),
             valid_time: true,
             expires: true,
+            place_by: None,
         }
     }
 

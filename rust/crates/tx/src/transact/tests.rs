@@ -471,7 +471,7 @@ fn a_router_row_is_retained_where_its_generation_s_place_lies() -> Result<()> {
         adapter_frame: None, receipt_elsewhere: false, appended: None,
     };
     let elsewhere = Place::At([1; 4]);
-    let places = |name: &[u8]| if name == b"alpha" { Place::At([1; 4]) } else { Place::Home };
+    let places: crate::typed::placer::TypedPlaces = |_, _, name| if name == b"alpha" { Place::At([1; 4]) } else { Place::Home };
     let held = |owned: Place| -> Result<Vec<Effect>> {
         Ok(tx.retaining_places_and_routers(&head, |place| place == owned, places)?.effects().to_vec())
     };
@@ -497,7 +497,8 @@ fn a_held_copy_is_retained_where_its_source_place_lies() -> Result<()> {
     let copy = |place: &[u8], id: &[u8]| Effect::Put {
         table: rtdb_typed::model::held_table().table.table_ref(), valid: Interval::ALL,
         cells: StructFields::from([
-            ("_id".into(), Value::Binary(id.to_vec())), ("source_place".into(), Value::Binary(place.to_vec())),
+            ("_id".into(), Value::Binary(id.to_vec())), ("source_table".into(), Value::Utf8("app.items".into())),
+            ("source_place".into(), Value::Binary(place.to_vec())),
         ]),
     };
     let (alpha, beta) = (copy(b"alpha", b"1"), copy(b"beta", b"2"));
@@ -507,7 +508,7 @@ fn a_held_copy_is_retained_where_its_source_place_lies() -> Result<()> {
         adapter_frame: None, receipt_elsewhere: false, appended: None,
     };
     let two = Place::At([2; 4]);
-    let places = |name: &[u8]| if name == b"alpha" { Place::At([2; 4]) } else { Place::Home };
+    let places: crate::typed::placer::TypedPlaces = |_, _, name| if name == b"alpha" { Place::At([2; 4]) } else { Place::Home };
     let held = |owned: Place| -> Result<Vec<Effect>> {
         Ok(tx.retaining_places_and_routers(&head, |place| place == owned, places)?.effects().to_vec())
     };
@@ -516,7 +517,7 @@ fn a_held_copy_is_retained_where_its_source_place_lies() -> Result<()> {
     assert!(home.contains(&beta) && !home.contains(&alpha), "home holds the copies of places it locates at Home only");
     // After a split moves alpha's place from shard 2 to shard 3, the copy follows it.
     let three = Place::At([3; 4]);
-    let moved = |name: &[u8]| if name == b"alpha" { Place::At([3; 4]) } else { Place::Home };
+    let moved: crate::typed::placer::TypedPlaces = |_, _, name| if name == b"alpha" { Place::At([3; 4]) } else { Place::Home };
     let receiver = tx.retaining_places_and_routers(&head, |place| place == three, moved)?;
     assert!(receiver.effects().contains(&alpha));
     let giver = tx.retaining_places_and_routers(&head, |place| place == two, moved)?;
@@ -548,15 +549,15 @@ fn a_kept_total_carry_is_retained_where_its_place_lies() -> Result<()> {
         adapter_frame: None, receipt_elsewhere: false, appended: None,
     };
     let (two, three) = (Place::At([2; 4]), Place::At([3; 4]));
-    let held = |owned: Place, places: fn(&[u8]) -> Place| -> Result<Vec<Effect>> {
+    let held = |owned: Place, places: crate::typed::placer::TypedPlaces| -> Result<Vec<Effect>> {
         Ok(tx.retaining_places_and_routers(&head, |place| place == owned, places)?.effects().to_vec())
     };
-    let before: fn(&[u8]) -> Place = |name| if name == b"alpha" { Place::At([2; 4]) } else { Place::Home };
+    let before: crate::typed::placer::TypedPlaces = |_, _, name| if name == b"alpha" { Place::At([2; 4]) } else { Place::Home };
     let (shard_two, home) = (held(two, before)?, held(Place::Home, before)?);
     assert!(shard_two.contains(&alpha) && !shard_two.contains(&beta), "the owner keeps the carry of its own place only");
     assert!(home.contains(&beta) && !home.contains(&alpha), "home keeps the carries of the places it locates at Home only");
     // After a split moves alpha's place from shard 2 to shard 3, its carry follows it.
-    let moved: fn(&[u8]) -> Place = |name| if name == b"alpha" { Place::At([3; 4]) } else { Place::Home };
+    let moved: crate::typed::placer::TypedPlaces = |_, _, name| if name == b"alpha" { Place::At([3; 4]) } else { Place::Home };
     assert!(held(three, moved)?.contains(&alpha), "the receiver holds the carry of the place it received");
     assert!(!held(two, moved)?.contains(&alpha), "the giver keeps none");
     Ok(())

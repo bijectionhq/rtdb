@@ -39,20 +39,23 @@ use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::{Iid, Place}, tim
 use super::super::port::{Ask, FrameBatch, GrantAsk, Granted, ShardFrame, ShardGrant, is_definite, is_stale, stale};
 use super::{READMISSIONS, ShardWriter, cross};
 
-/// The logical place bytes a router change is about.
-fn scope_place(request: &RouterCommit) -> &[u8] {
+/// The table and logical place bytes a router change is about.
+fn scope_place(request: &RouterCommit) -> (&rtdb_value::id::TableRef, &[u8]) {
     match &request.change {
-        RouterChange::Stage { scope, .. } => &scope.place,
-        RouterChange::Activate { id, .. } | RouterChange::Taint { id } | RouterChange::Retire { id, .. } => &id.scope.place,
+        RouterChange::Stage { scope, .. } => (&scope.table, &scope.place),
+        RouterChange::Activate { id, .. } | RouterChange::Taint { id } | RouterChange::Retire { id, .. } => (&id.scope.table, &id.scope.place),
     }
 }
 
-/// The place a router kernel request is about, and whether only the place's owner may order it: every change but a retirement
-/// is the owner's, a calibration included (SHARD-v2 ix-routers, I3).
-fn kernel_place(kernel: &Request) -> Result<(&[u8], bool)> {
+/// The table and place a router kernel request is about, and whether only the place's owner may order it: every change but a
+/// retirement is the owner's, a calibration included (SHARD-v2 ix-routers, I3).
+fn kernel_place(kernel: &Request) -> Result<(&rtdb_value::id::TableRef, &[u8], bool)> {
     match kernel {
-        Request::Router(request) => Ok((scope_place(request), !matches!(request.change, RouterChange::Retire { .. }))),
-        Request::RouterCalibration(request) => Ok((&request.id.scope.place, true)),
+        Request::Router(request) => {
+            let (table, place) = scope_place(request);
+            Ok((table, place, !matches!(request.change, RouterChange::Retire { .. })))
+        }
+        Request::RouterCalibration(request) => Ok((&request.id.scope.table, &request.id.scope.place, true)),
         _ => Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "The router port orders router requests only")),
     }
 }
@@ -67,8 +70,8 @@ fn kernel_key(kernel: &Request) -> Result<rtdb_tx::transact::TxKey> {
 }
 
 impl ShardWriter {
-    /// The typed place the name `place` lies at, as this shard locates typed rows.
-    pub(crate) fn typed_place(&self, place: &[u8]) -> Place { (self.typed_places)(place) }
+    /// The typed place the name `place` of `table` lies at, as this shard locates typed rows.
+    pub(crate) fn typed_place(&self, table: &rtdb_value::id::TableRef, place: &[u8]) -> Place { (self.typed_places)(self.head(), table, place) }
 
     /// The basis a router change is planned at: this shard's head.
     pub fn router_basis(&self) -> rtdb_value::coord::Cut { self.pipeline.durable().cut().basis }
@@ -83,20 +86,20 @@ impl ShardWriter {
     /// retirement is the owner's, the shard `owner_at` names for the place at this shard's placement map, at this
     /// shard's epoch. A retirement ends a copy of a tainted generation this shard holds, and touches nothing it serves.
     fn require_router_authority(&self, kernel: &Request) -> Result<()> {
-        let (place, owners_only) = kernel_place(kernel)?;
+        let (table, place, owners_only) = kernel_place(kernel)?;
         if !owners_only {
             return Ok(());
         }
-        if !self.owns_router_place(place) {
+        if !self.owns_router_place(table, place) {
             return Err(stale("The router's place is owned by another shard or epoch"));
         }
         Ok(())
     }
 
-    /// Whether this shard, at its epoch, owns the router place `place` at its placement map now: the one test the router port's
-    /// authority and the calibration scheduler share, so a giver never orders or schedules what the receiver now owns.
-    pub(crate) fn owns_router_place(&self, place: &[u8]) -> bool {
-        let owner = self.head().meta.shard_placement().owner(self.typed_place(place));
+    /// Whether this shard, at its epoch, owns the router place `place` of `table` at its placement map now: the one test the
+    /// router port's authority and the calibration scheduler share, so a giver never orders or schedules what the receiver now owns.
+    pub(crate) fn owns_router_place(&self, table: &rtdb_value::id::TableRef, place: &[u8]) -> bool {
+        let owner = self.head().meta.shard_placement().owner(self.typed_place(table, place));
         owner.shard == self.shard && owner.epoch.is_none_or(|epoch| epoch == self.epoch)
     }
 
@@ -143,9 +146,10 @@ impl ShardWriter {
         let planned = self.plan_routers().await?;
         let head = self.pipeline.durable().head().clone();
         let memory = Arc::clone(self.pipeline.durable().memory());
-        let (placement, typed, shard, epoch) = (self.head().meta.shard_placement().clone(), self.typed_places, self.shard, self.epoch);
-        let owns = move |place: &[u8]| {
-            let owner = placement.owner(typed(place));
+        let (placement, locator, shard, epoch) =
+            (self.head().meta.shard_placement().clone(), rtdb_tx::typed::placer::Locator::new(&head, self.typed_places), self.shard, self.epoch);
+        let owns = move |table: &rtdb_value::id::TableRef, place: &[u8]| {
+            let owner = placement.owner(locator.place(table, place));
             owner.shard == shard && owner.epoch.is_none_or(|held| held == epoch)
         };
         let buffers = Arc::clone(&self.buffers);
