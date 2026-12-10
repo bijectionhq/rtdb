@@ -9,6 +9,15 @@ Spec: [writer.allium](../../spec/writer.allium) · Lean namespace: `RTDB.Writer`
 
 ## Ordered queue and group commit
 
+The embedded typed ordering port admits a one-attempt reservation after a caller guard conflict.
+Its footprint is a bounded set of guard predicates and its class is an opaque token.
+The submitting caller provides the set of tokens it yields to, and comparison is token equality.
+A reserved attempt defers only to an earlier turn whose footprint its writes would invalidate and whose token it yields to.
+Lapse is the earlier of the caller deadline and the configured attempt lease.
+Deferred work has no effects, and lapse settles the attempt as `Expired`.
+The grant reports the reservation count and admitted lease duration for charging.
+A dominating writer may wait up to the number of queued reservations on its footprint times the attempt lease.
+
 Every write reaches the writer's Active Object through one ordered queue, typed submits and serving writes included; each queued write carries its origin, which names the order it is decided under (local, scoped, a grant, or a typed submit's bound epoch) and the reply it owes.
 A batchable write (no erase, not validation-only) is decided in arrival order on the speculative head, so a later write's guards read an earlier write's staged effects, and the group's decided writes append as one batch.
 A batchable unscoped write's reads are prefetched on its caller's task: `WriterHandle::order` reads them at the `DecisionSnapshot` the writer publishes beside its status, round by round through the pure decision, before queueing the write.

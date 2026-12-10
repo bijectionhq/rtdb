@@ -29,6 +29,7 @@ use crate::{
     model::{Defined, Row, TableName, ValidTime, Value, held_table},
     query::Query,
     read::{self, AdapterOrigin, ReadResult},
+    reservation::{self, AfterConflict, ClassToken},
     submit::{
         ChangeError, Evidence, ExpiryEntry, Guard, Head, HeldDeadline, Mutation, Predecessor, Refusal, RetainedReceipt,
         Submit, TableChanges, UnitVersion, Write, SWEEP_PAGE_SIZE,
@@ -55,6 +56,21 @@ pub struct MemoryRead {
 
 pub struct RegisteredWitness(WitnessEvidence);
 
+/// One attempt seen by the embedded ordering port.
+#[derive(Debug)]
+pub enum SubmitOrder {
+    Settled(Evidence),
+    Conflict { refusal: Refusal, previous: AfterConflict },
+    Refused(Refusal),
+    ReservationRefused(reservation::Refusal),
+    Deferred { until: Timestamp },
+}
+
+enum OrderedDecision {
+    Settled(Evidence),
+    Deferred { until: Timestamp },
+}
+
 /// A snapshot of one embedded database's passive plane.
 ///
 /// The caller supplies database identity, time and private token key material.
@@ -67,6 +83,8 @@ pub struct MemoryDatabase {
     state: Arc<State>,
     history: BTreeMap<u64, Entry>,
     receipts: BTreeMap<(Digest, Vec<u8>), RetainedReceipt>,
+    reservations: reservation::Book,
+    reservation_limits: Option<reservation::Limits>,
     restores: Vec<(u64, u64)>,
     erasures: Arc<Mutex<purge::Family>>,
     masked_armings: BTreeSet<uuid::Uuid>,
@@ -144,7 +162,8 @@ impl MemoryDatabase {
         let history = BTreeMap::from([(birth, Entry { state: Arc::clone(&state), delta: IndexDelta::new(), changes: BTreeMap::new(), feed: Vec::new() })]);
         Self {
             id, key, head: birth, retention: retention::Retention::at(birth), state, history, erasures,
-            receipts: BTreeMap::new(), restores: Vec::new(), masked_armings: BTreeSet::new(), member: Some(member),
+            receipts: BTreeMap::new(), reservations: reservation::Book::default(), reservation_limits: None,
+            restores: Vec::new(), masked_armings: BTreeSet::new(), member: Some(member),
         }
     }
 
@@ -194,6 +213,7 @@ impl MemoryDatabase {
         let mut family = self.erasures.lock().expect("memory erase ledger");
         let member = family.join(DatabaseId(id), Some(DatabaseId(self.id)))?;
         let mut child = Self::born(id, token_key, at, state, Arc::clone(&self.erasures), member);
+        child.reservation_limits = self.reservation_limits;
         let erased = family.closed_units(DatabaseId(id));
         if !erased.is_empty() { child.purge_payloads(&erased); }
         self.retention.fork(at, &mut child.retention);
@@ -213,6 +233,7 @@ impl MemoryDatabase {
             wholesale: Some(Version(marker)), ..TableChanges::default()
         })).collect();
         self.restores.push((cap, marker));
+        self.reservations.clear();
         self.publish(marker, state, IndexDelta::new(), changes, Vec::new());
         Ok(self.cut())
     }
@@ -228,6 +249,7 @@ impl MemoryDatabase {
         self.state = Arc::default();
         self.history.clear();
         self.receipts.clear();
+        self.reservations.clear();
         self.retention = retention::Retention::default();
         self.masked_armings.clear();
         self.member = None;
@@ -263,6 +285,70 @@ impl MemoryDatabase {
     }
 
     pub fn submit(&mut self, request: &Submit, principal: Digest, visibility: &DecisionVisibility, time: Timestamp) -> Result<Evidence, Refusal> {
+        match self.decide_ordered(request, principal, visibility, time, None, &BTreeSet::new())? {
+            OrderedDecision::Settled(evidence) => Ok(evidence),
+            OrderedDecision::Deferred { .. } => unreachable!("a submission with no class tokens cannot yield"),
+        }
+    }
+
+    pub fn with_reservation_limits(mut self, limits: reservation::Limits) -> Self {
+        self.reservation_limits = Some(limits);
+        self
+    }
+
+    /// Acquires a turn before the next attempt reads, using the caller's most recent conflict evidence.
+    pub fn reserve_after_conflict(
+        &mut self, previous: AfterConflict, footprint: Vec<Predicate>, class: ClassToken,
+        now: Timestamp, deadline: Timestamp,
+    ) -> Result<reservation::Grant, reservation::Refusal> {
+        if self.member.is_none() { return Err(reservation::Refusal::InvalidTicket); }
+        let limits = self.reservation_limits.ok_or(reservation::Refusal::Disabled)?;
+        if footprint.len() > crate::submit::SUBMIT_ENVELOPE.max_guards as usize || footprint.iter().any(|predicate| {
+            self.state.tables.get(&predicate.table).is_none_or(|table| predicate.check(&table.def.def).is_err())
+        }) {
+            return Err(reservation::Refusal::InvalidFootprint);
+        }
+        self.reservations.reserve(self.id, self.state.incarnation, previous, footprint, class, now, deadline, limits)
+    }
+
+    /// A deferred decision has no effects. The owner may order it again after the earlier turn ends or lapses.
+    pub fn submit_ordered(
+        &mut self, request: &Submit, principal: Digest, visibility: &DecisionVisibility, time: Timestamp,
+        order: &reservation::Order<'_>,
+    ) -> SubmitOrder {
+        if self.receipts.contains_key(&(principal, request.retry_key.clone())) {
+            return match self.submit(request, principal, visibility, time) {
+                Ok(evidence) => SubmitOrder::Settled(evidence),
+                Err(refusal) => SubmitOrder::Refused(refusal),
+            };
+        }
+        let turn = match self.reservations.admit(self.id, principal, order.attempt, time) {
+            Ok(turn) => turn,
+            Err(refusal) => return SubmitOrder::ReservationRefused(refusal),
+        };
+        match self.decide_ordered(request, principal, visibility, time, turn, &order.yields_to) {
+            Ok(OrderedDecision::Settled(evidence)) => {
+                self.reservations.finish(turn);
+                SubmitOrder::Settled(evidence)
+            }
+            Ok(OrderedDecision::Deferred { until }) => SubmitOrder::Deferred { until },
+            Err(refusal @ Refusal::AssertFailed { .. }) => SubmitOrder::Conflict {
+                refusal, previous: {
+                    self.reservations.finish(turn);
+                    AfterConflict { database: self.id, principal, incarnation: self.state.incarnation }
+                },
+            },
+            Err(refusal) => {
+                self.reservations.finish(turn);
+                SubmitOrder::Refused(refusal)
+            }
+        }
+    }
+
+    fn decide_ordered(
+        &mut self, request: &Submit, principal: Digest, visibility: &DecisionVisibility, time: Timestamp,
+        turn: Option<u64>, yields_to: &BTreeSet<ClassToken>,
+    ) -> Result<OrderedDecision, Refusal> {
         if self.member.is_none() { return Err(Refusal::UnknownTable); }
         let family = Arc::clone(&self.erasures);
         let mut family = family.lock().expect("memory erase ledger");
@@ -276,8 +362,8 @@ impl MemoryDatabase {
             }
             Ok(time)
         })? {
-            Resolution::Replay(recorded) => return Ok(recorded.into()),
-            Resolution::Validated { head, branch } => return Ok(Evidence::Validated { head, branch }),
+            Resolution::Replay(recorded) => return Ok(OrderedDecision::Settled(recorded.into())),
+            Resolution::Validated { head, branch } => return Ok(OrderedDecision::Settled(Evidence::Validated { head, branch })),
             Resolution::Append(prepared) => prepared,
         };
         let position = prepared.position().0;
@@ -286,6 +372,9 @@ impl MemoryDatabase {
         let mut effects = Effects::default();
         let head = self.head_at(position, state.time);
         let evidence = state.apply(self.id, request, &prepared, head, &erased, &mut effects)?;
+        if let Some(until) = self.reservations.next_turn(turn, yields_to, &effects.changes) {
+            return Ok(OrderedDecision::Deferred { until });
+        }
         if let Some(recorded) = evidence.recorded(head) {
             self.receipts.insert((principal, request.retry_key.clone()), RetainedReceipt::Comparable { fingerprint: *prepared.fingerprint(), recorded });
         }
@@ -303,7 +392,7 @@ impl MemoryDatabase {
         };
         self.publish(position, state, effects.delta, effects.changes, effects.feed);
         if erasing { self.settle_issued(&mut family, Version(position), time); }
-        Ok(evidence)
+        Ok(OrderedDecision::Settled(evidence))
     }
 
     fn next_cut(&self, time: Timestamp) -> Result<u64> {
@@ -948,6 +1037,60 @@ mod tests {
         let mut invalid = sealed;
         *invalid.last_mut().unwrap() ^= 1;
         assert_eq!(check(&mut db, 7, invalid), Err(Refusal::InvalidReadWitness));
+    }
+
+    #[test]
+    fn reservation_waits_are_fifo_and_lapse_without_applying() {
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]).with_reservation_limits(reservation::Limits {
+            outstanding: std::num::NonZeroU32::new(2).unwrap(), attempt_lease_micros: std::num::NonZeroU64::new(10).unwrap(),
+        });
+        apply(&mut db, 1, vec![definition()]);
+        apply(&mut db, 2, vec![put(1, "initial", b"subject")]);
+        let database_id = LogId::of(DatabaseId(db.id)).bytes();
+        let predicate = text().predicate;
+        let visibility = DecisionVisibility::unrestricted();
+        let writer = [4; 32];
+        let early = ClassToken([5; 32]);
+        let late = ClassToken([6; 32]);
+        let conflict = |db: &mut MemoryDatabase, time: u8| {
+            let request = Submit {
+                database_id, retry_key: vec![time; 16], guards: vec![Guard::Absent { predicate: predicate.clone() }],
+                ops: Vec::new(), alternative: None, within: None,
+            };
+            let SubmitOrder::Conflict { previous, .. } = db.submit_ordered(
+                &request, writer, &visibility, Timestamp(i64::from(time)), &reservation::Order::default(),
+            ) else { panic!("expected a caller guard conflict"); };
+            previous
+        };
+        let previous = conflict(&mut db, 3);
+        let first = db.reserve_after_conflict(previous, vec![predicate.clone()], early, Timestamp(3), Timestamp(9)).unwrap();
+        assert_eq!((first.lapse, first.count, first.lease_micros), (Timestamp(9), 1, 6));
+        let previous = conflict(&mut db, 4);
+        let second = db.reserve_after_conflict(previous, vec![predicate.clone()], late, Timestamp(4), Timestamp(20)).unwrap();
+        assert_eq!((second.lapse, second.lease_micros), (Timestamp(14), 10));
+        let write = |key| Submit {
+            database_id, retry_key: vec![key; 16], guards: Vec::new(),
+            ops: vec![put(1, "changed", b"subject")], alternative: None, within: None,
+        };
+        let early_yield = reservation::Order { attempt: Some(&second.ticket), yields_to: [early].into() };
+        let later_yield = reservation::Order { attempt: Some(&first.ticket), yields_to: [late].into() };
+        let neither = reservation::Order::default();
+        let predecessor = db.cut();
+        assert!(matches!(db.submit_ordered(&write(5), writer, &visibility, Timestamp(5), &early_yield),
+            SubmitOrder::Deferred { until: Timestamp(9) }));
+        assert_eq!(db.cut(), predecessor);
+        assert!(matches!(db.submit_ordered(&write(6), writer, &visibility, Timestamp(6), &neither), SubmitOrder::Settled(_)));
+        assert!(matches!(db.submit_ordered(&write(7), writer, &visibility, Timestamp(7), &later_yield), SubmitOrder::Settled(_)));
+        assert!(matches!(db.submit_ordered(&write(5), writer, &visibility, Timestamp(8), &early_yield), SubmitOrder::Settled(_)));
+        let previous = conflict(&mut db, 9);
+        let lapsed = db.reserve_after_conflict(previous, vec![predicate], early, Timestamp(9), Timestamp(11)).unwrap();
+        let predecessor = db.cut();
+        let order = reservation::Order { attempt: Some(&lapsed.ticket), yields_to: Default::default() };
+        assert!(matches!(db.submit_ordered(&write(10), writer, &visibility, Timestamp(11), &order),
+            SubmitOrder::ReservationRefused(reservation::Refusal::Expired)));
+        assert_eq!(db.cut(), predecessor);
+        assert!(matches!(db.submit_ordered(&write(5), writer, &visibility, Timestamp(15), &early_yield), SubmitOrder::Settled(_)));
+        assert_eq!(db.cut(), predecessor);
     }
 
     #[test]

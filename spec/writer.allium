@@ -36,6 +36,12 @@ use "./read.allium" as read
 -- If another write moves the head during the pass, the writer inspects again after finishing the pass.
 -- Otherwise the writer's next due time is the earliest future expiry found across all places, and none when no future entry exists.
 -- A successor writer reconstructs the schedule from its admitted head.
+-- Embedded ordering can reserve one attempt on the guard footprint after a caller guard conflict.
+-- A turn lapses at the earlier of the caller's deadline and the configured attempt lease.
+-- A submission that would invalidate an earlier intersecting turn defers only if it yields to that turn's opaque class token.
+-- Only earlier turns can hold a reserved attempt, so the order of dependency edges rules out cycles.
+-- A lapsed attempt has an Expired result and applies no effects.
+-- The grant reports one reservation and the admitted lease duration for charging.
 
 value RetryKey {
     namespace: String

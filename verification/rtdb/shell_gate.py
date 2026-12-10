@@ -12204,6 +12204,24 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_embedded_reservations_defer_in_one_direction_and_expire_without_publication(self):
+        shell = "embedded-reservation"
+        for law, original, replacement in (
+            ("only a strictly earlier intersecting turn with a yielded token blocks a reserved attempt",
+             "sequence < own", "sequence != own"),
+            ("only a strictly earlier intersecting turn with a yielded token blocks a reserved attempt",
+             "yields_to.contains(&other.class)", "true"),
+            ("lapse is the earlier of the deadline and attempt lease",
+             "deadline.min(Timestamp(now.0.saturating_add(lease)))", "deadline"),
+            ("a lapsed ticket refuses before looking up an admitted turn",
+             "if ticket.lapse <= now { return Err(Refusal::Expired); }", ""),
+            ("a deferred attempt publishes neither a receipt nor the candidate state",
+             "return Ok(OrderedDecision::Deferred { until });", ""),
+            ("a recorded retry precedes reservation admission",
+             "if self.receipts.contains_key(&(principal, request.retry_key.clone())) {", "if false {"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_owner_declared_codes_keep_their_text_and_kind(self):
         for shell, law, original, replacements in OWNER_CODES:
             with self.subTest(shell=shell, law=law):

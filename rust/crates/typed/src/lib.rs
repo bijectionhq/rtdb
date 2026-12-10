@@ -19,6 +19,7 @@ pub mod judge;
 pub mod submit;
 pub mod interest;
 pub mod memory;
+pub mod reservation;
 
 pub use model::RouterScheme;
 pub mod purge;

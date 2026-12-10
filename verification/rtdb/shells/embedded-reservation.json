@@ -1,0 +1,19 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/typed/src/reservation.rs"],
+      "require": {
+        "only a strictly earlier intersecting turn with a yielded token blocks a reserved attempt": "(?s)own_turn\\.is_none_or\\(\\|own\\| sequence < own\\) && yields_to\\.contains\\(&other\\.class\\).*?other\\.footprint\\.iter\\(\\)\\.any",
+        "lapse is the earlier of the deadline and attempt lease": "let lapse = deadline\\.min\\(Timestamp\\(now\\.0\\.saturating_add\\(lease\\)\\)\\);",
+        "a lapsed ticket refuses before looking up an admitted turn": "if ticket\\.lapse <= now \\{ return Err\\(Refusal::Expired\\); \\}\\s*match self\\.entries\\.get"
+      }
+    },
+    {
+      "paths": ["rust/crates/typed/src/memory.rs"],
+      "require": {
+        "a deferred attempt publishes neither a receipt nor the candidate state": "(?s)let evidence = state\\.apply\\(self\\.id, request, &prepared, head, &erased, &mut effects\\)\\?;\\s*if let Some\\(until\\) = self\\.reservations\\.next_turn\\(turn, yields_to, &effects\\.changes\\) \\{\\s*return Ok\\(OrderedDecision::Deferred \\{ until \\}\\);.*?self\\.receipts\\.insert.*?self\\.publish",
+        "a recorded retry precedes reservation admission": "(?s)if self\\.receipts\\.contains_key\\(&\\(principal, request\\.retry_key\\.clone\\(\\)\\)\\) \\{\\s*return match self\\.submit\\(request, principal, visibility, time\\).*?let turn = match self\\.reservations\\.admit"
+      }
+    }
+  ]
+}
