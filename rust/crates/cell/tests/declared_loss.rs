@@ -119,7 +119,8 @@ impl HeadAuthority for QuietHeads {
         self.monotonic.sleep(Duration::from_millis(QUIET_MS)).await;
         Ok(())
     }
-    async fn moved_standing(&self, _: Db, _: &Pool) -> Result<Standing> { Ok(Standing::default()) }
+    async fn moved_standing(&self, _: Db, _: &Pool) -> Result<(u64, u64, Standing)> { Ok((0, 0, Standing::default())) }
+    async fn retire_moved_dues(&self, _: Db, _: &Pool) -> Result<()> { Ok(()) }
     async fn run_hygiene(&self, _: Db) -> Result<()> { Ok(()) }
     async fn roll(&self, _: Db, _: Reopening) -> Result<Rolled> { Ok(Rolled::Kept) }
     async fn release(&self, _: Db) {}

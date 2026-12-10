@@ -147,6 +147,23 @@ impl DueKind {
 
     /// `orphan` and `fence`: the id is a segment's, and the body carries the [`SegmentSubject`] it fences.
     pub fn is_segment(self) -> bool { matches!(self, Self::Orphan | Self::Fence) }
+
+    /// Database obligations follow the database. Pool-local admission, seat and cleanup work
+    /// still refers to the source objects that its invitation was armed to check.
+    fn follows_database(self) -> bool {
+        match self {
+            Self::Erasure | Self::ResolveFamily | Self::Collect | Self::Sweep | Self::PinExpiry
+            | Self::Source | Self::RowDeadline | Self::RowExpiry | Self::LeaseRelease | Self::AfterErase => true,
+            Self::Orphan | Self::Fence | Self::Awake | Self::Unbound | Self::Fork | Self::ForkStaging
+            | Self::ForkEdge | Self::Dispose | Self::RegisterDisposal => false,
+        }
+    }
+
+    /// For these invitations the subject's token is part of the obligation's identity.
+    fn keeps_id_when_retimed(self) -> bool {
+        matches!(self, Self::Source | Self::RegisterDisposal | Self::RowDeadline | Self::ResolveFamily
+            | Self::LeaseRelease | Self::AfterErase)
+    }
 }
 
 /// One timer's logical identity. The id names a database, or a segment for `orphan` and `fence`.
@@ -241,6 +258,10 @@ impl DueMarker {
         uuid::Uuid::try_parse(self.subject()).ok().filter(|_| self.subject().len() == 32).map(Db)
     }
 
+    pub(crate) fn moving_database(&self) -> Option<Db> {
+        if self.kind.follows_database() { self.db() } else { None }
+    }
+
     fn hash(&self) -> u64 {
         let digest = Sha256::digest(format!("{}/{}/{}", self.id, self.kind.as_str(), self.at.max(0)).as_bytes());
         u64::from_be_bytes(digest[..8].try_into().expect("a SHA-256 digest has eight bytes"))
@@ -262,12 +283,17 @@ impl DueMarker {
     /// This marker moved to `at` by [`DueRegisters::retime`]. A kind that is one item per subject keeps its id; any other
     /// takes the successor generation as its token, so a retimed marker never collides with another armed at that instant.
     fn retimed(&self, at: Millis, generation: uuid::Uuid) -> Self {
-        let id = match self.kind {
-            DueKind::Source | DueKind::RegisterDisposal | DueKind::RowDeadline | DueKind::ResolveFamily | DueKind::LeaseRelease
-            | DueKind::AfterErase => self.id.clone(),
-            _ => format!("{}.{}", self.subject(), generation.simple()),
+        let id = if self.kind.keeps_id_when_retimed() {
+            self.id.clone()
+        } else {
+            format!("{}.{}", self.subject(), generation.simple())
         };
         Self { at: at.max(0), id, ..self.clone() }
+    }
+
+    fn moved_to(&self, pool: &Pool, deadline: Millis) -> Self {
+        let id = if self.kind.keeps_id_when_retimed() { &self.id } else { self.subject() };
+        Self { pool: pool.clone(), at: deadline, kind: self.kind, id: id.to_owned() }
     }
 
     fn from_index(pool: &Pool, subject: &str, key: &str) -> Option<Self> {
@@ -603,6 +629,11 @@ pub struct DueRegisters<'a> {
 }
 
 pub(crate) const REPAIR_PAGE: usize = 128;
+
+enum MoveInvitations<'a> {
+    StageIn(&'a Pool),
+    RetireFromSource,
+}
 
 pub(crate) struct DueRepairPage {
     pub after: Option<String>,
@@ -1064,9 +1095,55 @@ impl DueRegisters<'_> {
         Ok(ArmedDeadlinePage { deadlines, resume: None })
     }
 
-    pub async fn copy_to(&self, marker: &DueMarker, pool: &Pool) -> Result<()> {
-        if let Some(entry) = self.entry(marker).await? {
-            self.arm_body(&DueMarker { pool: pool.clone(), ..marker.clone() }, entry.body).await?;
+    /// Stages the queue of a sealed database or shard database before its destination is published.
+    pub(crate) async fn stage_database_move(&self, from: &Pool, to: &Pool, db: Db) -> Result<()> {
+        self.move_invitations(from, db, MoveInvitations::StageIn(to)).await
+    }
+
+    /// Retires source invitations after the destination is authoritative.
+    pub(crate) async fn retire_database_move(&self, from: &Pool, db: Db) -> Result<()> {
+        self.move_invitations(from, db, MoveInvitations::RetireFromSource).await
+    }
+
+    async fn move_invitations(&self, from: &Pool, db: Db, operation: MoveInvitations<'_>) -> Result<()> {
+        let subject = db.to_string();
+        self.move_subject(from, db, &subject, &operation).await?;
+        let root = ControlFamily::DueItemState.prefix(from.as_str(), &[])?.into_string();
+        let prefix = format!("{root}{subject}-");
+        let mut after = None;
+        loop {
+            let keys = self.store.list(&prefix, after.as_deref(), REPAIR_PAGE).await?;
+            for key in &keys {
+                let subject = key.strip_prefix(&root).ok_or_else(|| invalid_key(key))?;
+                self.move_subject(from, db, subject, &operation).await?;
+            }
+            if keys.len() < REPAIR_PAGE { return Ok(()); }
+            after = keys.into_iter().last();
+        }
+    }
+
+    async fn move_subject(&self, from: &Pool, db: Db, subject: &str, operation: &MoveInvitations<'_>) -> Result<()> {
+        let key = subject_key(from, subject)?;
+        while let Some(index) = read_env::<MarkerIndex>(self.store, &key, DUE_FORMAT).await? {
+            let mut found = false;
+            for (item, entry) in index.value {
+                let marker = DueMarker::from_index(from, subject, &item).ok_or_else(|| invalid_key(&key))?;
+                if marker.moving_database() != Some(db) { continue; }
+                found = true;
+                match operation {
+                    MoveInvitations::StageIn(to) => {
+                        if entry.body.claim.is_some() {
+                            return Err(rtdb_log::log_error(logkeeper_contract::Refusal::Busy));
+                        }
+                        let destination = marker.moved_to(to, entry.body.deadline);
+                        self.arm_indexed(&destination, entry.body, marker.kind == DueKind::Source).await?;
+                    }
+                    MoveInvitations::RetireFromSource => self.clear_disposed(&marker).await?,
+                }
+            }
+            if !found || matches!(operation, MoveInvitations::StageIn(_)) {
+                break;
+            }
         }
         Ok(())
     }
@@ -1445,6 +1522,47 @@ mod tests {
             assert!(!timers.current(&work).await.unwrap(), "the retired generation is never fired again");
             work = retimed.work;
         }
+    }
+
+    #[tokio::test]
+    async fn a_pool_move_copies_one_occurrence_and_waits_out_a_source_claim() {
+        let registers = Registers::in_memory();
+        let timers = registers.timers();
+        let (from, to) = (Pool::new("source"), Pool::new("destination"));
+        let (home, shard, other) = (db(1), db(2), db(3));
+        let collect = DueMarker::of_db(from.clone(), 20, DueKind::Collect, home);
+        let awake = DueMarker::of_db(from.clone(), 20, DueKind::Awake, home);
+        let family = DueMarker::family_resolution(from.clone(), shard, 17);
+        let elsewhere = DueMarker::of_db(from.clone(), 20, DueKind::Sweep, other);
+        for marker in [&collect, &awake, &family, &elsewhere] {
+            timers.arm(marker, "source").await.unwrap();
+        }
+        let work = timers.due(&from, &collect.prefix(), collect.at, 8).await.unwrap()
+            .into_iter().find(|work| work.marker == collect).unwrap();
+        let owner = NodeId::new("source");
+        let claimed = timers.retime(&work, 100, Attempt::Claim { by: &owner }).await.unwrap().unwrap();
+        let destination_collect = DueMarker::of_db(to.clone(), 20, DueKind::Collect, home);
+        assert!(timers.stage_database_move(&from, &to, home).await.is_err());
+        assert!(!timers.armed(&destination_collect).await.unwrap());
+        let retimed = timers.retime(&claimed.work, 120, Attempt::Wait).await.unwrap().unwrap();
+
+        for _ in 0..2 {
+            timers.stage_database_move(&from, &to, home).await.unwrap();
+            timers.stage_database_move(&from, &to, shard).await.unwrap();
+        }
+        assert_eq!(timers.markers_of(&to, collect.subject()).await.unwrap(), [destination_collect]);
+        assert_eq!(timers.markers_of(&to, family.subject()).await.unwrap(), [DueMarker::family_resolution(to.clone(), shard, 17)]);
+        assert!(timers.markers_of(&to, elsewhere.subject()).await.unwrap().is_empty());
+        assert!(timers.armed(&retimed.work.marker).await.unwrap());
+
+        for _ in 0..2 {
+            timers.retire_database_move(&from, home).await.unwrap();
+            timers.retire_database_move(&from, shard).await.unwrap();
+        }
+        assert!(!timers.armed(&retimed.work.marker).await.unwrap());
+        assert!(!timers.armed(&family).await.unwrap());
+        assert!(timers.armed(&awake).await.unwrap());
+        assert!(timers.armed(&elsewhere).await.unwrap());
     }
 
     #[tokio::test]

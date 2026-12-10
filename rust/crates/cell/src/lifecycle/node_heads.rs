@@ -108,6 +108,9 @@ impl HeadAuthority for NodeHeads {
                     let (_, position, _) = self.heads.read_standing(db).await?;
                     retarget(decision, position)
                 };
+                if let TerminalDecision::Moved { to_pool, .. } = &decision {
+                    self.seats.require_moved_shards(db, version, &Pool::new(to_pool)).await?;
+                }
                 if matches!(decision, TerminalDecision::Dropped { .. }) {
                     let due = self.seats.derive(db, Disposition::Ended(EndDisposition::Dropped)).await?;
                     self.seats.report_due(db, ReportPosition::cover(version + 1), &due).await?;
@@ -242,8 +245,12 @@ impl HeadAuthority for NodeHeads {
         Ok(())
     }
 
-    async fn moved_standing(&self, db: Db, from_pool: &Pool) -> Result<Standing> {
+    async fn moved_standing(&self, db: Db, from_pool: &Pool) -> Result<(u64, u64, Standing)> {
         self.heads.moved_standing(db, from_pool).await
+    }
+
+    async fn retire_moved_dues(&self, db: Db, to_pool: &Pool) -> Result<()> {
+        self.seats.retire_moved_dues(db, &self.pools.of(to_pool)?).await
     }
 
     async fn run_hygiene(&self, db: Db) -> Result<()> {

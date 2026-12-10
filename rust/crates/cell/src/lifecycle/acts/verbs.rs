@@ -834,17 +834,17 @@ impl LifecycleActs {
     /// both reports of the destination's derivation, and binds `name` here after the seal. The
     /// route still names `from_pool`: the desk moves it once this name binds.
     pub async fn adopt(&self, db: Db, name: Option<&DatabaseName>, from_pool: Pool) -> Result<LifecycleOutcome> {
-        let (version, lsn, _) = self.heads.read_standing(db).await?;
-        let carried = self.heads.moved_standing(db, &from_pool).await?;
+        let (source_version, lsn, carried) = self.heads.moved_standing(db, &from_pool).await?;
+        let version = source_version.checked_add(1).ok_or_else(|| rtdb_log::log_error(logkeeper_contract::Refusal::Corrupted))?;
         let next_standing = carried
-            .step(StandingEvent::PoolMove { next_head_version: version + 1 })
+            .step(StandingEvent::PoolMove { next_head_version: version })
             .map_err(|refusal| refusal.into_anomaly())?;
         let after = self.heads.derive(db, Disposition::Parked).await?;
         let plan = SealPlan::bracketed(
             &DueSet::empty(),
             after,
             SealOp::Adopt { from_pool, next_standing },
-            version + 1,
+            version,
             lsn,
         );
         let records = name.map(|name| PostSealRecord::Name(NameWrite::Bind { name: name.clone(), db, route: RouteClaim::Keep }))
@@ -868,6 +868,7 @@ impl LifecycleActs {
         if moved != to_pool.as_str() {
             return Err(ended(db));
         }
+        self.heads.retire_moved_dues(db, &to_pool).await?;
         if let Some(name) = name {
             self.records.mark_name_moved(&self.pool, name.as_str(), db, &to_pool).await?;
         }

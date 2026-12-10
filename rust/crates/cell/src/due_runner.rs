@@ -340,6 +340,8 @@ pub enum FireOutcome {
 /// deadlines, and pool-level work.
 #[async_trait]
 pub trait DueExecutor: Send + Sync {
+    /// Holds portable invitations at a moved source or at a destination whose adoption is unpublished.
+    async fn holds_due_for_move(&self, db: Db) -> Result<bool>;
     async fn head_state(&self, db: Db) -> Result<HeadFireState>;
     async fn wake_if_cold(&self, db: Db) -> Result<bool>;
     async fn park_if_idle(&self, db: Db) -> Result<()>;
@@ -1038,6 +1040,10 @@ impl DueRunner {
         }
         let ceiling = self.config.escalation_ceiling;
         let now = crate::wall_millis(self.wall.as_ref());
+        if self.holds_due_for_move(&work.marker).await? {
+            timers.retime(work, now.saturating_add(millis(ceiling)), Attempt::Wait).await?;
+            return Ok(());
+        }
         let Some(claim) = timers.retime(work, now.saturating_add(millis(ceiling)), Attempt::Claim { by: &self.node }).await? else {
             return Ok(());
         };
@@ -1047,6 +1053,7 @@ impl DueRunner {
         };
         let claim = crate::due_queue::Retimed { work: held, failures: claim.failures };
         let now = crate::wall_millis(self.wall.as_ref());
+        let outcome = if self.holds_due_for_move(&work.marker).await? { FireOutcome::NotYet } else { outcome };
         match outcome {
             FireOutcome::Done if work.marker.kind == DueKind::Source => {
                 let next = now.saturating_add(millis(self.config.source_sample_interval));
@@ -1084,6 +1091,9 @@ impl DueRunner {
     /// index and carried the entry's body (payload, segment subject, deadline) onto `claimed`, so every body read goes
     /// through `claimed`, and register disposal names `claimed`, the invitation that is armed while the fire runs.
     async fn fire_marker(&self, marker: &DueMarker, claimed: &DueMarker) -> Result<FireOutcome> {
+        if self.holds_due_for_move(marker).await? {
+            return Ok(FireOutcome::NotYet);
+        }
         let timers = self.registers.timers();
         let at_micros = marker.at.saturating_mul(1_000);
         let malformed = |what: &str| Anomaly::from_code(crate::errors::DUE_KEY, format!("{} names no {what}", marker.key()));
@@ -1156,6 +1166,13 @@ impl DueRunner {
             DueKind::RowExpiry => DuePurpose::RowExpiry { at_micros },
         };
         self.fire_purpose(db()?, &purpose).await
+    }
+
+    async fn holds_due_for_move(&self, marker: &DueMarker) -> Result<bool> {
+        match marker.moving_database() {
+            Some(db) => self.executor.holds_due_for_move(db).await,
+            None => Ok(false),
+        }
     }
 }
 
@@ -1382,6 +1399,7 @@ mod tests {
 
     #[async_trait]
     impl DueExecutor for MockExecutor {
+        async fn holds_due_for_move(&self, _db: Db) -> Result<bool> { Ok(false) }
         async fn head_state(&self, _db: Db) -> Result<HeadFireState> { Ok(*self.head.lock()) }
         async fn wake_if_cold(&self, db: Db) -> Result<bool> {
             self.wakes.lock().push(db);

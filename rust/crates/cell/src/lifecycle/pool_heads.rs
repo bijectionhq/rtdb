@@ -319,7 +319,7 @@ impl PoolHeads {
 
     /// The `Live` standing `from_pool`'s head carried when a pool move ended `db` there in favour of
     /// this pool: the annex the `End` seal carried forward.
-    pub async fn moved_standing(&self, db: Db, from_pool: &Pool) -> Result<Standing> {
+    pub async fn moved_standing(&self, db: Db, from_pool: &Pool) -> Result<(u64, u64, Standing)> {
         let log = self.pools.of(from_pool)?.database(db.0);
         let head = log.head().await.map_err(log_error)?;
         rtdb_log::checked_head(&log, &head.value)?;
@@ -335,7 +335,7 @@ impl PoolHeads {
         if carried.is_ended() {
             return Err(Anomaly::from_code(crate::errors::STANDING_STEP, "A moved head's annex carried an Ended standing"));
         }
-        Ok(carried)
+        Ok((head.version.0, head.value.recorded().0, carried))
     }
 
     /// Retires `child`, a reserved fork never born, by the keepers' create-only fence keyed by its

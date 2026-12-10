@@ -239,6 +239,15 @@ impl FiredDues<'_> {
         Ok(())
     }
 
+    /// Copies the exact database's fired projection, including entries whose slots live on its shards.
+    /// The readers still verify membership of each entry against the committed slot.
+    pub(crate) async fn stage_database_move(&self, from: &Pool, to: &Pool, db: Db) -> Result<()> {
+        for due in self.of_database(from, db, usize::MAX).await? {
+            self.record(to, &due).await?;
+        }
+        Ok(())
+    }
+
     /// Forgets every entry of a disposed `db` in `pool`.
     pub async fn forget_database(&self, pool: &Pool, db: Db) -> Result<()> {
         for indexed in self.of_database(pool, db, usize::MAX).await? {

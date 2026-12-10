@@ -1339,6 +1339,9 @@ impl LifecycleDesk {
         if database != child || created_pool != destination {
             return Err(Anomaly::from_code(crate::errors::ACT_ANSWER, "Fork attachment answered a different placement"));
         }
+        if destination != *pool {
+            self.dispatcher.dispatch(pool, LifecycleAct::MarkMoved { name: None, db: child, to_pool: destination }).await?;
+        }
         let birth_bytes = binding.birth_bytes.clone();
         let current = self.records.fork_disposition(pool, child).await?.ok_or_else(|| {
             Anomaly::from_code(rtdb_store::errors::OUTCOME_UNKNOWN, "Fork disposition vanished during attach; retry")
@@ -1395,8 +1398,10 @@ mod tests {
 
             async fn dispatch(&self, pool: &Pool, act: LifecycleAct) -> Result<LifecycleOutcome> {
                 let db = act.db().unwrap();
-                assert!(self.records.read_route(&self.cell, db).await?.is_none());
-                assert_eq!(self.records.birth_pool(&self.cell, db).await?.as_ref(), Some(&self.destination));
+                if !matches!(&act, LifecycleAct::MarkMoved { .. }) {
+                    assert!(self.records.read_route(&self.cell, db).await?.is_none());
+                    assert_eq!(self.records.birth_pool(&self.cell, db).await?.as_ref(), Some(&self.destination));
+                }
                 match act {
                     LifecycleAct::MovePool { to_pool, .. } => {
                         assert_eq!(pool, &self.source);
@@ -1417,6 +1422,13 @@ mod tests {
                         Ok(LifecycleOutcome::Created {
                             database: db, writer_epoch: 2, pool: pool.clone(), birth_bytes: Vec::new(),
                         })
+                    }
+                    LifecycleAct::MarkMoved { name: None, to_pool, .. } => {
+                        assert_eq!(pool, &self.source);
+                        assert_eq!(to_pool, self.destination);
+                        assert_eq!(self.records.read_route(&self.cell, db).await?.unwrap().value.pool, self.destination);
+                        self.calls.lock().push("retire source dues");
+                        Ok(LifecycleOutcome::Moved { database: db, to_pool, end_position: 8 })
                     }
                     other => panic!("unexpected act {other:?}"),
                 }
@@ -1457,7 +1469,7 @@ mod tests {
         let outcome = desk.admit(&caller, &retry, 1_001, request.clone()).await.unwrap();
         assert_eq!(outcome, LifecycleOutcome::Created { database: child, writer_epoch: 2, pool: destination.clone(), birth_bytes });
         assert_eq!(desk.admit(&caller, &retry, 1_002, request).await.unwrap(), outcome);
-        assert_eq!(*dispatcher.calls.lock(), ["seal source", "adopt destination", "publish"]);
+        assert_eq!(*dispatcher.calls.lock(), ["seal source", "adopt destination", "publish", "retire source dues"]);
         let route = records.read_route(&cell, child).await.unwrap().unwrap().value;
         assert_eq!((route.pool, route.generation), (destination, RouteGeneration::FIRST));
     }

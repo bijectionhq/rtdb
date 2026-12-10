@@ -254,6 +254,19 @@ fn unavailable(detail: impl Into<String>) -> Anomaly {
 }
 
 impl ControlRecords {
+    /// An admitted destination may have copied queue entries before it can serve the database.
+    pub(crate) async fn holds_incoming_dues(&self, cell: &Cell, pool: &Pool, database: Db) -> Result<bool> {
+        let slot = self.routes().read(&self.route_key(cell, database)?).await?;
+        Ok(slot.is_some_and(|slot| match slot.value.state {
+            RouteState::Moving {
+                to, relocation: Relocation::Lifecycle(_) | Relocation::Balance(_),
+                admission: Admission::DestinationAdmitted { .. }, ..
+            } => to == *pool,
+            RouteState::BirthReserved(destination) => destination.pool == *pool,
+            _ => false,
+        }))
+    }
+
     fn route_page_key(&self, cell: &Cell, pool: &Pool, position: RoutePosition) -> Result<RegisterKey> {
         ControlFamily::RouteJournal.key(cell.as_str(), &[pool.as_str(), &format!("{:020}", position.0)])
     }

@@ -10,7 +10,6 @@ use std::time::Duration;
 use bytes::Bytes;
 use rtdb_unit_store::crypt::lineage::ChildBirth;
 use rtdb_store::register::{Db, Pool};
-use crate::due_queue::DueKind;
 use crate::records::HistoryPolicy;
 use rtdb_value::coord::TerminalCut;
 use logkeeper_contract::{
@@ -372,12 +371,6 @@ pub fn moved_in(head: Head, db: Db, from: &Pool, to: &Pool) -> Result<logkeeper_
         return Err(Anomaly::from_code(crate::errors::MOVE, format!("{db} moved to {pool}, not to {to}")));
     }
     Ok(logkeeper_contract::ColdImage { root, cut: logkeeper_contract::Cut { through: end, chain, last_masking }, basis })
-}
-
-/// Whether a timer of kind `kind` that `A` holds for a database is owed again in `B` once the database moved there: `A`'s
-/// runners settle a sweep, pin expiry, row expiry, erasure, collect or source poll on the moved `End` without acting.
-pub fn owed_after_move(kind: DueKind) -> bool {
-    matches!(kind, DueKind::Sweep | DueKind::PinExpiry | DueKind::Erasure | DueKind::Collect | DueKind::RowExpiry)
 }
 
 // -------------------------------------------------------------------------------------------------

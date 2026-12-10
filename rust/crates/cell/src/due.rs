@@ -115,7 +115,6 @@ mod tests {
         let set = DueSet::from_iter([DuePurpose::RowExpiry { at_micros: 10_001 }]);
         assert_eq!(due_commit(&set), [Due { kind: DueKind::RowExpiry, at: 11 }]);
         assert_eq!(DueKind::RowExpiry.as_str(), "row_expiry");
-        assert!(crate::decide::owed_after_move(DueKind::RowExpiry));
     }
 
     #[test]

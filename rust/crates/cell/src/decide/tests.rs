@@ -187,14 +187,6 @@ fn a_loss_end_carries_its_evidence_and_continuation() {
 }
 
 #[test]
-fn a_pool_move_carries_the_sweeps_and_erasures_but_not_the_lifecycle_timers() {
-    assert!(owed_after_move(DueKind::Sweep));
-    assert!(owed_after_move(DueKind::Erasure));
-    assert!(!owed_after_move(DueKind::Awake));
-    assert!(!owed_after_move(DueKind::Dispose));
-}
-
-#[test]
 fn a_drop_is_terminal_with_no_memo_and_a_move_names_its_successor() {
     assert_eq!(end(Lsn(7)), Next::End(Ending::Terminal { expected_end: Lsn(7), memo: Bytes::new() }));
     assert_eq!(moved_out((pool_b(), db_id(db(1)))), Next::End(Ending::Moved { to: (pool_b(), db_id(db(1))), checkpoint: None }));

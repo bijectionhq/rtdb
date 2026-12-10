@@ -875,6 +875,17 @@ impl NodeDueExecutor {
 
 #[async_trait]
 impl DueExecutor for NodeDueExecutor {
+    async fn holds_due_for_move(&self, db: Db) -> Result<bool> {
+        if self.registers.control_records().holds_incoming_dues(&self.cell, &self.pool, db).await? {
+            return Ok(true);
+        }
+        match self.log.database(db.0).head().await {
+            Ok(head) => Ok(matches!(head.value, Head::End { cause: EndCause::Moved { .. }, .. })),
+            Err(Refusal::NotFound) => Ok(false),
+            Err(error) => Err(log_error(error)),
+        }
+    }
+
     async fn head_state(&self, db: Db) -> Result<HeadFireState> {
         self.classify_head(db).await
     }

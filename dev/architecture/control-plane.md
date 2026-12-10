@@ -215,8 +215,16 @@ Loss succession publishes Gone and then Claimed, with an admitted reference held
 A lifecycle pool move publishes MoveReserved in the source partition while reads still route to the source.
 It then publishes MoveAdmitted in the destination partition before dispatching the source seal.
 If the destination has closed, the source publishes MoveCancelled and a later operation can use the source route.
-After the source seal and destination adopt, control records the outcome under the source pool's lifecycle retry key, publishes Moved in the destination, marks the source name moved, and releases the source reference.
-After a crash, the same retry helps any accepted journal entry and the saved outcome resumes unfinished publication or marking.
+The source seal fences new writer work and stops the source runner from dispatching database dues.
+An in-flight due keeps its claim until it returns or the claim expires.
+The destination scans the sealed database's exact due subjects, including its row-deadline subjects and the independent database IDs in its committed shard placement.
+It stages the pending invitations under their original identities and deadlines, copies the fired projection, and preserves the committed deadline roots before adopting the home head.
+Pool-local admission, seat and cleanup invitations keep their original owners.
+An independent shard needs its source stream fenced and its destination stream adopted before the home move can publish.
+The destination runner holds the routed database's staged invitations until publication.
+After adoption, control records the outcome under the source pool's lifecycle retry key and publishes Moved in the destination.
+It then retires the source copies, marks the source name moved, and releases the source reference.
+After a crash, the same retry helps any accepted journal entry and the saved outcome resumes unfinished publication or source cleanup.
 
 `rtdb.cell.v1.Cell/RetirePool` requires a cell-wide capability expressly granting `retire-pool` and refuses a supplied writer epoch.
 The serving node presents the client chain and its proved key to control, which verifies the chain under the current cell roots and executes the act on its lifecycle desk.

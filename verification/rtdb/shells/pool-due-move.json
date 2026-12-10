@@ -1,0 +1,47 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/seats.rs"
+      ],
+      "require": {
+        "a move adopts only after staging every source database's dues": "let members = self\\.move_due_members\\(&from_log, &old\\.head\\)\\.await\\?;(?:(?!log\\.adopt_moved)[\\s\\S])*?for member in &members \\{(?:(?!log\\.adopt_moved)[\\s\\S])*?timers\\.stage_database_move\\(from, &self\\.pool, \\*member\\)\\.await\\?;(?:(?!log\\.adopt_moved)[\\s\\S])*?match log\\.adopt_moved\\(moved, &old, cut, origin\\)\\.await",
+        "the sealed cut supplies the physical shard database subjects": "let placement = folded\\.meta\\.shard_placement\\(\\);\\s*Ok\\(std::iter::once\\(Db\\(log\\.database\\(\\)\\)\\)\\.chain\\(\\s*placement\\.own_streams\\(\\)\\.chain\\(placement\\.prepared\\(\\)\\)\\.map\\(\\|\\(_, stream\\)\\| Db\\(stream\\.database\\(\\)\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/desk.rs"
+      ],
+      "require": {
+        "publication and cleanup follow successful adoption": "let adopted = self\\.dispatcher\\.dispatch\\(&to_pool, LifecycleAct::Adopt \\{ name, db, from_pool: pool\\.clone\\(\\) \\}\\)\\.await\\?;\\s*let end_position = match adopted \\{\\s*LifecycleOutcome::Moved \\{ to_pool: adopted_in, end_position, \\.\\. \\} if adopted_in == to_pool => end_position,\\s*other => return Ok\\(other\\),\\s*\\};\\s*Ok\\(LifecycleOutcome::PoolMoved[^\\n]*\\)\\s*\\}[^\\{]+\\{\\s*if self\\.records\\.publish_route_move\\(&self\\.cell, pool, db, relocation\\)\\.await\\? \\{\\s*self\\.dispatcher\\.dispatch\\(pool, LifecycleAct::MarkMoved \\{ name, db, to_pool \\}\\)\\.await\\?;\\s*self\\.records\\.release_route_move"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/due_queue.rs"
+      ],
+      "require": {
+        "stage keeps exact database and row subjects": "let subject = db\\.to_string\\(\\);\\s*self\\.move_subject\\(from, db, &subject, &operation\\)\\.await\\?;\\s*let root = [^\\n]*;\\s*let prefix = format!\\(\\\"\\{root\\}\\{subject\\}-\\\"\\);[\\s\\S]*?self\\.move_subject\\(from, db, subject, &operation\\)\\.await\\?;",
+        "stage waits for source claims and arms the same obligation before retirement": "if entry\\.body\\.claim\\.is_some\\(\\) \\{\\s*return Err\\(rtdb_log::log_error\\(logkeeper_contract::Refusal::Busy\\)\\);\\s*\\}\\s*let destination = marker\\.moved_to\\(to, entry\\.body\\.deadline\\);\\s*self\\.arm_indexed\\(&destination, entry\\.body, marker\\.kind == DueKind::Source\\)\\.await\\?;\\s*\\}\\s*MoveInvitations::RetireFromSource => self\\.clear_disposed\\(&marker\\)\\.await\\?,",
+        "database obligations move and pool admission and cleanup invitations stay": "fn follows_database\\(self\\) -> bool \\{\\s*match self \\{\\s*Self::Erasure \\| Self::ResolveFamily \\| Self::Collect \\| Self::Sweep \\| Self::PinExpiry\\s*\\| Self::Source \\| Self::RowDeadline \\| Self::RowExpiry \\| Self::LeaseRelease \\| Self::AfterErase => true,\\s*Self::Orphan \\| Self::Fence \\| Self::Awake \\| Self::Unbound \\| Self::Fork \\| Self::ForkStaging\\s*\\| Self::ForkEdge \\| Self::Dispose \\| Self::RegisterDisposal => false,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/due_runner.rs"
+      ],
+      "require": {
+        "a fenced source neither starts a due nor supersedes a pending copy": "async fn fire_work\\([\\s\\S]*?if self\\.holds_due_for_move\\(&work\\.marker\\)\\.await\\? \\{\\s*timers\\.retime\\(work, now\\.saturating_add\\(millis\\(ceiling\\)\\), Attempt::Wait\\)\\.await\\?;\\s*return Ok\\(\\(\\)\\);\\s*\\}[\\s\\S]*?let outcome = if self\\.holds_due_for_move\\(&work\\.marker\\)\\.await\\? \\{ FireOutcome::NotYet \\} else \\{ outcome \\};[\\s\\S]*?async fn fire_marker\\([^\\n]*\\{\\s*if self\\.holds_due_for_move\\(marker\\)\\.await\\? \\{\\s*return Ok\\(FireOutcome::NotYet\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/due_runner/node_executor.rs"
+      ],
+      "require": {
+        "a source EndMoved and an unpublished incoming route hold due fires": "if self\\.registers\\.control_records\\(\\)\\.holds_incoming_dues\\(&self\\.cell, &self\\.pool, db\\)\\.await\\? \\{\\s*return Ok\\(true\\);\\s*\\}\\s*match self\\.log\\.database\\(db\\.0\\)\\.head\\(\\)\\.await \\{\\s*Ok\\(head\\) => Ok\\(matches!\\(head\\.value, Head::End \\{ cause: EndCause::Moved \\{ \\.\\. \\}, \\.\\. \\}\\)\\),"
+      }
+    }
+  ]
+}

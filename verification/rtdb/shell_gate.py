@@ -1381,6 +1381,39 @@ class ShellTests(unittest.TestCase):
             "[roots.slots, roots.fired].into_iter().flatten()",
             ("[roots.fired].into_iter().flatten()", "[roots.slots].into_iter().flatten()"),
         )
+        self.check_rejected_replacements(
+            "row-deadline-move", "the destination stages the moved head's roots and invitations before adopting it",
+            "self.registers.fired_dues().stage_database_move(from, &self.pool, member).await?;",
+            ("let _ = member;",),
+        )
+
+    def test_a_pool_move_never_completes_with_a_source_only_due(self):
+        for law, original, mutants in (
+            ("a move adopts only after staging every source database's dues",
+             "timers.stage_database_move(from, &self.pool, *member).await?;", ("let _ = member;",)),
+            ("the sealed cut supplies the physical shard database subjects",
+             "placement.own_streams().chain(placement.prepared())", ("std::iter::empty()",)),
+            ("publication and cleanup follow successful adoption",
+             "other => return Ok(other),\n        };\n        Ok(LifecycleOutcome::PoolMoved",
+             ("_ => 0,\n        };\n        Ok(LifecycleOutcome::PoolMoved",)),
+            ("stage keeps exact database and row subjects",
+             'let prefix = format!("{root}{subject}-");', ('let prefix = format!("{root}{subject}/");',)),
+            ("stage waits for source claims and arms the same obligation before retirement",
+             "let destination = marker.moved_to(to, entry.body.deadline);",
+             ("let destination = marker.moved_to(to, marker.at);",)),
+            ("stage waits for source claims and arms the same obligation before retirement",
+             "if entry.body.claim.is_some() {", ("if false {",)),
+            ("database obligations move and pool admission and cleanup invitations stay",
+             "Self::Erasure | Self::ResolveFamily | Self::Collect | Self::Sweep | Self::PinExpiry",
+             ("Self::Erasure | Self::Collect | Self::Sweep | Self::PinExpiry",)),
+            ("a fenced source neither starts a due nor supersedes a pending copy",
+             "let outcome = if self.holds_due_for_move(&work.marker).await? { FireOutcome::NotYet } else { outcome };",
+             ("let outcome = outcome;",)),
+            ("a source EndMoved and an unpublished incoming route hold due fires",
+             "Ok(head) => Ok(matches!(head.value, Head::End { cause: EndCause::Moved { .. }, .. })),",
+             ("Ok(_) => Ok(false),",)),
+        ):
+            self.check_rejected_replacements("pool-due-move", law, original, mutants)
 
     def test_pool_move_cannot_fire_in_the_source_pool_after_the_move_fence(self):
         self.check_rejected_replacements(
@@ -11221,7 +11254,7 @@ class ShellTests(unittest.TestCase):
             ("pool adoption checks the raised floor seal before it creates the destination",
              "VerifiedSeal::verify(&witness.genesis, &seal).is_ok()", "true"),
             ("pool adoption checks the raised floor seal before it creates the destination",
-             "timers.arm(&adopted, self.node.as_str()).await?;", ""),
+             "timers.stage_database_move(from, &self.pool, *member).await?;", ""),
             ("a positive moved end keeps its source cut",
              "logkeeper_contract::EndCause::Split { .. } | logkeeper_contract::EndCause::Moved { .. }",
              "logkeeper_contract::EndCause::Split { .. }"),

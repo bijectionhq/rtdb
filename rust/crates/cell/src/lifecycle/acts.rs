@@ -292,8 +292,10 @@ pub trait HeadAuthority: Send + Sync {
     /// Waits out the declared-loss [`QuietWindow`](crate::decide::QuietWindow) built from the keepers'
     /// required limits (never 0 ms).
     async fn await_quiet(&self, db: Db) -> Result<()>;
-    /// The `Live` standing the source pool's head carried when a pool move ended it in `from_pool`.
-    async fn moved_standing(&self, db: Db, from_pool: &Pool) -> Result<Standing>;
+    /// The fenced source's head version, position and carried `Live` standing.
+    async fn moved_standing(&self, db: Db, from_pool: &Pool) -> Result<(u64, u64, Standing)>;
+    /// Retires the source copies of a move whose destination has been published.
+    async fn retire_moved_dues(&self, db: Db, to_pool: &Pool) -> Result<()>;
     async fn run_hygiene(&self, db: Db) -> Result<()>;
     /// The held writer's roll ([`Seats::roll`](crate::lifecycle::seats::Seats::roll)), holding what `reopening`
     /// returns across a teardown.
@@ -863,9 +865,11 @@ mod tests {
             Ok(())
         }
 
-        async fn moved_standing(&self, _db: Db, _from_pool: &Pool) -> Result<Standing> {
-            Ok(self.carried.lock().clone())
+        async fn moved_standing(&self, _db: Db, _from_pool: &Pool) -> Result<(u64, u64, Standing)> {
+            Ok((6, 10, self.carried.lock().clone()))
         }
+
+        async fn retire_moved_dues(&self, _db: Db, _to_pool: &Pool) -> Result<()> { Ok(()) }
 
         async fn run_hygiene(&self, _db: Db) -> Result<()> {
             if *self.fail_next_hygiene.lock() {

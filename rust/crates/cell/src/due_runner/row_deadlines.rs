@@ -684,7 +684,7 @@ mod tests {
                 seats::{Seats, SeatsParts, ServingEnds},
             },
             name::DatabaseName,
-            records::LifecycleOutcome,
+            records::{LifecycleOutcome, Relocation, RouteClaim, RouteGeneration},
             residency::Residency,
         };
 
@@ -843,7 +843,9 @@ mod tests {
         let roots = index.stage_rows(RowDeadlineRoots::default(), BTreeMap::from([(row, slots)])).await.unwrap();
         from_db.compare_row_deadline_roots(parked, roots).await.unwrap();
         let timers = registers.timers();
-        assert!(fire(&registers, &from_log, &DueMarker::of_row_deadline(from.clone(), db, &ready)).await.unwrap());
+        let ready_marker = DueMarker::of_row_deadline(from.clone(), db, &ready);
+        assert!(fire(&registers, &from_log, &ready_marker).await.unwrap());
+        timers.clear(&ready_marker).await.unwrap();
         let head = from_db.head().await.unwrap();
         let RowDeadlineHead::Open(roots) = RowDeadlineHead::from_head(&head).unwrap() else { panic!("expected an open head"); };
         let mut earlier = Vec::new();
@@ -852,9 +854,30 @@ mod tests {
         assert_eq!(earlier[0].slot.armed.event_id, ready.event_id);
 
         let orders = DatabaseName::parse("orders").unwrap();
+        let records = registers.control_records();
+        let cell_name = Cell::new("cell");
+        let relocation = Relocation::Balance(Uuid::from_u128(31));
+        records.bind_name(&cell_name, &from, orders.as_str(), db, RouteClaim::Claim).await.unwrap();
+        records.reserve_route_move(&cell_name, &from, &to, db, RouteGeneration::FIRST, &relocation).await.unwrap();
+        assert!(records.holds_incoming_dues(&cell_name, &to, db).await.unwrap());
+        let family = DueMarker::family_resolution(from.clone(), db, 1);
+        let after = crate::due::AfterErase {
+            position: 1, owed: crate::due::OwedAfterErase::RouterRetirement,
+            owner: crate::due::DueTarget::Unsharded, placed: 0, database: db.0,
+        };
+        let payload = serde_json::to_string(&after).unwrap();
+        let follow_up = DueMarker::after_erase(from.clone(), db, &after);
+        timers.arm(&family, "test").await.unwrap();
+        timers.arm_named(&follow_up, "test", Some(&payload)).await.unwrap();
         assert!(matches!(source.move_out(db, to.clone()).await.unwrap(), LifecycleOutcome::Moved { to_pool, .. } if to_pool == to));
         assert!(destination.adopt(db, Some(&orders), from.clone()).await.is_err());
         assert_eq!(to_db.head().await.unwrap_err(), Refusal::NotFound);
+        assert_eq!(records.read_route(&cell_name, db).await.unwrap().unwrap().value.pool, from);
+        let copied_family = DueMarker::family_resolution(to.clone(), db, 1);
+        let copied_follow_up = DueMarker::after_erase(to.clone(), db, &after);
+        assert!(timers.armed(&copied_family).await.unwrap());
+        assert_eq!(timers.marker_name(&copied_follow_up).await.unwrap(), Some(payload));
+        assert!(timers.armed(&follow_up).await.unwrap());
         assert_eq!(
             registers.fired_dues().of_database(&to, db, 8).await.unwrap().iter().map(|due| due.timer.event_id).collect::<Vec<_>>(),
             vec![ready.event_id], "the destination indexes the moved pending fire before it adopts the head",
@@ -872,6 +895,12 @@ mod tests {
 
         fail_adoption.store(false, Ordering::SeqCst);
         assert!(matches!(destination.adopt(db, Some(&orders), from.clone()).await.unwrap(), LifecycleOutcome::Moved { .. }));
+        assert!(records.publish_route_move(&cell_name, &from, db, &relocation).await.unwrap());
+        assert!(!records.holds_incoming_dues(&cell_name, &to, db).await.unwrap());
+        let copied = timers.markers_of(&to, &db.to_string()).await.unwrap().into_iter()
+            .filter(|marker| matches!(marker.kind, crate::due_queue::DueKind::AfterErase | crate::due_queue::DueKind::ResolveFamily))
+            .collect::<Vec<_>>();
+        assert_eq!(copied, [copied_follow_up, copied_family]);
         let heads = HeadAccess::new(registers.clone(), logs, None, Cell::new("cell"));
         let reader = SealedChangesReader::new(to.clone(), cell.storage().clone());
         let pending = || heads.pending_row_dues(&reader, to.as_str(), db.0,
@@ -887,9 +916,14 @@ mod tests {
         let (old_fire, new_fire) = tokio::join!(fire(&registers, &from_log, &original), fire(&registers, &to_log, &staged));
         assert!(old_fire.unwrap());
         assert!(new_fire.unwrap());
-        timers.clear(&original).await.unwrap();
+        for _ in 0..2 {
+            source.mark_moved(db, Some(&orders), to.clone()).await.unwrap();
+        }
+        records.release_route_move(&cell_name, &from, db, &relocation).await.unwrap();
         timers.clear(&staged).await.unwrap();
         assert!(!timers.armed(&original).await.unwrap());
+        assert!(!timers.armed(&follow_up).await.unwrap());
+        assert!(!timers.armed(&family).await.unwrap());
         assert!(!timers.armed(&staged).await.unwrap());
         let fired_head = to_db.head().await.unwrap();
         destination.adopt(db, Some(&orders), from.clone()).await.unwrap();

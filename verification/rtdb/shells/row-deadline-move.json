@@ -9,7 +9,7 @@
     {
       "paths": ["rust/crates/cell/src/lifecycle/seats.rs"],
       "require": {
-        "the destination stages the moved head's roots and invitations before adopting it": "let rtdb_log::deadline::RowDeadlineHead::Moving\\(roots\\) =\\s+rtdb_log::deadline::RowDeadlineHead::from_head\\(&old\\.head\\)[\\s\\S]*?crate::due_runner::row_deadlines::stage_move\\(&self\\.registers, from, &self\\.pool, db, roots, self\\.node\\.as_str\\(\\)\\)\\.await\\?;\\s*match log\\.adopt_moved\\(moved, &old, cut, origin\\)\\.await"
+        "the destination stages the moved head's roots and invitations before adopting it": "let rtdb_log::deadline::RowDeadlineHead::Moving\\(roots\\) =\\s+rtdb_log::deadline::RowDeadlineHead::from_head\\(&old\\.head\\)[\\s\\S]*?crate::due_runner::row_deadlines::stage_move\\(&self\\.registers, from, &self\\.pool, db, roots, self\\.node\\.as_str\\(\\)\\)\\.await\\?;\\s*for member in members \\{\\s*self\\.registers\\.fired_dues\\(\\)\\.stage_database_move\\(from, &self\\.pool, member\\)\\.await\\?;\\s*\\}\\s*match log\\.adopt_moved\\(moved, &old, cut, origin\\)\\.await"
       }
     },
     {

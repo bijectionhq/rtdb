@@ -15,6 +15,7 @@
 //! committed. A quarantined or ended database has no writer, and a suspended one holds only a transient
 //! erase-only seat (Amendment 8).
 
+use std::collections::BTreeSet;
 use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
@@ -807,17 +808,20 @@ impl Seats {
     /// origin and its row-deadline roots (Amendment 7: destination-only firing after a pool move). A retry
     /// finds the head adopted and answers it.
     pub async fn adopt(&self, db: Db, from: &Pool, pools: &dyn crate::PoolLogs) -> Result<SealOutcome> {
+        let from_log = pools.of(from)?.database(db.0);
+        let old = from_log.observe_head().await.map_err(log_error)?;
+        rtdb_log::checked_head(&from_log, &old.head.value)?;
+        let moved = decide::moved_in(old.head.value.clone(), db, from, &self.pool)?;
         if let Some(existing) = self.observe(db).await? {
+            if existing.head.version <= old.head.version {
+                return Err(log_error(Refusal::InvalidBasis));
+            }
             return Ok(SealOutcome::Sealed {
                 version: existing.head.version.0,
                 lsn: existing.head.value.recorded().0,
                 writer_epoch: existing.writer_epoch,
             });
         }
-        let from_log = pools.of(from)?.database(db.0);
-        let old = from_log.observe_head().await.map_err(log_error)?;
-        rtdb_log::checked_head(&from_log, &old.head.value)?;
-        let moved = decide::moved_in(old.head.value.clone(), db, from, &self.pool)?;
         let log = self.log(db);
         let through = moved.cut.through.0;
         let time = if through == 0 { None } else { self.cold_cut_time(db, through).await? };
@@ -847,14 +851,18 @@ impl Seats {
         } else {
             None
         };
+        let members = self.move_due_members(&from_log, &old.head).await?;
         let timers = self.registers.timers();
-        for marker in timers.markers_of(from, &db.to_string()).await? {
-            if let Some(position) = marker.family_erase_position() {
-                let adopted = crate::due_queue::DueMarker::family_resolution(self.pool.clone(), db, position);
-                timers.arm(&adopted, self.node.as_str()).await?;
+        for member in &members {
+            if *member != db {
+                self.require_shard_adoption(&from_log, *member).await?;
             }
+            timers.stage_database_move(from, &self.pool, *member).await?;
         }
         crate::due_runner::row_deadlines::stage_move(&self.registers, from, &self.pool, db, roots, self.node.as_str()).await?;
+        for member in members {
+            self.registers.fired_dues().stage_database_move(from, &self.pool, member).await?;
+        }
         match log.adopt_moved(moved, &old, cut, origin).await {
             Ok(_) | Err(WriteError::Definite(Refusal::Exists)) => {}
             // The create-only put may have landed: a head there now is this adoption's, or a repeat's.
@@ -862,6 +870,68 @@ impl Seats {
             Err(error) => return Err(write_error(error)),
         }
         self.committed(db).await
+    }
+
+    /// Reads the closed membership of the move from the same head that fences new source writes.
+    async fn move_due_members(&self, log: &DatabaseLog, head: &Versioned<Head>) -> Result<BTreeSet<Db>> {
+        let opener = self.databases.opener();
+        let reader = match &head.value {
+            Head::End { .. } => opener.sealed_reader_at_head(log.clone(), head.clone()).await?,
+            Head::Cold(_) | Head::Hot { .. } => opener.recorded_reader_at_head(log.clone(), head.clone()).await?,
+        };
+        let folded = reader.applied_head().await?;
+        let placement = folded.meta.shard_placement();
+        Ok(std::iter::once(Db(log.database())).chain(
+            placement.own_streams().chain(placement.prepared()).map(|(_, stream)| Db(stream.database())),
+        ).collect())
+    }
+
+    /// The shard mover must fence every independent source stream before the home can move.
+    pub(super) async fn require_moved_shards(&self, db: Db, version: u64, to: &Pool) -> Result<()> {
+        let log = self.log(db);
+        let head = log.head().await.map_err(log_error)?;
+        if head.version.0 != version {
+            return Err(head_moved(db, "the move's parked cut changed"));
+        }
+        for member in self.move_due_members(&log, &head).await? {
+            if member != db {
+                Self::moved_shard_head(&log, member, &self.pool, to).await?;
+            }
+        }
+        Ok(())
+    }
+
+    async fn moved_shard_head(log: &DatabaseLog, member: Db, from: &Pool, to: &Pool) -> Result<Versioned<Head>> {
+        let shard = log.sibling(member.0);
+        let head = shard.head().await.map_err(log_error)?;
+        rtdb_log::checked_head(&shard, &head.value)?;
+        decide::moved_in(head.value.clone(), member, from, to)?;
+        Ok(head)
+    }
+
+    async fn require_shard_adoption(&self, source: &DatabaseLog, member: Db) -> Result<()> {
+        let from = Pool::new(source.db.pool.as_str());
+        let moved = Self::moved_shard_head(source, member, &from, &self.pool).await?;
+        let adopted = self.log(member).head().await.map_err(log_error)?;
+        if adopted.version <= moved.version {
+            return Err(log_error(Refusal::Busy));
+        }
+        Ok(())
+    }
+
+    /// Called in the source pool after the route has published the destination.
+    pub(super) async fn retire_moved_dues(&self, db: Db, destination: &PoolLog) -> Result<()> {
+        let log = self.log(db);
+        let head = log.head().await.map_err(log_error)?;
+        let adopted = destination.database(db.0).head().await.map_err(log_error)?;
+        if adopted.version <= head.version {
+            return Err(log_error(Refusal::Busy));
+        }
+        for member in self.move_due_members(&log, &head).await? {
+            self.registers.timers().retire_database_move(&self.pool, member).await?;
+            self.registers.fired_dues().forget_database(&self.pool, member).await?;
+        }
+        Ok(())
     }
 
     async fn cold_cut_time(&self, db: Db, position: u64) -> Result<Option<i64>> {
