@@ -12,9 +12,10 @@
 //! restore's position, as `Lineage::feed_bound` decides. A cursor below the retained history reads the floor and the
 //! newest restore whose record lies at or below it, as `Lineage::restore_coverage` decides.
 
-use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
+use std::{collections::{BTreeMap, BTreeSet}, ops::RangeInclusive, sync::Arc};
 
 use rtdb_format::{event::{StoredEvent, StoredOperation}, log_record::shard::ShardId};
+use rtdb_keys::lineage::RowIids;
 use rtdb_shard::{PlacementChange, SectionSource as ShardSections};
 use rtdb_typed::{changes::{CHANGE_WINDOW, prior_images}, model::ValidTime};
 use sha2::{Digest, Sha256};
@@ -23,7 +24,7 @@ use crate::retained_batches::FeedHistory;
 use crate::ordered_reads::{RangeErasures, SeenRangeErase};
 use crate::read_files::{DatabaseFiles, ReadBudget};
 use {
-    rtdb_value::{labels::{ReaderScope, RowAccess}, error::{Anomaly, Result}, id::TableRef, ordered::StructFields, time::Interval, timestamp::Timestamp, value::Value, coord::Cut as Basis},
+    rtdb_value::{labels::{ReaderScope, RowAccess}, error::{Anomaly, Result}, id::{EntityId, Iid, Place, TableRef}, ordered::StructFields, place::{place_key_range, split_key}, time::Interval, timestamp::Timestamp, value::Value, coord::Cut as Basis},
 };
 
 /// What a key's touch did at its position.
@@ -228,13 +229,18 @@ async fn collect_touches(
     let whole = [(Vec::new(), None)];
     let ranges = if ranges.is_empty() { &whole[..] } else { ranges };
     let set = storage.range_histories(head, current, table, ranges, budget).await?;
+    let ranges = ranges.iter().map(|(lo, hi)| {
+        Ok((lo, hi, set.range(table, lo, hi.as_deref().unwrap_or_default())?))
+    }).collect::<Result<Vec<_>>>()?;
+    let named = ranges.iter().flat_map(|(_, _, held)| held.iter())
+        .filter_map(|(_, events)| events.first().map(|event| event.iid)).collect::<BTreeSet<_>>();
     let mut positions = BTreeMap::<Timestamp, u64>::new();
     let mut touches = Vec::new();
     let mut seen_keys = BTreeSet::new();
     let erasures = RangeErasures::new(head, table);
+    let row_iids = head.row_iids(table);
     let withheld = false;
-    for (lo, hi) in ranges {
-        let held = set.range(table, lo, hi.as_deref().unwrap_or_default())?;
+    for (lo, hi, held) in ranges {
         let mut latest_erasures = BTreeMap::<&[u8], Option<u64>>::new();
         for (key, events) in held {
             if !seen_keys.insert(key.clone()) { continue; }
@@ -324,22 +330,20 @@ async fn collect_touches(
                 touches.push(AdapterTouch { at, event_key, key: key.clone(), change, before, visible, withheld, latest_erasure });
             }
         }
-        // An erase that hides every put of its key leaves the range nothing to name it by, and the key's bytes are read
-        // from no erased version: a range of one key delivers it as that key's erase, and a wider range as an erase of
-        // the whole range, with every key the range still held at the erase put again in the same batch.
-        let point = hi.as_ref().filter(|hi| **hi == [lo.as_slice(), &[0u8][..]].concat())
-            .map(|_| erasures.iid(&rtdb_value::id::EntityId::Binary(lo.clone())));
-        let named = held.iter().filter_map(|(_, events)| events.first().map(|event| event.iid)).collect::<BTreeSet<_>>();
+        // A ledger erase with no readable key can affect this range only if its IID can belong to it.
+        // Erase within the requested bounds and put the range's surviving rows again in the same batch.
+        let possible_iids = possible_erasure_iids(&row_iids, lo, hi.as_deref());
+        let point = possible_iids.start() == possible_iids.end();
+        let needs_range_erase = |iid: &Iid| possible_iids.contains(iid) && !named.contains(iid);
         let unnamed = erasures.entries()
-            .filter(|(iid, t_e)| *t_e > after_time && *t_e <= through_time && !named.contains(iid))
-            .filter(|(iid, _)| point.is_none_or(|point| point == *iid))
+            .filter(|(iid, t_e)| *t_e > after_time && *t_e <= through_time && needs_range_erase(iid))
             .map(|(_, t_e)| t_e).collect::<BTreeSet<_>>();
         let mut range_erases = BTreeMap::new();
         for t_e in unnamed {
             let at = position_at(head, storage, &mut positions, t_e).await?.max(after + 1);
             range_erases.insert(at, t_e);
         }
-        for (_, exact) in erasures.exact_boundaries().filter(|(iid, _)| !named.contains(iid) && point.is_none_or(|point| point == *iid)) {
+        for (_, exact) in erasures.exact_boundaries().filter(|(iid, _)| needs_range_erase(iid)) {
             range_erases.extend(exact.iter().filter(|(at, _)| after < at.0 && at.0 <= through).map(|(at, time)| (at.0, *time)));
         }
         for (at, t_e) in range_erases {
@@ -350,7 +354,7 @@ async fn collect_touches(
                 change: AdapterChange::Erase { end: hi.clone() }, before: Vec::new(),
                 visible: access_at(head, table, t_e, scope) != RowAccess::Hidden, withheld, latest_erasure,
             });
-            if point.is_some() { continue; }
+            if point { continue; }
             for (key, events) in held {
                 let Some(event) = events.iter().find(|event| event.system_from <= t_e) else { continue };
                 if erasures.hides(event) { continue; }
@@ -367,6 +371,27 @@ async fn collect_touches(
     }
     touches.sort_by_key(|touch| touch.at);
     Ok(touches)
+}
+
+/// A point names one IID, and a range contained in a key-placed table's place is confined to that place's IID prefix.
+/// Without either bound, the ledger IID alone cannot rule any key out of the range.
+fn possible_erasure_iids(row_iids: &RowIids, lo: &[u8], hi: Option<&[u8]>) -> RangeInclusive<Iid> {
+    let place = split_key(lo).map(|(place, _)| place);
+    if hi.is_some_and(|hi| hi.strip_suffix(&[0]) == Some(lo)) {
+        let locality = place.map(|place| EntityId::Binary(place.to_vec()));
+        if let Some(iid) = row_iids.of(&EntityId::Binary(lo.to_vec()), locality.as_ref()) {
+            return iid..=iid;
+        }
+    }
+    if row_iids.class().placed_by_key_place()
+        && let Some(place) = place
+        && let Some((_, end)) = place_key_range(place)
+        && end.as_deref().is_none_or(|end| hi.is_some_and(|hi| hi <= end))
+        && let Place::At(prefix) = row_iids.place(&EntityId::Binary(place.to_vec()))
+    {
+        return Iid::placed(prefix, &Iid::MIN.0)..=Iid::placed(prefix, &Iid::MAX.0);
+    }
+    Iid::MIN..=Iid::MAX
 }
 
 fn event_key(table: &TableRef, kind: &[u8], fields: &[&[u8]]) -> [u8; 32] {
@@ -531,4 +556,53 @@ async fn position_at(
     let position = storage.batch_written_at(head, time).await?;
     positions.insert(time, position);
     Ok(position)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtdb_keys::lineage::LineageKeys;
+    use rtdb_value::{id::{KEY_PLACE_COLUMN, PlacementClass}, place::row_key};
+
+    fn row_iids(class: PlacementClass) -> RowIids {
+        let keys = LineageKeys::derive(&[0x5a; 32]).unwrap();
+        RowIids::new(keys.table(&TableRef::new("app", "items")), class)
+    }
+
+    fn placed_rows() -> RowIids {
+        row_iids(PlacementClass::PlaceBy { column: KEY_PLACE_COLUMN.into() })
+    }
+
+    fn iid_at(rows: &RowIids, place: &[u8], id: &[u8]) -> Iid {
+        rows.of(&EntityId::Binary(row_key(place, id)), Some(&EntityId::Binary(place.to_vec()))).unwrap()
+    }
+
+    #[test]
+    fn an_unnamed_iid_from_another_place_cannot_erase_the_selected_place() {
+        let rows = placed_rows();
+        let (lo, hi) = place_key_range(b"a").unwrap();
+        let a = iid_at(&rows, b"a", b"row");
+        let b = iid_at(&rows, b"b", b"row");
+        let bounds = possible_erasure_iids(&rows, &lo, hi.as_deref());
+        assert!(bounds.contains(&a));
+        assert!(!bounds.contains(&b));
+        let wider = possible_erasure_iids(&rows, &lo, None);
+        assert!(wider.contains(&b));
+    }
+
+    #[test]
+    fn an_unnamed_point_erase_matches_only_the_placed_iid_of_that_key() {
+        let rows = placed_rows();
+        let lo = row_key(b"a", b"row");
+        let hi = [lo.as_slice(), &[0]].concat();
+        let iid = iid_at(&rows, b"a", b"row");
+        assert_eq!(possible_erasure_iids(&rows, &lo, Some(&hi)), iid..=iid);
+    }
+
+    #[test]
+    fn an_unplaced_table_iid_leaves_place_membership_unresolved() {
+        let rows = row_iids(PlacementClass::Home);
+        let (lo, hi) = place_key_range(b"a").unwrap();
+        assert_eq!(possible_erasure_iids(&rows, &lo, hi.as_deref()), Iid::MIN..=Iid::MAX);
+    }
 }
