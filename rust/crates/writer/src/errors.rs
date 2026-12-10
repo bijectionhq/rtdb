@@ -97,8 +97,6 @@ pub const SEAL_UNAVAILABLE: Code =
 pub const SHARD_LATE: Code = Code::new("rtdb.shard/late", Kind::Conflict(ConflictKind::ShardLate));
 pub const SHARD_STALE: Code = Code::new("rtdb.shard/stale", Kind::Conflict(ConflictKind::ShardStale));
 pub const SHARD_UNSUPPORTED: Code = Code::new("rtdb.shard/unsupported", Kind::Unsupported(UnsupportedKind::Unsupported));
-pub const SPECULATIVE_WRITE_WITHDRAWN: Code =
-    Code::new("rtdb/speculative-write-withdrawn", Kind::Interrupted(InterruptedKind::Cancelled));
 pub const SUBMIT_UNSEALED: Code = Code::new("rtdb.adapter/submit-unsealed", Kind::Fault(FaultKind::Internal));
 pub const SUSPENDED: Code = Code::new(rtdb_value::error::SUSPENDED, Kind::Conflict(ConflictKind::Suspended));
 /// A record past a suspension's fence commits more than erasure: a bug, which pages through

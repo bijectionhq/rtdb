@@ -96,6 +96,7 @@ pub fn wire_kind(kind: &Kind) -> ErrorKind {
             ErrorKind::UnavailableReadRestartsExhausted
         }
         Kind::Interrupted(InterruptedKind::Cancelled) => ErrorKind::InterruptedCancelled,
+        Kind::Interrupted(InterruptedKind::Withdrawn) => ErrorKind::InterruptedWithdrawn,
         Kind::Interrupted(InterruptedKind::DeadlineExceeded) => {
             ErrorKind::InterruptedDeadlineExceeded
         }
@@ -389,6 +390,7 @@ pub fn decode_anomaly(wire: &Error) -> Anomaly {
             Kind::Unavailable(UnavailableKind::ReadRestartsExhausted)
         }
         ErrorKind::InterruptedCancelled => Kind::Interrupted(InterruptedKind::Cancelled),
+        ErrorKind::InterruptedWithdrawn => Kind::Interrupted(InterruptedKind::Withdrawn),
         ErrorKind::InterruptedDeadlineExceeded => {
             Kind::Interrupted(InterruptedKind::DeadlineExceeded)
         }
@@ -651,6 +653,7 @@ mod tests {
             (Kind::Fault(FaultKind::KeyLost), ErrorKind::FaultKeyLost),
             (Kind::Fault(FaultKind::Regressed), ErrorKind::FaultRegressed),
             (Kind::Interrupted(InterruptedKind::Equivocated), ErrorKind::InterruptedEquivocated),
+            (Kind::Interrupted(InterruptedKind::Withdrawn), ErrorKind::InterruptedWithdrawn),
             (Kind::Unavailable(UnavailableKind::KeyMissing), ErrorKind::UnavailableKeyMissing),
             (Kind::Unavailable(UnavailableKind::OutcomeUnknown), ErrorKind::UnavailableOutcomeUnknown),
             (Kind::Incorrect(IncorrectKind::NotDisposed), ErrorKind::IncorrectNotDisposed),

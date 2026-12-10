@@ -49,6 +49,8 @@ A group that edits deadlines waits for older groups before it reserves a head, t
 The writer folds each keeper packet's changes over its previous staged roots and settles the packet before reserving the next, so a failed suffix cannot change the roots of an acknowledged prefix.
 A group whose later appends wait for a segment roll also holds later sends.
 When a batch fails, the burst drains every later batch in flight: if all failed definitely it sends them again, as prepared, once per burst; otherwise later writes are withdrawn (definite) or unknown, and the writer recovers once.
+A discarded speculative submit with a definitively absent append returns `Refusal.withdrawn` with `EFFECT_NOT_APPLIED` and no recorded cut.
+A submit whose append may have landed returns `EFFECT_MAY_HAVE_APPLIED` and the caller resolves its retry key before re-executing.
 A submission carries an admitted time window, never an instant: home's sequencer assigns the instant at grant and judges it against the window once (`time_window.rs`, `Grant::fit`), and the decision fills every acceptance-relative term from the granted instant (SHARD-v2 §6, R55).
 Erases and validation-only writes stay alone between groups, and at N > 1 the shard writers group-commit typed submits the same way (SHARD-v2): one grant and one append per batch, and a cross-shard transaction shares its grant and its append with the writes queued ahead of it (X4, R56).
 

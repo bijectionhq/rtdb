@@ -110,6 +110,7 @@ fn all_reasons() -> Vec<Reason> {
         Reason::NotWriter(Empty {}),
         Reason::NotSeat(Empty {}),
         Reason::GenerationEnded(Empty {}),
+        Reason::Withdrawn(Empty {}),
         Reason::Redirect(refusal::Redirect {
             node: Some("n1".into()),
             addr: None,

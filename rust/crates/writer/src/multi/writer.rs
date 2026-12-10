@@ -1926,6 +1926,7 @@ async fn burst(
             + unclaimed.iter().map(|(waiters, _)| waiters.len()).sum::<usize>();
         let Some(front) = flight.front_mut() else {
             if let Some((waiters, error)) = stopped.take() {
+                status.snapshot.send_replace(None);
                 withdraw_unclaimed(&mut joined, &mut unclaimed);
                 fail(database, status, &mut staged, &mut joined, waiters, error).await;
                 return;
@@ -1993,6 +1994,7 @@ async fn burst(
                 }
                 let mut failures = failures.into_iter();
                 let (waiters, failed) = failures.next().expect("the batch that failed first");
+                status.snapshot.send_replace(None);
                 for (later, failed) in failures {
                     let error = failed_behind(failed);
                     for work in later {
@@ -2013,6 +2015,7 @@ async fn burst(
         let mut receipts = match database.writes().publish_staged(writer_epoch, accepted, frame_digests).await {
             Ok(receipts) => receipts.into_iter(),
             Err(error) => {
+                status.snapshot.send_replace(None);
                 abandon(&mut joined, &mut flight, &mut unclaimed, stopped.take()).await;
                 fail(database, status, &mut staged, &mut joined, waiters, AttemptError::Local(error)).await;
                 return;
@@ -2048,11 +2051,11 @@ fn failed_behind(failed: AppendFailed) -> Anomaly {
     }
 }
 
-/// A write decided on the speculative head behind an append that failed: it took no position.
+/// A discarded speculative decision whose append definitely did not land.
 fn withdrawn() -> Anomaly {
     Anomaly::from_code(
-        crate::errors::SPECULATIVE_WRITE_WITHDRAWN,
-        "An earlier append failed. Recover the write outcome with TxStatus",
+        Kind::Interrupted(rtdb_value::error::InterruptedKind::Withdrawn).code(),
+        "The writer discarded the speculative decision before it committed",
     )
 }
 

@@ -2,7 +2,7 @@
 
 use rtdb_value::error::{
     Anomaly, AnomalyCategory, BusyKind, ConflictKind, ForbiddenKind, IncorrectKind, Kind, LimitKind as AnomalyLimit, NotFoundKind,
-    Overload, RouteRefusal, UnavailableKind,
+    InterruptedKind, Overload, RouteRefusal, UnavailableKind,
 };
 
 use crate::protocol::proto::{
@@ -94,6 +94,7 @@ pub fn anomaly_refusal(error: &Anomaly) -> Option<Reason> {
         Kind::Conflict(ConflictKind::Expired) => Reason::Expired(Expired { mutation_index: None }),
         Kind::Conflict(ConflictKind::RowAbsent) => Reason::RowAbsent(RowAbsent { mutation_index: None }),
         Kind::Conflict(ConflictKind::GenerationEnded) => Reason::GenerationEnded(Empty {}),
+        Kind::Interrupted(InterruptedKind::Withdrawn) => Reason::Withdrawn(Empty {}),
         // An ordered capacity condition of the SQL path names no bound and carries no fit/full bit beyond the refusal itself.
         Kind::Conflict(ConflictKind::CapacityExceeded) => Reason::CapacityExceeded(CapacityExceeded::default()),
         Kind::Conflict(ConflictKind::PublicationMoved) => Reason::PublicationMoved(Empty {}),
@@ -454,6 +455,7 @@ mod tests {
             (Kind::Conflict(ConflictKind::Erased { unit: b"subject".to_vec() }), Reason::Erased(Erased { mutation_index: None, unit: b"subject".to_vec().into() })),
             (Kind::Conflict(ConflictKind::Expired), Reason::Expired(Expired { mutation_index: None })),
             (Kind::Conflict(ConflictKind::RowAbsent), Reason::RowAbsent(RowAbsent { mutation_index: None })),
+            (Kind::Interrupted(InterruptedKind::Withdrawn), Reason::Withdrawn(Empty {})),
             (Kind::Conflict(ConflictKind::CapacityExceeded), Reason::CapacityExceeded(CapacityExceeded::default())),
             (Kind::Conflict(ConflictKind::PoolNotEmpty), Reason::PoolNotEmpty(Empty {})),
             (Kind::Conflict(ConflictKind::PoolClosed), Reason::PoolClosed(Empty {})),

@@ -135,7 +135,7 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
             | UnavailableKind::SegmentExpired => SqlState("XX000"),
         },
         Kind::Interrupted(leaf) => match leaf {
-            InterruptedKind::Cancelled | InterruptedKind::Equivocated => SqlState("57014"),
+            InterruptedKind::Cancelled | InterruptedKind::Withdrawn | InterruptedKind::Equivocated => SqlState("57014"),
             InterruptedKind::DeadlineExceeded => SqlState("57014"),
             InterruptedKind::CompletionUnknown => SqlState("40003"),
         },

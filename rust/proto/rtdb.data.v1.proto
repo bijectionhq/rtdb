@@ -3081,6 +3081,8 @@ message Refusal {
     Empty publication_moved = 87;
     // DEFINITE (NOT_APPLIED): the replacement would exceed staging stock.
     Empty staging_exhausted = 88;
+    // DEFINITE (NOT_APPLIED): the writer discarded the speculative decision and its append cannot land.
+    Empty withdrawn = 89;
   }
   // A retained change feed masks a group an admitted erase covers; it never
   // refuses it.

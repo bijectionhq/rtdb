@@ -305,6 +305,8 @@ pub enum UnavailableKind {
 #[serde(rename_all = "kebab-case")]
 pub enum InterruptedKind {
     Cancelled,
+    /// The writer discarded a speculative decision whose append definitely did not land.
+    Withdrawn,
     DeadlineExceeded,
     CompletionUnknown,
     /// A keeper answered the writer's append as equivocation: two processes may hold one writer key, an incident.
@@ -504,7 +506,7 @@ impl Kind {
                 | UnavailableKind::LogUnavailable
                 | UnavailableKind::SegmentExpired,
             ) => Retry::Later,
-            Self::Interrupted(InterruptedKind::Cancelled | InterruptedKind::Equivocated) => Retry::Never,
+            Self::Interrupted(InterruptedKind::Cancelled | InterruptedKind::Withdrawn | InterruptedKind::Equivocated) => Retry::Never,
             Self::Interrupted(InterruptedKind::DeadlineExceeded) => Retry::Later,
             Self::Interrupted(InterruptedKind::CompletionUnknown) => Retry::ResolveFirst,
             Self::Route(RouteRefusal::Gone) => Retry::Never,
@@ -527,7 +529,7 @@ impl Kind {
             | Self::Forbidden(_)
             | Self::Conflict(_)
             | Self::Busy(_)
-            | Self::Interrupted(InterruptedKind::Cancelled | InterruptedKind::DeadlineExceeded | InterruptedKind::Equivocated)
+            | Self::Interrupted(InterruptedKind::Cancelled | InterruptedKind::Withdrawn | InterruptedKind::DeadlineExceeded | InterruptedKind::Equivocated)
             | Self::Route(_) => OutcomeEffect::NotApplied,
         }
     }
@@ -650,6 +652,7 @@ impl Kind {
             Self::Unavailable(UnavailableKind::LogUnavailable) => "rtdb.error/unavailable-log-unavailable",
             Self::Unavailable(UnavailableKind::SegmentExpired) => "rtdb.error/unavailable-segment-expired",
             Self::Interrupted(InterruptedKind::Cancelled) => "rtdb.error/interrupted-cancelled",
+            Self::Interrupted(InterruptedKind::Withdrawn) => "rtdb.error/interrupted-withdrawn",
             Self::Interrupted(InterruptedKind::DeadlineExceeded) => "rtdb.error/interrupted-deadline-exceeded",
             Self::Interrupted(InterruptedKind::CompletionUnknown) => "rtdb.error/interrupted-completion-unknown",
             Self::Interrupted(InterruptedKind::Equivocated) => "rtdb.error/interrupted-equivocated",

@@ -31,7 +31,7 @@ pub fn grpc_code(kind: &Kind) -> Code {
         | Kind::Route(
             RouteRefusal::NotHere { .. } | RouteRefusal::WriterClosing | RouteRefusal::NoWriter | RouteRefusal::NotSeat,
         ) => Code::Unavailable,
-        Kind::Interrupted(InterruptedKind::Cancelled | InterruptedKind::Equivocated) => Code::Cancelled,
+        Kind::Interrupted(InterruptedKind::Cancelled | InterruptedKind::Withdrawn | InterruptedKind::Equivocated) => Code::Cancelled,
         Kind::Interrupted(InterruptedKind::DeadlineExceeded) => Code::DeadlineExceeded,
         Kind::Interrupted(InterruptedKind::CompletionUnknown) => Code::Unknown,
         Kind::Fault(_) => Code::Internal,

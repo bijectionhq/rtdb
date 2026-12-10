@@ -3,8 +3,8 @@
 //! Execution never waits for durability; only replies do. The writer decides each request against
 //! a speculative head: the durable head with every staged write decided but not yet acknowledged
 //! on top. When the log acknowledges a position, every decision through it becomes durable and
-//! its receipt is released. If an append fails or the writer's seat is in doubt, the
-//! unacknowledged suffix is withdrawn and its callers learn that the outcome is unknown.
+//! its receipt is released.
+//! If the writer discards the suffix, it reports withdrawal for decisions definitely absent from the log and an unknown outcome for appends that may have landed.
 
 use rtdb_unit_store::unit_store::UnitStore;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};

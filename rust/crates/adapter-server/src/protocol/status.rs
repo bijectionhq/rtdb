@@ -83,6 +83,7 @@ pub fn effect_for(verb: Verb, reason: &Reason, after_handoff: bool) -> RefusalEf
         | Reason::NotWriter(_)
         | Reason::NotSeat(_)
         | Reason::GenerationEnded(_)
+        | Reason::Withdrawn(_)
         | Reason::Redirect(_)
         | Reason::NotResident(_)
         | Reason::OutOfWindow(_)
@@ -155,7 +156,7 @@ pub fn status_code(reason: &Reason) -> Code {
         | Reason::UnknownTable(_)
         | Reason::CutRetired(_)
         | Reason::CutUnsealable(_) => Code::NotFound,
-        Reason::Cancelled(_) => Code::Cancelled,
+        Reason::Cancelled(_) | Reason::Withdrawn(_) => Code::Cancelled,
         Reason::Internal(_) => Code::Internal,
         Reason::Unavailable(_)
         | Reason::SealUnavailable(_)

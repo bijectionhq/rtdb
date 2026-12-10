@@ -2561,7 +2561,7 @@ async fn an_unknown_burst_outcome_is_unknown_to_its_write_and_the_writer_recover
 
     faults.inject(LogCall::Append, WriteError::unknown(UnknownCause::Keepers));
     let unknown = handle.transact(put(1, 1, "unknown")).await.unwrap_err();
-    assert_ne!(unknown.code, crate::errors::SPECULATIVE_WRITE_WITHDRAWN, "an unknown outcome is never withdrawn: {unknown:?}");
+    assert!(unknown.is(&Kind::Interrupted(rtdb_value::error::InterruptedKind::CompletionUnknown)));
     handle.transact(put(2, 2, "after")).await.unwrap();
 }
 
