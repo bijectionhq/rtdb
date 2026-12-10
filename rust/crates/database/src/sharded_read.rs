@@ -349,4 +349,56 @@ mod tests {
             .await.unwrap();
         assert!(unmasked.parts.iter().all(|cut| !cut.head.fold().snapshot().lineage_erasures().closes(&unit)));
     }
+
+    /// SHARD-v2 R1 at N > 1 (unrun; GUESSED: the parts are complete through version 0 and `Marks::default` names no grant, so
+    /// the follower's `Latest` cut is version 0): the follower path `complete_cuts` takes the floor from the admission, not
+    /// from what its parts folded, so a cut below the raised floor is refused `CutRetired` though no part folded the raise,
+    /// and one at or above it, or under no floor, is admitted.
+    #[tokio::test]
+    async fn a_followers_cuts_across_shards_below_the_raised_floor_are_refused_cut_retired() {
+        let files = DatabaseFiles::from(Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())));
+        let parts = || vec![part(ShardId::HOME), part(ShardId(2))];
+        let masks = || Arc::new(LineageErasures::default());
+
+        let refused = complete_cuts(parts(), &files, ReadSelector::latest(), &ReadAdmission::committed(Some(9), masks())).await.unwrap_err();
+        assert_eq!(refused.code.name, rtdb_writer::errors::CUT_RETIRED.name, "the cut at version 0 lies below the floor in force");
+        for floor in [None, Some(0)] {
+            let admitted = complete_cuts(parts(), &files, ReadSelector::latest(), &ReadAdmission::committed(floor, masks())).await;
+            assert!(admitted.is_ok(), "a cut at or above the floor ({floor:?}) is admitted: {:?}", admitted.err());
+        }
+    }
+
+    /// SHARD-v2 R1, V5' (unrun; GUESSED: that `required_version` names an exact basis, that an empty head's cut is at version
+    /// 0 so every cut reads there): `complete_cuts` against a follower whose shard 2 lags its last grant. Home's Mark at 9 lists
+    /// shard 2's last grant at 7; shard 2's stream is folded through 3 only, so the follower proves versions through 3
+    /// complete: a `Latest` read answers at 3 and not at the Mark's 9, an exact basis above 3 is refused `incomplete` (Busy), and
+    /// once shard 2 reaches its last grant the read is at 9. The floor check of the admission rides every one of them.
+    #[tokio::test]
+    async fn a_lagging_shard_follower_answers_only_through_the_version_its_streams_prove_complete() {
+        use rtdb_shard::MarkVector;
+        use rtdb_value::coord::Version;
+
+        let files = DatabaseFiles::from(Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())));
+        let marks = Arc::new(Marks::newest(Some(MarkVector {
+            w: Version(9),
+            last_grant: [(ShardId::HOME, Version(9)), (ShardId(2), Version(7))].into(),
+        })));
+        let parts = |home: u64, two: u64| {
+            let (mut home_part, mut two_part) = (part(ShardId::HOME), part(ShardId(2)));
+            (home_part.streamed, two_part.streamed) = (home, two);
+            home_part.marks = Arc::clone(&marks);
+            two_part.marks = Arc::clone(&marks);
+            vec![home_part, two_part]
+        };
+        let admission = || ReadAdmission::committed(None, Arc::new(LineageErasures::default()));
+
+        let lagging = complete_cuts(parts(9, 3), &files, ReadSelector::latest(), &admission()).await.unwrap();
+        assert_eq!(lagging.cut.basis.position(), 3, "shard 2's stream proves complete only through 3");
+        let basis = Basis::new(lagging.cut.basis.database_id(), 5);
+        let refused = complete_cuts(parts(9, 3), &files, ReadSelector::exact(basis), &admission()).await.unwrap_err();
+        assert_eq!(refused.code.name, rtdb_writer::errors::INCOMPLETE.name, "a basis above the proven frontier is not delivered yet");
+
+        let caught_up = complete_cuts(parts(9, 7), &files, ReadSelector::latest(), &admission()).await.unwrap();
+        assert_eq!(caught_up.cut.basis.position(), 9, "every shard reached its last grant: the Mark's version is complete");
+    }
 }

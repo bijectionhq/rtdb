@@ -388,3 +388,138 @@ async fn a_database_of_shards_resolves_a_family_erase_before_its_flush_and_befor
         assert!(member.erasure_reader.current().unresolved().is_empty(), "nothing is owed (park: {park})");
     }
 }
+
+/// SHARD-v2 wave 46 I1 (unrun; GUESSED fixtures: the placed table's ordered index, the split `0x40..0x80`, that
+/// `merge_shard` leaves the typed frames in home's `Adopted` tail unflushed): a replay of home's log folds an `Adopted`
+/// tail that holds a typed write to a placed table with an ordered index (`fold_adopted` prefetches each frame's index
+/// reads before it applies, as the leader's own decision did), so the replay derives the entries the writer's head holds.
+#[tokio::test]
+async fn a_replay_of_an_adopted_tail_holding_a_typed_indexed_write_derives_the_entries_the_writer_holds() {
+    use rtdb_format::log_record::shard::{PlaceRange, ShardId};
+    use rtdb_tx::{replay::Committed, typed::placer::place_in};
+    use rtdb_typed::{index_projection::section_key, model::{ColumnDef, ColumnType, IndexDef, IndexKind, PlaceBy, TableDef, TableName, Value}};
+    use rtdb_value::id::{PlacementClass, Place};
+
+    let table = TableName::new("app", "parts").unwrap();
+    let definition = TableDef {
+        table: table.clone(),
+        columns: vec![ColumnDef { name: "part".to_owned(), ty: ColumnType::Binary, nullable: true, backfill: None }],
+        indexes: vec![IndexDef { name: "by_part".to_owned(), kind: IndexKind::Ordered { columns: vec!["part".to_owned()] } }],
+        valid_time: false,
+        expires: false,
+        place_by: Some(PlaceBy::place()),
+    };
+    let put_at = |place: &[u8], part: &[u8]| adapter::Mutation::Put {
+        table: table.clone(),
+        row: adapter::PutRow {
+            id: b"r1".to_vec(), place: place.to_vec(), units: Default::default(), valid_from: None, valid_to: None, expires: None,
+            columns: [("part".to_owned(), adapter::Term::Value(Value::Binary(part.to_vec())))].into(),
+        },
+    };
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.start_shards_with(std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    writer.split_shard(ShardId::HOME, ShardId(1), vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }], None).await.unwrap();
+    let epoch = writer.sharded().unwrap().home().home_epoch().0;
+
+    // A logical place name the placer puts in shard 1's quarter.
+    let class = PlacementClass::PlaceBy { column: rtdb_value::id::KEY_PLACE_COLUMN.to_owned() };
+    let keys = writer.head().snapshot().lineage_keys().clone();
+    let near = (0u32..).map(|number| format!("place-{number}").into_bytes())
+        .find(|name| matches!(place_in(&keys, &class, name), Place::At(prefix) if (0x40..0x80).contains(&prefix[0])))
+        .expect("a quarter of the places holds a name");
+
+    // The row is written, then rewritten: the second version retracts the entry of the first, which only the first's
+    // history lets a fold derive.
+    let defined = submission(&cell, &writer, 1, vec![], vec![adapter::Mutation::Define(definition.clone())]);
+    submit(&mut writer, epoch, defined).await;
+    for (retry, part) in [(2u8, &b"a"[..]), (3, &b"b"[..])] {
+        let write = submission(&cell, &writer, retry, vec![], vec![put_at(&near, part)]);
+        submit(&mut writer, epoch, write).await;
+    }
+    // The merge takes shard 1's frames back into home's log as one copied `Adopted` tail.
+    writer.merge_shard(ShardId(1)).await.unwrap();
+
+    let entries = |head: &rtdb_fold_persisted::head::HeadState| {
+        let generation = head.meta.definition_at(&table.table_ref(), head.cut().system_time).map_or(0, |defined| defined.generation);
+        let key = section_key(&definition, "by_part", generation).unwrap();
+        head.snapshot().live().head_sections(&key).map(rtdb_fold_persisted::index::HeadSection::len).sum::<usize>()
+    };
+    let held = entries(&writer.head());
+    assert!(held > 0, "the writer's head holds the entries it derived");
+
+    let retention = writer.options.adapter_receipt_retention;
+    let Ok(reopened) = Committed::read_head(&writer.db_log, &writer.catalogs, retention, None).await else {
+        panic!("home's log replays from scratch");
+    };
+    assert_eq!(entries(reopened.transactions.head()), held, "the replay prefetched each adopted frame's index reads and derived the same entries");
+}
+
+/// SHARD-v2 v2-ix-repair (unrun; GUESSED fixtures: that a shard's flush writes the placed table's index section object into
+/// its trie catalog, that `UnitStore::delete` removes it, that the part's head is the flushed one): a pinned cut reads a
+/// flushed shard file whose section object was deleted by deriving the section again from the file's rows, so the read
+/// answers the entries it answered before the object was lost.
+#[tokio::test]
+async fn a_pinned_cut_reads_a_flushed_shard_file_whose_section_object_was_deleted_by_repairing_it() {
+    use rtdb_format::log_record::shard::{PlaceRange, ShardId};
+    use rtdb_tx::typed::placer::place_in;
+    use rtdb_typed::{index_projection::section_key, model::{ColumnDef, ColumnType, IndexDef, IndexKind, PlaceBy, TableDef, TableName, Value}, seek::ordered_prefix};
+    use rtdb_value::id::{PlacementClass, Place};
+
+    let table = TableName::new("app", "parts").unwrap();
+    let definition = TableDef {
+        table: table.clone(),
+        columns: vec![ColumnDef { name: "part".to_owned(), ty: ColumnType::Binary, nullable: true, backfill: None }],
+        indexes: vec![IndexDef { name: "by_part".to_owned(), kind: IndexKind::Ordered { columns: vec!["part".to_owned()] } }],
+        valid_time: false,
+        expires: false,
+        place_by: Some(PlaceBy::place()),
+    };
+    let put_at = |place: &[u8], part: &[u8]| adapter::Mutation::Put {
+        table: table.clone(),
+        row: adapter::PutRow {
+            id: b"r1".to_vec(), place: place.to_vec(), units: Default::default(), valid_from: None, valid_to: None, expires: None,
+            columns: [("part".to_owned(), adapter::Term::Value(Value::Binary(part.to_vec())))].into(),
+        },
+    };
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.start_shards_with(std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    writer.split_shard(ShardId::HOME, ShardId(1), vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }], None).await.unwrap();
+    let epoch = writer.sharded().unwrap().home().home_epoch().0;
+    let class = PlacementClass::PlaceBy { column: rtdb_value::id::KEY_PLACE_COLUMN.to_owned() };
+    let keys = writer.head().snapshot().lineage_keys().clone();
+    let name = (0u32..).map(|number| format!("place-{number}").into_bytes())
+        .find(|name| matches!(place_in(&keys, &class, name), Place::At(prefix) if (0x40..0x80).contains(&prefix[0])))
+        .expect("a quarter of the places holds a name");
+    let place = place_in(&keys, &class, &name);
+
+    let defined = submission(&cell, &writer, 1, vec![], vec![adapter::Mutation::Define(definition.clone())]);
+    submit(&mut writer, epoch, defined).await;
+    let write = submission(&cell, &writer, 2, vec![], vec![put_at(&name, b"a")]);
+    let written = submit(&mut writer, epoch, write).await;
+    writer.shard_flush().await.unwrap();
+
+    let at = rtdb_value::coord::Version(written.basis.position());
+    let cut = writer.sharded().unwrap().reads().pin_cut_for(&std::collections::BTreeSet::from([place]), at).await.unwrap();
+    let part = cut.part(ShardId(1)).expect("shard 1 owns the place");
+    let head = part.head();
+    let generation = head.meta.definition_at(&table.table_ref(), head.cut().system_time).map_or(0, |defined| defined.generation);
+    let key = section_key(&definition, "by_part", generation).unwrap();
+    let source = crate::SectionSource::new(writer.buffers(), rtdb_budget::memory::MemoryBudget::new(1 << 24));
+    let range = ordered_prefix(&name, &[Value::Binary(b"a".to_vec())]).unwrap();
+    let read = || async { part.index(&source, &key, &(Vec::new(), Vec::new())).await.unwrap().read().scan(&range).len() };
+    assert_eq!(read().await, 1, "the flushed file's section answers the entry of its row");
+
+    let object = head.snapshot().trie_catalog().current_tries(&table.table_ref()).into_iter()
+        .find_map(|trie| trie.index_sections().section(&key).map(|object| object.key.clone()))
+        .expect("the shard's flush wrote the section object");
+    cell.store.delete(&object).await.unwrap();
+    let source = crate::SectionSource::new(writer.buffers(), rtdb_budget::memory::MemoryBudget::new(1 << 24));
+    let repaired = part.index(&source, &key, &(Vec::new(), Vec::new())).await.unwrap().read().scan(&range).len();
+    assert_eq!(repaired, 1, "the lost section is derived again from the file's rows, never answered empty");
+}
