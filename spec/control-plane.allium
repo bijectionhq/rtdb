@@ -695,6 +695,20 @@ rule PoolAdmissionClosesBeforeDrain {
         journal.tip = position
 }
 
+rule PoolClassOwnerDrainsClosedPools {
+    -- Rendezvous over live control members on the pool class selects the balancer's process incarnation.
+    -- The class tenure CAS preserves any unfinished work when a different member takes ownership.
+    -- A membership observation wakes the balancer, which plans departure from Closed pools only to an Open pool of the same class and storage domain.
+    -- The move reservation names the database id, source generation, destination and persistent class work identity.
+    -- The class owner records successful adoption under its tenure before publishing and releasing the move.
+    -- A successor continues the same accepted work and can retire a Closed pool after its journal appender verifies that no references remain.
+    when: ClosedPoolDatabaseDrained(db, chosen_pool, class_matches, admission_held)
+    requires: class_matches and admission_held
+
+    ensures:
+        db.pool = chosen_pool
+}
+
 entity RouteJournal {
     -- Wave 46 R21: each pool's journal has consecutive positions from 1.
     -- One control-owned partition CAS commits a page of at most 32 entries.

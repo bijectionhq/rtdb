@@ -1301,17 +1301,18 @@ class ShellTests(unittest.TestCase):
     def test_a_crashed_move_resumes_its_retry_without_reappending(self):
         for law, original, mutants in (
             ("move retries own the reserved source destination and retry key",
-             "reserved == to && *owner == relocation =>", ("reserved == to =>",)),
+             "source.route.generation == generation && reserved == to && owner == relocation =>",
+             ("reserved == to && owner == relocation =>", "source.route.generation == generation && reserved == to =>")),
             ("a move publishes only on behalf of its own admitted retry",
-             "if source.route.pool == *from && *owner == relocation =>",
-             ("if *owner == relocation =>", "if source.route.pool == *from =>")),
+             "if source.route.pool == *from && owner == relocation =>",
+             ("if owner == relocation =>", "if source.route.pool == *from =>")),
             ("a source-scoped receipt prevents a second reservation after an answered move",
              "receipt.value.outcome.is_some()", ("false",)),
             ("source sealing requires completed destination admission",
              "let route_generation = reservation?;", ("let route_generation = RouteGeneration::FIRST;",)),
             ("move publication and source marking happen after the replayable receipt",
-             "&& self.records.publish_route_move(&self.cell, &pool, db, receipt_key).await?",
-             ("&& true",)),
+             "if self.records.publish_route_move(&self.cell, pool, db, relocation).await? {",
+             ("if true {",)),
         ):
             self.check_rejected_replacements("route-journal", law, original, mutants)
 
@@ -1340,9 +1341,23 @@ class ShellTests(unittest.TestCase):
             ("placement uses fresh headroom and the requested class of open pools",
              "match records.require_open_route_pool(self.desk.cell(), &pool).await {", ("match Ok(()) {",)),
             ("placed creation dispatches only through the reserved pool and name",
-             "let pool = reserved.pool;", ("let pool = self.choose_pool(&request.pool_class, db, None).await?;",)),
+             "let pool = reserved.pool;", ("let pool = self.choose_pool(&request.pool_class, db, None, None).await?;",)),
             ("placed creation dispatches only through the reserved pool and name",
              "records.reserve_create_name(cell, &pool, request.name.as_str(), db).await?;", ("let _ = db;",)),
+        ):
+            self.check_rejected_replacements("route-journal", law, original, mutants)
+
+    def test_class_balance_replays_the_same_admitted_work_across_tenures(self):
+        for law, original, mutants in (
+            ("a class successor inherits the exact work of the prior tenure",
+             "work: previous.as_ref().and_then(|record| record.value.work.clone()),", ("work: None,",)),
+            ("only the exact class tenure orders and advances work",
+             "tenures.cas(&key, Some(&held.tag), &value)", ("tenures.cas(&key, None, &value)",)),
+            ("only the exact class tenure orders and advances work",
+             "tenures.cas(&key, Some(&work.tag), &ClassTenure", ("tenures.cas(&key, None, &ClassTenure",)),
+            ("adoption under its exact route reservation precedes the class publication phase",
+             "if self.execute_balance_move(&plan).await? { Some(BalanceWork::Publish(plan)) }",
+             ("if true { Some(BalanceWork::Publish(plan)) }",)),
         ):
             self.check_rejected_replacements("route-journal", law, original, mutants)
 

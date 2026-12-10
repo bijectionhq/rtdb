@@ -401,12 +401,41 @@ async fn closing_a_pool_blocks_new_admission_and_keeps_source_moves_and_disposal
     assert_eq!(records.retire_route_pool(&cell, &source).await.unwrap_err().code, crate::errors::POOL_NOT_EMPTY);
 
     let retry = retry();
-    assert_eq!(records.reserve_route_move(&cell, &source, &destination, database, &retry).await.unwrap(), RouteGeneration(2));
-    assert!(records.publish_route_move(&cell, &source, database, &retry).await.unwrap());
-    records.release_route_move(&cell, &source, database, &retry).await.unwrap();
+    assert_eq!(records.reserve_route_move(&cell, &source, &destination, database, RouteGeneration::FIRST, &Relocation::Lifecycle(retry.clone())).await.unwrap(), RouteGeneration(2));
+    assert!(records.publish_route_move(&cell, &source, database, &Relocation::Lifecycle(retry.clone())).await.unwrap());
+    records.release_route_move(&cell, &source, database, &Relocation::Lifecycle(retry.clone())).await.unwrap();
     assert_eq!(records.read_route(&cell, database).await.unwrap().unwrap().value.pool, destination);
     assert_eq!(records.retire_route_pool(&cell, &source).await.unwrap(), RoutePosition(4));
     assert_eq!(records.drain_route_pool(&cell, &source).await.unwrap(), appender::JournalReply::Retired(RoutePosition(4)));
+}
+
+#[tokio::test]
+async fn class_relocation_is_fenced_by_source_generation_and_work_identity() {
+    let (records, cell) = records();
+    let (from, to) = (Pool::new("source"), Pool::new("destination"));
+    let database = db(1);
+    records.publish_unnamed_route(&cell, &from, database).await.unwrap();
+    let owner = Relocation::Balance(Uuid::new_v4());
+    let foreign = Relocation::Balance(Uuid::new_v4());
+    let generation = RouteGeneration::FIRST;
+
+    assert_eq!(
+        records.reserve_route_move(&cell, &from, &to, database, generation.next(), &owner).await.unwrap_err().code,
+        crate::errors::MOVE_CONFLICT,
+    );
+    assert_eq!(
+        records.reserve_route_move(&cell, &from, &to, database, generation, &owner).await.unwrap(),
+        generation.next(),
+    );
+    assert!(records.holds_move_reservation(&cell, database, &owner).await.unwrap());
+    assert!(!records.holds_move_reservation(&cell, database, &foreign).await.unwrap());
+    assert!(!records.publish_route_move(&cell, &from, database, &foreign).await.unwrap());
+    assert_eq!(records.read_route(&cell, database).await.unwrap().unwrap().value.pool, from);
+    assert!(records.publish_route_move(&cell, &from, database, &owner).await.unwrap());
+    assert!(records.publish_route_move(&cell, &from, database, &owner).await.unwrap());
+    records.release_route_move(&cell, &from, database, &owner).await.unwrap();
+    assert!(!records.holds_move_reservation(&cell, database, &owner).await.unwrap());
+    assert_eq!(records.read_route(&cell, database).await.unwrap().unwrap().value.pool, to);
 }
 
 #[tokio::test]
@@ -423,7 +452,7 @@ async fn pool_retirement_loses_the_cas_to_a_concurrent_destination_admission() {
     };
 
     let retry = retry();
-    records.reserve_route_move(&cell, &from, &to, db(1), &retry).await.unwrap();
+    records.reserve_route_move(&cell, &from, &to, db(1), RouteGeneration::FIRST, &Relocation::Lifecycle(retry.clone())).await.unwrap();
     assert!(!records.append_route_page(&cell, &to, observed.as_ref(), RouteJournalPage::new(close, Vec::new()), None).await.unwrap());
     assert_eq!(records.retire_route_pool(&cell, &to).await.unwrap_err().code, crate::errors::POOL_NOT_EMPTY);
 }
@@ -439,7 +468,7 @@ async fn a_closed_destination_cancels_the_source_reservation_and_refuses_new_cla
     let closed = records.retire_route_pool(&cell, &to).await.unwrap();
     assert_eq!(closed, RoutePosition(1));
     assert_eq!(
-        records.reserve_route_move(&cell, &from, &to, db(1), &retry).await.unwrap_err().code,
+        records.reserve_route_move(&cell, &from, &to, db(1), RouteGeneration::FIRST, &Relocation::Lifecycle(retry.clone())).await.unwrap_err().code,
         crate::errors::POOL_CLOSED,
     );
     assert_eq!(
@@ -490,9 +519,9 @@ async fn retry_helps_a_move_after_either_partitions_cas_without_another_admissio
 
         let restarted = ControlRecords::on(records.store().clone());
         let different_retry = ReceiptKey { key: "another".into(), ..retry.clone() };
-        assert_eq!(restarted.reserve_route_move(&cell, &from, &to, db(1), &different_retry).await.unwrap_err().code,
+        assert_eq!(restarted.reserve_route_move(&cell, &from, &to, db(1), RouteGeneration::FIRST, &Relocation::Lifecycle(different_retry.clone())).await.unwrap_err().code,
             crate::errors::MOVE_CONFLICT);
-        assert_eq!(restarted.reserve_route_move(&cell, &from, &to, db(1), &retry).await.unwrap(), RouteGeneration(2));
+        assert_eq!(restarted.reserve_route_move(&cell, &from, &to, db(1), RouteGeneration::FIRST, &Relocation::Lifecycle(retry.clone())).await.unwrap(), RouteGeneration(2));
         for old in old_intents {
             restarted.commit_route_intent(&cell, db(1), &old).await.unwrap();
         }
@@ -500,13 +529,13 @@ async fn retry_helps_a_move_after_either_partitions_cas_without_another_admissio
         assert_eq!(restarted.route_tip(&cell, &to).await.unwrap(), RoutePosition(1));
         assert_eq!(restarted.read_named_route(&cell, "orders").await.unwrap().unwrap().value.pool, from);
         assert_eq!(restarted.retire_route_pool(&cell, &to).await.unwrap_err().code, crate::errors::POOL_NOT_EMPTY);
-        assert!(!restarted.publish_route_move(&cell, &to, db(1), &retry).await.unwrap());
-        assert!(restarted.publish_route_move(&cell, &from, db(1), &retry).await.unwrap());
-        assert!(restarted.publish_route_move(&cell, &from, db(1), &retry).await.unwrap());
+        assert!(!restarted.publish_route_move(&cell, &to, db(1), &Relocation::Lifecycle(retry.clone())).await.unwrap());
+        assert!(restarted.publish_route_move(&cell, &from, db(1), &Relocation::Lifecycle(retry.clone())).await.unwrap());
+        assert!(restarted.publish_route_move(&cell, &from, db(1), &Relocation::Lifecycle(retry.clone())).await.unwrap());
         assert_eq!(restarted.route_tip(&cell, &to).await.unwrap(), RoutePosition(2));
         assert_eq!(restarted.retire_route_pool(&cell, &from).await.unwrap_err().code, crate::errors::POOL_NOT_EMPTY);
-        restarted.release_route_move(&cell, &from, db(1), &retry).await.unwrap();
+        restarted.release_route_move(&cell, &from, db(1), &Relocation::Lifecycle(retry.clone())).await.unwrap();
         assert_eq!(restarted.retire_route_pool(&cell, &from).await.unwrap(), RoutePosition(3));
-        assert!(!restarted.publish_route_move(&cell, &from, db(1), &retry).await.unwrap());
+        assert!(!restarted.publish_route_move(&cell, &from, db(1), &Relocation::Lifecycle(retry.clone())).await.unwrap());
     }
 }

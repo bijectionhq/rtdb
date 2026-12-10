@@ -40,6 +40,7 @@ pub use routes::{
 pub use routes::seats::{Routes, SeatHint};
 pub use routes::appender::{JournalReply, JournalRequest, RouteAppender};
 pub(crate) use routes::appender::RouteAppends;
+pub(crate) use routes::Relocation;
 pub use suspension::{
     HeldSuspension, Resume, ResumeStep, ScopeRef, SuspendStep, Suspension, SuspensionRecord,
     WriterAdmission,
@@ -67,6 +68,8 @@ pub enum ControlFamily {
     RouteName,
     /// The immutable placement class declared when a pool opens.
     PoolClass,
+    /// One tenure and durable move intent per placement class.
+    PoolClassBalance,
     /// Create-only route journal partitioned by pool, at consecutive positions within a partition.
     RouteJournal,
     /// Control-owned route journal CAS tip and retention floor for each pool.
@@ -138,10 +141,11 @@ pub enum ControlFamily {
 }
 
 impl ControlFamily {
-    pub const ALL: [Self; 37] = [
+    pub const ALL: [Self; 38] = [
         Self::Route,
         Self::RouteName,
         Self::PoolClass,
+        Self::PoolClassBalance,
         Self::RouteJournal,
         Self::RouteJournalBounds,
         Self::RouteSeatHint,
@@ -201,6 +205,7 @@ impl ControlFamily {
             Self::RouteName => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::CasThenDelete, OWNER, "route-name", 1),
             Self::RouteJournal => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::CreateThenDelete, OWNER, "route-journal", 4),
             Self::PoolClass => Self::create_only(CreateOnlyScope::Pool, WriteDiscipline::CreateOnly, "pool-class", 1),
+            Self::PoolClassBalance => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "pool-class-balance", 1),
             Self::RoutePoolReference => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::CreateThenDelete, OWNER, "route-pool-reference", 2),
             Self::RoutePoolClosure => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::CreateOnly, OWNER, "route-pool-closure", 2),
             Self::RoutePoolDrain => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::CreateOnly, OWNER, "route-pool-drain", 1),

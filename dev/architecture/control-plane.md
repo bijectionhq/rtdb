@@ -38,6 +38,15 @@ The headroom (`PoolHeadroom`) is the pool's membership summary: its version and 
 A node answers from the `PoolView` it already holds (`PoolEnvelopeSource`), with no register read, in time linear in the pool's members, and refuses Unavailable before it holds its pool's membership.
 A client replaces a pool's envelope only with one at a higher summary version.
 
+For R46, one live control member owns balance work for a pool class by rendezvous on the class.
+The owner's process incarnation and work are held in a cell-admin CAS register, `pool-class-balance/<cell>/<class>`.
+Membership publications wake the owner and it drains a Closed pool through the ordinary source reservation, destination admission, source seal and adoption.
+The destination must be Open, have fresh headroom, and share the source's pool class and storage domain.
+The route reservation records the move identity and exact source generation.
+Control records successful adoption before publishing and recording the completed departure on the source.
+Tenure transfer keeps the same work and its publication phase so a restart can resume without a client retry key.
+When the class owner finds a Closed pool without references, its journal appender verifies the scan at the same bounds CAS that retires the pool.
+
 Nodes include their [writer append capacity and submit grouping estimates](log.md) in member renewals.
 The observation follows the lease into the membership summary and does not enter the membership log.
 `PoolLimits.writer_appends_per_second` gives the lowest fresh estimate in whole Logkeeper batches per second among live, undrained nodes that have observations.

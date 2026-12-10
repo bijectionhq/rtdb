@@ -32,7 +32,8 @@ mod genesis;
 pub use genesis::GenesisDatabase;
 use crate::records::{
     ControlRecords, DatabaseClass, DropRecord, ForkDiscard, ForkDiscardTarget, ForkDisposition, ForkPublication, ForkSource,
-    HistoryPolicy, LifecycleOutcome, ReceiptKey, ReceiptRecord, TerminalSealEvidenceRecord,
+    HistoryPolicy, LifecycleOutcome, ReceiptKey, ReceiptRecord, Relocation, RouteGeneration,
+    TerminalSealEvidenceRecord,
 };
 use rtdb_format::census::CensusRegister;
 use rtdb_history::fork_filter::ForkFilter;
@@ -216,6 +217,7 @@ pub enum LifecycleRequest {
         from_pool: Pool,
         to_pool: Pool,
         db: Db,
+        route_generation: crate::records::RouteGeneration,
     },
     EditHistoryWindow {
         name: DatabaseName,
@@ -478,10 +480,11 @@ impl LifecycleRequest {
                 h.update(expected_head.position.to_be_bytes());
                 h.update(expected_head.version.to_be_bytes());
             }
-            Self::MovePool { to_pool, db, .. } => {
+            Self::MovePool { to_pool, db, route_generation, .. } => {
                 h.update(to_pool.as_str().as_bytes());
                 h.update([0]);
                 h.update(db.0.as_bytes());
+                h.update(route_generation.0.to_be_bytes());
             }
             Self::EditHistoryWindow { db, window: edited, .. } => {
                 h.update(db.0.as_bytes());
@@ -762,6 +765,13 @@ pub struct LifecycleDesk {
 }
 
 impl LifecycleDesk {
+    pub(crate) async fn may_balance(&self, pool: &Pool, db: Db) -> Result<bool> {
+        match self.dispatcher.read(pool, LifecycleRead::Head { db }).await? {
+            LifecycleReadAnswer::Head(head) => Ok(head.is_some_and(|head| !head.standing.is_ended() && !head.standing.is_quarantined())),
+            _ => Err(Anomaly::from_code(crate::errors::READ_ANSWER, "A pool balance probe did not answer with a head")),
+        }
+    }
+
     pub fn new(
         cell: Cell,
         records: ControlRecords,
@@ -977,8 +987,8 @@ impl LifecycleDesk {
             if let LifecycleRequest::Attach { child, name, reservation_receipt, principals, .. } = request_ref {
                 self.claim_attach(caller, pool_ref, *child, name.as_ref(), reservation_receipt, principals, watermark).await?;
             }
-            if let LifecycleRequest::MovePool { name, db, to_pool, .. } = request_ref {
-                self.prepare_pool_move(pool_ref, name.clone(), *db, to_pool.clone(), receipt_key).await
+            if let LifecycleRequest::MovePool { name, db, to_pool, route_generation, .. } = request_ref {
+                self.prepare_pool_move(pool_ref, name.clone(), *db, to_pool.clone(), *route_generation, receipt_key).await
             } else {
                 self.dispatch(pool_ref, act).await
             }
@@ -987,10 +997,8 @@ impl LifecycleDesk {
         // The keeper result is durable before publication. A receipt replay also finishes publication
         // and the source marker, including when control stopped between these steps.
         if let (LifecycleRequest::MovePool { name, db, to_pool, .. }, LifecycleOutcome::PoolMoved { .. }) = (request, &outcome)
-            && self.records.publish_route_move(&self.cell, &pool, db, receipt_key).await?
         {
-            self.dispatcher.dispatch(&pool, LifecycleAct::MarkMoved { name: name.clone(), db, to_pool }).await?;
-            self.records.release_route_move(&self.cell, &pool, db, receipt_key).await?;
+            self.finish_pool_move(&pool, name, db, to_pool, &Relocation::Lifecycle(receipt_key.clone())).await?;
         }
         Ok(outcome)
     }
@@ -1160,15 +1168,24 @@ impl LifecycleDesk {
     }
 
     async fn prepare_pool_move(
-        &self, pool: &Pool, name: Option<DatabaseName>, db: Db, to_pool: Pool, retry: &ReceiptKey,
+        &self, pool: &Pool, name: Option<DatabaseName>, db: Db, to_pool: Pool,
+        route_generation: crate::records::RouteGeneration, retry: &ReceiptKey,
     ) -> Result<LifecycleOutcome> {
-        let reservation = self.records.reserve_route_move(&self.cell, pool, &to_pool, db, retry).await;
+        let reservation = self.records.reserve_route_move(
+            &self.cell, pool, &to_pool, db, route_generation, &Relocation::Lifecycle(retry.clone()),
+        ).await;
         // Another caller can complete the receipt while this one is preparing the same retry.
         let key = self.records.receipt_key(pool, retry)?;
         if let Some(recorded) = self.records.receipts().read(&key).await?.and_then(|record| record.value.outcome) {
             return Ok(recorded);
         }
         let route_generation = reservation?;
+        self.execute_admitted_pool_move(pool, name, db, to_pool, route_generation).await
+    }
+
+    pub(crate) async fn execute_admitted_pool_move(
+        &self, pool: &Pool, name: Option<DatabaseName>, db: Db, to_pool: Pool, route_generation: RouteGeneration,
+    ) -> Result<LifecycleOutcome> {
         let moved = self.dispatcher.dispatch(
             pool, LifecycleAct::MovePool { db, to_pool: to_pool.clone() },
         ).await?;
@@ -1181,6 +1198,16 @@ impl LifecycleDesk {
             other => return Ok(other),
         };
         Ok(LifecycleOutcome::PoolMoved { database: db, to_pool, end_position, route_generation })
+    }
+
+    pub(crate) async fn finish_pool_move(
+        &self, pool: &Pool, name: Option<DatabaseName>, db: Db, to_pool: Pool, relocation: &Relocation,
+    ) -> Result<()> {
+        if self.records.publish_route_move(&self.cell, pool, db, relocation).await? {
+            self.dispatcher.dispatch(pool, LifecycleAct::MarkMoved { name, db, to_pool }).await?;
+            self.records.release_route_move(&self.cell, pool, db, relocation).await?;
+        }
+        Ok(())
     }
 
     /// Claims `ForkDisposition::Attaching { binding }` for `child` after verifying that the
@@ -1744,6 +1771,7 @@ mod tests {
             from_pool: Pool::new("p1"),
             to_pool: Pool::new("p2"),
             db,
+            route_generation: crate::records::RouteGeneration::FIRST,
         };
         let key = ReceiptKey { issued_at_millis: 3_000, principal: "op".into(), key: "move-1".into() };
         let caller = CallerScope::Control { principal: "op".into() };

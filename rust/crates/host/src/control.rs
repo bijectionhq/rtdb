@@ -69,6 +69,14 @@ pub(crate) async fn start_control(sections: ControlSections, providers: ControlP
     let Supervision { mut driver, commands, lifecycle } = HostDriver::supervise();
     let cancellation = driver.cancellation();
     {
+        let plane = Arc::clone(&plane);
+        let cancellation = cancellation.clone();
+        driver.spawn(async move {
+            plane.run_balancer(cancellation).await;
+            Ok(())
+        });
+    }
+    {
         let cancellation = cancellation.clone();
         driver.spawn(async move {
             appender.run(cancellation).await;

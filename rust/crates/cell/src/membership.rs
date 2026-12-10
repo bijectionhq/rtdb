@@ -54,9 +54,15 @@ const CELL_REFRESH_CONCURRENCY: usize = 32;
 pub(crate) const COMPACT_EVERY: u64 = 64;
 
 /// The latest published membership views. A node follows its own pool and a cell edge follows each pool.
-#[derive(Default)]
 pub struct Membership {
     pools: RwLock<BTreeMap<Pool, Arc<PoolView>>>,
+    changed: tokio::sync::watch::Sender<()>,
+}
+
+impl Default for Membership {
+    fn default() -> Self {
+        Self { pools: RwLock::default(), changed: tokio::sync::watch::channel(()).0 }
+    }
 }
 
 /// The advertised membership at one log version, split by node into the checkpoint's shards, so applying a log entry
@@ -457,6 +463,8 @@ impl Membership {
         self.pools.read().iter().map(|(pool, view)| (pool.clone(), view.clone())).collect()
     }
 
+    pub(crate) fn changes(&self) -> tokio::sync::watch::Receiver<()> { self.changed.subscribe() }
+
     pub(crate) fn replace(&self, pool: &Pool, current: Option<&PoolView>, next: Option<PoolView>) {
         let mut pools = self.pools.write();
         let held = pools.get(pool).map(|view| view.version);
@@ -465,10 +473,18 @@ impl Membership {
             Some(next) => {
                 if should_install_snapshot(held, next.version) {
                     pools.insert(pool.clone(), Arc::new(next));
+                } else {
+                    return;
                 }
             }
-            None => { pools.remove(pool); }
+            None => {
+                if pools.remove(pool).is_none() {
+                    return;
+                }
+            }
         }
+        drop(pools);
+        self.changed.send_replace(());
     }
 
     pub(crate) async fn refresh_authority(&self, registers: &Registers, pool: &Pool) -> Result<()> {
@@ -671,7 +687,14 @@ pub async fn run_cell(membership: &Membership, registers: &Registers, client: &M
                     match registers.control_records().membership_pools().await {
                         Ok(found) => {
                             pools = found.into_iter().collect();
-                            membership.pools.write().retain(|pool, _| pools.contains(pool));
+                            let mut views = membership.pools.write();
+                            let previous = views.len();
+                            views.retain(|pool, _| pools.contains(pool));
+                            let removed = views.len() != previous;
+                            drop(views);
+                            if removed {
+                                membership.changed.send_replace(());
+                            }
                         }
                         Err(error) => tracing::warn!(code = %error.code.name, "Could not discover cell pools"),
                     }

@@ -189,7 +189,7 @@ impl RouteIntent {
                     admitted: *reference,
                 };
                 let state = match relocation {
-                    Relocation::Lifecycle(_) => RouteState::Moving {
+                    Relocation::Lifecycle(_) | Relocation::Balance(_) => RouteState::Moving {
                         source: source.clone(), to: to.clone(), relocation: relocation.clone(),
                         admission: Admission::Published { destination },
                     },

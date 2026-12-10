@@ -34,8 +34,8 @@
         "rust/crates/cell/src/records/names.rs"
       ],
       "require": {
-        "move retries own the reserved source destination and retry key": "if source\\.route\\.database == db && source\\.route\\.pool == \\*from && reserved == to && \\*owner == relocation =>",
-        "a move publishes only on behalf of its own admitted retry": "RouteState::Moving \\{ source, relocation: owner, admission, \\.\\. \\} if source\\.route\\.pool == \\*from && \\*owner == relocation => \\{\\s+match admission \\{\\s+Admission::DestinationAdmitted \\{ \\.\\. \\} => RouteStep::Finish,",
+        "move retries own the reserved source destination and retry key": "if source\\.route\\.pool == \\*from && source\\.route\\.generation == generation && reserved == to && owner == relocation =>",
+        "a move publishes only on behalf of its own admitted retry": "RouteState::Moving \\{ source, relocation: owner, admission, \\.\\. \\} if source\\.route\\.pool == \\*from && owner == relocation => \\{\\s+match admission \\{\\s+Admission::DestinationAdmitted \\{ \\.\\. \\} => RouteStep::Finish,",
         "name reuse retains the predecessor route": "NameAuthority::Local \\{ \\.\\. \\} \\| NameAuthority::Directory => Predecessor::Retained,[\\s\\S]*?if \\*predecessor == Predecessor::Lost \\{\\s+self\\.retire_lost_route",
         "a source marker matches the moved database's id": "pub async fn mark_name_moved[\\s\\S]*?&& observed\\.value\\.serving\\(\\) == Some\\(db\\)\\s+\\{[\\s\\S]*?NameRecord::Moved \\{ db, pool: to\\.clone\\(\\) \\}"
       }
@@ -45,8 +45,8 @@
         "rust/crates/cell/src/lifecycle/desk.rs"
       ],
       "require": {
-        "source sealing requires completed destination admission": "let route_generation = reservation\\?;\\s+let moved = self\\.dispatcher\\.dispatch\\(\\s*pool, LifecycleAct::MovePool",
-        "move publication and source marking happen after the replayable receipt": "\\}\\)\\.await\\?;\\s*// The keeper result is durable before publication\\.[\\s\\S]*?if let \\(LifecycleRequest::MovePool \\{ name, db, to_pool, \\.\\. \\}, LifecycleOutcome::PoolMoved \\{ \\.\\. \\}\\) = \\(request, &outcome\\)\\s+&& self\\.records\\.publish_route_move\\(&self\\.cell, &pool, db, receipt_key\\)\\.await\\?\\s+\\{[\\s\\S]*?LifecycleAct::MarkMoved[\\s\\S]*?self\\.records\\.release_route_move\\(&self\\.cell, &pool, db, receipt_key\\)\\.await\\?;",
+        "source sealing requires completed destination admission": "let route_generation = reservation\\?;\\s+self\\.execute_admitted_pool_move\\(pool, name, db, to_pool, route_generation\\)\\.await[\\s\\S]*?pub\\(crate\\) async fn execute_admitted_pool_move\\([\\s\\S]*?let moved = self\\.dispatcher\\.dispatch\\(\\s*pool, LifecycleAct::MovePool",
+        "move publication and source marking happen after the replayable receipt": "\\}\\)\\.await\\?;\\s*// The keeper result is durable before publication\\.[\\s\\S]*?if let \\(LifecycleRequest::MovePool \\{ name, db, to_pool, \\.\\. \\}, LifecycleOutcome::PoolMoved \\{ \\.\\. \\}\\) = \\(request, &outcome\\)\\s+\\{\\s+self\\.finish_pool_move\\(&pool, name, db, to_pool, &Relocation::Lifecycle\\(receipt_key\\.clone\\(\\)\\)\\)\\.await\\?;[\\s\\S]*?pub\\(crate\\) async fn finish_pool_move\\([\\s\\S]*?if self\\.records\\.publish_route_move\\(&self\\.cell, pool, db, relocation\\)\\.await\\? \\{\\s+self\\.dispatcher\\.dispatch\\(pool, LifecycleAct::MarkMoved \\{ name, db, to_pool \\}\\)\\.await\\?;\\s+self\\.records\\.release_route_move\\(&self\\.cell, pool, db, relocation\\)\\.await\\?;",
         "fork attachment is owned by the original reservation": "if reservation_receipt\\.principal != caller\\.principal\\(\\) \\{\\s+return Err\\(Anomaly::from_code\\(crate::errors::ACCESS_DENIED, \"Caller does not own this fork reservation\"\\)\\);\\s+\\}\\s+let binding = ForkPublication \\{[\\s\\S]*?owner: reservation_receipt\\.clone\\(\\),[\\s\\S]*?if prior == binding =>"
       }
     },
@@ -124,6 +124,16 @@
       "require": {
         "placement uses fresh headroom and the requested class of open pools": "let Some\\(weight\\) = view\\.headroom\\(now\\)\\.placement_weight\\(now\\) else \\{ continue \\};\\s+if records\\.pool_class\\(&pool\\)\\.await\\?\\.as_ref\\(\\) != Some\\(desired\\) \\{\\s+continue;\\s+\\}[\\s\\S]*?match records\\.require_open_route_pool\\(self\\.desk\\.cell\\(\\), &pool\\)\\.await \\{\\s+Ok\\(\\(\\)\\) => candidates\\.push\\(\\(pool, weight\\)\\),",
         "placed creation dispatches only through the reserved pool and name": "records\\.create_named\\(cell, db, &record\\)\\.await\\?;[\\s\\S]*?\\.filter\\(\\|reserved\\| reserved\\.owner == owner && reserved\\.request == fingerprint\\)[\\s\\S]*?let pool = reserved\\.pool;[\\s\\S]*?records\\.reserve_create_name\\(cell, &pool, request\\.name\\.as_str\\(\\), db\\)\\.await\\?;[\\s\\S]*?LifecycleRequest::Create \\{\\s+name: request\\.name, pool,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/control/balancer.rs"
+      ],
+      "require": {
+        "a class successor inherits the exact work of the prior tenure": "let observed = tenures\\.read\\(&key\\)\\.await\\?;[\\s\\S]*?rtdb_value::rendezvous::rank\\(b\"rtdb\\.cell\\.class-balancer\\.v1\\\\0\", class\\.as_str\\(\\), &live, MemberRecord::rank_id\\)[\\s\\S]*?member\\.instance == self\\.instance[\\s\\S]*?work: previous\\.as_ref\\(\\)\\.and_then\\(\\|record\\| record\\.value\\.work\\.clone\\(\\)\\),[\\s\\S]*?tenures\\.cas\\(&key, tag, &value\\)",
+        "only the exact class tenure orders and advances work": "let Some\\(tag\\) = tenures\\.cas\\(&key, Some\\(&held\\.tag\\), &value\\)\\.await\\?\\.applied\\(\\) else \\{ return Ok\\(\\(\\)\\) \\};[\\s\\S]*?tenures\\.cas\\(&key, Some\\(&work\\.tag\\), &ClassTenure \\{ holder: self\\.instance, work: next \\}\\)",
+        "adoption under its exact route reservation precedes the class publication phase": "if self\\.execute_balance_move\\(&plan\\)\\.await\\? \\{ Some\\(BalanceWork::Publish\\(plan\\)\\) \\} else \\{ None \\}[\\s\\S]*?BalanceWork::Publish\\(plan\\) => \\{\\s+self\\.desk\\.finish_pool_move[\\s\\S]*?let generation = match records\\.reserve_route_move\\(cell, &work\\.from, &work\\.to, work\\.db, work\\.generation, &owner\\)\\.await[\\s\\S]*?self\\.desk\\.execute_admitted_pool_move\\(&work\\.from, work\\.name\\.clone\\(\\), work\\.db, work\\.to\\.clone\\(\\), generation\\)\\.await\\?"
       }
     }
   ]

@@ -4,6 +4,8 @@
 //! cell peer protocol) and answers the operator admin API (`peer::Request::Admin`). It never reads
 //! or seals a database head directly; acting nodes hold head authority via `LifecycleActs`.
 
+mod balancer;
+
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -254,14 +256,16 @@ pub struct ControlPlane {
     dialer: Dialer,
     desk: LifecycleDesk,
     route_appender: Arc<RouteAppends>,
+    instance: Uuid,
 }
 
 impl ControlPlane {
-    async fn choose_pool(&self, desired: &PoolClass, db: Db, domain: Option<&Domain>) -> Result<Pool> {
+    async fn choose_pool(&self, desired: &PoolClass, db: Db, domain: Option<&Domain>, exclude: Option<&Pool>) -> Result<Pool> {
         let records = self.desk.records();
         let now = crate::wall_millis(self.wall.as_ref());
         let mut candidates = Vec::new();
         for (pool, view) in self.membership().pool_views() {
+            if exclude == Some(&pool) { continue; }
             let Some(weight) = view.headroom(now).placement_weight(now) else { continue };
             if records.pool_class(&pool).await?.as_ref() != Some(desired) {
                 continue;
@@ -296,7 +300,7 @@ impl ControlPlane {
         let fingerprint = hex::encode(Sha256::digest(canonical));
         let owner = RetryId::new(&order.principal, order.key.as_bytes());
         if records.named(cell, db).await?.is_none() {
-            let pool = self.choose_pool(&request.pool_class, db, None).await?;
+            let pool = self.choose_pool(&request.pool_class, db, None, None).await?;
             let watermark = records.receipt_watermarks().read(&records.receipt_watermark_key(&pool)?).await?
                 .map_or(i64::MIN, |record| record.value);
             order.check_admission(now, MAX_FUTURE_SKEW_MILLIS, watermark)?;
@@ -365,6 +369,7 @@ impl ControlPlane {
             dialer,
             desk,
             route_appender,
+            instance,
         }), appender_driver)
     }
 
@@ -662,11 +667,15 @@ impl ControlPlane {
                 }
                 let from_pool = route.pool;
                 same_domain(self.registers(), &from_pool, &to_pool).await?;
-                let Some(db) = self.bound(&from_pool, &name).await? else { return Ok(Reply::Gone) };
+                let db = route.database;
+                if self.bound(&from_pool, &name).await? != Some(db) { return Ok(Reply::Gone); }
                 let (now, key) = self.fresh_receipt_key();
                 match self
                     .desk
-                    .admit(&caller, &key, now, LifecycleRequest::MovePool { name: Some(db_name), from_pool, to_pool, db })
+                    .admit(&caller, &key, now, LifecycleRequest::MovePool {
+                        name: Some(db_name), route_generation: route.generation,
+                        from_pool, to_pool, db,
+                    })
                     .await?
                 {
                     LifecycleOutcome::PoolMoved { to_pool, route_generation, .. } => {

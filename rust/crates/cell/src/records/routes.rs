@@ -37,6 +37,7 @@ impl RoutePosition {
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub(crate) enum Relocation {
     Lifecycle(ReceiptKey),
+    Balance(Uuid),
     DirectoryMove,
 }
 
@@ -485,7 +486,7 @@ impl ControlRecords {
         Ok(slot.filter(|slot| slot.value.state.references().contains(&Some(reference))).map(|slot| slot.value))
     }
 
-    async fn route_pool_has_entries(&self, cell: &Cell, pool: &Pool) -> Result<bool> {
+    pub(crate) async fn route_pool_has_entries(&self, cell: &Cell, pool: &Pool) -> Result<bool> {
         let prefix = self.pool_reference_prefix(cell, pool)?;
         let mut after = None;
         loop {
@@ -516,13 +517,13 @@ impl ControlRecords {
     }
 
     /// Releases the source reference after its terminal name has been marked moved.
-    pub(crate) async fn release_route_move(&self, cell: &Cell, from: &Pool, database: Db, retry: &ReceiptKey) -> Result<()> {
+    pub(crate) async fn release_route_move(&self, cell: &Cell, from: &Pool, database: Db, relocation: &Relocation) -> Result<()> {
         let key = self.route_key(cell, database)?;
         let Some(slot) = self.routes().read(&key).await? else { return Ok(()) };
         let RouteState::Moving {
-            source, relocation: Relocation::Lifecycle(owner), admission: Admission::Published { destination }, ..
+            source, relocation: owner, admission: Admission::Published { destination }, ..
         } = &slot.value.state else { return Ok(()) };
-        if source.route.pool == *from && owner == retry {
+        if source.route.pool == *from && owner == relocation {
             let reference = self.pool_reference_key(cell, database, &source.reference())?;
             // Only marker completion removes this token. A later admission has its own token.
             self.store.delete(reference.as_str()).await?;

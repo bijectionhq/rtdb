@@ -335,16 +335,15 @@ impl ControlRecords {
 
     /// Reserves the exact source first, then holds destination admission before the source can seal.
     pub(crate) async fn reserve_route_move(
-        &self, cell: &Cell, from: &Pool, to: &Pool, db: Db, retry: &ReceiptKey,
+        &self, cell: &Cell, from: &Pool, to: &Pool, db: Db, generation: RouteGeneration, relocation: &Relocation,
     ) -> Result<RouteGeneration> {
-        let relocation = Relocation::Lifecycle(retry.clone());
         self.transit_route(cell, db, None, |state| {
             Ok(match state {
-                RouteState::Routed(placed) if placed.route.database == db && placed.route.pool == *from => {
+                RouteState::Routed(placed) if placed.route.pool == *from && placed.route.generation == generation => {
                     RouteStep::Reserve { to: to.clone(), relocation: relocation.clone() }
                 }
                 RouteState::Moving { source, to: reserved, relocation: owner, admission }
-                    if source.route.database == db && source.route.pool == *from && reserved == to && *owner == relocation =>
+                    if source.route.pool == *from && source.route.generation == generation && reserved == to && owner == relocation =>
                 {
                     match admission {
                         Admission::SourceReserved => RouteStep::Admit,
@@ -357,15 +356,20 @@ impl ControlRecords {
         }).await
     }
 
+    pub(crate) async fn holds_move_reservation(&self, cell: &Cell, db: Db, relocation: &Relocation) -> Result<bool> {
+        let slot = self.routes().read(&self.route_key(cell, db)?).await?;
+        Ok(slot.is_some_and(|slot| matches!(slot.value.state,
+            RouteState::Moving { relocation: ref owner, .. } if owner == relocation)))
+    }
+
     /// Publishes an admitted move whose keeper result is already durable under its retry key.
     /// The published state still holds the source until its name has been marked moved.
     pub(crate) async fn publish_route_move(
-        &self, cell: &Cell, from: &Pool, db: Db, retry: &ReceiptKey,
+        &self, cell: &Cell, from: &Pool, db: Db, relocation: &Relocation,
     ) -> Result<bool> {
-        let relocation = Relocation::Lifecycle(retry.clone());
         self.transit_route(cell, db, None, |state| {
             Ok(match state {
-                RouteState::Moving { source, relocation: owner, admission, .. } if source.route.pool == *from && *owner == relocation => {
+                RouteState::Moving { source, relocation: owner, admission, .. } if source.route.pool == *from && owner == relocation => {
                     match admission {
                         Admission::DestinationAdmitted { .. } => RouteStep::Finish,
                         Admission::Published { .. } => RouteStep::Done(true),
