@@ -1,18 +1,17 @@
-# Control opens member accounts in one cell OU and passes their ids when sharing the home's network and issuer.
-# S3 and KMS name the OU once. Neither their policies nor the network share list any pool.
+# Control opens accounts in a dedicated cell OU. The home network share names the OU once.
 variable "membership" {
-  description = "The cell's AWS Organizations OU path and the Control-opened accounts directly in it."
+  description = "The dedicated cell OU path and the AWS Organizations management account that owns it."
   type = object({
-    organization_path = string
-    accounts          = set(string)
+    organization_path                  = string
+    organization_management_account_id = string
   })
   default = null
   validation {
     condition = var.membership == null ? true : (
       can(regex("^o-[a-z0-9]{10,32}/r-[a-z0-9]{4,32}/(ou-[a-z0-9]{4,32}-[a-z0-9]{8,32}/)+$", var.membership.organization_path)) &&
-      alltrue([for account in var.membership.accounts : can(regex("^[0-9]{12}$", account))])
+      can(regex("^[0-9]{12}$", var.membership.organization_management_account_id))
     )
-    error_message = "Use an exact Organizations OU path ending in a slash and twelve-digit member account ids."
+    error_message = "Use an exact Organizations OU path ending in a slash and a twelve-digit management account id."
   }
 }
 
@@ -21,8 +20,8 @@ data "aws_availability_zones" "current" {
 }
 
 locals {
-  member_accounts = var.membership == null ? toset([]) : var.membership.accounts
   member_org = var.membership == null ? null : split("/", var.membership.organization_path)[0]
+  member_ou = var.membership == null ? null : reverse(split("/", trimsuffix(var.membership.organization_path, "/")))[0]
   member_roles = toset(["node", "worker", "follower"])
   pool_tag     = "$${aws:PrincipalTag/rtdb_pool}"
   # A member cannot act as the home or another member account's pool, even with its own IAM administrator.
@@ -44,16 +43,10 @@ resource "aws_ram_resource_share" "members" {
   tags                      = var.tags
 }
 
-resource "aws_ram_principal_association" "member" {
-  for_each           = local.member_accounts
-  principal          = each.key
+resource "aws_ram_principal_association" "member_ou" {
+  count              = var.membership == null ? 0 : 1
+  principal          = "arn:${local.partition}:organizations::${var.membership.organization_management_account_id}:ou/${local.member_org}/${local.member_ou}"
   resource_share_arn = aws_ram_resource_share.members[0].arn
-  lifecycle {
-    precondition {
-      condition     = each.key != local.account
-      error_message = "The home account cannot also be a member account."
-    }
-  }
 }
 
 resource "aws_ram_resource_association" "member_subnet" {

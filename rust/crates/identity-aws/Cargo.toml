@@ -13,6 +13,8 @@ url.workspace = true
 async-trait.workspace = true
 aws-config.workspace = true
 aws-credential-types = "1"
+aws-sdk-s3.workspace = true
+rtdb-blob.workspace = true
 aws-sdk-acmpca = { version = "1", default-features = false, features = ["rt-tokio"] }
 aws-sigv4 = "1"
 aws-smithy-runtime-api = { version = "1", features = ["client"] }
@@ -28,6 +30,7 @@ tokio.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+rtdb-store.workspace = true
 rcgen = "=0.14.10"
 rtdb-budget.workspace = true
 rtdb-net.workspace = true

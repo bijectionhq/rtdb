@@ -26,6 +26,8 @@ locals {
       control = merge({
         listen        = "0.0.0.0:${local.peer_port}"
         advertiseHost = "@ADVERTISE_HOST@"
+      }, var.membership == null ? {} : {
+        homeAccount = local.account
       }, var.assignment_root == null ? {} : {
         assignmentRoot = one(data.aws_kms_public_key.assignment).public_key
       }, length(local.genesis_databases) == 0 ? {} : {
@@ -114,6 +116,7 @@ resource "aws_ecs_service" "control" {
   }
   depends_on = [
     aws_iam_role_policy.control_registers,
+    aws_s3_bucket_lifecycle_configuration.registers,
     aws_iam_role_policy.control_issuance,
     aws_iam_role_policy.control_due_signing,
     aws_iam_role_policy_attachment.execution,

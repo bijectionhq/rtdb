@@ -328,6 +328,9 @@ rule ListenerKeyMaterialIsPem {
 
 rule NodePresentsItsOwnIdentityToClients {
     -- A node's client listener presents the node's own identity certificate, the one it holds by its tenure in the pool, and follows every renewal of it without a restart.
+    -- For a member AWS account, the issuance function admits a task's first certificate and renewals only under a current Open account record and its own account-bound pool role.
+    -- Only the home account can obtain a control certificate.
+    -- Closure affects subsequent account observations and does not change the lifetime signed into certificates already issued.
     -- When the cell serves clients under a client domain, the issuance function names `<pool>.<domain>` in every certificate of a data pool, beside the node, cell and pool URIs; a control certificate names no client hostname.
     -- No deployment stores a client certificate, a client key or a root password: clients trust the cell CA and carry a capability chain from one of the cell's registered roots, admitted against the key their connection proved.
     -- Client authentication on that listener is optional and possession-only, and no session resumes, so every connection proves its key afresh.

@@ -1,6 +1,7 @@
 //! The IAM statements of the cell's registers bucket, rendered from the register-family grant classes (Pass O §2, §3.4).
 //!
-//! Every register key is `rtdb/<scope-kind>/<scope>/<class>/<owner>/<family>/...` (`rtdb_store::register::RegisterFamily`),
+//! Each typed register key is relative to the provider register space (`registers/` at the bucket root).
+//! Its suffix is `rtdb/<scope-kind>/<scope>/<class>/<owner>/<family>/...` (`rtdb_store::register::RegisterFamily`),
 //! so a grant is one decision per (principal, grant class) and names no family.
 //! [`grant`] is that decision, an exhaustive match, and every statement here is derived from it.
 //! The bucket policy denies a node compare-and-set and delete on every class a node may read but never overwrite.
@@ -16,7 +17,9 @@
 //! `cell`, `domain`, and `pool`, plus `node_roles` for the cell root); `aws/terraform/rtdb-cell` and
 //! `aws/terraform/rtdb-pool` render theirs with `templatefile`, and `rtdb iam-policy cell|pool` prints them.
 
+use rtdb_blob::REGISTER_SPACE_PREFIX;
 use rtdb_cell::records::ControlFamily;
+use rtdb_identity::accounts::MEMBER_ACCOUNTS;
 use rtdb_store::register::{GrantClass, ScopeKind};
 use serde_json::{Map, Value, json};
 
@@ -172,7 +175,9 @@ pub enum Resource {
     Bucket,
     /// `<path>` from the bucket's root.
     Root(&'static str),
-    /// `rtdb/<kind>/<scope>/<tail>` over the scopes `reach` names.
+    /// All RTDB typed registers under the provider register space.
+    TypedRegisters,
+    /// `registers/rtdb/<kind>/<scope>/<tail>` over the scopes `reach` names.
     Scoped { kind: ScopeKind, reach: Reach, tail: String },
     /// Logkeeper's head registers `head/<pool>/*` of `reach`'s pools (`head/*` for every pool).
     Heads(Reach),
@@ -193,6 +198,8 @@ pub enum Condition {
     NodeCompareAndSet,
     /// Any pool's node role.
     Node,
+    /// Any principal outside the cell control role.
+    OutsideControl,
     /// A listing under these prefixes.
     Prefixes(Vec<Resource>),
 }
@@ -229,8 +236,8 @@ impl Statement {
         Self { sid, effect: Effect::Allow, every_principal: false, actions, resources, condition }
     }
 
-    fn deny(sid: &str, actions: Vec<&'static str>, resources: Vec<Resource>, condition: Condition) -> Self {
-        Self { sid: sid.to_owned(), effect: Effect::Deny, every_principal: true, actions, resources, condition: Some(condition) }
+    fn deny(sid: &str, actions: Vec<&'static str>, resources: Vec<Resource>, condition: impl Into<Option<Condition>>) -> Self {
+        Self { sid: sid.to_owned(), effect: Effect::Deny, every_principal: true, actions, resources, condition: condition.into() }
     }
 }
 
@@ -262,6 +269,12 @@ pub fn role_statements(principal: Principal) -> Vec<Statement> {
             ));
         }
     }
+    statements.push(Statement::allow(
+        format!("{}RegistersBucketProfile", principal.sid()),
+        vec!["s3:GetBucketVersioning", "s3:GetBucketObjectLockConfiguration", "s3:GetLifecycleConfiguration"],
+        vec![Resource::Bucket],
+        None,
+    ));
     // A node writes Logkeeper's heads and hints; a follower only reads them.
     let keeper_actions = match principal {
         Principal::Node => Some(vec!["s3:GetObject", "s3:PutObject"]),
@@ -311,13 +324,28 @@ pub fn node_protected() -> Vec<Resource> {
         .collect()
 }
 
+fn member_accounts() -> Resource {
+    let tail = format!("{}/{}/{}/*", MEMBER_ACCOUNTS.grant_class(), MEMBER_ACCOUNTS.owner(), MEMBER_ACCOUNTS.family());
+    Resource::Scoped { kind: MEMBER_ACCOUNTS.scope_kind(), reach: Reach::Scope, tail }
+}
+
+fn issuer_statements() -> Vec<Statement> {
+    vec![
+        Statement::allow("ReadMemberAccount".into(), vec!["s3:GetObject"], vec![member_accounts()], None),
+        Statement::allow("FindMemberAccount".into(), vec!["s3:ListBucket"], vec![Resource::Bucket],
+            Some(Condition::Prefixes(vec![member_accounts()]))),
+    ]
+}
+
 /// The registers bucket's own policy.
 pub fn bucket_statements() -> Vec<Statement> {
     vec![
         Statement::deny("DenyInsecureTransport", vec!["s3:*"], vec![Resource::Bucket, Resource::Root("*")], Condition::InsecureTransport),
-        Statement::deny("DenyUnconditionalWrites", vec!["s3:PutObject"], vec![Resource::Root("rtdb/*"), Resource::Root("head/*")], Condition::Unconditional),
+        Statement::deny("DenyUnconditionalWrites", vec!["s3:PutObject"], vec![Resource::TypedRegisters, Resource::Root("head/*")], Condition::Unconditional),
         Statement::deny("DenyNodeProtectedCompareAndSet", vec!["s3:PutObject"], node_protected(), Condition::NodeCompareAndSet),
         Statement::deny("DenyNodeProtectedDelete", vec!["s3:DeleteObject", "s3:DeleteObjectVersion"], node_protected(), Condition::Node),
+        Statement::deny("DenyForeignMemberAccountWrites", vec!["s3:PutObject"], vec![member_accounts()], Condition::OutsideControl),
+        Statement::deny("DenyMemberAccountDelete", vec!["s3:DeleteObject", "s3:DeleteObjectVersion"], vec![member_accounts()], None),
     ]
 }
 
@@ -372,6 +400,7 @@ pub fn sections(root: Root) -> Vec<(&'static str, Vec<Statement>)> {
     if root == Root::Cell {
         sections.push(("control_break_glass", control_break_glass()));
         sections.push(("bucket", bucket_statements()));
+        sections.push(("issuer", issuer_statements()));
         for (name, principal) in [
             ("member_node", Principal::Node),
             ("member_worker", Principal::Worker),
@@ -397,6 +426,8 @@ pub struct Facts {
     pub pool: Option<String>,
     /// The ARN pattern every pool's node role matches, including member accounts when present.
     pub node_roles: String,
+    /// The one home role that may change member account records.
+    pub control_role: String,
 }
 
 impl Resource {
@@ -411,13 +442,14 @@ impl Resource {
         match self {
             Self::Bucket => Vec::new(),
             Self::Root(path) => vec![(*path).to_owned()],
+            Self::TypedRegisters => vec![format!("{REGISTER_SPACE_PREFIX}/rtdb/*")],
             Self::Scoped { kind, reach, tail } => {
                 let scopes = match kind {
                     ScopeKind::Pool => pools(*reach),
                     ScopeKind::Cell => vec![facts.cell.clone()],
                     ScopeKind::Domain => vec![facts.domain.clone()],
                 };
-                scopes.into_iter().map(|scope| format!("rtdb/{}/{scope}/{tail}", kind.as_str())).collect()
+                scopes.into_iter().map(|scope| format!("{REGISTER_SPACE_PREFIX}/rtdb/{}/{scope}/{tail}", kind.as_str())).collect()
             }
             Self::Heads(reach) => pools(*reach).into_iter().map(|pool| format!("head/{pool}/*")).collect(),
             Self::Hints => vec![format!("hint/{}/*", facts.cell)],
@@ -440,6 +472,7 @@ impl Condition {
             Self::Unconditional => json!({"Null": {"s3:if-none-match": "true", "s3:if-match": "true"}}),
             Self::NodeCompareAndSet => json!({"ArnLike": {"aws:PrincipalArn": facts.node_roles}, "Null": {"s3:if-match": "false"}}),
             Self::Node => json!({"ArnLike": {"aws:PrincipalArn": facts.node_roles}}),
+            Self::OutsideControl => json!({"ArnNotEquals": {"aws:PrincipalArn": facts.control_role}}),
             Self::Prefixes(prefixes) => {
                 json!({"StringLike": {"s3:prefix": prefixes.iter().flat_map(|prefix| prefix.paths(facts)).collect::<Vec<_>>()}})
             }
@@ -453,6 +486,7 @@ impl Condition {
             Self::Unconditional => r#"{"Null": {"s3:if-none-match": "true", "s3:if-match": "true"}}"#.into(),
             Self::NodeCompareAndSet => r#"{"ArnLike": {"aws:PrincipalArn": ${jsonencode(node_roles)}}, "Null": {"s3:if-match": "false"}}"#.into(),
             Self::Node => r#"{"ArnLike": {"aws:PrincipalArn": ${jsonencode(node_roles)}}}"#.into(),
+            Self::OutsideControl => r#"{"ArnNotEquals": {"aws:PrincipalArn": ${jsonencode(control_role)}}}"#.into(),
             Self::Prefixes(prefixes) => format!(r#"{{"StringLike": {{"s3:prefix": ${{jsonencode({})}}}}}}"#, list_expression(prefixes, false)),
         }
     }
@@ -512,9 +546,10 @@ fn resource_expression(resource: &Resource, arn: bool) -> String {
     match resource {
         Resource::Bucket => "[registers]".into(),
         Resource::Root(path) => one(literal(path)),
-        Resource::Scoped { kind: ScopeKind::Pool, reach, tail } => pooled(*reach, &|pool| format!("rtdb/pool/{pool}/{}", literal(tail))),
-        Resource::Scoped { kind: ScopeKind::Cell, tail, .. } => one(format!("rtdb/cell/${{cell}}/{}", literal(tail))),
-        Resource::Scoped { kind: ScopeKind::Domain, tail, .. } => one(format!("rtdb/domain/${{domain}}/{}", literal(tail))),
+        Resource::TypedRegisters => one(format!("{REGISTER_SPACE_PREFIX}/rtdb/*")),
+        Resource::Scoped { kind: ScopeKind::Pool, reach, tail } => pooled(*reach, &|pool| format!("{REGISTER_SPACE_PREFIX}/rtdb/pool/{pool}/{}", literal(tail))),
+        Resource::Scoped { kind: ScopeKind::Cell, tail, .. } => one(format!("{REGISTER_SPACE_PREFIX}/rtdb/cell/${{cell}}/{}", literal(tail))),
+        Resource::Scoped { kind: ScopeKind::Domain, tail, .. } => one(format!("{REGISTER_SPACE_PREFIX}/rtdb/domain/${{domain}}/{}", literal(tail))),
         Resource::Heads(reach) => pooled(*reach, &|pool| format!("head/{pool}/*")),
         Resource::Hints => one("hint/${cell}/*".into()),
     }

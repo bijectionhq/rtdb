@@ -34,6 +34,7 @@ use rtdb_outbound::{AwsHttpClient, HttpClient, Infrastructure, NonZeroTimeout};
 use rtdb_identity::{Certificate, Certified, ClientDomain, IdentityPort, NodeKey, NodeSubject, SubjectCodec, Trust, Usage,
     issuance::CertificateAuthority};
 
+pub mod accounts;
 pub mod issuance;
 pub mod errors;
 use issuance::{Request, Response};

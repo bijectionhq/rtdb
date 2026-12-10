@@ -234,11 +234,11 @@ resource "aws_ecs_task_definition" "unit" {
     }
     precondition {
       condition = local.member ? (
-        contains(var.cell.member_accounts, local.account) &&
+        var.cell.member_pools_enabled &&
         startswith(var.pool, "m-${local.account}-") && local.member_pool &&
         startswith(coalesce(var.member_cluster_arn, "-"), local.member_cluster_prefix)
       ) : !local.member_pool && var.member_cluster_arn == null && var.member_node_configuration_secret == null && length(var.member_secrets_kms_key_arns) == 0
-      error_message = "Use an admitted member account, its cluster and its m-<account>- pool namespace, or use the home account."
+      error_message = "For a member pool, enable the home cell OU and use the local cluster and its m-<account>- pool namespace."
     }
     precondition {
       condition = !local.member || (

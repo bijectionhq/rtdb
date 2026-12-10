@@ -5,10 +5,11 @@ use serde_json::{Value, json};
 use super::{CLASSES, Facts, Principal, Reach, Root, Write, concrete, grant, scope_kind, terraform_template};
 
 const REGISTERS: &str = "arn:aws:s3:::cell-reg";
+const CONTROL_ROLE: &str = "arn:aws:iam::1:role/rtdb.c1.control";
 const NODE_ROLES: &str = "arn:aws:iam::1:role/rtdb.c1.*.node";
 
 fn facts(pool: Option<&str>) -> Facts {
-    Facts { registers: REGISTERS.into(), cell: "c1".into(), domain: "d1".into(), pool: pool.map(Into::into), node_roles: NODE_ROLES.into() }
+    Facts { registers: REGISTERS.into(), cell: "c1".into(), domain: "d1".into(), pool: pool.map(Into::into), node_roles: NODE_ROLES.into(), control_role: CONTROL_ROLE.into() }
 }
 
 /// A section rendered in its own root: a pool's sections over `pool`, the cell's over none.
@@ -30,7 +31,7 @@ fn strings(value: &Value) -> Vec<String> {
 }
 
 fn cell_create() -> String {
-    format!("{REGISTERS}/rtdb/cell/c1/cell-create/*")
+    format!("{REGISTERS}/registers/rtdb/cell/c1/cell-create/*")
 }
 
 #[test]
@@ -102,7 +103,7 @@ fn a_node_writes_cell_create_only_with_if_none_match() {
 
 #[test]
 fn no_other_node_statement_allows_a_write_or_delete_over_cell_create() {
-    let probe = format!("{REGISTERS}/rtdb/cell/c1/cell-create/rtdb-cell/name-binding/00/probe");
+    let probe = format!("{REGISTERS}/registers/rtdb/cell/c1/cell-create/rtdb-cell/name-binding/00/probe");
     for statement in section(Some("p1"), "node") {
         if statement["Sid"] == "NodeCellCreateWrite" || statement["Effect"] != "Allow" {
             continue;
@@ -144,7 +145,7 @@ fn the_bucket_denies_node_compare_and_set_and_delete_over_cell_create_and_cell_a
     for denied in [&cas, &delete] {
         let resources = strings(&denied["Resource"]);
         assert!(resources.contains(&cell_create()), "{denied}");
-        assert!(resources.contains(&format!("{REGISTERS}/rtdb/cell/c1/cell-admin/*")), "{denied}");
+        assert!(resources.contains(&format!("{REGISTERS}/registers/rtdb/cell/c1/cell-admin/*")), "{denied}");
         assert!(!resources.iter().any(|resource| resource.contains("cell-mutable") || resource.contains("pool-mutable")), "{denied}");
     }
 }
@@ -152,22 +153,53 @@ fn the_bucket_denies_node_compare_and_set_and_delete_over_cell_create_and_cell_a
 #[test]
 fn the_bucket_denies_every_unconditional_register_or_head_put() {
     let deny = statement(&section(None, "bucket"), "DenyUnconditionalWrites");
-    assert_eq!(strings(&deny["Resource"]), [format!("{REGISTERS}/rtdb/*"), format!("{REGISTERS}/head/*")]);
+    assert_eq!(strings(&deny["Resource"]), [format!("{REGISTERS}/registers/rtdb/*"), format!("{REGISTERS}/head/*")]);
     assert_eq!(deny["Condition"], json!({"Null": {"s3:if-none-match": "true", "s3:if-match": "true"}}));
+}
+
+#[test]
+fn the_issuer_reads_only_the_member_account_family_and_control_cannot_delete_it() {
+    use rtdb_identity::accounts::{AccountId, MemberAccount};
+
+    let key = MemberAccount::key("c1", &AccountId::parse("000011112222").unwrap()).unwrap();
+    let resource = format!("{REGISTERS}/registers/{key}");
+    let issuer = section(None, "issuer");
+    let read = statement(&issuer, "ReadMemberAccount");
+    assert_eq!(strings(&read["Action"]), ["s3:GetObject"]);
+    let scope = strings(&read["Resource"]);
+    assert_eq!(scope.len(), 1);
+    assert!(covers(&scope[0], &resource));
+    assert!(!covers(&scope[0], &format!("{REGISTERS}/registers/rtdb/cell/c2/cell-admin/rtdb-identity/member-account/000011112222")));
+    let list = statement(&issuer, "FindMemberAccount");
+    assert_eq!(strings(&list["Action"]), ["s3:ListBucket"]);
+    let bucket_prefix = format!("{REGISTERS}/");
+    assert_eq!(list["Condition"]["StringLike"]["s3:prefix"], json!([scope[0].strip_prefix(bucket_prefix.as_str()).unwrap()]));
+
+    let bucket = section(None, "bucket");
+    let writes = statement(&bucket, "DenyForeignMemberAccountWrites");
+    assert_eq!(writes["Effect"], "Deny");
+    assert_eq!(strings(&writes["Resource"]), scope);
+    assert_eq!(writes["Condition"]["ArnNotEquals"]["aws:PrincipalArn"], CONTROL_ROLE);
+    let delete = statement(&bucket, "DenyMemberAccountDelete");
+    assert_eq!(delete["Effect"], "Deny");
+    assert_eq!(strings(&delete["Resource"]), scope);
+    assert_eq!(strings(&delete["Action"]), ["s3:DeleteObject", "s3:DeleteObjectVersion"]);
+    let control = section(None, "control");
+    assert!(strings(&statement(&control, "ControlCellAdminWrite")["Resource"]).iter().any(|grant| covers(grant, &resource)));
 }
 
 #[test]
 fn a_worker_writes_only_its_own_member_key() {
     let worker = section(Some("p1"), "worker");
-    assert_eq!(worker.len(), 2, "{worker:?}");
+    assert_eq!(worker.len(), 3, "{worker:?}");
     let write = statement(&worker, "WorkerPoolSelfWrite");
-    assert_eq!(strings(&write["Resource"]), [format!("{REGISTERS}/rtdb/pool/p1/self/*/${{aws:PrincipalTag/rtdb_node}}")]);
+    assert_eq!(strings(&write["Resource"]), [format!("{REGISTERS}/registers/rtdb/pool/p1/self/*/${{aws:PrincipalTag/rtdb_node}}")]);
 }
 
 #[test]
 fn ingress_only_reads() {
     for statement in section(None, "ingress") {
-        assert!(strings(&statement["Action"]).iter().all(|action| matches!(action.as_str(), "s3:GetObject" | "s3:ListBucket")), "{statement}");
+        assert!(strings(&statement["Action"]).iter().all(|action| matches!(action.as_str(), "s3:GetObject" | "s3:ListBucket" | "s3:GetBucketVersioning" | "s3:GetBucketObjectLockConfiguration" | "s3:GetLifecycleConfiguration")), "{statement}");
     }
 }
 
@@ -177,7 +209,7 @@ fn the_break_glass_statement_deletes_exactly_every_pools_domain_binding() {
     let [resource] = <[String; 1]>::try_from(strings(&rebind["Resource"])).expect("one resource");
     assert_eq!(strings(&rebind["Action"]), ["s3:DeleteObject"]);
     for pool in ["p1", "p2", "a-pool-added-later"] {
-        let binding = format!("{REGISTERS}/{}", ControlFamily::PoolDomain.key(pool, &["domain"]).unwrap().as_str());
+        let binding = format!("{REGISTERS}/registers/{}", ControlFamily::PoolDomain.key(pool, &["domain"]).unwrap().as_str());
         assert!(covers(&resource, &binding), "{resource} misses {binding}");
         assert!(!covers(&resource, &format!("{binding}-other")), "{resource}");
     }
@@ -201,7 +233,7 @@ fn every_section_is_rendered_in_exactly_one_root() {
         names.sort();
         names
     };
-    assert_eq!(names(Root::Cell), ["bucket", "control", "control_break_glass", "ingress", "member_follower", "member_node", "member_worker"]);
+    assert_eq!(names(Root::Cell), ["bucket", "control", "control_break_glass", "ingress", "issuer", "member_follower", "member_node", "member_worker"]);
     assert_eq!(names(Root::Pool), ["follower", "node", "worker"]);
     for principal in Principal::ALL {
         assert_eq!(Root::parse(Root::of(principal).as_str()), Some(Root::of(principal)));
@@ -221,7 +253,7 @@ fn member_resource_grants_use_the_same_scope_as_pool_identity_grants() {
 #[test]
 fn a_cell_wide_grant_over_every_pool_covers_a_pool_added_later() {
     let ingress = statement(&section(None, "ingress"), "IngressPoolSelfRead");
-    let probe = format!("{REGISTERS}/rtdb/pool/a-pool-added-later/self/m/n");
+    let probe = format!("{REGISTERS}/registers/rtdb/pool/a-pool-added-later/self/m/n");
     assert!(strings(&ingress["Resource"]).iter().any(|resource| covers(resource, &probe)), "{ingress}");
 }
 
@@ -233,10 +265,10 @@ fn pool_members_read_control_membership_without_reading_other_data_pool_membersh
         assert_eq!(strings(&read["Action"]), ["s3:GetObject", "s3:ListBucket"]);
         let resources = strings(&read["Resource"]);
         for pool in ["p1", rtdb_identity::CONTROL_POOL] {
-            let member = format!("{REGISTERS}/rtdb/pool/{pool}/self/rtdb-cell/member/n1");
+            let member = format!("{REGISTERS}/registers/rtdb/pool/{pool}/self/rtdb-cell/member/n1");
             assert!(resources.iter().any(|resource| covers(resource, &member)));
         }
-        let other = format!("{REGISTERS}/rtdb/pool/p2/self/rtdb-cell/member/n1");
+        let other = format!("{REGISTERS}/registers/rtdb/pool/p2/self/rtdb-cell/member/n1");
         assert!(!resources.iter().any(|resource| covers(resource, &other)));
     }
 }
@@ -248,7 +280,7 @@ fn a_pool_root_writes_only_its_own_pool() {
             let writes = strings(&statement["Action"]).iter().any(|action| matches!(action.as_str(), "s3:PutObject" | "s3:DeleteObject"));
             for resource in strings(&statement["Resource"]) {
                 if writes && resource.contains("/rtdb/pool/") {
-                    assert!(resource.starts_with(&format!("{REGISTERS}/rtdb/pool/p1/")), "{statement}");
+                    assert!(resource.starts_with(&format!("{REGISTERS}/registers/rtdb/pool/p1/")), "{statement}");
                 }
             }
         }
@@ -284,7 +316,7 @@ fn a_follower_reads_what_a_node_reads_and_writes_only_its_own_member_record() {
         let writes = strings(&statement["Action"]).into_iter().filter(|action| matches!(action.as_str(), "s3:PutObject" | "s3:DeleteObject")).count();
         if writes > 0 {
             assert_eq!(statement["Sid"], "FollowerPoolSelfWrite", "{statement}");
-            assert_eq!(strings(&statement["Resource"]), [format!("{REGISTERS}/rtdb/pool/p1/self/*/${{aws:PrincipalTag/rtdb_node}}")]);
+            assert_eq!(strings(&statement["Resource"]), [format!("{REGISTERS}/registers/rtdb/pool/p1/self/*/${{aws:PrincipalTag/rtdb_node}}")]);
         }
     }
     assert_eq!(strings(&statement(&follower, "FollowerKeeperHeadsAndHints")["Action"]), ["s3:GetObject"]);

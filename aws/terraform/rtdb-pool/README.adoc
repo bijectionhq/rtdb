@@ -12,7 +12,7 @@ Adding a pool applies a new root and retiring one destroys its root; neither tou
 
 | `cell` | The cell root's `pool_contract` output, passed unchanged.
 | `pool` | The pool's name: lowercase letters, digits or hyphens, neither `control` nor `keepers`, short enough that `rtdb.<cell>.<pool>.follower` fits an IAM role name.
-| `member_cluster_arn` | The ECS cluster Control opens in the member account and cell region. Omit for a home pool.
+| `member_cluster_arn` | The ECS cluster Control opens in the member account and cell region. Control records the account as Open with the home cell before starting pool tasks. Omit for a home pool.
 | `member_node_configuration_secret`, `member_secrets_kms_key_arns` | Account-local engine settings and the optional keys for reading them. Supply a local secret if the home contract uses one.
 | `image` | The `rtdb` image the pool's nodes, workers and followers run, by digest, as the release manifest names it.
 | `class` | The pool's class, a key of link:pool-classes.json[`pool-classes.json`]: `cell` or `tenant`, Bijection's store-pool classes. Its entry gives every limit and size the root is not given; see <<classes>>.

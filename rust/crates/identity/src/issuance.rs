@@ -10,10 +10,11 @@ use crate::{Certificate, NodeSubject};
 
 pub const T_CERT: Duration = Duration::from_secs(24 * 60 * 60);
 
+#[async_trait]
 pub trait PlatformAttestation: Send + Sync {
     type Identity: ?Sized + Sync;
 
-    fn subject(&self, identity: &Self::Identity) -> Result<NodeSubject>;
+    async fn subject(&self, identity: &Self::Identity) -> Result<NodeSubject>;
 }
 
 #[async_trait]
@@ -33,12 +34,12 @@ impl<A: PlatformAttestation> Issuance<A> {
     pub async fn issue(
         &self, ca: &dyn CertificateAuthority, identity: &A::Identity, csr: &[u8], now: SystemTime,
     ) -> Result<Certificate> {
-        let subject = self.attestation.subject(identity)?;
         let request = rcgen::CertificateSigningRequestParams::from_der(&CertificateSigningRequestDer::from(csr))
             .map_err(|_| forbidden("The CSR is malformed or not signed by its key"))?;
         PublicKey::from_spki(&request.public_key.subject_public_key_info())
             .map_err(|_| forbidden("The CSR does not use a supported key"))?;
         let expires_at = now.checked_add(T_CERT).ok_or_else(|| forbidden("Certificate validity is outside the clock range"))?;
+        let subject = self.attestation.subject(identity).await?;
         ca.issue(csr, &subject, expires_at).await
     }
 }

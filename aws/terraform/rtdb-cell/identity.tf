@@ -62,8 +62,7 @@ resource "aws_acmpca_certificate_authority_certificate" "cell" {
   certificate_chain         = local.ca_root ? null : aws_acmpca_certificate.cell[0].certificate_chain
 }
 
-# The function's own role: it may issue and fetch certificates from this CA, with the passthrough template only, and
-# write to its own log group; nothing else (no other CA, no other log group, no log group creation).
+# The function can read the home account registers for admission, sign with this CA and write to its own log group.
 resource "aws_iam_role" "issuer" {
   count = local.own_identity ? 1 : 0
   name  = "${var.name}-issuer"
@@ -84,7 +83,7 @@ resource "aws_iam_role_policy" "issuer" {
   role  = aws_iam_role.issuer[0].id
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [
+    Statement = concat([
       {
         Sid       = "IssueNodeCertificates"
         Effect    = "Allow"
@@ -104,7 +103,7 @@ resource "aws_iam_role_policy" "issuer" {
         Action   = ["logs:CreateLogStream", "logs:PutLogEvents"]
         Resource = "${aws_cloudwatch_log_group.issuer[0].arn}:*"
       },
-    ]
+    ], local.registers_policy.issuer)
   })
 }
 
@@ -131,13 +130,17 @@ resource "aws_lambda_function" "issuer" {
   timeout = 15
   environment {
     variables = {
-      RTDB_ISSUER_ACCOUNT       = local.account
-      RTDB_ISSUER_MEMBERS       = join(",", sort(tolist(local.member_accounts)))
-      RTDB_ISSUER_CELL          = var.cell
-      RTDB_ISSUER_CA_ARN        = aws_acmpca_certificate_authority.cell[0].arn
-      RTDB_ISSUER_SUBJECT_CODEC = "logkeeper"
-      RTDB_AWS_HTTPS_CA_PEM     = var.aws_https_ca_pem
-      RTDB_AWS_HTTPS_ORIGINS    = "https://acm-pca.${local.region}.${local.aws_suffix}"
+      RTDB_ISSUER_ACCOUNT          = local.account
+      RTDB_ISSUER_REGISTERS_BUCKET = aws_s3_bucket.registers.bucket
+      RTDB_ISSUER_CELL             = var.cell
+      RTDB_ISSUER_CA_ARN           = aws_acmpca_certificate_authority.cell[0].arn
+      RTDB_ISSUER_SUBJECT_CODEC    = "logkeeper"
+      RTDB_AWS_HTTPS_CA_PEM        = var.aws_https_ca_pem
+      RTDB_AWS_HTTPS_ORIGINS       = join(",", [
+        "https://acm-pca.${local.region}.${local.aws_suffix}",
+        "https://${local.s3_primary}",
+        "https://${aws_s3_bucket.registers.bucket}.${local.s3_primary}",
+      ])
       # Every data pool certificate also names `<pool>.<hostname>`, which its nodes present to clients.
       RTDB_ISSUER_CLIENT_DOMAIN = var.ingress.dns.hostname
     }
@@ -157,26 +160,26 @@ resource "aws_lambda_function_url" "issuer" {
   authorization_type = "AWS_IAM"
 }
 
-# Lambda's permission API delegates to each admitted account; the issuer derives a pool identity from a task role
-# in that account's pool namespace. Home-account callers continue to use their IAM identity grants.
+# IAM authenticates organization callers. The issuer admits only a caller with an Open account
+# record and a task role in that account's pool namespace.
 resource "aws_lambda_permission" "member_url" {
-  for_each               = local.member_accounts
-  statement_id           = "MemberUrl${each.key}"
+  count                  = local.own_identity && var.membership != null ? 1 : 0
+  statement_id           = "OrganizationFunctionUrl"
   action                 = "lambda:InvokeFunctionUrl"
   function_name          = local.issuer_arn
-  principal              = each.key
+  principal              = "*"
   principal_org_id       = local.member_org
   function_url_auth_type = "AWS_IAM"
 }
 
 resource "aws_lambda_permission" "member_invoke" {
-  for_each                 = local.member_accounts
-  statement_id             = "MemberInvoke${each.key}"
+  count                    = local.own_identity && var.membership != null ? 1 : 0
+  statement_id             = "OrganizationFunctionUrlInvoke"
   action                   = "lambda:InvokeFunction"
   function_name            = local.issuer_arn
-  principal                = each.key
-  principal_org_id          = local.member_org
-  invoked_via_function_url  = true
+  principal                = "*"
+  principal_org_id         = local.member_org
+  invoked_via_function_url = true
 }
 
 # A supplied identity's CA, read for the trust anchors when no `ca_trust_pem` is given.

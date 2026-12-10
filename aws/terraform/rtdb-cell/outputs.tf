@@ -16,7 +16,7 @@ output "pool_contract" {
     cell                      = var.cell
     region                    = local.region
     home_account              = local.account
-    member_accounts           = sort(tolist(local.member_accounts))
+    member_pools_enabled      = var.membership != null
     home_zones                = zipmap(data.aws_availability_zones.current.zone_ids, data.aws_availability_zones.current.names)
     vpc_id                    = var.vpc_id
     cluster_arn               = aws_ecs_cluster.cell.arn

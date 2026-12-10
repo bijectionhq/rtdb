@@ -1975,6 +1975,66 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("member-account-control", law, original, (mutant,))
 
+    def test_issuer_follows_the_home_membership_authority(self):
+        for law, original, mutant in (
+            (
+                "every member issuance reads the current account and requires Open",
+                "let current = self.members.current(&account).await?;\n            if !current.is_some_and(|record| record.state == MemberState::Open) {",
+                "let current = self.members.current(&account).await?;\n            if current.is_none() {",
+            ),
+            (
+                "the point read uses the home bucket owner and the account key",
+                ".expected_bucket_owner(self.owner.as_str())\n            .key(&key)",
+                ".key(&key)",
+            ),
+            (
+                "member account records can only be written by Control",
+                "Statement::deny(\"DenyForeignMemberAccountWrites\", vec![\"s3:PutObject\"], vec![member_accounts()], Condition::OutsideControl)",
+                "Statement::deny(\"DenyForeignMemberAccountWrites\", vec![\"s3:PutObject\"], vec![member_accounts()], Condition::Node)",
+            ),
+            (
+                "member account closure records cannot be deleted",
+                "Statement::deny(\"DenyMemberAccountDelete\", vec![\"s3:DeleteObject\", \"s3:DeleteObjectVersion\"], vec![member_accounts()], None)",
+                "Statement::deny(\"DenyMemberAccountDelete\", vec![\"s3:DeleteObjectVersion\"], vec![member_accounts()], None)",
+            ),
+            (
+                "unconditional typed register writes are denied in their physical space",
+                "vec![Resource::TypedRegisters, Resource::Root(\"head/*\")], Condition::Unconditional",
+                "vec![Resource::Root(\"rtdb/*\"), Resource::Root(\"head/*\")], Condition::Unconditional",
+            ),
+            (
+                "protected node compare and set remains refused",
+                "node_protected(), Condition::NodeCompareAndSet",
+                "node_protected(), Condition::CreateOnly",
+            ),
+            (
+                "protected node deletes remain refused",
+                "node_protected(), Condition::Node)",
+                "vec![Resource::TypedRegisters], Condition::OutsideControl)",
+            ),
+            (
+                "cell policy scopes use the physical register prefix",
+                "Resource::Scoped { kind: ScopeKind::Cell, tail, .. } => one(format!(\"{REGISTER_SPACE_PREFIX}/rtdb/cell/",
+                "Resource::Scoped { kind: ScopeKind::Cell, tail, .. } => one(format!(\"rtdb/cell/",
+            ),
+            (
+                "member invocation is restricted to the organization and IAM function URL",
+                "principal_org_id       = local.member_org\n  function_url_auth_type = \"AWS_IAM\"",
+                "function_url_auth_type = \"AWS_IAM\"",
+            ),
+            (
+                "RAM shares the home network only with the dedicated cell OU",
+                "principal          = \"arn:${local.partition}:organizations::${var.membership.organization_management_account_id}:ou/${local.member_org}/${local.member_ou}\"",
+                "principal          = \"arn:${local.partition}:organizations::${var.membership.organization_management_account_id}:organization/${local.member_org}\"",
+            ),
+            (
+                "the second Lambda permission is restricted to function URL calls",
+                "principal_org_id         = local.member_org\n  invoked_via_function_url = true",
+                "principal_org_id         = local.member_org\n  invoked_via_function_url = false",
+            ),
+        ):
+            self.check_rejected_replacements("member-account-issuer", law, original, (mutant,))
+
     def test_member_storage_authority_stays_with_the_cell_and_account(self):
         for law, original, mutant in (
             (

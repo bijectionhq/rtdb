@@ -70,10 +70,10 @@ No cell-wide bucket policy, role policy or resource policy lists pools, because 
 Pools are scoped structurally instead:
 
 * A pool's task roles are named `rtdb.<cell>.<pool>.node`, `.worker` and `.follower`; the registers bucket policy recognises every pool's node role by the ARN pattern `rtdb.<cell>.*.node` (pool names hold no dot).
-* A cell-wide grant over every pool is the wildcard pool scope of the cell's own registers bucket: `rtdb/pool/*/…`, `head/*/*`, `retry/*/v3/*`, and `due-signing/v1/<cell>/*` in each key bucket.
+* A cell-wide grant over every pool is the wildcard pool scope of the cell's own registers bucket: `registers/rtdb/pool/*/…`, `head/*/*`, `retry/*/v3/*`, and `due-signing/v1/<cell>/*` in each key bucket.
 * The issuer maps ECS task roles in the home account and admitted member accounts to pool certificates.
 * Member pools use names of the form `m-<account>-<name>`.
-* The home issuer grants function URL invocation by member account and derives the member's pool namespace from the authenticated account.
+* The organization-scoped function URL authenticates callers with IAM, and the issuer admits member roles through the durable account register.
 * Security group rules name process roles, never pools: every pool's tasks join the cell's node, worker or follower group.
 * The edge's DNS name is one wildcard record, `*.<hostname>`.
 
@@ -84,12 +84,23 @@ The member statements use the task role's `rtdb_pool` tag where the pool root wo
 == Member accounts
 
 Control opens serving accounts in the cell's region and residency regime as quota headroom requires.
-Put each account in the cell's dedicated Organizations OU and add its id to `membership.accounts`.
-Enable AWS RAM sharing within the organization so the home cell can share its existing pool subnets and security groups.
+Configure `membership.organization_path` with the exact path of the dedicated leaf OU and `membership.organization_management_account_id` with the Organizations management account.
+Enable AWS RAM sharing within the organization so the home cell can share its existing pool subnets and security groups with that OU.
+Keep the OU dedicated to accounts managed by this cell, since OU placement is the account-set test for direct S3 and KMS access.
+The direct resource grants also bind the pool tag to `m-<account>-*` and to its named process role.
+
+After provisioning a member in the OU, Control calls `rtdb.cell.v1.Cell/SetMemberAccount` with that account, state Open, and its expected revision (zero for a new account).
+Use a certificate of the same cell's control pool on the control listener's HTTP/2 ALPN.
+A repeated applied request returns its recorded revision while that state holds, and a conflicting request returns the current record to let Control reconcile.
 Pass the same `pool_contract` to pools in every account.
+Member tasks follow the current record at initial certificate issuance and renewal through the same issuer URL, so an account change requires no cell or issuer redeployment.
+Before replacing a Terraform-configured issuer, publish an Open record for every existing member through the updated control process.
+
+Drain a retiring member's pools while they can still renew.
+Publish Closed to stop admission at the issuer, then remove the account from the cell OU to withdraw direct resource and network access.
+Certificates already issued remain valid through their expiry under the cell CA.
 The domain's data, keys, registers and issuance authority remain in the home account, including the recovery key copy.
-When retiring a member, retire its pools and remove the account from both the cell OU and `membership.accounts`.
-A supplied issuer must run the same account-scoped attestation configuration with the home account and these member ids.
+A supplied issuer and its resource policy must honor the same home-account and durable member-account admission contract.
 
 == Processes
 

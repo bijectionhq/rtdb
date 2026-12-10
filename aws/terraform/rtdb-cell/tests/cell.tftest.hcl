@@ -60,19 +60,23 @@ run "member_accounts_share_one_domain_but_cannot_administer_its_keys" {
   command = apply
   variables {
     membership = {
-      organization_path = "o-abcdefghij/r-abcd/ou-abcd-efghijkl/"
-      accounts          = ["234567890123", "345678901234"]
+      organization_path                  = "o-abcdefghij/r-abcd/ou-abcd-efghijkl/"
+      organization_management_account_id = "456789012345"
     }
   }
   assert {
     condition = (
-      toset(output.pool_contract.member_accounts) == var.membership.accounts &&
-      aws_lambda_permission.member_url["234567890123"].principal == "234567890123" &&
-      aws_lambda_permission.member_invoke["345678901234"].invoked_via_function_url &&
-      toset(keys(aws_ram_principal_association.member)) == var.membership.accounts &&
+      output.pool_contract.member_pools_enabled &&
+      one(aws_lambda_permission.member_url).principal == "*" &&
+      one(aws_lambda_permission.member_url).principal_org_id == "o-abcdefghij" &&
+      one(aws_lambda_permission.member_url).function_url_auth_type == "AWS_IAM" &&
+      one(aws_lambda_permission.member_invoke).principal_org_id == "o-abcdefghij" &&
+      one(aws_lambda_permission.member_invoke).invoked_via_function_url &&
+      one(aws_ram_principal_association.member_ou).principal == "arn:aws:organizations::456789012345:ou/o-abcdefghij/ou-abcd-efghijkl" &&
+      yamldecode(local.control_process).process.control.homeAccount == local.account &&
       toset(keys(aws_ram_resource_association.member_security_group)) == toset(["node", "worker", "follower"])
     )
-    error_message = "Both accounts are given the same home network and endpoint for signed identity issuance."
+    error_message = "The member OU shares the home network and the organization can reach the signed URL."
   }
   assert {
     condition = alltrue([
@@ -171,7 +175,11 @@ run "the_cell_pins_aws_api_origins_for_tasks_and_the_issuer" {
       strcontains(output.pool_contract.launcher, "https://monitoring.eu-north-1.amazonaws.com") &&
       strcontains(output.pool_contract.launcher, "export RTDB_AWS_METADATA=ecs") &&
       aws_lambda_function.issuer[0].environment[0].variables.RTDB_AWS_HTTPS_CA_PEM == var.aws_https_ca_pem &&
-      aws_lambda_function.issuer[0].environment[0].variables.RTDB_AWS_HTTPS_ORIGINS == "https://acm-pca.eu-north-1.amazonaws.com"
+      toset(split(",", aws_lambda_function.issuer[0].environment[0].variables.RTDB_AWS_HTTPS_ORIGINS)) == toset([
+        "https://acm-pca.eu-north-1.amazonaws.com",
+        "https://s3.eu-north-1.amazonaws.com",
+        "https://${aws_s3_bucket.registers.bucket}.s3.eu-north-1.amazonaws.com",
+      ])
     )
     error_message = "The tasks and ACM PCA issuer receive pinned grants for the AWS APIs they call."
   }
@@ -287,15 +295,22 @@ run "the_cell_rejects_a_replica_outside_the_recovery_region" {
   expect_failures = [aws_kms_replica_key.domain]
 }
 
-run "the_issuer_names_each_pools_client_hostname_and_lists_no_caller" {
-  command = plan
+run "the_issuer_reads_the_home_member_register_without_write_access" {
+  command = apply
+
   assert {
-    condition     = one(aws_lambda_function.issuer[0].environment).variables.RTDB_ISSUER_CLIENT_DOMAIN == "cell-a.example.com"
-    error_message = "The cell's issuance function names <pool>.<hostname> in every data pool certificate."
-  }
-  assert {
-    condition     = strcontains(aws_iam_role_policy.control_issuance.policy, "lambda:InvokeFunctionUrl")
-    error_message = "The control role obtains its certificate through its own identity policy."
+    condition = (
+      one(aws_lambda_function.issuer[0].environment).variables.RTDB_ISSUER_CLIENT_DOMAIN == "cell-a.example.com" &&
+      one(aws_lambda_function.issuer[0].environment).variables.RTDB_ISSUER_ACCOUNT == local.account &&
+      one(aws_lambda_function.issuer[0].environment).variables.RTDB_ISSUER_REGISTERS_BUCKET == aws_s3_bucket.registers.bucket &&
+      alltrue([
+        for grant in jsondecode(one(aws_iam_role_policy.issuer).policy).Statement :
+        alltrue([for action in flatten([grant.Action]) : contains(["s3:GetObject", "s3:ListBucket"], action)])
+        if anytrue([for action in flatten([grant.Action]) : startswith(action, "s3:")])
+      ]) &&
+      contains([for grant in jsondecode(one(aws_iam_role_policy.issuer).policy).Statement : grant.Sid], "ReadMemberAccount")
+    )
+    error_message = "The Lambda bootstrap uses the home bucket through a read-only membership grant."
   }
 }
 

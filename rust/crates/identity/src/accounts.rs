@@ -2,6 +2,7 @@
 
 use std::num::NonZeroU64;
 
+use async_trait::async_trait;
 use rtdb_store::register::{
     Cell, DEFAULT_CAS_BUDGET, GrantClass, Register, RegisterFamily, RegisterKey, RegisterStore,
     ScopeKind, UpdateOutcome, WriteDiscipline, decode_envelope,
@@ -53,8 +54,8 @@ pub struct MemberAccount {
 }
 
 impl MemberAccount {
-    pub fn key(cell: &Cell, account: &AccountId) -> Result<RegisterKey> {
-        MEMBER_ACCOUNTS.key(cell.as_str(), &[account.as_str()])
+    pub fn key(cell: &str, account: &AccountId) -> Result<RegisterKey> {
+        MEMBER_ACCOUNTS.key(cell, &[account.as_str()])
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self> {
@@ -68,6 +69,12 @@ pub enum AccountEdit {
     Conflict(Option<MemberAccount>),
 }
 
+/// The current view of one member account, read at admission time.
+#[async_trait]
+pub trait MemberAccountSource: Send + Sync {
+    async fn current(&self, account: &AccountId) -> Result<Option<MemberAccount>>;
+}
+
 /// Passive authority over one cell's account registers.
 pub struct AccountRecords {
     cell: Cell,
@@ -79,13 +86,8 @@ impl AccountRecords {
         Self { cell, register: store.family(MEMBER_ACCOUNTS) }
     }
 
-    pub async fn current(&self, account: &AccountId) -> Result<Option<MemberAccount>> {
-        let key = MemberAccount::key(&self.cell, account)?;
-        Ok(self.register.read(&key).await?.map(|tagged| tagged.value))
-    }
-
     pub async fn set(&self, account: &AccountId, expected: u64, state: MemberState) -> Result<AccountEdit> {
-        let key = MemberAccount::key(&self.cell, account)?;
+        let key = MemberAccount::key(self.cell.as_str(), account)?;
         let successor = expected.checked_add(1).and_then(NonZeroU64::new);
         let is_repeat = |record: MemberAccount| {
             record.state == state && (record.revision.get() == expected || Some(record.revision) == successor)
@@ -105,6 +107,14 @@ impl AccountRecords {
                 return Err(Anomaly::from_code(rtdb_store::errors::CONTENDED, "Member account edit contended"));
             }
         })
+    }
+}
+
+#[async_trait]
+impl MemberAccountSource for AccountRecords {
+    async fn current(&self, account: &AccountId) -> Result<Option<MemberAccount>> {
+        let key = MemberAccount::key(self.cell.as_str(), account)?;
+        Ok(self.register.read(&key).await?.map(|tagged| tagged.value))
     }
 }
 

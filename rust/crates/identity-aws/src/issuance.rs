@@ -1,38 +1,39 @@
-use std::{collections::BTreeSet, time::SystemTime};
+use std::{sync::Arc, time::SystemTime};
 
 use base64::Engine;
-use rtdb_identity::{CONTROL_POOL, Certificate, NodeSubject, PoolAddress, PoolRole,
-    issuance::{CertificateAuthority, Issuance, PlatformAttestation}};
+use rtdb_identity::{
+    CONTROL_POOL, Certificate, NodeSubject, PoolAddress, PoolRole,
+    accounts::{AccountId, MemberAccountSource, MemberState},
+    issuance::{CertificateAuthority, Issuance, PlatformAttestation},
+};
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, names::NodeId};
 use uuid::Uuid;
 
 pub struct AwsAttestation {
-    account: String,
-    members: BTreeSet<String>,
+    account: AccountId,
+    members: Arc<dyn MemberAccountSource>,
     cell: String,
     reserved_pool: Option<&'static str>,
 }
 
 impl AwsAttestation {
-    pub fn new(account: impl Into<String>, members: BTreeSet<String>, cell: impl Into<String>, reserved_pool: Option<&'static str>) -> Self {
-        Self { account: account.into(), members, cell: cell.into(), reserved_pool }
+    pub fn new(account: AccountId, members: Arc<dyn MemberAccountSource>, cell: impl Into<String>, reserved_pool: Option<&'static str>) -> Self {
+        Self { account, members, cell: cell.into(), reserved_pool }
     }
 }
 
+#[async_trait::async_trait]
 impl PlatformAttestation for AwsAttestation {
     type Identity = str;
 
-    fn subject(&self, caller_arn: &str) -> Result<NodeSubject> {
+    async fn subject(&self, caller_arn: &str) -> Result<NodeSubject> {
         let rest = caller_arn
             .strip_prefix("arn:aws:sts::")
             .ok_or_else(|| forbidden("The caller is not an assumed role"))?;
         let (account, rest) = rest
             .split_once(':')
             .ok_or_else(|| forbidden("Malformed caller ARN"))?;
-        let home = account == self.account;
-        if !home && !self.members.contains(account) {
-            return Err(forbidden("The caller's account is outside the cell"));
-        }
+        let home = account == self.account.as_str();
         let rest = rest
             .strip_prefix("assumed-role/")
             .ok_or_else(|| forbidden("The caller is not an assumed role"))?;
@@ -61,12 +62,18 @@ impl PlatformAttestation for AwsAttestation {
         }
         let scope = PoolAddress::new(cell, pool).map_err(|_| forbidden("The caller's role names an invalid cell or pool"))?;
         let node = NodeId::new(task_node(session)?)?;
+        if !home {
+            let account = AccountId::parse(account).map_err(|_| forbidden("Malformed caller account"))?;
+            let current = self.members.current(&account).await?;
+            if !current.is_some_and(|record| record.state == MemberState::Open) {
+                return Err(forbidden("The caller's account is outside the cell"));
+            }
+        }
         match role {
             PoolRole::Member => Ok(NodeSubject::member(node, scope)),
             PoolRole::Follower => NodeSubject::follower(node, scope),
         }
     }
-
 }
 
 pub async fn handle(
@@ -169,6 +176,8 @@ fn forbidden(message: &str) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rtdb_identity::accounts::AccountRecords;
+    use rtdb_store::register::{Cell, RegisterStore};
 
     const TASK: &str = "0123456789abcdef0123456789abcdef";
 
@@ -180,70 +189,77 @@ mod tests {
         format!("arn:aws:sts::{account}:assumed-role/{role}/{TASK}")
     }
 
-    #[test]
-    fn pool_tasks_name_their_pool_and_nothing_else() {
-        let issuance = AwsAttestation::new("111122223333", BTreeSet::new(), "cell-a", Some("keepers"));
-        let node = issuance.subject(&caller("rtdb.cell-a.pool-1.node")).unwrap();
-        let worker = issuance.subject(&caller("rtdb.cell-a.pool-1.worker")).unwrap();
+    fn attestation() -> (Arc<AccountRecords>, AwsAttestation) {
+        let records = Arc::new(AccountRecords::new(Cell::new("cell-a"), RegisterStore::in_memory()));
+        let issuer = AwsAttestation::new(AccountId::parse("111122223333").unwrap(), records.clone(), "cell-a", Some("keepers"));
+        (records, issuer)
+    }
+
+    #[tokio::test]
+    async fn pool_tasks_name_their_pool_and_nothing_else() {
+        let (_, issuance) = attestation();
+        let node = issuance.subject(&caller("rtdb.cell-a.pool-1.node")).await.unwrap();
+        let worker = issuance.subject(&caller("rtdb.cell-a.pool-1.worker")).await.unwrap();
         assert_eq!(node, worker, "a certificate does not say which kind of task asked for it");
         assert_eq!(node.scope, PoolAddress::new("cell-a", "pool-1").unwrap());
     }
 
-    #[test]
-    fn the_control_plane_is_the_control_pool() {
-        let issuance = AwsAttestation::new("111122223333", BTreeSet::new(), "cell-a", Some("keepers"));
-        let subject = issuance.subject(&caller("rtdb.cell-a.control")).unwrap();
+    #[tokio::test]
+    async fn the_control_plane_is_the_control_pool() {
+        let (_, issuance) = attestation();
+        let subject = issuance.subject(&caller("rtdb.cell-a.control")).await.unwrap();
         assert_eq!(subject.scope, PoolAddress::control("cell-a").unwrap());
     }
 
-    #[test]
-    fn member_tasks_can_obtain_only_their_own_accounts_pool_identity() {
+    #[tokio::test]
+    async fn member_tasks_can_obtain_only_their_own_accounts_pool_identity() {
         let account = "222233334444";
         let other = "333344445555";
-        let issuance = AwsAttestation::new(
-            "111122223333", BTreeSet::from([account.to_owned(), other.to_owned()]), "cell-a", Some("keepers"),
-        );
+        let (records, issuance) = attestation();
+        for id in [account, other] {
+            records.set(&AccountId::parse(id).unwrap(), 0, MemberState::Open).await.unwrap();
+        }
         let pool = "m-222233334444-app";
         let role = format!("rtdb.cell-a.{pool}.follower");
-        let subject = issuance.subject(&caller_in(account, &role)).unwrap();
+        let subject = issuance.subject(&caller_in(account, &role)).await.unwrap();
         assert_eq!(subject.scope, PoolAddress::new("cell-a", pool).unwrap());
         assert_eq!(subject.role, PoolRole::Follower);
-        assert!(issuance.subject(&caller_in(other, &role)).is_err());
-        assert!(issuance.subject(&caller(&role)).is_err());
-        assert!(issuance.subject(&caller_in(account, "rtdb.cell-a.app.node")).is_err());
-        assert!(issuance.subject(&caller_in(account, "rtdb.cell-a.control")).is_err());
-        assert!(issuance.subject(&caller_in("444455556666", "rtdb.cell-a.m-444455556666-app.node")).is_err());
+        assert!(issuance.subject(&caller_in(other, &role)).await.is_err());
+        assert!(issuance.subject(&caller(&role)).await.is_err());
+        assert!(issuance.subject(&caller_in(account, "rtdb.cell-a.app.node")).await.is_err());
+        assert!(issuance.subject(&caller_in(account, "rtdb.cell-a.control")).await.is_err());
+        assert!(issuance.subject(&caller_in("444455556666", "rtdb.cell-a.m-444455556666-app.node")).await.is_err());
     }
 
-    #[test]
-    fn no_pool_task_names_a_reserved_pool() {
-        let issuance = AwsAttestation::new("111122223333", BTreeSet::new(), "cell-a", Some("keepers"));
+    #[tokio::test]
+    async fn no_pool_task_names_a_reserved_pool() {
+        let (_, issuance) = attestation();
         for pool in [CONTROL_POOL, "keepers"] {
             for kind in ["node", "worker"] {
                 let role = format!("rtdb.cell-a.{pool}.{kind}");
-                assert!(issuance.subject(&caller(&role)).is_err(), "{role}");
+                assert!(issuance.subject(&caller(&role)).await.is_err(), "{role}");
             }
         }
     }
 
-    #[test]
-    fn only_a_follower_task_role_is_issued_a_certificate_naming_a_role() {
-        let issuance = AwsAttestation::new("111122223333", BTreeSet::new(), "cell-a", Some("keepers"));
+    #[tokio::test]
+    async fn only_a_follower_task_role_is_issued_a_certificate_naming_a_role() {
+        let (_, issuance) = attestation();
         for role in ["rtdb.cell-a.pool-1.node", "rtdb.cell-a.pool-2.worker", "rtdb.cell-a.control"] {
-            let subject = issuance.subject(&caller(role)).unwrap();
+            let subject = issuance.subject(&caller(role)).await.unwrap();
             assert_eq!(subject.role, PoolRole::Member, "{role}");
             let uris = rtdb_identity::SubjectCodec::encode(&rtdb_identity::UrnSubjectCodec::rtdb(), &subject);
             assert!(uris.iter().all(|uri| !uri.starts_with("urn:rtdb:role:")), "{role}");
         }
-        let follower = issuance.subject(&caller("rtdb.cell-a.pool-1.follower")).unwrap();
+        let follower = issuance.subject(&caller("rtdb.cell-a.pool-1.follower")).await.unwrap();
         assert_eq!((follower.role, &follower.scope), (PoolRole::Follower, &PoolAddress::new("cell-a", "pool-1").unwrap()));
         let uris = rtdb_identity::SubjectCodec::encode(&rtdb_identity::UrnSubjectCodec::rtdb(), &follower);
         assert!(uris.contains(&"urn:rtdb:role:follower".to_owned()));
     }
 
-    #[test]
-    fn any_other_task_role_is_refused() {
-        let issuance = AwsAttestation::new("111122223333", BTreeSet::new(), "cell-a", Some("keepers"));
+    #[tokio::test]
+    async fn any_other_task_role_is_refused() {
+        let (_, issuance) = attestation();
         for role in [
             "rtdb.cell-a.node",
             "rtdb.cell-a.worker",
@@ -267,7 +283,7 @@ mod tests {
             "rtdb.cell-a",
             "rtdb.cell-a.pool-1.node.extra",
         ] {
-            assert!(issuance.subject(&caller(role)).is_err(), "{role}");
+            assert!(issuance.subject(&caller(role)).await.is_err(), "{role}");
         }
     }
     #[tokio::test]
@@ -281,7 +297,8 @@ mod tests {
             }
         }
 
-        let issuance = Issuance::new(AwsAttestation::new("111122223333", BTreeSet::new(), "cell-a", Some("keepers")));
+        let (_, attestation) = attestation();
+        let issuance = Issuance::new(attestation);
         let event = serde_json::json!({
             "requestContext": { "authorizer": { "iam": { "userArn": caller("rtdb.cell-a.pool-1.node") } } }
         });
@@ -289,6 +306,40 @@ mod tests {
         assert_eq!(response["statusCode"], 403);
         let body: serde_json::Value = serde_json::from_str(response["body"].as_str().unwrap()).unwrap();
         assert_eq!(body["code"], "rtdb.identity/issuance-refused");
+    }
+
+
+    #[tokio::test]
+    async fn issuance_follows_open_close_and_reopen_without_rebuilding_the_issuer() {
+        let (records, issuance) = attestation();
+        let account = AccountId::parse("222233334444").unwrap();
+        let arn = caller_in(account.as_str(), "rtdb.cell-a.m-222233334444-app.node");
+        assert_eq!(issuance.subject(&arn).await.unwrap_err().category(), AnomalyCategory::Forbidden);
+        records.set(&account, 0, MemberState::Open).await.unwrap();
+        assert!(issuance.subject(&arn).await.is_ok());
+        records.set(&account, 1, MemberState::Closed).await.unwrap();
+        assert_eq!(issuance.subject(&arn).await.unwrap_err().category(), AnomalyCategory::Forbidden);
+        records.set(&account, 2, MemberState::Open).await.unwrap();
+        assert!(issuance.subject(&arn).await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn an_unavailable_account_view_never_admits_a_member_or_blocks_home_bootstrap() {
+        struct Unavailable;
+
+        #[async_trait::async_trait]
+        impl MemberAccountSource for Unavailable {
+            async fn current(&self, _: &AccountId) -> Result<Option<rtdb_identity::accounts::MemberAccount>> {
+                Err(super::super::unavailable(crate::errors::ISSUANCE, "account view unavailable"))
+            }
+        }
+
+        let issuance = AwsAttestation::new(
+            AccountId::parse("111122223333").unwrap(), Arc::new(Unavailable), "cell-a", Some("keepers"),
+        );
+        let arn = caller_in("222233334444", "rtdb.cell-a.m-222233334444-app.follower");
+        assert_eq!(issuance.subject(&arn).await.unwrap_err().category(), AnomalyCategory::Unavailable);
+        assert!(issuance.subject(&caller("rtdb.cell-a.control")).await.is_ok());
     }
 
 }

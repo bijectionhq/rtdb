@@ -13,20 +13,20 @@
 //! `rtdb_identity_aws::FunctionUrlPort` (`--identity-url`) speaks.
 //!
 //! Configuration, from the environment:
-//! - `RTDB_ISSUER_ACCOUNT`: the account whose task roles may obtain certificates;
-//! - `RTDB_ISSUER_MEMBERS`: optional comma-separated member account ids;
+//! - `RTDB_ISSUER_ACCOUNT`: the home account;
+//! - `RTDB_ISSUER_REGISTERS_BUCKET`: the home bucket holding Control's member account records;
 //! - `RTDB_ISSUER_CELL`: the cell this instance serves;
 //! - `RTDB_ISSUER_CA_ARN`: the cell's private CA.
 //! - `RTDB_ISSUER_SUBJECT_CODEC`: `rtdb` by default, or `logkeeper` for a cell backed by Logkeeper.
 //! - `RTDB_ISSUER_CLIENT_DOMAIN`: optional, the domain the cell's pools serve clients under. Every certificate of a
 //!   data pool `p` then also names `p.<domain>`, which its nodes present to clients; the control pool's names none.
 //!
-//! It keeps no state between invocations and reads no database fact.
+//! It reads the caller's current account membership on member issuance and retains no membership between invocations.
 
 use std::{process::ExitCode, time::SystemTime};
 
-use rtdb_identity::{PoolAddress, issuance::Issuance};
-use rtdb_identity_aws::{PrivateCa, issuance::{AwsAttestation, handle}};
+use rtdb_identity::{PoolAddress, accounts::AccountId, issuance::Issuance};
+use rtdb_identity_aws::{PrivateCa, accounts::S3MemberAccounts, issuance::{AwsAttestation, handle}};
 
 const RUNTIME_API_VERSION: &str = "2018-06-01";
 const REQUEST_ID: &str = "lambda-runtime-aws-request-id";
@@ -94,24 +94,10 @@ async fn main() -> ExitCode {
 
 async fn configure() -> Result<(Issuance<AwsAttestation>, PrivateCa), String> {
     let variable = |name: &str| std::env::var(name).map_err(|_| format!("{name} is not set"));
-    let account = variable("RTDB_ISSUER_ACCOUNT")?;
+    let account = AccountId::parse(&variable("RTDB_ISSUER_ACCOUNT")?).map_err(|error| error.to_string())?;
+    let bucket = variable("RTDB_ISSUER_REGISTERS_BUCKET")?;
     let cell = variable("RTDB_ISSUER_CELL")?;
     let authority = variable("RTDB_ISSUER_CA_ARN")?;
-    if account.len() != 12 || !account.bytes().all(|byte| byte.is_ascii_digit()) {
-        return Err("RTDB_ISSUER_ACCOUNT is not an AWS account id".into());
-    }
-    let members = match std::env::var("RTDB_ISSUER_MEMBERS") {
-        Ok(raw) if raw.is_empty() => Default::default(),
-        Ok(raw) => raw.split(',').map(|member| {
-            if member == account || member.len() != 12 || !member.bytes().all(|byte| byte.is_ascii_digit()) {
-                Err("RTDB_ISSUER_MEMBERS must contain twelve-digit accounts distinct from home".to_owned())
-            } else {
-                Ok(member.to_owned())
-            }
-        }).collect::<Result<std::collections::BTreeSet<_>, _>>()?,
-        Err(std::env::VarError::NotPresent) => Default::default(),
-        Err(std::env::VarError::NotUnicode(_)) => return Err("RTDB_ISSUER_MEMBERS is malformed".into()),
-    };
     if PoolAddress::control(&cell).is_err() {
         return Err("RTDB_ISSUER_CELL is not a cell name".into());
     }
@@ -135,5 +121,6 @@ async fn configure() -> Result<(Issuance<AwsAttestation>, PrivateCa), String> {
         Err(VarError::NotUnicode(_)) => return Err("RTDB_ISSUER_CLIENT_DOMAIN is not a DNS domain".into()),
     };
     let ca = PrivateCa::new(aws_sdk_acmpca::Client::new(&config), authority, codec, clients);
+    let members = Arc::new(S3MemberAccounts::new(aws_sdk_s3::Client::new(&config), bucket, account.clone(), cell.clone()));
     Ok((Issuance::new(AwsAttestation::new(account, members, cell, reserved_pool)), ca))
 }

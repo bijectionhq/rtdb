@@ -1,23 +1,24 @@
 # The cell's registers bucket and its control role (Pass C §1.9, §3.6; Pass O §3.4).
 #
 # Every RTDB register family is declared once in Rust via `rtdb_store::register::RegisterFamily`, whose constructor is
-# the sole key builder emitting `rtdb/<scope-kind>/<scope>/<class>/<owner>/<family>/...`.
+# the sole key builder emitting `rtdb/<scope-kind>/<scope>/<class>/<owner>/<family>/...` relative to `registers/`.
 #
 # Terraform writes no statement of its own: `rtdb-deploy` renders the cell root's statements (ingress, control, the
 # control role's break-glass statement and the bucket policy) into `registers-policy.json.tftpl`
 # (`rtdb iam-policy cell`), and `cargo test -p rtdb-deploy` fails when the checked-in template differs from the
-# rendering. The template's only facts are the bucket, the cell, the domain and the node role pattern: it has no pool
+# rendering. The template's only facts are the bucket, the cell, the domain and the role patterns: it has no pool
 # variable, so every statement reaches pools as `rtdb/pool/*/` or `head/*` and stays the same size whatever the pool
 # count. A pool's own node and worker statements are the pool root's (rtdb-pool, `rtdb iam-policy pool`).
 
 locals {
   registers_arn = aws_s3_bucket.registers.arn
   registers_policy = jsondecode(templatefile("${path.module}/registers-policy.json.tftpl", {
-    registers  = local.registers_arn
-    cell       = var.cell
-    domain     = local.domain
-    node_roles = local.node_pattern
-    pool       = local.pool_tag
+    registers    = local.registers_arn
+    cell         = var.cell
+    domain       = local.domain
+    node_roles   = local.node_pattern
+    control_role = aws_iam_role.control.arn
+    pool         = local.pool_tag
   }))
   # BREAK-GLASS: allows control to delete a pool's domain binding only when explicitly enabled.
   control_statements = concat(
@@ -81,6 +82,18 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "registers" {
   rule {
     apply_server_side_encryption_by_default {
       sse_algorithm = "AES256"
+    }
+  }
+}
+
+resource "aws_s3_bucket_lifecycle_configuration" "registers" {
+  bucket = aws_s3_bucket.registers.id
+  rule {
+    id     = "abort-incomplete-multipart-uploads"
+    status = "Enabled"
+    filter {}
+    abort_incomplete_multipart_upload {
+      days_after_initiation = 1
     }
   }
 }

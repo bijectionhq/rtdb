@@ -585,7 +585,7 @@ async fn a_control_process_assembled_over_memory_media_serves_and_drains_and_ref
 #[tokio::test]
 async fn control_operator_records_member_accounts_over_cell_v1() {
     use rtdb_adapter_api::{CellClient, cell::v1 as proto};
-    use rtdb_identity::accounts::{AccountId, AccountRecords, MemberState};
+    use rtdb_identity::accounts::{AccountId, AccountRecords, MemberAccountSource, MemberState};
     use rtdb_store::register::RegisterStore;
 
     let media = media();

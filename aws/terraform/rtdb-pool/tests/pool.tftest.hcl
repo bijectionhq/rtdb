@@ -23,7 +23,7 @@ variables {
     cell            = "cell-a"
     region          = "eu-north-1"
     home_account    = "123456789012"
-    member_accounts = ["234567890123", "345678901234"]
+    member_pools_enabled = true
     home_zones      = { eun1-az1 = "eu-north-1b", eun1-az2 = "eu-north-1a" }
     vpc_id          = "vpc-11111111"
     cluster_arn     = "arn:aws:ecs:eu-north-1:123456789012:cluster/rtdb-test"
@@ -113,7 +113,7 @@ run "a_pool_root_writes_only_its_own_pool" {
   assert {
     condition = alltrue([for statement in jsondecode(aws_iam_role_policy.registers["node"].policy).Statement :
       alltrue([for resource in flatten([statement.Resource]) :
-        !strcontains(resource, "/rtdb/pool/") || startswith(resource, "${var.cell.registers_arn}/rtdb/pool/app/") ||
+        !strcontains(resource, "/rtdb/pool/") || startswith(resource, "${var.cell.registers_arn}/registers/rtdb/pool/app/") ||
         !anytrue([for action in flatten([statement.Action]) : contains(["s3:PutObject", "s3:DeleteObject"], action)])
       ])
     ])

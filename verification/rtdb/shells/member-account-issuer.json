@@ -1,0 +1,92 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/identity-aws/src/issuance.rs"
+      ],
+      "require": {
+        "every member issuance reads the current account and requires Open": "let\\ current\\ =\\ self\\.members\\.current\\(\\&account\\)\\.await\\?;\\\n\\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ if\\ !current\\.is_some_and\\(\\|record\\|\\ record\\.state\\ ==\\ MemberState::Open\\)\\ \\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/identity-aws/src/accounts.rs"
+      ],
+      "require": {
+        "the point read uses the home bucket owner and the account key": "\\.expected_bucket_owner\\(self\\.owner\\.as_str\\(\\)\\)\\\n\\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\.key\\(\\&key\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/deploy/src/iam.rs"
+      ],
+      "require": {
+        "member account records can only be written by Control": "Statement::deny\\(\"DenyForeignMemberAccountWrites\",\\ vec!\\[\"s3:PutObject\"\\],\\ vec!\\[member_accounts\\(\\)\\],\\ Condition::OutsideControl\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/deploy/src/iam.rs"
+      ],
+      "require": {
+        "member account closure records cannot be deleted": "Statement::deny\\(\"DenyMemberAccountDelete\",\\ vec!\\[\"s3:DeleteObject\",\\ \"s3:DeleteObjectVersion\"\\],\\ vec!\\[member_accounts\\(\\)\\],\\ None\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/deploy/src/iam.rs"
+      ],
+      "require": {
+        "unconditional typed register writes are denied in their physical space": "vec!\\[Resource::TypedRegisters,\\ Resource::Root\\(\"head/\\*\"\\)\\],\\ Condition::Unconditional"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/deploy/src/iam.rs"
+      ],
+      "require": {
+        "protected node compare and set remains refused": "node_protected\\(\\),\\ Condition::NodeCompareAndSet"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/deploy/src/iam.rs"
+      ],
+      "require": {
+        "protected node deletes remain refused": "node_protected\\(\\),\\ Condition::Node\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/deploy/src/iam.rs"
+      ],
+      "require": {
+        "cell policy scopes use the physical register prefix": "Resource::Scoped\\ \\{\\ kind:\\ ScopeKind::Cell,\\ tail,\\ \\.\\.\\ \\}\\ =>\\ one\\(format!\\(\"\\{REGISTER_SPACE_PREFIX\\}/rtdb/cell/"
+      }
+    },
+    {
+      "paths": [
+        "aws/terraform/rtdb-cell/identity.tf"
+      ],
+      "require": {
+        "member invocation is restricted to the organization and IAM function URL": "principal_org_id\\ \\ \\ \\ \\ \\ \\ =\\ local\\.member_org\\\n\\ \\ function_url_auth_type\\ =\\ \"AWS_IAM\""
+      }
+    },
+    {
+      "paths": [
+        "aws/terraform/rtdb-cell/members.tf"
+      ],
+      "require": {
+        "RAM shares the home network only with the dedicated cell OU": "principal\\ \\ \\ \\ \\ \\ \\ \\ \\ \\ =\\ \"arn:\\$\\{local\\.partition\\}:organizations::\\$\\{var\\.membership\\.organization_management_account_id\\}:ou/\\$\\{local\\.member_org\\}/\\$\\{local\\.member_ou\\}\""
+      }
+    },
+    {
+      "paths": [
+        "aws/terraform/rtdb-cell/identity.tf"
+      ],
+      "require": {
+        "the second Lambda permission is restricted to function URL calls": "principal_org_id\\ \\ \\ \\ \\ \\ \\ \\ \\ =\\ local\\.member_org\\\n\\ \\ invoked_via_function_url\\ =\\ true"
+      }
+    }
+  ]
+}

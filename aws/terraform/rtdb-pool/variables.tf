@@ -5,7 +5,7 @@ variable "cell" {
     cell                      = string
     region                    = string
     home_account              = string
-    member_accounts           = set(string)
+    member_pools_enabled      = bool
     home_zones                = map(string)
     vpc_id                    = string
     cluster_arn               = string
