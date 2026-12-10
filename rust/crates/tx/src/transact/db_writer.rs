@@ -688,7 +688,7 @@ fn stage_over(
             if effects.iter().any(Effect::is_erase) && before.admitted_schemas().schemas()
                 .any(|(family, id)| family == TextEraseCorrections::NAME && id == TextEraseCorrections::ID)
             {
-                retiring = crate::typed::derive::text_erase::plan(base, &write, effects)?;
+                retiring = crate::text_erase::plan(base, &write, effects)?;
             }
             TextPublication::Author { writes: &mut authored, sql: &mut sql, erases: &mut retiring }
         }
@@ -705,7 +705,7 @@ fn stage_over(
     let evidence = text_erase.or(authored_erase.as_ref());
     if let Some(evidence) = evidence {
         if text_erase.is_some() && evidence.has_sources() {
-            let planned = crate::typed::derive::text_erase::plan(base, &write, effects)?;
+            let planned = crate::text_erase::plan(base, &write, effects)?;
             if evidence.source_transitions().len() != planned.len() || evidence.source_transitions().iter().any(|(place, edit)| {
                 planned.get(place).is_none_or(|expected| expected.retired != edit.retired)
             }) {

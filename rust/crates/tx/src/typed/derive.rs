@@ -42,8 +42,6 @@ use rtdb_typed::model::{ColumnDef, ColumnType, Defined, F64, ID, IndexDef, Index
 
 use crate::index_derive;
 
-pub(crate) mod text_erase;
-
 /// Where a write's derivation reads the versions it starts from.
 pub trait RowHistories {
     /// Every event of the entity `iid` of `table` at the write's basis, newest first.
@@ -325,8 +323,7 @@ pub(crate) fn derive_write(
                             if text_erase.is_some_and(|evidence| evidence.covers(&target.key, place)) {
                                 return Err(crate::transact::invalid_record());
                             }
-                            let next = publish_text_edit(meta, &target.key, place, visibility_column, edit.clone())?;
-                            meta.install_text_epochs(target.key.clone(), place.clone(), next);
+                            publish_text_edit(meta, &target.key, place, visibility_column, edit.clone())?;
                         }
                     }
                     continue;
@@ -359,8 +356,7 @@ pub(crate) fn derive_write(
                     if let TextPublication::Author { writes, .. } = &mut text_publication {
                         writes.entry(target.key.clone()).or_default().insert(place.clone(), edit.clone());
                     }
-                    let next = publish_text_edit(meta, &target.key, &place, visibility_column, edit)?;
-                    meta.install_text_epochs(target.key.clone(), place, next);
+                    publish_text_edit(meta, &target.key, &place, visibility_column, edit)?;
                 }
             }
         }
@@ -372,15 +368,20 @@ pub(crate) fn derive_write(
 }
 
 fn publish_text_edit(
-    meta: &rtdb_fold_persisted::history::DbHead, key: &SectionKey,
+    meta: &mut rtdb_fold_persisted::history::DbHead, key: &SectionKey,
     place: &[u8], visibility: Option<&str>, edit: TextWriteEdit,
-) -> Result<PlaceEpochs> {
+) -> Result<()> {
     use rtdb_value::coord::Version;
 
     let floor = Version(meta.raised_floor().map_or(0, |floor| floor.position));
     let current = meta.current_text_checkpoint(key, place, visibility);
-    let (baseline, changes) = match edit {
-        TextWriteEdit::Advance(changes) => (current.ok_or_else(crate::transact::invalid_record)?.clone(), changes),
+    match edit {
+        TextWriteEdit::Advance(changes) => {
+            let changed = changes.keys().map(|version| version.iid).collect::<BTreeSet<_>>();
+            let previous = current.ok_or_else(crate::transact::invalid_record)?;
+            let next = previous.apply_sources(meta.head(), changes, floor)?;
+            meta.install_text_epoch_update(key.clone(), place.to_vec(), next, changed);
+        }
         TextWriteEdit::Seed { baseline, sources, changes } => {
             if current.is_some() { return Err(crate::transact::invalid_record()); }
             let baseline = PlaceEpochs::from_sources(baseline, visibility, sources)?;
@@ -388,10 +389,11 @@ fn publish_text_edit(
                 Some(previous) => previous.with_restored_successor(baseline),
                 None => baseline,
             };
-            (baseline, changes)
+            let next = baseline.apply_sources(meta.head(), changes, floor)?;
+            meta.install_text_epochs(key.clone(), place.to_vec(), next);
         }
-    };
-    baseline.apply_sources(meta.head(), changes, floor)
+    }
+    Ok(())
 }
 
 /// The typed storage key an erase addresses, when its effect names a logical place.
@@ -431,7 +433,7 @@ pub(crate) fn republish_erased_corpora(
             meta.clear_text_place_epochs(table, &place);
             places.insert((table, place));
         } else if let Some(table) = effect.written_table() {
-            index_derive::clear_erased_epochs(table, effect, base.snapshot(), histories, meta)?;
+            index_derive::clear_erased_epochs(table, effect, base.snapshot(), histories, meta, corrected)?;
         }
     }
     if places.is_empty() { return Ok(()); }

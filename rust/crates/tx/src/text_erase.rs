@@ -1,15 +1,13 @@
-//! Locates a typed erase's numeric sources at the ordered predecessor.
+//! Locates an erase's numeric text sources at the ordered predecessor.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_fold_core::erasure::EraseMark;
-use rtdb_fold_persisted::{head::HeadState, live::{StagedWrite, row_iid}, sections::TextEraseSources};
+use rtdb_fold_persisted::{head::HeadState, live::{StagedWrite, row_iid, sql_place_key}, sections::TextEraseSources};
 use rtdb_index::{projection::VersionId, text::epochs::SourceErase};
 use rtdb_value::{error::Result, id::Iid, timestamp::Timestamp};
 
-use crate::transact::{Effect, invalid_record};
-
-use super::erased_epoch_place;
+use crate::{transact::{Effect, invalid_record}, typed::derive::erased_epoch_place};
 
 #[derive(Default)]
 struct EraseSelection {
@@ -24,24 +22,34 @@ pub(crate) fn plan(base: &HeadState, write: &StagedWrite, effects: &[Effect]) ->
     }).collect::<BTreeMap<_, _>>();
     let mut places = BTreeMap::<_, EraseSelection>::new();
     for effect in effects {
-        let Some((table, place)) = erased_epoch_place(effect) else { continue; };
-        let selection = places.entry((table, place)).or_default();
-        let iid = match effect {
-            Effect::Erase { id, .. } => {
-                let class = write.tables().get(table).map_or_else(|| snapshot.placement(table), |written| written.placement());
-                row_iid(snapshot.lineage_keys(), table, class, id, None)?
-            }
-            Effect::EraseIid { iid, .. } => *iid,
-            Effect::EraseVersions { iid, versions, .. } => {
+        let (table, id, iid) = match effect {
+            Effect::Erase { table, id } => (table, id, None),
+            Effect::EraseIid { table, id, iid } | Effect::EraseVersions { table, id, iid, .. } => (table, id, Some(*iid)),
+            _ => continue,
+        };
+        let class = write.tables().get(table).map_or_else(|| snapshot.placement(table), |written| written.placement());
+        let iid = match iid {
+            Some(iid) => iid,
+            None => row_iid(snapshot.lineage_keys(), table, class, id, None)?,
+        };
+        let localities = if let Some((_, place)) = erased_epoch_place(effect) {
+            BTreeSet::from([place])
+        } else if class.is_home() || class.column() == Some("_id") {
+            BTreeSet::from([sql_place_key(table, class, id, None)?])
+        } else {
+            base.meta.text_locations_of(table, iid).map(|(_, place)| place.to_vec()).collect()
+        };
+        for place in localities {
+            let selection = places.entry((table, place)).or_default();
+            if let Effect::EraseVersions { versions, .. } = effect {
                 selection.exact.extend(versions.iter().map(|mark| VersionId {
                     iid: iid.0, system_from: mark.time.0, ordinal: mark.ordinal,
                 }));
-                continue;
+            } else {
+                let mark = whole.get(&(table.clone(), iid)).ok_or_else(invalid_record)?;
+                selection.through.insert(iid, *mark);
             }
-            _ => return Err(invalid_record()),
-        };
-        let mark = whole.get(&(table.clone(), iid)).ok_or_else(invalid_record)?;
-        selection.through.insert(iid, *mark);
+        }
     }
 
     let mut corrections = TextEraseSources::new();

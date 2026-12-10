@@ -458,6 +458,10 @@ impl PlaceEpochs {
         self.sources.iter().flat_map(move |sources| sources.versions_of(iid))
     }
 
+    pub fn source_iids(&self) -> impl Iterator<Item = [u8; 16]> + '_ {
+        self.sources.iter().flat_map(|sources| sources.iids())
+    }
+
     /// Replaces the due labels' numeric images while keeping the ordinary changes to other labels.
     pub fn reconcile_sources(
         &self, due: &BTreeSet<TextLabel>, mut changes: SourceDeltas, observed: SourceDeltas,

@@ -1090,6 +1090,11 @@ class ShellTests(unittest.TestCase):
             ("erase evidence is bound to the applying timed cut and its named place checkpoints",
              "let previous = self.text_epochs(&key, &place).ok_or_else(invalid)?;",
              ("let previous = self.text_epochs(&key, b\"\").ok_or_else(invalid)?;",)),
+            ("the source directory points only to places that retain this exact row identity",
+             "locations.remove(&location);", ("",)),
+            ("erase resolves native text sources from declared locality or the exact row identity directory",
+             "base.meta.text_locations_of(table, iid).map(|(_, place)| place.to_vec()).collect()",
+             ("BTreeSet::new()",)),
             ("source-backed replay verifies the numeric evidence before installing retired sources",
              "if expected != corrections { return Err(invalid()); }",
              ("", "if false { return Err(invalid()); }")),
@@ -8804,8 +8809,8 @@ class ShellTests(unittest.TestCase):
             (f"a handed epoch set replaces the receiver's stale sets at the moved places and only those ({stats})",
              "next.retain_text_epochs(|key, place| !keep(&key.table, place));", ("next.retain_text_epochs(|_, place| true);",)),
             (f"a handed epoch set is installed only at a moved place ({stats})",
-             "if keep(&key.table, place) {\n                next.index_mut().text_epochs.insert(",
-             ("if true {\n                next.index_mut().text_epochs.insert(",)),
+             "if keep(&key.table, place) {\n                next.index_mut().text_epochs.replace(",
+             ("if true {\n                next.index_mut().text_epochs.replace(",)),
             (f"an adoption publishes the receiver's carries and epoch sets before it appends its Adopted, whoever calls it ({stats})",
              "    receiver.publish_carries(flush, carried).await?;\n    receiver.append_adopted",
              ("    receiver.append_adopted", "    let _ = (flush, carried);\n    receiver.append_adopted")),
@@ -9103,6 +9108,9 @@ class ShellTests(unittest.TestCase):
             ("a named SQL erase clears the epochs under the erased put's canonical locality",
              "let place = sql::put_place(table, class, cells)?;",
              ("let place = Vec::new();",)),
+            ("a source-backed SQL erase keeps the corrected checkpoint at its locality",
+             "if !corrected.is_some_and(|evidence| evidence.covers_place(table, HOME)) {",
+             ("if true {",)),
         ):
             self.check_rejected_replacements("text-statistics-epoch", law, original, mutants)
 

@@ -1,11 +1,11 @@
 //! Authenticated section statistics, retained independently of a posting file's lifetime.
 
-use std::{collections::BTreeMap, sync::Arc};
+use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use bincode::Options;
 use prost::Message;
 use rtdb_index::{section::SectionKey, text::epochs::{PlaceEpochs, legacy}};
-use rtdb_value::{coord::{TimedCut, Version}, error::{Anomaly, Result}, id::TableRef, schema::{Ancestor, Schema, SchemaId}};
+use rtdb_value::{coord::{TimedCut, Version}, error::{Anomaly, Result}, id::{Iid, TableRef}, schema::{Ancestor, Schema, SchemaId}};
 
 use super::DbHead;
 use crate::{proto, schemas::{AXIS_TEXT_EPOCHS_ID, CORPUS_TEXT_EPOCHS_ID, NONEXPIRING_TEXT_EPOCHS_ID, SAMPLED_TEXT_EPOCHS_ID, TEXT_EPOCHS_SNAPSHOT_ID, TEXT_EPOCHS_SNAPSHOT_NAME, UNPARTITIONED_TEXT_EPOCHS_ID}, sections::{TextEraseCorrections, TextEraseSources}};
@@ -14,23 +14,53 @@ use crate::{proto, schemas::{AXIS_TEXT_EPOCHS_ID, CORPUS_TEXT_EPOCHS_ID, NONEXPI
 pub(crate) struct TextEpochs {
     images: imbl::OrdMap<(SectionKey, Vec<u8>), Arc<PlaceEpochs>>,
     by_place: imbl::OrdMap<(TableRef, Vec<u8>), imbl::OrdSet<SectionKey>>,
+    by_iid: imbl::OrdMap<(TableRef, Iid), imbl::OrdSet<(SectionKey, Vec<u8>)>>,
 }
 
 impl TextEpochs {
     fn from_images(images: impl IntoIterator<Item = ((SectionKey, Vec<u8>), Arc<PlaceEpochs>)>) -> Self {
         let mut out = Self::default();
         for ((key, place), image) in images {
-            out.insert(key, place, image);
+            out.replace(key, place, image);
         }
         out
     }
 
-    fn insert(&mut self, key: SectionKey, place: Vec<u8>, set: Arc<PlaceEpochs>) {
+    fn replace(&mut self, key: SectionKey, place: Vec<u8>, set: Arc<PlaceEpochs>) {
+        let previous = self.images.get(&(key.clone(), place.clone()));
+        let changed: BTreeSet<_> = previous.into_iter().flat_map(|set| set.source_iids())
+            .chain(set.source_iids()).collect();
+        self.insert(key, place, set, changed);
+    }
+
+    fn insert(&mut self, key: SectionKey, place: Vec<u8>, set: Arc<PlaceEpochs>, changed: impl IntoIterator<Item = [u8; 16]>) {
+        self.index_sources(&key, &place, Some(&set), changed);
         let locality = (key.table.clone(), place.clone());
         let mut keys = self.by_place.get(&locality).cloned().unwrap_or_default();
         keys.insert(key.clone());
         self.by_place.insert(locality, keys);
         self.images.insert((key, place), set);
+    }
+
+    fn index_sources(
+        &mut self, key: &SectionKey, place: &[u8], set: Option<&PlaceEpochs>,
+        changed: impl IntoIterator<Item = [u8; 16]>,
+    ) {
+        for iid in changed {
+            let source = (key.table.clone(), Iid(iid));
+            let location = (key.clone(), place.to_vec());
+            let mut locations = self.by_iid.get(&source).cloned().unwrap_or_default();
+            if set.is_some_and(|epochs| epochs.source_versions(iid).next().is_some()) {
+                locations.insert(location);
+            } else {
+                locations.remove(&location);
+            }
+            if locations.is_empty() {
+                self.by_iid.remove(&source);
+            } else {
+                self.by_iid.insert(source, locations);
+            }
+        }
     }
 
     pub(crate) fn rewind(&mut self, cap: Version) {
@@ -57,6 +87,12 @@ impl DbHead {
         })
     }
 
+    /// The retained numeric sources of an exact physical row identity, including retracted versions.
+    pub fn text_locations_of(&self, table: &TableRef, iid: Iid) -> impl Iterator<Item = (&SectionKey, &[u8])> {
+        self.index.text_epochs.by_iid.get(&(table.clone(), iid)).into_iter().flatten()
+            .map(|(key, place)| (key, place.as_slice()))
+    }
+
     pub fn current_text_checkpoint(
         &self, key: &SectionKey, place: &[u8], visibility: Option<&str>,
     ) -> Option<&PlaceEpochs> {
@@ -71,7 +107,14 @@ impl DbHead {
     }
 
     pub fn install_text_epochs(&mut self, key: SectionKey, place: Vec<u8>, epochs: PlaceEpochs) {
-        self.index_mut().text_epochs.insert(key, place, Arc::new(epochs));
+        self.index_mut().text_epochs.replace(key, place, Arc::new(epochs));
+    }
+
+    pub fn install_text_epoch_update(
+        &mut self, key: SectionKey, place: Vec<u8>, epochs: PlaceEpochs,
+        changed: impl IntoIterator<Item = [u8; 16]>,
+    ) {
+        self.index_mut().text_epochs.insert(key, place, Arc::new(epochs), changed);
     }
 
     /// Resolves exact source edits against the ordered predecessor, without opening payload files.
@@ -100,12 +143,14 @@ impl DbHead {
         let (places, mut sources) = evidence.into_transitions();
         for ((key, place), labels) in places {
             let previous = self.text_epochs(&key, &place).ok_or_else(invalid)?;
-            let epochs = if let Some(edit) = sources.remove(&(key.clone(), place.clone())) {
-                previous.apply_source_erasure(cut, &edit, labels, floor)?
+            if let Some(edit) = sources.remove(&(key.clone(), place.clone())) {
+                let epochs = previous.apply_source_erasure(cut, &edit, labels, floor)?;
+                let changed = edit.retired.iter().chain(edit.changes.keys()).map(|version| version.iid).collect::<BTreeSet<_>>();
+                next.install_text_epoch_update(key, place, epochs, changed);
             } else {
-                previous.apply_erasure(cut, labels, floor)?
-            };
-            next.install_text_epochs(key, place, epochs);
+                let epochs = previous.apply_erasure(cut, labels, floor)?;
+                next.install_text_epochs(key, place, epochs);
+            }
         }
         Ok(next)
     }
@@ -129,21 +174,19 @@ impl DbHead {
         next.retain_text_epochs(|key, place| !keep(&key.table, place));
         for (key, place, set) in epochs {
             if keep(&key.table, place) {
-                next.index_mut().text_epochs.insert(key.clone(), place.clone(), Arc::clone(set));
+                next.index_mut().text_epochs.replace(key.clone(), place.clone(), Arc::clone(set));
             }
         }
         next
-    }
-
-    pub fn clear_text_epochs(&mut self, table: &TableRef) {
-        self.retain_text_epochs(|key, _| &key.table != table);
     }
 
     pub fn clear_text_place_epochs(&mut self, table: &TableRef, place: &[u8]) {
         let epochs = &mut self.index_mut().text_epochs;
         if let Some(keys) = epochs.by_place.remove(&(table.clone(), place.to_vec())) {
             for key in keys {
-                epochs.images.remove(&(key, place.to_vec()));
+                if let Some(removed) = epochs.images.remove(&(key.clone(), place.to_vec())) {
+                    epochs.index_sources(&key, place, None, removed.source_iids().collect::<BTreeSet<_>>());
+                }
             }
         }
     }

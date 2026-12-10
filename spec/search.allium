@@ -49,7 +49,9 @@ entity SearchIndex {
 -- SQL scores rare term frequencies exactly from admitted posting ranges at the pinned cut.
 -- The next valid-time boundary of each label partition is authenticated with its epoch.
 -- A current read at or after an admitted boundary takes exact statistics until a table write rebuilds the affected partition.
--- A home SQL erase clears the affected table's epochs, and reads use the exact signed corpus under its erase mask until the next publication.
+-- A source-backed SQL erase corrects only the retained epochs that sample its erased source contributions.
+-- It resolves placement with the canonical locality or the checkpoint's exact row identity directory.
+-- Erasure of an aggregate-only SQL checkpoint still reads the masked signed corpus until the next publication.
 
 -- Partition reads admit decoded postings, intersection state and retained candidates under the query memory budget.
 -- Capacity refusal propagates as a typed read anomaly.

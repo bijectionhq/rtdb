@@ -796,7 +796,13 @@ impl ResolvedTransact {
         let text_writes = self.text_writes().map(|updates| {
             updates.retaining_places(keep_text_place, keep_sql_text_place)
         }).transpose()?.flatten();
-        let text_erase = self.text_erase().map(|erase| erase.retaining_places(keep_text_place)).transpose()?.flatten();
+        let text_erase = self.text_erase().map(|erase| erase.retaining_places(|key, place| {
+            if rtdb_typed::model::typed_table(&key.table.schema, &key.table.table) {
+                keep_text_place(key, place)
+            } else {
+                keep_sql_text_place(key, place)
+            }
+        })).transpose()?.flatten();
         // The text section retains only complete places. Other sections are rebuilt over the receiving stream's catalog.
         let appended = (text_writes.is_some() || text_erase.is_some()).then_some(MetadataSections {
             text_erase, text_writes, routed: true, ..MetadataSections::default()

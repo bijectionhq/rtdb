@@ -24,7 +24,10 @@ The single owner records SQL numeric seeds and signed source changes in the orde
 Replay consumes the recorded transitions at their named projections and places even if a newer mask hides the before-images.
 Whole-place adoption routes those edits by the SQL table's canonical placement.
 When the statement clock reaches an admitted boundary, exact statistics serve that read until the next table write rebuilds the affected partition.
-An erase clears the home SQL projection's epochs at its cut, so subsequent scoring uses the masked signed corpus until publication resumes.
+A source-backed SQL erase subtracts its exact contributions from the retained samples and the live image at the ordered cut.
+Home and `_id`-placed tables resolve the affected statistics from the declared locality.
+Other placements resolve them by the exact row identity in the numeric source directory.
+Aggregate-only checkpoints still fall back to the masked signed corpus.
 The cursor's text statistics footprint records whether all corpus statistics were exact and whether the partition limit caused the fallback.
 A published corpus combines independent document and length axes with frequent-term epochs and exact rare-term posting counts.
 Changing the corpus can therefore change scores and ordering even when a query's filter returns the same documents.

@@ -28,6 +28,10 @@ struct Source {
 }
 
 impl Sources {
+    pub(super) fn iids(&self) -> impl Iterator<Item = [u8; 16]> + '_ {
+        self.0.keys().map(|version| version.iid)
+    }
+
     pub(super) fn versions_of(&self, iid: [u8; 16]) -> impl Iterator<Item = VersionId> + '_ {
         let first = VersionId { iid, system_from: i64::MIN, ordinal: 0 };
         let last = VersionId { iid, system_from: i64::MAX, ordinal: u64::MAX };

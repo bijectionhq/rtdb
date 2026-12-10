@@ -57,7 +57,7 @@
       ],
       "require": {
         "erasure replaces the affected text corpus before the same stage is installed": "(?s)let evidence = text_erase\\.or\\(authored_erase\\.as_ref\\(\\)\\);\\s*if let Some\\(evidence\\) = evidence \\{.*?meta = meta\\.with_text_erase_corrections\\(evidence\\.clone\\(\\)\\)\\?;\\s*\\}\\s*if evidence\\.is_none_or\\(TextEraseCorrections::has_sources\\) \\{\\s*crate::typed::derive::republish_erased_corpora\\(&write, effects, histories, base, &mut meta, evidence\\)\\?;\\s*\\}\\s*sections\\.text_erase = evidence\\.cloned\\(\\);\\s*let write = write\\.with_index\\(index\\);",
-        "the ordered writer authors numeric source evidence and validates the replayed retirement selection": "(?s)retiring = crate::typed::derive::text_erase::plan\\(base, &write, effects\\)\\?;.*?let authored_erase = \\(!retiring\\.is_empty\\(\\)\\)\\.then\\(\\|\\| before\\.prepare_text_erase\\(cut, retiring\\)\\)\\.transpose\\(\\)\\?;.*?if text_erase\\.is_some\\(\\) && evidence\\.has_sources\\(\\) \\{.*?planned\\.get\\(place\\)\\.is_none_or\\(\\|expected\\| expected\\.retired != edit\\.retired\\)"
+        "the ordered writer authors numeric source evidence and validates the replayed retirement selection": "(?s)retiring = crate::text_erase::plan\\(base, &write, effects\\)\\?;.*?let authored_erase = \\(!retiring\\.is_empty\\(\\)\\)\\.then\\(\\|\\| before\\.prepare_text_erase\\(cut, retiring\\)\\)\\.transpose\\(\\)\\?;.*?if text_erase\\.is_some\\(\\) && evidence\\.has_sources\\(\\) \\{.*?planned\\.get\\(place\\)\\.is_none_or\\(\\|expected\\| expected\\.retired != edit\\.retired\\)"
       }
     },
     {
@@ -76,9 +76,10 @@
       "require": {
         "SQL epochs use the signed locality for deadline deltas, term identities and checkpoint publication": "let \\(place, rest\\) = split_ordered_place\\(key\\)\\.ok_or_else\\(corrupt\\)\\?;[\\s\\S]*?let labels = partitions\\.entry\\(place\\)\\.or_default\\(\\);",
         "SQL publishes epochs under the same place that keys the term counts": "(?s)let mut places = sql_source_deltas\\(at, time, &table_delta\\[&target\\.key\\], &labels, snapshot, &target\\.key\\)\\?;.*?meta\\.install_text_epochs\\(target\\.key\\.clone\\(\\), place, next\\);.*?fn sql_source_deltas\\(.*?for \\(place, partitions\\) in sql_partitions\\(at, time, entries, labels\\)\\? \\{.*?key_terms\\(&mut delta\\.corpus, snapshot, key, &place\\);\\s*held\\.insert\\(version, \\(label, delta\\)\\);",
-        "a named SQL erase clears the epochs under the erased put's canonical locality": "let place = sql::put_place\\(table, class, cells\\)\\?;\\s*meta\\.clear_text_place_epochs\\(table, &place\\);",
+        "a named SQL erase clears the epochs under the erased put's canonical locality": "let place = sql::put_place\\(table, class, cells\\)\\?;\\s*if !corrected\\.is_some_and\\(\\|evidence\\| evidence\\.covers_place\\(table, &place\\)\\) \\{\\s*meta\\.clear_text_place_epochs\\(table, &place\\);",
         "SQL due partitions fold the exact version-local replacement as a signed delta": "(?s)Some\\(previous\\) if previous\\.has_live_source_history\\(\\) => \\{\\s*let changes = previous\\.reconcile_sources\\(&due, changes, observed\\)\\?;.*?let edit = SqlTextWriteEdit::Advance\\(changes\\);.*?publish_sql_edit\\(meta, &target\\.key, &place, visibility_column, edit\\)\\?.*?SqlTextWriteEdit::Advance\\(changes\\) => \\{.*?previous\\.apply_sources\\(cut, changes, floor\\)",
-        "SQL replay consumes its numeric transitions without re-deriving a covered place": "(?s)let carried = recorded\\.and_then\\(\\|updates\\| updates\\.get\\(&target\\.key\\)\\);\\s*if let Some\\(places\\) = carried \\{.*?let next = publish_sql_edit\\(meta, &target\\.key, place, visibility_column, edit\\.clone\\(\\)\\)\\?;.*?if carried\\.is_some_and\\(\\|updates\\| updates\\.contains_key\\(&place\\)\\) \\{ continue; \\}.*?if recorded\\.is_some_and\\(\\|updates\\| updates\\.len\\(\\) != consumed\\.len\\(\\)\\)"
+        "SQL replay consumes its numeric transitions without re-deriving a covered place": "(?s)let carried = recorded\\.and_then\\(\\|updates\\| updates\\.get\\(&target\\.key\\)\\);\\s*if let Some\\(places\\) = carried \\{.*?publish_sql_edit\\(meta, &target\\.key, place, visibility_column, edit\\.clone\\(\\)\\)\\?;.*?if carried\\.is_some_and\\(\\|updates\\| updates\\.contains_key\\(&place\\)\\) \\{ continue; \\}.*?if recorded\\.is_some_and\\(\\|updates\\| updates\\.len\\(\\) != consumed\\.len\\(\\)\\)",
+        "a source-backed SQL erase keeps the corrected checkpoint at its locality": "(?s)pub\\(crate\\) fn clear_erased_epochs\\(.*?if class\\.is_home\\(\\) \\{\\s*if !corrected\\.is_some_and\\(\\|evidence\\| evidence\\.covers_place\\(table, HOME\\)\\) \\{\\s*meta\\.clear_text_place_epochs\\(table, HOME\\);.*?let place = sql::put_place\\(table, class, cells\\)\\?;\\s*if !corrected\\.is_some_and\\(\\|evidence\\| evidence\\.covers_place\\(table, &place\\)\\) \\{\\s*meta\\.clear_text_place_epochs\\(table, &place\\);"
       }
     },
     {
@@ -107,10 +108,10 @@
       ],
       "require": {
         "each sign uses the visibility of the version that produced it": "(?s)labels\\.get\\(&entry\\.version\\).*?partitions\\.entry\\(\\*label\\)\\.or_default\\(\\)\\.push\\(entry\\);.*?for \\(label, entries\\) in partitions \\{\\s*for \\(place, corpus\\) in signed_corpus_delta\\(at, time, entries\\)\\?",
-        "staged text projections publish from the maintained generation at apply and replay": "(?s)let mut indexes: Vec<_> = index_targets\\(defined, generation, time\\)\\.collect\\(\\);.*?for target in indexes\\.iter\\(\\)\\.filter\\(\\|target\\| matches!\\(target\\.projection\\.kind, Kind::Text \\{ \\.\\. \\}\\)\\) \\{.*?text_source_deltas\\(at, time, &delta\\[&target\\.key\\], &labels, snapshot, &target\\.key\\)\\?.*?meta\\.install_text_epochs\\(target\\.key\\.clone\\(\\), place, next\\);",
+        "staged text projections publish from the maintained generation at apply and replay": "(?s)let mut indexes: Vec<_> = index_targets\\(defined, generation, time\\)\\.collect\\(\\);.*?for target in indexes\\.iter\\(\\)\\.filter\\(\\|target\\| matches!\\(target\\.projection\\.kind, Kind::Text \\{ \\.\\. \\}\\)\\) \\{.*?text_source_deltas\\(at, time, &delta\\[&target\\.key\\], &labels, snapshot, &target\\.key\\)\\?.*?publish_text_edit\\(meta, &target\\.key, &place, visibility_column, edit\\)\\?;",
         "the text witness observes signed slices current at the applying commit": "(?s)let current_text = matches!\\(target\\.projection\\.kind, Kind::Text \\{ \\.\\. \\}\\) && !defined\\.def\\.valid_time;.*?if current_text \\{ slice\\.from <= entry\\.time && entry\\.time < slice\\.to \\}.*?ValidSlice::split\\(&entry\\.key\\)\\.is_some_and\\(\\|\\(_, slice\\)\\| valid_at_commit\\(slice\\)\\)",
         "typed statistics admit each signed contribution under its exact source version and keyed label": "(?s)versions\\.entry\\(entry\\.version\\)\\.or_default\\(\\)\\.push\\(entry\\);.*?for \\(version, entries\\) in versions \\{\\s*let label = labels\\.get\\(&version\\).*?for \\(place, mut delta\\) in signed_corpus_delta\\(at, time, entries\\)\\? \\{\\s*key_terms\\(&mut delta\\.corpus, snapshot, key, &place\\);\\s*places\\.entry\\(place\\)\\.or_default\\(\\)\\.insert\\(version, \\(\\*label, delta\\)\\);",
-        "ordered text source transitions publish at the maintained projection without masked before-images": "(?s)if let Some\\(recorded\\) = replay \\{\\s*if let Some\\(places\\) = recorded\\.get\\(&target\\.key\\) \\{\\s*consumed\\.insert\\(target\\.key\\.clone\\(\\)\\);.*?let next = publish_text_edit\\(meta, &target\\.key, place, visibility_column, edit\\.clone\\(\\)\\)\\?;\\s*meta\\.install_text_epochs\\(target\\.key\\.clone\\(\\), place\\.clone\\(\\), next\\);.*?continue;\\s*\\}.*?if replay\\.is_some_and\\(\\|recorded\\| recorded\\.len\\(\\) != consumed\\.len\\(\\)\\) \\{\\s*return Err\\(crate::transact::invalid_record\\(\\)\\);"
+        "ordered text source transitions publish at the maintained projection without masked before-images": "(?s)if let Some\\(recorded\\) = replay \\{\\s*if let Some\\(places\\) = recorded\\.get\\(&target\\.key\\) \\{\\s*consumed\\.insert\\(target\\.key\\.clone\\(\\)\\);.*?publish_text_edit\\(meta, &target\\.key, place, visibility_column, edit\\.clone\\(\\)\\)\\?;.*?continue;\\s*\\}.*?if replay\\.is_some_and\\(\\|recorded\\| recorded\\.len\\(\\) != consumed\\.len\\(\\)\\) \\{\\s*return Err\\(crate::transact::invalid_record\\(\\)\\);"
       }
     },
     {
@@ -186,7 +187,8 @@
         "rust/crates/fold-persisted/src/history/text_epochs.rs"
       ],
       "require": {
-        "erase evidence is bound to the applying timed cut and its named place checkpoints": "(?s)pub fn with_text_erase_corrections\\(.*?let cut = evidence\\.cut\\(\\);\\s*if cut != self\\.head\\(\\) \\{ return Err\\(invalid\\(\\)\\); \\}.*?let \\(places, mut sources\\) = evidence\\.into_transitions\\(\\);\\s*for \\(\\(key, place\\), labels\\) in places \\{\\s*let previous = self\\.text_epochs\\(&key, &place\\)\\.ok_or_else\\(invalid\\)\\?;\\s*let epochs = if let Some\\(edit\\) = sources\\.remove\\(&\\(key\\.clone\\(\\), place\\.clone\\(\\)\\)\\) \\{\\s*previous\\.apply_source_erasure\\(cut, &edit, labels, floor\\)\\?\\s*\\} else \\{\\s*previous\\.apply_erasure\\(cut, labels, floor\\)\\?\\s*\\};\\s*next\\.install_text_epochs\\(key, place, epochs\\);"
+        "erase evidence is bound to the applying timed cut and its named place checkpoints": "(?s)pub fn with_text_erase_corrections\\(.*?let cut = evidence\\.cut\\(\\);\\s*if cut != self\\.head\\(\\) \\{ return Err\\(invalid\\(\\)\\); \\}.*?let \\(places, mut sources\\) = evidence\\.into_transitions\\(\\);\\s*for \\(\\(key, place\\), labels\\) in places \\{\\s*let previous = self\\.text_epochs\\(&key, &place\\)\\.ok_or_else\\(invalid\\)\\?;\\s*if let Some\\(edit\\) = sources\\.remove\\(&\\(key\\.clone\\(\\), place\\.clone\\(\\)\\)\\) \\{\\s*let epochs = previous\\.apply_source_erasure\\(cut, &edit, labels, floor\\)\\?;.*?next\\.install_text_epoch_update\\(key, place, epochs, changed\\);\\s*\\} else \\{\\s*let epochs = previous\\.apply_erasure\\(cut, labels, floor\\)\\?;\\s*next\\.install_text_epochs\\(key, place, epochs\\);",
+        "the source directory points only to places that retain this exact row identity": "(?s)if set\\.is_some_and\\(\\|epochs\\| epochs\\.source_versions\\(iid\\)\\.next\\(\\)\\.is_some\\(\\)\\) \\{\\s*locations\\.insert\\(location\\);\\s*\\} else \\{\\s*locations\\.remove\\(&location\\);"
       }
     },
     {
@@ -228,6 +230,14 @@
       ],
       "require": {
         "erase corrects each original source interval and subtracts remaining live contribution once": "(?s)next\\.apply\\(at, &edit\\.changes\\)\\?;.*?for version in &edit\\.retired \\{.*?let through = images\\.peek\\(\\)\\.map_or\\(last, \\|\\(next, _\\)\\| Version\\(next\\.0 - 1\\)\\);\\s*image\\.subtractions\\(from, through, corrections\\)\\?;.*?if let Some\\(erased\\) = next\\.0\\.remove\\(version\\)\\s*&& let Some\\(live\\) = erased\\.current\\(\\).*?live\\.subtract\\(live\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/text_erase.rs"
+      ],
+      "require": {
+        "erase resolves native text sources from declared locality or the exact row identity directory": "(?s)else if class\\.is_home\\(\\) \\|\\| class\\.column\\(\\) == Some\\(\"_id\"\\) \\{\\s*BTreeSet::from\\(\\[sql_place_key\\(table, class, id, None\\)\\?\\]\\)\\s*\\} else \\{\\s*base\\.meta\\.text_locations_of\\(table, iid\\)\\.map\\(\\|\\(_, place\\)\\| place\\.to_vec\\(\\)\\)\\.collect\\(\\)"
       }
     }
   ]

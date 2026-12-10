@@ -28,7 +28,9 @@ pub(crate) fn needs_epoch_rows(
     let visibility = Visibility::builtin(table).or(definition.visibility.as_ref()).map(|label| label.column.as_str());
     for declaration in definition.maintained_sql_indexes().filter(|declaration| declaration.kind == sql::SEARCH_KIND) {
         for target in sql::targets(declaration, definition.generation)? {
-            if text_erase.is_some_and(|evidence| evidence.covers(&target.key, place)) { continue; }
+            if text_erase.is_some_and(|evidence| evidence.covers(&target.key, place)
+                || (evidence.has_sources() && evidence.covers_place(table, place)))
+            { continue; }
             if text_writes.is_some_and(|updates| updates.covers_sql(&target.key, place)) { continue; }
             if meta.current_text_checkpoint(&target.key, place, visibility)
                 .is_none_or(|checkpoint| !checkpoint.due_partitions(time).is_empty())
@@ -50,6 +52,12 @@ pub(crate) fn derive_write<'a>(
     let recorded = match &*publication {
         TextPublication::Replay(updates) => Some((*updates).sql_projections()),
         _ => None,
+    };
+    let retiring_places: BTreeSet<_> = match &*publication {
+        TextPublication::Author { erases, .. } => erases.keys().map(|(key, place)| {
+            (key.table.clone(), place.clone())
+        }).collect(),
+        TextPublication::Replay(_) | TextPublication::Derived => BTreeSet::new(),
     };
     let mut consumed = BTreeSet::new();
     for (table, written) in write.tables() {
@@ -99,8 +107,7 @@ pub(crate) fn derive_write<'a>(
                     if text_erase.is_some_and(|evidence| evidence.covers(&target.key, place)) {
                         return Err(crate::transact::invalid_record());
                     }
-                    let next = publish_sql_edit(meta, &target.key, place, visibility_column, edit.clone())?;
-                    meta.install_text_epochs(target.key.clone(), place.clone(), next);
+                    publish_sql_edit(meta, &target.key, place, visibility_column, edit.clone())?;
                 }
             }
             let mut places = sql_source_deltas(at, time, &table_delta[&target.key], &labels, snapshot, &target.key)?;
@@ -110,6 +117,11 @@ pub(crate) fn derive_write<'a>(
                 if text_erase.is_some_and(|evidence| evidence.covers(&target.key, &place)) { continue; }
                 if carried.is_some_and(|updates| updates.contains_key(&place)) { continue; }
                 let previous = meta.current_text_checkpoint(&target.key, &place, visibility_column).cloned();
+                if previous.is_none() && (retiring_places.contains(&(table.clone(), place.clone()))
+                    || text_erase.is_some_and(|evidence| evidence.has_sources() && evidence.covers_place(table, &place)))
+                {
+                    continue;
+                }
                 let due = previous.as_ref().map_or_else(BTreeSet::new, |checkpoint| checkpoint.due_partitions(time));
                 work.push((place, changes, previous, due));
             }
@@ -125,7 +137,7 @@ pub(crate) fn derive_write<'a>(
             }
             for (place, changes, previous, due) in work {
                 let observed = rebuilt.remove(&place).unwrap_or_default();
-                let next = match previous {
+                match previous {
                     Some(previous) if previous.has_live_source_history() => {
                         let changes = previous.reconcile_sources(&due, changes, observed)?;
                         if let TextPublication::Author { erases, .. } = &mut *publication
@@ -138,7 +150,7 @@ pub(crate) fn derive_write<'a>(
                         if let TextPublication::Author { sql, .. } = &mut *publication {
                             sql.entry(target.key.clone()).or_default().insert(place.clone(), edit.clone());
                         }
-                        publish_sql_edit(meta, &target.key, &place, visibility_column, edit)?
+                        publish_sql_edit(meta, &target.key, &place, visibility_column, edit)?;
                     }
                     Some(previous) => {
                         let mut changes = source_label_deltas(&changes);
@@ -150,17 +162,16 @@ pub(crate) fn derive_write<'a>(
                         }
                         let mut next = previous.apply(Version(at), time, changes, floor)?;
                         next.reconcile_partitions(cut, floor, partitions)?;
-                        next
+                        meta.install_text_epochs(target.key.clone(), place, next);
                     }
                     None => {
                         let edit = SqlTextWriteEdit::Initialize(observed);
                         if let TextPublication::Author { sql, .. } = &mut *publication {
                             sql.entry(target.key.clone()).or_default().insert(place.clone(), edit.clone());
                         }
-                        publish_sql_edit(meta, &target.key, &place, visibility_column, edit)?
+                        publish_sql_edit(meta, &target.key, &place, visibility_column, edit)?;
                     }
-                };
-                meta.install_text_epochs(target.key.clone(), place, next);
+                }
             }
         }
         delta.extend(table_delta);
@@ -172,25 +183,29 @@ pub(crate) fn derive_write<'a>(
 }
 
 fn publish_sql_edit(
-    meta: &DbHead, key: &SectionKey, place: &[u8], visibility: Option<&str>, edit: SqlTextWriteEdit,
-) -> Result<PlaceEpochs> {
+    meta: &mut DbHead, key: &SectionKey, place: &[u8], visibility: Option<&str>, edit: SqlTextWriteEdit,
+) -> Result<()> {
     let cut = meta.head();
     let current = meta.current_text_checkpoint(key, place, visibility);
     match edit {
         SqlTextWriteEdit::Advance(changes) => {
             let previous = current.filter(|epochs| epochs.has_live_source_history()).ok_or_else(crate::transact::invalid_record)?;
             let floor = Version(meta.raised_floor().map_or(0, |floor| floor.position));
-            previous.apply_sources(cut, changes, floor)
+            let changed = changes.keys().map(|version| version.iid).collect::<BTreeSet<_>>();
+            let next = previous.apply_sources(cut, changes, floor)?;
+            meta.install_text_epoch_update(key.clone(), place.to_vec(), next, changed);
         }
         SqlTextWriteEdit::Initialize(observed) => {
             if current.is_some() { return Err(crate::transact::invalid_record()); }
             let next = PlaceEpochs::from_sources(cut, visibility, observed)?;
-            Ok(match meta.text_epochs(key, place).filter(|epochs| epochs.matches_visibility(visibility)) {
+            let next = match meta.text_epochs(key, place).filter(|epochs| epochs.matches_visibility(visibility)) {
                 Some(previous) => previous.with_restored_successor(next),
                 None => next,
-            })
+            };
+            meta.install_text_epochs(key.clone(), place.to_vec(), next);
         }
     }
+    Ok(())
 }
 
 fn rows_after_write(
@@ -227,10 +242,13 @@ fn rebuild_partitions<'a>(
 /// Discards the epoch history of erased SQL rows using the same place as their signed entries.
 pub(crate) fn clear_erased_epochs(
     table: &TableRef, effect: &Effect, snapshot: &Snapshot, histories: &dyn RowHistories, meta: &mut DbHead,
+    corrected: Option<&rtdb_fold_persisted::sections::TextEraseCorrections>,
 ) -> Result<()> {
     let class = snapshot.placement(table);
     if class.is_home() {
-        meta.clear_text_epochs(table);
+        if !corrected.is_some_and(|evidence| evidence.covers_place(table, HOME)) {
+            meta.clear_text_place_epochs(table, HOME);
+        }
         return Ok(());
     }
     if !meta.table(table).is_some_and(|definition| {
@@ -246,7 +264,9 @@ pub(crate) fn clear_erased_epochs(
     };
     if class.column() == Some("_id") {
         let place = rtdb_fold_persisted::live::sql_place_key(table, class, id, None)?;
-        meta.clear_text_place_epochs(table, &place);
+        if !corrected.is_some_and(|evidence| evidence.covers_place(table, &place)) {
+            meta.clear_text_place_epochs(table, &place);
+        }
     } else if let Some(iid) = iid {
         for event in histories.history(table, iid)? {
             if erased.is_some_and(|versions| !versions.iter().any(|version| {
@@ -256,7 +276,9 @@ pub(crate) fn clear_erased_epochs(
             }
             if let StoredOperation::Put(cells) = &event.operation {
                 let place = sql::put_place(table, class, cells)?;
-                meta.clear_text_place_epochs(table, &place);
+                if !corrected.is_some_and(|evidence| evidence.covers_place(table, &place)) {
+                    meta.clear_text_place_epochs(table, &place);
+                }
             }
         }
     }
@@ -340,11 +362,12 @@ mod tests {
         };
         let mut meta = DbHead::genesis([1; 16]).advance(cut(10, 100))?;
         let seed = record(cut(10, 100), SqlTextWriteEdit::Initialize(delta(1)))?;
-        let initial = publish_sql_edit(&meta, &key, HOME, None, seed.sql_projections()[&key][HOME].clone())?;
-        meta.install_text_epochs(key.clone(), HOME.to_vec(), initial);
-        let meta = meta.advance(cut(20, 200))?;
+        publish_sql_edit(&mut meta, &key, HOME, None, seed.sql_projections()[&key][HOME].clone())?;
+        let mut meta = meta.advance(cut(20, 200))?;
         let advance = record(cut(20, 200), SqlTextWriteEdit::Advance(delta(-1)))?;
-        let updated = publish_sql_edit(&meta, &key, HOME, None, advance.sql_projections()[&key][HOME].clone())?;
+        publish_sql_edit(&mut meta, &key, HOME, None, advance.sql_projections()[&key][HOME].clone())?;
+        let updated = meta.text_epochs(&key, HOME).unwrap();
+        assert_eq!(meta.text_locations_of(&key.table, Iid(version.iid)).collect::<Vec<_>>(), [(&key, HOME)]);
         assert!(updated.due_partitions(200).is_empty());
         assert_eq!(updated.statistics(Version(10), &[]).unwrap().1.documents, 1);
         assert_eq!(updated.statistics(Version(20), &[]).unwrap().1.documents, 0);

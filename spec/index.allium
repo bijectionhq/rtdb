@@ -222,7 +222,8 @@ rule ReadTotal {
 -- A restore keeps the original clocks of surviving axis samples and records the new clock when it seeds the live image.
 -- Pre-clock checkpoints supply only the versions of their original samples.
 -- A handoff carries the same place keys to its receiving owner.
--- An erased SQL version invalidates the epoch history of its place, whose readers use the exact corpus until publication resumes.
+-- A source-backed SQL erase folds the same version-local corrections, using the canonical SQL locality or retained exact row identity.
+-- The SQL exact fallback remains for aggregate-only checkpoints.
 -- A current SQL read uses its statement valid clock to check those boundaries and the pinned system cut to select visibility.
 -- A read uses exact admitted statistics while an admitted expiry has passed at the cut and its sweep is pending.
 -- A row-expiry sweep folds the signed retractions into the live corpus and advances publication under the ordinary drift and denominator rules.

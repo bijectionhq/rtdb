@@ -663,6 +663,17 @@ fn a_record_writing_a_typed_table_reads_the_registry_and_each_written_row_s_hist
 
 #[test]
 fn ordered_typed_erase_authors_and_replays_numeric_corrections_without_a_corpus_read() -> Result<()> {
+    let place = b"here".to_vec();
+    let id = EntityId::Binary(rtdb_value::place::row_key(&place, b"gone"));
+    ordered_erase_replay(TableRef::new("app", "docs"), place, id)
+}
+
+#[test]
+fn ordered_sql_erase_authors_and_replays_numeric_corrections_without_a_corpus_read() -> Result<()> {
+    ordered_erase_replay(TableRef::new("public", "docs"), Vec::new(), EntityId::String("gone".into()))
+}
+
+fn ordered_erase_replay(table: TableRef, place: Vec<u8>, id: EntityId) -> Result<()> {
     use rtdb_fold_core::erasure::{EraseMark, LineageErasures};
     use rtdb_fold_persisted::{persisted::ReadSet, sections::{TextEraseCorrections, TextWriteUpdates}};
     use rtdb_history::admission::SchemaAdmitted;
@@ -683,10 +694,7 @@ fn ordered_typed_erase_authors_and_replays_numeric_corrections_without_a_corpus_
         rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&memory)), rtdb_format::trie::TrieConfig::default(),
         rtdb_keys::memory::lineage_keys(),
     );
-    let table = TableRef::new("app", "docs");
     let key = SectionKey { table: table.clone(), identity: [2; 32], generation: 1 };
-    let place = b"here".to_vec();
-    let id = EntityId::Binary(rtdb_value::place::row_key(&place, b"gone"));
     let iid = head.snapshot().row_iid(&table, &id, None)?;
     let mark = EraseMark { time: Timestamp(19), ordinal: 1 };
     let source = VersionId { iid: iid.0, system_from: mark.time.0, ordinal: mark.ordinal };
@@ -726,6 +734,7 @@ fn ordered_typed_erase_authors_and_replays_numeric_corrections_without_a_corpus_
     assert_eq!(totals(append.meta(), Version(2)), (1, 3));
     assert_eq!(totals(&replay.head().meta, Version(2)), (1, 3));
     assert_eq!(totals(&replay.head().meta, Version(3)), (1, 3));
+    assert!(replay.head().meta.text_locations_of(&table, iid).next().is_none());
     Ok(())
 }
 

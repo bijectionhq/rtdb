@@ -7,6 +7,7 @@ pub mod ledger;
 pub mod scheduled_operation;
 pub mod resolution;
 pub mod transact;
+mod text_erase;
 pub mod request;
 pub mod log_entry;
 pub mod follower;
