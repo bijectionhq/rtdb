@@ -312,7 +312,7 @@ impl ShardWriter {
             }
             self.note_frame(frame.version, frame.lsn);
             if let Record::Shard(ShardRecord::Adopted { place, .. }) = &frame.record {
-                self.adopted.insert(*place);
+                self.note_adopted(Version(*place));
                 // The places it holds changed: its expiry sweep inspects them again (SHARD-v2 R11).
                 self.invalidate_expiry();
             }
@@ -632,7 +632,7 @@ impl ShardWriter {
         for frame in reopened.landed {
             self.note_frame(frame.version, frame.lsn);
             if let Record::Shard(ShardRecord::Adopted { place, .. }) = &frame.record {
-                self.adopted.insert(*place);
+                self.note_adopted(Version(*place));
                 // The places it holds changed: its expiry sweep inspects them again (SHARD-v2 R11).
                 self.invalidate_expiry();
             }

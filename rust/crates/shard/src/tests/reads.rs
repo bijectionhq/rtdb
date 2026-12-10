@@ -220,6 +220,7 @@ fn reads_of(database: &Database, readers: impl IntoIterator<Item = ShardReader>)
         readers: readers.into_iter().map(|reader| (reader.shard(), reader)).collect(),
         placement: database.home.placement(),
         born: std::collections::BTreeMap::new(),
+        sealer: None,
     }
 }
 
@@ -251,11 +252,15 @@ async fn a_deadline_resolves_to_the_owner_of_its_place_at_home_s_head_whichever_
     let armed_by_one = reads_of(&database, []).deadline_owner_of(home, tail.anchor_cell()).unwrap();
     assert_eq!(armed_by_one.shard, ShardId(1), "shard 1 owns the place when it arms the deadline");
 
-    // A split moves the place to shard 3: the same due resolves again at fire time and reaches the receiver.
-    database.home.place(vec![tail_of_one()], ShardId(3), 1).await.unwrap();
-    let after_split = reads_of(&database, []).deadline_owner_of(home, tail.anchor_cell()).unwrap();
+    // A split moves the place to shard 3: once the receiver adopted, the same due resolves again at fire time and reaches it.
+    let split = database.home.place(vec![tail_of_one()], ShardId(3), 1).await.unwrap().through;
+    let mut three = database.writer(ShardId(3), 1).await;
+    three.append_adopted(split, ShardId(1), None, crate::own_log::copied_within(&[], u64::MAX).unwrap()).await.unwrap().unwrap();
+    let after_split = reads_of(&database, [three.reader()]).deadline_owner_of(home, tail.anchor_cell()).unwrap();
     assert_eq!(after_split.shard, ShardId(3));
     assert_eq!(after_split.database, home, "a shard whose stream lives in home's log holds its slots in home's database");
+    assert_eq!(after_split.place, Some(split), "the answer names the custody Place (SHARD-v2 R63)");
+    assert_eq!(after_split.epoch, Some(1), "and the owner's epoch under it");
 
     // A typed row of a table no placement declares lies at home: its deadline resolves to home whoever armed it.
     let row = rtdb_value::place::row_key(b"home", b"r1");
@@ -320,4 +325,43 @@ async fn at_one_shard_the_pinned_cut_is_home_s_single_reader() {
     let reads = reads_of(&database, [home.reader()]);
     let cut = reads.pin_cut_for(&BTreeSet::from([ONE, Place::Home]), head).await.unwrap();
     assert_eq!(cut.shards().collect::<Vec<_>>(), vec![ShardId::HOME]);
+}
+
+/// SHARD-v2 R63: `deadline_owner` answers a moved place's holder only once the receiver's durable stream holds its `Adopted`.
+#[tokio::test]
+async fn a_deadline_holder_is_refused_retryably_between_a_committed_place_and_the_receivers_adopted() {
+    let database = Database::new();
+    two_placed_shards(&database).await;
+    let tail = Place::At([0x70, 0, 0, 0]);
+    let home = uuid::Uuid::from_u128(0x7001);
+    let split = database.home.place(vec![tail_of_one()], ShardId(3), 1).await.unwrap().through;
+    let mut three = database.writer(ShardId(3), 1).await;
+
+    let refused = reads_of(&database, [three.reader()]).deadline_owner_of(home, tail.anchor_cell()).unwrap_err();
+    assert_eq!(refused.code, crate::errors::DEADLINE_HOLDER_UNADOPTED, "the interval between the Place and the Adopted is retryable");
+    let no_reader = reads_of(&database, []).deadline_owner_of(home, tail.anchor_cell()).unwrap_err();
+    assert_eq!(no_reader.code, crate::errors::DEADLINE_HOLDER_UNADOPTED, "a receiver no reader here vouches for is not answered either");
+
+    three.append_adopted(split, ShardId(1), None, crate::own_log::copied_within(&[], u64::MAX).unwrap()).await.unwrap().unwrap();
+    let owner = reads_of(&database, [three.reader()]).deadline_owner_of(home, tail.anchor_cell()).unwrap();
+    assert_eq!((owner.shard, owner.place, owner.epoch), (ShardId(3), Some(split), Some(1)));
+
+    // A place the Place left with its giver, and one home owns, are answered at once: only a moved place waits.
+    assert_eq!(reads_of(&database, []).deadline_owner_of(home, ONE.anchor_cell()).unwrap().shard, ShardId(1));
+    assert_eq!(reads_of(&database, []).deadline_owner_of(home, Place::Home.anchor_cell()).unwrap().shard, ShardId::HOME);
+}
+
+/// SHARD-v2 R63: a root of the receiver's own listed above the `Place` is an adoption done, as a start judges it.
+#[tokio::test]
+async fn a_receiver_whose_listed_root_lies_above_the_place_has_adopted_it() {
+    let database = Database::new();
+    two_placed_shards(&database).await;
+    let tail = Place::At([0x70, 0, 0, 0]);
+    let home = uuid::Uuid::from_u128(0x7001);
+    let split = database.home.place(vec![tail_of_one()], ShardId(3), 1).await.unwrap().through;
+    let three = database.writer(ShardId(3), 1).await;
+    three.note_rooted(split);
+    assert!(reads_of(&database, [three.reader()]).deadline_owner_of(home, tail.anchor_cell()).is_err(), "a root at the Place covers nothing above it");
+    three.note_rooted(Version(split.0 + 1));
+    assert_eq!(reads_of(&database, [three.reader()]).deadline_owner_of(home, tail.anchor_cell()).unwrap().shard, ShardId(3));
 }

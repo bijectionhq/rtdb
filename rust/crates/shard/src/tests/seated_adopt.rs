@@ -25,7 +25,7 @@ struct OneHead(rtdb_fold_persisted::head::HeadState);
 #[async_trait::async_trait]
 impl ParticipantHeads for OneHead {
     async fn durable_head(&self, _shard: ShardId) -> Result<ParticipantHead> {
-        Ok(ParticipantHead { head: self.0.clone(), applied: Version(0), epoch: 1 })
+        Ok(ParticipantHead { head: self.0.clone(), applied: Version(0), epoch: 1, adoption: Default::default() })
     }
 }
 

@@ -547,6 +547,8 @@ pub async fn start_seated(
     if let Some(root) = &listed {
         // Its next root resumes no earlier than this one.
         writer.note_frame(root.frontier, logkeeper_contract::Lsn(root.through.0));
+        // Every `Place` below the root's frontier was adopted before the root was written (SHARD-v2 R63).
+        writer.note_rooted(root.frontier);
         // A root above the shard's `Stream` covers frames of its own log; one at or below it names a position of home's log.
         let since = home_head.meta.shard_placement().stream_of(shard).map_or(0, |stream| stream.since);
         if root.frontier.0 > since {
@@ -608,7 +610,7 @@ impl ParticipantHeads for GiverHeads {
         if shard != ShardId::HOME {
             return self.inner.durable_head(shard).await;
         }
-        Ok(ParticipantHead { head: self.home.clone(), applied: Version(self.home.cut().basis.position()), epoch: 0 })
+        Ok(ParticipantHead { head: self.home.clone(), applied: Version(self.home.cut().basis.position()), epoch: 0, adoption: Default::default() })
     }
 }
 
@@ -641,6 +643,16 @@ pub(super) async fn adopt_received(
     received: &Received<'_>, writer: &mut ShardWriter, frames: &[CommittedFrame], listed: Option<&rtdb_fold_persisted::catalog::ShardRoot>,
     frontier: Version,
 ) -> Result<Option<Bound>> {
+    // Every adoption the durable stream or the listed root shows is told to the shard's readers, which answer a deadline
+    // holder for the place only once it is (SHARD-v2 R63).
+    for frame in frames {
+        if let Record::Shard(ShardRecord::Adopted { place, .. }) = &frame.record {
+            writer.note_adopted(Version(*place));
+        }
+    }
+    if let Some(root) = listed {
+        writer.note_rooted(root.frontier);
+    }
     if frames.iter().any(|frame| matches!(&frame.record, Record::Shard(ShardRecord::Adopted { .. }))) {
         return Ok(None);
     }

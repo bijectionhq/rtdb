@@ -1339,6 +1339,8 @@ impl ShardedCore for WriterCore {
             if let Some(root) = &listed {
                 // Its next root resumes no earlier than this one.
                 writer.note_frame(root.frontier, logkeeper_contract::Lsn(root.through.0));
+                // Every `Place` below the root's frontier was adopted before the root was written (SHARD-v2 R63).
+                writer.note_rooted(root.frontier);
             }
             writer.replay_stream(&frames, globals, globals_through).await?;
             home.raise_time(writer.head().cut().system_time);

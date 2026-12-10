@@ -2701,3 +2701,9 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 - obligation: restate the placement map over cells: the carved map gives each cell exactly one owner at every cut (so `owners_at` tiles a place's `2^32` cells and the whole `2^64` cells with no gap and no overlap), a Prefixes range is the cells `[s << 32, e << 32)`, a failover over the same cells (compared as joined ranges) gates nobody, and the tiling check (each owner names its cells at the pinned cut; the union tiles the window) refuses a gap or an overlap; the slice bound holds of every folded map.
 - maps-to: SHARD-v2 R57 §1 to §4, §7; `verification/rtdb/shells/{cell-aligned,cell-owner,cell-tiling,no-place-owner,one-placer}.json`.
 - mutation-controls: `verification/rtdb/shell_gate.py::test_a_place_range_boundary_is_always_a_whole_cell`, `::test_a_cell_is_never_owned_by_two_shards_at_one_cut`, `::test_the_owners_answers_tile_the_cell_space_at_the_pinned_cut`, `::test_no_site_asks_a_place_for_its_owner`, `::test_derived_entries_take_their_base_rows_cell_through_one_placer`.
+
+- status: todo
+- files: `verification/rtdb/RTDB/Multi/{SplitHandoff,AdoptedReplay,OwnWake}.lean` (mounting `rust/crates/shard/src/writer/adoption.rs`, `read.rs`, `remote_peers.rs`)
+- obligation: restate the handoff with a bound snapshot: the receiver's slots for the moved places equal the giver's at a re-read taken after the receiver held them, a giver that kept changing is refused and nothing is adopted; and the deadline holder of a moved cell is answered only once the receiver's stream holds the `Adopted` of (or a listed root above) the custody `Place`
+- maps-to: SHARD-v2 R63; `verification/rtdb/shells/deadline-adopted.json`.
+- mutation-controls: `verification/rtdb/shell_gate.py::test_a_deadline_holder_is_answered_only_after_adoption_and_its_snapshot_is_bound_to_the_handoff`.

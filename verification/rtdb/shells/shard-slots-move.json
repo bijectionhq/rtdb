@@ -31,7 +31,7 @@
         "rust/crates/shard/src/writer/adoption.rs"
       ],
       "require": {
-        "a handoff reads the giver's slots of the moved places and gives them to the receiver's port (SHARD-v2 R12, V8)": "let slots = giver\\.moved_slots\\(&moved\\)\\.await\\?;\\s*self\\.port\\.adopt_slots\\(&moved,\\s*slots\\)\\.await"
+        "a handoff reads the giver's slots of the moved places and gives them to the receiver's port (SHARD-v2 R12, V8)": "let slots = giver\\.moved_slots\\(&moved\\)\\.await\\?;\\s*self\\.port\\.adopt_slots\\(&moved,\\s*slots\\.clone\\(\\)\\)\\.await"
       }
     },
     {

@@ -85,7 +85,7 @@ pub use own_log::{
     merge_own_into_home, own_tail,
 };
 pub use own_db::{LogShardDatabases, OwnDbCore};
-pub use remote_peers::{DatabaseHeads, HomeView, ParticipantHead, ParticipantHeads, RemotePeers};
+pub use remote_peers::{Adoption, DatabaseHeads, HomeView, ParticipantHead, ParticipantHeads, RemotePeers};
 #[cfg(test)]
 pub(crate) use remote_topology::repeated_split_for_tests;
 pub use remote_topology::{ReadTail, RemoteMerged, Seat, adopt_over, complete_registration, database_of, fail_over_remote, fail_over_stalled, give_back_remote, merge_remote, prepare_own, split_remote};

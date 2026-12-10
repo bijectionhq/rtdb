@@ -20,7 +20,7 @@ use std::{collections::BTreeMap, sync::{Arc, Mutex}};
 
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_persisted::{catalog::ShardRoot, head::HeadState};
-use rtdb_format::log_record::shard::ShardId;
+use rtdb_format::log_record::{Record, shard::{ShardId, ShardRecord}};
 use rtdb_tx::transact::TransactState;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{coord::{Version, WriterEpoch}, error::{Anomaly, Result}};
@@ -40,6 +40,16 @@ pub struct ParticipantHead {
     pub applied: Version,
     /// The epoch the participant's shard holds in home's placement map.
     pub epoch: u64,
+    /// What the participant's durable stream and listed root show adopted (SHARD-v2 R63).
+    pub adoption: Adoption,
+}
+
+/// The `Place` adoptions a participant's durable state shows: the `Adopted` records of its stream tail, and the frontier
+/// of its newest listed root, below which every `Place` was adopted before that root was written.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Adoption {
+    pub places: std::collections::BTreeSet<u64>,
+    pub rooted: Version,
 }
 
 /// Where a coordinator on another machine gets a participant's state at its durable end.
@@ -76,14 +86,21 @@ impl DatabaseHeads {
 pub(super) async fn fold_participant(
     home: &HeadState, home_tail: &dyn StreamTail, log: &dyn HomeLog, shard: ShardId, listed: &ShardRoot, limit: Version,
     memory: &Arc<MemoryBudget>, buffers: &Arc<BufferPool>,
-) -> Result<(HeadState, Version)> {
+) -> Result<(HeadState, Version, Adoption)> {
     let head = home.shard_root_head(listed).await?;
     let frames = own_tail(log, shard, listed.frontier, limit).await?;
+    let adoption = Adoption {
+        places: frames.iter().filter_map(|frame| match &frame.record {
+            Record::Shard(ShardRecord::Adopted { place, .. }) => Some(*place),
+            _ => None,
+        }).collect(),
+        rooted: listed.frontier,
+    };
     let through = frames.last().map_or(listed.frontier, |frame| frame.version.max(listed.frontier));
     let globals = global_records(home_tail, listed.frontier, through).await?;
     let mut state = TransactState::new(head, Arc::clone(memory));
     fold_exact(&mut state, buffers, &frames, &globals, through, shard).await?;
-    Ok((state.head().clone(), through))
+    Ok((state.head().clone(), through, adoption))
 }
 
 #[async_trait::async_trait]
@@ -98,10 +115,10 @@ impl ParticipantHeads for DatabaseHeads {
             .ok_or_else(|| Anomaly::from_code(crate::errors::SHARD_EXACT_ROOT_MISSING, "Home lists no root for the participant yet"))?;
         // The participant's database through a seat that appends nothing, at its durable end.
         let log = self.databases.reader(stream.database()).await?;
-        let (head, applied) = fold_participant(
+        let (head, applied, adoption) = fold_participant(
             &home, home_tail.as_ref(), log.as_ref(), shard, listed, Version(u64::MAX), &self.memory, &self.buffers,
         ).await?;
-        Ok(ParticipantHead { head, applied, epoch })
+        Ok(ParticipantHead { head, applied, epoch, adoption })
     }
 }
 
@@ -137,6 +154,10 @@ impl RemotePeers {
             }
         };
         progress.publish(&read.head, read.applied);
+        for place in &read.adoption.places {
+            progress.note_adopted(Version(*place));
+        }
+        progress.note_rooted(read.adoption.rooted);
         Ok(())
     }
 

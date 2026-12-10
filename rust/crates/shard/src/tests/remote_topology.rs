@@ -22,7 +22,7 @@ struct EmptyHeads {
 #[async_trait::async_trait]
 impl ParticipantHeads for EmptyHeads {
     async fn durable_head(&self, _shard: ShardId) -> Result<ParticipantHead> {
-        Ok(ParticipantHead { head: self.head.clone(), applied: Version(0), epoch: 1 })
+        Ok(ParticipantHead { head: self.head.clone(), applied: Version(0), epoch: 1, adoption: Default::default() })
     }
 }
 

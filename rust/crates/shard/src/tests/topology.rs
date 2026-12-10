@@ -575,6 +575,53 @@ async fn a_split_carries_the_deadline_slots_of_the_moved_places_to_the_receiver_
     assert!(slots_of(giver_log.as_ref()).await.contains_key(&slot_row(b"kept").row_key), "the giver keeps the slots of the places it keeps");
 }
 
+/// A giver whose slots a fire changes under the handoff: it answers `script` in turn, then the last answer for ever
+/// (SHARD-v2 R63). Fixture: the scripted slot values are guesses, `armed_slots(at, event)`.
+struct FiringGiver {
+    inner: Arc<dyn HomeLog>,
+    script: Vec<crate::DeadlineSlots>,
+    reads: std::sync::atomic::AtomicUsize,
+}
+
+#[async_trait::async_trait]
+impl HomeLog for FiringGiver {
+    fn next(&self) -> logkeeper_contract::Lsn { self.inner.next() }
+    async fn append(&self, frames: Vec<LoggedFrame>) -> Result<HomeAppended> { self.inner.append(frames).await }
+    async fn moved_slots(&self, _: &crate::MovedPlaces) -> Result<crate::DeadlineSlots> {
+        let read = self.reads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Ok(self.script[read.min(self.script.len() - 1)].clone())
+    }
+}
+
+#[tokio::test]
+async fn a_handoff_binds_the_givers_slot_snapshot_so_a_fire_after_it_is_taken_again_and_never_lost() {
+    let database = Database::new();
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    let mut one = database.writer(ShardId(1), 1).await.with_typed_places(slot_places);
+    let giver_log = own_log_of(&database, ShardId(1)).await;
+    let handoff = split(&database.home, &mut one, ShardId(2), vec![prefixes(0x40, 0x60)]).await.unwrap();
+    let two = ShardWriter::new(parts(&database, ShardId(2), 1).await).unwrap().with_typed_places(slot_places);
+    let receiver_log = own_log_of(&database, ShardId(2)).await;
+
+    let armed = || crate::DeadlineSlots::from([(slot_row(b"moved"), armed_slots(10, 1))]);
+    let fired = || crate::DeadlineSlots::from([(slot_row(b"moved"), armed_slots(10, 1)), (slot_row(b"other"), armed_slots(30, 2))]);
+    // The first snapshot is overtaken by a fire; the second is the giver's final state.
+    let giver = FiringGiver { inner: giver_log.clone(), script: vec![armed(), fired(), fired(), fired()], reads: Default::default() };
+    two.carry_slots(&giver, &handoff.places).await.unwrap();
+    assert_eq!(giver.reads.load(std::sync::atomic::Ordering::SeqCst), 4, "two snapshots, each read again after the receiver held it");
+    assert_eq!(slots_of(receiver_log.as_ref()).await, std::collections::BTreeMap::from([(slot_row(b"moved").row_key, 10), (slot_row(b"other").row_key, 30)]),
+        "the receiver holds the snapshot the giver still showed, not the one a fire overtook");
+
+    // A giver that changes under every snapshot is refused retryably, and the receiver was never told it had adopted.
+    let restless = FiringGiver {
+        inner: giver_log, reads: Default::default(),
+        script: (0..16).map(|at| crate::DeadlineSlots::from([(slot_row(b"moved"), armed_slots(at, 1))])).collect(),
+    };
+    let refused = two.carry_slots(&restless, &handoff.places).await.unwrap_err();
+    assert_eq!(refused.code, crate::errors::HANDOFF_SLOTS_RACED);
+    assert!(!two.adopted(handoff.place));
+}
+
 #[tokio::test]
 async fn a_merge_brings_the_giver_s_slots_home_over_the_stale_copy_home_kept_and_clears_a_row_the_giver_ended() {
     let database = Database::new();

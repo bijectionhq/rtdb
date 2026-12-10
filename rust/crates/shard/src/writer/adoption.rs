@@ -37,9 +37,23 @@ impl Owns for OwnedOrMoved<'_> {
     }
 }
 
+/// How many snapshots of the giver's slots a handoff takes before it is refused retryably ([`ShardWriter::carry_slots`]).
+const SNAPSHOT_ATTEMPTS: usize = 4;
+
 impl ShardWriter {
     /// Whether this shard has adopted the tail the `Place` at `place` moved to it.
     pub fn adopted(&self, place: Version) -> bool { self.adopted.contains(&place.0) }
+
+    /// Notes that this shard's durable stream holds the `Adopted` of the `Place` at `place`, and tells its readers (SHARD-v2
+    /// R63): a deadline holder is answered for the place from now on.
+    pub(crate) fn note_adopted(&mut self, place: Version) {
+        self.adopted.insert(place.0);
+        self.progress.note_adopted(place);
+    }
+
+    /// Notes that a root of this shard's own above `frontier` is listed in home's root of roots: every `Place` below it was
+    /// adopted before that root was written (`ShardProgress::note_rooted`).
+    pub(crate) fn note_rooted(&self, frontier: Version) { self.progress.note_rooted(frontier); }
 
     /// The highest version of the line this shard's state has applied.
     pub fn applied_through(&self) -> Version { Version(self.pipeline.durable().cut().basis.position()) }
@@ -122,7 +136,7 @@ impl ShardWriter {
             }
             self.note_frame(frame.version, frame.lsn);
             if let Record::Shard(ShardRecord::Adopted { place, from, root, tail }) = &frame.record {
-                self.adopted.insert(*place);
+                self.note_adopted(Version(*place));
                 // The places it holds changed: its expiry sweep inspects them again (SHARD-v2 R11).
                 self.invalidate_expiry();
                 if let AdoptedTail::Copied(copied) = tail {
@@ -207,7 +221,7 @@ impl ShardWriter {
         let bound = self.port.submit(batch).await?;
         if let Some(bound) = &bound {
             self.note_frame(bound.through, bound.lsn);
-            self.adopted.insert(place.0);
+            self.note_adopted(place);
             // The places it holds changed: its expiry sweep inspects them again (SHARD-v2 R11).
             self.invalidate_expiry();
         }
@@ -215,16 +229,30 @@ impl ShardWriter {
     }
 
     /// Carries the deadline slots of the `places` a handoff moves to this shard from the giver's database, read through
-    /// `giver`, into the database this shard's port appends to (SHARD-v2 R12, SHARD-v1 V8): the receiver's state for the
+    /// `giver`, into the database this shard's port appends to (SHARD-v2 R12, R63, SHARD-v1 V8): the receiver's state for the
     /// moved places equals the giver's, deadline slots included, so a row's deadline fires at its new owner and is
-    /// enforced there. Run before [`Self::append_adopted`], once per `Place` (the handoff skips it once adopted), and
-    /// idempotent: a handoff repeated after a crash between the two finds the same slots and changes nothing.
+    /// enforced there. Run before [`Self::append_adopted`], once per `Place` (the handoff skips it once adopted, so a replay
+    /// never overwrites what the receiver fired, cancelled or re-armed since), and idempotent: a handoff repeated after a
+    /// crash between the two finds the same slots and changes nothing.
+    ///
+    /// The snapshot is bound to the handoff: the giver's slots are read again once the receiver holds them, and only a
+    /// snapshot the giver still shows is the handoff's. A fire in flight on the giver (its head-annex edit) therefore either
+    /// precedes the snapshot the receiver holds, or changes the giver's slots after it, and the snapshot is taken again;
+    /// a fire after the last read finds the place moved and retries at its receiver (`ShardReads::deadline_owner`). A giver
+    /// that kept changing through [`SNAPSHOT_ATTEMPTS`] snapshots is refused retryably.
     pub(crate) async fn carry_slots(&self, giver: &dyn HomeLog, places: &[PlaceRange]) -> Result<()> {
         self.require_placed()?;
         let moved = MovedPlaces::new(places, Locator::new(self.pipeline.durable().head(), self.typed_places));
         moved.require_whole_places()?;
-        let slots = giver.moved_slots(&moved).await?;
-        self.port.adopt_slots(&moved, slots).await
+        for _ in 0..SNAPSHOT_ATTEMPTS {
+            let slots = giver.moved_slots(&moved).await?;
+            self.port.adopt_slots(&moved, slots.clone()).await?;
+            if giver.moved_slots(&moved).await? == slots {
+                return Ok(());
+            }
+        }
+        Err(Anomaly::from_code(crate::errors::HANDOFF_SLOTS_RACED,
+            "The giver's deadline slots kept changing under the handoff's snapshot"))
     }
 
     /// Carries the kept-total counts of the `places` a handoff moves to this shard from `giver`, the giver's head as its

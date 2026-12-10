@@ -173,15 +173,19 @@
   "rtdb.fold.StagingRoot": {
    "crate": "rtdb-fold-persisted",
    "type": "StagingRoot",
-   "schema_id": "proto:449d3ce113ddb581cd2a0a85075cd3938e97c11f2bf3182fb078598652c83e01",
-   "ancestors": [],
+   "schema_id": "proto:af96b097d2bb2d91a7eb805dcc2b349d174332fff72e619f8e27051824642015",
+   "ancestors": [
+    "expr:STAGING_BEFORE_ABANDON"
+   ],
    "proto_scope": "rtdb.fold.StagingRoot"
   },
   "rtdb.fold.StagingRootEdit": {
    "crate": "rtdb-fold-persisted",
    "type": "StagingRootEdit",
-   "schema_id": "proto:449d3ce113ddb581cd2a0a85075cd3938e97c11f2bf3182fb078598652c83e01",
-   "ancestors": [],
+   "schema_id": "proto:af96b097d2bb2d91a7eb805dcc2b349d174332fff72e619f8e27051824642015",
+   "ancestors": [
+    "expr:STAGING_BEFORE_ABANDON"
+   ],
    "proto_scope": "rtdb.fold.StagingRootEdit"
   },
   "rtdb.fold.TableDefinitions": {
@@ -224,7 +228,12 @@
    "crate": "rtdb-fold-persisted",
    "type": "TxBatch",
    "schema_id": "proto:c5a7dc87813e308ed5e8123149869073bf7845c8ec5daa3bf1e5b7530eb228e2",
-   "ancestors": [],
+   "ancestors": [
+    "expr:BEFORE_PUBLICATION_INTENT",
+    "expr:WITH_EMBEDDED_PART_DESCRIPTOR",
+    "expr:WITH_ESCROWED_BOUND",
+    "expr:WITH_PUBLICATION_INTENT"
+   ],
    "proto_scope": "rtdb.fold.TxBatch"
   },
   "rtdb.history.Birth": {
@@ -1463,6 +1472,7 @@
    "rtdb.shard/copied-frame-ambiguous",
    "rtdb.shard/cross-shard",
    "rtdb.shard/database-disposed",
+   "rtdb.shard/deadline-holder-unadopted",
    "rtdb.shard/dispose-head-moved",
    "rtdb.shard/exact-root-missing",
    "rtdb.shard/floor-unacked",
@@ -1470,6 +1480,7 @@
    "rtdb.shard/fresh-behind",
    "rtdb.shard/giver-incomplete",
    "rtdb.shard/global-mixed",
+   "rtdb.shard/handoff-slots-raced",
    "rtdb.shard/home-only-anchor-elsewhere",
    "rtdb.shard/home-slot-held",
    "rtdb.shard/home-unreachable",

@@ -34,7 +34,7 @@ async fn a_participant_on_another_machine_is_read_through_its_durable_head() {
     let port: Arc<dyn ShardPort> = Arc::clone(&database.home) as Arc<dyn ShardPort>;
     let shard = ShardId(1);
     let head = empty_head(&database, shard, Arc::clone(&port));
-    let heads = Arc::new(Heads { heads: Mutex::new(BTreeMap::from([(shard, ParticipantHead { head: head.clone(), applied: Version(3), epoch: 1 })])) });
+    let heads = Arc::new(Heads { heads: Mutex::new(BTreeMap::from([(shard, ParticipantHead { head: head.clone(), applied: Version(3), epoch: 1, adoption: Default::default() })])) });
     let peers = RemotePeers::new(HOME_EPOCH, Arc::clone(&port), Arc::clone(&heads) as Arc<dyn ParticipantHeads>);
     assert!(peers.peer(shard).is_none(), "a participant nobody opened has no read side");
     peers.refresh(shard).await.unwrap();
@@ -42,7 +42,7 @@ async fn a_participant_on_another_machine_is_read_through_its_durable_head() {
     assert_eq!((reader.shard(), reader.applied(), reader.epoch()), (shard, Version(3), 1));
     assert!(reader.head().is_some());
 
-    heads.heads.lock().unwrap().insert(shard, ParticipantHead { head, applied: Version(9), epoch: 2 });
+    heads.heads.lock().unwrap().insert(shard, ParticipantHead { head, applied: Version(9), epoch: 2, adoption: Default::default() });
     peers.refresh(shard).await.unwrap();
     assert_eq!((reader.applied(), reader.epoch()), (Version(9), 2), "a refresh moves the published read side on");
     assert!(peers.refresh(ShardId(2)).await.is_err(), "a participant the follower path cannot read is refused");

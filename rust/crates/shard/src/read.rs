@@ -46,6 +46,12 @@ struct Progress {
     issued: u64,
     /// The requests issued and not yet settled: committed, released, refused or voided.
     unsettled: BTreeSet<u64>,
+    /// The `Place` versions whose `Adopted` the shard's durable stream holds (SHARD-v2 R63): a place a `Place` gave this
+    /// shard is served, and its deadline slots answered, only once its `Place` is among them.
+    adopted: BTreeSet<u64>,
+    /// The frontier of the newest root of the shard's own that home lists: a `Place` below it was adopted before that root
+    /// was written, whatever the tail above it still holds.
+    rooted: Version,
 }
 
 /// A shard writer's progress as its fresh reads see it (a Monitor Object): its acknowledged head, the state it applied
@@ -126,6 +132,27 @@ impl ShardProgress {
 
     /// The state the writer last published, `None` before its first.
     pub fn head(&self) -> Option<HeadState> { self.published.borrow().clone() }
+
+    /// Records that the shard's durable stream holds the `Adopted` of the `Place` at `place` (SHARD-v2 R63).
+    pub fn note_adopted(&self, place: Version) {
+        self.progress.send_if_modified(|progress| progress.adopted.insert(place.0));
+    }
+
+    /// Records the frontier of the newest root of the shard's own that home lists: every `Place` below it was adopted.
+    pub fn note_rooted(&self, frontier: Version) {
+        self.progress.send_if_modified(|progress| {
+            let moved = frontier > progress.rooted;
+            progress.rooted = progress.rooted.max(frontier);
+            moved
+        });
+    }
+
+    /// Whether the shard has adopted the `Place` at `place`: its `Adopted` is in the durable stream, or a root of the shard's
+    /// own above it is listed (the one rule a start's adoption judges, `adopt_received`).
+    pub fn adopted(&self, place: Version) -> bool {
+        let progress = self.progress.borrow();
+        progress.adopted.contains(&place.0) || progress.rooted > place
+    }
 
     /// Waits until the writer's acknowledged head moves above `seen`.
     pub async fn applied_after(&self, seen: Version) {
@@ -249,6 +276,9 @@ impl ShardReader {
 
     /// The writer's acknowledged head: the last version of its stream its state applied.
     pub fn applied(&self) -> Version { self.progress.applied() }
+
+    /// Whether the shard this reader reads has adopted the `Place` at `place` ([`ShardProgress::adopted`]).
+    pub fn adopted(&self, place: Version) -> bool { self.progress.adopted(place) }
 
     /// Holds this shard's retention at `at` until the pin drops ([`ShardProgress::pin`]).
     pub fn pin(&self, at: Version) -> ReadPin { self.progress.pin(at) }
@@ -451,6 +481,10 @@ pub struct FreshRead {
 pub struct DeadlineOwner {
     pub shard: ShardId,
     pub database: uuid::Uuid,
+    /// The version of the `Place` that gave the shard the cell, `None` where none the map holds did (SHARD-v2 R63).
+    pub place: Option<Version>,
+    /// The owner's epoch under that `Place`, `None` for home.
+    pub epoch: Option<u64>,
 }
 
 impl ShardReads {
@@ -459,7 +493,7 @@ impl ShardReads {
     /// shard whose stream lives in home's log holds its slots in `home`; one with its own database holds them there. The
     /// row's cell is located by its table's placement in home's published head, and its slot lies at that cell (SHARD-v2
     /// R57 §1); with no home head published here nothing is placed that this runtime could resolve, and the row lies at
-    /// `Home`.
+    /// `Home`. Answers only once the owner has adopted the `Place` that gave it the cell ([`Self::deadline_owner_of`]).
     pub fn deadline_owner(&self, home: uuid::Uuid, table: &rtdb_value::id::TableRef, row_key: &[u8]) -> Result<DeadlineOwner> {
         let cell = match self.readers.get(&ShardId::HOME).and_then(|reader| reader.head()) {
             Some(head) => super::writer::row_cell(&head, table, row_key),
@@ -469,11 +503,37 @@ impl ShardReads {
     }
 
     /// [`Self::deadline_owner`] for a row at `cell`: the shard `owner_at(cell, head)` names, where the head is the
-    /// placement map's newest `Place`.
+    /// placement map's newest `Place`, answered with the `Place` version and owner epoch it holds the cell under and the
+    /// database that holds its stream (SHARD-v2 R63).
+    ///
+    /// The slots of a moved cell lie at the receiver only once the receiver's durable stream holds its `Adopted`: the
+    /// handoff carries the giver's slot snapshot before it, so between a committed `Place` and `Adopted` the giver's slot is
+    /// the exact one and the receiver holds none. That interval is refused retryably
+    /// ([`DEADLINE_HOLDER_UNADOPTED`](crate::errors::DEADLINE_HOLDER_UNADOPTED)), as is an owner no reader here can vouch
+    /// for, so a caller keeps its invitation and its fired-index record, and a missing slot after adoption is never mistaken
+    /// for the interval. A cell no `Place` ever moved, or one home owns, is answered at once.
     pub fn deadline_owner_of(&self, home: uuid::Uuid, cell: rtdb_value::cell::Cell) -> Result<DeadlineOwner> {
-        let owner = self.owner_at(cell, Version(self.placement.version()))?;
+        let head = Version(self.placement.version());
+        let owner = self.owner_at(cell, head)?;
+        let custody = self.custody_place(cell, head, owner);
+        if let Some(place) = custody.filter(|_| owner.shard != ShardId::HOME) {
+            let adopted = self.readers.get(&owner.shard).is_some_and(|reader| reader.adopted(place));
+            if !adopted {
+                return Err(Anomaly::from_code(crate::errors::DEADLINE_HOLDER_UNADOPTED,
+                    "The shard that owns the row's place has not adopted the Place that gave it the place, so its slots are not yet its own")
+                    .with_context("shard", owner.shard.0.into()).with_context("place", place.0.into()));
+            }
+        }
         let database = self.placement.stream_of(owner.shard).map_or(home, |own| own.database());
-        Ok(DeadlineOwner { shard: owner.shard, database })
+        Ok(DeadlineOwner { shard: owner.shard, database, place: custody, epoch: owner.epoch })
+    }
+
+    /// The version of the `Place` that gave `owner` the cell `cell`, the newest one at or below `head` that moved the cell
+    /// to it (a failover over the same ranges is one too): `None` where no `Place` the map still holds did.
+    fn custody_place(&self, cell: rtdb_value::cell::Cell, head: Version, owner: rtdb_fold_persisted::history::PlaceOwner) -> Option<Version> {
+        self.placement.changes(0, head.0).into_iter().rev()
+            .find(|change| change.to == owner && change.places.iter().any(|range| range.holds(cell)))
+            .map(|change| Version(change.version))
     }
 
     /// Every shard the placement map gives a range, and home: the shards a read no `PLACE BY` predicate bounds touches

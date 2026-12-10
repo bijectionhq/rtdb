@@ -8161,6 +8161,29 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("shard-capacity", seat, original, (replacement,))
 
+    def test_a_deadline_holder_is_answered_only_after_adoption_and_its_snapshot_is_bound_to_the_handoff(self):
+        shell = "deadline-adopted"
+        laws = {'owner': "a deadline holder is answered for a moved cell only once its owner's stream holds the Adopted of the Place that gave it the cell, else retryably (SHARD-v2 R63)", 'custody': 'the custody Place of a cell is the newest Place that moved it to its current owner and epoch (SHARD-v2 R63)', 'snap': "a handoff's slot snapshot is read again once the receiver holds it, and only a snapshot the giver still shows is the handoff's (SHARD-v2 R63)", 'note_writer': "every Adopted a shard's stream shows is told to its readers, which answer the deadline holder from it (SHARD-v2 R63) (the writer)", 'note_replay': "every Adopted a shard's stream shows is told to its readers, which answer the deadline holder from it (SHARD-v2 R63) (a replayed stream)", 'note_frames': "every Adopted a shard's stream shows is told to its readers, which answer the deadline holder from it (SHARD-v2 R63) (a forwarded or reopened frame)", 'remote': "a follower's participant head carries the adoptions its stream tail and listed root show (SHARD-v2 R63)", 'seated': "a root of the receiver's own listed above a Place is an adoption done, told to its readers (SHARD-v2 R63) (a seated start)", 'restart': "a root of the receiver's own listed above a Place is an adoption done, told to its readers (SHARD-v2 R63) (a restart)"}
+        for law, original, replacement in (
+            ("owner", "if !adopted {", "if false {"),
+            ("owner", ".is_some_and(|reader| reader.adopted(place))", ".is_none_or(|reader| reader.adopted(place))"),
+            ("owner", "return Err(Anomaly::from_code(crate::errors::DEADLINE_HOLDER_UNADOPTED,", "return Ok(DeadlineOwner { shard: owner.shard, database: home, place: custody, epoch: owner.epoch }); Err(Anomaly::from_code(crate::errors::DEADLINE_HOLDER_UNADOPTED,"),
+            ("custody", ".into_iter().rev()\n            .find(", ".into_iter()\n            .find("),
+            ("custody", "change.to == owner && change.places", "change.places"),
+            ("snap", "if giver.moved_slots(&moved).await? == slots {", "if true {"),
+            ("snap", "self.port.adopt_slots(&moved, slots.clone()).await?;", "self.port.adopt_slots(&moved, Default::default()).await?;"),
+            ("note_writer", "        self.progress.note_adopted(place);\n", ""),
+            ("note_writer", "        self.adopted.insert(place.0);\n", ""),
+            ("note_replay", "                self.note_adopted(Version(*place));\n                // The places it holds changed: its expiry sweep inspects them again (SHARD-v2 R11).\n                self.invalidate_expiry();\n                if let AdoptedTail", "                self.adopted.insert(*place);\n                // The places it holds changed: its expiry sweep inspects them again (SHARD-v2 R11).\n                self.invalidate_expiry();\n                if let AdoptedTail"),
+            ("remote", "progress.note_rooted(read.adoption.rooted);", ""),
+            ("remote", "progress.note_adopted(Version(*place));", ""),
+            ("seated", "        // Every `Place` below the root's frontier was adopted before the root was written (SHARD-v2 R63).\n        writer.note_rooted(root.frontier);\n", ""),
+            ("restart", "                writer.note_rooted(root.frontier);\n", ""),
+        ):
+            self.check_rejected_replacements(shell, laws[law], original, (replacement,))
+        self.check_rejected_replacements(
+            shell, laws["note_frames"], "                self.note_adopted(Version(*place));", "                self.adopted.insert(*place);", occurrences=2)
+
     def test_a_shard_settles_row_deadlines_atomically_with_the_append_that_removes_their_row(self):
         shell = "row-settle"
         settles = ("a shard's append settles the deadline edits of its frames through the shared deadline writer, which reserves each "
@@ -8228,7 +8251,7 @@ class ShellTests(unittest.TestCase):
             ("a due's slot is resolved when it fires, by home's writer, and the hint names no database (SHARD-v2 R4)",
              "if self.work.deadline_holder(db, row).await?.database != holder.database {", "if false {"),
             ("home's writer resolves the owner of the row's cell from its placement at its head, through owner_at (SHARD-v2 R4)",
-             "self.owner_at(cell, Version(self.placement.version()))?", "self.owner_at(cell, Version(0))?"),
+             "let head = Version(self.placement.version());", "let head = Version(0);"),
             ("the node resolves a shard's deadline through the writer that holds home, and wakes it where none is held (SHARD-v2 R4)",
              "reads.deadline_owner(home.0, table, row_key)?", "reads.deadline_owner(home.0, table, &[])?"),
             ("the node resolves a shard's deadline through the writer that holds home, and wakes it where none is held (SHARD-v2 R4)",
@@ -8512,9 +8535,9 @@ class ShellTests(unittest.TestCase):
             ("home's port holds the slots of a merge in home's own database (SHARD-v2 R12, V8)",
              "self.log.adopt_slots(moved, slots).await", "Ok(())"),
             ("a handoff reads the giver's slots of the moved places and gives them to the receiver's port (SHARD-v2 R12, V8)",
-             "giver.moved_slots(&moved).await?", "Default::default()"),
+             "let slots = giver.moved_slots(&moved).await?;", "let slots = Default::default();"),
             ("a handoff reads the giver's slots of the moved places and gives them to the receiver's port (SHARD-v2 R12, V8)",
-             "self.port.adopt_slots(&moved, slots).await", "Ok(())"),
+             "self.port.adopt_slots(&moved, slots.clone()).await?;", ""),
             ("the receiver's slots of the moved places become exactly the giver's, so none of its stale copy survives (SHARD-v2 R12, V8)",
              ".into_keys().filter(|row| moved(row)).map(|row| (row, Slots::default())).collect();",
              ".into_keys().filter(|row| false).map(|row| (row, Slots::default())).collect();"),
