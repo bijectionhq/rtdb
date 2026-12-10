@@ -558,3 +558,85 @@ async fn a_publish_carrying_a_scoped_erase_is_answered_only_after_the_masking_ma
     assert!(retried.erasure.is_some());
     assert_eq!(rtdb_fold_persisted::ledger::erase_ledger::listed(units, "test", DATABASE).await.unwrap(), listed, "no second entry");
 }
+
+/// SHARD-v2 §5.1 K12, R52, R56 (unrun; guessed fixtures: a head fork child of the placed parent, switched to the scoped erase
+/// over two shards with its own rows of the unit on both owners, then the root's erase by unit after the fork; the child's own
+/// write is what finds the family erase unresolved): a sharded fork member resolves its root's erase by a derived scoped `Xact`
+/// of its own. The member's resolution lands in the family ledger, its owners fold the closure so a later write of the unit is
+/// refused, a write of another unit is not, and the member's erase job covers its own shard database.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_sharded_fork_member_resolves_its_root_s_erase_by_its_own_derived_scoped_erase() {
+    const CHILD: Uuid = Uuid::from_u128(0x5348_4152_4445_5242);
+
+    let clock = Arc::new(AtomicI64::new(100));
+    let cell = PlacedCell::new({
+        let clock = Arc::clone(&clock);
+        Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
+    });
+    cell.create(DATABASE).await;
+    let parent = cell.writer(DATABASE, 1).await;
+    let parent_epoch = parent.adapter_writer().await.unwrap().epoch;
+    let id_of = |writer: &rtdb_writer::WriterHandle| rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes();
+    let parent_submit = |retry: u8, ops| adapter::Submit {
+        database_id: id_of(&parent), retry_key: vec![retry; 16], guards: vec![], ops, alternative: None, within: None,
+    };
+    let places: Vec<Vec<u8>> = (0..48u8).map(|index| vec![b'p', index]).collect();
+    clock.store(105, Ordering::SeqCst);
+    parent.adapter_submit(parent_epoch, [4; 32], parent_submit(1, vec![define_placed()]), adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted())
+        .await.unwrap();
+    parent.flush().await.unwrap();
+
+    let (at, root) = parent.retained_root(None).await.unwrap();
+    parent.fork_at(rtdb_value::coord::DatabaseId(*CHILD.as_bytes()), at).await.unwrap();
+    fixtures::lineage::bear_head_fork(&cell, CHILD, DATABASE, at, root).await;
+
+    let child = cell.writer(CHILD, 1).await;
+    child.start_shards_with(std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    child.split_shard(ShardId::HOME, ShardId(1), vec![PlaceRange::Prefixes {
+        start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]),
+    }]).await.unwrap();
+    child.switch_scope(rtdb_format::log_record::shard::ScopeStage::Scoped).await.unwrap();
+    let child_epoch = child.adapter_writer().await.unwrap().epoch;
+    let child_submit = |retry: u8, ops| adapter::Submit {
+        database_id: id_of(&child), retry_key: vec![retry; 16], guards: vec![], ops, alternative: None, within: None,
+    };
+    clock.store(110, Ordering::SeqCst);
+    let rows = places.iter().map(|place| put(place, place, UNIT)).collect();
+    child.adapter_submit(child_epoch, [4; 32], child_submit(1, rows), adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted())
+        .await.expect("the member's rows of the unit land on both of its owners");
+    child.flush().await.unwrap();
+
+    // The root erases the unit after the fork; the member's next write finds the family erase unresolved and resolves it.
+    clock.store(120, Ordering::SeqCst);
+    parent.adapter_submit(parent_epoch, [4; 32], parent_submit(2, vec![erase(UNIT)]), adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted())
+        .await.unwrap();
+    parent.flush().await.unwrap();
+    cell.past_lease();
+    clock.store(130, Ordering::SeqCst);
+    let (free, _) = child.adapter_submit(
+        child_epoch, [4; 32], child_submit(2, vec![put(b"free", &places[0], b"tenant/free")]), adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(),
+    ).await.unwrap();
+    assert!(matches!(free.adapter, Some(adapter::Evidence::Applied { .. })), "a write of another unit is unaffected: {free:?}");
+    child.flush().await.unwrap();
+
+    let units = cell.storage().units();
+    let position = rtdb_fold_persisted::ledger::erase_ledger::listed(units, "test", DATABASE).await.unwrap()[0];
+    let members = rtdb_fold_persisted::ledger::erase_ledger::family_resolutions(units, "test", DATABASE, position).await.unwrap();
+    assert!(members.iter().any(|(member, resolution)| *member == CHILD && resolution.is_some()),
+        "the member's derived erase is recorded as its resolution of the root's erase: {members:?}");
+
+    let (late, _) = child.adapter_submit(
+        child_epoch, [4; 32], child_submit(3, vec![put(b"late", &places[1], UNIT)]), adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(),
+    ).await.unwrap();
+    assert!(matches!(
+        late.adapter,
+        Some(adapter::Evidence::Refused(adapter::Refusal::Erased { unit, .. })
+            | adapter::Evidence::Unrecorded(adapter::Refusal::Erased { unit, .. })) if unit == UNIT
+    ), "both of the member's owners closed the unit: {late:?}");
+
+    let own = rtdb_fold_persisted::ledger::erase_ledger::listed(units, "test", CHILD).await.unwrap();
+    assert!(!own.is_empty(), "the derived erase wrote the member's own ledger entry");
+    let outcomes = cell.collector().run_erasures(CHILD).await.unwrap();
+    assert!(outcomes.values().all(|outcome| outcome.audit == Some(Default::default())),
+        "no owner's file of the member still holds a version of the erased unit: {outcomes:?}");
+}
