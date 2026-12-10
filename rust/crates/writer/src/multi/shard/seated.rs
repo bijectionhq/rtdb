@@ -240,7 +240,7 @@ impl Flushing {
 impl Flushing {
     /// Trims the shard's own log below the root home lists, if one is ([`SeatedTrim::after`]).
     async fn trim(&self, writer: &ShardWriter) {
-        self.trim.after(&self.flush.listed, writer).await;
+        self.trim.after(&self.flush.listed, writer, self.flush.home.as_ref()).await;
     }
 }
 
@@ -286,15 +286,24 @@ impl SeatedTrim {
     /// - It trims only for the seat that listed it: the root is held with the epoch it was published at, and a writer of any
     ///   other epoch trims nothing. After a transfer the new seat's takeover fences the database's old segments as well.
     /// - The floors are home's trim's ([`trim_due`](super::sharded::trim_due)): a reader pinned on the shard, the shard's `Stream`
-    ///   and the last trim. The history floor and the compaction horizon the root records already stand below the pins
-    ///   (`reader_lease_floor`), and a cross-shard `Xact` is complete only once every participant's frames are, so a root's
-    ///   `through` names applied frames only (X9).
+    ///   and the last trim, and the X9 bound: while the shard coordinates a transaction whose participants' copies are not
+    ///   all durable, home answers its version ([`HomeSide::xact_floor`]) and no root reaching that transaction's `Xact`
+    ///   trims. A home that does not answer is no answer: nothing is trimmed. The history floor and the compaction horizon
+    ///   the root records already stand below the pins (`reader_lease_floor`).
     ///
     /// A trim that fails drops nothing and fails nothing: the next flush tries again.
-    pub(super) async fn after(&self, listed: &ListedRoot, writer: &ShardWriter) {
+    pub(super) async fn after(&self, listed: &ListedRoot, writer: &ShardWriter, home: &dyn HomeSide) {
         let Some(root) = listed.at(writer.epoch()) else { return };
         let last = *self.trimmed.lock().unwrap_or_else(|error| error.into_inner());
-        if !trim_due(&root, Version(self.since), last, writer.reader().pinned()) {
+        let open = match home.xact_floor(writer.shard()).await {
+            Ok(open) => open,
+            Err(error) => {
+                tracing::warn!(code = %error.code, shard = writer.shard().0,
+                    "Home did not answer the shard's open transactions; its own log is not trimmed and the next flush tries again");
+                return;
+            }
+        };
+        if !trim_due(&root, Version(self.since), last, writer.reader().pinned(), open) {
             return;
         }
         match self.databases.trim(self.database, &root).await {

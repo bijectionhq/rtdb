@@ -139,11 +139,21 @@ async fn an_erase_by_unit_with_rows_in_a_shared_base_file_is_covered_in_the_give
     let shards = entry.shards();
     assert_eq!(shards.len(), 2, "the entry names both shards' databases, the receiver's too: {entry:?}");
 
+    // Before the erase job ran, the purge is pending for every member: no shard's copy is rewritten, the receiver's
+    // included, and the progress records name no covered database (guessed: the entry alone records no coverage).
+    let progress = rtdb_erasure::progress::EraseProgressRecords::new(cell.storage().units(), "test");
+    let pending = progress.evidence(DATABASE, position).await.unwrap();
+    for shard in &shards {
+        assert!(!pending.covered.contains_key(shard), "the purge stays pending while shard database {shard}'s copy is not rewritten: {pending:?}");
+    }
+    assert_eq!(pending.patched + pending.punctured + pending.index_sections, 0, "nothing was rewritten or punctured yet: {pending:?}");
+
     let outcomes = cell.collector().run_erasures(DATABASE).await.unwrap();
     let outcome = outcomes.get(&position).expect("the erase job ran the erase");
     assert_eq!(outcome.audit, Some(Default::default()), "neither shard's copy of the shared file still holds an erased version: {outcome:?}");
-    let evidence = rtdb_erasure::progress::EraseProgressRecords::new(cell.storage().units(), "test").evidence(DATABASE, position).await.unwrap();
+    let evidence = progress.evidence(DATABASE, position).await.unwrap();
     for shard in &shards {
         assert!(evidence.covered.contains_key(shard), "shard database {shard} is covered, the receiver's included: {evidence:?}");
     }
+    assert!(evidence.patched + evidence.punctured > 0, "the shared file's copy was rewritten or punctured, not skipped: {evidence:?}");
 }

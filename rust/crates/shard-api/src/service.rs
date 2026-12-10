@@ -196,6 +196,12 @@ async fn ack_holds(endpoint: Arc<HomeEndpoint>, role: CallerRole, q: pb::ShardRe
     Ok(pb::AckHoldsReply { acked: endpoint.ack_holds(ShardId(q.shard)).await?, error: None })
 }
 
+async fn xact_floor(endpoint: Arc<HomeEndpoint>, role: CallerRole, q: pb::ShardRequest) -> Result<pb::XactFloorReply> {
+    role.owns(q.shard)?;
+    let floor = endpoint.xact_floor(ShardId(q.shard)).await?;
+    Ok(pb::XactFloorReply { open: floor.is_some(), floor: floor.map_or(0, |v| v.0), error: None })
+}
+
 async fn owed(endpoint: Arc<HomeEndpoint>, role: CallerRole, q: pb::ShardRequest) -> Result<pb::OwedReply> {
     role.owns(q.shard)?;
     Ok(codec::owed(endpoint.owed(ShardId(q.shard)).await?))
@@ -380,6 +386,7 @@ impl Service<http::Request<Body>> for ShardService {
             paths::PUSHED_AFTER => call!(pushed_after),
             paths::REGISTERED => call!(registered, role),
             paths::PUBLISH_SHARD_ROOT => call!(publish_shard_root, role),
+            paths::XACT_FLOOR => call!(xact_floor, role),
             _ => Box::pin(async { Ok(Status::unimplemented("Unknown shard peer call").into_http()) }),
         }
     }

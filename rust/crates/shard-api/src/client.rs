@@ -206,6 +206,11 @@ impl HomeSide for GrpcHome {
         Ok(reply.acked)
     }
 
+    async fn xact_floor(&self, shard: ShardId) -> Result<Option<Version>> {
+        let reply: pb::XactFloorReply = self.call(paths::XACT_FLOOR, pb::ShardRequest { shard: shard.0 }).await?;
+        Ok(reply.open.then_some(Version(reply.floor)))
+    }
+
     async fn owed(&self, shard: ShardId) -> Result<Owing> {
         let reply: pb::OwedReply = self.call(paths::OWED, pb::ShardRequest { shard: shard.0 }).await?;
         Ok(codec::owed_from(&reply))

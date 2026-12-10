@@ -1177,6 +1177,11 @@ impl Home {
         Ok((appended, Some(sealed)))
     }
 
+    /// The version of the oldest transaction `shard` coordinates whose participants' copies are not all durable
+    /// (SHARD-v2 §4 X9, [`XactLedger::open_floor`]): the shard's trim keeps the `Xact` at `v + 1` of its own stream while it
+    /// is open. `None` where it coordinates none.
+    pub fn xact_floor(&self, shard: ShardId) -> Option<Version> { self.lock().xacts.open_floor(shard) }
+
     /// Whether `shard` is complete through `v` (V5): no version at or below `v` it was granted is still unwritten and
     /// unreleased, so every frame it will write at or below `v` is in home's log.
     pub fn complete_through(&self, shard: ShardId, v: Version) -> bool {

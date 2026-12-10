@@ -4480,9 +4480,14 @@ class ShellTests(unittest.TestCase):
             (".filter(|(_, _)| true)", ".filter(|(held, _)| *held != epoch)"))
         self.check_rejected_replacements(
             shell, "a seated trim takes home's trim floors: a pinned reader, the Stream and the last trim, through the one shared function (SHARD-v2 R1, ix-interface 2)",
-            "if !trim_due(&root, Version(self.since), last, writer.reader().pinned()) {",
-            ("if !trim_due(&root, Version(self.since), last, false) {", "if !trim_due(&root, Version(0), last, writer.reader().pinned()) {",
-             "if !trim_due(&root, Version(self.since), None, writer.reader().pinned()) {"))
+            "if !trim_due(&root, Version(self.since), last, writer.reader().pinned(), open) {",
+            ("if !trim_due(&root, Version(self.since), last, false, open) {", "if !trim_due(&root, Version(0), last, writer.reader().pinned(), open) {",
+             "if !trim_due(&root, Version(self.since), None, writer.reader().pinned(), open) {",
+             "if !trim_due(&root, Version(self.since), last, writer.reader().pinned(), None) {"))
+        self.check_rejected_replacements(
+            shell, "a seated trim takes the X9 bound from home, and trims nothing when home does not answer (SHARD-v2 §4 X9)",
+            "let open = match home.xact_floor(writer.shard()).await {",
+            ("let open = match Ok::<_, Anomaly>(None) {",))
         self.check_rejected_replacements(
             shell, "a seated trim drops through the database's trim, which drops every segment through the drop-intent journal (SHARD-v2 R1)",
             "match self.databases.trim(self.database, &root).await {\n            Ok(()) => *self.trimmed",
@@ -4989,10 +4994,18 @@ class ShellTests(unittest.TestCase):
             ("an own log is trimmed only after the root of roots listing its root is published", published,
              "        self.trim_own().await;\n        let root = self.flush.publish_roots(home_writer, roots.clone()).await?;\n"
              "        self.home.roots_listed(&roots);\n        self.gate_of(ShardId::HOME).rooted_at(root.through);\n"),
-            (listed, "trim_due(root, Version(stream.since), self.trimmed.get(shard).copied(), self.pinned(*shard))",
-             "trim_due(root, Version(stream.since), self.trimmed.get(shard).copied(), false)"),
-            (listed, "trim_due(root, Version(stream.since), self.trimmed.get(shard).copied(), self.pinned(*shard))",
-             "trim_due(root, Version(stream.since), None, self.pinned(*shard))"),
+            (listed, "trim_due(root, Version(stream.since), self.trimmed.get(shard).copied(), self.pinned(*shard), self.home.xact_floor(*shard))",
+             "trim_due(root, Version(stream.since), self.trimmed.get(shard).copied(), false, self.home.xact_floor(*shard))"),
+            (listed, "trim_due(root, Version(stream.since), self.trimmed.get(shard).copied(), self.pinned(*shard), self.home.xact_floor(*shard))",
+             "trim_due(root, Version(stream.since), None, self.pinned(*shard), self.home.xact_floor(*shard))"),
+            (listed, "trim_due(root, Version(stream.since), self.trimmed.get(shard).copied(), self.pinned(*shard), self.home.xact_floor(*shard))",
+             "trim_due(root, Version(stream.since), self.trimmed.get(shard).copied(), self.pinned(*shard), None)"),
+            ("every shard trim, home's and a seated node's, keeps a segment holding an Xact its shard coordinates until every participant's copy is durable (SHARD-v2 §4 X9)",
+             "        && open.is_none_or(|v| root.frontier <= v)\n}", "}"),
+            ("every shard trim, home's and a seated node's, keeps a segment holding an Xact its shard coordinates until every participant's copy is durable (SHARD-v2 §4 X9)",
+             "open.is_none_or(|v| root.frontier <= v)", "open.is_none_or(|v| root.frontier <= Version(u64::MAX))"),
+            ("home's own log is not trimmed while home coordinates a transaction a participant has not copied (SHARD-v2 §4 X9)",
+             "sharded.holds_open_xact(ShardId::HOME)) {\n            return;\n        }", "false) {\n            return;\n        }"),
             ("the one trim floor (a pin, the Stream, once per root) is shared by home's trim and a seated node's (SHARD-v2 R1)",
              "!pinned && root.frontier > since && root.through.0 > 0", "!pinned && root.through.0 > 0"),
             ("the one trim floor (a pin, the Stream, once per root) is shared by home's trim and a seated node's (SHARD-v2 R1)",

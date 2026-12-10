@@ -31,6 +31,7 @@ pub const PUSHED: &str = "/rtdb.shard.v1.ShardPort/Pushed";
 pub const PUSHED_AFTER: &str = "/rtdb.shard.v1.ShardPort/PushedAfter";
 pub const REGISTERED: &str = "/rtdb.shard.v1.ShardPort/Registered";
 pub const PUBLISH_SHARD_ROOT: &str = "/rtdb.shard.v1.ShardPort/PublishShardRoot";
+pub const XACT_FLOOR: &str = "/rtdb.shard.v1.ShardPort/XactFloor";
 
 /// The calls a follower or a feed on a pool node may make: reads of home, and the on-demand Mark and registration.
 pub const FOLLOWER_CALLS: [&str; 7] = [FORWARDED, STREAM_ROUND, COMPLETENESS, MARK, REGISTER, XACT_READY, XACT_END];

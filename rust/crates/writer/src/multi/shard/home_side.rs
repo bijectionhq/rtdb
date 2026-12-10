@@ -10,6 +10,7 @@
 //! |---|---|---|
 //! | `grant`, `grant_xact` | grants per batch, X1 hold | keyed by [`CallKey`]; [`HomeEndpoint`] answers a repeated key from its memo |
 //! | `ack_holds` | X1 hold-ack | a hold acknowledged twice is acknowledged once |
+//! | `xact_floor` | X9 the trim bound: the oldest transaction a coordinator's participants have not all copied | a read |
 //! | `owed`, `mail`, `landed`, `refused`, `remail`, `lost_mail` | X3/X4/X6 decision delivery: the copies home owes | a mail batch is pending at the endpoint until a report settles it; a repeated report finds it settled |
 //! | `admit`, `release`, `lost`, `landed` (own frames), `reopened`, `resolve_lost` | frame admission, V1, V9 | keyed by version; home's handlers are idempotent |
 //! | `xact_ready`, `xact_end` | X2 durable-prefix answer, X7 end | level-triggered reads of home's ledger |
@@ -217,6 +218,9 @@ pub trait HomeSide: Send + Sync {
     async fn home_epoch(&self) -> Result<WriterEpoch>;
     /// Acknowledges every hold home sent `shard` (X1); whether any was new.
     async fn ack_holds(&self, shard: ShardId) -> Result<bool>;
+    /// The version of the oldest transaction `shard` coordinates whose participants' copies are not all durable (X9,
+    /// [`Home::xact_floor`]): the shard's trim keeps the `Xact` above it. `None` where none is open.
+    async fn xact_floor(&self, shard: ShardId) -> Result<Option<Version>>;
     async fn owed(&self, shard: ShardId) -> Result<Owing>;
     /// The frames home owes `shard`, in order: every one not yet settled by a report below.
     async fn mail(&self, shard: ShardId) -> Result<Vec<FrameBatch>>;
@@ -275,6 +279,7 @@ impl HomeSide for LocalHome {
     }
     async fn home_epoch(&self) -> Result<WriterEpoch> { Ok(self.0.home_epoch()) }
     async fn ack_holds(&self, shard: ShardId) -> Result<bool> { Ok(self.0.ack_holds(shard)) }
+    async fn xact_floor(&self, shard: ShardId) -> Result<Option<Version>> { Ok(self.0.xact_floor(shard)) }
     async fn owed(&self, shard: ShardId) -> Result<Owing> {
         Ok(Owing { owes: self.0.owes(shard), lost_floor: self.0.lost_floor(shard) })
     }
@@ -444,6 +449,7 @@ impl HomeSide for HomeEndpoint {
     }
     async fn home_epoch(&self) -> Result<WriterEpoch> { self.local.home_epoch().await }
     async fn ack_holds(&self, shard: ShardId) -> Result<bool> { self.local.ack_holds(shard).await }
+    async fn xact_floor(&self, shard: ShardId) -> Result<Option<Version>> { self.local.xact_floor(shard).await }
     async fn owed(&self, shard: ShardId) -> Result<Owing> {
         let mut owing = self.local.owed(shard).await?;
         owing.owes |= self.ledger().mail.get(&shard).is_some_and(|pending| !pending.is_empty());
@@ -590,6 +596,7 @@ impl<H: HomeSide> HomeSide for Resending<H> {
     }
     async fn home_epoch(&self) -> Result<WriterEpoch> { resending(self.attempts, || self.inner.home_epoch()).await }
     async fn ack_holds(&self, shard: ShardId) -> Result<bool> { resending(self.attempts, || self.inner.ack_holds(shard)).await }
+    async fn xact_floor(&self, shard: ShardId) -> Result<Option<Version>> { resending(self.attempts, || self.inner.xact_floor(shard)).await }
     async fn owed(&self, shard: ShardId) -> Result<Owing> { resending(self.attempts, || self.inner.owed(shard)).await }
     async fn mail(&self, shard: ShardId) -> Result<Vec<FrameBatch>> { resending(self.attempts, || self.inner.mail(shard)).await }
     async fn admit(&self, batch: &FrameBatch, on_behalf: bool) -> Result<()> {
@@ -754,6 +761,7 @@ impl HomeSide for LossyHome {
     }
     async fn home_epoch(&self) -> Result<WriterEpoch> { lossy!(self, "home_epoch", self.inner.home_epoch()) }
     async fn ack_holds(&self, shard: ShardId) -> Result<bool> { lossy!(self, "ack_holds", self.inner.ack_holds(shard)) }
+    async fn xact_floor(&self, shard: ShardId) -> Result<Option<Version>> { lossy!(self, "xact_floor", self.inner.xact_floor(shard)) }
     async fn owed(&self, shard: ShardId) -> Result<Owing> { lossy!(self, "owed", self.inner.owed(shard)) }
     async fn mail(&self, shard: ShardId) -> Result<Vec<FrameBatch>> { lossy!(self, "mail", self.inner.mail(shard)) }
     async fn admit(&self, batch: &FrameBatch, on_behalf: bool) -> Result<()> { lossy!(self, "admit", self.inner.admit(batch, on_behalf)) }

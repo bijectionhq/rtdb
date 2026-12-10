@@ -228,6 +228,14 @@ message AckHoldsReply {
   rtdb.error.v1.Error error = 15;
 }
 
+// open: the shard coordinates a transaction whose participants' copies are not all durable (SHARD-v2 X9); floor is the
+// version of the oldest such transaction, whose Xact sits at floor + 1 of the shard's own stream.
+message XactFloorReply {
+  bool open = 1;
+  uint64 floor = 2;
+  rtdb.error.v1.Error error = 15;
+}
+
 message OwedReply {
   bool owes = 1;
   optional uint64 lost_floor = 2;
@@ -423,4 +431,5 @@ service ShardPort {
   rpc PushedAfter(PushedAfterRequest) returns (PushedReply);
   rpc Registered(ShardRequest) returns (Done);
   rpc PublishShardRoot(PublishShardRootRequest) returns (PublishShardRootReply);
+  rpc XactFloor(ShardRequest) returns (XactFloorReply);
 }

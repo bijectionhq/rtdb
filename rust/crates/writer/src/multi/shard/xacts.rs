@@ -139,6 +139,14 @@ impl XactLedger {
         self.open.values().any(|open| open.coordinator != shard && open.participants.contains(&shard) && !open.copied.contains(&shard))
     }
 
+    /// The version of the oldest transaction `coordinator` coordinates whose copies are not all durable (SHARD-v2 §4 X9):
+    /// its `Xact` is at `v + 1` of the coordinator's own stream, and the coordinator's trim keeps it. A transaction closes
+    /// once every participant copied it, so a participant whose copy is durable, or whose root covers `v`, no longer holds
+    /// it. `None` where nothing it coordinates is open.
+    pub(super) fn open_floor(&self, coordinator: ShardId) -> Option<Version> {
+        self.open.iter().find(|(_, open)| open.coordinator == coordinator).map(|(v, _)| *v)
+    }
+
     /// The coordinators of the transactions the ledger has not decided.
     pub(super) fn undecided_coordinators(&self) -> BTreeSet<ShardId> {
         self.open.values().filter(|open| open.end.is_none()).map(|open| open.coordinator).collect()

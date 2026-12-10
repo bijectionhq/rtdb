@@ -222,6 +222,9 @@ impl Sharded {
         Ok(())
     }
 
+    /// Whether `shard` coordinates a transaction whose participants' copies are not all durable (X9).
+    pub fn holds_open_xact(&self, shard: ShardId) -> bool { self.home.xact_floor(shard).is_some() }
+
     /// Whether a pinned reader holds `shard`'s retention ([`super::ShardProgress::pin`]): its trim waits while one does.
     pub fn pinned(&self, shard: ShardId) -> bool {
         self.writers.get(&shard).map(|writer| writer.reader())
@@ -837,7 +840,7 @@ impl Sharded {
         let placement = self.home.placement();
         let due: Vec<(ShardId, uuid::Uuid, ShardRoot)> = self.own_ports.iter().filter_map(|(shard, port)| {
             let (root, stream) = (self.roots.get(shard)?, placement.stream_of(*shard)?);
-            trim_due(root, Version(stream.since), self.trimmed.get(shard).copied(), self.pinned(*shard))
+            trim_due(root, Version(stream.since), self.trimmed.get(shard).copied(), self.pinned(*shard), self.home.xact_floor(*shard))
                 .then(|| (*shard, port.database(), root.clone()))
         }).collect();
         for (shard, database, root) in due {
@@ -1399,6 +1402,11 @@ impl WriterCore {
         if self.sharded().is_some_and(|sharded| sharded.pinned(ShardId::HOME)) {
             return;
         }
+        // X9 (SHARD-v2 §4): home's log holds the `Xact` of every transaction home coordinates, kept until every
+        // participant's copy is durable. The drop is by the newest checkpoint, so it waits for the last such transaction.
+        if self.sharded().is_some_and(|sharded| sharded.holds_open_xact(ShardId::HOME)) {
+            return;
+        }
         let result = match self.authority() {
             Ok(epoch) => match self.publish_home_checkpoint(epoch).await {
                 Ok(()) => self.flush_writer().drop_covered_segments(epoch).await,
@@ -1611,6 +1619,13 @@ impl WriterCore {
 /// trim of the shards it runs ([`Sharded::trim_own`]) and a seated node's trim of its shard ([`super::seated`], SHARD-v2 R1)
 /// both take. A reader pinned on the shard (SHARD-v2 ix-interface 2) holds its log; a root at or below the shard's `Stream`
 /// (`since`) names a position of home's log and covers none of its own; a root no newer than the last trim trims nothing.
-pub(super) fn trim_due(root: &ShardRoot, since: Version, trimmed: Option<Lsn>, pinned: bool) -> bool {
+///
+/// The X9 bound (SHARD-v2 §4): the shard coordinates `Xact(v)`, at `v + 1` of its own stream, for each `v` at or above
+/// `open`, the oldest transaction whose participants' copies are not all durable ([`Home::xact_floor`]). A participant
+/// that crashes before its copy lands, and a successor reading the coordinator's stream through its installed end (X6),
+/// find the decision there, so no trim drops a segment holding it: a root whose `frontier` reaches `open + 1` waits until
+/// the transaction closes, and the next root of roots tries again.
+pub(super) fn trim_due(root: &ShardRoot, since: Version, trimmed: Option<Lsn>, pinned: bool, open: Option<Version>) -> bool {
     !pinned && root.frontier > since && root.through.0 > 0 && trimmed.is_none_or(|through| through < root.through)
+        && open.is_none_or(|v| root.frontier <= v)
 }
