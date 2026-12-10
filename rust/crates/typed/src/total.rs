@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use arrow_buffer::i256;
 use crate::index::section::{IndexRead, WideSummary};
 use rtdb_value::index_key::KeyRange;
-use rtdb_value::{error::{Anomaly, IncorrectKind, Kind, Result}, timestamp::Timestamp};
+use rtdb_value::{error::{Anomaly, IncorrectKind, Kind, Result}, labels::RowAccess, timestamp::Timestamp};
 
 use super::{derive::{entry_row, sliced_entry_key}, filter::ValidSelect, query::Answer, submit::Overflow};
 
@@ -14,6 +14,10 @@ use super::{derive::{entry_row, sliced_entry_key}, filter::ValidSelect, query::A
 pub struct KeptTotal {
     pub count: u64,
     pub next_admission: Option<Timestamp>,
+}
+
+pub fn admits_carry(access: RowAccess<'_>, label_column: Option<&str>, place: &[u8]) -> bool {
+    access == RowAccess::All || label_column == Some(crate::model::PLACE) && access.admits(Some(place))
 }
 
 pub fn kept_total(carries: impl Iterator<Item = (Timestamp, u64)>, valid_until: Timestamp) -> Result<KeptTotal> {

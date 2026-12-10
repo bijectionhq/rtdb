@@ -500,7 +500,7 @@ impl MemoryDatabase {
         let membership_table = membership.and_then(|index| TableName::new(&index.section.table.schema, &index.section.table.table));
         let time = witness.footprint().total_time();
         let valid = if time.is_some_and(|time| time.frame.moving_valid_time) { ValidSelect::All } else { selection.valid };
-        let matching_commit = self.history.range((std::ops::Bound::Excluded(since), std::ops::Bound::Included(self.head))).find_map(|(&at, entry)| {
+        for (&at, entry) in self.history.range((std::ops::Bound::Excluded(since), std::ops::Bound::Included(self.head))) {
             let changed = entry.changes.get(&selection.table);
             let new_place = membership.is_none() && !selection.families.is_empty() && changed.is_some_and(|change| change.images.iter().any(|(_, row)|
                 predicate.admits_place(&row.place) && !witness.footprint().covers_place(&row.place)));
@@ -528,10 +528,19 @@ impl MemoryDatabase {
                     .is_some_and(|row| valid.admits(&row.valid) && live_at.is_none_or(|time| row.live_at(time.0))
                         && access.admits(label.and_then(|label| typed_label(row, &label.column))))
             };
-            (matcher.commit(&entry.delta, invalidated, admitted, |_| true) == Effect::Recheck).then_some(Version(at))
-        });
-        Ok(matching_commit.or_else(|| time.and_then(|time| time.recheck_at)
-            .filter(|&boundary| boundary <= now).map(|_| Version(self.head))))
+            let writes = if use_as == Use::Live {
+                witness.footprint().with_kept_counts(&entry.delta, selection.valid, |section, place, time| {
+                    if !crate::total::admits_carry(access, label.map(|label| label.column.as_str()), place) { return None; }
+                    entry.state.kept_counts.get(&(section.clone(), place.to_vec(), time)).copied()
+                })?
+            } else {
+                std::borrow::Cow::Borrowed(&entry.delta)
+            };
+            if matcher.commit(&writes, invalidated, admitted, |_| true) == Effect::Recheck {
+                return Ok(Some(Version(at)));
+            }
+        }
+        Ok(time.and_then(|time| time.recheck_at).filter(|&boundary| boundary <= now).map(|_| Version(self.head)))
     }
 }
 
@@ -1728,17 +1737,28 @@ mod tests {
         let expected = Answer::Total { count: 1, sums: Vec::new() };
         assert_eq!(total(&db, Some(basis), 9), expected);
         assert_eq!(total(&db, Some(basis), 10), expected);
+        let query = Query { shape: Shape::Total { index: "events".into(), group: Vec::new(), frame: None }, ..text() };
+        let scope = ReaderScope::Unrestricted;
+        let read = complete(db.read(&[query], Some(basis), &scope, 1 << 20, Timestamp(9))).unwrap();
+        let witness = db.register_witness(read.witnesses[0].as_ref().unwrap(), &scope).unwrap();
+        assert_eq!(db.witness_changes(&witness, &scope, Timestamp(10)).unwrap(), None);
         let entries = db.expired_keys(basis, Timestamp(10), None).unwrap();
         let sweep = Submit::sweep(LogId::of(DatabaseId(db.id)).bytes(), basis, entries);
         let visibility = DecisionVisibility::unrestricted();
         db.submit(&sweep, SWEEP_PRINCIPAL, &visibility, Timestamp(10)).unwrap();
+        assert_eq!(db.witness_changes(&witness, &scope, Timestamp(10)).unwrap(), None);
         assert_eq!(total(&db, None, 10), expected);
         db.submit(&sweep, SWEEP_PRINCIPAL, &visibility, Timestamp(11)).unwrap();
+        assert_eq!(db.witness_changes(&witness, &scope, Timestamp(11)).unwrap(), None);
         assert_eq!(total(&db, None, 11), expected);
         assert_eq!(total(&db, Some(basis), 9), expected);
         let rows = Query { shape: Shape::Count, ..text() };
         let read = complete(db.read(&[rows], None, &ReaderScope::Unrestricted, 1 << 20, Timestamp(11))).unwrap();
         assert_eq!(read.result.answers[0].answer, Answer::Count(0));
+        let Mutation::Put { table, mut row } = put(2, "new event", b"subject") else { unreachable!() };
+        row.expires = Some(crate::submit::Instant::At(20));
+        apply(&mut db, 12, vec![Mutation::Put { table, row }]);
+        assert_eq!(db.witness_changes(&witness, &scope, Timestamp(12)).unwrap(), Some(db.cut().basis.version()));
     }
 
     #[test]

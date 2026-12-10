@@ -655,6 +655,19 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("derived-read-footprint", law, original, mutants)
 
+    def test_kept_counts_join_their_own_admitted_commit(self):
+        selected = "a selected kept count joins its own commit once inside the valid window"
+        ordered = "the live ordered judge combines retained kept counts under the same place authority"
+        for law, original, mutants in (
+            (selected, "entry.time >= valid_until || !projection.keys.contains_candidate(&key)", ("false",)),
+            (selected, "!observed.insert((place.clone(), entry.time))", ("false",)),
+            (selected, "kept_at(section, &place, Timestamp(entry.time))", ("kept_at(section, &place, Timestamp::MAX)",)),
+            (ordered, "!owned(place) || !rtdb_typed::total::admits_carry(access, label, place)", ("!owned(place)",)),
+            (ordered, "meta.kept_count_at(section, place, time)", ("None",)),
+            (ordered, "*writes = with_carries;", ("drop(with_carries);",)),
+        ):
+            self.check_rejected_replacements("derived-read-footprint", law, original, mutants)
+
     def test_a_witness_over_several_owners_is_judged_by_each_owners_places_under_one_cut(self):
         shell = "derived-read-footprint"
         self.check_rejected_replacements(

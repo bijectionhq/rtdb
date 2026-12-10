@@ -217,6 +217,7 @@ The same views supply the postings, and the ranker orders the results across par
 `TextRead::statistics` and `TextRead::score` take that source, and `combine_statistics` builds the common corpus for `finish` to merge and page.
 
 The passive `index::witness` matcher consumes a complete authorized commit of signed entries.
+A total's live matcher also includes each admitted kept count recorded at that commit's exact time once per selected place and projection.
 A candidate change must meet its key range and residual.
 Vector pages record the flat candidate ranges and their section identity.
 Section-served counts, groups and totals record their signed ranges, including when those ranges contain no entries.

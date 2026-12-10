@@ -594,6 +594,16 @@ fn witness_part_at(
         let histories = histories.into_iter().flat_map(|(_, events)| unmasked(view, &table, events)).collect();
         crate::typed::derive::witness_commits(defined, generation, histories, at, predicate.valid, access, label, witness.footprint())?
     };
+    if matches!(use_as, Use::Live) {
+        for writes in commits.values_mut() {
+            if let std::borrow::Cow::Owned(with_carries) = witness.footprint().with_kept_counts(writes, predicate.valid, |section, place, time| {
+                if !owned(place) || !rtdb_typed::total::admits_carry(access, label, place) { return None; }
+                meta.kept_count_at(section, place, time)
+            })? {
+                *writes = with_carries;
+            }
+        }
+    }
     if let Some(membership) = membership {
         let Some(changes) = membership_commits(view, definitions, witness, membership, scope)? else { return stale(conflict); };
         for (position, writes) in changes {

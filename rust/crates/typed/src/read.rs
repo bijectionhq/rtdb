@@ -1324,8 +1324,7 @@ async fn total_answer<S: SectionSource>(
     let window = predicate.valid.section_window();
     let mut kept = 0u64;
     let mut recheck_at = None;
-    let admits_carry = |place: &[u8]| access == RowAccess::All
-        || label_column == Some(crate::model::PLACE) && access.admits(Some(place));
+    let admits_carry = |place: &[u8]| crate::total::admits_carry(access, label_column, place);
     let folds_expiry = *on_expire == crate::model::OnExpire::Fold;
     if *keeps_erased || folds_expiry {
         for place in captured.kept_erased_places(&key).filter(|place| predicate.admits_place(place) && admits_carry(place)) {

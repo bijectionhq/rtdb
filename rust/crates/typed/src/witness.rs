@@ -1,11 +1,11 @@
 //! Generation and place admission for a typed read's derived-key witness.
 
-use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
+use std::{borrow::Cow, collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use bincode::Options;
 use crate::index::{section::SignedEntry, witness::{Effect, Footprint, Matcher, Use}};
 use crate::index::section::SectionKey;
-use crate::index::section::IndexDelta;
+use crate::index::section::{IndexDelta, Sign, Summary};
 use rtdb_value::index_key::{KeyRange, ordered_place, prefix_range, split_ordered_place};
 use rtdb_value::read_token::{DerivedReadToken, TokenPayload};
 use rtdb_value::{coord::{TimedCut, Version}, error::Result, labels::ReaderScope, timestamp::Timestamp};
@@ -320,6 +320,36 @@ impl DerivedFootprint {
 
     pub fn total_time(&self) -> Option<TotalTime> { self.total_time }
 
+    /// Pair an ordered transfer to a kept count with its signed row retractions.
+    /// These count-only entries belong to this judgment and never enter a stored index.
+    pub fn with_kept_counts<'a>(
+        &self, writes: &'a IndexDelta, valid: ValidSelect,
+        mut kept_at: impl FnMut(&SectionKey, &[u8], Timestamp) -> Option<u64>,
+    ) -> Result<Cow<'a, IndexDelta>> {
+        let mut combined = Cow::Borrowed(writes);
+        let valid_until = valid.section_window().to;
+        for projection in &self.projections {
+            let Sections::Summary(section, SummaryWitness::Total { .. }) = projection.sections.as_ref() else { continue; };
+            let mut observed = BTreeSet::new();
+            for entry in writes.get(section).into_iter().flatten().filter(|entry| entry.sign == Sign::Minus) {
+                let Some((place, _)) = split_ordered_place(&entry.key) else { continue; };
+                let key = ordered_place(&place);
+                if entry.time >= valid_until || !projection.keys.contains_candidate(&key)
+                    || !observed.insert((place.clone(), entry.time))
+                {
+                    continue;
+                }
+                let Some(count) = kept_at(section, &place, Timestamp(entry.time)) else { continue; };
+                let rows = i64::try_from(count).map_err(|_| DerivedReadToken::invalid())?;
+                combined.to_mut().entry(section.clone()).or_default().push(SignedEntry {
+                    key, version: entry.version, at: entry.at, time: entry.time, sign: Sign::Plus,
+                    payload: Vec::new(), summary: Summary { rows, ..Summary::default() },
+                });
+            }
+        }
+        Ok(combined)
+    }
+
     /// This footprint recording the label epochs a read summed, per section and place (SHARD-v2 ix-guard, R26). A read
     /// across owners records each owner part's observation (`rtdb_writer`'s `observed_epochs`); the witness is judged
     /// against the owner of each place at the judging cut, so a change of any observed label epoch on any owner invalidates it.
@@ -476,6 +506,26 @@ mod tests {
         assert_eq!(held.commit([&signed(5)].into_iter()), Effect::Stable);
         assert_eq!(held.commit([&signed(-3)].into_iter()), Effect::Stable);
         assert_eq!(held.commit([&signed(-3)].into_iter()), Effect::Recheck);
+    }
+
+    #[test]
+    fn a_kept_count_joins_its_retractions_once_and_only_in_the_admitted_window() {
+        let section = SectionKey { table: TableRef::new("app", "events"), identity: [1; 32], generation: 1 };
+        let key = ordered_place(b"selected");
+        let footprint = DerivedFootprint::summary(section.clone(), vec![prefix_range(key.clone())],
+            SummaryWitness::total(&WideSummary::zero(0), Overflow::Refuse));
+        let minus = |ordinal| SignedEntry {
+            key: key.clone(), version: VersionId { iid: [1; 16], system_from: 1, ordinal },
+            at: 2, time: 20, sign: Sign::Minus, payload: vec![], summary: Summary { rows: 1, ..Summary::default() },
+        };
+        let delta = IndexDelta::from([(section.clone(), vec![minus(0), minus(1)])]);
+        let kept_at = |key: &SectionKey, place: &[u8], time| {
+            (key == &section && place == b"selected" && time == Timestamp(20)).then_some(2)
+        };
+        let judge = |writes: &IndexDelta| footprint.matcher(Use::Live).commit(writes, false, |_, _| true, |_| true);
+        assert_eq!(judge(&footprint.with_kept_counts(&delta, ValidSelect::All, kept_at).unwrap()), Effect::Stable);
+        assert_eq!(judge(&footprint.with_kept_counts(&delta, ValidSelect::At(19), kept_at).unwrap()), Effect::Recheck);
+        assert_eq!(judge(&footprint.with_kept_counts(&delta, ValidSelect::All, |_, _, _| None).unwrap()), Effect::Recheck);
     }
 
     #[test]

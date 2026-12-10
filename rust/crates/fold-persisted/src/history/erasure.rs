@@ -52,6 +52,11 @@ impl DbHead {
         rtdb_typed::total::kept_total(self.index.erasure.kept_counts.range(lo..=hi).map(|((_, _, at), count)| (*at, *count)), valid_until)
     }
 
+    /// The count that transferred to the carry at this commit's exact system time.
+    pub fn kept_count_at(&self, section: &SectionKey, place: &[u8], time: Timestamp) -> Option<u64> {
+        self.index.erasure.kept_counts.get(&(section.clone(), place.to_vec(), time)).copied()
+    }
+
     /// The kept counts at the logical places `keep` holds, as this head's root and tail hold them now (SHARD-v2 ix-guard,
     /// R28, SHARD-v1 V8): what a handoff of those places carries, whether the erase that counted them lies in the log tail
     /// or was trimmed below the giver's root. A logical place is named under its table, whose placement locates it.

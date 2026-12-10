@@ -144,6 +144,7 @@ It evaluates admitted signed commits with the shared matcher in live mode and ar
 `Answer.summary_footprint` seals complete section-served counts, groups and totals under the same dependency envelope.
 The live matcher combines all admitted signs in each commit before comparing its answer.
 Counts compare their net change, totals compare the returned count and sums under the declared overflow policy, and grouped summaries fold signed multiplicities of covered inputs through the query's aggregate evaluator.
+When expiry removal transfers an event into a kept count, the live total judges the admitted count and its signed retractions in the same commit.
 The summary arithmetic uses its exact captured ranges, while partial aggregate pages keep their page frontier dependency.
 `WitnessInvalidated` names the observation cut and consumes the interest, allowing the client to read again and register a replacement under the same id.
 The invalidation carries no row data.

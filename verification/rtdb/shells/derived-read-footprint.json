@@ -14,6 +14,22 @@
         "rust/crates/typed/src/witness.rs"
       ],
       "require": {
+        "a selected kept count joins its own commit once inside the valid window": "(?s)if entry\\.time >= valid_until \\|\\| !projection\\.keys\\.contains_candidate\\(&key\\)\\s*\\|\\| !observed\\.insert\\(\\(place\\.clone\\(\\), entry\\.time\\)\\).*?kept_at\\(section, &place, Timestamp\\(entry\\.time\\)\\).*?at: entry\\.at, time: entry\\.time, sign: Sign::Plus,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve.rs"
+      ],
+      "require": {
+        "the live ordered judge combines retained kept counts under the same place authority": "(?s)if matches!\\(use_as, Use::Live\\) \\{\\s*for writes in commits\\.values_mut\\(\\) \\{.*?with_kept_counts\\(writes, predicate\\.valid, \\|section, place, time\\| \\{\\s*if !owned\\(place\\) \\|\\| !rtdb_typed::total::admits_carry\\(access, label, place\\) \\{ return None; \\}\\s*meta\\.kept_count_at\\(section, place, time\\).*?\\*writes = with_carries;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/witness.rs"
+      ],
+      "require": {
         "an oversized witness tries intermediate covers before covering places": "(?s)pub fn encode\\(&self\\).*?if let Some\\(bytes\\) = self\\.try_encode\\(\\)\\? \\{ return Ok\\(Some\\(bytes\\)\\); \\}.*?while covered\\.footprint\\.merge_neighbours\\(\\) \\{\\s*if let Some\\(bytes\\) = covered\\.try_encode\\(\\)\\? \\{ return Ok\\(Some\\(bytes\\)\\); \\}\\s*\\}\\s*if covered\\.footprint\\.cover_places\\(\\) \\{ return covered\\.try_encode\\(\\); \\}\\s*Ok\\(None\\)"
       }
     },

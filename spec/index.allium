@@ -141,6 +141,7 @@ rule ReadTotal {
 
 -- A witnessed guard consumes both signs of each complete commit before the matcher decides.
 -- A live interest redeems the same sealed witness and evaluates both signs of each complete commit in the live matcher.
+-- A kept count at the removal's exact commit time contributes once per selected place and projection and only inside the admitted valid window.
 -- The authority of a signed entry is the authority over the version named by that entry.
 -- Replacing an admitted version with a hidden version still retracts the admitted version's entry.
 -- A definition or erase invalidation is handled before examining signed ranges.
