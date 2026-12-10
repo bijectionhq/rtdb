@@ -260,10 +260,11 @@ pub(crate) async fn read_typed_at(
                 let places = section_places(&query.predicate, &members);
                 let result = match plan {
                     OrderedQuery::Rows(plan) => {
-                        let (answer, cost) = ordered_answer(&captured, cut, defined, query, plan, &places, &derivation, &mut admission).await?;
+                        let (answer, cost, footprint) =
+                            ordered_answer(&captured, cut, defined, query, plan, &places, &derivation, &mut admission).await?;
                         pages = pages.saturating_add(cost.ordered_pages);
                         versions = versions.saturating_add(cost.ordered_versions);
-                        (answer, None)
+                        (answer, Some(footprint))
                     }
                     OrderedQuery::Aggregate(plan) => {
                         let (answer, footprint) =
@@ -516,7 +517,7 @@ const ORDERED_PAGE_CANDIDATES: usize = 1 << 16;
 async fn ordered_answer(
     captured: &OrderedRanges<'_>, cut: Cut, defined: &Defined, query: &Query, plan: &index::OrderedPage,
     places: &BTreeSet<Vec<u8>>, derivation: &TypedDerivation, budget: &mut ReadBudget,
-) -> Result<(Answer<AdapterRow>, AdapterWork)> {
+) -> Result<(Answer<AdapterRow>, AdapterWork, ReadFootprint)> {
     let Shape::Rows { project, order, limit, .. } = &query.shape else { unreachable!() };
     let mut work = AdapterWork { ordered_pages: 0, ordered_versions: 0 };
     let mut rows = Vec::new();
@@ -525,12 +526,13 @@ async fn ordered_answer(
         budget.charge((bound.range.0.capacity() + bound.range.1.capacity() + std::mem::size_of::<index::OrderedRun<'_>>()) as u64)?;
         bounds.push(bound);
     }
-    let Some(lo) = bounds.iter().map(|bound| &bound.range.0).min() else {
-        return Ok((Answer::Rows { rows, resume: None }, work));
-    };
-    let hi = bounds.iter().map(|bound| &bound.range.1).max().expect("a range has both bounds");
     let table = defined.def.table.table_ref();
     let section = section_key(&defined.def, &plan.index, captured.generation(&table)).ok_or_else(|| invalid_predicate("No ordered projection"))?;
+    let Some(lo) = bounds.iter().map(|bound| &bound.range.0).min() else {
+        let footprint = range_footprint(&query.predicate, section, Vec::new());
+        return Ok((Answer::Rows { rows, resume: None }, work, footprint));
+    };
+    let hi = bounds.iter().map(|bound| &bound.range.1).max().expect("a range has both bounds");
     let held = captured.index_sections(&section, &(lo.clone(), hi.clone()), derivation, budget).await?;
     let read = held.read();
     let direction = if plan.reverse { ScanDirection::Reverse } else { ScanDirection::Forward };
@@ -544,36 +546,43 @@ async fn ordered_answer(
         if let Some(next) = runs[current.range].next() {
             heap.push(OrderedEntry::new(&next.key, current.range, &bounds[current.range], plan.reverse));
         }
-        Some(current.key)
+        Some(current)
     });
     let limit = effective_limit(*limit);
     let mut examined = 0usize;
     let mut last = None;
     loop {
-        let batch = candidates.by_ref().take((limit + 1 - rows.len()).min(32)).map(|key| {
-            rtdb_tx::typed::derive::entry_row(key, plan.arity).ok_or_else(|| invalid_predicate("An ordered entry names no row"))
+        let batch = candidates.by_ref().take((limit + 1 - rows.len()).min(32)).map(|entry| {
+            let key = rtdb_tx::typed::derive::entry_row(entry.key, plan.arity)
+                .ok_or_else(|| invalid_predicate("An ordered entry names no row"))?;
+            Ok((entry, key))
         }).collect::<Result<Vec<_>>>()?;
         if batch.is_empty() { break; }
         examined += batch.len();
         if examined > ORDERED_PAGE_CANDIDATES {
             return Err(Anomaly::from_code(crate::errors::ORDERED_PAGE_WORK, "The ordered read exceeds its candidate limit"));
         }
-        let found = seek_ranges(captured, &table, batch.iter().map(|key| index::row_point(key)).collect(), budget).await?;
+        let found = seek_ranges(captured, &table, batch.iter().map(|(_, key)| index::row_point(key)).collect(), budget).await?;
         work.ordered_pages = work.ordered_pages.saturating_add(found.pages);
         work.ordered_versions = work.ordered_versions.saturating_add(found.versions);
-        for (id, events) in found.entries.into_iter().flatten() {
-            for (_, (row, origin)) in row_versions(captured, cut, defined, &id, &events, |_| true).await? {
-                if query.predicate.matches(&row) {
-                    if rows.len() == limit {
-                        return Ok((Answer::Rows { rows, resume: last }, work));
+        for ((entry, _), histories) in batch.into_iter().zip(found.entries) {
+            for (id, events) in histories {
+                for (_, (row, origin)) in row_versions(captured, cut, defined, &id, &events, |_| true).await? {
+                    if query.predicate.matches(&row) {
+                        if rows.len() == limit {
+                            let ranges = bounds.iter().filter_map(|bound| bound.through(entry.suffix, entry.place, plan.reverse)).collect();
+                            let footprint = range_footprint(&query.predicate, section, ranges);
+                            return Ok((Answer::Rows { rows, resume: last }, work, footprint));
+                        }
+                        last = Some(Keyset::of_placed(order, &row, query.predicate.spans_places()));
+                        rows.push((project.apply(row), origin));
                     }
-                    last = Some(Keyset::of_placed(order, &row, query.predicate.spans_places()));
-                    rows.push((project.apply(row), origin));
                 }
             }
         }
     }
-    Ok((Answer::Rows { rows, resume: None }, work))
+    let footprint = range_footprint(&query.predicate, section, bounds.iter().map(|bound| bound.range.clone()).collect());
+    Ok((Answer::Rows { rows, resume: None }, work, footprint))
 }
 
 async fn vector_answer(

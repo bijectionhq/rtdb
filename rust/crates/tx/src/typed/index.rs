@@ -522,6 +522,22 @@ pub struct OrderedRun<'a> {
     pub place: &'a [u8],
 }
 
+impl OrderedRun<'_> {
+    /// The part of this run that precedes or ties the page's lookahead in the global order.
+    pub fn through(&self, suffix: &[u8], place: &[u8], reverse: bool) -> Option<KeyRange> {
+        let mut bound = self.range.0[..self.suffix_start].to_vec();
+        bound.extend_from_slice(suffix);
+        let includes_tie = self.place <= place;
+        let (mut lo, mut hi) = self.range.clone();
+        if reverse {
+            lo = lo.max(if includes_tie { bound } else { successor(&bound) });
+        } else {
+            hi = hi.min(if includes_tie { successor(&bound) } else { bound });
+        }
+        (lo < hi).then_some((lo, hi))
+    }
+}
+
 impl OrderedPage {
     pub fn ranges<'a>(&'a self, place: &'a [u8]) -> impl Iterator<Item = OrderedRun<'a>> + 'a {
         self.window.prefixes.iter().filter_map(move |values| {
@@ -886,6 +902,31 @@ mod tests {
         for name in [b'a', b'b', b'c'] {
             let (key, _) = ordered_prefix(b"home", &[part(name), Value::Int64(2)]).unwrap();
             assert_eq!(ranges.iter().any(|range| within(range, &key)), name != b'b');
+        }
+    }
+
+    #[test]
+    fn an_ordered_witness_clips_each_place_run_to_the_global_lookahead() {
+        let part = Value::Binary(b"p".to_vec());
+        let predicate = every_place(Some(Filter::Compare {
+            column: Column::Field("part".into()), op: Compare::Eq, value: part.clone(),
+        }));
+        let mut suffix = Vec::new();
+        ordered_field(&Value::Int64(3).field(), &mut suffix);
+        ordered_bytes(b"m", &mut suffix);
+        for descending in [false, true] {
+            let order = [Column::Field("rank".into()), Column::Id].map(|column| OrderKey { column, descending });
+            let plan = ordered_page(&parts_table(), &predicate, &order, None).unwrap();
+            for place in [b"left".as_slice(), b"right".as_slice()] {
+                let run = plan.ranges(place).next().unwrap();
+                let witness = run.through(&suffix, b"left", descending).unwrap();
+                for rank in [2, 3, 4] {
+                    let (mut key, _) = ordered_prefix(place, &[part.clone(), Value::Int64(rank)]).unwrap();
+                    ordered_bytes(b"m", &mut key);
+                    let before = if descending { rank > 3 } else { rank < 3 };
+                    assert_eq!(within(&witness, &key), before || (rank == 3 && place == b"left"));
+                }
+            }
         }
     }
 

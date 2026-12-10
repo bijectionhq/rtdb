@@ -49,6 +49,7 @@ Held row and change results retain their admission while the response is project
 Preparation evidence reports the configured memory bound.
 Compatible ordered pages merge the section runs of every selected place.
 The row cursor uses the existing keyset value list and appends the place as a binary tiebreaker for selections that may span places.
+The ordered witness clips each run through the visible lookahead in that same order.
 Covered aggregates seek equality and comparison bounds before evaluating covered residuals.
 Counts whose filter is fully represented by equality or membership prefixes take the signed summaries of those prefixes.
 Text and spatial readers return `Answer.Rows.ranked_resume` when another hit follows, and vector readers return `Answer.Nearest.resume` with their served mode, exactness, distance bound and examined count.

@@ -110,6 +110,7 @@ entity TypedRead {
     -- Ordered pages with compatible order merge the selected places' section runs by order suffix.
     -- Equal order values and ids across places are resolved in ascending place order, including for descending order keys.
     -- A multi-place response appends that place to the row cursor's existing values.
+    -- Its derived witness covers the planned ranges through one lookahead when more matches remain, or the rest of the selected ranges for a final page.
     -- Typed reads, including sealed reads, fund row histories and section views from the configured shared memory budget.
     -- Retained read results hold their reservation through response projection.
     -- A typed text query reads its selected places' document and term sections under one captured cut, then seeks the rows its postings name.
