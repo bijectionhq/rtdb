@@ -1,7 +1,7 @@
 use rtdb_unit_store::unit_store::UnitStore;
 use std::sync::Arc;
 
-use rtdb_budget::{kernel::DatabaseId, memory::MemoryBudget};
+use {rtdb_value::coord::SpaceId, rtdb_budget::memory::MemoryBudget};
 use rtdb_format::log_record::{Record, shard::{PlaceRange, ShardId, ShardRecord}};
 use rtdb_fold_persisted::{
     catalog::{Limits, PageCache, UnpublishedBudget, write_census_snapshot},
@@ -196,7 +196,7 @@ impl Database {
     async fn writer_with_clock(
         &self, shard: ShardId, epoch: u64, port: Arc<dyn ShardPort>, claims: Arc<dyn ClaimOpener>, clock_start: Timestamp,
     ) -> ShardWriter {
-        let head = HeadState::empty(DatabaseId([3; 32]), DbHead::genesis([1; 16]), &self.store, PageCache::new(MemoryBudget::new(1 << 20)),
+        let head = HeadState::empty(SpaceId([3; 32]), DbHead::genesis([1; 16]), &self.store, PageCache::new(MemoryBudget::new(1 << 20)),
             rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys());
         let buffers = Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::clone(&self.store), 1 << 20, rtdb_effects::system::monotonic()));
         ShardWriter::open(ShardWriterParts {

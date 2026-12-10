@@ -244,7 +244,7 @@ A fork child's inherited positions are those at or below its birth edge (its for
 covers them, since forks protect by reachability; the child's register holds only the child's own positions
 above the birth edge, and its bound covers those alone. -/
 
-/-- A database log's lineage. `birthEdge` is a fork child's birth edge `predecessor.through` and `0` for a
+/-- A database log's lineage. `birthEdge` is a fork child's birth edge `through` and `0` for a
 root. Logkeeper's genesis puts the child's birth segment at `genesis.base = birthEdge + 1` (`predecessor_end`
 is `base - 1`, and `keep_evidence` checks `birth_segment` against it), and each later segment starts higher, so
 the log's own positions are `(birthEdge, head]`. -/

@@ -1,5 +1,5 @@
 use rtdb_value::hash::Digest;
-use {rtdb_budget::kernel::DatabaseId, rtdb_value::coord::Src, rtdb_value::coord::Version};
+use {rtdb_value::coord::SpaceId, rtdb_value::coord::Src, rtdb_value::coord::Version};
 use sha2::{Digest as _, Sha256};
 
 use crate::intake::Watermarks;
@@ -8,7 +8,7 @@ pub fn stored_frame_digest(stored: &[u8]) -> Digest {
     Sha256::digest(stored).into()
 }
 
-pub fn chain_seed(database_id: DatabaseId) -> Digest {
+pub fn chain_seed(database_id: SpaceId) -> Digest {
     hash_digests(b"rtdb.fold.chain.seed.v1", [database_id.0])
 }
 

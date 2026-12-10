@@ -12,7 +12,7 @@ use rtdb_unit_store::cache::BufferPool;
 use rtdb_format::trie::TrieConfig;
 use {
     rtdb_value::{error::{Anomaly, AnomalyCategory, Kind, Result, UnsupportedKind}, timestamp::Timestamp, coord::Version, coord::Cut as Basis, position::{TransactionKey, TxId}},
-    rtdb_budget::kernel::{Cut as KernelCut, ForkEdge, ObjectRef}, crate::catalog::publish::RootPublish,
+    rtdb_budget::kernel::ObjectRef, crate::catalog::publish::{ForkEdge, RootPublish},
 };
 use uuid::Uuid;
 
@@ -184,7 +184,7 @@ pub async fn open_fork(database: Uuid, parent: Uuid, pin: ForkPin, birth_time: T
     let catalog = catalog.reincarnate(database_id(database), Version(pin.at))
         .with_published(parent_meta.head().system_time, parent_meta.retention().readable_window(), None);
     let tx_id = i64::try_from(pin.at).map(TxId).map_err(|_| refused(&"the fork position exceeds the transaction id range"))?;
-    let edge = ForkEdge { predecessor: KernelCut { database_id: database_id(parent), through: Version(pin.at) }, evidence: pin.root };
+    let edge = ForkEdge { predecessor: database_id(parent), through: Version(pin.at), evidence: pin.root };
     let mut meta = DbHead::fork_child(&parent_meta, *parent.as_bytes(), *database.as_bytes(), pin.at, cut, edge, catalogs.fold_meta_limits)
         .map_err(|error| refused(&error))?;
     let system_time = meta.head().system_time;
@@ -205,7 +205,7 @@ pub async fn open_fork_birth(database: Uuid, fork: &crate::placed_roots::ForkRoo
         fork.catalog_root(), catalogs.store.clone(), catalogs.lineage_keys.object_names().clone(), Arc::clone(&catalogs.cache),
     ).await?;
     let mut meta = catalog.head_image()?.ok_or_else(|| refused("the fork root records no head"))?;
-    let edge = ForkEdge { predecessor: KernelCut { database_id: database_id(fork.parent), through: Version(fork.at) }, evidence: fork.root };
+    let edge = ForkEdge { predecessor: database_id(fork.parent), through: Version(fork.at), evidence: fork.root };
     let depth = if fork.filtered.is_some() { 0 } else { fork.depth };
     if meta.lineage().birth_edge() != Some(edge) || meta.lineage().fork_depth() != depth
         || meta.head().basis != Basis::new(*owner.as_bytes(), fork.at)

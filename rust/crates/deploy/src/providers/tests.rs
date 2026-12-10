@@ -1,4 +1,4 @@
-use {rtdb_budget::kernel::DatabaseId, rtdb_keys::names::KeyName};
+use {rtdb_value::coord::SpaceId, rtdb_keys::names::KeyName};
 use rtdb_keys::GenerationState;
 
 use super::*;
@@ -35,7 +35,7 @@ async fn a_local_deployment_keeps_its_registers_objects_and_keys_under_its_direc
     assert!(matches!(media.storage.keys, Keys::Retiring(_)), "a node over a storage domain holds the retirement");
     assert!(media.storage.objects.retirement.is_some(), "a node over a storage domain holds the provider retirement");
     assert!(directory.path().join("objects").exists());
-    let generation = KeyName { domain: DatabaseId([3; 32]), generation: 1 };
+    let generation = KeyName { space: SpaceId([3; 32]), generation: 1 };
     media.storage.keys.service().create(generation).await.unwrap();
     assert_eq!(media.storage.keys.service().state(generation).await.unwrap(), GenerationState::Live);
 

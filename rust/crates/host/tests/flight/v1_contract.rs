@@ -1549,19 +1549,19 @@ struct FixtureTokenKeys(rtdb_unit_store::crypt::tokens::TokenKey);
 fn fixture_generation(database: uuid::Uuid, generation: u64) -> rtdb_keys::names::KeyName {
     let mut domain = [0; 32];
     domain[16..].copy_from_slice(database.as_bytes());
-    rtdb_keys::names::KeyName { domain: rtdb_budget::kernel::DatabaseId(domain), generation }
+    rtdb_keys::names::KeyName { space: rtdb_value::coord::SpaceId(domain), generation }
 }
 
-struct TestSeriesGrant(rtdb_budget::kernel::DatabaseId);
+struct TestSeriesGrant(rtdb_value::coord::SpaceId);
 
 impl rtdb_budget::kernel::RetirementGrant for TestSeriesGrant {
-    fn condemned_series(&self) -> rtdb_budget::kernel::DatabaseId {
+    fn condemned_series(&self) -> rtdb_value::coord::SpaceId {
         self.0
     }
 }
 
 fn condemn(generation: rtdb_keys::names::KeyName) -> TestSeriesGrant {
-    TestSeriesGrant(generation.domain)
+    TestSeriesGrant(generation.space)
 }
 
 #[async_trait]

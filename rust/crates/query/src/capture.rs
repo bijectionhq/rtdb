@@ -284,7 +284,7 @@ impl ReadCapture {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_budget::kernel::DatabaseId;
+    use rtdb_value::coord::SpaceId;
     use rtdb_fold_persisted::HeadState;
     use rtdb_fold_persisted::history::DbHead;
     use rtdb_fold_persisted::catalog::PageCache;
@@ -293,7 +293,7 @@ mod tests {
         let store: Arc<UnitStore> = Arc::new(rtdb_unit_store::memory::units());
         let storage = Arc::new(BufferPool::new(Arc::clone(&store), 1 << 20, rtdb_effects::system::monotonic()));
         let head = HeadState::empty(
-            DatabaseId([3; 32]),
+            SpaceId([3; 32]),
             DbHead::genesis([3; 16]),
             &store,
             PageCache::new(rtdb_budget::memory::MemoryBudget::new(1 << 20)),

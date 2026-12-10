@@ -678,7 +678,7 @@ async fn persist(state: &PartitionState, store: &Arc<UnitStore>) -> TrieKey {
 async fn persist_with_blooms(state: &PartitionState, store: &Arc<UnitStore>, blooms: bool) -> TrieKey {
     use rtdb_fold_persisted::catalog::{BoundedCatalog, PageCache};
     use rtdb_fold_persisted::history::DbHead;
-    use rtdb_budget::kernel::DatabaseId;
+    use rtdb_value::coord::SpaceId;
 
     let frozen = state.freeze().unwrap();
     let hi = frozen.hi();
@@ -706,7 +706,7 @@ async fn persist_with_blooms(state: &PartitionState, store: &Arc<UnitStore>, blo
     let schema = catalog.fold(&table_stats).unwrap();
     let store: Arc<UnitStore> = store.clone();
     let catalog = BoundedCatalog::empty(
-        DatabaseId([1; 32]),
+        SpaceId([1; 32]),
         schema,
         store.clone(),
         snapshot.lineage_keys().object_names().clone(),

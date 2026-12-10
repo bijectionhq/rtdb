@@ -462,11 +462,11 @@ mod tests {
         use rtdb_fold_persisted::catalog::{CatalogEvent, PageCache};
         use rtdb_fold_persisted::live::{LiveIndex, StagedWrite};
         use rtdb_fold_persisted::catalog::TableCatalog;
-        use {rtdb_value::{timestamp::Timestamp, position::TransactionKey}, rtdb_budget::kernel::DatabaseId};
+        use {rtdb_value::{timestamp::Timestamp, position::TransactionKey}, rtdb_value::coord::SpaceId};
 
         let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
         let catalog = BoundedCatalog::empty(
-            DatabaseId([3; 32]),
+            SpaceId([3; 32]),
             TableCatalog::default().with_system_tables().unwrap(),
             store.clone(),
             rtdb_keys::memory::object_name_key(),
@@ -570,12 +570,12 @@ mod tests {
         use rtdb_fold_persisted::live::TransactionBuffer;
         use rtdb_fold_persisted::catalog::PageCache;
         use rtdb_fold_persisted::history::DbHead;
-        use {rtdb_value::{id::TableRef, timestamp::Timestamp, position::TransactionKey}, rtdb_budget::kernel::DatabaseId};
+        use {rtdb_value::{id::TableRef, timestamp::Timestamp, position::TransactionKey}, rtdb_value::coord::SpaceId};
 
         let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
         let memory = MemoryBudget::new(1 << 24);
         let head = HeadState::empty(
-            DatabaseId([3; 32]),
+            SpaceId([3; 32]),
             DbHead::genesis([2; 16]),
             &store,
             PageCache::new(Arc::clone(&memory)),
@@ -634,12 +634,12 @@ mod tests {
         use rtdb_fold_persisted::catalog::PageCache;
         use rtdb_fold_persisted::history::DbHead;
         use rtdb_format::log_record::shard::PlaceRange;
-        use {rtdb_value::{id::{PlacementClass, TableRef}, timestamp::Timestamp, position::TransactionKey}, rtdb_budget::kernel::DatabaseId};
+        use {rtdb_value::{id::{PlacementClass, TableRef}, timestamp::Timestamp, position::TransactionKey}, rtdb_value::coord::SpaceId};
 
         let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
         let memory = MemoryBudget::new(1 << 24);
         let head = HeadState::empty(
-            DatabaseId([3; 32]),
+            SpaceId([3; 32]),
             DbHead::genesis([2; 16]),
             &store,
             PageCache::new(Arc::clone(&memory)),

@@ -1,4 +1,4 @@
-use {rtdb_budget::kernel::DatabaseId, crate::names::KeyName as ServiceGeneration};
+use {rtdb_value::coord::SpaceId, crate::names::KeyName as ServiceGeneration};
 use rtdb_value::error::{Anomaly, Result};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
@@ -47,7 +47,7 @@ impl Context {
 
     pub fn service_aad(self, generation: ServiceGeneration) -> Vec<u8> {
         self.bind(aad::service_prefix(
-            &generation.domain.0,
+            &generation.space.0,
             generation.generation,
         ))
     }
@@ -149,12 +149,12 @@ pub type Plaintext = ServicePlaintext;
 /// Opens a record sealed in `domain`. A destroyed generation reads as `erased_under_view`.
 pub async fn open(
     keys: &dyn KeyService,
-    domain: DatabaseId,
+    domain: SpaceId,
     context: Context,
     envelope: &[u8],
 ) -> Result<Plaintext> {
     let number = Envelope::parse(aad::SERVICE_HEADER, envelope)?.number;
-    let generation = ServiceGeneration { domain, generation: number };
+    let generation = ServiceGeneration { space: domain, generation: number };
     open_in_generation(keys, generation, context, envelope)
         .await
         .map_err(record_key_failure)
@@ -240,12 +240,12 @@ pub async fn seal_with_service(
 
 pub async fn open_with_service(
     keys: &dyn KeyService,
-    domain: DatabaseId,
+    domain: SpaceId,
     context: Context,
     envelope: &[u8],
 ) -> std::result::Result<ServicePlaintext, KeyFailure> {
     let envelope = Envelope::parse(aad::SERVICE_HEADER, envelope).map_err(KeyFailure::InvalidEnvelope)?;
-    let generation = ServiceGeneration { domain, generation: envelope.number };
+    let generation = ServiceGeneration { space: domain, generation: envelope.number };
     open_envelope(keys, generation, context, envelope).await
 }
 

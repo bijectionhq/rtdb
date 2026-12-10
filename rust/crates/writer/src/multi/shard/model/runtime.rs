@@ -35,7 +35,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use logkeeper_contract::Lsn;
-use rtdb_budget::kernel::DatabaseId;
+use rtdb_value::coord::SpaceId;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_format::event::StoredOperation;
 use rtdb_format::log_record::Record;
@@ -1191,7 +1191,7 @@ impl Runtime {
 /// An empty head of the test database: the state of a writer that has applied nothing.
 fn empty_head(store: &Arc<UnitStore>) -> HeadState {
     HeadState::empty(
-        DatabaseId([3; 32]), DbHead::genesis(META), store, PageCache::new(MemoryBudget::new(1 << 20)),
+        SpaceId([3; 32]), DbHead::genesis(META), store, PageCache::new(MemoryBudget::new(1 << 20)),
         rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys(),
     )
 }

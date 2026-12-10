@@ -5,7 +5,7 @@ use rtdb_format::trie::TrieConfig;
 use {
     rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, coord::Version, coord::Cut as Basis, position::{TransactionKey, TxId}},
     rtdb_keys::lineage::LineageKeys,
-    rtdb_budget::kernel::{DatabaseId, ObjectRef},
+    rtdb_budget::kernel::ObjectRef, rtdb_value::coord::SpaceId,
 };
 
 use crate::catalog::{CatalogTrie, TrieCatalog};
@@ -90,7 +90,7 @@ impl HeadState {
     /// The head of a database no flush has published yet: a catalog named under `database id` and an empty live index.
     /// Its registry holds the batch-time table alone, which a flush publishes though no transaction writes it.
     pub fn empty(
-        database_id: DatabaseId, meta: DbHead, store: &Arc<UnitStore>, cache: Arc<PageCache>, config: TrieConfig, lineage_keys: LineageKeys,
+        database_id: SpaceId, meta: DbHead, store: &Arc<UnitStore>, cache: Arc<PageCache>, config: TrieConfig, lineage_keys: LineageKeys,
     ) -> Self {
         let registry = TableCatalog::default().with_entries_for([rtdb_fold_core::temporal::time_map::batches_table()])
             .expect("the batch-time table is a supported name");
@@ -768,7 +768,7 @@ mod tests {
     fn empty(store: &Arc<UnitStore>) -> HeadState { empty_with(store, PageCache::new(MemoryBudget::new(1 << 20))) }
 
     fn empty_with(store: &Arc<UnitStore>, cache: Arc<PageCache>) -> HeadState {
-        HeadState::empty(DatabaseId([3; 32]), DbHead::genesis([1; 16]), store, cache, TrieConfig::default(), rtdb_keys::memory::lineage_keys())
+        HeadState::empty(SpaceId([3; 32]), DbHead::genesis([1; 16]), store, cache, TrieConfig::default(), rtdb_keys::memory::lineage_keys())
     }
 
     fn flushed_head(store: &Arc<UnitStore>) -> (HeadState, HeadState) {
@@ -915,7 +915,7 @@ mod tests {
         database_id[..16].fill(0);
         database_id[22] = 0x41;
         database_id[24] = 0x81;
-        ObjectName { database_id: DatabaseId(database_id), seq }
+        ObjectName { database_id: SpaceId(database_id), seq }
     }
 
     /// The file `flush(docs(), 3, 10)` publishes.
@@ -1075,7 +1075,7 @@ mod tests {
         assert_eq!(after_taint.meta.census_fold().moment_time(), Timestamp(35_000));
 
         let (_, giver_flushed) = flushed_head(&store);
-        let renamed = Arc::new(giver_flushed.catalog().with_catalog_id(DatabaseId([4; 32])));
+        let renamed = Arc::new(giver_flushed.catalog().with_catalog_id(SpaceId([4; 32])));
         let giver = giver_flushed.with_catalog(renamed);
         let after_flush = receiver.readmitted_with_census(Version(6), &giver, expected_census).await.unwrap();
         assert_eq!(after_flush.catalog().table_catalog().entry(&docs()).unwrap().oid, staged_oid);

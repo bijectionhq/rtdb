@@ -18,14 +18,14 @@ use rtdb_unit_store::cache::BufferPool;
 use rtdb_format::trie::TrieConfig;
 use {
     rtdb_value::{id::{EntityId, TableRef}, time::Interval, ordered::StructFields, timestamp::Timestamp, coord::Version, position::{TransactionKey, TxId}, value::Value},
-    rtdb_budget::kernel::{DatabaseId, ObjectName, ObjectRef}, rtdb_fold_persisted::catalog::publish::Publication,
+    rtdb_budget::kernel::{ObjectName, ObjectRef}, rtdb_value::coord::SpaceId, rtdb_fold_persisted::catalog::publish::Publication,
 };
 
 fn docs() -> TableRef { TableRef::new("public", "docs") }
 fn other() -> TableRef { TableRef::new("public", "other") }
 fn registry() -> rtdb_fold_persisted::catalog::TableCatalog {
     let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
-    HeadState::empty(DatabaseId([3; 32]), DbHead::genesis([1; 16]), &store, PageCache::new(MemoryBudget::new(1 << 20)), TrieConfig::default(),
+    HeadState::empty(SpaceId([3; 32]), DbHead::genesis([1; 16]), &store, PageCache::new(MemoryBudget::new(1 << 20)), TrieConfig::default(),
         rtdb_keys::memory::lineage_keys()).catalog().table_catalog().with_entries_for([docs(), other()]).unwrap()
 }
 
@@ -40,7 +40,7 @@ fn put(live: &LiveIndex, table: &TableRef, id: i64, memory: &Arc<MemoryBudget>) 
 }
 
 fn flush(table: TableRef, hi: u64, seq: u64) -> CatalogEvent {
-    let output = ObjectRef { name: ObjectName { database_id: DatabaseId([9; 32]), seq }, digest: [seq as u8; 32] };
+    let output = ObjectRef { name: ObjectName { database_id: SpaceId([9; 32]), seq }, digest: [seq as u8; 32] };
     let descriptor = publication::File {
         data: Some(publication::PhysicalObject { sealed: None, name: Some(output.name.into()), sha256: Some(output.digest.to_vec()), length: Some(64), version: None }),
         metadata: Some(publication::PhysicalObject { sealed: None,
@@ -61,7 +61,7 @@ fn flush(table: TableRef, hi: u64, seq: u64) -> CatalogEvent {
 async fn installed_head() -> HeadState {
     let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
     let memory = MemoryBudget::new(1 << 24);
-    let empty = HeadState::empty(DatabaseId([3; 32]), DbHead::genesis([1; 16]), &store,
+    let empty = HeadState::empty(SpaceId([3; 32]), DbHead::genesis([1; 16]), &store,
         PageCache::new(MemoryBudget::new(1 << 20)), TrieConfig::default(), rtdb_keys::memory::lineage_keys());
     let live = put(&put(&LiveIndex::new(None, TrieConfig::default()), &docs(), 1, &memory), &other(), 2, &memory).seal();
     let registered = empty.catalog().with_allocations_of(&registry()).unwrap();

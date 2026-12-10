@@ -2,7 +2,7 @@ use rtdb_unit_store::unit_store::UnitStore;
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
-use rtdb_budget::kernel::DatabaseId;
+use rtdb_value::coord::SpaceId;
 use rtdb_blob::key::ObjectKey;
 use rtdb_format::table_keys::TrieKey;
 use rtdb_fold_persisted::{
@@ -32,7 +32,7 @@ fn trie(key: &str, size: i64) -> CatalogTrie {
 
 fn headed(value: PartitionValue) -> Arc<PartitionState> {
     let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
-    let catalog = BoundedCatalog::empty(DatabaseId([0; 32]), value.table_catalog().as_ref().clone(), store.clone(), rtdb_keys::memory::object_name_key(), PageCache::new(rtdb_budget::memory::MemoryBudget::new(1 << 20)));
+    let catalog = BoundedCatalog::empty(SpaceId([0; 32]), value.table_catalog().as_ref().clone(), store.clone(), rtdb_keys::memory::object_name_key(), PageCache::new(rtdb_budget::memory::MemoryBudget::new(1 << 20)));
     let trie_catalog = Arc::clone(value.trie_catalog());
     let state = Arc::new(PartitionState::new(value));
     state.install_head(Arc::new(catalog), Arc::new(DbHead::genesis([0; 16])), trie_catalog);

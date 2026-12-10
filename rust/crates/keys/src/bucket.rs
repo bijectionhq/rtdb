@@ -307,7 +307,7 @@ impl BucketKeyService {
         format!(
             "keys/{}/{}/{:020}",
             self.domain,
-            hex(&generation.domain.0),
+            hex(&generation.space.0),
             generation.generation
         )
     }
@@ -315,7 +315,7 @@ impl BucketKeyService {
     fn context(&self, generation: ServiceGeneration) -> EncryptionContext {
         BTreeMap::from([
             ("domain", self.domain.to_string()),
-            ("database_id", hex(&generation.domain.0)),
+            ("database_id", hex(&generation.space.0)),
             ("generation", generation.generation.to_string()),
         ])
     }
@@ -487,7 +487,7 @@ fn hex(bytes: &[u8]) -> String {
 mod tests {
     use std::sync::atomic::{AtomicBool, Ordering};
 
-    use rtdb_budget::kernel::DatabaseId;
+    use rtdb_value::coord::SpaceId;
 
     use super::*;
     use crate::service::RetirementBackend;
@@ -520,7 +520,7 @@ mod tests {
             Medium { bucket: Arc::new(MemoryBucket::new("eu-north-1")), key: Arc::new(primary_key) },
             Medium { bucket: replica.clone(), key: Arc::new(replica_key) },
         ).await.unwrap();
-        let generation = ServiceGeneration { domain: DatabaseId([1; 32]), generation: 1 };
+        let generation = ServiceGeneration { space: SpaceId([1; 32]), generation: 1 };
         service.create(generation).await.unwrap();
 
         replica.failing.store(true, Ordering::Relaxed);

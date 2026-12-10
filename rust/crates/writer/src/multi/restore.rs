@@ -741,18 +741,18 @@ impl ForkHistory<'_> {
         if floor.position > 0 { return Ok((floor, None)); }
         let meta = &self.database.state().transactions.head().meta;
         if let Some(predecessor) = meta.succeeds_loss() {
-            let basis = meta.birth_edge().map_or(0, |edge| edge.predecessor.through.0);
+            let basis = meta.birth_edge().map_or(0, |edge| edge.through.0);
             let floor = self.loss_floor(log, observed, predecessor, basis).await?;
             return Ok((floor, Some(RestoreCutProof::DeclaredLoss)));
         }
         let Some(edge) = meta.birth_edge() else { return Ok((floor, None)); };
-        if log.scoped_heads.is_none() && self.unwoken_birth(observed, edge.predecessor.through.0) {
+        if log.scoped_heads.is_none() && self.unwoken_birth(observed, edge.through.0) {
             return self.unwoken_fork_floor().await;
         }
-        let birth = self.fork_birth_proof(log, observed, edge.predecessor.through.0).await?;
+        let birth = self.fork_birth_proof(log, observed, edge.through.0).await?;
         let fork = birth.forked().ok_or_else(invalid_restore)?;
         let cut = fork.branch().ok_or_else(invalid_restore)?;
-        if fork.child().0 != log.database().into_bytes() || cut.cut.basis.version.0 > edge.predecessor.through.0 {
+        if fork.child().0 != log.database().into_bytes() || cut.cut.basis.version.0 > edge.through.0 {
             return Err(invalid_restore());
         }
         let floor = RestorableFloor { position: cut.cut.basis.version.0, time_micros: cut.time_micros() };
@@ -860,7 +860,7 @@ impl ForkHistory<'_> {
     pub fn at_restore_head(&self, position: u64) -> bool {
         let head = self.database.state().transactions.head();
         let current = self.surviving_position(head.cut().basis.position());
-        position >= current || head.meta.birth_edge().is_some_and(|edge| current == edge.predecessor.through.0)
+        position >= current || head.meta.birth_edge().is_some_and(|edge| current == edge.through.0)
     }
 
     pub async fn exact_restore_cut(&self, log: &DatabaseLog, to: TerminalCut) -> Result<(Option<Timestamp>, Option<RestoreCutProof>)> {
@@ -876,7 +876,7 @@ impl ForkHistory<'_> {
         if position < floor.position || restores.iter().any(|restore| restore.position < position && position < restore.at) {
             return Err(retired_restore_cut());
         }
-        let at_birth = head.meta.birth_edge().is_some_and(|edge| position <= edge.predecessor.through.0);
+        let at_birth = head.meta.birth_edge().is_some_and(|edge| position <= edge.through.0);
         let at_inherited_floor = position == floor.position && (at_birth || inherited.is_some());
         let time = if at_inherited_floor && (inherited.is_some() || floor.time_micros.is_some()) {
             floor.time_micros.map(Timestamp)

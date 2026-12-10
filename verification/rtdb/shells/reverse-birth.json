@@ -66,7 +66,7 @@
       ],
       "require": {
         "the birth batch is archived with its original seal and opening": "let birth = first == segment\\.genesis\\.base && self\\.birth_segment\\(segment\\);\\s*if birth != openings\\.first\\(\\)\\.is_some_and\\(\\|frame\\| frame\\.header\\.birth\\(\\)\\.is_some\\(\\)\\) \\{ return Err\\(invalid_evidence\\(\\)\\); \\}\\s*let bytes = seal_pack::encode\\(&segment\\.genesis, &seals, &openings\\)\\?;[\\s\\S]*?archive\\.keep\\(publication\\.store\\.as_ref\\(\\), range, bytes\\)\\.await\\?;\\s*publication\\.keys\\.publish\\(\\)\\.await\\?;\\s*archive\\.repair_pack_name\\(&pack, options\\.units\\.keys\\(\\), &publication\\.keys\\)\\.await\\?;\\s*archive\\.publish\\(pack\\)\\.await\\?;",
-        "a fork child's birth segment starts one past its birth edge": "if\\s+let\\s+Some\\(edge\\)\\s*=\\s*meta\\.birth_edge\\(\\)\\s*\\{\\s*edge\\.predecessor\\.through\\.0\\.checked_add\\(1\\)\\s*==\\s*Some\\(segment\\.genesis\\.base\\.0\\)"
+        "a fork child's birth segment starts one past its birth edge": "if\\s+let\\s+Some\\(edge\\)\\s*=\\s*meta\\.birth_edge\\(\\)\\s*\\{\\s*edge\\.through\\.0\\.checked_add\\(1\\)\\s*==\\s*Some\\(segment\\.genesis\\.base\\.0\\)"
       }
     },
     {

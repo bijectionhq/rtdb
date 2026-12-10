@@ -271,7 +271,7 @@ impl Forks<'_> {
             let meta = &head.meta;
             let edge = meta.fork_edge();
             let at = meta.fork_caps().iter().map(|cap| cap.at)
-                .chain(edge.map(|edge| edge.predecessor.through.0)).max();
+                .chain(edge.map(|edge| edge.through.0)).max();
             let Some(at) = at else { return Ok(false) };
             let writer_epoch = self.database.authority()?;
             if rtdb_maintenance::capped_files_remain(head.catalog(), at).await?
@@ -397,7 +397,7 @@ impl<'a> ForkHistory<'a> {
             position = position.min(held);
         }
         // The annex records a sealed cut from this database's own log. Its birth proof covers the inherited boundary.
-        if head.meta.birth_edge().is_some_and(|edge| position <= edge.predecessor.through.0) {
+        if head.meta.birth_edge().is_some_and(|edge| position <= edge.through.0) {
             return Ok(RestorableFloor::default());
         }
         for restore in head.meta.restores() {

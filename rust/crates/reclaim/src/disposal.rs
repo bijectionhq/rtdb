@@ -250,7 +250,7 @@ mod tests {
 
         match disposal_verdict(&ev) {
             DisposalVerdict::Gone(grant) => {
-                assert_eq!(grant.condemned_series(), rtdb_budget::kernel::catalog_database_id(*DB.as_bytes()));
+                assert_eq!(grant.condemned_series(), rtdb_value::coord::SpaceId::catalog(DB.into()));
             }
             other => panic!("expected Gone, got {other:?}"),
         }

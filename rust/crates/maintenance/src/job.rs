@@ -392,14 +392,14 @@ pub fn plan_compaction_jobs(tries: &TableTries, base: Version, masked: bool, fol
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use rtdb_budget::kernel::{DatabaseId, ObjectRef};
+    use {rtdb_budget::kernel::ObjectRef, rtdb_value::coord::SpaceId};
 
     use super::*;
 
     /// A level-1 file admitted at position 1.
     pub(crate) fn input(seq: u64, class: FileClass, cap: Option<Timestamp>) -> CompactionInput {
-        let name = ObjectName { database_id: DatabaseId([1; 32]), seq };
-        let metadata = ObjectName { database_id: DatabaseId([2; 32]), seq };
+        let name = ObjectName { database_id: SpaceId([1; 32]), seq };
+        let metadata = ObjectName { database_id: SpaceId([2; 32]), seq };
         CompactionInput {
             meta: FileMeta { object: ObjectRef { name, digest: [0; 32] }, level: 1, part: Vec::new(), class },
             admitted: Version(1),

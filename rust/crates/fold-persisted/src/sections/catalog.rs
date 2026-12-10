@@ -1,5 +1,5 @@
 use prost::Message;
-use {rtdb_budget::kernel::{DatabaseId as KernelDatabaseId, ObjectName}, crate::catalog::publish::RootPublish as KernelRootPublish};
+use {rtdb_budget::kernel::ObjectName, rtdb_value::coord::SpaceId, crate::catalog::publish::RootPublish as KernelRootPublish};
 use rtdb_format::catalog::entry::DroppedSketches;
 use rtdb_value::schema::{Schema, SchemaId};
 use crate::catalog::{PublishRecord, proto as catalog_pb};
@@ -152,7 +152,7 @@ impl TryFrom<proto::Removed> for Removed {
         let names = removed.names.into_iter().map(|name| {
             let database_id = name.database_id
                 .and_then(|bytes| bytes.try_into().ok())
-                .map(KernelDatabaseId)
+                .map(SpaceId)
                 .ok_or_else(|| invalid("A removed object requires a 32-byte database id"))?;
             let seq = name.sequence.ok_or_else(|| invalid("A removed object requires its sequence"))?;
             Ok(ObjectName { database_id, seq })
@@ -255,7 +255,7 @@ mod tests {
     use {rtdb_budget::kernel::ObjectRef, crate::catalog::publish::Publication};
 
     fn name(seq: u64) -> ObjectName {
-        ObjectName { database_id: KernelDatabaseId([9; 32]), seq }
+        ObjectName { database_id: SpaceId([9; 32]), seq }
     }
 
     fn publication() -> PublishRecord {

@@ -9,7 +9,7 @@ use rtdb_format::table_keys::TableSlug;
 use {
     rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, coord::Version},
     rtdb_keys::lineage::ObjectNameKey,
-    rtdb_budget::kernel::{DatabaseId, ObjectName, ObjectRef}, rtdb_value::hash::Digest,
+    rtdb_budget::kernel::{ObjectName, ObjectRef}, rtdb_value::coord::SpaceId, rtdb_value::hash::Digest,
 };
 use serde::Serialize;
 
@@ -57,7 +57,7 @@ const META_PAGE_BYTES: usize = if cfg!(test) { 32 } else { 256 << 10 };
 
 #[derive(Clone, Debug)]
 pub(super) struct RootImage {
-    pub(super) database_id: DatabaseId,
+    pub(super) database_id: SpaceId,
     pub(super) at: Version,
     pub(super) next_page: u64,
     pub(super) fold: FoldImage,
@@ -73,7 +73,7 @@ pub(super) struct RootImage {
 }
 
 impl RootImage {
-    pub(super) fn empty(database_id: DatabaseId) -> Self {
+    pub(super) fn empty(database_id: SpaceId) -> Self {
         Self {
             database_id, at: Version(0), next_page: 0, fold: FoldImage::default(),
             head: HeadImage::default(), census: CensusPages::default(), schema_page: SchemaImage::default(), stats_page: StatsImage::default(),
@@ -353,7 +353,7 @@ impl BoundedCatalog {
     /// The image must be one whose pages are all stored, as an installed one's are.
     /// The child's own positions run from `basis` up, so the image stands at `basis`: the `Publish` records above the
     /// parent root's cut that it folded are the parent's, and their files are judged by their data-through.
-    pub fn reincarnate(&self, child: DatabaseId, basis: Version) -> Self {
+    pub fn reincarnate(&self, child: SpaceId, basis: Version) -> Self {
         let mut next = self.clone();
         next.tables.clear_pruning_frontiers();
         next.root.database_id = child;

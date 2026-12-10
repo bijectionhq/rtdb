@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use {rtdb_budget::kernel::{DatabaseId, RetirementGrant}, crate::names::KeyName};
+use {rtdb_budget::kernel::RetirementGrant, rtdb_value::coord::SpaceId, crate::names::KeyName};
 use rtdb_seal::{Binding, KeyMaterial, KeySource, NonceMode, Record, Sealed};
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
@@ -25,11 +25,11 @@ const RECORD_HEADER: &[u8; 6] = b"RTDBR1";
 pub struct DatabaseKeys {
     service: Arc<dyn KeyService>,
     database: Uuid,
-    domain: DatabaseId,
+    domain: SpaceId,
 }
 
 impl DatabaseKeys {
-    pub fn new(service: Arc<dyn KeyService>, database: Uuid, domain: DatabaseId) -> Self {
+    pub fn new(service: Arc<dyn KeyService>, database: Uuid, domain: SpaceId) -> Self {
         Self { service, database, domain }
     }
 
@@ -41,12 +41,12 @@ impl DatabaseKeys {
         self.database
     }
 
-    pub fn domain(&self) -> DatabaseId {
+    pub fn domain(&self) -> SpaceId {
         self.domain
     }
 
     pub fn name(&self, generation: u64) -> KeyName {
-        KeyName { domain: self.domain, generation }
+        KeyName { space: self.domain, generation }
     }
 
     /// Mints generation `generation` densely: generation 1 is always first, and any `generation > 1`
@@ -245,7 +245,7 @@ fn typed_wrap_context<S: KeySource>(name: KeyName, binding: &Binding) -> Vec<u8>
     let mut ctx = Vec::with_capacity(S::DOMAIN.len() + 1 + 32 + 8 + binding.as_bytes().len());
     ctx.extend_from_slice(S::DOMAIN.as_bytes());
     ctx.push(0);
-    ctx.extend_from_slice(&name.domain.0);
+    ctx.extend_from_slice(&name.space.0);
     ctx.extend_from_slice(&name.generation.to_be_bytes());
     ctx.extend_from_slice(binding.as_bytes());
     ctx
@@ -260,9 +260,9 @@ mod tests {
         TraceOutcome,
     };
 
-    struct SeriesGrant(DatabaseId);
+    struct SeriesGrant(SpaceId);
     impl RetirementGrant for SeriesGrant {
-        fn condemned_series(&self) -> DatabaseId {
+        fn condemned_series(&self) -> SpaceId {
             self.0
         }
     }
@@ -270,7 +270,7 @@ mod tests {
     #[tokio::test]
     async fn dense_minting_enforces_no_gaps_and_three_way_states() {
         let (service, _retirement) = LocalKeyService::default().with_retirement::<SeriesGrant>();
-        let domain = DatabaseId([11; 32]);
+        let domain = SpaceId([11; 32]);
         let keys = DatabaseKeys::new(service, Uuid::from_bytes([11; 16]), domain);
 
         assert_eq!(keys.state(1).await.unwrap(), GenerationState::Absent);
@@ -289,8 +289,8 @@ mod tests {
     #[tokio::test]
     async fn destroy_series_walks_dense_prefix_retries_idempotently_and_checks_grant_and_service() {
         let (service, retirement) = LocalKeyService::default().with_retirement::<SeriesGrant>();
-        let domain_a = DatabaseId([21; 32]);
-        let domain_b = DatabaseId([22; 32]);
+        let domain_a = SpaceId([21; 32]);
+        let domain_b = SpaceId([22; 32]);
         let keys_a = DatabaseKeys::new(Arc::clone(&service) as Arc<dyn KeyService>, Uuid::from_bytes([21; 16]), domain_a);
         let keys_b = DatabaseKeys::new(Arc::clone(&service) as Arc<dyn KeyService>, Uuid::from_bytes([22; 16]), domain_b);
 
@@ -348,7 +348,7 @@ mod tests {
             let (raw, retirement) = LocalKeyService::default().with_retirement::<SeriesGrant>();
             let retirement = retirement.faulty(&consultation, process);
             let decorated = Arc::clone(retirement.service());
-            let domain = DatabaseId([31; 32]);
+            let domain = SpaceId([31; 32]);
             let keys = DatabaseKeys::new(decorated, Uuid::from_bytes([31; 16]), domain);
 
             keys.create_next().await.unwrap();
@@ -373,7 +373,7 @@ mod tests {
     #[tokio::test]
     async fn typed_record_sealing_round_trips_and_separates_purposes() {
         let (service, retirement) = LocalKeyService::default().with_retirement::<SeriesGrant>();
-        let domain = DatabaseId([41; 32]);
+        let domain = SpaceId([41; 32]);
         let keys = DatabaseKeys::new(service, Uuid::from_bytes([41; 16]), domain);
         keys.create_next().await.unwrap();
 

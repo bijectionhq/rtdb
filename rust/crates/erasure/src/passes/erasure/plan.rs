@@ -379,7 +379,7 @@ async fn reach_tables(catalog: &BoundedCatalog, tables: &[TableRef], reached: &m
 #[cfg(test)]
 mod tests {
     use rtdb_format::trie::proto::{ArtefactRecord, TemporalMetadata, TrieMetadata};
-    use {rtdb_value::id::Iid, rtdb_budget::kernel::{DatabaseId, ObjectName}};
+    use {rtdb_value::id::Iid, rtdb_budget::kernel::ObjectName, rtdb_value::coord::SpaceId};
 
     use super::*;
 
@@ -409,11 +409,11 @@ mod tests {
     }
 
     fn object(seq: u64) -> publication::PhysicalObject {
-        publication::PhysicalObject { name: Some(ObjectName { database_id: DatabaseId([1; 32]), seq }.into()), ..Default::default() }
+        publication::PhysicalObject { name: Some(ObjectName { database_id: SpaceId([1; 32]), seq }.into()), ..Default::default() }
     }
 
     fn key(seq: u64) -> ObjectKey {
-        ObjectKey::new(published_object_key(ObjectName { database_id: DatabaseId([1; 32]), seq }).unwrap()).unwrap()
+        ObjectKey::new(published_object_key(ObjectName { database_id: SpaceId([1; 32]), seq }).unwrap()).unwrap()
     }
 
     /// A derived file of object `seq`, recorded as `record`, planned when the issuer's ledger's newest entry was `newest`.

@@ -219,8 +219,8 @@ mod tests {
 
     struct Condemned;
     impl RetirementGrant for Condemned {
-        fn condemned_series(&self) -> rtdb_budget::kernel::DatabaseId {
-            rtdb_budget::kernel::DatabaseId([1; 32])
+        fn condemned_series(&self) -> rtdb_value::coord::SpaceId {
+            rtdb_value::coord::SpaceId([1; 32])
         }
     }
 
@@ -228,7 +228,7 @@ mod tests {
     async fn a_clone_of_a_local_key_service_sees_the_keys_the_original_creates_and_destroys() {
         let original = LocalKeyService::new();
         let (opened, retirement) = original.clone().with_retirement::<Condemned>();
-        let generation = ServiceGeneration { domain: rtdb_budget::kernel::DatabaseId([1; 32]), generation: 7 };
+        let generation = ServiceGeneration { space: rtdb_value::coord::SpaceId([1; 32]), generation: 7 };
         original.create(generation).await.unwrap();
         assert_eq!(opened.state(generation).await.unwrap(), GenerationState::Live);
         retirement.destroy_generation(generation).await.unwrap();

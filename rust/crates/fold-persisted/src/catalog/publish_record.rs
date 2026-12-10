@@ -1,6 +1,6 @@
 use prost::Message;
 use rtdb_format::{IID_PREFIX_BYTES, IidPrefixRange, trie::{FileClass, FileMeta}};
-use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, coord::{Lsn, Version}}, rtdb_budget::kernel::{self, DatabaseId, ObjectRef}, rtdb_value::hash::Digest};
+use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, coord::{Lsn, Version}}, rtdb_budget::kernel::{self, ObjectRef}, rtdb_value::coord::SpaceId, rtdb_value::hash::Digest};
 use rtdb_keys::names::{LineageId, UnitSeal};
 use sha2::{Digest as _, Sha256};
 
@@ -140,7 +140,7 @@ impl TryFrom<publication::ObjectName> for kernel::ObjectName {
 
     fn try_from(wire: publication::ObjectName) -> Result<Self> {
         Ok(Self {
-            database_id: DatabaseId(digest(wire.database_id, "object name database id")?),
+            database_id: SpaceId(digest(wire.database_id, "object name database id")?),
             seq: wire.sequence.ok_or_else(|| missing("object name sequence"))?,
         })
     }
@@ -510,7 +510,7 @@ mod tests {
         );
     }
 
-    fn name(seq: u64) -> kernel::ObjectName { kernel::ObjectName { database_id: DatabaseId([3; 32]), seq } }
+    fn name(seq: u64) -> kernel::ObjectName { kernel::ObjectName { database_id: SpaceId([3; 32]), seq } }
 
     fn descriptor(seq: u64, key: TrieKey) -> publication::File {
         publication::File {

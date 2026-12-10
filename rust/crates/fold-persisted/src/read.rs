@@ -231,7 +231,7 @@ pub fn within_floor(cut: Cut, floor: Timestamp) -> Result<()> {
 pub fn over_bare_snapshot(snapshot: Snapshot) -> Read {
     let store: Arc<UnitStore> = Arc::new(rtdb_unit_store::memory::units());
     let catalog = crate::catalog::BoundedCatalog::empty(
-        rtdb_budget::kernel::DatabaseId([0; 32]), snapshot.table_catalog().clone(), store, snapshot.lineage_keys().object_names().clone(),
+        rtdb_value::coord::SpaceId([0; 32]), snapshot.table_catalog().clone(), store, snapshot.lineage_keys().object_names().clone(),
         crate::catalog::PageCache::new(rtdb_budget::memory::MemoryBudget::new(1 << 20)),
     );
     let root = HeadState::new(snapshot, Arc::new(catalog), Arc::new(DbHead::genesis([0; 16])));
@@ -243,7 +243,7 @@ mod tests {
     use rtdb_value::error::HISTORY_WINDOW;
     use std::collections::BTreeMap;
 
-    use {rtdb_value::{id::Iid, coord::Cut as Basis}, rtdb_budget::kernel::DatabaseId};
+    use {rtdb_value::{id::Iid, coord::Cut as Basis}, rtdb_value::coord::SpaceId};
 
     use super::*;
     use crate::catalog::PageCache;
@@ -251,7 +251,7 @@ mod tests {
 
     fn head() -> HeadState {
         let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
-        HeadState::empty(DatabaseId([7; 32]), DbHead::genesis([7; 16]), &store,
+        HeadState::empty(SpaceId([7; 32]), DbHead::genesis([7; 16]), &store,
             PageCache::new(rtdb_budget::memory::MemoryBudget::new(1 << 20)), Default::default(), rtdb_keys::memory::lineage_keys())
     }
 

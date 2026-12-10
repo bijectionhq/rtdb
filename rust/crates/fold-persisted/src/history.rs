@@ -296,9 +296,9 @@ impl IndexHead {
 
     pub fn ancestors(&self) -> &[rtdb_fold_core::ancestry::Ancestor] { self.lineage.ancestors() }
 
-    pub fn birth_edge(&self) -> Option<rtdb_budget::kernel::ForkEdge> { self.lineage.birth_edge() }
+    pub fn birth_edge(&self) -> Option<crate::catalog::publish::ForkEdge> { self.lineage.birth_edge() }
 
-    pub fn fork_edge(&self) -> Option<rtdb_budget::kernel::ForkEdge> { self.lineage.edge() }
+    pub fn fork_edge(&self) -> Option<crate::catalog::publish::ForkEdge> { self.lineage.edge() }
 
     pub fn succeeds_loss(&self) -> Option<[u8; 16]> { self.lineage.succeeds_loss() }
 

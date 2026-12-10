@@ -3,7 +3,7 @@ use std::{collections::{BTreeMap, HashSet}, sync::Arc};
 
 use bytes::Bytes;
 use imbl::{OrdMap, ordmap::DiffItem};
-use rtdb_budget::kernel::{DatabaseId, ObjectName};
+use {rtdb_budget::kernel::ObjectName, rtdb_value::coord::SpaceId};
 use rtdb_seal::layout::FIXED;
 use rtdb_value::hash::Digest;
 use rtdb_keys::lineage::ObjectNameKey;
@@ -250,7 +250,7 @@ enum SnapshotPage {
     },
 }
 
-fn snapshot_key(catalog_id: DatabaseId, names: &ObjectNameKey, digest: &Digest) -> Result<ObjectKey> {
+fn snapshot_key(catalog_id: SpaceId, names: &ObjectNameKey, digest: &Digest) -> Result<ObjectKey> {
     ObjectKey::new(format!("catalog/{}/census-{}", hex(&catalog_id.0), hex(&names.name(digest))))
         .map_err(|error| Anomaly::from_code(crate::errors::PAGE_KEY, error.to_string()))
 }
@@ -301,7 +301,7 @@ pub(super) async fn write_snapshot(
 
 fn read_snapshot_rows<'a>(
     store: &'a PageStore,
-    catalog_id: DatabaseId,
+    catalog_id: SpaceId,
     digest: Digest,
     path: &'a mut Vec<u8>,
     rows: &'a mut OrdMap<RowId, Row>,

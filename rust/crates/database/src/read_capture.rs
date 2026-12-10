@@ -150,7 +150,7 @@ fn empty_fold(database: [u8; 16], store: &Arc<UnitStore>) -> HeadState {
     let mut raw = [0u8; 32];
     raw[..16].copy_from_slice(&database);
     HeadState::empty(
-        rtdb_budget::kernel::DatabaseId(raw),
+        rtdb_value::coord::SpaceId(raw),
         rtdb_fold_persisted::history::DbHead::genesis(database),
         store,
         rtdb_fold_persisted::catalog::PageCache::new(rtdb_budget::memory::MemoryBudget::new(1 << 20)),

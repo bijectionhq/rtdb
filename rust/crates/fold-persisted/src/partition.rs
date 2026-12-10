@@ -394,7 +394,7 @@ mod tests {
         let mut fold = crate::catalog::FoldImage::default();
         fold.fold_publish(Timestamp(1_000), std::time::Duration::from_micros(500), None);
         let catalog = BoundedCatalog::empty(
-            rtdb_budget::kernel::DatabaseId([7; 32]), state.value().table_catalog().as_ref().clone(), store.clone(),
+            rtdb_value::coord::SpaceId([7; 32]), state.value().table_catalog().as_ref().clone(), store.clone(),
             rtdb_keys::memory::lineage_keys().object_names().clone(), crate::catalog::PageCache::new(rtdb_budget::memory::MemoryBudget::new(1 << 20)),
         ).with_fold(fold);
         let meta = DbHead::genesis([7; 16])

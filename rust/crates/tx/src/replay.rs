@@ -16,7 +16,7 @@ use rtdb_value::id::Place;
 use crate::transact::{Receipt, TransactState, TransactionRecord};
 use {
     rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, coord::Version, position::TransactionKey},
-    rtdb_budget::kernel::{Cut, ForkEdge, ObjectRef}, rtdb_fold_persisted::catalog::publish::RootPublish,
+    rtdb_budget::kernel::ObjectRef, rtdb_fold_persisted::catalog::publish::{ForkEdge, RootPublish},
 };
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
@@ -816,7 +816,7 @@ impl Committed {
         {
             let materialized: rtdb_history::lineage::ForkMaterialized = section.decode()?;
             let head = self.transactions.head();
-            if head.meta.fork_edge().is_some_and(|edge| edge.predecessor.through.0 <= materialized.at.0)
+            if head.meta.fork_edge().is_some_and(|edge| edge.through.0 <= materialized.at.0)
                 && head.meta.fork_caps().iter().all(|cap| cap.at <= materialized.at.0)
             {
                 let localized = head.localize_fork_pages().await?;
@@ -982,10 +982,8 @@ impl Committed {
             let parent = Uuid::from(fork.parent());
             let catalog = fork.catalog();
             let expected = ForkEdge {
-                predecessor: Cut {
-                    database_id: rtdb_fold_persisted::catalog::database_id(parent),
-                    through: Version(catalog.through.0),
-                },
+                predecessor: rtdb_fold_persisted::catalog::database_id(parent),
+                through: Version(catalog.through.0),
                 evidence: catalog.root,
             };
             if self.root.is_some() || Some(frame_version.0) != catalog.through.0.checked_add(1)
@@ -1043,9 +1041,9 @@ impl Committed {
                             let meta = &self.transactions.head().meta;
                             let matches_basis = match proof {
                                 RestoreCutProof::ForkBirth(_) => meta.succeeds_loss().is_none()
-                                    && meta.birth_edge().is_some_and(|edge| position.0 <= edge.predecessor.through.0),
+                                    && meta.birth_edge().is_some_and(|edge| position.0 <= edge.through.0),
                                 RestoreCutProof::DeclaredLoss => meta.succeeds_loss().is_some()
-                                    && position.0 == meta.birth_edge().map_or(0, |edge| edge.predecessor.through.0),
+                                    && position.0 == meta.birth_edge().map_or(0, |edge| edge.through.0),
                                 _ => true,
                             };
                             if scope.database != self.transactions.head().cut().basis.database_id()

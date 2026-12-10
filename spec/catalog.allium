@@ -1,4 +1,6 @@
 -- allium: 3
+-- A fork records the predecessor catalog space, the version it inherits, and the root evidence.
+-- Catalog pages and roots are named in the catalog space of their database and shard.
 -- A root publication records a logical version frontier and the physical log position it covers.
 -- A complete-table pruning publication folds a horizon into the table's catalog root evidence.
 -- A newly introduced set of files from a fork or a shard merge invalidates inherited pruning evidence.

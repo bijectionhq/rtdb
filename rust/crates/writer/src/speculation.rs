@@ -598,7 +598,7 @@ fn pending_error() -> Anomaly {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_budget::{kernel::DatabaseId, memory::MemoryBudget};
+    use {rtdb_value::coord::SpaceId, rtdb_budget::memory::MemoryBudget};
     use rtdb_fold_persisted::catalog::PageCache;
     use rtdb_tx::{
         decide::WriteContext,
@@ -612,7 +612,7 @@ mod tests {
 
     fn speculative(store: &Arc<UnitStore>) -> SpeculativeHead {
         let head = HeadState::empty(
-            DatabaseId([3; 32]),
+            SpaceId([3; 32]),
             DbHead::genesis([1; 16]),
             store,
             PageCache::new(MemoryBudget::new(1 << 20)),
@@ -820,7 +820,7 @@ mod tests {
         ));
         head_state.acknowledge(2).unwrap();
 
-        let input = ObjectName { database_id: DatabaseId([3; 32]), seq: 0 };
+        let input = ObjectName { database_id: SpaceId([3; 32]), seq: 0 };
         let record = PublishRecord::new(
             &Publication {
                 table_oid: 1,

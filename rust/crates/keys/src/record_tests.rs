@@ -2,7 +2,7 @@ use super::{
     BucketKeyService, Context, KeyService, StorageDomain, open, seal_record,
     sealed_record_size_bound, stored_frame_digest,
 };
-use {rtdb_budget::kernel::DatabaseId, crate::names::KeyName as ServiceGeneration};
+use {rtdb_value::coord::SpaceId, crate::names::KeyName as ServiceGeneration};
 use sha2::{Digest, Sha256};
 
 #[tokio::test]
@@ -11,7 +11,7 @@ async fn generation_envelopes_authenticate_the_record_kind_and_coordinate() {
         .await
         .unwrap();
     let generation = ServiceGeneration {
-        domain: DatabaseId([17; 32]),
+        space: SpaceId([17; 32]),
         generation: 2,
     };
     kms.create(generation).await.unwrap();
@@ -58,7 +58,7 @@ async fn generation_envelopes_authenticate_the_record_kind_and_coordinate() {
             sealed_record_size_bound(&kms, b"row".len()),
             Some(frame.len())
         );
-        let clear = open(&kms, generation.domain, context, frame)
+        let clear = open(&kms, generation.space, context, frame)
             .await
             .unwrap();
         assert_eq!(clear.generation, generation);
@@ -66,7 +66,7 @@ async fn generation_envelopes_authenticate_the_record_kind_and_coordinate() {
         let expected_digest: [u8; 32] = Sha256::digest(frame).into();
         assert_eq!(stored_frame_digest(frame), expected_digest);
         for &other in contexts.iter().take(index) {
-            assert!(open(&kms, generation.domain, other, frame).await.is_err());
+            assert!(open(&kms, generation.space, other, frame).await.is_err());
         }
     }
 }

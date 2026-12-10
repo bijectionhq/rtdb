@@ -63,6 +63,28 @@ impl From<DatabaseId> for uuid::Uuid {
     fn from(id: DatabaseId) -> Self { Self::from_bytes(id.0) }
 }
 
+/// The namespace of a database or shard catalog, or of a producer's object allocations.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct SpaceId(pub [u8; 32]);
+
+impl SpaceId {
+    pub fn catalog(database: DatabaseId) -> Self {
+        use sha2::{Digest, Sha256};
+
+        let mut digest = Sha256::new();
+        digest.update(b"rtdb.db.catalog-database-id.v1");
+        digest.update(database.0);
+        Self(digest.finalize().into())
+    }
+
+    pub fn producer(allocation: uuid::Uuid) -> Self {
+        let mut bytes = [0; 32];
+        bytes[16..].copy_from_slice(allocation.as_bytes());
+        Self(bytes)
+    }
+}
+
 /// The log identity a submission binds.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]
 pub struct LogId([u8; 32]);
@@ -201,6 +223,21 @@ pub struct TerminalCut {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn catalog_and_producer_spaces_preserve_their_name_bytes() {
+        let database = DatabaseId(std::array::from_fn(|index| index as u8));
+        assert_eq!(SpaceId::catalog(database).0, [
+            0xc6, 0xc0, 0xb7, 0x12, 0x33, 0x12, 0x53, 0x6c,
+            0x56, 0x2d, 0x38, 0xab, 0x19, 0xa4, 0x8f, 0x20,
+            0x3e, 0xd0, 0x87, 0x15, 0xd5, 0x46, 0xfb, 0xf2,
+            0x82, 0xdf, 0x78, 0x66, 0x30, 0xb5, 0xe4, 0x9e,
+        ]);
+        assert_eq!(SpaceId::producer(database.uuid()).0, [
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
+        ]);
+    }
+
     #[test]
     fn log_id_preserves_submission_binding_bytes() {
         let database = DatabaseId(std::array::from_fn(|index| index as u8));

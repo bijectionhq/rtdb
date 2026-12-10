@@ -235,7 +235,7 @@ pub(crate) fn dispatch(
 mod tests {
     use std::sync::Arc;
 
-    use rtdb_budget::{kernel::{DatabaseId, ObjectName}, memory::MemoryBudget};
+    use {rtdb_budget::kernel::ObjectName, rtdb_value::coord::SpaceId, rtdb_budget::memory::MemoryBudget};
     use rtdb_fold_persisted::catalog::publish::Publication;
     use rtdb_fold_core::erasure::LedgerMark;
     use rtdb_fold_persisted::{
@@ -280,7 +280,7 @@ mod tests {
         let memory = MemoryBudget::new(1 << 24);
         let buffers = Arc::new(BufferPool::new(Arc::clone(&store), 1 << 20, rtdb_effects::system::monotonic()));
         let head = HeadState::empty(
-            DatabaseId([3; 32]),
+            SpaceId([3; 32]),
             DbHead::genesis([1; 16]),
             &store,
             PageCache::new(Arc::clone(&memory)),
@@ -387,7 +387,7 @@ mod tests {
         assert_eq!(receipt.outcome, Outcome::Then);
 
         // 3. Publication arm: horizon above compaction_horizon is refused; empty publication is decided by the catalog.
-        let input = ObjectName { database_id: DatabaseId([3; 32]), seq: 0 };
+        let input = ObjectName { database_id: SpaceId([3; 32]), seq: 0 };
         let above_horizon = PublishRecord::new(
             &Publication {
                 table_oid: 1,

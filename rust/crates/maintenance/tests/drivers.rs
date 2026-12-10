@@ -7,11 +7,11 @@ use rtdb_fold_persisted::catalog::{BoundedCatalog, CatalogEvent, PageCache};
 use rtdb_fold_persisted::catalog::Decision;
 use rtdb_fold_persisted::catalog::TableCatalog;
 use rtdb_maintenance::{CatalogSource, CompactionDriver, CompactionExecutor, CompactionJob, CompactionPublisher, CycleDriver, CycleWorker, available_jobs};
-use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, coord::Version}, rtdb_budget::kernel::{DatabaseId, ObjectName, ObjectRef}, rtdb_fold_persisted::catalog::publish::Publication};
+use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, coord::Version}, rtdb_budget::kernel::{ObjectName, ObjectRef}, rtdb_value::coord::SpaceId, rtdb_fold_persisted::catalog::publish::Publication};
 use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
 
-fn name(seq: u64) -> ObjectName { ObjectName { database_id: DatabaseId([7; 32]), seq } }
+fn name(seq: u64) -> ObjectName { ObjectName { database_id: SpaceId([7; 32]), seq } }
 
 /// The descriptor of a file named `seq` under `key`.
 fn descriptor(seq: u64, key: &TrieKey) -> publication::File {
@@ -31,7 +31,7 @@ struct Catalogs { catalog: Mutex<Arc<BoundedCatalog>>, calls: AtomicUsize }
 impl Catalogs {
     fn new() -> Arc<Self> {
         let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
-        let catalog = BoundedCatalog::empty(DatabaseId([1; 32]), TableCatalog::default().with_entries_for([TableRef::new("public", "foo")]).unwrap(), store.clone(), rtdb_keys::memory::object_name_key(), PageCache::new(rtdb_budget::memory::MemoryBudget::new(1 << 20)));
+        let catalog = BoundedCatalog::empty(SpaceId([1; 32]), TableCatalog::default().with_entries_for([TableRef::new("public", "foo")]).unwrap(), store.clone(), rtdb_keys::memory::object_name_key(), PageCache::new(rtdb_budget::memory::MemoryBudget::new(1 << 20)));
         Arc::new(Self { catalog: Mutex::new(Arc::new(catalog)), calls: AtomicUsize::new(0) })
     }
 

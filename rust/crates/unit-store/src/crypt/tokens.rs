@@ -9,7 +9,7 @@ use rtdb_crypto::symmetric::fill_random;
 use {
     rtdb_value::{labels::LabelScope, error::{Anomaly, Kind, NotFoundKind, Result}, timestamp::Timestamp, coord::{Cut as Basis, PageToken}},
     rtdb_keys::claims::{Claim, ClaimBinding, ClaimEvidence, ClaimVerifier},
-    rtdb_budget::kernel::DatabaseId,
+    rtdb_value::coord::SpaceId,
 };
 use uuid::Uuid;
 use zeroize::Zeroizing;
@@ -60,7 +60,7 @@ impl TokenKey {
 
     pub fn encode(&self) -> Vec<u8> {
         let mut bytes = KEY_FORMAT.to_vec();
-        bytes.extend_from_slice(&self.generation.domain.0);
+        bytes.extend_from_slice(&self.generation.space.0);
         bytes.extend_from_slice(&self.generation.generation.to_be_bytes());
         bytes.extend_from_slice(&self.wrapped);
         bytes
@@ -78,7 +78,7 @@ impl TokenKey {
             return Err(invalid_metadata());
         }
         let generation = ServiceGeneration {
-            domain: DatabaseId(*domain),
+            space: SpaceId(*domain),
             generation: u64::from_be_bytes(*number),
         };
         Ok(Self {
@@ -90,7 +90,7 @@ impl TokenKey {
 
 fn wrapping_context(generation: ServiceGeneration) -> Vec<u8> {
     let mut context = WRAPPING_CONTEXT.to_vec();
-    context.extend_from_slice(&generation.domain.0);
+    context.extend_from_slice(&generation.space.0);
     context.extend_from_slice(&generation.generation.to_be_bytes());
     context
 }
@@ -105,7 +105,7 @@ pub trait WrappedTokenKeys: Send + Sync {
 /// Passive `TokenKeyRing` implementation backed by a [`KeyService`] and wrapped [`TokenKey`] metadata.
 #[derive(Clone)]
 pub struct StoredTokenKeyRing {
-    domain: DatabaseId,
+    domain: SpaceId,
     service: Arc<dyn KeyService>,
     keys: Arc<dyn WrappedTokenKeys>,
 }
@@ -114,14 +114,14 @@ impl StoredTokenKeyRing {
     /// Token keys are generations of `service` in `domain`; `keys` lists their wrapped metadata.
     pub fn new(
         service: Arc<dyn KeyService>,
-        domain: DatabaseId,
+        domain: SpaceId,
         keys: Arc<dyn WrappedTokenKeys>,
     ) -> Self {
         Self { domain, service, keys }
     }
 
     async fn unwrap_material(&self, key: &TokenKey) -> Result<TokenKeyMaterial> {
-        if key.generation.domain != self.domain {
+        if key.generation.space != self.domain {
             return Err(invalid_metadata());
         }
         let key_bytes = self
@@ -151,7 +151,7 @@ impl TokenKeyRing for StoredTokenKeyRing {
         let Some(key) = self.keys.get(number).await? else {
             return Ok(None);
         };
-        let generation = ServiceGeneration { domain: self.domain, generation: number };
+        let generation = ServiceGeneration { space: self.domain, generation: number };
         if key.generation != generation {
             return Err(invalid_metadata());
         }
@@ -159,7 +159,7 @@ impl TokenKeyRing for StoredTokenKeyRing {
     }
 
     async fn check_readable(&self, generation: u64) -> Result<()> {
-        let generation = ServiceGeneration { domain: self.domain, generation };
+        let generation = ServiceGeneration { space: self.domain, generation };
         if self.service.state(generation).await? == crate::crypt::GenerationState::Destroyed {
             return Err(erased_under_view());
         }
@@ -450,7 +450,7 @@ mod tests {
 
     struct Keys(Vec<Vec<u8>>);
 
-    const DOMAIN: DatabaseId = DatabaseId([7; 32]);
+    const DOMAIN: SpaceId = SpaceId([7; 32]);
 
     async fn service() -> Arc<dyn KeyService> {
         Arc::new(
@@ -461,7 +461,7 @@ mod tests {
     }
 
     fn generation(generation: u64) -> ServiceGeneration {
-        ServiceGeneration { domain: DOMAIN, generation }
+        ServiceGeneration { space: DOMAIN, generation }
     }
 
     #[async_trait::async_trait]

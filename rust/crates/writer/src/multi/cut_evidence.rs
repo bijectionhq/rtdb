@@ -51,7 +51,7 @@ impl WriteView<'_> {
             return Err(Anomaly::from_code(crate::errors::CUT_NOT_APPLIED, "The requested cut is not applied here"));
         }
         // Both are log positions: the predecessor root's `through`, and the record the cut ends at.
-        let inherited_through = state.transactions.head().meta.birth_edge().map_or(0, |edge| edge.predecessor.through.0);
+        let inherited_through = state.transactions.head().meta.birth_edge().map_or(0, |edge| edge.through.0);
         let committed = at.0 > inherited_through;
         let holding = match (self.cut_segment(at).await?, parked) {
             (None, Some(log)) => log.segment_holding(at).await.map_err(log_error)?.map(|segment| (log, segment)),
@@ -95,7 +95,7 @@ impl WriteView<'_> {
     fn birth_segment(&self, segment: &SegmentRef) -> bool {
         let meta = &self.database.state().transactions.head().meta;
         if let Some(edge) = meta.birth_edge() {
-            edge.predecessor.through.0.checked_add(1) == Some(segment.genesis.base.0)
+            edge.through.0.checked_add(1) == Some(segment.genesis.base.0)
         } else {
             matches!(segment.genesis.predecessor, logkeeper_contract::Predecessor::Empty)
         }

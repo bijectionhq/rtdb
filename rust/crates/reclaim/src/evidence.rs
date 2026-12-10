@@ -5,7 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_blob::key::ObjectKey;
-use rtdb_budget::kernel::{DatabaseId, RetirementGrant};
+use {rtdb_budget::kernel::RetirementGrant, rtdb_value::coord::SpaceId};
 use rtdb_value::timestamp::Timestamp;
 use uuid::Uuid;
 
@@ -230,20 +230,20 @@ pub struct TombstoneEvidence {
 /// Constructible only inside the kernel from [`crate::disposal::disposal_verdict`] returning
 /// [`crate::disposal::DisposalVerdict::Gone`].
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct CondemnedSeries(DatabaseId);
+pub struct CondemnedSeries(SpaceId);
 
 impl CondemnedSeries {
     pub(crate) fn from_gone(database: Uuid) -> Self {
-        Self(rtdb_budget::kernel::catalog_database_id(*database.as_bytes()))
+        Self(rtdb_value::coord::SpaceId::catalog(database.into()))
     }
 
-    pub fn database_id(&self) -> DatabaseId {
+    pub fn database_id(&self) -> SpaceId {
         self.0
     }
 }
 
 impl RetirementGrant for CondemnedSeries {
-    fn condemned_series(&self) -> DatabaseId {
+    fn condemned_series(&self) -> SpaceId {
         self.0
     }
 }

@@ -2,7 +2,7 @@
 //! under its shard's catalog id, and home's root lists every other shard's newest root beside its own image.
 //! A database of one shard lists none, and its top pages keep the bytes they had before shards.
 
-use rtdb_budget::kernel::{DatabaseId, ObjectName, ObjectRef};
+use {rtdb_budget::kernel::{ObjectName, ObjectRef}, rtdb_value::coord::SpaceId};
 use rtdb_format::log_record::shard::{PlaceRange, ShardId};
 use rtdb_value::{error::Result, coord::{Lsn, Version}};
 use serde::{Deserialize, Serialize};
@@ -14,13 +14,13 @@ use super::{TOP_PAGE_SEQ, WireRef, corrupt, is_top};
 /// Home's is the database's own, so a database of one shard names every page as it did before shards. Every other
 /// shard's is derived from the database's and the shard's number, so no two shards of one database, and no shard and
 /// another database, name one page alike.
-pub fn shard_catalog_id(database_id: DatabaseId, shard: ShardId) -> DatabaseId {
+pub fn shard_catalog_id(database_id: SpaceId, shard: ShardId) -> SpaceId {
     if shard == ShardId::HOME { return database_id; }
     let mut hash = Sha256::new();
     hash.update(b"rtdb.db.catalog-shard-id.v1");
     hash.update(database_id.0);
     hash.update(shard.0.to_be_bytes());
-    DatabaseId(hash.finalize().into())
+    SpaceId(hash.finalize().into())
 }
 
 /// One shard's entry in the root of roots: the places it owns, its newest root, the version that root covers, which
@@ -95,7 +95,7 @@ impl WireShardRoot {
     /// catalog id is not checked here.
     pub(super) fn into_root(self) -> Result<ShardRoot> {
         let shard = ShardId(self.shard);
-        let name = ObjectName { database_id: DatabaseId(self.root.database_id), seq: self.root.seq };
+        let name = ObjectName { database_id: SpaceId(self.root.database_id), seq: self.root.seq };
         if shard == ShardId::HOME || self.places.is_empty() {
             return Err(corrupt("The root of roots lists home, or a shard owning no place"));
         }
@@ -129,7 +129,7 @@ mod tests {
     use super::*;
 
     fn root(shard: u32, frontier: u64, through: u64) -> ShardRoot {
-        let database_id = shard_catalog_id(DatabaseId([5; 32]), ShardId(shard));
+        let database_id = shard_catalog_id(SpaceId([5; 32]), ShardId(shard));
         ShardRoot {
             shard: ShardId(shard), places: vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }],
             root: ObjectRef { name: super::super::root_name(database_id, Lsn(through)), digest: [shard as u8; 32] },
@@ -139,11 +139,11 @@ mod tests {
 
     #[test]
     fn home_keeps_the_database_s_catalog_id_and_every_other_shard_names_its_own() {
-        let database = DatabaseId([5; 32]);
+        let database = SpaceId([5; 32]);
         assert_eq!(shard_catalog_id(database, ShardId::HOME), database);
         let (one, two) = (shard_catalog_id(database, ShardId(1)), shard_catalog_id(database, ShardId(2)));
         assert!(one != database && two != database && one != two);
-        assert_ne!(shard_catalog_id(DatabaseId([6; 32]), ShardId(1)), one);
+        assert_ne!(shard_catalog_id(SpaceId([6; 32]), ShardId(1)), one);
     }
 
     #[test]

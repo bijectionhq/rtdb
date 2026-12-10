@@ -1,19 +1,19 @@
 //! Reusable behavioural contract suite for [`KeyService`] implementations and decorators
 //! (Pass O §3.2, N10(b), N23).
 
-use {rtdb_budget::kernel::DatabaseId, crate::names::KeyName as ServiceGeneration};
+use {rtdb_value::coord::SpaceId, crate::names::KeyName as ServiceGeneration};
 
 use crate::{GenerationState, KeyFailure, KeyService, random_key};
 
 /// Exercises generation creation (including idempotency), three-way state, wrap/unwrap round-trip,
 /// AAD context binding, and unknown generation refusal over any [`KeyService`].
-pub async fn exercise(service: &dyn KeyService, domain: DatabaseId) {
+pub async fn exercise(service: &dyn KeyService, domain: SpaceId) {
     let gen1 = ServiceGeneration {
-        domain,
+        space: domain,
         generation: 1,
     };
     let missing = ServiceGeneration {
-        domain,
+        space: domain,
         generation: 99,
     };
 
@@ -51,14 +51,14 @@ mod tests {
         let consultation = det.consultation();
         det.block_on(async move {
             let service = Arc::new(LocalKeyService::new());
-            exercise(service.as_ref(), DatabaseId([1; 32])).await;
+            exercise(service.as_ref(), SpaceId([1; 32])).await;
 
             let faulty = FaultyKeyService::new(
                 service as Arc<dyn KeyService>,
                 consultation,
                 ProcessIdentity::new("n1"),
             );
-            exercise(&faulty, DatabaseId([2; 32])).await;
+            exercise(&faulty, SpaceId([2; 32])).await;
         });
         assert!(!det.trace().is_empty());
     }

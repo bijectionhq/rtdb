@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use {rtdb_value::{error::{Anomaly, Result}, coord::Cut as Basis}, rtdb_budget::kernel::ForkEdge};
+use {rtdb_value::{error::{Anomaly, Result}, coord::Cut as Basis}, crate::catalog::publish::ForkEdge};
 
 use rtdb_value::coord::TimedCut as Cut;
 
@@ -161,7 +161,7 @@ pub fn fork_depth_overflow() -> Anomaly {
 mod tests {
     use {
         rtdb_value::{id::TableRef, timestamp::Timestamp, coord::Version},
-        rtdb_budget::kernel::{Cut as KernelCut, DatabaseId}, rtdb_keys::names::LineageId,
+        rtdb_value::coord::SpaceId, rtdb_keys::names::LineageId,
     };
 
     use super::*;
@@ -175,7 +175,7 @@ mod tests {
     }
 
     fn lineage(at: u64) -> ForkEdge {
-        ForkEdge { predecessor: KernelCut { database_id: DatabaseId([1; 32]), through: Version(at) }, evidence: [7; 32] }
+        ForkEdge { predecessor: SpaceId([1; 32]), through: Version(at), evidence: [7; 32] }
     }
 
     fn parent() -> Result<DbHead> {

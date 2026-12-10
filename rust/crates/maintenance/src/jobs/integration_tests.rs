@@ -7,7 +7,7 @@ use rtdb_fold_persisted::catalog::{BoundedCatalog, CatalogEvent, PageCache, Tain
 use rtdb_fold_persisted::catalog::TableCatalog;
 use crate::{RecencyMode, available_jobs, available_jobs_erasing};
 use {rtdb_budget::kernel::{Edge, Name}, rtdb_columnar::object_keys::PhysicalObjectName};
-use {rtdb_value::{id::TableRef, timestamp::Timestamp, coord::Version}, rtdb_budget::kernel::{DatabaseId, ObjectName, ObjectRef}, rtdb_fold_persisted::catalog::publish::Publication};
+use {rtdb_value::{id::TableRef, timestamp::Timestamp, coord::Version}, rtdb_budget::kernel::{ObjectName, ObjectRef}, rtdb_value::coord::SpaceId, rtdb_fold_persisted::catalog::publish::Publication};
 
 fn name(seq: u64) -> ObjectName {
     PhysicalObjectName { database_id: uuid::Uuid::from_bytes([0x17, 7, 7, 7, 7, 7, 0x47, 7, 0x87, 7, 7, 7, 7, 7, 7, 7]), sequence: seq }.history_name()
@@ -28,7 +28,7 @@ fn file(seq: u64, level: i64, part: &[u8]) -> publication::File {
 fn catalog(files: Vec<publication::File>) -> BoundedCatalog {
     let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
     let table = TableRef::new("public", "foo");
-    let mut catalog = BoundedCatalog::empty(DatabaseId([1; 32]), TableCatalog::default().with_entries_for([table.clone()]).unwrap(), store.clone(), rtdb_keys::memory::object_name_key(), PageCache::new(rtdb_budget::memory::MemoryBudget::new(1 << 20)));
+    let mut catalog = BoundedCatalog::empty(SpaceId([1; 32]), TableCatalog::default().with_entries_for([table.clone()]).unwrap(), store.clone(), rtdb_keys::memory::object_name_key(), PageCache::new(rtdb_budget::memory::MemoryBudget::new(1 << 20)));
     for (index, file) in files.into_iter().enumerate() {
         let flushed = Version(index as u64);
         let publication = Publication { table_oid: catalog.table_catalog().entry(&table).unwrap().oid, base: rtdb_value::coord::Lsn(flushed.0), inputs: Vec::new(), tail: Some((flushed, Version(flushed.0 + 1))),
@@ -169,8 +169,8 @@ async fn per_reason_planners_do_not_schedule_erasure_alone_rewrites_above_level_
 #[tokio::test]
 async fn job_edges_preserve_both_authenticated_objects_and_full_database_ids() {
     let mut descriptor = file(1, 0, &[]);
-    let data = ObjectName { database_id: DatabaseId([0x12; 32]), seq: 1 };
-    let metadata = ObjectName { database_id: DatabaseId([0x71; 32]), seq: 1 };
+    let data = ObjectName { database_id: SpaceId([0x12; 32]), seq: 1 };
+    let metadata = ObjectName { database_id: SpaceId([0x71; 32]), seq: 1 };
     descriptor.data.as_mut().unwrap().name = Some(data.into());
     let metadata_object = descriptor.metadata.as_mut().unwrap();
     metadata_object.name = Some(metadata.into());
@@ -198,11 +198,11 @@ async fn job_edges_refuse_conflicting_digests_for_one_object() {
 fn capped_fold(at: u64) -> rtdb_fold_persisted::history::DbHead {
     use rtdb_value::coord::TimedCut as Cut;
     use rtdb_fold_persisted::{history::DbHead, meta::HeadLimits};
-    use {rtdb_value::{timestamp::Timestamp, coord::Cut as Basis}, rtdb_budget::kernel::{Cut as KernelCut, ForkEdge}};
+    use {rtdb_value::{timestamp::Timestamp, coord::Cut as Basis}, rtdb_fold_persisted::catalog::publish::ForkEdge};
     const PARENT: [u8; 16] = [3; 16];
     let parent = DbHead::genesis(PARENT).advance(Cut { basis: Basis::new(PARENT, at), system_time: Timestamp(200) }).unwrap();
     let cut = Cut { basis: Basis::new(PARENT, 1), system_time: Timestamp(100) };
-    let lineage = ForkEdge { predecessor: KernelCut { database_id: DatabaseId([3; 32]), through: Version(at) }, evidence: [7; 32] };
+    let lineage = ForkEdge { predecessor: SpaceId([3; 32]), through: Version(at), evidence: [7; 32] };
     DbHead::fork_child(&parent, PARENT, [4; 16], at, Some(cut), lineage, HeadLimits::default()).unwrap()
 }
 

@@ -49,7 +49,7 @@ use rtdb_format::trie::FileMeta;
 use {
     rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, ordered::StructFields, id::TableRef, timestamp::Timestamp, coord::{Lsn, Version}},
     rtdb_keys::lineage::ObjectNameKey,
-    rtdb_budget::kernel::{DatabaseId, ObjectName, ObjectRef}, rtdb_value::coord::Coord, rtdb_value::hash::Digest, rtdb_value::coord::Src,
+    rtdb_budget::kernel::{ObjectName, ObjectRef}, rtdb_value::coord::SpaceId, rtdb_value::coord::Coord, rtdb_value::hash::Digest, rtdb_value::coord::Src,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
@@ -106,16 +106,16 @@ fn stored_key(page: PageRef, names: &ObjectNameKey) -> Result<ObjectKey> {
 }
 
 /// The name of the top page an `RootPublish` with `through` names: the root's transaction id is its cut.
-pub fn root_name(database_id: DatabaseId, through: Lsn) -> ObjectName { ObjectName { database_id, seq: TOP_PAGE_SEQ | through.0 } }
+pub fn root_name(database_id: SpaceId, through: Lsn) -> ObjectName { ObjectName { database_id, seq: TOP_PAGE_SEQ | through.0 } }
 
 /// The database id a database's catalog pages are named under.
-pub fn database_id(database: uuid::Uuid) -> DatabaseId {
-    rtdb_budget::kernel::catalog_database_id(*database.as_bytes())
+pub fn database_id(database: uuid::Uuid) -> SpaceId {
+    rtdb_value::coord::SpaceId::catalog(database.into())
 }
 
 /// The id `shard`'s catalog pages and roots are named under in `database`: [`database_id`] for home, so a database of
 /// one shard names every page as it always did, and [`shard_catalog_id`] of it for every other shard.
-pub fn catalog_id(database: uuid::Uuid, shard: ShardId) -> DatabaseId { shard_catalog_id(database_id(database), shard) }
+pub fn catalog_id(database: uuid::Uuid, shard: ShardId) -> SpaceId { shard_catalog_id(database_id(database), shard) }
 
 /// The top page address and digest recorded for a database root.
 pub fn root_ref(db_id: uuid::Uuid, through: u64, digest: [u8; 32]) -> ObjectRef {
@@ -365,7 +365,7 @@ impl TableTries {
     /// `own` is the database id of the catalog reading: a file another database id's catalog admitted is inherited, and a
     /// cap judges it by its data-through, the cut its trie key names, since the log position its `Publish` landed at lies
     /// above the parent root's cut, where the child's own positions also run. A file of its own is judged by its admission.
-    fn of(table: &TableRef, body: Option<&TableBody>, last_erase: Option<Version>, own: DatabaseId) -> Self {
+    fn of(table: &TableRef, body: Option<&TableBody>, last_erase: Option<Version>, own: SpaceId) -> Self {
         let live = || body.into_iter().flat_map(|body| body.cat.live_files());
         let life = |file: &LiveFile| body.and_then(|body| body.cat.life_of(&file.meta().object.name));
         let admitted = |file: &LiveFile| life(file).map_or(Version(0), |life| life.admitted_in(own));
@@ -411,7 +411,7 @@ impl TableTries {
 
 impl BoundedCatalog {
     /// `names` keys the names of the top pages this catalog writes: its lineage's [`ObjectNameKey`].
-    pub fn empty(database_id: DatabaseId, schema: TableCatalog, store: Arc<UnitStore>, names: ObjectNameKey, cache: Arc<PageCache>) -> Self {
+    pub fn empty(database_id: SpaceId, schema: TableCatalog, store: Arc<UnitStore>, names: ObjectNameKey, cache: Arc<PageCache>) -> Self {
         // A seeded schema's page is named by the first step or fold metadata, so a delta from this image writes it.
         Self { store: PageStore { objects: store, names }, root: RootImage::empty(database_id), schema: Arc::new(schema),
             sketches: SketchImages::default(), tables: TopTables::default(), cache,
@@ -483,7 +483,7 @@ impl BoundedCatalog {
     /// Releases the staged table bodies once a verified checkpoint names their stored pages.
     pub fn release_stored_bodies(&mut self) { self.tables.release_stored_bodies(); }
 
-    pub fn database_id(&self) -> DatabaseId { self.root.database_id }
+    pub fn database_id(&self) -> SpaceId { self.root.database_id }
     /// The position of the last event folded.
     pub fn at(&self) -> Version { self.root.at }
     pub fn fold(&self) -> &FoldImage { &self.root.fold }
@@ -556,7 +556,7 @@ impl BoundedCatalog {
     /// This image named under the catalog id `database_id`: the same tables, files and fold metadata, whose next root is
     /// written under that id. A shard split off another takes over the giver's files under its own catalog id
     /// ([`shard_catalog_id`]), and no file is copied (SHARD-v1 §9 step 6).
-    pub fn with_catalog_id(&self, database_id: DatabaseId) -> Self {
+    pub fn with_catalog_id(&self, database_id: SpaceId) -> Self {
         let mut next = self.clone();
         if next.root.database_id != database_id {
             next.tables.clear_pruning_frontiers();
@@ -845,7 +845,7 @@ struct WireRef { database_id: Digest, seq: u64, digest: Digest }
 impl WireRef {
     fn of(page: PageRef) -> Self { Self { database_id: page.name.database_id.0, seq: page.name.seq, digest: page.digest } }
     fn into_ref(self) -> PageRef {
-        PageRef { name: ObjectName { database_id: DatabaseId(self.database_id), seq: self.seq }, digest: self.digest }
+        PageRef { name: ObjectName { database_id: SpaceId(self.database_id), seq: self.seq }, digest: self.digest }
     }
 }
 
@@ -1011,9 +1011,9 @@ impl LeafPage {
             leaf.live.insert(file.meta().object.name, file);
         }
         for life in self.life {
-            leaf.life.insert(ObjectName { database_id: DatabaseId(life.database_id), seq: life.seq },
+            leaf.life.insert(ObjectName { database_id: SpaceId(life.database_id), seq: life.seq },
                 Life { admitted: Version(life.admitted), removed: life.removed.map(Version), first: Version(life.first),
-                    producer: DatabaseId(life.producer) });
+                    producer: SpaceId(life.producer) });
         }
         Ok(leaf)
     }
@@ -1129,7 +1129,21 @@ mod tests {
     use rtdb_value::schema::Schema as _;
     use crate::catalog::TableMeta;
 
-    fn database_id() -> DatabaseId { DatabaseId([3; 32]) }
+    #[test]
+    fn catalog_page_and_root_keys_preserve_persisted_bytes() {
+        let database = uuid::Uuid::from_bytes(std::array::from_fn(|index| index as u8));
+        let space = super::database_id(database);
+        assert_eq!(hex(&shard_catalog_id(space, ShardId(7)).0),
+            "7288396f292adede8184e7993fde6dbb39d09188e5f2cb26560bccfd1e51765f");
+        let page = ObjectName { database_id: space, seq: 5 };
+        assert_eq!(page_key(&page).unwrap().as_str(),
+            "catalog/c6c0b7123312536c562d38ab19a48f203ed08715d546fbf282df786630b5e49e/0000000000000005");
+        let root = root_ref(database, 5, [6; 32]);
+        assert_eq!(root_key(&root, &rtdb_keys::memory::object_name_key()).unwrap().as_str(),
+            "catalog/c6c0b7123312536c562d38ab19a48f203ed08715d546fbf282df786630b5e49e/c000000000000005-9586a62c02708e0de75f14839515d69efe3ea8b91dda8baf08b8a384becbdcf0");
+    }
+
+    fn database_id() -> SpaceId { SpaceId([3; 32]) }
     fn table() -> TableRef { TableRef::new("public", "docs") }
     /// The registry the database's allocator would hold once transactions had written each table these tests name.
     fn registry() -> TableCatalog {
@@ -1210,7 +1224,7 @@ mod tests {
         let root = written(&after, &empty, &store).await;
         let installed = BoundedCatalog::install(root, store, names, PageCache::new(MemoryBudget::new(1 << 20))).await.unwrap();
         assert_eq!(installed.pruned_through(&table()), Some(Timestamp(17)));
-        assert_eq!(installed.reincarnate(DatabaseId([4; 32]), Version(8)).pruned_through(&table()), None);
+        assert_eq!(installed.reincarnate(SpaceId([4; 32]), Version(8)).pruned_through(&table()), None);
     }
 
     fn catalog_fixture_event(seed: u64, at: u64) -> CatalogEvent {
@@ -1628,7 +1642,7 @@ mod tests {
             .step(Version(2), &flush(0, 1, 100)).unwrap();
         let root = written(&parent, &empty, &store).await;
 
-        let child = DatabaseId([4; 32]);
+        let child = SpaceId([4; 32]);
         let installed = BoundedCatalog::install(root, store.clone(), rtdb_keys::memory::object_name_key(), PageCache::new(MemoryBudget::new(1 << 20))).await.unwrap();
         let forked = installed.reincarnate(child, Version(2));
         installed.tries(&table()).await.unwrap();

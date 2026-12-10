@@ -1,19 +1,10 @@
 #![forbid(unsafe_code)]
 
-use rtdb_value::{hash::Digest, coord::Version};
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct DatabaseId(pub Digest);
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct Cut {
-    pub database_id: DatabaseId,
-    pub through: Version,
-}
+use rtdb_value::{coord::SpaceId, hash::Digest};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ObjectName {
-    pub database_id: DatabaseId,
+    pub database_id: SpaceId,
     pub seq: u64,
 }
 
@@ -22,7 +13,7 @@ pub struct ObjectName {
 /// One grant condemns a disposed database's entire generation series (Pass L X13-g''),
 /// constructed by pass D only from a `Gone` disposal verdict.
 pub trait RetirementGrant {
-    fn condemned_series(&self) -> DatabaseId;
+    fn condemned_series(&self) -> SpaceId;
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -36,23 +27,8 @@ pub struct ObjectRef {
     pub digest: Digest,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ForkEdge {
-    pub predecessor: Cut,
-    pub evidence: Digest,
-}
-
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct Edge {
     pub name: Name,
     pub digest: Digest,
-}
-
-/// The domain `DatabaseId` used for a database's catalog pages, roots, and database key series.
-pub fn catalog_database_id(database: [u8; 16]) -> DatabaseId {
-    use sha2::{Digest, Sha256};
-    let mut digest = Sha256::new();
-    digest.update(b"rtdb.db.catalog-database-id.v1");
-    digest.update(database);
-    DatabaseId(digest.finalize().into())
 }

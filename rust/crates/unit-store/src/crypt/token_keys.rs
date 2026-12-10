@@ -9,19 +9,19 @@ use bytes::Bytes;
 use rtdb_store::{ObjectObservation, ObjectVersionHold};
 use rtdb_blob::{error::Error, key::ObjectKey};
 use crate::passthrough::Passthrough;
-use {rtdb_value::{error::{Anomaly, Result}, position::PhysicalObjectVersion}, rtdb_budget::kernel::DatabaseId, rtdb_keys::names::KeyName};
+use {rtdb_value::{error::{Anomaly, Result}, position::PhysicalObjectVersion}, rtdb_value::coord::SpaceId, rtdb_keys::names::KeyName};
 
 pub struct StoredTokenKeys {
     store: Arc<UnitStore>,
     database: String,
-    domain: DatabaseId,
+    domain: SpaceId,
     hint: AtomicU64,
 }
 
 impl StoredTokenKeys {
     /// Token key `n` of `database` is wrapped under generation `n` of `domain`, so destroying a data generation retires
     /// its tokens.
-    pub fn new(store: Arc<UnitStore>, database: String, domain: DatabaseId, initial_generation: u64) -> Self {
+    pub fn new(store: Arc<UnitStore>, database: String, domain: SpaceId, initial_generation: u64) -> Self {
         Self { store, database, domain, hint: AtomicU64::new(initial_generation) }
     }
 
@@ -45,7 +45,7 @@ impl StoredTokenKeys {
 
     fn decode(&self, number: u64, bytes: &[u8]) -> Result<TokenKey> {
         let key = TokenKey::decode(bytes)?;
-        if key.generation() != (KeyName { domain: self.domain, generation: number }) {
+        if key.generation() != (KeyName { space: self.domain, generation: number }) {
             return Err(invalid_metadata());
         }
         Ok(key)

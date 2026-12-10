@@ -5,7 +5,7 @@ use rtdb_unit_store::unit_store::UnitStore;
 use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_blob::key::ObjectKey;
-use rtdb_budget::{kernel::DatabaseId, memory::MemoryBudget};
+use {rtdb_value::coord::SpaceId, rtdb_budget::memory::MemoryBudget};
 use rtdb_database::{read_capture::CapturedHead, read_files::DatabaseFiles};
 use rtdb_columnar::object_keys::published_object_key;
 use {
@@ -44,7 +44,7 @@ fn empty_fold(database: [u8; 16], store: &Arc<UnitStore>) -> HeadState {
     let mut raw = [0u8; 32];
     raw[..16].copy_from_slice(&database);
     HeadState::empty(
-        DatabaseId(raw), DbHead::genesis(database), store, PageCache::new(MemoryBudget::new(1 << 20)), Default::default(),
+        SpaceId(raw), DbHead::genesis(database), store, PageCache::new(MemoryBudget::new(1 << 20)), Default::default(),
         rtdb_keys::memory::lineage_keys(),
     )
 }
@@ -124,7 +124,7 @@ impl FlushedDocs {
             }
             live.freeze(key(txs[1])).unwrap()
         };
-        let mut catalog = BoundedCatalog::empty(DatabaseId([1; 32]), TableCatalog::default().with_system_tables().unwrap().with_entries_for([docs()]).unwrap(), store.clone(), rtdb_keys::memory::object_name_key(), PageCache::new(MemoryBudget::new(1 << 20)));
+        let mut catalog = BoundedCatalog::empty(SpaceId([1; 32]), TableCatalog::default().with_system_tables().unwrap().with_entries_for([docs()]).unwrap(), store.clone(), rtdb_keys::memory::object_name_key(), PageCache::new(MemoryBudget::new(1 << 20)));
         let stores = |_: &TableRef| Arc::clone(&store);
         for (at, record) in (3..).zip(rtdb_writer::flush_cut::flush_cut(&frozen(None, [1, 2]), Version(2), &catalog, &stores, &memory, rtdb_keys::memory::stats_seed()).await.unwrap()) {
             catalog = catalog.step(Version(at), &CatalogEvent::Publish(record)).unwrap();

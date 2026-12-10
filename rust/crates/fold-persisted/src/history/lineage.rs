@@ -2,13 +2,13 @@
 //! ancestors and their caps, the loss it succeeds and the restores done in place.
 
 use rtdb_history::lineage::RestoreMark;
-use {rtdb_value::{timestamp::Timestamp, coord::Version}, rtdb_budget::kernel::ForkEdge as KernelEdge, rtdb_keys::names::LineageId};
+use {rtdb_value::{timestamp::Timestamp, coord::Version}, crate::catalog::publish::ForkEdge, rtdb_keys::names::LineageId};
 
 use rtdb_history::lineage::fork_pins::ForkPins;
 
 use rtdb_fold_core::ancestry::Ancestor;
 
-use crate::meta::{ForkCap, ForkEdge, Map};
+use crate::meta::{ForkCap, Map};
 
 use super::Restore;
 
@@ -50,18 +50,18 @@ impl Lineage {
 
     pub(crate) fn materialize(&mut self, at: u64) {
         self.clear_caps(at);
-        if self.caps.is_empty() && self.birth_edge().is_some_and(|edge| edge.predecessor.through.0 <= at) {
+        if self.caps.is_empty() && self.birth_edge().is_some_and(|edge| edge.through.0 <= at) {
             self.depth = 0;
         }
     }
 
     pub fn id(&self) -> LineageId { self.id }
 
-    pub fn edge(&self) -> Option<KernelEdge> {
+    pub fn edge(&self) -> Option<ForkEdge> {
         self.birth_edge().filter(|_| self.depth != 0)
     }
 
-    pub fn birth_edge(&self) -> Option<KernelEdge> { self.edge.map(Into::into) }
+    pub fn birth_edge(&self) -> Option<ForkEdge> { self.edge }
 
     /// How many forks deep this database is; a fork of it is one deeper.
     pub fn fork_depth(&self) -> u32 { self.depth }

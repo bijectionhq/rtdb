@@ -3,13 +3,14 @@
 
 use std::{collections::BTreeMap, sync::Arc};
 
+use crate::catalog::publish::ForkEdge;
 use prost::Message;
 use rtdb_keys::names::LineageId;
 use rtdb_fold_core::ancestry::Ancestor;
 use rtdb_value::schema::{Schema, SchemaId};
 use rtdb_history::lineage::{RestoreMark, fork_pins::{ForkPins, PinnedRoot}, restore::RestoreScopeChange};
 use rtdb_value::{
-    coord::{Cut as Basis, TimedCut},
+    coord::{Cut as Basis, SpaceId, TimedCut, Version},
     error::{Anomaly, Result},
     id::{Iid, TableRef},
     logical::{IntervalUnit, ListKind, LogicalType, RunEndWidth, ScalarType, TimeUnit},
@@ -18,7 +19,7 @@ use rtdb_value::{
 };
 
 use {
-    crate::{meta::{BranchTable, Carried, CountRange, Defined, ForkCap, ForkEdge, GroupedCount, HistoryAccess, IndexDefinition, Map}, proto, schemas::{CATALOG_HEAD_SNAPSHOT_ID, CATALOG_HEAD_SNAPSHOT_NAME, DEFINITIONS_SNAPSHOT_ID, DEFINITIONS_SNAPSHOT_NAME, ERASURE_SNAPSHOT_ID, ERASURE_SNAPSHOT_NAME, HEAD_CUT_SNAPSHOT_ID, HEAD_CUT_SNAPSHOT_NAME, HEAD_WITNESS_SNAPSHOT_ID, HEAD_WITNESS_SNAPSHOT_NAME, LINEAGE_SNAPSHOT_ID, LINEAGE_SNAPSHOT_NAME, RETENTION_SNAPSHOT_ID, RETENTION_SNAPSHOT_NAME}, scoped_hold::{PublicationAddress, ScopedHold}, sections::{FlushCut, Punctured, RootPublish}},
+    crate::{meta::{BranchTable, Carried, CountRange, Defined, ForkCap, GroupedCount, HistoryAccess, IndexDefinition, Map}, proto, schemas::{CATALOG_HEAD_SNAPSHOT_ID, CATALOG_HEAD_SNAPSHOT_NAME, DEFINITIONS_SNAPSHOT_ID, DEFINITIONS_SNAPSHOT_NAME, ERASURE_SNAPSHOT_ID, ERASURE_SNAPSHOT_NAME, HEAD_CUT_SNAPSHOT_ID, HEAD_CUT_SNAPSHOT_NAME, HEAD_WITNESS_SNAPSHOT_ID, HEAD_WITNESS_SNAPSHOT_NAME, LINEAGE_SNAPSHOT_ID, LINEAGE_SNAPSHOT_NAME, RETENTION_SNAPSHOT_ID, RETENTION_SNAPSHOT_NAME}, scoped_hold::{PublicationAddress, ScopedHold}, sections::{FlushCut, Punctured, RootPublish}},
     rtdb_value::labels::Visibility,
 };
 
@@ -134,8 +135,8 @@ impl Schema for Lineage {
         Ok(proto::LineageSnapshot {
             id: Some(self.id.0.to_vec()),
             edge: self.edge.map(|edge| proto::ForkEdgeEntry {
-                predecessor: Some(edge.predecessor.to_vec()),
-                through: Some(edge.through),
+                predecessor: Some(edge.predecessor.0.to_vec()),
+                through: Some(edge.through.0),
                 evidence: Some(edge.evidence.to_vec()),
             }),
             depth: Some(self.depth),
@@ -183,8 +184,8 @@ impl Schema for Lineage {
         Ok(Self {
             id: LineageId(id16(snapshot.id, "the lineage id")?),
             edge: snapshot.edge.map(|edge| Ok::<_, Anomaly>(ForkEdge {
-                predecessor: id32(edge.predecessor, "a fork edge's predecessor")?,
-                through: required(edge.through, "a fork edge's position")?,
+                predecessor: SpaceId(id32(edge.predecessor, "a fork edge's predecessor")?),
+                through: Version(required(edge.through, "a fork edge's position")?),
                 evidence: id32(edge.evidence, "a fork edge's evidence")?,
             })).transpose()?,
             depth: required(snapshot.depth, "the fork depth")?,
@@ -918,7 +919,7 @@ mod tests {
     #[test]
     fn lineage_round_trips_its_edge_caps_pins_restores_and_kept_names() -> Result<()> {
         let mut lineage = Lineage::genesis([1; 16]);
-        lineage.edge = Some(ForkEdge { predecessor: [3; 32], through: 2, evidence: [4; 32] });
+        lineage.edge = Some(ForkEdge { predecessor: SpaceId([3; 32]), through: Version(2), evidence: [4; 32] });
         lineage.depth = 1;
         lineage.ancestors.push(Ancestor { database_id: [5; 16], forked_at: 2 });
         lineage.restore(RestoreRecord {

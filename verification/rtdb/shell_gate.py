@@ -5862,8 +5862,8 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(
             "reverse-birth",
             "a fork child's birth segment starts one past its birth edge",
-            "edge.predecessor.through.0.checked_add(1) == Some(segment.genesis.base.0)",
-            ("Some(edge.predecessor.through.0) == Some(segment.genesis.base.0)",),
+            "edge.through.0.checked_add(1) == Some(segment.genesis.base.0)",
+            ("Some(edge.through.0) == Some(segment.genesis.base.0)",),
         )
 
     def test_saturating_adds_read_the_right_state_and_record_every_result(self):
@@ -7248,7 +7248,7 @@ class ShellTests(unittest.TestCase):
              "{ None } else { Some(floor) },"),
             ("parking cannot raise the annex from inside the inherited prefix", inherited_floor,
              inherited_floor.replace("return Ok(RestorableFloor::default());",
-                                     "position = head.meta.birth_edge().unwrap().predecessor.through.0.saturating_add(1);")),
+                                     "position = head.meta.birth_edge().unwrap().through.0.saturating_add(1);")),
             ("rewind retirement is strictly below the observed floor", "if position < floor.position || restores.iter()",
              "if position <= floor.position || restores.iter()"),
             ("loss floor reads the signed SucceedsLoss birth for its recorded predecessor",

@@ -1,6 +1,6 @@
 use std::{fmt, str::FromStr};
 
-use rtdb_budget::kernel::{DatabaseId, ObjectName};
+use {rtdb_budget::kernel::ObjectName, rtdb_value::coord::SpaceId};
 use rtdb_value::{
     error::{Anomaly, Result},
     ordered_hex::{invalid_storage_key, lex_hex, parse_lex_hex},
@@ -17,10 +17,8 @@ pub struct PhysicalObjectName {
 impl PhysicalObjectName {
     /// Maps the allocation to its identity in the shared history.
     pub fn history_name(self) -> ObjectName {
-        let mut bytes = [0; 32];
-        bytes[16..].copy_from_slice(self.database_id.as_bytes());
         ObjectName {
-            database_id: DatabaseId(bytes),
+            database_id: SpaceId::producer(self.database_id),
             seq: self.sequence,
         }
     }
@@ -114,7 +112,7 @@ mod tests {
         nonlocal.database_id.0[0] = 1;
         assert_eq!(PhysicalObjectName::from_history_name(nonlocal), None);
         let reserved = ObjectName {
-            database_id: DatabaseId([0; 32]),
+            database_id: SpaceId([0; 32]),
             ..history
         };
         assert_eq!(PhysicalObjectName::from_history_name(reserved), None);

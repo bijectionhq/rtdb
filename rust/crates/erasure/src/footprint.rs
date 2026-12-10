@@ -12,7 +12,7 @@ use rtdb_fold_persisted::catalog::proto::publication;
 use rtdb_columnar::object_keys::published_object_key;
 use rtdb_fold_persisted::derived::entity_history::DESCRIPTOR as ENTITY_HISTORY_DESCRIPTOR;
 use rtdb_blob::key::ObjectKey;
-use {rtdb_value::{error::Result, id::TableRef, timestamp::Timestamp, coord::Version}, rtdb_budget::kernel::{DatabaseId, ObjectName}};
+use {rtdb_value::{error::Result, id::TableRef, timestamp::Timestamp, coord::Version}, rtdb_budget::kernel::ObjectName, rtdb_value::coord::SpaceId};
 
 use rtdb_fold_persisted::sketch::SketchCatalog;
 use rtdb_fold_core::erasure::ErasedSubjects;
@@ -80,7 +80,7 @@ pub enum Site<'a> {
     /// One live file of `table`, as a database's root publishes it.
     File { table: &'a TableRef, file: &'a publication::File },
     /// The table-level pages a root names for `table`, read for the erase at `position` of `issuer`'s log.
-    Catalog { table: &'a TableRef, catalog: &'a dyn SketchCatalog, issuer: DatabaseId, position: Version },
+    Catalog { table: &'a TableRef, catalog: &'a dyn SketchCatalog, issuer: SpaceId, position: Version },
 }
 
 /// The page index a [`DataLocator`] routes subjects through, which its caller reads from storage.
@@ -266,7 +266,7 @@ mod tests {
 
     fn sealed(pages: u32, sequence: u64) -> publication::PhysicalObject {
         publication::PhysicalObject {
-            name: Some(ObjectName { database_id: DatabaseId([1; 32]), seq: sequence }.into()),
+            name: Some(ObjectName { database_id: SpaceId([1; 32]), seq: sequence }.into()),
             sealed: Some(publication::SealedUnder {
                 lineage: Some(vec![2; 16]), keyring: Some(vec![3; 16]), object: Some(0), pages: Some(pages), overlay: None,
             }),

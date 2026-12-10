@@ -7,9 +7,17 @@ use imbl::OrdMap;
 use crate::catalog::{PublishRecord, proto::publication};
 use crate::catalog::Decision;
 use rtdb_format::trie::{FileClass, FileMeta};
-use {rtdb_value::{error::Result, id::TableRef, timestamp::Timestamp, coord::{Lsn, Version}}, rtdb_budget::kernel::{DatabaseId, ObjectName, ObjectRef}, rtdb_value::hash::Digest};
+use {rtdb_value::{error::Result, id::TableRef, timestamp::Timestamp, coord::{Lsn, Version}}, rtdb_budget::kernel::{ObjectName, ObjectRef}, rtdb_value::coord::SpaceId, rtdb_value::hash::Digest};
 
 use rtdb_fold_core::publish_step::{attaches_tail, can_close_below, covers_cut, erase_since_plan, erase_witness_covers_input, input_available};
+
+/// The predecessor's catalog space and the version that the fork inherits.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ForkEdge {
+    pub predecessor: SpaceId,
+    pub through: Version,
+    pub evidence: Digest,
+}
 
 /// A catalog root's publication (SHARD-v1 §8). It has two coordinates, equal in aligned mode with offset 0.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -55,13 +63,13 @@ pub struct Life {
     pub removed: Option<Version>,
     pub first: Version,
     /// A catalog that reads a file another database id admitted has inherited it.
-    pub producer: DatabaseId,
+    pub producer: SpaceId,
 }
 
 impl Life {
     /// The position the file was admitted at in `own`'s log. An inherited file's admission is a position in an
     /// ancestor's log, which can lie above where `own`'s began, though the file was live from its start.
-    pub fn admitted_in(&self, own: DatabaseId) -> Version { if self.producer == own { self.admitted } else { Version(0) } }
+    pub fn admitted_in(&self, own: SpaceId) -> Version { if self.producer == own { self.admitted } else { Version(0) } }
 }
 
 /// A live file: the descriptor it was published with, and the catalog's view of it, projected from that descriptor.
@@ -162,7 +170,7 @@ impl TableCat {
 
     /// The decision on `record` at `at` in the catalog of `own`: a derived publication's by `decide_derived`, any
     /// other's by `decide_files`.
-    pub fn decide(&self, at: Version, own: DatabaseId, record: &PublishRecord) -> Decision {
+    pub fn decide(&self, at: Version, own: SpaceId, record: &PublishRecord) -> Decision {
         if record.is_derived() { self.decide_derived(at, own, record) } else { self.decide_files(at, own, record) }
     }
 
@@ -171,7 +179,7 @@ impl TableCat {
     /// and every derived file it adds is recorded on its trie.
     /// One that adds files is refused, as a data file would be, if it was planned before the table's latest erase or adds
     /// to a trie admitted before it without a witness to the erasure it masked.
-    fn decide_derived(&self, at: Version, own: DatabaseId, record: &PublishRecord) -> Decision {
+    fn decide_derived(&self, at: Version, own: SpaceId, record: &PublishRecord) -> Decision {
         if self.retired.is_some() { return Decision::TableRetired; }
         let mut extended = Vec::with_capacity(record.derivations().len());
         for derivation in record.derivations() {
@@ -207,7 +215,7 @@ impl TableCat {
         Decision::Applied
     }
 
-    fn decide_files(&self, at: Version, own: DatabaseId, record: &PublishRecord) -> Decision {
+    fn decide_files(&self, at: Version, own: SpaceId, record: &PublishRecord) -> Decision {
         let p = record.publication();
         if self.retired.is_some() { return Decision::TableRetired; }
         let output_names: Vec<_> = p.outputs.iter().map(|output| output.name).collect();
@@ -269,7 +277,7 @@ impl TableCat {
     }
 
     /// Applies `record` at `at` in the catalog of `own`, which admits each of its outputs.
-    pub fn publish(&self, at: Version, own: DatabaseId, record: &PublishRecord) -> std::result::Result<Self, CatalogRefusal> {
+    pub fn publish(&self, at: Version, own: SpaceId, record: &PublishRecord) -> std::result::Result<Self, CatalogRefusal> {
         let p = record.publication();
         match self.decide(at, own, record) {
             Decision::Applied => {}
@@ -304,7 +312,7 @@ impl TableCat {
     /// the two catalogs' erases until a rewrite witnesses it. This catalog's scalars stay its own: the giver's unflushed
     /// tail comes over as `Adopted`, not through these files.
     /// Refuses `AlreadyApplied` when every file is already re-admitted, so a replayed step changes nothing.
-    pub fn readmit(&self, at: Version, own: DatabaseId, giver: &TableCat, giver_id: DatabaseId) -> std::result::Result<Self, CatalogRefusal> {
+    pub fn readmit(&self, at: Version, own: SpaceId, giver: &TableCat, giver_id: SpaceId) -> std::result::Result<Self, CatalogRefusal> {
         if self.retired.is_some() { return Err(CatalogRefusal(Decision::TableRetired)); }
         let given: Vec<(&LiveFile, &Life)> = giver.live_files()
             .filter_map(|file| Some((file, giver.life_of(&file.meta().object.name)?))).collect();
@@ -400,12 +408,12 @@ impl TableCat {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_budget::kernel::DatabaseId;
+    use rtdb_value::coord::SpaceId;
 
     use super::*;
 
-    const PRODUCER: DatabaseId = DatabaseId([7; 32]);
-    fn name(seq: u64) -> ObjectName { ObjectName { database_id: DatabaseId([7; 32]), seq } }
+    const PRODUCER: SpaceId = SpaceId([7; 32]);
+    fn name(seq: u64) -> ObjectName { ObjectName { database_id: SpaceId([7; 32]), seq } }
     fn object(seq: u64) -> ObjectRef { ObjectRef { name: name(seq), digest: [seq as u8; 32] } }
     /// The record publishing `p`, each of whose outputs is a level-0 file.
     fn record(p: Publication) -> PublishRecord {
@@ -493,7 +501,7 @@ mod tests {
         assert!(next.live_file(&name(2)).is_some());
     }
 
-    const GIVER: DatabaseId = DatabaseId([9; 32]);
+    const GIVER: SpaceId = SpaceId([9; 32]);
 
     #[test]
     fn re_admission_makes_a_merged_shard_s_files_this_catalog_s_own() {
@@ -715,5 +723,23 @@ mod tests {
         assert_eq!(replaced.decide(Version(9), PRODUCER, &replacement), Decision::AlreadyApplied);
         assert!(crate::catalog::derived_retirement(TABLE, Version(7), vec![retirement(2)], vec![(name(1), vec![shared(51, 2)])]).is_err(),
             "a publication does not add a file of a version it retires");
+    }
+}
+
+#[cfg(test)]
+mod fork_edge_tests {
+    use super::*;
+
+    #[test]
+    fn fork_edge_serde_bytes_are_unchanged() {
+        let edge = ForkEdge { predecessor: SpaceId([1; 32]), through: Version(2), evidence: [3; 32] };
+        let mut golden = b"\xa3\x6bpredecessor\x98\x20".to_vec();
+        golden.extend([1; 32]);
+        golden.extend_from_slice(b"\x67through\x02\x68evidence\x98\x20");
+        golden.extend([3; 32]);
+        let mut bytes = Vec::new();
+        ciborium::into_writer(&edge, &mut bytes).unwrap();
+        assert_eq!(bytes, golden);
+        assert_eq!(ciborium::from_reader::<ForkEdge, _>(golden.as_slice()).unwrap(), edge);
     }
 }

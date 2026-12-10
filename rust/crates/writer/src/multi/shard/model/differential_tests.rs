@@ -121,11 +121,11 @@ async fn dump_current_captures() {
 /// is another, so its units never collide with home's.
 #[test]
 fn home_s_catalog_id_is_the_database_s_own_so_n1_unit_names_keep_their_bytes() {
-    use rtdb_budget::kernel::DatabaseId;
+    use rtdb_value::coord::SpaceId;
     use rtdb_fold_persisted::catalog::{catalog_id, database_id, shard_catalog_id};
     use rtdb_format::log_record::shard::ShardId;
 
-    let id = DatabaseId([3; 32]);
+    let id = SpaceId([3; 32]);
     assert_eq!(shard_catalog_id(id, ShardId::HOME), id);
     assert_ne!(shard_catalog_id(id, ShardId(1)), id);
     assert_ne!(shard_catalog_id(id, ShardId(1)), shard_catalog_id(id, ShardId(2)));

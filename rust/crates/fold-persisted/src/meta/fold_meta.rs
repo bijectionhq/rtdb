@@ -8,7 +8,7 @@ pub(crate) type Map<K, V> = imbl::OrdMap<K, V>;
 
 use {
     rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{Iid, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value, coord::Version, coord::Cut as Basis},
-    rtdb_budget::kernel::{Cut as KernelCut, ForkEdge as KernelEdge, DatabaseId}, rtdb_value::coord::EraseBy, rtdb_keys::names::LineageId,
+    crate::catalog::publish::ForkEdge, rtdb_value::coord::EraseBy, rtdb_keys::names::LineageId,
 };
 use {rtdb_fold_core::ancestry::Ancestor, rtdb_source_state::{Cursor, EraseRef, Frontier, PendingRelease, Position, SourcePhase, UpstreamId}};
 use serde::{Deserialize, Serialize};
@@ -226,29 +226,6 @@ impl From<Defined> for DefinedWire {
     }
 }
 
-/// The fork edge to the predecessor this database was forked from, in a form the catalog top page can carry.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ForkEdge {
-    pub predecessor: [u8; 32],
-    pub through: u64,
-    pub evidence: [u8; 32],
-}
-
-impl From<KernelEdge> for ForkEdge {
-    fn from(lineage: KernelEdge) -> Self {
-        Self { predecessor: lineage.predecessor.database_id.0, through: lineage.predecessor.through.0, evidence: lineage.evidence }
-    }
-}
-
-impl From<ForkEdge> for KernelEdge {
-    fn from(lineage: ForkEdge) -> Self {
-        Self {
-            predecessor: KernelCut { database_id: DatabaseId(lineage.predecessor), through: Version(lineage.through) },
-            evidence: lineage.evidence,
-        }
-    }
-}
-
 /// One cap per DbHead map (G20). Anything that would grow with rows or batches is not held here at all.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HeadLimits {
@@ -308,8 +285,8 @@ impl DbHead {
     /// The index registers, to fold into; a generation shared with another fold is copied first.
     pub(crate) fn index_mut(&mut self) -> &mut IndexHead { Arc::make_mut(&mut self.index) }
 
-    pub fn with_edge(mut self, edge: KernelEdge) -> Self {
-        self.index_mut().lineage.edge = Some(edge.into());
+    pub fn with_edge(mut self, edge: ForkEdge) -> Self {
+        self.index_mut().lineage.edge = Some(edge);
         self
     }
 
@@ -537,11 +514,11 @@ impl DbHead {
 
     pub fn ancestors(&self) -> &[Ancestor] { self.index.lineage.ancestors() }
 
-    pub fn birth_edge(&self) -> Option<KernelEdge> { self.index.lineage.birth_edge() }
+    pub fn birth_edge(&self) -> Option<ForkEdge> { self.index.lineage.birth_edge() }
 
     pub fn check_feed_resume(&self, after: u64) -> Result<()> { self.index.lineage.check_feed_resume(after) }
 
-    pub fn fork_edge(&self) -> Option<KernelEdge> { self.index.lineage.edge() }
+    pub fn fork_edge(&self) -> Option<ForkEdge> { self.index.lineage.edge() }
 
     pub fn feed_bound(&self, after: u64, upper: u64) -> Result<crate::read::FeedBound> {
         self.index.lineage.feed_bound(after, upper)

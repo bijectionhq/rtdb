@@ -1,11 +1,11 @@
 //! Names and classes used by key custody.
 
-use rtdb_budget::kernel::DatabaseId;
+use rtdb_value::coord::SpaceId;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct KeyName {
-    pub domain: DatabaseId,
+    pub space: SpaceId,
     pub generation: u64,
 }
 
