@@ -11,6 +11,8 @@ message RowAddresses {
   optional bytes database = 1;
   optional uint64 version = 2;
   repeated RowAddress rows = 3;
+  // The original, opaque writer event key for each row, in writer order.
+  repeated bytes writer_receipts = 4;
 }
 
 // One row event's address. `cell` is the row's ownership cell (absent: a row at home) and `owner` the shard that owned it at the

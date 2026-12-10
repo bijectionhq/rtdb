@@ -6094,15 +6094,24 @@ class ShellTests(unittest.TestCase):
         shell = "row-addresses"
         for law, original, mutants in (
             ("a database of one shard authors no address section, and neither does a head that has not admitted the family (SHARD-v2 R61, N = 1)",
-             "if before.shard_placement().is_absent() || !admitted {",
-             ("if !admitted {", "if before.shard_placement().is_absent() {")),
+             "if !before.shard_placement().is_absent() && address_admitted",
+             ("if address_admitted", "if !before.shard_placement().is_absent()")),
             ("an address names the owner of its cell by the placement at the cut",
              "owner: before.shard_placement().owner(cell).shard.0", ("owner: 0",)),
             ("an address keeps only its table, its cell, the owner at the cut and whether its table is governed (SHARD-v2 R61: no erased key material)",
-             "rows.push(ChangeAddress { table: table.clone(), cell, owner: before.shard_placement().owner(cell).shard.0, governed });",
-             ("rows.push(ChangeAddress { table: table.clone(), cell, owner: 0, governed });",)),
+             "governed: meta.visibility(table).is_some(),",
+             ("governed: false,",)),
             ("the addresses are authored in the staged sections with the commit",
-             "sections.row_addresses = authored_row_addresses(base, before, &meta, cut, effects)?;", ("sections.row_addresses = None;",)),
+             "sections.row_addresses = Some(RowAddresses::from_writer(", ("sections.row_addresses = Some(RowAddresses::new(",)),
+            ("an address receipt is derived from the header actually assigned by the writer",
+             "let receipt = rtdb_format::event::writer_change_key(table, header);", ("let receipt = [0; 32];",)),
+            ("each route has one original receipt in writer order",
+             "receipts.len() != self.rows.len() || !receipts.is_sorted_by(|left, right| left < right)",
+             ("!receipts.is_sorted_by(|left, right| left < right)", "receipts.len() != self.rows.len()")),
+            ("filtering preserves the original receipt rather than renumbering the addresses",
+             "kept.push(receipts[index]);", ("kept.push(receipts[kept.len()]);",)),
+            ("the previous signed schema carries only routing evidence",
+             "if !frame.writer_receipts.is_empty() {", ("if false {",)),
             ("the fold refuses an address section that names another commit than the one it rides in",
              "if record.version().0 != self.cut.basis.position() || record.database() != self.cut.basis.database_id() {",
              ("if false {", "if record.database() != self.cut.basis.database_id() {")),
@@ -6116,12 +6125,12 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
         self.check_forbidden_replacements(
-            shell, "an address never carries a cell value", "rows.push(ChangeAddress {",
-            ("rows.push(ChangeAddress { cells: cells.clone(),",))
+            shell, "an address never carries a cell value", "let address = ChangeAddress {",
+            ("let address = ChangeAddress { cells: cells.clone(),",))
         self.check_forbidden_replacements(
-            shell, "no row key or label in RowAddresses (authoring)", "rows.push(ChangeAddress { table: table.clone(),",
-            ("rows.push(ChangeAddress { row_key: Vec::new(), table: table.clone(),",
-             "rows.push(ChangeAddress { label: Vec::new(), table: table.clone(),"))
+            shell, "no row key or label in RowAddresses (authoring)", "let address = ChangeAddress {",
+            ("let address = ChangeAddress { row_key: Vec::new(),",
+             "let address = ChangeAddress { label: Vec::new(),"))
         self.check_forbidden_replacements(
             shell, "no row key or label in RowAddresses (struct)", "pub cell: Cell,",
             ("pub cell: Cell,\n    pub row_key: Vec<u8>,", "pub cell: Cell,\n    pub label: Vec<u8>,"))

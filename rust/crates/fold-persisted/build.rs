@@ -77,6 +77,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let id: [u8; 32] = Sha256::digest(named_pins.encode_to_vec()).into();
             writeln!(schemas, "pub const NAMED_{symbol}_ID: rtdb_value::schema::SchemaId = rtdb_value::schema::SchemaId({id:?});")?;
         }
+        if symbol == "ROW_ADDRESSES" {
+            let mut routing = canonical.clone();
+            let addresses = routing.file.iter_mut().find(|file| file.name() == "addresses.proto")
+                .and_then(|file| file.message_type.iter_mut().find(|message| message.name() == "RowAddresses"))
+                .ok_or("the address descriptor is absent")?;
+            if addresses.field.last().is_none_or(|field| field.number() != 4 || field.name() != "writer_receipts") {
+                return Err("writer_receipts must be the final row-address descriptor addition".into());
+            }
+            addresses.field.pop();
+            let id: [u8; 32] = Sha256::digest(routing.encode_to_vec()).into();
+            writeln!(schemas, "pub const ROUTING_ROW_ADDRESSES_ID: rtdb_value::schema::SchemaId = rtdb_value::schema::SchemaId({id:?});")?;
+        }
         if symbol == "SHARD_PLACEMENT_SNAPSHOT" {
             // The schema before cells (SHARD-v2 R57 §2): this file without the cell entry and the snapshot's field 13.
             let mut prefixes = canonical.clone();

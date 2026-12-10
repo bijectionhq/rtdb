@@ -5,10 +5,11 @@
         "rust/crates/tx/src/transact/db_writer.rs"
       ],
       "require": {
-        "a database of one shard authors no address section, and neither does a head that has not admitted the family (SHARD-v2 R61, N = 1)": "if before\\.shard_placement\\(\\)\\.is_absent\\(\\) \\|\\| !admitted \\{",
+        "a database of one shard authors no address section, and neither does a head that has not admitted the family (SHARD-v2 R61, N = 1)": "if !before\\.shard_placement\\(\\)\\.is_absent\\(\\) && address_admitted\\s*&& let Some\\(address\\) = authored_row_address\\(before, &meta, &buffer, effect\\)\\?",
         "an address names the owner of its cell by the placement at the cut": "owner: before\\.shard_placement\\(\\)\\.owner\\(cell\\)\\.shard\\.0",
-        "the addresses are authored in the staged sections with the commit": "sections\\.row_addresses = authored_row_addresses\\(base, before, &meta, cut, effects\\)\\?;",
-        "an address keeps only its table, its cell, the owner at the cut and whether its table is governed (SHARD-v2 R61: no erased key material)": "rows\\.push\\(ChangeAddress \\{ table: table\\.clone\\(\\), cell, owner: before\\.shard_placement\\(\\)\\.owner\\(cell\\)\\.shard\\.0, governed \\}\\);"
+        "the addresses are authored in the staged sections with the commit": "(?s)row_addresses\\.push\\(address\\);.*?sections\\.row_addresses = Some\\(RowAddresses::from_writer\\(\\s*cut\\.basis\\.database_id\\(\\), rtdb_value::coord::Version\\(cut\\.basis\\.position\\(\\)\\), row_addresses,",
+        "an address keeps only its table, its cell, the owner at the cut and whether its table is governed (SHARD-v2 R61: no erased key material)": "let address = ChangeAddress \\{\\s*table: table\\.clone\\(\\), cell, owner: before\\.shard_placement\\(\\)\\.owner\\(cell\\)\\.shard\\.0,\\s*governed: meta\\.visibility\\(table\\)\\.is_some\\(\\),\\s*\\};",
+        "an address receipt is derived from the header actually assigned by the writer": "(?s)let header = buffer\\.last_buffered_event\\(table\\)\\.ok_or_else\\(super::invalid_record\\)\\?;.*?let receipt = rtdb_format::event::writer_change_key\\(table, header\\);\\s*Ok\\(Some\\(\\(address, receipt\\)\\)\\)"
       },
       "forbid": {
         "an address never carries a cell value": "cells:\\s*cells\\.clone\\(\\)",
@@ -28,7 +29,10 @@
         "rust/crates/fold-persisted/src/sections/addresses.rs"
       ],
       "require": {
-        "an address section holds at least one row and a commit's own version": "if version\\.0 == 0 \\|\\| rows\\.is_empty\\(\\) \\{"
+        "an address section holds at least one row and a commit's own version": "if version\\.0 == 0 \\|\\| rows\\.is_empty\\(\\) \\{",
+        "each route has one original receipt in writer order": "receipts\\.len\\(\\) != self\\.rows\\.len\\(\\) \\|\\| !receipts\\.is_sorted_by\\(\\|left, right\\| left < right\\)",
+        "filtering preserves the original receipt rather than renumbering the addresses": "(?s)for \\(index, row\\) in self\\.rows\\.iter\\(\\)\\.enumerate\\(\\) \\{\\s*if keep\\(row\\).*?kept\\.push\\(receipts\\[index\\]\\);",
+        "the previous signed schema carries only routing evidence": "(?s)fn decode_routing\\(bytes: &\\[u8\\]\\) -> Result<Self> \\{.*?if !frame\\.writer_receipts\\.is_empty\\(\\) \\{\\s*return Err\\(invalid\\(\\)\\);.*?Ancestor \\{ id: ROUTING_ROW_ADDRESSES_ID, decode_and_upgrade: Self::decode_routing \\}"
       },
       "forbid": {
         "an address holds no payload": "pub (cells|value|image|payload|document)\\b",

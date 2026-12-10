@@ -149,6 +149,8 @@ An empty chain reads under the stream's credentials only when those are configur
 The index holds each interest's `Admission` (its authority, label scope and lapse time); a page reads each table once per distinct scope and gives each interest only the touches its own scope reads.
 On a positioned page an erased image that passes the interest's place and visibility checks is `RowEvent.erased_address`.
 It carries the original writer receipt and table without a place, row identifier or image.
+For a database of shards, the writer records the same opaque receipt beside each signed row address, deriving it from the event header assigned during staging.
+Filtering those addresses to an owner preserves each receipt even when the owner receives only some events from the commit.
 Before each page read and again after its snapshot the port checks every interest's own scope; an interest whose authority failed is ended alone (`InterestEnded`) and the page is read again without it.
 `RenewInterest` re-admits a fresh authority for a live id for the interest's own selection, keeping its id, selection and the feed's position; the feed's Active Object waits on the earliest lapse and ends an unrenewed interest `InterestEnded{Unauthorized}` at its leaf's expiry.
 A single-owner feed can enroll its starting cursor with `ChangesOpen.cursor_pin_id`.

@@ -191,6 +191,11 @@ impl<S: TransactionBase> TransactionBuffer<S> {
     }
     pub fn tx_key(&self) -> TransactionKey { self.tx_key }
 
+    /// The header assigned to the last single event buffered for this table.
+    pub fn last_buffered_event(&self, table: &TableRef) -> Option<EventHeader> {
+        self.tables.get(table)?.events.last().map(StoredEvent::header)
+    }
+
     /// The key of the database this transaction writes.
     pub fn lineage_keys(&self) -> &rtdb_keys::lineage::LineageKeys { self.base.lineage_keys() }
 

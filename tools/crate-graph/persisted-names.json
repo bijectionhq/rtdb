@@ -4165,6 +4165,7 @@
    "rtdb.fold.RowAddresses.database=1",
    "rtdb.fold.RowAddresses.rows=3",
    "rtdb.fold.RowAddresses.version=2",
+   "rtdb.fold.RowAddresses.writer_receipts=4",
    "rtdb.fold.RunEndEncodedType.value=2",
    "rtdb.fold.RunEndEncodedType.width=1",
    "rtdb.fold.ScalarTypeEntry.binary=14",
