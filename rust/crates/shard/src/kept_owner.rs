@@ -209,4 +209,52 @@ mod tests {
         let foreign = settle(&meta, 1, 6);
         assert_eq!(total(&foreign, 7), 0, "another shard owns the cell: nothing settles here");
     }
+
+    /// SHARD-v2 R44, R57 §2: at N > 1 an inherited mask's rows settle at each owner exactly once. Three shards own the cells of
+    /// places 1 to 3 and home the rest; every shard's head folds the same record, counts only the rows whose cell it owns at the
+    /// cut, the counts add to the rows once (never twice, never lost), and folding the record again, as a replay does, settles
+    /// nothing anywhere. GUESSED fixture (unrun): `Place` records at version 10, the mask's record at 12.
+    #[test]
+    fn an_inherited_masks_rows_settle_once_at_each_of_several_owners_and_a_replay_settles_nothing() {
+        use rtdb_fold_persisted::meta::BranchTable;
+        use rtdb_format::log_record::shard::{PlaceRange, ShardRecord};
+        use rtdb_index::section::SectionKey;
+        let table = rtdb_value::id::TableRef::new("app", "rows");
+        let place = |number: u64, shard: u32| ShardRecord::Place {
+            places: vec![PlaceRange::Cells { start: (number << 32).to_be_bytes(), end: Some(((number + 1) << 32).to_be_bytes()) }],
+            shard: ShardId(shard), epoch: 1, seat: None,
+        };
+        let base = DbHead::genesis([1; 16])
+            .advance(rtdb_value::coord::TimedCut { basis: rtdb_value::coord::Cut::new([1; 16], 5), system_time: Timestamp(100) }).unwrap()
+            .record_erase().unwrap()
+            .define(table.clone(), BranchTable::default(), Timestamp::MIN).unwrap()
+            .fold_shard_record(&place(1, 1), 10).unwrap()
+            .fold_shard_record(&place(2, 2), 10).unwrap()
+            .fold_shard_record(&place(3, 3), 10).unwrap();
+        let generation = base.table(&table).unwrap().generation;
+        let total = |head: &DbHead| head.kept_erased_total(
+            &SectionKey { table: table.clone(), generation, identity: [7; 32] }, b"eu", Timestamp::MAX, Timestamp::MAX,
+        ).unwrap().count;
+        let row = |id: u8, cell: Cell| MaskedRow {
+            table: table.clone(), generation, place: b"eu".to_vec(), cell, row: [id; 16], version: (90, 1), deadline: None,
+            projections: vec![[7; 32]],
+        };
+        let cell = |number: u32, coordinate: u32| Cell::in_place(rtdb_value::id::Place::At(number.to_be_bytes()), coordinate);
+        // One row at home, two at shard 1, one at shard 2 and three at shard 3.
+        let evidence = vec![
+            row(1, Cell::Home), row(2, cell(1, 1)), row(3, cell(1, 2)), row(4, cell(2, 1)), row(5, cell(3, 1)), row(6, cell(3, 2)),
+            row(7, cell(3, 3)),
+        ];
+        let owned = [(0u32, 1u64), (1, 2), (2, 1), (3, 3)];
+        assert_eq!(owned.iter().map(|(_, rows)| rows).sum::<u64>(), evidence.len() as u64,"the fixture's owners cover every row once");
+
+        for (shard, expected) in owned {
+            let settled = settle_masked_meta(&base, ShardId(shard), [1; 16], 12, Timestamp(100), Timestamp::MIN, &evidence).unwrap();
+            assert_eq!(total(&settled), expected, "shard {shard} counts the rows of the cells it owns at the cut, and only those");
+            let again = settle_masked_meta(&settled, ShardId(shard), [1; 16], 12, Timestamp(100), Timestamp::MIN, &evidence).unwrap();
+            assert_eq!(total(&again), expected, "a replay of the record at shard {shard} settles nothing");
+        }
+        let none = settle_masked_meta(&base, ShardId(4), [1; 16], 12, Timestamp(100), Timestamp::MIN, &evidence).unwrap();
+        assert_eq!(total(&none), 0, "a shard that owns none of the cells settles none");
+    }
 }

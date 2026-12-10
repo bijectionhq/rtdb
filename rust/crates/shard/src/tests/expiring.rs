@@ -109,3 +109,73 @@ async fn an_absent_guard_on_a_shard_sees_a_row_expired_at_the_granted_time_as_ab
     let live = typed(&home, 5, vec![no_live("bob")], vec![put_lasting(b"r4", "di", None)]);
     assert_eq!(judged(&mut home, live).await, Evidence::Unrecorded(Refusal::AssertFailed { guard: 0 }), "a live row is present");
 }
+
+/// SHARD-v2 R44: `HeadState::row_lookup` answers what a head holds of one row and nothing of its content: the visible version
+/// (the census's own), its cell, its place, its admitted deadline, and the kept-total sections counting it. A row of a table
+/// that keeps no erased total has no membership, a row never written is `None`, and so is a row of a table never defined.
+/// The answer is a [`RowLookup`](rtdb_fold_persisted::head::RowLookup), a value with no cell content to return. GUESSED fixture
+/// (unrun): the head's census and files serve the row right after its commit, as the decisions above read it.
+#[tokio::test]
+async fn a_row_lookup_answers_version_cell_place_deadline_and_kept_membership_and_no_content() {
+    use rtdb_tx::typed::placer::row_iid;
+    use rtdb_typed::model::{IndexDef, IndexKind};
+    use rtdb_value::id::PlacementClass;
+
+    let kept = |keeps_erased: bool| IndexDef {
+        name: "by_owner".to_owned(),
+        kind: IndexKind::Total {
+            group_by: vec!["owner".to_owned()], sums: Vec::new(), keeps_erased, overflow: Default::default(),
+            on_expire: Default::default(), bound: None,
+        },
+    };
+    let counted = TableDef { table: TableName::new("app", "counted").unwrap(), indexes: vec![kept(true)], ..lasting_definition() };
+    let uncounted = TableDef { table: TableName::new("app", "uncounted").unwrap(), indexes: vec![kept(false)], ..lasting_definition() };
+    let put = |table: &TableDef, id: &[u8], expires: Option<Instant>| match put_lasting(id, "ada", expires) {
+        adapter::Mutation::Put { row, .. } => adapter::Mutation::Put { table: table.table.clone(), row },
+        other => other,
+    };
+
+    let database = Database::new();
+    let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await;
+    let define = typed(&home, 1, Vec::new(), vec![adapter::Mutation::Define(counted.clone()), adapter::Mutation::Define(uncounted.clone())]);
+    assert!(applied(&judged(&mut home, define).await));
+    let write = typed(&home, 2, Vec::new(), vec![
+        put(&counted, b"r1", Some(Instant::CommitTime { plus_micros: 1_000_000_000 })),
+        put(&counted, b"r2", None),
+        put(&uncounted, b"r1", Some(Instant::CommitTime { plus_micros: 1_000_000_000 })),
+    ]);
+    assert!(applied(&judged(&mut home, write).await));
+
+    let storage = Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::clone(&database.store), 1 << 20, rtdb_effects::system::monotonic()));
+    let head = home.head();
+    let locate = |table: &TableDef, id: &[u8]| {
+        let table = TableRef::new(&table.table.schema, &table.table.table);
+        let iid = row_iid(head.snapshot().lineage_keys(), &PlacementClass::Home, &table, &rtdb_value::place::row_key(b"home", id)).unwrap();
+        (table, iid)
+    };
+
+    let (table, iid) = locate(&counted, b"r1");
+    let row = head.row_lookup(&storage, &table, iid).await.unwrap().expect("a counted row the head holds is found");
+    let table_id = rtdb_fold_persisted::census::table_id(head.snapshot().lineage_keys(), &table);
+    let (from, ordinal) = head.meta.census_fold().visible_version(table_id, iid).expect("the census holds its visible version");
+    assert_eq!(row.version, (from.0, ordinal), "the version is the census's own");
+    assert_eq!(row.cell, rtdb_value::cell::Cell::Home, "a table placed at home has its rows in the home cell");
+    assert_eq!(row.place, b"home".to_vec());
+    assert!(row.deadline.is_some_and(|deadline| deadline > from.0), "the admitted deadline is the row's expiry, after its version");
+    assert_eq!(row.projections.len(), 1, "the one kept total counts the row");
+
+    let (table, iid) = locate(&counted, b"r2");
+    let row = head.row_lookup(&storage, &table, iid).await.unwrap().unwrap();
+    assert_eq!(row.deadline, None, "a row with no expiry has no deadline");
+    assert_eq!(row.projections.len(), 1);
+
+    let (table, iid) = locate(&uncounted, b"r1");
+    let row = head.row_lookup(&storage, &table, iid).await.unwrap().unwrap();
+    assert!(row.projections.is_empty(), "a table that keeps no erased total has no membership");
+
+    let (table, iid) = locate(&counted, b"never written");
+    assert_eq!(head.row_lookup(&storage, &table, iid).await.unwrap(), None, "a row never written is not found");
+    let undefined = TableDef { table: TableName::new("app", "undefined").unwrap(), ..lasting_definition() };
+    let (table, iid) = locate(&undefined, b"r1");
+    assert_eq!(head.row_lookup(&storage, &table, iid).await.unwrap(), None, "a table never defined is not found");
+}
