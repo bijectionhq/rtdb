@@ -12,6 +12,15 @@ use tonic::Status;
 
 use super::{definition_to_wire, guard_to_wire, invalid, proto, rows, SpeculativeGeneration, speculative_generation_to_wire, stage_to_wire, table_to_wire};
 
+/// Wire form of an ordering owner's reservation ticket.
+pub fn reservation_ticket_to_wire(ticket: &rtdb_typed::reservation::Ticket) -> proto::ReservationTicket {
+    proto::ReservationTicket {
+        database_id: Bytes::copy_from_slice(&ticket.database()),
+        sequence: ticket.sequence(),
+        lapse_micros: Some(ticket.lapse().0),
+    }
+}
+
 /// Encode a typed submission as one complete Data Submit request.
 ///
 /// The database ID identifies the routed database and must match the log identity in `submit`.
@@ -72,6 +81,7 @@ pub fn submit_to_wire(
         within,
         rows,
         yields_to: Vec::new(),
+        reservation_ticket: None,
     })
 }
 

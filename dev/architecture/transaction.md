@@ -66,6 +66,8 @@ The embedded ordering port derives reservation footprints from the common guards
 For a sealed guard, it checks the observed cut and reader scope and reuses the authenticated dependency against candidate writes.
 The serving reservation boundary maps a lapsed turn to the existing terminal `Expired` refusal without a mutation index.
 The hosted submit carries its opaque class tokens in `SubmitRequest.yields_to`.
+It carries the ordering owner's ticket in `SubmitRequest.reservation_ticket`, identifying the database, sequence and lapse of this attempt.
+The ordered writer keeps both controls outside the canonical submit bytes and uses the authenticated principal when admitting the turn.
 The writer compares the set against the tokens of live turns at ordering.
 A dominating writer may wait up to the number of reservations queued on its footprint times the attempt lease.
 It compares projected row values and continuation keys, counts or finished groups, independently of physical row origin and transport seals.

@@ -745,6 +745,13 @@ message SpeculativeGeneration {
   uint64 generation = 2;
 }
 
+// The ticket returned by the reservation authority. Pass every field back unchanged.
+message ReservationTicket {
+  bytes database_id = 1;
+  uint64 sequence = 2;
+  optional sint64 lapse_micros = 3;
+}
+
 message SubmitRequest {
   bytes database_id = 1;
   // Stable across sessions. The authenticated principal scopes this key.
@@ -770,6 +777,8 @@ message SubmitRequest {
   repeated bytes yields_to = 13;
   // When present, the live speculative head must still be in this generation at decision.
   SpeculativeGeneration basis_generation = 14;
+  // The reservation used by this attempt. The ordering owner checks its principal and lapse.
+  ReservationTicket reservation_ticket = 15;
 }
 
 message PublicationTarget {

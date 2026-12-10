@@ -896,7 +896,7 @@ impl WriteCall {
         if basis_generation.is_some() && submit.erases() {
             self.bound_scope().await?;
         }
-        let turn = yielded_turn(&request.yields_to)?;
+        let turn = reservation_turn(request.reservation_ticket.as_ref(), &request.yields_to)?;
         self.admit_every_place(submit.all_guards().filter_map(|guard| guard.predicate()).any(|predicate| predicate.every_place()))?;
         let principal = self.receipt_principal();
         let kind = request.seal_evidence();
@@ -1093,13 +1093,22 @@ fn refusal_of(error: &Anomaly) -> Reason {
     anomaly_refusal(error).unwrap_or(Reason::Unavailable(proto::Empty {}))
 }
 
-fn yielded_turn(tokens: &[bytes::Bytes]) -> Outcome<rtdb_typed::reservation::Turn> {
-    use rtdb_typed::reservation::{ClassToken, Turn};
+fn reservation_turn(
+    ticket: Option<&proto::ReservationTicket>, tokens: &[bytes::Bytes],
+) -> Outcome<rtdb_typed::reservation::Turn> {
+    use rtdb_typed::reservation::{ClassToken, Ticket, Turn};
 
+    let invalid = || Reason::InvalidRequest(proto::Empty {});
+    let attempt = ticket.map(|ticket| {
+        if ticket.sequence == 0 { return Err(invalid()); }
+        let database = ticket.database_id.as_ref().try_into().map_err(|_| invalid())?;
+        let lapse = Timestamp(ticket.lapse_micros.ok_or_else(invalid)?);
+        Ok(Ticket::new(database, ticket.sequence, lapse))
+    }).transpose()?;
     let yields_to = tokens.iter().map(|token| {
         token.as_ref().try_into().map(ClassToken).map_err(|_| Reason::InvalidRequest(proto::Empty {}))
     }).collect::<Outcome<_>>()?;
-    Ok(Turn { attempt: None, yields_to })
+    Ok(Turn { attempt, yields_to })
 }
 
 /// The grant a granted submit carries to its writer decision: a capability's expiry, with erase rights iff it grants
@@ -1152,16 +1161,25 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_submit_decodes_yielded_classes_as_an_opaque_set() {
-        use rtdb_typed::reservation::ClassToken;
+    fn a_submit_decodes_the_reservation_ticket_and_yielded_classes() {
+        use rtdb_typed::reservation::{ClassToken, Ticket};
 
-        assert!(yielded_turn(&[]).unwrap().is_inert());
+        assert!(reservation_turn(None, &[]).unwrap().is_inert());
+        let ticket = Ticket::new([2; 16], 7, Timestamp(0));
+        let wire = typed_wire::reservation_ticket_to_wire(&ticket);
         let first = bytes::Bytes::from_static(&[0; 32]);
         let second = bytes::Bytes::from_static(&[255; 32]);
-        let turn = yielded_turn(&[second.clone(), first, second]).unwrap();
+        let turn = reservation_turn(Some(&wire), &[second.clone(), first, second]).unwrap();
         assert_eq!(turn.yields_to, std::collections::BTreeSet::from([ClassToken([0; 32]), ClassToken([255; 32])]));
-        assert!(turn.attempt.is_none());
-        assert!(matches!(yielded_turn(&[bytes::Bytes::from_static(&[0; 31])]), Err(Reason::InvalidRequest(_))));
+        assert_eq!(turn.attempt, Some(ticket));
+        assert!(matches!(reservation_turn(None, &[bytes::Bytes::from_static(&[0; 31])]), Err(Reason::InvalidRequest(_))));
+        for malformed in [
+            proto::ReservationTicket { sequence: 0, ..wire.clone() },
+            proto::ReservationTicket { lapse_micros: None, ..wire.clone() },
+            proto::ReservationTicket { database_id: bytes::Bytes::new(), ..wire },
+        ] {
+            assert!(matches!(reservation_turn(Some(&malformed), &[]), Err(Reason::InvalidRequest(_))));
+        }
     }
 
     #[test]

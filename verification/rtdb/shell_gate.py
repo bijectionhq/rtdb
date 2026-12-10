@@ -6224,8 +6224,12 @@ class ShellTests(unittest.TestCase):
     def test_reservations_are_ordered_by_homes_one_sequence_and_an_uncleared_domain_is_refused_before_a_hold(self):
         shell = "reservation-order"
         for law, original, mutants in (
-            ("the hosted submit orders under exactly its decoded opaque yield set",
-             "let turn = yielded_turn(&request.yields_to)?;", ("let turn = yielded_turn(&[])?;",)),
+            ("the hosted submit orders under exactly its decoded ticket and opaque yield set",
+             "let turn = reservation_turn(request.reservation_ticket.as_ref(), &request.yields_to)?;",
+             ("let turn = reservation_turn(request.reservation_ticket.as_ref(), &[])?;",
+              "let turn = reservation_turn(None, &request.yields_to)?;")),
+            ("the hosted submit orders under exactly its decoded ticket and opaque yield set",
+             "Ticket::new(database, ticket.sequence, lapse)", ("Ticket::new(database, ticket.sequence + 1, lapse)",)),
             ("the database adapter passes the turn to the writer",
              "self.writes.adapter_submit_ordered(epoch, principal, submit, seal, grant, visibility, turn, speculation).await?",
              ("self.writes.adapter_submit_ordered(epoch, principal, submit, seal, grant, visibility, Default::default(), speculation).await?",
