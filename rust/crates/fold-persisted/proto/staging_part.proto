@@ -1,0 +1,10 @@
+syntax = "proto3";
+
+package rtdb.tx;
+
+// Directory leaf naming the bounded storage pages of one live part.
+message PublicationPartRef {
+  optional bytes root = 1;
+  optional bytes digest = 2;
+  optional uint64 body_bytes = 3;
+}

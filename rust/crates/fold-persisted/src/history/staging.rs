@@ -8,6 +8,39 @@ use rtdb_value::{error::{Anomaly, Result}, hash::Digest, schema::{Ancestor, Sche
 
 use crate::{proto, schemas::{STAGING_ROOT_EDIT_ID, STAGING_ROOT_EDIT_NAME, STAGING_ROOT_ID, STAGING_ROOT_NAME}};
 
+mod part_proto {
+    include!(concat!(env!("OUT_DIR"), "/rtdb.tx.rs"));
+}
+
+/// One leaf in the staged-publication directory.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct StagingPartRef {
+    pub root: RootRef,
+    pub digest: Digest,
+    pub body_bytes: u64,
+}
+
+impl StagingPartRef {
+    pub fn encode(&self) -> Vec<u8> {
+        part_proto::PublicationPartRef {
+            root: Some(self.root.encode()),
+            digest: Some(self.digest.to_vec()),
+            body_bytes: Some(self.body_bytes),
+        }.encode_to_vec()
+    }
+
+    pub fn decode(bytes: &[u8]) -> Result<Self> {
+        let wire = part_proto::PublicationPartRef::decode(bytes).map_err(|_| invalid())?;
+        let part = Self {
+            root: RootRef::decode(&wire.root.ok_or_else(invalid)?)?,
+            digest: wire.digest.and_then(|digest| digest.try_into().ok()).ok_or_else(invalid)?,
+            body_bytes: wire.body_bytes.ok_or_else(invalid)?,
+        };
+        if part.encode() != bytes { return Err(invalid()); }
+        Ok(part)
+    }
+}
+
 // staging.proto at 91d5aea321^, before the abandonment receipt tree.
 const STAGING_BEFORE_ABANDON: SchemaId = SchemaId([
     0xf1, 0xb2, 0xd2, 0x8d, 0x15, 0x1a, 0xf3, 0x2c, 0xc3, 0xd2, 0x15, 0x31, 0xde, 0xd1, 0xeb, 0xea,
@@ -160,6 +193,24 @@ mod tests {
     use rtdb_format::cow_page::PageDigest;
     use rtdb_value::object::PhysicalObjectName;
     use rtdb_value::schema::Framed;
+
+    #[test]
+    fn a_staging_part_reference_preserves_the_original_transaction_wire() {
+        let root = RootRef {
+            address: PhysicalObjectName { database_id: uuid::Uuid::from_u128(2), sequence: 3 },
+            digest: PageDigest([4; 32]), length: 4096, height: 0, summary: vec![],
+        };
+        let address = root.encode();
+        let mut original = vec![0x0a, u8::try_from(address.len()).unwrap()];
+        assert!(original[1] < 128);
+        original.extend_from_slice(&address);
+        original.extend_from_slice(&[0x12, 32]);
+        original.extend_from_slice(&[5; 32]);
+        original.extend_from_slice(&[0x18, 19]);
+        let part = StagingPartRef { root, digest: [5; 32], body_bytes: 19 };
+        assert_eq!(StagingPartRef::decode(&original).unwrap(), part);
+        assert_eq!(part.encode(), original);
+    }
 
     #[test]
     fn a_staging_directory_survives_a_checkpoint_without_advancing_the_row_cut() {

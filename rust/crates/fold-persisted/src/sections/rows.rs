@@ -9,7 +9,7 @@ use crate::{
 };
 
 // The signed batch descriptor includes outcome.proto, even for requests that use none of its publication fields.
-// The only differences in these descriptors are additive outcome fields and reservations for already removed fields.
+// The record body remains decodable under these versions, including when a standalone storage descriptor moved out.
 const BEFORE_PUBLICATION_INTENT: SchemaId = SchemaId([
     0xf0, 0xdd, 0xab, 0xf9, 0xa9, 0x35, 0xdb, 0xfb, 0xcb, 0x04, 0x11, 0xc0, 0x6e, 0x69, 0xd9, 0xe4,
     0x2b, 0xcc, 0xcc, 0xa2, 0xa1, 0xca, 0x0b, 0xb6, 0xe4, 0xd7, 0x2c, 0x3c, 0x64, 0x69, 0x88, 0xc9,
@@ -22,6 +22,10 @@ const WITH_ESCROWED_BOUND: SchemaId = SchemaId([
     0xa8, 0xa8, 0x2a, 0x91, 0xfc, 0xe5, 0xc4, 0xe6, 0xd8, 0x35, 0xc7, 0x15, 0x91, 0x91, 0xf4, 0xac,
     0x28, 0x11, 0x3e, 0xe5, 0x4f, 0xd7, 0x1b, 0xd1, 0x0f, 0xaa, 0x2e, 0x04, 0xb7, 0xf9, 0xb1, 0x7c,
 ]); // 52a515ed3f
+const WITH_EMBEDDED_PART_DESCRIPTOR: SchemaId = SchemaId([
+    0x17, 0xbd, 0x17, 0x40, 0xc9, 0xb7, 0x8d, 0x40, 0x86, 0x5a, 0xa0, 0xa9, 0x4c, 0x08, 0x31, 0xec,
+    0xea, 0x91, 0x41, 0x7d, 0xdb, 0xd8, 0xb1, 0xb6, 0xb9, 0x27, 0xb7, 0x9c, 0x7a, 0x1d, 0xc9, 0x2a,
+]); // 91d5aea321
 
 /// One resolved transaction batch: its transaction record's bytes, which rtdb-tx encodes and decodes (the tx
 /// outcome/retry family's `rtdb.tx.TransactionRecord`), and its referenced object keys.
@@ -38,6 +42,7 @@ impl Schema for TxBatch {
         Ancestor { id: BEFORE_PUBLICATION_INTENT, decode_and_upgrade: Self::try_decode },
         Ancestor { id: WITH_PUBLICATION_INTENT, decode_and_upgrade: Self::try_decode },
         Ancestor { id: WITH_ESCROWED_BOUND, decode_and_upgrade: Self::try_decode },
+        Ancestor { id: WITH_EMBEDDED_PART_DESCRIPTOR, decode_and_upgrade: Self::try_decode },
     ];
 
     fn encode(&self) -> Result<Vec<u8>> {
@@ -166,7 +171,7 @@ mod tests {
     #[test]
     fn batches_signed_under_the_publication_intent_descriptor_transitions_open_exactly() {
         let batch = TxBatch { payload: vec![0x0a, 0x01, 0x07], objects: Vec::new() };
-        for id in [BEFORE_PUBLICATION_INTENT, WITH_PUBLICATION_INTENT, WITH_ESCROWED_BOUND] {
+        for id in [BEFORE_PUBLICATION_INTENT, WITH_PUBLICATION_INTENT, WITH_ESCROWED_BOUND, WITH_EMBEDDED_PART_DESCRIPTOR] {
             let frame = rtdb_value::schema::Framed::from_parts(TxBatch::NAME.to_owned(), id, batch.encode().unwrap());
             assert_eq!(frame.decode::<TxBatch>().unwrap(), batch);
         }

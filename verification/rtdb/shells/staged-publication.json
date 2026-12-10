@@ -51,7 +51,7 @@
         "rust/crates/fold-persisted/src/sections/rows.rs"
       ],
       "require": {
-        "transaction replay keeps all three recent publication batch descriptor IDs": "const ANCESTORS: &'static \\[Ancestor<Self>\\] = &\\[\\s*Ancestor \\{ id: BEFORE_PUBLICATION_INTENT, decode_and_upgrade: Self::try_decode \\},\\s*Ancestor \\{ id: WITH_PUBLICATION_INTENT, decode_and_upgrade: Self::try_decode \\},\\s*Ancestor \\{ id: WITH_ESCROWED_BOUND, decode_and_upgrade: Self::try_decode \\}"
+        "transaction replay keeps the recent publication batch descriptor IDs": "const ANCESTORS: &'static \\[Ancestor<Self>\\] = &\\[\\s*Ancestor \\{ id: BEFORE_PUBLICATION_INTENT, decode_and_upgrade: Self::try_decode \\},\\s*Ancestor \\{ id: WITH_PUBLICATION_INTENT, decode_and_upgrade: Self::try_decode \\},\\s*Ancestor \\{ id: WITH_ESCROWED_BOUND, decode_and_upgrade: Self::try_decode \\},\\s*Ancestor \\{ id: WITH_EMBEDDED_PART_DESCRIPTOR, decode_and_upgrade: Self::try_decode \\}"
       }
     },
     {

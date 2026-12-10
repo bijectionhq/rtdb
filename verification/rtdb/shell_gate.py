@@ -7973,8 +7973,10 @@ class ShellTests(unittest.TestCase):
             ("a pre-receipt staging edit decodes both of its roots with the old schema",
              "decode_and_upgrade: |bytes| Self::decode_with(bytes, StagingRoot::before_abandon),",
              "decode_and_upgrade: Self::try_decode,"),
-            ("transaction replay keeps all three recent publication batch descriptor IDs",
+            ("transaction replay keeps the recent publication batch descriptor IDs",
              "        Ancestor { id: BEFORE_PUBLICATION_INTENT, decode_and_upgrade: Self::try_decode },\n", ""),
+            ("transaction replay keeps the recent publication batch descriptor IDs",
+             "        Ancestor { id: WITH_EMBEDDED_PART_DESCRIPTOR, decode_and_upgrade: Self::try_decode },\n", ""),
             ("the staging stock admits growth before writing a part's body",
              "> limit.saturating_sub(root.charged_bytes())", "> limit"),
         ):

@@ -1,10 +1,10 @@
 //! Wire representation of one acknowledged edit to a keyed publication.
 
 use prost::Message as _;
-use rtdb_format::{cow_page::RootRef, log_record::shard::ShardId};
+use rtdb_format::log_record::shard::ShardId;
 use rtdb_value::{coord::LogId, hash::Digest};
 
-use crate::family::proto::{PublicationEdit, PublicationPartRef, publication_edit};
+use crate::family::proto::{PublicationEdit, publication_edit};
 
 use super::{PartKey, PartError};
 
@@ -79,35 +79,6 @@ impl Edit {
 
 fn digest(bytes: Option<Vec<u8>>) -> Result<Digest, PartError> {
     bytes.and_then(|bytes| bytes.try_into().ok()).ok_or(PartError::InvalidEncoding)
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct PartRef {
-    pub root: RootRef,
-    pub digest: Digest,
-    pub body_bytes: u64,
-}
-
-impl PartRef {
-    pub fn encode(&self) -> Vec<u8> {
-        PublicationPartRef {
-            root: Some(self.root.encode()),
-            digest: Some(self.digest.to_vec()),
-            body_bytes: Some(self.body_bytes),
-        }.encode_to_vec()
-    }
-
-    pub fn decode(bytes: &[u8]) -> Result<Self, PartError> {
-        let invalid = PartError::InvalidEncoding;
-        let wire = PublicationPartRef::decode(bytes).map_err(|_| invalid)?;
-        let part = Self {
-            root: RootRef::decode(&wire.root.ok_or(invalid)?).map_err(|_| invalid)?,
-            digest: digest(wire.digest)?,
-            body_bytes: wire.body_bytes.ok_or(invalid)?,
-        };
-        if part.encode() != bytes { return Err(invalid); }
-        Ok(part)
-    }
 }
 
 #[cfg(test)]

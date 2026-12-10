@@ -102,6 +102,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     fs::write(PathBuf::from(env::var_os("OUT_DIR").ok_or("OUT_DIR is absent")?).join("schemas.rs"), schemas)?;
     // The extern `rtdb.tx` and `rtdb.format.trie` packages generate nothing here.
     config.compile_fds(descriptors)?;
+    // The staging leaf is a storage descriptor. Its original wire package remains pinned.
+    let mut staging = prost_build::Config::new();
+    staging.protoc_executable(protoc_bin_vendored::protoc_bin_path()?);
+    staging.compile_protos(&["proto/staging_part.proto"], &["proto"])?;
     Ok(())
 }
 

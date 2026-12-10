@@ -72,5 +72,7 @@ The staged-publication register checkpoints the immutable directory root togethe
 The same checkpoint carries the abandonment receipt tree even when the remaining staging charge is zero.
 The staging families retain their pre-receipt schema ID for edits and snapshots with no abandonment tree.
 The transaction batch family retains the signed descriptor IDs on either side of the publication intent addition.
+The history storage layer owns the staging leaf reference so reachability can read it independently of transaction bodies.
+The leaf descriptor keeps its original `rtdb.tx.PublicationPartRef` wire name and field numbers.
 Its control edit compares the exact predecessor and advances the register without moving the visible row cut.
 Fork birth and restore start with an empty pending directory.

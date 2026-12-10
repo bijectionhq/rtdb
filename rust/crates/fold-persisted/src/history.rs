@@ -26,7 +26,7 @@ pub(crate) use {definitions::Definitions, erasure::Erasure, lineage::Lineage, re
 pub use retention::RaisedFloor;
 pub use erasure::KeptCarries;
 pub use source::Source;
-pub use staging::{StagingAbandonReceipt, StagingRoot, StagingRootEdit};
+pub use staging::{StagingAbandonReceipt, StagingPartRef, StagingRoot, StagingRootEdit};
 pub(crate) use text_epochs::TextEpochs;
 pub use edits::{HoldChange, ScopedHoldEdit, TableDefinitions};
 pub use addresses::Addresses;

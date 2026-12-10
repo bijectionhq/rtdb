@@ -6,7 +6,7 @@ use rtdb_value::{coord::LogId, hash::Digest};
 use sha2::{Digest as _, Sha256};
 
 mod edit;
-pub use edit::{Change, Edit, PartRef, PublicationId};
+pub use edit::{Change, Edit, PublicationId};
 
 /// One participant may contribute many named parts. A database by itself uses the home participant.
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]

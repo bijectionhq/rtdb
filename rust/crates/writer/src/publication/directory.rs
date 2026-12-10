@@ -5,10 +5,10 @@ use std::{collections::BTreeMap, num::NonZeroU64, ops::Range, sync::Arc};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_persisted::{
     cow_tree::{self, AllocatedPageStore, Edit, NoSummary},
-    history::{StagingAbandonReceipt, StagingRoot, StagingRootEdit},
+    history::{StagingAbandonReceipt, StagingPartRef, StagingRoot, StagingRootEdit},
 };
 use rtdb_format::{cow_page::{RootRef, Row}, log_record::shard::ShardId};
-use rtdb_tx::{publication::{self, Part, PartKey, PartRef, PublicationId}, transact::GuardedWrite};
+use rtdb_tx::{publication::{self, Part, PartKey, PublicationId}, transact::GuardedWrite};
 use rtdb_typed::submit::HistoryWindow;
 use rtdb_value::{error::{Anomaly, Result}, hash::Digest, labels::DecisionVisibility, timestamp::Timestamp};
 
@@ -61,7 +61,7 @@ impl<'a> Directory<'a> {
             return Err(exhausted());
         }
         let body = self.write_body(&encoded).await?;
-        let part = PartRef { root: body, digest, body_bytes };
+        let part = StagingPartRef { root: body, digest, body_bytes };
         let key = entry_key(id, &address);
         let expired = self.expired_abandons(root, witnessed_lo).await?;
         let abandoned = self.edit_abandons(root, expired.into_values().collect()).await?;
@@ -100,7 +100,7 @@ impl<'a> Directory<'a> {
     }
 
     async fn remove(
-        &self, root: &StagingRoot, id: &PublicationId, parts: &BTreeMap<PartKey, PartRef>,
+        &self, root: &StagingRoot, id: &PublicationId, parts: &BTreeMap<PartKey, StagingPartRef>,
     ) -> Result<(u64, StagingRootEdit)> {
         let released = parts.iter().try_fold(0u64, |sum, (key, part)| {
             sum.checked_add(part.body_bytes)?.checked_add(key.name.len() as u64)
@@ -136,13 +136,13 @@ impl<'a> Directory<'a> {
 
     async fn require_manifest(
         &self, root: &StagingRoot, id: &PublicationId, expected: Digest,
-    ) -> Result<BTreeMap<PartKey, PartRef>> {
+    ) -> Result<BTreeMap<PartKey, StagingPartRef>> {
         let parts = self.entries(root, id).await?;
         if parts.is_empty() || manifest(&parts) != expected { return Err(moved()); }
         Ok(parts)
     }
 
-    async fn entries(&self, root: &StagingRoot, id: &PublicationId) -> Result<BTreeMap<PartKey, PartRef>> {
+    async fn entries(&self, root: &StagingRoot, id: &PublicationId) -> Result<BTreeMap<PartKey, StagingPartRef>> {
         if !(16..=64).contains(&id.key.len()) { return Err(invalid("A publication key is outside its bounds")); }
         let Some(directory) = root.directory() else { return Ok(BTreeMap::new()); };
         let range = entry_range(id);
@@ -155,7 +155,7 @@ impl<'a> Directory<'a> {
                 return Err(invalid("A staged part name is outside its bounds"));
             }
             let address = PartKey { participant: ShardId(u32::from_be_bytes(*participant)), name: name.to_vec() };
-            let part = PartRef::decode(&row.value).map_err(|_| invalid("A staged part reference is malformed"))?;
+            let part = StagingPartRef::decode(&row.value).map_err(|_| invalid("A staged part reference is malformed"))?;
             Ok((address, part))
         }).collect()
     }
@@ -202,7 +202,7 @@ impl<'a> Directory<'a> {
             .ok_or_else(|| invalid("A staged part has no body pages"))
     }
 
-    async fn read_body(&self, part: &PartRef) -> Result<Part> {
+    async fn read_body(&self, part: &StagingPartRef) -> Result<Part> {
         let pages = cow_tree::scan(self.pages, &part.root, vec![0; 8]..vec![255], self.memory).await?;
         let mut body = Vec::new();
         for (index, row) in pages.into_iter().enumerate() {
@@ -218,7 +218,7 @@ impl<'a> Directory<'a> {
     }
 }
 
-fn manifest(parts: &BTreeMap<PartKey, PartRef>) -> Digest {
+fn manifest(parts: &BTreeMap<PartKey, StagingPartRef>) -> Digest {
     publication::manifest_digest(parts.iter().map(|(key, part)| (key, &part.digest)))
 }
 
