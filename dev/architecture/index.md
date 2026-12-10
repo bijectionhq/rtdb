@@ -39,7 +39,10 @@ The four kinds differ only in key, payload, group bound and residual check.
   The unsharded writer submits through `WriterHandle::commit_router` under the seat epoch and lineage erase-ledger fence.
   At N > 1 the shard that owns the place at the placement map orders the same request (`ShardWriter::commit_router`) under its own `(shard, epoch, home_epoch)` grant and the planned ledgers, and a stale owner, a fenced seat or a place it gave away is refused `SHARD_STALE`.
   A generation is the place's, not the shard's: its rows follow the place through a split, a merge and a seat transfer (`ResolvedTransact::retaining_places_and_routers`), and the giver keeps the copy it held.
-  A ranked read routes each place to `owner_at(place, cut)` and holds one `PinnedCut` over every owner through both phases (`ShardReads::ranked_cut`), so a move or a trim between statistics and scoring cannot change the answer.
+  The shared database serving path routes each ranked place to `owner_at(place, cut)` and holds one `PinnedCut` over every owner through statistics, scoring and hydration (`ShardReads::ranked_cut`).
+  Fuse repairs its second projection under the same pins as the first.
+  The reader's current durable erase admission bounds the version set passed to the section views, including at a retained cut.
+  Single-shard reads supply per-place views to the same typed statistics and scoring functions.
   `RouterTraining::fit` trains `RouterModel` on normalized vectors at one place and retains every sampled unit in the model's provenance.
   Learned binary splits use cosine pivots and grow in depth with the population.
   The split keeps ties together and leaves at least 64 samples in each child.

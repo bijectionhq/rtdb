@@ -17,7 +17,7 @@ use crate::{
         section::{EraseMask, IndexRead, Section, SectionKey},
     },
     model::{Defined, TableName},
-    read::{AdapterRow, Admission, KeyIndex, ReadSections, SectionSource, Seek, VectorRouting},
+    read::{AdapterRow, Admission, KeyIndex, LocalRankedSections, ReadSections, SectionSource, Seek, VectorRouting},
     seek::{places_key, units_key},
 };
 
@@ -70,6 +70,7 @@ fn inside((lo, hi): &KeyRange, key: &[u8]) -> bool {
 impl SectionSource for MemorySections<'_> {
     type Budget = Budget;
     type Sections = HeldSections;
+    type RankedSections = LocalRankedSections<HeldSections>;
 
     fn vector_routing(&self) -> VectorRouting { VectorRouting::Exact }
 
@@ -145,6 +146,13 @@ impl SectionSource for MemorySections<'_> {
         for section in &sections { budget.charge(section.read_bytes())?; }
         let mask = EraseMask::for_sections(&sections, |version| self.mask.contains(version));
         Ok(HeldSections { cut: self.cut.basis.position(), sections, mask })
+    }
+
+    async fn ranked_sections(
+        &self, key: &SectionKey, range: &KeyRange, _: &BTreeSet<Vec<u8>>,
+        routers: &[CommittedRouter], budget: &mut Budget,
+    ) -> Result<Self::RankedSections> {
+        self.sections(key, range, routers, budget).await.map(LocalRankedSections)
     }
 
     async fn routers(&self, _: &mut Budget) -> Result<Vec<CommittedRouter>> { Ok(Vec::new()) }

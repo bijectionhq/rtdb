@@ -289,6 +289,8 @@ rule RankLearnedVectorsAtCut {
 rule FuseRankedSections {
     -- One projection window supplies text ranks and another supplies vector ranks.
     -- Each window uses the same pinned cut and selected places.
+    -- In a sharded read the selected place is bound to its owner at that cut, including for row hydration.
+    -- Both windows use the read admission's erasure masks.
     -- Fusion adds the reciprocal ranks of shared row versions and returns the vector serving evidence for that cut.
     -- Equal scores are ordered by ascending place bytes, then id bytes within the place, then effective valid-time start.
     -- A ranked continuation binds both component ranks and resumes strictly after its last score and slice key in that order.

@@ -75,6 +75,13 @@ impl ReadAdmission {
     pub fn mask(&self, head: &CapturedHead) -> CapturedHead {
         head.fold().with_lineage_erasures(Arc::clone(&self.masks)).into()
     }
+
+    /// The issuer's current admission and the owner's local erases both apply to a ranked snapshot.
+    pub(crate) fn mask_ranked_owner(&self, head: &CapturedHead) -> CapturedHead {
+        let mut masks = (**head.fold().snapshot().lineage_erasures()).clone();
+        masks.extend(&self.masks);
+        head.fold().with_lineage_erasures(Arc::new(masks)).into()
+    }
 }
 
 fn require_floor(floor: Option<u64>, position: u64) -> Result<()> {

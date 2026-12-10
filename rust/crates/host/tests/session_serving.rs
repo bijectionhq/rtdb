@@ -1725,6 +1725,15 @@ async fn typed_nearest_filters_signed_live_and_flushed_entries_at_the_requested_
 
 #[tokio::test]
 async fn typed_fuse_resumes_the_two_section_rankings_at_their_shared_cut() {
+    fuse_resumes_the_two_section_rankings(false).await;
+}
+
+#[tokio::test]
+async fn sharded_typed_fuse_resumes_from_its_owner_at_the_retained_cut() {
+    fuse_resumes_the_two_section_rankings(true).await;
+}
+
+async fn fuse_resumes_the_two_section_rankings(sharded: bool) {
     use rtdb_adapter_api::typed::{ranked_cursor, ranked_cursor_to_wire};
     use rtdb_database::feeds::AdapterReadEvidence::None as NoEvidence;
     use rtdb_typed::{submit::{Mutation, Term}, model::{ColumnDef, ColumnType, F32, IndexDef, IndexKind, Value}, query::{Answer, Nearness, Projection, Shape, TextProbe, VectorProbe}};
@@ -1763,6 +1772,14 @@ async fn typed_fuse_resumes_the_two_section_rankings_at_their_shared_cut() {
     let both = submit_typed!(&writer, epoch, 1, vec![vector(b"a", b"west", [0.0, 1.0]), vector(b"b", b"east", [1.0, 0.0])]);
     clock.fetch_add(61_000_000, Ordering::SeqCst);
     assert!(writer.flush().await.unwrap().is_some());
+    if sharded {
+        use rtdb_format::log_record::shard::{PlaceRange, ShardId};
+        writer.start_shards_with(std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+        writer.split_shard(ShardId::HOME, ShardId(1), vec![
+            PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) },
+        ]).await.unwrap();
+    }
+    let epoch = writer.adapter_writer().await.unwrap().epoch;
     submit_typed!(&writer, epoch, 2, vec![Mutation::Delete { table: notes(), place: b"west".to_vec(), id: b"a".to_vec() }]);
     let driver = PlacedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(writer)), Arc::clone(&cell.memory));
     let cancel = CancellationToken::new();
@@ -1774,6 +1791,7 @@ async fn typed_fuse_resumes_the_two_section_rankings_at_their_shared_cut() {
     });
     query.predicate.places = BTreeSet::from([b"east".to_vec(), b"west".to_vec()]);
     let (read, _) = driver.adapter_read(vec![query.clone()], Some(both.basis.position()), NoEvidence, &scope, &cancel).await.unwrap();
+    assert_eq!(read.local_sections, !sharded);
     let Answer::Fused { page, served } = &read.answers[0].answer else { panic!("expected fused hits") };
     assert!(page.footprint.derived.is_some());
     assert!(served.exact);

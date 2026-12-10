@@ -473,7 +473,9 @@ impl PlacedDatabase {
         use crate::feeds::{AdapterReadEvidence::{self, Digest, Exact}, read_typed_at};
         self.serve(async {
             let (rows, view) = cancellation.run_until_cancelled(async {
+                let ranked = queries.iter().any(rtdb_typed::read::is_ranked_query);
                 let admission = match at {
+                    TypedCut::Head if ranked => Some(self.handle.admit_replica_read(None).await?),
                     TypedCut::Head => None,
                     TypedCut::Exact(position) => Some(self.handle.admit_replica_read(Some(position)).await?),
                     TypedCut::AtLeast(min_cut) | TypedCut::ExactApplied(min_cut) =>
@@ -516,7 +518,12 @@ impl PlacedDatabase {
                                 .map_or((None, None), |cut| (Some(cut.digest()), Some(cut.witness))),
                         }
                     };
-                    let rows = read_typed_at(&head, &storage, &queries, cut, register, scope).await?;
+                    let shard_reads = if ranked && !head.shard_placement().is_absent() {
+                        self.handle.shard_reads().await?
+                    } else { None };
+                    let rows = read_typed_at(
+                        &head, &storage, &queries, cut, register, scope, shard_reads.as_ref().zip(admission),
+                    ).await?;
                     Ok::<_, Anomaly>(crate::feeds::AdapterRows { frame_digest, exact_seal, ..rows })
                 }).await
             }).await.ok_or_else(interrupted)??;

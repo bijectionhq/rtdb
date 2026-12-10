@@ -97,6 +97,7 @@ pub enum VectorRouting {
 pub trait SectionSource: Sync {
     type Budget: Admission;
     type Sections: ReadSections;
+    type RankedSections: RankedSectionViews;
 
     fn generation(&self, table: &TableRef) -> u64;
     fn vector_routing(&self) -> VectorRouting { VectorRouting::Calibrated }
@@ -118,6 +119,18 @@ pub trait SectionSource: Sync {
     fn sections(&self, key: &SectionKey, range: &KeyRange, routers: &[CommittedRouter], budget: &mut Self::Budget)
         -> impl Future<Output = Result<Self::Sections>> + Send;
     fn routers(&self, budget: &mut Self::Budget) -> impl Future<Output = Result<Vec<CommittedRouter>>> + Send;
+
+    /// Hold the owners of the selected places through every projection and row seek of this rank.
+    fn open_ranked(
+        &mut self, _key: &SectionKey, _places: &BTreeSet<Vec<u8>>, _budget: &mut Self::Budget,
+    ) -> impl Future<Output = Result<()>> + Send { async { Ok(()) } }
+
+    fn finish_ranked(&mut self) {}
+
+    fn ranked_sections(
+        &self, key: &SectionKey, range: &KeyRange, places: &BTreeSet<Vec<u8>>,
+        routers: &[CommittedRouter], budget: &mut Self::Budget,
+    ) -> impl Future<Output = Result<Self::RankedSections>> + Send;
 }
 
 /// The fixed lookup indexes used to locate candidate places and rows.
@@ -142,6 +155,19 @@ pub trait Admission: Send {
 
 pub trait ReadSections: Send + Sync {
     fn read(&self) -> IndexRead<'_>;
+}
+
+/// The same admitted per-place views are consumed by statistics and candidate scoring.
+pub trait RankedSectionViews: Send + Sync {
+    fn sources<'a>(&'a self, places: &'a BTreeSet<Vec<u8>>) -> Vec<RankedSectionsAtPlace<'a>>;
+}
+
+pub struct LocalRankedSections<S>(pub S);
+
+impl<S: ReadSections> RankedSectionViews for LocalRankedSections<S> {
+    fn sources<'a>(&'a self, places: &'a BTreeSet<Vec<u8>>) -> Vec<RankedSectionsAtPlace<'a>> {
+        places.iter().map(|place| RankedSectionsAtPlace { place, sections: self.0.read() }).collect()
+    }
 }
 
 pub struct Seek<T> {
@@ -339,30 +365,23 @@ pub async fn answer<S: SectionSource>(
                 continue;
             }
             match &query.shape {
-                Shape::Text { .. } => {
+                Shape::Text { .. } | Shape::Vector { .. } | Shape::Fuse { .. } => {
                     let places = section_places(&query.predicate, &members);
-                    let (answer, cost) = text_answer(
-                        &[(captured, places)], cut, defined, query, admission, access,
-                        &staged_additions[number],
-                    ).await?;
-                    section_answers.insert(number, (answer, None));
-                    pages = pages.saturating_add(cost.ordered_pages);
-                    versions = versions.saturating_add(cost.ordered_versions);
-                }
-                Shape::Vector { .. } => {
-                    let places = section_places(&query.predicate, &members);
-                    let (answer, cost) = vector_answer(
-                        captured, cut, defined, query, &places, admission, access, &staged_additions[number],
-                    ).await?;
-                    section_answers.insert(number, (answer, None));
-                    pages = pages.saturating_add(cost.ordered_pages);
-                    versions = versions.saturating_add(cost.ordered_versions);
-                }
-                Shape::Fuse { .. } => {
-                    let places = section_places(&query.predicate, &members);
-                    let (answer, cost) = fuse_answer(
-                        captured, cut, defined, query, &places, admission, access, &staged_additions[number],
-                    ).await?;
+                    let index = match &query.shape {
+                        Shape::Text { index, .. } | Shape::Vector { index, .. } => index,
+                        Shape::Fuse { text, .. } => &text.index,
+                        _ => unreachable!(),
+                    };
+                    let key = section_key(&defined.def, index, captured.generation(&table))
+                        .ok_or_else(|| invalid_predicate("No ranked projection"))?;
+                    captured.open_ranked(&key, &places, admission).await?;
+                    let (answer, cost) = match &query.shape {
+                        Shape::Text { .. } => text_answer(captured, cut, defined, query, &places, admission, access, &staged_additions[number]).await?,
+                        Shape::Vector { .. } => vector_answer(captured, cut, defined, query, &places, admission, access, &staged_additions[number]).await?,
+                        Shape::Fuse { .. } => fuse_answer(captured, cut, defined, query, &places, admission, access, &staged_additions[number]).await?,
+                        _ => unreachable!(),
+                    };
+                    captured.finish_ranked();
                     section_answers.insert(number, (answer, None));
                     pages = pages.saturating_add(cost.ordered_pages);
                     versions = versions.saturating_add(cost.ordered_versions);
@@ -479,6 +498,10 @@ pub async fn answer<S: SectionSource>(
 
 pub fn unknown_table(table: &TableName) -> Anomaly {
     Anomaly::from_code(crate::errors::UNKNOWN_TABLE, format!("No typed table {table} is defined"))
+}
+
+pub fn is_ranked_query(query: &Query) -> bool {
+    matches!(query.shape, Shape::Text { .. } | Shape::Vector { .. } | Shape::Fuse { .. })
 }
 
 pub fn is_section_query(query: &Query) -> bool {
@@ -855,8 +878,21 @@ async fn vector_answer<S: SectionSource>(
     for row in additions { ranking.add(row, &AdapterOrigin::Staged, None)?; }
     let mut work = AdapterWork { ordered_pages: 0, ordered_versions: 0 };
     if let Some((first, last)) = ranges.first().zip(ranges.last()) {
-        let sections = captured.sections(&key, &(first.0.clone(), last.1.clone()), &[], budget).await?;
-        let sources: Vec<_> = places.iter().map(|place| RankedSectionsAtPlace { place, sections: sections.read() }).collect();
+        let sections = captured.ranked_sections(&key, &(first.0.clone(), last.1.clone()), places, &[], budget).await?;
+        let mut sources = sections.sources(places);
+        let admitted = if matches!(access, RowAccess::Labels(_)) {
+            let keys = sources.iter().flat_map(|source| plan.score(source)).map(|candidate| candidate.map(|candidate| candidate.key))
+                .collect::<Result<BTreeSet<_>>>()?;
+            Some(admitted_versions(captured, defined, keys, budget).await?)
+        } else {
+            None
+        };
+        if let Some(admitted) = &admitted {
+            sources = sources.into_iter().map(|source| RankedSectionsAtPlace {
+                place: source.place,
+                sections: source.sections.with_admitted_versions(Some(admitted)),
+            }).collect();
+        }
         let population = sources.iter().try_fold(VectorStatistics::default(), |total, source| total.combine(plan.statistics(source)?))?;
         let candidates = sources.iter().flat_map(|source| plan.score(source)).take(population.covered_candidates);
         score_vector_candidates(captured, defined, candidates, &mut ranking, &mut work, budget, None).await?;
@@ -898,7 +934,8 @@ async fn vector_ann_answer<S: SectionSource>(
     for (place, router) in routers.iter().enumerate() {
         let id = router.generation.id();
         let range = VectorCandidates::generation_range(&id.scope.place, id.staged_at.0);
-        let sections = captured.sections(&router.key, &range, &routers, budget).await?;
+        let places = BTreeSet::from([id.scope.place.clone()]);
+        let sections = captured.ranked_sections(&router.key, &range, &places, &routers, budget).await?;
         let calibrated = router.model.calibrated_cells(limit, target).ok_or_else(|| {
             Anomaly::from_code(crate::errors::VECTOR_UNCALIBRATED, "The selected router has no calibration for this recall")
         })?;
@@ -907,18 +944,20 @@ async fn vector_ann_answer<S: SectionSource>(
             calibration_remaining += required as usize;
             cells.push((cell.lower_bound, place, cell.path, required));
         }
-        inputs.push((id, sections));
+        inputs.push((id, places, sections));
     }
     cells.sort_unstable_by(|left, right| left.0.total_cmp(&right.0).then(left.1.cmp(&right.1)).then(left.2.cmp(&right.2)));
     let mut work = AdapterWork { ordered_pages: 0, ordered_versions: 0 };
     let mut inspected = VectorStatistics::default();
     for place in flat {
         let range = VectorCandidates::flat_range(place);
-        let sections = captured.sections(key, &range, &[], budget).await?;
-        let source = RankedSectionsAtPlace { place, sections: sections.read() };
-        inspected = inspected.combine(plan.statistics(&source)?)?;
-        let limit = ranking.flat_place_limit();
-        score_vector_candidates(captured, defined, plan.score(&source), &mut ranking, &mut work, budget, Some(limit)).await?;
+        let places = BTreeSet::from([place.to_vec()]);
+        let sections = captured.ranked_sections(key, &range, &places, &[], budget).await?;
+        for source in sections.sources(&places) {
+            inspected = inspected.combine(plan.statistics(&source)?)?;
+            let limit = ranking.flat_place_limit();
+            score_vector_candidates(captured, defined, plan.score(&source), &mut ranking, &mut work, budget, Some(limit)).await?;
+        }
     }
     let mut omitted_bound = None;
     for (bound, place, path, required) in cells {
@@ -927,10 +966,11 @@ async fn vector_ann_answer<S: SectionSource>(
             break;
         }
         calibration_remaining -= required as usize;
-        let (id, sections) = &inputs[place];
-        let source = RankedSectionsAtPlace { place: &id.scope.place, sections: sections.read() };
-        let candidates = plan.score_cell(&source, id.staged_at.0, &path, &mut inspected);
-        score_vector_candidates(captured, defined, candidates, &mut ranking, &mut work, budget, None).await?;
+        let (id, places, sections) = &inputs[place];
+        for source in sections.sources(places) {
+            let candidates = plan.score_cell(&source, id.staged_at.0, &path, &mut inspected);
+            score_vector_candidates(captured, defined, candidates, &mut ranking, &mut work, budget, None).await?;
+        }
     }
     Ok((ranking.finish_calibrated(omitted_bound)?, work))
 }
@@ -970,7 +1010,7 @@ async fn fuse_answer<S: SectionSource>(
         .finalize().into();
     let (text_query, vector_query) = query.fuse_components();
     let (text, text_work) = text_answer(
-        &[(captured, places.clone())], cut, defined, &text_query, budget, access, additions,
+        captured, cut, defined, &text_query, places, budget, access, additions,
     ).await?;
     let (vector, vector_work) = vector_answer(
         captured, cut, defined, &vector_query, places, budget, access, additions,
@@ -986,7 +1026,7 @@ async fn fuse_answer<S: SectionSource>(
 }
 
 async fn text_answer<S: SectionSource>(
-    partitions: &[(&S, BTreeSet<Vec<u8>>)], cut: Cut, defined: &Defined, query: &Query,
+    captured: &S, cut: Cut, defined: &Defined, query: &Query, places: &BTreeSet<Vec<u8>>,
     budget: &mut S::Budget, access: RowAccess<'_>,
     additions: &[&Row],
 ) -> Result<(Answer<AdapterRow>, AdapterWork)> {
@@ -998,31 +1038,30 @@ async fn text_answer<S: SectionSource>(
         .with_filter(filter_fields, query.predicate.filter.as_ref());
     let mut work = AdapterWork { ordered_pages: 0, ordered_versions: 0 };
     let table = defined.def.table.table_ref();
-    let mut identities = BTreeSet::new();
-    let mut inputs = Vec::new();
-    let mut empty = Vec::new();
-    for (captured, places) in partitions {
-        let ranges = text.ranges(places);
-        let key = section_key(&defined.def, name, captured.generation(&table)).ok_or_else(|| invalid_predicate("No text projection"))?;
-        let Some(range) = ranges.section_range() else {
-            empty.push((key, places));
-            continue;
-        };
-        identities.insert((key.generation, key.identity));
-        let sections = captured.sections(&key, &range, &[], budget).await?;
-        let admitted = if matches!(access, RowAccess::Labels(_)) {
-            let documents = text.document_rows(&ranges, &sections.read())?;
-            Some(admitted_versions(captured, defined, documents, budget).await?)
-        } else {
-            None
-        };
-        inputs.push((*captured, places, sections, admitted, key));
+    let key = section_key(&defined.def, name, captured.generation(&table)).ok_or_else(|| invalid_predicate("No text projection"))?;
+    let ranges = text.ranges(places);
+    let held = match ranges.section_range() {
+        Some(range) => Some(captured.ranked_sections(&key, &range, places, &[], budget).await?),
+        None => None,
+    };
+    let mut sources = held.as_ref().map_or_else(Vec::new, |sections| sections.sources(places));
+    let admitted = if matches!(access, RowAccess::Labels(_)) {
+        let documents = sources.iter().try_fold(BTreeSet::new(), |mut keys, source| {
+            let local = BTreeSet::from([source.place.to_vec()]);
+            keys.extend(text.document_rows(&text.ranges(&local), &source.sections)?);
+            Ok::<_, Anomaly>(keys)
+        })?;
+        Some(admitted_versions(captured, defined, documents, budget).await?)
+    } else {
+        None
+    };
+    if let Some(admitted) = &admitted {
+        sources = sources.into_iter().map(|source| RankedSectionsAtPlace {
+            place: source.place,
+            sections: source.sections.with_admitted_versions(Some(admitted)),
+        }).collect();
     }
-    let sources: Vec<_> = inputs.iter().enumerate().flat_map(|(partition, (_, places, sections, admitted, _))| {
-        let sections = sections.read().with_admitted_versions(admitted.as_ref());
-        places.iter().map(move |place| (partition, RankedSectionsAtPlace { place, sections }))
-    }).collect();
-    text.expand(sources.iter().map(|(_, source)| source), additions.iter().copied(), column, |bytes| budget.charge(bytes))?;
+    text.expand(sources.iter(), additions.iter().copied(), column, |bytes| budget.charge(bytes))?;
     let published = if query.staged.is_empty()
         && !defined.def.valid_time
         && valid.section_window().from < valid.section_window().to
@@ -1035,9 +1074,8 @@ async fn text_answer<S: SectionSource>(
                 if per_place.saturating_mul(sources.len()) > remaining { return Err(PartitionLimit); }
             }
             let mut published = Vec::new();
-            for (partition, source) in &sources {
-                let (captured, _, _, _, key) = &inputs[*partition];
-                let Some(local) = captured.text_statistics(key, source.place, &terms, access, remaining)? else {
+            for source in &sources {
+                let Some(local) = captured.text_statistics(&key, source.place, &terms, access, remaining)? else {
                     return Ok(None);
                 };
                 remaining -= local.epochs.len();
@@ -1060,17 +1098,17 @@ async fn text_answer<S: SectionSource>(
             (Some(epochs), corpus)
         }
         Ok(None) | Err(PartitionLimit) => {
-            let local = sources.iter().map(|(_, source)| text.statistics(source, &query.staged));
+            let local = sources.iter().map(|source| text.statistics(source, &query.staged));
             (None, text.combine_statistics(local, additions.iter().copied(), column))
         }
     };
     let mut hits = Vec::new();
-    for (partition, source) in &sources { hits.extend(text.score(source, &corpus, &query.staged, *partition)?); }
+    for (partition, source) in sources.iter().enumerate() { hits.extend(text.score(source, &corpus, &query.staged, partition)?); }
     let ranked = text.finish(corpus, hits);
     let mut generation = Sha256::new_with_prefix(b"rtdb.typed-text.cursor.generation\0");
-    for (generation_id, identity) in identities {
-        generation.update(generation_id.to_be_bytes());
-        generation.update(identity);
+    if !sources.is_empty() {
+        generation.update(key.generation.to_be_bytes());
+        generation.update(key.identity);
     }
     let mut window = query.text_window(cut, generation.finalize().into(), ranking_digest(&ranked.hits))
         .map_err(invalid_predicate)?;
@@ -1090,7 +1128,6 @@ async fn text_answer<S: SectionSource>(
         }
         let mut passing = BTreeMap::<_, Vec<_>>::new();
         for (partition, keys) in keys {
-            let (captured, _, _, _, _) = &inputs[partition];
             let found = captured.rows(defined, keys.iter().map(|key| index::row_point(key)).collect(), budget).await?;
             work.ordered_pages = work.ordered_pages.saturating_add(found.pages);
             work.ordered_versions = work.ordered_versions.saturating_add(found.versions);
@@ -1115,9 +1152,7 @@ async fn text_answer<S: SectionSource>(
     let mut page = window.finish();
     page.footprint.text_statistics_partition_limit = text_statistics_partition_limit;
     page.footprint.derived = Some(ranked.footprint(
-        inputs.iter().map(|(_, places, _, _, key)| (key, text.ranges(places)))
-            .chain(empty.iter().map(|(key, places)| (key, text.ranges(places)))),
-        certified_prefix, epochs,
+        std::iter::once((&key, ranges)), certified_prefix, epochs,
     ));
     Ok((Answer::Ranked(page), work))
 }

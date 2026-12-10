@@ -646,8 +646,8 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             "text-statistics-epoch", "epoch scoring consumes the published place statistics under whole-corpus admission",
-            "captured.text_statistics(key, source.place, &terms, access, remaining)?",
-            ("captured.text_statistics(key, source.place, &terms, RowAccess::All, remaining)?",),
+            "captured.text_statistics(&key, source.place, &terms, access, remaining)?",
+            ("captured.text_statistics(&key, source.place, &terms, RowAccess::All, remaining)?",),
         )
         self.check_rejected_replacements(
             "text-statistics-epoch", "the same guard and live matcher include authenticated epoch advances",
@@ -678,7 +678,7 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             "text-statistics-epoch", "an unapplied ancestor mask refuses the old text statistics",
-            "if !self.head.meta.admits_text_statistics(&key.table, &self.erasures) {",
+            "if !head.meta.admits_text_statistics(&key.table, erasures) {",
             ("if false {",),
         )
 
@@ -692,8 +692,8 @@ class ShellTests(unittest.TestCase):
         shell = "text-statistics-epoch"
         self.check_rejected_replacements(
             shell, "a restricted corpus selects only readable label digests",
-            "epochs.select(self.cut.basis.version(), self.cut.system_time.0, allowed, &terms, limit)",
-            ("epochs.select(self.cut.basis.version(), self.cut.system_time.0, None, &terms, limit)",),
+            "epochs.select(cut.basis.version(), cut.system_time.0, allowed, &terms, limit)",
+            ("epochs.select(cut.basis.version(), cut.system_time.0, None, &terms, limit)",),
         )
         self.check_rejected_replacements(
             shell, "unreadable partitions neither contribute statistics nor invalidate a restricted epoch selection",
