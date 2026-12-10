@@ -262,7 +262,13 @@ pub enum IndexKind {
     /// An ordered index over `(_place, columns…, _id)`.
     Ordered { columns: Vec<String> },
     /// A ranked full-text index over one `Utf8` column, scored using corpus statistics from the selected places.
-    Text { column: String, #[serde(default)] analyzer: TextAnalyzer },
+    Text {
+        column: String,
+        #[serde(default)]
+        analyzer: TextAnalyzer,
+        #[serde(default)]
+        filter_fields: Vec<String>,
+    },
     /// An exact cosine scan over one `Vector` column.
     Vector { column: String },
     /// Distance and containment over one `Point` column.
@@ -393,7 +399,9 @@ impl TableDef {
                         && sums.iter().collect::<BTreeSet<_>>().len() == sums.len()
                         && sums.iter().all(|column| fits(column, &|ty| *ty == ColumnType::Int64))
                 }
-                IndexKind::Text { column, .. } => fits(column, &|ty| *ty == ColumnType::Utf8),
+                IndexKind::Text { column, filter_fields, .. } => fits(column, &|ty| *ty == ColumnType::Utf8)
+                    && filter_fields.iter().collect::<BTreeSet<_>>().len() == filter_fields.len()
+                    && filter_fields.iter().all(|field| fits(field, &ColumnType::ordered)),
                 IndexKind::Vector { column } => fits(column, &|ty| matches!(ty, ColumnType::Vector { .. })),
                 IndexKind::Spatial { column } => fits(column, &|ty| *ty == ColumnType::Point),
             };

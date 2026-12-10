@@ -197,6 +197,8 @@ message IndexDef {
   // For a text index. Defaults to "simple". Language analyzers ending in
   // "_stop" remove that language's stop words.
   optional string text_analyzer = 6;
+  // Ordered scalar columns copied into text postings for predicate checks.
+  repeated string text_filter_fields = 7;
 }
 
 // A typed table's whole definition. Defining an identical definition again

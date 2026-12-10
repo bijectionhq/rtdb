@@ -87,7 +87,11 @@ pub struct Keyset(pub Vec<Value>);
 
 impl Keyset {
     pub fn of(order: &[OrderKey], row: &Row) -> Self {
-        Self(order.iter().map(|key| key.column.value(row)).chain([Value::Id(row.id.clone())]).collect())
+        Self::from_columns(order, &|column| column.value(row))
+    }
+
+    fn from_columns(order: &[OrderKey], value: &impl Fn(&Column) -> Value) -> Self {
+        Self(order.iter().map(|key| value(&key.column)).chain([value(&Column::Id)]).collect())
     }
 
     /// Compares two positions under `order`, by their common prefix and then by length.
@@ -146,34 +150,38 @@ impl Filter {
     }
 
     pub fn matches(&self, row: &Row) -> bool {
+        self.matches_columns(&|column| column.value(row))
+    }
+
+    pub(super) fn matches_columns(&self, read: &impl Fn(&Column) -> Value) -> bool {
         match self {
             Self::Compare { column, op, value } => {
-                let left = column.value(row);
+                let left = read(column);
                 !left.is_null() && !value.is_null() && op.holds(left.cmp(value))
             }
             Self::In { column, values } => {
-                let left = column.value(row);
+                let left = read(column);
                 !left.is_null() && values.contains(&left)
             }
-            Self::Prefix { column, prefix } => match (column.value(row), prefix) {
+            Self::Prefix { column, prefix } => match (read(column), prefix) {
                 (Value::Utf8(text), Value::Utf8(prefix)) => text.starts_with(prefix.as_str()),
                 (Value::Binary(bytes), Value::Binary(prefix)) | (Value::Id(bytes), Value::Binary(prefix)) => bytes.starts_with(prefix),
                 _ => false,
             },
-            Self::IsNull(column) => column.value(row).is_null(),
+            Self::IsNull(column) => read(column).is_null(),
             Self::Contains { column, value } => {
-                !value.is_null() && matches!(column.value(row), Value::List(items) if items.contains(value))
+                !value.is_null() && matches!(read(column), Value::List(items) if items.contains(value))
             }
             Self::Keyset { order, key, side } => {
-                let ordering = Keyset::compare(order, &Keyset::of(order, row), key);
+                let ordering = Keyset::compare(order, &Keyset::from_columns(order, read), key);
                 match side {
                     KeysetSide::After => ordering.is_gt(),
                     KeysetSide::Through => ordering.is_le(),
                 }
             }
-            Self::And(terms) => terms.iter().all(|term| term.matches(row)),
-            Self::Or(terms) => terms.iter().any(|term| term.matches(row)),
-            Self::Not(term) => !term.matches(row),
+            Self::And(terms) => terms.iter().all(|term| term.matches_columns(read)),
+            Self::Or(terms) => terms.iter().any(|term| term.matches_columns(read)),
+            Self::Not(term) => !term.matches_columns(read),
         }
     }
 

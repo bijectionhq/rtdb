@@ -75,6 +75,8 @@ The model and the typed store's ordered indexes are cut over: the logged `table$
   The erase audit counts any section a database still reads that names an erased version (`EraseAudit::index_sections`), and `EraseProgress::Swept.index_sections` sums the rewrites into the purge receipt's `PURGE_SURFACE_INDEX_SECTIONS` line; `PURGE_SURFACE_INDEX_HEAD` dates the head's masking at the erase cut; `PURGE_SURFACE_INDEX_ROUTERS` waits for a vector projection.
 
 Typed text declarations carry a named `rtdb-text` analyzer and stop-word policy (`IndexDef.text_analyzer`, default `simple`).
+They can declare ordered scalar filter fields (`IndexDef.text_filter_fields`), which enter the projection identity and the posting payload.
+The scorer tests covered predicate terms from those fields after computing corpus statistics.
 The analyzer name and version are part of the projection identity, so changing the declaration stages a generation with the ordinary section backfill.
 The same apply and repair function derives document and term entries, including the valid-time slice in the key and expiry in the payload.
 A partial update retracts the intersection it supersedes, preserving the predecessor's contribution outside that slice.

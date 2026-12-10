@@ -50,9 +50,9 @@ pub fn projection(kind: &IndexKind) -> Option<Projection> {
             kind: Kind::Ordered(Ordered::Total { group_by: group_by.clone() }),
             filters: Vec::new(), partitions: Vec::new(), sums: sums.clone(),
         }),
-        IndexKind::Text { column, analyzer } => Some(Projection {
+        IndexKind::Text { column, analyzer, filter_fields } => Some(Projection {
             kind: Kind::Text { column: column.clone(), analyzer: analyzer.0 },
-            filters: Vec::new(), partitions: Vec::new(), sums: Vec::new(),
+            filters: filter_fields.clone(), partitions: Vec::new(), sums: Vec::new(),
         }),
         IndexKind::Vector { .. } | IndexKind::Spatial { .. } => None,
     }
@@ -103,18 +103,8 @@ pub fn ordered_row(entry: &[u8], columns: &[String]) -> Result<Row> {
         let (place, mut rest) = split_ordered_place(entry)?;
         let mut values = BTreeMap::new();
         for column in columns {
-            let (field, end) = split_ordered_field(rest)?;
+            let (value, end) = ordered_value(rest)?;
             rest = end;
-            let value = match field {
-                OrderedField::Null => Value::Null,
-                OrderedField::Bool(value) => Value::Bool(value),
-                OrderedField::Int64(value) => Value::Int64(value),
-                OrderedField::Float64(value) => Value::Float64(F64(value)),
-                OrderedField::Utf8(value) => Value::Utf8(value),
-                OrderedField::Binary(value) => Value::Binary(value),
-                OrderedField::Timestamp(value) => Value::Timestamp(value),
-                OrderedField::Id(value) => Value::Id(value),
-            };
             values.insert(column.clone(), value);
         }
         let (id, rest) = split_ordered_place(rest)?;
@@ -123,6 +113,21 @@ pub fn ordered_row(entry: &[u8], columns: &[String]) -> Result<Row> {
         })
     };
     decode().ok_or_else(|| Anomaly::from_code(rtdb_fold_core::errors::CORRUPT_SECTION, "An ordered aggregate has an invalid entry"))
+}
+
+pub(super) fn ordered_value(key: &[u8]) -> Option<(Value, &[u8])> {
+    let (field, rest) = split_ordered_field(key)?;
+    let value = match field {
+        OrderedField::Null => Value::Null,
+        OrderedField::Bool(value) => Value::Bool(value),
+        OrderedField::Int64(value) => Value::Int64(value),
+        OrderedField::Float64(value) => Value::Float64(F64(value)),
+        OrderedField::Utf8(value) => Value::Utf8(value),
+        OrderedField::Binary(value) => Value::Binary(value),
+        OrderedField::Timestamp(value) => Value::Timestamp(value),
+        OrderedField::Id(value) => Value::Id(value),
+    };
+    Some((value, rest))
 }
 
 /// The ordered entry key before its version and valid-time suffix.
@@ -562,7 +567,10 @@ mod tests {
     #[test]
     fn the_ordered_and_text_projections_are_maintained_with_distinct_keys() {
         let mut defined = parts();
-        defined.def.indexes.push(IndexDef { name: "by_text".to_owned(), kind: IndexKind::Text { column: "part".to_owned(), analyzer: Default::default() } });
+        defined.def.indexes.push(IndexDef {
+            name: "by_text".to_owned(),
+            kind: IndexKind::Text { column: "part".to_owned(), analyzer: Default::default(), filter_fields: Vec::new() },
+        });
         assert_eq!(section_keys(&defined.def, 7).map(|(name, ..)| name).collect::<Vec<_>>(), ["by_part", "by_text"]);
         assert_ne!(section_key(&defined.def, "by_text", 7), section_key(&defined.def, "by_part", 7));
         assert_eq!(section_key(&defined.def, "by_part", 7).unwrap().generation, 7);
@@ -606,7 +614,7 @@ mod tests {
         let mut defined = parts();
         let analyzer = TextAnalyzer::try_from("english_stop".to_owned()).unwrap();
         defined.def.columns[0].ty = ColumnType::Utf8;
-        defined.def.indexes[0].kind = IndexKind::Text { column: "part".to_owned(), analyzer };
+        defined.def.indexes[0].kind = IndexKind::Text { column: "part".to_owned(), analyzer, filter_fields: Vec::new() };
         defined.def.valid_time = true;
         defined.def.expires = true;
         let mut original = row(b"a", b"");
@@ -636,12 +644,16 @@ mod tests {
 
     #[test]
     fn text_combines_partition_statistics_before_ranking_any_postings() {
-        use crate::typed::{filter::ValidSelect, model::TextAnalyzer, query::Staged, text::{Document, TextRead}};
+        use crate::typed::{filter::{Column, Compare, Filter, ValidSelect}, model::TextAnalyzer, query::Staged, text::{Document, TextRead}};
 
         let mut defined = parts();
         let analyzer = TextAnalyzer::default();
         defined.def.columns[0].ty = ColumnType::Utf8;
-        defined.def.indexes[0].kind = IndexKind::Text { column: "part".to_owned(), analyzer };
+        let fields = vec!["part".to_owned()];
+        let uncovered = IndexKind::Text { column: "part".to_owned(), analyzer, filter_fields: Vec::new() };
+        let covered = IndexKind::Text { column: "part".to_owned(), analyzer, filter_fields: fields.clone() };
+        assert_ne!(projection(&uncovered).unwrap().identity(), projection(&covered).unwrap().identity());
+        defined.def.indexes[0].kind = covered;
         let doc = |iid, id: &[u8], place: &[u8], text: &str| {
             let mut document = row(id, b"");
             document.place = place.to_vec();
@@ -680,6 +692,12 @@ mod tests {
             let (n, avg) = if cut == 1 { (3.0_f64, 2.0) } else { (2.0, 1.5) };
             let expected = (1.0 + (n - 2.0 + 0.5) / 2.5).ln() * 2.2 / (1.0 + 1.2 * (0.25 + 0.75 / avg));
             assert!((hits[0].score.0 - expected).abs() < 1e-12);
+            let filter = Filter::Compare { column: Column::Field("part".into()), op: Compare::Eq, value: Value::Utf8("fox".into()) };
+            let filtered = TextRead::new(analyzer, "fox", &ValidSelect::All, 10).with_filter(&fields, Some(&filter))
+                .rank(&[(&both_ranges, IndexRead::new(&joined, cut, &mask))], &staged, staged.additions(10), "part").unwrap();
+            assert_eq!(filtered.len(), 1);
+            assert!(matches!(filtered[0].document, Document::Stored { version, .. } if version == version_of(&left)));
+            assert_eq!(filtered[0].score, hits[0].score);
         }
         let admitted = [version_of(&right)].into();
         for valid in [ValidSelect::All, ValidSelect::At(0)] {
@@ -701,7 +719,7 @@ mod tests {
         let mut defined = parts();
         let analyzer = TextAnalyzer::default();
         defined.def.columns[0].ty = ColumnType::Utf8;
-        defined.def.indexes[0].kind = IndexKind::Text { column: "part".into(), analyzer };
+        defined.def.indexes[0].kind = IndexKind::Text { column: "part".into(), analyzer, filter_fields: Vec::new() };
         let document = |id: &[u8], place: &[u8], text: &str| {
             let mut row = row(id, b"");
             row.place = place.to_vec();

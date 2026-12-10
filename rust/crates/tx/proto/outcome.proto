@@ -572,6 +572,7 @@ message TypedIndexDef {
     Total total = 20;
   }
   optional string text_analyzer = 6;
+  repeated string text_filter_fields = 7;
 }
 
 // A typed table's whole definition.

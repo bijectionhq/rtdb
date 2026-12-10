@@ -520,8 +520,9 @@ async fn text_answer(
     visible: impl Fn(&StructFields<Value>) -> bool + Copy, additions: &[&Row],
 ) -> Result<(Answer<AdapterRow>, AdapterWork)> {
     let Shape::Text { index: name, query: terms, .. } = &query.shape else { unreachable!() };
-    let Some(IndexKind::Text { analyzer, column }) = defined.def.index(name).map(|index| &index.kind) else { unreachable!() };
-    let text = TextRead::new(*analyzer, terms, &query.predicate.valid, cut.system_time.0);
+    let Some(IndexKind::Text { analyzer, column, filter_fields }) = defined.def.index(name).map(|index| &index.kind) else { unreachable!() };
+    let text = TextRead::new(*analyzer, terms, &query.predicate.valid, cut.system_time.0)
+        .with_filter(filter_fields, query.predicate.filter.as_ref());
     let mut work = AdapterWork { ordered_pages: 0, ordered_versions: 0 };
     let table = defined.def.table.table_ref();
     let mut identities = BTreeSet::new();

@@ -1330,7 +1330,9 @@ async fn typed_text_scores_over_the_place_before_filtering_and_retracts_deleted_
     let Mutation::Define(mut definition) = notes_definition() else { unreachable!() };
     definition.indexes.push(IndexDef {
         name: "by_text".into(),
-        kind: IndexKind::Text { column: "text".into(), analyzer: "english_stop".to_owned().try_into().unwrap() },
+        kind: IndexKind::Text {
+            column: "text".into(), analyzer: "english_stop".to_owned().try_into().unwrap(), filter_fields: vec!["text".into()],
+        },
     });
     submit_typed!(&writer, epoch, 0, vec![Mutation::Define(definition)]);
     clock.fetch_add(10, Ordering::SeqCst);
@@ -1343,7 +1345,9 @@ async fn typed_text_scores_over_the_place_before_filtering_and_retracts_deleted_
     let mut query = notes_query(Shape::Text {
         index: "by_text".into(), query: "FOX".into(), project: Projection::All, limit: 1, after: None,
     });
-    query.predicate.filter = Some(Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Id(b"kept".to_vec()) });
+    query.predicate.filter = Some(Filter::Compare {
+        column: Column::Field("text".into()), op: Compare::Eq, value: Value::Utf8("The foxes".into()),
+    });
 
     for (at, expected) in [
         (Some(before.basis.position()), 2.0_f64.ln() * 2.2 / (1.0 + 1.2 * (0.25 + 0.75 / 2.0))),
@@ -1379,7 +1383,7 @@ async fn typed_text_pages_resume_at_their_cut_after_the_last_tied_hit() {
     let Mutation::Define(mut definition) = notes_definition() else { unreachable!() };
     definition.indexes.push(IndexDef {
         name: "by_text".into(),
-        kind: IndexKind::Text { column: "text".into(), analyzer: Default::default() },
+        kind: IndexKind::Text { column: "text".into(), analyzer: Default::default(), filter_fields: Vec::new() },
     });
     let mut before = submit_typed!(&writer, epoch, 0, vec![Mutation::Define(definition)]);
     for batch in 0..5_u8 {
@@ -1639,7 +1643,7 @@ async fn typed_totals_use_signed_sections_at_historical_and_current_cuts() {
     });
     def.indexes.push(IndexDef {
         name: "search".into(),
-        kind: IndexKind::Text { column: "text".into(), analyzer: "english_stop".to_owned().try_into().unwrap() },
+        kind: IndexKind::Text { column: "text".into(), analyzer: "english_stop".to_owned().try_into().unwrap(), filter_fields: Vec::new() },
     });
     let installed = submit_typed!(&writer, epoch, 0, vec![definition]);
     assert!(matches!(installed.adapter, Some(Evidence::Applied { .. })));

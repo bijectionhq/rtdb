@@ -103,20 +103,25 @@ pub fn definition(def: &proto::TableDef) -> Result<TableDef, Status> {
             }
             Ok(ColumnDef { name: column.name.clone(), ty, nullable: column.nullable, backfill })
         }).collect::<Result<_, Status>>()?,
-        indexes: def.indexes.iter().map(|index| Ok(IndexDef {
-            name: index.name.clone(),
-            kind: match index.kind.as_ref().ok_or_else(|| invalid("missing typed index kind"))? {
+        indexes: def.indexes.iter().map(|index| {
+            let kind = index.kind.as_ref().ok_or_else(|| invalid("missing typed index kind"))?;
+            if !matches!(kind, Kind::Text(_)) && !index.text_filter_fields.is_empty() {
+                return Err(invalid("text filter fields require a text index"));
+            }
+            let kind = match kind {
                 Kind::Ordered(ordered) => IndexKind::Ordered { columns: ordered.columns.clone() },
                 Kind::Total(total) => IndexKind::Total { group_by: total.group_by.clone(), sums: total.sums.clone() },
                 Kind::Text(column) => IndexKind::Text {
                     column: column.clone(),
                     analyzer: index.text_analyzer.clone().map(TryInto::try_into).transpose()
                         .map_err(|_: String| invalid("unknown typed text analyzer"))?.unwrap_or_default(),
+                    filter_fields: index.text_filter_fields.clone(),
                 },
                 Kind::Vector(column) => IndexKind::Vector { column: column.clone() },
                 Kind::Spatial(column) => IndexKind::Spatial { column: column.clone() },
-            },
-        })).collect::<Result<_, Status>>()?,
+            };
+            Ok(IndexDef { name: index.name.clone(), kind })
+        }).collect::<Result<_, Status>>()?,
         valid_time: def.valid_time,
         expires: def.expires,
     };
@@ -146,6 +151,10 @@ pub fn definition_to_wire(def: &TableDef) -> proto::TableDef {
             text_analyzer: match &index.kind {
                 IndexKind::Text { analyzer, .. } if *analyzer != Default::default() => Some((*analyzer).into()),
                 _ => None,
+            },
+            text_filter_fields: match &index.kind {
+                IndexKind::Text { filter_fields, .. } => filter_fields.clone(),
+                _ => Vec::new(),
             },
         }).collect(),
         valid_time: def.valid_time,

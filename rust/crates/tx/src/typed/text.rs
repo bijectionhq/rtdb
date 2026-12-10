@@ -12,7 +12,12 @@ use rtdb_format::{
 };
 use rtdb_value::error::{Anomaly, Result};
 
-use super::{derive::sliced_entry_key, filter::ValidSelect, model::{F64, Row, TextAnalyzer, Value}, query::Staged};
+use super::{
+    derive::{ordered_value, sliced_entry_key},
+    filter::{Column, Filter, ValidSelect},
+    model::{F64, Row, TextAnalyzer, Value},
+    query::Staged,
+};
 
 /// One corpus document named by the query's postings, with its score at the read cut.
 pub struct Hit<'r> {
@@ -44,12 +49,14 @@ struct Term {
 }
 
 /// A query's terms, valid selector and expiry instant are shared across its pinned partitions.
-pub struct TextRead {
+pub struct TextRead<'a> {
     terms: Vec<Term>,
     analyzer: TextAnalyzer,
     valid: ValidSelect,
     window: ValidSlice,
     now: i64,
+    filter_fields: &'a [String],
+    covered: Vec<&'a Filter>,
 }
 
 /// The places selected on one partition of the pinned cut.
@@ -59,7 +66,7 @@ pub struct TextRanges<'p> {
     postings: Vec<Vec<KeyRange>>,
 }
 
-impl TextRead {
+impl<'a> TextRead<'a> {
     pub fn new(analyzer: TextAnalyzer, query: &str, valid: &ValidSelect, now: i64) -> Self {
         let terms: BTreeSet<_> = analyzer.0.tokens(query).into_iter().collect();
         let terms = terms.into_iter().map(|name| {
@@ -67,7 +74,26 @@ impl TextRead {
             ordered_bytes(name.as_bytes(), &mut prefix);
             Term { name, prefix }
         }).collect();
-        Self { terms, analyzer, valid: *valid, window: valid.section_window(), now }
+        Self {
+            terms, analyzer, valid: *valid, window: valid.section_window(), now,
+            filter_fields: &[], covered: Vec::new(),
+        }
+    }
+
+    pub fn with_filter(mut self, fields: &'a [String], filter: Option<&'a Filter>) -> Self {
+        self.filter_fields = fields;
+        let terms: &[Filter] = match filter {
+            Some(Filter::And(terms)) => terms,
+            Some(filter) => std::slice::from_ref(filter),
+            None => &[],
+        };
+        let covered = |column: &Column| match column {
+            Column::Id => true,
+            Column::Field(name) => fields.contains(name),
+            _ => false,
+        };
+        self.covered = terms.iter().filter(|term| term.references_only(&covered)).collect();
+        self
     }
 
     pub fn ranges<'p>(&self, places: &'p BTreeSet<Vec<u8>>) -> TextRanges<'p> {
@@ -151,8 +177,9 @@ impl TextRead {
                 let Some(idf) = idf else { continue };
                 for range in ranges {
                     for entry in read.scan_valid(range, self.window, self.now) {
-                        let (place, id, frequency, length) = posting(entry)?;
+                        let Posting { place, id, frequency, length, fields } = posting(entry)?;
                         if !staged.is_empty() && staged.edits(&row_key(&place, &id)) { continue; }
+                        if !self.posting_passes(&id, fields)? { continue; }
                         *scores.entry((id, place, entry.version, partition)).or_default() += bm25(idf, average, frequency, length);
                     }
                 }
@@ -162,6 +189,7 @@ impl TextRead {
             Hit { document: Document::Stored { version, partition }, id, place, score: F64(score) }
         }).collect();
         hits.extend(added.into_iter().filter_map(|(row, length, terms)| {
+            if !self.covered.iter().all(|term| term.matches(row)) { return None; }
             let score: f64 = terms.into_iter().filter_map(|(index, frequency)| {
                 idfs[index].map(|idf| bm25(idf, average, f64::from(frequency), f64::from(length)))
             }).sum();
@@ -172,6 +200,23 @@ impl TextRead {
                 .then_with(|| left.document.version_order().cmp(&right.document.version_order()))
         });
         Ok(hits)
+    }
+
+    fn posting_passes(&self, id: &[u8], mut payload: &[u8]) -> Result<bool> {
+        if self.covered.is_empty() { return Ok(true); }
+        let mut values = BTreeMap::new();
+        for field in self.filter_fields {
+            let (value, rest) = ordered_value(payload).ok_or_else(corrupt_posting)?;
+            values.insert(field.as_str(), value);
+            payload = rest;
+        }
+        if !payload.is_empty() { return Err(corrupt_posting()); }
+        let read = |column: &Column| match column {
+            Column::Id => Value::Id(id.to_vec()),
+            Column::Field(name) => values[name.as_str()].clone(),
+            _ => unreachable!("a covered text predicate reads only the id and indexed fields"),
+        };
+        Ok(self.covered.iter().all(|term| term.matches_columns(&read)))
     }
 }
 
@@ -197,15 +242,30 @@ fn ranges(prefixes: &[Vec<u8>], suffix: &[u8]) -> Vec<KeyRange> {
     ranges
 }
 
-fn posting(entry: &SignedEntry) -> Result<(Vec<u8>, Vec<u8>, f64, f64)> {
-    fn decode(entry: &SignedEntry) -> Option<(Vec<u8>, Vec<u8>, f64, f64)> {
+fn corrupt_posting() -> Anomaly {
+    Anomaly::from_code(rtdb_fold_core::errors::CORRUPT_SECTION, "A text section has an invalid posting")
+}
+
+struct Posting<'a> {
+    place: Vec<u8>,
+    id: Vec<u8>,
+    frequency: f64,
+    length: f64,
+    fields: &'a [u8],
+}
+
+fn posting(entry: &SignedEntry) -> Result<Posting<'_>> {
+    fn decode(entry: &SignedEntry) -> Option<Posting<'_>> {
         let (key, _) = ValidSlice::split(&entry.key)?;
         let (place, rest) = split_ordered_place(key)?;
         let (_, rest) = split_ordered_place(rest.strip_prefix(&[TEXT_TERM])?)?;
         let (id, rest) = split_ordered_place(rest)?;
-        let tf = u32::from_be_bytes(entry.payload.get(..4)?.try_into().ok()?);
-        let len = u32::from_be_bytes(entry.payload.get(4..8)?.try_into().ok()?);
-        (rest.len() == VersionId::ENCODED).then_some((place, id, f64::from(tf), f64::from(len)))
+        let (fields, suffix) = entry.payload.split_at_checked(entry.payload.len().checked_sub(16)?)?;
+        let tf = u32::from_be_bytes(suffix.get(..4)?.try_into().ok()?);
+        let len = u32::from_be_bytes(suffix.get(4..8)?.try_into().ok()?);
+        (rest.len() == VersionId::ENCODED).then_some(Posting {
+            place, id, frequency: f64::from(tf), length: f64::from(len), fields,
+        })
     }
-    decode(entry).ok_or_else(|| Anomaly::from_code(rtdb_fold_core::errors::CORRUPT_SECTION, "A text section has an invalid posting"))
+    decode(entry).ok_or_else(corrupt_posting)
 }

@@ -168,20 +168,29 @@ fn index_def(index: &IndexDef) -> proto::TypedIndexDef {
             IndexKind::Text { analyzer, .. } if *analyzer != Default::default() => Some((*analyzer).into()),
             _ => None,
         },
+        text_filter_fields: match &index.kind {
+            IndexKind::Text { filter_fields, .. } => filter_fields.clone(),
+            _ => Vec::new(),
+        },
     }
 }
 
 fn index_def_of(index: proto::TypedIndexDef) -> Result<IndexDef> {
     use proto::typed_index_def::Kind;
+    let kind = required(index.kind, "an index's kind")?;
+    if !matches!(&kind, Kind::Text(_)) && !index.text_filter_fields.is_empty() {
+        return Err(invalid("text filter fields require a text index"));
+    }
     Ok(IndexDef {
         name: required(index.name, "an index's name")?,
-        kind: match required(index.kind, "an index's kind")? {
+        kind: match kind {
             Kind::Ordered(ordered) => IndexKind::Ordered { columns: ordered.columns },
             Kind::Total(total) => IndexKind::Total { group_by: total.group_by, sums: total.sums },
             Kind::Text(column) => IndexKind::Text {
                 column,
                 analyzer: index.text_analyzer.map(TryInto::try_into).transpose()
                     .map_err(|message: String| invalid(message))?.unwrap_or_default(),
+                filter_fields: index.text_filter_fields,
             },
             Kind::Vector(column) => IndexKind::Vector { column },
             Kind::Spatial(column) => IndexKind::Spatial { column },
@@ -895,6 +904,20 @@ mod tests {
     use prost::Message;
 
     use super::*;
+
+    #[test]
+    fn a_text_projection_keeps_its_analyzer_and_filter_fields_in_the_outcome() {
+        let definition = IndexDef {
+            name: "search".into(),
+            kind: IndexKind::Text {
+                column: "body".into(), analyzer: "english_stop".to_owned().try_into().unwrap(),
+                filter_fields: vec!["category".into(), "date".into()],
+            },
+        };
+        let encoded = index_def(&definition).encode_to_vec();
+        let decoded = proto::TypedIndexDef::decode(encoded.as_slice()).unwrap();
+        assert_eq!(index_def_of(decoded).unwrap(), definition);
+    }
 
     fn notes() -> TableName { TableName::new("app", "notes").unwrap() }
 
