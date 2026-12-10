@@ -44,7 +44,8 @@ type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + Send + 'static>>;
 /// Who is calling, from the certificate of the connection.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CallerRole {
-    /// A follower or a feed on a pool node: it reads home, and asks for a Mark and a registration.
+    /// A follower or a feed on a pool node, and a pool member that dials with no seat: it reads home, asks for a Mark and a
+    /// registration, and holds a read lease (`FOLLOWER_CALLS`); it never writes, adopts, publishes or grants.
     Follower,
     /// The writer of one shard, for which it makes every call.
     Shard(ShardId),

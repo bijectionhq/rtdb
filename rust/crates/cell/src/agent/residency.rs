@@ -303,7 +303,8 @@ impl Residency {
         let reads = crate::pool_reads::PoolReads::new(crate::pool_reads::PoolReadsParts {
             cell: seats.cell().clone(), pool: seats.pool().clone(), registers: seats.registers().clone(),
             log: seats.pool_log().clone(), opener: databases.opener().clone(), max_followed: options.admission.max_followed,
-            // A node dials home as a shard's writer, never as a follower: its certificate is a member's.
+            // A node's route to home is attached once its process built it ([`PoolReads::attach_home`]): it dials as a member that
+            // names no shard, which home serves the follower calls alone.
             home: None,
         });
         Self {

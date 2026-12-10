@@ -594,6 +594,9 @@ mod tests {
         assert!(admits_shard(&own, &follower, None));
         assert!(!admits_shard(&own, &follower, Some(1)));
         assert!(!admits_shard(&own, &certified("pool-b"), Some(1)));
+        // an unseated member names no shard and is a follower at home; one of another pool is refused all the same
+        assert!(admits_shard(&own, &certified("pool-a"), None));
+        assert!(!admits_shard(&own, &certified("pool-b"), None));
         assert!(!admits_shard(&PoolAddress::new("cell-a", CONTROL_POOL).unwrap(), &certified(CONTROL_POOL), None));
     }
 

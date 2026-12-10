@@ -139,7 +139,8 @@ It owns copy-on-write traversal and editing, with separate ports for reading pag
 `rtdb-writer` sequences, applies, publishes and flushes database writes.
 `rtdb-shard-api` serves and calls the internal `rtdb.shard.v1.ShardPort` protocol between home and remote shard writers or followers (SHARD-v2 R4).
 The node serves this protocol over `rtdb-shard/1` ALPN on its peer listener when configured with `ShardHome::Remote`.
-The verified certificate supplies the caller role, and home checks the ring seat before admitting a writer's shard claim.
+The verified certificate supplies the caller role: a follower certificate, and a pool member that dials with no shard (an unseated member: the follower handles of a node's pool reads and seated followers), are `CallerRole::Follower`, which may make only `FOLLOWER_CALLS` (the read-lease calls, `CutTime`, and home's reads), never a call that writes, adopts, publishes or grants; a member that claims a shard is `CallerRole::Shard(id)` only where home's placement seats this node's writer of it, and any other claim is refused. A member of another pool is refused first (`admits_pool_node`).
+A follower handle of a database with placed shards holds a port to home, attached when it is opened or on the first read that sees the placement placing a shard, so a handle opened before sharding gains it without being reopened; one port per database.
 The writer opens its home front as it wakes and closes it on park or drop.
 `rtdb-maintenance` plans and runs compaction and derived-file maintenance.
 `rtdb-erasure` carries out physical erasure, collection and key retirement using the decisions from `rtdb-reclaim`.

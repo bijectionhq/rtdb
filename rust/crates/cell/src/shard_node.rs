@@ -30,7 +30,7 @@ use uuid::Uuid;
 use rtdb_effects::WallClock;
 
 use crate::membership::Membership;
-use crate::pool_reads::open_adapter_reader;
+use crate::pool_reads::{FollowerHome, ensure_home_port, open_adapter_reader};
 use crate::followers::Followers;
 use crate::head_access::{SeatSnapshot, SeatView};
 use crate::records::{Routes, SeatHint};
@@ -224,16 +224,24 @@ pub struct SeatedFollowers {
     followers: Followers,
     routes: Routes,
     seats: SeatView,
+    /// How these followed handles reach home: the node dials it as a pool member naming no shard, which home serves the follower
+    /// calls alone (SHARD-v2 ix-interface 2).
+    home: Option<Arc<dyn FollowerHome>>,
 }
 
 impl SeatedFollowers {
-    pub fn new(pool: Pool, logs: rtdb_log::PoolLog, opener: DatabaseOpener, routes: Routes, seats: SeatView) -> Arc<Self> {
-        Arc::new(Self { pool, logs, opener, routes, seats, followers: Followers::new(64) })
+    pub fn new(
+        pool: Pool, logs: rtdb_log::PoolLog, opener: DatabaseOpener, routes: Routes, seats: SeatView, home: Option<Arc<dyn FollowerHome>>,
+    ) -> Arc<Self> {
+        Arc::new(Self { pool, logs, opener, routes, seats, home, followers: Followers::new(64) })
     }
 
     async fn followed(&self, database: Uuid) -> Result<Arc<rtdb_database::DatabaseHandle>> {
         let db_id = DatabaseId::from_uuid(database);
-        self.followers.follow(db_id, || open_adapter_reader(&self.pool, &self.logs, &self.opener, db_id, None)).await
+        let handle = self.followers.follow(db_id, || open_adapter_reader(&self.pool, &self.logs, &self.opener, db_id, self.home.as_ref())).await?;
+        // A handle opened before the database was sharded gains its port to home here, without being reopened.
+        ensure_home_port(&handle, db_id, self.home.as_ref());
+        Ok(handle)
     }
 }
 

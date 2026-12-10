@@ -192,7 +192,7 @@ impl DatabaseHandle {
     /// with the last version of its shard's stream the follower read, through which the shard is complete (V5).
     /// The port a follower reaches home by, `None` for a handle that follows none or was given none ([`DatabaseHandle::with_home_port`]).
     pub fn home_port(&self) -> Option<Arc<dyn rtdb_writer::shard::ShardPort>> {
-        self.follower.as_ref().and_then(|followed| followed.home.clone())
+        self.follower.as_ref().and_then(|followed| followed.home.get().cloned())
     }
 
     pub async fn follower_shard_heads(&self) -> Result<Vec<super::sharded_read::FollowerPart>> {

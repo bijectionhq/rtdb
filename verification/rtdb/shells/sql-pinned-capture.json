@@ -119,7 +119,7 @@
         "rust/crates/cell/src/pool_reads.rs"
       ],
       "require": {
-        "a database whose placement places no shard gets no port to home (SHARD-v2 ix-interface 2)": "if\\s+!followed\\.current_head\\(\\)\\.await\\?\\.shard_placement\\(\\)\\.has_placed_owners\\(\\)\\s+\\{\\s+return\\s+Ok\\(followed\\);\\s+\\}"
+        "a database whose placement places no shard gets no port to home (SHARD-v2 ix-interface 2)": "if\\s+!head\\.shard_placement\\(\\)\\.has_placed_owners\\(\\)\\s+\\{\\s+return\\s+false;\\s+\\}"
       }
     },
     {
@@ -127,7 +127,7 @@
         "rust/crates/cell/src/pool_reads.rs"
       ],
       "require": {
-        "a follower of a database with placed shards holds the port to home of its database (SHARD-v2 ix-interface 2)": "Ok\\(followed\\.with_home_port\\(home\\.port_of\\(db_id\\)\\)\\)"
+        "a follower of a database with placed shards holds the port to home of its database (SHARD-v2 ix-interface 2)": "followed\\.attach_home_port\\(home\\.port_of\\(db_id\\)\\)"
       }
     },
     {
@@ -144,6 +144,54 @@
       ],
       "require": {
         "a follower dials home as a follower, naming no shard, through the peer front (SHARD-v2 ix-interface 2)": "PeerDial::new\\(self\\.dialer\\.clone\\(\\),\\s+addr,\\s+self\\.db_id,\\s+None\\)\\.dial\\(\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/lib.rs"
+      ],
+      "require": {
+        "a follower's port to home is set at most once, so an attach that races another is a no-op (SHARD-v2 ix-interface 2)": "followed\\.home\\.set\\(port\\)\\.is_ok\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/pool_reads.rs"
+      ],
+      "require": {
+        "a handle that holds its port to home asks for no second (SHARD-v2 ix-interface 2)": "if\\s+!followed\\.follows\\(\\)\\s+\\|\\|\\s+followed\\.home_port\\(\\)\\.is_some\\(\\)\\s+\\{\\s+return\\s+false;\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/pool_reads.rs"
+      ],
+      "require": {
+        "a read of a followed handle attaches its port to home once placement places a shard, without reopening it (SHARD-v2 ix-interface 2)": "ensure_home_port\\(&handle,\\s+db_id,\\s+self\\.home\\.get\\(\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/shard_node.rs"
+      ],
+      "require": {
+        "a seated follower's handle attaches its port to home once placement places a shard, without reopening it (SHARD-v2 ix-interface 2)": "ensure_home_port\\(&handle,\\s+db_id,\\s+self\\.home\\.as_ref\\(\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/host/src/process.rs"
+      ],
+      "require": {
+        "a node's pool reads are given their route to home (SHARD-v2 ix-interface 2)": "agent\\.residency\\(\\)\\.reads\\(\\)\\.attach_home\\(home\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/host/src/process.rs"
+      ],
+      "require": {
+        "a node's seated followers are given their route to home (SHARD-v2 ix-interface 2)": "follower_home\\.clone\\(\\),"
       }
     }
   ]

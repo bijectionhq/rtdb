@@ -5,7 +5,10 @@
 //! There is no listener of its own: a shard peer's connection is one of the node's peer front (`rtdb-shard/1` ALPN), already mutually authenticated. This module decides who the caller is:
 //!
 //! - the role comes only from the verified certificate ([`Certified::role`]): a [`PoolRole::Follower`] is a
-//!   [`CallerRole::Follower`] and a [`PoolRole::Member`] may be the writer of one shard;
+//!   [`CallerRole::Follower`], and a [`PoolRole::Member`] that names no shard (an unseated member: the follower handles of a
+//!   node's `PoolReads` and `SeatedFollowers`) is a [`CallerRole::Follower`] too, which makes the follower calls alone
+//!   (`FOLLOWER_CALLS`: the read-lease calls, `CutTime`, and the reads of home), never a call that writes, adopts, publishes or
+//!   grants. It must pass the node's `admits_pool_node` first, so a member of another pool is refused;
 //! - the shard a member claims is checked against home's placement alone: it must be placed in a database of its own,
 //!   and placement must seat this node's writer of it ([`ShardPlacement::is_seated`]): the `Place` that gave the shard its
 //!   ranges, or the failover's `Place` after it, recorded the node in the same record. A claim that fails is refused
@@ -112,7 +115,8 @@ fn role_of(role: PoolRole, node: &str, claim: Option<u32>, endpoint: &HomeEndpoi
     match (role, claim) {
         (PoolRole::Follower, None) => Ok(CallerRole::Follower),
         (PoolRole::Follower, Some(_)) => Err(forbidden("A follower is not a shard's writer")),
-        (PoolRole::Member, None) => Err(forbidden("A member names the shard whose writer it runs")),
+        // An unseated member holds the follower's calls and no more: `CallerRole::Follower` allows only `FOLLOWER_CALLS`.
+        (PoolRole::Member, None) => Ok(CallerRole::Follower),
         (PoolRole::Member, Some(shard)) => {
             let shard = ShardId(shard);
             if shard == ShardId::HOME {
@@ -220,7 +224,7 @@ impl HomeDial for PeerHome {
 }
 
 /// A read follower's dial to the home of one database, re-resolved at every dial by the member that writes it now: one connection
-/// of the follower's peer front with the follower certificate, which names no shard ([`PeerDial`]).
+/// of the follower's peer front with its own certificate, a follower's or a member's, which names no shard ([`PeerDial`]).
 struct FollowerDial {
     route: Arc<rtdb_cell::pool_reads::HomeRoute>,
     dialer: Dialer,
@@ -277,9 +281,20 @@ mod tests {
         let (endpoint, _) = endpoint().await;
         assert_eq!(role_of(PoolRole::Follower, "a", None, &endpoint).unwrap(), CallerRole::Follower);
         assert!(role_of(PoolRole::Follower, "a", Some(1), &endpoint).is_err(), "a follower is never a shard's writer");
-        assert!(role_of(PoolRole::Member, "a", None, &endpoint).is_err(), "a member names its shard");
+        assert_eq!(role_of(PoolRole::Member, "z", None, &endpoint).unwrap(), CallerRole::Follower, "an unseated member is a follower, whatever its node");
         assert!(role_of(PoolRole::Member, "a", Some(0), &endpoint).is_err(), "home is not remote");
         assert!(role_of(PoolRole::Member, "a", Some(9), &endpoint).is_err(), "an unplaced shard has no writer");
+    }
+
+    /// A member that names no shard is never a shard's writer, even at the node placement seats for a shard: only a claim
+    /// that placement corroborates is `Shard(id)`.
+    #[tokio::test]
+    async fn an_unseated_member_never_holds_a_shard_role() {
+        let (endpoint, _) = endpoint().await;
+        for node in ["a", "b", "z"] {
+            assert_eq!(role_of(PoolRole::Member, node, None, &endpoint).unwrap(), CallerRole::Follower);
+        }
+        assert!(role_of(PoolRole::Member, "b", Some(1), &endpoint).is_err(), "claiming a shard the node does not hold is still refused");
     }
 
     #[tokio::test]

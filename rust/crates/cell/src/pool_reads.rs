@@ -13,7 +13,7 @@ use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_value::coord::DatabaseId;
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_writer::DatabaseOpener;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use rtdb_database::{DatabaseHandle, ReplicaRead};
 use crate::followers::Followers;
@@ -50,14 +50,19 @@ pub struct PoolReads {
     log: PoolLog,
     opener: DatabaseOpener,
     followers: Followers,
-    home: Option<Arc<dyn FollowerHome>>,
+    /// Set once: a process hands it at assembly, and a node once its agent exists ([`PoolReads::attach_home`]).
+    home: OnceLock<Arc<dyn FollowerHome>>,
 }
 
 impl PoolReads {
     pub fn new(parts: PoolReadsParts) -> Self {
         let PoolReadsParts { cell, pool, registers, log, opener, max_followed, home } = parts;
-        Self { cell, pool, registers, log, opener, followers: Followers::new(max_followed), home }
+        Self { cell, pool, registers, log, opener, followers: Followers::new(max_followed), home: home.map(OnceLock::from).unwrap_or_default() }
     }
+
+    /// Gives these reads their route to home, once: a node (SHARD-v2 ix-interface 2) dials it as a pool member that names no shard,
+    /// which home serves the follower calls alone.
+    pub fn attach_home(&self, home: Arc<dyn FollowerHome>) { let _ = self.home.set(home); }
 
     pub fn pool(&self) -> &Pool { &self.pool }
 
@@ -84,9 +89,12 @@ impl PoolReads {
     /// by every read of it here, which follows the database's log for as long as reads keep it among this member's
     /// followed databases. A linearizable read has no [`ReplicaRead`], so it never reaches a replica.
     pub async fn reader(&self, db_id: DatabaseId, _read: &ReplicaRead) -> Result<Arc<DatabaseHandle>> {
-        self.followers.follow(db_id, || {
-            open_adapter_reader(&self.pool, &self.log, &self.opener, db_id, self.home.as_ref())
-        }).await
+        let handle = self.followers.follow(db_id, || {
+            open_adapter_reader(&self.pool, &self.log, &self.opener, db_id, self.home.get())
+        }).await?;
+        // A handle opened before the database was sharded gains its port here, without being reopened.
+        ensure_home_port(&handle, db_id, self.home.get());
+        Ok(handle)
     }
 
     /// The access a provisioned tenant database grants: `Hidden` once its name no longer serves it in this pool.
@@ -141,15 +149,26 @@ impl HomeRoute {
     }
 }
 
-/// Gives `followed` the port to home of a read follower, once, when it is opened: the handle is shared by every read of the database
+/// Gives `followed` the port to home of a read follower, when it is opened: the handle is shared by every read of the database
 /// ([`Followers`]), so the port is one per database and dials only when a read first takes a lease. A database whose placement
-/// places no shard (N = 1), and a process with no `home`, get none and read as before.
+/// places no shard (N = 1), and a process with no `home`, get none and read as before ([`ensure_home_port`] gives it later).
 pub async fn attach_home_port(
     followed: DatabaseHandle, db_id: DatabaseId, home: Option<&Arc<dyn FollowerHome>>,
 ) -> Result<DatabaseHandle> {
-    let Some(home) = home else { return Ok(followed) };
-    if !followed.current_head().await?.shard_placement().has_placed_owners() { return Ok(followed); }
-    Ok(followed.with_home_port(home.port_of(db_id)))
+    ensure_home_port(&followed, db_id, home);
+    Ok(followed)
+}
+
+/// Level-triggered: whenever the placement `followed` has applied places a shard and it holds no port to home, it gets one, so a
+/// handle opened at N = 1 gains its port after a split without being reopened. Idempotent: one port per database, and an attach
+/// that races another (a concurrent read, the open) is a no-op ([`DatabaseHandle::attach_home_port`]). Whether this call attached
+/// it. A replica that cannot answer its head attaches nothing; the next call asks again.
+pub fn ensure_home_port(followed: &DatabaseHandle, db_id: DatabaseId, home: Option<&Arc<dyn FollowerHome>>) -> bool {
+    let Some(home) = home else { return false };
+    if !followed.follows() || followed.home_port().is_some() { return false; }
+    let Ok(head) = followed.follower_head() else { return false };
+    if !head.shard_placement().has_placed_owners() { return false; }
+    followed.attach_home_port(home.port_of(db_id))
 }
 
 #[cfg(test)]
@@ -178,6 +197,42 @@ mod tests {
         let reader = open_adapter_reader(&pool, &log, cell.storage(), DatabaseId::from(id), Some(&home)).await.unwrap();
         assert!(reader.follows());
         assert!(reader.home_port().is_none(), "N = 1: no port, and the stub home was never asked");
+    }
+
+    /// A home port that counts the ports asked of it, over a real in-memory home (a guessed fixture, unrun).
+    struct CountingHome(std::sync::atomic::AtomicUsize);
+
+    impl FollowerHome for CountingHome {
+        fn port_of(&self, _: DatabaseId) -> Arc<dyn rtdb_writer::shard::ShardPort> {
+            self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let (home, _log) = rtdb_writer::shard::in_memory_home(rtdb_value::coord::WriterEpoch(1), rtdb_fold_persisted::history::DbHead::genesis([1; 16]));
+            home
+        }
+    }
+
+    /// SHARD-v2 ix-interface 2 (unrun): a handle opened at N = 1 asks no port however often it is read, and attaching a port is
+    /// idempotent: raced from many tasks, exactly one attach wins and the handle keeps that port.
+    #[tokio::test]
+    async fn a_followed_handle_gains_one_port_exactly_once_under_concurrency() {
+        let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
+        let id = Uuid::from_u128(13);
+        cell.create(id).await;
+        let pool = Pool::new(CellLogs::scope().pool.to_string());
+        let log = cell.logs().observer_pool();
+        let counting = Arc::new(CountingHome(std::sync::atomic::AtomicUsize::new(0)));
+        let home: Arc<dyn FollowerHome> = Arc::clone(&counting) as Arc<dyn FollowerHome>;
+        let db_id = DatabaseId::from(id);
+        let handle = Arc::new(open_adapter_reader(&pool, &log, cell.storage(), db_id, Some(&home)).await.unwrap());
+        for _ in 0..4 { assert!(!ensure_home_port(&handle, db_id, Some(&home)), "N = 1: placement places no shard"); }
+        assert_eq!(counting.0.load(std::sync::atomic::Ordering::Relaxed), 0, "no port was asked of home at N = 1");
+        // the placement change itself (a split) needs a multi-shard fixture, covered by the host test; here the attach races
+        let attached = futures::future::join_all((0..16).map(|_| {
+            let (handle, home) = (Arc::clone(&handle), Arc::clone(&home));
+            tokio::spawn(async move { handle.attach_home_port(home.port_of(db_id)) })
+        })).await;
+        assert_eq!(attached.into_iter().filter(|won| *won.as_ref().unwrap()).count(), 1, "one port per database");
+        assert!(handle.home_port().is_some());
+        assert!(!ensure_home_port(&handle, db_id, Some(&home)), "a handle that holds its port attaches no second");
     }
 
     #[tokio::test]

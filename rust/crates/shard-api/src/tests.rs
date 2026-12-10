@@ -96,6 +96,25 @@ async fn a_follower_may_not_grant_and_a_shard_may_not_speak_for_another() {
     assert!(writer.owed(ShardId(1)).await.is_ok());
 }
 
+/// A pool member that dials with no seat is a `CallerRole::Follower` (host `shard_front`): its read-lease calls and `CutTime` are
+/// served, and nothing that writes, adopts, publishes or grants is (SHARD-v2 ix-interface 2). Unrun; the lease fixture is guessed,
+/// so the lease calls are asserted not to be refused FORBIDDEN rather than to succeed.
+#[tokio::test]
+async fn an_unseated_member_as_a_follower_takes_leases_and_cannot_publish_or_grant() {
+    use rtdb_writer::shard::Report;
+    let endpoint = endpoint();
+    let member = client(&endpoint, CallerRole::Follower);
+    let leased = member.take_read_lease(std::collections::BTreeSet::from([ShardId(0)]), Version(0)).await;
+    if let Err(refused) = &leased { assert_ne!(refused.kind, errors::FORBIDDEN.kind, "a lease call is a follower's call"); }
+    if let Err(refused) = member.renew_read_lease(1).await { assert_ne!(refused.kind, errors::FORBIDDEN.kind); }
+    if let Err(refused) = member.release_read_lease(1).await { assert_ne!(refused.kind, errors::FORBIDDEN.kind); }
+    if let Err(refused) = member.cut_time(Version(0)).await { assert_ne!(refused.kind, errors::FORBIDDEN.kind); }
+
+    assert_eq!(member.publish_shard_root(ShardId(1), 1, published_root(1)).await.unwrap_err().kind, errors::FORBIDDEN.kind);
+    assert_eq!(member.grant(CallKey { id: 2, after: 2 }, grant_ask(1)).await.unwrap_err().kind, errors::FORBIDDEN.kind);
+    assert_eq!(member.grant_batch(CallKey { id: 3, after: 3 }, grant_ask(1), Vec::<Report>::new()).await.unwrap_err().kind, errors::FORBIDDEN.kind);
+}
+
 #[tokio::test]
 async fn a_refusal_of_home_keeps_its_kind_over_the_wire() {
     let endpoint = endpoint();

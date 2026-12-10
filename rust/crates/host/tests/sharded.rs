@@ -760,3 +760,44 @@ async fn a_follower_of_a_sharded_database_holds_a_lease_at_home_and_its_placed_s
         placed.stop().await;
     }).await.unwrap();
 }
+
+/// SHARD-v2 ix-interface 2 (unrun, guessed fixture): a follower handle opened at N = 1 holds no port to home, and gains one once its
+/// database is split, without being reopened, exactly once however many reads race to attach it.
+#[tokio::test]
+async fn a_follower_handle_opened_at_one_shard_gains_its_port_after_a_split_exactly_once() {
+    tokio::time::timeout(Duration::from_secs(30), async {
+        let placed = Placed::start(local()).await;
+        let node = &placed.node;
+        let mut session = node.session("xtdb", placed::principal()).unwrap();
+        let declare = TxOp::Sql { sql: "CREATE TABLE orders (_id BIGINT, customer BIGINT, note TEXT) PLACE BY (customer)".into(), args: None };
+        let declared = session.state_mut().execute_tx(vec![declare], AutonomousTxOptions::default()).await.unwrap();
+        assert!(declared.committed(), "{:?}", declared.error());
+        drop(session);
+
+        let id = placed.database_id("xtdb");
+        let db_id = rtdb_value::coord::DatabaseId::from(id);
+        let none: Arc<dyn rtdb_cell::pool_reads::FollowerHome> = Arc::new(NoPort);
+        let handle = Arc::new(rtdb_database::DatabaseHandle::follow(Arc::new(placed.cell.reader(id).await)).await.unwrap());
+        assert!(!rtdb_cell::pool_reads::ensure_home_port(&handle, db_id, Some(&none)), "N = 1: nothing is placed, and no port is asked");
+        assert!(handle.home_port().is_none());
+
+        placed.split("xtdb", shard_one()).await;
+        handle.follower_progress().await.unwrap();
+        let reads = placed.serving("xtdb").placed().handle().shard_reads().await.unwrap().expect("the split database writes across shards");
+        let home: Arc<dyn rtdb_cell::pool_reads::FollowerHome> = Arc::new(InProcessHome(reads.readers[&rtdb_format::log_record::shard::ShardId::HOME].port()));
+        let attached = futures::future::join_all((0..8).map(|_| {
+            let (handle, home) = (Arc::clone(&handle), Arc::clone(&home));
+            tokio::spawn(async move { rtdb_cell::pool_reads::ensure_home_port(&handle, db_id, Some(&home)) })
+        })).await;
+        assert_eq!(attached.into_iter().filter(|won| *won.as_ref().unwrap()).count(), 1, "the split attaches one port, however many reads race");
+        assert!(handle.home_port().is_some(), "the handle opened before the split gained its port without being reopened");
+        placed.stop().await;
+    }).await.unwrap();
+}
+
+/// The home of a database that placed no shard: no read of N = 1 asks it for a port.
+struct NoPort;
+
+impl rtdb_cell::pool_reads::FollowerHome for NoPort {
+    fn port_of(&self, _: rtdb_value::coord::DatabaseId) -> Arc<dyn rtdb_writer::shard::ShardPort> { panic!("no port is asked at N = 1") }
+}

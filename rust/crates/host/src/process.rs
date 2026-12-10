@@ -536,15 +536,28 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
         settings.heads.attach_footprint_inventory(rtdb_cell::head_access::FootprintInventory::new(opener.clone()));
         settings.heads.attach_fork_filter_reader(rtdb_cell::head_access::ForkFilterReader::new(pool.clone(), opener.clone()));
         let databases = rtdb_cell::databases::writer_databases(opener, collection, jobs, Arc::clone(&membership));
+        // SHARD-v2 ix-interface 2: this node's followed handles of a database with placed shards hold a port to its home, dialed as a
+        // pool member naming no shard, which home serves the follower calls alone. Only a node that serves remote shards has one.
+        let follower_home: Option<Arc<dyn rtdb_cell::pool_reads::FollowerHome>> = match &shard_front {
+            Some(_) => {
+                let route = Arc::new(rtdb_cell::pool_reads::HomeRoute::new(
+                    pool.clone(), own_log.clone(), settings.registers.control_records(), Arc::clone(effects.wall()),
+                ));
+                let dialer = rtdb_cell::peer::Dialer::new(settings.network.clone(), settings.identity.clone(), SHARD_DIAL_WITHIN, Arc::clone(effects.wall()))?;
+                Some(Arc::new(crate::shard_front::FollowerPorts::new(route, dialer)))
+            }
+            None => None,
+        };
         let seated = shard_front.as_ref().map(|_| rtdb_cell::shard_node::SeatedFollowers::new(
             pool.clone(), own_log, databases.opener().clone(), settings.registers.control_records().seat_routes(), settings.heads.access().seat_view(),
+            follower_home.clone(),
         ));
         settings.heads.attach_sealed_changes_reader(rtdb_cell::head_access::SealedChangesReader::new(
             pool.clone(), databases.opener().clone(),
         ));
-        Ok::<_, Anomaly>((databases, roots, rotations, demand_registration, seated))
+        Ok::<_, Anomaly>((databases, roots, rotations, demand_registration, seated, follower_home))
     }.await;
-    let (databases, roots, rotations, demand_registration, seated) = match opened {
+    let (databases, roots, rotations, demand_registration, seated, follower_home) = match opened {
         Ok(opened) => opened,
         Err(error) => {
             server.shutdown();
@@ -624,6 +637,9 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
         options: agent_options,
     })?;
     let _ = adapter.agent.set(Arc::downgrade(&agent));
+    if let Some(home) = follower_home {
+        agent.residency().reads().attach_home(home);
+    }
     agent.bind_pool_acts(&lifecycle_acts);
     settings.heads.access().install_deadline_owners(agent.deadline_owners());
     {
