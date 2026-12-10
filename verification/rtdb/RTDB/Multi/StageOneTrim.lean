@@ -24,7 +24,7 @@ trimmed, then given any frames with no flush, the log above the trim point stays
 so below `2U` plus one frame when one lands before the next flush. A flush roots its shard at the tail, leaving it idle.
 (e) At N = 1 the ledger is not built (`shells/stage-one-trim.json`).
 
-Production correspondence (`shells/stage-one-trim.json`): `rust/crates/writer/src/multi/shard/flush.rs`
+Production correspondence (`shells/stage-one-trim.json`): `rust/crates/shard/src/flush.rs`
 `TrimLedger::{rooted, appended, own_bytes, replay_start, trim_point, above, laggard, must_flush, admit, trim}`,
 `TrimGate::submit` (the release before the refusal), `TrimGate::enforce`.
 

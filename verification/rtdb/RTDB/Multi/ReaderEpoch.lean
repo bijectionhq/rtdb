@@ -21,10 +21,10 @@ the writer, built before or after it, names the fence's epoch; home's epoch neve
 failover is refused for good.
 
 Production correspondence (`shells/reader-epoch.json`):
-- `rust/crates/writer/src/multi/shard/read.rs`: `ShardProgress::{epoch, hold_epoch}`, `ShardReader` (no epoch field)
+- `rust/crates/shard/src/read.rs`: `ShardProgress::{epoch, hold_epoch}`, `ShardReader` (no epoch field)
   and its rounds in `fresh`;
-- `rust/crates/writer/src/multi/shard/writer.rs`: `ShardWriter::{hold_epoch, reader, reopen_lost}`;
-- `rust/crates/writer/src/multi/shard/home.rs`: `<Home as ShardPort>::{stream_round, reopen}`, `Home::current`.
+- `rust/crates/shard/src/writer.rs`: `ShardWriter::{hold_epoch, reader, reopen_lost}`;
+- `rust/crates/shard/src/home.rs`: `<Home as ShardPort>::{stream_round, reopen}`, `Home::current`.
 -/
 
 namespace RTDB.Multi.ReaderEpoch

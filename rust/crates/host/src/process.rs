@@ -544,14 +544,14 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
         )?;
         let opener = match &shard_front {
             Some(front) => opener.reattached(|ports| {
-                ports.plane = Some(Arc::new(rtdb_writer::shard::ShardPlane {
+                ports.plane = Some(Arc::new(rtdb_shard::ShardPlane {
                     node: Some(node_id.as_str().to_owned()),
-                    serving: Some(Arc::clone(front) as Arc<dyn rtdb_writer::shard::ShardServing>),
+                    serving: Some(Arc::clone(front) as Arc<dyn rtdb_shard::ShardServing>),
                     seat_intents: Some(rtdb_cell::shard_node::PoolSeatIntents::new(settings.registers.control_records().seat_routes(), pool.clone())
-                        as Arc<dyn rtdb_writer::shard::SeatIntents>),
+                        as Arc<dyn rtdb_shard::SeatIntents>),
                     seat_candidates: Some(rtdb_cell::shard_node::PoolSeatCandidates::new(
                         Arc::clone(&membership), pool.clone(), Arc::clone(effects.wall()),
-                    ) as Arc<dyn rtdb_writer::shard::SeatCandidates>),
+                    ) as Arc<dyn rtdb_shard::SeatCandidates>),
                 }));
             }),
             None => opener,

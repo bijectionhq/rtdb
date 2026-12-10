@@ -8,11 +8,11 @@ Source, bound in `shells/shard-image.json`:
   differs from `Version(through)`, and `FoldImage::frontier(through)` reads the record, else `Version(through)`;
   `BoundedCatalog::frontier` reads it at the root's own position. `fold-persisted/src/sections/catalog.rs` writes and reads
   `catalog::publish::RootPublish.frontier` the same way and refuses a recorded frontier equal to the covered position.
-- `writer/src/multi/shard/catalog_flush.rs` (`flush_shard`): a shard's root records `with_frontier(frontier, through)`
+- `shard/src/catalog_flush.rs` (`flush_shard`): a shard's root records `with_frontier(frontier, through)`
   and its root of roots entry is `ShardRoot { .., frontier, through }`, the same pair.
 - `fold-persisted/src/pages/pages/shards.rs`: `ShardRoot::serves_exact_read(v)` is `frontier <= v`, and
   `exact_read_root` picks, among a shard's candidates that serve `v`, the greatest by `(frontier, through)`.
-- `writer/src/multi/shard/exact.rs` (`plan_exact`): every listed shard's part starts from its `exact_read_root` and
+- `shard/src/exact.rs` (`plan_exact`): every listed shard's part starts from its `exact_read_root` and
   adds its stream's frames with versions in `(frontier, v]` (`StreamIndex::frames_in`); home starts from its own root
   where its frontier is at or below `v`.
 - `fold-persisted/src/pages/pages/tables.rs`: `image_complete(frontier)` is `RTDB.Repr.Flush.imageComplete`.

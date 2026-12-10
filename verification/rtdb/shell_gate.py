@@ -122,7 +122,7 @@ VISIBLE_DISPATCH = "at N > 1 a scoped write is refused and every other write rea
 
 
 # SHARD-v2 model laws (V5', V6', V7', V9', V10) bound to the checkers that carry them in the testkit model
-# (`rust/crates/writer/src/multi/shard/model`): each row is (law, source text, mutants); every mutant must fail the law.
+# (`rust/crates/shard/src/model`): each row is (law, source text, mutants); every mutant must fail the law.
 MODEL_LAWS = (
     ("V5' no owed copy or committed frame at or below a reported version lands after the report",
      'filter(|record| record.step > report.step)',
@@ -267,8 +267,8 @@ OWNER_CODES = (
      'pub const WRITER_EPOCH_STALE: Code =\n    Code::new(rtdb_value::error::WRITER_EPOCH_STALE, Kind::Conflict(ConflictKind::WriterEpochStale));',
      ('pub const WRITER_EPOCH_STALE: Code =\n    Code::new(rtdb_value::error::WRITER_EPOCH_STALE, Kind::Conflict(ConflictKind::Conflict));', 'pub const WRITER_EPOCH_STALE: Code =\n    Code::new("rtdb/renamed", Kind::Conflict(ConflictKind::WriterEpochStale));')),
     ('write-kinds', 'SHARD_UNSUPPORTED is declared SHARD_UNSUPPORTED with kind Kind::Unsupported',
-     'pub const SHARD_UNSUPPORTED: Code = Code::new(crate::multi::shard::SHARD_UNSUPPORTED, Kind::Unsupported(UnsupportedKind::Unsupported));',
-     ('pub const SHARD_UNSUPPORTED: Code = Code::new(crate::multi::shard::SHARD_UNSUPPORTED, Kind::Fault(FaultKind::Internal));', 'pub const SHARD_UNSUPPORTED: Code = Code::new("rtdb/renamed", Kind::Unsupported(UnsupportedKind::Unsupported));')),
+     'pub const SHARD_UNSUPPORTED: Code = Code::new("rtdb.shard/unsupported", Kind::Unsupported(UnsupportedKind::Unsupported));',
+     ('pub const SHARD_UNSUPPORTED: Code = Code::new("rtdb.shard/unsupported", Kind::Fault(FaultKind::Internal));', 'pub const SHARD_UNSUPPORTED: Code = Code::new("rtdb/renamed", Kind::Unsupported(UnsupportedKind::Unsupported));')),
     ('suspension', 'SUSPENSION_NON_ERASE_RECORD is declared rtdb.multi/suspension-non-erase-record with kind Kind::Fault(FaultKind::NonEraseRecord)',
      'pub const SUSPENSION_NON_ERASE_RECORD: Code =\n    Code::new("rtdb.multi/suspension-non-erase-record", Kind::Fault(FaultKind::NonEraseRecord));',
      ('pub const SUSPENSION_NON_ERASE_RECORD: Code =\n    Code::new("rtdb.multi/suspension-non-erase-record", Kind::Fault(FaultKind::Internal));', 'pub const SUSPENSION_NON_ERASE_RECORD: Code =\n    Code::new("rtdb.multi/suspension-non-erase-record-renamed", Kind::Fault(FaultKind::NonEraseRecord));')),
@@ -4575,13 +4575,13 @@ class ShellTests(unittest.TestCase):
             ("let (pin, head) = self.writes.applied_head().await.map(|head| (head.clone(), head))?;",))
         self.check_rejected_replacements(
             shell, "a database's pinned floor is the lowest of its own pins and home's",
-            "sharded.pinned_floor_time(ShardId::HOME))]\n            .into_iter().flatten().min()",
-            ("sharded.pinned_floor_time(ShardId::HOME))]\n            .into_iter().flatten().max()",))
+            "sharded].into_iter().flatten().min()",
+            ("sharded].into_iter().flatten().max()",))
         self.check_rejected_replacements(
             shell, "a pin at one shard holds the head's time at the head and every time below it",
-            "let time = if cut.basis.position() == at.0 { cut.system_time } else { rtdb_value::timestamp::Timestamp::MIN };",
+            "let time = if cut.basis.position() == at.0 { cut.system_time } else { Timestamp::MIN };",
             ("let time = cut.system_time;",
-             "let time = if cut.basis.position() <= at.0 { cut.system_time } else { rtdb_value::timestamp::Timestamp::MIN };"))
+             "let time = if cut.basis.position() <= at.0 { cut.system_time } else { Timestamp::MIN };"))
 
     def test_a_history_floor_raise_gates_and_waits_for_every_shard(self):
         shell = "floor-raise"
@@ -4905,7 +4905,7 @@ class ShellTests(unittest.TestCase):
 
     def test_a_receiver_incarnation_has_a_database_id_of_its_own_derived_from_its_prepare(self):
         shell = "receiver-placed"
-        remote = "rust/crates/writer/src/multi/shard/remote_topology.rs"
+        remote = "rust/crates/shard/src/remote_topology.rs"
         derived = "a receiver incarnation's database id derives from home's database, the shard and the version of its Prepare, which is unique per Prepare (SHARD-v2 §2)"
         self.check_rejected_replacements(
             shell, derived, "    h.update(prepared_at.0.to_be_bytes());\n", ("",))
@@ -5244,7 +5244,7 @@ class ShellTests(unittest.TestCase):
             ("let log = databases.take_over(database).await?;\n    if let (Some(seating), Some(successor)) = (seating, node.as_deref()) {\n        seating.record(shard, placement.ranges_of(shard), successor, next).await?;\n    }",))
         for law, path, original, replacement in (
             ("a split to another node goes through the seat journal when the node has one",
-             "rust/crates/writer/src/multi/shard/sharded.rs", "places, node, seating).await?", "places, node, None).await?"),
+             "rust/crates/shard/src/sharded.rs", "places, node, seating).await?", "places, node, None).await?"),
             ("a writer opened by the node carries the node's seat journal",
              "rust/crates/writer/src/opener.rs", "seat_intents: self.ports.seat_intents.clone()", "seat_intents: None"),
             ("the node's writers record remote seat intents in the pool's private journal",
@@ -6850,7 +6850,7 @@ class ShellTests(unittest.TestCase):
              "self.live_nodes(now)\n            .filter(|candidate| !candidate.record.draining())",
              ("self.records().iter().filter(|record| record.expires_at_millis > now).map(|record| Candidate::of(record.clone())).collect::<Vec<_>>().iter()\n            .filter(|candidate| !candidate.record.draining())",)),
             ("the node's opener hands its writers the pool's seat candidates (SHARD-v2 §7)",
-             "ports.seat_candidates = Some(", ("ports.seat_candidates = None; let _ = Some(",)),
+             "seat_candidates: Some(rtdb_cell::shard_node::PoolSeatCandidates::new(", ("seat_candidates: None.or(Some(rtdb_cell::shard_node::PoolSeatCandidates::new(",)),
             ("a failover round chooses from the port's live nodes and, with none, fails nothing over (SHARD-v2 §7)",
              "let nodes = self.candidates.live();", ("let nodes = seated_nodes(&placement);",)),
             ("a failover round chooses from the port's live nodes and, with none, fails nothing over (SHARD-v2 §7)",

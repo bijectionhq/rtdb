@@ -40,7 +40,7 @@ pub struct PoolReadsParts {
 /// shards seated on other nodes holds its cut by a read lease through ([`attach_home_port`]).
 pub trait FollowerHome: Send + Sync {
     /// The port to the home of `database`, dialed lazily and re-resolved at each dial, since home moves.
-    fn port_of(&self, database: DatabaseId) -> Arc<dyn rtdb_writer::shard::ShardPort>;
+    fn port_of(&self, database: DatabaseId) -> Arc<dyn rtdb_shard::ShardPort>;
 }
 
 pub struct PoolReads {
@@ -185,7 +185,7 @@ mod tests {
     struct NoHome;
 
     impl FollowerHome for NoHome {
-        fn port_of(&self, _: DatabaseId) -> Arc<dyn rtdb_writer::shard::ShardPort> { panic!("a database with no placed shard asks for no port to home") }
+        fn port_of(&self, _: DatabaseId) -> Arc<dyn rtdb_shard::ShardPort> { panic!("a database with no placed shard asks for no port to home") }
     }
 
     #[tokio::test]
@@ -205,9 +205,9 @@ mod tests {
     struct CountingHome(std::sync::atomic::AtomicUsize);
 
     impl FollowerHome for CountingHome {
-        fn port_of(&self, _: DatabaseId) -> Arc<dyn rtdb_writer::shard::ShardPort> {
+        fn port_of(&self, _: DatabaseId) -> Arc<dyn rtdb_shard::ShardPort> {
             self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            let (home, _log) = rtdb_writer::shard::in_memory_home(rtdb_value::coord::WriterEpoch(1), rtdb_fold_persisted::history::DbHead::genesis([1; 16]));
+            let (home, _log) = rtdb_shard::in_memory_home(rtdb_value::coord::WriterEpoch(1), rtdb_fold_persisted::history::DbHead::genesis([1; 16]));
             home
         }
     }

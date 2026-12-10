@@ -21,11 +21,11 @@ refusal. The absolute bound on the bytes above the trim point is the task's ques
 (e) Home's own writer submits through the trim gate, as every other writer of stage 1 does (bound in the shell).
 
 Production correspondence (`shells/trim-admission.json`):
-- `rust/crates/writer/src/multi/shard/home.rs`: `admit_terms` (`admitTerms`), `Home::append_group` (the lower read once
+- `rust/crates/shard/src/home.rs`: `admit_terms` (`admitTerms`), `Home::append_group` (the lower read once
   before the group is checked and appended; the refusal, `refuse`).
-- `rust/crates/writer/src/multi/shard/writer.rs`, `home.rs`: every shard batch's `AppendTerms { admit_before: None, .. }`.
-- `rust/crates/writer/src/multi/shard/flush.rs`: `TrimLedger::admit` (`admitGate`), `TrimGate::submit`.
-- `rust/crates/writer/src/multi/shard/sharded.rs`: `start_shards` (`submit_through` the gate), `writer_parts`.
+- `rust/crates/shard/src/writer.rs`, `home.rs`: every shard batch's `AppendTerms { admit_before: None, .. }`.
+- `rust/crates/shard/src/flush.rs`: `TrimLedger::admit` (`admitGate`), `TrimGate::submit`.
+- `rust/crates/shard/src/sharded.rs`: `start_shards` (`submit_through` the gate), `writer_parts`.
 -/
 
 namespace RTDB.Multi.TrimAdmission

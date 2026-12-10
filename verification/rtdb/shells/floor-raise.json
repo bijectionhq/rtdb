@@ -10,7 +10,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/writer.rs"
+        "rust/crates/shard/src/writer.rs"
       ],
       "require": {
         "a shard folds a history floor raise at home's version, before any later version (SHARD-v2 A13)": "HistoryFloorRaised\\s+as\\s+Schema>::NAME\\s+=>\\s+\\{\\s+self\\.pipeline\\.fold_control\\(\\|meta\\|\\s+meta\\.fold_control\\(section,\\s+global\\.version\\.0\\)\\)\\?;\\s+\\}",
@@ -20,7 +20,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/exact.rs"
+        "rust/crates/shard/src/exact.rs"
       ],
       "require": {
         "an exact read's fold of home's globals folds a history floor raise at home's version (SHARD-v2 A13)": "HistoryFloorRaised\\s+as\\s+Schema>::NAME\\s+=>\\s+\\{\\s+state\\.fold_control\\(\\|meta\\|\\s+meta\\.fold_control\\(section,\\s+global\\.version\\.0\\)\\)\\?;\\s+\\}"
@@ -28,7 +28,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/home.rs"
+        "rust/crates/shard/src/home.rs"
       ],
       "require": {
         "home takes a shard's forwarded call as its acknowledgement of the globals through globals_after, never the reader's none (SHARD-v2 A13)": "if\\s+shard\\s+!=\\s+ShardId::HOME\\s+&&\\s+globals_after\\.0\\s+!=\\s+u64::MAX\\s+\\{",
@@ -37,7 +37,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/sharded.rs"
+        "rust/crates/shard/src/sharded.rs"
       ],
       "require": {
         "a raise is answered only after every shard acknowledged folding it (SHARD-v2 A13, A21)": "append_global_sections\\(sections\\)\\.await\\?;\\s+self\\.acknowledge_globals\\(\\)\\.await\\?;\\s+Ok\\(version\\)",
@@ -57,7 +57,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/pinned.rs"
+        "rust/crates/shard/src/pinned.rs"
       ],
       "require": {
         "a pinned cut below the history floor in force is refused CutRetired (SHARD-v2 A13)": "self\\.require_not_retired\\(at\\)\\?;\\s+let\\s+readers"
@@ -65,7 +65,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/read.rs"
+        "rust/crates/shard/src/read.rs"
       ],
       "require": {
         "the floor in force now across a shard runtime is the highest raise a shard folded: the follower seam (SHARD-v2 A13)": "readers\\.values\\(\\)\\.filter_map\\(ShardReader::raised_floor\\)\\.max_by_key\\(\\|raised\\|\\s+raised\\.position\\)"
@@ -81,7 +81,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/plane.rs"
+        "rust/crates/shard/src/plane.rs"
       ],
       "require": {
         "the plane's sharded raise goes through the global gating raise, never a bare append (SHARD-v2 A13, A21)": "async\\s+fn\\s+raise_floor\\(&self,\\s*core:\\s*&mut\\s+WriterCore,\\s*requested:\\s*u64\\)\\s*->\\s*Result<FloorRaise>\\s*\\{\\s*raise_floor_sharded\\(core,\\s*requested\\)\\.await\\s*\\}",

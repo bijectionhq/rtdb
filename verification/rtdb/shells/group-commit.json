@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/home.rs"
+        "rust/crates/shard/src/home.rs"
       ],
       "require": {
         "a group holds at most today's group size": "const\\s+GROUP_FRAMES:\\s*usize\\s*=\\s*64;",
@@ -13,8 +13,8 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/writer/entry.rs",
-        "rust/crates/writer/src/multi/shard/port.rs"
+        "rust/crates/shard/src/writer/entry.rs",
+        "rust/crates/shard/src/port.rs"
       ],
       "forbid": {
         "no request kind runs alone in its batch, and no batch asks home for an append of its own (SHARD-v2 GroupCommitQueuedWrites)": "fn\\s+alone\\(|fn\\s+adapter\\(&self\\)|pub\\s+alone:"
@@ -22,7 +22,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/writer.rs"
+        "rust/crates/shard/src/writer.rs"
       ],
       "require": {
         "every request that reaches one shard joins the batch in arrival order, an adapter submission included; a cross-shard request shares its append with the batch before it": "for\\s+request\\s+in\\s+requests\\s*\\{\\s*let\\s+ready\\s*=\\s*self\\.ready\\(request\\);\\s*match\\s+self\\.cross_participants\\(&ready\\)\\s*\\{(?:\\s*//[^\\n]*)*\\s*Some\\(participants\\)\\s*=>\\s*\\{\\s*let\\s*neighbours\\s*=\\s*std::mem::take\\(&mut\\s+batch\\);\\s*replies\\.extend\\(self\\.transact_cross_after\\(&neighbours,\\s*&ready,\\s*participants\\)\\.await\\);\\s*\\}\\s*None\\s*=>\\s*batch\\.push\\(ready\\),\\s*\\}\\s*if\\s+batch\\.len\\(\\)\\s*==\\s*BATCH\\s*\\{",

@@ -158,7 +158,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/catalog_flush.rs"
+        "rust/crates/shard/src/catalog_flush.rs"
       ],
       "require": {
         "home's published root records the restorable floor in force on home's own database (SHARD-v2 R1)": "let\\s+history_floor\\s+=\\s+home_handle\\.restorable_floor\\(\\)\\.await\\?;[\\s\\S]*?writer_history_floor:\\s+history_floor,"
@@ -169,7 +169,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/own_db.rs"
+        "rust/crates/shard/src/own_db.rs"
       ],
       "require": {
         "a shard database's trim root records the restorable floor in force on that shard's own database (SHARD-v2 R1)": "let\\s+history_floor\\s+=\\s+super::super::flush::history_floor_in_force\\(&seat\\.log\\)\\.await\\?;[\\s\\S]*?writer_history_floor:\\s+history_floor,"

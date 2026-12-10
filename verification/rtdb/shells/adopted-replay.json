@@ -31,7 +31,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/writer/adoption.rs"
+        "rust/crates/shard/src/writer/adoption.rs"
       ],
       "require": {
         "apply_tail restricts to the moved places or those the receiver's placement map gives it": "let\\s+owns\\s*=\\s*\\|place:\\s*Place\\|\\s*moved\\.iter\\(\\)\\.any\\(\\|range\\|\\s*range\\.holds\\(place\\)\\)\\s*\\|\\|\\s*placement\\.owner\\(place\\)\\.shard\\s*==\\s*self\\.shard;\\s*let\\s+record\\s*=\\s*TransactionRecord::Tx\\(tx\\.retaining_places_and_routers\\(&head,\\s*owns,\\s*self\\.typed_places\\)\\?\\);"
@@ -47,7 +47,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/own_log.rs"
+        "rust/crates/shard/src/own_log.rs"
       ],
       "require": {
         "adopt takes the giver's frames above its root through the Place, and drops what the receiver's head holds": "let\\s+frames\\s*=\\s*own_tail\\(giver_log,\\s*handoff\\.giver,\\s*frontier,\\s*handoff\\.place\\)\\.await\\?;\\s*let\\s+tail\\s*=\\s*copied_within\\(\\&frames,\\s*unpublished\\)\\?;\\s*let\\s+applied\\s*=\\s*receiver\\.applied_through\\(\\);\\s*let\\s+unapplied:\\s*Vec<CommittedFrame>\\s*=\\s*frames\\.iter\\(\\)\\.filter\\(\\|frame\\|\\s*frame\\.version\\s*>\\s*applied\\)\\.cloned\\(\\)\\.collect\\(\\);"

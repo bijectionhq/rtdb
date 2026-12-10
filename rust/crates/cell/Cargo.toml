@@ -27,6 +27,7 @@ rtdb-reclaim.workspace = true
 rtdb-unit-store.workspace = true
 logkeeper.workspace = true
 logkeeper-contract.workspace = true
+rtdb-shard.workspace = true
 rtdb-writer.workspace = true
 rtdb-erasure.workspace = true
 rtdb-maintenance.workspace = true

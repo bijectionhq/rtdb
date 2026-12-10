@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/home.rs"
+        "rust/crates/shard/src/home.rs"
       ],
       "require": {
         "a refused batch takes every version it names out of its shard's outstanding set at once": "let\\s*refused:\\s*Vec<Version>\\s*=\\s*batch\\.frames\\.iter\\(\\)\\.map\\(\\|frame\\|\\s*frame\\.version\\)\\.chain\\(batch\\.released\\.iter\\(\\)\\.copied\\(\\)\\)\\.collect\\(\\);\\s*if\\s*let\\s*Some\\(outstanding\\)\\s*=\\s*state\\.outstanding\\.get_mut\\(\\&batch\\.shard\\)\\s*\\{\\s*for\\s*version\\s*in\\s*\\&refused\\s*\\{\\s*outstanding\\.remove\\(version\\);\\s*\\}\\s*\\}",
@@ -12,7 +12,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/writer.rs"
+        "rust/crates/shard/src/writer.rs"
       ],
       "require": {
         "anything but a definite refusal leaves the writer uncertain": "match\\s*self\\.attempt\\(requests\\)\\.await\\s*\\{\\s*Ok\\(replies\\)\\s*=>\\s*return\\s*replies,\\s*Err\\(error\\)\\s*=>\\s*\\{\\s*self\\.pipeline\\.withdraw\\(\\);[\\s\\S]*?self\\.uncertain\\s*\\|=\\s*!is_definite\\(\\&error\\);",
@@ -23,7 +23,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/port.rs"
+        "rust/crates/shard/src/port.rs"
       ],
       "require": {
         "only a stale, late or home-only-anchor refusal is definite": "pub\\s*fn\\s*is_definite\\(error:\\s*\\&Anomaly\\)\\s*\\->\\s*bool\\s*\\{\\s*is_stale\\(error\\)\\s*\\|\\|\\s*error\\.is\\(\\&Kind::Conflict\\(ConflictKind::ShardLate\\)\\)\\s*\\|\\|\\s*error\\.is\\(\\&Kind::Conflict\\(ConflictKind::ShardAnchorElsewhere\\)\\)\\s*\\}"
@@ -31,7 +31,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/writer.rs"
+        "rust/crates/shard/src/writer.rs"
       ],
       "require": {
         "an unknown outcome is settled by catching up on what home holds of the stream, and no frame is appended for it (SHARD-v2 §3)": "pub\\s+async\\s+fn\\s+settle\\(&mut\\s+self\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*if\\s+self\\.uncertain\\s*\\{\\s*self\\.catch_up\\(\\)\\.await\\?;\\s*\\}\\s*Ok\\(\\(\\)\\)\\s*\\}"

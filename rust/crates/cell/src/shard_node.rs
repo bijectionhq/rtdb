@@ -3,12 +3,12 @@
 //!
 //! Seating is level-triggered. Home's placement, written under the seat fence, is the durable truth, and [`NodeShards`] is
 //! the one reconciler per node: each pass reads the placement of the databases the node may be seated for through
-//! [`SeatSource`] and brings the writers it runs to what placement assigns it ([`rtdb_writer::shard::ShardNode::reconcile`]).
+//! [`SeatSource`] and brings the writers it runs to what placement assigns it ([`rtdb_shard::ShardNode::reconcile`]).
 //! The private route view supplies candidate databases on start and wakes the pass when the level changes.
 //! Home's applied placement also wakes a pass if an intent arrived before its placement.
 //! A nudge can wake a pass sooner. The retry interval covers unavailable heads and settlement work.
 //!
-//! The node-level acts are the host's: [`NodeSeatedHost::start`] starts a writer ([`rtdb_writer::shard::start_seated`], over the
+//! The node-level acts are the host's: [`NodeSeatedHost::start`] starts a writer ([`rtdb_shard::start_seated`], over the
 //! node's opener, its dial to home and its followed copy of home's head), and [`NodeSeatedHost::settle`] reports on every pass
 //! each router witness a running writer still owes ([`crate::due_runner::node_executor::report_owed_shard_routers`], which reads
 //! the erase ledger and the progress records, so a restart reports on its first pass and an erase fold is reported by the next)
@@ -22,7 +22,8 @@ use rtdb_format::log_record::shard::ShardId;
 use rtdb_store::register::{Db, NodeId, Pool};
 use rtdb_value::id::Place;
 use rtdb_value::{coord::DatabaseId, error::Result};
-use rtdb_writer::{DatabaseOpener, shard::{SeatCandidates, SeatIntents, Assigned, HomeSide, HomeView, ReadTail, RunningShard, SeatedHost, ShardDatabases, ShardNode, StreamTail, assigned, start_seated}};
+use rtdb_writer::DatabaseOpener;
+use rtdb_shard::{SeatCandidates, SeatIntents, Assigned, HomeSide, HomeView, ReadTail, RunningShard, SeatedHost, ShardDatabases, ShardNode, StreamTail, assigned, start_seated};
 use tokio::sync::{Notify, watch};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
@@ -284,8 +285,8 @@ impl NodeSeatedHost {
 impl SeatedHost for NodeSeatedHost {
     async fn start(&self, database: Uuid, shard: ShardId, seat: Assigned) -> Result<RunningShard> {
         let opener = &self.followers.opener;
-        let factory = rtdb_writer::shard::seated_factory(opener, database).await?;
-        let databases = rtdb_writer::shard::shard_databases(opener, database, self.followers.logs.database(database)).await?;
+        let factory = rtdb_shard::seated_factory(opener, database).await?;
+        let databases = rtdb_shard::shard_databases(opener, database, self.followers.logs.database(database)).await?;
         let tail: Arc<dyn StreamTail> = Arc::new(ReadTail(databases.reader(database).await?));
         let view = FollowedHome { handle: self.followers.followed(database).await?, tail };
         start_seated(&factory, self.dial.home_of(database, shard), databases as Arc<dyn ShardDatabases>, &view, shard, seat).await

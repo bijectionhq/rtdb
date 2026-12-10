@@ -11,7 +11,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/home.rs"
+        "rust/crates/shard/src/home.rs"
       ],
       "require": {
         "home's grants take the owner gate and another shard's wait while a global record is armed": "let\\s+gate\\s*=\\s*if\\s+ask\\.shard\\s*==\\s*ShardId::HOME\\s*\\{\\s*GlobalGate::Owner\\s*\\}\\s*else\\s*\\{\\s*GlobalGate::Shard\\s*\\{\\s*uncommitted:\\s*state\\.armed\\.oldest_for\\(ask\\.shard\\)\\s*\\}\\s*\\};[\\s\\S]*?let\\s+held\\s*=\\s*state\\.xacts\\.holds\\(ask\\.shard\\);\\s*if\\s*!held\\s*\\&\\&\\s*(?:!windowed\\s*\\&\\&\\s*)?!state\\.armed\\.gates\\(ask\\.shard\\)\\s*\\{\\s*let\\s+seat\\s*=\\s*Seat\\s*\\{\\s*shard:\\s*ask\\.shard,\\s*epoch:\\s*ask\\.epoch\\s*\\};\\s*let\\s+grants\\s*=\\s*match",
@@ -32,7 +32,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/writer.rs"
+        "rust/crates/shard/src/writer.rs"
       ],
       "require": {
         "a shard writer folds the shipped global records before it decides at its grant": "if\\s+granted\\.grants\\.len\\(\\)\\s*!=\\s*admitted\\.len\\(\\)\\s*\\{\\s*return\\s+Err\\(Anomaly::from_code\\(rtdb_fold_persisted::errors::TRANSACTION_ORDER,\\s*\"A\\s+grant\\s+answers\\s+every\\s+ask\"\\)\\);\\s*\\}\\s*self\\.take_granted\\(\\&granted\\)\\.await\\?;",
@@ -60,7 +60,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/home.rs"
+        "rust/crates/shard/src/home.rs"
       ],
       "require": {
         "a Place gates only the shard it gives to and the owners of the ranges it moves, never home": "Some\\(Reach::Shards\\(std::iter::once\\(\\*shard\\)\\.chain\\(givers\\)\\.filter\\(\\|shard\\|\\s*\\*shard\\s*!=\\s*ShardId::HOME\\)\\.collect\\(\\)\\)\\)",
@@ -79,7 +79,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/gate.rs"
+        "rust/crates/shard/src/gate.rs"
       ],
       "require": {
         "home has no gating version": "if\\s*shard\\s*==\\s*ShardId::HOME\\s*\\{\\s*return\\s*None;\\s*\\}",

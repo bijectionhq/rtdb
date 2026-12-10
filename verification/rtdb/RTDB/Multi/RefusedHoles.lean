@@ -28,11 +28,11 @@ exactly when it landed (V3).
 (e) At N = 1 nothing here runs: no shard writer, no outstanding set.
 
 Production correspondence (`shells/refused-holes.json`):
-- `rust/crates/writer/src/multi/shard/home.rs`: `Home::append_group`'s refusal (`refuse`), its append (`passed`, the
+- `rust/crates/shard/src/home.rs`: `Home::append_group`'s refusal (`refuse`), its append (`passed`, the
   stream's last), `Home::release`.
-- `rust/crates/writer/src/multi/shard/writer.rs`: `ShardWriter::{transact_batch, attempt, settle, catch_up,
+- `rust/crates/shard/src/writer.rs`: `ShardWriter::{transact_batch, attempt, settle, catch_up,
   close_holes}`, the `uncertain` flag (`onSubmitError`, `settle`).
-- `rust/crates/writer/src/multi/shard/port.rs`: `is_definite`.
+- `rust/crates/shard/src/port.rs`: `is_definite`.
 -/
 
 namespace RTDB.Multi.RefusedHoles

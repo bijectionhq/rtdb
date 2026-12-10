@@ -1,0 +1,1053 @@
+//! A shard writer (SHARD-v1 §3): one serial writer for a set of places, with its own live index and its own `U`
+//! admission budget. It runs today's pipeline (admit → grant → prefetch → resolve → frame) at the exact `(v, t)` home
+//! grants, and submits its frames to home, which appends them (stage 1, V9). It never holds the Logkeeper writer.
+//!
+//! The writer runs one batch at a time to its acknowledgement, so a refused batch withdraws only its own decisions. A
+//! [`SHARD_STALE`](super::SHARD_STALE) refusal re-admits the batch after catching up on what home forwards, unless the
+//! catch-up shows this writer's epoch fenced, in which case the refusal is final. A submission whose outcome the writer
+//! did not learn may have landed: the writer resolves it at once, as today's writer recovers after an `Unknown`. Home
+//! fences the writer's epoch and reads its stream's end ([`ShardPort::reopen`]), the writer applies what landed and
+//! answers it, and a timed original that landed without its terminal is decided with no witness, the witness having
+//! been lost with the answer. A port that cannot reopen leaves the outcome unknown: the writer catches up on what home
+//! holds of its stream before it decides its next batch, and home keeps the submission's versions outstanding until
+//! that batch's frame lands above them (V5).
+//!
+//! In stage 1 a shard other than home runs only row work (puts, deletes and erases of rows) for places it owns. Work for
+//! another place, and every other operation, which home owns, is refused [`SHARD_MOVED`](super::SHARD_MOVED).
+//!
+//! Each kind of write runs through the same batch ([`ShardRequest`]): an ordinary transaction or a granted serving
+//! write whose grant is checked at its admission.
+//!
+//! A timed write is one record at one version `v`, judged at ordering against its deadline, and ends its batch. An
+//! expired timed write is one receipted refusal at `v`; an expired timed global refuses and ships nothing. Home's own
+//! timed write may write a global record: home owns every global record, so it is a home transaction like any other.
+//! Its grant keeps the V6 gate shut through `v`, and home ships it to the other shards once it commits. There is no
+//! second terminal record, and no `Settle`/`Refuse` pair for a timed write.
+//!
+//! The writer opens its batch's claims before the grant and verifies each against the places it owns at the head it
+//! decides at. With peers it reads a claim's footprint on every shard at the version below its decision's; without, a
+//! claim that reaches another shard's places is refused [`SHARD_CROSS_SHARD`](super::SHARD_CROSS_SHARD). A request
+//! whose rows lie on several shards is a cross-shard transaction (`writer/cross.rs`, SHARD-v1 §6) where the writer
+//! has peers.
+//!
+//! The writer does not take a request's anchor as proof of where its rows lie: a request one of whose rows lies at a
+//! place another shard owns is refused [`SHARD_MISROUTED`](super::SHARD_MISROUTED), definitely, at its admission and
+//! again at its decision.
+
+use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
+
+use rtdb_format::log_record::{Record, shard::{ShardId, ShardRecord}};
+
+use rtdb_value::schema::Schema;
+use rtdb_fold_persisted::{
+    catalog::{Admission, UnpublishedBudget}, head::HeadState, history::PlacedRange, persisted::ReadSet,
+};
+use rtdb_keys::claims::{Claim, ClaimVerifier};
+use rtdb_value::coord::WriterEpoch;
+use rtdb_tx::transact::{
+    Cell, Decision, Receipt, RowEffect, GuardedWrite, TransactState, TransactionRecord,
+};
+use rtdb_writer::speculation::SpeculativeHead;
+use rtdb_unit_store::cache::BufferPool;
+use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Place, TableRef}, coord::Version, timestamp::Timestamp};
+
+use rtdb_writer::writer::FEATURES;
+use super::claims::{ClaimOpener, SHARD_CROSS_SHARD, placed};
+mod adoption;
+mod carries;
+mod cross;
+#[cfg(test)]
+pub(in crate) use cross::{owners_owed, require_every_owner, require_peers_for, split_keys};
+mod entry;
+mod expiry;
+pub use expiry::{row_place, row_place_by};
+mod resolve;
+mod routers;
+
+pub use adoption::SHARD_TAIL_BELOW_HEAD;
+pub use cross::{PeerReads, SLOT_WINDOW_MAX};
+#[cfg(test)]
+pub(in crate) use cross::PeerContext;
+pub use entry::ShardRequest;
+use entry::{Kind, Ready};
+
+use super::family::FamilyClosure;
+use super::read::{ShardProgress, ShardReader};
+use rtdb_fold_core::erasure::LineageErasures;
+use super::port::{
+    AppendTerms, Ask, FrameBatch, GlobalRecord, GrantAsk, Granted, ShardFrame, ShardGrant, ShardPort, is_definite, is_stale,
+    home_only_anchor_elsewhere, misrouted, moved, stale,
+};
+
+/// The most transactions one batch decides: the pipeline's speculative suffix.
+pub(super) const BATCH: usize = 64;
+
+/// How many times a batch is re-admitted after a [`SHARD_STALE`](super::SHARD_STALE) refusal before the refusal is
+/// final.
+const READMISSIONS: usize = 8;
+
+/// What a shard writer is built from.
+pub struct ShardWriterParts {
+    pub shard: ShardId,
+    /// The shard's epoch, or home's writer epoch for home.
+    pub epoch: u64,
+    pub home_epoch: WriterEpoch,
+    /// The shard's state at its head: its live index over its catalog, and its fold metadata.
+    pub durable: TransactState,
+    /// The shard's own `U`.
+    pub unpublished: Arc<UnpublishedBudget>,
+    pub buffers: Arc<BufferPool>,
+    pub port: Arc<dyn ShardPort>,
+    /// Opens the claims of each batch; every synchronous [`ClaimVerifier`] is one.
+    pub claims: Arc<dyn ClaimOpener>,
+    /// The shard's ordering clock, the floor of every grant it asks.
+    pub clock: Arc<dyn Fn() -> Timestamp + Send + Sync>,
+    /// The highest global record the durable state has applied.
+    pub globals_through: Version,
+    /// Where the writer reads its database's lineage erasures: the fork family's closure (SHARD-v2 §12 as built).
+    pub family: Arc<FamilyClosure>,
+}
+
+pub struct ShardWriter {
+    shard: ShardId,
+    epoch: u64,
+    home_epoch: WriterEpoch,
+    pipeline: SpeculativeHead,
+    unpublished: Arc<UnpublishedBudget>,
+    buffers: Arc<BufferPool>,
+    port: Arc<dyn ShardPort>,
+    claims: Arc<dyn ClaimOpener>,
+    clock: Arc<dyn Fn() -> Timestamp + Send + Sync>,
+    globals_through: Version,
+    /// The versions of the `Place` records whose tails this shard has adopted: an `Adopted` is keyed by its `Place`.
+    adopted: BTreeSet<u64>,
+    /// The versions of the `Place` records whose giver's files this shard's catalog holds re-admitted (SHARD-v2 §2): the merge's
+    /// re-admission is its own step, done once per `Place`, whether or not the call that adopted the tail is the one that finishes.
+    readmitted: BTreeSet<u64>,
+    /// Whether the base this shard started from, its giver's files taken over by reference, is listed by no root of its own
+    /// yet: its next flush is due before its `Adopted` and, for a start that found the `Adopted`, at once.
+    unrooted_base: bool,
+    /// The census this shard held before it applied the tail of the `Place` keyed here: the merged census is that one and the
+    /// giver's, since the giver's already counts its tail.
+    census_before_merge: BTreeMap<u64, rtdb_fold_persisted::census::CensusFold>,
+    /// The head and the grant requests in flight that this shard's fresh reads wait on (SHARD-v1 §4).
+    progress: Arc<ShardProgress>,
+    /// The version and log position of the last frame of this shard's own stream it has applied or appended: where a
+    /// root of its state resumes its replay (SHARD-v1 §8).
+    last_frame: Option<(Version, logkeeper_contract::Lsn)>,
+    /// Whether the last submission's outcome is unknown: it may have landed or not, so the writer takes what home holds
+    /// of its stream before it decides again. Home keeps its versions outstanding until this shard's next frame lands
+    /// above them, or a fence (V5).
+    uncertain: bool,
+    /// The other shards' read sides, which a decision reads at the version below its own (SHARD-v1 §6.3 step 3); `None`
+    /// reads this shard's own places only, as at N = 1.
+    peers: Option<Arc<dyn PeerReads>>,
+    /// The fork family's closure every decision reads under, re-read before each batch (SHARD-v2 §12 as built).
+    family: Arc<FamilyClosure>,
+    /// The lineage erasures the pipeline decides under now.
+    erasures: Arc<LineageErasures>,
+    /// The family erases, by issuer and position, whose resolution this writer, home, appended since it was built
+    /// (SHARD-v2 R5c): its member's ledger entry for one lands later, so its erase stays unresolved until then.
+    family_resolved: BTreeSet<([u8; 16], u64)>,
+    /// This shard's expiry sweep over the places it owns at its cut (SHARD-v2 R11); inspecting until a pass arms it.
+    expiry: rtdb_writer::expiry::Schedule,
+    /// The clock the sweep arms its timer on and bounds its nominations by; `None` runs no sweep. No decision reads it.
+    arming: Option<rtdb_writer::expiry::ArmingClock>,
+    /// Locates a typed row's place name under its table: the one placer, [`declared_place`](rtdb_tx::typed::placer::declared_place),
+    /// which a test replaces to put a place on another owner without hashing one.
+    typed_places: rtdb_tx::typed::placer::TypedPlaces,
+    /// Whether this owner's exact-cosine calibration pass has work to look for (SHARD-v2 ix-routers): set at a new seat, after an
+    /// activation it ordered and after a place was adopted, cleared by a pass that found nothing to calibrate.
+    calibration_due: bool,
+}
+
+/// The answers of a batch: each request's planned reply, or the receipt its landed frame produced. A request committed
+/// without its receipt fails alone: its timed write's single record failed, or its submission's outcome was lost
+/// (`terminal_error`) and the reopen found it not appended.
+fn replies_of(
+    planned: Vec<Option<Planned>>, requests: &[Ready<'_>], mut receipts: Vec<Receipt>, terminal_error: Option<Anomaly>,
+) -> Result<Vec<Result<Receipt>>> {
+    planned.into_iter().zip(requests).map(|(planned, ready)| match planned {
+        Some(Planned::Reply(reply)) => Ok(reply),
+        Some(Planned::Frame { version, .. }) => Ok(receipts.iter()
+            .position(|receipt| receipt.basis.position() == version.0 && receipt.key == ready.transact.key)
+            .map(|found| receipts.swap_remove(found))
+            .ok_or_else(|| terminal_error.clone()
+                .unwrap_or_else(|| Anomaly::from_code(rtdb_writer::errors::MISSING_RECEIPT, "The committed transaction did not produce a receipt")))),
+        None => Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "Every request of a batch is planned")),
+    }).collect()
+}
+
+/// One request of a batch, admitted and granted.
+struct Admitted {
+    index: usize,
+    admission: Admission,
+    floor: Timestamp,
+}
+
+/// What one attempt at a batch decided for one request.
+enum Planned {
+    Reply(Result<Receipt>),
+    Frame { version: Version, _admission: Admission },
+}
+
+impl ShardWriter {
+    pub fn new(parts: ShardWriterParts) -> Result<Self> {
+        let ShardWriterParts { shard, epoch, home_epoch, durable, unpublished, buffers, port, claims, clock, globals_through, family } = parts;
+        let applied = Version(durable.cut().basis.position());
+        let progress = ShardProgress::new(applied, epoch);
+        progress.publish(durable.head(), applied);
+        let mut pipeline = SpeculativeHead::new(durable, BATCH)?;
+        let erasures = family.current();
+        pipeline.set_lineage_erasures(Arc::clone(&erasures));
+        Ok(Self {
+            shard, epoch, home_epoch,
+            pipeline,
+            unpublished, buffers, port, claims, clock, globals_through, adopted: BTreeSet::new(), readmitted: BTreeSet::new(), unrooted_base: false, census_before_merge: BTreeMap::new(), progress, last_frame: None,
+            uncertain: false,
+            peers: None,
+            family, erasures, family_resolved: BTreeSet::new(),
+            expiry: Default::default(), arming: None, typed_places: rtdb_tx::typed::placer::declared_place, calibration_due: true,
+        })
+    }
+
+    /// A shard writer, caught up on what home forwards it before its first batch.
+    pub async fn open(parts: ShardWriterParts) -> Result<Self> {
+        let mut writer = Self::new(parts)?;
+        writer.catch_up().await?;
+        Ok(writer)
+    }
+
+    pub fn shard(&self) -> ShardId { self.shard }
+
+    pub fn epoch(&self) -> u64 { self.epoch }
+
+    /// Sends this writer's calls on home through `port` from now on: the runtime's `U` account, in front of home's own
+    /// writer as of every other (SHARD-v2 §2). Called before the writer runs or hands out a reader.
+    pub(crate) fn submit_through(&mut self, port: Arc<dyn ShardPort>) { self.port = port; }
+
+    /// This shard's read side, for fresh reads while the writer runs (SHARD-v1 §4).
+    pub fn reader(&self) -> ShardReader {
+        ShardReader::new(self.shard, self.home_epoch, Arc::clone(&self.port), Arc::clone(&self.progress))
+    }
+
+    /// Folds the keeper witnesses home's log carries into this writer's fold metadata, as a replay of home's log folds
+    /// them frame by frame (SHARD-v1 §0): only home's writer does; a writer of another shard folds none, nor does its
+    /// replay. The lower bound never falls.
+    pub(crate) fn fold_witnessed(&mut self) -> Result<()> {
+        if self.shard != ShardId::HOME {
+            return Ok(());
+        }
+        let Some(lo) = self.port.carried_witness() else { return Ok(()) };
+        if self.pipeline.meta().witnessed_lo().is_some_and(|folded| folded >= lo) {
+            return Ok(());
+        }
+        self.pipeline.fold_control(|meta| Ok(meta.witnessed(lo)))
+    }
+
+    /// The shard's acknowledged head.
+    pub fn head(&self) -> &HeadState { self.pipeline.durable().head() }
+
+    /// The prefix ranges this shard owns, by the placement map it has applied; home also owns `Home` and every prefix
+    /// no other shard's range covers.
+    pub fn places(&self) -> Vec<PlacedRange> { self.head().meta.shard_placement().ranges_of(self.shard) }
+
+    /// The stored events of the row `id` of `table` at this shard's head, read at its placed iid (SHARD-v1 §7): the
+    /// place its table's class gives `locality`, its locality value, then `Iid::placed`; a table placed by `_id` places
+    /// by `id`, and a home table's row is read at its home iid. Refused `Moved` where another shard owns the row's place,
+    /// and [`PLACEMENT_LOCALITY`](rtdb_value::id::PLACEMENT_LOCALITY) where a table placed by a column is read without
+    /// its locality value. The prefetch charges `memory`.
+    pub async fn read_point(
+        &self, table: &TableRef, id: &EntityId, locality: Option<&EntityId>, memory: &Arc<rtdb_budget::memory::MemoryBudget>,
+    ) -> Result<Vec<rtdb_format::event::StoredEvent>> {
+        let head = self.head();
+        let rows = rtdb_keys::lineage::RowIids::new(head.snapshot().lineage_keys().table(table), head.snapshot().placement(table).clone());
+        let iid = rows.of(id, locality).ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::PLACEMENT_LOCALITY,
+            "A point read of a table placed by a column names the row's locality value"))?;
+        let place = if rows.class().is_home() {
+            Place::Home
+        } else {
+            let mut prefix = [0; 4];
+            prefix.copy_from_slice(&iid.0[..4]);
+            Place::At(prefix)
+        };
+        let placement = head.meta.shard_placement();
+        let owner = placement.owner(place);
+        if owner.shard != self.shard {
+            return Err(moved(placement.version(), owner.shard));
+        }
+        let mut admission = Admission::read(memory)?;
+        let point = BTreeSet::from([rtdb_fold_persisted::persisted::ReadKey::Point { table: table.clone(), iid }]);
+        let reads = rtdb_fold_persisted::persisted::prefetch(head, &self.buffers, &point, head.cut(), &mut admission).await?;
+        Ok(reads.point(table, iid)?.to_vec())
+    }
+
+    /// The version and log position of the last frame of this shard's own stream it has applied or appended.
+    pub fn last_frame(&self) -> Option<(Version, logkeeper_contract::Lsn)> { self.last_frame }
+
+    /// Records that the frame at `version` of this shard's own stream lies at `lsn`: the stream's last frame, which
+    /// a root of this shard's state resumes its replay from.
+    pub(crate) fn note_frame(&mut self, version: Version, lsn: logkeeper_contract::Lsn) {
+        if self.last_frame.is_none_or(|(last, _)| version > last) {
+            self.last_frame = Some((version, lsn));
+        }
+    }
+
+    /// Whether the placement map this shard applied names another epoch for it: its writer was fenced (V9).
+    pub fn fenced(&self) -> bool {
+        self.shard != ShardId::HOME && self.head().meta.shard_placement().epoch(self.shard) != Some(self.epoch)
+    }
+
+    /// Applies what home forwards: the global records it has not applied, and its own stream's committed frames above
+    /// its head, which a writer that takes over a fenced epoch's places finds there. Withdraws every speculative
+    /// decision.
+    pub async fn catch_up(&mut self) -> Result<()> {
+        self.pipeline.withdraw();
+        let forwarded = self.port.forwarded(self.shard, self.stream_applied(), self.globals_through).await?;
+        // Whatever the last submission's outcome, this writer now takes what home appended of it.
+        self.uncertain = false;
+        let mut globals = forwarded.globals.into_iter().peekable();
+        for frame in forwarded.frames {
+            while let Some(global) = globals.next_if(|global| global.version < frame.version) {
+                self.apply_global(&global).await?;
+            }
+            self.note_frame(frame.version, frame.lsn);
+            if let Record::Shard(ShardRecord::Adopted { place, .. }) = &frame.record {
+                self.adopted.insert(*place);
+                // The places it holds changed: its expiry sweep inspects them again (SHARD-v2 R11).
+                self.invalidate_expiry();
+            }
+            let Some((at, record)) = stream_record(frame.version, &frame.record, &frame.sections, self.head(), self.shard)? else { continue };
+            self.pipeline.durable_mut().apply_prefetched(&self.buffers, at.0, record).await?;
+        }
+        let mut applied_globals = false;
+        for global in globals {
+            self.apply_global(&global).await?;
+            applied_globals = true;
+        }
+        self.pipeline.withdraw();
+        self.settle_live();
+        // SHARD-v2 A13: the next `forwarded` call names `globals_through`, which home takes as this shard's
+        // acknowledgement that it folded every global through it (a history floor raise is answered only once every
+        // shard did). The call is idempotent: home keeps the highest `globals_through` it was told.
+        if applied_globals && self.shard != ShardId::HOME {
+            self.port.forwarded(self.shard, self.stream_applied(), self.globals_through).await?;
+        }
+        Ok(())
+    }
+
+    /// Runs the transactions `requests` and answers each, in order ([`ShardWriter::run`]).
+    pub async fn transact(&mut self, requests: &[GuardedWrite]) -> Vec<Result<Receipt>> {
+        let requests: Vec<ShardRequest> = requests.iter().cloned().map(ShardRequest::Plain).collect();
+        self.run(&requests).await
+    }
+
+    /// Runs `requests` and answers each, in order. The writer group-commits them as the main writer does
+    /// (`GroupCommitQueuedWrites`): every request that reaches no other shard, an adapter submission included, joins
+    /// the batch in arrival order, is decided at its granted version on the speculative head after those before it,
+    /// and the batch is one grant and one append. A cross-shard transaction shares its append with the writes queued ahead
+    /// of it (SHARD-v2 §4 X4, R56): they are granted with it, decided before it, and land in the same append as its `Xact`.
+    pub async fn run(&mut self, requests: &[ShardRequest]) -> Vec<Result<Receipt>> {
+        let mut replies = Vec::with_capacity(requests.len());
+        let mut batch = Vec::new();
+        for request in requests {
+            let ready = self.ready(request);
+            match self.cross_participants(&ready) {
+                // A write on several shards is a cross-shard transaction (SHARD-v1 §6). The writes before it decide at the
+                // head it reads and share its append.
+                Some(participants) => {
+                    let neighbours = std::mem::take(&mut batch);
+                    replies.extend(self.transact_cross_after(&neighbours, &ready, participants).await);
+                }
+                None => batch.push(ready),
+            }
+            if batch.len() == BATCH {
+                replies.extend(self.transact_batch(&std::mem::take(&mut batch)).await);
+            }
+        }
+        if !batch.is_empty() {
+            replies.extend(self.transact_batch(&batch).await);
+        }
+        replies
+    }
+
+    async fn transact_batch(&mut self, requests: &[Ready<'_>]) -> Vec<Result<Receipt>> {
+        if let Err(error) = self.hold_family().await {
+            return requests.iter().map(|_| Err(error.clone())).collect();
+        }
+        let mut readmissions = 0;
+        loop {
+            match self.attempt(requests).await {
+                Ok(replies) => return replies,
+                Err(error) => {
+                    self.pipeline.withdraw();
+                    // Anything but a definite refusal leaves the outcome unknown.
+                    self.uncertain |= !is_definite(&error);
+                    let retry = is_stale(&error) && readmissions < READMISSIONS && match self.catch_up().await {
+                        Ok(()) => !self.fenced(),
+                        Err(_) => false,
+                    };
+                    if !retry {
+                        return requests.iter().map(|_| Err(error.clone())).collect();
+                    }
+                    readmissions += 1;
+                }
+            }
+        }
+    }
+
+    /// Holds the fork family's closure before a decision (SHARD-v2 §12 as built), as the unsharded writer does before
+    /// each write decision: where the database's chain holds another ledger, every other ledger's masking mark is read
+    /// afresh first, so a decision begun after the family root acknowledged an erase by unit holds its closure. Every
+    /// decision of the batch, a cross-shard coordinator's included, then reads its pipeline's lineage erasures. Nothing
+    /// was submitted, so a failure here leaves no outcome unknown.
+    pub(super) async fn hold_family(&mut self) -> Result<()> {
+        let ancestors = self.pipeline.durable().head().meta.ancestors().iter()
+            .map(|ancestor| uuid::Uuid::from_bytes(ancestor.database_id)).collect();
+        let erasures = self.family.hold(ancestors).await?;
+        if !Arc::ptr_eq(&erasures, &self.erasures) {
+            self.pipeline.set_lineage_erasures(Arc::clone(&erasures));
+            self.erasures = erasures;
+        }
+        self.hold_family_resolved().await
+    }
+
+    /// Reads its decisions under `family` from now on, as a writer built over it does.
+    #[cfg(test)]
+    pub(crate) fn with_family(&mut self, family: Arc<FamilyClosure>) {
+        self.erasures = family.current();
+        self.pipeline.set_lineage_erasures(Arc::clone(&self.erasures));
+        self.family = family;
+    }
+
+    /// One attempt at a batch: admits each request, asks one grant for those admitted, applies the global records the
+    /// grant ships, decides each at its grant, submits the frames and acknowledges them. A refusal of the grant or of
+    /// the submission fails the whole attempt, and nothing it decided is kept.
+    async fn attempt(&mut self, requests: &[Ready<'_>]) -> Result<Vec<Result<Receipt>>> {
+        self.settle().await?;
+        self.fold_witnessed()?;
+        let mut planned: Vec<Option<Planned>> = requests.iter().map(|_| None).collect();
+        let mut admitted = Vec::new();
+        for (index, ready) in requests.iter().enumerate() {
+            match self.admit_ready(ready) {
+                Ok((admission, floor)) => admitted.push(Admitted { index, admission, floor }),
+                Err(error) => planned[index] = Some(Planned::Reply(Err(error))),
+            }
+        }
+        let mut receipts = Vec::new();
+        // Why a request committed without its receipt, or resolved as not landed, has none: its timed write's single
+        // record failed to commit, or its submission's outcome was lost and the reopen found it not appended.
+        let mut terminal_error = None;
+        // Settles when the attempt ends, after its frames are acknowledged or its versions released (O-M1).
+        let _requested = (!admitted.is_empty()).then(|| self.progress.request());
+        if !admitted.is_empty() {
+            // Opened before the grant, so no grant waits on the token keys.
+            let claims: Vec<Claim> = admitted.iter().map(|admitted| &requests[admitted.index])
+                .flat_map(|ready| ready.transact.claims().cloned()).collect();
+            let opened = self.claims.open(claims).await;
+            let asks = admitted.iter().map(|admitted| {
+                let ready = &requests[admitted.index];
+                Ask::of(&ready.transact, admitted.floor, self.shard == ShardId::HOME && may_gate(&ready.transact))
+            }).collect();
+            let ask = GrantAsk {
+                shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch, globals_through: self.globals_through,
+                applied_through: Version(self.pipeline.durable().cut().basis.position()), asks,
+            };
+            let granted = self.port.grant(ask).await?;
+            let versions: Vec<Version> = granted.grants.iter().flat_map(|grant| std::iter::once(grant.version).chain(grant.terminal)).collect();
+            let decided = self.decide_granted(requests, admitted, granted, &*opened, &mut planned).await;
+            let (frames, released) = match decided {
+                Ok(decided) => decided,
+                Err(error) => {
+                    // Nothing was submitted: every granted version is a hole, and home's gate must not wait on it.
+                    let batch = FrameBatch { terms: Default::default(),
+                        shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch, frames: Vec::new(), released: versions,
+                    };
+                    drop(self.port.submit(batch).await);
+                    return Err(error);
+                }
+            };
+            if !frames.is_empty() || !released.is_empty() {
+                // Where this writer's stream stood before the submission: a reopen reads what landed above it.
+                let before = self.stream_applied();
+                let batch = FrameBatch {
+                    terms: AppendTerms { admit_before: None }, shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch, frames,
+                    released,
+                };
+                let submitted = match self.port.submit(batch).await {
+                    Ok(submitted) => submitted,
+                    Err(error) if is_definite(&error) => return Err(error),
+                    Err(error) => match self.reopen_lost(before).await {
+                        // Resolved: what landed is answered, and the rest was not appended and never will be.
+                        Ok(landed) => {
+                            receipts = landed;
+                            terminal_error = Some(error);
+                            None
+                        }
+                        Err(_) => return Err(error),
+                    },
+                };
+                if let Some(bound) = submitted {
+                    self.note_frame(bound.through, bound.lsn);
+                    receipts = self.pipeline.acknowledge(bound.through.0)?;
+                    self.settle_live();
+                }
+            }
+        }
+        replies_of(planned, requests, receipts, terminal_error)
+    }
+
+    /// Settles what the last batch left: a submission whose outcome is unknown. The writer takes what home holds of its
+    /// stream, so home's completeness and a handoff waiting on this shard go on (V5): no frame of its own is appended
+    /// for it, and home's Mark (SHARD-v2 §3) is how a follower learns it.
+    pub async fn settle(&mut self) -> Result<()> {
+        if self.uncertain {
+            self.catch_up().await?;
+        }
+        Ok(())
+    }
+
+    /// Appends `sections`, a Pass B control entry such as `Punctured`, as one frame of this writer's stream at a fresh
+    /// grant, after catching up where an outcome is unknown.
+    pub async fn append_control_sections(&mut self, sections: rtdb_history::Entry) -> Result<()> {
+        self.append_control_frame(Record::Beacon, sections, false).await.map(drop)
+    }
+
+    /// Appends `sections`, a global record of the visible class on home's own stream, which gates every other shard's
+    /// grants until it commits (SHARD-v2 §5): a history floor raise (A13). A `HistoryFloorRaised` among them folds into
+    /// this writer's own head at the version it landed at, as every other shard folds it from home's globals. Returns
+    /// that version.
+    pub async fn append_global_sections(&mut self, sections: rtdb_history::Entry) -> Result<Version> {
+        let appended = sections.clone();
+        let version = self.append_control_frame(Record::Beacon, sections, true).await?;
+        for section in appended.sections() {
+            if section.family() == <rtdb_fold_persisted::sections::HistoryFloorRaised as Schema>::NAME {
+                self.pipeline.fold_control(|meta| meta.fold_control(section, version.0))?;
+            }
+        }
+        self.globals_through = self.globals_through.max(version);
+        self.settle_live();
+        Ok(version)
+    }
+
+    async fn append_control_frame(&mut self, record: Record, sections: rtdb_history::Entry, global: bool) -> Result<Version> {
+        debug_assert!(sections.is_empty() || record == Record::Beacon, "a frame carries a record or sections, never both");
+        if self.uncertain {
+            self.catch_up().await?;
+        }
+        let floor = (self.clock)();
+        let ask = GrantAsk {
+            shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch, globals_through: self.globals_through,
+            applied_through: Version(self.pipeline.durable().cut().basis.position()),
+            asks: vec![Ask { floor, time: rtdb_tx::system_time::TimeReq::Observed(floor.0), window: rtdb_tx::time_window::TimeWindow::OPEN, global }],
+        };
+        let _requested = self.progress.request();
+        let granted = self.port.grant(ask).await?;
+        self.take_granted(&granted).await?;
+        let grant = granted.grants.first().copied()
+            .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A grant answers every ask"))?;
+        self.check_grant(&grant)?;
+        let batch = FrameBatch { terms: Default::default(),
+            shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch,
+            frames: vec![ShardFrame { version: grant.version, record, sections }], released: Vec::new(),
+        };
+        let before = self.stream_applied();
+        match self.port.submit(batch).await {
+            Ok(Some(bound)) => {
+                self.note_frame(bound.through, bound.lsn);
+                // The frame folds nothing, but it is the stream's head now: a fresh read waits for the writer's
+                // acknowledged head to reach it (SHARD-v1 §4), so the writer acknowledges it.
+                self.settle_live();
+                Ok(grant.version)
+            }
+            Ok(None) => Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "Home appended no control frame")),
+            Err(error) if is_definite(&error) => Err(error),
+            Err(error) => match self.reopen_lost(before).await {
+                Ok(_) if self.last_frame.is_some_and(|(last, _)| last >= grant.version) => {
+                    self.settle_live();
+                    Ok(grant.version)
+                }
+                Ok(_) => Err(error),
+                Err(_) => {
+                    self.uncertain = true;
+                    Err(error)
+                }
+            },
+        }
+    }
+
+    /// Folds what a grant ships before anything is decided at it (V6, SHARD-v1 §6.8): the frames home appended on this
+    /// shard's stream on its behalf, a cross-shard `Slot` and its ending, interleaved by version with the global
+    /// records, each of which applies before any later version. A share folds at its slot's version, below every
+    /// decision this writer makes at the grant.
+    async fn take_granted(&mut self, granted: &Granted) -> Result<()> {
+        let mut globals = granted.globals.iter().peekable();
+        let mut folded = false;
+        for frame in &granted.stream {
+            if frame.version <= self.stream_applied() {
+                continue;
+            }
+            while let Some(global) = globals.next_if(|global| global.version < frame.version) {
+                self.apply_global(global).await?;
+            }
+            if !folded {
+                self.pipeline.withdraw();
+                folded = true;
+            }
+            self.note_frame(frame.version, frame.lsn);
+            if let Some((at, record)) = stream_record(frame.version, &frame.record, &frame.sections, self.head(), self.shard)? {
+                self.pipeline.durable_mut().apply_prefetched(&self.buffers, at.0, record).await?;
+            }
+        }
+        for global in globals {
+            self.apply_global(global).await?;
+        }
+        if folded {
+            self.settle_live();
+        }
+        Ok(())
+    }
+
+    /// The last version of this writer's own stream it has applied or noted, which home's stream head for this shard
+    /// passes once home appended a frame on its behalf that it has not folded (SHARD-v1 §6.8).
+    pub(crate) fn stream_through(&self) -> Version { self.stream_applied() }
+
+    /// The last version of this writer's own stream it has applied or noted: an appended frame not yet applied leaves the cut
+    /// below it, and the last frame noted covers it.
+    fn stream_applied(&self) -> Version {
+        let applied = Version(self.pipeline.durable().cut().basis.position());
+        self.last_frame.map_or(applied, |(last, _)| last.max(applied))
+    }
+
+    /// Resolves a submission whose outcome this writer did not learn, as today's writer recovers after an `Unknown`
+    /// (SHARD-v1 §3, §5, V5, V9): home fences this writer's epoch and reads its stream's frames above `before`
+    /// ([`ShardPort::reopen`]), so nothing of the submission lands later; the writer applies what landed, takes the
+    /// fence's epoch, and catches up. Returns the receipts what landed releases. A failed reopen leaves the writer as
+    /// the failure left it, its outcome unknown.
+    async fn reopen_lost(&mut self, before: Version) -> Result<Vec<Receipt>> {
+        self.pipeline.withdraw();
+        let reopened = self.port.reopen(self.shard, self.epoch, self.home_epoch, before, Vec::new()).await?;
+        self.hold_epoch(reopened.epoch);
+        self.uncertain = false;
+        let mut receipts = Vec::new();
+        for frame in reopened.landed {
+            self.note_frame(frame.version, frame.lsn);
+            if let Record::Shard(ShardRecord::Adopted { place, .. }) = &frame.record {
+                self.adopted.insert(*place);
+                // The places it holds changed: its expiry sweep inspects them again (SHARD-v2 R11).
+                self.invalidate_expiry();
+            }
+            if let Some((at, record)) = stream_record(frame.version, &frame.record, &frame.sections, self.head(), self.shard)? {
+                receipts.extend(self.pipeline.recover_decoded(at.0, record)?);
+            }
+        }
+        // The fence's `Place`, which names this writer's new epoch, and whatever else home forwards.
+        self.catch_up().await?;
+        self.settle_live();
+        Ok(receipts)
+    }
+
+    /// Applies the grant's global records, then decides each admitted request at its grant (§3 step 3), and returns
+    /// the frames to submit and the granted versions left unwritten.
+    async fn decide_granted(
+        &mut self, requests: &[Ready<'_>], admitted: Vec<Admitted>, granted: Granted, opened: &dyn ClaimVerifier,
+        planned: &mut [Option<Planned>],
+    ) -> Result<(Vec<ShardFrame>, Vec<Version>)> {
+        if granted.grants.len() != admitted.len() {
+            return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A grant answers every ask"));
+        }
+        self.take_granted(&granted).await?;
+        let buffers = Arc::clone(&self.buffers);
+        // Checked at the head the batch decides at, after the globals the grant shipped moved any place. A writer with
+        // peers reads a claim's footprint on every shard at the version below its decision's (SHARD-v1 §6.3 step 3), so
+        // its claims may reach any place; one without reads its own places only.
+        let restricted = placed(opened, requests.iter().flat_map(|ready| ready.transact.claims()), self.head(), self.shard);
+        let claims: &dyn ClaimVerifier = if self.peers.is_some() { opened } else { &restricted };
+        let mut frames = Vec::new();
+        let mut released = Vec::new();
+        for (Admitted { index, mut admission, floor }, grant) in admitted.into_iter().zip(granted.grants) {
+            self.check_grant(&grant)?;
+            let ready = &requests[index];
+            let request: &GuardedWrite = &ready.transact;
+            let floor = floor.max(grant.witnessed_lo);
+            // A write with a `not_before` is judged on the keepers' witnessed lower bound, as today's writer judges it
+            // (Pass E-window): the shard's own clock may be past `not_before` while the witnessed bound is not, and the
+            // write is then not yet, with no receipt.
+            let window_now = if request.window.not_before.is_some() { grant.witnessed_lo } else { floor };
+            // The globals the grant shipped may have moved the place away.
+            if let Err(error) = self.route(request) {
+                released.push(grant.version);
+                released.extend(grant.terminal);
+                planned[index] = Some(Planned::Reply(Err(error)));
+                continue;
+            }
+            // A claim this writer cannot read is refused before the decision, definitely, as every other cross-shard
+            // refusal is (SHARD-v1 §13 A3): its versions are released and no receipt is written.
+            if self.peers.is_none()
+                && let Some(error) = request.claims().find_map(|claim| claims.verify(claim).err().filter(|error| error.code == crate::errors::SHARD_CROSS_SHARD))
+            {
+                released.push(grant.version);
+                released.extend(grant.terminal);
+                planned[index] = Some(Planned::Reply(Err(error)));
+                continue;
+            }
+            let memory = Arc::clone(self.pipeline.durable().memory());
+            let peers = cross::peer_context(self.peers.as_ref(), &self.port, self.shard, grant.version, grant.time.ok(), memory);
+            let decided = cross::resolve_across(&mut self.pipeline, &buffers, peers, self.shard, request, &mut admission,
+                |pipeline, reads: &ReadSet| {
+                    let kernel = rtdb_tx::request::Request::Write(Box::new(request.clone()));
+                    let context = rtdb_tx::decide::DecisionContext::for_write(
+                        grant.frame(),
+                        window_now,
+                        rtdb_tx::decide::WriteContext::new(FEATURES, claims, None).with_visibility(ready.visibility).with_typed_places(self.typed_places),
+                    );
+                    rtdb_writer::writer::into_tx_decision(pipeline.decide_kernel(&kernel, reads, context)?)
+                }).await;
+            planned[index] = Some(match decided {
+                Ok(Decision::Append { position, entry }) => {
+                    if position != grant.version.0 {
+                        return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A decision appends at the version it was granted"));
+                    }
+                    frames.push(ShardFrame::sections(grant.version, entry));
+                    released.extend(grant.terminal);
+                    Planned::Frame { version: grant.version, _admission: admission }
+                }
+                Ok(Decision::Answer(receipt)) => {
+                    released.push(grant.version);
+                    released.extend(grant.terminal);
+                    Planned::Reply(Ok(receipt))
+                }
+                Ok(Decision::NotYet { retry_after }) => {
+                    released.push(grant.version);
+                    released.extend(grant.terminal);
+                    Planned::Reply(Err(rtdb_tx::decide::window_pending(retry_after)))
+                }
+                Ok(Decision::NeedReads(_)) => {
+                    return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A decision asked for reads after its read rounds ended"));
+                }
+                Err(error) => {
+                    released.push(grant.version);
+                    released.extend(grant.terminal);
+                    Planned::Reply(Err(error))
+                }
+            });
+        }
+        Ok((frames, released))
+    }
+
+    /// Admission (§3 step 2): the request is this shard's to run, and its bytes fit the shard's own share of the database's `U`
+    /// (SHARD-v2 R60): `U` divided among the shards that own places in the placement this writer holds, so the shares sum to the
+    /// database's `U`, each shard refuses on its own, and an unplaced database holds all of it.
+    fn admit(&self, request: &GuardedWrite) -> Result<Admission> {
+        if request.validates_only() {
+            return Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED, "A shard writer runs no validation; it answers at a read"));
+        }
+        self.route(request)?;
+        let head = self.pipeline.durable().head();
+        let max_l0 = request.tables().iter().map(|table| head.catalog().l0_count(table)).max().unwrap_or(0);
+        self.unpublished.admit_within(request.admission_bytes()?, max_l0, head.meta.shard_placement().owner_count())
+    }
+
+    /// Admission of one request ready to decide: [`ShardWriter::admit`] and a granted serving write's grant current.
+    fn admit_ready(&self, ready: &Ready<'_>) -> Result<(Admission, Timestamp)> {
+        let admission = self.admit(&ready.transact)?;
+        let floor = (self.clock)();
+        ready.kind.check_grant(floor)?;
+        Ok((admission, floor))
+    }
+
+    /// Routes by the request's anchor place (§3 step 1): a place another shard owns is refused `Moved` with the
+    /// placement map's version, and so is any operation but row work on a shard other than home. The anchor is not
+    /// trusted for the rows: a row at a place another shard owns is refused [`SHARD_MISROUTED`](super::SHARD_MISROUTED).
+    fn route(&self, request: &GuardedWrite) -> Result<()> {
+        let placement = self.head().meta.shard_placement();
+        // Home runs a home-only write, so a `Moved` to its anchor's owner would come straight back: refused definitely.
+        if self.shard == ShardId::HOME && home_only(request) && placement.owner(request.anchor).shard != ShardId::HOME {
+            return Err(home_only_anchor_elsewhere(placement.version(), placement.owner(request.anchor).shard));
+        }
+        let owner = placement.owner(request.anchor);
+        if owner.shard != self.shard {
+            return Err(moved(placement.version(), owner.shard));
+        }
+        if self.shard != ShardId::HOME && home_only(request) {
+            return Err(moved(placement.version(), ShardId::HOME));
+        }
+        // A typed submission over placed tables is coordinated by the owner of its anchor, at the head this writer holds now
+        // (SHARD-v2 §4): one whose places that owner does not all hold becomes a cross-shard transaction
+        // ([`ShardWriter::cross_participants`]) before it reaches here. A stale anchor names the owner it moved to, and a
+        // global record that writes another shard's place is refused (§5).
+        if let Some((_, submit)) = request.adapter_submit() && submit.sweep_entries().is_none() {
+            let reach = rtdb_tx::typed::spread::reach(self.head().snapshot(), submit);
+            if !reach.is_home() {
+                let anchor = reach.anchor(placement).ok_or_else(typed_global_mixed)?;
+                let owner = placement.owner(anchor).shard;
+                if owner != self.shard {
+                    return Err(misrouted(placement.version(), owner));
+                }
+                if self.peers.is_none() && reach.reaches_beyond(placement, self.shard) {
+                    return Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED,
+                        "A shard writer with no peers reads and writes its own places only"));
+                }
+            }
+        }
+        if let Some(place) = misplaced_row(request, self.head(), self.shard) {
+            return Err(misrouted(placement.version(), placement.owner(place).shard));
+        }
+        Ok(())
+    }
+
+    /// Takes `epoch`, the epoch a fence of this writer's own stream gave it, and hands it to every reader of this writer
+    /// at once, so none reads under the fenced one (V9).
+    fn hold_epoch(&mut self, epoch: u64) {
+        self.epoch = epoch;
+        self.progress.hold_epoch(epoch);
+    }
+
+    /// Registers the epoch of the home that took over (SHARD-v2 §7): from now on a grant of an older home epoch is
+    /// refused by [`ShardWriter::check_grant`], so a deposed home that still grants cannot place a version below the
+    /// new home's first acknowledged one on this shard. Frames this writer already holds granted are admitted by home
+    /// under the frame-validity conditions of §7, never by this epoch.
+    pub fn register_home(&mut self, home_epoch: WriterEpoch) {
+        self.home_epoch = self.home_epoch.max(home_epoch);
+    }
+
+    /// A grant names this shard and its epochs (V9).
+    fn check_grant(&self, grant: &ShardGrant) -> Result<()> {
+        if (grant.shard, grant.epoch, grant.home_epoch) != (self.shard, self.epoch, self.home_epoch) {
+            return Err(stale("A grant names another shard or epoch"));
+        }
+        Ok(())
+    }
+
+    /// Applies a global record before any later version (V6): its definitions and custody changes fold into the
+    /// shard's metadata at the time home's record took, a `Place` into its placement map, and a `Restored` restores the
+    /// shard's own rows and its global replica ([`ShardWriter::apply_restored`]). An erase-ledger record or another
+    /// masking record is applied in stage 1 as the ordering point it is, and its effects on the shard's own rows are
+    /// built with the erasure of shards.
+    async fn apply_global(&mut self, global: &GlobalRecord) -> Result<()> {
+        if global.version <= self.globals_through {
+            return Ok(());
+        }
+        for section in global.sections.sections() {
+            match section.family() {
+                <rtdb_history::lineage::Restored as Schema>::NAME => {
+                    self.apply_restored(global.version, &global.sections).await?;
+                }
+                <rtdb_fold_persisted::sections::CensusRegisterEdit as Schema>::NAME => {
+                    let edit: rtdb_fold_persisted::sections::CensusRegisterEdit = section.decode()?;
+                    let snapshot: rtdb_fold_persisted::sections::CensusSnapshot = global.sections
+                        .section(<rtdb_fold_persisted::sections::CensusSnapshot as Schema>::NAME)
+                        .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::MISSING_SNAPSHOT, "The census register edit carries no persisted census snapshot"))?
+                        .decode()?;
+                    let durable = self.pipeline.durable();
+                    let census = durable.head().load_edited_census(edit.previous, &edit.declaration, &snapshot.entries, Some(self.shard)).await?;
+                    self.rebase(durable.head().clone().with_edited_census(global.version.0, census))?;
+                }
+                <rtdb_fold_persisted::sections::LineageMask as Schema>::NAME => {
+                    let mask: rtdb_fold_persisted::sections::LineageMask = section.decode()?;
+                    let snapshot: rtdb_fold_persisted::sections::CensusSnapshot = global.sections
+                        .section(<rtdb_fold_persisted::sections::CensusSnapshot as Schema>::NAME)
+                        .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::MISSING_SNAPSHOT, "The lineage mask carries no persisted census snapshot"))?
+                        .decode()?;
+                    let erases: Vec<([u8; 16], u64)> = mask.erases.iter().map(|(id, pos)| (id.0, pos.0)).collect();
+                    let head = self.pipeline.durable().head();
+                    let census = head.load_lineage_mask_census(&snapshot.entries, self.shard).await?;
+                    self.rebase(head.clone().with_folded_lineage_mask(&erases, census))?;
+                }
+                // SHARD-v2 A13, A21: a history floor raise folds at home's version `vg`, raising this shard's read floor
+                // before any later version; the shard acknowledges it through its next `forwarded` call.
+                <rtdb_fold_persisted::sections::HistoryFloorRaised as Schema>::NAME => {
+                    self.pipeline.fold_control(|meta| meta.fold_control(section, global.version.0))?;
+                }
+                _ => {}
+            }
+        }
+        match &global.record {
+            // A head carried over from an earlier writer of this shard may hold the `Place` at `v` already, above the
+            // records it was handed over with: it folds once (SHARD-v1 §9 step 3), as `exact::fold_global` does.
+            Record::Shard(ShardRecord::Place { .. })
+                if global.version.0 <= self.pipeline.durable().head().meta.shard_placement().version() => {}
+            Record::Shard(place @ ShardRecord::Place { .. }) => {
+                self.pipeline.withdraw();
+                self.pipeline.durable_mut().fold_place(place, global.version.0, self.shard)?;
+                self.pipeline.withdraw();
+            }
+            // Stage 2: the prepared database, where a shard's stream lives and the version lease (SHARD-v1 §9, V7), which
+            // every shard's placement map holds, as every replay of home's log folds them.
+            Record::Shard(stage_2 @ (ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. })) => {
+                self.pipeline.fold_control(|meta| meta.fold_shard_record(stage_2, global.version.0))?;
+            }
+            _ => {}
+        }
+        // A global transaction is home's transaction entry: its metadata sections and its `TxBatch` (Pass B).
+        if let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(&global.sections)? {
+            self.pipeline.fold_global(tx.metadata(), global.version.0, tx.receipt().system_time)?;
+            // A table's placement class reaches every shard here (SHARD-v1 V6, §7), before any later version:
+            // the shard keys and routes the table's rows by it from its next decision on.
+            let placements = tx.declared_placements();
+            if !placements.is_empty() {
+                self.rebase(self.pipeline.durable().head().with_declared_placements(&placements)?)?;
+            }
+            // An erase by unit closes its units on this shard at the record's own version (SHARD-v2 A13): the shard's
+            // erased-units ledger, in the placement map its root persists and a replay of home's log rebuilds.
+            let closed: Vec<[u8; 32]> = rtdb_tx::erased_units::closed_by(tx.effects()).into_iter().map(|digest| digest.0).collect();
+            self.close_units(&closed, global.version)?;
+            // A fork family member's resolution erases the versions of this shard's own rows that carry its units
+            // (SHARD-v2 R5c), at the record's version: a write decided below it is erased, one above it is refused.
+            self.fold_resolution(&tx, global.version).await?;
+        }
+        self.globals_through = global.version;
+        Ok(())
+    }
+
+    /// Closes the units `digests` in the shard's erased-units ledger at the version `at` of the erase's global record
+    /// (SHARD-v2 A13), in the durable head and in the metadata every staged decision publishes, so the next decision of
+    /// the shard, which reads the ledger at the version below it, refuses a row carrying one of them.
+    pub(crate) fn close_units(&mut self, digests: &[[u8; 32]], at: Version) -> Result<()> {
+        if digests.is_empty() {
+            return Ok(());
+        }
+        self.pipeline.fold_control(|meta| Ok(meta.close_units(digests, at.0)))
+    }
+
+    /// The shard's `U` counts its live index once a batch is in it.
+    /// Its fresh reads see the head it applied, and the serving layer the state it applied there.
+    /// The frames of its own stream that fold no batch, a global record on home's stream or a root's publication, move
+    /// the head too: the stream holds them, so the one reader rule's round finds the head at them.
+    fn settle_live(&self) {
+        let durable = self.pipeline.durable();
+        self.unpublished.set_live(durable.head().live().live_batch_bytes());
+        let applied = Version(durable.cut().basis.position()).max(self.last_frame.map_or(Version(0), |(version, _)| version));
+        self.progress.publish(durable.head(), applied);
+    }
+}
+
+/// The transaction record the committed frame at `version` of a shard's own stream folds, and the version it folds at:
+/// a transaction, timed or not, at the frame's own version, and a cross-shard share at the decision's `v`
+/// (SHARD-v2 §4), the transaction's one serialization point on every participant: a participant's copy of it, or the
+/// share its coordinator's own `Xact` carries. `None` for a record that folds no transaction: a refused or voided
+/// decision, and a copy with no writes. A share writes the transaction's receipt row only
+/// where `own`, by `head`'s placement map, owns the transaction's anchor ([`rtdb_tx::log_entry::share_for`]).
+pub(super) fn stream_record(
+    version: Version, record: &Record, sections: &rtdb_history::Entry, head: &HeadState, own: ShardId,
+) -> Result<Option<(Version, TransactionRecord)>> {
+    // A transaction is its entry's `TxBatch` section (Pass B), whatever its record.
+    if let Some(transaction) = TransactionRecord::from_entry(sections)? {
+        return Ok(Some((version, transaction)));
+    }
+    Ok(match record {
+        Record::Shard(record) => match record.share_of() {
+            Some((v, share)) => Some((Version(v), rtdb_tx::log_entry::share_for(share, head, own)?)),
+            None => None,
+        },
+        _ => None,
+    })
+}
+
+/// Whether an entry's sections carry a transaction (a `TxBatch` section, Pass B).
+pub(super) fn holds_transaction(sections: &rtdb_history::Entry) -> bool {
+    sections.section(<rtdb_fold_persisted::sections::TxBatch as Schema>::NAME).is_some()
+}
+
+/// The first place a row of a placed table that `request` writes lies at and `shard` does not own by `head`'s
+/// placement map (SHARD-v1 §3, §7): a put at its locality value's place, a delete or an erase by `_id` of a table
+/// placed by `_id` at its id's place, a placed delete or erase at its locality value's place, and an erase by iid at its iid's
+/// prefix. A row whose place the request does not name is left to the decision: a locality cell the decision fills in,
+/// and a delete or an erase by `_id` alone of a table placed by another column, which the decision keys only where a
+/// put of the same request named its place, and otherwise refuses. A row of a home table is not checked: in stage 1 a
+/// row of a table no `PLACE BY` places lies where its request's anchor routes it.
+fn misplaced_row(request: &GuardedWrite, head: &HeadState, shard: ShardId) -> Option<Place> {
+    let placement = head.meta.shard_placement();
+    row_places(request, head).into_iter().find(|place| placement.owner(*place).shard != shard)
+}
+
+/// The place of each row of a placed table `request` writes whose place it names, by `head`'s lineage keys and table
+/// classes ([`misplaced_row`] says which rows): the places a cross-shard transaction takes its slots by (SHARD-v1 §6.1).
+/// A typed submission adds the places it reaches that it can name ([`rtdb_tx::typed::spread::reach`]).
+fn row_places(request: &GuardedWrite, head: &HeadState) -> Vec<Place> {
+    let keys = head.snapshot().lineage_keys();
+    let rows_of = |table: &TableRef| rtdb_keys::lineage::RowIids::new(keys.table(table), head.snapshot().placement(table).clone());
+    let prefix_of = |iid: &rtdb_value::id::Iid| {
+        let mut prefix = [0; 4];
+        prefix.copy_from_slice(&iid.0[..4]);
+        Place::At(prefix)
+    };
+    let mut places = Vec::new();
+    // A typed submission's rows lie where its tables place them: at the place its keys carry in a table placed by it, and
+    // at `Home` in a table no `place_by` places (SHARD-v2).
+    if let Some((_, submit)) = request.adapter_submit() && submit.sweep_entries().is_none() {
+        places.extend(rtdb_tx::typed::spread::reach(head.snapshot(), submit).places().iter().copied());
+    }
+    for effect in request.then.rows.iter().chain(&request.otherwise.rows) {
+        match effect {
+            RowEffect::Put { table, rows, .. } => {
+                let iids = rows_of(table);
+                if iids.class().is_home() {
+                    continue;
+                }
+                for row in rows {
+                    let locality = match iids.locality_column() {
+                        None => Some(row.id.clone()),
+                        Some(column) => match row.cells.get(column) {
+                            Some(Cell::Value(value)) => value.owned_entity_id().ok(),
+                            _ => None,
+                        },
+                    };
+                    places.extend(locality.map(|locality| iids.place(&locality)));
+                }
+            }
+            RowEffect::Delete { table, ids, .. } | RowEffect::Erase { table, ids, .. } => {
+                let iids = rows_of(table);
+                if iids.class().column() == Some("_id") {
+                    places.extend(ids.iter().map(|id| iids.place(id)));
+                }
+            }
+            RowEffect::ErasePlaced { table, rows, .. } => {
+                let iids = rows_of(table);
+                if !iids.class().is_home() {
+                    places.extend(rows.iter().map(|row| iids.place(&row.locality)));
+                }
+            }
+            RowEffect::DeletePlaced { table, rows, .. } => {
+                let iids = rows_of(table);
+                if !iids.class().is_home() {
+                    places.extend(rows.iter().filter_map(|row| iids.of(&row.id, Some(&row.locality))).map(|iid| prefix_of(&iid)));
+                }
+            }
+        }
+    }
+    places
+}
+
+/// Whether `request` does anything but row work: a definition, custody, a store, a source, an adapter submission or a
+/// branch. Home owns all of it. The adapter submissions a shard other than home runs are its own expiry sweep, which
+/// only deletes the rows it expires at the places the shard owns, anchored at the place of its page (SHARD-v2 R11), and a
+/// typed submission over placed tables that one owner decides, which names the place of its rows as its anchor
+/// ([`ShardWriter::route`] checks it: the admission anchors it, a definition, a drop and an erase are global records and
+/// stay at `Home`).
+pub(super) fn home_only(request: &GuardedWrite) -> bool {
+    request.adapter_submit().is_some_and(|(_, submit)| submit.sweep_entries().is_none() && request.anchor.is_home())
+        || !request.then.catalog.is_empty() || !request.otherwise.catalog.is_empty()
+}
+
+/// The refusal of a typed submission that defines or drops a table, or erases by unit, and writes a place another shard
+/// owns: a global record (V6') mixed with placed writes, which stays refused in a cross-shard transaction (SHARD-v2 §5).
+/// Definite: nothing of it was granted.
+pub(super) fn typed_global_mixed() -> Anomaly {
+    Anomaly::from_code(rtdb_tx::errors::GLOBAL_MIXED,
+        "A definition, a drop or an erase by unit is a global record, which writes no place another shard owns")
+}
+
+/// The refusal of a read that reaches the places of more than one shard where only one owner can serve it: a typed read
+/// over a placed table's index sections or change feed (SHARD-v2 §4). Unsupported, retryable by no one: it is never admitted.
+pub fn cross_shard(message: &'static str) -> Anomaly {
+    Anomaly::from_code(crate::errors::SHARD_CROSS_SHARD, message)
+}
+
+/// Whether home's own `request` may write a global record of the visible class (V6): anything but puts and deletes,
+/// since an erase masks.
+fn may_gate(request: &GuardedWrite) -> bool {
+    request.adapter.is_some() || !request.then.catalog.is_empty() || !request.otherwise.catalog.is_empty()
+        || request.then.rows.iter().chain(&request.otherwise.rows)
+            .any(|effect| !matches!(effect, RowEffect::Put { .. } | RowEffect::Delete { .. } | RowEffect::DeletePlaced { .. }))
+}

@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/catalog_flush.rs"
+        "rust/crates/shard/src/catalog_flush.rs"
       ],
       "require": {
         "the erasures a ledger read hands are held whole with the mark they stand at, and take_unrooted takes the flush's mark": "pub\\(crate\\)\\s+fn\\s+erasures\\(&self,\\s*erased:\\s*Arc<LineageErasures>,\\s*mark:\\s*Option<LedgerMark>\\)\\s*\\{\\s*\\*self\\.erased\\.lock\\(\\)[^;]*=\\s*\\(erased,\\s*mark\\);\\s*\\}[\\s\\S]*?pub\\(crate\\)\\s+fn\\s+take_unrooted\\(&self\\)\\s*->\\s*Option<LedgerMark>\\s*\\{\\s*self\\.unrooted\\.lock\\(\\)[^;]*\\.take\\(\\)\\s*\\}",
@@ -21,7 +21,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/sharded.rs"
+        "rust/crates/shard/src/sharded.rs"
       ],
       "require": {
         "a shard flush reads the ledgers afresh before it flushes, and runs what a root runs once the roots are cut": "self\\.sharded_or_refuse\\(\\)\\?;\\s*(?://[^\\n]*\\n\\s*)*self\\.erasure_work\\(\\)\\.refresh_ledgers_now\\(\\)\\.await\\?;\\s*self\\.resolve_family_before_flush\\(\\)\\.await\\?;\\s*let\\s+mut\\s+root\\s*=\\s*self\\.sharded_or_refuse\\(\\)\\?\\.flush_all\\(\\)\\.await\\?;\\s*root\\s*=\\s*self\\.cut_overtaken_roots\\(root\\)\\.await\\?;\\s*self\\.shards_rooted\\(\\)\\.await;",
@@ -58,7 +58,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/plane.rs"
+        "rust/crates/shard/src/plane.rs"
       ],
       "require": {
         "the shard plane hands the runtime's flushes the erasures and mark, and only where the runtime runs": "fn\\s+erasures\\(&self,\\s*core:\\s*&WriterCore,\\s*erased:\\s*Arc<LineageErasures>,\\s*mark:\\s*Option<LedgerMark>\\)\\s*\\{\\s*if\\s+let\\s+Some\\(sharded\\)\\s*=\\s*core\\.sharded\\(\\)\\s*\\{\\s*sharded\\.erasures\\(erased,\\s*mark\\);\\s*\\}\\s*\\}"

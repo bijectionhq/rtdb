@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/read.rs"
+        "rust/crates/shard/src/read.rs"
       ],
       "require": {
         "a request is counted and unsettled before it leaves the writer": "pub\\s*fn\\s*request\\(self:\\s*\\&Arc<Self>\\)\\s*\\->\\s*GrantRequested\\s*\\{\\s*let\\s*mut\\s*ticket\\s*=\\s*0;\\s*self\\.progress\\.send_modify\\(\\|progress\\|\\s*\\{\\s*ticket\\s*=\\s*progress\\.issued;\\s*progress\\.issued\\s*\\+=\\s*1;\\s*progress\\.unsettled\\.insert\\(ticket\\);\\s*\\}\\);",
@@ -15,7 +15,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/writer.rs"
+        "rust/crates/shard/src/writer.rs"
       ],
       "require": {
         "a writer's attempt takes its request guard before the grant": "let\\s*_requested\\s*=\\s*\\(!admitted\\.is_empty\\(\\)\\)\\.then\\(\\|\\|\\s*self\\.progress\\.request\\(\\)\\);[\\s\\S]*?let\\s*granted\\s*=\\s*self\\.port\\.grant\\(ask\\)\\.await\\?;",
@@ -24,7 +24,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/home.rs"
+        "rust/crates/shard/src/home.rs"
       ],
       "require": {
         "only a current writer's round answers": "async\\s*fn\\s*stream_round\\(\\&self,\\s*shard:\\s*ShardId,\\s*epoch:\\s*u64,\\s*home_epoch:\\s*WriterEpoch\\)\\s*\\->\\s*Result<StreamRound>\\s*\\{\\s*let\\s*state\\s*=\\s*self\\.lock\\(\\);\\s*if\\s*!Self::current\\(\\&state,\\s*\\&state\\.meta,\\s*shard,\\s*epoch,\\s*home_epoch\\)\\s*\\{\\s*return\\s*Err\\(stale\\(\"The\\s*read's\\s*shard\\s*epoch\\s*or\\s*home\\s*epoch\\s*is\\s*no\\s*longer\\s*current\"\\)\\);\\s*\\}"

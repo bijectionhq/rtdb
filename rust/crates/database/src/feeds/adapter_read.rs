@@ -36,7 +36,7 @@ use rtdb_value::{
 };
 use sha2::Digest as _;
 use tokio_util::sync::CancellationToken;
-use rtdb_writer::shard::{PinnedCut, RankedCut, SectionSource as ShardSections, ShardReads};
+use rtdb_shard::{PinnedCut, RankedCut, SectionSource as ShardSections, ShardReads};
 
 use crate::feeds::{AdapterChanges, AdapterChangesRequest};
 
@@ -55,7 +55,7 @@ pub struct AdapterRows {
     pub exact_seal: Option<rtdb_log::writer_seal::WriterSeal>,
     /// The certificate of a cut across owners (SHARD-v2 R58): home's Mark at or above the cut and each touched owner's seal. Best
     /// effort: absent for a read of one shard and where no Mark reaches the cut yet or an owner cannot seal here, which a retry finds.
-    pub certificate: Option<rtdb_writer::shard::CutCertificate>,
+    pub certificate: Option<rtdb_shard::CutCertificate>,
     pub work: BTreeMap<TableRef, AdapterWork>,
     /// Holds the read's memory admission through response projection.
     pub memory: Arc<ReadBudget>,

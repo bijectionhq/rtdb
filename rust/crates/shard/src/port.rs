@@ -1,0 +1,435 @@
+//! The port between a shard writer and home (SHARD-v1 §3, stage 1): grants, frame submission and the forwarding of
+//! committed frames. Its one implementation today is home in the same process ([`super::Home`]); the same calls can go
+//! over the network later.
+
+use std::{collections::BTreeSet, time::Duration};
+
+use logkeeper_contract::Lsn;
+use rtdb_format::log_record::{Record, shard::ShardId};
+use rtdb_value::coord::WriterEpoch;
+use rtdb_tx::{system_time::TimeReq, time_window::{TimeWindow, WindowFit}, transact::{Frame, GrantedTime}};
+use rtdb_value::{error::{Anomaly, ConflictKind, Kind, NotFoundKind, Result, UnsupportedKind}, coord::Version, timestamp::Timestamp};
+
+/// The code of the definite refusal home gives a grant or a frame whose `(shard, epoch)` or home epoch is no longer
+/// current (V9), or a frame whose version is not above the last one appended for its own stream (V1). Nothing it names
+/// was appended, so the shard re-admits the work.
+pub const SHARD_STALE: &str = rtdb_writer::errors::SHARD_STALE.name;
+/// The code of the refusal a shard gives work for a place it does not own: its context names the placement map's
+/// version and the shard that owns the place.
+pub const SHARD_MOVED: &str = "rtdb.shard/moved";
+/// The code of the refusal a stage-1 shard writer gives work it does not run yet: a validation or a scoped write.
+pub const SHARD_UNSUPPORTED: &str = rtdb_writer::errors::SHARD_UNSUPPORTED.name;
+/// The code of the definite refusal home gives a submission whose admission deadline the keepers' witnessed lower bound
+/// has already reached.
+pub const SHARD_LATE: &str = rtdb_writer::errors::SHARD_LATE.name;
+/// The code of the definite refusal a shard writer gives a request whose anchor place it owns and one of whose rows
+/// lies at a place another shard owns: routed by its anchor alone it would come back to the same writer, so it is not
+/// routed again. Its context names the placement map's version and the shard that owns the row's place.
+pub const SHARD_MISROUTED: &str = "rtdb.shard/misrouted";
+
+/// The code of the definite refusal home gives a home-only write (a definition, custody change or other operation only
+/// home runs) whose anchor lies at a place another shard owns: home runs it, yet routed by its anchor it would bounce
+/// home, owner, home without end. It is refused at home, without a reroute. Its context names the placement map's
+/// version and the shard that owns the anchor's place.
+pub const SHARD_HOME_ONLY_ANCHOR_ELSEWHERE: &str = "rtdb.shard/home-only-anchor-elsewhere";
+
+pub(super) fn stale(message: &str) -> Anomaly {
+    Anomaly::from_code(rtdb_writer::errors::SHARD_STALE, message.to_owned())
+}
+
+pub(super) fn moved(placement: u64, owner: ShardId) -> Anomaly {
+    Anomaly::from_code(crate::errors::SHARD_MOVED, "The place belongs to another shard")
+        .with_context("placement", placement.into())
+        .with_context("shard", owner.0.into())
+}
+
+pub(super) fn misrouted(placement: u64, owner: ShardId) -> Anomaly {
+    Anomaly::from_code(crate::errors::SHARD_MISROUTED, "A row of the request lies at a place another shard owns")
+        .with_context("placement", placement.into())
+        .with_context("shard", owner.0.into())
+}
+
+pub(super) fn home_only_anchor_elsewhere(placement: u64, owner: ShardId) -> Anomaly {
+    Anomaly::from_code(crate::errors::SHARD_HOME_ONLY_ANCHOR_ELSEWHERE,
+        "A write only home runs is anchored at a place another shard owns")
+        .with_context("placement", placement.into())
+        .with_context("shard", owner.0.into())
+}
+
+pub(crate) fn late() -> Anomaly {
+    Anomaly::from_code(rtdb_writer::errors::SHARD_LATE, "The batch missed its admission deadline")
+}
+
+/// Whether `error` is home's definite [`SHARD_STALE`] refusal.
+pub fn is_stale(error: &Anomaly) -> bool { error.is(&Kind::Conflict(ConflictKind::ShardStale)) }
+
+/// Whether `error` is a shard writer's [`SHARD_MOVED`] refusal: the place belongs to another shard or seat epoch. It may arrive from the
+/// seated node, another process, so it is read by its kind alone.
+pub fn is_moved(error: &Anomaly) -> bool { error.is(&Kind::Conflict(ConflictKind::ShardMoved)) }
+
+/// Whether `error` is a refusal of a submission that appended none of it, now or later, and released its versions:
+/// home's [`SHARD_STALE`] or home's [`SHARD_LATE`] refusal of a decision the
+/// keepers' witness shows late at its append. Any other failure of a submission leaves its outcome unknown.
+pub fn is_definite(error: &Anomaly) -> bool {
+    is_stale(error)
+        || error.is(&Kind::Conflict(ConflictKind::ShardLate))
+        || error.is(&Kind::Conflict(ConflictKind::ShardAnchorElsewhere))
+}
+
+/// Whether `error` is the log's fenced-writer refusal: the seat's epoch is past. It arrives from the log service, which is
+/// another process, so it is read by its kind alone (a decoded anomaly keeps nothing else).
+pub fn is_fenced(error: &Anomaly) -> bool { error.is(&Kind::Conflict(ConflictKind::Fenced)) }
+
+/// Whether `error` is a log's refusal to read a stream back, answered by a log whose service may be another process.
+pub fn is_unsupported(error: &Anomaly) -> bool { error.is(&Kind::Unsupported(UnsupportedKind::Unsupported)) }
+
+/// Whether `error` is the log service's answer that the database it was asked to dispose is not there (unknown, or already
+/// ended): disposing it again has nothing left to do.
+pub fn is_database_gone(error: &Anomaly) -> bool { error.is(&Kind::NotFound(NotFoundKind::NotFound)) }
+
+/// One arrived transaction's ask (SHARD-v1 §3 step 2).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Ask {
+    /// The time its system time may not fall below: the shard's ordering clock sample.
+    pub floor: Timestamp,
+    pub time: TimeReq,
+    /// The admitted window the transaction's instant must fall in (SHARD-v2 §6, R55): home's sequencer assigns the
+    /// instant at grant and judges it against this window ([`ShardGrant::fit`]).
+    pub window: TimeWindow,
+    /// Whether home's own transaction may write a global record of the visible class (V6), which gates the grants
+    /// of every other shard until it commits or is released. Only home's asks carry it.
+    pub global: bool,
+}
+
+/// A shard's grant request for its whole arrived batch.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GrantAsk {
+    pub shard: ShardId,
+    pub epoch: u64,
+    pub home_epoch: WriterEpoch,
+    /// The highest global record the shard has applied: home ships every later one with the grant.
+    pub globals_through: Version,
+    /// The highest version of the shard's own stream it has applied: home forwards nothing at or below it again.
+    pub applied_through: Version,
+    pub asks: Vec<Ask>,
+}
+
+/// One transaction's grant: `(v, v + 1?, t, shard, epoch, home epoch)` (V9).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ShardGrant {
+    pub version: Version,
+    pub terminal: Option<Version>,
+    pub time: GrantedTime,
+    /// Where the granted time sits against the ask's window (R55). Anything but `Inside` is the typed refusal the
+    /// decision gives, and a coordinator ends its transaction on it without reading a peer.
+    pub fit: WindowFit,
+    /// The keeper-witnessed commit time recorded for the batch.
+    pub commit_ts: Timestamp,
+    /// The lower bound of the keepers' witness of the round that gave `commit_ts`, never below any an earlier append
+    /// witnessed. A decision judges a request's `not_before` on it, as today's writer judges it on the witnessed lower
+    /// bound (Pass E-window): a write never commits while it is below `not_before`. Only the decision reads it: a shard
+    /// writer other than home folds no witness into its fold metadata.
+    pub witnessed_lo: Timestamp,
+    pub shard: ShardId,
+    pub epoch: u64,
+    pub home_epoch: WriterEpoch,
+}
+
+impl ShardGrant {
+    /// The frame the transaction is decided in.
+    pub fn frame(self) -> Frame {
+        Frame::at(self.version).granted(self.time).with_commit_ts(self.commit_ts)
+    }
+}
+
+impl Ask {
+    /// The ask of `request`, sampled at `floor`: every transaction asks the observed time, within its own window.
+    pub fn of(request: &rtdb_tx::transact::GuardedWrite, floor: Timestamp, global: bool) -> Self {
+        Self { floor, time: TimeReq::Observed(floor.0), window: TimeWindow::of(request), global }
+    }
+}
+
+/// A committed global record of home's stream at `version` (V6), which every shard applies before any later version.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GlobalRecord {
+    pub version: Version,
+    pub record: Record,
+    pub sections: rtdb_history::Entry,
+}
+
+impl GlobalRecord {
+    pub fn record(version: Version, record: Record) -> Self {
+        Self { version, record, sections: rtdb_history::Entry::default() }
+    }
+}
+
+/// A grant, with every global record committed since the shard's `globals_through`, in version order, and the frames
+/// home appended on the shard's own stream on its behalf (SHARD-v2 §4: its cross-shard copies) above
+/// its `applied_through`, which it folds before it decides at the grant.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Granted {
+    pub grants: Vec<ShardGrant>,
+    pub globals: Vec<GlobalRecord>,
+    pub stream: Vec<CommittedFrame>,
+}
+
+/// A coordinator's ask for a cross-shard transaction's grant (SHARD-v2 §4 X1): a framed grant `(v, v + 1)`, `v` the
+/// transaction's and `v + 1` its `Xact`'s, whose predicted participants home holds until each acknowledges.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct XactAsk {
+    pub shard: ShardId,
+    pub epoch: u64,
+    pub home_epoch: WriterEpoch,
+    pub globals_through: Version,
+    pub applied_through: Version,
+    /// The transaction's own ask; a transaction is always framed `(v, v + 1)`, whatever the ask says: no batch grant is
+    /// framed.
+    pub ask: Ask,
+    /// The asks of the plain writes queued ahead of the transaction at the coordinator, which share its append (SHARD-v2
+    /// §4 X4, R56): home grants them first, then `(v, v + 1)`, in one grant, so the versions are contiguous and nothing
+    /// of another shard lies between them and `v`. The grants come back in order, the transaction's last. None may gate
+    /// (`Ask::global` unset): a global record opens its own window.
+    pub joined: Vec<Ask>,
+    pub transaction: [u8; 32],
+    /// The predicted participants, the coordinator's included.
+    pub participants: BTreeSet<ShardId>,
+}
+
+/// A frame a shard decided at its granted version.
+///
+/// In process the record travels as plaintext, and home seals it at its append under its version-line address
+/// `(database, stream, version, ordinal)` (SHARD-v1 §3 step 4), which names no log position, so the sealed bytes are
+/// those the shard would have sealed itself.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ShardFrame {
+    pub version: Version,
+    pub record: Record,
+    pub sections: rtdb_history::Entry,
+}
+
+impl ShardFrame {
+    pub fn record(version: Version, record: Record) -> Self {
+        Self { version, record, sections: rtdb_history::Entry::default() }
+    }
+
+    pub fn sections(version: Version, sections: rtdb_history::Entry) -> Self {
+        Self { version, record: Record::Beacon, sections }
+    }
+}
+
+/// A shard's frames for one submission, in version order, and the versions it was granted and leaves unwritten: holes,
+/// which release home's global gate where they were home's.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FrameBatch {
+    pub shard: ShardId,
+    pub epoch: u64,
+    pub home_epoch: WriterEpoch,
+    pub frames: Vec<ShardFrame>,
+    pub released: Vec<Version>,
+    /// What the append that holds the frames must meet besides their epochs and versions.
+    pub terms: AppendTerms,
+}
+
+/// The checks that stay with the appender (SHARD-v1 §5): home applies them at the append that holds a batch's frames,
+/// as today's writer applies them at its own append.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct AppendTerms {
+    /// The keepers' newest witnessed lower bound must lie below this at the append: a decision due before it that
+    /// witnessed time already shows late is refused, appending nothing, as today's append refuses it (`admit_before`).
+    pub admit_before: Option<Timestamp>,
+}
+
+/// Where home appended a submission: the log position of its last frame, home's committed seal for the append that
+/// held it, the version of its last frame, and `upper`, the keepers' witness `hi` at that append
+/// ([`HomeAppended`](super::HomeAppended)).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Bound {
+    pub lsn: Lsn,
+    pub seal: [u8; 32],
+    pub through: Version,
+    pub upper: Timestamp,
+}
+
+/// A committed frame of one shard's stream, at its version and its log position in home's log.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CommittedFrame {
+    pub version: Version,
+    pub lsn: Lsn,
+    pub record: Record,
+    pub sections: rtdb_history::Entry,
+}
+
+impl CommittedFrame {
+    pub fn record(version: Version, lsn: Lsn, record: Record) -> Self {
+        Self { version, lsn, record, sections: rtdb_history::Entry::default() }
+    }
+}
+
+/// What home forwards one shard: its own committed frames and the global records, never another shard's frames.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Forwarded {
+    pub frames: Vec<CommittedFrame>,
+    pub globals: Vec<GlobalRecord>,
+}
+
+/// What home answers a fresh read's round on one shard's stream (SHARD-v1 §4), sent after the read began: the last
+/// version appended for the stream, `None` while it holds none. Home refuses the round [`SHARD_STALE`] when the shard's
+/// `(shard, epoch)` or home epoch is no longer current, so only a current writer answers a fresh read (V9).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StreamRound {
+    pub head: Option<Version>,
+}
+
+/// What home answers a writer that reopens its stream ([`ShardPort::reopen`]): its epoch from now on, and the frames of
+/// its stream above the version it named that home's log holds, read where they lie, in version order.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Reopened {
+    /// The fence's epoch for a shard other than home; home's writer epoch, unchanged, for home.
+    pub epoch: u64,
+    pub landed: Vec<CommittedFrame>,
+}
+
+/// A follower's or feed's registration with home (SHARD-v2 §3): while one is live and some grant is unaccounted for,
+/// home writes the backstop Mark. It is a lease: it expires `ttl` after the last call that named it, so a node that went
+/// away or cannot reach home any more stops costing home appends, and renewing it is one small call that appends nothing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Registration {
+    /// What a renewal names. A port or a home that does not hold it answers a new one.
+    pub id: u64,
+    pub ttl: Duration,
+}
+
+/// A pinned cut's lease on retention at home (SHARD-v2 ix-interface 2): the lease a reader holds for a shard it cannot pin in
+/// memory, which a follower or a node other than the shard's seat is. It is keyed by `id`, renewed by naming it, and expires `ttl`
+/// after the last call that named it, and never lives past the maximum from its first ([`READ_LEASE_MAX`](super::home::READ_LEASE_MAX)).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ReadLeaseGrant {
+    /// What a renewal and the release name.
+    pub id: u64,
+    /// How long the lease lives from the call that answered it.
+    pub ttl: Duration,
+}
+
+/// The calls a shard writer makes on home.
+#[async_trait::async_trait]
+pub trait ShardPort: Send + Sync {
+    /// Grants `ask`'s batch, or refuses it [`SHARD_STALE`] when its epochs are not current. A grant to a shard other
+    /// than home waits while a global record of the visible class is uncommitted (V6).
+    async fn grant(&self, ask: GrantAsk) -> Result<Granted>;
+
+    /// Appends `batch`'s frames, possibly in one append with other shards' frames, and answers where they landed;
+    /// `None` when the batch only released versions. A refusal [`SHARD_STALE`] appended none of them.
+    async fn submit(&self, batch: FrameBatch) -> Result<Option<Bound>>;
+
+    /// `shard`'s committed frames above `after`, and every global record above `globals_after`.
+    async fn forwarded(&self, shard: ShardId, after: Version, globals_after: Version) -> Result<Forwarded>;
+
+    /// The round of a fresh read on `shard`'s stream (SHARD-v1 §4), or [`SHARD_STALE`] when `(shard, epoch)` or
+    /// `home_epoch` is no longer current.
+    async fn stream_round(&self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch) -> Result<StreamRound>;
+
+    /// Whether `shard` is complete through `through` (V5): its stream holds a frame at or above `through`, or every
+    /// version at or below `through` home granted it is in its stream or voided by an epoch fence, and no later grant
+    /// can fall at or below `through`. The sequencer's side of completeness: one query.
+    async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool>;
+
+    /// The keepers' newest witnessed lower bound at home's appends (SHARD-v1 §5: the appender's witness in stage 1): a
+    /// decision due before `T` is known late once it reaches `T`. `Timestamp::MIN` from a port that witnesses nothing.
+    fn witnessed_lower(&self) -> Timestamp { Timestamp::MIN }
+
+    /// The newest keeper-witnessed lower bound any frame of home's log carries, which a replay of it folds into home's
+    /// fold metadata: keeper witnesses are physical facts about the log, and in stage 1 home owns the one multiplexed
+    /// log, so home's writer folds them on every frame of it, from every stream. A shard writer other than home folds
+    /// none. In stage 2 each own-log shard's witnesses belong to its own log, and home folds only its own log's, which
+    /// is the log this answers for. `None` from a port that carries none.
+    fn carried_witness(&self) -> Option<Timestamp> { None }
+
+    /// Asks home for a durable Mark (SHARD-v2 §3, on demand) whose `w` is at or above `through`: every grant at or below
+    /// `through` is then accounted for in home's log, which a reader that sees only logs proves a shard complete from
+    /// (V5'). Returns the `w` of the newest durable Mark. A port that writes no Mark answers at once.
+    async fn mark(&self, through: Version) -> Result<Version> { Ok(through) }
+
+    /// Makes the deadline slots of the rows `moved` holds in the database this port appends to exactly `slots`, the
+    /// giver's (SHARD-v2 R12, SHARD-v1 V8): the receiver's `Adopted` follows it, so a place's deadlines arrive with the
+    /// place. Idempotent. A port whose frames lie in home's log, a shard of stage 1, holds those slots in the database
+    /// the giver's frames lie in already, and takes none.
+    async fn adopt_slots(&self, moved: &super::MovedPlaces, slots: super::DeadlineSlots) -> Result<()> {
+        let _ = (moved, slots);
+        Ok(())
+    }
+
+    /// Registers a follower or a feed with home, or renews its registration `held` (SHARD-v2 §3): the expiring
+    /// registration home's backstop Mark waits on. A reader that sees only logs on a node other than home's calls this
+    /// before it waits on a Mark, and again every third of the answered `ttl`; [`ShardPort::mark`] is its on-demand ask.
+    /// Neither appends by itself: home coalesces every ask into the one Mark of its round. A port that writes no Mark
+    /// holds no registration and answers one that never expires.
+    async fn register(&self, held: Option<u64>) -> Result<Registration> {
+        let _ = held;
+        Ok(Registration { id: 0, ttl: Duration::MAX })
+    }
+
+    /// Takes a lease on retention at `at` for `shards` (SHARD-v2 ix-interface 2, A21): while it lives, home answers each shard's seat a
+    /// read floor at or below `at` ([`Home::read_floor`](super::Home::read_floor)), so the seat's trim and the history floor raise
+    /// keep what a cut at `at` reads. The reader of a shard it cannot pin in memory takes it before it waits for completeness, renews it
+    /// every third of the answered `ttl` and releases it when the cut drops; it expires if the reader dies. A port that holds no
+    /// lease refuses [`SHARD_UNSUPPORTED`], and a cut over a remote owner is then refused.
+    async fn take_read_lease(&self, shards: BTreeSet<ShardId>, at: Version) -> Result<ReadLeaseGrant> {
+        let _ = (shards, at);
+        Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED, "This port holds no read lease"))
+    }
+
+    /// Renews the lease `id` ([`ShardPort::take_read_lease`]), never past its maximum. A lease that lapsed, or that home does not hold,
+    /// is refused [`CUT_RETIRED`](rtdb_writer::errors::CUT_RETIRED): the cut it held may be trimmed, and its reader must not read it.
+    async fn renew_read_lease(&self, id: u64) -> Result<ReadLeaseGrant> {
+        let _ = id;
+        Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED, "This port holds no read lease"))
+    }
+
+    /// Ends the lease `id` at once; one home does not hold changes nothing.
+    async fn release_read_lease(&self, id: u64) -> Result<()> {
+        let _ = id;
+        Ok(())
+    }
+
+    /// The system time of the one version line at `cut` (SHARD-v2 ix-interface 2, R36): the time home granted the last timed version at
+    /// or below it. Every pinned read at `cut` takes this one time, whichever owners it touches, so two reads of one cut judge a row's
+    /// expiry at one instant. Asked once the cut is complete, when no later grant can fall at or below it. `None` from a port,
+    /// or a home, that does not hold it: the reader then takes the greatest batch time its owners record.
+    async fn cut_time(&self, cut: Version) -> Result<Option<Timestamp>> {
+        let _ = cut;
+        Ok(None)
+    }
+
+    /// Reopens `shard`'s stream after a submission whose outcome its writer does not know, or whose versions home
+    /// released (SHARD-v1 §3, V9), as today's writer re-reads the log after an `Unknown`: home fences `(shard, epoch)`
+    /// with a `Place`, so nothing of the old epoch lands after it (home's own stream needs no fence, home being the one
+    /// appender), reads the stream's frames above `after` where they lie, and grants `shard` again each version of
+    /// `owed` that did not land. Refused [`SHARD_STALE`] when `(shard, epoch)` or `home_epoch` is no longer current. A
+    /// port that cannot reopen a stream refuses [`SHARD_UNSUPPORTED`], and the writer stays as the failure left it.
+    async fn reopen(&self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch, after: Version, owed: Vec<Version>) -> Result<Reopened> {
+        let _ = (shard, epoch, home_epoch, after, owed);
+        Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED, "This port reopens no shard stream"))
+    }
+
+    /// Grants a cross-shard transaction `(v, v + 1)` and opens it at `v` (SHARD-v2 §4 X1): home holds each predicted
+    /// participant until it acknowledges. Refused [`SHARD_STALE`] when the coordinator's or a participant's epoch is
+    /// not current. The grant waits while the coordinator is a participant of an open transaction, and on the V6 gate
+    /// as any grant does.
+    async fn grant_xact(&self, ask: XactAsk) -> Result<Granted> {
+        let _ = ask;
+        Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED, "This port runs no cross-shard transaction"))
+    }
+
+    /// Waits until every participant acknowledged its hold of `v` (X1, X2), or refuses [`SHARD_STALE`] once the
+    /// transaction is voided. The coordinator bounds the wait by `slot_window_max` (X8).
+    async fn xact_ready(&self, v: Version) -> Result<()> {
+        let _ = v;
+        Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED, "This port runs no cross-shard transaction"))
+    }
+
+    /// Waits for the definite end of the transaction at `v` (X7): its coordinator's `Xact`, or the installed end.
+    async fn xact_end(&self, v: Version) -> Result<super::XactEnd> {
+        let _ = v;
+        Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED, "This port runs no cross-shard transaction"))
+    }
+}

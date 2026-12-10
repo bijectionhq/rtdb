@@ -758,10 +758,10 @@ async fn a_follower_scan_of_a_placed_table_succeeds_under_a_read_lease_and_refus
 }
 
 /// A read follower's port to home, as a follower process hands it: the stub dials the reads' own port in process.
-struct InProcessHome(Arc<dyn rtdb_writer::shard::ShardPort>);
+struct InProcessHome(Arc<dyn rtdb_shard::ShardPort>);
 
 impl rtdb_cell::pool_reads::FollowerHome for InProcessHome {
-    fn port_of(&self, _: rtdb_value::coord::DatabaseId) -> Arc<dyn rtdb_writer::shard::ShardPort> { Arc::clone(&self.0) }
+    fn port_of(&self, _: rtdb_value::coord::DatabaseId) -> Arc<dyn rtdb_shard::ShardPort> { Arc::clone(&self.0) }
 }
 
 #[tokio::test]
@@ -833,5 +833,5 @@ async fn a_follower_handle_opened_at_one_shard_gains_its_port_after_a_split_exac
 struct NoPort;
 
 impl rtdb_cell::pool_reads::FollowerHome for NoPort {
-    fn port_of(&self, _: rtdb_value::coord::DatabaseId) -> Arc<dyn rtdb_writer::shard::ShardPort> { panic!("no port is asked at N = 1") }
+    fn port_of(&self, _: rtdb_value::coord::DatabaseId) -> Arc<dyn rtdb_shard::ShardPort> { panic!("no port is asked at N = 1") }
 }

@@ -170,7 +170,7 @@
     {
       "paths": [
         "rust/crates/writer/src/multi/sequencer.rs",
-        "rust/crates/writer/src/multi/shard/port.rs"
+        "rust/crates/shard/src/port.rs"
       ],
       "forbid": {
         "the writer's grant asks carry no explicit time and no lead": "\\bTimeReq::Explicit\\b|\\blead:\\s*Option<u64>"

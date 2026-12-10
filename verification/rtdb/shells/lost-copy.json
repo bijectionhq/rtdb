@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/xacts.rs"
+        "rust/crates/shard/src/xacts.rs"
       ],
       "require": {
         "a refused copy is owed again at once at most IMMEDIATE_RETRIES times in a row, and a lost one waits for the read back": "\\(Record::Shard\\(ShardRecord::Copy\\s*\\{\\s*v,\\s*\\.\\.\\s*\\}\\),\\s*None\\)\\s*=>\\s*\\{\\s*let\\s*v\\s*=\\s*Version\\(\\*v\\);\\s*self\\.owe\\(Owed\\s*\\{\\s*shard,\\s*v\\s*\\}\\);\\s*let\\s*refusals\\s*=\\s*self\\.refusals\\.entry\\(\\(shard,\\s*v\\)\\)\\.or_default\\(\\);\\s*\\*refusals\\s*=\\s*refusals\\.saturating_add\\(1\\);\\s*\\*refusals\\s*<=\\s*IMMEDIATE_RETRIES\\s*\\}\\s*\\(Record::Shard\\(ShardRecord::Copy\\s*\\{\\s*v,\\s*\\.\\.\\s*\\}\\),\\s*Some\\(after\\)\\)\\s*=>\\s*\\{\\s*self\\.lost\\.insert\\(\\(shard,\\s*Version\\(\\*v\\)\\),\\s*after\\);\\s*false\\s*\\}",
@@ -14,7 +14,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/home.rs"
+        "rust/crates/shard/src/home.rs"
       ],
       "require": {
         "a lost copy is read back above its stream's head before the lost group, only after a later append of home's committed": "if\\s+let\\s+Err\\(error\\)\\s*=\\s*self\\.settle_log_end\\(\\)\\.await\\s*\\{[\\s\\S]*?return;\\s*\\}[\\s\\S]*?for\\s*\\(shard,\\s*v,\\s*after\\)\\s*in\\s+lost\\s*\\{\\s*let\\s+read\\s*=\\s*self\\.log\\.stream_end\\(shard,\\s*after\\)\\.await;[\\s\\S]*?Some\\(frame\\)\\s*=>\\s*\\{\\s*state\\.xacts\\.landed\\(shard,\\s*\\&frame\\.record\\);[\\s\\S]*?None\\s*=>\\s*state\\.xacts\\.not_landed\\(shard,\\s*v\\),",

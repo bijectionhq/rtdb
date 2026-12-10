@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/home.rs"
+        "rust/crates/shard/src/home.rs"
       ],
       "require": {
         "completeness answers from the stream head, or from the sequencer's last and no unwritten grant at or below": "let\\s*streamed\\s*=\\s*state\\.streams\\.get\\(\\&shard\\)\\.is_some_and\\(\\|head\\|\\s*\\*head\\s*>=\\s*through\\);\\s*let\\s*unwritten\\s*=\\s*state\\.outstanding\\.get\\(\\&shard\\)\\.is_some_and\\(\\|outstanding\\|\\s*outstanding\\.range\\(\\.\\.=through\\)\\.next\\(\\)\\.is_some\\(\\)\\);[\\s\\S]*?Ok\\(!slotted\\s*\\&\\&\\s*\\(streamed\\s*\\|\\|\\s*\\(through\\s*<=\\s*state\\.sequencer\\.last\\(\\)\\s*\\&\\&\\s*!unwritten\\)\\)\\)",
@@ -25,7 +25,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/read.rs"
+        "rust/crates/shard/src/read.rs"
       ],
       "require": {
         "a reader is complete from its writer's own head, else asks home": "if\\s*self\\.progress\\.applied\\(\\)\\s*>=\\s*through\\s*\\{\\s*return\\s*Ok\\(true\\);\\s*\\}\\s*self\\.port\\.completeness\\(self\\.shard,\\s*through\\)\\.await"

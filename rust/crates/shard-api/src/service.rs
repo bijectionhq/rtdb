@@ -17,7 +17,7 @@ use std::{
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_value::{coord::{Version, WriterEpoch}, error::{Anomaly, Result}};
 use rtdb_wire::{error_codec::encode_anomaly, shard::v1 as pb};
-use rtdb_writer::shard::{CallKey, HomeEndpoint, HomeSide, Report, peer_lost};
+use rtdb_shard::{CallKey, HomeEndpoint, HomeSide, Report, peer_lost};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tonic::{
     Request, Response, Status,
@@ -102,7 +102,7 @@ fn key(call: Option<&pb::Call>) -> Result<CallKey> {
     Ok(CallKey { id: call.id, after: call.after })
 }
 
-fn batch_of(batch: Option<&pb::FrameBatch>) -> Result<rtdb_writer::shard::FrameBatch> {
+fn batch_of(batch: Option<&pb::FrameBatch>) -> Result<rtdb_shard::FrameBatch> {
     codec::batch_from(batch.ok_or_else(|| malformed("batch"))?)
 }
 

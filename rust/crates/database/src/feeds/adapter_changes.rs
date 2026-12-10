@@ -15,7 +15,7 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_format::{event::{StoredEvent, StoredOperation}, log_record::shard::ShardId};
-use rtdb_writer::shard::{PlacementChange, SectionSource as ShardSections};
+use rtdb_shard::{PlacementChange, SectionSource as ShardSections};
 use rtdb_typed::{changes::{CHANGE_WINDOW, prior_images}, model::ValidTime};
 use sha2::{Digest, Sha256};
 use crate::read_capture::CapturedHead;

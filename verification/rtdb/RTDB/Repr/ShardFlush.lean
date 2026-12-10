@@ -22,7 +22,7 @@ theorem discharges the completeness of every listed root, home's included: each 
 the `RootPublish` taking the group's next slot; this is read off the code, not modelled.
 
 Production correspondence (`shells/shard-image.json`):
-- `rust/crates/writer/src/multi/shard/catalog_flush.rs`: `CatalogFlush::flush_shard` (the check, its frontier, and its
+- `rust/crates/shard/src/catalog_flush.rs`: `CatalogFlush::flush_shard` (the check, its frontier, and its
   place before `write_root` and `writer.rebase`); `CatalogFlush::flush_home` (the check against `beacon`, Busy, before
   `write_root`, inside `append_exclusive`'s closure).
 - `rust/crates/fold-persisted/src/catalog/pages/tables.rs`: `image_complete` is `RTDB.Repr.Flush.imageComplete`.

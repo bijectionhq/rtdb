@@ -2,8 +2,8 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/seated.rs",
-        "rust/crates/writer/src/multi/shard/errors.rs"
+        "rust/crates/shard/src/seated.rs",
+        "rust/crates/shard/src/errors.rs"
       ],
       "require": {
         "a seated start adopts the Place its shard was seated by before it replays the rest and before it hands the writer to its task, so no moved place is served before its Adopted (SHARD-v2 \u00a72, R4)": "adopt_received\\(&received,\\s*&mut\\s+writer,\\s*&frames,\\s*listed\\.as_ref\\(\\),\\s*frontier\\)\\.await\\?;[\\s\\S]*?writer\\.replay_stream\\(&above,\\s*globals,\\s*globals_through\\)\\.await\\?;\\s*writer\\.catch_up\\(\\)\\.await\\?;[\\s\\S]*?Ok\\(RunningShard::spawn_flushing\\(",
@@ -18,7 +18,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/remote_topology.rs"
+        "rust/crates/shard/src/remote_topology.rs"
       ],
       "require": {
         "the Place a shard was seated by is read from durable records, the shard's first epoch, never from a process's fold alone (SHARD-v2 \u00a72, R4)": "let\\s+epoch\\s*=\\s*1;\\s*let\\s+Some\\(placed\\)\\s*=\\s*places_to\\(placement,\\s*home_log,\\s*receiver,\\s*epoch,\\s*Version\\(0\\)\\)"

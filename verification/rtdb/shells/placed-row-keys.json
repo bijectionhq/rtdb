@@ -105,7 +105,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/writer.rs"
+        "rust/crates/shard/src/writer.rs"
       ],
       "require": {
         "a DeletePlaced is routed to the place of its row's iid at its locality value": "RowEffect::DeletePlaced\\s+\\{\\s+table,\\s+rows,\\s+\\.\\.\\s+\\}\\s+=>\\s+\\{\\s+let\\s+iids\\s+=\\s+rows_of\\(table\\);\\s+if\\s+!iids\\.class\\(\\)\\.is_home\\(\\)\\s+\\{\\s+places\\.extend\\(rows\\.iter\\(\\)\\.filter_map\\(\\|row\\|\\s+iids\\.of\\(&row\\.id,\\s+Some\\(&row\\.locality\\)\\)\\)\\.map\\(\\|iid\\|\\s+prefix_of\\(&iid\\)\\)\\);",
@@ -158,7 +158,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/writer/cross.rs"
+        "rust/crates/shard/src/writer/cross.rs"
       ],
       "require": {
         "a cross-shard transaction's participants are this writer and every row place's owner, once one lies elsewhere": "let\\s+mut\\s+shards:\\s+BTreeSet<ShardId>\\s+=\\s+row_places\\(&ready\\.transact,\\s+self\\.head\\(\\)\\)\\.into_iter\\(\\)\\s+\\.map\\(\\|place\\|\\s+placement\\.owner\\(place\\)\\.shard\\)\\.collect\\(\\);\\s+if\\s+shards\\.iter\\(\\)\\.all\\(\\|shard\\|\\s+\\*shard\\s+==\\s+self\\.shard\\)\\s+\\{\\s+return\\s+None;\\s+\\}\\s+shards\\.insert\\(self\\.shard\\);\\s+Some\\(shards\\)",
@@ -175,7 +175,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/home.rs"
+        "rust/crates/shard/src/home.rs"
       ],
       "require": {
         "home grants a participant no version while it holds an open cross-shard transaction, so a one-shard write at a moved row's old place decides before the move or after its ending": "let\\s+held\\s*=\\s*state\\.xacts\\.holds\\(ask\\.shard\\);\\s*if\\s*!held\\s*\\&\\&\\s*(?:!windowed\\s*\\&\\&\\s*)?!state\\.armed\\.gates\\(ask\\.shard\\)\\s*\\{\\s*let\\s+seat\\s*=\\s*Seat\\s*\\{\\s*shard:\\s*ask\\.shard,\\s*epoch:\\s*ask\\.epoch\\s*\\};\\s*let\\s+grants\\s*=\\s*match\\s+self\\.take\\(\\&mut\\s+state,\\s*seat,\\s*gate,\\s*\\&requests,\\s*true\\)\\s*\\{",

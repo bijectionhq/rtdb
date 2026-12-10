@@ -1,0 +1,765 @@
+//! The seated side of a shard (SHARD-v2 R4): the writer of a shard that placement seats on a node other than its database's
+//! home, which runs on that node over the shard's own Logkeeper database and reaches home through a [`HomeSide`] (the
+//! peer front's `rtdb.shard.v1.ShardPort`).
+//!
+//! Seating is level-triggered. Home's placement, written by the `Place` that gave the shard its ranges (or the failover's
+//! after it) under the seat fence, is the one durable truth: [`assigned`] reads which shards it assigns to a node at which
+//! epoch, and [`ShardNode::reconcile`] compares that with the writers the node runs ([`plan`]) and starts or stops the
+//! difference. Nothing else starts or stops a seated writer. It is called on node start, on a wake, on every placement
+//! change the node observes, and by a nudge that follows a split, merge or transfer, which is an optimisation only: a nudge
+//! that is lost is made up by the next pass.
+//!
+//! A stop does not have to arrive for a transfer to be safe. The new seat's [`ShardDatabases::take_over`] fences the old
+//! writer's segment, and home's grant under the new epoch refuses its old one (V9): the old writer's batches are refused
+//! `stale` or fail on the fenced log whether or not its node ever hears of the transfer.
+//!
+//! The start rule is [`starts_on`](super::sharded::starts_on) as home's wake applies it to the shards it runs in
+//! process: a node starts exactly the shards seated on it, and an unseated shard starts on no node but home's, which seats
+//! it first. At N = 1 no placement exists, so nothing is assigned and nothing runs.
+
+use std::{collections::BTreeMap, future::Future, pin::Pin, sync::Arc, time::Duration};
+
+use rtdb_budget::memory::MemoryBudget;
+use rtdb_fold_persisted::{
+    catalog::{Limits, UnpublishedBudget, roots::{Catalogs, empty}, shard_catalog_id},
+    head::HeadState,
+    history::ShardPlacement,
+};
+use rtdb_format::log_record::{Record, shard::{ShardId, ShardRecord}};
+use rtdb_tx::transact::{GuardedWrite, Receipt, TransactState};
+use rtdb_unit_store::cache::BufferPool;
+use rtdb_value::{coord::{Lsn, Version}, error::{Anomaly, Result}, timestamp::Timestamp};
+use tokio::sync::{mpsc, oneshot};
+use tokio_util::{sync::CancellationToken, task::AbortOnDropHandle};
+use uuid::Uuid;
+
+use super::catalog_flush::CatalogFlush;
+use super::home_side::HomeSide;
+use super::own_log::{OwnLogPort, ShardDatabases, own_tail};
+use super::port::CommittedFrame;
+use super::remote_peers::{DatabaseHeads, HomeView, ParticipantHead, ParticipantHeads};
+use super::remote_topology::{adopt_over, received_handoff};
+use super::sharded::{starts_on, trim_due};
+use super::topology::{StreamTail, global_records, invalid, split_receiver_base};
+use super::{Bound, ClaimOpener, FamilyClosure, ShardFlush, ShardPort, ShardRoot, ShardWriter, ShardWriterParts, TokenClaims, UnpublishedGate};
+use rtdb_writer::{WriterCore, flush::Publications};
+
+/// How long a seated writer waits before it asks home again after a refused or lost call.
+const HOME_RETRY: Duration = Duration::from_millis(250);
+
+/// What placement assigns a node for one shard: the epoch it holds it under and the database its stream lives in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Assigned {
+    pub epoch: u64,
+    pub database: Uuid,
+}
+
+/// Every shard `placement` assigns to `node`: a placed shard other than home, with places, whose seat is `node` and whose
+/// stream lives in a database of its own. The start rule is [`starts_on`], the one home's wake applies.
+pub fn assigned(placement: &ShardPlacement, node: &str) -> BTreeMap<ShardId, Assigned> {
+    placement.shards()
+        .filter(|shard| *shard != ShardId::HOME && !placement.ranges_of(*shard).is_empty())
+        .filter(|shard| starts_on(Some(node), placement.seat_of(*shard)))
+        .filter_map(|shard| {
+            let epoch = placement.epoch(shard)?;
+            let database = placement.stream_of(shard)?.database();
+            Some((shard, Assigned { epoch, database }))
+        })
+        .collect()
+}
+
+/// What one reconcile pass does: the shards to start (a shard whose epoch changed starts again under the new one) and the
+/// shards to stop.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Plan {
+    pub start: Vec<(ShardId, Assigned)>,
+    pub stop: Vec<ShardId>,
+}
+
+/// The difference between what is `assigned` and what `running` holds, by shard and epoch.
+pub fn plan(assigned: &BTreeMap<ShardId, Assigned>, running: &BTreeMap<ShardId, u64>) -> Plan {
+    let stop = running.iter().filter(|(shard, epoch)| assigned.get(*shard).is_none_or(|seat| seat.epoch != **epoch)).map(|(shard, _)| *shard).collect();
+    let start = assigned.iter().filter(|(shard, seat)| running.get(*shard) != Some(&seat.epoch)).map(|(shard, seat)| (*shard, *seat)).collect();
+    Plan { start, stop }
+}
+
+type WriterJob = Box<dyn for<'a> FnOnce(&'a mut ShardWriter) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>> + Send>;
+
+enum Command {
+    Transact { requests: Vec<GuardedWrite>, reply: oneshot::Sender<Vec<Result<Receipt>>> },
+    With(WriterJob),
+}
+
+/// `job` as a [`WriterJob`], which fixes the lifetime of the writer it borrows for its closure.
+fn writer_job<F>(job: F) -> WriterJob
+where
+    F: for<'a> FnOnce(&'a mut ShardWriter) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>> + Send + 'static,
+{
+    Box::new(job)
+}
+
+fn gone() -> Anomaly {
+    Anomaly::from_code(crate::errors::SHARD_WRITER_TASK, "The seated shard writer stopped".to_owned())
+}
+
+/// The way to a running seated writer, which outlives the lock the node's table is held under.
+#[derive(Clone)]
+pub struct ShardHandle {
+    commands: mpsc::UnboundedSender<Command>,
+}
+
+impl ShardHandle {
+    /// Runs `requests` on the shard writer and answers each, in order.
+    pub async fn transact(&self, requests: Vec<GuardedWrite>) -> Result<Vec<Result<Receipt>>> {
+        let (reply, answer) = oneshot::channel();
+        self.commands.send(Command::Transact { requests, reply }).map_err(|_| gone())?;
+        answer.await.map_err(|_| gone())
+    }
+
+    /// Runs `job` over the shard writer between two of its batches and answers what it returns: the one way the node's
+    /// host reaches the writer it owns (a router witness report reads the writer's state).
+    pub async fn with_writer<R: Send + 'static>(
+        &self, job: impl for<'a> FnOnce(&'a mut ShardWriter) -> Pin<Box<dyn Future<Output = R> + Send + 'a>> + Send + 'static,
+    ) -> Result<R> {
+        let (reply, answer) = oneshot::channel();
+        let job = writer_job(move |writer| Box::pin(async move {
+            let _ = reply.send(job(writer).await);
+        }));
+        self.commands.send(Command::With(job)).map_err(|_| gone())?;
+        answer.await.map_err(|_| gone())
+    }
+}
+
+/// A shard writer running on its seat: its own task, which folds what home forwards and answers the requests sent to it.
+/// Dropping it aborts the task; the new seat's takeover is what fences it.
+pub struct RunningShard {
+    epoch: u64,
+    database: Uuid,
+    handle: ShardHandle,
+    stop: CancellationToken,
+    _task: AbortOnDropHandle<()>,
+}
+
+impl RunningShard {
+    /// Runs `writer`, whose port reaches `home`, as its own task.
+    pub fn spawn(writer: ShardWriter, home: Arc<dyn HomeSide>, database: Uuid) -> Self { Self::spawn_flushing(writer, home, database, None) }
+
+    /// [`Self::spawn`] whose task flushes the shard when its own frames above its root exceed `U` (SHARD-v2 §2, V10) and
+    /// publishes the root to home through `flushing`.
+    pub(super) fn spawn_flushing(writer: ShardWriter, home: Arc<dyn HomeSide>, database: Uuid, flushing: Option<Flushing>) -> Self {
+        let (commands, queue) = mpsc::unbounded_channel();
+        let stop = CancellationToken::new();
+        let epoch = writer.epoch();
+        let task = AbortOnDropHandle::new(tokio::spawn(drive(writer, home, queue, stop.clone(), flushing)));
+        Self { epoch, database, handle: ShardHandle { commands }, stop, _task: task }
+    }
+
+    /// The epoch this writer holds its shard under.
+    pub fn epoch(&self) -> u64 { self.epoch }
+
+    /// The database the shard's stream lives in.
+    pub fn database(&self) -> Uuid { self.database }
+
+    /// The way to the writer's task.
+    pub fn handle(&self) -> ShardHandle { self.handle.clone() }
+
+    /// Stops the task between two batches.
+    pub fn halt(&self) { self.stop.cancel(); }
+
+    /// Whether the task has ended.
+    pub fn ended(&self) -> bool { self.handle.commands.is_closed() }
+}
+
+/// The task of a seated writer: it takes what home pushes it (the global records and the frames home appends on its
+/// behalf) as the lane of an in-process shard does, and runs the requests it is sent, one batch at a time.
+async fn drive(
+    mut writer: ShardWriter, home: Arc<dyn HomeSide>, mut queue: mpsc::UnboundedReceiver<Command>, stop: CancellationToken,
+    flushing: Option<Flushing>,
+) {
+    let mut seen = home.pushed().await.unwrap_or(0);
+    loop {
+        tokio::select! {
+            biased;
+            () = stop.cancelled() => break,
+            command = queue.recv() => match command {
+                Some(Command::Transact { requests, reply }) => {
+                    let _ = reply.send(writer.transact(&requests).await);
+                    if let Some(flushing) = &flushing {
+                        flushing.enforce(&mut writer).await;
+                    }
+                    calibrate(&mut writer).await;
+                }
+                Some(Command::With(job)) => {
+                    job(&mut writer).await;
+                    calibrate(&mut writer).await;
+                }
+                None => break,
+            },
+            pushed = home.pushed_after(seen) => match pushed {
+                Ok(next) => {
+                    seen = next;
+                    if let Err(error) = writer.catch_up().await {
+                        tracing::warn!(code = %error.code, shard = writer.shard().0, "A seated shard writer did not fold what home forwarded");
+                    }
+                    calibrate(&mut writer).await;
+                }
+                Err(error) => {
+                    tracing::debug!(code = %error.code, shard = writer.shard().0, "Home did not answer a seated shard writer; it asks again");
+                    tokio::time::sleep(HOME_RETRY).await;
+                }
+            },
+        }
+    }
+}
+
+/// One pass of the seated owner's exact-cosine calibration (SHARD-v2 ix-routers): the shard's own node measures and publishes the
+/// generations of the places it owns, through its own router port under its own seat epoch, as a shard of home's process does. It
+/// costs nothing while no activation or adoption made one due. A pass that fails is asked again at the next command.
+async fn calibrate(writer: &mut ShardWriter) {
+    if let Err(error) = writer.calibrate_routers(&|| false).await {
+        tracing::warn!(code = %error.code, shard = writer.shard().0, "A seated shard's router calibration did not finish; the next command asks it again");
+    }
+}
+
+/// What a seated shard's task flushes with: its flush and its `U` account (SHARD-v2 §2, V10).
+pub(super) struct Flushing {
+    pub(super) flush: Arc<SeatedFlush>,
+    pub(super) gate: Arc<UnpublishedGate>,
+    /// The version of the shard's `Stream`: a root above it covers frames of its own log.
+    pub(super) since: u64,
+    /// The trim of the shard's own log below the root home lists.
+    pub(super) trim: SeatedTrim,
+}
+
+impl Flushing {
+    /// Flushes `writer` and publishes its root when its own frames above its root exceed `U`. A flush that fails is asked
+    /// again after the next batch, as a shard of home's process asks it again.
+    async fn enforce(&self, writer: &mut ShardWriter) {
+        if !self.gate.must_flush() {
+            return;
+        }
+        let through = writer.applied_through();
+        match self.flush.flush(writer, through).await {
+            Ok(root) => {
+                if root.frontier.0 > self.since {
+                    self.gate.rooted(&root);
+                }
+                self.trim(writer).await;
+            }
+            Err(error) => tracing::warn!(code = %error.code, shard = writer.shard().0, "A seated shard's flush did not finish; the next batch asks it again"),
+        }
+    }
+}
+
+impl Flushing {
+    /// Trims the shard's own log below the root home lists, if one is ([`SeatedTrim::after`]).
+    async fn trim(&self, writer: &ShardWriter) {
+        self.trim.after(&self.flush.listed, writer, self.flush.home.as_ref()).await;
+    }
+}
+
+/// The root home's root of roots lists for a seated shard, with the seat epoch it was published at: set only by the flush that
+/// saw `PublishShardRoot` answer that home lists it, and read back only for that seat's epoch.
+#[derive(Default)]
+pub(super) struct ListedRoot(std::sync::Mutex<Option<(u64, ShardRoot)>>);
+
+impl ListedRoot {
+    /// Records that home lists `root`, published at `epoch`.
+    pub(super) fn record(&self, epoch: u64, root: &ShardRoot) {
+        *self.0.lock().unwrap_or_else(|error| error.into_inner()) = Some((epoch, root.clone()));
+    }
+
+    /// The listed root, if it was published at `epoch`, the seat's: what a trim of the shard's own log relies on.
+    pub(super) fn at(&self, epoch: u64) -> Option<ShardRoot> {
+        self.0.lock().unwrap_or_else(|error| error.into_inner()).as_ref().filter(|(held, _)| *held == epoch).map(|(_, root)| root.clone())
+    }
+}
+
+/// The trim of a seated shard's own log (SHARD-v2 R1, SHARD-v1 §8 "Trim, stage 2"): the shard's own database, which only the
+/// holder of the seat trims, below the root home lists, through the database's one journalled drop
+/// ([`ShardDatabases::trim`], `drop_journalled_segment`), so the settled extents tile the log and the collection evidence the
+/// shard's history floor receipt waits for advances, as it does for a shard home runs.
+pub(super) struct SeatedTrim {
+    pub(super) databases: Arc<dyn ShardDatabases>,
+    pub(super) database: Uuid,
+    /// The version of the shard's `Stream`: a root at or below it covers none of the shard's own log.
+    pub(super) since: u64,
+    /// The `through` of the last trim, so a root is trimmed below once.
+    pub(super) trimmed: std::sync::Mutex<Option<Lsn>>,
+}
+
+impl SeatedTrim {
+    pub(super) fn new(databases: Arc<dyn ShardDatabases>, database: Uuid, since: u64) -> Self {
+        Self { databases, database, since, trimmed: std::sync::Mutex::new(None) }
+    }
+
+    /// Trims below the root `listed` holds for `writer`'s epoch.
+    ///
+    /// - It trims below a **listed** root only: `listed` holds the root once `PublishShardRoot` answered that home's durable
+    ///   root of roots lists it, and nothing before.
+    /// - It trims only for the seat that listed it: the root is held with the epoch it was published at, and a writer of any
+    ///   other epoch trims nothing. After a transfer the new seat's takeover fences the database's old segments as well.
+    /// - The floors are home's trim's ([`trim_due`](super::sharded::trim_due)): a reader pinned on the shard, the shard's `Stream`
+    ///   and the last trim, and the X9 bound: while the shard coordinates a transaction whose participants' copies are not
+    ///   all durable, home answers its version ([`HomeSide::xact_floor`]) and no root reaching that transaction's `Xact`
+    ///   trims. A home that does not answer is no answer: nothing is trimmed. The history floor and the compaction horizon
+    ///   the root records already stand below the pins (`reader_lease_floor`).
+    ///
+    /// A trim that fails drops nothing and fails nothing: the next flush tries again.
+    pub(super) async fn after(&self, listed: &ListedRoot, writer: &ShardWriter, home: &dyn HomeSide) {
+        let Some(root) = listed.at(writer.epoch()) else { return };
+        let last = *self.trimmed.lock().unwrap_or_else(|error| error.into_inner());
+        let open = match home.xact_floor(writer.shard()).await {
+            Ok(open) => open,
+            Err(error) => {
+                tracing::warn!(code = %error.code, shard = writer.shard().0,
+                    "Home did not answer the shard's open transactions; its own log is not trimmed and the next flush tries again");
+                return;
+            }
+        };
+        // A cut over this shard held by a reader on another node, or by a follower, pins nothing in this process: its retention is
+        // a read lease at home (SHARD-v2 ix-interface 2), asked as the X9 floor is. A home that does not answer is no answer.
+        let leased = match home.read_floor(writer.shard()).await {
+            Ok(floor) => floor.is_some(),
+            Err(error) => {
+                tracing::warn!(code = %error.code, shard = writer.shard().0,
+                    "Home did not answer the shard's read leases; its own log is not trimmed and the next flush tries again");
+                return;
+            }
+        };
+        if !trim_due(&root, Version(self.since), last, writer.reader().pinned() || leased, open) {
+            return;
+        }
+        match self.databases.trim(self.database, &root).await {
+            Ok(()) => *self.trimmed.lock().unwrap_or_else(|error| error.into_inner()) = Some(root.through),
+            Err(error) => tracing::warn!(code = %error.code, shard = writer.shard().0,
+                "A seated shard's own log was not trimmed below its root; the next flush tries again"),
+        }
+    }
+}
+
+/// How many times a seated shard asks home whether its published root is listed before it gives up for this pass.
+const LISTED_ATTEMPTS: usize = 40;
+
+/// The flush of a shard seated on this node (SHARD-v2 R4): it flushes the shard's own catalog like a shard of home's process
+/// ([`CatalogFlush`]), then publishes the root to home through `rtdb.shard.v1.PublishShardRoot`, keyed by the root and
+/// accepted only at the shard's current seat epoch, and returns once home's root of roots, durable, lists it. A root that is
+/// not listed after [`LISTED_ATTEMPTS`] asks is refused [`SHARD_ROOT_UNLISTED`](super::errors::SHARD_ROOT_UNLISTED), Busy, and
+/// the flush is repeated: the publication is idempotent.
+pub(super) struct SeatedFlush {
+    database: Uuid,
+    factory: Arc<dyn Fn(rtdb_value::coord::WriterEpoch) -> Publications + Send + Sync>,
+    memory: Arc<MemoryBudget>,
+    erasures: Arc<rtdb_fold_persisted::ledger::erase_ledger::ErasureReader>,
+    home: Arc<dyn HomeSide>,
+    shard: ShardId,
+    epoch: u64,
+    /// The root home's root of roots lists, with the seat epoch it was published at.
+    listed: ListedRoot,
+    /// The flush of the home epoch last seen: its publications are sealed under that epoch.
+    current: tokio::sync::Mutex<Option<(rtdb_value::coord::WriterEpoch, Arc<CatalogFlush>)>>,
+}
+
+impl SeatedFlush {
+    fn new(factory: &SeatedFactory, home: Arc<dyn HomeSide>, shard: ShardId, epoch: u64) -> Self {
+        Self {
+            database: factory.database, factory: Arc::clone(&factory.publications), memory: Arc::clone(&factory.memory),
+            erasures: Arc::clone(&factory.erasure_reader), home, shard, epoch, listed: ListedRoot::default(),
+            current: tokio::sync::Mutex::new(None),
+        }
+    }
+
+    /// The catalog flush under the home epoch now, masked under the erase ledgers as last read.
+    async fn flush_now(&self) -> Result<Arc<CatalogFlush>> {
+        let home_epoch = self.home.home_epoch().await?;
+        let mut current = self.current.lock().await;
+        let flush = match current.as_ref() {
+            Some((epoch, flush)) if *epoch == home_epoch => Arc::clone(flush),
+            _ => {
+                let flush = Arc::new(CatalogFlush::seated(self.database, (self.factory)(home_epoch), Arc::clone(&self.memory)));
+                *current = Some((home_epoch, Arc::clone(&flush)));
+                flush
+            }
+        };
+        flush.erasures(self.erasures.current(), self.erasures.read_mark());
+        Ok(flush)
+    }
+}
+
+#[async_trait::async_trait]
+impl ShardFlush for SeatedFlush {
+    async fn flush(&self, writer: &mut ShardWriter, through: Version) -> Result<ShardRoot> {
+        if writer.shard() != self.shard || writer.epoch() != self.epoch {
+            return Err(super::port::stale("This flush publishes the root of another shard or epoch"));
+        }
+        let flush = self.flush_now().await?;
+        let root = flush.flush(writer, through).await?;
+        for _ in 0..LISTED_ATTEMPTS {
+            if self.home.publish_shard_root(self.shard, self.epoch, root.clone()).await? {
+                self.listed.record(self.epoch, &root);
+                return Ok(root);
+            }
+            tokio::time::sleep(HOME_RETRY).await;
+        }
+        Err(Anomaly::from_code(super::errors::SHARD_ROOT_UNLISTED, "Home's root of roots does not list the shard's published root yet"))
+    }
+}
+
+/// What a writer of a shard seated on this node is built from, taken from a core of the shard's database: the buffer pool,
+/// the claim keys, the family closure and the catalogs its writer shares with home's. A node that runs no home of the
+/// database builds it from a reader core ([`crate::DatabaseOpener::seated_factory`]).
+pub struct SeatedFactory {
+    database: Uuid,
+    buffers: Arc<BufferPool>,
+    claims: Arc<dyn ClaimOpener>,
+    family: Arc<FamilyClosure>,
+    catalogs: Catalogs,
+    memory: Arc<MemoryBudget>,
+    limits: Limits,
+    /// Where the publications of a shard's flush seal their objects, under the home epoch they are asked for.
+    publications: Arc<dyn Fn(rtdb_value::coord::WriterEpoch) -> Publications + Send + Sync>,
+    /// The lineage chain's erase ledgers, which every flush masks its files under.
+    erasure_reader: Arc<rtdb_fold_persisted::ledger::erase_ledger::ErasureReader>,
+}
+
+/// What a writer of a shard that runs on another node is built from.
+#[async_trait::async_trait]
+pub trait SeatedCore: Send + Sync {
+    /// What a writer of a shard of this database that runs on another node than its home is built from.
+    fn seated_factory(&self) -> SeatedFactory;
+}
+
+#[async_trait::async_trait]
+impl SeatedCore for WriterCore {
+    fn seated_factory(&self) -> SeatedFactory {
+        let (units, store, database) = (self.options.units.clone(), Arc::clone(&self.store), self.options.database);
+        SeatedFactory {
+            database: self.options.database,
+            buffers: Arc::clone(&self.buffers),
+            claims: Arc::new(TokenClaims { database_id: self.options.database, keys: Arc::clone(&self.tokens) }),
+            family: FamilyClosure::over(
+                Arc::clone(&self.erasure_reader), Arc::clone(&self.options.domain_objects), self.options.database, self.options.erase_ledger_bytes,
+            ),
+            catalogs: self.catalogs.clone(),
+            memory: Arc::clone(&self.options.memory),
+            limits: self.options.limits,
+            publications: Arc::new(move |epoch| Publications::sealed(
+                units.clone(),
+                rtdb_unit_store::publication::UploadTag::writer(
+                    Arc::clone(&store), database, rtdb_unit_store::publication::WriterEpoch::new(epoch.0),
+                ),
+            )),
+            erasure_reader: Arc::clone(&self.erasure_reader),
+        }
+    }
+}
+
+impl SeatedFactory {
+    /// The state of `shard` at its listed root in `home`'s head, or an empty catalog under the shard's own id where home lists
+    /// none yet, and the root's frontier.
+    async fn durable(&self, home: &HeadState, shard: ShardId) -> Result<(TransactState, Option<rtdb_fold_persisted::catalog::ShardRoot>)> {
+        let listed = home.catalog().shard_roots().iter().find(|root| root.shard == shard).cloned();
+        let head = match &listed {
+            Some(root) => home.shard_root_head(root).await?,
+            None => {
+                let blank = empty(self.database, &self.catalogs);
+                let catalog = blank.catalog().with_catalog_id(shard_catalog_id(home.catalog().database_id(), shard));
+                blank.with_catalog(Arc::new(catalog))
+            }
+        };
+        Ok((TransactState::new(head, Arc::clone(&self.memory)), listed))
+    }
+
+    fn parts(
+        &self, shard: ShardId, epoch: u64, home_epoch: rtdb_value::coord::WriterEpoch, durable: TransactState, globals_through: Version,
+        port: Arc<dyn ShardPort>,
+    ) -> Result<(ShardWriterParts, Arc<UnpublishedGate>)> {
+        let gate = Arc::new(UnpublishedGate::new(port, self.limits.unpublished_bytes));
+        let parts = ShardWriterParts {
+            shard, epoch, home_epoch, durable,
+            unpublished: UnpublishedBudget::new(self.limits)?,
+            buffers: Arc::clone(&self.buffers),
+            port: Arc::clone(&gate) as Arc<dyn ShardPort>,
+            claims: Arc::clone(&self.claims),
+            // Production grants take their time from keeper-witnessed bounds at home, never from this node's clock.
+            clock: Arc::new(|| Timestamp::MIN),
+            globals_through,
+            family: Arc::clone(&self.family),
+        };
+        Ok((parts, gate))
+    }
+}
+
+/// Starts the writer of `shard` on this node under `seat` (SHARD-v2 R4): the seated side of home's wake, for one shard
+/// whose home is elsewhere.
+///
+/// - The shard's database is taken over, which fences the seat of the writer that ran before: nothing it appended lands
+///   after this, so what the log holds is final.
+/// - The shard replays from the root home's followed head lists for it, or from an empty catalog under its own id, plus its
+///   stream's frames above that root's frontier, read from its own database by version, interleaved with home's global
+///   records over the same versions.
+/// - A shard whose `Place` it has not adopted adopts it before anything is served ([`adopt_received`]): the giver's tail, moved
+///   slots, carries and epoch sets, then `Adopted`, run again from the same durable inputs by a start that crashed in between.
+/// - The port registers the shard with home before it asks a grant (SHARD-v2 §7), and the writer takes what home forwards.
+///
+/// Refused `stale` where placement no longer names `seat`'s epoch: the next pass reads the new placement.
+pub async fn start_seated(
+    factory: &SeatedFactory, home: Arc<dyn HomeSide>, databases: Arc<dyn ShardDatabases>, view: &dyn HomeView, shard: ShardId, seat: Assigned,
+) -> Result<RunningShard> {
+    let (home_head, home_tail) = view.view().await?;
+    if home_head.meta.shard_placement().epoch(shard) != Some(seat.epoch) {
+        return Err(super::port::stale("Home's placement no longer seats the shard under this epoch"));
+    }
+    let (mut durable, listed) = factory.durable(&home_head, shard).await?;
+    let mut frontier = listed.as_ref().map_or(Version(0), |root| root.frontier);
+    // A shard whose own root home lists starts from it, which holds the base it adopted. One that has none starts from the
+    // base the `Place` that gave it its places gives it (SHARD-v1 §9 step 6, SHARD-v2 §2): the giver's flushed image, its
+    // files taken over by reference under the shard's catalog id with no copy, as the in-process split builds it. The base
+    // is read again from the same durable inputs at every start, so a start that crashed after the `Adopted` and before home
+    // listed the shard's root finds the same base, and the receiver holds nothing before its `Place` (f6a9889b83).
+    let handoff = if listed.is_none() {
+        received_handoff(home_head.meta.shard_placement(), home_tail.as_ref(), shard).await?
+    } else {
+        None
+    };
+    let base = match &handoff {
+        Some(handoff) => adopted_base(&home_head, handoff, shard).await?,
+        None => None,
+    };
+    if let Some(base) = &base {
+        frontier = base.catalog().frontier();
+        durable = TransactState::new(base.clone(), Arc::clone(&factory.memory));
+    }
+    let globals_through = Version(home_head.cut().basis.position());
+    let log = databases.take_over(seat.database).await?;
+    let frames = own_tail(log.as_ref(), shard, listed.as_ref().map_or(Version(0), |root| root.frontier), Version(u64::MAX)).await?;
+    let globals = global_records(home_tail.as_ref(), frontier, globals_through).await?;
+    let readers = Arc::clone(&databases);
+    let port = Arc::new(OwnLogPort::over(shard, Arc::clone(&home), databases, seat.database, log).await?);
+    let home_epoch = home.home_epoch().await?;
+    let (parts, gate) = factory.parts(shard, seat.epoch, home_epoch, durable, frontier, port as Arc<dyn ShardPort>)?;
+    let mut writer = ShardWriter::new(parts)?;
+    if base.is_some() {
+        writer.adopt_base();
+    }
+    let flush = Arc::new(SeatedFlush::new(factory, Arc::clone(&home), shard, seat.epoch));
+    let since = home_head.meta.shard_placement().stream_of(shard).map_or(0, |stream| stream.since);
+    if let Some(root) = &listed {
+        // Its next root resumes no earlier than this one.
+        writer.note_frame(root.frontier, logkeeper_contract::Lsn(root.through.0));
+        // A root above the shard's `Stream` covers frames of its own log; one at or below it names a position of home's log.
+        let since = home_head.meta.shard_placement().stream_of(shard).map_or(0, |stream| stream.since);
+        if root.frontier.0 > since {
+            gate.rooted(root);
+        }
+    }
+    // The `Place` that gave the shard its places is adopted before the shard serves anything (SHARD-v2 §2, SHARD-v1 §9): the
+    // writer is not yet handed to a task, so no request reaches a moved place until its `Adopted` is durable, and a start
+    // that fails here leaves the node answering `Moved` for the shard, which the next pass starts again.
+    let giver_heads = GiverHeads {
+        home: home_head.clone(),
+        inner: DatabaseHeads::new(
+            Arc::clone(&readers), Arc::new(Followed { head: home_head.clone(), tail: Arc::clone(&home_tail) }),
+            Arc::clone(&factory.memory), Arc::clone(&factory.buffers),
+        ),
+    };
+    let received = Received {
+        home: home.as_ref(), home_tail: home_tail.as_ref(), placement: home_head.meta.shard_placement(), databases: readers.as_ref(),
+        home_database: factory.database, heads: &giver_heads, unpublished: factory.limits.unpublished_bytes, flush: flush.as_ref(),
+    };
+    adopt_received(&received, &mut writer, &frames, listed.as_ref(), frontier).await?;
+    // Frames at or below the base's frontier are the base's own.
+    let above: Vec<CommittedFrame> = frames.iter().filter(|frame| frame.version > frontier).cloned().collect();
+    writer.replay_stream(&above, globals, globals_through).await?;
+    writer.catch_up().await?;
+    // A base no root of the shard's own lists yet (an `Adopted` a start found, whose root never reached home) is published
+    // now, so the files it references are reachable through the shard's root before the giver can be disposed of.
+    if writer.take_unrooted_base() {
+        let through = writer.applied_through();
+        flush.flush(&mut writer, through).await?;
+    }
+    Ok(RunningShard::spawn_flushing(writer, home, seat.database, Some(Flushing {
+        flush, gate, since, trim: SeatedTrim::new(Arc::clone(&readers), seat.database, since),
+    })))
+}
+
+/// Home's followed head and log as one read, which [`DatabaseHeads`] reads the giver's root and tail through.
+struct Followed {
+    head: HeadState,
+    tail: Arc<dyn StreamTail>,
+}
+
+#[async_trait::async_trait]
+impl HomeView for Followed {
+    async fn view(&self) -> Result<(HeadState, Arc<dyn StreamTail>)> { Ok((self.head.clone(), Arc::clone(&self.tail))) }
+}
+
+/// The giver's state as a follower reads it: a shard with a database of its own through [`DatabaseHeads`] (its listed root and
+/// the frames of its stream above it), and home through its followed head, which holds everything home applied through the
+/// `Place` that the shard's start already saw folded.
+struct GiverHeads {
+    home: HeadState,
+    inner: DatabaseHeads,
+}
+
+#[async_trait::async_trait]
+impl ParticipantHeads for GiverHeads {
+    async fn durable_head(&self, shard: ShardId) -> Result<ParticipantHead> {
+        if shard != ShardId::HOME {
+            return self.inner.durable_head(shard).await;
+        }
+        Ok(ParticipantHead { head: self.home.clone(), applied: Version(self.home.cut().basis.position()), epoch: 0 })
+    }
+}
+
+/// What a seated node reads to adopt the `Place` that gave its shard its places (SHARD-v2 §2, R4).
+pub(super) struct Received<'a> {
+    pub home: &'a dyn HomeSide,
+    pub home_tail: &'a dyn StreamTail,
+    /// Home's followed placement map, which the shard's `Place` is in.
+    pub placement: &'a ShardPlacement,
+    pub databases: &'a dyn ShardDatabases,
+    /// Home's own database, where a giver that is home keeps its stream.
+    pub home_database: Uuid,
+    /// The giver's head, read as remote peer reads do.
+    pub heads: &'a dyn ParticipantHeads,
+    /// `U`: the most a copied tail carries.
+    pub unpublished: u64,
+    /// The node's flush: it publishes the receiver's root into home's root of roots before the `Adopted`.
+    pub flush: &'a dyn ShardFlush,
+}
+
+/// Adopts, for `writer`, the `Place` that gave its shard its places, unless it did already (SHARD-v2 §2, SHARD-v1 §9 steps 2
+/// and 5): [`adopt_over`] over the giver's database and head, with the node's flush, so the giver's tail (at most `U`), its
+/// moved deadline slots, its kept-total carries and its text epochs reach the shard, carries published, before its
+/// `Adopted`. `writer` is built over its root (or an empty catalog) and has applied none of the globals above `frontier`.
+///
+/// Idempotent, keyed by the `Place`'s version: an `Adopted` among `frames`, the shard's own stream, or a root listed above
+/// the `Place`, is an adoption done, and one that crashed before its `Adopted` is run again from the same durable inputs.
+/// Answers the `Adopted`'s bound, `None` where there was nothing to do.
+pub(super) async fn adopt_received(
+    received: &Received<'_>, writer: &mut ShardWriter, frames: &[CommittedFrame], listed: Option<&rtdb_fold_persisted::catalog::ShardRoot>,
+    frontier: Version,
+) -> Result<Option<Bound>> {
+    if frames.iter().any(|frame| matches!(&frame.record, Record::Shard(ShardRecord::Adopted { .. }))) {
+        return Ok(None);
+    }
+    let Some(handoff) = received_handoff(received.placement, received.home_tail, writer.shard()).await? else {
+        return Ok(None);
+    };
+    if writer.adopted(handoff.place) || listed.is_some_and(|root| root.frontier > handoff.place) {
+        return Ok(None);
+    }
+    let database = if handoff.giver == ShardId::HOME {
+        received.home_database
+    } else {
+        received.placement.stream_of(handoff.giver).map(|own| own.database())
+            .ok_or_else(|| invalid("The giver's stream lives in a database of its own"))?
+    };
+    let giver_log = received.databases.reader(database).await?;
+    let giver_head = received.heads.durable_head(handoff.giver).await?.head;
+    adopt_over(
+        received.home, received.home_tail, giver_log.as_ref(), &giver_head, &handoff, writer, frontier, received.unpublished,
+        Some(received.flush),
+    ).await
+}
+
+/// The base a receiver of the `Place` `handoff` starts from, when no root of its own is listed (SHARD-v1 §9 step 6, SHARD-v2
+/// §2): the giver's flushed image at `home`, taken over by reference ([`split_receiver_base`]). The giver's newest root, as
+/// home's root of roots lists it (the giver's own catalog where it runs elsewhere, which its publication put there), or
+/// home's own image where home is the giver. `None` where the giver never flushed: its whole stream is then the tail the
+/// adoption copies. Read from durable inputs only, so a repeat builds the same base.
+async fn adopted_base(
+    home: &HeadState, handoff: &super::topology::Handoff, receiver: ShardId,
+) -> Result<Option<HeadState>> {
+    let image = if handoff.giver == ShardId::HOME {
+        home.flushed_image()?
+    } else {
+        match home.catalog().shard_roots().iter().find(|root| root.shard == handoff.giver) {
+            Some(root) => Some(home.shard_root_head(root).await?),
+            None => None,
+        }
+    };
+    image.map(|image| split_receiver_base(&image, shard_catalog_id(home.catalog().database_id(), receiver), handoff.places.clone())).transpose()
+}
+
+/// How a node starts the writer of a seated shard and what it does for one that runs: the node's host implements it over
+/// its opener, its dial to home and its followed copy of home's head.
+#[async_trait::async_trait]
+pub trait SeatedHost: Send + Sync {
+    /// Starts `shard`'s writer of `database` under `seat` ([`start_seated`]).
+    async fn start(&self, database: Uuid, shard: ShardId, seat: Assigned) -> Result<RunningShard>;
+
+    /// What a running writer owes the pool on every pass: the router witnesses of the erases it folded, which only the
+    /// node that runs the shard can report (SHARD-v2 ix-routers). Idempotent and read from the ledger and the progress
+    /// records, never from what one process happened to fold, so a restart reports on its first pass.
+    async fn settle(&self, database: Uuid, shard: ShardId, running: &RunningShard) -> Result<()>;
+}
+
+/// What a reconcile pass did.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Reconciled {
+    pub started: Vec<ShardId>,
+    pub stopped: Vec<ShardId>,
+}
+
+/// The shard writers a node runs for databases whose home is elsewhere, and the one reconciler that starts and stops them.
+pub struct ShardNode {
+    node: String,
+    host: Arc<dyn SeatedHost>,
+    running: tokio::sync::Mutex<BTreeMap<(Uuid, ShardId), RunningShard>>,
+}
+
+impl ShardNode {
+    pub fn new(node: String, host: Arc<dyn SeatedHost>) -> Self {
+        Self { node, host, running: tokio::sync::Mutex::new(BTreeMap::new()) }
+    }
+
+    /// Brings the writers this node runs for `database` to what `placement` assigns it: stops the ones it no longer
+    /// assigns or assigns under another epoch, starts the ones it assigns and does not run, and settles what every running
+    /// writer owes. A shard that does not start is left for the next pass; the first error is the pass's.
+    pub async fn reconcile(&self, database: Uuid, placement: &ShardPlacement) -> Result<Reconciled> {
+        let assigned = assigned(placement, &self.node);
+        let mut running = self.running.lock().await;
+        let held: BTreeMap<ShardId, u64> = running.iter()
+            .filter(|((db, _), shard)| *db == database && !shard.ended())
+            .map(|((_, shard), writer)| (*shard, writer.epoch())).collect();
+        let Plan { start, stop } = plan(&assigned, &held);
+        let mut done = Reconciled::default();
+        let mut first = None;
+        for shard in stop {
+            running.remove(&(database, shard));
+            done.stopped.push(shard);
+        }
+        for (shard, seat) in start {
+            match self.host.start(database, shard, seat).await {
+                Ok(writer) => {
+                    running.insert((database, shard), writer);
+                    done.started.push(shard);
+                }
+                Err(error) => { first.get_or_insert(error); }
+            }
+        }
+        for ((db, shard), writer) in running.iter() {
+            if *db == database && let Err(error) = self.host.settle(database, *shard, writer).await {
+                first.get_or_insert(error);
+            }
+        }
+        first.map_or(Ok(done), Err)
+    }
+
+    /// Stops every writer this node runs for `database`: it is no longer sharded here, or dropped.
+    pub async fn release(&self, database: Uuid) {
+        self.running.lock().await.retain(|(db, _), _| *db != database);
+    }
+
+    /// The shards this node runs for `database`, with the epoch each holds.
+    pub async fn running(&self, database: Uuid) -> BTreeMap<ShardId, u64> {
+        self.running.lock().await.iter().filter(|((db, _), _)| *db == database).map(|((_, shard), writer)| (*shard, writer.epoch())).collect()
+    }
+
+    /// The way to the running writer of `shard` of `database`, for the requests routed to it.
+    pub async fn handle(&self, database: Uuid, shard: ShardId) -> Option<ShardHandle> {
+        self.running.lock().await.get(&(database, shard)).map(RunningShard::handle)
+    }
+}

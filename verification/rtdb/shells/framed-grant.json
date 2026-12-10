@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/**/*.rs"
+        "rust/crates/shard/src/**/*.rs"
       ],
       "forbid": {
         "no batch grant is framed: an ask carries no framed flag, and only a cross-shard slot takes (v, v + 1)": "\\.framed\\s*=|\\bframed:\\s*(true|false)|\\bfn\\s+framed\\b|Slots::of\\(ask"

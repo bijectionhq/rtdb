@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/**/*.rs"
+        "rust/crates/shard/src/**/*.rs"
       ],
       "require": {
         "the fence places without waiting on home's open slot": "\\bfn\\s+fence\\b(?:(?!\\bfn\\s)[\\s\\S])*?\\.place_record\\(places, shard, next, seat, false\\)",

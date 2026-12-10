@@ -9,7 +9,7 @@ pub mod opener;
 pub mod publication;
 mod multi;
 mod source_ingest;
-pub(crate) mod speculation;
+pub mod speculation;
 pub use source_ingest::start_source_ingest;
 pub use multi::BindSourceRequest;
 
@@ -23,8 +23,8 @@ pub use multi::fork::{FORK_UNCHECKPOINTED, ChildBasis, PinnedRoot};
 pub use multi::seat::SeatStatus;
 pub use multi::suspension::{ReadTo, SegmentReading, UnreadSegment};
 pub use multi::{ColdParked, Roll};
-pub use multi::shard;
-pub use multi::{plane, read_pins};
+pub use multi::{AppendAuthority, WriterCore};
+pub use multi::{adapter_submit, cut_evidence, erasure, expiry, flush, plane, read_pins, sequencer, writer};
 #[cfg(test)]
 use multi::test_support;
 #[cfg(test)]

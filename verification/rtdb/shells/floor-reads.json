@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/read.rs"
+        "rust/crates/shard/src/read.rs"
       ],
       "require": {
         "a read at a version below the history floor is refused CutRetired, and a read at the floor is answered (SHARD-v2 R1)": "Some\\(raised\\)\\s+if\\s+at\\.0\\s+<\\s+raised\\.position\\s+=>\\s+Err\\(Anomaly::from_code\\(crate::errors::CUT_RETIRED,",
@@ -12,7 +12,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/writer/cross.rs"
+        "rust/crates/shard/src/writer/cross.rs"
       ],
       "require": {
         "a cross-shard decision refuses a participant read at v-1 below the floor, before the wait and on the head it reads (SHARD-v2 R1, X2)": "reader\\.require_not_retired\\(self\\.before\\)\\?;[\\s\\S]*?retired_below\\(head\\.meta\\.raised_floor\\(\\),\\s+self\\.before\\)\\?;",

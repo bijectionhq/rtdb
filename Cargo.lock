@@ -4164,6 +4164,7 @@ dependencies = [
  "rtdb-maintenance",
  "rtdb-net",
  "rtdb-observe",
+ "rtdb-shard",
  "rtdb-source-state",
  "rtdb-store",
  "rtdb-trust",
@@ -4297,6 +4298,7 @@ dependencies = [
  "rtdb-observe",
  "rtdb-read-tiers",
  "rtdb-reclaim",
+ "rtdb-shard",
  "rtdb-source-state",
  "rtdb-store",
  "rtdb-trust",
@@ -4414,6 +4416,7 @@ dependencies = [
  "rtdb-observe",
  "rtdb-reclaim",
  "rtdb-seal",
+ "rtdb-shard",
  "rtdb-tx",
  "rtdb-typed",
  "rtdb-unit-store",
@@ -4860,6 +4863,7 @@ dependencies = [
  "rtdb-resolve",
  "rtdb-search",
  "rtdb-session",
+ "rtdb-shard",
  "rtdb-shard-api",
  "rtdb-source",
  "rtdb-source-kafka",
@@ -5591,6 +5595,43 @@ dependencies = [
 ]
 
 [[package]]
+name = "rtdb-shard"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "bytes",
+ "futures",
+ "keyhome",
+ "logkeeper",
+ "logkeeper-contract",
+ "logkeeper-testkit",
+ "rtdb-blob",
+ "rtdb-budget",
+ "rtdb-effects",
+ "rtdb-erasure",
+ "rtdb-fold-core",
+ "rtdb-fold-persisted",
+ "rtdb-format",
+ "rtdb-history",
+ "rtdb-keys",
+ "rtdb-log",
+ "rtdb-maintenance",
+ "rtdb-observe",
+ "rtdb-store",
+ "rtdb-tx",
+ "rtdb-typed",
+ "rtdb-unit-store",
+ "rtdb-value",
+ "rtdb-writer",
+ "serde_json",
+ "sha2 0.10.9",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
 name = "rtdb-shard-api"
 version = "0.1.0"
 dependencies = [
@@ -5603,6 +5644,7 @@ dependencies = [
  "rtdb-format",
  "rtdb-history",
  "rtdb-log",
+ "rtdb-shard",
  "rtdb-tx",
  "rtdb-value",
  "rtdb-wire",

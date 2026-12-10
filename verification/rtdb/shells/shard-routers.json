@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/writer/routers.rs"
+        "rust/crates/shard/src/writer/routers.rs"
       ],
       "require": {
         "only the place's current owner, at its own epoch, orders a router change (SHARD-v2 ix-routers I3)": "owner\\.shard == self\\.shard && owner\\.epoch\\.is_none_or\\(\\|epoch\\| epoch == self\\.epoch\\)",
@@ -17,7 +17,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/writer/adoption.rs"
+        "rust/crates/shard/src/writer/adoption.rs"
       ],
       "require": {
         "a tail a receiver adopts keeps a router generation where its logical place lies (SHARD-v2 ix-routers I3)": "tx\\.retaining_places_and_routers\\(&head,\\s*owns,\\s*self\\.typed_places\\)",
@@ -35,7 +35,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/sharded.rs"
+        "rust/crates/shard/src/sharded.rs"
       ],
       "require": {
         "a router change goes to the shard that owns its place at home's placement map (SHARD-v2 ix-routers I3)": "let owner = self\\.home\\.placement\\(\\)\\.owner\\(located\\)\\.shard;",
@@ -93,7 +93,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/ranked.rs"
+        "rust/crates/shard/src/ranked.rs"
       ],
       "require": {
         "a ranked read routes each place to the shard that owned it at the read's cut (SHARD-v2 ix-routers I4)": "routed\\.entry\\(self\\.owner_at\\(locate\\(&key\\.table,\\s*name\\),\\s*at\\)\\?\\.shard\\)",
@@ -104,7 +104,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/plane.rs"
+        "rust/crates/shard/src/plane.rs"
       ],
       "require": {
         "the shard plane orders a router change through the shard that owns the place (SHARD-v2 ix-routers I3)": "async\\s+fn\\s+commit_router\\(&self,\\s*core:\\s*&mut\\s+WriterCore,\\s*planned:\\s*LedgerMark,\\s*request:\\s*RouterCommit\\)\\s*->\\s*Result<Receipt>\\s*\\{\\s*core\\.sharded_or_refuse\\(\\)\\?\\.commit_router\\(planned,\\s*request\\)\\.await\\s*\\}"

@@ -8,9 +8,9 @@ use rtdb_value::{error::{Anomaly, Kind, RouteRefusal, Result}, id::TableRef, coo
 use rtdb_fold_persisted::read::{AdmittedRead, AdmittedShards, CapturePins, HeldOwner, NonEmpty};
 use super::read_selector::{ReadPoint, ReadSelector};
 use rtdb_value::coord::TimedCut as Cut;
-use rtdb_writer::shard::WriterShards as _;
+use rtdb_shard::WriterShards as _;
 
-pub use rtdb_writer::shard::{
+pub use rtdb_shard::{
     FreshRead, Marks, PinnedCut, PinnedShard, PlacementChange, ReadLease, SHARD_CROSS_SHARD, SHARD_INCOMPLETE, ShardHead, ShardReads,
 };
 
@@ -95,7 +95,7 @@ impl ShardCuts {
     /// This follower's cut held by one read lease at home over every owner it reads, taken through `home` at the cut's version
     /// (SHARD-v2 ix-interface 2, A21): the owners' seats read the lease before they trim, so what the read needs stays. A lease
     /// home refuses leaves the cut unpinned, which only a scan of a placed table's SQL sections refuses (`rtdb.shard/pin-missing`).
-    pub async fn leased(mut self, home: &std::sync::Arc<dyn rtdb_writer::shard::ShardPort>) -> Self {
+    pub async fn leased(mut self, home: &std::sync::Arc<dyn rtdb_shard::ShardPort>) -> Self {
         let shards = self.parts.iter().map(|part| part.shard).collect();
         let at = rtdb_value::coord::Version(self.cut.basis.position());
         self.lease = ReadLease::take(std::sync::Arc::clone(home), shards, at).await.ok().map(std::sync::Arc::new);

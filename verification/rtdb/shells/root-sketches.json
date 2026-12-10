@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/catalog_flush.rs"
+        "rust/crates/shard/src/catalog_flush.rs"
       ],
       "require": {
         "a shard's flush folds its publications into the head it planned them at": "async\\s*fn\\s*flush_shard\\((?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s*head\\s*=\\s*head\\.with_catalog\\(Arc::new\\(catalog\\)\\);\\s*let\\s*written\\s*=\\s*self\\.write\\(&head,\\s*&head\\.with_staged_allocations\\(\\)\\?\\)\\.await\\?;(?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s*head\\s*=\\s*Self::fold\\(head,\\s*&written\\.records,\\s*\\|_\\|\\s*folded_at\\)\\.await\\?;",
@@ -15,7 +15,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/sharded.rs"
+        "rust/crates/shard/src/sharded.rs"
       ],
       "require": {
         "home and every placed shard are looked at, as flush_all flushes them": "pub\\(crate\\)\\s*fn\\s*roots_overtaken\\(&self\\)\\s*->\\s*bool\\s*\\{\\s*self\\.writers\\.iter\\(\\)\\s*\\.filter\\(\\|\\(shard,\\s*writer\\)\\|\\s*\\*\\*shard\\s*==\\s*ShardId::HOME\\s*\\|\\|\\s*!writer\\.places\\(\\)\\.is_empty\\(\\)\\)\\s*\\.any\\(\\|\\(_,\\s*writer\\)\\|\\s*self\\.flush\\.drops_sketches\\(writer\\.head\\(\\)\\.catalog\\(\\)\\)\\)\\s*\\}[\\s\\S]*?pub\\s*async\\s*fn\\s*flush_all\\(&mut\\s*self\\)\\s*->\\s*Result<ShardRoot>\\s*\\{\\s*self\\.rest\\(\\)\\.await\\?;\\s*let\\s*shards:\\s*Vec<ShardId>\\s*=\\s*self\\.writers\\.iter\\(\\)\\s*\\.filter\\(\\|\\(shard,\\s*writer\\)\\|\\s*\\*\\*shard\\s*!=\\s*ShardId::HOME\\s*&&\\s*!writer\\.places\\(\\)\\.is_empty\\(\\)\\)",

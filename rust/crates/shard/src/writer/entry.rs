@@ -1,0 +1,78 @@
+//! What each kind of write adds to a shard writer's decision (SHARD-v1 §3): an ordinary transaction, or a granted
+//! serving write whose workload grant must outlive its decision.
+
+use std::borrow::Cow;
+
+use rtdb_tx::transact::GuardedWrite;
+use rtdb_value::{error::{Anomaly, Result}, labels::DecisionVisibility, timestamp::Timestamp};
+
+use super::ShardWriter;
+
+/// A request routed to a shard writer.
+pub enum ShardRequest {
+    /// An ordinary transaction.
+    Plain(GuardedWrite),
+    /// A transaction whose caller's authenticated effective visibility restricts what its decision may read: a decision
+    /// read of a row the visibility hides is refused `ProtectedRowUnreadable`, on this shard and on every shard a
+    /// cross-shard decision reads (SHARD-v2 §4). The visibility is the admitted caller's, never the request body's.
+    Restricted { transact: GuardedWrite, visibility: DecisionVisibility },
+    /// A serving write under a workload grant, refused once the grant expires before its decision.
+    Granted { transact: GuardedWrite, expiry: Timestamp },
+}
+
+impl ShardRequest {
+    /// `transact` admitted under `visibility`: an unrestricted visibility is an ordinary transaction.
+    pub fn admitted(transact: GuardedWrite, visibility: DecisionVisibility) -> Self {
+        if visibility.is_unrestricted() { Self::Plain(transact) } else { Self::Restricted { transact, visibility } }
+    }
+
+    /// The transaction the request runs.
+    pub fn transact(&self) -> &GuardedWrite {
+        match self {
+            Self::Plain(transact) | Self::Restricted { transact, .. } | Self::Granted { transact, .. } => transact,
+        }
+    }
+
+    /// The restricting visibility its decision reads under, `None` where the caller reads everything.
+    fn visibility(&self) -> Option<&DecisionVisibility> {
+        match self {
+            Self::Restricted { visibility, .. } => Some(visibility),
+            Self::Plain(_) | Self::Granted { .. } => None,
+        }
+    }
+}
+
+/// A request ready to decide.
+pub(super) struct Ready<'a> {
+    pub(super) transact: Cow<'a, GuardedWrite>,
+    pub(super) kind: Kind,
+    /// The restricting visibility the decision reads under (SHARD-v2 §4), the admitted caller's.
+    pub(super) visibility: Option<&'a DecisionVisibility>,
+}
+
+pub(super) enum Kind {
+    Plain,
+    Granted { expiry: Timestamp },
+}
+
+impl Kind {
+    /// A granted serving write's grant must outlive its decision.
+    pub(super) fn check_grant(&self, now: Timestamp) -> Result<()> {
+        match self {
+            Self::Granted { expiry } if now >= *expiry => Err(Anomaly::from_code(rtdb_writer::errors::WORKLOAD_GRANT,
+                "The workload grant expired before the writer decision")),
+            _ => Ok(()),
+        }
+    }
+}
+
+impl ShardWriter {
+    /// `request` ready to decide.
+    pub(super) fn ready<'a>(&self, request: &'a ShardRequest) -> Ready<'a> {
+        let visibility = request.visibility();
+        match request {
+            ShardRequest::Plain(transact) | ShardRequest::Restricted { transact, .. } => Ready { transact: Cow::Borrowed(transact), kind: Kind::Plain, visibility },
+            ShardRequest::Granted { transact, expiry } => Ready { transact: Cow::Borrowed(transact), kind: Kind::Granted { expiry: *expiry }, visibility },
+        }
+    }
+}

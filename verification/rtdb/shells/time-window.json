@@ -20,7 +20,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/port.rs"
+        "rust/crates/shard/src/port.rs"
       ],
       "require": {
         "an ask carries the window of its own submission to home": "Self\\s+\\{\\s+floor,\\s+time:\\s+TimeReq::Observed\\(floor\\.0\\),\\s+window:\\s+TimeWindow::of\\(request\\),\\s+global\\s+\\}"
@@ -28,7 +28,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/home.rs"
+        "rust/crates/shard/src/home.rs"
       ],
       "require": {
         "home hands a batch ask's window to its sequencer": "time:\\s+ask\\.time,\\s+window:\\s+ask\\.window,\\s+slots:\\s+Slots::One,",
@@ -47,7 +47,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/writer/cross.rs"
+        "rust/crates/shard/src/writer/cross.rs"
       ],
       "require": {
         "a plain write whose window the line has passed is refused by kind without reading a peer, and its Xact is a Refuse": "let\\s+decided\\s+=\\s+if\\s+grant\\.fit\\s+==\\s+WindowFit::Late\\s+\\&\\&\\s+request\\.adapter_submit\\(\\)\\.is_none\\(\\)\\s+\\{\\s+Ok\\(Decided::Answered\\(Err\\(Anomaly::from_code\\(rtdb_tx::errors::WINDOW_EXPIRED,"

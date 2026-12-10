@@ -13,7 +13,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/writer.rs"
+        "rust/crates/shard/src/writer.rs"
       ],
       "require": {
         "a shard admits a request within its share of U, the owners counted in the placement it holds (SHARD-v2 R60)": "self\\.unpublished\\.admit_within\\(request\\.admission_bytes\\(\\)\\?,\\s+max_l0,\\s+head\\.meta\\.shard_placement\\(\\)\\.owner_count\\(\\)\\)"

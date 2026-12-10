@@ -20,7 +20,7 @@ Source, bound in `shells/placed-row-keys.json`:
 - `tx/src/transact/db_writer.rs` `stage_over`: `Effect::DeletePlaced` stages `TransactionBuffer::delete_iid` at its
   own iid (`PlacedKeys.stageEffect`).
 - `tx/src/log_entry.rs` `{effect_masks, effect_commits_beyond_erasure}`, `tx/src/transact.rs`
-  `ResolvedTransact::{retaining_places, written_rows}` and `writer/src/multi/shard/writer.rs` `{row_places, home_only, may_gate}`: a
+  `ResolvedTransact::{retaining_places, written_rows}` and `shard/src/writer.rs` `{row_places, home_only, may_gate}`: a
   placed delete is a row write that never masks, commits beyond erasure, never gates a grant, is routed and retained by
   its iid's prefix, the place `TableIids::at` writes first.
 

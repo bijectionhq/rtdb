@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/writer/resolve.rs"
+        "rust/crates/shard/src/writer/resolve.rs"
       ],
       "require": {
         "home's resolution of a family erase asks a global grant, so it gates every shard but home through its version (SHARD-v2 \u00a75 V6', R5c)": "global:\\s*true\\s*\\}\\],\\s*\\};\\s*let\\s+granted\\s*=\\s*self\\.port\\.grant\\(ask\\)\\.await\\?;",
@@ -18,7 +18,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/writer.rs"
+        "rust/crates/shard/src/writer.rs"
       ],
       "require": {
         "a shard writer's hold of the family closure ends in its resolution hold (SHARD-v2 R5c)": "self\\.erasures\\s*=\\s*erasures;\\s*\\}\\s*self\\.hold_family_resolved\\(\\)\\.await\\s*\\}",
@@ -27,7 +27,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/exact.rs"
+        "rust/crates/shard/src/exact.rs"
       ],
       "require": {
         "a replay of home's log folds each resolution global into the rows the shard owns, as the live shard does (SHARD-v2 R5c)": "fold_table_free_meta\\(state,\\s*global\\.version,\\s*&global\\.sections\\)\\?;\\s*fold_resolution\\(state,\\s*buffers,\\s*global\\.version,\\s*&global\\.sections,\\s*own\\)\\.await",
@@ -36,7 +36,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/writer/cross.rs"
+        "rust/crates/shard/src/writer/cross.rs"
       ],
       "require": {
         "a kernel decision's unit seek reads the other shards' rows through the peer read rounds, not this shard's head alone (SHARD-v2 R5c)": "match\\s+peers\\s*\\{\\s*Some\\(peers\\)\\s*=>\\s*resolve_keys_across\\(pipeline,\\s*buffers,\\s*peers,\\s*head,\\s*keys,\\s*admission,\\s*decide\\)\\.await,"
@@ -44,7 +44,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/sharded.rs"
+        "rust/crates/shard/src/sharded.rs"
       ],
       "require": {
         "a database of shards resolves a family erase on home's writer with every writer at rest, then every shard folds it (SHARD-v2 R5c)": "self\\.resume\\(\\);\\s*self\\.rest\\(\\)\\.await\\?;\\s*let\\s+home\\s*=\\s*self\\.writers\\.get_mut\\(&ShardId::HOME\\)[\\s\\S]*?home\\.resolve_family\\(resolution\\)\\.await\\?;\\s*for\\s+writer\\s+in\\s+self\\.writers\\.values_mut\\(\\)\\s*\\{\\s*writer\\.catch_up\\(\\)\\.await\\?;"
@@ -61,7 +61,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/family.rs"
+        "rust/crates/shard/src/family.rs"
       ],
       "require": {
         "the shard follower's read-admission gate refuses retryably while a family erase's resolution is not folded (SHARD-v2 R5c)": "pub\\s+fn\\s+require_resolved_in\\(masks:\\s*&LineageErasures,\\s*placement:\\s*&ShardPlacement\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*if\\s+awaits_resolution\\(&masks\\.unresolved\\(\\),\\s*placement\\)\\s*\\{\\s*return\\s+Err\\(rtdb_value::error::Anomaly::from_code\\(crate::errors::FAMILY_ERASE_UNRESOLVED,",
@@ -112,7 +112,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/plane.rs"
+        "rust/crates/shard/src/plane.rs"
       ],
       "require": {
         "an erase by unit on a database of shards is acknowledged only once its ledger entry is written and its family-resolution due armed (SHARD-v2 R5c)": "Ok\\(receipt\\)\\s+if\\s+receipt\\.erasure\\.is_some\\(\\)\\s*=>\\s*database\\.ledger_sharded_erase\\(receipt\\)\\.await"
@@ -120,7 +120,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/sharded.rs"
+        "rust/crates/shard/src/sharded.rs"
       ],
       "require": {
         "a sharded erase writes its owed ledger entry, which arms the family-resolution due, then reports its dues (SHARD-v2 R5c)": "self\\.applied_through\\(receipt\\.basis\\.position\\(\\)\\)\\.await\\?;\\s*self\\.erasure_work\\(\\)\\.finish_owed_erasure\\(\\)\\.await\\?;\\s*self\\.erasure\\(\\)\\.report_due\\(\\)\\.await;"
@@ -128,7 +128,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/plane.rs"
+        "rust/crates/shard/src/plane.rs"
       ],
       "require": {
         "the plane resolves a family erase through the runtime's home writer (SHARD-v2 R5c)": "async\\s+fn\\s+resolve_family\\(&self,\\s*core:\\s*&mut\\s+WriterCore,\\s*resolution:\\s*&FamilyResolution\\)\\s*->\\s*Result<Receipt>\\s*\\{\\s*core\\.resolve_sharded_family\\(resolution\\)\\.await\\s*\\}"

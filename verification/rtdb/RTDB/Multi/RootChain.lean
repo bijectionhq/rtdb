@@ -23,12 +23,12 @@ Laws:
 - a failed chain read appends no `RootPublish`, and its version leaves the outstanding set unappended: a hole.
 
 Production correspondence (`shells/root-chain.json`):
-- `rust/crates/writer/src/multi/shard/home.rs`: `Home::{append_exclusive, append_rooted}`, `sealed_root`;
-- `rust/crates/writer/src/multi/shard/home_log.rs`: `SegmentHomeLog::chain` (and `HomeLog::chain`'s refusal);
-- `rust/crates/writer/src/multi/shard/catalog_flush.rs`: `CatalogFlush::flush_home` (the `RootPublish` at the beacon,
+- `rust/crates/shard/src/home.rs`: `Home::{append_exclusive, append_rooted}`, `sealed_root`;
+- `rust/crates/shard/src/home_log.rs`: `SegmentHomeLog::chain` (and `HomeLog::chain`'s refusal);
+- `rust/crates/shard/src/catalog_flush.rs`: `CatalogFlush::flush_home` (the `RootPublish` at the beacon,
   the anchor moved to `(sealed, bound.lsn)`);
 - `rust/crates/writer/src/multi/flush.rs`: `FlushRead::{chain_from, chain_at}`;
-- `rust/crates/writer/src/multi/shard/sharded.rs`: `start_shards` takes the anchor from `chain_from`.
+- `rust/crates/shard/src/sharded.rs`: `start_shards` takes the anchor from `chain_from`.
 The unit test `shards_flush_into_their_own_catalogs_and_home_publishes_the_root_of_roots_a_replay_opens`
 (`rust/crates/writer/src/multi/tests/seated.rs`) checks the sealed chain against a link over the log.
 -/

@@ -37,7 +37,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/writer.rs"
+        "rust/crates/shard/src/writer.rs"
       ],
       "require": {
         "a live shard applies a shipped transaction's metadata that names no row and its declared placements": "if\\s*let\\s*Some\\(TransactionRecord::Tx\\(tx\\)\\)\\s*=\\s*TransactionRecord::from_entry\\(\\&global\\.sections\\)\\?\\s*\\{\\s*self\\.pipeline\\.fold_global\\(tx\\.metadata\\(\\),\\s*global\\.version\\.0,\\s*tx\\.receipt\\(\\)\\.system_time\\)\\?;[\\s\\S]*?let\\s*placements\\s*=\\s*tx\\.declared_placements\\(\\);\\s*if\\s*!placements\\.is_empty\\(\\)\\s*\\{\\s*self\\.rebase\\(self\\.pipeline\\.durable\\(\\)\\.head\\(\\)\\.with_declared_placements\\(\\&placements\\)\\?\\)\\?;\\s*\\}",
@@ -46,7 +46,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/home.rs"
+        "rust/crates/shard/src/home.rs"
       ],
       "require": {
         "home's own global ask is outstanding and armed at its version": "outstanding\\.insert\\(grant\\.version\\);[\\s\\S]*?if\\s*ask\\.shard\\s*==\\s*ShardId::HOME\\s*\\{\\s*for\\s*\\(grant,\\s*ask\\)\\s*in\\s*grants\\.iter\\(\\)\\.zip\\(\\&ask\\.asks\\)\\s*\\{\\s*if\\s*ask\\.global\\s*\\{[\\s\\S]*?state\\.armed\\.insert\\(grant\\.version,\\s*Reach::Visible\\);",
@@ -66,7 +66,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/exact.rs"
+        "rust/crates/shard/src/exact.rs"
       ],
       "require": {
         "a replay folds a global transaction's metadata that names no row and its declared placements": "let\\s+Some\\(TransactionRecord::Tx\\(tx\\)\\)\\s*=\\s*rtdb_tx::transact::TransactionRecord::from_entry\\(sections\\)\\?\\s*else\\s*\\{\\s*return\\s*Ok\\(\\(\\)\\)\\s*\\};\\s*state\\.fold_global\\(tx\\.metadata\\(\\),\\s*version\\.0,\\s*tx\\.receipt\\(\\)\\.system_time\\)\\?;\\s*state\\.fold_declared_placements\\(&tx\\)\\?;"

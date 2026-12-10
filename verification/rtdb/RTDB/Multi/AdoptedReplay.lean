@@ -31,8 +31,8 @@ Production correspondence (`shells/adopted-replay.json`):
 - `rust/crates/tx/src/replay.rs`: `Committed::{open_shard, rooted_through, rooted, read_stream, make_resident,
   fold_adopted}`, the `Adopted` arm of `Committed::apply`.
 - `rust/crates/tx/src/transact.rs`: `ResolvedTransact::retaining_places`, `class_of`, `row_place`.
-- `rust/crates/writer/src/multi/shard/writer/adoption.rs`: `ShardWriter::apply_tail`.
-- `rust/crates/writer/src/multi/shard/topology.rs`: `adopt` (`log.tail`, the `unapplied` filter).
+- `rust/crates/shard/src/writer/adoption.rs`: `ShardWriter::apply_tail`.
+- `rust/crates/shard/src/topology.rs`: `adopt` (`log.tail`, the `unapplied` filter).
 - `rust/crates/fold-persisted/src/head.rs`: `HeadState::shard_root_head` (the opened cut sits at the root's frontier).
 
 Not modelled: home's global records, which the replay folds where they lie in the log and `apply_tail` interleaves by

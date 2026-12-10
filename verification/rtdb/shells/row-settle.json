@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/home_log.rs"
+        "rust/crates/shard/src/home_log.rs"
       ],
       "require": {
         "a shard's append settles the deadline edits of its frames through the shared deadline writer, which reserves each keeper append's roots over the earlier ones' and settles them in order once acknowledged (SHARD-v2 R12, R16)": "DeadlineEdits::of_frame\\(&frame\\.record,\\s*&frame\\.sections\\)\\?[\\s\\S]*?DeadlineBatch::from_frames\\(edited\\)[\\s\\S]*?DeadlineWriter::of_shard\\([\\s\\S]*?\\);\\s*writer\\.append\\(&batch,\\s*&records,\\s*AppendKind::Other\\)\\.await\\.map_err\\(\\|error\\|\\s*attempt_anomaly\\(error\\.into_attempt\\(\\)\\)\\)",
@@ -23,7 +23,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/writer/cross.rs"
+        "rust/crates/shard/src/writer/cross.rs"
       ],
       "require": {
         "the folded deadline table is read on every shard, since each shard folds the markers of the rows it owns (SHARD-v2 R12)": "ReadKey::Range\\s*\\{\\s*table,\\s*\\.\\.\\s*\\}\\s*\\|\\s*ReadKey::Seek\\s*\\{\\s*table,\\s*\\.\\.\\s*\\}\\s*if\\s*\\*table\\s*==\\s*deadlines\\s*=>\\s*every\\.iter\\(\\)\\.copied\\(\\)\\.collect\\(\\),"
@@ -31,7 +31,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/own_db.rs"
+        "rust/crates/shard/src/own_db.rs"
       ],
       "require": {
         "a shard database settles into the deadline sink its owner gave it (SHARD-v2 R12)": "if let Some\\(deadlines\\) = &self\\.deadlines \\{\\s*segment = segment\\.with_deadlines\\(deadlines\\.clone\\(\\)\\);\\s*\\}"
@@ -39,7 +39,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/runtime.rs"
+        "rust/crates/shard/src/runtime.rs"
       ],
       "require": {
         "home's own log settles the deadlines its frames edit (SHARD-v2 R12)": "if let Some\\(deadlines\\) = self\\.shard_deadlines\\(\\) \\{\\s*segment = segment\\.with_deadlines\\(deadlines\\);\\s*\\}"

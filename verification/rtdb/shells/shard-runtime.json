@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/lane.rs"
+        "rust/crates/shard/src/lane.rs"
       ],
       "require": {
         "a request answered Moved is routed again at most REROUTES times": "pub\\s*const\\s*REROUTES:\\s*usize\\s*=\\s*2;",
@@ -14,7 +14,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/writer.rs"
+        "rust/crates/shard/src/writer.rs"
       ],
       "require": {
         "a writer answers Moved before applying a request its own map gives another shard, or a home-only one off home": "let\\s*owner\\s*=\\s*placement\\.owner\\(request\\.anchor\\);\\s*if\\s*owner\\.shard\\s*!=\\s*self\\.shard\\s*\\{\\s*return\\s*Err\\(moved\\(placement\\.version\\(\\),\\s*owner\\.shard\\)\\);\\s*\\}\\s*if\\s*self\\.shard\\s*!=\\s*ShardId::HOME\\s*\\&\\&\\s*home_only\\(request\\)\\s*\\{\\s*return\\s*Err\\(moved\\(placement\\.version\\(\\),\\s*ShardId::HOME\\)\\);"
@@ -22,7 +22,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/sharded.rs"
+        "rust/crates/shard/src/sharded.rs"
       ],
       "require": {
         "a split's receiver opens from the giver's root at its frontier": "pub\\s*async\\s*fn\\s*split\\(\\&mut\\s*self,\\s*giver:\\s*ShardId,\\s*receiver:\\s*ShardId,\\s*places:\\s*Vec<PlaceRange>\\)\\s*\\->\\s*Result<Handoff>\\s*\\{[\\s\\S]*?let\\s*frontier\\s*=\\s*if\\s*giver\\s*==\\s*ShardId::HOME\\s*\\{\\s*self\\.publish\\(\\)\\.await\\?\\.frontier\\s*\\}\\s*else\\s*\\{\\s*self\\.flush_shard\\(giver\\)\\.await\\?\\.frontier\\s*\\};[\\s\\S]*?let\\s*giving",
@@ -36,7 +36,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/runtime.rs"
+        "rust/crates/shard/src/runtime.rs"
       ],
       "require": {
         "a database of one shard builds no runtime": "if\\s*shards\\.get\\(\\)\\s*==\\s*1\\s*\\{\\s*return\\s*Err\\(Anomaly::from_code\\(crate::errors::SHARD_UNSUPPORTED,",

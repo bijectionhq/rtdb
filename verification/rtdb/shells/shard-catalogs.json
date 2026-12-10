@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/catalog_flush.rs"
+        "rust/crates/shard/src/catalog_flush.rs"
       ],
       "require": {
         "a shard's root is written under its own catalog id": "let\\s*id\\s*=\\s*catalog_id\\(self\\.database,\\s*shard\\);\\s*let\\s*catalog\\s*=\\s*if\\s*head\\.catalog\\(\\)\\.database_id\\(\\)\\s*==\\s*id\\s*\\{\\s*head\\.catalog\\(\\)\\.as_ref\\(\\)\\.clone\\(\\)\\s*\\}\\s*else\\s*\\{\\s*head\\.catalog\\(\\)\\.with_catalog_id\\(id\\)\\s*\\};",
@@ -27,7 +27,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/home.rs"
+        "rust/crates/shard/src/home.rs"
       ],
       "require": {
         "a group takes the log only with no group holding it and no begun record in flight": "if\\s*!state\\.appending\\s*\\&\\&\\s*state\\.begun\\.is_empty\\(\\)\\s*\\{\\s*state\\.appending\\s*=\\s*true;",

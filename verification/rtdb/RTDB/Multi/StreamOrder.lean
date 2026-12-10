@@ -25,7 +25,7 @@ each coordinate finds the other.
 (f) At N = 1 `require_aligned` refuses a negative offset, another stream or a nonzero ordinal.
 
 Production correspondence (`shells/stream-order.json`):
-- `rust/crates/writer/src/multi/shard/home.rs`: `Home::admit_batch` (`framesFit`), `Home::append_group` (the deferral,
+- `rust/crates/shard/src/home.rs`: `Home::admit_batch` (`framesFit`), `Home::append_group` (the deferral,
   `frames.sort_by_key`), `HomeState::streams`.
 - `rust/crates/log/src/frame_header.rs`: `FrameHeader::{encode, decode}` (`encodeOffset`, `decodeOffset`), `signed`,
   `nonzero`, `FrameCoordinates::require_aligned`.

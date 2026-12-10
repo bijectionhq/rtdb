@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/sharded.rs"
+        "rust/crates/shard/src/sharded.rs"
       ],
       "require": {
         "a wake with a shard seated on another node opens the front before the runtime serves": "sharded\\.serve_seated_elsewhere\\(\\);\\s*self\\.install_plane\\(Box::new\\(sharded\\)\\)",
@@ -13,7 +13,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/serving.rs"
+        "rust/crates/shard/src/serving.rs"
       ],
       "require": {
         "the writer's runtime closes the front it opened when it parks or drops": "impl\\s+Drop\\s+for\\s+FrontLease\\s*\\{\\s*fn\\s+drop\\(&mut\\s+self\\)\\s*\\{\\s*self\\.serving\\.close\\(self\\.database\\);\\s*\\}"
@@ -50,7 +50,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/seated.rs"
+        "rust/crates/shard/src/seated.rs"
       ],
       "require": {
         "a seated node starts exactly the shards placement seats on it by the one start rule": "\\.filter\\(\\|shard\\|\\s*starts_on\\(Some\\(node\\),\\s*placement\\.seat_of\\(\\*shard\\)\\)\\)",
@@ -120,7 +120,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/remote_topology.rs"
+        "rust/crates/shard/src/remote_topology.rs"
       ],
       "require": {
         "a remote split records the seat intent before its Place and stops if the append fails": "seating\\.record\\(receiver,\\s*named,\\s*seat,\\s*epoch\\)\\.await\\?;\\s*\\}\\s*let\\s+Bound\\s*\\{\\s*through,\\s*\\.\\.\\s*\\}\\s*=\\s*home\\.place_seated\\(",
@@ -129,7 +129,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/sharded.rs"
+        "rust/crates/shard/src/sharded.rs"
       ],
       "require": {
         "a split to another node goes through the seat journal when the node has one": "split_remote\\(&self\\.home,\\s*self\\.log\\.as_ref\\(\\),\\s*giver,\\s*receiver,\\s*places,\\s*node,\\s*seating\\)"

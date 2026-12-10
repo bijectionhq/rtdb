@@ -11,7 +11,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/remote_topology.rs"
+        "rust/crates/shard/src/remote_topology.rs"
       ],
       "require": {
         "a split seats the receiver's writer in the Place that gives it its ranges": "home\\.place_seated\\(places\\.clone\\(\\),\\s*receiver,\\s*epoch,\\s*seat\\.to_owned\\(\\)\\)",
@@ -20,7 +20,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/home.rs"
+        "rust/crates/shard/src/home.rs"
       ],
       "require": {
         "a seated Place is the one record that carries the seat": "pub\\s+async\\s+fn\\s+place_seated\\([^)]*\\)\\s*->\\s*Result<Bound>\\s*\\{\\s*self\\.place_record\\(places,\\s*shard,\\s*epoch,\\s*Some\\(seat\\),\\s*true\\)\\.await\\s*\\}",
@@ -30,7 +30,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/sharded.rs"
+        "rust/crates/shard/src/sharded.rs"
       ],
       "require": {
         "a split that runs here seats its receiver on this node in its Place": "split_seated\\(&self\\.home,\\s*giving,\\s*receiver,\\s*places\\.clone\\(\\),\\s*self\\.node\\.clone\\(\\)\\)",
@@ -63,7 +63,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/plane.rs"
+        "rust/crates/shard/src/plane.rs"
       ],
       "require": {
         "start_shards_with sets the count and calls the one start_shards": "core\\.set_shards\\(shards\\);\\s*core\\.start_shards\\(self\\)\\.await"

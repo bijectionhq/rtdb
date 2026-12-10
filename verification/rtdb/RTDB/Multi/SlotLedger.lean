@@ -61,11 +61,11 @@ Production correspondence (`shells/xact-ledger.json`; `SlotLedger::holds`, the g
 (`Home::{begin_record, begin_waiting, begin_global_after_slot, place, place_record}`, `fork::restore`) are also bound in
 `shells/xact-hold.json`, `take_granted`'s fold of the pushed frames in `shells/xact-hold.json` and
 `shells/global-gate.json`):
-- `rust/crates/writer/src/multi/shard/xacts.rs`: `XactLedger::{open, may_end, record, admit, landed, decide, refused,
+- `rust/crates/shard/src/xacts.rs`: `XactLedger::{open, may_end, record, admit, landed, decide, refused,
   installed, open_through, resumed}`.
-- `rust/crates/writer/src/multi/shard/home.rs`: `Home::{behalf_batch, admit_batch, append_group, fence, install_end,
+- `rust/crates/shard/src/home.rs`: `Home::{behalf_batch, admit_batch, append_group, fence, install_end,
   complete_through, grant_for, grant_slot_for}`, `<Home as ShardPort>::completeness`, `HomeResume::of_frames`.
-- `rust/crates/writer/src/multi/shard/lane.rs`: `drive` (an idle participant folds what home appended on its behalf).
+- `rust/crates/shard/src/lane.rs`: `drive` (an idle participant folds what home appended on its behalf).
 -/
 
 namespace RTDB.Multi.SlotLedger

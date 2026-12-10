@@ -14,7 +14,7 @@ pub struct AppliedProgress(AppliedWatch, Vec<ShardWake>);
 
 /// One shard writer's progress, and the head a waiter last saw.
 struct ShardWake {
-    reader: rtdb_writer::shard::ShardReader,
+    reader: rtdb_shard::ShardReader,
     seen: rtdb_value::coord::Version,
 }
 
@@ -25,7 +25,7 @@ impl AppliedProgress {
 
     /// This progress, also woken by each of `readers`' writers applying a version (SHARD-v1 §4). At one shard there
     /// are none, and only home's applied position wakes it.
-    pub fn with_shards(mut self, readers: impl IntoIterator<Item = rtdb_writer::shard::ShardReader>) -> Self {
+    pub fn with_shards(mut self, readers: impl IntoIterator<Item = rtdb_shard::ShardReader>) -> Self {
         self.1 = readers.into_iter().map(|reader| ShardWake { seen: reader.applied(), reader }).collect();
         self
     }

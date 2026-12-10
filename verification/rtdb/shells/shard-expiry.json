@@ -11,7 +11,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/writer/cross.rs"
+        "rust/crates/shard/src/writer/cross.rs"
       ],
       "require": {
         "a cross-shard decision that answers or errors, a refusal Expired among them, writes no share, so its Xact is a Refuse every participant copies (SHARD-v2 X3)": "Ok\\(Decision::Answer\\(receipt\\)\\)\\s*=>\\s*return\\s*Ok\\(Decided::Answered\\(Ok\\(receipt\\)\\)\\),\\s*Ok\\(Decision::NotYet\\s*\\{\\s*retry_after\\s*\\}\\)\\s*=>\\s*\\{\\s*return\\s*Ok\\(Decided::Answered\\(Err\\(rtdb_tx::decide::window_pending\\(retry_after\\)\\)\\)\\);\\s*\\}\\s*Ok\\(Decision::NeedReads\\(_\\)\\)\\s*=>\\s*\\{\\s*return\\s*Err\\(Anomaly::from_code\\(rtdb_fold_persisted::errors::TRANSACTION_ORDER,\\s*\"A\\s*decision\\s*asked\\s*for\\s*reads\\s*after\\s*its\\s*read\\s*rounds\\s*ended\"\\)\\);\\s*\\}\\s*Err\\(error\\)\\s*=>\\s*return\\s*Ok\\(Decided::Answered\\(Err\\(error\\)\\)\\),"

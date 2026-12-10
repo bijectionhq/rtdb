@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/home.rs"
+        "rust/crates/shard/src/home.rs"
       ],
       "require": {
         "of_frames takes the highest version and time its log names": "resume\\.last\\s*=\\s*resume\\.last\\.max\\(version\\);\\s*resume\\.stream\\s*=\\s*Some\\(resume\\.stream\\.map_or\\(version,\\s*\\|head\\|\\s*head\\.max\\(version\\)\\)\\);\\s*resume\\.observe\\(\\&frame\\.record,\\s*\\&frame\\.sections\\)\\?;[\\s\\S]*?if\\s*let\\s*Some\\(tx\\)\\s*=\\s*tx\\s*\\{\\s*let\\s*time\\s*=\\s*tx\\.receipt\\(\\)\\.system_time;\\s*self\\.last_time\\s*=\\s*Some\\(self\\.last_time\\.map_or\\(time,\\s*\\|last\\|\\s*last\\.max\\(time\\)\\)\\);",
@@ -25,7 +25,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard.rs"
+        "rust/crates/shard/src/lib.rs"
       ],
       "require": {
         "a reseated home runs above the old home's epoch and every epoch the log names": "let\\s*\\(resume,\\s*meta\\)\\s*=\\s*HomeResume::of_frames\\(\\&log\\.frames\\(\\),\\s*meta\\)\\?;[\\s\\S]*?let\\s*epoch\\s*=\\s*WriterEpoch\\(previous\\.home_epoch\\(\\)\\.0\\.max\\(resume\\.home_epoch\\)\\.saturating_add\\(1\\)\\);\\s*Home::resuming\\("
@@ -33,7 +33,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/runtime.rs"
+        "rust/crates/shard/src/runtime.rs"
       ],
       "require": {
         "the runtime's home resumes above the newest stream head at its head's time, and not at one shard": "if\\s*shards\\.get\\(\\)\\s*==\\s*1\\s*\\{\\s*return\\s*Err\\(Anomaly::from_code\\(crate::errors::SHARD_UNSUPPORTED,\\s*\"A\\s*database\\s*of\\s*one\\s*shard\\s*runs\\s*today's\\s*writer\\s*and\\s*no\\s*shard\\s*runtime\"\\)\\);\\s*\\}[\\s\\S]*?let\\s*last\\s*=\\s*match\\s*home_stream\\s*\\{\\s*Some\\(last\\)\\s*=>\\s*last,\\s*None\\s*=>\\s*stream\\.version\\(head\\)\\?,\\s*\\};[\\s\\S]*?let\\s*resume\\s*=\\s*HomeResume\\s*\\{\\s*stream:\\s*home_stream,\\s*\\.\\.HomeResume::after\\(last,\\s*Some\\(durable\\.head\\(\\)\\.cut\\(\\)\\.system_time\\)\\)\\s*\\};[\\s\\S]*?let\\s*home\\s*=\\s*Home::resuming\\(Arc::clone\\(\\&log\\)\\s*as\\s*Arc<dyn\\s*HomeLog>,\\s*stream,\\s*epoch,\\s*meta,\\s*resume\\)\\?;"
@@ -41,7 +41,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/home.rs"
+        "rust/crates/shard/src/home.rs"
       ],
       "forbid": {
         "a resumed home rebuilds its shipped globals only from its log's frames, never by a later restore": "fn\\s+restore_globals\\b"

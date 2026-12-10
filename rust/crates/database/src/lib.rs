@@ -101,7 +101,7 @@ struct Followed {
     /// table by one lease at home, which each owner's seat reads before it trims. `None` where the node reaches home by none, and
     /// its reads of a placed table's SQL sections then refuse `rtdb.shard/pin-missing`. Set at most once, so a handle opened before
     /// its database was sharded gains its port without being reopened ([`DatabaseHandle::attach_home_port`]).
-    home: std::sync::OnceLock<Arc<dyn rtdb_writer::shard::ShardPort>>,
+    home: std::sync::OnceLock<Arc<dyn rtdb_shard::ShardPort>>,
 }
 
 /// What an attachment's database reports to the node's health checks.
@@ -127,7 +127,7 @@ impl DatabaseHandle {
     }
 
     /// This follower reaching home through `port`, so its reads across shards hold their cut by a read lease there.
-    pub fn with_home_port(self, port: Arc<dyn rtdb_writer::shard::ShardPort>) -> Self {
+    pub fn with_home_port(self, port: Arc<dyn rtdb_shard::ShardPort>) -> Self {
         self.attach_home_port(port);
         self
     }
@@ -135,7 +135,7 @@ impl DatabaseHandle {
     /// Gives this follower its port to home, once: the first call wins and every later or concurrent call is a no-op, so a database
     /// holds one port however many reads or placement changes race to attach it. Whether this call attached it; `false` for a handle
     /// that follows none.
-    pub fn attach_home_port(&self, port: Arc<dyn rtdb_writer::shard::ShardPort>) -> bool {
+    pub fn attach_home_port(&self, port: Arc<dyn rtdb_shard::ShardPort>) -> bool {
         self.follower.as_ref().is_some_and(|followed| followed.home.set(port).is_ok())
     }
 

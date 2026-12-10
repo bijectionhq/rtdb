@@ -24,7 +24,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/ranked.rs"
+        "rust/crates/shard/src/ranked.rs"
       ],
       "require": {
         "a place's statistics are read from the owner the cut routed it to, at the cut's version (SHARD-v2 ix-stats, R36)": "self\\.cut\\.part\\(\\*shard\\)\\.map\\(PinnedShard::head\\)",

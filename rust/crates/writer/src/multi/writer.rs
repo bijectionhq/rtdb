@@ -1,5 +1,5 @@
 mod ports;
-pub(in crate::multi) mod row_deadlines;
+pub mod row_deadlines;
 
 use rtdb_tx::transaction_api::{PHYSICAL_ERASURE, TIMED_TRANSACT, TRANSACT_REQUIRES};
 use rtdb_log::no_writer;

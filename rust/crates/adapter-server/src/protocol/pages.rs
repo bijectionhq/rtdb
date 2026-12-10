@@ -265,13 +265,13 @@ pub fn cut_evidence(frame_digest: Option<[u8; 32]>, sealed: Option<proto::SealEv
 
 /// [`cut_evidence`] with the certificate of a cut across owners (SHARD-v2 R58), where the read had one.
 pub fn certified_cut_evidence(
-    frame_digest: Option<[u8; 32]>, sealed: Option<proto::SealEvidence>, certificate: Option<&rtdb_writer::shard::CutCertificate>,
+    frame_digest: Option<[u8; 32]>, sealed: Option<proto::SealEvidence>, certificate: Option<&rtdb_shard::CutCertificate>,
 ) -> proto::ReadCutEvidence {
     proto::ReadCutEvidence { certificate: certificate.map(certificate_message), ..cut_evidence(frame_digest, sealed) }
 }
 
 /// A cut certificate as the wire carries it.
-pub fn certificate_message(certificate: &rtdb_writer::shard::CutCertificate) -> proto::CutCertificate {
+pub fn certificate_message(certificate: &rtdb_shard::CutCertificate) -> proto::CutCertificate {
     proto::CutCertificate {
         version: certificate.version.0,
         mark_w: certificate.mark.w.0,
@@ -286,8 +286,8 @@ pub fn certificate_message(certificate: &rtdb_writer::shard::CutCertificate) -> 
 }
 
 /// The certificate a wire message carries, `None` where a field is malformed.
-pub fn certificate_of(message: &proto::CutCertificate) -> Option<rtdb_writer::shard::CutCertificate> {
-    use rtdb_writer::shard::{CutCertificate, MarkEvidence, OwnerSeal, SealedHead};
+pub fn certificate_of(message: &proto::CutCertificate) -> Option<rtdb_shard::CutCertificate> {
+    use rtdb_shard::{CutCertificate, MarkEvidence, OwnerSeal, SealedHead};
     let version = rtdb_value::coord::Version;
     Some(CutCertificate {
         version: version(message.version),
@@ -317,7 +317,7 @@ mod tests {
     #[test]
     fn a_cut_certificate_round_trips_the_wire_and_a_short_database_id_does_not() {
         use rtdb_format::log_record::shard::ShardId;
-        use rtdb_writer::shard::{CutCertificate, MarkEvidence, OwnerSeal, SealedHead};
+        use rtdb_shard::{CutCertificate, MarkEvidence, OwnerSeal, SealedHead};
         let certificate = CutCertificate {
             version: rtdb_value::coord::Version(20),
             mark: MarkEvidence { w: rtdb_value::coord::Version(24), last_grant: [(ShardId(1), rtdb_value::coord::Version(18))].into() },

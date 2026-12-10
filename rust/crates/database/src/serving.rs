@@ -898,7 +898,7 @@ impl MultiFollower {
 /// Home's clock over the version line for a feed that reads some owners only (SHARD-v2 R58): the time home granted at a version,
 /// whichever stream holds the batch there, as a pinned cut reads it (`ShardReader::cut_time`).
 struct HomeLine<'a> {
-    reads: &'a rtdb_writer::shard::ShardReads,
+    reads: &'a rtdb_shard::ShardReads,
 }
 
 #[async_trait::async_trait]

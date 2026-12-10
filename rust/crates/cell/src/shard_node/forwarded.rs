@@ -10,7 +10,7 @@ use rtdb_net::{NetStream, timeout};
 use rtdb_tx::transact::{Receipt, TransactState, peer as codec, read_until};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{error::{Anomaly, Result}, id::Place};
-use rtdb_writer::shard::{ShardHandle, ShardRequest, is_moved};
+use rtdb_shard::{ShardHandle, ShardRequest, is_moved};
 use uuid::Uuid;
 
 use super::{ForwardedSeat, NodeShards, SeatObservation, SeatReply};

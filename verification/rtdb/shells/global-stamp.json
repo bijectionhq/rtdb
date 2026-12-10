@@ -52,7 +52,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/exact.rs"
+        "rust/crates/shard/src/exact.rs"
       ],
       "require": {
         "an exact image folds a global transaction's metadata at its version and the time it took": "fn\\s*fold_table_free_meta\\(state:\\s*&mut\\s*TransactState,\\s*version:\\s*Version,\\s*sections:\\s*&rtdb_history::Entry\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*let\\s*Some\\(TransactionRecord::Tx\\(tx\\)\\)\\s*=\\s*rtdb_tx::transact::TransactionRecord::from_entry\\(sections\\)\\?\\s*else\\s*\\{\\s*return\\s*Ok\\(\\(\\)\\)\\s*\\};\\s*state\\.fold_global\\(tx\\.metadata\\(\\),\\s*version\\.0,\\s*tx\\.receipt\\(\\)\\.system_time\\)\\?;"
@@ -60,7 +60,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/writer.rs"
+        "rust/crates/shard/src/writer.rs"
       ],
       "require": {
         "a live shard writer folds a global transaction's metadata at its version and the time it took": "async\\s*fn\\s*apply_global\\(&mut\\s*self,\\s*global:\\s*&GlobalRecord\\)\\s*->\\s*Result<\\(\\)>\\s*\\{(?:(?!\\n    \\}\\n)[\\s\\S])*?if\\s+let\\s+Some\\(TransactionRecord::Tx\\(tx\\)\\)\\s*=\\s*TransactionRecord::from_entry\\(&global\\.sections\\)\\?\\s*\\{\\s*self\\.pipeline\\.fold_global\\(tx\\.metadata\\(\\),\\s*global\\.version\\.0,\\s*tx\\.receipt\\(\\)\\.system_time\\)\\?;"

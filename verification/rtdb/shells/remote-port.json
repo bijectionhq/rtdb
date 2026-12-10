@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/home_side.rs"
+        "rust/crates/shard/src/home_side.rs"
       ],
       "require": {
         "a grant is answered from home's memo under its call key": "cell\\.get_or_try_init\\(\\|\\| self\\.local\\.grant\\(key, ask\\)\\)\\.await",
@@ -23,7 +23,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/own_log.rs"
+        "rust/crates/shard/src/own_log.rs"
       ],
       "require": {
         "a port keys each batch grant under its own call number": "self\\.keyed\\(\\|key\\| home\\.grant_batch\\(key, ask\\.clone\\(\\), reports\\)\\)",
@@ -35,7 +35,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/remote_topology.rs"
+        "rust/crates/shard/src/remote_topology.rs"
       ],
       "require": {
         "Prepare is appended only while the shard is not already prepared": "Some\\(database\\)\\s+if\\s+databases\\.reader\\(database\\)\\.await\\.is_ok\\(\\)\\s*=>\\s*database,\\s*_\\s*=>\\s*\\{\\s*let\\s+\\(pending",
@@ -62,7 +62,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/remote_peers.rs"
+        "rust/crates/shard/src/remote_peers.rs"
       ],
       "require": {
         "a remote participant is read at its durable end, above its root's frontier": "own_tail\\(log, shard, listed\\.frontier, limit\\)",
@@ -84,7 +84,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/sharded.rs"
+        "rust/crates/shard/src/sharded.rs"
       ],
       "require": {
         "home's endpoint is built once, when the writer opens the front for a shard seated elsewhere": "self\\.endpoint\\.get_or_init\\(\\|\\| Arc::new\\(super::HomeEndpoint::new\\("
@@ -163,7 +163,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/runtime.rs"
+        "rust/crates/shard/src/runtime.rs"
       ],
       "require": {
         "a database of one shard builds no shard runtime, so no endpoint and no listener": "if shards\\.get\\(\\) == 1 \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::SHARD_UNSUPPORTED"
@@ -174,7 +174,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/writer/cross.rs"
+        "rust/crates/shard/src/writer/cross.rs"
       ],
       "require": {
         "a cross-shard decision asks X2 through home's Mark and completeness, as for a participant on another machine": "while !super::super::remote_peers::answers\\(self\\.port\\.as_ref\\(\\), shard, self\\.before\\)\\.await\\?"

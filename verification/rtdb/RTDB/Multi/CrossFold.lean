@@ -35,8 +35,8 @@ Production correspondence (`shells/cross-fold.json`):
   `cross_shard` (`crossShard`), `adopted_frame` (rooted at the giver frame's version, folded at the slot).
 - `rust/crates/tx/src/log_entry.rs`: `masking`, `commits_beyond_erasure` (`classify`), `share_transaction` and
   `share_for` (`none` refused `rtdb.shard/share-invalid`).
-- `rust/crates/writer/src/multi/shard/writer.rs`: `stream_record` (`foldVersion`).
-- `rust/crates/writer/src/multi/shard/exact.rs`: `folds_at` (`foldVersion`) and `fold_exact`'s `Apply` arm.
+- `rust/crates/shard/src/writer.rs`: `stream_record` (`foldVersion`).
+- `rust/crates/shard/src/exact.rs`: `folds_at` (`foldVersion`) and `fold_exact`'s `Apply` arm.
 -/
 
 namespace RTDB.Multi.CrossFold

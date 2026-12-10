@@ -39,7 +39,8 @@ use rtdb_store::register::CasOutcome;
 use rtdb_value::coord::DatabaseId;
 use rtdb_value::error::{Anomaly, HEAD_MOVED, NOT_HELD, Result};
 use rtdb_value::timestamp::Timestamp;
-use rtdb_writer::{Roll, SeatGrant, shard::WriterShards as _};
+use rtdb_writer::{Roll, SeatGrant};
+use rtdb_shard::WriterShards as _;
 use sha2::{Digest, Sha256};
 
 use rtdb_format::census::CensusRegister;

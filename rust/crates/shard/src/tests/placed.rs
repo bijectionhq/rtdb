@@ -1,0 +1,340 @@
+//! A typed table placed across shards by its keys' place (SHARD-v2): a single-owner submission is decided on the shard that
+//! owns the place its rows lie at, a stale route answers `Moved`, and one that reaches the places of several owners is a
+//! cross-shard transaction (§4) its anchor's owner coordinates: it commits on every owner or refuses on every owner. A
+//! definition, a drop and an erase by unit are global records (V6') decided at home. A table with no `place_by` stays
+//! home's, which every other typed test of this crate exercises.
+//!
+//! The expected places are those the one placer gives the table's placement ([`place_in`]), so no test names a place by
+//! hand: each picks a logical place name that hashes into the quarter it wants.
+
+use rtdb_keys::lineage::LineageKeys;
+use rtdb_tx::typed::{placer::place_in, spread::reach};
+use rtdb_typed::{submit as adapter, model::{ColumnDef, ColumnType, PlaceBy, TableDef, TableName, Value}};
+use rtdb_value::{error::{ConflictKind, ForbiddenKind, Kind, UnsupportedKind}, id::PlacementClass};
+
+use super::{expiring::{applied, judged, typed}, *};
+use rtdb_format::log_record::shard::XactOutcome;
+
+use super::executor::{cross_frames, first_xact, streams_of};
+use crate::port::is_moved;
+
+fn placed() -> TableName { TableName::new("app", "placed").unwrap() }
+
+fn definition() -> TableDef {
+    TableDef {
+        table: placed(),
+        columns: vec![ColumnDef { name: "owner".to_owned(), ty: ColumnType::Utf8, nullable: true, backfill: None }],
+        indexes: Vec::new(),
+        valid_time: false,
+        expires: true,
+        place_by: Some(PlaceBy::place()),
+    }
+}
+
+fn class() -> PlacementClass { PlacementClass::PlaceBy { column: rtdb_value::id::KEY_PLACE_COLUMN.to_owned() } }
+
+/// A put of the row `id` at the logical place `place`.
+fn put(place: &[u8], id: &[u8]) -> adapter::Mutation { put_with(place, id, &[], None) }
+
+/// A put of the row `id` at `place`, carrying `units` and expiring at `expires`.
+fn put_with(place: &[u8], id: &[u8], units: &[&[u8]], expires: Option<adapter::Instant>) -> adapter::Mutation {
+    adapter::Mutation::Put {
+        table: placed(),
+        row: adapter::PutRow {
+            id: id.to_vec(), place: place.to_vec(), units: units.iter().map(|unit| unit.to_vec()).collect(), valid_from: None, valid_to: None,
+            expires,
+            columns: [("owner".to_owned(), adapter::Term::Value(Value::Utf8("ada".to_owned())))].into(),
+        },
+    }
+}
+
+/// Whether `writer`, the owner of the logical place `place`, holds a put of the row `id` there.
+async fn written_at(writer: &ShardWriter, place: &[u8], id: &[u8]) -> bool {
+    let memory = MemoryBudget::new(1 << 20);
+    let key = rtdb_value::place::row_key(place, id);
+    let events = writer.read_point(&placed().table_ref(), &EntityId::Binary(key), Some(&EntityId::Binary(place.to_vec())), &memory).await.unwrap();
+    events.iter().any(|event| matches!(event.operation, rtdb_format::event::StoredOperation::Put(_)))
+}
+
+/// The two logical place names a spanning submission names: `far` lies in shard 2's quarter from `0x80`, and `near` in the
+/// places home keeps above it. The least place of the two is `far`'s, so shard 2 coordinates and home participates.
+fn across(keys: &LineageKeys) -> (Vec<u8>, Vec<u8>) { (name_in(keys, 0x80), name_in(keys, 0xC0)) }
+
+/// A logical place name the placer puts in the quarter that starts at `first`.
+fn name_in(keys: &LineageKeys, first: u8) -> Vec<u8> {
+    (0u32..).map(|number| format!("place-{number}").into_bytes())
+        .find(|name| matches!(place_in(keys, &class(), name), Place::At(prefix) if prefix[0] >= first && prefix[0] - first < 0x40))
+        .expect("a quarter of the places holds a name")
+}
+
+/// `request` anchored at the place of its single owner, as the database's admission anchors a typed submission.
+fn anchored(writer: &ShardWriter, mut request: ShardRequest) -> ShardRequest {
+    let ShardRequest::Plain(transact) = &mut request else { panic!("a plain request") };
+    let (_, submit) = transact.adapter_submit().expect("a typed submission");
+    let anchor = reach(writer.head().snapshot(), submit).anchor(writer.head().meta.shard_placement()).expect("one owner");
+    transact.anchor = anchor;
+    request
+}
+
+/// Home and shard 2, which owns the quarter from `0x80`, each reading the other (a shard other than home reads the definition
+/// registry, which is home's, through its peers), with the placed table defined.
+async fn defined() -> (Database, ShardWriter, ShardWriter) {
+    let database = Database::new();
+    database.home.place(vec![quarter(0x80)], ShardId(2), 1).await.unwrap();
+    let registry = Arc::new(super::executor::Registry::default());
+    let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await;
+    registry.join(&mut home);
+    home.catch_up().await.unwrap();
+    let define = typed(&home, 1, Vec::new(), vec![adapter::Mutation::Define(definition())]);
+    assert!(applied(&judged(&mut home, define).await), "home decides the definition, which declares the placement");
+    let mut two = database.writer(ShardId(2), 1).await;
+    registry.join(&mut two);
+    two.catch_up().await.unwrap();
+    (database, home, two)
+}
+
+#[tokio::test]
+async fn a_single_owner_typed_submission_is_decided_on_its_owner_and_its_receipt_lies_at_the_place() {
+    let (_database, _home, mut two) = defined().await;
+    let keys = two.head().snapshot().lineage_keys().clone();
+    let far = name_in(&keys, 0x80);
+    let request = anchored(&two, typed(&two, 2, Vec::new(), vec![put(&far, b"r1")]));
+    let ShardRequest::Plain(transact) = &request else { panic!("a plain request") };
+    assert_eq!(transact.anchor, place_in(&keys, &class(), &far), "the anchor is the place of its row");
+    assert_eq!(two.head().meta.shard_placement().owner(transact.anchor).shard, ShardId(2));
+    assert!(applied(&judged(&mut two, request).await), "shard 2 decides the write of its own place");
+}
+
+#[tokio::test]
+async fn a_stale_route_of_a_placed_typed_submission_answers_moved() {
+    let (_database, mut home, two) = defined().await;
+    let far = name_in(two.head().snapshot().lineage_keys(), 0x80);
+    let request = anchored(&two, typed(&two, 2, Vec::new(), vec![put(&far, b"r1")]));
+    // Routed by its anchor to home, which does not own the place, the request is answered Moved to the owner.
+    let error = home.run(std::slice::from_ref(&request)).await.remove(0).unwrap_err();
+    assert!(is_moved(&error), "{error:?}");
+    assert!(error.is(&Kind::Conflict(ConflictKind::ShardMoved)));
+}
+
+#[tokio::test]
+async fn a_typed_submission_over_an_unplaced_table_anchors_at_home_and_stays_home_s_work() {
+    let (_database, mut home, _two) = defined().await;
+    let unplaced = TableDef { table: TableName::new("app", "plain").unwrap(), place_by: None, ..definition() };
+    let define = typed(&home, 2, Vec::new(), vec![adapter::Mutation::Define(unplaced)]);
+    assert!(applied(&judged(&mut home, define).await));
+    let ShardRequest::Plain(transact) = typed(&home, 3, Vec::new(), vec![adapter::Mutation::Delete {
+        table: TableName::new("app", "plain").unwrap(), place: b"home".to_vec(), id: b"r1".to_vec(),
+    }]) else { panic!("a plain request") };
+    let reached = reach(home.head().snapshot(), transact.adapter_submit().unwrap().1);
+    assert!(reached.is_home(), "the submission names only a table that no place_by places");
+    assert_eq!(reached.anchor(home.head().meta.shard_placement()), Some(Place::Home));
+    assert!(transact.anchor.is_home());
+}
+
+/// SHARD-v2 §4: a typed submission over two owners is one transaction. Shard 2 owns its least place, so it coordinates, decides
+/// through the typed judge reading home at `v - 1`, and appends one `Xact`; home copies its share. Both rows commit.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_typed_submission_across_two_owners_commits_atomically_on_both() {
+    let (database, mut home, mut two) = defined().await;
+    let (far, near) = across(two.head().snapshot().lineage_keys());
+    let request = anchored(&two, typed(&two, 2, Vec::new(), vec![put(&far, b"r1"), put(&near, b"r2")]));
+    let ShardRequest::Plain(transact) = &request else { panic!("a plain request") };
+    assert_eq!(two.head().meta.shard_placement().owner(transact.anchor).shard, ShardId(2), "the owner of its least place coordinates");
+
+    let receipt = two.run(std::slice::from_ref(&request)).await.remove(0).expect("the transaction commits");
+    assert!(applied(receipt.adapter.as_ref().expect("a typed submission answers its evidence")));
+    let v = first_xact(&database);
+    assert_eq!(receipt.basis.position(), v, "the receipt is the transaction's version");
+    assert_eq!(database.home.xact_end(Version(v)).await.unwrap(), XactEnd::Commit);
+    assert_eq!(streams_of(&database, v), (vec![2], vec![0], Vec::new()), "shard 2's stream holds the Xact, home copies its share");
+
+    home.catch_up().await.unwrap();
+    two.catch_up().await.unwrap();
+    assert!(written_at(&two, &far, b"r1").await, "shard 2 folded the row of its own place");
+    assert!(written_at(&home, &near, b"r2").await, "home folded the row of its own place");
+}
+
+/// One refusal of the decision, answered by the coordinator, is a `Refuse` every participant copies: no owner writes a row.
+async fn refused_everywhere(database: &Database, home: &mut ShardWriter, two: &mut ShardWriter, far: &[u8], near: &[u8]) {
+    let v = first_xact(database);
+    assert_eq!(database.home.xact_end(Version(v)).await.unwrap(), XactEnd::Refuse);
+    assert_eq!(streams_of(database, v), (vec![2], vec![0], Vec::new()), "the coordinator's Refuse, copied by home");
+    assert!(cross_frames(database).iter().any(|(stream, _, record)| *stream == 2
+        && matches!(record, ShardRecord::Xact { outcome: XactOutcome::Refuse, .. })));
+    home.catch_up().await.unwrap();
+    two.catch_up().await.unwrap();
+    assert!(!written_at(two, far, b"r1").await && !written_at(home, near, b"r2").await, "no owner wrote its row");
+}
+
+/// R11: a row expired at the granted time refuses the whole transaction, judged once at the coordinator.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_expired_row_refuses_a_typed_transaction_on_every_owner() {
+    let (database, mut home, mut two) = defined().await;
+    let (far, near) = across(two.head().snapshot().lineage_keys());
+    let expired = put_with(&near, b"r2", &[], Some(adapter::Instant::CommitTime { plus_micros: 0 }));
+    let request = anchored(&two, typed(&two, 2, Vec::new(), vec![put(&far, b"r1"), expired]));
+    let receipt = two.run(std::slice::from_ref(&request)).await.remove(0).expect("a refusal is an answer");
+    assert_eq!(receipt.adapter, Some(adapter::Evidence::Unrecorded(adapter::Refusal::Expired { mutation: 1 })));
+    refused_everywhere(&database, &mut home, &mut two, &far, &near).await;
+}
+
+/// `Erased`: a unit an erase closed refuses a put that carries it, wherever the other rows of the transaction lie.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_erased_unit_refuses_a_typed_transaction_on_every_owner() {
+    let (database, mut home, mut two) = defined().await;
+    let (far, near) = across(two.head().snapshot().lineage_keys());
+    let erase = typed(&home, 2, Vec::new(), vec![adapter::Mutation::Erase(adapter::EraseUnits {
+        units: [b"u1".to_vec()].into(), permit: [1; 32], hold: None,
+    })]);
+    assert!(applied(&judged(&mut home, erase).await), "home decides the erase, a global record every shard folds");
+    two.catch_up().await.unwrap();
+
+    let request = anchored(&two, typed(&two, 3, Vec::new(), vec![put_with(&far, b"r1", &[b"u1"], None), put(&near, b"r2")]));
+    let receipt = two.run(std::slice::from_ref(&request)).await.remove(0).expect("a refusal is an answer");
+    assert_eq!(receipt.adapter, Some(adapter::Evidence::Unrecorded(adapter::Refusal::Erased { mutation: 0, unit: b"u1".to_vec() })));
+    refused_everywhere(&database, &mut home, &mut two, &far, &near).await;
+}
+
+/// R18 (unrun; the label fixture is guessed): a restricted caller whose guard reads a row it may not read on the participant
+/// is refused `ProtectedRowUnreadable`, and the refusal is every owner's.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_hidden_row_a_restricted_caller_reads_refuses_a_typed_transaction_on_every_owner() {
+    use rtdb_tx::transact::{CatalogEffect, Declaration, GuardedWrite};
+    use rtdb_value::labels::{LabelScope, ReaderScope, Visibility};
+    use rtdb_typed::filter::{Predicate, ValidSelect};
+
+    let (database, mut home, mut two) = defined().await;
+    let (far, near) = across(two.head().snapshot().lineage_keys());
+    // The table's rows are labelled by their place; the caller reads only the label `open`, so the row at `near` is hidden.
+    let govern = GuardedWrite {
+        then: vec![CatalogEffect::Declare { table: placed().table_ref(), change: Declaration::Visibility(Visibility { column: "_place".into() }) }].into(),
+        ..delete(b"governed", Place::Home)
+    };
+    home.transact(&[govern]).await.remove(0).unwrap();
+    let seed = anchored(&home, typed(&home, 2, Vec::new(), vec![put(&near, b"hidden")]));
+    assert!(applied(&judged(&mut home, seed).await));
+    two.catch_up().await.unwrap();
+    let before = cross_frames(&database).len();
+
+    let hidden = adapter::Guard::Absent { predicate: Predicate {
+        table: placed(), places: [near.clone()].into(), families: Default::default(), valid: ValidSelect::All, filter: None,
+    } };
+    let ShardRequest::Plain(write) = anchored(&two, typed(&two, 3, vec![hidden], vec![put(&far, b"r1"), put(&near, b"r2")])) else { panic!("a plain request") };
+    let caller = ReaderScope::scoped(LabelScope { read: [b"open".to_vec()].into(), write: Default::default() }).for_decision();
+    let reply = two.run(&[ShardRequest::admitted(write, caller)]).await.remove(0);
+    assert!(reply.as_ref().is_err_and(|error| error.is(&Kind::Forbidden(ForbiddenKind::ProtectedRowUnreadable))), "{reply:?}");
+    assert!(cross_frames(&database).len() > before, "the transaction was opened and refused");
+    home.catch_up().await.unwrap();
+    two.catch_up().await.unwrap();
+    assert!(!written_at(&two, &far, b"r1").await && !written_at(&home, &near, b"r2").await, "no owner wrote its row");
+}
+
+/// Immutability: a define that changes a placed table's placement is refused whole, at home, with no transaction opened.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_define_that_changes_a_placed_table_s_placement_is_refused_and_opens_no_transaction() {
+    let (database, mut home, _two) = defined().await;
+    let unplaced = TableDef { place_by: None, ..definition() };
+    let define = typed(&home, 2, Vec::new(), vec![adapter::Mutation::Define(unplaced)]);
+    assert_eq!(judged(&mut home, define).await, adapter::Evidence::Unrecorded(adapter::Refusal::IncompatibleDefinition { mutation: 0 }));
+    assert!(cross_frames(&database).is_empty());
+}
+
+/// V6': a define of a placed table is a global record every shard folds before any later version, so shard 2 keys and routes
+/// the table's rows by its placement from then on, and a drop of it is folded the same way.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_define_and_a_drop_of_a_placed_table_are_global_records_every_shard_folds() {
+    let database = Database::new();
+    database.home.place(vec![quarter(0x80)], ShardId(2), 1).await.unwrap();
+    let registry = Arc::new(super::executor::Registry::default());
+    let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await;
+    registry.join(&mut home);
+    let mut two = database.writer(ShardId(2), 1).await;
+    registry.join(&mut two);
+    home.catch_up().await.unwrap();
+    two.catch_up().await.unwrap();
+    assert!(two.head().snapshot().placement(&placed().table_ref()).is_home(), "no shard places the table before it is defined");
+
+    let define = typed(&home, 1, Vec::new(), vec![adapter::Mutation::Define(definition())]);
+    assert!(applied(&judged(&mut home, define).await), "home decides the definition although another shard holds a range");
+    two.catch_up().await.unwrap();
+    for writer in [&home, &two] {
+        assert_eq!(*writer.head().snapshot().placement(&placed().table_ref()), class(), "shard {} folded the placement", writer.shard().0);
+    }
+
+    let drop = typed(&home, 2, Vec::new(), vec![adapter::Mutation::DropTable { table: placed(), permit: [3; 32] }]);
+    assert!(applied(&judged(&mut home, drop).await), "home decides the drop of a table another shard holds rows of");
+    two.catch_up().await.unwrap();
+    assert!(two.head().meta.table(&placed().table_ref()).is_some_and(|definition| definition.dropped), "shard 2 folded the drop");
+}
+
+/// SHARD-v2 §5: a global record mixed with a write at another shard's place stays refused, definitely, and opens no transaction.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_definition_that_writes_another_shard_s_place_is_refused_global_mixed() {
+    let (database, mut home, _two) = defined().await;
+    let (far, _) = across(home.head().snapshot().lineage_keys());
+    let other = TableName::new("app", "other").unwrap();
+    let defines = adapter::Mutation::Define(TableDef { table: other.clone(), ..definition() });
+    let mut write = put(&far, b"r1");
+    let adapter::Mutation::Put { table, .. } = &mut write else { panic!("a put") };
+    *table = other;
+    let request = typed(&home, 2, Vec::new(), vec![defines, write]);
+    let ShardRequest::Plain(transact) = &request else { panic!("a plain request") };
+    assert_eq!(reach(home.head().snapshot(), transact.adapter_submit().unwrap().1).anchor(home.head().meta.shard_placement()), None);
+    let error = home.run(std::slice::from_ref(&request)).await.remove(0).unwrap_err();
+    assert_eq!(error.code, rtdb_tx::errors::GLOBAL_MIXED);
+    assert!(error.is(&Kind::Unsupported(UnsupportedKind::Unsupported)), "{error:?}");
+    assert!(cross_frames(&database).is_empty());
+}
+
+/// R33: an erase that holds copies is a global record, decided at home, so it holds the copies at the places home owns, and
+/// one whose source place another shard owns is refused (SHARD-v2 §5) rather than decided at home.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_erase_holds_the_copies_at_the_places_its_owner_owns_and_is_refused_for_another_owner_s_place() {
+    let (_database, mut home, mut two) = defined().await;
+    let (far, near) = across(home.head().snapshot().lineage_keys());
+    let hold = |unit: &[u8]| adapter::Mutation::Erase(adapter::EraseUnits {
+        units: [unit.to_vec()].into(), permit: [1; 32], hold: Some(adapter::Hold { id: b"legal".to_vec(), at: adapter::HoldAt::Source }),
+    });
+    let seed_near = anchored(&home, typed(&home, 2, Vec::new(), vec![put_with(&near, b"r2", &[b"home-unit"], None)]));
+    assert!(applied(&judged(&mut home, seed_near).await));
+    let seed_far = anchored(&two, typed(&two, 3, Vec::new(), vec![put_with(&far, b"r1", &[b"far-unit"], None)]));
+    assert!(applied(&judged(&mut two, seed_far).await));
+    home.catch_up().await.unwrap();
+
+    let decided = typed(&home, 4, Vec::new(), vec![hold(b"home-unit")]);
+    assert!(applied(&judged(&mut home, decided).await), "the source place is home's: home decides the hold");
+    let refused = typed(&home, 5, Vec::new(), vec![hold(b"far-unit")]);
+    let error = home.run(std::slice::from_ref(&refused)).await.remove(0).unwrap_err();
+    assert_eq!(error.code, rtdb_tx::errors::GLOBAL_MIXED, "shard 2 owns the source place, so home does not decide its hold: {error:?}");
+}
+
+#[tokio::test]
+async fn a_typed_submission_reaches_no_place_where_no_table_is_placed() {
+    let database = Database::new();
+    let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await;
+    let unplaced = TableDef { place_by: None, ..definition() };
+    let define = typed(&home, 1, Vec::new(), vec![adapter::Mutation::Define(unplaced.clone())]);
+    assert!(applied(&judged(&mut home, define).await));
+    let ShardRequest::Plain(transact) = typed(&home, 2, Vec::new(), vec![put(b"home", b"r1")]) else { panic!("a plain request") };
+    assert!(reach(home.head().snapshot(), transact.adapter_submit().unwrap().1).is_home(), "N = 1 and unplaced tables are as before");
+}
+
+#[tokio::test]
+async fn a_handoff_of_a_place_moves_the_deadline_slot_kept_count_and_epoch_of_a_placed_row_with_it() {
+    use rtdb_fold_persisted::row_deadlines::RowAddress;
+    use rtdb_tx::typed::placer::{Locator, declared_place};
+    use rtdb_value::id::TableRef;
+
+    let (_database, home, _two) = defined().await;
+    let keys = home.head().snapshot().lineage_keys().clone();
+    let (far, near) = (name_in(&keys, 0x80), name_in(&keys, 0x00));
+    let moved = MovedPlaces::new(&[quarter(0x80)], Locator::new(home.head(), declared_place));
+    let address = |table: TableRef, place: &[u8]| RowAddress { table, row_key: rtdb_value::place::row_key(place, b"r1") };
+    let plain = TableRef::new("app", "plain");
+    assert!(moved.holds(&address(placed().table_ref(), &far)), "the deadline slot of a row at a moved place moves with it");
+    assert!(!moved.holds(&address(placed().table_ref(), &near)), "a row at a place that stays keeps its slot");
+    assert!(!moved.holds(&address(plain.clone(), &far)), "a table no place_by places lies at Home whatever its rows' names hash to");
+    assert!(moved.holds_carry(&placed().table_ref(), &far), "a kept count and an epoch set follow the place of their table");
+    assert!(!moved.holds_carry(&placed().table_ref(), &near));
+    assert!(!moved.holds_carry(&plain, &far));
+}

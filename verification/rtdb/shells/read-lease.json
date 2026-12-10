@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/home/read_leases.rs"
+        "rust/crates/shard/src/home/read_leases.rs"
       ],
       "require": {
         "a lease is taken for its ttl and never past its maximum (SHARD-v2 ix-interface 2)": "let until = \\(now \\+ READ_LEASE_TTL\\)\\.min\\(cap\\);",
@@ -14,7 +14,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/home.rs"
+        "rust/crates/shard/src/home.rs"
       ],
       "require": {
         "home answers a shard's read floor from the live read leases": "pub fn read_floor\\(&self, shard: ShardId\\) -> Option<Version> \\{ self\\.lock\\(\\)\\.read_leases\\.floor\\(shard, std::time::Instant::now\\(\\)\\) \\}",
@@ -23,7 +23,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/seated.rs"
+        "rust/crates/shard/src/seated.rs"
       ],
       "require": {
         "a seated trim asks home's read floor and trims nothing while a lease holds, or while home does not answer": "home\\.read_floor\\(writer\\.shard\\(\\)\\)\\.await \\{\\s*Ok\\(floor\\) => floor\\.is_some\\(\\),\\s*Err\\(error\\) => \\{[\\s\\S]*?return;\\s*\\}\\s*\\};",
@@ -32,7 +32,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/sharded.rs"
+        "rust/crates/shard/src/sharded.rs"
       ],
       "require": {
         "home's own trim of a shard honours a read lease": "\\.is_some_and\\(\\|reader\\| reader\\.pinned\\(\\)\\)\\s*\\|\\| self\\.home\\.read_floor\\(shard\\)\\.is_some\\(\\)",
@@ -41,7 +41,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/pinned.rs"
+        "rust/crates/shard/src/pinned.rs"
       ],
       "require": {
         "a cut holds the owners its reader cannot pin in memory by one read lease at home": "let remote: BTreeSet<ShardId> = readers\\.iter\\(\\)\\.filter\\(\\|reader\\| reader\\.is_remote\\(\\)\\)\\.map\\(ShardReader::shard\\)\\.collect\\(\\);\\s*let lease = match readers\\.iter\\(\\)\\.find\\(\\|reader\\| reader\\.is_remote\\(\\)\\) \\{\\s*Some\\(reader\\) => Some\\(Arc::new\\(reader\\.lease\\(remote\\.clone\\(\\), at\\)\\.await\\?\\)\\),",
@@ -52,7 +52,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/read_lease.rs"
+        "rust/crates/shard/src/read_lease.rs"
       ],
       "require": {
         "a reader that cannot show its lease held refuses CutRetired: expiry is a liveness trigger, never a licence to read": "if self\\.lost\\.load\\(Ordering::Acquire\\) \\|\\| now >= until \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::CUT_RETIRED,",
@@ -63,7 +63,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/ranked.rs"
+        "rust/crates/shard/src/ranked.rs"
       ],
       "require": {
         "a ranked read opens only on a cut whose lease is held": "cut\\.require_held\\(\\)\\?;\\s*Ok\\(RankedCut \\{ cut, time, parts \\}\\)"
@@ -71,7 +71,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/witness.rs"
+        "rust/crates/shard/src/witness.rs"
       ],
       "require": {
         "a witness is judged only on a cut whose lease is held": "cut\\.require_held\\(\\)\\?;\\s*// Row expiry"

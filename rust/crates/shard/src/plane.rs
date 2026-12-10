@@ -1,0 +1,484 @@
+//! The shard runtime as the writer's [`Plane`] (SHARD-v2 §2): what the pipeline of a seated writer asks of it, and the
+//! handle through which a caller reaches the runtime of a database.
+
+use std::{collections::BTreeSet, num::NonZeroU32, sync::Arc};
+
+use async_trait::async_trait;
+use logkeeper_contract::Lsn;
+use rtdb_fold_core::erasure::{LedgerMark, LineageErasures};
+use rtdb_fold_persisted::{catalog::Admission, head::HeadState};
+use rtdb_fold_persisted::sections::HistoryFloorRaised;
+use rtdb_format::log_record::{Record, shard::{PlaceRange, ShardId, ShardRecord}};
+use rtdb_log::{no_writer, restorable_floor::RestorableFloor};
+use rtdb_tx::{
+    floor::{FloorClamp, FloorHolder, FloorRaise},
+    request::FamilyResolution,
+    transact::{GuardedWrite, Receipt, TransactState, read_until},
+    typed::routers::RouterCommit,
+};
+use rtdb_typed::index::{generation::RouterRetirement, kept_total::KeptTotalIdentity};
+use rtdb_value::{coord::Version, error::{Anomaly, Result}, timestamp::Timestamp};
+use tokio::sync::{Notify, mpsc, oneshot};
+use uuid::Uuid;
+
+use crate::{
+    multi::{
+        Parked, WriterCore, WriterHandle,
+        plane::{Plane, PlaneAnswer, PlaneRequest},
+        writer::{Origin, Reply, SealJob},
+    },
+    opener::DatabaseOpener,
+    reclaim::{ShardEvidence, WriterReclaim},
+};
+use super::{
+    DeadlineSink, Handoff, LogShardDatabases, MarkVector, Marks, SeatCandidates, SeatIntents, SeatedFactory,
+    ShardReads, ShardRequest, ShardServing, Sharded,
+    ShardReply,
+    own_db::OwnDbCore, runtime::RuntimeCore, seated::SeatedCore, sharded::ShardedCore, stream_merge::MergeCore,
+};
+
+/// The shard runtime of a node: what a database's writer starts when it runs more than one shard (SHARD-v2 R4).
+/// The node seats one with every database it opens, N = 1 included, where it starts nothing.
+#[derive(Clone, Default)]
+pub struct ShardPlane {
+    /// The node this runtime runs on, which the seat of a shard it runs in this process is recorded under. `None`, which
+    /// tests and a process of no pool use, runs every shard in this process.
+    pub node: Option<String>,
+    /// The node's shard peer front, opened for a database as it wakes with a shard seated on another node.
+    pub serving: Option<Arc<dyn ShardServing>>,
+    /// The node's private seat journal: a split that seats a shard on another node appends its intent here before the `Place`.
+    pub seat_intents: Option<Arc<dyn SeatIntents>>,
+    /// The pool's live data-plane nodes, which home's failover timer chooses a successor from.
+    pub seat_candidates: Option<Arc<dyn SeatCandidates>>,
+}
+
+/// A request of the runtime's handle, carried to the writer's task.
+pub(crate) enum Request {
+    ShardReads,
+    FollowerShardHeads(Arc<()>),
+    Start(NonZeroU32),
+    Split { giver: ShardId, receiver: ShardId, places: Vec<PlaceRange>, node: Option<String> },
+    Merge(ShardId),
+}
+
+/// The answer to a [`Request`].
+pub(crate) enum Answer {
+    ShardReads(Option<ShardReads>),
+    FollowerShardHeads((Vec<(ShardId, HeadState, Version)>, Marks)),
+    Started,
+    Split(Handoff),
+    Merged(Version),
+}
+
+fn no_runtime() -> Anomaly {
+    Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED, "The database runs one shard: no shard runtime is running")
+}
+
+#[async_trait]
+impl Plane for ShardPlane {
+    async fn start(&self, core: &mut WriterCore, shards: NonZeroU32) -> Result<()> {
+        if let Some(running) = core.sharded() {
+            return if running.shard_count() >= shards {
+                Ok(())
+            } else {
+                Err(Anomaly::from_code(crate::errors::RUNTIME_RUNNING, "The shard runtime runs fewer shards than asked"))
+            };
+        }
+        core.set_shards(shards);
+        core.start_shards(self).await
+    }
+
+    fn home_head(&self, core: &WriterCore) -> Option<HeadState> { core.sharded().and_then(Sharded::home_head) }
+
+    fn home_epoch(&self, core: &WriterCore) -> Option<u64> { core.sharded().map(|sharded| sharded.home().home_epoch().0) }
+
+    fn pinned_floor_time(&self, core: &WriterCore) -> Option<Timestamp> {
+        core.sharded().and_then(|sharded| sharded.pinned_floor_time(ShardId::HOME))
+    }
+
+    fn erasures(&self, core: &WriterCore, erased: Arc<LineageErasures>, mark: Option<LedgerMark>) {
+        if let Some(sharded) = core.sharded() { sharded.erasures(erased, mark); }
+    }
+
+    fn tick(&self, core: &mut WriterCore) -> Arc<Notify> {
+        match core.plane_state_mut().and_then(|state| state.downcast_mut::<Sharded>()) {
+            Some(sharded) => {
+                sharded.resume();
+                sharded.flush_due()
+            }
+            None => Arc::new(Notify::new()),
+        }
+    }
+
+    async fn write(&self, core: &mut WriterCore, seal_jobs: &mpsc::UnboundedSender<SealJob>, request: GuardedWrite, origin: Origin) {
+        shard_write(core, seal_jobs, request, origin).await
+    }
+
+    async fn seal(&self, core: &mut WriterCore, receipt: Receipt) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
+        shard_seal(core, receipt).await
+    }
+
+    async fn flush(&self, core: &mut WriterCore) -> Result<Option<Lsn>> { core.shard_flush().await }
+
+    async fn enforce_flush(&self, core: &mut WriterCore) -> Result<()> { core.shard_enforce_flush().await }
+
+    async fn park(&self, core: &mut WriterCore) -> Result<Parked> { core.park_shards().await }
+
+    async fn edit_census(&self, core: &mut WriterCore, declaration: rtdb_format::census::CensusRegister) -> Result<()> {
+        core.edit_sharded_census(declaration).await
+    }
+
+    async fn resolve_family(&self, core: &mut WriterCore, resolution: &FamilyResolution) -> Result<Receipt> {
+        core.resolve_sharded_family(resolution).await
+    }
+
+    async fn lineage_mask(&self, core: &mut WriterCore, erases: Vec<([u8; 16], u64)>, masks: &LineageErasures) -> Result<()> {
+        core.apply_sharded_lineage_mask(erases, masks).await
+    }
+
+    async fn raise_floor(&self, core: &mut WriterCore, requested: u64) -> Result<FloorRaise> { raise_floor_sharded(core, requested).await }
+
+    async fn collection_evidence(&self, core: &WriterCore, reclaim: &dyn WriterReclaim) -> Vec<ShardEvidence> {
+        match core.sharded() {
+            Some(sharded) => {
+                sharded.collect_own_databases(reclaim).await;
+                sharded.collection_evidence().await
+            }
+            None => Vec::new(),
+        }
+    }
+
+    async fn ledger_erase(&self, core: &mut WriterCore, receipt: Receipt) -> Result<Receipt> { core.ledger_sharded_erase(receipt).await }
+
+    async fn calibrate_routers(&self, core: &mut WriterCore) -> Result<usize> {
+        core.sharded_or_refuse()?.calibrate_routers(&|| false).await
+    }
+
+    async fn retire_routers(
+        &self, core: &mut WriterCore, erased_at: Version, issuer: Uuid, members: &BTreeSet<Uuid>, models: &BTreeSet<rtdb_value::id::Iid>,
+    ) -> Result<BTreeSet<RouterRetirement>> {
+        core.sharded_or_refuse()?.retire_routers(erased_at, issuer, members, models).await
+    }
+
+    async fn confirm_kept_totals(
+        &self, core: &mut WriterCore, erased_at: Version, issuer: Uuid, members: &BTreeSet<Uuid>, carried: &BTreeSet<KeptTotalIdentity>,
+    ) -> Result<BTreeSet<KeptTotalIdentity>> {
+        core.sharded_or_refuse()?.confirm_kept_totals(erased_at, issuer, members, carried).await
+    }
+
+    async fn commit_router(&self, core: &mut WriterCore, planned: LedgerMark, request: RouterCommit) -> Result<Receipt> {
+        core.sharded_or_refuse()?.commit_router(planned, request).await
+    }
+
+    async fn tx_status_at(&self, core: &mut WriterCore, key: &[u8], anchor: rtdb_value::id::Place) -> Result<Option<Receipt>> {
+        let owner = core.sharded().map(Sharded::reads)
+            .map(|reads| (reads.placement.owner(anchor).shard, reads))
+            .filter(|(shard, _)| *shard != ShardId::HOME);
+        let Some((shard, reads)) = owner else { return Ok(None) };
+        let first = BTreeSet::from([TransactState::anchored_receipt_read_key(key, None, anchor)]);
+        let not_serving = || Anomaly::from_code(rtdb_writer::errors::INCOMPLETE,
+            "No writer of the shard owning the receipt's anchor place serves here").with_context("shard", shard.0.into());
+        let reader = reads.readers.get(&shard).ok_or_else(not_serving)?;
+        reader.fresh(None).await?;
+        let head = reader.head().ok_or_else(not_serving)?;
+        let memory = Arc::clone(&core.options.memory);
+        let mut admission = Admission::read(&memory)?;
+        let state = TransactState::new(head, memory);
+        let receipt = read_until(state.head(), &core.buffers, &mut admission, first,
+            |set| state.anchored_tx_status(set, key, None, anchor)).await?.0;
+        Ok(Some(receipt))
+    }
+
+    async fn shard_heads_through(&self, core: &WriterCore, home: &HeadState, end: Lsn, through: Version) -> Result<Vec<HeadState>> {
+        let placement = home.meta.shard_placement();
+        let mut heads = Vec::new();
+        for shard in placement.shards().filter(|shard| !placement.ranges_of(*shard).is_empty()) {
+            heads.push(core.shard_head_through(home, end, shard, through).await?.0);
+        }
+        Ok(heads)
+    }
+
+    async fn call(&self, core: &mut WriterCore, request: PlaneRequest) -> Result<PlaneAnswer> {
+        let request = request.downcast::<Request>().map_err(|_| no_runtime())?;
+        let answer = match *request {
+            Request::ShardReads => Answer::ShardReads(core.sharded().map(Sharded::reads)),
+            Request::FollowerShardHeads(owner) => Answer::FollowerShardHeads(follower_shard_heads(core, &owner).await?),
+            Request::Start(shards) => {
+                self.start(core, shards).await?;
+                Answer::Started
+            }
+            Request::Split { giver, receiver, places, node } => Answer::Split(core.split_shard(giver, receiver, places, node).await?),
+            Request::Merge(shard) => Answer::Merged(core.merge_shard_back(shard).await?),
+        };
+        Ok(Box::new(answer))
+    }
+}
+
+/// The runtime's side of a writer's handle: the calls a caller makes on a database's writer that only a database of shards
+/// answers. Each travels to the writer's task and runs between two of its own requests.
+#[async_trait]
+pub trait WriterShards {
+    /// The read side of the database's shard runtime (SHARD-v1 §4), taken between two of its requests: `None` for a
+    /// database of one shard, without a hop through the pipeline, and while no runtime runs.
+    async fn shard_reads(&self) -> Result<Option<ShardReads>>;
+
+    /// The assigned follower's head of every shard, home's first, each with the version through which it reached that
+    /// shard's stream, and the newest Mark the follower folded ([`follower_shard_heads`]).
+    async fn follower_shard_heads(&self, owner: &Arc<()>) -> Result<(Vec<(ShardId, HeadState, Version)>, Marks)>;
+
+    /// Starts the shard runtime for a database of `shards` shards, home included ([`Plane::start`]).
+    async fn start_shards_with(&self, shards: NonZeroU32) -> Result<()>;
+
+    /// Whether the shard runtime runs (the database has more than one shard).
+    fn is_sharded(&self) -> bool;
+
+    /// Splits `places` off `giver` to the new shard `receiver`, whose writer runs in this process.
+    async fn split_shard(&self, giver: ShardId, receiver: ShardId, places: Vec<PlaceRange>) -> Result<Handoff>;
+
+    /// Splits `places` off `giver` to the new shard `receiver`: its writer runs on `node` (another node, which the `Place`
+    /// seats it on) or, with `None` or this node's own, in this process. The receiver's database is new with each `Prepare`
+    /// (SHARD-v2 §2). Idempotent: asked again, it answers the handoff of the `Place` it made.
+    async fn split_shard_to(&self, giver: ShardId, receiver: ShardId, places: Vec<PlaceRange>, node: Option<String>) -> Result<Handoff>;
+
+    /// Merges `shard` back into home, answering the version of the `Place` that gave its places back: idempotent.
+    async fn merge_shard(&self, shard: ShardId) -> Result<Version>;
+}
+
+async fn ask(writer: &WriterHandle, request: Request) -> Result<Answer> {
+    let answer = writer.plane_call(Box::new(request)).await?;
+    answer.downcast::<Answer>().map(|answer| *answer).map_err(|_| no_runtime())
+}
+
+#[async_trait]
+impl WriterShards for WriterHandle {
+    async fn shard_reads(&self) -> Result<Option<ShardReads>> {
+        if !self.plane_running() {
+            return Ok(None);
+        }
+        match ask(self, Request::ShardReads).await? {
+            Answer::ShardReads(reads) => Ok(reads),
+            _ => Err(no_runtime()),
+        }
+    }
+
+    async fn follower_shard_heads(&self, owner: &Arc<()>) -> Result<(Vec<(ShardId, HeadState, Version)>, Marks)> {
+        match ask(self, Request::FollowerShardHeads(Arc::clone(owner))).await? {
+            Answer::FollowerShardHeads(heads) => Ok(heads),
+            _ => Err(no_runtime()),
+        }
+    }
+
+    async fn start_shards_with(&self, shards: NonZeroU32) -> Result<()> {
+        ask(self, Request::Start(shards)).await?;
+        self.set_plane_running(shards.get() > 1);
+        Ok(())
+    }
+
+    fn is_sharded(&self) -> bool { self.plane_running() }
+
+    async fn split_shard(&self, giver: ShardId, receiver: ShardId, places: Vec<PlaceRange>) -> Result<Handoff> {
+        self.split_shard_to(giver, receiver, places, None).await
+    }
+
+    async fn split_shard_to(&self, giver: ShardId, receiver: ShardId, places: Vec<PlaceRange>, node: Option<String>) -> Result<Handoff> {
+        match ask(self, Request::Split { giver, receiver, places, node }).await? {
+            Answer::Split(handoff) => Ok(handoff),
+            _ => Err(no_runtime()),
+        }
+    }
+
+    async fn merge_shard(&self, shard: ShardId) -> Result<Version> {
+        match ask(self, Request::Merge(shard)).await? {
+            Answer::Merged(version) => Ok(version),
+            _ => Err(no_runtime()),
+        }
+    }
+}
+
+/// What a writer of a shard of `db_id` that runs on another node than the database's home is built from (SHARD-v2 R4):
+/// the database's claim keys, buffers and erase ledgers, over a reader core that holds no seat.
+pub async fn seated_factory(opener: &DatabaseOpener, db_id: Uuid) -> Result<SeatedFactory> {
+    opener.reader_state(db_id).await.map(|core| core.seated_factory())
+}
+
+/// The own databases of `db_id`'s shards on Logkeeper, siblings of `home`, the database's log, for a node that runs a shard
+/// whose home is elsewhere (SHARD-v2 R4): each frame is sealed under the database's record protection, as home's.
+pub async fn shard_databases(opener: &DatabaseOpener, db_id: Uuid, home: rtdb_log::DatabaseLog) -> Result<Arc<LogShardDatabases>> {
+    let protection = opener.record_protection(db_id).await?;
+    let settings = opener.settings();
+    let monotonic = Arc::clone(&settings.monotonic);
+    let deadlines = opener.row_deadline_store().cloned().map(|objects| DeadlineSink::new(
+        objects, Arc::clone(&settings.memory), opener.due_reporter().cloned(), rtdb_store::register::Db(db_id),
+    ));
+    Ok(Arc::new(LogShardDatabases::new(
+        home, Arc::clone(opener.store()), protection, Arc::new(move || monotonic.now().into_std()),
+    ).with_deadlines(deadlines)))
+}
+
+/// [`WriterCore::raise_floor`] of a database of more than one shard. Over writers at rest: clamps `requested` by every
+/// shard's pins and home's holds; logs one global `HistoryFloorRaised` and waits for every shard's acknowledgement
+/// ([`Sharded::raise_floor_global`]); raises home's and each shard database's restorable floor; and publishes home's
+/// flush root and each shard's trim root, which record the floor as their `writer_history_floor`.
+pub(crate) async fn raise_floor_sharded(core: &mut WriterCore, requested: u64) -> Result<FloorRaise> {
+    let writer_epoch = core.authority()?;
+    core.sharded_or_refuse()?.rest().await?;
+    let head = core.sharded().and_then(Sharded::home_head).ok_or_else(no_writer)?;
+    if requested > head.cut().basis.position() {
+        return Err(Anomaly::from_code(rtdb_writer::errors::FLOOR_PAST_HEAD, "A history floor is raised to a batch at or below the head"));
+    }
+    // Each shard clamps by its own holds: home by its pins, scoped holds, pinned cuts and fork pins, every other shard
+    // by its read pins. One version line, so the clamps compare as they are, and the lowest is where the raise goes.
+    let mut clamp = core.floor_clamp(&head).await?;
+    for (shard, at) in core.sharded().map(Sharded::shard_pins).unwrap_or_default() {
+        if clamp.is_none_or(|held| at.0 < held.at) {
+            clamp = Some(FloorClamp { holder: FloorHolder::PinnedCut, at: at.0, shard: Some(shard.0) });
+        }
+    }
+    let clamp = clamp.filter(|clamp| clamp.at < requested);
+    let raised_to = clamp.map_or(requested, |clamp| clamp.at);
+    let in_force = rtdb_writer::flush::history_floor_in_force(&core.db_log.seat().ok_or_else(no_writer)?.log).await?;
+    let time = rtdb_fold_persisted::persisted::batch_time(&head, &core.buffers, raised_to).await?;
+    if raised_to > in_force && head.meta.raised_floor().is_none_or(|raised| raised_to > raised.position) {
+        let section = rtdb_value::schema::Framed::encode(&HistoryFloorRaised { position: Version(raised_to), time: time.0 })?
+            .into_untyped();
+        core.sharded_or_refuse()?.raise_floor_global(rtdb_history::Entry::new(vec![section])?).await?;
+    } else {
+        // A repeat after an interrupted raise: the record is logged, so it is acknowledged and published again.
+        core.sharded_or_refuse()?.acknowledge_globals().await?;
+    }
+    let head = core.sharded().and_then(Sharded::home_head).ok_or_else(no_writer)?;
+    if let Some(raised) = head.meta.raised_floor() {
+        let position = rtdb_fold_persisted::persisted::batch_written_at(&head, &core.buffers, raised.time).await?;
+        let floor = RestorableFloor { position, time_micros: Some(raised.time.0) };
+        let home_rose = core.flush_read().raise_restorable_floor_to(writer_epoch, floor).await?;
+        let shards_rose = core.sharded_or_refuse()?.raise_shard_floors(Version(raised.position)).await?;
+        if home_rose || shards_rose {
+            // Home's flush root and each shard's trim root are published the way a database of one shard publishes a
+            // raise (`publish_raised_floor`): their next roots record the floors just raised.
+            core.sharded_or_refuse()?.flush_all().await?;
+        }
+    }
+    let log = &core.db_log.seat().ok_or_else(no_writer)?.log;
+    let observed = log.observe_head().await.map_err(rtdb_log::log_error)?;
+    let history = rtdb_log::restorable_floor::RetainedHistory::from_head(&observed.head).map_err(rtdb_log::log_error)?;
+    let floor = history.in_force;
+    if history.collected_before < floor.position {
+        core.flush_read().report_collection().await?;
+    }
+    Ok(FloorRaise { requested, raised_to, floor, clamp })
+}
+
+
+/// An ordinary or admitted transaction on a database of shards: the authenticated caller's visibility travels in
+/// `request` to the shard writer, whose decision, and a cross-shard coordinator's reads of every other shard, refuse a row
+/// it hides (SHARD-v2 §4). An erase by unit is acknowledged only once its ledger entry is written and its family-resolution
+/// due is armed from it (SHARD-v2 R5c), as the unsharded path does before it answers.
+pub(crate) async fn shard_ordinary(database: &mut WriterCore, request: ShardRequest, reply: Reply<Receipt>) {
+    if !request.transact().uses_erasure() {
+        return database.shard_dispatch(request, ShardReply::Receipt(reply));
+    }
+    let (receipt, answer) = oneshot::channel();
+    database.shard_dispatch(request, ShardReply::Receipt(receipt));
+    let answered = answer.await.unwrap_or_else(|_| Err(rtdb_writer::writer::pipeline_closed()));
+    let result = match answered {
+        Ok(receipt) if receipt.erasure.is_some() => database.ledger_sharded_erase(receipt).await,
+        other => other,
+    };
+    drop(reply.send(result));
+}
+
+/// Routes a queued write of a database of more than one shard to the queues of its shard writers, each running as its
+/// own task and answering for itself (SHARD-v1 §3): a scoped write is refused, a serving write is checked against its
+/// grant at home's writer epoch, and a typed submit runs under its epoch with the seal it asked for.
+pub(crate) async fn shard_write(database: &mut WriterCore, seal_jobs: &mpsc::UnboundedSender<SealJob>, request: GuardedWrite, origin: Origin) {
+    match origin {
+        Origin::Scoped(_, reply) => {
+            let _ = reply.send(Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED,
+                "A database of shards runs no scoped transaction in stage 1")));
+        }
+        Origin::Local(reply) => shard_ordinary(database, ShardRequest::Plain(request), reply).await,
+        Origin::Admitted { visibility, reply } => shard_ordinary(database, ShardRequest::admitted(request, visibility), reply).await,
+        Origin::Serving { epoch, expiry, reply } => {
+            match database.shard_granted(epoch, expiry, rtdb_writer::writer::granted_kind(&request, false)).await {
+                Ok(()) => database.shard_dispatch(ShardRequest::Granted { transact: request, expiry }, ShardReply::Receipt(reply)),
+                Err(error) => drop(reply.send(Err(error))),
+            }
+        }
+        Origin::Typed { epoch, grant, seal, reply } => {
+            let request = match database.shard_adapter(epoch, request, grant).await {
+                Ok(request) => request,
+                Err(error) => return drop(reply.send(Err(error))),
+            };
+            let (receipt, answer) = oneshot::channel();
+            database.shard_dispatch(request, ShardReply::Receipt(receipt));
+            let answer = async move { answer.await.unwrap_or_else(|_| Err(rtdb_writer::writer::pipeline_closed())) };
+            match seal {
+                rtdb_typed::submit::SubmitSeal::ReceiptOnly => {
+                    drop(tokio::spawn(async move { drop(reply.send(answer.await.map(|receipt| (receipt, None)))) }));
+                }
+                rtdb_typed::submit::SubmitSeal::Exact => {
+                    // The actor does not wait for the answer: the submit is queued at its lane and the actor returns, so
+                    // concurrent Exact submits group at the lane. The task follows durability, then hands the receipt
+                    // back to the actor, which seals it (`shard_seal`) and answers.
+                    let seal_jobs = seal_jobs.clone();
+                    drop(tokio::spawn(async move {
+                        match answer.await {
+                            Ok(receipt) => {
+                                if let Err(closed) = seal_jobs.send((receipt, reply)) {
+                                    let (_, reply) = closed.0;
+                                    drop(reply.send(Err(no_writer())));
+                                }
+                            }
+                            Err(error) => drop(reply.send(Err(error))),
+                        }
+                    }));
+                }
+            }
+        }
+    }
+}
+
+/// The Exact seal of a durable shard typed submit: the actor brings home's merged view through the receipt's frame, then
+/// reads the original seal of the batch holding it, as the main writer's `submit_seal` does.
+pub(crate) async fn shard_seal(database: &mut WriterCore, receipt: Receipt) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
+    database.applied_through(receipt.basis.position()).await?;
+    let seal = database.write_view().adapter_exact_seal(&receipt).await?;
+    Ok((receipt, seal))
+}
+
+
+/// The assigned follower's head of every shard (SHARD-v1 §4), home's first: at one shard home's alone;
+/// across shards, beside home's, each shard home's placement gives places, folded from its root and its own
+/// database's frames through the follower's prefix ([`WriterCore::shard_head_through`]).
+///
+/// Beside each head, the version through which the follower reached that shard's stream (V5', SHARD-v2 §3): the last
+/// version of its own stream the follower read through its prefix, its root's frontier for a stream it holds no frame
+/// of above it, or the version of its newest fence. Home's is its last frame that is no Mark: a Mark that lists home
+/// at `v` does not stand in for the copy it waits for. Beside the heads, the newest Mark the follower folded, whose
+/// vector of last grants says through which version each shard's reach proves it complete.
+pub(crate) async fn follower_shard_heads(
+    core: &mut WriterCore, owner: &Arc<()>,
+) -> Result<(Vec<(ShardId, HeadState, Version)>, Marks)> {
+    use rtdb_format::log_record::{Record, shard::{ShardId, ShardRecord}};
+    let state = core.follower_state(owner)?;
+    let (end, home) = (state.head, state.transactions.head().clone());
+    let through = state.stream.version(end)?;
+    // Home's replay reads every frame of home's log, so it knows its stream's last version that is no Mark.
+    let home_streamed = state.records.iter().enumerate().rev()
+        .filter(|(_, record)| !matches!(record, Record::Shard(ShardRecord::Mark { .. })))
+        .find_map(|(index, _)| state.home.version(logkeeper_contract::Lsn(state.floor.0 + index as u64)))
+        .unwrap_or(Version(0));
+    let placement = home.meta.shard_placement().clone();
+    let marks = Marks::newest(MarkVector::of_placement(&placement));
+    let shards: Vec<ShardId> = placement.shards()
+        .filter(|shard| *shard != ShardId::HOME && !placement.ranges_of(*shard).is_empty()).collect();
+    let mut heads = vec![(ShardId::HOME, core.erasure().masked(&home), home_streamed)];
+    for shard in shards {
+        let (head, streamed) = core.shard_head_through(&home, end, shard, through).await?;
+        let reached = streamed.max(Version(placement.fenced_through(shard)));
+        heads.push((shard, core.erasure().masked(&head), reached));
+    }
+    Ok((heads, marks))
+}
+
+

@@ -11,7 +11,7 @@ use rtdb_history::Entry;
 use rtdb_tx::{system_time::{TimeReq, TimeRefusal}, time_window::{TimeWindow, WindowFit}};
 use rtdb_value::{coord::{Version, WriterEpoch}, error::{Anomaly, Result}, timestamp::Timestamp};
 use rtdb_wire::shard::v1 as pb;
-use rtdb_writer::shard::{
+use rtdb_shard::{
     AppendTerms, Ask, BatchGranted, Report, SubmitAnswer, CommittedFrame, Forwarded, FrameBatch, GlobalRecord, GrantAsk, Granted, Owing, ReadLeaseGrant, Registration, ShardFrame,
     ShardGrant, ShardRoot, StreamRound, XactAsk, XactEnd,
 };

@@ -28,10 +28,10 @@ time of the inherited erase that names it (`LineageErasures::inherited_t_e`). Sk
 dropped alike and not modelled apart.
 
 Production correspondence (`shells/root-sketches.json`):
-- `rust/crates/writer/src/multi/shard/catalog_flush.rs`: `CatalogFlush::flush_shard` (the drops off the folded head,
+- `rust/crates/shard/src/catalog_flush.rs`: `CatalogFlush::flush_shard` (the drops off the folded head,
   `flushDrop`), `CatalogFlush::flush_home` (the drops off the head with the publications folded, `flushDrop`; the group,
   `group`), `CatalogFlush::drops_sketches` (`needsB`).
-- `rust/crates/writer/src/multi/shard/sharded.rs`: `Sharded::{roots_overtaken, flush_all}`,
+- `rust/crates/shard/src/sharded.rs`: `Sharded::{roots_overtaken, flush_all}`,
   `MultiDatabase::{shard_flush, shard_enforce_trim, cut_overtaken_roots}` (`cutAgain`).
 - `rust/crates/fold-persisted/src/catalog/registry.rs`: `sketch_drops`, the drop's `through` raised to the erase's
   (`raiseAt`).

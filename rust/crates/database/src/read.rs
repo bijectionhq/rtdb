@@ -70,7 +70,7 @@ impl ReadAdmission {
     /// folded map (SHARD-v2 R5c): the same admission as an unsharded replica read, which refuses an unresolved erase
     /// outright, so a shard follower is admitted through this one seam for both the floor and the family closure.
     pub fn require_resolved_at(&self, placement: &rtdb_fold_persisted::history::ShardPlacement) -> Result<()> {
-        rtdb_writer::shard::require_resolved_in(&self.masks, placement)
+        rtdb_shard::require_resolved_in(&self.masks, placement)
     }
 
     pub fn mask(&self, head: &CapturedHead) -> CapturedHead {
@@ -203,12 +203,12 @@ impl DatabaseHandle {
     /// The followed database's head of every shard, home's first (SHARD-v1 §4); home's alone at one shard. Each comes
     /// with the last version of its shard's stream the follower read, through which the shard is complete (V5).
     /// The port a follower reaches home by, `None` for a handle that follows none or was given none ([`DatabaseHandle::with_home_port`]).
-    pub fn home_port(&self) -> Option<Arc<dyn rtdb_writer::shard::ShardPort>> {
+    pub fn home_port(&self) -> Option<Arc<dyn rtdb_shard::ShardPort>> {
         self.follower.as_ref().and_then(|followed| followed.home.get().cloned())
     }
 
     pub async fn follower_shard_heads(&self) -> Result<Vec<super::sharded_read::FollowerPart>> {
-        use rtdb_writer::shard::WriterShards as _;
+        use rtdb_shard::WriterShards as _;
         let followed = self.followed_handle()?;
         let (heads, marks) = self.writes.follower_shard_heads(&followed.owner).await?;
         let marks = Arc::new(marks);

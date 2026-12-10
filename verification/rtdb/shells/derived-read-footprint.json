@@ -110,7 +110,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/witness.rs"
+        "rust/crates/shard/src/witness.rs"
       ],
       "require": {
         "each place belongs to the part of the shard that owns it at the pinned cut (SHARD-v2 ix-guard)": "Ok\\(owner\\) => owner\\.shard == shard,",

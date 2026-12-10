@@ -25,11 +25,11 @@ the published top page, so the replay's image check against the published root p
 (e) At N = 1 home's catalog id is the database id, as every page was named before, and every frame folds whole.
 
 Production correspondence (`shells/shard-catalogs.json`):
-- `rust/crates/writer/src/multi/shard/catalog_flush.rs`: `CatalogFlush::{flush_shard, flush_home, publish_roots}`.
+- `rust/crates/shard/src/catalog_flush.rs`: `CatalogFlush::{flush_shard, flush_home, publish_roots}`.
 - `rust/crates/fold-persisted/src/catalog/pages/shards.rs`: `shard_catalog_id`.
-- `rust/crates/writer/src/multi/shard/home.rs`: `Home::{append_exclusive, append_rooted, take}`.
+- `rust/crates/shard/src/home.rs`: `Home::{append_exclusive, append_rooted, take}`.
 - `rust/crates/writer/src/multi/sequencer.rs`: `Sequencer::grant_on` (consecutive versions for one-slot asks).
-- `rust/crates/writer/src/multi/shard/writer.rs`: `ShardWriter::{note_frame, last_frame}`.
+- `rust/crates/shard/src/writer.rs`: `ShardWriter::{note_frame, last_frame}`.
 - `rust/crates/tx/src/replay.rs`: `Committed::make_resident`, the root-of-roots read.
 
 Hashes are taken collision-free and apart from database ids (`inj`, `apart`): SHA-256 domain-separated by

@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/home/times.rs"
+        "rust/crates/shard/src/home/times.rs"
       ],
       "require": {
         "the time at a cut is that of the last timed grant at or below it on the one version line (SHARD-v2 ix-interface 2, R36)": "self\\.times\\.range\\(\\.\\.=cut\\)\\.next_back\\(\\)\\.map\\(\\|\\(_, time\\)\\| \\*time\\)"
@@ -10,7 +10,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/home.rs"
+        "rust/crates/shard/src/home.rs"
       ],
       "require": {
         "home records the time of each timed grant on the version line it grants": "if timed \\{\\s*for grant in &grants \\{\\s*if let Some\\(time\\) = grant\\.time\\.ok\\(\\) \\{\\s*state\\.times\\.grant\\(grant\\.version, time\\);",
@@ -19,7 +19,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/pinned.rs"
+        "rust/crates/shard/src/pinned.rs"
       ],
       "require": {
         "a cut takes home's time where home holds it": "if let Some\\(time\\) = self\\.time \\{\\s*return Ok\\(time\\);\\s*\\}",
@@ -33,7 +33,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/ranked.rs"
+        "rust/crates/shard/src/ranked.rs"
       ],
       "require": {
         "a ranked read takes the cut's one time": "let time = cut\\.time\\(source\\)\\.await\\?;"
@@ -44,7 +44,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/witness.rs"
+        "rust/crates/shard/src/witness.rs"
       ],
       "require": {
         "a witness is judged at the cut's one time": "let now = cut\\.time\\(source\\)\\.await\\?;"

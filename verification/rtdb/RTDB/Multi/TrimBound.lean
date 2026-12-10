@@ -76,10 +76,10 @@ predicate (`shard::control::is_control_frame`, by content, ca26efdc35), read by 
 `count_appended`. Arithmetic is on naturals: the code's saturating operations are taken not to saturate.
 
 Production correspondence (`shells/trim-bound.json`, with `shells/stage-one-trim.json`, `shells/home-trim.json`,
-`shells/trim-admission.json`): `rust/crates/writer/src/multi/shard/flush.rs` `TrimLedger::{admit, admit_batch,
+`shells/trim-admission.json`): `rust/crates/shard/src/flush.rs` `TrimLedger::{admit, admit_batch,
 reserve_batch, unreserve, appended_batch, control_appended, batch_cap, max_batch_bytes, control_frame_bytes_max,
 control_allowance_bytes, trim}`, `TrimGate::{submit, trim}`, `Reservation`, `batch_bytes`, `frame_bytes`;
-`rust/crates/writer/src/multi/shard/home.rs` `Home::count_appended`; `rust/crates/writer/src/multi/shard/sharded.rs`
+`rust/crates/shard/src/home.rs` `Home::count_appended`; `rust/crates/shard/src/sharded.rs`
 `Sharded::enforce_trim` (rest before the roots), `shard_enforce_trim` (the trim after them). The second part:
 `TrimLedger::{enter, admit, exempt, admission, reserve_batch, end_round, commit_trim, closed, above, committed_trim}`,
 `TrimGate::{submit, begin_trim, commit_trim}`, `is_control_batch` (`flush.rs`); `shard::control::is_control_frame`;

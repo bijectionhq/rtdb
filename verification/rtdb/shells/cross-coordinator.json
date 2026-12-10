@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/writer/cross.rs"
+        "rust/crates/shard/src/writer/cross.rs"
       ],
       "require": {
         "a peer is read only once it is complete through the version below the decision": "while\\s*!super::super::remote_peers::answers\\(self\\.port\\.as_ref\\(\\),\\s*shard,\\s*self\\.before\\)\\.await\\?\\s*\\{[\\s\\S]*?\\}\\)\\?\\?;\\s*for\\s+_\\s+in\\s+0\\.\\.HEAD_RACES\\s*\\{\\s*let\\s+head\\s*=\\s*reader\\.head\\(\\)\\.ok_or_else\\(\\|\\|\\s*not_running\\(shard\\)\\)\\?;",
@@ -22,7 +22,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/xacts.rs"
+        "rust/crates/shard/src/xacts.rs"
       ],
       "require": {
         "a committed Xact is admitted only with every participant's hold acknowledged and writes for participants only": "if\\s*!writes\\.iter\\(\\)\\.all\\(\\|write\\|\\s*named\\.insert\\(write\\.shard\\)\\)\\s*\\|\\|\\s*named\\s*!=\\s*open\\.participants\\s*\\{[\\s\\S]*?XactOutcome::Commit\\s*=>\\s*\\{\\s*if\\s*open\\.acked\\s*!=\\s*open\\.participants\\s*\\{"
@@ -46,7 +46,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/exact.rs"
+        "rust/crates/shard/src/exact.rs"
       ],
       "require": {
         "an exact fold folds each frame at its decision's version through the read's version once, a share with its own receipt": "let\\s*frames:\\s*Vec<\\&CommittedFrame>\\s*=\\s*frames\\.iter\\(\\)\\.filter\\(\\|frame\\|\\s*folds_at\\(frame\\)\\s*<=\\s*v\\s*\\&\\&\\s*folds_at\\(frame\\)\\s*>\\s*folded\\)\\.collect\\(\\);[\\s\\S]*?let\\s*record\\s*=\\s*rtdb_tx::log_entry::share_for\\(share,\\s*state\\.head\\(\\),\\s*own\\)\\?;\\s*state\\.apply_prefetched\\(buffers,\\s*v,\\s*record\\)\\.await\\?;",
@@ -55,7 +55,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/writer.rs"
+        "rust/crates/shard/src/writer.rs"
       ],
       "require": {
         "a single-shard decision with peers reads every other shard at v − 1 too": "let\\s+peers\\s*=\\s*cross::peer_context\\(self\\.peers\\.as_ref\\(\\),\\s*\\&self\\.port,\\s*self\\.shard,\\s*grant\\.version,\\s*grant\\.time\\.ok\\(\\),\\s*memory\\);\\s*let\\s+decided\\s*=\\s*cross::resolve_across\\(\\&mut\\s+self\\.pipeline,\\s*\\&buffers,\\s*peers,\\s*self\\.shard,\\s*request,\\s*\\&mut\\s+admission,",
@@ -64,7 +64,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/lane.rs"
+        "rust/crates/shard/src/lane.rs"
       ],
       "require": {
         "a coordinator reads each peer through that shard's running writer's read side": "impl\\s+PeerReads\\s+for\\s+Routes\\s*\\{\\s*fn\\s+peer\\(\\&self,\\s*shard:\\s*ShardId\\)\\s*\\->\\s*Option<ShardReader>\\s*\\{\\s*self\\.readers\\.lock\\(\\)\\.unwrap_or_else\\(\\|error\\|\\s*error\\.into_inner\\(\\)\\)\\.get\\(\\&shard\\)\\.cloned\\(\\)\\s*\\}\\s*\\}"

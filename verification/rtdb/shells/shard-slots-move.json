@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/own_log.rs"
+        "rust/crates/shard/src/own_log.rs"
       ],
       "require": {
         "a split's receiver carries the moved places' deadline slots into its own database before its Adopted (SHARD-v2 R12, SHARD-v1 V8)": "receiver\\.carry_slots\\(giver_log,\\s*&handoff\\.places\\)\\.await\\?;(?:\\s*//[^\\n]*|\\s*let\\s+followed[^;]*;|\\s*(?:let\\s+carried\\s*=\\s*)?(?:receiver|home_writer)\\.carry_kept_totals\\([^;]*;|\\s*carries_durable\\s*=[^;]*;)*\\s*Ok\\(\\(tail,\\s*carried\\)\\)",
@@ -12,7 +12,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/remote_topology.rs"
+        "rust/crates/shard/src/remote_topology.rs"
       ],
       "require": {
         "a merge driven from home carries the giver's slots, read from its taken-over database, before home's Adopted (SHARD-v2 R12, V8)": "home_writer\\.carry_slots\\(log\\.as_ref\\(\\),\\s*&handoff\\.places\\)\\.await\\?;(?:\\s*//[^\\n]*|\\s*let\\s+followed[^;]*;|\\s*(?:let\\s+carried\\s*=\\s*)?(?:receiver|home_writer)\\.carry_kept_totals\\([^;]*;|\\s*carries_durable\\s*=[^;]*;)*\\s*let\\s+root\\s*="
@@ -20,7 +20,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/home.rs"
+        "rust/crates/shard/src/home.rs"
       ],
       "require": {
         "home's port holds the slots of a merge in home's own database (SHARD-v2 R12, V8)": "async fn adopt_slots\\(&self,[^{]*\\{\\s*self\\.log\\.adopt_slots\\(moved,\\s*slots\\)\\.await"
@@ -28,7 +28,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/writer/adoption.rs"
+        "rust/crates/shard/src/writer/adoption.rs"
       ],
       "require": {
         "a handoff reads the giver's slots of the moved places and gives them to the receiver's port (SHARD-v2 R12, V8)": "let slots = giver\\.moved_slots\\(&moved\\)\\.await\\?;\\s*self\\.port\\.adopt_slots\\(&moved,\\s*slots\\)\\.await"
@@ -45,7 +45,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/home_log.rs"
+        "rust/crates/shard/src/home_log.rs"
       ],
       "require": {
         "a receiver publishes the carried slots by one head CAS over the roots it holds, once per Place (SHARD-v2 R12, V8)": "index\\.stage_handed\\(roots,\\s*slots\\.clone\\(\\),\\s*&\\|row\\| moved\\.holds\\(row\\)\\)\\.await\\?;\\s*if next == roots \\{\\s*return Ok\\(\\(\\)\\);\\s*\\}\\s*match seat\\.log\\.compare_row_deadline_roots\\(observed,\\s*next\\)"

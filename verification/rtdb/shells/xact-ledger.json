@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/xacts.rs"
+        "rust/crates/shard/src/xacts.rs"
       ],
       "require": {
         "opening a transaction holds every participant and owes nothing before the decision": "acked\\.insert\\(coordinator\\);\\s*acked\\.retain\\(\\|shard\\|\\s*participants\\.contains\\(shard\\)\\);\\s*self\\.open\\.insert\\(v,\\s*OpenXact\\s*\\{",
@@ -22,7 +22,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/home.rs"
+        "rust/crates/shard/src/home.rs"
       ],
       "require": {
         "a participant's copy is due only once nothing is outstanding to its stream and may_end holds, at a fresh version": "if\\s*outstanding\\.is_some_and\\(\\|outstanding\\|\\s*!outstanding\\.is_empty\\(\\)\\)\\s*\\|\\|\\s*!state\\.xacts\\.may_end\\(shard,\\s*behalf\\.v\\)\\s*\\|\\|\\s*state\\.armed\\.gates\\(shard\\)\\s*\\{\\s*return\\s*Ok\\(None\\);\\s*\\}\\s*let\\s*seat\\s*=\\s*Seat\\s*\\{\\s*shard,\\s*epoch\\s*\\};\\s*let\\s*ask\\s*=\\s*\\[GrantRequest::observed\\(state\\.previous\\.unwrap_or\\(Timestamp::MIN\\),\\s*false\\)\\];\\s*let\\s*version\\s*=\\s*self\\.take\\(state,\\s*seat,\\s*GlobalGate::Owner,\\s*\\&ask,\\s*false\\)\\?\\[0\\]\\.version;",
@@ -38,7 +38,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/lane.rs"
+        "rust/crates/shard/src/lane.rs"
       ],
       "require": {
         "an idle participant folds what home appended on its behalf": "changed\\s*=\\s*pushed\\.changed\\(\\)\\s*=>\\s*\\{[\\s\\S]*?if\\s*\\(owed\\s*\\|\\|\\s*routes\\.home\\(\\)\\.stream_head\\(shard\\)\\.is_some_and\\(\\|head\\|\\s*head\\s*>\\s*writer\\.stream_through\\(\\)\\)\\)\\s*\\&\\&\\s*let\\s*Err\\(error\\)\\s*=\\s*writer\\.catch_up\\(\\)\\.await"

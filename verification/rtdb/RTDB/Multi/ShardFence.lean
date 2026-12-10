@@ -20,15 +20,15 @@ here.
 (e) At N = 1 no shard runtime runs: every request routed to it is refused `rtdb.shard/unsupported`.
 
 Production correspondence (`shells/shard-fence.json`):
-- `rust/crates/writer/src/multi/shard/home.rs`: `Home::current` (`current`), `Home::admit_batch` (`admits`,
+- `rust/crates/shard/src/home.rs`: `Home::current` (`current`), `Home::admit_batch` (`admits`,
   `admitBatch`), `Home::append_group` (`offer`, `group_meta` as `Group.placement`), `Home::grant_for`'s and
   `Home::grant_slot_for`'s epoch check, `Home::fence` (`fence`, `holesAfterFence`).
 - `rust/crates/fold-persisted/src/history/shard_placement.rs`: `ShardPlacement::place`'s epoch rule
   (`Placement.place`), `ShardPlacement::epoch`.
-- `rust/crates/writer/src/multi/shard/writer.rs`: `ShardWriter::transact_batch`'s re-admission (`readmits`),
+- `rust/crates/shard/src/writer.rs`: `ShardWriter::transact_batch`'s re-admission (`readmits`),
   `ShardWriter::fenced` (`writerFenced`).
-- `rust/crates/writer/src/multi/shard/port.rs`: `is_definite` (`isDefinite`).
-- `rust/crates/writer/src/multi/shard/sharded.rs`: `WriterCore::shard_dispatch` (`dispatch`).
+- `rust/crates/shard/src/port.rs`: `is_definite` (`isDefinite`).
+- `rust/crates/shard/src/sharded.rs`: `WriterCore::shard_dispatch` (`dispatch`).
 
 Shards, epochs and versions are naturals; home is shard 0. A batch's frames are its versions; the `Place` records among
 home's frames are listed apart (`Batch.places`). A `Place` the map refuses leaves it as it was, as `append_group` keeps

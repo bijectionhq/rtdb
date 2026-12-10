@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/own_log.rs"
+        "rust/crates/shard/src/own_log.rs"
       ],
       "require": {
         "the own merge re-admits the giver's files, durably in home's catalog, before it ends the giver or disposes of its database (SHARD-v2 \u00a72)": "readmit_merged\\(handoff\\.place,\\s+at,\\s+giver\\.head\\(\\)\\)\\.await\\?;\\s*let\\s+ended\\s+=\\s+retire\\(giver,\\s+home_writer\\)\\?;[\\s\\S]*?databases\\.dispose\\(port\\.database\\(\\)\\)\\.await\\?;"
@@ -10,7 +10,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/remote_topology.rs"
+        "rust/crates/shard/src/remote_topology.rs"
       ],
       "require": {
         "the remote merge re-admits the giver's files unless home holds them, before it drops the giver's root, ends its stream or disposes of its database (SHARD-v2 \u00a72)": "if\\s+!home_writer\\.readmitted\\(handoff\\.place\\)\\s+\\{\\s*let\\s+giver_head[^;]*;[\\s\\S]*?readmit_merged\\(handoff\\.place,\\s+at,\\s+&giver_head\\)\\.await\\?;\\s*\\}\\s*drop_shard_root\\(home_writer,\\s+giver\\)\\?;[\\s\\S]*?databases\\.dispose\\(database\\)\\.await"

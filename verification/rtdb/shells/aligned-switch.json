@@ -16,7 +16,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/home.rs"
+        "rust/crates/shard/src/home.rs"
       ],
       "require": {
         "home ships every stage-2 record to the shards": "pub\\(super\\)\\s*fn\\s*ships_to_shards\\(record:\\s*&Record,\\s*sections:\\s*&rtdb_history::Entry\\)\\s*->\\s*bool\\s*\\{\\s*if\\s*matches!\\(record,\\s*Record::Shard\\(ShardRecord::Prepare\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Stream\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Mark\\s*\\{\\s*\\.\\.\\s*\\}\\)\\)",
@@ -25,7 +25,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/topology.rs"
+        "rust/crates/shard/src/topology.rs"
       ],
       "require": {
         "a shard's global records are the frames home ships": "pub\\(super\\)\\s*async\\s*fn\\s*global_records\\((?:(?!\\n    \\}\\n)[\\s\\S])*?if\\s*super::home::ships_to_shards\\(&frame\\.record,\\s*&frame\\.sections\\)\\s*\\{\\s*globals\\.push"
@@ -33,7 +33,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/writer.rs"
+        "rust/crates/shard/src/writer.rs"
       ],
       "require": {
         "every shard writer folds Prepare, Stream and Mark at their versions": "Record::Shard\\(stage_2\\s*@\\s*\\(ShardRecord::Prepare\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Stream\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Mark\\s*\\{\\s*\\.\\.\\s*\\}\\)\\)\\s*=>\\s*\\{\\s*self\\.pipeline\\.fold_control\\(\\|meta\\|\\s*meta\\.fold_shard_record\\(stage_2,\\s*global\\.version\\.0\\)\\)\\?;",
@@ -42,7 +42,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/catalog_flush.rs"
+        "rust/crates/shard/src/catalog_flush.rs"
       ],
       "require": {
         "a root of roots folds the witnesses home's log carries and those its group's first frame carries": "fn\\s+fold_witnessed\\(home:\\s*&Home,\\s*head:\\s*HeadState\\)\\s*->\\s*Result<HeadState>\\s*\\{\\s*let\\s+lo\\s*=\\s*home\\.carried_witness\\(\\)\\.max\\(home\\.pending_witness\\(\\)\\);\\s*match\\s+lo\\s*\\{\\s*Some\\(lo\\)\\s+if\\s+head\\.meta\\.witnessed_lo\\(\\)\\.is_none_or\\(\\|folded\\|\\s*folded\\s*<\\s*lo\\)\\s*=>\\s*\\{\\s*let\\s+meta\\s*=\\s*head\\.meta\\.witnessed\\(lo\\);"

@@ -18,10 +18,10 @@ frames home appended. A fence lets a dead shard complete through the fence's ver
 version at or below it. Completeness also waits on open slots and stage-2 lost appends (`slotted`, `below_lost_lease`,
 `lost_through`); those only make it answer false more often, and are not modelled.
 
-Production correspondence (`shells/shard-completeness.json`): `rust/crates/writer/src/multi/shard/home.rs`
+Production correspondence (`shells/shard-completeness.json`): `rust/crates/shard/src/home.rs`
 `ShardPort::completeness for Home` (`complete`), `Home::complete_through`, `Home::take` (`take`), `Home::release`,
 `HomeState::passed` (`append`'s filter), `Home::admit_batch` (`append`'s admission), `Home::fence` (`fence`);
-`rust/crates/writer/src/multi/sequencer.rs` `Sequencer::{last, took}`; `rust/crates/writer/src/multi/shard/read.rs`
+`rust/crates/writer/src/multi/sequencer.rs` `Sequencer::{last, took}`; `rust/crates/shard/src/read.rs`
 `ShardReader::complete`.
 -/
 

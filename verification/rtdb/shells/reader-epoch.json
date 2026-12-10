@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/read.rs"
+        "rust/crates/shard/src/read.rs"
       ],
       "require": {
         "a shard reader holds no epoch of its own, only its writer's progress": "pub\\s+struct\\s+ShardReader\\s*\\{\\s*shard:\\s*ShardId,\\s*home_epoch:\\s*WriterEpoch,\\s*port:\\s*Arc<dyn\\s+ShardPort>,\\s*progress:\\s*Arc<ShardProgress>,\\s*patience:\\s*Duration,\\s*\\}",
@@ -15,7 +15,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/writer.rs"
+        "rust/crates/shard/src/writer.rs"
       ],
       "require": {
         "the writer takes an epoch and publishes it to its progress in one step": "fn\\s+hold_epoch\\(&mut\\s+self,\\s*epoch:\\s*u64\\)\\s*\\{\\s*self\\.epoch\\s*=\\s*epoch;\\s*self\\.progress\\.hold_epoch\\(epoch\\);\\s*\\}",
@@ -28,7 +28,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/home.rs"
+        "rust/crates/shard/src/home.rs"
       ],
       "require": {
         "home answers a round only under the shard's current epoch and home's": "async\\s+fn\\s+stream_round\\(&self,\\s*shard:\\s*ShardId,\\s*epoch:\\s*u64,\\s*home_epoch:\\s*WriterEpoch\\)\\s*->\\s*Result<StreamRound>\\s*\\{\\s*let\\s+state\\s*=\\s*self\\.lock\\(\\);\\s*if\\s*!Self::current\\(&state,\\s*&state\\.meta,\\s*shard,\\s*epoch,\\s*home_epoch\\)\\s*\\{\\s*return\\s+Err\\(stale\\(",

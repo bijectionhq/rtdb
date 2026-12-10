@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/home.rs"
+        "rust/crates/shard/src/home.rs"
       ],
       "require": {
         "a batch or grant is current only under the placement map's epoch and home's epoch, home's own under the writer epoch": "fn\\s+current\\(state:\\s*\\&HomeState,\\s*meta:\\s*\\&DbHead,\\s*shard:\\s*ShardId,\\s*epoch:\\s*u64,\\s*home_epoch:\\s*WriterEpoch\\)\\s*\\->\\s*bool\\s*\\{\\s*let\\s+home\\s*=\\s*state\\.sequencer\\.home_epoch\\(\\);\\s*home_epoch\\s*==\\s*home\\s*\\&\\&\\s*if\\s+shard\\s*==\\s*ShardId::HOME\\s*\\{\\s*epoch\\s*==\\s*home\\.0\\s*\\}\\s*else\\s*\\{\\s*meta\\.shard_placement\\(\\)\\.epoch\\(shard\\)\\s*==\\s*Some\\(epoch\\)\\s*\\}\\s*\\}",
@@ -24,7 +24,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/writer.rs"
+        "rust/crates/shard/src/writer.rs"
       ],
       "require": {
         "a shard writer is fenced when the map names another epoch for its shard": "pub\\s+fn\\s+fenced\\(\\&self\\)\\s*\\->\\s*bool\\s*\\{\\s*self\\.shard\\s*!=\\s*ShardId::HOME\\s*\\&\\&\\s*self\\.head\\(\\)\\.meta\\.shard_placement\\(\\)\\.epoch\\(self\\.shard\\)\\s*!=\\s*Some\\(self\\.epoch\\)\\s*\\}",
@@ -33,7 +33,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/port.rs"
+        "rust/crates/shard/src/port.rs"
       ],
       "require": {
         "a stale refusal is definite": "pub\\s+fn\\s+is_definite\\(error:\\s*\\&Anomaly\\)\\s*\\->\\s*bool\\s*\\{\\s*is_stale\\(error\\)\\s*\\|\\|"
@@ -41,7 +41,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/sharded.rs"
+        "rust/crates/shard/src/sharded.rs"
       ],
       "require": {
         "at one shard no request passes through the shard runtime": "fn\\s+shard_dispatch\\(&mut\\s+self,\\s*request:\\s*ShardRequest,\\s*reply:\\s*Reply\\)\\s*\\{\\s*match\\s+self\\.plane_state_mut\\(\\)\\.and_then\\(\\|state\\|\\s*state\\.downcast_mut::<Sharded>\\(\\)\\)\\s*\\{\\s*Some\\(sharded\\)\\s*=>\\s*sharded\\.dispatch\\(request,\\s*reply\\),\\s*None\\s*=>\\s*reply\\.send\\(Err\\(Anomaly::from_code\\(crate::errors::SHARD_UNSUPPORTED,"
@@ -57,9 +57,9 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/own_log.rs",
-        "rust/crates/writer/src/multi/shard/home.rs",
-        "rust/crates/writer/src/multi/shard/model/runtime.rs"
+        "rust/crates/shard/src/own_log.rs",
+        "rust/crates/shard/src/home.rs",
+        "rust/crates/shard/src/model/runtime.rs"
       ],
       "forbid": {
         "a refusal the log service sends is decided on its kind, never on its code (SHARD-v2 R4; rtdb.error.v1 field 2 is reserved)": "\\.code\\s*(==|!=)\\s*(rtdb_log::errors::|crate::errors::SHARD_UNSUPPORTED)"

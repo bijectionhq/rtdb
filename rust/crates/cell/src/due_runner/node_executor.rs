@@ -20,7 +20,8 @@ use super::{
 };
 use crate::agent::disposal::DisposalRunner;
 use crate::databases::WriterDatabases;
-use rtdb_writer::{reclaim::DomainReclaim as _, shard::WriterShards as _};
+use rtdb_writer::reclaim::DomainReclaim as _;
+use rtdb_shard::WriterShards as _;
 use crate::decide::{Outcome, Place};
 use crate::due::{AppDue, DuePurpose, DueTarget, PendingRelease, RowDeadlineDue};
 use crate::due_queue::SegmentSubject;
@@ -400,7 +401,7 @@ impl NodePoolDueWork {
 /// every member's. No `rtdb.shard.v1` message carries it: the progress records are the delivery. Retryable while the shard
 /// has not applied the erase; recording the same witnesses again writes the same records.
 pub async fn report_shard_routers(
-    opener: &rtdb_writer::DatabaseOpener, shard: &mut rtdb_writer::shard::ShardWriter, database: Uuid, issuer: Db, position: u64,
+    opener: &rtdb_writer::DatabaseOpener, shard: &mut rtdb_shard::ShardWriter, database: Uuid, issuer: Db, position: u64,
     models: &std::collections::BTreeSet<rtdb_value::id::Iid>,
 ) -> Result<()> {
     use rtdb_erasure::progress::{EraseProgress, EraseProgressRecords};
@@ -426,7 +427,7 @@ pub async fn report_shard_routers(
 /// happened to fold. A repeat records the same witnesses, keyed by the erase entry and the shard's database. An entry
 /// whose erase the shard has not applied is refused retryably by the shard, and does not hold back the others.
 pub async fn report_owed_shard_routers(
-    opener: &rtdb_writer::DatabaseOpener, shard: &mut rtdb_writer::shard::ShardWriter, database: Uuid, issuer: Db,
+    opener: &rtdb_writer::DatabaseOpener, shard: &mut rtdb_shard::ShardWriter, database: Uuid, issuer: Db,
 ) -> Result<()> {
     use rtdb_erasure::progress::EraseProgressRecords;
     use rtdb_fold_persisted::ledger::erase_ledger;
@@ -457,7 +458,7 @@ pub async fn report_owed_shard_routers(
 /// message carries it: the progress records are the delivery. Retryable while the shard has not applied the erase;
 /// recording the same confirmations again writes the same records.
 pub async fn report_shard_kept_totals(
-    opener: &rtdb_writer::DatabaseOpener, shard: &mut rtdb_writer::shard::ShardWriter, database: Uuid, issuer: Db, position: u64,
+    opener: &rtdb_writer::DatabaseOpener, shard: &mut rtdb_shard::ShardWriter, database: Uuid, issuer: Db, position: u64,
     carried: &std::collections::BTreeSet<rtdb_typed::index::kept_total::KeptTotalIdentity>,
 ) -> Result<()> {
     use rtdb_erasure::progress::{EraseProgress, EraseProgressRecords};
@@ -482,7 +483,7 @@ pub async fn report_shard_kept_totals(
 /// loses nothing: what is owed is read from the ledger and the progress records. An entry whose erase the shard has not
 /// applied is refused retryably by the shard, and does not hold back the others.
 pub async fn report_owed_shard_kept_totals(
-    opener: &rtdb_writer::DatabaseOpener, shard: &mut rtdb_writer::shard::ShardWriter, database: Uuid, issuer: Db,
+    opener: &rtdb_writer::DatabaseOpener, shard: &mut rtdb_shard::ShardWriter, database: Uuid, issuer: Db,
 ) -> Result<()> {
     use rtdb_erasure::progress::EraseProgressRecords;
     use rtdb_fold_persisted::ledger::erase_ledger;

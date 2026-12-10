@@ -11,7 +11,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/writer/expiry.rs"
+        "rust/crates/shard/src/writer/expiry.rs"
       ],
       "require": {
         "a shard owns a typed place when its placement map at the cut names the shard its owner (SHARD-v2 R11)": "owned\\.owner_at\\(locator\\.place\\(table,\\s*name\\),\\s*basis\\)\\.is_ok_and\\(\\|owner\\|\\s*owner\\.shard\\s*==\\s*shard\\)",
@@ -22,7 +22,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/writer.rs"
+        "rust/crates/shard/src/writer.rs"
       ],
       "require": {
         "an adapter submission is home's alone unless it is an expiry sweep or a typed submission anchored at its owner's place (SHARD-v2 R11)": "request\\.adapter_submit\\(\\)\\.is_some_and\\(\\|\\(_,\\s*submit\\)\\|\\s*submit\\.sweep_entries\\(\\)\\.is_none\\(\\)\\s+&&\\s+request\\.anchor\\.is_home\\(\\)\\)"
@@ -30,7 +30,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/lane.rs"
+        "rust/crates/shard/src/lane.rs"
       ],
       "require": {
         "each shard's lane runs its own sweep when its own next expiry is due (SHARD-v2 R11)": "if\\s*expiry\\.is_some\\(\\)\\s*=>\\s*\\{\\s*match\\s*writer\\.sweep_expiry_page\\(\\)\\.await"

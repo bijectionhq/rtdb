@@ -58,11 +58,11 @@ Production correspondence (`shells/timed-global.json`):
 - `rust/crates/tx/src/log_entry.rs`: `gates_shard_grants`, `sections_masking` (`gates`), `folds_on_shards`
   (`foldsOnShards`).
 - `rust/crates/tx/src/replay.rs`: `fold_global`'s `TxBatch` arm, `fold_global_effects` (`replayFolds`).
-- `rust/crates/writer/src/multi/shard/writer.rs`: `ShardWriter::apply_global`'s `TxBatch` arm (`liveApplies`),
+- `rust/crates/shard/src/writer.rs`: `ShardWriter::apply_global`'s `TxBatch` arm (`liveApplies`),
   `may_gate`.
 - `rust/crates/writer/src/multi/writer.rs` `plan` and `rust/crates/tx/src/transact/entry.rs`
   `TransactionRecord::entry`: the frame's sections are the transaction's metadata sections, then its `TxBatch`.
-- `rust/crates/writer/src/multi/shard/home.rs`: `Home::grant_for` arming (`arm`), `HomeState::{settle_home, passed}`,
+- `rust/crates/shard/src/home.rs`: `Home::grant_for` arming (`arm`), `HomeState::{settle_home, passed}`,
   `Home::{append_group, release}` (`step`), `ships_to_shards`, `HomeResume::of_frames` (`resumeGlobals`);
   `append_group`'s `Err` arm (`lost_globals`, `settle_begun`), `Home::recover_lost` and
   `HomeState::recovered_global` (`readBack`, `insRecovered`) in `shells/global-gate.json`.

@@ -24,7 +24,7 @@ Production correspondence (`shells/receipt-handoff.json`):
   retaining_places, with_receipt_elsewhere, receipt_elsewhere}`;
 - `rust/crates/tx/src/transact/state.rs`: `TransactState::publish`'s receipt row and `owed_erasure_key`;
 - `rust/crates/tx/src/replay.rs` (`Committed::fold_adopted`) and
-  `rust/crates/writer/src/multi/shard/writer/adoption.rs`: the receiver restricts by home's placement map at the fold;
+  `rust/crates/shard/src/writer/adoption.rs`: the receiver restricts by home's placement map at the fold;
 - no constructor under `rust/crates/tx/src` sets the flag.
 -/
 

@@ -20,7 +20,7 @@ Production correspondence (`shells/global-stamp.json`):
   every positional lookup goes through `lookup_basis`.
 - The fold paths that stamp home's record at its version and the time it took: `tx/src/transact/state.rs` and
   `writer/src/speculation.rs` (`fold_global`), `tx/src/replay.rs` (`Committed::fold_global_effects`),
-  `writer/src/multi/shard/exact.rs` (`fold_table_free_meta`), `writer/src/multi/shard/writer.rs`
+  `shard/src/exact.rs` (`fold_table_free_meta`), `shard/src/writer.rs`
   (`ShardWriter::apply_global`).
 - `history/restore.rs` `restored_global_replica`: the replica's definitions go back to home's `cap`.
 

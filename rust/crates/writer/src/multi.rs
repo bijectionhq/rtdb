@@ -27,17 +27,17 @@ use rtdb_log::frame_header::FrameCoordinates;
 use rtdb_tx::replay::Committed;
 
 mod admission;
-pub(crate) mod flush;
+pub mod flush;
 pub mod floor_raise;
 mod grant;
 pub use grant::{Drained, EquivocationReport, Narrowing, ScopeRef, SeatGrant, WriterAdmission};
 mod lineage_masks;
-pub(crate) mod erasure;
-mod expiry;
+pub mod erasure;
+pub mod expiry;
 pub use adapter_submit::EraseSite;
 pub(crate) mod fork;
 pub mod adapter_submit;
-pub(crate) mod cut_evidence;
+pub mod cut_evidence;
 pub mod ingest;
 pub use ingest::BindSourceRequest;
 pub mod backup;
@@ -50,9 +50,8 @@ mod fresh;
 pub use fresh::{ReadIndex, ReadIndexScope};
 #[cfg(test)]
 pub(crate) mod test_support;
-pub(crate) mod writer;
-mod sequencer;
-pub mod shard;
+pub mod writer;
+pub mod sequencer;
 pub mod plane;
 pub mod read_pins;
 use sequencer::{GlobalGate, Grant, GrantRequest, Predecessor, Sequencer};
@@ -158,7 +157,7 @@ pub enum Role {
 /// The Writer epoch this database appends under: the epoch its own seal of the head installed.
 /// The keepers fence it; nothing here can renew it.
 #[derive(Clone, Copy)]
-struct AppendAuthority {
+pub struct AppendAuthority {
     epoch: WriterEpoch,
 }
 
@@ -279,7 +278,7 @@ impl Speculation {
 }
 
 /// One serialized database: a writer when it was given a writer epoch, else a scratch reader.
-pub(crate) struct WriterCore {
+pub struct WriterCore {
     options: MultiOptions,
     db_log: SegmentLog,
     /// `options.units`, as an object store.

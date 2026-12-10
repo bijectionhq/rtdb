@@ -21,7 +21,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/writer/carries.rs"
+        "rust/crates/shard/src/writer/carries.rs"
       ],
       "require": {
         "a shard confirms an erase's totals only once it applied the erase (SHARD-v2 ix-guard, R28)": "!carried\\.is_empty\\(\\) && self\\.applied_through\\(\\) <= erased_at",
@@ -30,7 +30,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/sharded.rs"
+        "rust/crates/shard/src/sharded.rs"
       ],
       "require": {
         "a shard another node runs confirms for itself, and a local owner reports through Sharded (SHARD-v2 ix-guard, R28)": "if self\\.runs_elsewhere\\(&placement, shard\\) \\{ continue; \\}",
@@ -56,7 +56,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/writer/adoption.rs"
+        "rust/crates/shard/src/writer/adoption.rs"
       ],
       "require": {
         "a handoff reads the giver's carries of the moved places from its head, root and tail alike, never the replayed tail alone (SHARD-v2 ix-guard, R28, V8)": "let carries = giver\\.meta\\.moved_carries\\(\\|table, at\\| moved\\.holds_carry\\(table, at\\)\\);",
@@ -77,7 +77,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/own_log.rs"
+        "rust/crates/shard/src/own_log.rs"
       ],
       "require": {
         "a split's receiver carries the moved places' kept totals from the giver's head before its Adopted (SHARD-v2 ix-guard, R28, V8)": "let carried = receiver\\.carry_kept_totals\\(giver_head, handoff\\.place, &handoff\\.places\\)\\?;\\s*Ok\\(\\(tail, carried\\)\\)",
@@ -87,7 +87,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/remote_topology.rs"
+        "rust/crates/shard/src/remote_topology.rs"
       ],
       "require": {
         "a merge driven from home publishes the carries it folded from the followed head before it appends its Adopted (SHARD-v2 ix-guard, R28, V8)": "let followed = heads\\.durable_head\\(giver\\)\\.await\\?\\.head;\\s*let carried = home_writer\\.carry_kept_totals\\(&followed, handoff\\.place, &handoff\\.places\\)\\?;\\s*(?://[^\\n]*\\s*)*carries_durable = home_writer\\.publish_carries\\(flush, carried\\)\\.await\\?;\\s*let root = [^;]*;\\s*adopted = home_writer\\.append_adopted\\(",
@@ -97,7 +97,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/sharded.rs"
+        "rust/crates/shard/src/sharded.rs"
       ],
       "require": {
         "a split's giver hands its head, not its log tail, to the receiver's adoption (SHARD-v2 ix-guard, R28, V8)": "\\.head\\(\\)\\.clone\\(\\);\\s*let complete = self\\.home\\.complete_through\\(handoff\\.giver, handoff\\.place\\);\\s*let \\(tail, carried\\) = stage_adoption\\(\\s*complete, self\\.log\\.as_ref\\(\\), giver_log\\.as_ref\\(\\), &giver_head,",
@@ -111,7 +111,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/writer/adoption.rs"
+        "rust/crates/shard/src/writer/adoption.rs"
       ],
       "require": {
         "a handoff reads the giver's text epoch sets of the moved places from its head, whole (SHARD-v2 ix-stats, R27)": "let epochs = giver\\.meta\\.moved_text_epochs\\(\\|table, at\\| moved\\.holds_carry\\(table, at\\)\\);",
@@ -132,7 +132,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/own_log.rs"
+        "rust/crates/shard/src/own_log.rs"
       ],
       "require": {
         "an adoption publishes the receiver's carries and epoch sets before it appends its Adopted, whoever calls it (SHARD-v2 ix-stats, R27)": "receiver\\.publish_carries\\(flush, carried\\)\\.await\\?;\\s*receiver\\.append_adopted"

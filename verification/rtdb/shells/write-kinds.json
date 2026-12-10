@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/writer.rs"
+        "rust/crates/shard/src/writer.rs"
       ],
       "require": {
         "a write is decided at its grant, its window judged on the witnessed lower bound where it names a not_before and its floor raised to it otherwise": "let\\s+floor\\s*=\\s*floor\\.max\\(grant\\.witnessed_lo\\);[\\s\\S]*?let\\s+window_now\\s*=\\s*if\\s+request\\.window\\.not_before\\.is_some\\(\\)\\s*\\{\\s*grant\\.witnessed_lo\\s*\\}\\s*else\\s*\\{\\s*floor\\s*\\};[\\s\\S]*?DecisionContext::for_write\\(\\s*grant\\.frame\\(\\),\\s*window_now,",
@@ -15,7 +15,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/writer/entry.rs"
+        "rust/crates/shard/src/writer/entry.rs"
       ],
       "require": {
         "a granted serving write's grant must outlive its admission": "Self::Granted\\s*\\{\\s*expiry\\s*\\}\\s*if\\s+now\\s*>=\\s*\\*expiry\\s*=>\\s*Err\\("
@@ -23,7 +23,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/writer/cross.rs"
+        "rust/crates/shard/src/writer/cross.rs"
       ],
       "require": {
         "a cross-shard decision reads every other shard at the version below its own": "before:\\s*Version\\(version\\.0\\.saturating_sub\\(1\\)\\)",
@@ -37,7 +37,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/port.rs"
+        "rust/crates/shard/src/port.rs"
       ],
       "require": {
         "every write asks the observed time and no terminal": "pub\\s+fn\\s+of\\(request:\\s*&rtdb_tx::transact::GuardedWrite,\\s*floor:\\s*Timestamp,\\s*global:\\s*bool\\)\\s*->\\s*Self\\s*\\{\\s*Self\\s*\\{\\s*floor,\\s*time:\\s*TimeReq::Observed\\(floor\\.0\\),\\s*window:\\s*TimeWindow::of\\(request\\),\\s*global\\s*\\}\\s*\\}"
@@ -45,7 +45,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/home.rs"
+        "rust/crates/shard/src/home.rs"
       ],
       "require": {
         "home grants an ordinary batch one version per write, no terminal": "pub\\(crate\\)\\s+async\\s+fn\\s+grant_for\\([^)]*\\)\\s*->\\s*Result<Option<Granted>>\\s*\\{[^;]*;[^;]*;\\s*let\\s+requests\\s*=\\s*ask\\.asks\\.iter\\(\\)\\.map\\(\\|ask\\|\\s*GrantRequest\\s*\\{\\s*floor:\\s*if\\s+ask\\.floor\\s*==\\s*Timestamp::MIN\\s*\\{\\s*witnessed\\s*\\}\\s*else\\s*\\{\\s*ask\\.floor\\s*\\},\\s*time:\\s*ask\\.time,\\s*window:\\s*ask\\.window,\\s*slots:\\s*Slots::One,"
@@ -53,7 +53,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/lane.rs"
+        "rust/crates/shard/src/lane.rs"
       ],
       "require": {
         "a request doing anything but row work is routed to home, any other to its anchor's owner": "pub\\(crate\\)\\s+fn\\s+owner\\(&self,\\s*request:\\s*&ShardRequest\\)\\s*->\\s*ShardId\\s*\\{\\s*let\\s+transact\\s*=\\s*request\\.transact\\(\\);\\s*if\\s+home_only\\(transact\\)\\s*\\{\\s*ShardId::HOME\\s*\\}\\s*else\\s*\\{\\s*self\\.home\\.route\\(transact\\.anchor\\)\\.shard\\s*\\}\\s*\\}"
@@ -71,7 +71,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/sharded.rs"
+        "rust/crates/shard/src/sharded.rs"
       ],
       "require": {
         "a serving grant names home's writer epoch, is admitted by the register, and is refused once the witnessed upper bound reaches its expiry": "async\\s+fn\\s+shard_granted\\([^)]*\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*self\\.home_writer_epoch\\(\\)\\?;\\s*self\\.require_scope_admitting\\(epoch,\\s*None,\\s*kind\\)\\.await\\?;\\s*if\\s+self\\.keeper_time\\(\\)\\.await\\?\\.upper\\(\\)\\s*>=\\s*expiry\\s*\\{",
@@ -106,7 +106,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/writer/entry.rs"
+        "rust/crates/shard/src/writer/entry.rs"
       ],
       "require": {
         "an admitted request is an ordinary one unless its visibility restricts, and a restricted one carries it to its decision (SHARD-v2 \u00a74)": "if\\s+visibility\\.is_unrestricted\\(\\)\\s*\\{\\s*Self::Plain\\(transact\\)\\s*\\}\\s*else\\s*\\{\\s*Self::Restricted\\s*\\{\\s*transact,\\s*visibility\\s*\\}\\s*\\}[\\s\\S]*?Self::Restricted\\s*\\{\\s*visibility,\\s*\\.\\.\\s*\\}\\s*=>\\s*Some\\(visibility\\)",
@@ -115,7 +115,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/writer.rs"
+        "rust/crates/shard/src/writer.rs"
       ],
       "require": {
         "a shard writer's batch decision reads under the caller's visibility (SHARD-v2 \u00a74)": "rtdb_tx::decide::WriteContext::new\\(FEATURES,\\s*claims,\\s*None\\)\\.with_visibility\\(ready\\.visibility\\)"
@@ -123,7 +123,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/writer/cross.rs"
+        "rust/crates/shard/src/writer/cross.rs"
       ],
       "require": {
         "a cross-shard coordinator's decision, which reads every other shard at v - 1, reads under the caller's visibility (SHARD-v2 \u00a74)": "rtdb_tx::decide::WriteContext::new\\(FEATURES,\\s*claims,\\s*None\\)\\.with_visibility\\(ready\\.visibility\\)"
@@ -131,8 +131,8 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/port.rs",
-        "rust/crates/writer/src/multi/shard/remote_peers.rs",
+        "rust/crates/shard/src/port.rs",
+        "rust/crates/shard/src/remote_peers.rs",
         "rust/crates/shard-api/src/*.rs",
         "rust/proto/rtdb.shard.v1.proto"
       ],
@@ -142,7 +142,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/plane.rs"
+        "rust/crates/shard/src/plane.rs"
       ],
       "require": {
         "at N > 1 a scoped write is refused and every other write reaches its shard writer carrying the admitted caller's visibility (SHARD-v2 \u00a74)": "pub\\(crate\\)\\s+async\\s+fn\\s+shard_write\\(database:\\s*&mut\\s+WriterCore,\\s*seal_jobs:\\s*&mpsc::UnboundedSender<SealJob>,\\s*request:\\s*GuardedWrite,\\s*origin:\\s*Origin\\)\\s*\\{\\s*match\\s+origin\\s*\\{\\s*Origin::Scoped\\(_,\\s*reply\\)\\s*=>\\s*\\{\\s*let\\s+_\\s*=\\s*reply\\.send\\(Err\\(Anomaly::from_code\\(crate::errors::SHARD_UNSUPPORTED,[^;]*;\\s*\\}\\s*Origin::Local\\(reply\\)\\s*=>\\s*shard_ordinary\\(database,\\s*ShardRequest::Plain\\(request\\),\\s*reply\\)\\.await,\\s*Origin::Admitted\\s*\\{\\s*visibility,\\s*reply\\s*\\}\\s*=>\\s*shard_ordinary\\(database,\\s*ShardRequest::admitted\\(request,\\s*visibility\\),\\s*reply\\)\\.await,\\s*Origin::Serving\\s*\\{\\s*epoch,\\s*expiry,\\s*reply\\s*\\}\\s*=>\\s*\\{\\s*match\\s+database\\.shard_granted\\(epoch,\\s*expiry,\\s*crate::multi::writer::granted_kind\\(&request,\\s*false\\)\\)\\.await\\s*\\{\\s*Ok\\(\\(\\)\\)\\s*=>\\s*database\\.shard_dispatch\\(ShardRequest::Granted\\s*\\{\\s*transact:\\s*request,\\s*expiry\\s*\\},",

@@ -11,7 +11,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/writer/cross.rs"
+        "rust/crates/shard/src/writer/cross.rs"
       ],
       "require": {
         "one owner's evidence cannot activate a placed table's staged index": "ReadKey::Coverage \\{ table, \\.\\. \\} if placed\\(table\\) => owners\\.iter\\(\\)\\.copied\\(\\)\\.collect\\(\\),[\\s\\S]*?if answered != \\*owners \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::INCOMPLETE[\\s\\S]*?require_every_owner\\(&round, &owed\\)\\?;"
@@ -36,7 +36,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/exact.rs"
+        "rust/crates/shard/src/exact.rs"
       ],
       "require": {
         "an exact read folds a transaction after prefetching its index reads at the head it applies to (SHARD-v2 ix-interface 2)": "state\\.apply_prefetched\\(buffers,\\s*frame\\.version\\.0,\\s*transaction\\)\\.await\\?;",
@@ -67,9 +67,9 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/writer.rs",
-        "rust/crates/writer/src/multi/shard/writer/adoption.rs",
-        "rust/crates/writer/src/multi/shard/writer/cross.rs"
+        "rust/crates/shard/src/writer.rs",
+        "rust/crates/shard/src/writer/adoption.rs",
+        "rust/crates/shard/src/writer/cross.rs"
       ],
       "forbid": {
         "no shard writer folds a decided write without its index reads": "durable_mut\\(\\)\\.apply\\("

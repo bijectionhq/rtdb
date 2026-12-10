@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/sharded.rs"
+        "rust/crates/shard/src/sharded.rs"
       ],
       "require": {
         "the wake takes each shard database over, then reads its stream by version above the listed root's frontier, with home's global records over the same versions": "let\\s+frontier\\s*=\\s*listed\\.as_ref\\(\\)\\.map_or\\(Version\\(0\\),\\s*\\|root\\|\\s*root\\.frontier\\);\\s*let\\s+log\\s*=\\s*databases\\.take_over\\(database\\)\\.await\\?;\\s*let\\s+frames\\s*=\\s*own_tail\\(log\\.as_ref\\(\\),\\s*shard,\\s*frontier,\\s*Version\\(u64::MAX\\)\\)\\.await\\?;\\s*let\\s+globals\\s*=\\s*super::topology::global_records\\(sharded\\.log\\.as_ref\\(\\),\\s*frontier,\\s*globals_through\\)\\.await\\?;",
@@ -22,7 +22,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/own_log.rs"
+        "rust/crates/shard/src/own_log.rs"
       ],
       "require": {
         "an own tail reads the stream's frames above a version through another, by version": "log\\.stream_end\\(shard,\\s*after\\)\\.await\\?\\.into_iter\\(\\)\\.filter\\(\\|frame\\|\\s*frame\\.version\\s*<=\\s*through\\)\\.collect\\(\\)"
@@ -30,7 +30,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/writer/adoption.rs"
+        "rust/crates/shard/src/writer/adoption.rs"
       ],
       "require": {
         "a replayed stream applies every global record below a frame before it, then the rest": "for\\s+frame\\s+in\\s+frames\\s*\\{\\s*while\\s+let\\s+Some\\(global\\)\\s*=\\s*globals\\.next_if\\(\\|global\\|\\s*global\\.version\\s*<\\s*frame\\.version\\)\\s*\\{\\s*self\\.apply_global\\(&global\\)\\.await\\?;\\s*\\}[\\s\\S]*?for\\s+global\\s+in\\s+globals\\s*\\{\\s*self\\.apply_global\\(&global\\)\\.await\\?;\\s*\\}",
@@ -39,7 +39,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/home/own.rs"
+        "rust/crates/shard/src/home/own.rs"
       ],
       "require": {
         "resumed_own raises the stream's head to the replayed head": "pub\\(crate\\)\\s+fn\\s+resumed_own\\(&self,\\s*shard:\\s*ShardId,\\s*last:\\s*Version\\)\\s*\\{\\s*if\\s+last\\s*==\\s*Version\\(0\\)\\s*\\{\\s*return;\\s*\\}\\s*let\\s+mut\\s+state\\s*=\\s*self\\.lock\\(\\);\\s*let\\s+head\\s*=\\s*state\\.streams\\.entry\\(shard\\)\\.or_insert\\(last\\);\\s*\\*head\\s*=\\s*\\(\\*head\\)\\.max\\(last\\);\\s*\\}"
@@ -47,7 +47,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/home.rs"
+        "rust/crates/shard/src/home.rs"
       ],
       "require": {
         "a home over a lease resumes above its version and time": "let\\s+lease\\s*=\\s*meta\\.shard_placement\\(\\)\\.lease\\(\\);\\s*let\\s+last\\s*=\\s*lease\\.map_or\\(last,\\s*\\|lease\\|\\s*last\\.max\\(Version\\(lease\\.through_version\\)\\)\\);\\s*let\\s+last_time\\s*=\\s*match\\s+lease\\s*\\{\\s*Some\\(lease\\)\\s*=>\\s*Some\\(last_time\\.map_or\\(Timestamp\\(lease\\.through_micros\\),\\s*\\|time\\|\\s*time\\.max\\(Timestamp\\(lease\\.through_micros\\)\\)\\)\\),",
@@ -56,7 +56,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/flush.rs"
+        "rust/crates/shard/src/flush.rs"
       ],
       "require": {
         "a root never moves back and covers only the frames at or below it": "pub\\s+fn\\s+rooted\\(&mut\\s+self,\\s*through:\\s*Lsn\\)\\s*\\{\\s*self\\.through\\s*=\\s*self\\.through\\.max\\(through\\);\\s*self\\.frames\\s*=\\s*self\\.frames\\.split_off\\(&Lsn\\(self\\.through\\.0\\.saturating_add\\(1\\)\\)\\);\\s*\\}"

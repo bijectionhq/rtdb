@@ -41,18 +41,18 @@ The serving grant of (a) (home's writer epoch, unexpired on the keepers' witness
 writer's clock at admission) is shell-only.
 
 Production correspondence (`shells/write-kinds.json`):
-- `rust/crates/writer/src/multi/shard/writer.rs`: `ShardWriter::{run, decide_granted, admit_ready, route}`.
-- `rust/crates/writer/src/multi/shard/writer/entry.rs`: `Kind::check_grant`.
-- `rust/crates/writer/src/multi/shard/writer/cross.rs`: `peer_context`, `ShardWriter::{admit_cross, decide_cross}`.
-- `rust/crates/writer/src/multi/shard/port.rs`: `Ask::of`; `rust/crates/writer/src/multi/shard/home.rs`:
+- `rust/crates/shard/src/writer.rs`: `ShardWriter::{run, decide_granted, admit_ready, route}`.
+- `rust/crates/shard/src/writer/entry.rs`: `Kind::check_grant`.
+- `rust/crates/shard/src/writer/cross.rs`: `peer_context`, `ShardWriter::{admit_cross, decide_cross}`.
+- `rust/crates/shard/src/port.rs`: `Ask::of`; `rust/crates/shard/src/home.rs`:
   `Home::grant_for` (`Slots::One`).
-- `rust/crates/writer/src/multi/shard/lane.rs`: `Routes::owner`, the `REROUTES` reroute of a `Moved`.
-- `rust/crates/writer/src/multi/shard/port.rs`: `SHARD_HOME_ONLY_ANCHOR_ELSEWHERE`, `home_only_anchor_elsewhere`,
+- `rust/crates/shard/src/lane.rs`: `Routes::owner`, the `REROUTES` reroute of a `Moved`.
+- `rust/crates/shard/src/port.rs`: `SHARD_HOME_ONLY_ANCHOR_ELSEWHERE`, `home_only_anchor_elsewhere`,
   `is_definite` (rules `a home-only write anchored at another shard's place is refused definitely at home, without a
   reroute` in `shells/write-kinds.json` and `only a stale, overloaded or late refusal is definite` in
   `shells/refused-holes.json`); test
   `a_home_only_write_anchored_at_another_shard_s_place_is_refused_definitely_at_home`.
-- `rust/crates/writer/src/multi/writer.rs`: the N > 1 arms of `run`; `rust/crates/writer/src/multi/shard/sharded.rs`:
+- `rust/crates/writer/src/multi/writer.rs`: the N > 1 arms of `run`; `rust/crates/shard/src/sharded.rs`:
   `WriterCore::{shard_granted, shard_adapter}`.
 - `rust/crates/tx/src/transact/decide.rs`: `decide_write`'s `not_before` check and decision time, `decide_ops`'s
   deadline.

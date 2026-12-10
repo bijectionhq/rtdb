@@ -28,7 +28,7 @@ use rtdb_identity::{Certified, PoolRole};
 use rtdb_cell::shard_node::HomeDial;
 use rtdb_shard_api::{CallerRole, Dial, Duplex, ShardId, remote_home, serve_connection};
 use rtdb_value::{coord::DatabaseId, error::{Anomaly, Result}};
-use rtdb_writer::shard::{HomeEndpoint, HomeSide, RemoteShardPort, ShardPort, ShardServing};
+use rtdb_shard::{HomeEndpoint, HomeSide, RemoteShardPort, ShardPort, ShardServing};
 
 use crate::errors::{SHARD_FRONT_FORBIDDEN, SHARD_FRONT_NO_HOME};
 
@@ -263,7 +263,7 @@ mod tests {
     use rtdb_fold_persisted::history::DbHead;
     use rtdb_format::log_record::shard::PlaceRange;
     use rtdb_value::coord::WriterEpoch;
-    use rtdb_writer::shard::{MemoryShardDatabases, ShardDatabases, in_memory_home, prepare_own};
+    use rtdb_shard::{MemoryShardDatabases, ShardDatabases, in_memory_home, prepare_own};
 
     use super::*;
 

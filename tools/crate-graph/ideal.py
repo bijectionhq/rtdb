@@ -19,7 +19,7 @@ BANDS = {
     'Foundation': 'budget columnar crypto effects format geometry history observe pg-codec record-decode seal source-state sql-syntax text typed value wire',
     'Storage and log': 'azure blob gcs identity identity-aws keys log net outbound read-tiers reclaim s3 scratch store store-fs tls trust unit-store',
     'Index': 'fold-core fold-persisted',
-    'Write path': 'erasure maintenance shard-api tx writer',
+    'Write path': 'erasure maintenance shard shard-api tx writer',
     'Query engine': 'eval lang ordered-index plan query '
                     'query-operators query-scan resolve search spatial sql vector xtql',
     'Ingestion': 'source source-kafka source-postgres',
@@ -89,7 +89,8 @@ USES = {
     'session': 'auth database keys log tx',
     'adapter-api': 'trust',
     'adapter-server': 'grpc trust log net tx',  # Peer relays carry NetStream.
-    'shard-api': 'tx writer',
+    'shard': 'maintenance tx writer',
+    'shard-api': 'shard tx',
     'flight-sql': 'grpc lang net outbound trust',
     'pgwire': 'net',  # NetStream carries PostgreSQL and performs SSLRequest TLS upgrades.
     'grpc': 'tx',

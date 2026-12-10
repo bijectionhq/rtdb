@@ -6,7 +6,7 @@ use rtdb_fold_persisted::history::DbHead;
 use rtdb_format::log_record::{Record, shard::ShardId};
 use rtdb_tx::{system_time::TimeReq, time_window::{TimeWindow, WindowFit}};
 use rtdb_value::{coord::{Version, WriterEpoch}, timestamp::Timestamp};
-use rtdb_writer::shard::{
+use rtdb_shard::{
     ATTACH_TTL, Ask, CallKey, CommittedFrame, FrameBatch, GrantAsk, HomeEndpoint, HomeSide, MemoryShardDatabases, ShardDatabases,
     ShardFrame, in_memory_home, is_database_gone, is_definite, is_fenced, is_moved, is_stale, is_unsupported,
 };
@@ -54,7 +54,7 @@ fn a_grant_ask_and_a_frame_batch_survive_the_wire() {
 
     let batch = FrameBatch {
         shard: ShardId(3), epoch: 2, home_epoch: WriterEpoch(1), released: vec![Version(8)],
-        terms: rtdb_writer::shard::AppendTerms { admit_before: Some(Timestamp(11)) },
+        terms: rtdb_shard::AppendTerms { admit_before: Some(Timestamp(11)) },
         frames: vec![ShardFrame::record(Version(9), Record::Beacon)],
     };
     assert_eq!(codec::batch_from(&codec::batch(&batch).unwrap()).unwrap(), batch);
@@ -69,11 +69,11 @@ fn a_window_and_its_fit_survive_the_wire_and_an_open_one_adds_no_bytes() {
     let wire = codec::ask(&open);
     assert_eq!((wire.not_before, wire.before), (None, None), "an absent bound is not sent: N = 1 asks keep their bytes");
     assert_eq!(codec::ask_from(&wire).unwrap(), open);
-    let granted = rtdb_writer::shard::ShardGrant {
+    let granted = rtdb_shard::ShardGrant {
         version: Version(4), terminal: None, time: Ok(Timestamp(9)), fit: WindowFit::Late, commit_ts: Timestamp(9),
         witnessed_lo: Timestamp(8), shard: ShardId(1), epoch: 2, home_epoch: WriterEpoch(1),
     };
-    let reply = rtdb_writer::shard::Granted { grants: vec![granted], globals: Vec::new(), stream: Vec::new() };
+    let reply = rtdb_shard::Granted { grants: vec![granted], globals: Vec::new(), stream: Vec::new() };
     let back = codec::granted_from(&codec::granted(&reply).unwrap()).unwrap();
     assert_eq!(back.grants[0].fit, WindowFit::Late);
     assert_eq!(back, reply);
@@ -83,12 +83,12 @@ fn a_window_and_its_fit_survive_the_wire_and_an_open_one_adds_no_bytes() {
 fn a_submit_answer_survives_the_wire() {
     let batch = FrameBatch {
         shard: ShardId(3), epoch: 2, home_epoch: WriterEpoch(1), released: Vec::new(),
-        terms: rtdb_writer::shard::AppendTerms { admit_before: None },
+        terms: rtdb_shard::AppendTerms { admit_before: None },
         frames: vec![ShardFrame::record(Version(9), Record::Beacon)],
     };
-    let answer = rtdb_writer::shard::SubmitAnswer { mail: vec![batch], lost_floor: Some(Version(7)) };
+    let answer = rtdb_shard::SubmitAnswer { mail: vec![batch], lost_floor: Some(Version(7)) };
     assert_eq!(codec::submit_answer_from(&codec::submit_answer(&answer).unwrap()).unwrap(), answer);
-    assert!(rtdb_writer::shard::SubmitAnswer::default().admitted());
+    assert!(rtdb_shard::SubmitAnswer::default().admitted());
 }
 
 #[tokio::test]
@@ -120,7 +120,7 @@ async fn a_follower_may_not_grant_and_a_shard_may_not_speak_for_another() {
 /// so the lease calls are asserted not to be refused FORBIDDEN rather than to succeed.
 #[tokio::test]
 async fn an_unseated_member_as_a_follower_takes_leases_and_cannot_publish_or_grant() {
-    use rtdb_writer::shard::Report;
+    use rtdb_shard::Report;
     let endpoint = endpoint();
     let member = client(&endpoint, CallerRole::Follower);
     let leased = member.take_read_lease(std::collections::BTreeSet::from([ShardId(0)]), Version(0)).await;
@@ -174,10 +174,10 @@ fn a_decision_on_a_refusal_from_another_process_reads_its_kind_alone() {
     assert!(is_moved(&moved) && !is_stale(&moved) && !is_definite(&moved) && !is_fenced(&moved) && !is_unsupported(&moved) && !is_database_gone(&moved));
 }
 
-fn published_root(shard: u32) -> rtdb_writer::shard::ShardRoot {
+fn published_root(shard: u32) -> rtdb_shard::ShardRoot {
     use rtdb_format::log_record::shard::PlaceRange;
     use rtdb_value::object::{ObjectName, ObjectRef, ObjectSpace};
-    rtdb_writer::shard::ShardRoot {
+    rtdb_shard::ShardRoot {
         shard: ShardId(shard),
         places: vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x60, 0, 0, 0]) }, PlaceRange::Prefixes { start: [0x80, 0, 0, 0], end: None }],
         root: ObjectRef { name: ObjectName { space: ObjectSpace::from_bytes([5; 32]), seq: 9 }, digest: [7; 32] },

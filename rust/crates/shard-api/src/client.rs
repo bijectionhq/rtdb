@@ -15,7 +15,7 @@ use std::{
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_value::{coord::{Version, WriterEpoch}, error::{Anomaly, Result}, timestamp::Timestamp};
 use rtdb_wire::{error_codec::decode_anomaly, shard::v1 as pb};
-use rtdb_writer::shard::{
+use rtdb_shard::{
     BatchGranted, CallKey, CommittedFrame, Forwarded, FrameBatch, GrantAsk, Granted, HomeLog, HomeSide, Owing, ReadLeaseGrant, Registration, Resending,
     Report, ShardRoot, SubmitAnswer, StreamRound, XactAsk, XactEnd, peer_lost,
 };

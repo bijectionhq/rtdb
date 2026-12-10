@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/home/own.rs"
+        "rust/crates/shard/src/home/own.rs"
       ],
       "require": {
         "an unresolved lost append at or below a version blocks completeness through it": "pub\\(super\\)\\s+fn\\s+lost_through\\(&self,\\s*shard:\\s*ShardId,\\s*v:\\s*Version\\)\\s*->\\s*bool\\s*\\{\\s*self\\.lost\\.get\\(&shard\\)\\.is_some_and\\(\\|lost\\|\\s*lost\\.range\\(\\.\\.=v\\)\\.next\\(\\)\\.is_some\\(\\)\\)\\s*\\}",
@@ -14,7 +14,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/home.rs"
+        "rust/crates/shard/src/home.rs"
       ],
       "require": {
         "completeness checks the lost appends": "&&\\s*!Self::below_lost_lease\\(&state,\\s*shard,\\s*v\\)\\s*&&\\s*!state\\.own\\.lost_through\\(shard,\\s*v\\)\\s*\\}[\\s\\S]*?if\\s+Self::below_lost_lease\\(&state,\\s*shard,\\s*through\\)\\s*\\|\\|\\s*state\\.own\\.lost_through\\(shard,\\s*through\\)\\s*\\{\\s*return\\s+Ok\\(false\\);\\s*\\}"
@@ -22,7 +22,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/shard/own_log.rs"
+        "rust/crates/shard/src/own_log.rs"
       ],
       "require": {
         "the port resolves a lost append only from a read after taking the database over": "let\\s+Some\\(floor\\)\\s*=\\s*home\\.owed\\(self\\.shard\\)\\.await\\?\\.lost_floor\\s*else\\s*\\{\\s*return\\s+Ok\\(\\(\\)\\)\\s*\\};\\s*let\\s+log\\s*=\\s*self\\.databases\\.take_over\\(self\\.database\\)\\.await\\?;[\\s\\S]*?let\\s+read\\s*=\\s*log\\.stream_end\\(self\\.shard,\\s*floor\\)\\.await\\?;\\s*home\\.resolve_lost\\(self\\.shard,\\s*read,\\s*None\\)\\.await",
