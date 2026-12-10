@@ -1392,7 +1392,7 @@ mod erase {
     /// Defines `public.notes` and puts `rows` at one place.
     fn define_and_put(retry: u8, rows: &[Row]) -> proto::SubmitRequest {
         let definition = definition();
-        let mut mutations = vec![proto::mutation::Op::Define(rtdb_cell_api::protocol::typed_wire::definition_to_wire(&definition))];
+        let mut mutations = vec![proto::mutation::Op::Define(rtdb_cell_api::protocol::typed_wire::definition_to_wire(&definition, None))];
         mutations.extend((0..rows.len()).map(|index| proto::mutation::Op::Put(proto::Put {
             table: Some(table()), row: u32::try_from(index).unwrap(), terms: vec![],
         })));

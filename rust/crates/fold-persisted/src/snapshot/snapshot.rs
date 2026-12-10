@@ -292,7 +292,8 @@ impl Snapshot {
 
     /// The declared visibility label column of `table` at this snapshot's cut, if governed.
     pub fn label_column(&self, table: &TableRef) -> Option<&str> {
-        self.visible.label_columns.get(table).map(String::as_str)
+        crate::meta::Visibility::builtin(table).map(|visibility| visibility.column.as_str())
+            .or_else(|| self.visible.label_columns.get(table).map(String::as_str))
     }
 
     /// Keeps this generation's catalog and live buffers; `None` leaves system time uncapped.

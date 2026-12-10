@@ -1344,10 +1344,10 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn protected_rows_are_filtered_from_data_reads_followers_and_each_changes_interest() {
+        async fn typed_visibility_at_the_place_protects_reads_followers_changes_and_decisions() {
             use rtdb_auth::{AccessPolicy, AccountIdentity, RightSet, UserName};
-            use rtdb_tx::{adapter_request as typed, transact::{CatalogEffect, Effects, GuardedWrite}};
-            use rtdb_tx::typed::model::{ColumnDef, ColumnType, TableDef, TableName, Value};
+            use rtdb_tx::adapter_request as typed;
+            use rtdb_tx::typed::model::TableName;
             use rtdb_cell_api::protocol::ChangeFeedPort;
 
             let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
@@ -1359,28 +1359,30 @@ mod tests {
                 database_id: rtdb_budget::kernel::log_database_id(writer.database_id()).0,
                 retry_key: vec![retry; 16], guards: vec![], ops: vec![op], alternative: None, within: None,
             };
-            let define = submit(21, typed::Mutation::Define(TableDef {
-                table: table.clone(),
-                columns: vec![ColumnDef { name: "label".into(), ty: ColumnType::Binary, nullable: false, backfill: None }],
-                indexes: Vec::new(), valid_time: false, expires: false,
-            }));
-            writer.adapter_submit(epoch, [7; 32], define, typed::SubmitSeal::ReceiptOnly, None, rtdb_value::labels::DecisionVisibility::unrestricted(), &cancellation).await.unwrap();
-            let declared = GuardedWrite {
-                key: vec![22; 16], require: vec![], window: Default::default(), guards: vec![], requires: vec![],
-                then: CatalogEffect::Declare {
-                    table: table.table_ref(),
-                    change: rtdb_tx::transact::Declaration::Visibility(rtdb_fold_persisted::meta::Visibility { column: "label".into() }),
-                }.into(),
-                otherwise: Effects::default(), adapter: None, request_digest: None, request_memory: None, anchor: Default::default(),
+            let bound = writer.adapter_writer(&cancellation).await.unwrap();
+            let binding = WriterBinding { database: TENANT, db_log: bound.db_log, epoch: WriterEpoch(epoch) };
+            let request = proto::SubmitRequest {
+                database_id: TENANT.to_wire(),
+                retry_key: vec![21; 16].into(),
+                mutations: vec![proto::Mutation {
+                    op: Some(proto::mutation::Op::Define(proto::TableDef {
+                        table: Some(typed_wire::table_to_wire(&table)),
+                        visibility: Some(proto::table_def::Visibility { column: "_place".into() }),
+                        ..Default::default()
+                    })),
+                }],
+                ..Default::default()
             };
-            let declaration = writer.write().transact(declared.into(), &cancellation).await.unwrap();
+            let define = lower_data_submit(&binding, &request, request.encoded_len()).unwrap();
+            let declaration = writer.adapter_submit(epoch, [7; 32], define, typed::SubmitSeal::ReceiptOnly, None,
+                rtdb_value::labels::DecisionVisibility::unrestricted(), &cancellation).await.unwrap().0;
             assert_eq!(declaration.outcome, rtdb_tx::transaction_api::settlement::Outcome::Then);
             let put = submit(23, typed::Mutation::Put {
                 table: table.clone(),
                 row: typed::PutRow {
                     id: b"k".to_vec(), place: b"home".to_vec(), units: Default::default(),
                     valid_from: None, valid_to: None, expires: None,
-                    columns: [("label".into(), typed::Term::Value(Value::Binary(b"private".to_vec())))].into(),
+                    columns: Default::default(),
                 },
             });
             let receipt = writer.adapter_submit(epoch, [7; 32], put, typed::SubmitSeal::ReceiptOnly, None, rtdb_value::labels::DecisionVisibility::unrestricted(), &cancellation).await.unwrap().0;
@@ -1431,6 +1433,7 @@ mod tests {
                     let mut read = Arc::new(bound).checked_read(request.clone()).await.unwrap().chunks;
                     let reply = read.next().await.unwrap().unwrap();
                     assert!(matches!(&reply.answers[0].answer, Some(proto::answer::Answer::Count(n)) if *n == count));
+                    assert_eq!(reply.definitions[0].visibility.as_ref().unwrap().column, "_place");
                 }
                 let bound = make_call(rights).bind(replica(Arc::clone(&writer), &request), Right::Read).unwrap();
                 let port = FeedPort::new(bound, None, RequestOrigin::default(), None, None);

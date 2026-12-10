@@ -4,7 +4,7 @@
       "paths": ["rust/crates/tx/src/adapter.rs"],
       "require": {
         "a deadline is armed only on a row live at the commit in the batch's own overlay": "for edit in row_deadlines\\.iter\\(\\)\\.filter\\(\\|edit\\| edit\\.armed\\.is_some\\(\\)\\) \\{\\s+let key = &edit\\.address\\.key;\\s+let present = match TableName::new\\(&key\\.table\\.schema, &key\\.table\\.table\\) \\{\\s+Some\\(table\\) => overlay\\.row\\(&table, &key\\.bytes\\)\\?\\.is_some\\(\\),\\s+None => false,\\s+\\};\\s+if !present \\{ return Err\\(Refusal::RowAbsent \\{ mutation: edit\\.mutation_ordinal as usize \\}\\); \\}",
-        "the batch's overlay answers a row only live at the commit's time": "fn row\\(&self, table: &TableName, key: &\\[u8\\]\\) -> Result<Option<Row>, Refusal> \\{\\s+let row = self\\.stored\\(table, key\\)\\?\\.filter\\(\\|row\\| row\\.live_at\\(self\\.view\\.time\\)\\);\\s*if let Some\\(row\\) = &row \\{ self\\.view\\.require_visible\\(table, row\\)\\?; \\}\\s*Ok\\(row\\)"
+        "the batch's overlay answers a row only live at the commit's time": "fn row\\(&self, table: &TableName, key: &\\[u8\\]\\) -> Result<Option<Row>, Refusal> \\{\\s+let row = self\\.stored\\(table, key\\)\\?\\.filter\\(\\|row\\| row\\.live_at\\(self\\.view\\.time\\)\\);\\s*if let Some\\(row\\) = &row \\{\\s*self\\.view\\.require_label\\(self\\.label_column\\(table\\), row\\)\\?;\\s*\\}\\s*Ok\\(row\\)"
       }
     },
     {

@@ -264,6 +264,7 @@ impl<'a> Candidate<'a> {
         for op in ops {
             match op {
                 super::adapter_resolve::LoweredOp::Catalog(effect) => self.execute_catalog(effect)?,
+                super::adapter_resolve::LoweredOp::TypedStorage { table, columns } => self.define_typed_storage(table, columns)?,
                 super::adapter_resolve::LoweredOp::Row(effect) => self.execute_row(effect, cut, &DecisionVisibility::unrestricted())?,
                 super::adapter_resolve::LoweredOp::EraseVersions { table, id, versions, ends_visible, .. } => {
                     self.erase_definition(table)?;
@@ -570,6 +571,23 @@ impl<'a> Candidate<'a> {
         definition
     }
 
+    /// Installs the backing storage of a typed table or index without applying the document-schema key contract.
+    /// Typed keys and user columns are admitted against their registry row.
+    fn define_typed_storage(&mut self, table: &TableRef, columns: &StructFields<LogicalType>) -> Result<()> {
+        self.require_unrestricted()?;
+        validate_table(table)?;
+        self.fold_tallies()?;
+        let mut definition = self.meta.definition(table, self.cut.basis).cloned().unwrap_or_default();
+        definition.schema.widen(columns)?;
+        if std::mem::take(&mut definition.dropped) {
+            definition.history = rtdb_fold_persisted::meta::HistoryAccess::Current;
+        }
+        definition.erasable = true;
+        self.define(table, &definition)?;
+        self.declared.insert(table.clone());
+        Ok(())
+    }
+
     fn declare(&mut self, table: &TableRef, change: &Declaration) -> Result<()> {
         validate_table(table)?;
         let cut = self.terms();
@@ -584,6 +602,9 @@ impl<'a> Candidate<'a> {
                     validate_column(name)?;
                 }
                 let schema = definition.schema.declare(columns)?;
+                if let Some(visibility) = &definition.visibility {
+                    validate_label_column(&schema, visibility)?;
+                }
                 if std::mem::take(&mut definition.dropped) {
                     // The dropped table's erasability and history access were its history's; the table declared anew declares its own.
                     definition.erasable = false;
@@ -697,7 +718,11 @@ impl<'a> Candidate<'a> {
                 ..BranchTable::default()
             },
             Declaration::Visibility(visibility) => {
-                validate_column(&visibility.column)?;
+                if let Some(builtin) = Visibility::builtin(table) {
+                    if builtin == visibility { return Ok(()); }
+                    return Err(Anomaly::from_code(crate::errors::VISIBILITY_DECLARATION, "The kernel table keeps its visibility column"));
+                }
+                validate_label_column(&definition.schema, visibility)?;
                 if definition.ttl_micros.is_some() { return Err(labelled_time_error()); }
                 if definition.visibility.as_ref() != Some(visibility) {
                     if definition.visibility.is_some() || !self.entities(table)?.is_empty() {
@@ -788,6 +813,18 @@ fn validate_column(name: &str) -> Result<()> {
         return Err(Anomaly::from_code(rtdb_fold_persisted::errors::RESERVED_FIELD, format!("Invalid document column {name}")));
     }
     Ok(())
+}
+
+fn validate_label_column(schema: &rtdb_fold_persisted::history::TableSchema, visibility: &Visibility) -> Result<()> {
+    use rtdb_value::logical::ScalarType;
+
+    validate_column(&visibility.column)?;
+    let columns = schema.columns();
+    match columns.get(&visibility.column) {
+        Some(LogicalType::Scalar(ScalarType::Binary | ScalarType::FixedSizeBinary(_))) => Ok(()),
+        None if !schema.is_declared() => Ok(()),
+        _ => Err(invalid_label()),
+    }
 }
 
 fn validate_cells(definition: &BranchTable, cells: &StructFields<Value>) -> Result<()> {

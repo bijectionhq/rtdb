@@ -120,7 +120,7 @@ impl SubmitFrame {
                 let writes = staged.writes.into_iter().map(typed::write_of).collect::<Result<Vec<_>>>().map_err(|_| invalid_frame())?;
                 let mutation = usize::try_from(present(staged.mutation)?).map_err(|_| invalid_frame())?;
                 // A stage commits one table's definition alone, evolving it with its staged set.
-                if !matches!(writes.as_slice(), [crate::adapter_request::Write::Define { lineage: crate::adapter_request::Lineage::Evolves { .. }, .. }]) {
+                if !matches!(writes.as_slice(), [crate::adapter_request::Write::Define { lineage: crate::adapter_request::Lineage::Evolves { .. }, visibility: None, .. }]) {
                     return Err(invalid_frame());
                 }
                 BatchOutcome::Staged { writes, mutation }
@@ -285,7 +285,7 @@ mod tests {
         let notes = TableName::new("app", "notes").unwrap();
         let def = TableDef { table: notes.clone(), columns: Vec::new(), indexes: Vec::new(), valid_time: false, expires: true };
         let writes = vec![
-            Write::Define { def, lineage: Lineage::Evolves { added: [("n".to_owned(), 4)].into(), adds: ["m".to_owned()].into(), staged: Vec::new() } },
+            Write::Define { def, lineage: Lineage::Evolves { added: [("n".to_owned(), 4)].into(), adds: ["m".to_owned()].into(), staged: Vec::new() }, visibility: None },
             Write::Delete { table: notes.clone(), key: b"k".to_vec(), valid: crate::adapter_request::DeleteValidTime::FromCommit },
             Write::Drop(notes),
         ];
@@ -313,7 +313,7 @@ mod tests {
             })),
             ..valid()
         };
-        let writes = vec![Write::Define { def: def.clone(), lineage: Lineage::Evolves { added: Default::default(), adds: Default::default(), staged } }];
+        let writes = vec![Write::Define { def: def.clone(), lineage: Lineage::Evolves { added: Default::default(), adds: Default::default(), staged }, visibility: None }];
         let bytes = stage(&writes).encode_to_vec();
         let frame = SubmitFrame::decode(&bytes).unwrap();
         assert_eq!(frame.outcome(), &BatchOutcome::Staged { writes, mutation: 2 });
@@ -321,7 +321,7 @@ mod tests {
         assert_eq!(frame.evidence(crate::adapter_request::batch_digest(&bytes)), Evidence::Refused(Refusal::IndexBuilding { mutation: 2 }));
         for invalid in [
             stage(&[]),
-            stage(&[Write::Define { def, lineage: Lineage::Fresh }]),
+            stage(&[Write::Define { def, lineage: Lineage::Fresh, visibility: None }]),
             stage(&[Write::Drop(notes)]),
         ] {
             assert_eq!(SubmitFrame::decode(&invalid.encode_to_vec()).unwrap_err().code.name, "rtdb.adapter/invalid-submit-frame");

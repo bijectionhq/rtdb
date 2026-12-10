@@ -74,6 +74,7 @@ pub struct AdapterWork {
 #[derive(Clone, Debug, PartialEq)]
 pub struct TypedAnswer {
     pub def: TableDef,
+    pub visibility_column: Option<String>,
     pub answer: Answer<AdapterRow>,
     /// The signed ranges used by an ordered page or an index-served aggregate.
     pub section_footprint: Option<ReadFootprint>,
@@ -433,7 +434,9 @@ pub(crate) async fn read_typed_at(
             };
             (answer, None)
         };
-        Ok(TypedAnswer { def: def.clone(), answer, section_footprint })
+        let visibility_column = visibility_at(head, &def.table.table_ref(), cut.system_time)
+            .map(|visibility| visibility.column.clone());
+        Ok(TypedAnswer { def: def.clone(), visibility_column, answer, section_footprint })
     }).collect::<Result<Vec<_>>>()?;
     let incarnation = head.incarnation_at(cut.basis.position());
     let local_sections = head.shard_placement().is_absent();

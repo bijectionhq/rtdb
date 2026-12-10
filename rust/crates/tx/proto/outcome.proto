@@ -586,6 +586,7 @@ message TypedTableDef {
   repeated TypedIndexDef indexes = 3;
   optional bool valid_time = 4;
   optional bool expires = 5;
+  optional string visibility_column = 6;
 }
 
 message TypedColumn {

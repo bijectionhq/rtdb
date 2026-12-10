@@ -507,7 +507,7 @@ fn stage_over(
                 if *table == crate::erased_units::marker_table() {
                     meta = meta.record_erase()?;
                 }
-                if let Some(label) = meta.table(table).and_then(|definition| definition.visibility.as_ref()?.label(cells)) {
+                if let Some(label) = meta.visibility(table).and_then(|visibility| visibility.label(cells)) {
                     labels.push(label.to_vec());
                 }
                 if adapter_batch && *table != crate::typed::routers::router_generations_table() {

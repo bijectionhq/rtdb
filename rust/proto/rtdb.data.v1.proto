@@ -216,11 +216,17 @@ message IndexDef {
 // IncompatibleDefinition; a drop and a define reinstall it empty.
 // Only the app schema is defined by a submit; sys.held is built in.
 message TableDef {
+  message Visibility { string column = 1; }
+
   Table table = 1;
   repeated ColumnDef columns = 2;
   repeated IndexDef indexes = 3;
   bool valid_time = 4;
   bool expires = 5;
+  // The Binary label column, including intrinsic _place.
+  // A definition can establish a stable visibility column before the table has rows.
+  // Omission preserves any visibility already declared.
+  Visibility visibility = 6;
 }
 
 message Column {

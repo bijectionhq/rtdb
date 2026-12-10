@@ -222,7 +222,7 @@ pub(super) fn require_version(
     visibility: &DecisionVisibility, meta: &db_writer::DbHead, table: &TableRef, version: &db_writer::Version,
 ) -> Result<()> {
     if let Some(cells) = &version.cells {
-        let declaration = meta.table(table).and_then(|table| table.visibility.as_ref());
+        let declaration = meta.visibility(table);
         visibility.require(declaration.is_some(), declaration.and_then(|column| column.label(cells)))?;
     }
     Ok(())
@@ -230,7 +230,7 @@ pub(super) fn require_version(
 
 fn count_at_most(rows: &dyn Rows, range: &CountRange, time: Timestamp, visibility: &DecisionVisibility) -> Result<bool> {
     let table = rows.meta().table(&range.table);
-    if !visibility.restricts_table(table.is_some_and(|table| table.visibility.is_some())) {
+    if !visibility.restricts_table(rows.meta().visibility(&range.table).is_some()) {
         return rows.count_at_most(range, time);
     }
     let index = table.and_then(|table| table.indexes.get(&range.index))

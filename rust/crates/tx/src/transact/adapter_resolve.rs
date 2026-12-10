@@ -30,6 +30,8 @@ use crate::typed::witness::WitnessEvidence;
 /// Keeps `EraseVersions` strictly writer-internal: no [`Effects`] branch can carry it.
 pub(super) enum LoweredOp {
     Catalog(CatalogEffect),
+    /// A typed table's row or index storage uses binary keys and its own definition registry.
+    TypedStorage { table: TableRef, columns: StructFields<LogicalType> },
     Row(RowEffect),
     EraseVersions {
         table: TableRef,
@@ -229,7 +231,7 @@ impl ViewPredecessor {
         }
         predecessor.definitions = definitions(view)?;
         predecessor.label_columns = predecessor.definitions.keys().filter_map(|table| {
-            let visibility = view.meta().table(&table.table_ref())?.visibility.as_ref()?;
+            let visibility = view.meta().visibility(&table.table_ref())?;
             Some((table.clone(), visibility.column.clone()))
         }).collect();
         predecessor.covered = covered(view, &predecessor.definitions, submit);
@@ -444,7 +446,7 @@ fn witnessed_changes(
     {
         return Ok(conflict());
     }
-    let visibility = current.and_then(|definition| definition.visibility.as_ref());
+    let visibility = meta.visibility(&table);
     let access = scope.for_table(visibility.is_some());
     let label = visibility.map(|visibility| visibility.column.as_str());
     let snapshot = view.head.snapshot();
@@ -986,7 +988,7 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
         BatchOutcome::Writes { branch, writes, .. } => {
             let mut then = Candidate::new(view, cut, None)?;
             let closed = closed_units(submit, *branch)?;
-            then.execute_adapter(&lower(writes, &closed, position)?, &request.key)?;
+            then.execute_adapter(&lower(writes, &closed, position, cut.system_time)?, &request.key)?;
             then.check_constraints()?;
             let mut decided = then.into_decided();
             let digests = closed.iter().map(|unit| erased_units::UnitDigest::of(unit).0).collect();
@@ -996,7 +998,7 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
         // A stage commits its table's definition alone, and the request is refused around it.
         BatchOutcome::Staged { writes, .. } => {
             let mut then = Candidate::new(view, cut, None)?;
-            then.execute_adapter(&lower(writes, &BTreeSet::new(), position)?, &request.key)?;
+            then.execute_adapter(&lower(writes, &BTreeSet::new(), position, cut.system_time)?, &request.key)?;
             then.check_constraints()?;
             (Outcome::Refused { error: index_building() }, then.into_decided())
         }
@@ -1031,21 +1033,25 @@ fn index_building() -> Anomaly {
 /// schema redeclaring a dropped table; an evolving definition keeps the table's rows, and only a drop empties it and
 /// its indexes. Each put, delete and erase writes its index entries ([`index`]) beside the row. The units `closed` the
 /// batch's erases close are marked first ([`LoweredOp::CloseUnits`]), so no put of the batch carries one.
-pub(super) fn lower(writes: &[adapter::Write], closed: &BTreeSet<Vec<u8>>, position: u64) -> Result<Vec<LoweredOp>> {
+pub(super) fn lower(
+    writes: &[adapter::Write], closed: &BTreeSet<Vec<u8>>, position: u64, commit_time: Timestamp,
+) -> Result<Vec<LoweredOp>> {
+    use rtdb_value::time::Interval;
+    let from_commit = || Interval::new(commit_time, Timestamp::MAX).map(ValidTime::Literal);
     let registry = cells::definitions();
     let mut ops = Vec::with_capacity(writes.len() + 1);
     if !closed.is_empty() {
         ops.push(LoweredOp::CloseUnits(closed.clone()));
     }
-    let put = |table: TableRef, id: &[u8], stored: StructFields<Value>| RowEffect::Put {
+    let put = |table: TableRef, id: &[u8], stored: StructFields<Value>, valid| RowEffect::Put {
         table,
-        rows: vec![Row { id: entity_id(id), valid: None, cells: stored.into_iter().map(|(name, value)| (name, Cell::Value(value))).collect() }],
+        rows: vec![Row { id: entity_id(id), valid, cells: stored.into_iter().map(|(name, value)| (name, Cell::Value(value))).collect() }],
         if_absent: false,
     };
     let entries = |ops: &mut Vec<LoweredOp>, entries: Vec<index::Entry>, permit: Option<[u8; 32]>| {
         for entry in entries {
             ops.push(LoweredOp::Row(match entry {
-                index::Entry::Put { index, key, row } => put(index, &key, StructFields::from([(index::ROW_CELL.to_owned(), Value::Binary(row))])),
+                index::Entry::Put { index, key, row } => put(index, &key, StructFields::from([(index::ROW_CELL.to_owned(), Value::Binary(row))]), None),
                 index::Entry::Erase { index, key } => RowEffect::Erase { table: index, ids: vec![entity_id(&key)], permit_digest: permit },
                 index::Entry::End { index, key } => RowEffect::Delete {
                     table: index, ids: vec![entity_id(&key)], valid: Some(ValidTime::Literal(rtdb_value::time::Interval::ALL)),
@@ -1055,16 +1061,20 @@ pub(super) fn lower(writes: &[adapter::Write], closed: &BTreeSet<Vec<u8>>, posit
     };
     for write in writes {
         match write {
-            adapter::Write::Define { def, lineage } => {
+            adapter::Write::Define { def, lineage, visibility } => {
                 let table = def.table.table_ref();
-                ops.push(LoweredOp::Catalog(CatalogEffect::Declare { table: table.clone(), change: Declaration::Schema(system_schema()) }));
-                ops.push(LoweredOp::Catalog(CatalogEffect::Declare { table, change: Declaration::Erasable }));
+                ops.push(LoweredOp::TypedStorage { table: table.clone(), columns: system_schema() });
+                if let Some(visibility) = visibility {
+                    ops.push(LoweredOp::Catalog(CatalogEffect::Declare {
+                        table, change: Declaration::Visibility(visibility.clone()),
+                    }));
+                }
                 for kind in Index::ALL {
-                    ops.push(LoweredOp::Catalog(CatalogEffect::Declare { table: kind.of(&def.table), change: Declaration::Schema(index_schema()) }));
-                    ops.push(LoweredOp::Catalog(CatalogEffect::Declare { table: kind.of(&def.table), change: Declaration::Erasable }));
+                    ops.push(LoweredOp::TypedStorage { table: kind.of(&def.table), columns: index_schema() });
                 }
                 let id = cells::definition_id(&def.table);
-                ops.push(LoweredOp::Row(put(registry.clone(), &id, StructFields::from([(cells::DEFINITION_CELL.to_owned(), cells::encode_definition(&lineage.defined(def.clone(), position))?)]))));
+                let stored = cells::encode_definition(&lineage.defined(def.clone(), position))?;
+                ops.push(LoweredOp::Row(put(registry.clone(), &id, StructFields::from([(cells::DEFINITION_CELL.to_owned(), stored)]), None)));
             }
             adapter::Write::Drop(table) => {
                 ops.push(LoweredOp::Catalog(CatalogEffect::Declare { table: table.table_ref(), change: Declaration::Drop }));
@@ -1073,22 +1083,18 @@ pub(super) fn lower(writes: &[adapter::Write], closed: &BTreeSet<Vec<u8>>, posit
             }
             adapter::Write::Put { table, row } => {
                 let stored = cells::cells(row)?;
-                let def_valid = row.valid != typed::ValidTime::ALWAYS;
-                let mut op = put(table.table_ref(), &row.key(), stored);
-                if def_valid {
-                    if let RowEffect::Put { rows, .. } = &mut op {
-                        rows[0].valid = Some(ValidTime::Literal(rtdb_value::time::Interval::from_micros(
-                            row.valid.from, row.valid.to.unwrap_or(i64::MAX),
-                        )?));
-                    }
-                }
-                ops.push(LoweredOp::Row(op));
+                let valid = if row.valid == typed::ValidTime::ALWAYS {
+                    from_commit()?
+                } else {
+                    ValidTime::Literal(Interval::from_micros(row.valid.from, row.valid.to.unwrap_or(i64::MAX))?)
+                };
+                ops.push(LoweredOp::Row(put(table.table_ref(), &row.key(), stored, Some(valid))));
                 entries(&mut ops, index::put_entries(table, row, position), None);
             }
             adapter::Write::Delete { table, key, valid } => {
                 let valid = match valid {
-                    adapter::DeleteValidTime::FromCommit => None,
-                    adapter::DeleteValidTime::All => Some(ValidTime::Literal(rtdb_value::time::Interval::ALL)),
+                    adapter::DeleteValidTime::FromCommit => Some(from_commit()?),
+                    adapter::DeleteValidTime::All => Some(ValidTime::Literal(Interval::ALL)),
                 };
                 ops.push(LoweredOp::Row(RowEffect::Delete { table: table.table_ref(), ids: vec![entity_id(key)], valid }));
                 entries(&mut ops, index::removal_entries(table, key, position, false, &BTreeSet::new()), None);
@@ -1213,10 +1219,18 @@ pub(super) fn check_record(tx: &ResolvedTransact, head: Cut) -> Result<()> {
             if !cancelled.iter().all(|ended| removes(&ended.address.key.table, &ended.address.key.bytes)) {
                 return Err(invalid_record());
             }
+            for write in writes {
+                if let adapter::Write::Define { def, visibility: Some(expected), .. } = write {
+                    let table = def.table.table_ref();
+                    let actual = tx.metadata.defines().iter().rev().find(|(defined, _)| *defined == table)
+                        .and_then(|(_, definition)| definition.visibility.as_ref());
+                    if actual != Some(expected) { return Err(invalid_record()); }
+                }
+            }
             // Match deletes over their exact valid-time interval as well as their keys.
             let from_commit = rtdb_value::time::Interval::new(receipt.system_time, Timestamp::MAX)?;
             let closed = closed_units(&submit, *branch)?;
-            let written = lower(writes, &closed, applied.cut.through.0)?.iter().flat_map(|op| match op {
+            let written = lower(writes, &closed, applied.cut.through.0, receipt.system_time)?.iter().flat_map(|op| match op {
                 LoweredOp::Row(RowEffect::Put { table, rows, .. }) => rows.iter().map(|row| (table.clone(), row.id.clone(), 0u8, None)).collect::<Vec<_>>(),
                 LoweredOp::CloseUnits(units) => units.iter().map(|unit| (erased_units::marker_table(), erased_units::marker_id(unit), 0, None)).collect(),
                 LoweredOp::Row(RowEffect::Delete { table, ids, valid }) => {
@@ -1358,7 +1372,7 @@ mod tests {
     #[test]
     fn a_put_writes_its_place_change_unit_and_expiry_entries_beside_the_row() {
         let put = row(b"a", &[b"u1", b"u2"], Some(900));
-        let ops = lower(&[adapter::Write::Put { table: table(), row: put.clone() }], &BTreeSet::new(), 7).unwrap();
+        let ops = lower(&[adapter::Write::Put { table: table(), row: put.clone() }], &BTreeSet::new(), 7, Timestamp(20)).unwrap();
         let place = put.place.clone();
         assert_eq!(written(&ops), BTreeSet::from([
             (table().table_ref(), put.key(), 0),
@@ -1374,7 +1388,7 @@ mod tests {
     fn a_delete_records_its_change_and_an_erase_ends_the_erased_units_entries_only() {
         let key = row(b"a", &[], None).key();
         let place = b"tenant\0a".to_vec();
-        let deleted = lower(&[adapter::Write::Delete { table: table(), key: key.clone(), valid: adapter::DeleteValidTime::FromCommit }], &BTreeSet::new(), 8).unwrap();
+        let deleted = lower(&[adapter::Write::Delete { table: table(), key: key.clone(), valid: adapter::DeleteValidTime::FromCommit }], &BTreeSet::new(), 8, Timestamp(20)).unwrap();
         assert_eq!(written(&deleted), BTreeSet::from([
             (table().table_ref(), key.clone(), 1),
             (Index::Changes.of(&table()), index::changes_key(&place, 8, b"a"), 0),
@@ -1383,7 +1397,7 @@ mod tests {
         let erase = adapter::Write::Erase {
             table: table(), key: key.clone(), permit: [1; 32], units: [b"u1".to_vec()].into(), versions: vec![version], ends_visible: true,
         };
-        let lowered = lower(&[erase], &BTreeSet::new(), 9).unwrap();
+        let lowered = lower(&[erase], &BTreeSet::new(), 9, Timestamp(20)).unwrap();
         assert!(lowered.iter().any(|op| matches!(op, LoweredOp::EraseVersions { versions, .. }
             if *versions == [EraseMark { time: Timestamp(5), ordinal: 2 }])), "an erase by unit names exactly its versions");
         assert!(!lowered.iter().any(|op| matches!(op, LoweredOp::Row(RowEffect::Erase { table: erased, .. }) if *erased == table().table_ref())),
@@ -1403,7 +1417,7 @@ mod tests {
             adapter::Write::Delete { table: table(), key: key.clone(), valid: adapter::DeleteValidTime::All },
             adapter::Write::EndExpiries { table: table(), key: key.clone(), expiries: [110, 300].into() },
         ];
-        let lowered = lower(&swept, &BTreeSet::new(), 8).unwrap();
+        let lowered = lower(&swept, &BTreeSet::new(), 8, Timestamp(20)).unwrap();
         assert_eq!(written(&lowered), BTreeSet::from([
             (table().table_ref(), key.clone(), 1),
             (Index::Changes.of(&table()), index::changes_key(&place, 8, b"a"), 0),
@@ -1483,7 +1497,7 @@ mod tests {
         let def = TableDef { table: table(), columns: vec![column("a"), column("b")], indexes: Vec::new(), valid_time: false, expires: false };
         let lineage = adapter::Lineage::Evolves { added: BTreeMap::from([("a".to_owned(), 2)]), adds: BTreeSet::from(["b".to_owned()]), staged: Vec::new() };
         let registry = cells::definitions();
-        let stored = lower(&[adapter::Write::Define { def: def.clone(), lineage }], &BTreeSet::new(), 4).unwrap().into_iter().find_map(|op| match op {
+        let stored = lower(&[adapter::Write::Define { def: def.clone(), lineage, visibility: None }], &BTreeSet::new(), 4, Timestamp(20)).unwrap().into_iter().find_map(|op| match op {
             LoweredOp::Row(RowEffect::Put { table, rows, .. }) if table == registry => Some(rows[0].cells.iter().map(|(name, cell)| match cell {
                 Cell::Value(value) => (name.clone(), value.clone()),
                 _ => panic!("a definition is a plain value"),
@@ -1491,6 +1505,21 @@ mod tests {
             _ => None,
         }).unwrap();
         assert_eq!(cells::decode_definition(&stored).unwrap(), Defined { def, added: BTreeMap::from([("a".to_owned(), 2), ("b".to_owned(), 4)]), staged: Vec::new() });
+    }
+
+    #[test]
+    fn a_typed_visibility_declaration_lowers_to_the_native_catalog_effect() {
+        let visibility = Visibility { column: typed::PLACE.into() };
+        let def = TableDef {
+            table: table(), columns: Vec::new(), indexes: Vec::new(), valid_time: false, expires: false,
+        };
+        let writes = [adapter::Write::Define {
+            def, lineage: adapter::Lineage::Fresh, visibility: Some(visibility.clone()),
+        }];
+        let lowered = lower(&writes, &BTreeSet::new(), 3, Timestamp(20)).unwrap();
+        assert!(matches!(&lowered[1], LoweredOp::Catalog(CatalogEffect::Declare {
+            table: written, change: Declaration::Visibility(declared),
+        }) if *written == table().table_ref() && declared == &visibility));
     }
 
     #[test]
@@ -1503,9 +1532,9 @@ mod tests {
             expires: false,
         };
         let fixed: BTreeSet<TableRef> = Index::ALL.iter().map(|kind| kind.of(&table())).chain([table().table_ref()]).collect();
-        let fresh = lower(&[adapter::Write::Define { def, lineage: adapter::Lineage::Fresh }], &BTreeSet::new(), 3).unwrap();
+        let fresh = lower(&[adapter::Write::Define { def, lineage: adapter::Lineage::Fresh, visibility: None }], &BTreeSet::new(), 3, Timestamp(20)).unwrap();
         for op in &fresh {
-            if let LoweredOp::Catalog(CatalogEffect::Declare { table, .. }) = op {
+            if let LoweredOp::TypedStorage { table, .. } = op {
                 assert!(fixed.contains(table), "{table} is declared beside the typed table");
             }
         }

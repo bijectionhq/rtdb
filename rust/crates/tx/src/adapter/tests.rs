@@ -438,6 +438,20 @@ fn a_source_place_hold_copies_each_erased_version_at_its_own_place() {
 }
 
 #[test]
+fn a_typed_visibility_declaration_requires_a_binary_column_or_the_intrinsic_place() {
+    let define = |column: &str| Mutation::DefineGoverned {
+        def: def(), visibility: rtdb_fold_persisted::meta::Visibility { column: column.into() },
+    };
+    for column in ["owner", "missing"] {
+        assert_eq!(decide(&View::default(), &submit(vec![define(column)])).unwrap_err(),
+            Refusal::InvalidMutation { mutation: 0 });
+    }
+    let BatchOutcome::Writes { writes, .. } = outcome(&View::default(), &submit(vec![define("_place")]))
+        else { panic!("writes") };
+    assert!(matches!(&writes[..], [Write::Define { visibility: Some(visibility), .. }] if visibility.column == "_place"));
+}
+
+#[test]
 fn a_put_carrying_more_than_sixty_four_units_refuses_and_sixty_four_write() {
     let units = |count: usize| (0..count).map(|unit| format!("unit-{unit}").into_bytes()).collect();
     let carrying = |count| {
@@ -547,6 +561,7 @@ fn a_define_adding_an_index_commits_only_its_stage_and_is_refused_index_building
         writes: vec![Write::Define {
             def: def(),
             lineage: Lineage::Evolves { added: [("balance".to_owned(), 2)].into(), adds: BTreeSet::new(), staged: vec![staged_owner(&["owner"])] },
+            visibility: None,
         }],
         mutation: 0,
     }, "the stage keeps the committed definition and none of the batch's own writes");
@@ -562,6 +577,7 @@ fn a_define_changing_an_index_into_another_projection_is_staged_like_an_added_on
     let BatchOutcome::Staged { writes, mutation: 0 } = outcome(&view, &submit(vec![Mutation::Define(changed)])) else { panic!("staged") };
     assert_eq!(writes, vec![Write::Define {
         def: indexed, lineage: Lineage::Evolves { added: BTreeMap::new(), adds: BTreeSet::new(), staged: vec![staged_owner(&["owner", "balance"])] },
+        visibility: None,
     }]);
 }
 
@@ -577,7 +593,7 @@ fn a_define_naming_a_staged_index_waits_for_its_backfill_then_commits_and_clears
     let covered = View { definitions: [(table(), staged)].into(), ..View::default() };
     let BatchOutcome::Writes { writes, .. } = outcome(&covered, &submit(vec![Mutation::Define(added.clone()), put(b"a", "ada")])) else { panic!("writes") };
     assert_eq!(writes, vec![
-        Write::Define { def: added, lineage: Lineage::Evolves { added: BTreeMap::new(), adds: BTreeSet::new(), staged: Vec::new() } },
+        Write::Define { def: added, lineage: Lineage::Evolves { added: BTreeMap::new(), adds: BTreeSet::new(), staged: Vec::new() }, visibility: None },
         Write::Put { table: table(), row: row(b"a", "ada", &[]) },
     ]);
 }
@@ -604,6 +620,7 @@ fn an_evolving_definition_adds_its_columns_at_the_batchs_position_and_keeps_earl
     let BatchOutcome::Writes { writes, .. } = outcome(&view, &submit(vec![Mutation::Define(next.clone())])) else { panic!("writes") };
     assert_eq!(writes, vec![Write::Define {
         def: next, lineage: Lineage::Evolves { added: [("balance".to_owned(), 2)].into(), adds: ["count".to_owned()].into(), staged: Vec::new() },
+        visibility: None,
     }]);
 }
 
@@ -638,7 +655,7 @@ fn a_batch_s_definitions_take_effect_at_its_start_so_a_put_then_define_of_one_ta
     let BatchOutcome::Writes { writes, .. } = outcome(&defined(), &submit(ops)) else { panic!("writes") };
     assert_eq!(writes, vec![
         Write::Put { table: table(), row: row(b"a", "ada", &[]) },
-        Write::Define { def: other, lineage: Lineage::Fresh },
+        Write::Define { def: other, lineage: Lineage::Fresh, visibility: None },
     ]);
 }
 

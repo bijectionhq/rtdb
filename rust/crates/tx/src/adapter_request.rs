@@ -220,6 +220,7 @@ pub enum Mutation {
     /// Create a table, or replace it and drop its rows when the definition differs. A guest defines `app` tables; the
     /// kernel defines its own `sys` tables, `sys.held` excepted.
     Define(TableDef),
+    DefineGoverned { def: TableDef, visibility: rtdb_fold_persisted::meta::Visibility },
     DropTable { table: TableName, permit: [u8; 32] },
     Put { table: TableName, row: PutRow },
     Delete { table: TableName, place: Vec<u8>, id: Vec<u8> },
@@ -408,7 +409,7 @@ impl Submit {
         tables.extend(self.all_adds().map(|add| add.table.clone()));
         for op in self.all_ops() {
             match op {
-                Mutation::Define(def) => { tables.insert(def.table.clone()); }
+                Mutation::Define(def) | Mutation::DefineGoverned { def, .. } => { tables.insert(def.table.clone()); }
                 Mutation::DropTable { table, .. } | Mutation::Put { table, .. } | Mutation::Delete { table, .. } => { tables.insert(table.clone()); }
                 Mutation::SweepExpired(entries) => tables.extend(entries.iter().map(|entry| entry.table.clone())),
                 Mutation::Add(_) | Mutation::Erase(_) | Mutation::RowDeadline(_) => {}
@@ -420,7 +421,7 @@ impl Submit {
     /// Every typed table either branch defines.
     pub fn defined_tables(&self) -> BTreeSet<TableName> {
         self.all_ops().filter_map(|op| match op {
-            Mutation::Define(def) => Some(def.table.clone()),
+            Mutation::Define(def) | Mutation::DefineGoverned { def, .. } => Some(def.table.clone()),
             _ => None,
         }).collect()
     }
@@ -453,7 +454,7 @@ impl Submit {
         self.all_ops().filter_map(|op| match op {
             Mutation::Delete { table, place, id } => Some((table.clone(), Some(row_key(place, id)))),
             Mutation::DropTable { table, .. } => Some((table.clone(), None)),
-            Mutation::Define(_) | Mutation::Put { .. } | Mutation::Add(_) | Mutation::Erase(_)
+            Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::Put { .. } | Mutation::Add(_) | Mutation::Erase(_)
             | Mutation::RowDeadline(_) | Mutation::SweepExpired(_) => None,
         }).chain(self.sweep_entries().into_iter().flatten().map(|entry| (entry.table.clone(), Some(entry.key.clone()))))
             .collect()
@@ -472,7 +473,7 @@ impl Submit {
                     }
                 }
                 Mutation::SweepExpired(entries) => rows.extend(entries.iter().map(|entry| (entry.table.clone(), entry.key.clone()))),
-                Mutation::Define(_) | Mutation::DropTable { .. } | Mutation::Add(_) | Mutation::Erase(_) => {}
+                Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DropTable { .. } | Mutation::Add(_) | Mutation::Erase(_) => {}
             }
         }
         rows
@@ -798,7 +799,7 @@ impl Lineage {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Write {
     /// Records the definition, with the table's [`Lineage`].
-    Define { def: TableDef, lineage: Lineage },
+    Define { def: TableDef, lineage: Lineage, visibility: Option<rtdb_fold_persisted::meta::Visibility> },
     Drop(TableName),
     /// A whole row version, commit terms filled.
     Put { table: TableName, row: Row },

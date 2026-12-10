@@ -133,6 +133,12 @@ pub struct Visibility {
 }
 
 impl Visibility {
+    /// The kernel's held copies are governed at their in-row place at every cut.
+    pub fn builtin(table: &TableRef) -> Option<&'static Self> {
+        static HELD: std::sync::LazyLock<Visibility> = std::sync::LazyLock::new(|| Visibility { column: "_place".into() });
+        (table.schema == "sys" && table.table == "held").then(|| &*HELD)
+    }
+
     pub fn label<'a>(&self, cells: &'a StructFields<Value>) -> Option<&'a [u8]> {
         match cells.get(&self.column)? {
             Value::Binary(label) | Value::FixedSizeBinary(label) if !label.is_empty() => Some(label),
@@ -599,6 +605,14 @@ impl DbHead {
 
     pub fn group_count_epoch(&self, table: &TableRef, constraint: &str) -> Option<u64> {
         self.index.definitions.group_count_epoch(table, constraint)
+    }
+
+    pub fn visibility(&self, table: &TableRef) -> Option<&Visibility> {
+        Visibility::builtin(table).or_else(|| self.table(table)?.visibility.as_ref())
+    }
+
+    pub fn visibility_at(&self, table: &TableRef, time: Timestamp) -> Option<&Visibility> {
+        Visibility::builtin(table).or_else(|| self.definition_at(table, time)?.visibility.as_ref())
     }
 
     pub fn has_visibility_history(&self) -> bool { self.index.definitions.has_visibility_history() }

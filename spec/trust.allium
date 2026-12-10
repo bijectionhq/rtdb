@@ -236,6 +236,11 @@ rule FootprintOnlyLeafReadsOnlyFootprints {
 
 -- Row reads require Read.
 -- A protected row is a version of a table with a declared visibility column at the read cut.
+-- A typed TableDef can declare a Binary visibility column, including intrinsic _place, in the same ordered decision as the table definition.
+-- Typed and native visibility declarations use the same catalog admission; a table establishes a stable visibility column before it has rows.
+-- Omitting visibility from a later typed definition keeps its existing declaration.
+-- Typed read definitions report the catalog visibility at their read cut.
+-- The kernel's sys.held is governed by its intrinsic _place at every cut, including for a held copy at an empty place.
 -- A missing, empty, or invalid label on a governed table does not make its row public.
 -- Its reader must also hold ReadProtected in the admitted leaf or the configured database grant.
 -- Every delegation narrows rights, so a descendant cannot recover ReadProtected after an ancestor omits it.

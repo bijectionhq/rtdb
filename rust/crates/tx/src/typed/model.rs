@@ -611,7 +611,7 @@ mod tests {
             name: "by_note_total".to_owned(),
             kind: IndexKind::Total { group_by: vec!["note".to_owned()], sums: vec!["count".to_owned()] },
         });
-        let bytes = crate::family::typed::table_def(&def).encode_to_vec();
+        let bytes = crate::family::typed::table_def(&def, None).encode_to_vec();
         let decoded = crate::family::typed::table_def_of(Some(crate::family::proto::TypedTableDef::decode(bytes.as_slice()).unwrap())).unwrap();
         assert_eq!(decoded, def);
     }

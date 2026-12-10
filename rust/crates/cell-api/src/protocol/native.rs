@@ -437,7 +437,15 @@ fn lower_mutations(
     mutations
         .iter()
         .map(|mutation| match &mutation.op {
-            Some(Op::Define(def)) => Ok(tx::Mutation::Define(typed_wire::definition(def)?)),
+            Some(Op::Define(wire)) => {
+                let def = typed_wire::definition(wire)?;
+                Ok(match &wire.visibility {
+                    Some(visibility) => tx::Mutation::DefineGoverned {
+                        def, visibility: rtdb_fold_persisted::meta::Visibility { column: visibility.column.clone() },
+                    },
+                    None => tx::Mutation::Define(def),
+                })
+            }
             Some(Op::DropTable(drop)) => Ok(tx::Mutation::DropTable {
                 table: typed_wire::table(drop.table.as_ref())?,
                 permit: permit(&drop.permit_digest)?,

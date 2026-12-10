@@ -138,11 +138,18 @@ impl<'v, V: Predecessor> AtCommit<'v, V> {
     fn definition(&self, table: &TableName) -> Result<Option<&'v Defined>, Refusal> { self.view.definition(table) }
 
     fn require_visible(&self, table: &TableName, row: &Row) -> Result<(), Refusal> {
-        let column = self.view.label_column(table);
-        let label = match column.and_then(|column| row.columns.get(column)) {
-            Some(Value::Binary(label)) => Some(label.as_slice()),
-            _ => None,
-        };
+        self.require_label(self.view.label_column(table), row)
+    }
+
+    fn require_label(&self, column: Option<&str>, row: &Row) -> Result<(), Refusal> {
+        let label = match column {
+            Some(crate::typed::model::PLACE) => Some(row.place.as_slice()),
+            Some(column) => match row.columns.get(column) {
+                Some(Value::Binary(label)) => Some(label.as_slice()),
+                _ => None,
+            },
+            None => None,
+        }.filter(|label| !label.is_empty());
         self.visibility.require(column.is_some(), label).map_err(|_| Refusal::ProtectedRowUnreadable)
     }
 
@@ -425,6 +432,7 @@ impl BatchIdentity<'_> {
 struct Overlay<'v, V> {
     view: &'v AtCommit<'v, V>,
     defs: BTreeMap<TableName, Option<(TableDef, Lineage)>>,
+    visibility: BTreeMap<TableName, String>,
     /// Tables this batch dropped or defined anew, which start empty.
     fresh: BTreeSet<TableName>,
     /// Tables this batch put a row version of.
@@ -452,8 +460,14 @@ impl<'v, V: Predecessor> Overlay<'v, V> {
     /// The row at storage key `key` live at the commit's time.
     fn row(&self, table: &TableName, key: &[u8]) -> Result<Option<Row>, Refusal> {
         let row = self.stored(table, key)?.filter(|row| row.live_at(self.view.time));
-        if let Some(row) = &row { self.view.require_visible(table, row)?; }
+        if let Some(row) = &row {
+            self.view.require_label(self.label_column(table), row)?;
+        }
         Ok(row)
+    }
+
+    fn label_column(&self, table: &TableName) -> Option<&str> {
+        self.visibility.get(table).map(String::as_str).or_else(|| self.view.view.label_column(table))
     }
 
     /// The row at storage key `key` as stored, live or expired.
@@ -470,8 +484,11 @@ impl<'v, V: Predecessor> Overlay<'v, V> {
 
     fn record(&mut self, write: &Write) {
         match write {
-            Write::Define { def, lineage } => {
+            Write::Define { def, lineage, visibility } => {
                 let table = def.table.clone();
+                if let Some(visibility) = visibility {
+                    self.visibility.insert(table.clone(), visibility.column.clone());
+                }
                 if !lineage.evolves() {
                     self.rows.retain(|(name, _), _| *name != table);
                     self.fresh.insert(table.clone());
@@ -573,7 +590,7 @@ fn stage<V: Predecessor>(
         staged.push(index.clone());
     }
     let lineage = Lineage::Evolves { added: committed.added.clone(), adds: BTreeSet::new(), staged };
-    Ok(BatchOutcome::Staged { writes: vec![Write::Define { def: committed.def.clone(), lineage }], mutation })
+    Ok(BatchOutcome::Staged { writes: vec![Write::Define { def: committed.def.clone(), lineage, visibility: None }], mutation })
 }
 
 /// Records `write` in the overlay and appends it. The index entries it derives are the staged write's, derived where it
@@ -641,7 +658,7 @@ fn materialize<'v, V: Predecessor>(
     judged: &'v AtCommit<'v, V>, branch: Branch, initial: Vec<Write>, ops: &[Mutation], identity: BatchIdentity<'_>,
 ) -> Result<BatchOutcome, Refusal> {
     let view = judged.view;
-    let mut overlay = Overlay { view: judged, defs: BTreeMap::new(), fresh: BTreeSet::new(), put: BTreeSet::new(), rows: BTreeMap::new() };
+    let mut overlay = Overlay { view: judged, defs: BTreeMap::new(), visibility: BTreeMap::new(), fresh: BTreeSet::new(), put: BTreeSet::new(), rows: BTreeMap::new() };
     let closing: BTreeSet<Vec<u8>> = ops.iter().filter_map(|op| match op {
         Mutation::Erase(erase) => Some(erase.units.iter().cloned()),
         _ => None,
@@ -661,7 +678,18 @@ fn materialize<'v, V: Predecessor>(
         let ordinal = u32::try_from(mutation).map_err(|_| Refusal::InvalidMutation { mutation })?;
         let mut emitted = Vec::new();
         match op {
-            Mutation::Define(def) => {
+            Mutation::Define(def) | Mutation::DefineGoverned { def, .. } => {
+                let visibility = match op {
+                    Mutation::DefineGoverned { visibility, .. } => Some(visibility.clone()),
+                    _ => None,
+                };
+                let label = visibility.as_ref().map(|visibility| visibility.column.as_str())
+                    .or_else(|| overlay.label_column(&def.table));
+                if let Some(column) = label && column != crate::typed::model::PLACE
+                    && !def.column(column).is_some_and(|declared| declared.ty == ColumnType::Binary)
+                {
+                    return Err(Refusal::InvalidMutation { mutation });
+                }
                 // Guests define `app` tables and the kernel its own `sys` tables; the built-in `sys.held` is never redefined.
                 if def.table == held_table().table { return Err(Refusal::InvalidMutation { mutation }); }
                 def.validate().map_err(|_| Refusal::InvalidMutation { mutation })?;
@@ -684,7 +712,9 @@ fn materialize<'v, V: Predecessor>(
                                 return Err(Refusal::IndexBuilding { mutation });
                             }
                         }
-                        if next != current {
+                        if next != current || visibility.as_ref().is_some_and(|visibility| {
+                            overlay.label_column(&def.table) != Some(visibility.column.as_str())
+                        }) {
                             let adds: BTreeSet<String> = next.columns.iter()
                                 .filter(|column| current.column(&column.name).is_none()).map(|column| column.name.clone()).collect();
                             // Every version a batch writes carries the batch's one position, so a column this batch adds
@@ -708,10 +738,10 @@ fn materialize<'v, V: Predecessor>(
                                         }).collect(),
                                 },
                             };
-                            emitted.push(Write::Define { def: next, lineage });
+                            emitted.push(Write::Define { def: next, lineage, visibility });
                         }
                     }
-                    None => emitted.push(Write::Define { def: def.clone(), lineage: Lineage::Fresh }),
+                    None => emitted.push(Write::Define { def: def.clone(), lineage: Lineage::Fresh, visibility }),
                 }
             }
             Mutation::DropTable { table, .. } => {

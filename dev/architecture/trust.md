@@ -87,6 +87,9 @@ An in-call chain lapses at its leaf's expiry; a change-feed interest is renewed 
 
 Read admits the database request.
 ReadProtected additionally admits versions of tables that declare a visibility column.
+Typed `TableDef.visibility` accepts a Binary declared column or `_place` and lowers to the native `Declaration::Visibility` under the same ordered decision as its table.
+The catalog governs both forms and the typed read returns its declaration at the read cut.
+The built-in `sys.held` is governed by `_place` at every cut.
 Label coverage can further restrict that right to specific nonempty binary labels.
 The absence of a valid label in a governed row leaves it protected.
 Ungoverned tables require ordinary Read.

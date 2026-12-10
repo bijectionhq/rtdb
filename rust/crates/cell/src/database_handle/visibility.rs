@@ -67,16 +67,15 @@ pub async fn check_hold(
 
 pub fn event_visible(head: &CapturedHead, table: &TableRef, at: Timestamp, event: &StoredEvent, labels: &LabelScope) -> bool {
     visible_to_labels(
-        head.fold().meta.definition_at(table, at).filter(|definition| !definition.dropped)
-            .and_then(|definition| definition.visibility.as_ref()),
+        Visibility::builtin(table).or_else(|| head.fold().meta.definition_at(table, at)
+            .filter(|definition| !definition.dropped)?.visibility.as_ref()),
         event,
         labels,
     )
 }
 
 pub fn visibility_at<'a>(head: &'a CapturedHead, table: &TableRef, at: Timestamp) -> Option<&'a Visibility> {
-    head.fold().meta.definition_at(table, at)
-        .and_then(|definition| definition.visibility.as_ref())
+    head.fold().meta.visibility_at(table, at)
 }
 
 /// The bytes reading a hold's publication row may take.
@@ -103,6 +102,16 @@ mod tests {
     use rtdb_value::{id::Iid, time::Interval, ordered::StructFields, value::Value};
 
     use super::*;
+
+    #[test]
+    fn the_builtin_held_table_is_governed_by_its_place_at_an_empty_cut() {
+        let head = CapturedHead::empty_in_memory([1; 16]);
+        let table = TableRef::new("sys", "held");
+        let visibility = visibility_at(&head, &table, Timestamp::MIN).unwrap();
+        assert_eq!(visibility.column, "_place");
+        let scope = rtdb_value::labels::ReaderScope::PublicOnly;
+        assert_eq!(scope.for_table(visibility_at(&head, &table, Timestamp::MIN).is_some()), rtdb_value::labels::RowAccess::Hidden);
+    }
 
     #[test]
     fn only_a_declared_label_in_the_read_scope_is_visible() {

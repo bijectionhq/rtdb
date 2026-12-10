@@ -135,7 +135,7 @@ pub fn definition(def: &proto::TableDef) -> Result<TableDef, Status> {
     Ok(def)
 }
 
-pub fn definition_to_wire(def: &TableDef) -> proto::TableDef {
+pub fn definition_to_wire(def: &TableDef, visibility: Option<&str>) -> proto::TableDef {
     use proto::index_def::{Kind, Ordered, Total};
     proto::TableDef {
         table: Some(table_to_wire(&def.table)),
@@ -177,6 +177,7 @@ pub fn definition_to_wire(def: &TableDef) -> proto::TableDef {
         }).collect(),
         valid_time: def.valid_time,
         expires: def.expires,
+        visibility: visibility.map(|column| proto::table_def::Visibility { column: column.to_owned() }),
     }
 }
 
@@ -549,7 +550,7 @@ mod tests {
         };
         let def = definition(&wire).unwrap();
         assert!(matches!(&def.indexes[0].kind, IndexKind::Vector { model: Some(model), .. } if model == "embed/v2"));
-        assert_eq!(definition_to_wire(&def), wire);
+        assert_eq!(definition_to_wire(&def, None), wire);
     }
 
     #[test]

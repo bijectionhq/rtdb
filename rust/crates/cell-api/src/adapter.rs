@@ -260,7 +260,7 @@ pub async fn typed_read_page(
     let mut defined = std::collections::BTreeSet::new();
     let definitions = read.answers.iter()
         .filter(|answer| defined.insert(answer.def.table.clone()))
-        .map(|answer| typed_wire::definition_to_wire(&answer.def))
+        .map(|answer| typed_wire::definition_to_wire(&answer.def, answer.visibility_column.as_deref()))
         .collect();
     Ok(proto::ReadPage {
         cut: Some(cut),
@@ -446,6 +446,7 @@ mod tests {
 
         let table = TableName::new("app", "items").unwrap();
         let answer = TypedAnswer {
+            visibility_column: None,
             def: TableDef { table: table.clone(), columns: Vec::new(), indexes: Vec::new(), valid_time: false, expires: false },
             answer: Answer::Nearest {
                 page: RankedPage {

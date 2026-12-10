@@ -8,6 +8,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use bytes::Bytes;
+use rtdb_fold_persisted::meta::Visibility;
 use rtdb_value::{error::Result, timestamp::Timestamp};
 
 use super::{array, invalid, narrow, proto, required, table_of, table_ref, unboxed};
@@ -236,13 +237,14 @@ fn column_def_of(column: proto::TypedColumnDef) -> Result<ColumnDef> {
     })
 }
 
-pub(crate) fn table_def(def: &TableDef) -> proto::TypedTableDef {
+pub(crate) fn table_def(def: &TableDef, visibility: Option<&Visibility>) -> proto::TypedTableDef {
     proto::TypedTableDef {
         table: Some(table(&def.table)),
         columns: def.columns.iter().map(column_def).collect(),
         indexes: def.indexes.iter().map(index_def).collect(),
         valid_time: Some(def.valid_time),
         expires: Some(def.expires),
+        visibility_column: visibility.map(|visibility| visibility.column.clone()),
     }
 }
 
@@ -568,7 +570,8 @@ fn row_deadline_edit_of(edit: proto::RowDeadlineEdit) -> Result<RowDeadlineEdit>
 fn mutation(mutation: &Mutation) -> proto::Mutation {
     use proto::mutation::{Delete, DropTable, Kind, Put};
     let kind = match mutation {
-        Mutation::Define(def) => Kind::Define(table_def(def)),
+        Mutation::Define(def) => Kind::Define(table_def(def, None)),
+        Mutation::DefineGoverned { def, visibility } => Kind::Define(table_def(def, Some(visibility))),
         Mutation::DropTable { table: dropped, permit } => Kind::DropTable(DropTable {
             table: Some(table(dropped)), permit: Some(permit.to_vec()),
         }),
@@ -602,7 +605,14 @@ fn mutation(mutation: &Mutation) -> proto::Mutation {
 fn mutation_of(mutation: proto::Mutation) -> Result<Mutation> {
     use proto::mutation::Kind;
     Ok(match required(mutation.kind, "a mutation's kind")? {
-        Kind::Define(def) => Mutation::Define(table_def_of(Some(def))?),
+        Kind::Define(mut def) => {
+            let visibility = def.visibility_column.take().map(|column| Visibility { column });
+            let def = table_def_of(Some(def))?;
+            match visibility {
+                Some(visibility) => Mutation::DefineGoverned { def, visibility },
+                None => Mutation::Define(def),
+            }
+        }
         Kind::DropTable(drop) => Mutation::DropTable {
             table: table_name_of(drop.table)?, permit: array(required(drop.permit, "a drop's permit")?, "drop permit")?,
         },
@@ -895,7 +905,9 @@ fn version_at_of(version: proto::VersionAt) -> Result<VersionAt> {
 pub(crate) fn write(write: &Write) -> proto::Write {
     use proto::write::{Define, Delete, EndExpiries, Erase, Kind, Put};
     let kind = match write {
-        Write::Define { def, lineage: stands } => Kind::Define(Define { def: Some(table_def(def)), lineage: Some(lineage(stands)) }),
+        Write::Define { def, lineage: stands, visibility } => Kind::Define(Define {
+            def: Some(table_def(def, visibility.as_ref())), lineage: Some(lineage(stands)),
+        }),
         Write::Drop(dropped) => Kind::Drop(table(dropped)),
         Write::Put { table: written, row: version } => Kind::Put(Put { table: Some(table(written)), row: Some(row(version)) }),
         Write::Delete { table: written, key, valid } => Kind::Delete(Delete {
@@ -919,7 +931,11 @@ pub(crate) fn write(write: &Write) -> proto::Write {
 pub(crate) fn write_of(write: proto::Write) -> Result<Write> {
     use proto::write::Kind;
     Ok(match required(write.kind, "a write's kind")? {
-        Kind::Define(define) => Write::Define { def: table_def_of(define.def)?, lineage: lineage_of(define.lineage)? },
+        Kind::Define(define) => {
+            let mut def = required(define.def, "a typed table definition")?;
+            let visibility = def.visibility_column.take().map(|column| Visibility { column });
+            Write::Define { def: table_def_of(Some(def))?, lineage: lineage_of(define.lineage)?, visibility }
+        }
         Kind::Drop(dropped) => Write::Drop(table_name_of(Some(dropped))?),
         Kind::Put(put) => Write::Put { table: table_name_of(put.table)?, row: row_of(put.row)? },
         Kind::Delete(delete) => Write::Delete {
@@ -1010,7 +1026,7 @@ mod tests {
             retry_key: vec![5; 16],
             guards: vec![Guard::Unchanged { predicate: predicate(), since: 4 }, Guard::Witnessed { sealed: vec![6; 24] }],
             ops: vec![
-                Mutation::Define(def),
+                Mutation::DefineGoverned { def, visibility: Visibility { column: "_place".into() } },
                 Mutation::Put { table: notes(), row: PutRow {
                     id: b"a".to_vec(), place: b"p".to_vec(), units: [b"u".to_vec()].into(),
                     valid_from: Some(Instant::CommitTime { plus_micros: 5 }), valid_to: None, expires: Some(Instant::At(7)),
