@@ -166,6 +166,7 @@ rule CommitTransaction {
 -- Missing clearance produces ConstraintAboveWriter without reporting occupancy.
 -- RequireUnique names an ordered index tuple at one logical place in the selected arm.
 -- Its signed predecessor count loses the old holders ended or replaced in the batch and gains matching live rows from the final overlay.
+-- The count is admitted only alongside complete signed section coverage, tiled by all owners at the same predecessor for placed tables.
 -- More than one final holder produces CapacityExceeded with the full bit, and an uncleared tuple domain produces ConstraintAboveWriter before reading holders.
 -- A declared total's bound (SHARD-v2 R59, R45) is judged at the commit over the batch's net change of the bounded quantity, by scope group and by the owner of each changed row.
 -- The judge spends each owner's escrowed block in the same batch: within its live headroom a local add, past it a borrow from the bound's parent, past what is free a reclaim of every other owner's headroom at the same cut.

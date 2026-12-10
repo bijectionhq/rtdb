@@ -2,6 +2,14 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve.rs"
+      ],
+      "require": {
+        "unique prefix counts require signed coverage from every owner at their decision basis": "(?s)Err\\(Refusal::UniqueUnread\\(reads\\)\\).*?let coverage = view\\.reads\\.coverage\\(&table, read\\.projection, generation\\);.*?let count = view\\.reads\\.count\\(ReadKey::Count \\{ table: table\\.clone\\(\\), range \\}\\);.*?if !coverage\\?\\.complete\\(\\) \\{\\s*return Err\\(rtdb_fold_persisted::index::section_missing\\(&table\\)\\);.*?Ok\\(\\(read, count\\?\\)\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/typed/src/judge.rs"
       ],
       "require": {

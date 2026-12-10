@@ -15860,6 +15860,8 @@ class ShellTests(unittest.TestCase):
     def test_unique_conditions_are_decided_from_signed_holders_and_the_selected_overlay(self):
         shell = "bound-judge"
         for law, original, replacement in (
+            ("unique prefix counts require signed coverage from every owner at their decision basis",
+             "if !coverage?.complete() {\n                        return Err(rtdb_fold_persisted::index::section_missing(&table));", "if false { unreachable!();"),
             ("unique conditions run on the selected arm after materializing its overlay",
              "check_unique(&overlay, condition, mutation)", "Ok::<(), Refusal>(())"),
             ("unique conditions clear the whole tuple domain before reading its signed count",

@@ -1590,8 +1590,13 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
                     let range = rtdb_fold_persisted::persisted::CountRange::OrderedPrefix {
                         identity: read.projection, generation, prefix: read.prefix.clone(), at: read.time, sliced: read.sliced,
                     };
-                    let count = view.reads.count(ReadKey::Count { table, range })?;
-                    Ok((read, count))
+                    // The placed reader checks the Coverage owners tile the predecessor before adopting the count.
+                    let coverage = view.reads.coverage(&table, read.projection, generation);
+                    let count = view.reads.count(ReadKey::Count { table: table.clone(), range });
+                    if !coverage?.complete() {
+                        return Err(rtdb_fold_persisted::index::section_missing(&table));
+                    }
+                    Ok((read, count?))
                 }))?;
                 predecessor.unique_counts.extend(counts);
             }

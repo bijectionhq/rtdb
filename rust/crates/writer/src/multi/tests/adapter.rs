@@ -997,6 +997,34 @@ async fn a_submission_applies_reads_back_and_its_retry_returns_the_original_rece
     assert_eq!(refused.adapter, Some(Evidence::Unrecorded(Refusal::KeyConflict)), "another submission under the same retry key");
 }
 
+#[tokio::test]
+async fn ordered_uniqueness_subtracts_the_holder_ended_at_the_signed_cut() {
+    use rtdb_typed::model::{IndexDef, IndexKind, Value as CellValue};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+    let mut definition = adapter_definition();
+    definition.indexes.push(IndexDef { name: "by_value".into(), kind: IndexKind::Ordered { columns: vec!["value".into()] } });
+    let condition = adapter::Mutation::RequireUnique(adapter::UniqueCondition {
+        table: definition.table.clone(), index: "by_value".into(), place: ADAPTER_PLACE.to_vec(),
+        values: vec![CellValue::Binary(b"same".to_vec())],
+    });
+    cell.at(1_000);
+    let first = submission(&cell, &writer, 1, vec![], vec![adapter::Mutation::Define(definition.clone()), put_value(b"first", b"same")]);
+    assert!(matches!(submit(&mut writer, epoch, first).await.adapter, Some(Evidence::Applied { .. })));
+    cell.at(2_000);
+    let duplicate = submission(&cell, &writer, 2, vec![], vec![condition.clone(), put_value(b"second", b"same")]);
+    assert!(matches!(submit(&mut writer, epoch, duplicate).await.adapter, Some(Evidence::Unrecorded(Refusal::CapacityExceeded(_)))));
+    assert_eq!(adapter_rows(&writer).await, [(b"first".to_vec(), b"same".to_vec())]);
+    cell.at(3_000);
+    let remove = adapter::Mutation::Delete { table: definition.table, place: ADAPTER_PLACE.to_vec(), id: b"first".to_vec() };
+    let replace = submission(&cell, &writer, 3, vec![], vec![condition, put_value(b"second", b"same"), remove]);
+    assert!(matches!(submit(&mut writer, epoch, replace).await.adapter, Some(Evidence::Applied { .. })));
+    assert_eq!(adapter_rows(&writer).await, [(b"second".to_vec(), b"same".to_vec())]);
+}
+
 /// An erase by unit reaches row versions, not rows: a version carrying the unit reads in no cut, while a later version
 /// of the same row that carries none stays visible at the head and in history.
 #[tokio::test]
