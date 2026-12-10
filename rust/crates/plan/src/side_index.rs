@@ -8,7 +8,7 @@ use crate::{ColumnId, Expr, Field, NamedExpr, Relation, RelationNode, SortExpr, 
 
 /// The shape of a side-index access claim placed on a `Scan`.
 ///
-/// Claims carry no limit: `ORDER BY ... LIMIT` is always the ordinary `SortLimit` above the scan.
+/// The ordinary `SortLimit` above the scan applies the final ordering, offset and fetch.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum ClaimShape {
     /// Narrows the scan to a superset of candidate IIDs; the host resolves visibility and re-checks every predicate.
@@ -39,8 +39,8 @@ pub struct ClaimContext<'a> {
     pub columns: &'a [Field],
     pub predicates: &'a [Expr],
     pub order_by: Option<&'a [SortExpr]>,
-    /// Whether this ordering feeds a bounded result.
-    pub top_k: bool,
+    /// The literal offset plus fetch for an unfiltered bounded sort.
+    pub top_k: Option<usize>,
     pub declarations: &'a [IndexDeclaration],
 }
 
@@ -76,8 +76,8 @@ pub fn select_claim(providers: &[&dyn ClaimProvider], context: &ClaimContext<'_>
 ///
 /// Propagates enclosing `Sort` / `SortLimit` order keys downward through `Filter`, `Project`, `Extend`,
 /// and `Rename` (substituting projected column references back to their input expressions so plug-ins
-/// see the underlying order-key expression over scan columns). Claims carry no limit: `ORDER BY ... LIMIT`
-/// always remains the ordinary `SortLimit` operator above the scan.
+/// see the underlying order-key expression over scan columns).
+/// The ordinary `SortLimit` operator always applies the final offset and fetch.
 pub fn attach_claims(
     relation: Arc<Relation>,
     providers: &[&dyn ClaimProvider],
@@ -86,7 +86,16 @@ pub fn attach_claims(
     if providers.is_empty() || declarations.is_empty() {
         return Ok(relation);
     }
-    attach_claims_inner(relation, providers, declarations, None, false)
+    attach_claims_inner(relation, providers, declarations, None, None)
+}
+
+fn literal_top_k(offset: Option<&Expr>, fetch: Option<&Expr>) -> Option<usize> {
+    let rows = |expr| match expr {
+        Expr::Literal(value) => usize::try_from(rtdb_value::numeric::integer(value)?).ok(),
+        _ => None,
+    };
+    let offset = match offset { Some(offset) => rows(offset)?, None => 0 };
+    offset.checked_add(rows(fetch?)?)
 }
 
 fn attach_claims_inner(
@@ -94,7 +103,7 @@ fn attach_claims_inner(
     providers: &[&dyn ClaimProvider],
     declarations: &[IndexDeclaration],
     enclosing_order: Option<&[SortExpr]>,
-    top_k: bool,
+    top_k: Option<usize>,
 ) -> Result<Arc<Relation>> {
     stacker::maybe_grow(256 * 1024, 2 * 1024 * 1024, || match relation.node() {
         RelationNode::Sort { input, order_by } => {
@@ -103,7 +112,7 @@ fn attach_claims_inner(
                 providers,
                 declarations,
                 Some(order_by.as_slice()),
-                false,
+                None,
             )?;
             if Arc::ptr_eq(&next, input) {
                 return Ok(relation);
@@ -119,7 +128,7 @@ fn attach_claims_inner(
                 providers,
                 declarations,
                 Some(order_by.as_slice()),
-                fetch.is_some(),
+                literal_top_k(offset.as_ref(), fetch.as_ref()),
             )?;
             if Arc::ptr_eq(&next, input) {
                 return Ok(relation);
@@ -140,7 +149,7 @@ fn attach_claims_inner(
                 providers,
                 declarations,
                 enclosing_order,
-                top_k,
+                None,
             )?;
             if Arc::ptr_eq(&next, input) {
                 return Ok(relation);
@@ -211,7 +220,7 @@ fn attach_claims_inner(
                 columns: &scan.columns,
                 predicates: &scan.predicates,
                 order_by: enclosing_order,
-                top_k,
+                top_k: top_k.filter(|_| scan.predicates.is_empty() && scan.access.points().is_none()),
                 declarations,
             };
             let next_claim = select_claim(providers, &context);
@@ -226,7 +235,7 @@ fn attach_claims_inner(
             )?))
         }
         _ => crate::with_children(&relation, |child| {
-            attach_claims_inner(Arc::clone(child), providers, declarations, None, false)
+            attach_claims_inner(Arc::clone(child), providers, declarations, None, None)
         }),
     })
 }
@@ -327,7 +336,7 @@ mod tests {
                     nulls_first: first.nulls_first,
                 },
                 cost: 10,
-                payload: Vec::new(),
+                payload: vec![context.top_k.unwrap_or(0) as u8],
             }]
         }
     }
@@ -362,7 +371,7 @@ mod tests {
             columns: &[],
             predicates: &[],
             order_by: None,
-            top_k: false,
+            top_k: None,
             declarations: &[],
         };
         assert_eq!(select_claim(&[&a, &b], &context), Some(cheap));
@@ -424,7 +433,7 @@ mod tests {
                         descending: true,
                         nulls_first: false,
                     }],
-                    offset: None,
+                    offset: Some(Expr::Literal(Value::I64(7))),
                     fetch: Some(Expr::Literal(Value::I64(10))),
                 },
             )
@@ -446,6 +455,7 @@ mod tests {
         let RelationNode::Scan(attached_scan) = input.node() else { panic!("expected Scan"); };
         let claim = attached_scan.access.claim().expect("ordered claim attached across Project");
         assert_eq!(claim.declaration_name, "docs_body");
+        assert_eq!(claim.payload, [17]);
         assert!(matches!(claim.shape, ClaimShape::Ordered { descending: true, .. }));
     }
 }

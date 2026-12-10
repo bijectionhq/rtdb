@@ -21,7 +21,7 @@ pub use section::{SectionCursor, SectionPosition};
 pub use fuse::{ComponentRanks, FusedHit, TextProbe, VectorProbe};
 pub use spatial::{EARTH_RADIUS_M, MAX_WKB_BYTES, SpatialArea, SpatialProbe, haversine_m};
 pub use staged::{MAX_STAGED_BYTES, MAX_STAGED_EDITS, Staged};
-pub use vector::{VectorCandidate, VectorCandidates, VectorRanking, VectorStatistics};
+pub use vector::{FirstPageRecall, VectorCandidate, VectorCandidates, VectorRanking, VectorStatistics};
 
 use ranked::RankOrder;
 

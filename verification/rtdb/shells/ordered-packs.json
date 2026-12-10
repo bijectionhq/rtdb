@@ -22,7 +22,8 @@
         "rust/crates/fold-persisted/src/index/sql.rs"
       ],
       "require": {
-        "the SQL ordered read binds the active declaration and derives the section key under the pinned table incarnation": "let definition = read\\.definition\\(table\\)\\.filter\\(\\|definition\\| \\{\\s*snapshot\\.placement\\(table\\)\\.is_home\\(\\) && definition\\.side_indexes\\.get\\(&declaration\\.name\\) == Some\\(declaration\\)\\s*\\}\\)\\.ok_or_else\\(missing\\)\\?;\\s*let target = targets\\(declaration, definition\\.generation\\)\\?"
+        "the SQL ordered read binds the active declaration and derives the section key under the pinned table incarnation": "let target = captured_target\\(read, declaration, ordinal\\)\\?;\\s*open_target\\(read, storage, memory, target, range\\)\\.await[\\s\\S]*?let definition = read\\.definition\\(table\\)\\.filter\\(\\|definition\\| \\{\\s*snapshot\\.placement\\(table\\)\\.is_home\\(\\) && definition\\.side_indexes\\.get\\(&declaration\\.name\\) == Some\\(declaration\\)\\s*\\}\\)\\.ok_or_else\\(missing\\)\\?;\\s*targets\\(declaration, definition\\.generation\\)\\?",
+        "the SQL routed read opens only an active home generation of the captured declaration": "if !router\\.generation\\.id\\(\\)\\.scope\\.place\\.is_empty\\(\\)\\s*\\|\\| router\\.activation\\(\\)\\.is_none_or\\(\\|activation\\| activation > read\\.cut\\(\\)\\.basis\\.version\\(\\)\\)\\s*\\{\\s*return Err\\(section_missing\\(&declaration\\.table\\)\\);\\s*\\}\\s*let target = captured_target\\(read, declaration, 0\\)\\?\\.with_router\\(router\\)\\?;"
       }
     },
     {

@@ -17,7 +17,7 @@ use rtdb_value::{error::{Anomaly, Result}, id::TableRef};
 /// Whether binding and execution both take the declaration from the admitted section read.
 pub(crate) fn reads_signed_sections(kind: &KindId) -> bool {
     *kind == rtdb_format::ordered_index_key::ORDERED_KIND || *kind == rtdb_format::spatial_index_spec::SPATIAL_KIND
-        || *kind == rtdb_fold_persisted::index::sql::SEARCH_KIND
+        || *kind == rtdb_fold_persisted::index::sql::SEARCH_KIND || *kind == rtdb_format::vector_index_spec::VECTOR_KIND
 }
 
 /// Metric name for the single host counter tracking every side-index partition decline (`{kind, reason}`, K-18).

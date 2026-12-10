@@ -130,7 +130,31 @@ pub struct VectorRanking<'q, R> {
 pub(super) enum VectorBudget {
     Flat,
     Exact,
-    Calibrated { required: usize, first_scores: BinaryHeap<F64> },
+    Calibrated(FirstPageRecall),
+}
+
+/// Certifies the requested fraction of neighbours against the next unopened cell.
+pub struct FirstPageRecall {
+    required: usize,
+    best: BinaryHeap<F64>,
+}
+
+impl FirstPageRecall {
+    pub fn new(required: usize) -> Self {
+        Self { required, best: BinaryHeap::new() }
+    }
+
+    pub fn observe(&mut self, distance: F64) {
+        if self.best.len() < self.required {
+            self.best.push(distance);
+        } else if let Some(mut worst) = self.best.peek_mut() && distance < *worst {
+            *worst = distance;
+        }
+    }
+
+    pub fn certifies(&self, omitted_bound: f64) -> bool {
+        self.best.len() == self.required && self.best.peek().is_some_and(|score| score.0 < omitted_bound)
+    }
 }
 
 impl<R: Clone> VectorRanking<'_, R> {
@@ -141,7 +165,7 @@ impl<R: Clone> VectorRanking<'_, R> {
 
     pub fn calibrated(mut self) -> Self {
         let Nearness::Approximate { recall } = self.mode else { return self; };
-        self.budget = VectorBudget::Calibrated { required: self.window.required_hits(recall.0), first_scores: BinaryHeap::new() };
+        self.budget = VectorBudget::Calibrated(FirstPageRecall::new(self.window.required_hits(recall.0)));
         self
     }
 
@@ -149,9 +173,7 @@ impl<R: Clone> VectorRanking<'_, R> {
     pub fn certifies_first_page(&self, omitted_bound: f64) -> bool {
         match &self.budget {
             VectorBudget::Flat | VectorBudget::Exact => false,
-            VectorBudget::Calibrated { required, first_scores } => {
-                first_scores.len() == *required && first_scores.peek().is_some_and(|score| score.0 < omitted_bound)
-            }
+            VectorBudget::Calibrated(first_page) => first_page.certifies(omitted_bound),
         }
     }
 
@@ -175,12 +197,8 @@ impl<R: Clone> VectorRanking<'_, R> {
             return Err(Anomaly::from_code(crate::errors::VECTOR_WORK, "The vector population without a learned router exceeds the flat ranking bound"));
         }
         self.examined += 1;
-        if let VectorBudget::Calibrated { required, first_scores } = &mut self.budget {
-            if first_scores.len() < *required {
-                first_scores.push(distance);
-            } else if let Some(mut worst) = first_scores.peek_mut() && distance < *worst {
-                *worst = distance;
-            }
+        if let VectorBudget::Calibrated(first_page) = &mut self.budget {
+            first_page.observe(distance);
         }
         match version {
             Some(version) => self.window.add_version(row, extra, distance, version),

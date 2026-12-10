@@ -14,6 +14,10 @@ pub const DEFINITION: Code = Code::new(
     "rtdb.vector/definition",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
+pub const INVALID_CLAIM: Code = Code::new(
+    "rtdb.vector/invalid-claim",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
 pub const INVALID_COLUMNS: Code = Code::new(
     "rtdb.vector/invalid-columns",
     Kind::Incorrect(IncorrectKind::Invalid),

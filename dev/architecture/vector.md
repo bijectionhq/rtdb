@@ -4,15 +4,16 @@ Spec: [vector.allium](../../spec/vector.allium) · Lean namespace: `RTDB.Vector`
 
 ## Scope and invariants
 
-`rtdb-vector` implements opt-in IVF search over vector columns as a side-index plug-in: `ORDER BY cosine_distance(column, probe)` ascending, with a literal or parameter probe, is claimed as an ordered access.
-A build writes one format 3 object per owner on the shared packed `CowTree`: a directory row per cluster holding its unit centroid and angular radius, a member row per put holding its stored components, and a null row per put whose vector is null.
-Clusters come from deterministic spherical k-means (one cluster up to 256 rows, about the square root of the rows above, at most 1024), so the object is a pure function of the owner.
-A put whose vector `cosine_distance` would refuse is counted in the receipt instead of stored.
-The reader computes every distance with the row kernel's own arithmetic, so each bound is the row's exact order key, and opens clusters lazily in order of the lower bound `1 - cos(max(0, angle(probe, centroid) - radius))`, so a limited sort stops before the far clusters.
-It covers live segments by computing their rows directly, and places null distances first or last as the claim's direction says.
-Missing, corrupt, or over-budget generations fall back to exact scan, as does a partition whose probe or any row the kernel refuses.
-A missing or corrupt object is also posted for repair.
-Visibility is always decided by cut resolution.
-
-The shared signed SQL projection preserves the original float64 components for the SQL scalar and uses scaled float32 components for the committed router.
+`rtdb-vector` claims ascending `ORDER BY cosine_distance(column, probe)` with a literal or parameter probe.
+It reads the active declaration and signed sections from the captured home SQL partition, including its retained and transaction-local versions.
+The signed SQL projection preserves the original float64 components for the exact SQL scalar and uses scaled float32 components for the shared router.
 Only the flat section carries nulls and operands that require scalar evaluation, in a range excluded from training and calibration.
+The scan resolves visibility and evaluates the SQL expressions before the final order, offset and fetch.
+
+An unfiltered current point read with a literal offset plus fetch of at most 128 can use an active router with calibration measured at its activation cut.
+It opens the calibrated cells in the shared router's bound order, scores entries with the SQL cosine kernel, and may stop only after the shared first-page recall check certifies enough neighbours against the next unopened cell.
+The bound allows for rounding into the float32 router domain.
+Other reads use the flat signed section, including recall one, historical ranges, filters, probes outside the declared vector width, and populations with null or residual versions.
+Signed section repair uses the pinned retained history.
+An admission or repair failure is reported by the signed read.
+Placed SQL declarations require the placed publication and section capture path.

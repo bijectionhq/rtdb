@@ -548,7 +548,7 @@ mod tests {
             columns: &columns,
             predicates: &[],
             order_by: Some(&[order_ok]),
-            top_k: false,
+            top_k: None,
             declarations: std::slice::from_ref(&declaration),
         };
         let claims = SearchClaimProvider.propose(&context);

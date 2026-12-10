@@ -6,6 +6,19 @@ use rtdb_session::node_runtime::{Node, NodeDriver, NodeOptions, NodeServices, Ru
 use rtdb_tx::transaction_api::TransactionAuthorization;
 use {rtdb_budget::memory::MemoryBudget, rtdb_value::error::Result};
 
+struct VectorRouterRecords;
+
+#[async_trait::async_trait]
+impl rtdb_vector::RouterRecords for VectorRouterRecords {
+    async fn committed(
+        &self, context: &rtdb_query_scan::side_index::PartitionReadContext<'_>,
+        admission: &mut rtdb_fold_persisted::catalog::Admission,
+    ) -> Result<Vec<rtdb_typed::index::router::CommittedRouter>> {
+        let read = context.partition.read();
+        rtdb_database::ordered_reads::committed_vector_routers(read.head(), context.storage, read.cut(), admission).await
+    }
+}
+
 /// The immutable row-local function catalog assembled at host startup with built-ins and side-index scalars.
 pub fn default_function_catalog() -> Result<Arc<rtdb_lang::FunctionCatalog>> {
     let catalog = rtdb_lang::FunctionCatalogBuilder::with_builtins()
@@ -28,7 +41,7 @@ pub fn default_side_indexes() -> Result<Arc<rtdb_query::SideIndexes>> {
     Ok(Arc::new(
         rtdb_query::SideIndexes::new([
             rtdb_search::search_plugin(),
-            rtdb_vector::vector_plugin(),
+            rtdb_vector::vector_plugin(Arc::new(VectorRouterRecords)),
             rtdb_spatial::spatial_plugin(),
             rtdb_ordered_index::ordered_index_plugin(),
         ])?

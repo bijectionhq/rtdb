@@ -33,6 +33,7 @@ logkeeper = { workspace = true, optional = true }
 logkeeper-contract = { workspace = true, optional = true }
 logkeeper-proto = { workspace = true, optional = true }
 rtdb-query.workspace = true
+rtdb-query-scan.workspace = true
 rtdb-ordered-index.workspace = true
 rtdb-spatial.workspace = true
 rtdb-vector.workspace = true
@@ -126,7 +127,6 @@ rtdb-maintenance.workspace = true
 rtdb-native-api.workspace = true
 rtdb-pg-codec.workspace = true
 rtdb-plan.workspace = true
-rtdb-query-scan.workspace = true
 rtdb-reclaim.workspace = true
 rtdb-source.workspace = true
 rtdb-source-postgres.workspace = true

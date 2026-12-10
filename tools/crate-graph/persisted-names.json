@@ -1607,6 +1607,7 @@
    "rtdb.vector/corrupt-file",
    "rtdb.vector/definition",
    "rtdb.vector/dimensions",
+   "rtdb.vector/invalid-claim",
    "rtdb.vector/invalid-columns",
    "rtdb.vector/invalid-spec",
    "rtdb.vector/method",

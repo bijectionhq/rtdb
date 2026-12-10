@@ -25,7 +25,8 @@ pub fn local_services(
         scan_fragmenter: None,
         side_indexes: Arc::new(rtdb_query::SideIndexes::new([
             rtdb_search::search_plugin(),
-            rtdb_vector::vector_plugin(),
+            rtdb_host::node_assembly::default_side_indexes().unwrap()
+                .get(&rtdb_format::vector_index_spec::VECTOR_KIND).unwrap().clone(),
             rtdb_ordered_index::ordered_index_plugin(),
         ]).expect("built-in side-index plug-ins have distinct KindIds")),
     }

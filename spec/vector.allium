@@ -1,6 +1,5 @@
 -- allium: 3
--- Vector subsystem: opt-in approximate nearest-neighbour (IVF) search over vector columns,
--- ascending cosine distance order, requested-limit bound, and generic RankedIvfQuery semantics.
+-- Opt-in approximate nearest-neighbour search over the signed vector sections.
 
 use "./catalog.allium" as catalog
 use "./read.allium" as read
@@ -33,29 +32,18 @@ entity VectorGeneration {
     directory_digest: Bytes
     digest_valid: Boolean
     present: Boolean
-    -- Format 3: one owner's IVF clusters on the shared packed CowTree; puts whose vector cosine_distance refuses are counted, not stored.
-    format_generation: Integer
-    refused_rows: Integer
-    last_routed_exact: Boolean
-}
-
-value VectorProbe {
-    -- The second argument of the claimed ORDER BY cosine_distance(column, probe), literal or bound parameter.
-    accepted: Boolean
-    dimensions: Integer
 }
 
 value VectorPartitionStream {
-    -- One partition's bound-ordered (iid, distance) stream: every bound is the row's exact cosine_distance key.
     keys: List<Decimal>
-    exact_keys: Boolean
+    bounds_valid: Boolean
     nulls_placed_by_direction: Boolean
 }
 
 ---- Rules
 
 rule PublishVectorGeneration {
-    -- A vector generation covers one live current trie deterministically from its puts and definition.
+    -- A committed generation covers signed sections for its active projection and logical place.
     when: VectorGenerationPublished(gen, view, digest)
     requires: gen.definition.dimensions > 0 and gen.definition.generation > 0
 
@@ -88,42 +76,26 @@ rule ExecuteRankedIvfQuery {
 }
 
 rule StreamCoveredVectorPartition {
-    -- Pass K K-14r, K-31: the reader streams a covered partition in ascending cosine_distance order computed by the row kernel's arithmetic,
-    -- A bounded sort with a declared recall below one reads the ceiling of recall times the number of clusters of each owner.
-    -- The probe chooses clusters by the smallest angular lower bounds before reading the member ranges.
-    -- This probing policy is a heuristic target for recall.
-    -- Exact mode, including unbounded sorts and recall one, keeps all member ranges eligible.
-    -- Within the selected ranges, emission opens clusters by lower bound and can stop once the sort has enough rows.
-    -- Live versions and null candidates are retained independently of the probe count.
-    when: VectorPartitionStreamed(gen, probe, stream)
+    -- The pinned signed sections supply bitemporal candidates, including the read's private writes and mask.
+    -- The SQL float64 scalar supplies exact bounds for numeric candidates, and residual bounds preserve exact evaluation.
+    -- An unfiltered point read at the capture with literal offset plus fetch between one and 128 may use a committed active router.
+    -- Probing opens at least the budget measured at the generation's activation cut and keeps opening cells until recall is certified or all cells have been scored.
+    -- The first-page certification uses a strict bound that allows for rounding into the float32 router domain.
+    -- Other reads use the flat section, including recall one and reads with null or residual versions.
+    -- The SQL resolver and final sort retain visibility, expression evaluation, offset and fetch.
+    when: VectorPartitionStreamed(gen, stream)
     requires: gen.present
         and gen.digest_valid
-        and gen.format_generation == 3
-        and gen.refused_rows == 0
-        and probe.accepted
-        and probe.dimensions == gen.definition.dimensions
 
     ensures:
-        gen.last_routed_exact = false
-        stream.exact_keys = true
+        stream.bounds_valid = true
         stream.nulls_placed_by_direction = true
         for i in 0 .. stream.keys.length - 1:
             stream.keys[i] <= stream.keys[i + 1]
 }
 
-rule DeclineVectorPartition {
-    -- The reader declines whenever the exact route could answer differently: a probe the kernel refuses or nulls,
-    -- an owner holding a refused vector, or a live row the kernel refuses; the exact route then reports any refusal.
-    -- The partition also declines when its query memory allowance refuses the retained candidate data.
-    when: VectorPartitionDeclined(gen, probe)
-    requires: not probe.accepted
-        or probe.dimensions != gen.definition.dimensions
-        or gen.refused_rows > 0
-        or not gen.present
-
-    ensures:
-        gen.last_routed_exact = true
-}
+-- The signed reader repairs incomplete or damaged sections inside the capture.
+-- Admission and unrecoverable section failures propagate as read anomalies.
 
 ---- Invariants
 

@@ -62,7 +62,8 @@ async fn a_query_whose_side_index_file_is_collected_mid_read_restarts_and_return
     search.reader = Arc::clone(&files) as Arc<dyn IndexReader>;
     let side_indexes = SideIndexes::new([
         search,
-        rtdb_vector::vector_plugin(),
+        rtdb_host::node_assembly::default_side_indexes().unwrap()
+            .get(&rtdb_format::vector_index_spec::VECTOR_KIND).unwrap().clone(),
         rtdb_spatial::spatial_plugin(),
         rtdb_ordered_index::ordered_index_plugin(),
     ])

@@ -1,19 +1,18 @@
-use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
+use std::{collections::BTreeMap, sync::Arc};
 
 use async_trait::async_trait;
 use rtdb_fold_persisted::{
-    cow_tree::ResidencyPageReader,
     derived::{BuiltDerived, CancelCheck, DerivedBuilder, DerivedStager, KindDescriptor, OwnerEvents, OwnerPolicy},
 };
 use rtdb_format::{
     derived::{FormatGeneration, IndexDeclaration, IndexSpec, KindId, ReadPattern},
     vector_index_spec::{Method, VECTOR_KIND, VectorSpec},
 };
-use rtdb_plan::{AccessClaim, ClaimContext, ClaimProvider, ClaimShape, Expr, ParameterIndex, ScalarId};
-use rtdb_query_scan::side_index::{Decline, IndexAnswer, IndexReader, PartitionReadContext, ReadOutcome, SideIndexPlugin};
-use rtdb_value::{error::{Anomaly, Result}, id::TableRef, numeric, order::Direction, time::EventOp, value::Value};
+use rtdb_plan::{AccessClaim, ClaimContext, ClaimProvider, ClaimShape, Expr, ScalarId};
+use rtdb_query_scan::side_index::SideIndexPlugin;
+use rtdb_value::{error::{Anomaly, Result}, id::TableRef, numeric, value::Value};
 
-use crate::ivf::{self, Cell, Emission, VectorReceipt};
+use crate::{ivf, read::{RouterRecords, VectorReader}};
 
 pub const VECTOR_FORMAT: FormatGeneration = FormatGeneration::new(ivf::FORMAT_VERSION).unwrap();
 
@@ -123,158 +122,10 @@ impl ClaimProvider for VectorClaimProvider {
                     nulls_first: first.nulls_first,
                 },
                 cost: 15,
-                payload: vec![u8::from(context.top_k)],
+                payload: vec![context.top_k.filter(|&k| (1..=128).contains(&k)).map_or(0, |k| k as u8)],
             });
         }
         claims
-    }
-}
-
-pub struct VectorReader;
-
-fn declined(decline: Decline) -> Result<ReadOutcome> {
-    Ok(ReadOutcome::Decline(decline))
-}
-
-fn cancelled() -> Anomaly {
-    Anomaly::from_code(crate::errors::CANCELLED, "Vector index read cancelled")
-}
-
-#[async_trait]
-impl IndexReader for VectorReader {
-    fn kind(&self) -> KindId { VECTOR_KIND }
-
-    /// Streams the partition in ascending `cosine_distance(column, probe)` order, each bound the row's exact key.
-    /// Declines whenever the exact route would answer differently: a probe the kernel refuses or turns every
-    /// distance null, an owner holding a refused vector, an uncovered owner, or a live row the kernel refuses.
-    async fn read(
-        &self,
-        claim: &AccessClaim,
-        declaration: &IndexDeclaration,
-        partition: &PartitionReadContext<'_>,
-    ) -> Result<ReadOutcome> {
-        let spec = VectorSpec::decode(&declaration.spec)?;
-        let dimensions = spec.dimensions as usize;
-        let recall = match claim.payload.as_slice() {
-            [0] => 1.0,
-            [1] => spec.recall,
-            _ => return declined(Decline::NotCovered),
-        };
-        let ClaimShape::Ordered { order_key, descending: false, nulls_first } = &claim.shape else {
-            return declined(Decline::NotCovered);
-        };
-        let Expr::Call { args, .. } = order_key else { return declined(Decline::NotCovered) };
-        let probe = match args.as_slice() {
-            [_, Expr::Literal(value)] => value,
-            [_, Expr::Parameter { index, .. }] => partition.parameters.get(ParameterIndex(*index))?,
-            _ => return declined(Decline::NotCovered),
-        };
-        let Cell::Vector(probe) = ivf::classify(probe, dimensions) else { return declined(Decline::NotCovered) };
-        let Some(column) = declaration.columns.first() else { return declined(Decline::NotCovered) };
-        if partition.snapshot().trie_catalog().fork_capped() {
-            return declined(Decline::NotCovered);
-        }
-        let Some(table_entry) = partition.snapshot().table_catalog().entry(&declaration.table) else {
-            return declined(Decline::NotCovered);
-        };
-        let expected_digest = ivf::spec_digest(&declaration.table, column, &declaration.spec);
-
-        let tries = partition.snapshot().trie_catalog().current_tries(&declaration.table);
-        let mut owners = Vec::with_capacity(tries.len());
-        for trie in tries {
-            let resolved_view = trie.owner_view();
-            let Some(record) = trie.artefacts.iter().find(|record| {
-                record.kind() == VECTOR_KIND.as_str()
-                    && record.typed_format_generation() == Some(VECTOR_FORMAT)
-                    && record.definition_version() == declaration.generation as i64
-                    && record.typed_owner_view() == resolved_view
-            }) else {
-                return declined(Decline::NotCovered);
-            };
-            let object = trie.artefact_key(&table_entry.slug, record)?;
-            let receipt = match VectorReceipt::decode(record.stats()) {
-                Ok(receipt) if receipt.spec_digest == expected_digest && receipt.dimensions == spec.dimensions => receipt,
-                _ => return declined(Decline::corrupt(&object)),
-            };
-            if receipt.refused > 0 {
-                return declined(Decline::NotCovered);
-            }
-            owners.push((object, receipt));
-        }
-
-        let mut clusters = Vec::new();
-        let mut nulls = BTreeSet::new();
-        let mut reservations = Vec::new();
-        let mut null_charge = partition.memory.reserve(0)?;
-        let null_charge_mut = Arc::get_mut(&mut null_charge).expect("the reader owns the null reservation");
-        let row_bytes = dimensions * size_of::<f64>() + 128;
-        for (object, receipt) in owners {
-            if partition.cancellation.is_cancelled() {
-                return Err(cancelled());
-            }
-            let Some(root) = &receipt.root else { continue };
-            let pages = ResidencyPageReader::new(Arc::clone(partition.storage), object.clone());
-            let probe = ivf::Probe { components: &probe, recall, bounds: partition.bounds, cancellation: partition.cancellation };
-            let loaded = match ivf::load(&pages, root, dimensions, Some(probe), partition.memory).await {
-                Ok(loaded) => loaded,
-                Err(error) => return declined(Decline::of_read_error(&object, error)?),
-            };
-            for version in loaded.nulls {
-                if !nulls.contains(&version.iid)
-                    && null_charge_mut.grow_to(null_charge_mut.bytes().saturating_add(64)).is_err()
-                {
-                    return declined(Decline::OverBudget);
-                }
-                nulls.insert(version.iid);
-            }
-            reservations.push(loaded.reservation);
-            clusters.extend(loaded.clusters.into_iter().filter(|cluster| !cluster.members.is_empty()));
-        }
-
-        // Cover live segments in the captured snapshot.
-        let mut computed = Vec::new();
-        let mut live = partition.memory.reserve(0)?;
-        let live_charge = Arc::get_mut(&mut live).expect("the reader owns the live reservation");
-        for segment in partition.snapshot().iter_segments(&declaration.table) {
-            for (batch, start) in segment.batches_from(0) {
-                for offset in start..batch.len() {
-                    if offset % 128 == 0 && partition.cancellation.is_cancelled() {
-                        return Err(cancelled());
-                    }
-                    let event = batch.view().borrow_event(offset)?;
-                    let header = event.header();
-                    if header.op != EventOp::Put
-                        || header.valid_time.lower().0 >= partition.bounds.valid_time.upper().0
-                        || header.valid_time.upper().0 <= partition.bounds.valid_time.lower().0
-                        || header.system_from.0 >= partition.bounds.system_time.upper().0
-                    {
-                        continue;
-                    }
-                    match ivf::event_cell(&event, column, dimensions)? {
-                        Cell::Null => {
-                            if !nulls.contains(&header.iid)
-                                && null_charge_mut.grow_to(null_charge_mut.bytes().saturating_add(64)).is_err()
-                            {
-                                return declined(Decline::OverBudget);
-                            }
-                            nulls.insert(header.iid);
-                        }
-                        Cell::Refused => return declined(Decline::NotCovered),
-                        Cell::Vector(components) => {
-                            if live_charge.grow_to(live_charge.bytes().saturating_add(row_bytes)).is_err() {
-                                return declined(Decline::OverBudget);
-                            }
-                            computed.push((header.iid, components));
-                        }
-                    }
-                }
-            }
-        }
-        reservations.extend([live, null_charge]);
-
-        let emission =
-            Emission::new(probe, Direction::new(false, *nulls_first), clusters, computed, nulls, reservations)?;
-        Ok(ReadOutcome::Answer(IndexAnswer::Ordered(Box::pin(futures::stream::iter(emission)))))
     }
 }
 
@@ -313,12 +164,12 @@ impl DerivedBuilder for VectorDerivedBuilder {
     }
 }
 
-pub fn vector_plugin() -> SideIndexPlugin {
+pub fn vector_plugin(routers: Arc<dyn RouterRecords>) -> SideIndexPlugin {
     SideIndexPlugin {
         descriptor: DESCRIPTOR,
         spec: Arc::new(VectorSpecCodec),
         claims: Arc::new(VectorClaimProvider),
-        reader: Arc::new(VectorReader),
+        reader: Arc::new(VectorReader(routers)),
         builder: Arc::new(VectorDerivedBuilder),
     }
 }

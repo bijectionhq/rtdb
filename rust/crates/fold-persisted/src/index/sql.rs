@@ -208,26 +208,52 @@ pub async fn captured_sections(
     read: &Read, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>,
     declaration: &IndexDeclaration, ordinal: usize, range: &KeyRange,
 ) -> Result<IndexSections> {
+    let target = captured_target(read, declaration, ordinal)?;
+    open_target(read, storage, memory, target, range).await
+}
+
+pub fn captured_target(read: &Read, declaration: &IndexDeclaration, ordinal: usize) -> Result<IndexTarget<'static>> {
     let table = &declaration.table;
     let snapshot = read.snapshot();
     let missing = || section_missing(table);
     let definition = read.definition(table).filter(|definition| {
         snapshot.placement(table).is_home() && definition.side_indexes.get(&declaration.name) == Some(declaration)
     }).ok_or_else(missing)?;
-    let target = targets(declaration, definition.generation)?.into_iter().nth(ordinal).ok_or_else(missing)?;
-    let derivation = CapturedDerivation { target, private: snapshot.private_write_basis(table) };
+    targets(declaration, definition.generation)?.into_iter().nth(ordinal).ok_or_else(missing)
+}
+
+pub async fn captured_router_sections(
+    read: &Read, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>,
+    declaration: &IndexDeclaration, router: &CommittedRouter, range: &KeyRange,
+) -> Result<IndexSections> {
+    if !router.generation.id().scope.place.is_empty()
+        || router.activation().is_none_or(|activation| activation > read.cut().basis.version())
+    {
+        return Err(section_missing(&declaration.table));
+    }
+    let target = captured_target(read, declaration, 0)?.with_router(router)?;
+    open_target(read, storage, memory, target, range).await
+}
+
+async fn open_target(
+    read: &Read, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>,
+    target: IndexTarget<'_>, range: &KeyRange,
+) -> Result<IndexSections> {
+    let snapshot = read.snapshot();
+    let private = snapshot.private_write_basis(&target.key.table);
+    let derivation = CapturedDerivation { target, private };
     let overlay_cut = snapshot.tx_basis().filter(|_| snapshot.has_overlays())
         .and_then(|tx| u64::try_from(tx.tx_id.0).ok());
     let cut = read.cut().basis.position().max(overlay_cut.unwrap_or(0));
     repaired_sections_at(snapshot, storage, &derivation.target.key, range, cut, Repair { memory, derivation: &derivation }).await
 }
 
-struct CapturedDerivation {
-    target: IndexTarget<'static>,
+struct CapturedDerivation<'a> {
+    target: IndexTarget<'a>,
     private: Option<TransactionKey>,
 }
 
-impl SectionDerivation for CapturedDerivation {
+impl SectionDerivation for CapturedDerivation<'_> {
     fn derive(&self, key: &SectionKey, file: &[StoredEvent], histories: &BTreeMap<Iid, Vec<StoredEvent>>) -> Result<Section> {
         if self.target.key != *key { return Err(section_missing(&key.table)); }
         derive_file(&self.target, file, histories, |event| SqlImage::at_read(event, key.generation, self.private))
