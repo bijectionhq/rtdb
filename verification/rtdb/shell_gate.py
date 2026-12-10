@@ -9583,8 +9583,8 @@ class ShellTests(unittest.TestCase):
         self.check_forbidden_replacements(
             "disposal-tombstone",
             "CondemnedSeries cannot expose a public field",
-            "pub struct CondemnedSeries(DatabaseId);",
-            ("pub struct CondemnedSeries(pub DatabaseId);",),
+            "pub struct CondemnedSeries(SpaceId);",
+            ("pub struct CondemnedSeries(pub SpaceId);",),
         )
         self.check_forbidden_replacements(
             "disposal-tombstone",

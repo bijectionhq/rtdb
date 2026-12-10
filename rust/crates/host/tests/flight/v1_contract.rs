@@ -358,7 +358,7 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
     keys.create(successor_gen).await.unwrap();
 
     let tokens: Arc<dyn rtdb_keys::tokens::TokenKeyRing> = Arc::new(
-        rtdb_unit_store::crypt::tokens::StoredTokenKeyRing::new(Arc::clone(&keys), token_gen.domain, Arc::new(FixtureTokenKeys(token_key))),
+        rtdb_unit_store::crypt::tokens::StoredTokenKeyRing::new(Arc::clone(&keys), token_gen.space, Arc::new(FixtureTokenKeys(token_key))),
     );
 
     /// The Multi writer's reads, under page tokens from `tokens` and the key generation the test names active.
@@ -511,7 +511,7 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
     assert!(!ints(&batch_one).is_empty());
 
     tokio::time::timeout(Duration::from_secs(5), fenced.paused.notified()).await.unwrap();
-    let data_keys = rtdb_keys::database_keys::DatabaseKeys::new(Arc::clone(&keys), database, data_gen.domain);
+    let data_keys = rtdb_keys::database_keys::DatabaseKeys::new(Arc::clone(&keys), database, data_gen.space);
     data_keys.destroy_series(&retirement, &condemn(data_gen)).await.unwrap();
     fenced.resume.notify_one();
 
@@ -560,7 +560,7 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
     assert_eq!(ints(&batches), vec![1]);
     let token = page_one.next.expect("continuation token");
 
-    let token_keys = rtdb_keys::database_keys::DatabaseKeys::new(Arc::clone(&keys), database, token_gen.domain);
+    let token_keys = rtdb_keys::database_keys::DatabaseKeys::new(Arc::clone(&keys), database, token_gen.space);
     token_keys.destroy_series(&retirement, &condemn(token_gen)).await.unwrap();
     let token_err = get::<_, v1::QueryTrailer>(&mut replica, paged_query(token)).await.unwrap_err();
     assert_eq!(token_err.code(), tonic::Code::NotFound);
