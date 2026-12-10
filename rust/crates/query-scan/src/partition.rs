@@ -14,7 +14,7 @@ use rtdb_unit_store::cache::{BufferPool, CacheLease};
 use rtdb_plan::{Expr, Field, QualifiedTable, Scan, Schema, TemporalFilter};
 use rtdb_columnar::{BatchCursor, BatchWork, BoxBatchCursor, Column, ColumnBatch, PredicateSelection};
 use rtdb_value::{time::{EventHeader, EventOp, TemporalBounds}, error::{Anomaly, Result}, id::{Iid, StatsSeed, TableRef}, labels::ReadVisibility, timestamp::Timestamp, value::Value};
-use rtdb_columnar::object_keys::TrieKey;
+use rtdb_format::table_keys::TrieKey;
 
 use crate::{invalid, CandidateIids, Head, JoinFilterHeaders, JoinFilterObservation,
     OpenedRange, PageRange, PageTest, RangeFile, RangePageRead, RangeReadBatch, RowVisibility,

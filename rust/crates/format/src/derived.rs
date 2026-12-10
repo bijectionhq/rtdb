@@ -211,7 +211,7 @@ pub struct DerivedRecord {
     pub origin: DerivedOrigin,
     pub format: FormatGeneration,
     #[serde(with = "owner_key")]
-    pub owner: rtdb_columnar::object_keys::ArtefactOwner,
+    pub owner: crate::table_keys::ArtefactOwner,
     pub over: OwnerView,
     pub build: BuildId,
     pub read: ReadPattern,
@@ -221,7 +221,7 @@ pub struct DerivedRecord {
 
 /// A derived record names its owner by the owner's object-key text, which its `FromStr` validates on read.
 mod owner_key {
-    use rtdb_columnar::object_keys::ArtefactOwner;
+    use crate::table_keys::ArtefactOwner;
     use serde::{Deserialize, Deserializer, Serializer};
 
     pub fn serialize<S: Serializer>(owner: &ArtefactOwner, serializer: S) -> std::result::Result<S::Ok, S::Error> {
@@ -240,8 +240,8 @@ impl DerivedRecord {
     }
 
     /// Host-owned object key derived purely from record fields (K-05, X8'''').
-    pub fn object_key(&self, slug: &rtdb_columnar::object_keys::TableSlug) -> String {
-        crate::artefact_keys::derived_object_key(slug, &self.owner, &self.kind, self.origin, self.build, self.format)
+    pub fn object_key(&self, slug: &crate::table_keys::TableSlug) -> String {
+        crate::table_keys::derived_object_key(slug, &self.owner, &self.kind, self.origin, self.build, self.format)
     }
 }
 
@@ -341,8 +341,8 @@ mod tests {
 
     #[test]
     fn derived_record_covers_only_matching_format_and_owner_view() {
-        let owner = rtdb_columnar::object_keys::ArtefactOwner::Trie(
-            rtdb_columnar::object_keys::TrieKey::l0(rtdb_value::coord::Version(1)).unwrap(),
+        let owner = crate::table_keys::ArtefactOwner::Trie(
+            crate::table_keys::TrieKey::l0(rtdb_value::coord::Version(1)).unwrap(),
         );
         let format = FormatGeneration::new(2).unwrap();
         let build_a = BuildId::from_bytes([1; 16]);
@@ -366,7 +366,7 @@ mod tests {
         assert!(!record.covers(format, &patched));
 
         let replacement = DerivedRecord { build: build_b, ..record.clone() };
-        let slug = rtdb_columnar::object_keys::TableSlug::for_oid(16_384);
+        let slug = crate::table_keys::TableSlug::for_oid(16_384);
         assert_ne!(record.object_key(&slug), replacement.object_key(&slug));
         assert!(record.object_key(&slug).starts_with("tables/16384/artefacts/"));
         assert!(record.object_key(&slug).ends_with(".2"));

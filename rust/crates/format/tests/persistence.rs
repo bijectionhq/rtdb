@@ -4,7 +4,8 @@ use std::sync::Arc;
 
 use arrow_array::Array;
 use rtdb_format::{basis, columns, event::{StoredEvent, StoredOperation}, batch::{EventBatch, build_event_batch}, ipc};
-use rtdb_columnar::object_keys::*;
+use rtdb_format::table_keys::*;
+use rtdb_value::ordered_hex::parse_lex_hex;
 use rtdb_format::trie::proto as pb;
 use rtdb_value::{coord::Version, position::{TxBasis, TxId}, time::{EventOp, Interval}, id::Iid, logical::{ListKind, LogicalType, RunEndWidth, ScalarType}, ordered_hex::lex_hex, timestamp::Timestamp, value::Value};
 
@@ -93,10 +94,10 @@ fn a_record_names_its_tries_object_or_its_groups() {
     let slug = TableSlug::recorded("public$docs").unwrap();
     let record = |scope: pb::ArtefactScope| pb::ArtefactRecord { kind: Some("search".into()), definition_ordinal: Some(16_390), encoding: Some("docs".into()), definition_version: Some(1), scope: Some(scope as i32), ..Default::default() };
     let member: TrieKey = "l02-rc-p1-b05".parse().unwrap();
-    assert_eq!(rtdb_format::artefact_keys::recorded_artefact_key(&slug, &member, &record(pb::ArtefactScope::Trie)).unwrap(), "tables/public$docs/artefacts/l02-rc-p1-b05/search/docs-v1.bin");
-    assert_eq!(rtdb_format::artefact_keys::recorded_artefact_key(&slug, &member, &record(pb::ArtefactScope::PartGroup)).unwrap(), "tables/public$docs/artefacts/g02-rc-b05/search/docs-v1.bin");
-    assert_eq!(rtdb_format::artefact_keys::recorded_artefact_key(&slug, &member, &pb::ArtefactRecord { scope: None, ..record(pb::ArtefactScope::Trie) }).unwrap(), "tables/public$docs/artefacts/l02-rc-p1-b05/search/docs-v1.bin", "a record without a scope is its trie's");
-    assert!(rtdb_format::artefact_keys::recorded_artefact_key(&slug, &"l01-rc-b05".parse().unwrap(), &record(pb::ArtefactScope::PartGroup)).is_err(), "a trie outside every group has no group object");
+    assert_eq!(rtdb_format::table_keys::recorded_artefact_key(&slug, &member, &record(pb::ArtefactScope::Trie)).unwrap(), "tables/public$docs/artefacts/l02-rc-p1-b05/search/docs-v1.bin");
+    assert_eq!(rtdb_format::table_keys::recorded_artefact_key(&slug, &member, &record(pb::ArtefactScope::PartGroup)).unwrap(), "tables/public$docs/artefacts/g02-rc-b05/search/docs-v1.bin");
+    assert_eq!(rtdb_format::table_keys::recorded_artefact_key(&slug, &member, &pb::ArtefactRecord { scope: None, ..record(pb::ArtefactScope::Trie) }).unwrap(), "tables/public$docs/artefacts/l02-rc-p1-b05/search/docs-v1.bin", "a record without a scope is its trie's");
+    assert!(rtdb_format::table_keys::recorded_artefact_key(&slug, &"l01-rc-b05".parse().unwrap(), &record(pb::ArtefactScope::PartGroup)).is_err(), "a trie outside every group has no group object");
 }
 
 #[test]

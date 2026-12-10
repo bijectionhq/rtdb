@@ -5,7 +5,7 @@ use crate::catalog::proto::publication;
 use crate::catalog::CatalogTrie;
 use crate::catalog::OutputSketches;
 use rtdb_store::ObjectRead;
-use {rtdb_value::error::{Anomaly, Result}, rtdb_budget::memory::MemoryBudget, rtdb_columnar::object_keys::TableSlug};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_budget::memory::MemoryBudget, rtdb_format::table_keys::TableSlug};
 
 pub(super) struct PublishedSketches;
 

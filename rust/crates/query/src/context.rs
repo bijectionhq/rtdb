@@ -1323,7 +1323,7 @@ async fn held_view_retains_catalog_permit_and_certified_read_after_snapshot_rele
 
 #[cfg(test)]
 mod accelerator_tests {
-    use rtdb_columnar::object_keys::TrieKey;
+    use rtdb_format::table_keys::TrieKey;
     use rtdb_fold_persisted::catalog::{CatalogTrie, TrieCatalog};
     use rtdb_fold_persisted::PartitionState;
     use rtdb_value::coord::Version;

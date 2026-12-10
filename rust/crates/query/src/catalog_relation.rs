@@ -19,7 +19,7 @@ use async_trait::async_trait;
 use futures::{StreamExt, stream::BoxStream};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch};
-use rtdb_columnar::object_keys::TrieKey;
+use rtdb_format::table_keys::TrieKey;
 use rtdb_fold_persisted::catalog::{CatalogTrie, TrieState};
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_format::trie::proto::ArtefactRecord;
@@ -1086,7 +1086,7 @@ fn artefact_inventory<'a>(
                     let names = artefact.pack_members.iter().try_fold(names, |n, member| checked(n, member.len()))?;
                     let _key_scratch = context.memory.reserve(checked(1024, scale(names, 16)?)?)?;
                     let object = trie.artefact_key(&entry.slug, artefact)?.as_str().to_owned();
-                    let owner = rtdb_format::artefact_keys::artefact_owner(&trie.key, artefact)?.to_string();
+                    let owner = rtdb_format::table_keys::artefact_owner(&trie.key, artefact)?.to_string();
                     if artefact.file_size.is_some_and(|size| size < 0) {
                         return Err(invalid(crate::errors::ARTEFACT_SIZE, "A published artefact has a negative file size"));
                     }

@@ -1,5 +1,5 @@
 use super::*;
-use rtdb_columnar::object_keys::{ObjectId, ObjectKind};
+use crate::table_keys::{ObjectId, ObjectKind};
 use rtdb_value::coord::Cut as Basis;
 use uuid::Uuid;
 

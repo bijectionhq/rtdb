@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 use async_trait::async_trait;
 use rtdb_budget::kernel::DatabaseId;
 use rtdb_blob::key::ObjectKey;
-use rtdb_columnar::object_keys::TrieKey;
+use rtdb_format::table_keys::TrieKey;
 use rtdb_fold_persisted::{
     PartitionState, PartitionValue,
     derived::{

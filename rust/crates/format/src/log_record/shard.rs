@@ -228,7 +228,7 @@ mod tests {
 
     #[test]
     fn a_level_0_key_names_its_places_partition_and_home_s_is_today_s() {
-        use rtdb_columnar::object_keys::TrieKey;
+        use crate::table_keys::TrieKey;
         use rtdb_value::coord::Version;
         let sixteenth = PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x50, 0, 0, 0]) };
         let key = TrieKey::l0_in(sixteenth.part(), Version(5)).unwrap();

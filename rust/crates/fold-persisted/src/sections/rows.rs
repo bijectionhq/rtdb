@@ -1,5 +1,5 @@
 use prost::Message;
-use rtdb_columnar::object_keys::ObjectId;
+use rtdb_format::table_keys::ObjectId;
 use rtdb_value::schema::{Schema, SchemaId};
 use rtdb_value::error::{Anomaly, Result};
 
@@ -106,7 +106,7 @@ fn invalid(message: impl Into<String>) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_columnar::object_keys::ObjectKind;
+    use rtdb_format::table_keys::ObjectKind;
     use uuid::Uuid;
 
     #[test]

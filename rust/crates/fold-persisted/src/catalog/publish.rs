@@ -413,7 +413,7 @@ mod tests {
             data: Some(publication::PhysicalObject { sealed: None,
                 name: Some(output.name.into()), sha256: Some(output.digest.to_vec()), length: Some(1), version: None,
             }),
-            trie_key: Some(rtdb_columnar::object_keys::TrieKey::l0(rtdb_value::coord::Version(output.name.seq)).unwrap().to_string()),
+            trie_key: Some(rtdb_format::table_keys::TrieKey::l0(rtdb_value::coord::Version(output.name.seq)).unwrap().to_string()),
             ..Default::default()
         }).collect();
         PublishRecord::new(&p, outputs).unwrap()
@@ -679,7 +679,7 @@ mod tests {
         file
     }
     fn retirement(version: u64) -> crate::catalog::Retirement {
-        crate::catalog::Retirement::Version { kind: "spatial".into(), definition: rtdb_columnar::object_keys::ArtefactId::new(16_390, "f3"), version }
+        crate::catalog::Retirement::Version { kind: "spatial".into(), definition: rtdb_format::table_keys::ArtefactId::new(16_390, "f3"), version }
     }
     fn retire(base: u64, version: u64, extends: &[(u64, publication::DerivedFile)]) -> PublishRecord {
         crate::catalog::derived_retirement(TABLE, Version(base), vec![retirement(version)],

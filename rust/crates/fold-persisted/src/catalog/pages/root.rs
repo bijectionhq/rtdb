@@ -5,7 +5,7 @@ use bytes::Bytes;
 use rtdb_fold_core::digest::{CatalogMetadata, sigma_cat};
 use crate::catalog::proto::publication;
 use rtdb_format::catalog::entry::TableEntry;
-use rtdb_columnar::object_keys::TableSlug;
+use rtdb_format::table_keys::TableSlug;
 use {
     rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, coord::Version},
     rtdb_keys::lineage::ObjectNameKey,

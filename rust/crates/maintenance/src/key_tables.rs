@@ -1,6 +1,6 @@
 use rtdb_fold_persisted::catalog::{Admission, PublishRecord, proto::publication};
 use rtdb_format::catalog::entry::TableEntry;
-use rtdb_columnar::object_keys::TrieKey;
+use rtdb_format::table_keys::TrieKey;
 use rtdb_format::ipc::pages::ObjectForm;
 use {rtdb_value::{error::Result, id::StatsSeed}, rtdb_budget::kernel::ObjectRef, rtdb_fold_persisted::catalog::publish::Publication};
 use tokio_util::sync::CancellationToken;

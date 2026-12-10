@@ -277,7 +277,7 @@ mod tests {
                 length: Some(16),
                 version: None,
             }),
-            trie_key: Some(rtdb_columnar::object_keys::TrieKey::l0(Version(8)).unwrap().to_string()),
+            trie_key: Some(rtdb_format::table_keys::TrieKey::l0(Version(8)).unwrap().to_string()),
             ..Default::default()
         }];
         PublishRecord::new(&pub_, files).unwrap()

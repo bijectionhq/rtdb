@@ -3,7 +3,8 @@ use std::{collections::{BTreeMap, BTreeSet}, ops::Bound::{Excluded, Included}, s
 use rtdb_value::calendar::CivilDate;
 use rtdb_format::{IidPrefixRange, run_index::RunIndexRef, trie::proto as trie_pb};
 use crate::catalog::proto as catalog_pb;
-use rtdb_columnar::object_keys::{ArtefactId, BRANCH_FACTOR, PartGroup, TableSlug, TrieKey, published_object_key};
+use rtdb_format::table_keys::{ArtefactId, BRANCH_FACTOR, PartGroup, TableSlug, TrieKey};
+use rtdb_columnar::object_keys::published_object_key;
 use rtdb_store::ExpectedObject;
 use rtdb_blob::key::ObjectKey;
 use rtdb_budget::kernel::ObjectName;
@@ -208,7 +209,7 @@ impl CatalogTrie {
     /// A published trie resolves the record it holds, not its definition version, which several of its files may share.
     pub fn artefact_key(&self, slug: &TableSlug, record: &trie_pb::ArtefactRecord) -> Result<ObjectKey> {
         match &self.objects {
-            TrieObjects::Keyed => object_key(rtdb_format::artefact_keys::recorded_artefact_key(slug, &self.key, record)?),
+            TrieObjects::Keyed => object_key(rtdb_format::table_keys::recorded_artefact_key(slug, &self.key, record)?),
             TrieObjects::Published { derived, .. } => {
                 let (_, object) = derived.iter().find(|(held, _)| held == record)
                     .ok_or_else(|| invalid("The trie was published without the derived file a record names"))?;
@@ -307,7 +308,7 @@ impl CatalogTrie {
                 && record.typed_owner_view() == resolved
                 && match origin {
                     rtdb_format::derived::DerivedOrigin::Intrinsic => {
-                        record.definition_ordinal() == rtdb_columnar::object_keys::BUILT_IN_ARTEFACT_ORDINAL
+                        record.definition_ordinal() == rtdb_format::table_keys::BUILT_IN_ARTEFACT_ORDINAL
                     }
                     rtdb_format::derived::DerivedOrigin::Declared { generation } => {
                         record.definition_version() == generation as i64
@@ -627,17 +628,17 @@ impl TrieCatalog {
         let mut next = self.clone();
         if let Some(state) = next.table_mut(table) {
             for (key, record) in entries {
-                let Ok(owner) = rtdb_format::artefact_keys::artefact_owner(&key, &record) else { continue; };
+                let Ok(owner) = rtdb_format::table_keys::artefact_owner(&key, &record) else { continue; };
                 let Some(trie) = state.shards.get_mut(&Shard::of(&key)).and_then(|shard| shard.tries.get_mut(&key.through())).filter(|trie| trie.key == key) else { continue };
                 let (kind, id, version) = (record.kind(), record.artefact_id(), record.definition_version());
                 let held = trie.artefacts.iter_mut().find(|held| same_artefact(held, kind, &id, version));
                 match held {
                     None => trie.artefacts.push(record),
                     Some(held) if trie.state == TrieState::Live && held.scope() == trie_pb::ArtefactScope::Trie
-                        && matches!(owner, rtdb_columnar::object_keys::ArtefactOwner::Pack(_)) => *held = record,
+                        && matches!(owner, rtdb_format::table_keys::ArtefactOwner::Pack(_)) => *held = record,
                     Some(held) if trie.state == TrieState::Live && held.scope() == trie_pb::ArtefactScope::Pack
                         && record.scope() == trie_pb::ArtefactScope::Trie
-                        && rtdb_format::artefact_keys::artefact_owner(&key, held).is_ok_and(|owner| owner.tries().iter().any(|member| {
+                        && rtdb_format::table_keys::artefact_owner(&key, held).is_ok_and(|owner| owner.tries().iter().any(|member| {
                             self.trie(table, member).is_none_or(|trie| matches!(trie.state, TrieState::Garbage { .. }))
                         })) => *held = record,
                     Some(held) if held.scope() == trie_pb::ArtefactScope::PartGroup

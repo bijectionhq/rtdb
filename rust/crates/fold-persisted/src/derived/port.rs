@@ -8,7 +8,8 @@ use std::{
 
 use async_trait::async_trait;
 use rtdb_budget::{kernel::Digest, memory::MemoryBudget};
-use rtdb_columnar::{FundedBatch, object_keys::ArtefactOwner};
+use rtdb_columnar::FundedBatch;
+use rtdb_format::table_keys::ArtefactOwner;
 use rtdb_format::derived::{IndexDeclaration, ReadPattern};
 use rtdb_value::{error::Result, id::TableRef};
 

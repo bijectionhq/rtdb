@@ -6,7 +6,8 @@ use std::ops::ControlFlow;
 use std::sync::Arc;
 
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_columnar::{ColumnBatch, object_keys::TrieKey};
+use rtdb_columnar::ColumnBatch;
+use rtdb_format::table_keys::TrieKey;
 use rtdb_fold_persisted::{live::RowSource, snapshot::Snapshot};
 use rtdb_plan::{Expr, Scan, Schema};
 use rtdb_query_scan::PointPages;

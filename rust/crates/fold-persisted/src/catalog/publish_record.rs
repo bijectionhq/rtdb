@@ -6,7 +6,7 @@ use sha2::{Digest as _, Sha256};
 
 use crate::catalog::publish::Publication;
 use crate::catalog::proto::{self, publication};
-use rtdb_columnar::object_keys::TrieKey;
+use rtdb_format::table_keys::TrieKey;
 
 /// The record of what a unit's stored bytes are sealed under, if they are sealed.
 pub fn sealed_under(seal: Option<(UnitSeal, u32)>) -> Option<publication::SealedUnder> {
@@ -227,7 +227,7 @@ impl Derivation {
 /// or the one derived file stored under an object name, as when a merge replaces its input runs with its output.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Retirement {
-    Version { kind: String, definition: rtdb_columnar::object_keys::ArtefactId, version: u64 },
+    Version { kind: String, definition: rtdb_format::table_keys::ArtefactId, version: u64 },
     File(kernel::ObjectName),
 }
 
@@ -254,7 +254,7 @@ impl Retirement {
         match (wire.file.clone(), &wire.kind, wire.definition_ordinal, &wire.encoding, wire.version) {
             (Some(file), None, None, None, None) => Ok(Self::File(file.try_into()?)),
             (None, Some(kind), Some(ordinal), Some(encoding), Some(version)) if !encoding.is_empty() =>
-                Ok(Self::Version { kind: kind.clone(), definition: rtdb_columnar::object_keys::ArtefactId::new(ordinal, encoding.clone()), version }),
+                Ok(Self::Version { kind: kind.clone(), definition: rtdb_format::table_keys::ArtefactId::new(ordinal, encoding.clone()), version }),
             _ => Err(invalid_publication("A retirement names neither exactly a definition version nor exactly a file")),
         }
     }
@@ -719,7 +719,7 @@ mod tests {
     #[test]
     fn a_retirement_round_trips_and_refuses_outputs_a_repeated_version_or_a_file_of_a_version_it_retires() {
         let table = 7;
-        let geo = |version| Retirement::Version { kind: "spatial".into(), definition: rtdb_columnar::object_keys::ArtefactId::new(16_390, "f3"), version };
+        let geo = |version| Retirement::Version { kind: "spatial".into(), definition: rtdb_format::table_keys::ArtefactId::new(16_390, "f3"), version };
         let record = derived_retirement(table, Version(6), vec![geo(1)], Vec::new()).unwrap();
         let decoded = PublishRecord::try_from(proto::Publication::decode(proto::Publication::from(&record).encode_to_vec().as_slice()).unwrap()).unwrap();
         assert_eq!(decoded, record);
@@ -747,7 +747,7 @@ mod tests {
         assert!(derived_retirement(table, Version(6), vec![Retirement::File(name(40))], vec![(name(7), vec![derived_file(40)])]).is_err(),
             "a publication does not retire the file it adds");
         let both = publication::DerivedRetirement { file: Some(name(40).into()),
-            ..publication::DerivedRetirement::from(&Retirement::Version { kind: "spatial".into(), definition: rtdb_columnar::object_keys::ArtefactId::new(16_390, "f3"), version: 1 }) };
+            ..publication::DerivedRetirement::from(&Retirement::Version { kind: "spatial".into(), definition: rtdb_format::table_keys::ArtefactId::new(16_390, "f3"), version: 1 }) };
         assert!(PublishRecord::try_from(proto::Publication { retirements: vec![both], ..proto::Publication::from(&merge) }).is_err());
     }
 

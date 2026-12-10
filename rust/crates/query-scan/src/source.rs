@@ -8,7 +8,7 @@ use rtdb_fold_persisted::catalog::CatalogTrie;
 use rtdb_fold_persisted::live::IndexBatch;
 use rtdb_plan::Scan;
 use crate::IidScope;
-use {rtdb_value::{error::{BusyKind, Kind, Result}, time::{EventHeader, EventOrigin}, id::Iid}, rtdb_columnar::object_keys::{TableSlug, TrieKey}};
+use {rtdb_value::{error::{BusyKind, Kind, Result}, time::{EventHeader, EventOrigin}, id::Iid}, rtdb_format::table_keys::{TableSlug, TrieKey}};
 
 use crate::OpenedRange;
 

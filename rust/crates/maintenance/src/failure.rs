@@ -1,5 +1,5 @@
 use std::io::Write;
-use rtdb_columnar::object_keys::TrieKey;
+use rtdb_format::table_keys::TrieKey;
 use rtdb_blob::key::ObjectKey;
 use rtdb_value::{error::{Anomaly, AnomalyCategory}, id::TableRef};
 use serde::Serialize;

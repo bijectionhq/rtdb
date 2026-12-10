@@ -31,7 +31,7 @@ use futures::StreamExt;
 use futures::future::BoxFuture;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::metadata::MetadataNode;
-use rtdb_columnar::object_keys::{TableSlug, TrieKey};
+use rtdb_format::table_keys::{TableSlug, TrieKey};
 #[cfg(test)]
 use rtdb_format::{ipc::PageDecoder, metadata::MetadataFile, page_directory::PageDirectory};
 use rtdb_fold_persisted::catalog::{CatalogTrie, TrieState};
@@ -467,7 +467,7 @@ mod tests {
     use crate::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions};
 use rtdb_query_operators::expression_execution::OuterRows;
     use rtdb_format::{event::{StoredEvent, StoredOperation}, batch::build_event_batch, ipc::write_file, metadata::MetadataBuilder};
-    use rtdb_columnar::object_keys::TrieKey;
+    use rtdb_format::table_keys::TrieKey;
     use rtdb_fold_persisted::PartitionState;
     use rtdb_fold_persisted::live::TransactionBuffer;
     use rtdb_fold_persisted::live::LiveIndex;

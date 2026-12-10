@@ -6,7 +6,7 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_format::{event::StoredOperation, batch::build_event_batch, ipc::write_file, metadata::MetadataBuilder};
-use rtdb_columnar::object_keys::TrieKey;
+use rtdb_format::table_keys::TrieKey;
 use rtdb_fold_persisted::catalog::CatalogTrie;
 use rtdb_fold_persisted::live::TransactionBuffer;
 use rtdb_plan::{Expr, TemporalFilter};

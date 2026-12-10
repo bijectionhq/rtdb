@@ -1628,6 +1628,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 - `tidy(auth): move capability-chain admission into auth` (r1-grpc). Built: no. From the repository root, run `cargo test --locked -p rtdb-auth chain`, `cargo test --locked -p rtdb-grpc admission` and `cargo test --locked -p rtdb-host --features multi --test flight chain`.
 
+- `tidy(format): relocate table storage keys` (r3-paging 6). Built: no. From repo root, run `cargo test --locked -p rtdb-format --test persistence`, `cargo test --locked -p rtdb-format table_keys` and `cargo test --locked -p rtdb-format --test trie_names`.
+
 ## Regressions
 
 - Resolved by deletion (`refactor(db,conformance,tools)!: delete the classic replication crate`, eg-s6/b2): flight-sql Store Append returning Internal "Source reader did not advance" lived in `replication/src/driver/intake.rs`, which no longer exists, and no node runs the classic intake.

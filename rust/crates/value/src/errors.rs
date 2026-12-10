@@ -66,3 +66,7 @@ pub const WRONG_FAMILY: Code = Code::new(
 );
 /// A persisted schema this node cannot read yet: a node that reads it takes the request.
 pub const BEHIND_SCHEMA: Code = Code::new("rtdb.history/behind-schema", Kind::Unsupported(UnsupportedKind::BehindSchema));
+pub const INVALID_KEY: Code = Code::new(
+    "rtdb.format/invalid-key",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);

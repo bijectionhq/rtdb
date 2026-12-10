@@ -3,7 +3,7 @@ use rtdb_store::ObjectRead;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_fold_persisted::catalog::proto::publication;
-use rtdb_columnar::object_keys::TableSlug;
+use rtdb_format::table_keys::TableSlug;
 use rtdb_fold_persisted::catalog::CatalogTrie;
 use rtdb_fold_persisted::catalog::NoSuccessors;
 use rtdb_format::derived::OwnerView;

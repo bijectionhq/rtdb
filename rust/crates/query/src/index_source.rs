@@ -11,7 +11,7 @@ use rtdb_fold_persisted::catalog::CatalogTrie;
 use rtdb_fold_persisted::live::IndexBatch;
 use rtdb_query_scan::{OpenedRange, RangeMetadata, POINT_READ_AHEAD_WORKSPACE, PointEvent, PointRead, PointRowRead, PointVisitor, ScanSource, visit_buffered_pages};
 
-use {rtdb_value::{error::{Anomaly, BusyKind, Kind, Result}, time::EventOp, id::Iid}, rtdb_columnar::object_keys::{TableSlug, TrieKey}};
+use {rtdb_value::{error::{Anomaly, BusyKind, Kind, Result}, time::EventOp, id::Iid}, rtdb_format::table_keys::{TableSlug, TrieKey}};
 
 struct IndexScanSource {
     storage: Arc<BufferPool>,

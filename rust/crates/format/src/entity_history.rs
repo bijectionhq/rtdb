@@ -15,7 +15,7 @@ use sha2::{Digest, Sha256};
 
 use crate::event::EncodedEvent;
 use crate::batch::EventBatch;
-use rtdb_columnar::object_keys::{TableSlug, TrieKey};
+use crate::table_keys::{TableSlug, TrieKey};
 
 const ROOT_MAGIC: &[u8; 8] = b"RTDBHST2";
 const ENTRY_BYTES: usize = 88;
@@ -43,7 +43,7 @@ pub fn owner(slug: &TableSlug, trie: &TrieKey) -> [u8; 32] {
     Sha256::digest(format!("rtdb/entity-history/{}/{}", slug.as_str(), trie).as_bytes()).into()
 }
 
-pub fn forward_owner(slug: &TableSlug, trie: &TrieKey, definition: &rtdb_columnar::object_keys::ArtefactId, generation: i64) -> [u8; 32] {
+pub fn forward_owner(slug: &TableSlug, trie: &TrieKey, definition: &crate::table_keys::ArtefactId, generation: i64) -> [u8; 32] {
     Sha256::digest(format!("rtdb/search-forward/{}/{trie}/{definition}/{generation}", slug.as_str()).as_bytes()).into()
 }
 

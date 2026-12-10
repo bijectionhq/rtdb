@@ -12,7 +12,7 @@ pub mod entity_history;
 pub mod hll;
 pub mod ipc;
 mod ipc_decimal;
-pub mod artefact_keys;
+pub mod table_keys;
 #[cfg(test)]
 pub mod memory_trie;
 pub mod metadata;

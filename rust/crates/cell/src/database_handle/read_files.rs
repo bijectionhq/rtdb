@@ -10,7 +10,7 @@ use {
     rtdb_value::{labels::LabelScope, id::{Iid, TableRef}, error::Result, timestamp::Timestamp, coord::Cut as Basis},
     rtdb_budget::memory::MemoryBudget,
     rtdb_value::coord::TimedCut as Cut,
-    rtdb_columnar::object_keys::TableSlug,
+    rtdb_format::table_keys::TableSlug,
 };
 use tokio_util::sync::CancellationToken;
 

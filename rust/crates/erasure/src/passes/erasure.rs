@@ -18,7 +18,8 @@ mod swap;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_fold_persisted::catalog::proto::publication;
-use rtdb_columnar::object_keys::{TableSlug, published_object_key};
+use rtdb_format::table_keys::TableSlug;
+use rtdb_columnar::object_keys::published_object_key;
 use rtdb_fold_persisted::catalog::CatalogTrie;
 use rtdb_fold_persisted::catalog::Successors;
 use rtdb_blob::key::ObjectKey;

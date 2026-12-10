@@ -330,7 +330,7 @@ pub struct BoundedCatalog {
 pub trait OutputSketches: Send + Sync {
     async fn read(
         &self, store: &UnitStore, reads: &Arc<rtdb_budget::memory::MemoryBudget>,
-        slug: &rtdb_columnar::object_keys::TableSlug, descriptor: &publication::File,
+        slug: &rtdb_format::table_keys::TableSlug, descriptor: &publication::File,
     ) -> Result<Option<BTreeMap<String, Vec<u8>>>>;
 }
 
@@ -370,7 +370,7 @@ impl TableTries {
         let life = |file: &LiveFile| body.and_then(|body| body.cat.life_of(&file.meta().object.name));
         let admitted = |file: &LiveFile| life(file).map_or(Version(0), |life| life.admitted_in(own));
         let capped_at = |file: &LiveFile| if life(file).is_some_and(|life| life.producer == own) { admitted(file) } else {
-            file.descriptor().trie_key.as_deref().and_then(|key| key.parse::<rtdb_columnar::object_keys::TrieKey>().ok())
+            file.descriptor().trie_key.as_deref().and_then(|key| key.parse::<rtdb_format::table_keys::TrieKey>().ok())
                 .map_or(Version(0), |key| key.through())
         };
         Self { table: table.clone(), files: live().map(|file| file.meta().clone()).collect(),
@@ -1147,7 +1147,7 @@ mod tests {
             metadata: Some(publication::PhysicalObject { sealed: None,
                 name: Some(metadata.name.into()), sha256: Some(metadata.digest.to_vec()), length: Some(32), version: None,
             }),
-            trie_key: Some(rtdb_columnar::object_keys::TrieKey::l0(rtdb_value::coord::Version(seq)).unwrap().to_string()),
+            trie_key: Some(rtdb_format::table_keys::TrieKey::l0(rtdb_value::coord::Version(seq)).unwrap().to_string()),
             ..Default::default()
         }
     }
@@ -1537,7 +1537,7 @@ mod tests {
     #[async_trait::async_trait]
     impl OutputSketches for NeverReadsSketches {
         async fn read(
-            &self, _: &UnitStore, _: &Arc<MemoryBudget>, _: &rtdb_columnar::object_keys::TableSlug, _: &publication::File,
+            &self, _: &UnitStore, _: &Arc<MemoryBudget>, _: &rtdb_format::table_keys::TableSlug, _: &publication::File,
         ) -> Result<Option<BTreeMap<String, Vec<u8>>>> {
             panic!("removing a file cannot read output sketches")
         }

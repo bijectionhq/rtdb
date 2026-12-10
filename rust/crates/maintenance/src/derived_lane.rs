@@ -18,7 +18,7 @@ use std::{
 use futures::{FutureExt, StreamExt, future::BoxFuture, stream::FuturesUnordered};
 use rtdb_blob::key::ObjectKey;
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_columnar::object_keys::{ArtefactOwner, BUILT_IN_ARTEFACT_ORDINAL, TrieKey};
+use rtdb_format::table_keys::{ArtefactOwner, BUILT_IN_ARTEFACT_ORDINAL, TrieKey};
 use rtdb_fold_persisted::{
     PartitionValue,
     derived::{

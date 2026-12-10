@@ -4,7 +4,8 @@
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_format::trie::proto::ArtefactRecord;
 use crate::catalog::{Retirement, derived_retirement, proto::publication};
-use rtdb_columnar::object_keys::{TrieKey, published_object_key};
+use rtdb_format::table_keys::TrieKey;
+use rtdb_columnar::object_keys::published_object_key;
 use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::allocation::ObjectAllocator;
 use rtdb_unit_store::unit_name::UnitName;
@@ -174,7 +175,7 @@ mod tests {
         let mut extended = descriptor.clone();
         extended.artefacts.push(artefact.clone());
         let trie = CatalogTrie::published(&extended).unwrap();
-        let slug = rtdb_columnar::object_keys::TableSlug::recorded("docs").unwrap();
+        let slug = rtdb_format::table_keys::TableSlug::recorded("docs").unwrap();
         assert_eq!(trie.artefact_key(&slug, &record).unwrap(), ObjectKey::new(published_object_key(*fresh).unwrap()).unwrap());
 
         let rebuilt_over = TrieCatalog::default().with_live_tries(table.clone(), [trie], Timestamp(0)).unwrap();
@@ -196,7 +197,7 @@ mod tests {
         let table = TableRef::new("public", "docs");
         let entry = TableEntry::new(7, table.clone()).unwrap();
         let publisher = Recording::default();
-        let retirement = Retirement::Version { kind: "spatial".into(), definition: rtdb_columnar::object_keys::ArtefactId::new(16_390, "f3"), version: 1 };
+        let retirement = Retirement::Version { kind: "spatial".into(), definition: rtdb_format::table_keys::ArtefactId::new(16_390, "f3"), version: 1 };
         assert_eq!(retire_derived(&publisher, &entry, Version(3), vec![retirement.clone()]).await.unwrap(), Decision::Applied);
         let published = publisher.0.lock().pop().unwrap();
         assert!(published.is_derived());

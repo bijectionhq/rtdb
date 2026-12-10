@@ -710,7 +710,7 @@ mod tests {
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_format::event::{StoredEvent, StoredOperation};
     use crate::catalog::{PublishRecord, proto::publication};
-    use rtdb_columnar::object_keys::TrieKey;
+    use rtdb_format::table_keys::TrieKey;
     use {
         rtdb_value::{id::EntityId, time::Interval, logical::{LogicalType, ScalarType}, ordered::StructFields, value::Value, coord::Version},
         rtdb_budget::kernel::{ObjectName, ObjectRef}, crate::catalog::publish::Publication,

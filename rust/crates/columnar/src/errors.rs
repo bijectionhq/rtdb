@@ -50,16 +50,8 @@ pub const INVALID_ARTEFACT_PACK: Code = Code::new(
     "rtdb.format/invalid-artefact-pack",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
-pub const INVALID_KEY: Code = Code::new(
-    "rtdb.format/invalid-key",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
 pub const INVALID_TRIE_KEY: Code = Code::new(
     "rtdb.format/invalid-trie-key",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
-pub const NEGATIVE_POSITION: Code = Code::new(
-    "rtdb.format/negative-position",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
 pub const UNRESOLVABLE_OBJECT_NAME: Code = Code::new(

@@ -19,7 +19,7 @@ use rtdb_value::calendar::CivilDate;
 use rtdb_columnar::{FundedBatch, from_field};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::{event::{EncodedEvent, PageEvent}, batch::{EventBatch, compacted_event_schema, copy_compaction_batch}, ipc::{ArrowFile, ArrowFileWriter, inspect_file_reserved}, metadata::MetadataFile};
-use rtdb_columnar::object_keys::TrieKey;
+use rtdb_format::table_keys::TrieKey;
 use rtdb_fold_persisted::PartitionValue;
 use rtdb_fold_persisted::index::Maintained;
 use rtdb_store::ExpectedObject;
@@ -534,7 +534,7 @@ impl SegmentCompactor {
         self.publish_outputs(job, &entry, outputs, snapshot.snapshot().stats_seed(), cancellation).await
     }
 
-    async fn merge_inputs(&self, job: &CompactionJob, slug: &rtdb_columnar::object_keys::TableSlug, spill: &Arc<SpillRegion>,
+    async fn merge_inputs(&self, job: &CompactionJob, slug: &rtdb_format::table_keys::TableSlug, spill: &Arc<SpillRegion>,
         retained_data: &Arc<MemoryBudget>, retained_metadata: &Arc<MemoryBudget>, cancellation: &CancellationToken) -> Result<Vec<MergeOutput>> {
         let mut inputs = Vec::new();
         let mut metadata = Vec::new();

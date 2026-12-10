@@ -2,7 +2,7 @@ use rtdb_unit_store::unit_store::UnitStore;
 use std::sync::Arc;
 
 use rtdb_fold_persisted::catalog::{PublishRecord, proto::publication};
-use rtdb_columnar::object_keys::TrieKey;
+use rtdb_format::table_keys::TrieKey;
 use rtdb_fold_persisted::catalog::{BoundedCatalog, CatalogEvent, PageCache, Taint};
 use rtdb_fold_persisted::catalog::TableCatalog;
 use crate::{RecencyMode, available_jobs, available_jobs_erasing};
@@ -63,7 +63,7 @@ async fn four_current_files_of_one_partition_split_into_the_next_level() {
 #[tokio::test]
 async fn a_job_reads_its_inputs_through_the_names_they_were_published_under() {
     let jobs = available_jobs(&catalog(vec![file(1, 0, &[])])).await.unwrap();
-    let slug = rtdb_columnar::object_keys::TableSlug::recorded("public$foo").unwrap();
+    let slug = rtdb_format::table_keys::TableSlug::recorded("public$foo").unwrap();
     let input = jobs[0].inputs()[0].trie();
     assert_eq!(input.data_key(&slug).unwrap().as_str(), rtdb_columnar::object_keys::published_object_key(name(1)).unwrap());
 }

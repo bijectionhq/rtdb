@@ -433,7 +433,7 @@ mod tests {
     /// The level-0 file through position 4 carrying `artefacts`, whose summary bounds its iids to `first..=last`.
     fn file(first: u8, last: u8, artefacts: Vec<publication::DerivedFile>) -> publication::File {
         publication::File {
-            trie_key: Some(rtdb_columnar::object_keys::TrieKey::l0(Version(4)).unwrap().to_string()),
+            trie_key: Some(rtdb_format::table_keys::TrieKey::l0(Version(4)).unwrap().to_string()),
             summary: Some(publication::Summary {
                 metadata: Some(TrieMetadata {
                     temporal_metadata: Some(TemporalMetadata { min_system_from: Some(50), ..Default::default() }),
