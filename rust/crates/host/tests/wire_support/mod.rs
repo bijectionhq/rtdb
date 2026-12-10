@@ -13,7 +13,7 @@ use crate::fixtures::placed_cell::PlacedCell;
 use rtdb_pgwire::{ServerConfig, ServerDriver, ServerHandle};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio::task::JoinHandle;
 use uuid::Uuid;
@@ -42,7 +42,7 @@ pub struct Running {
     node_task: JoinHandle<Result<()>>,
     pub server: ServerHandle,
     server_task: JoinHandle<Result<()>>,
-    multi: Arc<Attachment>,
+    pub(super) multi: Arc<Attachment>,
     clock: TickClock,
     _cell: PlacedCell,
 }
@@ -98,7 +98,7 @@ impl Running {
     }
 }
 
-pub struct Client { pub stream: TcpStream, pub process: i32 }
+pub struct Client<S = TcpStream> { pub stream: S, pub process: i32 }
 impl Client {
     pub async fn connect(server: &ServerHandle, password: Option<&str>) -> Self {
         Self::connect_named(server, password, None).await
@@ -126,6 +126,9 @@ impl Client {
         }
         assert!(client.process > 0); client
     }
+}
+
+impl<S: AsyncRead + AsyncWrite + Unpin> Client<S> {
     pub async fn send(&mut self, tag: u8, bytes: &[u8]) { self.stream.write_u8(tag).await.unwrap(); self.stream.write_i32((bytes.len() + 4) as i32).await.unwrap(); self.stream.write_all(bytes).await.unwrap(); self.stream.flush().await.unwrap(); }
     pub async fn receive(&mut self) -> (u8, Vec<u8>) {
         tokio::time::timeout(Duration::from_secs(10), async {

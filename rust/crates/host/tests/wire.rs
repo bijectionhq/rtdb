@@ -7,11 +7,14 @@ use std::sync::Arc;
 use std::time::Duration;
 use rtdb_auth::AuthConfig;
 use rtdb_budget::memory::MemoryBudget;
+use rtdb_crypto::signed::Signed;
 use rtdb_pgwire::{ServerConfig, ServerHandle};
-use rtdb_value::error::Result;
+use rtdb_trust::capability::{Chain, Coverage, Delegation, Leaf, PoolSigner, RootRef};
+use rtdb_value::{error::Result, names::{CellName, RootId}, timestamp::Timestamp};
 use support::{Client, Running, cstring, error_fields, rows, tags};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
+use tokio_rustls::rustls::pki_types::CertificateDer;
 
 fn initial_statement_mismatch(line: usize, column: usize) -> String {
     format!(
@@ -2582,32 +2585,29 @@ enum ClientKey {
     Absent,
 }
 
-/// A TLS pgwire startup that carries `rtdb.capability_chain`, whose leaf lives `leaf_micros` past the node's clock,
-/// over a connection presenting `client`, against a node whose `authn` is a user list with no users and no rules (a
-/// multi cell's nodes). The leaf names no pool: the root is the cell's.
-async fn chain_startup(registered_seed: u8, client: ClientKey, leaf_micros: i64) -> Vec<(u8, Vec<u8>)> {
-    use tokio_rustls::rustls::{self, pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer, ServerName, pem::PemObject}};
-    use rtdb_crypto::{ConnectionProof, PublicKey, signed::Signed};
+fn client_issuer_root() -> RootId {
+    RootId::try_from("client-issuer".to_owned()).unwrap()
+}
+
+/// A TLS listener configured like a multi cell node, with a registered root and no ordinary authentication rules.
+async fn start_chain_server(registered: &PoolSigner) -> (Running, CertificateDer<'static>) {
+    use tokio_rustls::rustls::{self, pki_types::{PrivateKeyDer, pem::PemObject}};
     use rtdb_trust::{
-        capability::{Chain, Coverage, Leaf, PoolRoots, PoolSigner, RootCeiling, RootRef, RootRule, RootSet, RootTransition},
+        capability::{PoolRoots, RootCeiling, RootRule, RootSet, RootTransition},
         trust_roots::TrustRootFreshness,
     };
-    use rtdb_value::{names::{CellName, PoolName, RootId}, timestamp::Timestamp};
-
+    use rtdb_value::names::PoolName;
     let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let certificate = CertificateDer::from_pem_slice(include_bytes!("wire_fixtures/xtdb.example.com.crt")).unwrap();
     let key = PrivateKeyDer::from_pem_slice(include_bytes!("wire_fixtures/xtdb.example.com.key")).unwrap();
     let tls = rustls::ServerConfig::builder_with_provider(Arc::clone(&provider)).with_safe_default_protocol_versions().unwrap()
         .with_client_cert_verifier(rtdb_tls::validation::optional_client_possession(&provider))
         .with_single_cert(vec![certificate.clone()], key).unwrap();
-    let issuer = PoolSigner::new(1, &[0x31; 32]);
-    let registered = PoolSigner::new(1, &[registered_seed; 32]);
-    let root = RootId::try_from("client-issuer".to_owned()).unwrap();
-    let ceiling = RootCeiling { coverage: Coverage::Cell, rights: RightSet::only(Right::Read).with(Right::Write) };
+    let ceiling = RootCeiling { coverage: Coverage::Cell, rights: RightSet::only(Right::Read).with(Right::Write).with(Right::ReadProtected) };
     let set = RootSet::genesis().apply(RootTransition::Register {
-        id: root.clone(),
+        id: client_issuer_root(),
         ceiling,
-        rule: RootRule::Single { key: PublicKey::from_spki(registered.slot().key().spki()).unwrap() },
+        rule: RootRule::Single { key: registered.slot().key().clone() },
     }).unwrap();
     let authentication = AuthConfig::UserList { users: Default::default(), rules: Vec::new(), grants: Default::default() };
     let monotonic = rtdb_effects::system::monotonic();
@@ -2617,7 +2617,16 @@ async fn chain_startup(registered_seed: u8, client: ClientKey, leaf_micros: i64)
         ServerConfig { transport: rtdb_pgwire::ListenerTransport::Tls(Arc::new(tls)), ..Default::default() },
         authentication, Some(Arc::new(FixedRoots(freshness))), |_| {},
     ).await;
+    (running, certificate)
+}
 
+/// Opens a real pgwire socket carrying `rtdb.capability_chain` in its TLS startup.
+async fn chain_client(
+    server: &ServerHandle, certificate: CertificateDer<'static>, client: ClientKey,
+    chain_for_key: impl FnOnce(rtdb_crypto::KeyDigest) -> Chain,
+) -> std::result::Result<Client<tokio_rustls::client::TlsStream<TcpStream>>, (u8, Vec<u8>)> {
+    use rtdb_crypto::ConnectionProof;
+    use tokio_rustls::rustls::{self, pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer, ServerName}};
     let self_signed = || {
         let key = rcgen::KeyPair::generate().unwrap();
         let certificate = rcgen::CertificateParams::new(Vec::<String>::new()).unwrap().self_signed(&key).unwrap();
@@ -2629,20 +2638,9 @@ async fn chain_startup(registered_seed: u8, client: ClientKey, leaf_micros: i64)
         ClientKey::Other => self_signed(),
         ClientKey::Bound | ClientKey::Absent => (bound_key, bound_certificate),
     };
-    let leaf = Leaf {
-        cell: CellName::try_from("cell".to_owned()).unwrap(),
-        root: RootRef::Operator(root),
-        root_version: 1,
-        parent_digest: [0; 32],
-        subject_key: holder,
-        coverage: Coverage::Cell,
-        rights: RightSet::only(Right::Read),
-        expires_at: Timestamp(running.node.now().0 + leaf_micros),
-        access: None,
-    };
-    let signed = Signed::sign(&leaf, &issuer).unwrap();
-    let chain = Chain::single_leaf(leaf.cell.clone(), leaf.root.clone(), 1, signed).unwrap();
+    let chain = chain_for_key(holder);
 
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let builder = rustls::ClientConfig::builder_with_provider(provider).with_safe_default_protocol_versions().unwrap()
         .dangerous().with_custom_certificate_verifier(Arc::new(PinnedCertificate(certificate)));
     let client = if client != ClientKey::Absent {
@@ -2651,7 +2649,7 @@ async fn chain_startup(registered_seed: u8, client: ClientKey, leaf_micros: i64)
     } else {
         builder.with_no_client_auth()
     };
-    let mut socket = TcpStream::connect(running.server.address()).await.unwrap();
+    let mut socket = TcpStream::connect(server.address()).await.unwrap();
     socket.write_all(&[0, 0, 0, 8, 4, 210, 22, 47]).await.unwrap();
     assert_eq!(socket.read_u8().await.unwrap(), b'S');
     let mut socket = tokio_rustls::TlsConnector::from(Arc::new(client)).connect(ServerName::try_from("xtdb.example.com").unwrap(), socket).await.unwrap();
@@ -2661,37 +2659,46 @@ async fn chain_startup(registered_seed: u8, client: ClientKey, leaf_micros: i64)
     startup.push(0);
     socket.write_i32(startup.len() as i32 + 4).await.unwrap();
     socket.write_all(&startup).await.unwrap();
-    async fn receive<S: tokio::io::AsyncRead + Unpin>(socket: &mut S) -> (u8, Vec<u8>) {
-        let tag = socket.read_u8().await.unwrap();
-        let length = socket.read_i32().await.unwrap();
-        let mut bytes = vec![0; (length - 4) as usize];
-        socket.read_exact(&mut bytes).await.unwrap();
-        (tag, bytes)
-    }
-    let frames = tokio::time::timeout(Duration::from_secs(10), async {
-        let mut frames = Vec::new();
+    let mut client = Client { stream: socket, process: 0 };
+    tokio::time::timeout(Duration::from_secs(10), async {
         loop {
-            let frame = receive(&mut socket).await;
-            let done = frame.0 == b'Z' || frame.0 == b'E';
-            frames.push(frame);
-            if done { break; }
-        }
-        if frames.last().is_some_and(|frame| frame.0 == b'Z') {
-            let query = cstring("SELECT 42 AS n");
-            socket.write_u8(b'Q').await.unwrap();
-            socket.write_i32(query.len() as i32 + 4).await.unwrap();
-            socket.write_all(&query).await.unwrap();
-            socket.flush().await.unwrap();
-            loop {
-                let frame = receive(&mut socket).await;
-                let ready = frame.0 == b'Z';
-                frames.push(frame);
-                if ready { break; }
+            match client.receive().await {
+                (b'K', body) => client.process = i32::from_be_bytes(body[..4].try_into().unwrap()),
+                (b'Z', body) => {
+                    assert_eq!(body, b"I");
+                    assert!(client.process > 0);
+                    return Ok(client);
+                }
+                error @ (b'E', _) => return Err(error),
+                _ => {}
             }
         }
-        frames
-    }).await.unwrap();
-    drop(socket);
+    }).await.unwrap()
+}
+
+async fn chain_startup(registered_seed: u8, client: ClientKey, leaf_micros: i64) -> Vec<(u8, Vec<u8>)> {
+    let registered = PoolSigner::new(1, &[registered_seed; 32]);
+    let issuer = PoolSigner::new(1, &[0x31; 32]);
+    let (running, certificate) = start_chain_server(&registered).await;
+    let expires_at = Timestamp(running.node.now().0 + leaf_micros);
+    let frames = match chain_client(&running.server, certificate, client, |subject_key| {
+        let leaf = Leaf {
+            cell: CellName::try_from("cell".to_owned()).unwrap(),
+            root: RootRef::Operator(client_issuer_root()),
+            root_version: 1,
+            parent_digest: [0; 32],
+            subject_key,
+            coverage: Coverage::Cell,
+            rights: RightSet::only(Right::Read),
+            expires_at,
+            access: None,
+        };
+        let signed = Signed::sign(&leaf, &issuer).unwrap();
+        Chain::single_leaf(leaf.cell.clone(), leaf.root.clone(), 1, signed).unwrap()
+    }).await {
+        Ok(mut client) => client.query("SELECT 42 AS n").await,
+        Err(error) => vec![error],
+    };
     running.stop().await;
     frames
 }
@@ -2702,7 +2709,93 @@ const MINUTE_MICROS: i64 = 60_000_000;
 async fn a_chain_from_a_registered_root_logs_in_on_a_node_with_no_authn_rules() {
     let frames = chain_startup(0x31, ClientKey::Bound, MINUTE_MICROS).await;
     assert!(!frames.iter().any(|frame| frame.0 == b'E'), "{:?}", frames.iter().map(|frame| String::from_utf8_lossy(&frame.1).into_owned()).collect::<Vec<_>>());
-    assert_eq!(rows(&frames[frames.len() - 4..]), vec![vec![Some(b"42".to_vec())]]);
+    assert_eq!(rows(&frames), vec![vec![Some(b"42".to_vec())]]);
+}
+
+#[tokio::test]
+async fn pgwire_filters_protected_rows_when_a_delegated_leaf_omits_read_protected() {
+    use rtdb_tx::{
+        transact::{CatalogEffect, Cell, Effects, GuardedWrite, Row, RowEffect},
+        transaction_api::settlement::Outcome,
+    };
+    use rtdb_value::{id::{EntityId, TableRef}, ordered::StructFields, value::Value};
+
+    let issuer = PoolSigner::new(1, &[0x31; 32]);
+    let delegate = PoolSigner::new(1, &[0x32; 32]);
+    let (running, certificate) = start_chain_server(&issuer).await;
+    let protected_rows = TableRef::new("public", "protected_rows");
+    let put = |table, n, label| {
+        let mut cells = StructFields::from([("n".into(), Cell::Value(Value::I64(n)))]);
+        if let Some(label) = label {
+            cells.insert("label".into(), Cell::Value(Value::Binary(label)));
+        }
+        RowEffect::Put { table, rows: vec![Row { id: EntityId::Integer(1), valid: None, cells }], if_absent: false }
+    };
+    let setup = GuardedWrite {
+        key: vec![1; 16],
+        then: Effects {
+            catalog: vec![CatalogEffect::Declare {
+                table: protected_rows.clone(), change: fixtures::fold::label_visibility("label"),
+            }],
+            rows: vec![
+                put(protected_rows, 13, Some(b"red".to_vec())),
+                put(TableRef::new("public", "public_rows"), 21, None),
+            ],
+        },
+        require: Vec::new(),
+        window: Default::default(),
+        guards: Vec::new(),
+        otherwise: Effects::default(),
+        requires: Vec::new(),
+        adapter: None,
+        request_digest: None,
+        request_memory: None,
+        anchor: Default::default(),
+    };
+    let cancel = tokio_util::sync::CancellationToken::new();
+    let receipt = running.multi.write().transact(setup.into(), &cancel).await.unwrap();
+    assert_eq!(receipt.outcome, Outcome::Then);
+
+    let cell = CellName::try_from("cell".to_owned()).unwrap();
+    let root = RootRef::Operator(client_issuer_root());
+    let expires_at = Timestamp(running.node.now().0 + MINUTE_MICROS);
+    let read = RightSet::only(Right::Read);
+    let protected = read.with(Right::ReadProtected);
+    let parent = Delegation {
+        cell: cell.clone(), root: root.clone(), root_version: 1, parent_digest: [0; 32],
+        delegate: delegate.slot().key().clone(), coverage: Coverage::Cell, rights: protected,
+        expires_at, access: None,
+    };
+    let parent_digest = Chain::link_digest(&parent);
+    let parent = Signed::sign(&parent, &issuer).unwrap();
+    for (rights, expected) in [(read, Vec::new()), (protected, vec![vec![Some(b"13".to_vec())]])] {
+        let mut client = chain_client(&running.server, certificate.clone(), ClientKey::Bound, |subject_key| {
+            let leaf = Leaf {
+                cell: cell.clone(), root: root.clone(), root_version: 1, parent_digest, subject_key,
+                coverage: Coverage::Cell, rights, expires_at, access: None,
+            };
+            let leaf = Signed::sign(&leaf, &delegate).unwrap();
+            Chain::delegated(cell.clone(), root.clone(), 1, parent.clone(), Vec::new(), leaf).unwrap()
+        }).await.unwrap();
+        let frames = client.query("SELECT n FROM public_rows").await;
+        assert_eq!(rows(&frames), vec![vec![Some(b"21".to_vec())]]);
+
+        let sql = "SELECT n FROM protected_rows";
+        let simple = client.query(sql).await;
+        assert!(!tags(&simple).contains(&b'E'), "{simple:?}");
+        assert!(tags(&simple).contains(&b'C'), "{simple:?}");
+        assert_eq!(rows(&simple), expected);
+
+        client.parse("protected", sql, &[]).await;
+        client.bind("protected", "protected").await;
+        client.execute("protected", 0).await;
+        client.send(b'S', &[]).await;
+        let extended = client.through(b'Z').await;
+        assert!(!tags(&extended).contains(&b'E'), "{extended:?}");
+        assert!(tags(&extended).contains(&b'C'), "{extended:?}");
+        assert_eq!(rows(&extended), expected);
+    }
+    running.stop().await;
 }
 
 #[tokio::test]
