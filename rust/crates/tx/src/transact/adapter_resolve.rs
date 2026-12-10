@@ -482,7 +482,7 @@ fn answer_changed(
     let table = &query.predicate.table;
     let label = view.meta().visibility(&table.table_ref()).map(|visibility| visibility.column.as_str());
     let access = scope.for_table(label.is_some());
-    if first.is_none() && expiry.is_none_or(|expiry| time < expiry) && !answer.staged_expired_at(time, access, label) {
+    if first.is_none() && expiry.is_none_or(|expiry| answer.clock_at_ordering(time) < expiry) && !answer.staged_expired_at(time, access, label) {
         return Ok(WitnessCheck::Checked { first: None, expiry: None });
     }
     let conflict = |changed: bool| WitnessCheck::Checked { first: changed.then(|| view.cut.basis.version()), expiry: None };
@@ -517,8 +517,7 @@ fn answer_changed(
     if matches!(query.shape, rtdb_typed::query::Shape::Total { .. }) {
         let through = view.cut.system_time;
         let generation = view.meta().table(&table.table_ref()).map_or(0, |definition| definition.generation);
-        let valid_until = Timestamp(query.predicate.valid.section_window().to);
-        let agrees = answer.agrees_total(defined, generation, rows.iter(), time, access, label, |section| {
+        let agrees = answer.agrees_total(defined, generation, rows.iter(), time, access, label, |section, valid_until| {
             let places: BTreeSet<_> = view.meta().kept_erased_places(section, through)
                 .filter(|place| query.predicate.admits_place(place) && members.as_ref().is_none_or(|members| members.contains(*place))
                     && rtdb_index::total::admits_carry(access, label == Some(typed::PLACE), place))

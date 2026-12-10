@@ -17,7 +17,7 @@ use rtdb_index::{
     total,
     witness::{DerivedFootprint, WitnessEvidence, witness_encoding},
 };
-use crate::filter::WitnessSelection;
+use crate::filter::{ValidSelect, WitnessSelection};
 use crate::{
     filter::Keyset,
     index_projection::{Image, index_targets, section_key},
@@ -48,8 +48,7 @@ impl RecordedAnswer {
     pub fn can_record(query: &Query) -> bool {
         query.section_after.is_none() && !query.predicate.every_place()
             && match &query.shape {
-                Shape::Rows { .. } | Shape::Count | Shape::Aggregate { .. } => true,
-                Shape::Total { frame, .. } => frame.is_none_or(|frame| !frame.moving_valid_time),
+                Shape::Rows { .. } | Shape::Count | Shape::Aggregate { .. } | Shape::Total { .. } => true,
                 _ => false,
             }
     }
@@ -68,7 +67,6 @@ impl RecordedAnswer {
 
     pub fn capture(cut: TimedCut, incarnation: u64, scope: &ReaderScope, query: &Query, answer: &TypedAnswer) -> Result<Option<Self>> {
         if !Self::can_record(query) { return Ok(None); }
-        if matches!(query.shape, Shape::Total { .. }) && answer.def.valid_time { return Ok(None); }
         let footprint = answer.read_footprint().and_then(|footprint| footprint.derived.clone())
             .unwrap_or_else(DerivedFootprint::place_selection);
         if !Self::admits_dependency(query, &footprint) { return Ok(None); }
@@ -80,6 +78,15 @@ impl RecordedAnswer {
     pub fn witness(&self) -> &WitnessEvidence<WitnessSelection, SummaryWitness> { &self.witness }
 
     pub fn query(&self) -> &Query { &self.query }
+
+    /// Ordering advances an implicit or moving clock. A fixed frame keeps its read-time clock.
+    pub fn clock_at_ordering(&self, assigned: Timestamp) -> Timestamp {
+        match self.query.shape {
+            Shape::Total { frame: Some(frame), .. } if frame.moving_valid_time => assigned.max(frame.live_at),
+            Shape::Total { frame: Some(frame), .. } => frame.live_at,
+            _ => assigned,
+        }
+    }
 
     pub fn staged_expired_at(&self, time: Timestamp, access: RowAccess<'_>, visibility: Option<&str>) -> bool {
         admitted_staged_rows(&self.query, self.witness.cut().system_time, access, visibility)
@@ -96,28 +103,35 @@ impl RecordedAnswer {
         Ok(digest(&answer)? == Some(self.digest))
     }
 
-    /// Rebuild the same signed contribution over the selected current rows of an event table.
+    /// Rebuild the same signed contribution over the selected current slices.
     /// The carry source reads at the predecessor's cut, independently of the total's expiry clock.
     #[allow(clippy::too_many_arguments)]
     pub fn agrees_total<'a>(
         &self, defined: &Defined, generation: u64, rows: impl Iterator<Item = &'a Row>, time: Timestamp,
-        access: RowAccess<'_>, visibility: Option<&str>, carries: impl FnOnce(&SectionKey) -> Result<u64>,
+        access: RowAccess<'_>, visibility: Option<&str>, carries: impl FnOnce(&SectionKey, Timestamp) -> Result<u64>,
     ) -> Result<bool> {
         let Shape::Total { index, group, frame } = &self.query.shape else { return Err(AnswerReadToken::invalid()); };
         let def = &defined.def;
-        if def.valid_time { return Ok(false); }
         let Some(IndexKind::Total { sums, keeps_erased, overflow, on_expire, .. }) = def.index(index).map(|index| &index.kind)
             else { return Ok(false); };
         let Some(key) = section_key(def, index, generation) else { return Ok(false); };
         let Some(target) = index_targets(defined, generation, time.0).find(|target| target.key == key) else { return Ok(false); };
-        let live_at = frame.map_or(time, |frame| frame.live_at);
+        let live_at = self.clock_at_ordering(time);
         let folds = *on_expire == OnExpire::Fold;
         let mut summary = WideSummary::zero(sums.len());
         let mut entries = Vec::new();
         let predicate = &self.query.predicate;
-        let window = predicate.valid.section_window();
+        let valid = match (predicate.valid, frame) {
+            (ValidSelect::At(start), Some(frame)) if frame.moving_valid_time => {
+                let offset = i128::from(live_at.0) - i128::from(frame.live_at.0);
+                let instant = (i128::from(start) + offset).min(i128::from(i64::MAX)) as i64;
+                ValidSelect::At(instant)
+            }
+            (valid, _) => valid,
+        };
+        let window = valid.section_window();
         let live = |row: &Row| live_at.0 < if folds { i64::MAX } else { row.expires.unwrap_or(i64::MAX) };
-        for row in rows.filter(|row| window.width() > 0 && predicate.matches(row) && live(row)
+        for row in rows.filter(|row| window.width() > 0 && predicate.admits_place(&row.place) && valid.admits(&row.valid) && live(row)
             && access.admits(visibility.and_then(|column| row.visibility_label(column))))
         {
             let range = crate::seek::ordered_prefix(&row.place, group).ok_or_else(AnswerReadToken::invalid)?;
@@ -128,7 +142,7 @@ impl RecordedAnswer {
                 summary = summary.add(&entry.signed_summary());
             }
         }
-        let kept = if *keeps_erased || folds { carries(&key)? } else { 0 };
+        let kept = if *keeps_erased || folds { carries(&key, Timestamp(window.to))? } else { 0 };
         let answer = total::finish(summary, *overflow).and_then(|total| {
             let count = total::add_kept(total.count, kept)?;
             Ok(Answer::<(Row, ())>::Total { count, sums: total.sums })

@@ -1071,18 +1071,25 @@ impl Predecessor for PredecessorView<'_> {
         let Some(table) = table else { return Ok(conflict()); };
         let label = table.visibility.as_ref().map(|visibility| visibility.column.as_str());
         let access = self.scope.for_table(label.is_some());
+        let is_total = matches!(query.shape, Shape::Total { .. });
         let membership_erased = !self.erased.is_empty() && query.predicate.membership().is_some_and(|membership| {
             before.tables.get(&membership.table).is_some_and(|registry| registry.rows.values().flatten().any(|event| {
                 event.erased(self.erased) && event.row.as_ref().is_some_and(|row| row.place == membership.place)
             }))
         });
         let possible = answer.staged_expired_at(time, access, label)
-            || self.db.match_witness(witness, Use::Unchanged, self.scope, time).map_err(invalid)?.is_some()
+            || self.db.match_witness(witness, Use::Unchanged, self.scope, answer.clock_at_ordering(time)).map_err(invalid)?.is_some()
             || membership_erased
-            || (table.def.def.expires || !self.erased.is_empty()) && before.tables.get(name).is_some_and(|table| table.rows.values().flatten().any(|event| {
-                event.row.as_ref().is_some_and(|row| query.predicate.matches(row) && row.live_at(at.system_time.0)
-                    && (event.erased(self.erased) || !row.live_at(time.0)))
-            }));
+            || (!self.erased.is_empty() || !is_total && table.def.def.expires) && before.tables.get(name).is_some_and(|table| {
+                table.rows.values().flatten().any(|event| event.row.as_ref().is_some_and(|row| {
+                    if is_total {
+                        event.erased(self.erased) && query.predicate.admits_place(&row.place)
+                    } else {
+                        query.predicate.matches(row) && row.live_at(at.system_time.0)
+                            && (event.erased(self.erased) || !row.live_at(time.0))
+                    }
+                }))
+            });
         if !possible { return Ok(None); }
         if query.check(&table.def.def).is_err() { return Ok(conflict()); }
         let members = if let Some(membership) = query.predicate.membership() {
@@ -1098,9 +1105,8 @@ impl Predecessor for PredecessorView<'_> {
         };
         let rows = table.rows.values().flat_map(|events| table.visible(events, |event| event.erased(self.erased)))
             .map(|(row, _)| row).filter(|row| members.as_ref().is_none_or(|members| members.contains(&row.place)));
-        let agrees = if matches!(query.shape, Shape::Total { .. }) {
-            let until = Timestamp(query.predicate.valid.section_window().to);
-            answer.agrees_total(&table.def, table.generation, rows, time, access, label, |section| {
+        let agrees = if is_total {
+            answer.agrees_total(&table.def, table.generation, rows, time, access, label, |section, until| {
                 let carries = self.db.state.kept_counts.iter().filter_map(|((key, place, at), count)| {
                     (key == section && query.predicate.admits_place(place) && members.as_ref().is_none_or(|members| members.contains(place))
                         && rtdb_index::total::admits_carry(access, label == Some(crate::model::PLACE), place))
@@ -2112,7 +2118,7 @@ mod tests {
     }
 
     #[test]
-    fn a_moving_total_witness_nets_handoffs_before_waking() {
+    fn a_moving_total_witness_and_answer_guard_net_handoffs() {
         use crate::query::TotalFrame;
 
         let scope = ReaderScope::Unrestricted;
@@ -2136,13 +2142,30 @@ mod tests {
         query.shape = Shape::Total { index: "total".into(), group: Vec::new(), frame: Some(TotalFrame {
             live_at: Timestamp(5), moving_valid_time: true,
         }) };
-        let before = complete(db.read(&[query], None, &scope, 1 << 20, Timestamp(5))).unwrap();
+        let fixed = Query {
+            shape: Shape::Total { index: "total".into(), group: Vec::new(), frame: Some(TotalFrame {
+                live_at: Timestamp(5), moving_valid_time: false,
+            }) },
+            ..query.clone()
+        };
+        let before = complete(db.read(&[query, fixed], None, &scope, 1 << 20, Timestamp(5), None)).unwrap();
         assert_eq!(before.result.answers[0].answer, Answer::Total { count: 1, sums: Vec::new() });
+        assert_eq!(before.result.answers[1].answer, before.result.answers[0].answer);
         let registration = db.register_witness(before.witnesses[0].as_ref().unwrap(), &scope).unwrap();
+        let check = |db: &mut MemoryDatabase, observation: usize, time: u8, key: u8| {
+            let request = Submit { database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: vec![key; 16],
+                guards: vec![Guard::Answer { sealed: before.recorded_answers[observation].as_ref().unwrap().clone() }],
+                ops: Vec::new(), alternative: None, within: None };
+            db.submit(&request, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(i64::from(time)))
+        };
         assert_eq!(db.witness_changes(&registration, &scope, Timestamp(10)).unwrap(), None);
+        assert!(matches!(check(&mut db, 0, 10, 10), Ok(Evidence::Validated { .. })));
         apply(&mut db, 14, vec![slice(3, 12, 16)]);
         assert_eq!(db.witness_changes(&registration, &scope, Timestamp(14)).unwrap(), None);
+        assert!(matches!(check(&mut db, 0, 14, 11), Ok(Evidence::Validated { .. })));
         assert_eq!(db.witness_changes(&registration, &scope, Timestamp(18)).unwrap(), Some(db.cut().basis.version()));
+        assert_eq!(check(&mut db, 0, 18, 12), Err(Refusal::AssertFailed { guard: 0 }));
+        assert!(matches!(check(&mut db, 1, 18, 13), Ok(Evidence::Validated { .. })));
     }
 
     #[test]
