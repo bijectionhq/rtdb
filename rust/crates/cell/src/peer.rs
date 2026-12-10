@@ -800,4 +800,45 @@ mod tests {
         assert!(serde_json::from_str::<Answer>(r#""ShardPortReady""#).is_err());
     }
 
+    #[tokio::test]
+    async fn the_effects_wall_reverifies_authenticated_peer_chains_on_both_ends() {
+        let wall = rtdb_effects::system::wall();
+        let ttl = Duration::from_secs(60);
+        let authority = rtdb_identity::local::LocalAuthority::new(
+            wall.clone(), ttl, rtdb_identity::UrnSubjectCodec::rtdb(),
+        ).unwrap();
+        let pool = PoolAddress::new("cell-a", "pool-a").unwrap();
+        let now = wall.now().to_system_time().unwrap();
+        let obtain = async |number| {
+            let subject = rtdb_identity::NodeSubject::member(NodeId::new(uuid::Uuid::from_u128(number)).unwrap(), pool.clone());
+            NodeIdentity::obtain(&authority.caller(subject), authority.trust(), now).await.unwrap()
+        };
+        let (server, client) = (obtain(1).await, obtain(2).await);
+        let expired = rtdb_effects::manual::FixedWall::at_micros(wall.now().checked_add(ttl * 2).unwrap().as_micros());
+        let clock = rtdb_effects::system::monotonic();
+        let net = Arc::new(rtdb_net::MemoryNetwork::new(clock.clone()));
+        let listener = net.bind(NetAddress::ephemeral_memory()).await.unwrap();
+        let addr = listener.local_addr().to_string();
+        let cancel = CancellationToken::new();
+        let serving = tokio::spawn(serve(
+            listener, clock.clone(), server.clone(), wall.clone(), Arc::new(GossipOnly::default()), cancel.clone(),
+        ));
+        let good = Dialer::new(net.clone(), client.clone(), REQUEST_WITHIN, wall.clone()).unwrap();
+        let (stream, _) = good.dial(&addr).await.unwrap();
+        assert!(!stream.peer_chain().unwrap().is_empty());
+        drop(stream);
+        let expired_client = Dialer::new(net.clone(), client, REQUEST_WITHIN, expired.clone()).unwrap();
+        assert!(expired_client.dial(&addr).await.is_err());
+        cancel.cancel();
+        serving.await.unwrap().unwrap();
+
+        let listener = net.bind(NetAddress::ephemeral_memory()).await.unwrap();
+        let addr = listener.local_addr().to_string();
+        let cancel = CancellationToken::new();
+        let serving = tokio::spawn(serve(listener, clock, server, expired, Arc::new(GossipOnly::default()), cancel.clone()));
+        assert!(good.request(&addr, &Request::Drain).await.is_err());
+        cancel.cancel();
+        serving.await.unwrap().unwrap();
+    }
+
 }

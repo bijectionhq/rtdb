@@ -20,7 +20,7 @@ tokio-rustls = { version = "=0.26.6", default-features = false, features = ["aws
 tokio-util.workspace = true
 
 [dev-dependencies]
-rcgen = "=0.14.10"
+rcgen = { version = "=0.14.10", features = ["aws_lc_rs"] }
 rtdb-effects = { workspace = true, features = ["deterministic"] }
 
 [lints]

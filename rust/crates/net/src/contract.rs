@@ -389,4 +389,43 @@ mod tests {
         });
     }
 
+    #[tokio::test]
+    async fn tcp_network_passes_the_byte_transport_contract() {
+        let clock = rtdb_effects::system::monotonic();
+        exercise(
+            Arc::new(crate::TcpNetwork::new(clock)),
+            "127.0.0.1:0".parse().unwrap(),
+            "127.0.0.1:0".parse().unwrap(),
+        ).await;
+    }
+
+    #[tokio::test]
+    async fn an_rsa_peer_is_usable_without_deriving_a_connection_proof() {
+        let key = KeyPair::generate_for(&rcgen::PKCS_RSA_SHA256).unwrap();
+        let cert = CertificateParams::new(vec!["rsa.test".into()]).unwrap().self_signed(&key).unwrap();
+        let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+        let tls = ServerConfig::builder_with_provider(provider.clone()).with_safe_default_protocol_versions().unwrap()
+            .with_no_client_auth()
+            .with_single_cert(vec![cert.der().clone()], PrivatePkcs8KeyDer::from(key.serialize_der()).into()).unwrap();
+        let mut roots = RootCertStore::empty();
+        roots.add(cert.der().clone()).unwrap();
+        let client = ClientConfig::builder_with_provider(provider).with_safe_default_protocol_versions().unwrap()
+            .with_root_certificates(roots).with_no_client_auth();
+        let net = MemoryNetwork::new(rtdb_effects::system::monotonic());
+        let mut listener = net.bind(NetAddress::ephemeral_memory()).await.unwrap();
+        let addr = listener.local_addr();
+        let task = tokio::spawn(async move {
+            let mut stream = listener.accept().await.unwrap().secure_server(&Acceptance::Tls(Arc::new(tls)), WITHIN).await.unwrap();
+            stream.write_all(b"ready").await.unwrap();
+        });
+        let mut stream = net.dial(&addr, WITHIN).await.unwrap()
+            .secure_client(ServerName::try_from("rsa.test").unwrap(), Arc::new(client), WITHIN).await.unwrap();
+        assert_eq!(stream.peer_chain().unwrap(), std::slice::from_ref(cert.der()));
+        assert!(stream.connection_proof().is_err());
+        let mut bytes = [0; 5];
+        stream.read_exact(&mut bytes).await.unwrap();
+        assert_eq!(&bytes, b"ready");
+        task.await.unwrap();
+    }
+
 }
