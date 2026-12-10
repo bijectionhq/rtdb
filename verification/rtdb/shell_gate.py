@@ -4743,6 +4743,20 @@ class ShellTests(unittest.TestCase):
             shell, "a follower or a feed may take, renew and release a read lease",
             "TAKE_READ_LEASE, RENEW_READ_LEASE, RELEASE_READ_LEASE,", ("RENEW_READ_LEASE, RELEASE_READ_LEASE,",))
 
+    def test_a_label_change_subtracts_under_the_old_label_and_adds_under_the_new(self):
+        shell = "text-labels"
+        for law, original, replacements in (
+            ("a text contribution is counted under the label its own source version's stored cells carry (SHARD-v2 R57 §3.1)",
+             "    Some((version_of(event), label))\n}", ("    Some((version_of(event), None))\n}",)),
+            ("a label change is subtract-then-add: each source version's signed delta targets that version's own label (SHARD-v2 R57 §3.1)",
+             "let label = labels.get(&version).ok_or_else(", ("let label = labels.values().next_back().ok_or_else(",)),
+            ("a label change is subtract-then-add in the label partitions too: each signed entry targets its own version's label (SHARD-v2 R57 §3.1)",
+             "let label = labels.get(&entry.version).ok_or_else(", ("let label = labels.values().next_back().ok_or_else(",)),
+            ("a retracted SQL version's label is read from its own stored cells, beside the new versions' (SHARD-v2 R57 §3.1)",
+             "let labels = before.iter().flatten().chain(&events)", ("let labels = events.iter()",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, replacements)
+
     def test_calibration_is_per_owner_and_a_copied_calibration_only_seeds_the_receiver(self):
         for shell, law, original, replacements in (
             ("shard-calibration", "a calibration another owner measured is a seed: the owner measures its own (SHARD-v2 R57 §3)",

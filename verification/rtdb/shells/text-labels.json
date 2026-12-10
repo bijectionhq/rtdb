@@ -1,0 +1,22 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/tx/src/typed/derive.rs"
+      ],
+      "require": {
+        "a text contribution is counted under the label its own source version's stored cells carry (SHARD-v2 R57 \u00a73.1)": "let label = visibility\\.and_then\\(\\|visibility\\| visibility\\.label\\(cells\\)\\)\\s*\\.map\\(\\|label\\| snapshot\\.lineage_keys\\(\\)\\.text_statistics_label\\(label\\)\\);\\s*Some\\(\\(version_of\\(event\\), label\\)\\)",
+        "a label change is subtract-then-add: each source version's signed delta targets that version's own label (SHARD-v2 R57 \u00a73.1)": "let label = labels\\.get\\(&version\\)\\.ok_or_else\\(",
+        "a label change is subtract-then-add in the label partitions too: each signed entry targets its own version's label (SHARD-v2 R57 \u00a73.1)": "let label = labels\\.get\\(&entry\\.version\\)\\.ok_or_else\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/index_derive.rs"
+      ],
+      "require": {
+        "a retracted SQL version's label is read from its own stored cells, beside the new versions' (SHARD-v2 R57 \u00a73.1)": "let labels = before\\.iter\\(\\)\\.flatten\\(\\)\\.chain\\(&events\\)\\s*\\.filter_map\\(\\|event\\| statistics_label\\(event, visibility\\.as_ref\\(\\), snapshot\\)\\)\\.collect\\(\\);"
+      }
+    }
+  ]
+}
