@@ -5651,14 +5651,24 @@ class ShellTests(unittest.TestCase):
 
     def test_a_keyring_retired_only_in_the_serving_region_fails_the_collection_pass(self):
         for original, replacements in (
-            ("KeyringRegions::Behind => return Err(StorageError::Remote {", ("KeyringRegions::Behind => continue, _ if false => return Err(StorageError::Remote {",)),
-            ("match keys.settle(ring).await? {", ("match KeyringRegions::Retired {",)),
+            ("require_regional_collection(ring, collection, keys.settle(ring).await?)?;",
+             ("require_regional_collection(ring, collection, KeyringRegions::Retired)?;",)),
+            ("(_, KeyringRegions::Behind) => Err(StorageError::Remote {",
+             ("(_, KeyringRegions::Behind) => Ok(()), _ if false => Err(StorageError::Remote {",)),
+            ("(KeyringCollection::UploadClaim, KeyringRegions::Absent)",
+             ("(_, KeyringRegions::Absent)",)),
+            ("require_regional_collection(ring, KeyringCollection::PuncturedObjects, keys.settle(ring).await?)?;",
+             ("require_regional_collection(ring, KeyringCollection::PuncturedObjects, KeyringRegions::Live)?;",)),
         ):
-            for law in (
-                "a keyring the serving region holds retired is destroying until settle finds its tombstone in both regions",
-                "puncture_retired aborts on unreadable keyring or head evidence before retiring a keyring",
-            ):
-                self.check_rejected_replacements("reverse-birth", law, original, replacements)
+            self.check_rejected_replacements(
+                "reverse-birth", "a keyring the serving region holds retired is destroying until settle finds its tombstone in both regions",
+                original, replacements,
+            )
+        self.check_rejected_replacements(
+            "reverse-birth", "puncture_retired aborts on unreadable keyring or head evidence before retiring a keyring",
+            "require_regional_collection(ring, collection, keys.settle(ring).await?)?;",
+            ("require_regional_collection(ring, collection, KeyringRegions::Retired)?;",),
+        )
 
     def test_a_swap_cannot_puncture_a_keyring_it_did_not_record(self):
         record = "intent.record(by_ring.iter().filter(|(_, edits)| edits.iter().any(ObjectErasure::punctures)).map(|(ring, _)| *ring)).await?;"

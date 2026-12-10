@@ -3925,3 +3925,4 @@ Each row names a commit whose `Verify:` trailer cites removed crates or tests; t
 - tf-genesis-dbs (R19, module): from the repository root run `terraform -chdir=aws/terraform/rtdb-cell init -backend=false` then `terraform -chdir=aws/terraform/rtdb-cell test`. Both unrun.
 - rt-raise-2 (wave 46 R1), RetainedFloor read. Run `cargo test --locked -p rtdb-log --lib the_collection_bound_round_trips`, `cargo test --locked -p rtdb-cell-api --lib retained_floor`, and `cargo test --locked -p rtdb-adapter-api --lib client` (unrun).
 - rt-raise-2 (wave 46 R1), takeover resumes an interrupted raise. Run `cargo test --locked -p rtdb-writer --lib multi::tests::floor_raise` (unrun).
+- rt-raise-2 (wave 46 R1), regional collection settlement. Run `cargo test --locked -p rtdb-erasure --lib collection_requires_recovery_settlement_for_recorded_keys_and_retried_punctures` (unrun).

@@ -64,6 +64,31 @@ use rtdb_fold_persisted::catalog::root_ref;
 const PAGES: &str = "catalog";
 const OBJECTS: &str = "~objects";
 
+#[derive(Clone, Copy)]
+enum KeyringCollection {
+    UploadClaim,
+    RecordedRetirement,
+    PuncturedObjects,
+}
+
+fn require_regional_collection(ring: KeyringId, collection: KeyringCollection, regions: KeyringRegions) -> Result<()> {
+    let key = || format!("keyring {}", rtdb_unit_store::collection::hex(&ring.keyring));
+    match (collection, regions) {
+        (_, KeyringRegions::Retired)
+        | (KeyringCollection::UploadClaim, KeyringRegions::Absent)
+        | (KeyringCollection::PuncturedObjects, KeyringRegions::Live) => Ok(()),
+        (_, KeyringRegions::Absent) => Err(StorageError::UnitKeyMissing { key: key() }.into()),
+        (_, KeyringRegions::Behind) => Err(StorageError::Remote {
+            key: key(),
+            message: "The recovery region has not settled the keyring's collection".into(),
+        }.into()),
+        (_, KeyringRegions::Live) => Err(StorageError::Remote {
+            key: key(),
+            message: "The keyring became live during collection and must be read again".into(),
+        }.into()),
+    }
+}
+
 /// What one collection pass of a database did.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct Collected {
@@ -866,16 +891,9 @@ impl Reclamation<'_> {
         let mut remaining_tags = None;
         for (ring, objects) in rings {
             let Some(named) = keys.recorded_objects(ring).await? else {
-                // The serving region holds the keyring retired, or none. A retirement whose follow failed leaves the
-                // recovery region's copy live: the keyring is destroying until settle finds its tombstone in both, and
-                // the pass fails meanwhile, so the record that names its objects stays and the next pass settles again.
-                match keys.settle(ring).await? {
-                    KeyringRegions::Retired | KeyringRegions::Absent | KeyringRegions::Live => continue,
-                    KeyringRegions::Behind => return Err(StorageError::Remote {
-                        key: format!("keyring {}", ring.keyring.iter().map(|byte| format!("{byte:02x}")).collect::<String>()),
-                        message: "the key home's recovery region does not yet hold the keyring's tombstone".into(),
-                    }.into()),
-                }
+                let collection = if objects.is_empty() { KeyringCollection::UploadClaim } else { KeyringCollection::RecordedRetirement };
+                require_regional_collection(ring, collection, keys.settle(ring).await?)?;
+                continue;
             };
             for (key, seal) in objects {
                 match self.storage.units().puncture_object(key, seal).await {
@@ -901,6 +919,9 @@ impl Reclamation<'_> {
             };
             if emptied {
                 keys.retire(ring).await?;
+            } else {
+                // A retried puncture can be a no-op on the primary after its earlier secondary follow failed.
+                require_regional_collection(ring, KeyringCollection::PuncturedObjects, keys.settle(ring).await?)?;
             }
         }
         Ok(())

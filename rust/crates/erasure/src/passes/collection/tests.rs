@@ -17,6 +17,22 @@ use super::{Collected, Disposal, Reclamation, disposal};
 const DATABASE: Uuid = Uuid::from_u128(0x123456789abcdef0123456789abcdef0);
 const CHILD: Uuid = Uuid::from_u128(0x223456789abcdef0123456789abcdef0);
 
+#[test]
+fn collection_requires_recovery_settlement_for_recorded_keys_and_retried_punctures() {
+    use super::{KeyringCollection, KeyringRegions, require_regional_collection};
+    use rtdb_budget::kernel::{KeyringId, LineageId};
+
+    let ring = KeyringId { lineage: LineageId([1; 16]), keyring: [2; 16] };
+    for collection in [KeyringCollection::RecordedRetirement, KeyringCollection::PuncturedObjects] {
+        assert!(require_regional_collection(ring, collection, KeyringRegions::Behind).is_err());
+        assert!(require_regional_collection(ring, collection, KeyringRegions::Absent).is_err());
+        assert!(require_regional_collection(ring, collection, KeyringRegions::Retired).is_ok());
+    }
+    assert!(require_regional_collection(ring, KeyringCollection::RecordedRetirement, KeyringRegions::Live).is_err());
+    assert!(require_regional_collection(ring, KeyringCollection::PuncturedObjects, KeyringRegions::Live).is_ok());
+    assert!(require_regional_collection(ring, KeyringCollection::UploadClaim, KeyringRegions::Absent).is_ok());
+}
+
 struct NoopParkedFloor;
 
 #[async_trait::async_trait]

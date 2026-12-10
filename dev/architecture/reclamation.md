@@ -33,4 +33,6 @@ Pool adoption re-arms unfinished issuer resolutions in the destination.
 The due is eligible immediately; a stable owner revisits the queue every five seconds per repair page, and a failed act retries at intervals bounded by the escalation ceiling, 60 seconds by default.
 These are scheduling bounds; member admission and available keepers and storage govern completion.
 Generation-series destruction treats a generation destroyed only in the serving region as still to destroy, and collection treats a keyring retired only in the serving region as destroying until it settles retired.
+Collection also settles the puncture revision for a keyring still protecting other objects, including a retry after the primary puncture landed and the recovery follow failed.
+An absent keyring satisfies only an unsealed upload claim.
 The regional layout itself is the storage record's ([storage.md](storage.md), "Recovery region").

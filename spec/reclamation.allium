@@ -133,6 +133,8 @@ rule DestroyDisposedGenerationSeries {
     -- Physical erasure destroys the condemned generation series of a disposed database once no fork edge or pin retains it.
     -- A generation is destroyed only once both key buckets, the serving region's and the recovery region's, hold its tombstone; one destroyed only in the serving region is destroyed again.
     -- A publication keyring collection retires is destroying while only the serving region holds its tombstone: collection settles it through the key home and fails the pass until both regions hold the tombstone, keeping the retirement record that names it.
+    -- If the keyring still protects other objects, the pass settles the puncture revision through the key home, including on a retry whose puncture changes nothing in the primary.
+    -- An absent keyring can settle an unsealed upload claim; a recorded seal whose keyring is absent is missing evidence.
     when: GenerationSeriesDestroyed(state)
     requires: state.disposed and state.live_pins.is_empty and state.active_fork_edges.is_empty
 
