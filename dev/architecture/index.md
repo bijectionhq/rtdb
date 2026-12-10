@@ -78,6 +78,10 @@ A read of an incomplete live segment reconstructs its section from retained row 
 - A home SQL search declaration maintains one text projection per indexed column under its analyzer.
   The section identity binds the SQL row IID encoding, so a typed declaration with the same analyzer and column cannot claim that section.
   Its retained term and document sections use the shared analyzer and carry the same valid-slice and erasure evidence as typed text sections.
+- A home SQL vector declaration maintains flat signed sections and a signed section for each matching staged or active committed router.
+  The flat identity binds the SQL IID encoding and the vector dimensions, with recall held as a read option.
+  Routing scales finite SQL cosine operands before narrowing to the shared router's float32 domain.
+  Apply and file repair use the same event fold and the same model for a routed section.
 - Applying a write adds its entries to the active live segment's `HeadSection`; freezing a segment freezes its head sections with its rows, and erase masking applies to both.
 - A declared total (wave 46 I6, round-27 E7) is an ordered projection keyed by place and group values, with one count and the declared Int64 or Decimal sums.
   A Decimal input has precision from 1 to 38 digits and scale from zero through precision.

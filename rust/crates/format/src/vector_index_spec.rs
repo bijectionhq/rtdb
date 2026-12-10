@@ -1,6 +1,9 @@
 //! The persisted SQL vector declaration.
 
-use rtdb_value::error::{Anomaly, Code, IncorrectKind, Kind, Result};
+use rtdb_value::{
+    error::{Anomaly, Code, IncorrectKind, Kind, Result},
+    value::Value,
+};
 
 use crate::derived::KindId;
 
@@ -60,6 +63,17 @@ impl VectorSpec {
         }
         Ok(Self { dimensions, method, recall })
     }
+}
+
+/// SQL's cosine operand projected into the router's float32 domain.
+/// Scale before narrowing so a finite, nonzero operand remains finite and nonzero.
+pub fn routing_components(value: &Value) -> Option<Vec<f32>> {
+    let view = value.list_view()?;
+    if !(1..=4096).contains(&view.len()) { return None; }
+    let components = (0..view.len()).map(|index| view.cosine_component(index)).collect::<Option<Vec<_>>>()?;
+    let scale = components.iter().fold(0.0f64, |scale, component| scale.max(component.abs()));
+    if scale == 0.0 { return None; }
+    Some(components.into_iter().map(|component| (component / scale) as f32).collect())
 }
 
 #[cfg(test)]

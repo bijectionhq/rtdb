@@ -218,18 +218,17 @@ impl TransactState {
         let snapshot = self.head.snapshot();
         let mut keys = BTreeSet::new();
         let mut typed_rows = false;
+        let mut sql_vector_rows = false;
         for effect in &tx.effects {
             let Some(table) = effect.written_table() else { continue };
             let typed = rtdb_typed::model::typed_table(&table.schema, &table.table);
-            let indexed_sql = || {
-                use rtdb_fold_persisted::index::sql::maintained_kind;
-
-                let definition = tx.metadata.defines().iter().find(|(name, _)| name == table).map(|(_, def)| def)
-                    .or_else(|| self.head.meta.table(table));
-                snapshot.placement(table).is_home() && definition.is_some_and(|definition| !definition.dropped
-                    && definition.side_indexes.values().any(|declaration| maintained_kind(&declaration.kind)))
-            };
-            if !typed && !indexed_sql() { continue; }
+            let sql = tx.metadata.defines().iter().find(|(name, _)| name == table).map(|(_, def)| def)
+                .or_else(|| self.head.meta.table(table))
+                .filter(|definition| !definition.dropped && snapshot.placement(table).is_home());
+            let sql_indexes = || sql.into_iter().flat_map(|definition| definition.side_indexes.values());
+            if !typed && !sql_indexes().any(|declaration| rtdb_fold_persisted::index::sql::maintained_kind(&declaration.kind)) {
+                continue;
+            }
             let iid = match effect {
                 Effect::Put { cells, .. } => cells.get("_id").and_then(|id| id.owned_entity_id().ok())
                     .and_then(|id| snapshot.row_iid(table, &id, Some(cells)).ok()),
@@ -242,11 +241,14 @@ impl TransactState {
             if let Some(iid) = iid {
                 keys.insert(ReadKey::Point { table: table.clone(), iid });
                 typed_rows |= typed;
+                sql_vector_rows |= sql_indexes().any(|declaration| declaration.kind == rtdb_format::vector_index_spec::VECTOR_KIND);
             }
         }
         let erase_statistics = tx.effects.iter().any(|effect| crate::typed::derive::erased_epoch_place(effect).is_some());
         if typed_rows || erase_statistics {
             keys.insert(whole_table(&crate::typed::cells::definitions()));
+        }
+        if typed_rows || erase_statistics || sql_vector_rows {
             router_reads(snapshot, &mut keys);
         }
         keys

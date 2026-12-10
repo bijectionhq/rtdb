@@ -246,6 +246,24 @@ impl IndexTarget<'static> {
         let key = SectionKey { table, identity: projection.identity(), generation };
         Self { projection, added: &[], router: None, key }
     }
+
+    /// Binds a SQL projection to a matching committed place router.
+    pub fn with_router<'a>(&self, router: &'a CommittedRouter) -> Result<IndexTarget<'a>> {
+        let scope = &router.generation.id().scope;
+        if self.key.table != scope.table || self.key.identity != scope.projection || self.key.generation != scope.table_generation {
+            return Err(crate::index::router::invalid_record());
+        }
+        IndexTarget::routed(self.projection.clone(), self.added, router)
+    }
+}
+
+impl<'a> IndexTarget<'a> {
+    fn routed(projection: Projection, added: &'a [ColumnDef], router: &'a CommittedRouter) -> Result<Self> {
+        if !matches!(projection.kind, Kind::Vector { dimensions, .. } if usize::from(dimensions) == router.model.dimensions()) {
+            return Err(crate::index::router::invalid_record());
+        }
+        Ok(Self { projection, added, router: Some(router), key: router.key.clone() })
+    }
 }
 
 pub fn index_targets<'a>(defined: &'a Defined, generation: u64) -> impl Iterator<Item = IndexTarget<'a>> + 'a {
@@ -257,10 +275,7 @@ pub fn router_target<'a>(defined: &'a Defined, router: &'a CommittedRouter) -> R
     if defined.def.table.table_ref() != scope.table { return Ok(None); }
     let Some((_, projection, added, _)) = maintained_keys(defined, scope.table_generation)
         .find(|(.., key)| key.identity == scope.projection) else { return Ok(None) };
-    if !matches!(projection.kind, Kind::Vector { dimensions, .. } if usize::from(dimensions) == router.model.dimensions()) {
-        return Err(crate::index::router::invalid_record());
-    }
-    Ok(Some(IndexTarget { projection, added, router: Some(router), key: router.key.clone() }))
+    IndexTarget::routed(projection, added, router).map(Some)
 }
 
 /// One version's entries for the valid-time slices that an event asserts or ends.

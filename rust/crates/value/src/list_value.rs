@@ -191,6 +191,15 @@ impl<'a> ListView<'a> {
         }
     }
 
+    /// Reads a finite component using SQL's cosine operand rules.
+    pub fn cosine_component(self, index: usize) -> Option<f64> {
+        let value = match self {
+            Self::Values(values) => crate::numeric::number(values.get(index)?),
+            _ => self.float_component(index),
+        };
+        value.filter(|value| value.is_finite())
+    }
+
     pub fn iter(self) -> impl ExactSizeIterator<Item = Cow<'a, Value>> + Clone + 'a {
         (0..self.len()).map(move |index| self.get(index).expect("index in list"))
     }

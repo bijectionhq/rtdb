@@ -431,6 +431,11 @@ rule RefuseDefineWhileBuilding {
 -- A home SQL search declaration derives one signed text projection per declared column under the selected analyzer.
 -- Term frequencies and document lengths carry the asserted version and its surviving valid slices.
 
+-- A home SQL vector declaration derives signed sections under the flat projection and each matching staged or active committed router.
+-- The SQL vector projection identifies the column, dimensions and SQL row IID representation, with recall held at the read.
+-- A finite nonzero SQL cosine operand of the declared width is scaled into the shared router's float32 domain.
+-- Apply and retained file repair assert and retract the same valid slices in the model's cells.
+
 rule ActivateStagedGeneration {
     -- E4, I5: a staged define is built, including a backfill of retained history, and committed atomically with its
     -- release. A committed schema never names an uncovered index and nothing is Building.

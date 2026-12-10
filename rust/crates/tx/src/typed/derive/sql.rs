@@ -3,18 +3,20 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_fold_persisted::{
-    history::DbHead,
     index::sql,
+    history::DbHead,
     live::StagedWrite,
     snapshot::Snapshot,
 };
-use rtdb_typed::index::section::IndexDelta;
+use rtdb_typed::{derive::IndexTarget, index::{router::CommittedRouter, section::{IndexDelta, SectionKey}}};
 use rtdb_value::error::Result;
 
 use super::RowHistories;
 
 /// Derives SQL entries at apply over the same row history used by file repair.
-pub(super) fn derive_write(write: &StagedWrite, histories: &dyn RowHistories, snapshot: &Snapshot, meta: &DbHead) -> Result<IndexDelta> {
+pub(super) fn derive_write<'a>(
+    write: &StagedWrite, histories: &dyn RowHistories, snapshot: &Snapshot, meta: &DbHead, routers: &'a [CommittedRouter],
+) -> Result<IndexDelta> {
     let mut delta = IndexDelta::new();
     for (table, written) in write.tables() {
         if !snapshot.placement(table).is_home() { continue; }
@@ -26,7 +28,18 @@ pub(super) fn derive_write(write: &StagedWrite, histories: &dyn RowHistories, sn
             }
         }
         let Some(batch) = written.batch().filter(|_| !targets.is_empty()) else { continue; };
-        let targets: Vec<_> = targets.into_values().collect();
+        let mut routed = Vec::new();
+        for router in routers {
+            let scope = &router.generation.id().scope;
+            if scope.table != *table || scope.table_generation != definition.generation || !scope.place.is_empty() {
+                continue;
+            }
+            let base = SectionKey { table: table.clone(), identity: scope.projection, generation: definition.generation };
+            if let Some(target) = targets.get(&base) {
+                routed.push(target.with_router(router)?);
+            }
+        }
+        let targets: Vec<_> = targets.into_values().map(|target| -> IndexTarget<'a> { target }).chain(routed).collect();
         let events = (0..batch.len()).map(|row| batch.view().read_event(row)).collect::<Result<Vec<_>>>()?;
         let iids: BTreeSet<_> = events.iter().map(|event| event.iid).collect();
         let histories = iids.into_iter().map(|iid| histories.history(table, iid)).collect::<Result<Vec<_>>>()?;

@@ -209,14 +209,19 @@ pub fn derive_write(
     base: &HeadState, meta: &mut rtdb_fold_persisted::history::DbHead,
 ) -> Result<IndexDelta> {
     let snapshot = base.snapshot();
-    let mut delta = sql::derive_write(write, histories, snapshot, meta)?;
     let typed: Vec<&TableRef> = write.tables().keys().filter(|table| TableName::new(&table.schema, &table.table).is_some()).collect();
-    if typed.is_empty() { return Ok(delta); }
-    let definitions = definitions(write, histories)?;
     let router_tables = [router_generations_table(), router_models_table()];
-    let routers = if snapshot.contains_table(&router_tables[0]) {
+    let sql_routes = || write.tables().iter().any(|(table, written)| {
+        written.batch().is_some() && snapshot.placement(table).is_home()
+            && meta.table(table).is_some_and(|definition| !definition.dropped && definition.side_indexes.values()
+                .any(|declaration| declaration.kind == rtdb_format::vector_index_spec::VECTOR_KIND))
+    });
+    let routers = if snapshot.contains_table(&router_tables[0]) && (!typed.is_empty() || sql_routes()) {
         committed_routers(&histories.catalog_rows(&router_tables[0])?, &histories.catalog_rows(&router_tables[1])?, snapshot)?
     } else { Vec::new() };
+    let mut delta = sql::derive_write(write, histories, snapshot, meta, &routers)?;
+    if typed.is_empty() { return Ok(delta); }
+    let definitions = definitions(write, histories)?;
     let erasures = snapshot.lineage_erasures();
     let time = write.tx_key().system_time.0;
     for table in typed {
@@ -544,10 +549,14 @@ struct DatabaseDerivation {
 impl SectionDerivation for DatabaseDerivation {
     fn derive(&self, key: &SectionKey, file: &[StoredEvent], histories: &BTreeMap<Iid, Vec<StoredEvent>>) -> Result<Section> {
         if self.sql.maintains(key) {
-            self.sql.derive(key, file, histories)
-        } else {
-            self.typed.derive(key, file, histories)
+            return self.sql.derive(key, file, histories);
         }
+        if let Some(router) = self.typed.routers.iter().find(|router| router.key == *key)
+            && let Some(target) = self.sql.router_target(router)?
+        {
+            return rtdb_fold_persisted::index::sql::derive_target(&target, file, histories);
+        }
+        self.typed.derive(key, file, histories)
     }
 }
 
@@ -600,6 +609,11 @@ impl TypedProjections {
         let declarations = rtdb_fold_persisted::index::declarations_at(&head.meta, time);
         let sql = SqlDerivation::at(&head.meta, head.snapshot(), time, &declarations)?;
         keys.extend(sql.keys().cloned());
+        for router in &routers {
+            if sql.router_target(router)?.is_some() {
+                keys.push(router.key.clone());
+            }
+        }
         let typed = RoutedDerivation { base: TypedDerivation { definitions }, routers };
         Ok(Maintained { keys, derivation: Box::new(DatabaseDerivation { typed, sql }), declarations })
     }

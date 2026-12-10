@@ -21,13 +21,7 @@ fn search_err(msg: &str) -> Anomaly {
 
 /// Component `index` of a `cosine_distance` operand, as the kernel reads it: a finite number.
 pub fn vector_component(view: rtdb_value::list_value::ListView<'_>, index: usize) -> Result<f64> {
-    let val = match view {
-        rtdb_value::list_value::ListView::Values(values) => {
-            rtdb_value::numeric::number(&values[index])
-        }
-        _ => view.float_component(index),
-    };
-    val.filter(|v| v.is_finite()).ok_or_else(|| {
+    view.cosine_component(index).ok_or_else(|| {
         Anomaly::from_code(crate::errors::COMPONENT, "Vector components must be finite numbers")
     })
 }

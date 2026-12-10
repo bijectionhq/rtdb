@@ -1,6 +1,6 @@
 //! SQL row images for the shared retained-event fold.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::{borrow::Cow, collections::{BTreeMap, BTreeSet}};
 
 use sha2::{Digest, Sha256};
 
@@ -9,12 +9,17 @@ use rtdb_format::{
     derived::{IndexDeclaration, KindId},
     event::{StoredEvent, StoredOperation, written_basis},
     ordered_index_key::{AtomRef, KeyCodec, ORDERED_KIND, float_order},
+    vector_index_spec::{VECTOR_KIND, VectorSpec, routing_components},
 };
 use rtdb_text::spec::SearchSpec;
 use rtdb_typed::{
     derive::{IndexTarget, ProjectableImage},
-    index::{projection::{Kind, Ordered, Projection, RowImage, VersionId}, section::{IndexDelta, Section, SectionKey}},
-    model::ColumnDef,
+    index::{
+        projection::{Kind, Ordered, Projection, RowImage, VersionId},
+        router::{CommittedRouter, invalid_record},
+        section::{IndexDelta, Section, SectionKey},
+    },
+    model::{ColumnDef, RouterScheme},
 };
 use rtdb_value::{
     error::Result,
@@ -28,7 +33,9 @@ use super::{SectionDerivation, derive::{derive_events, derive_file, version_of},
 
 pub const SEARCH_KIND: KindId = KindId::literal("search");
 
-pub fn maintained_kind(kind: &KindId) -> bool { *kind == ORDERED_KIND || *kind == SEARCH_KIND }
+pub fn maintained_kind(kind: &KindId) -> bool {
+    *kind == ORDERED_KIND || *kind == SEARCH_KIND || *kind == VECTOR_KIND
+}
 
 /// The signed-section projections a SQL declaration maintains under a table incarnation.
 pub fn targets(declaration: &IndexDeclaration, generation: u64) -> Result<Vec<IndexTarget<'static>>> {
@@ -37,6 +44,13 @@ pub fn targets(declaration: &IndexDeclaration, generation: u64) -> Result<Vec<In
     } else if declaration.kind == SEARCH_KIND {
         let analyzer = SearchSpec::decode(&declaration.spec)?.analyzer;
         declaration.columns.iter().map(|column| Kind::Text { column: column.clone(), analyzer }).collect()
+    } else if declaration.kind == VECTOR_KIND {
+        let spec = VectorSpec::decode(&declaration.spec)?;
+        let [column] = declaration.columns.as_slice() else { return Err(invalid_record()); };
+        let dimensions = u16::try_from(spec.dimensions).map_err(|_| invalid_record())?;
+        vec![Kind::Vector {
+            column: column.clone(), dimensions, model: None, router: RouterScheme::LearnedPerPlace,
+        }]
     } else {
         return Ok(Vec::new());
     };
@@ -46,7 +60,7 @@ pub fn targets(declaration: &IndexDeclaration, generation: u64) -> Result<Vec<In
         };
         projection.validate()?;
         let mut target = IndexTarget::unrouted(declaration.table.clone(), generation, projection);
-        if declaration.kind == SEARCH_KIND {
+        if declaration.kind == SEARCH_KIND || declaration.kind == VECTOR_KIND {
             target.key.identity = Sha256::new_with_prefix(b"rtdb.index.v1/sql-row-iid\0")
                 .chain_update(target.key.identity).finalize().into();
         }
@@ -81,6 +95,8 @@ impl RowImage for &SqlImage<'_> {
             Some(Value::Utf8(value)) => FieldValue::Utf8(value),
             Some(Value::Binary(value)) => FieldValue::Binary(value),
             Some(Value::Null | Value::Undefined) | None => FieldValue::Null,
+            Some(value @ (Value::List(_) | Value::FixedSizeList(_))) => routing_components(value)
+                .map_or(FieldValue::Composite, |components| FieldValue::Vector(Cow::Owned(components))),
             Some(_) => FieldValue::Composite,
         }
     }
@@ -124,13 +140,25 @@ impl SqlDerivation {
     pub fn keys(&self) -> impl Iterator<Item = &SectionKey> { self.targets.keys() }
 
     pub fn maintains(&self, key: &SectionKey) -> bool { self.targets.contains_key(key) }
+
+    pub fn router_target<'a>(&self, router: &'a CommittedRouter) -> Result<Option<IndexTarget<'a>>> {
+        let scope = &router.generation.id().scope;
+        if !scope.place.is_empty() { return Ok(None); }
+        let base = SectionKey { table: scope.table.clone(), identity: scope.projection, generation: scope.table_generation };
+        self.targets.get(&base).map(|target| target.with_router(router)).transpose()
+    }
 }
 
 impl SectionDerivation for SqlDerivation {
     fn derive(&self, key: &SectionKey, file: &[StoredEvent], histories: &BTreeMap<Iid, Vec<StoredEvent>>) -> Result<Section> {
         let target = self.targets.get(key).ok_or_else(|| section_missing(&key.table))?;
-        derive_file(target, file, histories, |event| SqlImage::retained(event, key.generation))
+        derive_target(target, file, histories)
     }
+}
+
+/// Repair a flat section or a committed router section using the same SQL row image as apply.
+pub fn derive_target(target: &IndexTarget<'_>, file: &[StoredEvent], histories: &BTreeMap<Iid, Vec<StoredEvent>>) -> Result<Section> {
+    derive_file(target, file, histories, |event| SqlImage::retained(event, target.key.generation))
 }
 
 /// Derive only the current write's events, using retained versions to establish their before-images.
@@ -158,6 +186,91 @@ mod tests {
         position::TxId,
         time::{EventPosition, Interval, TemporalBounds},
     };
+
+    #[test]
+    fn sql_vector_repair_retracts_the_committed_route_at_the_same_valid_slice_as_apply() {
+        use rtdb_format::vector_index_spec::Method;
+        use rtdb_typed::index::{
+            generation::{RouterGeneration, RouterScope, router_section_identity},
+            projection::{VectorRouting, vector_cell_prefix, vector_generation_prefix},
+            router::RouterModel,
+        };
+        use rtdb_value::coord::Version;
+
+        let spec = VectorSpec { dimensions: 2, method: Method::Ivf, recall: 0.95 };
+        let mut declaration = IndexDeclaration {
+            table: TableRef::new("public", "embeddings"),
+            name: "by_embedding".into(),
+            kind: VECTOR_KIND,
+            columns: vec!["embedding".into()],
+            partition_columns: Vec::new(),
+            generation: 1,
+            spec: spec.encode(),
+        };
+        let flat = targets(&declaration, 0).unwrap().pop().unwrap();
+        declaration.spec = VectorSpec { recall: 0.88, ..spec }.encode();
+        assert_eq!(flat.key, targets(&declaration, 0).unwrap()[0].key);
+        assert_ne!(flat.key.identity, flat.projection.identity());
+
+        let training: Vec<[f32; 2]> = (0..512).map(|row| [1.0, row as f32 - 256.0]).collect();
+        let inputs: Vec<_> = training.iter().map(|vector| vector.as_slice()).collect();
+        let model = RouterModel::train(2, &inputs).unwrap().unwrap();
+        let key = SectionKey { table: flat.key.table.clone(), identity: router_section_identity(Iid([3; 16])), generation: 0 };
+        let router = CommittedRouter {
+            generation: RouterGeneration::staged(RouterScope {
+                table: key.table.clone(), projection: flat.key.identity, table_generation: key.generation, place: Vec::new(),
+            }, Version(2)),
+            model, calibration: None, lifecycle_time: Timestamp(20), key: key.clone(),
+        };
+        let registry = SqlDerivation { targets: BTreeMap::from([(flat.key.clone(), flat)]) };
+        let routed = registry.router_target(&router).unwrap().unwrap();
+        let flat = registry.targets.values().next().unwrap();
+
+        let put = |at, vector: [f64; 2], valid_time| StoredEvent {
+            position: Some(EventPosition { transaction: TxId(at), ordinal: 0 }),
+            origin: None,
+            entity_key: None,
+            iid: Iid([7; 16]),
+            system_from: Timestamp(10 * at),
+            commit_position: 0,
+            valid_time,
+            operation: StoredOperation::Put(StructFields::from([(
+                "embedding".into(),
+                Value::List(vector.into_iter().map(Value::F64).collect::<Vec<_>>().into()),
+            )])),
+            recency: None,
+        };
+        let first = put(1, [f64::MAX / 2.0, -f64::MAX], Interval::ALL);
+        let replacement = put(3, [0.0, 0.0], Interval::from_micros(10, 20).unwrap());
+        let histories = BTreeMap::from([(first.iid, vec![replacement.clone(), first.clone()])]);
+        let delta = write_entries(
+            std::slice::from_ref(&routed), std::slice::from_ref(&replacement), &[vec![first.clone()]], 0,
+        ).unwrap();
+        let routed_sections = [
+            derive_target(&routed, std::slice::from_ref(&first), &histories).unwrap(),
+            derive_target(&routed, std::slice::from_ref(&replacement), &histories).unwrap(),
+        ];
+        assert_eq!(routed_sections[1], Section::new(delta[&key].clone()));
+        let flat_sections = [derive_target(flat, &[first.clone(), replacement], &histories).unwrap()];
+
+        let scan = |sections: &[Section], prefix, cut, time, valid| {
+            let mask = EraseMask::default();
+            let bounds = TemporalBounds {
+                system_time: Interval::from_micros(time, time + 1).unwrap(),
+                valid_time: Interval::from_micros(valid, valid + 1).unwrap(),
+            };
+            IndexRead::new(sections, cut, &mask)
+                .entries_bitemporal(&prefix_range(prefix), ScanDirection::Forward, bounds, 30)
+                .map(|entry| entry.version).collect::<Vec<_>>()
+        };
+        let path = router.model.for_generation(2).route(&[0.5, -1.0]);
+        let cell = vector_cell_prefix(b"", 2, &path);
+        for (cut, time, valid, expected) in [(2, 20, 15, true), (3, 30, 15, false), (3, 30, 25, true)] {
+            let expected: Vec<_> = expected.then(|| version_of(&first)).into_iter().collect();
+            assert_eq!(scan(&routed_sections, cell.clone(), cut, time, valid), expected);
+            assert_eq!(scan(&flat_sections, vector_generation_prefix(b"", 0), cut, time, valid), expected);
+        }
+    }
 
     #[test]
     fn sql_search_sections_keep_one_bitemporal_corpus_per_declared_column() {
