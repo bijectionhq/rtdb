@@ -1,0 +1,1258 @@
+use std::collections::{BTreeMap, BTreeSet};
+
+use bytes::Bytes;
+use rtdb_history::row_deadline::Edit;
+use rtdb_index::total::{Overflow, TotalFrame};
+use rtdb_typed::{
+    filter::{Predicate, ValidSelect},
+    interest::Selection,
+    model::{
+        ColumnDef, ColumnType, F32, F64, IndexDef, IndexKind, OnExpire, PlaceBy, StageLease,
+        TableDef, TableName, Value,
+    },
+    query::{Group, Measure, Projection, Query, Shape, SpatialArea, TextProbe, VectorProbe},
+    submit::{
+        BoundedAdd, EraseUnits, Guard, HistoryWindow, Instant, Key, Mutation, PutRow, Refusal,
+        RowDeadlineAddress, RowDeadlineEdit, Term, WindowSide,
+    },
+};
+use rtdb_value::{place::row_key, timestamp::Timestamp};
+
+use crate::{
+    Batch, Check, Coverage, Database, Due, Expected, Mark, Operation, ReadAnswer, Stage, Vector,
+};
+
+const HERE: &[u8] = b"tenant\0here";
+const THERE: &[u8] = b"other_\0here";
+const DESCRIBE: &str = "typed.describe";
+const STAGE_LEASE: &str = "typed.stage-lease";
+const REPAIR: &str = "typed.live-section-repair";
+const FRAME: &str = "typed.total-frame";
+
+/// The C1–C7 corpus, with relative timestamps anchored to the fixture's clock.
+/// Each engine scenario has its own table names in the application schema.
+pub fn vectors(epoch: Timestamp) -> Vec<Vector> {
+    let f = Fixture { epoch };
+    let mut vectors = f.evolution();
+    vectors.extend(f.lifecycle());
+    vectors.push(f.activation());
+    vectors.push(f.place_closure());
+    vectors.push(f.ranked_place_closure());
+    vectors.push(f.bounded_add());
+    vectors.push(f.answer_guard());
+    vectors.extend(f.total_frames());
+    vectors.extend(f.refusals());
+    vectors.push(f.retention());
+    vectors
+}
+
+struct Fixture {
+    epoch: Timestamp,
+}
+
+impl Fixture {
+    fn time(&self, seconds: i64) -> Timestamp {
+        Timestamp(self.epoch.0 + seconds * 1_000_000)
+    }
+
+    fn def(&self, name: &str) -> TableDef {
+        TableDef {
+            table: TableName::new("app", name).expect("a conformance table name"),
+            columns: vec![column("body", ColumnType::Utf8, false, None)],
+            indexes: vec![],
+            valid_time: false,
+            expires: false,
+            place_by: None,
+        }
+    }
+
+    fn batch(&self, retry: u8, ops: Vec<Mutation>) -> Batch {
+        Batch {
+            at: self.time(i64::from(retry)),
+            retry,
+            ops,
+            guards: vec![],
+            within: None,
+        }
+    }
+
+    fn evolution(&self) -> Vec<Vector> {
+        let base = self.def("evolution");
+        let mut nullable = base.clone();
+        nullable.columns[0].nullable = true;
+        let mut added_nullable = base.clone();
+        added_nullable
+            .columns
+            .push(column("optional", ColumnType::Int64, true, None));
+        let mut backfilled = added_nullable.clone();
+        backfilled.columns.push(column(
+            "label",
+            ColumnType::Utf8,
+            false,
+            Some(Value::Utf8("backfill".into())),
+        ));
+        let mut omitted_backfill = backfilled.clone();
+        omitted_backfill.columns[2].backfill = None;
+        let mut changed_backfill = backfilled.clone();
+        changed_backfill.columns[2].backfill = Some(Value::Utf8("changed".into()));
+        let mut first_backfill = base.clone();
+        first_backfill.columns[0].backfill = Some(Value::Utf8("changed".into()));
+        let mut required_add = backfilled.clone();
+        required_add.columns[2].backfill = Some(Value::Null);
+        let mut removed = base.clone();
+        removed.columns.clear();
+        let mut renamed = base.clone();
+        renamed.columns[0].name = "renamed".into();
+        let mut retyped = base.clone();
+        retyped.columns[0].ty = ColumnType::Binary;
+        let mut valid = base.clone();
+        valid.valid_time = true;
+        let mut expires = base.clone();
+        expires.expires = true;
+        let mut placed = base.clone();
+        placed.place_by = Some(PlaceBy::place());
+        let mut indexed = base.clone();
+        indexed.indexes.push(text_index());
+        let other_table = self.def("other_evolution");
+
+        let cases = [
+            ("unchanged", &base, &base, Some(&base)),
+            ("relax nullability", &base, &nullable, Some(&nullable)),
+            (
+                "add nullable",
+                &base,
+                &added_nullable,
+                Some(&added_nullable),
+            ),
+            (
+                "add backfilled",
+                &added_nullable,
+                &backfilled,
+                Some(&backfilled),
+            ),
+            (
+                "repeat backfill",
+                &backfilled,
+                &backfilled,
+                Some(&backfilled),
+            ),
+            (
+                "omit retained backfill",
+                &backfilled,
+                &omitted_backfill,
+                Some(&backfilled),
+            ),
+            ("change backfill", &backfilled, &changed_backfill, None),
+            ("set an old column's backfill", &base, &first_backfill, None),
+            (
+                "add required with null backfill",
+                &added_nullable,
+                &required_add,
+                None,
+            ),
+            (
+                "add required without backfill",
+                &added_nullable,
+                &omitted_backfill,
+                None,
+            ),
+            ("tighten nullability", &nullable, &base, None),
+            ("drop column", &base, &removed, None),
+            ("rename column", &base, &renamed, None),
+            ("change column type", &base, &retyped, None),
+            ("enable valid time", &base, &valid, None),
+            ("disable valid time", &valid, &base, None),
+            ("add lifetime", &base, &expires, Some(&expires)),
+            ("remove lifetime", &expires, &base, None),
+            ("add placement", &base, &placed, None),
+            ("remove placement", &placed, &base, None),
+            ("add index", &base, &indexed, Some(&indexed)),
+            ("remove index", &indexed, &base, Some(&base)),
+            ("rename table", &base, &other_table, None),
+        ];
+        let mut truth_table = cases
+            .into_iter()
+            .map(|(name, current, proposed, result)| Vector {
+                name,
+                features: &[],
+                setup: vec![],
+                operation: vec![Check {
+                    operation: Operation::Evolution {
+                        current: current.clone(),
+                        proposed: proposed.clone(),
+                    },
+                    expected: Expected::Evolution(result.cloned()),
+                }],
+            })
+            .collect::<Vec<_>>();
+
+        let base = TableDef {
+            table: self.def("evolution_history").table,
+            valid_time: true,
+            ..base
+        };
+        let next = TableDef {
+            columns: backfilled.columns,
+            ..base.clone()
+        };
+        let mut old = row(HERE, 1, "old");
+        old.valid_from = Some(Instant::At(self.time(-5).0));
+        old.valid_to = Some(Instant::At(self.time(10).0));
+        let mut new = row(HERE, 1, "new");
+        new.valid_from = Some(Instant::At(self.time(10).0));
+        new.columns
+            .insert("label".into(), Term::Value(Value::Utf8("explicit".into())));
+        new.columns
+            .insert("optional".into(), Term::Value(Value::Int64(8)));
+        let query = |valid| Query {
+            predicate: Predicate {
+                valid: ValidSelect::At(self.time(valid).0),
+                ..predicate(&base, HERE)
+            },
+            ..rows(&base)
+        };
+        let old_expected = cells(
+            HERE,
+            1,
+            [
+                ("body", Value::Utf8("old".into())),
+                ("label", Value::Utf8("backfill".into())),
+                ("optional", Value::Null),
+            ],
+        );
+        let new_expected = cells(
+            HERE,
+            1,
+            [
+                ("body", Value::Utf8("new".into())),
+                ("label", Value::Utf8("explicit".into())),
+                ("optional", Value::Int64(8)),
+            ],
+        );
+        let history = Vector {
+            name: "C1 pre-add and post-add versions use Defined.added",
+            features: &[DESCRIBE],
+            setup: vec![self.batch(1, vec![define(&base)])],
+            operation: vec![
+                applied(self.batch(2, vec![put(&base, old)]), "old"),
+                applied(self.batch(3, vec![define(&next)]), "added"),
+                applied(self.batch(4, vec![put(&next, new)]), "new"),
+                read(
+                    Some("old"),
+                    query(0),
+                    cells(HERE, 1, [("body", Value::Utf8("old".into()))]),
+                ),
+                read(Some("new"), query(0), old_expected),
+                read(Some("new"), query(10), new_expected),
+                read(
+                    Some("new"),
+                    describe(&next),
+                    Expected::Described {
+                        def: next.clone(),
+                        added: [("label".into(), "added"), ("optional".into(), "added")].into(),
+                        stage: None,
+                    },
+                ),
+            ],
+        };
+        truth_table.push(history);
+        truth_table
+    }
+
+    fn lifecycle(&self) -> Vec<Vector> {
+        let base = self.def("leases");
+        let target = with_text(&base);
+        let lease = self.time(90);
+        let renewed = self.time(120);
+        let first = self.batch(4, vec![stage(&target, b"builder", lease)]);
+        let stages = |at, owner: &[u8], expires_at, remember, coverage| {
+            read(
+                at,
+                describe(&base),
+                described(
+                    &base,
+                    Some(Stage {
+                        remember,
+                        name: "by_body",
+                        owner: owner.to_vec(),
+                        expires_at,
+                        coverage,
+                    }),
+                ),
+            )
+        };
+        let lifecycle = Vector {
+            name: "C2 applied stage, replay, renewal, competing owner and declarative unstage",
+            features: &[STAGE_LEASE, DESCRIBE],
+            setup: vec![self.batch(1, vec![define(&base), put(&base, row(HERE, 1, "fox"))])],
+            operation: vec![
+                submit(
+                    self.batch(2, vec![define(&target)]),
+                    Expected::IndexBuilding { mutation: 0 },
+                ),
+                read(None, describe(&base), described(&base, None)),
+                applied(first.clone(), "stage"),
+                submit(first, Expected::Replay("stage")),
+                applied(
+                    self.batch(5, vec![stage(&target, b"builder", lease)]),
+                    "idempotent",
+                ),
+                applied(
+                    self.batch(6, vec![stage(&target, b"builder", renewed)]),
+                    "renewed",
+                ),
+                submit(
+                    self.batch(7, vec![stage(&target, b"other", renewed)]),
+                    Expected::Refused(Refusal::StageHeld {
+                        mutation: 0,
+                        owner: b"builder".to_vec(),
+                    }),
+                ),
+                Check {
+                    operation: Operation::AwaitCoverage {
+                        query: describe(&base),
+                        until: lease,
+                    },
+                    expected: Expected::Done,
+                },
+                stages(
+                    None,
+                    b"builder",
+                    renewed,
+                    "renewed",
+                    Coverage::GrowsFrom("uncovered"),
+                ),
+                stages(
+                    Some("stage"),
+                    b"builder",
+                    lease,
+                    "stage",
+                    Coverage::Observed,
+                ),
+                stages(
+                    Some("idempotent"),
+                    b"builder",
+                    lease,
+                    "idempotent",
+                    Coverage::GrowsFrom("stage"),
+                ),
+                applied(self.batch(8, vec![define(&base)]), "unstaged"),
+                read(Some("unstaged"), describe(&base), described(&base, None)),
+                applied(
+                    self.batch(9, vec![stage(&target, b"other", renewed)]),
+                    "new_owner",
+                ),
+            ],
+        };
+
+        let base = self.def("expiry");
+        let target = with_text(&base);
+        let end = self.time(12);
+        let expiry = Vector {
+            name: "C2 lease expiry hides the stage and permits takeover",
+            features: &[STAGE_LEASE, DESCRIBE],
+            setup: vec![self.batch(1, vec![define(&base)])],
+            operation: vec![
+                applied(
+                    self.batch(2, vec![stage(&target, b"builder", end)]),
+                    "leased",
+                ),
+                Check {
+                    operation: Operation::WaitUntil(self.time(13)),
+                    expected: Expected::Done,
+                },
+                applied(
+                    self.batch(13, vec![put(&base, row(HERE, 1, "after expiry"))]),
+                    "expired",
+                ),
+                read(Some("expired"), describe(&base), described(&base, None)),
+                read(
+                    Some("leased"),
+                    describe(&base),
+                    described(
+                        &base,
+                        Some(Stage {
+                            remember: "leased",
+                            name: "by_body",
+                            owner: b"builder".to_vec(),
+                            expires_at: end,
+                            coverage: Coverage::Observed,
+                        }),
+                    ),
+                ),
+                applied(
+                    self.batch(14, vec![stage(&target, b"next", self.time(90))]),
+                    "taken_over",
+                ),
+            ],
+        };
+
+        let base = self.def("duplicate_schema");
+        let target = with_text(&base);
+        let stage = stage(&target, b"builder", lease);
+        let conflicts = [
+            vec![define(&base), define(&target)],
+            vec![define(&base), stage.clone()],
+            vec![stage.clone(), define(&target)],
+            vec![stage.clone(), stage],
+        ];
+        let mut operation = conflicts
+            .into_iter()
+            .zip(2..)
+            .map(|(ops, retry)| {
+                submit(
+                    self.batch(retry, ops),
+                    Expected::Refused(Refusal::InvalidMutation { mutation: 1 }),
+                )
+            })
+            .collect::<Vec<_>>();
+        operation.push(read(None, describe(&base), described(&base, None)));
+        let duplicates = Vector {
+            name: "C2 two Defines or Stages of the same table refuse the whole batch",
+            features: &[STAGE_LEASE, DESCRIBE],
+            setup: vec![self.batch(1, vec![define(&base)])],
+            operation,
+        };
+        vec![lifecycle, expiry, duplicates]
+    }
+
+    fn activation(&self) -> Vector {
+        let base = self.def("activation");
+        let target = with_text(&base);
+        let until = self.time(90);
+        Vector {
+            name: "C3 ranked reads use only active coverage at the activation cut",
+            features: &[REPAIR, STAGE_LEASE, DESCRIBE],
+            setup: vec![self.batch(1, vec![define(&base), put(&base, row(HERE, 1, "fox"))])],
+            operation: vec![
+                applied(
+                    self.batch(2, vec![stage(&target, b"builder", until)]),
+                    "staged",
+                ),
+                read(
+                    Some("staged"),
+                    ranked(&base),
+                    Expected::Read(ReadAnswer::InvalidQuery),
+                ),
+                read(
+                    Some("staged"),
+                    rows(&base),
+                    cells(HERE, 1, [("body", Value::Utf8("fox".into()))]),
+                ),
+                Check {
+                    operation: Operation::AwaitCoverage {
+                        query: describe(&base),
+                        until,
+                    },
+                    expected: Expected::Done,
+                },
+                applied(
+                    self.batch(
+                        3,
+                        vec![
+                            put(&base, row(HERE, 1, "dog")),
+                            put(&base, row(HERE, 2, "fox")),
+                        ],
+                    ),
+                    "changed_while_staged",
+                ),
+                applied(self.batch(4, vec![define(&target)]), "activated"),
+                applied(
+                    self.batch(5, vec![put(&base, row(HERE, 3, "fox"))]),
+                    "after_activation",
+                ),
+                read(
+                    Some("activated"),
+                    ranked(&base),
+                    cells(HERE, 2, [("body", Value::Utf8("fox".into()))]),
+                ),
+                read(
+                    Some("changed_while_staged"),
+                    ranked(&base),
+                    Expected::Read(ReadAnswer::InvalidQuery),
+                ),
+                read(Some("activated"), describe(&base), described(&target, None)),
+            ],
+        }
+    }
+
+    fn place_closure(&self) -> Vector {
+        let mut def = with_text(&self.def("place_closure"));
+        def.indexes.push(total_index(OnExpire::Drop));
+        let selection = Selection {
+            table: def.table.clone(),
+            places: BTreeSet::from([HERE.to_vec()]),
+            families: BTreeSet::new(),
+            filter: None,
+            ids_only: false,
+        };
+        let due_time = self.time(5);
+        let key = (HERE.to_vec(), vec![1]);
+        let update = self.batch(
+            2,
+            vec![
+                put(&def, row(HERE, 1, "fox")),
+                put(&def, row(THERE, 1, "fox")),
+                deadline(&def, HERE, 1, "run", due_time),
+                deadline(&def, THERE, 1, "run", due_time),
+            ],
+        );
+        let expected = || cells(HERE, 1, [("body", Value::Utf8("fox".into()))]);
+        let mut by_family = rows(&def);
+        by_family.predicate.places.clear();
+        by_family.predicate.families.insert(b"tenant".to_vec());
+        Vector {
+            name: "C4 place closure of rows, ranking, aggregates, change images and row dues",
+            features: &["typed.family-admission"],
+            setup: vec![],
+            operation: vec![
+                applied(
+                    self.batch(
+                        1,
+                        vec![
+                            define(&def),
+                            put(&def, row(HERE, 1, "old")),
+                            put(&def, row(THERE, 1, "old")),
+                        ],
+                    ),
+                    "before",
+                ),
+                applied(update, "after"),
+                read(Some("after"), rows(&def), expected()),
+                read(Some("after"), by_family, expected()),
+                read(Some("after"), ranked(&def), expected()),
+                read(
+                    Some("after"),
+                    shape(&def, Shape::Count),
+                    Expected::Read(ReadAnswer::Count(1)),
+                ),
+                read(
+                    Some("after"),
+                    shape(
+                        &def,
+                        Shape::Aggregate {
+                            group_by: vec!["body".into()],
+                            measures: vec![Measure::Count],
+                        },
+                    ),
+                    Expected::Read(ReadAnswer::Groups(vec![Group {
+                        key: vec![Value::Utf8("fox".into())],
+                        measures: vec![Value::Int64(1)],
+                    }])),
+                ),
+                read(Some("after"), total(&def, None), count(1)),
+                Check {
+                    operation: Operation::Changes {
+                        after: "before",
+                        through: "after",
+                        selection,
+                    },
+                    expected: Expected::Changes(vec![key]),
+                },
+                Check {
+                    operation: Operation::Dues {
+                        table: def.table.clone(),
+                        place: HERE.to_vec(),
+                        through: due_time,
+                    },
+                    expected: Expected::Dues(vec![Due {
+                        place: HERE.to_vec(),
+                        id: vec![1],
+                        role: "run".into(),
+                    }]),
+                },
+                Check {
+                    operation: Operation::Dues {
+                        table: def.table.clone(),
+                        place: THERE.to_vec(),
+                        through: due_time,
+                    },
+                    expected: Expected::Dues(vec![Due {
+                        place: THERE.to_vec(),
+                        id: vec![1],
+                        role: "run".into(),
+                    }]),
+                },
+            ],
+        }
+    }
+
+    fn ranked_place_closure(&self) -> Vector {
+        let mut def = with_text(&self.def("ranked_place_closure"));
+        def.columns.push(column(
+            "embedding",
+            ColumnType::Vector { dims: 2 },
+            false,
+            None,
+        ));
+        def.columns
+            .push(column("point", ColumnType::Point, false, None));
+        def.indexes.extend([
+            IndexDef {
+                name: "by_embedding".into(),
+                kind: IndexKind::Vector {
+                    column: "embedding".into(),
+                    filter_fields: vec![],
+                    recall: None,
+                    model: None,
+                    router: Default::default(),
+                },
+            },
+            IndexDef {
+                name: "by_point".into(),
+                kind: IndexKind::Spatial {
+                    column: "point".into(),
+                    partition_fields: vec![],
+                },
+            },
+        ]);
+        let make_row = |place, label, vector, lon| {
+            let mut row = row(place, 1, label);
+            row.columns
+                .insert("embedding".into(), Term::Value(Value::Vector(vector)));
+            row.columns.insert(
+                "point".into(),
+                Term::Value(Value::Point {
+                    lon: F64(lon),
+                    lat: F64(0.0),
+                }),
+            );
+            put(&def, row)
+        };
+        let project = Projection::Columns(["body".into()].into());
+        let vector = vec![F32(1.0), F32(0.0)];
+        let vector_probe = VectorProbe {
+            index: "by_embedding".into(),
+            vector: vector.clone(),
+            near: None,
+            limit: 32,
+        };
+        let expected = || cells(HERE, 1, [("body", Value::Utf8("fox here".into()))]);
+        Vector {
+            name: "C4 vector, fused and spatial answers stay within their selected place",
+            features: &[],
+            setup: vec![self.batch(
+                1,
+                vec![
+                    define(&def),
+                    make_row(HERE, "fox here", vec![F32(0.0), F32(1.0)], 1.0),
+                    make_row(THERE, "fox there", vector.clone(), 0.0),
+                ],
+            )],
+            operation: vec![
+                read(
+                    None,
+                    shape(
+                        &def,
+                        Shape::Vector {
+                            index: vector_probe.index.clone(),
+                            vector,
+                            near: None,
+                            project: project.clone(),
+                            limit: 32,
+                            after: None,
+                        },
+                    ),
+                    expected(),
+                ),
+                read(
+                    None,
+                    shape(
+                        &def,
+                        Shape::Spatial {
+                            index: "by_point".into(),
+                            area: SpatialArea::Knn {
+                                lon: F64(0.0),
+                                lat: F64(0.0),
+                            },
+                            project: project.clone(),
+                            limit: 32,
+                            after: None,
+                        },
+                    ),
+                    expected(),
+                ),
+                read(
+                    None,
+                    shape(
+                        &def,
+                        Shape::Fuse {
+                            text: TextProbe {
+                                index: "by_body".into(),
+                                query: "fox".into(),
+                                limit: 32,
+                            },
+                            vector: vector_probe,
+                            project,
+                            limit: 32,
+                            after: None,
+                        },
+                    ),
+                    expected(),
+                ),
+            ],
+        }
+    }
+
+    fn bounded_add(&self) -> Vector {
+        let mut def = self.def("counter");
+        def.columns = vec![column("n", ColumnType::Int64, false, None)];
+        let counter = |place, delta| Mutation::Add(add(&def, place, "n", delta, Overflow::Clamp));
+        Vector {
+            name: "C4 bounded add keeps counters of the same id distinct by place",
+            features: &["typed.place-keyed-bounded-add"],
+            setup: vec![self.batch(1, vec![define(&def)])],
+            operation: vec![
+                submit(
+                    self.batch(2, vec![counter(HERE, 9), counter(THERE, 2)]),
+                    Expected::Applied {
+                        mark: "added",
+                        adds: vec![9, 2],
+                    },
+                ),
+                submit(
+                    self.batch(3, vec![counter(HERE, 4)]),
+                    Expected::Applied {
+                        mark: "clamped",
+                        adds: vec![1],
+                    },
+                ),
+                read(
+                    Some("clamped"),
+                    rows(&def),
+                    cells(HERE, 1, [("n", Value::Int64(10))]),
+                ),
+                read(
+                    Some("clamped"),
+                    Query {
+                        predicate: predicate(&def, THERE),
+                        ..rows(&def)
+                    },
+                    cells(THERE, 1, [("n", Value::Int64(2))]),
+                ),
+            ],
+        }
+    }
+
+    fn answer_guard(&self) -> Vector {
+        let mut def = self.def("answer_guard");
+        def.indexes.push(IndexDef {
+            name: "ordered_body".into(),
+            kind: IndexKind::Ordered {
+                columns: vec!["body".into()],
+            },
+        });
+        let another = row(HERE, 2, "another");
+        let query = shape(&def, Shape::Count);
+        let stable = self.batch(2, vec![put(&def, row(HERE, 1, "replacement"))]);
+        Vector {
+            name: "C4 answer guard observes changes to the complete count",
+            features: &["typed.answer-guards"],
+            setup: vec![self.batch(1, vec![define(&def), put(&def, row(HERE, 1, "old"))])],
+            operation: vec![
+                Check {
+                    operation: Operation::AnswerGuard {
+                        query: query.clone(),
+                        intervening: stable,
+                        check: self.batch(3, vec![]),
+                    },
+                    expected: Expected::Validated,
+                },
+                Check {
+                    operation: Operation::AnswerGuard {
+                        query,
+                        intervening: self.batch(4, vec![put(&def, another)]),
+                        check: self.batch(5, vec![]),
+                    },
+                    expected: Expected::Refused(Refusal::AssertFailed { guard: 0 }),
+                },
+            ],
+        }
+    }
+
+    fn total_frames(&self) -> Vec<Vector> {
+        let make = |name, table, on_expire, moving| {
+            let mut def = self.def(table);
+            def.indexes.push(total_index(on_expire));
+            def.valid_time = moving;
+            def.expires = !moving;
+            let boundary = self.time(120);
+            let mut row = row(HERE, 1, "event");
+            if moving {
+                row.valid_from = Some(Instant::At(self.time(0).0));
+                row.valid_to = Some(Instant::At(boundary.0));
+            } else {
+                row.expires = Some(Instant::At(boundary.0));
+            }
+            let frame = |live_at| {
+                let mut query = total(
+                    &def,
+                    Some(TotalFrame {
+                        live_at,
+                        moving_valid_time: moving,
+                    }),
+                );
+                if moving {
+                    query.predicate.valid = ValidSelect::At(live_at.0);
+                }
+                query
+            };
+            let mut operation = vec![
+                applied(self.batch(2, vec![put(&def, row)]), "fixed_cut"),
+                read(
+                    Some("fixed_cut"),
+                    frame(Timestamp(boundary.0 - 1)),
+                    count(1),
+                ),
+                read(
+                    Some("fixed_cut"),
+                    frame(boundary),
+                    count(u64::from(on_expire == OnExpire::Fold)),
+                ),
+                read(
+                    Some("fixed_cut"),
+                    frame(Timestamp(boundary.0 + 1)),
+                    count(u64::from(on_expire == OnExpire::Fold)),
+                ),
+            ];
+            if moving {
+                let mut missing_instant = frame(Timestamp(boundary.0 - 1));
+                missing_instant.predicate.valid = ValidSelect::All;
+                operation.push(read(
+                    Some("fixed_cut"),
+                    missing_instant,
+                    Expected::Read(ReadAnswer::InvalidQuery),
+                ));
+            }
+            Vector {
+                name,
+                features: if on_expire == OnExpire::Fold {
+                    &[FRAME, "typed.on-expire-fold"]
+                } else {
+                    &[FRAME]
+                },
+                setup: vec![self.batch(1, vec![define(&def)])],
+                operation,
+            }
+        };
+        vec![
+            make(
+                "C5 live_at excludes expiry at a fixed system cut",
+                "total_live",
+                OnExpire::Drop,
+                false,
+            ),
+            make(
+                "C5 moving valid time crosses the exclusive end at a fixed system cut",
+                "total_moving",
+                OnExpire::Drop,
+                true,
+            ),
+            make(
+                "C5 fold preserves the total beyond expiry",
+                "total_fold",
+                OnExpire::Fold,
+                false,
+            ),
+        ]
+    }
+
+    fn refusals(&self) -> Vec<Vector> {
+        let def = self.def("refusals");
+        let missing = self.def("missing");
+        let mut changed = def.clone();
+        changed.columns[0].ty = ColumnType::Int64;
+        let mut counter = self.def("refusal_counter");
+        counter.expires = true;
+        counter.columns = vec![column("n", ColumnType::Int64, false, None)];
+        let mut expired = row(HERE, 1, "");
+        expired.columns = [("n".into(), Term::Value(Value::Int64(1)))].into();
+        expired.expires = Some(Instant::CommitTime { plus_micros: 0 });
+        let mut future_guard = self.batch(10, vec![]);
+        future_guard.guards.push(Guard::Unchanged {
+            predicate: predicate(&def, HERE),
+            since: u64::MAX,
+        });
+        let mut invalid_witness = self.batch(11, vec![]);
+        invalid_witness.guards.push(Guard::Answer {
+            sealed: vec![0; 32],
+        });
+        let mut late = self.batch(12, vec![put(&def, row(HERE, 2, "late"))]);
+        late.within = Some(HistoryWindow::Before(self.time(-60)));
+
+        vec![Vector {
+            name: "C6 engine refusals preserve the cause, ordinal and table",
+            features: &[],
+            setup: vec![self.batch(
+                1,
+                vec![
+                    define(&def),
+                    define(&counter),
+                    put(&def, row(HERE, 1, "before")),
+                ],
+            )],
+            operation: vec![
+                submit(
+                    self.batch(
+                        2,
+                        vec![Mutation::Delete {
+                            table: missing.table.clone(),
+                            place: HERE.to_vec(),
+                            id: vec![1],
+                        }],
+                    ),
+                    Expected::Refused(Refusal::UnknownTable {
+                        table: missing.table.clone(),
+                    }),
+                ),
+                submit(
+                    self.batch(3, vec![define(&changed)]),
+                    Expected::Refused(Refusal::IncompatibleDefinition {
+                        mutation: 0,
+                        table: def.table.clone(),
+                    }),
+                ),
+                submit(
+                    self.batch(
+                        4,
+                        vec![Mutation::Add(add(&def, HERE, "body", 1, Overflow::Refuse))],
+                    ),
+                    Expected::Refused(Refusal::CounterType { mutation: 0 }),
+                ),
+                submit(
+                    self.batch(
+                        5,
+                        vec![Mutation::Add(add(
+                            &counter,
+                            HERE,
+                            "n",
+                            11,
+                            Overflow::Refuse,
+                        ))],
+                    ),
+                    Expected::Refused(Refusal::CounterBound { mutation: 0 }),
+                ),
+                submit(
+                    self.batch(6, vec![put(&counter, expired)]),
+                    Expected::Refused(Refusal::Expired { mutation: 0 }),
+                ),
+                submit(
+                    self.batch(7, vec![deadline(&def, HERE, 2, "run", self.time(90))]),
+                    Expected::Refused(Refusal::RowAbsent { mutation: 0 }),
+                ),
+                applied(
+                    self.batch(8, vec![put(&def, row(HERE, 1, "changed"))]),
+                    "changed",
+                ),
+                submit(
+                    self.batch(8, vec![put(&def, row(HERE, 1, "different"))]),
+                    Expected::Refused(Refusal::KeyConflict),
+                ),
+                applied(
+                    self.batch(
+                        9,
+                        vec![Mutation::Erase(EraseUnits {
+                            units: [def.table.name.as_bytes().to_vec()].into(),
+                            permit: [1; 32],
+                            hold: None,
+                        })],
+                    ),
+                    "erased",
+                ),
+                submit(
+                    future_guard,
+                    Expected::FutureBasis {
+                        guard: 0,
+                        at_least: "erased",
+                    },
+                ),
+                submit(
+                    invalid_witness,
+                    Expected::Refused(Refusal::InvalidReadWitness),
+                ),
+                submit(
+                    late,
+                    Expected::Refused(Refusal::OutsideWindow(WindowSide::Late)),
+                ),
+                submit(
+                    self.batch(13, vec![put(&def, row(HERE, 1, "erased"))]),
+                    Expected::Refused(Refusal::Erased {
+                        mutation: 0,
+                        unit: def.table.name.as_bytes().to_vec(),
+                    }),
+                ),
+            ],
+        }]
+    }
+
+    fn retention(&self) -> Vector {
+        let def = self.def("retention");
+        let expected = || cells(HERE, 1, [("body", Value::Utf8("pinned".into()))]);
+        Vector {
+            name: "C7 a pinned fork keeps the pre-drop generation",
+            features: &[],
+            setup: vec![self.batch(1, vec![define(&def)])],
+            operation: vec![
+                applied(
+                    self.batch(2, vec![put(&def, row(HERE, 1, "pinned"))]),
+                    "pinned",
+                ),
+                Check {
+                    operation: Operation::Fork { at: "pinned" },
+                    expected: Expected::Done,
+                },
+                applied(
+                    self.batch(
+                        3,
+                        vec![Mutation::DropTable {
+                            table: def.table.clone(),
+                            permit: [1; 32],
+                        }],
+                    ),
+                    "dropped",
+                ),
+                read(
+                    Some("dropped"),
+                    rows(&def),
+                    Expected::Read(ReadAnswer::UnknownTable),
+                ),
+                Check {
+                    operation: Operation::RaiseFloor { through: "dropped" },
+                    expected: Expected::FloorPinnedAt("pinned"),
+                },
+                read(Some("pinned"), rows(&def), expected()),
+                applied(
+                    self.batch(
+                        4,
+                        vec![define(&def), put(&def, row(HERE, 2, "new generation"))],
+                    ),
+                    "recreated",
+                ),
+                read(
+                    Some("recreated"),
+                    rows(&def),
+                    cells(HERE, 2, [("body", Value::Utf8("new generation".into()))]),
+                ),
+                Check {
+                    operation: Operation::Read {
+                        database: Database::Fork,
+                        at: None,
+                        query: rows(&def),
+                    },
+                    expected: expected(),
+                },
+            ],
+        }
+    }
+}
+
+fn column(name: &str, ty: ColumnType, nullable: bool, backfill: Option<Value>) -> ColumnDef {
+    ColumnDef {
+        name: name.into(),
+        ty,
+        nullable,
+        backfill,
+    }
+}
+
+fn define(def: &TableDef) -> Mutation {
+    Mutation::Define(def.clone())
+}
+
+fn row(place: &[u8], id: u8, body: &str) -> PutRow {
+    PutRow {
+        id: vec![id],
+        place: place.to_vec(),
+        units: BTreeSet::new(),
+        valid_from: None,
+        valid_to: None,
+        expires: None,
+        columns: [("body".into(), Term::Value(Value::Utf8(body.into())))].into(),
+    }
+}
+
+fn put(def: &TableDef, mut row: PutRow) -> Mutation {
+    row.units.insert(def.table.name.as_bytes().to_vec());
+    Mutation::Put {
+        table: def.table.clone(),
+        row,
+    }
+}
+
+fn deadline(def: &TableDef, place: &[u8], id: u8, role: &str, at: Timestamp) -> Mutation {
+    Mutation::RowDeadline(RowDeadlineEdit {
+        address: RowDeadlineAddress {
+            key: Key {
+                table: def.table.table_ref(),
+                bytes: Bytes::from(row_key(place, &[id])),
+            },
+            role: role.into(),
+        },
+        edit: Edit::Set { at_micros: at.0 },
+    })
+}
+
+fn add(def: &TableDef, place: &[u8], column: &str, delta: i64, overflow: Overflow) -> BoundedAdd {
+    BoundedAdd {
+        table: def.table.clone(),
+        place: place.to_vec(),
+        id: vec![1],
+        column: column.into(),
+        delta,
+        min: 0,
+        max: 10,
+        overflow,
+        expires: None,
+        units_on_create: BTreeSet::new(),
+    }
+}
+
+fn text_index() -> IndexDef {
+    IndexDef {
+        name: "by_body".into(),
+        kind: IndexKind::Text {
+            column: "body".into(),
+            analyzer: Default::default(),
+            filter_fields: vec![],
+        },
+    }
+}
+
+fn with_text(base: &TableDef) -> TableDef {
+    let mut def = base.clone();
+    def.indexes.push(text_index());
+    def
+}
+
+fn total_index(on_expire: OnExpire) -> IndexDef {
+    IndexDef {
+        name: "total".into(),
+        kind: IndexKind::Total {
+            group_by: vec![],
+            sums: vec![],
+            keeps_erased: on_expire == OnExpire::Fold,
+            overflow: Overflow::Refuse,
+            on_expire,
+        },
+    }
+}
+
+fn stage(def: &TableDef, owner: &[u8], expires_at: Timestamp) -> Mutation {
+    Mutation::Stage {
+        table: def.table.clone(),
+        def: def.clone(),
+        lease: StageLease {
+            owner: owner.to_vec(),
+            expires_at_micros: expires_at.0,
+        },
+    }
+}
+
+fn predicate(def: &TableDef, place: &[u8]) -> Predicate {
+    Predicate {
+        table: def.table.clone(),
+        places: BTreeSet::from([place.to_vec()]),
+        families: BTreeSet::new(),
+        valid: ValidSelect::All,
+        filter: None,
+    }
+}
+
+fn shape(def: &TableDef, shape: Shape) -> Query {
+    Query {
+        predicate: predicate(def, HERE),
+        shape,
+        staged: Default::default(),
+        section_after: None,
+    }
+}
+
+fn rows(def: &TableDef) -> Query {
+    shape(
+        def,
+        Shape::Rows {
+            project: Projection::All,
+            order: vec![],
+            limit: 32,
+            after: None,
+        },
+    )
+}
+
+fn ranked(def: &TableDef) -> Query {
+    shape(
+        def,
+        Shape::Text {
+            index: "by_body".into(),
+            query: "fox".into(),
+            project: Projection::All,
+            limit: 32,
+            after: None,
+        },
+    )
+}
+
+fn total(def: &TableDef, frame: Option<TotalFrame>) -> Query {
+    shape(
+        def,
+        Shape::Total {
+            index: "total".into(),
+            group: vec![],
+            frame,
+        },
+    )
+}
+
+fn describe(def: &TableDef) -> Query {
+    rtdb_typed::read::Read::Describe {
+        table: def.table.clone(),
+    }
+    .into()
+}
+
+fn read(at: Option<Mark>, query: Query, expected: Expected) -> Check {
+    Check {
+        operation: Operation::Read {
+            database: Database::Parent,
+            at,
+            query,
+        },
+        expected,
+    }
+}
+
+fn described(def: &TableDef, stage: Option<Stage>) -> Expected {
+    Expected::Described {
+        def: def.clone(),
+        added: BTreeMap::new(),
+        stage,
+    }
+}
+
+fn submit(batch: Batch, expected: Expected) -> Check {
+    Check {
+        operation: Operation::Submit(batch),
+        expected,
+    }
+}
+
+fn applied(batch: Batch, mark: Mark) -> Check {
+    submit(batch, Expected::Applied { mark, adds: vec![] })
+}
+
+fn cells<const N: usize>(place: &[u8], id: u8, columns: [(&str, Value); N]) -> Expected {
+    let columns = columns
+        .into_iter()
+        .map(|(name, value)| (name.into(), value))
+        .collect();
+    Expected::Rows {
+        cells: vec![(place.to_vec(), vec![id], columns)],
+    }
+}
+
+fn count(count: u64) -> Expected {
+    Expected::Read(ReadAnswer::Total {
+        count,
+        sums: vec![],
+    })
+}

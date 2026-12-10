@@ -1,0 +1,463 @@
+//! Runner for a disposable database on a real RTDB adapter server.
+
+mod submit;
+
+use std::{
+    collections::BTreeMap,
+    time::{Duration, SystemTime},
+};
+
+use bytes::Bytes;
+use futures::stream;
+use prost::Message as _;
+use rtdb_adapter_api::{
+    CellClient, DataClient,
+    cell::v1 as cell,
+    data::v1::{self as wire, refusal::Reason},
+    typed,
+};
+use rtdb_typed::{
+    changes::ChangeAction,
+    interest::Selection,
+    model::{Defined, TableName},
+    query::{Answer, Query},
+};
+use rtdb_value::{
+    place::{place_key_range, split_key},
+    timestamp::Timestamp,
+};
+use tokio_stream::wrappers::ReceiverStream;
+use tonic::{Request, Status, metadata::AsciiMetadataValue, transport::Channel};
+use uuid::Uuid;
+
+use crate::{Batch, Change, Database, Decision, Due, Read, ReadAnswer, Result, Runner};
+
+#[derive(Clone)]
+pub struct Target {
+    pub name: String,
+    pub id: [u8; 16],
+    pub writer_epoch: Option<u64>,
+}
+
+#[derive(Clone, Default)]
+pub struct Metadata {
+    pub authorization: Option<AsciiMetadataValue>,
+    pub capability_chain: Option<AsciiMetadataValue>,
+}
+
+pub struct Adapter {
+    data: DataClient<Channel>,
+    cell: CellClient<Channel>,
+    metadata: Metadata,
+    target: Target,
+    child: Option<Target>,
+    scope: Uuid,
+    features: AsciiMetadataValue,
+    definitions: BTreeMap<TableName, Defined>,
+    receipts: BTreeMap<u64, (wire::Cut, wire::SealEvidence)>,
+}
+
+impl Adapter {
+    pub fn new(
+        channel: Channel,
+        target: Target,
+        metadata: Metadata,
+        features: &[&str],
+    ) -> Result<Self> {
+        Ok(Self {
+            data: DataClient::new(channel.clone()),
+            cell: CellClient::new(channel),
+            metadata,
+            target,
+            child: None,
+            scope: Uuid::new_v4(),
+            features: features.join(",").parse()?,
+            definitions: BTreeMap::new(),
+            receipts: BTreeMap::new(),
+        })
+    }
+
+    fn request<T>(&self, body: T) -> Request<T> {
+        let mut request = Request::new(body);
+        let headers = request.metadata_mut();
+        if let Some(authorization) = &self.metadata.authorization {
+            headers.insert("authorization", authorization.clone());
+        }
+        if let Some(chain) = &self.metadata.capability_chain {
+            headers.insert("x-rtdb-capability-chain", chain.clone());
+        }
+        if !self.features.is_empty() {
+            headers.insert("x-rtdb-require", self.features.clone());
+        }
+        request
+    }
+}
+
+impl Runner for Adapter {
+    async fn submit(&mut self, batch: &Batch) -> Result<Decision> {
+        self.submit_batch(batch).await
+    }
+
+    async fn read(&mut self, database: Database, at: Option<u64>, query: &Query) -> Result<Read> {
+        let target = match database {
+            Database::Parent => &self.target,
+            Database::Fork => self.child.as_ref().ok_or("adapter fork was not attached")?,
+        };
+        let request = self.request(wire::ReadRequest {
+            database: target.name.clone(),
+            database_id: Some(Bytes::copy_from_slice(&target.id)),
+            writer_epoch: target.writer_epoch,
+            at,
+            queries: vec![typed::query_to_wire(query, None)?],
+            require_cut_evidence: false,
+            seal_evidence: wire::SealKind::Covering as i32,
+            min_cut: None,
+            wait_millis: 10_000,
+            report_work: false,
+        });
+        let mut stream = match self.data.read(request).await {
+            Ok(reply) => reply.into_inner(),
+            Err(status) => return refused_read(status_reason(&status)?, query, at),
+        };
+        let reply = match stream.message().await {
+            Ok(reply) => reply.ok_or("empty adapter read stream")?,
+            Err(status) => return refused_read(status_reason(&status)?, query, at),
+        };
+        if reply.database_id.as_ref() != target.id {
+            return Err("adapter read names another database".into());
+        }
+        let page = match reply.outcome.ok_or("missing adapter read outcome")? {
+            wire::read_reply::Outcome::Page(page) => page,
+            wire::read_reply::Outcome::Refusal(refusal) => {
+                return refused_read(
+                    refusal.reason.ok_or("read refusal lacks its reason")?,
+                    query,
+                    at,
+                );
+            }
+        };
+        if !page.complete || stream.message().await?.is_some() {
+            return Err("expected one complete adapter read page".into());
+        }
+        let cut = page.cut.ok_or("read page lacks its cut")?;
+        let [answer]: [_; 1] = page
+            .answers
+            .try_into()
+            .map_err(|_| "expected one read answer")?;
+        let def = match answer.answer.as_ref() {
+            Some(wire::answer::Answer::Described(described)) => typed::described(described)?.def,
+            _ => {
+                let wire_def = page
+                    .definitions
+                    .iter()
+                    .find(|def| {
+                        def.table.as_ref().is_some_and(|table| {
+                            table.schema == query.predicate.table.schema
+                                && table.name == query.predicate.table.name
+                        })
+                    })
+                    .ok_or("missing read table definition")?;
+                typed::definition(wire_def)?.def
+            }
+        };
+        let decoded = typed::answer(&def, &answer)?;
+        let answer = match decoded.answer {
+            Answer::Rows { rows, resume: None } => {
+                ReadAnswer::Rows(rows.into_iter().map(|(row, _)| row).collect())
+            }
+            Answer::Ranked(page) if page.resume.is_none() => {
+                ReadAnswer::Ranked(page.rows.into_iter().map(|((row, _), _)| row).collect())
+            }
+            Answer::Nearest { page, .. } if page.resume.is_none() => {
+                ReadAnswer::Nearest(page.rows.into_iter().map(|((row, _), _)| row).collect())
+            }
+            Answer::Fused { page, .. } if page.resume.is_none() => {
+                ReadAnswer::Fused(page.rows.into_iter().map(|(hit, _)| hit.row.0).collect())
+            }
+            Answer::Count(value) => ReadAnswer::Count(value),
+            Answer::Groups(groups) => ReadAnswer::Groups(groups),
+            Answer::Total { count, sums } => ReadAnswer::Total { count, sums },
+            Answer::Described(description) => ReadAnswer::Described(description),
+            other => return Err(format!("unexpected adapter read answer {other:?}").into()),
+        };
+        Ok(Read {
+            position: cut.position,
+            answer,
+            recorded_answer: decoded.recorded_answer.map(|seal| seal.to_vec()),
+        })
+    }
+
+    async fn changes(
+        &mut self,
+        after: u64,
+        through: u64,
+        selection: &Selection,
+    ) -> Result<Vec<Change>> {
+        use wire::{changes_command::Command, changes_reply::Outcome};
+        let (send, receive) = tokio::sync::mpsc::channel(2);
+        send.send(wire::ChangesCommand {
+            command: Some(Command::Open(wire::ChangesOpen {
+                database_id: Bytes::copy_from_slice(&self.target.id),
+                after,
+                limit_groups: 32,
+                require_seal_evidence: false,
+                seal_evidence: wire::SealKind::Covering as i32,
+                database: self.target.name.clone(),
+                event_pages: None,
+            })),
+        })
+        .await?;
+        send.send(wire::ChangesCommand {
+            command: Some(Command::RegisterInterest(wire::RegisterInterest {
+                interest: Some(wire::Interest {
+                    id: 1,
+                    target: Some(wire::interest::Target::Selection(typed::selection_to_wire(
+                        selection,
+                    ))),
+                }),
+                authority: Some(wire::InterestAuthority {
+                    capability_chain: self
+                        .metadata
+                        .capability_chain
+                        .as_ref()
+                        .map_or_else(Bytes::new, |value| {
+                            Bytes::copy_from_slice(value.as_encoded_bytes())
+                        }),
+                    writer_epoch: self.target.writer_epoch,
+                }),
+            })),
+        })
+        .await?;
+        let request = self.request(ReceiverStream::new(receive));
+        let mut feed = self.data.changes(request).await?.into_inner();
+        let mut rows = Vec::new();
+        loop {
+            let reply = feed
+                .message()
+                .await?
+                .ok_or("adapter changes ended before its bound")?;
+            match reply.outcome.ok_or("missing changes outcome")? {
+                Outcome::Registered(registered)
+                    if registered.id == 1 && registered.after == after => {}
+                Outcome::Page(page) => {
+                    let end = page.through.ok_or("changes page lacks its bound")?.position;
+                    for group in page.groups.iter().filter(|group| group.at <= through) {
+                        for event in typed::changes::from_wire(group, &self.definitions)?.events {
+                            if event.interest != 1 {
+                                return Err("unexpected changes interest".into());
+                            }
+                            let typed::changes::HostedChange::Row(change) = event.change else {
+                                return Err("unexpected non-row change".into());
+                            };
+                            if change.table != selection.table {
+                                return Err("change names another table".into());
+                            }
+                            let after = match change.action {
+                                ChangeAction::Put(row) => Some(row),
+                                ChangeAction::Delete => None,
+                                other => {
+                                    return Err(
+                                        format!("unexpected change action {other:?}").into()
+                                    );
+                                }
+                            };
+                            rows.push(Change {
+                                place: change.place,
+                                id: change.id,
+                                before: change.before,
+                                after,
+                            });
+                        }
+                    }
+                    if end >= through && page.through_event.is_none() {
+                        return Ok(rows);
+                    }
+                }
+                other => return Err(format!("unexpected changes outcome {other:?}").into()),
+            }
+        }
+    }
+
+    async fn dues(
+        &mut self,
+        table: &TableName,
+        place: &[u8],
+        through: Timestamp,
+    ) -> Result<Vec<Due>> {
+        use wire::pending_row_dues_reply::Outcome;
+        self.wait_until(through).await?;
+        let (start, end) = place_key_range(place).ok_or("invalid due range place")?;
+        let query = wire::PendingRowDuesRequest {
+            database_id: Bytes::copy_from_slice(&self.target.id),
+            range: Some(wire::KeyRange {
+                table: Some(typed::table_to_wire(table)),
+                start: start.into(),
+                end: end.map(Into::into),
+            }),
+            continuation: None,
+            limit: 32,
+            writer_epoch: self.target.writer_epoch,
+        };
+        let until = tokio::time::Instant::now() + Duration::from_secs(30);
+        loop {
+            let request = self.request(query.clone());
+            let reply = self.data.pending_row_dues(request).await?.into_inner();
+            let Some(Outcome::Page(page)) = reply.outcome else {
+                return Err(format!("unexpected due reply {reply:?}").into());
+            };
+            if !matches!(
+                page.remainder,
+                Some(wire::pending_row_dues_page::Remainder::Complete(_))
+            ) {
+                return Err("unexpected due continuation".into());
+            }
+            if !page.dues.is_empty() || tokio::time::Instant::now() >= until {
+                return page
+                    .dues
+                    .into_iter()
+                    .map(|due| {
+                        let address = due.address.ok_or("missing due address")?;
+                        if typed::table(address.table.as_ref())? != *table {
+                            return Err("due names another table".into());
+                        }
+                        let (place, id) = split_key(&address.row_key).ok_or("invalid due key")?;
+                        Ok(Due {
+                            place: place.to_vec(),
+                            id: id.to_vec(),
+                            role: address.purpose,
+                        })
+                    })
+                    .collect();
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    }
+
+    async fn await_coverage(&mut self, query: &Query, until: Timestamp) -> Result<()> {
+        loop {
+            let read = self.read(Database::Parent, None, query).await?;
+            let ReadAnswer::Described(description) = read.answer else {
+                return Err("expected Describe".into());
+            };
+            let [stage] = description.staged.as_slice() else {
+                return Err("expected one live stage".into());
+            };
+            if stage.coverage.complete() {
+                return Ok(());
+            }
+            if now() >= until {
+                return Err(format!(
+                    "stage never reached complete coverage: {:?}",
+                    stage.coverage
+                )
+                .into());
+            }
+            tokio::time::sleep(Duration::from_millis(250)).await;
+        }
+    }
+
+    async fn wait_until(&mut self, time: Timestamp) -> Result<()> {
+        let remaining = time.0.saturating_sub(now().0);
+        if let Ok(remaining) = u64::try_from(remaining) {
+            tokio::time::sleep(Duration::from_micros(remaining)).await;
+        }
+        Ok(())
+    }
+
+    async fn raise_floor(&mut self, through: u64) -> Result<u64> {
+        let request = self.request(wire::RaiseFloorRequest {
+            database: self.target.name.clone(),
+            database_id: Bytes::copy_from_slice(&self.target.id),
+            writer_epoch: self.target.writer_epoch,
+            floor: through,
+        });
+        let reply = self.data.raise_floor(request).await?.into_inner();
+        let Some(wire::raise_floor_reply::Outcome::Raised(raised)) = reply.outcome else {
+            return Err(format!("floor raise was refused: {reply:?}").into());
+        };
+        let clamp = raised.clamp.ok_or("raise should be clamped")?;
+        let floor = raised.floor.ok_or("raise lacks its resulting floor")?;
+        if raised.requested != through
+            || clamp.holder != wire::FloorHolder::ForkBirth as i32
+            || clamp.at != raised.raised_to
+            || floor.position != raised.raised_to
+        {
+            return Err("floor was not clamped by the fork birth".into());
+        }
+        Ok(floor.position)
+    }
+
+    async fn fork(&mut self, at: u64) -> Result<()> {
+        let (cut, seal) = self
+            .receipts
+            .get(&at)
+            .cloned()
+            .ok_or("fork requires an exact receipt")?;
+        let id = Uuid::new_v4();
+        let name = format!("conformance-{}", id.simple());
+        let mut key = (now().0 / 1000 - 1_000).to_be_bytes().to_vec();
+        key.extend_from_slice(id.as_bytes());
+        let key = Bytes::from(key);
+        let request = self.request(cell::ForkRequest {
+            retry_key: key.clone(),
+            mode: cell::LifecycleMode::Order as i32,
+            parent_cut: Some(cut),
+            parent_seal: Some(seal),
+            child_database_id: Bytes::copy_from_slice(id.as_bytes()),
+            feed_key: Bytes::new(),
+            filter: vec![],
+        });
+        let reply = self.cell.fork(request).await?.into_inner();
+        if !matches!(reply.outcome, Some(cell::fork_reply::Outcome::Forked(_))) {
+            return Err(format!("fork was refused: {reply:?}").into());
+        }
+        let request = self.request(cell::AttachRequest {
+            child_database_id: Bytes::copy_from_slice(id.as_bytes()),
+            fork_retry_key: key,
+            name: Some(name.clone()),
+            grants: vec![],
+        });
+        let reply = self.cell.attach(request).await?.into_inner();
+        if !matches!(
+            reply.outcome,
+            Some(cell::attach_reply::Outcome::Attached(_))
+        ) {
+            return Err(format!("fork attach was refused: {reply:?}").into());
+        }
+        self.child = Some(Target {
+            name,
+            id: *id.as_bytes(),
+            writer_epoch: None,
+        });
+        Ok(())
+    }
+}
+
+fn refused_read(reason: Reason, query: &Query, at: Option<u64>) -> Result<Read> {
+    let answer = match reason {
+        Reason::UnknownTable(reason)
+            if typed::table(reason.table.as_ref())? == query.predicate.table =>
+        {
+            ReadAnswer::UnknownTable
+        }
+        Reason::InvalidPredicate(_) => ReadAnswer::InvalidQuery,
+        other => return Err(format!("unexpected read refusal {other:?}").into()),
+    };
+    Ok(Read {
+        position: at.unwrap_or(0),
+        answer,
+        recorded_answer: None,
+    })
+}
+
+fn status_reason(status: &Status) -> Result<Reason> {
+    let details = wire::Refusal::decode(status.details()).map_err(|_| status.clone())?;
+    details.reason.ok_or_else(|| status.clone().into())
+}
+
+pub fn now() -> Timestamp {
+    let since_epoch = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .expect("system clock");
+    Timestamp(i64::try_from(since_epoch.as_micros()).expect("system time fits in microseconds"))
+}

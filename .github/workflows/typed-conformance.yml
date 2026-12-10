@@ -1,0 +1,54 @@
+name: RTDB typed conformance
+
+on:
+  workflow_dispatch:
+    inputs:
+      endpoint:
+        description: Adapter URL for a disposable RTDB cell at the workflow revision
+        required: true
+        type: string
+      database:
+        description: Empty scratch database name
+        required: true
+        type: string
+      database_id:
+        description: Scratch database UUID
+        required: true
+        type: string
+      writer_epoch:
+        description: Writer epoch, if the fixture credentials are scoped to one
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: typed-conformance-${{ inputs.database_id }}
+
+jobs:
+  conformance:
+    name: Typed engine and adapter conformance
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      RUST_MIN_STACK: '16777216'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v5
+      - run: rustup toolchain install 1.94.1 --profile minimal
+      - name: Run vectors on MemoryDatabase
+        run: cargo +1.94.1 test --locked -p rtdb-conformance --test conformance
+      - name: Run vectors through the adapter server
+        env:
+          RTDB_CONFORMANCE_ENDPOINT: ${{ inputs.endpoint }}
+          RTDB_CONFORMANCE_DATABASE: ${{ inputs.database }}
+          RTDB_CONFORMANCE_DATABASE_ID: ${{ inputs.database_id }}
+          RTDB_CONFORMANCE_WRITER_EPOCH: ${{ inputs.writer_epoch }}
+          RTDB_CONFORMANCE_AUTHORIZATION: ${{ secrets.RTDB_CONFORMANCE_AUTHORIZATION }}
+          RTDB_CONFORMANCE_CAPABILITY_CHAIN: ${{ secrets.RTDB_CONFORMANCE_CAPABILITY_CHAIN }}
+          RTDB_CONFORMANCE_CA: ${{ secrets.RTDB_CONFORMANCE_CA }}
+          RTDB_CONFORMANCE_CLIENT_CERT: ${{ secrets.RTDB_CONFORMANCE_CLIENT_CERT }}
+          RTDB_CONFORMANCE_CLIENT_KEY: ${{ secrets.RTDB_CONFORMANCE_CLIENT_KEY }}
+        run: cargo +1.94.1 test --locked -p rtdb-conformance --features adapter --lib --test adapter

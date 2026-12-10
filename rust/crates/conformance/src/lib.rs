@@ -1,0 +1,463 @@
+//! Portable data and a shared executor for the typed engine contract.
+//!
+//! Each vector requires an isolated table namespace and a runner starting on its parent database.
+
+#![forbid(unsafe_code)]
+
+#[cfg(feature = "adapter")]
+pub mod adapter;
+mod memory;
+mod refusal;
+mod vectors;
+
+use std::{collections::BTreeMap, future::Future};
+
+use rtdb_typed::{
+    interest::Selection,
+    model::{Row, SectionCoverage, TableDef, TableName, Value},
+    query::{Group, Query},
+    read::Described,
+    submit::{Guard, HistoryWindow, Mutation, Refusal},
+};
+use rtdb_value::timestamp::Timestamp;
+
+pub use memory::Memory;
+pub use refusal::{RefusalKind, refusal_catalogue};
+pub use vectors::vectors;
+
+pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
+pub type Mark = &'static str;
+
+#[derive(Clone, Debug)]
+pub struct Vector {
+    pub name: &'static str,
+    pub features: &'static [&'static str],
+    pub setup: Vec<Batch>,
+    pub operation: Vec<Check>,
+}
+
+/// A batch's assigned time is deterministic in memory.
+/// A hosted writer assigns its own time and judges any request window against that time.
+#[derive(Clone, Debug)]
+pub struct Batch {
+    pub at: Timestamp,
+    pub retry: u8,
+    pub ops: Vec<Mutation>,
+    pub guards: Vec<Guard>,
+    pub within: Option<HistoryWindow>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Check {
+    pub operation: Operation,
+    pub expected: Expected,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Database {
+    Parent,
+    Fork,
+}
+
+#[derive(Clone, Debug)]
+pub enum Operation {
+    Evolution {
+        current: TableDef,
+        proposed: TableDef,
+    },
+    Submit(Batch),
+    Read {
+        database: Database,
+        at: Option<Mark>,
+        query: Query,
+    },
+    AnswerGuard {
+        query: Query,
+        intervening: Batch,
+        check: Batch,
+    },
+    Changes {
+        after: Mark,
+        through: Mark,
+        selection: Selection,
+    },
+    Dues {
+        table: TableName,
+        place: Vec<u8>,
+        through: Timestamp,
+    },
+    AwaitCoverage {
+        query: Query,
+        until: Timestamp,
+    },
+    WaitUntil(Timestamp),
+    Fork {
+        at: Mark,
+    },
+    RaiseFloor {
+        through: Mark,
+    },
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Receipt {
+    pub position: u64,
+    pub digest: [u8; 32],
+    pub adds: Vec<i64>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Decision {
+    Applied(Receipt),
+    Validated,
+    Refused(Refusal),
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum ReadAnswer {
+    Rows(Vec<Row>),
+    Ranked(Vec<Row>),
+    Nearest(Vec<Row>),
+    Fused(Vec<Row>),
+    Count(u64),
+    Groups(Vec<Group>),
+    Total { count: u64, sums: Vec<i128> },
+    Described(Described),
+    InvalidQuery,
+    UnknownTable,
+}
+
+pub struct Read {
+    pub position: u64,
+    pub answer: ReadAnswer,
+    pub recorded_answer: Option<Vec<u8>>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Change {
+    pub place: Vec<u8>,
+    pub id: Vec<u8>,
+    pub before: Vec<Row>,
+    pub after: Option<Row>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Due {
+    pub place: Vec<u8>,
+    pub id: Vec<u8>,
+    pub role: String,
+}
+
+#[derive(Clone, Debug)]
+pub enum Coverage {
+    Observed,
+    GrowsFrom(Mark),
+}
+
+#[derive(Clone, Debug)]
+pub enum Expected {
+    Evolution(Option<TableDef>),
+    Applied {
+        mark: Mark,
+        adds: Vec<i64>,
+    },
+    Replay(Mark),
+    Validated,
+    Refused(Refusal),
+    IndexBuilding {
+        mutation: usize,
+    },
+    FutureBasis {
+        guard: usize,
+        at_least: Mark,
+    },
+    Read(ReadAnswer),
+    Rows {
+        cells: Vec<(Vec<u8>, Vec<u8>, BTreeMap<String, Value>)>,
+    },
+    Described {
+        def: TableDef,
+        added: BTreeMap<String, Mark>,
+        stage: Option<Stage>,
+    },
+    Changes(Vec<(Vec<u8>, Vec<u8>)>),
+    Dues(Vec<Due>),
+    FloorPinnedAt(Mark),
+    Done,
+}
+
+#[derive(Clone, Debug)]
+pub struct Stage {
+    pub remember: Mark,
+    pub name: &'static str,
+    pub owner: Vec<u8>,
+    pub expires_at: Timestamp,
+    pub coverage: Coverage,
+}
+
+/// A passive port implemented by the engine, adapter and downstream conformance clients.
+pub trait Runner {
+    fn submit(&mut self, batch: &Batch) -> impl Future<Output = Result<Decision>>;
+    fn read(
+        &mut self,
+        database: Database,
+        at: Option<u64>,
+        query: &Query,
+    ) -> impl Future<Output = Result<Read>>;
+    fn changes(
+        &mut self,
+        after: u64,
+        through: u64,
+        selection: &Selection,
+    ) -> impl Future<Output = Result<Vec<Change>>>;
+    fn dues(
+        &mut self,
+        table: &TableName,
+        place: &[u8],
+        through: Timestamp,
+    ) -> impl Future<Output = Result<Vec<Due>>>;
+    fn await_coverage(
+        &mut self,
+        query: &Query,
+        until: Timestamp,
+    ) -> impl Future<Output = Result<()>>;
+    fn wait_until(&mut self, time: Timestamp) -> impl Future<Output = Result<()>>;
+    fn fork(&mut self, at: u64) -> impl Future<Output = Result<()>>;
+    fn raise_floor(&mut self, through: u64) -> impl Future<Output = Result<u64>>;
+}
+
+#[derive(Default)]
+struct Observations {
+    receipts: BTreeMap<Mark, Receipt>,
+    stages: BTreeMap<Mark, ([u8; 32], SectionCoverage)>,
+}
+
+impl Observations {
+    fn position(&self, mark: Mark) -> u64 {
+        self.receipts[mark].position
+    }
+
+    fn decision(&mut self, result: Decision, expected: &Expected) {
+        match (result, expected) {
+            (Decision::Applied(receipt), Expected::Applied { mark, adds }) => {
+                assert_ne!(receipt.digest, [0; 32]);
+                assert_eq!(&receipt.adds, adds);
+                assert!(self.receipts.insert(*mark, receipt).is_none());
+            }
+            (Decision::Applied(receipt), Expected::Replay(mark)) => {
+                assert_eq!(receipt, self.receipts[mark]);
+            }
+            (Decision::Validated, Expected::Validated) => {}
+            (Decision::Refused(cause), Expected::Refused(expected)) => assert_eq!(&cause, expected),
+            (
+                Decision::Refused(Refusal::IndexBuilding { mutation, coverage }),
+                Expected::IndexBuilding { mutation: expected },
+            ) => {
+                assert_eq!(&mutation, expected);
+                assert!(coverage.owners > 0);
+                assert!(coverage.missing > 0);
+                self.stages.insert("uncovered", ([0; 32], coverage));
+            }
+            (
+                Decision::Refused(Refusal::BasisAfterPredecessor { guard, predecessor }),
+                Expected::FutureBasis {
+                    guard: expected,
+                    at_least,
+                },
+            ) => {
+                assert_eq!(&guard, expected);
+                assert!(predecessor.0 >= self.position(at_least));
+            }
+            (result, expected) => panic!("expected {expected:?}, received {result:?}"),
+        }
+    }
+
+    fn answer(&mut self, answer: ReadAnswer, expected: &Expected) {
+        match (answer, expected) {
+            (result, Expected::Read(expected)) => assert_eq!(&result, expected),
+            (
+                ReadAnswer::Rows(rows)
+                | ReadAnswer::Ranked(rows)
+                | ReadAnswer::Nearest(rows)
+                | ReadAnswer::Fused(rows),
+                Expected::Rows { cells },
+            ) => {
+                assert_eq!(rows.len(), cells.len());
+                for (row, (place, id, cells)) in rows.into_iter().zip(cells) {
+                    assert_eq!((&row.place, &row.id), (place, id));
+                    for (name, value) in cells {
+                        assert_eq!(
+                            row.columns.get(name).unwrap_or(&Value::Null),
+                            value,
+                            "{name}"
+                        );
+                    }
+                    assert!(row.columns.keys().all(|name| cells.contains_key(name)));
+                }
+            }
+            (ReadAnswer::Described(description), Expected::Described { def, added, stage }) => {
+                assert_eq!(&description.def, def);
+                let positions = added
+                    .iter()
+                    .map(|(name, mark)| (name.clone(), self.position(mark)))
+                    .collect::<BTreeMap<_, _>>();
+                assert_eq!(description.added, positions);
+                match (stage, description.staged.as_slice()) {
+                    (None, []) => {}
+                    (Some(stage), [actual]) => {
+                        assert_eq!(actual.name, stage.name);
+                        assert_eq!(actual.owner, stage.owner);
+                        assert_eq!(actual.expires_at_micros, stage.expires_at.0);
+                        assert_ne!(actual.identity, [0; 32]);
+                        assert!(actual.coverage.owners > 0);
+                        if let Coverage::GrowsFrom(previous) = stage.coverage {
+                            let (identity, coverage) = self.stages[previous];
+                            if previous != "uncovered" {
+                                assert_eq!(actual.identity, identity);
+                            }
+                            assert!(actual.coverage.held >= coverage.held);
+                            assert!(actual.coverage.missing <= coverage.missing);
+                            assert_eq!(actual.coverage.owners, coverage.owners);
+                        }
+                        self.stages
+                            .insert(stage.remember, (actual.identity, actual.coverage));
+                    }
+                    (expected, actual) => {
+                        panic!("expected stages {expected:?}, received {actual:?}")
+                    }
+                }
+            }
+            (result, expected) => panic!("expected {expected:?}, received {result:?}"),
+        }
+    }
+}
+
+/// Run all steps of one vector, asserting its contract and returning unexpected port failures.
+pub async fn run(runner: &mut impl Runner, vector: &Vector) -> Result<()> {
+    let mut observed = Observations::default();
+    for batch in &vector.setup {
+        let result = runner.submit(batch).await?;
+        assert!(
+            matches!(result, Decision::Applied(_)),
+            "{} setup: {result:?}",
+            vector.name
+        );
+    }
+    for Check {
+        operation,
+        expected,
+    } in &vector.operation
+    {
+        match operation {
+            Operation::Evolution { current, proposed } => {
+                let Expected::Evolution(expected) = expected else {
+                    panic!("expected evolution outcome")
+                };
+                assert_eq!(
+                    proposed.evolution(current).ok().as_ref(),
+                    expected,
+                    "{}",
+                    vector.name
+                );
+            }
+            Operation::Submit(batch) => observed.decision(runner.submit(batch).await?, expected),
+            Operation::Read {
+                database,
+                at,
+                query,
+            } => {
+                let cut = at.map(|mark| observed.position(mark));
+                let read = runner.read(*database, cut, query).await?;
+                if let Some(cut) = cut {
+                    assert_eq!(read.position, cut);
+                }
+                if matches!(expected, Expected::Rows { .. }) {
+                    use rtdb_typed::query::Shape;
+                    assert!(
+                        matches!(
+                            (&query.shape, &read.answer),
+                            (Shape::Rows { .. }, ReadAnswer::Rows(_))
+                                | (
+                                    Shape::Text { .. } | Shape::Spatial { .. },
+                                    ReadAnswer::Ranked(_)
+                                )
+                                | (Shape::Vector { .. }, ReadAnswer::Nearest(_))
+                                | (Shape::Fuse { .. }, ReadAnswer::Fused(_))
+                        ),
+                        "wrong answer shape: {:?}",
+                        read.answer
+                    );
+                }
+                observed.answer(read.answer, expected);
+            }
+            Operation::AnswerGuard {
+                query,
+                intervening,
+                check,
+            } => {
+                let read = runner.read(Database::Parent, None, query).await?;
+                let sealed = read
+                    .recorded_answer
+                    .expect("the complete read records its answer");
+                let written = runner.submit(intervening).await?;
+                assert!(matches!(written, Decision::Applied(_)), "{written:?}");
+                let mut check = check.clone();
+                check.guards.push(Guard::Answer { sealed });
+                observed.decision(runner.submit(&check).await?, expected);
+            }
+            Operation::Changes {
+                after,
+                through,
+                selection,
+            } => {
+                let Expected::Changes(expected) = expected else {
+                    panic!("expected change keys")
+                };
+                let rows = runner
+                    .changes(
+                        observed.position(after),
+                        observed.position(through),
+                        selection,
+                    )
+                    .await?;
+                for change in &rows {
+                    assert!(selection.admits_place(&change.place));
+                    for row in change.before.iter().chain(&change.after) {
+                        assert!(selection.matches(row));
+                        assert_eq!((&row.place, &row.id), (&change.place, &change.id));
+                    }
+                }
+                let keys = rows
+                    .into_iter()
+                    .map(|change| (change.place, change.id))
+                    .collect::<Vec<_>>();
+                assert_eq!(&keys, expected);
+            }
+            Operation::Dues {
+                table,
+                place,
+                through,
+            } => {
+                let Expected::Dues(expected) = expected else {
+                    panic!("expected dues")
+                };
+                assert_eq!(&runner.dues(table, place, *through).await?, expected);
+            }
+            Operation::AwaitCoverage { query, until } => {
+                runner.await_coverage(query, *until).await?
+            }
+            Operation::WaitUntil(time) => runner.wait_until(*time).await?,
+            Operation::Fork { at } => runner.fork(observed.position(at)).await?,
+            Operation::RaiseFloor { through } => {
+                let Expected::FloorPinnedAt(pinned) = expected else {
+                    panic!("expected pinned floor");
+                };
+                assert_eq!(
+                    runner.raise_floor(observed.position(through)).await?,
+                    observed.position(pinned)
+                );
+            }
+        }
+    }
+    Ok(())
+}

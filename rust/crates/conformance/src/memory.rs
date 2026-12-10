@@ -1,0 +1,235 @@
+use rtdb_history::row_deadline::RowRange;
+use rtdb_typed::{
+    changes::{ChangeAction, ChangeCursor, ChangeLimits, Changes},
+    errors::{INVALID_PREDICATE, UNKNOWN_TABLE},
+    interest::Selection,
+    memory::MemoryDatabase,
+    model::TableName,
+    query::{Answer, Query},
+    submit::{Evidence, Submit},
+};
+use rtdb_value::{
+    coord::{DatabaseId, LogId, Version},
+    labels::{DecisionVisibility, ReaderScope},
+    place::{place_key_range, split_key},
+    timestamp::Timestamp,
+};
+
+use crate::{Batch, Change, Database, Decision, Due, Read, ReadAnswer, Receipt, Result, Runner};
+
+/// Owns the fixture's parent and optional fork on the caller's task.
+pub struct Memory {
+    parent: MemoryDatabase,
+    fork: Option<MemoryDatabase>,
+    now: Timestamp,
+}
+
+impl Memory {
+    pub fn new(parent: MemoryDatabase) -> Self {
+        let now = parent.cut().system_time;
+        Self {
+            parent,
+            fork: None,
+            now,
+        }
+    }
+
+    pub fn isolated() -> Self {
+        Self::new(MemoryDatabase::create([1; 16], [7; 32]))
+    }
+}
+
+impl Runner for Memory {
+    async fn submit(&mut self, batch: &Batch) -> Result<Decision> {
+        self.now = self.now.max(batch.at);
+        let id = DatabaseId(self.parent.cut().basis.database_id());
+        let request = Submit {
+            database_id: LogId::of(id).bytes(),
+            retry_key: vec![batch.retry; 16],
+            guards: batch.guards.clone(),
+            ops: batch.ops.clone(),
+            alternative: None,
+            within: batch.within,
+        };
+        Ok(
+            match self.parent.submit(
+                &request,
+                [9; 32],
+                &DecisionVisibility::unrestricted(),
+                batch.at,
+            ) {
+                Ok(Evidence::Applied {
+                    head,
+                    batch_digest,
+                    adds,
+                    ..
+                }) => Decision::Applied(Receipt {
+                    position: head.cut.through.0,
+                    digest: batch_digest,
+                    adds: adds.into_iter().map(|add| add.effective_delta).collect(),
+                }),
+                Ok(Evidence::Validated { .. }) => Decision::Validated,
+                Ok(Evidence::Refused(cause) | Evidence::Unrecorded(cause)) | Err(cause) => {
+                    Decision::Refused(cause)
+                }
+            },
+        )
+    }
+
+    async fn read(&mut self, database: Database, at: Option<u64>, query: &Query) -> Result<Read> {
+        let db = match database {
+            Database::Parent => &self.parent,
+            Database::Fork => self.fork.as_ref().ok_or("fork was not opened")?,
+        };
+        let read = db
+            .read(
+                std::slice::from_ref(query),
+                at,
+                &ReaderScope::Unrestricted,
+                1 << 20,
+                self.now,
+                None,
+            )
+            .await;
+        let read = match read {
+            Ok(read) => read,
+            Err(error) => {
+                let answer = if error.is(&UNKNOWN_TABLE.kind) {
+                    ReadAnswer::UnknownTable
+                } else if error.is(&INVALID_PREDICATE.kind) {
+                    ReadAnswer::InvalidQuery
+                } else {
+                    return Err(error.into());
+                };
+                return Ok(Read {
+                    position: at.unwrap_or_else(|| db.cut().basis.position()),
+                    answer,
+                    recorded_answer: None,
+                });
+            }
+        };
+        let [answer]: [_; 1] = read
+            .result
+            .answers
+            .try_into()
+            .map_err(|_| "expected one answer")?;
+        let answer = match answer.answer {
+            Answer::Rows { rows, resume: None } => {
+                ReadAnswer::Rows(rows.into_iter().map(|(row, _)| row).collect())
+            }
+            Answer::Ranked(page) if page.resume.is_none() => {
+                ReadAnswer::Ranked(page.rows.into_iter().map(|((row, _), _)| row).collect())
+            }
+            Answer::Nearest { page, .. } if page.resume.is_none() => {
+                ReadAnswer::Nearest(page.rows.into_iter().map(|((row, _), _)| row).collect())
+            }
+            Answer::Fused { page, .. } if page.resume.is_none() => {
+                ReadAnswer::Fused(page.rows.into_iter().map(|(hit, _)| hit.row.0).collect())
+            }
+            Answer::Count(value) => ReadAnswer::Count(value),
+            Answer::Groups(groups) => ReadAnswer::Groups(groups),
+            Answer::Total { count, sums } => ReadAnswer::Total { count, sums },
+            Answer::Described(description) => ReadAnswer::Described(description),
+            other => return Err(format!("unexpected typed answer {other:?}").into()),
+        };
+        Ok(Read {
+            position: read.cut.basis.position(),
+            answer,
+            recorded_answer: read.recorded_answers.into_iter().next().flatten(),
+        })
+    }
+
+    async fn changes(
+        &mut self,
+        after: u64,
+        through: u64,
+        selection: &Selection,
+    ) -> Result<Vec<Change>> {
+        let Changes::Page { groups, .. } = self.parent.changes(
+            ChangeCursor::Commit(Version(after)),
+            Some(through),
+            ChangeLimits::default(),
+            selection,
+            &ReaderScope::Unrestricted,
+        )?
+        else {
+            return Err("unexpected restore in change feed".into());
+        };
+        groups
+            .into_iter()
+            .flat_map(|group| group.events)
+            .map(|event| {
+                let change = event.change;
+                let after = match change.action {
+                    ChangeAction::Put(row) => Some(row),
+                    ChangeAction::Delete => None,
+                    other => return Err(format!("unexpected change action {other:?}").into()),
+                };
+                Ok(Change {
+                    place: change.place,
+                    id: change.id,
+                    before: change.before,
+                    after,
+                })
+            })
+            .collect()
+    }
+
+    async fn dues(
+        &mut self,
+        table: &TableName,
+        place: &[u8],
+        through: Timestamp,
+    ) -> Result<Vec<Due>> {
+        self.parent.fire_due_deadlines(through)?;
+        let (start, end) = place_key_range(place).ok_or("invalid place in due range")?;
+        let table = table.table_ref();
+        let range = RowRange {
+            table: Some(&table),
+            start: &start,
+            end: end.as_deref(),
+        };
+        self.parent
+            .fired_deadlines(range, None, 0)?
+            .into_iter()
+            .map(|due| {
+                let (place, id) = split_key(&due.row.row_key).ok_or("invalid due key")?;
+                Ok(Due {
+                    place: place.to_vec(),
+                    id: id.to_vec(),
+                    role: due.role,
+                })
+            })
+            .collect()
+    }
+
+    async fn await_coverage(&mut self, query: &Query, _: Timestamp) -> Result<()> {
+        let read = self.read(Database::Parent, None, query).await?;
+        let ReadAnswer::Described(description) = read.answer else {
+            return Err("expected Describe".into());
+        };
+        if !matches!(description.staged.as_slice(), [stage] if stage.coverage.complete()) {
+            return Err(format!(
+                "expected complete coverage, received {:?}",
+                description.staged
+            )
+            .into());
+        }
+        Ok(())
+    }
+
+    async fn wait_until(&mut self, time: Timestamp) -> Result<()> {
+        self.now = self.now.max(time);
+        self.parent.witness_time(time);
+        Ok(())
+    }
+
+    async fn raise_floor(&mut self, through: u64) -> Result<u64> {
+        Ok(self.parent.reclaim(Version(through))?.basis.position())
+    }
+
+    async fn fork(&mut self, at: u64) -> Result<()> {
+        self.fork = Some(self.parent.fork([2; 16], at, [8; 32], None)?);
+        Ok(())
+    }
+}

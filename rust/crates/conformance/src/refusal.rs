@@ -1,0 +1,189 @@
+use rtdb_typed::{
+    model::{SectionCoverage, TableName},
+    submit::{Head, Refusal, SubmitSite, WindowSide},
+};
+use rtdb_value::{
+    coord::{DatabaseId, LogCut, LogId, Version},
+    timestamp::Timestamp,
+};
+
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub enum RefusalKind {
+    OutsideWindow,
+    NotAfterPredecessor,
+    LeadsTooFar,
+    ClockExhausted,
+    BasisRetired,
+    BasisAfterPredecessor,
+    AssertFailed,
+    CounterBound,
+    CounterType,
+    RowDeadline,
+    Expired,
+    RowAbsent,
+    UnknownTable,
+    IndexBuilding,
+    StageHeld,
+    InvalidMutation,
+    IncompatibleDefinition,
+    RetryUnverifiable,
+    KeyConflict,
+    KeyExpired,
+    InvalidKey,
+    Erased,
+    HistoryRegressed,
+    EvidenceUnavailable,
+    ProtectedRowUnreadable,
+    InvalidReadWitness,
+    ErasedAggregateField,
+    At,
+}
+
+impl From<&Refusal> for RefusalKind {
+    fn from(refusal: &Refusal) -> Self {
+        match refusal {
+            Refusal::OutsideWindow(_) => Self::OutsideWindow,
+            Refusal::NotAfterPredecessor { .. } => Self::NotAfterPredecessor,
+            Refusal::LeadsTooFar => Self::LeadsTooFar,
+            Refusal::ClockExhausted => Self::ClockExhausted,
+            Refusal::BasisRetired { .. } => Self::BasisRetired,
+            Refusal::BasisAfterPredecessor { .. } => Self::BasisAfterPredecessor,
+            Refusal::AssertFailed { .. } => Self::AssertFailed,
+            Refusal::CounterBound { .. } => Self::CounterBound,
+            Refusal::CounterType { .. } => Self::CounterType,
+            Refusal::RowDeadline { .. } => Self::RowDeadline,
+            Refusal::Expired { .. } => Self::Expired,
+            Refusal::RowAbsent { .. } => Self::RowAbsent,
+            Refusal::UnknownTable { .. } => Self::UnknownTable,
+            Refusal::IndexBuilding { .. } => Self::IndexBuilding,
+            Refusal::StageHeld { .. } => Self::StageHeld,
+            Refusal::InvalidMutation { .. } => Self::InvalidMutation,
+            Refusal::IncompatibleDefinition { .. } => Self::IncompatibleDefinition,
+            Refusal::RetryUnverifiable { .. } => Self::RetryUnverifiable,
+            Refusal::KeyConflict => Self::KeyConflict,
+            Refusal::KeyExpired => Self::KeyExpired,
+            Refusal::InvalidKey => Self::InvalidKey,
+            Refusal::Erased { .. } => Self::Erased,
+            Refusal::HistoryRegressed { .. } => Self::HistoryRegressed,
+            Refusal::EvidenceUnavailable => Self::EvidenceUnavailable,
+            Refusal::ProtectedRowUnreadable => Self::ProtectedRowUnreadable,
+            Refusal::InvalidReadWitness => Self::InvalidReadWitness,
+            Refusal::ErasedAggregateField => Self::ErasedAggregateField,
+            Refusal::At { .. } => Self::At,
+        }
+    }
+}
+
+/// C6 fixtures for refusal delivery, including clock, history and receipt states that require fault injection.
+pub fn refusal_catalogue() -> Vec<(RefusalKind, Refusal)> {
+    use RefusalKind as Kind;
+    let table = TableName::new("app", "records").expect("a conformance table name");
+    vec![
+        (
+            Kind::OutsideWindow,
+            Refusal::OutsideWindow(WindowSide::Early),
+        ),
+        (
+            Kind::NotAfterPredecessor,
+            Refusal::NotAfterPredecessor {
+                predecessor: Timestamp(10),
+            },
+        ),
+        (Kind::LeadsTooFar, Refusal::LeadsTooFar),
+        (Kind::ClockExhausted, Refusal::ClockExhausted),
+        (
+            Kind::BasisRetired,
+            Refusal::BasisRetired {
+                guard: 1,
+                floor: Version(2),
+            },
+        ),
+        (
+            Kind::BasisAfterPredecessor,
+            Refusal::BasisAfterPredecessor {
+                guard: 1,
+                predecessor: Version(2),
+            },
+        ),
+        (Kind::AssertFailed, Refusal::AssertFailed { guard: 1 }),
+        (Kind::CounterBound, Refusal::CounterBound { mutation: 2 }),
+        (Kind::CounterType, Refusal::CounterType { mutation: 2 }),
+        (Kind::RowDeadline, Refusal::RowDeadline { mutation: 2 }),
+        (Kind::Expired, Refusal::Expired { mutation: 2 }),
+        (Kind::RowAbsent, Refusal::RowAbsent { mutation: 2 }),
+        (
+            Kind::UnknownTable,
+            Refusal::UnknownTable {
+                table: table.clone(),
+            },
+        ),
+        (
+            Kind::IndexBuilding,
+            Refusal::IndexBuilding {
+                mutation: 2,
+                coverage: SectionCoverage {
+                    held: 3,
+                    missing: 1,
+                    owners: 2,
+                },
+            },
+        ),
+        (
+            Kind::StageHeld,
+            Refusal::StageHeld {
+                mutation: 2,
+                owner: b"builder".to_vec(),
+            },
+        ),
+        (
+            Kind::InvalidMutation,
+            Refusal::InvalidMutation { mutation: 2 },
+        ),
+        (
+            Kind::IncompatibleDefinition,
+            Refusal::IncompatibleDefinition {
+                mutation: 2,
+                table: table.clone(),
+            },
+        ),
+        (
+            Kind::RetryUnverifiable,
+            Refusal::RetryUnverifiable {
+                position: Version(3),
+            },
+        ),
+        (Kind::KeyConflict, Refusal::KeyConflict),
+        (Kind::KeyExpired, Refusal::KeyExpired),
+        (Kind::InvalidKey, Refusal::InvalidKey),
+        (
+            Kind::Erased,
+            Refusal::Erased {
+                mutation: 2,
+                unit: b"unit".to_vec(),
+            },
+        ),
+        (
+            Kind::HistoryRegressed,
+            Refusal::HistoryRegressed {
+                head: Head {
+                    cut: LogCut {
+                        log: LogId::of(DatabaseId([1; 16])),
+                        through: Version(2),
+                    },
+                    time: Some(Timestamp(10)),
+                },
+            },
+        ),
+        (Kind::EvidenceUnavailable, Refusal::EvidenceUnavailable),
+        (
+            Kind::ProtectedRowUnreadable,
+            Refusal::ProtectedRowUnreadable,
+        ),
+        (Kind::InvalidReadWitness, Refusal::InvalidReadWitness),
+        (Kind::ErasedAggregateField, Refusal::ErasedAggregateField),
+        (
+            Kind::At,
+            Refusal::UnknownTable { table }.at(SubmitSite::Alternative),
+        ),
+    ]
+}
