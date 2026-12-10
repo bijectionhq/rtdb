@@ -1661,6 +1661,20 @@ mod tests {
 
     #[test]
     fn an_exact_vector_answer_guard_compares_the_ranked_continuation() {
+        vector_answer_guard(crate::query::Nearness::Exact, ReaderScope::Unrestricted);
+    }
+
+    #[test]
+    fn a_scoped_flat_vector_answer_guard_compares_an_approximate_continuation() {
+        use rtdb_value::labels::LabelScope;
+
+        vector_answer_guard(
+            crate::query::Nearness::Approximate { recall: crate::model::F64(0.9) },
+            ReaderScope::scoped(LabelScope { read: [b"one".to_vec()].into(), write: BTreeSet::new() }),
+        );
+    }
+
+    fn vector_answer_guard(mode: crate::query::Nearness, scope: ReaderScope) {
         use crate::{model::F32, query::Nearness};
 
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
@@ -1670,7 +1684,12 @@ mod tests {
             name: "by_vector".into(),
             kind: IndexKind::Vector { column: "vector".into(), filter_fields: Vec::new(), model: None, recall: None, router: Default::default() },
         }];
-        apply(&mut db, 1, vec![Mutation::Define(def)]);
+        let definition = if mode == Nearness::Exact {
+            Mutation::Define(def)
+        } else {
+            Mutation::DefineGoverned { def, visibility: Visibility { column: crate::model::PLACE.into() } }
+        };
+        apply(&mut db, 1, vec![definition]);
         let vector = |id, x, y| {
             let Mutation::Put { table, mut row } = put(id, "point", b"subject") else { unreachable!() };
             row.columns.insert("vector".into(), Term::Value(Value::Vector(vec![F32(x), F32(y)])));
@@ -1680,15 +1699,20 @@ mod tests {
         let at = db.cut().basis.position();
         let mut query = Query {
             shape: Shape::Vector {
-                index: "by_vector".into(), vector: vec![F32(1.0), F32(0.0)], near: Some(Nearness::Exact),
+                index: "by_vector".into(), vector: vec![F32(1.0), F32(0.0)], near: Some(mode),
                 project: Projection::Columns(["body".to_owned()].into_iter().collect()), limit: 1, after: None,
             },
             ..text()
         };
-        let read = |db: &MemoryDatabase, query| complete(db.read(&[query], Some(at), &ReaderScope::Unrestricted, 1 << 20, Timestamp(2), None)).unwrap();
+        let read = |db: &MemoryDatabase, query| complete(db.read(&[query], Some(at), &scope, 1 << 20, Timestamp(2), None)).unwrap();
         let first = read(&db, query.clone());
         let Answer::Nearest { page, served } = &first.result.answers[0].answer else { panic!("expected an exact vector page") };
         assert!(served.exact);
+        assert_eq!(served.mode, mode);
+        if mode != Nearness::Exact {
+            assert!(complete(db.read(&[query.clone()], Some(at), &ReaderScope::Unrestricted, 1 << 20, Timestamp(2), None))
+                .unwrap().recorded_answers[0].is_none());
+        }
         assert_eq!((page.rows[0].0).0.id, vec![1]);
         let Shape::Vector { after, .. } = &mut query.shape else { unreachable!() };
         *after = page.resume.clone();
@@ -1697,12 +1721,13 @@ mod tests {
         let Answer::Nearest { page, .. } = &next.result.answers[0].answer else { panic!("expected a continuation") };
         assert_eq!((page.rows[0].0).0.id, vec![2]);
         let seal = next.recorded_answers.into_iter().next().flatten().unwrap();
+        let visibility = scope.for_decision();
         let judge = |db: &mut MemoryDatabase, time| {
             let request = Submit {
                 database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: vec![time; 16],
                 guards: vec![seal.clone().guard()], ops: Vec::new(), alternative: None, within: None,
             };
-            db.submit(&request, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(i64::from(time)))
+            db.submit(&request, [4; 32], &visibility, Timestamp(i64::from(time)))
         };
         apply(&mut db, 3, vec![vector(1, 2.0, 0.0), vector(2, 0.0, 2.0)]);
         assert!(matches!(judge(&mut db, 4), Ok(Evidence::Validated { .. })));

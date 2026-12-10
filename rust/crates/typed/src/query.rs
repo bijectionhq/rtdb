@@ -318,12 +318,12 @@ impl Query {
     }
 
     pub(crate) fn exact_vector_replay<'q>(&'q self, def: &'q TableDef, cut: Cut) -> Option<VectorRanking<'q, ()>> {
-        let Shape::Vector { index, vector, near: Some(Nearness::Exact), project, limit, after } = &self.shape else { return None; };
-        let Some(IndexKind::Vector { column, .. }) = def.index(index).map(|index| &index.kind) else { return None; };
+        let Shape::Vector { index, vector, near, project, limit, after } = &self.shape else { return None; };
+        let Some(IndexKind::Vector { column, recall, .. }) = def.index(index).map(|index| &index.kind) else { return None; };
+        let mode = near.unwrap_or(Nearness::Approximate { recall: recall.unwrap_or(F64(0.95)) });
         let window = RankedWindow::replay_ascending(cut, after.as_ref(), project, *limit, (&self.predicate).into());
         Some(VectorRanking {
-            column,
-            components: vector, predicate: &self.predicate, mode: Nearness::Exact,
+            column, components: vector, predicate: &self.predicate, mode,
             window, examined: 0, budget: vector::VectorBudget::Exact,
         })
     }

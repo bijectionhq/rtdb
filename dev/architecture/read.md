@@ -170,6 +170,8 @@ The cursor binds each hit's component ranks and resumes strictly after the last 
 Text cursors bind the section generation and candidate ranking after erasure and reader admission, so a change to that ranking requires a fresh read.
 Typed vector reads select candidates from signed entries at the pinned cut and resolve candidate rows by point.
 The requested vector mode defaults to approximate at the declared recall target, and a small filtered population is scored exactly.
+A label-scoped approximate request on a non-bitemporal table can record its exact flat vector answer for ordering.
+After the signed dependency signals a possible change, the guard compares the projected rows and scores, logical continuation, recall, distance bound and examined count under the same row authority.
 A row whose `_expires` has passed at the cut (`Row::live_at`, the one expiry rule the writer's judge also applies at its commit time), and a version an erase masked, reads as absent.
 The typed change feed (`rtdb.data.v1.Changes`) is one bidirectional stream per client process and database, served where the database's writer applies and holding the database awake while open.
 Admission checks the Write right for a cursor pin before opening the writer route, and the decoded cursor, limits and seal requirement drive the feed and its reply checks.

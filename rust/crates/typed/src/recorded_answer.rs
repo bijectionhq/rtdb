@@ -76,6 +76,7 @@ enum AnswerValue<'a> {
     Spatial { rows: Vec<(Row, F64)>, resume: Option<(F64, &'a [u8], &'a [u8])> },
     SectionRows { rows: Vec<Row>, position: &'a SectionPosition },
     ExactVector { rows: Vec<(Row, F64)>, resume: Option<(F64, &'a [u8], &'a [u8])>, examined: u64 },
+    ScopedFlatVector { rows: Vec<(Row, F64)>, resume: Option<(F64, &'a [u8], &'a [u8])>, recall: F64, bound: F64, examined: u64 },
 }
 
 impl RecordedAnswer {
@@ -86,7 +87,7 @@ impl RecordedAnswer {
                     query.staged.is_empty() && matches!(cursor.position, SectionPosition::Rows { .. })
                 }),
                 Shape::Count | Shape::Aggregate { .. } | Shape::Total { .. } | Shape::Spatial { .. } => query.section_after.is_none(),
-                Shape::Vector { near: Some(Nearness::Exact), .. } => query.section_after.is_none(),
+                Shape::Vector { .. } => query.section_after.is_none(),
                 _ => false,
             }
     }
@@ -117,6 +118,8 @@ impl RecordedAnswer {
         if matches!(query.shape, Shape::Spatial { .. } | Shape::Vector { .. }) && (answer.def.valid_time || footprint.is_place_selection()) {
             return Ok(None);
         }
+        let access = scope.for_table(answer.visibility_column.is_some());
+        if !Self::admits_vector_mode(query, access) { return Ok(None); }
         if !Self::admits_dependency(query, &footprint, cut.system_time) { return Ok(None); }
         let Some(digest) = digest(&answer.answer)? else { return Ok(None) };
         let selection = WitnessSelection::from(&query.predicate);
@@ -133,6 +136,13 @@ impl RecordedAnswer {
     pub fn query(&self) -> &Query { &self.query }
 
     pub fn erasure_fingerprint(&self) -> Digest { self.erasures }
+
+    fn admits_vector_mode(query: &Query, access: RowAccess<'_>) -> bool {
+        match query.shape {
+            Shape::Vector { near, .. } => matches!(near, Some(Nearness::Exact)) || matches!(access, RowAccess::Labels(_)),
+            _ => true,
+        }
+    }
 
     /// Ordering advances an implicit or moving clock. A fixed frame keeps its read-time clock.
     pub fn clock_at_ordering(&self, assigned: Timestamp) -> Timestamp {
@@ -230,7 +240,7 @@ impl RecordedAnswer {
         &'a self, def: &'a TableDef, rows: impl Iterator<Item = &'a Row>, time: Timestamp,
         access: RowAccess<'a>, visibility: Option<&'a str>,
     ) -> Result<bool> {
-        if def.valid_time { return Ok(false); }
+        if def.valid_time || !Self::admits_vector_mode(&self.query, access) { return Ok(false); }
         let Some(mut rank) = self.query.exact_vector_replay(def, self.witness.cut().basis) else { return Ok(false); };
         let additions = admitted_staged_rows(&self.query, time, access, visibility);
         for (row, _) in rows_with_staged(&self.query, rows.map(|row| (row, &())), additions, &()) {
@@ -353,6 +363,11 @@ fn digest<R>(answer: &Answer<(Row, R)>) -> Result<Option<Digest>> {
             let rows = page.rows.iter().map(|((row, _), score)| (projected(row), *score)).collect();
             let resume = logical_rank_resume(page);
             AnswerValue::ExactVector { rows, resume, examined: served.examined }
+        }
+        Answer::Nearest { page, served } if served.exact => {
+            let Nearness::Approximate { recall } = served.mode else { return Ok(None); };
+            let rows = page.rows.iter().map(|((row, _), score)| (projected(row), *score)).collect();
+            AnswerValue::ScopedFlatVector { rows, resume: logical_rank_resume(page), recall, bound: served.bound, examined: served.examined }
         }
         _ => return Ok(None),
     };

@@ -235,6 +235,9 @@ entity TypedRead {
     -- Typed vector candidates come from signed sections at the pinned cut.
     -- The vector query opts into exact mode or uses approximate mode at its declared or overridden recall target.
     -- Every vector answer carries the served mode, exactness, omitted-distance bound and examined count even when empty.
+    -- A label-scoped approximate query uses the exact flat candidate path at capture and ordering.
+    -- Its recorded answer retains the logical continuation, requested recall, served distance bound and examined count.
+    -- Ordering reruns the exact scorer if the signed dependency reaches that observation.
     -- The flat read refuses an approximate request above its small filtered population bound until committed calibration is available.
     -- Fuse takes ranked text and vector windows from those sections at the same authorized cut and under one predicate and staged overlay.
     -- Each row receives the sum of 1 divided by 60 plus its one-based rank within each contributing window.

@@ -7803,6 +7803,7 @@
    "AnswerValue::ExactVector",
    "AnswerValue::Groups",
    "AnswerValue::Rows",
+   "AnswerValue::ScopedFlatVector",
    "AnswerValue::SectionRows",
    "AnswerValue::Spatial",
    "AnswerValue::Total",
