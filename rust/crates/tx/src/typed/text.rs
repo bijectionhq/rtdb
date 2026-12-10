@@ -13,8 +13,8 @@ use rtdb_format::{
 use rtdb_value::error::{Anomaly, Result};
 
 use super::{
-    derive::{ordered_value, sliced_entry_key},
-    filter::{Column, Filter, ValidSelect},
+    derive::{CoveredFilter, sliced_entry_key},
+    filter::{Filter, ValidSelect},
     model::{F64, Row, TextAnalyzer, Value},
     query::Staged,
 };
@@ -55,8 +55,7 @@ pub struct TextRead<'a> {
     valid: ValidSelect,
     window: ValidSlice,
     now: i64,
-    filter_fields: &'a [String],
-    covered: Vec<&'a Filter>,
+    covered: CoveredFilter<'a>,
 }
 
 /// The places selected on one partition of the pinned cut.
@@ -76,23 +75,12 @@ impl<'a> TextRead<'a> {
         }).collect();
         Self {
             terms, analyzer, valid: *valid, window: valid.section_window(), now,
-            filter_fields: &[], covered: Vec::new(),
+            covered: CoveredFilter::new(&[], None),
         }
     }
 
     pub fn with_filter(mut self, fields: &'a [String], filter: Option<&'a Filter>) -> Self {
-        self.filter_fields = fields;
-        let terms: &[Filter] = match filter {
-            Some(Filter::And(terms)) => terms,
-            Some(filter) => std::slice::from_ref(filter),
-            None => &[],
-        };
-        let covered = |column: &Column| match column {
-            Column::Id => true,
-            Column::Field(name) => fields.contains(name),
-            _ => false,
-        };
-        self.covered = terms.iter().filter(|term| term.references_only(&covered)).collect();
+        self.covered = CoveredFilter::new(fields, filter);
         self
     }
 
@@ -174,7 +162,7 @@ impl<'a> TextRead<'a> {
                     for entry in read.scan_valid(range, self.window, self.now) {
                         let Posting { place, id, frequency, length, fields } = posting(entry)?;
                         if !staged.is_empty() && staged.edits(&row_key(&place, &id)) { continue; }
-                        if !self.posting_passes(&id, fields)? { continue; }
+                        if !self.covered.matches(&id, fields).ok_or_else(corrupt_posting)? { continue; }
                         *scores.entry((id, place, entry.version, partition)).or_default() += bm25(idf, average, frequency, length);
                     }
                 }
@@ -184,7 +172,7 @@ impl<'a> TextRead<'a> {
             Hit { document: Document::Stored { version, partition }, id, place, score: F64(score) }
         }).collect();
         hits.extend(added.into_iter().filter_map(|(row, length, terms)| {
-            if !self.covered.iter().all(|term| term.matches(row)) { return None; }
+            if !self.covered.matches_row(row) { return None; }
             let score: f64 = terms.into_iter().filter_map(|(index, frequency)| {
                 idfs[index].map(|idf| bm25(idf, average, f64::from(frequency), f64::from(length)))
             }).sum();
@@ -197,22 +185,6 @@ impl<'a> TextRead<'a> {
         Ok(hits)
     }
 
-    fn posting_passes(&self, id: &[u8], mut payload: &[u8]) -> Result<bool> {
-        if self.covered.is_empty() { return Ok(true); }
-        let mut values = BTreeMap::new();
-        for field in self.filter_fields {
-            let (value, rest) = ordered_value(payload).ok_or_else(corrupt_posting)?;
-            values.insert(field.as_str(), value);
-            payload = rest;
-        }
-        if !payload.is_empty() { return Err(corrupt_posting()); }
-        let read = |column: &Column| match column {
-            Column::Id => Value::Id(id.to_vec()),
-            Column::Field(name) => values[name.as_str()].clone(),
-            _ => unreachable!("a covered text predicate reads only the id and indexed fields"),
-        };
-        Ok(self.covered.iter().all(|term| term.matches_columns(&read)))
-    }
 }
 
 impl TextRanges<'_> {

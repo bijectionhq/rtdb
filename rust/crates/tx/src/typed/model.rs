@@ -269,8 +269,8 @@ pub enum IndexKind {
         #[serde(default)]
         filter_fields: Vec<String>,
     },
-    /// An exact cosine scan over one `Vector` column.
-    Vector { column: String },
+    /// Cosine distance over one fixed-width vector column.
+    Vector { column: String, filter_fields: Vec<String>, recall: Option<F64> },
     /// Distance and containment over one `Point` column.
     Spatial { column: String },
     /// An ordered projection over group fields with a count and integer sums.
@@ -402,7 +402,10 @@ impl TableDef {
                 IndexKind::Text { column, filter_fields, .. } => fits(column, &|ty| *ty == ColumnType::Utf8)
                     && filter_fields.iter().collect::<BTreeSet<_>>().len() == filter_fields.len()
                     && filter_fields.iter().all(|field| fits(field, &ColumnType::ordered)),
-                IndexKind::Vector { column } => fits(column, &|ty| matches!(ty, ColumnType::Vector { .. })),
+                IndexKind::Vector { column, filter_fields, recall } => fits(column, &|ty| matches!(ty, ColumnType::Vector { .. }))
+                    && filter_fields.iter().collect::<BTreeSet<_>>().len() == filter_fields.len()
+                    && filter_fields.iter().all(|field| fits(field, &ColumnType::ordered))
+                    && recall.is_none_or(|target| target.0 > 0.0 && target.0 <= 1.0),
                 IndexKind::Spatial { column } => fits(column, &|ty| *ty == ColumnType::Point),
             };
             if !valid {

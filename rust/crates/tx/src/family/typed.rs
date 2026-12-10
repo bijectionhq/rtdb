@@ -161,7 +161,7 @@ fn index_def(index: &IndexDef) -> proto::TypedIndexDef {
             IndexKind::Ordered { columns } => Kind::Ordered(Ordered { columns: columns.clone() }),
             IndexKind::Total { group_by, sums } => Kind::Total(Total { group_by: group_by.clone(), sums: sums.clone() }),
             IndexKind::Text { column, .. } => Kind::Text(column.clone()),
-            IndexKind::Vector { column } => Kind::Vector(column.clone()),
+            IndexKind::Vector { column, .. } => Kind::Vector(column.clone()),
             IndexKind::Spatial { column } => Kind::Spatial(column.clone()),
         }),
         text_analyzer: match &index.kind {
@@ -172,6 +172,14 @@ fn index_def(index: &IndexDef) -> proto::TypedIndexDef {
             IndexKind::Text { filter_fields, .. } => filter_fields.clone(),
             _ => Vec::new(),
         },
+        vector_filter_fields: match &index.kind {
+            IndexKind::Vector { filter_fields, .. } => filter_fields.clone(),
+            _ => Vec::new(),
+        },
+        vector_recall: match &index.kind {
+            IndexKind::Vector { recall, .. } => recall.map(|target| target.0),
+            _ => None,
+        },
     }
 }
 
@@ -180,6 +188,9 @@ fn index_def_of(index: proto::TypedIndexDef) -> Result<IndexDef> {
     let kind = required(index.kind, "an index's kind")?;
     if !matches!(&kind, Kind::Text(_)) && !index.text_filter_fields.is_empty() {
         return Err(invalid("text filter fields require a text index"));
+    }
+    if !matches!(&kind, Kind::Vector(_)) && (!index.vector_filter_fields.is_empty() || index.vector_recall.is_some()) {
+        return Err(invalid("vector options require a vector index"));
     }
     Ok(IndexDef {
         name: required(index.name, "an index's name")?,
@@ -192,7 +203,9 @@ fn index_def_of(index: proto::TypedIndexDef) -> Result<IndexDef> {
                     .map_err(|message: String| invalid(message))?.unwrap_or_default(),
                 filter_fields: index.text_filter_fields,
             },
-            Kind::Vector(column) => IndexKind::Vector { column },
+            Kind::Vector(column) => IndexKind::Vector {
+                column, filter_fields: index.vector_filter_fields, recall: index.vector_recall.map(F64),
+            },
             Kind::Spatial(column) => IndexKind::Spatial { column },
         },
     })

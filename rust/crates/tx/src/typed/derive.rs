@@ -54,7 +54,11 @@ pub fn projection(kind: &IndexKind) -> Option<Projection> {
             kind: Kind::Text { column: column.clone(), analyzer: analyzer.0 },
             filters: filter_fields.clone(), partitions: Vec::new(), sums: Vec::new(),
         }),
-        IndexKind::Vector { .. } | IndexKind::Spatial { .. } => None,
+        IndexKind::Vector { column, filter_fields, .. } => Some(Projection {
+            kind: Kind::Vector { column: column.clone() },
+            filters: filter_fields.clone(), partitions: Vec::new(), sums: Vec::new(),
+        }),
+        IndexKind::Spatial { .. } => None,
     }
 }
 
@@ -130,6 +134,51 @@ pub(super) fn ordered_value(key: &[u8]) -> Option<(Value, &[u8])> {
     Some((value, rest))
 }
 
+/// The conjuncts that can be checked using an entry's id and covered filter fields.
+pub(super) struct CoveredFilter<'a> {
+    fields: &'a [String],
+    terms: Vec<&'a super::filter::Filter>,
+}
+
+impl<'a> CoveredFilter<'a> {
+    pub(super) fn new(fields: &'a [String], filter: Option<&'a super::filter::Filter>) -> Self {
+        use super::filter::{Column, Filter};
+        let terms = match filter {
+            Some(Filter::And(terms)) => terms.as_slice(),
+            Some(filter) => std::slice::from_ref(filter),
+            None => &[],
+        };
+        let covered = |column: &Column| match column {
+            Column::Id => true,
+            Column::Field(name) => fields.contains(name),
+            _ => false,
+        };
+        Self { fields, terms: terms.iter().filter(|term| term.references_only(&covered)).collect() }
+    }
+
+    pub(super) fn matches_row(&self, row: &Row) -> bool {
+        self.terms.iter().all(|term| term.matches(row))
+    }
+
+    pub(super) fn matches(&self, id: &[u8], mut payload: &[u8]) -> Option<bool> {
+        use super::filter::Column;
+        if self.terms.is_empty() { return Some(true); }
+        let mut values = BTreeMap::new();
+        for field in self.fields {
+            let (value, rest) = ordered_value(payload)?;
+            values.insert(field.as_str(), value);
+            payload = rest;
+        }
+        if !payload.is_empty() { return None; }
+        let read = |column: &Column| match column {
+            Column::Id => Value::Id(id.to_vec()),
+            Column::Field(name) => values[name.as_str()].clone(),
+            _ => unreachable!("a covered predicate reads only the id and indexed fields"),
+        };
+        Some(self.terms.iter().all(|term| term.matches_columns(&read)))
+    }
+}
+
 /// The ordered entry key before its version and valid-time suffix.
 pub fn sliced_entry_key(entry: &[u8]) -> Option<&[u8]> {
     let (key, _) = ValidSlice::split(entry)?;
@@ -192,7 +241,7 @@ fn signed(
     projection: &Projection, stamp: (u64, i64), image: &Image, sign: Sign, slices: &[(i64, i64)], whole: bool,
     entries: &mut Vec<SignedEntry>,
 ) {
-    if matches!(projection.kind, Kind::Text { .. } | Kind::Ordered(Ordered::Total { .. })) {
+    if matches!(projection.kind, Kind::Text { .. } | Kind::Vector { .. } | Kind::Ordered(Ordered::Total { .. })) {
         let derived = projection.derive(image, &FlatRouting);
         for &(from, to) in slices {
             if from >= to { continue; }
@@ -710,6 +759,46 @@ mod tests {
             assert_eq!(hits.len(), 2);
             assert!((hits[0].score.0 - expected).abs() < 1e-12);
         }
+    }
+
+    #[test]
+    fn vector_entries_apply_the_covered_filter_at_each_cut_before_hydration() {
+        use crate::typed::{filter::{Column, Compare, Filter, Predicate, ValidSelect}, model::F32, query::{Projection, Query, Shape, Staged}};
+
+        let mut defined = parts();
+        defined.def.columns.push(ColumnDef { name: "v".into(), ty: ColumnType::Vector { dims: 2 }, nullable: true, backfill: None });
+        defined.def.indexes[0].kind = IndexKind::Vector { column: "v".into(), filter_fields: vec!["part".into()], recall: None };
+        let row_with_vector = |id, part| {
+            let mut row = row(id, part);
+            row.columns.insert("v".into(), Value::Vector(vec![F32(1.0), F32(0.0)]));
+            row
+        };
+        let first = put(1, 1, &row_with_vector(b"first", b"match"));
+        let moved = put(1, 2, &row_with_vector(b"first", b"other"));
+        let second = put(2, 1, &row_with_vector(b"second", b"match"));
+        let entries = derive_rows(&defined, 0, vec![first.clone(), moved, second.clone()]).unwrap().into_values().next().unwrap();
+        let sections = [Section::new(entries)];
+        let query = Query {
+            predicate: Predicate {
+                table: defined.def.table.clone(), places: [b"home".to_vec()].into(),
+                families: Default::default(), valid: ValidSelect::All,
+                filter: Some(Filter::Compare { column: Column::Field("part".into()), op: Compare::Eq, value: Value::Binary(b"match".to_vec()) }),
+            },
+            shape: Shape::Vector { index: "by_part".into(), vector: vec![F32(1.0), F32(0.0)], near: None, project: Projection::All, limit: 0, after: None },
+            staged: Staged::default(),
+        };
+        let cut = rtdb_value::coord::TimedCut { basis: rtdb_value::coord::Cut::new([1; 16], 1), system_time: Timestamp(10) };
+        let (plan, _) = query.vector_rank::<()>(&defined.def, cut, [0; 32]).unwrap();
+        let ranges = [crate::typed::query::VectorCandidates::flat_range(b"home")];
+        let versions = |at, mask: &EraseMask| {
+            let index = IndexRead::new(&sections, at, mask);
+            plan.entries(&index, &ranges).map(|entry| entry.unwrap().version).collect::<Vec<_>>()
+        };
+        let mut mask = EraseMask::default();
+        assert_eq!(versions(1, &mask), [version_of(&first), version_of(&second)]);
+        assert_eq!(versions(2, &mask), [version_of(&second)]);
+        mask.extend([version_of(&second)]);
+        assert!(versions(2, &mask).is_empty());
     }
 
     #[test]

@@ -41,6 +41,8 @@ A ranked page contains at most 128 hits and carries the query's whole-place foot
 Text and spatial readers return `Answer.Rows.ranked_resume` when another hit follows, and vector readers return `Answer.Nearest.resume` with their served mode, exactness, distance bound and examined count.
 A ranked cursor pins the request to its retained cut before replica routing and seeks strictly after the last hit's rank position under the same query and staged overlay.
 Text cursors bind the section generation and candidate ranking after erasure and reader admission, so a change to that ranking requires a fresh read.
+Typed vector reads select candidates from signed entries at the pinned cut and resolve candidate rows by point.
+The requested vector mode defaults to approximate at the declared recall target, and a small filtered population is scored exactly.
 A row whose `_expires` has passed at the cut (`Row::live_at`, the one expiry rule the writer's judge also applies at its commit time), and a version an erase masked, reads as absent.
 The typed change feed (`rtdb.data.v1.Changes`) is one bidirectional stream per client process and database, served where the database's writer applies and holding the database awake while open.
 Its Active Object (`rtdb_cell_api::protocol::verbs::change_feed`) holds a persistent interest index (`rtdb_cell_api::protocol::interests::InterestIndex`): the client registers, renews and unregisters one interest at a time, each charged to the feed's memory (at most 64 MiB), and never resends the set.

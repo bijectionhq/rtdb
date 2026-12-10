@@ -108,6 +108,9 @@ pub fn definition(def: &proto::TableDef) -> Result<TableDef, Status> {
             if !matches!(kind, Kind::Text(_)) && !index.text_filter_fields.is_empty() {
                 return Err(invalid("text filter fields require a text index"));
             }
+            if !matches!(kind, Kind::Vector(_)) && (!index.vector_filter_fields.is_empty() || index.vector_recall.is_some()) {
+                return Err(invalid("vector options require a vector index"));
+            }
             let kind = match kind {
                 Kind::Ordered(ordered) => IndexKind::Ordered { columns: ordered.columns.clone() },
                 Kind::Total(total) => IndexKind::Total { group_by: total.group_by.clone(), sums: total.sums.clone() },
@@ -117,7 +120,9 @@ pub fn definition(def: &proto::TableDef) -> Result<TableDef, Status> {
                         .map_err(|_: String| invalid("unknown typed text analyzer"))?.unwrap_or_default(),
                     filter_fields: index.text_filter_fields.clone(),
                 },
-                Kind::Vector(column) => IndexKind::Vector { column: column.clone() },
+                Kind::Vector(column) => IndexKind::Vector {
+                    column: column.clone(), filter_fields: index.vector_filter_fields.clone(), recall: index.vector_recall.map(F64),
+                },
                 Kind::Spatial(column) => IndexKind::Spatial { column: column.clone() },
             };
             Ok(IndexDef { name: index.name.clone(), kind })
@@ -145,7 +150,7 @@ pub fn definition_to_wire(def: &TableDef) -> proto::TableDef {
                 IndexKind::Ordered { columns } => Kind::Ordered(Ordered { columns: columns.clone() }),
                 IndexKind::Total { group_by, sums } => Kind::Total(Total { group_by: group_by.clone(), sums: sums.clone() }),
                 IndexKind::Text { column, .. } => Kind::Text(column.clone()),
-                IndexKind::Vector { column } => Kind::Vector(column.clone()),
+                IndexKind::Vector { column, .. } => Kind::Vector(column.clone()),
                 IndexKind::Spatial { column } => Kind::Spatial(column.clone()),
             }),
             text_analyzer: match &index.kind {
@@ -155,6 +160,14 @@ pub fn definition_to_wire(def: &TableDef) -> proto::TableDef {
             text_filter_fields: match &index.kind {
                 IndexKind::Text { filter_fields, .. } => filter_fields.clone(),
                 _ => Vec::new(),
+            },
+            vector_filter_fields: match &index.kind {
+                IndexKind::Vector { filter_fields, .. } => filter_fields.clone(),
+                _ => Vec::new(),
+            },
+            vector_recall: match &index.kind {
+                IndexKind::Vector { recall, .. } => recall.map(|target| target.0),
+                _ => None,
             },
         }).collect(),
         valid_time: def.valid_time,
@@ -360,10 +373,11 @@ fn query(query: &proto::Query) -> Result<Query, Status> {
         Wire::Vector(vector) => Shape::Vector {
             index: vector.index.clone(),
             vector: vector.vector.iter().map(|item| F32(*item)).collect(),
-            near: match vector.nearness.as_ref().ok_or_else(|| invalid("missing vector nearness"))? {
-                WireNearness::Exact(_) => Nearness::Exact,
-                WireNearness::Recall(recall) if *recall > 0.0 && *recall <= 1.0 => Nearness::Approximate { recall: F64(*recall) },
-                WireNearness::Recall(_) => return Err(invalid("a vector recall target must lie in (0, 1]")),
+            near: match vector.nearness.as_ref() {
+                None => None,
+                Some(WireNearness::Exact(_)) => Some(Nearness::Exact),
+                Some(WireNearness::Recall(recall)) if *recall > 0.0 && *recall <= 1.0 => Some(Nearness::Approximate { recall: F64(*recall) }),
+                Some(WireNearness::Recall(_)) => return Err(invalid("a vector recall target must lie in (0, 1]")),
             },
             project: projection(vector.project.as_ref()),
             limit: vector.limit,
@@ -459,6 +473,24 @@ pub fn pin_ranked_read(request: &mut proto::ReadRequest) -> Result<(), Status> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn vector_read_preserves_an_omitted_nearness_and_explicit_exact_mode() {
+        let table = TableName::new("app", "vectors").unwrap();
+        let vector_query = |nearness| proto::Query {
+            predicate: Some(proto::Predicate { table: Some(table_to_wire(&table)), ..Default::default() }),
+            shape: Some(proto::query::Shape::Vector(proto::query::Vector {
+                index: "by_v".into(), vector: vec![1.0, 0.0], nearness, ..Default::default()
+            })),
+            ..Default::default()
+        };
+        use proto::query::vector::Nearness as WireNearness;
+        assert!(matches!(query(&vector_query(None)).unwrap().shape, Shape::Vector { near: None, .. }));
+        assert!(matches!(
+            query(&vector_query(Some(WireNearness::Exact(proto::Empty {})))).unwrap().shape,
+            Shape::Vector { near: Some(Nearness::Exact), .. }
+        ));
+    }
 
     #[test]
     fn a_ranked_cursor_round_trips_and_selects_its_exact_read_cut() {

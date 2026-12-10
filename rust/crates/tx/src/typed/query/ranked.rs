@@ -177,8 +177,6 @@ impl<'q, R: Clone> RankedWindow<'q, R> {
         (self.best.len() > self.limit).then(|| self.best.peek().expect("a full page has a lookahead").position.score.0)
     }
 
-    pub(super) fn limit(&self) -> usize { self.limit }
-
     pub fn finish(self) -> RankedPage<(Row, R)> {
         let mut best = self.best.into_sorted_vec();
         let resume = if best.len() > self.limit {

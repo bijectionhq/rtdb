@@ -74,7 +74,7 @@ The writer derives them at apply from the row it writes and the before-image it 
 
 The model and the typed store's ordered indexes are cut over: the logged `table$ix$name` tables, `IndexWrite`, and the `SEEKABLE` marker are gone, and an evolving definition that adds or changes an ordered index is refused until a staged generation backfills it.
 - Erasure (stage 7): `Patcher::patch_file` rewrites every section beside the file it patches without the entries and retractions naming an erased version, in the same patch; the metadata patch's replacement carries the file's whole section set (`LineageSuccessors::follow` takes it), and the replaced section objects are punctured with the file's derived objects.
-  The erase audit counts any section a database still reads that names an erased version (`EraseAudit::index_sections`), and `EraseProgress::Swept.index_sections` sums the rewrites into the purge receipt's `PURGE_SURFACE_INDEX_SECTIONS` line; `PURGE_SURFACE_INDEX_HEAD` dates the head's masking at the erase cut; `PURGE_SURFACE_INDEX_ROUTERS` waits for a vector projection.
+  The erase audit counts any section a database still reads that names an erased version (`EraseAudit::index_sections`), and `EraseProgress::Swept.index_sections` sums the rewrites into the purge receipt's `PURGE_SURFACE_INDEX_SECTIONS` line; `PURGE_SURFACE_INDEX_HEAD` dates the head's masking at the erase cut; `PURGE_SURFACE_INDEX_ROUTERS` accounts for retired learned router state.
 
 Typed text declarations carry a named `rtdb-text` analyzer and stop-word policy (`IndexDef.text_analyzer`, default `simple`).
 They can declare ordered scalar filter fields (`IndexDef.text_filter_fields`), which enter the projection identity and the posting payload.
@@ -91,6 +91,16 @@ The reader point-reads each candidate on the partition that supplied it, checks 
 Text pages stop after at most 128 hits and resume strictly after the last delivered hit, breaking score ties by id, place, version and valid-time start.
 The cursor pins the cut and section generation and binds the candidate ranking before row projection.
 The section and head purge surfaces cover text, including erased tokens in retraction keys.
+
+Typed vector reads use version-exact signed sections for the flat generation, with the column's width fixed by the table generation.
+The vector filter fields are part of the projection identity and the covered conjuncts run on the entry payload before a point read.
+The read applies valid time, expiry, erasure, staged edits and row visibility, and computes cosine distance for eligible vectors.
+The default mode requests approximate service at the declaration's recall target (0.95 when unset), with exact service for a small filtered population.
+An approximate request with more than 256 passing vectors requires a committed calibration and refuses until one is available.
+The explicit exact route and flat reads share the same candidate selection and ranker, and inspect at most 65,536 visible section candidates.
+The answer reports the requested mode, whether scoring was exact, the bound on omitted distances, and the number of eligible vectors scored.
+Flat vector entries use the same section and head purge surfaces as text.
+A learned generation requires a place-owner log write, coverage and activation at one cut, and a retraining and retirement obligation on erasure.
 
 The cutover of the SQL side-index plug-ins follows stage 8 of the lane plan (`status/ix-model.md`).
 Until those land, the SQL side indexes keep their per-owner records, and an erased version's entries stay in section objects, masked at every read, until the page patch rewrites them.

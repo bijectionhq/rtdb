@@ -115,7 +115,10 @@ entity TypedRead {
     -- Text resumption requires the same section generation and candidate ranking after erasure and reader admission.
     -- A resumed page starts strictly after the last returned hit, with id, place and valid-time start breaking ties and text comparing version before valid-time start.
     -- Text orders by descending BM25 score, vector by ascending cosine distance, and spatial by ascending distance in metres or zero for containment and intersection.
-    -- Vector answers carry their served mode, exactness, omitted-distance bound and examined count even when empty.
+    -- Typed vector candidates come from signed sections at the pinned cut.
+    -- The vector query opts into exact mode or uses approximate mode at its declared or overridden recall target.
+    -- Every vector answer carries the served mode, exactness, omitted-distance bound and examined count even when empty.
+    -- The flat read refuses an approximate request above its small filtered population bound until committed calibration is available.
     -- A query whose filter's top-level conjunction requires _units to contain a unit is sought through the table's
     -- units index instead: that unit's entries, at every place at once, name the rows read by key at its places.
     -- A total names a declared summarized ordered projection and one group tuple.

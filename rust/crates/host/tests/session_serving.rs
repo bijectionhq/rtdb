@@ -1424,6 +1424,70 @@ async fn typed_text_pages_resume_at_their_cut_after_the_last_tied_hit() {
 }
 
 #[tokio::test]
+async fn typed_nearest_filters_signed_live_and_flushed_entries_at_the_requested_cut() {
+    use rtdb_session::feeds::AdapterReadEvidence::None as NoEvidence;
+    use rtdb_tx::{
+        adapter_request::{Mutation, Term},
+        typed::{
+            filter::{Column, Compare, Filter},
+            model::{ColumnDef, ColumnType, F32, F64, IndexDef, IndexKind, Value},
+            query::{Answer, Nearness, Projection, Shape},
+        },
+    };
+    use rtdb_value::labels::ReaderScope;
+
+    let clock = Arc::new(AtomicI64::new(100));
+    let cell = PlacedCell::new({
+        let clock = Arc::clone(&clock);
+        Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
+    });
+    let id = Uuid::from_u128(1);
+    cell.create(id).await;
+    let mut writer = cell.writer(id, 1).await;
+    let epoch = writer.adapter_writer().await.unwrap().epoch;
+    let Mutation::Define(mut definition) = notes_definition() else { unreachable!() };
+    definition.columns.push(ColumnDef { name: "v".into(), ty: ColumnType::Vector { dims: 2 }, nullable: true, backfill: None });
+    definition.indexes.push(IndexDef {
+        name: "by_v".into(),
+        kind: IndexKind::Vector { column: "v".into(), filter_fields: vec!["text".into()], recall: Some(F64(0.9)) },
+    });
+    let vector = |id, label, components: [f32; 2]| {
+        let mut mutation = note_write(id, Some(label));
+        let Mutation::Put { row, .. } = &mut mutation else { unreachable!() };
+        row.columns.insert("v".into(), Term::Value(Value::Vector(components.map(F32).to_vec())));
+        mutation
+    };
+    submit_typed!(&writer, epoch, 0, vec![Mutation::Define(definition)]);
+    clock.fetch_add(10, Ordering::SeqCst);
+    let first = submit_typed!(&writer, epoch, 1, vec![
+        vector(b"a", "wanted", [1.0, 0.0]),
+        vector(b"b", "wanted", [0.0, 1.0]),
+        vector(b"c", "outside", [1.0, 0.0]),
+    ]);
+    clock.fetch_add(61_000_000, Ordering::SeqCst);
+    assert!(writer.flush().await.unwrap().is_some());
+    clock.fetch_add(10, Ordering::SeqCst);
+    let later = submit_typed!(&writer, epoch, 2, vec![note_write(b"a", None), vector(b"d", "wanted", [1.0, 0.0])]);
+    let driver = Attachment::new(DatabaseHandle::open(writer), Arc::clone(&cell.memory));
+    let cancel = CancellationToken::new();
+    let mut query = notes_query(Shape::Vector {
+        index: "by_v".into(), vector: vec![F32(1.0), F32(0.0)], near: None, project: Projection::All, limit: 1, after: None,
+    });
+    query.predicate.filter = Some(Filter::Compare {
+        column: Column::Field("text".into()), op: Compare::Eq, value: Value::Utf8("wanted".into()),
+    });
+    for (cut, winner) in [(first.basis, b"a"), (later.basis, b"d")] {
+        let (page, _) = driver.adapter_read(vec![query.clone()], Some(cut.position()), NoEvidence, &ReaderScope::Unrestricted, &cancel).await.unwrap();
+        let Answer::Nearest { page, served } = &page.answers[0].answer else { panic!("expected vector hits") };
+        assert_eq!(page.rows[0].0.0.id.as_slice(), winner);
+        assert_eq!(page.rows[0].1, F64(0.0));
+        assert_eq!(served.mode, Nearness::Approximate { recall: F64(0.9) });
+        assert!(served.exact);
+        assert_eq!(served.examined, 2);
+    }
+}
+
+#[tokio::test]
 async fn a_lost_total_section_rederives_the_retraction_from_retained_rows() {
     use rtdb_session::feeds::AdapterReadEvidence::None as NoEvidence;
     use rtdb_tx::{

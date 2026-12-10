@@ -74,9 +74,9 @@ pub enum Kind {
     Text { column: String, analyzer: Analyzer },
     /// One entry per version holding a point, keyed by the leaf cell of the point.
     Spatial { column: String },
-    /// One entry per version holding a vector of `dimensions`, keyed by its router generation and cell path, with a
-    /// data-independent one-bit code as payload.
-    Vector { column: String, dimensions: u16 },
+    /// One entry per version holding a finite nonzero vector, keyed by its router generation and cell path.
+    /// The table generation fixes its column width. The payload includes a data-independent one-bit code.
+    Vector { column: String },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -94,6 +94,13 @@ impl Ordered {
             Self::Total { group_by } => group_by,
         }
     }
+}
+
+/// The key before a vector cell path, row id, version and valid slice.
+pub fn vector_generation_prefix(place: &[u8], generation: u64) -> Vec<u8> {
+    let mut prefix = ordered_place(place);
+    prefix.extend_from_slice(&generation.to_be_bytes());
+    prefix
 }
 
 /// The leading byte of a text document entry's key after its place and partitions.
@@ -144,10 +151,9 @@ impl Projection {
                 digest.update([3]);
                 text(&mut digest, column);
             }
-            Kind::Vector { column, dimensions } => {
+            Kind::Vector { column } => {
                 digest.update([4]);
                 text(&mut digest, column);
-                digest.update(dimensions.to_be_bytes());
             }
         }
         for fields in [&self.filters, &self.partitions, &self.sums] {
@@ -207,8 +213,7 @@ impl Projection {
                 entries.push((keyed(&body), filters, self.contribution(row, 0)));
             }
             Kind::Text { column, analyzer } => {
-                let field = row.field(column);
-                let text = match &field { FieldValue::Utf8(text) => text, _ => "" };
+                let text = match row.field(column) { FieldValue::Utf8(text) => text, _ => "" };
                 let (length, frequencies) = analyze_document(*analyzer, text);
                 entries.push((keyed(&[TEXT_DOCUMENT]), filters.clone(), self.contribution(row, i64::from(length))));
                 for (term, frequency) in frequencies {
@@ -225,9 +230,9 @@ impl Projection {
                 let payload = [filters.as_slice(), &lon.to_bits().to_be_bytes(), &lat.to_bits().to_be_bytes()].concat();
                 entries.push((keyed(&leaf.raw().to_be_bytes()), payload, self.contribution(row, 0)));
             }
-            Kind::Vector { column, dimensions } => {
+            Kind::Vector { column } => {
                 let FieldValue::Vector(vector) = row.field(column) else { return Derived::default() };
-                if vector.len() != usize::from(*dimensions) || vector.iter().any(|component| !component.is_finite()) {
+                if vector.iter().any(|component| !component.is_finite()) || vector.iter().all(|component| *component == 0.0) {
                     return Derived::default();
                 }
                 let mut body = routing.generation().to_be_bytes().to_vec();
@@ -264,7 +269,7 @@ impl Projection {
             Kind::Ordered(Ordered::Rows { columns }) => columns.is_empty() || columns.iter().any(String::is_empty),
             Kind::Ordered(Ordered::Total { group_by }) => group_by.iter().any(String::is_empty),
             Kind::Text { column, .. } | Kind::Spatial { column } => column.is_empty(),
-            Kind::Vector { column, dimensions } => column.is_empty() || *dimensions == 0,
+            Kind::Vector { column } => column.is_empty() || *dimensions == 0,
         };
         let mut sums = self.sums.clone();
         sums.sort();
@@ -382,9 +387,9 @@ mod tests {
         let spatial = projection(Kind::Spatial { column: "at".to_owned() });
         assert_eq!(spatial.derive(&version(1, [("at", Owned::Point(2.35, 48.85))]), &FlatRouting).entries.len(), 1);
         assert!(spatial.derive(&version(1, [("at", Owned::Point(f64::NAN, 0.0))]), &FlatRouting).entries.is_empty());
-        let vector = projection(Kind::Vector { column: "v".to_owned(), dimensions: 2 });
+        let vector = projection(Kind::Vector { column: "v".to_owned() });
         assert_eq!(vector.derive(&version(1, [("v", Owned::Vector(vec![0.5, -0.5]))]), &FlatRouting).entries.len(), 1);
-        assert!(vector.derive(&version(1, [("v", Owned::Vector(vec![0.5]))]), &FlatRouting).entries.is_empty());
+        assert!(vector.derive(&version(1, [("v", Owned::Vector(vec![0.0, -0.0]))]), &FlatRouting).entries.is_empty());
         assert_eq!(binary_code(&[1.0, -1.0, 0.0, 2.0, 0.0, 0.0, 0.0, 0.0, 3.0]), vec![0b1001_0000, 0b1000_0000]);
     }
 

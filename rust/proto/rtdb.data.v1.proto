@@ -199,6 +199,10 @@ message IndexDef {
   optional string text_analyzer = 6;
   // Ordered scalar columns copied into text postings for predicate checks.
   repeated string text_filter_fields = 7;
+  // Ordered scalar columns copied into vector entries for predicate checks.
+  repeated string vector_filter_fields = 8;
+  // Default vector recall target in (0, 1]. Omitted selects 0.95.
+  optional double vector_recall = 9;
 }
 
 // A typed table's whole definition. Defining an identical definition again
@@ -903,7 +907,7 @@ message Query {
     Projection project = 3;
     // At most 128 hits. Zero selects 128.
     uint32 limit = 4;
-    // Required. Recall is a target in (0, 1]; 1 examines every candidate.
+    // Omitted uses approximate mode at the index default. Recall is a target in (0, 1].
     oneof nearness {
       Empty exact = 5;
       double recall = 6;

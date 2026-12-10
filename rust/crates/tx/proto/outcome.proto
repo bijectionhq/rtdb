@@ -573,6 +573,8 @@ message TypedIndexDef {
   }
   optional string text_analyzer = 6;
   repeated string text_filter_fields = 7;
+  repeated string vector_filter_fields = 8;
+  optional double vector_recall = 9;
 }
 
 // A typed table's whole definition.

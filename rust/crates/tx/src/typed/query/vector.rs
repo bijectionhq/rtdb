@@ -1,104 +1,121 @@
-use crate::typed::{filter::Predicate, model::{F32, F64, Row, Value}};
+//! Candidate selection from the same signed sections as text and ordered reads.
 
-use super::{Answer, Nearness, RankedWindow, VectorServed};
+use rtdb_fold_core::index::{
+    projection::{FlatRouting, VectorRouting, vector_generation_prefix},
+    section::{IndexRead, SignedEntry, ValidSlice},
+};
+use rtdb_format::{index_key::{KeyRange, prefix_range, split_ordered_place}, place::row_key};
+use rtdb_value::error::{Anomaly, Result};
 
-struct Probe<'q> {
-    components: &'q [F32],
-    norm: f64,
-    tail_norm: f64,
-    split: usize,
+use crate::typed::{
+    derive::{CoveredFilter, VersionId, sliced_entry_key},
+    filter::Predicate,
+    model::{F32, F64, Row, Value},
+};
+
+use super::{Answer, Nearness, RankedWindow, Staged, VectorServed};
+
+/// Small filtered populations use exact cosine scoring in either requested mode.
+const FLAT_CANDIDATES: u64 = 256;
+/// Bounds payload decoding and row point reads independently of the calibrated budget.
+const MAX_SECTION_CANDIDATES: usize = 1 << 16;
+
+/// A row version named by a signed vector entry.
+pub struct VectorCandidate {
+    pub key: Vec<u8>,
+    pub version: VersionId,
 }
 
-impl<'q> Probe<'q> {
-    fn new(components: &'q [F32]) -> Self {
-        let split = components.len().div_ceil(2);
-        let norm = components.iter().map(|value| f64::from(value.0).powi(2)).sum::<f64>().sqrt();
-        let tail_norm = components[split..].iter().map(|value| f64::from(value.0).powi(2)).sum::<f64>().sqrt();
-        Self { components, norm, tail_norm, split }
+pub struct VectorCandidates<'q> {
+    filter: CoveredFilter<'q>,
+    window: ValidSlice,
+    now: i64,
+    code_bytes: usize,
+    staged: &'q Staged,
+}
+
+impl<'q> VectorCandidates<'q> {
+    pub(super) fn new(predicate: &'q Predicate, filter_fields: &'q [String], now: i64, dimensions: usize, staged: &'q Staged) -> Self {
+        Self {
+            filter: CoveredFilter::new(filter_fields, predicate.filter.as_ref()),
+            window: predicate.valid.section_window(),
+            now,
+            code_bytes: dimensions.div_ceil(8),
+            staged,
+        }
     }
 
-    fn prepare<'r>(&self, stored: &'r [F32]) -> Option<Distance<'r>> {
-        if stored.len() != self.components.len() || stored.iter().any(|value| !value.0.is_finite()) {
-            return None;
-        }
-        let (mut norm_squared, mut dot) = (0.0, 0.0);
-        for (value, query) in stored[..self.split].iter().zip(self.components) {
-            let value = f64::from(value.0);
-            norm_squared += value * value;
-            dot += value * f64::from(query.0);
-        }
-        let mut tail_squared = 0.0;
-        for value in &stored[self.split..] {
-            let square = f64::from(value.0).powi(2);
-            tail_squared += square;
-            norm_squared += square;
-        }
-        let divisor = self.norm * norm_squared.sqrt();
-        if divisor == 0.0 { return None; }
-        // Cauchy-Schwarz bounds the remaining dot product.
-        // Round outward by more than the accumulated binary64 error at MAX_VECTOR_DIMS.
-        let upper_cosine = (dot + tail_squared.sqrt() * self.tail_norm) / divisor + 1e-10;
-        let bound = 1.0 - upper_cosine.clamp(-1.0, 1.0);
-        Some(Distance { tail: &stored[self.split..], dot, divisor, bound })
+    pub fn flat_range(place: &[u8]) -> KeyRange {
+        prefix_range(vector_generation_prefix(place, FlatRouting.generation()))
     }
 
-    fn score(&self, distance: Distance<'_>) -> F64 {
-        let dot = distance.tail.iter().zip(&self.components[self.split..]).fold(distance.dot, |dot, (stored, query)| {
-            dot + f64::from(stored.0) * f64::from(query.0)
-        });
-        F64(1.0 - (dot / distance.divisor).clamp(-1.0, 1.0))
+    pub fn entries<'read>(
+        &'read self, read: &'read IndexRead<'_>, ranges: &'read [KeyRange],
+    ) -> impl Iterator<Item = Result<VectorCandidate>> + 'read {
+        ranges.iter().flat_map(|range| read.scan_valid(range, self.window, self.now))
+            .enumerate().map_while(|(inspected, entry)| {
+                if inspected > MAX_SECTION_CANDIDATES { return None; }
+                if inspected == MAX_SECTION_CANDIDATES {
+                    return Some(Err(Anomaly::from_code(crate::errors::VECTOR_WORK, "The vector read exceeds its section candidate limit")));
+                }
+                Some(self.candidate(entry))
+            }).filter_map(|candidate| candidate.transpose())
+    }
+
+    fn candidate(&self, entry: &SignedEntry) -> Result<Option<VectorCandidate>> {
+        let corrupt = || Anomaly::from_code(rtdb_fold_core::errors::CORRUPT_SECTION, "A vector section has an invalid entry");
+        let (place, rest) = sliced_entry_key(&entry.key).and_then(split_ordered_place).ok_or_else(corrupt)?;
+        let depth = usize::from(*rest.get(8).ok_or_else(corrupt)?);
+        let (id, rest) = rest.get(9 + depth * 4..).and_then(split_ordered_place).ok_or_else(corrupt)?;
+        if id.is_empty() || !rest.is_empty() { return Err(corrupt()); }
+        let key = row_key(&place, &id);
+        let end = entry.payload.len().checked_sub(self.code_bytes + 8).ok_or_else(corrupt)?;
+        let passes = self.filter.matches(&id, &entry.payload[..end]).ok_or_else(corrupt)?;
+        Ok((passes && !self.staged.edits(&key)).then_some(VectorCandidate { key, version: entry.version }))
     }
 }
 
-struct Distance<'r> {
-    tail: &'r [F32],
-    dot: f64,
-    divisor: f64,
-    bound: f64,
+/// One top-k window on a pinned vector generation.
+pub struct VectorRanking<'q, R> {
+    pub(super) column: &'q str,
+    pub(super) components: &'q [F32],
+    pub(super) predicate: &'q Predicate,
+    pub(super) mode: Nearness,
+    pub(super) window: RankedWindow<'q, R>,
+    pub(super) examined: u64,
 }
 
-pub(super) fn answer<'r, R: Clone + 'r>(
-    column: &str, components: &[F32], mode: Nearness, predicate: &Predicate,
-    visible: impl Iterator<Item = (&'r Row, &'r R)>, staged: impl Iterator<Item = (&'r Row, &'r R)>,
-    mut window: RankedWindow<'_, R>,
-) -> Answer<(Row, R)> {
-    let probe = Probe::new(components);
-    let prepare = |(row, extra): (&'r Row, &'r R)| {
-        if !predicate.matches(row) { return None; }
-        let Some(Value::Vector(stored)) = row.columns.get(column) else { return None; };
-        Some((row, extra, probe.prepare(stored)?))
-    };
-    let mut examined = 0;
-    for (row, extra, distance) in staged.filter_map(prepare) {
-        window.add(row, extra, probe.score(distance));
-        examined += 1;
-    }
-    let candidates = visible.filter_map(prepare);
-    let mut bound = None;
-    match mode {
-        Nearness::Approximate { recall } if recall.0 < 1.0 => {
-            let mut candidates: Vec<_> = candidates.collect();
-            candidates.sort_unstable_by(|(left, _, a), (right, _, b)| {
-                a.bound.total_cmp(&b.bound).then_with(|| left.id.cmp(&right.id))
-                    .then_with(|| left.place.cmp(&right.place)).then_with(|| left.valid.from.cmp(&right.valid.from))
-            });
-            // Use the same probe set on every page, independent of the cursor.
-            let chosen = ((recall.0 * candidates.len() as f64).ceil() as usize).max(window.limit());
-            bound = candidates.get(chosen).map(|(_, _, distance)| distance.bound);
-            for (row, extra, distance) in candidates.into_iter().take(chosen) {
-                window.add(row, extra, probe.score(distance));
-                examined += 1;
-            }
+impl<R: Clone> VectorRanking<'_, R> {
+    pub fn add(&mut self, row: &Row, extra: &R, version: Option<VersionId>) -> Result<()> {
+        if !self.predicate.matches(row) { return Ok(()); }
+        let Some(Value::Vector(stored)) = row.columns.get(self.column) else { return Ok(()) };
+        let Some(distance) = cosine_distance(stored, self.components) else { return Ok(()) };
+        if matches!(self.mode, Nearness::Approximate { .. }) && self.examined == FLAT_CANDIDATES {
+            return Err(Anomaly::from_code(crate::errors::VECTOR_UNCALIBRATED, "The selected vector population needs a committed calibration for the requested recall"));
         }
-        Nearness::Exact | Nearness::Approximate { .. } => {
-            for (row, extra, distance) in candidates {
-                window.add(row, extra, probe.score(distance));
-                examined += 1;
-            }
+        self.examined += 1;
+        match version {
+            Some(version) => self.window.add_version(row, extra, distance, version),
+            None => self.window.add(row, extra, distance),
+        }
+        Ok(())
+    }
+
+    pub fn finish(self) -> Answer<(Row, R)> {
+        Answer::Nearest {
+            page: self.window.finish(),
+            served: VectorServed { mode: self.mode, exact: true, bound: F64(2.0), examined: self.examined },
         }
     }
-    Answer::Nearest {
-        page: window.finish(),
-        served: VectorServed { mode, exact: bound.is_none(), bound: F64(bound.unwrap_or(2.0)), examined },
-    }
+}
+
+fn cosine_distance(stored: &[F32], probe: &[F32]) -> Option<F64> {
+    if stored.len() != probe.len() { return None; }
+    let (dot, stored_norm, probe_norm) = stored.iter().zip(probe).fold((0.0, 0.0, 0.0), |(dot, stored_norm, probe_norm), (stored, probe)| {
+        let stored = f64::from(stored.0);
+        let probe = f64::from(probe.0);
+        (dot + stored * probe, stored_norm + stored * stored, probe_norm + probe * probe)
+    });
+    let divisor = stored_norm.sqrt() * probe_norm.sqrt();
+    (divisor.is_finite() && divisor > 0.0).then(|| F64(1.0 - (dot / divisor).clamp(-1.0, 1.0)))
 }

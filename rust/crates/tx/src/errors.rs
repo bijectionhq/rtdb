@@ -1,6 +1,6 @@
 //! The error codes this crate raises, each bound to its kind where it is declared.
 
-use rtdb_value::error::{BusyKind, Code, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, Kind, UnsupportedKind, NotFoundKind};
+use rtdb_value::error::{BusyKind, Code, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, Kind, LimitKind, UnavailableKind, UnsupportedKind, NotFoundKind};
 
 pub const ALREADY_PRESENT: Code = Code::new("rtdb/already-present", Kind::Conflict(ConflictKind::Conflict));
 pub const ANCHOR_UNSUPPORTED: Code =
@@ -95,3 +95,10 @@ pub const WINDOW_PENDING: Code = Code::new("rtdb/window-pending", Kind::Busy(Bus
 pub const WRITE_INTENT_DIGEST: Code = Code::new("rtdb.tx/write-intent-digest", Kind::Fault(FaultKind::Internal));
 pub const WRITE_SCOPE: Code = Code::new("rtdb/write-scope", Kind::Forbidden(ForbiddenKind::PermissionDenied));
 pub const WRITTEN_BASIS: Code = Code::new("rtdb/written-basis", Kind::Incorrect(IncorrectKind::Invalid));
+
+pub const VECTOR_WORK: Code = Code::new(
+    "rtdb.index/vector-work", Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::RowCount)),
+);
+pub const VECTOR_UNCALIBRATED: Code = Code::new(
+    "rtdb.index/vector-uncalibrated", Kind::Unavailable(UnavailableKind::Unavailable),
+);
