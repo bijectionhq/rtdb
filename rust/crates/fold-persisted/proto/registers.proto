@@ -126,10 +126,22 @@ message ErasureSnapshot {
     optional uint32 origin_shard = 8;
     optional uint64 origin_version = 9;
   }
+  // One entry of the settle-once ledger (SHARD-v2 R44): a kept event settled at its projection section and place, by its
+  // identity, and the system time it was settled at.
+  message SettledEvent {
+    string schema = 1;
+    string table = 2;
+    uint64 generation = 3;
+    bytes projection = 4;
+    bytes place = 5;
+    bytes event = 6;
+    sint64 time = 7;
+  }
   repeated EraseDeadlineEntry deadlines = 1;
   optional uint64 closed_through = 2;
   repeated LineageMaskEntry applied_lineage_erases = 3;
   repeated KeptCount kept_counts = 4;
+  repeated SettledEvent settled_events = 5;
 }
 
 // The catalog register's pending flush and last root, and the erase punctures it has folded.

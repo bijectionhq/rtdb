@@ -767,6 +767,10 @@ pub struct ResolvedTransact {
     /// it must not arm (SHARD-v2 R12, §4): a cross-shard share carries the whole frame, so each participant arms only
     /// the deadlines of its own rows. Set only by [`log_entry::share_for`]; empty in every record a log holds.
     foreign_deadlines: BTreeSet<rtdb_history::row_deadline::RowAddress>,
+    /// The shard applying it, whose partial settles the kept events it carries (SHARD-v2 R44): an event is settled only by
+    /// the shard it names as the owner of its row's cell. `None` is home, or an unplaced database's writer. Set only by
+    /// [`ResolvedTransact::with_kept_owner`] where a shard folds a share or a global; absent from every record a log holds.
+    kept_owner: Option<rtdb_format::log_record::shard::ShardId>,
     /// The metadata sections of the entry this record was read from, which staging it again must build alike (Pass B
     /// §3.4): set only by [`TransactionRecord::from_entry`]; absent from a record decided here or carried whole by a
     /// cross-shard share.
@@ -982,6 +986,17 @@ impl ResolvedTransact {
 
     /// Whether applying it writes no receipt row, its anchor place lying outside the shard that applies it.
     pub fn receipt_elsewhere(&self) -> bool { self.receipt_elsewhere }
+
+    /// This record applied by shard `owner`, which settles only the kept events whose row's cell it owns (SHARD-v2 R44).
+    pub fn with_kept_owner(mut self, owner: rtdb_format::log_record::shard::ShardId) -> Self {
+        self.kept_owner = Some(owner);
+        self
+    }
+
+    /// The shard whose partial the kept events this record carries settle into when it applies them: home where unset.
+    pub(crate) fn kept_owner(&self) -> rtdb_format::log_record::shard::ShardId {
+        self.kept_owner.unwrap_or(rtdb_format::log_record::shard::ShardId::HOME)
+    }
 
     /// The rows its puts and deletes write; a put without an `_id` is refused.
     pub fn written_rows(&self) -> Result<BTreeSet<(TableRef, EntityId)>> {

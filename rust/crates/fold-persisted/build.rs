@@ -65,6 +65,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let id: [u8; 32] = Sha256::digest(canonical.encode_to_vec()).into();
         writeln!(schemas, "pub const {symbol}_NAME: &str = {name:?};")?;
         writeln!(schemas, "pub const {symbol}_ID: rtdb_value::schema::SchemaId = rtdb_value::schema::SchemaId({id:?});")?;
+        // The family's identity before the kept-event settlement (SHARD-v2 R44), which every family whose descriptors hold
+        // `rtdb.tx` or the register snapshots reads as its ancestor.
+        let unsettled = before_kept_settlement(&canonical);
+        if unsettled != canonical {
+            let id: [u8; 32] = Sha256::digest(unsettled.encode_to_vec()).into();
+            writeln!(schemas, "pub const UNSETTLED_{symbol}_ID: rtdb_value::schema::SchemaId = rtdb_value::schema::SchemaId({id:?});")?;
+        }
         if canonical.file.iter().any(|file| file.name() == "retention.proto") {
             let named_pins = before_cursor_pins(&canonical)?;
             let id: [u8; 32] = Sha256::digest(named_pins.encode_to_vec()).into();
@@ -119,6 +126,34 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     staging.protoc_executable(protoc_bin_vendored::protoc_bin_path()?);
     staging.compile_protos(&["proto/staging_part.proto"], &["proto"])?;
     Ok(())
+}
+
+/// The descriptors before the kept-event settlement (SHARD-v2 R44): `rtdb.tx` `Effect.EraseVersions.KeptCount` without its
+/// `event` field and `Event` message, and `ErasureSnapshot` without its `settled_events` field and `SettledEvent` message. A
+/// family whose descriptors hold neither file is unchanged.
+fn before_kept_settlement(canonical: &FileDescriptorSet) -> FileDescriptorSet {
+    let mut previous = canonical.clone();
+    for file in &mut previous.file {
+        match file.name() {
+            "outcome.proto" => {
+                let count = file.message_type.iter_mut().find(|ty| ty.name() == "Effect")
+                    .and_then(|effect| effect.nested_type.iter_mut().find(|ty| ty.name() == "EraseVersions"))
+                    .and_then(|erase| erase.nested_type.iter_mut().find(|ty| ty.name() == "KeptCount"));
+                if let Some(count) = count {
+                    count.nested_type.retain(|ty| ty.name() != "Event");
+                    count.field.retain(|field| field.number() != 3);
+                }
+            }
+            "registers.proto" => {
+                if let Some(snapshot) = file.message_type.iter_mut().find(|ty| ty.name() == "ErasureSnapshot") {
+                    snapshot.nested_type.retain(|ty| ty.name() != "SettledEvent");
+                    snapshot.field.retain(|field| field.number() != 5);
+                }
+            }
+            _ => {}
+        }
+    }
+    previous
 }
 
 fn before_cursor_pins(canonical: &FileDescriptorSet) -> Result<FileDescriptorSet, &'static str> {

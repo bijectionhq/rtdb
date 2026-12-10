@@ -380,6 +380,10 @@ impl<'a> Reads<'a> {
 pub struct KeptCount {
     pub index: String,
     pub projection: [u8; 32],
+    /// The counted event this erase ends, with its expiry evidence (SHARD-v2 R44): authored by a database of shards, whose
+    /// owners settle it once per place in their settle-once ledger. `None` at N = 1 and in a record written before it, which
+    /// counts as before.
+    pub event: Option<rtdb_index::kept_total::KeptEvent>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -442,6 +446,54 @@ impl Effect {
     }
 }
 
+/// The row an erase ends, as its `EraseVersions` names it: what a kept event it carries must name.
+pub(crate) struct ErasedRow<'a> {
+    pub(crate) table: &'a TableRef,
+    pub(crate) place: &'a [u8],
+    pub(crate) iid: Iid,
+    pub(crate) versions: &'a [rtdb_fold_core::erasure::EraseMark],
+}
+
+/// The cell an erased row lies at, whose owner settles its kept events (SHARD-v2 R44, R57 §3.1): `Home` for a table not
+/// placed, otherwise its iid's cell, as [`super::ResolvedTransact::retaining_places`] keeps the erase.
+pub(crate) fn kept_event_cell(base: &HeadState, table: &TableRef, iid: Iid) -> crate::transact::RowCell {
+    if base.snapshot().placement(table).is_home() { crate::transact::RowCell::Home } else { crate::transact::RowCell::At(iid.cell()) }
+}
+
+/// Refuses a kept event that does not name the event its record ends (SHARD-v2 R44).
+pub(crate) fn kept_event_forged(message: &'static str) -> Anomaly {
+    Anomaly::from_code(crate::errors::KEPT_EVENT_FORGED, message)
+}
+
+/// Authenticates `event`, carried by `count` of the erase of `erased` that a record staged at `cut` holds, against that
+/// sealed record and the applying head (SHARD-v2 R44): it names the record's database and version, the erased row, its place,
+/// one of the versions the erase ends, the count's projection, the table's generation at the cut and the shard owning the row's
+/// cell there, and its expiry evidence shows the row unexpired at the cut. Anything else is a forged identity, refused before
+/// anything is settled.
+fn authenticate_kept_event(
+    base: &HeadState, meta: &DbHead, cut: Cut, erased: &ErasedRow<'_>, count: &KeptCount, event: &rtdb_index::kept_total::KeptEvent,
+) -> Result<()> {
+    let generation = meta.table(erased.table).map(|definition| definition.generation);
+    let owner = base.meta.shard_placement().owner(kept_event_cell(base, erased.table, erased.iid)).shard;
+    let ended = rtdb_fold_core::erasure::EraseMark { time: Timestamp(event.version.0), ordinal: event.version.1 };
+    if event.database != cut.basis.database_id() || event.ended_at != cut.basis.position() {
+        return Err(kept_event_forged("A kept event names another ending record"));
+    }
+    if event.table != *erased.table || event.place != erased.place || event.row != erased.iid.0 || !erased.versions.contains(&ended) {
+        return Err(kept_event_forged("A kept event names another row or version than its erase ends"));
+    }
+    if event.projection != count.projection || generation != Some(event.generation) {
+        return Err(kept_event_forged("A kept event names another projection section than its count"));
+    }
+    if event.owner != owner.0 {
+        return Err(kept_event_forged("A kept event names another owner than the row's cell has at its cut"));
+    }
+    if !event.unexpired_at(cut.system_time.0) {
+        return Err(kept_event_forged("A kept event's expiry evidence shows the row expired at its ending cut"));
+    }
+    Ok(())
+}
+
 /// The rows the record decided at `cut` removes: the one reading of a removal, from the record's effects and metadata
 /// alone, whatever decided it (a typed delete, erase by unit or drop, a SQL delete, erase or drop, the expired-row
 /// sweep, a family member's erase resolution). Every row deadline on a removed row ends in the same decision
@@ -492,6 +544,8 @@ pub(crate) struct RecordBody<'a> {
     /// The rows whose armed deadlines its submit frame carries, which this staging does not arm: the rows of a cross-shard
     /// share that another shard owns (SHARD-v2 R12).
     pub(crate) foreign_deadlines: &'a BTreeSet<RowAddress>,
+    /// The shard this staging settles kept events for (SHARD-v2 R44): an event another shard owns is that owner's to settle.
+    pub(crate) kept_owner: rtdb_format::log_record::shard::ShardId,
 }
 
 #[derive(Clone, Copy)]
@@ -546,7 +600,7 @@ fn stage_over(
     base: &HeadState, catalog: &TableCatalog, cut: Cut, commit_ts: Timestamp, record: RecordBody<'_>, receipt: Option<ReceiptRow>,
     floor: Timestamp, memory: &Arc<MemoryBudget>, adapter_frame: Option<&[u8]>, histories: &dyn RowHistories,
 ) -> Result<Staged> {
-    let RecordBody { metadata, effects, text_erase, text_writes, foreign_deadlines } = record;
+    let RecordBody { metadata, effects, text_erase, text_writes, foreign_deadlines, kept_owner } = record;
     let adapter_batch = adapter_frame.is_some();
     let addresses = rtdb_fold_persisted::history::Addresses::new(catalog, base.snapshot().lineage_keys());
     let mut buffer = TransactionBuffer::new(base.snapshot().clone(), tx_key(cut)?, Arc::clone(memory))?;
@@ -593,14 +647,27 @@ fn stage_over(
                 buffer.erase_iid(table, *iid)?;
                 meta = meta.record_erase()?;
             }
-            Effect::EraseVersions { table, id, ends_visible, kept_counts, .. } => {
+            Effect::EraseVersions { table, id, iid, versions, ends_visible, kept_counts } => {
                 meta = meta.record_erase()?;
                 if !kept_counts.is_empty() {
                     let EntityId::Binary(key) = id else { return Err(super::invalid_record()); };
                     let (place, _) = rtdb_value::place::split_key(key).ok_or_else(super::invalid_record)?;
                     if !ends_visible { return Err(super::invalid_record()); }
-                    for projection in kept_counts.iter().map(|count| count.projection).collect::<BTreeSet<_>>() {
-                        meta = meta.keep_total_count(table, place, projection, 1, floor)?;
+                    // A record carries the event of every kept count it holds (SHARD-v2 R44), or of none: one written at
+                    // N = 1, or before events were authored, which counts as it always did.
+                    if kept_counts.iter().all(|count| count.event.is_none()) {
+                        for projection in kept_counts.iter().map(|count| count.projection).collect::<BTreeSet<_>>() {
+                            meta = meta.keep_total_count(table, place, projection, 1, floor)?;
+                        }
+                    } else {
+                        let erased = ErasedRow { table, place, iid: *iid, versions };
+                        for count in kept_counts {
+                            let event = count.event.as_ref().ok_or_else(|| kept_event_forged("A kept count carries no event beside one that does"))?;
+                            authenticate_kept_event(base, &meta, cut, &erased, count, event)?;
+                            if event.owner == kept_owner.0 {
+                                meta = meta.settle_kept_event(event, floor)?;
+                            }
+                        }
                     }
                 }
             }

@@ -3664,7 +3664,7 @@ class ShellTests(unittest.TestCase):
             ("a shard that refuses first takes what home forwarded, since the resolution is a global only a grant or a catch-up ships (SHARD-v2 R5c)",
              "self.catch_up().await?;", "let _ = ();"),
             ("a shard folds a resolution into the rows it owns, at the record's version (SHARD-v2 R5c)",
-             "shard: own })?;", "shard: ShardId::HOME })?;"),
+             "shard: own })?.with_kept_owner(own);", "shard: ShardId::HOME })?.with_kept_owner(own);"),
             ("a shard folds a resolution into the rows it owns, at the record's version (SHARD-v2 R5c)",
              "&rtdb_tx::transact::OwnedBy { placement: &placement, shard: own }", "&rtdb_tx::transact::ByPlace::new(|_| true)"),
             ("a record at or below the shard's head folds nothing again (SHARD-v2 R5c)",
@@ -5851,6 +5851,36 @@ class ShellTests(unittest.TestCase):
              "if let Some(owners) = owner_kept {", ("if let Some(owners) = None::<&dyn super::OwnerKept> {",)),
             ("an owner's timeline is refused rather than left out",
              "owners.timeline(section, &place, through)?.into_iter()", ("owners.timeline(section, &place, through).unwrap_or_default().into_iter()",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_a_kept_event_settles_once_per_place_and_only_an_authenticated_identity_settles(self):
+        shell = "kept-settlement"
+        for law, original, mutants in (
+            ("a kept event settles once per (event, place): the settle-once ledger is keyed by the place and the event's identity (SHARD-v2 R44)",
+             "let key = (section, event.place.clone(), event.id());",
+             ("let key = (section, event.place.clone(), [0; 32]);", "let key = (section, Vec::new(), event.id());")),
+            ("an event the ledger holds settles nothing, so applying it again is a no-op",
+             "if self.index.erasure.settled_events.contains_key(&key) {\n            return Ok(self.clone());\n        }",
+             ("", "if false {\n            return Ok(self.clone());\n        }")),
+            ("a settled event is recorded in the ledger with its count",
+             "next.index_mut().erasure.settled_events.insert(key, time);", ("let _ = (key, time);",)),
+            ("every kept event is authenticated against its sealed record and the applying head before anything settles (SHARD-v2 R44)",
+             "authenticate_kept_event(base, &meta, cut, &erased, count, event)?;",
+             ("let _ = authenticate_kept_event(base, &meta, cut, &erased, count, event);",)),
+            ("a kept event names the record that ends it",
+             "if event.database != cut.basis.database_id() || event.ended_at != cut.basis.position() {",
+             ("if event.database != cut.basis.database_id() {",)),
+            ("a kept event names the shard owning its row's cell at the cut",
+             "if event.owner != owner.0 {", ("if false {",)),
+            ("the expiry evidence admits only a row unexpired at the ending cut",
+             "if !event.unexpired_at(cut.system_time.0) {", ("if !event.unexpired_at(i64::MIN) {",)),
+            ("only the owner of the erased row's cell settles the event, into its own partial",
+             "if event.owner == kept_owner.0 {", ("if true {",)),
+            ("a carried event identity that is not the digest of the event it names is refused",
+             "if event.id != decoded.id() {", ("if false {",)),
+            ("a participant settles the events of its Xact share as their owner",
+             ".with_foreign_deadlines(foreign).with_kept_owner(own)", (".with_foreign_deadlines(foreign)",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 

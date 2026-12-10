@@ -33,7 +33,7 @@
         "rust/crates/tx/src/log_entry.rs"
       ],
       "require": {
-        "a share's receipt row folds only where the folding shard owns the anchor, by its placement at the fold": "let\\s+placement\\s*=\\s*head\\.meta\\.shard_placement\\(\\);\\s*let\\s+elsewhere\\s*=\\s*!tx\\.is_router_change\\(\\)\\s*&&\\s*placement\\.owner\\(tx\\.anchor\\(\\)\\.anchor_cell\\(\\)\\)\\.shard\\s*!=\\s*own;\\s*let\\s+foreign\\s*=\\s*foreign_deadlines\\(&tx,\\s*head,\\s*own\\)\\?;\\s*Ok\\(TransactionRecord::Tx\\(tx\\.with_receipt_elsewhere\\(elsewhere\\)\\.with_foreign_deadlines\\(foreign\\)\\)\\)"
+        "a share's receipt row folds only where the folding shard owns the anchor, by its placement at the fold": "let\\s+placement\\s*=\\s*head\\.meta\\.shard_placement\\(\\);\\s*let\\s+elsewhere\\s*=\\s*!tx\\.is_router_change\\(\\)\\s*&&\\s*placement\\.owner\\(tx\\.anchor\\(\\)\\.anchor_cell\\(\\)\\)\\.shard\\s*!=\\s*own;\\s*let\\s+foreign\\s*=\\s*foreign_deadlines\\(&tx,\\s*head,\\s*own\\)\\?;\\s*Ok\\(TransactionRecord::Tx\\(tx\\.with_receipt_elsewhere\\(elsewhere\\)\\.with_foreign_deadlines\\(foreign\\)\\.with_kept_owner\\(own\\)\\)\\)"
       }
     },
     {

@@ -373,7 +373,7 @@ pub fn share_for(
     let placement = head.meta.shard_placement();
     let elsewhere = !tx.is_router_change() && placement.owner(tx.anchor().anchor_cell()).shard != own;
     let foreign = foreign_deadlines(&tx, head, own)?;
-    Ok(TransactionRecord::Tx(tx.with_receipt_elsewhere(elsewhere).with_foreign_deadlines(foreign)))
+    Ok(TransactionRecord::Tx(tx.with_receipt_elsewhere(elsewhere).with_foreign_deadlines(foreign).with_kept_owner(own)))
 }
 
 /// The rows whose deadlines a cross-shard share's submit frame arms that `own` does not own by `head`'s placement map

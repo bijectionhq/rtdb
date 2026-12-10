@@ -37,7 +37,7 @@
         "rust/crates/tx/src/transact/db_writer.rs"
       ],
       "require": {
-        "replaying a typed erase carries only the logical place into the kept total": "(?s)Effect::EraseVersions \\{ table, id, ends_visible, kept_counts, \\.\\. \\} => \\{\\s*meta = meta\\.record_erase\\(\\)\\?;.*?let \\(place, _\\) = rtdb_value::place::split_key\\(key\\)\\.ok_or_else\\(super::invalid_record\\)\\?;\\s*if !ends_visible \\{ return Err\\(super::invalid_record\\(\\)\\); \\}.*?meta = meta\\.keep_total_count\\(table, place, projection, 1, floor\\)\\?;"
+        "replaying a typed erase carries only the logical place into the kept total": "(?s)Effect::EraseVersions \\{ table, id, iid, versions, ends_visible, kept_counts \\} => \\{\\s*meta = meta\\.record_erase\\(\\)\\?;.*?let \\(place, _\\) = rtdb_value::place::split_key\\(key\\)\\.ok_or_else\\(super::invalid_record\\)\\?;\\s*if !ends_visible \\{ return Err\\(super::invalid_record\\(\\)\\); \\}.*?meta = meta\\.keep_total_count\\(table, place, projection, 1, floor\\)\\?;"
       }
     }
   ]

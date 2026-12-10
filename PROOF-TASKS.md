@@ -2761,3 +2761,12 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 - obligation: a follow-up is armed once per (erase position, owed kind, owner, placement version) before the masking mark passes the erase; a fire whose owner's witness is recorded changes nothing and wakes nothing; the pool-level erase job wakes no database.
 - maps-to: SHARD-v2 R52, R53; `verification/rtdb/shells/erase-follow-up-dues.json`.
 - mutation-controls: `verification/rtdb/shell_gate.py::test_an_erases_follow_ups_are_owner_targeted_dues_and_the_erase_job_wakes_nothing`.
+
+## SHARD-v2 R44 kept-event identity and the settle-once ledger
+
+- status: todo
+- cause: a database of shards carries, with each kept count an erase ends, the counted event's identity and expiry evidence; the owner of the erased row's cell at the erase cut settles it into its partial once per (event, place), through replay, repeated shares, resolution folds and handoff.
+- files: `rust/crates/index/src/kept_total.rs`, `rust/crates/tx/src/transact/{db_writer,candidate,outcome}.rs`, `rust/crates/tx/src/log_entry.rs`, `rust/crates/fold-persisted/src/history/erasure.rs`, `rust/crates/shard/src/{exact.rs,writer/resolve.rs,writer/adoption.rs}`.
+- obligation: (1) for every place, the kept total summed over its owners' partials counts each counted event at most once, whatever sequence of replays, share copies, resolution folds, failovers and handoffs presents it; (2) an event is settled only where its identity names the record that ends it, the erased row, version, place, projection section and generation, and the owner of the row's cell at that cut, with expiry evidence showing the row unexpired there; any other is refused before anything settles; (3) at N = 1 no event is carried and the kept counts equal today's.
+- maps-to: SHARD-v2 R44 (needs file R44), R57 §3.1; `verification/rtdb/shells/kept-settlement.json`.
+- mutation-controls: `verification/rtdb/shell_gate.py::test_a_kept_event_settles_once_per_place_and_only_an_authenticated_identity_settles`.

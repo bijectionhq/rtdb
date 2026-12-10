@@ -124,7 +124,7 @@ pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
     let commit_ts = commit_ts.unwrap_or_else(|| cut.system_time.max(view.meta().census_fold().moment_time()));
     let tx = ResolvedTransact {
         fingerprint, receipt, metadata, effects, receipt_namespace, admitted_at: now, commit_ts,
-        request: Some(canonical_request), adapter_frame: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), appended: None,
+        request: Some(canonical_request), adapter_frame: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
     };
     Ok(Decision::Append { position, tx, cut })
 }

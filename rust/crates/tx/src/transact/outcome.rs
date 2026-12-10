@@ -60,7 +60,7 @@ impl TransactionRecord {
             commit_ts: timestamp_of(message.commit_ts, "a record's commit time")?,
             request: Some(CanonicalRequest(required(message.request, "a record's canonical request")?)),
             adapter_frame: message.adapter_frame,
-            receipt_elsewhere: false, foreign_deadlines: Default::default(),
+            receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None,
             appended: None,
         };
         tx.validate_admission()?;
@@ -335,6 +335,38 @@ fn adapter_refusal_of(refusal: proto::AdapterRefusal) -> Result<Refusal> {
 
 fn iid(iid: &Iid) -> Option<Vec<u8>> { Some(iid.0.to_vec()) }
 
+/// A kept count's event as the family carries it (SHARD-v2 R44): the fields the erase and the count do not give, and its digest.
+fn kept_event(event: &rtdb_index::kept_total::KeptEvent) -> proto::effect::erase_versions::kept_count::Event {
+    use proto::effect::erase_versions::kept_count::{Event, event::Deadline};
+    Event {
+        database: event.database.to_vec(), ended_at: event.ended_at, owner: event.owner, generation: event.generation,
+        version_time: event.version.0, version_ordinal: event.version.1,
+        deadline: event.deadline.map(|micros| Deadline { micros }), id: event.id().to_vec(),
+    }
+}
+
+/// The event [`kept_event`] carried for the count of `projection` of the erase of `table`'s row `id` at `iid`: refused where
+/// the digest it carries is not the digest of the event it names, so a tampered field never reaches a settle-once ledger.
+fn kept_event_of(
+    event: proto::effect::erase_versions::kept_count::Event, table: &rtdb_value::id::TableRef, id: &rtdb_value::id::EntityId,
+    iid: Iid, projection: [u8; 32],
+) -> Result<rtdb_index::kept_total::KeptEvent> {
+    let rtdb_value::id::EntityId::Binary(key) = id else {
+        return Err(super::db_writer::kept_event_forged("A kept event names a row with no logical place"));
+    };
+    let (place, _) = rtdb_value::place::split_key(key)
+        .ok_or_else(|| super::db_writer::kept_event_forged("A kept event names a row with no logical place"))?;
+    let decoded = rtdb_index::kept_total::KeptEvent {
+        database: array(event.database, "kept event database")?, ended_at: event.ended_at, owner: event.owner, table: table.clone(),
+        generation: event.generation, projection, place: place.to_vec(), row: iid.0, version: (event.version_time, event.version_ordinal),
+        deadline: event.deadline.map(|deadline| deadline.micros),
+    };
+    if event.id != decoded.id() {
+        return Err(super::db_writer::kept_event_forged("A kept event's identity is not the digest of the event it names"));
+    }
+    Ok(decoded)
+}
+
 /// `effect` as the family carries it.
 pub(super) fn effect(effect: &Effect) -> proto::Effect {
     use proto::effect::{self as message, Kind};
@@ -362,6 +394,7 @@ pub(super) fn effect(effect: &Effect) -> proto::Effect {
             ends_visible: Some(*ends_visible),
             kept_counts: kept_counts.iter().map(|count| message::erase_versions::KeptCount {
                 index: Some(count.index.clone()), projection: Some(count.projection.to_vec()),
+                event: count.event.as_ref().map(kept_event),
             }).collect(),
         }),
         Effect::Place { table, placement: class } => Kind::Place(message::Place { table: Some(table_ref(table)), placement: Some(placement(class)) }),
@@ -407,17 +440,22 @@ pub(super) fn effect_of(effect: proto::Effect) -> Result<Effect> {
             }
         }
         Kind::EraseIid(erase) => Effect::EraseIid { table: table_of(erase.table)?, id: entity_id_of(erase.id)?, iid: iid_of(erase.iid)? },
-        Kind::EraseVersions(erase) => Effect::EraseVersions {
-            table: table_of(erase.table)?, id: entity_id_of(erase.id)?, iid: iid_of(erase.iid)?,
-            versions: erase.versions.into_iter().map(|mark| Ok(rtdb_fold_core::erasure::EraseMark {
-                time: timestamp_of(mark.time, "an erased version's time")?, ordinal: required(mark.ordinal, "an erased version's ordinal")?,
-            })).collect::<Result<_>>()?,
-            ends_visible: required(erase.ends_visible, "whether an erase ends its row's visible version")?,
-            kept_counts: erase.kept_counts.into_iter().map(|count| Ok(super::db_writer::KeptCount {
-                index: required(count.index, "a kept count's index name")?,
-                projection: array(required(count.projection, "a kept count's projection")?, "kept count projection")?,
-            })).collect::<Result<_>>()?,
-        },
+        Kind::EraseVersions(erase) => {
+            let (table, id, iid) = (table_of(erase.table)?, entity_id_of(erase.id)?, iid_of(erase.iid)?);
+            let kept_counts = erase.kept_counts.into_iter().map(|count| {
+                let projection = array(required(count.projection, "a kept count's projection")?, "kept count projection")?;
+                let event = count.event.map(|event| kept_event_of(event, &table, &id, iid, projection)).transpose()?;
+                Ok(super::db_writer::KeptCount { index: required(count.index, "a kept count's index name")?, projection, event })
+            }).collect::<Result<_>>()?;
+            Effect::EraseVersions {
+                table, id, iid,
+                versions: erase.versions.into_iter().map(|mark| Ok(rtdb_fold_core::erasure::EraseMark {
+                    time: timestamp_of(mark.time, "an erased version's time")?, ordinal: required(mark.ordinal, "an erased version's ordinal")?,
+                })).collect::<Result<_>>()?,
+                ends_visible: required(erase.ends_visible, "whether an erase ends its row's visible version")?,
+                kept_counts,
+            }
+        }
         Kind::Place(place) => Effect::Place { table: table_of(place.table)?, placement: placement_of(place.placement)? },
         Kind::FamilyErase(family) => Effect::FamilyErase {
             issuer: array(required(family.issuer, "a family erase's issuer")?, "family erase issuer")?,
@@ -464,7 +502,7 @@ mod tests {
                 cancelled_deadlines: Vec::new(), not_after: Some(Timestamp(50)),
             },
             metadata, effects, receipt_namespace: Some([1; 32]), admitted_at: Timestamp(20), commit_ts: Timestamp(30),
-            request: Some(request), adapter_frame: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), appended: None,
+            request: Some(request), adapter_frame: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
         }
     }
 
@@ -614,5 +652,31 @@ mod tests {
         let write = record(vec![docs], Metadata::default());
         assert!(closed_by(write.effects()).is_empty());
         assert!(!crate::log_entry::gates_shard_grants(&entry_of(write)).unwrap(), "a row write closes no unit");
+    }
+
+    /// SHARD-v2 R44: a kept count's event round-trips with its expiry evidence, and an event whose carried identity is not the
+    /// digest of the event it names (a forged or tampered field) is refused before it reaches any settle-once ledger.
+    #[test]
+    fn a_kept_event_round_trips_and_a_forged_identity_is_refused() {
+        let table = TableRef::new("app", "rows");
+        let key = rtdb_value::place::row_key(b"eu", b"r1");
+        let event = rtdb_index::kept_total::KeptEvent {
+            database: [7; 16], ended_at: 3, owner: 1, table: table.clone(), generation: 2, projection: [4; 32], place: b"eu".to_vec(),
+            row: [6; 16], version: (20, 1), deadline: Some(90),
+        };
+        let erase = Effect::EraseVersions {
+            table: table.clone(), id: EntityId::Binary(key), iid: Iid([6; 16]),
+            versions: vec![rtdb_fold_core::erasure::EraseMark { time: Timestamp(20), ordinal: 1 }], ends_visible: true,
+            kept_counts: std::collections::BTreeSet::from([super::super::db_writer::KeptCount {
+                index: "total".into(), projection: [4; 32], event: Some(event.clone()),
+            }]),
+        };
+        assert_eq!(effect_of(effect(&erase)).unwrap(), erase);
+
+        let mut forged = effect(&erase);
+        let Some(proto::effect::Kind::EraseVersions(carried)) = forged.kind.as_mut() else { panic!("an erase by versions") };
+        carried.kept_counts[0].event.as_mut().unwrap().generation = 3;
+        let refused = effect_of(forged).unwrap_err();
+        assert_eq!(refused.code, crate::errors::KEPT_EVENT_FORGED);
     }
 }

@@ -37,6 +37,8 @@ impl Schema for HeadCut {
     const ID: SchemaId = HEAD_CUT_SNAPSHOT_ID;
     const ANCESTORS: &'static [SchemaAncestor<Self>] = &[SchemaAncestor {
         id: crate::schemas::NAMED_HEAD_CUT_SNAPSHOT_ID, decode_and_upgrade: Self::try_decode,
+    }, SchemaAncestor {
+        id: crate::schemas::UNSETTLED_HEAD_CUT_SNAPSHOT_ID, decode_and_upgrade: Self::try_decode,
     }];
 
     fn encode(&self) -> Result<Vec<u8>> {
@@ -69,6 +71,8 @@ impl Schema for HeadWitness {
     const ID: SchemaId = HEAD_WITNESS_SNAPSHOT_ID;
     const ANCESTORS: &'static [SchemaAncestor<Self>] = &[SchemaAncestor {
         id: crate::schemas::NAMED_HEAD_WITNESS_SNAPSHOT_ID, decode_and_upgrade: Self::try_decode,
+    }, SchemaAncestor {
+        id: crate::schemas::UNSETTLED_HEAD_WITNESS_SNAPSHOT_ID, decode_and_upgrade: Self::try_decode,
     }];
 
     fn encode(&self) -> Result<Vec<u8>> {
@@ -112,6 +116,8 @@ impl Schema for CatalogHead {
     const ID: SchemaId = CATALOG_HEAD_SNAPSHOT_ID;
     const ANCESTORS: &'static [SchemaAncestor<Self>] = &[SchemaAncestor {
         id: crate::schemas::NAMED_CATALOG_HEAD_SNAPSHOT_ID, decode_and_upgrade: Self::try_decode,
+    }, SchemaAncestor {
+        id: crate::schemas::UNSETTLED_CATALOG_HEAD_SNAPSHOT_ID, decode_and_upgrade: Self::try_decode,
     }];
 
     fn encode(&self) -> Result<Vec<u8>> {
@@ -143,6 +149,8 @@ impl Schema for Lineage {
     const ID: SchemaId = LINEAGE_SNAPSHOT_ID;
     const ANCESTORS: &'static [SchemaAncestor<Self>] = &[SchemaAncestor {
         id: crate::schemas::NAMED_LINEAGE_SNAPSHOT_ID, decode_and_upgrade: Self::try_decode,
+    }, SchemaAncestor {
+        id: crate::schemas::UNSETTLED_LINEAGE_SNAPSHOT_ID, decode_and_upgrade: Self::try_decode,
     }];
 
     fn encode(&self) -> Result<Vec<u8>> {
@@ -256,6 +264,8 @@ impl Schema for Retention {
     const ID: SchemaId = RETENTION_SNAPSHOT_ID;
     const ANCESTORS: &'static [SchemaAncestor<Self>] = &[SchemaAncestor {
         id: crate::schemas::NAMED_RETENTION_SNAPSHOT_ID, decode_and_upgrade: Self::decode_named,
+    }, SchemaAncestor {
+        id: crate::schemas::UNSETTLED_RETENTION_SNAPSHOT_ID, decode_and_upgrade: Self::try_decode,
     }];
 
     fn encode(&self) -> Result<Vec<u8>> {
@@ -347,6 +357,8 @@ impl Schema for Erasure {
     const ID: SchemaId = ERASURE_SNAPSHOT_ID;
     const ANCESTORS: &'static [SchemaAncestor<Self>] = &[SchemaAncestor {
         id: crate::schemas::NAMED_ERASURE_SNAPSHOT_ID, decode_and_upgrade: Self::try_decode,
+    }, SchemaAncestor {
+        id: crate::schemas::UNSETTLED_ERASURE_SNAPSHOT_ID, decode_and_upgrade: Self::try_decode,
     }];
 
     fn encode(&self) -> Result<Vec<u8>> {
@@ -371,6 +383,10 @@ impl Schema for Erasure {
                 place: Some(place.clone()), time: Some(time.0), rows: Some(*rows),
                 origin_shard: Some(*shard), origin_version: Some(*version),
             })).collect(),
+            settled_events: self.settled_events.iter().map(|((key, place, event), time)| proto::erasure_snapshot::SettledEvent {
+                schema: key.table.schema.clone(), table: key.table.table.clone(), generation: key.generation,
+                projection: key.identity.to_vec(), place: place.clone(), event: event.to_vec(), time: time.0,
+            }).collect(),
         }.encode_to_vec())
     }
 
@@ -410,7 +426,19 @@ impl Schema for Erasure {
                 return Err(invalid("An erasure snapshot has an empty or repeated kept count"));
             }
         }
-        Ok(Self { deadlines, closed_through: snapshot.closed_through, applied_lineage_erases, kept_counts, absorbed_counts })
+        let mut settled_events = Map::new();
+        for settled in snapshot.settled_events {
+            let key = rtdb_index::section::SectionKey {
+                table: TableRef::new(&settled.schema, &settled.table),
+                generation: settled.generation,
+                identity: id32(Some(settled.projection), "a settled event's projection")?,
+            };
+            let event = id32(Some(settled.event), "a settled event's identity")?;
+            if settled_events.insert((key, settled.place, event), Timestamp(settled.time)).is_some() {
+                return Err(invalid("An erasure snapshot settles an event twice at one place"));
+            }
+        }
+        Ok(Self { deadlines, closed_through: snapshot.closed_through, applied_lineage_erases, kept_counts, absorbed_counts, settled_events })
     }
 }
 
@@ -419,6 +447,8 @@ impl Schema for Definitions {
     const ID: SchemaId = DEFINITIONS_SNAPSHOT_ID;
     const ANCESTORS: &'static [SchemaAncestor<Self>] = &[SchemaAncestor {
         id: crate::schemas::NAMED_DEFINITIONS_SNAPSHOT_ID, decode_and_upgrade: Self::try_decode,
+    }, SchemaAncestor {
+        id: crate::schemas::UNSETTLED_DEFINITIONS_SNAPSHOT_ID, decode_and_upgrade: Self::try_decode,
     }];
 
     fn encode(&self) -> Result<Vec<u8>> {

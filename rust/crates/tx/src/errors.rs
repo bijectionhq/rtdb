@@ -52,6 +52,9 @@ pub const INVALID_USER_METADATA: Code =
     Code::new("rtdb.tx/invalid-user-metadata", Kind::Incorrect(IncorrectKind::Invalid));
 pub const INVALID_VALID_TIME: Code = Code::new("rtdb/invalid-valid-time", Kind::Incorrect(IncorrectKind::Invalid));
 pub const INVALID_WINDOW: Code = Code::new("rtdb/invalid-window", Kind::Incorrect(IncorrectKind::Invalid));
+/// A kept event an erase carries names another event, place, owner or ending cut than its sealed record and the applying
+/// head give, or carries a digest that is not its own (SHARD-v2 R44): nothing of it is settled.
+pub const KEPT_EVENT_FORGED: Code = Code::new("rtdb.shard/kept-event-forged", Kind::Fault(FaultKind::Internal));
 pub const KEY_EXPIRED: Code = Code::new("rtdb/key-expired", Kind::NotFound(NotFoundKind::KeyExpired));
 pub const KEY_WINDOW_TOO_LONG: Code = Code::new("rtdb/key-window-too-long", Kind::Incorrect(IncorrectKind::Invalid));
 pub const LABELLED_TIME: Code = Code::new("rtdb/labelled-time", Kind::Unsupported(UnsupportedKind::Unsupported));

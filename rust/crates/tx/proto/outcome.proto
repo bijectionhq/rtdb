@@ -241,8 +241,26 @@ message Effect {
   }
   message EraseVersions {
     message KeptCount {
+      // The counted event the erase ends and its expiry evidence (SHARD-v2 R44). The table, place, row and projection are
+      // the erase's and the count's; `id` is the event's digest over every field, which a decoder recomputes.
+      message Event {
+        message Deadline {
+          sint64 micros = 1;
+        }
+        bytes database = 1;
+        uint64 ended_at = 2;
+        uint32 owner = 3;
+        uint64 generation = 4;
+        sint64 version_time = 5;
+        uint64 version_ordinal = 6;
+        // The row's expiry deadline at the ending cut; absent where it has none.
+        Deadline deadline = 7;
+        bytes id = 8;
+      }
       optional string index = 1;
       optional bytes projection = 2;
+      // Absent at N = 1 and in a record written before events were authored.
+      Event event = 3;
     }
     optional TableRef table = 1;
     optional EntityId id = 2;

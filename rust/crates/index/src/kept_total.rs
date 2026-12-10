@@ -81,6 +81,69 @@ pub struct KeptTotalIdentity {
     pub projection: [u8; 32],
 }
 
+/// One counted event an owner operation ends: the visible version of a row an erase removes, counted into a kept total
+/// (SHARD-v2 R44). It names the ending record (its database and version), the shard that owns the row's cell there, the
+/// projection section and logical place that count it, the row and its ended version, and its expiry evidence: the
+/// row's expiry deadline as the ending cut read it, `None` where the row has none. A row expired at the ending cut is
+/// the expiry fold's to count, never an erase's ([`Self::unexpired_at`]).
+///
+/// Its [`Self::id`] commits to the counted event itself (database, table generation, projection, place, row, version and
+/// deadline) and not to what ends it, so the settle-once ledger keyed by it settles the event exactly once per place, whichever
+/// operation, owner or replay presents it again. The record carrying it is sealed by the log, and the applying owner checks
+/// every field, `ended_at` and `owner` included, against that record and its own head before it settles anything, so an
+/// identity naming another event, place, owner or cut is refused.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct KeptEvent {
+    pub database: [u8; 16],
+    /// The version of the record that ends the event.
+    pub ended_at: u64,
+    /// The shard that owns the row's cell at `ended_at`: the owner whose partial counts it.
+    pub owner: u32,
+    pub table: TableRef,
+    pub generation: u64,
+    pub projection: [u8; 32],
+    pub place: Vec<u8>,
+    /// The row's iid.
+    pub row: [u8; 16],
+    /// The ended version: its system time, in microseconds, and its event ordinal.
+    pub version: (i64, u64),
+    /// The row's expiry deadline at the ending cut, in microseconds.
+    pub deadline: Option<i64>,
+}
+
+impl KeptEvent {
+    /// The event's identity, the settle-once ledger's key: a domain-separated digest of the counted event, every field but
+    /// the ending's `ended_at` and `owner`.
+    pub fn id(&self) -> [u8; 32] {
+        use sha2::{Digest, Sha256};
+        fn field(digest: &mut Sha256, bytes: &[u8]) {
+            digest.update((bytes.len() as u64).to_be_bytes());
+            digest.update(bytes);
+        }
+        let mut digest = Sha256::new_with_prefix(b"rtdb.kept/event/v1\0");
+        digest.update(self.database);
+        field(&mut digest, self.table.schema.as_bytes());
+        field(&mut digest, self.table.table.as_bytes());
+        digest.update(self.generation.to_be_bytes());
+        digest.update(self.projection);
+        field(&mut digest, &self.place);
+        digest.update(self.row);
+        digest.update(self.version.0.to_be_bytes());
+        digest.update(self.version.1.to_be_bytes());
+        match self.deadline {
+            Some(deadline) => {
+                digest.update([1]);
+                digest.update(deadline.to_be_bytes());
+            }
+            None => digest.update([0]),
+        }
+        digest.finalize().into()
+    }
+
+    /// Whether the expiry evidence shows the row unexpired at `time`, the ending cut's: only then does the ending count it.
+    pub fn unexpired_at(&self, time: i64) -> bool { self.deadline.is_none_or(|deadline| deadline > time) }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -146,5 +209,34 @@ mod tests {
         let carry = KeptTotal::admit(&projection, ErasedColumns::Columns(&uncovered)).unwrap().contribution(&Row).unwrap();
         assert_eq!(carry.group(), ordered_place(b"home").as_slice());
         assert_eq!(carry.summary(), &Summary { rows: 1, length: 0, sums: vec![-12345] });
+    }
+
+    /// SHARD-v2 R44: the event identity commits to the counted event, so no two events or places share one, while another
+    /// ending of the same event (another record, another owner) names the same one; the expiry evidence admits only a row
+    /// unexpired at the ending cut.
+    #[test]
+    fn a_kept_event_identity_commits_to_the_counted_event_and_its_expiry_evidence() {
+        let event = KeptEvent {
+            database: [1; 16], ended_at: 9, owner: 2, table: TableRef::new("app", "rows"), generation: 1, projection: [7; 32],
+            place: b"eu".to_vec(), row: [5; 16], version: (100, 3), deadline: Some(500),
+        };
+        assert_eq!(KeptEvent { ended_at: 10, owner: 3, ..event.clone() }.id(), event.id(), "the same event, ended again");
+        let changed: [KeptEvent; 8] = [
+            KeptEvent { database: [2; 16], ..event.clone() },
+            KeptEvent { table: TableRef::new("app", "other"), ..event.clone() },
+            KeptEvent { generation: 2, ..event.clone() },
+            KeptEvent { projection: [8; 32], ..event.clone() },
+            KeptEvent { place: b"us".to_vec(), ..event.clone() },
+            KeptEvent { row: [6; 16], ..event.clone() },
+            KeptEvent { version: (100, 4), ..event.clone() },
+            KeptEvent { deadline: None, ..event.clone() },
+        ];
+        for other in &changed {
+            assert_ne!(other.id(), event.id(), "{other:?}");
+        }
+        assert_eq!(event.clone().id(), event.id());
+        assert!(event.unexpired_at(499));
+        assert!(!event.unexpired_at(500), "a row whose deadline the ending cut reached is the expiry fold's");
+        assert!(KeptEvent { deadline: None, ..event }.unexpired_at(i64::MAX));
     }
 }

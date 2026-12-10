@@ -234,7 +234,7 @@ impl TransactState {
         let floor = self.head.catalog().fold().read_floor();
         let record = RecordBody {
             metadata: &share.metadata, effects: &share.effects, text_erase: None,
-            text_writes: RecordTextWrites::AuthorOwner(owner), foreign_deadlines: &share.foreign_deadlines,
+            text_writes: RecordTextWrites::AuthorOwner(owner), foreign_deadlines: &share.foreign_deadlines, kept_owner: owner,
         };
         let predecessor = self.head.cut();
         let mut held = ReadSet::empty(predecessor);
@@ -669,7 +669,7 @@ impl TransactState {
         let floor = tx.appended.as_ref().and_then(super::MetadataSections::floor).unwrap_or_else(|| self.head.catalog().fold().read_floor());
         let record = RecordBody {
             metadata: &tx.metadata, effects: &effects, text_erase: tx.text_erase(),
-            text_writes: RecordTextWrites::Carried(tx.text_writes()), foreign_deadlines: &tx.foreign_deadlines,
+            text_writes: RecordTextWrites::Carried(tx.text_writes()), foreign_deadlines: &tx.foreign_deadlines, kept_owner: tx.kept_owner(),
         };
         let head_at = self.head.cut();
         let reads = self.index_reads.take().filter(|reads| reads.cut() == head_at).unwrap_or_else(|| ReadSet::empty(head_at));
@@ -830,7 +830,7 @@ pub(crate) fn prepare(
             let floor = head.catalog().fold().read_floor();
             let record = RecordBody {
                 metadata: &tx.metadata, effects: &tx.effects, text_erase: None,
-                text_writes: RecordTextWrites::Author, foreign_deadlines: &tx.foreign_deadlines,
+                text_writes: RecordTextWrites::Author, foreign_deadlines: &tx.foreign_deadlines, kept_owner: tx.kept_owner(),
             };
             // The write's index entries derive from the histories of the rows it writes: one the decision did not read is
             // prefetched, and the request decides again.
