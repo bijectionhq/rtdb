@@ -562,7 +562,10 @@ impl ReadSet {
                     }
                 }
                 // A write may add a segment or a file: the section is read again at the new head.
-                ReadKey::Count { .. } | ReadKey::Coverage { .. } => {
+                ReadKey::Count { .. } => {
+                    residual.insert(key);
+                }
+                ReadKey::Coverage { .. } => {
                     residual.insert(key);
                 }
             }
@@ -572,10 +575,14 @@ impl ReadSet {
     }
 
     /// This set brought forward to `at`, the cut of a later speculative head: `fresh` holds every key of
-    /// [`Self::touched`] read again at `at`, and every other key reads there as it read at this set's cut.
+    /// [`Self::touched`] read again at `at`. Coverage must be read again at the new cut even if no staged row
+    /// touched the table, since its owners and section catalog are evidence of that decision basis.
     pub fn rebase(mut self, at: Cut, fresh: ReadSet) -> Result<Self> {
         if fresh.cut != at {
             return Err(Anomaly::from_code(crate::errors::READ_SET_CUT, "A rebased read set's touched keys were read at another cut"));
+        }
+        if self.cut != at {
+            self.coverages.clear();
         }
         self.cut = at;
         self.points.extend(fresh.points);
@@ -726,7 +733,14 @@ pub async fn prefetch(
             ReadKey::Coverage { table, identity, generation } => {
                 // Read from the signed sections alone, files and live segments, at the cut: no row is read.
                 let section = SectionKey { table: table.clone(), identity: *identity, generation: *generation };
-                set.coverages.insert((table.clone(), *identity, *generation), crate::index::section_coverage(&reader.snapshot, &section, at.basis.position()));
+                let bytes = (std::mem::size_of::<((TableRef, [u8; 32], u64), crate::index::SectionCoverage)>() * 2)
+                    .saturating_add(table.schema.len()).saturating_add(table.table.len());
+                charge.hold(bytes)?;
+                if !head.unresident([table]).is_empty() {
+                    return Err(Anomaly::from_code(crate::errors::READ_SET_CUT, "Coverage requires the resident table catalog at the decision basis"));
+                }
+                let coverage = crate::index::section_coverage(&reader.snapshot, &section, at.basis.position());
+                set.coverages.insert((table.clone(), *identity, *generation), coverage);
             }
         }
     }
@@ -972,7 +986,10 @@ struct Charge<'a> {
 
 impl Charge<'_> {
     fn event(&mut self, event: &StoredEvent) -> Result<()> {
-        let more = event_bytes(event)?;
+        self.hold(event_bytes(event)?)
+    }
+
+    fn hold(&mut self, more: usize) -> Result<()> {
         let reservation = self.admission.reservation_mut();
         let target = reservation.bytes().checked_add(more).ok_or_else(|| crate::catalog::WritePressure::UnpublishedBytes.into_anomaly())?;
         reservation.grow_to(target).map_err(|error| {
@@ -1901,6 +1918,26 @@ mod tests {
         assert_eq!(alone.coverage(&table, &[7; 32], 3).unwrap().owners, 1, "an owner left out shows as one answer fewer");
         assert!(alone.coverage(&table, &[7; 32], 4).is_err(), "a generation not read is a miss, not an answer");
         assert!(alone.contains(&ReadKey::Coverage { table: table.clone(), identity: [7; 32], generation: 3 }));
+    }
+
+    #[test]
+    fn section_coverage_is_recomputed_at_the_decision_basis() {
+        use crate::index::SectionCoverage;
+
+        let table = TableRef::new("app", "parts");
+        let covered = SectionCoverage { held: 1, missing: 0, owners: 1 };
+        let missing = SectionCoverage { held: 1, missing: 1, owners: 1 };
+        let earlier = coverage_read(4, covered);
+        let same = earlier.clone().rebase(read_at(4).cut(), read_at(4)).unwrap();
+        assert_eq!(same.coverage(&table, &[7; 32], 3).unwrap(), covered);
+
+        let later = read_at(5);
+        let stale = earlier.clone().rebase(later.cut(), later).unwrap();
+        assert!(stale.coverage(&table, &[7; 32], 3).is_err());
+
+        let later = coverage_read(5, missing);
+        let fresh = earlier.rebase(later.cut(), later).unwrap();
+        assert_eq!(fresh.coverage(&table, &[7; 32], 3).unwrap(), missing);
     }
 
     /// A write to the table may add a file or a segment: its coverage is read again, and a write elsewhere leaves it.

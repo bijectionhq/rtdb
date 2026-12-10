@@ -140,6 +140,7 @@ async fn row_expiry_sweep_publishes_the_text_epoch_inside_the_drift_box() {
 
 #[tokio::test]
 async fn staged_text_projection_publishes_its_own_current_label_corpus() {
+    use rtdb_fold_persisted::{catalog::Admission, persisted::{ReadKey, prefetch}};
     use rtdb_maintenance::jobs::{JobBuilder, JobReply};
     use rtdb_typed::model::{ColumnDef, ColumnType, IndexDef, IndexKind, Value as CellValue};
     use rtdb_value::labels::Visibility;
@@ -202,7 +203,8 @@ async fn staged_text_projection_publishes_its_own_current_label_corpus() {
     let incomplete = submission(&cell, &writer, 5, vec![], vec![adapter::Mutation::Define(replacement.clone())]);
     assert!(matches!(submit(&mut writer, epoch, incomplete).await.adapter, Some(Evidence::Unrecorded(Refusal::IndexBuilding { .. }))));
 
-    writer.flush_writer().flush().await.unwrap().expect("the pre-stage rows are due");
+    let authority = writer.authority().unwrap();
+    writer.flush_writer().flush_as(authority, super::super::flush::Trigger::Park).await.unwrap().unwrap();
     let root = writer.flush_read().job_root().unwrap();
     let requests = cell.jobs.section_requests(DATABASE, root).await.unwrap();
     let [backfill] = requests.as_slice() else { panic!("expected one table's section backfill") };
@@ -210,6 +212,22 @@ async fn staged_text_projection_publishes_its_own_current_label_corpus() {
     let built = cell.jobs.build(backfill, &cancellation).await.unwrap().unwrap();
     let applied = writer.flush_writer().accept_job(backfill, JobReply::Built(built)).await.unwrap();
     assert_eq!(applied, Some(rtdb_fold_persisted::catalog::Decision::Applied));
+
+    let head = writer.head();
+    let cold = head.snapshot().clone().with_trie_catalog(Arc::default());
+    let head = head.with_snapshot(cold);
+    assert_eq!(head.unresident([&staged.table]), vec![staged.table.clone()]);
+    let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
+    let mut admission = Admission::read(&memory).unwrap();
+    let keys = BTreeSet::from([ReadKey::Coverage {
+        table: staged.table.clone(),
+        identity: staged.identity,
+        generation: staged.generation,
+    }]);
+    let reads = prefetch(&head, &writer.buffers(), &keys, head.cut(), &mut admission).await.unwrap();
+    let coverage = reads.coverage(&staged.table, &staged.identity, staged.generation).unwrap();
+    assert!(coverage.complete());
+    assert!(coverage.held > 0);
 
     cell.at(6_000);
     let activate = submission(&cell, &writer, 6, vec![], vec![adapter::Mutation::Define(replacement)]);

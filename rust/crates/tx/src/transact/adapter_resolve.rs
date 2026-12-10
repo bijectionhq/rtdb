@@ -1543,32 +1543,6 @@ mod tests {
 
     fn table() -> TableName { TableName::new("app", "accounts").unwrap() }
 
-    #[test]
-    fn a_placed_table_cannot_activate_from_a_single_owners_complete_coverage() {
-        use rtdb_fold_persisted::{HeadState, catalog::PageCache, history::DbHead};
-        use rtdb_format::log_record::shard::{PlaceRange, ShardId, ShardRecord};
-        use rtdb_value::{coord::SpaceId, id::PlacementClass};
-
-        let record = ShardRecord::Place {
-            places: vec![PlaceRange::Prefixes { start: [0x80, 0, 0, 0], end: None }],
-            shard: ShardId(2), epoch: 1, seat: None,
-        };
-        let meta = DbHead::genesis([1; 16]).fold_shard_record(&record, 5).unwrap();
-        let head = HeadState::empty(
-            SpaceId([0; 32]), meta, &Arc::new(rtdb_unit_store::memory::units()),
-            PageCache::new(rtdb_budget::memory::MemoryBudget::new(1 << 20)), Default::default(),
-            rtdb_keys::memory::lineage_keys(),
-        );
-        let table = table().table_ref();
-        let key = SectionKey { table: table.clone(), identity: [7; 32], generation: 1 };
-        assert!(locally_covered(&head, &key));
-        let placed = head.with_declared_placements(&BTreeMap::from([
-            (table, PlacementClass::PlaceBy { column: "_id".into() }),
-        ])).unwrap();
-        assert!(rtdb_fold_persisted::index::covered(placed.snapshot(), &key));
-        assert!(!locally_covered(&placed, &key));
-    }
-
     /// SHARD-v2 ix-guard: the parts of a witness that spans two owners are judged by one matcher at one cut. A commit on
     /// either owner's place invalidates it, a commit above the cut or on a place outside the footprint does not, and a
     /// stale part, an expired row or a cut below the witness's own is judged as the unsharded evaluator judges them.

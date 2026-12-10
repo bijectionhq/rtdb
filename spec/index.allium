@@ -410,7 +410,9 @@ rule StageIndex {
 rule RefuseDefineWhileBuilding {
     -- A define naming a staged index with incomplete coverage is refused IndexBuilding, unrecorded and retryable.
     -- Coverage includes speculative writes, durable live segments and retained files at the decision basis.
-    -- Coverage is incomplete for a placed table until every owner can supply evidence at that basis.
+    -- The decision reads the resident table catalog at the pinned basis for every owner of a placed table or for home on a home table.
+    -- A placed-table decision missing an owner answer refuses retryably and cannot activate.
+    -- Coverage evidence from an earlier basis cannot activate a staged index at a later basis.
     when: DefineWhileBuilding(state, identity)
     requires: state.staged_identity = identity and not state.staged_covered
 

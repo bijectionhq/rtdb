@@ -5,9 +5,25 @@
         "rust/crates/tx/src/transact/adapter_resolve.rs"
       ],
       "require": {
-        "adapter activation uses guarded section coverage": "let ready = locally_covered\\(view\\.head, &key\\);\\s*Some\\(\\(\\(table\\.clone\\(\\), key\\.identity\\), ready\\)\\)",
-        "one owner's evidence cannot activate a placed table's staged index": "fn locally_covered\\([^}]+if !snapshot\\.placement\\(&key\\.table\\)\\.is_home\\(\\) && head\\.meta\\.shard_placement\\(\\)\\.has_placed_owners\\(\\) \\{\\s*return false;\\s*\\}\\s*head\\.unresident\\(\\[&key\\.table\\]\\)\\.is_empty\\(\\) && rtdb_fold_persisted::index::covered\\(snapshot, key\\)",
+        "adapter activation uses guarded section coverage": "let coverage = view\\.reads\\.coverage\\(&table\\.table_ref\\(\\), identity, generation\\)\\?;\\s*Ok\\(\\(\\(table, identity\\), coverage\\.complete\\(\\)\\)\\)",
         "unrecorded index building has a retryable decision kind": "Evidence::Unrecorded\\(Refusal::IndexBuilding \\{ \\.\\. \\}\\) => Outcome::Refused \\{ error: index_building\\(\\) \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/writer/cross.rs"
+      ],
+      "require": {
+        "one owner's evidence cannot activate a placed table's staged index": "ReadKey::Coverage \\{ table, \\.\\. \\} if placed\\(table\\) => owners\\.iter\\(\\)\\.copied\\(\\)\\.collect\\(\\),[\\s\\S]*?if answered != \\*owners \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::INCOMPLETE[\\s\\S]*?require_every_owner\\(&round, &owed\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/persisted/read_set.rs"
+      ],
+      "require": {
+        "section coverage is read at the prefetched decision basis with the catalog resident": "let named: BTreeSet<TableRef> = keys\\.iter\\(\\)\\.map\\(ReadKey::table\\)\\.collect\\(\\);\\s*let missing = head\\.unresident\\(&named\\);[\\s\\S]*?resident = head\\.make_resident\\(&missing\\)\\.await\\?;[\\s\\S]*?if !head\\.unresident\\(\\[table\\]\\)\\.is_empty\\(\\) \\{\\s*return Err\\([^\\n]+\\n\\s*\\}\\s*let coverage = crate::index::section_coverage\\(&reader\\.snapshot, &section, at\\.basis\\.position\\(\\)\\);",
+        "coverage evidence cannot be reused at another decision basis": "if self\\.cut != at \\{\\s*self\\.coverages\\.clear\\(\\);\\s*\\}\\s*self\\.cut = at;"
       }
     },
     {

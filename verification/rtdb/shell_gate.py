@@ -4431,13 +4431,31 @@ class ShellTests(unittest.TestCase):
         shell = "index-prefetch"
         self.check_rejected_replacements(
             shell, "adapter activation uses guarded section coverage",
-            "let ready = locally_covered(view.head, &key);",
-            ("let ready = rtdb_fold_persisted::index::covered(view.head.snapshot(), &key);",))
+            "Ok(((table, identity), coverage.complete()))",
+            ("Ok(((table, identity), true))", "Ok(((table, identity), coverage.held > 0))"))
+        for original, replacements in (
+            ("ReadKey::Coverage { table, .. } if placed(table) => owners.iter().copied().collect(),",
+             ("ReadKey::Coverage { table, .. } if placed(table) => vec![own],",)),
+            ("if answered != *owners {", ("if answered == 0 {",)),
+            ("require_every_owner(&round, &owed)?;", ("",)),
+        ):
+            self.check_rejected_replacements(
+                shell, "one owner's evidence cannot activate a placed table's staged index", original, replacements)
+        for original, replacements in (
+            ("resident = head.make_resident(&missing).await?;\n        &resident\n    };\n    let memory = Arc::clone(admission.reservation_mut().budget());",
+             ("let _ = &resident;\n        head\n    };\n    let memory = Arc::clone(admission.reservation_mut().budget());",)),
+            ('if !head.unresident([table]).is_empty() {\n                    return Err(Anomaly::from_code(crate::errors::READ_SET_CUT, "Coverage',
+             ('if false {\n                    return Err(Anomaly::from_code(crate::errors::READ_SET_CUT, "Coverage',)),
+            ("crate::index::section_coverage(&reader.snapshot, &section, at.basis.position())",
+             ("crate::index::section_coverage(&reader.snapshot, &section, head.cut().basis.position())",)),
+        ):
+            self.check_rejected_replacements(
+                shell, "section coverage is read at the prefetched decision basis with the catalog resident",
+                original, replacements)
         self.check_rejected_replacements(
-            shell, "one owner's evidence cannot activate a placed table's staged index",
-            "if !snapshot.placement(&key.table).is_home() && head.meta.shard_placement().has_placed_owners() {\n        return false;",
-            ("if false {\n        return false;",
-             "if !snapshot.placement(&key.table).is_home() && head.meta.shard_placement().has_placed_owners() {\n        return true;"))
+            shell, "coverage evidence cannot be reused at another decision basis",
+            "if self.cut != at {\n            self.coverages.clear();",
+            ("if self.cut == at {\n            self.coverages.clear();", "if self.cut != at {\n            let _ = &self.coverages;"))
         self.check_rejected_replacements(
             shell, "unrecorded index building has a retryable decision kind",
             "Evidence::Unrecorded(Refusal::IndexBuilding { .. }) => Outcome::Refused { error: index_building() }",

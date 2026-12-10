@@ -125,9 +125,11 @@ A subsequent file repair uses the same retained history and derives the same con
   `maintained_keys` names declared and staged indexes alike, so the writer derives a staged index's sections from the stage on, followers and replay alike, and maintenance backfills every earlier file.
   A live segment can publish a section only if it derived that index for every write of the table's generation in the segment.
   An incomplete live segment first flushes its rows and is then backfilled as a file.
-  A retried define observes coverage of the speculative writes, durable live segments and resident retained files at the decision head.
+  A retried define requests section coverage at the decision basis.
+  Prefetch makes the table's catalog resident at that basis and checks its retained files, durable live segments and speculative writes as one observation.
   Missing coverage returns an unrecorded, retryable `IndexBuilding` refusal.
-  A placed table with a remote owner also returns that refusal until the decision can prove coverage across owners at one cut.
+  The coverage read goes to home for a home table and to every owner for a placed table.
+  A placed-table decision with an absent owner answer refuses with the retryable shard incomplete kind.
   Once every segment is covered, the define commits with its batch and clears the index from the staged set.
   The interim `IncompatibleDefinition` refusal of an added or changed index is gone.
 - Maintenance materializes missing sections (`JobKind::Sections`): the domain asks the owner of the projections (`Projections`, carried by `DerivedKinds::sections`; the typed store's `TypedProjections` reads the definition registry at the job's root) which index keys the database maintains, offers one job per table a live file of which lacks one (`unsectioned`), and the job derives each section (`derive_section`) and replaces the file with a copy carrying it (`rewrite`, same trie and lifetime).
