@@ -12,7 +12,8 @@ use rtdb_format::{
     batch::owned_event_batch,
     event::{StoredEvent, StoredOperation},
 };
-use rtdb_search::{SearchReceipt, SearchSpec, build_packed_search_tree, read_term_postings};
+use rtdb_text::spec::SearchSpec;
+use rtdb_search::{SearchReceipt, build_packed_search_tree, read_term_postings};
 use rtdb_text::Analyzer;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{

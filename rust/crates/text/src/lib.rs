@@ -5,6 +5,7 @@ mod stop_words;
 pub mod errors;
 pub mod query;
 pub mod score;
+pub mod spec;
 
 use std::borrow::Cow;
 use std::fmt::Write;

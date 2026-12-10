@@ -11,3 +11,8 @@ pub const INVALID_SEARCH_QUERY: Code = Code::new(
     "rtdb.search/invalid-search-query",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
+
+pub const INVALID_SPEC: Code = Code::new(
+    "rtdb.search/invalid-spec",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);

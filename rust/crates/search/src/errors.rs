@@ -26,10 +26,6 @@ pub const INVALID_PARTITION: Code = Code::new(
     "rtdb.search/invalid-partition",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
-pub const INVALID_SPEC: Code = Code::new(
-    "rtdb.search/invalid-spec",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
 pub const MISSING_DECLARATION: Code = Code::new(
     "rtdb.search/missing-declaration",
     Kind::Incorrect(IncorrectKind::Invalid),

@@ -104,7 +104,7 @@ fn put(table: &str, documents: Vec<StructFields<Value>>, valid: Option<ValidTime
 }
 /// Declares the search index `name` over `columns` of `public.<table>`, analysed `simple`.
 fn search_index(table: &str, name: &str, columns: &[&str], history: bool) -> Effects {
-    let spec = rtdb_search::SearchSpec {
+    let spec = rtdb_text::spec::SearchSpec {
         analyzer: rtdb_text::Analyzer::Simple,
         history,
     }

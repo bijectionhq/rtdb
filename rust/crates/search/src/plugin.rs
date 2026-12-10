@@ -9,7 +9,7 @@ use rtdb_format::{
 use rtdb_plan::{AccessClaim, ClaimContext, ClaimProvider, ClaimShape, Expr, Fixed, ParameterIndex, ScalarId};
 use rtdb_query_scan::side_index::{Decline, IndexAnswer, IndexReader, OrderedEntry, PartitionReadContext, ReadOutcome, SideIndexPlugin};
 use rtdb_query_scan::CandidateIids;
-use rtdb_text::{Analyzer, query::Query, score::{Scorer, Statistics}};
+use rtdb_text::{Analyzer, query::Query, score::{Scorer, Statistics}, spec::SearchSpec};
 use rtdb_value::{
     error::{Anomaly, BusyKind, Kind, Result},
     id::{Iid, TableRef},
@@ -25,48 +25,6 @@ pub const DESCRIPTOR: KindDescriptor = KindDescriptor {
     format: SEARCH_FORMAT,
     owner: OwnerPolicy::Trie,
 };
-
-/// Validated search declaration spec stored as opaque bytes on [`IndexDeclaration::spec`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SearchSpec {
-    pub analyzer: Analyzer,
-    pub history: bool,
-}
-
-impl SearchSpec {
-    pub fn named(analyzer: &str, history: bool) -> Result<Self> {
-        Ok(Self { analyzer: Analyzer::require(analyzer)?, history })
-    }
-
-    pub fn encode(&self) -> Vec<u8> {
-        let analyzer = self.analyzer.name().as_bytes();
-        let mut out = Vec::with_capacity(3 + analyzer.len());
-        out.push(1); // spec version
-        out.push(u8::from(self.history));
-        out.push(analyzer.len() as u8);
-        out.extend_from_slice(analyzer);
-        out
-    }
-
-    pub fn decode(bytes: &[u8]) -> Result<Self> {
-        if bytes.len() < 3 || bytes[0] != 1 {
-            return Err(Anomaly::from_code(crate::errors::INVALID_SPEC, "Malformed search index specification"));
-        }
-        let history = match bytes[1] {
-            0 => false,
-            1 => true,
-            _ => return Err(Anomaly::from_code(crate::errors::INVALID_SPEC, "Invalid search history flag")),
-        };
-        let len = usize::from(bytes[2]);
-        if bytes.len() != 3 + len {
-            return Err(Anomaly::from_code(crate::errors::INVALID_SPEC, "Truncated search analyzer specification"));
-        }
-        let name = std::str::from_utf8(&bytes[3..])
-            .map_err(|_| Anomaly::from_code(crate::errors::INVALID_SPEC, "Search analyzer name is not UTF-8"))?;
-        let analyzer = Analyzer::require(name)?;
-        Ok(Self { analyzer, history })
-    }
-}
 
 /// Opaque payload carried on a search [`AccessClaim`] so [`SearchReader::read`] resolves every parameter
 /// directly from the bound parameters without evaluating expressions.

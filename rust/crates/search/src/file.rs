@@ -486,7 +486,7 @@ mod tests {
     async fn format_17_packed_cow_tree_round_trips_through_node_residency_with_no_corpus_counts() {
         let memory = MemoryBudget::new(16 << 20);
         let columns = vec!["body".to_owned()];
-        let spec_bytes = crate::plugin::SearchSpec {
+        let spec_bytes = rtdb_text::spec::SearchSpec {
             analyzer: Analyzer::Simple,
             history: false,
         }

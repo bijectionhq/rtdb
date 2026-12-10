@@ -1143,7 +1143,7 @@ impl Node {
 
     /// Declares the search index `name` over `docs.v`.
     pub async fn declare_search(&self, db: Db, name: &str) -> Result<()> {
-        let spec = rtdb_search::SearchSpec::named("english_stop", true)?.encode();
+        let spec = rtdb_text::spec::SearchSpec::named("english_stop", true)?.encode();
         let op = CatalogEffect::Declare {
             table: docs(),
             change: Declaration::SideIndex(rtdb_tx::transact::SideIndexDeclaration {

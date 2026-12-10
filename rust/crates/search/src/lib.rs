@@ -19,6 +19,6 @@ pub use file::{
     term_bound,
 };
 pub use plugin::{
-    DESCRIPTOR as SEARCH_DESCRIPTOR, SEARCH_FORMAT, SEARCH_KIND, SearchClaimPayload, SearchSpec, search_plugin,
+    DESCRIPTOR as SEARCH_DESCRIPTOR, SEARCH_FORMAT, SEARCH_KIND, SearchClaimPayload, search_plugin,
 };
 pub use scalars::scalar_defs;
