@@ -48,6 +48,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `docs(typed): repoint transaction and window references` (r-fixup). Built: no. The manifest-only stale-reference check and adapter-window shell ran. Lean was unrun.
+
 - `test(reclaim): bind the condemned series to the Gone arm` (r-fixup). Built: no. From repo root, run `cargo test --locked -p rtdb-reclaim --lib disposal` for the disposal verdict.
 
 - `docs(crate-graph): align the database serving layer with policy` (r-fixup). Built: no. From repo root, run the Cargo-backed `python3 -I -B tools/crate-graph/check.py` to validate the resolved graph.

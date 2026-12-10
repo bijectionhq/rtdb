@@ -12,9 +12,10 @@ The window law is universal: an adapter submission commits only at an assigned t
 `t`, never an unrecorded answer.
 
 Production correspondence (`shells/adapter-window.json`):
-- `rust/crates/tx/src/adapter_request.rs`: `HistoryWindow::judge` (`judge`); `HistoryWindow::between` builds a
-  window only with `not_before < before`.
-- `rust/crates/tx/src/adapter.rs`: `SubmitJudge::judge_at` (`resolve`): the receipt lookup, then the assigned time,
+- `rust/crates/typed/src/submit.rs`: `HistoryWindow::judge` and `HistoryWindow::between` delegate to
+  `judge_window` and `valid_between` in `rust/crates/typed/src/judge/judge_step.rs`.
+  The bounded window requires `not_before < before`.
+- `rust/crates/typed/src/judge.rs`: `SubmitJudge::judge_at` (`resolve`): the receipt lookup, then the assigned time,
   then the window judged on that time; outside it the batch is `Append` with `Refused(OutsideWindow(side))` at the
   assigned time, inside it the selected writes are `Append`ed at that time or the submission is `Validated`.
 - `rust/crates/tx/src/transact/adapter_resolve.rs`: `resolve_adapter`: an appended batch is recorded at
