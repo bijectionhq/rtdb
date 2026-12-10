@@ -441,6 +441,9 @@ rule RootImageRecordsTheHeadsRegisterSnapshots {
     -- The snapshots that carry names (the lineage with its kept forks' names, the definitions, the retention with its history pins) are kept whole on the image's schema page and every other snapshot on its top page, so the top page holds no table, column, index, pin or kept-fork name; the census registers keep their declarations on the top page.
     -- The live rows' snapshot is their census summary: the rows live in the image's census pages and are installed into the restored head, refused unless they count to that summary.
     -- A database with open staged publications checkpoints their immutable directory root and charged byte count.
+    -- Opening a staged body authenticates every page and the complete byte digest.
+    -- Its fixed-size chunks form one canonical sequence, including an explicit empty chunk for a zero-byte body.
+    -- A declared length limits the bytes accumulated from its pages, and an extra chunk refuses the body.
     -- A stage-directory control edit compares its predecessor and changes both the directory and its charge without advancing the row cut.
     -- A fork starts with an empty staging directory, and a restore discards the restored database's pending directory.
     -- Checkpoints preserve retained abandonment receipts with the staged directory and its charge.

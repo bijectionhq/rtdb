@@ -13,7 +13,6 @@ use rtdb_tx::{publication::{self, Part, PartCell, PartKey, PublicationId, Public
 use rtdb_typed::submit::HistoryWindow;
 use rtdb_value::{error::{Anomaly, Result}, hash::Digest, labels::DecisionVisibility, timestamp::Timestamp};
 
-const BODY_PAGE_BYTES: usize = 64 << 10;
 const ABANDON_PRUNE_PAGE: usize = 64;
 
 pub struct Directory<'a> {
@@ -46,7 +45,7 @@ impl<'a> Directory<'a> {
         }
         let mut parts = self.entries(root, id).await?;
         let encoded = body.encode();
-        let digest = publication::part_digest(&encoded);
+        let digest = StagingPartRef::digest_body(&encoded);
         let previous = parts.get(&address);
         if previous.is_some_and(|part| part.digest == digest) {
             return Ok((StagedPart { part: digest, manifest: manifest(&parts) }, None));
@@ -61,8 +60,7 @@ impl<'a> Directory<'a> {
         if next_charge.saturating_sub(root.charged_bytes()) > limit.saturating_sub(root.charged_bytes()) {
             return Err(exhausted());
         }
-        let body = self.write_body(&encoded).await?;
-        let part = StagingPartRef { root: body, digest, body_bytes };
+        let part = StagingPartRef::store_body(self.pages, self.memory, &encoded, digest).await?;
         let key = entry_key(id, &address);
         let expired = self.expired_abandons(root, witnessed_lo).await?;
         let abandoned = self.edit_abandons(root, expired.into_values().collect()).await?;
@@ -199,26 +197,8 @@ impl<'a> Directory<'a> {
         cow_tree::apply(self.pages, root.abandoned(), edits, &NoSummary, self.memory).await
     }
 
-    async fn write_body(&self, bytes: &[u8]) -> Result<RootRef> {
-        let edits = bytes.chunks(BODY_PAGE_BYTES).chain(bytes.is_empty().then_some(&[][..])).enumerate()
-            .map(|(index, chunk)| Edit::Put(Row { key: (index as u64).to_be_bytes().to_vec(), value: chunk.to_vec() }))
-            .collect();
-        cow_tree::apply(self.pages, None, edits, &NoSummary, self.memory).await?
-            .ok_or_else(|| invalid("A staged part has no body pages"))
-    }
-
     async fn read_body(&self, part: &StagingPartRef) -> Result<Part> {
-        let pages = cow_tree::scan(self.pages, &part.root, vec![0; 8]..vec![255], self.memory).await?;
-        let mut body = Vec::new();
-        for (index, row) in pages.into_iter().enumerate() {
-            if row.key.as_slice() != (index as u64).to_be_bytes().as_slice() || row.value.len() > BODY_PAGE_BYTES {
-                return Err(invalid("A staged part body has an invalid page sequence"));
-            }
-            body.extend(row.value);
-        }
-        if body.len() as u64 != part.body_bytes || publication::part_digest(&body) != part.digest {
-            return Err(invalid("A staged part body differs from its manifest"));
-        }
+        let body = part.open_body(self.pages, self.memory).await?;
         Part::decode(&body).map_err(|_| invalid("A staged part body does not decode"))
     }
 }

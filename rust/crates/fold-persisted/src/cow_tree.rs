@@ -443,7 +443,16 @@ pub async fn visit(
     if range.start >= range.end || !admit(&root.summary) {
         return Ok(());
     }
-    visit_page(store, root, None, &range, admit, memory, &mut row).await?;
+    visit_page(store, root, None, Some(&range), admit, memory, &mut row).await?;
+    Ok(())
+}
+
+/// Visits every leaf row in key order without collecting the tree into memory.
+pub async fn visit_all(
+    store: &dyn PageReader, root: &RootRef, memory: &Arc<MemoryBudget>,
+    mut row: impl FnMut(Row) -> Result<bool> + Send,
+) -> Result<()> {
+    visit_page(store, root, None, None, &|_| true, memory, &mut row).await?;
     Ok(())
 }
 
@@ -451,7 +460,7 @@ fn visit_page<'a, F: FnMut(Row) -> Result<bool> + Send + 'a>(
     store: &'a dyn PageReader,
     root: &'a RootRef,
     edge: Option<&'a Edge>,
-    range: &'a Range<Vec<u8>>,
+    range: Option<&'a Range<Vec<u8>>>,
     admit: &'a (dyn Fn(&[u8]) -> bool + Send + Sync),
     memory: &'a Arc<MemoryBudget>,
     row: &'a mut F,
@@ -461,7 +470,7 @@ fn visit_page<'a, F: FnMut(Row) -> Result<bool> + Send + 'a>(
         match page {
             DecodedPage::Leaf(rows) => {
                 // Release the page owner's storage reservation before the visitor does its own admission.
-                for value in rows.into_rows(Some(range)) {
+                for value in rows.into_rows(range) {
                     if !row(value)? {
                         return Ok(false);
                     }
@@ -469,7 +478,7 @@ fn visit_page<'a, F: FnMut(Row) -> Result<bool> + Send + 'a>(
             }
             DecodedPage::Branch(children) => {
                 // Child fetches may need the cache reservation released by consuming the branch.
-                let children = children.into_edges(Some(range));
+                let children = children.into_edges(range);
                 for child in children.iter().filter(|child| admit(&child.root.summary)) {
                     if !visit_page(store, &child.root, Some(child), range, admit, memory, row)
                         .await?

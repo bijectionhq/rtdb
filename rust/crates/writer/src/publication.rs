@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 
+use rtdb_fold_persisted::history::StagingPartRef;
 use rtdb_typed::submit::{AdapterWriter, HistoryWindow, SubmitGrant};
 use rtdb_tx::{publication::{self, Change, Edit, Part, PartError, PartKey, PublicationId}, transact::GuardedWrite};
 use rtdb_value::{coord::LogId, hash::Digest, labels::DecisionVisibility};
@@ -100,7 +101,7 @@ impl StagedPublication {
             return Err(PublicationError::InvalidKey);
         }
         let encoded = body.encode();
-        let digest = publication::part_digest(&encoded);
+        let digest = StagingPartRef::digest_body(&encoded);
         let previous = self.parts.get(&address);
         if previous.is_some_and(|part| part.digest == digest) {
             return Ok(StageDecision::AlreadyDurable(digest));

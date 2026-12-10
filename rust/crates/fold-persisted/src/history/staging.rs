@@ -8,6 +8,7 @@ use rtdb_value::{error::{Anomaly, Result}, hash::Digest, schema::{Ancestor, Sche
 
 use crate::{proto, schemas::{STAGING_ROOT_EDIT_ID, STAGING_ROOT_EDIT_NAME, STAGING_ROOT_ID, STAGING_ROOT_NAME}};
 
+mod body;
 mod objects;
 pub use objects::StagingPageReader;
 

@@ -77,6 +77,8 @@ The staging families retain their pre-receipt schema ID for edits and snapshots 
 The transaction batch family retains the signed descriptor IDs on either side of the publication intent addition.
 The history storage layer owns the staging leaf reference so reachability can read it independently of transaction bodies.
 The leaf descriptor keeps its original `rtdb.tx.PublicationPartRef` wire name and field numbers.
+The history storage layer opens its body through a complete ordered visit of the authenticated tree.
+The sequence must match the declared length and digest, with fixed-size chunks and only the final chunk allowed to be short.
 Current catalog roots reach the staging tree, its live part bodies and its retained abandonment receipts.
 Fork birth references exclude the parent's staging graph.
 When a checkpoint supersedes that graph, its retirement record compares the objects reachable from the two checkpoints.

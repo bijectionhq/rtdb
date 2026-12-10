@@ -128,12 +128,20 @@
       }
     },
     {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/staging/body.rs"
+      ],
+      "require": {
+        "a part load authenticates the body size and digest": "index == 0 \\|\\| remaining != 0 \\|\\| Self::digest_body\\(&body\\) != self\\.digest",
+        "the complete part tree must have the declared page sequence": "(?s)cow_tree::visit_all\\(pages, &self\\.root, memory, \\|row\\| \\{\\s*if \\(index != 0 && remaining == 0\\) \\|\\| row\\.key\\.as_slice\\(\\) != index\\.to_be_bytes\\(\\)\\.as_slice\\(\\)\\s*\\|\\| row\\.value\\.len\\(\\) != remaining\\.min\\(BODY_PAGE_BYTES\\).*?remaining -= row\\.value\\.len\\(\\);\\s*body\\.extend\\(row\\.value\\);"
+      }
+    },
+    {
       "paths": ["rust/crates/writer/src/publication/directory.rs"],
       "require": {
         "Publish rechecks every opened part's cell range before preparing settlement": "(?s)let placements = PublicationPlacements::new\\(&submit\\);\\s*for \\(address, part\\) in entries\\.keys\\(\\)\\.zip\\(&parts\\) \\{\\s*part\\.validate_publish_cell\\(snapshot, address\\.cell, &placements\\)\\.map_err\\(\\|_\\| moved\\(\\)\\)\\?;\\s*\\}\\s*let \\(_, settlement\\) = self\\.remove",
         "a directory only opens a publication's exact nonempty manifest": "if parts\\.is_empty\\(\\) \\|\\| manifest\\(&parts\\) != expected \\{ return Err\\(moved\\(\\)\\); \\}",
-        "a part load authenticates the body size and digest": "if body\\.len\\(\\) as u64 != part\\.body_bytes \\|\\| publication::part_digest\\(&body\\) != part\\.digest",
-        "the staging stock admits growth before writing a part's body": "(?s)if next_charge\\.saturating_sub\\(root\\.charged_bytes\\(\\)\\) > limit\\.saturating_sub\\(root\\.charged_bytes\\(\\)\\) \\{\\s*return Err\\(exhausted\\(\\)\\);\\s*\\}\\s*let body = self\\.write_body\\(&encoded\\).await\\?",
+        "the staging stock admits growth before writing a part's body": "(?s)if next_charge\\.saturating_sub\\(root\\.charged_bytes\\(\\)\\) > limit\\.saturating_sub\\(root\\.charged_bytes\\(\\)\\) \\{\\s*return Err\\(exhausted\\(\\)\\);\\s*\\}\\s*let part = StagingPartRef::store_body\\(self\\.pages, self\\.memory, &encoded, digest\\)\\.await\\?",
         "an Abandon retry compares the retained manifest and returns the original release": "if let Some\\(prior\\) = prior\\.filter\\(\\|receipt\\| retained\\(\\*receipt, Some\\(witnessed_lo\\)\\)\\) \\{\\s*if prior\\.manifest != expected \\{ return Err\\(moved\\(\\)\\); \\}\\s*return Ok\\(\\(prior\\.released_bytes\\.get\\(\\), None\\)\\);",
         "Abandon records its retry evidence in the same root edit that releases the parts": "(?s)let \\(released, mut edit\\) = self\\.remove\\(root, id, &parts\\)\\.await\\?;.*?let abandoned = self\\.edit_abandons\\(root, edits\\.into_values\\(\\)\\.collect\\(\\)\\)\\.await\\?;\\s*edit\\.next = StagingRoot::new\\(edit\\.next\\.directory\\(\\)\\.cloned\\(\\), edit\\.next\\.charged_bytes\\(\\), abandoned\\)\\?;\\s*Ok\\(\\(released, Some\\(edit\\)\\)\\)",
         "abandonment expiry uses a bounded page below keeper time": "(?s)let end = lo\\.0\\.checked_add\\(1\\).*?cow_tree::visit\\(self\\.pages, root, vec!\\[1\\]\\.\\.end, .*?Ok\\(edits\\.len\\(\\) < 2 \\* ABANDON_PRUNE_PAGE\\)"
