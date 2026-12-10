@@ -655,7 +655,7 @@ impl DatabaseCapture {
         })
     }
 
-    pub fn iids(&self, table: &TableRef) -> Result<rtdb_keys::lineage::TableIids> {
+    pub fn iids(&self, table: &TableRef) -> Result<rtdb_value::id::TableIids> {
         self.partitions.first().snapshot().id_iids(table)
     }
 

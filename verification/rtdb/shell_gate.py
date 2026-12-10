@@ -6859,6 +6859,9 @@ class ShellTests(unittest.TestCase):
     def test_a_placed_row_is_erased_at_its_place(self):
         shell = "placed-row-keys"
         for law, original, replacement in (
+            ("a row's iid at its locality value is the table's iid at that value's place",
+             "self.iids.at(self.iids.place_of(&self.class, locality), id)",
+             "self.iids.of(id)"),
             ("a column-placed row is erased at the iid the decision keyed it at, every other row by its _id",
              'Some(column) if column != "_id" => Effect::EraseIid { table: table.clone(), id: id.clone(), iid: self.view.reads.entity_iid(table, id)? },',
              ""),
@@ -7058,6 +7061,8 @@ class ShellTests(unittest.TestCase):
     def test_anchored_receipts_are_read_where_they_are_written(self):
         shell = "anchored-receipts"
         for law, original, replacement in (
+            ("TableIids::at is of at Home and placed at a place",
+             "Place::At(place) => self.placed(place, id),", "Place::At(_) => self.of(id),"),
             ("a receipt row is staged at its anchor's iid of its id",
              "let iid = buffer.iids(&table).at(self.anchor, &self.id());", "let iid = buffer.iids(&table).of(&self.id());"),
             ("from_cells recovers the anchor from _id alone",

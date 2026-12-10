@@ -1,7 +1,7 @@
 use rtdb_value::value::Value;
 use rtdb_value::id::{EntityId, TableRef};
 
-fn iids() -> rtdb_keys::lineage::TableIids {
+fn iids() -> rtdb_value::id::TableIids {
     rtdb_keys::lineage::LineageKeys::derive(&[0x5a; 32]).unwrap().table(&TableRef::new("public", "docs"))
 }
 

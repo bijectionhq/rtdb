@@ -9,6 +9,7 @@ Spec: [read.allium](../../spec/read.allium) · Lean namespace: `RTDB.Read` · Cr
 A statement reads a `rtdb-query::capture::ReadCapture`: `Committed`, a default database present by construction beside any others, or `Overlaid`, exactly one database read with a writer suffix or a transaction's own writes (a session's read-write transaction holds one as its `TransactionCapture`).
 The SQL database capture retains each partition's admitted read and owner share together through scan execution.
 A scan reader receives that partition and reads its row snapshot at the admitted cut.
+`rtdb-value::id::TableIids` binds table identities from the snapshot to lineage keying supplied by `rtdb-keys`.
 Index-time resolution reads through `CatalogSnapshot::overlaid`, which resolves tables only within its one database by construction, so no transaction-scope check remains.
 An overlaid capture uses its private transaction time for SQL temporal bounds while retaining the admitted durable cut for catalog lookup.
 An explicit system-time cap still restricts the rows and signed entries visible through the overlay.

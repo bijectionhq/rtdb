@@ -64,7 +64,7 @@ fn put_events(
 }
 
 /// The events a mutation's output writes when every cell is read through `read_value`, as each row once was.
-async fn events_read_row_by_row(mut cursor: QueryCursor, kind: MutationKind, iids: &rtdb_keys::lineage::TableIids, system_time: Timestamp) -> Vec<StoredEvent> {
+async fn events_read_row_by_row(mut cursor: QueryCursor, kind: MutationKind, iids: &rtdb_value::id::TableIids, system_time: Timestamp) -> Vec<StoredEvent> {
     let mut events = Vec::new();
     while let Some(batch) = cursor.next_batch().await.unwrap() {
         let (batch, schema) = (batch.as_record_batch(), batch.schema());

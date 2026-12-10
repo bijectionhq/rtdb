@@ -23,7 +23,7 @@ impl<'a> TransactionWrites<'a> {
     pub(super) fn tx_key(&self) -> TransactionKey { self.buffer.tx_key() }
 
     /// The iids of `table` in the database this transaction writes.
-    pub(super) fn iids(&self, table: &TableRef) -> rtdb_keys::lineage::TableIids { self.buffer.iids(table) }
+    pub(super) fn iids(&self, table: &TableRef) -> rtdb_value::id::TableIids { self.buffer.iids(table) }
 
     /// How `table`'s rows are keyed in the database this transaction writes, under the placement class this
     /// transaction declares for it or its base holds (SHARD-v1 §7).

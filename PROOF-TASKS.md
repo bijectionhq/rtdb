@@ -7,6 +7,11 @@ A source lane that changes code a proof mounts appends a task here instead of ed
 No prover runs until the final pass: a written task names its checker command in the commit's `Verify:` trailer and in `VERIFY-DEBT.md`.
 `status:` is `todo`, `claimed`, or `written <sha>`.
 
+## Source citation for anchored receipt IIDs
+
+- status: todo
+- In `verification/rtdb/RTDB/Writer/AnchoredReceipts.lean`, change the source citation for `TableIids::at` from `keys/src/lineage.rs` to `value/src/id.rs`.
+
 ## P1 Catalog per-file custody taint
 - status: written 38fb692767
 - files: `rust/crates/index/src/catalog/publish_step.rs` (`revocation_taints_input`, `revocation_witness_covers_input`; add their `spec fn`s and `verus_spec` ensures there), `verification/verus/catalog_publish/laws.rs`, `verification/verus/catalog_publish/area.json`; callers for context: `rust/crates/index/src/catalog/taint.rs` (`Revocation::taints`), `rust/crates/index/src/catalog/publish.rs` (`TableCat::decide_files`, `decide_derived`), `rust/crates/index/src/catalog/pages.rs` (`TableTries::of`, the `CatalogEvent::Revoke` step arm).

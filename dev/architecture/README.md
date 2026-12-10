@@ -50,6 +50,7 @@ Query semantics (`RTDB.Query`, owned by `rtdb-sql-syntax`, `rtdb-lang`, `rtdb-pl
 **Owns.** Shared identities, values, time values, effect ports, errors, budgets, columnar primitives, compatibility routines, tokenization and persisted encodings.
 `rtdb-value` owns passive values, time, identities, numeric text, error values, diagnostic JSON and generic schema framing.
 Its `claim` module owns the bounded claim footprint and the `ClaimReads` accumulator for one transaction's reads.
+Its table IID contract delegates keyed derivation to the lineage's keying implementation.
 It owns the one error vocabulary: the `Kind` tree, the `Code` an owner declares bound to one kind in its `errors.rs`, and `Anomaly`, whose `code` is that typed `Code`; `Kind::code` names each kind's own `rtdb.error/<family>-<leaf>` code, which is the only code any carriage writes or decodes.
 Its default features are empty, and Arrow-backed values opt in via `arrow`.
 `rtdb-budget` owns memory admission, allocation lifetimes and allocation-shaped containers.
@@ -216,7 +217,7 @@ The executor, query operators, scans, resolver and side-index plug-ins may also 
 Within this layer, the execution crates are `rtdb-eval`, `rtdb-lang`, `rtdb-plan`, `rtdb-query` and the `rtdb-query-*` crates listed above.
 
 - `rtdb-plan -> rtdb-lang` uses the single query-language definitions (`FunctionCatalog`, `CastPlan`, callable identities, and `Volatility`).
-- `rtdb-plan` derives a bound plan's places and claim footprints using Foundation types, with `rtdb-keys` used in its tests.
+- `rtdb-plan` derives a bound plan's places and claim footprints using Foundation types including `rtdb-value::id::RowKeying`, with `rtdb-keys` used in its tests.
 - `rtdb-eval -> rtdb-lang` and `rtdb-eval -> rtdb-plan` bind and execute synchronous `Program`s over `rtdb-columnar` batches.
 - `rtdb-sql` uses `rtdb-lang`, `rtdb-plan` and `rtdb-xtql` for language definitions, plan binding and embedded XTQL binding respectively.
 - `rtdb-sql` uses `rtdb-eval` in execution tests for bound expressions.

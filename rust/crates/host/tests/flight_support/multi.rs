@@ -24,7 +24,7 @@ use rtdb_session::serving::Attachment;
 use rtdb_effects::{WallClock, WallTime};
 use crate::fixtures::placed_cell::PlacedCell;
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
-use {rtdb_value::{error::Result, id::TableRef, timestamp::Timestamp}, rtdb_keys::lineage::TableIids};
+use rtdb_value::{error::Result, id::{TableIids, TableRef}, timestamp::Timestamp};
 use sha2::{Digest, Sha256};
 use tokio::task::JoinHandle;
 use uuid::Uuid;

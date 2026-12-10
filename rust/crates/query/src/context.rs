@@ -176,7 +176,7 @@ impl DatabaseSnapshot {
     }
 
     /// The iids of `table` in this database, which every partition derives under the same lineage key.
-    pub fn iids(&self, table: &TableRef) -> Result<rtdb_keys::lineage::TableIids> {
+    pub fn iids(&self, table: &TableRef) -> Result<rtdb_value::id::TableIids> {
         self.snapshots().next()
             .ok_or_else(|| Anomaly::from_code(crate::errors::NO_PARTITION, "A database snapshot has no partition to derive iids under"))?
             .id_iids(table)

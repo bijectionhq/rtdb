@@ -178,7 +178,7 @@ impl rtdb_query_operators::join_filters::JoinProbe for crate::QueryContext {
         table_rows(&self.catalog, table)
     }
 
-    fn table_iids(&self, table: &QualifiedTable) -> Option<rtdb_keys::lineage::TableIids> {
+    fn table_iids(&self, table: &QualifiedTable) -> Option<rtdb_value::id::TableIids> {
         self.catalog.database(&table.database).ok()?.iids(&table.table).ok()
     }
 

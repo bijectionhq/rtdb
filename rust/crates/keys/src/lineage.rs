@@ -1,6 +1,6 @@
 use rtdb_crypto::symmetric::{HmacSha256, hkdf_sha256};
-use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, Place, PlacementClass, StatsSeed, TableRef}};
-use std::fmt;
+use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, LineageKeying, Place, PlacementClass, StatsSeed, TableIids, TableRef}};
+use std::{any::Any, fmt};
 
 /// The keys of one lineage, derived once from the lineage secret that every database of the fork family shares: the
 /// key behind its iids, the key behind its places, the seeds of its value statistics, the key behind its object names
@@ -9,13 +9,17 @@ use std::fmt;
 pub struct LineageKeys(std::sync::Arc<DerivedKeys>);
 
 struct DerivedKeys {
-    iid: LineageKeyMaterial,
-    /// `K_place` (SHARD-v1 §7).
-    place: LineageKeyMaterial,
+    ids: std::sync::Arc<LineageIdKeys>,
     stats: StatsSeed,
     text_statistics: LineageKeyMaterial,
     object_names: ObjectNameKey,
     counted_groups: LineageKeyMaterial,
+}
+
+struct LineageIdKeys {
+    iid: LineageKeyMaterial,
+    /// `K_place` (SHARD-v1 §7).
+    place: LineageKeyMaterial,
 }
 
 struct LineageKeyMaterial {
@@ -30,37 +34,28 @@ impl LineageKeyMaterial {
     }
 }
 
-impl LineageKeys {
-    const INFO: &'static [u8] = b"rtdb/iid/v1";
-    const COUNTED_GROUP_INFO: &'static [u8] = b"rtdb/counted-group/v1";
-    const PLACE_INFO: &'static [u8] = b"rtdb/place/v1";
-    const PLACE_DOMAIN: &'static [u8; 14] = b"rtdb/place/v1\0";
-
-    pub fn derive(lineage_secret: &[u8; 32]) -> Result<Self> {
-        Ok(Self(std::sync::Arc::new(DerivedKeys {
-            iid: LineageKeyMaterial::derive(lineage_secret, Self::INFO)?,
-            place: LineageKeyMaterial::derive(lineage_secret, Self::PLACE_INFO)?,
-            stats: derive_stats_seed(lineage_secret)?,
-            text_statistics: LineageKeyMaterial::derive(lineage_secret, b"rtdb/text-statistics/v1")?,
-            object_names: ObjectNameKey::derive(lineage_secret)?,
-            counted_groups: LineageKeyMaterial::derive(lineage_secret, Self::COUNTED_GROUP_INFO)?,
-        })))
+impl LineageKeying for LineageIdKeys {
+    /// HMAC-SHA256 of the IID domain, schema, table and typed handle, truncated to sixteen bytes.
+    fn table_iid(&self, table: &TableRef, tag: u8, payload: &[u8]) -> Iid {
+        let mut context = self.iid.hmac.context();
+        context.update(b"rtdb/iid/v1\0");
+        for part in [table.schema.as_bytes(), table.table.as_bytes()] {
+            context.update(&(part.len() as u64).to_be_bytes());
+            context.update(part);
+        }
+        context.update(&(payload.len() as u64 + 1).to_be_bytes());
+        context.update(&[tag]);
+        context.update(payload);
+        let mut iid = [0; 16];
+        iid.copy_from_slice(&context.sign()[..16]);
+        Iid(iid)
     }
 
-    /// The key of the lineage `secret` reads, derived once when a database opens.
-    pub async fn of(secret: &dyn LineageSecret) -> Result<Self> { Self::derive(&secret.lineage_secret().await?) }
-
-    pub fn table(&self, table: &TableRef) -> TableIids { TableIids { key: self.clone(), table: table.clone() } }
-
-    /// The place of a locality value in a group (SHARD-v1 §7):
-    /// `HMAC-SHA256(K_place, domain ‖ len(group) ‖ group ‖ len(handle) ‖ typed handle)[..4]`, every length a big-endian
-    /// `u64`, with `K_place = HKDF(lineage secret, "rtdb/place/v1")` and the empty group for an ungrouped `PLACE BY`.
-    /// No table enters it, so the rows of every table placed under one group with one locality value share a place.
-    pub fn place(&self, group: &str, locality: &EntityId) -> [u8; 4] {
+    fn place_prefix(&self, group: &str, locality: &EntityId) -> [u8; 4] {
         let mut integer = [0; 8];
         let (tag, payload) = locality.handle_parts(&mut integer);
-        let mut context = self.0.place.hmac.context();
-        context.update(Self::PLACE_DOMAIN);
+        let mut context = self.place.hmac.context();
+        context.update(LineageKeys::PLACE_DOMAIN);
         context.update(&(group.len() as u64).to_be_bytes());
         context.update(group.as_bytes());
         context.update(&(payload.len() as u64 + 1).to_be_bytes());
@@ -71,12 +66,46 @@ impl LineageKeys {
         place
     }
 
+    fn same_iid_key(&self, other: &dyn LineageKeying) -> bool {
+        (other as &dyn Any).downcast_ref::<Self>().is_some_and(|other| self.iid.bytes == other.iid.bytes)
+    }
+}
+
+impl LineageKeys {
+    const INFO: &'static [u8] = b"rtdb/iid/v1";
+    const COUNTED_GROUP_INFO: &'static [u8] = b"rtdb/counted-group/v1";
+    const PLACE_INFO: &'static [u8] = b"rtdb/place/v1";
+    const PLACE_DOMAIN: &'static [u8; 14] = b"rtdb/place/v1\0";
+
+    pub fn derive(lineage_secret: &[u8; 32]) -> Result<Self> {
+        Ok(Self(std::sync::Arc::new(DerivedKeys {
+            ids: std::sync::Arc::new(LineageIdKeys {
+                iid: LineageKeyMaterial::derive(lineage_secret, Self::INFO)?,
+                place: LineageKeyMaterial::derive(lineage_secret, Self::PLACE_INFO)?,
+            }),
+            stats: derive_stats_seed(lineage_secret)?,
+            text_statistics: LineageKeyMaterial::derive(lineage_secret, b"rtdb/text-statistics/v1")?,
+            object_names: ObjectNameKey::derive(lineage_secret)?,
+            counted_groups: LineageKeyMaterial::derive(lineage_secret, Self::COUNTED_GROUP_INFO)?,
+        })))
+    }
+
+    /// The key of the lineage `secret` reads, derived once when a database opens.
+    pub async fn of(secret: &dyn LineageSecret) -> Result<Self> { Self::derive(&secret.lineage_secret().await?) }
+
+    pub fn table(&self, table: &TableRef) -> TableIids { TableIids::new(self.0.ids.clone(), table.clone()) }
+
+    /// The place of a locality value in a group (SHARD-v1 §7):
+    /// `HMAC-SHA256(K_place, domain ‖ len(group) ‖ group ‖ len(handle) ‖ typed handle)[..4]`, every length a big-endian
+    /// `u64`, with `K_place = HKDF(lineage secret, "rtdb/place/v1")` and the empty group for an ungrouped `PLACE BY`.
+    /// No table enters it, so the rows of every table placed under one group with one locality value share a place.
+    pub fn place(&self, group: &str, locality: &EntityId) -> [u8; 4] {
+        self.0.ids.place_prefix(group, locality)
+    }
+
     /// Where `class` puts a row whose locality value is `locality`: `Home` for the `Home` class.
     pub fn place_of(&self, class: &PlacementClass, locality: &EntityId) -> Place {
-        match class {
-            PlacementClass::Home => Place::Home,
-            PlacementClass::PlaceBy { .. } | PlacementClass::Group { .. } => Place::At(self.place(class.group(), locality)),
-        }
+        self.0.ids.place_of(class, locality)
     }
 
     /// The seeds this lineage's value statistics are hashed under.
@@ -116,7 +145,7 @@ impl LineageKeys {
 }
 
 impl PartialEq for LineageKeys {
-    fn eq(&self, other: &Self) -> bool { self.0.iid.bytes == other.0.iid.bytes }
+    fn eq(&self, other: &Self) -> bool { self.0.ids.iid.bytes == other.0.ids.iid.bytes }
 }
 impl Eq for LineageKeys {}
 
@@ -173,65 +202,6 @@ pub trait LineageSecrets: Send + Sync {
     fn of(&self, database: [u8; 16]) -> std::sync::Arc<dyn LineageSecret>;
 }
 
-/// The iids of one table of a lineage:
-/// `HMAC-SHA256(iid key, domain ‖ len(schema) ‖ schema ‖ len(table) ‖ table ‖ len(handle) ‖ typed handle)[..16]`,
-/// every length a big-endian `u64`.
-/// The table is named by its `TableRef`, whose spelling the catalog keys by, so the same entity keeps its iid in every
-/// database of the lineage whatever oid each catalog gave the table.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct TableIids {
-    key: LineageKeys,
-    table: TableRef,
-}
-
-impl TableIids {
-    const DOMAIN: &'static [u8; 12] = b"rtdb/iid/v1\0";
-
-    pub fn table(&self) -> &TableRef { &self.table }
-
-    pub fn of(&self, id: &EntityId) -> Iid {
-        let mut integer = [0; 8];
-        let (tag, payload) = id.handle_parts(&mut integer);
-        self.of_handle(tag, payload)
-    }
-
-    /// The iid of a complete typed handle, split as `EntityId::handle_parts` splits it.
-    pub fn of_handle(&self, tag: u8, payload: &[u8]) -> Iid {
-        let mut iid = [0; 16];
-        iid.copy_from_slice(&self.digest(tag, payload)[..16]);
-        Iid(iid)
-    }
-
-    /// The iid of `id` at `place`: [`Self::of`] at `Home`, [`Self::placed`] elsewhere.
-    pub fn at(&self, place: Place, id: &EntityId) -> Iid {
-        match place {
-            Place::Home => self.of(id),
-            Place::At(place) => self.placed(place, id),
-        }
-    }
-
-    /// The iid of `id` in a placed table (SHARD-v1 §7): `place ‖ HMAC-SHA256(iid key, …)[..12]`, the digest
-    /// [`Self::of`] takes, so a placed iid's last twelve bytes are the first twelve of the row's iid at `Home`.
-    pub fn placed(&self, place: [u8; 4], id: &EntityId) -> Iid {
-        let mut integer = [0; 8];
-        let (tag, payload) = id.handle_parts(&mut integer);
-        Iid::placed(place, &self.digest(tag, payload))
-    }
-
-    fn digest(&self, tag: u8, payload: &[u8]) -> [u8; 32] {
-        let mut context = self.key.0.iid.hmac.context();
-        context.update(Self::DOMAIN);
-        for part in [self.table.schema.as_bytes(), self.table.table.as_bytes()] {
-            context.update(&(part.len() as u64).to_be_bytes());
-            context.update(part);
-        }
-        context.update(&(payload.len() as u64 + 1).to_be_bytes());
-        context.update(&[tag]);
-        context.update(payload);
-        context.sign()
-    }
-}
-
 /// How the rows of one table are keyed (SHARD-v1 §7): a home table's row by its `_id` alone, a placed table's by its
 /// `_id` at the place of its locality value, which is the `_id` itself for a table placed by id.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -252,15 +222,15 @@ impl RowIids {
     pub fn locality_column(&self) -> Option<&str> { self.class.column().filter(|column| *column != "_id") }
 
     /// The place of a row whose locality value is `locality`: `Home` for a home table (SHARD-v1 §7).
-    pub fn place(&self, locality: &EntityId) -> Place { self.iids.key.place_of(&self.class, locality) }
+    pub fn place(&self, locality: &EntityId) -> Place { self.iids.place_of(&self.class, locality) }
 
     /// The iid of the row `id` whose locality value is `locality`. `None` only where the table is placed by another
     /// column and `locality` is `None`; a home table and a table placed by id ignore `locality`.
     pub fn of(&self, id: &EntityId, locality: Option<&EntityId>) -> Option<Iid> {
         match self.class.column() {
             None => Some(self.iids.of(id)),
-            Some("_id") => Some(self.iids.at(self.iids.key.place_of(&self.class, id), id)),
-            Some(_) => locality.map(|locality| self.iids.at(self.iids.key.place_of(&self.class, locality), id)),
+            Some("_id") => Some(self.iids.at(self.iids.place_of(&self.class, id), id)),
+            Some(_) => locality.map(|locality| self.iids.at(self.iids.place_of(&self.class, locality), id)),
         }
     }
 }
@@ -283,6 +253,17 @@ mod iid_tests {
 
     fn docs() -> TableRef { TableRef::new("public", "docs") }
 
+    #[test]
+    fn table_iids_compare_by_catalog_name_and_lineage_key() {
+        let lineage = LineageKeys::derive(&TEST_SECRET).unwrap();
+        let reopened = LineageKeys::derive(&TEST_SECRET).unwrap();
+        let other = LineageKeys::derive(&[0x59; 32]).unwrap();
+        let docs = docs();
+
+        assert_eq!(lineage.table(&docs), reopened.table(&docs));
+        assert_ne!(lineage.table(&docs), other.table(&docs));
+        assert_ne!(lineage.table(&docs), lineage.table(&TableRef::new("public", "notes")));
+    }
 
     #[test]
     fn the_same_id_in_two_tables_has_two_iids() {
@@ -487,8 +468,4 @@ mod iid_tests {
         let unkeyed = Sha256::digest([&6u64.to_be_bytes()[..], b"public", &5u64.to_be_bytes(), b"seats", &8u64.to_be_bytes(), b"per_room", &6u64.to_be_bytes(), b"salary"].concat());
         assert_ne!(&name[..], unkeyed.as_slice(), "a guess at the group cannot be checked without the lineage secret");
     }
-}
-
-impl rtdb_value::id::HandleIids for TableIids {
-    fn iid_for_handle(&self, tag: u8, payload: &[u8]) -> Iid { self.of_handle(tag, payload) }
 }

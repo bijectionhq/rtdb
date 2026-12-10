@@ -12,8 +12,7 @@ use rtdb_format::event::{EventRef, StoredEvent, StoredOperation};
 use rtdb_format::batch::owned_event_batch;
 use rtdb_format::trie::{Bucketer, EventRow, MemoryHashTrie, TrieConfig, TrieNode};
 use {
-    rtdb_value::{coord::Version, position::TransactionKey, error::{Anomaly, Result}, id::{EntityId, Iid, IidReader, TableRef}, time::{EventHeader, EventOp, EventPosition, Interval, RowVersion}, logical::LogicalType, timestamp::Timestamp, value::Value},
-    rtdb_keys::lineage::TableIids,
+    rtdb_value::{coord::Version, position::TransactionKey, error::{Anomaly, Result}, id::{EntityId, Iid, IidReader, TableIids, TableRef}, time::{EventHeader, EventOp, EventPosition, Interval, RowVersion}, logical::LogicalType, timestamp::Timestamp, value::Value},
 };
 
 use crate::live::prepared_order::{same_stage_order, shift_metadata_position};

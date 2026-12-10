@@ -1,6 +1,6 @@
 use crate::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
-use std::{fmt, str::FromStr};
+use std::{any::Any, fmt, str::FromStr, sync::Arc};
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct Iid(pub [u8; 16]);
@@ -421,6 +421,85 @@ impl fmt::Display for TableRef {
 /// Computes an IID in the selected table from a complete typed handle.
 pub trait HandleIids {
     fn iid_for_handle(&self, tag: u8, payload: &[u8]) -> Iid;
+}
+
+/// Derives row identities and locality prefixes under one lineage without exposing key material.
+pub trait LineageKeying: Any + Send + Sync {
+    fn table_iid(&self, table: &TableRef, tag: u8, payload: &[u8]) -> Iid;
+    fn place_prefix(&self, group: &str, locality: &EntityId) -> [u8; 4];
+
+    /// Tests whether two instances of the same implementation use the same IID key.
+    fn same_iid_key(&self, other: &dyn LineageKeying) -> bool;
+
+    fn place_of(&self, class: &PlacementClass, locality: &EntityId) -> Place {
+        match class {
+            PlacementClass::Home => Place::Home,
+            PlacementClass::PlaceBy { .. } | PlacementClass::Group { .. } => {
+                Place::At(self.place_prefix(class.group(), locality))
+            }
+        }
+    }
+}
+
+/// The IIDs of one table in a lineage, keyed by its catalog name across all databases of the lineage.
+#[derive(Clone)]
+pub struct TableIids {
+    keying: Arc<dyn LineageKeying>,
+    table: TableRef,
+}
+
+impl TableIids {
+    pub fn new(keying: Arc<dyn LineageKeying>, table: TableRef) -> Self { Self { keying, table } }
+
+    pub fn table(&self) -> &TableRef { &self.table }
+
+    pub fn of(&self, id: &EntityId) -> Iid {
+        let mut integer = [0; 8];
+        let (tag, payload) = id.handle_parts(&mut integer);
+        self.of_handle(tag, payload)
+    }
+
+    /// The IID of a complete typed handle, split as `EntityId::handle_parts` splits it.
+    pub fn of_handle(&self, tag: u8, payload: &[u8]) -> Iid {
+        self.keying.table_iid(&self.table, tag, payload)
+    }
+
+    /// The IID of `id` at `place`: [`Self::of`] at `Home`, [`Self::placed`] elsewhere.
+    pub fn at(&self, place: Place, id: &EntityId) -> Iid {
+        match place {
+            Place::Home => self.of(id),
+            Place::At(place) => self.placed(place, id),
+        }
+    }
+
+    /// A placed IID starts with its place and uses the first twelve bytes of the row's IID at `Home`.
+    pub fn placed(&self, place: [u8; 4], id: &EntityId) -> Iid {
+        Iid::placed(place, self.of(id).as_bytes())
+    }
+
+    /// The place of a row under the table's placement class.
+    pub fn place_of(&self, class: &PlacementClass, locality: &EntityId) -> Place {
+        self.keying.place_of(class, locality)
+    }
+}
+
+impl HandleIids for TableIids {
+    fn iid_for_handle(&self, tag: u8, payload: &[u8]) -> Iid { self.of_handle(tag, payload) }
+}
+
+impl PartialEq for TableIids {
+    fn eq(&self, other: &Self) -> bool {
+        self.table == other.table && (Arc::ptr_eq(&self.keying, &other.keying)
+            || self.keying.same_iid_key(other.keying.as_ref()))
+    }
+}
+
+impl Eq for TableIids {}
+
+impl fmt::Debug for TableIids {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TableIids").field("table", &self.table).finish_non_exhaustive()
+    }
 }
 
 #[cfg(test)]

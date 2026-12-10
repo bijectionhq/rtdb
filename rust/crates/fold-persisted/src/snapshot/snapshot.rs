@@ -6,9 +6,9 @@ use std::any::Any;
 use crate::snapshot::hold::{ReadHolds, SnapshotMemos};
 
 use {
-    rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, id::{StatsSeed, TableRef}, timestamp::Timestamp, coord::Version, position::TransactionKey},
+    rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, id::{StatsSeed, TableIids, TableRef}, timestamp::Timestamp, coord::Version, position::TransactionKey},
     crate::partition::CatalogCheckpoint, crate::partition::CatalogCut,
-    rtdb_keys::lineage::{LineageKeys, TableIids},
+    rtdb_keys::lineage::LineageKeys,
 };
 
 use crate::catalog::{CatalogTrie, TrieCatalog};
