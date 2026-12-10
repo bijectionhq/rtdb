@@ -82,6 +82,13 @@ pub async fn restore(home: &Arc<Home>, flush: &dyn ShardFlush, writers: &mut [Sh
         }
     }
     let bound = pending.commit().await?;
+    // The restored database is a new incarnation: every block of its quota folds into the parent at the restore cut (SHARD-v2 R59).
+    // Each writer returns its own unspent block first, so it stops spending what the parent counts as back; a fork's child starts on a
+    // new home with no block at all, which is the same state.
+    for writer in writers.iter() {
+        writer.fold_quota().await?;
+    }
+    home.fold_quota_at_restore();
     home.raise_time(cap);
     for writer in writers.iter_mut() {
         writer.catch_up().await?;

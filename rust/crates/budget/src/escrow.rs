@@ -95,19 +95,6 @@ impl Block {
         if need <= capacity { Ok(()) } else { Err(Short { missing: need - capacity }) }
     }
 
-    /// A handoff gave this owner `moved`, what an ended owner had spent ([`Parent::fold_into`]): the block grows by it, spent already,
-    /// and a block that held nothing is spendable from `now` so the parent is not asked for what it already holds.
-    pub fn absorb(&mut self, moved: u64, now: Instant) {
-        if self.is_sovereign() || moved == 0 {
-            return;
-        }
-        if matches!(self.term, Term::Lapsed) {
-            self.granted = 0;
-            self.term = Term::Until(now + SPEND_TTL);
-        }
-        self.granted = self.granted.saturating_add(moved);
-    }
-
     /// Whether the parent told the owner to fold its unspent balance back, or the spendable term is in its last half and wants renewing.
     pub fn wants_contact(&self, now: Instant) -> bool {
         self.revoked
@@ -289,6 +276,9 @@ impl<K: Ord + Copy> Parent<K> {
         self.max = max;
     }
 
+    /// Whether `owner` told the parent it holds only what it has used (its unspent balance is back), as its last call said.
+    pub fn is_folded(&self, owner: K) -> bool { self.holdings.get(&owner).is_some_and(|holding| holding.state == State::Folded) }
+
     /// What the parent holds as of this cut: the maximum, the blocks, the free amount, and the surplus a lowering has not yet reclaimed.
     pub fn accounts(&self) -> Accounts {
         let blocks = self.held();
@@ -308,8 +298,9 @@ impl<K: Ord + Copy> Parent<K> {
     /// A topology change that ends `from`'s ownership in favour of `to` (a merge, a retirement, a seat transfer that changes the owning
     /// shard): `from`'s unspent balance goes back to the parent ([`Parent::fold`]) and what it has spent moves to `to`, in the one call
     /// the handoff makes, so no block is ever orphaned and no spent amount is counted twice or dropped. `from` holds nothing after.
-    /// The conservation identity of [`Accounts`] holds before and after. The receiver takes `moved` into its own block
-    /// ([`Block::absorb`]) in the same handoff.
+    /// The conservation identity of [`Accounts`] holds before and after. What moved keeps the receiver's account from being lent twice
+    /// until the receiver's next call states what it holds, when the parent takes that statement ([`Parent::borrow`]) and the receiver
+    /// asks for its adopted spend through the ordinary refill: the window can only over-hold, never lend the moved amount to another.
     pub fn fold_into(&mut self, from: K, to: K, used: u64, now: Instant) -> Folded {
         let returned = self.fold(from, used);
         if from == to {
@@ -605,8 +596,7 @@ mod tests {
         let after = parent.accounts();
         assert!(after.conserved());
         assert_eq!(after.blocks + folded.returned, before.blocks, "what left the blocks is exactly what went back");
-        b.absorb(folded.moved, now);
-        assert_eq!(b.granted(), 25 + 12, "the receiver's own block follows the parent's in the same handoff");
+        assert_eq!(b.granted(), 25, "the receiver's own block learns of it at its next call");
         assert_eq!(parent.fold_into(2, 2, 37, now), Folded { returned: 0, moved: 0 }, "an owner folded into itself moves nothing");
     }
 

@@ -812,6 +812,17 @@ impl ShardWriter {
         Ok(reply)
     }
 
+    /// Folds this owner's unspent block of the database's quota back into home's parent (SHARD-v2 R59, topology): the call a shard makes
+    /// before a handoff that ends its ownership (a merge, a retirement), so home folds what it spent into the receiver's block in the
+    /// handoff itself and no block is orphaned. Idempotent: it states the owner's whole account. Nothing for the owner of the whole of `U`.
+    pub async fn fold_quota(&self) -> Result<()> {
+        let sent = std::time::Instant::now();
+        if let Some(ask) = self.unpublished.refill(0, true, sent) {
+            self.escrow_call(ask, sent).await?;
+        }
+        Ok(())
+    }
+
     /// Admission of one request ready to decide: [`ShardWriter::admit`] and a granted serving write's grant current.
     async fn admit_ready(&self, ready: &Ready<'_>) -> Result<(Admission, Timestamp)> {
         let admission = self.admit(&ready.transact).await?;

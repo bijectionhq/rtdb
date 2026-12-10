@@ -868,8 +868,39 @@ impl Home {
         self: &Arc<Self>, places: Vec<PlaceRange>, shard: ShardId, epoch: u64, seat: Option<String>, after_slot: bool,
     ) -> Result<Bound> {
         self.admit_shard_schemas().await?;
-        self.begin_waiting(Record::Shard(ShardRecord::Place { places, shard, epoch, seat }), rtdb_history::Entry::default(), true, after_slot).await?.commit().await
+        // The shards that own a place before the handoff: the ones it may end (SHARD-v2 R59, topology).
+        let owning: Vec<ShardId> = {
+            let state = self.lock();
+            let placement = state.meta.shard_placement();
+            placement.shards().filter(|owner| *owner != ShardId::HOME && !placement.ranges_of(*owner).is_empty()).collect()
+        };
+        let bound = self.begin_waiting(Record::Shard(ShardRecord::Place { places, shard, epoch, seat }), rtdb_history::Entry::default(), true, after_slot).await?.commit().await?;
+        self.fold_ended_owners(&owning, shard);
+        Ok(bound)
     }
+
+    /// A handoff that left a shard owning no place ends its ownership: its block of the database's quota folds into `receiver`'s in the
+    /// handoff itself (SHARD-v2 R59 topology: merge, retire, a seat transfer that changes the owning shard), so no block is orphaned.
+    /// The ended shard sent its folded call first ([`ShardWriter::fold_quota`](super::ShardWriter::fold_quota)); one that did not keeps
+    /// its lease and lapses at its ttl.
+    fn fold_ended_owners(&self, owning: &[ShardId], receiver: ShardId) {
+        let mut state = self.lock();
+        let ended: Vec<ShardId> = owning.iter().copied()
+            .filter(|owner| *owner != receiver && state.meta.shard_placement().ranges_of(*owner).is_empty())
+            .collect();
+        let now = std::time::Instant::now();
+        for owner in ended {
+            state.quota.fold_into(owner, receiver, now);
+        }
+    }
+
+    /// A restore starts a new incarnation (SHARD-v2 R59, fork and restore): every block of the database's quota folds back into the
+    /// parent at the restore cut, so the restored database holds only what it spent. Returns what went back.
+    pub fn fold_quota_at_restore(&self) -> u64 { self.lock().quota.fold_all() }
+
+    /// The conservation identity of the database's quota at this cut (SHARD-v2 R59): the blocks held plus the parent's free amount equal
+    /// its limit, plus the surplus of a lowering not yet reclaimed. `None` before anything set or asked.
+    pub fn quota_accounts(&self) -> Option<rtdb_budget::escrow::Accounts> { self.lock().quota.accounts() }
 
     /// Appends the `SchemaAdmitted` of the lazy families this build writes (the placement map's, `rtdb.fold.ShardPlacementSnapshot`)
     /// the first time the database runs a shard, before any Mark can be written, and never again: home's metadata holds

@@ -138,6 +138,8 @@ pub async fn split_seated(
         return Err(invalid("A split gives only prefix ranges its giver owns"));
     }
     let epoch = 1;
+    // A split is a topology change too: the giver's unspent block goes back to the parent, so the new owner can borrow it (R59).
+    giver.fold_quota().await?;
     let Bound { through, .. } = match seat {
         Some(seat) => home.place_seated(places.clone(), receiver, epoch, seat).await?,
         None => home.place(places.clone(), receiver, epoch).await?,
@@ -154,6 +156,8 @@ pub async fn give_back(home: &Arc<Home>, giver: &mut ShardWriter, receiver: &mut
         return Err(invalid("Home never merges into another shard, and no shard merges into itself"));
     }
     giver.catch_up().await?;
+    // The giver's unspent block of the database's quota goes back before the handoff, which folds what it spent into the receiver's (R59).
+    giver.fold_quota().await?;
     let places: Vec<PlaceRange> = giver.places().iter().map(place_range).collect();
     if places.is_empty() {
         return Err(invalid("A merging shard owns some place"));

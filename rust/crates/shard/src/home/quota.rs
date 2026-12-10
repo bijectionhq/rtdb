@@ -16,7 +16,7 @@
 
 use std::time::Instant;
 
-use rtdb_budget::escrow::{Ask, Parent, Reply};
+use rtdb_budget::escrow::{Accounts, Ask, Folded, Parent, Reply};
 use rtdb_format::log_record::shard::ShardId;
 
 /// The parent of the database's `U`, absent until an owner asks or an operator sets the limit.
@@ -46,6 +46,26 @@ impl Quota {
 
     /// The limit, `None` before anything set or asked.
     pub(super) fn limit(&self) -> Option<u64> { self.parent.as_ref().map(Parent::max) }
+
+    /// A handoff that ends `from`'s ownership in favour of `to` (a merge or a retirement) folds `from`'s block into `to`'s in the same
+    /// handoff, so no block is orphaned (SHARD-v2 R59, topology). `from` first sent its folded call ([`Block::ask`] with `fold`), so
+    /// the parent's account of it is what it spent; a `from` that never folded (dead, or not yet called) keeps its lease and lapses at
+    /// its ttl, which only over-holds, never lends twice.
+    pub(super) fn fold_into(&mut self, from: ShardId, to: ShardId, now: Instant) -> Folded {
+        let Some(parent) = self.parent.as_mut() else { return Folded { returned: 0, moved: 0 } };
+        if !parent.is_folded(from) {
+            return Folded { returned: 0, moved: 0 };
+        }
+        let used = parent.granted(from);
+        parent.fold_into(from, to, used, now)
+    }
+
+    /// A restore starts a new incarnation with every block folded into the parent at the restore cut (SHARD-v2 R59). A restore flushes
+    /// every writer first, so what is unpublished at its cut is nothing and each owner holds only what it spent: nothing.
+    pub(super) fn fold_all(&mut self) -> u64 { self.parent.as_mut().map_or(0, |parent| parent.fold_all(|_| 0)) }
+
+    /// The parent's account at this cut, `None` before anything set or asked.
+    pub(super) fn accounts(&self) -> Option<Accounts> { self.parent.as_ref().map(Parent::accounts) }
 }
 
 #[cfg(test)]
@@ -69,6 +89,47 @@ mod tests {
         assert!(matches!(resumed.borrow(ShardId(1), 100, ask(&mut block, 0, 10, false, now), now), Reply::Pending { .. }));
         let later = now + LEASE_TTL + Duration::from_secs(1);
         assert!(matches!(resumed.borrow(ShardId(1), 100, ask(&mut block, 0, 10, false, later), later), Reply::Lent(_)));
+    }
+
+    #[test]
+    fn a_merge_folds_the_ended_shards_block_into_the_receiver_and_the_account_still_balances() {
+        let (now, mut a, mut b) = (Instant::now(), Block::empty(), Block::empty());
+        let mut quota = Quota::new(None);
+        for (shard, block, used) in [(ShardId(1), &mut a, 12), (ShardId::HOME, &mut b, 0)] {
+            let Reply::Lent(lent) = quota.borrow(shard, 100, ask(block, used, 10, false, now), now) else { panic!("lent") };
+            block.lent(&lent, now);
+        }
+        // Shard 1 folds its unspent block back (its own folded call), then the handoff folds it into home.
+        let folded = a.ask(12, 0, 0, true, now);
+        quota.borrow(ShardId(1), 100, folded, now);
+        let moved = quota.fold_into(ShardId(1), ShardId::HOME, now);
+        assert_eq!(moved.moved, 12, "what shard 1 spent is home's now");
+        let accounts = quota.accounts().expect("a parent");
+        assert!(accounts.conserved());
+        assert_eq!(accounts.blocks, 25 + 12, "home's own 25 and the 12 shard 1 spent; shard 1's other 38 are free again");
+        assert_eq!(accounts.free, 63);
+    }
+
+    #[test]
+    fn a_shard_that_never_folded_keeps_its_lease_and_is_not_folded_into_anyone() {
+        let (now, mut a) = (Instant::now(), Block::empty());
+        let mut quota = Quota::new(None);
+        let Reply::Lent(lent) = quota.borrow(ShardId(1), 100, ask(&mut a, 12, 10, false, now), now) else { panic!("lent") };
+        a.lent(&lent, now);
+        assert_eq!(quota.fold_into(ShardId(1), ShardId::HOME, now), Folded { returned: 0, moved: 0 });
+        assert!(quota.accounts().expect("a parent").conserved());
+    }
+
+    #[test]
+    fn a_restore_folds_every_block_back() {
+        let (now, mut a, mut b) = (Instant::now(), Block::empty(), Block::empty());
+        let mut quota = Quota::new(None);
+        quota.borrow(ShardId(1), 100, ask(&mut a, 0, 10, false, now), now);
+        quota.borrow(ShardId(2), 100, ask(&mut b, 0, 10, false, now), now);
+        assert!(quota.fold_all() > 0);
+        let accounts = quota.accounts().expect("a parent");
+        assert_eq!((accounts.blocks, accounts.free), (0, 100), "the restored incarnation holds only what it spent: nothing");
+        assert!(accounts.conserved());
     }
 
     #[test]

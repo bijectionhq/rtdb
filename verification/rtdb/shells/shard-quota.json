@@ -38,6 +38,42 @@
     },
     {
       "paths": [
+        "rust/crates/shard/src/home.rs"
+      ],
+      "require": {
+        "a handoff that leaves a shard owning no place folds its block into the receiver's in the same handoff, so no block is orphaned (SHARD-v2 R59, topology)": "\\.commit\\(\\)\\.await\\?;\\s+self\\.fold_ended_owners\\(&owning,\\s+shard\\);",
+        "every shard the handoff ended is folded, none skipped (SHARD-v2 R59, topology)": "state\\.quota\\.fold_into\\(owner,\\s+receiver,\\s+now\\);",
+        "a restore folds every block of the quota back at the restore cut (SHARD-v2 R59, fork and restore)": "pub\\s+fn\\s+fold_quota_at_restore\\(&self\\)\\s+->\\s+u64\\s+\\{\\s+self\\.lock\\(\\)\\.quota\\.fold_all\\(\\)\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/home/quota.rs"
+      ],
+      "require": {
+        "a shard folds into another only after its own folded call, so what the parent moves is what it spent (SHARD-v2 R59, topology)": "if\\s+!parent\\.is_folded\\(from\\)\\s+\\{\\s+return\\s+Folded\\s+\\{\\s+returned:\\s+0,\\s+moved:\\s+0\\s+\\};\\s+\\}\\s+let\\s+used\\s+=\\s+parent\\.granted\\(from\\);\\s+parent\\.fold_into\\(from,\\s+to,\\s+used,\\s+now\\)",
+        "a restore leaves every owner holding only what it spent at the cut: nothing is unpublished once the writers flushed (SHARD-v2 R59, fork and restore)": "parent\\.fold_all\\(\\|_\\|\\s+0\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/topology.rs"
+      ],
+      "require": {
+        "a merge's giver returns its unspent block before the handoff (SHARD-v2 R59, topology)": "giver\\.catch_up\\(\\)\\.await\\?;\\s+//[^\\n]*\\n\\s+giver\\.fold_quota\\(\\)\\.await\\?;\\s+let\\s+places:",
+        "a split's giver returns its unspent block before the handoff (SHARD-v2 R59, topology)": "giver\\.fold_quota\\(\\)\\.await\\?;\\s+let\\s+Bound\\s+\\{\\s+through"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/fork.rs"
+      ],
+      "require": {
+        "a restore returns every writer's block, then folds the parent's, before the new incarnation takes a write (SHARD-v2 R59, fork and restore)": "writer\\.fold_quota\\(\\)\\.await\\?;\\s+\\}\\s+home\\.fold_quota_at_restore\\(\\);"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/fold-persisted/src/catalog/pressure.rs",
         "rust/crates/fold-persisted/src/history/shard_placement.rs",
         "rust/crates/shard/src/writer.rs"

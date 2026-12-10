@@ -5624,8 +5624,8 @@ class ShellTests(unittest.TestCase):
             ("self.place_record(places, shard, epoch, None, false)",))
         self.check_forbidden_replacements(
             shell, only,
-            "        self.admit_shard_schemas().await?;\n        self.begin_waiting",
-            ("        self.admit_shard_schemas().await?;\n        self.place_record(Vec::new(), shard, epoch, None, false).await?;\n        self.begin_waiting",))
+            "        self.admit_shard_schemas().await?;\n        // The shards that own a place before the handoff",
+            ("        self.admit_shard_schemas().await?;\n        self.place_record(Vec::new(), shard, epoch, None, false).await?;\n        // The shards that own a place before the handoff",))
         self.check_forbidden_replacements(
             shell, "place_record's wait flag is the literal true or false",
             "self.place_record(places, shard, epoch, None, true)",
@@ -8813,6 +8813,14 @@ class ShellTests(unittest.TestCase):
         epoch = 'home answers a quota call only to an owner whose epochs are current, and a resumed home lends nothing until old leases lapsed (SHARD-v2 R59)'
         resumed = "a home that took over lends nothing until the old home's leases lapsed (SHARD-v2 R59)"
         limit = 'the absolute limit is settable and lowering it reclaims every block (SHARD-v2 R59)'
+        handoff = "a handoff that leaves a shard owning no place folds its block into the receiver's in the same handoff, so no block is orphaned (SHARD-v2 R59, topology)"
+        ended = "every shard the handoff ended is folded, none skipped (SHARD-v2 R59, topology)"
+        at_restore = "a restore folds every block of the quota back at the restore cut (SHARD-v2 R59, fork and restore)"
+        own_fold = "a shard folds into another only after its own folded call, so what the parent moves is what it spent (SHARD-v2 R59, topology)"
+        flushed = "a restore leaves every owner holding only what it spent at the cut: nothing is unpublished once the writers flushed (SHARD-v2 R59, fork and restore)"
+        merge_back = "a merge's giver returns its unspent block before the handoff (SHARD-v2 R59, topology)"
+        split_back = "a split's giver returns its unspent block before the handoff (SHARD-v2 R59, topology)"
+        restore_back = "a restore returns every writer's block, then folds the parent's, before the new incarnation takes a write (SHARD-v2 R59, fork and restore)"
         for law, original, mutants in (
             (bound, "self.limits.unpublished_bytes.min(self.quota.lock().capacity(now))", ("self.limits.unpublished_bytes", "self.quota.lock().capacity(now)")),
             (used, "&Limits { unpublished_bytes: self.bound(), ..self.limits }", ("&self.limits",)),
@@ -8825,6 +8833,15 @@ class ShellTests(unittest.TestCase):
             (epoch, "if !Self::current(&state, &state.meta, ask.shard, ask.epoch, ask.home_epoch) {\n            return Err(stale(\"The quota call's", ("if false {\n            return Err(stale(\"The quota call's",)),
             (resumed, "Ok(Self::open(log, stream, home_epoch, meta, resume, true))", ("Ok(Self::open(log, stream, home_epoch, meta, resume, false))",)),
             (limit, "{ self.parent(limit).lower(limit); }", ("{ self.parent(limit); }",)),
+            (handoff, ".commit().await?;\n        self.fold_ended_owners(&owning, shard);", (".commit().await?;\n        let _ = &owning;",)),
+            (ended, "state.quota.fold_into(owner, receiver, now);", ("let _ = (owner, receiver, now);",)),
+            (at_restore, "pub fn fold_quota_at_restore(&self) -> u64 { self.lock().quota.fold_all() }", ("pub fn fold_quota_at_restore(&self) -> u64 { 0 }",)),
+            (own_fold, "if !parent.is_folded(from) {", ("if false {",)),
+            (own_fold, "parent.fold_into(from, to, used, now)", ("parent.fold_into(from, to, 0, now)",)),
+            (flushed, "parent.fold_all(|_| 0)", ("parent.fold_all(|owner| parent.granted(owner))",)),
+            (merge_back, "giver.fold_quota().await?;\n    let places:", ("let places:",)),
+            (split_back, "giver.fold_quota().await?;\n    let Bound { through, .. }", ("let Bound { through, .. }",)),
+            (restore_back, "writer.fold_quota().await?;\n    }\n    home.fold_quota_at_restore();", ("let _ = writer;\n    }\n    home.fold_quota_at_restore();", "writer.fold_quota().await?;\n    }")),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
         nostatic = 'no static share of U: the even split is deleted, one mechanism remains (SHARD-v2 R59, from R60 item 6)'
