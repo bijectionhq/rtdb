@@ -99,7 +99,7 @@ impl DomainCollection {
             Arc::clone(&self.incidents),
             Arc::new(OpenedParkedFloor { opener: opener.clone(), terminals: self.terminals.clone() }),
             self.objects.clone(),
-        )
+        ).with_masking_marks(opener.masking_marks().cloned())
     }
 
     pub fn families(&self) -> &KeyHomeLineageSecrets {

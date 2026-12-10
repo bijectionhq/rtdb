@@ -8,6 +8,7 @@ use std::{sync::Arc, time::Duration};
 use logkeeper_contract::{Head, Versioned};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_persisted::catalog::PageCache;
+use rtdb_fold_persisted::ledger::erase_ledger::{self, MaskingMarks};
 use rtdb_keys::lineage::{LineageKeys, LineageSecrets, ObjectNameKey};
 use rtdb_log::{DatabaseLog, restorable_floor::RestorableFloor};
 use rtdb_observe::IncidentSink;
@@ -65,6 +66,7 @@ pub struct ErasureStorage {
     families: KeyHomeLineageSecrets,
     units: UnitStore,
     reclaim_registers: Registers,
+    masking_marks: Option<MaskingMarks>,
     incidents: Arc<dyn IncidentSink>,
     parked_floor: Arc<dyn ParkedFloorReader>,
     object_retirement: ObjectRetirement,
@@ -92,10 +94,23 @@ impl ErasureStorage {
             families,
             units,
             reclaim_registers,
+            masking_marks: None,
             incidents,
             parked_floor,
             object_retirement,
         }
+    }
+
+    pub fn with_masking_marks(mut self, marks: Option<MaskingMarks>) -> Self {
+        self.masking_marks = marks;
+        self
+    }
+
+    pub(crate) async fn purge_positions(&self, issuer: Uuid) -> Result<(Vec<u64>, bool)> {
+        if let Some(marks) = &self.masking_marks {
+            return marks.purge_positions(self.store.as_ref(), issuer).await;
+        }
+        Ok((erase_ledger::listed(self.store.as_ref(), self.domain_name(), issuer).await?, false))
     }
 
     pub fn object_retirement(&self) -> &ObjectRetirement {

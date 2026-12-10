@@ -507,12 +507,16 @@ impl Collector {
     /// failure that already carries an incident raises nothing more.
     pub async fn run_erasures(&self, issuer: Uuid) -> Result<BTreeMap<u64, EraseOutcome>> {
         let domain = self.storage.domain_name();
-        let positions = erase_ledger::listed(self.storage.store().as_ref(), domain, issuer).await?;
-        if positions.is_empty() {
-            return Ok(BTreeMap::new());
-        }
+        let (positions, prepared) = self.storage.purge_positions(issuer).await?;
         let mut owed = None;
-        let error = match self.erase_positions(issuer, positions.clone(), &mut owed).await {
+        let result = if positions.is_empty() {
+            Ok(BTreeMap::new())
+        } else {
+            self.erase_positions(issuer, positions.clone(), &mut owed).await
+        };
+        let error = match result {
+            Ok(_) if prepared => return Err(Anomaly::from_code(rtdb_log::errors::LOG_UNAVAILABLE,
+                "The masking mark has not published the prepared erase suffix")),
             Err(error) if !error.is(&Kind::Fault(FaultKind::ErasureIncident)) => error,
             done => return done,
         };

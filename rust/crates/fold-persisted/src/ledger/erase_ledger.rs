@@ -190,6 +190,20 @@ impl MaskingMarks {
         Ok(MaskingMarkRegisters::new(self.registers.objects()).masking_mark(&self.domain, Db(db)).await?.map(|mark| mark.value).unwrap_or_default())
     }
 
+    /// The positions a purge may act on and whether a prepared suffix still needs publication.
+    /// Take the mark before listing, so a concurrent preparation cannot become a purge target.
+    pub async fn purge_positions(&self, store: &UnitStore, issuer: Uuid) -> Result<(Vec<u64>, bool)> {
+        let mark = self.read(issuer).await?;
+        let positions = listed(store, &self.domain, issuer).await?;
+        let count = positions.len();
+        let positions = match mark.erase {
+            Some(through) => committed_prefix(positions, issuer, through)?,
+            None => Vec::new(),
+        };
+        let prepared = positions.len() < count;
+        Ok((positions, prepared))
+    }
+
     /// Raises `db`'s mark to `to`: only [`EraseLedger`], the database's single ledger writer, raises it.
     async fn advance(&self, db: Uuid, to: MaskingMark) -> Result<()> {
         MaskingMarkRegisters::new(self.registers.objects()).advance_masking_mark(&self.domain, Db(db), to).await
@@ -361,7 +375,10 @@ pub async fn listed(store: &UnitStore, domain: &str, issuer: Uuid) -> Result<Vec
 /// Entries committed through the mark this read observed. A later prepared entry can already be listed.
 async fn listed_through(store: &UnitStore, domain: &str, issuer: Uuid, mark: MaskingMark) -> Result<Vec<u64>> {
     let Some(through) = mark.erase else { return Ok(Vec::new()) };
-    let mut positions = listed(store, domain, issuer).await?;
+    committed_prefix(listed(store, domain, issuer).await?, issuer, through)
+}
+
+fn committed_prefix(mut positions: Vec<u64>, issuer: Uuid, through: u64) -> Result<Vec<u64>> {
     positions.truncate(positions.partition_point(|position| *position <= through));
     if positions.last() != Some(&through) {
         return Err(corrupt(format!("The erase ledger of {issuer} is missing the entry at its masking mark {through}")));
@@ -1043,6 +1060,25 @@ mod tests {
 
         assert_eq!(marks.leased(root).await.unwrap().erase, None);
         assert!(!masking.ledgers_unchanged().await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn a_purge_selects_only_the_committed_prefix_and_retries_a_prepared_suffix() {
+        let store = rtdb_unit_store::memory::writer();
+        let clock = Arc::new(rtdb_keys::memory::ManualLeaseClock::default());
+        let marks = MaskingMarks::new(Registers::in_memory(), "test".into(), clock);
+        let issuer = Uuid::from_u128(40);
+        for position in [3, 5] {
+            write(store.as_ref(), "test", issuer, position, Timestamp(10), Timestamp(20), &[], &[], &[[1; 32]], &[], &[issuer], None, EraseInflight::default())
+                .await.unwrap();
+        }
+        assert_eq!(marks.purge_positions(store.as_ref(), issuer).await.unwrap(), (Vec::new(), true));
+        marks.advance(issuer, MaskingMark { erase: Some(3) }).await.unwrap();
+        assert_eq!(marks.purge_positions(store.as_ref(), issuer).await.unwrap(), (vec![3], true));
+        marks.advance(issuer, MaskingMark { erase: Some(5) }).await.unwrap();
+        assert_eq!(marks.purge_positions(store.as_ref(), issuer).await.unwrap(), (vec![3, 5], false));
+        marks.advance(issuer, MaskingMark { erase: Some(7) }).await.unwrap();
+        assert!(marks.purge_positions(store.as_ref(), issuer).await.is_err());
     }
 
     /// The fork family's closure: a unit the root's erase by unit closed is closed for a fork taken before the erase, a

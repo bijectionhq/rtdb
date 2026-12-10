@@ -257,7 +257,8 @@ impl<'a> ErasureAudit<'a> {
         let lost = rtdb_unit_store::crypt::lineage::loss_links(self.storage.store().as_ref(), std::iter::once(issuer).chain(own.chain.iter().copied())).await?;
         let family = family(issuer, &lost);
         let mut audits = BTreeMap::new();
-        for position in erase_ledger::listed(self.storage.store().as_ref(), domain, issuer).await? {
+        let (positions, _) = self.storage.purge_positions(issuer).await?;
+        for position in positions {
             let (entry, subjects) = erase_ledger::subjects(self.storage.store().as_ref(), domain, issuer, position).await?;
             let clean = EraseProgressRecords::new(self.storage.store().as_ref(), domain).audited(issuer, position).await?;
             let mut content = self.content_audit(&subjects, clean, None);

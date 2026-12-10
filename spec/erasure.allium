@@ -9,6 +9,8 @@
 -- Different overlays are searched independently, and a shared physical page leaf is rewritten only once in the attempt.
 -- Section entries and retractions can reach a version independently of the segment's data.
 -- The content audit checks exact versions independently of the planning filter.
+-- In a deployment with masking registers, physical purge and its audit take the same committed ledger prefix as read admission.
+-- The due remains outstanding when the ledger lists a prepared suffix beyond that mark.
 -- A captured family closure matches a typed put by its attached unit digests even without a row-coordinate match in the ledger.
 -- The matching version keeps its valid-time slice as a payload-free tombstone, shadowing earlier versions of that slice.
 -- Reads apply the masks this spec defines; the read surface itself is read.allium's.

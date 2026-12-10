@@ -627,6 +627,23 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_the_hosted_purge_stays_behind_the_family_masking_mark(self):
+        shell = "captured-erasure"
+        mark = "let mark = self.read(issuer).await?;"
+        listing = "let positions = listed(store, &self.domain, issuer).await?;"
+        for law, original, mutations in (
+            ("physical purge captures a masking mark before selecting the committed prefix",
+             f"{mark}\n        {listing}", (f"{listing}\n        {mark}",)),
+            ("physical purge captures a masking mark before selecting the committed prefix",
+             "Some(through) => committed_prefix(positions, issuer, through)?,",
+             ("Some(_) => positions,",)),
+            ("the cell's purge takes the same masking register as hosted admission",
+             ".with_masking_marks(opener.masking_marks().cloned())", ("",)),
+            ("the purge keeps a due while a prepared suffix awaits publication",
+             "Ok(_) if prepared => return Err", ("Ok(_) if false => return Err",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutations)
+
     def test_decoded_row_masks_keep_the_closed_units_temporal_overlay(self):
         shell = "captured-erasure"
         for law, original, mutation in (
