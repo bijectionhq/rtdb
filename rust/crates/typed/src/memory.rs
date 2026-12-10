@@ -678,4 +678,26 @@ mod tests {
         assert_eq!(after, hits(&comparison, None));
         assert_ne!(before.iter().find(|(id, _)| id.as_slice() == [1]).unwrap().1, after[0].1);
     }
+
+    #[test]
+    fn a_sealed_text_interest_ignores_score_drift_and_invalidates_on_a_new_hit() {
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        let scope = ReaderScope::Unrestricted;
+        apply(&mut db, 1, vec![definition()]);
+        apply(&mut db, 2, std::iter::once(put(1, "fox", b"one"))
+            .chain((2..=101).map(|id| put(id, "owl", b"one"))).collect());
+        let read = complete(db.read(&[text()], None, &scope, 1 << 20, Timestamp(2))).unwrap();
+        let sealed = read.witnesses[0].as_ref().unwrap();
+        let registration = db.register_witness(sealed, &scope, Timestamp(2)).unwrap();
+        let before = hits(&db, None);
+
+        apply(&mut db, 3, vec![put(102, "owl", b"one")]);
+        let after = hits(&db, None);
+        assert_eq!(before[0].0, after[0].0);
+        assert_ne!(before[0].1, after[0].1);
+        assert_eq!(db.witness_changes(&registration, &scope).unwrap(), None);
+
+        apply(&mut db, 4, vec![put(103, "fox", b"one")]);
+        assert_eq!(db.witness_changes(&registration, &scope).unwrap(), Some(Version(db.cut().basis.position())));
+    }
 }

@@ -5,7 +5,7 @@ use std::{collections::BTreeMap, io::Cursor, sync::Arc};
 
 use arrow_array::{
     Array, ArrayRef, BinaryArray, BooleanArray, FixedSizeBinaryArray, FixedSizeListArray, Float32Array, Float64Array,
-    Int64Array, ListArray, RecordBatch, StringArray, StructArray, TimestampMicrosecondArray, UInt64Array,
+    Int64Array, ListArray, RecordBatch, StringArray, StructArray, TimestampMicrosecondArray, UInt32Array, UInt64Array,
     builder::{BinaryBuilder, ListBuilder},
 };
 use arrow_buffer::{NullBuffer, OffsetBuffer};
@@ -13,6 +13,7 @@ use arrow_ipc::{reader::StreamReader, writer::StreamWriter};
 use arrow_schema::{DataType, Field, Fields, Schema, TimeUnit};
 use bytes::Bytes;
 use rtdb_typed::model::{self as typed, ColumnType, EXPIRES, F32, F64, FieldType, ID, PLACE, Row, TableDef, UNITS, VALID_FROM, VALID_TO, ValidTime, Value};
+use rtdb_typed::query::ComponentRanks;
 use tonic::Status;
 
 use crate::protocol::status::invalid_request_status;
@@ -22,6 +23,8 @@ pub const TYPED_KEY: &str = "rtdb.typed";
 pub const ORIGIN: &str = "_origin";
 pub const ORIGIN_DATABASE: &str = "_origin_database";
 pub const SCORE: &str = "_score";
+pub const TEXT_RANK: &str = "_text_rank";
+pub const VECTOR_RANK: &str = "_vector_rank";
 
 fn invalid(message: &'static str) -> Status {
     invalid_request_status(message)
@@ -87,6 +90,13 @@ pub struct ReadExtra {
     /// The ancestor database that wrote the version; `None` for this database.
     pub origin_database: Option<[u8; 16]>,
     pub score: Option<f64>,
+    pub ranks: ComponentRanks,
+}
+
+pub enum ReadExtras<'a> {
+    Rows(&'a [ReadExtra]),
+    Ranked(&'a [ReadExtra]),
+    Fused(&'a [ReadExtra]),
 }
 
 fn build(ty: &ColumnType, values: &[&Value]) -> Result<ArrayRef, Status> {
@@ -211,7 +221,7 @@ fn timestamps(values: impl Iterator<Item = Option<i64>>) -> ArrayRef {
 }
 
 /// Encode `rows` of the table `def` as one Arrow IPC stream, with `extras` when they answer a read.
-pub fn encode(def: &TableDef, rows: &[Row], extras: Option<&[ReadExtra]>) -> Result<Bytes, Status> {
+pub fn encode(def: &TableDef, rows: &[Row], extras: Option<ReadExtras<'_>>) -> Result<Bytes, Status> {
     let mut fields = system_fields();
     let mut columns: Vec<ArrayRef> = Vec::with_capacity(fields.len() + def.columns.len() + 3);
     columns.push(Arc::new(rows.iter().map(|row| Some(row.id.as_slice())).collect::<BinaryArray>()));
@@ -233,15 +243,24 @@ pub fn encode(def: &TableDef, rows: &[Row], extras: Option<&[ReadExtra]>) -> Res
         columns.push(build(&column.ty, &values)?);
     }
     if let Some(extras) = extras {
+        let ranked = matches!(extras, ReadExtras::Ranked(_) | ReadExtras::Fused(_));
+        let fused = matches!(extras, ReadExtras::Fused(_));
+        let (ReadExtras::Rows(extras) | ReadExtras::Ranked(extras) | ReadExtras::Fused(extras)) = extras;
         fields.push(Field::new(ORIGIN, DataType::UInt64, false));
         columns.push(Arc::new(extras.iter().map(|extra| extra.origin).collect::<UInt64Array>()));
         fields.push(Field::new(ORIGIN_DATABASE, DataType::FixedSizeBinary(16), true));
         columns.push(Arc::new(FixedSizeBinaryArray::try_from_sparse_iter_with_size(
             extras.iter().map(|extra| extra.origin_database), 16,
         ).map_err(|_| invalid("an origin database is not sixteen bytes"))?));
-        if extras.iter().any(|extra| extra.score.is_some()) {
+        if ranked {
             fields.push(Field::new(SCORE, DataType::Float64, true));
             columns.push(Arc::new(extras.iter().map(|extra| extra.score).collect::<Float64Array>()));
+        }
+        if fused {
+            fields.push(Field::new(TEXT_RANK, DataType::UInt32, true));
+            columns.push(Arc::new(extras.iter().map(|extra| extra.ranks.text).collect::<UInt32Array>()));
+            fields.push(Field::new(VECTOR_RANK, DataType::UInt32, true));
+            columns.push(Arc::new(extras.iter().map(|extra| extra.ranks.vector).collect::<UInt32Array>()));
         }
     }
     let schema = Arc::new(Schema::new(fields));

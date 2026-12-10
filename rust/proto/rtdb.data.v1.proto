@@ -175,6 +175,11 @@ message ColumnDef {
   TypedValue backfill = 4;
 }
 
+enum VectorRouter {
+  VECTOR_ROUTER_UNSPECIFIED = 0;
+  VECTOR_ROUTER_LEARNED_PER_PLACE = 1;
+}
+
 // _place leads every index.
 message IndexDef {
   message Ordered { repeated string columns = 1; }
@@ -207,6 +212,10 @@ message IndexDef {
   optional double vector_recall = 9;
   // Embedding model identity for the vector projection.
   optional string vector_model = 10;
+  // Required for a vector index.
+  VectorRouter vector_router = 11;
+  // Ordered scalar equality prefix following _place in a spatial index.
+  repeated string spatial_partition_fields = 12;
 }
 
 // A typed table's whole definition. Defining an identical definition again
@@ -1208,7 +1217,9 @@ message Answer {
     VectorServed served = 4;
   }
   message Fused {
-    // Rows with _origin and descending Float64 reciprocal-rank score.
+    // Rows with _origin and descending Float64 reciprocal-rank _score.
+    // Nullable UInt32 _text_rank and _vector_rank are one-based ranks in the
+    // component windows. A null means the row did not enter that window.
     bytes arrow_ipc = 1;
     RankedCursor resume = 2;
     ReadFootprint footprint = 3;

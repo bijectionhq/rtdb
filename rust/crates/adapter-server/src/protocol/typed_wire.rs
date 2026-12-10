@@ -1,6 +1,7 @@
 //! The typed messages of `rtdb.data.v1` and the typed model of `rtdb_tx::typed` they carry.
 
 use rtdb_typed::interest::Selection;
+use rtdb_typed::RouterScheme;
 use std::collections::{BTreeMap, BTreeSet};
 
 use bytes::Bytes;
@@ -104,8 +105,13 @@ pub fn definition(def: &proto::TableDef) -> Result<TableDef, Status> {
             if !matches!(kind, Kind::Text(_)) && !index.text_filter_fields.is_empty() {
                 return Err(invalid("text filter fields require a text index"));
             }
-            if !matches!(kind, Kind::Vector(_)) && (!index.vector_filter_fields.is_empty() || index.vector_recall.is_some() || index.vector_model.is_some()) {
+            if !matches!(kind, Kind::Vector(_)) && (!index.vector_filter_fields.is_empty()
+                || index.vector_recall.is_some() || index.vector_model.is_some() || index.vector_router != 0)
+            {
                 return Err(invalid("vector options require a vector index"));
+            }
+            if !matches!(kind, Kind::Spatial(_)) && !index.spatial_partition_fields.is_empty() {
+                return Err(invalid("spatial partition fields require a spatial index"));
             }
             let kind = match kind {
                 Kind::Ordered(ordered) => IndexKind::Ordered { columns: ordered.columns.clone() },
@@ -119,8 +125,14 @@ pub fn definition(def: &proto::TableDef) -> Result<TableDef, Status> {
                 Kind::Vector(column) => IndexKind::Vector {
                     column: column.clone(), filter_fields: index.vector_filter_fields.clone(), recall: index.vector_recall.map(F64),
                     model: index.vector_model.clone(),
+                    router: match proto::VectorRouter::try_from(index.vector_router) {
+                        Ok(proto::VectorRouter::LearnedPerPlace) => RouterScheme::LearnedPerPlace,
+                        _ => return Err(invalid("a vector index requires a recognized router scheme")),
+                    },
                 },
-                Kind::Spatial(column) => IndexKind::Spatial { column: column.clone() },
+                Kind::Spatial(column) => IndexKind::Spatial {
+                    column: column.clone(), partition_fields: index.spatial_partition_fields.clone(),
+                },
             };
             Ok(IndexDef { name: index.name.clone(), kind })
         }).collect::<Result<_, Status>>()?,
@@ -148,7 +160,7 @@ pub fn definition_to_wire(def: &TableDef, visibility: Option<&str>) -> proto::Ta
                 IndexKind::Total { group_by, sums, keeps_erased } => Kind::Total(Total { group_by: group_by.clone(), sums: sums.clone(), keeps_erased: *keeps_erased }),
                 IndexKind::Text { column, .. } => Kind::Text(column.clone()),
                 IndexKind::Vector { column, .. } => Kind::Vector(column.clone()),
-                IndexKind::Spatial { column } => Kind::Spatial(column.clone()),
+                IndexKind::Spatial { column, .. } => Kind::Spatial(column.clone()),
             }),
             text_analyzer: match &index.kind {
                 IndexKind::Text { analyzer, .. } if *analyzer != Default::default() => Some((*analyzer).into()),
@@ -169,6 +181,14 @@ pub fn definition_to_wire(def: &TableDef, visibility: Option<&str>) -> proto::Ta
             vector_model: match &index.kind {
                 IndexKind::Vector { model, .. } => model.clone(),
                 _ => None,
+            },
+            vector_router: match &index.kind {
+                IndexKind::Vector { router: RouterScheme::LearnedPerPlace, .. } => proto::VectorRouter::LearnedPerPlace,
+                _ => proto::VectorRouter::Unspecified,
+            } as i32,
+            spatial_partition_fields: match &index.kind {
+                IndexKind::Spatial { partition_fields, .. } => partition_fields.clone(),
+                _ => Vec::new(),
             },
         }).collect(),
         valid_time: def.valid_time,
@@ -530,23 +550,37 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_named_vector_model_round_trips_in_a_public_definition() {
+    fn a_public_definition_round_trips_vector_router_and_spatial_partition() {
         let table = TableName::new("app", "vectors").unwrap();
         let wire = proto::TableDef {
             table: Some(table_to_wire(&table)),
-            columns: vec![proto::ColumnDef {
-                name: "v".into(), r#type: Some(column_type_to_wire(&ColumnType::Vector { dims: 2 })),
+            columns: [("v", ColumnType::Vector { dims: 2 }), ("p", ColumnType::Point), ("region", ColumnType::Utf8)]
+                .into_iter().map(|(name, ty)| proto::ColumnDef {
+                name: name.into(), r#type: Some(column_type_to_wire(&ty)),
                 ..Default::default()
-            }],
+            }).collect(),
             indexes: vec![proto::IndexDef {
                 name: "by_v".into(), kind: Some(proto::index_def::Kind::Vector("v".into())),
+                vector_router: proto::VectorRouter::LearnedPerPlace as i32,
                 vector_model: Some("embed/v2".into()), ..Default::default()
+            }, proto::IndexDef {
+                name: "by_p".into(), kind: Some(proto::index_def::Kind::Spatial("p".into())),
+                spatial_partition_fields: vec!["region".into()], ..Default::default()
             }],
             ..Default::default()
         };
         let def = definition(&wire).unwrap();
         assert!(matches!(&def.indexes[0].kind, IndexKind::Vector { model: Some(model), .. } if model == "embed/v2"));
+        assert_eq!(def.indexes[1].fields().collect::<Vec<_>>(), ["p", "region"]);
         assert_eq!(definition_to_wire(&def, None), wire);
+        for invalid_router in [proto::VectorRouter::Unspecified as i32, 99] {
+            let mut invalid_wire = wire.clone();
+            invalid_wire.indexes[0].vector_router = invalid_router;
+            assert!(definition(&invalid_wire).is_err());
+        }
+        let mut invalid_wire = wire;
+        invalid_wire.indexes[1].spatial_partition_fields.push("region".into());
+        assert!(definition(&invalid_wire).is_err());
     }
 
     #[test]

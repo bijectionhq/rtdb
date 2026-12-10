@@ -79,7 +79,8 @@ pub struct TypedAnswer {
 impl TypedAnswer {
     pub fn read_footprint(&self) -> Option<&ReadFootprint> {
         match &self.answer {
-            Answer::Ranked(page) | Answer::Nearest { page, .. } | Answer::Fused { page, .. } => Some(&page.footprint),
+            Answer::Ranked(page) | Answer::Nearest { page, .. } => Some(&page.footprint),
+            Answer::Fused { page, .. } => Some(&page.footprint),
             _ => self.section_footprint.as_ref(),
         }
     }

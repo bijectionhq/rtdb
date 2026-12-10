@@ -573,6 +573,7 @@ message TypedIndexDef {
   oneof kind {
     Ordered ordered = 2;
     string text = 3;
+    // The learned-per-place recipe, as used by existing outcomes.
     string vector = 4;
     string spatial = 5;
     Total total = 20;
@@ -583,6 +584,7 @@ message TypedIndexDef {
   optional double vector_recall = 9;
   repeated TypedColumnDef staged_columns = 10;
   optional string vector_model = 11;
+  repeated string spatial_partition_fields = 12;
 }
 
 // A typed table's whole definition.

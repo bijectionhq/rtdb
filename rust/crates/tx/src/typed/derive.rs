@@ -653,7 +653,7 @@ mod tests {
 
         let mut defined = parts();
         defined.def.columns.push(ColumnDef { name: "v".into(), ty: ColumnType::Vector { dims: 2 }, nullable: true, backfill: None });
-        defined.def.indexes[0].kind = IndexKind::Vector { column: "v".into(), filter_fields: Vec::new(), recall: None, model: None };
+        defined.def.indexes[0].kind = IndexKind::Vector { column: "v".into(), filter_fields: Vec::new(), recall: None, model: None, router: rtdb_typed::RouterScheme::LearnedPerPlace };
         let projection = section_key(&defined.def, "by_part", 0).unwrap();
         let scope = RouterScope {
             table: projection.table.clone(), projection: projection.identity, table_generation: 0, place: b"home".to_vec(),
@@ -688,7 +688,7 @@ mod tests {
 
         let mut defined = parts();
         defined.def.columns.push(ColumnDef { name: "v".into(), ty: ColumnType::Vector { dims: 2 }, nullable: true, backfill: None });
-        defined.def.indexes[0].kind = IndexKind::Vector { column: "v".into(), filter_fields: vec!["part".into()], recall: None, model: None };
+        defined.def.indexes[0].kind = IndexKind::Vector { column: "v".into(), filter_fields: vec!["part".into()], recall: None, model: None, router: rtdb_typed::RouterScheme::LearnedPerPlace };
         let row_with_vector = |id, part| {
             let mut row = row(id, part);
             row.columns.insert("v".into(), Value::Vector(vec![F32(1.0), F32(0.0)]));
@@ -733,7 +733,7 @@ mod tests {
         staged.def.indexes.clear();
         let index = IndexDef {
             name: "by_embedding".into(),
-            kind: IndexKind::Vector { column: "embedding".into(), filter_fields: Vec::new(), recall: None, model: None },
+            kind: IndexKind::Vector { column: "embedding".into(), filter_fields: Vec::new(), recall: None, model: None, router: rtdb_typed::RouterScheme::LearnedPerPlace },
         };
         let column = ColumnDef {
             name: "embedding".into(), ty: ColumnType::Vector { dims: 2 }, nullable: false,

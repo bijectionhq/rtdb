@@ -1553,7 +1553,7 @@ async fn typed_nearest_filters_signed_live_and_flushed_entries_at_the_requested_
     definition.columns.push(ColumnDef { name: "v".into(), ty: ColumnType::Vector { dims: 2 }, nullable: true, backfill: None });
     definition.indexes.push(IndexDef {
         name: "by_v".into(),
-        kind: IndexKind::Vector { column: "v".into(), filter_fields: vec!["text".into()], recall: Some(F64(0.9)), model: None },
+        kind: IndexKind::Vector { column: "v".into(), filter_fields: vec!["text".into()], recall: Some(F64(0.9)), model: None, router: rtdb_typed::RouterScheme::LearnedPerPlace },
     });
     let vector = |id, label, components: [f32; 2]| {
         let mut mutation = note_write(id, Some(label));
@@ -1616,7 +1616,7 @@ async fn typed_fuse_resumes_the_two_section_rankings_at_their_shared_cut() {
         },
         IndexDef {
             name: "by_v".into(),
-            kind: IndexKind::Vector { column: "v".into(), filter_fields: Vec::new(), recall: None, model: None },
+            kind: IndexKind::Vector { column: "v".into(), filter_fields: Vec::new(), recall: None, model: None, router: rtdb_typed::RouterScheme::LearnedPerPlace },
         },
     ]);
     let vector = |id, components: [f32; 2]| {
@@ -1643,7 +1643,8 @@ async fn typed_fuse_resumes_the_two_section_rankings_at_their_shared_cut() {
     let Answer::Fused { page, served } = &read.answers[0].answer else { panic!("expected fused hits") };
     assert!(page.footprint.derived.is_some());
     assert!(served.exact);
-    assert_eq!(page.rows[0].0.0.id.as_slice(), b"a");
+    assert_eq!(page.rows[0].0.row.0.id.as_slice(), b"a");
+    assert_eq!(page.rows[0].0.ranks, rtdb_typed::query::ComponentRanks { text: Some(1), vector: Some(2) });
     assert!((page.rows[0].1.0 - (1.0 / 61.0 + 1.0 / 62.0)).abs() < 1e-12);
 
     let Shape::Fuse { after, .. } = &mut query.shape else { unreachable!() };
@@ -1651,7 +1652,8 @@ async fn typed_fuse_resumes_the_two_section_rankings_at_their_shared_cut() {
     assert_eq!(after.as_ref().unwrap().cut, both.basis);
     let (read, _) = driver.adapter_read(vec![query], Some(both.basis.position()), NoEvidence, &scope, &cancel).await.unwrap();
     let Answer::Fused { page, .. } = &read.answers[0].answer else { panic!("expected fused hits") };
-    assert_eq!(page.rows[0].0.0.id.as_slice(), b"b");
+    assert_eq!(page.rows[0].0.row.0.id.as_slice(), b"b");
+    assert_eq!(page.rows[0].0.ranks, rtdb_typed::query::ComponentRanks { text: Some(2), vector: Some(1) });
     assert!(page.resume.is_none());
 }
 
@@ -2138,6 +2140,7 @@ async fn scoped_aggregates_admit_signed_temporal_slices_and_expiry_from_sections
 #[tokio::test]
 async fn spatial_pages_seek_signed_points_and_resume_at_the_original_cut() {
     use rtdb_database::feeds::AdapterReadEvidence::None as NoEvidence;
+    use rtdb_typed::filter::{Column, Compare, Filter};
     use rtdb_typed::{submit::{Mutation, Term}, model::{ColumnDef, ColumnType, F64, IndexDef, IndexKind, Value}, query::{Answer, Projection, Shape, SpatialArea}};
     use rtdb_value::labels::ReaderScope;
 
@@ -2152,26 +2155,32 @@ async fn spatial_pages_seek_signed_points_and_resume_at_the_original_cut() {
     let epoch = writer.adapter_writer().await.unwrap().epoch;
     let Mutation::Define(mut definition) = notes_definition() else { unreachable!() };
     definition.columns.push(ColumnDef { name: "position".into(), ty: ColumnType::Point, nullable: true, backfill: None });
-    definition.indexes.push(IndexDef { name: "geo".into(), kind: IndexKind::Spatial { column: "position".into() } });
+    definition.indexes.push(IndexDef { name: "geo".into(), kind: IndexKind::Spatial {
+        column: "position".into(), partition_fields: vec!["text".into()],
+    } });
     submit_typed!(&writer, epoch, 0, vec![Mutation::Define(definition)]);
-    let point = |id: &[u8], lon| {
-        let mut mutation = note_write(id, Some("geo"));
+    let point = |id: &[u8], partition, lon| {
+        let mut mutation = note_write(id, Some(partition));
         let Mutation::Put { row, .. } = &mut mutation else { unreachable!() };
         row.columns.insert("position".into(), Term::Value(Value::Point { lon: F64(lon), lat: F64(0.0) }));
         mutation
     };
     clock.fetch_add(10, Ordering::SeqCst);
     let pinned = submit_typed!(&writer, epoch, 1, vec![
-        point(b"first", 1.0), point(b"second", 2.0), point(b"distant", 20.0), note_write(b"absent", Some("without point")),
+        point(b"first", "geo", 1.0), point(b"second", "geo", 2.0), point(b"distant", "geo", 20.0),
+        point(b"other", "other", 0.0), note_write(b"absent", Some("geo")),
     ]).basis.position();
     clock.fetch_add(61_000_000, Ordering::SeqCst);
     assert!(writer.flush().await.unwrap().is_some());
-    submit_typed!(&writer, epoch, 2, vec![point(b"second", 30.0)]);
+    submit_typed!(&writer, epoch, 2, vec![point(b"second", "geo", 30.0)]);
     let driver = Attachment::new(DatabaseHandle::open(std::sync::Arc::new(writer)), Arc::clone(&cell.memory));
     let cancel = CancellationToken::new();
     let mut query = notes_query(Shape::Spatial {
         index: "geo".into(), area: SpatialArea::Near { lon: F64(0.0), lat: F64(0.0), radius_m: F64(500_000.0) },
         project: Projection::All, limit: 1, after: None,
+    });
+    query.predicate.filter = Some(Filter::Compare {
+        column: Column::Field("text".into()), op: Compare::Eq, value: Value::Utf8("geo".into()),
     });
     let (page, _) = driver.adapter_read(vec![query.clone()], Some(pinned), NoEvidence, &ReaderScope::Unrestricted, &cancel).await.unwrap();
     let Answer::Ranked(first) = &page.answers[0].answer else { panic!("expected a spatial page") };

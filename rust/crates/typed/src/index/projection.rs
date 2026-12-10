@@ -8,6 +8,7 @@ use rtdb_value::error::{Anomaly, Result};
 use sha2::{Digest as _, Sha256};
 
 use super::section::{Sign, SignedEntry, Summary};
+use crate::model::RouterScheme;
 
 /// One row version: the entity it belongs to and the event that wrote it, its system time and its ordinal there.
 /// An erase names the versions it erases this way, so every entry and retraction carrying one is hidden by it.
@@ -76,7 +77,7 @@ pub enum Kind {
     Spatial { column: String },
     /// One entry per version holding a finite nonzero vector, keyed by its router generation and cell path.
     /// The declared column width and the cell and code recipe are part of the projection's identity.
-    Vector { column: String, dimensions: u16, model: Option<String> },
+    Vector { column: String, dimensions: u16, model: Option<String>, router: RouterScheme },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -177,11 +178,11 @@ impl Projection {
                 text(&mut digest, column);
                 text(&mut digest, rtdb_geometry::cells::RECIPE);
             }
-            Kind::Vector { column, dimensions, .. } => {
+            Kind::Vector { column, dimensions, router, .. } => {
                 digest.update([4]);
                 text(&mut digest, column);
                 digest.update(dimensions.to_be_bytes());
-                digest.update(VECTOR_RECIPE);
+                digest.update(match router { RouterScheme::LearnedPerPlace => VECTOR_RECIPE });
             }
         }
         for fields in [&self.filters, &self.partitions, &self.sums] {
@@ -309,7 +310,7 @@ impl Projection {
                 columns.is_empty() || columns.iter().any(String::is_empty),
             Kind::Ordered(Ordered::Total { group_by } | Ordered::KeptTotal { group_by }) => group_by.iter().any(String::is_empty),
             Kind::Text { column, .. } | Kind::Spatial { column } => column.is_empty(),
-            Kind::Vector { column, dimensions, model } => column.is_empty() || *dimensions == 0
+            Kind::Vector { column, dimensions, model, .. } => column.is_empty() || *dimensions == 0
                 || model.as_ref().is_some_and(String::is_empty),
         };
         let mut sums = self.sums.clone();
@@ -430,7 +431,7 @@ mod tests {
         let spatial = projection(Kind::Spatial { column: "at".to_owned() });
         assert_eq!(spatial.derive(&version(1, [("at", Owned::Point(2.35, 48.85))]), &FlatRouting).entries.len(), 1);
         assert!(spatial.derive(&version(1, [("at", Owned::Point(f64::NAN, 0.0))]), &FlatRouting).entries.is_empty());
-        let vector = projection(Kind::Vector { column: "v".to_owned(), dimensions: 2, model: None });
+        let vector = projection(Kind::Vector { column: "v".to_owned(), dimensions: 2, model: None, router: crate::RouterScheme::LearnedPerPlace });
         assert_eq!(vector.derive(&version(1, [("v", Owned::Vector(vec![0.5, -0.5]))]), &FlatRouting).entries.len(), 1);
         assert!(vector.derive(&version(1, [("v", Owned::Vector(vec![0.5]))]), &FlatRouting).entries.is_empty());
         assert!(vector.derive(&version(1, [("v", Owned::Vector(vec![0.0, -0.0]))]), &FlatRouting).entries.is_empty());

@@ -8,6 +8,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use bytes::Bytes;
+use rtdb_typed::RouterScheme;
 use rtdb_value::labels::Visibility;
 use rtdb_value::{error::Result, timestamp::Timestamp};
 
@@ -153,8 +154,8 @@ fn index_def(index: &IndexDef) -> proto::TypedIndexDef {
             IndexKind::Ordered { columns } => Kind::Ordered(Ordered { columns: columns.clone() }),
             IndexKind::Total { group_by, sums, keeps_erased } => Kind::Total(Total { group_by: group_by.clone(), sums: sums.clone(), keeps_erased: *keeps_erased }),
             IndexKind::Text { column, .. } => Kind::Text(column.clone()),
-            IndexKind::Vector { column, .. } => Kind::Vector(column.clone()),
-            IndexKind::Spatial { column } => Kind::Spatial(column.clone()),
+            IndexKind::Vector { column, router: RouterScheme::LearnedPerPlace, .. } => Kind::Vector(column.clone()),
+            IndexKind::Spatial { column, .. } => Kind::Spatial(column.clone()),
         }),
         text_analyzer: match &index.kind {
             IndexKind::Text { analyzer, .. } if *analyzer != Default::default() => Some((*analyzer).into()),
@@ -177,6 +178,10 @@ fn index_def(index: &IndexDef) -> proto::TypedIndexDef {
             IndexKind::Vector { model, .. } => model.clone(),
             _ => None,
         },
+        spatial_partition_fields: match &index.kind {
+            IndexKind::Spatial { partition_fields, .. } => partition_fields.clone(),
+            _ => Vec::new(),
+        },
     }
 }
 
@@ -189,6 +194,9 @@ fn index_def_of(index: proto::TypedIndexDef) -> Result<IndexDef> {
     }
     if !matches!(&kind, Kind::Vector(_)) && (!index.vector_filter_fields.is_empty() || index.vector_recall.is_some() || index.vector_model.is_some()) {
         return Err(invalid("vector options require a vector index"));
+    }
+    if !matches!(&kind, Kind::Spatial(_)) && !index.spatial_partition_fields.is_empty() {
+        return Err(invalid("spatial partition fields require a spatial index"));
     }
     Ok(IndexDef {
         name: required(index.name, "an index's name")?,
@@ -204,8 +212,9 @@ fn index_def_of(index: proto::TypedIndexDef) -> Result<IndexDef> {
             Kind::Vector(column) => IndexKind::Vector {
                 column, filter_fields: index.vector_filter_fields, recall: index.vector_recall.map(F64),
                 model: index.vector_model,
+                router: RouterScheme::LearnedPerPlace,
             },
-            Kind::Spatial(column) => IndexKind::Spatial { column },
+            Kind::Spatial(column) => IndexKind::Spatial { column, partition_fields: index.spatial_partition_fields },
         },
     })
 }
@@ -973,6 +982,24 @@ mod tests {
         let encoded = index_def(&definition).encode_to_vec();
         let decoded = proto::TypedIndexDef::decode(encoded.as_slice()).unwrap();
         assert_eq!(index_def_of(decoded).unwrap(), definition);
+    }
+
+    #[test]
+    fn outcome_definitions_preserve_spatial_partitions_and_existing_vector_encoding() {
+        let spatial = IndexDef {
+            name: "by_point".into(),
+            kind: IndexKind::Spatial { column: "point".into(), partition_fields: vec!["region".into(), "type".into()] },
+        };
+        let encoded = index_def(&spatial).encode_to_vec();
+        assert_eq!(index_def_of(proto::TypedIndexDef::decode(encoded.as_slice()).unwrap()).unwrap(), spatial);
+
+        let existing = proto::TypedIndexDef {
+            name: Some("by_vector".into()), kind: Some(proto::typed_index_def::Kind::Vector("embedding".into())),
+            ..Default::default()
+        };
+        let vector = index_def_of(existing.clone()).unwrap();
+        assert!(matches!(vector.kind, IndexKind::Vector { router: RouterScheme::LearnedPerPlace, .. }));
+        assert_eq!(index_def(&vector).encode_to_vec(), existing.encode_to_vec());
     }
 
     fn notes() -> TableName { TableName::new("app", "notes").unwrap() }

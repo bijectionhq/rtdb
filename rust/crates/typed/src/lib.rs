@@ -19,3 +19,5 @@ pub mod judge;
 pub mod submit;
 pub mod interest;
 pub mod memory;
+
+pub use model::RouterScheme;

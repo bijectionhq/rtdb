@@ -288,7 +288,7 @@ fn answer_to_wire(
     let rows_to_wire = |rows: &[AdapterRow], resume: Option<&rtdb_typed::filter::Keyset>| {
         let (rows, extras): (Vec<_>, Vec<_>) = rows.iter().map(|(row, origin)| (row.clone(), read_extra(origin, None))).unzip();
         Ok::<_, Status>(Rows {
-            arrow_ipc: typed_rows::encode(&answer.def, &rows, Some(&extras))?,
+            arrow_ipc: typed_rows::encode(&answer.def, &rows, Some(typed_rows::ReadExtras::Rows(&extras)))?,
             resume: resume.map(typed_wire::keyset_to_wire),
             ranked_resume: None,
             footprint: answer.section_footprint.as_ref().map(|footprint| typed_wire::footprint_to_wire(footprint, witness)),
@@ -337,7 +337,7 @@ fn answer_to_wire(
             served: Some(typed_wire::vector_served_to_wire(served)),
         }),
         Answer::Fused { page, served } => Wire::Fused(proto::answer::Fused {
-            arrow_ipc: ranked_ipc(&answer.def, page)?,
+            arrow_ipc: fused_ipc(&answer.def, page)?,
             resume: page.resume.as_ref().map(typed_wire::ranked_cursor_to_wire),
             footprint: Some(typed_wire::footprint_to_wire(&page.footprint, witness)),
             vector_served: Some(typed_wire::vector_served_to_wire(served)),
@@ -358,33 +358,23 @@ fn read_extra(origin: &AdapterOrigin, score: Option<f64>) -> typed_rows::ReadExt
         AdapterOrigin::Committed { database, position } => (*position, *database),
         AdapterOrigin::Staged => (0, None),
     };
-    typed_rows::ReadExtra { origin, origin_database, score }
+    typed_rows::ReadExtra { origin, origin_database, score, ranks: Default::default() }
 }
 
 fn ranked_ipc(def: &rtdb_typed::model::TableDef, page: &RankedPage<AdapterRow>) -> Result<bytes::Bytes, Status> {
     let (rows, extras): (Vec<_>, Vec<_>) =
         page.rows.iter().map(|((row, origin), score)| (row.clone(), read_extra(origin, Some(score.0)))).unzip();
-    let ipc = typed_rows::encode(def, &rows, Some(&extras))?;
-    if !rows.is_empty() { return Ok(ipc); }
+    typed_rows::encode(def, &rows, Some(typed_rows::ReadExtras::Ranked(&extras)))
+}
 
-    use arrow_array::RecordBatch;
-    use arrow_ipc::{reader::StreamReader, writer::StreamWriter};
-    use arrow_schema::{DataType, Field, Schema};
-    use std::{io::Cursor, sync::Arc};
-
-    // The row encoder detects scoring from the row extras. An empty ranked page still has a scored schema.
-    let invalid = |_: arrow_schema::ArrowError| Status::internal("empty ranked rows cannot be encoded");
-    let base = StreamReader::try_new(Cursor::new(ipc), None).map_err(invalid)?.schema();
-    let mut fields = base.fields().to_vec();
-    fields.push(Arc::new(Field::new(typed_rows::SCORE, DataType::Float64, true)));
-    let schema = Arc::new(Schema::new_with_metadata(fields, base.metadata().clone()));
-    let mut bytes = Vec::new();
-    {
-        let mut writer = StreamWriter::try_new(&mut bytes, &schema).map_err(invalid)?;
-        writer.write(&RecordBatch::new_empty(Arc::clone(&schema))).map_err(invalid)?;
-        writer.finish().map_err(invalid)?;
-    }
-    Ok(bytes.into())
+fn fused_ipc(
+    def: &rtdb_typed::model::TableDef, page: &RankedPage<rtdb_typed::query::FusedHit<AdapterRow>>,
+) -> Result<bytes::Bytes, Status> {
+    let (rows, extras): (Vec<_>, Vec<_>) = page.rows.iter().map(|(hit, score)| {
+        let (row, origin) = &hit.row;
+        (row.clone(), typed_rows::ReadExtra { ranks: hit.ranks, ..read_extra(origin, Some(score.0)) })
+    }).unzip();
+    typed_rows::encode(def, &rows, Some(typed_rows::ReadExtras::Fused(&extras)))
 }
 
 /// The physical work of a read: what its seeks at the queried places decoded, exactly. A read seeks only the places its
@@ -470,6 +460,40 @@ mod tests {
         let reader = StreamReader::try_new(Cursor::new(wire.arrow_ipc), None).unwrap();
         assert_eq!(reader.schema().field_with_name(typed_rows::SCORE).unwrap().data_type(), &DataType::Float64);
         assert_eq!(reader.map(|batch| batch.unwrap().num_rows()).sum::<usize>(), 0);
+    }
+
+    #[test]
+    fn fused_arrow_rows_carry_nullable_component_ranks() {
+        use arrow_array::UInt32Array;
+        use arrow_ipc::reader::StreamReader;
+        use rtdb_typed::{model::{F64, Row, ValidTime}, query::{ComponentRanks, FusedHit, ReadFootprint}};
+        use std::{collections::BTreeSet, io::Cursor};
+
+        let table = TableName::new("app", "items").unwrap();
+        let def = TableDef { table: table.clone(), columns: Vec::new(), indexes: Vec::new(), valid_time: false, expires: false };
+        let hit = |id, ranks| (FusedHit { row: (Row {
+            id: vec![id], place: b"home".to_vec(), units: BTreeSet::new(), valid: ValidTime::ALWAYS,
+            expires: None, columns: BTreeMap::new(),
+        }, AdapterOrigin::Staged), ranks }, F64(0.01));
+        let mut page = RankedPage {
+            rows: vec![
+                hit(1, ComponentRanks { text: Some(1), vector: Some(2) }),
+                hit(2, ComponentRanks { text: None, vector: Some(1) }),
+            ],
+            resume: None,
+            footprint: ReadFootprint { table, places: BTreeSet::new(), families: BTreeSet::new(), derived: None },
+        };
+        let ipc = fused_ipc(&def, &page).unwrap();
+        let batch = StreamReader::try_new(Cursor::new(ipc), None).unwrap().next().unwrap().unwrap();
+        let ranks = |name| batch.column_by_name(name).unwrap().as_any().downcast_ref::<UInt32Array>().unwrap().iter().collect::<Vec<_>>();
+        assert_eq!(ranks(typed_rows::TEXT_RANK), [Some(1), None]);
+        assert_eq!(ranks(typed_rows::VECTOR_RANK), [Some(2), Some(1)]);
+
+        page.rows.clear();
+        let ipc = fused_ipc(&def, &page).unwrap();
+        let reader = StreamReader::try_new(Cursor::new(ipc), None).unwrap();
+        assert_eq!(reader.schema().field_with_name(typed_rows::TEXT_RANK).unwrap().data_type(), &arrow_schema::DataType::UInt32);
+        assert_eq!(reader.schema().field_with_name(typed_rows::VECTOR_RANK).unwrap().data_type(), &arrow_schema::DataType::UInt32);
     }
 
     /// A source with no touches that records the key ranges each table's read asks for.

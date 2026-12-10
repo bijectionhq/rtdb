@@ -208,14 +208,16 @@ rule MatchDerivedCommit {
 }
 
 -- Typed spatial entries key a point by place, its declared partition tuple, cell and row identifier.
+-- A typed spatial definition names its ordered scalar partition fields in equality-prefix order.
 -- Signed valid slices, expiry and erasure govern those entries at the same cut as point resolution.
 -- A typed spatial probe reads only the prefix ranges fixed by its predicate, with a logical candidate bound.
 
 rule RankFlatVectorsAtCut {
     -- I3 and OWNER-27-1: the mode defaults to approximate at the declaration's target, or 0.95 when omitted.
-    -- An existing vector declaration without options opens with empty covered filter fields and the standard recall target.
+    -- A public vector definition selects a recognized routing scheme, currently learned per place.
+    -- Existing vector definitions load with that same scheme.
     -- The declaration's default recall is outside the projection identity.
-    -- Its declared column width and the cell and one-bit code recipe bind the section identity.
+    -- Its declared column width, routing scheme, and one-bit code recipe bind the section identity.
     -- Flat entries at the pinned cut derive from eligible vector versions and carry declared filter fields, valid slices, expiry and a one-bit code.
     -- Signed retractions, erasure, staged edits and the row visibility policy apply before exact rescoring.
     -- Covered filters are checked in the sections before point reads, and examined counts only vectors with a defined score that pass the entire predicate.

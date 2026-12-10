@@ -18,7 +18,7 @@ mod vector;
 
 pub use ranked::{Nearness, RankedCursor, RankedPage, RankedPosition, RankedWindow, ReadFootprint, VectorServed};
 pub use section::{SectionCursor, SectionPosition};
-pub use fuse::{TextProbe, VectorProbe};
+pub use fuse::{ComponentRanks, FusedHit, TextProbe, VectorProbe};
 pub use spatial::{EARTH_RADIUS_M, MAX_WKB_BYTES, SpatialArea, SpatialProbe, haversine_m};
 pub use staged::{MAX_STAGED_BYTES, MAX_STAGED_EDITS, Staged};
 pub use vector::{VectorCandidate, VectorCandidates, VectorRanking, VectorStatistics};
@@ -119,7 +119,7 @@ pub enum Answer<R> {
     /// Rows with their scores, best first.
     Ranked(RankedPage<R>),
     Nearest { page: RankedPage<R>, served: VectorServed },
-    Fused { page: RankedPage<R>, served: VectorServed },
+    Fused { page: RankedPage<FusedHit<R>>, served: VectorServed },
 }
 
 /// The row limit a zero or oversized request selects.
@@ -466,7 +466,7 @@ mod tests {
     fn vector_def() -> TableDef {
         let mut def = def();
         def.columns.push(ColumnDef { name: "v".into(), ty: ColumnType::Vector { dims: 2 }, nullable: true, backfill: None });
-        def.indexes.push(IndexDef { name: "by_v".into(), kind: IndexKind::Vector { column: "v".into(), filter_fields: Vec::new(), recall: None, model: None } });
+        def.indexes.push(IndexDef { name: "by_v".into(), kind: IndexKind::Vector { column: "v".into(), filter_fields: Vec::new(), recall: None, model: None, router: crate::RouterScheme::LearnedPerPlace } });
         def
     }
 

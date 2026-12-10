@@ -23,6 +23,18 @@ pub struct VectorProbe {
     pub limit: u32,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ComponentRanks {
+    pub text: Option<u32>,
+    pub vector: Option<u32>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FusedHit<R> {
+    pub row: R,
+    pub ranks: ComponentRanks,
+}
+
 impl Query {
     pub fn fuse_components(&self) -> (Query, Query) {
         let Shape::Fuse { text, vector, project, .. } = &self.shape else { unreachable!() };
@@ -46,23 +58,30 @@ impl Query {
         let derived = text_page.footprint.derived.take().zip(vector_page.footprint.derived.take())
             .map(|(text, vector)| text.combine(vector));
         let mut candidates = BTreeMap::new();
-        for page in [text_page, vector_page] {
+        for (page, is_text) in [(text_page, true), (vector_page, false)] {
             for (position, ((row, extra), _)) in page.rows.into_iter().enumerate() {
                 let key = (row.id.clone(), row.place.clone(), row.valid.from);
-                let (_, _, score) = candidates.entry(key).or_insert((row, extra, 0.0));
-                *score += 1.0 / (RANK_OFFSET + position as f64 + 1.0);
+                let (_, _, score, ranks) = candidates.entry(key).or_insert((row, extra, 0.0, ComponentRanks::default()));
+                let rank = u32::try_from(position + 1).expect("a component window is bounded by its u32 limit");
+                if is_text { ranks.text = Some(rank); } else { ranks.vector = Some(rank); }
+                *score += 1.0 / (RANK_OFFSET + f64::from(rank));
             }
         }
-        let ranks: Vec<_> = candidates.iter().map(|(key, (_, _, score))| (key, F64(*score))).collect();
+        let ranks: Vec<_> = candidates.iter().map(|(key, (_, _, score, _))| (key, F64(*score))).collect();
         let ranking = self.ranked_digest(cut, project, *limit, (3u8, text, vector, ranks));
         let mut window = RankedWindow::new(
             Direction::Descending, cut.basis, generation, ranking, after.as_ref(), project, *limit, (&self.predicate).into(),
         )?;
-        for (row, extra, score) in candidates.into_values() {
-            window.add(&row, &extra, F64(score));
+        for (row, extra, score, ranks) in candidates.into_values() {
+            window.add(&row, &(extra, ranks), F64(score));
         }
         let mut page = window.finish();
         page.footprint.derived = derived;
+        let RankedPage { rows, resume, footprint } = page;
+        let rows = rows.into_iter().map(|((row, (extra, ranks)), score)| {
+            (FusedHit { row: (row, extra), ranks }, score)
+        }).collect();
+        let page = RankedPage { rows, resume, footprint };
         Ok(Answer::Fused { page, served })
     }
 }

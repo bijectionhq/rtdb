@@ -13,25 +13,26 @@ use crate::{
 /// The projection the typed store maintains for a declared or staged index.
 pub fn projection(def: &TableDef, index: &IndexDef, added: &[ColumnDef]) -> Option<Projection> {
     let field = |name: &str| def.column(name).or_else(|| added.iter().find(|column| column.name == name));
-    let (kind, filters, sums) = match &index.kind {
+    let (kind, filters, partitions, sums) = match &index.kind {
         IndexKind::Ordered { columns } => {
             let columns = columns.clone();
             let ordered = if ordered_slices(def) { Ordered::SlicedRows { columns } } else { Ordered::Rows { columns } };
-            (Kind::Ordered(ordered), Vec::new(), Vec::new())
+            (Kind::Ordered(ordered), Vec::new(), Vec::new(), Vec::new())
         }
         IndexKind::Total { group_by, sums, keeps_erased } => {
             let group_by = group_by.clone();
             let ordered = if *keeps_erased { Ordered::KeptTotal { group_by } } else { Ordered::Total { group_by } };
-            (Kind::Ordered(ordered), Vec::new(), sums.clone())
+            (Kind::Ordered(ordered), Vec::new(), Vec::new(), sums.clone())
         }
         IndexKind::Text { column, analyzer, filter_fields } =>
-            (Kind::Text { column: column.clone(), analyzer: analyzer.0 }, filter_fields.clone(), Vec::new()),
-        IndexKind::Vector { column, filter_fields, model, .. } => {
+            (Kind::Text { column: column.clone(), analyzer: analyzer.0 }, filter_fields.clone(), Vec::new(), Vec::new()),
+        IndexKind::Vector { column, filter_fields, model, router, .. } => {
             let ColumnType::Vector { dims } = &field(column)?.ty else { return None };
-            (Kind::Vector { column: column.clone(), dimensions: *dims, model: model.clone() }, filter_fields.clone(), Vec::new())
+            let kind = Kind::Vector { column: column.clone(), dimensions: *dims, model: model.clone(), router: *router };
+            (kind, filter_fields.clone(), Vec::new(), Vec::new())
         }
-        IndexKind::Spatial { column, .. } =>
-            (Kind::Spatial { column: column.clone() }, Vec::new(), Vec::new()),
+        IndexKind::Spatial { column, partition_fields } =>
+            (Kind::Spatial { column: column.clone() }, Vec::new(), partition_fields.clone(), Vec::new()),
     };
     let backfills: Vec<_> = index.fields().filter_map(|name| {
         let value = field(name)?.backfill.as_ref()?;
@@ -41,7 +42,7 @@ pub fn projection(def: &TableDef, index: &IndexDef, added: &[ColumnDef]) -> Opti
         let canonical = bincode::serialize(&backfills).expect("a typed backfill has a fixed serialization");
         Sha256::new_with_prefix(b"rtdb.index.v1/typed-backfills\0").chain_update(canonical).finalize().into()
     });
-    Some(Projection { kind, filters, partitions: Vec::new(), sums, backfills })
+    Some(Projection { kind, filters, partitions, sums, backfills })
 }
 
 pub fn ordered_slices(def: &TableDef) -> bool { def.valid_time || def.expires }

@@ -264,6 +264,13 @@ impl From<TextAnalyzer> for String {
     fn from(analyzer: TextAnalyzer) -> Self { analyzer.0.name().to_owned() }
 }
 
+/// The vector routing scheme selected by the index definition.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum RouterScheme {
+    #[default]
+    LearnedPerPlace,
+}
+
 /// What an index serves. `_place` leads every index, so every lookup stays inside the places a read names.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum IndexKind {
@@ -285,9 +292,15 @@ pub enum IndexKind {
         recall: Option<F64>,
         #[serde(default)]
         model: Option<String>,
+        #[serde(default)]
+        router: RouterScheme,
     },
     /// Distance and containment over one `Point` column.
-    Spatial { column: String },
+    Spatial {
+        column: String,
+        #[serde(default)]
+        partition_fields: Vec<String>,
+    },
     /// An ordered projection over group fields with a count and integer sums.
     Total {
         group_by: Vec<String>,
@@ -310,7 +323,8 @@ impl IndexDef {
             IndexKind::Total { group_by, sums, .. } => (group_by.as_slice(), sums.as_slice()),
             IndexKind::Text { column, filter_fields, .. } | IndexKind::Vector { column, filter_fields, .. } =>
                 (std::slice::from_ref(column), filter_fields.as_slice()),
-            IndexKind::Spatial { column } => (std::slice::from_ref(column), &[][..]),
+            IndexKind::Spatial { column, partition_fields } =>
+                (std::slice::from_ref(column), partition_fields.as_slice()),
         };
         first.iter().chain(rest).map(String::as_str)
     }
@@ -444,12 +458,14 @@ impl TableDef {
                 IndexKind::Text { column, filter_fields, .. } => fits(column, &|ty| *ty == ColumnType::Utf8)
                     && filter_fields.iter().collect::<BTreeSet<_>>().len() == filter_fields.len()
                     && filter_fields.iter().all(|field| fits(field, &ColumnType::ordered)),
-                IndexKind::Vector { column, filter_fields, recall, model } => fits(column, &|ty| matches!(ty, ColumnType::Vector { .. }))
+                IndexKind::Vector { column, filter_fields, recall, model, .. } => fits(column, &|ty| matches!(ty, ColumnType::Vector { .. }))
                     && filter_fields.iter().collect::<BTreeSet<_>>().len() == filter_fields.len()
                     && filter_fields.iter().all(|field| fits(field, &ColumnType::ordered))
                     && recall.is_none_or(|target| target.0 > 0.0 && target.0 <= 1.0)
                     && model.as_ref().is_none_or(|model| !model.is_empty()),
-                IndexKind::Spatial { column } => fits(column, &|ty| *ty == ColumnType::Point),
+                IndexKind::Spatial { column, partition_fields } => fits(column, &|ty| *ty == ColumnType::Point)
+                    && partition_fields.iter().collect::<BTreeSet<_>>().len() == partition_fields.len()
+                    && partition_fields.iter().all(|field| fits(field, &ColumnType::ordered)),
             };
             if !valid {
                 return Err(format!("Index {} of {} does not fit its columns", index.name, self.table));
@@ -611,7 +627,7 @@ mod tests {
     #[test]
     fn a_vector_declaration_in_the_existing_registry_defaults_its_new_options() {
         let kind: IndexKind = serde_json::from_str(r#"{"Vector":{"column":"embedding"}}"#).unwrap();
-        assert_eq!(kind, IndexKind::Vector { column: "embedding".into(), filter_fields: Vec::new(), recall: None, model: None });
+        assert_eq!(kind, IndexKind::Vector { column: "embedding".into(), filter_fields: Vec::new(), recall: None, model: None, router: crate::RouterScheme::LearnedPerPlace });
     }
 
 
