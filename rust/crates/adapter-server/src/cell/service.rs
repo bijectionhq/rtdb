@@ -325,6 +325,9 @@ impl CellService {
             let capability = admitted.principal().capability()
                 .filter(|capability| capability.leaf().admits_pool_retirement())
                 .ok_or(Reason::Unauthorized(Default::default()))?;
+            let proved_key = admitted.origin().proof.key()
+                .filter(|key| *key == capability.subject_key())
+                .ok_or(Reason::Unauthorized(Default::default()))?;
             capability.check(self.0.wall.now()).map_err(|error| {
                 anomaly_refusal(&error).unwrap_or_else(|| Reason::Unauthorized(Default::default()))
             })?;
@@ -336,7 +339,7 @@ impl CellService {
                 feature: "RetirePool".into(),
             }))?;
             handed_off = true;
-            let state = backend.retire(pool, mode, body.retry_key.to_vec(), chain, capability.subject_key()).await
+            let state = backend.retire(pool, mode, body.retry_key.to_vec(), chain, proved_key).await
                 .map_err(|error| anomaly_refusal(&error).unwrap_or(Reason::Unavailable(Empty {})))?;
             match state {
                 LifecycleOutcome::PoolRetired { pool, position } => {
@@ -348,9 +351,13 @@ impl CellService {
                 _ => Err(Reason::Unavailable(Empty {})),
             }
         };
-        let outcome = match run(&admitted, result, lifecycle_effect(Verb::RetirePool)).await? {
-            Ok(state) => state,
-            Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::RetirePool, reason, handed_off)),
+        let outcome = match admitted.cancellation().run_until_cancelled(result).await {
+            Some(Ok(state)) => state,
+            Some(Err(reason)) => Outcome::Refusal(proto::Refusal::for_verb(Verb::RetirePool, reason, handed_off)),
+            None => {
+                let effect = if handed_off { lifecycle_effect(Verb::RetirePool) } else { RefusalEffect::NotApplied };
+                return Err(cancelled_status(effect));
+            }
         };
         Ok(Response::new(proto::RetirePoolReply { outcome: Some(outcome) }))
     }
@@ -651,7 +658,8 @@ mod tests {
         cell_paths::ROUTE_CHANGES, cell_paths::ROUTE_SNAPSHOT, cell_paths::POOL_ENVELOPE,
         cell_paths::CONFIRM_SCOPES,
     ];
-    const LIFECYCLE: [&str; 12] = [
+    const LIFECYCLE: [&str; 13] = [
+        cell_paths::RETIRE_POOL,
         cell_paths::CREATE, cell_paths::DROP, cell_paths::FORK, cell_paths::DISCARD_FORK, cell_paths::ATTACH,
         cell_paths::RESTORE, cell_paths::SEAL_TERMINAL, cell_paths::BIND_SOURCE, cell_paths::UNBIND_SOURCE,
         cell_paths::SUSPEND, cell_paths::READ_SUSPENSION, cell_paths::RESUME,
@@ -680,7 +688,7 @@ mod tests {
 
     #[test]
     fn a_mutating_lifecycle_action_cancelled_after_dispatch_may_have_applied() {
-        for verb in [Verb::Create, Verb::Drop, Verb::Fork, Verb::DiscardFork, Verb::Attach, Verb::Restore,
+        for verb in [Verb::RetirePool, Verb::Create, Verb::Drop, Verb::Fork, Verb::DiscardFork, Verb::Attach, Verb::Restore,
             Verb::SealTerminal, Verb::BindSource, Verb::UnbindSource, Verb::Suspend, Verb::Resume, Verb::RotateGrantRoot] {
             assert_eq!(lifecycle_effect(verb), RefusalEffect::MayHaveApplied, "{verb:?}");
         }

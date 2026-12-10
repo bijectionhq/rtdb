@@ -90,6 +90,167 @@ fn node_spec(media: &MemoryMedia, cache: &std::path::Path) -> ProcessSpec {
     }) }
 }
 
+fn hosted_node_spec(media: &MemoryMedia, cache: &std::path::Path, class: &str) -> ProcessSpec {
+    let mut spec = node_spec(media, cache);
+    let Role::Node(node) = &mut spec.role else { unreachable!() };
+    node.configuration.flight_sql = Some(crate::config::FlightSettings::default());
+    node.configuration.auth = rtdb_auth::AuthConfig::SingleRootUser {
+        password: Some(rtdb_auth::Secret::new("secret")),
+    };
+    node.pool_class = Some(rtdb_cell::pool_envelope::PoolClass::parse(class).unwrap());
+    spec
+}
+
+async fn hosted_cell_client(
+    media: &MemoryMedia, address: &rtdb_net::NetAddress, pool: &str,
+) -> (rtdb_adapter_api::CellClient<tonic::transport::Channel>, rtdb_crypto::KeyDigest) {
+    use rtdb_net::Network;
+    use rustls::pki_types::PrivatePkcs8KeyDer;
+    use std::sync::Mutex;
+
+    let mut roots = rustls::RootCertStore::empty();
+    roots.add(media.client_root().clone()).unwrap();
+    let key = rcgen::KeyPair::generate().unwrap();
+    let certificate = rcgen::CertificateParams::new(Vec::<String>::new()).unwrap().self_signed(&key).unwrap();
+    let holder = rtdb_crypto::ConnectionProof::from_x509_der(certificate.der()).unwrap().key().unwrap();
+    let mut tls = rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
+        .with_safe_default_protocol_versions().unwrap()
+        .with_root_certificates(roots)
+        .with_client_auth_cert(vec![certificate.der().clone()], PrivatePkcs8KeyDer::from(key.serialize_der()).into())
+        .unwrap();
+    tls.alpn_protocols = vec![b"h2".to_vec()];
+    let host = format!("{pool}.{MEMORY_CELL}.localhost");
+    let timeout = Duration::from_secs(5);
+    let tcp = media.network().dial(address, timeout).await.unwrap();
+    let stream = tcp.secure_client(host.clone().try_into().unwrap(), Arc::new(tls), timeout).await.unwrap();
+    let stream = Mutex::new(Some(stream));
+    let channel = tonic::transport::Channel::from_shared(format!("http://{host}")).unwrap()
+        .connect_with_connector(tower::service_fn(move |_: http::Uri| {
+            let stream = stream.lock().unwrap().take();
+            async move {
+                stream.map(hyper_util::rt::TokioIo::new)
+                    .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::NotConnected))
+            }
+        })).await.unwrap();
+    (rtdb_adapter_api::CellClient::new(channel), holder)
+}
+
+fn assignment_chain(
+    signer: &rtdb_trust::capability::PoolSigner, subject_key: rtdb_crypto::KeyDigest,
+    coverage: rtdb_trust::capability::Coverage, rights: rtdb_trust::rights::RightSet,
+    access: rtdb_trust::access::Access, now: rtdb_effects::WallTime,
+) -> rtdb_trust::capability::Chain {
+    use rtdb_trust::{
+        access::ASSIGNMENT_ROOT,
+        capability::{Chain, Leaf, RootRef},
+    };
+    let leaf = Leaf {
+        cell: rtdb_value::names::CellName::try_from(MEMORY_CELL.to_owned()).unwrap(),
+        root: RootRef::Operator(rtdb_value::names::RootId::try_from(ASSIGNMENT_ROOT.to_owned()).unwrap()),
+        root_version: 1, parent_digest: [0; 32], subject_key, coverage, rights,
+        expires_at: rtdb_value::timestamp::Timestamp(now.as_micros() + 120_000_000),
+        access: Some(access),
+    };
+    Chain::single_leaf(leaf.cell.clone(), leaf.root.clone(), leaf.root_version, rtdb_crypto::Signed::sign(&leaf, signer).unwrap()).unwrap()
+}
+
+fn with_chain<T>(body: T, chain: &rtdb_trust::capability::Chain) -> tonic::Request<T> {
+    let mut request = tonic::Request::new(body);
+    request.metadata_mut().insert(rtdb_auth::CAPABILITY_CHAIN_HEADER, chain.encode_base64url().parse().unwrap());
+    request
+}
+
+#[tokio::test]
+async fn hosted_pool_retirement_orders_drain_and_close_through_control() {
+    use rtdb_adapter_api::{
+        cell::v1::{PoolRetirementMode, RetirePoolRequest, retire_pool_reply::Outcome},
+        data::v1::refusal::{Effect, Reason},
+    };
+    use rtdb_cell::{lifecycle::desk::GenesisDatabase, name::DatabaseName};
+    use rtdb_store::register::{Db, Pool};
+    use rtdb_trust::{
+        access::{Access, AssignmentRoot},
+        capability::{Coverage, LabelCoverage, PoolSigner},
+        rights::{Right, RightSet},
+    };
+
+    let media = media();
+    let signer = PoolSigner::new(1, &[19; 32]);
+    let target_database = Db(uuid::Uuid::from_u128(11));
+    let control = ProcessSpec {
+        role: Role::Control(ControlSections {
+            listen: "127.0.0.1:0".parse().unwrap(),
+            advertise_host: None,
+            home_account: None,
+            assignment_root: Some(AssignmentRoot::new(signer.slot().key().clone())),
+            genesis_databases: vec![GenesisDatabase {
+                name: DatabaseName::parse("occupied").unwrap(),
+                database_id: target_database,
+                pool: Pool::new("pool-a"),
+            }],
+        }),
+    };
+    let (control, control_driver) = assemble(control, media.control_providers().await.unwrap()).await.unwrap();
+    let control_run = tokio::spawn(control_driver.run());
+    let cache = tempfile::tempdir().unwrap();
+    let spec = hosted_node_spec(&media, cache.path(), "tenant");
+    let (node, node_driver) = assemble(spec, media.providers("pool-a").await.unwrap()).await.unwrap();
+    let node_run = tokio::spawn(node_driver.run());
+    let serving = tokio::time::timeout(Duration::from_secs(45), node.lifecycle().serving()).await.unwrap().unwrap();
+    tokio::time::timeout(Duration::from_secs(45), control.lifecycle().serving()).await.unwrap().unwrap();
+    let (mut client, holder) = hosted_cell_client(&media, serving.client.as_ref().unwrap(), "pool-a").await;
+
+    let now = rtdb_effects::system::effects().wall().now();
+    let retire = RightSet::only(Right::RetirePool);
+    let chain = assignment_chain(&signer, holder, Coverage::Cell, retire, Access::RECOVER, now);
+    let ask = |pool: &str, mode: PoolRetirementMode, order: u64| {
+        let mut retry_key = now.as_millis().to_be_bytes().to_vec();
+        retry_key.extend(order.to_be_bytes());
+        RetirePoolRequest { pool: pool.into(), retry_key: retry_key.into(), mode: mode.into(), writer_epoch: None }
+    };
+    let drain = ask("pool-b", PoolRetirementMode::BeginDrain, 1);
+    let denied = [
+        assignment_chain(&signer, holder, Coverage::Cell, RightSet::only(Right::Read), Access::RECOVER, now),
+        assignment_chain(&signer, holder, Coverage::Cell, retire, Access::SHAPE, now),
+        assignment_chain(&signer, holder, Coverage::Database {
+            id: *target_database.0.as_bytes(), birth_key: target_database.0.as_bytes().to_vec(), labels: LabelCoverage::All,
+        }, retire, Access::RECOVER, now),
+    ];
+    let mut account = tonic::Request::new(drain.clone());
+    account.metadata_mut().insert("authorization", "Basic eHRkYjpzZWNyZXQ=".parse().unwrap());
+    let reply = client.retire_pool(account).await.unwrap().into_inner();
+    assert!(matches!(reply.outcome, Some(Outcome::Refusal(refusal))
+        if matches!(refusal.reason, Some(Reason::Unauthorized(_))) && refusal.effect == Effect::NotApplied as i32));
+    for denied in denied {
+        let reply = client.retire_pool(with_chain(drain.clone(), &denied)).await.unwrap().into_inner();
+        assert!(matches!(reply.outcome, Some(Outcome::Refusal(refusal))
+            if matches!(refusal.reason, Some(Reason::Unauthorized(_))) && refusal.effect == Effect::NotApplied as i32));
+    }
+    let mut wrong_epoch = drain.clone();
+    wrong_epoch.writer_epoch = Some(0);
+    let reply = client.retire_pool(with_chain(wrong_epoch, &chain)).await.unwrap().into_inner();
+    assert!(matches!(reply.outcome, Some(Outcome::Refusal(refusal))
+        if matches!(refusal.reason, Some(Reason::InvalidRequest(_))) && refusal.effect == Effect::NotApplied as i32));
+
+    let occupied = ask("pool-a", PoolRetirementMode::RetireIfEmpty, 2);
+    let reply = client.retire_pool(with_chain(occupied, &chain)).await.unwrap().into_inner();
+    assert!(matches!(reply.outcome, Some(Outcome::Refusal(refusal))
+        if matches!(refusal.reason, Some(Reason::PoolNotEmpty(_))) && refusal.effect == Effect::NotApplied as i32));
+    let first = client.retire_pool(with_chain(drain.clone(), &chain)).await.unwrap().into_inner().outcome;
+    assert!(matches!(&first, Some(Outcome::Draining(state)) if state.pool == "pool-b" && state.position == 1));
+    let close = ask("pool-b", PoolRetirementMode::RetireIfEmpty, 3);
+    for _ in 0..2 {
+        let reply = client.retire_pool(with_chain(close.clone(), &chain)).await.unwrap().into_inner();
+        assert!(matches!(reply.outcome, Some(Outcome::Retired(state)) if state.pool == "pool-b" && state.position == 2));
+    }
+    assert_eq!(client.retire_pool(with_chain(drain, &chain)).await.unwrap().into_inner().outcome, first);
+    drop(client);
+    node.shutdown();
+    node_run.await.unwrap().unwrap();
+    control.shutdown();
+    control_run.await.unwrap().unwrap();
+}
+
 #[tokio::test]
 async fn a_node_assembled_over_memory_media_serves_and_drains_on_shutdown() {
     let media = media();

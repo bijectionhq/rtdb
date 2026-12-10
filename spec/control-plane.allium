@@ -893,7 +893,10 @@ entity RoutePool {
 }
 
 rule RetirePoolAtTheSettledRouteTip {
-    -- Cell.RetirePool requires an unexpired cell-covering retire-pool capability and refuses any writer_epoch.
+    -- Hosted Cell.RetirePool runs through a live node in any data pool of the same cell.
+    -- Both modes require a current TLS-key-bound cell-covering retire-pool capability, plus Recover when the leaf is assigned.
+    -- Both modes refuse any writer_epoch.
+    -- The node forwards the admitted chain and the proved key for control to verify against current roots.
     -- It runs as a lifecycle act on the control desk, keeping the successful outcome and its journal position under the pool's retry key.
     -- A populated pool refuses PoolNotEmpty without a closure entry.
     -- An empty result from the pool's reference prefix authorizes closure only under that same pool's journal CAS tag.

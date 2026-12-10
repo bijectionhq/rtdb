@@ -226,8 +226,12 @@ After adoption, control records the outcome under the source pool's lifecycle re
 It then retires the source copies, marks the source name moved, and releases the source reference.
 After a crash, the same retry helps any accepted journal entry and the saved outcome resumes unfinished publication or source cleanup.
 
-`rtdb.cell.v1.Cell/RetirePool` requires a cell-wide capability expressly granting `retire-pool` and refuses a supplied writer epoch.
-The serving node presents the client chain and its proved key to control, which verifies the chain under the current cell roots and executes the act on its lifecycle desk.
+`rtdb.cell.v1.Cell/RetirePool` is available on the hosted pool listener for any data pool in the cell.
+Both `RetireIfEmpty` and `BeginDrain` require a TLS-key-bound, cell-wide capability expressly granting `retire-pool`.
+An assignment-root chain also requires Recover access.
+The listener refuses a supplied writer epoch in either mode.
+The serving node presents the client chain and the key proved on the connection to control, which verifies the live node and rechecks the chain under the current cell roots before executing the act on its lifecycle desk.
+The requested pool names the journal and receipt scope, independently of the serving pool.
 The successful reply is kept in the target pool's lifecycle receipts and reports the pool-local closure position.
 A route or outstanding admission naming the pool causes `PoolNotEmpty` and no closure.
 Control checks just that pool's reference prefix and uses the same bounds CAS as admissions into that pool.

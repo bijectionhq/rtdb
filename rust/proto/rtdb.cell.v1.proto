@@ -1363,13 +1363,17 @@ message RouteReply {
 // and route generation; discard changes older than a known generation.
 // Positions are comparable only within one pool.
 
-// RetirePool: a cell-wide retire-pool capability is required.
+// RetirePool runs on the control desk through any live hosted pool endpoint.
+// Both modes require a TLS-key-bound, cell-wide retire-pool capability.
+// A chain under the assignment root also requires Recover access.
 message RetirePoolRequest {
   string pool = 1;
   // 16 to 64 bytes, starting with positive big-endian issued_at milliseconds.
   bytes retry_key = 2;
   // Any presence is refused. Pool retirement has no writer epoch.
   optional uint64 writer_epoch = 3;
+  // BeginDrain closes incoming admission. RetireIfEmpty checks the settled
+  // route references and permanently retires the pool when they are empty.
   PoolRetirementMode mode = 4;
 }
 

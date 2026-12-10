@@ -444,6 +444,22 @@ class ShellTests(unittest.TestCase):
         print(f"Listed stale mutation {control_id}: {reason}", file=sys.stderr)
         self.skipTest(reason)
 
+    def test_pool_retirement_stays_under_client_and_control_authority(self):
+        for law, original, replacement in (
+            ("hosted retirement requires its own live grant and forwards the proved key",
+             ".filter(|key| *key == capability.subject_key())", ".filter(|_| true)"),
+            ("hosted retirement requires its own live grant and forwards the proved key",
+             ".filter(|capability| capability.leaf().admits_pool_retirement())", ".filter(|_| true)"),
+            ("control verifies the live forwarding node and current client grant before pool retirement",
+             "let leaf = chain.verify(&roots, proved_key, Timestamp(now.as_micros()))?;",
+             "let leaf = trust_forwarded_chain(chain)?;"),
+            ("a retirement leaf needs cell coverage and the retirement right plus recover for assigned access",
+             "&& self.rights.contains(Right::RetirePool)", ""),
+            ("a retirement leaf needs cell coverage and the retirement right plus recover for assigned access",
+             "&& self.access.is_none_or(|access| access.contains(Access::RECOVER))", ""),
+        ):
+            self.check_rejected_replacements("lifecycle-receipts", law, original, (replacement,))
+
     def check_rejected_replacements(self, shell, law, original, replacements, *, source_root=ROOT, manifest=None,
                                     control_id=None, occurrences=1):
         manifest = manifest or RULES / f"{shell}.json"

@@ -2,6 +2,30 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/adapter-server/src/cell/service.rs"
+      ],
+      "require": {
+        "hosted retirement requires its own live grant and forwards the proved key": "async fn retire_pool\\([\\s\\S]*?let admitted = Admitted::of\\(&request\\)\\?;[\\s\\S]*?if body\\.writer_epoch\\.is_some\\(\\) \\{[\\s\\S]*?capability\\.leaf\\(\\)\\.admits_pool_retirement\\(\\)\\)[\\s\\S]*?let proved_key = admitted\\.origin\\(\\)\\.proof\\.key\\(\\)\\s*\\.filter\\(\\|key\\| \\*key == capability\\.subject_key\\(\\)\\)[\\s\\S]*?capability\\.check\\(self\\.0\\.wall\\.now\\(\\)\\)[\\s\\S]*?backend\\.retire\\(pool, mode, body\\.retry_key\\.to_vec\\(\\), chain, proved_key\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/control.rs"
+      ],
+      "require": {
+        "control verifies the live forwarding node and current client grant before pool retirement": "async fn retire_pool\\([\\s\\S]*?self\\.require_live_node\\(&peer, &Pool::new\\(source_pool\\.as_str\\(\\)\\)\\)\\.await\\?;\\s*let chain = Chain::decode_base64url\\(&chain\\)\\?;\\s*let roots = PoolRoots::new\\(source_pool, self\\.grant_root_set\\(\\)\\.await\\?, None\\);[\\s\\S]*?let leaf = chain\\.verify\\(&roots, proved_key, Timestamp\\(now\\.as_micros\\(\\)\\)\\)\\?;\\s*if leaf\\.cell\\.as_str\\(\\) != self\\.control\\.cell\\.as_str\\(\\) \\|\\| !leaf\\.admits_pool_retirement\\(\\) \\{[\\s\\S]*?self\\.desk\\.retire_pool\\(pool, mode, &key, now\\.as_millis\\(\\)\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/trust/src/capability.rs"
+      ],
+      "require": {
+        "a retirement leaf needs cell coverage and the retirement right plus recover for assigned access": "pub fn admits_pool_retirement\\(&self\\) -> bool \\{\\s*self\\.coverage\\.admits\\(AccessTarget::Cell\\)\\s*&& self\\.rights\\.contains\\(Right::RetirePool\\)\\s*&& self\\.access\\.is_none_or\\(\\|access\\| access\\.contains\\(Access::RECOVER\\)\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/cell/src/lifecycle/receipt_step.rs"
       ],
       "require": {
