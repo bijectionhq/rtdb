@@ -761,7 +761,7 @@ impl PlacedDatabase {
             table: rtdb_typed::model::held_table().table.table_ref(),
             ranges: Vec::new(),
             after: position - 1,
-            include_after: false,
+            after_event: None,
             through: Some(position),
             scope: ReaderScope::Unrestricted,
         };

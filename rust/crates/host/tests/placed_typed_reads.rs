@@ -158,7 +158,7 @@ async fn an_index_over_the_version_filled_at_commit_orders_two_owners_commits_by
 async fn the_typed_feed_merges_two_owners_by_version_each_once_across_a_split() {
     let (driver, _cell) = two_owners().await;
     let request = AdapterChangesRequest {
-        table: placed().table_ref(), ranges: Vec::new(), after: 0, through: None, include_after: false, scope: ReaderScope::Unrestricted,
+        table: placed().table_ref(), ranges: Vec::new(), after: 0, through: None, after_event: None, scope: ReaderScope::Unrestricted,
     };
     let AdapterChanges::Touches { touches, placements, .. } = driver.adapter_changes(request, &CancellationToken::new()).await.unwrap() else {
         panic!("expected the touches of the feed");

@@ -6456,11 +6456,11 @@ class ShellTests(unittest.TestCase):
             ("is_none_or(|recorded| recorded < time)", "is_none_or(|recorded| recorded >= time)"),
         )
         law = "a feed window over a version that records its position is a window over positions"
-        window = "(after < position || (request.include_after && after == position)) && position <= through;"
+        window = "(after < position || (request.after_event.is_some() && after == position)) && position <= through;"
         self.check_rejected_replacements(shell, law, window, (
             window.replace("after < position", "after <= position"),
             window.replace("position <= through", "position < through"),
-            window.replace("request.include_after && ", ""),
+            window.replace("request.after_event.is_some() && ", ""),
         ))
         self.check_rejected_replacements(
             shell, law, "Some(position) => includes(position),",
@@ -10740,6 +10740,17 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("change-feed", law, original, (replacement,))
 
+    def test_hosted_history_resume_keeps_the_receipt_at_the_interest_boundary(self):
+        self.check_rejected_replacements(
+            "change-feed", "a hosted history resume keeps the boundary receipt for other interests",
+            "|after| receipt >= after", ("|after| receipt > after",),
+        )
+        self.check_rejected_replacements(
+            "change-feed", "hosted redacted events keep the receipt of the writer event without reading its images",
+            "if !request.retains_event(at, receipt) { continue; }\n                let change = match &event.operation",
+            ("if false { continue; }\n                let change = match &event.operation",),
+        )
+
     def test_hosted_erased_images_keep_ordered_writer_receipts(self):
         order = "hosted event keys sort repairs after the range erase and retain writer order"
         self.check_rejected_replacements(
@@ -12494,11 +12505,11 @@ class ShellTests(unittest.TestCase):
             ("cursors strictly below the pinned floor expire before reading history",
              "if after < min_floor {", "if after > 0 && after < min_floor {"),
             ("erased puts and deletes are masked before projection and paging",
-             "StoredOperation::Put(_) | StoredOperation::Delete if hidden(event) => (None, AdapterChange::ErasedImage),",
-             "StoredOperation::Put(_) if hidden(event) => (None, AdapterChange::ErasedImage),"),
+             "StoredOperation::Put(_) | StoredOperation::Delete if hidden => AdapterChange::ErasedImage,",
+             "StoredOperation::Put(_) if hidden => AdapterChange::ErasedImage,"),
             ("erased puts and deletes are masked before projection and paging",
-             "StoredOperation::Redacted => (None, AdapterChange::ErasedImage),",
-             "StoredOperation::Redacted => (None, AdapterChange::Delete),"),
+             "StoredOperation::Redacted => AdapterChange::ErasedImage,",
+             "StoredOperation::Redacted => AdapterChange::Delete,"),
             ("erased puts and deletes are masked before projection and paging",
              "if matches!(change, AdapterChange::Put { .. } | AdapterChange::Delete)",
              "if !matches!(change, AdapterChange::Erase { .. })"),

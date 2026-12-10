@@ -356,6 +356,8 @@ entity TypedFeedPage {
     -- An event page obeys the event and encoded row-group byte limits even inside one commit.
     -- The page resumes exclusively after the last delivered event identity and interest id when a commit was only partly delivered.
     -- A resumed partial commit retains its version in both boundaries until it is complete.
+    -- Retained-history projection starts at the boundary's writer receipt before materializing its images.
+    -- The boundary receipt stays eligible there because higher interest ids can still need that same event.
     -- Event pages preserve writer order and deliver erasure markers before their replacement images.
     -- A historical event with an admitted address retains its receipt when an erase replaces its images with an address-only event.
     -- A selection naming no place and no family follows every place; admission grants it only to an interest whose

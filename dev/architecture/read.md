@@ -225,7 +225,8 @@ Embedded purge removes images in place and leaves an address-only event at the o
 Each hosted typed row event carries a writer receipt with its commit cut and an opaque event key.
 The hosted key uses the event's retained identity and ordinal, independently of any before or after image and the interest that reads it.
 A data.v1 stream can request event pages, which bound both delivered event count and encoded row-group bytes.
-A page ending within a commit names its last event key and interest id, and continuation reads that commit inclusively before applying this exclusive position.
+A page ending within a commit names its last event key and interest id.
+The history reader skips earlier event receipts before materializing their images and leaves the boundary receipt eligible for higher interest ids.
 The client reopens with the same interest identities if it resumes a partial commit across streams.
 Event positions preserve writer order, and a range erase precedes the replacement images that rebuild its range.
 Where a retained address is available after erasure, the row event can carry that address and its original writer receipt with no images.

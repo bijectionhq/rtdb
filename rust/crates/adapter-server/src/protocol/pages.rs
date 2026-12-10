@@ -53,6 +53,8 @@ pub async fn project_typed_changes<A>(
     if read.interests.is_empty() {
         return Err(Reason::InvalidRequest(proto::Empty {}));
     }
+    let after_event = read.after_event.map(|after| after.event_key.as_ref().try_into()).transpose()
+        .map_err(|_| Reason::InvalidRequest(proto::Empty {}))?;
     let mut tables = BTreeMap::new();
     for table in read.interests.tables() {
         let def = source.definition(table).await?;
@@ -71,7 +73,7 @@ pub async fn project_typed_changes<A>(
         // Each scope reads the table once: a touch it withholds or hides reaches none of that scope's interests.
         for scope in read.interests.scopes(name) {
             let changes = source.touches(AdapterChangesRequest {
-                table: name.table_ref(), ranges: ranges.clone(), after: read.after, include_after: read.after_event.is_some(),
+                table: name.table_ref(), ranges: ranges.clone(), after: read.after, after_event,
                 through: read.through, scope: scope.clone(),
             }).await?;
             match changes {
