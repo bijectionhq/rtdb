@@ -1,7 +1,9 @@
 //! Candidate selection from the same signed sections as text and ordered reads.
 
+use std::collections::BinaryHeap;
+
 use rtdb_fold_core::index::{
-    projection::{FlatRouting, VectorRouting, vector_generation_prefix},
+    projection::{FlatRouting, VectorRouting, vector_cell_prefix, vector_generation_prefix},
     section::{SignedEntry, ValidSlice},
 };
 use rtdb_format::{index_key::{KeyRange, prefix_range, split_ordered_place}, place::row_key};
@@ -67,6 +69,24 @@ impl<'q> VectorCandidates<'q> {
         prefix_range(vector_generation_prefix(place, FlatRouting.generation()))
     }
 
+    pub fn generation_range(place: &[u8], generation: u64) -> KeyRange {
+        prefix_range(vector_generation_prefix(place, generation))
+    }
+
+    pub fn score_cell<'read>(
+        &'read self, source: &'read impl RankedSectionSource, generation: u64, path: &[u32],
+        inspected: &'read mut VectorStatistics,
+    ) -> impl Iterator<Item = Result<VectorCandidate>> + 'read {
+        let range = prefix_range(vector_cell_prefix(source.place(), generation, path));
+        source.sections().scan_valid(&range, self.window, self.now).filter_map(move |entry| {
+            let candidate = self.candidate(entry).and_then(|candidate| {
+                *inspected = inspected.combine(VectorStatistics { inspected: 1, covered_candidates: candidate.is_some() as usize })?;
+                Ok(candidate)
+            });
+            candidate.transpose()
+        })
+    }
+
     pub fn statistics(&self, source: &impl RankedSectionSource) -> Result<VectorStatistics> {
         let mut statistics = VectorStatistics::default();
         for candidate in self.inspect(source) {
@@ -111,17 +131,48 @@ pub struct VectorRanking<'q, R> {
     pub(super) mode: Nearness,
     pub(super) window: RankedWindow<'q, R>,
     pub(super) examined: u64,
+    pub(super) budget: VectorBudget,
+}
+
+pub(super) enum VectorBudget {
+    Flat,
+    Calibrated { required: usize, first_scores: BinaryHeap<F64> },
 }
 
 impl<R: Clone> VectorRanking<'_, R> {
+    pub fn calibrated(mut self) -> Self {
+        let Nearness::Approximate { recall } = self.mode else { return self; };
+        self.budget = VectorBudget::Calibrated { required: self.window.required_hits(recall.0), first_scores: BinaryHeap::new() };
+        self
+    }
+
+    /// Certifies the fixed candidate ranking independently of a page cursor.
+    pub fn certifies_first_page(&self, omitted_bound: f64) -> bool {
+        match &self.budget {
+            VectorBudget::Flat => false,
+            VectorBudget::Calibrated { required, first_scores } => {
+                first_scores.len() == *required && first_scores.peek().is_some_and(|score| score.0 < omitted_bound)
+            }
+        }
+    }
+
+    pub fn passed_small_population_bound(&self) -> bool { self.examined > FLAT_CANDIDATES }
+
     pub fn add(&mut self, row: &Row, extra: &R, version: Option<VersionId>) -> Result<()> {
         if !self.predicate.matches(row) { return Ok(()); }
         let Some(Value::Vector(stored)) = row.columns.get(self.column) else { return Ok(()) };
         let Some(distance) = cosine_distance(stored, self.components) else { return Ok(()) };
-        if matches!(self.mode, Nearness::Approximate { .. }) && self.examined == FLAT_CANDIDATES {
+        if matches!(self.mode, Nearness::Approximate { .. }) && matches!(self.budget, VectorBudget::Flat) && self.examined == FLAT_CANDIDATES {
             return Err(Anomaly::from_code(crate::errors::VECTOR_UNCALIBRATED, "The selected vector population needs a committed calibration for the requested recall"));
         }
         self.examined += 1;
+        if let VectorBudget::Calibrated { required, first_scores } = &mut self.budget {
+            if first_scores.len() < *required {
+                first_scores.push(distance);
+            } else if let Some(mut worst) = first_scores.peek_mut() && distance < *worst {
+                *worst = distance;
+            }
+        }
         match version {
             Some(version) => self.window.add_version(row, extra, distance, version),
             None => self.window.add(row, extra, distance),
@@ -134,6 +185,17 @@ impl<R: Clone> VectorRanking<'_, R> {
             page: self.window.finish(),
             served: VectorServed { mode: self.mode, exact: true, bound: F64(2.0), examined: self.examined },
         }
+    }
+
+    pub fn finish_calibrated(self, omitted_bound: Option<f64>) -> Result<Answer<(Row, R)>> {
+        let Some(bound) = omitted_bound else { return Ok(self.finish()); };
+        if !matches!(self.mode, Nearness::Approximate { recall } if self.window.certifies_recall(bound, recall.0)) {
+            return Err(Anomaly::from_code(crate::errors::VECTOR_UNCALIBRATED, "The open vector cells do not certify the requested recall"));
+        }
+        Ok(Answer::Nearest {
+            page: self.window.finish(),
+            served: VectorServed { mode: self.mode, exact: false, bound: F64(bound), examined: self.examined },
+        })
     }
 }
 

@@ -244,7 +244,7 @@ impl Query {
         let window = RankedWindow::new(Direction::Ascending, cut.basis, generation, ranking, after.as_ref(), project, *limit, (&self.predicate).into())?;
         let candidates = VectorCandidates::new(&self.predicate, filter_fields, cut.system_time.0, vector.len(), &self.staged);
         Ok((candidates, VectorRanking {
-            column, components: vector, predicate: &self.predicate, mode, window, examined: 0,
+            column, components: vector, predicate: &self.predicate, mode, window, examined: 0, budget: vector::VectorBudget::Flat,
         }))
     }
 
@@ -502,6 +502,30 @@ mod tests {
         *after = second.resume;
         let (third, _) = vector_page(&read, &visible, &[]).unwrap();
         assert_eq!(third.rows[0].1, F64(2.0));
+    }
+
+    #[test]
+    fn a_calibrated_page_certifies_omitted_distances_and_refuses_an_uncertified_continuation() {
+        let mut read = vector_query(Some(Nearness::Approximate { recall: F64(1.0) }));
+        let definition = vector_def();
+        let visible = [vector_row(b"a", b"p", [1.0, 0.0]), vector_row(b"b", b"p", [0.0, 1.0])];
+        let (_, ranking) = read.vector_rank(&definition, cut(7), [3; 32]).unwrap();
+        let mut ranking = ranking.calibrated();
+        for row in &visible { ranking.add(row, &(), None).unwrap(); }
+        assert!(ranking.certifies_first_page(0.5));
+        let Answer::Nearest { page, served } = ranking.finish_calibrated(Some(0.5)).unwrap() else { unreachable!() };
+        assert_eq!(page.rows[0].1, F64(0.0));
+        assert!(!served.exact);
+        assert_eq!(served.bound, F64(0.5));
+        assert_eq!(served.examined, 2);
+
+        let Shape::Vector { after, .. } = &mut read.shape else { unreachable!() };
+        *after = page.resume;
+        let (_, ranking) = read.vector_rank(&definition, cut(7), [3; 32]).unwrap();
+        let mut ranking = ranking.calibrated();
+        for row in &visible { ranking.add(row, &(), None).unwrap(); }
+        assert!(ranking.certifies_first_page(0.5));
+        assert!(ranking.finish_calibrated(Some(0.5)).is_err());
     }
 
     #[test]

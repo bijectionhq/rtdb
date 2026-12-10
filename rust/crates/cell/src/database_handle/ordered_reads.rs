@@ -101,6 +101,22 @@ impl<'a> OrderedRanges<'a> {
         repaired_sections_at(self.head.snapshot(), self.storage.engine_files(), key, range, self.cut.basis.position(), repair).await
     }
 
+    /// Reads the router lifecycle and model rows at this pinned cut under the ranked read's memory admission.
+    pub async fn vector_routers(&self, budget: &mut ReadBudget) -> Result<Vec<rtdb_tx::typed::routers::CommittedRouter>> {
+        use rtdb_fold_persisted::persisted::{ReadKey, prefetch};
+        use rtdb_tx::typed::routers::{committed_routers, router_generations_table, router_models_table};
+
+        let lifecycle = router_generations_table();
+        if !self.head.snapshot().contains_table(&lifecycle) { return Ok(Vec::new()); }
+        let models = router_models_table();
+        let keys = [&lifecycle, &models].into_iter().map(|table| ReadKey::Range {
+            table: table.clone(), lo: Vec::new(), hi: Vec::new(),
+        }).collect();
+        let reads = prefetch(self.head.as_ref(), self.storage.engine_files(), &keys, self.cut, &mut budget.0).await?;
+        let histories = |table| reads.range(table, &[], &[]).map(|rows| rows.iter().map(|(_, events)| events.clone()).collect::<Vec<_>>());
+        committed_routers(&histories(&lifecycle)?, &histories(&models)?, self.head.snapshot())
+    }
+
     pub async fn written_at(&self, time: Timestamp) -> Result<u64> {
         rtdb_fold_persisted::persisted::batch_written_at(self.head.as_ref(), self.storage.engine_files(), time).await
     }

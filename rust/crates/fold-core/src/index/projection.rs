@@ -103,6 +103,17 @@ pub fn vector_generation_prefix(place: &[u8], generation: u64) -> Vec<u8> {
     prefix
 }
 
+fn append_cell_path(key: &mut Vec<u8>, path: &[u32]) {
+    key.push(u8::try_from(path.len()).unwrap_or(u8::MAX));
+    for cell in path { key.extend_from_slice(&cell.to_be_bytes()); }
+}
+
+pub fn vector_cell_prefix(place: &[u8], generation: u64, path: &[u32]) -> Vec<u8> {
+    let mut prefix = vector_generation_prefix(place, generation);
+    append_cell_path(&mut prefix, path);
+    prefix
+}
+
 /// The leading byte of a text document entry's key after its place and partitions.
 pub const TEXT_DOCUMENT: u8 = 0;
 /// The leading byte of a text term entry's key after its place and partitions.
@@ -257,8 +268,7 @@ impl Projection {
                 }
                 let mut body = routing.generation().to_be_bytes().to_vec();
                 let path = routing.route(&vector);
-                body.push(u8::try_from(path.len()).unwrap_or(u8::MAX));
-                for cell in path { body.extend_from_slice(&cell.to_be_bytes()); }
+                append_cell_path(&mut body, &path);
                 let payload = [filters.as_slice(), &binary_code(&vector)].concat();
                 entries.push((keyed(&body), payload, self.contribution(row, 0)));
             }

@@ -177,6 +177,21 @@ rule RankFlatVectorsAtCut {
             not state.erased.contains(v)
 }
 
+rule RankLearnedVectorsAtCut {
+    -- A learned read selects each place's active generation at its pinned cut.
+    -- It opens cells in conservative order using the model's calibration on the place's own data.
+    -- Covered filters run on entries before point reads and examined counts only passing vectors that receive an exact score.
+    -- Small filtered populations open every cell.
+    -- A certified prefix must satisfy the requested recall before the reader omits a cell.
+    -- The reported bound is a lower bound on omitted cosine distances.
+    -- The fixed candidate selection is independent of the page cursor, and an uncertified continuation refuses.
+    when: LearnedVectorsRanked(active_at, cut, certified, requested)
+
+    ensures:
+        active_at <= cut
+        certified >= requested
+}
+
 rule FuseRankedSections {
     -- One projection window supplies text ranks and another supplies vector ranks.
     -- Each window uses the same pinned cut and selected places.

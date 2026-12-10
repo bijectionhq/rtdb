@@ -38,12 +38,13 @@ use rtdb_cell::database_handle::delivery::{AnswerRead, DeliveryGrant};
 use rtdb_cell::database_handle::read_files::{DatabaseFiles, ReadBudget};
 use rtdb_tx::typed::{
     cells,
-    derive::{TypedDerivation, VersionId, section_key, version_of},
+    derive::{RoutedDerivation, TypedDerivation, VersionId, section_key, version_of},
     index::{self, Index, ReadSeek},
     model::{Defined, IndexKind, Row, TableDef, TableName, Value as TypedValue, held_table},
     filter::Keyset,
-    query::{AggregateFold, Answer, Query, ReadFootprint, Shape, VectorCandidates, VectorStatistics, effective_limit},
+    query::{AggregateFold, Answer, Nearness, Query, ReadFootprint, Shape, VectorCandidate, VectorCandidates, VectorRanking, VectorStatistics, effective_limit},
     ranked_sections::RankedSectionsAtPlace,
+    routers::CommittedRouter,
     text::{Document, Hit, TextRead},
     witness::DerivedFootprint,
 };
@@ -289,7 +290,7 @@ pub(crate) async fn read_typed_at(
                 Shape::Vector { .. } => {
                     let places = section_places(&query.predicate, &members);
                     let (answer, cost) = vector_answer(
-                        &captured, cut, defined, query, &places, &derivation, &mut admission, visible, &plans[number].1,
+                        &captured, cut, defined, query, &places, &derivation, &mut admission, access, visible, &plans[number].1,
                     ).await?;
                     section_answers.insert(number, (answer, None));
                     pages = pages.saturating_add(cost.ordered_pages);
@@ -587,46 +588,127 @@ async fn ordered_answer(
 
 async fn vector_answer(
     captured: &OrderedRanges<'_>, cut: Cut, defined: &Defined, query: &Query, places: &BTreeSet<Vec<u8>>,
-    derivation: &TypedDerivation, budget: &mut ReadBudget, visible: impl Fn(&StructFields<Value>) -> bool + Copy,
-    additions: &[&Row],
+    derivation: &TypedDerivation, budget: &mut ReadBudget, access: RowAccess<'_>,
+    visible: impl Fn(&StructFields<Value>) -> bool + Copy, additions: &[&Row],
 ) -> Result<(Answer<AdapterRow>, AdapterWork)> {
-    let Shape::Vector { index: name, .. } = &query.shape else { unreachable!() };
+    let Shape::Vector { index: name, near, .. } = &query.shape else { unreachable!() };
     let table = defined.def.table.table_ref();
     let key = section_key(&defined.def, name, captured.generation(&table)).ok_or_else(|| invalid_predicate("No vector projection"))?;
+    let mut ranges: Vec<_> = places.iter().map(|place| VectorCandidates::flat_range(place)).collect();
+    ranges.sort_unstable();
+    if access == RowAccess::All && !places.is_empty() && !matches!(near, Some(Nearness::Exact)) {
+        let mut active = BTreeMap::<Vec<u8>, CommittedRouter>::new();
+        for router in captured.vector_routers(budget).await? {
+            let scope = &router.generation.id().scope;
+            if scope.table != table || scope.table_generation != key.generation || scope.projection != key.identity
+                || !places.contains(&scope.place) || router.activation().is_none()
+            {
+                continue;
+            }
+            if active.get(&scope.place).is_none_or(|old| router.activation() > old.activation()) {
+                active.insert(scope.place.clone(), router);
+            }
+        }
+        if active.len() == places.len() {
+            return vector_ann_answer(captured, cut, defined, query, active.into_values().collect(), key, ranges, budget, visible, additions).await;
+        }
+    }
     let generation = Sha256::new_with_prefix(b"rtdb.typed-vector.cursor.generation\0")
         .chain_update(key.generation.to_be_bytes()).chain_update(key.identity).finalize().into();
     let (plan, mut ranking) = query.vector_rank(&defined.def, cut, generation).map_err(invalid_predicate)?;
-    for row in additions {
-        ranking.add(row, &AdapterOrigin::Staged, None)?;
-    }
+    for row in additions { ranking.add(row, &AdapterOrigin::Staged, None)?; }
     let mut work = AdapterWork { ordered_pages: 0, ordered_versions: 0 };
-    let mut ranges: Vec<_> = places.iter().map(|place| VectorCandidates::flat_range(place)).collect();
-    ranges.sort_unstable();
     if let Some((first, last)) = ranges.first().zip(ranges.last()) {
         let sections = captured.index_sections(&key, &(first.0.clone(), last.1.clone()), derivation, budget).await?;
         let sources: Vec<_> = places.iter().map(|place| RankedSectionsAtPlace { place, sections: sections.read() }).collect();
         let population = sources.iter().try_fold(VectorStatistics::default(), |total, source| total.combine(plan.statistics(source)?))?;
-        let mut candidates = sources.iter().flat_map(|source| plan.score(source)).take(population.covered_candidates);
-        loop {
-            let batch = candidates.by_ref().take(32).collect::<Result<Vec<_>>>()?;
-            if batch.is_empty() { break; }
-            let versions: BTreeSet<_> = batch.iter().map(|candidate| candidate.version).collect();
-            let keys: BTreeSet<_> = batch.iter().map(|candidate| &candidate.key).collect();
-            let found = seek_ranges(captured, &table, keys.into_iter().map(|key| index::row_point(key)).collect(), budget).await?;
-            work.ordered_pages = work.ordered_pages.saturating_add(found.pages);
-            work.ordered_versions = work.ordered_versions.saturating_add(found.versions);
-            for (id, events) in found.entries.into_iter().flatten() {
-                for (version, (row, origin)) in row_versions(captured, cut, defined, &id, &events, visible).await? {
-                    if versions.contains(&version) {
-                        ranking.add(&row, &origin, Some(version))?;
-                    }
-                }
-            }
-        }
+        let candidates = sources.iter().flat_map(|source| plan.score(source)).take(population.covered_candidates);
+        score_vector_candidates(captured, cut, defined, candidates, &mut ranking, &mut work, budget, visible).await?;
     }
     let Answer::Nearest { mut page, served } = ranking.finish() else { unreachable!() };
     page.footprint = range_footprint(&query.predicate, key, ranges);
     Ok((Answer::Nearest { page, served }, work))
+}
+
+async fn vector_ann_answer(
+    captured: &OrderedRanges<'_>, cut: Cut, defined: &Defined, query: &Query, routers: Vec<CommittedRouter>,
+    key: SectionKey, ranges: Vec<KeyRange>, budget: &mut ReadBudget,
+    visible: impl Fn(&StructFields<Value>) -> bool + Copy, additions: &[&Row],
+) -> Result<(Answer<AdapterRow>, AdapterWork)> {
+    let Shape::Vector { index, vector, near, limit, .. } = &query.shape else { unreachable!() };
+    let Some(IndexKind::Vector { recall, .. }) = defined.def.index(index).map(|def| &def.kind) else { unreachable!() };
+    let target = match near {
+        Some(Nearness::Approximate { recall }) => recall.0,
+        _ => recall.map_or(0.95, |recall| recall.0),
+    };
+    let limit = if *limit == 0 { 128 } else { (*limit as usize).min(128) };
+    let vector: Vec<_> = vector.iter().map(|component| component.0).collect();
+    let mut generation = Sha256::new_with_prefix(b"rtdb.typed-vector.cursor.learned.v1\0");
+    for router in &routers { generation.update(router.key.identity); }
+    let (plan, ranking) = query.vector_rank(&defined.def, cut, generation.finalize().into()).map_err(invalid_predicate)?;
+    let mut ranking = ranking.calibrated();
+    for row in additions { ranking.add(row, &AdapterOrigin::Staged, None)?; }
+    let derivation = RoutedDerivation {
+        base: TypedDerivation { definitions: BTreeMap::from([(defined.def.table.clone(), defined.clone())]) }, routers,
+    };
+    let mut inputs = Vec::new();
+    let mut cells = Vec::new();
+    let mut calibration_remaining = 0;
+    for (place, router) in derivation.routers.iter().enumerate() {
+        let id = router.generation.id();
+        let range = VectorCandidates::generation_range(&id.scope.place, id.staged_at.0);
+        let sections = captured.index_sections(&router.key, &range, &derivation, budget).await?;
+        let calibrated = router.model.calibrated_cells(limit, target).ok_or_else(|| {
+            Anomaly::from_code(rtdb_tx::errors::VECTOR_UNCALIBRATED, "The selected router has no calibration for this recall")
+        })?;
+        for (index, cell) in router.model.probe(&vector)?.into_iter().enumerate() {
+            let required = index < calibrated;
+            calibration_remaining += required as usize;
+            cells.push((cell.lower_bound, place, cell.path, required));
+        }
+        inputs.push((id, sections));
+    }
+    cells.sort_unstable_by(|left, right| left.0.total_cmp(&right.0).then(left.1.cmp(&right.1)).then(left.2.cmp(&right.2)));
+    let mut work = AdapterWork { ordered_pages: 0, ordered_versions: 0 };
+    let mut inspected = VectorStatistics::default();
+    let mut omitted_bound = None;
+    for (bound, place, path, required) in cells {
+        if calibration_remaining == 0 && ranking.passed_small_population_bound() && ranking.certifies_first_page(bound) {
+            omitted_bound = Some(bound);
+            break;
+        }
+        calibration_remaining -= required as usize;
+        let (id, sections) = &inputs[place];
+        let source = RankedSectionsAtPlace { place: &id.scope.place, sections: sections.read() };
+        let candidates = plan.score_cell(&source, id.staged_at.0, &path, &mut inspected);
+        score_vector_candidates(captured, cut, defined, candidates, &mut ranking, &mut work, budget, visible).await?;
+    }
+    let Answer::Nearest { mut page, served } = ranking.finish_calibrated(omitted_bound)? else { unreachable!() };
+    page.footprint = range_footprint(&query.predicate, key, ranges);
+    Ok((Answer::Nearest { page, served }, work))
+}
+
+async fn score_vector_candidates(
+    captured: &OrderedRanges<'_>, cut: Cut, defined: &Defined, mut candidates: impl Iterator<Item = Result<VectorCandidate>>,
+    ranking: &mut VectorRanking<'_, AdapterOrigin>, work: &mut AdapterWork, budget: &mut ReadBudget,
+    visible: impl Fn(&StructFields<Value>) -> bool + Copy,
+) -> Result<()> {
+    let table = defined.def.table.table_ref();
+    loop {
+        let batch = candidates.by_ref().take(32).collect::<Result<Vec<_>>>()?;
+        if batch.is_empty() { break; }
+        let versions: BTreeSet<_> = batch.iter().map(|candidate| candidate.version).collect();
+        let keys: BTreeSet<_> = batch.iter().map(|candidate| &candidate.key).collect();
+        let found = seek_ranges(captured, &table, keys.into_iter().map(|key| index::row_point(key)).collect(), budget).await?;
+        work.ordered_pages = work.ordered_pages.saturating_add(found.pages);
+        work.ordered_versions = work.ordered_versions.saturating_add(found.versions);
+        for (id, events) in found.entries.into_iter().flatten() {
+            for (version, (row, origin)) in row_versions(captured, cut, defined, &id, &events, visible).await? {
+                if versions.contains(&version) { ranking.add(&row, &origin, Some(version))?; }
+            }
+        }
+    }
+    Ok(())
 }
 
 async fn fuse_answer(
@@ -646,7 +728,7 @@ async fn fuse_answer(
         &[(captured, places.clone())], cut, defined, &text_query, derivation, budget, access, visible, additions,
     ).await?;
     let (vector, vector_work) = vector_answer(
-        captured, cut, defined, &vector_query, places, derivation, budget, visible, additions,
+        captured, cut, defined, &vector_query, places, derivation, budget, access, visible, additions,
     ).await?;
     let Answer::Ranked(text_page) = text else { unreachable!() };
     let Answer::Nearest { page: vector_page, served } = vector else { unreachable!() };

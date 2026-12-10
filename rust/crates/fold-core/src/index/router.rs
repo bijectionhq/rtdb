@@ -1,6 +1,6 @@
 //! Learned place-local routing for a committed vector generation.
 
-use std::cmp::Ordering;
+use std::{cmp::Ordering, collections::BTreeMap};
 
 use rtdb_value::error::{Anomaly, Result};
 
@@ -11,18 +11,29 @@ const MIN_LEAF: usize = 64;
 const FLAT_POPULATION: usize = 256;
 const MAX_DEPTH: usize = 10;
 const MAX_DIMENSIONS: usize = 4096;
+const MAX_CALIBRATION_PROBES: usize = 16;
+const MAX_CALIBRATION_NEIGHBOURS: usize = 128;
+const BOUND_SLACK: f64 = 1e-8;
 
 /// The learned payload of one place router. The writer binds it to its stage version.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RouterModel {
     dimensions: usize,
     root: Node,
+    calibration: Vec<Vec<u16>>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 enum Node {
     Leaf { count: u64 },
     Branch { direction: Vec<f64>, boundary: f64, left: Box<Node>, right: Box<Node> },
+}
+
+/// A leaf and its conservative lower bound on omitted cosine distances.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RouterCell {
+    pub path: Vec<u32>,
+    pub lower_bound: f64,
 }
 
 impl RouterModel {
@@ -40,17 +51,63 @@ impl RouterModel {
         points.sort_unstable_by(|left, right| compare_vector(left, right));
         let ratio = population.len() / MIN_LEAF;
         let depth = (ratio.ilog2() as usize).div_ceil(2).min(MAX_DEPTH);
-        let root = Node::train(points, depth);
+        let root = Node::train(points.clone(), depth);
         if matches!(root, Node::Leaf { .. }) { return Ok(None); }
-        Ok(Some(Self { dimensions, root }))
+        let calibration = Self::calibrate(&root, &points);
+        Ok(Some(Self { dimensions, root, calibration }))
     }
 
     pub fn for_generation(&self, generation: u64) -> LearnedRouting<'_> { LearnedRouting { generation, model: self } }
+
+    /// Ordered cells for a finite nonzero query of the model's dimensions.
+    pub fn probe(&self, components: &[f32]) -> Result<Vec<RouterCell>> {
+        if components.len() != self.dimensions { return Err(invalid_model()); }
+        let point = normalized(components).ok_or_else(invalid_model)?;
+        Ok(self.root.cells(&point))
+    }
+
+    /// A cell budget measured on the place's own leave-one-out probes.
+    /// Readers independently verify the requested recall against the bound of unopened cells.
+    pub fn calibrated_cells(&self, limit: usize, recall: f64) -> Option<usize> {
+        if limit == 0 || !recall.is_finite() || !(0.0..=1.0).contains(&recall) || recall == 0.0 {
+            return None;
+        }
+        let required = (limit as f64 * recall).ceil() as usize;
+        if self.calibration.is_empty() { return None; }
+        let mut budget = 0;
+        for trial in &self.calibration {
+            let mut cells = trial.get(..limit)?.to_vec();
+            let (_, result, _) = cells.select_nth_unstable(required - 1);
+            budget = budget.max(usize::from(*result));
+        }
+        Some(budget)
+    }
+
+    fn calibrate(root: &Node, points: &[Vec<f64>]) -> Vec<Vec<u16>> {
+        let placement: Vec<_> = points.iter().map(|point| root.route(point)).collect();
+        let probes = points.len().div_ceil(MAX_CALIBRATION_PROBES);
+        (0..points.len()).step_by(probes).map(|test| {
+            let probe = &points[test];
+            let order: BTreeMap<_, _> = root.cells(probe).into_iter().enumerate()
+                .map(|(index, cell)| (cell.path, (index + 1) as u16)).collect();
+            let mut neighbours: Vec<_> = points.iter().enumerate().filter(|(index, _)| *index != test)
+                .map(|(index, point)| (dot(probe, point), index)).collect();
+            neighbours.sort_unstable_by(|left, right| right.0.total_cmp(&left.0).then(left.1.cmp(&right.1)));
+            neighbours.into_iter().take(MAX_CALIBRATION_NEIGHBOURS).map(|(_, index)| order[&placement[index]]).collect()
+        }).collect()
+    }
 
     pub fn encode(&self) -> Vec<u8> {
         let mut bytes = MAGIC.to_vec();
         bytes.extend_from_slice(&(self.dimensions as u16).to_be_bytes());
         self.root.encode(&mut bytes);
+        if !self.calibration.is_empty() {
+            bytes.push(self.calibration.len() as u8);
+            for trial in &self.calibration {
+                bytes.push(trial.len() as u8);
+                for cells in trial { bytes.extend_from_slice(&cells.to_be_bytes()); }
+            }
+        }
         bytes
     }
 
@@ -59,14 +116,75 @@ impl RouterModel {
         let dimensions = usize::from(u16::from_be_bytes(take(&mut bytes).ok_or_else(invalid_model)?));
         if !(1..=MAX_DIMENSIONS).contains(&dimensions) { return Err(invalid_model()); }
         let (root, count) = Node::decode(&mut bytes, dimensions, MAX_DEPTH).ok_or_else(invalid_model)?;
-        if !bytes.is_empty() || count <= FLAT_POPULATION as u64 || matches!(root, Node::Leaf { .. }) {
+        if count <= FLAT_POPULATION as u64 || matches!(root, Node::Leaf { .. }) {
             return Err(invalid_model());
         }
-        Ok(Self { dimensions, root })
+        let mut calibration = Vec::new();
+        if !bytes.is_empty() {
+            let [probes] = take(&mut bytes).ok_or_else(invalid_model)?;
+            if !(1..=MAX_CALIBRATION_PROBES).contains(&usize::from(probes)) { return Err(invalid_model()); }
+            let leaves = root.leaves();
+            for _ in 0..probes {
+                let [neighbours] = take(&mut bytes).ok_or_else(invalid_model)?;
+                if usize::from(neighbours) != MAX_CALIBRATION_NEIGHBOURS { return Err(invalid_model()); }
+                let trial = (0..neighbours).map(|_| {
+                    let cells = u16::from_be_bytes(take(&mut bytes).ok_or_else(invalid_model)?);
+                    if cells == 0 || usize::from(cells) > leaves { return Err(invalid_model()); }
+                    Ok(cells)
+                }).collect::<Result<_>>()?;
+                calibration.push(trial);
+            }
+        }
+        if !bytes.is_empty() { return Err(invalid_model()); }
+        Ok(Self { dimensions, root, calibration })
     }
 }
 
 impl Node {
+    fn leaves(&self) -> usize {
+        match self {
+            Self::Leaf { .. } => 1,
+            Self::Branch { left, right, .. } => left.leaves() + right.leaves(),
+        }
+    }
+
+    fn route(&self, point: &[f64]) -> Vec<u32> {
+        let mut path = Vec::new();
+        let mut node = self;
+        while let Self::Branch { direction, boundary, left, right } = node {
+            let upper = dot(point, direction) > *boundary;
+            path.push(upper as u32);
+            node = if upper { right } else { left };
+        }
+        path
+    }
+
+    fn cells(&self, probe: &[f64]) -> Vec<RouterCell> {
+        let mut cells = Vec::new();
+        self.probe(probe, &mut Vec::new(), 0.0, &mut cells);
+        cells.sort_unstable_by(|left, right| left.lower_bound.total_cmp(&right.lower_bound).then(left.path.cmp(&right.path)));
+        cells
+    }
+
+    fn probe(&self, probe: &[f64], path: &mut Vec<u32>, bound: f64, cells: &mut Vec<RouterCell>) {
+        match self {
+            Self::Leaf { .. } => cells.push(RouterCell { path: path.clone(), lower_bound: bound }),
+            Self::Branch { direction, boundary, left, right } => {
+                let norm = dot(direction, direction).sqrt();
+                let projection = dot(probe, direction);
+                let query_unit = (projection / norm).clamp(-1.0, 1.0);
+                let edge_unit = (boundary / norm).clamp(-1.0, 1.0);
+                let similarity = query_unit * edge_unit + ((1.0 - query_unit.powi(2)) * (1.0 - edge_unit.powi(2))).sqrt();
+                let distance = (1.0 - similarity - BOUND_SLACK).clamp(0.0, 2.0);
+                path.push(0);
+                left.probe(probe, path, if projection > *boundary { bound.max(distance) } else { bound }, cells);
+                *path.last_mut().expect("the branch put its component on the path") = 1;
+                right.probe(probe, path, if projection < *boundary { bound.max(distance) } else { bound }, cells);
+                path.pop();
+            }
+        }
+    }
+
     fn train(mut points: Vec<Vec<f64>>, depth: usize) -> Self {
         let leaf = Self::Leaf { count: points.len() as u64 };
         if depth == 0 || points.len() < 2 * MIN_LEAF { return leaf; }
@@ -122,7 +240,8 @@ impl Node {
             1 if depth > 0 => {
                 let boundary = finite(bytes)?;
                 let direction = (0..dimensions).map(|_| finite(bytes)).collect::<Option<Vec<_>>>()?;
-                if direction.iter().all(|value| *value == 0.0) { return None; }
+                let norm = dot(&direction, &direction).sqrt();
+                if norm == 0.0 || norm > 2.0 + BOUND_SLACK || boundary.abs() > norm + BOUND_SLACK { return None; }
                 let (left, left_count) = Self::decode(bytes, dimensions, depth - 1)?;
                 let (right, right_count) = Self::decode(bytes, dimensions, depth - 1)?;
                 let count = left_count.checked_add(right_count)?;
@@ -144,14 +263,7 @@ impl VectorRouting for LearnedRouting<'_> {
 
     fn route(&self, vector: &[f32]) -> Vec<u32> {
         let point = normalized(vector).expect("index projection admits a finite nonzero vector before routing");
-        let mut path = Vec::new();
-        let mut node = &self.model.root;
-        while let Node::Branch { direction, boundary, left, right } = node {
-            let upper = dot(&point, direction) > *boundary;
-            path.push(upper as u32);
-            node = if upper { right } else { left };
-        }
-        path
+        self.model.root.route(&point)
     }
 }
 
@@ -210,5 +322,24 @@ mod tests {
         assert!(RouterModel::decode(&model.encode()[..model.encode().len() - 1]).is_err());
         assert!(RouterModel::train(2, &inputs[..256]).unwrap().is_none());
         assert!(RouterModel::train(2, &[&[1.0, 0.0]; 512]).unwrap().is_none());
+    }
+
+    #[test]
+    fn calibrated_cell_order_bounds_the_distance_of_every_member() {
+        let points: Vec<[f32; 2]> = (0..512).map(|row| [1.0, row as f32 - 256.0]).collect();
+        let source: Vec<_> = points.iter().map(|point| point.as_slice()).collect();
+        let model = RouterModel::train(2, &source).unwrap().unwrap();
+        let probe = [-1.0, -0.5];
+        let cells = model.probe(&probe).unwrap();
+        assert!(cells.windows(2).all(|pair| pair[0].lower_bound <= pair[1].lower_bound));
+        let budget = model.calibrated_cells(64, 0.95).unwrap();
+        assert!((1..=cells.len()).contains(&budget));
+        let query = normalized(&probe).unwrap();
+        let routing = model.for_generation(1);
+        for point in points {
+            let path = routing.route(&point);
+            let bound = cells.iter().find(|cell| cell.path == path).unwrap().lower_bound;
+            assert!(bound <= 1.0 - dot(&query, &normalized(&point).unwrap()));
+        }
     }
 }

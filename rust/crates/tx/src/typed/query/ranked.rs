@@ -178,6 +178,13 @@ impl<'q, R: Clone> RankedWindow<'q, R> {
         (self.best.len() > self.limit).then(|| self.best.peek().expect("a full page has a lookahead").position.score.0)
     }
 
+    pub(super) fn certifies_recall(&self, omitted_bound: f64, recall: f64) -> bool {
+        let required = self.required_hits(recall);
+        self.best.iter().filter(|hit| hit.position.score.0 < omitted_bound).take(required).count() >= required
+    }
+
+    pub(super) fn required_hits(&self, recall: f64) -> usize { (recall * self.limit as f64).ceil() as usize }
+
     pub fn finish(self) -> RankedPage<(Row, R)> {
         let mut best = self.best.into_sorted_vec();
         let resume = if best.len() > self.limit {

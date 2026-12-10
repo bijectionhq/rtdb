@@ -169,6 +169,15 @@ pub struct CommittedRouter {
     pub key: SectionKey,
 }
 
+impl CommittedRouter {
+    pub fn activation(&self) -> Option<Version> {
+        match self.generation.state() {
+            RouterGenerationState::Active { activated_at } => Some(activated_at),
+            RouterGenerationState::Staged | RouterGenerationState::Tainted { .. } | RouterGenerationState::Retired { .. } => None,
+        }
+    }
+}
+
 pub fn committed_routers(
     lifecycle: &[Vec<StoredEvent>], models: &[Vec<StoredEvent>], snapshot: &Snapshot,
 ) -> Result<Vec<CommittedRouter>> {

@@ -149,7 +149,11 @@ Existing registry declarations with no vector options open with empty filter cov
 The vector filter fields are part of the projection identity and the covered conjuncts run on the entry payload before a point read.
 The read applies valid time, expiry, erasure, staged edits and row visibility, and computes cosine distance for eligible vectors.
 The default mode requests approximate service at the declaration's recall target (0.95 when unset), with exact service for a small filtered population.
-An approximate request with more than 256 passing vectors requires a committed calibration and refuses until one is available.
+An approximate request with more than 256 passing vectors requires a committed calibration and refuses until one is available at the selected places.
+An unrestricted approximate read opens the active model's sections at its pinned cut.
+Leave-one-out probes on the place's training population supply the initial cell budget.
+The angular separation of the remaining learned cells supplies a conservative cosine-distance bound, and the ranker certifies the requested prefix against that bound before returning an approximate page.
+It uses the same fixed candidate selection for a continuation and refuses if it cannot certify that page.
 The explicit exact route and flat reads share the same candidate selection and ranker, and inspect at most 65,536 visible section candidates.
 `VectorCandidates::statistics` counts inspected and covered entries per place under the same mask and covered filters as `VectorCandidates::score`.
 The ranking pass point-reads those candidates on their owning partition before residual filters and cosine scoring.
