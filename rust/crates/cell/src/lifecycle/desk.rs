@@ -540,6 +540,8 @@ pub enum IdClaim {
 /// Typed `Act` dispatched from [`LifecycleDesk`] to the holding node's `LifecycleActs`, over the peer channel.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum LifecycleAct {
+    /// A cell register act executed locally by the control process's desk.
+    RetirePool { pool: Pool },
     Create {
         name: DatabaseName,
         db: Db,
@@ -608,15 +610,16 @@ impl LifecycleAct {
     }
 
     /// The database the act seals, by whose id the dispatcher ranks the pool's nodes: the writer usually first.
-    pub const fn db(&self) -> Db {
+    pub const fn db(&self) -> Option<Db> {
         match self {
             Self::Create { db, .. } | Self::Fork { db, .. } | Self::Attach { db, .. } | Self::Drop { db, .. }
             | Self::Restore { db, .. } | Self::Suspend { db, .. } | Self::Resume { db, .. }
             | Self::MovePool { db, .. } | Self::Adopt { db, .. } | Self::MarkMoved { db, .. }
             | Self::EditHistoryWindow { db, .. } | Self::ClearQuarantine { db, .. } | Self::SealTerminal { db, .. }
             | Self::DeclareLost { db, .. } | Self::EditCensusRegister { db, .. } | Self::BindSource { db, .. }
-            | Self::UnbindSource { db, .. } | Self::SplitShard { db, .. } | Self::MergeShard { db, .. } => *db,
-            Self::PrepareFork { child, .. } | Self::DiscardFork { child, .. } => *child,
+            | Self::UnbindSource { db, .. } | Self::SplitShard { db, .. } | Self::MergeShard { db, .. } => Some(*db),
+            Self::PrepareFork { child, .. } | Self::DiscardFork { child, .. } => Some(*child),
+            Self::RetirePool { .. } => None,
         }
     }
 
@@ -626,7 +629,8 @@ impl LifecycleAct {
     pub const fn follows_pool_writer(&self) -> bool {
         !matches!(
             self,
-            Self::ClearQuarantine { .. }
+            Self::RetirePool { .. }
+                | Self::ClearQuarantine { .. }
                 | Self::DeclareLost { .. }
                 | Self::Drop { scope: DropScope::EvenQuarantined, .. }
                 | Self::MovePool { .. }
@@ -927,23 +931,59 @@ impl LifecycleDesk {
             }
         };
 
+        let planned = request.planned();
+        self.with_receipt(&pool, receipt_key, now_millis, fingerprint, planned, async |created_fresh, watermark| {
+            if matches!(&request, LifecycleRequest::Create { .. } | LifecycleRequest::Fork { .. } | LifecycleRequest::Attach { .. }) {
+                self.records.require_open_route_pool(&self.cell, &pool).await?;
+            }
+
+            let act = if created_fresh { act } else { act.retried() };
+            if let LifecycleRequest::Attach { child, name, reservation_receipt, principals, .. } = &request {
+                self.claim_attach(caller, &pool, *child, name, reservation_receipt, principals, watermark).await?;
+            }
+            self.dispatch(&pool, act).await
+        }).await
+    }
+
+    /// The caller presented a pool-lifecycle grant at the control process.
+    pub(crate) async fn retire_pool(
+        &self, pool: Pool, receipt_key: &ReceiptKey, now_millis: i64,
+    ) -> Result<LifecycleOutcome> {
+        let mut hash = Sha256::new();
+        hash.update(b"rtdb/retire-pool/v1\0");
+        hash.update(pool.as_str().as_bytes());
+        let fingerprint = hash.finalize().into();
+        self.with_receipt(&pool, receipt_key, now_millis, fingerprint, None, async |_, _| {
+            self.dispatch(&pool, LifecycleAct::RetirePool { pool: pool.clone() }).await
+        }).await
+    }
+
+    async fn with_receipt(
+        &self,
+        pool: &Pool,
+        receipt_key: &ReceiptKey,
+        now_millis: i64,
+        fingerprint: [u8; 32],
+        planned: Option<Db>,
+        work: impl AsyncFnOnce(bool, i64) -> Result<LifecycleOutcome>,
+    ) -> Result<LifecycleOutcome> {
         // Check receipt key against the single per-pool `expired_through` watermark and skew (T37).
         let watermark = self
             .records
             .receipt_watermarks()
-            .read(&self.records.receipt_watermark_key(&pool)?)
+            .read(&self.records.receipt_watermark_key(pool)?)
             .await?
             .map_or(i64::MIN, |t| t.value);
         receipt_key.check_admission(now_millis, self.max_future_skew_millis, watermark)?;
 
         let initial = ReceiptRecord {
             request_fingerprint: fingerprint,
-            planned: request.planned(),
+            planned,
             outcome: None,
             issued_at_millis: receipt_key.issued_at_millis,
         };
 
-        let (created_fresh, existing) = match self.records.begin_receipt(&pool, receipt_key, &initial).await? {
+        let (created_fresh, existing) = match self.records.begin_receipt(pool, receipt_key, &initial).await? {
             Ok(_) => (true, None),
             Err(existing) => (false, Some(existing.value)),
         };
@@ -954,7 +994,7 @@ impl LifecycleDesk {
         let confirmed_watermark = self
             .records
             .receipt_watermarks()
-            .read(&self.records.receipt_watermark_key(&pool)?)
+            .read(&self.records.receipt_watermark_key(pool)?)
             .await?
             .map_or(i64::MIN, |t| t.value);
         let existing_view = existing.as_ref().map(|record| ExistingReceipt {
@@ -970,13 +1010,13 @@ impl LifecycleDesk {
         ) {
             ReceiptAdmissionStep::Expired => {
                 if created_fresh {
-                    let _ = self.records.delete_unfinished_receipt(&pool, receipt_key, fingerprint).await;
+                    let _ = self.records.delete_unfinished_receipt(pool, receipt_key, fingerprint).await;
                 }
                 return Err(Anomaly::from_code(crate::errors::RECEIPT_EXPIRED, "Retry key issued_at is at or below the pool's expired_through watermark"));
             }
             ReceiptAdmissionStep::FutureSkew => {
                 if created_fresh {
-                    let _ = self.records.delete_unfinished_receipt(&pool, receipt_key, fingerprint).await;
+                    let _ = self.records.delete_unfinished_receipt(pool, receipt_key, fingerprint).await;
                 }
                 return Err(Anomaly::from_code(crate::errors::RECEIPT_SKEW, "Retry key issued_at exceeds allowed clock skew"));
             }
@@ -986,18 +1026,11 @@ impl LifecycleDesk {
             ReceiptAdmissionStep::Replay(outcome) => return Ok(outcome),
             ReceiptAdmissionStep::Dispatch => {}
         }
-        // A receipt this admission did not create is a retry: its create's id was claimed by an earlier attempt.
-        let act = if created_fresh { act } else { act.retried() };
-        if let LifecycleRequest::Attach { child, name, reservation_receipt, principals, .. } = &request {
-            self.claim_attach(caller, &pool, *child, name, reservation_receipt, principals, confirmed_watermark).await?;
-        }
-
-        // Dispatch typed Act to the holding pool node; if a concurrent retry won `finish_receipt`,
-        // answer from the recorded receipt rather than the losing caller's outcome.
-        let outcome = self.dispatch(&pool, act).await?;
+        // A concurrent retry may win completion, in which case return the recorded outcome.
+        let outcome = work(created_fresh, confirmed_watermark).await?;
         let finish = self
             .records
-            .finish_receipt(&pool, receipt_key, fingerprint, outcome.clone())
+            .finish_receipt(pool, receipt_key, fingerprint, outcome.clone())
             .await?;
         let (applied, recorded) = match finish {
             UpdateOutcome::Applied(tagged) => (true, Some(tagged.value)),
@@ -1006,7 +1039,7 @@ impl LifecycleDesk {
                 let latest = self
                     .records
                     .receipts()
-                    .read(&self.records.receipt_key(&pool, receipt_key)?)
+                    .read(&self.records.receipt_key(pool, receipt_key)?)
                     .await?
                     .map(|t| t.value);
                 (false, latest)
@@ -1025,7 +1058,7 @@ impl LifecycleDesk {
                 let latest_watermark = self
                     .records
                     .receipt_watermarks()
-                    .read(&self.records.receipt_watermark_key(&pool)?)
+                    .read(&self.records.receipt_watermark_key(pool)?)
                     .await?
                     .map_or(i64::MIN, |t| t.value);
                 receipt_key.check_admission(now_millis, self.max_future_skew_millis, latest_watermark)?;
@@ -1056,7 +1089,12 @@ impl LifecycleDesk {
     /// idempotent against what it finds.
     async fn dispatch(&self, pool: &Pool, act: LifecycleAct) -> Result<LifecycleOutcome> {
         match act {
+            LifecycleAct::RetirePool { pool } => {
+                let position = self.records.retire_route_pool(&self.cell, &pool).await?;
+                Ok(LifecycleOutcome::PoolRetired { pool, position })
+            }
             LifecycleAct::MovePool { name, db, to_pool } => {
+                self.records.reserve_route_move(&self.cell, name.as_str(), pool, &to_pool, db).await?;
                 let moved = self
                     .dispatcher
                     .dispatch(pool, LifecycleAct::MovePool { name: name.clone(), db, to_pool: to_pool.clone() })
@@ -1251,6 +1289,24 @@ mod tests {
         async fn read(&self, _pool: &Pool, read: LifecycleRead) -> Result<LifecycleReadAnswer> {
             panic!("unexpected read {read:?}")
         }
+    }
+
+    #[tokio::test]
+    async fn pool_retirement_retries_share_one_receipt_and_event() {
+        let cell = Cell::new("c1");
+        let pool = Pool::new("p1");
+        let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
+        let dispatcher = Arc::new(CountingDispatcher(AtomicUsize::new(0)));
+        let desk = LifecycleDesk::new(cell.clone(), records.clone(), HistoryPolicy::default(), 30_000,
+            Arc::new(AllowAll), dispatcher.clone());
+        let key = ReceiptKey { issued_at_millis: 1_000, principal: "retire-pool:caller".into(), key: "one".into() };
+
+        let expected = LifecycleOutcome::PoolRetired { pool: pool.clone(), position: crate::records::RoutePosition(1) };
+        let (first, retry) = tokio::join!(desk.retire_pool(pool.clone(), &key, 1_000), desk.retire_pool(pool, &key, 1_001));
+        assert_eq!(first.unwrap(), expected);
+        assert_eq!(retry.unwrap(), expected);
+        assert_eq!(records.route_tip(&cell).await.unwrap(), crate::records::RoutePosition(1));
+        assert_eq!(dispatcher.0.load(Ordering::SeqCst), 0);
     }
 
     #[tokio::test]

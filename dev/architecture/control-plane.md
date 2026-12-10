@@ -95,17 +95,32 @@ The surfaces render it typed: `rtdb.data.v1` `Refusal.moved`, `rtdb.error.v1` `E
 
 ### The route journal and feed
 
-Every change of the route register is one entry of the cell's route journal (`rtdb_cell::records` `RouteEntry`, register family `route-journal`, wave 46 R14), at the position after the journal's newest, and the register is written only by settling entries in position order (`ControlRecords::transit_route`).
-The store has single-key CAS, so the entry is the commit point and the route slot its projection:
-- a writer settles the tip, decides its step against the route as it then stands, and creates its entry at tip + 1, so no entry is ever skipped and each is decided against every entry below it;
-- an entry names the exact slot state it applies over (`RoutePrior`): a route state carries the position that wrote it, and a claim first leaves a vacancy with a fresh nonce, so settling is idempotent and a late settler never applies an entry over a later state;
-- a route record (`RouteRecord`, route family format 3) names its database, pool, claim incarnation, generation and position; the old `claimant` is gone.
-A claim journals `Claimed` (generation 1), a pool move or operator re-route `Moved` (the next generation), and disposal's forget `Gone`; a rebind of a name to another database and a declared loss's succession journal the old database's `Gone` and the new one's `Claimed`.
-A dropped database's route stays until its disposal forgets it, so the journal's `Gone` comes at disposal, not at the drop.
-The journal keeps its newest 2^20 entries: each append raises the bounds' floor towards that window (`route-journal-bounds`) before it deletes at most four entries below it, and raises the bounds' `through`, a lower bound of the tip from which the tip is found by listing.
-`rtdb.cell.v1` `RouteChanges(after, limit)` pages the journal after an exclusive cursor: consecutive positions, `RouteCursorExpired { floor }` below the floor, `InvalidRequest` past the tip.
-`RouteSnapshot` pages the route register; its first page settles the tip and reports that position, from which the feed is followed, and every listed route carries its own position so a reader applies only later changes.
-Both are polls any node of any pool of the cell answers, each authorised on its own under Read on the cell: a capability chain of the cell whose coverage is the whole cell (`AccessTarget::Cell`) with `Right::Read`; nothing narrower, and no configured principal, reads them.
+Every change of the route register is one entry of the cell's route journal at the position after its settled tip.
+The control process accepts the entry by CAS on the permanent, cell-admin journal tip, then settles its route or closure projection and publishes the immutable feed entry.
+The next append must settle the predecessor and compare against the tag used to decide against it, even when a delayed request outlives the feed's retention window.
+An entry names the exact state it applies over, so repeating settlement cannot overwrite a later state.
+Pool nodes forward route claims and loss succession to control over the cell peer protocol, which derives the source pool from the live node's certificate.
+Protected route CAS and deletion stay with control.
+Pool readers can discover members of the reserved control pool through a read-only grant on that pool's self-owned records.
+
+Claimed starts a route at generation 1, Moved advances its generation, and Gone ends it.
+Dropped routes stay until disposal forgets them.
+Rebinding and loss succession publish Gone and then Claimed, with the successor already admitted in the slot as part of the Gone decision.
+A lifecycle pool move publishes MoveReserved before sealing the source and replaces that reservation with the destination route on Moved.
+The reservation leaves reads routed to the source and makes the destination ineligible for retirement until the move completes.
+
+`rtdb.cell.v1.Cell/RetirePool` requires a cell-wide capability expressly granting `retire-pool` and refuses a supplied writer epoch.
+The serving node presents the client chain and its proved key to control, which verifies the chain under the current cell roots and executes the act on its lifecycle desk.
+The successful reply is kept in the target pool's lifecycle receipts and reports the closure event's position.
+A route or outstanding admission naming the pool causes `PoolNotEmpty` and no closure.
+An empty scan and a competing claim or move reservation use the same journal CAS tag, so the winner determines whether the pool closes or accepts the incoming route.
+Once closed, a pool name is permanently unavailable to new claims and moves in, which return `PoolClosed`.
+
+`RouteChanges(after, limit)` pages consecutive feed positions after an exclusive cursor, returning `RouteCursorExpired { floor }` below retention and `InvalidRequest` past the tip.
+The latest committed entry can be read from the CAS register if control stopped before publishing it.
+The journal retains the newest 2^20 entries and advances its floor before trimming.
+`RouteSnapshot` starts from a settled journal position, then pages routes and permanent pool closures with their own positions so the reader can resume after the snapshot position.
+Both polls require Read on the whole cell.
 
 ## Suspension, row deadlines, pool feed, and shards
 

@@ -10,16 +10,18 @@ pub enum Right {
     ReadFootprint = 3,
     ReadProtected = 4,
     ReadPublicRoots = 5,
+    RetirePool = 6,
 }
 
 impl Right {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Read,
         Self::Write,
         Self::HandoffWriter,
         Self::ReadFootprint,
         Self::ReadProtected,
         Self::ReadPublicRoots,
+        Self::RetirePool,
     ];
 }
 
@@ -28,7 +30,7 @@ pub struct RightSet(u8);
 
 impl RightSet {
     pub const NONE: Self = Self(0);
-    pub const ALL: Self = Self((1 << 6) - 1);
+    pub const ALL: Self = Self((1 << 7) - 1);
     pub const DATABASE_ALL: Self = Self::only(Right::Read)
         .with(Right::Write)
         .with(Right::ReadFootprint)

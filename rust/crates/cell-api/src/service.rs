@@ -36,9 +36,9 @@ use tonic_prost::ProstCodec;
 use tower::Service;
 
 use crate::protocol::{
-    RefusalEffect, Verb, WatchRequest, WatchSubscription, proto,
+    RefusalEffect, Verb, WatchRequest, WatchSubscription, anomaly_refusal, proto,
     status::{
-        cancelled_status, forbidden_status, status_from_anomaly, status_from_external, status_from_refusal,
+        RefusalVerbExt, cancelled_status, forbidden_status, status_from_anomaly, status_from_external, status_from_refusal,
         unauthorized_status, unsupported_status,
     },
     verbs, watch_bytes_refusal, watch_memory, watch_subscription_refusal,
@@ -59,6 +59,7 @@ pub struct CellRoutes {
     pub lifecycle: Option<Arc<PoolLifecycle>>,
     /// The directory reads and the watch session.
     pub heads: Option<Arc<NodeHeads>>,
+    pub pool_retirement: Option<Arc<rtdb_cell::control::ControlLifecycleClient>>,
 }
 
 struct Inner {
@@ -91,7 +92,7 @@ impl AdmittedRoutes for CellService {
             cell_paths::HEADS | cell_paths::SEALS_AFTER | cell_paths::RESTORE_CHAIN | cell_paths::FORK_FILTER_OPENING
             | cell_paths::GRANT_ROOTS | cell_paths::FEED_POSITION | cell_paths::POOL_WATCH | cell_paths::POOL_HEAD_REPLAY
             | cell_paths::ARMED_DEADLINES | cell_paths::FIRED_DEADLINES | cell_paths::SERVING_SCOPE | cell_paths::ROUTE | cell_paths::ROUTE_CHANGES | cell_paths::ROUTE_SNAPSHOT | cell_paths::POOL_ENVELOPE | cell_paths::CONFIRM_SCOPES | cell_paths::CREATE
-            | cell_paths::DROP
+            | cell_paths::DROP | cell_paths::RETIRE_POOL
             | cell_paths::FORK | cell_paths::DISCARD_FORK | cell_paths::ATTACH | cell_paths::RESTORE
             | cell_paths::SEAL_TERMINAL | cell_paths::BIND_SOURCE | cell_paths::UNBIND_SOURCE | cell_paths::SUSPEND
             | cell_paths::READ_SUSPENSION | cell_paths::RESUME => Some(Route::Ordinary),
@@ -299,6 +300,41 @@ impl CellService {
         Ok(Response::new(run(&admitted, verbs::pool_envelope(&backend, body), RefusalEffect::NotApplied).await??))
     }
 
+    /// Admit the pool lifecycle grant and forward the act to the control process.
+    async fn retire_pool(&self, request: Request<proto::RetirePoolRequest>) -> Result<Response<proto::RetirePoolReply>, Status> {
+        use proto::{Empty, refusal::Reason, retire_pool_reply::Outcome};
+
+        let admitted = Admitted::of(&request)?;
+        let chain = request.metadata().get(rtdb_auth::CAPABILITY_CHAIN_HEADER).map(|value| value.as_encoded_bytes().to_vec());
+        let body = request.into_inner();
+        let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
+        let mut handed_off = false;
+        let result = async {
+            if body.writer_epoch.is_some() {
+                return Err(Reason::InvalidRequest(Empty {}));
+            }
+            let capability = admitted.principal().capability().filter(|capability| {
+                capability.leaf().admits_pool_retirement() && capability.check(self.0.wall.now()).is_ok()
+            }).ok_or(Reason::Unauthorized(Empty {}))?;
+            let chain = chain.ok_or(Reason::Unauthorized(Empty {}))?;
+            let pool = rtdb_cell::peer::data_pool(&body.pool).map_err(|error| {
+                anomaly_refusal(&error).unwrap_or(Reason::InvalidRequest(Empty {}))
+            })?;
+            let backend = self.0.routes.pool_retirement.as_ref().ok_or(Reason::Unsupported(proto::refusal::Unsupported {
+                feature: "RetirePool".into(),
+            }))?;
+            handed_off = true;
+            let position = backend.retire(pool, body.retry_key, chain, capability.subject_key()).await
+                .map_err(|error| anomaly_refusal(&error).unwrap_or(Reason::Unavailable(Empty {})))?;
+            Ok(proto::PoolRetired { pool: body.pool, position: position.0 })
+        };
+        let outcome = match run(&admitted, result, lifecycle_effect(Verb::RetirePool)).await? {
+            Ok(retired) => Outcome::Retired(retired),
+            Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::RetirePool, reason, handed_off)),
+        };
+        Ok(Response::new(proto::RetirePoolReply { outcome: Some(outcome) }))
+    }
+
     /// The cell's route changes after an exclusive cursor, under Read on the cell.
     async fn route_changes(&self, request: Request<proto::RouteChangesRequest>) -> Result<Response<proto::RouteChangesReply>, Status> {
         let admitted = Admitted::of(&request)?;
@@ -504,6 +540,7 @@ impl Service<http::Request<Body>> for CellService {
                 unary!(service, request, serving_scope, proto::ServingScopeRequest, proto::ServingScopeReply)
             }
             cell_paths::ROUTE => unary!(service, request, database_route, proto::RouteRequest, proto::RouteReply),
+            cell_paths::RETIRE_POOL => unary!(service, request, retire_pool, proto::RetirePoolRequest, proto::RetirePoolReply),
             cell_paths::ROUTE_CHANGES => {
                 unary!(service, request, route_changes, proto::RouteChangesRequest, proto::RouteChangesReply)
             }

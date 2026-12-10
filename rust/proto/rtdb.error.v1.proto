@@ -145,6 +145,8 @@ enum ErrorKind {
   // The batch arms a row deadline on a row absent at its commit time (never put, removed, or expired). Nothing was
   // applied, and the same batch is refused again.
   ERROR_KIND_CONFLICT_ROW_ABSENT = 120;
+  ERROR_KIND_CONFLICT_POOL_NOT_EMPTY = 121;
+  ERROR_KIND_CONFLICT_POOL_CLOSED = 122;
 }
 
 // The dimension of an overload refusal (Logkeeper endgame SPEC §11.1); carried only when Error.kind is

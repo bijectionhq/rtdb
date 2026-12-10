@@ -96,6 +96,8 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
             | ConflictKind::Erased { .. }
             | ConflictKind::Expired
             | ConflictKind::RowAbsent
+            | ConflictKind::PoolNotEmpty
+            | ConflictKind::PoolClosed
             | ConflictKind::ShardStale
             | ConflictKind::ShardLate
             | ConflictKind::ShardAnchorElsewhere => SqlState("XX000"),
@@ -237,6 +239,8 @@ mod tests {
             ConflictKind::Erased { unit: b"u".to_vec() },
             ConflictKind::Expired,
             ConflictKind::RowAbsent,
+            ConflictKind::PoolNotEmpty,
+            ConflictKind::PoolClosed,
             ConflictKind::ShardStale, ConflictKind::ShardLate,
             ConflictKind::ShardAnchorElsewhere,
         ] {

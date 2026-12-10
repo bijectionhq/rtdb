@@ -404,6 +404,11 @@ impl Agent {
         // The agent's `Admission` bounds the node's residency (memory, opens, writes in flight); the tenancy
         // registry adds none of its own.
         let tenancies = Arc::new(crate::residency::Residency::new(usize::MAX, usize::MAX));
+        let route_control = Arc::new(crate::control::ControlLifecycleClient::new(
+            registers.control_records(),
+            crate::peer::Dialer::new(identity.clone(), crate::control::ACT_TIMEOUT, Arc::clone(&wall))?,
+            Arc::clone(&wall),
+        ));
         let residency = Arc::new_cyclic(|me| {
             presence.bind_residency(me.clone());
             let seats = Arc::new(Seats::new(SeatsParts {
@@ -415,7 +420,8 @@ impl Agent {
             let node_heads = Arc::new(NodeHeads::new(heads, Arc::clone(&seats), Arc::clone(&logs.pools), Arc::clone(&monotonic)));
             let reporter = crate::due_runner::CellDueReporter::new(registers.clone(), pool.clone(), presence.node().as_str());
             let acts = Arc::new(LifecycleActs::new(
-                cell_id.clone(), pool.clone(), Arc::clone(&tenancies), registers.control_records(), reporter, node_heads,
+                cell_id.clone(), pool.clone(), Arc::clone(&tenancies),
+                registers.control_records().with_route_control(route_control), reporter, node_heads,
             ));
             Residency::new(
                 me.clone(), Arc::clone(&monotonic), acts, seats, presence.clone(), standing, databases.clone(),

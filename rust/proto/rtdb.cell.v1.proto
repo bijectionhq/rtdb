@@ -1325,6 +1325,28 @@ message RouteReply {
 // delivered every change through a position, the table equals the route
 // register at that position.
 
+// RetirePool: a cell-wide retire-pool capability is required.
+message RetirePoolRequest {
+  string pool = 1;
+  // 16 to 64 bytes, starting with positive big-endian issued_at milliseconds.
+  bytes retry_key = 2;
+  // Any presence is refused. Pool retirement has no writer epoch.
+  optional uint64 writer_epoch = 3;
+}
+
+message PoolRetired {
+  string pool = 1;
+  // Position of the pool_closed event, also returned on replay.
+  uint64 position = 2;
+}
+
+message RetirePoolReply {
+  oneof outcome {
+    PoolRetired retired = 1;
+    rtdb.data.v1.Refusal refusal = 2;
+  }
+}
+
 message RouteChangesRequest {
   // The exclusive resume cursor: the position of the last change applied, or 0
   // before the first change of the cell.
@@ -1353,11 +1375,13 @@ message RouteChangesPage {
   repeated RouteChange changes = 1;
 }
 
-// One change of one database's route.
+// One change in the cell's route journal.
 message RouteChange {
   // Its journal position: the resume cursor once it is applied.
   uint64 position = 1;
+  // Empty for a pool closure.
   bytes database_id = 2;
+  // Zero for a pool closure.
   // RTDB's route generation after the change: 1 for a claim, one more for each
   // move; a Gone carries the generation of the route that ended.
   uint64 route_generation = 3;
@@ -1370,6 +1394,9 @@ message RouteChange {
     // its name passed to another database (a rebind, or a declared loss's
     // successor). No pool holds it for this cell any more.
     RouteGone gone = 6;
+    RoutePoolClosed pool_closed = 7;
+    // The destination is reserved. The database still routes to from_pool.
+    RouteMoveReserved move_reserved = 8;
   }
 }
 
@@ -1386,16 +1413,25 @@ message RouteGone {
   string from_pool = 1;
 }
 
+message RoutePoolClosed {
+  string pool = 1;
+}
+
+message RouteMoveReserved {
+  string from_pool = 1;
+  string to_pool = 2;
+}
+
 message RouteCursorExpired {
   // The oldest retained position: a cursor of floor - 1 or more resumes.
   uint64 floor = 1;
 }
 
 // RouteSnapshot: one page of the route register, under the same authority as
-// RouteChanges. The first page (no continuation) settles the journal's newest
-// change and reports its position; every later page carries that same
-// position. A page lists routes in the register's key order (by a hash of the
-// database name), at most limit keys examined.
+// RouteChanges. The first page reports a settled journal position; every
+// later page carries that same position. Pages list routes in register key
+// order (by a hash of the database name), followed by permanent pool
+// closures in pool key order, at most limit keys examined per page.
 
 message RouteSnapshotRequest {
   optional bytes continuation = 1;
@@ -1414,10 +1450,17 @@ message RouteSnapshotPage {
   // Follow RouteChanges from after = position once the listing completes.
   uint64 position = 1;
   repeated RoutedDatabase routes = 2;
+  // Permanent closures, including those older than the journal retention window.
+  repeated ClosedRoutePool closed_pools = 5;
   oneof remainder {
     bytes continuation = 3;
     rtdb.data.v1.Empty complete = 4;
   }
+}
+
+message ClosedRoutePool {
+  string pool = 1;
+  uint64 position = 2;
 }
 
 message RoutedDatabase {
@@ -1693,6 +1736,7 @@ service Cell {
   rpc FiredDeadlines(FiredDeadlinesRequest) returns (FiredDeadlinesReply);
   rpc ServingScope(ServingScopeRequest) returns (ServingScopeReply);
   rpc Route(RouteRequest) returns (RouteReply);
+  rpc RetirePool(RetirePoolRequest) returns (RetirePoolReply);
   rpc RouteChanges(RouteChangesRequest) returns (RouteChangesReply);
   rpc RouteSnapshot(RouteSnapshotRequest) returns (RouteSnapshotReply);
   rpc PoolEnvelope(PoolEnvelopeRequest) returns (PoolEnvelopeReply);

@@ -24,6 +24,8 @@ pub struct PlacedOptions {
     /// A pool member's data routes; absent, the data service serves this node's catalog only.
     #[cfg(feature = "multi")]
     pub pool_data: Option<rtdb_data_api::PoolData>,
+    #[cfg(feature = "multi")]
+    pub pool_retirement: Option<Arc<rtdb_cell::control::ControlLifecycleClient>>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -163,6 +165,8 @@ impl ServerDriver {
             exact_replicas,
             #[cfg(feature = "multi")]
             pool_data,
+            #[cfg(feature = "multi")]
+            pool_retirement,
         } = placed;
         let mut services = NodeServices { execution_observer: Some(metrics.clone()), tracer,
             ..crate::node_assembly::local_services(authority, auth.clone(), metrics.clone()) };
@@ -279,7 +283,9 @@ impl ServerDriver {
                     None => rtdb_data_api::DataRoutes::Catalog,
                 }, admission.chains().cloned());
                 let cell = rtdb_cell_api::CellService::new(
-                    rtdb_cell_api::CellRoutes { lifecycle: config.adapter_lifecycle.clone(), heads: config.adapter_heads.clone() },
+                    rtdb_cell_api::CellRoutes {
+                        lifecycle: config.adapter_lifecycle.clone(), heads: config.adapter_heads.clone(), pool_retirement,
+                    },
                     admission.chains().cloned(),
                     Arc::clone(effects.wall()),
                 );

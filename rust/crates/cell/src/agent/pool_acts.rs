@@ -68,7 +68,7 @@ impl ActDispatcher for PoolActs {
         match acts.act(act.clone()).await {
             Ok(outcome) => Ok(outcome),
             Err(error) if error.is_not_here() && act.follows_pool_writer() => {
-                let db = act.db();
+                let Some(db) = act.db() else { return Err(error) };
                 let mut last_error = error;
                 for _ in 0..3 {
                     let Some((_, Place::Writer(writer))) = acts.locate(db).await? else {

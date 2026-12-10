@@ -40,6 +40,7 @@ fn all_verbs() -> Vec<Verb> {
         Verb::RouteChanges,
         Verb::RouteSnapshot,
         Verb::PoolEnvelope,
+        Verb::RetirePool,
         Verb::ConfirmScopes,
         Verb::WatchSession,
         Verb::Create,
@@ -179,6 +180,8 @@ fn all_reasons() -> Vec<Reason> {
         Reason::Erased(refusal::Erased { mutation_index: Some(0), unit: b"subject".to_vec().into() }),
         Reason::Expired(refusal::Expired { mutation_index: Some(0) }),
         Reason::RowAbsent(refusal::RowAbsent { mutation_index: Some(0) }),
+        Reason::PoolNotEmpty(Empty {}),
+        Reason::PoolClosed(Empty {}),
         Reason::Internal(Empty {}),
         Reason::Cancelled(Empty {}),
     ]

@@ -61,6 +61,9 @@ impl BoundHeads {
         Ok(proto::RouteSnapshotPage {
             position: page.position.0,
             routes: page.routes.iter().map(wire_route).collect(),
+            closed_pools: page.closed_pools.into_iter().map(|closed| proto::ClosedRoutePool {
+                pool: closed.pool.to_string(), position: closed.position.0,
+            }).collect(),
             remainder: Some(remainder),
         })
     }
@@ -68,18 +71,27 @@ impl BoundHeads {
 
 fn wire_change(entry: &RouteEntry) -> proto::RouteChange {
     use proto::route_change::Change;
-    let RouteEvent::Route { database, generation, change, .. } = &entry.event;
-    let change = match change {
-        RouteChange::Claimed { pool } => Change::Claimed(proto::RouteClaimed { to_pool: pool.to_string() }),
-        RouteChange::Moved { from, to } => Change::Moved(proto::RouteMoved { from_pool: from.to_string(), to_pool: to.to_string() }),
-        RouteChange::Gone { pool } => Change::Gone(proto::RouteGone { from_pool: pool.to_string() }),
+    let (database_id, route_generation, change) = match &entry.event {
+        RouteEvent::Route { database, generation, change, .. } => {
+            let change = match change {
+                RouteChange::Claimed { pool } => Change::Claimed(proto::RouteClaimed { to_pool: pool.to_string() }),
+                RouteChange::Moved { from, to } => Change::Moved(proto::RouteMoved {
+                    from_pool: from.to_string(), to_pool: to.to_string(),
+                }),
+                RouteChange::Gone { pool } | RouteChange::Replaced { from: pool, .. } => {
+                    Change::Gone(proto::RouteGone { from_pool: pool.to_string() })
+                }
+                RouteChange::MoveReserved { from, to } => Change::MoveReserved(proto::RouteMoveReserved {
+                    from_pool: from.to_string(), to_pool: to.to_string(),
+                }),
+            };
+            (Bytes::copy_from_slice(database.0.as_bytes()), generation.0, change)
+        }
+        RouteEvent::PoolClosed { pool } => {
+            (Bytes::new(), 0, Change::PoolClosed(proto::RoutePoolClosed { pool: pool.to_string() }))
+        }
     };
-    proto::RouteChange {
-        position: entry.position.0,
-        database_id: Bytes::copy_from_slice(database.0.as_bytes()),
-        route_generation: generation.0,
-        change: Some(change),
-    }
+    proto::RouteChange { position: entry.position.0, database_id, route_generation, change: Some(change) }
 }
 
 fn wire_route(route: &RouteRecord) -> proto::RoutedDatabase {

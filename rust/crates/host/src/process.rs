@@ -478,7 +478,12 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
             &settings.identity, Arc::clone(&membership), Arc::clone(effects.wall()),
         )?)),
     };
-    let placed = PlacedOptions { pool_data: Some(pool_data), ..Default::default() };
+    let pool_retirement = Arc::new(rtdb_cell::control::ControlLifecycleClient::new(
+        settings.registers.control_records(),
+        rtdb_cell::peer::Dialer::new(settings.identity.clone(), rtdb_cell::control::ACT_TIMEOUT, Arc::clone(effects.wall()))?,
+        Arc::clone(effects.wall()),
+    ));
+    let placed = PlacedOptions { pool_data: Some(pool_data), pool_retirement: Some(pool_retirement), ..Default::default() };
     let session_state = session_state_keyring(&domain.session_state).await?;
     let (server, server_driver) = Box::pin(ServerDriver::open_placed_application(
         settings.configuration, settings.allocation_limit_bytes, memory, placed, session_state, effects.clone(),

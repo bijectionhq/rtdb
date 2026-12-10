@@ -37,6 +37,7 @@ const REQUEST_WITHIN: Duration = Duration::from_secs(10);
 /// The TLS server name a peer dials. Peers are verified by their certificate's URI SAN, never by DNS name.
 const PEER_SERVER_NAME: &str = "rtdb-peer";
 
+use rtdb_store::register::{Db, Pool};
 use rtdb_value::coord::DatabaseId;
 
 /// The name the node's catalog attaches a database id under, and the key `rank` orders candidates by: its simple hex.
@@ -111,6 +112,12 @@ pub enum Request {
     Read(crate::lifecycle::desk::LifecycleRead),
     /// An operator: one admin request to the control process (`control`).
     Admin(crate::admin::Request),
+    /// The client front forwards the chain and the key proved on its TLS connection.
+    RetirePool { pool: Pool, retry_key: Vec<u8>, chain: Vec<u8>, proved_key: rtdb_crypto::KeyDigest },
+    /// A node requests a route claim for its certified pool.
+    ClaimRoute { name: String, db: Db, vacant: bool },
+    /// A node completes a declared loss's route succession in its certified pool.
+    SucceedRoute { name: String, lost: Db, successor: Db },
     /// The control process wakes a node's trust-root follower after publishing the cell's grant root set `version`.
     RootsRotated { version: u64 },
     DisposeRegisters { key: String },
@@ -173,13 +180,15 @@ pub fn admits(own: &PoolAddress, peer: &Certified, request: &Request) -> bool {
     match request {
         Request::Takeover { .. } | Request::SealHandoff { .. } | Request::Adapter { .. } | Request::ShardPort { .. } =>
             !own.is_control() && peer.scope.same_pool(own),
-        Request::DisposeRegisters { .. } => own.is_control() && data_pool(peer.scope.pool()).is_ok(),
+        Request::DisposeRegisters { .. } | Request::RetirePool { .. }
+        | Request::ClaimRoute { .. } | Request::SucceedRoute { .. } =>
+            own.is_control() && data_pool(peer.scope.pool()).is_ok(),
         Request::RootsRotated { version } => !own.is_control() && peer.scope.is_control() && *version > 0,
         Request::Admin(crate::admin::Request::RotateGrantRoot { .. }) =>
             own.is_control() && (peer.scope.is_control() || data_pool(peer.scope.pool()).is_ok()),
         // Control dispatches any lifecycle act or read; a pool node forwards only pool-hosted acts
         // (never control-only operator repairs) and reads to the holding writer of its own pool.
-        Request::Act(act) => !own.is_control()
+        Request::Act(act) => !own.is_control() && act.db().is_some()
             && (peer.scope.is_control() || (peer.scope.same_pool(own) && act.follows_pool_writer())),
         Request::Read(_) => !own.is_control() && (peer.scope.is_control() || peer.scope.same_pool(own)),
         Request::Move { .. } | Request::Drain | Request::Admin(_) => peer.scope.is_control(),

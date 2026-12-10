@@ -2350,6 +2350,10 @@ message Refusal {
     Expired expired = 70;
     RowAbsent row_absent = 71;
     IndexBuilding index_building = 72;
+    // DEFINITE: a route register entry still names the pool requested for retirement.
+    Empty pool_not_empty = 73;
+    // DEFINITE: a route claim or move targets a permanently closed pool.
+    Empty pool_closed = 74;
   }
   // A retained change feed masks a group an admitted erase covers; it never
   // refuses it.

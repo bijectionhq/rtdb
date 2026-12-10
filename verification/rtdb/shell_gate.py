@@ -492,11 +492,35 @@ class ShellTests(unittest.TestCase):
     def test_the_route_journal_never_skips_or_reapplies_a_route_change(self):
         self.check_rejected_replacements(
             "route-journal", "a route change settles the journal's tip before it decides its step",
-            "let tip = self.settle_route_tip(cell).await?;\n            let slot", ("let tip = self.route_tip(cell).await?;\n            let slot",),
+            "let (tip, observed) = self.settled_route_tip(cell).await?;\n            let slot",
+            ("let (tip, observed) = (self.route_tip(cell).await?, None);\n            let slot",),
         )
         self.check_rejected_replacements(
             "route-journal", "a route change is journalled at the position after the settled tip",
-            "position: tip.next(),", ("position: tip,", "position: tip.next().next(),"),
+            "position: tip.next(),\n                event: RouteEvent::Route",
+            ("position: tip,\n                event: RouteEvent::Route",
+             "position: tip.next().next(),\n                event: RouteEvent::Route"),
+        )
+        self.check_rejected_replacements(
+            "route-journal", "an append compares against the permanent tip tag",
+            "let tag = observed.map(|bounds| &bounds.tag);", ("let tag = None;",),
+        )
+        self.check_rejected_replacements(
+            "route-journal", "a snapshot advances to the accepted tip only after publication",
+            "read(&self.route_entry_key(cell, entry.position)?).await?.is_some() {",
+            ("read(&self.route_entry_key(cell, entry.position)?).await?.is_none() {",),
+        )
+        self.check_rejected_replacements(
+            "route-journal", "publication follows settlement",
+            "self.settle_route_entry(cell, entry).await?;", ("let _ = self.settle_route_entry(cell, entry).await;",),
+        )
+        self.check_rejected_replacements(
+            "route-journal", "the floor is committed before trimming from it",
+            "self.trim_route_journal(cell, floor).await?;", ("self.trim_route_journal(cell, entry.position).await?;",),
+        )
+        self.check_rejected_replacements(
+            "route-journal", "a pending tip is emitted only at the next feed position",
+            "&& entry.position == expected", ("&& entry.position >= expected",),
         )
         self.check_rejected_replacements(
             "route-journal", "a settle applies an entry only over the exact state it names",
@@ -512,16 +536,16 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             "route-journal", "a cursor below the floor is refused with the floor",
-            "-> Result<RouteChanges> {\n        let floor = self.route_bounds(cell).await?.floor;\n        if after.next() < floor {",
-            ("-> Result<RouteChanges> {\n        let floor = self.route_bounds(cell).await?.floor;\n        if after < floor {",),
+            "-> Result<RouteChanges> {\n        let bounds = self.route_bounds(cell).await?;\n        let floor = bounds.floor;\n        if after.next() < floor {",
+            ("-> Result<RouteChanges> {\n        let bounds = self.route_bounds(cell).await?;\n        let floor = bounds.floor;\n        if after < floor {",),
         )
         self.check_rejected_replacements(
             "route-journal", "the feed delivers consecutive positions and no other",
             "Some(entry) if entry.position == expected => {", ("Some(entry) => {",),
         )
         self.check_rejected_replacements(
-            "route-journal", "a snapshot's first page settles the tip it reports",
-            "None => (self.settle_route_tip(cell).await?, None),", ("None => (self.route_tip(cell).await?, None),",),
+            "route-journal", "a snapshot's first page reports a settled journal position",
+            "None => (self.snapshot_route_tip(cell).await?, None),", ("None => (self.route_tip(cell).await?, None),",),
         )
 
     def test_the_route_feed_reads_only_under_read_on_the_whole_cell(self):
@@ -1692,7 +1716,7 @@ class ShellTests(unittest.TestCase):
             ("admission checks the key against the pool's watermark before it writes a receipt or dispatches",
              "receipt_key.check_admission(now_millis, self.max_future_skew_millis, watermark)?;", ""),
             ("admission checks the key against the pool's watermark before it writes a receipt or dispatches",
-             "let confirmed_watermark = self\n            .records\n            .receipt_watermarks()\n            .read(&self.records.receipt_watermark_key(&pool)?)\n            .await?\n            .map_or(i64::MIN, |t| t.value);",
+             "let confirmed_watermark = self\n            .records\n            .receipt_watermarks()\n            .read(&self.records.receipt_watermark_key(pool)?)\n            .await?\n            .map_or(i64::MIN, |t| t.value);",
              "let confirmed_watermark = watermark;"),
             ("admission checks the key against the pool's watermark before it writes a receipt or dispatches",
              "let existing_view = existing.as_ref().map(|record| ExistingReceipt {\n            fingerprint_matches: record.request_fingerprint == fingerprint,",
@@ -1706,7 +1730,7 @@ class ShellTests(unittest.TestCase):
             ("a key reused for another request conflicts and a recorded outcome replays without dispatching (pure step)",
              "if let Some(outcome) = &record.outcome {", "if let Some(_outcome) = None::<&O> {"),
             ("a dispatched outcome is recorded on the key's receipt",
-             ".finish_receipt(&pool, receipt_key, fingerprint, outcome.clone())", ".finish_receipt(&pool, receipt_key, [0; 32], outcome.clone())"),
+             ".finish_receipt(pool, receipt_key, fingerprint, outcome.clone())", ".finish_receipt(pool, receipt_key, [0; 32], outcome.clone())"),
             ("a dispatched outcome is recorded on the key's receipt",
              "let recorded_view = recorded.as_ref().map(|record| ExistingReceipt {\n            fingerprint_matches: record.request_fingerprint == fingerprint,",
              "let recorded_view = recorded.as_ref().map(|record| ExistingReceipt {\n            fingerprint_matches: true,"),
@@ -1723,7 +1747,7 @@ class ShellTests(unittest.TestCase):
              "if existing.request_fingerprint != fingerprint || existing.outcome.is_some() {",
              "if existing.request_fingerprint != fingerprint {"),
             ("a receipt the refused admission created is cleaned up after the confirming read",
-             "ReceiptAdmissionStep::Expired => {\n                if created_fresh {\n                    let _ = self.records.delete_unfinished_receipt(&pool, receipt_key, fingerprint).await;\n                }",
+             "ReceiptAdmissionStep::Expired => {\n                if created_fresh {\n                    let _ = self.records.delete_unfinished_receipt(pool, receipt_key, fingerprint).await;\n                }",
              "ReceiptAdmissionStep::Expired => {\n                if created_fresh {\n                }"),
             ("a lost finish answers from the recorded winner and conflicts on a mismatched fingerprint (pure step)",
              "Some(existing) if !existing.fingerprint_matches => FinishReceiptStep::Conflict,",
@@ -1737,6 +1761,9 @@ class ShellTests(unittest.TestCase):
             ("a lost finish answers from the receipt it reads back, and an unreadable one re-checks the watermark",
              "receipt_key.check_admission(now_millis, self.max_future_skew_millis, latest_watermark)?;",
              "let _ = latest_watermark;"),
+            ("the lifecycle request and pool retirement dispatch only through the receipt wrapper",
+             "self.with_receipt(&pool, receipt_key, now_millis, fingerprint, None, async |_, _| {",
+             "work_without_receipt(async |_, _| {"),
             ("the cleanup deletes only an unfinished receipt of the same request",
              "&& existing.value.outcome.is_none()", ""),
             ("the cleanup deletes only an unfinished receipt of the same request",

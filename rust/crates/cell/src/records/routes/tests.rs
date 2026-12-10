@@ -23,8 +23,14 @@ fn changes(entries: &[RouteEntry]) -> Vec<(Db, RouteChange, RouteGeneration)> {
     entries
         .iter()
         .map(|entry| {
-            let RouteEvent::Route { database, change, generation, .. } = &entry.event;
-            (*database, change.clone(), *generation)
+            let RouteEvent::Route { database, change, generation, .. } = &entry.event else {
+                panic!("expected a database route");
+            };
+            let change = match change {
+                RouteChange::Replaced { from, .. } => RouteChange::Gone { pool: from.clone() },
+                other => other.clone(),
+            };
+            (*database, change, *generation)
         })
         .collect()
 }
@@ -39,7 +45,7 @@ impl Hints {
     }
 
     fn apply(&mut self, entry: &RouteEntry) {
-        let RouteEvent::Route { database, change, generation, .. } = &entry.event;
+        let RouteEvent::Route { database, change, generation, .. } = &entry.event else { return };
         if self.0.get(database).is_some_and(|(_, _, position)| *position >= entry.position) {
             return;
         }
@@ -47,9 +53,10 @@ impl Hints {
             RouteChange::Claimed { pool } | RouteChange::Moved { to: pool, .. } => {
                 self.0.insert(*database, (pool.clone(), *generation, entry.position));
             }
-            RouteChange::Gone { .. } => {
+            RouteChange::Gone { .. } | RouteChange::Replaced { .. } => {
                 self.0.remove(database);
             }
+            RouteChange::MoveReserved { .. } => {}
         }
     }
 
@@ -172,7 +179,8 @@ async fn an_append_raises_the_floor_only_past_the_retained_window() {
     let (records, cell) = records();
     records.bind_name(&cell, &Pool::new("p1"), "orders", db(1), RouteClaim::Claim).await.unwrap();
     let bounds = records.route_bounds(&cell).await.unwrap();
-    assert_eq!(bounds, RouteJournalBounds { floor: RoutePosition(1), through: RoutePosition(1) });
+    assert_eq!(bounds.floor, RoutePosition(1));
+    assert_eq!(bounds.through, RoutePosition(1));
 }
 
 #[tokio::test]
@@ -210,7 +218,7 @@ async fn a_snapshot_followed_by_the_feed_equals_the_route_register() {
 }
 
 #[tokio::test]
-async fn a_snapshot_settles_an_entry_its_writer_left_unsettled() {
+async fn a_snapshot_starts_at_a_settled_position_while_a_control_cas_is_pending() {
     let (records, cell) = records();
     let pool = Pool::new("p1");
     let key = records.route_key_str(&cell, "orders").unwrap();
@@ -227,12 +235,17 @@ async fn a_snapshot_settles_an_entry_its_writer_left_unsettled() {
             prior: RoutePrior::Vacant { nonce },
         },
     };
-    records.route_journal().create(&records.route_entry_key(&cell, entry.position).unwrap(), &entry).await.unwrap();
-    assert!(records.read_route(&cell, "orders").await.unwrap().is_none(), "the writer stopped before it settled");
+    let bounds = RouteJournalBounds { floor: RoutePosition(1), through: entry.position, entry: Some(entry) };
+    records.route_journal_bounds().create(&records.route_bounds_key(&cell).unwrap(), &bounds).await.unwrap();
 
     let snapshot = records.route_snapshot(&cell, None, 16).await.unwrap();
-    assert_eq!(snapshot.position, RoutePosition(1));
-    assert_eq!(snapshot.routes.iter().map(|route| route.database).collect::<Vec<_>>(), [db(1)]);
+    assert_eq!(snapshot.position, RoutePosition::ORIGIN);
+    assert!(snapshot.routes.is_empty());
+
+    let pending = page(&records, &cell, snapshot.position, 16).await;
+    assert_eq!(changes(&pending), [(db(1), RouteChange::Claimed { pool }, RouteGeneration::FIRST)]);
+    assert_eq!(records.settle_route_tip(&cell).await.unwrap(), RoutePosition(1));
+    assert_eq!(page(&records, &cell, snapshot.position, 16).await, pending);
 }
 
 #[tokio::test]
@@ -262,4 +275,59 @@ async fn a_name_routed_to_another_pool_is_taken_and_journals_nothing() {
     let taken = records.claim_route(&cell, "orders", &Pool::new("p2"), db(2), true).await.unwrap_err();
     assert_eq!(taken.code.name, "rtdb/name-taken");
     assert_eq!(page(&records, &cell, RoutePosition(1), 16).await, []);
+}
+
+
+#[tokio::test]
+async fn pool_retirement_refuses_a_nonempty_pool_without_appending_a_closure() {
+    let (records, cell) = records();
+    let pool = Pool::new("p1");
+    records.bind_name(&cell, &pool, "orders", db(1), RouteClaim::Claim).await.unwrap();
+    records.drop_name(&pool, "orders", db(1)).await.unwrap();
+    assert_eq!(records.retire_route_pool(&cell, &pool).await.unwrap_err().code, crate::errors::POOL_NOT_EMPTY);
+    assert!(page(&records, &cell, RoutePosition(1), 16).await.is_empty());
+
+    let stamp = records.read_route(&cell, "orders").await.unwrap().unwrap().value.stamp();
+    records.forget_route(&cell, "orders", stamp).await.unwrap();
+    let retired = records.retire_route_pool(&cell, &pool).await.unwrap();
+    let entries = page(&records, &cell, RoutePosition(2), 16).await;
+    assert_eq!(entries, [RouteEntry { position: retired, event: RouteEvent::PoolClosed { pool: pool.clone() } }]);
+    let snapshot = records.route_snapshot(&cell, None, 16).await.unwrap();
+    assert_eq!(snapshot.closed_pools, [ClosedRoutePool { pool, position: retired }]);
+}
+
+#[tokio::test]
+async fn pool_retirement_loses_the_cas_to_a_concurrent_move_reservation() {
+    let (records, cell) = records();
+    let (from, to) = (Pool::new("p1"), Pool::new("p2"));
+    records.bind_name(&cell, &from, "orders", db(1), RouteClaim::Claim).await.unwrap();
+    let (tip, observed) = records.settled_route_tip(&cell).await.unwrap();
+    assert!(!records.route_pool_has_entries(&cell, &to).await.unwrap());
+    let close = RouteEntry { position: tip.next(), event: RouteEvent::PoolClosed { pool: to.clone() } };
+
+    records.reserve_route_move(&cell, "orders", &from, &to, db(1)).await.unwrap();
+    assert!(!records.append_route_entry(&cell, observed.as_ref(), &close).await.unwrap());
+    assert_eq!(records.retire_route_pool(&cell, &to).await.unwrap_err().code, crate::errors::POOL_NOT_EMPTY);
+
+    records.bind_name(&cell, &to, "orders", db(1), RouteClaim::Keep).await.unwrap();
+    assert_eq!(records.move_route(&cell, "orders", &from, &to, db(1)).await.unwrap().pool, to);
+    assert_eq!(records.retire_route_pool(&cell, &to).await.unwrap_err().code, crate::errors::POOL_NOT_EMPTY);
+}
+
+#[tokio::test]
+async fn pool_retirement_winning_the_race_refuses_move_in_and_new_claims() {
+    let (records, cell) = records();
+    let (from, to) = (Pool::new("p1"), Pool::new("p2"));
+    records.bind_name(&cell, &from, "orders", db(1), RouteClaim::Claim).await.unwrap();
+    records.retire_route_pool(&cell, &to).await.unwrap();
+    assert_eq!(
+        records.reserve_route_move(&cell, "orders", &from, &to, db(1)).await.unwrap_err().code,
+        crate::errors::POOL_CLOSED,
+    );
+    assert_eq!(
+        records.bind_name(&cell, &to, "billing", db(2), RouteClaim::Claim).await.unwrap_err().code,
+        crate::errors::POOL_CLOSED,
+    );
+    assert!(records.read_route(&cell, "billing").await.unwrap().is_none());
+    assert_eq!(records.read_route(&cell, "orders").await.unwrap().unwrap().value.pool, from);
 }

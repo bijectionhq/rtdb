@@ -33,6 +33,7 @@ pub enum Verb {
     RouteChanges,
     RouteSnapshot,
     PoolEnvelope,
+    RetirePool,
     ConfirmScopes,
     WatchSession,
     Create,
@@ -59,6 +60,7 @@ impl Verb {
                 | Self::Unhold
                 | Self::RaiseFloor
                 | Self::Handoff
+                | Self::RetirePool
                 | Self::Create
                 | Self::Drop
                 | Self::Fork

@@ -69,6 +69,9 @@ impl LifecycleActs {
     /// Runs one admitted [`LifecycleAct`] dispatched by the control process's `LifecycleDesk`.
     pub async fn act(&self, act: LifecycleAct) -> Result<LifecycleOutcome> {
         match act {
+            LifecycleAct::RetirePool { .. } => {
+                Err(Anomaly::from_code(crate::errors::CONTROL_POOL, "Only the control lifecycle desk retires a pool"))
+            }
             LifecycleAct::Create { name, db, window, class, census, source, claim } => {
                 self.create(db, &name, Created { window, class, census, source, claim }).await
             }

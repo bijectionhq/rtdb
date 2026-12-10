@@ -231,6 +231,10 @@ pub enum ConflictKind {
     /// The batch arms a row deadline on a row absent at its commit time (never put, removed, or expired): no deadline
     /// outlives its row, so none is armed without one.
     RowAbsent,
+    /// A route register entry still names the pool requested for retirement.
+    PoolNotEmpty,
+    /// A route admission targets a pool that has closed permanently.
+    PoolClosed,
     /// Home refused a shard's call: the shard's or home's epoch is no longer current, and nothing of it was applied
     /// (SHARD-v1 §4).
     ShardStale,
@@ -444,6 +448,8 @@ impl Kind {
                 | ConflictKind::Erased { .. }
                 | ConflictKind::Expired
                 | ConflictKind::RowAbsent
+                | ConflictKind::PoolNotEmpty
+                | ConflictKind::PoolClosed
                 | ConflictKind::ShardStale
                 | ConflictKind::ShardLate
                 | ConflictKind::ShardAnchorElsewhere,
@@ -579,6 +585,8 @@ impl Kind {
             Self::Conflict(ConflictKind::Erased { .. }) => "rtdb.error/conflict-erased",
             Self::Conflict(ConflictKind::Expired) => "rtdb.error/conflict-expired",
             Self::Conflict(ConflictKind::RowAbsent) => "rtdb.error/conflict-row-absent",
+            Self::Conflict(ConflictKind::PoolNotEmpty) => "rtdb.error/conflict-pool-not-empty",
+            Self::Conflict(ConflictKind::PoolClosed) => "rtdb.error/conflict-pool-closed",
             Self::Conflict(ConflictKind::ShardStale) => "rtdb.error/conflict-shard-stale",
             Self::Conflict(ConflictKind::ShardLate) => "rtdb.error/conflict-shard-late",
             Self::Conflict(ConflictKind::ShardAnchorElsewhere) => "rtdb.error/conflict-shard-anchor-elsewhere",

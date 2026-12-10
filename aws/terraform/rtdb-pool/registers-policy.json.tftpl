@@ -1,6 +1,6 @@
 {
   "node": [
-    {"Sid": "NodePoolSelfRead", "Effect": "Allow", "Action": ["s3:GetObject", "s3:ListBucket"], "Resource": ${jsonencode(concat([registers], ["${registers}/rtdb/pool/${pool}/self/*"]))}},
+    {"Sid": "NodePoolSelfRead", "Effect": "Allow", "Action": ["s3:GetObject", "s3:ListBucket"], "Resource": ${jsonencode(concat([registers], ["${registers}/rtdb/pool/${pool}/self/*", "${registers}/rtdb/pool/control/self/*"]))}},
     {"Sid": "NodePoolSelfWrite", "Effect": "Allow", "Action": ["s3:PutObject", "s3:DeleteObject"], "Resource": ${jsonencode(["${registers}/rtdb/pool/${pool}/self/*/$${aws:PrincipalTag/rtdb_node}"])}},
     {"Sid": "NodePoolCreateRead", "Effect": "Allow", "Action": ["s3:GetObject"], "Resource": ${jsonencode(["${registers}/rtdb/pool/*/pool-create/*"])}},
     {"Sid": "NodePoolCreateWrite", "Effect": "Allow", "Action": ["s3:PutObject"], "Resource": ${jsonencode(["${registers}/rtdb/pool/${pool}/pool-create/*"])}, "Condition": {"StringEquals": {"s3:if-none-match": "*"}}},
@@ -21,7 +21,7 @@
     {"Sid": "WorkerPoolSelfWrite", "Effect": "Allow", "Action": ["s3:PutObject", "s3:DeleteObject"], "Resource": ${jsonencode(["${registers}/rtdb/pool/${pool}/self/*/$${aws:PrincipalTag/rtdb_node}"])}}
   ],
   "follower": [
-    {"Sid": "FollowerPoolSelfRead", "Effect": "Allow", "Action": ["s3:GetObject", "s3:ListBucket"], "Resource": ${jsonencode(concat([registers], ["${registers}/rtdb/pool/${pool}/self/*"]))}},
+    {"Sid": "FollowerPoolSelfRead", "Effect": "Allow", "Action": ["s3:GetObject", "s3:ListBucket"], "Resource": ${jsonencode(concat([registers], ["${registers}/rtdb/pool/${pool}/self/*", "${registers}/rtdb/pool/control/self/*"]))}},
     {"Sid": "FollowerPoolSelfWrite", "Effect": "Allow", "Action": ["s3:PutObject", "s3:DeleteObject"], "Resource": ${jsonencode(["${registers}/rtdb/pool/${pool}/self/*/$${aws:PrincipalTag/rtdb_node}"])}},
     {"Sid": "FollowerPoolCreateRead", "Effect": "Allow", "Action": ["s3:GetObject"], "Resource": ${jsonencode(["${registers}/rtdb/pool/*/pool-create/*"])}},
     {"Sid": "FollowerPoolMutableRead", "Effect": "Allow", "Action": ["s3:GetObject"], "Resource": ${jsonencode(["${registers}/rtdb/pool/*/pool-mutable/*"])}},

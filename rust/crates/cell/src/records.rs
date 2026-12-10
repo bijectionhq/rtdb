@@ -7,6 +7,7 @@
 //! format-version segment (each record's format lives only in its register envelope).
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 use std::time::Duration;
 
 use futures::{StreamExt, TryStreamExt, stream};
@@ -34,7 +35,7 @@ mod routes;
 pub mod suspension;
 pub use names::{Departure, RouteClaim};
 pub use routes::{
-    ROUTE_JOURNAL_RETAINED, RouteChange, RouteChanges, RouteEntry, RouteEvent, RouteJournalBounds, RoutePosition,
+    ClosedRoutePool, ROUTE_JOURNAL_RETAINED, RouteChange, RouteChanges, RouteEntry, RouteEvent, RouteJournalBounds, RoutePosition,
     RoutePrior, RouteSlot, RouteSnapshot,
 };
 pub use suspension::{
@@ -63,8 +64,10 @@ pub enum ControlFamily {
     Route,
     /// Cell-scoped create-only route journal: one entry per change of the route register, at consecutive positions.
     RouteJournal,
-    /// Cell-scoped route journal bounds: the oldest retained position and a lower bound of the newest.
+    /// Control-owned route journal CAS tip and retention floor.
     RouteJournalBounds,
+    /// The permanent cell-scoped projection of a pool closure.
+    RoutePoolClosure,
     /// Pool-scoped name state (`Bound | Dropped | Moved | Retiring`).
     Name,
     /// Cell-scoped create-only name/birth binding.
@@ -122,10 +125,11 @@ pub enum ControlFamily {
 }
 
 impl ControlFamily {
-    pub const ALL: [Self; 30] = [
+    pub const ALL: [Self; 31] = [
         Self::Route,
         Self::RouteJournal,
         Self::RouteJournalBounds,
+        Self::RoutePoolClosure,
         Self::Name,
         Self::NameBinding,
         Self::DropEvidence,
@@ -176,7 +180,8 @@ impl ControlFamily {
         match self {
             Self::Route => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CasThenDelete, "route", 3),
             Self::RouteJournal => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, "route-journal", 1),
-            Self::RouteJournalBounds => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellMutable, WriteDiscipline::Cas, OWNER, "route-journal-bounds", 1),
+            Self::RoutePoolClosure => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::CreateOnly, OWNER, "route-pool-closure", 1),
+            Self::RouteJournalBounds => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "route-journal-bounds", 2),
             Self::Name => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "name", 2),
             Self::NameBinding => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, "name-binding", 7),
             Self::DropEvidence => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CreateThenDelete, OWNER, "dropped", 1),
@@ -1098,6 +1103,7 @@ pub enum DueItemState {
 /// Replaces hex-encoded protobuf bytes, `ReceiptFormat`, `WireReplies::encode` and `admits_fork`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum LifecycleOutcome {
+    PoolRetired { pool: Pool, position: RoutePosition },
     Created {
         database: Db,
         writer_epoch: u64,
@@ -1267,19 +1273,29 @@ pub struct PoolDomainRecord {
 #[derive(Clone)]
 pub struct ControlRecords {
     store: RegisterStore,
+    route_control: Option<Arc<crate::control::ControlLifecycleClient>>,
 }
 
 impl ControlRecords {
     pub fn new(space: RegisterSpace) -> Self {
-        Self { store: RegisterStore::new(space) }
+        Self::on(RegisterStore::new(space))
     }
 
-    pub fn on(store: RegisterStore) -> Self { Self { store } }
+    pub fn on(store: RegisterStore) -> Self { Self { store, route_control: None } }
+
+    /// Pool lifecycle writes protected routes through control, while its ordinary register writes stay local.
+    pub(crate) fn with_route_control(mut self, route_control: Arc<crate::control::ControlLifecycleClient>) -> Self {
+        self.route_control = Some(route_control);
+        self
+    }
 
     pub fn store(&self) -> &RegisterStore { &self.store }
 
     pub fn routes(&self) -> Register<RouteSlot> { self.store.family(ControlFamily::Route.declaration()) }
     pub fn route_journal(&self) -> Register<RouteEntry> { self.store.family(ControlFamily::RouteJournal.declaration()) }
+    pub fn route_pool_closures(&self) -> Register<ClosedRoutePool> {
+        self.store.family(ControlFamily::RoutePoolClosure.declaration())
+    }
     pub fn route_journal_bounds(&self) -> Register<RouteJournalBounds> {
         self.store.family(ControlFamily::RouteJournalBounds.declaration())
     }
@@ -1542,9 +1558,8 @@ impl ControlRecords {
     /// `name`'s route as the register holds it: a vacancy a claim left is no route.
     pub async fn read_route(&self, cell: &Cell, name: &str) -> Result<Option<Tagged<RouteRecord>>> {
         let key = self.route_key_str(cell, name)?;
-        Ok(self.routes().read(&key).await?.and_then(|slot| match slot.value {
-            RouteSlot::Routed(route) => Some(Tagged { value: route, tag: slot.tag }),
-            RouteSlot::Vacant { .. } => None,
+        Ok(self.routes().read(&key).await?.and_then(|slot| {
+            slot.value.routed().cloned().map(|value| Tagged { value, tag: slot.tag })
         }))
     }
 

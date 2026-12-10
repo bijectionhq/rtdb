@@ -549,7 +549,8 @@ rule RestoreDatabaseAdvancesWriterEpoch {
 
 rule PoolMoveWithinSameDomain {
     -- Pool moves stay within one storage domain, preserve Standing and SuspensionId if suspended, and stage destination-only row deadline firing before adopting the destination head.
-    -- LifecycleDesk drives MovePool in the source pool, Adopt in the destination pool, route update to the destination pool, and MarkMoved in the source pool only after the route moves.
+    -- LifecycleDesk reserves the destination through the route journal before sealing MovePool in the source pool.
+    -- It drives Adopt in the destination, publishes the route move and releases the reservation in one journal step, then drives MarkMoved in the source.
     -- The move's receipt (`LifecycleOutcome::PoolMoved`, admin reply `Routed`) stamps the route generation that names dest_pool.
     when: PoolMoved(db, dest_pool, dest_domain)
     requires: db.standing != ended and db.storage_domain == dest_domain and db.pool != dest_pool
@@ -575,8 +576,9 @@ rule RouteIsTheAuthorityForAPool {
 }
 
 entity RouteJournal {
-    -- Wave 46 R14: the cell's route journal (`route-journal/<cell>/`), one entry per change of the route register at consecutive positions from 1.
-    -- An entry is the commit point of its change; the route register is written only by settling entries, in position order.
+    -- Wave 46 R14 and R15: the cell's route journal has one entry per change at consecutive positions from 1.
+    -- A CAS on the control-owned journal tip commits one entry; settlement writes the route or closure projection, then publishes the immutable feed entry.
+    -- Only the control process mutates protected route state; nodes forward claims and succession from their certified pool.
     -- `floor` is the oldest retained position (the journal keeps the newest 2^20 entries); `tip` the newest.
     cell: String
     floor: Integer
@@ -590,10 +592,12 @@ entity RouteJournal {
 }
 
 rule RouteChangeIsJournalledAfterTheSettledTip {
-    -- Every claim, move and end of a route (bind, rebind, a declared loss's succession, a pool move, an operator re-route, disposal's forget) is one entry, created at tip + 1 only after the entry at tip is applied, and decided against the route register as it stands then.
+    -- Every claim, move and end of a route (bind, rebind, a declared loss's succession, a pool move, an operator re-route, disposal's forget) is one entry.
+    -- The CAS accepts position tip + 1 under the tag of the settled tip used to decide the step, even when older feed keys have been trimmed.
     -- The entry names the exact route state it applies over: a route state carries the position that wrote it, and a vacancy a claim leaves carries a fresh nonce, so a late or repeated settle never applies an entry twice or over a later state.
     -- A route record names its database, pool, claim incarnation, route generation and position; Claimed starts generation 1, Moved advances it, Gone keeps it.
-    -- A rebind of a name to another database, or a declared loss's succession, is a Gone of the old database followed by a Claimed of the new one.
+    -- A rebind or succession is a Gone of the old database followed by a Claimed of the new one.
+    -- The Gone commits the successor's admission in the same slot so a retirement cannot enter between the two feed events.
     when: RouteChangeJournalled(journal, position)
     requires: position == journal.tip + 1 and journal.settled == journal.tip
 
@@ -622,13 +626,14 @@ rule RouteFeedResumesWithoutGapOrRepeat {
 }
 
 rule RouteSnapshotThenFeedEqualsTheRegister {
-    -- `Cell.RouteSnapshot`'s first page settles the tip and reports its position P; every page lists routes with their own positions.
+    -- `Cell.RouteSnapshot` reports a settled position P and every page carries it.
+    -- Routes and permanent pool closures carry their own positions; a pending CAS entry is readable from the journal tip even if control stopped before publication.
     -- A reader that lists every page, then follows the feed from P and applies a change only when its position exceeds the position held for its database, holds exactly the route register once the feed has delivered through any position at or past every listed route's.
     when: RouteSnapshotStarted(journal, position)
-    requires: position == journal.tip
+    requires: position <= journal.settled
 
     ensures:
-        journal.settled = position
+        journal.settled >= position
 }
 
 rule RouteFeedReadsOnTheCell {
@@ -639,6 +644,49 @@ rule RouteFeedReadsOnTheCell {
 
     ensures:
         caller_covers_cell = true
+}
+
+enum RoutePoolState {
+    open
+    closed
+}
+
+entity RoutePool {
+    pool: String
+    -- Counts occupied routes, successor admissions, and move reservations naming this pool.
+    route_references: Integer
+    state: RoutePoolState
+
+    invariant AClosedRoutePoolIsEmpty {
+        state == closed implies route_references == 0
+    }
+}
+
+rule RetirePoolAtTheSettledRouteTip {
+    -- Cell.RetirePool requires an unexpired cell-covering retire-pool capability and refuses any writer_epoch.
+    -- It runs as a lifecycle act on the control desk, keeping the successful outcome and its journal position under the pool's retry key.
+    -- A populated pool refuses PoolNotEmpty without a closure entry.
+    -- An empty result authorizes closure only under the journal CAS tag against which the routes were examined.
+    -- PoolClosed is a permanent closure and is published in RouteChanges without a database identity.
+    -- RouteSnapshot retains closures after their journal entries expire.
+    when: PoolRetired(pool, journal, position)
+    requires: pool.state == open and pool.route_references == 0
+        and journal.settled == journal.tip and position == journal.tip + 1
+
+    ensures:
+        pool.state = closed
+        journal.tip = position
+}
+
+rule AdmitRouteToOpenPool {
+    -- Claims and move reservations refuse PoolClosed if a closure won the same CAS.
+    -- A reserved move retains the destination reference until the published move replaces it with the destination route.
+    when: RouteAdmissionJournalled(pool, journal, position)
+    requires: pool.state == open and journal.settled == journal.tip and position == journal.tip + 1
+
+    ensures:
+        pool.route_references = pool.route_references + 1
+        journal.tip = position
 }
 
 rule FireRowDeadline {

@@ -199,6 +199,22 @@ fn a_cell_wide_grant_over_every_pool_covers_a_pool_added_later() {
 }
 
 #[test]
+fn pool_members_read_control_membership_without_reading_other_data_pool_membership() {
+    for (role, sid) in [("node", "NodePoolSelfRead"), ("follower", "FollowerPoolSelfRead")] {
+        let statements = section(Some("p1"), role);
+        let read = statement(&statements, sid);
+        assert_eq!(strings(&read["Action"]), ["s3:GetObject", "s3:ListBucket"]);
+        let resources = strings(&read["Resource"]);
+        for pool in ["p1", rtdb_identity::CONTROL_POOL] {
+            let member = format!("{REGISTERS}/rtdb/pool/{pool}/self/rtdb-cell/member/n1");
+            assert!(resources.iter().any(|resource| covers(resource, &member)));
+        }
+        let other = format!("{REGISTERS}/rtdb/pool/p2/self/rtdb-cell/member/n1");
+        assert!(!resources.iter().any(|resource| covers(resource, &other)));
+    }
+}
+
+#[test]
 fn a_pool_root_writes_only_its_own_pool() {
     for name in ["node", "worker", "follower"] {
         for statement in section(Some("p1"), name) {

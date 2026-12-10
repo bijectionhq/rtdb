@@ -704,6 +704,15 @@ pub struct Leaf {
     pub access: Option<Access>,
 }
 
+impl Leaf {
+    /// A cell-wide lifecycle grant must expressly name pool retirement.
+    pub fn admits_pool_retirement(&self) -> bool {
+        self.coverage.admits(AccessTarget::Cell)
+            && self.rights.contains(Right::RetirePool)
+            && self.access.is_none_or(|access| access.contains(Access::RECOVER))
+    }
+}
+
 impl Signable for Leaf {
     const DOMAIN: &'static str = "rtdb.trust/capability-leaf/v2";
     const MAX_PAYLOAD_BYTES: usize = 8 * 1024;

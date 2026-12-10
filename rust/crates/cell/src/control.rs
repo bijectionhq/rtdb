@@ -26,7 +26,7 @@ use crate::name::DatabaseName;
 use crate::peer::{self, Answer, Dialer, Handler, Transport};
 use crate::records::{
     ControlFamily, ControlRecords, DatabaseClass, DropOrigin, DropRecord, HistoryPolicy,
-    LifecycleOutcome, NameRecord, QuarantineBound, QuarantineRecord, QuarantineStatus, ReceiptKey,
+    LifecycleOutcome, NameRecord, QuarantineBound, QuarantineRecord, QuarantineStatus, ReceiptKey, RoutePosition,
     ScopeRef, ServingScope,
 };
 use crate::registers::Registers;
@@ -54,7 +54,8 @@ struct ControlDispatcher {
 #[async_trait]
 impl ActDispatcher for ControlDispatcher {
     async fn dispatch(&self, pool: &Pool, act: LifecycleAct) -> Result<LifecycleOutcome> {
-        let key = act.db().to_string();
+        let db = act.db().ok_or_else(|| Anomaly::from_code(crate::errors::CONTROL_POOL, "This act stays on the control desk"))?;
+        let key = db.to_string();
         let mut targets: Vec<_> = self.edge.pool_candidates(pool.as_str(), &key).into_iter().take(CANDIDATES).collect();
         targets.reverse();
         let request = peer::Request::Act(act);
@@ -117,6 +118,71 @@ impl ActDispatcher for ControlDispatcher {
             Anomaly::from_code(crate::errors::NO_NODE, format!("No node of {pool} took the read on {key}"))
         }))
     }
+}
+
+/// A pool's passive forwarding port to the control lifecycle desk.
+pub struct ControlLifecycleClient {
+    records: ControlRecords,
+    dialer: Dialer,
+    wall: Arc<dyn WallClock>,
+}
+
+impl ControlLifecycleClient {
+    pub fn new(records: ControlRecords, dialer: Dialer, wall: Arc<dyn WallClock>) -> Self {
+        Self { records, dialer, wall }
+    }
+
+    pub async fn retire(
+        &self, pool: Pool, retry_key: Vec<u8>, chain: Vec<u8>, proved_key: rtdb_crypto::KeyDigest,
+    ) -> Result<RoutePosition> {
+        let request = peer::Request::RetirePool { pool: pool.clone(), retry_key, chain, proved_key };
+        match self.ask(pool.as_str(), request).await? {
+            Answer::Acted(LifecycleOutcome::PoolRetired { pool: retired, position }) if retired == pool => Ok(position),
+            other => Err(unexpected_control_answer(&other)),
+        }
+    }
+
+    pub(crate) async fn claim_route(&self, name: &str, db: Db, vacant: bool) -> Result<()> {
+        match self.ask(name, peer::Request::ClaimRoute { name: name.to_owned(), db, vacant }).await? {
+            Answer::Done => Ok(()),
+            other => Err(unexpected_control_answer(&other)),
+        }
+    }
+
+    pub(crate) async fn succeed_route(&self, name: &str, lost: Db, successor: Db) -> Result<()> {
+        match self.ask(name, peer::Request::SucceedRoute { name: name.to_owned(), lost, successor }).await? {
+            Answer::Done => Ok(()),
+            other => Err(unexpected_control_answer(&other)),
+        }
+    }
+
+    async fn ask(&self, key: &str, request: peer::Request) -> Result<Answer> {
+        let control = Pool::new(rtdb_identity::CONTROL_POOL);
+        let now = crate::wall_millis(self.wall.as_ref());
+        let live: Vec<_> = self.records.list_members(&control).await?.into_iter()
+            .filter(|member| member.is_control() && member.expires_at_millis > now)
+            .collect();
+        let ordered = rtdb_value::rendezvous::rank(
+            b"rtdb.cell.lifecycle-control.v1\0", key, &live, |member| member.rank_id(),
+        );
+        for member in ordered.into_iter().take(CANDIDATES) {
+            match self.dialer.request(member.addr(), &request).await {
+                Ok((answer, _, peer)) if peer.scope.is_control() && peer.node.to_string() == member.node.as_str() => {
+                    return match answer {
+                        Answer::Refused(error) => Err(error),
+                        other => Ok(other),
+                    };
+                }
+                Ok(_) => tracing::warn!(node = member.node.as_str(), "A control member's address answered with another identity"),
+                Err(error) => tracing::debug!(code = %error.code, node = member.node.as_str(), "A control replica did not answer a lifecycle request"),
+            }
+        }
+        Err(Anomaly::from_code(crate::errors::ACT_OUTCOME, "No live control replica answered the lifecycle request"))
+    }
+}
+
+fn unexpected_control_answer(answer: &Answer) -> Anomaly {
+    Anomaly::from_code(crate::errors::ACT_ANSWER, format!("Unexpected answer from the control lifecycle desk: {answer:?}"))
 }
 
 /// Control process hosting [`LifecycleDesk`] and routing admin acts to pool nodes.
@@ -194,6 +260,41 @@ impl ControlPlane {
         self.grant_roots.apply(version, transition).await?;
         self.push_grant_roots(version).await;
         Ok(())
+    }
+
+    async fn require_live_node(&self, peer: &Certified, pool: &Pool) -> Result<()> {
+        let now = crate::wall_millis(self.wall.as_ref());
+        if !self.desk.records().admits_pool_node(pool, now, peer).await {
+            return Err(Anomaly::from_code(crate::errors::NOT_A_NODE, "This peer is not a live member of its pool"));
+        }
+        Ok(())
+    }
+
+    async fn retire_pool(
+        &self, peer: &Certified, pool: Pool, retry_key: &[u8], chain: &[u8], proved_key: rtdb_crypto::KeyDigest,
+    ) -> Result<LifecycleOutcome> {
+        use rtdb_trust::capability::{Chain, PoolRoots};
+        use rtdb_value::{names::PoolName, timestamp::Timestamp};
+
+        let pool = peer::data_pool(pool.as_str())?;
+        PoolName::try_from(pool.as_str().to_owned())?;
+        let source_pool = PoolName::try_from(peer.scope.pool().to_owned())?;
+        self.require_live_node(peer, &Pool::new(source_pool.as_str())).await?;
+        let chain = Chain::decode_base64url(chain)?;
+        let roots = PoolRoots::new(source_pool, self.grant_root_set().await?, None);
+        let now = self.wall.now();
+        let leaf = chain.verify(&roots, proved_key, Timestamp(now.as_micros()))?;
+        if leaf.cell.as_str() != self.control.cell.as_str() || !leaf.admits_pool_retirement() {
+            return Err(Anomaly::from_code(crate::errors::ACCESS_DENIED, "A pool retirement needs its own cell grant"));
+        }
+        let issued_at_millis = retry_key.get(..8)
+            .and_then(|bytes| <[u8; 8]>::try_from(bytes).ok())
+            .map(i64::from_be_bytes)
+            .filter(|issued| *issued > 0 && (16..=64).contains(&retry_key.len()))
+            .ok_or_else(|| Anomaly::from_code(crate::errors::RETIRE_POOL_KEY, "Pool retirement needs a stamped 16- to 64-byte retry key"))?;
+        let principal = format!("retire-pool:{}", rtdb_value::ordered_hex::hex_bytes(&proved_key));
+        let key = ReceiptKey { issued_at_millis, principal, key: rtdb_value::ordered_hex::hex_bytes(retry_key) };
+        self.desk.retire_pool(pool, &key, now.as_millis()).await
     }
 
     /// Answers one admin request through [`LifecycleDesk`].
@@ -713,6 +814,45 @@ impl Handler for ControlHandler {
                     .await
                 {
                     Ok(()) => Answer::Done,
+                    Err(error) => Answer::refused(&error),
+                }
+            }
+            peer::Request::ClaimRoute { name, db, vacant } => {
+                let pool = Pool::new(peer.scope.pool());
+                let records = self.plane.desk.records();
+                let result = async {
+                    self.plane.require_live_node(&peer, &pool).await?;
+                    DatabaseName::parse(&name)?;
+                    let binding = records.name(&pool, &name).await?;
+                    if binding.as_ref().and_then(|bound| bound.value.serving()).is_some_and(|bound| bound != db) {
+                        return Err(Anomaly::from_code(crate::errors::MOVE_CONFLICT, "The pool name binds another database"));
+                    }
+                    records.claim_route(self.plane.desk.cell(), &name, &pool, db, vacant || binding.is_none()).await
+                }.await;
+                match result {
+                    Ok(()) => Answer::Done,
+                    Err(error) => Answer::refused(&error),
+                }
+            }
+            peer::Request::SucceedRoute { name, lost, successor } => {
+                let pool = Pool::new(peer.scope.pool());
+                let records = self.plane.desk.records();
+                let result = async {
+                    self.plane.require_live_node(&peer, &pool).await?;
+                    DatabaseName::parse(&name)?;
+                    if records.name(&pool, &name).await?.and_then(|bound| bound.value.serving()) != Some(successor) {
+                        return Err(Anomaly::from_code(crate::errors::MOVE_CONFLICT, "The pool name does not bind the successor"));
+                    }
+                    records.succeed_route(self.plane.desk.cell(), &pool, &name, lost, successor).await
+                }.await;
+                match result {
+                    Ok(()) => Answer::Done,
+                    Err(error) => Answer::refused(&error),
+                }
+            }
+            peer::Request::RetirePool { pool, retry_key, chain, proved_key } => {
+                match self.plane.retire_pool(&peer, pool, &retry_key, &chain, proved_key).await {
+                    Ok(outcome) => Answer::Acted(outcome),
                     Err(error) => Answer::refused(&error),
                 }
             }

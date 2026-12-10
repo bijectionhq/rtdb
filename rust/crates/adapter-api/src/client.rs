@@ -53,6 +53,7 @@ pub mod cell_paths {
     pub const FIRED_DEADLINES: &str = "/rtdb.cell.v1.Cell/FiredDeadlines";
     pub const SERVING_SCOPE: &str = "/rtdb.cell.v1.Cell/ServingScope";
     pub const ROUTE: &str = "/rtdb.cell.v1.Cell/Route";
+    pub const RETIRE_POOL: &str = "/rtdb.cell.v1.Cell/RetirePool";
     pub const ROUTE_CHANGES: &str = "/rtdb.cell.v1.Cell/RouteChanges";
     pub const ROUTE_SNAPSHOT: &str = "/rtdb.cell.v1.Cell/RouteSnapshot";
     pub const POOL_ENVELOPE: &str = "/rtdb.cell.v1.Cell/PoolEnvelope";
@@ -248,6 +249,7 @@ where
         /// The addressed pool's limits and headroom.
         pool_envelope, cell_paths::POOL_ENVELOPE, cell::PoolEnvelopeRequest, cell::PoolEnvelopeReply
     );
+    unary!(retire_pool, cell_paths::RETIRE_POOL, cell::RetirePoolRequest, cell::RetirePoolReply);
     unary!(confirm_scopes, cell_paths::CONFIRM_SCOPES, cell::ConfirmScopesRequest, cell::ConfirmScopesReply);
     unary!(create, cell_paths::CREATE, cell::CreateRequest, cell::CreateReply);
     unary!(drop_database, cell_paths::DROP, cell::DropRequest, cell::DropReply);
@@ -372,6 +374,7 @@ mod tests {
         client.route_changes(cell::RouteChangesRequest::default()).await.unwrap_err();
         client.route_snapshot(cell::RouteSnapshotRequest::default()).await.unwrap_err();
         client.pool_envelope(cell::PoolEnvelopeRequest::default()).await.unwrap_err();
+        client.retire_pool(cell::RetirePoolRequest::default()).await.unwrap_err();
         client.confirm_scopes(cell::ConfirmScopesRequest::default()).await.unwrap_err();
         client.create(cell::CreateRequest::default()).await.unwrap_err();
         client.drop_database(cell::DropRequest::default()).await.unwrap_err();
@@ -388,7 +391,7 @@ mod tests {
         assert_eq!(*paths.lock().unwrap(), [
             cell_paths::WATCH_SESSION, cell_paths::HEADS, cell_paths::SEALS_AFTER, cell_paths::RESTORE_CHAIN,
             cell_paths::FORK_FILTER_OPENING, cell_paths::GRANT_ROOTS, cell_paths::FEED_POSITION, cell_paths::POOL_WATCH,
-            cell_paths::POOL_HEAD_REPLAY, cell_paths::ARMED_DEADLINES, cell_paths::FIRED_DEADLINES, cell_paths::SERVING_SCOPE, cell_paths::ROUTE, cell_paths::ROUTE_CHANGES, cell_paths::ROUTE_SNAPSHOT, cell_paths::POOL_ENVELOPE, cell_paths::CONFIRM_SCOPES,
+            cell_paths::POOL_HEAD_REPLAY, cell_paths::ARMED_DEADLINES, cell_paths::FIRED_DEADLINES, cell_paths::SERVING_SCOPE, cell_paths::ROUTE, cell_paths::ROUTE_CHANGES, cell_paths::ROUTE_SNAPSHOT, cell_paths::POOL_ENVELOPE, cell_paths::RETIRE_POOL, cell_paths::CONFIRM_SCOPES,
             cell_paths::CREATE,
             cell_paths::DROP, cell_paths::FORK, cell_paths::DISCARD_FORK, cell_paths::ATTACH, cell_paths::RESTORE,
             cell_paths::SEAL_TERMINAL, cell_paths::BIND_SOURCE, cell_paths::UNBIND_SOURCE, cell_paths::SUSPEND,
