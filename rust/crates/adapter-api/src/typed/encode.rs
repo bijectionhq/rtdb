@@ -134,6 +134,7 @@ pub fn guard_to_wire(guard: &Guard) -> proto::Guard {
             since: *since,
         }),
         Guard::Witnessed { sealed } => Wire::Witnessed(Bytes::copy_from_slice(sealed)),
+        Guard::Answer { sealed } => Wire::Answer(Bytes::copy_from_slice(sealed)),
     };
     proto::Guard { guard: Some(guard) }
 }

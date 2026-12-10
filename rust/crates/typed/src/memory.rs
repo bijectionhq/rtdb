@@ -11,7 +11,7 @@ use rtdb_value::{
     error::{Anomaly, BusyKind, IncorrectKind, Kind},
     fork_filter::{ForkFilter, admit_fork_filter},
     labels::{DecisionVisibility, ReaderScope, RowAccess, Visibility},
-    read_token::{DerivedReadToken, TokenPayload, TokenSealer},
+    read_token::{AnswerReadToken, DerivedReadToken, TokenPayload, TokenSealer},
     row_deadline::{RowAddress, Slots},
     timestamp::Timestamp,
     unit_digest::UnitDigest,
@@ -33,7 +33,7 @@ use crate::{
         ChangeError, Evidence, ExpiryEntry, Guard, Head, HeldDeadline, Mutation, Predecessor, Refusal, RetainedReceipt,
         Submit, TableChanges, UnitVersion, Write, DeleteValidTime, SWEEP_PAGE_SIZE,
     },
-    witness::{WitnessEvidence, WitnessSelection},
+    witness::{RecordedAnswer, WitnessEvidence, WitnessSelection},
 };
 
 mod deadlines;
@@ -50,6 +50,7 @@ pub struct MemoryRead {
     pub cut: TimedCut,
     pub result: ReadResult,
     pub witnesses: Vec<Option<Vec<u8>>>,
+    pub recorded_answers: Vec<Option<Vec<u8>>>,
 }
 
 pub struct RegisteredWitness(WitnessEvidence);
@@ -249,7 +250,12 @@ impl MemoryDatabase {
             let Some(payload) = evidence.encode()? else { return Ok(None) };
             TokenSealer::new(self.id).seal::<DerivedReadToken>(0, &self.key, &payload).map(|sealed| Some(sealed.into_bytes()))
         }).collect::<Result<_>>()?;
-        Ok(MemoryRead { cut, result, witnesses })
+        let recorded_answers = result.answers.iter().zip(queries).map(|(answer, query)| {
+            let Some(answer) = RecordedAnswer::capture(cut, self.state.incarnation, scope, query, answer)? else { return Ok(None); };
+            let Some(payload) = answer.encode()? else { return Ok(None); };
+            TokenSealer::new(self.id).seal::<AnswerReadToken>(0, &self.key, &payload).map(|sealed| Some(sealed.into_bytes()))
+        }).collect::<Result<_>>()?;
+        Ok(MemoryRead { cut, result, witnesses, recorded_answers })
     }
 
     pub async fn read(&self, queries: &[Query], at: Option<u64>, scope: &ReaderScope, budget: usize, now: Timestamp) -> Result<MemoryRead> {
@@ -759,6 +765,32 @@ impl Predecessor for PredecessorView<'_> {
         witness.check_context(self.db.id, self.db.state.incarnation, self.scope).map_err(|_| Refusal::InvalidReadWitness)?;
         self.db.match_witness(&witness, Use::Unchanged, self.scope, time).map_err(|_| Refusal::InvalidReadWitness)
     }
+    fn answer_conflict(&self, sealed: &[u8], time: Timestamp) -> Result<Option<Version>, Refusal> {
+        let invalid = |_| Refusal::InvalidReadWitness;
+        let payload = TokenSealer::new(self.db.id).open::<AnswerReadToken>(0, &self.db.key, sealed).map_err(invalid)?;
+        let answer = RecordedAnswer::decode(&payload).map_err(invalid)?;
+        let witness = answer.witness();
+        witness.check_context(self.db.id, self.db.state.incarnation, self.scope).map_err(invalid)?;
+        let query = answer.query();
+        let at = witness.cut();
+        let name = &query.predicate.table;
+        let before = self.db.retained(at.basis.position()).map_err(invalid)?;
+        let table = self.db.state.tables.get(name);
+        let conflict = || Some(Version(self.db.head));
+        let Some(table) = table else { return Ok(conflict()); };
+        let label = table.visibility.as_ref().map(|visibility| visibility.column.as_str());
+        let access = self.scope.for_table(label.is_some());
+        let possible = self.db.match_witness(witness, Use::Unchanged, self.scope, time).map_err(invalid)?.is_some()
+            || before.tables.get(name).is_some_and(|table| table.rows.values().flatten().any(|event| {
+                event.row.as_ref().is_some_and(|row| query.predicate.matches(row) && row.live_at(at.system_time.0)
+                    && (event.erased(self.erased) || !row.live_at(time.0)))
+            }));
+        if !possible { return Ok(None); }
+        if query.check(&table.def.def).is_err() { return Ok(conflict()); }
+        let rows: Vec<_> = table.rows.values().flat_map(|events| table.visible(events, |event| event.erased(self.erased)))
+            .map(|(row, _)| row).filter(|row| row.live_at(time.0) && access.admits(label.and_then(|column| typed_label(row, column)))).collect();
+        Ok(if answer.agrees(&table.def.def, rows.iter()).map_err(invalid)? { None } else { conflict() })
+    }
     fn unit_versions(&self) -> Result<&[UnitVersion], Refusal> { Ok(&self.units) }
     fn has_open_ancestor(&self) -> bool { self.has_open_ancestor }
     fn covered(&self, _: &TableName, _: &[u8; 32]) -> Result<bool, Refusal> { Ok(true) }
@@ -833,6 +865,32 @@ mod tests {
         let read = complete(db.read(&[text()], at, &ReaderScope::Unrestricted, 1 << 20, Timestamp(20))).unwrap();
         let Answer::Ranked(page) = &read.result.answers[0].answer else { panic!("ranked page") };
         page.rows.iter().map(|((row, _), score)| (row.id.clone(), *score)).collect()
+    }
+
+    #[test]
+    fn answer_guard_compares_the_count_after_a_matching_write() {
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        let Mutation::Define(mut def) = definition() else { unreachable!() };
+        def.indexes[0].kind = IndexKind::Ordered { columns: vec!["body".into()] };
+        apply(&mut db, 1, vec![Mutation::Define(def)]);
+        apply(&mut db, 2, vec![put(1, "before", b"subject")]);
+        let query = Query { shape: Shape::Count, ..text() };
+        let read = complete(db.read(&[query], None, &ReaderScope::Unrestricted, 1 << 20, Timestamp(2))).unwrap();
+        let sealed = read.recorded_answers.into_iter().next().flatten().unwrap();
+        let check = |db: &mut MemoryDatabase, time, sealed| {
+            let request = Submit {
+                database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: vec![time; 16],
+                guards: vec![Guard::Answer { sealed }], ops: Vec::new(), alternative: None, within: None,
+            };
+            db.submit(&request, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(i64::from(time)))
+        };
+        apply(&mut db, 3, vec![put(1, "after", b"subject")]);
+        assert!(matches!(check(&mut db, 4, sealed.clone()), Ok(Evidence::Validated { .. })));
+        apply(&mut db, 5, vec![put(2, "another", b"subject")]);
+        assert_eq!(check(&mut db, 6, sealed.clone()), Err(Refusal::AssertFailed { guard: 0 }));
+        let mut invalid = sealed;
+        *invalid.last_mut().unwrap() ^= 1;
+        assert_eq!(check(&mut db, 7, invalid), Err(Refusal::InvalidReadWitness));
     }
 
     #[test]

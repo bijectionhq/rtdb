@@ -92,7 +92,7 @@ pub fn reach(snapshot: &Snapshot, submit: &Submit) -> Reach {
     let class = |table: &TableName| defined.get(table).cloned().unwrap_or_else(|| snapshot.placement(&table.table_ref()).clone());
     let placed_tables: BTreeSet<TableName> = submit.tables().into_iter().filter(|table| !class(table).is_home()).collect();
     let erases = submit.erases() && snapshot.has_placed_tables();
-    let witnessed = submit.all_guards().any(|guard| matches!(guard, Guard::Witnessed { .. })) && snapshot.has_placed_tables();
+    let witnessed = submit.all_guards().any(|guard| matches!(guard, Guard::Witnessed { .. } | Guard::Answer { .. })) && snapshot.has_placed_tables();
     if placed_tables.is_empty() && !erases && !witnessed {
         return Reach::default();
     }

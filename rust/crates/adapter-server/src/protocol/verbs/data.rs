@@ -82,7 +82,7 @@ pub(crate) fn guard(guard: &proto::Guard, budget: &mut AppendBudget) -> Result<(
     let predicate = match &guard.guard {
         Some(Guard::Unchanged(unchanged)) => unchanged.predicate.as_ref(),
         Some(Guard::Absent(predicate)) => Some(predicate),
-        Some(Guard::Witnessed(_)) => return budget.operation(guard),
+        Some(Guard::Witnessed(_) | Guard::Answer(_)) => return budget.operation(guard),
         None => None,
     };
     table(predicate.ok_or_else(|| invalid_request_status("missing adapter guard predicate"))?.table.as_ref())?;

@@ -70,6 +70,7 @@ pub struct AdapterSubmission {
     /// Opened by the writer's token key port. Canonical request bytes contain
     /// the received seals and exclude this request-local evidence.
     pub(crate) witnesses: std::collections::BTreeMap<Vec<u8>, Result<rtdb_typed::witness::WitnessEvidence>>,
+    pub(crate) answers: std::collections::BTreeMap<Vec<u8>, Result<rtdb_typed::witness::RecordedAnswer>>,
     /// Monotone lifecycle evidence observed by the writer, excluded from canonical request bytes.
     pub(crate) closed_ancestors: bool,
 }
@@ -128,7 +129,9 @@ impl GuardedWrite {
             then: Effects::default(),
             otherwise: Effects::default(),
             requires: Vec::new(),
-            adapter: Some(AdapterSubmission { principal, submit, visibility, witnesses: Default::default(), closed_ancestors: false }),
+            adapter: Some(AdapterSubmission {
+                principal, submit, visibility, witnesses: Default::default(), answers: Default::default(), closed_ancestors: false,
+            }),
             request_digest: None,
             request_memory: None, anchor: Default::default(),
         }
@@ -147,11 +150,21 @@ impl GuardedWrite {
     ) -> Self {
         if let Some(adapter) = &mut self.adapter {
             for guard in adapter.submit.all_guards() {
-                let rtdb_typed::submit::Guard::Witnessed { sealed } = guard else { continue };
-                if adapter.witnesses.contains_key(sealed) { continue; }
-                let opened = rtdb_unit_store::crypt::tokens::open_derived_read(database, keys, sealed).await
-                    .and_then(|evidence| rtdb_typed::witness::WitnessEvidence::decode(&evidence));
-                adapter.witnesses.insert(sealed.clone(), opened);
+                use rtdb_typed::submit::Guard;
+                use rtdb_unit_store::crypt::tokens;
+                match guard {
+                    Guard::Witnessed { sealed } if !adapter.witnesses.contains_key(sealed) => {
+                        let opened = tokens::open_derived_read(database, keys, sealed).await
+                            .and_then(|evidence| rtdb_typed::witness::WitnessEvidence::decode(&evidence));
+                        adapter.witnesses.insert(sealed.clone(), opened);
+                    }
+                    Guard::Answer { sealed } if !adapter.answers.contains_key(sealed) => {
+                        let opened = tokens::open_read_token::<rtdb_value::read_token::AnswerReadToken>(database, keys, sealed).await
+                            .and_then(|evidence| rtdb_typed::witness::RecordedAnswer::decode(&evidence));
+                        adapter.answers.insert(sealed.clone(), opened);
+                    }
+                    _ => {}
+                }
             }
         }
         self

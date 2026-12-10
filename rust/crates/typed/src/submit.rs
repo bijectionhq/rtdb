@@ -120,13 +120,15 @@ pub enum Guard {
     Absent { predicate: Predicate },
     /// An authenticated dependency of an earlier index-served read.
     Witnessed { sealed: Vec<u8> },
+    /// An authenticated earlier answer, compared only when its dependency may have changed.
+    Answer { sealed: Vec<u8> },
 }
 
 impl Guard {
     pub fn predicate(&self) -> Option<&Predicate> {
         match self {
             Self::Unchanged { predicate, .. } | Self::Absent { predicate } => Some(predicate),
-            Self::Witnessed { .. } => None,
+            Self::Witnessed { .. } | Self::Answer { .. } => None,
         }
     }
 }
@@ -711,6 +713,7 @@ pub trait Predecessor: crate::erase::ErasedUnits {
     fn changes(&self, predicate: &Predicate, after: Version) -> Result<&TableChanges, ChangeError>;
     /// First conflicting commit or expiry for this authenticated derived read.
     fn witness_conflict(&self, sealed: &[u8], time: Timestamp) -> Result<Option<Version>, Refusal>;
+    fn answer_conflict(&self, sealed: &[u8], time: Timestamp) -> Result<Option<Version>, Refusal>;
     /// Every stored version, in every typed table, that carries one of the submission's erased units, sought through
     /// each table's unit index.
     fn unit_versions(&self) -> Result<&[UnitVersion], Refusal>;

@@ -31,6 +31,16 @@ impl TokenPayload for DerivedReadToken {
     }
 }
 
+/// Distinct envelope purpose for the value and re-evaluation recipe of a typed read.
+pub struct AnswerReadToken;
+
+impl TokenPayload for AnswerReadToken {
+    const PURPOSE: &'static str = "rtdb.read/answer/v1";
+    const MAX_BYTES: usize = 16 * 1024;
+
+    fn invalid() -> Anomaly { DerivedReadToken::invalid() }
+}
+
 /// An opaque work position for a typed section scan.
 pub struct SectionCursorToken;
 

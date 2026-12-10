@@ -274,7 +274,7 @@ impl ReadCall {
     /// [`ReadCall::checked_read`].
     async fn read(&self, request: ReadRequest) -> Outcome<AdapterRead> {
         use rtdb_database::feeds::AdapterReadEvidence;
-        use rtdb_typed::{filter::ValidSelect, witness::{WitnessEvidence, WitnessSelection}};
+        use rtdb_typed::{filter::ValidSelect, witness::{RecordedAnswer, WitnessEvidence, WitnessSelection}};
 
         let database = self.database_id();
         let queries = typed_wire::queries(&request.queries)
@@ -283,6 +283,11 @@ impl ReadCall {
         self.admit_every_place(queries.iter().any(|query| query.query.predicate.every_place()))?;
         let tokens = self.attachment().read_tokens();
         let queries = crate::protocol::read_cursors::open_section_cursors(queries, &tokens).await?;
+        let answer_queries: Vec<_> = queries.iter().map(|query| {
+            (query.staged.is_empty() && query.section_after.is_none()
+                && matches!(query.shape, rtdb_typed::query::Shape::Rows { .. } | rtdb_typed::query::Shape::Count))
+                .then(|| query.clone())
+        }).collect();
         let selections: Vec<_> = queries.iter().map(|query| {
             (query.staged.is_empty() && !query.predicate.every_place())
                 .then(|| WitnessSelection::from(&query.predicate))
@@ -334,7 +339,18 @@ impl ReadCall {
                 witnesses.push(witness);
             }
         }
-        let page = typed_read_page(cut, &read, &tables, evidence, request.preparation_estimate, &witnesses, &tokens).await?;
+        let mut page = typed_read_page(cut, &read, &tables, evidence, request.preparation_estimate, &witnesses, &tokens).await?;
+        if read.local_sections {
+            for ((query, answer), wire) in answer_queries.into_iter().zip(&read.answers).zip(&mut page.answers) {
+                let Some(query) = query else { continue; };
+                let recorded = RecordedAnswer::capture(read.cut, read.incarnation, &scope, &query, answer)
+                    .map_err(|error| refusal_of(&error))?;
+                if let Some(recorded) = recorded {
+                    wire.recorded_answer = tokens.seal_answer(&recorded).await.map_err(|error| refusal_of(&error))?
+                        .unwrap_or_default().into();
+                }
+            }
+        }
         let chunks: ReadStream = Box::pin(futures::stream::iter([Ok(page)]));
         Ok(AdapterRead { chunks, delivery: view })
     }

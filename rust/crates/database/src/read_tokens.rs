@@ -2,9 +2,9 @@ use std::sync::Arc;
 
 use {
     rtdb_keys::{claims::{Claim, ClaimEvidence}, tokens::TokenKeyRing},
-    rtdb_value::read_token::{DerivedReadToken, SectionCursorToken, TokenPayload},
+    rtdb_value::read_token::{AnswerReadToken, DerivedReadToken, SectionCursorToken, TokenPayload},
 };
-use rtdb_typed::{query::SectionCursor, witness::WitnessEvidence};
+use rtdb_typed::{query::SectionCursor, witness::{RecordedAnswer, WitnessEvidence}};
 use rtdb_unit_store::crypt::tokens::{self, TokenIssuer};
 use rtdb_value::{coord::{Cut as Basis, PageToken}, error::Result, labels::{LabelScope, ReaderScope}, timestamp::Timestamp};
 use uuid::Uuid;
@@ -48,6 +48,17 @@ impl ReadTokens {
         let witness = WitnessEvidence::decode(&payload)?;
         witness.check_context(*self.database_id.as_bytes(), incarnation, scope)?;
         Ok(witness)
+    }
+
+    pub async fn seal_answer(&self, evidence: &RecordedAnswer) -> Result<Option<Vec<u8>>> {
+        if evidence.witness().cut().basis.database_id() != *self.database_id.as_bytes() {
+            return Err(AnswerReadToken::invalid());
+        }
+        let Some(payload) = evidence.encode()? else { return Ok(None); };
+        let issuer = tokens::issuer(self.database_id, Arc::clone(&self.keys)).await?;
+        let token = issuer.seal_read_token::<AnswerReadToken>(&payload)?;
+        issuer.check_readable().await?;
+        Ok(Some(token))
     }
 
     pub async fn seal_section_cursor(&self, cursor: &SectionCursor) -> Result<Vec<u8>> {

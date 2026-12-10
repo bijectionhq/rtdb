@@ -14,6 +14,9 @@ use serde::{Deserialize, Serialize};
 use super::{filter::{Predicate, ValidSelect}, model::TableName};
 use crate::{query::TotalFrame, text::epochs::{EpochSelection, TextEpochs}};
 
+mod answer;
+pub use answer::RecordedAnswer;
+
 /// A witness's read scope. It includes the temporal selector and every place the
 /// query may read, including family members not present at the captured cut.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

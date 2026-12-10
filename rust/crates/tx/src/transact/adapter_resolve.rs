@@ -27,7 +27,7 @@ use {
 };
 use crate::erased_units;
 use rtdb_typed::index::{section::SectionKey, witness::Use};
-use rtdb_typed::witness::WitnessEvidence;
+use rtdb_typed::witness::{RecordedAnswer, WitnessEvidence};
 
 /// Writer-internal lowered operation produced by [`lower`] for an adapter submission, in the submission's order.
 /// Keeps `EraseVersions` strictly writer-internal: no [`Effects`] branch can carry it.
@@ -109,7 +109,7 @@ pub(super) fn read_keys(
                 keys.extend(change_keys(predicate, *since));
                 keys.insert(ReadKey::BatchTime { pos: *since });
             }
-            adapter::Guard::Witnessed { .. } => {}
+            adapter::Guard::Witnessed { .. } | adapter::Guard::Answer { .. } => {}
         }
     }
 }
@@ -199,6 +199,7 @@ struct ViewPredecessor {
     sought: BTreeMap<Predicate, Vec<typed::Row>>,
     changes: BTreeMap<(Predicate, Version), std::result::Result<TableChanges, ChangeError>>,
     witnesses: BTreeMap<Vec<u8>, WitnessCheck>,
+    answers: BTreeMap<Vec<u8>, WitnessCheck>,
     unit_versions: Vec<UnitVersion>,
     /// Each unit read, with whether an erase at or before the head closed it.
     erased: BTreeMap<Vec<u8>, bool>,
@@ -214,7 +215,7 @@ struct ViewPredecessor {
 impl ViewPredecessor {
     fn read(
         view: &View<'_>, key: Vec<u8>, request: &super::AdapterSubmission, stored: Option<&StoredReceipt>,
-        retention: std::time::Duration,
+        retention: std::time::Duration, assigned: Option<Timestamp>,
     ) -> Result<Self> {
         let submit = &request.submit;
         let head = head(view);
@@ -227,7 +228,7 @@ impl ViewPredecessor {
         };
         let mut predecessor = Self {
             head, key, receipt, definitions: BTreeMap::new(), label_columns: BTreeMap::new(), rows: BTreeMap::new(), sought: BTreeMap::new(),
-            changes: BTreeMap::new(), witnesses: BTreeMap::new(), unit_versions: Vec::new(), erased: BTreeMap::new(),
+            changes: BTreeMap::new(), witnesses: BTreeMap::new(), answers: BTreeMap::new(), unit_versions: Vec::new(), erased: BTreeMap::new(),
             covered: BTreeMap::new(), deadlines: BTreeMap::new(),
             has_open_ancestor: !view.meta().ancestors().is_empty() && !request.closed_ancestors,
         };
@@ -242,6 +243,17 @@ impl ViewPredecessor {
         predecessor.covered = covered(view, &predecessor.definitions, submit)?;
         let mut ids: BTreeSet<(TableName, Vec<u8>)> = submit.rows();
         for guard in submit.all_guards() {
+            if let adapter::Guard::Answer { sealed } = guard {
+                if predecessor.answers.contains_key(sealed) { continue; }
+                let result = match (assigned, request.answers.get(sealed)) {
+                    (Some(time), Some(Ok(answer))) => answer_changed(view, &predecessor.definitions, answer, request.visibility.read_scope(), time)?,
+                    (Some(_), Some(Err(error))) if !error.is(&rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::InvalidReadWitness)) =>
+                        return Err(error.clone()),
+                    _ => WitnessCheck::Invalid,
+                };
+                predecessor.answers.insert(sealed.clone(), result);
+                continue;
+            }
             if let adapter::Guard::Witnessed { sealed } = guard {
                 if predecessor.witnesses.contains_key(sealed) { continue; }
                 let result = match request.witnesses.get(sealed) {
@@ -270,7 +282,7 @@ impl ViewPredecessor {
                         predecessor.changes.insert((predicate.clone(), since), changes);
                     }
                 }
-                adapter::Guard::Witnessed { .. } => unreachable!("witness handled above"),
+                adapter::Guard::Witnessed { .. } | adapter::Guard::Answer { .. } => unreachable!("sealed guards handled above"),
             }
         }
         for (table, id) in ids {
@@ -383,6 +395,13 @@ impl Predecessor for ViewPredecessor {
         }
     }
 
+    fn answer_conflict(&self, sealed: &[u8], _: Timestamp) -> std::result::Result<Option<Version>, Refusal> {
+        match self.answers.get(sealed) {
+            Some(WitnessCheck::Checked { first, .. }) => Ok(*first),
+            Some(WitnessCheck::Invalid) | None => Err(Refusal::InvalidReadWitness),
+        }
+    }
+
     fn unit_versions(&self) -> std::result::Result<&[UnitVersion], Refusal> {
         Ok(&self.unit_versions)
     }
@@ -446,6 +465,34 @@ fn witnessed_changes(
             }
         },
     })
+}
+
+fn answer_changed(
+    view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, answer: &RecordedAnswer,
+    scope: &rtdb_value::labels::ReaderScope, time: Timestamp,
+) -> Result<WitnessCheck> {
+    let check = witnessed_changes(view, definitions, answer.witness(), scope, Use::Unchanged)?;
+    let WitnessCheck::Checked { first, expiry } = check else { return Ok(WitnessCheck::Invalid); };
+    if first.is_none() && expiry.is_none_or(|expiry| time < expiry) {
+        return Ok(WitnessCheck::Checked { first: None, expiry: None });
+    }
+    let conflict = |changed: bool| WitnessCheck::Checked { first: changed.then(|| view.cut.basis.version()), expiry: None };
+    let query = answer.query();
+    let table = &query.predicate.table;
+    let Some(defined) = definitions.get(table) else { return Ok(conflict(true)); };
+    if query.check(&defined.def).is_err() { return Ok(conflict(true)); }
+    let label = view.meta().visibility(&table.table_ref()).map(|visibility| visibility.column.as_str());
+    let access = scope.for_table(label.is_some());
+    let rows = sought_rows(view, defined, &query.predicate)?;
+    let admitted = rows.iter().filter(|row| row.live_at(time.0) && access.admits(match label {
+        Some(typed::PLACE) => Some(row.place.as_slice()),
+        Some(column) => match row.columns.get(column) {
+            Some(typed::Value::Binary(bytes)) => Some(bytes.as_slice()),
+            _ => None,
+        },
+        None => None,
+    }));
+    Ok(conflict(!answer.agrees(&defined.def, admitted)?))
 }
 
 /// The commits, router change and expiry the places `owns` admits saw since the witness's cut, at `view`'s head; `None`
@@ -1137,15 +1184,18 @@ pub(super) struct AdapterResolve<'a> {
 pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Result<Decision> {
     let AdapterResolve { request, principal, submit, stored, position, time, commit_ts, now, canonical_request, receipt_retention, typed_places } = input;
     let adapter = request.adapter.as_ref().ok_or_else(invalid_record)?;
-    let predecessor = ViewPredecessor::read(view, request.key.clone(), adapter, stored, receipt_retention)?;
     let visibility = &adapter.visibility;
-    let resolved = SubmitJudge::judge_at(&predecessor, visibility, *principal, submit, now, crate::adapter::fingerprint, |previous| match time {
+    let assign = |previous| match time {
         Some(Ok(granted)) => Ok(granted),
         Some(Err(refusal)) => Err(refusal.into()),
         None => crate::system_time::assign(None, previous, crate::system_time::TimeReq::Observed(now.0))
             .map(Timestamp)
             .map_err(Refusal::from),
-    });
+    };
+    let assigned = assign(head(view).time.map(|time| time.0)).ok()
+        .filter(|assigned| submit.within.is_none_or(|within| within.judge(*assigned).is_ok()));
+    let predecessor = ViewPredecessor::read(view, request.key.clone(), adapter, stored, receipt_retention, assigned)?;
+    let resolved = SubmitJudge::judge_at(&predecessor, visibility, *principal, submit, now, crate::adapter::fingerprint, assign);
     let resolution = match resolved {
         Ok(resolution) => resolution,
         Err(Refusal::ProtectedRowUnreadable) => return Err(rtdb_value::labels::ProtectedRowUnreadable.into()),

@@ -33,6 +33,7 @@ enum ResolutionKind {
 enum GuardKind {
     unchanged
     absent
+    answer
 }
 
 value Guard {

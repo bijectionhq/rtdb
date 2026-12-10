@@ -149,6 +149,7 @@ fn encode_answer<C, D>(
     };
     Ok(proto::Answer {
         answer: Some(wire),
+        recorded_answer: Default::default(),
         summary_footprint: match answer {
             Answer::Count(_)
             | Answer::Groups(_)

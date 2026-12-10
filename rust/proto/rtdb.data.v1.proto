@@ -389,6 +389,8 @@ message Guard {
     Predicate absent = 2;
     // The opaque derived dependency returned by an index-served Read.
     bytes witnessed = 3;
+    // The opaque recorded answer returned in Answer.recorded_answer.
+    bytes answer = 4;
   }
 }
 
@@ -1283,6 +1285,8 @@ message Answer {
   }
   // Present for a section-served count, group aggregate or total.
   ReadFootprint summary_footprint = 22;
+  // Authenticated logical answer of a supported complete read. Use it unchanged in Guard.answer.
+  bytes recorded_answer = 24;
 }
 
 message ReadPage {

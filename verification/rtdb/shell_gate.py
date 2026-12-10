@@ -7779,6 +7779,8 @@ class ShellTests(unittest.TestCase):
                    "is a Refuse every participant copies (SHARD-v2 X3)")
         for law, original, replacement in (
             (judged, "Some(Ok(granted)) => Ok(granted),", "Some(Ok(_)) => Ok(now),"),
+            (judged, "SubmitJudge::judge_at(&predecessor, visibility, *principal, submit, now, crate::adapter::fingerprint, assign);",
+             "SubmitJudge::judge_at(&predecessor, visibility, *principal, submit, now, crate::adapter::fingerprint, |_| Ok(now));"),
             (answered,
              "Err(refusal) => return Ok(Decision::Answer(answer(request, view.cut, Evidence::Unrecorded(refusal)))),",
              "Err(refusal) => return Err(refusal.into()),"),
@@ -11541,6 +11543,21 @@ class ShellTests(unittest.TestCase):
              ("TypedCut::Exact(position) | TypedCut::ExactApplied(MinCut { position, .. }) => None,",)),
         ):
             self.check_rejected_replacements("certified-read-index", law, original, replacements)
+
+    def test_answer_guard_rejects_unsealed_evidence_and_unconditional_conflicts(self):
+        shell = "answer-guard"
+        for law, original, replacement in (
+            ("the recorder authenticates the answer-purpose seal before decoding evidence",
+             "tokens::open_read_token::<rtdb_value::read_token::AnswerReadToken>(database, keys, sealed).await",
+             "Ok(sealed)"),
+            ("a stable signed dependency skips re-evaluation",
+             "if first.is_none() && expiry.is_none_or(|expiry| time < expiry) {",
+             "if false {"),
+            ("only a different logical answer conflicts after re-evaluation",
+             "Ok(conflict(!answer.agrees(&defined.def, admitted)?))",
+             "Ok(conflict(true))"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
 
     def test_owner_declared_codes_keep_their_text_and_kind(self):
         for shell, law, original, replacements in OWNER_CODES:

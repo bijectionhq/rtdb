@@ -1,0 +1,17 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/tx/src/transact.rs"],
+      "require": {
+        "the recorder authenticates the answer-purpose seal before decoding evidence": "tokens::open_read_token::<rtdb_value::read_token::AnswerReadToken>\\(database, keys, sealed\\)\\.await\\s*\\.and_then\\(\\|evidence\\| rtdb_typed::witness::RecordedAnswer::decode\\(&evidence\\)\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/tx/src/transact/adapter_resolve.rs"],
+      "require": {
+        "a stable signed dependency skips re-evaluation": "(?s)let check = witnessed_changes\\(view, definitions, answer\\.witness\\(\\), scope, Use::Unchanged\\)\\?;.*?if first\\.is_none\\(\\) && expiry\\.is_none_or\\(\\|expiry\\| time < expiry\\) \\{\\s*return Ok\\(WitnessCheck::Checked \\{ first: None, expiry: None \\}\\);.*?sought_rows\\(view, defined, &query\\.predicate\\)\\?",
+        "only a different logical answer conflicts after re-evaluation": "Ok\\(conflict\\(!answer\\.agrees\\(&defined\\.def, admitted\\)\\?\\)\\)"
+      }
+    }
+  ]
+}

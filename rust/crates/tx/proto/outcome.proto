@@ -713,6 +713,7 @@ message TypedGuard {
     Unchanged unchanged = 1;
     Predicate absent = 2;
     bytes witnessed = 3;
+    bytes answer = 4;
   }
 }
 

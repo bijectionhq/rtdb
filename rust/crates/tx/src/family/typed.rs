@@ -422,6 +422,7 @@ fn guard(guard: &Guard) -> proto::TypedGuard {
             }),
             Guard::Absent { predicate: selected } => Kind::Absent(predicate(selected)),
             Guard::Witnessed { sealed } => Kind::Witnessed(sealed.clone()),
+            Guard::Answer { sealed } => Kind::Answer(sealed.clone()),
         }),
     }
 }
@@ -434,6 +435,7 @@ fn guard_of(guard: proto::TypedGuard) -> Result<Guard> {
         },
         Kind::Absent(absent) => Guard::Absent { predicate: predicate_of(Some(absent))? },
         Kind::Witnessed(sealed) => Guard::Witnessed { sealed },
+        Kind::Answer(sealed) => Guard::Answer { sealed },
     })
 }
 
@@ -1066,7 +1068,11 @@ mod tests {
         Submit {
             database_id: [3; 32],
             retry_key: vec![5; 16],
-            guards: vec![Guard::Unchanged { predicate: predicate(), since: 4 }, Guard::Witnessed { sealed: vec![6; 24] }],
+            guards: vec![
+                Guard::Unchanged { predicate: predicate(), since: 4 },
+                Guard::Witnessed { sealed: vec![6; 24] },
+                Guard::Answer { sealed: vec![7; 24] },
+            ],
             ops: vec![
                 Mutation::DefineGoverned { def, visibility: Visibility { column: "_place".into() } },
                 Mutation::Put { table: notes(), row: PutRow {

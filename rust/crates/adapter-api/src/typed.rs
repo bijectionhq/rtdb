@@ -784,6 +784,7 @@ pub fn guard(wire: &proto::Guard) -> Result<rtdb_typed::submit::Guard, Status> {
         }),
         Some(Guard::Absent(selection)) => Ok(rtdb_typed::submit::Guard::Absent { predicate: predicate(Some(selection))? }),
         Some(Guard::Witnessed(sealed)) => Ok(rtdb_typed::submit::Guard::Witnessed { sealed: sealed.to_vec() }),
+        Some(Guard::Answer(sealed)) => Ok(rtdb_typed::submit::Guard::Answer { sealed: sealed.to_vec() }),
         None => Err(invalid("missing adapter guard")),
     }
 }
