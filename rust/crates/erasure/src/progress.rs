@@ -62,6 +62,9 @@ pub enum EraseProgress {
     /// recorded and published before its first rewrite (SHARD-v2 R53). `clear` names the databases of the window whose live
     /// files the pass found to hold none (the Bloom filter, then the exact set), and `retired` the databases of the window that
     /// hold no live root any more, retired owner databases and disposed members, which only a settled disposal discharges.
+    /// `staged` names the databases of the window whose staging still holds one of the units: a staged part that carries one,
+    /// or a protected payload no staging root holds whose key custody is not yet retired in both regions (SHARD-v2 R53, R37);
+    /// this claim discharges none of them.
     /// The pass's `Swept` record names the same `pass`, so the work it did is attributed to the owners it claimed, and a claim
     /// without one is a rewrite that did not finish. A claim recorded before the window was read names `owners` alone.
     RewriteClaimed {
@@ -71,6 +74,8 @@ pub enum EraseProgress {
         clear: BTreeSet<[u8; 16]>,
         #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
         retired: BTreeSet<[u8; 16]>,
+        #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+        staged: BTreeSet<[u8; 16]>,
     },
     /// The database `db` of the erase's family window holds no live root, and its settled disposal, judged past its regional key
     /// leases by keeper time, ended its log at `end` (SHARD-v2 R53): every file it held is gone, which discharges it in the
@@ -111,6 +116,9 @@ pub struct EraseEvidence {
     /// The databases of the family window each pass's claim found to hold none of the erase's units in their live files, by
     /// the pass.
     pub rewrite_clear: BTreeMap<[u8; 16], BTreeSet<[u8; 16]>>,
+    /// The databases of the family window each pass's claim found whose staging still holds one of the erase's units, by the
+    /// pass.
+    pub rewrite_staged: BTreeMap<[u8; 16], BTreeSet<[u8; 16]>>,
     /// The databases of the family window some claim found to hold no live root, which only a settled disposal discharges.
     pub rewrite_retired: BTreeSet<[u8; 16]>,
     /// The databases of the family window whose settled disposal a pass recorded, with the end of each one's log.
@@ -355,10 +363,11 @@ impl<'a> EraseProgressRecords<'a> {
                 EraseProgress::RouterRetired(retirement) => { out.router_retirements.insert(retirement); }
                 EraseProgress::KeptTotal(total) => { out.kept_totals.insert(total); }
                 EraseProgress::OwnerFenced(fence) => { out.owner_fences.insert(fence); }
-                EraseProgress::RewriteClaimed { pass, owners, clear, retired } => {
+                EraseProgress::RewriteClaimed { pass, owners, clear, retired, staged } => {
                     out.rewrite_claims.entry(pass).or_default().extend(owners);
                     out.rewrite_clear.entry(pass).or_default().extend(clear);
                     out.rewrite_retired.extend(retired);
+                    if !staged.is_empty() { out.rewrite_staged.entry(pass).or_default().extend(staged); }
                 }
                 EraseProgress::Disposed { db, end } => { out.disposed.insert(db, end); }
             }
@@ -595,9 +604,9 @@ mod tests {
         let progress = EraseProgressRecords::new(sealing.as_ref(), "test");
         let swept = |pass: [u8; 16], patched| EraseProgress::Swept { pass, patched, punctured: 0, sketch_pages: 0, index_sections: 0 };
         progress.write(issuer, 9, &EraseProgress::OwnerFenced(OwnerFence { database: one, erased_at: 9 })).await.unwrap();
-        progress.write(issuer, 9, &EraseProgress::RewriteClaimed { pass: [7; 16], owners: BTreeSet::from([one, two]), clear: BTreeSet::new(), retired: BTreeSet::new() }).await.unwrap();
+        progress.write(issuer, 9, &EraseProgress::RewriteClaimed { pass: [7; 16], owners: BTreeSet::from([one, two]), clear: BTreeSet::new(), retired: BTreeSet::new(), staged: BTreeSet::new() }).await.unwrap();
         progress.write(issuer, 9, &swept([7; 16], 3)).await.unwrap();
-        progress.write(issuer, 9, &EraseProgress::RewriteClaimed { pass: [8; 16], owners: BTreeSet::from([one]), clear: BTreeSet::new(), retired: BTreeSet::new() }).await.unwrap();
+        progress.write(issuer, 9, &EraseProgress::RewriteClaimed { pass: [8; 16], owners: BTreeSet::from([one]), clear: BTreeSet::new(), retired: BTreeSet::new(), staged: BTreeSet::new() }).await.unwrap();
         progress.write(issuer, 9, &swept([6; 16], 100)).await.unwrap();
         keys.publish().await.unwrap();
 
@@ -624,6 +633,7 @@ mod tests {
         let progress = EraseProgressRecords::new(sealing.as_ref(), "test");
         let claim = EraseProgress::RewriteClaimed {
             pass: [7; 16], owners: BTreeSet::from([[1; 16]]), clear: BTreeSet::from([[2; 16]]), retired: BTreeSet::from([[3; 16]]),
+            staged: BTreeSet::from([[2; 16]]),
         };
         progress.write(issuer, 4, &claim).await.unwrap();
         progress.write(issuer, 4, &EraseProgress::Disposed { db: [3; 16], end: 40 }).await.unwrap();
@@ -632,6 +642,7 @@ mod tests {
         assert_eq!(evidence.rewrite_claims, BTreeMap::from([([7; 16], BTreeSet::from([[1; 16]]))]));
         assert_eq!(evidence.rewrite_clear, BTreeMap::from([([7; 16], BTreeSet::from([[2; 16]]))]));
         assert_eq!(evidence.rewrite_retired, BTreeSet::from([[3; 16]]));
+        assert_eq!(evidence.rewrite_staged, BTreeMap::from([([7; 16], BTreeSet::from([[2; 16]]))]));
         assert_eq!(evidence.disposed, BTreeMap::from([([3; 16], 40)]));
 
         #[derive(Serialize)]
@@ -640,7 +651,7 @@ mod tests {
         let mut bytes = Vec::new();
         ciborium::into_writer(&older, &mut bytes).unwrap();
         let decoded: EraseProgress = ciborium::from_reader(bytes.as_slice()).unwrap();
-        let windowless = EraseProgress::RewriteClaimed { pass: [8; 16], owners: BTreeSet::from([[1; 16]]), clear: BTreeSet::new(), retired: BTreeSet::new() };
+        let windowless = EraseProgress::RewriteClaimed { pass: [8; 16], owners: BTreeSet::from([[1; 16]]), clear: BTreeSet::new(), retired: BTreeSet::new(), staged: BTreeSet::new() };
         assert_eq!(decoded, windowless);
         assert_eq!(canonical_bytes(&windowless).unwrap().0, bytes, "an empty window adds nothing to the record");
     }

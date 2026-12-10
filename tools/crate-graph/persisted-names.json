@@ -593,6 +593,7 @@
    "rtdb.effects/thread-cpu",
    "rtdb.erasure/deployment",
    "rtdb.erasure/disposed-mark-lost",
+   "rtdb.erasure/erase-staging-held",
    "rtdb.error/busy",
    "rtdb.error/busy-basis-ahead",
    "rtdb.error/busy-erasure-pending",

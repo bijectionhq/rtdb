@@ -415,6 +415,7 @@ struct ClaimWindow {
     holding: BTreeSet<[u8; 16]>,
     clear: BTreeSet<[u8; 16]>,
     retired: BTreeSet<[u8; 16]>,
+    staged: BTreeSet<[u8; 16]>,
 }
 
 /// How long before an erase's deadline work still owed to it raises an incident: a dropped database's unfinished
@@ -614,6 +615,7 @@ impl Collector {
         let (mut failed, mut unfinished): (Vec<(u64, Timestamp)>, Vec<(u64, Timestamp)>) = (Vec::new(), Vec::new());
         let mut behind: Vec<(u64, Timestamp)> = Vec::new();
         let mut retired_pending: Vec<(u64, Timestamp)> = Vec::new();
+        let mut staged_pending: Vec<(u64, Timestamp)> = Vec::new();
         let placed: BTreeSet<Uuid> = own_meta.shard_placement().owner_databases().current;
         // SHARD-v2 R53: the family window settles over the complete owner inventory, read from each member's newest durable
         // root: every retired owner database of the issuer or of any member, not yet collected, may still hold an erased unit's
@@ -628,7 +630,7 @@ impl Collector {
         let alone = members.iter().all(|member| member.database == issuer) && owners.current.is_empty() && owners.retired.is_empty();
         let mut incidents = Vec::new();
         for (index, &position) in positions.iter().enumerate() {
-            let settled = [failed.as_slice(), unfinished.as_slice(), behind.as_slice(), retired_pending.as_slice()].concat();
+            let settled = [failed.as_slice(), unfinished.as_slice(), behind.as_slice(), retired_pending.as_slice(), staged_pending.as_slice()].concat();
             *owed = Some(still_owed(&settled, &positions[index..]));
             let (entry, subjects) = erase_ledger::subjects(self.storage.store().as_ref(), &domain, issuer, position).await?;
             *owed = Some(still_owed(&[settled, vec![(position, entry.erase_by)]].concat(), &positions[index + 1..]));
@@ -652,8 +654,11 @@ impl Collector {
                     .chain(claimed.rewrite_clear.values().flatten().copied()).collect();
                 let window = self.claim_window(&members, &owners, &earlier, &entry.units).await?;
                 window_retired.extend(window.retired.iter().map(|database| Uuid::from_bytes(*database)));
+                if !window.staged.is_empty() {
+                    staged_pending.push((position, entry.erase_by));
+                }
                 let claim = crate::progress::EraseProgress::RewriteClaimed {
-                    pass, owners: window.holding, clear: window.clear, retired: window.retired,
+                    pass, owners: window.holding, clear: window.clear, retired: window.retired, staged: window.staged,
                 };
                 crate::progress::EraseProgressRecords::new(marking.as_ref(), &domain).write(issuer, position, &claim).await?;
                 marks.publish().await?;
@@ -712,7 +717,7 @@ impl Collector {
             marks.publish().await?;
             outcomes.insert(position, outcome);
         }
-        *owed = Some(still_owed(&[failed.as_slice(), unfinished.as_slice(), behind.as_slice(), retired_pending.as_slice()].concat(), &[]));
+        *owed = Some(still_owed(&[failed.as_slice(), unfinished.as_slice(), behind.as_slice(), retired_pending.as_slice(), staged_pending.as_slice()].concat(), &[]));
         if !incidents.is_empty() {
             return Err(ErasureIncident::failure(&incidents));
         }
@@ -731,6 +736,13 @@ impl Collector {
             let positions: Vec<u64> = behind.iter().map(|(position, _)| *position).collect();
             return Err(Anomaly::from_code(crate::errors::ERASE_RECOVERY_BEHIND,
                 format!("The recovery region does not yet hold the punctures of {issuer}'s erases at {positions:?}")));
+        }
+        // SHARD-v2 R53, R37: a staged part carrying an erased unit, or a protected payload whose key is not yet retired in both
+        // regions, holds the receipt; the timer that ran this pass stays armed and runs it again, and pages near the deadline.
+        if !staged_pending.is_empty() {
+            let positions: Vec<u64> = staged_pending.iter().map(|(position, _)| *position).collect();
+            return Err(Anomaly::from_code(crate::errors::ERASE_STAGING_HELD,
+                format!("Staging of {issuer}'s family still holds an erased unit or an unretired payload key for the erases at {positions:?}")));
         }
         if !retired_pending.is_empty() {
             let positions: Vec<u64> = retired_pending.iter().map(|(position, _)| *position).collect();
@@ -763,12 +775,53 @@ impl Collector {
         for database in owners.current.iter().map(|database| *database.as_bytes()) {
             if !window.holding.contains(&database) { window.clear.insert(database); }
         }
+        window.staged = self.staged_holding(members, units).await?;
         let rooted: BTreeSet<[u8; 16]> = window.holding.union(&window.clear).copied().collect();
         window.retired = owners.retired.iter().map(|database| *database.as_bytes())
             .chain(earlier.iter().copied())
             .filter(|database| !rooted.contains(database))
             .collect();
         Ok(window)
+    }
+
+    /// The databases of `members` whose staging still holds one of `units`, an erase's closed units (SHARD-v2 R53, R37), read
+    /// from durable records alone: each member's staging root, and the key custody (`collection/staged-payload/…`) of the
+    /// database whose lineage keys its parts, which custody deletes only once both regions hold the key's puncture or
+    /// retirement. A member holds them where a part its root's directory names carries one. Every member of a key group holds
+    /// them while a protected payload the group's database claimed is named by no staging root of the group: a discarded or
+    /// abandoned part's payload, whose units custody does not record, still awaiting its key's retirement. An erase that closes
+    /// no unit stages nothing to wait for.
+    async fn staged_holding(&self, members: &[plan::Member], units: &[[u8; 32]]) -> Result<BTreeSet<[u8; 16]>> {
+        let mut staged = BTreeSet::new();
+        if units.is_empty() { return Ok(staged); }
+        let store = self.storage.store().as_ref();
+        let reader = rtdb_fold_persisted::history::StagingPageReader::new(store);
+        let closed: BTreeSet<rtdb_value::unit_digest::UnitDigest> = units.iter().copied().map(rtdb_value::unit_digest::UnitDigest).collect();
+        let mut groups: BTreeMap<Uuid, (Vec<[u8; 16]>, BTreeSet<rtdb_value::object::PhysicalObjectName>)> = BTreeMap::new();
+        for member in members {
+            let group = groups.entry(member.keys).or_default();
+            group.0.push(*member.database.as_bytes());
+            let Some(meta) = member.catalog.head_image()? else { continue };
+            let root = meta.staging_root();
+            if root.carries_units(&reader, &closed).await? {
+                staged.insert(*member.database.as_bytes());
+            }
+            group.1.extend(root.protected_payloads(&reader).await?);
+        }
+        let records = CollectionRecords::new(store);
+        for (keys, (databases, held)) in groups {
+            let mut after = None;
+            loop {
+                let (page, next) = records.staged_payload_page(keys, after.as_ref()).await?;
+                if page.iter().any(|payload| !held.contains(&payload.address)) {
+                    staged.extend(databases.iter().copied());
+                    break;
+                }
+                let Some(cursor) = next else { break };
+                after = Some(cursor);
+            }
+        }
+        Ok(staged)
     }
 
     /// Whether a live file of `catalog`'s root may hold one of `units`, by the removal pass's verdict

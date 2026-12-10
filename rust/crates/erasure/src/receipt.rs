@@ -10,8 +10,9 @@
 //! The receipt reads only those progress records and the erase ledger's entries: never a wake due, never a peer's reply, and
 //! never a member's own resolution of the erase. The erase at `e` settles iff
 //!
-//! - every database its claims name as holding or clear is named, holding or clear, by a completed claim attributed to `e`, or
-//!   its settled disposal is recorded;
+//! - every database its claims name as holding or clear is named, holding or clear, by a completed claim attributed to `e` that
+//!   found its staging free of `e`'s units (no staged part carrying one, no protected payload whose key custody is not retired
+//!   in both regions), or its settled disposal is recorded;
 //! - every database its claims name as retired has its settled disposal recorded;
 //! - every keyring punctured at `e`, and at each later position whose rewrite discharged `e`, is shredded in both regions.
 //!
@@ -115,10 +116,11 @@ pub fn settle(erase: u64, positions: &BTreeMap<u64, Position<'_>>) -> Result<Fam
     Ok(receipt)
 }
 
-/// The discharge of `database` by a completed claim recorded at `at`: one whose pass recorded its work, naming it holding, or
-/// clear.
+/// The discharge of `database` by a completed claim recorded at `at`: one whose pass recorded its work and found the database's
+/// staging free of the erase's units (SHARD-v2 R53, R37), naming it holding, or clear.
 fn completed_claim(at: u64, evidence: &EraseEvidence, database: &[u8; 16]) -> Option<Discharge> {
-    let completed = |pass: &&[u8; 16]| evidence.swept_by_pass.contains_key(*pass);
+    let completed = |pass: &&[u8; 16]| evidence.swept_by_pass.contains_key(*pass)
+        && evidence.rewrite_staged.get(*pass).is_none_or(|staged| !staged.contains(database));
     let rewritten = evidence.rewrite_claims.iter().filter(|(pass, _)| completed(pass))
         .find(|(_, owners)| owners.contains(database)).map(|(pass, _)| Discharge::Rewritten { at, pass: *pass });
     rewritten.or_else(|| evidence.rewrite_clear.iter().filter(|(pass, _)| completed(pass))
@@ -214,6 +216,26 @@ mod tests {
         claimed(&mut evidence, 8, &[], &[MEMBER], Some(0));
         let positions = BTreeMap::from([(10, at(&units, &evidence))]);
         assert_eq!(settle(10, &positions).unwrap().discharged[&MEMBER], Discharge::Clear { at: 10, pass: [8; 16] });
+    }
+
+    #[test]
+    fn a_staged_part_carrying_the_erase_blocks_settlement_until_it_is_discarded_and_its_keys_retired() {
+        let units = BTreeSet::from([[7; 32]]);
+        let mut evidence = EraseEvidence::default();
+        claimed(&mut evidence, 5, &[MEMBER], &[], Some(1));
+        evidence.rewrite_staged.insert([5; 16], BTreeSet::from([MEMBER]));
+        let positions = BTreeMap::from([(10, at(&units, &evidence))]);
+        assert_eq!(settle(10, &positions), Err(Owed::Rewrite { database: MEMBER }), "the part is still staged, or its key custody held");
+
+        claimed(&mut evidence, 6, &[], &[MEMBER], Some(0));
+        evidence.rewrite_staged.insert([6; 16], BTreeSet::from([MEMBER]));
+        let positions = BTreeMap::from([(10, at(&units, &evidence))]);
+        assert_eq!(settle(10, &positions), Err(Owed::Rewrite { database: MEMBER }), "discarded, but its keys not yet retired in both regions");
+
+        claimed(&mut evidence, 7, &[], &[MEMBER], Some(0));
+        let positions = BTreeMap::from([(10, at(&units, &evidence))]);
+        assert_eq!(settle(10, &positions).unwrap().discharged[&MEMBER], Discharge::Clear { at: 10, pass: [7; 16] },
+            "a later pass found the part discarded and its keys retired");
     }
 
     #[test]

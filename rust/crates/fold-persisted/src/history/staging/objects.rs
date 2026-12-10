@@ -43,6 +43,20 @@ impl StagingRoot {
         Ok(held)
     }
 
+    /// Whether a part this root's directory names carries one of `units`, read from the authenticated directory without opening
+    /// any staged body (SHARD-v2 R53, R37): the purge receipt of an erase that closes one waits until each such part is discarded
+    /// or abandoned.
+    pub async fn carries_units(&self, pages: &dyn PageReader, units: &BTreeSet<rtdb_value::unit_digest::UnitDigest>) -> Result<bool> {
+        let mut carries = false;
+        if let Some(directory) = self.directory() {
+            cow_tree::reachable_with_rows(pages, directory, |row| {
+                carries |= !StagingPartRef::decode(&row.value)?.units.is_disjoint(units);
+                Ok(())
+            }).await?;
+        }
+        Ok(carries)
+    }
+
     /// Includes every directory page, authenticated part body page and abandonment receipt page.
     pub async fn reachable_objects(&self, pages: &dyn PageReader) -> Result<BTreeSet<ObjectKey>> {
         let mut objects = BTreeSet::new();
