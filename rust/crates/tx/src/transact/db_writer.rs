@@ -327,6 +327,10 @@ impl<'a> Reads<'a> {
     /// ([`ReadSet::across`]).
     pub(crate) fn across(&self) -> Option<u64> { self.set.across() }
 
+    pub(crate) fn deadline_identity(&self, armed: rtdb_log::deadline::row::Armed) -> rtdb_log::deadline::row::Armed {
+        self.set.deadline_identity(armed)
+    }
+
     /// The database's time at `position`: the newest batch at or below it on every shard read ([`ReadKey::CutTime`]).
     pub(crate) fn cut_time(&self, position: u64) -> Result<Option<Timestamp>> {
         self.held(ReadKey::CutTime { pos: position })?;

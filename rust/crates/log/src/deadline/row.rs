@@ -51,26 +51,78 @@ pub enum Refusal {
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
-pub struct Slots(BTreeMap<String, Slot>);
+pub struct Slots(BTreeMap<String, IndexedSlot>);
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+enum IndexedSlot {
+    ArmedByWrite(Slot),
+    RekeyedByRestore { slot: Slot, arming_event_id: Uuid, marker: u64 },
+}
+
+impl IndexedSlot {
+    fn slot(&self) -> Slot {
+        match *self {
+            Self::ArmedByWrite(slot) | Self::RekeyedByRestore { slot, .. } => slot,
+        }
+    }
+
+    fn slot_mut(&mut self) -> &mut Slot {
+        match self {
+            Self::ArmedByWrite(slot) | Self::RekeyedByRestore { slot, .. } => slot,
+        }
+    }
+
+    fn arming_event_id(&self) -> Uuid {
+        match *self {
+            Self::ArmedByWrite(slot) => slot.schedule().event_id,
+            Self::RekeyedByRestore { arming_event_id, .. } => arming_event_id,
+        }
+    }
+}
 
 impl Slots {
-    pub fn from_entries(entries: BTreeMap<String, Slot>) -> Self { Self(entries) }
-
     pub fn is_empty(&self) -> bool { self.0.is_empty() }
 
-    pub fn get(&self, role: &str) -> Option<Slot> { self.0.get(role).copied() }
+    pub fn get(&self, role: &str) -> Option<Slot> { self.0.get(role).map(IndexedSlot::slot) }
+
+    /// The head's event for the arming recorded by history, when a restore changed that event's identity.
+    pub fn rekeyed_event(&self, role: &str, armed: Armed) -> Option<Armed> {
+        let IndexedSlot::RekeyedByRestore { slot, arming_event_id, .. } = self.0.get(role)? else { return None };
+        let current = slot.schedule();
+        (armed.event_id == *arming_event_id && armed.at_micros == current.at_micros).then_some(current)
+    }
+
+    /// The restored incarnation of an arming that already existed at the restore cut.
+    pub fn surviving_event(&self, role: &str, armed: Armed, cap: u64) -> Option<(Slot, Option<u64>)> {
+        let indexed = self.0.get(role)?;
+        let slot = indexed.slot();
+        if indexed.arming_event_id() != armed.event_id || slot.schedule().at_micros != armed.at_micros { return None; }
+        match *indexed {
+            IndexedSlot::ArmedByWrite(_) => Some((slot, None)),
+            IndexedSlot::RekeyedByRestore { marker, .. } => (marker <= cap).then_some((slot, Some(marker))),
+        }
+    }
+
+    pub fn insert_restored(&mut self, role: String, armed: Armed, slot: Slot, marker: u64) {
+        let entry = if slot.schedule().event_id == armed.event_id {
+            IndexedSlot::ArmedByWrite(slot)
+        } else {
+            IndexedSlot::RekeyedByRestore { slot, arming_event_id: armed.event_id, marker }
+        };
+        self.0.insert(role, entry);
+    }
 
     pub fn armed(&self) -> impl Iterator<Item = (&str, Armed)> {
-        self.0.iter().filter_map(|(role, slot)| match slot {
-            Slot::Armed(armed) => Some((role.as_str(), *armed)),
+        self.0.iter().filter_map(|(role, slot)| match slot.slot() {
+            Slot::Armed(armed) => Some((role.as_str(), armed)),
             Slot::FiredPending(_) => None,
         })
     }
 
     pub fn pending(&self) -> impl Iterator<Item = (&str, FiredPending)> {
-        self.0.iter().filter_map(|(role, slot)| match slot {
+        self.0.iter().filter_map(|(role, slot)| match slot.slot() {
             Slot::Armed(_) => None,
-            Slot::FiredPending(fired) => Some((role.as_str(), *fired)),
+            Slot::FiredPending(fired) => Some((role.as_str(), fired)),
         })
     }
 
@@ -78,7 +130,7 @@ impl Slots {
         -> Result<Option<Armed>, Refusal>
     {
         if !valid_role(role) { return Err(Refusal::InvalidRole); }
-        let current = self.0.get(role).copied();
+        let current = self.get(role);
         let at_micros = match edit {
             Edit::Set { at_micros } => at_micros,
             Edit::Move { event_id, at_micros } if current.is_some_and(|slot| slot.schedule().event_id == event_id) => at_micros,
@@ -97,12 +149,12 @@ impl Slots {
         if armed.event_id.is_nil() || current.is_some_and(|slot| slot.schedule().event_id == armed.event_id) {
             return Err(Refusal::StaleEvent);
         }
-        self.0.insert(role.to_owned(), Slot::Armed(armed));
+        self.0.insert(role.to_owned(), IndexedSlot::ArmedByWrite(Slot::Armed(armed)));
         Ok(Some(armed))
     }
 
     pub fn fire(&mut self, role: &str, event_id: Uuid, witnessed_micros: i64) -> Option<FiredPending> {
-        let slot = self.0.get_mut(role)?;
+        let slot = self.0.get_mut(role)?.slot_mut();
         let Slot::Armed(armed) = *slot else { return None };
         if armed.event_id != event_id || armed.at_micros > witnessed_micros { return None; }
         let fired = FiredPending { armed, fired_at_micros: witnessed_micros };

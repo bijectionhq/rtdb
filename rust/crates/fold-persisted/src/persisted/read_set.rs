@@ -6,6 +6,9 @@ use super::{StoredEvent, StoredOperation};
 use crate::snapshot::{ReadBasis, hides_stored_event, masked_stored_event};
 use super::visible;
 use crate::catalog::Admission;
+use crate::row_deadlines::{RowAddress, RowDeadlineIndex, FoldedRowDeadline, decode_folded_row_deadline, row_deadlines_table, ROW_DEADLINE_VALUE_COLUMN};
+use rtdb_log::{DatabaseLog, deadline::{RowDeadlineHead, row::Armed}};
+use rtdb_store::register::{Db, Pool, RegisterStore};
 use rtdb_value::coord::TimedCut as Cut;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_fold_core::temporal::time_map::{self, TimeLookup, anchored_receipt_id, batch_iid, batches_table, receipts_table};
@@ -102,6 +105,7 @@ pub struct ReadSet {
     receipts: BTreeMap<(rtdb_value::id::Place, Option<[u8; 32]>, Vec<u8>), Option<StructFields<Value>>>,
     batch_times: BTreeMap<u64, Option<Timestamp>>,
     cut_times: BTreeMap<u64, Option<Timestamp>>,
+    restored_deadlines: BTreeMap<uuid::Uuid, Armed>,
     /// Set when the set reads across shards for a decision at `below + 1` (SHARD-v1 §6.3 step 3): every other shard it
     /// adopted was read complete through `below`, and every cut time on every shard.
     across: Option<u64>,
@@ -111,12 +115,54 @@ pub struct ReadSet {
 impl ReadSet {
     fn new(cut: Cut) -> Self {
         Self { cut, points: BTreeMap::new(), ranges: BTreeMap::new(), seeks: BTreeMap::new(), counts: BTreeMap::new(), receipts: BTreeMap::new(),
-            batch_times: BTreeMap::new(), cut_times: BTreeMap::new(), across: None, bytes: 0 }
+            batch_times: BTreeMap::new(), cut_times: BTreeMap::new(), restored_deadlines: BTreeMap::new(), across: None, bytes: 0 }
     }
 
     pub fn empty(cut: Cut) -> Self { Self::new(cut) }
 
     pub fn cut(&self) -> Cut { self.cut }
+
+    /// Resolves the current identity only for the historical armings named by this decision's deadline seeks.
+    /// A fire preserves the identity, and a speculative rearm is a different arming, so the index can only
+    /// replace an identity when the slot explicitly names that arming as its source.
+    pub async fn read_restored_deadlines(
+        &mut self, log: &DatabaseLog, objects: &RegisterStore, admission: &mut Admission,
+    ) -> Result<()> {
+        let folded = row_deadlines_table();
+        let mut armings = BTreeMap::new();
+        for ((table, ..), entries) in &self.seeks {
+            if table != &folded { continue; }
+            for (_, events) in entries {
+                let Some(StoredOperation::Put(cells)) = events.first().map(|event| &event.operation) else { continue; };
+                let Some(Value::Binary(bytes)) = cells.get(ROW_DEADLINE_VALUE_COLUMN) else { continue; };
+                if let FoldedRowDeadline::Armed { row, role, armed } = decode_folded_row_deadline(bytes)?
+                    && !self.restored_deadlines.contains_key(&armed.event_id)
+                {
+                    armings.entry(row).or_insert_with(BTreeMap::new).insert((role, armed.event_id), armed);
+                }
+            }
+        }
+        if armings.is_empty() { return Ok(()); }
+        let observed = log.head().await.map_err(rtdb_log::log_error)?;
+        let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&observed).await.map_err(rtdb_log::log_error)?
+            else { return Err(rtdb_log::no_writer()); };
+        let memory = Arc::clone(admission.reservation_mut().budget());
+        let pool = Pool::new(log.db.pool.as_str());
+        let index = RowDeadlineIndex::new(objects, &memory, &pool, Db(log.database()));
+        for (row, roles) in armings {
+            let slots = index.slots(roots, &row).await?;
+            for ((role, id), armed) in roles {
+                let effective = slots.rekeyed_event(&role, armed).unwrap_or(armed);
+                admission.charge((std::mem::size_of::<(uuid::Uuid, Armed)>() * 2) as u64)?;
+                self.restored_deadlines.insert(id, effective);
+            }
+        }
+        Ok(())
+    }
+
+    pub fn deadline_identity(&self, armed: Armed) -> Armed {
+        self.restored_deadlines.get(&armed.event_id).copied().unwrap_or(armed)
+    }
 
     /// Marks the set as read across shards for a decision at `below + 1` (SHARD-v1 §6.3 step 3): the reader read every
     /// other shard complete through `below`, and every [`ReadKey::CutTime`] on every shard, whose times

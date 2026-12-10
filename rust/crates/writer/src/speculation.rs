@@ -137,6 +137,7 @@ pub(crate) struct SpeculativeHead {
     staging_room: u64,
     /// The erases of the database's lineage chain, which every head a decision reads applies.
     erasures: Arc<LineageErasures>,
+    deadline_index: Option<(rtdb_log::DatabaseLog, rtdb_store::register::RegisterStore)>,
     /// Ends with every change to the head other than a staged decision or its acknowledgement.
     generation: u64,
     /// What each of the latest decisions wrote, in position order, at most [`KEPT_FOOTPRINTS`] of them.
@@ -157,9 +158,28 @@ impl SpeculativeHead {
             max_in_flight: max_in_flight.max(1),
             staging_room: u64::MAX,
             erasures: LineageErasures::none(),
+            deadline_index: None,
             generation: 0,
             written: VecDeque::new(),
         })
+    }
+
+    pub(crate) fn with_deadline_index(
+        mut self, log: rtdb_log::DatabaseLog, objects: rtdb_store::register::RegisterStore,
+    ) -> Self {
+        self.deadline_index = Some((log, objects));
+        self
+    }
+
+    pub(crate) async fn read_restored_deadlines(
+        &self, head: &HeadState, reads: &mut ReadSet, admission: &mut Admission,
+    ) -> Result<()> {
+        if head.meta.last_restore_marker().is_some()
+            && let Some((log, objects)) = &self.deadline_index
+        {
+            reads.read_restored_deadlines(log, objects, admission).await?;
+        }
+        Ok(())
     }
 
     /// Reads every later decision under `erasures`, the lineage chain's erases as its database last read them.

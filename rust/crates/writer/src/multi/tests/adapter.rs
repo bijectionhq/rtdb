@@ -1771,7 +1771,7 @@ async fn in_place_restore_rewinds_row_deadlines_and_rekeys_fired_above_cap() {
     use rtdb_fold_persisted::row_deadlines::{RowAddress, RowDeadlineIndex, restored_deadline_event_id};
     use rtdb_log::deadline::{RowDeadlineHead, row::{Armed, Edit, Slot}};
     use crate::due::{DueReporter, DueSet, ReportPosition, RowDeadlineDue};
-    use rtdb_store::{register::{Db, Pool}, directory::Registers};
+    use rtdb_store::register::{Db, Pool};
     use std::sync::Mutex;
 
     #[derive(Default)]
@@ -1807,8 +1807,7 @@ async fn in_place_restore_rewinds_row_deadlines_and_rekeys_fired_above_cap() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let (mut writer, epoch) = writer_with_history(&cell).await;
-    let registers = Registers::in_memory();
-    writer.options.row_deadline_store = Some(registers.objects().clone());
+    let objects = writer.options.row_deadline_store.clone().unwrap();
     let sink = Arc::new(RecordingReporter::default());
     writer.options.due_reporter = Some(sink.clone());
 
@@ -1848,7 +1847,7 @@ async fn in_place_restore_rewinds_row_deadlines_and_rekeys_fired_above_cap() {
     let log = cell.logs.observer(DATABASE);
     let pool = Pool::new(log.db.pool.as_str());
     let memory = Arc::clone(&writer.options.memory);
-    let index = RowDeadlineIndex::new(registers.objects(), &memory, &pool, Db(DATABASE));
+    let index = RowDeadlineIndex::new(&objects, &memory, &pool, Db(DATABASE));
     let before_fire = log.head().await.unwrap();
     let RowDeadlineHead::Open(pre_fire_roots) = RowDeadlineHead::from_head(&before_fire).unwrap() else { panic!("expected open head"); };
     let (fired_roots, _) = index.stage_fire(pre_fire_roots, row.clone(), "fire_above", fire_id, 40_000).await.unwrap().unwrap();
@@ -1878,7 +1877,7 @@ async fn in_place_restore_rewinds_row_deadlines_and_rekeys_fired_above_cap() {
     assert_eq!(restored_slots.get("fire_above"), Some(Slot::Armed(Armed { at_micros: 20_000, event_id: expected_rekeyed })));
 
     // DueReporter::reconcile_row_deadlines received the exact restored timers (no armed_above, no stale fire_id).
-    let reconciled = sink.reconciled.lock().unwrap();
+    let reconciled = sink.reconciled.lock().unwrap().clone();
     assert_eq!(reconciled.len(), 1);
     let mut timers: Vec<_> = reconciled[0].iter().map(|t| (t.role.as_str(), t.at_micros, t.event_id)).collect();
     timers.sort();
@@ -1888,6 +1887,20 @@ async fn in_place_restore_rewinds_row_deadlines_and_rekeys_fired_above_cap() {
         ("move_above", 800_000, move_id),
     ]);
     assert_eq!(*sink.reconciled_fired.lock().unwrap(), vec![Vec::<RowDeadlineDue>::new()], "a fire undone by the restore leaves the pool's fired index");
+
+    drop(writer);
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+    let request = submission(&cell, &writer, 3, vec![], vec![delete(b"seat")]);
+    let deleted = submit(&mut writer, epoch, request.clone()).await;
+    let Some(Evidence::Applied { cancelled, .. }) = &deleted.adapter else { panic!("applied delete: {deleted:?}"); };
+    assert_eq!(cancelled.iter().map(|slot| (slot.address.role.as_str(), slot.armed.event_id)).collect::<Vec<_>>(), vec![
+        ("cancel_above", cancel_id), ("fire_above", expected_rekeyed), ("move_above", move_id),
+    ]);
+    assert_eq!(submit(&mut writer, epoch, request).await.adapter, deleted.adapter);
+    let RowDeadlineHead::Open(roots) = RowDeadlineHead::from_head(&log.head().await.unwrap()).unwrap()
+        else { panic!("open deadline head"); };
+    assert!(index.slots(roots, &row).await.unwrap().is_empty());
 }
 
 #[tokio::test]

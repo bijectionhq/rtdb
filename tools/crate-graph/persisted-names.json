@@ -7026,6 +7026,8 @@
    "IndexKind::Text",
    "IndexKind::Total",
    "IndexKind::Vector",
+   "IndexedSlot::ArmedByWrite",
+   "IndexedSlot::RekeyedByRestore",
    "IntentVerb::Delete",
    "IntentVerb::Erase",
    "IntentVerb::Insert",

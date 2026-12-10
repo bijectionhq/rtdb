@@ -1907,6 +1907,7 @@ async fn resolve_reads(
 ) -> Result<Decision> {
     let cut = head.cut();
     loop {
+        pipeline.read_restored_deadlines(&head, &mut reads, admission).await?;
         match pipeline.within_room(admission.staging_room(), |pipeline| decide(pipeline, &reads))? {
             Decision::NeedReads(more) => reads.merge(prefetch(&head, buffers, &more, cut, admission).await?)?,
             decided @ Decision::Append { .. } => {
@@ -2559,6 +2560,9 @@ impl WriteView<'_> {
         let durable = state.transactions.clone();
         let mut pipeline = SpeculativeHead::new(durable, CAPACITY)?;
         pipeline.set_lineage_erasures(self.database.erasure_reader.current());
+        if let (Some(seat), Some(objects)) = (self.database.db_log.seat(), &self.database.options.row_deadline_store) {
+            pipeline = pipeline.with_deadline_index(seat.log.clone(), objects.clone());
+        }
         Ok(pipeline)
     }
 

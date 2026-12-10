@@ -14,6 +14,7 @@ use uuid::Uuid;
 use crate::cow_tree::{self, AllocatedPageStore, Edit, NoSummary, PageReader};
 
 const ROW_DEADLINE_INDEX_FORMAT: u32 = 4;
+const ROW_DEADLINE_SLOT_FORMAT: u32 = 5;
 
 /// One armed row-deadline slot as the due runner arms it (binding Amendment 7): the row's table and
 /// key, the deadline role, its Store-microsecond time, and the event id it fires under.
@@ -183,33 +184,24 @@ pub fn reconcile_restored_slots(
     let mut restored = BTreeMap::new();
     for (row, roles) in folded {
         let pre = pre_restore.get(&row);
-        let mut next = BTreeMap::new();
+        let mut next = Slots::default();
         for (role, folded_armed) in roles {
-            let slot = match pre.and_then(|slots| slots.get(&role)) {
-                Some(Slot::FiredPending(fired))
-                    if fired.armed.event_id == folded_armed.event_id && fired.fired_at_micros <= cap.0 =>
+            let surviving = pre.and_then(|slots| slots.surviving_event(&role, folded_armed, cap_position));
+            let (slot, marker) = match surviving {
+                Some((slot @ Slot::FiredPending(fired), marker)) if fired.fired_at_micros <= cap.0 => (slot, marker),
+                Some((slot @ Slot::Armed(_), marker)) => (slot, marker),
+                _ if folded_armed.at_micros <= witnessed_upper.0
+                    || pre.and_then(|slots| slots.get(&role)).is_some_and(|slot| matches!(slot, Slot::FiredPending(_))) =>
                 {
-                    Slot::FiredPending(fired)
-                }
-                Some(Slot::FiredPending(_)) => {
                     let event_id = restored_deadline_event_id(folded_armed.event_id, restore_at, cap_position);
-                    Slot::Armed(Armed { at_micros: folded_armed.at_micros, event_id })
+                    (Slot::Armed(Armed { at_micros: folded_armed.at_micros, event_id }), Some(restore_at))
                 }
-                Some(Slot::Armed(current))
-                    if current.event_id == folded_armed.event_id && current.at_micros == folded_armed.at_micros =>
-                {
-                    Slot::Armed(current)
-                }
-                _ if folded_armed.at_micros <= witnessed_upper.0 => {
-                    let event_id = restored_deadline_event_id(folded_armed.event_id, restore_at, cap_position);
-                    Slot::Armed(Armed { at_micros: folded_armed.at_micros, event_id })
-                }
-                _ => Slot::Armed(folded_armed),
+                _ => (Slot::Armed(folded_armed), None),
             };
-            next.insert(role, slot);
+            next.insert_restored(role, folded_armed, slot, marker.unwrap_or(restore_at));
         }
         if !next.is_empty() {
-            restored.insert(row, Slots::from_entries(next));
+            restored.insert(row, next);
         }
     }
     restored
@@ -495,7 +487,7 @@ impl<'a> RowDeadlineIndex<'a> {
             let complete = rows.len() < PAGE;
             start = rows.last().map_or_else(Vec::new, |row| strictly_after(row.key.clone()));
             for row in rows {
-                let (address, slots): (RowAddress, Slots) = decode_envelope(ROW_DEADLINE_INDEX_FORMAT, &row.value)?;
+                let (address, slots): (RowAddress, Slots) = decode_envelope(ROW_DEADLINE_SLOT_FORMAT, &row.value)?;
                 for (role, armed) in slots.armed() {
                     visit(RowDeadlineTimer {
                         table: address.table.clone(), row_key: address.row_key.clone(), role: role.to_owned(),
@@ -521,7 +513,7 @@ impl<'a> RowDeadlineIndex<'a> {
             let complete = rows.len() < PAGE;
             start = rows.last().map_or_else(Vec::new, |row| strictly_after(row.key.clone()));
             for row in rows {
-                let (address, slots): (RowAddress, Slots) = decode_envelope(ROW_DEADLINE_INDEX_FORMAT, &row.value)?;
+                let (address, slots): (RowAddress, Slots) = decode_envelope(ROW_DEADLINE_SLOT_FORMAT, &row.value)?;
                 if !slots.is_empty() {
                     out.insert(address, slots);
                 }
@@ -539,7 +531,7 @@ impl<'a> RowDeadlineIndex<'a> {
         let range = key.to_vec()..strictly_after(key.to_vec());
         let rows = cow_tree::scan(&self.pages, root, range, self.memory).await?;
         rows.first().map_or_else(|| Ok(Slots::default()), |row| {
-            let (_, slots): (RowAddress, Slots) = decode_envelope(ROW_DEADLINE_INDEX_FORMAT, &row.value)?;
+            let (_, slots): (RowAddress, Slots) = decode_envelope(ROW_DEADLINE_SLOT_FORMAT, &row.value)?;
             Ok(slots)
         })
     }
@@ -555,7 +547,7 @@ impl<'a> RowDeadlineIndex<'a> {
         for table in &removals.tables {
             let mut rows = Vec::new();
             cow_tree::visit(&self.pages, &root, table_rows(table), &|_| true, self.memory, |row| {
-                let (address, _): (RowAddress, Slots) = decode_envelope(ROW_DEADLINE_INDEX_FORMAT, &row.value)?;
+                let (address, _): (RowAddress, Slots) = decode_envelope(ROW_DEADLINE_SLOT_FORMAT, &row.value)?;
                 rows.push(address);
                 Ok(true)
             }).await?;
@@ -606,7 +598,7 @@ impl<'a> RowDeadlineIndex<'a> {
                 let fired = FiredRow { row: row.clone(), role: role.to_owned(), slot };
                 fired_edits.insert(fired.key().0, Some(encode_envelope(ROW_DEADLINE_INDEX_FORMAT, &fired)?));
             }
-            let slots = (!next.is_empty()).then(|| encode_envelope(ROW_DEADLINE_INDEX_FORMAT, &(&row, &next))).transpose()?;
+            let slots = (!next.is_empty()).then(|| encode_envelope(ROW_DEADLINE_SLOT_FORMAT, &(&row, &next))).transpose()?;
             slot_edits.insert(key, slots);
         }
         let slots = self.apply(roots.slots, base.as_ref(), slot_edits).await?;
@@ -910,11 +902,11 @@ mod tests {
     }
 
     #[test]
-    fn a_deadline_index_entry_refuses_an_unknown_or_millisecond_format() {
-        let previous = encode_envelope(ROW_DEADLINE_INDEX_FORMAT - 1, &Slots::default()).unwrap();
-        assert_eq!(decode_envelope::<Slots>(ROW_DEADLINE_INDEX_FORMAT, &previous).unwrap_err().code.name, "rtdb.directory/format-unsupported");
-        let encoded = encode_envelope(ROW_DEADLINE_INDEX_FORMAT + 1, &Slots::default()).unwrap();
-        assert_eq!(decode_envelope::<Slots>(ROW_DEADLINE_INDEX_FORMAT, &encoded).unwrap_err().code.name, "rtdb.directory/format-unsupported");
+    fn a_slot_index_entry_refuses_a_retired_or_unknown_format() {
+        for format in [3, ROW_DEADLINE_INDEX_FORMAT, ROW_DEADLINE_SLOT_FORMAT + 1] {
+            let encoded = encode_envelope(format, &Slots::default()).unwrap();
+            assert_eq!(decode_envelope::<Slots>(ROW_DEADLINE_SLOT_FORMAT, &encoded).unwrap_err().code.name, "rtdb.directory/format-unsupported");
+        }
     }
 
     #[test]
@@ -979,5 +971,25 @@ mod tests {
         assert_eq!(reconciled[&row_c].pending().count(), 0);
         // (d) fired at or before the cap keeps its FiredPending; no stale FiredPending from above cap survives.
         assert_eq!(reconciled[&row_d].get("early"), Some(Slot::FiredPending(fired_d)));
+    }
+
+    #[test]
+    fn a_later_restore_preserves_a_rekeyed_fire_only_when_its_marker_and_fire_survive() {
+        let row = row(b"owner");
+        let armed = Armed { at_micros: 10, event_id: Uuid::from_u128(1) };
+        let folded = BTreeMap::from([(row.clone(), BTreeMap::from([("owner".into(), armed)]))]);
+        let mut restored = reconcile_restored_slots(folded.clone(), &BTreeMap::new(), Timestamp(5), 10, 4, Timestamp(20));
+        let first = restored[&row].rekeyed_event("owner", armed).unwrap();
+        let fired = restored.get_mut(&row).unwrap().fire("owner", first.event_id, 25).unwrap();
+
+        let after = reconcile_restored_slots(folded.clone(), &restored, Timestamp(30), 20, 15, Timestamp(50));
+        assert_eq!(after[&row].get("owner"), Some(Slot::FiredPending(fired)));
+        assert_eq!(after[&row].rekeyed_event("owner", armed), Some(first));
+
+        let before = reconcile_restored_slots(folded, &restored, Timestamp(5), 20, 4, Timestamp(50));
+        let rekeyed = before[&row].rekeyed_event("owner", armed).unwrap();
+        assert_eq!(rekeyed.event_id, restored_deadline_event_id(armed.event_id, 20, 4));
+        assert_ne!(rekeyed.event_id, first.event_id);
+        assert_eq!(before[&row].get("owner"), Some(Slot::Armed(rekeyed)));
     }
 }
