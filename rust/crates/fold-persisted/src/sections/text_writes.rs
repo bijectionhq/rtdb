@@ -31,6 +31,48 @@ pub enum SqlTextWriteEdit {
 
 pub type SqlTextWriteProjections = BTreeMap<SectionKey, BTreeMap<Vec<u8>, SqlTextWriteEdit>>;
 
+/// What one owner keeps of a place's text evidence when a record is restricted to its places (SHARD-v2 R57 §3.1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TextEvidenceShare {
+    /// The owner owns no cell of the place: it keeps none of its evidence.
+    Nothing,
+    /// The owner owns the whole place: it keeps the evidence whole, as at N = 1.
+    Whole,
+    /// Several shards own cells of the place: the owner keeps the records of the rows at its own cells, which fold into its own
+    /// partial, and no other owner's.
+    Cells,
+}
+
+/// The records of `deltas` whose rows `row` keeps, by the iid of each source version.
+pub(crate) fn rows_of(deltas: &SourceDeltas, row: &dyn Fn([u8; 16]) -> bool) -> SourceDeltas {
+    deltas.iter().filter(|(version, _)| row(version.iid)).map(|(version, delta)| (*version, delta.clone())).collect()
+}
+
+/// One place's text evidence restricted to the rows at an owner's cells.
+trait RowEvidence: Clone {
+    fn of_rows(&self, row: &dyn Fn([u8; 16]) -> bool) -> Self;
+}
+
+impl RowEvidence for TextWriteEdit {
+    fn of_rows(&self, row: &dyn Fn([u8; 16]) -> bool) -> Self {
+        match self {
+            Self::Advance(changes) => Self::Advance(rows_of(changes, row)),
+            Self::Seed { baseline, sources, changes } => {
+                Self::Seed { baseline: *baseline, sources: rows_of(sources, row), changes: rows_of(changes, row) }
+            }
+        }
+    }
+}
+
+impl RowEvidence for SqlTextWriteEdit {
+    fn of_rows(&self, row: &dyn Fn([u8; 16]) -> bool) -> Self {
+        match self {
+            Self::Advance(changes) => Self::Advance(rows_of(changes, row)),
+            Self::Initialize(observed) => Self::Initialize(rows_of(observed, row)),
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TextWriteUpdates {
     cut: TimedCut,
@@ -68,11 +110,14 @@ impl TextWriteUpdates {
         self.sql.get(section).is_some_and(|places| places.contains_key(place))
     }
 
+    /// This evidence restricted to one owner (SHARD-v2 R57 §3.1): each place as `typed` or `sql` shares it, a shared place's
+    /// edit split by the cells of its source rows, `row` keeping the rows at the owner's cells by iid.
     pub fn retaining_places(
-        &self, mut typed: impl FnMut(&SectionKey, &[u8]) -> Result<bool>, mut sql: impl FnMut(&SectionKey, &[u8]) -> Result<bool>,
+        &self, mut typed: impl FnMut(&SectionKey, &[u8]) -> Result<TextEvidenceShare>,
+        mut sql: impl FnMut(&SectionKey, &[u8]) -> Result<TextEvidenceShare>, row: &dyn Fn([u8; 16]) -> bool,
     ) -> Result<Option<Self>> {
-        let projections = retained(&self.projections, &mut typed)?;
-        let sql = retained(&self.sql, &mut sql)?;
+        let projections = retained(&self.projections, &mut typed, row)?;
+        let sql = retained(&self.sql, &mut sql, row)?;
         if projections.is_empty() && sql.is_empty() { return Ok(None); }
         Ok(Some(Self::new(self.cut, projections, sql)?))
     }
@@ -121,15 +166,19 @@ impl Schema for TextWriteUpdates {
     }
 }
 
-fn retained<T: Clone>(
-    projections: &BTreeMap<SectionKey, BTreeMap<Vec<u8>, T>>, keep: &mut impl FnMut(&SectionKey, &[u8]) -> Result<bool>,
+fn retained<T: RowEvidence>(
+    projections: &BTreeMap<SectionKey, BTreeMap<Vec<u8>, T>>, keep: &mut impl FnMut(&SectionKey, &[u8]) -> Result<TextEvidenceShare>,
+    row: &dyn Fn([u8; 16]) -> bool,
 ) -> Result<BTreeMap<SectionKey, BTreeMap<Vec<u8>, T>>> {
     let mut retained = BTreeMap::<_, BTreeMap<_, _>>::new();
     for (key, places) in projections {
         for (place, update) in places {
-            if keep(key, place)? {
-                retained.entry(key.clone()).or_default().insert(place.clone(), update.clone());
-            }
+            let update = match keep(key, place)? {
+                TextEvidenceShare::Nothing => continue,
+                TextEvidenceShare::Whole => update.clone(),
+                TextEvidenceShare::Cells => update.of_rows(row),
+            };
+            retained.entry(key.clone()).or_default().insert(place.clone(), update);
         }
     }
     Ok(retained)

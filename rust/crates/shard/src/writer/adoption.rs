@@ -333,7 +333,7 @@ impl ShardWriter {
         if let Some(origin) = handoff.origin() {
             meta = meta.with_absorbed_text_epochs(absorb, origin, &absorbed);
         }
-        meta = meta.with_text_histories(anchor, &histories);
+        meta = meta.with_text_histories(anchor, &histories)?;
         handoff.finish()?;
         self.rebase(head.with_meta(Arc::new(meta)))?;
         Ok(carried)

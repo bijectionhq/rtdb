@@ -815,13 +815,15 @@ impl<F: Fn(Place) -> bool> Owns for ByPlace<F> {
     fn shard_local(&self, _: rtdb_format::log_record::shard::ShardId) -> bool { (self.0)(Place::Home) }
 }
 
+/// What `owns` keeps of the text evidence of `place` (SHARD-v2 R57 §3.1): none where it holds no partial of the place, the
+/// whole evidence where one shard owns the place, and, where several do, the records of the rows at its own cells, which fold
+/// into its own partial.
 fn keep_text_evidence(
     placement: &rtdb_fold_persisted::history::ShardPlacement, owns: &impl Owns, place: Place,
-) -> Result<bool> {
-    if !owns.partial_place(place) { return Ok(false); }
-    // Single-owner evidence contains a complete place image and has no partition by cell.
-    placement.require_sole_owner(place)?;
-    Ok(true)
+) -> rtdb_fold_persisted::sections::TextEvidenceShare {
+    use rtdb_fold_persisted::sections::TextEvidenceShare;
+    if !owns.partial_place(place) { return TextEvidenceShare::Nothing; }
+    if placement.is_split(place) { TextEvidenceShare::Cells } else { TextEvidenceShare::Whole }
 }
 
 #[derive(Clone, Debug)]
@@ -986,15 +988,17 @@ impl ResolvedTransact {
         let placement = head.meta.shard_placement();
         let keep_text_place = |key: &rtdb_index::section::SectionKey, place: &[u8]| {
             let place = crate::typed::placer::place_in(keys, &class_of(&declared, head, &key.table), place);
-            keep_text_evidence(placement, owns, place)
+            Ok(keep_text_evidence(placement, owns, place))
         };
         let keep_sql_text_place = |key: &rtdb_index::section::SectionKey, place: &[u8]| {
             let class = class_of(&declared, head, &key.table);
             let place = rtdb_fold_persisted::live::sql_place(keys, &class, place);
-            keep_text_evidence(placement, owns, place)
+            Ok(keep_text_evidence(placement, owns, place))
         };
+        // A shared place's evidence is split by the cell of each source row: this owner keeps its own rows' records.
+        let row = |iid: [u8; 16]| owns.cell(RowCell::At(rtdb_value::id::Iid(iid).cell()));
         let text_writes = self.text_writes().map(|updates| {
-            updates.retaining_places(keep_text_place, keep_sql_text_place)
+            updates.retaining_places(keep_text_place, keep_sql_text_place, &row)
         }).transpose()?.flatten();
         let text_erase = self.text_erase().map(|erase| erase.retaining_places(|key, place| {
             if rtdb_typed::model::typed_table(&key.table.schema, &key.table.table) {
@@ -1002,7 +1006,7 @@ impl ResolvedTransact {
             } else {
                 keep_sql_text_place(key, place)
             }
-        })).transpose()?.flatten();
+        }, &row)).transpose()?.flatten();
         // The text section retains only complete places. Other sections are rebuilt over the receiving stream's catalog.
         let appended = (text_writes.is_some() || text_erase.is_some()).then_some(MetadataSections {
             text_erase, text_writes, routed: true, ..MetadataSections::default()

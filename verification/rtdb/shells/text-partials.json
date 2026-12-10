@@ -58,6 +58,22 @@
         "a shared typed text place takes this owner's deltas into its own partial before any seed from its rows (SHARD-v2 R57 §3.1)": "if index_derive::shared_text_place\\(meta, &target\\.key, &place, located\\) \\{\\s*meta\\.fold_text_partial\\(&target\\.key, &place, rtdb_value::coord::Version\\(at\\), &changes\\)\\?;\\s*continue;\\s*\\}\\s*if let TextPublication::Author \\{ erases, \\.\\. \\}",
         "an erase never clears or recounts a shared typed place (SHARD-v2 R57 §3.1, R51)": "if index_derive::shared_text_table_place\\(meta, table, &place, located\\) \\{ continue; \\}\\s*if meta\\.text_checkpoints_at"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/sections/text_writes.rs"
+      ],
+      "require": {
+        "a shared place's text write evidence keeps only the records of the owner's rows (SHARD-v2 R57 §3.1)": "deltas\\.iter\\(\\)\\.filter\\(\\|\\(version, _\\)\\| row\\(version\\.iid\\)\\)[\\s\\S]*?TextEvidenceShare::Cells => update\\.of_rows\\(row\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/sections/text_erase.rs"
+      ],
+      "require": {
+        "a shared place's erase evidence keeps the owner's rows' source transitions and no label partition of the place (SHARD-v2 R57 §3.1)": "super::TextEvidenceShare::Cells => \\{\\s*let edit = self\\.sources\\.get\\(&address\\)\\.ok_or_else\\(invalid\\)\\?;\\s*let owned = SourceErase \\{\\s*retired: edit\\.retired\\.iter\\(\\)\\.filter\\(\\|version\\| row\\(version\\.iid\\)\\)\\.copied\\(\\)\\.collect\\(\\),\\s*changes: super::text_writes::rows_of\\(&edit\\.changes, row\\),\\s*\\};[\\s\\S]*?places\\.insert\\(address, BTreeMap::new\\(\\)\\);"
+      }
     }
   ]
 }

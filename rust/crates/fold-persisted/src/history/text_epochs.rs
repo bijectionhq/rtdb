@@ -460,18 +460,28 @@ impl DbHead {
 
     /// This head with the published histories of the places `keep` holds **set** to `histories`, the giver's, as the anchor
     /// cell of each moves to it (SHARD-v2 R57 §3.1): its own copy, if any, is replaced, never added to, so a replayed handoff
-    /// sets the same history again. Its partials stay.
-    pub fn with_text_histories(&self, keep: impl Fn(&TableRef, &[u8]) -> bool, histories: &MovedTextEpochs) -> Self {
+    /// sets the same history again. Its partials stay, and a whole set it held of such a place, its share until now, becomes
+    /// its own partial first ([`OwnerPartial::of_whole`]): a history never takes a share's place.
+    pub fn with_text_histories(&self, keep: impl Fn(&TableRef, &[u8]) -> bool, histories: &MovedTextEpochs) -> Result<Self> {
         let mut next = self.clone();
         let held: Vec<_> = next.index.text_epochs.images.keys().filter(|(key, place)| keep(&key.table, place)).cloned().collect();
+        let mut shares = Vec::new();
+        for (key, place) in &held {
+            if let Some(own) = self.own_text_partial(key, place)? {
+                shares.push(((key.clone(), place.clone(), None), own));
+            }
+        }
         let epochs = &mut next.index_mut().text_epochs;
         for (key, place) in held {
             epochs.remove(&key, &place);
         }
+        for (address, own) in shares {
+            epochs.partials.insert(address, own);
+        }
         for (key, place, history) in histories.iter().filter(|(key, place, _)| keep(&key.table, place)) {
             epochs.replace(key.clone(), place.clone(), Arc::clone(history));
         }
-        next
+        Ok(next)
     }
 
     pub fn clear_text_place_epochs(&mut self, table: &TableRef, place: &[u8]) {

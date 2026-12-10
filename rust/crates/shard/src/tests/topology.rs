@@ -1374,6 +1374,44 @@ async fn a_kept_event_the_giver_settled_settles_nothing_at_the_receiver_after_a_
     assert!(two.head().meta.kept_event_settled(&event), "a replay of the handoff changes nothing");
 }
 
+/// SHARD-v2 R57 §3.1: a shared place's published history moves with its anchor cell. The giver held the place whole (640);
+/// a handoff of some of its cells that holds the anchor cell sets the receiver the giver's set as published, without its
+/// source records, beside the receiver's own share, and a replay sets the same history again. A later handoff of cells that
+/// do not hold the anchor cell moves no history. GUESSED fixtures (unrun), as the absorption test's.
+#[tokio::test]
+async fn a_shared_place_s_published_history_moves_with_its_anchor_cell_and_is_set_not_added() {
+    let database = Database::new();
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    let mut one = database.writer(ShardId(1), 1).await.with_typed_places(split_places);
+    one.catch_up().await.unwrap();
+    let giver_log = own_log_of(&database, ShardId(1)).await;
+    with_epochs(&mut one, &[(b"split", 640)]);
+    let published = documents_at(&one.head().meta, b"split");
+
+    // Guessed fixture: the first sixteenth of the place, which holds its anchor cell, goes to the new shard 3.
+    let first = 0x5000_0000u64 << 32;
+    let anchored = PlaceRange::Cells { start: first.to_be_bytes(), end: Some((first | 0x1000_0000).to_be_bytes()) };
+    let moved = split(&database.home, &mut one, ShardId(3), vec![anchored.clone()]).await.unwrap();
+    let mut three = database.writer(ShardId(3), 1).await.with_typed_places(split_places);
+    three.catch_up().await.unwrap();
+    assert!(three.head().meta.text_epochs(&epoch_key(), b"split").is_none(), "the receiver holds no history before");
+    assert!(three.carry_kept_totals(one.head(), moved.place, &[anchored.clone()]).unwrap());
+    let history = |writer: &ShardWriter| writer.head().meta.text_epochs(&epoch_key(), b"split")
+        .map(|set| (set.is_history(), documents_at(&writer.head().meta, b"split")));
+    assert_eq!(history(&three), Some((true, published)), "the receiver holds the giver's history as published");
+    assert!(three.head().meta.text_partials(&epoch_key(), b"split").unwrap().is_empty(), "a history is no partial: none moved with it");
+    assert!(three.carry_kept_totals(one.head(), moved.place, &[anchored]).unwrap());
+    assert_eq!(history(&three), Some((true, published)), "a replay sets the same history, never adds");
+
+    let away = PlaceRange::Cells { start: (first | 0x1000_0000).to_be_bytes(), end: Some((first | 0x2000_0000).to_be_bytes()) };
+    let later = split(&database.home, &mut one, ShardId(4), vec![away.clone()]).await.unwrap();
+    let mut four = database.writer(ShardId(4), 1).await.with_typed_places(split_places);
+    four.catch_up().await.unwrap();
+    four.carry_kept_totals(one.head(), later.place, &[away]).unwrap();
+    assert!(four.head().meta.text_epochs(&epoch_key(), b"split").is_none(), "cells without the anchor cell move no history");
+    drop(giver_log);
+}
+
 /// SHARD-v2 R57 §3.1 (the lane-2 bug): a handoff of some cells of a place leaves the receiver's own text partial of it in
 /// place, never dropped and never replaced by the giver's, and the giver keeps its own; a handoff of the giver's last cell
 /// absorbs the giver's partial beside the receiver's under (giver shard, `Place` version), and a replay sets it again.
@@ -1394,12 +1432,13 @@ async fn a_partial_text_handoff_keeps_the_receiver_s_own_partial_and_absorbs_the
         .collect::<Vec<_>>();
     assert_eq!(partials(&two), vec![(None, 90)]);
 
-    // Guessed fixture: the lower quarter of the lower half moves first, so the giver keeps a cell of the place.
+    // Guessed fixture: the lower quarter of the lower half moves first, so the giver keeps a cell of the place. It holds the
+    // place's anchor cell, so the published history moves with it, and no partial does.
     let first = 0x5000_0000u64 << 32;
     let quarter_of_half = PlaceRange::Cells { start: first.to_be_bytes(), end: Some((first | 0x4000_0000).to_be_bytes()) };
     let some = split(&database.home, &mut one, ShardId(2), vec![quarter_of_half.clone()]).await.unwrap();
     two.catch_up().await.unwrap();
-    assert!(!two.carry_kept_totals(one.head(), some.place, &[quarter_of_half]).unwrap(), "a handoff of some cells moves no partial");
+    assert!(two.carry_kept_totals(one.head(), some.place, &[quarter_of_half]).unwrap(), "the anchor cell's handoff moves the history");
     assert_eq!(partials(&two), vec![(None, 90)], "the receiver keeps its own partial of the place it now shares");
     assert_eq!(partials(&one), vec![(None, 640)], "the giver keeps its own, which still counts the rows it handed off");
 

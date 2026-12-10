@@ -69,16 +69,35 @@ impl TextEraseCorrections {
 
     pub fn source_transitions(&self) -> &TextEraseSources { &self.sources }
 
-    pub fn retaining_places(&self, mut keep: impl FnMut(&SectionKey, &[u8]) -> Result<bool>) -> Result<Option<Self>> {
+    /// This evidence restricted to one owner (SHARD-v2 R57 §3.1): each place as `keep` shares it. A place one owner owns keeps
+    /// its evidence whole. A shared place keeps only the source transitions of the rows at the owner's cells (`row`, by iid),
+    /// and no label partition: a place's partitions sum every owner's rows, and an owner's own corrections are its partial's
+    /// ([`rtdb_index::text::epochs::OwnerPartial::erase`]). Evidence with no source transitions cannot be split, and is refused.
+    pub fn retaining_places(
+        &self, mut keep: impl FnMut(&SectionKey, &[u8]) -> Result<super::TextEvidenceShare>, row: &dyn Fn([u8; 16]) -> bool,
+    ) -> Result<Option<Self>> {
         let mut places = TextErasePartitions::new();
         let mut sources = TextEraseSources::new();
         for ((key, place), labels) in &self.places {
-            if keep(key, place)? {
-                let address = (key.clone(), place.clone());
-                if let Some(edit) = self.sources.get(&address) {
-                    sources.insert(address.clone(), edit.clone());
+            let address = (key.clone(), place.clone());
+            match keep(key, place)? {
+                super::TextEvidenceShare::Nothing => {}
+                super::TextEvidenceShare::Whole => {
+                    if let Some(edit) = self.sources.get(&address) {
+                        sources.insert(address.clone(), edit.clone());
+                    }
+                    places.insert(address, labels.clone());
                 }
-                places.insert(address, labels.clone());
+                super::TextEvidenceShare::Cells => {
+                    let edit = self.sources.get(&address).ok_or_else(invalid)?;
+                    let owned = SourceErase {
+                        retired: edit.retired.iter().filter(|version| row(version.iid)).copied().collect(),
+                        changes: super::text_writes::rows_of(&edit.changes, row),
+                    };
+                    if owned.retired.is_empty() && owned.changes.is_empty() { continue; }
+                    sources.insert(address.clone(), owned);
+                    places.insert(address, BTreeMap::new());
+                }
             }
         }
         if places.is_empty() { return Ok(None); }

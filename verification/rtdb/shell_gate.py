@@ -5033,7 +5033,7 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements(shell, law, original, replacements)
         for law, original, replacements in (
             ("a shared place's published history moves with its anchor cell and is set, never added, at the receiver that owns it (SHARD-v2 R57 §3.1)",
-             "        meta = meta.with_text_histories(anchor, &histories);\n",
+             "        meta = meta.with_text_histories(anchor, &histories)?;\n",
              ("",)),
             ("a shared place's published history moves with its anchor cell and is set, never added, at the receiver that owns it (SHARD-v2 R57 §3.1)",
              "moved.holds_anchor(table, at) && shared(table, at)",
@@ -5046,6 +5046,19 @@ class ShellTests(unittest.TestCase):
              ("            placement.is_split(moved.place_of(table, at))",)),
         ):
             self.check_rejected_replacements("shard-kept-totals", law, original, replacements)
+
+    def test_a_shared_place_s_text_evidence_is_split_by_the_cells_of_its_rows(self):
+        for law, original, replacements in (
+            ("a shared place's text write evidence keeps only the records of the owner's rows (SHARD-v2 R57 §3.1)",
+             "TextEvidenceShare::Cells => update.of_rows(row),", ("TextEvidenceShare::Cells => update.clone(),",)),
+            ("a shared place's erase evidence keeps the owner's rows' source transitions and no label partition of the place (SHARD-v2 R57 §3.1)",
+             "retired: edit.retired.iter().filter(|version| row(version.iid)).copied().collect(),",
+             ("retired: edit.retired.clone(),",)),
+            ("a shared place's erase evidence keeps the owner's rows' source transitions and no label partition of the place (SHARD-v2 R57 §3.1)",
+             "                    places.insert(address, BTreeMap::new());",
+             ("                    places.insert(address, labels.clone());",)),
+        ):
+            self.check_rejected_replacements("text-partials", law, original, replacements)
 
     def test_calibration_is_per_owner_and_a_copied_calibration_only_seeds_the_receiver(self):
         for shell, law, original, replacements in (
@@ -7199,15 +7212,18 @@ class ShellTests(unittest.TestCase):
             ("a retained typed text transition counts into the partial of the shard that applies it and follows the transaction placement",
              'let place = crate::typed::placer::place_in(keys, &class_of(&declared, head, &key.table), place);',
              'let place = Place::Home;'),
-            ("a retained SQL text transition follows the SQL locality under complete place ownership",
+            ("a retained SQL text transition follows the SQL locality and the owner's share of the place (SHARD-v2 R57 §3.1)",
              'let place = rtdb_fold_persisted::live::sql_place(keys, &class, place);',
              'let place = Place::Home;'),
-            ("whole-place numeric text evidence requires the partial and a sole owner",
-             'if !owns.partial_place(place) { return Ok(false); }',
-             'if false { return Ok(false); }'),
-            ("whole-place numeric text evidence requires the partial and a sole owner",
-             'placement.require_sole_owner(place)?;',
-             ''),
+            ("a place's text evidence is the owner's whole where one shard owns the place and split by cell where several do (SHARD-v2 R57 §3.1)",
+             'if !owns.partial_place(place) { return TextEvidenceShare::Nothing; }',
+             'if false { return TextEvidenceShare::Nothing; }'),
+            ("a place's text evidence is the owner's whole where one shard owns the place and split by cell where several do (SHARD-v2 R57 §3.1)",
+             'if placement.is_split(place) { TextEvidenceShare::Cells } else { TextEvidenceShare::Whole }',
+             'TextEvidenceShare::Whole'),
+            ("a shared place's evidence keeps the records of the rows at this owner's cells (SHARD-v2 R57 §3.1)",
+             'let row = |iid: [u8; 16]| owns.cell(RowCell::At(rtdb_value::id::Iid(iid).cell()));',
+             'let row = |_: [u8; 16]| true;'),
             (law11, 'Effect::CountGroup { .. } | Effect::FamilyErase { .. } => owns.cell(RowCell::Home),',
              'Effect::CountGroup { .. } | Effect::FamilyErase { .. } => true,'),
             (law12, 'owns.cell(row_cell(keys, table, &class(table), &id, Some(cells))?)',

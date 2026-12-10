@@ -9,7 +9,7 @@ pub use catalog::{BATCH_SEAL_BYTES, CatalogPublish, FlushCut, Removed, RootPubli
 pub use addresses::{RowAddress, RowAddresses};
 pub use rows::TxBatch;
 pub use text_erase::{TextEraseCorrections, TextErasePartitions, TextEraseSources};
-pub use text_writes::{SqlTextWriteEdit, SqlTextWriteProjections, TextWriteEdit, TextWriteProjections, TextWriteUpdates};
+pub use text_writes::{SqlTextWriteEdit, SqlTextWriteProjections, TextEvidenceShare, TextWriteEdit, TextWriteProjections, TextWriteUpdates};
 
 use std::collections::BTreeSet;
 
@@ -521,5 +521,60 @@ mod tests {
         assert_eq!(CensusSnapshot::try_decode(&snapshot.encode().unwrap()).unwrap(), snapshot);
         assert!(CensusSnapshot { entries: Vec::new() }.encode().is_err());
         assert!(CensusSnapshot::try_decode(&proto::CensusSnapshot { entries: Vec::new() }.encode_to_vec()).is_err());
+    }
+
+    /// SHARD-v2 R57 §3.1 (#3): a shared place's text evidence is split by the cell of each source row. An owner keeps the
+    /// records of the rows at its own cells, never another owner's, and no label partition of the place, which sums every
+    /// owner's rows; a place one shard owns keeps its evidence whole, and a place the owner holds no cell of none of it.
+    #[test]
+    fn a_shared_place_s_text_evidence_is_split_by_the_cells_of_its_rows() -> Result<()> {
+        use std::collections::BTreeMap;
+        use rtdb_index::{projection::VersionId, section::SectionKey, text::epochs::{CorpusDelta, PartitionDelta, SourceErase}};
+        use rtdb_value::{coord::{Cut, TimedCut}, id::TableRef, timestamp::Timestamp};
+
+        let cut = TimedCut { basis: Cut::new([1; 16], 12), system_time: Timestamp(120) };
+        let key = SectionKey { table: TableRef::new("app", "docs"), identity: [3; 32], generation: 2 };
+        // Guessed fixture: rows 1 and 2 lie at cells this owner owns, row 3 at another owner's.
+        let row = |id: u8| VersionId { iid: [id; 16], system_from: 100, ordinal: 1 };
+        let mine = |iid: [u8; 16]| iid[0] != 3;
+        let document = |sign| (None, PartitionDelta {
+            corpus: CorpusDelta { documents: sign, length: sign, frequencies: Default::default() }, ..PartitionDelta::default()
+        });
+        let changes = BTreeMap::from([(row(1), document(1)), (row(3), document(1))]);
+        let share = |place: &[u8]| -> Result<TextEvidenceShare> { Ok(match place {
+            b"shared" => TextEvidenceShare::Cells,
+            b"whole" => TextEvidenceShare::Whole,
+            _ => TextEvidenceShare::Nothing,
+        }) };
+        let writes = TextWriteUpdates::new(cut, TextWriteProjections::from([(key.clone(), BTreeMap::from([
+            (b"shared".to_vec(), TextWriteEdit::Advance(changes.clone())),
+            (b"whole".to_vec(), TextWriteEdit::Advance(changes.clone())),
+            (b"foreign".to_vec(), TextWriteEdit::Advance(changes.clone())),
+        ]))]), SqlTextWriteProjections::new())?;
+        let kept = writes.retaining_places(|_, place| share(place), |_, place| share(place), &mine)?.unwrap();
+        let places = &kept.projections()[&key];
+        assert_eq!(places[b"shared".as_slice()], TextWriteEdit::Advance(BTreeMap::from([(row(1), document(1))])), "only this owner's rows");
+        assert_eq!(places[b"whole".as_slice()], TextWriteEdit::Advance(changes.clone()), "a place one shard owns is kept whole");
+        assert!(!places.contains_key(b"foreign".as_slice()));
+
+        let address = |place: &[u8]| (key.clone(), place.to_vec());
+        let erased = TextEraseCorrections::from_transitions(cut, BTreeMap::from([
+            (address(b"shared"), BTreeMap::new()), (address(b"theirs"), BTreeMap::new()),
+        ]), BTreeMap::from([
+            (address(b"shared"), SourceErase { retired: [row(2), row(3)].into_iter().collect(), changes: changes.clone() }),
+            (address(b"theirs"), SourceErase { retired: [row(3)].into_iter().collect(), changes: BTreeMap::new() }),
+        ]))?;
+        let share = |place: &[u8]| -> Result<TextEvidenceShare> {
+            Ok(if place == b"shared" || place == b"theirs" { TextEvidenceShare::Cells } else { TextEvidenceShare::Nothing })
+        };
+        let kept = erased.retaining_places(|_, place| share(place), &mine)?.unwrap();
+        let edit = &kept.source_transitions()[&address(b"shared")];
+        assert_eq!(edit.retired, [row(2)].into_iter().collect(), "an owner retires only its own rows' records");
+        assert_eq!(edit.changes, BTreeMap::from([(row(1), document(1))]));
+        assert!(!kept.covers(&key, b"theirs"), "a place where none of the erased rows are this owner's keeps nothing");
+
+        let numeric = TextEraseCorrections::new(cut, BTreeMap::from([(address(b"shared"), BTreeMap::from([(None, Default::default())]))]))?;
+        assert!(numeric.retaining_places(|_, place| share(place), &mine).is_err(), "numeric evidence cannot be split by cell");
+        Ok(())
     }
 }
