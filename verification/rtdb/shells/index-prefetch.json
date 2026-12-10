@@ -14,7 +14,7 @@
         "rust/crates/shard/src/writer/cross.rs"
       ],
       "require": {
-        "one owner's evidence cannot activate a placed table's staged index": "ReadKey::Coverage \\{ table, \\.\\. \\} if placed\\(table\\) => owners\\.iter\\(\\)\\.copied\\(\\)\\.collect\\(\\),[\\s\\S]*?if answered != \\*owners \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::INCOMPLETE[\\s\\S]*?require_every_owner\\(&round, &owed\\)\\?;"
+        "one owner's evidence cannot activate a placed table's staged index": "ReadKey::Coverage \\{ table, \\.\\. \\} if placed\\(table\\) => owners\\.iter\\(\\)\\.copied\\(\\)\\.collect\\(\\),[\\s\\S]*?if answered != \\*owners \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_writer::errors::INCOMPLETE[\\s\\S]*?require_every_owner\\(&round, &owed\\)\\?;"
       }
     },
     {

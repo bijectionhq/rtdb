@@ -172,7 +172,7 @@
         "rust/crates/shard/src/own_db.rs"
       ],
       "require": {
-        "a shard database's trim root records the restorable floor in force on that shard's own database (SHARD-v2 R1)": "let\\s+history_floor\\s+=\\s+super::super::flush::history_floor_in_force\\(&seat\\.log\\)\\.await\\?;[\\s\\S]*?writer_history_floor:\\s+history_floor,"
+        "a shard database's trim root records the restorable floor in force on that shard's own database (SHARD-v2 R1)": "let\\s+history_floor\\s+=\\s+rtdb_writer::flush::history_floor_in_force\\(&seat\\.log\\)\\.await\\?;[\\s\\S]*?writer_history_floor:\\s+history_floor,"
       },
       "forbid": {
         "no shard database root records a literal 0 as its history floor": "writer_history_floor:\\s*0\\b"

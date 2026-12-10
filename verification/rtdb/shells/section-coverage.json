@@ -1,13 +1,17 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/ordered-index/src/plugin.rs"],
+      "paths": [
+        "rust/crates/ordered-index/src/plugin.rs"
+      ],
       "require": {
         "SQL ordered reads use the claimed range and captured temporal bounds": "read\\.entries_bitemporal\\(&range, ScanDirection::Forward, partition\\.bounds, now\\)"
       }
     },
     {
-      "paths": ["rust/crates/typed/src/index/section.rs"],
+      "paths": [
+        "rust/crates/typed/src/index/section.rs"
+      ],
       "require": {
         "bitemporal entries net both signs within the half-open system window": "(?s)pub fn entries_bitemporal.*?entries_by\\(range, direction, valid_key.*?if first < system_to && entry\\.time <= first.*?net \\+= amount \\* i128::from\\(run\\.head\\.sign\\.factor\\(\\)\\);.*?if net > 0"
       }
@@ -55,7 +59,7 @@
         "a home table's section coverage is asked of home": "\\| ReadKey::Coverage \\{ \\.\\. \\} =>\\s*vec!\\[placement\\.owner\\(rtdb_value::id::Place::Home\\)\\.shard\\],",
         "the owners of a placed table are every shard owning a range, home and the deciding shard": "placement\\.shards\\(\\)\\.filter\\(\\|shard\\| !placement\\.ranges_of\\(\\*shard\\)\\.is_empty\\(\\)\\)\\.chain\\(\\[ShardId::HOME, own\\]\\)",
         "the owners a coverage read is sent to are counted before it is read": "let owed = owners_owed\\(&split\\);",
-        "an owner that did not answer is never omitted: the read refuses incomplete": "if answered != \\*owners \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::INCOMPLETE",
+        "an owner that did not answer is never omitted: the read refuses incomplete": "if answered != \\*owners \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_writer::errors::INCOMPLETE",
         "every owner is counted before the round is used by a decision": "require_every_owner\\(&round, &owed\\)\\?;\\s*let set = match reads\\.take\\(\\)"
       }
     },

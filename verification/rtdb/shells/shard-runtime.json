@@ -6,7 +6,7 @@
       ],
       "require": {
         "a request answered Moved is routed again at most REROUTES times": "pub\\s*const\\s*REROUTES:\\s*usize\\s*=\\s*2;",
-        "only a Moved answer under the bound is routed again; every other answer is the reply": "Err\\(error\\)\\s*if\\s*error\\.code\\s*==\\s*crate::multi::shard::errors::SHARD_MOVED\\s*\\&\\&\\s*hops\\s*<\\s*REROUTES\\s*=>\\s*moved\\.push\\(Job\\s*\\{\\s*request,\\s*hops:\\s*hops\\s*\\+\\s*1,\\s*reply\\s*\\}\\),\\s*result\\s*=>\\s*reply\\.send\\(result\\),",
+        "only a Moved answer under the bound is routed again; every other answer is the reply": "Err\\(error\\)\\s*if\\s*error\\.code\\s*==\\s*crate::errors::SHARD_MOVED\\s*\\&\\&\\s*hops\\s*<\\s*REROUTES\\s*=>\\s*moved\\.push\\(Job\\s*\\{\\s*request,\\s*hops:\\s*hops\\s*\\+\\s*1,\\s*reply\\s*\\}\\),\\s*result\\s*=>\\s*reply\\.send\\(result\\),",
         "a moved request is routed again only once the writer caught up on the placement map": "match\\s*writer\\.catch_up\\(\\)\\.await\\s*\\{\\s*Ok\\(\\(\\)\\)\\s*=>\\s*moved\\.into_iter\\(\\)\\.for_each\\(\\|job\\|\\s*routes\\.dispatch\\(job\\)\\),",
         "routing sends a home-only operation to home and every other to its anchor's owner by home's committed map": "if\\s*home_only\\(transact\\)\\s*\\{\\s*ShardId::HOME\\s*\\}\\s*else\\s*\\{\\s*self\\.home\\.route\\(transact\\.anchor\\)\\.shard\\s*\\}",
         "dispatch routes by that owner": "let\\s*shard\\s*=\\s*self\\.owner\\(\\&job\\.request\\);"
@@ -39,7 +39,7 @@
         "rust/crates/shard/src/runtime.rs"
       ],
       "require": {
-        "a database of one shard builds no runtime": "if\\s*shards\\.get\\(\\)\\s*==\\s*1\\s*\\{\\s*return\\s*Err\\(Anomaly::from_code\\(crate::errors::SHARD_UNSUPPORTED,",
+        "a database of one shard builds no runtime": "if\\s*shards\\.get\\(\\)\\s*==\\s*1\\s*\\{\\s*return\\s*Err\\(Anomaly::from_code\\(rtdb_writer::errors::SHARD_UNSUPPORTED,",
         "home resumes after the newest version replay found on its stream": "let\\s*last\\s*=\\s*match\\s*home_stream\\s*\\{\\s*Some\\(last\\)\\s*=>\\s*last,\\s*None\\s*=>\\s*stream\\.version\\(head\\)\\?,\\s*\\};"
       }
     },

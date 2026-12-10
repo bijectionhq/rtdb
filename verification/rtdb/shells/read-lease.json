@@ -9,7 +9,7 @@
         "a renewal extends a lease to its ttl and never past its maximum": "lease\\.until = \\(now \\+ READ_LEASE_TTL\\)\\.min\\(lease\\.cap\\);",
         "a lease home does not hold, or that lapsed, is refused on renewal, never taken again": "let lease = self\\.held\\.get_mut\\(&id\\)\\.ok_or_else\\(\\|\\| lapsed\\(id\\)\\)\\?;",
         "a lapsed lease holds no floor: the seated trim proceeds": "filter\\(\\|lease\\| lease\\.until > now && lease\\.shards\\.contains\\(&shard\\)\\)\\.map\\(\\|lease\\| lease\\.at\\)\\.min\\(\\)",
-        "a lapsed lease is refused CutRetired, so its reader may not read the cut": "Anomaly::from_code\\(crate::errors::CUT_RETIRED, \"The read lease lapsed"
+        "a lapsed lease is refused CutRetired, so its reader may not read the cut": "Anomaly::from_code\\(rtdb_writer::errors::CUT_RETIRED, \"The read lease lapsed"
       }
     },
     {
@@ -55,7 +55,7 @@
         "rust/crates/shard/src/read_lease.rs"
       ],
       "require": {
-        "a reader that cannot show its lease held refuses CutRetired: expiry is a liveness trigger, never a licence to read": "if self\\.lost\\.load\\(Ordering::Acquire\\) \\|\\| now >= until \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::CUT_RETIRED,",
+        "a reader that cannot show its lease held refuses CutRetired: expiry is a liveness trigger, never a licence to read": "if self\\.lost\\.load\\(Ordering::Acquire\\) \\|\\| now >= until \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_writer::errors::CUT_RETIRED,",
         "a renewal home refused ends the cut's right to read": "Err\\(error\\) if error\\.is\\(&Kind::NotFound\\(NotFoundKind::CutRetired\\)\\) => \\{\\s*held\\.lost\\.store\\(true, Ordering::Release\\);",
         "the instant a lease is held until counts from the call's send": "let sent = Instant::now\\(\\);\\s*match port\\.renew_read_lease\\(id\\)\\.await \\{\\s*Ok\\(renewed\\) => held\\.extend\\(sent, renewed\\),",
         "a dropped lease stops renewing and is released": "self\\.renewing\\.abort\\(\\);\\s*// Released at home[\\s\\S]*?port\\.release_read_lease\\(id\\)"

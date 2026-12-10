@@ -45,7 +45,7 @@
         "rust/crates/shard/src/remote_topology.rs"
       ],
       "require": {
-        "a failover with no live candidate but the failed node refuses before its intent, takeover and fence (SHARD-v2 \u00a77)": "let\\s+Some\\(successor\\)\\s*=\\s*node\\.as_deref\\(\\)\\s*else\\s*\\{\\s*return\\s+Err\\(Anomaly::from_code\\(crate::multi::shard::errors::SEAT_NO_CANDIDATE,[^;]*?\\)\\);\\s*\\};\\s*if\\s+let\\s+Some\\(seating\\)\\s*=\\s*seating\\s*\\{[\\s\\S]*?let\\s+log\\s*=\\s*databases\\.take_over\\(database\\)\\.await\\?;"
+        "a failover with no live candidate but the failed node refuses before its intent, takeover and fence (SHARD-v2 \u00a77)": "let\\s+Some\\(successor\\)\\s*=\\s*node\\.as_deref\\(\\)\\s*else\\s*\\{\\s*return\\s+Err\\(Anomaly::from_code\\(crate::errors::SEAT_NO_CANDIDATE,[^;]*?\\)\\);\\s*\\};\\s*if\\s+let\\s+Some\\(seating\\)\\s*=\\s*seating\\s*\\{[\\s\\S]*?let\\s+log\\s*=\\s*databases\\.take_over\\(database\\)\\.await\\?;"
       }
     }
   ]

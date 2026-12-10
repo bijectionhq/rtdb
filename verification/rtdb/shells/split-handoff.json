@@ -22,7 +22,7 @@
         "rust/crates/shard/src/writer/adoption.rs"
       ],
       "require": {
-        "a tail holding a transaction at or below the head is refused before anything is applied": "let\\s+applied\\s*=\\s*self\\.applied_through\\(\\);\\s*if\\s+frames\\.iter\\(\\)\\.any\\(\\|frame\\|\\s*frame\\.version\\s*<=\\s*applied\\s*\\&\\&\\s*holds_transaction\\(\\&frame\\.sections\\)\\)\\s*\\{\\s*return\\s+Err\\(Anomaly::from_code\\(crate::multi::shard::errors::SHARD_TAIL_BELOW_HEAD,",
+        "a tail holding a transaction at or below the head is refused before anything is applied": "let\\s+applied\\s*=\\s*self\\.applied_through\\(\\);\\s*if\\s+frames\\.iter\\(\\)\\.any\\(\\|frame\\|\\s*frame\\.version\\s*<=\\s*applied\\s*\\&\\&\\s*holds_transaction\\(\\&frame\\.sections\\)\\)\\s*\\{\\s*return\\s+Err\\(Anomaly::from_code\\(crate::errors::SHARD_TAIL_BELOW_HEAD,",
         "each adopted transaction is restricted to the moved places and those the receiver owned": "let\\s+owns\\s*=\\s*\\|place:\\s*Place\\|\\s*moved\\.iter\\(\\)\\.any\\(\\|range\\|\\s*range\\.holds\\(place\\)\\)\\s*\\|\\|\\s*placement\\.owner\\(place\\)\\.shard\\s*==\\s*self\\.shard;\\s*let\\s+record\\s*=\\s*TransactionRecord::Tx\\(tx\\.retaining_places_and_routers\\(\\&head,\\s*owns,\\s*self\\.typed_places\\)\\?\\);",
         "Adopted is appended once per Place": "if\\s+self\\.adopted\\(place\\)\\s*\\{\\s*return\\s+Ok\\(None\\);\\s*\\}\\s*self\\.require_placed\\(\\)\\?;\\s*let\\s+floor\\s*=\\s*\\(self\\.clock\\)\\(\\);[\\s\\S]*?if\\s+let\\s+Some\\(bound\\)\\s*=\\s*\\&bound\\s*\\{\\s*self\\.note_frame\\(bound\\.through,\\s*bound\\.lsn\\);\\s*self\\.adopted\\.insert\\(place\\.0\\);\\s*(?://[^\\n]*\\s*)?self\\.invalidate_expiry\\(\\);\\s*\\}"
       }
@@ -42,7 +42,7 @@
       ],
       "require": {
         "a receiver adopts once, and only once the giver is complete through the Place": "if\\s+receiver\\.adopted\\(handoff\\.place\\)\\s*\\{\\s*return\\s+Ok\\(None\\);\\s*\\}\\s*adopt_tail\\(home\\.complete_through\\(handoff\\.giver,\\s*handoff\\.place\\),",
-        "a receiver adopts only a giver complete through the Place, in process or over the wire": "if\\s*!complete\\s*\\{\\s*return\\s+Err\\(Anomaly::from_code\\(crate::multi::shard::errors::GIVER_INCOMPLETE,"
+        "a receiver adopts only a giver complete through the Place, in process or over the wire": "if\\s*!complete\\s*\\{\\s*return\\s+Err\\(Anomaly::from_code\\(crate::errors::GIVER_INCOMPLETE,"
       }
     },
     {
@@ -58,7 +58,7 @@
         "rust/crates/shard/src/own_log.rs"
       ],
       "require": {
-        "a merge takes the tail only once the giver is complete through the Place": "if\\s*!home\\.complete_through\\(shard,\\s*handoff\\.place\\)\\s*\\{\\s*return\\s+Err\\(Anomaly::from_code\\(crate::multi::shard::errors::GIVER_INCOMPLETE,\\s*\\\"The\\s+giver\\s+holds\\s+a\\s+version\\s+below\\s+the\\s+Place\\s+it\\s+has\\s+not\\s+written;\\s*merge\\s+once\\s+it\\s+is\\s+complete\\\"\\)\\);\\s*\\}\\s*(?://[^\\n]*\\s*)*let\\s+mut\\s+carries_durable[^;]*;\\s*let\\s+adopted\\s*=\\s*if\\s+home_writer\\.adopted\\(handoff\\.place\\)"
+        "a merge takes the tail only once the giver is complete through the Place": "if\\s*!home\\.complete_through\\(shard,\\s*handoff\\.place\\)\\s*\\{\\s*return\\s+Err\\(Anomaly::from_code\\(crate::errors::GIVER_INCOMPLETE,\\s*\\\"The\\s+giver\\s+holds\\s+a\\s+version\\s+below\\s+the\\s+Place\\s+it\\s+has\\s+not\\s+written;\\s*merge\\s+once\\s+it\\s+is\\s+complete\\\"\\)\\);\\s*\\}\\s*(?://[^\\n]*\\s*)*let\\s+mut\\s+carries_durable[^;]*;\\s*let\\s+adopted\\s*=\\s*if\\s+home_writer\\.adopted\\(handoff\\.place\\)"
       }
     }
   ]

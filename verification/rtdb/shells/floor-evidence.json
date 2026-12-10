@@ -50,7 +50,7 @@
         "rust/crates/shard/src/own_log.rs"
       ],
       "require": {
-        "shard databases that certify no collection refuse, and the shard shows nothing (SHARD-v2 R1)": "Err\\(Anomaly::from_code\\(crate::errors::SHARD_UNSUPPORTED,\\s+\\\"These shard databases certify no collection\\\"\\)\\)"
+        "shard databases that certify no collection refuse, and the shard shows nothing (SHARD-v2 R1)": "Err\\(Anomaly::from_code\\(rtdb_writer::errors::SHARD_UNSUPPORTED,\\s+\\\"These shard databases certify no collection\\\"\\)\\)"
       }
     },
     {

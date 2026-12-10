@@ -3268,8 +3268,8 @@ class ShellTests(unittest.TestCase):
              "cross::resolve_kernel_across(&mut self.pipeline, &buffers, peers, self.shard, &kernel, admission,",
              "cross::resolve_kernel_across(&mut self.pipeline, &buffers, None, self.shard, &kernel, admission,"),
             ("only home appends a family erase's resolution (SHARD-v2 R5c)",
-             "if self.shard != ShardId::HOME {\n            return Err(Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED, \"Only home",
-             "if false {\n            return Err(Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED, \"Only home"),
+             "if self.shard != ShardId::HOME {\n            return Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED, \"Only home",
+             "if false {\n            return Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED, \"Only home"),
             ("home resolves each family erase it has not resolved before its batch (SHARD-v2 R5c)",
              "self.family_resolved.insert(key);", "let _ = key;"),
             ("a shard other than home refuses its batch, retryably, until home's resolution is folded on it (SHARD-v2 R5c)",
@@ -3310,7 +3310,7 @@ class ShellTests(unittest.TestCase):
             ("the family closure's gate is the one test a read's admission shares (SHARD-v2 R5c)",
              "require_resolved_in(&self.current(), placement)", "Ok(())"),
             ("a read's admission refuses a family erase unresolved in the shard's folded map through the one shared test (SHARD-v2 R5c)",
-             "rtdb_writer::shard::require_resolved_in(&self.masks, placement)", "Ok(())"),
+             "rtdb_shard::require_resolved_in(&self.masks, placement)", "Ok(())"),
             ("a follower's read across shards is admitted per shard through the replica-read admission's family closure, not only through its own folded state (SHARD-v2 R5c)",
              "admission.require_resolved_at(head.shard_placement())?;", ""),
             ("an erase by unit on a database of shards is acknowledged only once its ledger entry is written and its family-resolution due armed (SHARD-v2 R5c)",
@@ -3669,12 +3669,12 @@ class ShellTests(unittest.TestCase):
     def test_a_log_refusal_is_decided_on_its_code(self):
         law = "a refusal the log service sends is decided on its kind, never on its code (SHARD-v2 R4; rtdb.error.v1 field 2 is reserved)"
         for original, replacement in (
-            ("Err(error) if crate::multi::shard::is_fenced(&error) =>", "Err(error) if error.code == rtdb_log::errors::WRITER_FENCED =>"),
-            ("Err(error) if crate::multi::shard::is_database_gone(&error) => {}",
+            ("Err(error) if crate::is_fenced(&error) =>", "Err(error) if error.code == rtdb_log::errors::WRITER_FENCED =>"),
+            ("Err(error) if crate::is_database_gone(&error) => {}",
              "Err(error) if error.code == rtdb_log::errors::UNKNOWN_DATABASE => {}"),
-            ("Err(error) if crate::multi::shard::is_unsupported(&error) => state.xacts.not_landed(shard, v),",
-             "Err(error) if error.code == crate::errors::SHARD_UNSUPPORTED => state.xacts.not_landed(shard, v),"),
-            ("crate::multi::shard::is_fenced(&error) => {}", "error.code == rtdb_log::errors::WRITER_FENCED => {}"),
+            ("Err(error) if crate::is_unsupported(&error) => state.xacts.not_landed(shard, v),",
+             "Err(error) if error.code == rtdb_writer::errors::SHARD_UNSUPPORTED => state.xacts.not_landed(shard, v),"),
+            ("crate::is_fenced(&error) => {}", "error.code == rtdb_log::errors::WRITER_FENCED => {}"),
         ):
             self.check_forbidden_replacements("shard-fence", law, original, (replacement,))
 
@@ -3691,7 +3691,7 @@ class ShellTests(unittest.TestCase):
              "if let Err(closed) = seal_jobs.send((receipt, reply)) {",
              "if let Err(closed) = Err::<(), _>(std::sync::mpsc::SendError((receipt, reply))) {"),
             ("the actor seals a durable receipt between submissions",
-             "let result = Box::pin(shard_seal(&mut database, receipt)).await;", "let result = Ok((receipt, None));"),
+             "let result = Box::pin(database.plane().seal(&mut database, receipt)).await;", "let result = Ok((receipt, None));"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -3700,7 +3700,7 @@ class ShellTests(unittest.TestCase):
         original = "        let head = self.pipeline.durable().head();\n        let max_l0 = request.tables()"
         self.check_forbidden_replacements(
             "write-kinds", law, original,
-            ("        if request.window.before.is_some() {\n            return Err(Anomaly::from_code(crate::multi::shard::errors::SHARD_CROSS_SHARD, \"timed\"));\n        }\n" + original,))
+            ("        if request.window.before.is_some() {\n            return Err(Anomaly::from_code(crate::errors::SHARD_CROSS_SHARD, \"timed\"));\n        }\n" + original,))
 
     def test_a_restricted_decision_reads_under_the_callers_visibility_on_every_shard(self):
         shell = "write-kinds"
@@ -3756,8 +3756,8 @@ class ShellTests(unittest.TestCase):
             ("a granted serving write's grant must outlive its admission", "if now >= *expiry", "if now > *expiry"),
             ("a cross-shard decision reads every other shard at the version below its own",
              "before: Version(version.0.saturating_sub(1))", "before: version"),
-            (cross, "if home_only(request) {\n            return Err(Anomaly::from_code(crate::multi::shard::errors::SHARD_CROSS_SHARD,",
-             "if false {\n            return Err(Anomaly::from_code(crate::multi::shard::errors::SHARD_CROSS_SHARD,"),
+            (cross, "if home_only(request) {\n            return Err(Anomaly::from_code(crate::errors::SHARD_CROSS_SHARD,",
+             "if false {\n            return Err(Anomaly::from_code(crate::errors::SHARD_CROSS_SHARD,"),
             ("a cross-shard decision judges its window as a shard's does",
              "let floor = if request.window.not_before.is_some() { grant.witnessed_lo } else { floor };",
              "let floor = floor;"),
@@ -3917,7 +3917,7 @@ class ShellTests(unittest.TestCase):
             ("the erasures a ledger read hands are held whole with the mark they stand at, and take_unrooted takes the flush's mark",
              "= (erased, mark);", "= (erased, None);"),
             ("a ledger read hands its erasures and mark to the shards' flushes, and only where the database is sharded",
-             "sharded.erasures(Arc::clone(&erasures), self.database.erasure_reader.read_mark());", "let _ = sharded;"),
+             "self.database.plane().erasures(self.database, Arc::clone(&erasures), self.database.erasure_reader.read_mark());", "let _ = &erasures;"),
             ("masked_under merges a mark into the database's unrooted mark by its earliest",
              "Some(unrooted) => unrooted.earliest(mark),", "Some(_) => mark.clone(),"),
             ("a shard flush reads the ledgers afresh before it flushes, and runs what a root runs once the roots are cut",
@@ -3927,16 +3927,16 @@ class ShellTests(unittest.TestCase):
              "self.resolve_family_before_flush().await?;\n        let mut root = self.sharded_or_refuse()?.flush_all().await?;",
              "let mut root = self.sharded_or_refuse()?.flush_all().await?;"),
             ("a database of shards resolves its family erases through home before any flush freezes a shard's rows",
-             "erasure.resolve_family_erasures().await?;\n        erasure.require_family_resolved()\n    }\n\n    /// The flush a shard over",
-             "erasure.require_family_resolved()\n    }\n\n    /// The flush a shard over"),
+             "erasure.resolve_family_erasures().await?;\n        erasure.require_family_resolved()\n    }\n\n    async fn shard_enforce_flush",
+             "erasure.require_family_resolved()\n    }\n\n    async fn shard_enforce_flush"),
             ("a database of shards resolves its family erases through home before any flush freezes a shard's rows",
-             "erasure.finish_owed_erasure().await?;\n        erasure.resolve_family_erasures().await?;\n        erasure.require_family_resolved()\n    }\n\n    /// The flush a shard over",
-             "erasure.finish_owed_erasure().await?;\n        erasure.resolve_family_erasures().await?;\n        Ok(())\n    }\n\n    /// The flush a shard over"),
+             "erasure.finish_owed_erasure().await?;\n        erasure.resolve_family_erasures().await?;\n        erasure.require_family_resolved()\n    }\n\n    async fn shard_enforce_flush",
+             "erasure.finish_owed_erasure().await?;\n        erasure.resolve_family_erasures().await?;\n        Ok(())\n    }\n\n    async fn shard_enforce_flush"),
             ("a park resolves its family erases while the shard runtime runs, before it merges the shards",
-             "            self.resolve_family_before_flush().await?;\n        }\n        let mut sharded = self.sharded.take()",
-             "        }\n        let mut sharded = self.sharded.take()"),
+             "            self.resolve_family_before_flush().await?;\n        }\n        let mut sharded = self.take_plane()",
+             "        }\n        let mut sharded = self.take_plane()"),
             ("a park resolves its family erases while the shard runtime runs, before it merges the shards",
-             "        if self.sharded.is_some() {\n            self.erasure_work().refresh_ledgers_now().await?;\n            self.resolve_family_before_flush().await?;\n        }\n        let mut sharded = self.sharded.take()",
+             "        if self.is_sharded() {\n            self.erasure_work().refresh_ledgers_now().await?;\n            self.resolve_family_before_flush().await?;\n        }\n        let mut sharded = self.take_plane()",
              "        let mut sharded = self.sharded.take()"),
             ("a shard's rows are frozen over writers at rest, so no resolution lands between its freeze and its fold",
              "        self.rest().await?;\n        for shard in due.into_iter()", "        for shard in due.into_iter()"),
@@ -4213,8 +4213,8 @@ class ShellTests(unittest.TestCase):
             ("let unused = Request::ShardPort { db_id, shard };\n                let request: Request = timeout(",))
         self.check_forbidden_replacements(
             shell, "no lazy shard endpoint: the writer hands home's endpoint to no peer front on request, it opens the front itself when it wakes",
-            "    StartShardsWith { shards: std::num::NonZeroU32, reply: Reply<()> },\n",
-            ("    StartShardsWith { shards: std::num::NonZeroU32, reply: Reply<()> },\n    ShardEndpoint { reply: Reply<()> },\n",))
+            "pub(super) enum WriterControl {\n",
+            ("pub(super) enum WriterControl {\n    ShardEndpoint { reply: Reply<()> },\n",))
         self.check_forbidden_replacements(
             shell, "the front opens no endpoint on a request: only the writer's wake does",
             "    pub fn close(&self, db_id: DatabaseId) {",
@@ -4242,7 +4242,7 @@ class ShellTests(unittest.TestCase):
              "filter(|lease| lease.until > now && lease.shards.contains(&shard))",
              ("filter(|lease| lease.shards.contains(&shard))", "filter(|lease| lease.until >= now && lease.shards.contains(&shard))")),
             ("a lapsed lease is refused CutRetired, so its reader may not read the cut",
-             "Anomaly::from_code(crate::errors::CUT_RETIRED, \"The read lease lapsed or home does not hold it: the cut it held may be trimmed\")",
+             "Anomaly::from_code(rtdb_writer::errors::CUT_RETIRED, \"The read lease lapsed or home does not hold it: the cut it held may be trimmed\")",
              ("Anomaly::from_code(crate::errors::INCOMPLETE, \"The read lease lapsed or home does not hold it: the cut it held may be trimmed\")",)),
         ):
             self.check_rejected_replacements(shell, law, original, replacements)
@@ -4655,8 +4655,8 @@ class ShellTests(unittest.TestCase):
             ("if shard != ShardId::HOME {",))
         self.check_rejected_replacements(
             shell, "a raise's wait for the shards' acknowledgements is bounded by the detection interval and refused FLOOR_UNACKED (SHARD-v2 A13, §7)",
-            "Anomaly::from_code(crate::errors::FLOOR_UNACKED,",
-            ("Anomaly::from_code(crate::errors::SHARD_STALE,",))
+            "Anomaly::from_code(rtdb_writer::errors::FLOOR_UNACKED,",
+            ("Anomaly::from_code(rtdb_writer::errors::SHARD_STALE,",))
         self.check_rejected_replacements(
             shell, "a raise is answered only after every shard acknowledged folding it (SHARD-v2 A13, A21)",
             "self.acknowledge_globals().await?;",
@@ -4671,12 +4671,12 @@ class ShellTests(unittest.TestCase):
             ("if false {",))
         self.check_rejected_replacements(
             shell, "a database of shards raises through the sharded path and the global gating raise, never a bare append (SHARD-v2 A13, A21)",
-            "self.sharded_or_refuse()?.raise_floor_global(rtdb_history::Entry::new(vec![section])?).await?;",
-            ("self.sharded_or_refuse()?.append_home_sections(rtdb_history::Entry::new(vec![section])?).await?;",))
+            "return self.plane().raise_floor(self, requested).await;",
+            ("return self.plane().append_home_sections(self, requested).await;",))
         self.check_forbidden_replacements(
             shell, "no raise logs the global through a bare control append that waits for nobody (SHARD-v2 A13)",
-            "self.sharded_or_refuse()?.raise_floor_global(rtdb_history::Entry::new(vec![section])?).await?;",
-            ("self.sharded_or_refuse()?.append_home_sections(rtdb_history::Entry::new(vec![section])?).await?;",
+            "return self.plane().raise_floor(self, requested).await;",
+            ("return self.plane().append_home_sections(self, requested).await;",
              "return Err(Anomaly::from_code(crate::errors::FLOOR_RAISE_SHARDED, \"refused\"));"))
         self.check_rejected_replacements(
             shell, "each shard clamps the raise by its own pins and the reply names the shard (SHARD-v2 A21)",
@@ -4707,7 +4707,7 @@ class ShellTests(unittest.TestCase):
         shell = "floor-reads"
         self.check_rejected_replacements(
             shell, "a read at a version below the history floor is refused CutRetired, and a read at the floor is answered (SHARD-v2 R1)",
-            "Some(raised) if at.0 < raised.position => Err(Anomaly::from_code(crate::errors::CUT_RETIRED,",
+            "Some(raised) if at.0 < raised.position => Err(Anomaly::from_code(rtdb_writer::errors::CUT_RETIRED,",
             ("Some(raised) if at.0 <= raised.position => Err(Anomaly::from_code(crate::errors::CUT_RETIRED,",
              "Some(raised) if at.0 < raised.position => Err(Anomaly::from_code(crate::errors::CUT_UNDONE,"))
         self.check_rejected_replacements(
@@ -4836,7 +4836,7 @@ class ShellTests(unittest.TestCase):
             ("OwnStorage::Collected(history.in_force.position)",))
         self.check_rejected_replacements(
             shell, "shard databases that certify no collection refuse, and the shard shows nothing (SHARD-v2 R1)",
-            "Err(Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED, \"These shard databases certify no collection\"))",
+            "Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED, \"These shard databases certify no collection\"))",
             ("Ok(OwnStorage::Gone)",))
         self.check_rejected_replacements(
             shell, "a database of shards collects with every shard's evidence, and a database of one shard with none (SHARD-v2 R1, N = 1)",
@@ -4849,7 +4849,7 @@ class ShellTests(unittest.TestCase):
             ("        reclaim.collect_with_shard_evidence(&seat.log, &head, &[]).await\n",))
         self.check_rejected_replacements(
             shell, "each shard's own database is collected before its evidence is read (SHARD-v2 R1)",
-            "sharded.collect_own_databases(reclaim.as_ref()).await;",
+            "sharded.collect_own_databases(reclaim).await;",
             ("",))
         self.check_rejected_replacements(
             shell, "the cell hands each shard's evidence, epoch and position as they are, to collection (SHARD-v2 R1)",
@@ -4865,7 +4865,7 @@ class ShellTests(unittest.TestCase):
         shell = "shard-disposal"
         trim = "every segment a shard's trim drops is journalled through the drop-intent path, after a pending drop resumes (SHARD-v2 R1)"
         self.check_rejected_replacements(
-            shell, trim, "super::super::cut_evidence::drop_journalled_segment(store, log, &segment, end, covering).await\n        }).await.map_err",
+            shell, trim, "rtdb_writer::cut_evidence::drop_journalled_segment(store, log, &segment, end, covering).await\n        }).await.map_err",
             ("}).await.map_err",))
         self.check_rejected_replacements(
             shell, trim, "let dropped = CollectionRecords::new(self.store.as_ref()).resume_segment_drops(&seat.log, Some(&checkpoint)).await?;",
@@ -4890,7 +4890,7 @@ class ShellTests(unittest.TestCase):
             ("log.maintenance.drop_segment(segment, coverage).await.map_err(|error| DropCoveredError::Log(rtdb_log::segment_log::write_error(error)))",))
         driven = "a retired shard database is ended, then disposed of through the one path every ended database takes, and settled only on its Gone (SHARD-v2 R1)"
         self.check_rejected_replacements(
-            shell, driven, "Ok(reclaim.dispose_ended(&log.pool(), ended).await? == crate::reclaim::DisposalProgress::Gone)",
+            shell, driven, "Ok(reclaim.dispose_ended(&log.pool(), ended).await? == rtdb_writer::reclaim::DisposalProgress::Gone)",
             ("Ok(reclaim.dispose_ended(&log.pool(), ended).await? != crate::reclaim::DisposalProgress::Gone)",
              "Ok(true)",))
         self.check_rejected_replacements(
@@ -4988,7 +4988,7 @@ class ShellTests(unittest.TestCase):
             ("reader_lease_floor: Timestamp::MIN, writer_history_floor: 0,",))
         self.check_rejected_replacements(
             shell, "a shard database's trim root records the restorable floor in force on that shard's own database (SHARD-v2 R1)",
-            "let history_floor = super::super::flush::history_floor_in_force(&seat.log).await?;",
+            "let history_floor = rtdb_writer::flush::history_floor_in_force(&seat.log).await?;",
             ("let history_floor = 0u64;",))
         self.check_forbidden_replacements(
             shell, "no shard database root records a literal 0 as its history floor", "reader_lease_floor: Timestamp::MIN, " + home,
@@ -5166,7 +5166,7 @@ class ShellTests(unittest.TestCase):
             ("N = 1 starts nothing: no count above one, no runtime",
              ".filter(|count| count.get() > 1)", ".filter(|count| count.get() > 0)"),
             ("start_shards_with sets the count and calls the one start_shards",
-             "self.options.shards = shards;\n        self.start_shards().await", "self.start_shards().await"),
+             "core.set_shards(shards);\n        core.start_shards(self).await", "core.start_shards(self).await"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
         self.check_forbidden_replacements(
@@ -5192,11 +5192,11 @@ class ShellTests(unittest.TestCase):
              "agent.residency().wake(db_id, rtdb_cell::agent::residency::WakeKind::Demand).await?",
              "rtdb_cell::peer::Verdict::Gone"),
             ("the opener's writers open and close the node's shard front",
-             "ports.shard_serving = Some(Arc::clone(front) as Arc<dyn rtdb_writer::shard::ShardServing>)", "ports.shard_serving = None"),
+             "serving: Some(Arc::clone(front) as Arc<dyn rtdb_shard::ShardServing>)", "serving: None"),
             ("the front's wake path is the node's agent",
              "front.attach_wake(Arc::new(crate::shard_front::AgentWake(Arc::downgrade(&agent))));", ""),
             ("a writer opened by the node carries the node's front",
-             "serving: self.ports.shard_serving.clone(),", "serving: None,"),
+             "plane: self.ports.plane.clone().unwrap_or_else(|| Arc::new(crate::multi::plane::NoPlane)),", "plane: Arc::new(crate::multi::plane::NoPlane),"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
         self.check_forbidden_replacements(
@@ -5290,9 +5290,9 @@ class ShellTests(unittest.TestCase):
             ("a split to another node goes through the seat journal when the node has one",
              "rust/crates/shard/src/sharded.rs", "places, node, seating).await?", "places, node, None).await?"),
             ("a writer opened by the node carries the node's seat journal",
-             "rust/crates/writer/src/opener.rs", "seat_intents: self.ports.seat_intents.clone()", "seat_intents: None"),
+             "rust/crates/writer/src/opener.rs", "plane: self.ports.plane.clone().unwrap_or_else(|| Arc::new(crate::multi::plane::NoPlane)),", "plane: Arc::new(crate::multi::plane::NoPlane),"),
             ("the node's writers record remote seat intents in the pool's private journal",
-             "rust/crates/host/src/process.rs", "ports.seat_intents = Some(rtdb_cell::shard_node::PoolSeatIntents::new(", "ports.seat_intents = Some(rtdb_cell::shard_node::NoIntents::new("),
+             "rust/crates/host/src/process.rs", "seat_intents: Some(rtdb_cell::shard_node::PoolSeatIntents::new(", "seat_intents: Some(rtdb_cell::shard_node::NoIntents::new("),
             ("a node forwarded a request by hint answers Moved with placement unless placement and its running writer both hold the hinted seat",
              "rust/crates/cell/src/shard_node.rs", "SeatReply::Answered(()) if running => SeatReply::Answered(()),", "SeatReply::Answered(()) => SeatReply::Answered(()),"),
             ("the seat journal records the exact intent through the pool's route journal",
@@ -5385,7 +5385,7 @@ class ShellTests(unittest.TestCase):
             ("match Ok::<(), Anomaly>(()) {\n            Ok(()) => *self.trimmed",))
         self.check_rejected_replacements(
             shell, "a shard database's trim drops each covered segment through drop_journalled_segment, so the settled extents tile the log and the collection evidence advances (SHARD-v2 R1)",
-            "super::super::cut_evidence::drop_journalled_segment(store, log, &segment, end, covering).await\n        }).await.map_err",
+            "rtdb_writer::cut_evidence::drop_journalled_segment(store, log, &segment, end, covering).await\n        }).await.map_err",
             ("log.maintenance.drop_segment(&segment, covering).await.map_err(|error| DropCoveredError::Log(segment_log_error(log_error(error))))\n        }).await.map_err", "}).await.map_err"))
 
     def test_a_seated_shard_publishes_its_root_and_takes_its_givers_base_by_reference(self):
@@ -5784,7 +5784,7 @@ class ShellTests(unittest.TestCase):
         for law, original, replacement in (
             (law0, 'pub const REROUTES: usize = 2;',
              'pub const REROUTES: usize = usize::MAX;'),
-            (law1, 'if error.code == crate::multi::shard::errors::SHARD_MOVED && hops < REROUTES =>',
+            (law1, 'if error.code == crate::errors::SHARD_MOVED && hops < REROUTES =>',
              'if hops < REROUTES =>'),
             (law1, 'moved.push(Job { request, hops: hops + 1, reply }),',
              'moved.push(Job { request, hops, reply }),'),
@@ -5812,11 +5812,11 @@ class ShellTests(unittest.TestCase):
              'let _ = home_writer;'),
             (law12, 'let shards: Vec<ShardId> = self.own_ports.keys().copied().collect();',
              'let shards: Vec<ShardId> = self.own_ports.keys().copied().take(1).collect();'),
-            (law17, 'if shards.get() == 1 {\n            return Err(Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED,',
-             'if shards.get() == 0 {\n            return Err(Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED,'),
+            (law17, 'if shards.get() == 1 {\n            return Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED,',
+             'if shards.get() == 0 {\n            return Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED,'),
             (law18, 'let last = match home_stream {',
              'let last = match None::<Version> {'),
-            (law19, 'let submission = if database.sharded.is_some() {',
+            (law19, 'let submission = if database.is_sharded() {',
              'let submission = if true {'),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
@@ -5852,8 +5852,8 @@ class ShellTests(unittest.TestCase):
              '            while let Ok(job) = queue.try_recv() {\n                drop(job);'),
             (law8, 'Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A shard writer answers every request"))',
              'Ok(Receipt::default())'),
-            (law9, '                sharded.resume();\n',
-             ''),
+            (law9, '                let plane = database.plane();\n                Some(plane.tick(&mut database))',
+             '                let plane = database.plane();\n                None'),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -6555,10 +6555,10 @@ class ShellTests(unittest.TestCase):
              "Version(0), handoff.place"),
             ("the giver's database is disposed of only after its Adopted and Stream nil are durable",
              "    home.begin_global(Record::Shard(ShardRecord::Stream { shard, database: uuid::Uuid::nil() }))?.commit().await?;\n"
-             "    // The giver is the only copy of the carries until home's root holds them: it is disposed of only once they are durable.\n    if !carries_durable {\n        return Err(Anomaly::from_code(crate::multi::shard::errors::TOPOLOGY_INVALID,\n            \"The giver's database is disposed of only once the carries it handed home are durable\"));\n    }\n    databases.dispose(port.database()).await?;",
+             "    // The giver is the only copy of the carries until home's root holds them: it is disposed of only once they are durable.\n    if !carries_durable {\n        return Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID,\n            \"The giver's database is disposed of only once the carries it handed home are durable\"));\n    }\n    databases.dispose(port.database()).await?;",
              "    databases.dispose(port.database()).await?;\n"
              "    home.begin_global(Record::Shard(ShardRecord::Stream { shard, database: uuid::Uuid::nil() }))?.commit().await?;\n"
-             "    // The giver is the only copy of the carries until home's root holds them: it is disposed of only once they are durable.\n    if !carries_durable {\n        return Err(Anomaly::from_code(crate::multi::shard::errors::TOPOLOGY_INVALID,\n            \"The giver's database is disposed of only once the carries it handed home are durable\"));\n    }\n"),
+             "    // The giver is the only copy of the carries until home's root holds them: it is disposed of only once they are durable.\n    if !carries_durable {\n        return Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID,\n            \"The giver's database is disposed of only once the carries it handed home are durable\"));\n    }\n"),
             ("a failover takes the own database over before home's fence",
              "let log = databases.take_over(database).await?;", "let log = databases.open(database).await?;"),
             ("only a prepared database no Stream names is disposed of",
@@ -6797,8 +6797,8 @@ class ShellTests(unittest.TestCase):
             ("a receiver adopts once, and only once the giver is complete through the Place",
              adopt_guard, adopt_guard.replace("home.complete_through(handoff.giver, handoff.place)", "true")),
             ("a receiver adopts only a giver complete through the Place, in process or over the wire",
-             "    if !complete {\n        return Err(Anomaly::from_code(crate::multi::shard::errors::GIVER_INCOMPLETE,",
-             "    if false {\n        return Err(Anomaly::from_code(crate::multi::shard::errors::GIVER_INCOMPLETE,"),
+             "    if !complete {\n        return Err(Anomaly::from_code(crate::errors::GIVER_INCOMPLETE,",
+             "    if false {\n        return Err(Anomaly::from_code(crate::errors::GIVER_INCOMPLETE,"),
             ("the receiver takes the giver's frames in (frontier, Place] with home's global records and copies them",
              "global_records(home_log, frontier.max(applied), handoff.place).await?", "Vec::new()"),
             ("a merge takes the tail only once the giver is complete through the Place",
@@ -7107,7 +7107,7 @@ class ShellTests(unittest.TestCase):
     def test_an_exact_read_takes_each_shard_root_complete_against_its_frontier(self):
         shell = "shard-image"
         HOME_IMAGE_CHECK = ("            if !catalog.image_complete(beacon) {\n"
-                            "                return Err(Anomaly::from_code(crate::multi::shard::errors::SHARD_IMAGE_INCOMPLETE, \"Home's image is incomplete at its root's frontier\"));\n"
+                            "                return Err(Anomaly::from_code(crate::errors::SHARD_IMAGE_INCOMPLETE, \"Home's image is incomplete at its root's frontier\"));\n"
                             "            }\n")
         HOME_ROOT_WRITTEN = "            let (root, image) = write_root(&catalog, &since, through, &publication.store).await?;"
         for law, original, replacement in (
@@ -7136,7 +7136,7 @@ class ShellTests(unittest.TestCase):
              "if !catalog.image_complete(beacon) {", "if !catalog.image_complete(Version(through.0)) {"),
             # RTDB.Repr.ShardFlush.flushHome: Busy before the root is written, so a refused group appends nothing.
             ("home's flush judges its image against the beacon, Busy when incomplete, before its root is written",
-             "crate::multi::shard::errors::SHARD_IMAGE_INCOMPLETE, \"Home's",
+             "crate::errors::SHARD_IMAGE_INCOMPLETE, \"Home's",
              "rtdb_log::errors::LOG_UNAVAILABLE, \"Home's"),
             ("home's flush judges its image against the beacon, Busy when incomplete, before its root is written",
              HOME_IMAGE_CHECK + HOME_ROOT_WRITTEN, HOME_ROOT_WRITTEN + "\n" + HOME_IMAGE_CHECK),
@@ -7147,7 +7147,7 @@ class ShellTests(unittest.TestCase):
         shell = "shard-image"
         law = "a shard's image is judged against its root's frontier, Busy when incomplete, before its root is written and its writer rebased"
         check = ("        if !catalog.image_complete(frontier) {\n"
-                 "            return Err(Anomaly::from_code(crate::multi::shard::errors::SHARD_IMAGE_INCOMPLETE, \"The shard's image is incomplete at its root's frontier\"));\n"
+                 "            return Err(Anomaly::from_code(crate::errors::SHARD_IMAGE_INCOMPLETE, \"The shard's image is incomplete at its root's frontier\"));\n"
                  "        }\n")
         written = ("        let since = self.since(shard, &catalog);\n"
                    "        let publication = self.publications.publication();\n"
@@ -7156,7 +7156,7 @@ class ShellTests(unittest.TestCase):
             ("if !catalog.image_complete(frontier) {", "if !catalog.image_complete(Version(through.0)) {"),
             ("if !catalog.image_complete(frontier) {", "if false && !catalog.image_complete(frontier) {"),
             (check + written, written + "\n" + check),
-            ("crate::multi::shard::errors::SHARD_IMAGE_INCOMPLETE, \"The shard's", "rtdb_log::errors::LOG_UNAVAILABLE, \"The shard's"),
+            ("crate::errors::SHARD_IMAGE_INCOMPLETE, \"The shard's", "rtdb_log::errors::LOG_UNAVAILABLE, \"The shard's"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -7947,7 +7947,7 @@ class ShellTests(unittest.TestCase):
              "match seat.log.compare_row_deadline_roots(observed, next).await {",
              "match seat.log.compare_row_deadline_roots(observed, roots).await {"),
             ("a memory log makes the slots of the moved places exactly the giver's (SHARD-v2 R12, V8)",
-             "slots.retain(|(table, row_key, _), _| !moved.holds(&RowAddress { table: table.clone(), row_key: row_key.clone() }));",
+             "slots.retain(|(table, row_key, _), _| !holds(&RowAddress { table: table.clone(), row_key: row_key.clone() }));",
              "slots.retain(|_, _| true);"),
             ("a fire whose slot moved with its place and is missing is a fault, never a quiet end (SHARD-v2 R12)",
              "if holder.moved && index.slots(roots, &row).await?.is_empty() {",
@@ -8055,7 +8055,7 @@ class ShellTests(unittest.TestCase):
              "|| !entry.shards().contains(&database) { continue; }",
              ("{ continue; }",)),
             ("a router change on a database of shards is ordered by the shard that owns the place (SHARD-v2 ix-routers I3)",
-             "return self.database.sharded_or_refuse()?.commit_router(planned.clone(), request).await;", ("return Err(no_writer());",)),
+             "return plane.commit_router(self.database, planned.clone(), request).await;", ("return Err(no_writer());",)),
             ("a database of shards retires its routers through its shards (SHARD-v2 ix-routers I3)",
              "return self.retire_sharded_routers(erased_at, &members, &models).await;", ("return Err(no_writer());",)),
             ("a model is retired only once the erase purged its stored copy (SHARD-v2 ix-routers I3)",

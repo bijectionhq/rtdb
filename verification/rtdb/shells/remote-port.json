@@ -166,7 +166,7 @@
         "rust/crates/shard/src/runtime.rs"
       ],
       "require": {
-        "a database of one shard builds no shard runtime, so no endpoint and no listener": "if shards\\.get\\(\\) == 1 \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::SHARD_UNSUPPORTED"
+        "a database of one shard builds no shard runtime, so no endpoint and no listener": "if shards\\.get\\(\\) == 1 \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_writer::errors::SHARD_UNSUPPORTED"
       },
       "forbid": {
         "the shard runtime builds no peer endpoint": "HomeEndpoint|ShardService|serve_connection"

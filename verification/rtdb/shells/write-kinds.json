@@ -27,12 +27,12 @@
       ],
       "require": {
         "a cross-shard decision reads every other shard at the version below its own": "before:\\s*Version\\(version\\.0\\.saturating_sub\\(1\\)\\)",
-        "one doing anything but row work is refused across shards": "if\\s*home_only\\(request\\)\\s*\\{\\s*return\\s*Err\\(Anomaly::from_code\\(crate::multi::shard::errors::SHARD_CROSS_SHARD,",
+        "one doing anything but row work is refused across shards": "if\\s*home_only\\(request\\)\\s*\\{\\s*return\\s*Err\\(Anomaly::from_code\\(crate::errors::SHARD_CROSS_SHARD,",
         "a cross-shard decision judges its window as a shard's does": "let\\s+floor\\s*=\\s*floor\\.max\\(grant\\.witnessed_lo\\);[^;]*?let\\s+floor\\s*=\\s*if\\s+request\\.window\\.not_before\\.is_some\\(\\)\\s*\\{\\s*grant\\.witnessed_lo\\s*\\}\\s*else\\s*\\{\\s*floor\\s*\\};",
         "each participant's share holds the decision's effects at the places it owns": "let\\s+share\\s*=\\s*tx\\.retaining_places_and_routers\\(&head,\\s*\\|place\\|\\s*placement\\.owner\\(place\\)\\.shard\\s*==\\s*shard,\\s*self\\.typed_places\\)\\?;[\\s\\S]*?if\\s*!participants\\.contains\\(&shard\\)\\s*\\{\\s*missed\\.insert\\(shard\\);\\s*continue;\\s*\\}"
       },
       "forbid": {
-        "a timed write is refused across shards": "if\\s+request\\.window\\.before\\.is_some\\(\\)\\s*\\{\\s*return\\s+Err\\(Anomaly::from_code\\(crate::multi::shard::errors::SHARD_CROSS_SHARD"
+        "a timed write is refused across shards": "if\\s+request\\.window\\.before\\.is_some\\(\\)\\s*\\{\\s*return\\s+Err\\(Anomaly::from_code\\(crate::errors::SHARD_CROSS_SHARD"
       }
     },
     {
@@ -75,7 +75,7 @@
       ],
       "require": {
         "a serving grant names home's writer epoch, is admitted by the register, and is refused once the witnessed upper bound reaches its expiry": "async\\s+fn\\s+shard_granted\\([^)]*\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*self\\.home_writer_epoch\\(\\)\\?;\\s*self\\.require_scope_admitting\\(epoch,\\s*None,\\s*kind\\)\\.await\\?;\\s*if\\s+self\\.keeper_time\\(\\)\\.await\\?\\.upper\\(\\)\\s*>=\\s*expiry\\s*\\{",
-        "an ungranted adapter submission must name home's writer epoch": "let\\s+home_epoch\\s*=\\s*self\\.home_writer_epoch\\(\\)\\?;\\s*if\\s+epoch\\s*!=\\s*home_epoch\\s*\\{\\s*return\\s+Err\\(super::super::adapter_submit::fenced\\(Some\\(home_epoch\\)\\)\\);"
+        "an ungranted adapter submission must name home's writer epoch": "let\\s+home_epoch\\s*=\\s*self\\.home_writer_epoch\\(\\)\\?;\\s*if\\s+epoch\\s*!=\\s*home_epoch\\s*\\{\\s*return\\s+Err\\(rtdb_writer::adapter_submit::fenced\\(Some\\(home_epoch\\)\\)\\);"
       }
     },
     {
@@ -145,7 +145,7 @@
         "rust/crates/shard/src/plane.rs"
       ],
       "require": {
-        "at N > 1 a scoped write is refused and every other write reaches its shard writer carrying the admitted caller's visibility (SHARD-v2 \u00a74)": "pub\\(crate\\)\\s+async\\s+fn\\s+shard_write\\(database:\\s*&mut\\s+WriterCore,\\s*seal_jobs:\\s*&mpsc::UnboundedSender<SealJob>,\\s*request:\\s*GuardedWrite,\\s*origin:\\s*Origin\\)\\s*\\{\\s*match\\s+origin\\s*\\{\\s*Origin::Scoped\\(_,\\s*reply\\)\\s*=>\\s*\\{\\s*let\\s+_\\s*=\\s*reply\\.send\\(Err\\(Anomaly::from_code\\(crate::errors::SHARD_UNSUPPORTED,[^;]*;\\s*\\}\\s*Origin::Local\\(reply\\)\\s*=>\\s*shard_ordinary\\(database,\\s*ShardRequest::Plain\\(request\\),\\s*reply\\)\\.await,\\s*Origin::Admitted\\s*\\{\\s*visibility,\\s*reply\\s*\\}\\s*=>\\s*shard_ordinary\\(database,\\s*ShardRequest::admitted\\(request,\\s*visibility\\),\\s*reply\\)\\.await,\\s*Origin::Serving\\s*\\{\\s*epoch,\\s*expiry,\\s*reply\\s*\\}\\s*=>\\s*\\{\\s*match\\s+database\\.shard_granted\\(epoch,\\s*expiry,\\s*crate::multi::writer::granted_kind\\(&request,\\s*false\\)\\)\\.await\\s*\\{\\s*Ok\\(\\(\\)\\)\\s*=>\\s*database\\.shard_dispatch\\(ShardRequest::Granted\\s*\\{\\s*transact:\\s*request,\\s*expiry\\s*\\},",
+        "at N > 1 a scoped write is refused and every other write reaches its shard writer carrying the admitted caller's visibility (SHARD-v2 \u00a74)": "pub\\(crate\\)\\s+async\\s+fn\\s+shard_write\\(database:\\s*&mut\\s+WriterCore,\\s*seal_jobs:\\s*&mpsc::UnboundedSender<SealJob>,\\s*request:\\s*GuardedWrite,\\s*origin:\\s*Origin\\)\\s*\\{\\s*match\\s+origin\\s*\\{\\s*Origin::Scoped\\(_,\\s*reply\\)\\s*=>\\s*\\{\\s*let\\s+_\\s*=\\s*reply\\.send\\(Err\\(Anomaly::from_code\\(rtdb_writer::errors::SHARD_UNSUPPORTED,[^;]*;\\s*\\}\\s*Origin::Local\\(reply\\)\\s*=>\\s*shard_ordinary\\(database,\\s*ShardRequest::Plain\\(request\\),\\s*reply\\)\\.await,\\s*Origin::Admitted\\s*\\{\\s*visibility,\\s*reply\\s*\\}\\s*=>\\s*shard_ordinary\\(database,\\s*ShardRequest::admitted\\(request,\\s*visibility\\),\\s*reply\\)\\.await,\\s*Origin::Serving\\s*\\{\\s*epoch,\\s*expiry,\\s*reply\\s*\\}\\s*=>\\s*\\{\\s*match\\s+database\\.shard_granted\\(epoch,\\s*expiry,\\s*rtdb_writer::writer::granted_kind\\(&request,\\s*false\\)\\)\\.await\\s*\\{\\s*Ok\\(\\(\\)\\)\\s*=>\\s*database\\.shard_dispatch\\(ShardRequest::Granted\\s*\\{\\s*transact:\\s*request,\\s*expiry\\s*\\},",
         "an Exact typed submit's task follows its answer and hands the receipt to the actor to seal": "SubmitSeal::Exact\\s*=>\\s*\\{(?:\\s*//[^\\n]*)*\\s*let\\s+seal_jobs\\s*=\\s*seal_jobs\\.clone\\(\\);\\s*drop\\(tokio::spawn\\(async\\s+move\\s*\\{\\s*match\\s+answer\\.await\\s*\\{\\s*Ok\\(receipt\\)\\s*=>\\s*\\{\\s*if\\s+let\\s+Err\\(closed\\)\\s*=\\s*seal_jobs\\.send\\(\\(receipt,\\s*reply\\)\\)",
         "the shard plane seals a durable receipt through shard_seal": "async\\s+fn\\s+seal\\(&self,\\s*core:\\s*&mut\\s+WriterCore,\\s*receipt:\\s*Receipt\\)\\s*->\\s*Result<\\(Receipt,\\s*Option<rtdb_log::sealed_frame::SealedFrame>\\)>\\s*\\{\\s*shard_seal\\(core,\\s*receipt\\)\\.await\\s*\\}"
       },
