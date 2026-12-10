@@ -70,7 +70,9 @@ impl DbHead {
     /// fold's head and logical census.
     pub fn record_lineage_masks(&self, erases: &[([u8; 16], u64)]) -> Self {
         let mut next = self.clone();
-        next.index_mut().erasure.record_lineage_masks(erases);
+        let index = next.index_mut();
+        index.erasure.record_lineage_masks(erases);
+        index.text_epochs = super::TextEpochs::default();
         next
     }
 }

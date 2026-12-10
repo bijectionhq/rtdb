@@ -599,6 +599,33 @@ class ShellTests(unittest.TestCase):
              "*delta.frequencies.entry(term).or_default() += 1;"),
         )
 
+        self.check_rejected_replacements(
+            "text-statistics-epoch", "transaction staging and replay fold statistics and signed sections together",
+            "let index = crate::typed::derive::derive_write(&write, cut.basis.position(), histories, base, &mut meta)?;",
+            ("let index = IndexDelta::new();",),
+        )
+        self.check_rejected_replacements(
+            "text-statistics-epoch", "the authenticated root validates the epoch checkpoint at its own cut",
+            "text_epochs.validate(cut.basis.version())?;",
+            ("text_epochs.validate(Version(u64::MAX))?;", ""),
+        )
+        self.check_rejected_replacements(
+            "text-statistics-epoch", "epoch scoring consumes the published place statistics under whole-corpus admission",
+            "let published = if matches!(access, RowAccess::All) && query.staged.is_empty()",
+            ("let published = if query.staged.is_empty()",),
+        )
+        self.check_rejected_replacements(
+            "text-statistics-epoch", "the same guard and live matcher include authenticated epoch advances",
+            ".chain(part.router).chain(part.epoch).min();",
+            (".chain(part.router).min();",),
+        )
+
+        self.check_rejected_replacements(
+            "fold-subfolds", "restore adds its cap while preserving monotone subfolds",
+            "index.definitions.restore(cap, head.basis);\n        index.text_epochs = super::TextEpochs::default();",
+            ("index.definitions.restore(cap, head.basis);",),
+        )
+
     def test_erased_totals_cannot_keep_covered_keys_measures_or_identity(self):
         self.check_rejected_replacements(
             "kept-total-erasure", "definition admission checks the kept projection before staging or declaring it",

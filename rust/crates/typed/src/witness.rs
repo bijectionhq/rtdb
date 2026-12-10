@@ -8,7 +8,7 @@ use crate::index::section::SectionKey;
 use crate::index::section::IndexDelta;
 use rtdb_value::index_key::{KeyRange, ordered_place, prefix_range, split_ordered_place};
 use rtdb_value::read_token::{DerivedReadToken, TokenPayload};
-use rtdb_value::{coord::TimedCut, error::Result, labels::ReaderScope, timestamp::Timestamp};
+use rtdb_value::{coord::{TimedCut, Version}, error::Result, labels::ReaderScope, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 
 use super::{filter::{Predicate, ValidSelect}, model::TableName};
@@ -120,6 +120,7 @@ pub struct DerivedFootprint {
 struct ProjectionFootprint {
     sections: Arc<Sections>,
     keys: Arc<Footprint>,
+    epochs: Arc<BTreeMap<(SectionKey, Vec<u8>), Version>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -133,14 +134,20 @@ enum Sections {
 impl DerivedFootprint {
     pub fn new(places: BTreeMap<SectionKey, BTreeSet<Vec<u8>>>, keys: Footprint) -> Self {
         Self { projections: vec![ProjectionFootprint {
-            sections: Arc::new(Sections::Partitioned(places)), keys: Arc::new(keys),
+            sections: Arc::new(Sections::Partitioned(places)), keys: Arc::new(keys), epochs: Arc::default(),
         }] }
     }
 
     pub fn ranges(section: SectionKey, ranges: Vec<rtdb_value::index_key::KeyRange>) -> Self {
         Self { projections: vec![ProjectionFootprint {
             sections: Arc::new(Sections::OrderedRanges(section)), keys: Arc::new(Footprint::keys(ranges)),
+            epochs: Arc::default(),
         }] }
+    }
+
+    pub(crate) fn with_text_epochs(mut self, epochs: BTreeMap<(SectionKey, Vec<u8>), Version>) -> Self {
+        self.projections[0].epochs = Arc::new(epochs);
+        self
     }
 
     pub fn combine(mut self, other: Self) -> Self {
@@ -194,15 +201,23 @@ impl DerivedFootprint {
 
     pub fn matcher(&self, use_as: Use) -> DerivedMatcher {
         DerivedMatcher { projections: self.projections.iter()
-            .map(|part| (Arc::clone(&part.sections), part.keys.matcher(use_as))).collect() }
+            .map(|part| (Arc::clone(&part.sections), part.keys.matcher(use_as), Arc::clone(&part.epochs))).collect() }
     }
 }
 
 pub struct DerivedMatcher {
-    projections: Vec<(Arc<Sections>, Matcher)>,
+    projections: Vec<(Arc<Sections>, Matcher, Arc<BTreeMap<(SectionKey, Vec<u8>), Version>>)>,
 }
 
 impl DerivedMatcher {
+    /// The epoch channel of the same matcher is independent of its posting ranges.
+    pub fn first_epoch_change(
+        &self, mut changed: impl FnMut(&SectionKey, &[u8], Version) -> Option<Version>,
+    ) -> Option<Version> {
+        self.projections.iter().flat_map(|(_, _, epochs)| epochs.iter())
+            .filter_map(|((section, place), at)| changed(section, place, *at)).min()
+    }
+
     /// Match one ordered commit across its selected parts. The caller admits valid time, expiry and row authority
     /// independently of any candidate residual. The projection footprint excludes writes from every other generation.
     pub fn commit(
@@ -214,7 +229,7 @@ impl DerivedMatcher {
     ) -> Effect {
         if invalidated { return Effect::Recheck; }
         let mut effect = Effect::Stable;
-        for (sections, matcher) in &mut self.projections {
+        for (sections, matcher, _) in &mut self.projections {
             let result = match sections.as_ref() {
                 Sections::OrderedRanges(section) => {
                     let entries = writes.get(section).into_iter().flatten().filter(|entry| admitted(entry));
@@ -261,6 +276,36 @@ mod tests {
             assert_eq!(matcher.commit(&misses, false, |_| true, |_| true), Effect::Stable);
             assert_eq!(matcher.commit(&hits, false, |_| false, |_| true), Effect::Stable);
             assert_eq!(matcher.commit(&hits, false, |_| true, |_| true), Effect::Recheck);
+        }
+    }
+
+    #[test]
+    fn epoch_witness_rechecks_only_its_postings_or_a_published_epoch() {
+        let section = SectionKey { table: TableRef::new("app", "docs"), identity: [1; 32], generation: 1 };
+        let place = b"home".to_vec();
+        let term = [ordered_place(&place), b"/posting/fox/".to_vec()].concat();
+        let footprint = DerivedFootprint::new(
+            BTreeMap::from([(section.clone(), BTreeSet::from([place.clone()]))]),
+            Footprint::keys(vec![prefix_range(term.clone())]),
+        ).with_text_epochs(BTreeMap::from([((section.clone(), place.clone()), Version(8))]));
+        let writes = |suffix: &[u8]| BTreeMap::from([(section.clone(), vec![SignedEntry {
+            key: [ordered_place(&place), suffix.to_vec()].concat(),
+            version: VersionId { iid: [1; 16], system_from: 9, ordinal: 0 },
+            at: 9, time: 9, sign: Sign::Plus, payload: vec![], summary: Summary::default(),
+        }])]);
+        let unrelated = writes(b"/document/new");
+        let posting = writes(b"/posting/fox/new");
+        for use_as in [Use::Live, Use::Unchanged] {
+            let mut matcher = footprint.matcher(use_as);
+            assert_eq!(matcher.commit(&unrelated, false, |_| true, |_| true), Effect::Stable);
+            assert_eq!(matcher.first_epoch_change(|_, _, _| None), None);
+            assert_eq!(matcher.first_epoch_change(|key, logical_place, version| {
+                assert_eq!(key, &section);
+                assert_eq!(logical_place, place.as_slice());
+                assert_eq!(version, Version(8));
+                Some(Version(10))
+            }), Some(Version(10)));
+            assert_eq!(matcher.commit(&posting, false, |_| true, |_| true), Effect::Recheck);
         }
     }
 

@@ -24,7 +24,7 @@ impl TextStatistics {
 
     pub fn idf(&self, term: usize) -> Option<f64> {
         let frequency = self.frequencies[term];
-        (frequency > 0).then(|| idf(self.documents.max(frequency), frequency))
+        (self.documents > 0).then(|| idf(self.documents, frequency))
     }
 }
 
@@ -115,7 +115,7 @@ impl TextBounds {
             let band = self.frequencies.get(term)?;
             let lowest_idf = if band.min == 0 { 0.0 } else { idf(self.documents.min.max(band.max), band.max) };
             lower += contribution(lowest_idf, Some(*average.start()), frequency, candidate.length);
-            upper += contribution(idf(self.documents.max, band.min.max(1)), Some(*average.end()), frequency, candidate.length);
+            upper += contribution(idf(self.documents.max, band.min), Some(*average.end()), frequency, candidate.length);
         }
         Some((lower, upper))
     }

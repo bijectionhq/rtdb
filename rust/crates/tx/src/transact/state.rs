@@ -11,7 +11,7 @@ use super::db_writer::{
     Version, head_cut, point, stage, visible, whole_table,
 };
 use rtdb_source_state::register::SourceSection;
-use rtdb_fold_persisted::persisted::{ReadKey, ReadSet};
+use rtdb_fold_persisted::persisted::{ReadKey, ReadSet, prefetch, read_admission};
 use super::*;
 
 /// The bytes the reads one applied record derives its index entries from may hold: the histories of the rows it writes
@@ -247,9 +247,53 @@ impl TransactState {
         if keys.is_empty() {
             return Ok(());
         }
-        let reads = rtdb_fold_persisted::persisted::read_with_limit(&self.head, buffers, &keys, self.head.cut(), INDEX_READ_BYTES).await?;
+        let TransactionRecord::Tx(tx) = record;
+        let mut admission = read_admission(INDEX_READ_BYTES)?;
+        let mut reads = prefetch(&self.head, buffers, &keys, self.head.cut(), &mut admission).await?;
+        let bootstrap = self.epoch_bootstrap_reads(tx, &reads)?;
+        if !bootstrap.is_empty() {
+            reads.merge(prefetch(&self.head, buffers, &bootstrap, self.head.cut(), &mut admission).await?)?;
+        }
         self.with_index_reads(reads);
         Ok(())
+    }
+
+    fn epoch_bootstrap_reads(&self, tx: &ResolvedTransact, reads: &ReadSet) -> Result<BTreeSet<ReadKey>> {
+        use crate::typed::{cells, derive};
+        use rtdb_typed::{derive::index_targets, index::projection::Kind, model::TableName};
+        use rtdb_value::place::split_key;
+
+        if !self.head.meta.shard_placement().is_absent() { return Ok(BTreeSet::new()); }
+        let registry = cells::definitions();
+        let mut definitions = derive::registry_definitions(
+            reads.range(&registry, &[], &[])?.iter().flat_map(|(_, events)| events.first().cloned()).collect(),
+        )?;
+        for effect in &tx.effects {
+            if let Effect::Put { table, cells, .. } = effect
+                && table == &registry
+            {
+                let defined = crate::typed::cells::decode_definition(cells)?;
+                definitions.insert(defined.def.table.clone(), defined);
+            }
+        }
+        let mut keys = BTreeSet::new();
+        for effect in &tx.effects {
+            let Some((table, EntityId::Binary(id))) = effect.row_key() else { continue };
+            let Some(name) = TableName::new(&table.schema, &table.table) else { continue };
+            let Some(defined) = definitions.get(&name) else { continue };
+            if defined.def.valid_time || defined.def.expires || !self.head.snapshot().contains_table(table) { continue; }
+            let Some((place, _)) = split_key(&id) else { continue; };
+            let definition = tx.metadata.defines().iter().find(|(name, _)| name == table).map(|(_, def)| def)
+                .or_else(|| self.head.meta.table(table));
+            let generation = definition.map_or(0, |definition| definition.generation);
+            if index_targets(defined, generation).any(|target| {
+                matches!(target.projection.kind, Kind::Text { .. }) && self.head.meta.text_epochs(&target.key, place).is_none()
+            }) {
+                let (lo, hi) = derive::epoch_place_range(place);
+                keys.insert(ReadKey::Range { table: table.clone(), lo, hi });
+            }
+        }
+        Ok(keys)
     }
 
     /// Applies a committed `record` another writer decided (a follower's, a replay's, an adopted tail's, a cross-shard

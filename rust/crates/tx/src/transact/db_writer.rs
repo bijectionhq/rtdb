@@ -155,6 +155,11 @@ pub(crate) struct Reads<'a> {
 impl RowHistories for Reads<'_> {
     fn history(&self, table: &TableRef, iid: Iid) -> Result<Vec<StoredEvent>> { Ok(self.point(table, iid)?.to_vec()) }
 
+    fn place_rows(&self, table: &TableRef, place: &[u8]) -> Result<Vec<Vec<StoredEvent>>> {
+        let (lo, hi) = crate::typed::derive::epoch_place_range(place);
+        Ok(self.range(table, &lo, &hi)?.iter().map(|(_, events)| events.clone()).collect())
+    }
+
     fn catalog_rows(&self, table: &TableRef) -> Result<Vec<Vec<StoredEvent>>> {
         Ok(self.range(table, &[], &[])?.iter().map(|(_, events)| events.clone()).collect())
     }
@@ -621,8 +626,10 @@ fn stage_over(
             }
         }
     }
-    let generation = |table: &TableRef| meta.table(table).map_or(0, |definition| definition.generation);
-    let index = crate::typed::derive::derive_write(&write, cut.basis.position(), generation, histories, base.snapshot())?;
+    let index = crate::typed::derive::derive_write(&write, cut.basis.position(), histories, base, &mut meta)?;
+    for table in effects.iter().filter(|effect| effect.is_erase()).filter_map(Effect::written_table) {
+        meta.clear_text_epochs(table);
+    }
     let write = write.with_index(index);
     Ok(Staged { write: Arc::new(write), meta: Arc::new(meta), sections })
 }

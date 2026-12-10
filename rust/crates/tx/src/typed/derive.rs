@@ -46,6 +46,9 @@ pub trait RowHistories {
     /// Every event of the entity `iid` of `table` at the write's basis, newest first.
     fn history(&self, table: &TableRef, iid: Iid) -> Result<Vec<StoredEvent>>;
 
+    /// The newest-first histories under one logical place's storage prefix.
+    fn place_rows(&self, table: &TableRef, place: &[u8]) -> Result<Vec<Vec<StoredEvent>>>;
+
     /// Each row of a catalog table at the write's basis, its events newest first.
     fn catalog_rows(&self, table: &TableRef) -> Result<Vec<Vec<StoredEvent>>>;
 }
@@ -54,6 +57,11 @@ pub trait RowHistories {
 /// ([`crate::transact::TransactState::index_reads`]): a history it does not hold refuses `rtdb/read-set-miss`.
 impl RowHistories for rtdb_fold_persisted::persisted::ReadSet {
     fn history(&self, table: &TableRef, iid: Iid) -> Result<Vec<StoredEvent>> { Ok(self.point(table, iid)?.to_vec()) }
+
+    fn place_rows(&self, table: &TableRef, place: &[u8]) -> Result<Vec<Vec<StoredEvent>>> {
+        let (lo, hi) = epoch_place_range(place);
+        Ok(self.range(table, &lo, &hi)?.iter().map(|(_, events)| events.clone()).collect())
+    }
 
     fn catalog_rows(&self, table: &TableRef) -> Result<Vec<Vec<StoredEvent>>> {
         Ok(self.range(table, &[], &[])?.iter().map(|(_, events)| events.clone()).collect())
@@ -139,13 +147,45 @@ fn definitions(write: &StagedWrite, histories: &dyn RowHistories) -> Result<BTre
     Ok(definitions)
 }
 
+pub(crate) fn epoch_place_range(place: &[u8]) -> rtdb_value::index_key::KeyRange {
+    rtdb_value::index_key::prefix_range(rtdb_value::place::row_key(place, &[]))
+}
+
+fn place_corpus(
+    defined: &Defined, target: &IndexTarget<'_>, place: &[u8], at: u64, time: i64,
+    histories: &dyn RowHistories, snapshot: &Snapshot,
+) -> Result<rtdb_typed::text::epochs::PlaceEpochs> {
+    use rtdb_typed::text::{epochs::PlaceEpochs, signed_corpus_delta};
+    use rtdb_value::coord::Version;
+
+    let mut baseline = Vec::new();
+    if snapshot.contains_table(&target.key.table) {
+        for history in histories.place_rows(&target.key.table, place)? {
+            for held in asserted(defined, &target.key.table, target.key.generation, &history, snapshot.lineage_erasures())? {
+                signed(target, (at, time), &held.image, Sign::Plus, &held.remaining, true, &mut baseline);
+            }
+        }
+    }
+    let mut places = signed_corpus_delta(at, &baseline)?;
+    let mut corpus = places.remove(place).unwrap_or_default();
+    key_terms(&mut corpus, snapshot, &target.key, place);
+    PlaceEpochs::from_corpus(Version(at), corpus)
+}
+
+fn key_terms(corpus: &mut rtdb_typed::text::epochs::CorpusDelta, snapshot: &Snapshot, key: &SectionKey, place: &[u8]) {
+    corpus.frequencies = std::mem::take(&mut corpus.frequencies).into_iter().map(|(term, count)| {
+        (snapshot.lineage_keys().text_statistics_term(&key.identity, place, &term).to_vec(), count)
+    }).collect();
+}
+
 /// The signed entries `write`, committed at position `at`, derives for every index of every typed table it writes,
 /// keyed by section under each table's generation (`generation`). Each table's events apply in their order over the
 /// versions `histories` holds at the write's basis.
 pub fn derive_write(
-    write: &StagedWrite, at: u64, generation: impl Fn(&TableRef) -> u64, histories: &dyn RowHistories,
-    snapshot: &Snapshot,
+    write: &StagedWrite, at: u64, histories: &dyn RowHistories,
+    base: &HeadState, meta: &mut rtdb_fold_persisted::history::DbHead,
 ) -> Result<IndexDelta> {
+    let snapshot = base.snapshot();
     let typed: Vec<&TableRef> = write.tables().keys().filter(|table| TableName::new(&table.schema, &table.table).is_some()).collect();
     if typed.is_empty() { return Ok(IndexDelta::new()); }
     let definitions = definitions(write, histories)?;
@@ -159,7 +199,9 @@ pub fn derive_write(
     for table in typed {
         let Some(name) = TableName::new(&table.schema, &table.table) else { continue };
         let Some(defined) = definitions.get(&name) else { continue };
-        let generation = generation(table);
+        let generation = meta.table(table).map_or(0, |definition| definition.generation);
+        let epoch_eligible = !defined.def.valid_time && !defined.def.expires && meta.shard_placement().is_absent();
+
         let mut indexes: Vec<_> = index_targets(defined, generation).collect();
         for router in routers.iter().filter(|router| router.key.generation == generation && router.key.table == *table) {
             indexes.extend(router_target(defined, router)?);
@@ -180,6 +222,27 @@ pub fn derive_write(
                 _ => None,
             };
             derive_event(held, &event, put, Some((at, time)), &indexes, &mut delta);
+        }
+        if epoch_eligible {
+            use rtdb_typed::text::signed_corpus_delta;
+            use rtdb_value::coord::Version;
+
+            let floor = Version(meta.raised_floor().map_or(0, |floor| floor.position));
+            for target in indexes.iter().filter(|target| matches!(target.projection.kind, Kind::Text { .. })) {
+                for (place, mut corpus) in signed_corpus_delta(at, &delta[&target.key])? {
+                    key_terms(&mut corpus, snapshot, &target.key, &place);
+                    let next = if let Some(previous) = meta.text_epochs(&target.key, &place) {
+                        previous.apply(Version(at), corpus, floor)?
+                    } else {
+                        let before = base.cut();
+                        let baseline = place_corpus(
+                            defined, target, &place, before.basis.position(), before.system_time.0, histories, snapshot,
+                        )?;
+                        baseline.start(Version(at), corpus)?
+                    };
+                    meta.install_text_epochs(target.key.clone(), place, next);
+                }
+            }
         }
     }
     Ok(delta)
@@ -828,7 +891,7 @@ mod tests {
             let ranges = probe.ranges(&places);
             let ranked = probe.rank(&[(&ranges, IndexRead::new(&[], 1, &mask))], &edits, edits.additions(10), "part").unwrap();
             assert!(ranked.hits.is_empty());
-            let footprint = ranked.footprint(std::iter::once((&key, ranges)), 0);
+            let footprint = ranked.footprint(std::iter::once((&key, ranges)), 0, None);
 
             let mut added = row(b"a", b"");
             added.columns.insert("part".into(), Value::Utf8(token.into()));

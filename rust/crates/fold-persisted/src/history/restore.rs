@@ -100,6 +100,7 @@ impl DbHead {
         let index = next.index_mut();
         index.lineage.restore(restore)?;
         index.definitions.restore(cap, head.basis);
+        index.text_epochs = super::TextEpochs::default();
         // The cursor is the head's, above the cap, so ingest waits to be bound again at an explicit cursor.
         next.rest.0 = next.source().rewind(head.basis.database_id(), at)?;
         Ok(next)
@@ -119,6 +120,7 @@ impl DbHead {
         let changed = rtdb_value::coord::Cut::new(self.index.cut.basis.database_id(), restore.at);
         let index = restored.index_mut();
         index.definitions.restore_replica(restore.cap, changed);
+        index.text_epochs = super::TextEpochs::default();
         index.lineage.record_restore(restore);
         restored
     }

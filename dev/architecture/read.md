@@ -59,7 +59,9 @@ If the group lacks the stored label, the reader admits each named version under 
 The page returns each queried table's definition at the cut.
 A ranked page contains at most 128 hits and carries the query's whole-place footprint even when empty.
 Internally a text page also carries its derived-key footprint in the exact section generations that served its selected places.
-The ranker centers its text stability box from the same signed statistics and certifies the candidate order through lookahead.
+For epoch-scored text, the ranker scores admitted postings using the published corpus held by the pinned section source.
+Its footprint includes the posting ranges and the epoch of each selected logical place.
+For reads requiring their own exact corpus, the ranker centers the text stability box from that admitted corpus and certifies the candidate order through lookahead.
 The typed matcher selects the footprint's generations and places from an ordered commit before passing admitted entries to the shared matcher.
 Derived witness payloads use the database's AES-SIV read-token envelope with a distinct purpose and a five-minute expiry.
 The encrypted payload binds the captured cut and restore incarnation, the section identities and ranges, the valid selector and a digest of effective read authority.

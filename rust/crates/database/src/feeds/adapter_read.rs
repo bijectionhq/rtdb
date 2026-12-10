@@ -128,6 +128,12 @@ impl SectionSource for DurableSections<'_> {
     type Budget = ReadBudget;
     type Sections = IndexSections;
 
+    fn text_statistics(
+        &self, key: &SectionKey, place: &[u8], terms: &[&[u8]],
+    ) -> Option<(rtdb_value::coord::Version, rtdb_typed::text::epochs::TextStatistics)> {
+        self.range.text_statistics(key, place, terms)
+    }
+
     fn kept_erased_count(&self, key: &SectionKey, place: &[u8], valid_until: rtdb_value::timestamp::Timestamp) -> Result<u64> {
         self.range.kept_erased_count(key, place, valid_until)
     }

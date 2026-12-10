@@ -135,14 +135,24 @@ rule ReadTotal {
 -- Replacing an admitted version with a hidden version still retracts the admitted version's entry.
 -- A definition or erase invalidation is handled before examining signed ranges.
 
--- A text statistics epoch is one immutable set of document count, total length and term frequencies for a place and projection.
--- The epoch publisher consumes each complete authorized signed commit in order.
--- Each live axis stays within max(1, floor(epoch_axis / 64)) of the published axis.
--- Leaving the box, losing or gaining a scoring denominator, or withdrawing erased contributions publishes the whole new corpus at that commit.
--- A pinned epoch keeps the statistics it published for every term.
--- A replay checkpoint keeps both the published epoch and the live corpus through its cut.
--- Restoring that checkpoint preserves accumulated drift and refuses a live image outside the published box.
+-- R27: a text statistics epoch is one immutable set of document count, total length and term frequencies for a place and projection.
+-- Apply and replay publish the epoch from the complete signed corpus change at a commit.
+-- The authenticated head section binds the published image and its accumulated live drift to the projection, table generation, place and cut.
+-- Retained reads select the newest version of that image at or before their pinned cut.
+-- On each signed integer axis the live value lies within max(1, floor(epoch_axis / 64)) of the published value.
+-- Above the one-count minimum this is at most 1/64 of the published document count, total length or term frequency per place.
+-- If the epoch has document count N and total length L, live average length lies between (L - radius(L)) / (N + radius(N)) and (L + radius(L)) / max(1, N - radius(N)), with the lower bound clamped to zero.
+-- Leaving the box or crossing zero on a scoring denominator publishes a new immutable epoch.
 -- A commit counts each admitted text posting once for document frequency regardless of its within-document term frequency.
+-- BM25 uses the sum of the selected epoch statistics and scores the admitted postings at the read cut.
+-- Scores are exact and deterministic against those epoch statistics and their inputs have the stated drift bound against the live corpus.
+-- A witnessed guard or interest rechecks for an admitted posting change or an advance of any named epoch.
+-- Pattern terms also depend on their admitted dictionary range, and a query that can match with no operand depends on its admitted document candidates.
+-- The whole admitted committed corpus of a non-expiring table with no valid-time slices can share one epoch per place.
+-- Staged, label-restricted and temporal or expiring reads use exact statistics over their own admitted section view.
+-- A place with no published image at the requested cut uses that same exact corpus.
+-- An erase invalidates the affected published corpus so a historical read cannot decode erased statistics from a retained image.
+-- The retained checkpoint contains private lineage-keyed term identities.
 
 -- A kept total may retain a count and measures over fields outside every erasable unit's coverage.
 -- A total opts in with keeps_erased; the option is part of the projection identity.
@@ -165,7 +175,8 @@ rule RebuildSectionsAtPruning {
 }
 
 rule RankTextAtCut {
-    -- I4, round 27 converged 8 and E6: document count and length and each query term's document frequency are exact at the cut over the selected places.
+    -- I4, round 27 converged 8 and E6, as amended by round 47 R27: document count, total length and each query term's frequency are exact against the admitted epoch at each selected place.
+    -- Reads with no applicable published epoch establish their exact corpus at the cut.
     -- The projection's analyzer, including its stop-word policy, derives documents and postings and analyzes the probe under the shared text grammar.
     -- Wildcard and fuzzy operands expand against admitted postings and staged documents under the read work bound.
     -- Boolean and phrase matching use the admitted row's analyzed text as a residual.

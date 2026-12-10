@@ -13,6 +13,7 @@ struct DerivedKeys {
     /// `K_place` (SHARD-v1 §7).
     place: LineageKeyMaterial,
     stats: StatsSeed,
+    text_statistics: LineageKeyMaterial,
     object_names: ObjectNameKey,
     counted_groups: LineageKeyMaterial,
 }
@@ -40,6 +41,7 @@ impl LineageKeys {
             iid: LineageKeyMaterial::derive(lineage_secret, Self::INFO)?,
             place: LineageKeyMaterial::derive(lineage_secret, Self::PLACE_INFO)?,
             stats: derive_stats_seed(lineage_secret)?,
+            text_statistics: LineageKeyMaterial::derive(lineage_secret, b"rtdb/text-statistics/v1")?,
             object_names: ObjectNameKey::derive(lineage_secret)?,
             counted_groups: LineageKeyMaterial::derive(lineage_secret, Self::COUNTED_GROUP_INFO)?,
         })))
@@ -79,6 +81,16 @@ impl LineageKeys {
 
     /// The seeds this lineage's value statistics are hashed under.
     pub fn stats_seed(&self) -> StatsSeed { self.0.stats }
+
+    /// The private statistics axis of a text term, under its projection and place.
+    pub fn text_statistics_term(&self, projection: &[u8; 32], place: &[u8], term: &[u8]) -> [u8; 32] {
+        let mut context = self.0.text_statistics.hmac.context();
+        context.update(projection);
+        context.update(&(place.len() as u64).to_be_bytes());
+        context.update(place);
+        context.update(term);
+        context.sign()
+    }
 
     /// The key this lineage's content-addressed objects are named under.
     pub fn object_names(&self) -> &ObjectNameKey { &self.0.object_names }

@@ -19,10 +19,12 @@ mod scoped_hold;
 mod shard_placement;
 mod snapshots;
 mod source;
+mod text_epochs;
 
 pub(crate) use {definitions::Definitions, erasure::Erasure, lineage::Lineage, retention::Retention, scoped_hold::HeldScope};
 pub use retention::RaisedFloor;
 pub use source::Source;
+pub(crate) use text_epochs::TextEpochs;
 pub use edits::{HoldChange, ScopedHoldEdit, TableDefinitions};
 pub use addresses::Addresses;
 pub use fork_child::fork_depth_overflow;
@@ -80,6 +82,7 @@ pub struct IndexHead {
     pub(crate) retention: Retention,
     pub(crate) admitted: AdmittedSchemas,
     pub(crate) erasure: Erasure,
+    pub(crate) text_epochs: TextEpochs,
     pub(crate) catalog: CatalogHead,
     pub(crate) live: LiveRows,
     pub(crate) limits: crate::meta::HeadLimits,
@@ -188,6 +191,7 @@ impl IndexHead {
         Definitions::NAME,
         Retention::NAME,
         Erasure::NAME,
+        TextEpochs::NAME,
         CatalogHead::NAME,
         LiveRows::NAME,
     ];
@@ -210,6 +214,7 @@ impl IndexHead {
             retention: Retention::default(),
             admitted: AdmittedSchemas::default(),
             erasure: Erasure::default(),
+            text_epochs: TextEpochs::default(),
             catalog: CatalogHead::default(),
             live: LiveRows::default(),
             limits: crate::meta::HeadLimits::default(),
@@ -372,6 +377,7 @@ impl IndexHead {
             IndexFamily::LineageMask(record) => {
                 let erases = record.erases.iter().map(|(ancestor, position)| (ancestor.0, position.0)).collect::<Vec<_>>();
                 self.erasure.record_lineage_masks(&erases);
+                self.text_epochs = TextEpochs::default();
             }
             IndexFamily::CatalogPublish(_) | IndexFamily::Removed(_) | IndexFamily::SketchesDropped(_)
             | IndexFamily::TxBatch(_) => {}
@@ -409,6 +415,7 @@ impl IndexHead {
         let cap = restore.cap;
         self.lineage.restore(restore)?;
         self.definitions.restore(cap, previous.basis);
+        self.text_epochs = TextEpochs::default();
         Ok(())
     }
 
@@ -425,6 +432,7 @@ impl IndexHead {
             Framed::encode(&self.definitions)?.into_untyped(),
             Framed::encode(&self.retention)?.into_untyped(),
             Framed::encode(&self.erasure)?.into_untyped(),
+            Framed::encode(&self.text_epochs)?.into_untyped(),
             Framed::encode(&self.catalog)?.into_untyped(),
             Framed::encode(&self.live)?.into_untyped(),
         ])
@@ -437,6 +445,8 @@ impl IndexHead {
         // any snapshot written under that schema is decoded.
         let admitted = AdmittedSchemas::restore(admitted_snapshot, inventory)?;
         let HeadCut(cut) = snapshot(snapshots)?;
+        let text_epochs: TextEpochs = snapshot(snapshots)?;
+        text_epochs.validate(cut.basis.version())?;
         Ok(Self {
             cut,
             witness: snapshot(snapshots)?,
@@ -445,6 +455,7 @@ impl IndexHead {
             retention: snapshot(snapshots)?,
             admitted,
             erasure: snapshot(snapshots)?,
+            text_epochs,
             catalog: snapshot(snapshots)?,
             live: snapshot(snapshots)?,
             limits: crate::meta::HeadLimits::default(),

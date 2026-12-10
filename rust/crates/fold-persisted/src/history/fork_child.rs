@@ -82,6 +82,7 @@ impl DbHead {
                 raised: _, // (2): the child's birth catalog carries the parent's floor, and its own raises are its own
             },
             admitted, // (1)
+            text_epochs: _, // (2): a fork can cap or filter the corpus
             erasure, // (2): the parent's erases before the fork are absent except for payload-free kept counts
             catalog: _, // (2): the child's catalog folds its own records
             live, // (1)

@@ -12,7 +12,9 @@ use rtdb_text::{
     query::Query,
     score::{epoch::CorpusDelta, stability::{TextCandidate, TextStability, TextStatistics}, weights::contribution},
 };
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::{coord::Version, error::{Anomaly, Result}};
+
+pub mod epochs;
 
 use super::{
     derive::{CoveredFilter, sliced_entry_key},
@@ -93,6 +95,7 @@ impl RankedText<'_> {
     /// Certify the order through the lookahead, including any candidates skipped by a residual row check.
     pub fn footprint<'a>(
         self, partitions: impl Iterator<Item = (&'a SectionKey, TextRanges<'a>)>, prefix: usize,
+        epochs: Option<BTreeMap<(SectionKey, Vec<u8>), Version>>,
     ) -> DerivedFootprint {
         let mut candidates = Vec::new();
         let mut documents = Vec::new();
@@ -108,6 +111,10 @@ impl RankedText<'_> {
             for (term, posting) in terms.iter_mut().zip(ranges.postings) {
                 term.extend(posting);
             }
+        }
+        if let Some(epochs) = epochs {
+            candidates.extend(terms.into_iter().flatten());
+            return DerivedFootprint::new(places, Footprint::keys(candidates)).with_text_epochs(epochs);
         }
         let footprint = if terms.is_empty() && candidates.is_empty() {
             Footprint::keys(Vec::new())
@@ -291,6 +298,10 @@ impl<'a> TextRead<'a> {
             sum.add(&read.summary_valid(&prefix_range(key), self.window, self.now))
         });
         all.add(&removed.negate())
+    }
+
+    pub fn terms(&self) -> impl Iterator<Item = &[u8]> {
+        self.terms.iter().map(|term| term.name.as_bytes())
     }
 
     /// The exact signed corpus for one admitted place, after retractions and before the row filter.

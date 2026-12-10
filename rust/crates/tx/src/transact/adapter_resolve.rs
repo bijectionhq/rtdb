@@ -407,6 +407,7 @@ pub type Owns<'a> = &'a (dyn Fn(&[u8]) -> bool + Send + Sync);
 pub struct WitnessPart {
     commits: BTreeMap<u64, (rtdb_typed::index::section::IndexDelta, bool)>,
     router: Option<Version>,
+    epoch: Option<Version>,
     expiry: Option<Timestamp>,
     /// A change the part observed that is not a signed commit (a definition, an erase, a restore): the witness is stale.
     conflict: Option<Version>,
@@ -438,7 +439,7 @@ fn witnessed_changes(
         Some(part) => match part.conflict {
             Some(conflict) => WitnessCheck::Checked { first: Some(conflict), expiry: None },
             None => {
-                let first = first_recheck(witness, use_as, part.commits).into_iter().chain(part.router).min();
+                let first = first_recheck(witness, use_as, part.commits).into_iter().chain(part.router).chain(part.epoch).min();
                 WitnessCheck::Checked { first, expiry: part.expiry }
             }
         },
@@ -493,7 +494,7 @@ fn witness_part_at(
     let registry = cells::definitions();
     let definition_id = view.reads.entity_iid(&registry, &entity_id(&cells::definition_id(&predicate.table)))?;
     let stale = |conflict: Version| Ok(Some(WitnessPart {
-        commits: BTreeMap::new(), router: None, expiry: None, conflict: Some(conflict),
+        commits: BTreeMap::new(), router: None, epoch: None, expiry: None, conflict: Some(conflict),
     }));
     let conflict = Version(latest);
     let Some(defined) = definitions.get(&predicate.table) else { return stale(conflict); };
@@ -556,6 +557,12 @@ fn witness_part_at(
     } else {
         None
     };
+    let epoch = witness.footprint().matcher(use_as).first_epoch_change(|section, place, at| {
+        if !owned(place) { return None; }
+        let Some(epochs) = meta.text_epochs(section, place) else { return Some(Version(latest.max(since))); };
+        if epochs.version_at(Version(since)) != Some(at) { return Some(Version(latest.max(since))); }
+        epochs.first_after(Version(since))
+    });
     let expiry = if defined.def.expires {
         expiring_rows(view, defined, &predicate, at.system_time)?.into_iter().filter_map(|row| {
             if !owned(&row.place) { return None; }
@@ -572,7 +579,7 @@ fn witness_part_at(
     } else {
         None
     };
-    Ok(Some(WitnessPart { commits, router, expiry, conflict: None }))
+    Ok(Some(WitnessPart { commits, router, epoch, expiry, conflict: None }))
 }
 
 /// One owner's part of a live witness, read at that owner's published head (SHARD-v2 ix-guard): the commits, router change
@@ -611,7 +618,7 @@ pub fn judge_witness_parts(
         return Ok(super::LiveWitness::Invalidated);
     }
     let mut merged: BTreeMap<u64, (rtdb_typed::index::section::IndexDelta, bool)> = BTreeMap::new();
-    let (mut router, mut expiry) = (None, None);
+    let (mut router, mut epoch, mut expiry) = (None, None, None);
     for part in parts {
         for (position, (writes, new_member)) in part.commits.into_iter().filter(|(position, _)| *position <= through.0) {
             let slot = merged.entry(position).or_default();
@@ -621,9 +628,10 @@ pub fn judge_witness_parts(
             slot.1 |= new_member;
         }
         router = router.into_iter().chain(part.router.filter(|version| *version <= through)).min();
+        epoch = epoch.into_iter().chain(part.epoch.filter(|version| *version <= through)).min();
         expiry = expiry.into_iter().chain(part.expiry).min();
     }
-    let first = first_recheck(witness, Use::Live, merged).into_iter().chain(router).min();
+    let first = first_recheck(witness, Use::Live, merged).into_iter().chain(router).chain(epoch).min();
     Ok(match (first, expiry) {
         (Some(_), _) => super::LiveWitness::Invalidated,
         (None, Some(expiry)) if expiry <= now => super::LiveWitness::Invalidated,
@@ -1475,7 +1483,7 @@ mod tests {
             (at, (BTreeMap::from([(key.clone(), vec![entry])]), false))
         };
         let part = |commits: Vec<(u64, (IndexDelta, bool))>| WitnessPart {
-            commits: commits.into_iter().collect(), router: None, expiry: None, conflict: None,
+            commits: commits.into_iter().collect(), router: None, epoch: None, expiry: None, conflict: None,
         };
         let judge = |parts: Vec<WitnessPart>, through: u64| judge_witness_parts(&witness, parts, Version(through), Timestamp(70));
         let invalidated = |judged: Result<crate::transact::LiveWitness>| matches!(judged, Ok(crate::transact::LiveWitness::Invalidated));

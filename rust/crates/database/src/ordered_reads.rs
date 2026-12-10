@@ -86,6 +86,18 @@ impl<'a> OrderedRanges<'a> {
         self.head.meta.kept_erased_places(key, self.cut.system_time)
     }
 
+    pub fn text_statistics(
+        &self, key: &SectionKey, place: &[u8], terms: &[&[u8]],
+    ) -> Option<(rtdb_value::coord::Version, rtdb_typed::text::epochs::TextStatistics)> {
+        if self.erasures.inherited_t_e(&key.table).is_some_and(|at| at > self.cut.system_time) {
+            return None;
+        }
+        let epochs = self.head.meta.text_epochs(key, place)?;
+        let lineage = self.head.snapshot().lineage_keys();
+        let terms: Vec<_> = terms.iter().map(|term| lineage.text_statistics_term(&key.identity, place, term)).collect();
+        epochs.statistics(self.cut.basis.version(), &terms)
+    }
+
     /// Holds one repaired view at the captured cut for both ranked statistics and candidate reads.
     pub async fn index_sections(
         &self, key: &SectionKey, range: &KeyRange, derivation: &dyn SectionDerivation, budget: &mut ReadBudget,

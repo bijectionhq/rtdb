@@ -115,6 +115,7 @@ pub fn host_inventory() -> rtdb_history::admission::SchemaInventory {
     inventory.add::<crate::history::Definitions>().expect("unique schema family");
     inventory.add::<crate::history::Retention>().expect("unique schema family");
     inventory.add::<crate::history::Erasure>().expect("unique schema family");
+    inventory.add::<crate::history::TextEpochs>().expect("unique schema family");
     inventory.add::<crate::history::CatalogHead>().expect("unique schema family");
     inventory.add::<crate::census::LiveRows>().expect("unique schema family");
     // The SHARD-v1 placement register's snapshot: read by every build, admitted only at a database's first shard.

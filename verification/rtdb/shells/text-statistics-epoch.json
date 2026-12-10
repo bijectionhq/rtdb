@@ -1,7 +1,9 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/text/src/score/epoch.rs"],
+      "paths": [
+        "rust/crates/text/src/score/epoch.rs"
+      ],
       "require": {
         "the epoch publishes the complete live corpus on erase or drift outside the bound": "if erased \\|\\| !within_box \\{\\s*self\\.published = Arc::new\\(self\\.live\\.clone\\(\\)\\);",
         "the drift test includes every changed posting axis": "changed\\.iter\\(\\)\\.all\\(\\|\\(term, _, next\\)\\| within\\(self\\.published\\.frequency\\(term\\), \\*next\\)\\)"
@@ -21,6 +23,38 @@
       ],
       "require": {
         "the corpus delta counts each posting once under its sign and place": "(?s)pub fn signed_corpus_delta.*?let sign = match entry\\.sign \\{ Sign::Plus => 1, Sign::Minus => -1 \\};\\s*let delta = places\\.entry\\(place\\)\\.or_default\\(\\);.*?\\*delta\\.frequencies\\.entry\\(term\\)\\.or_default\\(\\) \\+= sign;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/db_writer.rs"
+      ],
+      "require": {
+        "transaction staging and replay fold statistics and signed sections together": "let index = crate::typed::derive::derive_write\\(&write, cut\\.basis\\.position\\(\\), histories, base, &mut meta\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history.rs"
+      ],
+      "require": {
+        "the authenticated root validates the epoch checkpoint at its own cut": "let text_epochs: TextEpochs = snapshot\\(snapshots\\)\\?;\\s*text_epochs\\.validate\\(cut\\.basis\\.version\\(\\)\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/read.rs"
+      ],
+      "require": {
+        "epoch scoring consumes the published place statistics under whole-corpus admission": "(?s)let published = if matches!\\(access, RowAccess::All\\) && query\\.staged\\.is_empty\\(\\).*?captured\\.text_statistics\\(key, source\\.place, &terms\\)\\?;.*?text\\.combine_statistics\\(published\\.into_iter\\(\\)\\.map\\(\\|\\(_, _, local\\)\\| local\\),.*?\\(Some\\(epochs\\), corpus\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve.rs"
+      ],
+      "require": {
+        "the same guard and live matcher include authenticated epoch advances": "(?s)let first = first_recheck\\(witness, use_as, part\\.commits\\)\\.into_iter\\(\\)\\.chain\\(part\\.router\\)\\.chain\\(part\\.epoch\\)\\.min\\(\\);.*?\\.first_epoch_change\\(\\|section, place, at\\| \\{\\s*if !owned\\(place\\) \\{ return None; \\}.*?meta\\.text_epochs\\(section, place\\).*?epochs\\.version_at\\(Version\\(since\\)\\) != Some\\(at\\).*?epochs\\.first_after\\(Version\\(since\\)\\)\\s*\\}\\);.*?epoch = epoch\\.into_iter\\(\\)\\.chain\\(part\\.epoch\\.filter\\(\\|version\\| \\*version <= through\\)\\)\\.min\\(\\);.*?first_recheck\\(witness, Use::Live, merged\\)\\.into_iter\\(\\)\\.chain\\(router\\)\\.chain\\(epoch\\)\\.min\\(\\);"
       }
     }
   ]

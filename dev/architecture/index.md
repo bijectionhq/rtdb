@@ -208,3 +208,20 @@ Until those land, the SQL side indexes keep their per-owner records, and an eras
 
 A vector read that needs committed calibration returns `VectorUncalibrated`.
 The typed refusal and ingress error carry `expected_calibration_bound` when the error has a diagnosed certified distance bound.
+
+
+## Published text statistics
+
+R27 publishes immutable statistics for a text projection and logical place in the authenticated head's `TextEpochsSnapshot`.
+The ordered transaction stage and replay derive the same signed commit and update the same place checkpoint.
+A checkpoint holds the live corpus and the epoch selected at each retained cut.
+Each frequency axis is a private lineage-keyed identity under the projection and place.
+The root holds the epoch history independently of posting file flush, compaction and repair.
+The publisher advances when any integer axis drifts beyond `max(1, floor(epoch_axis / 64))` or document count or total length crosses zero.
+BM25 scores cut-visible postings with that published statistics image.
+The bounded staleness is on the integer statistics inputs, as specified in `spec/index.allium`.
+The same witnessed guard and live matcher observe posting changes and epoch advances.
+Staged, explicitly temporal, expiring and label-restricted reads still use their exact admitted corpus.
+A new projection or place without a checkpoint uses its exact corpus until its first publication.
+The SHARD seam is the per-place `DbHead::text_epochs` and `install_text_epochs` checkpoint and the pinned `SectionSource::text_statistics` port.
+A place transfer has to carry the published history and live replay checkpoint alongside the signed sections, and expose epoch advances with the owner's ordered evidence.

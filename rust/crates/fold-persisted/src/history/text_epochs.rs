@@ -1,0 +1,93 @@
+//! Authenticated section statistics, retained independently of a posting file's lifetime.
+
+use std::{collections::BTreeMap, sync::Arc};
+
+use bincode::Options;
+use prost::Message;
+use rtdb_typed::{index::section::SectionKey, text::epochs::PlaceEpochs};
+use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::TableRef, schema::{Schema, SchemaId}};
+
+use super::DbHead;
+use crate::{proto, schemas::{TEXT_EPOCHS_SNAPSHOT_ID, TEXT_EPOCHS_SNAPSHOT_NAME}};
+
+#[derive(Clone, Debug, Default)]
+pub(crate) struct TextEpochs(imbl::OrdMap<(SectionKey, Vec<u8>), Arc<PlaceEpochs>>);
+
+impl TextEpochs {
+    pub(crate) fn validate(&self, through: Version) -> Result<()> {
+        self.0.values().try_for_each(|epochs| epochs.validate(through))
+    }
+}
+
+impl DbHead {
+    /// The caller holds this register and the postings under the same authenticated head.
+    pub fn text_epochs(&self, key: &SectionKey, place: &[u8]) -> Option<&PlaceEpochs> {
+        self.index.text_epochs.0.get(&(key.clone(), place.to_vec())).map(Arc::as_ref)
+    }
+
+    pub fn install_text_epochs(&mut self, key: SectionKey, place: Vec<u8>, epochs: PlaceEpochs) {
+        self.index_mut().text_epochs.0.insert((key, place), Arc::new(epochs));
+    }
+
+    pub fn clear_text_epochs(&mut self, table: &TableRef) {
+        let epochs = &mut self.index_mut().text_epochs.0;
+        *epochs = epochs.iter().filter(|((key, _), _)| &key.table != table)
+            .map(|(key, epochs)| (key.clone(), Arc::clone(epochs))).collect();
+    }
+}
+
+impl Schema for TextEpochs {
+    const NAME: &'static str = TEXT_EPOCHS_SNAPSHOT_NAME;
+    const ID: SchemaId = TEXT_EPOCHS_SNAPSHOT_ID;
+
+    fn encode(&self) -> Result<Vec<u8>> {
+        let places: BTreeMap<_, _> = self.0.iter().collect();
+        let places = codec().serialize(&places).map_err(|_| invalid())?;
+        Ok(proto::TextEpochsSnapshot { places }.encode_to_vec())
+    }
+
+    fn try_decode(bytes: &[u8]) -> Result<Self> {
+        let places = proto::TextEpochsSnapshot::decode(bytes).map_err(|_| invalid())?.places;
+        let places: BTreeMap<(SectionKey, Vec<u8>), Arc<PlaceEpochs>> = codec()
+            .with_limit(places.len() as u64).deserialize(&places).map_err(|_| invalid())?;
+        Ok(Self(places.into_iter().collect()))
+    }
+}
+
+fn codec() -> impl Options {
+    bincode::DefaultOptions::new().with_fixint_encoding().reject_trailing_bytes()
+}
+
+fn invalid() -> Anomaly {
+    Anomaly::from_code(crate::errors::FOLD_INVALID_SECTION, "Invalid text statistics snapshot")
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtdb_typed::text::epochs::CorpusDelta;
+    use rtdb_value::{coord::{Cut, TimedCut}, timestamp::Timestamp};
+
+    #[test]
+    fn text_statistics_reopen_with_the_same_published_and_live_corpus() -> Result<()> {
+        let mut head = DbHead::genesis([1; 16]).advance(TimedCut {
+            basis: Cut::new([1; 16], 11), system_time: Timestamp(11),
+        })?;
+        let key = SectionKey { table: TableRef::new("app", "docs"), identity: [3; 32], generation: 2 };
+        let term = [7; 32];
+        let corpus = CorpusDelta {
+            documents: 640, length: 6400, frequencies: BTreeMap::from([(term.to_vec(), 30)]),
+        };
+        let drift = || CorpusDelta { documents: 10, length: 100, frequencies: BTreeMap::new() };
+        let epoch = PlaceEpochs::from_corpus(Version(10), corpus)?.apply(Version(11), drift(), Version(0))?;
+        head.install_text_epochs(key.clone(), b"place".to_vec(), epoch);
+        let reopened = DbHead::restore(&head.snapshots()?, &crate::catalog::roots::host_inventory())?;
+        let before = reopened.text_epochs(&key, b"place").unwrap();
+        assert_eq!(before.version_at(Version(11)), Some(Version(10)));
+        let after = before.apply(Version(12), drift(), Version(0))?;
+        assert_eq!(after.statistics(Version(12), &[term]).unwrap().1.documents, 660);
+        assert!(reopened.text_epochs(&key, b"foreign").is_none());
+        Ok(())
+    }
+}

@@ -132,7 +132,8 @@ entity TypedRead {
     -- A staged edit replaces the committed timeline at its selected key for this query alone.
     -- Staged additions obey the captured visibility declaration, valid selector and expiration at the cut.
     -- Ranked pages contain at most 128 rows and carry the whole-place footprint of the query even when empty.
-    -- The internal text footprint records the document and posting ranges of the section generations that served it.
+    -- A text read using published statistics records its posting ranges and each selected place's epoch under the section generation that served it.
+    -- The exact corpus path also records the signed ranges supplying its admitted document and term statistics.
     -- A section-served nearest or aggregate answer also records its signed key ranges and their section generation, including for empty results.
     -- A fused answer keeps the dependencies of both component reads under their respective projections.
     -- A derived witness envelope authenticates the database, cut, incarnation, section identities, valid selector and effective read scope.
@@ -149,7 +150,8 @@ entity TypedRead {
     -- Projection, visibility and erase invalidations require a new read.
     -- Single-owner selections of explicit places and families and non-staged section answers are eligible for this witness.
     -- An admitted write in a newly enumerated family member invalidates the witness of the previous enumeration.
-    -- Its initial stability box uses the admitted corpus and candidate order from those same sections, even when no row matches.
+    -- For epoch-scored text the matcher evaluates the signed candidate ranges and the authenticated epoch changes independently.
+    -- An exact-corpus text witness centers its stability box from the admitted corpus and candidate order, even when no row matches.
     -- A ranked continuation binds the ordering position to the same query and overlay and pins the exact retained cut before routing.
     -- Text resumption requires the same section generation and candidate ranking after erasure and reader admission.
     -- A resumed page starts strictly after the last returned hit, with id, place and valid-time start breaking ties and text comparing version before valid-time start.

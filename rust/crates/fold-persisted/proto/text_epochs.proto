@@ -1,0 +1,9 @@
+syntax = "proto3";
+
+package rtdb.fold;
+
+// The cut-bound published epochs and live replay checkpoints of text sections, by projection and place.
+// Term axes use private lineage-keyed identities.
+message TextEpochsSnapshot {
+  bytes places = 1;
+}

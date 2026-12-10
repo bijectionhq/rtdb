@@ -25,7 +25,7 @@ use rtdb_value::timestamp::Timestamp;
 use std::{cmp::Ordering, collections::{BTreeMap, BTreeSet, BinaryHeap}, future::Future};
 
 use rtdb_value::{
-    coord::TimedCut as Cut,
+    coord::{TimedCut as Cut, Version},
     error::{Anomaly, Result},
     id::TableRef,
     index_key::{KeyRange, split_ordered_place, successor},
@@ -101,6 +101,12 @@ pub trait SectionSource: Sync {
     fn generation(&self, table: &TableRef) -> u64;
     fn vector_routing(&self) -> VectorRouting { VectorRouting::Calibrated }
     fn visibility_column(&self, table: &TableRef) -> Option<&str>;
+    /// The published corpus this source holds at its pinned cut. A source
+    /// without a published corpus serves the exact admitted section summary.
+    fn text_statistics(
+        &self, _key: &SectionKey, _place: &[u8], _terms: &[&[u8]],
+    ) -> Option<(Version, crate::text::epochs::TextStatistics)> { None }
+
     fn kept_erased_count(&self, key: &SectionKey, place: &[u8], valid_until: Timestamp) -> Result<u64>;
     fn kept_erased_places<'a>(&'a self, key: &'a SectionKey) -> impl Iterator<Item = &'a [u8]>;
 
@@ -1015,8 +1021,30 @@ async fn text_answer<S: SectionSource>(
         places.iter().map(move |place| (partition, RankedSectionsAtPlace { place, sections }))
     }).collect();
     text.expand(sources.iter().map(|(_, source)| source), additions.iter().copied(), column, |bytes| budget.charge(bytes))?;
-    let local = sources.iter().map(|(_, source)| text.statistics(source, &query.staged));
-    let corpus = text.combine_statistics(local, additions.iter().copied(), column);
+    let published = if matches!(access, RowAccess::All) && query.staged.is_empty()
+        && !defined.def.valid_time && !defined.def.expires
+        && query.predicate.valid.section_window().from < query.predicate.valid.section_window().to
+    {
+        let terms: Vec<_> = text.terms().collect();
+        sources.iter().map(|(partition, source)| {
+            let (captured, _, _, _, key) = &inputs[*partition];
+            let (epoch, local) = captured.text_statistics(key, source.place, &terms)?;
+            Some(((key.clone(), source.place.to_vec()), epoch, local))
+        }).collect::<Option<Vec<_>>>()
+    } else {
+        None
+    };
+    let (epochs, corpus) = match published {
+        Some(published) => {
+            let epochs = published.iter().map(|(place, epoch, _)| (place.clone(), *epoch)).collect();
+            let corpus = text.combine_statistics(published.into_iter().map(|(_, _, local)| local), additions.iter().copied(), column);
+            (Some(epochs), corpus)
+        }
+        None => {
+            let local = sources.iter().map(|(_, source)| text.statistics(source, &query.staged));
+            (None, text.combine_statistics(local, additions.iter().copied(), column))
+        }
+    };
     let mut hits = Vec::new();
     for (partition, source) in &sources { hits.extend(text.score(source, &corpus, &query.staged, *partition)?); }
     let ranked = text.finish(corpus, hits);
@@ -1069,7 +1097,7 @@ async fn text_answer<S: SectionSource>(
     page.footprint.derived = Some(ranked.footprint(
         inputs.iter().map(|(_, places, _, _, key)| (key, text.ranges(places)))
             .chain(empty.iter().map(|(key, places)| (key, text.ranges(places)))),
-        certified_prefix,
+        certified_prefix, epochs,
     ));
     Ok((Answer::Ranked(page), work))
 }

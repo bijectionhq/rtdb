@@ -56,7 +56,7 @@ impl StatisticsEpoch {
         self.frequencies.get(term).copied().unwrap_or_default()
     }
 
-    fn validate(&self) -> Result<(), EpochRefusal> {
+    pub fn validate(&self) -> Result<(), EpochRefusal> {
         if self.documents < 0 || self.length < 0 || (self.documents == 0 && self.length != 0)
             || self.frequencies.values().any(|frequency| !(1..=self.documents).contains(frequency))
         {
@@ -84,6 +84,12 @@ fn within(center: i128, live: i128) -> bool {
 pub struct StatisticsCheckpoint {
     published: StatisticsEpoch,
     live: StatisticsEpoch,
+}
+
+impl StatisticsCheckpoint {
+    pub fn published(&self) -> &StatisticsEpoch { &self.published }
+
+    pub fn through(&self) -> Version { self.live.at }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
