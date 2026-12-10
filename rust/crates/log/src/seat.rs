@@ -169,6 +169,9 @@ impl Seat {
         self
     }
 
+    /// The node's capacity estimator this seat's appends feed, if it has one.
+    pub fn append_capacity(&self) -> Option<&Arc<AppendCapacity>> { self.append_capacity.as_ref() }
+
     /// A writer whose client rolls segments after `lifetime` rather than `D_SEG`.
     pub fn rolling_within(self, lifetime: Duration) -> Self { Self { lifetime, ..self } }
 

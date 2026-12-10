@@ -10,6 +10,7 @@ Keeper equivocation withdraws the writer, fences its seat, and durably quarantin
 The seat pipelines appends (Logkeeper API-v1 §5.4): `Seat::send` claims and sends without waiting, refusing `Busy` while a roll or withdrawal holds the capability or the pipeline is full, and each `Pending` shares the capability until its outcome returns, so a roll or withdrawal waits for every append in flight.
 A node samples one append round per acknowledged nonempty Logkeeper send on a seat in its own pool, from just before `Writer::send` to when the caller observes the successful `Pending`, including ordered delivery.
 The passive `AppendCapacity` shares a fixed one-minute ring of one-second completion buckets across those seats and ignores zero-duration rounds, refusals and unobserved outcomes.
+Every seat the node holds in its own pool feeds that one estimator, a shard's own-log seat (`LogShardDatabases`) as home's does (SHARD-v2 R16), so the published capacity covers every shard the node seats and each shard seat's in-flight count obeys the same effective depth.
 The pool node's effective depth applies independently to each seat's in-flight count and starts at one, with configured `pipelineDepth` (Logkeeper's default when unset) as its hard ceiling.
 An acknowledged round that filled the seat's effective depth adds one slot, so an idle seat cannot probe beyond one spare slot.
 A round at least twice the smoothed acknowledged time or an Unknown outcome halves the depth, to a minimum of one.

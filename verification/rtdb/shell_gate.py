@@ -5418,6 +5418,15 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_a_shard_seat_feeds_the_nodes_capacity_estimator(self):
+        shell = "shard-capacity"
+        law = "a shard's own-log seat feeds the node's capacity estimator, so the node's published capacity covers the shards it seats (SHARD-v2 R16)"
+        for original, replacement in (
+            (".with_append_capacity(append_capacity)", ""),
+            ("let append_capacity = log.append_capacity().cloned();", "let append_capacity = None;"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_a_shard_settles_row_deadlines_atomically_with_the_append_that_removes_their_row(self):
         shell = "row-settle"
         settles = ("a shard's append settles the deadline edits of its frames through the shared deadline writer, which reserves each "

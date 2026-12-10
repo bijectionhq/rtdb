@@ -69,6 +69,12 @@ impl LogShardDatabases {
     /// `database`'s log, a sibling of home's.
     pub fn log_of(&self, database: Uuid) -> DatabaseLog { self.home.sibling(database) }
 
+    /// The capacity estimator the seat on `database` feeds: the node's, shared with home's and every other shard's seat.
+    pub fn append_capacity_of(&self, database: Uuid) -> Option<Arc<rtdb_log::append_capacity::AppendCapacity>> {
+        let seats = self.seats.lock().unwrap_or_else(|error| error.into_inner());
+        seats.get(&database)?.seat()?.writer.append_capacity().cloned()
+    }
+
     /// `database`'s log over `seat`, as home's log appends: each frame sealed under home's protection at the
     /// coordinates the port places it at, the next append starting after `head`.
     fn home_log(&self, database: Uuid, seat: SeatedLog, head: Lsn) -> Result<Arc<dyn HomeLog>> {
@@ -97,9 +103,11 @@ impl LogShardDatabases {
         let Won { log, writer, version, tail, .. } = won;
         let head = Lsn(writer.segment().genesis.base.0.saturating_sub(1));
         let now = Arc::clone(&self.runtime_now);
+        // The shard's appends feed the node's one capacity estimator, as home's seat does (the pool's pipeline depth).
+        let append_capacity = log.append_capacity().cloned();
         let seat = SeatedLog {
-            log, writer: Arc::new(Seat::new(writer, tail, move || now())), epoch: WriterEpoch(version.0),
-            witnessed: self.witnessed(),
+            writer: Arc::new(Seat::new(writer, tail, move || now()).with_append_capacity(append_capacity)),
+            log, epoch: WriterEpoch(version.0), witnessed: self.witnessed(),
         };
         let (db_log, log) = self.segment_home_log(database, seat, head)?;
         self.seats.lock().unwrap_or_else(|error| error.into_inner()).insert(database, db_log);

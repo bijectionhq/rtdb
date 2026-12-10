@@ -2911,6 +2911,46 @@ async fn a_shard_over_u_flushes_in_its_own_log_and_every_write_completes() {
     assert!(!frames.is_empty(), "the shard's frames live in its own log");
 }
 
+/// A node's capacity estimate covers the shards it seats (SHARD-v2 R16, adaptive depth): every shard's own-log seat feeds
+/// the one estimator home's seat does, so the node publishes one capacity for the writers it hosts, not for home alone.
+#[tokio::test]
+async fn a_node_seating_two_shards_reports_a_capacity_that_includes_both() {
+    use rtdb_format::log_record::shard::{PlaceRange, ShardId};
+    use rtdb_log::append_capacity::AppendCapacity;
+    use rtdb_value::id::Place;
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let capacity = Arc::new(AppendCapacity::new(
+        std::num::NonZeroUsize::new(4).unwrap(), Arc::new(rtdb_effects::system::SystemEffects::new()),
+    ));
+    let handle = handle.with_append_capacity(Arc::clone(&capacity));
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.options.shards = std::num::NonZeroU32::new(3).unwrap();
+    writer.start_shards().await.unwrap();
+
+    let mut shards = Vec::new();
+    for shard in 1..3u32 {
+        let first = 0x40 * u8::try_from(shard).unwrap();
+        let places = vec![PlaceRange::Prefixes { start: [first, 0, 0, 0], end: first.checked_add(0x40).map(|end| [end, 0, 0, 0]) }];
+        writer.split_shard(ShardId::HOME, ShardId(shard), places, uuid::Uuid::new_v4(), None).await.unwrap();
+        let database = writer.sharded().unwrap().own_port(ShardId(shard)).expect("the receiver has a database of its own").database();
+        shards.push((shard, database, first));
+    }
+    let databases = writer.shard_databases().unwrap();
+    for (shard, database, first) in &shards {
+        let key = u8::try_from(*shard).unwrap();
+        writer.shard_transact(&placed_put(key, i64::from(*shard), "own", Place::At([first + 0x10, 0, 0, 0]))).await.unwrap();
+        let seated = databases.append_capacity_of(*database).expect("a shard's seat feeds a capacity estimator");
+        assert!(Arc::ptr_eq(&seated, &capacity), "shard {shard} feeds the node's estimator, the one home's seat feeds");
+    }
+    let home = writer.db_log.seat().unwrap().writer.append_capacity().expect("home's seat feeds the estimator");
+    assert!(Arc::ptr_eq(home, &capacity));
+    assert!(capacity.estimate().is_some_and(|estimate| estimate.appends_per_second > 0),
+        "the node's capacity estimate covers the acknowledged appends of the shards it seats");
+}
+
 /// SHARD-v2 §2, V10: a shard's log bytes are independent of other shards' traffic. The same writes to shard 1 leave its
 /// own database with the same frames whether home writes heavily beside it or not, and home's log holds none of them.
 #[tokio::test]

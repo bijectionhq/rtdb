@@ -1,0 +1,12 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/own_db.rs"
+      ],
+      "require": {
+        "a shard's own-log seat feeds the node's capacity estimator, so the node's published capacity covers the shards it seats (SHARD-v2 R16)": "let\\s+append_capacity\\s*=\\s*log\\.append_capacity\\(\\)\\.cloned\\(\\);\\s*let\\s+seat\\s*=\\s*SeatedLog\\s*\\{\\s*writer:\\s*Arc::new\\(Seat::new\\(writer,\\s*tail,\\s*move\\s*\\|\\|\\s*now\\(\\)\\)\\.with_append_capacity\\(append_capacity\\)\\)"
+      }
+    }
+  ]
+}
