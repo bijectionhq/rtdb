@@ -13,6 +13,7 @@ use uuid::Uuid;
 
 use crate::{CellLimits, deadline::RowDeadlineRoots, restorable_floor::RestorableFloor, scoped_head::{BirthOrigin, HeadObservation, RecordedCut, RestoreTurn, ScopedHeadGuard, ScopedHeadRegisters}};
 use crate::log_address;
+use crate::append_capacity::AppendCapacity;
 
 /// One pool's log, as one node holds it: the roles of the pool's log handle, the verifier every head read through
 /// it is checked under, and the cell's limits its databases are written under.
@@ -28,6 +29,7 @@ pub struct PoolLog {
     pub limits: CellLimits,
     pub scope: Scope,
     pub scoped_heads: Option<Arc<ScopedHeadRegisters>>,
+    append_capacity: Option<Arc<AppendCapacity>>,
 }
 
 impl PoolLog {
@@ -46,6 +48,7 @@ impl PoolLog {
             limits,
             scope,
             scoped_heads: None,
+            append_capacity: None,
         }
     }
 
@@ -53,6 +56,13 @@ impl PoolLog {
         self.scoped_heads = Some(scoped_heads);
         self
     }
+
+    pub fn with_append_capacity(mut self, capacity: Arc<AppendCapacity>) -> Self {
+        self.append_capacity = Some(capacity);
+        self
+    }
+
+    pub fn append_capacity(&self) -> Option<&Arc<AppendCapacity>> { self.append_capacity.as_ref() }
 
     /// The witness of `db`'s declared loss, from its checked head: `None` unless its `End` names a successor.
     pub async fn lost_end(&self, db: Uuid) -> Result<Option<crate::lost_end::LostEnd>> {
@@ -78,6 +88,7 @@ impl PoolLog {
             limits: self.limits,
             db: log_address::db_ref(&self.scope, db),
             scoped_heads: self.scoped_heads.clone(),
+            append_capacity: self.append_capacity.clone(),
             restore: None,
         }
     }
@@ -97,10 +108,13 @@ pub struct DatabaseLog {
     pub limits: CellLimits,
     pub db: DbRef,
     pub scoped_heads: Option<Arc<ScopedHeadRegisters>>,
+    append_capacity: Option<Arc<AppendCapacity>>,
     restore: Option<RestoreTurn>,
 }
 
 impl DatabaseLog {
+    pub fn append_capacity(&self) -> Option<&Arc<AppendCapacity>> { self.append_capacity.as_ref() }
+
     /// `db` of `scope`'s pool, through `log`, the pool's handle.
     pub fn open<L>(log: Arc<L>, verifier: Arc<dyn IdentityVerifier>, limits: CellLimits, scope: &Scope, db: Uuid) -> Self
     where
@@ -121,6 +135,7 @@ impl DatabaseLog {
             limits: self.limits,
             scope: self.scope(),
             scoped_heads: self.scoped_heads.clone(),
+            append_capacity: self.append_capacity.clone(),
         }
     }
 

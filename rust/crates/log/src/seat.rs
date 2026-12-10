@@ -17,7 +17,7 @@ use rtdb_history::lineage::{ForkOrigin, ForkedBirth, LossStart};
 use rtdb_value::{coord::DatabaseId, error::Anomaly};
 use tokio::{sync::{OwnedRwLockReadGuard, RwLock}, time::Instant};
 
-use crate::{DatabaseLog, roll_lead};
+use crate::{DatabaseLog, append_capacity::AppendCapacity, roll_lead};
 
 fn loss_undeclared(db: uuid::Uuid) -> Anomaly {
     Anomaly::from_code(crate::errors::LOSS_UNDECLARED, format!("{db}'s declared loss has not been sealed on its predecessor"))
@@ -46,6 +46,7 @@ pub struct Seat {
     lifetime: Duration,
     archive_limit: Option<u64>,
     scoped_heads: Option<Arc<crate::scoped_head::ScopedHeadRegisters>>,
+    append_capacity: Option<Arc<AppendCapacity>>,
     runtime_now: Box<dyn Fn() -> std::time::Instant + Send + Sync>,
 }
 
@@ -150,12 +151,18 @@ impl Seat {
             lifetime: D_SEG,
             archive_limit: None,
             scoped_heads: None,
+            append_capacity: None,
             runtime_now: Box::new(runtime_now),
         }
     }
 
     pub fn with_scoped_heads(mut self, scoped_heads: Option<Arc<crate::scoped_head::ScopedHeadRegisters>>) -> Self {
         self.scoped_heads = scoped_heads;
+        self
+    }
+
+    pub fn with_append_capacity(mut self, capacity: Option<Arc<AppendCapacity>>) -> Self {
+        self.append_capacity = capacity;
         self
     }
 
@@ -275,6 +282,8 @@ impl Seat {
         }) {
             return Err(WriteError::Definite(Refusal::Expired));
         }
+        let round = self.append_capacity.as_ref().filter(|_| !records.is_empty())
+            .map(|capacity| (Arc::clone(capacity), capacity.start()));
         let stand = self.stand();
         let sent = (self.runtime_now)();
         let nonempty = !records.is_empty();
@@ -287,6 +296,9 @@ impl Seat {
             if nonempty {
                 let mut last = lock(&stand.acknowledged_send);
                 *last = (*last).max(Some(sent));
+            }
+            if let Some((capacity, started)) = round {
+                capacity.acknowledge(started);
             }
             Ok(appended)
         })))
@@ -545,6 +557,34 @@ mod tests {
         fn reseal(self: Box<Self>, checkpoint: Option<Checkpoint>) -> BoxFuture<'static, Result<Box<dyn Writer>, ResealFailed>> {
             self.0.reseal(checkpoint)
         }
+    }
+
+    #[test]
+    fn append_capacity_samples_only_acknowledged_nonempty_sends() {
+        let det = rtdb_effects::deterministic::DeterministicEffects::new(
+            rtdb_effects::deterministic::Seed(0),
+            rtdb_effects::deterministic::FaultPlan::empty(),
+        ).unwrap();
+        let monotonic = Arc::clone(det.effects().monotonic());
+        det.block_on(async move {
+            let (_, _, capability) = hot_writer().await;
+            let capacity = Arc::new(AppendCapacity::new(std::num::NonZeroUsize::new(4).unwrap(), Arc::clone(&monotonic)));
+            let now = {
+                let monotonic = Arc::clone(&monotonic);
+                move || monotonic.now().into_std()
+            };
+            let writer = Seat::new(Box::new(DelayedAck(capability, monotonic)), Vec::new(), now)
+                .with_append_capacity(Some(Arc::clone(&capacity)));
+            let at = writer.segment().genesis.base;
+            assert!(writer.send(Lsn(at.0 + 1), record()).unwrap().await.is_err());
+            writer.send(at, Vec::new()).unwrap().await.unwrap();
+            assert_eq!(capacity.estimate(), None);
+
+            let pending = writer.send(at, record()).unwrap();
+            assert_eq!(capacity.estimate(), None);
+            pending.await.unwrap();
+            assert_eq!(capacity.estimate().unwrap().appends_per_second, 40);
+        });
     }
 
     #[test]

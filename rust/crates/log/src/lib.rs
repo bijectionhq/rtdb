@@ -3,6 +3,7 @@
 //! It is also where a database's id becomes the address Logkeeper knows it by ([`address`]), and where Logkeeper's
 //! refusals become RTDB's anomalies ([`refusal`]).
 
+pub mod append_capacity;
 pub mod errors;
 mod fresh;
 pub mod database_scope;

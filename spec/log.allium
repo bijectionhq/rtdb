@@ -117,6 +117,19 @@ rule SeatWriterAppendsFrame {
         seat.next_position.value = frame.position.value + 1
 }
 
+rule WriterAppendCapacityEstimated {
+    -- For each node's own pool, sample one round per successful nonempty Logkeeper send whose Pending returns an acknowledgement to the seat.
+    -- Measure from just before send to the observed acknowledgement on the node's monotonic clock, including ordered delivery.
+    -- Use positive round times in the current one-second completion bucket and the 59 preceding buckets.
+    -- Divide the configured per-writer pipeline depth by their arithmetic mean in seconds and round down to whole Logkeeper batches per second.
+    -- With no samples in the window the estimate is absent.
+    when: AppendCapacityRead(tier, appends_per_second, acknowledged_rounds)
+    requires: tier.open
+    ensures:
+        if acknowledged_rounds == 0:
+            appends_per_second == null
+}
+
 rule SegmentFenceRejectsStaleEpoch {
     -- Handoff or higher epoch fences the previous segment; the stale seat transitions to fenced and never appends again.
     when: SegmentHandoff(log, new_genesis, old_seat)

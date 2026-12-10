@@ -1,4 +1,5 @@
 use std::{
+    num::NonZeroUsize,
     sync::{Arc, OnceLock, Weak},
     time::Duration,
 };
@@ -25,6 +26,7 @@ use rtdb_store::register::{Pool, RegisterStore};
 use rtdb_identity::NodeIdentity;
 use rtdb_effects::Effects;
 use rtdb_log::{CellLimits, PoolLog};
+use rtdb_log::append_capacity::AppendCapacity;
 use rtdb_log::keeper::{KeeperBoundary, LogTier, Scale};
 use rtdb_value::error::{Anomaly, Result};
 use futures::FutureExt;
@@ -54,6 +56,7 @@ pub(crate) struct LogkeeperLogs {
     hint_registers: RegisterStore,
     /// The pool this node writes, whose log places segments.
     own: PoolId,
+    append_capacity: Arc<AppendCapacity>,
     /// The held tail reads and head reads every pool-feed subscriber on this node shares.
     advances: advance_reads::AdvanceReads,
 }
@@ -163,13 +166,15 @@ impl LogkeeperLogs {
         let hint_registers = RegisterStore::new(registers);
         let heads = Arc::new(LogRegisters::new(hint_registers.clone(), Arc::clone(effects.monotonic())));
         let wall = Arc::clone(effects.wall());
+        let config = scale.log_config(LogConfig::new(limits.quiet()));
+        let pipeline_depth = config.pipeline_depth;
         let tier = LogTier::new(
             port,
             heads.clone(),
             placement,
             cell.clone(),
             limits.quiet_ms(),
-            scale.log_config(LogConfig::new(limits.quiet())),
+            config,
             Arc::clone(&verifier),
             segment_keys,
             Arc::clone(&parent_roots) as Arc<dyn RootFetch>,
@@ -188,6 +193,10 @@ impl LogkeeperLogs {
             #[cfg(test)]
             hint_registers,
             own,
+            append_capacity: Arc::new(AppendCapacity::new(
+                NonZeroUsize::new(pipeline_depth).expect("the log tier validated the pipeline depth"),
+                Arc::clone(effects.monotonic()),
+            )),
             advances: advance_reads::AdvanceReads::new(),
         }))
     }
@@ -203,8 +212,10 @@ impl PoolLogs for LogkeeperLogs {
         let pool = PoolId::new(pool.as_str()).ok_or_else(||
             Anomaly::from_code(rtdb_cell::errors::POOL, format!("{pool} is not a pool name")))?;
         let log = self.tier.log(&pool).map_err(tier_error)?;
-        Ok(PoolLog::new(log, Arc::clone(&self.verifier), self.limits, Scope { cell: self.cell_id.clone(), pool })
-            .with_scoped_heads(self.tier.scoped_heads()))
+        let own = pool == self.own;
+        let log = PoolLog::new(log, Arc::clone(&self.verifier), self.limits, Scope { cell: self.cell_id.clone(), pool })
+            .with_scoped_heads(self.tier.scoped_heads());
+        Ok(if own { log.with_append_capacity(Arc::clone(&self.append_capacity)) } else { log })
     }
 }
 
