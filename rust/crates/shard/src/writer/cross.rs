@@ -186,7 +186,7 @@ pub(in crate) fn split_keys(head: &HeadState, keys: BTreeSet<ReadKey>, own: Shar
     let deadlines = rtdb_fold_persisted::row_deadlines::row_deadlines_table();
     let placed = |table: &rtdb_value::id::TableRef| !head.snapshot().placement(table).is_home();
     let every: BTreeSet<ShardId> = placement.shards().chain([ShardId::HOME, own]).collect();
-    let owners: BTreeSet<ShardId> = placement.shards().filter(|shard| !placement.ranges_of(*shard).is_empty()).chain([ShardId::HOME, own]).collect();
+    let owners: BTreeSet<ShardId> = placement.placed_table_owners(own);
     let mut split: BTreeMap<ShardId, BTreeSet<ReadKey>> = BTreeMap::new();
     for key in keys {
         let shards: Vec<ShardId> = match &key {
@@ -293,7 +293,7 @@ pub(super) async fn judge_witnessed(
         return Ok(None);
     }
     let before = peers.map_or_else(|| head.cut().basis.version(), |peers| peers.before);
-    let owners: BTreeSet<ShardId> = placement.shards().filter(|shard| !placement.ranges_of(*shard).is_empty()).chain([ShardId::HOME, own]).collect();
+    let owners: BTreeSet<ShardId> = placement.placed_table_owners(own);
     let mut heads = vec![(own, head.clone())];
     for shard in owners.iter().copied().filter(|shard| *shard != own) {
         let Some(peers) = peers else {

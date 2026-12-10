@@ -4748,8 +4748,12 @@ class ShellTests(unittest.TestCase):
              "| ReadKey::Coverage { .. } =>\n                vec![placement.owner(rtdb_value::cell::Cell::Home).shard],",
              ("| ReadKey::Coverage { .. } =>\n                vec![own],",)),
             ("the owners of a placed table are every shard owning a range, home and the deciding shard",
-             "placement.shards().filter(|shard| !placement.ranges_of(*shard).is_empty()).chain([ShardId::HOME, own])",
-             ("placement.shards().take(1).chain([ShardId::HOME, own])",)),
+             "self.shards().filter(|shard| !self.ranges_of(*shard).is_empty()).chain([ShardId::HOME, own]).collect()",
+             ("self.shards().take(1).chain([ShardId::HOME, own]).collect()",
+              "self.shards().filter(|shard| !self.ranges_of(*shard).is_empty()).chain([own]).collect()")),
+            ("a placed table's owners are asked of the one placement function, never spelled inline",
+             "let owners: BTreeSet<ShardId> = placement.placed_table_owners(own);\n    let mut split",
+             ("let owners: BTreeSet<ShardId> = BTreeSet::from([own]);\n    let mut split",)),
             ("the owners a coverage read is sent to are counted before it is read",
              "let owed = owners_owed(&split);", ("let owed = BTreeMap::new();",)),
             ("an owner that did not answer is never omitted: the read refuses incomplete",
@@ -4804,6 +4808,10 @@ class ShellTests(unittest.TestCase):
         self.check_forbidden_replacements(
             shell, "no second resolution of the SQL declarations, and none from the head",
             "    pub async fn declarations_at(", ("    pub fn heads_declarations(head: &HeadState) -> usize { head.snapshot().index_declarations().count() }\n    pub async fn declarations_at(",))
+        self.check_forbidden_replacements(
+            shell, "the owners of a placed table are never computed inline, beside the placement function",
+            "let owners: BTreeSet<ShardId> = placement.placed_table_owners(own);\n    let mut split",
+            ("let owners: BTreeSet<ShardId> = placement.shards().filter(|shard| !placement.ranges_of(*shard).is_empty()).chain([ShardId::HOME, own]).collect();\n    let mut split",))
 
     def test_every_pinned_read_at_a_cut_takes_the_one_time_home_granted_the_version_line(self):
         shell = "cut-time"
@@ -5674,8 +5682,9 @@ class ShellTests(unittest.TestCase):
             ("let owns = owns_at(&self.placement, shard, part.head(), version, locate, &refused);\n            let _single = rtdb_tx::transact::witness_part(part.head(), source.storage(), witness, scope, now, &|_| true);",))
         for law, original, mutants in (
             ("every owner of the database, home and a read-only membership owner included, supplies a part",
-             ".chain([ShardId::HOME, own]).collect();\n    let mut heads = vec![(own, head.clone())];",
-             (".chain([own]).collect();\n    let mut heads = vec![(own, head.clone())];", ".collect();\n    let mut heads = vec![(own, head.clone())];")),
+             "placement.placed_table_owners(own);\n    let mut heads = vec![(own, head.clone())];",
+             ("BTreeSet::from([own]);\n    let mut heads = vec![(own, head.clone())];",
+              "placement.placed_table_owners(own).into_iter().filter(|shard| *shard == own).collect();\n    let mut heads = vec![(own, head.clone())];")),
             ("an owner that cannot be read refuses, never reads as no change",
              "let Some(peers) = peers else {\n            return Err(Anomaly::from_code(rtdb_writer::errors::INCOMPLETE,",
              ("let Some(peers) = peers else {\n            continue; // (",)),

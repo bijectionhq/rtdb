@@ -592,6 +592,13 @@ impl ShardPlacement {
     /// Every shard other than home that a `Place` named, in shard order.
     pub fn shards(&self) -> impl Iterator<Item = ShardId> + '_ { self.epochs.keys().map(|&shard| ShardId(shard)) }
 
+    /// The owners of a placed table at the map's version, as the deciding shard `own` asks them: every shard that owns a range,
+    /// home and `own` itself. A read or a guard over a whole placed table (section coverage, a witness's parts) asks every one
+    /// of them and conjoins their answers; one left out would leave its rows unseen.
+    pub fn placed_table_owners(&self, own: ShardId) -> BTreeSet<ShardId> {
+        self.shards().filter(|shard| !self.ranges_of(*shard).is_empty()).chain([ShardId::HOME, own]).collect()
+    }
+
     /// Whether a non-home shard currently owns any place prefix.
     pub fn has_placed_owners(&self) -> bool { !self.ranges.is_empty() }
 
