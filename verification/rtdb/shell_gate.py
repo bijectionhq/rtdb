@@ -1946,9 +1946,15 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             "pool-feed",
-            "expired-range replay returns a resumable repaired position",
-            "Some(continuation) => Some(continuation),",
+            "replay starts at the decoded continuation when it is present",
+            'Some(bytes) => Some(FeedPosition::decode(&bytes).map_err(|_| invalid_request_status("invalid head replay continuation"))?),',
             ("Some(_) => None,",),
+        )
+        self.check_rejected_replacements(
+            "pool-feed",
+            "expired-range replay returns a resumable repaired position",
+            "let start_pos = request.resume;",
+            ("let start_pos = None;",),
         )
         full_law = "a full subscription page is delivered at the position it was read from, never past its undelivered changes"
         self.check_rejected_replacements(

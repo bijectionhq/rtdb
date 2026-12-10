@@ -217,16 +217,14 @@ impl PoolWatch {
         &self,
         node: &NodeHeads,
         principal: &Principal,
-        request: proto::PoolHeadReplayRequest,
+        request: DecodedPoolHeadReplay,
     ) -> Reply<proto::PoolHeadReplayPage> {
-        let selection = request.interval.as_ref().ok_or(Reason::InvalidRequest(Empty {}))?;
-        let range = interval(selection);
+        let range = request.interval;
         let ranges = std::slice::from_ref(&range);
         let target_ranges = key_ranges(ranges)?;
-        let capability = self.admit(node, principal, &request.pool, AccessTarget::Feed(&target_ranges))?;
-        let through = request.through.as_ref().ok_or(Reason::InvalidRequest(Empty {}))?;
+        let capability = self.admit(node, principal, request.pool.as_str(), AccessTarget::Feed(&target_ranges))?;
         let cell = node.access.cell();
-        if through.cell != cell || request.after.as_ref().is_some_and(|after| after.cell != cell) {
+        if request.cell.as_str() != cell {
             return Err(Reason::Forbidden(Empty {}));
         }
         let feed = node
@@ -238,13 +236,7 @@ impl PoolWatch {
             .feed_verifier(&self.pool)
             .map_err(|error| refusal(&error))?
             .ok_or(Reason::Unavailable(Empty {}))?;
-        let resume = match request.continuation.as_deref() {
-            Some(continuation) => Some(continuation),
-            None => request.after.as_ref().map(|after| after.feed_position.as_ref()).filter(|bytes| !bytes.is_empty()),
-        };
-        let start_pos = resume
-            .map(|bytes| FeedPosition::decode(bytes).map_err(|_| Reason::InvalidRequest(Empty {})))
-            .transpose()?;
+        let start_pos = request.resume;
         let cursors = DatabaseCursors::new();
         let read = FeedRead {
             feed,
@@ -272,6 +264,7 @@ impl PoolWatch {
             FeedPageEnd::More => proto::pool_head_replay_page::Remainder::Continuation(encoded.clone()),
             FeedPageEnd::CaughtUp => proto::pool_head_replay_page::Remainder::Complete(Empty {}),
         };
+        let selection = proto::FeedKeyInterval { start: range.start.into(), end: range.end.map(Into::into) };
         let position = proto::PoolWatchPosition {
             cell: cell.into(),
             pool: self.pool.clone(),
@@ -283,8 +276,8 @@ impl PoolWatch {
         let shard_horizons = wire_horizons(&page.horizons);
         Ok(proto::PoolHeadReplayPage {
             from: request.after,
-            through: request.through,
-            interval: request.interval,
+            through: Some(request.through),
+            interval: Some(selection),
             changes,
             remainder: Some(remainder),
             shard_horizons,

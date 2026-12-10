@@ -353,6 +353,7 @@ The pool watch reads the fired index by database for each change that advanced a
 `PoolFeed` maintains an opaque `FeedPosition` over LKVIEW-v1 range cursors: ranges close only on terminal `Successors`, merge successors wait until every intersecting predecessor is drained, and `keeper_floor` repair replays losslessly or surfaces explicit `Reset { reason: Gap }`.
 Cell.FeedPosition passes a decoded pool and interval selection to the feed and returns the same intervals in request order after checking feed authority.
 An incomplete `PoolHeadReplayPage` copies the opaque `FeedPosition` bytes from its `position` into `continuation`, and a resume request sends those bytes back unchanged.
+The adapter admits the exact replay selection and decodes that continuation once before dispatch.
 R48 gives pool watch and head replay pages a horizon vector keyed by keeper range interval and birth view.
 The feed samples only ranges intersecting the union of the requested intervals and uses a keeper's inclusive acceptance-time watermark once the delivered cursor has drained that range.
 A selection is complete through the minimum of the certified timestamps across its intersecting ranges.

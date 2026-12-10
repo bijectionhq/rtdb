@@ -19,7 +19,7 @@ use tonic::Status;
 
 use crate::cell::decode::{
     BindSourceDecodeError, DecodedAttach, DecodedBindSource, DecodedConfirmScopes, DecodedCreate, DecodedDirectoryDatabase, DecodedDrop,
-    DecodedFeedPosition, DecodedFork, DecodedForkFilterOpeningRequest, DecodedHeadsRequest,
+    DecodedFeedPosition, DecodedFork, DecodedForkFilterOpeningRequest, DecodedHeadsRequest, DecodedPoolHeadReplay,
     DecodedReadSuspension, DecodedRestore, DecodedRestoreChain, DecodedResume, DecodedRouteChanges, DecodedRouteSnapshot, DecodedSealTerminal, DecodedSealsAfter,
     DecodedSuspend, DecodedUnbindSource, LifecycleDecodeError,
 };
@@ -1288,8 +1288,8 @@ pub async fn pool_head_replay(
     backend: &BoundHeads, request: proto::PoolHeadReplayRequest,
 ) -> Result<proto::PoolHeadReplayReply, Status> {
     use proto::pool_head_replay_reply::Outcome;
-    directory::pool_head_replay(&request)?;
-    let outcome = match backend.pool_head_replay(request).await {
+    let decoded = DecodedPoolHeadReplay::try_from(request)?;
+    let outcome = match backend.pool_head_replay(decoded).await {
         Ok(page) => Outcome::Page(page),
         Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::PoolHeadReplay, reason, true)),
     };

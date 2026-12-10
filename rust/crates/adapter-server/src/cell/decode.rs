@@ -7,7 +7,8 @@ use rtdb_cell::{control::PlacedCreate, name::DatabaseName, pool_envelope::PoolCl
 use rtdb_adapter_api::status::invalid_request_status;
 use rtdb_cell::{
     lifecycle::source_declaration::SourceDeclaration,
-    records::{Db, Pool, RoutePosition, ScopeRef, TerminalSealEvidenceRecord},
+    pool_feed::FeedPosition,
+    records::{Cell, Db, Pool, RoutePosition, ScopeRef, TerminalSealEvidenceRecord},
     seal_history::HistoryStart,
 };
 use rtdb_log::{feed_key::FeedInterval, terminal_register::TerminalSource, writer_seal::WriterSeal};
@@ -232,6 +233,50 @@ impl TryFrom<proto::FeedPositionRequest> for DecodedFeedPosition {
 
 pub(crate) fn feed_interval(interval: &proto::FeedKeyInterval) -> FeedInterval {
     FeedInterval { start: interval.start.to_vec(), end: interval.end.as_ref().map(|end| end.to_vec()) }
+}
+
+pub(crate) struct DecodedPoolHeadReplay {
+    pub(crate) pool: Pool,
+    pub(crate) cell: Cell,
+    pub(crate) interval: FeedInterval,
+    pub(crate) resume: Option<FeedPosition>,
+    pub(crate) after: Option<proto::PoolWatchPosition>,
+    pub(crate) through: proto::PoolWatchPosition,
+}
+
+impl TryFrom<proto::PoolHeadReplayRequest> for DecodedPoolHeadReplay {
+    type Error = Status;
+
+    fn try_from(request: proto::PoolHeadReplayRequest) -> Result<Self, Status> {
+        use crate::protocol::verbs::directory::{pool_feed_scope, pool_watch_position};
+
+        let selection = request.interval.ok_or_else(|| invalid_request_status("missing head replay interval"))?;
+        pool_feed_scope(&request.pool, std::slice::from_ref(&selection))?;
+        let through = request.through.ok_or_else(|| invalid_request_status("missing head replay horizon"))?;
+        let decode = |position: &proto::PoolWatchPosition| -> Result<Option<FeedPosition>, Status> {
+            let cursor = pool_watch_position(&request.pool, position)?;
+            require(position.cell == through.cell && position.intervals.as_slice() == std::slice::from_ref(&selection),
+                "replay requires positions for the exact pool head interval")?;
+            Ok(cursor)
+        };
+        let after_cursor = match &request.after {
+            Some(after) => decode(after)?,
+            None => None,
+        };
+        require(decode(&through)?.is_some(), "head replay through must be a sampled horizon")?;
+        let resume = match request.continuation {
+            Some(bytes) => Some(FeedPosition::decode(&bytes).map_err(|_| invalid_request_status("invalid head replay continuation"))?),
+            None => after_cursor,
+        };
+        Ok(Self {
+            pool: Pool::new(request.pool),
+            cell: Cell::new(through.cell.clone()),
+            interval: feed_interval(&selection),
+            resume,
+            after: request.after,
+            through,
+        })
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

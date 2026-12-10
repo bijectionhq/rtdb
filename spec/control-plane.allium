@@ -1424,6 +1424,8 @@ rule PoolFeedExpandDrainedSuccessors {
 rule PoolFeedLosslessRepairOrReset {
     -- FeedPosition admits a typed pool and distinct ordered request intervals before lookup.
     -- The adapter checks feed authority over those intervals and returns them in the position it opens.
+    -- PoolHeadReplay admits an exact pool, cell and interval across its starting and sampled horizon positions.
+    -- An explicit continuation takes precedence over the starting position and is decoded before replay.
     -- Amendment 11 (LKVIEW-v1): when a cursor falls behind keeper_floor, repair replays from exact cursor position or signals explicit Reset on gap.
     when: PoolFeedRepaired(feed, gap_encountered)
     requires: feed.keeper_floor >= 0

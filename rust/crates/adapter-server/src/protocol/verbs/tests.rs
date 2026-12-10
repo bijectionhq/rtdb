@@ -2394,19 +2394,23 @@ fn pool_head_replay_names_one_interval_and_requires_a_sampled_horizon() {
         pool: "p".into(), interval: Some(interval.clone()), after: Some(after.clone()), through: Some(through.clone()),
         continuation: None, writer_epoch: None,
     };
-    assert!(directory::pool_head_replay(&proto::PoolHeadReplayRequest { through: None, ..request.clone() }).is_err());
+    let decoded = DecodedPoolHeadReplay::try_from(request.clone()).unwrap();
+    assert!(decoded.resume.is_none());
+    assert_eq!(decoded.through, through);
+    assert!(DecodedPoolHeadReplay::try_from(proto::PoolHeadReplayRequest { through: None, ..request.clone() }).is_err());
     let mut invalid = request.clone();
     invalid.through.as_mut().unwrap().feed_position.clear();
-    assert!(directory::pool_head_replay(&invalid).is_err());
+    assert!(DecodedPoolHeadReplay::try_from(invalid).is_err());
     let mut invalid = request.clone();
     invalid.through.as_mut().unwrap().intervals[0].start = Bytes::from_static(b"0");
-    assert!(directory::pool_head_replay(&invalid).is_err());
-    assert!(directory::pool_head_replay(&proto::PoolHeadReplayRequest {
+    assert!(DecodedPoolHeadReplay::try_from(invalid).is_err());
+    assert!(DecodedPoolHeadReplay::try_from(proto::PoolHeadReplayRequest {
         continuation: Some(Bytes::from_static(b"not a feed position")), ..request.clone()
     }).is_err());
-    assert!(directory::pool_head_replay(&proto::PoolHeadReplayRequest {
+    let continued = DecodedPoolHeadReplay::try_from(proto::PoolHeadReplayRequest {
         continuation: Some(through.feed_position.clone()), ..request.clone()
-    }).is_ok());
+    }).unwrap();
+    assert!(continued.resume.unwrap().is_empty());
 }
 
 #[test]

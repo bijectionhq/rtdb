@@ -219,33 +219,17 @@ pub(crate) fn restorable_floors_reply(database_id: &[u8], floors: &proto::Restor
     Ok(())
 }
 
-pub(crate) fn pool_watch_position(pool: &str, position: &proto::PoolWatchPosition) -> Result<(), Status> {
+pub(crate) fn pool_watch_position(
+    pool: &str, position: &proto::PoolWatchPosition,
+) -> Result<Option<rtdb_cell::pool_feed::FeedPosition>, Status> {
     require(feed_component(&position.cell) && position.pool == pool, "invalid adapter pool watch position scope")?;
     require((1..=rtdb_log::feed_key::MAX_FEED_INTERVALS).contains(&position.intervals.len())
         && position.intervals.iter().all(feed_interval), "invalid adapter pool watch position intervals")?;
-    if !position.feed_position.is_empty() {
-        rtdb_cell::pool_feed::FeedPosition::decode(&position.feed_position)
-            .map_err(|_| invalid_request_status("invalid adapter pool feed position"))?;
+    if position.feed_position.is_empty() {
+        return Ok(None);
     }
-    Ok(())
-}
-
-pub(crate) fn pool_head_replay(request: &proto::PoolHeadReplayRequest) -> Result<(), Status> {
-    let interval = request.interval.as_ref().ok_or_else(|| invalid_request_status("missing head replay interval"))?;
-    pool_feed_scope(&request.pool, std::slice::from_ref(interval))?;
-    let through = request.through.as_ref().ok_or_else(|| invalid_request_status("missing head replay horizon"))?;
-    for position in request.after.iter().chain(std::iter::once(through)) {
-        pool_watch_position(&request.pool, position)?;
-        require(position.cell == through.cell && position.intervals.as_slice() == std::slice::from_ref(interval),
-            "replay requires positions for the exact pool head interval")?;
-    }
-    require(!through.feed_position.is_empty(),
-        "head replay through must be a sampled horizon")?;
-    if let Some(continuation) = &request.continuation {
-        rtdb_cell::pool_feed::FeedPosition::decode(continuation)
-            .map_err(|_| invalid_request_status("invalid head replay continuation"))?;
-    }
-    Ok(())
+    rtdb_cell::pool_feed::FeedPosition::decode(&position.feed_position).map(Some)
+        .map_err(|_| invalid_request_status("invalid adapter pool feed position"))
 }
 
 pub(crate) fn pool_watch(request: &proto::PoolWatchRequest) -> Result<(), Status> {

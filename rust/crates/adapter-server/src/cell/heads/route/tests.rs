@@ -982,8 +982,16 @@ async fn pool_watch_refuses_a_database_reader_before_any_log_reads() {
     };
     let answer = backend.pool_watch(selection.clone()).await;
     assert_eq!(answer, Err(Reason::Forbidden(Empty {})));
-    let replay = proto::PoolHeadReplayRequest { pool: selection.pool.clone(), interval: selection.intervals.first().cloned(), ..Default::default() };
-    assert_eq!(backend.pool_head_replay(replay).await, Err(Reason::Forbidden(Empty {})));
+    let replay = proto::PoolHeadReplayRequest {
+        pool: selection.pool.clone(),
+        interval: selection.intervals.first().cloned(),
+        through: Some(proto::PoolWatchPosition {
+            cell: "cell".into(), pool: selection.pool.clone(), intervals: selection.intervals.clone(),
+            feed_position: rtdb_cell::pool_feed::FeedPosition::default().encode().unwrap().into(), ..Default::default()
+        }),
+        ..Default::default()
+    };
+    assert_eq!(backend.pool_head_replay(replay.try_into().unwrap()).await, Err(Reason::Forbidden(Empty {})));
     assert!(matches!(backend.subscribe_feed(selection, MemoryBudget::new(32 << 20)).await, Err(Reason::Forbidden(_))));
     assert_eq!(fixture.take(), (BTreeMap::new(), BTreeMap::new()));
 }
@@ -1053,17 +1061,17 @@ fn pool_feed_resumes_a_sampled_position_and_reads_on_a_range_signal() {
     let replay = proto::PoolHeadReplayRequest {
         pool: "pool".into(), interval: intervals.first().cloned(), through: Some(position.clone()), ..Default::default()
     };
-    let initial = backend.pool_head_replay(replay.clone()).await.unwrap();
+    let initial = backend.pool_head_replay(replay.clone().try_into().unwrap()).await.unwrap();
     assert_eq!(initial.interval, replay.interval);
     assert_eq!(initial.through, replay.through);
     assert_eq!(initial.remainder, Some(proto::pool_head_replay_page::Remainder::Complete(Empty {})));
     let replay = proto::PoolHeadReplayRequest { after: Some(position.clone()), ..replay };
-    let empty = backend.pool_head_replay(replay.clone()).await.unwrap();
+    let empty = backend.pool_head_replay(replay.clone().try_into().unwrap()).await.unwrap();
     assert_eq!(empty.from, replay.after);
     assert!(empty.changes.is_empty());
     assert_eq!(empty.remainder, Some(proto::pool_head_replay_page::Remainder::Complete(Empty {})));
     let outside = proto::FeedKeyInterval { start: Bytes::from_static(b"b"), end: Some(Bytes::from_static(b"c")) };
-    assert!(backend.pool_head_replay(proto::PoolHeadReplayRequest { interval: Some(outside), ..replay }).await.is_err());
+    assert!(DecodedPoolHeadReplay::try_from(proto::PoolHeadReplayRequest { interval: Some(outside), ..replay }).is_err());
     let mut subscription = backend.subscribe_feed(proto::PoolWatchRequest {
         pool: "pool".into(), intervals, position: Some(position), databases: Vec::new(),
         writer_epoch: None,
@@ -3115,7 +3123,7 @@ async fn pool_head_replay_repairs_only_the_expired_keeper_range_and_the_watch_re
         writer_epoch: None,
     };
 
-    let page = backend.pool_head_replay(request.clone()).await.unwrap();
+    let page = backend.pool_head_replay(request.clone().try_into().unwrap()).await.unwrap();
     assert_eq!(page.from, request.after);
     assert_eq!(page.remainder, Some(Remainder::Complete(Empty {})));
     assert_eq!(*source.replays.lock().unwrap(), vec![ScriptedRanges::at(&source.expiring, 1)]);
@@ -3181,7 +3189,7 @@ async fn pool_head_replay_delivers_the_changes_before_a_gap_as_more_then_refuses
         writer_epoch: None,
     };
 
-    let page = backend.pool_head_replay(request.clone()).await.unwrap();
+    let page = backend.pool_head_replay(request.clone().try_into().unwrap()).await.unwrap();
     let [change] = page.changes.as_slice() else { panic!("expected the change before the gap: {:?}", page.changes) };
     assert_eq!(change.committed.as_ref().unwrap().position, 1);
     assert!(decode(change.cursor.as_ref().unwrap().last.as_ref().unwrap(), None).unwrap().1.unwrap().reseals(&first_seal));
@@ -3194,7 +3202,7 @@ async fn pool_head_replay_delivers_the_changes_before_a_gap_as_more_then_refuses
         vec![ScriptedRanges::at(&source.expiring, 2), ScriptedRanges::at(&source.steady, 1)],
     );
 
-    let lost = backend.pool_head_replay(proto::PoolHeadReplayRequest { continuation: Some(continuation), ..request }).await;
+    let lost = backend.pool_head_replay(proto::PoolHeadReplayRequest { continuation: Some(continuation), ..request }.try_into().unwrap()).await;
     assert_eq!(
         *source.replays.lock().unwrap(),
         vec![ScriptedRanges::at(&source.expiring, 2), ScriptedRanges::at(&source.expiring, 2)],
