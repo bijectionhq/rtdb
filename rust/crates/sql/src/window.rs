@@ -227,7 +227,7 @@ pub(crate) fn bind_window(
             ) {
                 return Err(error("Window ORDER BY has no output ordinal positions"));
             }
-            let expr = expressions.expr(&order.expr, schema, &BTreeMap::new())?;
+            let expr = expressions.expr(&order.expr, schema, replacements)?;
             let descending = order.descending.unwrap_or(false);
             let name = format!("_ob{}", expressions.allocate_symbol()?);
             let field = expressions.internal_field(name, expr.data_type())?;
