@@ -324,4 +324,69 @@ mod tests {
             assert_eq!(clock.now() - start, WITHIN);
         });
     }
+    #[test]
+    fn client_hello_write_delay_counts_against_the_handshake_deadline() {
+        let delay = WITHIN * 2;
+        let plan = FaultPlan::empty().with_stream_rule(StreamRule {
+            process: None,
+            domain: "network".into(),
+            operation: Some("write".into()),
+            detail: None,
+            occurrence: Occurrence::At(0),
+            fault: StreamFault::Delay(delay),
+        });
+        let det = DeterministicEffects::new(Seed(7), plan).unwrap();
+        let clock = det.effects().monotonic().clone();
+        let consultation = det.consultation();
+        let (_, client, _) = test_mtls_configs();
+        det.block_on(async move {
+            let net = Faulty::new(MemoryNetwork::new(clock.clone()), consultation, ProcessIdentity::new("client"));
+            let listener = net.bind(NetAddress::ephemeral_memory()).await.unwrap();
+            let stream = net.dial(&listener.local_addr(), WITHIN).await.unwrap();
+            let start = clock.now();
+            let Err(error) = stream.secure_client(ServerName::try_from("node.rtdb.internal").unwrap(), client, WITHIN).await else {
+                panic!("TLS completed before the delayed ClientHello could be written")
+            };
+            assert_eq!(error.code, crate::errors::TLS_DIAL_FAILED);
+            assert_eq!(clock.now() - start, WITHIN);
+        });
+        assert!(det.trace().iter().any(|entry| entry.operation == "write" && entry.outcome == TraceOutcome::Delay(delay)));
+    }
+
+    #[test]
+    fn accept_fault_backs_off_before_accepting_again() {
+        let plan = FaultPlan::empty().with_stream_rule(StreamRule {
+            process: None,
+            domain: "network".into(),
+            operation: Some("accept".into()),
+            detail: None,
+            occurrence: Occurrence::At(0),
+            fault: StreamFault::Sever,
+        });
+        let det = DeterministicEffects::new(Seed(8), plan).unwrap();
+        let clock = det.effects().monotonic().clone();
+        let consultation = det.consultation();
+        det.block_on(async move {
+            let net = Faulty::new(MemoryNetwork::new(clock.clone()), consultation, ProcessIdentity::new("listener"));
+            let listener = net.bind(NetAddress::ephemeral_memory()).await.unwrap();
+            let addr = listener.local_addr();
+            let config = AcceptConfig::default();
+            let backoff = config.backoff_initial;
+            let cancellation = CancellationToken::new();
+            let listening = Listening::new(listener, ListenerMode::Plain, config, Arc::default(), clock.clone(), cancellation.clone());
+            let start = clock.now();
+            let server = tokio::spawn(listening.run(
+                |mut stream| async move { stream.write_all(b"ready").await.unwrap(); },
+                |_| async {},
+            ));
+            let mut client = net.dial(&addr, WITHIN).await.unwrap();
+            let mut ready = [0; 5];
+            client.read_exact(&mut ready).await.unwrap();
+            assert_eq!(&ready, b"ready");
+            assert_eq!(clock.now() - start, backoff);
+            cancellation.cancel();
+            server.await.unwrap().unwrap();
+        });
+    }
+
 }

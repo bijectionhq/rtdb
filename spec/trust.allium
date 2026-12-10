@@ -288,7 +288,7 @@ rule LeafLivesAtMostFiveMinutes {
 -- Byte listeners accept connections independently of TLS handshakes.
 -- Each admitted handshake runs within a monotonic deadline, and accept failures back off on the same clock.
 -- TLS peer identity uses the presented certificate chain, and the connection proof is derived from the leaf only when needed.
--- Transport faults apply to handshake bytes as well as application bytes.
+-- Transport faults delay or sever handshake bytes as well as application bytes.
 
 -- PostgreSQL SSLRequest upgrades the accepted stream under a monotonic deadline.
 -- A TLS-configured PostgreSQL listener refuses plaintext startup and derives its proof from the presented client chain.

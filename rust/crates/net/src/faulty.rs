@@ -2,23 +2,22 @@
 //! [`Consultation`] (Pass O §3.2, N10(b)).
 
 use std::{
-    io,
+    future::Future, io,
     pin::Pin,
     sync::Arc,
     time::Duration,
-    task::{Context, Poll},
+    task::{Context, Poll, ready},
 };
 
 use async_trait::async_trait;
 use rtdb_effects::deterministic::{Consultation, ProcessIdentity, StreamDecision, StreamSite};
-use rtdb_value::error::Result;
 use rtdb_effects::Monotonic;
-use rtdb_value::error::Anomaly;
+use rtdb_value::error::{Anomaly, Result};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
 use crate::{BoundListener, NetAddress, NetStream, Network, TransportStream};
 
-/// Passive [`Network`] decorator consulting [`Consultation`] on stream bind, accept, dial, read, and write.
+/// Passive [`Network`] decorator consulting [`Consultation`] on bind, accept, resolve, dial, read, and write.
 pub struct Faulty<N> {
     inner: N,
     consultation: Consultation,
@@ -117,6 +116,9 @@ fn wrap_stream(mut stream: NetStream, consultation: Consultation, process: Proce
     stream.inner = Box::new(FaultyStream {
         inner: stream.inner,
         peer_label: stream.peer.to_string(),
+        clock: stream.monotonic.clone(),
+        read_delay: None,
+        write_delay: None,
         consultation,
         process,
         severed: false,
@@ -124,34 +126,55 @@ fn wrap_stream(mut stream: NetStream, consultation: Consultation, process: Proce
     stream
 }
 
+type Delay = Pin<Box<dyn Future<Output = ()> + Send>>;
+
 struct FaultyStream {
     inner: Box<dyn TransportStream>,
     peer_label: String,
+    clock: Arc<dyn Monotonic>,
+    read_delay: Option<Delay>,
+    write_delay: Option<Delay>,
     consultation: Consultation,
     process: ProcessIdentity,
     severed: bool,
 }
 
+#[derive(Clone, Copy)]
+enum Operation { Read, Write }
+
 impl FaultyStream {
-    fn check(&mut self, operation: &'static str) -> io::Result<()> {
+    fn check(&mut self, cx: &mut Context<'_>, operation: Operation) -> Poll<io::Result<()>> {
         if self.severed {
-            return Err(io::Error::new(
-                io::ErrorKind::ConnectionReset,
-                "stream severed by deterministic fault",
-            ));
+            return Poll::Ready(Err(severed()));
         }
-        let site = StreamSite::new("network", operation, self.peer_label.clone());
-        match self.consultation.consult_stream(&self.process, &site) {
-            StreamDecision::Proceed | StreamDecision::Delay(_) => Ok(()),
-            StreamDecision::Sever => {
-                self.severed = true;
-                Err(io::Error::new(
-                    io::ErrorKind::ConnectionReset,
-                    "stream severed by deterministic fault",
-                ))
+        let (name, delay) = match operation {
+            Operation::Read => ("read", &mut self.read_delay),
+            Operation::Write => ("write", &mut self.write_delay),
+        };
+        if delay.is_none() {
+            let site = StreamSite::new("network", name, self.peer_label.clone());
+            match self.consultation.consult_stream(&self.process, &site) {
+                StreamDecision::Proceed => return Poll::Ready(Ok(())),
+                StreamDecision::Delay(within) => {
+                    let clock = self.clock.clone();
+                    *delay = Some(Box::pin(async move { clock.sleep(within).await }));
+                }
+                StreamDecision::Sever => {
+                    self.severed = true;
+                    return Poll::Ready(Err(severed()));
+                }
             }
         }
+        if let Some(wait) = delay {
+            ready!(wait.as_mut().poll(cx));
+            *delay = None;
+        }
+        Poll::Ready(Ok(()))
     }
+}
+
+fn severed() -> io::Error {
+    io::Error::new(io::ErrorKind::ConnectionReset, "stream severed by deterministic fault")
 }
 
 impl AsyncRead for FaultyStream {
@@ -160,9 +183,7 @@ impl AsyncRead for FaultyStream {
         cx: &mut Context<'_>,
         buf: &mut ReadBuf<'_>,
     ) -> Poll<io::Result<()>> {
-        if let Err(err) = self.check("read") {
-            return Poll::Ready(Err(err));
-        }
+        ready!(self.check(cx, Operation::Read))?;
         Pin::new(&mut *self.inner).poll_read(cx, buf)
     }
 }
@@ -173,18 +194,13 @@ impl AsyncWrite for FaultyStream {
         cx: &mut Context<'_>,
         buf: &[u8],
     ) -> Poll<io::Result<usize>> {
-        if let Err(err) = self.check("write") {
-            return Poll::Ready(Err(err));
-        }
+        ready!(self.check(cx, Operation::Write))?;
         Pin::new(&mut *self.inner).poll_write(cx, buf)
     }
 
     fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
         if self.severed {
-            return Poll::Ready(Err(io::Error::new(
-                io::ErrorKind::ConnectionReset,
-                "stream severed by deterministic fault",
-            )));
+            return Poll::Ready(Err(severed()));
         }
         Pin::new(&mut *self.inner).poll_flush(cx)
     }
