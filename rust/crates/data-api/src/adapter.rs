@@ -21,6 +21,7 @@ use rtdb_cell_api::protocol::{
     proto::{self, HandoffRequest, ReadRequest, SubmitRequest, refusal::Reason},
     receipt_submit, typed_wire,
     interests::{Admission, InterestId, InterestIndex},
+    verbs::WitnessAdvances,
 };
 use rtdb_cell::database_handle::{MinCut, ReplicaRead};
 use rtdb_value::coord::WriterEpoch;
@@ -32,6 +33,8 @@ use rtdb_effects::{WallClock, WallTime};
 use rtdb_session::feeds::AdapterReadDelivery;
 use rtdb_session::node_runtime::Database;
 use rtdb_session::serving::{AdapterLifecyclePort, Attachment};
+use rtdb_tx::{transact::LiveWitness, typed::witness::WitnessEvidence};
+use rtdb_value::timestamp::Timestamp;
 use rtdb_value::error::{Anomaly, Kind, NotFoundKind};
 use tokio_util::sync::CancellationToken;
 use tonic::Status;
@@ -362,13 +365,38 @@ impl ReadCall {
     /// The row changes after the feed's position of each table its interests read, read at the head under the
     /// table's definition there, each interest's as its own scope reads them, matched through the feed's interest
     /// index and paged by batch, or the marker of the restore the position sits in.
-    async fn poll_changes(&self, request: FeedRead<'_, ReadCall>) -> Outcome<RowChangeResponse> {
+    async fn poll_changes(
+        &self, request: FeedRead<'_, ReadCall>, witness_head: Option<&rtdb_cell::database_handle::read_capture::CapturedHead>,
+    ) -> Outcome<RowChangeResponse> {
         let database = self.database_id();
-        let read = TypedChangesRead {
-            interests: request.interests, after: request.after, through: None, limit_groups: request.open.limit_groups,
+        let polled = if request.interests.tables().next().is_none() {
+            use rtdb_session::feeds::AdapterChanges;
+            let head = witness_head.ok_or(Reason::IncompleteHistory(proto::Empty {}))?;
+            let progress = self.attachment().adapter_changes_progress(head, request.after).await
+                .map_err(|error| refusal_of(&error))?;
+            match progress {
+                AdapterChanges::Restored { cap, at, cap_time } =>
+                    RowChangeResponse::Restored { cap, at, cap_time_micros: cap_time.map(|time| time.0) },
+                AdapterChanges::Expired { floor, floor_time, last_restore } => {
+                    let floor = proto::Cut { database_id: database.to_wire(), position: floor, time_micros: floor_time.map(|time| time.0) };
+                    return Err(rtdb_cell_api::adapter::cursor_expired(floor, last_restore));
+                }
+                AdapterChanges::Touches { through, times, .. } => RowChangeResponse::Page(proto::RowChangePage {
+                    after: request.after,
+                    through: Some(proto::Cut {
+                        database_id: database.to_wire(), position: through,
+                        time_micros: times.get(&through).filter(|_| through > 0).map(|time| time.0),
+                    }),
+                    groups: Vec::new(), sealed: None,
+                }),
+            }
+        } else {
+            let read = TypedChangesRead {
+                interests: request.interests, after: request.after, through: None, limit_groups: request.open.limit_groups,
+            };
+            let source = AttachedChanges { attachment: self.attachment(), database, cancellation: &self.cancellation };
+            project_typed_changes(&source, database, read).await?
         };
-        let source = AttachedChanges { attachment: self.attachment(), database, cancellation: &self.cancellation };
-        let polled = project_typed_changes(&source, database, read).await?;
         #[cfg(test)]
         if let Some(pause) = &self.captured {
             pause.hold().await;
@@ -470,11 +498,62 @@ impl FeedPort {
     pub(crate) async fn change_page(&self, request: FeedRead<'_, ReadCall>) -> Outcome<FeedPage> {
         let lapsed = interests_lapsed(request.interests, None).await;
         if !lapsed.is_empty() { return Ok(FeedPage::Lapsed(lapsed)); }
-        let page = self.opened.poll_changes(request).await;
+        let attachment = self.opened.attachment();
+        let head = if request.interests.witnesses().next().is_some() {
+            Some(attachment.adapter_witness_head().await.map_err(|error| refusal_of(&error))?)
+        } else {
+            None
+        };
+        let page = self.opened.poll_changes(request, head.as_ref()).await;
+        let witness_head = head.as_ref().filter(|_| matches!(&page, Ok(RowChangeResponse::Page(_))));
+        let (advances, invalid) = self.witness_advances(request.interests, witness_head).await;
         let snapshot = self.opened.monotonic.now();
         let lapsed = interests_lapsed(request.interests, Some(snapshot)).await;
         if !lapsed.is_empty() { return Ok(FeedPage::Lapsed(lapsed)); }
-        page.map(FeedPage::Read)
+        if !invalid.is_empty() { return Ok(FeedPage::Lapsed(invalid)); }
+        page.map(|page| FeedPage::Read(page, advances))
+    }
+
+    async fn witness_advances(
+        &self, interests: &InterestIndex<ReadCall>,
+        head: Option<&rtdb_cell::database_handle::read_capture::CapturedHead>,
+    ) -> (WitnessAdvances, Vec<(InterestId, Reason)>) {
+        let mut advances = WitnessAdvances::default();
+        let mut invalid = Vec::new();
+        if let Some(head) = head {
+            let cut = head.cut();
+            let reported_cut = proto::Cut {
+                database_id: self.opened.database_id().to_wire(),
+                position: cut.basis.position(),
+                time_micros: (cut.basis.position() > 0).then_some(cut.system_time.0),
+            };
+            let now = Timestamp(self.opened.wall.now().as_micros()).max(cut.system_time);
+            for (id, witness, scope) in interests.witnesses() {
+                match self.opened.attachment().adapter_live_witness(head, witness, scope, now).await {
+                    Ok(LiveWitness::Invalidated) => advances.invalidated.push(proto::WitnessInvalidated {
+                        id, observed: Some(reported_cut.clone()),
+                    }),
+                    Ok(LiveWitness::Stable { expiry }) => {
+                        advances.next_expiry = advances.next_expiry.into_iter()
+                            .chain(expiry.map(|expiry| WallTime::from_micros(expiry.0))).min();
+                    }
+                    Err(error) => invalid.push((id, refusal_of(&error))),
+                }
+            }
+        }
+        (advances, invalid)
+    }
+
+    async fn admit_authority(&self, authority: &proto::InterestAuthority) -> Outcome<Admission<ReadCall>> {
+        let opened = &self.opened;
+        let principal = self.interest_principal(&authority.capability_chain).await?;
+        let call = Call::unbound(
+            Arc::clone(&opened.monotonic), Arc::clone(&opened.wall), principal, opened.cancellation.clone(), authority.writer_epoch,
+        ).bind(opened.database.clone(), Right::Read).map_err(|error| refusal_of(&error))?;
+        call.interest_scope().await?;
+        let scope = call.principal.reader_scope(call.database.name());
+        let lapses_at = call.principal.capability().map(|capability| capability.expires_at());
+        Ok(Admission { authority: call, scope, lapses_at })
     }
 }
 
@@ -528,17 +607,40 @@ impl ChangeFeedPort for FeedPort {
 
     async fn admit(&self, authority: &proto::InterestAuthority, selection: &typed_wire::Selection) -> Outcome<Admission<ReadCall>> {
         let opened = &self.opened;
-        let principal = self.interest_principal(&authority.capability_chain).await?;
-        let call = Call::unbound(
-            Arc::clone(&opened.monotonic), Arc::clone(&opened.wall), principal, opened.cancellation.clone(), authority.writer_epoch,
-        ).bind(opened.database.clone(), Right::Read).map_err(|error| refusal_of(&error))?;
-        call.interest_scope().await?;
-        call.admit_every_place(selection.every_place())?;
+        let admission = self.admit_authority(authority).await?;
+        admission.authority.admit_every_place(selection.every_place())?;
         opened.attachment().adapter_definition(&selection.table, &opened.cancellation).await
             .map_err(|error| read_cut_refusal(opened.database_id(), None, &error))?;
-        let scope = call.principal.reader_scope(call.database.name());
-        let lapses_at = call.principal.capability().map(|capability| capability.expires_at());
-        Ok(Admission { authority: call, scope, lapses_at })
+        Ok(admission)
+    }
+
+    async fn admit_witness(
+        &self, authority: &proto::InterestAuthority, sealed: &[u8],
+    ) -> Outcome<(Admission<ReadCall>, WitnessEvidence)> {
+        let admission = self.admit_authority(authority).await?;
+        let attachment = self.opened.attachment();
+        let head = attachment.adapter_witness_head().await.map_err(|error| refusal_of(&error))?;
+        let now = Timestamp(self.opened.wall.now().as_micros());
+        let witness = attachment.read_tokens().open_witness(
+            sealed, head.incarnation_at(head.cut().basis.position()), &admission.scope, now,
+        ).await.map_err(|error| refusal_of(&error))?;
+        attachment.adapter_live_witness(&head, &witness, &admission.scope, now).await
+            .map_err(|error| refusal_of(&error))?;
+        admission.authority.interest_scope_after_snapshot(self.opened.monotonic.now()).await?;
+        Ok((admission, witness))
+    }
+
+    async fn renew_witness(
+        &self, authority: &proto::InterestAuthority, witness: &WitnessEvidence,
+    ) -> Outcome<Admission<ReadCall>> {
+        let admission = self.admit_authority(authority).await?;
+        let attachment = self.opened.attachment();
+        let head = attachment.adapter_witness_head().await.map_err(|error| refusal_of(&error))?;
+        let now = Timestamp(self.opened.wall.now().as_micros());
+        attachment.adapter_live_witness(&head, witness, &admission.scope, now).await
+            .map_err(|error| refusal_of(&error))?;
+        admission.authority.interest_scope_after_snapshot(self.opened.monotonic.now()).await?;
+        Ok(admission)
     }
 
     async fn page(&self, read: FeedRead<'_, ReadCall>) -> Outcome<FeedPage> { self.change_page(read).await }
@@ -1062,6 +1164,7 @@ mod tests {
 
         #[tokio::test]
         async fn a_sealed_total_guard_ignores_another_group_and_rejects_tampering() {
+            use rtdb_cell_api::protocol::{ChangeFeedPort, interests::Target};
             use rtdb_tx::{adapter_request as typed, typed::model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableDef, TableName, Value}};
             let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
             let (writer, epoch) = writer(&cell, &Registers::in_memory()).await;
@@ -1115,6 +1218,13 @@ mod tests {
             let Some(proto::read_footprint::Dependency::Derived(family_seal)) =
                 page.answers[1].summary_footprint.as_ref().and_then(|footprint| footprint.dependency.clone())
             else { panic!("expected an authenticated footprint for the empty family"); };
+            let port = feed(&writer).await;
+            let authority = proto::InterestAuthority::default();
+            let (admission, witness) = port.admit_witness(&authority, &sealed).await.unwrap();
+            let mut interests = InterestIndex::default();
+            interests.register_target(10, Target::Witnessed(witness), admission, None).unwrap();
+            let open = typed_changes();
+            let read_feed = FeedRead { interests: &interests, after: page.cut.as_ref().unwrap().position, open: &open };
 
             let put = |name: &str| typed::Mutation::Put {
                 table: table.clone(),
@@ -1126,13 +1236,22 @@ mod tests {
             };
             let guard = || Some(typed::Guard::Witnessed { sealed: sealed.to_vec() });
             decide(2, Some(put("other")), None).await;
+            let FeedPage::Read(RowChangeResponse::Page(progress), advances) = port.change_page(read_feed).await.unwrap()
+                else { panic!("expected witness-only progress"); };
+            assert!(progress.groups.is_empty());
+            assert!(advances.invalidated.is_empty());
             let stable = decide(3, None, guard()).await;
             assert!(matches!(stable.adapter, Some(typed::Evidence::Validated { .. })));
             decide(4, Some(put("chosen")), None).await;
+            let FeedPage::Read(RowChangeResponse::Page(progress), advances) = port.change_page(read_feed).await.unwrap()
+                else { panic!("expected a live witness invalidation"); };
+            assert!(progress.groups.is_empty());
+            assert_eq!(advances.invalidated, [proto::WitnessInvalidated { id: 10, observed: progress.through }]);
             let stale = decide(5, None, guard()).await;
             assert!(matches!(stale.adapter, Some(typed::Evidence::Unrecorded(typed::Refusal::AssertFailed { guard: 0 }))));
             let mut tampered = sealed.to_vec();
             *tampered.last_mut().unwrap() ^= 1;
+            assert!(matches!(port.admit_witness(&authority, &tampered).await, Err(Reason::InvalidReadWitness(_))));
             let invalid = decide(6, None, Some(typed::Guard::Witnessed { sealed: tampered })).await;
             assert_eq!(invalid.adapter, Some(typed::Evidence::Unrecorded(typed::Refusal::InvalidReadWitness)));
             let family_guard = || Some(typed::Guard::Witnessed { sealed: family_seal.to_vec() });
@@ -1445,7 +1564,7 @@ mod tests {
             let page = port.change_page(FeedRead {
                 interests: &interests, after: declaration.basis.position(), open: &typed_changes(),
             }).await.unwrap();
-            let FeedPage::Read(RowChangeResponse::Page(page)) = page else { panic!("expected Changes page") };
+            let FeedPage::Read(RowChangeResponse::Page(page), _) = page else { panic!("expected Changes page") };
             assert_eq!(page.groups.iter().flat_map(|group| &group.events).map(|event| event.interest).collect::<Vec<_>>(), [2]);
         }
 
@@ -1539,7 +1658,7 @@ mod tests {
             pause.ready.notified().await;
             pause.release.notify_one();
             let polled = pending.await.unwrap();
-            assert!(matches!(polled, Ok(FeedPage::Read(RowChangeResponse::Page(_)))), "{:?}", polled.err());
+            assert!(matches!(polled, Ok(FeedPage::Read(RowChangeResponse::Page(_), _))), "{:?}", polled.err());
         }
     }
 

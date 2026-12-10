@@ -96,6 +96,13 @@ An empty chain reads under the stream's credentials only when those are configur
 The index holds each interest's `Admission` (its authority, label scope and lapse time); a page reads each table once per distinct scope and gives each interest only the touches its own scope reads.
 Before each page read and again after its snapshot the port checks every interest's own scope; an interest whose authority failed is ended alone (`InterestEnded`) and the page is read again without it.
 `RenewInterest` re-admits a fresh authority for a live id for the interest's own selection, keeping its id, selection and the feed's position; the feed's Active Object waits on the earliest lapse and ends an unrenewed interest `InterestEnded{Unauthorized}` at its leaf's expiry.
+`Interest.target.witnessed` redeems the same `ReadFootprint.derived` used by typed guards under the interest's own effective read scope.
+The seal must be live at registration, and the witness cut must be retained for each evaluation.
+Renewal rechecks the held witness context against the fresh authority.
+The unsharded evaluator starts from the witness cut, so registration includes changes that preceded the feed cursor.
+It evaluates admitted signed commits with the shared matcher in live mode and arms the feed for the next relevant row expiry.
+`WitnessInvalidated` names the observation cut and consumes the interest, allowing the client to read again and register a replacement under the same id.
+The invalidation carries no row data.
 The feed also publishes restorable-floor advances (wave 46 R6): the writer's floor raise wakes it (`WriterCore::watch_restorable_floor`, through `Attachment::adapter_wait_floor_raised`), it reads the database's restorable floors unsealed (`NodeHeads::restorable_floors_unsealed`, compared only), and when any floor rose over the floors it last read, the database's own or a writer incarnation's (a retired ancestor's included), it pushes one `RestorableFloorsAdvanced` at its position, naming the live interests whose own call's principal `RestorableFloors` admits (`BoundHeads::floors_sealer`) and sealed by an admitting capability's pool signer; floors read at open are its baseline, and none admitting, nothing is pushed.
 A held Changes feed also emits `RetainedFloorAdvanced` when the durable head annex's `collected_before` increases, including when a collector in another process publishes it without a row append.
 The held feed checks the bound head at one-second intervals while interests are live.

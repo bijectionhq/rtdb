@@ -1145,6 +1145,18 @@ impl verbs::ChangeFeedPort for FeedBackend {
         Ok(Admission { authority: chain, scope: ReaderScope::Unrestricted, lapses_at: grant.lapses_at.map(WallTime::from_micros) })
     }
 
+    async fn admit_witness(
+        &self, _: &proto::InterestAuthority, _: &[u8],
+    ) -> Outcome<(Admission<Vec<u8>>, rtdb_tx::typed::witness::WitnessEvidence)> {
+        Err(proto::refusal::Reason::InvalidReadWitness(proto::Empty {}))
+    }
+
+    async fn renew_witness(
+        &self, _: &proto::InterestAuthority, _: &rtdb_tx::typed::witness::WitnessEvidence,
+    ) -> Outcome<Admission<Vec<u8>>> {
+        Err(proto::refusal::Reason::InvalidReadWitness(proto::Empty {}))
+    }
+
     async fn page(&self, read: verbs::FeedRead<'_, Vec<u8>>) -> Outcome<verbs::FeedPage> {
         let lapsed = read.interests.authorities()
             .filter(|(_, chain)| self.revoked.lock().unwrap().contains(chain))
@@ -1158,7 +1170,9 @@ impl verbs::ChangeFeedPort for FeedBackend {
             return Err(reason);
         }
         if let Some((cap, at)) = self.restored {
-            return Ok(verbs::FeedPage::Read(RowChangeResponse::Restored { cap, at, cap_time_micros: Some(5) }));
+            return Ok(verbs::FeedPage::Read(
+                RowChangeResponse::Restored { cap, at, cap_time_micros: Some(5) }, Default::default(),
+            ));
         }
         let head = *self.head.borrow();
         let table = crate::protocol::typed_wire::selection(&items_selection()).unwrap().table;
@@ -1176,7 +1190,7 @@ impl verbs::ChangeFeedPort for FeedBackend {
         };
         Ok(verbs::FeedPage::Read(RowChangeResponse::Page(proto::RowChangePage {
             after: read.after, through: Some(cut(head)), groups, sealed: None,
-        })))
+        }), Default::default()))
     }
 
     async fn advanced(&self, observed: u64) -> Outcome<()> {
@@ -1281,7 +1295,7 @@ fn register(commands: &FeedCommands, id: u64, selection: proto::Selection) { reg
 /// Registers `selection` under `id` with its own `chain`.
 fn register_as(commands: &FeedCommands, id: u64, selection: proto::Selection, chain: &[u8]) {
     let registration = proto::RegisterInterest {
-        interest: Some(proto::Interest { id, selection: Some(selection) }),
+        interest: Some(proto::Interest { id, target: Some(proto::interest::Target::Selection(selection)) }),
         authority: Some(proto::InterestAuthority { capability_chain: Bytes::copy_from_slice(chain), writer_epoch: None }),
     };
     commands.unbounded_send(Ok(proto::ChangesCommand { command: Some(proto::changes_command::Command::RegisterInterest(registration)) })).unwrap();
@@ -1642,7 +1656,7 @@ async fn adapter_hold_without_an_until_is_out_of_window() {
 #[test]
 fn adapter_feed_reply_rejects_mismatched_change_coverage() {
     let open = feed_open(4);
-    let interests = InterestIndex::of(&[proto::Interest { id: 7, selection: Some(proto::Selection { ids_only: true, ..items_selection() }) }], ReaderScope::Unrestricted).unwrap();
+    let interests = InterestIndex::of(&[proto::Interest { id: 7, target: Some(proto::interest::Target::Selection(proto::Selection { ids_only: true, ..items_selection() })) }], ReaderScope::Unrestricted).unwrap();
     let mut page = proto::RowChangePage {
         after: 4,
         through: Some(cut(7)),
@@ -3014,7 +3028,7 @@ fn a_sealed_changes_reply_carries_an_exact_seal_of_its_cut_and_relays_a_refusal(
         after: 1,
         through: Some(3),
         limit_groups: 2,
-        interests: vec![proto::Interest { id: 9, selection: Some(proto::Selection { table: Some(table.clone()), ..Default::default() }) }],
+        interests: vec![proto::Interest { id: 9, target: Some(proto::interest::Target::Selection(proto::Selection { table: Some(table.clone()), ..Default::default() })) }],
         ..Default::default()
     };
     let interests = InterestIndex::of(&request.interests, ReaderScope::Unrestricted).unwrap();

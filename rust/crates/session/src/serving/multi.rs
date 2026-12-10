@@ -818,6 +818,24 @@ impl Attachment {
         }).await
     }
 
+    pub async fn adapter_witness_head(&self) -> Result<CapturedHead> {
+        self.serve(async {
+            let head = self.current_head().await?;
+            Ok(self.handle.admit_replica_read(None).await?.mask(&head))
+        }).await
+    }
+
+    pub async fn adapter_changes_progress(&self, head: &CapturedHead, after: u64) -> Result<crate::feeds::AdapterChanges> {
+        self.serve(crate::feeds::adapter_changes::progress(head, &self.storage, after)).await
+    }
+
+    pub async fn adapter_live_witness(
+        &self, head: &CapturedHead, witness: &rtdb_tx::typed::witness::WitnessEvidence,
+        scope: &rtdb_value::labels::ReaderScope, now: Timestamp,
+    ) -> Result<rtdb_tx::transact::LiveWitness> {
+        self.serve(head.live_witness(&self.storage, witness, scope, now)).await
+    }
+
     /// The definition of a typed table at the head; an undefined table is refused `UNKNOWN_TABLE`.
     pub async fn adapter_definition(
         &self, table: &rtdb_tx::typed::model::TableName, _cancellation: &CancellationToken,

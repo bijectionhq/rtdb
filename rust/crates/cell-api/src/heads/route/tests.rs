@@ -569,7 +569,7 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
     ));
     let changes = proto::SealedChangesRequest {
         database_id: query(allowed).database_id, limit_groups: 10,
-        interests: vec![proto::Interest { id: 1, selection: Some(proto::Selection { table: Some(table), ..Default::default() }) }],
+        interests: vec![proto::Interest { id: 1, target: Some(proto::interest::Target::Selection(proto::Selection { table: Some(table), ..Default::default() })) }],
         ..Default::default()
     };
     assert!(matches!(bound.sealed_changes(changes).await, Err(Reason::Unauthorized(_))));
@@ -2103,11 +2103,11 @@ async fn sealed_changes_refuses_writer_epoch_unauthorized_and_unattached_reader(
         limit_groups: 10,
         interests: vec![proto::Interest {
             id: 1,
-            selection: Some(proto::Selection {
+            target: Some(proto::interest::Target::Selection(proto::Selection {
                 table: Some(proto::Table { schema: "public".into(), name: "rows".into() }),
                 places: vec![Bytes::from_static(b"home")],
                 ..Default::default()
-            }),
+            })),
         }],
         ..Default::default()
     };
@@ -2120,10 +2120,11 @@ async fn sealed_changes_refuses_writer_epoch_unauthorized_and_unattached_reader(
 
     let authorized = BoundHeads { heads: fixture.heads.clone(), principal: reader(&["sealed"]).await, writer_epoch: None };
     assert_eq!(authorized.sealed_changes(request.clone()).await.err(), Some(Reason::Unavailable(Empty {})));
+    let Some(proto::interest::Target::Selection(selection)) = &request.interests[0].target else { unreachable!() };
     let every_place = proto::SealedChangesRequest {
         interests: vec![proto::Interest {
             id: 1,
-            selection: Some(proto::Selection { places: Vec::new(), ..request.interests[0].selection.clone().unwrap() }),
+            target: Some(proto::interest::Target::Selection(proto::Selection { places: Vec::new(), ..selection.clone() })),
         }],
         ..request.clone()
     };

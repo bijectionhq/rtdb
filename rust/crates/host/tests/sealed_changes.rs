@@ -205,11 +205,11 @@ fn sealed_request(db: Db, after: u64, through: Option<u64>, limit_groups: u32) -
         limit_groups,
         interests: vec![proto::Interest {
             id: 1,
-            selection: Some(proto::Selection {
+            target: Some(proto::interest::Target::Selection(proto::Selection {
                 table: Some(proto::Table { schema: "app".into(), name: "rows".into() }),
                 places: vec![Bytes::from_static(PLACE)],
                 ..Default::default()
-            }),
+            })),
         }],
         writer_epoch: None,
     }

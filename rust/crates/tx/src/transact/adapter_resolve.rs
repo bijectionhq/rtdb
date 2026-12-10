@@ -24,6 +24,7 @@ use crate::adapter_request::{self as adapter, ChangeError, Evidence, Head, HeldD
 use crate::typed::{cells, filter::Predicate, index::{self, Index, PlaceSeeks}, model::{self as typed, Defined, TableDef, TableName}};
 use crate::erased_units;
 use rtdb_fold_core::index::section::SectionKey;
+use rtdb_fold_core::index::witness::Use;
 use crate::typed::witness::WitnessEvidence;
 
 /// Writer-internal lowered operation produced by [`lower`] for an adapter submission, in the submission's order.
@@ -240,7 +241,7 @@ impl ViewPredecessor {
             if let adapter::Guard::Witnessed { sealed } = guard {
                 if predecessor.witnesses.contains_key(sealed) { continue; }
                 let result = match request.witnesses.get(sealed) {
-                    Some(Ok(witness)) => witnessed_changes(view, &predecessor.definitions, witness, request.visibility.read_scope(), now)?,
+                    Some(Ok(witness)) => witnessed_changes(view, &predecessor.definitions, witness, request.visibility.read_scope(), now, Use::Unchanged)?,
                     Some(Err(error)) if !error.is(&rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::InvalidReadWitness)) =>
                         return Err(error.clone()),
                     _ => WitnessCheck::Invalid,
@@ -401,9 +402,9 @@ enum WitnessCheck {
 
 fn witnessed_changes(
     view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, witness: &WitnessEvidence,
-    scope: &rtdb_value::labels::ReaderScope, now: Timestamp,
+    scope: &rtdb_value::labels::ReaderScope, now: Timestamp, use_as: Use,
 ) -> Result<WitnessCheck> {
-    use rtdb_fold_core::index::witness::{Effect, Use};
+    use rtdb_fold_core::index::witness::Effect;
 
     let head = view.cut;
     let at = witness.cut();
@@ -411,7 +412,11 @@ fn witnessed_changes(
     let meta = view.meta();
     let latest = head.basis.position();
     let incarnation = meta.incarnation_at(latest);
-    if witness.check_context(head.basis.database_id(), incarnation, scope, now).is_err()
+    let context = match use_as {
+        Use::Live => witness.check_registered_context(head.basis.database_id(), incarnation, scope),
+        Use::Unchanged => witness.check_context(head.basis.database_id(), incarnation, scope, now),
+    };
+    if context.is_err()
         || since > latest || meta.raised_floor().is_some_and(|floor| since < floor.position)
         || meta.check_not_undone(since).is_err() || !meta.shard_placement().is_absent()
     {
@@ -468,7 +473,7 @@ fn witnessed_changes(
     }
     let histories = histories.into_iter().flat_map(|(_, events)| unmasked(view, &table, events)).collect();
     let commits = crate::typed::derive::witness_commits(defined, generation, histories, at, predicate.valid, access, label, witness.footprint())?;
-    let mut matcher = witness.footprint().matcher(Use::Unchanged);
+    let mut matcher = witness.footprint().matcher(use_as);
     let first = commits.into_iter().find_map(|(position, writes)| {
         let new_member = !predicate.families.is_empty() && writes.values().flatten().any(|entry| {
             split_ordered_place(&entry.key).is_some_and(|(place, _)| !witness.footprint().covers_place(&place))
@@ -495,13 +500,36 @@ fn witnessed_changes(
             let expiry = row.expires?;
             if !predicate.valid.admits(&row.valid) || !access.admits(label) { return None; }
             let writes = crate::typed::derive::witness_expiry(defined, generation, row, latest, expiry);
-            let matched = witness.footprint().matcher(Use::Unchanged).commit(&writes, false, |_| true, |_| true);
+            let matched = witness.footprint().matcher(use_as).commit(&writes, false, |_| true, |_| true);
             (matched == Effect::Recheck).then_some(Timestamp(expiry))
         }).min()
     } else {
         None
     };
     Ok(WitnessCheck::Checked { first, expiry })
+}
+
+/// Evaluate an already redeemed live witness at one held head, using the
+/// same authorized, ordered evidence as a searching mutation.
+pub async fn live_witness(
+    head: &HeadState, buffers: &Arc<rtdb_unit_store::cache::BufferPool>, witness: &WitnessEvidence,
+    scope: &rtdb_value::labels::ReaderScope, now: Timestamp,
+) -> Result<super::LiveWitness> {
+    let mut admission = rtdb_fold_persisted::catalog::Admission::read(buffers.read_memory())?;
+    let (checked, _) = super::read_until(head, buffers, &mut admission, BTreeSet::from([whole_table(&cells::definitions())]), |set| {
+        super::receipts::lookup_view(set, head, |view| {
+            witnessed_changes(view, &definitions(view)?, witness, scope, now, Use::Live)
+        })
+    }).await?;
+    match checked {
+        WitnessCheck::Invalid => {
+            use rtdb_keys::tokens::TokenPayload;
+            Err(rtdb_keys::tokens::DerivedReadToken::invalid())
+        }
+        WitnessCheck::Checked { first: Some(_), .. } => Ok(super::LiveWitness::Invalidated),
+        WitnessCheck::Checked { first: None, expiry: Some(expiry) } if expiry <= now => Ok(super::LiveWitness::Invalidated),
+        WitnessCheck::Checked { first: None, expiry } => Ok(super::LiveWitness::Stable { expiry }),
+    }
 }
 
 /// An activation or taint can change the ranking without writing a signed row in the selected table.

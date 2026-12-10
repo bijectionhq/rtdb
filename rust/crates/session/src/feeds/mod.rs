@@ -1,7 +1,7 @@
 mod feed;
 mod merged;
 mod adapter_read;
-mod adapter_changes;
+pub(crate) mod adapter_changes;
 pub mod retained_changes;
 mod follower_read;
 

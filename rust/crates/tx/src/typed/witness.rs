@@ -77,8 +77,17 @@ impl WitnessEvidence {
     /// Validate against the same captured incarnation and effective read authority
     /// the evaluator uses. The evaluator also checks that the cut is retained.
     pub fn check_context(&self, database: [u8; 16], incarnation: u64, scope: &ReaderScope, now: Timestamp) -> Result<()> {
+        self.check_registered_context(database, incarnation, scope)?;
+        if now >= self.expires_at {
+            return Err(DerivedReadToken::invalid());
+        }
+        Ok(())
+    }
+
+    /// Once redeemed, a live registration is bounded by its own authority and the retained cut.
+    pub fn check_registered_context(&self, database: [u8; 16], incarnation: u64, scope: &ReaderScope) -> Result<()> {
         if self.cut.basis.database_id() != database || self.incarnation != incarnation
-            || self.scope != scope.read_fingerprint() || now >= self.expires_at
+            || self.scope != scope.read_fingerprint()
         {
             return Err(DerivedReadToken::invalid());
         }

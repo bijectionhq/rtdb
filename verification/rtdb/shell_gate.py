@@ -478,6 +478,23 @@ class ShellTests(unittest.TestCase):
             ("false", "matcher.commit(&writes, new_member, |_| false, |_| true) == Effect::Recheck",
              "matcher.commit(&writes, false, |_| true, |_| true) == Effect::Recheck"),
         )
+        self.check_rejected_replacements(
+            "derived-read-footprint", "the ordered judge matches authenticated witness evidence from complete commits",
+            "Use::Unchanged => witness.check_context(head.basis.database_id(), incarnation, scope, now),",
+            ("Use::Unchanged => Ok(()),",),
+        )
+
+    def test_live_witness_registration_and_matching_use_admitted_evidence(self):
+        self.check_rejected_replacements(
+            "derived-read-footprint", "live registration redeems the seal under its own authority before admitting its read",
+            "let witness = attachment.read_tokens().open_witness(",
+            ("let witness = unchecked_open(",),
+        )
+        self.check_rejected_replacements(
+            "derived-read-footprint", "the live evaluator consumes the same ordered evidence with the live matcher",
+            "witnessed_changes(view, &definitions(view)?, witness, scope, now, Use::Live)",
+            ("Ok(WitnessCheck::Checked { first: None, expiry: None })",),
+        )
 
     def test_text_statistics_epoch_keeps_the_erase_and_frequency_boundaries(self):
         self.check_rejected_replacements(
@@ -7476,8 +7493,9 @@ class ShellTests(unittest.TestCase):
             "change-feed", law,
             "let lapsed = interests_lapsed(request.interests, Some(snapshot)).await;\n"
             "        if !lapsed.is_empty() { return Ok(FeedPage::Lapsed(lapsed)); }\n"
-            "        page.map(FeedPage::Read)",
-            ("page.map(FeedPage::Read)",),
+            "        if !invalid.is_empty() { return Ok(FeedPage::Lapsed(invalid)); }\n"
+            "        page.map(|page| FeedPage::Read(page, advances))",
+            ("page.map(|page| FeedPage::Read(page, advances))",),
         )
         self.check_rejected_replacements(
             "change-feed", law,
@@ -8918,12 +8936,12 @@ class ShellTests(unittest.TestCase):
             ("suspension", "reads check the writer scope after capturing each chunk",
              "reading.bound_scope_after_snapshot(snapshot).await?;", ""),
             ("suspension", "changes check the writer scope before polling and after capturing the page",
-             "let page = self.opened.poll_changes(request).await;\n"
+             "let (advances, invalid) = self.witness_advances(request.interests, witness_head).await;\n"
              "        let snapshot = self.opened.monotonic.now();\n"
              "        let lapsed = interests_lapsed(request.interests, Some(snapshot)).await;",
              "let snapshot = self.opened.monotonic.now();\n"
              "        let lapsed = interests_lapsed(request.interests, Some(snapshot)).await;\n"
-             "        let page = self.opened.poll_changes(request).await;"),
+             "        let (advances, invalid) = self.witness_advances(request.interests, witness_head).await;"),
             ("suspension", "writer scope is checked against the held admission and the live writer seat",
              "let admission = self.seat.admission.suspension;",
              "let admission = WriterAdmission::Serving { retired_through: 0 };"),

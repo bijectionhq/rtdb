@@ -19,7 +19,7 @@ use rtdb_value::coord::WriterEpoch;
 
 use crate::protocol::{
     APPEND_ENVELOPE, DatabaseId, FeedHoldRequest, RefusalEffect, Verb,
-    interests::{Admission, InterestId, InterestIndex},
+    interests::{Admission, InterestId, InterestIndex, Target},
     ports::{
         EraseStatus, Outcome, PendingRowDuesResponse, PoolFeedSubscription, ReadStream, RowChangeResponse,
         SubmitResult, Subscription, SuspensionRead, WriterBinding,
@@ -263,8 +263,14 @@ impl<A> Copy for FeedRead<'_, A> {}
 /// no longer held before the read or after its snapshot, each with the refusal its check met, in which case nothing of
 /// the read is delivered.
 pub enum FeedPage {
-    Read(RowChangeResponse),
+    Read(RowChangeResponse, WitnessAdvances),
     Lapsed(Vec<(InterestId, proto::refusal::Reason)>),
+}
+
+#[derive(Default)]
+pub struct WitnessAdvances {
+    pub invalidated: Vec<proto::WitnessInvalidated>,
+    pub next_expiry: Option<WallTime>,
 }
 
 /// The ports of a live change feed on the database its call is bound to. The call's own credentials opened the feed and
@@ -279,6 +285,14 @@ pub trait ChangeFeedPort: Send + Sync + 'static {
     /// current; a selection of every place is admitted only under a writer epoch; and the table is defined at the head.
     async fn admit(
         &self, authority: &proto::InterestAuthority, selection: &typed_wire::Selection,
+    ) -> Outcome<Admission<Self::Authority>>;
+
+    async fn admit_witness(
+        &self, authority: &proto::InterestAuthority, sealed: &[u8],
+    ) -> Outcome<(Admission<Self::Authority>, rtdb_tx::typed::witness::WitnessEvidence)>;
+
+    async fn renew_witness(
+        &self, authority: &proto::InterestAuthority, witness: &rtdb_tx::typed::witness::WitnessEvidence,
     ) -> Outcome<Admission<Self::Authority>>;
 
     /// One page of `read`, from one snapshot of the head, each interest's events read as its own scope reads them:
@@ -405,6 +419,7 @@ pub fn change_feed<P: ChangeFeedPort>(
         let mut floor_seen = floors.as_ref().and_then(|floors| floors.database_floor.as_ref()).map_or(0, |cut| cut.position);
         // Whether a page read is owed: after a registration or an advance, until a read moves the position no further.
         let mut owed = false;
+        let mut witness_expiry = None;
         loop {
             let reading = !interests.is_empty();
             let lapse = interests.next_lapse();
@@ -413,6 +428,7 @@ pub fn change_feed<P: ChangeFeedPort>(
                 biased;
                 command = commands.next() => Step::Command(command),
                 () = port.lapse(lapse.unwrap_or(WallTime::MAX)), if lapse.is_some() => Step::Lapsed(lapse.unwrap_or(WallTime::MAX)),
+                () = port.lapse(witness_expiry.unwrap_or(WallTime::MAX)), if reading && !owed && witness_expiry.is_some() => Step::Read,
                 advanced = &mut collection_update, if reading && retained.is_some() => Step::RetainedFloorAdvanced(advanced),
                 () = std::future::ready(()), if reading && owed => Step::Read,
                 raised = port.floor_raised(floor_seen), if floors.is_some() => Step::FloorRaised(raised),
@@ -491,6 +507,7 @@ pub fn change_feed<P: ChangeFeedPort>(
                     let seen = retained.as_ref().map_or(0, |floor| floor.collected_before);
                     collection_update = port.retained_floor_advanced(seen.max(next.collected_before));
                     if next.collected_before > seen {
+                        owed |= interests.witnesses().next().is_some();
                         retained = Some(next.clone());
                         let delivered = port.retained_floor_for(&mut next, &interests, None).await;
                         if !delivered.is_empty() {
@@ -518,7 +535,7 @@ pub fn change_feed<P: ChangeFeedPort>(
                             Err(internal_status("the change feed's port lapsed no live interest", RefusalEffect::NotApplied))?;
                         }
                     }
-                    Ok(FeedPage::Read(RowChangeResponse::Page(page))) => {
+                    Ok(FeedPage::Read(RowChangeResponse::Page(page), advances)) => {
                         data::change_page(&page, &open, position, &interests)?;
                         let through = page.through.as_ref().map_or(position, |cut| cut.position);
                         owed = through > position;
@@ -526,8 +543,17 @@ pub fn change_feed<P: ChangeFeedPort>(
                             position = through;
                             yield reply(Reply::Page(page));
                         }
+                        witness_expiry = advances.next_expiry;
+                        for invalidated in advances.invalidated {
+                            fields::outcome_cut(invalidated.observed.as_ref(), &bound.0)?;
+                            if !matches!(interests.target(invalidated.id), Some(Target::Witnessed(_))) {
+                                Err(internal_status("a witness advance names no live witnessed interest", RefusalEffect::NotApplied))?;
+                            }
+                            interests.unregister(invalidated.id);
+                            yield reply(Reply::WitnessInvalidated(invalidated));
+                        }
                     }
-                    Ok(FeedPage::Read(RowChangeResponse::Restored { cap, at, cap_time_micros })) => {
+                    Ok(FeedPage::Read(RowChangeResponse::Restored { cap, at, cap_time_micros }, _)) => {
                         // A cursor in [cap, at) receives the marker.
                         if cap > position || position >= at {
                             Err(internal_status("invalid adapter changes restore position", RefusalEffect::NotApplied))?;
@@ -571,15 +597,24 @@ async fn register<P: ChangeFeedPort>(
 ) -> Outcome<Option<WallTime>> {
     use prost::Message as _;
     let invalid = || proto::refusal::Reason::InvalidRequest(proto::Empty {});
-    let selection = fields::interest(interest).and_then(typed_wire::selection).map_err(|_| invalid())?;
-    if interests.get(interest.id).is_some() {
+    if interests.target(interest.id).is_some() {
         return Err(invalid());
     }
     let authority = interest_authority(registration.authority.as_ref())?;
     let charge = memory.try_reserve(4 * (INTEREST_OVERHEAD + registration.encoded_len())).ok_or_else(change_feed_bytes_refusal)?;
-    let admission = port.admit(&authority, &selection).await?;
+    let (target, admission) = match interest.target.as_ref().ok_or_else(invalid)? {
+        proto::interest::Target::Selection(_) => {
+            let selection = fields::interest(interest).and_then(typed_wire::selection).map_err(|_| invalid())?;
+            let admission = port.admit(&authority, &selection).await?;
+            (Target::Selection(selection), admission)
+        }
+        proto::interest::Target::Witnessed(sealed) => {
+            let (admission, witness) = port.admit_witness(&authority, sealed).await?;
+            (Target::Witnessed(witness), admission)
+        }
+    };
     let lapses_at = admission.lapses_at;
-    interests.register(interest.id, selection, admission, Some(charge)).map_err(|_| invalid())?;
+    interests.register_target(interest.id, target, admission, Some(charge)).map_err(|_| invalid())?;
     Ok(lapses_at)
 }
 
@@ -594,10 +629,13 @@ async fn renew<P: ChangeFeedPort>(
     renewal: &proto::RenewInterest,
 ) -> Outcome<Option<WallTime>> {
     use prost::Message as _;
-    let selection = interests.get(renewal.id).cloned().ok_or(proto::refusal::Reason::InvalidRequest(proto::Empty {}))?;
+    let target = interests.target(renewal.id).ok_or(proto::refusal::Reason::InvalidRequest(proto::Empty {}))?;
     let authority = interest_authority(renewal.authority.as_ref())?;
     let charge = memory.try_reserve(4 * (INTEREST_OVERHEAD + renewal.encoded_len())).ok_or_else(change_feed_bytes_refusal)?;
-    let admission = port.admit(&authority, &selection).await?;
+    let admission = match target {
+        Target::Selection(selection) => port.admit(&authority, selection).await?,
+        Target::Witnessed(witness) => port.renew_witness(&authority, witness).await?,
+    };
     let lapses_at = admission.lapses_at;
     interests.renew(renewal.id, admission, Some(charge));
     Ok(lapses_at)

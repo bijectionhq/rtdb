@@ -93,39 +93,15 @@ pub async fn read_adapter_changes_from_floor(
 ) -> Result<AdapterChanges> {
     let AdapterChangesRequest { table, ranges, after, through, scope } = request;
     let (after, through) = (*after, *through);
+    let (after_time, through, through_time) = match change_window(head, storage, after, through, min_floor).await? {
+        ChangeWindow::Stopped(stopped) => return Ok(stopped),
+        ChangeWindow::Open { after_time, through, through_time } => (after_time, through, through_time),
+    };
     let current = head.cut();
     let seen = current.basis.position();
-    let upper = through.unwrap_or(seen).min(seen).min(after.saturating_add(ADAPTER_CHANGE_WINDOW));
     let time = |position: u64| batch_time_at(head, storage, current, position);
-    let history = FeedHistory::from_head(head);
-    if after < min_floor {
-        return expired_floor(head, storage, &history, current, min_floor).await;
-    }
-    if let Some(mark) = history.restore(after, upper.max(after)) {
-        let cap_time = if mark.position == 0 { None } else { Some(time(mark.position).await?) };
-        return Ok(AdapterChanges::Restored { cap: mark.position, at: mark.at, cap_time });
-    }
-    let floor_time = head.history_floor();
-    let after_time = match time(after).await {
-        Ok(after_time) if after == 0 || after_time >= floor_time => after_time,
-        Ok(_) => {
-            let floor = storage.batch_at(head, floor_time).await?.saturating_add(1).max(min_floor);
-            return expired_floor(head, storage, &history, current, floor).await;
-        }
-        Err(error) if is_unretained_position(&error) => {
-            let floor = storage.batch_at(head, floor_time).await?.saturating_add(1).max(min_floor);
-            return expired_floor(head, storage, &history, current, floor).await;
-        }
-        Err(error) => return Err(error),
-    };
-    if after > seen {
-        return Err(Anomaly::from_code(crate::errors::BASIS_UNRETAINED, "The cursor is past the applied head"));
-    }
     let from = rtdb_value::coord::TimedCut { basis: Basis::new(current.basis.database_id(), after), system_time: after_time };
     head.check_erasure_pending(from, &[table.clone()]).await?;
-    let bound = history.bound(after, upper.max(after))?;
-    let through = bound.through;
-    let through_time = time(through).await?;
 
     let whole = [(Vec::new(), None)];
     let ranges = if ranges.is_empty() { &whole[..] } else { ranges };
@@ -239,6 +215,62 @@ pub async fn read_adapter_changes_from_floor(
         }
     }
     Ok(AdapterChanges::Touches { seen, through, touches, times, memory: Arc::new(budget) })
+}
+
+enum ChangeWindow {
+    Stopped(AdapterChanges),
+    Open { after_time: Timestamp, through: u64, through_time: Timestamp },
+}
+
+async fn change_window(
+    head: &CapturedHead, storage: &DatabaseFiles, after: u64, through: Option<u64>, min_floor: u64,
+) -> Result<ChangeWindow> {
+    let current = head.cut();
+    let seen = current.basis.position();
+    let upper = through.unwrap_or(seen).min(seen).min(after.saturating_add(ADAPTER_CHANGE_WINDOW));
+    let time = |position: u64| batch_time_at(head, storage, current, position);
+    let history = FeedHistory::from_head(head);
+    if after < min_floor {
+        return expired_floor(head, storage, &history, current, min_floor).await.map(ChangeWindow::Stopped);
+    }
+    if let Some(mark) = history.restore(after, upper.max(after)) {
+        let cap_time = if mark.position == 0 { None } else { Some(time(mark.position).await?) };
+        return Ok(ChangeWindow::Stopped(AdapterChanges::Restored { cap: mark.position, at: mark.at, cap_time }));
+    }
+    let floor_time = head.history_floor();
+    let after_time = match time(after).await {
+        Ok(after_time) if after == 0 || after_time >= floor_time => after_time,
+        Ok(_) => {
+            let floor = storage.batch_at(head, floor_time).await?.saturating_add(1).max(min_floor);
+            return expired_floor(head, storage, &history, current, floor).await.map(ChangeWindow::Stopped);
+        }
+        Err(error) if is_unretained_position(&error) => {
+            let floor = storage.batch_at(head, floor_time).await?.saturating_add(1).max(min_floor);
+            return expired_floor(head, storage, &history, current, floor).await.map(ChangeWindow::Stopped);
+        }
+        Err(error) => return Err(error),
+    };
+    if after > seen {
+        return Err(Anomaly::from_code(crate::errors::BASIS_UNRETAINED, "The cursor is past the applied head"));
+    }
+    let bound = history.bound(after, upper.max(after))?;
+    let through = bound.through;
+    Ok(ChangeWindow::Open { after_time, through, through_time: time(through).await? })
+
+}
+
+/// The ordinary feed cursor, restore and floor rules, with no row data.
+pub(crate) async fn progress(head: &CapturedHead, storage: &DatabaseFiles, after: u64) -> Result<AdapterChanges> {
+    match change_window(head, storage, after, None, 0).await? {
+        ChangeWindow::Stopped(stopped) => Ok(stopped),
+        ChangeWindow::Open { through, through_time, .. } => Ok(AdapterChanges::Touches {
+            seen: head.cut().basis.position(),
+            through,
+            touches: Vec::new(),
+            times: BTreeMap::from([(through, through_time)]),
+            memory: Arc::new(storage.read_budget()?),
+        }),
+    }
 }
 
 fn access_at<'a>(head: &CapturedHead, table: &TableRef, at: Timestamp, scope: &'a ReaderScope) -> RowAccess<'a> {

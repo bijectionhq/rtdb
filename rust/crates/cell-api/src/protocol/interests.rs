@@ -51,10 +51,24 @@ impl<A> Default for InterestIndex<A> {
 /// One live interest, with its admission and the memory it is charged, released when it is unregistered: its
 /// registration's charge, and its latest renewal's.
 struct Registered<A> {
-    selection: Selection,
+    target: Target,
     admission: Admission<A>,
     _charge: Option<Arc<MemoryReservation>>,
     _renewal: Option<Arc<MemoryReservation>>,
+}
+
+pub enum Target {
+    Selection(Selection),
+    Witnessed(rtdb_tx::typed::witness::WitnessEvidence),
+}
+
+impl Target {
+    fn selection(&self) -> Option<&Selection> {
+        match self {
+            Self::Selection(selection) => Some(selection),
+            Self::Witnessed(_) => None,
+        }
+    }
 }
 
 /// The interests of one table, by what each reads, and the distinct label scopes they read under, each with the count
@@ -123,8 +137,7 @@ impl InterestIndex<()> {
     pub fn of(interests: &[proto::Interest], scope: ReaderScope) -> Result<Self, Status> {
         let mut index = Self::default();
         for interest in interests {
-            let selection = interest.selection.as_ref()
-                .ok_or_else(|| crate::protocol::status::invalid_request_status("an interest names its selection"))?;
+            let selection = super::verbs::fields::interest(interest)?;
             index.register(interest.id, typed_wire::selection(selection)?, Admission::request(scope.clone()), None)
                 .map_err(|_| crate::protocol::status::invalid_request_status("interest ids are distinct"))?;
         }
@@ -137,24 +150,32 @@ impl<A> InterestIndex<A> {
     pub fn register(
         &mut self, id: InterestId, selection: Selection, admission: Admission<A>, charge: Option<Arc<MemoryReservation>>,
     ) -> Result<(), DuplicateInterest> {
+        self.register_target(id, Target::Selection(selection), admission, charge)
+    }
+
+    pub fn register_target(
+        &mut self, id: InterestId, target: Target, admission: Admission<A>, charge: Option<Arc<MemoryReservation>>,
+    ) -> Result<(), DuplicateInterest> {
         if self.interests.contains_key(&id) {
             return Err(DuplicateInterest(id));
         }
-        let table = self.tables.entry(selection.table.clone()).or_default();
-        if selection.every_place() {
-            table.every_place.insert(id);
+        if let Target::Selection(selection) = &target {
+            let table = self.tables.entry(selection.table.clone()).or_default();
+            if selection.every_place() {
+                table.every_place.insert(id);
+            }
+            for place in &selection.places {
+                table.places.entry(place.clone()).or_default().insert(id);
+            }
+            for family in &selection.families {
+                table.families.entry(family.clone()).or_default().insert(id);
+            }
+            table.add_scope(&admission.scope);
         }
-        for place in &selection.places {
-            table.places.entry(place.clone()).or_default().insert(id);
-        }
-        for family in &selection.families {
-            table.families.entry(family.clone()).or_default().insert(id);
-        }
-        table.add_scope(&admission.scope);
         if let Some(at) = admission.lapses_at {
             self.lapses.insert((at, id));
         }
-        self.interests.insert(id, Registered { selection, admission, _charge: charge, _renewal: None });
+        self.interests.insert(id, Registered { target, admission, _charge: charge, _renewal: None });
         Ok(())
     }
 
@@ -168,7 +189,7 @@ impl<A> InterestIndex<A> {
         if let Some(at) = admission.lapses_at {
             self.lapses.insert((at, id));
         }
-        if let Some(table) = self.tables.get_mut(&registered.selection.table) {
+        if let Some(table) = registered.target.selection().and_then(|selection| self.tables.get_mut(&selection.table)) {
             table.drop_scope(&registered.admission.scope);
             table.add_scope(&admission.scope);
         }
@@ -179,10 +200,11 @@ impl<A> InterestIndex<A> {
 
     /// Drops the interest `id`, releasing its charge; whether it was live.
     pub fn unregister(&mut self, id: InterestId) -> bool {
-        let Some(Registered { selection, admission, .. }) = self.interests.remove(&id) else { return false };
+        let Some(Registered { target, admission, .. }) = self.interests.remove(&id) else { return false };
         if let Some(at) = admission.lapses_at {
             self.lapses.remove(&(at, id));
         }
+        let Target::Selection(selection) = target else { return true };
         let Some(table) = self.tables.get_mut(&selection.table) else { return true };
         table.every_place.remove(&id);
         let drop_from = |entries: &mut HashMap<Vec<u8>, BTreeSet<InterestId>>, keys: &BTreeSet<Vec<u8>>| {
@@ -207,7 +229,18 @@ impl<A> InterestIndex<A> {
     pub fn len(&self) -> usize { self.interests.len() }
 
     /// The live interest `id`.
-    pub fn get(&self, id: InterestId) -> Option<&Selection> { self.interests.get(&id).map(|registered| &registered.selection) }
+    pub fn get(&self, id: InterestId) -> Option<&Selection> { self.target(id)?.selection() }
+
+    pub fn target(&self, id: InterestId) -> Option<&Target> {
+        self.interests.get(&id).map(|registered| &registered.target)
+    }
+
+    pub fn witnesses(&self) -> impl Iterator<Item = (InterestId, &rtdb_tx::typed::witness::WitnessEvidence, &ReaderScope)> {
+        self.interests.iter().filter_map(|(&id, registered)| match &registered.target {
+            Target::Selection(_) => None,
+            Target::Witnessed(witness) => Some((id, witness, &registered.admission.scope)),
+        })
+    }
 
     /// Each live interest's authority, ascending by id.
     pub fn authorities(&self) -> impl Iterator<Item = (InterestId, &A)> {
@@ -256,7 +289,8 @@ impl<A> InterestIndex<A> {
             ids
         }).unwrap_or_default();
         ids.into_iter().filter_map(move |id| {
-            self.interests.get(&id).map(|registered| (id, &registered.selection, &registered.admission.scope))
+            let registered = self.interests.get(&id)?;
+            Some((id, registered.target.selection()?, &registered.admission.scope))
         })
     }
 }
@@ -443,10 +477,10 @@ mod tests {
     fn a_request_reusing_an_interest_id_is_refused() {
         let interest = |id| proto::Interest {
             id,
-            selection: Some(proto::Selection { table: Some(proto::Table { schema: "public".into(), name: "items".into() }), ..Default::default() }),
+            target: Some(proto::interest::Target::Selection(proto::Selection { table: Some(proto::Table { schema: "public".into(), name: "items".into() }), ..Default::default() })),
         };
         assert_eq!(InterestIndex::of(&[interest(1), interest(2)], ReaderScope::Unrestricted).unwrap().len(), 2);
         assert!(InterestIndex::of(&[interest(1), interest(1)], ReaderScope::Unrestricted).is_err());
-        assert!(InterestIndex::of(&[proto::Interest { id: 3, selection: None }], ReaderScope::Unrestricted).is_err());
+        assert!(InterestIndex::of(&[proto::Interest { id: 3, target: None }], ReaderScope::Unrestricted).is_err());
     }
 }

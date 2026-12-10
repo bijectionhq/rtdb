@@ -15,7 +15,23 @@
     {
       "paths": ["rust/crates/tx/src/transact/adapter_resolve.rs"],
       "require": {
-        "the ordered judge matches authenticated witness evidence from complete commits": "(?s)Some\\(Ok\\(witness\\)\\) => witnessed_changes\\(view,.*?witness\\.check_context\\(head\\.basis\\.database_id\\(\\), incarnation, scope, now\\)\\.is_err\\(\\).*?let mut matcher = witness\\.footprint\\(\\)\\.matcher\\(Use::Unchanged\\);\\s*let first = commits\\.into_iter\\(\\)\\.find_map\\(\\|\\(position, writes\\)\\| \\{\\s*let new_member = !predicate\\.families\\.is_empty\\(\\).*?!witness\\.footprint\\(\\)\\.covers_place\\(&place\\).*?\\(matcher\\.commit\\(&writes, new_member, \\|_\\| true, \\|_\\| true\\) == Effect::Recheck\\)\\.then_some\\(Version\\(position\\)\\)"
+        "the ordered judge matches authenticated witness evidence from complete commits": "(?s)Some\\(Ok\\(witness\\)\\) => witnessed_changes\\(view, [^\\n]+Use::Unchanged\\)\\?,.*?Use::Unchanged => witness\\.check_context\\(head\\.basis\\.database_id\\(\\), incarnation, scope, now\\),\\s*\\};\\s*if context\\.is_err\\(\\).*?let mut matcher = witness\\.footprint\\(\\)\\.matcher\\(use_as\\);\\s*let first = commits\\.into_iter\\(\\)\\.find_map\\(\\|\\(position, writes\\)\\| \\{\\s*let new_member = !predicate\\.families\\.is_empty\\(\\).*?!witness\\.footprint\\(\\)\\.covers_place\\(&place\\).*?\\(matcher\\.commit\\(&writes, new_member, \\|_\\| true, \\|_\\| true\\) == Effect::Recheck\\)\\.then_some\\(Version\\(position\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/data-api/src/adapter.rs"
+      ],
+      "require": {
+        "live registration redeems the seal under its own authority before admitting its read": "(?s)async fn admit_witness\\([^}]+let admission = self\\.admit_authority\\(authority\\)\\.await\\?;.*?\\.read_tokens\\(\\)\\.open_witness\\(\\s*sealed, head\\.incarnation_at\\(head\\.cut\\(\\)\\.basis\\.position\\(\\)\\), &admission\\.scope, now,\\s*\\)\\.await\\.map_err\\(\\|error\\| refusal_of\\(&error\\)\\)\\?;\\s*attachment\\.adapter_live_witness\\(&head, &witness, &admission\\.scope, now\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve.rs"
+      ],
+      "require": {
+        "the live evaluator consumes the same ordered evidence with the live matcher": "witnessed_changes\\(view, &definitions\\(view\\)\\?, witness, scope, now, Use::Live\\)"
       }
     }
   ]

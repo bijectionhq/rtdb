@@ -140,6 +140,12 @@ entity TypedRead {
     -- An envelope over the size bound uses the whole-place dependency instead.
     -- A witnessed guard sends the sealed dependency unchanged.
     -- The unsharded decision authenticates it and judges ordered signed commits between its captured cut and the decision predecessor.
+    -- A live Changes interest can redeem the same dependency before the seal expires.
+    -- Its own effective read scope must match the seal at registration and renewal.
+    -- The unsharded live evaluator begins at the witness cut, including changes before registration that the feed cursor already passed.
+    -- The shared live matcher may invalidate the witness after a complete signed commit or when a matching row expires.
+    -- The invalidation carries the observation cut and consumes the registration, so the client reads and registers a replacement.
+    -- The invalidation exposes no row, score or posting data.
     -- Projection, visibility and erase invalidations require a new read.
     -- Single-owner selections of explicit places and families and non-staged section answers are eligible for this witness.
     -- An admitted write in a newly enumerated family member invalidates the witness of the previous enumeration.

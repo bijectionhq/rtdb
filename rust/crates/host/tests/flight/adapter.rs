@@ -1213,7 +1213,7 @@ mod writer_scope {
     async fn scoped_changes(client: &mut Data, epoch: u64, open: proto::ChangesOpen) -> changes_reply::Outcome {
         use proto::changes_command::Command;
         let open = proto::ChangesOpen { database: "tenant".into(), ..open };
-        let interest = proto::Interest { id: 1, selection: Some(proto::Selection { table: Some(table()), ..Default::default() }) };
+        let interest = proto::Interest { id: 1, target: Some(proto::interest::Target::Selection(proto::Selection { table: Some(table()), ..Default::default() })) };
         let authority = proto::InterestAuthority { writer_epoch: Some(epoch), ..Default::default() };
         let registration = proto::RegisterInterest { interest: Some(interest), authority: Some(authority) };
         let (commands, received) = futures::channel::mpsc::unbounded();

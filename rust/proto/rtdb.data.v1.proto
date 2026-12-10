@@ -1267,11 +1267,15 @@ message Selection {
   bool ids_only = 4;
 }
 
-// One interest: a selection under an id the client chooses, distinct among the
-// feed's live interests. Each event names the interest it matched.
+// One target under an id the client chooses, distinct among the feed's live
+// interests. SealedChanges accepts selection targets.
 message Interest {
   uint64 id = 1;
-  Selection selection = 2;
+  oneof target {
+    Selection selection = 2;
+    // The opaque bytes in ReadFootprint.derived, redeemed under InterestAuthority.
+    bytes witnessed = 3;
+  }
 }
 
 // Changes. Bidi, one stream per client process and database: the typed change
@@ -1476,7 +1480,15 @@ message ChangesReply {
     RestorableFloorsAdvanced floors_advanced = 9;
     // The durable collection boundary advanced. The feed goes on.
     RetainedFloorAdvanced retained_floor_advanced = 10;
+    WitnessInvalidated witness_invalidated = 11;
   }
+}
+
+// A witnessed read may have changed by observed. Carries no row data.
+// This consumes the interest. Read again and register the replacement witness.
+message WitnessInvalidated {
+  uint64 id = 1;
+  Cut observed = 2;
 }
 
 // The restorable floors of the feed's database rose: its own floor, or the

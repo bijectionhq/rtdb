@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 mod adapter_resolve;
-pub use adapter_resolve::{ADAPTER_RECEIPT_RETENTION, adapter_receipt_retention};
+pub use adapter_resolve::{ADAPTER_RECEIPT_RETENTION, adapter_receipt_retention, live_witness};
 mod candidate;
 mod outcome;
 pub(crate) mod decide;
@@ -40,6 +40,11 @@ pub use state::{
 pub mod system_tables;
 
 pub use frame::{Decision, Frame, GrantedTime, TxKey};
+
+pub enum LiveWitness {
+    Stable { expiry: Option<Timestamp> },
+    Invalidated,
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Window {
