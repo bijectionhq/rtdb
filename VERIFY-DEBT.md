@@ -48,6 +48,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `fix(read): require family admission for every typed capture` (er-mask, R52). Built: no. Run `cargo test --locked -p rtdb-host --test sealed_changes family_erasure_gates_lagging_held_and_sealed_reads`.
+
 - `feat(erasure): prune exact unit data-page searches by segment filter` (er-mask, R53). Built: no. Run `cargo test --locked -p rtdb-erasure --lib a_negative_segment_filter_only_excludes_exact_typed_data_targets` and `cargo test --locked -p rtdb-writer --test erasure_suite`.
 
 - `fix(read): bound shared family masks by the committed ledger mark` (er-mask, R52). Built: no. Run `cargo test --locked -p rtdb-fold-persisted --lib ledger::erase_ledger`.

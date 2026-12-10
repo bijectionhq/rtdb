@@ -11717,8 +11717,11 @@ class ShellTests(unittest.TestCase):
              "        }\n        self.confirm_linearizable().await\n    }",
              ("        }\n        Ok(())\n    }",)),
             ("a head read is captured only after the writer confirms it; a replica read only once its cut is applied",
-             "TypedCut::Head => self.handle.confirm_head_read().await?,",
-             ("TypedCut::Head => {}",)),
+             "TypedCut::Head => {\n                        self.handle.confirm_head_read().await?;",
+             ("TypedCut::Head => {",)),
+            ("a head read is captured only after the writer confirms it; a replica read only once its cut is applied",
+             "self.handle.admit_replica_read(None).await?\n                    }",
+             ("unmasked_admission\n                    }",)),
             ("a head read is captured only after the writer confirms it; a replica read only once its cut is applied",
              "TypedCut::AtLeast(min_cut) | TypedCut::ExactApplied(min_cut) => {",
              ("TypedCut::AtLeast(min_cut) => {",)),
@@ -11772,12 +11775,18 @@ class ShellTests(unittest.TestCase):
     def test_a_certified_replica_read_applies_admission_and_answers_at_its_exact_cut(self):
         law = "a certified replica read admits the live floor and family closure and must apply and select its exact cut"
         for original, replacements in (
-            ("Some(self.handle.admit_replica_read(Some(min_cut.position)).await?),", ("None,",)),
+            ("let admission = self.handle.admit_replica_read(Some(min_cut.position)).await?;", ("let admission = unchecked;",)),
             ("self.handle.admitted_head(min_cut.position, min_cut.until).await?;", ("",)),
             ("TypedCut::Exact(position) | TypedCut::ExactApplied(MinCut { position, .. }) => Some(position),",
              ("TypedCut::Exact(position) | TypedCut::ExactApplied(MinCut { position, .. }) => None,",)),
         ):
             self.check_rejected_replacements("certified-read-index", law, original, replacements)
+
+    def test_typed_delivery_cannot_capture_an_unmasked_head(self):
+        self.check_rejected_replacements(
+            "read-consistency", "typed delivery requires and applies the read admission before it holds the capture",
+            "let head = Arc::new(admission.mask(&head));", ("let head = Arc::new(head);",),
+        )
 
     def test_answer_guard_rejects_unsealed_evidence_and_unconditional_conflicts(self):
         shell = "answer-guard"

@@ -527,13 +527,17 @@ async fn family_erasure_gates_lagging_held_and_sealed_reads() {
         assert_eq!(bounded(at, min_cut).await.err().unwrap().code, rtdb_writer::errors::FAMILY_ERASE_UNRESOLVED);
     }
 
-    let child = cell.writer(child_db.0, 3).await;
-    child.confirm_read().await.unwrap();
+    let child = Arc::new(cell.writer(child_db.0, 3).await);
+    let live = rtdb_database::serving::PlacedDatabase::new(Arc::new(DatabaseHandle::open(Arc::clone(&child))), Arc::clone(&cell.memory));
+    let (fresh, _) = live.adapter_read(vec![query.clone()], None, AdapterReadEvidence::None,
+        &rtdb_value::labels::ReaderScope::Unrestricted, &cancellation).await.unwrap();
+    assert_eq!(fresh.answers[0].answer, Answer::Count(1));
     assert_eq!(follower.follower_head().unwrap().cut(), stale.cut());
     assert_eq!(bounded(Some(post_erased_pos), None).await.unwrap().0.answers[0].answer, Answer::Count(0));
     assert_eq!(bounded(None, Some(post_erased_pos)).await.unwrap().0.answers[0].answer, Answer::Count(1));
     assert_eq!(follower.check_erased_since(&stale, &held).await.unwrap_err().code, rtdb_fold_core::errors::ERASED_SINCE_BASIS);
     assert!(delivery.grant(&cancellation).await.is_err());
+    drop(live);
     child.park().await.unwrap();
     drop(child);
 

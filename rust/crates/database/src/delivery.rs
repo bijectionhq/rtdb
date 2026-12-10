@@ -151,7 +151,7 @@ impl PlaintextReleaseCheck for FamilyReadRelease {
 impl super::DatabaseHandle {
     /// Captures the held files and their delivery lease from the same head.
     pub fn protected_answer<T, F>(
-        self: &Arc<Self>, memory: Arc<MemoryBudget>, admission: Option<&ReadAdmission>,
+        self: &Arc<Self>, memory: Arc<MemoryBudget>, admission: &ReadAdmission,
         read: impl FnOnce(Arc<CapturedHead>, ReadContext) -> F,
     ) -> impl Future<Output = Result<(T, Arc<AnswerRead>)>>
     where
@@ -165,10 +165,7 @@ impl super::DatabaseHandle {
         let answer = Arc::new(AnswerRead::new(memory, monotonic, wall));
         async move {
             let head = self.current_head().await?;
-            let head = Arc::new(match admission {
-                Some(admitted) => admitted.mask(&head),
-                None => head,
-            });
+            let head = Arc::new(admission.mask(&head));
             let release = Arc::new(FamilyReadRelease { database: Arc::clone(self), basis: InflightBasis::of(&*head) });
             answer.0.track_release_check_until([0; 32], release, cutoff)?;
             let held = HeldView::new(head.clone());

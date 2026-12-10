@@ -14,7 +14,7 @@
         "rust/crates/database/src/serving.rs"
       ],
       "require": {
-        "a head read is captured only after the writer confirms it; a replica read only once its cut is applied": "(?s)async fn typed_read\\(.*?match at \\{\\s*TypedCut::Head => self\\.handle\\.confirm_head_read\\(\\)\\.await\\?,\\s*TypedCut::AtLeast\\(min_cut\\) \\| TypedCut::ExactApplied\\(min_cut\\) => \\{\\s*self\\.handle\\.admitted_head\\(min_cut\\.position, min_cut\\.until\\)\\.await\\?;\\s*\\}\\s*TypedCut::Exact\\(_\\) => \\{\\}\\s*\\}\\s*self\\.handle\\.protected_answer\\(",
+        "a head read is captured only after the writer confirms it; a replica read only once its cut is applied": "(?s)async fn typed_read\\(.*?let admission = match at \\{\\s*TypedCut::Head => \\{\\s*self\\.handle\\.confirm_head_read\\(\\)\\.await\\?;\\s*self\\.handle\\.admit_replica_read\\(None\\)\\.await\\?\\s*\\}\\s*TypedCut::Exact\\(position\\) => self\\.handle\\.admit_replica_read\\(Some\\(position\\)\\)\\.await\\?,\\s*TypedCut::AtLeast\\(min_cut\\) \\| TypedCut::ExactApplied\\(min_cut\\) => \\{\\s*let admission = self\\.handle\\.admit_replica_read\\(Some\\(min_cut\\.position\\)\\)\\.await\\?;\\s*self\\.handle\\.admitted_head\\(min_cut\\.position, min_cut\\.until\\)\\.await\\?;\\s*admission\\s*\\}\\s*\\};\\s*let admission = &admission;\\s*self\\.handle\\.protected_answer\\(",
         "a replica read answers at its own bound, never at the replica's head": "(?s)pub async fn adapter_read_replica\\(.*?let at = match read\\.cut\\(\\) \\{\\s*ReplicaCut::AtLeast\\(_\\) => TypedCut::AtLeast\\(min_cut\\),\\s*ReplicaCut::Exact\\(_\\) => TypedCut::ExactApplied\\(min_cut\\),\\s*ReplicaCut::Certified\\(basis\\) => \\{\\s*self\\.handle\\.require_follows\\(\\)\\?;\\s*if basis\\.database_id\\(\\) != self\\.database_id\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_fold_persisted::errors::FOREIGN_BASIS,[^\\n]+\\)\\);\\s*\\}\\s*TypedCut::ExactApplied\\(min_cut\\)\\s*\\}\\s*\\};"
       }
     },
@@ -40,6 +40,14 @@
       ],
       "require": {
         "a followed handle is handed out only for a bounded read": "pub async fn reader\\(&self, db_id: DatabaseId, _read: &ReplicaRead\\) -> Result<Arc<DatabaseHandle>> \\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/delivery.rs"
+      ],
+      "require": {
+        "typed delivery requires and applies the read admission before it holds the capture": "(?s)pub fn protected_answer<.*?admission: &ReadAdmission,.*?let head = Arc::new\\(admission\\.mask\\(&head\\)\\);.*?HeldView::new\\(head\\.clone\\(\\)\\)"
       }
     }
   ]

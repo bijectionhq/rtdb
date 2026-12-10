@@ -229,6 +229,9 @@ The adapter codec places readable before and put images in one Arrow stream per 
 ## The masking mark
 
 The shared erase-ledger reader bounds each admission by the masking mark it observed for that ledger.
+Plain, ranked and placed typed head reads use the same mask and floor admission as bounded typed reads.
+Head reads first confirm the writer, and bounded follower reads still wait for their selected cut.
+The typed plaintext delivery path requires the admission value before it can capture any rows.
 The mark commits the mask prefix even when storage already lists a later prepared entry.
 If the marked entry is missing, admission refuses.
 Concurrent refreshes of the same ledger can only advance the cached prefix.

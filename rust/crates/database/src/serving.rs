@@ -488,20 +488,18 @@ impl PlacedDatabase {
                     queries.iter().any(|query| !head.row_iids(&query.predicate.table.table_ref()).class().is_home())
                 };
                 let admission = match at {
-                    TypedCut::Head if ranked || placed => Some(self.handle.admit_replica_read(None).await?),
-                    TypedCut::Head => None,
-                    TypedCut::Exact(position) => Some(self.handle.admit_replica_read(Some(position)).await?),
-                    TypedCut::AtLeast(min_cut) | TypedCut::ExactApplied(min_cut) =>
-                        Some(self.handle.admit_replica_read(Some(min_cut.position)).await?),
-                };
-                let admission = admission.as_ref();
-                match at {
-                    TypedCut::Head => self.handle.confirm_head_read().await?,
-                    TypedCut::AtLeast(min_cut) | TypedCut::ExactApplied(min_cut) => {
-                        self.handle.admitted_head(min_cut.position, min_cut.until).await?;
+                    TypedCut::Head => {
+                        self.handle.confirm_head_read().await?;
+                        self.handle.admit_replica_read(None).await?
                     }
-                    TypedCut::Exact(_) => {}
-                }
+                    TypedCut::Exact(position) => self.handle.admit_replica_read(Some(position)).await?,
+                    TypedCut::AtLeast(min_cut) | TypedCut::ExactApplied(min_cut) => {
+                        let admission = self.handle.admit_replica_read(Some(min_cut.position)).await?;
+                        self.handle.admitted_head(min_cut.position, min_cut.until).await?;
+                        admission
+                    }
+                };
+                let admission = &admission;
                 self.handle.protected_answer(Arc::clone(&self.memory), admission, |head, read_ctx| async move {
                     let storage = self.storage.with_read_context(&read_ctx);
                     let exact = match at {
@@ -518,9 +516,7 @@ impl PlacedDatabase {
                         None => head.census_register().clone(),
                     };
                     let position = cut.basis.position();
-                    if let Some(admitted) = admission {
-                        admitted.require_cut(position)?;
-                    }
+                    admission.require_cut(position)?;
                     let (frame_digest, exact_seal) = if position == 0 {
                         (None, None)
                     } else {
@@ -535,7 +531,7 @@ impl PlacedDatabase {
                         self.handle.shard_reads().await?
                     } else { None };
                     let rows = read_typed_at(
-                        &head, &storage, &queries, cut, register, scope, shard_reads.as_ref().zip(admission),
+                        &head, &storage, &queries, cut, register, scope, shard_reads.as_ref().map(|reads| (reads, admission)),
                     ).await?;
                     Ok::<_, Anomaly>(crate::feeds::AdapterRows { frame_digest, exact_seal, ..rows })
                 }).await
