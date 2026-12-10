@@ -14,7 +14,7 @@ use rtdb_cell::records::{NameRecord, ServingScope};
 use rtdb_cell::registers::Registers;
 use rtdb_adapter_server::cell::lifecycle::PoolLifecycle;
 use rtdb_wire::admin::v1 as admin;
-use rtdb_native_api::deployment::DeploymentLifecycle;
+use rtdb_adapter_server::admin::deployment::DeploymentLifecycle;
 use rtdb_store::register::Pool;
 use rtdb_value::coord::DatabaseId;
 use rtdb_value::error::{Anomaly, ConflictKind, Kind, Result};

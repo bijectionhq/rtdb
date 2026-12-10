@@ -118,13 +118,13 @@ struct DeploymentAdministrators {
 }
 
 #[cfg(feature = "multi")]
-impl rtdb_native_api::deployment::DeploymentAdminAuthority<rtdb_auth::Principal> for DeploymentAdministrators {
+impl rtdb_adapter_server::admin::deployment::DeploymentAdminAuthority<rtdb_auth::Principal> for DeploymentAdministrators {
     fn authorize(
-        &self, principal: &rtdb_auth::Principal, action: rtdb_native_api::deployment::DeploymentAdminAction<'_>,
+        &self, principal: &rtdb_auth::Principal, action: rtdb_adapter_server::admin::deployment::DeploymentAdminAction<'_>,
     ) -> Result<()> {
         if principal.user_id().is_some_and(|user| {
             self.administrators.contains(user)
-                || matches!(action, rtdb_native_api::deployment::DeploymentAdminAction::Create { .. }) && self.creators.contains(user)
+                || matches!(action, rtdb_adapter_server::admin::deployment::DeploymentAdminAction::Create { .. }) && self.creators.contains(user)
         }) {
             return Ok(());
         }
@@ -137,11 +137,11 @@ impl rtdb_native_api::deployment::DeploymentAdminAuthority<rtdb_auth::Principal>
 pub(super) fn deployment_administrators(
     administrators: Option<Vec<Yaml>>,
     creators: Option<Vec<Yaml>>,
-) -> Result<Option<std::sync::Arc<dyn rtdb_native_api::deployment::DeploymentAdminAuthority<rtdb_auth::Principal>>>> {
+) -> Result<Option<std::sync::Arc<dyn rtdb_adapter_server::admin::deployment::DeploymentAdminAuthority<rtdb_auth::Principal>>>> {
     let administrators = deployment_principal_names("deploymentAdminPrincipals", administrators)?;
     let creators = deployment_principal_names("deploymentCreatePrincipals", creators)?;
     Ok((!administrators.is_empty() || !creators.is_empty()).then(|| {
-        std::sync::Arc::new(DeploymentAdministrators { administrators, creators }) as std::sync::Arc<dyn rtdb_native_api::deployment::DeploymentAdminAuthority<rtdb_auth::Principal>>
+        std::sync::Arc::new(DeploymentAdministrators { administrators, creators }) as std::sync::Arc<dyn rtdb_adapter_server::admin::deployment::DeploymentAdminAuthority<rtdb_auth::Principal>>
     }))
 }
 

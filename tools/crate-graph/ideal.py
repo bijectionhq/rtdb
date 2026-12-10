@@ -87,12 +87,12 @@ USES = {
     'auth': 'outbound trust',
     'session': 'auth database keys log tx',
     'adapter-api': 'trust',
-    'adapter-server': 'grpc native-api trust log net tx',  # Peer relays carry NetStream.
+    'adapter-server': 'grpc trust log net tx',  # Peer relays carry NetStream.
     'shard-api': 'tx writer',
     'flight-sql': 'grpc net outbound trust',
     'pgwire': 'net',  # NetStream carries PostgreSQL and performs SSLRequest TLS upgrades.
     'grpc': 'tx',
-    'native-api': 'grpc trust keys tx',
+    'native-api': 'grpc keys tx',
     'deploy': 'cloud-identity host',
     'ffi': 'deploy host',
     'cli': 'deploy host',

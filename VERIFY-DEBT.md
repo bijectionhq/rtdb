@@ -1652,6 +1652,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 - `tidy(session): use the database attachment refusal owner` (r1-grpc). Built: no. From the repository root, run `cargo test --locked -p rtdb-session --lib attachment` and `cargo test --locked -p rtdb-host --features multi --test session_serving`.
 
+- `tidy(adapter): place administration ports with their bindings` (r1-grpc). Built: no. From the repository root, run `cargo test --locked -p rtdb-adapter-server --lib admin` and `cargo test --locked -p rtdb-host --features multi --test flight deployment`.
+
 ## Regressions
 
 - Resolved by deletion (`refactor(db,conformance,tools)!: delete the classic replication crate`, eg-s6/b2): flight-sql Store Append returning Internal "Source reader did not advance" lived in `replication/src/driver/intake.rs`, which no longer exists, and no node runs the classic intake.

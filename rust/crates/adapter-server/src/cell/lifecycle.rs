@@ -350,7 +350,7 @@ impl PoolLifecycle {
 }
 
 #[async_trait::async_trait]
-impl rtdb_native_api::deployment::DeploymentLifecycle for PoolLifecycle {
+impl crate::admin::deployment::DeploymentLifecycle for PoolLifecycle {
     async fn create_deployment(&self, request: admin::CreateDeploymentRequest) -> Result<admin::Deployment> {
         let caller = CallerScope::Pool { principal: "deployment".into(), pool: self.pool.clone() };
         match self.api.create_deployment(&caller, &request).await {

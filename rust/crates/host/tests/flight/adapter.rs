@@ -751,11 +751,11 @@ mod pool_desk {
 #[derive(Debug)]
 struct Administrators;
 
-impl rtdb_native_api::deployment::DeploymentAdminAuthority<rtdb_auth::Principal> for Administrators {
-    fn authorize(&self, principal: &rtdb_auth::Principal, action: rtdb_native_api::deployment::DeploymentAdminAction<'_>) -> rtdb_value::error::Result<()> {
+impl rtdb_adapter_server::admin::deployment::DeploymentAdminAuthority<rtdb_auth::Principal> for Administrators {
+    fn authorize(&self, principal: &rtdb_auth::Principal, action: rtdb_adapter_server::admin::deployment::DeploymentAdminAction<'_>) -> rtdb_value::error::Result<()> {
         assert_eq!(principal.user_id(), Some("xtdb"));
         assert!(matches!(action,
-            rtdb_native_api::deployment::DeploymentAdminAction::Create { deployment: "ledger" } | rtdb_native_api::deployment::DeploymentAdminAction::Delete { deployment: "ledger" }));
+            rtdb_adapter_server::admin::deployment::DeploymentAdminAction::Create { deployment: "ledger" } | rtdb_adapter_server::admin::deployment::DeploymentAdminAction::Delete { deployment: "ledger" }));
         Ok(())
     }
 }

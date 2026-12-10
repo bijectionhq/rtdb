@@ -8,6 +8,9 @@
 
 pub mod root_admin;
 
+pub mod deployment;
+pub mod grant_roots;
+
 use std::{
     convert::Infallible,
     future::Future,
@@ -17,7 +20,7 @@ use std::{
 };
 
 use rtdb_auth::Principal;
-use rtdb_native_api::deployment::{DeploymentAdminAction, DeploymentAdminAuthority, DeploymentLifecycle as _, deployment_id};
+use crate::admin::deployment::{DeploymentAdminAction, DeploymentAdminAuthority, DeploymentLifecycle as _, deployment_id};
 use rtdb_grpc::admission::{Admitted, AdmittedRoutes, Route};
 use rtdb_wire::admin::v1 as proto;
 use rtdb_adapter_api::admin_paths;

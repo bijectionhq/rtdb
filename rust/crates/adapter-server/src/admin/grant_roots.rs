@@ -7,7 +7,7 @@ use tonic::Status;
 
 use rtdb_wire::admin::v1 as proto;
 
-use crate::deployment::decode_admin_body;
+use super::deployment::decode_admin_body;
 
 const REGISTER: &str = "rtdb.admin.v1.RegisterGrantRoot";
 const REMOVE: &str = "rtdb.admin.v1.RemoveGrantRoot";

@@ -8,7 +8,7 @@ use rtdb_cell::membership::{
 use rtdb_cell::peer::{self, Dialer};
 use rtdb_cell::records::{ControlRecords, MemberRole};
 use rtdb_cell::registers::Registers;
-use rtdb_native_api::grant_roots::GrantRootAdmin;
+use rtdb_adapter_server::admin::grant_roots::GrantRootAdmin;
 use rtdb_store::register::{Cell, NodeId, Pool};
 use rtdb_value::error::{Anomaly, Result};
 

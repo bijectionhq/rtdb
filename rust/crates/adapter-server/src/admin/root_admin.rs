@@ -14,7 +14,7 @@ use std::{
 
 use futures::{Future, StreamExt};
 use rtdb_net::NetStream;
-use rtdb_native_api::grant_roots::{self, GrantRootAdmin};
+use crate::admin::grant_roots::{self, GrantRootAdmin};
 
 use rtdb_adapter_api::admin_paths;
 use rtdb_wire::admin::v1 as proto;
