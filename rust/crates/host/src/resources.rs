@@ -6,6 +6,46 @@ use rtdb_read_tiers::DiskCache;
 
 use crate::config::NodeConfiguration;
 
+/// Passive due adapter over the same source-kind registry the node uses for ingestion.
+#[cfg(feature = "multi")]
+pub struct SourceDues(pub Arc<rtdb_source::SourceKinds>);
+
+#[cfg(feature = "multi")]
+#[async_trait::async_trait]
+impl rtdb_cell::due_runner::SourceDuePort for SourceDues {
+    async fn probe_source(
+        &self,
+        demand: &rtdb_source_state::SourceDemand,
+    ) -> std::result::Result<rtdb_cell::due_runner::SourceProbeOutcome, rtdb_cell::due_runner::UpstreamOutage> {
+        use rtdb_cell::due_runner::{SourceProbeOutcome, UpstreamOutage};
+        use rtdb_source::ProbeOutcome;
+
+        match self.0.probe(demand).await {
+            Ok(ProbeOutcome::Pending) => Ok(SourceProbeOutcome::Pending),
+            Ok(ProbeOutcome::Quiet) => Ok(SourceProbeOutcome::Quiet),
+            Err(outage) => {
+                let evidence = rtdb_source_state::Evidence::from(outage);
+                Err(UpstreamOutage { site: evidence.site.to_string(), cause: evidence.detail.to_string() })
+            }
+        }
+    }
+
+    async fn release_lease(
+        &self,
+        pending: &rtdb_source_state::PendingRelease,
+    ) -> std::result::Result<rtdb_cell::due_runner::LeaseReleaseOutcome, String> {
+        use rtdb_cell::due_runner::LeaseReleaseOutcome;
+        use rtdb_source::LeaseReleaseOutcome as Released;
+
+        match self.0.release(pending).await {
+            Ok(Released::Released) => Ok(LeaseReleaseOutcome::Released),
+            Ok(Released::AlreadyGone) => Ok(LeaseReleaseOutcome::AlreadyGone),
+            Ok(Released::StillHeld(evidence)) => Ok(LeaseReleaseOutcome::StillHeld { detail: evidence.to_string() }),
+            Err(outage) => Err(outage.to_string()),
+        }
+    }
+}
+
 /// Opens the disk cache `config` names, with its metric registration; the caller closes the cache once its readers join.
 pub(crate) fn open_disk_cache(
     config: &NodeConfiguration, memory: &Arc<MemoryBudget>, metrics: &Arc<Registry>, monotonic: Arc<dyn rtdb_effects::Monotonic>,
@@ -127,7 +167,7 @@ pub fn source_kinds(
     effects: &rtdb_effects::Effects,
     egress: rtdb_outbound::EgressPolicy,
     network: Arc<dyn rtdb_net::Network>,
-) -> Arc<dyn rtdb_tx::ingest::SourceRuntime> {
+) -> Arc<rtdb_source::SourceKinds> {
     source_runtime_with(default_source_kinds(), credentials, effects, egress, network, logged_incidents())
 }
 
@@ -140,7 +180,7 @@ pub(crate) fn source_runtime_with(
     egress: rtdb_outbound::EgressPolicy,
     network: Arc<dyn rtdb_net::Network>,
     incidents: Arc<dyn rtdb_observe::IncidentSink>,
-) -> Arc<dyn rtdb_tx::ingest::SourceRuntime> {
+) -> Arc<rtdb_source::SourceKinds> {
     let registry = rtdb_source::SourceKinds::new(
         kinds,
         Arc::clone(effects.monotonic()),

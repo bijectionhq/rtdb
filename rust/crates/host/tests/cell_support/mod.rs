@@ -342,6 +342,7 @@ impl Cell {
             registers: self.registers.clone(),
             logs: LifecycleLogs { pools: Arc::clone(&logs), parent_roots: Some(parent_roots) },
             databases: Arc::clone(&databases) as Arc<dyn WriterDatabases>,
+            source_dues: Arc::new(rtdb_host::SourceDues(Arc::clone(&sources))),
             sources,
             attachments: Arc::new(server.node().clone()),
             // No peer listener: a planned move's dial to this address fails, and the database fails over after `q`.

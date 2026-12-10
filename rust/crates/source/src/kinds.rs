@@ -11,7 +11,7 @@ use rtdb_outbound::External;
 use rtdb_record_decode::{Decoder, RawRecord};
 use rtdb_source_state::{
     Cursor, Evidence, EvidenceDetail, FrontierFixed, KafkaSite, OwnedBinding, PendingRelease,
-    PgSite, RtdbCheck, SourceBinding, SourceKindId, UpstreamLease,
+    PgSite, RtdbCheck, SourceDemand, SourceKindId, UpstreamLease,
 };
 use rtdb_tx::ingest::CommittedThrough;
 use rtdb_value::timestamp::Timestamp;
@@ -252,7 +252,7 @@ impl SourceKinds {
 
     /// The ONE probe entry point (Pass F M21, X12'''').
     ///
-    /// - If `binding` is not an owned running binding, answers `Quiet`.
+    /// - If the demand names a non-running binding, answers `Quiet`.
     /// - If the kind is not installed on this node, answers `Pending` (fail toward waking so the
     ///   node/placement surfaces `KindNotInstalled`).
     /// - If `probe_owes_unresumable_snapshot` holds (kind `snapshot_resumable == false` and the
@@ -261,12 +261,10 @@ impl SourceKinds {
     /// - Otherwise dereferences the credential and dispatches to `kind.probe`.
     pub async fn probe(
         &self,
-        binding: &SourceBinding,
-        cursor: Option<&Cursor>,
+        demand: &SourceDemand,
     ) -> std::result::Result<ProbeOutcome, UpstreamOutage> {
-        let SourceBinding::Owned(owned) = binding else {
-            return Ok(ProbeOutcome::Quiet);
-        };
+        let owned = demand.binding();
+        let cursor = demand.cursor();
         if owned.state != rtdb_source_state::OwnedBindingState::Running {
             return Ok(ProbeOutcome::Quiet);
         }

@@ -582,7 +582,7 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
-    use crate::due::{DuePurpose, PendingRelease, Release};
+    use crate::due::{DuePurpose, Release, lease_test_release};
     use crate::lifecycle::desk::{DropScope, IdClaim, LifecycleAct};
     use crate::records::{DatabaseClass, ForkDiscard, ForkDisposition};
     use crate::lifecycle::restore_points::RestorePoints;
@@ -928,12 +928,7 @@ mod tests {
 
         // Equivocation during a drop aborts before End and records quarantine in Standing + evidence.
         *trace.equivocate_next.lock() = true;
-        let dropped_set = DueSet::from_iter([DuePurpose::LeaseRelease(Release::AtEnd(PendingRelease {
-            generation: 1,
-            source_kind: "postgres".into(),
-            credential_ref: "c".into(),
-            lease: vec![1],
-        }))]);
+        let dropped_set = DueSet::from_iter([DuePurpose::LeaseRelease(Release::AtEnd(lease_test_release(db, 1)))]);
         let drop_plan = SealPlan::for_drop(
             &DueSet::empty(),
             dropped_set,

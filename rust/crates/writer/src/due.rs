@@ -11,23 +11,10 @@ use std::future::Future;
 use std::pin::Pin;
 
 pub use rtdb_fold_persisted::row_deadlines::DueTarget;
+pub use rtdb_source_state::{PendingRelease, SourceDemand};
 use rtdb_value::{error::Result, id::TableRef};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
-
-/// Opaque pending lease release handed from pass F's `SourceRegister` through `derive` to the
-/// cell's `DueRunner` (cross-pass X7-c, X7-k, X7-r).
-///
-/// Keyed by `generation`, which pass F never mints twice in one database. Records its own
-/// `credential_ref` so it survives an unbind or replacing bind with a different credential.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct PendingRelease {
-    pub generation: u64,
-    pub source_kind: String,
-    pub credential_ref: String,
-    pub lease: Vec<u8>,
-}
 
 /// Sealed lease-release purpose arm in C's due vocabulary, matched exhaustively by the cell's
 /// `DueRunner` (cross-pass X7-r, X7-r').
@@ -42,7 +29,7 @@ pub enum Release {
 impl Release {
     pub const fn generation(&self) -> u64 {
         match self {
-            Self::Superseded(pending) | Self::AtEnd(pending) => pending.generation,
+            Self::Superseded(pending) | Self::AtEnd(pending) => pending.lease.generation,
         }
     }
 
@@ -66,15 +53,6 @@ impl Release {
             (Self::AtEnd(p), Self::AtEnd(_)) => Self::AtEnd(p),
         }
     }
-}
-
-/// Source wake demand derived only under [`Disposition::Parked`] for a runnable binding (T11a, X12).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct SourceDemand {
-    pub upstream_id: String,
-    pub binding: Vec<u8>,
-    pub cursor: Vec<u8>,
 }
 
 /// Kept per binding Amendment 7 (overriding Pass C's deletion): one row deadline slot on the Store
@@ -197,7 +175,7 @@ impl DuePurpose {
             Self::Collect { .. } => DueKey::Collect,
             Self::PinExpiry { .. } => DueKey::PinExpiry,
             Self::RowExpiry { .. } => DueKey::RowExpiry,
-            Self::Source(demand) => DueKey::Source { upstream_id: demand.upstream_id.clone() },
+            Self::Source(demand) => DueKey::Source { upstream_id: demand.upstream_key() },
             Self::LeaseRelease(release) => DueKey::LeaseRelease { generation: release.generation() },
             Self::RowDeadline(row) => DueKey::RowDeadline {
                 table: row.table.clone(),
@@ -230,9 +208,7 @@ impl DuePurpose {
             (Self::PinExpiry { at_micros: a }, Self::PinExpiry { at_micros: b }) => {
                 Self::PinExpiry { at_micros: a.min(b) }
             }
-            (Self::Source(a), Self::Source(b)) => {
-                if a.cursor <= b.cursor { Self::Source(a) } else { Self::Source(b) }
-            }
+            (Self::Source(a), Self::Source(b)) => Self::Source(a.join(b)),
             (Self::LeaseRelease(a), Self::LeaseRelease(b)) => Self::LeaseRelease(a.join(b)),
             (Self::RowDeadline(a), Self::RowDeadline(b)) => {
                 if a.at_micros <= b.at_micros { Self::RowDeadline(a) } else { Self::RowDeadline(b) }
@@ -621,14 +597,32 @@ pub trait DueReporter: Send + Sync {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rtdb_source_state::{CredentialRef, Cursor, Frontier, LaneCursor, MapperSpec, Mark, SourceFoldContext, SourceKindId, SourceRegister, SourceSection, UpstreamId, UpstreamLease};
 
     fn release(generation: u64) -> PendingRelease {
         PendingRelease {
-            generation,
-            source_kind: "postgres".into(),
-            credential_ref: format!("cred-{generation}"),
-            lease: vec![generation as u8],
+            kind: SourceKindId::Postgres,
+            credential: CredentialRef::new(format!("cred-{generation}")).unwrap(),
+            lease: UpstreamLease::postgres_slot([1; 16], generation),
         }
+    }
+
+    fn source(at: u64) -> SourceDemand {
+        let upstream = UpstreamId::postgres("system", "db").unwrap();
+        let database_id = [1; 16];
+        let register = SourceRegister::default().apply_section(&SourceSection::Bind {
+            kind: SourceKindId::Postgres,
+            settings: vec![],
+            credential: CredentialRef::new("source").unwrap(),
+            decode_env: Default::default(),
+            mapper: MapperSpec::mirror(vec![]),
+            refusal_policy: Default::default(),
+            cursor: Some(Cursor::single(upstream.clone(), LaneCursor::Through(Mark::stream(at)))),
+            frontier: Some(Frontier::postgres(upstream.clone(), 1).unwrap()),
+            upstream: Some(upstream),
+            from_start: false,
+        }, SourceFoldContext { database_id, record_position: 1 }).unwrap();
+        SourceDemand::from_register(&register, database_id).unwrap()
     }
 
     #[test]
@@ -640,13 +634,15 @@ mod tests {
 
     #[test]
     fn equal_covers_join_toward_firing_and_higher_exact_supersedes() {
+        let lower = DuePurpose::Source(source(2));
+        let source_key = lower.key();
         let a = DueSet::from_iter([
-            DuePurpose::Source(SourceDemand { upstream_id: "u1".into(), binding: vec![1], cursor: vec![0, 5] }),
+            DuePurpose::Source(source(5)),
             DuePurpose::LeaseRelease(Release::AtEnd(release(7))),
             DuePurpose::App(AppDue { at_micros: 500, opaque: vec![1] }),
         ]);
         let b = DueSet::from_iter([
-            DuePurpose::Source(SourceDemand { upstream_id: "u1".into(), binding: vec![1], cursor: vec![0, 2] }),
+            lower.clone(),
             DuePurpose::LeaseRelease(Release::Superseded(release(7))),
             DuePurpose::App(AppDue { at_micros: 200, opaque: vec![2] }),
         ]);
@@ -660,8 +656,8 @@ mod tests {
         assert!(superseded.is_empty());
         let map = merged.by_key();
         assert_eq!(
-            map.get(&DueKey::Source { upstream_id: "u1".into() }),
-            Some(&DuePurpose::Source(SourceDemand { upstream_id: "u1".into(), binding: vec![1], cursor: vec![0, 2] })),
+            map.get(&source_key),
+            Some(&lower),
             "lower cursor wins"
         );
         assert_eq!(
@@ -682,7 +678,7 @@ mod tests {
         else {
             panic!("exact report must supersede cover");
         };
-        assert!(superseded.contains(&DueKey::Source { upstream_id: "u1".into() }));
+        assert!(superseded.contains(&source_key));
         assert!(superseded.contains(&DueKey::App));
 
         // A losing racer's cover arriving after the winner's exact is ignored.
@@ -694,10 +690,12 @@ mod tests {
 
     #[test]
     fn derive_respects_dispositions_x7_releases_and_amendment_7_row_deadlines() {
+        let demand = source(2);
+        let source_key = DuePurpose::Source(demand.clone()).key();
         let input = DeriveInput {
             has_open_erase: true,
             erase_due_micros: Some(100),
-            runnable_source: Some(SourceDemand { upstream_id: "pg".into(), binding: vec![1], cursor: vec![2] }),
+            runnable_source: Some(demand),
             pending_releases: vec![release(1)],
             final_lease_release: Some(release(2)),
             row_deadlines: vec![RowDeadlineDue {
@@ -714,7 +712,7 @@ mod tests {
         };
 
         let serving = derive(&input, Disposition::Serving).by_key();
-        assert!(!serving.contains_key(&DueKey::Source { upstream_id: "pg".into() }), "Serving omits Source");
+        assert!(!serving.contains_key(&source_key), "Serving omits Source");
         assert!(serving.contains_key(&DueKey::LeaseRelease { generation: 1 }));
         assert!(!serving.contains_key(&DueKey::LeaseRelease { generation: 2 }));
         assert!(serving.contains_key(&DueKey::RowDeadline {
@@ -724,7 +722,7 @@ mod tests {
         }));
 
         let parked = derive(&input, Disposition::Parked).by_key();
-        assert!(parked.contains_key(&DueKey::Source { upstream_id: "pg".into() }), "Parked includes Source");
+        assert!(parked.contains_key(&source_key), "Parked includes Source");
 
         let dropped = derive(&input, Disposition::Ended(EndDisposition::Dropped)).by_key();
         assert_eq!(
@@ -736,7 +734,7 @@ mod tests {
             Some(&DuePurpose::LeaseRelease(Release::AtEnd(release(2))))
         );
         assert!(dropped.contains_key(&DueKey::Dispose));
-        assert!(!dropped.contains_key(&DueKey::Source { upstream_id: "pg".into() }));
+        assert!(!dropped.contains_key(&source_key));
         assert!(!dropped.contains_key(&DueKey::App));
 
         assert!(derive(&input, Disposition::Ended(EndDisposition::Moved)).is_empty());

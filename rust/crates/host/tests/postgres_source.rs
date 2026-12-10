@@ -12,6 +12,7 @@ use rtdb_outbound::{NonZeroTimeout, TransportSecurity};
 use rtdb_source::PgCredential;
 use rtdb_source_postgres::PgSourceSettings;
 use rtdb_source_state::{CredentialRef, MapperSpec, SourceKindId};
+use rtdb_tx::ingest::SourceRuntime;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 const SOURCE_CREDENTIAL: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb/source-credential", rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid));
 

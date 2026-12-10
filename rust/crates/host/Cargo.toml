@@ -10,7 +10,7 @@ publish.workspace = true
 [features]
 default = []
 hosted = ["multi", "dep:rtdb-blob", "dep:rtdb-edge", "dep:rtdb-log", "rtdb-log/memory", "dep:rtdb-store", "dep:logkeeper", "dep:logkeeper-contract", "dep:logkeeper-proto"]
-multi = ["dep:rtdb-fold-core", "dep:rtdb-keys", "dep:rtdb-store-fs", "dep:rtdb-unit-store", "dep:rtdb-erasure", "dep:rtdb-adapter-server", "dep:rtdb-native-api", "rtdb-flight-sql/multi", "dep:rtdb-writer", "dep:rtdb-shard", "dep:rtdb-shard-api", "dep:rtdb-maintenance", "dep:rtdb-identity", "dep:rtdb-source"]
+multi = ["dep:rtdb-fold-core", "dep:rtdb-keys", "dep:rtdb-store-fs", "dep:rtdb-unit-store", "dep:rtdb-erasure", "dep:rtdb-adapter-server", "dep:rtdb-native-api", "rtdb-flight-sql/multi", "dep:rtdb-writer", "dep:rtdb-shard", "dep:rtdb-shard-api", "dep:rtdb-maintenance", "dep:rtdb-identity", "dep:rtdb-source", "dep:rtdb-source-state"]
 kafka-connect = ["source-kafka"]
 source-kafka = ["multi", "dep:rtdb-source", "dep:rtdb-source-kafka"]
 pg-source = ["source-postgres"]
@@ -58,6 +58,7 @@ aws-sdk-cloudwatch = { version = "=1.136.0", default-features = false, features 
 serde.workspace = true
 rtdb-outbound.workspace = true
 rtdb-source = { workspace = true, optional = true }
+rtdb-source-state = { workspace = true, optional = true }
 rtdb-source-kafka = { workspace = true, optional = true }
 rtdb-source-postgres = { workspace = true, optional = true }
 rtdb-writer = { workspace = true, optional = true }

@@ -11,7 +11,6 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_tx::ingest::SourceRuntime;
 use rtdb_cell::registers::Registers;
 use rtdb_identity::{NodeIdentity, Standing, PeerPolicy};
 use crate::driver::{Addresses, HostDriver, Supervision};
@@ -262,7 +261,7 @@ struct NodeSettings {
     /// Whether this node's writers compact their own databases; off when the pool has workers.
     local_compaction: bool,
     /// The source runtime installed on this node's writers.
-    sources: Arc<dyn SourceRuntime>,
+    sources: Arc<rtdb_source::SourceKinds>,
     agent: AgentOptions,
     history_policy: rtdb_cell::records::HistoryPolicy,
     pool_class: Option<rtdb_cell::pool_envelope::PoolClass>,
@@ -658,12 +657,14 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
         attachments = attachments.with_anchor_router(Arc::new(requests));
     }
     let shard_buffers = databases.opener().buffers();
+    let source_dues = Arc::new(crate::resources::SourceDues(Arc::clone(&settings.sources)));
     let agent = Agent::new(AgentParts {
         network: settings.network.clone(),
         monotonic: Arc::clone(effects.monotonic()),
         wall: Arc::clone(effects.wall()),
         identity: settings.identity.clone(), registers: settings.registers.clone(),
-        logs: settings.logs, databases, sources: settings.sources, attachments: Arc::new(attachments), addr: addr.clone(), standing: settings.standing,
+        logs: settings.logs, databases, sources: settings.sources, source_dues,
+        attachments: Arc::new(attachments), addr: addr.clone(), standing: settings.standing,
         options: agent_options,
     })?;
     let _ = adapter.agent.set(Arc::downgrade(&agent));

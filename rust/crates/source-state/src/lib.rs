@@ -5,6 +5,7 @@
 pub mod binding;
 pub mod credential;
 pub mod decode_env;
+mod demand;
 pub mod fault_state;
 pub mod kind;
 pub mod position;
@@ -25,6 +26,7 @@ pub use binding::{
 };
 pub use credential::CredentialRef;
 pub use decode_env::{Charset, DecodeEnvironment, ReaderSchema, RefusalPolicy};
+pub use demand::SourceDemand;
 pub use fault_state::{
     ApplyStatus, Evidence, EvidenceDetail, FaultSite, HaltedReason, KafkaSite, PgSite, RefusalCode,
     RefusalSummary, RtdbCheck,

@@ -834,8 +834,7 @@ struct RecordingSourceDue {
 impl rtdb_cell::due_runner::SourceDuePort for RecordingSourceDue {
     async fn probe_source(
         &self,
-        _binding: &[u8],
-        _cursor: &[u8],
+        _demand: &rtdb_cell::due::SourceDemand,
     ) -> std::result::Result<rtdb_cell::due_runner::SourceProbeOutcome, rtdb_cell::due_runner::UpstreamOutage> {
         self.probe_result
             .lock()
@@ -847,7 +846,7 @@ impl rtdb_cell::due_runner::SourceDuePort for RecordingSourceDue {
         &self,
         pending: &rtdb_cell::due::PendingRelease,
     ) -> std::result::Result<rtdb_cell::due_runner::LeaseReleaseOutcome, String> {
-        self.releases.lock().push(pending.generation);
+        self.releases.lock().push(pending.lease.generation);
         Ok(rtdb_cell::due_runner::LeaseReleaseOutcome::Released)
     }
 }
@@ -1042,7 +1041,12 @@ async fn node_due_executor_classifies_heads_gates_leases_defers_suspended_rows_a
     assert_eq!(executor.head_state(missing_db).await.unwrap(), HeadFireState::OtherEnd);
 
     // X7-r': Superseded fires against a hot head without waking; AtEnd fires only on EndDropped.
-    let pending = PendingRelease { generation: 7, source_kind: "postgres".into(), credential_ref: "c".into(), lease: vec![1] };
+    use rtdb_source_state::{CredentialRef, MapperSpec, SourceFoldContext, SourceKindId, SourceRegister, SourceSection, UpstreamLease};
+    let pending = PendingRelease {
+        kind: SourceKindId::Postgres,
+        credential: CredentialRef::new("c").unwrap(),
+        lease: UpstreamLease::postgres_slot(*dropped_db.0.as_bytes(), 7),
+    };
     assert_eq!(runner.fire_purpose(hot_db, &DuePurpose::LeaseRelease(Release::Superseded(pending.clone()))).await.unwrap(), FireOutcome::Done);
     assert_eq!(*sources.releases.lock(), vec![7]);
     assert!(heads.wakes.lock().is_empty());
@@ -1067,7 +1071,20 @@ async fn node_due_executor_classifies_heads_gates_leases_defers_suspended_rows_a
     assert!(!executor.wake_if_cold(dropped_db).await.unwrap());
     assert!(heads.wakes.lock().is_empty());
 
-    let demand = SourceDemand { upstream_id: "pg".into(), binding: vec![1], cursor: vec![2] };
+    let database_id = *cold_db.0.as_bytes();
+    let source = SourceRegister::default().apply_section(&SourceSection::Bind {
+        kind: SourceKindId::Postgres,
+        settings: vec![],
+        credential: CredentialRef::new("c").unwrap(),
+        decode_env: Default::default(),
+        mapper: MapperSpec::mirror(vec![]),
+        refusal_policy: Default::default(),
+        cursor: None,
+        frontier: None,
+        upstream: None,
+        from_start: true,
+    }, SourceFoldContext { database_id, record_position: 1 }).unwrap();
+    let demand = SourceDemand::from_register(&source, database_id).unwrap();
     let pos = ReportPosition::sealed(2, 10);
     runner.apply_report(cold_db, pos, DueSet::from_iter([DuePurpose::Source(demand.clone())])).await.unwrap();
     assert_eq!(runner.fire_purpose(cold_db, &DuePurpose::Source(demand)).await.unwrap(), FireOutcome::Done);

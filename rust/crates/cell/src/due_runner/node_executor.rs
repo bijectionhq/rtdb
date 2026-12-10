@@ -23,7 +23,7 @@ use crate::databases::WriterDatabases;
 use rtdb_writer::reclaim::DomainReclaim as _;
 use rtdb_shard::WriterShards as _;
 use crate::decide::{Outcome, Place};
-use crate::due::{AppDue, DuePurpose, DueTarget, PendingRelease, RowDeadlineDue};
+use crate::due::{AppDue, DuePurpose, DueTarget, PendingRelease, RowDeadlineDue, SourceDemand};
 use crate::due_queue::SegmentSubject;
 use crate::lifecycle::acts::LifecycleActs;
 use crate::lifecycle::seats::SeatKind;
@@ -43,8 +43,7 @@ use rtdb_log::time::fresh_nonce;
 pub trait SourceDuePort: Send + Sync {
     async fn probe_source(
         &self,
-        binding: &[u8],
-        cursor: &[u8],
+        demand: &SourceDemand,
     ) -> std::result::Result<SourceProbeOutcome, UpstreamOutage>;
 
     async fn release_lease(
@@ -64,8 +63,7 @@ pub struct NoSourceDuePort;
 impl SourceDuePort for NoSourceDuePort {
     async fn probe_source(
         &self,
-        _binding: &[u8],
-        _cursor: &[u8],
+        _demand: &SourceDemand,
     ) -> std::result::Result<SourceProbeOutcome, UpstreamOutage> {
         Ok(SourceProbeOutcome::Pending)
     }
@@ -74,7 +72,7 @@ impl SourceDuePort for NoSourceDuePort {
         &self,
         pending: &PendingRelease,
     ) -> std::result::Result<LeaseReleaseOutcome, String> {
-        Err(format!("No source kinds installed to release {} lease generation {}", pending.source_kind, pending.generation))
+        Err(format!("No source kinds installed to release {} lease generation {}", pending.kind, pending.lease.generation))
     }
 }
 
@@ -856,10 +854,9 @@ impl DueExecutor for NodeDueExecutor {
 
     async fn probe_source(
         &self,
-        binding: &[u8],
-        cursor: &[u8],
+        demand: &SourceDemand,
     ) -> std::result::Result<SourceProbeOutcome, UpstreamOutage> {
-        self.sources.probe_source(binding, cursor).await
+        self.sources.probe_source(demand).await
     }
 
     async fn release_lease(

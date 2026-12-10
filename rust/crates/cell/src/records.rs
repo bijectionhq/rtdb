@@ -2397,11 +2397,9 @@ mod tests {
         let pool = Pool::new("p1");
         let db = Db(Uuid::from_u128(42));
 
-        let cover = DueSet::from_iter([crate::due::DuePurpose::Source(crate::due::SourceDemand {
-            upstream_id: "pg1".into(),
-            binding: vec![1],
-            cursor: vec![9],
-        })]);
+        let source = crate::due::DuePurpose::Source(crate::due::source_test_demand(db));
+        let source_key = source.key();
+        let cover = DueSet::from_iter([source]);
         let applied = records.apply_due_report(&pool, db, ReportPosition::cover(2), cover).await.unwrap();
         let ApplyReportOutcome::Applied { record, .. } = applied else { panic!("cover must apply") };
         assert_eq!(record.position, ReportPosition::cover(2));
@@ -2409,7 +2407,7 @@ mod tests {
         let exact = DueSet::empty();
         let applied = records.apply_due_report(&pool, db, ReportPosition::sealed(2, 5), exact).await.unwrap();
         let ApplyReportOutcome::Applied { superseded, .. } = applied else { panic!("exact must apply") };
-        assert_eq!(superseded, vec![DueKey::Source { upstream_id: "pg1".into() }]);
+        assert_eq!(superseded, vec![source_key]);
 
         let rkey = ReceiptKey { issued_at_millis: 500, principal: "p".into(), key: "k".into() };
         let initial = ReceiptRecord { request_fingerprint: [3; 32], planned: Some(db), outcome: None, issued_at_millis: 500 };

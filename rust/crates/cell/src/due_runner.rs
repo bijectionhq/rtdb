@@ -43,7 +43,7 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::due::{
-    DueKey, DuePurpose, DueReporter, DueSet, PendingRelease, Release, ReportPosition,
+    DuePurpose, DueReporter, DueSet, PendingRelease, Release, ReportPosition,
     RowDeadlineDue, SourceDemand,
 };
 use crate::due_queue::{Attempt, DueKind, DueMarker, DueRepairPage, DueShard, DueWork};
@@ -344,7 +344,7 @@ pub trait DueExecutor: Send + Sync {
     async fn wake_if_cold(&self, db: Db) -> Result<bool>;
     async fn park_if_idle(&self, db: Db) -> Result<()>;
     async fn reseat(&self, db: Db) -> Result<()>;
-    async fn probe_source(&self, binding: &[u8], cursor: &[u8]) -> std::result::Result<SourceProbeOutcome, UpstreamOutage>;
+    async fn probe_source(&self, demand: &SourceDemand) -> std::result::Result<SourceProbeOutcome, UpstreamOutage>;
     /// Pass F's core source-kind dispatch taking bare [`PendingRelease`] and reading NO head (X7-r').
     async fn release_lease(&self, pending: &PendingRelease) -> std::result::Result<LeaseReleaseOutcome, String>;
     /// Fires one Amendment 7 row deadline once the database is live (non-suspended, non-moved).
@@ -634,18 +634,15 @@ impl DueRunner {
         expected_pos: ReportPosition,
     ) -> Result<FireOutcome> {
         // Probe reads NO head (X12).
-        let probed = self.executor.probe_source(&demand.binding, &demand.cursor).await;
+        let probed = self.executor.probe_source(demand).await;
 
         // Verify entry is still named by the authoritative report record before acting (T11a-S, T11a-I).
         let report_key = self.records().due_report_key(&self.pool, db)?;
         let current = self.records().due_reports().read(&report_key).await?;
         let still_live = current.as_ref().is_some_and(|tagged| {
-            tagged.value.position == expected_pos
-                && tagged
-                    .value
-                    .set
-                    .by_key()
-                    .contains_key(&DueKey::Source { upstream_id: demand.upstream_id.clone() })
+            tagged.value.position == expected_pos && tagged.value.set.entries.iter().any(|purpose| {
+                matches!(purpose, DuePurpose::Source(current) if current == demand)
+            })
         });
         if !still_live {
             // Entry superseded while probe was in flight: discard outcome, never back off/escalate!
@@ -1234,6 +1231,7 @@ impl DueReporter for CellDueReporter {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::due::{DueKey, lease_test_release, source_test_demand};
     use rtdb_value::id::TableRef;
 
     struct MockExecutor {
@@ -1316,11 +1314,11 @@ mod tests {
         }
         async fn park_if_idle(&self, _db: Db) -> Result<()> { Ok(()) }
         async fn reseat(&self, db: Db) -> Result<()> { self.reseats.lock().push(db); Ok(()) }
-        async fn probe_source(&self, _b: &[u8], _c: &[u8]) -> std::result::Result<SourceProbeOutcome, UpstreamOutage> {
+        async fn probe_source(&self, _demand: &SourceDemand) -> std::result::Result<SourceProbeOutcome, UpstreamOutage> {
             self.probe.lock().clone()
         }
         async fn release_lease(&self, pending: &PendingRelease) -> std::result::Result<LeaseReleaseOutcome, String> {
-            self.releases.lock().push(pending.generation);
+            self.releases.lock().push(pending.lease.generation);
             Ok(self.release_result.lock().clone())
         }
         async fn fire_row_deadline(&self, _db: Db, row: &RowDeadlineDue) -> Result<()> {
@@ -1376,7 +1374,7 @@ mod tests {
         let exec = Arc::new(MockExecutor::default());
         let (_registers, runner) = runner(exec.clone());
         let db = Db(Uuid::from_u128(1));
-        let pending = PendingRelease { generation: 9, source_kind: "postgres".into(), credential_ref: "c".into(), lease: vec![1] };
+        let pending = lease_test_release(db, 9);
 
         // Superseded fires unconditionally even when head is Hot, and never wakes.
         *exec.head.lock() = HeadFireState::Hot;
@@ -1415,7 +1413,7 @@ mod tests {
         let exec = Arc::new(MockExecutor::default());
         let (registers, runner) = runner(exec.clone());
         let db = Db(Uuid::from_u128(2));
-        let demand = SourceDemand { upstream_id: "pg".into(), binding: vec![1], cursor: vec![2] };
+        let demand = source_test_demand(db);
         let report = DueSet::from_iter([DuePurpose::Source(demand)]);
         runner.apply_report(db, ReportPosition::sealed(1, 5), report.clone()).await.unwrap();
         runner.apply_report(db, ReportPosition::sealed(1, 5), report).await.unwrap();
@@ -1754,7 +1752,7 @@ mod tests {
         let (registers, runner) = runner(exec);
         let pool = Pool::new("p");
         let db = Db(Uuid::from_u128(94));
-        let demand = SourceDemand { upstream_id: "pg".into(), binding: vec![1], cursor: vec![2] };
+        let demand = source_test_demand(db);
         runner.apply_report(db, ReportPosition::sealed(1, 5), DueSet::from_iter([DuePurpose::Source(demand.clone())])).await.unwrap();
         runner.apply_report(db, ReportPosition::sealed(2, 6), DueSet::empty()).await.unwrap();
         let work = source_invitation(&registers, db).await;

@@ -77,6 +77,36 @@ pub fn due(set: &DueSet, now_millis: Millis) -> Vec<Due> {
 }
 
 #[cfg(test)]
+pub(crate) fn source_test_demand(db: rtdb_store::register::Db) -> SourceDemand {
+    use rtdb_source_state::{CredentialRef, MapperSpec, SourceFoldContext, SourceKindId, SourceRegister, SourceSection};
+
+    let register = SourceRegister::default().apply_section(&SourceSection::Bind {
+        kind: SourceKindId::Postgres,
+        settings: vec![],
+        credential: CredentialRef::new("source").unwrap(),
+        decode_env: Default::default(),
+        mapper: MapperSpec::mirror(vec![]),
+        refusal_policy: Default::default(),
+        cursor: None,
+        frontier: None,
+        upstream: None,
+        from_start: true,
+    }, SourceFoldContext { database_id: *db.0.as_bytes(), record_position: 1 }).unwrap();
+    SourceDemand::from_register(&register, *db.0.as_bytes()).unwrap()
+}
+
+#[cfg(test)]
+pub(crate) fn lease_test_release(db: rtdb_store::register::Db, generation: u64) -> PendingRelease {
+    use rtdb_source_state::{CredentialRef, SourceKindId, UpstreamLease};
+
+    PendingRelease {
+        kind: SourceKindId::Postgres,
+        credential: CredentialRef::new("source").unwrap(),
+        lease: UpstreamLease::postgres_slot(*db.0.as_bytes(), generation),
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

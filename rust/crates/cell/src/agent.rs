@@ -26,7 +26,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{
     databases::{MemberWorkers, WriterDatabases},
-    due_runner::{ControlRegisterDisposal, DueRunner, DueRunnerConfig, DueRunnerParts, NoSourceDuePort, NodeDueExecutor, NodeDueParts, NodePoolDueWork},
+    due_runner::{ControlRegisterDisposal, DueRunner, DueRunnerConfig, DueRunnerParts, NodeDueExecutor, NodeDueParts, NodePoolDueWork, SourceDuePort},
     lifecycle::{
         Timing,
         acts::LifecycleActs,
@@ -375,6 +375,7 @@ pub struct AgentParts {
     pub logs: crate::lifecycle::LifecycleLogs,
     pub databases: Arc<dyn WriterDatabases>,
     pub sources: Arc<dyn SourceRuntime>,
+    pub source_dues: Arc<dyn SourceDuePort>,
     pub attachments: Arc<dyn LocalAttachments>,
     pub addr: String,
     pub standing: Receiver<Standing>,
@@ -383,7 +384,7 @@ pub struct AgentParts {
 
 impl Agent {
     pub fn new(parts: AgentParts) -> Result<Arc<Self>> {
-        let AgentParts { network, monotonic, wall, identity, registers, logs, databases, sources, attachments, addr, standing, options } = parts;
+        let AgentParts { network, monotonic, wall, identity, registers, logs, databases, sources, source_dues, attachments, addr, standing, options } = parts;
         let pool = crate::peer::own_pool(&identity.scope())?;
         let writer_key: KeyDigest = identity.key().digest();
         let member = MemberNode::new(identity.node().to_string());
@@ -451,7 +452,7 @@ impl Agent {
             acts: Arc::clone(residency.acts()),
             registers: registers.clone(),
             log,
-            sources: Arc::new(NoSourceDuePort),
+            sources: source_dues,
             work: pool_work.clone(),
             disposal: register_disposal,
         }));

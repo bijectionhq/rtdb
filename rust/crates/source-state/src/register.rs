@@ -464,6 +464,36 @@ mod tests {
     }
 
     #[test]
+    fn parked_probe_demand_uses_the_owned_running_binding_and_committed_cursor() {
+        use crate::SourceDemand;
+
+        let register = SourceRegister::default().apply_section(&pg_bind("c", true, None, None, None), ctx(10)).unwrap();
+        let opening = SourceDemand::from_register(&register, DB).unwrap();
+        assert_eq!(opening.binding().bound_at, 10);
+        assert_eq!(opening.cursor(), None);
+        assert!(SourceDemand::from_register(&register, [8; 16]).is_none());
+        assert!(SourceDemand::from_register(&register.fork_for_child(), DB).is_none());
+
+        let upstream = UpstreamId::postgres("system", "db").unwrap();
+        let end = Cursor::single(upstream.clone(), LaneCursor::Through(Mark::stream(50)));
+        let advanced = register.apply_section(&SourceSection::Advance {
+            bound_at: 10,
+            end: end.clone(),
+            frontier_fixed: Some(FrontierFixed::new(upstream.clone(), Frontier::postgres(upstream, 50).unwrap()).unwrap()),
+            reinstated: Vec::new(),
+        }, ctx(11)).unwrap();
+        let demand = SourceDemand::from_register(&advanced, DB).unwrap();
+        assert_eq!(demand.binding().bound_at, 10);
+        assert_eq!(demand.cursor(), Some(&end));
+        let mut encoded = Vec::new();
+        ciborium::into_writer(&demand, &mut encoded).unwrap();
+        let restored: SourceDemand = ciborium::from_reader(encoded.as_slice()).unwrap();
+        assert_eq!(restored, demand);
+        let rewound = advanced.apply_section(&SourceSection::Rewind, ctx(12)).unwrap();
+        assert!(SourceDemand::from_register(&rewound, DB).is_none());
+    }
+
+    #[test]
     fn from_start_bind_mints_monotonic_generations_and_supersedes_into_pending_releases() {
         let reg = SourceRegister::default();
         let reg = reg.apply_section(&pg_bind("cred-1", true, None, None, None), ctx(10)).unwrap();

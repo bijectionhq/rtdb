@@ -71,6 +71,12 @@ value PendingRelease {
     credential_ref: String
 }
 
+-- A parked database reports a probe demand from its owned running binding and its cursor at the same committed cut.
+-- An opening binding can report before its upstream identity or cursor is known.
+-- Equal covers for one binding keep the earlier cursor in every lane.
+-- The host probes through the same source-kind registry it uses for ingestion.
+-- A probe reads no database head, and its result is discarded if its exact demand was replaced in the report.
+
 entity SourceBinding {
     database: history/DatabaseId
     is_writer: Boolean
