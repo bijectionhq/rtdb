@@ -5,13 +5,7 @@
 //!
 //! The reader uses the admitted partition's shared section read port.
 
-#[allow(dead_code)]
-mod domain;
 pub mod plugin;
-#[allow(dead_code)]
-mod replay_coverage;
-#[allow(dead_code)]
-mod seek;
 pub mod errors;
 
 pub use plugin::{

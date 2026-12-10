@@ -3794,6 +3794,15 @@ class ShellTests(unittest.TestCase):
     def test_a_generation_activates_only_when_every_owner_s_signed_sections_cover_it(self):
         shell = "section-coverage"
         for law, original, replacements in (
+            ("SQL ordered reads use the claimed range and captured temporal bounds",
+             "read.entries_bitemporal(&range, ScanDirection::Forward, partition.bounds, now)",
+             ("read.entries_bitemporal(&(Vec::new(), Vec::new()), ScanDirection::Forward, partition.bounds, now)",)),
+            ("bitemporal entries net both signs within the half-open system window",
+             "if first < system_to && entry.time <= first",
+             ("if first <= system_to && entry.time <= first",)),
+            ("bitemporal entries net both signs within the half-open system window",
+             "net += amount * i128::from(run.head.sign.factor());",
+             ("net += amount;",)),
             ("a coverage answer covers only where an owner answered and none misses a section (SHARD-v2 ix-guard)",
              "pub fn complete(&self) -> bool { self.owners > 0 && self.missing == 0 }",
              ("pub fn complete(&self) -> bool { self.missing == 0 }", "pub fn complete(&self) -> bool { self.owners > 0 }")),
@@ -11042,6 +11051,22 @@ class ShellTests(unittest.TestCase):
             "sort-cutoff", "a sorted run stops early only when its prefix precedes the remaining bound",
             "&& candidates.prefix_precedes(&self.plan, &self.key_columns, self.projected, limit, &bound)?",
             ("&& !candidates.positions.is_empty()", "&& (limit > 0 || candidates.prefix_precedes(&self.plan, &self.key_columns, self.projected, limit, &bound)?)"),
+        )
+        self.check_rejected_replacements(
+            "sort-cutoff", "ordered text bounds use the admitted scorer and the signed posting's frequency and length",
+            "let bound = rank.term_bound(offset, frequency, length);",
+            ("let bound = rank.term_bound(offset, 1, length);", "let bound = rank.term_bound(offset, frequency, 1);"),
+        )
+        self.check_rejected_replacements(
+            "sort-cutoff", "ordered text bounds use the admitted scorer and the signed posting's frequency and length",
+            "partition.text_scorer.and_then(|scorer| scorer.for_ranking())",
+            ("partition.text_scorer.and_then(|scorer| Arc::new(rtdb_text::score::Scorer::new("
+             "scorer.query().clone(), rtdb_text::score::Statistics::Unit)).for_ranking())",),
+        )
+        self.check_rejected_replacements(
+            "sort-cutoff", "the shared text kernel pads the weighted contribution for a conservative bound",
+            "contribution(idf, self.average, maximum_frequency, minimum_length) * (1.0 + 16.0 * f64::EPSILON)",
+            ("contribution(idf, self.average, maximum_frequency, minimum_length)",),
         )
 
     def test_pass_d_kernel_a_loss_without_a_successor_constructs_no_ending(self):

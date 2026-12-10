@@ -1,6 +1,18 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/ordered-index/src/plugin.rs"],
+      "require": {
+        "SQL ordered reads use the claimed range and captured temporal bounds": "read\\.entries_bitemporal\\(&range, ScanDirection::Forward, partition\\.bounds, now\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/typed/src/index/section.rs"],
+      "require": {
+        "bitemporal entries net both signs within the half-open system window": "(?s)pub fn entries_bitemporal.*?entries_by\\(range, direction, valid_key.*?if first < system_to && entry\\.time <= first.*?net \\+= amount \\* i128::from\\(run\\.head\\.sign\\.factor\\(\\)\\);.*?if net > 0"
+      }
+    },
+    {
       "paths": [
         "rust/crates/fold-persisted/src/index.rs"
       ],

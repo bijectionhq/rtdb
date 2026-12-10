@@ -7,7 +7,10 @@ The behaviour is specified in link:../../../spec/search.allium[search.allium]; l
 
 `CREATE SEARCH INDEX name ON table (column, ...)` and `DROP SEARCH INDEX name` declare and drop `IndexDeclaration` entries in the captured table catalog, introspected through `xt.indexes`.
 `MATCH(column, query)` and `SEARCH_SCORE(column, query)` are scalar functions evaluated on resolved rows, with the analyzer in `rtdb-text`.
-The SQL row scalar uses unit statistics and accepts an optional analyzer.
+`SEARCH_SCORE(column, probe[, analyzer])` uses the statement's admitted signed corpus.
+The stored column and analyzer must have an active search declaration.
+The probe is a literal or bound text parameter.
+Current reads use the caller's admitted label epochs when available, and exact signed statistics serve historical windows and epoch fallbacks.
 The typed index ranks over exact statistics from its admitted signed-section corpus.
 When `CREATE SEARCH INDEX IF NOT EXISTS` finds an existing declaration, the original declaration and its generation are retained.
 `MATCH` can narrow candidates and `ORDER BY SEARCH_SCORE(...) DESC LIMIT k` can issue an ordered claim when the captured declaration covers its column.
