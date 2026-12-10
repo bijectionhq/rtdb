@@ -285,9 +285,16 @@ pub struct Repair<'a> {
     pub derivation: &'a dyn SectionDerivation,
 }
 
+/// Evidence for one unflushed segment within the requested cut.
+pub(crate) enum LiveSectionRead<'a> {
+    Held(&'a HeadSection),
+    Missing(&'a crate::live::LiveTable),
+}
+
 /// The sections of `key` a read at log position `cut` reads within `range`: each live segment's head section of
-/// `snapshot`, and the section of each live file of the table `snapshot` holds resident ([`file_section`]), each missing
-/// or damaged one derived again through `repair`. A file whose rows all predate the index's generation holds none of its
+/// `snapshot`, and the section of each live file of the table `snapshot` holds resident ([`file_section`]).
+/// A missing or incomplete live section, or a missing or damaged file section, is derived through `repair`.
+/// A file whose rows all predate the index's generation holds none of its
 /// entries and is passed over. Every entry the lineage's erase ledgers hide is masked.
 pub async fn repaired_sections_at(
     snapshot: &Snapshot, storage: &Arc<BufferPool>, key: &SectionKey, range: &KeyRange, cut: u64, repair: Repair<'_>,
@@ -298,8 +305,14 @@ pub async fn repaired_sections_at(
     }
     let mut memory = Admission::read(repair.memory)?;
     let mut sections = Vec::new();
-    for head in snapshot.live().head_sections(key) {
-        let section = head.within(range);
+    for source in snapshot.live().sections_at(key, cut) {
+        let section = match source {
+            LiveSectionRead::Held(head) => head.within(range),
+            LiveSectionRead::Missing(table) => {
+                let rows = crate::persisted::live_section_rows(snapshot, storage, repair.memory, table).await?;
+                repair.derivation.derive(key, &rows.events, &rows.histories)?.within(range)
+            }
+        };
         memory.charge(section.read_bytes())?;
         sections.push(section);
     }

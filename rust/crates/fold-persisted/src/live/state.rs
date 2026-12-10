@@ -1022,6 +1022,24 @@ impl LiveIndex {
         self.segments().filter_map(move |segment| segment.sections.get(key).map(|section| &section.entries))
     }
 
+    /// The evidence a segment can serve for a section read at the requested position.
+    pub(crate) fn sections_at<'a>(
+        &'a self, key: &'a rtdb_typed::index::section::SectionKey, cut: u64,
+    ) -> impl Iterator<Item = crate::index::LiveSectionRead<'a>> + 'a {
+        self.segments().filter_map(move |segment| {
+            let (first, _) = segment.span?;
+            if u64::try_from(first.tx_id.0).unwrap_or(0) > cut
+                || segment.last_rows_at.get(&key.table).is_none_or(|last| *last < key.generation)
+            {
+                return None;
+            }
+            if let Some(section) = segment.sections.get(key).filter(|section| section.complete) {
+                return Some(crate::index::LiveSectionRead::Held(&section.entries));
+            }
+            segment.tables.get(&key.table).map(|rows| crate::index::LiveSectionRead::Missing(rows))
+        })
+    }
+
     /// Whether every unflushed segment holding rows of this table has a complete section for the index.
     pub(crate) fn covers_sections(&self, key: &rtdb_typed::index::section::SectionKey) -> bool {
         self.segments().all(|segment| segment.covers(key))

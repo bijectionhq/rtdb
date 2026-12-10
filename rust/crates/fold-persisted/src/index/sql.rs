@@ -218,6 +218,70 @@ mod tests {
         assert_eq!(stats(&body, TEXT_TERM, 15).iter().map(|(_, length)| *length).collect::<Vec<_>>(), [1]);
     }
 
+    #[tokio::test]
+    async fn a_partially_indexed_live_segment_repairs_before_the_read_nets_it() {
+        use std::sync::Arc;
+
+        use rtdb_budget::memory::MemoryBudget;
+        use rtdb_format::trie::TrieConfig;
+        use rtdb_unit_store::cache::BufferPool;
+        use rtdb_value::position::TransactionKey;
+
+        use crate::index::{Repair, repaired_sections_at, section_coverage};
+        use crate::live::{IndexBatch, LiveIndex, StagedWrite, TableWrite};
+
+        let memory = MemoryBudget::new(32 << 20);
+        let storage = Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));
+        let declaration = IndexDeclaration {
+            table: TableRef::new("public", "scores"),
+            name: "by_score".into(),
+            kind: ORDERED_KIND,
+            columns: vec!["score".into()],
+            partition_columns: Vec::new(),
+            generation: 1,
+            spec: vec![1],
+        };
+        let targets = targets(&declaration, 0).unwrap();
+        let key = targets[0].key.clone();
+        let put = |at, score| StoredEvent {
+            position: Some(EventPosition { transaction: TxId(at), ordinal: 0 }),
+            origin: None,
+            entity_key: None,
+            iid: Iid([7; 16]),
+            system_from: Timestamp(10 * at),
+            commit_position: 0,
+            valid_time: Interval::ALL,
+            operation: StoredOperation::Put(StructFields::from([("score".into(), Value::I64(score))])),
+            recency: None,
+        };
+        let first = put(1, 21);
+        let second = put(2, 22);
+        let tx = |at| TransactionKey { tx_id: TxId(at), system_time: Timestamp(10 * at) };
+        let write = |at, previous: Option<i64>, event| {
+            let rows = IndexBatch::copy_events(&[event], &StructFields::new(), &memory).unwrap();
+            let table = TableWrite::new(StructFields::new(), Some(rows));
+            StagedWrite::new(tx(at), previous.map(tx), BTreeMap::from([(key.table.clone(), table)])).unwrap()
+        };
+        let delta = write_entries(&targets, std::slice::from_ref(&second), &[vec![first.clone()]], 0).unwrap();
+        let live = LiveIndex::new(None, TrieConfig::default()).apply(&write(1, None, first.clone())).unwrap()
+            .apply(&write(2, Some(1), second.clone()).with_index(delta)).unwrap();
+        let snapshot = Snapshot::new(Arc::default(), Arc::default(), Arc::new(live), rtdb_keys::memory::lineage_keys());
+        assert!(!section_coverage(&snapshot, &key, 2).complete());
+
+        let derivation = SqlDerivation { targets: targets.into_iter().map(|target| (target.key.clone(), target)).collect() };
+        let repair = Repair { memory: &memory, derivation: &derivation };
+        let range = prefix_range(ordered_place(b""));
+        for (cut, time, event) in [(1, 10, first), (2, 20, second)] {
+            let held = repaired_sections_at(&snapshot, &storage, &key, &range, cut, repair).await.unwrap();
+            let bounds = TemporalBounds {
+                system_time: Interval::from_micros(time, time + 1).unwrap(),
+                valid_time: Interval::ALL,
+            };
+            assert_eq!(held.read().entries_bitemporal(&range, ScanDirection::Forward, bounds, time)
+                .map(|entry| entry.version).collect::<Vec<_>>(), [version_of(&event)]);
+        }
+    }
+
     #[test]
     fn sql_ordered_file_repair_nets_wide_scalar_keys_at_both_temporal_windows() {
         let declaration = IndexDeclaration {

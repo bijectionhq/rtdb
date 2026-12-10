@@ -421,6 +421,9 @@ rule RefuseDefineWhileBuilding {
         state.active_identity != identity
 }
 
+-- An incomplete live section is re-derived from the segment's events and their retained row histories before a section read nets entries.
+-- Read-time reconstruction leaves activation coverage incomplete until complete sections are published.
+
 -- A home SQL table with an ordered declaration derives signed sections under its table generation.
 -- The SQL scalar key and physical row identity nominate a version.
 -- Apply, replay and file repair retract the valid slices an event ends and carry forward the surviving slices.

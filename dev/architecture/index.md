@@ -68,6 +68,7 @@ When a complete-table merge prunes history, it derives output sections from the 
 Each merge task has a disjoint IID range and derives a row's changes against that row's retained history across recency outputs.
 A signed change from a pruned intermediate event cannot survive as a dependency in an output.
 A subsequent file repair uses the same retained history and derives the same contributions at readable cuts.
+A read of an incomplete live segment reconstructs its section from retained row history and replaces the segment's partial section for that read.
 
 - `SectionKey { table, identity, generation }` names one index's sections: the table, the projection identity and the table generation the entries were derived under, so a table dropped and defined anew starts with no entry.
 - A staged write carries the signed entries it derives (`StagedWrite::with_index`), a key for every index of every typed table it writes.

@@ -1202,24 +1202,24 @@ pub async fn filtered_fork_rows(
     Ok(rows)
 }
 
-/// What one file's index sections are derived again from (round-27 E1 repair, `dev/architecture/index.md`): every event
-/// the file holds, as every read takes it (under its fork cap and the lineage's erase masks), and each of their rows'
+/// What one segment's index sections are derived again from (round-27 E1 repair, `dev/architecture/index.md`): every event
+/// the file or live segment holds, as every read takes it (under its fork cap and the lineage's erase masks), and each of their rows'
 /// whole retained history in the snapshot, newest first, which holds the versions the file's events retract.
-pub struct FileRows {
+pub struct SectionRows {
     pub events: Vec<StoredEvent>,
     pub histories: BTreeMap<Iid, Vec<StoredEvent>>,
     _charge: Arc<MemoryReservation>,
 }
 
-/// Reads [`FileRows`] for `trie`, a live file of `table` in `snapshot`, charging every held event to `memory`.
+/// Reads [`SectionRows`] for `trie`, a live file of `table` in `snapshot`, charging every held event to `memory`.
 pub async fn file_rows(
     snapshot: &Snapshot, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, table: &TableRef, trie: &CatalogTrie,
-) -> Result<FileRows> {
+) -> Result<SectionRows> {
     let reader = Reader::whole(snapshot.clone(), storage, Arc::clone(memory));
     let mut charge = memory.reserve(4096)?;
     let mut held = 4096_usize;
     let Some(entry) = reader.snapshot.table_entry(table) else {
-        return Ok(FileRows { events: Vec::new(), histories: BTreeMap::new(), _charge: charge });
+        return Ok(SectionRows { events: Vec::new(), histories: BTreeMap::new(), _charge: charge });
     };
     let erased = reader.snapshot.lineage_erasures();
     let mut events = Vec::new();
@@ -1234,6 +1234,30 @@ pub async fn file_rows(
     super::page_reader::trie_events_in(
         storage, &reader.memory, &reader.cancellation, &entry.slug, trie, EventSelection::Span(Iid::MIN, Iid::MAX), None, &mut visible,
     ).await?;
+    section_histories(&reader, table, events, charge, held).await
+}
+
+/// Reads the events that still reside in memory with the same retained history as a file repair.
+pub(crate) async fn live_section_rows(
+    snapshot: &Snapshot, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, table: &LiveTable,
+) -> Result<SectionRows> {
+    let reader = Reader::whole(snapshot.clone(), storage, Arc::clone(memory));
+    let mut charge = memory.reserve(4096)?;
+    let mut held = 4096_usize;
+    let erased = reader.snapshot.lineage_erasures();
+    let mut events = Vec::new();
+    for row in table.ordered_events()? {
+        let Some(event) = masked_stored_event(erased, table.table(), row.source.event()?) else { continue; };
+        held = held.saturating_add(event_bytes(&event)?);
+        grow(&mut charge, held)?;
+        events.push(event);
+    }
+    section_histories(&reader, table.table(), events, charge, held).await
+}
+
+async fn section_histories(
+    reader: &Reader<'_>, table: &TableRef, events: Vec<StoredEvent>, mut charge: Arc<MemoryReservation>, mut held: usize,
+) -> Result<SectionRows> {
     let iids: Vec<Iid> = events.iter().map(|event| event.iid).collect::<BTreeSet<_>>().into_iter().collect();
     let mut histories: BTreeMap<Iid, Vec<StoredEvent>> = BTreeMap::new();
     if !iids.is_empty() {
@@ -1245,7 +1269,7 @@ pub async fn file_rows(
         }).await?;
     }
     for history in histories.values_mut() { newest_first(history); }
-    Ok(FileRows { events, histories, _charge: charge })
+    Ok(SectionRows { events, histories, _charge: charge })
 }
 
 /// An inclusive IID span or a sorted list of the identities nominated for a key range.
