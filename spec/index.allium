@@ -67,6 +67,8 @@ rule ReadAtCut {
     -- Converged 3: a read at cut C sees exactly the versions visible at C. An entry counts when written at or before C and
     -- its version is not erased; a key is present when its counted signs net to one assertion. There is no unindexed
     -- tail, no lagging build and no decline to an exact scan.
+    -- A range's entries can be pulled in key order in either direction.
+    -- Each entry is decided from the signs for its key and version across every section before the reader advances.
     when: IndexRead(state, cut, range, hits, summary_rows)
     requires: state.active_identity = state.projection.identity
 

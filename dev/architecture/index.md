@@ -23,7 +23,9 @@ The four kinds differ only in key, payload, group bound and residual check.
   `Section::encode` and `Section::decode` are the stored form of a segment's section; damaged bytes refuse `rtdb.index/corrupt-section`.
   `Section::merge` nets an assertion and its retraction only when both lie at or below the oldest readable cut.
 - `IndexRead` reads every section at one cut under the `EraseMask`.
-  `scan` returns the keys whose counted signs net to one assertion.
+  `entries` seeks the range in every section and merges their unread heads in key order, forward or backward.
+  It yields one assertion at a time after netting the signs for its key and version across the sections.
+  `scan` collects the ascending stream for callers that need a materialized range.
   `summary` adds signed contributions, so row counts, integer sums, a text index's document count and total length, and a term's document frequency are exact additive summaries at any cut, with no correction at read time and no counter row.
 - `Generations` holds an index's activated generations and at most one staged one (round 27 E4, I5).
   `activate` refuses while the staged generation's backfill does not cover every retained segment, so a committed schema never names an uncovered index, and `active_at` gives a read exactly one generation.

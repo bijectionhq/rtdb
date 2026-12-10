@@ -7,7 +7,7 @@
 //! Summaries are sums of signed contributions, so a row count, a sum, a text index's document count and total length,
 //! and a term's document frequency are exact at any cut with no correction and no row read.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::{cmp::Ordering, collections::{BinaryHeap, BTreeSet}};
 
 use rtdb_format::index_key::KeyRange;
 use rtdb_value::error::{Anomaly, Result};
@@ -255,21 +255,92 @@ pub struct IndexRead<'a> {
     pub mask: &'a EraseMask,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScanDirection {
+    Forward,
+    Reverse,
+}
+
+/// One run's unread entries, with the next entry ordered first in the read's direction.
+struct Run<'a> {
+    head: &'a SignedEntry,
+    rest: std::slice::Iter<'a, SignedEntry>,
+    direction: ScanDirection,
+}
+
+impl<'a> Run<'a> {
+    fn new(mut rest: std::slice::Iter<'a, SignedEntry>, direction: ScanDirection) -> Option<Self> {
+        let head = match direction {
+            ScanDirection::Forward => rest.next(),
+            ScanDirection::Reverse => rest.next_back(),
+        }?;
+        Some(Self { head, rest, direction })
+    }
+
+    fn advance(self) -> Option<Self> { Self::new(self.rest, self.direction) }
+}
+
+impl Ord for Run<'_> {
+    fn cmp(&self, other: &Self) -> Ordering {
+        // All runs in one heap have the same direction. BinaryHeap returns its largest entry first.
+        match (self.direction, other.direction) {
+            (ScanDirection::Forward, ScanDirection::Forward) => other.head.order().cmp(&self.head.order()),
+            (ScanDirection::Reverse, ScanDirection::Reverse) => self.head.order().cmp(&other.head.order()),
+            (ScanDirection::Forward, ScanDirection::Reverse) => Ordering::Less,
+            (ScanDirection::Reverse, ScanDirection::Forward) => Ordering::Greater,
+        }
+    }
+}
+
+impl PartialOrd for Run<'_> {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }
+}
+
+impl PartialEq for Run<'_> {
+    fn eq(&self, other: &Self) -> bool { self.cmp(other).is_eq() }
+}
+
+impl Eq for Run<'_> {}
+
 impl<'a> IndexRead<'a> {
     fn counted(&self, entry: &SignedEntry) -> bool { entry.at <= self.cut && !self.mask.hides(&entry.version) }
 
-    /// The entries in `range` whose versions are visible at the cut, in key order: those whose net sign over every
-    /// section is an assertion.
-    pub fn scan(&self, range: &KeyRange) -> Vec<&'a SignedEntry> {
-        let mut net: BTreeMap<(&'a [u8], VersionId), (i64, Option<&'a SignedEntry>)> = BTreeMap::new();
-        for section in self.sections {
-            for entry in section.in_range(range).iter().filter(|entry| self.counted(entry)) {
-                let slot = net.entry((entry.key.as_slice(), entry.version)).or_insert((0, None));
-                slot.0 += entry.sign.factor();
-                if entry.sign == Sign::Plus { slot.1 = Some(entry); }
+    /// Pulls visible entries from the range in the requested direction, netting each key and version as it arrives.
+    pub fn entries<'read>(
+        &'read self, range: &KeyRange, direction: ScanDirection,
+    ) -> impl Iterator<Item = &'a SignedEntry> + use<'a, 'read> {
+        let mut runs = self.sections.iter().filter_map(|section| Run::new(section.in_range(range).iter(), direction))
+            .collect::<BinaryHeap<_>>();
+        let same_version = |left: &SignedEntry, right: &SignedEntry| left.version == right.version && left.key == right.key;
+        std::iter::from_fn(move || {
+            while let Some(run) = runs.pop() {
+                let first = run.head;
+                let mut next = Some(run);
+                let mut net = 0i64;
+                let mut assertion = None;
+                while let Some(run) = next {
+                    if self.counted(run.head) {
+                        net += run.head.sign.factor();
+                        if run.head.sign == Sign::Plus {
+                            assertion = Some(run.head);
+                        }
+                    }
+                    if let Some(run) = run.advance() {
+                        runs.push(run);
+                    }
+                    next = if runs.peek().is_some_and(|run| same_version(first, run.head)) { runs.pop() } else { None };
+                }
+                if net > 0 && let Some(entry) = assertion {
+                    return Some(entry);
+                }
             }
-        }
-        net.into_values().filter_map(|(sign, entry)| (sign > 0).then_some(entry).flatten()).collect()
+            None
+        })
+    }
+
+    /// The visible entries in ascending key order.
+    pub fn scan(&self, range: &KeyRange) -> Vec<&'a SignedEntry> {
+        self.entries(range, ScanDirection::Forward).collect()
     }
 
     /// The exact summary of the entries in `range` visible at the cut: the sum of every counted entry's signed
@@ -309,6 +380,32 @@ mod tests {
         assert_eq!(read(&sections, 9, &mask).scan(&all).iter().map(|entry| entry.key.clone()).collect::<Vec<_>>(), [b"a2".to_vec()]);
         assert_eq!(read(&sections, 6, &mask).summary(&all, 1), Summary { rows: 1, length: 0, sums: vec![10] });
         assert_eq!(read(&sections, 9, &mask).summary(&all, 1), Summary { rows: 1, length: 0, sums: vec![3] });
+    }
+
+    #[test]
+    fn a_section_merge_streams_visible_keys_in_either_direction() {
+        let sections = [
+            Section::new(vec![
+                entry(b"a0", 1, 1, Sign::Plus, 0), entry(b"a1", 2, 1, Sign::Plus, 0),
+                entry(b"a3", 3, 1, Sign::Plus, 0), entry(b"b", 4, 1, Sign::Plus, 0),
+            ]),
+            Section::new(vec![
+                entry(b"a0", 1, 2, Sign::Minus, 0), entry(b"a2", 5, 2, Sign::Plus, 0),
+                entry(b"a3", 7, 4, Sign::Plus, 0),
+            ]),
+            Section::new(vec![
+                entry(b"a1", 2, 4, Sign::Minus, 0), entry(b"a3", 3, 4, Sign::Minus, 0),
+            ]),
+        ];
+        let mask = EraseMask::new([VersionId { iid: [5; 16], system_from: 5, ordinal: 0 }]);
+        let range = prefix_range(b"a".to_vec());
+        let historical = read(&sections, 3, &mask);
+        assert_eq!(historical.entries(&range, ScanDirection::Forward)
+            .map(|hit| hit.key.as_slice()).collect::<Vec<_>>(), [b"a1", b"a3"]);
+        assert_eq!(historical.entries(&range, ScanDirection::Reverse)
+            .map(|hit| hit.key.as_slice()).collect::<Vec<_>>(), [b"a3", b"a1"]);
+        let latest = read(&sections, 4, &mask);
+        assert_eq!(latest.entries(&range, ScanDirection::Reverse).map(|hit| hit.version.iid).collect::<Vec<_>>(), [[7; 16]]);
     }
 
     #[test]
