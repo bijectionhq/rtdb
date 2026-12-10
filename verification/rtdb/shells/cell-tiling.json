@@ -43,7 +43,25 @@
         "rust/crates/shard/src/tiling.rs"
       ],
       "require": {
-        "a cut's owners name their cells by their own pinned head's placement map, judged against the reader's": "let own = part\\.head\\(\\)\\.meta\\.shard_placement\\(\\);"
+        "a cut's owners name their cells by their own pinned head's placement map, judged against the reader's": "Answer::at_cut\\(reader, part\\.head\\(\\)\\.meta\\.shard_placement\\(\\), part\\.shard\\(\\), at\\)",
+        "an owner whose head has not folded a Place at or below the cut is refused, never answered for by the reader's map (SHARD-v2 R57 \u00a74)": "if own\\.version\\(\\) < at && reader\\.placed_between\\(own\\.version\\(\\), at\\) \\{\\s*return Err\\(incomplete\\(",
+        "an owner's answer is named by its own map at the pinned cut": "Self::named_by\\(own, shard, at\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/witness.rs"
+      ],
+      "require": {
+        "a witness's owners name their cells by their own pinned heads' maps, judged at the pinned cut (SHARD-v2 R57 \u00a74)": ".map\\(\\|part\\| Answer::at_cut\\(&self\\.placement, part\\.head\\(\\)\\.meta\\.shard_placement\\(\\), part\\.shard\\(\\), at\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/shard_placement.rs"
+      ],
+      "require": {
+        "a map stands behind a cut where the reader's map folded a Place it did not, in the window after it (SHARD-v2 R57 \u00a74)": "let within = \\|version: u64\\| after < version && version <= through;\\s*within\\(self\\.version\\) \\|\\| self\\.trail\\.0\\.iter\\(\\)\\.any\\(\\|step\\| within\\(step\\.version\\)\\)"
       }
     }
   ]

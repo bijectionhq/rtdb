@@ -128,13 +128,13 @@ impl ShardReads {
     }
 
     /// Refuses `incomplete` a cut that leaves an owner of a named place out (SHARD-v2 R57 §4): the owners the cut holds name the cells
-    /// they own at its version, and together they must tile each place's cell space with no gap and no overlap.
+    /// they own at its version, each by the placement map of its own pinned head ([`Answer::at_cut`]), judged against
+    /// `owners_at` at the pinned cut, and together they must tile each place's cell space with no gap and no overlap.
     fn require_cut_tiles(&self, cut: &PinnedCut, places: &BTreeSet<Place>) -> Result<()> {
         let at = cut.version().0;
-        let mut answers = Vec::new();
-        for shard in cut.shards() {
-            answers.push(Answer::named_by(&self.placement, shard, at)?);
-        }
+        let answers = cut.parts()
+            .map(|part| Answer::at_cut(&self.placement, part.head().meta.shard_placement(), part.shard(), at))
+            .collect::<Result<Vec<_>>>()?;
         for place in places {
             match place.cells() {
                 Some(window) => require_tiling(&self.placement, at, &window, &answers)?,

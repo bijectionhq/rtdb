@@ -560,6 +560,13 @@ impl ShardPlacement {
         Ok(owners)
     }
 
+    /// Whether this map folded a `Place` at a version in `(after, through]`: a map that stands at `after` and was not handed
+    /// that `Place` names its shard's cells at `through` by an older map than the cut's (SHARD-v2 R57 §4).
+    pub fn placed_between(&self, after: u64, through: u64) -> bool {
+        let within = |version: u64| after < version && version <= through;
+        within(self.version) || self.trail.0.iter().any(|step| within(step.version))
+    }
+
     /// The placement changes of the `Place` records at versions in `(after, through]`, in version order, each once
     /// (SHARD-v2 ix-interface 3): what a change feed emits for that window. Answered from the `Place` records this map
     /// folded, so a window below the version a restored map stands at holds none of what the trimmed log held.

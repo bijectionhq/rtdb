@@ -5764,8 +5764,19 @@ class ShellTests(unittest.TestCase):
             ("a ranked read tiles each place's cell space at the pinned cut (SHARD-v2 R57 §4)",
              "crate::tiling::require_cut_tiling(&self.placement, &cut, place)?;", ("",)),
             ("a cut's owners name their cells by their own pinned head's placement map, judged against the reader's",
-             "let own = part.head().meta.shard_placement();",
-             ("let own = reader;",)),
+             "Answer::at_cut(reader, part.head().meta.shard_placement(), part.shard(), at)",
+             ("Answer::at_cut(reader, reader, part.shard(), at)",)),
+            ("an owner whose head has not folded a Place at or below the cut is refused, never answered for by the reader's map (SHARD-v2 R57 §4)",
+             "if own.version() < at && reader.placed_between(own.version(), at) {",
+             ("if false {", "if own.version() < at && reader.placed_between(at, at) {")),
+            ("an owner's answer is named by its own map at the pinned cut",
+             "Self::named_by(own, shard, at)", ("Self::named_by(reader, shard, at)",)),
+            ("a witness's owners name their cells by their own pinned heads' maps, judged at the pinned cut (SHARD-v2 R57 §4)",
+             ".map(|part| Answer::at_cut(&self.placement, part.head().meta.shard_placement(), part.shard(), at))",
+             (".map(|part| Answer::named_by(&self.placement, part.shard(), at))",)),
+            ("a map stands behind a cut where the reader's map folded a Place it did not, in the window after it (SHARD-v2 R57 §4)",
+             "let within = |version: u64| after < version && version <= through;",
+             ("let within = |version: u64| after < version && version < through;", "let within = |_version: u64| false;")),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 

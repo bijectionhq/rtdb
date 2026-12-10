@@ -52,20 +52,34 @@ pub fn require_tiling(placement: &ShardPlacement, at: u64, window: &CellRange, a
     })
 }
 
-/// Checks, for a read of `place` under the pinned cut `cut`, that every pinned owner's own placement map (the cells it answers for)
-/// together with the reader's map `reader` tile the place's cell space at the cut's version (SHARD-v2 R57 §4): what a ranked read,
-/// a pinned read and a witness check before they conjoin or sum the owners' answers. A place of home (no cell space) is whole.
+/// Checks, for a read of `place` under the pinned cut `cut`, that the cells every pinned owner answers for tile the place's cell
+/// space as `owners_at(place, cut)` gives it by the reader's map `reader` (SHARD-v2 R57 §4): what a ranked read and a pinned
+/// read check before they conjoin or sum the owners' answers. A place of home (no cell space) is whole.
+///
+/// Each owner names its cells by the placement map its own pinned head holds, at the cut's version, and that answer is judged
+/// against the reader's map at the same version: never substituted by it. An owner whose head has not folded every `Place` the
+/// reader's map holds at or below the cut cannot name its cells at the cut (a giver that has not folded a `Place` still names
+/// the cells it gave, and still holds a partial it may have handed), so the read refuses [`INCOMPLETE`](rtdb_writer::errors::INCOMPLETE),
+/// retryably, rather than sum an answer the cut does not hold. An owner whose map stands above the cut answers from its trail.
 pub fn require_cut_tiling(reader: &ShardPlacement, cut: &crate::pinned::PinnedCut, place: rtdb_value::id::Place) -> Result<()> {
     let Some(window) = place.cells() else { return Ok(()) };
     let at = cut.version().0;
-    // An owner names its cells by the placement map of the head the cut published for it. A head that has not yet folded the
-    // newest `Place` the reader's map holds (an idle giver learns of a `Place` as it next catches up) is judged by the
-    // reader's map, so the check refuses an owner that names cells other than the pinned cut gives it, never one merely behind.
-    let answers = cut.parts().map(|part| {
-        let own = part.head().meta.shard_placement();
-        Answer::named_by(if own.version() < reader.version() { reader } else { own }, part.shard(), at)
-    }).collect::<Result<Vec<_>>>()?;
+    let answers = cut.parts().map(|part| Answer::at_cut(reader, part.head().meta.shard_placement(), part.shard(), at))
+        .collect::<Result<Vec<_>>>()?;
     require_tiling(reader, at, &window, &answers)
+}
+
+impl Answer {
+    /// What `shard` names at the pinned cut `at` by `own`, the placement map of its own pinned head: refused
+    /// [`INCOMPLETE`](rtdb_writer::errors::INCOMPLETE), retryably, where `own` has not folded a `Place` that the reader's map
+    /// `reader` holds at or below `at`. The reader's map never stands in for the owner's.
+    pub fn at_cut(reader: &ShardPlacement, own: &ShardPlacement, shard: ShardId, at: u64) -> Result<Self> {
+        if own.version() < at && reader.placed_between(own.version(), at) {
+            return Err(incomplete("An owner's head has not folded a Place at or below the read's cut", Some(shard))
+                .with_context("folded", own.version().into()).with_context("cut", at.into()));
+        }
+        Self::named_by(own, shard, at)
+    }
 }
 
 fn incomplete(message: &str, shard: Option<ShardId>) -> Anomaly {
@@ -149,5 +163,37 @@ mod tests {
         let restored = <ShardPlacement as Schema>::try_decode(&<ShardPlacement as Schema>::encode(&placement).unwrap()).unwrap();
         assert_eq!(require_tiling(&restored, 9, &CellRange::ALL, &early).unwrap_err().code, rtdb_fold_persisted::errors::PLACEMENT_TRIMMED,
             "a cut below the version a restored map stands at is refused PLACEMENT_TRIMMED");
+    }
+
+    /// Shard 1 gives the upper half of its range back to home at version 20: a split of place 4 between shard 1 and home.
+    fn split_again(placement: &ShardPlacement) -> ShardPlacement {
+        placement.fold_record(&ShardRecord::Place {
+            places: vec![PlaceRange::Cells { start: (4u64 << 32 | 0x8000_0000).to_be_bytes(), end: Some((5u64 << 32).to_be_bytes()) }],
+            shard: ShardId::HOME, epoch: 1, seat: None,
+        }, 20).unwrap()
+    }
+
+    #[test]
+    fn a_lagging_giver_is_judged_by_its_own_map_at_the_pinned_cut_and_refused_never_answered_for_by_the_reader() {
+        let behind = placement();
+        let reader = split_again(&behind);
+        let window = Place::At([0, 0, 0, 4]).cells().unwrap();
+        let refused = Answer::at_cut(&reader, &behind, ShardId(1), 20).unwrap_err();
+        assert_eq!(refused.code, rtdb_writer::errors::INCOMPLETE, "the giver's head has not folded the Place at 20");
+        let below = Answer::at_cut(&reader, &behind, ShardId(1), 19).unwrap();
+        assert_eq!(below, Answer::named_by(&behind, ShardId(1), 19).unwrap(), "below the Place its own map is the cut's");
+        let answers = [Answer::at_cut(&reader, &reader, ShardId::HOME, 20).unwrap(), Answer::at_cut(&reader, &reader, ShardId(1), 20).unwrap()];
+        assert_eq!(require_tiling(&reader, 20, &window, &answers), Ok(()), "owners that folded the Place tile the split place");
+    }
+
+    #[test]
+    fn a_witness_whose_owners_leave_a_tiling_gap_is_refused_incomplete() {
+        // A witness over place 4 split between shard 1 and home at 20 whose parts came from shard 1 alone.
+        let reader = split_again(&placement());
+        let window = Place::At([0, 0, 0, 4]).cells().unwrap();
+        let parts = [Answer::at_cut(&reader, &reader, ShardId(1), 20).unwrap()];
+        let refused = require_tiling(&reader, 20, &window, &parts).unwrap_err();
+        assert_eq!(refused.code, rtdb_writer::errors::INCOMPLETE);
+        assert!(refused.message.as_deref().is_some_and(|message| message.contains("no owner answered")), "the refusal names the gap: {refused:?}");
     }
 }
