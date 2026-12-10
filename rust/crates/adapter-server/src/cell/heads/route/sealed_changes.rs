@@ -1,10 +1,11 @@
+use rtdb_value::coord::DatabaseId;
 use rtdb_value::labels::ReaderScope;
 use rtdb_cell::head_access::{SealedChangesError, SealedChangesReader, SealedDatabase};
 use rtdb_database::feeds::{AdapterChanges, AdapterChangesRequest, read_adapter_changes_from_floor, read_definition};
 use rtdb_typed::model::{Defined, TableName};
 
 use crate::protocol::pages::{TypedChangeSource, TypedChangesRead, project_typed_changes, sealed_exactly};
-use crate::protocol::{DatabaseId, RowChangeResponse, interests::InterestIndex};
+use crate::protocol::{RowChangeResponse, interests::InterestIndex};
 
 use super::*;
 

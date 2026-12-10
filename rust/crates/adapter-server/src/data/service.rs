@@ -10,6 +10,7 @@
 //! delivery grant.
 
 use rtdb_adapter_api::status::invalid_request_status;
+use crate::protocol::database::to_wire;
 use std::{
     convert::Infallible,
     future::Future,
@@ -982,7 +983,7 @@ mod tests {
 
     fn erase() -> SubmitRequest {
         SubmitRequest {
-            database_id: crate::protocol::DatabaseId([9; 16]).to_wire(),
+            database_id: to_wire(rtdb_value::coord::DatabaseId([9; 16])),
             mutations: vec![proto::Mutation {
                 op: Some(proto::mutation::Op::Erase(proto::EraseUnits {
                     units: vec![bytes::Bytes::from_static(b"subject")],

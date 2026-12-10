@@ -37,6 +37,11 @@ impl fmt::Display for Lsn {
 pub struct DatabaseId(pub [u8; 16]);
 
 impl DatabaseId {
+    /// Admits the exact 16-byte database identity from a protocol message.
+    pub fn from_slice(bytes: &[u8]) -> Option<Self> {
+        bytes.try_into().ok().map(Self)
+    }
+
     pub fn from_uuid(id: uuid::Uuid) -> Self { Self(id.into_bytes()) }
 
     pub fn uuid(self) -> uuid::Uuid { uuid::Uuid::from_bytes(self.0) }
@@ -223,6 +228,15 @@ pub struct TerminalCut {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn database_id_accepts_only_the_existing_16_byte_wire_identity() {
+        let wire = *b"0123456789abcdef";
+        assert_eq!(DatabaseId::from_slice(&wire).unwrap().0, wire);
+        for wrong_width in [&[][..], &wire[..15], &[0; 17]] {
+            assert_eq!(DatabaseId::from_slice(wrong_width), None);
+        }
+    }
+
     #[test]
     fn catalog_and_producer_spaces_preserve_their_name_bytes() {
         let database = DatabaseId(std::array::from_fn(|index| index as u8));

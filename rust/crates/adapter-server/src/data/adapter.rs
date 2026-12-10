@@ -17,7 +17,7 @@ use crate::protocol::pages::{
     typed_read_page,
 };
 use crate::protocol::{
-    ChangeFeedPort, DataSubmitError, verbs, DatabaseId, EraseStatus, FeedHoldRequest, FeedPage, FeedRead, Outcome, ReadStream,
+    ChangeFeedPort, DataSubmitError, database::to_wire, verbs, EraseStatus, FeedHoldRequest, FeedPage, FeedRead, Outcome, ReadStream,
     RowChangeResponse, SubmitResult, WriterBinding, anomaly_refusal, lower_data_submit,
     proto::{self, HandoffRequest, ReadRequest, SubmitRequest, refusal::Reason},
     receipt_submit,
@@ -25,7 +25,7 @@ use crate::protocol::{
     verbs::WitnessAdvances,
 };
 use rtdb_database::{MinCut, ReplicaRead};
-use rtdb_value::coord::WriterEpoch;
+use rtdb_value::coord::{DatabaseId, WriterEpoch};
 use sha2::{Digest, Sha256};
 use rtdb_auth::{Coverage, Principal, Right};
 use rtdb_value::labels::ReaderScope;
@@ -379,13 +379,13 @@ impl ReadCall {
                 AdapterChanges::Restored { cap, at, cap_time } =>
                     RowChangeResponse::Restored { cap, at, cap_time_micros: cap_time.map(|time| time.0) },
                 AdapterChanges::Expired { floor, floor_time, last_restore } => {
-                    let floor = proto::Cut { database_id: database.to_wire(), position: floor, time_micros: floor_time.map(|time| time.0) };
+                    let floor = proto::Cut { database_id: to_wire(database), position: floor, time_micros: floor_time.map(|time| time.0) };
                     return Err(crate::protocol::pages::cursor_expired(floor, last_restore));
                 }
                 AdapterChanges::Touches { through, times, .. } => RowChangeResponse::Page(proto::RowChangePage {
                     after: request.after,
                     through: Some(proto::Cut {
-                        database_id: database.to_wire(), position: through,
+                        database_id: to_wire(database), position: through,
                         time_micros: times.get(&through).filter(|_| through > 0).map(|time| time.0),
                     }),
                     groups: Vec::new(), sealed: None,
@@ -524,7 +524,7 @@ impl FeedPort {
         if let Some(head) = head {
             let cut = head.cut();
             let reported_cut = proto::Cut {
-                database_id: self.opened.database_id().to_wire(),
+                database_id: to_wire(self.opened.database_id()),
                 position: cut.basis.position(),
                 time_micros: (cut.basis.position() > 0).then_some(cut.system_time.0),
             };
@@ -902,7 +902,7 @@ impl WriteCall {
             .hold_feed(name, request.after.0, request.until, &self.cancellation).await
             .map_err(|error| refusal_of(&error))?;
         Ok(proto::Cut {
-            database_id: request.database.to_wire(),
+            database_id: to_wire(request.database),
             position: recorded.basis.position(),
             time_micros: Some(recorded.system_time.0),
         })
@@ -956,7 +956,7 @@ fn unsealable_cut(cut: proto::Cut) -> Reason {
 }
 
 fn read_cut_refusal(database: DatabaseId, at: Option<u64>, error: &Anomaly) -> Reason {
-    let cut = |position| proto::Cut { database_id: database.to_wire(), position, time_micros: None };
+    let cut = |position| proto::Cut { database_id: to_wire(database), position, time_micros: None };
     let refused = || error.context.get("position").and_then(|value| value.as_u64());
     match (&error.kind, at) {
         (Kind::NotFound(NotFoundKind::CutRetired), _) => refused().or(at)
@@ -1031,7 +1031,7 @@ mod tests {
         let refused = Anomaly::from_code(rtdb_writer::errors::CUT_RETIRED, "The requested cut is retired")
             .with_context("position", 7u64.into());
         assert_eq!(read_cut_refusal(database, None, &refused), Reason::CutRetired(proto::refusal::CutRetired {
-            cut: Some(proto::Cut { database_id: database.to_wire(), position: 7, time_micros: None }),
+            cut: Some(proto::Cut { database_id: to_wire(database), position: 7, time_micros: None }),
         }));
     }
 
@@ -1123,7 +1123,7 @@ mod tests {
             let bound = writer.adapter_writer(&cancellation).await.unwrap();
             let binding = WriterBinding { database: TENANT, db_log: bound.db_log, epoch: WriterEpoch(bound.epoch) };
             let request = SubmitRequest {
-                database_id: TENANT.to_wire(),
+                database_id: to_wire(TENANT),
                 retry_key: vec![3; 16].into(),
                 mutations: vec![proto::Mutation {
                     op: Some(proto::mutation::Op::Define(proto::TableDef { table: Some(table()), ..Default::default() })),
@@ -1136,7 +1136,7 @@ mod tests {
         }
 
         fn read() -> ReadRequest {
-            ReadRequest { database_id: Some(TENANT.to_wire()), ..Default::default() }
+            ReadRequest { database_id: Some(to_wire(TENANT)), ..Default::default() }
         }
 
         /// A typed read: one count query over `public.rows`.
@@ -1151,7 +1151,7 @@ mod tests {
         }
 
         fn typed_changes() -> proto::ChangesOpen {
-            proto::ChangesOpen { database_id: TENANT.to_wire(), ..Default::default() }
+            proto::ChangesOpen { database_id: to_wire(TENANT), ..Default::default() }
         }
 
         #[tokio::test]
@@ -1473,7 +1473,7 @@ mod tests {
             let bound = writer.adapter_writer(&cancellation).await.unwrap();
             let binding = WriterBinding { database: TENANT, db_log: bound.db_log, epoch: WriterEpoch(epoch) };
             let request = proto::SubmitRequest {
-                database_id: TENANT.to_wire(),
+                database_id: to_wire(TENANT),
                 retry_key: vec![21; 16].into(),
                 mutations: vec![proto::Mutation {
                     op: Some(proto::mutation::Op::Define(proto::TableDef {

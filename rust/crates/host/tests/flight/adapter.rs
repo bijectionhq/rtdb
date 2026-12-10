@@ -7,13 +7,13 @@ use futures::{StreamExt, TryStreamExt, stream};
 use prost::Message;
 use rtdb_adapter_api::{CellClient, DataClient};
 use rtdb_adapter_server::protocol::{
-    DatabaseId, WriterBinding, decode_status_refusal, proto,
+    WriterBinding, decode_status_refusal, proto,
 };
 use rtdb_adapter_server::cell::service::CellRoutes;
 use rtdb_adapter_server::data::service::DataRoutes;
 use rtdb_flight_sql::{FlightPorts, FlightTransport, ServerHandle};
 use rtdb_wire::admin::v1 as admin;
-use rtdb_value::coord::WriterEpoch;
+use rtdb_value::coord::{DatabaseId, WriterEpoch};
 use tonic::{Code, Request, Status, transport::Channel};
 
 use super::{Client, Running, support::Grpc};
@@ -189,7 +189,7 @@ async fn adapter_read_answers_its_authenticated_placement_and_refuses_an_unroute
     };
     assert!(page.complete);
     assert_eq!(page.cut.unwrap().database_id.as_ref(), &super::support::database_id("tenant"));
-    let other = proto::ReadRequest { database_id: Some(TENANT.to_wire()), ..read_request("tenant") };
+    let other = proto::ReadRequest { database_id: Some(Bytes::from_static(&TENANT.0)), ..read_request("tenant") };
     let proto::read_reply::Outcome::Refusal(rebound) = client.read_outcome(other).await else {
         panic!("a read naming another database id is refused");
     };
@@ -591,11 +591,11 @@ async fn adapter_hold_is_recorded_on_its_database_and_one_naming_another_databas
     sql.update("INSERT INTO docs (_id) VALUES (1)", None).await;
     let first = maintenance.applied_head().await.unwrap().cut();
     let request = |database: DatabaseId| proto::HoldRequest {
-        database: "tenant".into(), database_id: database.to_wire(), hold_id: 3, after: first.basis.position(),
+        database: "tenant".into(), database_id: Bytes::copy_from_slice(&database.0), hold_id: 3, after: first.basis.position(),
         until_micros: Some(first.system_time.0 + 60_000_000),
     };
     let proto::hold_reply::Outcome::Recorded(cut) = hold(&mut client, request(database)).await else { panic!("expected a recorded hold") };
-    assert_eq!(cut.database_id, database.to_wire());
+    assert_eq!(cut.database_id, Bytes::copy_from_slice(&database.0));
     assert_eq!(maintenance.applied_head().await.unwrap().meta.pins().count(), 1);
     let proto::hold_reply::Outcome::Refusal(refusal) = hold(&mut client, request(DatabaseId([18; 16]))).await else { panic!("expected a refusal") };
     assert!(matches!(refusal.reason, Some(proto::refusal::Reason::Gone(_))));
@@ -603,9 +603,9 @@ async fn adapter_hold_is_recorded_on_its_database_and_one_naming_another_databas
 }
 
 async fn unhold(client: &mut Data, database: DatabaseId, hold_id: u64) -> proto::unhold_reply::Outcome {
-    let request = client.request(proto::UnholdRequest { database: "tenant".into(), database_id: database.to_wire(), hold_id });
+    let request = client.request(proto::UnholdRequest { database: "tenant".into(), database_id: Bytes::copy_from_slice(&database.0), hold_id });
     let reply = client.client.unhold(request).await.unwrap().into_inner();
-    assert_eq!(reply.database_id, database.to_wire());
+    assert_eq!(reply.database_id, Bytes::copy_from_slice(&database.0));
     reply.outcome.unwrap()
 }
 
@@ -623,7 +623,7 @@ async fn adapter_unhold_releases_only_the_callers_pin_and_a_second_release_succe
     sql.update("INSERT INTO docs (_id) VALUES (1)", None).await;
     let first = maintenance.applied_head().await.unwrap().cut();
     let request = proto::HoldRequest {
-        database: "tenant".into(), database_id: database.to_wire(), hold_id: 3, after: first.basis.position(),
+        database: "tenant".into(), database_id: Bytes::copy_from_slice(&database.0), hold_id: 3, after: first.basis.position(),
         until_micros: Some(first.system_time.0 + 60_000_000),
     };
     let proto::hold_reply::Outcome::Recorded(recorded) = hold(&mut owner, request).await else { panic!("expected a recorded hold") };
@@ -776,12 +776,12 @@ async fn deployments_are_administered_through_a_real_lifecycle_desk_over_the_adm
     let channel = Channel::from_shared(format!("http://{}", running.server.address())).unwrap().connect().await.unwrap();
     let mut client = AdminClient::new(channel);
 
-    let create = admin::CreateDeploymentRequest { deployment: "ledger".into(), database_id: Some(TENANT.to_wire().to_vec()) };
+    let create = admin::CreateDeploymentRequest { deployment: "ledger".into(), database_id: Some(TENANT.0.to_vec()) };
     let created = client.create_deployment(cell.request(create.clone())).await.unwrap().into_inner();
     assert_eq!(created, admin::Deployment {
-        deployment: "ledger".into(), basis: None, database_id: TENANT.to_wire().to_vec(),
+        deployment: "ledger".into(), basis: None, database_id: TENANT.0.to_vec(),
         scope: Some(admin::ServingScope {
-            r#ref: Some(admin::ScopeRef { database_id: TENANT.to_wire().to_vec(), writer_epoch: 1 }),
+            r#ref: Some(admin::ScopeRef { database_id: TENANT.0.to_vec(), writer_epoch: 1 }),
             pool: "p".into(), cell: "c".into(),
         }),
     });
@@ -790,7 +790,7 @@ async fn deployments_are_administered_through_a_real_lifecycle_desk_over_the_adm
     let bound = i64::try_from(rtdb_cell::records::LEGAL_ERASURE_BOUND.as_micros()).unwrap();
     assert_eq!(deleted.unreadable_by_micros, 1_000 + bound, "the erasure deadline is the fork-time floor plus the legal bound");
     let proof = proto::Dropped::decode(deleted.proof.as_slice()).unwrap();
-    assert_eq!((proof.database_id, proof.unreadable_by_micros), (TENANT.to_wire(), deleted.unreadable_by_micros));
+    assert_eq!((proof.database_id, proof.unreadable_by_micros), (Bytes::from_static(&TENANT.0), deleted.unreadable_by_micros));
     let acts = pool.acts.lock().unwrap().clone();
     assert!(matches!(acts.as_slice(), [LifecycleAct::Create { .. }, LifecycleAct::Drop { .. }]), "{acts:?}");
     let asked: Vec<_> = access.0.lock().unwrap().iter().map(|(principal, name, verb)| (principal.clone(), name.clone(), *verb)).collect();
@@ -823,12 +823,12 @@ async fn a_cell_create_reaches_a_real_lifecycle_desk_under_the_callers_principal
     )
     .await;
     let mut client = Cell::connect(&running.server, Some("xtdb:secret")).await;
-    let create = proto::CreateRequest { name: "ledger".into(), retry_key: vec![7; 16].into(), database_id: TENANT.to_wire(), ..Default::default() };
+    let create = proto::CreateRequest { name: "ledger".into(), retry_key: vec![7; 16].into(), database_id: Bytes::from_static(&TENANT.0), ..Default::default() };
     let request = client.request(create.clone());
     let outcome = client.client.create(request).await.unwrap().into_inner().outcome.unwrap();
     let proto::create_reply::Outcome::Created(created) = outcome.clone() else { panic!("expected Created: {outcome:?}") };
-    assert_eq!(created.database_id, TENANT.to_wire());
-    assert_eq!(created.scope, Some(proto::ServingScope::placed(proto::ScopeRef { database_id: TENANT.to_wire(), writer_epoch: 1 }, "p", "c")));
+    assert_eq!(created.database_id, Bytes::from_static(&TENANT.0));
+    assert_eq!(created.scope, Some(proto::ServingScope::placed(proto::ScopeRef { database_id: Bytes::from_static(&TENANT.0), writer_epoch: 1 }, "p", "c")));
     assert!(created.birth.is_some(), "the create answers its sealed birth");
     assert_eq!(*access.0.lock().unwrap(), [("xtdb".to_owned(), "ledger".to_owned(), LifecycleVerb::Create)]);
 
@@ -875,7 +875,7 @@ async fn a_cell_lifecycle_action_is_unimplemented_where_no_lifecycle_route_is_se
     )
     .await;
     let mut client = Cell::connect(&running.server, Some("xtdb:secret")).await;
-    let create = proto::CreateRequest { name: "ledger".into(), retry_key: vec![7; 16].into(), database_id: TENANT.to_wire(), ..Default::default() };
+    let create = proto::CreateRequest { name: "ledger".into(), retry_key: vec![7; 16].into(), database_id: Bytes::from_static(&TENANT.0), ..Default::default() };
     let refused = client.client.create(client.request(create)).await.unwrap_err();
     assert_eq!(refused.code(), Code::Unimplemented);
     assert!(decode_status_refusal(&refused).is_some(), "the refusal is typed");
@@ -1186,7 +1186,7 @@ mod writer_scope {
         let bound = writer.placed().adapter_writer(&cancellation).await.unwrap();
         let binding = WriterBinding { database: TENANT, db_log: bound.db_log, epoch: WriterEpoch(bound.epoch) };
         let request = proto::SubmitRequest {
-            database_id: TENANT.to_wire(),
+            database_id: Bytes::from_static(&TENANT.0),
             retry_key: vec![3; 16].into(),
             mutations: vec![proto::Mutation {
                 op: Some(proto::mutation::Op::Define(proto::TableDef { table: Some(table()), ..Default::default() })),
@@ -1200,7 +1200,7 @@ mod writer_scope {
 
     fn scope(epoch: u64) -> Option<proto::ServingScope> {
         Some(proto::ServingScope::placed(
-            proto::ScopeRef { database_id: TENANT.to_wire(), writer_epoch: epoch }, "pool", "cell",
+            proto::ScopeRef { database_id: Bytes::from_static(&TENANT.0), writer_epoch: epoch }, "pool", "cell",
         ))
     }
 
@@ -1233,7 +1233,7 @@ mod writer_scope {
     }
 
     fn read() -> proto::ReadRequest {
-        proto::ReadRequest { database_id: Some(TENANT.to_wire()), ..Default::default() }
+        proto::ReadRequest { database_id: Some(Bytes::from_static(&TENANT.0)), ..Default::default() }
     }
 
     /// A typed read: one count query over `public.rows`.
@@ -1248,7 +1248,7 @@ mod writer_scope {
     }
 
     fn typed_changes() -> proto::ChangesOpen {
-        proto::ChangesOpen { database_id: TENANT.to_wire(), ..Default::default() }
+        proto::ChangesOpen { database_id: Bytes::from_static(&TENANT.0), ..Default::default() }
     }
 
     #[tokio::test]
@@ -1347,7 +1347,7 @@ mod erase {
     use rtdb_session::serving::Attachment;
     use crate::fixtures::placed_cell::PlacedCell;
     use rtdb_typed::model::{ColumnDef, ColumnType, Row, TableDef, TableName, ValidTime, Value};
-    use rtdb_value::timestamp::Timestamp;
+    use rtdb_value::{coord::DatabaseId, timestamp::Timestamp};
     use uuid::Uuid;
 
     use super::super::Running;
@@ -1532,7 +1532,7 @@ mod erase {
             let cancellation = tokio_util::sync::CancellationToken::new();
             let bound = initial.placed().adapter_writer(&cancellation).await.unwrap();
             let binding = rtdb_adapter_server::protocol::WriterBinding {
-                database: rtdb_adapter_server::protocol::DatabaseId(*DATABASE.as_bytes()),
+                database: DatabaseId(*DATABASE.as_bytes()),
                 db_log: bound.db_log,
                 epoch: rtdb_value::coord::WriterEpoch(bound.epoch),
             };

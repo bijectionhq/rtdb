@@ -2,25 +2,11 @@
 
 use rtdb_value::error::{Anomaly, Code, IncorrectKind, Kind, Result};
 use rtdb_adapter_api::data::v1 as proto;
-use uuid::Uuid;
 
 const INVALID_DATA_REQUEST: Code = Code::new(
     "rtdb.data-api/invalid-request",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
-
-/// Validated 16-byte database identity decoded once from a `rtdb.data.v1` request.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct DecodedDatabaseId(pub [u8; 16]);
-
-impl DecodedDatabaseId {
-    pub fn from_wire(bytes: &[u8]) -> Result<Self> {
-        let id = Uuid::from_slice(bytes).map_err(|_| {
-            Anomaly::from_code(INVALID_DATA_REQUEST, "database_id must be exactly 16 bytes")
-        })?;
-        Ok(Self(*id.as_bytes()))
-    }
-}
 
 /// Validated byte-table name decoded once from `rtdb.data.v1.Table`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -82,8 +68,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn decode_rejects_short_database_id_and_inverted_byte_range() {
-        assert!(DecodedDatabaseId::from_wire(&[1, 2, 3]).is_err());
+    fn decode_rejects_inverted_byte_range() {
         let bad_range = proto::ByteRange {
             start: b"z".to_vec().into(),
             end: Some(b"a".to_vec().into()),

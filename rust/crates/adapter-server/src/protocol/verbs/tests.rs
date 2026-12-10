@@ -700,9 +700,9 @@ async fn adapter_feed_single_request_verbs_return_typed_replies() {
         hold.outcome,
         Some(proto::hold_reply::Outcome::Recorded(cut(2)))
     );
-    let unhold = backend.unhold_verb(proto::UnholdRequest { database_id: BOUND.to_wire(), hold_id: 3, ..Default::default() },
+    let unhold = backend.unhold_verb(proto::UnholdRequest { database_id: to_wire(BOUND), hold_id: 3, ..Default::default() },
     ).await.unwrap().reply;
-    assert_eq!(unhold.database_id, BOUND.to_wire());
+    assert_eq!(unhold.database_id, to_wire(BOUND));
     assert_eq!(unhold.outcome, Some(proto::unhold_reply::Outcome::Released(proto::Empty {})));
     let handoff = backend.handoff_verb(proto::HandoffRequest {
             database_id: Bytes::from_static(&DATABASE),
@@ -1912,7 +1912,7 @@ async fn append_envelope_refusal_skips_backend_and_keeps_the_submit_stream_open(
     let mut output = backend.clone().submit_session([oversized, submit(53)]);
 
     let reply = output.next().await.unwrap().unwrap();
-    assert_eq!(reply.database_id, BOUND.to_wire());
+    assert_eq!(reply.database_id, to_wire(BOUND));
     assert!(matches!(reply.outcome, Some(Outcome::Refusal(proto::Refusal {
         reason: Some(proto::refusal::Reason::AppendEnvelopeExceeded(_)),
         recorded_cut: None,
@@ -2129,7 +2129,7 @@ async fn adapter_erase_status_answers_pending_with_its_deadline_and_purged_with_
     let mut backend = TestBackend::new();
     backend.erase_status = Some(EraseStatus::Pending { erased: cut(10), target_micros: 86_400_000_051, erase_by_micros: 1_051, family_masked: true });
     let reply = erase_status_reply(backend.clone(), erase_status_request(ERASURE)).await.unwrap();
-    assert_eq!(reply.database_id, BOUND.to_wire());
+    assert_eq!(reply.database_id, to_wire(BOUND));
     assert_eq!(reply.outcome, Some(Outcome::Pending(proto::ErasePending {
         erased: Some(cut(10)), erase_by_micros: 1_051, target_micros: 86_400_000_051, family_masked: true,
     })));
@@ -3024,7 +3024,7 @@ async fn an_unrefused_watch_registration_persists_across_many_events_until_unsub
 fn a_sealed_changes_reply_carries_an_exact_seal_of_its_cut_and_relays_a_refusal() {
     let table = proto::Table { schema: "public".into(), name: "bytes".into() };
     let request = proto::SealedChangesRequest {
-        database_id: BOUND.to_wire(),
+        database_id: to_wire(BOUND),
         after: 1,
         through: Some(3),
         limit_groups: 2,
@@ -3074,7 +3074,7 @@ fn a_sealed_changes_reply_carries_an_exact_seal_of_its_cut_and_relays_a_refusal(
 
     let zero_request = proto::SealedChangesRequest { after: 0, through: Some(0), ..request.clone() };
     let zero_page = proto::RowChangePage {
-        after: 0, through: Some(proto::Cut { database_id: BOUND.to_wire(), position: 0, time_micros: None }),
+        after: 0, through: Some(proto::Cut { database_id: to_wire(BOUND), position: 0, time_micros: None }),
         groups: Vec::new(), sealed: None,
     };
     assert!(directory::sealed_change_page(&zero_page, &zero_request, &interests).is_ok());
@@ -3097,7 +3097,7 @@ fn a_sealed_changes_reply_carries_an_exact_seal_of_its_cut_and_relays_a_refusal(
 #[test]
 fn pending_row_dues_reports_restore_discontinuity_and_last_restore_marker() {
     let request = proto::PendingRowDuesRequest {
-        database_id: BOUND.to_wire(),
+        database_id: to_wire(BOUND),
         range: None,
         continuation: Some(Bytes::from_static(b"opaque")),
         limit: 4,

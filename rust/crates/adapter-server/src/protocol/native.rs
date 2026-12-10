@@ -1,5 +1,7 @@
 use rtdb_adapter_api::status::invalid_request_status;
 use rtdb_adapter_api::typed as typed_wire;
+use crate::protocol::database::{admit, to_wire};
+use rtdb_value::coord::DatabaseId;
 use std::collections::BTreeMap;
 
 use bytes::Bytes;
@@ -8,7 +10,7 @@ use rtdb_value::{id::TableRef, timestamp::Timestamp};
 use tonic::Status;
 
 use crate::protocol::{
-    DatabaseId, Outcome, SubmitResult, WriterBinding, proto,
+    Outcome, SubmitResult, WriterBinding, proto,
 };
 
 #[derive(Debug)]
@@ -95,7 +97,7 @@ pub fn receipt_submit(
     if receipt.basis.database_id() != database.0 {
         return Err(unavailable());
     }
-    let db_log = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(database.0));
+    let db_log = rtdb_value::coord::LogId::of(database);
     let applied = tx::Head {
         cut: LogCut {
             log: db_log,
@@ -121,7 +123,7 @@ pub fn receipt_submit(
 
 fn cut(database: DatabaseId, head: tx::Head) -> proto::Cut {
     proto::Cut {
-        database_id: database.to_wire(),
+        database_id: to_wire(database),
         position: head.cut.through.0,
         time_micros: head.time.map(|time| time.0),
     }
@@ -222,9 +224,7 @@ pub fn lower_data_submit(
         super::verbs::data::SubmitError::Malformed(status) => DataSubmitError::Malformed(status),
         super::verbs::data::SubmitError::EnvelopeExceeded => DataSubmitError::EnvelopeExceeded,
     })?;
-    writer
-        .database
-        .admit(&request.database_id)
+    admit(writer.database, &request.database_id)
         .map_err(|_| invalid_request_status("adapter submission names another database"))?;
     let (ops, alternative) = lower_submit_branches(request)?;
     let within = request

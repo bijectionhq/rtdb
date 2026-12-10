@@ -43,7 +43,7 @@ impl BoundHeads {
                 refusal(&error)
             }
         })?;
-        let cut = crate::protocol::pages::read_cut(crate::protocol::DatabaseId(*id.as_bytes()), &read);
+        let cut = crate::protocol::pages::read_cut(rtdb_value::coord::DatabaseId(*id.as_bytes()), &read);
         let evidence = if cut.position == 0 {
             cut_evidence(None, None)
         } else {

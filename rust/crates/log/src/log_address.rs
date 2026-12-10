@@ -1,4 +1,4 @@
-//! Log-domain cuts and the conversion from RTDB database ids to Logkeeper register addresses.
+//! Conversions from RTDB database identities to Logkeeper register addresses.
 
 use logkeeper_contract::{DbId, DbRef, PoolId, Scope};
 use uuid::Uuid;

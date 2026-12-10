@@ -15,11 +15,11 @@ use {
     rtdb_database::feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest, AdapterRows},
     rtdb_typed::read::AdapterWork,
 };
-use rtdb_value::id::TableRef;
+use rtdb_value::{coord::DatabaseId, id::TableRef};
 use rtdb_typed::model::{Defined, Row, TableName};
 
 use crate::protocol::{
-    DatabaseId, Outcome, RowChangeResponse, interests::{InterestId, InterestIndex, TableRead}, proto::{self, refusal::Reason},
+    Outcome, RowChangeResponse, database::to_wire, interests::{InterestId, InterestIndex, TableRead}, proto::{self, refusal::Reason},
 };
 
 /// The groups one change page selects when the request names no smaller limit.
@@ -96,7 +96,7 @@ pub async fn project_typed_changes<A>(
                     return Ok(RowChangeResponse::Restored { cap, at, cap_time_micros: cap_time.map(|time| time.0) });
                 }
                 AdapterChanges::Expired { floor, floor_time, last_restore } => {
-                    let floor = proto::Cut { database_id: database.to_wire(), position: floor, time_micros: floor_time.map(|time| time.0) };
+                    let floor = proto::Cut { database_id: to_wire(database), position: floor, time_micros: floor_time.map(|time| time.0) };
                     return Err(cursor_expired(floor, last_restore));
                 }
                 AdapterChanges::Touches { seen: table_seen, through: table_through, touches, times: table_times, memory } => {
@@ -160,7 +160,7 @@ pub async fn project_typed_changes<A>(
     let groups = groups.into_iter().map(|(at, selected)| encode_group(at, selected, &tables)).collect::<Outcome<Vec<_>>>()?;
     let page = proto::RowChangePage {
         after: read.after,
-        through: Some(proto::Cut { database_id: database.to_wire(), position: through, time_micros: (through > 0).then_some(time.0) }),
+        through: Some(proto::Cut { database_id: to_wire(database), position: through, time_micros: (through > 0).then_some(time.0) }),
         groups,
         sealed: None,
     };
@@ -235,7 +235,7 @@ pub fn frame_sealed_exactly(
 /// The cut a typed read answered at, as its page names it: its time is absent at the empty prefix.
 pub fn read_cut(database: DatabaseId, read: &AdapterRows) -> proto::Cut {
     let position = read.cut.basis.position();
-    proto::Cut { database_id: database.to_wire(), position, time_micros: (position > 0).then_some(read.cut.system_time.0) }
+    proto::Cut { database_id: to_wire(database), position, time_micros: (position > 0).then_some(read.cut.system_time.0) }
 }
 
 /// A typed read's one page at `cut`: each query's answer in request order, the definition of each table the queries

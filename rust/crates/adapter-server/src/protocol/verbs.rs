@@ -7,6 +7,7 @@
 
 use rtdb_adapter_api::status::invalid_request_status;
 use rtdb_adapter_api::typed as typed_wire;
+use crate::protocol::database::{admit, to_wire};
 use rtdb_value::labels::ReaderScope;
 use std::{collections::HashMap, future::Future, sync::Arc};
 
@@ -17,10 +18,10 @@ use tonic::Status;
 use crate::cell::heads::route::{BoundHeads, NodeHeads};
 use crate::cell::lifecycle::BoundLifecycle;
 use rtdb_effects::WallTime;
-use rtdb_value::coord::WriterEpoch;
+use rtdb_value::coord::{DatabaseId, WriterEpoch};
 
 use crate::protocol::{
-    APPEND_ENVELOPE, DatabaseId, FeedHoldRequest, RefusalEffect, Verb,
+    APPEND_ENVELOPE, FeedHoldRequest, RefusalEffect, Verb,
     interests::{Admission, InterestId, InterestIndex, Target},
     ports::{
         EraseStatus, Outcome, PendingRowDuesResponse, PoolFeedSubscription, ReadStream, RowChangeResponse,
@@ -79,7 +80,7 @@ impl SubmitSession {
         let seal_kind = request.seal_evidence();
         let mut after_handoff = false;
         let resolved = match &self.writer {
-            Ok(writer) => match writer.database.admit(&database) {
+            Ok(writer) => match admit(writer.database, &database) {
                 Ok(()) if over_envelope => Err(Reason::AppendEnvelopeExceeded(proto::Empty {})),
                 Ok(()) => {
                     after_handoff = true;
@@ -155,10 +156,10 @@ where
         let seal_kind = super::read_seal_kind(&request);
         let require_cut_evidence = seal_kind.is_some();
         let preparation_estimate = request.preparation_estimate;
-        let database_id = expected_database.clone().unwrap_or_else(|| bound.to_wire());
+        let database_id = expected_database.clone().unwrap_or_else(|| to_wire(bound));
         let reply = |outcome| proto::ReadReply { database_id: database_id.clone(), outcome: Some(outcome) };
         let admitted = match expected_database.as_deref() {
-            Some(database) => bound.admit(database),
+            Some(database) => admit(bound, database),
             None => Ok(()),
         };
         let started = match admitted {
@@ -222,7 +223,7 @@ where
 /// The refusal reply of a read refused before its route answered.
 pub fn read_refusal(database: DatabaseId, reason: proto::refusal::Reason) -> proto::ReadReply {
     let outcome = proto::read_reply::Outcome::Refusal(proto::Refusal::for_verb(Verb::Read, reason, true));
-    proto::ReadReply { database_id: database.to_wire(), outcome: Some(outcome) }
+    proto::ReadReply { database_id: to_wire(database), outcome: Some(outcome) }
 }
 
 /// The longest a read naming a min cut waits for its follower to apply it.
@@ -391,7 +392,7 @@ pub fn change_feed<P: ChangeFeedPort>(
         id, refusal: Some(proto::Refusal::for_verb(Verb::Changes, reason, true)),
     });
     Ok(async_stream::try_stream! {
-        if let Err(rebound) = bound.admit(&open.database_id) {
+        if let Err(rebound) = admit(bound, &open.database_id) {
             yield reply(refused(rebound));
             return;
         }
@@ -658,7 +659,7 @@ where
     let database_id = request.database_id.clone();
     let predecessor = request.from_epoch;
     let mut after_handoff = false;
-    let handed_off = match bound.admit(&request.database_id) {
+    let handed_off = match admit(bound, &request.database_id) {
         Ok(()) => {
             after_handoff = true;
             hand_off(request).await
@@ -709,7 +710,7 @@ where
                 latest_until_micros: None,
             },
         )),
-        Some(_) => bound.admit(&request.database_id),
+        Some(_) => admit(bound, &request.database_id),
     };
     let mut after_handoff = false;
     let post = |error| status_after_handoff(Verb::Hold, error);
@@ -754,7 +755,7 @@ where
 {
     use proto::unhold_reply::Outcome;
     let mut after_handoff = false;
-    let outcome = match bound.admit(&request.database_id) {
+    let outcome = match admit(bound, &request.database_id) {
         Ok(()) => {
             after_handoff = true;
             release(request.hold_id).await
@@ -784,7 +785,7 @@ where
     use proto::erase_status_reply::Outcome;
     data::erase_status(&request)?;
     let database_id = request.database_id.clone();
-    let outcome = match bound.admit(&request.database_id) {
+    let outcome = match admit(bound, &request.database_id) {
         Ok(()) => match status(request).await {
             Ok(EraseStatus::Pending { erased, target_micros, erase_by_micros, family_masked }) => {
                 Outcome::Pending(proto::ErasePending { erased: Some(erased), erase_by_micros, target_micros, family_masked })
@@ -810,7 +811,7 @@ where
     use proto::raise_floor_reply::Outcome;
     data::raise_floor(&request)?;
     let database_id = request.database_id.clone();
-    let outcome = match bound.admit(&request.database_id) {
+    let outcome = match admit(bound, &request.database_id) {
         Ok(()) => match raise(request).await {
             Ok(raised) => {
                 data::raised_floor(&database_id, &raised)?;

@@ -2,11 +2,11 @@ use rtdb_adapter_api::status::invalid_request_status;
 use std::collections::BTreeMap;
 
 use rtdb_database::history::{ReadFloorRefusal, check_read_floor};
-use rtdb_value::{coord::{HistoryFloor, Version}, id::TableRef, timestamp::Timestamp};
+use rtdb_value::{coord::{DatabaseId, HistoryFloor, Version}, id::TableRef, timestamp::Timestamp};
 use tonic::Status;
 
 use crate::protocol::{
-    DatabaseId, Outcome,
+    Outcome,
     proto::{Cut, Empty, HoldRequest, ReadRequest, refusal},
 };
 
@@ -22,7 +22,7 @@ impl TryFrom<HoldRequest> for FeedHoldRequest {
     type Error = Status;
 
     fn try_from(request: HoldRequest) -> Result<Self, Self::Error> {
-        let database = DatabaseId::from_wire(&request.database_id)
+        let database = DatabaseId::from_slice(&request.database_id)
             .ok_or_else(|| invalid_request_status("adapter database id must be 16 bytes"))?;
         let until = request
             .until_micros

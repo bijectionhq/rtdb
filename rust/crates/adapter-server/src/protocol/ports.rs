@@ -3,9 +3,9 @@
 
 use futures::stream::BoxStream;
 use rtdb_value::coord::LogId;
-use rtdb_value::coord::WriterEpoch;
+use rtdb_value::coord::{DatabaseId, WriterEpoch};
 
-use crate::protocol::{DatabaseId, proto};
+use crate::protocol::proto;
 
 pub type Outcome<T> = Result<T, proto::refusal::Reason>;
 pub type ReadStream = BoxStream<'static, Outcome<proto::ReadPage>>;

@@ -2,9 +2,8 @@
 
 use std::collections::BTreeSet;
 
-use rtdb_value::error::{Anomaly, Code, IncorrectKind, Kind, LimitKind, Result};
+use rtdb_value::{coord::DatabaseId, error::{Anomaly, Code, IncorrectKind, Kind, LimitKind, Result}};
 use rtdb_adapter_api::cell::v1 as proto;
-use uuid::Uuid;
 
 pub const MAX_HEADS_QUERIES: usize = 1024;
 
@@ -18,22 +17,16 @@ const HEADS_LIMIT: Code = Code::new(
     Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::BatchSize)),
 );
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct DecodedCellDatabaseId(pub Uuid);
-
-impl DecodedCellDatabaseId {
-    pub fn from_wire(bytes: &[u8]) -> Result<Self> {
-        let id = Uuid::from_slice(bytes).map_err(|_| {
-            Anomaly::from_code(INVALID_CELL_REQUEST, "database_id must be exactly 16 bytes")
-        })?;
-        Ok(Self(id))
-    }
+fn decode_database_id(bytes: &[u8]) -> Result<DatabaseId> {
+    DatabaseId::from_slice(bytes).ok_or_else(|| {
+        Anomaly::from_code(INVALID_CELL_REQUEST, "database_id must be exactly 16 bytes")
+    })
 }
 
 /// Validated `rtdb.cell.v1.HeadsRequest`: 1..=1024 distinct database identities.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DecodedHeadsRequest {
-    pub database_ids: Vec<DecodedCellDatabaseId>,
+    pub database_ids: Vec<DatabaseId>,
 }
 
 impl TryFrom<proto::HeadsRequest> for DecodedHeadsRequest {
@@ -58,7 +51,7 @@ impl TryFrom<proto::HeadsRequest> for DecodedHeadsRequest {
         let mut seen = BTreeSet::new();
         let mut database_ids = Vec::with_capacity(request.databases.len());
         for query in request.databases {
-            let id = DecodedCellDatabaseId::from_wire(&query.database_id)?;
+            let id = decode_database_id(&query.database_id)?;
             if !seen.insert(id) {
                 return Err(Anomaly::from_code(
                     INVALID_CELL_REQUEST,
@@ -74,7 +67,7 @@ impl TryFrom<proto::HeadsRequest> for DecodedHeadsRequest {
 /// Validated `rtdb.cell.v1.ForkFilterOpeningRequest`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DecodedForkFilterOpeningRequest {
-    pub child_database_id: DecodedCellDatabaseId,
+    pub child_database_id: DatabaseId,
 }
 
 impl TryFrom<proto::ForkFilterOpeningRequest> for DecodedForkFilterOpeningRequest {
@@ -82,7 +75,7 @@ impl TryFrom<proto::ForkFilterOpeningRequest> for DecodedForkFilterOpeningReques
 
     fn try_from(request: proto::ForkFilterOpeningRequest) -> Result<Self> {
         Ok(Self {
-            child_database_id: DecodedCellDatabaseId::from_wire(&request.child_database_id)?,
+            child_database_id: decode_database_id(&request.child_database_id)?,
         })
     }
 }
@@ -90,6 +83,7 @@ impl TryFrom<proto::ForkFilterOpeningRequest> for DecodedForkFilterOpeningReques
 #[cfg(test)]
 mod tests {
     use super::*;
+    use uuid::Uuid;
     use rtdb_adapter_api::data::v1::HeadQuery;
 
     #[test]
