@@ -44,7 +44,7 @@
         "rust/crates/session/src/cut.rs"
       ],
       "require": {
-        "a statement that is not a query routes to every shard, a query to its scans' places, and no shard to home": "let\\s+Statement::Query\\(relation\\)\\s*=\\s*&prepared\\.statement\\s*else\\s*\\{\\s*return\\s+Ok\\(every\\.clone\\(\\)\\)\\s*\\};\\s*let\\s+relation\\s*=\\s*rtdb_plan::prepare\\(Arc::clone\\(relation\\),\\s*false\\)\\?;\\s*let\\s+keys\\s*=\\s*ScanKeys::of\\(&relation,\\s*&NoParameters,\\s*\\|name\\|\\s*Ok\\(head\\.row_iids\\(&name\\.table\\)\\)\\)\\?;\\s*shards\\.extend\\(Placement::new\\(placement\\)\\.read_shards\\(keys\\.places\\(\\)\\.as_ref\\(\\)\\)\\);\\s*\\}[\\s\\S]*?Ok\\(if\\s+shards\\.is_empty\\(\\)\\s*\\{\\s*BTreeSet::from\\(\\[ShardId::HOME\\]\\)\\s*\\}\\s*else\\s*\\{\\s*shards\\s*\\}\\)"
+        "a statement that is not a query routes to every shard, a query to its scans' places, and no shard to home": "let\\s+Statement::Query\\(relation\\)\\s*=\\s*&prepared\\.statement\\s*else\\s*\\{\\s*return\\s+Ok\\(every\\.clone\\(\\)\\)\\s*\\};\\s*let\\s+relation\\s*=\\s*rtdb_plan::prepare\\(Arc::clone\\(relation\\),\\s*false\\)\\?;\\s*let\\s+keys\\s*=\\s*ScanKeys::of\\(&relation,\\s*&NoParameters,\\s*\\|name\\|\\s*Ok\\(Arc::new\\(head\\.row_iids\\(&name\\.table\\)\\)\\)\\)\\?;\\s*shards\\.extend\\(Placement::new\\(placement\\)\\.read_shards\\(keys\\.places\\(\\)\\.as_ref\\(\\)\\)\\);\\s*\\}[\\s\\S]*?Ok\\(if\\s+shards\\.is_empty\\(\\)\\s*\\{\\s*BTreeSet::from\\(\\[ShardId::HOME\\]\\)\\s*\\}\\s*else\\s*\\{\\s*shards\\s*\\}\\)"
       }
     },
     {
