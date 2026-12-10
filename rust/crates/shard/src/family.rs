@@ -87,6 +87,16 @@ impl FamilyClosure {
         read.refresh(ancestors).await
     }
 
+    /// The fence an owner's writes and flush take (SHARD-v2 R52, R53): the committed family mask read afresh at the family's
+    /// publication boundary ([`Self::admit`]), with the ledger mark it was read at. A write decided under it, and a flush that
+    /// masks its files under it, carry no closed unit, though the owner never folded the erase and no member resolved it.
+    /// A closure with no family fences nothing.
+    pub async fn fence(&self, ancestors: Vec<Uuid>) -> Result<MaskFence> {
+        let Some(read) = &self.read else { return Ok(MaskFence { committed: LineageErasures::none(), mark: None }) };
+        let committed = read.refresh(ancestors).await?;
+        Ok(MaskFence { committed, mark: Some(read.reader.mark()) })
+    }
+
     /// The newest entry of each ledger of the chain as the database last read it: the mark a router change is planned
     /// against (SHARD-v2 ix-routers). A closure with no family reads none.
     pub fn mark(&self) -> LedgerMark {
@@ -98,6 +108,41 @@ impl FamilyClosure {
     /// carries a model or a generation the entry erased (SHARD-v2 ix-routers, the ledger fence of the owner port).
     pub fn overtaken(&self, planned: &LedgerMark) -> bool {
         admit_publication(planned, &self.mark()) == PublicationAdmission::Overtaken
+    }
+}
+
+/// The committed family mask an owner's writes and flush are fenced against (SHARD-v2 R52, R53), read by
+/// [`FamilyClosure::fence`]. The fence replaces the owner's wait for a member's resolution of an erase by unit: a write at
+/// the owner decides under the mask, and a flush of the owner's rows masks under it, whichever erase it names.
+#[derive(Clone)]
+pub struct MaskFence {
+    committed: Arc<LineageErasures>,
+    mark: Option<LedgerMark>,
+}
+
+impl MaskFence {
+    /// The mask a write at the owner decides under.
+    pub fn for_write(&self) -> Arc<LineageErasures> { Arc::clone(&self.committed) }
+
+    /// The mask a flush of the owner's rows is made under, `held` being what the flush masked under before: the committed
+    /// mask, taken whole, joined with `held`, so an exact erase the owner folded before the ledger listed it stays masked.
+    /// The same mask when it adds nothing.
+    pub fn for_flush(&self, held: &Arc<LineageErasures>) -> Arc<LineageErasures> {
+        if Arc::ptr_eq(&self.committed, held) || self.mark.is_none() {
+            return Arc::clone(held);
+        }
+        let mut masks = (*self.committed).clone();
+        masks.extend(held);
+        Arc::new(masks)
+    }
+
+    /// The mark a flush made under the fence holds its files at, `held` being the mark it held before: the earlier of the two,
+    /// so every erase newer than either is run for the next root.
+    pub fn flush_mark(&self, held: Option<LedgerMark>) -> Option<LedgerMark> {
+        match (held, &self.mark) {
+            (Some(held), Some(read)) => Some(held.earliest(read)),
+            (held, read) => held.or_else(|| read.clone()),
+        }
     }
 }
 

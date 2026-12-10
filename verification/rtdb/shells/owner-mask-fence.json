@@ -1,0 +1,106 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/family.rs"
+      ],
+      "require": {
+        "an owner's fence is the committed family mask read afresh through every ledger's masking mark, with the mark it was read at (SHARD-v2 R52, R53)": "let\\s*committed\\s*=\\s*read\\.refresh\\(ancestors\\)\\.await\\?;\\s*Ok\\(MaskFence\\s*\\{\\s*committed,\\s*mark:\\s*Some\\(read\\.reader\\.mark\\(\\)\\)\\s*\\}\\)",
+        "a flush fence joins the committed mask, taken whole, with the mask the flush held (SHARD-v2 R52, R53)": "let\\s*mut\\s*masks\\s*=\\s*\\(\\*self\\.committed\\)\\.clone\\(\\);\\s*masks\\.extend\\(held\\);\\s*Arc::new\\(masks\\)",
+        "a flush fence holds its files unrooted at the earlier of the marks (SHARD-v2 R52, R53)": "\\(Some\\(held\\),\\s*Some\\(read\\)\\)\\s*=>\\s*Some\\(held\\.earliest\\(read\\)\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/writer.rs"
+      ],
+      "require": {
+        "an owner's write fence reads the committed mask afresh before every batch and installs it under every decision (SHARD-v2 R52, R53)": "pub\\(super\\)\\s*async\\s*fn\\s*hold_family\\(\\&mut\\s*self\\)\\s*\\->\\s*Result<\\(\\)>\\s*\\{\\s*self\\.hold_committed\\(\\)\\.await\\?;\\s*self\\.hold_family_resolved\\(\\)\\.await\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/catalog_flush.rs"
+      ],
+      "require": {
+        "an owner's flush freezes its rows under the committed family mask read afresh (SHARD-v2 R52, R53)": "let\\s*\\(erased,\\s*mark\\)\\s*=\\s*self\\.fenced\\(head\\)\\.await\\?;\\s*//\\s*No\\s*version\\s*an\\s*entry\\s*read\\s*before\\s*the\\s*flush\\s*erases\\s*reaches\\s*its\\s*files",
+        "the flush fence reads the family's committed mask for the head's own ancestors (SHARD-v2 R52, R53)": "let\\s*fence\\s*=\\s*family\\.fence\\(ancestors\\)\\.await\\?;",
+        "the flush fence is taken as the new reading, so the sketch drops of the same root read the same mask (SHARD-v2 R52, R53)": "let\\s*fenced\\s*=\\s*\\(fence\\.for_flush\\(\\&held\\.0\\),\\s*fence\\.flush_mark\\(held\\.1\\.take\\(\\)\\)\\);\\s*\\*held\\s*=\\s*fenced\\.clone\\(\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/sharded.rs"
+      ],
+      "require": {
+        "home's shard flush is fenced against the family it decides under (SHARD-v2 R52, R53)": "sharded\\.flush\\.fence_family\\(family\\);",
+        "a shard that runs here witnesses its mask fence under the database its stream lives in; a shard another node runs reports for itself (SHARD-v2 R52, R53)": "if\\s*self\\.runs_elsewhere\\(\\&placement,\\s*shard\\)\\s*\\{\\s*continue;\\s*\\}\\s*let\\s*writer\\s*=\\s*self\\.writers\\.get_mut\\(\\&shard\\)\\.ok_or_else\\(\\|\\|\\s*Anomaly::from_code\\(rtdb_writer::errors::INCOMPLETE,\\s*\"No\\s*writer\\s*of\\s*a\\s*shard\\s*that\\s*may\\s*hold\\s*the\\s*erased\\s*rows\\s*runs\\s*here\"\\)\\.with_context\\(\"shard\",\\s*shard\\.0\\.into\\(\\)\\)\\)\\?;\\s*fenced\\.insert\\(writer\\.owner_fence_witness\\(database,\\s*erased_at\\)\\.await\\?\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/seated.rs"
+      ],
+      "require": {
+        "a seated shard's flush is fenced against the family it decides under (SHARD-v2 R52, R53)": "flush\\.fence_family\\(Arc::clone\\(\\&self\\.family\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/writer/fence.rs"
+      ],
+      "require": {
+        "an owner witnesses its fence only once its writer applied the erase, and after it read the committed mask (SHARD-v2 R52, R53)": "if\\s*self\\.applied_through\\(\\)\\s*<=\\s*erased_at\\s*\\{\\s*return\\s*Err\\(Anomaly::from_code\\(rtdb_writer::errors::OWNER_FENCE_PENDING,\\s*\"A\\s*shard\\s*has\\s*not\\s*applied\\s*the\\s*erase\\s*whose\\s*mask\\s*fence\\s*it\\s*owes\"\\)\\);\\s*\\}\\s*self\\.hold_committed\\(\\)\\.await\\?;\\s*Ok\\(OwnerFence\\s*\\{\\s*database:\\s*\\*database\\.as_bytes\\(\\),\\s*erased_at:\\s*erased_at\\.0\\s*\\}\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/kept_owner.rs"
+      ],
+      "require": {
+        "cell-owner evidence names the owner of the cell at the cut and the owner just below it, from the durable placement alone (SHARD-v2 R44, R52, R53)": "let\\s*owner\\s*=\\s*placement\\.owner_at\\(cell,\\s*at\\)\\?\\.shard;\\s*let\\s*predecessor\\s*=\\s*match\\s*at\\.checked_sub\\(1\\)\\s*\\{\\s*Some\\(before\\)\\s*=>\\s*Some\\(placement\\.owner_at\\(cell,\\s*before\\)\\?\\.shard\\)\\.filter\\(\\|shard\\|\\s*\\*shard\\s*!=\\s*owner\\),",
+        "a kept event is authenticated against its ending record and the owner of the row's cell there before anything settles (SHARD-v2 R44)": "if\\s*event\\.database\\s*!=\\s*self\\.database\\s*\\|\\|\\s*event\\.ended_at\\s*!=\\s*self\\.at\\s*\\{",
+        "a kept event names the owner the evidence names (SHARD-v2 R44)": "if\\s*event\\.owner\\s*!=\\s*self\\.owner\\.0\\s*\\{",
+        "an event another shard owns settles nothing here, and one the ledger holds settles nothing again (SHARD-v2 R44, R53)": "if\\s*evidence\\.owner\\s*!=\\s*shard\\s*\\{\\s*return\\s*Ok\\(InheritedSettlement::Foreign\\s*\\{\\s*owner:\\s*evidence\\.owner\\s*\\}\\);\\s*\\}\\s*if\\s*meta\\.kept_event_settled\\(event\\)\\s*\\{\\s*return\\s*Ok\\(InheritedSettlement::Held\\);\\s*\\}\\s*meta\\.settle_kept_event\\(event,\\s*floor\\)\\.map\\(InheritedSettlement::Settled\\)",
+        "a row expired at the cut is the expiry fold's, never an inherited mask's (SHARD-v2 R44)": "if\\s*!event\\.unexpired_at\\(time\\.0\\)\\s*\\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/erasure/src/passes/erasure.rs"
+      ],
+      "require": {
+        "the pass claims the rewrite of the complete owner inventory durably before its first rewrite, and records its work under the same pass (SHARD-v2 R53)": "let\\s*pass\\s*=\\s*Uuid::new_v4\\(\\)\\.into_bytes\\(\\);\\s*let\\s*claimed:\\s*BTreeSet<\\[u8;\\s*16\\]>\\s*=\\s*owners\\.current\\.iter\\(\\)\\.chain\\(owners\\.retired\\.iter\\(\\)\\)\\.map\\(\\|database\\|\\s*\\*database\\.as_bytes\\(\\)\\)\\.collect\\(\\);\\s*if\\s*!claimed\\.is_empty\\(\\)\\s*\\{\\s*crate::progress::EraseProgressRecords::new\\(marking\\.as_ref\\(\\),\\s*\\&domain\\)\\s*\\.write\\(issuer,\\s*position,\\s*\\&crate::progress::EraseProgress::RewriteClaimed\\s*\\{\\s*pass,\\s*owners:\\s*claimed\\s*\\}\\)\\.await\\?;\\s*marks\\.publish\\(\\)\\.await\\?;\\s*\\}\\s*let\\s*mut\\s*outcome\\s*=\\s*swap\\.rebuild\\(",
+        "the pass's work record names the pass that claimed (SHARD-v2 R53)": "\\&crate::progress::EraseProgress::Swept\\s*\\{\\s*pass,\\s*patched:\\s*outcome\\.patched\\s*as\\s*u64,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/erasure/src/progress.rs"
+      ],
+      "require": {
+        "a pass's work is attributed to the exact owners its own claim named (SHARD-v2 R53)": "if\\s*let\\s*Some\\(owners\\)\\s*=\\s*self\\.rewrite_claims\\.get\\(pass\\)\\s*\\{\\s*let\\s*total\\s*=\\s*attributed\\.entry\\(owners\\.clone\\(\\)\\)\\.or_default\\(\\);",
+        "a claim without a work record is an unfinished rewrite (SHARD-v2 R53)": "self\\.rewrite_claims\\.keys\\(\\)\\.filter\\(\\|pass\\|\\s*!self\\.swept_by_pass\\.contains_key\\(\\*pass\\)\\)\\.copied\\(\\)\\.collect\\(\\)",
+        "an owner's fence is witnessed per erase and database (SHARD-v2 R52, R53)": "let\\s*fence\\s*=\\s*OwnerFence\\s*\\{\\s*database:\\s*\\*database,\\s*erased_at:\\s*erased_at\\.0\\s*\\};\\s*self\\.owner_fences\\.contains\\(\\&fence\\)\\.then_some\\(fence\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/due_runner/node_executor.rs"
+      ],
+      "require": {
+        "a mask-fence due is owed until its owner's own database recorded the witness (SHARD-v2 R52, R53)": "OwedAfterErase::OwnerFence\\s*=>\\s*evidence\\.fenced_owners\\(\\&owner,\\s*rtdb_value::coord::Version\\(after\\.position\\)\\)\\.is_none\\(\\),",
+        "a fired mask-fence due fences the owners on the writer this node holds and records each witness (SHARD-v2 R52, R53)": "for\\s*fence\\s*in\\s*writer\\.fence_owners\\(erased_at,\\s*shards\\)\\.await\\?\\s*\\{\\s*progress\\.write\\(issuer\\.0,\\s*after\\.position,\\s*\\&EraseProgress::OwnerFenced\\(fence\\)\\)\\.await\\?;\\s*\\}",
+        "a shard another node runs reports its own fence from its seat's settle pass (SHARD-v2 R52, R53)": "if\\s*entry\\.units\\.is_empty\\(\\)\\s*\\|\\|\\s*!entry\\.shards\\.contains\\(database\\.as_bytes\\(\\)\\)\\s*\\{\\s*continue;\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/due_queue.rs"
+      ],
+      "require": {
+        "a mask-fence due is keyed apart from the other follow-ups of its erase (SHARD-v2 R52, R53)": "OwedAfterErase::OwnerFence\\s*=>\\s*'f'\\s*\\};"
+      }
+    }
+  ]
+}

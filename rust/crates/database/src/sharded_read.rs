@@ -299,3 +299,54 @@ async fn cuts_at(
     };
     Ok(ShardCuts { cut: Cut { basis: Basis::new(first.basis.database_id(), version), system_time }, parts, pinned: None, lease: None })
 }
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use rtdb_budget::memory::MemoryBudget;
+    use rtdb_fold_core::erasure::LineageErasures;
+    use rtdb_fold_persisted::{catalog::PageCache, head::HeadState, history::DbHead};
+    use rtdb_format::{log_record::shard::ShardId, trie::TrieConfig};
+    use rtdb_unit_store::{cache::BufferPool, unit_store::UnitStore};
+    use rtdb_value::coord::SpaceId;
+
+    use super::*;
+    use crate::{read::ReadAdmission, read_files::DatabaseFiles};
+
+    /// An owner's follower part: its folded state, which no resolution of any erase reached, complete through version 0.
+    fn part(shard: ShardId) -> FollowerPart {
+        let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
+        let head = HeadState::empty(SpaceId([3; 32]), DbHead::genesis([1; 16]), &store, PageCache::new(MemoryBudget::new(1 << 20)),
+            TrieConfig::default(), rtdb_keys::memory::lineage_keys());
+        FollowerPart { shard, head: head.into(), streamed: 0, marks: Arc::new(Marks::default()) }
+    }
+
+    /// SHARD-v2 R52 (unrun; the fixtures follow `read_residency_tests` and are guesses): a follower's cuts across shards read
+    /// every owner part under the committed family mask through `ReadAdmission::admit_owner`, so a row carrying a unit the family
+    /// root closed is hidden at each owner, though the follower folded no erase and no member resolved it. The follower's own
+    /// folded state still holds no closure (the admission alone hid the row), and a mask-free admission leaves the parts as folded.
+    #[tokio::test]
+    async fn a_followers_cuts_read_every_owner_under_the_committed_mask_though_none_folded_the_erase() {
+        let unit = rtdb_value::unit_digest::UnitDigest::of(b"u1").0;
+        let mut committed = LineageErasures::default();
+        committed.issue_family([9; 16], 4, [unit]);
+        committed.close_units([unit]);
+        let files = DatabaseFiles::from(Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())));
+        let parts = || vec![part(ShardId::HOME), part(ShardId(2))];
+
+        let admitted = complete_cuts(parts(), &files, ReadSelector::latest(), &ReadAdmission::committed(None, Arc::new(committed))).await.unwrap();
+        assert_eq!(admitted.parts.len(), 2);
+        for cut in &admitted.parts {
+            let masks = cut.head.fold().snapshot().lineage_erasures();
+            assert!(masks.closes(&unit), "the owner part of {:?} reads under the committed mask", cut.shard);
+            assert!(masks.has_inherited_unit_masks(), "the mask is taken whole, its inherited closure included");
+        }
+        for folded in parts() {
+            assert!(!folded.head.fold().snapshot().lineage_erasures().closes(&unit), "the folded follower state holds no closure of the erase");
+        }
+        let unmasked = complete_cuts(parts(), &files, ReadSelector::latest(), &ReadAdmission::committed(None, Arc::new(LineageErasures::default())))
+            .await.unwrap();
+        assert!(unmasked.parts.iter().all(|cut| !cut.head.fold().snapshot().lineage_erasures().closes(&unit)));
+    }
+}

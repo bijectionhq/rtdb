@@ -5,7 +5,7 @@
         "rust/crates/writer/src/multi/erasure.rs"
       ],
       "require": {
-        "the writer that writes an erase's ledger entry arms each follow-up it owes as a due of the issuer targeted at its owner (SHARD-v2 R52, R53)": "for after in AfterErase::owed\\(issuer,\\s*position,\\s*routers,\\s*!entry\\.kept_totals\\.is_empty\\(\\),\\s*&shards,\\s*&owners\\) \\{\\s*reporter\\.arm_after_erase\\(issuer,\\s*after\\)\\.await\\?;",
+        "the writer that writes an erase's ledger entry arms each follow-up it owes as a due of the issuer targeted at its owner (SHARD-v2 R52, R53)": "for after in AfterErase::owed\\(issuer,\\s*position,\\s*OwesAfterErase \\{ routers, kept_totals: !entry\\.kept_totals\\.is_empty\\(\\), fence: !entry\\.units\\.is_empty\\(\\) \\},\\s*&shards,\\s*&owners\\) \\{\\s*reporter\\.arm_after_erase\\(issuer,\\s*after\\)\\.await\\?;",
         "a follow-up's owners are read from home's placement, the one the entry's shard databases were read from (SHARD-v2 R52, R53)": "let owners = ErasureOwners::of\\(self\\.database\\.state\\(\\)\\.transactions\\.head\\(\\)\\.meta\\.shard_placement\\(\\)\\);",
         "a recovered ledger entry arms its follow-ups again before the masking mark passes the erase (SHARD-v2 R52, R53)": "\\}\\s*self\\.arm_family_resolution\\(position\\)\\.await\\?;\\s*self\\.arm_after_erase\\(position\\)\\.await\\?;\\s*ledger\\.publish_and_mark\\(position\\)\\.await\\?;",
         "a written ledger entry arms its follow-ups before the masking mark passes the erase (SHARD-v2 R52, R53)": "self\\.write_ledger_entry\\(&ledger,\\s*position\\)\\.await\\?;\\s*self\\.arm_family_resolution\\(position\\)\\.await\\?;\\s*self\\.arm_after_erase\\(position\\)\\.await\\?;"
@@ -19,6 +19,7 @@
         "a follow-up is owed by the shard whose stream lives in the database, else home, and is unsharded at N = 1 (SHARD-v2 R52, R53)": "if !self\\.sharded \\{ return DueTarget::Unsharded; \\}\\s*DueTarget::Shard\\(self\\.streams\\.get\\(&database\\)\\.copied\\(\\)\\.unwrap_or\\(ShardId::HOME\\)\\)",
         "a router retirement is owed for the issuer and every shard database the entry names (SHARD-v2 ix-routers I3, R52)": "owed\\.extend\\(std::iter::once\\(issuer\\)\\.chain\\(shards\\.iter\\(\\)\\.copied\\(\\)\\)",
         "a kept-total confirmation is owed for each shard database the entry names, none at N = 1 (SHARD-v2 ix-guard, R28, R53)": "owed\\.extend\\(shards\\.iter\\(\\)\\.map\\(\\|database\\| at\\(OwedAfterErase::KeptTotals, \\*database\\)\\)\\)",
+        "a mask fence is owed for each shard database an erase by unit names, none at N = 1 (SHARD-v2 R52, R53)": "if fence \\{\\s*owed\\.extend\\(shards\\.iter\\(\\)\\.map\\(\\|database\\| at\\(OwedAfterErase::OwnerFence, \\*database\\)\\)\\);\\s*\\}",
         "a follow-up is one due per erase, owed kind, owner and placement version (SHARD-v2 R52, R53)": "Self::AfterErase\\(after\\) => DueKey::AfterErase\\(\\*after\\)"
       }
     },

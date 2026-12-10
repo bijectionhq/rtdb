@@ -191,7 +191,7 @@
       ],
       "require": {
         "a shard writer's pipeline decides under the family closure it is built over, at home and at every other shard (R5b)": "let\\s+erasures\\s*=\\s*family\\.current\\(\\);\\s*pipeline\\.set_lineage_erasures\\(Arc::clone\\(&erasures\\)\\);\\s*Ok\\(Self\\s*\\{",
-        "a shard writer re-reads the family closure before a decision and sets its pipeline's lineage erasures to what it read (R5b)": "let\\s+erasures\\s*=\\s*self\\.family\\.hold\\(ancestors\\)\\.await\\?;\\s*if\\s*!Arc::ptr_eq\\(&erasures,\\s*&self\\.erasures\\)\\s*\\{\\s*self\\.pipeline\\.set_lineage_erasures\\(Arc::clone\\(&erasures\\)\\);\\s*self\\.erasures\\s*=\\s*erasures;\\s*\\}",
+        "a shard writer re-reads the family closure before a decision and sets its pipeline's lineage erasures to what it read (R5b)": "let\\s+erasures\\s*=\\s*self\\.family\\.fence\\(ancestors\\)\\.await\\?\\.for_write\\(\\);\\s*if\\s*!Arc::ptr_eq\\(&erasures,\\s*&self\\.erasures\\)\\s*\\{\\s*self\\.pipeline\\.set_lineage_erasures\\(Arc::clone\\(&erasures\\)\\);\\s*self\\.erasures\\s*=\\s*erasures;\\s*\\}",
         "a shard writer's batch holds the family closure afresh before any attempt, and a failed hold answers every request (R5b)": "if\\s+let\\s+Err\\(error\\)\\s*=\\s*self\\.hold_family\\(\\)\\.await\\s*\\{\\s*return\\s+requests\\.iter\\(\\)\\.map\\(\\|_\\|\\s*Err\\(error\\.clone\\(\\)\\)\\)\\.collect\\(\\);\\s*\\}\\s*let\\s+mut\\s+readmissions\\s*=\\s*0;"
       }
     },

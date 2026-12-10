@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use bytes::Bytes;
 use rtdb_blob::key::ObjectKey;
 use {rtdb_keys::names::KeyringId, rtdb_keys::names::LineageId};
-use rtdb_fold_persisted::ledger::erase_ledger;
+use rtdb_fold_persisted::ledger::erase_ledger::{self, OwnerFence};
 use rtdb_index::generation::RouterRetirement;
 use rtdb_index::kept_total::KeptTotalIdentity;
 use rtdb_store::ObjectRead;
@@ -54,6 +54,14 @@ pub enum EraseProgress {
     RouterRetired(RouterRetirement),
     /// The place owner confirmed a payload-free summary carry through the erase.
     KeptTotal(KeptTotalIdentity),
+    /// An owner database fenced its writes and flush against the committed family mask after applying the erase (SHARD-v2
+    /// R52, R53), recorded by the owner's own writer, wherever it runs.
+    OwnerFenced(OwnerFence),
+    /// The pass named `pass` claims the rewrite of `owners`, the owner databases of the erase's family window (the complete
+    /// inventory its durable placements name, current and retired), recorded and published before its first rewrite (SHARD-v2
+    /// R53). The pass's `Swept` record names the same `pass`, so the work it did is attributed to the owners it claimed, and a
+    /// claim without one is a rewrite that did not finish.
+    RewriteClaimed { pass: [u8; 16], owners: BTreeSet<[u8; 16]> },
 }
 
 /// What the erase job recorded for one erase, read from its progress records at once.
@@ -82,6 +90,30 @@ pub struct EraseEvidence {
     pub router_retirements: BTreeSet<RouterRetirement>,
     /// Projection identities for which the erase retained a summary contribution.
     pub kept_totals: BTreeSet<KeptTotalIdentity>,
+    /// The owner databases that fenced their writes and flush against the committed family mask.
+    pub owner_fences: BTreeSet<OwnerFence>,
+    /// The owners each pass claimed to rewrite, by the pass.
+    pub rewrite_claims: BTreeMap<[u8; 16], BTreeSet<[u8; 16]>>,
+    /// The work each pass recorded, by the pass: patched, punctured, sketch pages and index sections.
+    pub swept_by_pass: BTreeMap<[u8; 16], RewriteWork>,
+}
+
+/// The work one pass recorded for an erase.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RewriteWork {
+    pub patched: u64,
+    pub punctured: u64,
+    pub sketch_pages: u64,
+    pub index_sections: u64,
+}
+
+impl RewriteWork {
+    fn add(self, other: Self) -> Self {
+        Self {
+            patched: self.patched.saturating_add(other.patched), punctured: self.punctured.saturating_add(other.punctured),
+            sketch_pages: self.sketch_pages.saturating_add(other.sketch_pages), index_sections: self.index_sections.saturating_add(other.index_sections),
+        }
+    }
 }
 
 impl EraseEvidence {
@@ -109,6 +141,40 @@ impl EraseEvidence {
     ) -> Option<BTreeSet<KeptTotalIdentity>> {
         carried.iter().flat_map(|total| shards.iter().map(move |shard| KeptTotalIdentity { database: *shard, ..total.clone() }))
             .map(|owed| self.kept_totals.get(&owed).cloned()).collect()
+    }
+
+    /// The fence witnesses of every database of `members` for the erase at `erased_at` (SHARD-v2 R52, R53), `None` while an
+    /// owner has not recorded its own: the purge of the owners' storage waits for each to hold the committed mask.
+    pub fn fenced_owners(&self, members: &BTreeSet<[u8; 16]>, erased_at: Version) -> Option<BTreeSet<OwnerFence>> {
+        members.iter().map(|database| {
+            let fence = OwnerFence { database: *database, erased_at: erased_at.0 };
+            self.owner_fences.contains(&fence).then_some(fence)
+        }).collect()
+    }
+
+    /// Every owner database some pass claimed to rewrite (SHARD-v2 R53): what a retry or an owner change cannot lose.
+    pub fn claimed_owners(&self) -> BTreeSet<[u8; 16]> {
+        self.rewrite_claims.values().flatten().copied().collect()
+    }
+
+    /// The claimed passes that recorded no work: a rewrite a failed pass began and did not finish, which the next pass
+    /// claims anew (SHARD-v2 R53).
+    pub fn unfinished_rewrites(&self) -> BTreeSet<[u8; 16]> {
+        self.rewrite_claims.keys().filter(|pass| !self.swept_by_pass.contains_key(*pass)).copied().collect()
+    }
+
+    /// The work attributed to each exact set of claimed owners (SHARD-v2 R53): every pass's record is summed under the owners
+    /// its own claim named, so a retry, or an owner that left placement since, never moves work to another owner. A record
+    /// whose pass claimed nothing is attributed to no one.
+    pub fn attributed_work(&self) -> BTreeMap<BTreeSet<[u8; 16]>, RewriteWork> {
+        let mut attributed: BTreeMap<BTreeSet<[u8; 16]>, RewriteWork> = BTreeMap::new();
+        for (pass, work) in &self.swept_by_pass {
+            if let Some(owners) = self.rewrite_claims.get(pass) {
+                let total = attributed.entry(owners.clone()).or_default();
+                *total = total.add(*work);
+            }
+        }
+        attributed
     }
 
     /// Whether every landing recorded without a witness was judged since.
@@ -251,7 +317,10 @@ impl<'a> EraseProgressRecords<'a> {
                 EraseProgress::Audited { object } => { out.audited.insert(object); }
                 EraseProgress::Landed { landing } => { out.landed.insert(landing); }
                 EraseProgress::Judged { landing } => { out.judged.insert(landing); }
-                EraseProgress::Swept { pass: _, patched, punctured, sketch_pages, index_sections } => {
+                EraseProgress::Swept { pass, patched, punctured, sketch_pages, index_sections } => {
+                    let work = RewriteWork { patched, punctured, sketch_pages, index_sections };
+                    let by_pass = out.swept_by_pass.entry(pass).or_default();
+                    *by_pass = by_pass.add(work);
                     out.index_sections = out.index_sections.saturating_add(index_sections);
                     // Each pass names its own record, and a pass that writes it again writes the same unit, so every
                     // record read is one pass's distinct work.
@@ -264,6 +333,8 @@ impl<'a> EraseProgressRecords<'a> {
                 EraseProgress::RecoveryInStep { keyrings } => { out.recovery_in_step.insert(keyrings); }
                 EraseProgress::RouterRetired(retirement) => { out.router_retirements.insert(retirement); }
                 EraseProgress::KeptTotal(total) => { out.kept_totals.insert(total); }
+                EraseProgress::OwnerFenced(fence) => { out.owner_fences.insert(fence); }
+                EraseProgress::RewriteClaimed { pass, owners } => { out.rewrite_claims.entry(pass).or_default().extend(owners); }
             }
         }
         Ok(out)
@@ -312,7 +383,7 @@ impl<'a> EraseProgressRecords<'a> {
                 EraseProgress::Covered { .. } | EraseProgress::Audited { .. } | EraseProgress::Swept { .. }
                 | EraseProgress::Settled { .. } | EraseProgress::Keyring { .. } | EraseProgress::RecoveryInStep { .. }
                 | EraseProgress::RouterRetired(_)
-                | EraseProgress::KeptTotal(_) => {}
+                | EraseProgress::KeptTotal(_) | EraseProgress::OwnerFenced(_) | EraseProgress::RewriteClaimed { .. } => {}
             }
         }
         Ok(landed.difference(&judged).cloned().collect())
@@ -483,6 +554,36 @@ mod tests {
         let read = EraseProgressRecords::new(units.as_ref(), "test");
         assert_eq!(read.evidence(issuer, 9).await.unwrap().kept_totals, BTreeSet::from([total]));
         assert!(read.evidence(issuer, 10).await.unwrap().kept_totals.is_empty());
+    }
+
+    /// SHARD-v2 R52, R53 (unrun): an owner's mask-fence witness is keyed by the erase and its database, so a purge waits for each
+    /// owner's own; a pass's rewrite claim names its owners, and its work record, under the same pass, is attributed to exactly
+    /// them, whatever a retry or a later pass claimed, while a claim with no work record is an unfinished rewrite.
+    #[tokio::test]
+    async fn an_owner_fence_is_witnessed_per_database_and_a_rewrite_claim_attributes_its_pass_work_to_the_owners_it_named() {
+        let (_raw, units) = sealed_store().await;
+        let issuer = Uuid::from_u128(5);
+        let (one, two) = ([1; 16], [2; 16]);
+        let (keys, sealing) = sealing_handle(&units, issuer).await;
+        let progress = EraseProgressRecords::new(sealing.as_ref(), "test");
+        let swept = |pass: [u8; 16], patched| EraseProgress::Swept { pass, patched, punctured: 0, sketch_pages: 0, index_sections: 0 };
+        progress.write(issuer, 9, &EraseProgress::OwnerFenced(OwnerFence { database: one, erased_at: 9 })).await.unwrap();
+        progress.write(issuer, 9, &EraseProgress::RewriteClaimed { pass: [7; 16], owners: BTreeSet::from([one, two]) }).await.unwrap();
+        progress.write(issuer, 9, &swept([7; 16], 3)).await.unwrap();
+        progress.write(issuer, 9, &EraseProgress::RewriteClaimed { pass: [8; 16], owners: BTreeSet::from([one]) }).await.unwrap();
+        progress.write(issuer, 9, &swept([6; 16], 100)).await.unwrap();
+        keys.publish().await.unwrap();
+
+        let evidence = EraseProgressRecords::new(units.as_ref(), "test").evidence(issuer, 9).await.unwrap();
+        let members = BTreeSet::from([one, two]);
+        assert_eq!(evidence.fenced_owners(&members, Version(9)), None, "the purge waits for the owner that has not fenced");
+        assert_eq!(evidence.fenced_owners(&BTreeSet::from([one]), Version(9)), Some(BTreeSet::from([OwnerFence { database: one, erased_at: 9 }])));
+        assert_eq!(evidence.fenced_owners(&BTreeSet::from([one]), Version(10)), None, "a fence is of one erase");
+        assert_eq!(evidence.claimed_owners(), members);
+        assert_eq!(evidence.unfinished_rewrites(), BTreeSet::from([[8; 16]]), "a claim with no work record is unfinished");
+        let attributed = evidence.attributed_work();
+        assert_eq!(attributed.len(), 1, "a work record whose pass claimed nothing is attributed to no one");
+        assert_eq!(attributed[&members].patched, 3);
     }
 
     #[tokio::test]

@@ -95,6 +95,7 @@ enum Submission {
         erased_at: Version, members: BTreeSet<Uuid>, carried: BTreeSet<rtdb_index::kept_total::KeptTotalIdentity>,
         reply: Reply<BTreeSet<rtdb_index::kept_total::KeptTotalIdentity>>,
     },
+    FenceOwners { erased_at: Version, members: BTreeSet<Uuid>, reply: Reply<BTreeSet<rtdb_fold_persisted::ledger::erase_ledger::OwnerFence>> },
     /// One pass of each shard writer's exact-cosine calibration (SHARD-v2 ix-routers): how many calibrations it published.
     CalibrateRouters { reply: Reply<usize> },
 }
@@ -1053,6 +1054,13 @@ impl WriterHandle {
         self.request(|reply| Submission::ConfirmKeptTotals { erased_at, members, carried, reply }).await
     }
 
+    /// Fences, on every shard that runs here, the writes and flush of each shard database of `members` against the committed
+    /// family mask of the erase by unit at `erased_at`, once the shard applied it, and answers each database's witness
+    /// (SHARD-v2 R52, R53). A database of one shard has no shard to fence and answers nothing.
+    pub async fn fence_owners(&self, erased_at: Version, members: BTreeSet<Uuid>) -> Result<BTreeSet<rtdb_fold_persisted::ledger::erase_ledger::OwnerFence>> {
+        self.request(|reply| Submission::FenceOwners { erased_at, members, reply }).await
+    }
+
     /// Publishes a job's output, planned against the chain's ledgers as `planned` records them, ordered between writes
     /// like a flush cut. Every derived publication of a Multi writer comes this way.
     pub async fn publish_job(&self, record: PublishRecord, planned: rtdb_fold_core::erasure::LedgerMark) -> Result<CatalogDecision> {
@@ -1649,6 +1657,11 @@ impl Writer {
                 }
                 Submission::ConfirmKeptTotals { erased_at, members, carried, reply } => {
                     let result = Box::pin(database.writes().confirm_kept_totals(erased_at, members, carried)).await;
+                    status.publish(&database);
+                    let _ = reply.send(result);
+                }
+                Submission::FenceOwners { erased_at, members, reply } => {
+                    let result = Box::pin(database.writes().fence_owners(erased_at, members)).await;
                     status.publish(&database);
                     let _ = reply.send(result);
                 }
@@ -2550,6 +2563,17 @@ impl Writes<'_> {
         let issuer = self.database.options.database;
         let plane = self.database.plane();
         plane.confirm_kept_totals(self.database, erased_at, issuer, &members, &carried).await
+    }
+
+    /// The mask fences of the shards that run here for the erase by unit at `erased_at` (SHARD-v2 R52, R53); none at N = 1,
+    /// where the issuer's own writer holds the mask in its markers.
+    async fn fence_owners(&mut self, erased_at: Version, members: BTreeSet<Uuid>) -> Result<BTreeSet<rtdb_fold_persisted::ledger::erase_ledger::OwnerFence>> {
+        if !self.database.is_sharded() { return Ok(BTreeSet::new()); }
+        self.database.refresh_for_write().await?;
+        let Role::Writer(_) = self.database.role() else { return Err(no_writer()); };
+        let issuer = self.database.options.database;
+        let plane = self.database.plane();
+        plane.fence_owners(self.database, erased_at, issuer, &members).await
     }
 
     /// [`Self::retire_erased_routers`] on a database of shards: every shard that holds a copy of a model retires it in its

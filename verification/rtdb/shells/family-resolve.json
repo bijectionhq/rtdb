@@ -21,7 +21,7 @@
         "rust/crates/shard/src/writer.rs"
       ],
       "require": {
-        "a shard writer's hold of the family closure ends in its resolution hold (SHARD-v2 R5c)": "self\\.erasures\\s*=\\s*erasures;\\s*\\}\\s*self\\.hold_family_resolved\\(\\)\\.await\\s*\\}",
+        "a shard writer's hold of the family closure ends in its resolution hold (SHARD-v2 R5c)": "self\\.hold_committed\\(\\)\\.await\\?;\\s*self\\.hold_family_resolved\\(\\)\\.await\\s*\\}",
         "a shard applies a resolution global to its own rows before any later version (SHARD-v2 R5c)": "self\\.close_units\\(&closed,\\s*global\\.version\\)\\?;(?:\\s*//[^\\n]*)*\\s*self\\.fold_resolution\\(&tx,\\s*global\\.version\\)\\.await\\?;"
       }
     },

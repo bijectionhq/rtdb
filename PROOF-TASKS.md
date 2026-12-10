@@ -2824,3 +2824,12 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 - obligation: (1) the inventory names every database an owner's stream lives in now and every retired one not yet collected, each in one set; (2) the erase at a position settles only once every retired database of the inventory joined over the issuer and every family member's newest root has its disposal settled past its key lease, with no member woken and no resolution record read; (3) N = 1 unchanged (an empty inventory).
 - maps-to: SHARD-v2 R53, R1; `verification/rtdb/shells/erase-shards.json`.
 - mutation-controls: `verification/rtdb/shell_gate.py::test_the_erase_job_plans_every_shard_database_of_a_sharded_member`.
+
+## SHARD-v2 R52/R53 owner mask fence and durable rewrite claims
+
+- status: todo
+- cause: an owner's writes and flush waited on a member's resolution of an erase by unit (R5c); a non-waking purge rewrote owner storage with no durable claim naming the owners, its work unattributed.
+- files: `rust/crates/shard/src/family.rs` (`FamilyClosure::fence`, `MaskFence`), `rust/crates/shard/src/writer.rs` (`hold_committed`), `rust/crates/shard/src/catalog_flush.rs` (`fenced`), `rust/crates/shard/src/kept_owner.rs`, `rust/crates/erasure/src/passes/erasure.rs`, `rust/crates/erasure/src/progress.rs`.
+- obligation: (1) a write decided at an owner and a flush of its rows read the committed mask afresh and carry no closed unit, whether or not the erase was folded or resolved; (2) a purge claims the complete owner inventory durably before its first rewrite and attributes each work record to the owners its own claim named; (3) a kept event settles once, at the owner of its cell at the cut, from durable placement alone; (4) N = 1 unchanged.
+- maps-to: SHARD-v2 R52, R53, R44; `verification/rtdb/shells/owner-mask-fence.json`.
+- mutation-controls: `verification/rtdb/shell_gate.py::test_an_owner_fences_its_writes_and_flush_against_the_committed_mask_and_a_purge_claims_before_it_rewrites`.

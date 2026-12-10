@@ -169,3 +169,91 @@ async fn an_inherited_family_erase_masks_the_unit_bearing_versions_a_receiver_ad
     assert!(shows_put(&database, giver.head(), &moved, b"kept").await);
     assert!(shows_put(&database, &three.head(), &moved, b"gone").await, "the receiver's own state, unadmitted, still holds the version");
 }
+
+/// R52 write fence at an owner (SHARD-v2 R52, R53; unrun, fixtures follow `executor.rs`): a shard writer reads the committed
+/// family mask afresh at the family's publication boundary before every batch, through the fence and not through a member's
+/// resolution, so an erase the family root acknowledged after the writer was built is held by its decisions, and the writer's own
+/// `held_erasures` close the unit though the shard folded no resolution.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_shard_writers_write_fence_holds_the_committed_mask_without_a_resolution() {
+    let (database, _home, mut two) = defined().await;
+    let (own, root) = (uuid::Uuid::from_u128(0xc2), uuid::Uuid::from_u128(0xc3));
+    let (family, marks) = family_before_erase(&database, own, root).await;
+    let unit = rtdb_value::unit_digest::UnitDigest::of(b"u1").0;
+    two.with_family(Arc::clone(&family));
+    assert!(!two.held_erasures().closes(&unit), "control: the unit is open before the root's erase");
+
+    root_erases(&database, &marks, root, &[b"u1"]).await;
+    assert!(!two.held_erasures().closes(&unit), "the writer holds what it last read, until it fences");
+    two.hold_committed().await.unwrap();
+    assert!(two.held_erasures().closes(&unit), "the write fence reads the committed mask afresh");
+    assert!(!two.head().meta.shard_placement().is_unit_erased(&unit), "no resolution closed the unit in the shard's own ledger");
+}
+
+/// R52 flush fence at an owner (SHARD-v2 R52, R53; unrun): the mask a flush freezes its rows under is the committed family mask
+/// read afresh, joined whole with what the flush masked under before, and its files are held unrooted at the earlier of the two
+/// marks. A family with no entry in the ledger adds nothing, so the flush is as it was.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_flush_fence_masks_under_the_committed_mask_joined_with_the_held_one() {
+    let (database, _home, _two) = defined().await;
+    let (own, root) = (uuid::Uuid::from_u128(0xc4), uuid::Uuid::from_u128(0xc5));
+    let (family, marks) = family_before_erase(&database, own, root).await;
+    let (unit, held_unit) = (rtdb_value::unit_digest::UnitDigest::of(b"u1").0, [7; 32]);
+    let mut held = rtdb_fold_core::erasure::LineageErasures::default();
+    held.close_units([held_unit]);
+    let held = Arc::new(held);
+
+    let before = family.fence(Vec::new()).await.unwrap();
+    assert!(Arc::ptr_eq(&before.for_flush(&held), &held) || !before.for_flush(&held).closes(&unit), "nothing committed adds nothing");
+    root_erases(&database, &marks, root, &[b"u1"]).await;
+    let fence = family.fence(Vec::new()).await.unwrap();
+    let masked = fence.for_flush(&held);
+    assert!(masked.closes(&unit) && masked.closes(&held_unit), "the committed mask and the held one, both");
+    assert!(fence.flush_mark(None).is_some(), "the files are held unrooted at the mark the fence read");
+    assert!(crate::MaskFence::for_write(&fence).closes(&unit));
+}
+
+/// R53: cell-owner evidence from the durable placement names the owner of a cell at an erase's cut and its predecessor, a
+/// retained, a moved and a receiving owner alike, with no shard woken (SHARD-v2 R52, R53; unrun, the `Place` fixture follows
+/// the third test above): the giver owns the cell below the `Place`, the receiver at it, and each settles the kept event of a row only
+/// at its own cut.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cell_owner_evidence_names_the_owner_and_predecessor_at_the_erase_cut() {
+    let (database, mut home, mut two) = defined().await;
+    let _ = &mut home;
+    let handoff = split(&database.home, &mut two, ShardId(3), vec![PlaceRange::Prefixes { start: [0x80, 0, 0, 0], end: Some([0xA0, 0, 0, 0]) }])
+        .await.unwrap();
+    let placement = database.home.placement();
+    let moved = Place::At([0x90, 0, 0, 0]).anchor_cell();
+    let at = crate::CellOwnerEvidence::at_cut(&placement, [1; 16], moved, handoff.place).unwrap();
+    assert_eq!((at.owner, at.predecessor), (ShardId(3), Some(ShardId(2))), "the receiver owns the moved cell at the Place, its giver just below");
+    let below = crate::CellOwnerEvidence::at_cut(&placement, [1; 16], moved, handoff.place - 1).unwrap();
+    assert_eq!((below.owner, below.predecessor), (ShardId(2), None), "below the Place the giver is the retained owner");
+    let home_cell = crate::CellOwnerEvidence::at_cut(&placement, [1; 16], rtdb_value::cell::Cell::Home, handoff.place).unwrap();
+    assert_eq!((home_cell.owner, home_cell.predecessor), (ShardId::HOME, None), "home owns Cell::Home at every cut");
+}
+
+/// R44, R52, R53: an inherited kept event settles once, at the owner of its cell only (unrun; the head fixture is a guess following
+/// `an_owner_admitted_under_the_committed_mask_keeps_its_own_masks`).
+#[tokio::test]
+async fn an_inherited_kept_event_settles_once_and_only_at_the_owner_of_its_cell() {
+    use crate::{CellOwnerEvidence, InheritedSettlement, settle_inherited};
+    use rtdb_index::kept_total::KeptEvent;
+
+    let (_database, _home, two) = defined().await;
+    let table = placed().table_ref();
+    let meta = two.head().meta.clone();
+    let generation = meta.table(&table).expect("the placed table is defined").generation;
+    let evidence = CellOwnerEvidence { database: [1; 16], at: 9, owner: ShardId(2), predecessor: Some(ShardId(1)) };
+    let ended = KeptEvent {
+        database: [1; 16], ended_at: 9, owner: 2, table, generation, projection: [7; 32], place: b"eu".to_vec(), row: [5; 16],
+        version: (100, 3), deadline: None,
+    };
+    let foreign = settle_inherited(&meta, ShardId(1), &evidence, &ended, Timestamp(100), Timestamp::MIN).unwrap();
+    assert!(matches!(foreign, InheritedSettlement::Foreign { owner: ShardId(2) }), "the giver never counts what the receiver owns");
+    let InheritedSettlement::Settled(settled) = settle_inherited(&meta, ShardId(2), &evidence, &ended, Timestamp(100), Timestamp::MIN).unwrap()
+        else { panic!("the owner settles the event") };
+    assert!(settled.kept_event_settled(&ended));
+    let again = settle_inherited(&settled, ShardId(2), &evidence, &ended, Timestamp(100), Timestamp::MIN).unwrap();
+    assert!(matches!(again, InheritedSettlement::Held), "an event the ledger holds settles nothing again");
+}

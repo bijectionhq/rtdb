@@ -56,6 +56,18 @@ fn within(subjects: usize, limit: u64) -> Result<()> {
     Ok(())
 }
 
+/// An owner database's durable witness that it holds the committed family mask of the erase at `erased_at` (SHARD-v2 R52,
+/// R53): its writer fenced its writes and its flush against the closure read afresh at the family's publication boundary
+/// after it applied the erase, so nothing it writes or flushes from here carries a closed unit. Recorded among the erase's
+/// progress records, keyed by the erase and the owner's database; recording it again records the same witness.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct OwnerFence {
+    /// The database the owner's own stream lives in.
+    pub database: [u8; 16],
+    /// The version of the erase's record.
+    pub erased_at: u64,
+}
+
 /// One erase: the tables it removed subjects from, each with how many pages of them the entry holds, and its scope:
 /// the issuer and every descendant its lineage manifests named when the entry was written.
 #[derive(Clone, Debug, Serialize, Deserialize)]

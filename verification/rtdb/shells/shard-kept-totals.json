@@ -33,7 +33,7 @@
         "rust/crates/shard/src/sharded.rs"
       ],
       "require": {
-        "a shard another node runs confirms for itself, and a local owner reports through Sharded (SHARD-v2 ix-guard, R28)": "if self\\.runs_elsewhere\\(&placement, shard\\) \\{ continue; \\}",
+        "a shard another node runs confirms for itself, and a local owner reports through Sharded (SHARD-v2 ix-guard, R28)": "kept_total_witnesses`\\]\\)\\.\\s*if self\\.runs_elsewhere\\(&placement, shard\\) \\{ continue; \\}",
         "every local owner shard's confirmation is collected": "confirmed\\.extend\\(writer\\.kept_total_witnesses\\(database, erased_at, carried\\)\\.await\\?\\);"
       }
     },
@@ -51,7 +51,7 @@
         "rust/crates/cell/src/shard_node.rs"
       ],
       "require": {
-        "a node that seats a shard reports its owed carry confirmations on every reconcile pass (SHARD-v2 ix-guard, R28)": "report_owed_shard_kept_totals\\(&opener, writer, own, Db\\(database\\)\\)\\.await;\\s*routers\\.and\\(totals\\)"
+        "a node that seats a shard reports its owed carry confirmations on every reconcile pass (SHARD-v2 ix-guard, R28)": "report_owed_shard_kept_totals\\(&opener, writer, own, Db\\(database\\)\\)\\.await;\\s*let fences = crate::due_runner::node_executor::report_owed_shard_fences\\(&opener, writer, own, Db\\(database\\)\\)\\.await;\\s*routers\\.and\\(totals\\)\\.and\\(fences\\)"
       }
     },
     {

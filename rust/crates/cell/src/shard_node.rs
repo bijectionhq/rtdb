@@ -300,7 +300,8 @@ impl SeatedHost for NodeSeatedHost {
             // is asked again until the router witnesses and the carry confirmations are all recorded.
             let routers = crate::due_runner::node_executor::report_owed_shard_routers(&opener, writer, own, Db(database)).await;
             let totals = crate::due_runner::node_executor::report_owed_shard_kept_totals(&opener, writer, own, Db(database)).await;
-            routers.and(totals)
+            let fences = crate::due_runner::node_executor::report_owed_shard_fences(&opener, writer, own, Db(database)).await;
+            routers.and(totals).and(fences)
         })).await?
     }
 }

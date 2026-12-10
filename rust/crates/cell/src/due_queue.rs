@@ -205,7 +205,7 @@ impl DueMarker {
     /// placement version (SHARD-v2 R52, R53): arming it again finds the same item.
     pub(crate) fn after_erase(pool: Pool, issuer: Db, after: &crate::due::AfterErase) -> Self {
         use crate::due::{DueTarget, OwedAfterErase};
-        let owed = match after.owed { OwedAfterErase::RouterRetirement => 'r', OwedAfterErase::KeptTotals => 'k' };
+        let owed = match after.owed { OwedAfterErase::RouterRetirement => 'r', OwedAfterErase::KeptTotals => 'k', OwedAfterErase::OwnerFence => 'f' };
         let owner = match after.owner { DueTarget::Unsharded => "u".to_owned(), DueTarget::Shard(shard) => format!("s{:08x}", shard.0) };
         Self { pool, at: 0, kind: DueKind::AfterErase, id: format!("{issuer}.{:016x}-{owed}-{owner}-{:016x}", after.position, after.placed) }
     }
@@ -215,12 +215,12 @@ impl DueMarker {
         self.kind == DueKind::AfterErase && self.id == Self::after_erase(self.pool.clone(), issuer, after).id
     }
 
-    /// Whether this marker's id is a follow-up's: `<position>-<r|k>-<u|s<shard>>-<placed>` after its issuer.
+    /// Whether this marker's id is a follow-up's: `<position>-<r|k|f>-<u|s<shard>>-<placed>` after its issuer.
     fn is_after_erase(&self) -> bool {
         let Some((_, token)) = self.id.split_once('.') else { return false };
         let parts: Vec<&str> = token.split('-').collect();
         let hex = |part: &str, len: usize| part.len() == len && part.bytes().all(|byte| byte.is_ascii_hexdigit());
-        self.kind == DueKind::AfterErase && parts.len() == 4 && hex(parts[0], 16) && matches!(parts[1], "r" | "k")
+        self.kind == DueKind::AfterErase && parts.len() == 4 && hex(parts[0], 16) && matches!(parts[1], "r" | "k" | "f")
             && (parts[2] == "u" || parts[2].strip_prefix('s').is_some_and(|shard| hex(shard, 8))) && hex(parts[3], 16)
     }
 

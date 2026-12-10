@@ -59,6 +59,10 @@ pub struct ReadAdmission {
 }
 
 impl ReadAdmission {
+    /// An admission of `floor` and the committed `masks`, as a test reads them.
+    #[cfg(test)]
+    pub(crate) fn committed(floor: Option<u64>, masks: Arc<LineageErasures>) -> Self { Self { floor, masks } }
+
     /// The floor read from the live head register by [`DatabaseHandle::admit_replica_read`].
     pub fn floor_in_force(&self) -> Option<u64> { self.floor }
 

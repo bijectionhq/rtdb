@@ -596,6 +596,16 @@ impl Collector {
             let mut content = auditor.content_audit(&subjects, clean, Some(record));
             let erased = Erased { issuer, position, subjects: &subjects, closed_units: &entry.units };
             let intent = swap::PunctureIntent { marking: marking.as_ref(), marks: marks.as_ref(), domain: &domain, issuer, position };
+            // SHARD-v2 R53: the pass claims the rewrite of every owner database the family window's inventory names, durably,
+            // before its first destructive rewrite, and its work is recorded under the same pass: the receipt attributes each
+            // record to the owners its own claim named, whatever a retry or a later owner change does to the placement.
+            let pass = Uuid::new_v4().into_bytes();
+            let claimed: BTreeSet<[u8; 16]> = owners.current.iter().chain(owners.retired.iter()).map(|database| *database.as_bytes()).collect();
+            if !claimed.is_empty() {
+                crate::progress::EraseProgressRecords::new(marking.as_ref(), &domain)
+                    .write(issuer, position, &crate::progress::EraseProgress::RewriteClaimed { pass, owners: claimed }).await?;
+                marks.publish().await?;
+            }
             let mut outcome = swap.rebuild(&erased, &family, writer_epoch, &members, &covered, entry.erase_by, &mut content, &intent).await?;
             if outcome.punctured > 0 {
                 erase_ledger::record_punctured(marking.as_ref(), &domain, issuer, position).await?;
@@ -610,7 +620,7 @@ impl Collector {
             // whose work a failed or unfinished audit split across passes counts every part of it.
             if outcome.patched + outcome.punctured + outcome.sketch_pages + outcome.index_sections > 0 {
                 crate::progress::EraseProgressRecords::new(marking.as_ref(), &domain).write(issuer, position, &crate::progress::EraseProgress::Swept {
-                    pass: Uuid::new_v4().into_bytes(),
+                    pass,
                     patched: outcome.patched as u64, punctured: outcome.punctured as u64, sketch_pages: outcome.sketch_pages as u64,
                     index_sections: outcome.index_sections as u64,
                 }).await?;

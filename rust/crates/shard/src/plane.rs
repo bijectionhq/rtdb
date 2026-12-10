@@ -165,6 +165,12 @@ impl Plane for ShardPlane {
         core.sharded_or_refuse()?.confirm_kept_totals(erased_at, issuer, members, carried).await
     }
 
+    async fn fence_owners(
+        &self, core: &mut WriterCore, erased_at: Version, issuer: Uuid, members: &BTreeSet<Uuid>,
+    ) -> Result<BTreeSet<rtdb_fold_persisted::ledger::erase_ledger::OwnerFence>> {
+        core.sharded_or_refuse()?.fence_owners(erased_at, issuer, members).await
+    }
+
     async fn commit_router(&self, core: &mut WriterCore, planned: LedgerMark, request: RouterCommit) -> Result<Receipt> {
         core.sharded_or_refuse()?.commit_router(planned, request).await
     }

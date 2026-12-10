@@ -316,12 +316,12 @@ impl ErasureView<'_> {
 
     /// Arms each follow-up the erase at `position` owes as a due of this database targeted at the owner that owes it
     /// (SHARD-v2 R52, R53): a router retirement where its entry names router models, and a kept-total confirmation of each
-    /// shard database where it kept totals ([`AfterErase::owed`]). The owners are read from home's placement, the one the
+    /// shard database where it kept totals, and a mask fence of each shard database where it closed units ([`AfterErase::owed`]). The owners are read from home's placement, the one the
     /// entry's shard databases were read from; at N = 1 the one owner is unsharded. The due runner fires each at its
     /// owner's writer, so nothing else wakes the database for them. Armed before the masking mark passes the erase, so a
     /// writer that stops in between arms them again; arming one again arms the same due.
     async fn arm_after_erase(&self, position: u64) -> Result<()> {
-        use crate::due::{AfterErase, ErasureOwners};
+        use crate::due::{AfterErase, ErasureOwners, OwesAfterErase};
         let Some(reporter) = &self.database.options.due_reporter else { return Ok(()) };
         let issuer = self.database.options.database;
         let entry = rtdb_fold_persisted::ledger::erase_ledger::entry(
@@ -331,7 +331,7 @@ impl ErasureView<'_> {
         let routers = entry.tables.iter().any(|(table, _)| *table == model_table);
         let owners = ErasureOwners::of(self.database.state().transactions.head().meta.shard_placement());
         let shards = entry.shards().into_iter().collect();
-        for after in AfterErase::owed(issuer, position, routers, !entry.kept_totals.is_empty(), &shards, &owners) {
+        for after in AfterErase::owed(issuer, position, OwesAfterErase { routers, kept_totals: !entry.kept_totals.is_empty(), fence: !entry.units.is_empty() }, &shards, &owners) {
             reporter.arm_after_erase(issuer, after).await?;
         }
         Ok(())

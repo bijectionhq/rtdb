@@ -134,6 +134,12 @@ pub trait Plane: Send + Sync + 'static {
         &self, core: &mut WriterCore, erased_at: Version, issuer: Uuid, members: &BTreeSet<Uuid>, carried: &BTreeSet<KeptTotalIdentity>,
     ) -> Result<BTreeSet<KeptTotalIdentity>>;
 
+    /// Fences the writes and flush of every shard database of `members` that runs here against the committed family mask of the
+    /// erase by unit at `erased_at` (SHARD-v2 R52, R53), once the shard applied it, answering one witness per database.
+    async fn fence_owners(
+        &self, core: &mut WriterCore, erased_at: Version, issuer: Uuid, members: &BTreeSet<Uuid>,
+    ) -> Result<BTreeSet<rtdb_fold_persisted::ledger::erase_ledger::OwnerFence>>;
+
     async fn commit_router(&self, core: &mut WriterCore, planned: LedgerMark, request: RouterCommit) -> Result<Receipt>;
 
     /// The status of a receipt anchored at `anchor` read where the shard that owns the anchor serves it, `None` where the
@@ -206,6 +212,7 @@ impl Plane for NoPlane {
     async fn confirm_kept_totals(
         &self, _: &mut WriterCore, _: Version, _: Uuid, _: &BTreeSet<Uuid>, _: &BTreeSet<KeptTotalIdentity>,
     ) -> Result<BTreeSet<KeptTotalIdentity>> { Ok(BTreeSet::new()) }
+    async fn fence_owners(&self, _: &mut WriterCore, _: Version, _: Uuid, _: &BTreeSet<Uuid>) -> Result<BTreeSet<rtdb_fold_persisted::ledger::erase_ledger::OwnerFence>> { Ok(BTreeSet::new()) }
     async fn commit_router(&self, _: &mut WriterCore, _: LedgerMark, _: RouterCommit) -> Result<Receipt> { Err(unsupported()) }
     async fn tx_status_at(&self, _: &mut WriterCore, _: &[u8], _: rtdb_value::id::Place) -> Result<Option<Receipt>> { Ok(None) }
     async fn shard_heads_through(&self, _: &WriterCore, _: &HeadState, _: Lsn, _: Version) -> Result<Vec<HeadState>> { Ok(Vec::new()) }

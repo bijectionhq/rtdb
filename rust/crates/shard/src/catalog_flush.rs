@@ -39,7 +39,7 @@ use rtdb_value::{error::{Anomaly, Result}, id::TableRef, coord::{Lsn, Version}, 
 
 use rtdb_writer::flush_cut::{PublicationStores, flush_cut};
 use rtdb_writer::flush::{CATALOG_CODEC, Publications};
-use super::{Home, ShardFlush, ShardWriter};
+use super::{FamilyClosure, Home, ShardFlush, ShardWriter};
 
 /// The stage-1 flush of every shard of one database into its own catalog.
 pub struct CatalogFlush {
@@ -60,6 +60,9 @@ pub struct CatalogFlush {
     /// The earliest mark files written since the database last took it were masked under: the erases newer than it are
     /// run for the next root ([`rtdb_writer::erasure::ErasureWork::cover_unrooted`]).
     unrooted: Mutex<Option<LedgerMark>>,
+    /// The fork family whose committed mask every flush is fenced against (SHARD-v2 R52, R53); a flush with no family fences
+    /// nothing and masks under the erasures as last read.
+    family: Mutex<Arc<FamilyClosure>>,
 }
 
 /// The publications of one flush, one keyring per table, kept so that each records its object names before the root
@@ -94,7 +97,7 @@ impl CatalogFlush {
     ) -> Self {
         Self {
             database, home: Some(home), publications, memory, roots: Mutex::new(BTreeMap::new()), chain: Mutex::new(chain),
-            erased: Mutex::new((LineageErasures::none(), None)), unrooted: Mutex::new(None),
+            erased: Mutex::new((LineageErasures::none(), None)), unrooted: Mutex::new(None), family: Mutex::new(FamilyClosure::alone()),
         }
     }
 
@@ -103,8 +106,28 @@ impl CatalogFlush {
     pub(crate) fn seated(database: uuid::Uuid, publications: Publications, memory: Arc<MemoryBudget>) -> Self {
         Self {
             database, home: None, publications, memory, roots: Mutex::new(BTreeMap::new()), chain: Mutex::new(None),
-            erased: Mutex::new((LineageErasures::none(), None)), unrooted: Mutex::new(None),
+            erased: Mutex::new((LineageErasures::none(), None)), unrooted: Mutex::new(None), family: Mutex::new(FamilyClosure::alone()),
         }
+    }
+
+    /// Fences every later flush against the committed mask of `family` (SHARD-v2 R52, R53), read afresh as each flush freezes
+    /// its rows, so no version an erase by unit acknowledged anywhere in the family reaches a file whether or not this owner
+    /// folded it and whether or not any member resolved it.
+    pub(crate) fn fence_family(&self, family: Arc<FamilyClosure>) {
+        *self.family.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = family;
+    }
+
+    /// What the flush of `head` masks under (SHARD-v2 R52, R53): the erasures as the database last read them, joined with the
+    /// committed family mask read afresh now, and the mark the files are then held unrooted at. Taken as the new reading, so
+    /// the sketch drops of the same root read the same mask.
+    pub(crate) async fn fenced(&self, head: &HeadState) -> Result<(Arc<LineageErasures>, Option<LedgerMark>)> {
+        let family = Arc::clone(&self.family.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
+        let ancestors = head.meta.ancestors().iter().map(|ancestor| uuid::Uuid::from_bytes(ancestor.database_id)).collect();
+        let fence = family.fence(ancestors).await?;
+        let mut held = self.erased.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let fenced = (fence.for_flush(&held.0), fence.flush_mark(held.1.take()));
+        *held = fenced.clone();
+        Ok(fenced)
     }
 
     /// Masks every later flush's files under `erased`, the lineage chain's erasures read at `mark` (SHARD-v1 §8, as
@@ -152,7 +175,8 @@ impl CatalogFlush {
             return Ok(Written { records: Vec::new(), keys: Vec::new(), hi: None });
         };
         let through = Version(u64::try_from(hi.tx_id.0).map_err(|_| Anomaly::from_code(rtdb_writer::errors::FLUSH, "A live batch precedes the log"))?);
-        let (erased, mark) = self.erased.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
+        // The flush fence (SHARD-v2 R52, R53): the committed family mask, read afresh as the rows freeze.
+        let (erased, mark) = self.fenced(head).await?;
         // No version an entry read before the flush erases reaches its files; the mark is held until a root covers them.
         let frozen = live.freeze(hi)?.masking_erased(&erased, &self.memory)?;
         if let Some(mark) = mark {

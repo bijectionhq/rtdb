@@ -351,6 +351,8 @@ pub(super) struct SeatedFlush {
     factory: Arc<dyn Fn(rtdb_value::coord::WriterEpoch) -> Publications + Send + Sync>,
     memory: Arc<MemoryBudget>,
     erasures: Arc<rtdb_fold_persisted::ledger::erase_ledger::ErasureReader>,
+    /// The family whose committed mask every flush of the shard is fenced against (SHARD-v2 R52, R53).
+    family: Arc<FamilyClosure>,
     home: Arc<dyn HomeSide>,
     shard: ShardId,
     epoch: u64,
@@ -364,7 +366,7 @@ impl SeatedFlush {
     fn new(factory: &SeatedFactory, home: Arc<dyn HomeSide>, shard: ShardId, epoch: u64) -> Self {
         Self {
             database: factory.database, factory: Arc::clone(&factory.publications), memory: Arc::clone(&factory.memory),
-            erasures: Arc::clone(&factory.erasure_reader), home, shard, epoch, listed: ListedRoot::default(),
+            erasures: Arc::clone(&factory.erasure_reader), family: Arc::clone(&factory.family), home, shard, epoch, listed: ListedRoot::default(),
             current: tokio::sync::Mutex::new(None),
         }
     }
@@ -382,6 +384,7 @@ impl SeatedFlush {
             }
         };
         flush.erasures(self.erasures.current(), self.erasures.read_mark());
+        flush.fence_family(Arc::clone(&self.family));
         Ok(flush)
     }
 }

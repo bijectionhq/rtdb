@@ -24,6 +24,9 @@ pub const FAMILY_ERASE_UNRESOLVED: Code = Code::new("rtdb.multi/family-erase-unr
 /// A shard that has not applied the erase whose kept-total confirmation it owes (SHARD-v2 ix-guard, R28): retryable, and
 /// the purge waits for it.
 pub const KEPT_TOTAL_UNCONFIRMED: Code = Code::new("rtdb.shard/kept-total-unconfirmed", Kind::Busy(BusyKind::Busy));
+/// An erase by unit whose shard databases have not all fenced their writes and flush against its committed family mask
+/// (SHARD-v2 R52, R53): retryable, and the purge of their storage waits for it.
+pub const OWNER_FENCE_PENDING: Code = Code::new("rtdb.shard/owner-fence-pending", Kind::Busy(BusyKind::Busy));
 pub const FENCED: Code = Code::new(rtdb_value::error::ADAPTER_FENCED, Kind::Conflict(ConflictKind::Fenced));
 pub const STAGING_ROOT_MOVED: Code = Code::new("rtdb.writer/staging-root-moved", Kind::Conflict(ConflictKind::PublicationMoved));
 pub const STAGING_EXHAUSTED: Code = Code::new("rtdb.writer/staging-exhausted", Kind::Busy(BusyKind::StagingExhausted));

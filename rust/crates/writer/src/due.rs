@@ -114,6 +114,21 @@ pub enum OwedAfterErase {
     RouterRetirement,
     /// Confirm the payload-free totals the erase kept for the places the owner holds (SHARD-v2 ix-guard, R28).
     KeptTotals,
+    /// Fence the owner's writes and flush against the committed family mask of the erase and witness it (SHARD-v2 R52, R53):
+    /// what replaces the owner's wait for a member's resolution of the erase, and what a purge waits on before it rewrites
+    /// the owner's storage.
+    OwnerFence,
+}
+
+/// What an erase's ledger entry owes its owners, as [`AfterErase::owed`] reads it (SHARD-v2 R52, R53).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct OwesAfterErase {
+    /// The entry names router models, which each owner retires.
+    pub routers: bool,
+    /// The entry kept payload-free totals, which each shard database confirms.
+    pub kept_totals: bool,
+    /// The entry closes units (an erase by unit), which each shard database fences its writes and flush against.
+    pub fence: bool,
 }
 
 /// One follow-up of an erase, owed by one owner (SHARD-v2 R52, R53): the writer that folds the erase arms it as a due of
@@ -167,10 +182,16 @@ impl AfterErase {
     /// confirmation for each shard database where it kept totals. With no shard database, as at N = 1, the issuer's entry
     /// itself holds the totals, and no confirmation is owed.
     pub fn owed(
-        issuer: Uuid, position: u64, routers: bool, kept_totals: bool, shards: &BTreeSet<Uuid>, owners: &ErasureOwners,
+        issuer: Uuid, position: u64, owes: OwesAfterErase, shards: &BTreeSet<Uuid>, owners: &ErasureOwners,
     ) -> BTreeSet<Self> {
+        let OwesAfterErase { routers, kept_totals, fence } = owes;
         let at = |owed, database| Self { position, owed, owner: owners.owner_of(database), placed: owners.placed, database };
         let mut owed = BTreeSet::new();
+        // Each shard database fences against the committed mask of an erase by unit (SHARD-v2 R52, R53); none at N = 1,
+        // where the issuer's own writer is the one owner and holds the mask in its own markers.
+        if fence {
+            owed.extend(shards.iter().map(|database| at(OwedAfterErase::OwnerFence, *database)));
+        }
         if routers {
             owed.extend(std::iter::once(issuer).chain(shards.iter().copied())
                 .map(|database| at(OwedAfterErase::RouterRetirement, database)));
@@ -860,25 +881,27 @@ mod tests {
     #[test]
     fn at_n_1_an_erase_of_router_models_owes_one_unsharded_retirement_and_no_kept_total() {
         let issuer = Uuid::from_u128(1);
-        let owed = AfterErase::owed(issuer, 9, true, true, &BTreeSet::new(), &ErasureOwners::default());
+        let owed = AfterErase::owed(issuer, 9, OwesAfterErase { routers: true, kept_totals: true, fence: true }, &BTreeSet::new(), &ErasureOwners::default());
         assert_eq!(owed, BTreeSet::from([AfterErase {
             position: 9, owed: OwedAfterErase::RouterRetirement, owner: DueTarget::Unsharded, placed: 0, database: issuer,
         }]), "the issuer's entry holds the totals at N = 1; the one router retirement is home's, unsharded");
         let encoded = serde_json::to_value(DuePurpose::AfterErase(*owed.first().unwrap())).unwrap();
         assert!(!encoded.to_string().contains("owner"), "an unsharded follow-up encodes no owner: {encoded}");
-        assert!(AfterErase::owed(issuer, 9, false, false, &BTreeSet::new(), &ErasureOwners::default()).is_empty());
+        assert!(AfterErase::owed(issuer, 9, OwesAfterErase::default(), &BTreeSet::new(), &ErasureOwners::default()).is_empty());
     }
 
     #[test]
     fn a_split_places_follow_ups_target_the_shard_whose_stream_holds_them_and_home_for_the_issuer() {
         let (issuer, shard, merged) = (Uuid::from_u128(1), Uuid::from_u128(2), Uuid::from_u128(3));
-        let owed = AfterErase::owed(issuer, 9, true, true, &BTreeSet::from([shard, merged]), &split_owners(shard));
+        let owed = AfterErase::owed(issuer, 9, OwesAfterErase { routers: true, kept_totals: true, fence: true }, &BTreeSet::from([shard, merged]), &split_owners(shard));
         assert_eq!(owed.iter().map(|after| (after.owed, after.database, after.owner)).collect::<BTreeSet<_>>(), BTreeSet::from([
             (OwedAfterErase::RouterRetirement, issuer, DueTarget::Shard(ShardId::HOME)),
             (OwedAfterErase::RouterRetirement, shard, DueTarget::Shard(ShardId(2))),
             (OwedAfterErase::RouterRetirement, merged, DueTarget::Shard(ShardId::HOME)),
             (OwedAfterErase::KeptTotals, shard, DueTarget::Shard(ShardId(2))),
             (OwedAfterErase::KeptTotals, merged, DueTarget::Shard(ShardId::HOME)),
+            (OwedAfterErase::OwnerFence, shard, DueTarget::Shard(ShardId(2))),
+            (OwedAfterErase::OwnerFence, merged, DueTarget::Shard(ShardId::HOME)),
         ]), "a shard merged away since the entry was written is owed by home, which holds what it left");
         assert!(owed.iter().all(|after| after.placed == 7 && after.position == 9));
     }
@@ -887,8 +910,8 @@ mod tests {
     fn a_follow_up_armed_again_is_the_same_due() {
         let (issuer, shard) = (Uuid::from_u128(1), Uuid::from_u128(2));
         let owners = split_owners(shard);
-        let first = AfterErase::owed(issuer, 9, true, false, &BTreeSet::from([shard]), &owners);
-        let again = AfterErase::owed(issuer, 9, true, false, &BTreeSet::from([shard]), &owners);
+        let first = AfterErase::owed(issuer, 9, OwesAfterErase { routers: true, ..Default::default() }, &BTreeSet::from([shard]), &owners);
+        let again = AfterErase::owed(issuer, 9, OwesAfterErase { routers: true, ..Default::default() }, &BTreeSet::from([shard]), &owners);
         let set = DueSet::from_iter(first.iter().chain(again.iter()).copied().map(DuePurpose::AfterErase));
         assert_eq!(set.entries.len(), first.len(), "one due per (erase, owed, owner, placement version)");
     }

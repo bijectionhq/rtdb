@@ -60,6 +60,7 @@ mod cross;
 pub(in crate) use cross::{owners_owed, require_every_owner, require_peers_for, split_keys};
 mod entry;
 mod expiry;
+mod fence;
 pub use expiry::{row_cell, row_cell_by};
 mod resolve;
 mod routers;
@@ -445,15 +446,28 @@ impl ShardWriter {
     /// decision of the batch, a cross-shard coordinator's included, then reads its pipeline's lineage erasures. Nothing
     /// was submitted, so a failure here leaves no outcome unknown.
     pub(super) async fn hold_family(&mut self) -> Result<()> {
+        self.hold_committed().await?;
+        self.hold_family_resolved().await
+    }
+
+    /// The owner's write fence (SHARD-v2 R52, R53): every decision of the batch reads the committed family mask, read afresh
+    /// at the family's publication boundary ([`FamilyClosure::fence`]), so a write decided after an erase by unit was
+    /// acknowledged anywhere in the family carries no closed unit, whether or not this owner folded the erase and whether or
+    /// not any member resolved it. Nothing was submitted, so a failure here leaves no outcome unknown.
+    pub(super) async fn hold_committed(&mut self) -> Result<()> {
         let ancestors = self.pipeline.durable().head().meta.ancestors().iter()
             .map(|ancestor| uuid::Uuid::from_bytes(ancestor.database_id)).collect();
-        let erasures = self.family.hold(ancestors).await?;
+        let erasures = self.family.fence(ancestors).await?.for_write();
         if !Arc::ptr_eq(&erasures, &self.erasures) {
             self.pipeline.set_lineage_erasures(Arc::clone(&erasures));
             self.erasures = erasures;
         }
-        self.hold_family_resolved().await
+        Ok(())
     }
+
+    /// The lineage erasures this writer's decisions read now.
+    #[cfg(test)]
+    pub(crate) fn held_erasures(&self) -> &Arc<LineageErasures> { &self.erasures }
 
     /// Reads its decisions under `family` from now on, as a writer built over it does.
     #[cfg(test)]

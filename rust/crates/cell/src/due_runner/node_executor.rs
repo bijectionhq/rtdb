@@ -340,6 +340,7 @@ pub(crate) fn owed_after_erase(
             evidence.retired_routers(&owner, rtdb_value::coord::Version(after.position), models.iter().copied()).is_none()
         }
         OwedAfterErase::KeptTotals => evidence.confirmed_kept_totals(&owner, kept).is_none(),
+        OwedAfterErase::OwnerFence => evidence.fenced_owners(&owner, rtdb_value::coord::Version(after.position)).is_none(),
     }
 }
 
@@ -361,6 +362,7 @@ fn after_erase_pending(owed: OwedAfterErase) -> Anomaly {
     match owed {
         OwedAfterErase::RouterRetirement => router_retirement_pending(),
         OwedAfterErase::KeptTotals => carry_confirmation_pending(),
+        OwedAfterErase::OwnerFence => owner_fence_pending(),
     }
 }
 
@@ -473,6 +475,57 @@ pub async fn report_owed_shard_kept_totals(
     pending.map_or(Ok(()), Err)
 }
 
+/// What a node that runs a shard of `issuer`'s database does for an erase by unit at `position` (SHARD-v2 R52, R53): the
+/// shard fences its writes and flush against the committed family mask, and records its witness, naming `database`, the one
+/// its stream lives in, among the erase's progress records. Retryable while the shard has not applied the erase; recording
+/// the same witness again writes the same record.
+pub async fn report_shard_fence(
+    opener: &rtdb_writer::DatabaseOpener, shard: &mut rtdb_shard::ShardWriter, database: Uuid, issuer: Db, position: u64,
+) -> Result<()> {
+    use rtdb_erasure::progress::{EraseProgress, EraseProgressRecords};
+    use rtdb_unit_store::{crypt::lineage_secrets, keyrings::PublicationKeys, publication::UploadTag};
+
+    let fence = shard.owner_fence_witness(database, rtdb_value::coord::Version(position)).await?;
+    let store = opener.store();
+    let lineage = lineage_secrets::lineage_of(store.as_ref(), issuer.0).await?;
+    let keys = Arc::new(PublicationKeys::new(Arc::clone(opener.units().keys()), rtdb_keys::names::LineageId(*lineage.as_bytes())));
+    let marking = opener.units().sealing(Arc::clone(&keys), UploadTag::erase_job(Arc::clone(store), issuer.0, position));
+    EraseProgressRecords::new(&marking, opener.domain_name()).write(issuer.0, position, &EraseProgress::OwnerFenced(fence)).await?;
+    keys.publish().await
+}
+
+/// Every mask fence the node that seats `shard`, a shard of `issuer`'s database whose stream lives in `database`, still owes
+/// (SHARD-v2 R52, R53): each erase entry of `issuer`'s ledger that closed units and lists `database` among its shards, and
+/// for which `database` has no witness among the erase's progress records, is reported by [`report_shard_fence`]. A shard
+/// host calls it with [`report_owed_shard_kept_totals`], so a restart before the report loses nothing: what is owed is read
+/// from the ledger and the progress records. An entry whose erase the shard has not applied is refused retryably by the
+/// shard, and does not hold back the others.
+pub async fn report_owed_shard_fences(
+    opener: &rtdb_writer::DatabaseOpener, shard: &mut rtdb_shard::ShardWriter, database: Uuid, issuer: Db,
+) -> Result<()> {
+    use rtdb_erasure::progress::EraseProgressRecords;
+    use rtdb_fold_persisted::ledger::erase_ledger;
+
+    let store = opener.store();
+    let domain = opener.domain_name();
+    let progress = EraseProgressRecords::new(store.as_ref(), domain);
+    let own = std::collections::BTreeSet::from([*database.as_bytes()]);
+    let mut pending = None;
+    for position in erase_ledger::listed(store.as_ref(), domain, issuer.0).await? {
+        let Some(entry) = erase_ledger::written_entry(store.as_ref(), domain, issuer.0, position).await? else { continue };
+        if entry.units.is_empty() || !entry.shards.contains(database.as_bytes()) { continue; }
+        if progress.evidence(issuer.0, position).await?.fenced_owners(&own, rtdb_value::coord::Version(position)).is_some() { continue; }
+        if let Err(error) = report_shard_fence(opener, shard, database, issuer, position).await {
+            pending.get_or_insert(error);
+        }
+    }
+    pending.map_or(Ok(()), Err)
+}
+
+fn owner_fence_pending() -> Anomaly {
+    Anomaly::from_code(rtdb_writer::errors::OWNER_FENCE_PENDING, "The erase still needs every shard database to fence its writes and flush against the committed family mask")
+}
+
 fn carry_confirmation_pending() -> Anomaly {
     Anomaly::from_code(rtdb_writer::errors::KEPT_TOTAL_UNCONFIRMED, "The erase still needs its kept totals confirmed by every shard database")
 }
@@ -510,7 +563,7 @@ impl PoolDueWork for NodePoolDueWork {
         let evidence = EraseProgressRecords::new(store.as_ref(), domain).evidence(issuer.0, after.position).await?;
         let models = match after.owed {
             OwedAfterErase::RouterRetirement => self.erased_models(issuer, after.position, &entry).await?,
-            OwedAfterErase::KeptTotals => Default::default(),
+            OwedAfterErase::KeptTotals | OwedAfterErase::OwnerFence => Default::default(),
         };
         if !owed_after_erase(after, &evidence, &models, &entry.kept_totals) {
             return Ok(false);
@@ -554,6 +607,14 @@ impl PoolDueWork for NodePoolDueWork {
                 let shards = entry.shards().into_iter().collect();
                 for total in writer.confirm_kept_totals(erased_at, shards, entry.kept_totals.clone()).await? {
                     progress.write(issuer.0, after.position, &EraseProgress::KeptTotal(total)).await?;
+                }
+            }
+            OwedAfterErase::OwnerFence => {
+                // Each owner shard fences its writes and flush against the committed family mask once it applied the erase
+                // (SHARD-v2 R52, R53), and witnesses it under the database its stream lives in.
+                let shards = entry.shards().into_iter().collect();
+                for fence in writer.fence_owners(erased_at, shards).await? {
+                    progress.write(issuer.0, after.position, &EraseProgress::OwnerFenced(fence)).await?;
                 }
             }
         }

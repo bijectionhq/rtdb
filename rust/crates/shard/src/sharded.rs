@@ -794,6 +794,39 @@ impl Sharded {
         Ok(confirmed)
     }
 
+    /// Fences, on every shard whose writer runs here, the writes and flush of each shard database of `members` against the
+    /// committed family mask of the erase by unit at `erased_at` (SHARD-v2 R52, R53): each names its witness
+    /// ([`ShardWriter::owner_fence_witness`]) once its writer applied the erase. A `member` no shard runs on any more, a shard
+    /// merged away whose rows went to home with it, is witnessed by home once home fenced. A shard another node runs is
+    /// skipped, and so is its database: that node reports for it.
+    pub(crate) async fn fence_owners(
+        &mut self, erased_at: Version, home: uuid::Uuid, members: &BTreeSet<uuid::Uuid>,
+    ) -> Result<BTreeSet<rtdb_fold_persisted::ledger::erase_ledger::OwnerFence>> {
+        use rtdb_fold_persisted::ledger::erase_ledger::OwnerFence;
+        self.resume();
+        self.rest().await?;
+        let placement = self.home.placement();
+        let mut fenced = BTreeSet::new();
+        let mut seen: BTreeSet<uuid::Uuid> = BTreeSet::new();
+        for shard in placement.shards().filter(|shard| *shard != ShardId::HOME && !placement.ranges_of(*shard).is_empty()) {
+            let database = placement.stream_of(shard).map_or(home, |own| own.database());
+            if database == home { continue; }
+            seen.insert(database);
+            if self.runs_elsewhere(&placement, shard) { continue; }
+            let writer = self.writers.get_mut(&shard).ok_or_else(|| Anomaly::from_code(rtdb_writer::errors::INCOMPLETE,
+                "No writer of a shard that may hold the erased rows runs here").with_context("shard", shard.0.into()))?;
+            fenced.insert(writer.owner_fence_witness(database, erased_at).await?);
+        }
+        let merged: Vec<uuid::Uuid> = members.iter().copied().filter(|member| *member != home && !seen.contains(member)).collect();
+        if !merged.is_empty() {
+            let writer = self.writers.get_mut(&ShardId::HOME)
+                .ok_or_else(|| invalid("Home's writer runs while shards do"))?;
+            writer.owner_fence_witness(home, erased_at).await?;
+            fenced.extend(merged.into_iter().map(|member| OwnerFence { database: *member.as_bytes(), erased_at: erased_at.0 }));
+        }
+        Ok(fenced)
+    }
+
     /// Starts every writer at rest as its own task over the queue it left, or a new one, and routes again the requests
     /// left in the queue of a shard that runs no writer any more, a merged one, to the shard that owns them now.
     pub(crate) fn resume(&mut self) {
@@ -1307,6 +1340,7 @@ impl ShardedCore for WriterCore {
         let chain = self.flush_read().chain_from();
         let runtime = self.shard_runtime()?;
         let (home, log, mut home_writer, factory) = runtime.into_parts();
+        let family = Arc::clone(factory.family());
         // Home's own frames count toward its own `U` like any shard's (SHARD-v2 §2).
         let home_gate = Arc::new(UnpublishedGate::new(Arc::clone(&home) as Arc<dyn ShardPort>, self.options.limits.unpublished_bytes));
         home_writer.submit_through(Arc::clone(&home_gate) as Arc<dyn ShardPort>);
@@ -1323,6 +1357,7 @@ impl ShardedCore for WriterCore {
         };
         // The shards' flushes mask under the ledgers as last read; every later refresh hands them the new reading.
         sharded.erasures(self.erasure_reader.current(), self.erasure_reader.read_mark());
+        sharded.flush.fence_family(family);
         let placement = home.placement();
         if placement.own_streams().next().is_some() {
             self.wake_own_shards(&mut sharded, &home_head).await?;
