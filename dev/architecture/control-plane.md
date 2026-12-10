@@ -181,20 +181,24 @@ A merge seats nothing, so it records nothing: the node's roll keeps the database
 A split nudges its target node only through this journal and the route view, never by a direct call.
 `NodeShards::admit_forwarded` answers a request forwarded by hint: it admits only when home's followed placement gives the place to the hinted shard at the hinted seat epoch, seats it on this node and the node runs its writer at that epoch.
 Otherwise it answers `Moved { placement }`, and the edge redirects once.
-The refusal that crosses a process carries `ConflictKind::ShardMoved` (`ERROR_KIND_CONFLICT_SHARD_MOVED = 101`), which `is_moved` reads.
+The internal seat peer carries placement in its `SeatAnswer::Moved`; an exhausted redirect returns the client `ConflictKind::ShardMoved` (`ERROR_KIND_CONFLICT_SHARD_MOVED = 101`).
 The home placement under the shard seat fence stays authoritative.
 Only placement evidence at a newer epoch authorizes tagged compaction of an old hint.
 The trusted edge can read this register class, and pool nodes can write it in their own pool.
 The private journal has its own keys and retention, so public route positions and snapshots carry no node identities.
-The supervised route reader folds these pages into the same node route view and wakes the seat reconciler when it changes.
-`SeatedFollowers` reads the current level on startup and on a wake, then follows home's placement for each candidate database.
+The supervised route reader folds the pool's private pages into the shared node route view used by routing and reconciliation.
+`SeatedFollowers` reads the current level on startup and on a wake, then follows home for the candidate databases with hints naming this node.
 It arms the home head's applied watch before reading placement, so a placement that follows its hint wakes the pass even when the hints are unchanged.
 The reconciler starts and stops from home's placement alone and retries unavailable heads and witness settlement on its existing interval.
 Ingress follows the private seat records for the pools in its membership view.
-The request-aware edge port `Ingress::forward_by_hint` resolves the database route before selecting a seat whose hint covers the anchor place.
-The transport authenticates the selected member and preserves request authorization.
-The receiving shard checks its identity and the anchor against authoritative placement using `ForwardedSeat::check_placement`.
-One definite `Moved { placement }` permits a redirect to the owner in that placement.
+The SNI splice selects the pool and passes TLS to the serving node.
+After admission, the placed attachment resolves the transaction or receipt's anchor with the database's lineage and passes its bound pool and database to `Ingress::forward_by_hint`.
+The request-aware ingress selects the hint covering the anchor and sends `ForwardSeat` through the authenticated peer front over `Network` using ALPN `rtdb-seat/1`.
+The sender verifies the selected member's certified pool, node and advertised writer key before sending the admitted scope and request.
+The receiver requires a live member of its own pool and calls `NodeShards::admit_forwarded` before reaching its writer.
+The operation checks the running writer's epoch again when entering its queue.
+Under a missing hint, home reads its committed placement and can return `Moved { placement }` before dispatch.
+Ingress follows one definite placement redirect.
 
 ## Suspension, row deadlines, pool feed, and shards
 

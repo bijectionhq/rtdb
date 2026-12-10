@@ -26,6 +26,7 @@ use rtdb_net::listen::{AcceptConfig, AcceptMetrics, ListenerMode, Listening};
 use tokio_util::sync::CancellationToken;
 
 pub mod node;
+pub mod seat;
 
 /// Protocol identifier carried on cell peer frames (`peer_protocol`).
 const CELL_PEER_PROTOCOL: &str = "rtdb.peer.cell.v1";
@@ -368,6 +369,12 @@ pub trait Handler: Send + Sync + 'static {
     async fn admit_shard(&self, _peer: &Certified, _db_id: DatabaseId, _shard: Option<u32>) -> Result<Box<dyn node::ShardSession>> {
         Err(Anomaly::from_code(crate::errors::SHARD_PORT, "This node holds no home of a sharded database"))
     }
+
+    fn serves_seat(&self) -> bool { false }
+
+    async fn serve_seat(&self, _peer: &Certified, _open: seat::ForwardSeat, stream: &mut NetStream) -> Result<()> {
+        seat::write_reply(stream, Err(open_forbidden())).await
+    }
 }
 
 fn admits_operator_http2(own: &PoolAddress, peer: &PoolAddress) -> bool {
@@ -394,6 +401,9 @@ pub async fn serve(
         }
         if handler.serves_shard() {
             protocols.push(SHARD_ALPN.as_bytes().to_vec());
+        }
+        if handler.serves_seat() {
+            protocols.push(seat::ALPN.as_bytes().to_vec());
         }
     }
     let gossip_tls = if handler.pool_membership().is_some() {
@@ -445,6 +455,13 @@ pub async fn serve(
                 }
                 let alpn = stream.alpn_protocol().and_then(|bytes| std::str::from_utf8(bytes).ok());
                 match alpn {
+                    Some(seat::ALPN) => {
+                        if !seat::admits(&identity.scope(), &peer) {
+                            return seat::write_reply(&mut stream, Err(open_forbidden())).await;
+                        }
+                        let open = read_open(&mut stream, seat::ALPN, monotonic.as_ref()).await?;
+                        return handler.serve_seat(&peer, open, &mut stream).await;
+                    }
                     Some(ADAPTER_ALPN) => {
                         let open: AdapterOpen = read_open(&mut stream, ADAPTER_ALPN, monotonic.as_ref()).await?;
                         let admitted = if admits_adapter(&identity.scope(), &peer) {
@@ -535,6 +552,15 @@ mod tests {
             not_after: std::time::SystemTime::UNIX_EPOCH,
             key: [0; 32],
         }
+    }
+
+    #[test]
+    fn only_a_member_of_the_owning_pool_can_forward_a_seat_request() {
+        let member = certified("pool-a");
+        assert!(seat::admits(&member.scope, &member));
+        assert!(!seat::admits(&member.scope, &certified("pool-b")));
+        assert!(!seat::admits(&member.scope, &certified(CONTROL_POOL)));
+        assert!(!seat::admits(&member.scope, &Certified { role: PoolRole::Follower, ..member.clone() }));
     }
 
     #[test]

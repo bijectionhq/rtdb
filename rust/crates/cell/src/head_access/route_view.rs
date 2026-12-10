@@ -4,7 +4,7 @@ use std::{collections::BTreeMap, sync::{Arc, Mutex}, time::Duration};
 
 use futures::{StreamExt, stream};
 use rtdb_effects::{Monotonic, Tick};
-use rtdb_store::register::{Cell, Db, NodeId, Pool};
+use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_value::{error::{Anomaly, Result}, id::Place};
 use tokio::sync::{Notify, Semaphore, watch};
 use tokio_util::sync::CancellationToken;
@@ -67,7 +67,7 @@ impl SeatView {
 }
 
 enum SeatScope {
-    Node { pool: Pool, node: NodeId },
+    Pool(Pool),
     Ingress(Arc<Membership>),
 }
 
@@ -98,10 +98,8 @@ impl SeatViewFollower {
 
     async fn refresh(&self) {
         match &self.scope {
-            SeatScope::Node { pool, node } => {
-                let hints = self.routes.seat_hints_for_node(node, std::slice::from_ref(pool)).await
-                    .map(|hints| hints.into_iter().map(|(_, hint)| hint).collect());
-                self.install(pool, hints);
+            SeatScope::Pool(pool) => {
+                self.install(pool, self.routes.seat_hints_in_pool(pool).await);
             }
             SeatScope::Ingress(membership) => {
                 let pools = membership.pool_ids();
@@ -227,13 +225,13 @@ pub struct RouteViewFollower {
     pub(super) records: ControlRecords,
     pub(super) cell: Cell,
     pub(super) view: Arc<RouteView>,
-    pub(super) seated_node: Option<(Pool, NodeId)>,
+    pub(super) seated_pool: Option<Pool>,
 }
 
 impl RouteViewFollower {
-    /// Also follow the private reasons this node may need a shard writer in its own pool.
-    pub fn for_seated_node(mut self, pool: Pool, node: NodeId) -> Self {
-        self.seated_node = Some((pool, node));
+    /// Also follow the pool's private seat directory for routing and local discovery.
+    pub fn for_seated_pool(mut self, pool: Pool) -> Self {
+        self.seated_pool = Some(pool);
         self
     }
 
@@ -242,9 +240,9 @@ impl RouteViewFollower {
     }
 
     async fn follow_seats(&self, clock: &dyn Monotonic, cancelled: &CancellationToken) {
-        let Some((pool, node)) = &self.seated_node else { return; };
+        let Some(pool) = &self.seated_pool else { return; };
         SeatViewFollower { routes: self.records.seat_routes(), view: self.view.seats.clone(),
-            scope: SeatScope::Node { pool: pool.clone(), node: node.clone() } }.run(clock, cancelled).await;
+            scope: SeatScope::Pool(pool.clone()) }.run(clock, cancelled).await;
     }
 
     async fn follow_routes(&self, clock: &dyn Monotonic, cancelled: &CancellationToken) {

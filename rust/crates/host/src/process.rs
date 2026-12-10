@@ -576,7 +576,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
     {
         let mut routes = settings.heads.route_view_follower();
         if seated.is_some() {
-            routes = routes.for_seated_node(pool.clone(), rtdb_store::register::NodeId::new(settings.identity.node().to_string()));
+            routes = routes.for_seated_pool(pool.clone());
         }
         let clock = Arc::clone(effects.monotonic());
         let cancellation = cancellation.clone();
@@ -598,12 +598,28 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
             agent_options.peer_cache = join(peer, cancellation.clone(), driver.components()).await?;
         }
     }
+    let seated_requests = if seated.is_some() {
+        let cell = rtdb_cell::peer::own_cell(&settings.identity.scope());
+        let options = rtdb_edge::ingress::IngressOptions::default();
+        let router = CellRouter::new(registers.clone(), cell, options.route_ttl, None, Arc::clone(effects.wall()))
+            .with_membership(Arc::clone(&membership));
+        let ingress = Ingress::new(settings.network.clone(), router, settings.heads.access().seat_view(), options)?;
+        let dialer = rtdb_cell::peer::Dialer::new(settings.network.clone(), settings.identity.clone(), SHARD_DIAL_WITHIN, Arc::clone(effects.wall()))?;
+        Some(crate::seat_requests::SeatRequests { ingress, dialer, memory: Arc::clone(&settings.memory) })
+    } else {
+        None
+    };
+    let mut attachments = server.node().clone();
+    if let Some(requests) = seated_requests {
+        attachments = attachments.with_anchor_router(Arc::new(requests));
+    }
+    let shard_buffers = databases.opener().buffers();
     let agent = Agent::new(AgentParts {
         network: settings.network.clone(),
         monotonic: Arc::clone(effects.monotonic()),
         wall: Arc::clone(effects.wall()),
         identity: settings.identity.clone(), registers: settings.registers.clone(),
-        logs: settings.logs, databases, sources: settings.sources, attachments: Arc::new(server.node().clone()), addr: addr.clone(), standing: settings.standing,
+        logs: settings.logs, databases, sources: settings.sources, attachments: Arc::new(attachments), addr: addr.clone(), standing: settings.standing,
         options: agent_options,
     })?;
     let _ = adapter.agent.set(Arc::downgrade(&agent));
@@ -653,7 +669,10 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
         None => None,
     };
     let shard_ports = shard_front.clone().map(|front| front as Arc<dyn ShardPorts>);
-    let handler = Arc::new(NodeHandler { node: agent.clone(), shard_ports, flight: flight.map(|flight| flight as Arc<dyn AdapterIngress>), roots_rotated, membership });
+    let seated_requests = shard_node.as_ref().map(|node| rtdb_cell::shard_node::forwarded::SeatedRequests::new(
+        Arc::clone(node), shard_buffers, Arc::clone(&settings.memory), Arc::clone(effects.monotonic()),
+    ));
+    let handler = Arc::new(NodeHandler { node: agent.clone(), shard_ports, seated_requests, flight: flight.map(|flight| flight as Arc<dyn AdapterIngress>), roots_rotated, membership });
     driver.spawn(rtdb_cell::peer::serve(peer, effects.monotonic().clone(), settings.identity, Arc::clone(effects.wall()), handler, cancellation.clone()));
     {
         let agent = Arc::clone(&agent);

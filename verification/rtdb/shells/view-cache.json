@@ -149,7 +149,7 @@
       "require": {
         "the Multi query role takes the admitted read path": "(?s)impl QueryPort<'_> \\{(?:(?!\\n\\}).)*?pub async fn admit\\(&self, at: ReadSelector, _now: Timestamp, cancellation: &CancellationToken\\) -> Result<HeldRead> \\{\\s*self\\.0\\.admit_query\\(at, None, cancellation\\)\\.await",
         "the Multi statement query role routes its statements on the admitted read path": "(?s)impl QueryPort<'_> \\{(?:(?!\\n\\}).)*?pub async fn admit_sql\\((?:(?!\\n    \\}).)*?let read = self\\.0\\.admit_query\\(at, Some\\(\\(database, sql\\)\\), cancellation\\)\\.await\\?;",
-        "the Multi writer admits ordinary requests and submits them to its database under cancellation": "(?s)impl WritePort<'_> \\{(?:(?!\\n\\}).)*?async fn transact\\(\\s*&self,\\s*request: OrderedTransaction,\\s*cancellation: &CancellationToken,\\s*\\) -> Result<OrderedReceipt> \\{\\s*cancellation\\.run_until_cancelled\\(self\\.0\\.placed\\.serve\\(async \\{\\s*self\\.0\\.placed\\.handle\\(\\)\\.transact\\(request\\)\\.await\\s*\\}\\)\\)\\.await\\.ok_or_else\\(interrupted\\)\\?",
+        "the Multi writer admits ordinary requests and submits them to its database under cancellation": "(?s)impl WritePort<'_> \\{(?:(?!\\n\\}).)*?async fn transact\\(\\s*&self,\\s*request: OrderedTransaction,\\s*cancellation: &CancellationToken,\\s*\\) -> Result<OrderedReceipt> \\{\\s*cancellation\\.run_until_cancelled\\(self\\.0\\.placed\\.serve\\(async \\{\\s*self\\.0\\.placed\\.transact\\(request\\)\\.await\\s*\\}\\)\\)\\.await\\.ok_or_else\\(interrupted\\)\\?",
         "the Multi writer looks up the receipt on its database": "(?s)impl WritePort<'_> \\{(?:(?!\\n\\}).)*?async fn tx_status\\(&self, key: &\\[u8\\], cancellation: &CancellationToken\\) -> Result<OrderedReceipt> \\{\\s*self\\.0\\.placed\\.serve\\(async \\{\\s*cancellation\\.run_until_cancelled\\(async \\{\\s*self\\.0\\.placed\\.handle\\(\\)\\.tx_status\\(key\\)\\.await",
         "the Multi workload watches the database applied head": "impl FeedPort<'_> \\{\\s*pub async fn watch_applied\\(&self\\) -> rtdb_database::read_progress::AppliedProgress \\{\\s*self\\.0\\.placed\\.watch_applied\\(\\)\\.await",
         "the attachment provides a concrete write port": "pub fn write\\(&self\\) -> WritePort<'_> \\{ WritePort\\(self\\) \\}",
@@ -245,7 +245,16 @@
         "rust/crates/database/src/writes.rs"
       ],
       "require": {
-        "an anchored receipt is read at the shard owning the anchor's place in the current lineage": "pub\\s+async\\s+fn\\s+tx_status_anchored\\(\\&self,\\s*key:\\s*\\&\\[u8\\],\\s*anchor:\\s*\\&rtdb_tx::transaction_api::request::Anchor\\)\\s*\\->\\s*Result<OrderedReceipt>\\s*\\{\\s*let\\s+head\\s*=\\s*self\\.current_head\\(\\)\\.await\\?;\\s*let\\s+place\\s*=\\s*anchor\\.place\\(head\\.fold\\(\\)\\.snapshot\\(\\)\\.lineage_keys\\(\\)\\);\\s*self\\.tx_status_at\\(key,\\s*place\\)\\.await\\s*\\}"
+        "an anchored receipt is read at the shard owning the anchor's place in the current lineage": "pub\\s+async\\s+fn\\s+tx_status_anchored_via\\(\\s*\\&self,\\s*key:\\s*\\&\\[u8\\],\\s*anchor:\\s*\\&rtdb_tx::transaction_api::request::Anchor,\\s*route:\\s*Option<\\(&dyn AnchorRouter, &str\\)>,\\s*\\)\\s*->\\s*Result<OrderedReceipt>\\s*\\{\\s*let\\s+head\\s*=\\s*self\\.current_head\\(\\)\\.await\\?;\\s*let\\s+place\\s*=\\s*anchor\\.place\\(head\\.fold\\(\\)\\.snapshot\\(\\)\\.lineage_keys\\(\\)\\);\\s*self\\.tx_status_at_via\\(key,\\s*place,\\s*route\\)\\.await\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/serving.rs"
+      ],
+      "require": {
+        "the placed attachment submits the admitted ordinary request with its routing authority": "pub async fn transact\\(&self, request: OrderedTransaction\\) -> Result<OrderedReceipt> \\{\\s*self\\.handle\\.transact_via\\(request, self\\.anchor_route\\(\\)\\)\\.await",
+        "the placed attachment routes a native anchored receipt read": "self\\.handle\\.tx_status_anchored_via\\(key, anchor, self\\.anchor_route\\(\\)\\)\\.await"
       }
     },
     {

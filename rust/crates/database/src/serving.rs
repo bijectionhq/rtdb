@@ -27,6 +27,7 @@ use crate::{
     read_selector::{ReadPoint, ReadSelector},
     read_tokens::ReadTokens,
     sharded_read,
+    transaction::{AnchorRouter, OrderedReceipt, OrderedTransaction},
 };
 use work_gate::{GateEntry, WritePermit, closing_anomaly};
 
@@ -137,6 +138,7 @@ pub struct PlacedDatabase {
     handle: Arc<DatabaseHandle>,
     database_id: [u8; 16],
     capability_scope: Option<(String, Vec<u8>)>,
+    anchor_router: Option<Arc<dyn AnchorRouter>>,
     access: Arc<AccessRegister>,
     tokens: ReadTokens,
     memory: Arc<MemoryBudget>,
@@ -175,6 +177,7 @@ impl PlacedDatabase {
             handle,
             storage: buffers,
             capability_scope: None,
+            anchor_router: None,
             access: AccessRegister::open(),
             memory,
             writer_gate: None,
@@ -184,6 +187,27 @@ impl PlacedDatabase {
     pub fn with_capability_scope(mut self, pool: String, feed_key: Vec<u8>) -> Self {
         self.capability_scope = Some((pool, feed_key));
         self
+    }
+
+    pub fn with_anchor_router(mut self, router: Option<Arc<dyn AnchorRouter>>) -> Self {
+        self.anchor_router = router;
+        self
+    }
+
+    fn anchor_route(&self) -> Option<(&dyn AnchorRouter, &str)> {
+        self.anchor_router.as_deref().zip(self.capability_scope().map(|(pool, _)| pool))
+    }
+
+    pub async fn transact(&self, request: OrderedTransaction) -> Result<OrderedReceipt> {
+        self.handle.transact_via(request, self.anchor_route()).await
+    }
+
+    pub async fn tx_status_at(&self, key: &[u8], place: rtdb_value::id::Place) -> Result<OrderedReceipt> {
+        self.handle.tx_status_at_via(key, place, self.anchor_route()).await
+    }
+
+    pub async fn tx_status_anchored(&self, key: &[u8], anchor: &rtdb_tx::transaction_api::request::Anchor) -> Result<OrderedReceipt> {
+        self.handle.tx_status_anchored_via(key, anchor, self.anchor_route()).await
     }
 
     pub fn with_tenant_access(mut self, access: Option<crate::attached::TenantAccess>) -> Self {

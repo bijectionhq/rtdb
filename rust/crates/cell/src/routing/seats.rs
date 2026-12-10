@@ -5,14 +5,14 @@ use std::future::Future;
 use rtdb_fold_persisted::history::ShardPlacement;
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_store::register::{Db, NodeId, Pool};
-use rtdb_value::{error::Result, id::Place};
+use rtdb_value::{coord::DatabaseId, error::Result, id::Place};
 
-use crate::{head_access::SeatView, membership::MemberStatus, rank::Candidate, records::RouteRecord};
+use crate::{head_access::SeatView, membership::MemberStatus, rank::Candidate};
 
 use super::CellRouter;
 
 /// A shard and epoch carried to its seated writer with the request's anchor place.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ForwardedSeat {
     pub shard: ShardId,
     pub seat_epoch: u64,
@@ -33,7 +33,7 @@ impl ForwardedSeat {
 /// The request-aware transport's destination after the route has established the pool and database.
 #[derive(Clone, Debug, PartialEq)]
 pub enum SeatDestination {
-    Home { candidates: Vec<Candidate> },
+    Home,
     Remote { member: Box<Candidate>, seat: ForwardedSeat },
 }
 
@@ -64,23 +64,23 @@ impl CellRouter {
             .map(Candidate::of))
     }
 
-    /// Resolves the database route, then sends a placed request to the hinted seat or home.
+    /// Sends an anchored request for a database already resolved into a pool at client admission.
     /// Only a definite `Moved` permits resending, once, to the owner in the returned placement.
     pub async fn forward_by_hint<T, F, Sent>(
-        &self, seats: &SeatView, name: &str, place: Place, mut forward: F,
+        &self, seats: &SeatView, pool: &str, database: DatabaseId, place: Place, mut forward: F,
     ) -> Result<SeatReply<T>>
     where
         F: FnMut(SeatRoute) -> Sent,
         Sent: Future<Output = Result<SeatReply<T>>>,
     {
-        let RouteRecord { pool, database, .. } = self.route_record(name).await?.value;
-        let home = || SeatDestination::Home { candidates: self.ring(&pool, database) };
+        let pool = Pool::new(pool);
+        let database = Db(database.uuid());
         let destination = if let Some(hint) = seats.hint_for(&pool, database, place)
             && let Some(member) = self.seat_member(&pool, &hint.node).await?
         {
             SeatDestination::Remote { member: Box::new(member), seat: ForwardedSeat { shard: hint.shard, seat_epoch: hint.seat_epoch } }
         } else {
-            home()
+            SeatDestination::Home
         };
         let first = forward(SeatRoute { pool: pool.clone(), database, destination }).await?;
         let SeatReply::Moved { placement } = first else { return Ok(first); };
@@ -91,7 +91,7 @@ impl CellRouter {
             };
             SeatDestination::Remote { member: Box::new(member), seat: ForwardedSeat { shard: owner.shard, seat_epoch } }
         } else {
-            home()
+            SeatDestination::Home
         };
         forward(SeatRoute { pool, database, destination }).await
     }
@@ -144,7 +144,7 @@ mod tests {
             shard: ShardId(1), epoch: 2, seat: Some("current".to_owned()),
         }, 1).unwrap();
         let mut attempts = Vec::new();
-        let result = router.forward_by_hint(&seats, "orders", place, |route| {
+        let result = router.forward_by_hint(&seats, pool.as_str(), database.0.into(), place, |route| {
             assert_eq!(route.pool, pool);
             assert_eq!(route.database, database);
             let SeatDestination::Remote { member, seat } = route.destination else { panic!("expected a remote seat"); };
@@ -157,19 +157,19 @@ mod tests {
 
     #[tokio::test]
     async fn a_second_moved_is_returned_and_a_transport_error_is_never_retried() {
-        let (router, seats, _, _) = routed().await;
+        let (router, seats, pool, database) = routed().await;
         let place = Place::At(15u32.to_be_bytes());
         let mut calls = 0;
-        let result = router.forward_by_hint(&seats, "orders", place, |route| {
+        let result = router.forward_by_hint(&seats, pool.as_str(), database.0.into(), place, |route| {
             calls += 1;
-            if calls == 2 { assert!(matches!(route.destination, SeatDestination::Home { .. })); }
+            if calls == 2 { assert!(matches!(route.destination, SeatDestination::Home)); }
             ready(Ok(SeatReply::<()>::Moved { placement: Box::default() }))
         }).await.unwrap();
         assert!(matches!(result, SeatReply::Moved { .. }));
         assert_eq!(calls, 2);
 
         calls = 0;
-        let result = router.forward_by_hint::<(), _, _>(&seats, "orders", place, |_| {
+        let result = router.forward_by_hint::<(), _, _>(&seats, pool.as_str(), database.0.into(), place, |_| {
             calls += 1;
             ready(Err(rtdb_value::error::Anomaly::from_code(crate::errors::ROUTE, "Connection lost")))
         }).await.unwrap_err();

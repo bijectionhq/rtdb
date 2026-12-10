@@ -55,6 +55,7 @@ pub struct NodeHandler {
     pub node: Arc<crate::agent::Agent>,
     /// The shard peer front; `None` where the node serves no database of more than one shard (N = 1 holds none).
     pub shard_ports: Option<Arc<dyn ShardPorts>>,
+    pub seated_requests: Option<crate::shard_node::forwarded::SeatedRequests>,
     pub flight: Option<Arc<dyn AdapterIngress>>,
     pub roots_rotated: Arc<dyn Fn(u64) + Send + Sync>,
     pub membership: Arc<crate::membership::Membership>,
@@ -81,6 +82,15 @@ impl Handler for NodeHandler {
             return Err(super::open_forbidden());
         }
         ports.admit(peer, db_id, shard).await
+    }
+
+    fn serves_seat(&self) -> bool { self.seated_requests.is_some() }
+
+    async fn serve_seat(&self, peer: &Certified, open: peer::seat::ForwardSeat, stream: &mut NetStream) -> Result<()> {
+        if self.node.admits_pool_node(peer).await && let Some(seated) = &self.seated_requests {
+            return seated.serve(open, stream).await;
+        }
+        peer::seat::write_reply(stream, Err(super::open_forbidden())).await
     }
 
     async fn handle(&self, peer: Certified, request: Request, mut stream: NetStream) {
@@ -128,7 +138,7 @@ impl Handler for NodeHandler {
                 Answer::Done
             }
             Request::Act(_) | Request::Read(_) => Answer::refused(&Anomaly::from_code(crate::errors::CONTROL_ONLY, "Only the control process dispatches lifecycle acts and reads")),
-            Request::Admin(_) | Request::DisposeRegisters { .. } | Request::RetirePool { .. }
+            Request::Admin(_) | Request::DisposeRegisters { .. } | Request::RetirePool { .. } | Request::RotateGrantRoot(_)
             | Request::ClaimRoute { .. } | Request::SucceedRoute { .. } => {
                 Answer::refused(&Anomaly::from_code(crate::errors::NOT_CONTROL, "This request goes to a control process"))
             }
@@ -247,7 +257,7 @@ impl Handler for FollowerHandler {
             | Request::Act(_) | Request::Read(_) | Request::ResolveFamily { .. } => {
                 Answer::refused(&Anomaly::from_code(crate::errors::FOLLOWER_READS, "A read follower writes, holds and moves no database"))
             }
-            Request::Admin(_) | Request::DisposeRegisters { .. } | Request::RetirePool { .. }
+            Request::Admin(_) | Request::DisposeRegisters { .. } | Request::RetirePool { .. } | Request::RotateGrantRoot(_)
             | Request::ClaimRoute { .. } | Request::SucceedRoute { .. } => {
                 Answer::refused(&Anomaly::from_code(crate::errors::NOT_CONTROL, "This request goes to a control process"))
             }

@@ -8,7 +8,7 @@ use std::time::Duration;
 use parking_lot::Mutex;
 use rtdb_net::{BoundListener, NetStream, Network, dial_name, timeout};
 use rtdb_net::listen::{AcceptConfig, AcceptMetrics, ListenerMode, Listening};
-use rtdb_value::{error::{Anomaly, Result}, id::Place};
+use rtdb_value::{coord::DatabaseId, error::{Anomaly, Result}, id::Place};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
@@ -81,14 +81,14 @@ impl Ingress {
         }))
     }
 
-    /// Forwards an admitted request whose protocol supplies the database name and logical anchor place.
+    /// Forwards an admitted request using its resolved pool and database and its logical anchor place.
     /// The forward operation authenticates the selected member and preserves the request's authorization.
-    pub async fn forward_by_hint<T, F, Sent>(&self, database: &str, place: Place, forward: F) -> Result<SeatReply<T>>
+    pub async fn forward_by_hint<T, F, Sent>(&self, pool: &str, database: DatabaseId, place: Place, forward: F) -> Result<SeatReply<T>>
     where
         F: FnMut(SeatRoute) -> Sent,
         Sent: Future<Output = Result<SeatReply<T>>>,
     {
-        self.router.forward_by_hint(&self.seats, database, place, forward).await
+        self.router.forward_by_hint(&self.seats, pool, database, place, forward).await
     }
 
     async fn splice(self: &Arc<Self>, mut client: NetStream) -> Result<()> {

@@ -3,6 +3,10 @@
 -- flush cut by bytes and max_age, generic guard admission at the order point, Fenced reaction,
 -- derivation-work capacity under BoundedResources, and SHARD-v1 intra-database shard writers.
 -- Contains no Store-writer fence; RTDB's sole write fence is log.SingleWriterEpochAtOrderPoint.
+-- An anchored request forwarded by a pool peer reaches the seated writer only after checking home's placement and the running seat epoch.
+-- The queued command checks the epoch again and applies the decision visibility of the caller admitted at ingress.
+-- An anchored receipt status is read at the seated writer's fresh cut.
+-- An erasure receipt still waits for home to settle the erase ledger before it is returned at ingress.
 
 use "./history.allium" as history
 use "./log.allium" as log

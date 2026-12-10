@@ -28,7 +28,7 @@ impl LabelScope {
 }
 
 /// Effective row authority after the caller has been admitted to read a database.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ReaderScope {
     #[default]
     PublicOnly,

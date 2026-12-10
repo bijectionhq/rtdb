@@ -32,6 +32,8 @@ use crate::head_access::{SeatSnapshot, SeatView};
 use crate::records::{Routes, SeatHint};
 use crate::routing::seats::{ForwardedSeat, SeatReply};
 
+pub mod forwarded;
+
 /// Retry interval for unavailable homes and outstanding router witnesses.
 pub const PASS_EVERY: Duration = Duration::from_secs(5);
 
@@ -78,7 +80,9 @@ impl NodeShards {
     async fn pass(&self, hints: &SeatSnapshot) -> FuturesUnordered<BoxFuture<'static, ()>> {
         let tracked = self.roll.lock().unwrap_or_else(|error| error.into_inner()).clone();
         let mut databases = tracked.clone();
-        databases.extend(hints.values().flat_map(|pool| pool.keys().map(|db| db.0)));
+        databases.extend(hints.values().flat_map(|pool| pool.iter())
+            .filter(|(_, intents)| intents.iter().any(|hint| hint.node.as_str() == self.node))
+            .map(|(db, _)| db.0));
         let changes = FuturesUnordered::new();
         for database in databases {
             let SeatObservation { placement, changed } = match self.source.observe_placement(database).await {
@@ -89,7 +93,9 @@ impl NodeShards {
                 }
             };
             let mut corroborated = false;
-            for hint in hints.values().filter_map(|pool| pool.get(&Db(database))).flatten() {
+            for hint in hints.values().filter_map(|pool| pool.get(&Db(database))).flatten()
+                .filter(|hint| hint.node.as_str() == self.node)
+            {
                 corroborated |= hint.matches_placement(&placement);
                 if let Err(error) = self.source.compact(hint, &placement).await {
                     tracing::warn!(code = %error.code, %database, "Could not compact a superseded shard seat hint");
@@ -393,6 +399,74 @@ mod tests {
         assert!(matches!(node.admit_forwarded(Uuid::from_u128(1), current, place).await.unwrap(), SeatReply::Moved { .. }),
             "placement seats this node but no writer runs here yet");
         assert!(matches!(current.check_placement(&NodeId::new("node-b"), place, &placed_on("node-b", 1)), SeatReply::Answered(())));
+    }
+
+    struct PeerSeat(forwarded::SeatedRequests);
+
+    #[async_trait::async_trait]
+    impl crate::peer::Handler for PeerSeat {
+        fn serves_seat(&self) -> bool { true }
+
+        async fn serve_seat(&self, _: &rtdb_identity::Certified, request: crate::peer::seat::ForwardSeat, stream: &mut rtdb_net::NetStream) -> Result<()> {
+            self.0.serve(request, stream).await
+        }
+
+        async fn handle(&self, _: rtdb_identity::Certified, _: crate::peer::Request, _: rtdb_net::NetStream) {
+            panic!("expected the seat ALPN");
+        }
+    }
+
+    #[tokio::test]
+    async fn an_anchored_peer_receipt_call_returns_moved_before_reaching_a_writer() {
+        use crate::{peer::{Dialer, serve}, rank::Candidate, records::{MemberRecord, MemberRole}};
+        use rtdb_identity::{NodeIdentity, NodeSubject, PoolAddress, UrnSubjectCodec, local::LocalAuthority};
+        use rtdb_net::{MemoryNetwork, NetAddress, Network};
+        use rtdb_value::coord::DatabaseId;
+
+        let (node, source) = node(true);
+        *source.map.lock().unwrap() = placed_on("node-c", 2);
+        let clock = rtdb_effects::system::monotonic();
+        let wall = rtdb_effects::system::wall();
+        let within = Duration::from_secs(10);
+        let authority = LocalAuthority::new(wall.clone(), within, UrnSubjectCodec::rtdb()).unwrap();
+        let scope = PoolAddress::new("cell-a", "pool-a").unwrap();
+        let subject = || NodeSubject::member(rtdb_value::names::NodeId::new(Uuid::new_v4()).unwrap(), scope.clone());
+        let now = wall.now().to_system_time().unwrap();
+        let receiver = NodeIdentity::obtain(&authority.caller(subject()), authority.trust(), now).await.unwrap();
+        let sender = NodeIdentity::obtain(&authority.caller(subject()), authority.trust(), now).await.unwrap();
+        let network = Arc::new(MemoryNetwork::new(clock.clone()));
+        let bound = network.bind(NetAddress::ephemeral_memory()).await.unwrap();
+        let member = Candidate::of(MemberRecord {
+            node: NodeId::new(receiver.node().to_string()), instance: Uuid::new_v4(), zone: "zone".into(),
+            role: MemberRole::Node { writer_key: receiver.key().digest(), addr: bound.local_addr().to_string(),
+                cache: None, peer_cache: None, schemas: Default::default(), draining: false },
+            expires_at_millis: i64::MAX, utilization: 0.0, writer_append_capacity: None,
+        });
+        let budget = rtdb_budget::memory::MemoryBudget::new(1 << 20);
+        let buffers = Arc::new(rtdb_unit_store::cache::BufferPool::in_memory(1 << 20, clock.clone()));
+        let handler = PeerSeat(forwarded::SeatedRequests::new(node, buffers, budget.clone(), clock.clone()));
+        let cancel = CancellationToken::new();
+        let server = tokio::spawn(serve(bound, clock, receiver, wall.clone(), Arc::new(handler), cancel.clone()));
+        let request = rtdb_database::transaction::AnchoredRequest::Status { key: vec![1; 16] };
+        let dial = Dialer::new(network, sender, within, wall).unwrap();
+        let reply = dial.forward_seat(&member, DatabaseId::from_log_number(1), ForwardedSeat { shard: ShardId(1), seat_epoch: 1 },
+            Place::At(9u32.to_be_bytes()), &request, &budget).await.unwrap();
+        let SeatReply::Moved { placement } = reply else { panic!("no stale seat can answer a receipt"); };
+        assert_eq!(source.reads.load(Ordering::SeqCst), 1);
+        assert_eq!(placement.seat_of(ShardId(1)), Some("node-c"));
+        assert_eq!(placement.epoch(ShardId(1)), Some(2));
+        cancel.cancel();
+        server.await.unwrap().unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_pool_view_hint_for_a_different_node_does_not_open_a_followed_head() {
+        let (node, source) = node(true);
+        let database = Db(Uuid::from_u128(1));
+        let hints = Arc::new(BTreeMap::from([(Pool::new("one"),
+            BTreeMap::from([(database, vec![seat_hint(database, "node-c", 1)])]))]));
+        node.pass(&hints).await;
+        assert_eq!(source.reads.load(Ordering::SeqCst), 0);
     }
 
     #[tokio::test]

@@ -35,6 +35,7 @@ pub(super) enum WriterControl {
     PlannedHead { cut: rtdb_log::FreshCut, reply: Reply<(HeadState, rtdb_fold_core::erasure::LedgerMark)> },
     TxStatus { key: Vec<u8>, reply: Reply<Receipt> },
     TxStatusAt { key: Vec<u8>, anchor: rtdb_value::id::Place, reply: Reply<Receipt> },
+    SettleShardErase { receipt: Receipt, reply: Reply<Receipt> },
     TxStatusScoped { key: Vec<u8>, labels: LabelScope, receipt_namespace: [u8; 32], reply: Reply<Receipt> },
     AppliedHead(Reply<HeadState>),
     PinRead { at: Version, reply: Reply<(super::super::shard::ReadPin, HeadState)> },
@@ -182,6 +183,10 @@ impl WriterControl {
             }
             Self::TxStatusAt { key, anchor, reply } => {
                 let result = db.writes().tx_status_at(&key, anchor).await;
+                finish(db, status, reply, result);
+            }
+            Self::SettleShardErase { receipt, reply } => {
+                let result = db.ledger_sharded_erase(receipt).await;
                 finish(db, status, reply, result);
             }
             Self::TxStatusScoped { key, labels, receipt_namespace, reply } => {
@@ -567,6 +572,11 @@ impl WriterHandle {
     pub async fn tx_status_at(&self, key: &[u8], anchor: rtdb_value::id::Place) -> Result<Receipt> {
         let key = key.to_vec();
         self.call_control(|reply| WriterControl::TxStatusAt { key, anchor, reply }).await
+    }
+
+    /// Completes home's erase settlement before returning a seated shard's receipt.
+    pub async fn settle_shard_erase(&self, receipt: Receipt) -> Result<Receipt> {
+        self.call_control(|reply| WriterControl::SettleShardErase { receipt, reply }).await
     }
 
     pub async fn tx_status_scoped(&self, key: &[u8], labels: &LabelScope, receipt_namespace: [u8; 32]) -> Result<Receipt> {

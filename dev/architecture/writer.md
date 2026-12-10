@@ -51,6 +51,9 @@ RTDB has no Store-writer fence; the writer reacts to `log`'s segment `Fenced` re
 Staged rows preserve IID multiset order until flushed by byte or age threshold into L0 tries.
 Assigned commit times are strictly monotonic, at least `witnessed_hi`, and never before any issued census `as_of` read fence.
 Under SHARD-v1, shard writers run behind a routing pipeline gated by home's global-record gate and current `(shard, epoch)`, handing back to aligned stream 0 on park.
+An anchored peer request passes the seated node's placement check before entering its writer's queue.
+The writer checks the forwarded epoch at dequeue and decides under the caller's admitted visibility.
+Anchored receipt status reads the seated writer's fresh cut, and a forwarded erase still settles home's erase ledger before ingress releases its receipt.
 The control plane's private journal recovers a node's candidate home databases after restart.
 Every topology act that commits a remote seat appends its exact intent first under the same home seat fence.
 An intent abandoned before placement never authorizes a writer.

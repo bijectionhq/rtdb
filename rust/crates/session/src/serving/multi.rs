@@ -194,7 +194,7 @@ impl WritePort<'_> {
         cancellation: &CancellationToken,
     ) -> Result<OrderedReceipt> {
         cancellation.run_until_cancelled(self.0.placed.serve(async {
-            self.0.placed.handle().transact(request).await
+            self.0.placed.transact(request).await
         })).await.ok_or_else(interrupted)?
     }
 
@@ -221,7 +221,7 @@ impl WritePort<'_> {
     ) -> Result<OrderedReceipt> {
         self.0.placed.serve(async {
             cancellation.run_until_cancelled(async {
-                self.0.placed.handle().tx_status_at(key, anchor).await
+                self.0.placed.tx_status_at(key, anchor).await
             }).await.ok_or_else(interrupted)?
         }).await
     }
@@ -233,7 +233,7 @@ impl WritePort<'_> {
     ) -> Result<OrderedReceipt> {
         self.0.placed.serve(async {
             cancellation.run_until_cancelled(async {
-                self.0.placed.handle().tx_status_anchored(key, anchor).await
+                self.0.placed.tx_status_anchored(key, anchor).await
             }).await.ok_or_else(interrupted)?
         }).await
     }

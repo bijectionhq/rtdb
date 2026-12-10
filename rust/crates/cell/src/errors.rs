@@ -186,6 +186,8 @@ pub const FOLLOWER_DRAINING: Code = Code::new("rtdb.edge/follower-draining", Kin
 pub const NOT_CONTROL: Code = Code::new("rtdb.edge/not-control", Kind::Unsupported(UnsupportedKind::Unsupported));
 /// A shard peer asked a node that holds no home of a database of more than one shard.
 pub const SHARD_PORT: Code = Code::new("rtdb.edge/shard-port", Kind::Unsupported(UnsupportedKind::Unsupported));
+pub const SHARD_FORWARD: Code = Code::new("rtdb.cell/shard-forward", Kind::Incorrect(IncorrectKind::Invalid));
+pub const SHARD_SEAT_UNAVAILABLE: Code = Code::new("rtdb.cell/shard-seat-unavailable", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const TAKEOVER_POOL: Code = Code::new("rtdb.edge/takeover-pool", Kind::Forbidden(ForbiddenKind::PermissionDenied));
 
 pub const WORKER_UNREACHABLE: Code =

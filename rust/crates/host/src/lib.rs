@@ -32,6 +32,8 @@ pub mod process;
 #[cfg(feature = "hosted")]
 pub mod shard_front;
 #[cfg(feature = "hosted")]
+mod seat_requests;
+#[cfg(feature = "hosted")]
 mod worker;
 #[cfg(feature = "hosted")]
 mod follower;

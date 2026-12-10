@@ -230,7 +230,7 @@ impl HeadAccess {
             records: self.registers.control_records(),
             cell: self.cell.clone(),
             view: Arc::clone(&self.route_view),
-            seated_node: None,
+            seated_pool: None,
         }
     }
 

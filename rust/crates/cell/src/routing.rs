@@ -127,6 +127,11 @@ impl CellRouter {
         &self.membership
     }
 
+    pub fn with_membership(mut self, membership: Arc<Membership>) -> Self {
+        self.membership = membership;
+        self
+    }
+
     /// The ranked members for `db` in the current membership version.
     pub fn ring(&self, pool: &Pool, db: Db) -> Vec<Candidate> {
         let Some(snapshot) = self.membership.pool(pool) else {

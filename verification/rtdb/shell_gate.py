@@ -4180,6 +4180,21 @@ class ShellTests(unittest.TestCase):
             "let owner = placement.owner(place);\n        let destination",
             ("let owner = ShardPlacement::default().owner(place);\n        let destination",))
 
+    def test_forwarded_seat_requests_cannot_bypass_admission_or_the_authenticated_dial(self):
+        shell = "shard-remote-run"
+        self.check_rejected_replacements(
+            shell, "the forwarded operation must pass seated admission before obtaining its writer",
+            "match self.admit_forwarded(database, seat, place).await? {",
+            ("match SeatReply::Answered(()) {",))
+        self.check_rejected_replacements(
+            shell, "the forwarded operation must pass seated admission before obtaining its writer",
+            "SeatReply::Moved { placement } => return Ok(SeatReply::Moved { placement }),",
+            ("SeatReply::Moved { .. } => {},",))
+        self.check_rejected_replacements(
+            shell, "request-aware ingress uses the seat router and the authenticated dial",
+            "self.dialer.forward_seat(&member, database, seat, place, request,",
+            ("self.dialer.forward_without_authentication(&member, database, seat, place, request,",))
+
     def test_only_the_fence_places_without_waiting_on_home_s_slot(self):
         shell = "fence-place"
         only = "only the fence places without waiting on home's slot: a place_record outside fn fence passes false"
@@ -4911,9 +4926,23 @@ class ShellTests(unittest.TestCase):
             ("the anchor chooses the shard of an unscoped receipt only; a scoped receipt is never anchored",
              "(Self::Scoped { .. }, Some(_)) => Err(", "(Self::Scoped { writer, scope }, Some(_)) => Ok(writer.tx_status_scoped(key, &scope, cancellation).await?).or(Err("),
             ("an anchored receipt is read at the shard owning the anchor's place in the current lineage",
-             "self.tx_status_at(key, place).await", "self.tx_status(key).await"),
+             "self.tx_status_at_via(key, place, route).await", "self.tx_status(key).await"),
+            ("the placed attachment routes a native anchored receipt read",
+             "self.handle.tx_status_anchored_via(key, anchor, self.anchor_route()).await",
+             "self.handle.tx_status_anchored_via(key, anchor, None).await"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
+
+    def test_a_placed_write_keeps_its_admission_and_routing(self):
+        shell = "view-cache"
+        self.check_rejected_replacements(
+            shell, "the Multi writer admits ordinary requests and submits them to its database under cancellation",
+            "cancellation.run_until_cancelled(self.0.placed.serve(async {\n            self.0.placed.transact(request).await\n        }))",
+            ("cancellation.run_until_cancelled(self.0.placed.transact(request))",))
+        self.check_rejected_replacements(
+            shell, "the placed attachment submits the admitted ordinary request with its routing authority",
+            "self.handle.transact_via(request, self.anchor_route()).await",
+            ("self.handle.transact_via(request, None).await",))
 
     def test_home_s_mark_replaces_the_idle_markers_and_v5_prime_reads_it(self):
         shell = "home-mark"

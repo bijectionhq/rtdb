@@ -1,0 +1,133 @@
+//! The seated end of an anchored peer exchange.
+
+use std::{collections::BTreeSet, sync::Arc};
+
+use rtdb_budget::memory::MemoryBudget;
+use rtdb_database::transaction::AnchoredRequest;
+use rtdb_effects::Monotonic;
+use rtdb_fold_persisted::catalog::Admission;
+use rtdb_net::{NetStream, timeout};
+use rtdb_tx::transact::{Receipt, TransactState, peer as codec, read_until};
+use rtdb_unit_store::cache::BufferPool;
+use rtdb_value::{error::{Anomaly, Result}, id::Place};
+use rtdb_writer::shard::{ShardHandle, ShardRequest, is_moved};
+use uuid::Uuid;
+
+use super::{ForwardedSeat, NodeShards, SeatObservation, SeatReply};
+use crate::peer::{self, REQUEST_WITHIN, seat::{ForwardSeat, SeatAction, SeatAnswer}};
+
+pub struct SeatedRequests {
+    node: Arc<NodeShards>,
+    buffers: Arc<BufferPool>,
+    memory: Arc<MemoryBudget>,
+    clock: Arc<dyn Monotonic>,
+}
+
+impl SeatedRequests {
+    pub fn new(node: Arc<NodeShards>, buffers: Arc<BufferPool>, memory: Arc<MemoryBudget>, clock: Arc<dyn Monotonic>) -> Self {
+        Self { node, buffers, memory, clock }
+    }
+
+    pub(crate) async fn serve(&self, header: ForwardSeat, stream: &mut NetStream) -> Result<()> {
+        let ForwardSeat { database, seat, place, action } = header;
+        let reply = async {
+            let request = timeout(self.clock.as_ref(), REQUEST_WITHIN, self.receive(action, place, stream)).await
+                .ok_or_else(|| Anomaly::from_code(crate::errors::SHARD_FORWARD, "The seated peer did not send its request in time"))??;
+            self.node.run_forwarded(database.uuid(), seat, place, request, &self.buffers, &self.memory).await
+        }.await;
+        peer::seat::write_reply(stream, reply).await
+    }
+
+    async fn receive(&self, action: SeatAction, place: Place, stream: &mut NetStream) -> Result<AnchoredRequest> {
+        if place.is_home() {
+            return Err(invalid());
+        }
+        match action {
+            SeatAction::Transact { scope } => {
+                peer::seat::write_answer(stream, &SeatAnswer::Ready).await?;
+                let (bytes, funding) = peer::seat::read_body(stream, &self.memory).await?;
+                let mut request = codec::decode(&bytes)?;
+                if request.anchor != place || request.adapter.is_some()
+                    || !request.then.catalog.is_empty() || !request.otherwise.catalog.is_empty()
+                {
+                    return Err(invalid());
+                }
+                request.request_memory = Some(funding);
+                Ok(AnchoredRequest::Transact { request, visibility: Some(scope.for_decision()) })
+            }
+            SeatAction::Status { key } if (16..=64).contains(&key.len()) => Ok(AnchoredRequest::Status { key }),
+            SeatAction::Status { .. } => Err(invalid()),
+        }
+    }
+}
+
+impl NodeShards {
+    pub(super) async fn run_forwarded(
+        &self, database: Uuid, seat: ForwardedSeat, place: Place, request: AnchoredRequest,
+        buffers: &Arc<BufferPool>, memory: &Arc<MemoryBudget>,
+    ) -> Result<SeatReply<Receipt>> {
+        match self.admit_forwarded(database, seat, place).await? {
+            SeatReply::Moved { placement } => return Ok(SeatReply::Moved { placement }),
+            SeatReply::Answered(()) => {}
+        }
+        let Some(writer) = self.shards.handle(database, seat.shard).await else {
+            return self.moved(database).await;
+        };
+        let result = match request {
+            AnchoredRequest::Transact { request, visibility } => {
+                let request = match visibility {
+                    Some(visibility) => ShardRequest::admitted(request, visibility),
+                    None => ShardRequest::Plain(request),
+                };
+                writer.with_writer(move |writer| Box::pin(async move {
+                    require_epoch(writer.epoch(), seat)?;
+                    writer.run(&[request]).await.pop().ok_or_else(writer_unavailable)?
+                })).await?
+            }
+            AnchoredRequest::Status { key } => tx_status(writer, seat, place, &key, buffers, memory).await,
+        };
+        match result {
+            Ok(receipt) => Ok(SeatReply::Answered(receipt)),
+            Err(error) if is_moved(&error) => self.moved(database).await,
+            Err(error) => Err(error),
+        }
+    }
+
+    async fn moved(&self, database: Uuid) -> Result<SeatReply<Receipt>> {
+        let SeatObservation { placement, .. } = self.source.observe_placement(database).await?;
+        Ok(SeatReply::Moved { placement: Box::new(placement) })
+    }
+}
+
+async fn tx_status(
+    writer: ShardHandle, seat: ForwardedSeat, place: Place, key: &[u8], buffers: &Arc<BufferPool>,
+    memory: &Arc<MemoryBudget>,
+) -> Result<Receipt> {
+    let reader = writer.with_writer(move |writer| Box::pin(async move {
+        require_epoch(writer.epoch(), seat)?;
+        Ok::<_, Anomaly>(writer.reader())
+    })).await??;
+    reader.fresh(None).await?;
+    let head = reader.head().ok_or_else(writer_unavailable)?;
+    let state = TransactState::new(head, Arc::clone(memory));
+    let mut admission = Admission::read(memory)?;
+    let first = BTreeSet::from([TransactState::anchored_receipt_read_key(key, None, place)]);
+    read_until(state.head(), buffers, &mut admission, first,
+        |reads| state.anchored_tx_status(reads, key, None, place)).await.map(|(receipt, _)| receipt)
+}
+
+fn require_epoch(epoch: u64, seat: ForwardedSeat) -> Result<()> {
+    if epoch != seat.seat_epoch {
+        return Err(Anomaly::from_code(rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::ShardMoved).code(),
+            "The running writer no longer holds the forwarded epoch"));
+    }
+    Ok(())
+}
+
+fn writer_unavailable() -> Anomaly {
+    Anomaly::from_code(crate::errors::SHARD_SEAT_UNAVAILABLE, "The seated writer did not answer")
+}
+
+fn invalid() -> Anomaly {
+    Anomaly::from_code(crate::errors::SHARD_FORWARD, "The forwarded request does not match an anchored seat operation")
+}

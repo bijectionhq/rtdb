@@ -94,6 +94,7 @@ pub struct Node {
     pub(crate) runtime: Arc<runtime::RuntimeProviders>,
     scan_fragmenter: Option<Arc<dyn rtdb_query_scan::ScanFragmenter>>,
     shared_plans: Arc<crate::SharedPlans>,
+    anchor_router: Option<Arc<dyn rtdb_database::transaction::AnchorRouter>>,
 }
 
 pub struct NodeDriver {
@@ -134,11 +135,16 @@ impl Node {
         let run = Arc::new(NodeRun::new());
         let runtime = Arc::new(runtime::RuntimeProviders { system_database: "xtdb".into(), users: services.catalog_users, metrics: services.catalog_metrics,
             catalog: Arc::clone(&catalog), factory: Arc::clone(&factory), owner: run.token.clone() });
-        let node = Self { factory, placement: Arc::new(placement), run, runtime, scan_fragmenter, shared_plans };
+        let node = Self { factory, placement: Arc::new(placement), run, runtime, scan_fragmenter, shared_plans, anchor_router: None };
         Ok((node.clone(), NodeDriver { node, catalog: catalog_driver }))
     }
     pub fn catalog(&self) -> &Arc<LocalCatalog<Database>> { self.placement.catalog() }
     pub fn memory(&self) -> &Arc<MemoryBudget> { &self.factory.memory }
+
+    pub fn with_anchor_router(mut self, router: Arc<dyn rtdb_database::transaction::AnchorRouter>) -> Self {
+        self.anchor_router = Some(router);
+        self
+    }
     /// The budget a query or a result stream reserves from, as the node's query options shape it.
     pub fn query_memory(&self) -> Arc<MemoryBudget> { Arc::clone(&self.factory.query_memory) }
     pub fn hold_active_call(&self, _database: &Database) -> Option<Box<dyn Send + Sync>> {
@@ -374,7 +380,8 @@ impl rtdb_database::attached::LocalAttachments for Node {
     ) -> Result<()> {
         let serving = crate::serving::Attachment::new(rtdb_database::serving::PlacedDatabase::new(handle, Arc::clone(self.memory()))
             .with_tenant_access(access)
-            .with_capability_scope(pool, feed_key));
+            .with_capability_scope(pool, feed_key)
+            .with_anchor_router(self.anchor_router.clone()));
         self.attach_multi(name, Arc::new(serving), placement, permit).await.map(drop)
     }
 

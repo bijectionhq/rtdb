@@ -3,9 +3,10 @@
 //! A session write's fingerprint is the digest of the operations its client sent, so that a resend resolved afresh
 //! is answered the decided attempt's outcome; the canonical request leaves it out, and so must not travel alone.
 
+use prost::Message;
 use rtdb_value::error::{Anomaly, Result};
 
-use super::GuardedWrite;
+use super::{GuardedWrite, Receipt, outcome};
 
 const DOMAIN: &[u8] = b"rtdb.v1/forwarded-transact/1\0";
 
@@ -40,6 +41,15 @@ pub fn decode(bytes: &[u8]) -> Result<GuardedWrite> {
 
 fn invalid() -> Anomaly {
     Anomaly::from_code(crate::errors::FORWARDED_TRANSACTION, "The forwarded transaction is not a peer encoding")
+}
+
+/// A decided receipt on the peer stream uses the transaction family's receipt encoding.
+pub fn encode_receipt(receipt: &Receipt) -> Result<Vec<u8>> {
+    Ok(outcome::receipt(receipt)?.encode_to_vec())
+}
+
+pub fn decode_receipt(bytes: &[u8]) -> Result<Receipt> {
+    outcome::receipt_of(Some(crate::family::decode(bytes)?))
 }
 
 #[cfg(test)]

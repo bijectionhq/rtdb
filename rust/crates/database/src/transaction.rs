@@ -59,6 +59,24 @@ pub fn native_receipt(receipt: OrderedReceipt) -> NativeReceipt {
     }
 }
 
+/// An admitted request that can run at either the home attachment or a seated writer.
+#[derive(Clone)]
+pub enum AnchoredRequest {
+    Transact {
+        request: GuardedWrite,
+        visibility: Option<rtdb_value::labels::DecisionVisibility>,
+    },
+    Status { key: Vec<u8> },
+}
+
+/// Routes an already-authorized request from its home attachment.
+#[async_trait::async_trait]
+pub trait AnchorRouter: Send + Sync {
+    async fn route(
+        &self, home: &crate::DatabaseHandle, pool: &str, place: rtdb_value::id::Place, request: AnchoredRequest,
+    ) -> Result<Receipt>;
+}
+
 /// An owned request to the cell's ordered writer, with the anchor a native client named for it, which the database's
 /// writer turns into its place.
 #[derive(Clone)]
