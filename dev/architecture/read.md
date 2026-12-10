@@ -61,7 +61,7 @@ An unresolved family erase refuses the read until the member's resolution is ava
 SQL sessions (pgwire, Flight SQL) read only a database attached to this node's catalog, which this node writes; on any other node they are refused `lost_placement`, to be routed to the writer, so they never read a replica.
 `SealedChanges` and `SealedRead` read exact cuts of a terminally sealed database, which no later commit changes.
 Both use the same family admission and recheck it before releasing a page; a later erase the sealed member cannot resolve closes these reads for the remaining hold.
-Held query delivery checks the current family closure against the captured one and refuses if it advanced.
+Held query and typed answer delivery check the current family closure against the captured one and refuse if it advanced.
 
 ## Followed reads
 

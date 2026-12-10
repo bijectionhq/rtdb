@@ -761,6 +761,7 @@ impl Attachment {
                     TypedCut::AtLeast(min_cut) | TypedCut::ExactApplied(min_cut) =>
                         Some(self.handle.admit_replica_read(Some(min_cut.position)).await?),
                 };
+                let admission = admission.as_ref();
                 match at {
                     TypedCut::Head => self.handle.confirm_head_read().await?,
                     TypedCut::AtLeast(min_cut) | TypedCut::ExactApplied(min_cut) => {
@@ -768,11 +769,8 @@ impl Attachment {
                     }
                     TypedCut::Exact(_) => {}
                 }
-                self.handle.protected_answer(Arc::clone(&self.memory), |head, read_ctx| async move {
+                self.handle.protected_answer(Arc::clone(&self.memory), admission, |head, read_ctx| async move {
                     let storage = self.storage.with_read_context(&read_ctx);
-                    let head = admission.as_ref().map_or_else(
-                        || Arc::clone(&head), |admitted| Arc::new(admitted.mask(&head)),
-                    );
                     let exact = match at {
                         TypedCut::Head => None,
                         TypedCut::Exact(position) | TypedCut::ExactApplied(MinCut { position, .. }) => Some(position),
@@ -787,7 +785,7 @@ impl Attachment {
                         None => head.census_register().clone(),
                     };
                     let position = cut.basis.position();
-                    if let Some(admitted) = &admission {
+                    if let Some(admitted) = admission {
                         admitted.require_cut(position)?;
                     }
                     let (frame_digest, exact_seal) = if position == 0 {

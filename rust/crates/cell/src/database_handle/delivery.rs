@@ -1,6 +1,6 @@
 use std::{future::Future, sync::Arc};
 
-use super::read_capture::CapturedHead;
+use super::{ReadAdmission, read_capture::CapturedHead, read_progress::InflightBasis};
 use rtdb_effects::{Monotonic, Tick, WallClock};
 pub use rtdb_unit_store::delivery::{PlaintextReleaseCheck, ReleasePermit};
 use rtdb_unit_store::{
@@ -136,11 +136,23 @@ impl AnswerRead {
     }
 }
 
+/// Rechecks the family closure of the exact view that produced a typed answer.
+struct FamilyReadRelease {
+    database: Arc<super::DatabaseHandle>,
+    basis: InflightBasis,
+}
+
+impl PlaintextReleaseCheck for FamilyReadRelease {
+    fn require_current(&self) -> std::pin::Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
+        Box::pin(self.database.require_current_family(&self.basis))
+    }
+}
 
 impl super::DatabaseHandle {
     /// Captures the held files and their delivery lease from the same head.
     pub fn protected_answer<T, F>(
-        &self, memory: Arc<MemoryBudget>, read: impl FnOnce(Arc<CapturedHead>, ReadContext) -> F,
+        self: &Arc<Self>, memory: Arc<MemoryBudget>, admission: Option<&ReadAdmission>,
+        read: impl FnOnce(Arc<CapturedHead>, ReadContext) -> F,
     ) -> impl Future<Output = Result<(T, Arc<AnswerRead>)>>
     where
         F: Future<Output = Result<T>>,
@@ -149,9 +161,16 @@ impl super::DatabaseHandle {
         let wall = self.wall();
         let deadline = monotonic.now().saturating_add(PLAINTEXT_DELIVERY_WINDOW);
         let lease = Arc::new(ReadLease::until(deadline, Arc::clone(&monotonic)));
+        let cutoff = DeliveryDeadline::answer_window(Arc::clone(&monotonic), Arc::clone(&wall));
         let answer = Arc::new(AnswerRead::new(memory, monotonic, wall));
         async move {
-            let head = Arc::new(self.current_head().await?);
+            let head = self.current_head().await?;
+            let head = Arc::new(match admission {
+                Some(admitted) => admitted.mask(&head),
+                None => head,
+            });
+            let release = Arc::new(FamilyReadRelease { database: Arc::clone(self), basis: InflightBasis::of(&*head) });
+            answer.0.track_release_check_until([0; 32], release, cutoff)?;
             let held = HeldView::new(head.clone());
             answer.track_protected_cut(Arc::clone(&held), Arc::clone(&lease))?;
             let read_ctx = ReadContext::foreground()

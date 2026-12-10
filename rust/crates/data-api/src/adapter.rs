@@ -790,9 +790,11 @@ fn unsealable_cut(cut: proto::Cut) -> Reason {
 
 fn read_cut_refusal(database: DatabaseId, at: Option<u64>, error: &Anomaly) -> Reason {
     let cut = |position| proto::Cut { database_id: database.to_wire(), position, time_micros: None };
+    let refused = || error.context.get("position").and_then(|value| value.as_u64());
     match (&error.kind, at) {
-        (Kind::NotFound(NotFoundKind::CutRetired), Some(position)) => Reason::CutRetired(proto::refusal::CutRetired { cut: Some(cut(position)) }),
-        (Kind::NotFound(NotFoundKind::CutUnsealable), _) => at.or_else(|| error.context.get("position").and_then(|value| value.as_u64()))
+        (Kind::NotFound(NotFoundKind::CutRetired), _) => refused().or(at)
+            .map_or_else(|| refusal_of(error), |position| Reason::CutRetired(proto::refusal::CutRetired { cut: Some(cut(position)) })),
+        (Kind::NotFound(NotFoundKind::CutUnsealable), _) => at.or_else(refused)
             .map_or_else(|| refusal_of(error), |position| unsealable_cut(cut(position))),
         _ => refusal_of(error),
     }
@@ -847,6 +849,16 @@ mod tests {
     use rtdb_budget::memory::MemoryBudget;
 
     use super::*;
+
+    #[test]
+    fn a_retired_min_cut_is_named_in_the_read_refusal() {
+        let database = DatabaseId([2; 16]);
+        let refused = Anomaly::from_code(rtdb_writer::errors::CUT_RETIRED, "The requested cut is retired")
+            .with_context("position", 7u64.into());
+        assert_eq!(read_cut_refusal(database, None, &refused), Reason::CutRetired(proto::refusal::CutRetired {
+            cut: Some(proto::Cut { database_id: database.to_wire(), position: 7, time_micros: None }),
+        }));
+    }
 
     struct NoHttp;
 

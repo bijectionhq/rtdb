@@ -525,7 +525,8 @@ async fn family_erasure_gates_lagging_held_and_sealed_reads() {
         let ReadConsistency::Bounded(read) = ReadConsistency::of(None, at, min_cut) else { panic!("expected bounded read") };
         attachment.adapter_read_replica(vec![query.clone()], read, until, AdapterReadEvidence::None, &cancellation)
     };
-    assert_eq!(bounded(Some(post_erased_pos), None).await.unwrap().0.answers[0].answer, Answer::Count(1));
+    let (rows, delivery) = bounded(Some(post_erased_pos), None).await.unwrap();
+    assert_eq!(rows.answers[0].answer, Answer::Count(1));
 
     clock.store(300, Ordering::SeqCst);
     parent.adapter_submit(parent_epoch, [4; 32], parent_submit(4, vec![erase(b"unit-post")]), adapter::SubmitSeal::ReceiptOnly, None)
@@ -540,6 +541,7 @@ async fn family_erasure_gates_lagging_held_and_sealed_reads() {
     assert_eq!(bounded(Some(post_erased_pos), None).await.unwrap().0.answers[0].answer, Answer::Count(0));
     assert_eq!(bounded(None, Some(post_erased_pos)).await.unwrap().0.answers[0].answer, Answer::Count(1));
     assert_eq!(follower.check_erased_since(&stale, &held).await.unwrap_err().code, rtdb_fold_core::errors::ERASED_SINCE_BASIS);
+    assert!(delivery.grant(&cancellation).await.is_err());
     child.park().await.unwrap();
     drop(child);
 

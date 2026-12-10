@@ -98,7 +98,8 @@ impl SealedDatabase {
 
     /// An encoded page may have taken long enough for a new closure to overtake its read.
     pub async fn check_family_closure(&self) -> Result<()> {
-        self.handle.require_current_family(&self.head).await
+        let basis = crate::database_handle::read_progress::InflightBasis::of(&self.head);
+        self.handle.require_current_family(&basis).await
     }
 
     pub fn files(&self) -> DatabaseFiles { self.handle.files() }
