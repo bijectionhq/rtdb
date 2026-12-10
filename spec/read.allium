@@ -197,6 +197,7 @@ entity SealedSnapshotRead {
 -- A protected version filtered at the selected cut still shadows older versions it would otherwise displace.
 -- Filters, pagination and aggregates operate on rows admitted by visibility.
 -- Signed index totals and text corpus statistics account only for versions admitted by the same visibility rule.
+-- A cached block summary may contribute only when every version in the block passes that rule and the erase mask.
 -- Physical read estimates that include hidden rows are not delivered to a restricted reader.
 -- Change feeds filter the keys and images of protected events as well as their row payloads.
 -- A live typed Changes page applies the ReadProtected right of each registered or renewed interest, independently of the stream opener.

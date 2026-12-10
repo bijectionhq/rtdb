@@ -90,6 +90,7 @@ A label-coverage restriction also filters governed winners whose nonempty binary
 Typed reads and the SQL partition resolver apply visibility before projections, predicates, limits or aggregates.
 For label-restricted typed totals and text scoring, index entries name candidate rows for the same visibility resolver.
 The signed contributions of admitted versions determine totals and corpus statistics, and an unrestricted total reads its sections directly.
+A cached index block may contribute as a whole only when all its versions are admitted and none is erased.
 An invisible winning version still shadows the versions it supersedes.
 Typed read preparation returns the existing unavailable estimate if the requested work would include hidden versions.
 Live Changes reads each interest under the scope of its own admitted chain, including after renewal.

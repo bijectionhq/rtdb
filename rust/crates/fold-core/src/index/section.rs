@@ -250,7 +250,7 @@ impl Section {
         start..start + length
     }
 
-    fn summarize(&self, range: &KeyRange, cut: u64, mask: &EraseMask, window: Option<(ValidSlice, i64)>, total: &mut Summary) {
+    fn summarize(&self, range: &KeyRange, read: &IndexRead<'_>, window: Option<(ValidSlice, i64)>, total: &mut Summary) {
         let range = self.indexes_in_range(range);
         if range.is_empty() { return; }
         for index in range.start / SUMMARY_BLOCK_ENTRIES..=(range.end - 1) / SUMMARY_BLOCK_ENTRIES {
@@ -258,14 +258,14 @@ impl Section {
             let end = (start + SUMMARY_BLOCK_ENTRIES).min(self.entries.len());
             if range.start <= start && end <= range.end {
                 let block = self.blocks[index].get_or_init(|| SummaryBlock::new(&self.entries[start..end]));
-                if mask.erased.is_disjoint(&block.versions) {
-                    block.add_at(cut, window, total);
+                if read.mask.erased.is_disjoint(&block.versions)
+                    && read.admitted.is_none_or(|admitted| block.versions.is_subset(admitted)) {
+                    block.add_at(read.cut, window, total);
                     continue;
                 }
             }
             for entry in &self.entries[start.max(range.start)..end.min(range.end)] {
-                if entry.at <= cut && !mask.hides(&entry.version)
-                    && window.is_none_or(|(window, now)| valid_weight(entry, window, now) > 0) {
+                if read.counted(entry) && window.is_none_or(|(window, now)| valid_weight(entry, window, now) > 0) {
                     *total = total.add(&entry.signed_summary());
                 }
             }
@@ -537,7 +537,7 @@ impl<'a> IndexRead<'a> {
     fn summarize(&self, range: &KeyRange, sums: usize, window: Option<(ValidSlice, i64)>) -> Summary {
         let mut total = Summary::zero(sums);
         for section in self.sections {
-            section.summarize(range, self.cut, self.mask, window, &mut total);
+            section.summarize(range, self, window, &mut total);
         }
         total
     }
@@ -660,6 +660,34 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    #[test]
+    fn cached_index_summaries_apply_the_same_version_admission_as_scans() {
+        let valid = ValidSlice { from: 4, to: 5 };
+        let temporal_entry = |key: u8, at, sign, sum| {
+            let mut assertion = entry(&[key], key, at, sign, sum);
+            assertion.version.encode(&mut assertion.key);
+            valid.append(&mut assertion.key);
+            assertion.payload = 40_i64.to_be_bytes().to_vec();
+            assertion
+        };
+        let admitted = temporal_entry(b'a', 1, Sign::Plus, 7);
+        let hidden = temporal_entry(b'b', 1, Sign::Plus, 100);
+        let retracted = temporal_entry(b'c', 1, Sign::Plus, 11);
+        let retraction = temporal_entry(b'c', 2, Sign::Minus, 11);
+        let allowed = BTreeSet::from([admitted.version, retracted.version]);
+        let sections = [Section::new(vec![admitted, hidden, retracted, retraction])];
+        let mask = EraseMask::default();
+        let index = read(&sections, 2, &mask);
+        let all = (Vec::new(), Vec::new());
+        assert_eq!(index.summary_slices(&all, valid, 30, 1).sums, [107]);
+        let index = index.with_admitted_versions(Some(&allowed));
+        assert_eq!(index.scan_valid(&all, valid, 30).count(), 1);
+        for summary in [index.summary(&all, 1), index.summary_slices(&all, valid, 30, 1), index.summary_valid(&all, valid, 30)] {
+            assert_eq!(summary.rows, 1);
+            assert_eq!(summary.sums, [7]);
         }
     }
 
