@@ -1218,22 +1218,37 @@ pub(super) fn resolution_ops(view: &View<'_>, units: &BTreeSet<[u8; 32]>, at: Ti
         let table_ref = table.table_ref();
         let iid = view.reads.entity_iid(&table_ref, &entity_id(&key))?;
         let events = unmasked(view, &table_ref, view.reads.point(&table_ref, iid)?);
-        let ends_visible = events.iter()
+        let ended = events.iter()
             .find(|event| matches!(event.operation, StoredOperation::Erase) || event.valid_time.contains(at))
-            .is_some_and(|event| matches!(event.operation, StoredOperation::Put(_))
-                && versions.contains(&VersionAt { system_from: event.system_from, ordinal: event.header().ordinal() }));
-        Ok((table, key, versions, carried, ends_visible))
+            .filter(|event| versions.contains(&VersionAt { system_from: event.system_from, ordinal: event.header().ordinal() }))
+            .and_then(|event| match &event.operation {
+                StoredOperation::Put(stored) => Some(stored),
+                _ => None,
+            });
+        let expired = if definitions[&table].def.expires {
+            ended.map(cells::expiry).transpose()?.flatten().is_some_and(|expiry| expiry <= at.0)
+        } else {
+            false
+        };
+        Ok((table, key, versions, carried, ended.is_some(), expired))
     }))?;
     let mut ops = Vec::with_capacity(rows.len() * 2);
-    for (table, key, versions, carried, ends_visible) in rows {
+    let mut folded = BTreeMap::new();
+    for (table, key, versions, carried, ends_visible, expired) in rows {
         ops.push(LoweredOp::EraseVersions {
             table: table.table_ref(), id: entity_id(&key),
             versions: versions.into_iter().map(|version| EraseMark { time: version.system_from, ordinal: version.ordinal }).collect(),
             permit_digest: None,
             ends_visible,
         });
-        let place = rtdb_value::place::split_key(&key).map(|(place, _)| place.to_vec())
-            .filter(|_| view.head.snapshot().placement(&table.table_ref()).placed_by_key_place());
+        let logical_place = rtdb_value::place::split_key(&key).map(|(place, _)| place);
+        if expired {
+            let place = logical_place.ok_or_else(invalid_record)?;
+            for projection in rtdb_typed::index_projection::expiry_fold_projections(&definitions[&table]) {
+                *folded.entry((table.clone(), place.to_vec(), projection)).or_insert(0) += 1;
+            }
+        }
+        let place = logical_place.filter(|_| view.head.snapshot().placement(&table.table_ref()).placed_by_key_place());
         for unit in carried {
             let entry = entity_id(&index::units_key(&unit, &key));
             ops.push(LoweredOp::Row(match &place {
@@ -1244,6 +1259,7 @@ pub(super) fn resolution_ops(view: &View<'_>, units: &BTreeSet<[u8; 32]>, at: Ti
             }));
         }
     }
+    ops.extend(folded.into_iter().map(|((table, place, projection), count)| LoweredOp::FoldExpired { table, place, projection, count }));
     Ok(ops)
 }
 

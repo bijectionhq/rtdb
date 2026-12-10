@@ -2912,6 +2912,72 @@ async fn adapter_readback_keeps_exact_rows_and_receipt_across_a_pinned_segment_d
 }
 
 #[tokio::test]
+async fn a_family_resolution_folds_only_the_expired_child_event() {
+    use rtdb_typed::{model::{IndexDef, IndexKind, OnExpire}, query::{Answer, Shape}, submit::{EraseUnits, Evidence, Instant, Mutation}};
+    use rtdb_value::labels::ReaderScope;
+
+    let clock = Arc::new(AtomicI64::new(100));
+    let cell = PlacedCell::new({
+        let clock = Arc::clone(&clock);
+        Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
+    });
+    let parent_id = Uuid::from_u128(1);
+    let child_id = Uuid::from_u128(2);
+    cell.create(parent_id).await;
+    let parent = cell.writer(parent_id, 1).await;
+    let parent_epoch = parent.adapter_writer().await.unwrap().epoch;
+    let mut definition = notes_definition();
+    let Mutation::Define(def) = &mut definition else { unreachable!() };
+    def.expires = true;
+    for (name, keeps_erased) in [("events", false), ("kept_events", true)] {
+        def.indexes.push(IndexDef { name: name.into(), kind: IndexKind::Total {
+            group_by: Vec::new(), sums: Vec::new(), keeps_erased, overflow: Default::default(), on_expire: OnExpire::Fold,
+        } });
+    }
+    assert!(matches!(submit_typed!(&parent, parent_epoch, 1, vec![definition]).adapter, Some(Evidence::Applied { .. })));
+    let parent = Seat::new(parent);
+    let (at, root) = parent.maintenance().retained_root(None).await.unwrap();
+    parent.maintenance().fork_at(rtdb_value::coord::DatabaseId::from(child_id), at).await.unwrap();
+    fixtures::lineage::bear_head_fork(&cell, child_id, parent_id, at, root).await;
+
+    let child = cell.writer(child_id, 1).await;
+    let child_epoch = child.adapter_writer().await.unwrap().epoch;
+    let units = BTreeSet::from([b"subject".to_vec()]);
+    let event = |id, expires, units: &BTreeSet<Vec<u8>>| {
+        let Mutation::Put { table, mut row } = note_write(id, Some("private")) else { unreachable!() };
+        row.units.clone_from(units);
+        row.expires = Some(Instant::At(expires));
+        Mutation::Put { table, row }
+    };
+    clock.store(110, Ordering::SeqCst);
+    let rows = vec![event(b"expired", 120, &units), event(b"live", 1_000, &units)];
+    assert!(matches!(submit_typed!(&child, child_epoch, 1, rows).adapter, Some(Evidence::Applied { .. })));
+
+    clock.store(130, Ordering::SeqCst);
+    let erased = submit_typed!(parent.handle(), parent_epoch, 2, vec![Mutation::Erase(EraseUnits {
+        units, permit: [9; 32], hold: None,
+    })]);
+    assert!(matches!(erased.adapter, Some(Evidence::Applied { .. })));
+    cell.past_lease();
+    clock.store(140, Ordering::SeqCst);
+    let later = submit_typed!(&child, child_epoch, 2, vec![event(b"other", 1_000, &BTreeSet::new())]);
+    assert!(matches!(later.adapter, Some(Evidence::Applied { .. })));
+
+    let child = Seat::new(child);
+    child.maintenance().flush().await.unwrap();
+    let driver = PlacedDatabase::new(Arc::clone(child.handle()), Arc::clone(&cell.memory));
+    let queries = ["events", "kept_events"].map(|index| notes_query(Shape::Total {
+        index: index.into(), group: Vec::new(), frame: None,
+    }));
+    let (read, _) = driver.adapter_read(
+        queries.into(), Some(later.basis.position()), rtdb_database::feeds::AdapterReadEvidence::None,
+        &ReaderScope::Unrestricted, &CancellationToken::new(),
+    ).await.unwrap();
+    assert_eq!(read.answers[0].answer, Answer::Total { count: 2, sums: Vec::new() });
+    assert_eq!(read.answers[1].answer, Answer::Total { count: 3, sums: Vec::new() });
+}
+
+#[tokio::test]
 async fn adapter_changes_order_an_exact_family_erase_at_the_child_resolution() {
     use rtdb_database::feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest};
     use rtdb_typed::submit::{EraseUnits, Evidence, Mutation};

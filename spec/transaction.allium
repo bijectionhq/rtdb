@@ -138,6 +138,8 @@ rule CommitTransaction {
 -- The admitted event table has expiry and no custom valid-time slices, and carries only input-independent counts under whole-row unit coverage.
 -- The ordered write that removes an expired event retracts its signed entry and adds its payload-free count to the same projection and logical place at one cut.
 -- The batch carries the count once per original expired event, including when a replacement ends it before a sweep.
+-- An ordered family erase resolution uses the exact versions it ends to perform the same transfer.
+-- A live event removed by that resolution carries a count only under a keeps-erased declaration.
 -- An ordered count-range or grouped-count capacity condition judges the selected batch overlay at the assigned time.
 -- The capacity refusal carries only the fit or full result and has retry disposition never.
 -- Ordering checks the caller's authority over each affected constraint before exposing a fit or full result.

@@ -61,7 +61,8 @@ An event total can declare `on_expire: Fold` to preserve its contribution throug
 Whole-row unit membership covers every application column, so the admitted fold is an ungrouped count over explicitly selected places or families.
 Folded event tables have expiry without custom valid-time slices and may use their structural place for visibility.
 The signed section keeps the count until the first ordered removal, when replay applies a payload-free count under the same section generation and logical place, using the R28 carry register.
-An ordered expiry sweep, replacement or typed erase that ends the expired version applies that transition in the same cut.
+An ordered expiry sweep, replacement, typed erase or family erase resolution that ends the expired version applies that transition in the same cut.
+A family resolution tests the deadline of the current event it names at its assigned time, then records the carry with the version erase.
 The page names at most 64 entries from the `expires` index, and the judge reads their rows' stored versions at the predecessor.
 If the assigned commit time precedes any entry's expiry, the whole page waits without a write.
 The judge deletes a row when every visible version has expired at the commit time, so a re-extended row survives.

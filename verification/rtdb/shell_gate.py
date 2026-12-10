@@ -12603,6 +12603,15 @@ class ShellTests(unittest.TestCase):
             ("a logged folded count exactly matches its submit frame",
              "written != effected || folded != applied_folds",
              "written != effected"),
+            ("a family resolution transfers only its current expired event into the same lowered effects",
+             ".filter(|event| versions.contains(&VersionAt { system_from: event.system_from, ordinal: event.header().ordinal() }))",
+             ".filter(|_| true)"),
+            ("a family resolution transfers only its current expired event into the same lowered effects",
+             "ended.map(cells::expiry).transpose()?.flatten().is_some_and(|expiry| expiry <= at.0)",
+             "ended.is_some()"),
+            ("the family resolution applies the carry at the assigned erase cut",
+             "resolution_ops(view, &resolution.erase.units, cut.system_time)?",
+             "resolution_ops(view, &resolution.erase.units, now)?"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

@@ -894,7 +894,6 @@ fn materialize<'v, V: Predecessor>(
 
 /// One carry for every original expired event ended in the batch, aggregated by place and projection.
 fn folded_expiry<V: Predecessor>(view: &AtCommit<'_, V>, overlay: &Overlay<'_, V>, writes: &[Write]) -> Result<Vec<Write>, Refusal> {
-    use rtdb_index::projection::{Kind, Ordered};
     let mut ended = BTreeSet::new();
     for write in writes {
         let (table, key) = match write {
@@ -910,13 +909,8 @@ fn folded_expiry<V: Predecessor>(view: &AtCommit<'_, V>, overlay: &Overlay<'_, V
     for (table, key) in ended {
         let Some(defined) = view.definition(table)? else { continue; };
         if !defined.def.expires { continue; }
-        let targets = crate::index_projection::maintained_keys(defined, 0).filter_map(|(_, projection, _, section)| {
-            match projection.kind {
-                Kind::Ordered(Ordered::ExpiryFoldedTotal { .. }) => Some(section.identity),
-                _ => None,
-            }
-        }).collect::<Vec<_>>();
-        if targets.is_empty() { continue; }
+        let mut targets = crate::index_projection::expiry_fold_projections(defined).peekable();
+        if targets.peek().is_none() { continue; }
         let Some(row) = view.stored_row(table, &key)?.filter(|row| !row.live_at(view.time)) else { continue; };
         for projection in targets {
             *counts.entry((table.clone(), row.place.clone(), projection)).or_insert(0) += 1;

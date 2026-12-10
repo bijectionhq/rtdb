@@ -96,6 +96,13 @@ pub fn maintained_keys(defined: &Defined, generation: u64) -> impl Iterator<Item
         })
 }
 
+/// Projections whose signed count transfers to a payload-free carry when an expired event ends.
+pub fn expiry_fold_projections(defined: &Defined) -> impl Iterator<Item = [u8; 32]> + '_ {
+    maintained_keys(defined, 0).filter_map(|(_, projection, _, section)| {
+        matches!(projection.kind, Kind::Ordered(Ordered::ExpiryFoldedTotal { .. })).then_some(section.identity)
+    })
+}
+
 /// The section key `def`'s index `name` is read under at `generation`, where the typed store maintains it.
 pub fn section_key(def: &TableDef, name: &str, generation: u64) -> Option<SectionKey> {
     section_keys(def, generation).find(|(index, ..)| *index == name).map(|(.., key)| key)
