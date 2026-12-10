@@ -84,9 +84,15 @@ fn shard_databases(placement: &ShardPlacement) -> Vec<(ShardId, Db)> {
 /// The shard that owns `row`'s place at `placement`'s head, and the database that holds that shard's slots: home's own for
 /// home and for a shard whose stream lies in home's log (SHARD-v2 R4).
 fn owner_of(head: &rtdb_database::read_capture::CapturedHead, home: Uuid, row: &RowAddress) -> (ShardId, Db) {
+    deadline_owner_at_head(head, home, &row.table, &row.row_key)
+}
+
+pub(crate) fn deadline_owner_at_head(
+    head: &rtdb_database::read_capture::CapturedHead, home: Uuid, table: &rtdb_value::id::TableRef, row_key: &[u8],
+) -> (ShardId, Db) {
     // A typed row's place is located by its table's placement in the head: `Home` for a table no placement declares.
-    let place = rtdb_value::place::split_key(&row.row_key).map_or(rtdb_value::id::Place::Home, |(name, _)| {
-        head.row_iids(&row.table).place(&rtdb_value::id::EntityId::Binary(name.to_vec()))
+    let place = rtdb_value::place::split_key(row_key).map_or(rtdb_value::id::Place::Home, |(name, _)| {
+        head.row_iids(table).place(&rtdb_value::id::EntityId::Binary(name.to_vec()))
     });
     owner_at_place(head.shard_placement(), home, place)
 }
@@ -108,7 +114,7 @@ struct RowDeadlineRead {
 /// `home`'s head (SHARD-v2 R4, R12), the resolver a fire reads through (`ShardReads::deadline_owner`).
 #[async_trait::async_trait]
 pub trait DeadlineOwners: Send + Sync {
-    /// `None` where this node cannot resolve it (it holds no writer of `home`); `home` itself where `home` runs one shard.
+    /// `None` where the placement cannot yet be resolved; `home` itself where `home` runs one shard.
     async fn deadline_database(&self, home: Db, table: &rtdb_value::id::TableRef, row_key: &[u8]) -> Result<Option<Db>>;
 }
 
@@ -276,20 +282,17 @@ impl HeadAccess {
     }
 
     async fn fired_standing(&self, pool: &Pool, due: &FiredDue) -> Result<FiredStanding> {
-        // The slot lies at the database of the shard that owns the row's place now, never at the giver's stale copy; where
-        // the owner cannot be resolved here the due's database is read as before, and a verdict of spurious is withheld.
-        let (holder, resolved) = match self.owners.get() {
-            Some(owners) => match owners.deadline_database(due.db, &due.timer.table, &due.timer.row_key).await? {
-                Some(holder) => (holder, true),
-                None => (due.db, false),
-            },
-            None => (due.db, true),
+        let Some(owners) = self.owners.get() else {
+            return self.standing_at(pool, due, due.db).await;
+        };
+        let Some(holder) = owners.deadline_database(due.db, &due.timer.table, &due.timer.row_key).await? else {
+            return Ok(FiredStanding::Undecided);
         };
         let standing = self.standing_at(pool, due, holder).await?;
-        Ok(match standing {
-            FiredStanding::Spurious if !resolved => FiredStanding::Undecided,
-            standing => standing,
-        })
+        if owners.deadline_database(due.db, &due.timer.table, &due.timer.row_key).await? != Some(holder) {
+            return Ok(FiredStanding::Undecided);
+        }
+        Ok(standing)
     }
 
     /// What `holder`'s head says of `due`: `holder` is the database whose slots are read.

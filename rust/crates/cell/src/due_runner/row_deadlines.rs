@@ -460,10 +460,10 @@ mod tests {
             fn of(&self, _: &Pool) -> Result<PoolLog> { Ok(self.0.clone()) }
         }
         /// The placement owner of every row, as a split moves it.
-        struct Owner(Arc<std::sync::Mutex<Db>>);
+        struct Owner(Arc<std::sync::Mutex<Option<Db>>>);
         #[async_trait::async_trait]
         impl DeadlineOwners for Owner {
-            async fn deadline_database(&self, _: Db, _: &rtdb_value::id::TableRef, _: &[u8]) -> Result<Option<Db>> { Ok(Some(*self.0.lock().unwrap())) }
+            async fn deadline_database(&self, _: Db, _: &rtdb_value::id::TableRef, _: &[u8]) -> Result<Option<Db>> { Ok(*self.0.lock().unwrap()) }
         }
 
         let det = rtdb_effects::deterministic::DeterministicEffects::new(
@@ -490,15 +490,14 @@ mod tests {
         let logs = PoolLog::new(tier.log(&pool_id).unwrap(), keepers.identities(), rtdb_log::CellLimits::TEST_DEFAULT, Scope { cell: cell_id.clone(), pool: pool_id.clone() })
             .with_scoped_heads(tier.scoped_heads());
 
-        // Home holds no slot. The giver (shard 2) kept a fired copy of the row's slot when a split moved the place to the
-        // receiver (shard 3), whose database holds the same event, still armed.
-        let (home, giver, receiver) = (Db(Uuid::from_u128(7)), Db(Uuid::from_u128(12)), Db(Uuid::from_u128(13)));
+        // Home kept a fired copy when the first split moved the place to the receiver, whose slot is still armed.
+        let (home, receiver) = (Db(Uuid::from_u128(7)), Db(Uuid::from_u128(13)));
         let row = RowAddress { table: TableRef::new("public", "seats"), row_key: b"seat".to_vec() };
         let ready = RowDeadlineTimer {
             target: rtdb_fold_persisted::row_deadlines::DueTarget::Unsharded,
             table: row.table.clone(), row_key: row.row_key.clone(), role: "ready".into(), at_micros: 0, event_id: Uuid::from_u128(8),
         };
-        for holder in [giver, receiver] {
+        for holder in [home, receiver] {
             let log = logs.database(holder.0);
             let created = log.create(Bytes::from_static(b"root")).await.unwrap();
             let memory = MemoryBudget::new(1 << 20);
@@ -509,11 +508,13 @@ mod tests {
             log.compare_row_deadline_roots(created, roots).await.unwrap();
         }
         let due = crate::due::RowDeadlineDue::from(&ready);
-        assert!(fire_due(&registers, &logs, &pool, home, DeadlineHolder::at(giver), &due).await.unwrap());
+        assert!(fire_due(&registers, &logs, &pool, home, DeadlineHolder::at(home), &due).await.unwrap());
 
-        let owner = Arc::new(std::sync::Mutex::new(receiver));
+        let owner = Arc::new(std::sync::Mutex::new(None));
         let heads = HeadAccess::new(registers.clone(), Arc::new(SinglePool(logs.clone())), None, Cell::new(cell_id.as_str()));
         heads.install_deadline_owners(Arc::new(Owner(Arc::clone(&owner))));
+        assert!(heads.fired_row_deadlines_of(pool.as_str(), home, 8).await.unwrap().is_empty());
+        *owner.lock().unwrap() = Some(receiver);
 
         // The place is the receiver's now: the giver's stale fired copy is not read, and the receiver's armed slot keeps the
         // entry undecided, neither listed nor forgotten.
@@ -525,7 +526,7 @@ mod tests {
         assert_eq!(listed[0].row.slot.armed.event_id, ready.event_id);
 
         // Were the giver the owner, its copy is the one read.
-        *owner.lock().unwrap() = giver;
+        *owner.lock().unwrap() = Some(home);
         assert_eq!(heads.fired_row_deadlines_of(pool.as_str(), home, 8).await.unwrap().len(), 1);
         });
     }

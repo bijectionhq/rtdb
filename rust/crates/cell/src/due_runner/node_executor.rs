@@ -7,6 +7,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use logkeeper_contract::{EndCause, Head, KeeperId, KeyDigest, Member, Refusal, SegmentId, WriteError};
 use rtdb_effects::WallClock;
+use rtdb_format::log_record::shard::ShardId;
 use rtdb_log::{KeeperTime, PoolLog, log_error, write_error};
 use rtdb_log::ended::LogEnded;
 use rtdb_store::fork_upload::staging::{ForkStagingPhase, staging_pending};
@@ -113,9 +114,8 @@ pub trait PoolDueWork: Send + Sync {
     async fn fence_segment(&self, db: Db, segment: &[u8], orphan: bool) -> Result<bool>;
     /// The database whose head holds the slot of the row deadline `row` of `home`, resolved now (SHARD-v2 R4, R11, R12).
     ///
-    /// A due a shard armed names that shard as a hint only: home's writer resolves the owner of the row's place from
-    /// its placement at its head, so a due armed by a giver that has since merged, or whose place has since moved by a
-    /// split or a seat transfer, reaches the row's current owner and never dies with the old lane.
+    /// The arming target is a hint, including a due armed when home held every place. A split, merge or seat
+    /// transfer can change where that due's slot lives while the invitation remains home's.
     async fn deadline_holder(&self, home: Db, row: &RowDeadlineDue) -> Result<DeadlineHolder>;
     /// Runs an application-contributed [`AppDue`] entry.
     async fn run_app_due(&self, _db: Db, _app: &AppDue) -> Result<FireOutcome> {
@@ -144,18 +144,46 @@ pub struct NodePoolDueWork {
     family_peers: Option<Arc<crate::agent::mover::Mover>>,
 }
 
-/// The pool's fired-index check resolves a row's slot by the same placement owner a fire does (SHARD-v2 R4, R12): home's
-/// writer, where this node holds it, names the owner of the row's place at its head (`ShardReads::deadline_owner`).
+/// The pool's fired-index check resolves a row's slot by the same placement owner a fire does (SHARD-v2 R4, R12).
 #[async_trait]
 impl crate::head_access::DeadlineOwners for NodePoolDueWork {
     async fn deadline_database(&self, home: Db, table: &rtdb_value::id::TableRef, row_key: &[u8]) -> Result<Option<Db>> {
-        let Some(seated) = self.acts.residency().get(home).and_then(|tenancy| tenancy.held()) else { return Ok(None) };
-        let Some(reads) = seated.seat.writer().shard_reads().await? else { return Ok(Some(home)) };
-        Ok(Some(Db(reads.deadline_owner(home.0, table, row_key)?.database)))
+        Ok(self.current_deadline_owner(home, table, row_key).await?.map(|(_, database)| database))
     }
 }
 
 impl NodePoolDueWork {
+    /// Resolve from the seated writer where it is held here, or read the placement from the witnessed home log.
+    async fn current_deadline_owner(
+        &self, home: Db, table: &rtdb_value::id::TableRef, row_key: &[u8],
+    ) -> Result<Option<(ShardId, Db)>> {
+        if let Some(seated) = self.acts.residency().get(home).and_then(|tenancy| tenancy.held()) {
+            return match seated.seat.writer().shard_reads().await? {
+                Some(reads) => {
+                    let owner = reads.deadline_owner(home.0, table, row_key)?;
+                    Ok(Some((owner.shard, Db(owner.database))))
+                }
+                None => Ok(Some((ShardId::HOME, home))),
+            };
+        }
+
+        let log = self.log.database(home.0);
+        let observed = match log.head().await {
+            Ok(observed) => observed,
+            Err(Refusal::NotFound) => return Ok(None),
+            Err(error) => return Err(log_error(error)),
+        };
+        if matches!(&observed.value, Head::Cold(_) | Head::End { .. }) {
+            // Parking merges all shards into home; a terminal home has no live slots.
+            return Ok(Some((ShardId::HOME, home)));
+        }
+        let opener = self.databases.opener();
+        let buffers = opener.buffers();
+        let writer = opener.reader_at_head(log, observed, buffers.object_store().as_ref(), None).await?;
+        let head = rtdb_database::DatabaseHandle::open(Arc::new(writer)).current_head().await?;
+        Ok(Some(crate::head_access::deadline_owner_at_head(&head, home.0, table, row_key)))
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         wall: Arc<dyn WallClock>,
@@ -591,20 +619,18 @@ impl PoolDueWork for NodePoolDueWork {
     }
 
     async fn deadline_holder(&self, home: Db, row: &RowDeadlineDue) -> Result<DeadlineHolder> {
-        let Some(seated) = self.acts.residency().get(home).and_then(|tenancy| tenancy.held()) else {
-            // Home's writer is not held here: wake it where it belongs, and fire again once it is up.
+        let Some((shard, database)) = self.current_deadline_owner(home, &row.table, &row.row_key).await? else {
             let _ = self.acts.wake(home, false, SeatKind::Serving).await?;
             return Err(Anomaly::from_code(
                 crate::errors::ROW_DEADLINE_UNRESOLVED,
-                format!("This node does not write {home}; the row deadline fires again"),
+                format!("The head of {home} could not resolve the row deadline's owner"),
             ));
         };
-        // A database that runs one shard again holds every slot at its own head.
-        let Some(reads) = seated.seat.writer().shard_reads().await? else { return Ok(DeadlineHolder::at(home)) };
-        let owner = reads.deadline_owner(home.0, &row.table, &row.row_key)?;
-        // A due a shard armed whose row's place lies at another shard now moved since: its slot moved with the place.
-        let moved = matches!(row.target, DueTarget::Shard(armed_by) if armed_by != owner.shard);
-        Ok(DeadlineHolder { database: Db(owner.database), moved })
+        let armed_by = match row.target {
+            DueTarget::Unsharded => ShardId::HOME,
+            DueTarget::Shard(shard) => shard,
+        };
+        Ok(DeadlineHolder { database, moved: shard != armed_by })
     }
 
     async fn close_fork_edge(&self, parent: Db, child: Db) -> Result<()> {
@@ -867,12 +893,15 @@ impl DueExecutor for NodeDueExecutor {
     }
 
     async fn fire_row_deadline(&self, db: Db, row: &RowDeadlineDue) -> Result<()> {
-        // The due is `db`'s, home's, whoever armed it; only the head that holds its slot is resolved at the fire.
-        let holder = match row.target {
-            DueTarget::Unsharded => DeadlineHolder::at(db),
-            DueTarget::Shard(_) => self.work.deadline_holder(db, row).await?,
-        };
+        let holder = self.work.deadline_holder(db, row).await?;
         let _ = row_deadlines::fire_due(&self.registers, &self.log, &self.pool, db, holder, row).await?;
+        // A giver can still hold an old copy. The invitation must retry if the fire raced a change of holder.
+        if self.work.deadline_holder(db, row).await?.database != holder.database {
+            return Err(Anomaly::from_code(
+                crate::errors::ROW_DEADLINE_UNRESOLVED,
+                "The row deadline changed owner during the fire",
+            ));
+        }
         Ok(())
     }
 

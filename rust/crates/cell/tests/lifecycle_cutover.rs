@@ -1186,10 +1186,11 @@ async fn a_row_deadline_a_shard_armed_is_homes_and_is_resolved_to_its_owner_at_e
     let _ = runner.fire_purpose(home, &armed_by_two).await;
     assert_eq!(*work.ops.lock(), vec![format!("deadline_holder:{home}"); 2]);
 
-    // A database of one shard resolves nothing: its due is its own, as it always was.
+    // An event armed before the first split reaches the current owner, too.
     work.ops.lock().clear();
     let _ = runner.fire_purpose(home, &DuePurpose::RowDeadline(row(DueTarget::Unsharded))).await;
-    assert!(work.ops.lock().is_empty());
+    assert_eq!(*work.ops.lock(), vec![format!("deadline_holder:{home}")]);
+    work.ops.lock().clear();
 
     // Headless means dead: a due of a database no head names, a shard's database included, is superseded.
     assert_eq!(runner.fire_purpose(headless, &armed_by_two).await.unwrap(), FireOutcome::Superseded);

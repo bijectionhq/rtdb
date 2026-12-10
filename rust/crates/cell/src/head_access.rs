@@ -21,6 +21,7 @@ use crate::pool_feed::{PoolFeed, PoolFeedVerifier};
 use crate::seal_history::{HistoryError, HistoryStart, SealHistory};
 
 mod row_deadlines;
+pub(crate) use row_deadlines::deadline_owner_at_head;
 mod route_view;
 pub use route_view::{RouteViewFollower, SeatView};
 pub(crate) use route_view::SeatSnapshot;

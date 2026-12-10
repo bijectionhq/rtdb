@@ -73,7 +73,7 @@
         "rust/crates/cell/src/due_runner/node_executor.rs"
       ],
       "require": {
-        "a due is known moved when its owner now is not the shard that armed it (SHARD-v2 R12)": "matches!\\(row\\.target,\\s*DueTarget::Shard\\(armed_by\\)\\s*if\\s*armed_by\\s*!=\\s*owner\\.shard\\)"
+        "a due is known moved when its owner now is not the shard that armed it (SHARD-v2 R12)": "let armed_by = match row\\.target \\{\\s*DueTarget::Unsharded => ShardId::HOME,\\s*DueTarget::Shard\\(shard\\) => shard,\\s*\\};\\s*Ok\\(DeadlineHolder \\{ database, moved: shard != armed_by \\}\\)"
       }
     },
     {
@@ -94,8 +94,8 @@
         "a pending-dues cursor binds every owning database's roots (SHARD-v2 R12)": "let cursor_root = pending_cursor_root\\(read\\.roots,\\s*&shard_roots,\\s*suspended\\);",
         "a row's pending slot is read at the database of the shard that owns its place now (SHARD-v2 R12)": "let \\(owner,\\s*db\\) = owner_of\\(&head,\\s*database,\\s*&row\\);",
         "every shard that owns a place, and no merged one, has its database read (SHARD-v2 R12)": "\\.filter\\(\\|\\(shard,\\s*_\\)\\|\\s*!placement\\.ranges_of\\(\\*shard\\)\\.is_empty\\(\\)\\)",
-        "the pool's fired-index check resolves the row's slot through the placement owner, and reads that owner's database (SHARD-v2 R12)": "match owners\\.deadline_database\\(due\\.db,\\s*&due\\.timer\\.table,\\s*&due\\.timer\\.row_key\\)\\.await\\?\\s*\\{[\\s\\S]*?let standing = self\\.standing_at\\(pool,\\s*due,\\s*holder\\)\\.await\\?;",
-        "a slot whose owner cannot be resolved here is never judged spurious (SHARD-v2 R12)": "FiredStanding::Spurious if !resolved => FiredStanding::Undecided,",
+        "the pool's fired-index check resolves the row's slot through the placement owner, and reads that owner's database (SHARD-v2 R12)": "let Some\\(holder\\) = owners\\.deadline_database\\(due\\.db,\\s*&due\\.timer\\.table,\\s*&due\\.timer\\.row_key\\)\\.await\\? else \\{[\\s\\S]*?let standing = self\\.standing_at\\(pool,\\s*due,\\s*holder\\)\\.await\\?;",
+        "a slot whose owner cannot be resolved here is never judged spurious (SHARD-v2 R12)": "let Some\\(holder\\) = owners\\.deadline_database\\(due\\.db,\\s*&due\\.timer\\.table,\\s*&due\\.timer\\.row_key\\)\\.await\\? else \\{\\s*return Ok\\(FiredStanding::Undecided\\);\\s*\\};[\\s\\S]*?if owners\\.deadline_database\\(due\\.db, &due\\.timer\\.table, &due\\.timer\\.row_key\\)\\.await\\? != Some\\(holder\\) \\{\\s*return Ok\\(FiredStanding::Undecided\\);",
         "the fired-index check reads the slots of the database it resolved, not the due's (SHARD-v2 R12)": "RowDeadlineIndex::new\\(self\\.registers\\.shared\\(\\)\\.objects\\(\\),\\s*&memory,\\s*pool,\\s*holder\\);"
       }
     },
@@ -104,7 +104,7 @@
         "rust/crates/cell/src/due_runner/node_executor.rs"
       ],
       "require": {
-        "the pool's owner resolver is the one a fire reads: home's writer names the owner of the row's place (SHARD-v2 R4, R12)": "impl crate::head_access::DeadlineOwners for NodePoolDueWork \\{[\\s\\S]*?shard_reads\\(\\)\\.await\\?[\\s\\S]*?reads\\.deadline_owner\\(home\\.0,\\s*table,\\s*row_key\\)\\?\\.database"
+        "the pool's owner resolver is the one a fire reads: home's writer names the owner of the row's place (SHARD-v2 R4, R12)": "impl crate::head_access::DeadlineOwners for NodePoolDueWork \\{[\\s\\S]*?self\\.current_deadline_owner\\(home, table, row_key\\)\\.await\\?[\\s\\S]*?async fn current_deadline_owner\\([\\s\\S]*?shard_reads\\(\\)\\.await\\?[\\s\\S]*?reads\\.deadline_owner\\(home\\.0, table, row_key\\)\\?[\\s\\S]*?self\\.current_deadline_owner\\(home, &row\\.table, &row\\.row_key\\)\\.await\\?"
       }
     },
     {

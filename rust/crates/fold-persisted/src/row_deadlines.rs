@@ -20,13 +20,12 @@ const ROW_DEADLINE_SLOT_FORMAT: u32 = 5;
 /// Where the pool routes a row deadline when it fires (SHARD-v2 R4, R11, R12): the database armed it under is always
 /// the one the head names, home, and the target says which part of it owns the slot.
 ///
-/// A database of one shard is `Unsharded`, the absent encoding, so its timers' bytes are today's. A database of shards
-/// arms `Shard(giver)`: a hint, not an authority. When the due fires, home's writer resolves the shard that owns the
-/// row's place at home's head (`owner_at`), whatever shard armed it, so a split, a merge or a seat transfer since the
-/// arming changes where the due lands and never the due. There is no way to say "one shard, with a shard number".
+/// A database of one shard arms `Unsharded`, the absent encoding. A database of shards arms `Shard(giver)`.
+/// Both are hints about the arming owner. A fire resolves the row's place at home's current placement, so a
+/// split, merge or seat transfer can change where the due lands without changing the due.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 pub enum DueTarget {
-    /// The slot lives in the database's own head: a database of one shard.
+    /// Home armed the slot while it owned every place.
     #[default]
     Unsharded,
     /// The slot was armed by this shard of a database of shards; the owner of the row's place at fire time decides.
