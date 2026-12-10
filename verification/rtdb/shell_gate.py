@@ -9484,29 +9484,32 @@ class ShellTests(unittest.TestCase):
             span, ("let range = 0..u64::from(length);",),
         )
 
-    def test_ordered_reader_requires_owner_view_and_format_generation_equality(self):
-        owner_view = "&& record.typed_owner_view() == resolved_view"
-        format_gen = "&& record.typed_format_generation() == Some(ORDERED_FORMAT)"
-        self.check_rejected_replacements(
-            "ordered-packs", "each live trie must match format generation, declaration generation, and owner view before reading",
-            owner_view, ("&& true",),
-        )
-        self.check_rejected_replacements(
-            "ordered-packs", "each live trie must match format generation, declaration generation, and owner view before reading",
-            format_gen, ("&& true",),
-        )
-
-    def test_ordered_reader_verifies_receipt_spec_digest_and_declines_corrupt(self):
-        guard = "Ok(receipt) if receipt.spec_digest == expected_digest => receipt,"
-        self.check_rejected_replacements(
-            "ordered-packs", "each ordered receipt must verify its specification digest before scanning",
-            guard, ("Ok(receipt) => receipt,",),
-        )
-        corrupt = "_ => return Ok(ReadOutcome::Decline(Decline::corrupt(&object))),"
-        self.check_rejected_replacements(
-            "ordered-packs", "each ordered receipt must verify its specification digest before scanning",
-            corrupt, ("_ => return Ok(ReadOutcome::Decline(Decline::NotCovered)),",),
-        )
+    def test_ordered_reader_verifies_the_pinned_declaration_section_and_version(self):
+        shell = "ordered-packs"
+        for law, original, replacements in (
+            ("the SQL ordered read binds the active declaration and derives the section key under the pinned table incarnation",
+             "definition.side_indexes.get(&declaration.name) == Some(declaration)",
+             ("definition.side_indexes.contains_key(&declaration.name)",)),
+            ("the SQL ordered read binds the active declaration and derives the section key under the pinned table incarnation",
+             "let target = targets(declaration, definition.generation)?",
+             ("let target = targets(declaration, declaration.generation)?",)),
+            ("the pinned owner file supplies the requested SectionKey's object and its fork cap",
+             "sections.section(key).map_or(Beside::Missing, Beside::Held)",
+             ("sections.section(&other_key).map_or(Beside::Missing, Beside::Held)",)),
+            ("the pinned owner file supplies the requested SectionKey's object and its fork cap",
+             "open_section(lease.as_slice(), object, &key.table, trie.fork_cap)",
+             ("open_section(lease.as_slice(), object, &key.table, None)",)),
+            ("the shared section reader verifies the stored digest before decoding",
+             "if !matches_digest(bytes, object) {",
+             ("if false {",)),
+            ("the signed section decoder requires the shared format tag",
+             "bytes.strip_prefix(SECTION_FORMAT.as_slice())",
+             ("bytes.get(SECTION_FORMAT.len()..)",)),
+            ("missing or damaged section objects are reconstructed from the same retained file at the capture",
+             "derive_section(snapshot, storage, repair, trie, key).await.map(Some)",
+             ("Ok(None)",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, replacements)
 
     def test_writer_tick_reseals_only_when_needed_and_rechecks_afterward(self):
         guard = "if self.needs_reseal(db) {\n"

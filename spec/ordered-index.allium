@@ -1,8 +1,5 @@
 -- allium: 3
--- Ordered-index subsystem: per-owner Format 16 packed CowTree ordered secondary indexes,
--- OwnerView coverage, closed decline policy, and ordered/narrow candidate streams for BoundMerge and SortLimit.
--- A section build reads its owner's events and stores its section only through the host's section media,
--- so the subsystem itself reaches no store, file system or runtime.
+-- The SQL ordered index reads signed bitemporal sections and emits ordered or narrowing candidates.
 
 use "./catalog.allium" as catalog
 use "./read.allium" as read
@@ -12,90 +9,56 @@ enum ClaimShape {
     ordered
 }
 
-enum OrderedDecline {
-    not_covered
-    damaged
-}
-
 value OrderedDefinition {
     name: String
     table: catalog/TableRef
     generation: Integer
     columns: List<String>
-    spec_digest: Bytes
 }
 
 entity OrderedSection {
     definition: OrderedDefinition
-    owner_view: catalog/OwnerView
-    format_generation: Integer
-    spec_digest: Bytes
+    table_generation: Integer
+    projection_identity: Bytes
     present: Boolean
     digest_valid: Boolean
-    last_decline: OrderedDecline?
-
-    invariant SingleOwnerPackedCowTree {
-        -- Every ordered-index record is derived from one owner trie alone at format generation 16.
-        present implies format_generation == 16
-    }
+    format_valid: Boolean
 }
 
 ---- Rules
 
 rule AcceptCoveredOrderedSection {
-    -- Readers accept an owner's section only when format_generation == 16, definition generation matches,
-    -- record.owner_view == trie.owner_view, spec_digest matches, and page digests validate.
-    when: OrderedSectionChecked(section, expected_view, expected_spec_digest)
-    requires: section.present
-        and section.format_generation == 16
-        and section.owner_view == expected_view
-        and section.spec_digest == expected_spec_digest
-        and section.digest_valid
-
+    -- The signed section belongs to the projection and table incarnation resolved at the admitted cut.
+    -- The pinned owner's file supplies the section reference and its fork cap.
+    when: OrderedSectionChecked(section, definition, generation, projection)
+    requires: section.definition = definition
+        and section.table_generation = generation
+        and section.projection_identity = projection
+        and section.present and section.digest_valid and section.format_valid
     ensures:
-        section.last_decline = null
+        OrderedSectionAdmitted(section)
 }
 
-rule DeclineMissingOrderedSection {
-    when: OrderedSectionChecked(section, expected_view, expected_spec_digest)
-    requires: not section.present
-        or section.format_generation != 16
-        or section.owner_view != expected_view
-        or section.spec_digest != expected_spec_digest
-
+rule RepairOrderedSection {
+    -- The repair reads retained row versions from the same capture and reapplies the projection.
+    when: OrderedSectionChecked(section, definition, generation, projection)
+    requires: section.definition = definition
+        and section.table_generation = generation
+        and section.projection_identity = projection
+        and (not section.present or not section.digest_valid or not section.format_valid)
     ensures:
-        section.last_decline = not_covered
-}
-
-rule DeclineDamagedOrderedSection {
-    when: OrderedSectionChecked(section, expected_view, expected_spec_digest)
-    requires: section.present
-        and section.format_generation == 16
-        and section.owner_view == expected_view
-        and section.spec_digest == expected_spec_digest
-        and not section.digest_valid
-
-    ensures:
-        section.last_decline = damaged
+        OrderedSectionRepairRequested(section)
 }
 
 rule OrderedCandidatesNarrowExactResolution {
-    -- Readers emit IIDs (Narrow) or bound-ordered (Iid, OrderBound) streams (Ordered) that cover every visible match;
-    -- the host resolves visibility and re-checks every predicate on returned candidates.
+    -- Each visible match has a nominated IID.
+    -- Ordered claims also emit a sound bound on the leading order key.
+    -- Row admission and predicate rechecks still apply.
     when: OrderedScanExecuted(section, snapshot, shape, candidates, visible_matches)
-    requires: section.last_decline == null
-        and (shape == narrow or shape == ordered)
+    requires: (shape == narrow or shape == ordered)
         and (for iid in visible_matches: candidates.contains(iid))
         and (for iid in visible_matches: not snapshot.erased_iids.contains(iid))
-
     ensures:
         for iid in visible_matches:
             candidates.contains(iid) and not snapshot.erased_iids.contains(iid)
-}
-
----- Invariants
-
-invariant DamagedDeclineNeverServesCorruptBytes {
-    for s in OrderedSection:
-        (s.present and not s.digest_valid) implies s.last_decline != null or not s.digest_valid
 }

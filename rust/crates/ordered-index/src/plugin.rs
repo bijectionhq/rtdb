@@ -5,7 +5,7 @@ use std::{
 
 use async_trait::async_trait;
 use rtdb_fold_persisted::{
-    cow_tree::ResidencyPageReader,
+    index::sql::captured_sections,
     derived::{BuiltDerived, CancelCheck, DerivedBuilder, DerivedStager, KindDescriptor, OwnerEvents, OwnerPolicy},
 };
 use rtdb_format::{
@@ -18,20 +18,16 @@ use rtdb_query_scan::side_index::{
     Decline, IndexAnswer, IndexReader, OrderedEntry, PartitionReadContext, ReadOutcome, SideIndexPlugin,
 };
 use rtdb_query_scan::CandidateIids;
+use rtdb_typed::{derive::sliced_entry_key, index::section::{ScanDirection, SignedEntry}};
 use rtdb_value::{
     error::{Anomaly, Result},
     id::{Iid, TableRef},
-    order::{Direction, OrderBound, OwnedOrderKey},
-    time::EventOp,
+    index_key::{KeyRange, ordered_place, prefix_range, split_ordered_place},
+    order::{Direction, OrderBound},
     value::Value,
 };
 
-use crate::{
-    section::{
-        OrderedReceipt, build_packed_ordered_section, extract_event_atoms,
-        scan_ordered_section,
-    },
-};
+use crate::section::build_packed_ordered_section;
 
 pub const ORDERED_FORMAT: FormatGeneration = FormatGeneration::new(16).unwrap();
 const MAX_CANDIDATES: usize = 100_000;
@@ -300,6 +296,19 @@ fn key_range_for_predicate(op: ClaimOp, atom: &Atom) -> std::ops::Range<Vec<u8>>
     }
 }
 
+fn section_range(predicate: Option<&(ClaimOp, Atom)>) -> KeyRange {
+    let place = ordered_place(b"");
+    let Some((op, atom)) = predicate else { return prefix_range(place); };
+    let range = key_range_for_predicate(*op, atom);
+    ([place.as_slice(), &range.start].concat(), [place.as_slice(), &range.end].concat())
+}
+
+fn section_lead(entry: &SignedEntry) -> Result<Atom> {
+    let (_, mut rest) = sliced_entry_key(&entry.key).and_then(split_ordered_place)
+        .ok_or_else(|| Anomaly::from_code(rtdb_typed::errors::CORRUPT_SECTION, "Invalid SQL ordered section key"))?;
+    KeyCodec::decode_atom(&mut rest)
+}
+
 pub struct OrderedReader;
 
 #[async_trait]
@@ -315,39 +324,7 @@ impl IndexReader for OrderedReader {
         partition: &PartitionReadContext<'_>,
     ) -> Result<ReadOutcome> {
         let _ = OrderedSpecCodec.render(&declaration.spec)?;
-        if partition.snapshot().trie_catalog().fork_capped() {
-            return Ok(ReadOutcome::Decline(Decline::NotCovered));
-        }
         let payload = OrderedClaimPayload::decode(&claim.payload)?;
-        let Some(table_entry) = partition.snapshot().table_catalog().entry(&declaration.table) else {
-            return Ok(ReadOutcome::Decline(Decline::NotCovered));
-        };
-        let expected_digest =
-            KeyCodec::spec_digest(&declaration.table, &declaration.columns, &declaration.spec);
-
-        let tries = partition
-            .snapshot()
-            .trie_catalog()
-            .current_tries(&declaration.table);
-        let mut owners = Vec::with_capacity(tries.len());
-        for trie in tries {
-            let resolved_view = trie.owner_view();
-            let Some(record) = trie.artefacts.iter().find(|record| {
-                record.kind() == ORDERED_KIND.as_str()
-                    && record.typed_format_generation() == Some(ORDERED_FORMAT)
-                    && record.definition_version() == declaration.generation as i64
-                    && record.typed_owner_view() == resolved_view
-            }) else {
-                return Ok(ReadOutcome::Decline(Decline::NotCovered));
-            };
-            let object = trie.artefact_key(&table_entry.slug, record)?;
-            let receipt = match OrderedReceipt::decode(record.stats()) {
-                Ok(receipt) if receipt.spec_digest == expected_digest => receipt,
-                _ => return Ok(ReadOutcome::Decline(Decline::corrupt(&object))),
-            };
-            owners.push((object, receipt));
-        }
-
         let resolved_predicate = match &payload {
             OrderedClaimPayload::FullOrder => None,
             OrderedClaimPayload::Predicate { op, bound } => {
@@ -367,113 +344,39 @@ impl IndexReader for OrderedReader {
             }
         };
 
-        let scan_range = match &resolved_predicate {
-            Some((op, atom)) => key_range_for_predicate(*op, atom),
-            None => Vec::new()..vec![u8::MAX; 16],
-        };
-        let reverse = matches!(
-            claim.shape,
-            ClaimShape::Ordered {
-                descending: true,
-                ..
-            }
-        );
+        if partition.cancellation.is_cancelled() {
+            return Err(Anomaly::from_code(crate::errors::CANCELLED, "Ordered index read cancelled"));
+        }
+        let range = section_range(resolved_predicate.as_ref());
+        let held = captured_sections(
+            partition.partition.read(), partition.storage, partition.memory, declaration, 0, &range,
+        ).await?;
+        let read = held.read();
+        let now = partition.partition.read().cut().system_time.0;
+        let mut narrow_iids = BTreeSet::new();
+        let mut ordered_rows = Vec::new();
+        let mut order_memory = partition.memory.reserve(0)?;
 
-        let mut narrow_iids: BTreeSet<Iid> = BTreeSet::new();
-        let mut ordered_rows: Vec<(OwnedOrderKey, Iid)> = Vec::new();
-
-        for (object, receipt) in owners {
+        for entry in read.entries_bitemporal(&range, ScanDirection::Forward, partition.bounds, now) {
             if partition.cancellation.is_cancelled() {
                 return Err(Anomaly::from_code(crate::errors::CANCELLED, "Ordered index read cancelled"));
             }
-            let Some(root) = &receipt.root else {
-                continue;
-            };
-            let pages = ResidencyPageReader::new(Arc::clone(partition.storage), object.clone());
-            let entries = match scan_ordered_section(
-                &pages,
-                root,
-                declaration.columns.len(),
-                scan_range.clone(),
-                reverse,
-                partition.memory,
-            )
-            .await
-            {
-                Ok(entries) => entries,
-                Err(error) => return Ok(ReadOutcome::Decline(Decline::of_read_error(&object, error)?)),
-            };
-            for entry in entries {
-                if !entry.meets_bounds(partition.bounds) {
-                    continue;
-                }
-                match &claim.shape {
-                    ClaimShape::Narrow => {
-                        narrow_iids.insert(entry.iid);
-                        if narrow_iids.len() > MAX_CANDIDATES {
-                            return Ok(ReadOutcome::Decline(Decline::OverBudget));
-                        }
-                    }
-                    ClaimShape::Ordered { .. } => {
-                        let key = entry
-                            .keys
-                            .first()
-                            .map_or(OwnedOrderKey::Null, Atom::to_order_key);
-                        ordered_rows.push((key, entry.iid));
-                        if ordered_rows.len() > MAX_CANDIDATES {
-                            return Ok(ReadOutcome::Decline(Decline::OverBudget));
-                        }
+            let iid = Iid(entry.version.iid);
+            match &claim.shape {
+                ClaimShape::Narrow => {
+                    narrow_iids.insert(iid);
+                    if narrow_iids.len() > MAX_CANDIDATES {
+                        return Ok(ReadOutcome::Decline(Decline::OverBudget));
                     }
                 }
-            }
-        }
-
-        // Cover live segments in the captured snapshot.
-        for segment in partition.snapshot().iter_segments(&declaration.table) {
-            for (batch, start) in segment.batches_from(0) {
-                for offset in start..batch.len() {
-                    if offset % 128 == 0 && partition.cancellation.is_cancelled() {
-                        return Err(Anomaly::from_code(crate::errors::CANCELLED, "Ordered index read cancelled"));
+                ClaimShape::Ordered { .. } => {
+                    if ordered_rows.len() >= MAX_CANDIDATES {
+                        return Ok(ReadOutcome::Decline(Decline::OverBudget));
                     }
-                    let event = batch.view().borrow_event(offset)?;
-                    let header = event.header();
-                    if header.op != EventOp::Put
-                        || header.valid_time.lower().0 >= partition.bounds.valid_time.upper().0
-                        || header.valid_time.upper().0 <= partition.bounds.valid_time.lower().0
-                        || header.system_from.0 >= partition.bounds.system_time.upper().0
-                    {
-                        continue;
-                    }
-                    let atoms = extract_event_atoms(&event, &declaration.columns)?;
-                    let Some(lead) = atoms.first() else {
-                        continue;
-                    };
-                    if let Some((op, bound)) = &resolved_predicate {
-                        let matches = match op {
-                            ClaimOp::Eq => lead == bound,
-                            ClaimOp::Lt => lead < bound,
-                            ClaimOp::LtEq => lead <= bound,
-                            ClaimOp::Gt => lead > bound,
-                            ClaimOp::GtEq => lead >= bound,
-                        };
-                        if !matches {
-                            continue;
-                        }
-                    }
-                    match &claim.shape {
-                        ClaimShape::Narrow => {
-                            narrow_iids.insert(header.iid);
-                            if narrow_iids.len() > MAX_CANDIDATES {
-                                return Ok(ReadOutcome::Decline(Decline::OverBudget));
-                            }
-                        }
-                        ClaimShape::Ordered { .. } => {
-                            ordered_rows.push((lead.to_order_key(), header.iid));
-                            if ordered_rows.len() > MAX_CANDIDATES {
-                                return Ok(ReadOutcome::Decline(Decline::OverBudget));
-                            }
-                        }
-                    }
+                    let lead = section_lead(entry)?;
+                    let charge = Arc::get_mut(&mut order_memory).expect("the order stream owns the reservation");
+                    charge.grow_to(charge.bytes().saturating_add(128).saturating_add(entry.key.len()))?;
+                    ordered_rows.push((lead.to_order_key(), iid));
                 }
             }
         }
@@ -492,6 +395,7 @@ impl IndexReader for OrderedReader {
                     direction.compare_row(a_key, *a_iid, b_key, *b_iid)
                 });
                 let stream = futures::stream::iter(ordered_rows.into_iter().map(move |(key, iid)| {
+                    let _held = &order_memory;
                     Ok(OrderedEntry {
                         iid,
                         bound: OrderBound::new(key, Some(iid), direction),
@@ -553,6 +457,54 @@ pub fn ordered_index_plugin() -> SideIndexPlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn signed_ordered_ranges_bound_the_leading_atom_and_keep_all_matching_iids() {
+        use rtdb_format::event::{StoredEvent, StoredOperation};
+        use rtdb_typed::index::section::{EraseMask, IndexRead, Section};
+        use rtdb_value::{
+            ordered::StructFields,
+            position::TxId,
+            time::{EventPosition, Interval, TemporalBounds},
+            timestamp::Timestamp,
+        };
+
+        let declaration = IndexDeclaration {
+            table: TableRef::new("public", "scores"),
+            name: "by_score".into(),
+            kind: ORDERED_KIND,
+            columns: vec!["score".into(), "extra".into()],
+            partition_columns: Vec::new(),
+            generation: 1,
+            spec: vec![1],
+        };
+        let targets = rtdb_fold_persisted::index::sql::targets(&declaration, 0).unwrap();
+        let put = |iid, score| StoredEvent {
+            position: Some(EventPosition { transaction: TxId(1), ordinal: u64::from(iid) }),
+            origin: None,
+            entity_key: None,
+            iid: Iid([iid; 16]),
+            system_from: Timestamp(10),
+            commit_position: 0,
+            valid_time: Interval::ALL,
+            operation: StoredOperation::Put(StructFields::from([
+                ("score".into(), Value::U64(score)), ("extra".into(), Value::I64(i64::from(iid))),
+            ])),
+            recency: None,
+        };
+        let events = [put(1, 21), put(2, 22), put(3, 21), put(4, u64::MAX)];
+        let mut delta = rtdb_fold_persisted::index::sql::write_entries(&targets, &events, &[], 0).unwrap();
+        let sections = [Section::new(delta.remove(&targets[0].key).unwrap())];
+        let mask = EraseMask::default();
+        let read = IndexRead::new(&sections, 1, &mask);
+        let scan = |op| {
+            let range = section_range(Some(&(op, Atom::Integer(21))));
+            read.entries_bitemporal(&range, ScanDirection::Forward, TemporalBounds::default(), 10)
+                .map(|entry| (entry.version.iid[0], section_lead(entry).unwrap())).collect::<Vec<_>>()
+        };
+        assert_eq!(scan(ClaimOp::Eq), [(1, Atom::Integer(21)), (3, Atom::Integer(21))]);
+        assert_eq!(scan(ClaimOp::Gt), [(2, Atom::Integer(22)), (4, Atom::Integer(i128::from(u64::MAX)))]);
+    }
 
     #[test]
     fn ordered_spec_codec_validates_distinct_stored_columns() {

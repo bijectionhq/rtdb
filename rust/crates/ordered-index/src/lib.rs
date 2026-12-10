@@ -1,10 +1,9 @@
 #![recursion_limit = "256"]
 
-//! Per-owner Format 16 ordered secondary indexes on the shared packed `CowTree` (Pass K K-06r).
+//! SQL ordered claims over signed bitemporal index sections.
 //! Behavioural spec: `spec/ordered-index.allium`.
 //!
-//! The crate reaches no object store, file system or async runtime itself: its builder port stages bytes through the
-//! host stager the derived lane supplies, and section pages are read through a `CowTree` page reader.
+//! The reader uses the admitted partition's shared section read port.
 
 #[allow(dead_code)]
 mod domain;

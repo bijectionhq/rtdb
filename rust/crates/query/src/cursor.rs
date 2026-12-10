@@ -988,8 +988,12 @@ fn collect_index_declarations(
 ) -> Vec<rtdb_format::derived::IndexDeclaration> {
     let mut seen = std::collections::BTreeMap::new();
     for (db, database) in catalog.database_snapshots() {
-        for snapshot in database.snapshots() {
-            for decl in snapshot.index_declarations() {
+        for partition in database.partitions() {
+            let ordered = &rtdb_format::ordered_index_key::ORDERED_KIND;
+            let legacy = partition.snapshot().index_declarations().filter(|decl| &decl.kind != ordered);
+            let sections = partition.read().definitions().flat_map(|(_, definition)| definition.side_indexes.values())
+                .filter(|decl| &decl.kind == ordered);
+            for decl in legacy.chain(sections) {
                 seen.entry((db.as_str(), decl.table.clone(), decl.name.clone()))
                     .or_insert_with(|| decl.clone());
             }

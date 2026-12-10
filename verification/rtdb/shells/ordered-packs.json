@@ -19,11 +19,28 @@
     },
     {
       "paths": [
-        "rust/crates/ordered-index/src/plugin.rs"
+        "rust/crates/fold-persisted/src/index/sql.rs"
       ],
       "require": {
-        "each live trie must match format generation, declaration generation, and owner view before reading": "let resolved_view = trie\\.owner_view\\(\\);\\s*let Some\\(record\\) = trie\\.artefacts\\.iter\\(\\)\\.find\\(\\|record\\| \\{\\s*record\\.kind\\(\\) == ORDERED_KIND\\.as_str\\(\\)\\s*&& record\\.typed_format_generation\\(\\) == Some\\(ORDERED_FORMAT\\)\\s*&& record\\.definition_version\\(\\) == declaration\\.generation as i64\\s*&& record\\.typed_owner_view\\(\\) == resolved_view\\s*\\}\\) else \\{\\s*return Ok\\(ReadOutcome::Decline\\(Decline::NotCovered\\)\\);\\s*\\};",
-        "each ordered receipt must verify its specification digest before scanning": "let object = trie\\.artefact_key\\(&table_entry\\.slug, record\\)\\?;\\s*let receipt = match OrderedReceipt::decode\\(record\\.stats\\(\\)\\) \\{\\s*Ok\\(receipt\\) if receipt\\.spec_digest == expected_digest => receipt,\\s*_ => return Ok\\(ReadOutcome::Decline\\(Decline::corrupt\\(&object\\)\\)\\),\\s*\\};"
+        "the SQL ordered read binds the active declaration and derives the section key under the pinned table incarnation": "let definition = read\\.definition\\(table\\)\\.filter\\(\\|definition\\| \\{\\s*snapshot\\.placement\\(table\\)\\.is_home\\(\\) && definition\\.side_indexes\\.get\\(&declaration\\.name\\) == Some\\(declaration\\)\\s*\\}\\)\\.ok_or_else\\(missing\\)\\?;\\s*let target = targets\\(declaration, definition\\.generation\\)\\?"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/index.rs"
+      ],
+      "require": {
+        "the pinned owner file supplies the requested SectionKey's object and its fork cap": "sections\\.section\\(key\\)\\.map_or\\(Beside::Missing, Beside::Held\\)[\\s\\S]*?open_section\\(lease\\.as_slice\\(\\), object, &key\\.table, trie\\.fork_cap\\)",
+        "the shared section reader verifies the stored digest before decoding": "if !matches_digest\\(bytes, object\\) \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_typed::errors::CORRUPT_SECTION, format!\\(\"An index section of \\{table\\} does not match its digest\"\\)\\)\\);\\s*\\}\\s*Ok\\(capped\\(Section::decode\\(bytes\\)\\?, cap\\)\\)",
+        "missing or damaged section objects are reconstructed from the same retained file at the capture": "Err\\(error\\) if repairable\\(&error\\) => \\{\\}\\s*Err\\(error\\) => return Err\\(error\\.into\\(\\)\\),\\s*\\}\\s*\\}\\s*derive_section\\(snapshot, storage, repair, trie, key\\)\\.await\\.map\\(Some\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/index/section.rs"
+      ],
+      "require": {
+        "the signed section decoder requires the shared format tag": "let mut rest = bytes\\.strip_prefix\\(SECTION_FORMAT\\.as_slice\\(\\)\\)\\.ok_or_else\\(\\|\\| corrupt\\(\"An index section has another format\"\\)\\)\\?;"
       }
     }
   ]
