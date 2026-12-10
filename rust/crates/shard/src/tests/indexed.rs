@@ -896,8 +896,12 @@ async fn an_incomplete_owner_sum_is_refused_and_only_the_anchor_publishes() {
         basis: rtdb_value::coord::Cut::new(owners.one.head().cut().database_id(), owners.at.0),
         system_time: owners.database.home.cut_time(owners.at).unwrap(),
     };
-    let publish = |own| crate::anchor_publication(&reads.placement, own, &pinned, sample(), Version(0), &owners.key, b"alpha", place, &history.history());
-    let stale = |result: rtdb_value::error::Result<PlaceEpochs>| result.err().is_some_and(|error| error.code.name == rtdb_writer::errors::SHARD_STALE.name);
+    let mut meta = owners.one.head().meta.as_ref().clone();
+    meta.install_text_epochs(owners.key.clone(), b"alpha".to_vec(), history.history());
+    let publish = |own| crate::anchor_sample(&reads.placement, own, &pinned, sample(), &meta, &owners.key, b"alpha", place);
+    let stale = |result: rtdb_value::error::Result<rtdb_fold_persisted::history::TextSamplePublished>| {
+        result.err().is_some_and(|error| error.code.name == rtdb_writer::errors::SHARD_STALE.name)
+    };
     assert!(stale(publish(ShardId::HOME)), "only the anchor cell's owner advances the history");
     assert!(!stale(publish(ShardId(1))), "the anchor cell's owner samples the complete sum");
 

@@ -270,6 +270,13 @@
    ],
    "proto_scope": "rtdb.fold.TextEraseCorrections"
   },
+  "rtdb.fold.TextSamplePublished": {
+   "crate": "rtdb-fold-persisted",
+   "type": "TextSamplePublished",
+   "schema_id": "proto:a0f6ff6157f6dc9157c0a049953aca6fb7ef69bf4b8f9f75b264bd4aa9033f0c",
+   "ancestors": [],
+   "proto_scope": "rtdb.fold.TextSamplePublished"
+  },
   "rtdb.fold.TextWriteUpdates": {
    "crate": "rtdb-fold-persisted",
    "type": "TextWriteUpdates",
@@ -4373,6 +4380,14 @@
    "rtdb.fold.TextEraseCorrections.partitions=4",
    "rtdb.fold.TextEraseCorrections.source_transitions=5",
    "rtdb.fold.TextEraseCorrections.version=2",
+   "rtdb.fold.TextSamplePublished.clock=5",
+   "rtdb.fold.TextSamplePublished.database=3",
+   "rtdb.fold.TextSamplePublished.floor=6",
+   "rtdb.fold.TextSamplePublished.key=1",
+   "rtdb.fold.TextSamplePublished.place=2",
+   "rtdb.fold.TextSamplePublished.published=8",
+   "rtdb.fold.TextSamplePublished.sum=7",
+   "rtdb.fold.TextSamplePublished.version=4",
    "rtdb.fold.TextWriteUpdates.clock=3",
    "rtdb.fold.TextWriteUpdates.database=1",
    "rtdb.fold.TextWriteUpdates.projections=4",
@@ -6281,6 +6296,7 @@
    "rtdb.fold.TableSchemaEntry",
    "rtdb.fold.TextEpochsSnapshot",
    "rtdb.fold.TextEraseCorrections",
+   "rtdb.fold.TextSamplePublished",
    "rtdb.fold.TextWriteUpdates",
    "rtdb.fold.TimeType",
    "rtdb.fold.TimestampType",

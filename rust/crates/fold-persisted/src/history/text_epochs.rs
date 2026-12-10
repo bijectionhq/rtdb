@@ -155,6 +155,24 @@ impl TextEpochs {
         self.partials.values().try_for_each(|partial| partial.validate(through))
     }
 
+    /// Folds the anchor's sample record `sample` (SHARD-v2 R57 §3.1): the place's published history advanced by it, refused
+    /// unless the fold reproduces the history the anchor published. A whole set held of the place until now is the owner's
+    /// share: it stays its own partial, and only its history is advanced.
+    pub(crate) fn publish_sample(&mut self, sample: &super::TextSamplePublished) -> Result<()> {
+        let address = (sample.key.clone(), sample.place.clone());
+        let held = Arc::clone(self.images.get(&address).ok_or_else(invalid)?);
+        let history = if held.is_history() { held.as_ref().clone() } else {
+            let own = (sample.key.clone(), sample.place.clone(), None);
+            if !self.partials.contains_key(&own) {
+                self.partials.insert(own, Arc::new(OwnerPartial::of_whole(&held)?));
+            }
+            held.history()
+        };
+        let next = sample.publish(&history)?;
+        self.replace(sample.key.clone(), sample.place.clone(), Arc::new(next));
+        Ok(())
+    }
+
     /// The partials held of `place` under `key`, own first, then each absorbed one by origin.
     fn partials_at<'a>(&'a self, key: &SectionKey, place: &[u8]) -> impl Iterator<Item = (Option<PartialOrigin>, &'a Arc<OwnerPartial>)> + 'a {
         let lo = (key.clone(), place.to_vec(), None);
@@ -352,6 +370,23 @@ impl DbHead {
             }
         }
         Ok(moved)
+    }
+
+    /// The anchor's sample record of `place` under `key` (SHARD-v2 R57 §3.1): the place's published history, as this head
+    /// holds it, advanced from `sum`, every owner's exact partial summed at the pinned cut `sample`, with this head's history
+    /// floor, and the digest of what it publishes. The caller is the owner of the place's anchor cell at `sample`; the record,
+    /// appended to its stream and folded ([`DbHead::fold_control`]), is the publication. Refused where this head holds no
+    /// history of the place.
+    pub fn text_sample(
+        &self, key: &SectionKey, place: &[u8], sample: TimedCut, sum: BTreeMap<rtdb_index::text::epochs::TextLabel, rtdb_index::text::epochs::PartitionDelta>,
+    ) -> Result<super::TextSamplePublished> {
+        let held = self.text_epochs(key, place).ok_or_else(invalid)?;
+        let history = if held.is_history() { held.clone() } else { held.history() };
+        let floor = Version(self.raised_floor().map_or(0, |floor| floor.position));
+        let next = history.publish_sum(sample, floor, sum.clone())?;
+        Ok(super::TextSamplePublished {
+            key: key.clone(), place: place.to_vec(), sample, floor, sum, published: super::published_digest(&next)?,
+        })
     }
 
     /// The published histories of the places `keep` holds (SHARD-v2 R57 §3.1): a shared place's history as this head holds it,
@@ -995,6 +1030,60 @@ mod tests {
 
         let reopened = DbHead::restore(&receiver.snapshots()?, &crate::catalog::roots::host_inventory())?;
         assert_eq!(own(&reopened)[0].1.label(None).documents, -1, "the partial register reopens from its own snapshot field");
+        Ok(())
+    }
+
+    /// SHARD-v2 R57 §3.1 (#4): the anchor's sample is a durable record. Folding it advances the published history exactly as
+    /// the anchor published it; a replay from the anchor's snapshot, or a failover that reopens its stream, folds the same
+    /// record to the same history; a new anchor owner that took the history at handoff continues from it; and a record whose
+    /// fold does not reproduce the recorded history is refused.
+    #[test]
+    fn an_anchor_s_sample_record_reproduces_its_publication_on_replay_and_failover() -> Result<()> {
+        use rtdb_index::text::epochs::{CorpusEpochs, sum_partials};
+        use rtdb_value::schema::Framed;
+
+        let cut = |at, clock| TimedCut { basis: Cut::new([1; 16], at), system_time: Timestamp(clock) };
+        let key = SectionKey { table: TableRef::new("app", "docs"), identity: [3; 32], generation: 2 };
+        let corpus = CorpusDelta { documents: 200, length: 2000, frequencies: BTreeMap::new() };
+        let whole = PlaceEpochs::from_unlabelled(Arc::new(CorpusEpochs::from_corpus(cut(10, 100), corpus)?));
+        let mut anchor = DbHead::genesis([1; 16]).advance(cut(10, 100))?;
+        anchor.install_text_epochs(key.clone(), b"place".to_vec(), whole.clone());
+        // Another owner grew the place by 100 documents: the sum at the pinned cut is outside the band.
+        let own = OwnerPartial::of_whole(&whole)?;
+        let grown = (0..100u8).map(|id| (VersionId { iid: [id; 16], system_from: 11, ordinal: 1 }, (None, PartitionDelta {
+            corpus: CorpusDelta { documents: 1, length: 10, frequencies: BTreeMap::new() }, ..PartitionDelta::default()
+        }))).collect();
+        let other = OwnerPartial::default().apply(Version(11), &grown)?;
+        let sum = sum_partials([&own, &other])?;
+        let record = anchor.text_sample(&key, b"place", cut(12, 120), sum)?;
+        let section = Framed::encode(&record)?.into_untyped();
+        let decoded: crate::history::TextSamplePublished = section.decode()?;
+        assert_eq!(decoded, record, "the record round-trips");
+
+        let before = DbHead::restore(&anchor.snapshots()?, &crate::catalog::roots::host_inventory())?;
+        let published = anchor.fold_control(&section, 13)?;
+        let replayed = before.fold_control(&section, 13)?;
+        let documents = |head: &DbHead, at| head.text_epochs(&key, b"place").unwrap().statistics(Version(at), &[]).unwrap().1.documents;
+        assert_eq!(documents(&published, 12), 300, "the anchor published the sum");
+        assert_eq!(documents(&published, 10), 200, "an earlier sample is unchanged");
+        assert_eq!(crate::history::published_digest(published.text_epochs(&key, b"place").unwrap())?, record.published);
+        assert_eq!(crate::history::published_digest(replayed.text_epochs(&key, b"place").unwrap())?, record.published,
+            "a replay or a failover folds the record to the same history");
+        assert!(published.text_epochs(&key, b"place").unwrap().is_history());
+        assert_eq!(published.text_partials(&key, b"place")?[0].1.label(None).documents, 200, "the anchor's own share stays its partial");
+
+        let mut forged = record.clone();
+        forged.published[0] ^= 1;
+        assert!(anchor.fold_control(&Framed::encode(&forged)?.into_untyped(), 13).is_err(), "a fold must reproduce the record");
+
+        // A new anchor owner takes the history at handoff and continues from it with its next sample.
+        let keep = |table: &TableRef, place: &[u8]| *table == key.table && place == b"place";
+        let successor = DbHead::genesis([1; 16]).advance(cut(13, 130))?
+            .with_text_histories(keep, &published.moved_text_histories(keep))?;
+        let next = successor.text_sample(&key, b"place", cut(14, 140), sum_partials([&own])?)?;
+        let continued = successor.fold_control(&Framed::encode(&next)?.into_untyped(), 15)?;
+        assert_eq!(documents(&continued, 12), 300, "the new anchor holds what the old one published");
+        assert_eq!(documents(&continued, 14), 200, "and publishes its own sample after it");
         Ok(())
     }
 }

@@ -1,0 +1,22 @@
+syntax = "proto3";
+
+package rtdb.fold;
+
+// SHARD-v2 R57 §3.1: the anchor's sample publication of a place several shards own, a control entry of the anchor's own
+// stream. A replay and a failover fold it to the same published history; a new anchor owner continues from it.
+message TextSamplePublished {
+  // The projection, bincode-encoded.
+  bytes key = 1;
+  // The logical place.
+  bytes place = 2;
+  // The pinned cut every owner's partial was summed at, and the sample's time.
+  optional bytes database = 3;
+  optional uint64 version = 4;
+  optional sint64 clock = 5;
+  // The history floor the publication retires below.
+  optional uint64 floor = 6;
+  // Every owner's exact partial at the cut, summed by label, bincode-encoded.
+  bytes sum = 7;
+  // The SHA-256 of the published history, bincode-encoded, which a fold of this record must reproduce.
+  bytes published = 8;
+}

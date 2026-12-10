@@ -556,6 +556,23 @@ impl ShardWriter {
         self.append_control_frame(Record::Beacon, sections, false).await.map(drop)
     }
 
+    /// Publishes the sample of the shared place `place` (named `name` under `key`'s table) at the pinned cut `cut`, as this
+    /// shard, the owner of its anchor cell there (SHARD-v2 R57 §3.1): the record of every owner's exact partial summed at the
+    /// cut ([`crate::anchor_sample`]) is appended to this shard's stream as a control entry and folded into its head at the
+    /// version it landed at, so a replay, a follower and a failover fold the same record to the same history. Returns that
+    /// version.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn publish_text_sample(
+        &mut self, reader: &rtdb_fold_persisted::history::ShardPlacement, cut: &crate::pinned::PinnedCut,
+        sample: rtdb_value::coord::TimedCut, key: &rtdb_index::section::SectionKey, name: &[u8], place: rtdb_value::id::Place,
+    ) -> Result<Version> {
+        let record = crate::text_sum::anchor_sample(reader, self.shard, cut, sample, &self.head().meta, key, name, place)?;
+        let section = rtdb_value::schema::Framed::encode(&record)?.into_untyped();
+        let version = self.append_control_frame(Record::Beacon, rtdb_history::Entry::new(vec![section.clone()])?, false).await?;
+        self.pipeline.fold_control(|meta| meta.fold_control(&section, version.0))?;
+        Ok(version)
+    }
+
     /// Appends `sections`, a global record of the visible class on home's own stream, which gates every other shard's
     /// grants until it commits (SHARD-v2 §5): a history floor raise (A13). A `HistoryFloorRaised` among them folds into
     /// this writer's own head at the version it landed at, as every other shard folds it from home's globals. Returns

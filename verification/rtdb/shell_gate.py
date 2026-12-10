@@ -5109,6 +5109,21 @@ class ShellTests(unittest.TestCase):
             ("        if self.owners_of(place).len() > 1 { return Ok(None); }\n        let Some(&shard) = self.anchors.get(place) else { return Ok(None) };",
              "        let owners = self.owners_of(place);\n        let &[shard] = owners.as_slice() else { return Ok(None) };"))
 
+    def test_the_anchor_s_sample_is_a_durable_record_every_replay_reproduces(self):
+        for law, original, replacements in (
+            ("a sample record's fold must reproduce the history the anchor published (SHARD-v2 R57 §3.1)",
+             "        if published_digest(&next)? != self.published {", ("        if false {",)),
+            ("the anchor's sample is a control entry every replay folds into the place's history (SHARD-v2 R57 §3.1)",
+             "            IndexFamily::TextSamplePublished(sample) => self.text_epochs.publish_sample(&sample)?,",
+             ("            IndexFamily::TextSamplePublished(_) => {}",)),
+            ("a sample advances the place's held history through the record, and a whole set held stays the owner's partial (SHARD-v2 R57 §3.1)",
+             "                self.partials.insert(own, Arc::new(OwnerPartial::of_whole(&held)?));", ("                let _ = own;",)),
+            ("the anchor appends its sample to its own stream and folds it at the version it landed at (SHARD-v2 R57 §3.1)",
+             "        self.pipeline.fold_control(|meta| meta.fold_control(&section, version.0))?;\n        Ok(version)\n    }\n\n    /// Appends `sections`, a global",
+             ("        Ok(version)\n    }\n\n    /// Appends `sections`, a global",)),
+        ):
+            self.check_rejected_replacements("text-partials", law, original, replacements)
+
     def test_calibration_is_per_owner_and_a_copied_calibration_only_seeds_the_receiver(self):
         for shell, law, original, replacements in (
             ("shard-calibration", "a calibration another owner measured is a seed: the owner measures its own (SHARD-v2 R57 §3)",
@@ -12889,9 +12904,9 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(
             "fold-meta",
             "the control families include the staging root edit alongside the existing fork and retention controls",
-            "        HistoryWindow::NAME,\n        HistoryFloorRaised::NAME,\n        StagingRootEdit::NAME,\n    ];",
-            ("        HistoryWindow::NAME,\n        StagingRootEdit::NAME,\n    ];",
-             "        HistoryWindow::NAME,\n        HistoryFloorRaised::NAME,\n    ];"),
+            "        HistoryWindow::NAME,\n        HistoryFloorRaised::NAME,\n        StagingRootEdit::NAME,\n        TextSamplePublished::NAME,\n    ];",
+            ("        HistoryWindow::NAME,\n        StagingRootEdit::NAME,\n        TextSamplePublished::NAME,\n    ];",
+             "        HistoryWindow::NAME,\n        HistoryFloorRaised::NAME,\n        TextSamplePublished::NAME,\n    ];"),
         )
         self.check_rejected_replacements(
             "fold-meta", "a control fold that raises the history floor raises the head catalog's read floor in the same fold",

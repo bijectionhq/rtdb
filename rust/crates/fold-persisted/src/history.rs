@@ -22,6 +22,7 @@ mod snapshots;
 mod source;
 mod staging;
 mod text_epochs;
+mod text_sample;
 
 pub(crate) use {definitions::Definitions, erasure::Erasure, lineage::Lineage, retention::Retention, scoped_hold::HeldScope};
 pub use retention::RaisedFloor;
@@ -29,6 +30,7 @@ pub use erasure::{KeptCarries, SettledEvents};
 pub use source::Source;
 pub use staging::{StagingAbandonReceipt, StagingPageReader, StagingPartRef, StagingRoot, StagingRootEdit};
 pub use text_epochs::InheritedTextErase;
+pub use text_sample::{TextSamplePublished, published_digest};
 pub(crate) use text_epochs::TextEpochs;
 pub(crate) use address_history::RowAddressHistory;
 pub use edits::{HoldChange, ScopedHoldEdit, TableDefinitions};
@@ -125,6 +127,7 @@ enum IndexFamily {
     TableDefinitions(TableDefinitions),
     ScopedHoldEdit(ScopedHoldEdit),
     StagingRootEdit(StagingRootEdit),
+    TextSamplePublished(TextSamplePublished),
 }
 
 impl IndexFamily {
@@ -151,6 +154,7 @@ impl IndexFamily {
             TableDefinitions::NAME => Ok(Some(Self::TableDefinitions(section.decode()?))),
             ScopedHoldEdit::NAME => Ok(Some(Self::ScopedHoldEdit(section.decode()?))),
             StagingRootEdit::NAME => Ok(Some(Self::StagingRootEdit(section.decode()?))),
+            TextSamplePublished::NAME => Ok(Some(Self::TextSamplePublished(section.decode()?))),
             _ => Ok(None),
         }
     }
@@ -179,6 +183,7 @@ impl IndexHead {
         TableDefinitions::NAME,
         ScopedHoldEdit::NAME,
         StagingRootEdit::NAME,
+        TextSamplePublished::NAME,
     ];
     /// The section families the index folds from a log entry.
     pub fn families() -> &'static [&'static str] { Self::FAMILIES }
@@ -194,6 +199,7 @@ impl IndexHead {
         HistoryWindow::NAME,
         HistoryFloorRaised::NAME,
         StagingRootEdit::NAME,
+        TextSamplePublished::NAME,
     ];
 
     /// Whether `family` is a control section, which [`Head::fold_control`] folds at the head's cut.
@@ -434,6 +440,8 @@ impl IndexHead {
             }
             IndexFamily::ScopedHoldEdit(edit) => self.retention.hold_scoped(&edit),
             IndexFamily::StagingRootEdit(edit) => self.staging = edit.apply(&self.staging)?,
+            // The anchor's sample of a shared place (SHARD-v2 R57 §3.1): its history advanced exactly as the anchor published it.
+            IndexFamily::TextSamplePublished(sample) => self.text_epochs.publish_sample(&sample)?,
             IndexFamily::RootPublish(root) => self.catalog.root_published(root),
         }
         Ok(())

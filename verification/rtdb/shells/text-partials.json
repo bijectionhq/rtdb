@@ -7,7 +7,7 @@
       "require": {
         "only the owner of the place's anchor cell at the cut advances its published history (SHARD-v2 R57 \u00a73.1)": "if reader\\.owner_at\\(place\\.anchor_cell\\(\\), cut\\.version\\(\\)\\.0\\)\\?\\.shard != own \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_writer::errors::SHARD_STALE,",
         "a publication is sampled at the one pinned cut it summed (SHARD-v2 R57 \u00a73.1)": "if sample\\.basis\\.version\\(\\) != cut\\.version\\(\\) \\{",
-        "the history advances only from the complete owner sum (SHARD-v2 R57 \u00a73.1)": "let sum = owner_text_sum\\(reader, cut, key, name, place\\)\\?;\\s*history\\.publish_sum\\(sample, floor, sum\\)",
+        "the history advances only from the complete owner sum (SHARD-v2 R57 \u00a73.1)": "let sum = owner_text_sum\\(reader, cut, key, name, place\\)\\?;\\s*meta\\.text_sample\\(key, name, sample, sum\\)",
         "every owner at the cut must be pinned there, or the sum is refused retryably (SHARD-v2 R57 \u00a73.1, V5')": "let part = cut\\.part\\(shard\\)\\.ok_or_else\\(\\|\\| Anomaly::from_code\\(rtdb_writer::errors::INCOMPLETE,",
         "the owners' answers tile the place before they are summed (SHARD-v2 R57 \u00a74)": "require_cut_tiling\\(reader, cut, place\\)\\?;\\s*sum_partials\\(partials\\.iter\\(\\)\\.map\\(\\|partial\\| partial\\.as_ref\\(\\)\\)\\)"
       },
@@ -73,6 +73,38 @@
       ],
       "require": {
         "a shared place's erase evidence keeps the owner's rows' source transitions and no label partition of the place (SHARD-v2 R57 §3.1)": "super::TextEvidenceShare::Cells => \\{\\s*let edit = self\\.sources\\.get\\(&address\\)\\.ok_or_else\\(invalid\\)\\?;\\s*let owned = SourceErase \\{\\s*retired: edit\\.retired\\.iter\\(\\)\\.filter\\(\\|version\\| row\\(version\\.iid\\)\\)\\.copied\\(\\)\\.collect\\(\\),\\s*changes: super::text_writes::rows_of\\(&edit\\.changes, row\\),\\s*\\};[\\s\\S]*?places\\.insert\\(address, BTreeMap::new\\(\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/text_sample.rs"
+      ],
+      "require": {
+        "a sample record's fold must reproduce the history the anchor published (SHARD-v2 R57 §3.1)": "let next = history\\.publish_sum\\(self\\.sample, self\\.floor, self\\.sum\\.clone\\(\\)\\)\\?;\\s*if published_digest\\(&next\\)\\? != self\\.published \\{\\s*return Err\\(invalid\\(\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history.rs"
+      ],
+      "require": {
+        "the anchor's sample is a control entry every replay folds into the place's history (SHARD-v2 R57 §3.1)": "IndexFamily::TextSamplePublished\\(sample\\) => self\\.text_epochs\\.publish_sample\\(&sample\\)\\?,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/text_epochs.rs"
+      ],
+      "require": {
+        "a sample advances the place's held history through the record, and a whole set held stays the owner's partial (SHARD-v2 R57 §3.1)": "self\\.partials\\.insert\\(own, Arc::new\\(OwnerPartial::of_whole\\(&held\\)\\?\\)\\);[\\s\\S]*?let next = sample\\.publish\\(&history\\)\\?;\\s*self\\.replace\\(sample\\.key\\.clone\\(\\), sample\\.place\\.clone\\(\\), Arc::new\\(next\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/writer.rs"
+      ],
+      "require": {
+        "the anchor appends its sample to its own stream and folds it at the version it landed at (SHARD-v2 R57 §3.1)": "let record = crate::text_sum::anchor_sample\\(reader, self\\.shard, cut, sample, &self\\.head\\(\\)\\.meta, key, name, place\\)\\?;[\\s\\S]*?let version = self\\.append_control_frame\\(Record::Beacon, rtdb_history::Entry::new\\(vec!\\[section\\.clone\\(\\)\\]\\)\\?, false\\)\\.await\\?;\\s*self\\.pipeline\\.fold_control\\(\\|meta\\| meta\\.fold_control\\(&section, version\\.0\\)\\)\\?;"
       }
     }
   ]

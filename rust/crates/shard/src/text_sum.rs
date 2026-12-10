@@ -9,10 +9,10 @@
 
 use std::collections::BTreeMap;
 
-use rtdb_fold_persisted::history::ShardPlacement;
+use rtdb_fold_persisted::history::{DbHead, ShardPlacement, TextSamplePublished};
 use rtdb_format::log_record::shard::ShardId;
-use rtdb_index::{section::SectionKey, text::epochs::{PartitionDelta, PlaceEpochs, TextLabel, sum_partials}};
-use rtdb_value::{coord::{TimedCut, Version}, error::{Anomaly, Result}, id::Place};
+use rtdb_index::{section::SectionKey, text::epochs::{PartitionDelta, TextLabel, sum_partials}};
+use rtdb_value::{coord::TimedCut, error::{Anomaly, Result}, id::Place};
 
 use super::pinned::PinnedCut;
 use super::tiling::require_cut_tiling;
@@ -34,13 +34,15 @@ pub fn owner_text_sum(
     sum_partials(partials.iter().map(|partial| partial.as_ref()))
 }
 
-/// The anchor `own`'s publication of `place` at the pinned cut `cut` (SHARD-v2 R57 §3.1): `history` advanced from the complete
-/// owner sum there by [`PlaceEpochs::publish_sum`], at `sample`, the cut's version and time. A shard that does not own the
-/// place's anchor cell at the cut is refused [`SHARD_STALE`](rtdb_writer::errors::SHARD_STALE): it holds no history to advance.
-pub fn anchor_publication(
-    reader: &ShardPlacement, own: ShardId, cut: &PinnedCut, sample: TimedCut, floor: Version,
-    key: &SectionKey, name: &[u8], place: Place, history: &PlaceEpochs,
-) -> Result<PlaceEpochs> {
+/// The anchor `own`'s sample of `place` at the pinned cut `cut` (SHARD-v2 R57 §3.1): the record of the history `meta` holds
+/// advanced from the complete owner sum there ([`DbHead::text_sample`]), at `sample`, the cut's version and time. A shard that
+/// does not own the place's anchor cell at the cut is refused [`SHARD_STALE`](rtdb_writer::errors::SHARD_STALE): it is no
+/// publisher. The record, appended to the anchor's stream and folded, is the publication ([`crate::ShardWriter::publish_text_sample`]).
+#[allow(clippy::too_many_arguments)]
+pub fn anchor_sample(
+    reader: &ShardPlacement, own: ShardId, cut: &PinnedCut, sample: TimedCut, meta: &DbHead,
+    key: &SectionKey, name: &[u8], place: Place,
+) -> Result<TextSamplePublished> {
     if sample.basis.version() != cut.version() {
         return Err(Anomaly::from_code(rtdb_writer::errors::INCOMPLETE, "A sample is published at the pinned cut it summed"));
     }
@@ -49,5 +51,5 @@ pub fn anchor_publication(
             "Only the owner of a place's anchor cell advances its published text history"));
     }
     let sum = owner_text_sum(reader, cut, key, name, place)?;
-    history.publish_sum(sample, floor, sum)
+    meta.text_sample(key, name, sample, sum)
 }
