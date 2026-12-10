@@ -16,24 +16,24 @@ use super::{expiring::applied, placed::{class, defined, name_in, placed, put, wr
 use super::executor::first_xact;
 
 /// Every owner's staging ground: one in-memory page store, which reads every owner's pages. Guessed fixture.
-fn ground() -> StagingGround {
+pub(super) fn ground() -> StagingGround {
     StagingGround { pages: Arc::new(PackedPageStore::default()), memory: MemoryBudget::new(1 << 22), limit: 1 << 24 }
 }
 
-fn publication(writer: &ShardWriter) -> PublicationId {
+pub(super) fn publication(writer: &ShardWriter) -> PublicationId {
     let database = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.head().cut().basis.database_id()));
     PublicationId { database, principal: [4; 32], key: vec![9; 16] }
 }
 
 /// The cell the row `id` at the logical place `place` of the placed table lies at.
-fn cell_of(writer: &ShardWriter, place: &[u8], id: &[u8]) -> rtdb_value::cell::Cell {
+pub(super) fn cell_of(writer: &ShardWriter, place: &[u8], id: &[u8]) -> rtdb_value::cell::Cell {
     let keys = writer.head().snapshot().lineage_keys();
     let at = rtdb_tx::typed::placer::place_in(keys, &class(), place);
     rtdb_tx::typed::placer::cell_in(keys, &placed().table_ref(), at, &rtdb_value::place::row_key(place, id))
 }
 
 /// Stages a put of `id` at `place` as the part `name` at its owner `writer`, ordered on its stream.
-async fn stage(writer: &mut ShardWriter, ground: &StagingGround, id: &PublicationId, place: &[u8], row: &[u8], name: u8) {
+pub(super) async fn stage(writer: &mut ShardWriter, ground: &StagingGround, id: &PublicationId, place: &[u8], row: &[u8], name: u8) {
     let key = PartKey { cell: PartCell::at(cell_of(writer, place, row)), name: vec![name] };
     let part = Part::new(Vec::new(), vec![put(place, row)], None).unwrap();
     let root = writer.head().meta.staging_root().clone();
@@ -42,7 +42,7 @@ async fn stage(writer: &mut ShardWriter, ground: &StagingGround, id: &Publicatio
     writer.commit_staging_edit(edit.expect("a new part edits the root")).await.unwrap();
 }
 
-async fn holdings(ground: &StagingGround, id: &PublicationId, owners: &[(ShardId, &ShardWriter)]) -> BTreeMap<ShardId, Holding> {
+pub(super) async fn holdings(ground: &StagingGround, id: &PublicationId, owners: &[(ShardId, &ShardWriter)]) -> BTreeMap<ShardId, Holding> {
     let mut held = BTreeMap::new();
     for (shard, writer) in owners {
         held.insert(*shard, ground.directory().holding(writer.head().meta.staging_root(), id).await.unwrap());
@@ -51,7 +51,7 @@ async fn holdings(ground: &StagingGround, id: &PublicationId, owners: &[(ShardId
 }
 
 /// The publication of what `home` and `two` hold, prepared across both, anchored at home, which coordinates it.
-async fn prepared(ground: &StagingGround, id: &PublicationId, home: &ShardWriter, two: &ShardWriter) -> GuardedWrite {
+pub(super) async fn prepared(ground: &StagingGround, id: &PublicationId, home: &ShardWriter, two: &ShardWriter) -> GuardedWrite {
     let held = holdings(ground, id, &[(ShardId::HOME, home), (ShardId(2), two)]).await;
     let manifest = manifest_across(&held).unwrap().expect("both owners hold parts");
     let request = ground.directory().prepare_publish_across(

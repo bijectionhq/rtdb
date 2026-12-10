@@ -29,7 +29,7 @@
       "require": {
         "a Stage of an abandoned publication is refused at every owner while one retains its receipt (SHARD-v2 R37)": "if directory\\.retains_abandonment\\(meta\\.staging_root\\(\\), id, meta\\.witnessed_lo\\(\\)\\)\\.await\\? \\{\\s*return Err",
         "a part a split left whole at two owners is fixed until it settles (SHARD-v2 R37, R57 §7)": "if \\*shard != custodian && directory\\.held_part\\(meta\\.staging_root\\(\\), id, &key\\)\\.await\\?\\.is_some\\(\\) \\{\\s*return Err",
-        "a staged edit's pages are published before the edit is ordered (SHARD-v2 R37)": "if let Some\\(edit\\) = edit \\{\\s*ground\\.pages\\.finish\\(\\)\\.await\\?;\\s*writer\\.commit_staging_edit\\(edit\\)\\.await\\?;",
+        "a staged edit's pages are published before the edit is ordered (SHARD-v2 R37)": "Some\\(edit\\) => \\{\\s*ground\\.pages\\.finish\\(\\)\\.await\\?;\\s*self\\.commit_edits\\(vec!\\[\\(custodian, edit\\)\\], buffers\\)\\.await\\?;",
         "a Publish that erases by unit is refused before any owner is held until its Xact carries the scoped erase (SHARD-v2 R56 §5.1)": "if !crate::staging::scoped_erase_units\\(&request\\)\\.is_empty\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::PUBLISH_SCOPED_ERASE"
       }
     },

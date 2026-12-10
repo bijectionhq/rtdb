@@ -17,7 +17,7 @@ use rtdb_value::{coord::{Version, WriterEpoch}, error::{Anomaly, Result}, timest
 use rtdb_wire::{error_codec::decode_anomaly, shard::v1 as pb};
 use rtdb_shard::{
     BatchGranted, CallKey, CommittedFrame, Forwarded, FrameBatch, GrantAsk, Granted, HomeLog, HomeSide, Owing, ReadLeaseGrant, Registration, Resending,
-    Report, ReserveAsk, ShardRoot, SubmitAnswer, StreamRound, TurnCheckAsk, XactAsk, XactEnd, peer_lost,
+    Report, ReserveAsk, ShardRoot, StagingWork, SubmitAnswer, StreamRound, TurnCheckAsk, XactAsk, XactEnd, peer_lost,
     reservation::{Check, Grant, Ticket},
 };
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
@@ -354,5 +354,15 @@ impl HomeSide for GrpcHome {
             paths::PUBLISH_SHARD_ROOT, pb::PublishShardRootRequest { shard: shard.0, epoch, root: Some(codec::shard_root(&root)) },
         ).await?;
         Ok(reply.listed)
+    }
+
+    async fn staging_work(&self, shard: ShardId, epoch: u64) -> Result<Vec<StagingWork>> {
+        let reply: pb::StagingWorkReply = self.call(paths::STAGING_WORK, pb::StagingWorkRequest { shard: shard.0, epoch }).await?;
+        codec::staging_edits_from(&reply.edits)
+    }
+
+    async fn staging_done(&self, shard: ShardId, epoch: u64, ids: Vec<rtdb_value::hash::Digest>) -> Result<()> {
+        let _: pb::Done = self.call(paths::STAGING_DONE, pb::StagingDoneRequest { shard: shard.0, epoch, ids: codec::staging_ids(&ids) }).await?;
+        Ok(())
     }
 }

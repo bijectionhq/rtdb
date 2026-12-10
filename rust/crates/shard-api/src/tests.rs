@@ -305,3 +305,34 @@ fn a_reservation_and_a_turn_check_survive_the_wire() {
     let back = codec::check_from(&codec::check_reply(&check).unwrap()).unwrap();
     assert_eq!((back.turn, back.lapse, back.rivals.len(), back.rivals[0].sequence), (Some(9), Some(Timestamp(77)), 1, 3));
 }
+
+/// `rtdb.shard.v1.StagingWork` and `StagingDone` (additive, SHARD-v2 R37): an edit travels as its digest and its history entry, and
+/// a malformed digest is refused, not defaulted. (Unrun; a guessed fixture: the empty root edited to itself is a valid wire edit,
+/// which the mail never applies.)
+#[test]
+fn a_staging_edit_survives_the_wire() {
+    use rtdb_fold_persisted::history::{StagingRoot, StagingRootEdit};
+    let work = rtdb_shard::StagingWork::of(&StagingRootEdit { predecessor: StagingRoot::EMPTY, next: StagingRoot::EMPTY }).unwrap();
+    let wire = codec::staging_edit(&work).unwrap();
+    assert_eq!(codec::staging_edit_from(&wire).unwrap(), work);
+    assert_eq!(codec::staging_ids_from(&codec::staging_ids(&[work.id])).unwrap(), vec![work.id]);
+    let mut short = wire;
+    short.id.pop();
+    assert_eq!(codec::staging_edit_from(&short).unwrap_err().kind, errors::MALFORMED.kind);
+}
+
+/// Only the writer of a shard pulls and acknowledges the staging edits home owes it, and home refuses a seat at an epoch its
+/// placement does not hold, `stale`, in-band and definite.
+#[tokio::test]
+async fn only_a_shard_pulls_its_own_staging_edits_and_a_stale_epoch_is_refused() {
+    let endpoint = endpoint();
+    let follower = client(&endpoint, CallerRole::Follower);
+    assert_eq!(follower.staging_work(ShardId(1), 1).await.unwrap_err().kind, errors::FORBIDDEN.kind);
+    assert_eq!(follower.staging_done(ShardId(1), 1, Vec::new()).await.unwrap_err().kind, errors::FORBIDDEN.kind);
+
+    let writer = client(&endpoint, CallerRole::Shard(ShardId(1)));
+    assert_eq!(writer.staging_work(ShardId(2), 1).await.unwrap_err().kind, errors::FORBIDDEN.kind, "a shard pulls no other's edits");
+    let refused = writer.staging_work(ShardId(1), 1).await.unwrap_err();
+    assert!(is_stale(&refused), "home's placement seats no writer of shard 1 at epoch 1");
+    assert!(is_stale(&writer.staging_done(ShardId(1), 1, Vec::new()).await.unwrap_err()));
+}

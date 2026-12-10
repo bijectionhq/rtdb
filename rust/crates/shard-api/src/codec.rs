@@ -14,7 +14,7 @@ use rtdb_wire::shard::v1 as pb;
 use rtdb_shard::{
     reservation::{AfterConflict, Check, ClassToken, Footprint, Grant, Refusal, Rival, Ticket, Turn},
     AppendTerms, Ask, BatchGranted, Report, ReserveAsk, SubmitAnswer, TurnCheckAsk, CommittedFrame, Forwarded, FrameBatch, GlobalRecord, GrantAsk, Granted, Owing, ReadLeaseGrant, Registration, ShardFrame,
-    ShardGrant, ShardRoot, StreamRound, XactAsk, XactEnd,
+    ShardGrant, ShardRoot, StagingWork, StreamRound, XactAsk, XactEnd,
 };
 
 use crate::errors::MALFORMED;
@@ -500,4 +500,24 @@ pub fn check_from(wire: &pb::CheckTurnReply) -> Result<Check> {
 
 pub fn database(wire: &[u8]) -> Result<uuid::Uuid> {
     uuid::Uuid::from_slice(wire).map_err(|_| malformed("database id"))
+}
+
+/// One staging-root edit home owes a seat (SHARD-v2 R37, additive `StagingEdit`): its digest, and the history entry that carries it.
+pub fn staging_edit(work: &StagingWork) -> Result<pb::StagingEdit> {
+    Ok(pb::StagingEdit { id: work.id.to_vec(), sections: sections_bytes(&work.sections)? })
+}
+
+pub fn staging_edit_from(wire: &pb::StagingEdit) -> Result<StagingWork> {
+    Ok(StagingWork { id: array(&wire.id, "staging edit id")?, sections: sections_from(&wire.sections)? })
+}
+
+pub fn staging_edits(work: &[StagingWork]) -> Result<Vec<pb::StagingEdit>> { work.iter().map(staging_edit).collect() }
+
+pub fn staging_edits_from(wire: &[pb::StagingEdit]) -> Result<Vec<StagingWork>> { wire.iter().map(staging_edit_from).collect() }
+
+/// The digests an acknowledgement names (`StagingDone`).
+pub fn staging_ids(ids: &[rtdb_value::hash::Digest]) -> Vec<Vec<u8>> { ids.iter().map(|id| id.to_vec()).collect() }
+
+pub fn staging_ids_from(ids: &[Vec<u8>]) -> Result<Vec<rtdb_value::hash::Digest>> {
+    ids.iter().map(|id| array(id, "staging edit id")).collect()
 }

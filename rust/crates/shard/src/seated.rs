@@ -28,7 +28,7 @@ use rtdb_fold_persisted::{
 use rtdb_format::log_record::{Record, shard::{ShardId, ShardRecord}};
 use rtdb_tx::transact::{GuardedWrite, Receipt, TransactState};
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_value::{coord::{Lsn, Version}, error::{Anomaly, Result}, timestamp::Timestamp};
+use rtdb_value::{coord::{Lsn, Version}, error::{Anomaly, ConflictKind, Kind, Result}, timestamp::Timestamp};
 use tokio::sync::{mpsc, oneshot};
 use tokio_util::{sync::CancellationToken, task::AbortOnDropHandle};
 use uuid::Uuid;
@@ -177,10 +177,17 @@ async fn drive(
     flushing: Option<Flushing>,
 ) {
     let mut seen = home.pushed().await.unwrap_or(0);
+    // What home owes the seat is pulled on start (an edit a predecessor appended and never acknowledged is redelivered) and at
+    // every wake; one that failed is asked again after `HOME_RETRY`.
+    let mut staging_due = true;
     loop {
+        if staging_due {
+            staging_due = deliver_staging(&mut writer, home.as_ref()).await.is_err();
+        }
         tokio::select! {
             biased;
             () = stop.cancelled() => break,
+            () = tokio::time::sleep(HOME_RETRY), if staging_due => {}
             command = queue.recv() => match command {
                 Some(Command::Transact { requests, reply }) => {
                     let _ = reply.send(writer.transact(&requests).await);
@@ -198,6 +205,7 @@ async fn drive(
             pushed = home.pushed_after(seen) => match pushed {
                 Ok(next) => {
                     seen = next;
+                    staging_due = true;
                     if let Err(error) = writer.catch_up().await {
                         tracing::warn!(code = %error.code, shard = writer.shard().0, "A seated shard writer did not fold what home forwarded");
                     }
@@ -209,6 +217,46 @@ async fn drive(
                 }
             },
         }
+    }
+}
+
+/// Appends to `writer`'s own stream the staging-root edits home owes its seat and acknowledges them (SHARD-v2 R37, R57 §7).
+///
+/// Home built each edit on its own ground from this owner's durable head and posted it ([`crate::Home::post_staging`]); the seat pulls it
+/// with `StagingWork`, orders it as a control entry of its stream ([`ShardWriter::commit_staging_edit`]) and only then acknowledges
+/// it with `StagingDone`, so the verb that posted it answers once the part is durable at its owner. Delivery is idempotent by
+/// edit: one whose result this root already is lands nothing and is acknowledged (a seat that crashed after its append and before
+/// its acknowledgement, or a reply lost), and one that no longer applies because the root moved is acknowledged without an append
+/// (the verb reads the owner's head and refuses retryably). Any other failure acknowledges what was done and leaves the rest owed.
+pub(super) async fn deliver_staging(writer: &mut ShardWriter, home: &dyn HomeSide) -> Result<usize> {
+    let (shard, epoch) = (writer.shard(), writer.epoch());
+    let work = home.staging_work(shard, epoch).await?;
+    let mut settled = Vec::with_capacity(work.len());
+    let mut failure = None;
+    for delivery in work {
+        let outcome = match delivery.edit() {
+            Ok(edit) => writer.commit_staging_edit(edit).await,
+            Err(error) => Err(error),
+        };
+        match outcome {
+            Ok(()) => settled.push(delivery.id),
+            Err(error) if error.is(&Kind::Conflict(ConflictKind::PublicationMoved)) => settled.push(delivery.id),
+            Err(error) => {
+                failure = Some(error);
+                break;
+            }
+        }
+    }
+    let delivered = settled.len();
+    if !settled.is_empty() {
+        home.staging_done(shard, epoch, settled).await?;
+    }
+    match failure {
+        Some(error) => {
+            tracing::warn!(code = %error.code, shard = shard.0, "A seated shard did not append a staging edit home owes it; it asks again");
+            Err(error)
+        }
+        None => Ok(delivered),
     }
 }
 

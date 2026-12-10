@@ -6889,8 +6889,8 @@ class ShellTests(unittest.TestCase):
             ("a part a split left whole at two owners is fixed until it settles (SHARD-v2 R37, R57 §7)",
              "if *shard != custodian && directory.held_part(meta.staging_root(), id, &key).await?.is_some() {", ("if false {",)),
             ("a staged edit's pages are published before the edit is ordered (SHARD-v2 R37)",
-             "        if let Some(edit) = edit {\n            ground.pages.finish().await?;\n            writer.commit_staging_edit(edit).await?;",
-             ("        if let Some(edit) = edit {\n            writer.commit_staging_edit(edit).await?;",)),
+             "            Some(edit) => {\n                ground.pages.finish().await?;\n                self.commit_edits(vec![(custodian, edit)], buffers).await?;",
+             ("            Some(edit) => {\n                self.commit_edits(vec![(custodian, edit)], buffers).await?;",)),
             ("a shard's staging edit installs only over the root it was built over (SHARD-v2 R37)",
              "if held != edit.predecessor {", ("if false {",)),
             ("a replay folds the staging edits of the shard's own stream (SHARD-v2 R37)",
@@ -6910,6 +6910,76 @@ class ShellTests(unittest.TestCase):
              "if !self.is_sharded() && self.options.shards.get() != 1 {", ("if self.options.shards.get() != 1 {",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_a_remote_owner_stages_through_its_seat_and_home_never_calls_a_seat(self):
+        # SHARD-v2 R37, R57 §7 (remote-staging): rtdb.shard.v1 is seat-to-home only, so home builds each Stage and Abandon edit of an
+        # owner seated on another node, posts it to the seat's staging mail, and the seat pulls it, appends it to its own stream and
+        # only then acknowledges it. Delivery is idempotent by edit; the verb answers when the owner's durable head holds the result.
+        shell = "staged-remote"
+        mail = "rust/crates/shard/src/home/staging_mail.rs"
+        for law, original, mutants in (
+            ("a seat pulls and acknowledges staging edits only under the epoch home's placement seats it at, and any other seat is refused stale (SHARD-v2 R37, V9)",
+             "if shard == ShardId::HOME || placement.epoch(shard) != Some(epoch) || placement.seat_of(shard).is_none() {",
+             ("if placement.epoch(shard) != Some(epoch) || placement.seat_of(shard).is_none() {",
+              "if shard == ShardId::HOME || placement.epoch(shard) != Some(epoch + 1) || placement.seat_of(shard).is_none() {",
+              "if shard == ShardId::HOME || placement.epoch(shard) != Some(epoch) {")),
+            ("an edit posted twice is pending once: its delivery is named by the digest of its entry (SHARD-v2 R37)",
+             "if !queue.iter().any(|held| held.id == work.id) {", ("if true {", "if queue.is_empty() {")),
+            ("a seat's acknowledgement settles only the edits it names, and an id already settled is settled again (SHARD-v2 R37)",
+             "queue.retain(|held| !ids.contains(&held.id));", ("queue.clear();", "queue.retain(|held| ids.contains(&held.id));")),
+            ("a verb that waits for its seat is released only when no pending edit carries its id, and refuses busy after the wait (SHARD-v2 R37)",
+             "self.staging_mail.until(shard, |pending| !pending.iter().any(|held| held.id == id)).await",
+             ("Ok(())", "self.staging_mail.until(shard, |pending| pending.iter().any(|held| held.id == id)).await")),
+            ("a posted edit wakes the seats that pull it (SHARD-v2 R4, R37)",
+             "        self.pushed.send_modify(|count| *count = count.wrapping_add(1));\n        Ok(id)", ("        Ok(id)",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+        for law, original, mutants in (
+            ("a seat acknowledges a staging edit only after it appended it to its own stream, and an edit that no longer applies is settled without an append (SHARD-v2 R37)",
+             "Ok(edit) => writer.commit_staging_edit(edit).await,", ("Ok(_) => Ok(()),",)),
+            ("a seat acknowledges a staging edit only after it appended it to its own stream, and an edit that no longer applies is settled without an append (SHARD-v2 R37)",
+             "Err(error) if error.is(&Kind::Conflict(ConflictKind::PublicationMoved)) => settled.push(delivery.id),",
+             ("Err(_) => settled.push(delivery.id),", "Err(error) if error.is(&Kind::Conflict(ConflictKind::PublicationMoved)) => {}")),
+            ("a seat acknowledges a staging edit only after it appended it to its own stream, and an edit that no longer applies is settled without an append (SHARD-v2 R37)",
+             "            Err(error) => {\n                failure = Some(error);\n                break;",
+             ("            Err(_) => {\n                break;",)),
+            ("a seat acknowledges what it settled before it reports a failure, so a delivery that landed is never owed twice (SHARD-v2 R37)",
+             "home.staging_done(shard, epoch, settled).await?;", ("drop(settled);",)),
+            ("a seat pulls what home owes it on start and at every wake, and asks again after a failed delivery (SHARD-v2 R37)",
+             "let mut staging_due = true;", ("let mut staging_due = false;",)),
+            ("a seat pulls what home owes it on start and at every wake, and asks again after a failed delivery (SHARD-v2 R37)",
+             "staging_due = deliver_staging(&mut writer, home.as_ref()).await.is_err();",
+             ("let _ = deliver_staging(&mut writer, home.as_ref()).await;",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+        for law, original, mutants in (
+            ("an edit for an owner seated on another node is posted to its seat, never appended from here, and the verb waits for the seat (SHARD-v2 R37, R4)",
+             "let id = self.home.post_staging(shard, &edit)?;", ("let id = [0u8; 32];",)),
+            ("a verb answers only once the owner's durable head holds the edit's result: a seat settles an edit that no longer applied too (SHARD-v2 R37)",
+             "self.home.staging_settled(shard, id).await?;", ("let _ = id;",)),
+            ("a verb answers only once the owner's durable head holds the edit's result: a seat settles an edit that no longer applied too (SHARD-v2 R37)",
+             "if reads.durable_head(shard).await?.head.meta.staging_root() != &edit.next {", ("if false {",)),
+            ("an edit is built over an owner's head only once its seat appended every edit home posted it (SHARD-v2 R37)",
+             "            self.home.staging_drained(shard).await?;\n", ("",)),
+            ("an Abandon's pages are published before any owner's release is ordered or posted (SHARD-v2 R37)",
+             "        if !edits.is_empty() {\n            ground.pages.finish().await?;\n        }\n", ("",)),
+            ("an owner that runs neither here nor on its seat is refused retryably, never skipped (SHARD-v2 R37)",
+             "if !self.seated_elsewhere(shard) {", ("if false {",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+        for law, original, mutants in (
+            ("only the writer of a shard pulls the staging edits home owes it (SHARD-v2 R37, R4)",
+             "q: pb::StagingWorkRequest) -> Result<pb::StagingWorkReply> {\n    role.owns(q.shard)?;",
+             ("q: pb::StagingWorkRequest) -> Result<pb::StagingWorkReply> {\n",)),
+            ("only the writer of a shard acknowledges the staging edits home owes it (SHARD-v2 R37, R4)",
+             "q: pb::StagingDoneRequest) -> Result<pb::Done> {\n    role.owns(q.shard)?;",
+             ("q: pb::StagingDoneRequest) -> Result<pb::Done> {\n",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+        self.check_forbidden_replacements(
+            shell, "a follower may neither pull nor acknowledge staging edits (SHARD-v2 R37, R4)",
+            "    CUT_TIME, CERTIFY_CUT,\n];",
+            ("    CUT_TIME, CERTIFY_CUT, STAGING_WORK,\n];", "    CUT_TIME, CERTIFY_CUT, STAGING_DONE,\n];"))
 
     def test_the_owners_answers_tile_the_cell_space_at_the_pinned_cut(self):
         shell = "cell-tiling"

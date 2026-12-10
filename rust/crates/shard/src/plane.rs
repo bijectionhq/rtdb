@@ -232,7 +232,8 @@ impl Plane for ShardPlane {
     async fn publication(
         &self, core: &mut WriterCore, ground: rtdb_writer::publication::StagingGround, op: rtdb_writer::publication::PublicationOp,
     ) -> Result<rtdb_writer::publication::PublicationAnswer> {
-        core.sharded_or_refuse()?.publication(ground, op).await
+        let buffers = Arc::clone(&core.buffers);
+        core.sharded_or_refuse()?.publication(ground, op, buffers).await
     }
 
     async fn call(&self, core: &mut WriterCore, request: PlaneRequest) -> Result<PlaneAnswer> {

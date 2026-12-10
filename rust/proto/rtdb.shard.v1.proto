@@ -544,6 +544,34 @@ message PublishShardRootReply {
   rtdb.error.v1.Error error = 15;
 }
 
+// SHARD-v2 R37, R57 section 7, additive: the staging mail. A Stage or an Abandon of a part whose owner is seated on another node
+// is built by home on its own ground and owed to that seat, which pulls it (home never calls a seat), appends it to its own
+// stream and acknowledges it. An edit is named by the digest of its entry, so a delivery repeated after a lost reply or a seat
+// that crashed before it acknowledged lands once.
+message StagingEdit {
+  // The digest naming the edit.
+  bytes id = 1;
+  // The history entry (rtdb_history) carrying one StagingRootEdit section.
+  bytes sections = 2;
+}
+
+message StagingWorkRequest {
+  uint32 shard = 1;
+  uint64 epoch = 2;
+}
+
+message StagingWorkReply {
+  repeated StagingEdit edits = 1;
+  rtdb.error.v1.Error error = 15;
+}
+
+// Acknowledges the edits named by id: each was appended to the shard's own stream, or no longer applies to its root.
+message StagingDoneRequest {
+  uint32 shard = 1;
+  uint64 epoch = 2;
+  repeated bytes ids = 3;
+}
+
 service ShardPort {
   rpc Grant(GrantRequest) returns (GrantReply);
   rpc GrantBatch(GrantBatchRequest) returns (GrantBatchReply);
@@ -587,4 +615,7 @@ service ShardPort {
   rpc Reserve(ReserveRequest) returns (ReserveReply);
   rpc CheckTurn(CheckTurnRequest) returns (CheckTurnReply);
   rpc EndTurn(EndTurnRequest) returns (Done);
+  // SHARD-v2 R37, R57 section 7: the staging mail. Additive.
+  rpc StagingWork(StagingWorkRequest) returns (StagingWorkReply);
+  rpc StagingDone(StagingDoneRequest) returns (Done);
 }

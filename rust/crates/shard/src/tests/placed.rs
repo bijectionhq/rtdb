@@ -81,16 +81,26 @@ pub(super) fn anchored(writer: &ShardWriter, mut request: ShardRequest) -> Shard
 pub(super) async fn defined() -> (Database, ShardWriter, ShardWriter) {
     let database = Database::new();
     database.home.place(vec![quarter(0x80)], ShardId(2), 1).await.unwrap();
+    let (home, two) = defined_over(&database, None).await;
+    (database, home, two)
+}
+
+/// [`defined`] over a `database` whose shard 2 is already placed: its writer runs on `port` where one is given (an owner whose stream
+/// lives in a database of its own, as a seat's does), else on the in-process port.
+pub(super) async fn defined_over(database: &Database, port: Option<Arc<dyn ShardPort>>) -> (ShardWriter, ShardWriter) {
     let registry = Arc::new(super::executor::Registry::default());
     let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await;
     registry.join(&mut home);
     home.catch_up().await.unwrap();
     let define = typed(&home, 1, Vec::new(), vec![adapter::Mutation::Define(definition())]);
     assert!(applied(&judged(&mut home, define).await), "home decides the definition, which declares the placement");
-    let mut two = database.writer(ShardId(2), 1).await;
+    let mut two = match port {
+        Some(port) => database.writer_on(ShardId(2), 1, port).await,
+        None => database.writer(ShardId(2), 1).await,
+    };
     registry.join(&mut two);
     two.catch_up().await.unwrap();
-    (database, home, two)
+    (home, two)
 }
 
 #[tokio::test]

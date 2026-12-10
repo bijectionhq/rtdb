@@ -68,6 +68,7 @@ mod mark;
 mod own;
 mod read_leases;
 mod reservations;
+mod staging_mail;
 mod times;
 
 pub use mark::{ATTACH_TTL, Attached, MARK_BACKSTOP, MARK_FULL_EVERY};
@@ -75,6 +76,7 @@ pub use own::{LEASE_MICROS, LEASE_VERSIONS, SHARD_LEASE_DUE};
 pub use cursor_holds::Standing;
 pub use read_leases::{READ_LEASE_MAX, READ_LEASE_TTL};
 pub use reservations::TurnOrder;
+pub use staging_mail::{STAGING_WAIT, StagingWork};
 
 /// Home's runtime for one database: shard 0, the owner of `HOME` and of every global record.
 pub struct Home {
@@ -98,6 +100,8 @@ pub struct Home {
     /// Signalled when a shard seated on another node published a root home's root of roots does not list yet
     /// ([`Home::publish_shard_root`]): the sharded runtime's flush pipeline publishes it ([`Home::roots_unlisted`]).
     roots_due: Arc<Notify>,
+    /// The staging-root edits home owes the seats of owners on other nodes (SHARD-v2 R37, R57 §7).
+    staging_mail: staging_mail::StagingMail,
 }
 
 struct HomeState {
@@ -683,6 +687,7 @@ impl Home {
             applied: watch::channel(0).0,
             backstop_micros: AtomicU64::new(u64::try_from(MARK_BACKSTOP.as_micros()).unwrap_or(u64::MAX)),
             roots_due: Arc::new(Notify::new()),
+            staging_mail: staging_mail::StagingMail::default(),
         })
     }
 

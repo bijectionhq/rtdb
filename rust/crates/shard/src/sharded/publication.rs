@@ -11,70 +11,131 @@
 //!   at home settles at home as at N = 1.
 //! - **Abandon** releases each holding owner's parts under a receipt that names the whole manifest.
 //!
-//! Every owner is read here, so every shard that owns cells must run its writer in this process: a shard seated on another node
-//! may hold parts, and the verb is refused there until its seat stages and settles (the seated relay is not built yet).
+//! **Owners on other nodes.** Every owner is read here, at its head: an owner whose writer runs in this process at its writer's,
+//! one seated on another node at its durable head ([`crate::ParticipantHeads`]), as a coordinator reads a participant. `rtdb.shard.v1`
+//! is seat-to-home only, so home never calls a seat: a Stage or an Abandon edit that home builds on its own ground for such an
+//! owner is posted to the seat's staging mail ([`crate::Home::post_staging`]), which the seat pulls, appends to its own stream and
+//! acknowledges (`StagingWork`, `StagingDone`); the verb answers once the seat did, after reading the owner's head again. A
+//! Publish's settlement of such an owner is built from its head and installed by the `Xact`'s copy, as for any participant.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
+use rtdb_fold_persisted::{head::HeadState, history::StagingRootEdit};
 use rtdb_format::log_record::shard::ShardId;
+use rtdb_unit_store::cache::BufferPool;
 use rtdb_tx::{publication::{Part, PartKey, PublicationId}, transact::Receipt};
 use rtdb_typed::submit::HistoryWindow;
 use rtdb_value::{error::{Anomaly, Result}, hash::Digest, labels::DecisionVisibility, timestamp::Timestamp};
 use rtdb_writer::publication::{Holding, PublicationAnswer, PublicationOp, StagedPart, StagingGround, manifest_across};
 use tokio::sync::oneshot;
 
-use super::Sharded;
-use crate::{ShardRequest, lane::Reply};
+use super::{AtRestHome, Sharded};
+use crate::{DatabaseHeads, HomeView, ParticipantHeads, ShardRequest, StreamTail, lane::Reply};
 
 fn moved(message: &'static str) -> Anomaly { Anomaly::from_code(rtdb_writer::errors::STAGING_ROOT_MOVED, message) }
 
 impl Sharded {
-    /// Runs `op` over writers at rest with `ground`, the staging ground the writer supplied for it.
-    pub(crate) async fn publication(&mut self, ground: StagingGround, op: PublicationOp) -> Result<PublicationAnswer> {
+    /// Runs `op` over writers at rest with `ground`, the staging ground the writer supplied for it; `buffers` are the writer's, which
+    /// read an owner seated on another node at its durable head.
+    pub(crate) async fn publication(&mut self, ground: StagingGround, op: PublicationOp, buffers: Arc<BufferPool>) -> Result<PublicationAnswer> {
         self.rest().await?;
-        self.require_owners_here()?;
         match op {
-            PublicationOp::Stage { id, key, expected, part } => self.stage_part(&ground, &id, key, expected, part).await.map(PublicationAnswer::Staged),
+            PublicationOp::Stage { id, key, expected, part } => {
+                self.stage_part(&ground, &buffers, &id, key, expected, part).await.map(PublicationAnswer::Staged)
+            }
             PublicationOp::Abandon { id, manifest, witnessed_lo, expires_at } => {
-                self.abandon_across(&ground, &id, manifest, witnessed_lo, expires_at).await.map(PublicationAnswer::Abandoned)
+                self.abandon_across(&ground, &buffers, &id, manifest, witnessed_lo, expires_at).await.map(PublicationAnswer::Abandoned)
             }
             PublicationOp::Publish { id, manifest, tail, within, visibility, expiry } => {
-                self.publish_across(&ground, &id, manifest, tail, within, visibility, expiry).await.map(PublicationAnswer::Published)
+                self.publish_across(&ground, &buffers, &id, manifest, tail, within, visibility, expiry).await.map(PublicationAnswer::Published)
             }
         }
     }
 
-    /// Every shard that owns cells, and home, runs its writer here: the owners a staged publication may live at.
-    fn require_owners_here(&self) -> Result<()> {
+    /// Reads the owners that run on other nodes as a follower reads a shard: through their own databases at their durable ends,
+    /// with home's head at rest.
+    fn remote_heads(&self, buffers: &Arc<BufferPool>) -> Result<DatabaseHeads> {
+        let head = self.home_head().ok_or_else(|| moved("Home's writer runs while shards do"))?;
+        let tail: Arc<dyn StreamTail> = Arc::clone(&self.log) as Arc<dyn StreamTail>;
+        let view = Arc::new(AtRestHome { head, tail }) as Arc<dyn HomeView>;
+        Ok(DatabaseHeads::new(Arc::clone(&self.own), view, Arc::clone(&self.memory), Arc::clone(buffers)))
+    }
+
+    /// The head of every owner a staged part may live at: home and every shard that owns cells. An owner whose writer runs here is
+    /// read at its writer's head; one seated on another node at its durable head, once its seat has appended every edit home
+    /// posted it, so an edit is built over a root that holds them. An owner running nowhere is refused retryably.
+    async fn heads(&self, buffers: &Arc<BufferPool>) -> Result<BTreeMap<ShardId, HeadState>> {
         let placement = self.home.placement();
-        let owners = placement.shards().filter(|shard| !placement.ranges_of(*shard).is_empty()).chain([ShardId::HOME]);
+        let owners: BTreeSet<ShardId> =
+            placement.shards().filter(|shard| !placement.ranges_of(*shard).is_empty()).chain([ShardId::HOME]).collect();
+        let mut heads = BTreeMap::new();
+        let mut remote: Option<DatabaseHeads> = None;
         for shard in owners {
-            if !self.writers.contains_key(&shard) {
-                return Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED,
-                    "A shard seated on another node may hold staged parts; its seat does not stage or settle them yet")
+            if let Some(writer) = self.writers.get(&shard) {
+                heads.insert(shard, writer.head().clone());
+                continue;
+            }
+            if !self.seated_elsewhere(shard) {
+                return Err(moved("A shard that owns cells runs neither here nor on its seat").with_context("shard", shard.0.into()));
+            }
+            self.home.staging_drained(shard).await?;
+            let reads = match remote.take() {
+                Some(reads) => reads,
+                None => self.remote_heads(buffers)?,
+            };
+            heads.insert(shard, reads.durable_head(shard).await?.head);
+            remote = Some(reads);
+        }
+        Ok(heads)
+    }
+
+    /// What each owner holds of `id`, read at its root.
+    async fn holdings(ground: &StagingGround, heads: &BTreeMap<ShardId, HeadState>, id: &PublicationId) -> Result<BTreeMap<ShardId, Holding>> {
+        let directory = ground.directory();
+        let mut holdings = BTreeMap::new();
+        for (shard, head) in heads {
+            holdings.insert(*shard, directory.holding(head.meta.staging_root(), id).await?);
+        }
+        Ok(holdings)
+    }
+
+    /// Orders each owner's `edits`: an owner whose writer runs here appends its edit to its stream; one seated on another node has
+    /// it posted to its seat's staging mail, and every post is waited on together. A seat acknowledges an edit it appended and one
+    /// that no longer applied to its root, so the owner's durable head is read again and must hold the edit's result.
+    async fn commit_edits(&mut self, edits: Vec<(ShardId, StagingRootEdit)>, buffers: &Arc<BufferPool>) -> Result<()> {
+        let mut posted = Vec::new();
+        for (shard, edit) in edits {
+            match self.writers.get_mut(&shard) {
+                Some(writer) => writer.commit_staging_edit(edit).await?,
+                None => {
+                    let id = self.home.post_staging(shard, &edit)?;
+                    posted.push((shard, id, edit));
+                }
+            }
+        }
+        if posted.is_empty() {
+            return Ok(());
+        }
+        let reads = self.remote_heads(buffers)?;
+        for (shard, id, edit) in posted {
+            self.home.staging_settled(shard, id).await?;
+            if reads.durable_head(shard).await?.head.meta.staging_root() != &edit.next {
+                return Err(moved("The owner's staged-publication directory moved before its seat appended the edit")
                     .with_context("shard", shard.0.into()));
             }
         }
         Ok(())
     }
 
-    /// What each owner holds of `id`, read at its root.
-    async fn holdings(&self, ground: &StagingGround, id: &PublicationId) -> Result<BTreeMap<ShardId, Holding>> {
-        let directory = ground.directory();
-        let mut holdings = BTreeMap::new();
-        for (shard, writer) in &self.writers {
-            holdings.insert(*shard, directory.holding(writer.head().meta.staging_root(), id).await?);
-        }
-        Ok(holdings)
-    }
-
     async fn stage_part(
-        &mut self, ground: &StagingGround, id: &PublicationId, key: PartKey, expected: Option<Digest>, part: Part,
+        &mut self, ground: &StagingGround, buffers: &Arc<BufferPool>, id: &PublicationId, key: PartKey, expected: Option<Digest>, part: Part,
     ) -> Result<StagedPart> {
         let custodian = crate::part_custodian(&self.home.placement(), key.cell);
         let directory = ground.directory();
-        for (shard, writer) in &self.writers {
-            let meta = &writer.head().meta;
+        let heads = self.heads(buffers).await?;
+        for (shard, head) in &heads {
+            let meta = &head.meta;
             // A late Stage of an abandoned publication is refused while any owner retains its receipt, as at one owner.
             if directory.retains_abandonment(meta.staging_root(), id, meta.witnessed_lo()).await? {
                 return Err(moved("The publication was abandoned"));
@@ -83,21 +144,26 @@ impl Sharded {
                 return Err(moved("A part a split left whole at two owners is fixed until its publication settles"));
             }
         }
-        let writer = self.writers.get_mut(&custodian).ok_or_else(|| moved("No writer of the part's owner runs here"))?;
-        let head = writer.head().clone();
+        let head = heads.get(&custodian).ok_or_else(|| moved("No writer of the part's owner runs"))?;
         let (staged, edit) = directory.stage(head.meta.staging_root(), id, key, expected, part, ground.limit, head.meta.witnessed_lo()).await?;
-        if let Some(edit) = edit {
-            ground.pages.finish().await?;
-            writer.commit_staging_edit(edit).await?;
-        }
-        let manifest = manifest_across(&self.holdings(ground, id).await?)?.ok_or_else(|| moved("The staged part is no longer held"))?;
+        let heads = match edit {
+            Some(edit) => {
+                ground.pages.finish().await?;
+                self.commit_edits(vec![(custodian, edit)], buffers).await?;
+                self.heads(buffers).await?
+            }
+            None => heads,
+        };
+        let manifest = manifest_across(&Self::holdings(ground, &heads, id).await?)?.ok_or_else(|| moved("The staged part is no longer held"))?;
         Ok(StagedPart { part: staged.part, manifest })
     }
 
     async fn abandon_across(
-        &mut self, ground: &StagingGround, id: &PublicationId, manifest: Digest, witnessed_lo: Timestamp, expires_at: Timestamp,
+        &mut self, ground: &StagingGround, buffers: &Arc<BufferPool>, id: &PublicationId, manifest: Digest, witnessed_lo: Timestamp,
+        expires_at: Timestamp,
     ) -> Result<u64> {
-        let holdings = self.holdings(ground, id).await?;
+        let heads = self.heads(buffers).await?;
+        let holdings = Self::holdings(ground, &heads, id).await?;
         let directory = ground.directory();
         let mut retry = false;
         for holding in holdings.values() {
@@ -118,19 +184,17 @@ impl Sharded {
         if !edits.is_empty() {
             ground.pages.finish().await?;
         }
-        for (shard, edit) in edits {
-            let writer = self.writers.get_mut(&shard).ok_or_else(|| moved("No writer of the part's owner runs here"))?;
-            writer.commit_staging_edit(edit).await?;
-        }
+        self.commit_edits(edits, buffers).await?;
         Ok(released)
     }
 
     #[allow(clippy::too_many_arguments)]
     async fn publish_across(
-        &mut self, ground: &StagingGround, id: &PublicationId, manifest: Digest, tail: Option<Part>, within: Option<HistoryWindow>,
-        visibility: DecisionVisibility, expiry: Option<Timestamp>,
+        &mut self, ground: &StagingGround, buffers: &Arc<BufferPool>, id: &PublicationId, manifest: Digest, tail: Option<Part>,
+        within: Option<HistoryWindow>, visibility: DecisionVisibility, expiry: Option<Timestamp>,
     ) -> Result<Receipt> {
-        let holdings = self.holdings(ground, id).await?;
+        let heads = self.heads(buffers).await?;
+        let holdings = Self::holdings(ground, &heads, id).await?;
         let home = self.writers.get(&ShardId::HOME).map(|writer| writer.head().clone())
             .ok_or_else(|| moved("Home's writer runs while shards do"))?;
         let request = ground.directory().prepare_publish_across(
@@ -145,7 +209,9 @@ impl Sharded {
         // The pages of every owner's settlement are opened by the share that installs them: their keyring is published first.
         ground.pages.finish().await?;
         // The owners the decision involves: every owner its rows land at, and every owner that settles. A publication all of
-        // whose parts and rows lie at home is home's own decision, settled at home's view as at N = 1.
+        // whose parts and rows lie at home is home's own decision, settled at home's view as at N = 1. An owner seated on another
+        // node is a participant like any: its settlement was built over its durable head, and the coordinator judges it at that
+        // owner's `v - 1` and installs it by the owner's copy of the `Xact`.
         let placement = home.meta.shard_placement();
         let settling: BTreeSet<ShardId> = request.owner_settlements().map(|owners| owners.keys().copied().collect()).unwrap_or_default();
         let involved: BTreeSet<ShardId> = crate::writer::row_cells(&request, &home).into_iter()

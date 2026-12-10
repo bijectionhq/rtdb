@@ -18,6 +18,7 @@
 //! | `mark`, `register` | §3 on-demand Mark, lease registration | a Mark is keyed by its `w`; a registration is a TTL lease, so a lost reply leaks one that expires |
 //! | `take_read_lease`, `renew_read_lease`, `release_read_lease`, `read_floor` | ix-interface 2, A21: a pinned cut's retention on an owner its reader cannot pin in memory | a lease is a TTL lease with a maximum, so a lost reply leaks one that expires; a renewal and a release name its id; `read_floor` is a read |
 //! | `publish_shard_root` | R4 root publication: a seated shard's flushed root reaches home's root of roots | keyed by the root, monotone; only at the current seat epoch |
+//! | `staging_work`, `staging_done` | R37 staging mail: the staging-root edits home built on its own ground for an owner seated here, pulled and acknowledged after the seat appended them to its own stream | an edit is named by its digest: posting twice is one post, a delivery repeated after a lost reply or a crash before the acknowledgement lands once, an acknowledgement of a settled edit finds nothing |
 //! | `reserve`, `check_turn`, `finish_turn` | R40: home's durable reservation book: a turn reserved (once: a repeat would issue a second), the earlier live turns a decision yields to with their footprints, a settled attempt's turn ended | `reserve` is made once and a lost reply leaves the turn to lapse; `check_turn` lapses what passed and answers the same on a repeat; `finish_turn` is idempotent. The decision's rows never cross: its owner judges its candidate against the rivals ([`HomeSide::order_turn`]) |
 //! | `attach`, `registered`, `census_fence`, `home_epoch`, `pushed`, `pushed_after` | §7 beacon and registration of a home epoch, wake-ups | reads, set-inserts and monotone raises |
 //!
@@ -43,7 +44,7 @@ use rtdb_value::{coord::{Version, WriterEpoch}, error::{Anomaly, Kind, Result, U
 use tokio::sync::OnceCell;
 use uuid::Uuid;
 
-use super::home::Home;
+use super::home::{Home, StagingWork};
 use super::home_log::HomeLog;
 use super::own_log::ShardDatabases;
 use super::port::{
@@ -292,6 +293,14 @@ pub trait HomeSide: Send + Sync {
     /// a repeat after a lost reply answers what the first did. Answers whether home's root of roots lists a root at least
     /// as new already.
     async fn publish_shard_root(&self, shard: ShardId, epoch: u64, root: ShardRoot) -> Result<bool>;
+    /// The staging-root edits home owes `shard`'s seat under `epoch` (SHARD-v2 R37, R57 §7), in order: a Stage or an Abandon of a
+    /// part at this owner, which home built on its own ground from the owner's durable head. Every edit not yet acknowledged is
+    /// handed again, so a reply lost or a seat that crashed before it acknowledged is repeated, and the seat's append of an edit
+    /// whose result its root already is lands nothing. A seat that does not hold the shard's epoch is refused `stale`.
+    async fn staging_work(&self, shard: ShardId, epoch: u64) -> Result<Vec<StagingWork>>;
+    /// Acknowledges the edits `ids` of [`HomeSide::staging_work`]: each was appended to the shard's own stream, or no longer
+    /// applies to its root. An id already settled is settled again.
+    async fn staging_done(&self, shard: ShardId, epoch: u64, ids: Vec<rtdb_value::hash::Digest>) -> Result<()>;
 }
 
 /// Home in the same process: every call is lossless and its key is ignored.
@@ -402,6 +411,10 @@ impl HomeSide for LocalHome {
     }
     async fn publish_shard_root(&self, shard: ShardId, epoch: u64, root: ShardRoot) -> Result<bool> {
         self.0.publish_shard_root(shard, epoch, root)
+    }
+    async fn staging_work(&self, shard: ShardId, epoch: u64) -> Result<Vec<StagingWork>> { self.0.staging_work(shard, epoch) }
+    async fn staging_done(&self, shard: ShardId, epoch: u64, ids: Vec<rtdb_value::hash::Digest>) -> Result<()> {
+        self.0.staging_done(shard, epoch, &ids)
     }
 }
 
@@ -602,6 +615,10 @@ impl HomeSide for HomeEndpoint {
     async fn publish_shard_root(&self, shard: ShardId, epoch: u64, root: ShardRoot) -> Result<bool> {
         self.local.publish_shard_root(shard, epoch, root).await
     }
+    async fn staging_work(&self, shard: ShardId, epoch: u64) -> Result<Vec<StagingWork>> { self.local.staging_work(shard, epoch).await }
+    async fn staging_done(&self, shard: ShardId, epoch: u64, ids: Vec<rtdb_value::hash::Digest>) -> Result<()> {
+        self.local.staging_done(shard, epoch, ids).await
+    }
 }
 
 /// Repeats a call whose reply was lost ([`is_peer_lost`]), `attempts` times at most, with the same arguments and so the
@@ -722,6 +739,12 @@ impl<H: HomeSide> HomeSide for Resending<H> {
     async fn registered(&self, shard: ShardId) -> Result<()> { resending(self.attempts, || self.inner.registered(shard)).await }
     async fn publish_shard_root(&self, shard: ShardId, epoch: u64, root: ShardRoot) -> Result<bool> {
         resending(self.attempts, || self.inner.publish_shard_root(shard, epoch, root.clone())).await
+    }
+    async fn staging_work(&self, shard: ShardId, epoch: u64) -> Result<Vec<StagingWork>> {
+        resending(self.attempts, || self.inner.staging_work(shard, epoch)).await
+    }
+    async fn staging_done(&self, shard: ShardId, epoch: u64, ids: Vec<rtdb_value::hash::Digest>) -> Result<()> {
+        resending(self.attempts, || self.inner.staging_done(shard, epoch, ids.clone())).await
     }
 }
 
@@ -903,5 +926,11 @@ impl HomeSide for LossyHome {
     async fn registered(&self, shard: ShardId) -> Result<()> { lossy!(self, "registered", self.inner.registered(shard)) }
     async fn publish_shard_root(&self, shard: ShardId, epoch: u64, root: ShardRoot) -> Result<bool> {
         lossy!(self, "publish_shard_root", self.inner.publish_shard_root(shard, epoch, root))
+    }
+    async fn staging_work(&self, shard: ShardId, epoch: u64) -> Result<Vec<StagingWork>> {
+        lossy!(self, "staging_work", self.inner.staging_work(shard, epoch))
+    }
+    async fn staging_done(&self, shard: ShardId, epoch: u64, ids: Vec<rtdb_value::hash::Digest>) -> Result<()> {
+        lossy!(self, "staging_done", self.inner.staging_done(shard, epoch, ids))
     }
 }

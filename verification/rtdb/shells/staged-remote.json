@@ -1,0 +1,55 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/home/staging_mail.rs"
+      ],
+      "require": {
+        "a seat pulls and acknowledges staging edits only under the epoch home's placement seats it at, and any other seat is refused stale (SHARD-v2 R37, V9)": "if shard == ShardId::HOME \\|\\| placement\\.epoch\\(shard\\) != Some\\(epoch\\) \\|\\| placement\\.seat_of\\(shard\\)\\.is_none\\(\\) \\{\\s*return Err\\(super::super::port::stale",
+        "an edit posted twice is pending once: its delivery is named by the digest of its entry (SHARD-v2 R37)": "if !queue\\.iter\\(\\)\\.any\\(\\|held\\| held\\.id == work\\.id\\) \\{\\s*queue\\.push\\(work\\);",
+        "a seat's acknowledgement settles only the edits it names, and an id already settled is settled again (SHARD-v2 R37)": "queue\\.retain\\(\\|held\\| !ids\\.contains\\(&held\\.id\\)\\);",
+        "a verb that waits for its seat is released only when no pending edit carries its id, and refuses busy after the wait (SHARD-v2 R37)": "self\\.staging_mail\\.until\\(shard, \\|pending\\| !pending\\.iter\\(\\)\\.any\\(\\|held\\| held\\.id == id\\)\\)\\.await",
+        "a posted edit wakes the seats that pull it (SHARD-v2 R4, R37)": "self\\.staging_mail\\.post\\(shard, work\\);\\s*self\\.pushed\\.send_modify\\(\\|count\\| \\*count = count\\.wrapping_add\\(1\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/seated.rs"
+      ],
+      "require": {
+        "a seat acknowledges a staging edit only after it appended it to its own stream, and an edit that no longer applies is settled without an append (SHARD-v2 R37)": "Ok\\(edit\\) => writer\\.commit_staging_edit\\(edit\\)\\.await,\\s*Err\\(error\\) => Err\\(error\\),\\s*\\};\\s*match outcome \\{\\s*Ok\\(\\(\\)\\) => settled\\.push\\(delivery\\.id\\),\\s*Err\\(error\\) if error\\.is\\(&Kind::Conflict\\(ConflictKind::PublicationMoved\\)\\) => settled\\.push\\(delivery\\.id\\),\\s*Err\\(error\\) => \\{\\s*failure = Some\\(error\\);\\s*break;",
+        "a seat acknowledges what it settled before it reports a failure, so a delivery that landed is never owed twice (SHARD-v2 R37)": "if !settled\\.is_empty\\(\\) \\{\\s*home\\.staging_done\\(shard, epoch, settled\\)\\.await\\?;\\s*\\}",
+        "a seat pulls what home owes it on start and at every wake, and asks again after a failed delivery (SHARD-v2 R37)": "let mut staging_due = true;\\s*loop \\{\\s*if staging_due \\{\\s*staging_due = deliver_staging\\(&mut writer, home\\.as_ref\\(\\)\\)\\.await\\.is_err\\(\\);\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/sharded/publication.rs"
+      ],
+      "require": {
+        "an edit for an owner seated on another node is posted to its seat, never appended from here, and the verb waits for the seat (SHARD-v2 R37, R4)": "None => \\{\\s*let id = self\\.home\\.post_staging\\(shard, &edit\\)\\?;\\s*posted\\.push\\(\\(shard, id, edit\\)\\);\\s*\\}",
+        "a verb answers only once the owner's durable head holds the edit's result: a seat settles an edit that no longer applied too (SHARD-v2 R37)": "self\\.home\\.staging_settled\\(shard, id\\)\\.await\\?;\\s*if reads\\.durable_head\\(shard\\)\\.await\\?\\.head\\.meta\\.staging_root\\(\\) != &edit\\.next \\{\\s*return Err\\(moved",
+        "an edit is built over an owner's head only once its seat appended every edit home posted it (SHARD-v2 R37)": "self\\.home\\.staging_drained\\(shard\\)\\.await\\?;\\s*let reads = match remote\\.take\\(\\)",
+        "an Abandon's pages are published before any owner's release is ordered or posted (SHARD-v2 R37)": "if !edits\\.is_empty\\(\\) \\{\\s*ground\\.pages\\.finish\\(\\)\\.await\\?;\\s*\\}\\s*self\\.commit_edits\\(edits, buffers\\)\\.await\\?;",
+        "an owner that runs neither here nor on its seat is refused retryably, never skipped (SHARD-v2 R37)": "if !self\\.seated_elsewhere\\(shard\\) \\{\\s*return Err\\(moved"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard-api/src/service.rs"
+      ],
+      "require": {
+        "only the writer of a shard pulls the staging edits home owes it (SHARD-v2 R37, R4)": "q: pb::StagingWorkRequest\\) -> Result<pb::StagingWorkReply> \\{\\s*role\\.owns\\(q\\.shard\\)\\?;",
+        "only the writer of a shard acknowledges the staging edits home owes it (SHARD-v2 R37, R4)": "q: pb::StagingDoneRequest\\) -> Result<pb::Done> \\{\\s*role\\.owns\\(q\\.shard\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard-api/src/paths.rs"
+      ],
+      "forbid": {
+        "a follower may neither pull nor acknowledge staging edits (SHARD-v2 R37, R4)": "FOLLOWER_CALLS:\\s*\\[&str;\\s*\\d+\\]\\s*=\\s*\\[[^\\]]*STAGING_(?:WORK|DONE)"
+      }
+    }
+  ]
+}

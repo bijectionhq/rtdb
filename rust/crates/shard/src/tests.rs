@@ -40,6 +40,7 @@ mod reservations;
 mod rowlife;
 mod remote;
 mod remote_peers;
+mod remote_staging;
 mod remote_topology;
 mod seated;
 mod seated_adopt;
