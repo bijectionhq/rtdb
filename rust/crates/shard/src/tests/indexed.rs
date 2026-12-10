@@ -1019,6 +1019,7 @@ async fn an_indexed_selector_without_places_opens_only_the_owners_its_membership
 
     let whole = reads.pin_cut_for_membership(&source, &data, &no_places, None, &member_places, at.0, at).await.unwrap();
     assert_eq!(whole.shards().collect::<Vec<_>>(), [ShardId::HOME, ShardId(1), ShardId(2)], "no places and no group reads the whole table");
+}
 
 /// SHARD-v2 R57 §3.1: a place born split, whose anchor holds no set, is found by its owners' partials and its anchor's first
 /// sample is due and publishes the history. GUESSED fixtures (unrun): `Owners` places `alpha` at shard 1, whose set is dropped
