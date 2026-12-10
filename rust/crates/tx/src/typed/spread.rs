@@ -136,7 +136,7 @@ pub fn reach(snapshot: &Snapshot, submit: &Submit) -> Reach {
                 reach.places.insert(Place::Home);
             }
             Mutation::Put { .. } | Mutation::Delete { .. } | Mutation::Add(_) | Mutation::Erase(_)
-            | Mutation::RowDeadline(_) | Mutation::SweepExpired(_) => {}
+            | Mutation::RowDeadline(_) | Mutation::SweepExpired(_) | Mutation::Retract { .. } => {}
         }
     }
     for add in submit.all_adds() { written.insert(add.table.clone()); }

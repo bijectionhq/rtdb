@@ -43,6 +43,12 @@ Replay applies the recorded effects and verifies the frame's delete scope.
 Compaction's horizon rewrite reclaims the versions the sweep supersedes once their history passes the safe horizon.
 A put or add whose resulting row is already expired at the commit refuses `Expired` (`rtdb.data.v1.Refusal.Expired`, `ConflictKind::Expired`, `ERROR_KIND_CONFLICT_EXPIRED`), and inside `Condition::Adds` the same case is false; `Submit.within` bounds a late write to its window.
 A row-deadline set or move arms only a row present at the commit, in the batch's own overlay at its commit time: a row the batch puts or adds to counts, and one never put, one the batch removes (in either order) or one expired then refuses the batch `RowAbsent` (`rtdb.data.v1.Refusal.RowAbsent`, `ConflictKind::RowAbsent`, `ERROR_KIND_CONFLICT_ROW_ABSENT`).
+`Mutation.retract` names one placed row and a half-open valid-time interval with literal or commit-relative bounds.
+The judge resolves the bounds at ordering and writes a tombstone over the interval when it intersects the row's authorized live slices in the selected arm.
+The tombstone preserves the outer slices with their original data and units, as well as history at cuts preceding the retract.
+A retract covering the commit instant cancels the ordered predecessor's armed deadlines and records those before-images in the normal cancellation receipt.
+For a Program-generation guard, submit an `Unchanged` guard on the exact catalog row by table, place and `_id`, with valid time `All` and the cut at which the Program generation was pinned.
+A change to that catalog record uses the ordinary assertion conflict and its guard ordinal.
 The transaction fold derives row removals from the record's row effects and table declarations, including ordinary deletes and fork-family resolutions.
 The deadline table records row and table clear markers before the batch's own deadline edits, so a replay or restore folds the same removals.
 The typed submit frame records a cancellation for each prior slot at the first selected mutation that removed its row, and `rtdb.data.v1.Applied.cancelled_deadlines` carries the list on the original receipt and retries.

@@ -31,7 +31,7 @@ use crate::{
     read::{self, AdapterOrigin, ReadResult},
     submit::{
         ChangeError, Evidence, ExpiryEntry, Guard, Head, HeldDeadline, Mutation, Predecessor, Refusal, RetainedReceipt,
-        Submit, TableChanges, UnitVersion, Write, DeleteValidTime, SWEEP_PAGE_SIZE,
+        Submit, TableChanges, UnitVersion, Write, SWEEP_PAGE_SIZE,
     },
     witness::{RecordedAnswer, WitnessEvidence, WitnessSelection},
 };
@@ -609,7 +609,7 @@ impl State {
                     self.apply_row(database, table, key, Some(row.clone()), row.valid, at, time, ordinal, erased, delta, changes, feed);
                 }
                 Write::Delete { table, key, valid } => {
-                    let valid = match valid { DeleteValidTime::All => ValidTime::ALWAYS, DeleteValidTime::FromCommit => ValidTime { from: time, to: None } };
+                    let valid = valid.at(time);
                     self.apply_row(database, table, key.clone(), None, valid, at, time, ordinal, erased, delta, changes, feed);
                 }
                 Write::Erase { table, key, versions, units, ends_visible, .. } => {
@@ -891,6 +891,35 @@ mod tests {
         let mut invalid = sealed;
         *invalid.last_mut().unwrap() ^= 1;
         assert_eq!(check(&mut db, 7, invalid), Err(Refusal::InvalidReadWitness));
+    }
+
+    #[test]
+    fn a_retract_preserves_both_outer_slices_and_earlier_system_cuts() {
+        use crate::submit::Instant;
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        let Mutation::Define(mut def) = definition() else { unreachable!() };
+        def.valid_time = true;
+        apply(&mut db, 1, vec![Mutation::Define(def)]);
+        let Mutation::Put { table: written, mut row } = put(1, "fox", b"subject") else { unreachable!() };
+        row.valid_from = Some(Instant::At(1));
+        row.valid_to = Some(Instant::At(15));
+        apply(&mut db, 2, vec![Mutation::Put { table: written, row }]);
+        let before = db.cut().basis.position();
+        let result = apply(&mut db, 3, vec![Mutation::Retract {
+            table: table(), place: b"one".to_vec(), id: vec![1],
+            from: Some(Instant::CommitTime { plus_micros: 2 }), to: Some(Instant::At(10)),
+        }]);
+        assert!(matches!(result, Evidence::Applied { .. }));
+        let valid = |cut, at| {
+            let mut query = text();
+            query.predicate.valid = ValidSelect::At(at);
+            query.shape = Shape::Rows { project: Projection::All, order: Vec::new(), limit: 20, after: None };
+            let read = complete(db.read(&[query], cut, &ReaderScope::Unrestricted, 1 << 20, Timestamp(20))).unwrap();
+            let Answer::Rows { rows, .. } = &read.result.answers[0].answer else { panic!("rows") };
+            rows.len()
+        };
+        assert_eq!((valid(None, 4), valid(None, 5), valid(None, 9), valid(None, 10)), (1, 0, 0, 1));
+        assert_eq!(valid(Some(before), 5), 1);
     }
 
     #[test]

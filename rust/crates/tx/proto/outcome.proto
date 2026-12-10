@@ -813,6 +813,13 @@ message Mutation {
     optional bytes place = 2;
     optional bytes id = 3;
   }
+  message Retract {
+    optional TypedTable table = 1;
+    optional bytes place = 2;
+    optional bytes id = 3;
+    optional Instant from = 4;
+    optional Instant to = 5;
+  }
   // The writer's bounded page of expiry-index entries (transaction.allium SweepExpiredRows).
   message SweepExpired {
     message Entry {
@@ -831,6 +838,7 @@ message Mutation {
     EraseUnits erase = 6;
     RowDeadlineEdit row_deadline = 7;
     SweepExpired sweep_expired = 8;
+    Retract retract = 9;
   }
 }
 
@@ -1139,6 +1147,7 @@ message Write {
     optional TypedTable table = 1;
     optional bytes key = 2;
     bool all_valid_time = 3;
+    optional TypedValidTime valid_interval = 4;
   }
   message Erase {
     optional TypedTable table = 1;

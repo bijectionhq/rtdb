@@ -6854,6 +6854,14 @@ class ShellTests(unittest.TestCase):
     def test_an_expired_row_is_absent_to_every_read_and_decision_and_no_write_lands_one(self):
         shell = "row-expiry"
         for law, original, replacement in (
+            ("a retract chooses only the overlapping live slices at the assigned time and checks their visibility",
+             "judged.require_label(overlay.label_column(table), row)?;", ""),
+            ("an interval delete ends a deadline only if it covers the commit instant",
+             "Write::Delete { valid, .. } if !valid.at(self.commit_time).contains(self.commit_time) => {}",
+             ""),
+            ("replay compares a bounded delete with the selected arm at its assigned time",
+             "&& adapter::Instant::retract_interval(*from, *to, receipt.system_time) == Some(*valid)",
+             ""),
             ("a row is live strictly before its expiry and always without one, by one rule",
              "expires.is_none_or(|expires| expires > at)", "expires.is_none_or(|expires| expires >= at)"),
             ("a row is live strictly before its expiry and always without one, by one rule",

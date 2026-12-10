@@ -419,6 +419,7 @@ rule RefuseDeadlineOnAbsentRow {
 rule RecordDeadlinesCancelledByRowRemoval {
     -- See control-plane.NoDeadlineOutlivesItsRow.
     -- A selected typed mutation that deletes a row, erases its visible version or drops its table cancels every prior slot of each affected row, including fired, unclaimed slots.
+    -- A valid-time tombstone is a deadline removal only when it covers the batch's assigned commit instant.
     -- A remove followed by a recreation ends the prior row's slots before the batch's own deadline edits arm any new ones.
     -- The applied receipt records the cancelled slots at the first mutation removing each row, and retries return the same list.
     -- When a restore rekeys a slot, the receipt names its live event identity while the folded arming still names the original.
@@ -447,6 +448,7 @@ rule JudgeTypedGuards {
     -- A row an erase after since hides counts by the images of its versions, so an erase fails only the guards whose
     -- predicate its rows satisfy; a restore, a new generation or a new definition of the table after since fails every
     -- guard on it.
+    -- A catalog generation uses a point Unchanged guard at its observed cut; a moved catalog row fails through the same assertion conflict.
     when: TypedSubmitJudged(submit)
     requires: submit.absent_match or submit.unchanged_conflict
     ensures:
@@ -516,6 +518,25 @@ rule ApplyBoundedAdd {
     requires: submit.add_out_of_bounds and submit.overflow == refuse
     ensures:
         submit.applied = false
+}
+
+entity BoundedRetraction {
+    submit: TypedSubmit
+    valid_interval: Boolean
+    overlaps_live_slice: Boolean
+    authorized: Boolean
+    tombstone_written: Boolean
+}
+
+rule ApplyBoundedRetract {
+    -- Resolve the half-open valid-time interval at the assigned commit time.
+    -- A retract writes a tombstone only when an authorized live slice of the row in the selected arm overlaps its interval.
+    -- The tombstone preserves the surviving slices and earlier system cuts.
+    -- An interval covering the commit instant ends the removed row's predecessor deadlines.
+    -- A deadline edit in the batch sees the resulting row at the commit instant.
+    when: BoundedRetractionJudged(retract)
+    ensures:
+        retract.tombstone_written = retract.valid_interval and retract.overlaps_live_slice and retract.authorized and retract.submit.applied
 }
 
 rule DefineTypedTable {

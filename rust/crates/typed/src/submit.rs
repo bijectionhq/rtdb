@@ -150,6 +150,21 @@ pub enum Instant {
     CommitTime { plus_micros: i64 },
 }
 
+impl Instant {
+    pub fn at_commit(self, time: Timestamp) -> i64 {
+        match self {
+            Self::At(micros) => micros,
+            Self::CommitTime { plus_micros } => time.0.saturating_add(plus_micros),
+        }
+    }
+
+    pub fn retract_interval(from: Option<Self>, to: Option<Self>, time: Timestamp) -> Option<crate::model::ValidTime> {
+        let from = from.map_or(i64::MIN, |bound| bound.at_commit(time));
+        let to = to.map(|bound| bound.at_commit(time));
+        (from < to.unwrap_or(i64::MAX)).then_some(crate::model::ValidTime { from, to })
+    }
+}
+
 /// One row version to write.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct PutRow {
@@ -234,6 +249,8 @@ pub enum Mutation {
     RowDeadline(RowDeadlineEdit),
     /// A page of the writer's expiry sweep (transaction.allium `SweepExpiredRows`).
     SweepExpired(Vec<ExpiryEntry>),
+    /// Retract the visible slices of a row in a valid-time interval resolved at ordering.
+    Retract { table: TableName, place: Vec<u8>, id: Vec<u8>, from: Option<Instant>, to: Option<Instant> },
 }
 
 /// The receipt scope reserved for system sweeps. Guest principals are derived by [`principal_digest`].
@@ -423,7 +440,8 @@ impl Submit {
         for op in self.all_ops() {
             match op {
                 Mutation::Define(def) | Mutation::DefineGoverned { def, .. } => { tables.insert(def.table.clone()); }
-                Mutation::DropTable { table, .. } | Mutation::Put { table, .. } | Mutation::Delete { table, .. } => { tables.insert(table.clone()); }
+                Mutation::DropTable { table, .. } | Mutation::Put { table, .. } | Mutation::Delete { table, .. }
+                | Mutation::Retract { table, .. } => { tables.insert(table.clone()); }
                 Mutation::SweepExpired(entries) => tables.extend(entries.iter().map(|entry| entry.table.clone())),
                 Mutation::Add(_) | Mutation::Erase(_) | Mutation::RowDeadline(_) => {}
             }
@@ -466,7 +484,8 @@ impl Submit {
     /// units' versions are read.
     pub fn removable(&self) -> BTreeSet<(TableName, Option<Vec<u8>>)> {
         self.all_ops().filter_map(|op| match op {
-            Mutation::Delete { table, place, id } => Some((table.clone(), Some(row_key(place, id)))),
+            Mutation::Delete { table, place, id } | Mutation::Retract { table, place, id, .. } =>
+                Some((table.clone(), Some(row_key(place, id)))),
             Mutation::DropTable { table, .. } => Some((table.clone(), None)),
             Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::Put { .. } | Mutation::Add(_) | Mutation::Erase(_)
             | Mutation::RowDeadline(_) | Mutation::SweepExpired(_) => None,
@@ -480,7 +499,9 @@ impl Submit {
         for op in self.all_ops() {
             match op {
                 Mutation::Put { table, row } => { rows.insert((table.clone(), row_key(&row.place, &row.id))); }
-                Mutation::Delete { table, place, id } => { rows.insert((table.clone(), row_key(place, id))); }
+                Mutation::Delete { table, place, id } | Mutation::Retract { table, place, id, .. } => {
+                    rows.insert((table.clone(), row_key(place, id)));
+                }
                 Mutation::RowDeadline(edit) => {
                     if let Some(table) = TableName::new(&edit.address.key.table.schema, &edit.address.key.table.table) {
                         rows.insert((table, edit.address.key.bytes.to_vec()));
@@ -843,11 +864,23 @@ pub enum Write {
     Erase { table: TableName, key: Vec<u8>, permit: [u8; 32], units: BTreeSet<Vec<u8>>, versions: Vec<VersionAt>, ends_visible: bool },
 }
 
-/// The valid-time interval the delete covers. Both forms take effect at the delete's system time.
+/// The valid-time interval the delete covers at the delete's system time.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum DeleteValidTime {
     FromCommit,
     All,
+    Interval(crate::model::ValidTime),
+}
+
+impl DeleteValidTime {
+    pub fn at(self, time: i64) -> crate::model::ValidTime {
+        use crate::model::ValidTime;
+        match self {
+            Self::FromCommit => ValidTime { from: time, to: None },
+            Self::All => ValidTime::ALWAYS,
+            Self::Interval(valid) => valid,
+        }
+    }
 }
 
 impl Write {

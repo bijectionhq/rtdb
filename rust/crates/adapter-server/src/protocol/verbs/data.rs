@@ -49,6 +49,7 @@ pub(crate) fn mutations(mutations: &[proto::Mutation], budget: &mut AppendBudget
             }
             Some(Op::Put(put)) => table(put.table.as_ref())?,
             Some(Op::Delete(row)) => table(row.table.as_ref())?,
+            Some(Op::Retract(retract)) => table(retract.row.as_ref().and_then(|row| row.table.as_ref()))?,
             Some(Op::Add(add)) => bounded_add(add)?,
             Some(Op::Erase(erase)) => {
                 permit(&erase.permit_digest)?;

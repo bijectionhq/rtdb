@@ -1036,6 +1036,60 @@ fn holding_deadlines(ids: &[&[u8]]) -> View {
     view
 }
 
+#[test]
+fn a_retract_resolves_its_interval_at_ordering_and_uses_the_predecessors_deadline() {
+    let mut view = holding_deadlines(&[b"a"]);
+    view.definitions.get_mut(&table()).unwrap().def.valid_time = true;
+    let retract = Mutation::Retract {
+        table: table(), place: b"home".to_vec(), id: b"a".to_vec(),
+        from: Some(Instant::CommitTime { plus_micros: -5 }), to: Some(Instant::At(150)),
+    };
+    view.deadlines[0].1.armed.event_id = uuid::Uuid::from_u128(42);
+    let Resolution::Append(batch) = decide(&view, &submit(vec![retract.clone()])).unwrap() else { panic!("append") };
+    let BatchOutcome::Writes { writes, cancelled, .. } = batch.outcome() else { panic!("writes") };
+    assert_eq!(writes, &[Write::Delete {
+        table: table(), key: row_key(b"home", b"a"),
+        valid: DeleteValidTime::Interval(ValidTime { from: 115, to: Some(150) }),
+    }]);
+    assert_eq!(cancelled[0].armed.event_id.as_u128(), 42);
+    assert_eq!(super::SubmitFrame::decode(&batch.encode_frame().unwrap()).unwrap().outcome(), batch.outcome());
+    assert_eq!(decide(&view, &submit(vec![retract, arm(b"a", 500)])).unwrap_err(), Refusal::RowAbsent { mutation: 1 });
+}
+
+#[test]
+fn a_retract_outside_the_commit_instant_keeps_the_rows_deadlines() {
+    let mut view = holding_deadlines(&[b"a"]);
+    view.definitions.get_mut(&table()).unwrap().def.valid_time = true;
+    let retract = Mutation::Retract {
+        table: table(), place: b"home".to_vec(), id: b"a".to_vec(),
+        from: Some(Instant::At(140)), to: Some(Instant::At(150)),
+    };
+    let BatchOutcome::Writes { writes, cancelled, .. } = outcome(&view, &submit(vec![retract.clone(), retract]))
+        else { panic!("writes") };
+    assert_eq!(writes.len(), 1);
+    assert!(cancelled.is_empty());
+}
+
+#[test]
+fn a_program_generation_is_an_ordinary_row_scoped_unchanged_guard() {
+    let predicate = Predicate {
+        table: table(), places: [b"home".to_vec()].into(), families: BTreeSet::new(),
+        valid: ValidSelect::All,
+        filter: Some(Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Id(b"program".to_vec()) }),
+    };
+    let request = Submit {
+        guards: vec![Guard::Unchanged { predicate, since: 3 }],
+        ..submit(vec![put(b"result", "ada")])
+    };
+    let mut view = defined();
+    view.changes.insert(table(), TableChanges {
+        images: vec![(Version(5), row(b"another-program", "ada", &[]))], wholesale: None, expiring: Vec::new(),
+    });
+    assert!(matches!(decide(&view, &request), Ok(Resolution::Append(_))));
+    view.changes.get_mut(&table()).unwrap().images.push((Version(5), row(b"program", "bob", &[])));
+    assert_eq!(decide(&view, &request).unwrap_err(), Refusal::AssertFailed { guard: 0 });
+}
+
 fn cancelled(outcome: BatchOutcome) -> Vec<(u32, Vec<u8>, String, u128)> {
     let BatchOutcome::Writes { cancelled, .. } = outcome else { panic!("writes") };
     cancelled.into_iter().map(|ended| (ended.mutation_ordinal, ended.address.key.bytes.to_vec(), ended.address.role, ended.armed.event_id.as_u128())).collect()

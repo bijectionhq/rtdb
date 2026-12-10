@@ -141,9 +141,6 @@ impl<'v, V: Predecessor> AtCommit<'v, V> {
         Ok(row)
     }
 
-    /// The row at storage key `key` as stored, live or expired: only an erase, which erases stored versions, reads it.
-    fn stored_row(&self, table: &TableName, key: &[u8]) -> Result<Option<&'v Row>, Refusal> { self.view.row(table, key) }
-
     /// The versions a guard's predicate may match that are live at the commit's time.
     fn visible(&self, table: &TableName, predicate: &Predicate) -> Result<Vec<&'v Row>, Refusal> {
         let rows: Vec<_> = self.view.visible(table, predicate)?.into_iter()
@@ -386,10 +383,7 @@ struct BatchIdentity<'a> {
 
 impl BatchIdentity<'_> {
     fn instant(&self, instant: Instant) -> i64 {
-        match instant {
-            Instant::At(micros) => micros,
-            Instant::CommitTime { plus_micros } => self.time.0.saturating_add(plus_micros),
-        }
+        instant.at_commit(self.time)
     }
 
     fn term(&self, term: &Term) -> Value {
@@ -434,7 +428,7 @@ struct Overlay<'v, V> {
     fresh: BTreeSet<TableName>,
     /// Tables this batch put a row version of.
     put: BTreeSet<TableName>,
-    rows: BTreeMap<(TableName, Vec<u8>), Option<Row>>,
+    rows: BTreeMap<(TableName, Vec<u8>), Vec<Row>>,
 }
 
 impl<'v, V: Predecessor> Overlay<'v, V> {
@@ -469,17 +463,42 @@ impl<'v, V: Predecessor> Overlay<'v, V> {
 
     /// The row at storage key `key` as stored, live or expired.
     fn stored(&self, table: &TableName, key: &[u8]) -> Result<Option<Row>, Refusal> {
-        if self.fresh.contains(table) && !self.rows.contains_key(&(table.clone(), key.to_vec())) {
-            // A table defined anew or dropped in this batch starts empty.
-            return Ok(None);
-        }
+        Ok(self.slices(table, key)?.iter().find(|row| row.valid.contains(self.view.time)).cloned())
+    }
+
+    fn slices(&self, table: &TableName, key: &[u8]) -> Result<&[Row], Refusal> {
         match self.rows.get(&(table.clone(), key.to_vec())) {
-            Some(row) => Ok(row.clone()),
-            None => Ok(self.view.stored_row(table, key)?.cloned()),
+            Some(rows) => Ok(rows),
+            None if self.fresh.contains(table) => Ok(&[]),
+            None => self.view.view.versions(table, key),
         }
     }
 
-    fn record(&mut self, write: &Write) {
+    fn replace(&mut self, table: &TableName, key: Vec<u8>, valid: ValidTime, put: Option<Row>) -> Result<(), Refusal> {
+        let mut kept = Vec::new();
+        let slices = if valid == ValidTime::ALWAYS { &[][..] } else { self.slices(table, &key)? };
+        for row in slices {
+            if !row.valid.overlaps(&valid) {
+                kept.push(row.clone());
+                continue;
+            }
+            if row.valid.from < valid.from {
+                let mut left = row.clone();
+                left.valid.to = Some(valid.from);
+                kept.push(left);
+            }
+            if let Some(to) = valid.to && row.valid.to.is_none_or(|end| to < end) {
+                let mut right = row.clone();
+                right.valid.from = to;
+                kept.push(right);
+            }
+        }
+        kept.extend(put);
+        self.rows.insert((table.clone(), key), kept);
+        Ok(())
+    }
+
+    fn record(&mut self, write: &Write) -> Result<(), Refusal> {
         match write {
             Write::Define { def, lineage, visibility } => {
                 let table = def.table.clone();
@@ -501,12 +520,16 @@ impl<'v, V: Predecessor> Overlay<'v, V> {
             }
             Write::Put { table, row } => {
                 self.put.insert(table.clone());
-                self.rows.insert((table.clone(), row.key()), Some(row.clone()));
+                self.replace(table, row.key(), row.valid, Some(row.clone()))?;
             }
-            Write::Delete { table, key, .. } => { self.rows.insert((table.clone(), key.clone()), None); }
-            Write::Erase { table, key, ends_visible: true, .. } => { self.rows.insert((table.clone(), key.clone()), None); }
-            Write::Erase { .. } | Write::EndExpiries { .. } => {}
+            Write::Delete { table, key, valid } => self.replace(table, key.clone(), valid.at(self.view.time), None)?,
+            Write::Erase { table, key, units, .. } => {
+                let kept = self.slices(table, key)?.iter().filter(|row| !row.in_units(units)).cloned().collect();
+                self.rows.insert((table.clone(), key.clone()), kept);
+            }
+            Write::EndExpiries { .. } => {}
         }
+        Ok(())
     }
 }
 
@@ -593,7 +616,7 @@ fn stage<V: Predecessor>(
 /// Records `write` in the overlay and appends it. The index entries it derives are the staged write's, derived where it
 /// is staged ([`crate::derive`]), never written.
 fn append<V: Predecessor>(overlay: &mut Overlay<'_, V>, writes: &mut Vec<Write>, write: Write) -> Result<(), Refusal> {
-    overlay.record(&write);
+    overlay.record(&write)?;
     writes.push(write);
     Ok(())
 }
@@ -604,6 +627,7 @@ fn append<V: Predecessor>(overlay: &mut Overlay<'_, V>, writes: &mut Vec<Write>,
 /// deadline armed on a row absent at the commit is refused ([`Refusal::RowAbsent`]).
 #[derive(Default)]
 struct Cancellations {
+    commit_time: i64,
     rows: BTreeSet<(TableName, Vec<u8>)>,
     tables: BTreeSet<TableName>,
     cancelled: Vec<RowDeadlineCancelled>,
@@ -613,6 +637,7 @@ impl Cancellations {
     /// Records what `write`, of operation `mutation`, removes.
     fn removes(&mut self, view: &impl Predecessor, mutation: u32, write: &Write) -> Result<(), Refusal> {
         match write {
+            Write::Delete { valid, .. } if !valid.at(self.commit_time).contains(self.commit_time) => {}
             Write::Delete { table, key, .. } | Write::Erase { table, key, ends_visible: true, .. } => {
                 if self.tables.contains(table) || !self.rows.insert((table.clone(), key.clone())) { return Ok(()); }
                 self.cancel(view.row_deadlines(table, Some(key))?, mutation, table);
@@ -660,7 +685,7 @@ fn materialize<'v, V: Predecessor>(
         Mutation::Erase(erase) => Some(erase.units.iter().cloned()),
         _ => None,
     }).flatten().collect();
-    let mut cancellations = Cancellations::default();
+    let mut cancellations = Cancellations { commit_time: identity.time.0, ..Cancellations::default() };
     let mut writes = Vec::with_capacity(initial.len());
     for (mutation, write) in initial.into_iter().enumerate() {
         unerased(view, &closing, &write, mutation)?;
@@ -758,6 +783,27 @@ fn materialize<'v, V: Predecessor>(
                 let key = row_key(place, id);
                 if overlay.row(table, &key)?.is_some() {
                     emitted.push(Write::Delete { table: table.clone(), key, valid: DeleteValidTime::FromCommit });
+                }
+            }
+            Mutation::Retract { table, place, id, from, to } => {
+                let def = overlay.defined(table)?;
+                let invalid = || Refusal::InvalidMutation { mutation };
+                if !def.valid_time || place.is_empty() || id.is_empty()
+                    || place.len() > crate::model::MAX_KEY_BYTES || id.len() > crate::model::MAX_KEY_BYTES
+                {
+                    return Err(invalid());
+                }
+                let valid = Instant::retract_interval(*from, *to, identity.time).ok_or_else(invalid)?;
+                let key = row_key(place, id);
+                let mut overlaps = false;
+                for row in overlay.slices(table, &key)?.iter()
+                    .filter(|row| row.live_at(identity.time.0) && row.valid.overlaps(&valid))
+                {
+                    judged.require_label(overlay.label_column(table), row)?;
+                    overlaps = true;
+                }
+                if overlaps {
+                    emitted.push(Write::Delete { table: table.clone(), key, valid: DeleteValidTime::Interval(valid) });
                 }
             }
             Mutation::Add(add) => {

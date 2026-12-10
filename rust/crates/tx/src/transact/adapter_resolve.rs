@@ -1369,6 +1369,8 @@ pub(super) fn lower(
                 let valid = match valid {
                     adapter::DeleteValidTime::FromCommit => Some(from_commit()?),
                     adapter::DeleteValidTime::All => Some(ValidTime::Literal(Interval::ALL)),
+                    adapter::DeleteValidTime::Interval(valid) =>
+                        Some(ValidTime::Literal(Interval::from_micros(valid.from, valid.to.unwrap_or(i64::MAX))?)),
                 };
                 ops.push(LoweredOp::Row(match rtdb_value::place::split_key(key) {
                     Some((place, _)) if is_placed => RowEffect::DeletePlaced { table: table.table_ref(), rows: vec![located(key, place)], valid },
@@ -1446,6 +1448,10 @@ pub(super) fn check_record(tx: &ResolvedTransact, head: Cut) -> Result<()> {
     match frame.outcome() {
         BatchOutcome::Writes { branch, writes, adds: added, row_deadlines, cancelled, erasures } => {
             let page = submit.sweep_entries();
+            let ops = match branch {
+                adapter::Branch::Primary => submit.ops.as_slice(),
+                adapter::Branch::Alternative => &submit.alternative.as_ref().ok_or_else(invalid_record)?.on_false,
+            };
             for write in writes {
                 let allowed = match (page, write) {
                     (Some(entries), adapter::Write::Delete { table, key, valid: adapter::DeleteValidTime::All }) => {
@@ -1457,14 +1463,18 @@ pub(super) fn check_record(tx: &ResolvedTransact, head: Cut) -> Result<()> {
                     }
                     (None, adapter::Write::EndExpiries { .. } | adapter::Write::Delete { valid: adapter::DeleteValidTime::All, .. })
                     | (Some(_), _) => false,
+                    (None, adapter::Write::Delete { table, key, valid: adapter::DeleteValidTime::Interval(valid) }) => {
+                        ops.iter().any(|op| match op {
+                            adapter::Mutation::Retract { table: target, place, id, from, to } => target == table
+                                && rtdb_value::place::row_key(place, id) == *key
+                                && adapter::Instant::retract_interval(*from, *to, receipt.system_time) == Some(*valid),
+                            _ => false,
+                        })
+                    }
                     (None, _) => true,
                 };
                 if !allowed { return Err(invalid_record()); }
             }
-            let ops = match branch {
-                adapter::Branch::Primary => submit.ops.as_slice(),
-                adapter::Branch::Alternative => &submit.alternative.as_ref().ok_or_else(invalid_record)?.on_false,
-            };
             let mut adds = added.iter();
             let mut erased = erasures.iter();
             let mut deadlines = row_deadlines.iter();
@@ -1496,6 +1506,7 @@ pub(super) fn check_record(tx: &ResolvedTransact, head: Cut) -> Result<()> {
             // Each cancelled deadline's row is one the frame's writes remove: deleted, its visible version erased, or its
             // table dropped.
             let removes = |table: &TableRef, key: &[u8]| writes.iter().any(|write| match write {
+                adapter::Write::Delete { valid, .. } if !valid.at(receipt.system_time.0).contains(receipt.system_time.0) => false,
                 adapter::Write::Delete { table: removed, key: row, .. } | adapter::Write::Erase { table: removed, key: row, ends_visible: true, .. } =>
                     removed.table_ref() == *table && row.as_slice() == key,
                 adapter::Write::Drop(dropped) => dropped.table_ref() == *table,

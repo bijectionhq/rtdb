@@ -420,6 +420,21 @@ message RowId {
   bytes place = 3;
 }
 
+message ValidTimeBound {
+  oneof bound {
+    sint64 at_micros = 1;
+    sint64 commit_time_plus_micros = 2;
+  }
+}
+
+// Remove the overlapping valid-time slices of one row at ordering. Omitted
+// bounds are unbounded. The lower bound is inclusive and the upper exclusive.
+message Retract {
+  RowId row = 1;
+  ValidTimeBound from = 2;
+  ValidTimeBound to = 3;
+}
+
 enum Overflow {
   // Refuse a bounded add with CounterBound or an overflowing total with NumericValueOutOfRange.
   OVERFLOW_REFUSE = 0;
@@ -629,6 +644,7 @@ message Mutation {
     EraseUnits erase = 6;
     Floor floor = 7;
     RowDeadlineEdit row_deadline = 8;
+    Retract retract = 9;
   }
 }
 

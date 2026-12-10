@@ -417,6 +417,23 @@ fn lower_hold(hold: &proto::Hold) -> Result<tx::Hold, Status> {
     Ok(tx::Hold { id: hold.id.to_vec(), at })
 }
 
+fn lower_retract(retract: &proto::Retract) -> Result<tx::Mutation, Status> {
+    use proto::valid_time_bound::Bound;
+    let bound = |value: &proto::ValidTimeBound| match value.bound.as_ref() {
+        Some(Bound::AtMicros(micros)) => Ok(tx::Instant::At(*micros)),
+        Some(Bound::CommitTimePlusMicros(plus_micros)) => Ok(tx::Instant::CommitTime { plus_micros: *plus_micros }),
+        None => Err(invalid_request_status("missing adapter valid-time bound")),
+    };
+    let row = retract.row.as_ref().ok_or_else(|| invalid_request_status("missing adapter retract row"))?;
+    Ok(tx::Mutation::Retract {
+        table: typed_wire::table(row.table.as_ref())?,
+        place: row.place.to_vec(),
+        id: row.id.to_vec(),
+        from: retract.from.as_ref().map(bound).transpose()?,
+        to: retract.to.as_ref().map(bound).transpose()?,
+    })
+}
+
 fn lower_mutations(
     mutations: &[proto::Mutation],
     rows: &BTreeMap<TableName, Vec<Row>>,
@@ -441,6 +458,7 @@ fn lower_mutations(
             Some(Op::Delete(row)) => Ok(tx::Mutation::Delete {
                 table: typed_wire::table(row.table.as_ref())?, place: row.place.to_vec(), id: row.id.to_vec(),
             }),
+            Some(Op::Retract(retract)) => Ok(lower_retract(retract)?),
             Some(Op::Add(add)) => Ok(tx::Mutation::Add(lower_add(add)?)),
             Some(Op::Erase(erase)) => Ok(tx::Mutation::Erase(tx::EraseUnits {
                 units: erase.units.iter().map(|unit| unit.to_vec()).collect(),

@@ -592,7 +592,7 @@ fn row_deadline_edit_of(edit: proto::RowDeadlineEdit) -> Result<RowDeadlineEdit>
 }
 
 fn mutation(mutation: &Mutation) -> proto::Mutation {
-    use proto::mutation::{Delete, DropTable, Kind, Put};
+    use proto::mutation::{Delete, DropTable, Kind, Put, Retract};
     let kind = match mutation {
         Mutation::Define(def) => Kind::Define(table_def(def, None)),
         Mutation::DefineGoverned { def, visibility } => Kind::Define(table_def(def, Some(visibility))),
@@ -602,6 +602,10 @@ fn mutation(mutation: &Mutation) -> proto::Mutation {
         Mutation::Put { table: put, row } => Kind::Put(Put { table: Some(table(put)), row: Some(put_row(row)) }),
         Mutation::Delete { table: deleted, place, id } => Kind::Delete(Delete {
             table: Some(table(deleted)), place: Some(place.clone()), id: Some(id.clone()),
+        }),
+        Mutation::Retract { table: retracted, place, id, from, to } => Kind::Retract(Retract {
+            table: Some(table(retracted)), place: Some(place.clone()), id: Some(id.clone()),
+            from: from.map(instant), to: to.map(instant),
         }),
         Mutation::Add(add) => Kind::Add(bounded_add(add)),
         Mutation::Erase(erase) => Kind::Erase(proto::EraseUnits {
@@ -645,6 +649,13 @@ fn mutation_of(mutation: proto::Mutation) -> Result<Mutation> {
             table: table_name_of(delete.table)?,
             place: required(delete.place, "a delete's place")?,
             id: required(delete.id, "a delete's id")?,
+        },
+        Kind::Retract(retract) => Mutation::Retract {
+            table: table_name_of(retract.table)?,
+            place: required(retract.place, "a retract's place")?,
+            id: required(retract.id, "a retract's id")?,
+            from: retract.from.map(instant_of).transpose()?,
+            to: retract.to.map(instant_of).transpose()?,
         },
         Kind::Add(add) => Mutation::Add(bounded_add_of(add)?),
         Kind::Erase(erase) => Mutation::Erase(EraseUnits {
@@ -936,6 +947,10 @@ pub(crate) fn write(write: &Write) -> proto::Write {
         Write::Put { table: written, row: version } => Kind::Put(Put { table: Some(table(written)), row: Some(row(version)) }),
         Write::Delete { table: written, key, valid } => Kind::Delete(Delete {
             table: Some(table(written)), key: Some(key.clone()), all_valid_time: *valid == DeleteValidTime::All,
+            valid_interval: match valid {
+                DeleteValidTime::Interval(valid) => Some(valid_time(*valid)),
+                DeleteValidTime::All | DeleteValidTime::FromCommit => None,
+            },
         }),
         Write::Erase { table: written, key, permit, units, versions, ends_visible } => Kind::Erase(Erase {
             table: Some(table(written)),
@@ -964,7 +979,16 @@ pub(crate) fn write_of(write: proto::Write) -> Result<Write> {
         Kind::Put(put) => Write::Put { table: table_name_of(put.table)?, row: row_of(put.row)? },
         Kind::Delete(delete) => Write::Delete {
             table: table_name_of(delete.table)?, key: required(delete.key, "a delete's key")?,
-            valid: if delete.all_valid_time { DeleteValidTime::All } else { DeleteValidTime::FromCommit },
+            valid: match (delete.all_valid_time, delete.valid_interval) {
+                (true, None) => DeleteValidTime::All,
+                (false, None) => DeleteValidTime::FromCommit,
+                (false, Some(wire)) => {
+                    let valid = valid_time_of(Some(wire))?;
+                    if valid.from >= valid.to.unwrap_or(i64::MAX) { return Err(invalid("A retract interval must be nonempty")); }
+                    DeleteValidTime::Interval(valid)
+                }
+                (true, Some(_)) => return Err(invalid("A delete has two valid-time scopes")),
+            },
         },
         Kind::Erase(erase) => Write::Erase {
             table: table_name_of(erase.table)?,
@@ -1081,6 +1105,8 @@ mod tests {
                     columns: [("n".to_owned(), Term::CommitPosition), ("t".to_owned(), Term::Value(Value::Point { lon: F64(1.0), lat: F64(2.0) }))].into(),
                 } },
                 Mutation::Add(BoundedAdd { overflow: Overflow::Clamp, ..add.clone() }),
+                Mutation::Retract { table: notes(), place: b"p".to_vec(), id: b"a".to_vec(),
+                    from: Some(Instant::At(6)), to: Some(Instant::CommitTime { plus_micros: 10 }) },
                 Mutation::Erase(EraseUnits { units: [b"u".to_vec()].into(), permit: [7; 32], hold: Some(Hold { id: b"h".to_vec(), at: HoldAt::Place(b"p".to_vec()) }) }),
                 Mutation::RowDeadline(RowDeadlineEdit {
                     address: RowDeadlineAddress { key: Key { table: notes().table_ref(), bytes: Bytes::from_static(b"k") }, role: "due".into() },
