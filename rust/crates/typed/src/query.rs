@@ -23,7 +23,7 @@ pub use spatial::{EARTH_RADIUS_M, MAX_WKB_BYTES, SpatialArea, SpatialProbe, have
 pub use staged::{MAX_STAGED_BYTES, MAX_STAGED_EDITS, Staged};
 pub use vector::{VectorCandidate, VectorCandidates, VectorRanking, VectorStatistics};
 
-use ranked::Direction;
+use ranked::RankOrder;
 
 use super::{
     filter::{Keyset, OrderKey, Predicate, check_order},
@@ -240,7 +240,7 @@ impl Query {
     ) -> Result<RankedWindow<'_, R>, String> {
         let Shape::Spatial { index, area, project, limit, after } = &self.shape else { unreachable!() };
         let ranking = self.ranked_digest(cut, project, *limit, (2u8, index, area, admission));
-        RankedWindow::new(Direction::Ascending, cut.basis, generation, ranking, after.as_ref(), project, *limit, (&self.predicate).into())
+        RankedWindow::new(RankOrder::Ascending, cut.basis, generation, ranking, after.as_ref(), project, *limit, (&self.predicate).into())
     }
 
     pub fn text_window<R: Clone>(
@@ -248,7 +248,7 @@ impl Query {
     ) -> Result<RankedWindow<'_, R>, String> {
         let Shape::Text { index, query, project, limit, after } = &self.shape else { unreachable!() };
         let ranking = self.ranked_digest(cut, project, *limit, (0u8, index, query, candidates));
-        RankedWindow::new(Direction::Descending, cut.basis, generation, ranking, after.as_ref(), project, *limit, (&self.predicate).into())
+        RankedWindow::new(RankOrder::Descending, cut.basis, generation, ranking, after.as_ref(), project, *limit, (&self.predicate).into())
     }
 
     fn ranked_digest(&self, cut: TimedCut, project: &Projection, limit: u32, probe: impl Serialize) -> [u8; 32] {
@@ -266,7 +266,7 @@ impl Query {
         };
         let mode = near.unwrap_or(Nearness::Approximate { recall: recall.unwrap_or(F64(0.95)) });
         let ranking = self.ranked_digest(cut, project, *limit, (1u8, index, vector, mode));
-        let window = RankedWindow::new(Direction::Ascending, cut.basis, generation, ranking, after.as_ref(), project, *limit, (&self.predicate).into())?;
+        let window = RankedWindow::new(RankOrder::Ascending, cut.basis, generation, ranking, after.as_ref(), project, *limit, (&self.predicate).into())?;
         let candidates = VectorCandidates::new(&self.predicate, filter_fields, cut.system_time.0, vector.len(), &self.staged);
         Ok((candidates, VectorRanking {
             column, components: vector, predicate: &self.predicate, mode, window, examined: 0, budget: vector::VectorBudget::Flat,

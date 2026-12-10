@@ -87,6 +87,7 @@ The scan enforces a logical candidate bound and uses the ordinary configured rea
 A ranked cursor pins the request to its retained cut before replica routing and seeks strictly after the last hit's rank position under the same query and staged overlay.
 Fuse takes a bounded window from each of the text and vector section readers under the same captured cut, predicate and staged overlay.
 It combines the windows by reciprocal rank with offset 60, carries the vector component's serving evidence, and pins its continuation to both projection identities and the fused order.
+The cursor binds each hit's component ranks and resumes strictly after the last hit's descending score and ascending `(place, id, valid_from)` position.
 Text cursors bind the section generation and candidate ranking after erasure and reader admission, so a change to that ranking requires a fresh read.
 Typed vector reads select candidates from signed entries at the pinned cut and resolve candidate rows by point.
 The requested vector mode defaults to approximate at the declared recall target, and a small filtered population is scored exactly.

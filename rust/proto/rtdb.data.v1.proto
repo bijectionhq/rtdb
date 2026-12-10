@@ -883,8 +883,9 @@ message Measure {
   }
 }
 
-// A ranked page resumes after this score and id at the same retained cut.
-// Place, version and valid-time start break ties when a selection contains repeated ids.
+// A ranked page resumes strictly after this position at the same retained cut.
+// Fuse uses descending score, then ascending place bytes, id bytes and valid_from_micros.
+// Other ranked reads break score ties by id, place, version and valid-time start.
 message RankedCursor {
   Cut cut = 1;
   bytes generation = 2;
@@ -1218,6 +1219,7 @@ message Answer {
   }
   message Fused {
     // Rows with _origin and descending Float64 reciprocal-rank _score.
+    // Equal scores are ordered by ascending place bytes, id bytes and effective valid-time start.
     // Nullable UInt32 _text_rank and _vector_rank are one-based ranks in the
     // component windows. A null means the row did not enter that window.
     bytes arrow_ipc = 1;

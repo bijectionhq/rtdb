@@ -63,23 +63,36 @@ pub struct RankedPage<R, D = crate::witness::DerivedFootprint> {
 }
 
 #[derive(Clone, Copy)]
-pub(super) enum Direction {
+pub(super) enum RankOrder {
     Ascending,
     Descending,
+    Fused,
 }
 
-impl Direction {
-    fn compare(self, score: F64, id: &[u8], place: &[u8], other: &RankedPosition) -> Ordering {
-        let score = match self {
-            Self::Ascending => score.cmp(&other.score),
-            Self::Descending => other.score.cmp(&score),
-        };
-        score.then_with(|| id.cmp(&other.id)).then_with(|| place.cmp(&other.place))
+impl RankOrder {
+    fn compare_prefix(self, score: F64, id: &[u8], place: &[u8], other: &RankedPosition) -> Ordering {
+        let other_id = other.id.as_slice();
+        let other_place = other.place.as_slice();
+        match self {
+            Self::Ascending => (score, id, place).cmp(&(other.score, other_id, other_place)),
+            Self::Descending => other.score.cmp(&score)
+                .then_with(|| (id, place).cmp(&(other_id, other_place))),
+            Self::Fused => other.score.cmp(&score)
+                .then_with(|| (place, id).cmp(&(other_place, other_id))),
+        }
+    }
+
+    fn compare_suffix(self, system_from: i64, ordinal: u64, valid_from: i64, other: &RankedPosition) -> Ordering {
+        match self {
+            Self::Ascending | Self::Descending => (system_from, ordinal, valid_from)
+                .cmp(&(other.system_from, other.ordinal, other.valid_from)),
+            Self::Fused => valid_from.cmp(&other.valid_from),
+        }
     }
 }
 
 struct Scored<R> {
-    direction: Direction,
+    order: RankOrder,
     position: RankedPosition,
     row: R,
 }
@@ -88,8 +101,8 @@ impl<R> Ord for Scored<R> {
     fn cmp(&self, other: &Self) -> Ordering {
         let left = &self.position;
         let right = &other.position;
-        self.direction.compare(left.score, &left.id, &left.place, right)
-            .then_with(|| (left.system_from, left.ordinal, left.valid_from).cmp(&(right.system_from, right.ordinal, right.valid_from)))
+        self.order.compare_prefix(left.score, &left.id, &left.place, right)
+            .then_with(|| self.order.compare_suffix(left.system_from, left.ordinal, left.valid_from, right))
     }
 }
 
@@ -103,7 +116,7 @@ impl<R> Eq for Scored<R> {}
 
 /// The best page and one lookahead, held while the caller visits eligible rows.
 pub struct RankedWindow<'q, R> {
-    direction: Direction,
+    order: RankOrder,
     cut: Cut,
     generation: [u8; 32],
     ranking: [u8; 32],
@@ -116,7 +129,7 @@ pub struct RankedWindow<'q, R> {
 
 impl<'q, R: Clone> RankedWindow<'q, R> {
     pub(super) fn new(
-        direction: Direction, cut: Cut, generation: [u8; 32], ranking: [u8; 32], after: Option<&'q RankedCursor>,
+        order: RankOrder, cut: Cut, generation: [u8; 32], ranking: [u8; 32], after: Option<&'q RankedCursor>,
         project: &'q Projection, limit: u32, footprint: ReadFootprint,
     ) -> Result<Self, String> {
         if after.is_some_and(|cursor| cursor.cut != cut || cursor.generation != generation) {
@@ -126,7 +139,7 @@ impl<'q, R: Clone> RankedWindow<'q, R> {
             return Err("The ranked cursor no longer names this query, staged overlay and ranking".into());
         }
         Ok(Self {
-            direction, cut, generation, ranking, after: after.map(|cursor| &cursor.position), project,
+            order, cut, generation, ranking, after: after.map(|cursor| &cursor.position), project,
             limit: if limit == 0 { MAX_RANKED_HITS } else { (limit as usize).min(MAX_RANKED_HITS) },
             footprint, best: BinaryHeap::new(),
         })
@@ -134,14 +147,14 @@ impl<'q, R: Clone> RankedWindow<'q, R> {
 
     /// A coarse check used before hydrating a posting. Versions and valid-time slices resolve the remaining ties.
     pub fn may_include(&self, score: F64, id: &[u8], place: &[u8]) -> bool {
-        self.after.is_none_or(|after| !self.direction.compare(score, id, place, after).is_lt())
+        self.after.is_none_or(|after| !self.order.compare_prefix(score, id, place, after).is_lt())
             && !self.beyond_page(score, id, place)
     }
 
     /// Whether this and every later posting in rank order are past the lookahead.
     pub fn beyond_page(&self, score: F64, id: &[u8], place: &[u8]) -> bool {
         self.best.len() > self.limit && self.best.peek().is_some_and(|worst| {
-            self.direction.compare(score, id, place, &worst.position).is_gt()
+            self.order.compare_prefix(score, id, place, &worst.position).is_gt()
         })
     }
 
@@ -154,15 +167,15 @@ impl<'q, R: Clone> RankedWindow<'q, R> {
     }
 
     fn add_at(&mut self, row: &Row, extra: &R, score: F64, system_from: i64, ordinal: u64) {
-        let compare = |position: &RankedPosition| self.direction.compare(score, &row.id, &row.place, position)
-            .then_with(|| (system_from, ordinal, row.valid.from).cmp(&(position.system_from, position.ordinal, position.valid_from)));
+        let compare = |position: &RankedPosition| self.order.compare_prefix(score, &row.id, &row.place, position)
+            .then_with(|| self.order.compare_suffix(system_from, ordinal, row.valid.from, position));
         if self.after.is_some_and(|after| !compare(after).is_gt())
             || (self.best.len() > self.limit && self.best.peek().is_some_and(|worst| !compare(&worst.position).is_lt()))
         {
             return;
         }
         let scored = Scored {
-            direction: self.direction,
+            order: self.order,
             position: RankedPosition { score, id: row.id.clone(), place: row.place.clone(), system_from, ordinal, valid_from: row.valid.from },
             row: (self.project.apply(row.clone()), extra.clone()),
         };

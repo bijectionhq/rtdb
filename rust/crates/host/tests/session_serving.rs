@@ -1610,6 +1610,7 @@ async fn typed_nearest_filters_signed_live_and_flushed_entries_at_the_requested_
 
 #[tokio::test]
 async fn typed_fuse_resumes_the_two_section_rankings_at_their_shared_cut() {
+    use rtdb_adapter_api::typed::{ranked_cursor, ranked_cursor_to_wire};
     use rtdb_database::feeds::AdapterReadEvidence::None as NoEvidence;
     use rtdb_typed::{submit::{Mutation, Term}, model::{ColumnDef, ColumnType, F32, IndexDef, IndexKind, Value}, query::{Answer, Nearness, Projection, Shape, TextProbe, VectorProbe}};
     use rtdb_value::labels::ReaderScope;
@@ -1635,18 +1636,19 @@ async fn typed_fuse_resumes_the_two_section_rankings_at_their_shared_cut() {
             kind: IndexKind::Vector { column: "v".into(), filter_fields: Vec::new(), recall: None, model: None, router: rtdb_typed::RouterScheme::LearnedPerPlace },
         },
     ]);
-    let vector = |id, components: [f32; 2]| {
+    let vector = |id, place: &[u8], components: [f32; 2]| {
         let mut mutation = note_write(id, Some("fox"));
         let Mutation::Put { row, .. } = &mut mutation else { unreachable!() };
+        row.place = place.to_vec();
         row.columns.insert("v".into(), Term::Value(Value::Vector(components.map(F32).to_vec())));
         mutation
     };
     submit_typed!(&writer, epoch, 0, vec![Mutation::Define(definition)]);
     clock.fetch_add(10, Ordering::SeqCst);
-    let both = submit_typed!(&writer, epoch, 1, vec![vector(b"a", [0.0, 1.0]), vector(b"b", [1.0, 0.0])]);
+    let both = submit_typed!(&writer, epoch, 1, vec![vector(b"a", b"west", [0.0, 1.0]), vector(b"b", b"east", [1.0, 0.0])]);
     clock.fetch_add(61_000_000, Ordering::SeqCst);
     assert!(writer.flush().await.unwrap().is_some());
-    submit_typed!(&writer, epoch, 2, vec![note_write(b"a", None)]);
+    submit_typed!(&writer, epoch, 2, vec![Mutation::Delete { table: notes(), place: b"west".to_vec(), id: b"a".to_vec() }]);
     let driver = PlacedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(writer)), Arc::clone(&cell.memory));
     let cancel = CancellationToken::new();
     let scope = ReaderScope::Unrestricted;
@@ -1655,21 +1657,29 @@ async fn typed_fuse_resumes_the_two_section_rankings_at_their_shared_cut() {
         vector: VectorProbe { index: "by_v".into(), vector: vec![F32(1.0), F32(0.0)], near: Some(Nearness::Exact), limit: 2 },
         project: Projection::All, limit: 1, after: None,
     });
+    query.predicate.places = BTreeSet::from([b"east".to_vec(), b"west".to_vec()]);
     let (read, _) = driver.adapter_read(vec![query.clone()], Some(both.basis.position()), NoEvidence, &scope, &cancel).await.unwrap();
     let Answer::Fused { page, served } = &read.answers[0].answer else { panic!("expected fused hits") };
     assert!(page.footprint.derived.is_some());
     assert!(served.exact);
-    assert_eq!(page.rows[0].0.row.0.id.as_slice(), b"a");
-    assert_eq!(page.rows[0].0.ranks, rtdb_typed::query::ComponentRanks { text: Some(1), vector: Some(2) });
-    assert!((page.rows[0].1.0 - (1.0 / 61.0 + 1.0 / 62.0)).abs() < 1e-12);
-
-    let Shape::Fuse { after, .. } = &mut query.shape else { unreachable!() };
-    *after = page.resume.clone();
-    assert_eq!(after.as_ref().unwrap().cut, both.basis);
-    let (read, _) = driver.adapter_read(vec![query], Some(both.basis.position()), NoEvidence, &scope, &cancel).await.unwrap();
-    let Answer::Fused { page, .. } = &read.answers[0].answer else { panic!("expected fused hits") };
+    assert_eq!(page.rows.len(), 1);
     assert_eq!(page.rows[0].0.row.0.id.as_slice(), b"b");
     assert_eq!(page.rows[0].0.ranks, rtdb_typed::query::ComponentRanks { text: Some(2), vector: Some(1) });
+    let score = page.rows[0].1;
+    assert_eq!(score.0, 1.0 / 61.0 + 1.0 / 62.0);
+
+    let Shape::Fuse { after, .. } = &mut query.shape else { unreachable!() };
+    let wire = ranked_cursor_to_wire(page.resume.as_ref().unwrap());
+    assert_eq!(wire.place.as_ref(), b"east");
+    let cursor = ranked_cursor(&wire).unwrap();
+    assert_eq!(cursor.cut, both.basis);
+    *after = Some(cursor);
+    let (read, _) = driver.adapter_read(vec![query], Some(both.basis.position()), NoEvidence, &scope, &cancel).await.unwrap();
+    let Answer::Fused { page, .. } = &read.answers[0].answer else { panic!("expected fused hits") };
+    assert_eq!(page.rows.len(), 1);
+    assert_eq!(page.rows[0].0.row.0.id.as_slice(), b"a");
+    assert_eq!(page.rows[0].0.ranks, rtdb_typed::query::ComponentRanks { text: Some(1), vector: Some(2) });
+    assert_eq!(page.rows[0].1, score);
     assert!(page.resume.is_none());
 }
 

@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use rtdb_value::coord::TimedCut;
 use serde::{Deserialize, Serialize};
 
-use super::{Answer, Direction, Nearness, Query, RankedPage, RankedWindow, Shape, VectorServed};
+use super::{Answer, Nearness, Query, RankOrder, RankedPage, RankedWindow, Shape, VectorServed};
 use crate::model::{F32, F64, Row};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -60,17 +60,17 @@ impl Query {
         let mut candidates = BTreeMap::new();
         for (page, is_text) in [(text_page, true), (vector_page, false)] {
             for (position, ((row, extra), _)) in page.rows.into_iter().enumerate() {
-                let key = (row.id.clone(), row.place.clone(), row.valid.from);
+                let key = (row.place.clone(), row.id.clone(), row.valid.from);
                 let (_, _, score, ranks) = candidates.entry(key).or_insert((row, extra, 0.0, ComponentRanks::default()));
                 let rank = u32::try_from(position + 1).expect("a component window is bounded by its u32 limit");
                 if is_text { ranks.text = Some(rank); } else { ranks.vector = Some(rank); }
                 *score += 1.0 / (RANK_OFFSET + f64::from(rank));
             }
         }
-        let ranks: Vec<_> = candidates.iter().map(|(key, (_, _, score, _))| (key, F64(*score))).collect();
+        let ranks: Vec<_> = candidates.iter().map(|(key, (_, _, score, ranks))| (key, F64(*score), ranks.text, ranks.vector)).collect();
         let ranking = self.ranked_digest(cut, project, *limit, (3u8, text, vector, ranks));
         let mut window = RankedWindow::new(
-            Direction::Descending, cut.basis, generation, ranking, after.as_ref(), project, *limit, (&self.predicate).into(),
+            RankOrder::Fused, cut.basis, generation, ranking, after.as_ref(), project, *limit, (&self.predicate).into(),
         )?;
         for (row, extra, score, ranks) in candidates.into_values() {
             window.add(&row, &(extra, ranks), F64(score));

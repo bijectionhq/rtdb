@@ -257,6 +257,8 @@ rule FuseRankedSections {
     -- One projection window supplies text ranks and another supplies vector ranks.
     -- Each window uses the same pinned cut and selected places.
     -- Fusion adds the reciprocal ranks of shared row versions and returns the vector serving evidence for that cut.
+    -- Equal scores are ordered by ascending place bytes, then id bytes within the place, then effective valid-time start.
+    -- A ranked continuation binds both component ranks and resumes strictly after its last score and slice key in that order.
     when: SectionRanksFused(text_cut, vector_cut, answer_cut)
     ensures:
         text_cut = vector_cut and answer_cut = text_cut
