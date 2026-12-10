@@ -186,6 +186,15 @@ mod tests {
     use super::*;
 
     #[test]
+    fn two_fresh_nonces_differ_and_are_32_bytes() {
+        let first = fresh_nonce();
+        let second = fresh_nonce();
+        assert_eq!(first.len(), 32);
+        assert_eq!(second.len(), 32);
+        assert_ne!(first, second);
+    }
+
+    #[test]
     fn witnessed_deadline_judges_past_not_yet_and_undetermined() {
         let now = Witnessed::from_verified(Timestamp(100), Timestamp(150)).unwrap();
         assert_eq!(WitnessedDeadline::from_micros(99).judge(now), Verdict::Past);

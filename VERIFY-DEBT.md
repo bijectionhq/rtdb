@@ -1646,6 +1646,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 - `refactor(ipc): use one writer for funded Arrow stream messages` (r1-grpc). Built: no. From the repository root, run `cargo test --locked -p rtdb-format funded_encoder_messages_match_the_flight_encoder_byte_for_byte`, `cargo test --locked -p rtdb-format ipc` and `cargo test --locked -p rtdb-grpc arrow`.
 
+- `test(log): pin the keeper witness nonce contract` (r1-grpc). Built: no. From the repository root, run `cargo test --locked -p rtdb-log two_fresh_nonces_differ_and_are_32_bytes`.
+
 ## Regressions
 
 - Resolved by deletion (`refactor(db,conformance,tools)!: delete the classic replication crate`, eg-s6/b2): flight-sql Store Append returning Internal "Source reader did not advance" lived in `replication/src/driver/intake.rs`, which no longer exists, and no node runs the classic intake.
