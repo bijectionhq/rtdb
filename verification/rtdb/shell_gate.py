@@ -4827,6 +4827,35 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, replacements)
 
+    def test_only_the_anchor_s_history_advances_and_only_from_the_exact_owner_sum(self):
+        shell = "text-partials"
+        for law, original, replacements in (
+            ("only a shared place's published history advances from a sum, and only at a later cut (SHARD-v2 R57 §3.1)",
+             "        if !self.is_history() || cut.basis.version() <= self.through() { return Err(invalid()); }",
+             ("        if cut.basis.version() <= self.through() { return Err(invalid()); }",
+              "        if !self.is_history() { return Err(invalid()); }")),
+            ("a publication sets every label to its sum, an absent label to zero, through the owner's own signed fold and its band (SHARD-v2 R57 §3.1)",
+             "        for label in self.images.partitions.keys() { sum.entry(*label).or_default(); }\n",
+             ("",)),
+            ("the owner sum is combined over i256 WideSummary and finished once under the overflow policy (SHARD-v2 R35, R57 §3.1)",
+             "        let finished = total::finish(combined, Overflow::Refuse)?;",
+             ("        let finished = total::finish(combined, Overflow::Clamp)?;",)),
+            ("a negative sum is refused as a place, never a partial as an owner's share (SHARD-v2 R57 §3.1)",
+             "            if df < 0 { return Err(invalid()); }", ("",)),
+            ("a partial folds signed per-row records, never banded (SHARD-v2 R57 §3.1)",
+             "        next.sources.apply_signed(at, changes)?;", ("        next.sources.apply(at, changes)?;",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, replacements)
+        for law, original, replacements in (
+            ("no per-owner recount: a partial is never seeded from rows, a rebuilt corpus or a catalog scan (SHARD-v2 R57 §3.1)",
+             "    pub fn through(&self) -> Version { self.through }",
+             ("    pub fn through(&self) -> Version { self.through }\n    fn recount(_: &dyn RowHistories) {}",)),
+            ("a partial is never banded or published itself; only the anchor's history from the sum is (SHARD-v2 R57 §3.1)",
+             "        next.through = at;\n        Ok(next)\n    }\n\n    /// The R51 seam",
+             ("        next.through = at;\n        let _ = super::advance_count;\n        Ok(next)\n    }\n\n    /// The R51 seam",)),
+        ):
+            self.check_forbidden_replacements(shell, law, original, replacements)
+
     def test_calibration_is_per_owner_and_a_copied_calibration_only_seeds_the_receiver(self):
         for shell, law, original, replacements in (
             ("shard-calibration", "a calibration another owner measured is a seed: the owner measures its own (SHARD-v2 R57 §3)",

@@ -66,9 +66,15 @@ impl Sources {
     pub(super) fn erase(
         &self, at: Version, edit: &SourceErase,
     ) -> Result<(Self, BTreeMap<TextLabel, ErasePartition>)> {
+        self.erase_with(at, edit, false)
+    }
+
+    fn erase_with(
+        &self, at: Version, edit: &SourceErase, signed: bool,
+    ) -> Result<(Self, BTreeMap<TextLabel, ErasePartition>)> {
         let last = Version(at.0.checked_sub(1).ok_or_else(invalid)?);
         let mut next = self.clone();
-        next.apply(at, &edit.changes)?;
+        if signed { next.apply_signed(at, &edit.changes)?; } else { next.apply(at, &edit.changes)?; }
         let mut corrections = by_label(&edit.changes).into_iter().map(|(label, live)| {
             (label, ErasePartition { live, published: Vec::new() })
         }).collect::<BTreeMap<_, _>>();
@@ -79,7 +85,8 @@ impl Sources {
                 while let Some((&from, image)) = images.next() {
                     if from > last { return Err(invalid()); }
                     let through = images.peek().map_or(last, |(next, _)| Version(next.0 - 1));
-                    image.subtractions(from, through, corrections)?;
+                    if signed { image.signed_subtractions(from, through, corrections)?; }
+                    else { image.subtractions(from, through, corrections)?; }
                 }
             }
             if let Some(erased) = next.0.remove(version)
@@ -92,6 +99,24 @@ impl Sources {
     }
 
     pub(super) fn apply(&mut self, at: Version, changes: &SourceDeltas) -> Result<()> {
+        self.apply_with(at, changes, valid_image)
+    }
+
+    /// [`Self::apply`] for one owner's partial of a shared place (SHARD-v2 R57 §3.1): a row moved to this owner may retract
+    /// here what another owner asserted, so a record's image may be the negative of a document.
+    pub(super) fn apply_signed(&mut self, at: Version, changes: &SourceDeltas) -> Result<()> {
+        self.apply_with(at, changes, valid_signed_image)
+    }
+
+    /// [`Self::erase`] over signed records: each retired record's whole signed contribution over its own sample intervals,
+    /// a negative image giving back what another owner's positive one subtracts (SHARD-v2 R57 §3.1, the R51 seam).
+    pub(super) fn erase_signed(
+        &self, at: Version, edit: &SourceErase,
+    ) -> Result<(Self, BTreeMap<TextLabel, ErasePartition>)> {
+        self.erase_with(at, edit, true)
+    }
+
+    fn apply_with(&mut self, at: Version, changes: &SourceDeltas, valid: fn(&PartitionDelta) -> bool) -> Result<()> {
         for (&version, (label, delta)) in changes {
             let mut source = self.0.get(&version).map_or_else(
                 || Source { label: *label, images: OrdMap::new() },
@@ -105,7 +130,7 @@ impl Sources {
             image.accumulate(delta.clone());
             image.corpus.frequencies.retain(|_, count| *count != 0);
             image.expiries.retain(|_, count| *count != 0);
-            if !valid_image(&image) { return Err(invalid()); }
+            if !valid(&image) { return Err(invalid()); }
             if previous.map_or_else(|| image != PartitionDelta::default(), |previous| *previous != image) {
                 source.images.insert(at, image);
                 self.0.insert(version, Arc::new(source));
@@ -173,6 +198,19 @@ impl PartitionDelta {
         }
         Ok(())
     }
+
+    /// [`Self::subtractions`] of a signed record: a negative count is a give-back, applied by the anchor with its sign.
+    fn signed_subtractions(&self, from: Version, through: Version, out: &mut Vec<SampleSubtraction>) -> Result<()> {
+        let mut add = |axis, count| {
+            if count != 0 { out.push(SampleSubtraction { axis, from, through, count }); }
+        };
+        add(StatisticsAxis::Documents, self.corpus.documents);
+        add(StatisticsAxis::Length, self.corpus.length);
+        for (term, &count) in &self.corpus.frequencies {
+            add(StatisticsAxis::Frequency(term.as_slice().try_into().map_err(|_| invalid())?), count);
+        }
+        Ok(())
+    }
 }
 
 impl Source {
@@ -192,6 +230,16 @@ pub fn by_label(sources: &SourceDeltas) -> BTreeMap<TextLabel, PartitionDelta> {
         *delta != PartitionDelta::default()
     });
     changes
+}
+
+/// A signed record is a document or its negative, never a mix: every count carries the sign of its document count.
+fn valid_signed_image(image: &PartitionDelta) -> bool {
+    let CorpusDelta { documents, length, frequencies } = &image.corpus;
+    let sign = documents.signum();
+    (-1..=1).contains(documents)
+        && length.signum() * sign >= 0 && (sign != 0 || *length == 0)
+        && frequencies.iter().all(|(term, count)| term.len() == 32 && *count == sign && sign != 0)
+        && image.expiries.values().all(|count| *count == sign && sign != 0)
 }
 
 fn valid_image(image: &PartitionDelta) -> bool {

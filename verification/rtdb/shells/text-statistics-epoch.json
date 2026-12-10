@@ -262,7 +262,7 @@
         "rust/crates/index/src/text/epochs/sources.rs"
       ],
       "require": {
-        "erase corrects each original source interval and subtracts remaining live contribution once": "(?s)next\\.apply\\(at, &edit\\.changes\\)\\?;.*?for version in &edit\\.retired \\{.*?let through = images\\.peek\\(\\)\\.map_or\\(last, \\|\\(next, _\\)\\| Version\\(next\\.0 - 1\\)\\);\\s*image\\.subtractions\\(from, through, corrections\\)\\?;.*?if let Some\\(erased\\) = next\\.0\\.remove\\(version\\)\\s*&& let Some\\(live\\) = erased\\.current\\(\\).*?live\\.subtract\\(live\\);"
+        "erase corrects each original source interval and subtracts remaining live contribution once": "(?s)next\\.apply\\(at, &edit\\.changes\\)\\?; \\}.*?for version in &edit\\.retired \\{.*?let through = images\\.peek\\(\\)\\.map_or\\(last, \\|\\(next, _\\)\\| Version\\(next\\.0 - 1\\)\\);\\s*if signed \\{ image\\.signed_subtractions\\(from, through, corrections\\)\\?; \\}\\s*else \\{ image\\.subtractions\\(from, through, corrections\\)\\?; \\}.*?if let Some\\(erased\\) = next\\.0\\.remove\\(version\\)\\s*&& let Some\\(live\\) = erased\\.current\\(\\).*?live\\.subtract\\(live\\);"
       }
     },
     {

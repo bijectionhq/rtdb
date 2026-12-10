@@ -1,5 +1,6 @@
 //! Text statistics carried by the owner of one logical place's signed section.
 
+mod partials;
 mod samples;
 mod sources;
 
@@ -15,6 +16,7 @@ use samples::{AxisValue, Samples};
 
 pub use rtdb_text::score::{epoch::CorpusDelta, stability::TextStatistics};
 pub use sources::{SourceDeltas, SourceErase, by_label as source_label_deltas};
+pub use partials::{LabelPartial, OwnerPartial, sum_partials};
 use sources::Sources;
 
 /// Labels are domain-separated lineage digests. The unlabelled partition has no label digest.

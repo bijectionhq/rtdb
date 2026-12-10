@@ -1,0 +1,309 @@
+//! One owner's exact signed partial of a place several shards own, and the anchor's sum of them (SHARD-v2 R57 §3.1).
+//!
+//! Every owner of a place keeps an exact signed partial per (place, owner, label): documents, total length and each term's
+//! df, in the R35 types (i64 counts). A delta goes to the label its row is stored under, a label change is a subtraction
+//! under the old label and an addition under the new, and a row moved to this owner may retract here what another owner
+//! asserted, so a partial and its per-row source records may be negative. A partial is never published, banded or
+//! validated as a corpus: only the sum over every owner at one pinned cut is. The owner of `Place::anchor_cell` holds the
+//! place's published history ([`PlaceEpochs`] without sources) and advances it from that sum through
+//! [`PlaceEpochs::publish_sum`], so caps, `validate` and label or term retirement are judged on the sum. At N = 1 the one
+//! owner is the anchor and its own set is its partial and its history at once: nothing here runs.
+
+use std::collections::BTreeMap;
+
+use arrow_buffer::i256;
+use rtdb_value::{coord::{TimedCut, Version}, error::Result};
+use serde::{Deserialize, Serialize};
+
+use super::{CorpusDelta, ErasePartition, PartitionDelta, PlaceEpochs, SourceDeltas, SourceErase, TextLabel, invalid, sources::{self, Sources}};
+use crate::{section::WideSummary, total::{self, Overflow}};
+
+/// One label's exact signed share of a place at one owner.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LabelPartial {
+    pub documents: i64,
+    pub length: i64,
+    pub terms: BTreeMap<Vec<u8>, i64>,
+    pub expiries: BTreeMap<i64, i64>,
+}
+
+impl LabelPartial {
+    fn is_zero(&self) -> bool { self.documents == 0 && self.length == 0 && self.terms.is_empty() && self.expiries.is_empty() }
+
+    fn add(&mut self, delta: &PartitionDelta) -> Result<()> {
+        let narrow = |value: i128| i64::try_from(value).map_err(|_| invalid());
+        let add = |count: i64, change: i128| count.checked_add(narrow(change)?).ok_or_else(invalid);
+        self.documents = add(self.documents, delta.corpus.documents)?;
+        self.length = add(self.length, delta.corpus.length)?;
+        for (term, &change) in &delta.corpus.frequencies {
+            let count = add(self.terms.get(term).copied().unwrap_or_default(), change)?;
+            if count == 0 { self.terms.remove(term); } else { self.terms.insert(term.clone(), count); }
+        }
+        for (&deadline, &change) in &delta.expiries {
+            let count = add(self.expiries.get(&deadline).copied().unwrap_or_default(), change)?;
+            if count == 0 { self.expiries.remove(&deadline); } else { self.expiries.insert(deadline, count); }
+        }
+        Ok(())
+    }
+
+    /// The wide summary of this share over `terms`: rows are documents, length is length, and each sum one term's df.
+    fn summary(&self, terms: &[&Vec<u8>]) -> WideSummary {
+        WideSummary {
+            rows: self.documents,
+            length: self.length,
+            sums: terms.iter().map(|term| i256::from_i128(self.terms.get(*term).copied().unwrap_or_default().into())).collect(),
+        }
+    }
+}
+
+/// One owner's exact signed partial of one place: its share by label and the per-row source records it holds, signed.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct OwnerPartial {
+    through: Version,
+    labels: BTreeMap<TextLabel, LabelPartial>,
+    sources: Sources,
+}
+
+impl OwnerPartial {
+    /// The partial of an owner that held the place whole until now: its set's exact live counts and source records. What
+    /// the giver keeps when it first shares the place, never a recount of its rows.
+    pub fn of_whole(set: &PlaceEpochs) -> Result<Self> {
+        let mut labels = BTreeMap::new();
+        for (label, epochs) in &set.images.partitions {
+            let live = &epochs.live.as_ref().ok_or_else(invalid)?.value;
+            let narrow = |value: i128| i64::try_from(value).map_err(|_| invalid());
+            let mut share = LabelPartial { documents: narrow(live.documents)?, length: narrow(live.length)?, ..LabelPartial::default() };
+            for (term, &df) in live.terms.iter() { share.terms.insert(term.clone(), narrow(df)?); }
+            if let Some(histogram) = set.expiry.get(label).and_then(|timeline| timeline.live.as_ref()) {
+                for (&deadline, &count) in histogram.iter() { share.expiries.insert(deadline, narrow(count)?); }
+            }
+            if !share.is_zero() { labels.insert(*label, share); }
+        }
+        Ok(Self { through: set.through(), labels, sources: set.sources.clone().unwrap_or_default() })
+    }
+
+    pub fn through(&self) -> Version { self.through }
+
+    /// This owner's share of `label`, zero where it holds none.
+    pub fn label(&self, label: TextLabel) -> LabelPartial { self.labels.get(&label).cloned().unwrap_or_default() }
+
+    /// Folds this owner's signed per-row changes at its commit cut `at`, each under the label its row is stored under: a
+    /// moved row's retraction may make a source record, and the share, negative. Nothing is banded or published.
+    pub fn apply(&self, at: Version, changes: &SourceDeltas) -> Result<Self> {
+        if at <= self.through { return Err(invalid()); }
+        let mut next = self.clone();
+        next.sources.apply_signed(at, changes)?;
+        for (label, delta) in sources::by_label(changes) {
+            let share = next.labels.entry(label).or_default();
+            share.add(&delta)?;
+            if share.is_zero() { next.labels.remove(&label); }
+        }
+        next.through = at;
+        Ok(next)
+    }
+
+    /// The R51 seam (SHARD-v2 R57 §3.1, ix-epochs2): an erase subtracts from the partial of the owner of the erased row's
+    /// cell at the erase cut, here, never from another owner's or from the sum. Answers this partial with the erased sources'
+    /// records retired and their live contribution subtracted, and the corrections the anchor folds into the published
+    /// history: each source's signed contribution over its own sample intervals at this owner, a moved row's negative
+    /// record giving back what another owner's positive one subtracts.
+    pub fn erase(&self, at: Version, edit: &SourceErase) -> Result<(Self, BTreeMap<TextLabel, ErasePartition>)> {
+        if at <= self.through { return Err(invalid()); }
+        let (sources, corrections) = self.sources.erase_signed(at, edit)?;
+        let mut next = self.clone();
+        next.sources = sources;
+        for (label, correction) in &corrections {
+            let share = next.labels.entry(*label).or_default();
+            share.add(&correction.live)?;
+            if share.is_zero() { next.labels.remove(label); }
+        }
+        next.through = at;
+        Ok((next, corrections))
+    }
+}
+
+/// The exact sum of every owner's partial of one place at one pinned cut, by label (SHARD-v2 R57 §3.1, R35): combined through
+/// [`total::combine`] over i256 [`WideSummary`] and finished once with the overflow policy, never by a native-integer add of
+/// i128 values. A label whose sum is zero everywhere is absent. A negative document count, length, df or expiry count in the
+/// sum is refused: a partial may be negative, the place may not.
+pub fn sum_partials<'a>(owners: impl IntoIterator<Item = &'a OwnerPartial>) -> Result<BTreeMap<TextLabel, PartitionDelta>> {
+    let owners: Vec<_> = owners.into_iter().collect();
+    let mut labels: BTreeMap<TextLabel, Vec<&LabelPartial>> = BTreeMap::new();
+    for owner in &owners {
+        for (label, share) in &owner.labels { labels.entry(*label).or_default().push(share); }
+    }
+    let mut sum = BTreeMap::new();
+    for (label, shares) in labels {
+        let terms: Vec<&Vec<u8>> = shares.iter().flat_map(|share| share.terms.keys())
+            .collect::<std::collections::BTreeSet<_>>().into_iter().collect();
+        let parts: Vec<WideSummary> = shares.iter().map(|share| share.summary(&terms)).collect();
+        let combined = total::combine(&parts, terms.len());
+        if combined.length < 0 { return Err(invalid()); }
+        let length = combined.length;
+        let finished = total::finish(combined, Overflow::Refuse)?;
+        let mut corpus = CorpusDelta { documents: i128::from(finished.count), length: i128::from(length), frequencies: BTreeMap::new() };
+        for (term, df) in terms.into_iter().zip(finished.sums) {
+            if df < 0 { return Err(invalid()); }
+            if df != 0 { corpus.frequencies.insert(term.clone(), df); }
+        }
+        let mut expiries = BTreeMap::<i64, i128>::new();
+        for share in &shares {
+            for (&deadline, &count) in &share.expiries { *expiries.entry(deadline).or_default() += i128::from(count); }
+        }
+        if expiries.values().any(|count| *count < 0) { return Err(invalid()); }
+        expiries.retain(|_, count| *count != 0);
+        let delta = PartitionDelta { corpus, expiries };
+        if delta != PartitionDelta::default() { sum.insert(label, delta); }
+    }
+    Ok(sum)
+}
+
+impl PlaceEpochs {
+    /// The published history the anchor holds of a place it starts to share: this set without its source records, which stay
+    /// in the owner's partial ([`OwnerPartial::of_whole`]). Its live counts are the band reference of the next publication.
+    pub fn history(&self) -> Self { Self { sources: None, ..self.clone() } }
+
+    /// Whether this set is a shared place's published history, held by its anchor, rather than one owner's whole set.
+    pub fn is_history(&self) -> bool { self.sources.is_none() }
+
+    /// The anchor's publication at a sample cut (SHARD-v2 R57 §3.1): `sum` is every owner's exact partial at that pinned cut,
+    /// summed by [`sum_partials`], complete. Each label is set to its sum, absent ones to zero, through the same signed fold
+    /// and the same count and frequency advances an owner of a whole place runs at each commit, so the band, label
+    /// and term retirement, caps and `validate` are judged on the sum and never on one owner's partial.
+    pub fn publish_sum(&self, cut: TimedCut, floor: Version, mut sum: BTreeMap<TextLabel, PartitionDelta>) -> Result<Self> {
+        if !self.is_history() || cut.basis.version() <= self.through() { return Err(invalid()); }
+        for label in self.images.partitions.keys() { sum.entry(*label).or_default(); }
+        let mut next = self.clone();
+        next.reconcile_partitions(cut, floor, sum)?;
+        next.validate(cut.basis.version())?;
+        Ok(next)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{projection::VersionId, text::epochs::{MAX_STATISTICS_PARTITIONS, PartitionLimit}};
+    use rtdb_value::{coord::Cut, timestamp::Timestamp};
+
+    fn cut(at: u64) -> TimedCut { TimedCut { basis: Cut::new([1; 16], at), system_time: Timestamp(at as i64) } }
+
+    fn row(id: u8, at: i64) -> VersionId { VersionId { iid: [id; 16], system_from: at, ordinal: 1 } }
+
+    fn document(label: TextLabel, sign: i128, terms: &[[u8; 32]]) -> (TextLabel, PartitionDelta) {
+        (label, PartitionDelta {
+            corpus: CorpusDelta { documents: sign, length: 10 * sign, frequencies: terms.iter().map(|term| (term.to_vec(), sign)).collect() },
+            expiries: BTreeMap::new(),
+        })
+    }
+
+    fn whole(label: TextLabel, documents: u8, terms: &[[u8; 32]]) -> PlaceEpochs {
+        let sources = (0..documents).map(|id| (row(id, 1), document(label, 1, terms))).collect();
+        PlaceEpochs::from_sources(cut(1), label.map(|_| "label"), sources).unwrap()
+    }
+
+    fn published(history: &PlaceEpochs, at: u64, label: TextLabel) -> i128 {
+        history.select(Version(at), 0, Some([label]), &[], 64).unwrap().unwrap().statistics.documents
+    }
+
+    #[test]
+    fn a_split_place_s_sum_is_published_by_its_anchor_with_the_band() {
+        let set = whole(None, 200, &[]);
+        let giver = OwnerPartial::of_whole(&set).unwrap();
+        let history = set.history();
+        // The receiver retracts a moved row the giver still counts: its partial is negative, the sum is exact.
+        let receiver = OwnerPartial::default().apply(Version(2), &BTreeMap::from([(row(3, 1), document(None, -1, &[]))])).unwrap();
+        assert_eq!(receiver.label(None).documents, -1);
+        let sum = sum_partials([&giver, &receiver]).unwrap();
+        assert_eq!(sum[&None].corpus.documents, 199);
+        let banded = history.publish_sum(cut(3), Version(0), sum).unwrap();
+        assert_eq!(published(&banded, 3, None), 200, "199 lies in the band around 200: no new publication");
+        let grown = (10..120).map(|id| (row(id, 4), document(None, 1, &[]))).collect();
+        let receiver = receiver.apply(Version(4), &grown).unwrap();
+        let moved = banded.publish_sum(cut(5), Version(0), sum_partials([&giver, &receiver]).unwrap()).unwrap();
+        assert_eq!(published(&moved, 5, None), 309, "a sum outside the band is published");
+        assert_eq!(published(&moved, 3, None), 200, "an earlier sample is unchanged");
+    }
+
+    #[test]
+    fn a_label_and_a_term_retire_on_the_sum_across_owners() {
+        let label = Some([9; 32]);
+        let term = [7; 32];
+        let mut sources = BTreeMap::new();
+        for id in 0..=255u8 {
+            for at in 1..=16 { sources.insert(VersionId { iid: [id; 16], system_from: at, ordinal: 1 }, document(label, 1, &[term])); }
+        }
+        let set = PlaceEpochs::from_sources(cut(1), Some("label"), sources).unwrap();
+        let giver = OwnerPartial::of_whole(&set).unwrap();
+        let history = set.history();
+        let frequent = |history: &PlaceEpochs, at| history.select(Version(at), 0, Some([label]), &[term], 64).unwrap().unwrap().rare;
+        assert_eq!(frequent(&history, 1), vec![crate::text::epochs::RareTerm::Published]);
+        // A moved row's retraction at the receiver takes the term's df below the threshold only in the sum.
+        let receiver = OwnerPartial::default().apply(Version(2), &BTreeMap::from([(row(0, 1), document(label, -1, &[term]))])).unwrap();
+        let retired = history.publish_sum(cut(3), Version(0), sum_partials([&giver, &receiver]).unwrap()).unwrap();
+        assert_eq!(frequent(&retired, 3), vec![crate::text::epochs::RareTerm::Exact], "the term retires on the sum, for every owner");
+        assert_eq!(frequent(&retired, 1), vec![crate::text::epochs::RareTerm::Published]);
+        // Every row of the label moved and was deleted at the receiver: the label's sum is zero, the giver's partial is not.
+        let mut gone = BTreeMap::new();
+        for (version, (label, delta)) in sources_of(&set) {
+            let mut negated = delta.clone();
+            negated.corpus.documents = -negated.corpus.documents;
+            negated.corpus.length = -negated.corpus.length;
+            negated.corpus.frequencies.values_mut().for_each(|df| *df = -*df);
+            gone.insert(version, (label, negated));
+        }
+        let emptied = OwnerPartial::default().apply(Version(4), &gone).unwrap();
+        assert!(giver.label(label).documents > 0);
+        let sum = sum_partials([&giver, &emptied]).unwrap();
+        assert!(sum.is_empty(), "the label's sum is zero across owners");
+        let zero = retired.publish_sum(cut(5), Version(0), sum).unwrap();
+        assert_eq!(published(&zero, 5, label), 0, "the label is retired consistently: its published count is zero at the anchor");
+    }
+
+    fn sources_of(set: &PlaceEpochs) -> SourceDeltas {
+        let mut deltas = SourceDeltas::new();
+        for version in set.source_iids().flat_map(|iid| set.source_versions(iid).collect::<Vec<_>>()) {
+            deltas.insert(version, document(Some([9; 32]), 1, &[[7; 32]]));
+        }
+        deltas
+    }
+
+    #[test]
+    fn caps_and_validity_are_judged_on_the_sum_never_on_one_owner() {
+        let labels = |range: std::ops::Range<u8>| range.map(|id| (row(id, 1), document(Some([id; 32]), 1, &[]))).collect::<SourceDeltas>();
+        let set = PlaceEpochs::from_sources(cut(1), Some("label"), labels(0..40)).unwrap();
+        let giver = OwnerPartial::of_whole(&set).unwrap();
+        let receiver = OwnerPartial::default().apply(Version(2), &labels(40..80)).unwrap();
+        let sum = sum_partials([&giver, &receiver]).unwrap();
+        assert_eq!(sum.len(), 80);
+        let history = set.history().publish_sum(cut(3), Version(0), sum).unwrap();
+        let all = history.select(Version(3), 0, None::<Vec<TextLabel>>, &[], MAX_STATISTICS_PARTITIONS);
+        assert!(matches!(all, Err(PartitionLimit)), "80 labels exceed the cap in the sum, though each owner holds 40");
+
+        let negative = OwnerPartial::default().apply(Version(2), &BTreeMap::from([(row(1, 1), document(Some([1; 32]), -1, &[]))])).unwrap();
+        assert!(sum_partials([&negative]).is_err(), "a negative partial is refused as a place, never as an owner's share");
+        assert!(sum_partials([&giver, &negative]).is_ok());
+    }
+
+    #[test]
+    fn at_n_1_the_anchor_s_publication_from_its_own_partial_equals_its_own_fold() {
+        let set = whole(None, 200, &[]);
+        let changes: SourceDeltas = (0..50).map(|id| (row(id, 2), document(None, -1, &[]))).collect();
+        let folded = set.apply_sources(cut(2), changes.clone(), Version(0)).unwrap();
+        let own = OwnerPartial::of_whole(&set).unwrap().apply(Version(2), &changes).unwrap();
+        let summed = set.history().publish_sum(cut(2), Version(0), sum_partials([&own]).unwrap()).unwrap();
+        assert_eq!(folded.statistics(Version(2), &[]), summed.statistics(Version(2), &[]));
+        assert_eq!(folded.statistics(Version(1), &[]), summed.statistics(Version(1), &[]));
+    }
+
+    #[test]
+    fn an_erase_subtracts_from_the_partial_of_the_erased_row_s_owner() {
+        let set = whole(None, 10, &[]);
+        let giver = OwnerPartial::of_whole(&set).unwrap();
+        let edit = SourceErase { retired: [row(4, 1)].into_iter().collect(), changes: SourceDeltas::new() };
+        let (erased, corrections) = giver.erase(Version(3), &edit).unwrap();
+        assert_eq!(erased.label(None).documents, 9);
+        assert_eq!(corrections[&None].live.corpus.documents, -1);
+        assert!(!corrections[&None].published.is_empty(), "the anchor's history is corrected over the row's sample interval");
+    }
+}
