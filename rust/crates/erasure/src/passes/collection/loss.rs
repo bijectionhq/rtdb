@@ -85,7 +85,6 @@ impl SuccessorRooted {
             witness: None,
             lineage_destroyed: false,
             successor_rooted_or_ended,
-            predicates_resolved: true,
             coverage,
             has_root_objects: true,
             has_root_register: true,

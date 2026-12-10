@@ -34,6 +34,9 @@ value CensusRegister {
 }
 
 value BirthReleaseCheck {
+    -- A disposal is certified once its ending retired: a loss after its successor rooted or ended, and every ending
+    -- that does not skip coverage after its generations are certified. It awaits no predicate resolution: no erase
+    -- names rows by an entity-id predicate (owner ruling 2026-12-10).
     certified_disposal: Boolean
     has_lineage_holds: Boolean
     has_pending_registry: Boolean

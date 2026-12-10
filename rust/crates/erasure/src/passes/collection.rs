@@ -1384,7 +1384,6 @@ impl Reclamation<'_> {
             witness: None,
             lineage_destroyed: false,
             successor_rooted_or_ended: true,
-            predicates_resolved: true,
             coverage,
             has_root_objects: false,
             has_root_register: false,

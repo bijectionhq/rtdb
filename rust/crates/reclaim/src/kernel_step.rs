@@ -100,7 +100,6 @@ pub open spec fn skips_coverage<S>(ending: EndingStep<S>) -> bool {
 pub open spec fn absent_drop<H, S>(facts: DisposalFacts<H, S>) -> bool {
     &&& facts.ending is Dropped
     &&& !facts.tombstone_present
-    &&& facts.predicates_resolved
     &&& facts.coverage_known
     &&& !facts.has_fork_staging_writers
     &&& !facts.has_root_objects
@@ -112,11 +111,10 @@ pub open spec fn absent_drop<H, S>(facts: DisposalFacts<H, S>) -> bool {
     &&& !facts.lineage_holds
 }
 
-/// `swept`: tombstoned, resolved, covered unless skipped, and every prefix, register, root object, erase record and
+/// `swept`: tombstoned, covered unless skipped, and every prefix, register, root object, erase record and
 /// lineage hold clear.
 pub open spec fn swept_clear<H, S>(facts: DisposalFacts<H, S>) -> bool {
     &&& facts.tombstone_present
-    &&& facts.predicates_resolved
     &&& (facts.coverage_known || skips_coverage(facts.ending))
     &&& !facts.has_root_objects
     &&& !facts.has_root_register
@@ -126,13 +124,11 @@ pub open spec fn swept_clear<H, S>(facts: DisposalFacts<H, S>) -> bool {
     &&& facts.ledger_swept
 }
 
-/// `retireStep`: a loss awaits its successor, every ending its predicates, and every ending that does not skip
-/// coverage its certified coverage; then one retire step serves every ending.
+/// `retireStep`: a loss awaits its successor, and every ending that does not skip coverage its certified coverage;
+/// then one retire step serves every ending.
 pub open spec fn retire_of<H, S>(facts: DisposalFacts<H, S>) -> Disposal<H, S> {
     if (facts.ending is Lost) && !facts.successor_rooted_or_ended {
         Disposal::AwaitSuccessor(facts.ending->Lost_0)
-    } else if !facts.predicates_resolved {
-        Disposal::AwaitPredicates
     } else if !facts.coverage_known && !skips_coverage(facts.ending) {
         Disposal::AwaitCoverage
     } else {
@@ -436,7 +432,6 @@ pub struct DisposalFacts<H, S> {
     pub ending: EndingStep<S>,
     pub held: Option<H>,
     pub successor_rooted_or_ended: bool,
-    pub predicates_resolved: bool,
     pub coverage_known: bool,
     pub has_root_objects: bool,
     pub has_root_register: bool,
@@ -454,7 +449,6 @@ pub struct DisposalFacts<H, S> {
 pub enum Disposal<H, S> {
     AwaitHeld(H),
     AwaitSuccessor(S),
-    AwaitPredicates,
     AwaitCoverage,
     AwaitForkStaging,
     AwaitLineage,
@@ -466,8 +460,8 @@ pub enum Disposal<H, S> {
 }
 
 /// The disposal gate (laws 3, 5, 6, 7): a hold awaits; an already absent drop is gone; before any sweep one retire
-/// step serves every ending, after its successor, its predicates and (unless it skips it) its coverage; then the sweep
-/// runs until every prefix, register, root object, erase record and lineage hold is clear, and only then is it gone.
+/// step serves every ending, after its successor and (unless it skips it) its coverage; then the sweep runs until
+/// every prefix, register, root object, erase record and lineage hold is clear, and only then is it gone.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == disposal_of(facts),
 ))]
@@ -479,7 +473,6 @@ pub fn disposal_step<H, S>(facts: DisposalFacts<H, S>) -> Disposal<H, S> {
     let is_dropped = matches!(facts.ending, EndingStep::Dropped);
     if is_dropped
         && !facts.tombstone_present
-        && facts.predicates_resolved
         && facts.coverage_known
         && !facts.has_fork_staging_writers
         && !facts.has_root_objects
@@ -499,9 +492,6 @@ pub fn disposal_step<H, S>(facts: DisposalFacts<H, S>) -> Disposal<H, S> {
                 return Disposal::AwaitSuccessor(successor);
             }
         }
-        if !facts.predicates_resolved {
-            return Disposal::AwaitPredicates;
-        }
         if !skips_coverage && !facts.coverage_known {
             return Disposal::AwaitCoverage;
         }
@@ -517,7 +507,6 @@ pub fn disposal_step<H, S>(facts: DisposalFacts<H, S>) -> Disposal<H, S> {
         return Disposal::AwaitLineage;
     }
     let swept = facts.tombstone_present
-        && facts.predicates_resolved
         && (facts.coverage_known || skips_coverage)
         && !facts.has_root_objects
         && !facts.has_root_register
@@ -540,7 +529,6 @@ mod tests {
             ending,
             held: None,
             successor_rooted_or_ended: true,
-            predicates_resolved: true,
             coverage_known: true,
             has_root_objects: true,
             has_root_register: true,
@@ -644,13 +632,12 @@ mod tests {
     }
 
     #[test]
-    fn disposal_awaits_holds_successor_predicates_and_coverage_before_retiring() {
+    fn disposal_awaits_holds_successor_and_coverage_before_retiring() {
         assert_eq!(disposal_step(DisposalFacts { held: Some(7), ..facts(EndingStep::Dropped) }), Disposal::AwaitHeld(7));
         assert_eq!(
             disposal_step(DisposalFacts { successor_rooted_or_ended: false, ..facts(EndingStep::Lost(3)) }),
             Disposal::AwaitSuccessor(3),
         );
-        assert_eq!(disposal_step(DisposalFacts { predicates_resolved: false, ..facts(EndingStep::Unborn) }), Disposal::AwaitPredicates);
         assert_eq!(disposal_step(DisposalFacts { coverage_known: false, ..facts(EndingStep::Dropped) }), Disposal::AwaitCoverage);
         assert_eq!(
             disposal_step(DisposalFacts { coverage_known: false, ..facts(EndingStep::Unborn) }),

@@ -8277,7 +8277,6 @@ class ShellTests(unittest.TestCase):
         gone_law = "disposal_verdict yields Gone only with complete swept evidence and no active holds"
         swept = (
             "let swept = facts.tombstone_present\n"
-            "        && facts.predicates_resolved\n"
             "        && (facts.coverage_known || skips_coverage)\n"
             "        && !facts.has_root_objects\n"
             "        && !facts.has_root_register\n"
@@ -8294,7 +8293,6 @@ class ShellTests(unittest.TestCase):
             gone_law,
             swept,
             (
-                swept.replace("        && facts.predicates_resolved\n", ""),
                 swept.replace("        && (facts.coverage_known || skips_coverage)\n", ""),
                 swept.replace("        && !facts.has_root_objects\n", ""),
                 swept.replace("        && !facts.has_root_register\n", ""),
@@ -8361,8 +8359,8 @@ class ShellTests(unittest.TestCase):
             ("    covered + 1 >= through - after\n",),
         )
 
-        # Law (6): predicates are resolved for every EndKind and only Unborn and UnsealedFork (end == inherited cut) skip coverage.
-        cov_law = "predicates are resolved for every EndKind and only Unborn and UnsealedFork skip coverage"
+        # Law (6): every EndKind awaits its coverage before Retire, and only Unborn and UnsealedFork (end == inherited cut) skip it.
+        cov_law = "every EndKind awaits its coverage before Retire and only Unborn and UnsealedFork skip it"
         for original, replacement in (
             ("EndingStep::Dropped | EndingStep::Lost(_) => false,",
              "EndingStep::Dropped => true,\n        EndingStep::Lost(_) => false,"),
@@ -8370,8 +8368,6 @@ class ShellTests(unittest.TestCase):
              "EndingStep::Dropped => false,\n        EndingStep::Lost(_) => true,"),
             ("EndingStep::UnsealedFork { end_position, inherited_cut } => end_position == inherited_cut,",
              "EndingStep::UnsealedFork { .. } => true,"),
-            ("if !facts.predicates_resolved {\n            return Disposal::AwaitPredicates;\n        }",
-             "if !matches!(facts.ending, EndingStep::Unborn) && !facts.predicates_resolved {\n            return Disposal::AwaitPredicates;\n        }"),
             ("if !skips_coverage && !facts.coverage_known {\n            return Disposal::AwaitCoverage;\n        }",
              ""),
         ):

@@ -11,8 +11,6 @@ use crate::{
 /// Why an ended database's disposal cannot advance yet.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum AwaitReason {
-    /// Scoped predicate erases on this database or its ancestors are not yet resolved.
-    PredicateResolutionPending,
     /// Generation-range certification coverage is unknown for an ending that cannot skip coverage.
     UncertifiedCoverage,
     /// A declared-loss database's successor has neither registered a root nor ended.
@@ -51,7 +49,6 @@ pub struct DisposalEvidence {
     pub witness: Option<Witness>,
     pub lineage_destroyed: bool,
     pub successor_rooted_or_ended: bool,
-    pub predicates_resolved: bool,
     pub coverage: Coverage,
     pub has_root_objects: bool,
     pub has_root_register: bool,
@@ -134,7 +131,6 @@ pub fn disposal_verdict(evidence: &DisposalEvidence) -> DisposalVerdict {
         ending: ending_step(&evidence.ending),
         held,
         successor_rooted_or_ended: evidence.successor_rooted_or_ended,
-        predicates_resolved: evidence.predicates_resolved,
         coverage_known: evidence.coverage == Coverage::Known,
         has_root_objects: evidence.has_root_objects,
         has_root_register: evidence.has_root_register,
@@ -151,7 +147,6 @@ pub fn disposal_verdict(evidence: &DisposalEvidence) -> DisposalVerdict {
         kernel_step::Disposal::AwaitSuccessor(successor) => {
             DisposalVerdict::Await(AwaitReason::SuccessorUnrooted { successor })
         }
-        kernel_step::Disposal::AwaitPredicates => DisposalVerdict::Await(AwaitReason::PredicateResolutionPending),
         kernel_step::Disposal::AwaitCoverage => DisposalVerdict::Await(AwaitReason::UncertifiedCoverage),
         kernel_step::Disposal::AwaitForkStaging => DisposalVerdict::Await(AwaitReason::ForkStagingActive),
         kernel_step::Disposal::AwaitLineage => DisposalVerdict::Await(AwaitReason::LineageHoldsRemain),
@@ -183,7 +178,6 @@ mod tests {
             witness: None,
             lineage_destroyed: false,
             successor_rooted_or_ended: false,
-            predicates_resolved: true,
             coverage: Coverage::Known,
             has_root_objects: true,
             has_root_register: true,
@@ -224,10 +218,6 @@ mod tests {
         assert_eq!(disposal_verdict(&ev), DisposalVerdict::Await(AwaitReason::SuccessorUnrooted { successor: SUCC }));
 
         ev.successor_rooted_or_ended = true;
-        ev.predicates_resolved = false;
-        assert_eq!(disposal_verdict(&ev), DisposalVerdict::Await(AwaitReason::PredicateResolutionPending));
-
-        ev.predicates_resolved = true;
         assert_eq!(
             disposal_verdict(&ev),
             DisposalVerdict::Retire(FinalRetirementPlan {
@@ -253,10 +243,7 @@ mod tests {
         assert_eq!(disposal_verdict(&ev), DisposalVerdict::Sweep);
 
         ev.ledger_swept = true;
-        // Unresolved predicates or remaining root objects never return Gone.
-        let mut unresolved = ev.clone();
-        unresolved.predicates_resolved = false;
-        assert_eq!(disposal_verdict(&unresolved), DisposalVerdict::Sweep);
+        // Remaining root objects never return Gone.
         let mut with_roots = ev.clone();
         with_roots.has_root_objects = true;
         assert_eq!(disposal_verdict(&with_roots), DisposalVerdict::Sweep);
@@ -276,7 +263,6 @@ mod tests {
             witness: None,
             lineage_destroyed: false,
             successor_rooted_or_ended: true,
-            predicates_resolved: true,
             coverage: Coverage::Known,
             has_root_objects: false,
             has_root_register: false,
@@ -306,20 +292,12 @@ mod tests {
     }
 
     #[test]
-    fn predicates_are_resolved_for_every_ending_kind_and_only_unborn_and_unsealed_fork_skip_coverage() {
+    fn only_unborn_and_unsealed_fork_skip_coverage() {
         assert!(CheckedEnding::unsealed_fork(DB, 7, 5).is_none());
         let unsealed = CheckedEnding::unsealed_fork(DB, 5, 5).expect("end == inherited cut");
         let unborn = CheckedEnding::unborn(DB);
         let dropped = CheckedEnding::dropped(DB, 5, None);
         let lost = CheckedEnding::lost(DB, 5, Some(SUCC)).unwrap();
-
-        // Every EndKind requires predicate resolution before Retire.
-        for ending in [dropped, lost, unborn, unsealed] {
-            let mut ev = base(ending);
-            ev.successor_rooted_or_ended = true;
-            ev.predicates_resolved = false;
-            assert_eq!(disposal_verdict(&ev), DisposalVerdict::Await(AwaitReason::PredicateResolutionPending));
-        }
 
         // Only Unborn and UnsealedFork (end == inherited cut) skip coverage; Dropped and Lost do not.
         assert!(ending_skips_coverage(&unborn));

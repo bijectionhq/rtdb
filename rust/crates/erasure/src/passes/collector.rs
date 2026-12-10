@@ -106,7 +106,6 @@ impl Collector {
             witness,
             lineage_destroyed,
             successor_rooted_or_ended: true,
-            predicates_resolved: true,
             coverage,
             has_root_objects: matches!(stored, Disposal::Undisposed),
             has_root_register: matches!(stored, Disposal::Undisposed),
