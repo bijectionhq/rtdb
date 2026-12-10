@@ -17,6 +17,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 use rtdb_format::{event::{StoredEvent, StoredOperation}, log_record::shard::ShardId};
 use rtdb_writer::shard::{PlacementChange, SectionSource as ShardSections};
 use rtdb_typed::{changes::{CHANGE_WINDOW, prior_images}, model::ValidTime};
+use sha2::{Digest, Sha256};
 use crate::read_capture::CapturedHead;
 use crate::retained_batches::FeedHistory;
 use crate::ordered_reads::{RangeErasures, SeenRangeErase};
@@ -41,6 +42,8 @@ pub enum AdapterChange {
 #[derive(Clone, Debug, PartialEq)]
 pub struct AdapterTouch {
     pub at: u64,
+    /// Opaque identity of the writer event within its batch. Independent of a reader's scope and row images.
+    pub event_key: [u8; 32],
     pub key: Vec<u8>,
     pub change: AdapterChange,
     pub before: Vec<(Interval, StructFields<Value>)>,
@@ -275,7 +278,8 @@ async fn collect_touches(
                 if !events.iter().any(|event| matches!(event.operation, StoredOperation::Erase) && event.system_from == t_e) {
                     let at = position_at(head, storage, &mut positions, t_e).await?.max(after + 1);
                     touches.push(AdapterTouch {
-                        at, key: key.clone(), change: AdapterChange::Erase { end: erase_end() },
+                        at, event_key: event_key(table, b"ledger", &[&newest.iid.0]), key: key.clone(),
+                        change: AdapterChange::Erase { end: erase_end() },
                         visible: readable_before(head, table, events, t_e, scope),
                         before: Vec::new(), withheld, latest_erasure,
                     });
@@ -283,7 +287,8 @@ async fn collect_touches(
             }
             for (at, time) in erasures.exact_boundaries_of(newest.iid).filter(|(at, _)| after < at.0 && at.0 <= through) {
                 touches.push(AdapterTouch {
-                    at: at.0, key: key.clone(), change: AdapterChange::Erase { end: erase_end() },
+                    at: at.0, event_key: event_key(table, b"ledger", &[&newest.iid.0]), key: key.clone(),
+                    change: AdapterChange::Erase { end: erase_end() },
                     visible: readable_before(head, table, events, time, scope),
                     before: Vec::new(), withheld, latest_erasure,
                 });
@@ -314,7 +319,9 @@ async fn collect_touches(
                         before.push((Interval::from_micros(valid.from, valid.to.unwrap_or(i64::MAX))?, cells.clone()));
                     }
                 }
-                touches.push(AdapterTouch { at, key: key.clone(), change, before, visible, withheld, latest_erasure });
+                let ordinal = event.header().ordinal().to_be_bytes();
+                let event_key = event_key(table, b"event", &[&event.iid.0, &ordinal]);
+                touches.push(AdapterTouch { at, event_key, key: key.clone(), change, before, visible, withheld, latest_erasure });
             }
         }
         // An erase that hides every put of its key leaves the range nothing to name it by, and the key's bytes are read
@@ -337,8 +344,11 @@ async fn collect_touches(
         }
         for (at, t_e) in range_erases {
             let latest_erasure = Some(at).filter(|position| *position <= through);
+            let range_end = hi.as_deref().unwrap_or_default();
             touches.push(AdapterTouch {
-                at, key: lo.clone(), change: AdapterChange::Erase { end: hi.clone() }, before: Vec::new(), visible: access_at(head, table, t_e, scope) != RowAccess::Hidden, withheld, latest_erasure,
+                at, event_key: event_key(table, b"reset", &[lo, range_end]), key: lo.clone(),
+                change: AdapterChange::Erase { end: hi.clone() }, before: Vec::new(),
+                visible: access_at(head, table, t_e, scope) != RowAccess::Hidden, withheld, latest_erasure,
             });
             if point.is_some() { continue; }
             for (key, events) in held {
@@ -347,7 +357,8 @@ async fn collect_touches(
                 let StoredOperation::Put(cells) = &event.operation else { continue };
                 let change = AdapterChange::Put { cells: cells.clone(), valid: event.valid_time };
                 touches.push(AdapterTouch {
-                    at, key: key.clone(), change, before: Vec::new(),
+                    at, event_key: event_key(table, b"reset-image", &[lo, range_end, &event.iid.0]),
+                    key: key.clone(), change, before: Vec::new(),
                     visible: readable(head, table, event, scope),
                     withheld, latest_erasure: latest_erasures.get(key.as_slice()).copied().flatten(),
                 });
@@ -356,6 +367,16 @@ async fn collect_touches(
     }
     touches.sort_by_key(|touch| touch.at);
     Ok(touches)
+}
+
+fn event_key(table: &TableRef, kind: &[u8], fields: &[&[u8]]) -> [u8; 32] {
+    let mut hash = Sha256::new();
+    hash.update(b"rtdb.data.v1/change-event/v1\0");
+    for field in [table.schema.as_bytes(), table.table.as_bytes(), kind].into_iter().chain(fields.iter().copied()) {
+        hash.update((field.len() as u64).to_be_bytes());
+        hash.update(field);
+    }
+    hash.finalize().into()
 }
 
 enum ChangeWindow {

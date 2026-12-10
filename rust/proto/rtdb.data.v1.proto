@@ -1587,6 +1587,7 @@ message RowEvent {
   // Row indices in this table's stream for the readable valid-time slices
   // replaced by the event. Empty for keys-only interests and erases.
   repeated uint32 before = 11;
+  ChangeWriterReceipt writer_receipt = 12;
   oneof event {
     // The row's index in the group's rows.
     uint32 put = 5;
@@ -1596,6 +1597,13 @@ message RowEvent {
     // The table was defined, redefined or dropped.
     Empty schema = 9;
   }
+}
+
+// Writer position of a delivered change, independent of interest and images.
+message ChangeWriterReceipt {
+  Cut commit = 1;
+  // The opaque 32-byte identity of the event within the commit.
+  bytes event_key = 2;
 }
 
 message RowChangeGroup {

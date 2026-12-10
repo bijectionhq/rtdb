@@ -2948,6 +2948,10 @@ async fn adapter_changes_page_across_a_flush_and_mark_a_cursor_inside_a_restore(
     };
     assert_eq!(scoped.len(), touches.len());
     assert!(scoped.iter().all(|touch| !touch.visible), "a scope that cannot read the unlabelled table sees none of its touches");
+    assert_eq!(
+        scoped.iter().map(|touch| touch.event_key).collect::<Vec<_>>(),
+        touches.iter().map(|touch| touch.event_key).collect::<Vec<_>>(),
+    );
 
     let (read, _) = driver.adapter_read(vec![notes_rows(0, false, None)], None, rtdb_database::feeds::AdapterReadEvidence::Digest, &rtdb_value::labels::ReaderScope::Unrestricted, &cancel).await.unwrap();
     assert!(read.frame_digest.is_some(), "the cut's frame digest is delivered as its evidence");
@@ -3354,15 +3358,17 @@ async fn typed_memory_and_durable_paths_answer_the_same_pages_guards_and_interes
         assert_eq!(&next, resume);
         after = next;
     }
-    use rtdb_typed::{changes::{ChangeAction, Changes}, model::Value};
+    use rtdb_typed::{changes::{ChangeAction, ChangeCursor, ChangeLimits, Changes}, model::Value};
     let table = notes();
     let selection = Selection { table: table.clone(), places: BTreeSet::from([b"public".to_vec()]), families: BTreeSet::new(), filter: None, ids_only: false };
     let AdapterChanges::Touches { touches, .. } = driver.adapter_changes(AdapterChangesRequest {
         table: table.table_ref(), ranges: Vec::new(), after: cuts[0].0, through: None, scope: scope.clone(),
     }, &cancellation).await.unwrap() else { panic!("durable changes") };
     let durable = touches.iter().map(|touch| touch.at).collect::<BTreeSet<_>>();
-    let Changes::Page { groups, .. } = memory.changes(cuts[0].1, None, 0, &selection, &scope).unwrap() else { panic!("embedded changes") };
-    let updated = &groups[1].events[0];
+    let start = ChangeCursor::Commit(rtdb_value::coord::Version(cuts[0].1));
+    let Changes::Page { groups, .. } = memory.changes(start, None, ChangeLimits::default(), &selection, &scope).unwrap()
+        else { panic!("embedded changes") };
+    let updated = &groups[1].events[0].change;
     assert_eq!(updated.before[0].columns.get("text"), Some(&Value::Utf8("fox".into())));
     let ChangeAction::Put(after) = &updated.action else { panic!("embedded update") };
     assert_eq!(after.columns.get("text"), Some(&Value::Utf8("owl".into())));

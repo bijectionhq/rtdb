@@ -12,14 +12,22 @@ use tonic::Status;
 
 use crate::{data::v1 as proto, status::invalid_request_status};
 
+#[derive(Clone, Debug, PartialEq)]
+pub struct InterestChange {
+    pub interest: u64,
+    pub change: RowChange,
+    pub writer_receipt: Option<proto::ChangeWriterReceipt>,
+}
+
 /// Encode one group, including each interest's projected rows.
-pub fn to_wire(group: ChangeGroup<(u64, RowChange)>, tables: &BTreeMap<TableName, Defined>) -> Result<proto::RowChangeGroup, Status> {
+pub fn to_wire(group: ChangeGroup<InterestChange>, tables: &BTreeMap<TableName, Defined>) -> Result<proto::RowChangeGroup, Status> {
     use proto::row_event::Event;
 
     let invalid = || invalid_request_status("invalid typed change group");
     let mut rows = BTreeMap::<TableName, Vec<Row>>::new();
     let mut events = Vec::with_capacity(group.events.len());
-    for (interest, RowChange { table, place, id, before, action }) in group.events {
+    for InterestChange { interest, change, writer_receipt } in group.events {
+        let RowChange { table, place, id, before, action } = change;
         let mut append = |row| {
             let table_rows = rows.entry(table.clone()).or_default();
             let index = u32::try_from(table_rows.len()).map_err(|_| invalid())?;
@@ -35,7 +43,7 @@ pub fn to_wire(group: ChangeGroup<(u64, RowChange)>, tables: &BTreeMap<TableName
             ChangeAction::Schema => Event::Schema(proto::Empty {}),
         };
         events.push(proto::RowEvent {
-            interest, table: Some(super::table_to_wire(&table)), place: place.into(), id: id.into(), before, event: Some(event),
+            interest, table: Some(super::table_to_wire(&table)), place: place.into(), id: id.into(), before, event: Some(event), writer_receipt,
         });
     }
     let rows = rows.into_iter().map(|(table, rows)| {
@@ -47,7 +55,7 @@ pub fn to_wire(group: ChangeGroup<(u64, RowChange)>, tables: &BTreeMap<TableName
 }
 
 /// Decode one group with each row reference bound to the event's table, place and id.
-pub fn from_wire(group: &proto::RowChangeGroup, tables: &BTreeMap<TableName, Defined>) -> Result<ChangeGroup<(u64, RowChange)>, Status> {
+pub fn from_wire(group: &proto::RowChangeGroup, tables: &BTreeMap<TableName, Defined>) -> Result<ChangeGroup<InterestChange>, Status> {
     use proto::row_event::Event;
 
     let invalid = || invalid_request_status("invalid typed change group");
@@ -60,6 +68,13 @@ pub fn from_wire(group: &proto::RowChangeGroup, tables: &BTreeMap<TableName, Def
         }
     }
     let events = group.events.iter().map(|event| {
+        if event.writer_receipt.as_ref().is_some_and(|receipt| {
+            receipt.event_key.len() != 32 || receipt.commit.as_ref().is_none_or(|cut| {
+                cut.database_id.len() != 16 || cut.position != group.at
+            })
+        }) {
+            return Err(invalid());
+        }
         let table = super::table(event.table.as_ref())?;
         let image = |index: u32| {
             rows.get(&table).and_then(|rows| rows.get(index as usize))
@@ -78,7 +93,11 @@ pub fn from_wire(group: &proto::RowChangeGroup, tables: &BTreeMap<TableName, Def
         }
         let before = event.before.iter().copied().map(image).collect::<Result<Vec<_>, Status>>()?;
         let bytes = |value: &Bytes| value.to_vec();
-        Ok((event.interest, RowChange { table, place: bytes(&event.place), id: bytes(&event.id), before, action }))
+        Ok(InterestChange {
+            interest: event.interest,
+            change: RowChange { table, place: bytes(&event.place), id: bytes(&event.id), before, action },
+            writer_receipt: event.writer_receipt.clone(),
+        })
     }).collect::<Result<_, Status>>()?;
     Ok(ChangeGroup { at: Version(group.at), events })
 }
@@ -101,11 +120,15 @@ mod tests {
             id: vec![id], place: b"one".to_vec(), units: Default::default(), valid: ValidTime::ALWAYS, expires: None,
             columns: BTreeMap::from([("text".into(), Value::Utf8(text.into()))]),
         };
-        let event = |before: Vec<Row>, after: Row| {
-            (7, RowChange {
-                table: table.clone(), place: after.place.clone(), id: after.id.clone(),
-                before, action: ChangeAction::Put(after),
-            })
+        let event = |before: Vec<Row>, after: Row| InterestChange {
+            interest: 7,
+            writer_receipt: Some(proto::ChangeWriterReceipt {
+                commit: Some(proto::Cut { database_id: Bytes::from_static(&[9; 16]), position: 9, time_micros: Some(12) }),
+                event_key: Bytes::from(vec![after.id[0]; 32]),
+            }),
+            change: RowChange {
+                table: table.clone(), place: after.place.clone(), id: after.id.clone(), before, action: ChangeAction::Put(after),
+            },
         };
         let group = ChangeGroup { at: Version(9), events: vec![
             event(vec![row(1, "before")], row(1, "after")), event(Vec::new(), row(2, "second")),
@@ -115,6 +138,9 @@ mod tests {
         assert_eq!(wire.events[0].event, Some(proto::row_event::Event::Put(1)));
         assert_eq!(from_wire(&wire, &tables).unwrap(), group);
 
+        wire.events[0].writer_receipt.as_mut().unwrap().commit.as_mut().unwrap().position = 8;
+        assert!(from_wire(&wire, &tables).is_err());
+        wire.events[0].writer_receipt.as_mut().unwrap().commit.as_mut().unwrap().position = 9;
         wire.events[0].before = vec![2];
         assert!(from_wire(&wire, &tables).is_err());
     }

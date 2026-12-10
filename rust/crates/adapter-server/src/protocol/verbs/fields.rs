@@ -168,6 +168,7 @@ pub(crate) fn change_groups<A>(page: &proto::RowChangePage, interests: &Interest
     use proto::row_event::Event;
 
     let invalid = || internal("invalid adapter changes page");
+    let database = &page.through.as_ref().ok_or_else(invalid)?.database_id;
     let mut previous = page.after;
     for group in &page.groups {
         if group.at <= previous || group.at > through || group.events.is_empty() {
@@ -175,6 +176,12 @@ pub(crate) fn change_groups<A>(page: &proto::RowChangePage, interests: &Interest
         }
         previous = group.at;
         for event in &group.events {
+            let receipt = event.writer_receipt.as_ref().ok_or_else(invalid)?;
+            if receipt.event_key.len() != 32 || receipt.commit.as_ref().is_none_or(|cut| {
+                cut.database_id != *database || cut.position != group.at
+            }) {
+                return Err(invalid());
+            }
             let selection = interests.get(event.interest).ok_or_else(invalid)?;
             let table = event.table.as_ref().map(|table| typed_wire::table_to_wire(&selection.table) == *table);
             if table != Some(true) || event.event.is_none()

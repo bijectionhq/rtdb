@@ -205,6 +205,8 @@ The embedded typed change feed accepts either a completed commit or an event rec
 It limits commit groups, selected events and charged bytes independently, and can stop inside a wide commit.
 The receipt binds the originating database, commit and pre-selection ordinal, so a client can persist it with its effects in one submit.
 Embedded purge removes images in place and leaves an address-only event at the original ordinal for readers authorized to see the address.
+Each hosted typed row event carries a writer receipt with its commit cut and an opaque event key.
+The hosted key uses the event's retained identity and ordinal, independently of any before or after image and the interest that reads it.
 Both use the same family admission and recheck it before releasing a page; a later erase the sealed member cannot resolve closes these reads for the remaining hold.
 Held query and typed answer delivery check the current family closure against the captured one and refuse if it advanced.
 

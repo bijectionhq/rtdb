@@ -27,6 +27,14 @@
     },
     {
       "paths": [
+        "rust/crates/adapter-server/src/protocol/verbs/fields.rs"
+      ],
+      "require": {
+        "a hosted change receipt agrees with its page database and event commit": "receipt\\.event_key\\.len\\(\\) != 32 \\|\\| receipt\\.commit\\.as_ref\\(\\)\\.is_none_or\\(\\|cut\\| \\{\\s*cut\\.database_id != \\*database \\|\\| cut\\.position != group\\.at"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/writer/src/multi/backup.rs"
       ],
       "require": {

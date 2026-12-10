@@ -7,7 +7,7 @@
 //! interest index, keeps those whose own scope the touch was read under, matches their filters, and pages the events by
 //! batch, or returns the marker of the restore the cursor sits in.
 
-use rtdb_adapter_api::typed as typed_wire;
+use rtdb_adapter_api::typed::{self as typed_wire, changes::InterestChange};
 use std::collections::BTreeMap;
 
 use {
@@ -19,7 +19,7 @@ use rtdb_typed::changes::{ChangeAction, ChangeGroup, RowChange, group_limit};
 use rtdb_typed::model::{Defined, TableName};
 
 use crate::protocol::{
-    Outcome, RowChangeResponse, database::to_wire, interests::{InterestId, InterestIndex, TableRead}, proto::{self, refusal::Reason},
+    Outcome, RowChangeResponse, database::to_wire, interests::{InterestIndex, TableRead}, proto::{self, refusal::Reason},
 };
 
 /// The head a typed change page reads: an attached database's, or a terminally sealed history's.
@@ -96,7 +96,7 @@ pub async fn project_typed_changes<A>(
         return Err(Reason::Unindexed(proto::Empty {}));
     }
     let incomplete = || Reason::IncompleteHistory(proto::Empty {});
-    let mut groups = BTreeMap::<u64, Vec<(InterestId, RowChange)>>::new();
+    let mut groups = BTreeMap::<u64, Vec<InterestChange>>::new();
     for (name, scope, touches) in touched {
         let def = &tables[name];
         for touch in touches {
@@ -114,7 +114,13 @@ pub async fn project_typed_changes<A>(
                 if read_as != scope { continue; }
                 let time = times.get(&touch.at).ok_or_else(incomplete)?;
                 if let Some(selected) = change.clone().select(selection, touch.visible, time.0) {
-                    groups.entry(touch.at).or_default().push((interest, selected));
+                    let writer_receipt = proto::ChangeWriterReceipt {
+                        commit: Some(proto::Cut { database_id: to_wire(database), position: touch.at, time_micros: Some(time.0) }),
+                        event_key: touch.event_key.to_vec().into(),
+                    };
+                    groups.entry(touch.at).or_default().push(InterestChange {
+                        interest, change: selected, writer_receipt: Some(writer_receipt),
+                    });
                 }
             }
         }
@@ -408,6 +414,7 @@ mod tests {
             self.0.lock().unwrap().push(request.scope);
             let touch = rtdb_database::feeds::AdapterTouch {
                 at: 1,
+                event_key: [4; 32],
                 key: rtdb_value::place::row_key(b"home", b"a"),
                 change: AdapterChange::Delete,
                 before: Vec::new(),
@@ -437,5 +444,8 @@ mod tests {
         assert_eq!(source.0.into_inner().unwrap(), [ReaderScope::Unrestricted, ReaderScope::scoped(red), ReaderScope::PublicOnly], "the table is read once per scope");
         assert_eq!(page.groups.len(), 1);
         assert_eq!(page.groups[0].events.iter().map(|event| event.interest).collect::<Vec<_>>(), [1], "the denied scope's interest has no event");
+        let receipt = page.groups[0].events[0].writer_receipt.as_ref().unwrap();
+        assert_eq!(receipt.event_key.as_ref(), &[4; 32]);
+        assert_eq!(receipt.commit.as_ref().unwrap().position, 1);
     }
 }

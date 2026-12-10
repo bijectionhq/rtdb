@@ -9819,6 +9819,13 @@ class ShellTests(unittest.TestCase):
             "self.retention.witnessed_time() >= pin.window.warn_at", ("self.cut().system_time >= pin.window.warn_at",),
         )
 
+    def test_change_receipts_name_the_page_database_and_event_commit(self):
+        self.check_rejected_replacements(
+            "change-feed", "a hosted change receipt agrees with its page database and event commit",
+            "cut.database_id != *database || cut.position != group.at",
+            ("cut.position != group.at", "cut.database_id != *database"),
+        )
+
     def test_adapter_erase_stays_under_the_selected_writer_through_the_pass_port(self):
         for law, original, replacement in (
             ("the adapter routes erasure under the selected writer lock",
