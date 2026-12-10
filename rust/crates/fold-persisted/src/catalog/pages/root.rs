@@ -275,7 +275,8 @@ impl InstalledImage {
         let schema = TableCatalog::from_schema(entries, stats)?.with_next_oid(page.next_oid).with_definitions(page.definitions)?
             .with_recorded_index_declarations(page.index_declarations)?
             .with_recorded_placements(page.placements)?;
-        let tables = TopTables::from_wire(top.tables, &by_oid)?;
+        let mut tables = TopTables::from_wire(top.tables, &by_oid)?;
+        tables.restore_pruning_frontiers(top.pruning_frontiers, &by_oid)?;
         let mut sketches = BTreeMap::new();
         for sketch in top.sketches {
             let table = by_oid.get(&sketch.oid).filter(|table| schema.metadata(table).is_some())
@@ -353,6 +354,7 @@ impl BoundedCatalog {
     /// parent root's cut that it folded are the parent's, and their files are judged by their data-through.
     pub fn reincarnate(&self, child: DatabaseId, basis: Version) -> Self {
         let mut next = self.clone();
+        next.tables.clear_pruning_frontiers();
         next.root.database_id = child;
         next.root.next_page = 0;
         next.root.at = basis;
@@ -506,6 +508,7 @@ impl BoundedCatalog {
             sketches: self.sketches.top()?,
             tables: self.tables.top(&self.schema)?,
             tail: self.root.tail(),
+            pruning_frontiers: self.tables.pruning_frontiers(&self.schema),
         };
         let bytes = encode_top(&top)?;
         let digest = sha256(&bytes);

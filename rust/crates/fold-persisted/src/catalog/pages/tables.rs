@@ -20,6 +20,7 @@ pub(super) struct Scalars {
     pub(super) retired: Option<TableRetirement>,
     pub(super) l0: u32,
     pub(super) retiring: u64,
+    pub(super) pruned_through: Option<Timestamp>,
 }
 
 /// A table's resident leaves: the fold state and the page each leaf is stored as.
@@ -58,7 +59,7 @@ impl TopTables {
             let scalars = Scalars {
                 flushed: Version(wire.flushed), last_write: Version(wire.last_write), last_erase: wire.last_erase.map(Version),
                 floor: Version(wire.floor), retired: wire.retired.map(|(at, as_of)| TableRetirement { at: Version(at), as_of }),
-                l0: wire.l0, retiring: wire.retiring,
+                l0: wire.l0, retiring: wire.retiring, pruned_through: None,
             };
             Ok((table, TableSlot { scalars, page: wire.page.into_ref(), body: None }))
         }).collect::<Result<_>>()?;
@@ -75,6 +76,34 @@ impl TopTables {
             l0: slot.scalars.l0, retiring: slot.scalars.retiring,
             page: WireRef::of(slot.page),
         })).collect()
+    }
+
+    pub(super) fn pruning_frontiers(&self, schema: &TableCatalog) -> Vec<(u32, Timestamp)> {
+        let mut frontiers: Vec<_> = self.0.iter().filter_map(|(table, slot)| {
+            Some((schema.entry(table)?.oid, slot.scalars.pruned_through?))
+        }).collect();
+        frontiers.sort_unstable_by_key(|(oid, _)| *oid);
+        frontiers
+    }
+
+    pub(super) fn restore_pruning_frontiers(
+        &mut self, frontiers: Vec<(u32, Timestamp)>, tables_by_oid: &BTreeMap<u32, TableRef>,
+    ) -> Result<()> {
+        for (oid, frontier) in frontiers {
+            let slot = tables_by_oid.get(&oid).and_then(|table| self.get_mut(table))
+                .ok_or_else(|| corrupt("A pruning frontier names no catalog table"))?;
+            slot.scalars.pruned_through = Some(frontier);
+        }
+        Ok(())
+    }
+
+    pub(super) fn clear_pruning_frontiers(&mut self) {
+        let pruned: Vec<_> = self.0.iter().filter_map(|(table, slot)| {
+            slot.scalars.pruned_through.map(|_| table.clone())
+        }).collect();
+        for table in pruned {
+            self.edit_scalars(&table, |scalars| Scalars { pruned_through: None, ..scalars });
+        }
     }
 
     pub(super) fn release_stored_bodies(&mut self) {
@@ -156,7 +185,7 @@ impl TopTables {
         let slot = self.0.get_mut(table).expect("ensured table");
         slot.scalars = Scalars {
             flushed: cat.flushed, last_write: cat.last_write, last_erase: cat.last_erase, floor: cat.floor, retired: cat.retired,
-            l0: cat.l0_count(), retiring: cat.retiring() as u64,
+            l0: cat.l0_count(), retiring: cat.retiring() as u64, pruned_through: slot.scalars.pruned_through,
         };
         slot.page = page;
         slot.body = Some(Arc::new(TableBody { cat, leaves }));
@@ -171,6 +200,11 @@ impl BoundedCatalog {
 
     pub fn history_floor(&self, table: &TableRef) -> Option<Version> {
         self.tables.get(table).map(|slot| slot.scalars.floor)
+    }
+
+    /// The confirmed horizon of a complete-table pruning publication in this image.
+    pub fn pruned_through(&self, table: &TableRef) -> Option<Timestamp> {
+        self.tables.get(table)?.scalars.pruned_through
     }
 
     /// `image_complete` (FL-3(a)): every table's last write is flushed, and nothing is flushed past `frontier`, the

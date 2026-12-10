@@ -222,6 +222,14 @@ impl TableCat {
                 return Decision::IncompleteBelow(name);
             }
         }
+        if record.pruning_horizon().is_some() {
+            if self.last_write > self.flushed {
+                return Decision::HorizonUnflushed;
+            }
+            if let Some(name) = self.live().map(|file| file.object.name).filter(|name| !p.inputs.contains(name)).min() {
+                return Decision::HorizonInputMissing(name);
+            }
+        }
         Decision::Applied
     }
 

@@ -96,6 +96,8 @@ pub struct CompactionJob {
     /// The compaction horizon the planner passed in: the merge drops every version whose successor's system time is at
     /// or before it, and the publication records it.
     pub(crate) horizon: Option<Timestamp>,
+    /// The complete-table rewrite requested by an explicit floor raise.
+    pub(crate) certifies_pruning: bool,
     /// The one lineage erasure mask this merge applies to every input row.
     pub mask: Option<Arc<LineageErasures>>,
 }
@@ -118,8 +120,8 @@ impl CompactionJob {
 
     /// Whether this job rewrites one historical file under the horizon.
     pub fn is_horizon_rewrite(&self) -> bool {
-        self.horizon.is_some() && self.absorbs_erase.is_none() && self.inputs.len() == 1
-            && self.inputs[0].meta.class == FileClass::Historical
+        self.certifies_pruning || (self.horizon.is_some() && self.absorbs_erase.is_none() && self.inputs.len() == 1
+            && self.inputs[0].meta.class == FileClass::Historical)
     }
 
     /// Whether this job rewrites one file a fork ancestor's cap still covers, which materializes the fork's image.
@@ -214,6 +216,10 @@ pub async fn available_jobs_erasing(
     let horizon = horizon.filter(|_| catalog.image_complete(catalog.frontier()));
     let meta = catalog.head_image()?;
     let ancestors = meta.as_ref().map(|meta| meta.ancestors()).unwrap_or(&[]);
+    let pruning = meta.as_ref().and_then(DbHead::raised_floor)
+        .filter(|_| catalog.shard_roots().is_empty() && catalog.places().is_none())
+        .filter(|floor| horizon.is_some_and(|horizon| floor.time <= horizon))
+        .map(|floor| floor.time);
     let mut jobs = Vec::new();
     let mut indexed = BTreeSet::new();
     for table in catalog.tables() {
@@ -223,7 +229,13 @@ pub async fn available_jobs_erasing(
             (Some(witness), Some(_)) if mask.as_ref().is_some_and(|erased| erased.hold_erase_at(ancestors, witness.0)) => Some(witness),
             _ => None,
         };
-        jobs.extend(table_jobs(&tries, base, witness, mask.as_ref(), horizon, meta.as_ref())?);
+        if let Some(horizon) = pruning.filter(|horizon| catalog.pruned_through(table).is_none_or(|pruned| pruned < *horizon))
+            && let Some(job) = plan_pruning_job(&tries, base, witness, mask.as_ref(), horizon, meta.as_ref())?
+        {
+            jobs.push(job);
+        } else {
+            jobs.extend(table_jobs(&tries, base, witness, mask.as_ref(), horizon, meta.as_ref())?);
+        }
     }
     jobs.sort_by_key(|job| job.rank(indexed.contains(&job.table)));
     Ok(jobs)
@@ -236,6 +248,28 @@ pub async fn inherited_files_remain(catalog: &BoundedCatalog) -> Result<bool> {
         }
     }
     Ok(false)
+}
+
+/// A raised floor must be able to prune a table even when its files have no ordinary merge in common.
+fn plan_pruning_job(
+    tries: &TableTries, base: Version, witness: Option<Version>, mask: Option<&Arc<LineageErasures>>,
+    horizon: Timestamp, fold: Option<&DbHead>,
+) -> Result<Option<CompactionJob>> {
+    let tainted = tries.tainted().any(|tainted| tainted);
+    if tries.files().is_empty() || (tainted && witness.is_none()) {
+        return Ok(None);
+    }
+    let mut inputs = tries.files().iter().zip(tries.descriptors()).zip(tries.admitted().iter().zip(tries.capped_at()))
+        .map(|((meta, descriptor), (&admitted, &capped_at))| CompactionInput::from_descriptor(meta, descriptor, (admitted, capped_at), fold))
+        .collect::<Result<Vec<_>>>()?;
+    inputs.sort_by_key(|file| file.meta.object.name);
+    let epoch = inputs.iter().map(|input| input.trie.key.epoch()).max().unwrap_or(0)
+        .checked_add(1).ok_or_else(|| crate::invalid("Compaction epoch overflow"))?;
+    let output = TrieKey::compacted(1, None, Vec::new(), inputs.iter().map(|input| &input.trie.key))?.with_epoch(epoch);
+    Ok(Some(CompactionJob {
+        table: tries.table().clone(), base, inputs, part: Vec::new(), output, recency_mode: RecencyMode::Partition,
+        absorbs_erase: witness, horizon: Some(horizon), certifies_pruning: true, mask: mask.cloned(),
+    }))
 }
 
 /// Whether any current file is still a fork ancestor's read under a cap at or below `at`: until none is, the fork
@@ -307,7 +341,7 @@ pub fn plan_fork_cap_jobs(
             let output = input.trie.key.clone().with_epoch(input.trie.key.epoch().saturating_add(1));
             Ok(CompactionJob {
                 table: tries.table().clone(), base, part: meta.part.clone(), output, recency_mode: RecencyMode::Preserve,
-                inputs: vec![input], absorbs_erase: None, horizon: None, mask: None,
+                inputs: vec![input], absorbs_erase: None, horizon: None, certifies_pruning: false, mask: None,
             })
         })
         .collect()
@@ -335,7 +369,7 @@ pub fn plan_compaction_jobs(tries: &TableTries, base: Version, masked: bool, fol
         let output = TrieKey::compacted(1, None, Vec::new(), inputs.iter().map(|input| &input.trie.key))?;
         jobs.push(CompactionJob {
             table: table.clone(), base, inputs, part: Vec::new(), output, recency_mode, absorbs_erase: None,
-            horizon: None, mask: None,
+            horizon: None, certifies_pruning: false, mask: None,
         });
         return Ok(jobs);
     }
@@ -350,7 +384,7 @@ pub fn plan_compaction_jobs(tries: &TableTries, base: Version, masked: bool, fol
         let output = TrieKey::compacted(i64::from(next), None, part.clone(), inputs.iter().map(|input| &input.trie.key))?;
         jobs.push(CompactionJob {
             table: table.clone(), base, inputs, part, output, recency_mode: RecencyMode::Preserve,
-            absorbs_erase: None, horizon: None, mask: None,
+            absorbs_erase: None, horizon: None, certifies_pruning: false, mask: None,
         });
     }
     Ok(jobs)
@@ -380,7 +414,7 @@ pub(crate) mod tests {
         let table = TableRef::new("public", table);
         CompactionJob {
             output: TrieKey::l0(Version(99)).unwrap(), table, base: Version(1), inputs, part: Vec::new(), recency_mode: RecencyMode::Preserve,
-            absorbs_erase, horizon, mask: None,
+            absorbs_erase, horizon, certifies_pruning: false, mask: None,
         }
     }
 

@@ -103,6 +103,35 @@ async fn a_horizon_does_not_schedule_a_file_by_its_historical_partition() {
 }
 
 #[tokio::test]
+async fn an_explicit_raise_prunes_even_disjoint_partitions_and_stops_offering_the_job_after_publication() {
+    let table = TableRef::new("public", "foo");
+    let time = Timestamp(25);
+    let control = rtdb_format::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryFloorRaised {
+        position: Version(2), time: time.0,
+    }).unwrap().into_untyped();
+    let head = rtdb_fold_persisted::history::DbHead::genesis([1; 16]).fold_control(&control, 3).unwrap();
+    let before = catalog(vec![file(1, 2, &[1]), file(2, 2, &[2])])
+        .with_floor_raised(time).with_head_image(&head).unwrap();
+    let offered = available_jobs_erasing(&before, None, Some(time)).await.unwrap();
+    let [pruning] = offered.as_slice() else { panic!("expected a complete-table pruning job") };
+    assert_eq!(pruning.names().collect::<Vec<_>>(), [name(1), name(2)]);
+    assert_eq!(pruning.horizon(), Some(time));
+    assert!(pruning.certifies_pruning);
+
+    let output = file(3, 1, &[]);
+    let publication = Publication {
+        table_oid: before.table_catalog().entry(&table).unwrap().oid,
+        base: rtdb_value::coord::Lsn(before.at().0), inputs: pruning.names().collect(), tail: None,
+        outputs: vec![ObjectRef::try_from(&output).unwrap()], drop_markers_below: None,
+        absorbs_erase: None, horizon: pruning.horizon(),
+    };
+    let record = PublishRecord::new(&publication, vec![output]).unwrap().certify_pruning().unwrap();
+    let after = before.step(Version(4), &CatalogEvent::Publish(record)).unwrap();
+    assert_eq!(after.pruned_through(&table), Some(time));
+    assert!(available_jobs_erasing(&after, None, Some(time)).await.unwrap().is_empty());
+}
+
+#[tokio::test]
 async fn compact_jobs_leave_tainted_inputs_for_a_masked_rewrite() {
     let catalog = catalog(vec![file(1, 0, &[]), file(2, 1, &[]), file(3, 2, &[1])]);
     let table = TableRef::new("public", "foo");

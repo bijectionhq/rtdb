@@ -320,6 +320,7 @@ impl PublishRecord {
             drop_markers_below: drop_markers_below.map(|position| position.0),
             absorbs_erase: absorbs_erase.map(|position| position.0),
             horizon: horizon.map(|horizon| horizon.0),
+            pruning_horizon: None,
             derivations: Vec::new(),
             retirements: Vec::new(),
         })?;
@@ -332,6 +333,14 @@ impl PublishRecord {
     pub fn wire(&self) -> &proto::Publication { &self.wire }
 
     pub fn publication(&self) -> &kernel::Publication { &self.publication }
+
+    /// Marks a complete-table horizon rewrite as evidence of prefix pruning.
+    pub fn certify_pruning(mut self) -> Result<Self> {
+        self.wire.pruning_horizon = Some(self.wire.horizon.take().ok_or_else(|| missing("compaction horizon"))?);
+        Self::try_from(self.wire)
+    }
+
+    pub fn pruning_horizon(&self) -> Option<Timestamp> { self.wire.pruning_horizon.map(Timestamp) }
 
     /// The `FileMeta` of each output, in output order.
     pub fn files(&self) -> &[FileMeta] { &self.files }
@@ -418,6 +427,9 @@ impl TryFrom<&proto::Publication> for kernel::Publication {
     type Error = Anomaly;
 
     fn try_from(wire: &proto::Publication) -> Result<Self> {
+        if wire.pruning_horizon.is_some() && (wire.horizon.is_some() || wire.tail.is_some() || wire.inputs.is_empty()) {
+            return Err(invalid_publication("A pruning horizon requires a nonempty rewrite with no second horizon or flush tail"));
+        }
         let table_oid = wire.table_oid.filter(|oid| *oid > 0).ok_or_else(|| missing("publication table oid"))?;
         let tail = wire.tail.as_ref().map(|tail| -> Result<_> {
             let lower = Version(tail.lower.ok_or_else(|| missing("publication tail lower bound"))?);
@@ -435,7 +447,7 @@ impl TryFrom<&proto::Publication> for kernel::Publication {
             outputs: wire.outputs.iter().map(ObjectRef::try_from).collect::<Result<_>>()?,
             drop_markers_below: wire.drop_markers_below.map(Version),
             absorbs_erase: wire.absorbs_erase.map(Version),
-            horizon: wire.horizon.map(Timestamp),
+            horizon: wire.horizon.or(wire.pruning_horizon).map(Timestamp),
         })
     }
 }

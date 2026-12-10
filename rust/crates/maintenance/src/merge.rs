@@ -885,7 +885,7 @@ mod tests {
             let job = CompactionJob {
                 table, base: Version(4), inputs: Vec::new(), part: Vec::new(),
                 output: TrieKey::compacted(1, None, Vec::new(), [&inputs[0].key])?, recency_mode,
-                absorbs_erase: None, horizon: None, mask: None,
+                absorbs_erase: None, horizon: None, certifies_pruning: false, mask: None,
             };
             let initial = MergeOutput::pending(spill_region(0), None, &[], schema.clone());
             let output = compactor.merge_tasks(&job, &mut inputs, &plan, initial, &CancellationToken::new()).await?;
@@ -929,7 +929,7 @@ mod tests {
         let job = CompactionJob {
             table: TableRef::new("xt", "idempotency_receipts"), base: Version(4), inputs: Vec::new(), part: Vec::new(),
             output: TrieKey::compacted(1, None, Vec::new(), [&inputs[0].key])?, recency_mode: RecencyMode::Preserve,
-            absorbs_erase: None, horizon, mask: None,
+            absorbs_erase: None, horizon, certifies_pruning: false, mask: None,
         };
         let initial = MergeOutput::pending(spill_region(0), None, &[], schema);
         let output = compactor.merge_tasks(&job, &mut inputs, &plan, initial, &CancellationToken::new()).await?;
@@ -986,7 +986,7 @@ mod tests {
         let job = CompactionJob {
             table, base: Version(5), inputs: vec![input], part: Vec::new(),
             output: TrieKey::compacted(1, None, Vec::new(), [&inputs[0].key])?, recency_mode: RecencyMode::Preserve,
-            absorbs_erase: Some(Version(5)), horizon: None, mask: Some(Arc::new(erased)),
+            absorbs_erase: Some(Version(5)), horizon: None, certifies_pruning: false, mask: Some(Arc::new(erased)),
         };
         let initial = MergeOutput::pending(spill_region(u64::MAX), None, &[], schema);
         let output = compactor.merge_tasks(&job, &mut inputs, &plan, initial, &CancellationToken::new()).await?;

@@ -71,6 +71,12 @@ rule ExecuteAndPublishCompaction {
         compactor.completed_jobs = compactor.completed_jobs + 1
 }
 
+-- A single-stream database with an explicitly raised floor schedules a horizon rewrite for each live table behind that floor, even when its files have no ordinary merge in common.
+-- The pruning publication must replace every live file while the table has no unflushed writes, and it remains subject to ordinary horizon and erasure admission.
+-- The catalog root records the completed horizon by table so takeover can tell what was pruned.
+-- This evidence covers versions whose system-time visibility ended by the horizon.
+-- Reclamation must settle the superseded copies separately.
+
 ---- Invariants
 
 invariant CompactionPreservesAnswers {

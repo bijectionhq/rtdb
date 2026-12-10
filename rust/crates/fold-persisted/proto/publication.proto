@@ -141,6 +141,8 @@ message Publication {
     repeated DerivedRetirement retirements = 9;
     // The compaction horizon, in microseconds: versions superseded at or before it are dropped.
     optional int64 horizon = 10;
+    // Alternative to horizon for a complete-table rewrite that certifies prefix pruning.
+    optional int64 pruning_horizon = 13;
     reserved 12, 1000;
     reserved "filtered_custody", "ordered_index_erase";
 }

@@ -82,7 +82,8 @@ impl SegmentCompactor {
             absorbs_erase: job.absorbs_erase,
             horizon: job.horizon,
         };
-        PublishRecord::new(&publication, files)
+        let record = PublishRecord::new(&publication, files)?;
+        if job.certifies_pruning { record.certify_pruning() } else { Ok(record) }
     }
 
     /// Carries the inputs' index sections into the outputs (wave 46 I1, `dev/architecture/index.md`): each index's

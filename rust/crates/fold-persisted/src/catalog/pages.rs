@@ -558,6 +558,9 @@ impl BoundedCatalog {
     /// ([`shard_catalog_id`]), and no file is copied (SHARD-v1 §9 step 6).
     pub fn with_catalog_id(&self, database_id: DatabaseId) -> Self {
         let mut next = self.clone();
+        if next.root.database_id != database_id {
+            next.tables.clear_pruning_frontiers();
+        }
         next.root.database_id = database_id;
         next
     }
@@ -619,6 +622,7 @@ impl BoundedCatalog {
         let cat = self.tables.table_cat(table, &self.store, &self.cache)?
             .readmit(at, self.root.database_id, &given, giver.root.database_id)?;
         next.tables.put_table(table, cat, &mut next.root, &next.store, &next.cache);
+        next.tables.edit_scalars(table, |scalars| Scalars { pruned_through: None, ..scalars });
         Ok(next)
     }
 
@@ -633,6 +637,12 @@ impl BoundedCatalog {
                 let table = self.published_table(record)?;
                 let cat = self.tables.table_cat(table, &self.store, &self.cache)?.publish(at, self.root.database_id, record)?;
                 next.tables.put_table(table, cat, &mut next.root, &next.store, &next.cache);
+                if let Some(horizon) = record.pruning_horizon() {
+                    next.tables.edit_scalars(table, |scalars| Scalars {
+                        pruned_through: Some(scalars.pruned_through.map_or(horizon, |previous| previous.max(horizon))),
+                        ..scalars
+                    });
+                }
             }
             CatalogEvent::Removed(names) => {
                 let mut changed = Vec::new();
@@ -856,6 +866,8 @@ struct TopPage {
     /// What follows the positional fields only where present; [`encode_top`] writes it and [`decode_top`] reads it.
     #[serde(skip)]
     tail: TopTail,
+    #[serde(skip)]
+    pruning_frontiers: Vec<(u32, Timestamp)>,
 }
 
 impl TopPage {
@@ -1039,8 +1051,11 @@ fn decode<T: for<'de> Deserialize<'de>>(bytes: &[u8]) -> Result<T> {
 fn encode_top(page: &TopPage) -> Result<Bytes> {
     let fault = |error: bincode::Error| Anomaly::from_code(crate::errors::PAGE_ENCODE, error.to_string());
     let mut bytes = bincode::serialize(page).map_err(fault)?;
-    if !page.tail.is_empty() {
+    if !page.tail.is_empty() || !page.pruning_frontiers.is_empty() {
         bincode::serialize_into(&mut bytes, &page.tail).map_err(fault)?;
+    }
+    if !page.pruning_frontiers.is_empty() {
+        bincode::serialize_into(&mut bytes, &page.pruning_frontiers).map_err(fault)?;
     }
     Ok(Bytes::from(bytes))
 }
@@ -1055,10 +1070,18 @@ fn decode_top(bytes: &[u8]) -> Result<TopPage> {
     }
     if !rest.is_empty() {
         page.tail = bincode::deserialize_from(&mut rest).map_err(|error| corrupt(error.to_string()))?;
-        if !rest.is_empty() || page.tail.is_empty() || page.tail.places.as_ref().is_some_and(Vec::is_empty)
-            || page.tail.shards.as_ref().is_some_and(Vec::is_empty)
-        {
+        if page.tail.places.as_ref().is_some_and(Vec::is_empty) || page.tail.shards.as_ref().is_some_and(Vec::is_empty) {
             return Err(corrupt("A top page's tail is malformed"));
+        }
+        if rest.is_empty() {
+            if page.tail.is_empty() { return Err(corrupt("An empty top-page tail is not canonical")); }
+        } else {
+            page.pruning_frontiers = bincode::deserialize_from(&mut rest).map_err(|error| corrupt(error.to_string()))?;
+            if !rest.is_empty() || page.pruning_frontiers.is_empty()
+                || !page.pruning_frontiers.windows(2).all(|pair| pair[0].0 < pair[1].0)
+            {
+                return Err(corrupt("A top page's pruning frontiers are malformed"));
+            }
         }
     }
     Ok(page)
@@ -1161,6 +1184,33 @@ mod tests {
 
         let replayed = catalog.step(Version(8), &CatalogEvent::Publish(incomplete)).unwrap();
         assert_eq!(replayed.resident_tries(&table()).unwrap().files().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn a_pruning_frontier_requires_a_complete_rewrite_and_survives_root_installation() {
+        let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
+        let names = rtdb_keys::memory::object_name_key();
+        let empty = BoundedCatalog::empty(database_id(), registry(), Arc::clone(&store), names.clone(),
+            PageCache::new(MemoryBudget::new(1 << 20)));
+        let before = empty.step(Version(6), &flush(0, 5, 1)).unwrap()
+            .step(Version(7), &flush(5, 6, 2)).unwrap();
+        let rewrite = |base, inputs: &[u64]| PublishRecord::new(&Publication {
+            table_oid: oid(&table()), base: Lsn(base), inputs: inputs.iter().map(|&seq| output(seq).name).collect(),
+            tail: None, outputs: vec![output(3)], drop_markers_below: None,
+            absorbs_erase: None, horizon: Some(Timestamp(17)),
+        }, vec![l0(3)]).unwrap().certify_pruning().unwrap();
+        assert_eq!(before.pruned_through(&table()), None);
+        assert_eq!(before.step(Version(8), &CatalogEvent::Publish(rewrite(6, &[1]))).unwrap_err(),
+            CatalogRefusal(Decision::HorizonInputMissing(output(2).name)));
+
+        let unflushed = before.step(Version(8), &CatalogEvent::BatchTouch { tables: vec![table()], at: Version(8) }).unwrap();
+        assert_eq!(unflushed.decide(Version(9), &rewrite(7, &[1, 2])), Decision::HorizonUnflushed);
+
+        let after = before.step(Version(8), &CatalogEvent::Publish(rewrite(7, &[1, 2]))).unwrap();
+        let root = written(&after, &empty, &store).await;
+        let installed = BoundedCatalog::install(root, store, names, PageCache::new(MemoryBudget::new(1 << 20))).await.unwrap();
+        assert_eq!(installed.pruned_through(&table()), Some(Timestamp(17)));
+        assert_eq!(installed.reincarnate(DatabaseId([4; 32]), Version(8)).pruned_through(&table()), None);
     }
 
     fn catalog_fixture_event(seed: u64, at: u64) -> CatalogEvent {
