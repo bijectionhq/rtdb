@@ -4,7 +4,7 @@
 //! Each frame holds one encapsulated Arrow IPC stream message, so the `arrow_ipc` frames of one reply concatenate to an
 //! Arrow IPC stream: the schema first, then dictionary and record batches.
 
-use rtdb_grpc::status;
+use crate::status;
 use std::sync::Arc;
 
 use arrow_flight::FlightData;
@@ -12,14 +12,14 @@ use bytes::Bytes;
 use rtdb_budget::memory::MemoryBudget;
 use tonic::Status;
 
-use crate::flight::wire;
+use crate::arrow as wire;
 
 /// The marker that opens every encapsulated Arrow IPC stream message.
 const CONTINUATION: [u8; 4] = [0xff; 4];
 
 /// The IPC message `frame` holds, encapsulated: the continuation marker, the metadata length, the flatbuffer metadata
 /// padded to a multiple of eight bytes, then the body. The bytes keep their charge to `memory` until the frame is sent.
-pub(crate) fn encapsulate(frame: FlightData, memory: &Arc<MemoryBudget>) -> Result<Bytes, Status> {
+pub fn encapsulate(frame: FlightData, memory: &Arc<MemoryBudget>) -> Result<Bytes, Status> {
     let metadata = wire::mul(frame.data_header.len().div_ceil(8), 8)?;
     let prefix = wire::add(CONTINUATION.len() + 4, metadata)?;
     let length = wire::add(prefix, frame.data_body.len())?;

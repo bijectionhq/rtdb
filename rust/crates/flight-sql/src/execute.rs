@@ -13,7 +13,7 @@ use tokio_util::sync::{CancellationToken, DropGuard};
 use tonic::{Response, Status};
 use rtdb_grpc::status::{cancelled, invalid};
 use rtdb_wire::grpc::anomaly as status;
-use rtdb_native_api::flight::wire;
+use rtdb_grpc::arrow as wire;
 use crate::{service::{Call, Output, Service, query_ticket}, state::ConnectionResource, ticket::{Cut, Inspection, QueryRun, Ticket, TicketBasis, invalid_ticket}};
 
 pub(crate) struct Shape { pub schema: Option<wire::OwnedSchema>, pub parameters: usize, pub plan: Option<PreparedSql> }
@@ -73,7 +73,7 @@ impl Service {
                 return Err(status(Anomaly::from_code(crate::errors::TX_CONTROL_AS_SQL, "BEGIN, START TRANSACTION, COMMIT and ROLLBACK aren't available as SQL here: use the transaction API (ADBC's autocommit, commit and rollback; Flight SQL's BeginTransaction and EndTransaction; Xtdb.Connection's begin, commitSync, commitAsync and rollbackTx), and SET TRANSACTION for a transaction's characteristics")));
             }
             native.state().revalidate().await.map_err(status)?;
-            return Ok(Shape { schema: control.statement().schema().map_err(status)?.as_ref().map(|schema| wire::plan_schema(schema, self.memory())).transpose()?, parameters: 0, plan: None });
+            return Ok(Shape { schema: control.statement().schema().map_err(status)?.as_ref().map(|schema| wire::OwnedSchema::of_fields(schema.fields().iter().map(|field| (field.name.as_str(), &field.data_type)), self.memory())).transpose()?, parameters: 0, plan: None });
         }
         let context = native.prepare_statement_read(None, &token).await.map_err(status)?;
         let prepared = context.prepare(options, source, native.shared_plans())
@@ -87,7 +87,7 @@ impl Service {
         &self, prepared: &PreparedSql, context: &StatementRead, types: &[LogicalType],
     ) -> Result<wire::OwnedSchema, Status> {
         let schema = context.result_schema(prepared, types).map_err(status)?;
-        wire::plan_schema(schema.schema(), self.memory())
+        wire::OwnedSchema::of_fields(schema.schema().fields().iter().map(|field| (field.name.as_str(), &field.data_type)), self.memory())
     }
 
     pub async fn describe(&self, connection: Arc<ConnectionResource>, source: &str) -> Result<(wire::OwnedSchema, usize), Status> {
@@ -151,7 +151,7 @@ impl Service {
                 drop(control);
                 return self.empty_update_info();
             };
-            (wire::plan_schema(&schema, self.memory())?, Ticket::Inspect(Inspection { database, transaction: transaction.cloned(), sql: source.to_owned(), search_path: options.into_search_path() }))
+            (wire::OwnedSchema::of_fields(schema.fields().iter().map(|field| (field.name.as_str(), &field.data_type)), self.memory())?, Ticket::Inspect(Inspection { database, transaction: transaction.cloned(), sql: source.to_owned(), search_path: options.into_search_path() }))
         } else {
             let prepared = {
                 let context = native.prepare_statement_read(None, &token).await.map_err(status)?;
@@ -270,7 +270,7 @@ impl Service {
         let Some((mut cursor, read)) = redeemed else {
             return crate::service::result_stream(call, vec![Ok(wire::schema_data(&Schema::empty(), self.memory())?)]);
         };
-        let schema = wire::plan_schema(cursor.schema(), self.memory()).map_err(|error| call.error(error))?;
+        let schema = wire::OwnedSchema::of_fields(cursor.schema().fields().iter().map(|field| (field.name.as_str(), &field.data_type)), self.memory()).map_err(|error| call.error(error))?;
         let initial = cursor.delivery_grant().await.map_err(status)?;
         let (headers, cutoff) = call.delivery_headers(&initial, true)?;
         let service = self.clone();

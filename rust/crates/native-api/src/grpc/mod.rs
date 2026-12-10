@@ -9,7 +9,6 @@ pub fn cursor_expired() -> tonic::Status {
 
 mod changes;
 pub mod client;
-pub(crate) mod frames;
 pub mod query;
 pub mod replica;
 pub mod session_service;

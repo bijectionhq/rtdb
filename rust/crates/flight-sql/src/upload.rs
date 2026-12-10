@@ -8,7 +8,7 @@ use rtdb_value::id::TableRef;
 use tonic::{Response, Status, Streaming};
 use rtdb_grpc::status::{cancelled, invalid, flight_unsupported as unsupported};
 use rtdb_wire::grpc::anomaly as status;
-use rtdb_native_api::flight::wire;
+use rtdb_grpc::arrow as wire;
 use crate::{service::{Call, Output, Service, command, result_stream}};
 
 struct UploadFrame {

@@ -7,6 +7,7 @@
 //! database this node does not write is read on an enrolled exact replica ([`ExactReplicaResolver`]). Every answer frame
 //! is handed to the connection's answer egress under its delivery grant.
 
+use rtdb_grpc::arrow::{self as wire, frames};
 use rtdb_grpc::status;
 use std::{
     collections::VecDeque,
@@ -46,9 +47,8 @@ use tower::Service;
 use uuid::Uuid;
 
 use crate::{
-    flight::wire,
     grpc::{
-        frames, native_capabilities, native_paths,
+        native_capabilities, native_paths,
         replica::{ExactReplicaAttachment, ExactReplicaResolver},
     },
     transact::{self, check_key, require_main_source},

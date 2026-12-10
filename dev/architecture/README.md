@@ -228,7 +228,7 @@ The concrete resolver and side-index plug-ins are supplied at assembly.
 
 **Crates.** `rtdb-adapter-api`, `rtdb-adapter-server`, `rtdb-flight-sql`, `rtdb-grpc`, `rtdb-native-api`, `rtdb-pgwire`, `rtdb-xtdb-wire`.
 
-**Owns.** `rtdb-grpc` owns listener admission, header login, request origin, the shared gRPC Status rendering helpers, the gRPC path router and HTTP/2 serving over the network listener.
+**Owns.** `rtdb-grpc` owns listener admission, header login, request origin, the shared gRPC Status rendering helpers, the gRPC path router, Arrow Flight framing and HTTP/2 serving over the network listener.
 The host assembles the router from the services it serves.
 `rtdb-wire` owns the conversion between a typed anomaly and its gRPC status metadata.
 Flight SQL, pgwire and `rtdb-adapter-server` translate wire requests and responses at session and cell ports.
@@ -236,7 +236,7 @@ Flight SQL, pgwire and `rtdb-adapter-server` translate wire requests and respons
 `rtdb-adapter-server::cell` and `rtdb-adapter-server::admin` serve `rtdb.cell.v1` and `rtdb.admin.v1` through cell ports with constructor-injected collaborators.
 The adapter bindings share one protocol module for request checks, refusals, evidence, and typed page projection.
 `rtdb-adapter-api` generates and owns the `rtdb.data.v1` and `rtdb.cell.v1` messages, publishes the `rtdb.admin.v1` messages, and owns the gRPC clients of all three (`DataClient`, `CellClient`, `AdminClient`) and their path tables; no client depends on a server crate.
-`rtdb-native-api` serves the `rtdb.v1` tonic gRPC protocol strictly through `rtdb-session` ports and owns the native protocol messages and the Flight SQL framing.
+`rtdb-native-api` serves the `rtdb.v1` tonic gRPC protocol strictly through `rtdb-session` ports and owns native RPC translation.
 Arrow Flight carries Flight SQL only.
 `rtdb-xtdb-wire` is the wire-layer compatibility leaf owning the passive Transit client codec; no engine crate depends on it.
 
@@ -247,7 +247,6 @@ Route data operations through the session and lifecycle operations through the c
 The servers use auth, session and cell for admission and requests, and native-api and adapter-api for messages and framing.
 Flight SQL and pgwire obtain SQL control classifications, result schemas and cursors through session ports.
 `rtdb-pgwire` uses `rtdb-pg-codec` for PostgreSQL values.
-`rtdb-native-api` may use `rtdb-plan` for schema values.
 
 ## 10. Roots
 

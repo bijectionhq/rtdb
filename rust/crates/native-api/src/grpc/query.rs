@@ -1,5 +1,6 @@
 //! Session-backed `rtdb.v1` query execution and streaming delivery.
 
+use rtdb_grpc::arrow as wire;
 use rtdb_grpc::status;
 use std::sync::Arc;
 
@@ -28,7 +29,6 @@ use tonic::{Response, Status};
 use crate::{
     capability_names::{CLEAR_RANK_INPUT, RANKED_ARTEFACT_READINESS, RANKED_IVF},
     grpc::cursor_expired,
-    flight::wire,
     grpc::{
         replica::ExactReplicaAttachment,
         session_service::{MAX_PAGE_ROWS, NativeCall, NativeService, Output, placement_changed, query_ipc},
@@ -115,7 +115,7 @@ impl NativeService {
             QueryTarget::Catalog(_) => call.memory().clone(),
             QueryTarget::ExactReplica(replica) => Arc::clone(&replica.memory),
         };
-        let schema = wire::plan_schema(cursor.schema(), &memory).map_err(status::map_status)?;
+        let schema = wire::OwnedSchema::of_fields(cursor.schema().fields().iter().map(|field| (field.name.as_str(), &field.data_type)), &memory).map_err(status::map_status)?;
         let initial = cursor.delivery_grant().await.map_err(rtdb_wire::grpc::anomaly)?;
         let (headers, cutoff) = call
             .delivery_headers(&initial, true)

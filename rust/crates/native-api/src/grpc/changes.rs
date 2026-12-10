@@ -1,5 +1,6 @@
 //! Session-backed `rtdb.v1` change-feed delivery.
 
+use rtdb_grpc::arrow as wire;
 use rtdb_grpc::status;
 use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
@@ -25,7 +26,6 @@ use tonic::{Response, Status};
 
 use crate::{
     grpc::cursor_expired,
-    flight::wire,
     grpc::session_service::{MAX_CHANGE_GROUPS, MAX_WAIT, NativeCall, NativeService, Output, changes_ipc},
     v1 as proto,
 };

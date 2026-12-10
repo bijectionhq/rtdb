@@ -9,7 +9,5 @@ pub mod grant_roots;
 pub mod grpc;
 pub mod transact;
 
-pub mod flight;
-
 pub mod capability_names;
 pub mod errors;

@@ -9,7 +9,7 @@ use tonic::{Response, Status};
 use uuid::Uuid;
 use rtdb_grpc::status::{arrow, cancelled, invalid, flight_unsupported as unsupported};
 use rtdb_wire::grpc::anomaly as status;
-use rtdb_native_api::flight::wire;
+use rtdb_grpc::arrow as wire;
 use rtdb_format::diagnostics::JsonAnomaly;
 use rtdb_value::error::Anomaly;
 use crate::{protocol, service::{CLOSE_SESSION, Call, Output, Service, found, action_result_stream}, state::{ConnectionResource, Prepared, PreparedScope, Transaction}, ticket};

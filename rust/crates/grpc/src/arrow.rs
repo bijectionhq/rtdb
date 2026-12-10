@@ -16,10 +16,11 @@ use rtdb_value::logical::LogicalType;
 use rtdb_value::value::Value;
 use tokio::sync::OnceCell;
 use tonic::Status;
-use rtdb_grpc::status::{arrow, invalid};
+use crate::status::{arrow, invalid};
 use rtdb_wire::grpc::anomaly as status;
 
 mod dictionary;
+pub mod frames;
 
 struct RetainedBytes { bytes: Bytes, _reservation: Arc<MemoryReservation> }
 impl AsRef<[u8]> for RetainedBytes { fn as_ref(&self) -> &[u8] { &self.bytes } }
@@ -40,11 +41,23 @@ impl OwnedSchema {
     pub fn into_declared(self) -> rtdb_columnar::DeclaredSchema {
         rtdb_columnar::DeclaredSchema::with_reservation(self.schema, self.reservation)
     }
+    pub fn of_fields<'a>(
+        fields: impl Iterator<Item = (&'a str, &'a LogicalType)> + Clone,
+        memory: &Arc<MemoryBudget>,
+    ) -> Result<Self, Status> {
+        let bound = fields.clone().try_fold(8192, |bytes, (name, data_type)| {
+            let field = add(name.len(), data_type.retained_bytes().map_err(status)?)?;
+            add(bytes, add(mul(field, 64)?, 4096)?)
+        })?;
+        Self::build(bound, memory, || {
+            let fields = fields.map(|(name, data_type)| {
+                rtdb_columnar::to_field(name, data_type).map_err(status)
+            }).collect::<Result<Vec<_>, _>>()?;
+            Ok(Schema::new(fields))
+        })
+    }
 }
-pub fn plan_schema(schema: &rtdb_plan::Schema, memory: &Arc<MemoryBudget>) -> Result<OwnedSchema, Status> {
-    let bound = schema.fields().iter().try_fold(8192, |bytes, field| add(bytes, add(mul(add(field.name.len(), field.data_type.retained_bytes().map_err(status)?)?, 64)?, 4096)?))?;
-    OwnedSchema::build(bound, memory, || Ok(Schema::new(schema.fields().iter().map(|field| rtdb_columnar::to_field(&field.name, &field.data_type).map_err(status)).collect::<Result<Vec<_>, _>>()?)))
-}
+
 pub fn schema_message(schema: &Schema, memory: &Arc<MemoryBudget>) -> Result<Bytes, Status> {
     let charge = memory.reserve(schema_bound(schema)?).map_err(status)?;
     Ok(retain(rtdb_format::ipc::write_schema_message_with_options(schema, &IpcWriteOptions::default()).map_err(status)?, charge))

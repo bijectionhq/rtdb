@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use tonic::Status;
 
 use rtdb_wire::grpc::anomaly as status;
-use rtdb_native_api::flight::wire;
+use rtdb_grpc::arrow as wire;
 
 const INVALID_TICKET_CODE: Code = Code::new(
     "rtdb.flight-sql/invalid-ticket",

@@ -6,7 +6,7 @@ use rtdb_session::session::Session;
 use rtdb_session::PreparedSql;
 use tokio_util::sync::CancellationToken;
 use tonic::Status;
-use rtdb_native_api::flight::wire::BoundParameters;
+use rtdb_grpc::arrow::BoundParameters;
 use crate::sessions::ResourceOwner;
 
 pub(crate) struct ConnectionResource {

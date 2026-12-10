@@ -19,7 +19,6 @@ rtdb-grpc.workspace = true
 rtdb-net.workspace = true
 rtdb-cell.workspace = true
 rtdb-observe.workspace = true
-rtdb-native-api.workspace = true
 rtdb-auth.workspace = true
 rtdb-session.workspace = true
 rtdb-columnar.workspace = true

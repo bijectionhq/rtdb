@@ -20,15 +20,12 @@ rtdb-value = { workspace = true, features = ["arrow"] }
 rtdb-wire = { workspace = true, features = ["grpc"] }
 rtdb-grpc.workspace = true
 tokio.workspace = true
-rtdb-plan.workspace = true
-lz4_flex.workspace = true
-arrow-ipc.workspace = true
 arrow-buffer.workspace = true
 arrow-schema.workspace = true
 arrow-array.workspace = true
 tokio-util.workspace = true
 futures.workspace = true
-arrow-flight = { version = "=58.4.1", features = ["flight-sql"] }
+arrow-flight = "=58.4.1"
 async-stream.workspace = true
 bytes.workspace = true
 async-trait.workspace = true

@@ -3,6 +3,7 @@
 //! Shared gRPC carriage for the RTDB protocol servers.
 
 pub mod admission;
+pub mod arrow;
 mod errors;
 pub mod login;
 pub mod origin;

@@ -20,7 +20,7 @@ use tonic::{Response, Status};
 use crate::service::{Call, Output, Service};
 use rtdb_grpc::status::{arrow, cancelled, flight_unsupported as unsupported};
 use rtdb_wire::grpc::anomaly as status;
-use rtdb_native_api::flight::wire;
+use rtdb_grpc::arrow as wire;
 
 fn catalogs_schema() -> Schema {
     Schema::new(vec![Field::new("catalog_name", DataType::Utf8, false)])
