@@ -211,6 +211,7 @@ mod tests {
         let xact = frame(11, ShardRecord::Xact {
             v: 10, transaction: [1; 32], coordinator: ShardId(1), outcome: XactOutcome::Commit,
             writes: vec![Share { shard: ShardId(0), payload: vec![7] }, Share { shard: ShardId(1), payload: vec![8] }, Share { shard: ShardId(2), payload: vec![] }],
+            scoped: None,
         });
         let copy = frame(12, ShardRecord::Copy { v: 10, kind: CopyKind::Xact { share: vec![7] } });
         let without = merge_streams(&[read(0, vec![]), read(1, vec![xact.clone()])], &through(20), Version(0)).unwrap();
@@ -244,6 +245,7 @@ mod tests {
         let refused = frame(11, ShardRecord::Xact {
             v: 10, transaction: [1; 32], coordinator: ShardId(1), outcome: XactOutcome::Refuse,
             writes: vec![Share { shard: ShardId(0), payload: vec![] }, Share { shard: ShardId(1), payload: vec![] }],
+            scoped: None,
         });
         let merged = merge_streams(&[read(0, vec![]), read(1, vec![refused])], &through(20), Version(0)).unwrap();
         assert!(merged.shares().is_empty());

@@ -133,6 +133,7 @@ fn shard_records() -> Vec<shard::ShardRecord> {
         ShardRecord::Xact {
             v: 9, transaction: [1; 32], coordinator: ShardId::HOME, outcome: XactOutcome::Commit,
             writes: vec![Share { shard: ShardId::HOME, payload: vec![1, 2] }, Share { shard: ShardId(2), payload: vec![3] }],
+            scoped: None,
         },
         ShardRecord::Copy { v: 9, kind: CopyKind::Xact { share: vec![3] } },
         ShardRecord::Copy { v: 9, kind: CopyKind::Void },
@@ -158,14 +159,61 @@ fn shard_records() -> Vec<shard::ShardRecord> {
     ]
 }
 
+/// SHARD-v2 §5.1, R56: a scoped `Xact`, a `ScopedGrant` (one of an erase the database issued, one of a member's derived erase)
+/// and both switch-over stages.
+fn scoped_records() -> Vec<shard::ShardRecord> {
+    use shard::{ScopeStage, ScopedErase, Share, ShardId, ShardRecord, XactOutcome};
+    let issued = ScopedErase { units: vec![[5; 32], [6; 32]], plan: [8; 32], resolves: None };
+    let derived = ScopedErase { units: vec![[5; 32]], plan: [9; 32], resolves: Some(([1; 16], 44)) };
+    vec![
+        ShardRecord::Xact {
+            v: 12, transaction: [2; 32], coordinator: ShardId(1), outcome: XactOutcome::Commit,
+            writes: vec![Share { shard: ShardId(1), payload: vec![4] }, Share { shard: ShardId(3), payload: vec![] }],
+            scoped: Some(issued.clone()),
+        },
+        ShardRecord::ScopedGrant { v: 12, coordinator: ShardId(1), participants: vec![ShardId(1), ShardId(3)], scope: issued, marked: 4 },
+        ShardRecord::ScopedGrant { v: 20, coordinator: ShardId::HOME, participants: vec![ShardId::HOME], scope: derived, marked: 0 },
+        ShardRecord::ScopeSwitch { stage: ScopeStage::Registering },
+        ShardRecord::ScopeSwitch { stage: ScopeStage::Scoped },
+    ]
+}
+
+#[test]
+fn an_unscoped_xact_writes_no_byte_of_the_scope() {
+    use shard::{ScopedErase, Share, ShardId, ShardRecord, XactOutcome};
+    let xact = |scoped: Option<ScopedErase>| Record::Shard(ShardRecord::Xact {
+        v: 9, transaction: [1; 32], coordinator: ShardId(1), outcome: XactOutcome::Commit,
+        writes: vec![Share { shard: ShardId(1), payload: vec![1] }], scoped,
+    });
+    let unscoped = xact(None).encode().unwrap();
+    let scoped = xact(Some(ScopedErase { units: vec![[5; 32]], plan: [8; 32], resolves: None })).encode().unwrap();
+    assert!(scoped.len() > unscoped.len(), "the scope is an additive field of the same record");
+    assert_eq!(Record::decode(&unscoped).unwrap(), xact(None));
+}
+
+#[test]
+fn a_scoped_grant_that_misnames_its_scope_or_participants_is_refused() {
+    use shard::{ScopedErase, ShardId, ShardRecord};
+    let grant = |participants: Vec<ShardId>, units: Vec<[u8; 32]>, marked: u64| Record::Shard(ShardRecord::ScopedGrant {
+        v: 12, coordinator: ShardId(1), participants, scope: ScopedErase { units, plan: [8; 32], resolves: None }, marked,
+    }).encode().unwrap();
+    assert!(Record::decode(&grant(vec![ShardId(1)], vec![[5; 32]], 4)).is_ok());
+    assert!(Record::decode(&grant(vec![ShardId(2)], vec![[5; 32]], 4)).is_err(), "the coordinator is a participant");
+    assert!(Record::decode(&grant(vec![ShardId(1), ShardId(1)], vec![[5; 32]], 4)).is_err(), "each participant once");
+    assert!(Record::decode(&grant(vec![ShardId(1)], vec![[5; 32]], 12)).is_err(), "written above the mark home raised");
+    assert!(Record::decode(&grant(vec![ShardId(1)], vec![], 4)).is_err(), "it names a unit");
+    assert!(Record::decode(&grant(vec![ShardId(1)], vec![[5; 32], [5; 32]], 4)).is_err(), "each unit once");
+}
+
 #[test]
 fn the_reserved_shard_record_kinds_round_trip_at_their_own_tags() {
     use shard::{AdoptedTail, CopyKind, ShardId, ShardRecord, XactOutcome};
     let mut records = shard_records();
-    records.push(ShardRecord::Xact { v: 9, transaction: [1; 32], coordinator: ShardId(2), outcome: XactOutcome::Refuse, writes: vec![] });
+    records.push(ShardRecord::Xact { v: 9, transaction: [1; 32], coordinator: ShardId(2), outcome: XactOutcome::Refuse, writes: vec![], scoped: None });
     records.push(ShardRecord::Copy { v: 9, kind: CopyKind::Refuse });
     records.push(ShardRecord::Adopted { place: 11, from: ShardId(2), root: None, tail: AdoptedTail::Copied(vec![vec![1], vec![]]) });
-    let fields = [52u32, 56, 56, 47, 47, 48, 49, 50, 57, 57, 58, 59, 59, 59, 52, 56, 48];
+    records.extend(scoped_records());
+    let fields = [52u32, 56, 56, 47, 47, 48, 49, 50, 57, 57, 58, 59, 59, 59, 52, 56, 48, 52, 60, 60, 61, 61];
     assert_eq!(records.len(), fields.len());
     for (field, record) in fields.into_iter().zip(records) {
         let record = Record::Shard(record);
@@ -247,6 +295,7 @@ fn malformed_shard_records_are_refused() {
     assert_eq!(Record::decode(&bytes).unwrap_err().code.name, code);
     assert!(Record::decode(&Record::Shard(ShardRecord::Xact {
         v: 1, transaction: [0; 32], coordinator: ShardId::HOME, outcome: XactOutcome::Refuse, writes: vec![],
+        scoped: None,
     }).encode().unwrap()).is_ok());
 }
 

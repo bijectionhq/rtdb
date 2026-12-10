@@ -180,6 +180,7 @@ async fn decide(seated: &Seated, grant: ShardGrant) -> ShardRoot {
     seated.loopback.database.home.xact_ready(grant.version).await.unwrap();
     let record = Record::Shard(ShardRecord::Xact {
         v: grant.version.0, transaction: [8; 32], coordinator: SHARD, outcome: XactOutcome::Refuse, writes: Vec::new(),
+        scoped: None,
     });
     let bound = seated.port.submit(FrameBatch {
         terms: Default::default(), shard: SHARD, epoch: 1, home_epoch: HOME_EPOCH, released: Vec::new(),

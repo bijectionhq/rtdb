@@ -51,6 +51,7 @@ fn xact_of(grant: ShardGrant, transaction: [u8; 32], outcome: XactOutcome, home:
     Record::Shard(ShardRecord::Xact {
         v: grant.version.0, transaction, coordinator: PARTICIPANT, outcome,
         writes: vec![Share { shard: ShardId::HOME, payload: home }, Share { shard: PARTICIPANT, payload: own }],
+        scoped: None,
     })
 }
 
@@ -161,6 +162,7 @@ async fn an_xact_from_another_shard_or_epoch_or_transaction_is_refused_stale_and
     let partial = Record::Shard(ShardRecord::Xact {
         v: grant.version.0, transaction: TRANSACTION, coordinator: PARTICIPANT, outcome: XactOutcome::Commit,
         writes: vec![Share { shard: PARTICIPANT, payload: Vec::new() }],
+        scoped: None,
     });
     assert_eq!(submit_xact(&database, grant, partial).await.unwrap_err().code, rtdb_writer::errors::SHARD_STALE, "an Xact names every participant");
 }
@@ -385,6 +387,7 @@ async fn a_read_only_participant_takes_no_copy_and_its_own_writes_are_not_blocke
             Share { shard: PARTICIPANT, payload: Vec::new() },
             Share { shard: READER, payload: Vec::new() },
         ],
+        scoped: None,
     });
     submit_xact(&database, grant, record).await.unwrap().unwrap();
     assert_eq!(database.home.xact_end(v).await.unwrap(), XactEnd::Commit);

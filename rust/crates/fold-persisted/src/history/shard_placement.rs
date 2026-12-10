@@ -19,6 +19,7 @@ use rtdb_value::{cell::{Cell, CellRange}, error::{Anomaly, Result}, id::Place};
 use serde::{Deserialize, Serialize};
 
 use crate::{proto, schemas::{PREFIX_SHARD_PLACEMENT_SNAPSHOT_ID, SHARD_PLACEMENT_SNAPSHOT_ID, SHARD_PLACEMENT_SNAPSHOT_NAME}};
+use super::unit_scope::{AnchorChange, CarriedScopes, Erasing, ScopedGrantEntry, UnitAnchor, UnitScopes};
 
 /// The refusal of a `Place` record that the placement map cannot fold: an empty cell range, `Home` given to a shard
 /// other than home, an epoch below the shard's current one, or a range map that is not in canonical form.
@@ -198,6 +199,11 @@ pub struct ShardPlacement {
     /// and honours the tickets the old one issued. A database of one shard folds none.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     reservations: BTreeMap<u64, LiveReservation>,
+    /// The units' scopes this shard holds (SHARD-v2 §5.1, R56): the switch-over stage every shard folds from home's
+    /// `ScopeSwitch`, the anchor table rows whose cells this shard owns, the markers of its writes, and, at home, the scoped
+    /// grants whose entries it owes. A database that never switched folds none, and encodes no byte of them.
+    #[serde(default, skip_serializing_if = "UnitScopes::is_empty")]
+    scopes: UnitScopes,
     /// Every state of the map since this one began, for [`ShardPlacement::owner_at`]; not persisted.
     #[serde(skip)]
     trail: PlacementTrail,
@@ -305,6 +311,52 @@ impl ShardPlacement {
             && self.lease.is_none() && self.mark_w.is_none() && self.last_grants.is_empty() && self.fences.is_empty()
             && self.erased_units.is_empty()
             && self.seats.is_empty() && self.retired.is_empty() && self.adoptions.is_empty() && self.reservations.is_empty()
+            && self.scopes.is_empty()
+    }
+
+    /// The units' scopes this shard holds (SHARD-v2 §5.1): its anchors, its markers, the switch-over stage and, at home, the
+    /// scoped grants owed.
+    pub fn unit_scopes(&self) -> &UnitScopes { &self.scopes }
+
+    /// Whether every write and stage registers the units it lands (SHARD-v2 §5.1 K3): the database folded a
+    /// `ScopeSwitch{Registering}`. Never at N = 1.
+    pub fn registers_units(&self) -> bool { self.scopes.registers() }
+
+    /// Whether an erase by unit is a scoped `Xact` that gates nobody (SHARD-v2 §5.1 K1): the database folded a
+    /// `ScopeSwitch{Scoped}`. Never at N = 1.
+    pub fn scopes_erasure(&self) -> bool { self.scopes.scoped() }
+
+    /// The anchor `change` folded at the row of `unit` (K2, K4, K6): only the shard that owns `unit`'s anchor cell folds one.
+    pub fn fold_anchor(&self, unit: &[u8; 32], change: &AnchorChange) -> Result<Self> {
+        let mut next = self.clone();
+        next.scopes = self.scopes.fold_anchor(unit, change)?;
+        Ok(next)
+    }
+
+    /// The marker `(unit, place)` folded at this owner (K3).
+    pub fn fold_marker(&self, unit: &[u8; 32], place: Place) -> Self {
+        let mut next = self.clone();
+        next.scopes = self.scopes.fold_marker(unit, place);
+        next
+    }
+
+    /// What a `Place` moving `moved` carries of this giver's scopes to its receiver (K13): the anchors of the cells it moves,
+    /// the markers of every place it meets, and every closure the giver folded.
+    pub fn moved_scopes(&self, moved: &[PlacedRange]) -> CarriedScopes {
+        let cells: Vec<(u64, u128)> = moved.iter().filter_map(PlacedRange::bounds).collect();
+        let home = moved.contains(&PlacedRange::Home);
+        self.scopes.moved(&cells, home, &self.erased_units)
+    }
+
+    /// This map with `carried` joined: the receiver's side of a `Place` (K13). Each carried closure keeps the version it
+    /// already holds here, else the giver's.
+    pub fn with_carried_scopes(&self, carried: &CarriedScopes) -> Self {
+        let mut next = self.clone();
+        next.scopes = self.scopes.with_carried(carried);
+        for (digest, &closed_at) in &carried.closures {
+            next.erased_units.entry(*digest).or_insert(closed_at);
+        }
+        next
     }
 
     /// The databases that held `shard`'s stream before its current one, in database order (SHARD-v2 R1).
@@ -876,6 +928,14 @@ impl ShardPlacement {
             ShardRecord::Adoption { place, shard } => next.adoption(*shard, *place, at)?,
             ShardRecord::Xact { .. } | ShardRecord::Copy { .. } | ShardRecord::Adopted { .. } => {}
             ShardRecord::Reservation { sequence, event } => next.reservation(*sequence, event)?,
+            ShardRecord::ScopedGrant { v, coordinator, participants, scope, marked } => {
+                let entry = ScopedGrantEntry {
+                    coordinator: coordinator.0, participants: participants.iter().map(|shard| shard.0).collect(),
+                    units: scope.units.clone(), plan: scope.plan, resolves: scope.resolves,
+                };
+                next.scopes = next.scopes.granted(*v, entry, *marked);
+            }
+            ShardRecord::ScopeSwitch { stage } => next.scopes = next.scopes.switched(*stage),
         }
         Ok(next)
     }
@@ -942,6 +1002,26 @@ impl Schema for ShardPlacement {
             reservations: self.reservations.iter().map(|(&sequence, turn)| proto::ReservationEntry {
                 sequence: Some(sequence), principal: Some(turn.principal.to_vec()), class: Some(turn.class.to_vec()),
                 lapse: Some(turn.lapse), footprint: Some(turn.footprint.clone()),
+            }).collect(),
+            scope_stage: (self.scopes.stage_code() > 0).then(|| u32::from(self.scopes.stage_code())),
+            anchors: self.scopes.anchors().iter().map(|(unit, anchor)| proto::UnitAnchorEntry {
+                unit: Some(unit.to_vec()),
+                places: anchor.places.iter().map(|place| place_bytes(*place)).collect(),
+                parent: anchor.parent.map(|parent| parent.to_vec()),
+                children: anchor.children.iter().map(|child| child.to_vec()).collect(),
+                erasing_plan: anchor.erasing.map(|erasing| erasing.plan.to_vec()),
+                erasing_since: anchor.erasing.map(|erasing| erasing.since_micros),
+                closed: anchor.closed,
+                plans: anchor.plans.iter().map(|plan| plan.to_vec()).collect(),
+                compacted: anchor.compacted.then_some(true),
+            }).collect(),
+            markers: self.scopes.markers().iter().map(|(unit, place)| proto::UnitMarkerEntry {
+                unit: Some(unit.to_vec()), place: Some(place_bytes(*place)),
+            }).collect(),
+            scoped_grants: self.scopes.grants().iter().map(|(&v, grant)| proto::ScopedGrantEntry {
+                v: Some(v), coordinator: Some(grant.coordinator), participants: grant.participants.iter().copied().collect(),
+                units: grant.units.iter().map(|unit| unit.to_vec()).collect(), plan: Some(grant.plan.to_vec()),
+                issuer: grant.resolves.map(|(issuer, _)| issuer.to_vec()), position: grant.resolves.map(|(_, position)| position),
             }).collect(),
         }.encode_to_vec())
     }
@@ -1072,6 +1152,7 @@ impl ShardPlacement {
             last_grants: versions_by_shard(snapshot.last_grants.into_iter().map(|entry| (entry.shard, entry.version)), "a last grant")?,
             fences: versions_by_shard(snapshot.fences.into_iter().map(|entry| (entry.shard, entry.version)), "a fence")?,
             erased_units: erased_units(snapshot.erased_units)?,
+            scopes: unit_scopes(snapshot.scope_stage, snapshot.anchors, snapshot.markers, snapshot.scoped_grants)?,
             seats,
             reservations,
             retired,
@@ -1079,6 +1160,90 @@ impl ShardPlacement {
             trail: PlacementTrail::default(),
         })
     }
+}
+
+/// A place as a unit's registration persists it (SHARD-v2 §5.1 §2): no bytes for `Home`, its four-byte iid prefix otherwise.
+fn place_bytes(place: Place) -> Vec<u8> {
+    match place {
+        Place::Home => Vec::new(),
+        Place::At(prefix) => prefix.to_vec(),
+    }
+}
+
+fn snapshot_place(bytes: Vec<u8>) -> Result<Place> {
+    match bytes.len() {
+        0 => Ok(Place::Home),
+        4 => Ok(Place::At(bytes.try_into().expect("four bytes"))),
+        _ => Err(invalid_snapshot("A registered place is home or a 4-byte prefix")),
+    }
+}
+
+fn digest(bytes: Option<Vec<u8>>, what: &str) -> Result<[u8; 32]> {
+    bytes.and_then(|bytes| bytes.try_into().ok()).ok_or_else(|| invalid_snapshot(format!("The placement snapshot requires a 32-byte {what}")))
+}
+
+/// The unit scopes of a snapshot (SHARD-v2 §5.1): a stage of 1 or 2, each anchor and grant once, every digest 32 bytes,
+/// a freeze named by its plan and time both, and a compacted anchor that is a closed tombstone.
+fn unit_scopes(
+    stage: Option<u32>, anchors: Vec<proto::UnitAnchorEntry>, markers: Vec<proto::UnitMarkerEntry>,
+    grants: Vec<proto::ScopedGrantEntry>,
+) -> Result<UnitScopes> {
+    let stage = match stage {
+        None => 0,
+        Some(stage @ (1 | 2)) => stage as u8,
+        Some(_) => return Err(invalid_snapshot("A switch-over stage registers or scopes")),
+    };
+    let mut rows = BTreeMap::new();
+    for entry in anchors {
+        let unit = digest(entry.unit, "anchor unit")?;
+        let erasing = match (entry.erasing_plan, entry.erasing_since) {
+            (None, None) => None,
+            (Some(plan), Some(since_micros)) => Some(Erasing { plan: digest(Some(plan), "erasing plan")?, since_micros }),
+            _ => return Err(invalid_snapshot("A frozen anchor names its plan and its time both")),
+        };
+        let anchor = UnitAnchor {
+            places: entry.places.into_iter().map(snapshot_place).collect::<Result<_>>()?,
+            parent: entry.parent.map(|parent| digest(Some(parent), "parent unit")).transpose()?,
+            children: entry.children.into_iter().map(|child| digest(Some(child), "child unit")).collect::<Result<_>>()?,
+            erasing,
+            closed: entry.closed,
+            plans: entry.plans.into_iter().map(|plan| digest(Some(plan), "plan")).collect::<Result<_>>()?,
+            compacted: entry.compacted.unwrap_or(false),
+        };
+        if anchor.compacted && (anchor.closed.is_none() || !anchor.places.is_empty() || !anchor.children.is_empty()) {
+            return Err(invalid_snapshot("A compacted anchor is the tombstone of a closed unit"));
+        }
+        if rows.insert(unit, anchor).is_some() {
+            return Err(invalid_snapshot("A unit has one anchor"));
+        }
+    }
+    let markers = markers.into_iter().map(|entry| Ok((
+        digest(entry.unit, "marker unit")?,
+        snapshot_place(entry.place.ok_or_else(|| invalid_snapshot("The placement snapshot requires a marker's place"))?)?,
+    ))).collect::<Result<BTreeSet<_>>>()?;
+    let mut owed = BTreeMap::new();
+    for entry in grants {
+        let v = entry.v.ok_or_else(|| invalid_snapshot("The placement snapshot requires a scoped grant's version"))?;
+        let coordinator = entry.coordinator.ok_or_else(|| invalid_snapshot("The placement snapshot requires a scoped grant's coordinator"))?;
+        let resolves = match (entry.issuer, entry.position) {
+            (None, None) => None,
+            (Some(issuer), Some(position)) => Some((
+                issuer.try_into().map_err(|_| invalid_snapshot("A derived erase names its issuer by 16 bytes"))?, position,
+            )),
+            _ => return Err(invalid_snapshot("A derived erase names its family erase's issuer and position both")),
+        };
+        let grant = ScopedGrantEntry {
+            coordinator,
+            participants: entry.participants.into_iter().collect(),
+            units: entry.units.into_iter().map(|unit| digest(Some(unit), "scoped unit")).collect::<Result<_>>()?,
+            plan: digest(entry.plan, "scoped plan")?,
+            resolves,
+        };
+        if !grant.participants.contains(&coordinator) || grant.units.is_empty() || owed.insert(v, grant).is_some() {
+            return Err(invalid_snapshot("A scoped grant is owed once, names a unit and counts its coordinator among its participants"));
+        }
+    }
+    Ok(UnitScopes::from_parts(stage, rows, markers, owed))
 }
 
 /// The seats of a snapshot: each placed shard's node once, a node name that is not empty.
@@ -1488,6 +1653,62 @@ mod tests {
         assert!(ShardPlacement::try_decode(&proto::ShardPlacementSnapshot {
             version: Some(0), erased_units: vec![proto::ErasedUnitEntry { digest: Some(vec![1; 3]), version: Some(1) }], ..Default::default()
         }.encode_to_vec()).is_err(), "a digest of another length is refused");
+    }
+
+    /// SHARD-v2 §5.1: a shard's scopes, the switch-over stage, its anchors (one frozen, one closed and compacted), its markers
+    /// and home's owed grants, survive a root snapshot; a database that never switched encodes none of them.
+    #[test]
+    fn unit_scopes_round_trip_a_snapshot_and_a_gated_database_encodes_none() {
+        use rtdb_format::log_record::shard::{ScopeStage, ScopedErase};
+        let gated = ShardPlacement::default().fold_record(&seated(1, 1, None), 4).unwrap();
+        let wire = proto::ShardPlacementSnapshot::decode(gated.encode().unwrap().as_slice()).unwrap();
+        assert!(wire.scope_stage.is_none() && wire.anchors.is_empty() && wire.markers.is_empty() && wire.scoped_grants.is_empty());
+        assert!(!gated.registers_units() && !gated.scopes_erasure());
+
+        let switched = gated.fold_record(&ShardRecord::ScopeSwitch { stage: ScopeStage::Registering }, 5).unwrap()
+            .fold_record(&ShardRecord::ScopeSwitch { stage: ScopeStage::Scoped }, 6).unwrap();
+        assert!(switched.registers_units() && switched.scopes_erasure());
+        let scoped = switched
+            .fold_anchor(&[1; 32], &AnchorChange::Register { place: Place::At([0x40, 0, 0, 1]) }).unwrap()
+            .fold_anchor(&[1; 32], &AnchorChange::Erasing { plan: [7; 32], since_micros: 50 }).unwrap()
+            .fold_anchor(&[2; 32], &AnchorChange::Register { place: Place::Home }).unwrap()
+            .fold_anchor(&[2; 32], &AnchorChange::Erasing { plan: [8; 32], since_micros: 51 }).unwrap()
+            .fold_anchor(&[2; 32], &AnchorChange::Close { plan: [8; 32], at: 9 }).unwrap()
+            .fold_anchor(&[2; 32], &AnchorChange::Compact).unwrap()
+            .fold_marker(&[1; 32], Place::At([0x40, 0, 0, 1])).fold_marker(&[2; 32], Place::Home)
+            .fold_record(&ShardRecord::ScopedGrant {
+                v: 12, coordinator: ShardId(1), participants: vec![ShardId::HOME, ShardId(1)],
+                scope: ScopedErase { units: vec![[1; 32]], plan: [7; 32], resolves: Some(([3; 16], 40)) }, marked: 0,
+            }, 11).unwrap();
+        assert_eq!(scoped.unit_scopes().grants().len(), 1);
+        assert!(scoped.unit_scopes().is_marked(&[1; 32], Place::At([0x40, 0, 0, 1])));
+        let decoded = ShardPlacement::try_decode(&scoped.encode().unwrap()).unwrap();
+        assert_eq!(decoded, scoped);
+        assert!(ShardPlacement::try_decode(&proto::ShardPlacementSnapshot {
+            version: Some(0), scope_stage: Some(3), ..Default::default()
+        }.encode_to_vec()).is_err(), "a stage the switch-over has not");
+        assert!(ShardPlacement::try_decode(&proto::ShardPlacementSnapshot {
+            version: Some(0),
+            anchors: vec![proto::UnitAnchorEntry { unit: Some(vec![1; 32]), compacted: Some(true), ..Default::default() }],
+            ..Default::default()
+        }.encode_to_vec()).is_err(), "a compacted anchor is a closed unit's tombstone");
+    }
+
+    /// SHARD-v2 §5.1 K13: a `Place` carries the giver's closures with the anchors and markers it moves, and the receiver keeps
+    /// a closure it folded first at its own version.
+    #[test]
+    fn k13_a_receiver_joins_the_giver_s_closures_anchors_and_markers() {
+        let mut low = [0; 32];
+        low[0] = 0x40;
+        let giver = ShardPlacement::default().close_units(&[[9; 32]], 7)
+            .fold_anchor(&low, &AnchorChange::Register { place: Place::At([0x40, 0, 0, 0]) }).unwrap()
+            .fold_marker(&low, Place::At([0x40, 0, 0, 0]));
+        let carried = giver.moved_scopes(&[PlacedRange::Prefixes { start: 0x4000_0000, end: Some(0x8000_0000) }]);
+        assert_eq!(carried.anchors.keys().copied().collect::<Vec<_>>(), vec![low]);
+        let receiver = ShardPlacement::default().close_units(&[[9; 32]], 5).with_carried_scopes(&carried);
+        assert!(receiver.is_unit_erased(&[9; 32]) && receiver.unit_scopes().anchor(&low).is_some());
+        assert!(receiver.unit_scopes().is_marked(&low, Place::At([0x40, 0, 0, 0])));
+        assert_eq!(receiver.with_carried_scopes(&carried), receiver, "a carry folded twice");
     }
 
     #[test]

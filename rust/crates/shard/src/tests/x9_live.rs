@@ -37,6 +37,7 @@ async fn refuse(port: &OwnLogPort, grant: ShardGrant) -> Bound {
     let record = Record::Shard(ShardRecord::Xact {
         v: grant.version.0, transaction: [9; 32], coordinator: COORDINATOR, outcome: XactOutcome::Refuse,
         writes: vec![Share { shard: COORDINATOR, payload: Vec::new() }, Share { shard: PARTICIPANT, payload: Vec::new() }],
+        scoped: None,
     });
     port.submit(FrameBatch {
         terms: Default::default(), shard: COORDINATOR, epoch: 1, home_epoch: HOME_EPOCH, released: Vec::new(),

@@ -721,6 +721,7 @@ mod tests {
         let xact = ShardRecord::Xact {
             v: 9, transaction: [1; 32], coordinator: ShardId(1), outcome: XactOutcome::Commit,
             writes: vec![Share { shard: ShardId(2), payload: payload.clone() }],
+            scoped: None,
         };
         let copy = ShardRecord::Copy { v: 9, kind: CopyKind::Xact { share: payload.clone() } };
         assert_eq!(crate::log_entry::carried_shares(&xact), vec![payload.as_slice()]);

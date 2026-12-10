@@ -77,6 +77,7 @@ fn committed_xact(v: Version, coordinator: ShardId, participants: &BTreeSet<Shar
         writes: participants.iter().map(|shard| Share {
             shard: *shard, payload: vec![1, 2],
         }).collect(),
+        scoped: None,
     })
 }
 

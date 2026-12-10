@@ -10,7 +10,7 @@ pub(super) struct Record {
     // Exactly the tags of `Kind`'s variants: prost decodes only the tags listed here into the oneof, and panics on a
     // listed tag no variant has. The tags left out belonged to removed records and stay unused.
     // Tags 1, 4, 5, 7, 8, 21, 22, 23, 24, 26, 28, 29, 31, 32, 33, 34, 36, 37, 38, 39, 42, 53, 54, 55 retired into owner sections or removed; 43 to 46 (Slot, Settle, Apply, Void) retired by SHARD-v2 section 4; 51 (VersionLease) retired by SHARD-v2 section 3.
-    #[prost(oneof = "Kind", tags = "47, 48, 49, 50, 52, 56, 57, 58, 59")]
+    #[prost(oneof = "Kind", tags = "47, 48, 49, 50, 52, 56, 57, 58, 59, 60, 61")]
     kind: Option<Kind>,
 }
 
@@ -37,6 +37,12 @@ enum Kind {
     // SHARD-v2 R40: one event of home's durable reservation book. Additive: a reader that predates it refuses the frame.
     #[prost(message, tag = "59")]
     Reservation(shard::Reservation),
+    // SHARD-v2 §5.1 K5, R56: home's write-ahead record of a scoped erase's grant. Additive: a reader that predates it refuses the frame.
+    #[prost(message, tag = "60")]
+    ScopedGrant(shard::ScopedGrant),
+    // SHARD-v2 §5.1 §6, R56: home's record of the database's switch-over stage. Additive, as above.
+    #[prost(message, tag = "61")]
+    ScopeSwitch(shard::ScopeSwitch),
 }
 
 impl Record {
@@ -68,6 +74,8 @@ impl TryFrom<Record> for super::Record {
                 Kind::Reservation(reservation) => Self::Shard(shard::reservation(reservation)?),
                 Kind::Xact(xact) => Self::Shard(shard::xact(xact)?),
                 Kind::XactCopy(copy) => Self::Shard(shard::copy(copy)?),
+                Kind::ScopedGrant(grant) => Self::Shard(shard::scoped_grant(grant)?),
+                Kind::ScopeSwitch(switch) => Self::Shard(shard::scope_switch(switch)?),
             },
         )
     }

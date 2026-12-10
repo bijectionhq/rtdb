@@ -160,6 +160,7 @@ async fn a_batch_queued_behind_an_open_xact_waits_for_the_copy_and_commits_above
             rtdb_format::log_record::shard::Share { shard: ShardId::HOME, payload: vec![1, 2] },
             rtdb_format::log_record::shard::Share { shard: ShardId(1), payload: Vec::new() },
         ],
+        scoped: None,
     });
     database.port(ShardId(1)).await.submit(FrameBatch {
         terms: Default::default(), shard: ShardId(1), epoch: 1, home_epoch: HOME_EPOCH, released: Vec::new(),

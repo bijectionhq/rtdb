@@ -157,6 +157,30 @@ impl LastGrant {
     pub fn is_full(&self) -> bool { matches!(self, Self::Full(_)) }
 }
 
+/// The erase by unit a scoped `Xact` carries (SHARD-v2 §5.1, R56): the units it closes, each by its `UnitDigest`, and the
+/// plan the coordinator froze their anchors under (`Erasing{U, plan}`, K4). Every participant's copy at `v` folds the
+/// units' closure atomically with the transaction's writes (K6), and the anchor owners close their anchors.
+///
+/// `resolves` names the family erase a fork member's derived erase resolves (K12): the issuer's database id and the
+/// erase's position in the issuer's log. `None` for an erase the database issued itself.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ScopedErase {
+    pub units: Vec<[u8; 32]>,
+    pub plan: [u8; 32],
+    pub resolves: Option<([u8; 16], u64)>,
+}
+
+/// The switch-over of a database of more than one shard from the gated erase to the scoped one (SHARD-v2 §5.1 §6). A
+/// database that folded no [`ShardRecord::ScopeSwitch`] is gated: an erase by unit is a global record that gates every
+/// shard (V6), and no write registers. N = 1 never writes one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum ScopeStage {
+    /// Every write and stage registers the units it lands (K3), while erases still gate; the backfill scan runs.
+    Registering,
+    /// The backfill scan is durable: an erase by unit is a scoped `Xact` and leaves the gating list (K1).
+    Scoped,
+}
+
 /// What home's [`ShardRecord::Reservation`] records of one turn of the database's reservation book (SHARD-v2 R40).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ReservationEvent {
@@ -179,7 +203,10 @@ pub enum ShardRecord {
     /// `v + 1`. It covers both versions and is the commit point: the record becoming durable decides the transaction
     /// (X7). `coordinator` is the shard whose stream holds it. `writes` names every participant, the coordinator included, with its share (an empty payload where it
     /// writes nothing), so a successor learns the participants from the record. A `Refuse` carries empty payloads.
-    Xact { v: u64, transaction: [u8; 32], coordinator: ShardId, outcome: XactOutcome, writes: Vec<Share> },
+    ///
+    /// `scoped` is the erase by unit the transaction carries (SHARD-v2 §5.1, R56): every participant's copy folds its
+    /// closure at `v`. `None` for every other transaction.
+    Xact { v: u64, transaction: [u8; 32], coordinator: ShardId, outcome: XactOutcome, writes: Vec<Share>, scoped: Option<ScopedErase> },
     /// SHARD-v2 §4 X4: a participant's copy of the decision at `v`, written before any later frame of its stream.
     /// Idempotent, keyed by `v`.
     Copy { v: u64, kind: CopyKind },
@@ -213,6 +240,18 @@ pub enum ShardRecord {
     /// home's log folds it into the placement map, so the book a new home rebuilds is the book the old one held and a ticket the
     /// old home issued is honoured. Idempotent, keyed by `sequence`; it gates no grant.
     Reservation { sequence: u64, event: ReservationEvent },
+    /// SHARD-v2 §5.1 K5, R56: home's write-ahead record of the scoped erase granted `(v, v + 1)` to `coordinator`, whose
+    /// participants are exactly `participants` (`P`, the coordinator's included). Home appends it as a control record of its
+    /// own batch and waits until it is durable before it sends any hold or the grant reply, so a successor home rebuilds
+    /// the entries it owes from its log, and never raises the masking mark past a `v` it has not classified (K8).
+    ///
+    /// `marked` is the database's masking mark home had raised when it wrote the record: every scoped grant at or below it
+    /// has its entry written, so the fold forgets them and the record bounds the map it folds into. Idempotent, keyed by `v`;
+    /// it gates no grant.
+    ScopedGrant { v: u64, coordinator: ShardId, participants: Vec<ShardId>, scope: ScopedErase, marked: u64 },
+    /// SHARD-v2 §5.1 §6: home's global record of the database's switch-over stage. Every shard folds it before it decides
+    /// above it: from `Registering` on every write registers (K3); from `Scoped` on an erase by unit is a scoped `Xact`.
+    ScopeSwitch { stage: ScopeStage },
 }
 
 impl ShardRecord {
@@ -227,6 +266,8 @@ impl ShardRecord {
             Self::Mark { .. } => "Mark",
             Self::Adoption { .. } => "Adoption",
             Self::Reservation { .. } => "Reservation",
+            Self::ScopedGrant { .. } => "ScopedGrant",
+            Self::ScopeSwitch { .. } => "ScopeSwitch",
         }
     }
 
@@ -234,7 +275,8 @@ impl ShardRecord {
     /// adopted tail belong to the stream that appends them.
     pub fn scope(&self) -> RecordScope {
         match self {
-            Self::Place { .. } | Self::Prepare { .. } | Self::Stream { .. } | Self::Mark { .. } | Self::Adoption { .. } | Self::Reservation { .. } => RecordScope::Global,
+            Self::Place { .. } | Self::Prepare { .. } | Self::Stream { .. } | Self::Mark { .. } | Self::Adoption { .. } | Self::Reservation { .. }
+            | Self::ScopedGrant { .. } | Self::ScopeSwitch { .. } => RecordScope::Global,
             Self::Xact { .. } | Self::Copy { .. } | Self::Adopted { .. } => RecordScope::Stream,
         }
     }

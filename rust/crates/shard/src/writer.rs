@@ -1024,6 +1024,10 @@ impl ShardWriter {
             Record::Shard(stage_2 @ (ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. } | ShardRecord::Reservation { .. })) => {
                 self.pipeline.fold_control(|meta| meta.fold_shard_record(stage_2, global.version.0))?;
             }
+            // The switch-over stage (SHARD-v2 §5.1 §6): from `Registering` on, this shard registers every unit it lands.
+            Record::Shard(switch @ ShardRecord::ScopeSwitch { .. }) => {
+                self.pipeline.fold_control(|meta| meta.fold_shard_record(switch, global.version.0))?;
+            }
             _ => {}
         }
         // A global transaction is home's transaction entry: its metadata sections and its `TxBatch` (Pass B).

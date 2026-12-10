@@ -185,6 +185,7 @@ async fn a_cross_shard_transaction_commits_across_separate_logs() {
             writes: participants.iter().map(|shard| Share {
                 shard: *shard, payload: vec![1, 2],
             }).collect(),
+            scoped: None,
         });
         port.submit(FrameBatch {
             terms: Default::default(), shard: coordinator, epoch: 1, home_epoch: HOME_EPOCH, released: Vec::new(),

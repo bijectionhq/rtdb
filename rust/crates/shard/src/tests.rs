@@ -1209,11 +1209,12 @@ async fn a_shard_stream_folds_a_cross_shard_share_at_its_version_and_nothing_els
     let xact = Record::Shard(ShardRecord::Xact {
         v: 5, transaction: [2; 32], coordinator: ShardId::HOME, outcome: XactOutcome::Commit,
         writes: vec![Share { shard: ShardId::HOME, payload: share }, Share { shard: ShardId(1), payload: vec![9] }],
+        scoped: None,
     });
     let (folds_at, _) = writer::stream_record(Version(6), &xact, &rtdb_history::Entry::default(), home.head(), ShardId::HOME).unwrap().unwrap();
     assert_eq!(folds_at, Version(5), "the coordinator folds its own share from its Xact, at the decision's version");
 
-    let refused = ShardRecord::Xact { v: 5, transaction: [2; 32], coordinator: ShardId(1), outcome: XactOutcome::Refuse, writes: Vec::new() };
+    let refused = ShardRecord::Xact { v: 5, transaction: [2; 32], coordinator: ShardId(1), outcome: XactOutcome::Refuse, writes: Vec::new(), scoped: None };
     let empty = ShardRecord::Copy { v: 5, kind: CopyKind::Xact { share: Vec::new() } };
     for record in [refused, empty, ShardRecord::Copy { v: 5, kind: CopyKind::Refuse }, ShardRecord::Copy { v: 5, kind: CopyKind::Void }] {
         let record = Record::Shard(record);

@@ -291,6 +291,8 @@ pub(crate) fn masking(record: &Record) -> Result<bool> {
         // Stage 2's records name where a shard's stream lives and how far home grants (SHARD-v1 §9, V7): no row of any
         // cut.
         Record::Shard(ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. } | ShardRecord::Reservation { .. }) => false,
+        // The scoped erase's control records (SHARD-v2 §5.1): home's write-ahead grant and the switch-over stage, no row.
+        Record::Shard(ShardRecord::ScopedGrant { .. } | ShardRecord::ScopeSwitch { .. }) => false,
         // The cross-shard protocol (SHARD-v2 §4): a refused or voided decision folds no row; an `Xact` or a copy of it
         // masks as a share it folds does.
         Record::Shard(record @ (ShardRecord::Xact { .. } | ShardRecord::Copy { .. })) => {
@@ -504,6 +506,7 @@ pub fn commits_beyond_erasure(entry: &Entry<Record>) -> Result<bool> {
         Record::Beacon => false,
         Record::Shard(ShardRecord::Place { .. } | ShardRecord::Adopted { .. }) => true,
         Record::Shard(ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. } | ShardRecord::Reservation { .. }) => true,
+        Record::Shard(ShardRecord::ScopedGrant { .. } | ShardRecord::ScopeSwitch { .. }) => true,
         Record::Shard(record @ (ShardRecord::Xact { .. } | ShardRecord::Copy { .. })) => {
             let mut beyond = false;
             for share in carried_shares(record) {
@@ -820,7 +823,7 @@ mod tests {
     #[test]
     fn the_cross_shard_records_fold_no_row_but_a_committed_share_and_gate_no_grant() {
         use rtdb_format::log_record::shard::{CopyKind, Share, ShardId, XactOutcome};
-        let refused = ShardRecord::Xact { v: 7, transaction: [1; 32], coordinator: ShardId(1), outcome: XactOutcome::Refuse, writes: Vec::new() };
+        let refused = ShardRecord::Xact { v: 7, transaction: [1; 32], coordinator: ShardId(1), outcome: XactOutcome::Refuse, writes: Vec::new(), scoped: None };
         let refuse_copy = ShardRecord::Copy { v: 7, kind: CopyKind::Refuse };
         let void_copy = ShardRecord::Copy { v: 7, kind: CopyKind::Void };
         let empty = ShardRecord::Copy { v: 7, kind: CopyKind::Xact { share: Vec::new() } };
@@ -837,6 +840,7 @@ mod tests {
         assert_eq!(commits_beyond_erasure(&copy).unwrap_err().code.name, SHARD_SHARE_INVALID);
         let xact = entry_of(Record::Shard(ShardRecord::Xact {
             v: 7, transaction: [1; 32], coordinator: ShardId(1), outcome: XactOutcome::Commit, writes: vec![Share { shard: ShardId(1), payload: invalid_share }],
+            scoped: None,
         }));
         assert_eq!(masking(&xact.record).unwrap_err().code.name, SHARD_SHARE_INVALID, "an xact's shares are resolved transactions");
     }

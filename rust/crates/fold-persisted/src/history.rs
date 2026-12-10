@@ -23,6 +23,7 @@ mod source;
 mod staging;
 mod text_epochs;
 mod text_sample;
+mod unit_scope;
 
 pub(crate) use {definitions::Definitions, erasure::Erasure, lineage::Lineage, retention::Retention, scoped_hold::HeldScope};
 pub use retention::RaisedFloor;
@@ -31,6 +32,10 @@ pub use source::Source;
 pub use staging::{StagingAbandonReceipt, StagingPageReader, StagingPartRef, StagingRoot, StagingRootEdit};
 pub use text_epochs::InheritedTextErase;
 pub use text_sample::{TextSamplePublished, published_digest};
+pub use unit_scope::{
+    AnchorChange, AnchorRefusal, CarriedScopes, Erasing, ScopedGrantEntry, UnitAnchor, UnitScopes, anchor_cell, path_refusal,
+    registered_place, reparent_cycle,
+};
 pub(crate) use text_epochs::TextEpochs;
 pub(crate) use address_history::RowAddressHistory;
 pub use edits::{HoldChange, ScopedHoldEdit, TableDefinitions};
@@ -641,6 +646,29 @@ impl Head<HostRegisters> {
     pub fn close_units(&self, digests: &[[u8; 32]], version: u64) -> Self {
         let mut next = self.clone();
         next.rest.2 = self.rest.2.close_units(digests, version);
+        next
+    }
+
+    /// Folds the anchor `change` at the anchor table row of `unit` (SHARD-v2 §5.1 K2, K4, K6), which this shard owns. The
+    /// head's cut and every other register stay; a refusal leaves this head standing.
+    pub fn fold_anchor(&self, unit: &[u8; 32], change: &AnchorChange) -> Result<Self> {
+        let mut next = self.clone();
+        next.rest.2 = self.rest.2.fold_anchor(unit, change)?;
+        Ok(next)
+    }
+
+    /// Folds the marker `(unit, place)` of a write of this owner (SHARD-v2 §5.1 K3).
+    pub fn fold_marker(&self, unit: &[u8; 32], place: rtdb_value::id::Place) -> Self {
+        let mut next = self.clone();
+        next.rest.2 = self.rest.2.fold_marker(unit, place);
+        next
+    }
+
+    /// Joins the scopes a `Place` carried from its giver (SHARD-v2 §5.1 K13): the moved anchors, the markers of the places
+    /// it met, and the giver's closures.
+    pub fn with_carried_scopes(&self, carried: &CarriedScopes) -> Self {
+        let mut next = self.clone();
+        next.rest.2 = self.rest.2.with_carried_scopes(carried);
         next
     }
 

@@ -1267,7 +1267,7 @@ fn xact_record(
         shard,
         payload: shares.iter().find(|share| share.shard == shard).map(|share| share.payload.clone()).unwrap_or_default(),
     }).collect();
-    Record::Shard(ShardRecord::Xact { v: v.0, transaction, coordinator, outcome, writes })
+    Record::Shard(ShardRecord::Xact { v: v.0, transaction, coordinator, outcome, writes, scoped: None })
 }
 
 /// The transaction an `Xact` names: a digest of its request's key, which a retry under the same key names again.

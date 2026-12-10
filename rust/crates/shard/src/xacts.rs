@@ -237,7 +237,7 @@ impl XactLedger {
         let Record::Shard(record) = record else { return Ok(()) };
         match record {
             ShardRecord::Copy { .. } => Err(stale("Home owes a participant's copy; no writer submits one")),
-            ShardRecord::Xact { v, transaction, coordinator, outcome, writes } => {
+            ShardRecord::Xact { v, transaction, coordinator, outcome, writes, .. } => {
                 let open = self.open.get(&Version(*v)).filter(|open| open.end.is_none())
                     .ok_or_else(|| stale("The Xact names no open transaction"))?;
                 if (open.coordinator, open.coordinator_epoch, &open.transaction) != (shard, epoch, transaction)
@@ -482,6 +482,7 @@ mod tests {
         Record::Shard(ShardRecord::Xact {
             v, transaction: [4; 32], coordinator: ShardId(1), outcome,
             writes: writes.iter().map(|(shard, payload)| Share { shard: ShardId(*shard), payload: payload.to_vec() }).collect(),
+            scoped: None,
         })
     }
 
@@ -593,6 +594,7 @@ mod tests {
         open(&mut ledger, 20, 2, &[0, 2]);
         ledger.landed(ShardId(2), &Record::Shard(ShardRecord::Xact {
             v: 20, transaction: [4; 32], coordinator: ShardId(2), outcome: XactOutcome::Refuse, writes: Vec::new(),
+            scoped: None,
         }));
         assert!(!ledger.may_end(ShardId(0), Version(20)), "transaction 10 has not ended on shard 0");
         assert!(!ledger.may_end(ShardId(0), Version(10)), "transaction 10 is undecided");
@@ -623,6 +625,7 @@ mod tests {
             (Version(21), ShardId(2), Record::Shard(ShardRecord::Xact {
                 v: 20, transaction: [20; 32], coordinator: ShardId(2), outcome: XactOutcome::Commit,
                 writes: vec![Share { shard: ShardId(1), payload: vec![7] }, Share { shard: ShardId(2), payload: vec![6] }],
+                scoped: None,
             })),
         ];
         let predicted = BTreeMap::from([(Version(10), Predicted { coordinator: ShardId(1), participants: participants(&[0, 1]) })]);

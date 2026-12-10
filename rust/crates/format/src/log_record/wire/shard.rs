@@ -1,11 +1,12 @@
-//! The wire messages of the record kinds SHARD-v1 and SHARD-v2 reserve, at tags 47 to 50, 52, 56 to 59 of the envelope's oneof.
+//! The wire messages of the record kinds SHARD-v1 and SHARD-v2 reserve, at tags 47 to 50, 52, 56 to 61 of the envelope's oneof.
 
 use prost::{Message, Oneof};
 use rtdb_value::error::Result;
 
 use super::{Kind, invalid};
 use crate::log_record::shard::{
-    AdoptedTail, CopyKind, LastGrant, MarkGrant, PlaceRange, ReservationEvent, Share, ShardId, ShardRecord, XactOutcome,
+    AdoptedTail, CopyKind, LastGrant, MarkGrant, PlaceRange, ReservationEvent, ScopeStage, ScopedErase, Share, ShardId, ShardRecord,
+    XactOutcome,
 };
 
 const COMMIT: u32 = 1;
@@ -25,6 +26,50 @@ pub(super) struct Xact {
     writes: Vec<WireShare>,
     #[prost(uint32, tag = "5")]
     coordinator: u32,
+    /// SHARD-v2 §5.1, R56, additive: the erase by unit a scoped `Xact` carries. Absent from every other `Xact`, whose bytes
+    /// are unchanged; a reader that predates it reads a scoped `Xact` as unscoped, and no such reader runs a database that
+    /// switched to the scoped erase (§6).
+    #[prost(message, optional, tag = "6")]
+    scoped: Option<WireScoped>,
+}
+
+/// The erase by unit a scoped `Xact` or a `ScopedGrant` carries: the units' digests, the frozen plan, and the family erase a
+/// member's derived erase resolves (the issuer's id and the erase's position), absent for one the database issued.
+#[derive(Message)]
+struct WireScoped {
+    #[prost(bytes = "vec", repeated, tag = "1")]
+    units: Vec<Vec<u8>>,
+    #[prost(bytes = "vec", tag = "2")]
+    plan: Vec<u8>,
+    #[prost(bytes = "vec", optional, tag = "3")]
+    issuer: Option<Vec<u8>>,
+    #[prost(uint64, optional, tag = "4")]
+    position: Option<u64>,
+}
+
+/// SHARD-v2 §5.1 K5: home's write-ahead record of a scoped erase's grant at `v`, its participants and scope.
+#[derive(Message)]
+pub(super) struct ScopedGrant {
+    #[prost(uint64, tag = "1")]
+    v: u64,
+    #[prost(uint32, tag = "2")]
+    coordinator: u32,
+    #[prost(uint32, repeated, tag = "3")]
+    participants: Vec<u32>,
+    #[prost(message, optional, tag = "4")]
+    scope: Option<WireScoped>,
+    #[prost(uint64, tag = "5")]
+    marked: u64,
+}
+
+const REGISTERING: u32 = 1;
+const SCOPED: u32 = 2;
+
+/// SHARD-v2 §5.1 §6: home's record of the database's switch-over stage.
+#[derive(Message)]
+pub(super) struct ScopeSwitch {
+    #[prost(uint32, tag = "1")]
+    stage: u32,
 }
 
 #[derive(Message)]
@@ -224,10 +269,18 @@ struct WireMarkGrant {
 
 pub(super) fn encode(record: &ShardRecord) -> Kind {
     match record {
-        ShardRecord::Xact { v, transaction, coordinator, outcome, writes } => Kind::Xact(Xact {
+        ShardRecord::Xact { v, transaction, coordinator, outcome, writes, scoped } => Kind::Xact(Xact {
             v: *v, transaction: transaction.to_vec(), coordinator: coordinator.0,
             outcome: match outcome { XactOutcome::Commit => COMMIT, XactOutcome::Refuse => REFUSE },
             writes: writes.iter().map(|share| WireShare { shard: share.shard.0, payload: share.payload.clone() }).collect(),
+            scoped: scoped.as_ref().map(wire_scoped),
+        }),
+        ShardRecord::ScopedGrant { v, coordinator, participants, scope, marked } => Kind::ScopedGrant(ScopedGrant {
+            v: *v, coordinator: coordinator.0, participants: participants.iter().map(|shard| shard.0).collect(),
+            scope: Some(wire_scoped(scope)), marked: *marked,
+        }),
+        ShardRecord::ScopeSwitch { stage } => Kind::ScopeSwitch(ScopeSwitch {
+            stage: match stage { ScopeStage::Registering => REGISTERING, ScopeStage::Scoped => SCOPED },
         }),
         ShardRecord::Copy { v, kind } => Kind::XactCopy(XactCopy {
             v: *v,
@@ -278,6 +331,67 @@ pub(super) fn encode(record: &ShardRecord) -> Kind {
     }
 }
 
+fn wire_scoped(scoped: &ScopedErase) -> WireScoped {
+    WireScoped {
+        units: scoped.units.iter().map(|unit| unit.to_vec()).collect(),
+        plan: scoped.plan.to_vec(),
+        issuer: scoped.resolves.map(|(issuer, _)| issuer.to_vec()),
+        position: scoped.resolves.map(|(_, position)| position),
+    }
+}
+
+/// Refuses a scope that names no unit, a digest or plan that is not 32 bytes, a unit named twice, and a family erase named
+/// by half.
+fn scoped_erase(wire: WireScoped) -> Result<ScopedErase> {
+    let mut units = Vec::with_capacity(wire.units.len());
+    for unit in wire.units {
+        let unit: [u8; 32] = unit.try_into().map_err(|_| invalid("A scoped erase names each unit by its 32-byte digest"))?;
+        if units.contains(&unit) {
+            return Err(invalid("A scoped erase names each unit once"));
+        }
+        units.push(unit);
+    }
+    if units.is_empty() {
+        return Err(invalid("A scoped erase names at least one unit"));
+    }
+    let plan = wire.plan.try_into().map_err(|_| invalid("A scoped erase names its plan by 32 bytes"))?;
+    let resolves = match (wire.issuer, wire.position) {
+        (None, None) => None,
+        (Some(issuer), Some(position)) => Some((
+            issuer.try_into().map_err(|_| invalid("A derived erase names its issuer by a 16-byte id"))?, position,
+        )),
+        _ => return Err(invalid("A derived erase names its family erase's issuer and position both")),
+    };
+    Ok(ScopedErase { units, plan, resolves })
+}
+
+pub(super) fn scoped_grant(grant: ScopedGrant) -> Result<ShardRecord> {
+    let mut participants: Vec<ShardId> = Vec::with_capacity(grant.participants.len());
+    for shard in grant.participants.into_iter().map(ShardId) {
+        if participants.contains(&shard) {
+            return Err(invalid("A scoped grant names each participant once"));
+        }
+        participants.push(shard);
+    }
+    if !participants.contains(&ShardId(grant.coordinator)) {
+        return Err(invalid("A scoped grant names its coordinator among its participants"));
+    }
+    if grant.marked >= grant.v {
+        return Err(invalid("A scoped grant is written above the masking mark home had raised"));
+    }
+    let scope = scoped_erase(grant.scope.ok_or_else(|| invalid("A scoped grant carries its scope"))?)?;
+    Ok(ShardRecord::ScopedGrant { v: grant.v, coordinator: ShardId(grant.coordinator), participants, scope, marked: grant.marked })
+}
+
+pub(super) fn scope_switch(switch: ScopeSwitch) -> Result<ShardRecord> {
+    let stage = match switch.stage {
+        REGISTERING => ScopeStage::Registering,
+        SCOPED => ScopeStage::Scoped,
+        _ => return Err(invalid("A scope switch registers or scopes")),
+    };
+    Ok(ShardRecord::ScopeSwitch { stage })
+}
+
 fn transaction(bytes: Vec<u8>) -> Result<[u8; 32]> {
     bytes.try_into().map_err(|_| invalid("A cross-shard record names its transaction by 32 bytes"))
 }
@@ -321,6 +435,7 @@ pub(super) fn xact(xact: Xact) -> Result<ShardRecord> {
     Ok(ShardRecord::Xact {
         v: xact.v, transaction: transaction(xact.transaction)?, coordinator: ShardId(xact.coordinator), outcome,
         writes: xact.writes.into_iter().map(|share| Share { shard: ShardId(share.shard), payload: share.payload }).collect(),
+        scoped: xact.scoped.map(scoped_erase).transpose()?,
     })
 }
 

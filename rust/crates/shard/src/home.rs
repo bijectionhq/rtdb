@@ -229,6 +229,15 @@ impl HomeState {
             }
             stage_2_record = true;
         }
+        // The scoped erase's control records (SHARD-v2 §5.1): the write-ahead `ScopedGrant`, whose entry home owes from now on,
+        // and the switch-over stage. Both wake a waiting grant, as a stage-2 record does.
+        if let Record::Shard(scope @ (ShardRecord::ScopedGrant { .. } | ShardRecord::ScopeSwitch { .. })) = record {
+            match self.meta.fold_shard_record(scope, version.0) {
+                Ok(meta) => self.meta = meta,
+                Err(error) => tracing::error!(%error, "Home's log holds a scope record its placement map refuses"),
+            }
+            stage_2_record = true;
+        }
         if let Ok(Some(cap)) = restored_cap(sections) {
             self.previous = Some(self.previous.map_or(cap, |previous| previous.max(cap)));
         }
@@ -416,6 +425,10 @@ impl HomeResume {
                     | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. } | ShardRecord::Reservation { .. })) => {
                     meta = meta.fold_shard_record(placement, version.0)?;
                 }
+                // A reseated home rebuilds the scoped grants it owes from its log before it raises any mark (SHARD-v2 §5.1 K8).
+                Record::Shard(scope @ (ShardRecord::ScopedGrant { .. } | ShardRecord::ScopeSwitch { .. })) => {
+                    meta = meta.fold_shard_record(scope, version.0)?;
+                }
                 _ => {}
             }
         }
@@ -515,6 +528,13 @@ pub(super) fn restored_cap(sections: &rtdb_history::Entry) -> Result<Option<Time
 pub(super) fn ships_to_shards(record: &Record, sections: &rtdb_history::Entry) -> bool {
     if matches!(record, Record::Shard(ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. } | ShardRecord::Reservation { .. })) {
         return true;
+    }
+    // The switch-over stage reaches every shard, which registers from `Registering` on (SHARD-v2 §5.1 §6); a `ScopedGrant` is
+    // home's own: no shard folds the entries home owes.
+    match record {
+        Record::Shard(ShardRecord::ScopeSwitch { .. }) => return true,
+        Record::Shard(ShardRecord::ScopedGrant { .. }) => return false,
+        _ => {}
     }
     let entry = probe(record, sections);
     rtdb_tx::log_entry::gates_shard_grants(&entry).unwrap_or(true) || rtdb_tx::log_entry::folds_on_shards(&entry).unwrap_or(true)
