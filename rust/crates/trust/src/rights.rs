@@ -9,18 +9,16 @@ pub enum Right {
     HandoffWriter = 2,
     ReadFootprint = 3,
     ReadProtected = 4,
-    ReadPublicRoots = 5,
     RetirePool = 6,
 }
 
 impl Right {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 6] = [
         Self::Read,
         Self::Write,
         Self::HandoffWriter,
         Self::ReadFootprint,
         Self::ReadProtected,
-        Self::ReadPublicRoots,
         Self::RetirePool,
     ];
 }
@@ -30,12 +28,11 @@ pub struct RightSet(u8);
 
 impl RightSet {
     pub const NONE: Self = Self(0);
-    pub const ALL: Self = Self((1 << 7) - 1);
+    pub const ALL: Self = Self(((1 << 5) - 1) | (1 << Right::RetirePool as u8));
     pub const DATABASE_ALL: Self = Self::only(Right::Read)
         .with(Right::Write)
         .with(Right::ReadFootprint)
-        .with(Right::ReadProtected)
-        .with(Right::ReadPublicRoots);
+        .with(Right::ReadProtected);
 
     pub const fn only(right: Right) -> Self {
         Self(1 << right as u8)
@@ -122,5 +119,12 @@ mod tests {
         let wire = serde_json::to_string(&handoff).unwrap();
         assert_eq!(serde_json::from_str::<RightSet>(&wire).unwrap(), handoff);
         assert!(serde_json::from_str::<RightSet>(r#"["read","read"]"#).is_err());
+    }
+
+    #[test]
+    fn reading_the_public_root_set_is_no_right() {
+        assert_eq!(RightSet::ALL.iter().count(), 6);
+        assert_eq!(RightSet::from_bits(1 << 5), None, "the bit the public-root read right held decodes as no right set");
+        assert!(serde_json::from_str::<RightSet>(r#"["read-public-roots"]"#).is_err());
     }
 }

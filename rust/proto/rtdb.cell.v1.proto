@@ -23,6 +23,7 @@ import "rtdb.data.v1.proto";
 //                                       answers ForkDiscardReply
 // Each call authenticates as rtdb.data.v1 describes: the authorization header
 // or a capability chain (x-rtdb-capability-chain) bound to the TLS client key.
+// GrantRoots reads no credential: any client of the listener may call it.
 // A directory request bound to a writer epoch names it in its writer_epoch
 // field. A watch session needs a direct TLS client certificate and binds no
 // writer epoch. The lifecycle actions require a named principal.
@@ -221,8 +222,13 @@ message RestoreChainReply {
   }
 }
 
-// GrantRoots. Any current v8 grant for
-// the pool authorizes this read of the node's cached public trust roots.
+// GrantRoots. Public verification material, like a JWKS: answered to any
+// client of the node's listener, with no credential, chain or account, on the
+// listener's server-authenticated TLS under the cell CA, and under its
+// concurrent-call limit. The answer carries public keys, signature rules,
+// maximum scopes, root ids and versions, and no secret. Only the node's fresh
+// observation answers: a stale or unobserved set is refused Unavailable, and a
+// pool other than the node's own Forbidden.
 
 message GrantRootsRequest {
   string pool = 1;
@@ -233,7 +239,7 @@ message GrantRoot {
   // The cell root set version that installed this root's current definition; for "pool-signer", the signer's
   // activation.
   uint64 version = 2;
-  // UTF-8 JSON signature rule and scope. The rule is {"kind":"single","key":K}
+  // UTF-8 JSON signature rule and maximum scope, both public. The rule is {"kind":"single","key":K}
   // or {"kind":"threshold","k":k,"keys":[K...]}: a threshold rule names 2 to 32
   // distinct keys in ascending SubjectPublicKeyInfo order, of which 1 <= k <= n
   // must sign each first link and rotation.

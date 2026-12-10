@@ -23,7 +23,7 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_effects::WallClock;
 use rtdb_session::admission::{
     chain::ChainAdmission,
-    grpc::{Admitted, AdmittedRoutes, Route},
+    grpc::{Admitted, AdmittedRoutes, PublicCall, Route},
     origin::RequestOrigin,
 };
 use rtdb_value::error::Anomaly;
@@ -89,8 +89,9 @@ impl AdmittedRoutes for CellService {
     fn route(path: &str) -> Option<Route> {
         match path {
             cell_paths::WATCH_SESSION => Some(Route::Watch),
+            cell_paths::GRANT_ROOTS => Some(Route::Public),
             cell_paths::HEADS | cell_paths::SEALS_AFTER | cell_paths::RESTORE_CHAIN | cell_paths::FORK_FILTER_OPENING
-            | cell_paths::GRANT_ROOTS | cell_paths::FEED_POSITION | cell_paths::POOL_WATCH | cell_paths::POOL_HEAD_REPLAY
+            | cell_paths::FEED_POSITION | cell_paths::POOL_WATCH | cell_paths::POOL_HEAD_REPLAY
             | cell_paths::ARMED_DEADLINES | cell_paths::FIRED_DEADLINES | cell_paths::SERVING_SCOPE | cell_paths::ROUTE | cell_paths::ROUTE_CHANGES | cell_paths::ROUTE_SNAPSHOT | cell_paths::POOL_ENVELOPE | cell_paths::CONFIRM_SCOPES | cell_paths::CREATE
             | cell_paths::DROP | cell_paths::RETIRE_POOL
             | cell_paths::FORK | cell_paths::DISCARD_FORK | cell_paths::ATTACH | cell_paths::RESTORE
@@ -130,14 +131,14 @@ fn lifecycle_effect(verb: Verb) -> RefusalEffect {
     if verb.is_mutating() { RefusalEffect::MayHaveApplied } else { RefusalEffect::NotApplied }
 }
 
-/// What a capability principal may call on the cell: grant roots and the pool envelope under any grant of its cell, the
+/// What a capability principal may call on the cell: the pool envelope under any grant of its cell, the
 /// directory reads and the watch session under its read right, and nothing else (no lifecycle action and no restore
 /// chain). A configured principal is authorized by the routes. The listener admission has already refused a relayed connection, and a watch
 /// session on anything but a direct keyed one.
 fn capability_admits(admitted: &Admitted, verb: Verb) -> Result<(), Status> {
     let Some(capability) = admitted.principal().capability() else { return Ok(()) };
     match verb {
-        Verb::GrantRoots | Verb::PoolEnvelope => Ok(()),
+        Verb::PoolEnvelope => Ok(()),
         Verb::PoolWatch | Verb::PoolHeadReplay | Verb::ArmedDeadlines | Verb::FiredDeadlines | Verb::FeedPosition | Verb::WatchSession | Verb::SealsAfter
         | Verb::ForkFilterOpening | Verb::ConfirmScopes | Verb::ServingScope | Verb::Route | Verb::RouteChanges | Verb::RouteSnapshot
         | Verb::Heads => {
@@ -365,14 +366,15 @@ impl CellService {
         Ok(Response::new(run(&admitted, verbs::confirm_scopes(&backend, body), RefusalEffect::NotApplied).await??))
     }
 
-    /// The node's cached public trust roots, under any grant of the pool; bound to no writer epoch.
+    /// The node's public root set, for any client of the listener: public verification material, admitted on the
+    /// public route with no credential read, and bound to no writer epoch.
     async fn grant_roots(&self, request: Request<proto::GrantRootsRequest>) -> Result<Response<proto::GrantRootsReply>, Status> {
-        let admitted = Admitted::of(&request)?;
-        capability_admits(&admitted, Verb::GrantRoots)?;
+        let call = PublicCall::of(&request)?;
         let body = request.into_inner();
-        let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
-        let backend = self.directory(&admitted, None)?;
-        Ok(Response::new(run(&admitted, verbs::grant_roots(&backend, body), RefusalEffect::NotApplied).await??))
+        let _charged = charge(call.memory(), body.encoded_len(), 32)?;
+        let heads = self.0.routes.heads.as_ref()
+            .ok_or_else(|| unsupported_status("cell.directory", "Cell directory reads are not served on this listener"))?;
+        Ok(Response::new(verbs::grant_roots(heads, &body)?))
     }
 
     /// The principal a subscription's own capability chain admits, bound to the call's connection key and account.
@@ -580,9 +582,9 @@ impl Service<http::Request<Body>> for CellService {
 mod tests {
     use super::*;
 
-    const DIRECTORY: [&str; 16] = [
+    const DIRECTORY: [&str; 15] = [
         cell_paths::HEADS, cell_paths::SEALS_AFTER, cell_paths::RESTORE_CHAIN, cell_paths::FORK_FILTER_OPENING,
-        cell_paths::GRANT_ROOTS, cell_paths::FEED_POSITION, cell_paths::POOL_WATCH, cell_paths::POOL_HEAD_REPLAY,
+        cell_paths::FEED_POSITION, cell_paths::POOL_WATCH, cell_paths::POOL_HEAD_REPLAY,
         cell_paths::ARMED_DEADLINES, cell_paths::FIRED_DEADLINES, cell_paths::SERVING_SCOPE, cell_paths::ROUTE,
         cell_paths::ROUTE_CHANGES, cell_paths::ROUTE_SNAPSHOT, cell_paths::POOL_ENVELOPE,
         cell_paths::CONFIRM_SCOPES,
@@ -594,8 +596,9 @@ mod tests {
     ];
 
     #[test]
-    fn the_watch_session_admits_as_a_watch_call_and_every_other_cell_rpc_as_an_ordinary_call() {
+    fn the_watch_session_admits_as_a_watch_call_the_root_set_as_a_public_one_and_every_other_cell_rpc_as_an_ordinary_call() {
         assert_eq!(CellService::route(cell_paths::WATCH_SESSION), Some(Route::Watch));
+        assert_eq!(CellService::route(cell_paths::GRANT_ROOTS), Some(Route::Public));
         for path in DIRECTORY.into_iter().chain(LIFECYCLE) {
             assert_eq!(CellService::route(path), Some(Route::Ordinary), "{path}");
         }

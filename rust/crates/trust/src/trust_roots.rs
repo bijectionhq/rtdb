@@ -15,7 +15,7 @@ use crate::{
         AccessTarget, Attestable, Attestation, Chain, Coverage, Leaf, PoolRoots, PoolSigner, PoolSignerSlot,
         RootRef, RootVersions,
     },
-    rights::{Right, RightSet},
+    rights::RightSet,
 };
 
 pub mod follower;
@@ -191,6 +191,13 @@ impl TrustRootFreshness {
             .ok_or_else(unavailable)
     }
 
+    /// The root set this pool's nodes admit under while the observation is fresh: the cell's grant root set and the
+    /// pool's signer slot, public verification material any client may read. A stale or unobserved set is unavailable,
+    /// never answered from a superseded observation.
+    pub fn observed(&self) -> Result<Arc<PoolRoots>> {
+        Ok(self.snapshot()?.0)
+    }
+
     pub fn pool_signer_slot(&self) -> Result<Option<PoolSignerSlot>> {
         Ok(self.snapshot()?.0.pool_signer().cloned())
     }
@@ -310,9 +317,6 @@ impl AdmittedCapability {
 
     pub fn rights_on(&self, target: AccessTarget<'_>, now: WallTime) -> Result<RightSet> {
         self.check(now)?;
-        if matches!(target, AccessTarget::PublicRoots) {
-            return Ok(RightSet::only(Right::ReadPublicRoots));
-        }
         if !self.leaf.coverage.admits(target) {
             return Ok(RightSet::NONE);
         }
@@ -346,6 +350,7 @@ fn invalid_grant() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::rights::Right;
     use crate::capability::{LabelCoverage, RootCeiling, RootRule, RootSet, RootTransition, SignerActivation};
     use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
     use rtdb_value::names::RootId;
@@ -446,7 +451,6 @@ mod tests {
         let admitted = roots.admit(&chain, subject_key, now).unwrap();
         assert_eq!(admitted.pool(), &pool());
         assert!(admitted.rights_on(target, now).unwrap().contains(Right::Read));
-        assert!(admitted.rights_on(AccessTarget::PublicRoots, now).unwrap().contains(Right::ReadPublicRoots));
         roots.observe_rotation(RootVersions { cell: 0, signer: 2 });
         assert!(admitted.check(now).is_err());
         assert!(roots.admit(&chain, subject_key, now).is_err());

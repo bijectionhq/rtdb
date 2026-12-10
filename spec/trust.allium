@@ -321,6 +321,22 @@ rule GrantRootRotatesInBand {
         cell.roots = cell.roots.rotate(root, rotation)
 }
 
+rule RootSetIsPublicVerificationMaterial {
+    -- A node answers `rtdb.cell.v1.Cell/GrantRoots` to any client of its listener, with no credential, chain or account: the call is admitted on the listener's public route, which reads no credential and builds no principal, and it runs under the same concurrent-call limit as every other call; RTDB has no separate rate limit for unauthenticated reads.
+    -- The answer is the root set the node admits under, as a JWKS publishes an issuer's keys: the cell set's version, and for each root its id, the version that installed its current definition, its rule (public keys and threshold) and its maximum scope, with the node's own pool signer first as `pool-signer`.
+    -- A client starting cold reads its root's current version here, so it can name the version a chain needs and the rule a rotation must be signed under, without first holding a capability.
+    -- It is safe to answer anyone: the answer carries public keys, thresholds, ids, versions and scopes, and no private key, seed, KMS handle, token or session state; knowing a root grants nothing, since authority is a chain signed under the root's rule and bound to the key its connection proved.
+    -- A maximum scope is verification material, not a secret: chain admission checks each link's coverage and rights against the root's maximum scope first, and an in-band rotation restates it exactly, so neither a verifier nor a rotator can work without it; the database ids and birth keys an operator writes into a database-scoped ceiling are identifiers, not authority.
+    -- Integrity comes from server-authenticated TLS against the cell CA, which names the node's pool, and from the roots themselves: a rotation is accepted only when signed under the rule it replaces, so a client that holds a rule verifies every later one by its signatures.
+    -- A plain listener carries no integrity, and refusing it there protects nothing, since whoever can tamper with a plain connection can answer for the node; a client reads the set over TLS.
+    -- Only a fresh observation answers: a node whose set is stale or unobserved answers Unavailable, never a superseded set, and a request naming another pool is refused Forbidden.
+    when: PublicRootSetRequested(client, node, pool)
+    requires: pool == node.pool and node.roots.fresh
+
+    ensures:
+        client.answer = node.roots.public_material
+}
+
 rule PoolSignerIsThePoolsOwn {
     -- Each pool's signer is the pool's own key, held in the pool's own register beside the cell set; its chains name it by pool and admit only in that pool.
     when: ChainAdmitted(chain, connection)

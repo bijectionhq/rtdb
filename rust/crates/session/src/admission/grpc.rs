@@ -3,6 +3,8 @@
 //! The listener's accepted connection publishes its [`Connection`] as tonic connect info, so every request carries it in
 //! its extensions. [`Admission`] reads it with the request's `authorization` and `x-rtdb-capability-chain` headers, logs
 //! the caller in once, reserves the call's memory and inserts the resulting [`Admitted`] into the request extensions.
+//! A [`Route::Public`] path answers public verification material: it reads no credential and logs no caller in, and its
+//! handler finds a [`PublicCall`] instead, which carries no principal.
 //! A service is reachable on the listener only as an [`AdmittedService`], which only [`AdmissionLayer::admit`] builds,
 //! so no gRPC service is served un-admitted. Flight SQL keeps its own session admission and is not wrapped.
 
@@ -27,6 +29,9 @@ type BoxFuture<T> = Pin<Box<dyn std::future::Future<Output = T> + Send + 'static
 /// How admission treats one RPC path.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Route {
+    /// Public verification material any client of the listener may read: no credential is read and no caller is logged
+    /// in, and the call runs under the concurrent-call limit as an ordinary one does.
+    Public,
     /// A call a direct client makes, under the concurrent-call limit.
     Ordinary,
     /// A writer call, which a pool member may also relay on its client's behalf.
@@ -104,6 +109,36 @@ impl Admitted {
     }
 }
 
+/// One admitted call on a [`Route::Public`] path: the memory and cancellation it runs under, and no principal, since a
+/// public answer is the same for every caller. Only [`Admission`] builds one; a handler reads it with [`PublicCall::of`].
+#[derive(Clone)]
+pub struct PublicCall {
+    memory: Arc<MemoryBudget>,
+    scope: Arc<CallScope>,
+}
+
+impl PublicCall {
+    /// The public admission `request` carries; a request that reached a handler without one is a wiring fault.
+    pub fn of<T>(request: &tonic::Request<T>) -> Result<Self, Status> {
+        request.extensions().get::<Self>().cloned().ok_or_else(|| Status::internal("The call reached its handler unadmitted"))
+    }
+
+    pub fn memory(&self) -> &Arc<MemoryBudget> {
+        &self.memory
+    }
+
+    /// Cancelled when the listener stops or the last holder of the call's admission drops.
+    pub fn cancellation(&self) -> &CancellationToken {
+        &self.scope.cancellation
+    }
+}
+
+/// What admission inserts for one call: a logged-in caller, or a public call with none.
+enum Entered {
+    Caller(Admitted),
+    Public(PublicCall),
+}
+
 struct Inner {
     authenticator: Arc<Authenticator>,
     chains: Option<ChainAdmission>,
@@ -161,7 +196,7 @@ impl AdmissionLayer {
         AdmittedService(BoxCloneSyncService::new(self.layer(service)))
     }
 
-    async fn admission(&self, headers: &http::HeaderMap, connection: Option<&Connection>, route: Route) -> Result<Admitted, Status> {
+    async fn admission(&self, headers: &http::HeaderMap, connection: Option<&Connection>, route: Route) -> Result<Entered, Status> {
         let inner = &self.0;
         if inner.cancellation.is_cancelled() {
             return Err(Status::unavailable("The listener is stopping"));
@@ -179,7 +214,7 @@ impl AdmissionLayer {
                 }
                 (&inner.watch_memory, None)
             }
-            Route::Ordinary | Route::Writer => {
+            Route::Public | Route::Ordinary | Route::Writer => {
                 let permit = Arc::clone(&inner.permits).try_acquire_owned()
                     .map_err(|_| Status::resource_exhausted("The concurrent-call limit is reached"))?;
                 (&inner.memory, Some(permit))
@@ -190,8 +225,16 @@ impl AdmissionLayer {
         });
         let reservation = memory.reserve(header_bytes).map_err(|error| match route {
             Route::Watch => Status::resource_exhausted("The watch-session memory limit is reached"),
-            Route::Ordinary | Route::Writer => Status::resource_exhausted(error.message.unwrap_or_default()),
+            Route::Public | Route::Ordinary | Route::Writer => Status::resource_exhausted(error.message.unwrap_or_default()),
         })?;
+        let scope = Arc::new(CallScope {
+            cancellation: inner.cancellation.child_token(),
+            _reservation: reservation,
+            _permit: permit,
+        });
+        if route == Route::Public {
+            return Ok(Entered::Public(PublicCall { memory: Arc::clone(memory), scope }));
+        }
         let credentials = Credentials::parse(headers)?;
         let chain = login::capability_chain(headers)?;
         let peer = origin.remote.map(|address| address.ip().to_string());
@@ -215,17 +258,7 @@ impl AdmissionLayer {
             return Err(Status::permission_denied("The capability does not match the connection key"));
         }
         let routed_delivery = delivery_route.is_some_and(|value| value == "forward" || value == ISOLATED_WATCH_FORWARD);
-        Ok(Admitted {
-            principal,
-            connection,
-            routed_delivery,
-            memory: Arc::clone(memory),
-            scope: Arc::new(CallScope {
-                cancellation: inner.cancellation.child_token(),
-                _reservation: reservation,
-                _permit: permit,
-            }),
-        })
+        Ok(Entered::Caller(Admitted { principal, connection, routed_delivery, memory: Arc::clone(memory), scope }))
     }
 }
 
@@ -264,8 +297,12 @@ where
             let Some(route) = S::route(request.uri().path()) else { return inner.call(request).await };
             let admitted = layer.admission(request.headers(), request.extensions().get::<Connection>(), route).await;
             match admitted {
-                Ok(admitted) => {
+                Ok(Entered::Caller(admitted)) => {
                     request.extensions_mut().insert(admitted);
+                    inner.call(request).await
+                }
+                Ok(Entered::Public(call)) => {
+                    request.extensions_mut().insert(call);
                     inner.call(request).await
                 }
                 Err(status) => Ok(S::refusal(status).into_http()),
@@ -313,6 +350,7 @@ mod tests {
                 "/t.T/Watch" => Some(Route::Watch),
                 "/t.T/Write" => Some(Route::Writer),
                 "/t.T/Read" => Some(Route::Ordinary),
+                "/t.T/Public" => Some(Route::Public),
                 _ => None,
             }
         }
@@ -329,9 +367,11 @@ mod tests {
 
         fn call(&mut self, request: http::Request<Body>) -> Self::Future {
             let admitted = request.extensions().get::<Admitted>().is_some();
+            let public = request.extensions().get::<PublicCall>().is_some();
             Box::pin(async move {
                 let mut response = http::Response::new(Body::empty());
                 response.headers_mut().insert("x-admitted", if admitted { "1" } else { "0" }.parse().unwrap());
+                response.headers_mut().insert("x-public", if public { "1" } else { "0" }.parse().unwrap());
                 Ok(response)
             })
         }
@@ -415,5 +455,47 @@ mod tests {
         chained.headers_mut().insert(rtdb_auth::CAPABILITY_CHAIN_HEADER, "chain".parse().unwrap());
         let refused = service.call(chained).await.unwrap();
         assert!(refused.headers().get("x-admitted").is_none());
+    }
+
+    fn public(response: &http::Response<Body>) -> bool {
+        response.headers().get("x-public").is_some_and(|value| value == "1")
+    }
+
+    #[tokio::test]
+    async fn a_public_call_reads_no_credential_and_carries_no_principal() {
+        let mut service = layer().await.admit(Probe);
+        let mut bare = request("/t.T/Public", false, ConnectionProof::Anonymous);
+        bare.headers_mut().remove("authorization");
+        let answered = service.call(bare).await.unwrap();
+        assert!(public(&answered));
+        assert!(!admitted(&answered), "a public call logs no caller in");
+
+        let mut chained = request("/t.T/Public", false, ConnectionProof::Anonymous);
+        chained.headers_mut().insert("authorization", "Basic bm9ib2R5Ondyb25n".parse().unwrap());
+        chained.headers_mut().insert(rtdb_auth::CAPABILITY_CHAIN_HEADER, "chain".parse().unwrap());
+        let answered = service.call(chained).await.unwrap();
+        assert!(public(&answered) && !admitted(&answered), "a wrong password or an unadmittable chain is never read");
+    }
+
+    #[tokio::test]
+    async fn a_public_call_is_direct_and_under_the_concurrent_call_limit() {
+        let layer = layer().await;
+        let mut service = layer.admit(Probe);
+        let relayed = service.call(request("/t.T/Public", true, ConnectionProof::Anonymous)).await.unwrap();
+        assert!(relayed.headers().get("x-public").is_none(), "the peer relay serves only writer calls");
+
+        let held: Vec<_> = (0..4).map(|_| Arc::clone(&layer.0.permits).try_acquire_owned().unwrap()).collect();
+        let exhausted = service.call(request("/t.T/Public", false, ConnectionProof::Anonymous)).await.unwrap();
+        assert!(exhausted.headers().get("x-public").is_none());
+        assert_eq!(exhausted.headers().get("grpc-status").unwrap(), &(tonic::Code::ResourceExhausted as i32).to_string());
+        drop(held);
+        assert!(public(&service.call(request("/t.T/Public", false, ConnectionProof::Anonymous)).await.unwrap()));
+    }
+
+    #[tokio::test]
+    async fn an_ordinary_call_finds_no_public_admission() {
+        let mut service = layer().await.admit(Probe);
+        let response = service.call(request("/t.T/Read", false, ConnectionProof::Anonymous)).await.unwrap();
+        assert!(admitted(&response) && !public(&response));
     }
 }

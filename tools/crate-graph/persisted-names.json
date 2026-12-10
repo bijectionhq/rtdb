@@ -7503,7 +7503,6 @@
    "Right::read",
    "Right::read-footprint",
    "Right::read-protected",
-   "Right::read-public-roots",
    "Right::retire-pool",
    "Right::write",
    "RootRef::operator",
@@ -11067,6 +11066,12 @@
     "error.code rtdb.shard/floor-raise"
    ],
    "reason": "SHARD-v2 \u00a75, A13: rtdb.shard/floor-raise is no longer raised (a raise at N>1 is a gating global); rtdb.shard/floor-unacked added"
+  },
+  {
+   "names": [
+    "serde.variant Right::read-public-roots"
+   ],
+   "reason": "Bijection R17 deletes ReadPublicRoots because GrantRoots is a credential-free public read; rights bit 5 remains unassigned."
   }
  ]
 }

@@ -895,6 +895,48 @@ async fn a_cell_directory_read_is_unimplemented_where_no_directory_route_is_serv
     let refused = client.client.grant_roots(request).await.unwrap_err();
     assert_eq!(refused.code(), Code::Unimplemented);
     assert!(decode_status_refusal(&refused).is_some(), "the refusal is typed");
+    let mut anonymous = Cell::connect(&running.server, None).await;
+    let request = anonymous.request(proto::GrantRootsRequest { pool: "p".into() });
+    let refused = anonymous.client.grant_roots(request).await.unwrap_err();
+    assert_eq!(refused.code(), Code::Unimplemented, "the root set reads no credential: an anonymous call reaches the route");
+    running.stop().await;
+}
+
+#[tokio::test]
+async fn grant_roots_answers_without_credentials_and_serves_only_verification_material() {
+    use rtdb_cell::grant_roots::{GrantRoots, GrantSource};
+    use rtdb_store::register::{Cell as CellId, Pool, RegisterStore};
+    use rtdb_trust::{
+        access::{ASSIGNMENT_ROOT, AssignmentRoot},
+        capability::{PoolSigner, RootCeiling, RootRegisterRead, RootRule},
+        trust_roots::TrustRootFreshness,
+    };
+
+    let store = RegisterStore::in_memory();
+    let cell = CellId::new("cell");
+    let pool = Pool::new("pool");
+    let seed = [9u8; 32];
+    let assignment = AssignmentRoot::new(PoolSigner::new(1, &seed).slot().key().clone());
+    GrantRoots::new(store.space().clone(), cell.clone()).genesis(&assignment).await.unwrap();
+    let effects = rtdb_effects::system::effects();
+    let source = GrantSource::new(store.space().clone(), cell, pool);
+    let freshness = Arc::new(TrustRootFreshness::new(Arc::clone(effects.monotonic())));
+    freshness.install(source.current().await.unwrap(), effects.monotonic().now());
+    let heads = unread_heads();
+    heads.attach_pool_watch("pool".into(), Arc::clone(effects.monotonic()), Arc::clone(effects.wall()), freshness);
+    let running = Running::start_with_grpc(
+        Some("secret"), FlightTransport::default(), FlightPorts::default(),
+        Grpc { cell: Some(CellRoutes { heads: Some(heads), ..CellRoutes::default() }), ..Grpc::default() }, &[],
+    ).await;
+    let mut client = Cell::connect(&running.server, None).await;
+    let reply = client.client.grant_roots(proto::GrantRootsRequest { pool: "pool".into() }).await.unwrap().into_inner();
+    let Some(proto::grant_roots_reply::Outcome::Roots(set)) = reply.outcome else { panic!("expected the public root set") };
+    assert_eq!(set.version, 1);
+    let [root] = set.roots.as_slice() else { panic!("{set:?}") };
+    assert_eq!((root.root_id.as_str(), root.version), (ASSIGNMENT_ROOT, 1));
+    assert_eq!(serde_json::from_slice::<RootRule>(&root.rule).unwrap(), RootRule::Single { key: assignment.key().clone() });
+    assert_eq!(serde_json::from_slice::<RootCeiling>(&root.maximum_scope).unwrap(), AssignmentRoot::ceiling());
+    assert!(!set.encode_to_vec().windows(seed.len()).any(|window| window == seed));
     running.stop().await;
 }
 

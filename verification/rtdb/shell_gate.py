@@ -551,7 +551,7 @@ class ShellTests(unittest.TestCase):
     def test_the_route_feed_reads_only_under_read_on_the_whole_cell(self):
         self.check_rejected_replacements(
             "route-journal", "the route feed reads only under Read on the whole cell",
-            "rights_on(AccessTarget::Cell, watch.wall.now())", ("rights_on(AccessTarget::PublicRoots, watch.wall.now())",),
+            "rights_on(AccessTarget::Cell, watch.wall.now())", ("rights_on(AccessTarget::Pool, watch.wall.now())",),
         )
         self.check_rejected_replacements(
             "route-journal", "every route feed poll is authorised",
@@ -3213,6 +3213,20 @@ class ShellTests(unittest.TestCase):
              ("digest: Sha256::digest(link.encode_cbor()).into(),",)),
         ):
             self.check_rejected_replacements(shell, law, original, replacements)
+        self.check_rejected_replacements(
+            shell, "the grant root set is public verification material: its route reads no credential and its handler no principal",
+            "cell_paths::GRANT_ROOTS => Some(Route::Public),",
+            ("cell_paths::GRANT_ROOTS => Some(Route::Ordinary),",))
+        self.check_rejected_replacements(
+            shell, "the grant root set is public verification material: its route reads no credential and its handler no principal",
+            "let call = PublicCall::of(&request)?;\n        let body",
+            ("let call = Admitted::of(&request)?;\n        capability_admits(&call, Verb::GrantRoots)?;\n        let body",))
+        self.check_rejected_replacements(
+            shell, "a public call is admitted before any credential or chain is read",
+            "if route == Route::Public {",
+            ("let _early = Credentials::parse(headers)?;\n        if route == Route::Public {",
+             "let _chain = login::capability_chain(headers)?;\n        if route == Route::Public {",
+             "if route == Route::Public && headers.is_empty() {"))
         self.check_forbidden_replacements(
             shell, "a root-signed link never has its signatures taken one at a time against a single key",
             "pub(crate) fn verify<T: Signable + PartialEq>(&self, signed: &RootSigned<T>) -> Option<T> {",
@@ -7776,10 +7790,10 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements(
                 "suspension", "Directory reads go directly to their evidence route", dispatch,
                 ("self.lifecycle(&admitted)?;\n        " + dispatch, dispatch.replace("body.writer_epoch", "None")))
-        grant_roots = "let backend = self.directory(&admitted, None)?;\n        Ok(Response::new(run(&admitted, verbs::grant_roots("
+        grant_roots = "Ok(Response::new(verbs::grant_roots(heads, &body)?))"
         self.check_rejected_replacements(
             "suspension", "Directory reads go directly to their evidence route", grant_roots,
-            ("self.lifecycle(&admitted)?;\n        " + grant_roots,))
+            ("self.lifecycle(&call)?;\n        " + grant_roots, "Ok(Response::new(verbs::grant_roots(&self.directory(&call, None)?, &body)?))"))
         # A data directory read that checked a writer scope first would refuse a suspended database's evidence.
         scope = "self.unbound(&admitted, body.writer_epoch).bound_scope().await.map_err(pre)?;\n        "
         for verb in ("sealed_changes", "pending_row_dues"):

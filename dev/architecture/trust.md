@@ -57,6 +57,12 @@ Every other root is an operator's to register (Pass M §3.1, "Issuer mapping"): 
 No verb names a pool.
 A pool's own signer enters its register only through `rtdb due-signing-key`, which stages and re-opens the key through its custody before activation; a rotation signed under a root's current rule, naming the cell, arrives in-band from a node of any data pool as the admin request `rotate_grant_root`.
 
+The root set is public verification material: `rtdb.cell.v1.Cell/GrantRoots` answers any client of a node's listener on `rtdb_session::admission::grpc::Route::Public`, which reads no credential or chain and builds no principal (the handler holds a `PublicCall`, not an `Admitted`), under the listener's concurrent-call limit; no separate unauthenticated rate limit exists.
+It answers the fresh `PoolRoots` the node admits under (`TrustRootFreshness::observed`): the cell set's version, then for the pool's signer and each cell root its id, installing version, rule and maximum scope, as JSON public keys and scopes, so a client starting cold learns the version its chain names and the rule its rotation is signed under.
+The maximum scope is served because admission checks every link against it and a rotation restates it; it is an identifier set, never authority.
+Integrity is the server-authenticated TLS of the cell CA plus each rotation's own signatures under the rule it replaces, and the set carries no private key, seed or token (`RootSetIsPublicVerificationMaterial`).
+No right governs this read: `Right::ReadPublicRoots` and `AccessTarget::PublicRoots` are gone, and bit 5 stays unassigned.
+
 ## Chain admission
 
 pgwire and Flight SQL admit a chain under the node's trust roots whether or not `authn` has a rule for the connection, so a node whose `authn` names no account admits exactly the chains of its cell's registered roots and its own pool's signer.

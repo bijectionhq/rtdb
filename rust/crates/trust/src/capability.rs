@@ -137,7 +137,6 @@ impl Coverage {
     pub fn admits(&self, target: AccessTarget<'_>) -> bool {
         match target {
             AccessTarget::Pool | AccessTarget::Cell => matches!(self, Self::Cell),
-            AccessTarget::PublicRoots => true,
             AccessTarget::Feed(requested) => match self {
                 Self::Cell => true,
                 Self::KeyRanges { ranges } => {
@@ -166,7 +165,6 @@ pub enum AccessTarget<'a> {
     /// A cell-wide read any pool of the cell serves: the cell's route register and its journal, which name every
     /// database of the cell. Only whole-cell coverage admits it.
     Cell,
-    PublicRoots,
     Feed(&'a [KeyRange]),
     Database { id: [u8; 16], birth_key: &'a [u8], labels: &'a LabelCoverage },
     /// One database's changes delivered by a pool feed: covered as the database is, admitted to feed rights.
@@ -1072,8 +1070,7 @@ pub struct PoolSigner {
 
 impl PoolSigner {
     pub const RIGHTS: RightSet = RightSet::only(Right::Read)
-        .with(Right::Write)
-        .with(Right::ReadPublicRoots);
+        .with(Right::Write);
 
     pub fn new(version: u64, seed: &[u8; 32]) -> Self {
         let key = Ed25519KeyPair::from_seed_unchecked(seed).expect("a 32-byte Ed25519 seed");

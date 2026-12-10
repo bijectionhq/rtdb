@@ -60,6 +60,35 @@ impl NodeHeads {
         let _ = self.fork_filter_reader.set(reader);
     }
 
+    /// The root set this node admits chains under, answered to any caller: the cell's grant roots and this pool's
+    /// signer, as public keys, signature rules and maximum scopes, with the versions a chain names. It carries no
+    /// private key, seed or token, and only a fresh observation answers it, so a superseded set is never served.
+    pub fn grant_roots(&self, request: &proto::GrantRootsRequest) -> Reply<proto::GrantRootSet> {
+        let watch = self.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
+        if request.pool != watch.pool {
+            return Err(Reason::Forbidden(Empty {}));
+        }
+        let held = watch.roots.observed().map_err(|error| refusal(&error))?;
+        let mut roots = Vec::with_capacity(held.roots().roots().len() + usize::from(held.pool_signer().is_some()));
+        if let Some(slot) = held.pool_signer() {
+            roots.push(proto::GrantRoot {
+                root_id: rtdb_native_api::grant_roots::POOL_SIGNER_ROOT.into(),
+                version: slot.version(),
+                rule: serde_json::to_vec(&slot.rule()).map_err(|_| Reason::Unavailable(Empty {}))?.into(),
+                maximum_scope: serde_json::to_vec(&slot.ceiling()).map_err(|_| Reason::Unavailable(Empty {}))?.into(),
+            });
+        }
+        for (root_id, root) in held.roots().roots() {
+            roots.push(proto::GrantRoot {
+                root_id: root_id.as_str().to_owned(),
+                version: root.version(),
+                rule: serde_json::to_vec(root.rule()).map_err(|_| Reason::Unavailable(Empty {}))?.into(),
+                maximum_scope: serde_json::to_vec(root.ceiling()).map_err(|_| Reason::Unavailable(Empty {}))?.into(),
+            });
+        }
+        Ok(proto::GrantRootSet { version: held.roots().version(), roots })
+    }
+
     async fn answer(&self, principal: &Principal, queries: Vec<proto::HeadQuery>, writer_epoch: Option<u64>) -> Vec<proto::HeadEvidence> {
         stream::iter(queries)
             .map(|query| async move {
@@ -178,41 +207,6 @@ impl BoundHeads {
             canonical_filter: opening.filter.split_bytes().map_err(|error| refusal(&error))?.into(),
             salt: Bytes::copy_from_slice(&opening.salt),
         })
-    }
-
-    pub async fn grant_roots(&self, request: proto::GrantRootsRequest) -> Reply<proto::GrantRootSet> {
-        if self.writer_epoch.is_some() { return Err(Reason::Forbidden(Empty {})); }
-        let capability = self.principal.capability().ok_or(Reason::Forbidden(Empty {}))?;
-        let watch = self.heads.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
-        if request.pool != watch.pool
-            || capability.cell().as_str() != self.heads.access.cell()
-            || capability.pool().as_str() != request.pool
-        {
-            return Err(Reason::Forbidden(Empty {}));
-        }
-        let now = watch.wall.now();
-        if !capability.rights_on(AccessTarget::PublicRoots, now).map_err(|error| refusal(&error))?.contains(Right::ReadPublicRoots) {
-            return Err(Reason::Forbidden(Empty {}));
-        }
-        let held = capability.observed_roots(now).map_err(|error| refusal(&error))?;
-        let mut roots = Vec::with_capacity(held.roots().roots().len() + usize::from(held.pool_signer().is_some()));
-        if let Some(slot) = held.pool_signer() {
-            roots.push(proto::GrantRoot {
-                root_id: rtdb_native_api::grant_roots::POOL_SIGNER_ROOT.into(),
-                version: slot.version(),
-                rule: serde_json::to_vec(&slot.rule()).map_err(|_| Reason::Unavailable(Empty {}))?.into(),
-                maximum_scope: serde_json::to_vec(&slot.ceiling()).map_err(|_| Reason::Unavailable(Empty {}))?.into(),
-            });
-        }
-        for (root_id, root) in held.roots().roots() {
-            roots.push(proto::GrantRoot {
-                root_id: root_id.as_str().to_owned(),
-                version: root.version(),
-                rule: serde_json::to_vec(root.rule()).map_err(|_| Reason::Unavailable(Empty {}))?.into(),
-                maximum_scope: serde_json::to_vec(root.ceiling()).map_err(|_| Reason::Unavailable(Empty {}))?.into(),
-            });
-        }
-        Ok(proto::GrantRootSet { version: held.roots().version(), roots })
     }
 
     pub async fn feed_position(&self, request: proto::FeedPositionRequest) -> Reply<proto::PoolWatchPosition> {

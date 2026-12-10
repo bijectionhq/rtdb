@@ -11,7 +11,7 @@ use bytes::Bytes;
 use futures::{Stream, StreamExt, stream::BoxStream};
 use tonic::Status;
 
-use crate::heads::route::BoundHeads;
+use crate::heads::route::{BoundHeads, NodeHeads};
 use crate::lifecycle::BoundLifecycle;
 use rtdb_effects::WallTime;
 use rtdb_value::coord::WriterEpoch;
@@ -1026,14 +1026,13 @@ pub async fn feed_position(
     Ok(proto::FeedPositionReply { outcome: Some(outcome) })
 }
 
-pub async fn grant_roots(
-    backend: &BoundHeads, request: proto::GrantRootsRequest,
-) -> Result<proto::GrantRootsReply, Status> {
+/// The node's public root set, for any caller.
+pub fn grant_roots(heads: &NodeHeads, request: &proto::GrantRootsRequest) -> Result<proto::GrantRootsReply, Status> {
     use proto::grant_roots_reply::Outcome;
     if !directory::feed_component(&request.pool) {
         return Err(invalid_request_status("grant_roots requires a pool name"));
     }
-    let outcome = match backend.grant_roots(request).await {
+    let outcome = match heads.grant_roots(request) {
         Ok(roots) => Outcome::Roots(roots),
         Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::GrantRoots, reason, true)),
     };

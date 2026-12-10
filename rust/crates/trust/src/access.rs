@@ -143,8 +143,7 @@ impl Access {
             kept = kept
                 .with(Right::Read)
                 .with(Right::ReadFootprint)
-                .with(Right::ReadProtected)
-                .with(Right::ReadPublicRoots);
+                .with(Right::ReadProtected);
         }
         if self.contains(Self::WRITE) {
             kept = kept.with(Right::Write).with(Right::HandoffWriter);
@@ -157,7 +156,7 @@ impl Access {
         if !self.admits(AccessVerb::Feed) {
             return RightSet::NONE;
         }
-        rights.iter().filter(|right| matches!(right, Right::Read | Right::ReadPublicRoots)).collect()
+        rights.iter().filter(|right| matches!(right, Right::Read)).collect()
     }
 }
 

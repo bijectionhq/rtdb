@@ -456,63 +456,49 @@ impl SignerCustody for SeedCustody {
 }
 
 #[tokio::test]
-async fn grant_roots_verifies_a_pool_grant_using_only_the_observed_cache() {
-    use rtdb_auth::ChainBearer;
+async fn the_root_set_is_answered_to_any_caller_and_carries_only_public_verification_material() {
     use rtdb_cell::grant_roots::GrantRoots;
-    use rtdb_crypto::{ConnectionProof, KeyDigest};
-    use rtdb_trust::capability::{PoolSigner, RootCeiling, RootRule};
-    use rtdb_value::names::{CellName, PoolName};
+    use rtdb_trust::access::{ASSIGNMENT_ROOT, AssignmentRoot};
+    use rtdb_trust::capability::{PoolSigner, RootCeiling, RootRule, RootVersions};
 
     let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
     let fixture = Fixture::with_registers(Registers::new(store.clone()));
     let grants = GrantRoots::new(store, Cell::new("cell"));
-    let pool = Pool::new("pool");
-    let first = PoolSigner::new(1, &[1; 32]);
-    let second = PoolSigner::new(2, &[2; 32]);
     let watch = fixture.heads.pool_watch.get().unwrap();
-    let wall_now = watch.wall.now();
-    let now = rtdb_value::timestamp::Timestamp(wall_now.as_micros());
-    grants.activate_signer(&pool, 1, &SeedCustody(1)).await.unwrap();
-    watch.roots.for_version(rtdb_trust::capability::RootVersions { cell: 0, signer: 1 }).await.unwrap();
-    let auth = Authenticator::open(
-        AuthConfig::default(), MemoryBudget::new(1 << 20), rtdb_effects::system::wall(), Arc::new(NoHttp),
-    ).await.unwrap();
-    let cell = CellName::try_from("cell".to_owned()).unwrap();
-    let admit = |signer: &PoolSigner, pool: &str| {
-        let pool_name = PoolName::try_from(pool.to_owned()).unwrap();
-        let ticket = signer.issue(&cell, &pool_name, [1; 16], vec![1], KeyDigest::from([7; 32]), now).unwrap();
-        auth.admit_capability_chain(
-            &ticket.encode_cbor(),
-            ConnectionProof::Keyed([7; 32]),
-            ChainBearer::KeyOnly,
-            &watch.roots,
-            wall_now,
-        )
-    };
-    let route = fixture.heads.clone();
-    let old = route.bind(admit(&first, "pool").unwrap(), None);
-    assert!(admit(&second, "pool").is_err());
-    assert!(admit(&first, "elsewhere").is_err(), "a pool signer's chain admits only in its own pool");
-    let unscoped = route.bind(reader(&["orders"]).await, None);
-    let request = proto::GrantRootsRequest { pool: "pool".into() };
-    let before = old.grant_roots(request.clone()).await.unwrap();
-    assert_eq!(before.version, 0, "the cell has registered no root; the set carries only this pool's signer");
-    assert_eq!(before.roots.len(), 1);
-    let root = &before.roots[0];
-    assert_eq!(root.root_id, "pool-signer");
-    assert_eq!(root.version, 1);
-    assert_eq!(serde_json::from_slice::<RootRule>(&root.rule).unwrap(), first.slot().rule());
-    assert_eq!(serde_json::from_slice::<RootCeiling>(&root.maximum_scope).unwrap(), first.slot().ceiling());
-    assert!(unscoped.grant_roots(request.clone()).await.is_err());
+    let signer = PoolSigner::new(1, &[1; 32]);
+    let assignment = AssignmentRoot::new(PoolSigner::new(1, &[9; 32]).slot().key().clone());
+    grants.activate_signer(&Pool::new("pool"), 1, &SeedCustody(1)).await.unwrap();
+    grants.genesis(&assignment).await.unwrap();
+    watch.roots.roots_rotated(RootVersions { cell: 1, signer: 1 });
+    watch.roots.for_version(RootVersions { cell: 1, signer: 1 }).await.unwrap();
 
-    grants.activate_signer(&pool, 2, &SeedCustody(2)).await.unwrap();
-    assert!(admit(&second, "pool").is_err());
-    assert_eq!(old.grant_roots(request.clone()).await.unwrap(), before);
-    watch.roots.roots_rotated(rtdb_trust::capability::RootVersions { cell: 0, signer: 2 });
-    assert!(old.grant_roots(request.clone()).await.is_err());
-    watch.roots.for_version(rtdb_trust::capability::RootVersions { cell: 0, signer: 2 }).await.unwrap();
-    let new = route.bind(admit(&second, "pool").unwrap(), None);
-    assert_eq!(new.grant_roots(request).await.unwrap().roots[0].version, 2);
+    let request = proto::GrantRootsRequest { pool: "pool".into() };
+    let set = fixture.heads.grant_roots(&request).unwrap();
+    assert_eq!(set.version, 1, "the cell root set version a chain under the assignment root names");
+    let ids: Vec<_> = set.roots.iter().map(|root| root.root_id.as_str()).collect();
+    assert_eq!(ids, ["pool-signer", ASSIGNMENT_ROOT]);
+    assert_eq!(set.roots[0].version, 1);
+    assert_eq!(serde_json::from_slice::<RootRule>(&set.roots[0].rule).unwrap(), signer.slot().rule());
+    assert_eq!(serde_json::from_slice::<RootCeiling>(&set.roots[0].maximum_scope).unwrap(), signer.slot().ceiling());
+    assert_eq!(set.roots[1].version, 1);
+    assert_eq!(serde_json::from_slice::<RootRule>(&set.roots[1].rule).unwrap(), RootRule::Single { key: assignment.key().clone() });
+    assert_eq!(serde_json::from_slice::<RootCeiling>(&set.roots[1].maximum_scope).unwrap(), AssignmentRoot::ceiling());
+
+    for root in &set.roots {
+        let rule: serde_json::Value = serde_json::from_slice(&root.rule).unwrap();
+        assert!(rule.as_object().unwrap().keys().all(|field| ["kind", "key", "k", "keys"].contains(&field.as_str())), "{rule}");
+        let scope: serde_json::Value = serde_json::from_slice(&root.maximum_scope).unwrap();
+        assert!(scope.as_object().unwrap().keys().all(|field| ["coverage", "rights"].contains(&field.as_str())), "{scope}");
+    }
+    let encoded = set.encode_to_vec();
+    for seed in [[1u8; 32], [9u8; 32]] {
+        assert!(!encoded.windows(32).any(|window| window == seed), "no signing seed is answered");
+    }
+
+    assert_eq!(fixture.heads.grant_roots(&proto::GrantRootsRequest { pool: "elsewhere".into() }), Err(Reason::Forbidden(Empty {})),
+        "a node answers its own pool's set only");
+    watch.roots.roots_rotated(RootVersions { cell: 2, signer: 1 });
+    assert!(fixture.heads.grant_roots(&request).is_err(), "a superseded set is never answered");
 }
 
 #[tokio::test]
@@ -622,7 +608,7 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
             && changed.register_version == 1 && changed.register_digest.len() == 32
             && changed.current_cut == Some(proto::Cut { database_id: query(allowed).database_id, position: 0, time_micros: None })));
     let backend = route.bind(principal, None);
-    assert_eq!(backend.grant_roots(proto::GrantRootsRequest { pool: "pool".into() }).await.unwrap().version, 1);
+    assert_eq!(route.grant_roots(&proto::GrantRootsRequest { pool: "pool".into() }).unwrap().version, 1);
     assert_eq!(backend.heads(vec![query(allowed)]).await.unwrap()[0].head, Some(refused(Reason::Unauthorized(Empty {}))));
 }
 
