@@ -187,10 +187,12 @@ pub struct BoundedAdd {
     /// The row's absolute expiry in microseconds, admitted only in a table with a lifetime: a row the add creates takes
     /// it, and a live row's expiry rises to it and never falls; no expiry is later than every instant.
     pub expires: Option<i64>,
+    /// The erasure units of a counter created from zero. A live row keeps its own units.
+    pub units_on_create: BTreeSet<Vec<u8>>,
 }
 
 impl BoundedAdd {
-    fn cell(&self) -> (&TableName, &[u8], &str) { (&self.table, &self.id, &self.column) }
+    fn cell(&self) -> (&TableName, &[u8], &[u8], &str) { (&self.table, &self.place, &self.id, &self.column) }
 }
 
 /// A standing legal hold an erase copies its versions into `sys.held` under.
@@ -446,14 +448,15 @@ impl Submit {
         }).flatten().collect()
     }
 
-    /// Every unit a row either branch puts carries: each put row's, and each erase's hold unit, which its held copies
-    /// carry. The rows an add moves carry their current units, which the add reads at the head.
+    /// Every unit supplied for a row either branch may write, including the condition's counter creations.
+    /// The live rows an add moves carry their current units, which the add reads at the head.
     pub fn put_units(&self) -> BTreeSet<Vec<u8>> {
-        self.all_ops().flat_map(|op| match op {
+        let writes = self.all_ops().flat_map(|op| match op {
             Mutation::Put { row, .. } => row.units.iter().cloned().collect::<Vec<_>>(),
             Mutation::Erase(EraseUnits { hold: Some(hold), .. }) => vec![crate::model::hold_unit(&hold.id)],
             _ => Vec::new(),
-        }).collect()
+        });
+        writes.chain(self.all_adds().flat_map(|add| add.units_on_create.iter().cloned())).collect()
     }
 
     /// Every row either branch deletes (by storage key) and every table it drops (no key): the removals whose row
@@ -878,6 +881,7 @@ mod tests {
             table: TableName { schema: "public".into(), name: "notes".into() },
             place: b"p".to_vec(), id: b"a".to_vec(), column: "n".into(), delta: 1, min: 0, max: 10, overflow: Overflow::Refuse,
             expires: None,
+            units_on_create: BTreeSet::new(),
         };
         Alternative { condition: Condition::Adds(BoundedAddGroup::new(vec![add]).unwrap()), on_false }
     }

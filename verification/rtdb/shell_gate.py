@@ -6756,6 +6756,14 @@ class ShellTests(unittest.TestCase):
             ("replay returns the committed frame's recorded results",
              "adds: adds.clone(), row_deadlines: row_deadlines.clone(),",
              "adds: Vec::new(), row_deadlines: row_deadlines.clone(),"),
+            ("a counter created from zero starts with its supplied erasure units",
+             "units: add.units_on_create.clone(),", "units: Default::default(),"),
+            ("counter creation units are included in unit closure prefetch for either arm and the condition",
+             "writes.chain(self.all_adds().flat_map(|add| add.units_on_create.iter().cloned())).collect()",
+             "writes.collect()"),
+            ("condition bounds read the predecessor and the resulting writes compose within each row",
+             "let row = added_row(accumulated.or(live), add, next, expires);",
+             "let row = added_row(live, add, next, expires);"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

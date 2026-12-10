@@ -1709,6 +1709,7 @@ fn adapter_grouped_fallback_rejects_empty_and_duplicate_counter_cells() {
         max: 10,
         overflow: proto::Overflow::Refuse.into(),
         expires_at_micros: None,
+        units_on_create: Vec::new(),
     };
     let valid = |adds| {
         let mut request = submit(52);
@@ -1721,6 +1722,9 @@ fn adapter_grouped_fallback_rejects_empty_and_duplicate_counter_cells() {
         data::submit(&request, 0).is_ok()
     };
     assert!(valid(vec![add(b"same"), add(b"else")]));
+    assert!(valid(vec![add(b"same"), proto::BoundedAdd {
+        place: Bytes::from_static(b"elsewhere"), ..add(b"same")
+    }]));
     assert!(!valid(vec![add(b"same"), add(b"same")]));
     assert!(!valid(vec![]));
 }
@@ -3170,6 +3174,7 @@ fn a_submit_erases_only_iff_its_lowered_branches_have_a_mutation_every_one_an_er
     let add = proto::BoundedAdd {
         table: Some(items()), place: Bytes::from_static(b"public"), id: Bytes::from_static(b"a"), column: "count".into(),
         delta: 1, min: 0, max: 10, overflow: proto::Overflow::Refuse.into(), expires_at_micros: None,
+        units_on_create: Vec::new(),
     };
     let adds = Some(proto::Alternative {
         condition: Some(proto::alternative::Condition::Adds(proto::BoundedAddGroup { adds: vec![add] })), on_false: vec![erase()],

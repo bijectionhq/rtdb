@@ -23,6 +23,9 @@ A typed table is an ordinary table keyed by `_id`; its definition is a row of `s
 `rtdb_typed::judge::SubmitJudge` judges a typed submission at one ordered predecessor: predicate guards, puts with commit terms, deletes, bounded adds that refuse or clamp, and erases by unit.
 Expiry is one rule, `rtdb_typed::model::Row::live_at` (live strictly before `_expires`), applied by every read at its cut time and by the judge at the batch's commit time: the judge reads the predecessor's stored rows only through its `AtCommit` view, so an expired row, swept or not, is absent to `Absent` guards, add bases, `Condition::Adds` and the batch's overlay, and an `Unchanged` guard conflicts at the head with a matching row live at its basis that has expired since (`TableChanges::expiring`).
 `BoundedAdd.expires` is absolute (`rtdb.data.v1.BoundedAdd.expires_at_micros`) and admitted only in a table with a lifetime: a row the add creates takes it, and a live row keeps the later of its own and the add's, so an expiry only rises.
+`BoundedAdd.units_on_create` supplies the erasure units of a counter created from zero, subject to ordinary unit closure, while an update preserves the live row's units.
+A group of conditional adds judges each bound at the same predecessor and composes deltas to distinct columns of the same row.
+The members that create one row must agree on its erasure units.
 The writer removes expired rows with an ordered sweep page (`rtdb_typed::submit::Mutation::SweepExpired`, transaction.allium `SweepExpiredRows`), admitted only under its system principal and alone in its submission.
 The page names at most 64 entries from the `expires` index, and the judge reads their rows' stored versions at the predecessor.
 If the assigned commit time precedes any entry's expiry, the whole page waits without a write.

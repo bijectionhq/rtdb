@@ -446,6 +446,8 @@ message BoundedAdd {
   // Bound the commit time with Submit.within to keep a late add inside its
   // window.
   optional sint64 expires_at_micros = 9;
+  // Erasure units for a newly created counter. A live counter keeps its units.
+  repeated bytes units_on_create = 10;
 }
 
 // A standing legal hold an erase copies its versions into sys.held under.
@@ -631,6 +633,7 @@ message Mutation {
 message BoundedAddGroup {
   // Nonempty, with distinct cells, each refusing overflow. Check every add at
   // one predecessor. A false bound discards all the group's deltas.
+  // Adds to different columns of a new row must agree on its erasure units.
   repeated BoundedAdd adds = 1;
 }
 

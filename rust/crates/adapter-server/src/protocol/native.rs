@@ -338,6 +338,7 @@ fn lower_add(add: &proto::BoundedAdd) -> Result<tx::BoundedAdd, Status> {
             proto::Overflow::Clamp => tx::Overflow::Clamp,
         },
         expires: add.expires_at_micros,
+        units_on_create: add.units_on_create.iter().map(|unit| unit.to_vec()).collect(),
     })
 }
 

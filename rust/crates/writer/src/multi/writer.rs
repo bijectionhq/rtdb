@@ -3455,6 +3455,7 @@ mod transact_kind_tests {
         BoundedAdd {
             table: table(), place: b"tenant".to_vec(), id: b"a".to_vec(), column: "n".into(),
             delta: 1, min: 0, max: 10, overflow: Overflow::Refuse, expires: None,
+            units_on_create: BTreeSet::new(),
         }
     }
 

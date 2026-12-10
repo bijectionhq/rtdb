@@ -240,6 +240,7 @@ fn a_clamped_add_applies_what_fits_and_a_refusing_add_refuses_past_its_bound() {
     let add = |overflow| Mutation::Add(BoundedAdd {
         table: table(), place: b"home".to_vec(), id: b"a".to_vec(), column: "balance".to_owned(), delta: 7, min: 0, max: 5, overflow,
         expires: None,
+        units_on_create: BTreeSet::new(),
     });
     let BatchOutcome::Writes { adds, writes, .. } = outcome(&defined(), &submit(vec![add(Overflow::Clamp)])) else { panic!("writes") };
     assert_eq!(adds, vec![AddResult { mutation_ordinal: 0, effective_delta: 5 }]);
@@ -253,6 +254,7 @@ fn a_failed_condition_takes_the_alternative() {
     let add = BoundedAdd {
         table: table(), place: b"home".to_vec(), id: b"a".to_vec(), column: "balance".to_owned(), delta: -1, min: 0, max: 5,
         overflow: Overflow::Refuse, expires: None,
+        units_on_create: BTreeSet::new(),
     };
     let mut batch = submit(vec![put(b"a", "ada")]);
     batch.alternative = Some(Alternative {
@@ -277,6 +279,7 @@ fn counter(delta: i64, expires: Option<i64>) -> BoundedAdd {
     BoundedAdd {
         table: table(), place: b"home".to_vec(), id: b"c".to_vec(), column: "balance".to_owned(), delta, min: 0, max: 10,
         overflow: Overflow::Refuse, expires,
+        units_on_create: BTreeSet::new(),
     }
 }
 
@@ -297,6 +300,50 @@ fn added(view: &View, add: BoundedAdd) -> Row {
     let BatchOutcome::Writes { writes, .. } = outcome(view, &submit(vec![Mutation::Add(add)])) else { panic!("writes") };
     let Write::Put { row, .. } = &writes[0] else { panic!("a put") };
     row.clone()
+}
+
+#[test]
+fn counter_creation_carries_its_units_and_respects_unit_closure() {
+    let subject = b"subject".to_vec();
+    let add = BoundedAdd { units_on_create: [subject.clone()].into(), ..counter(1, None) };
+    assert_eq!(added(&defined(), add.clone()).units, BTreeSet::from([subject.clone()]));
+    let live = counter_row(2, None);
+    assert_eq!(added(&holding(live.clone()), add.clone()).units, live.units);
+    let mut view = defined();
+    view.erased.insert(subject.clone());
+    assert_eq!(decide(&view, &submit(vec![Mutation::Add(add.clone())])).unwrap_err(),
+        Refusal::Erased { mutation: 0, unit: subject.clone() });
+    let alternative = Alternative {
+        condition: Condition::Adds(BoundedAddGroup::new(vec![add]).unwrap()),
+        on_false: Vec::new(),
+    };
+    assert_eq!(decide(&view, &Submit { alternative: Some(alternative), ..submit(Vec::new()) }).unwrap_err(),
+        Refusal::Erased { mutation: 0, unit: subject });
+}
+
+#[test]
+fn a_counter_group_keeps_every_delta_on_the_same_row() {
+    let add = BoundedAdd { units_on_create: [b"subject".to_vec()].into(), ..counter(2, None) };
+    let second = BoundedAdd { column: "other".into(), delta: 3, ..add.clone() };
+    let mut view = defined();
+    view.definitions.get_mut(&table()).unwrap().def.columns.push(ColumnDef {
+        name: "other".into(), ty: ColumnType::Int64, nullable: true, backfill: None,
+    });
+    let guarded = |members| Submit {
+        alternative: Some(Alternative {
+            condition: Condition::Adds(BoundedAddGroup::new(members).unwrap()),
+            on_false: Vec::new(),
+        }),
+        ..submit(Vec::new())
+    };
+    let BatchOutcome::Writes { branch: Branch::Primary, writes, .. } =
+        outcome(&view, &guarded(vec![add.clone(), second.clone()])) else { panic!("primary writes") };
+    let Some(Write::Put { row, .. }) = writes.last() else { panic!("a put") };
+    assert_eq!(row.units, add.units_on_create);
+    assert_eq!(row.columns["balance"], Value::Int64(2));
+    assert_eq!(row.columns["other"], Value::Int64(3));
+    let wrong = BoundedAdd { units_on_create: [b"another".to_vec()].into(), ..second };
+    assert_eq!(decide(&view, &guarded(vec![add, wrong])).unwrap_err(), Refusal::InvalidMutation { mutation: 1 });
 }
 
 #[test]

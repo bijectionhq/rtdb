@@ -501,6 +501,10 @@ rule ApplyBoundedAdd {
     -- An add's expires is absolute and admitted only in a table with a lifetime: a row the add creates takes it, and a
     -- live row's expiry becomes the later of its own and the add's, so an expiry only ever rises and a row with no
     -- expiry keeps none.
+    -- A row created by an add carries the add's creation units through the ordinary unit-closure check.
+    -- An add to a live row preserves its existing units.
+    -- All members of an add condition use one predecessor, and successful deltas to distinct cells of a row compose.
+    -- Add condition members that create one row agree on the new row's units.
     when: TypedSubmitJudged(submit)
     requires: submit.add_out_of_bounds and submit.overflow == refuse
     ensures:

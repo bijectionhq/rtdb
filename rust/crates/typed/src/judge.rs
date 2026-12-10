@@ -235,6 +235,11 @@ fn checked_add(def: &TableDef, add: &BoundedAdd, mutation: usize) -> Result<(), 
     int64_column(def, &add.column, mutation)?;
     if add.min > add.max { return Err(Refusal::CounterBound { mutation }); }
     if add.expires.is_some() && !def.expires { return Err(Refusal::InvalidMutation { mutation }); }
+    if add.units_on_create.len() > crate::model::MAX_ROW_UNITS
+        || add.units_on_create.iter().any(|unit| unit.is_empty() || unit.len() > crate::model::MAX_KEY_BYTES)
+    {
+        return Err(Refusal::InvalidMutation { mutation });
+    }
     Ok(())
 }
 
@@ -254,7 +259,7 @@ fn added_row(live: Option<&Row>, add: &BoundedAdd, next: i64, expires: Option<i6
     let mut row = live.cloned().unwrap_or_else(|| Row {
         id: add.id.clone(),
         place: add.place.clone(),
-        units: Default::default(),
+        units: add.units_on_create.clone(),
         valid: ValidTime::ALWAYS,
         expires: None,
         columns: Default::default(),
@@ -268,15 +273,25 @@ fn added_row(live: Option<&Row>, add: &BoundedAdd, next: i64, expires: Option<i6
 /// expired at the commit's time.
 fn conditional_adds<V: Predecessor>(view: &AtCommit<'_, V>, adds: &[BoundedAdd]) -> Result<Option<Vec<Write>>, Refusal> {
     let mut writes = Vec::with_capacity(adds.len());
+    let mut rows: BTreeMap<_, Row> = BTreeMap::new();
     for (mutation, add) in adds.iter().enumerate() {
         let def = &view.definition(&add.table)?.ok_or(Refusal::UnknownTable)?.def;
         checked_add(def, add, mutation)?;
-        let live = view.row(&add.table, &row_key(&add.place, &add.id))?;
+        let key = row_key(&add.place, &add.id);
+        let live = view.row(&add.table, &key)?;
         let previous = counter_value(live, &add.column, mutation)?;
         let Some(next) = bounded_add::checked(previous, add.delta, add.min, add.max) else { return Ok(None) };
         let expires = added_expiry(live, add.expires);
         if !expiry_live_at(expires, view.time) { return Ok(None); }
-        writes.push(Write::Put { table: add.table.clone(), row: added_row(live, add, next, expires) });
+        let address = (&add.table, key);
+        let accumulated = rows.get(&address);
+        if live.is_none() && accumulated.is_some_and(|row| row.units != add.units_on_create) {
+            return Err(Refusal::InvalidMutation { mutation });
+        }
+        let expires = added_expiry(accumulated.or(live), add.expires);
+        let row = added_row(accumulated.or(live), add, next, expires);
+        rows.insert(address, row.clone());
+        writes.push(Write::Put { table: add.table.clone(), row });
     }
     Ok(Some(writes))
 }

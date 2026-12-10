@@ -516,6 +516,7 @@ fn bounded_add(add: &BoundedAdd) -> proto::BoundedAdd {
             Overflow::Clamp => proto::Overflow::Clamp,
         }) as i32),
         expires: add.expires,
+        units_on_create: set(&add.units_on_create),
     }
 }
 
@@ -534,6 +535,7 @@ fn bounded_add_of(add: proto::BoundedAdd) -> Result<BoundedAdd> {
             Ok(proto::Overflow::Unspecified) | Err(_) => return Err(invalid("A tx outcome record names no overflow")),
         },
         expires: add.expires,
+        units_on_create: set_of(add.units_on_create, "a counter's creation units")?,
     })
 }
 
@@ -1059,6 +1061,7 @@ mod tests {
         let add = BoundedAdd {
             table: notes(), place: b"p".to_vec(), id: b"a".to_vec(), column: "n".into(), delta: -2, min: 0, max: 10, overflow: Overflow::Refuse,
             expires: Some(90),
+            units_on_create: [b"subject".to_vec()].into(),
         };
         Submit {
             database_id: [3; 32],

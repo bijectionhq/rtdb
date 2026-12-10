@@ -764,6 +764,7 @@ message BoundedAdd {
   optional Overflow overflow = 8;
   // The row's absolute expiry in microseconds; absent for an add that sets none.
   optional sint64 expires = 9;
+  repeated bytes units_on_create = 10;
 }
 
 message LegalHold {

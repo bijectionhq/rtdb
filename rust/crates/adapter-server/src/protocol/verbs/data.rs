@@ -49,10 +49,7 @@ pub(crate) fn mutations(mutations: &[proto::Mutation], budget: &mut AppendBudget
             }
             Some(Op::Put(put)) => table(put.table.as_ref())?,
             Some(Op::Delete(row)) => table(row.table.as_ref())?,
-            Some(Op::Add(add)) => {
-                table(add.table.as_ref())?;
-                require(add.min <= add.max, "adapter counter bounds are reversed")?;
-            }
+            Some(Op::Add(add)) => bounded_add(add)?,
             Some(Op::Erase(erase)) => {
                 permit(&erase.permit_digest)?;
                 require(!erase.units.is_empty(), "an erase names at least one unit")?;
@@ -67,6 +64,17 @@ pub(crate) fn mutations(mutations: &[proto::Mutation], budget: &mut AppendBudget
         budget.operation(mutation)?;
     }
     Ok(())
+}
+
+fn bounded_add(add: &proto::BoundedAdd) -> Result<(), Status> {
+    use rtdb_typed::model::{MAX_KEY_BYTES, MAX_ROW_UNITS};
+    table(add.table.as_ref())?;
+    require(add.min <= add.max, "adapter counter bounds are reversed")?;
+    require(
+        add.units_on_create.len() <= MAX_ROW_UNITS
+            && add.units_on_create.iter().all(|unit| !unit.is_empty() && unit.len() <= MAX_KEY_BYTES),
+        "invalid adapter counter creation units",
+    )
 }
 
 pub(crate) fn guard(guard: &proto::Guard, budget: &mut AppendBudget) -> Result<(), SubmitError> {
@@ -156,11 +164,10 @@ pub(crate) fn submit(request: &proto::SubmitRequest, wire_bytes: usize) -> Resul
                 require(!group.adds.is_empty(), "adapter counter group must be nonempty")?;
                 let mut cells = BTreeSet::new();
                 for add in &group.adds {
-                    table(add.table.as_ref())?;
-                    require(add.min <= add.max, "adapter counter bounds are reversed")?;
+                    bounded_add(add)?;
                     require(add.overflow() == proto::Overflow::Refuse, "a condition add refuses overflow")?;
                     let named = add.table.as_ref().map(|table| (&table.schema, &table.name));
-                    require(cells.insert((named, &add.id, &add.column)), "adapter counter group contains a duplicate cell")?;
+                    require(cells.insert((named, &add.place, &add.id, &add.column)), "adapter counter group contains a duplicate cell")?;
                     budget.operation(add)?;
                 }
             }

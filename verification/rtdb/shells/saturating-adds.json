@@ -5,6 +5,23 @@
         "rust/crates/typed/src/judge.rs"
       ],
       "require": {
+        "a counter created from zero starts with its supplied erasure units": "let mut row = live\\.cloned\\(\\)\\.unwrap_or_else\\(\\|\\| Row \\{[\\s\\S]*?units: add\\.units_on_create\\.clone\\(\\),",
+        "condition bounds read the predecessor and the resulting writes compose within each row": "let live = view\\.row\\(&add\\.table, &key\\)\\?;\\s*let previous = counter_value\\(live, &add\\.column, mutation\\)\\?;[\\s\\S]*?let accumulated = rows\\.get\\(&address\\);[\\s\\S]*?let row = added_row\\(accumulated\\.or\\(live\\), add, next, expires\\);\\s*rows\\.insert\\(address, row\\.clone\\(\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/submit.rs"
+      ],
+      "require": {
+        "counter creation units are included in unit closure prefetch for either arm and the condition": "writes\\.chain\\(self\\.all_adds\\(\\)\\.flat_map\\(\\|add\\| add\\.units_on_create\\.iter\\(\\)\\.cloned\\(\\)\\)\\)\\.collect\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/judge.rs"
+      ],
+      "require": {
         "the effective delta is saturatingDelta computed in 128 bits": "fn\\s+effective_delta\\(current:\\s*i64,\\s*requested:\\s*i64,\\s*min:\\s*i64,\\s*max:\\s*i64\\)\\s*\\->\\s*i64\\s*\\{\\s*let\\s+current\\s*=\\s*i128::from\\(current\\);\\s*let\\s+requested\\s*=\\s*i128::from\\(requested\\);\\s*let\\s+delta\\s*=\\s*if\\s+requested\\s*>\\s*0\\s*\\{\\s*requested\\.min\\(\\(i128::from\\(max\\)\\s*\\-\\s*current\\)\\.max\\(0\\)\\)\\s*\\}\\s*else\\s*\\{\\s*requested\\.max\\(\\(i128::from\\(min\\)\\s*\\-\\s*current\\)\\.min\\(0\\)\\)\\s*\\};\\s*delta\\s+as\\s+i64\\s*\\}",
         "a bounded add's headroom and refusal read the evolving state": "let\\s+current\\s*=\\s*overlay\\.row\\(&add\\.table,\\s*&row_key\\(&add\\.place,\\s*&add\\.id\\)\\)\\?;\\s*let\\s+expires\\s*=\\s*added_expiry\\(current\\.as_ref\\(\\),\\s*add\\.expires\\);\\s*if\\s*!expiry_live_at\\(expires,\\s*identity\\.time\\.0\\)\\s*\\{\\s*return\\s+Err\\(Refusal::Expired\\s*\\{\\s*mutation\\s*\\}\\);\\s*\\}\\s*let\\s+before\\s*=\\s*counter_value\\(current\\.as_ref\\(\\),\\s*&add\\.column,\\s*mutation\\)\\?;\\s*let\\s+delta\\s*=\\s*match\\s+add\\.overflow\\s*\\{\\s*Overflow::Refuse\\s*=>\\s*\\{\\s*bounded_add::checked\\(before,\\s*add\\.delta,\\s*add\\.min,\\s*add\\.max\\)\\.ok_or\\(Refusal::CounterBound\\s*\\{\\s*mutation\\s*\\}\\)\\?;\\s*add\\.delta\\s*\\}\\s*Overflow::Clamp\\s*=>\\s*effective_delta\\(before,\\s*add\\.delta,\\s*add\\.min,\\s*add\\.max\\),\\s*\\};",
         "every selected bounded add records its result, including a zero delta, before its write": "Overflow::Clamp\\s*=>\\s*effective_delta\\(before,\\s*add\\.delta,\\s*add\\.min,\\s*add\\.max\\),\\s*\\};\\s*adds\\.push\\(AddResult\\s*\\{\\s*mutation_ordinal:\\s*ordinal,\\s*effective_delta:\\s*delta\\s*\\}\\);\\s*if\\s+delta\\s*!=\\s*0\\s*\\|\\|\\s*current\\.as_ref\\(\\)\\.is_none_or\\(\\|row\\|\\s*row\\.expires\\s*!=\\s*expires\\)\\s*\\{\\s*emitted\\.push\\(Write::Put\\s*\\{\\s*table:\\s*add\\.table\\.clone\\(\\),\\s*row:\\s*added_row\\(current\\.as_ref\\(\\),\\s*add,\\s*before\\s*\\+\\s*delta,\\s*expires\\)\\s*\\}\\);",
