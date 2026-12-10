@@ -138,6 +138,10 @@ Each matched part releases its charge and all of its custody entries once, even 
 The participant installs the edit with the closure and retains the returned payload references for purge.
 A joint decision checks the exact manifest and verifies each opened part against its committed digest and length.
 It rechecks the cell span against the declarations in the corresponding arm before handing off the combined submission.
+Each single-log Stage can authenticate a checked change prefix for public, non-expiring `Unchanged` guards.
+The directory charges its version, erasure admission and guard positions along with the part.
+At Publish the change scan selects only candidate keys changed since the staged predecessor, while their before-images still come from the original guard basis and obey its retention window.
+When erasure admission, table definition, restore or visibility invalidates the prefix, the writer judges the full guard.
 The single-log writer allocates immutable sealed units and records their log-tail claims before uploading them.
 It publishes the allocation keyring before ordering a staging-root transition.
 The claims protect an acknowledged staging edit through writer change until a checkpoint can take over reachability.
@@ -155,6 +159,6 @@ The hosted Stage command gets this limit from the ordered writer and checks the 
 Stage and Abandon confirm the same database, writer epoch and grant again before installing their root edits after page I/O.
 For a protected Stage the single-log writer judges unit closure both before writing its body and at root installation.
 Each check uses the typed transaction's closure predicate at the durable head, with fresh lineage masks and the folded closure markers.
-The publication path still needs staged-key erasure, authenticated replay for effects wider than one transaction frame, and incremental guard validation.
+The publication path still needs staged-key erasure, authenticated replay for effects wider than one transaction frame, and reusable evidence for the other guard forms.
 
 The shard runtime above this single-log writer is its own subsystem: see [shard.md](shard.md).

@@ -86,9 +86,10 @@ pub(super) fn receipt_expired(time: Timestamp, retention: std::time::Duration, w
 /// What these reads reveal (a family's member places, the rows a change, unit or expiry entry names, the tables an
 /// erase reaches) the next round reads.
 pub(super) fn read_keys(
-    lineage_keys: &rtdb_keys::lineage::LineageKeys, class: &dyn Fn(&TableRef) -> rtdb_value::id::PlacementClass, submit: &adapter::Submit,
+    lineage_keys: &rtdb_keys::lineage::LineageKeys, class: &dyn Fn(&TableRef) -> rtdb_value::id::PlacementClass, request: &super::AdapterSubmission,
     keys: &mut BTreeSet<ReadKey>,
 ) {
+    let submit = &request.submit;
     let typed_point = |table: &TableRef, key: &[u8]| typed_point(lineage_keys, &class(table), table, key);
     keys.insert(whole_table(&cells::definitions()));
     for (table, key) in submit.rows() {
@@ -114,7 +115,8 @@ pub(super) fn read_keys(
                 None => keys.extend(sought_keys(predicate)),
             },
             adapter::Guard::Unchanged { predicate, since } => {
-                keys.extend(change_keys(predicate, *since));
+                let after = request.staged_unchanged.get(&(predicate.clone(), *since)).map_or(*since, |(through, _)| *through);
+                keys.extend(change_keys(predicate, after));
                 keys.insert(ReadKey::BatchTime { pos: *since });
             }
             adapter::Guard::Witnessed { .. } | adapter::Guard::Answer { .. } => {}
@@ -314,7 +316,9 @@ impl ViewPredecessor {
                 adapter::Guard::Unchanged { since, .. } => {
                     let since = Version(*since);
                     if !predecessor.changes.contains_key(&(predicate.clone(), since)) {
-                        let changes = if since > head.cut.through { Err(ChangeError::Unavailable) } else { place_changes(view, def, predicate, since)? };
+                        let prefix = request.staged_unchanged.get(&(predicate.clone(), since.0));
+                        let changes = if since > head.cut.through { Err(ChangeError::Unavailable) }
+                            else { staged_place_changes(view, def, predicate, since, prefix)? };
                         predecessor.changes.insert((predicate.clone(), since), changes);
                     }
                 }
@@ -413,6 +417,35 @@ pub(super) fn erased_unit(view: &View<'_>, unit: &[u8]) -> Result<bool> {
 }
 
 impl super::TransactState {
+    /// Read only the definition registry in the first round, since only public non-expiring guards are eligible.
+    pub fn staged_guard_reads() -> BTreeSet<ReadKey> { BTreeSet::from([whole_table(&cells::definitions())]) }
+
+    pub fn check_staged_guards(
+        &self, reads: &rtdb_fold_persisted::persisted::ReadSet, part: &crate::publication::Part,
+    ) -> Result<super::Lookup<Option<rtdb_fold_persisted::history::StagedUnchangedPrefix>>> {
+        use rtdb_fold_persisted::history::StagedUnchangedPrefix;
+        super::receipts::lookup_view(reads, self.head(), |view| {
+            let through = view.cut.basis.position();
+            let definitions = definitions(view)?;
+            let mut guards = BTreeSet::new();
+            for (index, guard) in part.guards().enumerate() {
+                let adapter::Guard::Unchanged { predicate, since } = guard else { continue; };
+                let Some(def) = definitions.get(&predicate.table).filter(|def| prefix_eligible(view, def)) else { continue; };
+                if *since > through || predicate.check(&def.def).is_err() { continue; }
+                if let Ok(changes) = place_changes(view, def, predicate, Version(*since))?
+                    && changes.wholesale.is_none()
+                    && changes.expiring.is_empty()
+                    && changes.images.iter().all(|(at, row)| at.0 <= through && (at.0 <= *since || !predicate.matches(row)))
+                {
+                    guards.insert(u32::try_from(index).map_err(|_| invalid_record())?);
+                }
+            }
+            Ok((!guards.is_empty()).then(|| StagedUnchangedPrefix {
+                through, mask: view.head.snapshot().lineage_erasures().read_fingerprint(), guards,
+            }))
+        })
+    }
+
     /// Point reads for the local closure markers of all units in a proposed Stage.
     pub fn staging_unit_reads(&self, units: &BTreeSet<Vec<u8>>) -> BTreeSet<ReadKey> {
         let lineage_keys = self.head().snapshot().lineage_keys();
@@ -1308,14 +1341,30 @@ fn changed_rows(view: &View<'_>, table: &TableName, predicate: &Predicate, since
         .collect())
 }
 
-/// The changes at a predicate's places after `since`, over the rows the change index names there: for every row
-/// written, deleted or erased after it, the image of each version written since, at its written position, and each
-/// version visible at `since`, at the position of the row's first later change. A row an erase after `since` hides
-/// keeps its images, so the erase conflicts only at that row's place.
-/// A restore that undid batches after `since`, a generation begun after it and a definition recorded after it change
-/// the table as a whole.
-fn place_changes(view: &View<'_>, defined: &Defined, predicate: &Predicate, since: Version) -> Result<std::result::Result<TableChanges, ChangeError>> {
-    let def = &defined.def;
+fn prefix_eligible(view: &View<'_>, definition: &Defined) -> bool {
+    !view.meta().shard_placement().has_placed_owners()
+        && !definition.def.expires
+        && view.meta().visibility(&definition.def.table.table_ref()).is_none()
+}
+
+fn staged_place_changes(
+    view: &View<'_>, defined: &Defined, predicate: &Predicate, since: Version, prefix: Option<&(u64, [u8; 32])>,
+) -> Result<std::result::Result<TableChanges, ChangeError>> {
+    if let Some(&(through, mask)) = prefix
+        && since.0 <= through && through <= view.cut.basis.position()
+        && prefix_eligible(view, defined)
+        && mask == view.head.snapshot().lineage_erasures().read_fingerprint()
+    {
+        match place_changes_after(view, defined, predicate, since, Version(through))? {
+            Ok(changes) if changes.wholesale.is_none() => return Ok(Ok(changes)),
+            Err(error) => return Ok(Err(error)),
+            Ok(_) => {}
+        }
+    }
+    place_changes(view, defined, predicate, since)
+}
+
+fn change_basis_time(view: &View<'_>, since: Version) -> Result<std::result::Result<Timestamp, ChangeError>> {
     let head = view.cut;
     let after = match view.exact(Basis::new(head.basis.database_id(), since.0)) {
         Ok(cut) => cut.system_time,
@@ -1326,12 +1375,35 @@ fn place_changes(view: &View<'_>, defined: &Defined, predicate: &Predicate, sinc
     if rtdb_typed::judge::judge_step::retired_basis(since.0, after.0, head.system_time.0, window) {
         return Ok(Err(ChangeError::Retired { floor: Version(head.basis.position()) }));
     }
+    Ok(Ok(after))
+}
+
+/// The changes at a predicate's places after `since`, over the rows the change index names there: for every row
+/// written, deleted or erased after it, the image of each version written since, at its written position, and each
+/// version visible at `since`, at the position of the row's first later change. A row an erase after `since` hides
+/// keeps its images, so the erase conflicts only at that row's place.
+/// A restore that undid batches after `since`, a generation begun after it and a definition recorded after it change
+/// the table as a whole.
+fn place_changes(view: &View<'_>, defined: &Defined, predicate: &Predicate, since: Version) -> Result<std::result::Result<TableChanges, ChangeError>> {
+    place_changes_after(view, defined, predicate, since, since)
+}
+
+/// Read only candidate keys that changed after the checked prefix, while keeping their original basis and images.
+fn place_changes_after(
+    view: &View<'_>, defined: &Defined, predicate: &Predicate, since: Version, changed_after: Version,
+) -> Result<std::result::Result<TableChanges, ChangeError>> {
+    let def = &defined.def;
+    let head = view.cut;
+    let after = match change_basis_time(view, since)? {
+        Ok(after) => after,
+        Err(error) => return Ok(Err(error)),
+    };
     let latest = Version(head.basis.position());
     let table = def.table.table_ref();
     let erasures = view.head.snapshot().lineage_erasures();
     let generation = view.meta().table(&table).map_or(0, |definition| definition.generation);
     let mut changes = TableChanges::default();
-    for (key, events) in points(view, &table, changed_rows(view, &def.table, predicate, since)?)? {
+    for (key, events) in points(view, &table, changed_rows(view, &def.table, predicate, changed_after)?)? {
         let id = &key;
         // An erase after the basis changes only the rows it hides: their versions stay in the images, so the guard
         // conflicts at their own places and nowhere else in the table. A version an erase by unit named at or before the
@@ -2439,7 +2511,9 @@ mod tests {
             guards: vec![adapter::Guard::Absent { predicate: predicate.clone() }, adapter::Guard::Unchanged { predicate, since: 3 }],
         };
         let mut keys = BTreeSet::new();
-        read_keys(&rtdb_keys::lineage::LineageKeys::derive(&[0x5a; 32]).unwrap(), &|_| rtdb_value::id::PlacementClass::Home, &submit, &mut keys);
+        let request = GuardedWrite::adapter([1; 32], submit);
+        read_keys(&rtdb_keys::lineage::LineageKeys::derive(&[0x5a; 32]).unwrap(), &|_| rtdb_value::id::PlacementClass::Home,
+            request.adapter.as_ref().unwrap(), &mut keys);
         let seek = |table: TableRef, (lo, hi): KeyRange| ReadKey::Seek { table, lo, hi };
         assert!(keys.contains(&seek(table().table_ref(), index::place_rows(b"solo"))));
         assert!(keys.contains(&seek(Index::Places.of(&table()), index::family_entries(b"tenant"))));
@@ -2459,8 +2533,32 @@ mod tests {
     fn guarded(guards: Vec<adapter::Guard>) -> BTreeSet<ReadKey> {
         let submit = adapter::Submit { database_id: [0; 32], retry_key: vec![1; 16], ops: Vec::new(), alternative: None, within: None, guards };
         let mut keys = BTreeSet::new();
-        read_keys(&rtdb_keys::lineage::LineageKeys::derive(&[0x5a; 32]).unwrap(), &|_| rtdb_value::id::PlacementClass::Home, &submit, &mut keys);
+        let request = GuardedWrite::adapter([1; 32], submit);
+        read_keys(&rtdb_keys::lineage::LineageKeys::derive(&[0x5a; 32]).unwrap(), &|_| rtdb_value::id::PlacementClass::Home,
+            request.adapter.as_ref().unwrap(), &mut keys);
         keys
+    }
+
+    #[test]
+    fn a_staged_guard_prefetches_only_the_change_suffix_and_keeps_its_original_basis() {
+        use crate::publication::{self, Part};
+        use rtdb_fold_persisted::history::StagedUnchangedPrefix;
+
+        let predicate = Predicate {
+            table: table(), places: [b"solo".to_vec()].into(), families: BTreeSet::new(),
+            valid: rtdb_typed::filter::ValidSelect::All, filter: None,
+        };
+        let part = Part::new(vec![adapter::Guard::Unchanged { predicate: predicate.clone(), since: 3 }], vec![], None).unwrap();
+        let submit = publication::join(LogId::from_bytes([1; 32]), vec![1; 16], None, [&part]).unwrap();
+        let prefix = StagedUnchangedPrefix { through: 7, mask: [3; 32], guards: [0].into() };
+        let request = GuardedWrite::publication_admitted([1; 32], submit, [2; 32], None, DecisionVisibility::unrestricted())
+            .reuse_staged_guards([(&part, &prefix)]).unwrap();
+        let mut keys = BTreeSet::new();
+        read_keys(&rtdb_keys::lineage::LineageKeys::derive(&[0x5a; 32]).unwrap(), &|_| rtdb_value::id::PlacementClass::Home,
+            request.adapter.as_ref().unwrap(), &mut keys);
+        assert!(keys.contains(&ReadKey::BatchTime { pos: 3 }));
+        assert!(change_keys(&predicate, 7).iter().all(|key| keys.contains(key)));
+        assert!(change_keys(&predicate, 3).iter().all(|key| !keys.contains(key)));
     }
 
     #[test]

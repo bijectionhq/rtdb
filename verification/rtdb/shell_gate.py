@@ -9813,6 +9813,31 @@ class ShellTests(unittest.TestCase):
             ("            self.read_body(&part).await?;\n            retired.push((key, address, part));",),
         )
 
+    def test_staged_guard_prefix_only_restricts_the_change_suffix(self):
+        shell = "staged-publication"
+        for law, original, replacement in (
+            ("Stage charges and persists the checked guard prefix on its part leaf",
+             "references + unchanged_prefix.as_ref().map_or(0, StagedUnchangedPrefix::charged_bytes)", "references"),
+            ("Stage charges and persists the checked guard prefix on its part leaf",
+             "part.unchanged_prefix = unchanged_prefix;", ""),
+            ("Publish passes the verified parts' own guard prefixes to the joint judge",
+             ".reuse_staged_guards(prefixes)?", ".reuse_staged_guards([])?"),
+            ("a staged prefix certifies only guards that passed through the staged predecessor",
+             "&& changes.images.iter().all(|(at, row)| at.0 <= through && (at.0 <= *since || !predicate.matches(row)))", ""),
+            ("a usable staged prefix keeps the original basis and restricts only the candidate-key scan",
+             "&& mask == view.head.snapshot().lineage_erasures().read_fingerprint()", ""),
+            ("a usable staged prefix keeps the original basis and restricts only the candidate-key scan",
+             "place_changes_after(view, defined, predicate, since, Version(through))?",
+             "place_changes_after(view, defined, predicate, Version(through), Version(through))?"),
+            ("a usable staged prefix keeps the original basis and restricts only the candidate-key scan",
+             "Ok(changes) if changes.wholesale.is_none() => return Ok(Ok(changes)),",
+             "Ok(changes) => return Ok(Ok(changes)),"),
+            ("a usable staged prefix keeps the original basis and restricts only the candidate-key scan",
+             "changed_rows(view, &def.table, predicate, changed_after)?",
+             "changed_rows(view, &def.table, predicate, since)?"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_saturating_adds_read_the_right_state_and_record_every_result(self):
         shell = "saturating-adds"
         select = "a bounded add's headroom and refusal read the evolving state"

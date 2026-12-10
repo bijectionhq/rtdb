@@ -67,6 +67,7 @@ pub(crate) fn guarded_write_of(message: proto::GuardedWrite) -> Result<GuardedWr
                 publication_manifest: adapter.publication_manifest.map(|digest| array(digest, "publication manifest")).transpose()?,
                 publication_intent: adapter.publication_intent.map(|digest| array(digest, "publication intent")).transpose()?,
                 publication_settlement: None,
+                staged_unchanged: Default::default(),
                 visibility: rtdb_value::labels::DecisionVisibility::unrestricted(),
                 witnesses: Default::default(), answers: Default::default(), owner_judgments: Default::default(), owner_kept: None,
                 turn: Default::default(), unique_claims: None, closed_ancestors: false,

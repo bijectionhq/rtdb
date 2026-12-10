@@ -905,10 +905,10 @@ pub(super) fn read_keys(
             Guard::Unchanged(_) => {}
         }
     }
-    if let Some((_, submit)) = request.adapter_submit() {
-        super::adapter_resolve::read_keys(lineage_keys, &|table| snapshot.placement(table).clone(), submit, &mut keys);
+    if let Some(adapter) = &request.adapter {
+        super::adapter_resolve::read_keys(lineage_keys, &|table| snapshot.placement(table).clone(), adapter, &mut keys);
         router_reads(snapshot, &mut keys);
-        for table in submit.tables() {
+        for table in adapter.submit.tables() {
             constrained(meta, &table.table_ref(), &mut keys);
         }
     }

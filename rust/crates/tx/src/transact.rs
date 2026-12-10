@@ -80,6 +80,8 @@ pub struct AdapterSubmission {
     pub(crate) publication_intent: Option<[u8; 32]>,
     /// Ordered storage transition prepared by the writer for publication. Its acknowledged value is transaction metadata.
     pub(crate) publication_settlement: Option<rtdb_fold_persisted::history::StagingRootEdit>,
+    /// Validated prefixes opened from the manifest's authenticated staged-part leaves.
+    pub(crate) staged_unchanged: std::collections::BTreeMap<(rtdb_typed::filter::Predicate, u64), (u64, [u8; 32])>,
     /// Request-local authority, excluded from its canonical bytes.
     pub(crate) visibility: rtdb_value::labels::DecisionVisibility,
     /// Opened by the writer's token key port. Canonical request bytes contain
@@ -218,6 +220,24 @@ impl GuardedWrite {
         Ok(self)
     }
 
+    pub fn reuse_staged_guards<'a>(
+        mut self, entries: impl IntoIterator<Item = (&'a crate::publication::Part, &'a rtdb_fold_persisted::history::StagedUnchangedPrefix)>,
+    ) -> Result<Self> {
+        let submission = self.adapter.as_mut().filter(|submission| submission.publication_manifest.is_some())
+            .ok_or_else(invalid_record)?;
+        for (part, prefix) in entries {
+            let guards: Vec<_> = part.guards().collect();
+            for &index in &prefix.guards {
+                let Some(rtdb_typed::submit::Guard::Unchanged { predicate, since }) = guards.get(index as usize).copied()
+                    else { return Err(invalid_record()); };
+                if *since > prefix.through { return Err(invalid_record()); }
+                let cached = submission.staged_unchanged.entry((predicate.clone(), *since)).or_insert((prefix.through, prefix.mask));
+                if prefix.through > cached.0 { *cached = (prefix.through, prefix.mask); }
+            }
+        }
+        Ok(self)
+    }
+
     fn typed_request(
         principal: [u8; 32], submit: rtdb_typed::submit::Submit,
         publication: Option<([u8; 32], [u8; 32])>, visibility: DecisionVisibility,
@@ -232,7 +252,8 @@ impl GuardedWrite {
             otherwise: Effects::default(),
             requires: Vec::new(),
             adapter: Some(AdapterSubmission {
-                principal, submit, publication_manifest, publication_intent, publication_settlement: None, visibility,
+                principal, submit, publication_manifest, publication_intent, publication_settlement: None,
+                staged_unchanged: Default::default(), visibility,
                 witnesses: Default::default(), answers: Default::default(), owner_judgments: Default::default(), owner_kept: None,
                 turn: Default::default(), unique_claims: None, closed_ancestors: false,
             }),

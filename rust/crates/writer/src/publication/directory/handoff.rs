@@ -66,7 +66,7 @@ struct Held {
 
 impl Held {
     fn charge(&self) -> Option<u64> {
-        part_charge(&self.address, self.part.body_bytes, self.part.units.len(), self.part.protected_reference_bytes())
+        part_charge(&self.address, self.part.body_bytes, self.part.units.len(), self.part.extension_bytes())
     }
 }
 

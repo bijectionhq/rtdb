@@ -9,4 +9,11 @@ message PublicationPartRef {
   optional uint64 body_bytes = 3;
   repeated bytes units = 4;
   repeated bytes protected_pages = 5;
+  UnchangedPrefix unchanged_prefix = 6;
+
+  message UnchangedPrefix {
+    optional uint64 through = 1;
+    optional bytes mask = 2;
+    repeated uint32 guards = 3;
+  }
 }

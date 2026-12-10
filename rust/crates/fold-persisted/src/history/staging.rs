@@ -23,6 +23,42 @@ pub struct StagingPartRef {
     pub digest: Digest,
     pub body_bytes: u64,
     pub units: BTreeSet<UnitDigest>,
+    pub unchanged_prefix: Option<StagedUnchangedPrefix>,
+}
+
+/// A checked prefix of the named part's Unchanged guards, at its staged predecessor.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct StagedUnchangedPrefix {
+    pub through: u64,
+    pub mask: Digest,
+    pub guards: BTreeSet<u32>,
+}
+
+impl StagedUnchangedPrefix {
+    fn wire(&self) -> part_proto::publication_part_ref::UnchangedPrefix {
+        part_proto::publication_part_ref::UnchangedPrefix {
+            through: Some(self.through),
+            mask: Some(self.mask.to_vec()),
+            guards: self.guards.iter().copied().collect(),
+        }
+    }
+
+    fn from_wire(wire: part_proto::publication_part_ref::UnchangedPrefix) -> Result<Self> {
+        if wire.guards.is_empty() || wire.guards.windows(2).any(|pair| pair[0] >= pair[1]) {
+            return Err(invalid());
+        }
+        Ok(Self {
+            through: wire.through.ok_or_else(invalid)?,
+            mask: wire.mask.and_then(|mask| mask.try_into().ok()).ok_or_else(invalid)?,
+            guards: wire.guards.into_iter().collect(),
+        })
+    }
+
+    pub fn charged_bytes(&self) -> u64 {
+        // The enclosing protobuf tag and length plus the prefix body.
+        let length = self.wire().encoded_len() as u64;
+        length + 1 + u64::from(length.ilog2() / 7 + 1)
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -43,6 +79,7 @@ impl StagingPartRef {
             body_bytes: Some(self.body_bytes),
             units: self.units.iter().map(|unit| unit.0.to_vec()).collect(),
             protected_pages,
+            unchanged_prefix: self.unchanged_prefix.as_ref().map(StagedUnchangedPrefix::wire),
         }.encode_to_vec()
     }
 
@@ -64,6 +101,7 @@ impl StagingPartRef {
             digest: wire.digest.and_then(|digest| digest.try_into().ok()).ok_or_else(invalid)?,
             body_bytes,
             units,
+            unchanged_prefix: wire.unchanged_prefix.map(StagedUnchangedPrefix::from_wire).transpose()?,
         };
         if part.encode() != bytes { return Err(invalid()); }
         Ok(part)
@@ -273,9 +311,28 @@ mod tests {
         original.extend_from_slice(&[0x12, 32]);
         original.extend_from_slice(&[5; 32]);
         original.extend_from_slice(&[0x18, 19]);
-        let part = StagingPartRef { body: PartBody::Tree(root), digest: [5; 32], body_bytes: 19, units: BTreeSet::new() };
+        let part = StagingPartRef { body: PartBody::Tree(root), digest: [5; 32], body_bytes: 19, units: BTreeSet::new(), unchanged_prefix: None };
         assert_eq!(StagingPartRef::decode(&original).unwrap(), part);
         assert_eq!(part.encode(), original);
+    }
+
+    #[test]
+    fn a_staged_guard_prefix_is_canonical_and_charged_as_part_of_the_reference() {
+        let part = StagingPartRef {
+            body: PartBody::Tree(RootRef {
+                address: PhysicalObjectName { database_id: uuid::Uuid::from_u128(0x00000000000040008000000000000002), sequence: 3 },
+                digest: PageDigest([4; 32]), length: 4096, height: 0, summary: vec![],
+            }),
+            digest: [5; 32], body_bytes: 19, units: BTreeSet::new(), unchanged_prefix: None,
+        };
+        let prefix = StagedUnchangedPrefix { through: 7, mask: [8; 32], guards: [0, 7, 192].into() };
+        let with_prefix = StagingPartRef { unchanged_prefix: Some(prefix.clone()), ..part.clone() };
+        let encoded = with_prefix.encode();
+        assert_eq!(encoded.len() as u64 - part.encode().len() as u64, prefix.charged_bytes());
+        assert_eq!(StagingPartRef::decode(&encoded).unwrap(), with_prefix);
+        let mut wire = part_proto::PublicationPartRef::decode(encoded.as_slice()).unwrap();
+        wire.unchanged_prefix.as_mut().unwrap().guards.push(0);
+        assert!(StagingPartRef::decode(&wire.encode_to_vec()).is_err());
     }
 
     #[test]

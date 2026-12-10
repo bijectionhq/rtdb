@@ -72,6 +72,10 @@ rule ReleaseAbandonedPublication {
 -- A scoped grant must still be live when a queued operation reaches the writer.
 -- Stage and Abandon recheck the same admission at root installation after their page I/O.
 -- Reading a manifest authenticates each part body before the writer can form the joint decision.
+-- Stage can retain a checked prefix for a public, non-expiring Unchanged guard, including a guard in the shared condition.
+-- The guard prefix is bound to the part leaf, its observed erasure admission and the staged predecessor.
+-- Publish retains the guard's original readable basis and uses the checked prefix to select only candidate keys changed after Stage.
+-- A moved erasure admission, restore, table definition or visibility premise requires the full guard check.
 -- Replacing one part changes only its own body and the path to its directory slot.
 -- A refused or interrupted directory write leaves the acknowledged directory and its charge standing.
 -- An accepted publication folds its staging release and receipt in the same transaction as its selected row effects.

@@ -5,7 +5,7 @@ use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroU64, ops::Range, sync::
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_persisted::{
     cow_tree::{self, AllocatedPageStore, Edit, NoSummary},
-    history::{StagingAbandonReceipt, StagingPartRef, StagingRoot, StagingRootEdit},
+    history::{StagedUnchangedPrefix, StagingAbandonReceipt, StagingPartRef, StagingRoot, StagingRootEdit},
     snapshot::Snapshot,
 };
 use rtdb_format::cow_page::{RootRef, Row};
@@ -30,6 +30,16 @@ pub struct StagedPart {
     pub manifest: Digest,
 }
 
+/// A part with the guard checks obtained by the writer before allocation.
+pub struct PreparedStagePart {
+    pub(crate) body: Part,
+    pub(crate) unchanged_prefix: Option<StagedUnchangedPrefix>,
+}
+
+impl From<Part> for PreparedStagePart {
+    fn from(body: Part) -> Self { Self { body, unchanged_prefix: None } }
+}
+
 /// A participant's staging-root transition and the payload references it passes to erasure custody.
 #[derive(Debug)]
 pub struct StagedUnitRemoval {
@@ -43,9 +53,10 @@ impl<'a> Directory<'a> {
     }
 
     pub async fn stage(
-        &self, root: &StagingRoot, id: &PublicationId, address: PartKey, expected: Option<Digest>, body: Part, limit: u64,
-        witnessed_lo: Option<Timestamp>,
+        &self, root: &StagingRoot, id: &PublicationId, address: PartKey, expected: Option<Digest>,
+        part: impl Into<PreparedStagePart> + Send, limit: u64, witnessed_lo: Option<Timestamp>,
     ) -> Result<(StagedPart, Option<StagingRootEdit>)> {
+        let PreparedStagePart { body, unchanged_prefix } = part.into();
         if address.name.is_empty() || address.name.len() > rtdb_typed::model::MAX_KEY_BYTES {
             return Err(invalid("A stage part name is outside its bounds"));
         }
@@ -65,18 +76,20 @@ impl<'a> Directory<'a> {
         }
         let units = body.units();
         let old_charge = match previous {
-            Some(part) => part_charge(&address, part.body_bytes, part.units.len(), part.protected_reference_bytes()).ok_or_else(exhausted)?,
+            Some(part) => part_charge(&address, part.body_bytes, part.units.len(), part.extension_bytes()).ok_or_else(exhausted)?,
             None => 0,
         };
         let remaining = root.charged_bytes().checked_sub(old_charge).ok_or_else(|| invalid("The part exceeds its staging balance"))?;
         let body_bytes = encoded.len() as u64;
         let references = if units.is_empty() { 0 } else { StagingPartRef::charge_protected_references(body_bytes) };
-        let next_charge = part_charge(&address, body_bytes, units.len(), references)
+        let extensions = references + unchanged_prefix.as_ref().map_or(0, StagedUnchangedPrefix::charged_bytes);
+        let next_charge = part_charge(&address, body_bytes, units.len(), extensions)
             .and_then(|bytes| remaining.checked_add(bytes)).ok_or_else(exhausted)?;
         if next_charge.saturating_sub(root.charged_bytes()) > limit.saturating_sub(root.charged_bytes()) {
             return Err(exhausted());
         }
-        let part = StagingPartRef::store_body(self.pages, self.memory, &encoded, digest, units).await?;
+        let mut part = StagingPartRef::store_body(self.pages, self.memory, &encoded, digest, units).await?;
+        part.unchanged_prefix = unchanged_prefix;
         let key = entry_key(id, &address);
         let empty = BTreeSet::new();
         let previous_units = previous.map_or(&empty, |part| &part.units);
@@ -130,7 +143,7 @@ impl<'a> Directory<'a> {
         let mut keys = BTreeSet::new();
         let mut custody = BTreeSet::new();
         for (key, address, part) in parts {
-            let charge = part_charge(address, part.body_bytes, part.units.len(), part.protected_reference_bytes())
+            let charge = part_charge(address, part.body_bytes, part.units.len(), part.extension_bytes())
                 .ok_or_else(|| invalid("The staged part charge overflowed"))?;
             remaining = remaining.checked_sub(charge).ok_or_else(|| invalid("The staged parts exceed their staging balance"))?;
             custody.extend(part.units.iter().map(|unit| custody_key(*unit, &key)));
@@ -165,7 +178,11 @@ impl<'a> Directory<'a> {
             part.validate_publish_cell(snapshot, address.cell, &placements).map_err(|_| moved())?;
         }
         let (_, settlement) = self.remove(root, id, &entries).await?;
+        let prefixes = parts.iter().zip(entries.values()).filter_map(|(part, entry)| {
+            entry.unchanged_prefix.as_ref().map(|prefix| (part, prefix))
+        });
         let mut request = GuardedWrite::publication_admitted(id.principal, submit, expected, tail, visibility)
+            .reuse_staged_guards(prefixes)?
             .settle_publication(settlement)?;
         request.request_memory = Some(memory);
         Ok(request)

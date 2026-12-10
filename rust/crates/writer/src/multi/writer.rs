@@ -269,10 +269,19 @@ impl WriterCore {
         self.write_view().durable_lookup(BTreeSet::from([read]), |state, reads| {
             state.require_open_publication(reads, &receipt_key)
         }).await?;
+        let unchanged_prefix = if part.guards().any(|guard| matches!(guard, rtdb_typed::submit::Guard::Unchanged { .. })) {
+            let (prefix, _) = self.write_view().durable_lookup(TransactState::staged_guard_reads(), |state, reads| {
+                state.check_staged_guards(reads, &part)
+            }).await?;
+            prefix
+        } else {
+            None
+        };
         let pages = self.publication_pages()?;
         let directory = crate::publication::Directory::new(&pages, &self.options.memory);
         let meta = &self.state().transactions.head().meta;
-        let (staged, edit) = directory.stage(meta.staging_root(), id, key, expected, part, staging_limit, meta.witnessed_lo()).await?;
+        let prepared = crate::publication::PreparedStagePart { body: part, unchanged_prefix };
+        let (staged, edit) = directory.stage(meta.staging_root(), id, key, expected, prepared, staging_limit, meta.witnessed_lo()).await?;
         if let Some(edit) = edit {
             pages.finish().await?;
             self.commit_staging_root(admission, id, edit, StagingRootInstall::Stage { units: &units, staging_limit }).await?;
@@ -4080,6 +4089,57 @@ mod waiting_tests {
         assert_eq!(error.erased_unit(), Some(subject.as_slice()));
         assert_eq!(writer.head().meta.staging_root(), &StagingRoot::EMPTY);
         assert_eq!(writer.head().cut().basis, receipt.basis);
+    }
+
+    #[tokio::test]
+    async fn staged_unchanged_guards_survive_reopen_and_conflict_only_on_their_covered_rows() {
+        use crate::test_support::{Cell, DATABASE};
+        use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
+        use rtdb_typed::{model::TableDef, submit::{Evidence, PutRow, Refusal, Submit}};
+
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        let binding = writer.writes().adapter_writer().await.unwrap();
+        let admission = PublicationAdmission { writer: binding, grant: None };
+        let publication = |key| PublicationId { database: binding.db_log, principal: [1; 32], key: vec![key; 16] };
+        let write = |key, ops| GuardedWrite::adapter([1; 32], Submit {
+            database_id: binding.db_log.bytes(), retry_key: vec![key; 16],
+            guards: vec![], ops, alternative: None, within: None,
+        });
+        let row = |place: &[u8]| adapter::Mutation::Put {
+            table: table(), row: PutRow {
+                id: b"row".to_vec(), place: place.to_vec(), units: BTreeSet::new(),
+                valid_from: None, valid_to: None, expires: None, columns: Default::default(),
+            },
+        };
+        let before = writer.apply_transaction(&write(3, vec![adapter::Mutation::Define(TableDef {
+            table: table(), columns: vec![], indexes: vec![], valid_time: false, expires: false, place_by: None,
+        })])).await.unwrap().basis.position();
+        writer.apply_transaction(&write(4, vec![row(b"earlier-unrelated")])).await.unwrap();
+        let part = Part::new(vec![adapter::Guard::Unchanged {
+            predicate: Predicate {
+                table: table(), places: [b"guarded".to_vec()].into(), families: BTreeSet::new(), valid: ValidSelect::All, filter: None,
+            },
+            since: before,
+        }], vec![], None).unwrap();
+        let key = PartKey { cell: PartCell::HOME, name: b"part".to_vec() };
+        let first = writer.stage_publication_part(admission, &publication(5), key.clone(), None, part.clone(), 4096).await.unwrap();
+        let second = writer.stage_publication_part(admission, &publication(6), key, None, part, 4096).await.unwrap();
+        drop(writer);
+
+        let mut writer = cell.writer(DATABASE, 2).await;
+        let admission = PublicationAdmission { writer: writer.writes().adapter_writer().await.unwrap(), grant: None };
+        writer.apply_transaction(&write(7, vec![row(b"later-unrelated")])).await.unwrap();
+        let applied = writer.publish_publication(admission, &publication(5), first.manifest, None, None, DecisionVisibility::unrestricted()).await.unwrap();
+        assert!(matches!(applied.adapter, Some(Evidence::Applied { .. })));
+        let charge = writer.head().meta.staging_root().charged_bytes();
+        assert!(charge > 0);
+
+        writer.apply_transaction(&write(8, vec![row(b"guarded")])).await.unwrap();
+        let conflict = writer.publish_publication(admission, &publication(6), second.manifest, None, None, DecisionVisibility::unrestricted()).await.unwrap();
+        assert!(matches!(conflict.adapter, Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 0 }))));
+        assert_eq!(writer.head().meta.staging_root().charged_bytes(), charge);
     }
 
     #[tokio::test]
