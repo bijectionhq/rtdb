@@ -980,10 +980,12 @@ async fn signed_grant_root_rotation_through_a_tls_node_changes_the_rule_in_every
     let subject = |scope| NodeSubject::member(CertifiedNodeId::new(uuid::Uuid::new_v4()).unwrap(), scope);
     let node = NodeIdentity::obtain(&authority.caller(subject(own.clone())), authority.trust(), SystemTime::now()).await.unwrap();
     let control = NodeIdentity::obtain(&authority.caller(subject(control_scope.clone())), authority.trust(), SystemTime::now()).await.unwrap();
-    let control_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    use rtdb_net::Network;
+    let network = Arc::new(rtdb_net::MemoryNetwork::new(effects.monotonic().clone()));
+    let control_listener = network.bind(rtdb_net::NetAddress::ephemeral_memory()).await.unwrap();
     let store = RegisterStore::in_memory();
     let records = ControlRecords::on(store.clone());
-    let control_dialer = Dialer::new(control.clone(), Duration::from_secs(2), Arc::clone(wall)).unwrap();
+    let control_dialer = Dialer::new(network.clone(), control.clone(), Duration::from_secs(2), Arc::clone(wall)).unwrap();
     let plane = ControlPlane::new(store.space().clone(), cell.clone(), control_dialer, Arc::clone(effects.monotonic()), Arc::clone(wall));
 
     let write_member = |identity: &NodeIdentity, role| MemberRecord {
@@ -995,7 +997,7 @@ async fn signed_grant_root_rotation_through_a_tls_node_changes_the_rule_in_every
         utilization: 0.0,
         writer_append_capacity: None,
     };
-    let control_member = write_member(&control, MemberRole::Control { addr: control_listener.local_addr().unwrap().to_string() });
+    let control_member = write_member(&control, MemberRole::Control { addr: control_listener.local_addr().to_string() });
     let node_member = write_member(&node, MemberRole::Node {
         writer_key: node.key_digest(), addr: "127.0.0.1:1".into(), peer_cache: None,
         cache: None, schemas: Default::default(), draining: false,
@@ -1016,7 +1018,7 @@ async fn signed_grant_root_rotation_through_a_tls_node_changes_the_rule_in_every
     let cancellation = CancellationToken::new();
     let (operator_http2, _operator_listener) = tokio::sync::mpsc::channel(1);
     let peer = tokio::spawn(peer::serve(
-        control_listener, control, Arc::clone(wall),
+        control_listener, effects.monotonic().clone(), control, Arc::clone(wall),
         Arc::new(ControlHandler { plane: Arc::clone(&plane), operator_http2 }), cancellation.clone(),
     ));
 
@@ -1044,7 +1046,7 @@ async fn signed_grant_root_rotation_through_a_tls_node_changes_the_rule_in_every
     }
     let heads = unread_heads();
     heads.attach_pool_watch(own.pool().into(), Arc::clone(effects.monotonic()), Arc::clone(wall), Arc::clone(&serving_pools[0].1));
-    let node_dialer = Dialer::new(node.clone(), Duration::from_secs(2), Arc::clone(wall)).unwrap();
+    let node_dialer = Dialer::new(network.clone(), node.clone(), Duration::from_secs(2), Arc::clone(wall)).unwrap();
     let front = Arc::new(ControlLifecycleClient::new(records, node_dialer, Arc::clone(wall)));
     let (server, driver) = rtdb_flight_sql::ServerDriver::bind_loopback_tls(
         FlightTransport { address: "127.0.0.1:0".parse().unwrap(), ..FlightTransport::default() },

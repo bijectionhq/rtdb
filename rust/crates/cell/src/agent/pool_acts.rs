@@ -42,10 +42,10 @@ pub struct PoolActs {
 }
 
 impl PoolActs {
-    pub fn new(identity: &NodeIdentity, wall: Arc<dyn WallClock>) -> Result<Self> {
+    pub fn new(network: Arc<dyn rtdb_net::Network>, identity: &NodeIdentity, wall: Arc<dyn WallClock>) -> Result<Self> {
         Ok(Self {
             local: OnceLock::new(),
-            dialer: Dialer::new(identity.clone(), crate::control::ACT_TIMEOUT, wall)?,
+            dialer: Dialer::new(network, identity.clone(), crate::control::ACT_TIMEOUT, wall)?,
         })
     }
 

@@ -134,7 +134,7 @@ enum Placed<C = WriteCall> {
     /// On this node's catalog attachment, bound to the call.
     Here(C, Held),
     /// On the writer's node, over the peer relay.
-    Peer(Box<dyn rtdb_cell::peer::Transport>),
+    Peer(rtdb_net::NetStream),
 }
 
 fn pre(error: Anomaly) -> Status {
@@ -185,7 +185,7 @@ fn relayed<T>(metadata: &MetadataMap, message: T) -> Request<T> {
 }
 
 /// A data client over the peer relay to the writer's node.
-async fn relay(peer: Box<dyn rtdb_cell::peer::Transport>) -> Result<DataClient<Channel>, Status> {
+async fn relay(peer: rtdb_net::NetStream) -> Result<DataClient<Channel>, Status> {
     use hyper_util::rt::TokioIo;
     use tonic::transport::Endpoint;
 
@@ -504,7 +504,7 @@ impl DataService {
 
     /// Relays a change feed to the writer's node: the open read ahead first, then each command as it arrives.
     async fn relay_changes(
-        &self, admitted: Admitted, peer: Box<dyn rtdb_cell::peer::Transport>, metadata: MetadataMap, first: proto::ChangesCommand,
+        &self, admitted: Admitted, peer: rtdb_net::NetStream, metadata: MetadataMap, first: proto::ChangesCommand,
         mut commands: Streaming<proto::ChangesCommand>,
     ) -> Result<Response<Replies<proto::ChangesReply>>, Status> {
         let mut client = relay(peer).await?;
@@ -526,7 +526,7 @@ impl DataService {
     /// bounded one to the follower the pool placed the database's reads on, which answers at or above the read's cut
     /// once it has applied it, or refuses `rtdb/basis-ahead`. Either answer comes back unchanged.
     async fn relay_read(
-        &self, admitted: Admitted, peer: Box<dyn rtdb_cell::peer::Transport>, metadata: MetadataMap, body: proto::ReadRequest,
+        &self, admitted: Admitted, peer: rtdb_net::NetStream, metadata: MetadataMap, body: proto::ReadRequest,
     ) -> Result<Response<Replies<proto::ReadReply>>, Status> {
         let mut client = relay(peer).await?;
         let replies = relayed_reply(run(&admitted, client.read(relayed(&metadata, body)), RefusalEffect::NotApplied).await)?;
@@ -721,7 +721,7 @@ impl DataService {
 
     /// Relays a submit session to the writer's node: the submit read ahead first, then the rest as they arrive.
     async fn relay_submit(
-        &self, admitted: Admitted, peer: Box<dyn rtdb_cell::peer::Transport>, metadata: MetadataMap, first: SubmitRequest,
+        &self, admitted: Admitted, peer: rtdb_net::NetStream, metadata: MetadataMap, first: SubmitRequest,
         mut requests: Streaming<SubmitRequest>,
     ) -> Result<Response<Replies<proto::SubmitReply>>, Status> {
         let mut client = relay(peer).await?;

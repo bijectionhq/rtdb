@@ -2,7 +2,6 @@ use std::{net::SocketAddr, sync::Arc};
 
 use arrow_flight::flight_service_server::FlightServiceServer;
 use rtdb_auth::Authenticator;
-use rtdb_cell::peer::Transport;
 use rtdb_crypto::ConnectionProof;
 use rtdb_effects::WallClock;
 use rtdb_grpc::{
@@ -11,7 +10,7 @@ use rtdb_grpc::{
     server::{ConnectionIngress, Incoming},
 };
 use rtdb_net::{
-    Acceptance, Network, TcpNetwork,
+    Acceptance, NetStream, Network, TcpNetwork,
     listen::{AcceptConfig, AcceptMetrics, ListenerMode, Listening},
 };
 use rtdb_session::host::SessionHost;
@@ -37,6 +36,7 @@ pub struct ServerHandle {
     cancellation: CancellationToken,
     status: watch::Receiver<ServerStatus>,
     ingress: ConnectionIngress,
+    monotonic: Arc<dyn rtdb_effects::Monotonic>,
 }
 
 impl ServerHandle {
@@ -50,14 +50,14 @@ impl ServerHandle {
             Some(cert) => ConnectionProof::from_x509_der(cert.as_ref())?,
             None => ConnectionProof::Anonymous,
         };
-        self.serve_connection(Box::new(stream), Some(remote), proof)
+        self.serve_connection(NetStream::plain(stream, remote.into(), self.monotonic.clone()), Some(remote), proof)
     }
 
-    pub fn accept_pool_relay(&self, stream: Box<dyn Transport>, proof: ConnectionProof, remote: Option<SocketAddr>) -> Result<()> {
+    pub fn accept_pool_relay(&self, stream: NetStream, proof: ConnectionProof, remote: Option<SocketAddr>) -> Result<()> {
         self.ingress.serve(stream, RequestOrigin { proof, remote, relayed: true })
     }
 
-    pub fn serve_connection(&self, stream: Box<dyn Transport>, remote: Option<SocketAddr>, proof: ConnectionProof) -> Result<()> {
+    pub fn serve_connection(&self, stream: NetStream, remote: Option<SocketAddr>, proof: ConnectionProof) -> Result<()> {
         self.ingress.serve(stream, RequestOrigin { proof, remote, relayed: false })
     }
 
@@ -112,10 +112,11 @@ impl ServerDriver {
         let address = transport.address;
         let cancellation = sessions.node().cancellation().child_token();
         let (sender, receiver) = watch::channel(ServerStatus::default());
+        let monotonic = sessions.monotonic();
         let service = Service::new(sessions, authenticator, transport, ports, clock, cancellation.clone(), sender)?;
         let (ingress, incoming) = Incoming::channel(cancellation.clone());
         Ok((
-            ServerHandle { address, cancellation, status: receiver, ingress },
+            ServerHandle { address, cancellation, status: receiver, ingress, monotonic },
             Self { listener: None, service, incoming: Some(incoming), grpc: GrpcPathRouter::default() },
         ))
     }

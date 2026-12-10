@@ -13,7 +13,7 @@ use std::{
 };
 
 use futures::{Future, StreamExt};
-use rtdb_cell::peer::Transport;
+use rtdb_net::NetStream;
 use rtdb_native_api::grant_roots::{self, GrantRootAdmin};
 
 use rtdb_adapter_api::admin_paths;
@@ -145,7 +145,7 @@ impl Service<http::Request<Body>> for RootAdminService {
     }
 }
 
-struct OperatorConnection(Box<dyn Transport>);
+struct OperatorConnection(NetStream);
 
 impl Connected for OperatorConnection {
     type ConnectInfo = ();
@@ -154,21 +154,21 @@ impl Connected for OperatorConnection {
 
 impl AsyncRead for OperatorConnection {
     fn poll_read(mut self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &mut ReadBuf<'_>) -> Poll<io::Result<()>> {
-        Pin::new(&mut *self.0).poll_read(cx, buf)
+        Pin::new(&mut self.0).poll_read(cx, buf)
     }
 }
 
 impl AsyncWrite for OperatorConnection {
     fn poll_write(mut self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &[u8]) -> Poll<io::Result<usize>> {
-        Pin::new(&mut *self.0).poll_write(cx, buf)
+        Pin::new(&mut self.0).poll_write(cx, buf)
     }
 
     fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        Pin::new(&mut *self.0).poll_flush(cx)
+        Pin::new(&mut self.0).poll_flush(cx)
     }
 
     fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        Pin::new(&mut *self.0).poll_shutdown(cx)
+        Pin::new(&mut self.0).poll_shutdown(cx)
     }
 }
 
@@ -236,7 +236,7 @@ fn refusal(status: Status) -> rtdb_value::error::Anomaly {
 /// Serves grant-root admin RPCs on the connections admitted by the control listener's mTLS boundary.
 pub async fn serve_root_admin(
     backend: Arc<dyn GrantRootAdmin>,
-    incoming: mpsc::Receiver<Box<dyn Transport>>,
+    incoming: mpsc::Receiver<NetStream>,
     cancellation: CancellationToken,
 ) -> rtdb_value::error::Result<()> {
     let incoming = ReceiverStream::new(incoming).map(|stream| Ok::<_, io::Error>(OperatorConnection(stream)));
@@ -281,15 +281,17 @@ mod tests {
     #[tokio::test]
     async fn root_admin_grpc_translates_registration_widening_and_removal() {
         let backend = Arc::new(Grants::default());
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = listener.local_addr().unwrap();
-        let (admitted, incoming) = mpsc::channel::<Box<dyn Transport>>(1);
+        use rtdb_net::Network;
+        let network = rtdb_net::TcpNetwork::new(rtdb_effects::system::monotonic());
+        let mut listener = network.bind("127.0.0.1:0".parse().unwrap()).await.unwrap();
+        let address = listener.local_addr();
+        let (admitted, incoming) = mpsc::channel::<NetStream>(1);
         let cancellation = CancellationToken::new();
         let server = tokio::spawn(serve_root_admin(backend.clone(), incoming, cancellation.clone()));
         let acceptor = admitted.clone();
         let connection = tokio::spawn(async move {
-            let (stream, _) = listener.accept().await.unwrap();
-            assert!(acceptor.send(Box::new(stream)).await.is_ok());
+            let stream = listener.accept().await.unwrap();
+            assert!(acceptor.send(stream).await.is_ok());
         });
         let channel = tonic::transport::Endpoint::from_shared(format!("http://{address}"))
             .unwrap()

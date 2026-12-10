@@ -23,7 +23,7 @@ pub enum AdapterOrigin {
 
 pub enum AdapterWriter {
     Local { catalog: String, hold: InUse },
-    Peer(Box<dyn peer::Transport>),
+    Peer(rtdb_net::NetStream),
 }
 
 pub struct Mover {
@@ -39,13 +39,13 @@ pub struct Mover {
 
 impl Mover {
     pub(super) fn new(
-        identity: NodeIdentity, wall: Arc<dyn WallClock>, residency: Arc<Residency>,
+        network: Arc<dyn rtdb_net::Network>, identity: NodeIdentity, wall: Arc<dyn WallClock>, residency: Arc<Residency>,
         presence: Arc<NodePresence>, drain_per_second: u32, exit: CancellationToken,
     ) -> Result<Self> {
         Ok(Self {
             residency, presence, exit,
-            followers: Dialer::new(identity.clone(), FOLLOWER_DIAL_WITHIN, Arc::clone(&wall))?,
-            dialer: Dialer::new(identity, TAKEOVER_WITHIN, Arc::clone(&wall))?,
+            followers: Dialer::new(network.clone(), identity.clone(), FOLLOWER_DIAL_WITHIN, Arc::clone(&wall))?,
+            dialer: Dialer::new(network, identity, TAKEOVER_WITHIN, Arc::clone(&wall))?,
             wall,
             pace: Duration::from_secs(1) / drain_per_second.max(1),
         })
@@ -85,7 +85,7 @@ impl Mover {
                 {
                     return Err(peer::unauthenticated());
                 }
-                Ok(AdapterWriter::Peer(Box::new(stream)))
+                Ok(AdapterWriter::Peer(stream))
             }
             Verdict::Gone => Err(Anomaly::gone("The database no longer serves in this pool")),
             Verdict::Moved { pool, route_generation } => Err(Anomaly::moved(pool.as_str(), route_generation.0)),
@@ -98,7 +98,7 @@ impl Mover {
     /// then serves the read from its own followed handle.
     pub async fn read_follower(
         &self, db_id: DatabaseId, proof: rtdb_crypto::ConnectionProof, remote: Option<SocketAddr>,
-    ) -> Option<Box<dyn peer::Transport>> {
+    ) -> Option<rtdb_net::NetStream> {
         let view = self.presence.membership().pool(self.residency.seats().pool())?;
         let now = crate::wall_millis(self.wall.as_ref());
         let placed = view.followers(&Db(db_id.uuid()).to_string(), now, None);
@@ -110,7 +110,7 @@ impl Mover {
                         && peer.role == rtdb_identity::PoolRole::Follower
                         && peer.node.to_string() == follower =>
                 {
-                    return Some(Box::new(stream));
+                    return Some(stream);
                 }
                 Ok((answer, ..)) => tracing::warn!(%db_id, follower, ?answer, "A follower refused a relayed read"),
                 Err(error) => tracing::warn!(%db_id, follower, code = %error.code.name, "A follower did not accept a relayed read"),

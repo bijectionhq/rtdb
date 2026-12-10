@@ -10,13 +10,13 @@ publish.workspace = true
 multi = ["tonic/tls-aws-lc", "tonic/tls-native-roots"]
 
 [dependencies]
+rtdb-net.workspace = true
 rtdb-budget.workspace = true
 rtdb-crypto.workspace = true
 rtdb-effects.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
 rtdb-wire = { workspace = true, features = ["grpc"] }
 rtdb-grpc.workspace = true
-rtdb-net.workspace = true
 rtdb-cell.workspace = true
 rtdb-observe.workspace = true
 rtdb-auth.workspace = true

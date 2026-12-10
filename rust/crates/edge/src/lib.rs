@@ -7,4 +7,3 @@
 pub mod errors;
 pub mod front;
 pub mod ingress;
-pub mod relay;

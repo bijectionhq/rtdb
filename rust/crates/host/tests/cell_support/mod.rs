@@ -333,6 +333,7 @@ impl Cell {
         let pgwire = server.primary_pgwire().ok_or_else(|| Anomaly::from_code(PGWIRE, "The node has no pgwire listener"))?.address();
         let (_standing, standing) = watch::channel(Standing::Serving { not_after: identity.not_after() });
         let agent = Agent::new(AgentParts {
+            network: Arc::new(rtdb_net::MemoryNetwork::new(effects.monotonic().clone())),
             monotonic: Arc::clone(effects.monotonic()),
             wall: Arc::clone(effects.wall()),
             identity: identity.clone(),

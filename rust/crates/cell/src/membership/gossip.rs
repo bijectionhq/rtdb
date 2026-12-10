@@ -5,18 +5,18 @@
 use std::{sync::Arc, time::Duration};
 
 use bytes::Bytes;
-use rtdb_effects::WallClock;
+use rtdb_effects::{Monotonic, WallClock};
+use rtdb_net::{NetStream, Network, dial_name, timeout};
 use rtdb_identity::{Trust, Usage, PeerPolicy};
 use rtdb_blob::Tag;
 use rtdb_store::register::{Pool, Tagged};
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
-use tokio::{io::{AsyncReadExt, AsyncWriteExt}, net::TcpStream};
-use tokio_rustls::{TlsConnector, rustls::pki_types::ServerName};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use rustls::{ClientConfig, pki_types::ServerName};
 
 use super::{Membership, PoolView};
 use crate::{
-    peer::Transport,
     peer_protocol::{read_frame, write_frame},
     rank::Candidate,
     records::{ControlRecords, MembershipSummaryRecord},
@@ -74,38 +74,33 @@ pub(super) enum Followed {
 }
 
 pub struct MembershipClient {
-    tls: TlsConnector,
+    network: Arc<dyn Network>,
+    tls: Arc<ClientConfig>,
     trust: Trust,
 }
 
 impl MembershipClient {
-    pub fn from_pem(cell: &str, pem: &[u8]) -> Result<Self> {
-        Self::new(cell, Trust::from_pem(pem, Arc::new(rtdb_log::keeper::subject::LogkeeperSubjectCodec))?)
-    }
-
-    pub fn new(cell: &str, trust: Trust) -> Result<Self> {
+    pub fn new(network: Arc<dyn Network>, cell: &str, trust: Trust) -> Result<Self> {
         let mut tls = trust.server_client_config(PeerPolicy::Cell(rtdb_value::names::CellName::try_from(cell.to_owned())?))?;
         tls.alpn_protocols.push(ALPN.to_vec());
-        Ok(Self { tls: TlsConnector::from(Arc::new(tls)), trust })
+        Ok(Self { network, tls: Arc::new(tls), trust })
     }
 
     pub(super) async fn follow(
         &self, pool: &Pool, target: &Candidate, current: Option<&PoolView>, wall: &dyn WallClock,
     ) -> Result<Followed> {
-        tokio::time::timeout(EXCHANGE_WITHIN, self.exchange(pool, target, current, wall)).await
-            .map_err(|_| unavailable("Membership exchange timed out"))?
+        timeout(self.network.monotonic().as_ref(), EXCHANGE_WITHIN, self.exchange(pool, target, current, wall)).await
+            .ok_or_else(|| unavailable("Membership exchange timed out"))?
     }
 
     async fn exchange(
         &self, pool: &Pool, target: &Candidate, current: Option<&PoolView>, wall: &dyn WallClock,
     ) -> Result<Followed> {
-        let tcp = TcpStream::connect(target.record.addr()).await.map_err(unavailable)?;
-        tcp.set_nodelay(true).map_err(unavailable)?;
+        let stream = dial_name(self.network.as_ref(), target.record.addr(), EXCHANGE_WITHIN).await.map_err(unavailable)?;
         let name = ServerName::try_from("rtdb-peer").expect("valid peer name");
-        let mut stream = self.tls.connect(name, tcp).await.map_err(unavailable)?;
-        let connection = stream.get_ref().1;
-        if connection.alpn_protocol() != Some(ALPN) { return Err(unavailable("Peer did not negotiate membership gossip")); }
-        let chain = connection.peer_certificates().ok_or_else(|| unavailable("Peer certificate is missing"))?;
+        let mut stream = stream.secure_client(name, self.tls.clone(), EXCHANGE_WITHIN).await.map_err(unavailable)?;
+        if stream.alpn_protocol() != Some(ALPN) { return Err(unavailable("Peer did not negotiate membership gossip")); }
+        let chain = stream.peer_chain().ok_or_else(|| unavailable("Peer certificate is missing"))?;
         let now = wall.now().as_millis().max(0);
         let peer = self.trust.verify(chain, wall.now().to_system_time().unwrap_or(std::time::UNIX_EPOCH), Usage::Server)?;
         if peer.scope.pool() != pool.as_str() || peer.node.to_string() != target.key.node.as_str()
@@ -146,8 +141,8 @@ async fn read_body(stream: &mut (impl tokio::io::AsyncRead + Unpin), bytes: u32)
     Ok(Bytes::from(body))
 }
 
-pub(crate) async fn serve(membership: &Membership, pool: &Pool, mut stream: impl Transport, wall: &dyn WallClock) {
-    let _ = tokio::time::timeout(EXCHANGE_WITHIN, async {
+pub(crate) async fn serve(membership: &Membership, pool: &Pool, mut stream: NetStream, wall: &dyn WallClock, monotonic: &dyn Monotonic) {
+    let _ = timeout(monotonic, EXCHANGE_WITHIN, async {
         let held: Option<Held> = read_frame(&mut stream, GOSSIP_PROTOCOL_ID).await?;
         let Some(view) = membership.pool(pool).filter(|view| view.refresh_by() > wall.now().as_millis().max(0)) else {
             return write_frame(&mut stream, GOSSIP_PROTOCOL_ID, &MembershipReply::Unavailable).await;
@@ -188,7 +183,6 @@ fn unavailable(error: impl std::fmt::Display) -> Anomaly {
 mod tests {
     use rtdb_identity::{Certified, NodeIdentity, PoolAddress, NodeSubject};
     use rtdb_identity::local::LocalAuthority;
-    use tokio::net::TcpListener;
     use tokio_util::sync::CancellationToken;
 
     use super::*;
@@ -205,7 +199,7 @@ mod tests {
     impl Handler for GossipNode {
         fn pool_membership(&self) -> Option<&Membership> { Some(&self.0) }
 
-        async fn handle(&self, _: Certified, _: Request, _: Box<dyn Transport>) {
+        async fn handle(&self, _: Certified, _: Request, _: NetStream) {
             panic!("Membership traffic must stay outside the authenticated peer handler");
         }
     }
@@ -227,7 +221,8 @@ mod tests {
         let pool = Pool::new("pool");
         let subject = NodeSubject { node: rtdb_value::names::NodeId::new(uuid::Uuid::new_v4()).unwrap(), scope: PoolAddress::new("cell", pool.as_str()).unwrap(), role: rtdb_identity::PoolRole::Member };
         let identity = NodeIdentity::obtain(&authority.caller(subject), authority.trust(), wall.now().to_system_time().unwrap()).await.unwrap();
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let network = Arc::new(rtdb_net::MemoryNetwork::new(rtdb_effects::system::monotonic()));
+        let listener = network.bind(rtdb_net::NetAddress::memory("node.test:7000")).await.unwrap();
         let now = wall.now().as_millis().max(0);
         let target_record = MemberRecord {
             node: rtdb_store::register::NodeId::new(identity.node().to_string()),
@@ -235,7 +230,7 @@ mod tests {
             zone: "a".into(),
             role: MemberRole::Node {
                 writer_key: identity.key_digest(),
-                addr: listener.local_addr().unwrap().to_string(),
+                addr: "node.test:7000".to_owned(),
                 peer_cache: None,
                 cache: None,
                 schemas: Default::default(),
@@ -247,7 +242,7 @@ mod tests {
         };
         let target = Candidate::of(target_record.clone());
         let registers = Registers::in_memory();
-        let client = MembershipClient::new("cell", authority.trust()).unwrap();
+        let client = MembershipClient::new(network.clone(), "cell", authority.trust()).unwrap();
         advertise(&registers, &pool, &target_record).await;
         for id in 0..512 {
             let other = MemberRecord { node: rtdb_store::register::NodeId::new(format!("other-{id}")), ..target_record.clone() };
@@ -256,7 +251,7 @@ mod tests {
         let node = Arc::new(GossipNode(Membership::default()));
         publish(&node, &registers, &pool, wall.as_ref()).await;
         let cancel = CancellationToken::new();
-        let serving = tokio::spawn(peer::serve(listener, identity, Arc::clone(&wall), node.clone(), cancel.clone()));
+        let serving = tokio::spawn(peer::serve(listener, network.monotonic().clone(), identity, Arc::clone(&wall), node.clone(), cancel.clone()));
 
         let Followed::Behind(summary) = client.follow(&pool, &target, None, wall.as_ref()).await.unwrap() else {
             panic!("a follower without a view reads the checkpoint from storage");

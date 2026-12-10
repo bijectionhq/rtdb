@@ -366,6 +366,7 @@ pub struct Agent {
 }
 
 pub struct AgentParts {
+    pub network: Arc<dyn rtdb_net::Network>,
     pub monotonic: Arc<dyn rtdb_effects::Monotonic>,
     pub wall: Arc<dyn rtdb_effects::WallClock>,
     pub identity: NodeIdentity,
@@ -381,7 +382,7 @@ pub struct AgentParts {
 
 impl Agent {
     pub fn new(parts: AgentParts) -> Result<Arc<Self>> {
-        let AgentParts { monotonic, wall, identity, registers, logs, databases, sources, attachments, addr, standing, options } = parts;
+        let AgentParts { network, monotonic, wall, identity, registers, logs, databases, sources, attachments, addr, standing, options } = parts;
         let pool = crate::peer::own_pool(&identity.scope())?;
         let writer_key: KeyDigest = identity.key().digest();
         let member = MemberNode::new(identity.node().to_string());
@@ -396,9 +397,9 @@ impl Agent {
         let cell_id = rtdb_store::register::Cell::new(identity.scope().cell.to_string());
         // A node's role cannot delete a disposed database's cell-scope registers; the control process disposes them.
         let register_disposal = Arc::new(ControlRegisterDisposal::new(
-            registers.clone(), crate::peer::Dialer::new(identity.clone(), CONTROL_DIAL, Arc::clone(&wall))?, Arc::clone(&wall),
+            registers.clone(), crate::peer::Dialer::new(network.clone(), identity.clone(), CONTROL_DIAL, Arc::clone(&wall))?, Arc::clone(&wall),
         ));
-        let membership_client = crate::membership::MembershipClient::new(cell_id.as_str(), identity.trust().clone())?;
+        let membership_client = crate::membership::MembershipClient::new(network.clone(), cell_id.as_str(), identity.trust().clone())?;
         let log = logs.pools.of(&pool)?;
         let disposal = Arc::new(DisposalRunner::new(
             Arc::clone(&wall), cell_id.clone(), pool.clone(), registers.clone(), log.clone(), databases.clone(),
@@ -413,7 +414,7 @@ impl Agent {
         let tenancies = Arc::new(crate::residency::Residency::new(usize::MAX, usize::MAX));
         let route_control = Arc::new(crate::control::ControlLifecycleClient::new(
             registers.control_records(),
-            crate::peer::Dialer::new(identity.clone(), crate::control::ACT_TIMEOUT, Arc::clone(&wall))?,
+            crate::peer::Dialer::new(network.clone(), identity.clone(), crate::control::ACT_TIMEOUT, Arc::clone(&wall))?,
             Arc::clone(&wall),
         ));
         let residency = Arc::new_cyclic(|me| {
@@ -436,7 +437,7 @@ impl Agent {
             )
         });
         let exit = CancellationToken::new();
-        let mover = Arc::new(Mover::new(identity, Arc::clone(&wall), residency.clone(), presence.clone(), options.drain_per_second, exit.clone())?);
+        let mover = Arc::new(Mover::new(network, identity, Arc::clone(&wall), residency.clone(), presence.clone(), options.drain_per_second, exit.clone())?);
         let pool_work = Arc::new(NodePoolDueWork::new(
             Arc::clone(&wall),
             cell_id.clone(),

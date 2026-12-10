@@ -6,11 +6,8 @@ use std::{
 };
 
 use futures::StreamExt as _;
-use rtdb_cell::{
-    database_handle::delivery::egress::{ConnectionEgress, EgressIo},
-    peer::Transport,
-};
-use rtdb_net::listen::Listening;
+use rtdb_cell::database_handle::delivery::egress::{ConnectionEgress, EgressIo};
+use rtdb_net::{NetStream, listen::Listening};
 use rtdb_value::error::{Anomaly, Result};
 use tokio::{io::{AsyncRead, AsyncWrite, ReadBuf}, sync::mpsc};
 use tokio_stream::wrappers::ReceiverStream;
@@ -26,7 +23,7 @@ pub struct ConnectionIngress {
 }
 
 impl ConnectionIngress {
-    pub fn serve(&self, stream: Box<dyn Transport>, origin: RequestOrigin) -> Result<()> {
+    pub fn serve(&self, stream: NetStream, origin: RequestOrigin) -> Result<()> {
         self.connections.try_send(ConnectionIo {
             stream: EgressIo::new(stream, Arc::new(ConnectionEgress::default())),
             cancellation: Box::pin(self.cancellation.clone().cancelled_owned()),
@@ -41,7 +38,7 @@ impl ConnectionIngress {
                 async move {
                     if let Ok(proof) = stream.connection_proof() {
                         let remote = stream.peer_addr().as_tcp();
-                        let _ = ingress.serve(Box::new(stream), RequestOrigin {
+                        let _ = ingress.serve(stream, RequestOrigin {
                             proof,
                             remote,
                             relayed: false,
@@ -81,7 +78,7 @@ impl Incoming {
 }
 
 struct ConnectionIo {
-    stream: EgressIo<Box<dyn Transport>>,
+    stream: EgressIo<NetStream>,
     cancellation: Pin<Box<dyn Future<Output = ()> + Send>>,
     origin: RequestOrigin,
 }

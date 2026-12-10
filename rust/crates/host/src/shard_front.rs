@@ -3,7 +3,7 @@
 //! a node that runs a shard writer or a follower dials it.
 //!
 //! There is no listener of its own: a shard peer's connection is one of the node's peer front ([`Request::ShardPort`]
-//! dispatched by `rtdb_edge::relay`), already mutually authenticated. This module decides who the caller is:
+//! dispatched by `rtdb_cell::peer::node`), already mutually authenticated. This module decides who the caller is:
 //!
 //! - the role comes only from the verified certificate ([`Certified::role`]): a [`PoolRole::Follower`] is a
 //!   [`CallerRole::Follower`] and a [`PoolRole::Member`] may be the writer of one shard;
@@ -20,8 +20,8 @@
 
 use std::{collections::BTreeMap, io, sync::{Arc, Mutex, OnceLock}};
 
-use rtdb_cell::peer::{Answer, Dialer, Request, Transport};
-use rtdb_edge::relay::{ShardPorts, ShardSession};
+use rtdb_cell::peer::{Answer, Dialer, Request};
+use rtdb_cell::peer::node::{ShardPorts, ShardSession};
 use rtdb_identity::{Certified, PoolRole};
 use rtdb_cell::shard_node::HomeDial;
 use rtdb_shard_api::{CallerRole, Dial, Duplex, ShardId, remote_home, serve_connection};
@@ -139,7 +139,7 @@ struct Session {
 
 #[async_trait::async_trait]
 impl ShardSession for Session {
-    async fn serve(self: Box<Self>, stream: Box<dyn Transport>) {
+    async fn serve(self: Box<Self>, stream: rtdb_net::NetStream) {
         if let Err(error) = serve_connection(self.endpoint, self.role, stream).await {
             tracing::debug!(%error, "A shard peer connection ended");
         }

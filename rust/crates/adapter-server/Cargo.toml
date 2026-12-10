@@ -8,6 +8,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+rtdb-net.workspace = true
 rtdb-typed.workspace = true
 arrow-array.workspace = true
 arrow-buffer.workspace = true

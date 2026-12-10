@@ -70,12 +70,12 @@ pub enum ReaderTarget {
     /// On this member, from the followed replica of the database.
     Replica(Arc<Attachment>),
     /// On the follower the pool placed the database's reads on, over the peer relay.
-    Peer(Box<dyn rtdb_cell::peer::Transport>),
+    Peer(rtdb_net::NetStream),
 }
 
 pub enum WriterTarget {
     Local { catalog: String, hold: Box<dyn Send + Sync> },
-    Peer(Box<dyn rtdb_cell::peer::Transport>),
+    Peer(rtdb_net::NetStream),
 }
 
 /// The database a read call is bound to.

@@ -45,7 +45,8 @@ use rtdb_cell::membership::{Membership, MembershipClient};
 use rtdb_edge::front::{FlightIngress, Front, PgwireIngress};
 use rtdb_edge::ingress::Ingress;
 use rtdb_cell::peer::advertised;
-use rtdb_edge::relay::{NodeActs, NodeHandler};
+use rtdb_cell::peer::node::{AdapterIngress, NodeHandler, ShardPorts};
+use rtdb_net::Network;
 use rtdb_cell::zone_peers;
 
 /// How long a node's drain may take: inside ECS's `stopTimeout = 90` (SPEC §5.5).
@@ -231,6 +232,7 @@ fn open_domain(
 }
 
 struct NodeSettings {
+    network: Arc<dyn Network>,
     effects: rtdb_effects::Effects,
     identity: NodeIdentity,
     /// The registers (`route/`, `name/`, `member/`, `due/`), opened from the deployment.
@@ -359,7 +361,10 @@ impl FlightIngress for PoolFlight {
         self.0.accept_pool_client(stream, remote)
     }
 
-    fn peer(&self, stream: Box<dyn rtdb_cell::peer::Transport>, proof: rtdb_crypto::ConnectionProof, remote: Option<SocketAddr>) -> Result<()> {
+}
+
+impl AdapterIngress for PoolFlight {
+    fn peer(&self, stream: rtdb_net::NetStream, proof: rtdb_crypto::ConnectionProof, remote: Option<SocketAddr>) -> Result<()> {
         self.0.accept_pool_relay(stream, proof, remote)
     }
 }
@@ -398,7 +403,7 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders)
         max_record_bytes: limits.max_record_bytes as u64,
     };
     let settings = NodeSettings {
-        effects, identity, registers, logs: logs.lifecycle_logs(), heads, standing, configuration, allocation_limit_bytes, memory,
+        effects, network, identity, registers, logs: logs.lifecycle_logs(), heads, standing, configuration, allocation_limit_bytes, memory,
         peer, client, client_tls, advertise_host, peer_cache, cache_dir, local_compaction, sources, agent, history_policy,
         pool_limits, shard_home,
     };
@@ -456,7 +461,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
     settings.heads.attach_pool_envelope(rtdb_cell::pool_envelope::PoolEnvelopeSource::new(
         pool.clone(), settings.pool_limits, Arc::clone(&membership), Arc::clone(effects.wall()),
     ));
-    let lifecycle_acts = Arc::new(PoolActs::new(&settings.identity, Arc::clone(effects.wall()))?);
+    let lifecycle_acts = Arc::new(PoolActs::new(settings.network.clone(), &settings.identity, Arc::clone(effects.wall()))?);
     let desk = Arc::new(LifecycleDesk::new(
         rtdb_store::register::Cell::new(settings.identity.scope().cell.to_string()),
         settings.registers.control_records(),
@@ -482,12 +487,12 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
         ingress: adapter.clone(),
         heads: Arc::clone(&settings.heads),
         successor: Some(Arc::new(rtdb_cell::handoff::HandToSuccessor::new(
-            &settings.identity, Arc::clone(&membership), Arc::clone(effects.wall()),
+            settings.network.clone(), &settings.identity, Arc::clone(&membership), Arc::clone(effects.wall()),
         )?)),
     };
     let control_lifecycle = Arc::new(rtdb_cell::control::ControlLifecycleClient::new(
         settings.registers.control_records(),
-        rtdb_cell::peer::Dialer::new(settings.identity.clone(), rtdb_cell::control::ACT_TIMEOUT, Arc::clone(effects.wall()))?,
+        rtdb_cell::peer::Dialer::new(settings.network.clone(), settings.identity.clone(), rtdb_cell::control::ACT_TIMEOUT, Arc::clone(effects.wall()))?,
         Arc::clone(effects.wall()),
     ));
     let placed = PlacedOptions { pool_data: Some(pool_data), control_lifecycle: Some(control_lifecycle), ..Default::default() };
@@ -539,12 +544,12 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
         }
     };
     let pgwire = server.primary_pgwire().map(|handle| Arc::new(PoolPgwire(handle.clone())) as Arc<dyn PgwireIngress>);
-    let flight = server.flight().map(|handle| Arc::new(PoolFlight(handle.clone())) as Arc<dyn FlightIngress>);
-    let peer = TcpListener::bind(settings.peer).await.map_err(io)?;
+    let flight = server.flight().map(|handle| Arc::new(PoolFlight(handle.clone())));
+    let peer = settings.network.bind(settings.peer.into()).await?;
     let client = TcpListener::bind(settings.client).await.map_err(io)?;
-    let peer_address = peer.local_addr().map_err(io)?;
+    let peer_address = peer.local_addr();
     let client_address = client.local_addr().map_err(io)?;
-    let addr = advertised(peer_address, settings.advertise_host.as_deref())?;
+    let addr = advertised(&peer_address, settings.advertise_host.as_deref())?;
     let registers = settings.registers.clone();
     let Supervision { mut driver, commands, lifecycle: host_lifecycle } = HostDriver::supervise();
     let cancellation = driver.cancellation();
@@ -568,6 +573,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
         agent_options.cache = Some(lifetime.hyphenated().to_string());
         if let Some(bind) = settings.peer_cache {
             let peer = PeerCache {
+                network: settings.network.clone(),
                 wall: Arc::clone(effects.wall()),
                 identity: &settings.identity, registers: settings.registers.clone(), membership: Some(Arc::clone(&membership)),
                 zone: agent_options.zone.clone(), settings: &peer_cache_settings, cache, lifetime, memory: &settings.memory,
@@ -577,10 +583,11 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
         }
     }
     let agent = Agent::new(AgentParts {
+        network: settings.network.clone(),
         monotonic: Arc::clone(effects.monotonic()),
         wall: Arc::clone(effects.wall()),
         identity: settings.identity.clone(), registers: settings.registers.clone(),
-        logs: settings.logs, databases, sources: settings.sources, attachments: Arc::new(server.node().clone()), addr, standing: settings.standing,
+        logs: settings.logs, databases, sources: settings.sources, attachments: Arc::new(server.node().clone()), addr: addr.clone(), standing: settings.standing,
         options: agent_options,
     })?;
     let _ = adapter.agent.set(Arc::downgrade(&agent));
@@ -594,7 +601,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
         };
         let monotonic = Arc::clone(effects.monotonic());
         driver.ready_with(Box::pin(async move {
-            let peer = peer_address.to_string();
+            let peer = addr;
             loop {
                 let record = registers.control_records().read_member(&pool, &node).await?;
                 if record.is_some_and(|record| record.addr() == peer && !record.draining()) {
@@ -608,7 +615,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
     driver.exit_on(agent.exit());
     driver.spawn(server_driver.run());
     { let agent = Arc::clone(&agent); let cancellation = cancellation.clone(); driver.spawn(async move { agent.run(cancellation).await; Ok(()) }); }
-    let front = Arc::new(Front { pool: pool.as_str().to_owned(), tls: settings.client_tls, pgwire, flight: flight.clone() });
+    let front = Arc::new(Front { pool: pool.as_str().to_owned(), tls: settings.client_tls, pgwire, flight: flight.clone().map(|flight| flight as Arc<dyn FlightIngress>) });
     driver.spawn(rtdb_edge::front::serve(client, front, cancellation.clone()));
     let heads = Arc::clone(&settings.heads);
     let roots_rotated = Arc::new(move |version| heads.roots_rotated(version));
@@ -619,7 +626,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
     // and starts and stops their writers (SHARD-v2 R4).
     let shard_node = match seated {
         Some(followers) => {
-            let dialer = rtdb_cell::peer::Dialer::new(settings.identity.clone(), SHARD_DIAL_WITHIN, Arc::clone(effects.wall()))?;
+            let dialer = rtdb_cell::peer::Dialer::new(settings.network.clone(), settings.identity.clone(), SHARD_DIAL_WITHIN, Arc::clone(effects.wall()))?;
             let home = Arc::new(crate::shard_front::PeerHome::new(Arc::downgrade(&agent), dialer));
             let host = Arc::new(rtdb_cell::shard_node::NodeSeatedHost::new(Arc::clone(&followers), home));
             let node = rtdb_cell::shard_node::NodeShards::new(settings.identity.node().to_string(), host, followers);
@@ -629,9 +636,9 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
         }
         None => None,
     };
-    let shard_ports = shard_front.clone().map(|front| front as Arc<dyn rtdb_edge::relay::ShardPorts>);
-    let handler = Arc::new(NodeHandler { node: Arc::clone(&agent) as Arc<dyn NodeActs>, shard_ports, flight, roots_rotated, membership });
-    driver.spawn(rtdb_cell::peer::serve(peer, settings.identity, Arc::clone(effects.wall()), handler, cancellation.clone()));
+    let shard_ports = shard_front.clone().map(|front| front as Arc<dyn ShardPorts>);
+    let handler = Arc::new(NodeHandler { node: agent.clone(), shard_ports, flight: flight.map(|flight| flight as Arc<dyn AdapterIngress>), roots_rotated, membership });
+    driver.spawn(rtdb_cell::peer::serve(peer, effects.monotonic().clone(), settings.identity, Arc::clone(effects.wall()), handler, cancellation.clone()));
     {
         let agent = Arc::clone(&agent);
         driver.drain_with(DRAIN_WITHIN, Box::pin(async move { let _ = agent.mover().drain().await; }));
@@ -655,10 +662,10 @@ const MEMBERSHIP_POLL: Duration = Duration::from_millis(100);
 /// by SNI, and learns pool membership from authenticated servers using only the cell CA's trust anchors.
 pub(crate) async fn start_ingress(sections: IngressSections, providers: IngressProviders) -> Result<(HostHandle, HostDriver)> {
     let IngressSections { cell, listeners: listen_addrs, options } = sections;
-    let IngressProviders { effects, trust, registers: store, network: _network, observers: _observers } = providers;
+    let IngressProviders { effects, trust, registers: store, network, observers: _observers } = providers;
     let wall = Arc::clone(effects.wall());
     let registers = Registers::new(store);
-    let membership_client = MembershipClient::new(cell.as_str(), trust)?;
+    let membership_client = MembershipClient::new(network, cell.as_str(), trust)?;
     let router = CellRouter::new(registers.clone(), cell, options.route_ttl, None, Arc::clone(&wall));
     let membership = Arc::clone(router.membership());
     let seats = rtdb_cell::head_access::SeatView::default();
@@ -702,6 +709,7 @@ fn io(error: std::io::Error) -> Anomaly { Anomaly::from_code(crate::errors::MULT
 
 /// What one process brings to its zone's peer cache.
 pub(crate) struct PeerCache<'a> {
+    pub(crate) network: Arc<dyn Network>,
     pub(crate) wall: Arc<dyn rtdb_effects::WallClock>,
     pub(crate) identity: &'a NodeIdentity,
     pub(crate) registers: Registers,
@@ -732,7 +740,7 @@ pub(crate) async fn join(peer: PeerCache<'_>, cancellation: CancellationToken, t
         let reader = Arc::clone(&membership);
         let registers = peer.registers;
         let pool = pool.clone();
-        let client = MembershipClient::new(&peer.identity.scope().cell, peer.identity.trust().clone())?;
+        let client = MembershipClient::new(peer.network.clone(), &peer.identity.scope().cell, peer.identity.trust().clone())?;
         let id = peer.identity.node().to_string();
         let wall = Arc::clone(&peer.wall);
         let cancellation = cancellation.clone();
@@ -749,7 +757,7 @@ pub(crate) async fn join(peer: PeerCache<'_>, cancellation: CancellationToken, t
     }
     let server = peer.identity.server_config(admitted())?;
     let listener = TcpListener::bind(peer.bind).await.map_err(peer_cache_io)?;
-    let advertised = advertised(listener.local_addr().map_err(peer_cache_io)?, peer.advertise_host)?;
+    let advertised = advertised(&listener.local_addr().map_err(peer_cache_io)?.into(), peer.advertise_host)?;
     if advertised.parse::<SocketAddr>().is_err() {
         tracing::warn!(%advertised, "The peer cache is advertised by name; zone peers reach only IP:PORT addresses");
     }

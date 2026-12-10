@@ -4,35 +4,21 @@
 
 use std::sync::Arc;
 
-use crate::front::FlightIngress;
-
 use rtdb_identity::Certified;
-use logkeeper_contract::{HeadVersion, KeyDigest};
+use logkeeper_contract::HeadVersion;
 use rtdb_value::error::{Anomaly, Result};
-
-use rtdb_cell::lifecycle::acts::LifecycleActs;
-use rtdb_cell::peer::{self, Answer, Handler, Request, Transport, Verdict};
-use tokio::io::{AsyncRead, AsyncWrite};
 use rtdb_value::coord::DatabaseId;
+use rtdb_net::NetStream;
 
-/// What the node's end of the peer protocol asks of the node: its pool's handovers, its drain and the cell's acts.
-#[async_trait::async_trait]
-pub trait NodeActs: Send + Sync {
-    /// The lifecycle acts the control process's desk dispatches to this node.
-    fn acts(&self) -> &Arc<LifecycleActs>;
-    /// Whether `peer` is a current node of this pool.
-    async fn admits_pool_node(&self, peer: &Certified) -> bool;
-    async fn move_to(&self, db_id: DatabaseId, to: &str) -> Result<()>;
-    async fn park(&self, db_id: DatabaseId) -> Result<()>;
-    /// A planned move's second half: seal the head to this node and serve.
-    async fn take_over(&self, db_id: DatabaseId) -> Result<Verdict>;
-    /// An adapter handoff's successor seal, expecting head version `handed`.
-    async fn seal_handoff(&self, db_id: DatabaseId, handed: HeadVersion, last_writer: KeyDigest) -> Result<Verdict>;
-    async fn resolve_family_member(
-        &self, member: DatabaseId, issuer: DatabaseId, position: u64,
+use crate::peer::{self, Answer, Handler, Request};
+
+pub trait AdapterIngress: Send + Sync {
+    fn peer(
+        &self,
+        stream: NetStream,
+        proof: rtdb_crypto::ConnectionProof,
+        client_addr: Option<std::net::SocketAddr>,
     ) -> Result<()>;
-    /// Moves every database away, as `SIGTERM` does.
-    async fn drain(&self);
 }
 
 /// The node's front for shard peers (SHARD-v2 R4): the node that holds a database's home admits a shard writer or a
@@ -47,29 +33,29 @@ pub trait ShardPorts: Send + Sync {
 /// One admitted shard peer: it serves its connection until the peer closes it.
 #[async_trait::async_trait]
 pub trait ShardSession: Send {
-    async fn serve(self: Box<Self>, stream: Box<dyn Transport>);
+    async fn serve(self: Box<Self>, stream: NetStream);
 }
 
 pub struct NodeHandler {
-    pub node: Arc<dyn NodeActs>,
+    pub node: Arc<crate::agent::Agent>,
     /// The shard peer front; `None` where the node serves no database of more than one shard (N = 1 holds none).
     pub shard_ports: Option<Arc<dyn ShardPorts>>,
-    pub flight: Option<Arc<dyn FlightIngress>>,
+    pub flight: Option<Arc<dyn AdapterIngress>>,
     pub roots_rotated: Arc<dyn Fn(u64) + Send + Sync>,
-    pub membership: Arc<rtdb_cell::membership::Membership>,
+    pub membership: Arc<crate::membership::Membership>,
 }
 
 #[async_trait::async_trait]
 impl Handler for NodeHandler {
-    fn pool_membership(&self) -> Option<&rtdb_cell::membership::Membership> { Some(&self.membership) }
+    fn pool_membership(&self) -> Option<&crate::membership::Membership> { Some(&self.membership) }
 
-    async fn handle(&self, peer: Certified, request: Request, mut stream: Box<dyn Transport>) {
+    async fn handle(&self, peer: Certified, request: Request, mut stream: NetStream) {
         let answer = match request {
-            Request::Move { db_id, to: Some(to) } => done(self.node.move_to(db_id, &to).await),
-            Request::Move { db_id, to: None } => done(self.node.park(db_id).await),
+            Request::Move { db_id, to: Some(to) } => done(self.node.mover().move_to(db_id, &to).await),
+            Request::Move { db_id, to: None } => done(self.node.residency().park(db_id).await),
             // Only a node of this pool hands a database over; the activation itself re-reads the head.
             Request::Takeover { db_id } if self.node.admits_pool_node(&peer).await => {
-                match self.node.take_over(db_id).await {
+                match self.node.residency().wake(db_id, crate::agent::residency::WakeKind::Takeover).await {
                     Ok(verdict) => Answer::Verdict(verdict),
                     Err(error) => Answer::refused(&error),
                 }
@@ -78,7 +64,7 @@ impl Handler for NodeHandler {
             // As a takeover: only a node of this pool seals over a handoff here; the seal itself re-reads the head.
             Request::SealHandoff { db_id, handed, last_writer } if self.node.admits_pool_node(&peer).await => {
                 let (handed, last_writer) = (HeadVersion(handed), last_writer);
-                match self.node.seal_handoff(db_id, handed, last_writer).await {
+                match self.node.residency().seal_handoff(db_id, handed, last_writer).await {
                     Ok(verdict) => Answer::Verdict(verdict),
                     Err(error) => Answer::refused(&error),
                 }
@@ -87,7 +73,7 @@ impl Handler for NodeHandler {
             Request::ResolveFamily { member, issuer, position } => done(self.node.resolve_family_member(member, issuer, position).await),
             Request::Drain => {
                 let node = Arc::clone(&self.node);
-                tokio::spawn(async move { node.drain().await; });
+                tokio::spawn(async move { let _ = node.mover().drain().await; });
                 Answer::Done
             }
             // Control dispatches any act or read; a same-pool node forwards only pool-hosted acts and reads.
@@ -148,7 +134,7 @@ impl Handler for NodeHandler {
 pub struct FollowerHandler {
     /// Admits the follower's pool's current nodes.
     pub pool_nodes: Arc<dyn PoolNodes>,
-    pub flight: Option<Arc<dyn FlightIngress>>,
+    pub flight: Option<Arc<dyn AdapterIngress>>,
     pub roots_rotated: Arc<dyn Fn(u64) + Send + Sync>,
     /// The relayed reads in flight, and whether the follower still takes new ones.
     pub relays: Arc<FollowerRelays>,
@@ -222,44 +208,6 @@ impl Drop for RelayPermit {
     fn drop(&mut self) { self.0.release(); }
 }
 
-/// A relayed read's stream, holding its [`RelayPermit`] for as long as the Flight server serves it.
-struct Permitted {
-    stream: Box<dyn Transport>,
-    _permit: RelayPermit,
-}
-
-impl AsyncRead for Permitted {
-    fn poll_read(
-        mut self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>, buf: &mut tokio::io::ReadBuf<'_>,
-    ) -> std::task::Poll<std::io::Result<()>> {
-        std::pin::Pin::new(&mut self.stream).poll_read(cx, buf)
-    }
-}
-
-impl AsyncWrite for Permitted {
-    fn poll_write(
-        mut self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>, buf: &[u8],
-    ) -> std::task::Poll<std::io::Result<usize>> {
-        std::pin::Pin::new(&mut self.stream).poll_write(cx, buf)
-    }
-
-    fn poll_flush(mut self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>) -> std::task::Poll<std::io::Result<()>> {
-        std::pin::Pin::new(&mut self.stream).poll_flush(cx)
-    }
-
-    fn poll_shutdown(mut self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>) -> std::task::Poll<std::io::Result<()>> {
-        std::pin::Pin::new(&mut self.stream).poll_shutdown(cx)
-    }
-
-    fn poll_write_vectored(
-        mut self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>, bufs: &[std::io::IoSlice<'_>],
-    ) -> std::task::Poll<std::io::Result<usize>> {
-        std::pin::Pin::new(&mut self.stream).poll_write_vectored(cx, bufs)
-    }
-
-    fn is_write_vectored(&self) -> bool { self.stream.is_write_vectored() }
-}
-
 /// Whether a peer is a current node of the follower's pool, by its member record.
 #[async_trait::async_trait]
 pub trait PoolNodes: Send + Sync {
@@ -268,7 +216,7 @@ pub trait PoolNodes: Send + Sync {
 
 #[async_trait::async_trait]
 impl Handler for FollowerHandler {
-    async fn handle(&self, peer: Certified, request: Request, mut stream: Box<dyn Transport>) {
+    async fn handle(&self, peer: Certified, request: Request, mut stream: NetStream) {
         let answer = match request {
             // Only a current node of this pool relays a read here, under its client's own credentials, and only while
             // the follower admits: a draining one refuses, and the node relays to the next follower or reads itself.
@@ -280,7 +228,7 @@ impl Handler for FollowerHandler {
                         return;
                     };
                     if peer::write_frame(&mut stream, &Answer::AdapterReady).await.is_ok() {
-                        let _ = flight.peer(Box::new(Permitted { stream, _permit: permit }), proof, client_addr);
+                        let _ = flight.peer(stream.with_guard(permit), proof, client_addr);
                     }
                     return;
                 }
@@ -310,32 +258,11 @@ fn done(result: Result<()>) -> Answer {
     }
 }
 
-#[async_trait::async_trait]
-impl NodeActs for rtdb_cell::agent::Agent {
-    fn acts(&self) -> &Arc<LifecycleActs> { rtdb_cell::agent::Agent::acts(self) }
-    async fn admits_pool_node(&self, peer: &Certified) -> bool { rtdb_cell::agent::Agent::admits_pool_node(self, peer).await }
-    async fn move_to(&self, db_id: DatabaseId, to: &str) -> Result<()> { self.mover().move_to(db_id, to).await }
-    async fn park(&self, db_id: DatabaseId) -> Result<()> { self.residency().park(db_id).await }
-    async fn take_over(&self, db_id: DatabaseId) -> Result<Verdict> { self.residency().wake(db_id, rtdb_cell::agent::residency::WakeKind::Takeover).await }
-
-    async fn seal_handoff(&self, db_id: DatabaseId, handed: HeadVersion, last_writer: KeyDigest) -> Result<Verdict> {
-        self.residency().seal_handoff(db_id, handed, last_writer).await
-    }
-
-    async fn resolve_family_member(
-        &self, member: DatabaseId, issuer: DatabaseId, position: u64,
-    ) -> Result<()> {
-        rtdb_cell::agent::Agent::resolve_family_member(self, member, issuer, position).await
-    }
-
-    async fn drain(&self) { self.mover().drain().await; }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn pending<F: Future>(future: &mut std::pin::Pin<Box<F>>) -> bool {
+    fn pending<F: std::future::Future>(future: &mut std::pin::Pin<Box<F>>) -> bool {
         future.as_mut().poll(&mut std::task::Context::from_waker(std::task::Waker::noop())).is_pending()
     }
 
@@ -371,7 +298,8 @@ mod tests {
     async fn a_relayed_read_holds_its_permit_until_its_stream_closes() {
         let relays = FollowerRelays::new();
         let (near, _far) = tokio::io::duplex(64);
-        let permitted = Permitted { stream: Box::new(near), _permit: relays.admit().unwrap() };
+        let permitted = NetStream::plain(near, rtdb_net::NetAddress::memory("peer"), rtdb_effects::system::monotonic())
+            .with_guard(relays.admit().unwrap());
         relays.close();
         assert_eq!(relays.admission(), RelayAdmission::Draining { in_flight: 1 });
         drop(permitted);

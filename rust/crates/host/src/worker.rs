@@ -33,7 +33,7 @@ const DEFAULT_WORKER_CACHE_BYTES: u64 = 1 << 30;
 /// (Pass C §3.3, I05-37; Pass O §3.1).
 pub(crate) async fn start_worker(sections: WorkerSections, providers: WorkerProviders) -> Result<(HostHandle, HostDriver)> {
     let WorkerSections { configuration, memory, listen, advertise_host, zone, peer_cache: peer_cache_bind, member_ttl } = sections;
-    let WorkerProviders { effects, identity, certification, registers: store, storage, network: _network, observers: _observers } = providers;
+    let WorkerProviders { effects, identity, certification, registers: store, storage, network, observers: _observers } = providers;
     let pool = rtdb_cell::peer::own_pool(&identity.scope())?;
     let node_id = identity.node().to_string();
     let node = NodeId::new(node_id.clone());
@@ -66,7 +66,7 @@ pub(crate) async fn start_worker(sections: WorkerSections, providers: WorkerProv
         }
     };
     let listening = listener.local_addr().map_err(io)?;
-    let addr = rtdb_cell::peer::advertised(listening, advertise_host.as_deref())?;
+    let addr = rtdb_cell::peer::advertised(&listening.into(), advertise_host.as_deref())?;
     let Supervision { mut driver, commands, lifecycle } = HostDriver::supervise();
     let cancellation = driver.cancellation();
     let (mut cache, mut peer_cache) = (None, None);
@@ -75,6 +75,7 @@ pub(crate) async fn start_worker(sections: WorkerSections, providers: WorkerProv
         cache = Some(lifetime.hyphenated().to_string());
         if let Some(bind) = peer_cache_bind {
             let peer = PeerCache {
+                network: network.clone(),
                 wall: Arc::clone(effects.wall()),
                 identity: &identity,
                 registers: registers.clone(),

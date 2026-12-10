@@ -20,15 +20,12 @@ use rtdb_identity::{CONTROL_POOL, Certified, NodeIdentity, PoolAddress, Usage, P
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncWrite};
-use tokio::net::{TcpListener, TcpStream};
-use tokio_rustls::rustls::{pki_types::ServerName, server::Acceptor};
-use tokio_rustls::{LazyConfigAcceptor, TlsConnector};
+use rustls::{ClientConfig, pki_types::ServerName};
+use rtdb_net::{Acceptance, BoundListener, Hello, NetAddress, NetStream, Network, dial_name, timeout};
+use rtdb_net::listen::{AcceptConfig, AcceptMetrics, ListenerMode, Listening};
 use tokio_util::sync::CancellationToken;
-use tokio_util::task::TaskTracker;
 
-/// Any byte stream a splice can run over.
-pub trait Transport: AsyncRead + AsyncWrite + Unpin + Send {}
-impl<T: AsyncRead + AsyncWrite + Unpin + Send> Transport for T {}
+pub mod node;
 
 /// Protocol identifier carried on cell peer frames (`peer_protocol`).
 const CELL_PEER_PROTOCOL: &str = "rtdb.peer.cell.v1";
@@ -72,7 +69,8 @@ pub fn own_cell(scope: &PoolAddress) -> rtdb_store::register::Cell {
     rtdb_store::register::Cell::new(scope.cell.as_str())
 }
 
-pub fn advertised(bound: SocketAddr, host: Option<&str>) -> Result<String> {
+pub fn advertised(bound: &NetAddress, host: Option<&str>) -> Result<String> {
+    let NetAddress::Tcp(bound) = bound else { return Ok(bound.to_string()) };
     let invalid = || Anomaly::from_code(crate::errors::ADVERTISE, "A wildcard listener needs a routable advertised IP or DNS name");
     match host {
         None if !bound.ip().is_unspecified() => Ok(bound.to_string()),
@@ -210,70 +208,64 @@ pub async fn read_frame<T: for<'de> Deserialize<'de>>(stream: &mut (impl AsyncRe
 /// Dials peers with this process's certificate.
 #[derive(Clone)]
 pub struct Dialer {
-    connector: TlsConnector,
+    network: Arc<dyn Network>,
+    config: Arc<ClientConfig>,
     identity: NodeIdentity,
     timeout: Duration,
     wall: Arc<dyn WallClock>,
 }
 
-pub type PeerStream = tokio_rustls::client::TlsStream<TcpStream>;
-
 impl Dialer {
     /// Peers outside this process's cell fail the handshake.
-    pub fn new(identity: NodeIdentity, timeout: Duration, wall: Arc<dyn WallClock>) -> Result<Self> {
+    pub fn new(network: Arc<dyn Network>, identity: NodeIdentity, timeout: Duration, wall: Arc<dyn WallClock>) -> Result<Self> {
         let config = identity.client_config(PeerPolicy::Cell(identity.scope().cell))?;
-        Ok(Self { connector: TlsConnector::from(config), identity, timeout, wall })
+        Ok(Self { network, config, identity, timeout, wall })
     }
 
     pub fn identity(&self) -> &NodeIdentity { &self.identity }
 
     /// A verified channel to `addr`, and the identity its certificate names.
-    pub async fn dial(&self, addr: &str) -> Result<(PeerStream, Certified)> {
-        tokio::time::timeout(self.timeout, async {
-            let tcp = TcpStream::connect(addr).await.map_err(io)?;
-            let _ = tcp.set_nodelay(true);
+    pub async fn dial(&self, addr: &str) -> Result<(NetStream, Certified)> {
+        self.dial_with(addr, self.config.clone()).await
+    }
+
+    async fn dial_with(&self, addr: &str, config: Arc<ClientConfig>) -> Result<(NetStream, Certified)> {
+        timeout(self.network.monotonic().as_ref(), self.timeout, async {
+            let stream = dial_name(self.network.as_ref(), addr, self.timeout).await?;
             let name = ServerName::try_from(PEER_SERVER_NAME).expect("a valid server name");
-            let stream = self.connector.connect(name, tcp).await.map_err(io)?;
-            let chain = stream.get_ref().1.peer_certificates().ok_or_else(unauthenticated)?.to_vec();
+            let stream = stream.secure_client(name, config, self.timeout).await?;
+            let chain = stream.peer_chain().ok_or_else(unauthenticated)?;
             let now = self.wall.now().to_system_time().unwrap_or(std::time::UNIX_EPOCH);
-            let peer = self.identity.peer(&chain, now, Usage::Server)?;
+            let peer = self.identity.peer(chain, now, Usage::Server)?;
             if peer.scope.cell != self.identity.scope().cell { return Err(unauthenticated()); }
             Ok((stream, peer))
-        }).await.map_err(|_| unreachable(addr))?
+        }).await.ok_or_else(|| unreachable(addr))?
     }
 
     /// An HTTP/2 channel to the control process at `addr`, for the operator's `rtdb.admin.v1` grant-root
     /// administration: offered ALPN `h2`, which the control listener accepts only from a certificate of its own cell's
     /// control pool. Refused unless this dialer holds a control-pool identity and the peer is the cell's control
     /// process and agreed to `h2`.
-    pub async fn dial_operator_http2(&self, addr: &str) -> Result<PeerStream> {
+    pub async fn dial_operator_http2(&self, addr: &str) -> Result<NetStream> {
         if !self.identity.scope().is_control() {
             return Err(unauthenticated());
         }
         let mut config = self.identity.client_config(PeerPolicy::Cell(self.identity.scope().cell))?;
         Arc::make_mut(&mut config).alpn_protocols = vec![b"h2".to_vec()];
-        let connector = TlsConnector::from(config);
-        tokio::time::timeout(self.timeout, async {
-            let tcp = TcpStream::connect(addr).await.map_err(io)?;
-            let _ = tcp.set_nodelay(true);
-            let name = ServerName::try_from(PEER_SERVER_NAME).expect("a valid server name");
-            let stream = connector.connect(name, tcp).await.map_err(io)?;
-            let chain = stream.get_ref().1.peer_certificates().ok_or_else(unauthenticated)?.to_vec();
-            let now = self.wall.now().to_system_time().unwrap_or(std::time::UNIX_EPOCH);
-            let peer = self.identity.peer(&chain, now, Usage::Server)?;
-            if !admits_operator_http2(&peer.scope, &self.identity.scope()) || stream.get_ref().1.alpn_protocol() != Some(b"h2") {
-                return Err(unauthenticated());
-            }
-            Ok(stream)
-        }).await.map_err(|_| unreachable(addr))?
+        let (stream, peer) = self.dial_with(addr, config).await?;
+        if !admits_operator_http2(&peer.scope, &self.identity.scope()) || stream.alpn_protocol() != Some(b"h2") {
+            return Err(unauthenticated());
+        }
+        Ok(stream)
     }
 
     /// Sends one request and reads its answer.
-    pub async fn request(&self, addr: &str, request: &Request) -> Result<(Answer, PeerStream, Certified)> {
+    pub async fn request(&self, addr: &str, request: &Request) -> Result<(Answer, NetStream, Certified)> {
         let (mut stream, peer) = self.dial(addr).await?;
-        write_frame(&mut stream, request).await?;
-        let answer = tokio::time::timeout(REQUEST_WITHIN.max(self.timeout), read_frame(&mut stream)).await
-            .map_err(|_| unreachable(addr))??;
+        let answer = timeout(self.network.monotonic().as_ref(), REQUEST_WITHIN.max(self.timeout), async {
+            write_frame(&mut stream, request).await?;
+            read_frame(&mut stream).await
+        }).await.ok_or_else(|| unreachable(addr))??;
         Ok((answer, stream, peer))
     }
 
@@ -299,9 +291,9 @@ impl Dialer {
 /// What a process does with one verified request.
 #[async_trait::async_trait]
 pub trait Handler: Send + Sync + 'static {
-    async fn handle(&self, peer: Certified, request: Request, stream: Box<dyn Transport>);
+    async fn handle(&self, peer: Certified, request: Request, stream: NetStream);
 
-    fn operator_http2(&self) -> Option<&tokio::sync::mpsc::Sender<Box<dyn Transport>>> { None }
+    fn operator_http2(&self) -> Option<&tokio::sync::mpsc::Sender<NetStream>> { None }
 
     fn pool_membership(&self) -> Option<&crate::membership::Membership> { None }
 }
@@ -312,7 +304,12 @@ fn admits_operator_http2(own: &PoolAddress, peer: &PoolAddress) -> bool {
 
 /// Accepts peers until cancelled. The membership ALPN serves only the node's published view.
 pub async fn serve(
-    listener: TcpListener, identity: NodeIdentity, wall: Arc<dyn WallClock>, handler: Arc<dyn Handler>, cancellation: CancellationToken,
+    listener: Box<dyn BoundListener>,
+    monotonic: Arc<dyn rtdb_effects::Monotonic>,
+    identity: NodeIdentity,
+    wall: Arc<dyn WallClock>,
+    handler: Arc<dyn Handler>,
+    cancellation: CancellationToken,
 ) -> Result<()> {
     let mut tls = identity.server_config(PeerPolicy::Cell(identity.scope().cell))?;
     if identity.scope().is_control() && handler.operator_http2().is_some() {
@@ -323,73 +320,62 @@ pub async fn serve(
         config.alpn_protocols.push(crate::membership::gossip::ALPN.to_vec());
         Some(Arc::new(config))
     } else { None };
-    let gossip_slots = Arc::new(tokio::sync::Semaphore::new(64));
-    let pool = rtdb_store::register::Pool::new(identity.scope().pool());
-    let tasks = TaskTracker::new();
-    loop {
-        let (tcp, _) = tokio::select! {
-            biased;
-            _ = cancellation.cancelled() => break,
-            accepted = listener.accept() => match accepted { Ok(accepted) => accepted, Err(_) => continue },
+    let choose = move |hello: &Hello<'_>| {
+        let config = match &gossip_tls {
+            Some(config) if hello.alpn.contains(&crate::membership::gossip::ALPN) => config,
+            _ => &tls,
         };
-        let _ = tcp.set_nodelay(true);
-        let tls = tls.clone();
-        let gossip_tls = gossip_tls.clone();
-        let gossip_slots = gossip_slots.clone();
-        let identity = identity.clone();
-        let wall = Arc::clone(&wall);
-        let handler = Arc::clone(&handler);
-        let pool = pool.clone();
-        let cancellation = cancellation.child_token();
-        tasks.spawn(async move {
-            let accepted = async {
-                let hello = tokio::time::timeout(REQUEST_WITHIN, LazyConfigAcceptor::new(Acceptor::default(), tcp))
-                    .await.map_err(|_| unauthenticated())?.map_err(io)?;
-                if let Some(config) = gossip_tls
-                    && hello.client_hello().alpn().is_some_and(|mut protocols| protocols.any(|p| p == crate::membership::gossip::ALPN))
-                    && let Some(membership) = handler.pool_membership()
+        Ok(config.clone())
+    };
+    let listening = Listening::new(
+        listener,
+        ListenerMode::Tls { acceptance: Acceptance::ByHello(Arc::new(choose)), alpn_protocols: Vec::new() },
+        AcceptConfig { handshake_timeout: REQUEST_WITHIN, ..Default::default() },
+        Arc::new(AcceptMetrics::default()),
+        monotonic.clone(),
+        cancellation,
+    );
+    let gossip_slots = Arc::new(tokio::sync::Semaphore::new(64));
+    let pool = Pool::new(identity.scope().pool());
+    listening.run(move |mut stream| {
+        let (identity, wall, handler) = (identity.clone(), wall.clone(), handler.clone());
+        let (pool, gossip_slots, monotonic) = (pool.clone(), gossip_slots.clone(), monotonic.clone());
+        async move {
+            if stream.alpn_protocol() == Some(crate::membership::gossip::ALPN) {
+                if let Some(membership) = handler.pool_membership()
+                    && let Ok(_slot) = gossip_slots.try_acquire()
                 {
-                    if let Ok(_slot) = gossip_slots.try_acquire() {
-                        let serve = async {
-                            if let Ok(Ok(stream)) = tokio::time::timeout(REQUEST_WITHIN, hello.into_stream(config)).await {
-                                crate::membership::gossip::serve(membership, &pool, stream, wall.as_ref()).await;
-                            }
-                        };
-                        let _ = cancellation.run_until_cancelled(serve).await;
-                    }
-                    return Ok(None);
+                    crate::membership::gossip::serve(membership, &pool, stream, wall.as_ref(), monotonic.as_ref()).await;
                 }
-                let mut stream = tokio::time::timeout(REQUEST_WITHIN, hello.into_stream(tls))
-                    .await.map_err(|_| unauthenticated())?.map_err(io)?;
-                let chain = stream.get_ref().1.peer_certificates().ok_or_else(unauthenticated)?.to_vec();
+                return;
+            }
+            let accepted = async {
+                let chain = stream.peer_chain().ok_or_else(unauthenticated)?;
                 let now = wall.now().to_system_time().unwrap_or(std::time::UNIX_EPOCH);
-                let peer = identity.peer(&chain, now, Usage::Client)?;
+                let peer = identity.peer(chain, now, Usage::Client)?;
                 if peer.scope.cell != identity.scope().cell { return Err(unauthenticated()); }
-                if stream.get_ref().1.alpn_protocol() == Some(b"h2") {
+                if stream.alpn_protocol() == Some(b"h2") {
                     if admits_operator_http2(&identity.scope(), &peer.scope)
                         && let Some(incoming) = handler.operator_http2()
                     {
-                        let _ = incoming.try_send(Box::new(stream));
+                        let _ = incoming.try_send(stream);
                     }
-                    return Ok(None);
+                    return Ok(());
                 }
-                let request: Request = tokio::time::timeout(REQUEST_WITHIN, read_frame(&mut stream)).await.map_err(|_| unauthenticated())??;
+                let request: Request = timeout(monotonic.as_ref(), REQUEST_WITHIN, read_frame(&mut stream))
+                    .await.ok_or_else(unauthenticated)??;
                 if !admits(&identity.scope(), &peer, &request) {
                     let refusal = Anomaly::from_code(crate::errors::PEER_SCOPE, "This peer's pool may not send this request");
-                    write_frame(&mut stream, &Answer::refused(&refusal)).await?;
-                    return Ok(None);
+                    return write_frame(&mut stream, &Answer::refused(&refusal)).await;
                 }
-                Ok::<_, Anomaly>(Some((peer, request, stream)))
+                handler.handle(peer, request, stream).await;
+                Ok::<_, Anomaly>(())
             };
-            if let Ok(Some((peer, request, stream))) = accepted.await {
-                let boxed: Box<dyn Transport> = Box::new(stream);
-                cancellation.run_until_cancelled(handler.handle(peer, request, boxed)).await;
+            if let Err(error) = accepted.await {
+                tracing::debug!(code = %error.code, "Peer connection refused");
             }
-        });
-    }
-    tasks.close();
-    tasks.wait().await;
-    Ok(())
+        }
+    }, |_| async {}).await
 }
 
 pub fn unauthenticated() -> Anomaly {
@@ -409,16 +395,6 @@ pub fn unreachable(addr: &str) -> Anomaly {
             rtdb_value::error::Kind::Unavailable(rtdb_value::error::UnavailableKind::PeerIo),
         ),
         format!("{addr} is unreachable"),
-    )
-}
-
-pub(crate) fn io(error: std::io::Error) -> Anomaly {
-    Anomaly::from_code(
-        rtdb_value::error::Code::new(
-            "rtdb.cell/peer-io",
-            rtdb_value::error::Kind::Unavailable(rtdb_value::error::UnavailableKind::PeerIo),
-        ),
-        error.to_string(),
     )
 }
 
@@ -565,11 +541,11 @@ mod tests {
 
     #[test]
     fn wildcard_listeners_advertise_a_reachable_address_and_bound_port() {
-        let bound = "0.0.0.0:5432".parse().unwrap();
-        assert!(advertised(bound, None).is_err());
-        assert!(advertised(bound, Some("0.0.0.0")).is_err());
-        assert_eq!(advertised(bound, Some("keeper.cell.internal")).unwrap(), "keeper.cell.internal:5432");
-        assert_eq!(advertised(bound, Some("fd00::7")).unwrap(), "[fd00::7]:5432");
+        let bound: NetAddress = "0.0.0.0:5432".parse().unwrap();
+        assert!(advertised(&bound, None).is_err());
+        assert!(advertised(&bound, Some("0.0.0.0")).is_err());
+        assert_eq!(advertised(&bound, Some("keeper.cell.internal")).unwrap(), "keeper.cell.internal:5432");
+        assert_eq!(advertised(&bound, Some("fd00::7")).unwrap(), "[fd00::7]:5432");
     }
 
     #[tokio::test]
@@ -583,4 +559,51 @@ mod tests {
         let err = read_frame::<Request>(&mut rx).await.unwrap_err();
         assert_eq!(err.code.name, "rtdb.peer/protocol-mismatch");
     }
+    #[derive(Default)]
+    struct GossipOnly(crate::membership::Membership);
+
+    #[async_trait::async_trait]
+    impl Handler for GossipOnly {
+        fn pool_membership(&self) -> Option<&crate::membership::Membership> { Some(&self.0) }
+
+        async fn handle(&self, _: Certified, _: Request, _: NetStream) {
+            panic!("The transport must refuse this request before dispatch");
+        }
+    }
+
+    #[tokio::test]
+    async fn only_gossip_negotiates_without_a_client_certificate() {
+        let wall = rtdb_effects::system::wall();
+        let authority = rtdb_identity::local::LocalAuthority::new(
+            wall.clone(), Duration::from_secs(60), rtdb_identity::UrnSubjectCodec::rtdb(),
+        ).unwrap();
+        let cell = PoolAddress::new("cell-a", "pool-a").unwrap();
+        let identity = NodeIdentity::obtain(
+            &authority.caller(rtdb_identity::NodeSubject::member(NodeId::new(uuid::Uuid::new_v4()).unwrap(), cell.clone())),
+            authority.trust(), wall.now().to_system_time().unwrap(),
+        ).await.unwrap();
+        let clock = rtdb_effects::system::monotonic();
+        let net = rtdb_net::MemoryNetwork::new(clock.clone());
+        let bound = net.bind(NetAddress::ephemeral_memory()).await.unwrap();
+        let addr = bound.local_addr();
+        let cancel = CancellationToken::new();
+        let server = tokio::spawn(serve(bound, clock, identity, wall, Arc::new(GossipOnly::default()), cancel.clone()));
+        let mut client = authority.trust().server_client_config(PeerPolicy::Cell(cell.cell)).unwrap();
+        client.alpn_protocols = vec![b"h2".to_vec(), crate::membership::gossip::ALPN.to_vec()];
+        let name = ServerName::try_from(PEER_SERVER_NAME).unwrap();
+        let stream = net.dial(&addr, REQUEST_WITHIN).await.unwrap()
+            .secure_client(name.clone(), Arc::new(client.clone()), REQUEST_WITHIN).await.unwrap();
+        assert_eq!(stream.alpn_protocol(), Some(crate::membership::gossip::ALPN));
+
+        client.alpn_protocols.clear();
+        let attempted = net.dial(&addr, REQUEST_WITHIN).await.unwrap()
+            .secure_client(name, Arc::new(client), REQUEST_WITHIN).await;
+        if let Ok(mut stream) = attempted {
+            let _ = write_frame(&mut stream, &Request::Drain).await;
+            assert!(read_frame::<Answer>(&mut stream).await.is_err());
+        }
+        cancel.cancel();
+        server.await.unwrap().unwrap();
+    }
+
 }

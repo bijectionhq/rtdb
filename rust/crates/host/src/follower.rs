@@ -24,12 +24,10 @@ use rtdb_cell::pool_reads::{PoolReads, PoolReadsParts};
 use rtdb_cell::records::{ControlRecords, MemberRole};
 use rtdb_cell::registers::Registers;
 use rtdb_cell::zone_peers;
-use rtdb_edge::front::FlightIngress;
-use rtdb_edge::relay::{FollowerHandler, FollowerRelays, PoolNodes};
+use rtdb_cell::peer::node::{AdapterIngress, FollowerHandler, FollowerRelays, PoolNodes};
 use rtdb_identity::Certified;
 use rtdb_store::register::{Cell, NodeId, Pool};
 use rtdb_value::error::{Anomaly, Result};
-use tokio::net::TcpListener;
 
 use crate::driver::{Addresses, HostDriver, Supervision};
 use crate::handle::HostHandle;
@@ -113,7 +111,7 @@ impl PoolNodes for MemberNodes {
 pub(crate) async fn start_follower(sections: FollowerSections, providers: FollowerProviders) -> Result<(HostHandle, HostDriver)> {
     let FollowerProviders {
         effects, identity, certification, registers: store, log, keeper_verifier, segment_keys, storage, due_keys,
-        session_state, network: _network, observers: _observers,
+        session_state, network, observers: _observers,
     } = providers;
     let FollowerSections {
         mut configuration, allocation_limit_bytes, memory, limits, scale, peer, advertise_host, zone, cache_dir,
@@ -176,10 +174,10 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
     let _ = adapter.reads.set(PoolReads::new(PoolReadsParts {
         cell, pool: pool.clone(), registers: registers.clone(), log: own_log, opener, max_followed,
     }));
-    let flight = server.flight().map(|handle| Arc::new(PoolFlight(handle.clone())) as Arc<dyn FlightIngress>);
-    let listener = TcpListener::bind(peer).await.map_err(io)?;
-    let peer_address = listener.local_addr().map_err(io)?;
-    let addr = rtdb_cell::peer::advertised(peer_address, advertise_host.as_deref())?;
+    let flight = server.flight().map(|handle| Arc::new(PoolFlight(handle.clone())) as Arc<dyn AdapterIngress>);
+    let listener = network.bind(peer.into()).await?;
+    let peer_address = listener.local_addr();
+    let addr = rtdb_cell::peer::advertised(&peer_address, advertise_host.as_deref())?;
     let cache = match (server.disk_cache(), cache_root) {
         (Some(_), Some(root)) => Some(zone_peers::cache_lifetime(&root)?.hyphenated().to_string()),
         _ => None,
@@ -234,7 +232,7 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
     };
     let pool_nodes = Arc::new(MemberNodes { pool: pool.clone(), records: registers.control_records(), wall: Arc::clone(effects.wall()) });
     let handler = Arc::new(FollowerHandler { pool_nodes, flight, roots_rotated, relays });
-    driver.spawn(rtdb_cell::peer::serve(listener, identity, Arc::clone(effects.wall()), handler, cancellation.clone()));
+    driver.spawn(rtdb_cell::peer::serve(listener, effects.monotonic().clone(), identity, Arc::clone(effects.wall()), handler, cancellation.clone()));
     {
         let server = server.clone();
         driver.stop_with(move || server.shutdown());
@@ -262,9 +260,6 @@ const MEMBER_DISPLACED_PARK: Duration = Duration::from_secs(5);
 /// How often a starting follower reads its member record until it names the follower's peer address.
 const MEMBERSHIP_POLL: Duration = Duration::from_millis(100);
 
-fn io(error: std::io::Error) -> Anomaly {
-    Anomaly::from_code(crate::errors::MULTI_LISTENER, error.to_string())
-}
 
 #[cfg(test)]
 mod tests {
@@ -322,6 +317,6 @@ mod tests {
 
         drop(in_flight);
         drained.await;
-        assert_eq!(relays.admission(), rtdb_edge::relay::RelayAdmission::Draining { in_flight: 0 });
+        assert_eq!(relays.admission(), rtdb_cell::peer::node::RelayAdmission::Draining { in_flight: 0 });
     }
 }

@@ -158,6 +158,6 @@ impl rtdb_maintenance::jobs::WorkerDirectory for MemberWorkers {
 /// The writer's TLS client for job dispatch: presents the node certificate and
 /// admits only certificates of the node's own pool, as the worker admits the writer.
 /// Which members of the pool are workers is the registers' to say (`MemberWorkers`).
-pub fn worker_client_tls(identity: &NodeIdentity) -> Result<Arc<tokio_rustls::rustls::ClientConfig>> {
+pub fn worker_client_tls(identity: &NodeIdentity) -> Result<Arc<rustls::ClientConfig>> {
     identity.client_config(PeerPolicy::Pool(identity.scope()))
 }

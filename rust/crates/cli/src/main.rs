@@ -162,18 +162,18 @@ fn ready_payload(process: &Process, addresses: &Addresses) -> serde_json::Value 
     match process {
         Process::Node(_) => serde_json::json!({
             "format": LOCAL_PROCESS_PROTOCOL,
-            "peer": addresses.peer,
+            "peer": addresses.peer.as_ref().map(ToString::to_string),
             "pgwire": addresses.client,
             "flight": addresses.flight,
             "node": addresses.node,
         }),
         Process::Control(_) => serde_json::json!({
             "format": LOCAL_PROCESS_PROTOCOL,
-            "control": addresses.peer,
+            "control": addresses.peer.as_ref().map(ToString::to_string),
         }),
         Process::Follower(_) => serde_json::json!({
             "format": LOCAL_PROCESS_PROTOCOL,
-            "peer": addresses.peer,
+            "peer": addresses.peer.as_ref().map(ToString::to_string),
             "node": addresses.node,
         }),
         Process::Worker(_) | Process::Ingress(_) => serde_json::json!({
@@ -191,7 +191,7 @@ fn now(effects: &rtdb_effects::Effects) -> SystemTime {
 async fn operator_dialer(arguments: &Arguments, effects: &rtdb_effects::Effects) -> Result<Dialer> {
     let (trust, source) = arguments.operator()?;
     let (identity, _certification) = providers::open_identity(&trust, &source, effects).await?;
-    Dialer::new(identity, rtdb_cell::control::ACT_TIMEOUT, Arc::clone(effects.wall()))
+    Dialer::new(Arc::new(rtdb_net::TcpNetwork::new(effects.monotonic().clone())), identity, rtdb_cell::control::ACT_TIMEOUT, Arc::clone(effects.wall()))
 }
 
 fn print(answer: &impl serde::Serialize) -> Result<()> {

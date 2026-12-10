@@ -108,6 +108,7 @@ pub struct NetStream {
     monotonic: Arc<dyn Monotonic>,
     tls: Option<TlsFacts>,
     permit: Option<OwnedSemaphorePermit>,
+    guards: Vec<Box<dyn Send>>,
 }
 
 impl NetStream {
@@ -116,7 +117,13 @@ impl NetStream {
         peer: NetAddress,
         monotonic: Arc<dyn Monotonic>,
     ) -> Self {
-        Self { inner: Box::new(inner), peer, monotonic, tls: None, permit: None }
+        Self { inner: Box::new(inner), peer, monotonic, tls: None, permit: None, guards: Vec::new() }
+    }
+
+    /// Holds a protocol admission guard until the stream closes.
+    pub fn with_guard(mut self, guard: impl Send + 'static) -> Self {
+        self.guards.push(Box::new(guard));
+        self
     }
 
     pub fn peer_addr(&self) -> &NetAddress {

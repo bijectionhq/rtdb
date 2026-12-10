@@ -23,7 +23,7 @@ use crate::lifecycle::desk::{
     LifecycleRead, LifecycleReadAnswer, LifecycleReadRequest, LifecycleRequest,
 };
 use crate::name::DatabaseName;
-use crate::peer::{self, Answer, Dialer, Handler, Transport};
+use crate::peer::{self, Answer, Dialer, Handler};
 use crate::records::{
     ControlFamily, ControlRecords, DatabaseClass, DropOrigin, DropRecord, HistoryPolicy,
     LifecycleOutcome, NameRecord, QuarantineBound, QuarantineRecord, QuarantineStatus, ReceiptKey, RoutePosition,
@@ -823,16 +823,16 @@ fn unexpected_read(answer: &LifecycleReadAnswer) -> Anomaly {
 /// The control process answers the operator API.
 pub struct ControlHandler {
     pub plane: Arc<ControlPlane>,
-    pub operator_http2: tokio::sync::mpsc::Sender<Box<dyn Transport>>,
+    pub operator_http2: tokio::sync::mpsc::Sender<rtdb_net::NetStream>,
 }
 
 #[async_trait]
 impl Handler for ControlHandler {
-    fn operator_http2(&self) -> Option<&tokio::sync::mpsc::Sender<Box<dyn Transport>>> {
+    fn operator_http2(&self) -> Option<&tokio::sync::mpsc::Sender<rtdb_net::NetStream>> {
         Some(&self.operator_http2)
     }
 
-    async fn handle(&self, peer: Certified, request: peer::Request, mut stream: Box<dyn Transport>) {
+    async fn handle(&self, peer: Certified, request: peer::Request, mut stream: rtdb_net::NetStream) {
         let answer = match request {
             peer::Request::DisposeRegisters { key } => {
                 let (pool, node) = (Pool::new(peer.scope.pool()), NodeId::new(peer.node.to_string()));

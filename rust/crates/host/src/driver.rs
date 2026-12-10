@@ -20,7 +20,7 @@ mod tests;
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Addresses {
     /// Where verified peers reach a node or control process.
-    pub peer: Option<SocketAddr>,
+    pub peer: Option<rtdb_net::NetAddress>,
     /// Where the edge splices clients to a node.
     pub client: Option<SocketAddr>,
     /// The node's own Flight SQL listener.

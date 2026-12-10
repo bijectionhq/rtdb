@@ -189,3 +189,14 @@ pub const WAKE_CONTENDED: Code = Code::new("rtdb.multi/wake-contended", Kind::Un
 pub const WITNESS_UNCHECKED: Code = Code::new("rtdb.multi/witness-unchecked", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const WRITER_MOVING: Code = Code::new("rtdb.multi/writer-moving", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const WRITER_UNLISTED: Code = Code::new("rtdb.multi/writer-unlisted", Kind::Unavailable(UnavailableKind::Unavailable));
+
+pub const ADAPTER_RELAY: Code = Code::new("rtdb.edge/adapter-relay", Kind::Unavailable(UnavailableKind::Unavailable));
+pub const CONTROL_ONLY: Code = Code::new("rtdb.edge/control-only", Kind::Forbidden(ForbiddenKind::PermissionDenied));
+/// A read follower was sent a request only a writing node or the control process answers.
+pub const FOLLOWER_READS: Code = Code::new("rtdb.edge/follower-reads", Kind::Unsupported(UnsupportedKind::Unsupported));
+/// A draining read follower was relayed a read: it takes no new one, and the node relays it elsewhere.
+pub const FOLLOWER_DRAINING: Code = Code::new("rtdb.edge/follower-draining", Kind::Unavailable(UnavailableKind::Unavailable));
+pub const NOT_CONTROL: Code = Code::new("rtdb.edge/not-control", Kind::Unsupported(UnsupportedKind::Unsupported));
+/// A shard peer asked a node that holds no home of a database of more than one shard.
+pub const SHARD_PORT: Code = Code::new("rtdb.edge/shard-port", Kind::Unsupported(UnsupportedKind::Unsupported));
+pub const TAKEOVER_POOL: Code = Code::new("rtdb.edge/takeover-pool", Kind::Forbidden(ForbiddenKind::PermissionDenied));

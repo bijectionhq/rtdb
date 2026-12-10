@@ -20,6 +20,7 @@ source-kafka = ["rtdb-host/source-kafka"]
 cloudwatch = ["rtdb-host/cloudwatch"]
 
 [dependencies]
+rtdb-net.workspace = true
 rtdb-adapter-api.workspace = true
 rtdb-budget.workspace = true
 rtdb-effects.workspace = true

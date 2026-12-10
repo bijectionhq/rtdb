@@ -372,6 +372,10 @@ entity PoolHeadReplayPage {
 
 ---- Cell plane (rtdb.cell.v1)
 
+-- Only the membership gossip ALPN on the peer listener is available without a client certificate.
+-- Every other peer channel verifies the full certificate chain at the cell's wall time before reading a request.
+-- Operator HTTP/2 is served only between control identities of the same cell.
+
 -- The cell plane is served by the gRPC service rtdb.cell.v1.Cell on the pool's one listener, routed by path.
 -- A directory request bound to a writer epoch names it in its typed writer_epoch field; the directory reads go straight to their evidence route and wake no database.
 -- The pool feed, feed position and head replay are bound to no writer epoch, and naming one is refused Forbidden.

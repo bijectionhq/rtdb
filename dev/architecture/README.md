@@ -202,7 +202,8 @@ The cell owns the class-based register records (`RegisterFamily`) and the lifecy
 The cell confirms database heads and owns the pool change feed's opaque positions, scheduling and continuity checks.
 `rtdb-cell` is the only crate that hands out database handles.
 Session, protocols and edge access `rtdb-writer`, `rtdb-tx`, `rtdb-log`, `rtdb-fold-persisted` and `rtdb-keys` only through those handles.
-The edge serves ingress and peer relay using the cell's routing contract.
+The edge serves ingress using the cell's routing contract.
+The cell owns the peer protocol, including adapter and shard relay admission.
 
 **Forbidden knowledge.** Keep session and transaction state, client protocol translation and query execution out of control-plane policy.
 The edge obtains ingress candidates, local name resolution and peer membership decisions through cell ports.

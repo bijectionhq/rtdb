@@ -27,12 +27,12 @@ pub struct HandToSuccessor {
 }
 
 impl HandToSuccessor {
-    pub fn new(identity: &NodeIdentity, membership: Arc<Membership>, wall: Arc<dyn WallClock>) -> Result<Self> {
+    pub fn new(network: Arc<dyn rtdb_net::Network>, identity: &NodeIdentity, membership: Arc<Membership>, wall: Arc<dyn WallClock>) -> Result<Self> {
         Ok(Self {
             membership,
             pool: crate::peer::own_pool(&identity.scope())?,
             member: MemberNode::new(identity.node().to_string()),
-            dialer: Dialer::new(identity.clone(), SEAL_WITHIN, Arc::clone(&wall))?,
+            dialer: Dialer::new(network, identity.clone(), SEAL_WITHIN, Arc::clone(&wall))?,
             wall,
         })
     }
@@ -72,17 +72,18 @@ mod tests {
     use crate::records::{MemberRecord, MemberRole};
     use crate::registers::Registers;
     use rtdb_identity::Certified;
+    use rtdb_net::Network;
     use tokio_util::sync::CancellationToken;
 
     use super::*;
-    use crate::peer::{Handler, Transport, write_frame};
+    use crate::peer::{Handler, write_frame};
 
     #[derive(Default)]
     struct Recorded(Mutex<Vec<Request>>);
 
     #[async_trait::async_trait]
     impl Handler for Recorded {
-        async fn handle(&self, _peer: Certified, request: Request, mut stream: Box<dyn Transport>) {
+        async fn handle(&self, _peer: Certified, request: Request, mut stream: rtdb_net::NetStream) {
             self.0.lock().push(request);
             let _ = write_frame(&mut stream, &Answer::Verdict(Verdict::Accept { scope: crate::records::ServingScope {
                 r#ref: crate::records::ScopeRef {
@@ -131,22 +132,23 @@ mod tests {
         let authority = rtdb_identity::local::LocalAuthority::new(Arc::clone(&wall), Duration::from_secs(3600), rtdb_identity::UrnSubjectCodec::rtdb()).unwrap();
         let (old, successor) = (certified(&authority).await, certified(&authority).await);
         let registers = Registers::in_memory();
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap().to_string();
+        let network = Arc::new(rtdb_net::MemoryNetwork::new(rtdb_effects::system::monotonic()));
+        let listener = network.bind(rtdb_net::NetAddress::ephemeral_memory()).await.unwrap();
+        let addr = listener.local_addr().to_string();
         advertise(&registers, &old, "127.0.0.1:1".into()).await;
         advertise(&registers, &successor, addr).await;
         let recorded = Arc::new(Recorded::default());
         let cancellation = CancellationToken::new();
-        tokio::spawn(crate::peer::serve(listener, successor.clone(), Arc::clone(&wall), Arc::clone(&recorded) as Arc<dyn Handler>, cancellation.clone()));
+        tokio::spawn(crate::peer::serve(listener, network.monotonic().clone(), successor.clone(), Arc::clone(&wall), Arc::clone(&recorded) as Arc<dyn Handler>, cancellation.clone()));
 
         let database = uuid::Uuid::from_u128(0x77);
         let membership = Arc::new(Membership::default());
-        let client = crate::membership::MembershipClient::new("cell", authority.trust()).unwrap();
+        let client = crate::membership::MembershipClient::new(network.clone(), "cell", authority.trust()).unwrap();
         membership.refresh_node(
             &registers, &client, &Pool::new("pool"), &MemberNode::new(old.node().to_string()),
             wall.as_ref(), Duration::from_secs(10), false,
         ).await.unwrap();
-        let hook = HandToSuccessor::new(&old, membership, wall).unwrap();
+        let hook = HandToSuccessor::new(network, &old, membership, wall).unwrap();
         hook.seal_successor(DatabaseId::from(database), 7, [1; 32]).await.unwrap();
         cancellation.cancel();
 

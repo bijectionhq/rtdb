@@ -11,7 +11,6 @@ use rtdb_cell::registers::Registers;
 use rtdb_native_api::grant_roots::GrantRootAdmin;
 use rtdb_store::register::{Cell, NodeId, Pool};
 use rtdb_value::error::{Anomaly, Result};
-use tokio::net::TcpListener;
 
 use crate::driver::{Addresses, HostDriver, Supervision};
 use crate::handle::HostHandle;
@@ -35,16 +34,16 @@ impl GrantRootAdmin for RootAdmin {
 /// Pass O §3.1: wiring only).
 pub(crate) async fn start_control(sections: ControlSections, providers: ControlProviders) -> Result<(HostHandle, HostDriver)> {
     let ControlSections { listen, advertise_host, assignment_root, genesis_databases } = sections;
-    let ControlProviders { effects, identity, certification, registers: store, network: _network, observers: _observers } = providers;
+    let ControlProviders { effects, identity, certification, registers: store, network, observers: _observers } = providers;
     if !identity.scope().is_control() {
         return Err(Anomaly::from_code(rtdb_cell::errors::CONTROL_POOL, "The control process needs a certificate of the cell's control pool"));
     }
-    let listener = TcpListener::bind(listen).await.map_err(io)?;
-    let bound = listener.local_addr().map_err(io)?;
-    let addr = peer::advertised(bound, advertise_host.as_deref())?;
+    let listener = network.bind(listen.into()).await?;
+    let bound = listener.local_addr();
+    let addr = peer::advertised(&bound, advertise_host.as_deref())?;
     let cell = Cell::new(identity.scope().cell.to_string());
     let peer_wall = Arc::clone(effects.wall());
-    let dialer = Dialer::new(identity.clone(), ACT_TIMEOUT, Arc::clone(&peer_wall))?;
+    let dialer = Dialer::new(network.clone(), identity.clone(), ACT_TIMEOUT, Arc::clone(&peer_wall))?;
     let plane = ControlPlane::new(store.clone(), cell.clone(), dialer, Arc::clone(effects.monotonic()), Arc::clone(&peer_wall));
     // Round 28 items 6 and 8: the cell's first root is the deployment's assignment key, registered under this
     // process's own control-pool tenure before it serves; after genesis the set changes in-band or by operator edits.
@@ -54,7 +53,7 @@ pub(crate) async fn start_control(sections: ControlSections, providers: ControlP
     }
     let registers = Registers::new(store.clone());
     let membership = Arc::clone(plane.membership());
-    let membership_client = MembershipClient::new(cell.as_str(), identity.trust().clone())?;
+    let membership_client = MembershipClient::new(network, cell.as_str(), identity.trust().clone())?;
     let node_id = identity.node().to_string();
     let member_agent = Arc::new(MembershipAgent::new(
         Arc::clone(&peer_wall),
@@ -85,7 +84,7 @@ pub(crate) async fn start_control(sections: ControlSections, providers: ControlP
         });
     }
     driver.spawn(rtdb_adapter_server::admin::root_admin::serve_root_admin(Arc::new(RootAdmin(plane.clone())), incoming, cancellation.clone()));
-    driver.spawn(peer::serve(listener, identity, peer_wall, Arc::new(ControlHandler {
+    driver.spawn(peer::serve(listener, effects.monotonic().clone(), identity, peer_wall, Arc::new(ControlHandler {
         plane: Arc::clone(&plane), operator_http2,
     }), cancellation));
     driver.hold(certification);
@@ -94,8 +93,4 @@ pub(crate) async fn start_control(sections: ControlSections, providers: ControlP
         Ok(Addresses { peer: Some(bound), node: Some(node_id), ..Addresses::default() })
     }));
     Ok((HostHandle::new(commands, lifecycle, None), driver))
-}
-
-fn io(error: std::io::Error) -> Anomaly {
-    Anomaly::from_code(crate::errors::MULTI_LISTENER, error.to_string())
 }

@@ -1468,7 +1468,7 @@ async fn the_pool_envelope_publishes_limits_headroom_and_writer_capacity_from_me
     let authority = rtdb_identity::local::LocalAuthority::new(
         Arc::clone(&wall), Duration::from_secs(60), rtdb_identity::UrnSubjectCodec::rtdb(),
     ).unwrap();
-    let client = MembershipClient::new("cell", authority.trust()).unwrap();
+    let client = MembershipClient::new(Arc::new(rtdb_net::MemoryNetwork::new(rtdb_effects::system::monotonic())), "cell", authority.trust()).unwrap();
     membership.refresh_node(&fixture.registers, &client, &pool, &node.node, wall.as_ref(), Duration::from_secs(10), false)
         .await.unwrap();
 
