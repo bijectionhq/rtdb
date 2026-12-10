@@ -11416,6 +11416,20 @@ class ShellTests(unittest.TestCase):
             ("owed = through > position;",),
         )
 
+    def test_erased_change_addresses_keep_receipts_and_reject_row_material(self):
+        for law, original, replacement in (
+            ("an erased address is delivered only on positioned pages without a row key",
+             "!event_pages || !event.place.is_empty() || !event.id.is_empty()", "!event_pages"),
+            ("the erased address wire shape requires its receipt and carries only its table",
+             "event.writer_receipt.is_none() || !event.place.is_empty()", "!event.place.is_empty()"),
+            ("the erased address wire shape requires its receipt and carries only its table",
+             "|| !event.id.is_empty() || !event.before.is_empty()", "|| !event.id.is_empty()"),
+            ("positioned erased images reuse their receipt after interest and visibility admission",
+             "HostedChange::ErasedAddress { .. } => touch.visible.then(|| change.clone())",
+             "HostedChange::ErasedAddress { .. } => Some(change.clone())"),
+        ):
+            self.check_rejected_replacements("change-feed", law, original, (replacement,))
+
     def test_writer_cursor_pin_uses_the_retained_cut_on_every_database(self):
         law = "the single-owner writer admits cursor pins at a retained cut against fresh keeper time"
         for original, replacement in (

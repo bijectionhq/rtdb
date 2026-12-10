@@ -360,6 +360,8 @@ entity TypedFeedPage {
     -- The boundary receipt stays eligible there because higher interest ids can still need that same event.
     -- Event pages preserve writer order and deliver erasure markers before their replacement images.
     -- A historical event with an admitted address retains its receipt when an erase replaces its images with an address-only event.
+    -- On event pages the erased address contains only the table and writer receipt after the interest's place and visibility checks.
+    -- Its place, row identifier and before-image references are empty.
     -- A selection naming no place and no family follows every place; admission grants it only to an interest whose
     -- own authority is bound to the database's current writer epoch, so a sealed read, which binds no epoch, never
     -- follows every place; any other interest is refused Unauthorized.

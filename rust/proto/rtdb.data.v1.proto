@@ -1703,6 +1703,9 @@ message RowEvent {
     // Half-open storage-key bounds. The start encodes this event's place and id.
     // A place-wide erase starts at the place prefix and ends at its successor.
     ByteRange erased_range = 13;
+    // An event position whose images were erased. Its address is the table
+    // and writer receipt alone: place, id and before are empty.
+    Empty erased_address = 14;
   }
 }
 

@@ -3742,6 +3742,7 @@
    "rtdb.data.v1.RowEvent.before=11",
    "rtdb.data.v1.RowEvent.delete=7",
    "rtdb.data.v1.RowEvent.erased=8",
+   "rtdb.data.v1.RowEvent.erased_address=14",
    "rtdb.data.v1.RowEvent.erased_range=13",
    "rtdb.data.v1.RowEvent.id=4",
    "rtdb.data.v1.RowEvent.interest=10",

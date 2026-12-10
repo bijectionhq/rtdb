@@ -18,6 +18,7 @@
     "route.moved",
     "typed.answer-guards",
     "typed.change-cursor-pin",
+    "typed.change-erased-address",
     "typed.describe",
     "typed.family-admission",
     "typed.live-section-repair",

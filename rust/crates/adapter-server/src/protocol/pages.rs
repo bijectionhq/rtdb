@@ -112,6 +112,7 @@ pub async fn project_typed_changes<A>(
             let (place, id) = rtdb_value::place::split_key(&touch.key).ok_or_else(incomplete)?;
             let into_row = |valid, cells| rtdb_tx::typed::cells::row(def, &touch.key, valid, cells).map_err(|_| incomplete());
             let change = match &touch.change {
+                AdapterChange::ErasedImage if read.event_pages.is_some() => HostedChange::ErasedAddress { table: name.clone() },
                 AdapterChange::Erase { end } if !end.as_deref().is_some_and(|end| end.strip_suffix(&[0]) == Some(touch.key.as_slice())) => {
                     HostedChange::ErasedRange { table: name.clone(), place: place.to_vec(), id: id.to_vec(), end: end.clone() }
                 }
@@ -135,7 +136,7 @@ pub async fn project_typed_changes<A>(
                 let time = times.get(&touch.at).ok_or_else(incomplete)?;
                 let selected = match &change {
                     HostedChange::Row(change) => change.clone().select(selection, touch.visible, time.0).map(HostedChange::Row),
-                    HostedChange::ErasedRange { .. } => touch.visible.then(|| change.clone()),
+                    HostedChange::ErasedRange { .. } | HostedChange::ErasedAddress { .. } => touch.visible.then(|| change.clone()),
                 };
                 if let Some(selected) = selected {
                     let writer_receipt = proto::ChangeWriterReceipt {
@@ -591,5 +592,40 @@ mod tests {
         assert_eq!(next.groups[0].events[0].interest, 2);
         assert_eq!(next.groups[0].events[0].writer_receipt, first_event.writer_receipt);
         assert_eq!(next.through_event.as_ref().unwrap().interest, 2);
+    }
+
+    #[tokio::test]
+    async fn positioned_change_pages_reuse_an_erased_events_receipt_without_returning_its_key() {
+        let touch = |key, change, visible| rtdb_database::feeds::AdapterTouch {
+            at: 1, event_key: [key; 32], key: rtdb_value::place::row_key(b"home", &[key]), change,
+            before: Vec::new(), visible, withheld: false, latest_erasure: None,
+        };
+        let mut interests = InterestIndex::default();
+        for id in [1, 2] {
+            interests.register(id, selection("items", &[b"home"]), Admission::request(ReaderScope::Unrestricted), None).unwrap();
+        }
+        interests.register(3, selection("items", &[b"elsewhere"]), Admission::request(ReaderScope::Unrestricted), None).unwrap();
+        let limits = proto::ChangePageOptions { limit_events: 1, ..Default::default() };
+        let database = DatabaseId([1; 16]);
+        let first = Recording(Mutex::default(), vec![touch(1, AdapterChange::Delete, true)]);
+        let read = TypedChangesRead { interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None, event_pages: Some(&limits) };
+        let RowChangeResponse::Page(first) = project_typed_changes(&first, database, read).await.unwrap()
+            else { panic!("expected first page") };
+
+        let erased = Recording(Mutex::default(), vec![
+            touch(1, AdapterChange::ErasedImage, true),
+            touch(2, AdapterChange::ErasedImage, false),
+        ]);
+        let after = first.through_event.as_ref().unwrap();
+        let read = TypedChangesRead { interests: &interests, after: 1, through: None, limit_groups: 0, after_event: Some(after), event_pages: Some(&limits) };
+        let RowChangeResponse::Page(next) = project_typed_changes(&erased, database, read).await.unwrap()
+            else { panic!("expected resumed page") };
+        let [event] = next.groups[0].events.as_slice() else { panic!("expected only the second delivery") };
+        assert_eq!(event.event, Some(proto::row_event::Event::ErasedAddress(proto::Empty {})));
+        assert_eq!(event.interest, 2);
+        assert_eq!(event.writer_receipt, first.groups[0].events[0].writer_receipt);
+        assert!(event.id.is_empty() && event.place.is_empty() && event.before.is_empty());
+        assert!(next.groups[0].rows.is_empty());
+        assert!(next.through_event.is_none());
     }
 }

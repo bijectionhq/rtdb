@@ -24,6 +24,8 @@ pub enum HostedChange {
     Row(RowChange),
     /// The end is a storage-key bound and may be the successor of a place prefix rather than a row key.
     ErasedRange { table: TableName, place: Vec<u8>, id: Vec<u8>, end: Option<Vec<u8>> },
+    /// An erased image identified only by the event's table and writer receipt.
+    ErasedAddress { table: TableName },
 }
 
 /// Encode one group, including each interest's projected rows.
@@ -56,6 +58,12 @@ pub fn to_wire(group: ChangeGroup<InterestChange>, tables: &BTreeMap<TableName, 
                 let start = rtdb_value::place::row_key(&place, &id);
                 let range = proto::ByteRange { start: start.into(), end: end.map(Into::into) };
                 (table, place, id, Vec::new(), Event::ErasedRange(range))
+            }
+            HostedChange::ErasedAddress { table } => {
+                if writer_receipt.is_none() {
+                    return Err(invalid());
+                }
+                (table, Vec::new(), Vec::new(), Vec::new(), Event::ErasedAddress(proto::Empty {}))
             }
         };
         events.push(proto::RowEvent {
@@ -103,6 +111,16 @@ pub fn from_wire(group: &proto::RowChangeGroup, tables: &BTreeMap<TableName, Def
             Event::Delete(_) => ChangeAction::Delete,
             Event::Erased(_) => ChangeAction::Erased,
             Event::Schema(_) => ChangeAction::Schema,
+            Event::ErasedAddress(_) => {
+                if event.writer_receipt.is_none() || !event.place.is_empty() || !event.id.is_empty() || !event.before.is_empty() {
+                    return Err(invalid());
+                }
+                return Ok(InterestChange {
+                    interest: event.interest,
+                    change: HostedChange::ErasedAddress { table },
+                    writer_receipt: event.writer_receipt.clone(),
+                });
+            }
             Event::ErasedRange(range) => {
                 let Some((place, id)) = rtdb_value::place::split_key(range.start.as_ref()) else { return Err(invalid()) };
                 if place != event.place.as_ref() || id != event.id.as_ref() || !event.before.is_empty()
@@ -174,5 +192,31 @@ mod tests {
         wire.events[0].writer_receipt.as_mut().unwrap().commit.as_mut().unwrap().position = 9;
         wire.events[0].before = vec![2];
         assert!(from_wire(&wire, &tables).is_err());
+    }
+
+    #[test]
+    fn an_erased_address_requires_a_receipt_and_rejects_row_material() {
+        let event = InterestChange {
+            interest: 7,
+            change: HostedChange::ErasedAddress { table: TableName::new("app", "records").unwrap() },
+            writer_receipt: Some(proto::ChangeWriterReceipt {
+                commit: Some(proto::Cut { database_id: Bytes::from_static(&[9; 16]), position: 9, time_micros: Some(12) }),
+                event_key: Bytes::from_static(&[2; 32]),
+            }),
+        };
+        let group = ChangeGroup { at: Version(9), events: vec![event] };
+        let mut wire = to_wire(group.clone(), &BTreeMap::new()).unwrap();
+        assert_eq!(from_wire(&wire, &BTreeMap::new()).unwrap(), group);
+        for change in [
+            (Bytes::from_static(b"place"), Bytes::new(), vec![]),
+            (Bytes::new(), Bytes::from_static(b"key"), vec![]),
+            (Bytes::new(), Bytes::new(), vec![0]),
+        ] {
+            (wire.events[0].place, wire.events[0].id, wire.events[0].before) = change;
+            assert!(from_wire(&wire, &BTreeMap::new()).is_err());
+        }
+        wire.events[0].before.clear();
+        wire.events[0].writer_receipt = None;
+        assert!(from_wire(&wire, &BTreeMap::new()).is_err());
     }
 }
