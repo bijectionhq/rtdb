@@ -9,7 +9,7 @@
     {
       "paths": ["rust/crates/typed/src/judge.rs"],
       "require": {
-        "a fold carries only the original event expired at ordering": "(?s)let mut targets = crate::index_projection::expiry_fold_projections\\(defined\\)\\.peekable\\(\\);.*?view\\.stored_row\\(table, &key\\)\\?\\.filter\\(\\|row\\| !row\\.live_at\\(view\\.time\\)\\).*?for projection in targets"
+        "a fold carries only the original event expired at ordering": "(?s)let mut targets = crate::index_projection::expiry_fold_projections\\(defined, view\\.time\\)\\.peekable\\(\\);.*?view\\.stored_row\\(table, &key\\)\\?\\.filter\\(\\|row\\| !row\\.live_at\\(view\\.time\\)\\).*?for projection in targets"
       }
     },
     {
@@ -22,7 +22,7 @@
       "paths": ["rust/crates/tx/src/transact/adapter_resolve.rs"],
       "require": {
         "a logged folded count exactly matches its submit frame": "written != effected \\|\\| folded != applied_folds",
-        "a family resolution transfers only its current expired event into the same lowered effects": "(?s)let ended = events\\.iter\\(\\)\\s*\\.find\\(.*?\\.filter\\(\\|event\\| versions\\.contains\\(.*?ended\\.map\\(cells::expiry\\)\\.transpose\\(\\)\\?\\.flatten\\(\\)\\.is_some_and\\(\\|expiry\\| expiry <= at\\.0\\).*?if expired \\{.*?expiry_fold_projections\\(&definitions\\[&table\\]\\).*?ops\\.extend\\(folded\\.into_iter\\(\\)\\.map\\(\\|\\(\\(table, place, projection\\), count\\)\\| LoweredOp::FoldExpired"
+        "a family resolution transfers only its current expired event into the same lowered effects": "(?s)let ended = events\\.iter\\(\\)\\s*\\.find\\(.*?\\.filter\\(\\|event\\| versions\\.contains\\(.*?ended\\.map\\(cells::expiry\\)\\.transpose\\(\\)\\?\\.flatten\\(\\)\\.is_some_and\\(\\|expiry\\| expiry <= at\\.0\\).*?if expired \\{.*?expiry_fold_projections\\(&definitions\\[&table\\], at\\.0\\).*?ops\\.extend\\(folded\\.into_iter\\(\\)\\.map\\(\\|\\(\\(table, place, projection\\), count\\)\\| LoweredOp::FoldExpired"
       }
     },
     {
