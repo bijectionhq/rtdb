@@ -32,6 +32,22 @@
       "require": {
         "an open transaction waits on its unacknowledged participants, then on its coordinator's Xact, then on each copy not durable (SHARD-v2 §4 X9)": "if\\s+open\\.end\\.is_some\\(\\)\\s*\\{\\s*waiting\\.extend\\(open\\.participants\\.iter\\(\\)\\.filter\\(\\|shard\\|\\s*!open\\.copied\\.contains\\(shard\\)\\)[\\s\\S]*?else\\s+if\\s+open\\.participants\\.iter\\(\\)\\.any\\(\\|shard\\|\\s*!open\\.acked\\.contains\\(shard\\)\\)\\s*\\{[\\s\\S]*?else\\s*\\{\\s*waiting\\.insert\\(\\(open\\.coordinator,\\s*\\*v\\)\\);"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/failover_driver.rs"
+      ],
+      "require": {
+        "home's shard runtime tick fails over the shards silent past slot_window_max plus a detection interval, and the shards unregistered after a home failover, through fail_over_stalled and complete_registration (SHARD-v2 §4 X9, §7)": "complete_registration\\(&self\\.home,[\\s\\S]*?fail_over_stalled\\(&self\\.home,[\\s\\S]*?loop\\s*\\{\\s*if\\s+let\\s+Err\\(error\\)\\s*=\\s*self\\.round\\(\\)\\.await[\\s\\S]*?tokio::time::sleep\\(self\\.intervals\\.detection\\)\\.await;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/sharded.rs"
+      ],
+      "require": {
+        "the shard runtime starts the failover timer once, above one shard, where a node is named (SHARD-v2 §4 X9, §7)": "sharded\\._failover\\s*=\\s*sharded\\.node\\.clone\\(\\)\\.map\\(\\|node\\|\\s*super::failover_driver::FailoverDriver::of_node\\([\\s\\S]*?\\)\\.spawn\\(\\)\\);"
+      }
     }
   ]
 }

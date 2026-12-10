@@ -5840,6 +5840,21 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, waits, original, (mutant,))
 
+    def test_the_failover_timer_drives_the_stalled_and_registration_rounds(self):
+        shell = "x9-live"
+        law = ("home's shard runtime tick fails over the shards silent past slot_window_max plus a detection interval, and the shards "
+               "unregistered after a home failover, through fail_over_stalled and complete_registration (SHARD-v2 §4 X9, §7)")
+        for original, mutant in (
+            ("failed.extend(complete_registration(&self.home,", "failed.extend(Vec::<FailedOver>::new()); let _ = (&self.home,"),
+            ("failed.extend(fail_over_stalled(&self.home,", "failed.extend(Vec::<FailedOver>::new()); let _ = (&self.home,"),
+            ("tokio::time::sleep(self.intervals.detection).await;", ""),
+            ("if let Err(error) = self.round().await {", "if let Err(error) = Ok::<(), rtdb_value::error::Anomaly>(()) {"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (mutant,))
+        self.check_rejected_replacements(
+            shell, "the shard runtime starts the failover timer once, above one shard, where a node is named (SHARD-v2 §4 X9, §7)",
+            "super::failover_driver::FailoverDriver::of_node(", ("super::failover_driver::Unstarted::of_node(",))
+
     def test_a_move_s_participant_hold_serialises_writes_at_the_old_place(self):
         shell = "xact-hold"
         for law, original, replacement in (

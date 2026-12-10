@@ -12,6 +12,7 @@ use rtdb_value::object::ObjectRef;
 use super::remote_topology::Loopback;
 use super::*;
 use crate::multi::shard::collection_evidence::{CurrentIncarnation, ShardStorageView, home_line};
+use crate::multi::shard::failover_driver::{FailoverDriver, Intervals, SeatSource};
 use crate::multi::shard::{OwnStorage, Seat, fail_over_stalled};
 
 const COORDINATOR: ShardId = ShardId(1);
@@ -146,4 +147,38 @@ async fn collected_before_advances_after_a_participant_is_failed_over() {
     };
     assert_eq!(home_line(&view, Version(root.frontier.0 + 10)), Some(rtdb_value::coord::Lsn(root.frontier.0)),
         "collected_before advanced to the root's frontier after the failover");
+}
+
+/// The driver of `home` over `loopback`'s databases, with short intervals and the fixed `seats` (guessed fixture: the
+/// loopback places shards seatless, so the seat source names them).
+fn driver(loopback: &Loopback, home: &Arc<Home>, shards: &[ShardId]) -> FailoverDriver {
+    let fixed = seats(loopback, shards);
+    let source: SeatSource = Box::new(move |_| fixed.clone());
+    FailoverDriver {
+        home: Arc::clone(home), databases: loopback.shards(), seat_intents: None, database: loopback.database_of(1), node: "b".to_owned(),
+        intervals: Intervals { slot_window_max: Duration::from_millis(10), detection: DETECTION }, seats: Arc::new(source),
+    }
+}
+
+/// SHARD-v2 §4 X9: no caller drives the failover by hand. Home's timer finds the silent participant within the interval
+/// (slot window plus detection), fails it over, its successor writes the copy and the floor advances.
+#[tokio::test]
+async fn the_timer_fails_over_a_silent_participant_and_the_floor_advances() {
+    let loopback = Loopback::new();
+    let ports = loopback.staged(3).await;
+    let home = &loopback.database.home;
+    let grant = coordinate(&ports[&COORDINATOR]).await;
+    refuse(&ports[&COORDINATOR], grant).await;
+    assert_eq!(home.xact_floor(COORDINATOR), Some(grant.version), "the participant's copy is not durable: the floor holds");
+
+    let _timer = driver(&loopback, home, &[PARTICIPANT]).spawn();
+    let reseated = tokio::time::timeout(Duration::from_secs(5), async {
+        while home.placement().epoch(PARTICIPANT) != Some(2) {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    }).await;
+    assert!(reseated.is_ok(), "the timer failed the silent participant over within the interval");
+    let successor = loopback.node_of(2, loopback.side(home)).await;
+    serve_until_closed(&loopback, &successor, PARTICIPANT, 2, COORDINATOR).await;
+    assert_eq!(home.xact_floor(COORDINATOR), None, "the successor's copy is durable: the floor advanced");
 }

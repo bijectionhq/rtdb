@@ -41,6 +41,7 @@ mod home_side;
 mod lane;
 mod marks;
 mod errors;
+mod failover_driver;
 mod own_db;
 mod own_log;
 mod park;

@@ -328,6 +328,35 @@ async fn the_registration_round_fails_over_the_silent_remote_shard_once() {
     assert_eq!(new_home.placement().epoch(ShardId(2)), Some(2));
 }
 
+/// §7 step 4, driven by home's timer: after a home failover a shard that never registers is failed over within one
+/// detection interval, with no caller driving the round by hand, and grants resume.
+#[tokio::test]
+async fn the_timer_fails_over_an_unregistered_shard_after_a_home_failover() {
+    use crate::multi::shard::failover_driver::{FailoverDriver, Intervals, SeatSource};
+    let loopback = Loopback::new();
+    let ports = loopback.staged(3).await;
+    let new_home = reseat_in_memory_home(&loopback.database.home, &loopback.database.log, DbHead::genesis([1; 16])).unwrap();
+    let side = loopback.side(&new_home);
+    ports[&ShardId(1)].follow_remote(Arc::clone(&side)).await.unwrap();
+    new_home.beacon().await.unwrap();
+    assert_eq!(new_home.unregistered(), vec![ShardId(2)]);
+
+    // Guessed fixture: the loopback places shards seatless, so the seat source names shard 2's.
+    let seats = BTreeMap::from([(ShardId(2), Seat { database: loopback.database_of(2), node: "a".to_owned() })]);
+    let source: SeatSource = Box::new(move |_| seats.clone());
+    let _timer = FailoverDriver {
+        home: Arc::clone(&new_home), databases: loopback.shards(), seat_intents: None, database: loopback.database_of(1), node: "b".to_owned(),
+        intervals: Intervals { slot_window_max: Duration::from_millis(10), detection: Duration::from_millis(50) }, seats: Arc::new(source),
+    }.spawn();
+    let registered = tokio::time::timeout(Duration::from_secs(5), async {
+        while !new_home.unregistered().is_empty() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    }).await;
+    assert!(registered.is_ok(), "the timer failed the silent shard over, which registers its successor");
+    assert_eq!(new_home.placement().epoch(ShardId(2)), Some(2));
+}
+
 /// A split asked again after home restarted answers the same `Place`, from home's own stream (the placement trail of the
 /// new home is its replay's, and a map restored from a root has none).
 #[tokio::test]

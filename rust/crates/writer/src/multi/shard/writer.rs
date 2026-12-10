@@ -64,7 +64,7 @@ mod resolve;
 mod routers;
 
 pub use adoption::SHARD_TAIL_BELOW_HEAD;
-pub use cross::PeerReads;
+pub use cross::{PeerReads, SLOT_WINDOW_MAX};
 #[cfg(test)]
 pub(in crate::multi::shard) use cross::PeerContext;
 pub use entry::ShardRequest;

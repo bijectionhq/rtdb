@@ -137,6 +137,9 @@ pub struct Sharded {
     front: Option<super::serving::FrontLease>,
     /// The node's private seat journal: the intent of a seat on another node is appended here before its `Place`.
     seat_intents: Option<Arc<dyn super::SeatIntents>>,
+    /// The timer that fails over a silent or unregistered seat (SHARD-v2 §4 X9, §7), which lives as long as this runtime and
+    /// runs only where the node names itself ([`super::failover_driver`]).
+    _failover: Option<tokio_util::task::AbortOnDropHandle<()>>,
 }
 
 fn invalid(message: &str) -> Anomaly { Anomaly::from_code(crate::multi::shard::errors::TOPOLOGY_INVALID, message.to_owned()) }
@@ -1142,7 +1145,7 @@ impl WriterCore {
             memory: Arc::clone(&self.options.memory), arming: self.arming_clock(), limits: self.options.limits,
             own: databases, own_ports: BTreeMap::new(), trimmed: BTreeMap::new(), endpoint: std::sync::OnceLock::new(),
             node: self.options.node.clone(), serving: self.options.serving.clone(), front: None,
-            seat_intents: self.options.seat_intents.clone(),
+            seat_intents: self.options.seat_intents.clone(), _failover: None,
         };
         // The shards' flushes mask under the ledgers as last read; every later refresh hands them the new reading.
         sharded.erasures(self.erasure_reader.current(), self.erasure_reader.read_mark());
@@ -1150,6 +1153,11 @@ impl WriterCore {
         if placement.own_streams().next().is_some() {
             self.wake_own_shards(&mut sharded, &home_head).await?;
         }
+        // SHARD-v2 §4 X9, §7: home's writer drives the failover of a seat that stays silent or unregistered. Only above one
+        // shard, which is the only place a runtime exists, and only where a node is named to seat a successor from.
+        sharded._failover = sharded.node.clone().map(|node| super::failover_driver::FailoverDriver::of_node(
+            Arc::clone(&sharded.home), Arc::clone(&sharded.own), sharded.seat_intents.clone(), sharded.database, node,
+        ).spawn());
         // SHARD-v2 R4: a wake with a shard seated on another node serves it at once; the writer owns the front.
         sharded.serve_seated_elsewhere();
         self.sharded = Some(Box::new(sharded));
