@@ -237,6 +237,8 @@ pub enum ConflictKind {
     /// The batch arms a row deadline on a row absent at its commit time (never put, removed, or expired): no deadline
     /// outlives its row, so none is armed without one.
     RowAbsent,
+    /// An ordered capacity condition has no room for this batch.
+    CapacityExceeded,
     /// A route register entry still names the pool requested for retirement.
     PoolNotEmpty,
     /// A route admission targets a pool that has closed permanently.
@@ -459,6 +461,7 @@ impl Kind {
                 | ConflictKind::Erased { .. }
                 | ConflictKind::Expired
                 | ConflictKind::RowAbsent
+                | ConflictKind::CapacityExceeded
                 | ConflictKind::PoolNotEmpty
                 | ConflictKind::PoolClosed
                 | ConflictKind::GrantRootRotationStale
@@ -604,6 +607,7 @@ impl Kind {
             Self::Conflict(ConflictKind::Erased { .. }) => "rtdb.error/conflict-erased",
             Self::Conflict(ConflictKind::Expired) => "rtdb.error/conflict-expired",
             Self::Conflict(ConflictKind::RowAbsent) => "rtdb.error/conflict-row-absent",
+            Self::Conflict(ConflictKind::CapacityExceeded) => "rtdb.error/conflict-capacity-exceeded",
             Self::Conflict(ConflictKind::PoolNotEmpty) => "rtdb.error/conflict-pool-not-empty",
             Self::Conflict(ConflictKind::PoolClosed) => "rtdb.error/conflict-pool-closed",
             Self::Conflict(ConflictKind::GrantRootRotationStale) => "rtdb.error/conflict-grant-root-rotation-stale",
@@ -1159,6 +1163,7 @@ mod tests {
             (Kind::Conflict(ConflictKind::Erased { unit: b"u".to_vec() }), Kind::Conflict(ConflictKind::Conflict)),
             (Kind::Conflict(ConflictKind::Expired), Kind::Conflict(ConflictKind::Conflict)),
             (Kind::Conflict(ConflictKind::RowAbsent), Kind::Conflict(ConflictKind::Conflict)),
+            (Kind::Conflict(ConflictKind::CapacityExceeded), Kind::Conflict(ConflictKind::Conflict)),
             (Kind::Conflict(ConflictKind::ShardStale), Kind::Conflict(ConflictKind::Conflict)),
             (Kind::Conflict(ConflictKind::ShardLate), Kind::Conflict(ConflictKind::Conflict)),
             (Kind::Conflict(ConflictKind::ShardAnchorElsewhere), Kind::Conflict(ConflictKind::Conflict)),

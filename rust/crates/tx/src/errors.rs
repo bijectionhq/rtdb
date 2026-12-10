@@ -12,7 +12,6 @@ pub const SQL_INDEX_BUILDING: Code = Code::new("rtdb.sql/index-building", Kind::
 pub const CONSTRAINT_EXISTS: Code = Code::new("rtdb/constraint-exists", Kind::Conflict(ConflictKind::Conflict));
 pub const COPIED_FRAME_AMBIGUOUS: Code =
     Code::new("rtdb.shard/copied-frame-ambiguous", Kind::Incorrect(IncorrectKind::Invalid));
-pub const COUNT_CONSTRAINT: Code = Code::new("rtdb/count-constraint", Kind::Conflict(ConflictKind::Conflict));
 pub const DEFINITION_AFTER_ROWS: Code =
     Code::new("rtdb/definition-after-rows", Kind::Incorrect(IncorrectKind::Invalid));
 pub const EMPTY_VALID_TIME: Code = Code::new("rtdb/empty-valid-time", Kind::Incorrect(IncorrectKind::Invalid));
@@ -26,8 +25,6 @@ pub const FORWARDED_TRANSACTION: Code =
 /// writes a row, or holds a copy, at a place the deciding shard does not own (SHARD-v2 §5, R33). Refused definitely, with
 /// nothing appended: the work is split into one submission per owner.
 pub const GLOBAL_MIXED: Code = Code::new("rtdb.shard/global-mixed", Kind::Unsupported(UnsupportedKind::Unsupported));
-pub const GROUPED_COUNT_CONSTRAINT: Code =
-    Code::new("rtdb/grouped-count-constraint", Kind::Conflict(ConflictKind::Conflict));
 pub const IDEMPOTENCY_KEY: Code = Code::new("rtdb/idempotency-key", Kind::Conflict(ConflictKind::KeyConflict));
 pub const INCORRECT_SQL_ARG_COUNT: Code =
     Code::new("rtdb.resolve/incorrect-sql-arg-count", Kind::Incorrect(IncorrectKind::Invalid));

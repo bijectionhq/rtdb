@@ -134,6 +134,8 @@ rule CommitTransaction {
 -- The admitted event table has expiry and no custom valid-time slices, and carries only input-independent counts under whole-row unit coverage.
 -- The ordered write that removes an expired event retracts its signed entry and adds its payload-free count to the same projection and logical place at one cut.
 -- The batch carries the count once per original expired event, including when a replacement ends it before a sweep.
+-- An ordered count-range or grouped-count capacity condition judges the selected batch overlay at the assigned time.
+-- The capacity refusal carries only the fit or full result and has retry disposition never.
 
 rule RefuseOutsideWindowOrFailedGuard {
     -- Outside(Early | Late) and failed guards produce a terminal refused receipt with NOT_APPLIED and apply no row or catalog effects.

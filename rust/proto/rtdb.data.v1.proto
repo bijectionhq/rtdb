@@ -2805,6 +2805,8 @@ message Refusal {
     VectorUncalibrated vector_uncalibrated = 80;
     // The selected work or requested continuation exceeded the certified ranked window.
     VectorWork vector_work = 81;
+    // DEFINITE (NOT_APPLIED): an ordered capacity condition is full for this batch.
+    Empty capacity_exceeded = 82;
   }
   // A retained change feed masks a group an admitted erase covers; it never
   // refuses it.

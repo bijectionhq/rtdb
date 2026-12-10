@@ -156,6 +156,7 @@ enum ErrorKind {
   ERROR_KIND_INCORRECT_INVALID_READ_WITNESS = 126;
   ERROR_KIND_INCORRECT_ERASED_AGGREGATE_FIELD = 127;
   ERROR_KIND_UNAVAILABLE_VECTOR_UNCALIBRATED = 128;
+  ERROR_KIND_CONFLICT_CAPACITY_EXCEEDED = 129;
 }
 
 // The dimension of an overload refusal (Logkeeper endgame SPEC §11.1); carried only when Error.kind is

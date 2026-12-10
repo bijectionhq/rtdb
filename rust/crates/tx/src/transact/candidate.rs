@@ -810,14 +810,19 @@ impl<'a> Candidate<'a> {
             .map(|(table, definition)| (table.clone(), definition.clone()))
             .collect::<Vec<_>>();
         for (_, definition) in constrained {
-            for (name, range) in &definition.constraints {
+            for range in definition.constraints.values() {
                 if !self.count_at_most(range, cut.system_time)? {
-                    return Err(Anomaly::from_code(crate::errors::COUNT_CONSTRAINT, format!("Count constraint {name} failed")));
+                    return Err(capacity_exceeded());
                 }
             }
         }
         self.check_grouped_counts()
     }
+}
+
+fn capacity_exceeded() -> Anomaly {
+    use rtdb_value::error::{ConflictKind, Kind};
+    Anomaly::from_code(Kind::Conflict(ConflictKind::CapacityExceeded).code(), "Capacity exceeded")
 }
 
 /// In-database branches are retired (OD-ST2): a fork is a sharing fork of the whole database.

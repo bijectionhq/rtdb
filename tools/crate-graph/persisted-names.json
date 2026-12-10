@@ -490,6 +490,7 @@
    "rtdb.error/busy-uncertified-coverage",
    "rtdb.error/conflict",
    "rtdb.error/conflict-assert-failed",
+   "rtdb.error/conflict-capacity-exceeded",
    "rtdb.error/conflict-clock-refused",
    "rtdb.error/conflict-cut-undone",
    "rtdb.error/conflict-erased",
@@ -1661,7 +1662,6 @@
    "rtdb/compound-index-range",
    "rtdb/constraint-exists",
    "rtdb/constraint-key",
-   "rtdb/count-constraint",
    "rtdb/cursor-expired",
    "rtdb/cut-in-progress",
    "rtdb/database-closed",
@@ -1724,7 +1724,6 @@
    "rtdb/group-count",
    "rtdb/group-count-full",
    "rtdb/group-count-row",
-   "rtdb/grouped-count-constraint",
    "rtdb/hash-array-layout",
    "rtdb/head-moved",
    "rtdb/history-window",
@@ -3437,6 +3436,7 @@
    "rtdb.data.v1.Refusal.basis_after_predecessor=23",
    "rtdb.data.v1.Refusal.basis_retired=3",
    "rtdb.data.v1.Refusal.cancelled=61",
+   "rtdb.data.v1.Refusal.capacity_exceeded=82",
    "rtdb.data.v1.Refusal.clock_exhausted=22",
    "rtdb.data.v1.Refusal.counter_bound=18",
    "rtdb.data.v1.Refusal.counter_type=24",
@@ -6400,6 +6400,7 @@
    "rtdb.error.v1.ErrorKind.ERROR_KIND_BUSY_UNCERTIFIED_COVERAGE=86",
    "rtdb.error.v1.ErrorKind.ERROR_KIND_CONFLICT=21",
    "rtdb.error.v1.ErrorKind.ERROR_KIND_CONFLICT_ASSERT_FAILED=24",
+   "rtdb.error.v1.ErrorKind.ERROR_KIND_CONFLICT_CAPACITY_EXCEEDED=129",
    "rtdb.error.v1.ErrorKind.ERROR_KIND_CONFLICT_CLOCK_REFUSED=79",
    "rtdb.error.v1.ErrorKind.ERROR_KIND_CONFLICT_CUT_UNDONE=30",
    "rtdb.error.v1.ErrorKind.ERROR_KIND_CONFLICT_ERASED=94",
@@ -7068,6 +7069,7 @@
    "Condition::Adds",
    "Condition::Guards",
    "ConflictKind::assert-failed",
+   "ConflictKind::capacity-exceeded",
    "ConflictKind::clock-refused",
    "ConflictKind::conflict",
    "ConflictKind::cut-undone",
@@ -11779,6 +11781,13 @@
     "serde.variant Relocation::directory_replace"
    ],
    "reason": "R47 separates optional name bindings from database placement and removes the name-only directory replacement event"
+  },
+  {
+   "names": [
+    "error.code rtdb/count-constraint",
+    "error.code rtdb/grouped-count-constraint"
+   ],
+   "reason": "Round 50 R45 requires one indistinguishable fit or full refusal for ordered capacity conditions. The distinct range and grouped count anomaly names are retired."
   }
  ]
 }

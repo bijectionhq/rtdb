@@ -20,6 +20,9 @@ The C ABI uses the shared session ports for SQL classification, control executio
 It preserves the one-bound-row rule for queries and `SET`, accepts argument batches for DML, and uses the ABI transaction actions for begin, commit and rollback.
 `rtdb-tx` evaluates `HistoryWindow` (`not_before`, `before`) against assigned keeper-witnessed time (refusing `Outside(Early | Late)` terminally and returning retryable `NotYet` when `witnessed_lo < not_before`), checks generic `Guard::{Unchanged, Absent}` against `read`'s `QueryClaim` at the order point, and records keyed retry receipts under `(namespace, retry_key)`.
 Every outcome is a typed per-family refusal or `Anomaly` carrying `rtdb-error-bin` and explicitly stating `NOT_APPLIED` or `MAY_HAVE_APPLIED`.
+Existing count-range and grouped-count capacity conditions evaluate over the ordered candidate's overlay.
+A failed condition returns `CapacityExceeded` with definite non-application and no automatic retry.
+Both checks share one refusal, which carries no constraint name, key, bound or observed count.
 The SQL resolver carries each update row's original IID into its mutation batch, then deletes that IID over the put's valid interval when the new locality gives the row a different IID.
 The mutation columns stay in their original order when the resolver projects off the `RETURNING` columns, so response aliases cannot change the IID used for the move.
 `rtdb-adapter-server` serves `rtdb.data.v1` and `rtdb.cell.v1` over a shared protocol module.

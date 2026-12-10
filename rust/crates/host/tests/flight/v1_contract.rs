@@ -1851,8 +1851,11 @@ async fn rtdb_v1_reads_compound_index_catalog_at_the_declaration_receipt() {
         })) }],
         ..Default::default()
     }).await.unwrap();
-    assert!(matches!(put.outcome, Some(v1::receipt::Outcome::Refused(error))
-        if rtdb_wire::error_codec::decode_anomaly(&error).kind == rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::Conflict)));
+    let Some(v1::receipt::Outcome::Refused(error)) = put.outcome else { panic!("expected an ordered capacity refusal"); };
+    let anomaly = rtdb_wire::error_codec::decode_anomaly(&error);
+    assert_eq!(anomaly.kind, rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::CapacityExceeded));
+    assert_eq!(anomaly.message.as_deref(), Some("Capacity exceeded"));
+    assert!(!format!("{anomaly:?}").contains("event_capacity"));
 
     let dropped = transact_wire(&mut client, v1::TransactRequest {
         key: vec![5; 16],

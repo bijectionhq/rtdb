@@ -12191,6 +12191,19 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("certified-read-index", law, original, replacements)
 
+    def test_capacity_conditions_share_the_unadorned_refusal(self):
+        shell = "capacity-refusal"
+        for law, original, replacement in (
+            ("an ordered range bound uses the shared fit or full refusal",
+             "if !self.count_at_most(range, cut.system_time)? {", "if false {"),
+            ("an ordered grouped bound uses the shared fit or full refusal",
+             "if count.at(rule.valid_at.unwrap_or(self.cut.system_time)) > rule.n {", "if true {"),
+            ("the capacity refusal carries only the fit or full bit",
+             'Anomaly::from_code(Kind::Conflict(ConflictKind::CapacityExceeded).code(), "Capacity exceeded")',
+             'Anomaly::from_code(Kind::Conflict(ConflictKind::CapacityExceeded).code(), format!("Full at {range}"))'),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_owner_declared_codes_keep_their_text_and_kind(self):
         for shell, law, original, replacements in OWNER_CODES:
             with self.subTest(shell=shell, law=law):

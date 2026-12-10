@@ -1,0 +1,17 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/tx/src/transact/candidate.rs"],
+      "require": {
+        "an ordered range bound uses the shared fit or full refusal": "if !self\\.count_at_most\\(range, cut\\.system_time\\)\\? \\{\\s*return Err\\(capacity_exceeded\\(\\)\\);",
+        "the capacity refusal carries only the fit or full bit": "fn capacity_exceeded\\(\\) -> Anomaly \\{\\s*use rtdb_value::error::\\{ConflictKind, Kind\\};\\s*Anomaly::from_code\\(Kind::Conflict\\(ConflictKind::CapacityExceeded\\)\\.code\\(\\), \"Capacity exceeded\"\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": ["rust/crates/tx/src/transact/candidate/tally.rs"],
+      "require": {
+        "an ordered grouped bound uses the shared fit or full refusal": "if count\\.at\\(rule\\.valid_at\\.unwrap_or\\(self\\.cut\\.system_time\\)\\) > rule\\.n \\{\\s*return Err\\(capacity_exceeded\\(\\)\\);"
+      }
+    }
+  ]
+}

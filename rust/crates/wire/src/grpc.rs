@@ -1,7 +1,7 @@
 //! The typed RTDB error carried in gRPC status metadata.
 
 use prost::Message;
-use rtdb_value::error::{Anomaly, ForbiddenKind, InterruptedKind, Kind, RouteRefusal};
+use rtdb_value::error::{Anomaly, ConflictKind, ForbiddenKind, InterruptedKind, Kind, RouteRefusal};
 use tonic::{Code, Status, metadata::MetadataValue};
 
 use crate::{error::v1::Error, error_codec};
@@ -23,6 +23,7 @@ pub fn grpc_code(kind: &Kind) -> Code {
             | ForbiddenKind::GrantRootRotationNotAuthorized
             | ForbiddenKind::ProtectedRowUnreadable,
         ) => Code::PermissionDenied,
+        Kind::Conflict(ConflictKind::CapacityExceeded) => Code::FailedPrecondition,
         Kind::Conflict(_) => Code::Aborted,
         Kind::Busy(_) => Code::ResourceExhausted,
         Kind::Unavailable(_)
