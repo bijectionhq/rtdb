@@ -1498,6 +1498,14 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             shell, "the control replica judges the requester its peer certificate names against its view of the pool's membership",
+            "boxed_send(self.dispose_registers(peer, key)).await", ("Ok(())",),
+        )
+        self.check_rejected_replacements(
+            shell, "the control replica judges the requester its peer certificate names against its view of the pool's membership",
+            "membership.as_ref(), &heads, now, &key)", ("&EveryOwner, &heads, now, &key)",),
+        )
+        self.check_rejected_replacements(
+            shell, "the control replica judges the requester its peer certificate names against its view of the pool's membership",
             "&heads, now, &key)", ("&crate::agent::disposal::Dropped, now, &key)",),
         )
         proof = "control disposes only a database whose head proves its drop, and only the registers of the claim's pool and of pools the database left"
@@ -2147,11 +2155,11 @@ class ShellTests(unittest.TestCase):
              "receipt_key.check_admission(now_millis, self.max_future_skew_millis, latest_watermark)?;",
              "let _ = latest_watermark;"),
             ("the lifecycle request and pool retirement dispatch only through the receipt wrapper",
-             "self.with_receipt(&pool, receipt_key, now_millis, fingerprint, None, async |_, _| {",
-             "work_without_receipt(async |_, _| {"),
+             "self.with_receipt(pool_ref, receipt_key, now_millis, fingerprint, None, move |_, _| async move {",
+             "work_without_receipt(move |_, _| async move {"),
             ("the lifecycle request and pool retirement dispatch only through the receipt wrapper",
-             "let outcome = self.with_receipt(&pool, receipt_key, now_millis, fingerprint, planned, async |created_fresh, watermark| {",
-             "let outcome = work_without_receipt(async |created_fresh, watermark| {"),
+             "let outcome = self.with_receipt(pool_ref, receipt_key, now_millis, fingerprint, planned, move |created_fresh, watermark| async move {",
+             "let outcome = work_without_receipt(move |created_fresh, watermark| async move {"),
             ("the cleanup deletes only an unfinished receipt of the same request",
              "&& existing.value.outcome.is_none()", ""),
             ("the cleanup deletes only an unfinished receipt of the same request",
@@ -9582,6 +9590,11 @@ class ShellTests(unittest.TestCase):
             "source-ingest", "ingest rows and cursor advance become one decision",
             "            candidate.check_constraints()?;\n            SourceSection::Advance {",
             ("            SourceSection::Advance {",),
+        )
+        self.check_rejected_replacements(
+            "source-ingest", "ingest rows and cursor advance become one decision",
+            "candidate.execute(&Effects::rows(writes), &rtdb_value::labels::DecisionVisibility::unrestricted())?;",
+            ("let _ = writes;",),
         )
         self.check_rejected_replacements(
             "source-ingest", "a source step, its rows and their receipt are decided for one record",
