@@ -5578,6 +5578,10 @@ class ShellTests(unittest.TestCase):
              "self.database.start_shards_with(shards).await?;", "self.database.start_shards().await?;"),
             ("N = 1 starts nothing: no count above one, no runtime",
              ".filter(|count| count.get() > 1)", ".filter(|count| count.get() > 0)"),
+            ("start_shards_with asks the writer's plane to start",
+             "self.plane().start(self, shards).await", "Ok(())"),
+            ("start_shards_with asks the writer's plane to start",
+             "if head.meta.live_pins(Some(lo)).any(|(_, pin)| pin.cursor_started.is_some()) {", "if false {"),
             ("start_shards_with sets the count and calls the one start_shards",
              "core.set_shards(shards);\n        core.start_shards(self).await", "core.start_shards(self).await"),
         ):
