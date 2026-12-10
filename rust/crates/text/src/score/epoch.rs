@@ -44,14 +44,15 @@ impl StatisticsEpoch {
     }
 
     fn admits_drift(&self, documents: i128, length: i128) -> bool {
-        within(self.documents, documents)
-            && within(self.length, length)
+        within_statistics_band(self.documents, documents)
+            && within_statistics_band(self.length, length)
             && (self.documents == 0) == (documents == 0)
             && (self.length == 0) == (length == 0)
     }
 }
 
-fn within(center: i128, live: i128) -> bool {
+/// Whether a live count remains within the published statistics drift band.
+pub fn within_statistics_band(center: i128, live: i128) -> bool {
     CountBand::around(center, STATISTICS_DIVISOR).contains(live)
 }
 
@@ -73,6 +74,6 @@ impl StatisticsCheckpoint {
             && (live.at != published.at || live == published)
             && published.admits_drift(live.documents, live.length)
             && published.frequencies.keys().chain(live.frequencies.keys())
-                .all(|term| within(published.frequency(term), live.frequency(term)))
+                .all(|term| within_statistics_band(published.frequency(term), live.frequency(term)))
     }
 }

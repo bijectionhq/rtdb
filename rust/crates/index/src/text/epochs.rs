@@ -7,7 +7,7 @@ mod sources;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use imbl::OrdMap;
-use rtdb_text::score::{epoch::{STATISTICS_DIVISOR, StatisticsCheckpoint, StatisticsEpoch}, stability::CountBand};
+use rtdb_text::score::epoch::{StatisticsCheckpoint, StatisticsEpoch, within_statistics_band};
 use rtdb_value::{coord::{TimedCut, Version}, error::{Anomaly, Result}, labels::RowAccess, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -939,13 +939,9 @@ impl<T: AxisValue> AxisHistory<T> {
     }
 }
 
-fn inside_band(published: i128, live: i128) -> bool {
-    CountBand::around(published, STATISTICS_DIVISOR).contains(live)
-}
-
 fn advance_count(axis: &mut AxisHistory<i128>, cut: SampleCut, live: i128) {
     let published = axis.latest();
-    if (published == 0) != (live == 0) || !inside_band(published, live) {
+    if (published == 0) != (live == 0) || !within_statistics_band(published, live) {
         axis.publish(cut, live);
     }
 }
@@ -953,7 +949,7 @@ fn advance_count(axis: &mut AxisHistory<i128>, cut: SampleCut, live: i128) {
 fn advance_frequency(axis: &mut AxisHistory<Option<i128>>, cut: SampleCut, live: i128) {
     match (axis.latest(), live >= FREQUENT_TERM_THRESHOLD) {
         (Some(_), false) => axis.publish(cut, None),
-        (Some(published), true) if !inside_band(published, live) => axis.publish(cut, Some(live)),
+        (Some(published), true) if !within_statistics_band(published, live) => axis.publish(cut, Some(live)),
         (None, true) => axis.publish(cut, Some(live)),
         _ => {}
     }
@@ -1149,11 +1145,11 @@ impl CorpusEpochs {
             return Err(invalid());
         }
         if let Some(live) = self.live.as_ref().map(|sample| &sample.value) {
-            let count_admitted = |published, live| inside_band(published, live) && (published == 0) == (live == 0) && live >= 0;
+            let count_admitted = |published, live| within_statistics_band(published, live) && (published == 0) == (live == 0) && live >= 0;
             let term_admitted = |term: &Vec<u8>| {
                 let df = live.frequency(term);
                 match self.terms.get(term).and_then(|axis| axis.latest()) {
-                    Some(published) => df >= FREQUENT_TERM_THRESHOLD && inside_band(published, df),
+                    Some(published) => df >= FREQUENT_TERM_THRESHOLD && within_statistics_band(published, df),
                     None => df < FREQUENT_TERM_THRESHOLD,
                 }
             };

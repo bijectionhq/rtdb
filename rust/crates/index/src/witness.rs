@@ -366,7 +366,7 @@ impl<A: Clone> DerivedFootprint<A> {
     /// Kept counts have a valid start at their commit time and no expiry or removal.
     pub fn kept_summary_entries(&self, place: &[u8], at: Version, time: Timestamp, count: u64) -> impl Iterator<Item = SignedEntry> {
         let key = ordered_place(place);
-        let version = crate::index::projection::VersionId { iid: [0; 16], system_from: time.0, ordinal: 0 };
+        let version = crate::projection::VersionId { iid: [0; 16], system_from: time.0, ordinal: 0 };
         let limit = i64::MAX as u64;
         let (full, rest) = (count / limit, count % limit);
         std::iter::repeat_n(i64::MAX, full as usize).chain((rest != 0).then_some(rest as i64))
