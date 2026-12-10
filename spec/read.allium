@@ -596,6 +596,7 @@ entity PoolRead {
     writer_head_at_call: Integer
     pool_ingress_head: Boolean
     certified_cut: Integer?
+    -- Hosted ReadIndex binds the decoded database to the certifying writer and to any explicitly named database in a relayed reply.
     certified_by_writer: Boolean
 
     invariant ConsistencyDecidedOnce {

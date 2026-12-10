@@ -286,6 +286,44 @@ impl TryFrom<&proto::ReadRequest> for DecodedRead {
     }
 }
 
+pub(crate) struct DecodedReadIndex {
+    pub(crate) name: String,
+    pub(crate) database: Option<DatabaseId>,
+    pub(crate) writer_epoch: Option<u64>,
+    pub(crate) want_covering_seal: bool,
+}
+
+impl TryFrom<proto::ReadIndexRequest> for DecodedReadIndex {
+    type Error = Status;
+
+    fn try_from(request: proto::ReadIndexRequest) -> std::result::Result<Self, Status> {
+        Ok(Self {
+            name: request.database,
+            database: request.database_id.as_deref().map(database).transpose()?,
+            writer_epoch: request.writer_epoch,
+            want_covering_seal: request.want_covering_seal,
+        })
+    }
+}
+
+impl DecodedReadIndex {
+    pub(crate) fn require_database(&self, bound: DatabaseId) -> std::result::Result<(), proto::refusal::Reason> {
+        if self.database.is_some_and(|expected| expected != bound) {
+            return Err(crate::protocol::database::rebound(bound));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn to_wire(&self) -> proto::ReadIndexRequest {
+        proto::ReadIndexRequest {
+            database: self.name.clone(),
+            database_id: self.database.map(crate::protocol::database::to_wire),
+            writer_epoch: self.writer_epoch,
+            want_covering_seal: self.want_covering_seal,
+        }
+    }
+}
+
 #[derive(Debug)]
 pub(crate) enum SealedReadDecodeError {
     Malformed(Status),
@@ -445,6 +483,26 @@ pub(crate) fn database(bytes: &[u8]) -> std::result::Result<DatabaseId, Status> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn read_index_binds_an_optional_database_and_round_trips_the_admitted_ask() {
+        let database = DatabaseId([6; 16]);
+        let mut wire = proto::ReadIndexRequest {
+            database: "orders".into(),
+            database_id: Some(crate::protocol::database::to_wire(database)),
+            writer_epoch: Some(12),
+            want_covering_seal: true,
+        };
+        let decoded = DecodedReadIndex::try_from(wire.clone()).unwrap();
+        assert_eq!(decoded.to_wire(), wire);
+        assert_eq!(decoded.require_database(database), Ok(()));
+        let rebound = DatabaseId([7; 16]);
+        assert_eq!(decoded.require_database(rebound), Err(crate::protocol::database::rebound(rebound)));
+        wire.database_id = None;
+        assert_eq!(DecodedReadIndex::try_from(wire.clone()).unwrap().require_database(rebound), Ok(()));
+        wire.database_id = Some(Bytes::from_static(&[6; 15]));
+        assert!(DecodedReadIndex::try_from(wire).is_err());
+    }
 
     #[test]
     fn erase_status_decodes_the_position_and_preserves_receipt_identity() {

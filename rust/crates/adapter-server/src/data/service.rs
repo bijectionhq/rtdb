@@ -57,7 +57,7 @@ use tonic_prost::ProstCodec;
 use tower::Service;
 
 use super::adapter::{AdapterIngress, Call, FeedPort, FollowerFanout, PublicationTarget, ReadCall, ReadIndexRouting, ReaderTarget, Reading, WriteCall, WriterPurpose, WriterTarget, publication_target};
-use super::decode::{DecodedChangesOpen, DecodedEraseStatus, DecodedHandoff, DecodedHold, DecodedRaiseFloor, DecodedRead, DecodedUnhold};
+use super::decode::{DecodedChangesOpen, DecodedEraseStatus, DecodedHandoff, DecodedHold, DecodedRaiseFloor, DecodedRead, DecodedReadIndex, DecodedUnhold};
 use rtdb_adapter_api::typed::ReadAt;
 
 /// The largest request or reply message the service decodes or encodes.
@@ -330,13 +330,14 @@ impl DataService {
     }
 
     async fn certify_here(
-        &self, admitted: &Admitted, reading: &ReadCall, request: &proto::ReadIndexRequest, routing: &dyn ReadIndexRouting,
+        &self, admitted: &Admitted, reading: &ReadCall, request: &DecodedReadIndex, routing: &dyn ReadIndexRouting,
     ) -> Result<proto::ReadIndexReply, Status> {
         let database = reading.database_id();
-        if let Some(requested) = &request.database_id {
-            crate::protocol::database::admit(database, requested).map_err(read_index_refusal)?;
-        }
+        request.require_database(database).map_err(read_index_refusal)?;
         let index = run(admitted, reading.certify_read_index(), RefusalEffect::NotApplied).await?.map_err(read_index_refusal)?;
+        if index.basis().database_id() != database.0 {
+            return Err(internal_status("The writer certified another database", RefusalEffect::NotApplied));
+        }
         let covering_seal = if request.want_covering_seal {
             run(admitted, reading.covering_seal(), RefusalEffect::NotApplied).await?
         } else {
@@ -361,23 +362,21 @@ impl DataService {
         let routing = self.read_indexes().ok_or_else(|| forbidden_status("This process certifies no pool read index"))?;
         let body = request.into_inner();
         let _charged = charge(admitted.memory(), body.encoded_len(), 1)?;
-        if let Some(id) = &body.database_id {
-            verbs::fields::database(id)?;
-        }
-        let Placed::Here(reading, _held) = self.at_writer(&admitted, &body.database, body.writer_epoch).await? else {
+        let request = DecodedReadIndex::try_from(body)?;
+        let Placed::Here(reading, _held) = self.at_writer(&admitted, &request.name, request.writer_epoch).await? else {
             return Err(unavailable_status("The certifying writer is no longer here", RefusalEffect::NotApplied));
         };
-        Ok(Response::new(self.certify_here(&admitted, &reading, &body, routing).await?))
+        Ok(Response::new(self.certify_here(&admitted, &reading, &request, routing).await?))
     }
 
     async fn obtain_read_index(
-        &self, admitted: &Admitted, request: proto::ReadIndexRequest, metadata: &MetadataMap, routing: &dyn ReadIndexRouting,
+        &self, admitted: &Admitted, request: DecodedReadIndex, metadata: &MetadataMap, routing: &dyn ReadIndexRouting,
     ) -> Result<(CertifiedCut, FollowerFanout), Status> {
-        let certificate = match self.at_writer(admitted, &request.database, request.writer_epoch).await? {
+        let certificate = match self.at_writer(admitted, &request.name, request.writer_epoch).await? {
             Placed::Here(reading, _held) => self.certify_here(admitted, &reading, &request, routing).await?,
             Placed::Peer(peer) => {
                 let mut client = relay(peer).await?;
-                run(admitted, client.read_index(relayed(metadata, request)), RefusalEffect::NotApplied).await?
+                run(admitted, client.read_index(relayed(metadata, request.to_wire())), RefusalEffect::NotApplied).await?
                     .map_err(|error| status_from_external(error, RefusalEffect::NotApplied))?.into_inner()
             }
         };
@@ -385,6 +384,7 @@ impl DataService {
             let database_id = cut.database_id.as_ref().try_into().ok()?;
             Some(Cut::new(database_id, cut.position))
         }).ok_or_else(|| internal_status("Missing or invalid read index cut", RefusalEffect::NotApplied))?;
+        request.require_database(DatabaseId(cut.database_id())).map_err(read_index_refusal)?;
         let width = std::num::NonZeroU32::new(certificate.followers)
             .ok_or_else(|| internal_status("Missing read index follower width", RefusalEffect::NotApplied))?;
         Ok((CertifiedCut { basis: cut, covering_seal: certificate.covering_seal }, FollowerFanout { width, ticket: certificate.ticket }))
@@ -563,8 +563,8 @@ impl DataService {
             if admitted.origin().relayed {
                 return Err(forbidden_status("A relayed head read requires its writer's read index"));
             }
-            let ask = proto::ReadIndexRequest {
-                database: request.name.clone(), database_id: request.database.map(to_wire), writer_epoch: request.writer_epoch,
+            let ask = DecodedReadIndex {
+                name: request.name.clone(), database: request.database, writer_epoch: request.writer_epoch,
                 want_covering_seal: request.seal == Some(proto::SealKind::Covering),
             };
             let (index, fanout) = self.obtain_read_index(&admitted, ask, &request_metadata, routing).await?;

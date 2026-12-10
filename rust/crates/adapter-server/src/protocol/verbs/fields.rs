@@ -35,10 +35,6 @@ pub(crate) fn internal(message: &'static str) -> Status {
     internal_status(message, RefusalEffect::NotApplied)
 }
 
-pub(crate) fn database(bytes: &[u8]) -> Result<(), Status> {
-    require(bytes.len() == 16, "adapter database id must be 16 bytes")
-}
-
 /// A database id a lifecycle reply names.
 pub(crate) fn database_id(bytes: &[u8], context: &'static str) -> Result<(), Status> {
     if bytes.len() != 16 {
