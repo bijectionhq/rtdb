@@ -141,6 +141,17 @@ async fn label_visibility_precedes_expression_errors_and_scopes_the_exact_corpus
 }
 
 #[tokio::test]
+async fn a_new_statement_does_not_inherit_the_previous_text_footprint() -> Result<()> {
+    let (ranked, footprint) = open(&history(true)?, [1], "SELECT SEARCH_SCORE(body, 'report') FROM docs", true).await?;
+    assert!(footprint.is_some());
+    let context = Arc::clone(ranked.context());
+    let prepared = rtdb_sql::prepare_in("SELECT 1", &context.catalog, &PrepareOptions::default(), &context.memory)?;
+    let cursor = PreparedQuery::from_prepared(prepared, &context.memory)?.execute(context, Vec::new()).await?;
+    assert_eq!(cursor.text_statistics_footprint(), None);
+    Ok(())
+}
+
+#[tokio::test]
 async fn a_match_on_an_admitted_erasures_value_returns_nothing() -> Result<()> {
     use rtdb_fold_core::erasure::{EraseMark, LineageErasures};
 

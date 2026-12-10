@@ -835,6 +835,9 @@ impl QueryContext {
     /// This context with each admitted database opened over exactly the stored tables in `scans` (Pass J §3.1: bind,
     /// then open the bound plan's footprint); a database opened before the context was built keeps its partitions.
     pub(crate) async fn open_statement(mut self: Arc<Self>, scans: &[&TableBinding]) -> Result<Arc<Self>> {
+        if self.text_bindings.is_some() {
+            Arc::make_mut(&mut self).text_bindings = None;
+        }
         let mut tables: BTreeMap<&str, Vec<TableRef>> = BTreeMap::new();
         for scan in scans {
             let name = &scan.name;

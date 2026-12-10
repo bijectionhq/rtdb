@@ -469,7 +469,7 @@ mod tests {
 
         let partitions = (1..=33).map(|id| (Some([id; 32]), CorpusDelta::default())).collect();
         let epochs = PlaceEpochs::from_corpora(Version(1), Some("label"), partitions).unwrap();
-        let select = |_: &[u8], _, limit| epochs.select(Version(1), 0, None::<Vec<TextLabel>>, &[], limit);
+        let select = |_: &[u8], _: RowAccess<'_>, limit| epochs.select(Version(1), 0, None::<Vec<TextLabel>>, &[], limit);
         assert!(admit(RowAccess::All, places.into_iter(), select).is_err());
         assert!(admit(RowAccess::All, places.into_iter(), |place, access, limit| {
             if place == b"b" { return Ok(None); }
