@@ -381,6 +381,12 @@ entity PoolHeadReplayPage {
 
 -- A zone's peer-cache roster carries the live member's advertised address on the same transport as the other node listeners.
 
+-- The peer listener offers adapter relay and shard carriage through distinct ALPN protocols, each with a separate opening frame.
+-- A verified current node can open an adapter relay to its own pool, and followers may receive relayed reads until they drain.
+-- Followers issue no cell acts and open only read-only shard streams in their pool.
+-- A verified pool member opens a remote shard stream only where home seats that node on the claimed shard.
+-- A parked home wakes through the writer's existing front lifecycle and can answer with a typed retry.
+
 -- The cell plane is served by the gRPC service rtdb.cell.v1.Cell on the pool's one listener, routed by path.
 -- A directory request bound to a writer epoch names it in its typed writer_epoch field; the directory reads go straight to their evidence route and wake no database.
 -- The pool feed, feed position and head replay are bound to no writer epoch, and naming one is refused Forbidden.

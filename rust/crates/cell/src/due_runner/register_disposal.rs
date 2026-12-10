@@ -68,7 +68,7 @@ impl RegisterDisposal for ControlRegisterDisposal {
         let request = Request::DisposeRegisters { key: claimed.key() };
         for member in ordered.into_iter().take(crate::rank::K) {
             match self.dialer.request(member.addr(), &request).await {
-                Ok((answer, _, peer)) if peer.scope.is_control() && peer.node.to_string() == member.node.as_str() => {
+                Ok((answer, peer)) if peer.scope.is_control() && peer.node.to_string() == member.node.as_str() => {
                     return match answer {
                         Answer::Done => Ok(Disposal::Disposed),
                         Answer::Refused(refusal) if refusal.is(&Kind::Forbidden(ForbiddenKind::NotOwner)) => Ok(Disposal::NotOwner),

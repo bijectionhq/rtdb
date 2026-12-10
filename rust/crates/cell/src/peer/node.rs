@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use rtdb_identity::Certified;
+use rtdb_identity::{Certified, PoolRole};
 use logkeeper_contract::HeadVersion;
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_value::coord::DatabaseId;
@@ -19,6 +19,21 @@ pub trait AdapterIngress: Send + Sync {
         proof: rtdb_crypto::ConnectionProof,
         client_addr: Option<std::net::SocketAddr>,
     ) -> Result<()>;
+}
+
+/// A peer adapter connection admitted to the local protocol driver.
+pub struct AdapterSession {
+    ingress: Arc<dyn AdapterIngress>,
+    relay: Option<RelayPermit>,
+}
+
+impl AdapterSession {
+    pub(super) fn serve(self, mut stream: NetStream, proof: rtdb_crypto::ConnectionProof, remote: Option<std::net::SocketAddr>) -> Result<()> {
+        if let Some(relay) = self.relay {
+            stream = stream.with_guard(relay);
+        }
+        self.ingress.peer(stream, proof, remote)
+    }
 }
 
 /// The node's front for shard peers (SHARD-v2 R4): the node that holds a database's home admits a shard writer or a
@@ -48,6 +63,25 @@ pub struct NodeHandler {
 #[async_trait::async_trait]
 impl Handler for NodeHandler {
     fn pool_membership(&self) -> Option<&crate::membership::Membership> { Some(&self.membership) }
+
+    fn serves_adapter(&self) -> bool { self.flight.is_some() }
+
+    async fn admit_adapter(&self, peer: &Certified) -> Result<AdapterSession> {
+        if self.node.admits_pool_node(peer).await && let Some(ingress) = self.flight.clone() {
+            return Ok(AdapterSession { ingress, relay: None });
+        }
+        Err(Anomaly::from_code(crate::errors::ADAPTER_RELAY, "This member cannot relay Flight"))
+    }
+
+    fn serves_shard(&self) -> bool { self.shard_ports.is_some() }
+
+    async fn admit_shard(&self, peer: &Certified, db_id: DatabaseId, shard: Option<u32>) -> Result<Box<dyn ShardSession>> {
+        let ports = self.shard_ports.as_ref().ok_or_else(|| Anomaly::from_code(crate::errors::SHARD_PORT, "This node holds no home of a sharded database"))?;
+        if peer.role == PoolRole::Member && !self.node.admits_pool_node(peer).await {
+            return Err(super::open_forbidden());
+        }
+        ports.admit(peer, db_id, shard).await
+    }
 
     async fn handle(&self, peer: Certified, request: Request, mut stream: NetStream) {
         let answer = match request {
@@ -86,31 +120,6 @@ impl Handler for NodeHandler {
             Request::Read(read) if peer.scope.is_control() || self.node.admits_pool_node(&peer).await => {
                 match self.node.acts().read(read).await {
                     Ok(answer) => Answer::Read(answer),
-                    Err(error) => Answer::refused(&error),
-                }
-            }
-            Request::Adapter { proof, client_addr } => {
-                if self.node.admits_pool_node(&peer).await && let Some(flight) = &self.flight {
-                    if peer::write_frame(&mut stream, &Answer::AdapterReady).await.is_ok() {
-                        let _ = flight.peer(stream, proof, client_addr);
-                    }
-                    return;
-                }
-                Answer::refused(&Anomaly::from_code(crate::errors::ADAPTER_RELAY, "This member cannot relay Flight"))
-            }
-            Request::ShardPort { db_id, shard } => {
-                let Some(ports) = &self.shard_ports else {
-                    let refusal = Answer::refused(&Anomaly::from_code(crate::errors::SHARD_PORT, "This node holds no home of a sharded database"));
-                    let _ = peer::write_frame(&mut stream, &refusal).await;
-                    return;
-                };
-                match ports.admit(&peer, db_id, shard).await {
-                    Ok(session) => {
-                        if peer::write_frame(&mut stream, &Answer::ShardPortReady).await.is_ok() {
-                            session.serve(stream).await;
-                        }
-                        return;
-                    }
                     Err(error) => Answer::refused(&error),
                 }
             }
@@ -216,30 +225,26 @@ pub trait PoolNodes: Send + Sync {
 
 #[async_trait::async_trait]
 impl Handler for FollowerHandler {
-    async fn handle(&self, peer: Certified, request: Request, mut stream: NetStream) {
+    fn serves_adapter(&self) -> bool { self.flight.is_some() }
+
+    async fn admit_adapter(&self, peer: &Certified) -> Result<AdapterSession> {
+        if self.pool_nodes.admits_pool_node(peer).await && let Some(ingress) = self.flight.clone() {
+            let permit = self.relays.admit().ok_or_else(|| {
+                Anomaly::from_code(crate::errors::FOLLOWER_DRAINING, "This read follower is draining; relay the read to another")
+            })?;
+            return Ok(AdapterSession { ingress, relay: Some(permit) });
+        }
+        Err(Anomaly::from_code(crate::errors::ADAPTER_RELAY, "Only a node of this pool relays a read to its follower"))
+    }
+
+    async fn handle(&self, _peer: Certified, request: Request, mut stream: NetStream) {
         let answer = match request {
-            // Only a current node of this pool relays a read here, under its client's own credentials, and only while
-            // the follower admits: a draining one refuses, and the node relays to the next follower or reads itself.
-            Request::Adapter { proof, client_addr } => {
-                if self.pool_nodes.admits_pool_node(&peer).await && let Some(flight) = &self.flight {
-                    let Some(permit) = self.relays.admit() else {
-                        let refusal = Anomaly::from_code(crate::errors::FOLLOWER_DRAINING, "This read follower is draining; relay the read to another");
-                        let _ = peer::write_frame(&mut stream, &Answer::refused(&refusal)).await;
-                        return;
-                    };
-                    if peer::write_frame(&mut stream, &Answer::AdapterReady).await.is_ok() {
-                        let _ = flight.peer(stream.with_guard(permit), proof, client_addr);
-                    }
-                    return;
-                }
-                Answer::refused(&Anomaly::from_code(crate::errors::ADAPTER_RELAY, "Only a node of this pool relays a read to its follower"))
-            }
             Request::RootsRotated { version, .. } => {
                 (self.roots_rotated)(version);
                 Answer::Done
             }
             Request::Move { .. } | Request::Takeover { .. } | Request::SealHandoff { .. } | Request::Drain
-            | Request::Act(_) | Request::Read(_) | Request::ShardPort { .. } | Request::ResolveFamily { .. } => {
+            | Request::Act(_) | Request::Read(_) | Request::ResolveFamily { .. } => {
                 Answer::refused(&Anomaly::from_code(crate::errors::FOLLOWER_READS, "A read follower writes, holds and moves no database"))
             }
             Request::Admin(_) | Request::DisposeRegisters { .. } | Request::RetirePool { .. }

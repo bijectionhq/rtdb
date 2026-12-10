@@ -16,7 +16,7 @@ use std::time::Duration;
 
 use rtdb_identity::subject::logkeeper::KEEPERS_POOL;
 use rtdb_effects::WallClock;
-use rtdb_identity::{CONTROL_POOL, Certified, NodeIdentity, PoolAddress, Usage, PeerPolicy};
+use rtdb_identity::{CONTROL_POOL, Certified, NodeIdentity, PoolAddress, Usage, PeerPolicy, PoolRole};
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncWrite};
@@ -33,6 +33,22 @@ const CELL_PEER_PROTOCOL: &str = "rtdb.peer.cell.v1";
 const REQUEST_WITHIN: Duration = Duration::from_secs(10);
 /// The TLS server name a peer dials. Peers are verified by their certificate's URI SAN, never by DNS name.
 const PEER_SERVER_NAME: &str = "rtdb-peer";
+const ADAPTER_ALPN: &str = "rtdb-adapter/1";
+const SHARD_ALPN: &str = "rtdb-shard/1";
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AdapterOpen {
+    proof: rtdb_crypto::ConnectionProof,
+    client_addr: Option<SocketAddr>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ShardOpen {
+    db_id: DatabaseId,
+    shard: Option<u32>,
+}
 
 use rtdb_store::register::{Db, Pool};
 use rtdb_value::coord::DatabaseId;
@@ -123,13 +139,7 @@ pub enum Request {
     DisposeRegisters { key: String },
     /// A due owner asks the member's pool to resolve a durable, marked erase by unit.
     ResolveFamily { member: DatabaseId, issuer: DatabaseId, position: u64 },
-    /// One adapter exchange relayed by a same-pool node with the proved key from its client TLS session.
-    Adapter { proof: rtdb_crypto::ConnectionProof, client_addr: Option<std::net::SocketAddr> },
-    /// A shard writer or a read follower of `db_id`, which this node holds the home of, opens its connection to home
-    /// (SHARD-v2 R4): after `Answer::ShardPortReady` the stream carries `rtdb.shard.v1.ShardPort`. `shard` is the shard
-    /// whose writer the caller claims to run, `None` for a follower; the node checks the claim against the caller's
-    /// certificate and the database's placement, and a caller never names its own role.
-    ShardPort { db_id: DatabaseId, shard: Option<u32> },
+
 }
 
 /// A node another process can dial: its id and, when known, its peer address.
@@ -159,10 +169,8 @@ pub enum Answer {
     GrantRootRotated(u64),
     Read(crate::lifecycle::desk::LifecycleReadAnswer),
     Admin(crate::admin::Reply),
-    AdapterReady,
     Refused(Anomaly),
-    /// The node holds home of the database and admitted the caller: the stream now speaks `rtdb.shard.v1.ShardPort`.
-    ShardPortReady,
+
 }
 
 impl Answer {
@@ -173,15 +181,14 @@ impl Answer {
 
 /// Which pools may send which requests to a process of scope `own`, both of one cell. Operator tooling runs under a
 /// certificate of the cell's control pool, as the control process does. A takeover or handoff seal needs a peer of
-/// the receiver's own pool, which the receiver also finds in its pool's member registers (`relay`). A read follower
-/// only answers relayed reads, so a peer certified as one sends no request but the shard port's read-only connection
-/// (SHARD-v2 R4), and only to a node of its own pool.
+/// the receiver's own pool, which the receiver also finds in its pool's member registers.
+/// Read followers send no cell acts.
 pub fn admits(own: &PoolAddress, peer: &Certified, request: &Request) -> bool {
     if peer.role == rtdb_identity::PoolRole::Follower {
-        return matches!(request, Request::ShardPort { shard: None, .. }) && !own.is_control() && peer.scope.same_pool(own);
+        return false;
     }
     match request {
-        Request::Takeover { .. } | Request::SealHandoff { .. } | Request::Adapter { .. } | Request::ShardPort { .. } =>
+        Request::Takeover { .. } | Request::SealHandoff { .. } =>
             !own.is_control() && peer.scope.same_pool(own),
         Request::DisposeRegisters { .. } | Request::RetirePool { .. } | Request::RotateGrantRoot(_)
         | Request::ClaimRoute { .. } | Request::SucceedRoute { .. } =>
@@ -195,6 +202,14 @@ pub fn admits(own: &PoolAddress, peer: &Certified, request: &Request) -> bool {
         Request::Read(_) => !own.is_control() && (peer.scope.is_control() || peer.scope.same_pool(own)),
         Request::Move { .. } | Request::Drain | Request::Admin(_) => peer.scope.is_control(),
     }
+}
+
+fn admits_adapter(own: &PoolAddress, peer: &Certified) -> bool {
+    peer.role == PoolRole::Member && !own.is_control() && peer.scope.same_pool(own)
+}
+
+fn admits_shard(own: &PoolAddress, peer: &Certified, shard: Option<u32>) -> bool {
+    !own.is_control() && peer.scope.same_pool(own) && (peer.role != PoolRole::Follower || shard.is_none())
 }
 
 pub async fn write_frame<T: Serialize>(stream: &mut (impl AsyncWrite + Unpin), value: &T) -> Result<()> {
@@ -225,7 +240,7 @@ impl Dialer {
     pub fn identity(&self) -> &NodeIdentity { &self.identity }
 
     /// A verified channel to `addr`, and the identity its certificate names.
-    pub async fn dial(&self, addr: &str) -> Result<(NetStream, Certified)> {
+    async fn dial(&self, addr: &str) -> Result<(NetStream, Certified)> {
         self.dial_with(addr, self.config.clone()).await
     }
 
@@ -250,23 +265,68 @@ impl Dialer {
         if !self.identity.scope().is_control() {
             return Err(unauthenticated());
         }
-        let mut config = self.identity.client_config(PeerPolicy::Cell(self.identity.scope().cell))?;
-        Arc::make_mut(&mut config).alpn_protocols = vec![b"h2".to_vec()];
-        let (stream, peer) = self.dial_with(addr, config).await?;
-        if !admits_operator_http2(&peer.scope, &self.identity.scope()) || stream.alpn_protocol() != Some(b"h2") {
+        let (stream, peer) = self.dial_alpn(addr, "h2").await?;
+        if !admits_operator_http2(&peer.scope, &self.identity.scope()) {
             return Err(unauthenticated());
         }
         Ok(stream)
     }
 
     /// Sends one request and reads its answer.
-    pub async fn request(&self, addr: &str, request: &Request) -> Result<(Answer, NetStream, Certified)> {
+    pub async fn request(&self, addr: &str, request: &Request) -> Result<(Answer, Certified)> {
         let (mut stream, peer) = self.dial(addr).await?;
         let answer = timeout(self.network.monotonic().as_ref(), REQUEST_WITHIN.max(self.timeout), async {
             write_frame(&mut stream, request).await?;
             read_frame(&mut stream).await
         }).await.ok_or_else(|| unreachable(addr))??;
-        Ok((answer, stream, peer))
+        Ok((answer, peer))
+    }
+
+    pub async fn open_adapter(
+        &self,
+        addr: &str,
+        node: &str,
+        role: PoolRole,
+        proof: rtdb_crypto::ConnectionProof,
+        client_addr: Option<SocketAddr>,
+    ) -> Result<NetStream> {
+        let (stream, peer) = self.dial_alpn(addr, ADAPTER_ALPN).await?;
+        if !peer.scope.same_pool(&self.identity.scope()) || peer.role != role || peer.node.to_string() != node {
+            return Err(unauthenticated());
+        }
+        self.open(stream, addr, ADAPTER_ALPN, &AdapterOpen { proof, client_addr }).await
+    }
+
+    pub async fn open_shard(&self, addr: &str, db_id: DatabaseId, shard: Option<u32>) -> Result<NetStream> {
+        let (stream, peer) = self.dial_alpn(addr, SHARD_ALPN).await?;
+        if peer.role != PoolRole::Member || !peer.scope.same_pool(&self.identity.scope()) {
+            return Err(unauthenticated());
+        }
+        self.open(stream, addr, SHARD_ALPN, &ShardOpen { db_id, shard }).await
+    }
+
+    async fn dial_alpn(&self, addr: &str, alpn: &str) -> Result<(NetStream, Certified)> {
+        let mut config = self.config.clone();
+        Arc::make_mut(&mut config).alpn_protocols = vec![alpn.as_bytes().to_vec()];
+        let (stream, peer) = self.dial_with(addr, config).await?;
+        if stream.alpn_protocol() != Some(alpn.as_bytes()) {
+            return Err(Anomaly::from_code(crate::errors::PROTOCOL_MISMATCH, format!("The peer did not negotiate {alpn}")));
+        }
+        Ok((stream, peer))
+    }
+
+    async fn open(
+        &self,
+        mut stream: NetStream,
+        addr: &str,
+        alpn: &str,
+        opening: &(impl Serialize + Sync),
+    ) -> Result<NetStream> {
+        timeout(self.network.monotonic().as_ref(), REQUEST_WITHIN.max(self.timeout), async {
+            crate::peer_protocol::write_frame(&mut stream, alpn, opening).await?;
+            crate::peer_protocol::read_frame::<Result<()>>(&mut stream, alpn).await?
+        }).await.ok_or_else(|| unreachable(addr))??;
+        Ok(stream)
     }
 
     /// Sends one typed admin request and returns its typed [`crate::admin::Reply`].
@@ -296,6 +356,18 @@ pub trait Handler: Send + Sync + 'static {
     fn operator_http2(&self) -> Option<&tokio::sync::mpsc::Sender<NetStream>> { None }
 
     fn pool_membership(&self) -> Option<&crate::membership::Membership> { None }
+
+    fn serves_adapter(&self) -> bool { false }
+
+    async fn admit_adapter(&self, _peer: &Certified) -> Result<node::AdapterSession> {
+        Err(Anomaly::from_code(crate::errors::ADAPTER_RELAY, "This peer listener does not serve the adapter"))
+    }
+
+    fn serves_shard(&self) -> bool { false }
+
+    async fn admit_shard(&self, _peer: &Certified, _db_id: DatabaseId, _shard: Option<u32>) -> Result<Box<dyn node::ShardSession>> {
+        Err(Anomaly::from_code(crate::errors::SHARD_PORT, "This node holds no home of a sharded database"))
+    }
 }
 
 fn admits_operator_http2(own: &PoolAddress, peer: &PoolAddress) -> bool {
@@ -314,6 +386,15 @@ pub async fn serve(
     let mut tls = identity.server_config(PeerPolicy::Cell(identity.scope().cell))?;
     if identity.scope().is_control() && handler.operator_http2().is_some() {
         Arc::make_mut(&mut tls).alpn_protocols.push(b"h2".to_vec());
+    }
+    if !identity.scope().is_control() {
+        let protocols = &mut Arc::make_mut(&mut tls).alpn_protocols;
+        if handler.serves_adapter() {
+            protocols.push(ADAPTER_ALPN.as_bytes().to_vec());
+        }
+        if handler.serves_shard() {
+            protocols.push(SHARD_ALPN.as_bytes().to_vec());
+        }
     }
     let gossip_tls = if handler.pool_membership().is_some() {
         let mut config = identity.server_only_config()?;
@@ -362,6 +443,32 @@ pub async fn serve(
                     }
                     return Ok(());
                 }
+                let alpn = stream.alpn_protocol().and_then(|bytes| std::str::from_utf8(bytes).ok());
+                match alpn {
+                    Some(ADAPTER_ALPN) => {
+                        let open: AdapterOpen = read_open(&mut stream, ADAPTER_ALPN, monotonic.as_ref()).await?;
+                        let admitted = if admits_adapter(&identity.scope(), &peer) {
+                            handler.admit_adapter(&peer).await
+                        } else {
+                            Err(open_forbidden())
+                        };
+                        let session = answer_open(&mut stream, ADAPTER_ALPN, admitted).await?;
+                        return session.serve(stream, open.proof, open.client_addr);
+                    }
+                    Some(SHARD_ALPN) => {
+                        let open: ShardOpen = read_open(&mut stream, SHARD_ALPN, monotonic.as_ref()).await?;
+                        let admitted = if admits_shard(&identity.scope(), &peer, open.shard) {
+                            handler.admit_shard(&peer, open.db_id, open.shard).await
+                        } else {
+                            Err(open_forbidden())
+                        };
+                        let session = answer_open(&mut stream, SHARD_ALPN, admitted).await?;
+                        session.serve(stream).await;
+                        return Ok(());
+                    }
+                    Some(_) => return Err(open_forbidden()),
+                    None => {}
+                }
                 let request: Request = timeout(monotonic.as_ref(), REQUEST_WITHIN, read_frame(&mut stream))
                     .await.ok_or_else(unauthenticated)??;
                 if !admits(&identity.scope(), &peer, &request) {
@@ -376,6 +483,23 @@ pub async fn serve(
             }
         }
     }, |_| async {}).await
+}
+
+async fn read_open<T: serde::de::DeserializeOwned>(
+    stream: &mut NetStream, alpn: &str, clock: &dyn rtdb_effects::Monotonic,
+) -> Result<T> {
+    timeout(clock, REQUEST_WITHIN, crate::peer_protocol::read_frame(stream, alpn))
+        .await.ok_or_else(unauthenticated)?
+}
+
+async fn answer_open<T: Send>(stream: &mut NetStream, alpn: &str, admitted: Result<T>) -> Result<T> {
+    let reply: Result<()> = admitted.as_ref().map(|_| ()).map_err(Clone::clone);
+    crate::peer_protocol::write_frame(stream, alpn, &reply).await?;
+    admitted
+}
+
+fn open_forbidden() -> Anomaly {
+    Anomaly::from_code(crate::errors::PEER_SCOPE, "This certificate is not admitted for this peer service")
 }
 
 pub fn unauthenticated() -> Anomaly {
@@ -440,13 +564,11 @@ mod tests {
     fn a_shard_port_connection_is_admitted_from_the_pool_s_members_and_followers_only() {
         let own = PoolAddress::new("cell-a", "pool-a").unwrap();
         let follower = Certified { role: rtdb_identity::PoolRole::Follower, ..certified("pool-a") };
-        let db_id = DatabaseId::from_log_number(7);
-        assert!(admits(&own, &certified("pool-a"), &Request::ShardPort { db_id, shard: Some(1) }));
-        assert!(admits(&own, &follower, &Request::ShardPort { db_id, shard: None }), "a follower reads home");
-        assert!(!admits(&own, &follower, &Request::ShardPort { db_id, shard: Some(1) }), "a follower writes no shard");
-        assert!(!admits(&own, &certified("pool-b"), &Request::ShardPort { db_id, shard: Some(1) }), "another pool is no peer of home");
-        assert!(!admits(&PoolAddress::new("cell-a", CONTROL_POOL).unwrap(), &certified(CONTROL_POOL), &Request::ShardPort { db_id, shard: None }),
-            "the control plane holds no database");
+        assert!(admits_shard(&own, &certified("pool-a"), Some(1)));
+        assert!(admits_shard(&own, &follower, None));
+        assert!(!admits_shard(&own, &follower, Some(1)));
+        assert!(!admits_shard(&own, &certified("pool-b"), Some(1)));
+        assert!(!admits_shard(&PoolAddress::new("cell-a", CONTROL_POOL).unwrap(), &certified(CONTROL_POOL), None));
     }
 
     #[test]
@@ -604,6 +726,78 @@ mod tests {
         }
         cancel.cancel();
         server.await.unwrap().unwrap();
+    }
+
+    struct ServiceRefusals;
+
+    #[async_trait::async_trait]
+    impl Handler for ServiceRefusals {
+        fn serves_adapter(&self) -> bool { true }
+
+        fn serves_shard(&self) -> bool { true }
+
+        async fn admit_adapter(&self, _: &Certified) -> Result<node::AdapterSession> {
+            panic!("A different pool must be refused before consulting adapter admission");
+        }
+
+        async fn admit_shard(&self, peer: &Certified, _: DatabaseId, shard: Option<u32>) -> Result<Box<dyn node::ShardSession>> {
+            assert_eq!(peer.role, PoolRole::Follower);
+            assert_eq!(shard, None);
+            Err(Anomaly::overloaded(rtdb_value::error::Overload::Connections, "Home is busy"))
+        }
+
+        async fn handle(&self, _: Certified, _: Request, _: NetStream) {
+            panic!("A follower must be refused before dispatch");
+        }
+    }
+
+    #[tokio::test]
+    async fn adapter_and_shard_alpn_apply_certificate_admission_on_one_listener() {
+        let wall = rtdb_effects::system::wall();
+        let authority = rtdb_identity::local::LocalAuthority::new(
+            wall.clone(), Duration::from_secs(60), rtdb_identity::UrnSubjectCodec::rtdb(),
+        ).unwrap();
+        let pool = PoolAddress::new("cell-a", "pool-a").unwrap();
+        let other_pool = PoolAddress::new("cell-a", "pool-b").unwrap();
+        let node = |number| NodeId::new(uuid::Uuid::from_u128(number)).unwrap();
+        let now = wall.now().to_system_time().unwrap();
+        let server = NodeIdentity::obtain(&authority.caller(rtdb_identity::NodeSubject::member(node(1), pool.clone())), authority.trust(), now).await.unwrap();
+        let foreign = NodeIdentity::obtain(&authority.caller(rtdb_identity::NodeSubject::member(node(2), other_pool)), authority.trust(), now).await.unwrap();
+        let follower = NodeIdentity::obtain(&authority.caller(rtdb_identity::NodeSubject::follower(node(3), pool).unwrap()), authority.trust(), now).await.unwrap();
+        let clock = rtdb_effects::system::monotonic();
+        let net = Arc::new(rtdb_net::MemoryNetwork::new(clock.clone()));
+        let bound = net.bind(NetAddress::ephemeral_memory()).await.unwrap();
+        let addr = bound.local_addr().to_string();
+        let cancel = CancellationToken::new();
+        let task = tokio::spawn(serve(bound, clock, server, wall.clone(), Arc::new(ServiceRefusals), cancel.clone()));
+
+        let other_pool = Dialer::new(net.clone(), foreign, REQUEST_WITHIN, wall.clone()).unwrap();
+        let (stream, _) = other_pool.dial_alpn(&addr, ADAPTER_ALPN).await.unwrap();
+        let opening = AdapterOpen { proof: rtdb_crypto::ConnectionProof::Anonymous, client_addr: None };
+        let Err(refusal) = other_pool.open(stream, &addr, ADAPTER_ALPN, &opening).await else { panic!("Cross-pool adapter open was accepted") };
+        assert_eq!(refusal.kind, open_forbidden().kind);
+
+        let follower = Dialer::new(net, follower, REQUEST_WITHIN, wall).unwrap();
+        let db_id = DatabaseId::from_log_number(7);
+        let Err(refusal) = follower.open_shard(&addr, db_id, Some(1)).await else { panic!("Follower opened a writer shard") };
+        assert_eq!(refusal.kind, open_forbidden().kind);
+        let Err(refusal) = follower.open_shard(&addr, db_id, None).await else { panic!("The simulated home is busy") };
+        assert_eq!(refusal.kind, Anomaly::overloaded(rtdb_value::error::Overload::Connections, "busy").kind);
+        assert!(matches!(follower.request(&addr, &Request::Drain).await.unwrap().0, Answer::Refused(_)));
+        cancel.cancel();
+        task.await.unwrap().unwrap();
+    }
+
+    #[test]
+    fn former_peer_upgrade_frames_are_refused() {
+        assert!(serde_json::from_value::<Request>(serde_json::json!({
+            "Adapter": { "proof": rtdb_crypto::ConnectionProof::Anonymous, "client_addr": null }
+        })).is_err());
+        assert!(serde_json::from_value::<Request>(serde_json::json!({
+            "ShardPort": { "db_id": DatabaseId::from_log_number(7), "shard": null }
+        })).is_err());
+        assert!(serde_json::from_str::<Answer>(r#""AdapterReady""#).is_err());
+        assert!(serde_json::from_str::<Answer>(r#""ShardPortReady""#).is_err());
     }
 
 }

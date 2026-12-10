@@ -77,7 +77,7 @@ impl ActDispatcher for PoolActs {
                     let Some(addr) = presence.node_of(writer).await.and_then(|member| member.addr) else {
                         return Err(Anomaly::from_code(crate::errors::WRITER_UNLISTED, "The writing member has no address"));
                     };
-                    let (reply, _, peer) = self.dialer.request(&addr, &Request::Act(act.clone())).await?;
+                    let (reply, peer) = self.dialer.request(&addr, &Request::Act(act.clone())).await?;
                     if peer.scope.pool() != pool.as_str() || peer.key != writer {
                         return Err(Anomaly::from_code(crate::errors::WRITER_MOVING, "The writer address changed; retry"));
                     }
@@ -110,7 +110,7 @@ impl ActDispatcher for PoolActs {
                 let Some(addr) = presence.node_of(writer).await.and_then(|member| member.addr) else {
                     return Err(Anomaly::from_code(crate::errors::WRITER_UNLISTED, "The writing member has no address"));
                 };
-                let (reply, _, peer) = self.dialer.request(&addr, &Request::Read(read)).await?;
+                let (reply, peer) = self.dialer.request(&addr, &Request::Read(read)).await?;
                 if peer.scope.pool() != pool.as_str() || peer.key != writer {
                     return Err(Anomaly::from_code(crate::errors::WRITER_MOVING, "The writer address changed; retry"));
                 }

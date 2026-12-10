@@ -2,8 +2,7 @@
 //! `rtdb.shard.v1.ShardPort` to the shard writers and followers of that database that run on other nodes of its pool, and
 //! a node that runs a shard writer or a follower dials it.
 //!
-//! There is no listener of its own: a shard peer's connection is one of the node's peer front ([`Request::ShardPort`]
-//! dispatched by `rtdb_cell::peer::node`), already mutually authenticated. This module decides who the caller is:
+//! There is no listener of its own: a shard peer's connection is one of the node's peer front (`rtdb-shard/1` ALPN), already mutually authenticated. This module decides who the caller is:
 //!
 //! - the role comes only from the verified certificate ([`Certified::role`]): a [`PoolRole::Follower`] is a
 //!   [`CallerRole::Follower`] and a [`PoolRole::Member`] may be the writer of one shard;
@@ -11,7 +10,7 @@
 //!   and placement must seat this node's writer of it ([`ShardPlacement::is_seated`]): the `Place` that gave the shard its
 //!   ranges, or the failover's `Place` after it, recorded the node in the same record. A claim that fails is refused
 //!   `FORBIDDEN`;
-//! - the pool is checked before this ([`rtdb_cell::peer::admits`]), and the node's `admits_pool_node` for members.
+//! - the pool is checked before this (`rtdb_cell::peer`), and the node's `admits_pool_node` for members.
 //!
 //! The front is opened by the database's writer as it wakes with a shard seated on another node ([`ShardServing`]) and
 //! closed by the same writer when it parks or drops; a database of one shard, or whose shards all run in process, never
@@ -20,7 +19,7 @@
 
 use std::{collections::BTreeMap, io, sync::{Arc, Mutex, OnceLock}};
 
-use rtdb_cell::peer::{Answer, Dialer, Request};
+use rtdb_cell::peer::Dialer;
 use rtdb_cell::peer::node::{ShardPorts, ShardSession};
 use rtdb_identity::{Certified, PoolRole};
 use rtdb_cell::shard_node::HomeDial;
@@ -156,7 +155,7 @@ impl ShardPorts for ShardFront {
 }
 
 /// The dial of a shard writer's node, or a follower, to the node that holds the home of `db_id`: one connection of the
-/// node's peer front, opened with [`Request::ShardPort`] and the node's certificate. The home it reaches must be a member
+/// node's peer front, opened with `rtdb-shard/1` and the node's certificate. The home it reaches must be a member
 /// of the caller's own pool.
 pub struct PeerDial {
     dialer: Dialer,
@@ -173,11 +172,8 @@ impl PeerDial {
 #[async_trait::async_trait]
 impl Dial for PeerDial {
     async fn dial(&self) -> io::Result<Box<dyn Duplex>> {
-        let request = Request::ShardPort { db_id: self.db_id, shard: self.shard.map(|shard| shard.0) };
-        let (answer, stream, home) = self.dialer.request(&self.addr, &request).await.map_err(|error| io::Error::other(error.to_string()))?;
-        if answer != Answer::ShardPortReady || home.role != PoolRole::Member || !home.scope.same_pool(&self.dialer.identity().scope()) {
-            return Err(io::Error::other("The node did not admit this peer to the home of the database"));
-        }
+        let stream = self.dialer.open_shard(&self.addr, self.db_id, self.shard.map(|shard| shard.0)).await
+            .map_err(io::Error::other)?;
         Ok(Box::new(stream))
     }
 }

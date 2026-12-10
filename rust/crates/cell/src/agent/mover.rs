@@ -77,14 +77,7 @@ impl Mover {
         match verdict {
             Verdict::Accept { .. } => local()?.ok_or_else(not_held),
             Verdict::Redirect { to: Some(NodeRef { node, addr: Some(addr) }) } => {
-                let (answer, stream, peer) = self.dialer.request(&addr, &Request::Adapter {
-                    proof, client_addr: remote,
-                }).await?;
-                if !peer.scope.same_pool(&self.dialer.identity().scope()) || peer.node.to_string() != node
-                    || answer != Answer::AdapterReady
-                {
-                    return Err(peer::unauthenticated());
-                }
+                let stream = self.dialer.open_adapter(&addr, &node, rtdb_identity::PoolRole::Member, proof, remote).await?;
                 Ok(AdapterWriter::Peer(stream))
             }
             Verdict::Gone => Err(Anomaly::gone("The database no longer serves in this pool")),
@@ -104,15 +97,8 @@ impl Mover {
         let placed = view.followers(&Db(db_id.uuid()).to_string(), now, None);
         for candidate in placed.into_iter().take(FOLLOWER_TRIES) {
             let follower = candidate.key.node.as_str();
-            match self.followers.request(candidate.record.addr(), &Request::Adapter { proof, client_addr: remote }).await {
-                Ok((Answer::AdapterReady, stream, peer))
-                    if peer.scope.same_pool(&self.followers.identity().scope())
-                        && peer.role == rtdb_identity::PoolRole::Follower
-                        && peer.node.to_string() == follower =>
-                {
-                    return Some(stream);
-                }
-                Ok((answer, ..)) => tracing::warn!(%db_id, follower, ?answer, "A follower refused a relayed read"),
+            match self.followers.open_adapter(candidate.record.addr(), follower, rtdb_identity::PoolRole::Follower, proof, remote).await {
+                Ok(stream) => return Some(stream),
                 Err(error) => tracing::warn!(%db_id, follower, code = %error.code.name, "A follower did not accept a relayed read"),
             }
         }
@@ -143,7 +129,7 @@ impl Mover {
         for candidate in view.rank(&member.to_string(), now, None) {
             if &candidate.key.node == self.presence.node() { continue; }
             match self.dialer.request(candidate.record.addr(), &request).await {
-                Ok((answer, _, peer)) if peer.scope.pool() == pool.as_str()
+                Ok((answer, peer)) if peer.scope.pool() == pool.as_str()
                     && peer.scope.cell == self.dialer.identity().scope().cell
                     && peer.node.to_string() == candidate.key.node.as_str()
                     && peer.role == rtdb_identity::PoolRole::Member =>

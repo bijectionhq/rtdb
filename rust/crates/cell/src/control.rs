@@ -62,7 +62,7 @@ impl ActDispatcher for ControlDispatcher {
         let mut failure = None;
         while let Some(target) = targets.pop() {
             let answer = match self.dialer.request(&target, &request).await {
-                Ok((answer, _, answered)) if answered.scope.pool() == pool.as_str() => answer,
+                Ok((answer, answered)) if answered.scope.pool() == pool.as_str() => answer,
                 Ok(_) => {
                     failure = Some(Anomaly::from_code(crate::errors::PEER_IDENTITY, format!("{target} is not a node of {pool}")));
                     continue;
@@ -103,11 +103,11 @@ impl ActDispatcher for ControlDispatcher {
         let mut failure = None;
         for target in self.edge.pool_candidates(pool.as_str(), &key).into_iter().take(CANDIDATES) {
             match self.dialer.request(&target, &request).await {
-                Ok((Answer::Read(answer), _, answered)) if answered.scope.pool() == pool.as_str() => return Ok(answer),
-                Ok((Answer::Refused(refusal), _, _)) if matches!(refusal.retry(), rtdb_value::error::Retry::Never) => {
+                Ok((Answer::Read(answer), answered)) if answered.scope.pool() == pool.as_str() => return Ok(answer),
+                Ok((Answer::Refused(refusal), _)) if matches!(refusal.retry(), rtdb_value::error::Retry::Never) => {
                     return Err(refusal);
                 }
-                Ok((Answer::Refused(refusal), _, _)) => failure = Some(refusal),
+                Ok((Answer::Refused(refusal), _)) => failure = Some(refusal),
                 Ok(_) => {
                     failure = Some(Anomaly::from_code(crate::errors::READ_ANSWER, "A node answered a lifecycle read with something else"));
                 }
@@ -185,7 +185,7 @@ impl ControlLifecycleClient {
         );
         for member in ordered.into_iter().take(CANDIDATES) {
             match self.dialer.request(member.addr(), &request).await {
-                Ok((answer, _, peer)) if peer.scope.is_control() && peer.node.to_string() == member.node.as_str() => {
+                Ok((answer, peer)) if peer.scope.is_control() && peer.node.to_string() == member.node.as_str() => {
                     return match answer {
                         Answer::Refused(error) => Err(error),
                         other => Ok(other),

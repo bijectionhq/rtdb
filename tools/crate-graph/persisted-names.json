@@ -752,7 +752,6 @@
    "rtdb.index/vector-work",
    "rtdb.jobs/captured",
    "rtdb.jobs/connection-lost",
-   "rtdb.jobs/handshake",
    "rtdb.jobs/kind-unregistered",
    "rtdb.jobs/malformed",
    "rtdb.jobs/root",
@@ -889,7 +888,6 @@
    "rtdb.multi/ledger-class",
    "rtdb.multi/lifecycle-conflict",
    "rtdb.multi/limit-exceeded",
-   "rtdb.multi/listener",
    "rtdb.multi/log",
    "rtdb.multi/log-tier",
    "rtdb.multi/log-tier-input",
@@ -1101,7 +1099,6 @@
    "rtdb.pgwire/protocol-violation",
    "rtdb.pgwire/query-cancelled",
    "rtdb.pgwire/reader-task",
-   "rtdb.pgwire/startup-inspection",
    "rtdb.pgwire/too-many-connections",
    "rtdb.pgwire/unknown",
    "rtdb.pgwire/unknown-client-msg",
@@ -1371,7 +1368,6 @@
    "rtdb.server/java-keystore",
    "rtdb.server/key-home",
    "rtdb.server/key-home-versioned",
-   "rtdb.server/listener",
    "rtdb.server/port",
    "rtdb.server/private-input",
    "rtdb.server/task",
@@ -6695,13 +6691,11 @@
    "AnomalyCategory::unavailable",
    "AnomalyCategory::unsupported",
    "Answer::Acted",
-   "Answer::AdapterReady",
    "Answer::Admin",
    "Answer::Done",
    "Answer::GrantRootRotated",
    "Answer::Read",
    "Answer::Refused",
-   "Answer::ShardPortReady",
    "Answer::Verdict",
    "ApplyKind::Anti",
    "ApplyKind::Exists",
@@ -7727,7 +7721,6 @@
    "ReportStage::Cover",
    "ReportStage::Sealed",
    "Request::Act",
-   "Request::Adapter",
    "Request::Admin",
    "Request::ClaimRoute",
    "Request::DisposeRegisters",
@@ -7739,7 +7732,6 @@
    "Request::RootsRotated",
    "Request::RotateGrantRoot",
    "Request::SealHandoff",
-   "Request::ShardPort",
    "Request::SucceedRoute",
    "Request::Takeover",
    "Request::accept_quarantine",
@@ -11460,6 +11452,24 @@
     "error.code rtdb.version/already-selected"
    ],
    "reason": "Remove the uncalled process version installer and its unreachable error."
+  },
+  {
+   "names": [
+    "serde.variant Answer::AdapterReady",
+    "serde.variant Answer::ShardPortReady",
+    "serde.variant Request::Adapter",
+    "serde.variant Request::ShardPort"
+   ],
+   "reason": "RTDB-P2 decision 4 replaces the two one-shot upgrades with ALPN-selected openings. The JSON peer variants are retired; shard.v1 messages are unchanged."
+  },
+  {
+   "names": [
+    "error.code rtdb.jobs/handshake",
+    "error.code rtdb.multi/listener",
+    "error.code rtdb.pgwire/startup-inspection",
+    "error.code rtdb.server/listener"
+   ],
+   "reason": "RTDB-P2 removes private listener diagnostics and the test-only startup discriminator after the listeners move to rtdb-net."
   }
  ]
 }

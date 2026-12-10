@@ -3359,11 +3359,30 @@ class ShellTests(unittest.TestCase):
              "if placement.is_seated(shard, node) {", "if true {"),
             ("a member's claim is checked against home's placement",
              "placement.stream_of(shard)", "placement.stream_of(ShardId(1))"),
-            ("a follower sends no request to a node but the shard port's read-only connection",
-             "return matches!(request, Request::ShardPort { shard: None, .. }) && !own.is_control() && peer.scope.same_pool(own);",
-             "return matches!(request, Request::ShardPort { .. });"),
+            ("a follower is refused every one-shot cell act",
+             "if peer.role == rtdb_identity::PoolRole::Follower {\n        return false;",
+             "if peer.role == rtdb_identity::PoolRole::Follower {\n        return true;"),
+            ("a follower opens only a read-only shard connection in its own pool",
+             "!own.is_control() && peer.scope.same_pool(own) && (peer.role != PoolRole::Follower || shard.is_none())",
+             "peer.scope.same_pool(own)"),
+            ("a follower opens only a read-only shard connection in its own pool",
+             "!own.is_control() && peer.scope.same_pool(own) && (peer.role != PoolRole::Follower || shard.is_none())",
+             "!own.is_control() && (peer.role != PoolRole::Follower || shard.is_none())"),
+            ("the shard ALPN is offered on the node peer listener",
+             "protocols.push(SHARD_ALPN.as_bytes().to_vec());",
+             "protocols.push(ADAPTER_ALPN.as_bytes().to_vec());"),
+            ("the shard ALPN passes only an admitted certificate to the shard handler",
+             "let admitted = if admits_shard(&identity.scope(), &peer, open.shard) {",
+             "let admitted = if true {"),
+            ("a shard writer certificate names a current pool member before the front checks its seat",
+             "peer.role == PoolRole::Member && !self.node.admits_pool_node(peer).await",
+             "false"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
+        self.check_forbidden_replacements(
+            shell, "one-shot requests carry no shard stream upgrade",
+            "let request: Request = timeout(",
+            ("let unused = Request::ShardPort { db_id, shard };\n                let request: Request = timeout(",))
         self.check_forbidden_replacements(
             shell, "no lazy shard endpoint: the writer hands home's endpoint to no peer front on request, it opens the front itself when it wakes",
             "    StartShardsWith { shards: std::num::NonZeroU32, reply: Reply<()> },\n",
