@@ -96,7 +96,9 @@ entity TypedRead {
     -- The ordered seek uses the longest leading prefix the filter's top-level conjunction pins by equality or membership.
     -- Ordering comparisons on the next column intersect into a half-open range within each prefix and each selected place.
     -- An empty intersection seeks nothing.
-    -- For unrestricted rows at one place on a table without valid time, a compatible order reads the unpinned index suffix and id in order.
+    -- For unrestricted rows, a compatible order reads the unpinned index suffix and id in order across explicit places and family members.
+    -- Ordered sections retain the effective valid slices and expiry of the versions that carry them.
+    -- A valid-time selection excludes index keys without a live slice in the requested window before it resolves points.
     -- The page intersects each range with the exclusive keyset bound, merges the suffixes, and point-reads only candidates it needs through the limit and one lookahead.
     -- The section page counts logical candidate entries and refuses once it exceeds its candidate limit.
     -- For unrestricted tables without valid time or expiry, a covered count or grouped aggregate reads only its ordered index sections.
@@ -110,6 +112,8 @@ entity TypedRead {
     -- Ordered pages with compatible order merge the selected places' section runs by order suffix.
     -- Equal order values and ids across places are resolved in ascending place order, including for descending order keys.
     -- A multi-place response appends that place to the row cursor's existing values.
+    -- On a valid-time table, place and valid start break ties after the order values and id.
+    -- The page cursor keeps both so that resumption can continue within a row's surviving valid slices.
     -- Its derived witness covers the planned ranges through one lookahead when more matches remain, or the rest of the selected ranges for a final page.
     -- Typed reads, including sealed reads, fund row histories and section views from the configured shared memory budget.
     -- Retained read results hold their reservation through response projection.

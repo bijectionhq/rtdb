@@ -83,6 +83,8 @@ pub enum Kind {
 pub enum Ordered {
     /// One entry per version, keyed by the indexed columns.
     Rows { columns: Vec<String> },
+    /// One assertion per effective valid slice, with its version and expiry.
+    SlicedRows { columns: Vec<String> },
     /// Signed valid slices, keyed by the group fields.
     Total { group_by: Vec<String> },
 }
@@ -90,7 +92,7 @@ pub enum Ordered {
 impl Ordered {
     fn columns(&self) -> &[String] {
         match self {
-            Self::Rows { columns } => columns,
+            Self::Rows { columns } | Self::SlicedRows { columns } => columns,
             Self::Total { group_by } => group_by,
         }
     }
@@ -152,7 +154,11 @@ impl Projection {
         let mut digest = Sha256::new_with_prefix(b"rtdb.index.v1/projection\0");
         match &self.kind {
             Kind::Ordered(ordered) => {
-                digest.update([match ordered { Ordered::Rows { .. } => 1, Ordered::Total { .. } => 5 }]);
+                digest.update([match ordered {
+                    Ordered::Rows { .. } => 1,
+                    Ordered::Total { .. } => 5,
+                    Ordered::SlicedRows { .. } => 6,
+                }]);
                 let columns = ordered.columns();
                 digest.update((columns.len() as u64).to_be_bytes());
                 for column in columns { text(&mut digest, column); }
@@ -296,7 +302,8 @@ impl Projection {
     /// Refuses a projection whose kind has no column, or whose summed columns repeat.
     pub fn validate(&self) -> Result<()> {
         let empty = match &self.kind {
-            Kind::Ordered(Ordered::Rows { columns }) => columns.is_empty() || columns.iter().any(String::is_empty),
+            Kind::Ordered(Ordered::Rows { columns } | Ordered::SlicedRows { columns }) =>
+                columns.is_empty() || columns.iter().any(String::is_empty),
             Kind::Ordered(Ordered::Total { group_by }) => group_by.iter().any(String::is_empty),
             Kind::Text { column, .. } | Kind::Spatial { column } => column.is_empty(),
             Kind::Vector { column, dimensions, model } => column.is_empty() || *dimensions == 0

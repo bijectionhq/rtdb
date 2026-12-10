@@ -81,7 +81,7 @@ pub struct OrderKey {
     pub descending: bool,
 }
 
-/// A keyset position: the order keys' values of one row, then its `_id` and, for a placed row page, its place.
+/// A keyset position: the order values and id, followed on row pages by the place and valid start when needed.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct Keyset(pub Vec<Value>);
 
@@ -90,10 +90,24 @@ impl Keyset {
         Self::from_columns(order, &|column| column.value(row))
     }
 
-    pub fn of_placed(order: &[OrderKey], row: &Row, include_place: bool) -> Self {
+    pub fn of_page(order: &[OrderKey], row: &Row, include_place: bool, include_valid: bool) -> Self {
         let mut key = Self::of(order, row);
-        if include_place { key.0.push(Value::Binary(row.place.clone())); }
+        if include_place || include_valid { key.0.push(Value::Binary(row.place.clone())); }
+        if include_valid { key.0.push(Value::Timestamp(row.valid.from)); }
         key
+    }
+
+    pub fn valid_start(&self, order: &[OrderKey]) -> Option<i64> {
+        match self.0.get(order.len() + 2) {
+            Some(Value::Timestamp(from)) => Some(*from),
+            _ => None,
+        }
+    }
+
+    /// Tests the exclusive page bound using exactly the tie-break fields it carries.
+    pub fn precedes_row(&self, order: &[OrderKey], row: &Row) -> bool {
+        let next = Self::of_page(order, row, self.place(order).is_some(), self.valid_start(order).is_some());
+        Self::compare(order, self, &next).is_lt()
     }
 
     pub fn place(&self, order: &[OrderKey]) -> Option<&[u8]> {

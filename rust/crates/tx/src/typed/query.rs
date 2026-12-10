@@ -129,10 +129,12 @@ impl Query {
                 check_order(order, def)?;
                 match after {
                     Some(after) if after.0.len() == order.len() + 1 => Ok(()),
-                    Some(after) if after.0.len() == order.len() + 2 && after.place(order).is_some_and(|place| {
+                    Some(after) if (after.0.len() == order.len() + 2
+                        || (def.valid_time && after.0.len() == order.len() + 3 && after.valid_start(order).is_some()))
+                        && after.place(order).is_some_and(|place| {
                         (1..=super::model::MAX_KEY_BYTES).contains(&place.len()) && self.predicate.admits_place(place)
                     }) => Ok(()),
-                    Some(_) => Err("A row cursor holds the order values, the id and optionally one selected place".to_owned()),
+                    Some(_) => Err("A row cursor holds the order values and id, optionally followed by the place and valid start".to_owned()),
                     _ => Ok(()),
                 }
             }
@@ -278,12 +280,9 @@ impl Query {
         match &self.shape {
             Shape::Rows { project, order, limit, after } => {
                 let include_place = self.predicate.spans_places();
-                let key = |row| Keyset::of_placed(order, row, include_place);
+                let key = |row| Keyset::of_page(order, row, include_place, def.valid_time);
                 if let Some(after) = after {
-                    selected.retain(|(row, _)| {
-                        let at = Keyset::of_placed(order, row, after.place(order).is_some());
-                        Keyset::compare(order, &at, after).is_gt()
-                    });
+                    selected.retain(|(row, _)| after.precedes_row(order, row));
                 }
                 selected.sort_by(|(left, _), (right, _)| Keyset::compare(order, &key(left), &key(right)));
                 let limit = effective_limit(*limit);

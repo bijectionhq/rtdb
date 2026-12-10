@@ -84,12 +84,18 @@ impl<'a> OrderedRanges<'a> {
     /// again through `derivation`, charged to `budget`, and the answer is the same.
     pub async fn index_entries(
         &self, key: &SectionKey, ranges: &[KeyRange], derivation: &dyn SectionDerivation, budget: &mut ReadBudget,
+        valid: Option<rtdb_tx::typed::filter::ValidSelect>,
     ) -> Result<Vec<Vec<u8>>> {
         let Some(lo) = ranges.iter().map(|(lo, _)| lo.clone()).min() else { return Ok(Vec::new()) };
         let hi = if ranges.iter().any(|(_, hi)| hi.is_empty()) { Vec::new() } else { ranges.iter().map(|(_, hi)| hi.clone()).max().unwrap_or_default() };
         let sections = self.index_sections(key, &(lo, hi), derivation, budget).await?;
         let read = sections.read();
-        Ok(ranges.iter().flat_map(|range| read.scan(range)).map(|entry| entry.key.clone()).collect())
+        let temporal = valid.map(|valid| (valid, self.cut.system_time.0));
+        ranges.iter().flat_map(|range| rtdb_tx::typed::derive::ordered_keys(&read, range, ScanDirection::Forward, temporal))
+            .map(|entry| {
+                budget.charge((entry.len() + std::mem::size_of::<Vec<u8>>()) as u64)?;
+                Ok(entry.to_vec())
+            }).collect()
     }
 
     /// Holds one repaired view at the captured cut for both ranked statistics and candidate reads.

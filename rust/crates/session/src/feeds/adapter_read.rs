@@ -38,10 +38,10 @@ use rtdb_cell::database_handle::delivery::{AnswerRead, DeliveryGrant};
 use rtdb_cell::database_handle::read_files::{DatabaseFiles, ReadBudget};
 use rtdb_tx::typed::{
     cells,
-    derive::{RoutedDerivation, TypedDerivation, VersionId, section_key, version_of},
+    derive::{RoutedDerivation, TypedDerivation, VersionId, ordered_keys, ordered_slices, section_key, version_of},
     index::{self, Index, ReadSeek},
     model::{Defined, IndexKind, Row, TableDef, TableName, Value as TypedValue, held_table},
-    filter::Keyset,
+    filter::{Keyset, ValidSelect},
     query::{AggregateFold, Answer, Nearness, Query, ReadFootprint, Shape, VectorCandidate, VectorCandidates, VectorRanking, VectorStatistics, effective_limit},
     ranked_sections::RankedSectionsAtPlace,
     routers::CommittedRouter,
@@ -333,7 +333,7 @@ pub(crate) async fn read_typed_at(
         // an index serves reads, at the places no such query reads whole, the rows its entries name.
         let mut places = BTreeSet::new();
         let mut every = false;
-        let mut entry_ranges: BTreeMap<(TableRef, Option<SectionKey>), (EntryKey, BTreeSet<KeyRange>)> = BTreeMap::new();
+        let mut entry_ranges = BTreeMap::<_, (EntryKey, BTreeSet<KeyRange>)>::new();
         let mut unit_places: Vec<&rtdb_tx::typed::filter::Predicate> = Vec::new();
         let planned = seeks.get(name).map_or(&[][..], Vec::as_slice);
         for (predicate, seek) in selected.iter().zip(planned) {
@@ -343,7 +343,7 @@ pub(crate) async fn read_typed_at(
                 None if predicate.every_place() => every = true,
                 None => places.extend(at),
                 Some(seek) => {
-                    let (_, ranges) = entry_ranges.entry((seek.table.clone(), seek.key.section().cloned()))
+                    let (_, ranges) = entry_ranges.entry((seek.table.clone(), seek.key.section()))
                         .or_insert_with(|| (seek.key.clone(), BTreeSet::new()));
                     match &seek.key {
                         EntryKey::Ordered { window, .. } => for place in at {
@@ -362,8 +362,8 @@ pub(crate) async fn read_typed_at(
         // A table read whole holds every row an entry could name.
         for ((index_table, _), (key, ranges)) in entry_ranges.into_iter().filter(|_| !every) {
             let entries: Vec<Vec<u8>> = match &key {
-                EntryKey::Ordered { section, .. } => {
-                    captured.index_entries(section, &ranges.into_iter().collect::<Vec<_>>(), &derivation, &mut admission).await?
+                EntryKey::Ordered { section, valid, .. } => {
+                    captured.index_entries(section, &ranges.into_iter().collect::<Vec<_>>(), &derivation, &mut admission, *valid).await?
                 }
                 EntryKey::Units { .. } => {
                     let Some(indexed) = &indexed else { continue };
@@ -535,7 +535,7 @@ async fn ordered_answer(
     captured: &OrderedRanges<'_>, cut: Cut, defined: &Defined, query: &Query, plan: &index::OrderedPage,
     places: &BTreeSet<Vec<u8>>, derivation: &TypedDerivation, budget: &mut ReadBudget,
 ) -> Result<(Answer<AdapterRow>, AdapterWork, ReadFootprint)> {
-    let Shape::Rows { project, order, limit, .. } = &query.shape else { unreachable!() };
+    let Shape::Rows { project, order, limit, after } = &query.shape else { unreachable!() };
     let mut work = AdapterWork { ordered_pages: 0, ordered_versions: 0 };
     let mut rows = Vec::new();
     let mut bounds = Vec::new();
@@ -553,15 +553,16 @@ async fn ordered_answer(
     let held = captured.index_sections(&section, &(lo.clone(), hi.clone()), derivation, budget).await?;
     let read = held.read();
     let direction = if plan.reverse { ScanDirection::Reverse } else { ScanDirection::Forward };
-    let mut runs: Vec<_> = bounds.iter().map(|bound| read.entries(&bound.range, direction)).collect();
+    let temporal = ordered_slices(&defined.def).then_some((query.predicate.valid, cut.system_time.0));
+    let mut runs: Vec<_> = bounds.iter().map(|bound| ordered_keys(&read, &bound.range, direction, temporal)).collect();
     let mut heap = BinaryHeap::new();
     for (range, run) in runs.iter_mut().enumerate() {
-        if let Some(next) = run.next() { heap.push(OrderedEntry::new(&next.key, range, &bounds[range], plan.reverse)); }
+        if let Some(next) = run.next() { heap.push(OrderedEntry::new(next, range, &bounds[range], plan.reverse)); }
     }
     let mut candidates = std::iter::from_fn(|| {
         let current = heap.pop()?;
         if let Some(next) = runs[current.range].next() {
-            heap.push(OrderedEntry::new(&next.key, current.range, &bounds[current.range], plan.reverse));
+            heap.push(OrderedEntry::new(next, current.range, &bounds[current.range], plan.reverse));
         }
         Some(current)
     });
@@ -570,7 +571,7 @@ async fn ordered_answer(
     let mut last = None;
     loop {
         let batch = candidates.by_ref().take((limit + 1 - rows.len()).min(32)).map(|entry| {
-            let key = rtdb_tx::typed::derive::entry_row(entry.key, plan.arity)
+            let key = rtdb_tx::typed::derive::entry_row(entry.key, plan.arity())
                 .ok_or_else(|| invalid_predicate("An ordered entry names no row"))?;
             Ok((entry, key))
         }).collect::<Result<Vec<_>>>()?;
@@ -584,14 +585,18 @@ async fn ordered_answer(
         work.ordered_versions = work.ordered_versions.saturating_add(found.versions);
         for ((entry, _), histories) in batch.into_iter().zip(found.entries) {
             for (id, events) in histories {
-                for (_, (row, origin)) in row_versions(captured, cut, defined, &id, &events, |_| true).await? {
-                    if query.predicate.matches(&row) {
+                let mut versions = row_versions(captured, cut, defined, &id, &events, |_| true).await?;
+                if defined.def.valid_time { versions.sort_by_key(|(_, (row, _))| row.valid.from); }
+                for (_, (row, origin)) in versions {
+                    if (temporal.is_none() || plan.matches_entry(entry.key, &row)) && query.predicate.matches(&row)
+                        && after.as_ref().is_none_or(|after| after.precedes_row(order, &row))
+                    {
                         if rows.len() == limit {
                             let ranges = bounds.iter().filter_map(|bound| bound.through(entry.suffix, entry.place, plan.reverse)).collect();
                             let footprint = range_footprint(&query.predicate, section, ranges);
                             return Ok((Answer::Rows { rows, resume: last }, work, footprint));
                         }
-                        last = Some(Keyset::of_placed(order, &row, query.predicate.spans_places()));
+                        last = Some(Keyset::of_page(order, &row, query.predicate.spans_places(), defined.def.valid_time));
                         rows.push((project.apply(row), origin));
                     }
                 }
@@ -981,15 +986,15 @@ struct IndexSeek {
 #[derive(Clone)]
 enum EntryKey {
     /// The ordered window on the index over `arity` columns whose sections `section` names, at each of the query's places.
-    Ordered { section: SectionKey, arity: usize, window: index::OrderedWindow },
+    Ordered { section: SectionKey, arity: usize, window: index::OrderedWindow, valid: Option<ValidSelect> },
     /// The `units` entries of `unit`, at every place.
     Units { unit: Vec<u8> },
 }
 
 impl EntryKey {
-    fn section(&self) -> Option<&SectionKey> {
+    fn section(&self) -> Option<(SectionKey, Option<ValidSelect>)> {
         match self {
-            Self::Ordered { section, .. } => Some(section),
+            Self::Ordered { section, valid, .. } => Some((section.clone(), *valid)),
             Self::Units { .. } => None,
         }
     }
@@ -1012,7 +1017,8 @@ fn ordered_seeks<'q>(
                 ReadSeek::Ordered { index, arity, window } => {
                     let table = name.table_ref();
                     let section = section_key(def, &index, captured.generation(&table))?;
-                    Some(IndexSeek { table, key: EntryKey::Ordered { section, arity, window } })
+                    let valid = ordered_slices(def).then_some(query.predicate.valid);
+                    Some(IndexSeek { table, key: EntryKey::Ordered { section, arity, window, valid } })
                 }
             });
         seeks.entry(name.clone()).or_default().push(seek);

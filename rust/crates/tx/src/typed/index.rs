@@ -510,10 +510,16 @@ fn next_range(filter: &Filter, column: &str) -> KeyRange {
 /// The leading values are pinned and the order reads all the remaining indexed fields and the row id.
 pub struct OrderedPage {
     pub index: String,
-    pub arity: usize,
+    columns: Vec<String>,
     pub reverse: bool,
     window: OrderedWindow,
-    cursor: Option<(Vec<u8>, Option<Vec<u8>>)>,
+    cursor: Option<OrderedCursor>,
+}
+
+struct OrderedCursor {
+    suffix: Vec<u8>,
+    place: Option<Vec<u8>>,
+    within_row: bool,
 }
 
 pub struct OrderedRun<'a> {
@@ -539,15 +545,30 @@ impl OrderedRun<'_> {
 }
 
 impl OrderedPage {
+    pub fn arity(&self) -> usize { self.columns.len() }
+
+    /// A point read can return versions whose indexed fields differ from the candidate's.
+    pub fn matches_entry(&self, entry: &[u8], row: &super::model::Row) -> bool {
+        let mut key = ordered_place(&row.place);
+        for column in &self.columns {
+            let value = row.columns.get(column).unwrap_or(&Value::Null);
+            if !ordered_field(&value.field(), &mut key) { return false; }
+        }
+        ordered_bytes(&row.id, &mut key);
+        key == entry
+    }
+
     pub fn ranges<'a>(&'a self, place: &'a [u8]) -> impl Iterator<Item = OrderedRun<'a>> + 'a {
         self.window.prefixes.iter().filter_map(move |values| {
             let (prefix, prefix_end) = ordered_prefix(place, values)?;
             let (start, end) = &self.window.next;
             let mut lo = [prefix.as_slice(), start].concat();
             let mut hi = if end.is_empty() { prefix_end } else { [prefix.as_slice(), end].concat() };
-            if let Some((resume, cursor_place)) = &self.cursor {
-                let cursor = [prefix.as_slice(), resume].concat();
-                let includes_tie = cursor_place.as_deref().is_some_and(|cursor_place| place > cursor_place);
+            if let Some(after) = &self.cursor {
+                let cursor = [prefix.as_slice(), &after.suffix].concat();
+                let includes_tie = after.place.as_deref().is_some_and(|cursor_place| {
+                    place > cursor_place || (after.within_row && place == cursor_place)
+                });
                 if self.reverse {
                     hi = hi.min(if includes_tie { successor(&cursor) } else { cursor });
                 } else {
@@ -560,7 +581,6 @@ impl OrderedPage {
 }
 
 pub fn ordered_page(def: &TableDef, predicate: &Predicate, order: &[OrderKey], after: Option<&Keyset>) -> Option<OrderedPage> {
-    if def.valid_time { return None; }
     let explicit_id = order.last().filter(|key| key.column == Column::Id);
     let reverse = explicit_id.is_some_and(|key| key.descending);
     let order_fields = &order[..order.len() - usize::from(explicit_id.is_some())];
@@ -578,7 +598,9 @@ pub fn ordered_page(def: &TableDef, predicate: &Predicate, order: &[OrderKey], a
             if !ordered_field(&value.field(), &mut resume) { return None; }
         }
         ordered_bytes(id, &mut resume);
-        Some((resume, after.place(order).map(<[u8]>::to_vec)))
+        Some(OrderedCursor {
+            suffix: resume, place: after.place(order).map(<[u8]>::to_vec), within_row: after.valid_start(order).is_some(),
+        })
     } else {
         None
     };
@@ -595,7 +617,7 @@ pub fn ordered_page(def: &TableDef, predicate: &Predicate, order: &[OrderKey], a
         }
         let next = columns.get(leading).and_then(|column| filter.map(|filter| next_range(filter, column))).unwrap_or_default();
         let window = OrderedWindow { prefixes: pinned_prefixes(sets), next };
-        return Some(OrderedPage { index: name.to_owned(), arity: columns.len(), reverse, window, cursor });
+        return Some(OrderedPage { index: name.to_owned(), columns: columns.to_vec(), reverse, window, cursor });
     }
     None
 }

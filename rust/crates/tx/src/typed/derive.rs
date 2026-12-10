@@ -1,9 +1,9 @@
 //! The index entries typed rows derive (wave 46 I1, round-27 E1; `dev/architecture/index.md`).
 //!
 //! Each maintained index of a typed table is a [`Projection`]. A staged write derives, for every index of every
-//! typed table it writes, the signed entries of its events ([`derive_write`]): an event retracts the entries of each
-//! version it leaves with no visible valid time (a put or a delete covering it, an erase ending the row), and a put
-//! asserts its own. The versions a write starts from are read from the row's history at the write's basis
+//! typed table it writes, the signed entries of its events ([`derive_write`]).
+//! An event retracts the entries it supersedes and asserts the resulting slices.
+//! The versions a write starts from are read from the row's history at the write's basis
 //! ([`RowHistories`]): the leader reads them in the decision's read set, a follower and a replay prefetch them for the
 //! entry they apply, so nothing derived is logged.
 //!
@@ -16,7 +16,8 @@ use std::collections::BTreeMap;
 pub use rtdb_fold_core::index::projection::VersionId;
 use rtdb_fold_core::{
     erasure::{LineageErasures, Slot},
-    index::{projection::{FlatRouting, Kind, Ordered, Projection, RowImage, VectorRouting}, section::{Section, Sign, SignedEntry, ValidSlice}},
+    index::{projection::{FlatRouting, Kind, Ordered, Projection, RowImage, VectorRouting},
+        section::{IndexRead, ScanDirection, Section, Sign, SignedEntry, ValidSlice}},
 };
 use std::sync::Arc;
 
@@ -48,7 +49,11 @@ use super::{cells, routers::{CommittedRouter, committed_routers, router_generati
 pub fn projection(def: &TableDef, index: &IndexDef, added: &[ColumnDef]) -> Option<Projection> {
     let field = |name: &str| def.column(name).or_else(|| added.iter().find(|column| column.name == name));
     let (kind, filters, sums) = match &index.kind {
-        IndexKind::Ordered { columns } => (Kind::Ordered(Ordered::Rows { columns: columns.clone() }), Vec::new(), Vec::new()),
+        IndexKind::Ordered { columns } => {
+            let columns = columns.clone();
+            let ordered = if ordered_slices(def) { Ordered::SlicedRows { columns } } else { Ordered::Rows { columns } };
+            (Kind::Ordered(ordered), Vec::new(), Vec::new())
+        }
         IndexKind::Total { group_by, sums } => (Kind::Ordered(Ordered::Total { group_by: group_by.clone() }), Vec::new(), sums.clone()),
         IndexKind::Text { column, analyzer, filter_fields } =>
             (Kind::Text { column: column.clone(), analyzer: analyzer.0 }, filter_fields.clone(), Vec::new()),
@@ -68,6 +73,8 @@ pub fn projection(def: &TableDef, index: &IndexDef, added: &[ColumnDef]) -> Opti
     });
     Some(Projection { kind, filters, partitions: Vec::new(), sums, backfills })
 }
+
+pub fn ordered_slices(def: &TableDef) -> bool { def.valid_time || def.expires }
 
 /// Every maintained index of `def`, by name, with its section key under the table's `generation`.
 pub fn section_keys(def: &TableDef, generation: u64) -> impl Iterator<Item = (&str, Projection, SectionKey)> + '_ {
@@ -194,6 +201,19 @@ pub fn sliced_entry_key(entry: &[u8]) -> Option<&[u8]> {
     key.get(..key.len().checked_sub(VersionId::ENCODED)?)
 }
 
+/// Streams distinct logical keys with a live version in the selected window, in index order.
+pub fn ordered_keys<'section, 'read>(
+    read: &'read IndexRead<'section>, range: &rtdb_format::index_key::KeyRange, direction: ScanDirection,
+    temporal: Option<(super::filter::ValidSelect, i64)>,
+) -> impl Iterator<Item = &'section [u8]> + use<'section, 'read> {
+    let plain = temporal.is_none().then(|| read.entries(range, direction));
+    let sliced = temporal.map(|(valid, now)| read.entries_valid(range, direction, valid.section_window(), now));
+    let mut previous = None;
+    plain.into_iter().flatten().map(|entry| entry.key.as_slice())
+        .chain(sliced.into_iter().flatten().map(|entry| sliced_entry_key(&entry.key).unwrap_or(&entry.key)))
+        .filter(move |key| previous.replace(*key) != Some(*key))
+}
+
 /// Where a write's derivation reads the versions it starts from.
 pub trait RowHistories {
     /// Every event of the entity `iid` of `table` at the write's basis, newest first.
@@ -291,7 +311,7 @@ fn signed(
         &FlatRouting
     };
     let projection = &target.projection;
-    if matches!(projection.kind, Kind::Text { .. } | Kind::Vector { .. } | Kind::Ordered(Ordered::Total { .. })) {
+    if matches!(projection.kind, Kind::Text { .. } | Kind::Vector { .. }) || whole_slices(projection) {
         let derived = projection.derive(&projected, routing);
         for &(from, to) in slices {
             if from >= to { continue; }
@@ -315,6 +335,10 @@ fn signed(
     }
 }
 
+fn whole_slices(projection: &Projection) -> bool {
+    matches!(projection.kind, Kind::Ordered(Ordered::Total { .. } | Ordered::SlicedRows { .. }))
+}
+
 /// Apply an event over the same timeline for write, history replay and file repair.
 fn derive_event(
     held: &mut Vec<Asserted>, event: &StoredEvent, put: Option<Image>, stamp: Option<(u64, i64)>,
@@ -330,7 +354,7 @@ fn derive_event(
             if !ended.is_empty() {
                 for target in indexes {
                     let entries = delta.entry(target.key.clone()).or_default();
-                    if matches!(target.projection.kind, Kind::Ordered(Ordered::Total { .. })) {
+                    if whole_slices(&target.projection) {
                         let replaced_slices: Vec<_> = previous.iter().copied()
                             .filter(|&(from, to)| from < replaced.1 && to > replaced.0).collect();
                         let fragments = outside(&replaced_slices, replaced);

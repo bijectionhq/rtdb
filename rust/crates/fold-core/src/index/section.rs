@@ -497,7 +497,14 @@ impl<'a> IndexRead<'a> {
     pub fn scan_valid<'read>(
         &'read self, range: &KeyRange, window: ValidSlice, now: i64,
     ) -> impl Iterator<Item = &'a SignedEntry> + use<'a, 'read> {
-        self.entries_by(range, ScanDirection::Forward, valid_key, move |entry| valid_weight(entry, window, now))
+        self.entries_valid(range, ScanDirection::Forward, window, now)
+    }
+
+    /// Produces each live version once, in either index direction.
+    pub fn entries_valid<'read>(
+        &'read self, range: &KeyRange, direction: ScanDirection, window: ValidSlice, now: i64,
+    ) -> impl Iterator<Item = &'a SignedEntry> + use<'a, 'read> {
+        self.entries_by(range, direction, valid_key, move |entry| valid_weight(entry, window, now))
     }
 
     fn entries_by<'read, W: Fn(&SignedEntry) -> i128 + 'read>(

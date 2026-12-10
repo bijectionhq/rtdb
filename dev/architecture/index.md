@@ -72,6 +72,8 @@ A subsequent file repair uses the same retained history and derives the same con
   Its entries name exact valid slices.
   An overwrite retracts the previous slices it touches and asserts their surviving fragments, so a valid window counts only the live slices that intersect it.
   An expiry excludes both signs at the expiry time and an erase masks both signs by version.
+  An ordered row projection on a temporal or expiring table uses the same signed slice representation, with a distinct identity.
+  The section reader excludes keys without eligible slices before the read resolves the row points.
   The read adds these signed section contributions at the selected cut.
   Complete key blocks use signed commit prefixes grouped by exact valid slice and expiry.
   The section derives each block summary from its entries on first use.

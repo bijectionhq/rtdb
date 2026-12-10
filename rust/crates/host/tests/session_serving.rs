@@ -1850,6 +1850,78 @@ async fn ordered_section_pages_break_equal_cross_place_ids_by_place_in_both_dire
 }
 
 #[tokio::test]
+async fn ordered_valid_slices_page_across_explicit_places_and_families() {
+    use rtdb_session::feeds::AdapterReadEvidence::None as NoEvidence;
+    use rtdb_tx::{
+        adapter_request::{Instant, Mutation},
+        typed::{
+            filter::{Column, OrderKey, ValidSelect},
+            model::{IndexDef, IndexKind},
+            query::{Projection, Shape},
+        },
+    };
+    use rtdb_value::labels::ReaderScope;
+
+    let clock = Arc::new(AtomicI64::new(100));
+    let cell = PlacedCell::new({
+        let clock = Arc::clone(&clock);
+        Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
+    });
+    let id = Uuid::from_u128(1);
+    cell.create(id).await;
+    let mut writer = cell.writer(id, 1).await;
+    let epoch = writer.adapter_writer().await.unwrap().epoch;
+    let Mutation::Define(mut definition) = notes_definition() else { unreachable!() };
+    definition.valid_time = true;
+    definition.indexes.push(IndexDef { name: "by_text".into(), kind: IndexKind::Ordered { columns: vec!["text".into()] } });
+    submit_typed!(&writer, epoch, 0, vec![Mutation::Define(definition)]);
+    let put = |place: &[u8], text, from, to| {
+        let mut mutation = note_write(b"a", Some(text));
+        let Mutation::Put { row, .. } = &mut mutation else { unreachable!() };
+        row.place = place.to_vec();
+        row.valid_from = Some(Instant::At(from));
+        row.valid_to = Some(Instant::At(to));
+        mutation
+    };
+    clock.fetch_add(10, Ordering::SeqCst);
+    submit_typed!(&writer, epoch, 1, vec![put(b"left\0member", "a", 0, 30)]);
+    clock.fetch_add(61_000_000, Ordering::SeqCst);
+    assert!(writer.flush().await.unwrap().is_some());
+    submit_typed!(&writer, epoch, 2, vec![put(b"left\0member", "z", 10, 20), put(b"right", "a", 0, 30)]);
+    let driver = Attachment::new(DatabaseHandle::open(writer), Arc::clone(&cell.memory));
+    let cancel = CancellationToken::new();
+    for (descending, expected) in [
+        (false, [("a", b"left\0member".as_slice(), 0), ("a", b"left\0member", 20), ("a", b"right", 0), ("z", b"left\0member", 10)]),
+        (true, [("z", b"left\0member".as_slice(), 10), ("a", b"left\0member", 0), ("a", b"left\0member", 20), ("a", b"right", 0)]),
+    ] {
+        let order = [Column::Field("text".into()), Column::Id].into_iter().map(|column| OrderKey { column, descending }).collect();
+        let mut query = notes_query(Shape::Rows { project: Projection::All, order, limit: 1, after: None });
+        query.predicate.places = [b"right".to_vec()].into();
+        query.predicate.families = [b"left".to_vec()].into();
+        for (text, place, from) in expected {
+            let (page, _) = driver.adapter_read(vec![query.clone()], None, NoEvidence, &ReaderScope::Unrestricted, &cancel).await.unwrap();
+            assert!(page.answers[0].section_footprint.is_some());
+            let (rows, resume) = answered_rows(&page);
+            assert_eq!(rows.len(), 1);
+            let row = &rows[0].0;
+            assert_eq!((note_text(row), row.place.as_slice(), row.valid.from), (Some(text), place, from));
+            let Shape::Rows { after, .. } = &mut query.shape else { unreachable!() };
+            *after = resume;
+        }
+        assert!(matches!(query.shape, Shape::Rows { after: None, .. }));
+        query.predicate.valid = ValidSelect::At(15);
+        let Shape::Rows { limit, .. } = &mut query.shape else { unreachable!() };
+        *limit = 4;
+        let (page, _) = driver.adapter_read(vec![query], None, NoEvidence, &ReaderScope::Unrestricted, &cancel).await.unwrap();
+        let (rows, resume) = answered_rows(&page);
+        assert_eq!(rows.len(), 2);
+        assert!(rows.iter().any(|(row, _)| row.place.as_slice() == b"left\0member" && note_text(row) == Some("z")));
+        assert!(rows.iter().any(|(row, _)| row.place.as_slice() == b"right" && note_text(row) == Some("a")));
+        assert!(resume.is_none());
+    }
+}
+
+#[tokio::test]
 async fn covered_aggregates_read_counts_and_groups_from_sections_without_row_bodies() {
     use rtdb_session::feeds::AdapterReadEvidence::None as NoEvidence;
     use rtdb_tx::{
