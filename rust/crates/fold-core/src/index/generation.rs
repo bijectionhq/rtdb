@@ -213,7 +213,7 @@ mod tests {
 
     #[test]
     fn only_a_vector_index_keeps_a_router_surface() {
-        assert!(IndexSurface::of(&Kind::Vector { column: "v".to_owned() }).contains(&IndexSurface::Router));
+        assert!(IndexSurface::of(&Kind::Vector { column: "v".to_owned(), dimensions: 2 }).contains(&IndexSurface::Router));
         assert!(!IndexSurface::of(&Kind::Spatial { column: "at".to_owned() }).contains(&IndexSurface::Router));
     }
 

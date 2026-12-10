@@ -495,8 +495,12 @@ fn by_owner(columns: &[&str]) -> crate::typed::model::IndexDef {
     }
 }
 
+fn staged_owner(columns: &[&str]) -> StagedIndex {
+    StagedIndex { index: by_owner(columns), added_columns: Vec::new() }
+}
+
 fn identity(index: &crate::typed::model::IndexDef) -> [u8; 32] {
-    crate::typed::derive::projection(&index.kind).unwrap().identity()
+    crate::typed::derive::projection(&def(), index, &[]).unwrap().identity()
 }
 
 #[test]
@@ -508,7 +512,7 @@ fn a_define_adding_an_index_commits_only_its_stage_and_is_refused_index_building
     assert_eq!(outcome(&plain, &submit(ops)), BatchOutcome::Staged {
         writes: vec![Write::Define {
             def: def(),
-            lineage: Lineage::Evolves { added: [("balance".to_owned(), 2)].into(), adds: BTreeSet::new(), staged: vec![by_owner(&["owner"])] },
+            lineage: Lineage::Evolves { added: [("balance".to_owned(), 2)].into(), adds: BTreeSet::new(), staged: vec![staged_owner(&["owner"])] },
         }],
         mutation: 0,
     }, "the stage keeps the committed definition and none of the batch's own writes");
@@ -523,13 +527,13 @@ fn a_define_changing_an_index_into_another_projection_is_staged_like_an_added_on
     changed.indexes = vec![by_owner(&["owner", "balance"])];
     let BatchOutcome::Staged { writes, mutation: 0 } = outcome(&view, &submit(vec![Mutation::Define(changed)])) else { panic!("staged") };
     assert_eq!(writes, vec![Write::Define {
-        def: indexed, lineage: Lineage::Evolves { added: BTreeMap::new(), adds: BTreeSet::new(), staged: vec![by_owner(&["owner", "balance"])] },
+        def: indexed, lineage: Lineage::Evolves { added: BTreeMap::new(), adds: BTreeSet::new(), staged: vec![staged_owner(&["owner", "balance"])] },
     }]);
 }
 
 #[test]
 fn a_define_naming_a_staged_index_waits_for_its_backfill_then_commits_and_clears_the_stage() {
-    let staged = Defined { def: def(), added: BTreeMap::new(), staged: vec![by_owner(&["owner"])] };
+    let staged = Defined { def: def(), added: BTreeMap::new(), staged: vec![staged_owner(&["owner"])] };
     let mut added = def();
     added.indexes = vec![by_owner(&["owner"])];
     let building = View {
@@ -548,7 +552,7 @@ fn a_define_naming_a_staged_index_waits_for_its_backfill_then_commits_and_clears
 fn a_staged_index_is_maintained_beside_the_declared_ones_once_per_projection() {
     let mut indexed = def();
     indexed.indexes = vec![by_owner(&["owner"])];
-    let defined = Defined { def: indexed, added: BTreeMap::new(), staged: vec![by_owner(&["owner"]), by_owner(&["owner", "balance"])] };
+    let defined = Defined { def: indexed, added: BTreeMap::new(), staged: vec![staged_owner(&["owner"]), staged_owner(&["owner", "balance"])] };
     let maintained: Vec<[u8; 32]> = crate::typed::derive::maintained_keys(&defined, 3).map(|(.., key)| key.identity).collect();
     assert_eq!(maintained, vec![identity(&by_owner(&["owner"])), identity(&by_owner(&["owner", "balance"]))]);
 }

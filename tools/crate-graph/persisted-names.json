@@ -4758,6 +4758,7 @@
    "rtdb.tx.TypedIndexDef.name=1",
    "rtdb.tx.TypedIndexDef.ordered=2",
    "rtdb.tx.TypedIndexDef.spatial=5",
+   "rtdb.tx.TypedIndexDef.staged_columns=10",
    "rtdb.tx.TypedIndexDef.text=3",
    "rtdb.tx.TypedIndexDef.text_analyzer=6",
    "rtdb.tx.TypedIndexDef.text_filter_fields=7",

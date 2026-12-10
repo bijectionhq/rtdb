@@ -36,37 +36,40 @@ use rtdb_value::{
     time::Interval,
     value::Value as Stored,
 };
+use sha2::{Digest, Sha256};
 
-use super::{cells, model::{Defined, F64, ID, IndexKind, Row, TableDef, TableName, ValidTime, Value}};
+use super::{cells, model::{ColumnDef, ColumnType, Defined, F64, ID, IndexDef, IndexKind, Row, TableDef, TableName, ValidTime, Value}};
 
-/// The projection the typed store maintains for a declared index of `kind`.
-pub fn projection(kind: &IndexKind) -> Option<Projection> {
-    match kind {
-        IndexKind::Ordered { columns } => Some(Projection {
-            kind: Kind::Ordered(Ordered::Rows { columns: columns.clone() }),
-            filters: Vec::new(), partitions: Vec::new(), sums: Vec::new(),
-        }),
-        IndexKind::Total { group_by, sums } => Some(Projection {
-            kind: Kind::Ordered(Ordered::Total { group_by: group_by.clone() }),
-            filters: Vec::new(), partitions: Vec::new(), sums: sums.clone(),
-        }),
-        IndexKind::Text { column, analyzer, filter_fields } => Some(Projection {
-            kind: Kind::Text { column: column.clone(), analyzer: analyzer.0 },
-            filters: filter_fields.clone(), partitions: Vec::new(), sums: Vec::new(),
-        }),
-        IndexKind::Vector { column, filter_fields, .. } => Some(Projection {
-            kind: Kind::Vector { column: column.clone() },
-            filters: filter_fields.clone(), partitions: Vec::new(), sums: Vec::new(),
-        }),
-        IndexKind::Spatial { .. } => None,
-    }
+/// The projection the typed store maintains for a declared or staged index.
+pub fn projection(def: &TableDef, index: &IndexDef, added: &[ColumnDef]) -> Option<Projection> {
+    let field = |name: &str| def.column(name).or_else(|| added.iter().find(|column| column.name == name));
+    let (kind, filters, sums) = match &index.kind {
+        IndexKind::Ordered { columns } => (Kind::Ordered(Ordered::Rows { columns: columns.clone() }), Vec::new(), Vec::new()),
+        IndexKind::Total { group_by, sums } => (Kind::Ordered(Ordered::Total { group_by: group_by.clone() }), Vec::new(), sums.clone()),
+        IndexKind::Text { column, analyzer, filter_fields } =>
+            (Kind::Text { column: column.clone(), analyzer: analyzer.0 }, filter_fields.clone(), Vec::new()),
+        IndexKind::Vector { column, filter_fields, .. } => {
+            let ColumnType::Vector { dims } = &field(column)?.ty else { return None };
+            (Kind::Vector { column: column.clone(), dimensions: *dims }, filter_fields.clone(), Vec::new())
+        }
+        IndexKind::Spatial { .. } => return None,
+    };
+    let backfills: Vec<_> = index.fields().filter_map(|name| {
+        let value = field(name)?.backfill.as_ref()?;
+        (*value != Value::Null).then_some((name, value))
+    }).collect();
+    let backfills = (!backfills.is_empty()).then(|| {
+        let canonical = bincode::serialize(&backfills).expect("a typed backfill has a fixed serialization");
+        Sha256::new_with_prefix(b"rtdb.index.v1/typed-backfills\0").chain_update(canonical).finalize().into()
+    });
+    Some(Projection { kind, filters, partitions: Vec::new(), sums, backfills })
 }
 
 /// Every maintained index of `def`, by name, with its section key under the table's `generation`.
 pub fn section_keys(def: &TableDef, generation: u64) -> impl Iterator<Item = (&str, Projection, SectionKey)> + '_ {
     let table = def.table.table_ref();
     def.indexes.iter().filter_map(move |index| {
-        let projection = projection(&index.kind)?;
+        let projection = projection(def, index, &[])?;
         let key = SectionKey { table: table.clone(), identity: projection.identity(), generation };
         Some((index.name.as_str(), projection, key))
     })
@@ -75,14 +78,16 @@ pub fn section_keys(def: &TableDef, generation: u64) -> impl Iterator<Item = (&s
 /// Every index `defined` maintains, by name, with its section key under the table's `generation`: those its definition
 /// declares, which reads seek, then those it stages (wave 46 I5), whose sections the writer derives from the stage on and
 /// maintenance backfills before a define makes them read; one entry per projection.
-pub fn maintained_keys(defined: &Defined, generation: u64) -> impl Iterator<Item = (&str, Projection, SectionKey)> + '_ {
+pub fn maintained_keys(defined: &Defined, generation: u64) -> impl Iterator<Item = (&str, Projection, &[ColumnDef], SectionKey)> + '_ {
     let table = defined.def.table.table_ref();
     let mut seen = std::collections::BTreeSet::new();
-    defined.def.indexes.iter().chain(&defined.staged).filter_map(move |index| {
-        let projection = projection(&index.kind)?;
-        let key = SectionKey { table: table.clone(), identity: projection.identity(), generation };
-        seen.insert(key.identity).then_some((index.name.as_str(), projection, key))
-    })
+    defined.def.indexes.iter().map(|index| (index, &[][..]))
+        .chain(defined.staged.iter().map(|stage| (&stage.index, stage.added_columns.as_slice())))
+        .filter_map(move |(index, added)| {
+            let projection = projection(&defined.def, index, added)?;
+            let key = SectionKey { table: table.clone(), identity: projection.identity(), generation };
+            seen.insert(key.identity).then_some((index.name.as_str(), projection, added, key))
+        })
 }
 
 /// The section key `def`'s index `name` is read under at `generation`, where the typed store maintains it.
@@ -210,11 +215,20 @@ struct Image {
     version: VersionId,
 }
 
-impl RowImage for Image {
-    fn place(&self) -> &[u8] { &self.row.place }
-    fn id(&self) -> &[u8] { &self.row.id }
-    fn version(&self) -> VersionId { self.version }
-    fn field(&self, column: &str) -> FieldValue<'_> { self.row.columns.get(column).map_or(FieldValue::Null, |value| value.field()) }
+struct IndexImage<'a> {
+    image: &'a Image,
+    added: &'a [ColumnDef],
+}
+
+impl RowImage for IndexImage<'_> {
+    fn place(&self) -> &[u8] { &self.image.row.place }
+    fn id(&self) -> &[u8] { &self.image.row.id }
+    fn version(&self) -> VersionId { self.image.version }
+    fn field(&self, column: &str) -> FieldValue<'_> {
+        self.image.row.columns.get(column)
+            .or_else(|| self.added.iter().find(|added| added.name == column)?.backfill.as_ref())
+            .map_or(FieldValue::Null, |value| value.field())
+    }
 }
 
 /// A version whose entries are asserted: what is left of its valid time.
@@ -238,11 +252,12 @@ fn outside(remaining: &[(i64, i64)], (lo, hi): (i64, i64)) -> Vec<(i64, i64)> {
 
 /// One version's entries for the valid-time slices that an event asserts or ends.
 fn signed(
-    projection: &Projection, stamp: (u64, i64), image: &Image, sign: Sign, slices: &[(i64, i64)], whole: bool,
+    projection: &Projection, added: &[ColumnDef], stamp: (u64, i64), image: &Image, sign: Sign, slices: &[(i64, i64)], whole: bool,
     entries: &mut Vec<SignedEntry>,
 ) {
+    let projected = IndexImage { image, added };
     if matches!(projection.kind, Kind::Text { .. } | Kind::Vector { .. } | Kind::Ordered(Ordered::Total { .. })) {
-        let derived = projection.derive(image, &FlatRouting);
+        let derived = projection.derive(&projected, &FlatRouting);
         for &(from, to) in slices {
             if from >= to { continue; }
             entries.extend(derived.entries.iter().map(|(key, payload, summary)| {
@@ -258,8 +273,8 @@ fn signed(
         }
     } else if whole {
         let (before, after) = match sign {
-            Sign::Minus => (Some(image as &dyn RowImage), None),
-            Sign::Plus => (None, Some(image as &dyn RowImage)),
+            Sign::Minus => (Some(&projected as &dyn RowImage), None),
+            Sign::Plus => (None, Some(&projected as &dyn RowImage)),
         };
         entries.extend(projection.delta(stamp, before, after, &FlatRouting));
     }
@@ -268,7 +283,7 @@ fn signed(
 /// Apply an event over the same timeline for write, history replay and file repair.
 fn derive_event(
     held: &mut Vec<Asserted>, event: &StoredEvent, put: Option<Image>, stamp: Option<(u64, i64)>,
-    indexes: &[(Projection, SectionKey)], delta: &mut IndexDelta,
+    indexes: &[(Projection, &[ColumnDef], SectionKey)], delta: &mut IndexDelta,
 ) {
     let replaced = if matches!(event.operation, StoredOperation::Erase) { (i64::MIN, i64::MAX) } else { span(&event.valid_time) };
     for mut version in std::mem::take(held) {
@@ -278,16 +293,16 @@ fn derive_event(
             let ended: Vec<_> = previous.iter().map(|&(from, to)| (from.max(replaced.0), to.min(replaced.1)))
                 .filter(|(from, to)| from < to).collect();
             if !ended.is_empty() {
-                for (projection, key) in indexes {
+                for (projection, added, key) in indexes {
                     let entries = delta.entry(key.clone()).or_default();
                     if matches!(projection.kind, Kind::Ordered(Ordered::Total { .. })) {
                         let replaced_slices: Vec<_> = previous.iter().copied()
                             .filter(|&(from, to)| from < replaced.1 && to > replaced.0).collect();
                         let fragments = outside(&replaced_slices, replaced);
-                        signed(projection, stamp, &version.image, Sign::Minus, &replaced_slices, true, entries);
-                        signed(projection, stamp, &version.image, Sign::Plus, &fragments, true, entries);
+                        signed(projection, added, stamp, &version.image, Sign::Minus, &replaced_slices, true, entries);
+                        signed(projection, added, stamp, &version.image, Sign::Plus, &fragments, true, entries);
                     } else {
-                        signed(projection, stamp, &version.image, Sign::Minus, &ended, version.remaining.is_empty(), entries);
+                        signed(projection, added, stamp, &version.image, Sign::Minus, &ended, version.remaining.is_empty(), entries);
                     }
                 }
             }
@@ -297,8 +312,8 @@ fn derive_event(
     if let Some(image) = put {
         let remaining = vec![span(&event.valid_time)];
         if let Some(stamp) = stamp {
-            for (projection, key) in indexes {
-                signed(projection, stamp, &image, Sign::Plus, &remaining, true, delta.entry(key.clone()).or_default());
+            for (projection, added, key) in indexes {
+                signed(projection, added, stamp, &image, Sign::Plus, &remaining, true, delta.entry(key.clone()).or_default());
             }
         }
         held.push(Asserted { image, remaining });
@@ -386,9 +401,9 @@ pub fn derive_write(
         let Some(name) = TableName::new(&table.schema, &table.table) else { continue };
         let Some(defined) = definitions.get(&name) else { continue };
         let generation = generation(table);
-        let indexes: Vec<(Projection, SectionKey)> = maintained_keys(defined, generation).map(|(_, projection, key)| (projection, key)).collect();
+        let indexes: Vec<_> = maintained_keys(defined, generation).map(|(_, projection, added, key)| (projection, added, key)).collect();
         if indexes.is_empty() { continue; }
-        for (_, key) in &indexes { delta.entry(key.clone()).or_default(); }
+        for (.., key) in &indexes { delta.entry(key.clone()).or_default(); }
         let Some(batch) = write.tables().get(table).and_then(|written| written.batch()) else { continue };
         let mut rows: BTreeMap<Iid, Vec<Asserted>> = BTreeMap::new();
         for row in 0..batch.len() {
@@ -443,7 +458,7 @@ pub fn registry_definitions(events: Vec<StoredEvent>) -> Result<BTreeMap<TableNa
 /// commit order), as a filtered fork's birth file holds them: every put asserts its version and every later event of
 /// its row retracts what it leaves with no visible valid time.
 pub fn derive_rows(defined: &Defined, generation: u64, events: Vec<StoredEvent>) -> Result<BTreeMap<SectionKey, Vec<SignedEntry>>> {
-    let indexes: Vec<(Projection, SectionKey)> = maintained_keys(defined, generation).map(|(_, projection, key)| (projection, key)).collect();
+    let indexes: Vec<_> = maintained_keys(defined, generation).map(|(_, projection, added, key)| (projection, added, key)).collect();
     derive_events(defined, generation, &indexes, events, |_| true)
 }
 
@@ -451,13 +466,14 @@ pub fn derive_rows(defined: &Defined, generation: u64, events: Vec<StoredEvent>)
 /// retained history (`histories`, newest first, the file's own events included): every event of a row applies in commit
 /// order over the versions before it, and only those the file holds emit their entries, so the file's section is
 /// derived again exactly as the writer derived it at apply (round-27 E1 repair, `dev/architecture/index.md`).
-pub fn derive_file(
-    defined: &Defined, key: &SectionKey, projection: Projection, file: &[StoredEvent], histories: &BTreeMap<Iid, Vec<StoredEvent>>,
+fn derive_file(
+    defined: &Defined, key: &SectionKey, projection: Projection, added: &[ColumnDef],
+    file: &[StoredEvent], histories: &BTreeMap<Iid, Vec<StoredEvent>>,
 ) -> Result<Vec<SignedEntry>> {
     let held: std::collections::BTreeSet<(Iid, i64, u64)> = file.iter()
         .map(|event| (event.iid, event.system_from.0, event.header().ordinal())).collect();
     let events: Vec<StoredEvent> = histories.values().flatten().cloned().collect();
-    let indexes = [(projection, key.clone())];
+    let indexes = [(projection, added, key.clone())];
     let mut derived = derive_events(defined, key.generation, &indexes, events, |event| {
         held.contains(&(event.iid, event.system_from.0, event.header().ordinal()))
     })?;
@@ -467,11 +483,11 @@ pub fn derive_file(
 /// The entries `events` (in any order; applied in commit order per row) derive for `indexes`, emitting those of the
 /// events `emit` admits.
 fn derive_events(
-    defined: &Defined, generation: u64, indexes: &[(Projection, SectionKey)], mut events: Vec<StoredEvent>,
+    defined: &Defined, generation: u64, indexes: &[(Projection, &[ColumnDef], SectionKey)], mut events: Vec<StoredEvent>,
     emit: impl Fn(&StoredEvent) -> bool,
 ) -> Result<BTreeMap<SectionKey, Vec<SignedEntry>>> {
     events.sort_by_key(|event| (event.system_from, event.header().ordinal()));
-    let mut delta: BTreeMap<SectionKey, Vec<SignedEntry>> = indexes.iter().map(|(_, key)| (key.clone(), Vec::new())).collect();
+    let mut delta: BTreeMap<SectionKey, Vec<SignedEntry>> = indexes.iter().map(|(.., key)| (key.clone(), Vec::new())).collect();
     if indexes.is_empty() { return Ok(delta); }
     let mut rows: BTreeMap<Iid, Vec<Asserted>> = BTreeMap::new();
     for event in events {
@@ -501,8 +517,8 @@ impl SectionDerivation for TypedDerivation {
         let missing = || rtdb_fold_persisted::index::section_missing(&key.table);
         let name = TableName::new(&key.table.schema, &key.table.table).ok_or_else(missing)?;
         let defined = self.definitions.get(&name).ok_or_else(missing)?;
-        let (_, projection, _) = maintained_keys(defined, key.generation).find(|(.., held)| held == key).ok_or_else(missing)?;
-        derive_file(defined, key, projection, file, histories).map(Section::new)
+        let (_, projection, added, _) = maintained_keys(defined, key.generation).find(|(.., held)| held == key).ok_or_else(missing)?;
+        derive_file(defined, key, projection, added, file, histories).map(Section::new)
     }
 }
 
@@ -699,10 +715,14 @@ mod tests {
         let analyzer = TextAnalyzer::default();
         defined.def.columns[0].ty = ColumnType::Utf8;
         let fields = vec!["part".to_owned()];
-        let uncovered = IndexKind::Text { column: "part".to_owned(), analyzer, filter_fields: Vec::new() };
-        let covered = IndexKind::Text { column: "part".to_owned(), analyzer, filter_fields: fields.clone() };
-        assert_ne!(projection(&uncovered).unwrap().identity(), projection(&covered).unwrap().identity());
-        defined.def.indexes[0].kind = covered;
+        let uncovered = IndexDef {
+            name: "by_part".to_owned(), kind: IndexKind::Text { column: "part".to_owned(), analyzer, filter_fields: Vec::new() },
+        };
+        let covered = IndexDef {
+            name: uncovered.name.clone(), kind: IndexKind::Text { column: "part".to_owned(), analyzer, filter_fields: fields.clone() },
+        };
+        assert_ne!(projection(&defined.def, &uncovered, &[]).unwrap().identity(), projection(&defined.def, &covered, &[]).unwrap().identity());
+        defined.def.indexes[0] = covered;
         let doc = |iid, id: &[u8], place: &[u8], text: &str| {
             let mut document = row(id, b"");
             document.place = place.to_vec();
@@ -808,6 +828,40 @@ mod tests {
         assert_eq!(versions(2, &mask), [version_of(&second)]);
         mask.extend([version_of(&second)]);
         assert!(versions(2, &mask).is_empty());
+    }
+
+    #[test]
+    fn a_staged_vector_keeps_its_identity_and_backfilled_entries_at_activation() {
+        use crate::typed::model::{F32, StagedIndex};
+
+        let mut staged = parts();
+        staged.def.indexes.clear();
+        let index = IndexDef {
+            name: "by_embedding".into(),
+            kind: IndexKind::Vector { column: "embedding".into(), filter_fields: Vec::new(), recall: None },
+        };
+        let column = ColumnDef {
+            name: "embedding".into(), ty: ColumnType::Vector { dims: 2 }, nullable: false,
+            backfill: Some(Value::Vector(vec![F32(1.0), F32(0.0)])),
+        };
+        staged.staged.push(StagedIndex { index: index.clone(), added_columns: vec![column.clone()] });
+        let mut active = staged.clone();
+        active.staged.clear();
+        active.added.insert(column.name.clone(), 2);
+        active.def.columns.push(column);
+        active.def.indexes.push(index.clone());
+        let before = put(1, 1, &row(b"old", b"part"));
+        let staged_entries = derive_rows(&staged, 0, vec![before.clone()]).unwrap();
+        assert_eq!(staged_entries.values().flatten().count(), 1);
+        assert_eq!(staged_entries, derive_rows(&active, 0, vec![before]).unwrap());
+        let identity = projection(&active.def, &index, &[]).unwrap().identity();
+
+        let mut recall_changed = index.clone();
+        if let IndexKind::Vector { recall, .. } = &mut recall_changed.kind { *recall = Some(F64(0.8)); }
+        assert_eq!(projection(&active.def, &recall_changed, &[]).unwrap().identity(), identity);
+        let embedding = active.def.columns.last_mut().unwrap();
+        embedding.ty = ColumnType::Vector { dims: 3 };
+        assert_ne!(projection(&active.def, &index, &[]).unwrap().identity(), identity);
     }
 
     #[test]

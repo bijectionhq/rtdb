@@ -6,7 +6,8 @@
 use "./catalog.allium" as catalog
 
 value Projection {
-    -- The full identity: kind, columns, analyzer, dimensions, filter, partition and summed fields. Recall is not in it.
+    -- Identity includes kind, columns, analyzer and stop-word policy, vector dimensions, cell and code recipes, declared filter and partition fields, summed fields and derivation-relevant backfills.
+    -- Recall is a read default outside identity.
     identity: Bytes
     kind: String
     vector: Boolean
@@ -141,6 +142,7 @@ rule RankFlatVectorsAtCut {
     -- I3 and OWNER-27-1: the mode defaults to approximate at the declaration's target, or 0.95 when omitted.
     -- An existing vector declaration without options opens with empty covered filter fields and the standard recall target.
     -- The declaration's default recall is outside the projection identity.
+    -- Its declared column width and the cell and one-bit code recipe bind the section identity.
     -- Flat entries at the pinned cut derive from eligible vector versions and carry declared filter fields, valid slices, expiry and a one-bit code.
     -- Signed retractions, erasure, staged edits and the row visibility policy apply before exact rescoring.
     -- Covered filters are checked in the sections before point reads, and examined counts only vectors with a defined score that pass the entire predicate.

@@ -88,6 +88,11 @@ Typed text declarations carry a named `rtdb-text` analyzer and stop-word policy 
 They can declare ordered scalar filter fields (`IndexDef.text_filter_fields`), which enter the projection identity and the posting payload.
 The scorer tests covered predicate terms from those fields after computing corpus statistics.
 The analyzer name and version are part of the projection identity, so changing the declaration stages a generation with the ordinary section backfill.
+Vector projection identity includes the declared column width and the cell and one-bit code recipe.
+Spatial identity includes the cell recipe.
+Referenced non-null backfills enter the typed projection identity.
+An index staged for a column introduced by the same definition retains that column's declared type and backfill without adding the column to the committed definition.
+Apply and repair use the staged backfill for that new field, and activation adopts the section identity computed from the same field declaration.
 The same apply and repair function derives document and term entries, including the valid-time slice in the key and expiry in the payload.
 A partial update retracts the intersection it supersedes, preserving the predecessor's contribution outside that slice.
 Point-in-valid-time statistics sum signed contributions directly, while an interval selects versions with a nonempty net intersection.

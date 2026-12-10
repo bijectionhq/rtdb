@@ -762,7 +762,7 @@ pub enum Lineage {
     /// `added` is the stored position of each column an earlier batch's define added; `adds` are the columns this
     /// batch's defines added, which the batch's own position records. `staged` are the indexes the table stages
     /// ([`Defined::staged`]).
-    Evolves { added: BTreeMap<String, u64>, adds: BTreeSet<String>, staged: Vec<crate::typed::model::IndexDef> },
+    Evolves { added: BTreeMap<String, u64>, adds: BTreeSet<String>, staged: Vec<crate::typed::model::StagedIndex> },
 }
 
 impl Lineage {

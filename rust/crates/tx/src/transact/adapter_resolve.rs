@@ -430,8 +430,8 @@ fn covered(
     submit.defined_tables().into_iter().filter_map(|table| definitions.get(&table).map(|defined| (table, defined)))
         .flat_map(|(table, defined)| {
             let generation = view.meta().definition_at(&table.table_ref(), time).map_or(0, |definition| definition.generation);
-            defined.staged.iter().filter_map(move |index| {
-                let projection = crate::typed::derive::projection(&index.kind)?;
+            defined.staged.iter().filter_map(move |stage| {
+                let projection = crate::typed::derive::projection(&defined.def, &stage.index, &stage.added_columns)?;
                 let key = SectionKey { table: table.table_ref(), identity: projection.identity(), generation };
                 Some(((table.clone(), key.identity), rtdb_fold_persisted::index::unsectioned(view.head.snapshot(), &key).is_empty()))
             }).collect::<Vec<_>>()

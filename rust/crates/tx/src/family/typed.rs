@@ -19,7 +19,7 @@ use crate::adapter_request::{
 use crate::typed::{
     filter::{Column, Compare, Filter, Keyset, KeysetSide, OrderKey, Predicate, ValidSelect},
     model::{
-        ColumnDef, ColumnType, F32, F64, FieldType, IndexDef, IndexKind, Row, TableDef, TableName, ValidTime, Value,
+        ColumnDef, ColumnType, F32, F64, FieldType, IndexDef, IndexKind, Row, StagedIndex, TableDef, TableName, ValidTime, Value,
     },
 };
 
@@ -180,11 +180,13 @@ fn index_def(index: &IndexDef) -> proto::TypedIndexDef {
             IndexKind::Vector { recall, .. } => recall.map(|target| target.0),
             _ => None,
         },
+        staged_columns: Vec::new(),
     }
 }
 
 fn index_def_of(index: proto::TypedIndexDef) -> Result<IndexDef> {
     use proto::typed_index_def::Kind;
+    if !index.staged_columns.is_empty() { return Err(invalid("staged columns require a staged index")); }
     let kind = required(index.kind, "an index's kind")?;
     if !matches!(&kind, Kind::Text(_)) && !index.text_filter_fields.is_empty() {
         return Err(invalid("text filter fields require a text index"));
@@ -211,15 +213,28 @@ fn index_def_of(index: proto::TypedIndexDef) -> Result<IndexDef> {
     })
 }
 
+fn column_def(column: &ColumnDef) -> proto::TypedColumnDef {
+    proto::TypedColumnDef {
+        name: Some(column.name.clone()),
+        column_type: Some(column_type(&column.ty)),
+        nullable: Some(column.nullable),
+        backfill: column.backfill.as_ref().map(value),
+    }
+}
+
+fn column_def_of(column: proto::TypedColumnDef) -> Result<ColumnDef> {
+    Ok(ColumnDef {
+        name: required(column.name, "a column's name")?,
+        ty: column_type_of(column.column_type)?,
+        nullable: required(column.nullable, "a column's nullability")?,
+        backfill: column.backfill.map(|backfill| value_of(Some(backfill))).transpose()?,
+    })
+}
+
 pub(crate) fn table_def(def: &TableDef) -> proto::TypedTableDef {
     proto::TypedTableDef {
         table: Some(table(&def.table)),
-        columns: def.columns.iter().map(|column| proto::TypedColumnDef {
-            name: Some(column.name.clone()),
-            column_type: Some(column_type(&column.ty)),
-            nullable: Some(column.nullable),
-            backfill: column.backfill.as_ref().map(value),
-        }).collect(),
+        columns: def.columns.iter().map(column_def).collect(),
         indexes: def.indexes.iter().map(index_def).collect(),
         valid_time: Some(def.valid_time),
         expires: Some(def.expires),
@@ -230,12 +245,7 @@ pub(crate) fn table_def_of(def: Option<proto::TypedTableDef>) -> Result<TableDef
     let def = required(def, "a typed table definition")?;
     Ok(TableDef {
         table: table_name_of(def.table)?,
-        columns: def.columns.into_iter().map(|column| Ok(ColumnDef {
-            name: required(column.name, "a column's name")?,
-            ty: column_type_of(column.column_type)?,
-            nullable: required(column.nullable, "a column's nullability")?,
-            backfill: column.backfill.map(|backfill| value_of(Some(backfill))).transpose()?,
-        })).collect::<Result<_>>()?,
+        columns: def.columns.into_iter().map(column_def_of).collect::<Result<_>>()?,
         indexes: def.indexes.into_iter().map(index_def_of).collect::<Result<_>>()?,
         valid_time: required(def.valid_time, "a definition's valid-time flag")?,
         expires: required(def.expires, "a definition's expiry flag")?,
@@ -812,7 +822,10 @@ fn lineage(lineage: &Lineage) -> proto::Lineage {
             Lineage::Evolves { added, adds, staged } => Kind::Evolves(Evolves {
                 added: added.iter().map(|(column, position)| Added { column: Some(column.clone()), position: Some(*position) }).collect(),
                 adds: adds.iter().cloned().collect(),
-                staged: staged.iter().map(index_def).collect(),
+                staged: staged.iter().map(|stage| proto::TypedIndexDef {
+                    staged_columns: stage.added_columns.iter().map(column_def).collect(),
+                    ..index_def(&stage.index)
+                }).collect(),
             }),
         }),
     }
@@ -835,8 +848,12 @@ fn lineage_of(lineage: Option<proto::Lineage>) -> Result<Lineage> {
             if adds.len() != count {
                 return Err(invalid("A tx outcome record names one column a define adds twice"));
             }
-            let staged = evolves.staged.into_iter().map(index_def_of).collect::<Result<Vec<_>>>()?;
-            if staged.iter().enumerate().any(|(at, index)| staged[..at].iter().any(|earlier| earlier.name == index.name)) {
+            let staged = evolves.staged.into_iter().map(|mut stage| {
+                let added_columns = std::mem::take(&mut stage.staged_columns)
+                    .into_iter().map(column_def_of).collect::<Result<_>>()?;
+                Ok(StagedIndex { index: index_def_of(stage)?, added_columns })
+            }).collect::<Result<Vec<_>>>()?;
+            if staged.iter().enumerate().any(|(at, stage)| staged[..at].iter().any(|earlier| earlier.index.name == stage.index.name)) {
                 return Err(invalid("A tx outcome record stages one index twice"));
             }
             Lineage::Evolves { added, adds, staged }

@@ -300,10 +300,13 @@ mod tests {
 
     #[test]
     fn a_stage_frame_round_trips_as_one_evolving_define_and_answers_index_building() {
-        use crate::typed::model::{IndexDef, IndexKind};
+        use crate::typed::model::{ColumnDef, ColumnType, IndexDef, IndexKind, StagedIndex, Value};
         let notes = TableName::new("app", "notes").unwrap();
         let def = TableDef { table: notes.clone(), columns: Vec::new(), indexes: Vec::new(), valid_time: false, expires: false };
-        let staged = vec![IndexDef { name: "by_n".to_owned(), kind: IndexKind::Ordered { columns: vec!["n".to_owned()] } }];
+        let staged = vec![StagedIndex {
+            index: IndexDef { name: "by_n".to_owned(), kind: IndexKind::Ordered { columns: vec!["n".to_owned()] } },
+            added_columns: vec![ColumnDef { name: "n".to_owned(), ty: ColumnType::Int64, nullable: false, backfill: Some(Value::Int64(8)) }],
+        }];
         let stage = |writes: &[Write]| proto::SubmitFrame {
             outcome: Some(proto::submit_frame::Outcome::Staged(proto::submit_frame::Staged {
                 writes: writes.iter().map(typed::write).collect(), mutation: Some(2),

@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use {rtdb_budget::kernel::Digest, rtdb_value::coord::Version};
 use rtdb_value::{labels::DecisionVisibility, timestamp::Timestamp};
 use crate::adapter_request::{erasure_id, AddResult, BoundedAdd, Branch, ChangeError, Condition, Guard, Head, Instant, Key, Lineage, Mutation, Overflow, Predecessor, PutRow, Recorded, Refusal, RetainedReceipt, RowDeadlineAddress, RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited, Submit, TableChanges, Term, VersionAt, Write, DeleteValidTime, ExpiryEntry, SWEEP_PRINCIPAL};
-use crate::typed::{cells, filter::Predicate, model::{expiry_live_at, held_table, hold_unit, ColumnType, Defined, IndexDef, Row, TableDef, TableName, ValidTime, Value}};
+use crate::typed::{cells, filter::Predicate, model::{expiry_live_at, held_table, hold_unit, ColumnType, Defined, Row, StagedIndex, TableDef, TableName, ValidTime, Value}};
 use rtdb_format::place::row_key;
 use sha2::{Digest as _, Sha256};
 
@@ -529,31 +529,44 @@ fn maintained(def: &TableDef) -> BTreeSet<[u8; 32]> {
 }
 
 /// The projection identity of `index`, where the typed store maintains it.
-fn index_identity(index: &IndexDef) -> Option<[u8; 32]> {
-    crate::typed::derive::projection(&index.kind).map(|projection| projection.identity())
+fn index_identity(def: &TableDef, index: &StagedIndex) -> Option<[u8; 32]> {
+    crate::typed::derive::projection(def, &index.index, &index.added_columns).map(|projection| projection.identity())
 }
 
 /// The maintained indexes `next` declares that `current` does not maintain: those it adds, or changes into another
 /// projection.
-fn unmaintained(next: &TableDef, current: &TableDef) -> Vec<IndexDef> {
+fn unmaintained(next: &TableDef, current: &TableDef) -> Vec<StagedIndex> {
     let held = maintained(current);
-    next.indexes.iter().filter(|index| index_identity(index).is_some_and(|identity| !held.contains(&identity))).cloned().collect()
+    next.indexes.iter().filter(|index| {
+        crate::typed::derive::projection(next, index, &[]).is_some_and(|projection| !held.contains(&projection.identity()))
+    }).map(|index| {
+        let fields: BTreeSet<_> = index.fields().collect();
+        let added_columns = next.columns.iter().filter(|column| {
+            fields.contains(column.name.as_str()) && current.column(&column.name).is_none()
+        }).cloned().collect();
+        StagedIndex { index: index.clone(), added_columns }
+    }).collect()
 }
 
 /// Whether `staged` holds `index`'s projection.
-fn staged_index(staged: &[IndexDef], index: &IndexDef) -> bool {
-    let identity = index_identity(index);
-    staged.iter().any(|held| index_identity(held) == identity)
+fn staged_index(def: &TableDef, staged: &[StagedIndex], index: &StagedIndex) -> bool {
+    let identity = index_identity(def, index);
+    identity.is_some() && staged.iter().any(|held| index_identity(def, held) == identity)
 }
 
 /// The batch that stages `needed`, the indexes operation `mutation`'s define of `table` adds or changes and the table
 /// does not yet stage (wave 46 I5): it commits only the table's committed definition with them added to its staged set,
 /// and answers `IndexBuilding`. The writer maintains their sections from this commit on and maintenance backfills the
 /// files written before it; the define, resubmitted, commits once every live file carries them.
-fn stage<V: Predecessor>(view: &V, table: &TableName, needed: &[IndexDef], mutation: usize) -> Result<BatchOutcome, Refusal> {
+fn stage<V: Predecessor>(
+    view: &V, table: &TableName, needed: &[StagedIndex], mutation: usize,
+) -> Result<BatchOutcome, Refusal> {
     let committed = view.definition(table)?.ok_or(Refusal::UnknownTable)?;
     let mut staged = committed.staged.clone();
-    staged.extend(needed.iter().filter(|index| !staged_index(&committed.staged, index)).cloned());
+    for index in needed.iter().filter(|index| !staged_index(&committed.def, &committed.staged, index)) {
+        staged.retain(|held| held.index.name != index.index.name);
+        staged.push(index.clone());
+    }
     let lineage = Lineage::Evolves { added: committed.added.clone(), adds: BTreeSet::new(), staged };
     Ok(BatchOutcome::Staged { writes: vec![Write::Define { def: committed.def.clone(), lineage }], mutation })
 }
@@ -657,11 +670,11 @@ fn materialize<'v, V: Predecessor>(
                             Lineage::Evolves { staged, .. } => (unmaintained(&next, &current), staged.clone()),
                             Lineage::Fresh => (Vec::new(), Vec::new()),
                         };
-                        if needed.iter().any(|index| !staged_index(&staged, index)) {
+                        if needed.iter().any(|index| !staged_index(&current, &staged, index)) {
                             return stage(view, &def.table, &needed, mutation);
                         }
                         for index in &needed {
-                            let identity = index_identity(index).ok_or(Refusal::InvalidMutation { mutation })?;
+                            let identity = index_identity(&current, index).ok_or(Refusal::InvalidMutation { mutation })?;
                             if !view.covered(&def.table, &identity)? {
                                 return Err(Refusal::IndexBuilding { mutation });
                             }
@@ -679,7 +692,15 @@ fn materialize<'v, V: Predecessor>(
                                 Lineage::Fresh => Lineage::Evolves { added: BTreeMap::new(), adds, staged: Vec::new() },
                                 Lineage::Evolves { added, adds: earlier, staged } => Lineage::Evolves {
                                     added, adds: earlier.into_iter().chain(adds).collect(),
-                                    staged: staged.into_iter().filter(|index| !staged_index(&needed, index)).collect(),
+                                    staged: staged.into_iter()
+                                        .filter(|index| !staged_index(&current, &needed, index))
+                                        .filter(|index| index.added_columns.iter().all(|column| {
+                                            next.column(&column.name).is_none_or(|active| active == column)
+                                        }))
+                                        .map(|mut index| {
+                                            index.added_columns.retain(|column| next.column(&column.name).is_none());
+                                            index
+                                        }).collect(),
                                 },
                             };
                             emitted.push(Write::Define { def: next, lineage });

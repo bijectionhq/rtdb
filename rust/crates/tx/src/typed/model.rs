@@ -288,6 +288,28 @@ pub struct IndexDef {
     pub kind: IndexKind,
 }
 
+impl IndexDef {
+    pub fn fields(&self) -> impl Iterator<Item = &str> {
+        let (first, rest) = match &self.kind {
+            IndexKind::Ordered { columns } => (columns.as_slice(), &[][..]),
+            IndexKind::Total { group_by, sums } => (group_by.as_slice(), sums.as_slice()),
+            IndexKind::Text { column, filter_fields, .. } | IndexKind::Vector { column, filter_fields, .. } =>
+                (std::slice::from_ref(column), filter_fields.as_slice()),
+            IndexKind::Spatial { column } => (std::slice::from_ref(column), &[][..]),
+        };
+        first.iter().chain(rest).map(String::as_str)
+    }
+}
+
+/// A staged index retains the target shape of the new fields it reads.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StagedIndex {
+    #[serde(flatten)]
+    pub index: IndexDef,
+    #[serde(default)]
+    pub added_columns: Vec<ColumnDef>,
+}
+
 /// A typed table, `schema.name` with `schema` one of [`SCHEMAS`].
 /// It serializes as the one string `schema.name`.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -435,7 +457,7 @@ pub struct Defined {
     pub added: BTreeMap<String, u64>,
     /// A registry row written before staged generations stages nothing.
     #[serde(default)]
-    pub staged: Vec<IndexDef>,
+    pub staged: Vec<StagedIndex>,
 }
 
 impl Defined {
