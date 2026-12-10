@@ -12,7 +12,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 use rtdb_format::log_record::Record;
 use rtdb_fold_persisted::catalog::PublishRecord;
 use rtdb_columnar::object_keys::published_object_key;
-use {rtdb_budget::kernel::Digest, rtdb_fold_core::digest::{chain_link, chain_seed}};
+use {rtdb_value::hash::Digest, rtdb_fold_core::digest::{chain_link, chain_seed}};
 use rtdb_fold_persisted::catalog::{BoundedCatalog, CatalogEvent, PageCache, root_key};
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_fold_persisted::catalog::Limits;
@@ -764,7 +764,7 @@ impl FlushWriter<'_> {
     /// record chain there is the `Cold` head's, not the root's. Every row must already be in files.
     /// `writer_history_floor` is the restorable floor in force on the head the root is cut under, which the root records.
     pub(super) async fn cut_root(
-        &mut self, writer_epoch: AppendAuthority, end: Lsn, chain: rtdb_budget::kernel::Digest, last_masking: Lsn,
+        &mut self, writer_epoch: AppendAuthority, end: Lsn, chain: rtdb_value::hash::Digest, last_masking: Lsn,
         writer_history_floor: u64,
     ) -> Result<RootRef> {
         // No `SketchesDropped` can precede a root cut with nothing appended, so the root clears the sketches the head

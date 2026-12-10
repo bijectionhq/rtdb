@@ -63,6 +63,37 @@ impl From<DatabaseId> for uuid::Uuid {
     fn from(id: DatabaseId) -> Self { Self::from_bytes(id.0) }
 }
 
+/// The precedence of an intake event within its source.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Coord {
+    pub t: Timestamp,
+    pub ord: u64,
+}
+
+/// The earliest version and system time retained for a table.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct HistoryFloor {
+    pub position: u64,
+    pub system_time: Timestamp,
+}
+
+/// What the fold knows of the legal deadline of the erase at a position.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EraseBy {
+    /// Its deadline has passed, so its generation is due for destruction now.
+    Passed,
+    Due(Timestamp),
+    /// The fold recorded no erase there: one inherited through a fork, before the child's own history.
+    Unknown,
+}
+
+/// The producer of an intake coordinate.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Src {
+    Source,
+    External(String),
+}
+
 /// The head version installed by a database writer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct WriterEpoch(pub u64);
@@ -144,6 +175,23 @@ pub struct TerminalCut {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn coordinates_order_signed_time_before_ordinal() {
+        let earlier = Coord {
+            t: Timestamp(-1),
+            ord: u64::MAX,
+        };
+        let first = Coord {
+            t: Timestamp(0),
+            ord: 0,
+        };
+        let second = Coord {
+            t: Timestamp(0),
+            ord: 1,
+        };
+        assert!(earlier < first && first < second);
+    }
+
     use super::Cut;
 
     #[test]

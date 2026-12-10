@@ -1387,7 +1387,7 @@ mod tests {
     use super::*;
     use arrow_array::UInt64Array;
     use crate::event::PieceKey;
-    use rtdb_budget::kernel::Coord;
+    use rtdb_value::coord::Coord;
 
     #[test]
     fn piece_key_orders_by_iid_then_descending_coordinate_then_span_start() {

@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use rtdb_format::trie::proto::ArtefactRecord;
-use rtdb_budget::kernel::Digest;
+use rtdb_value::hash::Digest;
 
 /// A derived file its builder has written to local disk, with the digest and length of those bytes.
 pub struct StagedDerived<'a> {

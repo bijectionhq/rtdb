@@ -396,6 +396,11 @@ impl fmt::Display for TableRef {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { write!(f, "{}.{}", self.schema, self.table) }
 }
 
+/// Computes an IID in the selected table from a complete typed handle.
+pub trait HandleIids {
+    fn iid_for_handle(&self, tag: u8, payload: &[u8]) -> Iid;
+}
+
 #[cfg(test)]
 mod typed_range_tests {
     use std::cmp::Ordering;

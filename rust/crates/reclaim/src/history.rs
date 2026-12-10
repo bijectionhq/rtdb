@@ -9,9 +9,7 @@ use vstd::prelude::*;
 use std::collections::BTreeMap;
 
 #[cfg(not(verus_keep_ghost))]
-use rtdb_budget::kernel::{HistoryFloor, Time};
-#[cfg(not(verus_keep_ghost))]
-use rtdb_value::id::TableRef;
+use rtdb_value::{coord::HistoryFloor, id::TableRef, timestamp::Timestamp};
 
 /// Read refusal returned by [`check_history_floor`].
 #[cfg(not(verus_keep_ghost))]
@@ -59,7 +57,7 @@ pub fn check_history_floor<'a>(
     floors: Option<&BTreeMap<TableRef, HistoryFloor>>,
     tables: impl IntoIterator<Item = &'a TableRef>,
     cut: u64,
-    cap: Option<Time>,
+    cap: Option<Timestamp>,
 ) -> Result<(), Refusal> {
     let mut tables = tables.into_iter();
     let Some(floors) = floors else {

@@ -1,5 +1,5 @@
-use rtdb_budget::kernel::Digest;
-use {rtdb_budget::kernel::{DatabaseId, Src}, rtdb_value::coord::Version};
+use rtdb_value::hash::Digest;
+use {rtdb_budget::kernel::DatabaseId, rtdb_value::coord::Src, rtdb_value::coord::Version};
 use sha2::{Digest as _, Sha256};
 
 use crate::intake::Watermarks;
@@ -66,7 +66,7 @@ fn emit_text(emit: &mut impl FnMut(&[u8]), text: &str) {
 mod tests {
     use std::collections::BTreeMap;
 
-    use {rtdb_value::timestamp::Timestamp, rtdb_budget::kernel::Coord};
+    use {rtdb_value::timestamp::Timestamp, rtdb_value::coord::Coord};
 
     use super::*;
 

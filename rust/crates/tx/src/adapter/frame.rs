@@ -1,5 +1,5 @@
 use prost::Message as _;
-use {rtdb_budget::kernel::{Cut, Digest, DatabaseId}, rtdb_value::coord::Version};
+use {rtdb_budget::kernel::{Cut, DatabaseId}, rtdb_value::hash::Digest, rtdb_value::coord::Version};
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 
 use super::{BatchOutcome, PreparedBatch};

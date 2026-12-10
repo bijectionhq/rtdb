@@ -5,7 +5,7 @@ use vstd::prelude::*;
 use std::collections::BTreeMap;
 
 #[cfg(not(verus_keep_ghost))]
-use rtdb_budget::kernel::{Coord, Src};
+use {rtdb_value::coord::Coord, rtdb_value::coord::Src};
 
 #[cfg(not(verus_keep_ghost))]
 #[derive(Clone, Debug, Default, Eq, PartialEq)]

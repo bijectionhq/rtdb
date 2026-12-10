@@ -5,7 +5,7 @@ use vstd::prelude::*;
 use std::ops::RangeInclusive;
 
 #[cfg(not(verus_keep_ghost))]
-use rtdb_budget::kernel::Digest;
+use rtdb_value::hash::Digest;
 
 #[cfg(not(verus_keep_ghost))]
 pub struct CoverEdges<'a, K> {

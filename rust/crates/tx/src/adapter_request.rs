@@ -7,7 +7,7 @@ use bytes::Bytes;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
-use {rtdb_value::{id::TableRef, timestamp::Timestamp, coord::Version}, rtdb_budget::kernel::{Cut, Digest, DatabaseId}};
+use {rtdb_value::{id::TableRef, timestamp::Timestamp, coord::Version}, rtdb_budget::kernel::{Cut, DatabaseId}, rtdb_value::hash::Digest};
 
 use rtdb_typed::{filter::Predicate, model::{Defined, Row, TableDef, TableName, Value as TypedValue}};
 use rtdb_value::place::row_key;

@@ -157,7 +157,7 @@ async fn punctures_no_witness_could_judge_are_judged_late_by_the_next_pass_that_
 async fn a_descendant_keeps_the_issuers_erase_deadline_across_coverage_passes() {
     let (cell, parent, mut child) = erased_in_a_family().await;
     let position = rtdb_fold_persisted::ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
-    let rtdb_budget::kernel::EraseBy::Due(issued) = parent.applied_head().await.unwrap().meta.erase_by(position) else {
+    let rtdb_value::coord::EraseBy::Due(issued) = parent.applied_head().await.unwrap().meta.erase_by(position) else {
         panic!("the issuer records its erase's deadline")
     };
     let applied = || async {
@@ -1130,7 +1130,7 @@ async fn armed_erase(cell: &Cell) -> (WriterHandle, Receipt) {
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.transact(put(1, 1, "erased")).await.unwrap();
     let receipt = writer.transact(erase(2, 1)).await.unwrap();
-    let rtdb_budget::kernel::EraseBy::Due(deadline) = writer.applied_head().await.unwrap().meta.erase_by(receipt.basis.position()) else {
+    let rtdb_value::coord::EraseBy::Due(deadline) = writer.applied_head().await.unwrap().meta.erase_by(receipt.basis.position()) else {
         panic!("the erase records its deadline")
     };
     assert_eq!(receipt.erasure, Some(deadline));
@@ -1904,7 +1904,7 @@ async fn a_starved_erase() -> (Cell, Timestamp) {
     let cell = Cell::with_keyrings(Arc::new(UnitKeyrings::new(Arc::new(keyhome::LineageSecrets::new(Arc::new(home), kms)))));
     let (writer, data) = erased_from_a_small_file(&cell).await;
     let position = rtdb_fold_persisted::ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
-    let rtdb_budget::kernel::EraseBy::Due(deadline) = writer.applied_head().await.unwrap().meta.erase_by(position) else {
+    let rtdb_value::coord::EraseBy::Due(deadline) = writer.applied_head().await.unwrap().meta.erase_by(position) else {
         panic!("the issuer records its erase's deadline")
     };
     *rival.lock().unwrap() = Some(Arc::new(Rival {
@@ -1975,7 +1975,7 @@ async fn a_pass_whose_audit_runs_out_of_budget_raises_an_incident_only_within_th
     let cell = Cell::new();
     let (writer, _) = erased_from_a_small_file(&cell).await;
     let position = rtdb_fold_persisted::ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
-    let rtdb_budget::kernel::EraseBy::Due(deadline) = writer.applied_head().await.unwrap().meta.erase_by(position) else {
+    let rtdb_value::coord::EraseBy::Due(deadline) = writer.applied_head().await.unwrap().meta.erase_by(position) else {
         panic!("the issuer records its erase's deadline")
     };
     let paging_from = deadline.0 - i64::try_from(rtdb_erasure::DEADLINE_MARGIN.as_micros()).unwrap();
@@ -2007,10 +2007,10 @@ async fn a_pass_that_cannot_load_a_later_erase_still_pages_the_unfinished_one_be
     writer.retained_root(None).await.unwrap();
     let positions = rtdb_fold_persisted::ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap();
     let [first, second] = positions.as_slice() else { panic!("two erases in the ledger: {positions:?}") };
-    let rtdb_budget::kernel::EraseBy::Due(deadline) = writer.applied_head().await.unwrap().meta.erase_by(*second) else {
+    let rtdb_value::coord::EraseBy::Due(deadline) = writer.applied_head().await.unwrap().meta.erase_by(*second) else {
         panic!("the issuer records its erase's deadline")
     };
-    assert!(matches!(writer.applied_head().await.unwrap().meta.erase_by(*first), rtdb_budget::kernel::EraseBy::Due(earlier) if earlier <= deadline));
+    assert!(matches!(writer.applied_head().await.unwrap().meta.erase_by(*first), rtdb_value::coord::EraseBy::Due(earlier) if earlier <= deadline));
     let page = rtdb_fold_persisted::ledger::erase_ledger::page_key("test", DATABASE, *second, 0, 0).unwrap();
     cell.lose(&page).await;
     let paging_from = deadline.0 - i64::try_from(rtdb_erasure::DEADLINE_MARGIN.as_micros()).unwrap();
@@ -2033,7 +2033,7 @@ async fn an_idle_writers_erase_pass_failing_within_the_margin_raises_its_inciden
     let cell = Cell::new();
     let (writer, _) = erased_from_a_small_file(&cell).await;
     let position = rtdb_fold_persisted::ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
-    let rtdb_budget::kernel::EraseBy::Due(deadline) = writer.applied_head().await.unwrap().meta.erase_by(position) else {
+    let rtdb_value::coord::EraseBy::Due(deadline) = writer.applied_head().await.unwrap().meta.erase_by(position) else {
         panic!("the issuer records its erase's deadline")
     };
     let paging_from = deadline.0 - i64::try_from(rtdb_erasure::DEADLINE_MARGIN.as_micros()).unwrap();

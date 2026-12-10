@@ -393,7 +393,7 @@ impl WriterCore {
 
     pub(in crate::multi) async fn persist_census_snapshot(
         &self, writer_epoch: AppendAuthority, at: u64, census: &rtdb_fold_persisted::census::CensusFold,
-    ) -> Result<rtdb_budget::kernel::Digest> {
+    ) -> Result<rtdb_value::hash::Digest> {
         let publication = self.flush_read().publications_under(writer_epoch).publication();
         let (digest, keys) = rtdb_fold_persisted::catalog::write_census_snapshot(
             self.options.database, census, self.catalogs.lineage_keys.object_names(), &publication.store,

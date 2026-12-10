@@ -49,7 +49,7 @@ use rtdb_format::trie::FileMeta;
 use {
     rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, ordered::StructFields, id::TableRef, timestamp::Timestamp, coord::{Lsn, Version}},
     rtdb_keys::lineage::ObjectNameKey,
-    rtdb_budget::kernel::{Coord, Digest, DatabaseId, ObjectName, ObjectRef, Src},
+    rtdb_budget::kernel::{DatabaseId, ObjectName, ObjectRef}, rtdb_value::coord::Coord, rtdb_value::hash::Digest, rtdb_value::coord::Src,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};

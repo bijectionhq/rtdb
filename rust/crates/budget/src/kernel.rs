@@ -1,36 +1,16 @@
 #![forbid(unsafe_code)]
 
-use rtdb_value::{coord::Version, id::{Iid, TableRef}, timestamp::Timestamp};
+use rtdb_value::{coord::{Coord, Src}, hash::Digest, coord::Version, id::{Iid, TableRef}, timestamp::Timestamp};
 
-pub type Time = Timestamp;
-pub type Digest = [u8; 32];
 pub type HoldId = u64;
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct HistoryFloor {
-    pub position: u64,
-    pub system_time: Time,
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct DatabaseId(pub Digest);
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct Coord {
-    pub t: Time,
-    pub ord: u64,
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Span {
-    pub lo: Time,
-    pub hi: Time,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum Src {
-    Source,
-    External(String),
+    pub lo: Timestamp,
+    pub hi: Timestamp,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -125,14 +105,14 @@ pub enum Op<V> {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Batch<V> {
-    pub t: Time,
+    pub t: Timestamp,
     pub ops: Vec<Op<V>>,
     pub key: Option<RetryKey>,
     pub intake: Option<Intake>,
 }
 
 impl<V> Batch<V> {
-    pub fn t_c(&self) -> Time {
+    pub fn t_c(&self) -> Timestamp {
         self.t
     }
 }
@@ -160,7 +140,7 @@ pub enum HoldTarget {
         principal: Digest,
         client_id: HoldId,
         after: Version,
-        until: Time,
+        until: Timestamp,
     },
 }
 
@@ -187,26 +167,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn kernel_coordinates_order_signed_time_before_ordinal() {
-        let earlier = Coord {
-            t: Timestamp(-1),
-            ord: u64::MAX,
-        };
-        let first = Coord {
-            t: Timestamp(0),
-            ord: 0,
-        };
-        let second = Coord {
-            t: Timestamp(0),
-            ord: 1,
-        };
-        assert!(earlier < first && first < second);
-    }
-
-    #[test]
     fn kernel_empty_batch_records_system_time() {
         let batch = Batch::<()> {
-            t: Timestamp(-1),
+            t: Timestampstamp(-1),
             ops: Vec::new(),
             key: None,
             intake: None,
@@ -219,21 +182,6 @@ mod tests {
 pub struct Edge {
     pub name: Name,
     pub digest: Digest,
-}
-
-/// Computes an IID in the selected table from a complete typed handle.
-pub trait HandleIids {
-    fn iid_for_handle(&self, tag: u8, payload: &[u8]) -> Iid;
-}
-
-/// What the fold knows of the legal deadline of the erase at a position.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EraseBy {
-    /// Its deadline has passed, so its generation is due for destruction now.
-    Passed,
-    Due(Timestamp),
-    /// The fold recorded no erase there: one inherited through a fork, before the child's own history.
-    Unknown,
 }
 
 /// The log identity a submission binds: one per database, so a submission bound to another database's writer never resolves here.

@@ -330,7 +330,7 @@ impl IndexHead {
 
     pub fn earliest_erase_by(&self, position: u64) -> Option<Timestamp> { self.erasure.earliest_erase_by(position) }
 
-    pub fn erase_by(&self, position: u64) -> rtdb_budget::kernel::EraseBy { self.erasure.erase_by(position) }
+    pub fn erase_by(&self, position: u64) -> rtdb_value::coord::EraseBy { self.erasure.erase_by(position) }
 
     /// Folds the keeper witness of the entry's header: the bound never falls, and the pins it passes expire.
     fn witness(&mut self, lo: Timestamp) {

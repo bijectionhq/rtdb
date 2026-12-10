@@ -353,7 +353,7 @@ impl HeadState {
         self.clone().with_meta(Arc::new(meta))
     }
 
-    pub async fn read_census_snapshot(&self, digest: rtdb_budget::kernel::Digest) -> Result<crate::census::CensusFold> {
+    pub async fn read_census_snapshot(&self, digest: rtdb_value::hash::Digest) -> Result<crate::census::CensusFold> {
         let database = uuid::Uuid::from_bytes(self.cut().basis.database_id());
         self.catalog().read_census_snapshot(database, digest).await
     }

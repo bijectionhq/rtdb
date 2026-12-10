@@ -6,7 +6,7 @@ pub(crate) type Map<K, V> = imbl::OrdMap<K, V>;
 
 use {
     rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{Iid, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value, coord::Version, coord::Cut as Basis},
-    rtdb_budget::kernel::{Cut as KernelCut, EraseBy, ForkEdge as KernelEdge, DatabaseId}, rtdb_keys::names::LineageId,
+    rtdb_budget::kernel::{Cut as KernelCut, ForkEdge as KernelEdge, DatabaseId}, rtdb_value::coord::EraseBy, rtdb_keys::names::LineageId,
 };
 use {rtdb_fold_core::ancestry::Ancestor, rtdb_source_state::{Cursor, EraseRef, Frontier, PendingRelease, Position, SourcePhase, UpstreamId}};
 use serde::{Deserialize, Serialize};

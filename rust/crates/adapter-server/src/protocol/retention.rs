@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use rtdb_cell::database_handle::history::{ReadFloorRefusal, check_read_floor};
-use {rtdb_value::{id::TableRef, timestamp::Timestamp, coord::Version}, rtdb_budget::kernel::{Digest, HistoryFloor, Hold, HoldId, HoldTarget, Time}};
+use {rtdb_value::{id::TableRef, timestamp::Timestamp, coord::Version}, rtdb_budget::kernel::{Hold, HoldId, HoldTarget}, rtdb_value::hash::Digest, rtdb_value::coord::HistoryFloor};
 use tonic::Status;
 
 use crate::protocol::{
@@ -15,7 +15,7 @@ pub struct FeedHoldRequest {
     pub database: DatabaseId,
     pub client_id: HoldId,
     pub after: Version,
-    pub until: Time,
+    pub until: Timestamp,
 }
 
 impl TryFrom<HoldRequest> for FeedHoldRequest {

@@ -9,7 +9,7 @@ use rtdb_format::table_keys::TableSlug;
 use {
     rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, coord::Version},
     rtdb_keys::lineage::ObjectNameKey,
-    rtdb_budget::kernel::{DatabaseId, Digest, ObjectName, ObjectRef},
+    rtdb_budget::kernel::{DatabaseId, ObjectName, ObjectRef}, rtdb_value::hash::Digest,
 };
 use serde::Serialize;
 

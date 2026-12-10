@@ -4020,3 +4020,4 @@ Each row names a commit whose `Verify:` trailer cites removed crates or tests; t
 - `tidy(position): move positions out of budget` (r3-ids). Built: no. From the repository root, run `cargo test --locked -p rtdb-value --test position`, `cargo test --locked -p rtdb-value --test proofs log_positions` and `cargo test --locked -p rtdb-fold-persisted --lib installed_read_selection`.
 
 - r2-outbound slice 2, typed egress grants and metadata. Built: no. From the repo root run `cargo test --locked -p rtdb-outbound --lib infrastructure`.
+- `tidy(value): relocate passive coordinate and keying vocabulary` (r3-ids). Built: no. From the repository root, run `cargo test --locked -p rtdb-value --lib coordinates_order`, `cargo test --locked -p rtdb-fold-core --lib intake` and `cargo test --locked -p rtdb-reclaim --lib history`; Verus reclaim_kernel.

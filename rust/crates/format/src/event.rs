@@ -4,7 +4,7 @@ use std::{cmp::Reverse, sync::Arc};
 
 use arrow_array::{Array, BinaryArray, RecordBatch, StructArray, TimestampMicrosecondArray, UInt64Array};
 use arrow_schema::{DataType, Field};
-use rtdb_budget::{kernel::Coord, memory::MemoryBudget};
+use {rtdb_value::coord::Coord, rtdb_budget::memory::MemoryBudget};
 use rtdb_value::{
     coord::Cut as Basis,
     error::{Anomaly, Result},

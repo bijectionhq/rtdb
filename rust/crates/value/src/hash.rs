@@ -6,6 +6,9 @@
 #[cfg(feature = "arrow")]
 use crate::{error::Result, value::Value};
 
+/// A 32-byte digest used by persisted and wire encodings.
+pub type Digest = [u8; 32];
+
 /// Passive canonical hasher over bytes and RTDB values.
 pub struct ValueHash;
 

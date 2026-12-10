@@ -229,7 +229,7 @@ fn classify_sequence(expected: i64, observed: i64) -> Verdict {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct BarrierIdentity {
     pub term: Term,
-    pub stored_frame: rtdb_budget::kernel::Digest,
+    pub stored_frame: rtdb_value::hash::Digest,
 }
 
 #[cfg(not(verus_keep_ghost))]

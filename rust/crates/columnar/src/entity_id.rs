@@ -8,7 +8,7 @@ use arrow_array::{
 };
 use arrow_buffer::ScalarBuffer;
 use arrow_schema::{DataType, Field, UnionMode};
-use {rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, Keyword}, logical::{LogicalType, ScalarType}}, rtdb_budget::kernel::HandleIids};
+use {rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, Keyword}, logical::{LogicalType, ScalarType}}, rtdb_value::id::HandleIids};
 
 use crate::{from_field, to_field};
 

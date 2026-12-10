@@ -3,8 +3,9 @@ use std::{collections::{BTreeMap, HashSet}, sync::Arc};
 
 use bytes::Bytes;
 use imbl::{OrdMap, ordmap::DiffItem};
-use rtdb_budget::kernel::{DatabaseId, Digest, ObjectName};
+use rtdb_budget::kernel::{DatabaseId, ObjectName};
 use rtdb_format::ipc::pages::ObjectForm;
+use rtdb_value::hash::Digest;
 use rtdb_keys::lineage::ObjectNameKey;
 use rtdb_blob::{key::ObjectKey};
 use rtdb_store::{ObjectRead};

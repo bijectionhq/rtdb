@@ -437,6 +437,6 @@ mod iid_tests {
     }
 }
 
-impl rtdb_budget::kernel::HandleIids for TableIids {
+impl rtdb_value::id::HandleIids for TableIids {
     fn iid_for_handle(&self, tag: u8, payload: &[u8]) -> Iid { self.of_handle(tag, payload) }
 }

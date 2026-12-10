@@ -1,7 +1,7 @@
 //! The legal deadline of each erase whose deadline has not yet passed.
 
 use rtdb_fold_core::erasure::LEGAL_ERASURE_BOUND;
-use {rtdb_value::{error::Result, timestamp::Timestamp}, rtdb_budget::kernel::EraseBy};
+use {rtdb_value::{error::Result, timestamp::Timestamp}, rtdb_value::coord::EraseBy};
 use rtdb_typed::index::section::SectionKey;
 use rtdb_value::{error::Anomaly, id::TableRef};
 
