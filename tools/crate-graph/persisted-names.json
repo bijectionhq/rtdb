@@ -1425,6 +1425,7 @@
    "rtdb.shard-api/unknown-call",
    "rtdb.shard/copied-frame-ambiguous",
    "rtdb.shard/cross-shard",
+   "rtdb.shard/database-disposed",
    "rtdb.shard/dispose-head-moved",
    "rtdb.shard/exact-root-missing",
    "rtdb.shard/floor-unacked",
