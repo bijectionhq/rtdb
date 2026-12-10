@@ -1,6 +1,6 @@
 //! Native Azure Blob Storage byte provider leaf implementing `rtdb-blob`'s required-only contract (Pass L §3.1).
 //!
-//! Uses ONE native `reqwest::Client` authenticated exclusively through the host-supplied
+//! Uses the shared outbound infrastructure client authenticated exclusively through the host-supplied
 //! [`AzureCredentialPort`] (SharedKey HMAC-SHA256 or Bearer token). Reads no environment,
 //! runs no subprocess, contacts no IMDS, never creates containers during open, probes container
 //! properties once at open, and mints an exact [`NamespaceId`] from the probed facts.
@@ -9,6 +9,7 @@ use std::{
     collections::BTreeMap,
     fs::File,
     io::Read,
+    num::NonZeroUsize,
     ops::Range,
     sync::Arc,
     time::Duration,
@@ -18,7 +19,7 @@ use async_trait::async_trait;
 use base64::Engine as _;
 use bytes::Bytes;
 use chrono::Utc;
-use reqwest::{Client, Method, Response, header::HeaderMap};
+use http::{Method, Request, header::HeaderMap};
 use rtdb_crypto::symmetric::HmacSha256;
 use rtdb_blob::{
     BlobMeta, BlobRetirement, BlobStore, CreateOutcome, Durability, EraseOutcome, Holds, IoRegion,
@@ -28,6 +29,7 @@ use rtdb_blob::{
     error::{Error, Result},
     sha256, strong_entity_tag,
 };
+use rtdb_outbound::{HttpClient, HttpStream, Infrastructure, NonZeroTimeout};
 use rtdb_value::{
     position::{PhysicalObjectVersion, S3ObjectNamespace},
     timestamp::Timestamp,
@@ -41,6 +43,10 @@ use crate::{
     connection::resolve_endpoint,
     credential_port::{AzureAuth, AzureCredentialPort},
 };
+
+// Full object reads return a buffer through the blob port, including when the origin streams its response.
+const MAXIMUM_RESPONSE_BYTES: NonZeroUsize = NonZeroUsize::new(512 << 20).unwrap();
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
 
 const AZURE_API_VERSION: &str = "2023-11-03";
 const AZURE_BLOCK_BYTES: usize = 4 * 1024 * 1024;
@@ -57,7 +63,7 @@ struct AzureUploadTokenPayload {
 /// Passive native Azure Blob byte store implementing [`BlobStore`], [`BlobRetirement`],
 /// [`VersionInventory`], and [`RetentionHolds`].
 pub struct AzureBlobStore {
-    client: Client,
+    client: HttpClient<Infrastructure>,
     account: String,
     container: String,
     container_url: Url,
@@ -111,7 +117,7 @@ impl AzureBlobStore {
         url: &Url,
         body: Bytes,
         extra_headers: &[(&str, &str)],
-    ) -> Result<Response> {
+    ) -> Result<HttpStream> {
         let cred = self
             .credentials
             .credential()
@@ -134,23 +140,23 @@ impl AzureBlobStore {
 }
 
 async fn send_azure_request(
-    client: &Client,
+    client: &HttpClient<Infrastructure>,
     auth: &AzureAuth,
     key: &ObjectKey,
     method: Method,
     url: &Url,
     body: Bytes,
     extra_headers: &[(&str, &str)],
-) -> Result<Response> {
+) -> Result<HttpStream> {
     let x_ms_date = Utc::now().format("%a, %d %b %Y %H:%M:%S GMT").to_string();
     let content_len = body.len();
     let mut headers = HeaderMap::new();
     headers.insert("x-ms-date", x_ms_date.parse().expect("valid date header"));
     headers.insert("x-ms-version", AZURE_API_VERSION.parse().expect("static version"));
     for &(name, value) in extra_headers {
-        let hname = reqwest::header::HeaderName::from_bytes(name.as_bytes())
+        let hname = http::header::HeaderName::from_bytes(name.as_bytes())
             .map_err(|error| Error::Task(format!("invalid header name {name}: {error}")))?;
-        let hval = reqwest::header::HeaderValue::from_str(value)
+        let hval = http::header::HeaderValue::from_str(value)
             .map_err(|error| Error::Task(format!("invalid header value for {name}: {error}")))?;
         headers.insert(hname, hval);
     }
@@ -169,16 +175,11 @@ async fn send_azure_request(
             .map_err(|error| Error::Task(format!("invalid authorization header: {error}")))?,
     );
 
-    client
-        .request(method, url.clone())
-        .headers(headers)
-        .body(body)
-        .send()
-        .await
-        .map_err(|error| Error::Remote {
-            key: key.to_string(),
-            message: error.to_string(),
-        })
+    let mut request = Request::builder().method(method).uri(url.as_str()).body(body)
+        .map_err(|error| Error::Task(format!("invalid Azure request: {error}")))?;
+    *request.headers_mut() = headers;
+    client.stream(request, NonZeroTimeout::new(REQUEST_TIMEOUT).expect("positive timeout"), MAXIMUM_RESPONSE_BYTES)
+        .await.map_err(|error| Error::Remote { key: key.to_string(), message: error.to_string() })
 }
 
 fn sign_shared_key(
@@ -255,26 +256,29 @@ fn sign_shared_key(
 
 pub(crate) async fn open_provider(
     config: &AzureConfig,
+    client: HttpClient<Infrastructure>,
     credentials: Arc<dyn AzureCredentialPort>,
     io: Arc<IoRegion>,
     storage_root: &StorageRoot,
 ) -> Result<OpenedProvider> {
-    let (store, profile) = open_probed(config, credentials, io).await?;
+    let (store, profile) = open_probed(config, client, credentials, io).await?;
     OpenedProvider::from_probed(profile, store, storage_root)
 }
 
 pub(crate) async fn open_retirement(
     config: &AzureConfig,
+    client: HttpClient<Infrastructure>,
     credentials: Arc<dyn AzureCredentialPort>,
     io: Arc<IoRegion>,
     storage_root: &StorageRoot,
 ) -> Result<RetirementHandle> {
-    let (store, _) = open_probed(config, credentials, io).await?;
+    let (store, _) = open_probed(config, client, credentials, io).await?;
     RetirementHandle::new(store, storage_root)
 }
 
 async fn open_probed(
     config: &AzureConfig,
+    client: HttpClient<Infrastructure>,
     credentials: Arc<dyn AzureCredentialPort>,
     io: Arc<IoRegion>,
 ) -> Result<(Arc<AzureBlobStore>, ProviderProfile)> {
@@ -290,9 +294,7 @@ async fn open_probed(
         .pop_if_empty()
         .push(&config.container);
 
-    let client = Client::builder()
-        .build()
-        .map_err(|error| Error::probe_refused("azure", error.to_string()))?;
+    client.admit_origin(resolved.endpoint.as_str()).map_err(|error| Error::probe_refused("azure", error.to_string()))?;
 
     let cred = credentials
         .credential()
@@ -1072,16 +1074,25 @@ mod tests {
         });
 
         let mut cfg = AzureConfig::new("acct", "cont");
+        let network = Arc::new(rtdb_net::TcpNetwork::new(rtdb_effects::system::monotonic()));
+        let origin = rtdb_outbound::InfrastructureEndpoint::new(&endpoint, None).unwrap();
+        let grant = Infrastructure::new(network, vec![origin], None).unwrap();
+        let http = HttpClient::new(grant, rtdb_budget::memory::MemoryBudget::new(1 << 20));
         cfg.storage_account_endpoint = Some(endpoint);
+        let mut unlisted = cfg.clone();
+        unlisted.storage_account_endpoint = Some("http://unlisted.example:8080".into());
+        let error = unlisted.open(http.clone(), Arc::new(StaticAzurePort), IoRegion::new(), &StorageRoot::root())
+            .await.err().unwrap();
+        assert!(matches!(error, Error::ProbeRefused { .. }));
         let err = cfg
-            .open(Arc::new(StaticAzurePort), IoRegion::new(), &StorageRoot::root())
+            .open(http.clone(), Arc::new(StaticAzurePort), IoRegion::new(), &StorageRoot::root())
             .await
             .err()
             .expect("expected probe refusal");
         assert!(matches!(err, Error::ProbeRefused { .. }));
 
         let opened = cfg
-            .open(Arc::new(StaticAzurePort), IoRegion::new(), &StorageRoot::root())
+            .open(http.clone(), Arc::new(StaticAzurePort), IoRegion::new(), &StorageRoot::root())
             .await
             .unwrap();
         assert!(matches!(opened.profile.holds, Holds::Retention(_)));

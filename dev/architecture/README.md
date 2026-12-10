@@ -113,6 +113,7 @@ Filesystem and cloud providers are leaves named only by Roots, including in test
 - `rtdb-outbound -> rtdb-net` for address resolution, admitted-address dialing and TLS handshakes.
 - `rtdb-outbound -> rtdb-tls` for verified rustls certificate path validation.
 - The host assembles certificate identity with the keeper transport.
+- `rtdb-azure` and `rtdb-gcs` use `rtdb-outbound` for the process-provided Infrastructure client and may use `rtdb-net` in transport contract tests.
 - `rtdb-azure`, `rtdb-gcs`, `rtdb-s3` and `rtdb-store-fs` may use `rtdb-blob`, `rtdb-keys`, and `rtdb-store`, with no dependency on `rtdb-unit-store`.
 
 ## 3. Index

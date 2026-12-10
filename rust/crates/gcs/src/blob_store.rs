@@ -1,6 +1,6 @@
 //! Native Google Cloud Storage byte provider leaf implementing `rtdb-blob`'s required-only contract (Pass L §3.1).
 //!
-//! Uses ONE native `reqwest::Client` authenticated exclusively through the host-supplied
+//! Uses the shared outbound infrastructure client authenticated exclusively through the host-supplied
 //! [`GcsCredentialPort`] against the configured `endpoint` (never hard-coded; I01-33).
 //! Reads no environment, runs no process, probes bucket metadata at open, and mints an exact
 //! [`NamespaceId`] from the probed facts.
@@ -8,6 +8,7 @@
 use std::{
     fs::File,
     io::Read,
+    num::NonZeroUsize,
     ops::Range,
     sync::Arc,
     time::Duration,
@@ -15,8 +16,7 @@ use std::{
 
 use async_trait::async_trait;
 use bytes::Bytes;
-use http::Method;
-use reqwest::{Client, Response};
+use http::{Method, Request};
 use rtdb_blob::{
     BlobMeta, BlobRetirement, BlobStore, CreateOutcome, Durability, EraseOutcome, Holds, IoRegion,
     ListContinuation, ListPage, Locality, NamespaceId, ObjectKey, OpenedProvider, ProviderProfile,
@@ -25,6 +25,7 @@ use rtdb_blob::{
     error::{Error, Result},
     sha256, strong_entity_tag,
 };
+use rtdb_outbound::{HttpClient, HttpStream, Infrastructure, NonZeroTimeout};
 use rtdb_value::{
     position::{PhysicalObjectVersion, S3ObjectNamespace},
     timestamp::Timestamp,
@@ -32,7 +33,11 @@ use rtdb_value::{
 use serde::{Deserialize, Serialize};
 use url::Url;
 
-use crate::{GcsConfig, credential_port::GcsCredentialPort};
+use crate::{GcsConfig, credential_port::{GcsCredential, GcsCredentialPort}};
+
+// Full object reads return a buffer through the blob port, including when the origin streams its response.
+const MAXIMUM_RESPONSE_BYTES: NonZeroUsize = NonZeroUsize::new(512 << 20).unwrap();
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
 
 const DEFAULT_GCS_ENDPOINT: &str = "https://storage.googleapis.com";
 /// GCS automatically expires uncommitted resumable upload sessions after 7 days.
@@ -49,7 +54,7 @@ struct GcsUploadTokenPayload {
 /// Passive native GCS byte store implementing [`BlobStore`], [`BlobRetirement`],
 /// [`VersionInventory`], and [`RetentionHolds`].
 pub struct GcsBlobStore {
-    client: Client,
+    client: HttpClient<Infrastructure>,
     endpoint: Url,
     bucket: String,
     prefix: Option<ObjectKey>,
@@ -115,7 +120,7 @@ impl GcsBlobStore {
         url: &Url,
         body: Bytes,
         extra_headers: &[(&str, &str)],
-    ) -> Result<Response> {
+    ) -> Result<HttpStream> {
         let cred = self
             .credentials
             .credential()
@@ -124,21 +129,8 @@ impl GcsBlobStore {
                 key: key.to_string(),
                 message: error.to_string(),
             })?;
-        let mut req = self
-            .client
-            .request(method, url.clone())
-            .bearer_auth(&cred.bearer_token)
-            .body(body);
-        if let Some(project) = &cred.user_project {
-            req = req.header("x-goog-user-project", project);
-        }
-        for &(name, value) in extra_headers {
-            req = req.header(name, value);
-        }
-        req.send().await.map_err(|error| Error::Remote {
-            key: key.to_string(),
-            message: error.to_string(),
-        })
+        send_gcs_request(&self.client, &cred, method, url, body, extra_headers).await
+            .map_err(|error| Error::Remote { key: key.to_string(), message: error.to_string() })
     }
 
     fn session_url(&self, token: &UploadToken, raw: &str) -> Result<Url> {
@@ -156,27 +148,46 @@ impl GcsBlobStore {
     }
 }
 
+async fn send_gcs_request(
+    client: &HttpClient<Infrastructure>,
+    credential: &GcsCredential,
+    method: Method,
+    url: &Url,
+    body: Bytes,
+    headers: &[(&str, &str)],
+) -> rtdb_value::error::Result<HttpStream> {
+    let mut request = Request::builder().method(method).uri(url.as_str())
+        .header(http::header::AUTHORIZATION, format!("Bearer {}", credential.bearer_token));
+    if let Some(project) = &credential.user_project { request = request.header("x-goog-user-project", project); }
+    for &(name, value) in headers { request = request.header(name, value); }
+    let request = request.body(body).map_err(|error| rtdb_value::error::Anomaly::from_code(
+        rtdb_outbound::errors::OUTBOUND_HTTP, format!("invalid GCS request: {error}")))?;
+    client.stream(request, NonZeroTimeout::new(REQUEST_TIMEOUT).expect("positive timeout"), MAXIMUM_RESPONSE_BYTES).await
+}
+
 pub(crate) async fn open_provider(
     config: &GcsConfig,
+    client: HttpClient<Infrastructure>,
     credentials: Arc<dyn GcsCredentialPort>,
     io: Arc<IoRegion>,
     storage_root: &StorageRoot,
 ) -> Result<OpenedProvider> {
-    let (store, profile) = open_probed(config, credentials, io).await?;
+    let (store, profile) = open_probed(config, client, credentials, io).await?;
     OpenedProvider::from_probed(profile, store, storage_root)
 }
 
 pub(crate) async fn open_retirement(
     config: &GcsConfig,
+    client: HttpClient<Infrastructure>,
     credentials: Arc<dyn GcsCredentialPort>,
     io: Arc<IoRegion>,
     storage_root: &StorageRoot,
 ) -> Result<RetirementHandle> {
-    let (store, _) = open_probed(config, credentials, io).await?;
+    let (store, _) = open_probed(config, client, credentials, io).await?;
     RetirementHandle::new(store, storage_root)
 }
 
-fn resolve_endpoint(configured: Option<&str>) -> Result<Url> {
+pub(crate) fn resolve_endpoint(configured: Option<&str>) -> Result<Url> {
     let raw = configured.unwrap_or(DEFAULT_GCS_ENDPOINT);
     let url = Url::parse(raw)
         .map_err(|_| Error::probe_refused("gcs", format!("invalid GCS endpoint URL: {raw}")))?;
@@ -221,6 +232,7 @@ struct GcsRetentionPolicy {
 
 async fn open_probed(
     config: &GcsConfig,
+    client: HttpClient<Infrastructure>,
     credentials: Arc<dyn GcsCredentialPort>,
     io: Arc<IoRegion>,
 ) -> Result<(Arc<GcsBlobStore>, ProviderProfile)> {
@@ -232,9 +244,7 @@ async fn open_probed(
         None => None,
     };
     let endpoint = resolve_endpoint(config.endpoint.as_deref())?;
-    let client = Client::builder()
-        .build()
-        .map_err(|error| Error::probe_refused("gcs", error.to_string()))?;
+    client.admit_origin(endpoint.as_str()).map_err(|error| Error::probe_refused("gcs", error.to_string()))?;
 
     let mut meta_url = endpoint.clone();
     meta_url
@@ -246,13 +256,7 @@ async fn open_probed(
         .credential()
         .await
         .map_err(|error| Error::probe_refused("gcs", format!("credential probe failed: {error}")))?;
-    let mut req = client.get(meta_url).bearer_auth(&cred.bearer_token);
-    if let Some(project) = &cred.user_project {
-        req = req.header("x-goog-user-project", project);
-    }
-    let response = req
-        .send()
-        .await
+    let response = send_gcs_request(&client, &cred, Method::GET, &meta_url, Bytes::new(), &[]).await
         .map_err(|error| Error::probe_refused("gcs", format!("bucket probe failed: {error}")))?;
     if !response.status().is_success() {
         return Err(Error::probe_refused(
@@ -950,8 +954,7 @@ fn parse_rfc3339_micros(raw: &str) -> Option<Timestamp> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::credential_port::GcsCredential;
-    use tokio::{
+        use tokio::{
         io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
         net::TcpListener,
     };
@@ -987,9 +990,18 @@ mod tests {
         });
 
         let mut cfg = GcsConfig::new("proj-1", "test-bucket");
+        let network = Arc::new(rtdb_net::TcpNetwork::new(rtdb_effects::system::monotonic()));
+        let origin = rtdb_outbound::InfrastructureEndpoint::new(&endpoint, None).unwrap();
+        let grant = Infrastructure::new(network, vec![origin], None).unwrap();
+        let http = HttpClient::new(grant, rtdb_budget::memory::MemoryBudget::new(1 << 20));
         cfg.endpoint = Some(endpoint);
+        let mut unlisted = cfg.clone();
+        unlisted.endpoint = Some("http://unlisted.example:8080".into());
+        let error = unlisted.open(http.clone(), Arc::new(StaticGcsPort), IoRegion::new(), &StorageRoot::root())
+            .await.err().unwrap();
+        assert!(matches!(error, Error::ProbeRefused { .. }));
         let opened = cfg
-            .open(Arc::new(StaticGcsPort), IoRegion::new(), &StorageRoot::root())
+            .open(http.clone(), Arc::new(StaticGcsPort), IoRegion::new(), &StorageRoot::root())
             .await
             .unwrap();
         assert!(matches!(opened.profile.versioning, Versioning::Versioned(_)));

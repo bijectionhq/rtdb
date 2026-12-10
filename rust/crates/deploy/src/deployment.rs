@@ -142,6 +142,8 @@ pub struct AzureObjects {
     pub user_managed_identity_client_id: Option<String>,
     #[serde(default)]
     pub storage_account_endpoint: Option<String>,
+    #[serde(default)]
+    pub ca_certificate: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -149,6 +151,10 @@ pub struct AzureObjects {
 pub struct GcsObjects {
     pub project_id: String,
     pub bucket: String,
+    #[serde(default)]
+    pub endpoint: Option<String>,
+    #[serde(default)]
+    pub ca_certificate: Option<String>,
     #[serde(default)]
     pub prefix: Option<String>,
 }

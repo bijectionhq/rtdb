@@ -10,6 +10,7 @@ pub mod credential_port;
 use std::sync::Arc;
 
 use rtdb_blob::{IoRegion, ObjectKey, OpenedProvider, RetirementHandle, StorageRoot, error::Result};
+use rtdb_outbound::{HttpClient, Infrastructure};
 use serde::{Deserialize, Serialize};
 
 pub use blob_store::AzureBlobStore;
@@ -60,24 +61,31 @@ impl AzureConfig {
         }
     }
 
+    /// The exact object-service endpoint to grant at process assembly.
+    pub fn endpoint(&self) -> Result<url::Url> {
+        connection::resolve_endpoint(self).map(|resolved| resolved.endpoint)
+    }
+
     /// Single probing open returning the probed [`rtdb_blob::ProviderProfile`] and disjoint-prefix handles.
     /// Container creation is a host provisioning command and never runs at open (Pass L §3.1, I01-38).
     pub async fn open(
         &self,
+        http: HttpClient<Infrastructure>,
         credentials: Arc<dyn credential_port::AzureCredentialPort>,
         io: Arc<IoRegion>,
         storage_root: &StorageRoot,
     ) -> Result<OpenedProvider> {
-        blob_store::open_provider(self, credentials, io, storage_root).await
+        blob_store::open_provider(self, http, credentials, io, storage_root).await
     }
 
     /// Opens the retirement handle moved only to pass D's collector.
     pub async fn open_retirement(
         &self,
+        http: HttpClient<Infrastructure>,
         credentials: Arc<dyn credential_port::AzureCredentialPort>,
         io: Arc<IoRegion>,
         storage_root: &StorageRoot,
     ) -> Result<RetirementHandle> {
-        blob_store::open_retirement(self, credentials, io, storage_root).await
+        blob_store::open_retirement(self, http, credentials, io, storage_root).await
     }
 }

@@ -161,6 +161,10 @@ impl HttpExchange for HttpClient {
 }
 
 impl HttpClient<Infrastructure> {
+    pub fn admit_origin(&self, url: &str) -> Result<()> {
+        self.connector.admit_url(url).map(drop)
+    }
+
     pub async fn send(
         &self,
         request: Request<Bytes>,

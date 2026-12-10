@@ -8,7 +8,7 @@
 -- OIDC discovery and every issuer-advertised endpoint require HTTPS and an External grant scoped to the issuer host and configured endpoint hosts.
 -- OIDC establishes trust using the issuer's configured pins.
 -- Infrastructure grants admit only the exact configured HTTP origins.
--- The signed issuance function, OTLP and Azure Monitor connect with Infrastructure grants and supply configured anchors for HTTPS.
+-- Azure Blob Storage, GCS, the signed issuance function, OTLP and Azure Monitor connect with Infrastructure grants and supply configured anchors for HTTPS.
 -- A configured instance metadata service has a typed Infrastructure target that URL admission cannot produce.
 -- If any address in a resolution is refused, no address in that resolution is dialed.
 -- A dial uses only a resolved and admitted address.

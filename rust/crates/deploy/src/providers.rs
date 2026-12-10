@@ -359,21 +359,36 @@ async fn cloud_objects(
             config.prefix = azure.prefix.clone();
             config.user_managed_identity_client_id = azure.user_managed_identity_client_id.clone();
             config.storage_account_endpoint = azure.storage_account_endpoint.clone();
+            let http = cloud_object_http(config.endpoint()?.as_str(), azure.ca_certificate.as_deref(), effects)?;
             let creds: Arc<dyn rtdb_azure::credential_port::AzureCredentialPort> =
                 Arc::new(rtdb_cloud_identity::AzureManagedIdentitySource::new(azure.user_managed_identity_client_id.clone(), wall)?);
-            let opened = config.open(Arc::clone(&creds), Arc::clone(&io), root).await?;
-            let retirement = if with_retirement { Some(Arc::new(config.open_retirement(creds, io, root).await?)) } else { None };
+            let opened = config.open(http.clone(), Arc::clone(&creds), Arc::clone(&io), root).await?;
+            let retirement = if with_retirement { Some(Arc::new(config.open_retirement(http, creds, io, root).await?)) } else { None };
             Ok(OpenedObjects { opened, retirement })
         }
         CloudObjects::Gcs(gcs) => {
             let mut config = rtdb_gcs::GcsConfig::new(gcs.project_id.clone(), gcs.bucket.clone());
             config.prefix = gcs.prefix.clone();
+            config.endpoint = gcs.endpoint.clone();
+            let http = cloud_object_http(config.endpoint()?.as_str(), gcs.ca_certificate.as_deref(), effects)?;
             let creds: Arc<dyn rtdb_gcs::credential_port::GcsCredentialPort> = Arc::new(rtdb_cloud_identity::GcpAdcSource::default_adc(wall)?);
-            let opened = config.open(Arc::clone(&creds), Arc::clone(&io), root).await?;
-            let retirement = if with_retirement { Some(Arc::new(config.open_retirement(creds, io, root).await?)) } else { None };
+            let opened = config.open(http.clone(), Arc::clone(&creds), Arc::clone(&io), root).await?;
+            let retirement = if with_retirement { Some(Arc::new(config.open_retirement(http, creds, io, root).await?)) } else { None };
             Ok(OpenedObjects { opened, retirement })
         }
     }
+}
+
+fn cloud_object_http(
+    endpoint: &str,
+    pem: Option<&str>,
+    effects: &Effects,
+) -> Result<rtdb_outbound::HttpClient<rtdb_outbound::Infrastructure>> {
+    let anchors = pem.map(|pem| rtdb_outbound::TrustAnchors::from_pem(pem.as_bytes())).transpose()?;
+    let origin = rtdb_outbound::InfrastructureEndpoint::new(endpoint, anchors)?;
+    let network = Arc::new(TcpNetwork::new(Arc::clone(effects.monotonic())));
+    let grant = rtdb_outbound::Infrastructure::new(network, vec![origin], None)?;
+    Ok(rtdb_outbound::HttpClient::new(grant, rtdb_budget::memory::MemoryBudget::new(1 << 30)))
 }
 
 /// The client-facing TLS configuration: the cell's public certificate, never the node identity.
