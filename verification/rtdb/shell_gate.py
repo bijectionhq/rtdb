@@ -10652,6 +10652,28 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_publication_pages_share_one_authenticated_ordered_reply(self):
+        shell = "publication-pages"
+        for law, original, replacement in (
+            ("publication pages use the same ordered receipt and bind its request",
+             "let reply = self.publish_parts(target, request).await?;", "let reply = proto::SubmitReply::default();"),
+            ("publication pages use the same ordered receipt and bind its request",
+             "rtdb_tx::publication::receipt_key(&self.receipt_principal(), &target.key)", "target.key.clone()"),
+            ("publication pages are charged and commit the exact encoded reply",
+             "let memory = memory.reserve(reply.encoded_len())?;", "let memory = memory.reserve(0)?;"),
+            ("publication pages are charged and commit the exact encoded reply",
+             "self.bytes.slice(self.offset..end)", "self.bytes.clone()"),
+            ("a capability call signs the whole publication reply commitment",
+             "capability.cell().as_str(), capability.pool().as_str(), &signer", "capability.cell().as_str(), \"another-pool\", &signer"),
+            ("publication reply verification binds every packed byte and the database",
+             " || commitment.reply_sha256.as_ref() != digest.as_slice()", ""),
+            ("publication reply verification binds every packed byte and the database",
+             "statement.commitment != commitment_digest(commitment)?", "false"),
+            ("the publication stream rechecks the serving attachment before every page",
+             "                            service.check(&admitted, &database, effect)?;", ""),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_catalog_membership_keeps_root_pages_files_and_successors_with_staging(self):
         self.check_rejected_replacements(
             "reverse-birth", "catalog membership includes the pages files and successors of the named root",

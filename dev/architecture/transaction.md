@@ -186,6 +186,9 @@ Publish rejects a manifest whose false arm has no condition and judges one branc
 It returns the part digest and the exact manifest for subsequent replacement, publication or abandonment.
 PublicationMoved means the supplied digest or manifest differs from the held one, and StagingExhausted means Stage would exceed the available staging stock.
 Publish requires the current writer epoch and returns the ordinary Submit reply, including the requested receipt seal.
+`PublishPages` uses the same decision and retained receipt, and returns bounded slices of the canonical SubmitReply under one commitment.
+The commitment names the database, keyed receipt and manifest, and binds the full reply including its original frame and cut evidence.
+Capability calls carry the admission pool's signature, and each page is checked before delivery.
 Its inputs are the manifest and optional history window.
 Abandon returns the released bytes and preserves the visible row cut.
 Hosted single-log Stage accepts protected payloads under retirable staged keys.

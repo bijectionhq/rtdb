@@ -4,4 +4,5 @@
 //! After verification, the caller checks the returned cell and pool against the expected scope.
 
 pub mod floors;
+pub mod publication;
 pub mod purge;

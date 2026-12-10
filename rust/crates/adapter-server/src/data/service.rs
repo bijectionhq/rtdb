@@ -127,7 +127,7 @@ impl NamedService for DataService {
 impl AdmittedRoutes for DataService {
     fn route(path: &str) -> Option<Route> {
         match path {
-            data_paths::SUBMIT | data_paths::STAGE | data_paths::PUBLISH | data_paths::ABANDON
+            data_paths::SUBMIT | data_paths::STAGE | data_paths::PUBLISH | data_paths::PUBLISH_PAGES | data_paths::ABANDON
             | data_paths::CHANGES | data_paths::ERASE_STATUS | data_paths::HOLD | data_paths::UNHOLD
             | data_paths::HANDOFF | data_paths::RAISE_FLOOR | data_paths::READ_INDEX => Some(Route::Writer),
             data_paths::READ => Some(Route::Read),
@@ -947,6 +947,44 @@ impl DataService {
         ).await
     }
 
+    async fn publish_pages(&self, request: Request<proto::PublishRequest>) -> Result<Response<Replies<proto::PublicationReplyPage>>, Status> {
+        require_features(request.metadata())?;
+        let admitted = Admitted::of(&request)?;
+        let (metadata, _, body) = request.into_parts();
+        let charged = charge(admitted.memory(), body.encoded_len(), 32)?;
+        let target = publication_target(&body.target)?;
+        let effect = RefusalEffect::MayHaveApplied;
+        let pages: Replies<proto::PublicationReplyPage> =
+            match self.writer(&admitted, &target.name, target.writer_epoch, Right::Write, WriterPurpose::Serving).await? {
+                Placed::Here(call, held) => {
+                    let database = Arc::clone(call.database());
+                    let pages = run(&admitted, call.publish_reply_pages(target, body, admitted.memory()), effect).await??;
+                    let service = self.clone();
+                    Box::pin(async_stream::try_stream! {
+                        let (_held, _charged) = (held, charged);
+                        for page in pages {
+                            service.check(&admitted, &database, effect)?;
+                            yield page;
+                        }
+                    })
+                }
+                Placed::Peer(stream) => {
+                    let mut client = relay(stream).await?;
+                    let response = relayed_reply(run(&admitted, client.publish_pages(relayed(&metadata, body)), effect).await)?;
+                    let mut pages = response.into_inner();
+                    Box::pin(async_stream::try_stream! {
+                        let _charged = charged;
+                        while let Some(page) = run(&admitted, pages.message(), effect).await?
+                            .map_err(|error| status_from_external(error, effect))?
+                        {
+                            yield page;
+                        }
+                    })
+                }
+            };
+        Ok(Response::new(pages))
+    }
+
     async fn abandon(&self, request: Request<proto::AbandonRequest>) -> Result<Response<proto::AbandonReply>, Status> {
         self.publication(request, |body| &body.target,
             |call, target, body, _| async move { call.abandon_parts(target, body).await },
@@ -1264,6 +1302,24 @@ impl Service<http::Request<Body>> for DataService {
             }
             data_paths::STAGE => unary!(service, request, stage, proto::StageRequest, proto::StageReply),
             data_paths::PUBLISH => unary!(service, request, publish, proto::PublishRequest, proto::SubmitReply),
+            data_paths::PUBLISH_PAGES => {
+                struct Method(DataService);
+                impl ServerStreamingService<proto::PublishRequest> for Method {
+                    type Response = proto::PublicationReplyPage;
+                    type ResponseStream = Replies<proto::PublicationReplyPage>;
+                    type Future = BoxFuture<Result<Response<Self::ResponseStream>, Status>>;
+                    fn call(&mut self, request: Request<proto::PublishRequest>) -> Self::Future {
+                        let service = self.0.clone();
+                        Box::pin(async move { service.publish_pages(request).await })
+                    }
+                }
+                Box::pin(async move {
+                    let mut grpc = Grpc::new(ProstCodec::default())
+                        .max_decoding_message_size(MAX_MESSAGE_BYTES)
+                        .max_encoding_message_size(MAX_MESSAGE_BYTES);
+                    Ok(grpc.server_streaming(Method(service), request).await)
+                })
+            }
             data_paths::ABANDON => unary!(service, request, abandon, proto::AbandonRequest, proto::AbandonReply),
             data_paths::READ_INDEX => unary!(service, request, read_index, proto::ReadIndexRequest, proto::ReadIndexReply),
             data_paths::SEALED_READ => {
@@ -1371,7 +1427,7 @@ mod tests {
     #[test]
     fn read_and_writer_calls_can_be_relayed_and_directory_calls_are_ordinary() {
         for path in [
-            data_paths::SUBMIT, data_paths::STAGE, data_paths::PUBLISH, data_paths::ABANDON,
+            data_paths::SUBMIT, data_paths::STAGE, data_paths::PUBLISH, data_paths::PUBLISH_PAGES, data_paths::ABANDON,
             data_paths::CHANGES, data_paths::ERASE_STATUS, data_paths::HOLD, data_paths::UNHOLD,
             data_paths::HANDOFF, data_paths::RAISE_FLOOR, data_paths::READ_INDEX,
         ] {

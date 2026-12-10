@@ -1,10 +1,15 @@
 //! Decode and dispatch the three principal-scoped publication operations.
 
+use std::sync::Arc;
+
 use bytes::Bytes;
+use prost::Message as _;
 use rtdb_adapter_api::status::invalid_request_status;
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
 use rtdb_typed::submit::{AdapterWriter, HistoryWindow, SubmitSeal};
 use rtdb_value::{cell::CellRange, coord::DatabaseId, error::Anomaly, hash::Digest, timestamp::Timestamp};
+use sha2::{Digest as _, Sha256};
 use tonic::Status;
 
 use super::{WriteCall, refusal_of, submit_grant};
@@ -149,6 +154,22 @@ impl WriteCall {
             .map_err(|error| status_after_handoff(Verb::Publish, error))
     }
 
+    pub(in crate::data) async fn publish_reply_pages(
+        &self, target: PublicationTarget, request: proto::PublishRequest, memory: &Arc<MemoryBudget>,
+    ) -> Result<PublicationPages, Status> {
+        let manifest = request.manifest.clone();
+        let receipt_key = rtdb_tx::publication::receipt_key(&self.receipt_principal(), &target.key);
+        let reply = self.publish_parts(target, request).await?;
+        let mut pages = PublicationPages::of(manifest, receipt_key.into(), reply, memory)
+            .map_err(|error| writer_refusal(Verb::Publish, error))?;
+        if let Some(capability) = self.principal.capability() {
+            let signer = capability.pool_signer().ok_or_else(|| refusal(Verb::Publish, Reason::Unavailable(proto::Empty {}), true))?;
+            rtdb_adapter_api::evidence::publication::seal(&mut pages.commitment, capability.cell().as_str(), capability.pool().as_str(), &signer)
+                .map_err(|error| writer_refusal(Verb::Publish, error))?;
+        }
+        Ok(pages)
+    }
+
     pub(in crate::data) async fn abandon_parts(&self, target: PublicationTarget, request: proto::AbandonRequest) -> Result<proto::AbandonReply, Status> {
         let manifest = digest(&request.manifest)?;
         let (writer, id) = self.publication_binding(Verb::Abandon, &target).await?;
@@ -158,6 +179,42 @@ impl WriteCall {
         )
             .await.map_err(|error| writer_refusal(Verb::Abandon, error))?;
         Ok(proto::AbandonReply { released_bytes })
+    }
+}
+
+/// One prepared reply and the admission that pays for its encoded bytes until delivery.
+pub(in crate::data) struct PublicationPages {
+    commitment: proto::PublicationReplyCommitment,
+    bytes: Bytes,
+    offset: usize,
+    _memory: Arc<MemoryReservation>,
+}
+
+impl PublicationPages {
+    fn of(
+        manifest: Bytes, receipt_key: Bytes, reply: proto::SubmitReply, memory: &Arc<MemoryBudget>,
+    ) -> rtdb_value::error::Result<Self> {
+        let memory = memory.reserve(reply.encoded_len())?;
+        let bytes = Bytes::from(reply.encode_to_vec());
+        let commitment = proto::PublicationReplyCommitment {
+            database_id: reply.database_id, receipt_key, manifest, length: bytes.len() as u64,
+            reply_sha256: Bytes::copy_from_slice(&Sha256::digest(&bytes)), seal: Bytes::new(),
+        };
+        Ok(Self { commitment, bytes, offset: 0, _memory: memory })
+    }
+}
+
+impl Iterator for PublicationPages {
+    type Item = proto::PublicationReplyPage;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        if self.offset == self.bytes.len() { return None; }
+        let end = (self.offset + rtdb_adapter_api::evidence::publication::PAGE_BYTES).min(self.bytes.len());
+        let page = proto::PublicationReplyPage {
+            commitment: Some(self.commitment.clone()), offset: self.offset as u64, payload: self.bytes.slice(self.offset..end),
+        };
+        self.offset = end;
+        Some(page)
     }
 }
 
@@ -243,5 +300,31 @@ mod tests {
         assert!(crate::protocol::verbs::data::submit_envelope(&proto::SubmitRequest {
             alternative: Some(continuation), ..Default::default()
         }, 256).is_err());
+    }
+
+    #[test]
+    fn a_wide_publication_reply_pages_the_exact_canonical_outcome() {
+        use rtdb_adapter_api::evidence::publication::{PAGE_BYTES, open};
+
+        let reply = proto::SubmitReply {
+            database_id: Bytes::from_static(&[5; 16]),
+            outcome: Some(submit_reply::Outcome::Applied(proto::Applied {
+                adds: (0..100_000).map(|mutation_ordinal| proto::AddResult { mutation_ordinal, effective_delta: 1 }).collect(),
+                ..Default::default()
+            })),
+            ..Default::default()
+        };
+        let memory = MemoryBudget::new(4 << 20);
+        let mut pages = PublicationPages::of(Bytes::from_static(&[2; 32]), Bytes::from_static(&[3; 32]), reply.clone(), &memory).unwrap();
+        let commitment = pages.commitment.clone();
+        let mut assembled = Vec::new();
+        for page in &mut pages {
+            assert_eq!(page.commitment.as_ref(), Some(&commitment));
+            assert_eq!(page.offset as usize, assembled.len());
+            assert!(!page.payload.is_empty() && page.payload.len() <= PAGE_BYTES);
+            assembled.extend_from_slice(&page.payload);
+        }
+        assert!(assembled.len() > PAGE_BYTES);
+        assert_eq!(open(&commitment, assembled.into()).unwrap(), reply);
     }
 }

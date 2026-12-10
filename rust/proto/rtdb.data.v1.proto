@@ -12,6 +12,7 @@ package rtdb.data.v1;
 //                                       request order
 //   /rtdb.data.v1.Data/Stage            unary: StageRequest -> StageReply
 //   /rtdb.data.v1.Data/Publish          unary: PublishRequest -> SubmitReply
+//   /rtdb.data.v1.Data/PublishPages     server stream: PublishRequest -> PublicationReplyPage
 //   /rtdb.data.v1.Data/Abandon          unary: AbandonRequest -> AbandonReply
 //   /rtdb.data.v1.Data/Changes          bidi: ChangesCommand -> ChangesReply,
 //                                       one typed change feed over a
@@ -862,6 +863,24 @@ message PublishRequest {
   SealKind seal_evidence = 4;
   // Effective for the decision where the admitted staged parts carry the same scope.
   optional bytes reader_scope_token = 5;
+}
+
+// Commitment to the canonical SubmitReply, including its original frame and cut evidence.
+message PublicationReplyCommitment {
+  bytes database_id = 1;
+  bytes receipt_key = 2;
+  bytes manifest = 3;
+  uint64 length = 4;
+  bytes reply_sha256 = 5;
+  // Pool signature when the call is admitted under a capability.
+  bytes seal = 6;
+}
+
+// Contiguous slices of one encoded SubmitReply. The final slice ends at commitment.length.
+message PublicationReplyPage {
+  PublicationReplyCommitment commitment = 1;
+  uint64 offset = 2;
+  bytes payload = 3;
 }
 
 message AbandonRequest {
@@ -3153,6 +3172,7 @@ service Data {
   rpc Submit(stream SubmitRequest) returns (stream SubmitReply);
   rpc Stage(StageRequest) returns (StageReply);
   rpc Publish(PublishRequest) returns (SubmitReply);
+  rpc PublishPages(PublishRequest) returns (stream PublicationReplyPage);
   rpc Abandon(AbandonRequest) returns (AbandonReply);
   rpc Changes(stream ChangesCommand) returns (stream ChangesReply);
   rpc SealedChanges(SealedChangesRequest) returns (SealedChangesReply);

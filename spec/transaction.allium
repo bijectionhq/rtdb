@@ -450,6 +450,10 @@ entity TypedSubmit {
 -- Its acknowledgement carries the durable part digest and exact manifest.
 -- A moved part or manifest and an exhausted staging stock are distinct definite refusals.
 -- Data.Publish requires a current writer epoch and uses the existing SubmitReply receipt and seal contract.
+-- Data.PublishPages orders or replays the same publication and delivers consecutive bounded slices of one canonical reply.
+-- A page's commitment binds the manifest, principal-scoped receipt key, database and complete reply, including the original cut and frame digest.
+-- An admitted capability's pool signer signs the page commitment.
+-- Every page is covered by the serving writer binding and the request's delivery admission.
 -- Data.Publish takes only the manifest and optional history-time window as decision inputs.
 -- Data.Abandon acknowledges the released stock for the exact manifest.
 -- Hosted single-log Stage accepts protected payloads under their staged allocation keys.

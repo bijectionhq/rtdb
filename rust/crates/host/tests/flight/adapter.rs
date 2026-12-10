@@ -1931,6 +1931,18 @@ use rtdb_adapter_server::data::service::DataRoutes;
         assert_eq!(cuts[0], cuts[1]);
         assert_eq!(count(&mut client, Some(cuts[0])).await, 3);
 
+        let manifest = publish.manifest.clone();
+        let request = client.request(publish);
+        let mut pages = client.client.publish_pages(request).await.unwrap().into_inner();
+        let first = pages.message().await.unwrap().unwrap();
+        let commitment = first.commitment.unwrap();
+        assert_eq!(first.offset, 0);
+        assert_eq!(commitment.manifest, manifest);
+        let reply = rtdb_adapter_api::evidence::publication::open(&commitment, first.payload).unwrap();
+        assert!(matches!(reply.outcome, Some(submit_reply::Outcome::Applied(applied))
+            if applied.cut.as_ref().is_some_and(|cut| cut.position == cuts[0])));
+        assert!(pages.message().await.unwrap().is_none());
+
         let request = client.request(stage(3, b"c", unprotected(b"c")));
         let held = client.client.stage(request).await.unwrap().into_inner();
         let abandon = proto::AbandonRequest { target: Some(target(3)), manifest: held.manifest };

@@ -28,6 +28,7 @@ pub mod data_paths {
     pub const SUBMIT: &str = "/rtdb.data.v1.Data/Submit";
     pub const STAGE: &str = "/rtdb.data.v1.Data/Stage";
     pub const PUBLISH: &str = "/rtdb.data.v1.Data/Publish";
+    pub const PUBLISH_PAGES: &str = "/rtdb.data.v1.Data/PublishPages";
     pub const ABANDON: &str = "/rtdb.data.v1.Data/Abandon";
     pub const CHANGES: &str = "/rtdb.data.v1.Data/Changes";
     pub const SEALED_CHANGES: &str = "/rtdb.data.v1.Data/SealedChanges";
@@ -204,6 +205,15 @@ where
     unary!(raise_floor, data_paths::RAISE_FLOOR, data::RaiseFloorRequest, data::RaiseFloorReply);
     unary!(stage, data_paths::STAGE, data::StageRequest, data::StageReply);
     unary!(publish, data_paths::PUBLISH, data::PublishRequest, data::SubmitReply);
+
+    /// Publishes one manifest and returns bounded slices of the retained reply.
+    pub async fn publish_pages(
+        &mut self, request: impl IntoRequest<data::PublishRequest>,
+    ) -> Result<Response<Streaming<data::PublicationReplyPage>>, Status> {
+        self.ready().await?;
+        self.inner.server_streaming(request.into_request(), PathAndQuery::from_static(data_paths::PUBLISH_PAGES), ProstCodec::default()).await
+    }
+
     unary!(abandon, data_paths::ABANDON, data::AbandonRequest, data::AbandonReply);
     unary!(logical_census, data_paths::LOGICAL_CENSUS, data::LogicalCensusRequest, data::LogicalCensusReply);
     unary!(capabilities, data_paths::CAPABILITIES, data::Empty, data::Capabilities);
@@ -358,6 +368,7 @@ mod tests {
         client.submit(futures::stream::iter([data::SubmitRequest::default()])).await.unwrap_err();
         client.stage(data::StageRequest::default()).await.unwrap_err();
         client.publish(data::PublishRequest::default()).await.unwrap_err();
+        client.publish_pages(data::PublishRequest::default()).await.unwrap_err();
         client.abandon(data::AbandonRequest::default()).await.unwrap_err();
         client.sealed_changes(data::SealedChangesRequest::default()).await.unwrap_err();
         client.sealed_read(data::SealedReadRequest::default()).await.unwrap_err();
@@ -374,7 +385,7 @@ mod tests {
         client.logical_census(data::LogicalCensusRequest::default()).await.unwrap_err();
         client.capabilities(data::Empty::default()).await.unwrap_err();
         assert_eq!(*paths.lock().unwrap(), [
-            data_paths::CHANGES, data_paths::READ, data_paths::SUBMIT, data_paths::STAGE, data_paths::PUBLISH, data_paths::ABANDON,
+            data_paths::CHANGES, data_paths::READ, data_paths::SUBMIT, data_paths::STAGE, data_paths::PUBLISH, data_paths::PUBLISH_PAGES, data_paths::ABANDON,
             data_paths::SEALED_CHANGES, data_paths::SEALED_READ,
             data_paths::PENDING_ROW_DUES, data_paths::HOLD, data_paths::UNHOLD, data_paths::HANDOFF,
             data_paths::ERASE_STATUS, data_paths::READ_INDEX, data_paths::RETAINED_FOOTPRINT, data_paths::RESTORABLE_FLOORS, data_paths::RETAINED_FLOOR,
