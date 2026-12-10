@@ -738,9 +738,9 @@ class ShellTests(unittest.TestCase):
             (".is_some_and(|expiry| expiry < now))",),
         )
         self.check_rejected_replacements(
-            shell, "a sweep forces an epoch even if the remaining corpus lies inside the box",
-            "previous.apply_change(at, delta.corpus, floor, swept)",
-            ("previous.apply_change(at, delta.corpus, floor, false)",),
+            shell, "only touched partitions publish from a complete signed label delta",
+            "previous.apply(at, delta.corpus, floor)",
+            ("previous.start(at, delta.corpus)", "previous.apply(at, CorpusDelta::default(), floor)"),
         )
 
     def test_text_statistics_epoch_uses_current_slices_and_maintained_generations(self):

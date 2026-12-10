@@ -189,7 +189,7 @@ mod tests {
         let held = before.select(Version(11), 0, Some([None]), &[term], 1).unwrap().unwrap();
         assert_eq!(held.statistics.documents, 640);
         let delta = PartitionDelta { corpus: drift(), ..PartitionDelta::default() };
-        let after = before.apply(Version(12), 12, BTreeMap::from([(None, delta)]), Version(0))?;
+        let after = before.apply(Version(12), BTreeMap::from([(None, delta)]), Version(0))?;
         assert_eq!(after.first_change(&held.epochs, Version(11), Version(12)), Some(Version(12)));
         assert_eq!(after.select(Version(12), 0, Some([None]), &[term], 1).unwrap().unwrap().statistics.documents, 660);
         assert!(reopened.text_epochs(&key, b"foreign").is_none());

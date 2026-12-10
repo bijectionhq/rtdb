@@ -89,7 +89,7 @@ async fn row_expiry_sweep_pages_and_arms_the_earliest_remaining_place() {
 }
 
 #[tokio::test]
-async fn row_expiry_sweep_publishes_the_text_epoch_inside_the_drift_box() {
+async fn row_expiry_sweep_preserves_the_text_epoch_inside_the_drift_box() {
     use rtdb_typed::model::{ColumnDef, ColumnType, IndexDef, IndexKind, Value as CellValue};
 
     let cell = Cell::new();
@@ -134,8 +134,8 @@ async fn row_expiry_sweep_publishes_the_text_epoch_inside_the_drift_box() {
     let after = writer.head();
     let through = after.cut().basis.version();
     let epochs = after.meta.text_epochs(&key, ADAPTER_PLACE).unwrap();
-    assert_eq!(epochs.first_change(&pinned.epochs, at, through), Some(through));
-    assert_eq!(epochs.select(through, 2_000, Some([None]), &[], 1).unwrap().unwrap().statistics.documents, 1);
+    assert_eq!(epochs.first_change(&pinned.epochs, at, through), None);
+    assert_eq!(epochs.select(through, 2_000, Some([None]), &[], 1).unwrap().unwrap().statistics.documents, 2);
 }
 
 #[tokio::test]

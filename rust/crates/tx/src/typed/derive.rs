@@ -269,7 +269,7 @@ pub fn derive_write(
                 for (place, mut changes) in labelled_corpus_deltas(at, time, &delta[&target.key], &labels)? {
                     for delta in changes.values_mut() { key_terms(&mut delta.corpus, snapshot, &target.key, &place); }
                     let next = if let Some(previous) = meta.current_text_checkpoint(&target.key, &place, visibility_column) {
-                        previous.apply(Version(at), time, changes, floor)?
+                        previous.apply(Version(at), changes, floor)?
                     } else {
                         let previous = if snapshot.contains_table(table) {
                             histories.place_rows(table, &place)?
@@ -281,7 +281,7 @@ pub fn derive_write(
                             Some(previous) => previous.with_restored_successor(baseline),
                             None => baseline,
                         };
-                        baseline.apply(Version(at), time, changes, floor)?
+                        baseline.apply(Version(at), changes, floor)?
                     };
                     meta.install_text_epochs(target.key.clone(), place, next);
                 }

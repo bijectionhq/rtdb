@@ -176,7 +176,7 @@ rule ReadTotal {
 -- An erased SQL version invalidates the epoch history of its place, whose readers use the exact corpus until publication resumes.
 -- A current SQL read uses its statement valid clock to check those boundaries and the pinned system cut to select visibility.
 -- A read uses exact admitted statistics while an admitted expiry has passed at the cut and its sweep is pending.
--- The sweep publishes a new epoch in each partition from which it retracts an expired document, even within the drift box.
+-- A row-expiry sweep folds the signed retractions into the live corpus and advances publication under the ordinary drift and denominator rules.
 -- A place with no published image at the requested cut uses that same exact corpus.
 -- A committed erase at an addressable typed place drops the affected epoch history and publishes a new image from the same commit's surviving versions.
 -- Neither the replacement image nor the active checkpoint may carry statistics from its erased versions.

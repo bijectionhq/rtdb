@@ -301,8 +301,8 @@ The same witnessed guard and live matcher observe posting changes and epoch adva
 A ranking can combine up to 64 place and label partitions before falling back to exact admitted statistics.
 Private overlays and valid-time tables use their exact admitted corpus.
 Each label partition records its earliest physically held expiry at each retained cut.
-Once an admitted expiry is due, the read uses the exact admitted corpus until the sweep publishes the affected partition's successor epoch.
-An expiry sweep publishes even when the remaining corpus lies inside the drift box.
+Once an admitted expiry is due, the read uses the exact admitted corpus until the sweep folds the signed retractions.
+The row-expiry sweep uses the same drift and denominator rules as other signed changes.
 A new projection or place without a checkpoint uses its exact corpus until its first publication.
 The same publisher runs for maintained staged projections and seeds a cold place from the staged projection's covered corpus on its first signed change.
 Activation retains that projection's checkpoint independently of the replaced projection.

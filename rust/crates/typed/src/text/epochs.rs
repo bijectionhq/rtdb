@@ -274,13 +274,12 @@ impl PlaceEpochs {
         Ok(())
     }
 
-    pub fn apply(&self, at: Version, time: i64, changes: BTreeMap<TextLabel, PartitionDelta>, floor: Version) -> Result<Self> {
+    pub fn apply(&self, at: Version, changes: BTreeMap<TextLabel, PartitionDelta>, floor: Version) -> Result<Self> {
         let mut next = self.clone();
         next.images.through = at;
         for (label, delta) in changes {
-            let swept = delta.expiries.range(..=time).any(|(_, count)| *count < 0);
             let epoch = match self.images.partitions.get(&label) {
-                Some(previous) => previous.apply_change(at, delta.corpus, floor, swept)?,
+                Some(previous) => previous.apply(at, delta.corpus, floor)?,
                 None => CorpusEpochs::from_corpus(at, delta.corpus)?,
             };
             next.images.partitions.insert(label, Arc::new(epoch));
@@ -380,13 +379,8 @@ impl CorpusEpochs {
     }
 
     pub fn apply(&self, at: Version, delta: CorpusDelta, floor: Version) -> Result<Self> {
-        self.apply_change(at, delta, floor, false)
-    }
-
-    fn apply_change(&self, at: Version, delta: CorpusDelta, floor: Version, withdraw: bool) -> Result<Self> {
         let mut publisher = StatisticsPublisher::resume(self.checkpoint.clone()).map_err(|_| invalid())?;
-        let change = if withdraw { CorpusChange::Erasure(delta) } else { CorpusChange::Writes(delta) };
-        let published = publisher.apply(at, change).map_err(|_| invalid())?;
+        let published = publisher.apply(at, CorpusChange::Writes(delta)).map_err(|_| invalid())?;
         let mut older = self.older.clone();
         if published.is_some() {
             let previous = self.checkpoint.published();
@@ -516,18 +510,18 @@ mod tests {
         assert_eq!(pinned.statistics.length, 6500);
         assert_eq!(pinned.statistics.frequencies, [68]);
         assert!(before.select(Version(10), 0, Some(allowed), &[term], 2).is_err());
-        let hidden_insert = before.apply(Version(11), 0, BTreeMap::from([(hidden, delta(corpus(3, 3)))]), Version(0)).unwrap();
+        let hidden_insert = before.apply(Version(11), BTreeMap::from([(hidden, delta(corpus(3, 3)))]), Version(0)).unwrap();
         let after = hidden_insert.select(Version(11), 0, Some(allowed), &[term], 3).unwrap().unwrap();
         assert_eq!(pinned.epochs, after.epochs);
         assert_eq!(pinned.statistics, after.statistics);
         assert_eq!(hidden_insert.first_change(&pinned.epochs, Version(10), Version(11)), None);
 
-        let started = hidden_insert.apply(Version(12), 0, BTreeMap::from([(vacant, delta(corpus(1, 1)))]), Version(0)).unwrap();
+        let started = hidden_insert.apply(Version(12), BTreeMap::from([(vacant, delta(corpus(1, 1)))]), Version(0)).unwrap();
         assert_eq!(started.first_change(&pinned.epochs, Version(10), Version(12)), Some(Version(12)));
     }
 
     #[test]
-    fn text_statistics_expiry_is_pinned_and_sweeps_only_publish_affected_labels() {
+    fn text_statistics_expiry_sweep_subtracts_within_the_drift_box() {
         let visible = Some([1; 32]);
         let hidden = Some([2; 32]);
         let corpus = |documents, deadline, count| PartitionDelta {
@@ -542,13 +536,18 @@ mod tests {
         assert!(base.select(Version(10), 20, Some([visible]), &[], 1).unwrap().is_some());
         assert!(base.select(Version(10), 20, Some([hidden]), &[], 1).unwrap().is_none());
         assert!(base.select(Version(10), 30, Some([visible]), &[], 1).unwrap().is_none());
-        let hidden_sweep = base.apply(Version(11), 21, BTreeMap::from([(hidden, corpus(-1, 20, -1))]), Version(0)).unwrap();
+        let hidden_sweep = base.apply(Version(11), BTreeMap::from([(hidden, corpus(-1, 20, -1))]), Version(0)).unwrap();
         assert_eq!(hidden_sweep.first_change(&pinned.epochs, Version(10), Version(11)), None);
-        let visible_sweep = hidden_sweep.apply(Version(12), 31, BTreeMap::from([(visible, corpus(-1, 30, -1))]), Version(0)).unwrap();
-        assert_eq!(visible_sweep.first_change(&pinned.epochs, Version(10), Version(12)), Some(Version(12)));
+        let visible_sweep = hidden_sweep.apply(Version(12), BTreeMap::from([(visible, corpus(-1, 30, -1))]), Version(0)).unwrap();
+        assert_eq!(visible_sweep.first_change(&pinned.epochs, Version(10), Version(12)), None);
         assert_eq!(visible_sweep.earliest_expiry(&pinned.epochs, Version(11)), Some(30));
         assert_eq!(visible_sweep.earliest_expiry(&pinned.epochs, Version(12)), None);
-        assert_eq!(visible_sweep.select(Version(12), 31, Some([visible]), &[], 1).unwrap().unwrap().statistics.documents, 9);
+        assert_eq!(visible_sweep.select(Version(12), 31, Some([visible]), &[], 1).unwrap().unwrap().statistics.documents, 10);
+        let another = visible_sweep.apply(Version(13), BTreeMap::from([(visible, delta(CorpusDelta {
+            documents: -1, length: -3, frequencies: BTreeMap::new(),
+        }))]), Version(0)).unwrap();
+        assert_eq!(another.first_change(&pinned.epochs, Version(10), Version(13)), Some(Version(13)));
+        assert_eq!(another.select(Version(13), 31, Some([visible]), &[], 1).unwrap().unwrap().statistics.documents, 8);
         let rewound = visible_sweep.at_restore_cap(Version(11)).unwrap();
         rewound.validate(Version(11)).unwrap();
         assert_eq!(rewound.earliest_expiry(&pinned.epochs, Version(11)), Some(30));

@@ -140,7 +140,7 @@ entity TypedRead {
     -- A write that keeps both signs outside the read's label clearance cannot invalidate its posting or epoch dependencies.
     -- A text or fused page reports text_statistics_partition_limit when the ranking used exact admitted statistics after exceeding 64 epoch partitions.
     -- An unswept expiration in an admitted partition requires exact statistics at that cut.
-    -- An epoch witness also rechecks when an admitted corpus expiration becomes due before the sweep publishes its successor.
+    -- An epoch witness also rechecks when an admitted corpus expiration becomes due before the sweep folds its signed retractions.
     -- The exact corpus path also records the signed ranges supplying its admitted document and term statistics.
     -- A section-served nearest or aggregate answer also records its signed key ranges and their section generation, including for empty results.
     -- A fused answer keeps the dependencies of both component reads under their respective projections.
