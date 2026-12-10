@@ -28,7 +28,7 @@ use rtdb_value::{
 };
 use sha2::{Digest, Sha256};
 
-use crate::{bm25::stored_length, scorer::RankScorer};
+use rtdb_text::score::{RankScorer, stored_length};
 
 /// The single persisted search format: per-owner packed `CowTree` with corpus-independent summaries.
 pub const FORMAT_VERSION: i32 = 17;
@@ -465,8 +465,8 @@ fn corrupt(message: &str) -> Anomaly {
 mod tests {
     use super::*;
     use rtdb_format::{batch::owned_event_batch, event::{StoredEvent, StoredOperation}};
-    use crate::Query;
-    use crate::{bm25::{Corpus, Statistics}, scorer::Scorer};
+    use rtdb_text::query::Query;
+    use rtdb_text::score::{Corpus, Scorer, Statistics};
     use rtdb_value::{
         ordered::StructFields,
         time::Interval,

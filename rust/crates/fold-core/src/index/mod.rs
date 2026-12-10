@@ -8,7 +8,6 @@
 //! any cut ([`section::IndexRead::summary`]). Derived entries are never logged: the writer derives them at apply into
 //! the head section, and every replica derives the same ones from the same log.
 
-pub mod epoch;
 pub mod generation;
 pub mod kept_total;
 pub mod projection;

@@ -9,9 +9,7 @@ use rtdb_lang::{
     Body, ComputeOverload, EvalContext, FunctionDef, Kernel, Nameable, Params, ResultRule,
     ScalarId, TypePattern, Volatility,
 };
-use rtdb_text::Analyzer;
-use crate::Query;
-use crate::{bm25::{Statistics, stored_length}, scorer::Scorer};
+use rtdb_text::{Analyzer, query::Query, score::{Scorer, Statistics, stored_length}};
 use rtdb_value::{
     error::{Anomaly, Result},
     logical::{LogicalType, ScalarType},

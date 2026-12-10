@@ -2226,7 +2226,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
   - Add in-place Verus contracts and ghost laws for:
     - Rust in-memory IID hash trie types and steps in `rtdb-format` (replacing deleted `allium/memory-hash-trie.allium`);
     - rank-cutoff stopping rule in `rtdb-query-operators::sort` over `OrderBound` and the `(order key, iid)` total order in `rtdb-value::order` (X4', replacing deleted `verification/smt/rank-cutoff-order.smt2` and `rank-witness.smt2`);
-    - `term_bound` in `rtdb-search` (`search/src/bm25.rs`) over `Statistics::{Unit, Supplied}` (X3, replacing deleted `verification/smt/rank-bound.smt2`);
+    - `term_bound` in `rtdb-text` (`text/src/score/weights.rs`) over `Statistics::{Unit, Corpus}` (X3, replacing deleted `verification/smt/rank-bound.smt2`);
     - side-index plug-in trait obligations (Pass K);
     - `rtdb-tx::adapter::bounded_add::checked` (migrated out of `verification/verus/sql_resolution_candidate`), after which `rust/crates/resolve/src/resolver/resolution_candidate.rs` and `verification/verus/sql_resolution_candidate/` are deleted (pass E's `Resolution = Accepted { writes } | Refused(Refusal)` makes refused-resolution write-freedom structural);
     - resolve `rtdb-fold-core`'s `#[cfg(test)]` proof-model modules: promote `select.rs`/`ready.rs` to compiled product functions with Verus contracts refining `RTDB.History`/`RTDB.Read` or delete them, and delete `ack.rs`, `cover.rs`, and `kafka.rs` (and `verification/verus/replica_admission`) once their surviving laws live on compiled product functions.

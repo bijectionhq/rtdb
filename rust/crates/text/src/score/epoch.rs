@@ -5,7 +5,7 @@ use std::{collections::BTreeMap, sync::Arc};
 use rtdb_value::coord::Version;
 use serde::{Deserialize, Serialize};
 
-use super::witness::{CountBand, TextStatistics};
+use super::stability::{CountBand, TextStatistics};
 
 /// Radius on each axis of the published corpus, with a minimum radius of one.
 pub const STATISTICS_DIVISOR: i128 = 64;

@@ -3,16 +3,13 @@
 //! Bitemporal full-text search: per-owner Format 17 packed `CowTree` search files and passive side-index ports.
 //! Behavioural spec: `dev/doc/fts.allium`.
 
-pub mod bm25;
 pub mod file;
 #[allow(dead_code)]
 mod member_bounds;
 pub mod plugin;
-pub mod query;
 #[allow(dead_code)]
 mod rank_windows;
 pub mod scalars;
-pub mod scorer;
 pub mod text_fingerprint;
 pub mod errors;
 
@@ -24,7 +21,4 @@ pub use file::{
 pub use plugin::{
     DESCRIPTOR as SEARCH_DESCRIPTOR, SEARCH_FORMAT, SEARCH_KIND, SearchClaimPayload, SearchSpec, search_plugin,
 };
-pub use bm25::{Corpus, Statistics, stored_length};
-pub use query::Query;
 pub use scalars::scalar_defs;
-pub use scorer::{RankScorer, Scorer, bm25};

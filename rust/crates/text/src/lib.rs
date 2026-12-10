@@ -3,6 +3,8 @@
 
 mod stop_words;
 pub mod errors;
+pub mod query;
+pub mod score;
 
 use std::borrow::Cow;
 use std::fmt::Write;

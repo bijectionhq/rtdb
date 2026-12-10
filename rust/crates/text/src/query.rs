@@ -1,5 +1,5 @@
 use arrow_array::{Array, StringArray};
-use rtdb_text::{Analyzer, TokenCount};
+use crate::{Analyzer, TokenCount};
 
 /// A query's distinct terms, in first-occurrence order, and its phrases: runs of terms written between double quotes.
 /// A document matches when it holds every term, and every phrase as consecutive tokens; an unclosed quote runs to the end.
@@ -82,7 +82,7 @@ impl Query {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_text::MAX_TOKEN_BYTES;
+    use crate::MAX_TOKEN_BYTES;
 
     fn tokens(text: &str) -> Vec<String> { Analyzer::Simple.tokens(text) }
     fn analyze(text: &str) -> StringArray { Analyzer::Simple.analyze(text) }

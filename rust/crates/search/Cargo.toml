@@ -20,7 +20,6 @@ rtdb-unit-store.workspace = true
 rtdb-plan.workspace = true
 rtdb-query.workspace = true
 async-trait.workspace = true
-arrow-array.workspace = true
 bytes.workspace = true
 futures.workspace = true
 sha2.workspace = true

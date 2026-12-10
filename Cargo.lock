@@ -5499,7 +5499,6 @@ dependencies = [
 name = "rtdb-search"
 version = "0.1.0"
 dependencies = [
- "arrow-array",
  "async-trait",
  "bytes",
  "futures",
@@ -5811,6 +5810,7 @@ dependencies = [
  "arrow-array",
  "rtdb-value",
  "rust-stemmers",
+ "serde",
  "unicode-normalization",
  "unicode-segmentation",
 ]

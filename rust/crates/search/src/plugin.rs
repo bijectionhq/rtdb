@@ -9,16 +9,13 @@ use rtdb_format::{
 use rtdb_plan::{AccessClaim, ClaimContext, ClaimProvider, ClaimShape, Expr, Fixed, ParameterIndex, ScalarId};
 use rtdb_query::{Decline, IndexAnswer, IndexReader, OrderedEntry, PartitionReadContext, ReadOutcome, SideIndexPlugin};
 use rtdb_query_scan::CandidateIids;
-use rtdb_text::Analyzer;
-use crate::Query;
+use rtdb_text::{Analyzer, query::Query, score::{Scorer, Statistics}};
 use rtdb_value::{
     error::{Anomaly, BusyKind, Kind, Result},
     id::{Iid, TableRef},
     order::{Direction, OrderBound, OrderKey, TotalF64},
     value::Value,
 };
-
-use crate::{bm25::Statistics, scorer::Scorer};
 
 pub const SEARCH_KIND: KindId = KindId::literal("search");
 pub const SEARCH_FORMAT: FormatGeneration = FormatGeneration::new(17).unwrap();

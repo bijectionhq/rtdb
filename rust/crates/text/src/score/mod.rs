@@ -1,11 +1,17 @@
 //! BM25 scoring of documents for an analyzed query, under unit or corpus statistics (Pass K §3 Q5).
-//! The weights and the window bound are in [`crate::bm25`]; the analyzers stay in `rtdb-text`.
+//! The weights and the window bound are in [`weights`].
 
 use std::sync::Arc;
 
 use arrow_array::{Array, StringArray};
-use crate::Query;
-use crate::bm25::{Statistics, Weights, stored_length};
+use crate::query::Query;
+use self::weights::Weights;
+
+pub mod epoch;
+pub mod stability;
+pub mod weights;
+
+pub use weights::{Corpus, Statistics, stored_length};
 
 /// BM25 parameters fixed once for the scan and the SQL expressions that score its rows.
 pub struct Scorer {
@@ -78,10 +84,9 @@ pub fn bm25(query: &Query, document: &[String], statistics: Statistics<'_>) -> f
 mod tests {
     use std::collections::BTreeMap;
 
-    use rtdb_text::{Analyzer, MAX_TOKEN_BYTES};
+    use crate::{Analyzer, MAX_TOKEN_BYTES};
 
     use super::*;
-    use crate::bm25::Corpus;
 
     fn tokens(text: &str) -> Vec<String> { Analyzer::Simple.tokens(text) }
 
