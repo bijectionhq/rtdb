@@ -828,9 +828,7 @@ impl Signable for Leaf {
 /// the cell, and one under a pool signer only in the pool its root names.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Chain {
-    cell: CellName,
-    root: RootRef,
-    root_version: u64,
+    coordinates: Coordinates,
     links: Links,
 }
 
@@ -839,15 +837,145 @@ pub struct Chain {
 #[derive(Clone, Debug, Eq, PartialEq)]
 enum Links {
     Leaf(RootSigned<Leaf>),
-    Delegated { first: RootSigned<Delegation>, rest: Vec<Signed<Delegation>>, leaf: Signed<Leaf> },
+    Delegated { delegations: Delegations, leaf: Signed<Leaf> },
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct Coordinates {
+    cell: CellName,
+    root: RootRef,
+    root_version: u64,
+}
+
+impl Coordinates {
+    fn new(cell: CellName, root: RootRef, root_version: u64) -> Result<Self> {
+        if root_version == 0 {
+            return Err(invalid_capability());
+        }
+        Ok(Self { cell, root, root_version })
+    }
+
+    fn encode(&self, encoder: &mut Encoder<Vec<u8>>) {
+        encoder.str(self.cell.as_str()).expect("Vec write");
+        encode_root_ref(encoder, &self.root).expect("Vec write");
+        encoder.u64(self.root_version).expect("Vec write");
+    }
+
+    fn decode(decoder: &mut Decoder<'_>) -> Option<Self> {
+        let cell = CellName::try_from(decoder.str().ok()?.to_owned()).ok()?;
+        let root = decode_root_ref(decoder)?;
+        Self::new(cell, root, decoder.u64().ok()?).ok()
+    }
+
+    fn assigned(&self) -> bool {
+        matches!(&self.root, RootRef::Operator(id) if id.as_str() == ASSIGNMENT_ROOT)
+    }
+
+    fn verify_at_root<T>(
+        &self, roots: &PoolRoots, verify: impl FnOnce(RootCeiling, RootRule) -> Result<T>,
+    ) -> Result<T> {
+        let (observed_version, ceiling, root_rule) = roots.resolve(&self.root)
+            .ok_or_else(|| self.root.refused(invalid_capability(), self.root_version, None))?;
+        let verified = if self.root_version == observed_version {
+            verify(ceiling, root_rule)
+        } else {
+            Err(invalid_capability())
+        };
+        verified.map_err(|error| self.root.refused(error, self.root_version, Some(observed_version)))
+    }
+
+    fn verify_delegations(
+        &self, delegations: &Delegations, ceiling: &RootCeiling, root_rule: &RootRule, now: Timestamp,
+    ) -> Result<Delegation> {
+        let mut link = root_rule.verify(&delegations.first).ok_or_else(invalid_capability)?;
+        self.admit_delegation(&link, Parent::root(ceiling), now)?;
+        for signed in &delegations.rest {
+            let child = signed.verify(&link.delegate).map_err(|_| invalid_capability())?;
+            self.admit_delegation(&child, Parent::delegation(&link), now)?;
+            link = child;
+        }
+        Ok(link)
+    }
+
+    fn admit_delegation(&self, link: &Delegation, parent: Parent<'_>, now: Timestamp) -> Result<()> {
+        if link.cell != self.cell
+            || link.root != self.root
+            || link.root_version != self.root_version
+            || link.parent_digest != parent.digest
+            || !parent.coverage.contains(&link.coverage)
+            || !link.rights.is_subset_of(parent.rights)
+            || link.expires_at.0 > parent.expiry
+            || link.expires_at.0 <= now.0
+            || !access_narrows(self.assigned(), parent.access, link.access)
+        {
+            return Err(invalid_capability());
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct Delegations {
+    first: RootSigned<Delegation>,
+    rest: Vec<Signed<Delegation>>,
+}
+
+impl Delegations {
+    fn new(first: RootSigned<Delegation>, rest: Vec<Signed<Delegation>>) -> Result<Self> {
+        if rest.len() >= MAX_DELEGATIONS {
+            return Err(invalid_capability());
+        }
+        Ok(Self { first, rest })
+    }
+
+    fn len(&self) -> usize {
+        1 + self.rest.len()
+    }
+
+    fn encode(&self, encoder: &mut Encoder<Vec<u8>>) {
+        encoder.array(self.len() as u64).expect("Vec write");
+        self.first.encode(encoder).expect("Vec write");
+        for link in &self.rest {
+            encoder.bytes(link.as_bytes()).expect("Vec write");
+        }
+    }
+
+    fn decode(decoder: &mut Decoder<'_>, count: usize) -> Option<Self> {
+        if !(1..=MAX_DELEGATIONS).contains(&count) {
+            return None;
+        }
+        let first = RootSigned::decode(decoder)?;
+        let mut rest = Vec::with_capacity(count - 1);
+        for _ in 1..count {
+            rest.push(Signed::<Delegation>::from_bytes(decoder.bytes().ok()?).ok()?);
+        }
+        Some(Self { first, rest })
+    }
 }
 
 /// What admission carries from one link to the next: the parent's content digest, ceiling, expiry and access.
-struct Parent {
+struct Parent<'a> {
     digest: [u8; 32],
-    ceiling: RootCeiling,
+    coverage: &'a Coverage,
+    rights: RightSet,
     expiry: i64,
     access: Option<Access>,
+}
+
+impl<'a> Parent<'a> {
+    fn root(ceiling: &'a RootCeiling) -> Self {
+        Self { digest: [0; 32], coverage: &ceiling.coverage, rights: ceiling.rights, expiry: i64::MAX, access: None }
+    }
+
+    fn delegation(link: &'a Delegation) -> Self {
+        Self {
+            digest: Chain::link_digest(link),
+            coverage: &link.coverage,
+            rights: link.rights,
+            expiry: link.expires_at.0,
+            access: link.access,
+        }
+    }
 }
 
 impl Chain {
@@ -855,7 +983,8 @@ impl Chain {
     pub fn single_leaf(
         cell: CellName, root: RootRef, root_version: u64, leaf: impl Into<RootSigned<Leaf>>,
     ) -> Result<Self> {
-        Self::build(cell, root, root_version, Links::Leaf(leaf.into()))
+        let coordinates = Coordinates::new(cell, root, root_version)?;
+        Ok(Self { coordinates, links: Links::Leaf(leaf.into()) })
     }
 
     /// A delegated chain: the root signs `first`, and each delegate signs the next of `rest` and then the leaf.
@@ -867,43 +996,28 @@ impl Chain {
         rest: Vec<Signed<Delegation>>,
         leaf: Signed<Leaf>,
     ) -> Result<Self> {
-        Self::build(cell, root, root_version, Links::Delegated { first: first.into(), rest, leaf })
-    }
-
-    fn build(cell: CellName, root: RootRef, root_version: u64, links: Links) -> Result<Self> {
-        let chain = Self { cell, root, root_version, links };
-        if !chain.well_formed() {
-            return Err(invalid_capability());
-        }
-        Ok(chain)
+        let coordinates = Coordinates::new(cell, root, root_version)?;
+        let delegations = Delegations::new(first.into(), rest)?;
+        Ok(Self { coordinates, links: Links::Delegated { delegations, leaf } })
     }
 
     pub fn cell(&self) -> &CellName {
-        &self.cell
+        &self.coordinates.cell
     }
 
     pub fn root(&self) -> &RootRef {
-        &self.root
+        &self.coordinates.root
     }
 
     pub fn root_version(&self) -> u64 {
-        self.root_version
+        self.coordinates.root_version
     }
 
     pub fn delegation_count(&self) -> usize {
         match &self.links {
             Links::Leaf(_) => 0,
-            Links::Delegated { rest, .. } => 1 + rest.len(),
+            Links::Delegated { delegations, .. } => delegations.len(),
         }
-    }
-
-    fn well_formed(&self) -> bool {
-        self.root_version > 0 && self.delegation_count() <= MAX_DELEGATIONS
-    }
-
-    /// Whether every link of a chain under `root` must carry an access field: exactly the assignment root's chains do.
-    fn assigned(root: &RootRef) -> bool {
-        matches!(root, RootRef::Operator(id) if id.as_str() == ASSIGNMENT_ROOT)
     }
 
     /// The chain's CBOR: [cell, root, root_version, [delegation links...], leaf link].
@@ -912,17 +1026,14 @@ impl Chain {
     pub fn encode_cbor(&self) -> Vec<u8> {
         let mut encoder = Encoder::new(Vec::new());
         encoder.array(5).expect("Vec write");
-        encoder.str(self.cell.as_str()).expect("Vec write");
-        encode_root_ref(&mut encoder, &self.root).expect("Vec write");
-        encoder.u64(self.root_version).expect("Vec write");
-        encoder.array(self.delegation_count() as u64).expect("Vec write");
+        self.coordinates.encode(&mut encoder);
         match &self.links {
-            Links::Leaf(leaf) => leaf.encode(&mut encoder).expect("Vec write"),
-            Links::Delegated { first, rest, leaf } => {
-                first.encode(&mut encoder).expect("Vec write");
-                for link in rest {
-                    encoder.bytes(link.as_bytes()).expect("Vec write");
-                }
+            Links::Leaf(leaf) => {
+                encoder.array(0).expect("Vec write");
+                leaf.encode(&mut encoder).expect("Vec write");
+            }
+            Links::Delegated { delegations, leaf } => {
+                delegations.encode(&mut encoder);
                 encoder.bytes(leaf.as_bytes()).expect("Vec write");
             }
         }
@@ -938,28 +1049,16 @@ impl Chain {
             if decoder.array().ok()? != Some(5) {
                 return None;
             }
-            let cell = CellName::try_from(decoder.str().ok()?.to_owned()).ok()?;
-            let root = decode_root_ref(&mut decoder)?;
-            let root_version = decoder.u64().ok()?;
+            let coordinates = Coordinates::decode(&mut decoder)?;
             let delegation_count = usize::try_from(decoder.array().ok()??).ok()?;
-            if delegation_count > MAX_DELEGATIONS {
-                return None;
-            }
             let links = if delegation_count == 0 {
                 Links::Leaf(RootSigned::decode(&mut decoder)?)
             } else {
-                let first = RootSigned::decode(&mut decoder)?;
-                let mut rest = Vec::with_capacity(delegation_count - 1);
-                for _ in 1..delegation_count {
-                    rest.push(Signed::<Delegation>::from_bytes(decoder.bytes().ok()?).ok()?);
-                }
+                let delegations = Delegations::decode(&mut decoder, delegation_count)?;
                 let leaf = Signed::<Leaf>::from_bytes(decoder.bytes().ok()?).ok()?;
-                Links::Delegated { first, rest, leaf }
+                Links::Delegated { delegations, leaf }
             };
-            if decoder.position() != bytes.len() {
-                return None;
-            }
-            Self::build(cell, root, root_version, links).ok()
+            (decoder.position() == bytes.len()).then_some(Self { coordinates, links })
         })()
         .ok_or_else(invalid_capability)?;
         if parsed.encode_cbor().as_slice() != bytes {
@@ -994,52 +1093,43 @@ impl Chain {
     /// The leaf this chain grants the holder of `proved_key` at `now`, under the roots of the pool admitting it.
     /// The leaf must expire within [`MAX_LEAF_MICROS`] of `now`, and a pool signer's within [`DUE_TICKET_MICROS`].
     pub fn verify(&self, roots: &PoolRoots, proved_key: KeyDigest, now: Timestamp) -> Result<Leaf> {
-        if !self.well_formed() {
-            return Err(invalid_capability());
-        }
-        let (observed_version, ceiling, root_rule) = roots.resolve(&self.root)
-            .ok_or_else(|| self.root.refused(invalid_capability(), self.root_version, None))?;
-        let verified = if self.root_version == observed_version {
+        self.coordinates.verify_at_root(roots, |ceiling, root_rule| {
             self.verify_links(ceiling, root_rule, proved_key, now)
-        } else {
-            Err(invalid_capability())
-        };
-        verified.map_err(|error| self.root.refused(error, self.root_version, Some(observed_version)))
+        })
     }
 
     fn verify_links(&self, ceiling: RootCeiling, root_rule: RootRule, proved_key: KeyDigest, now: Timestamp) -> Result<Leaf> {
-        let assigned = Self::assigned(&self.root);
-        let mut parent = Parent { digest: [0u8; 32], ceiling, expiry: i64::MAX, access: None };
-
-        let leaf = match &self.links {
-            Links::Leaf(leaf) => root_rule.verify(leaf).ok_or_else(invalid_capability)?,
-            Links::Delegated { first, rest, leaf } => {
-                let first = root_rule.verify(first).ok_or_else(invalid_capability)?;
-                let mut delegate = self.admit_delegation(first, &mut parent, assigned, now)?;
-                for signed in rest {
-                    let link = signed.verify(&delegate).map_err(|_| invalid_capability())?;
-                    delegate = self.admit_delegation(link, &mut parent, assigned, now)?;
-                }
-                leaf.verify(&delegate).map_err(|_| invalid_capability())?
+        let last;
+        let (leaf, parent) = match &self.links {
+            Links::Leaf(leaf) => (
+                root_rule.verify(leaf).ok_or_else(invalid_capability)?,
+                Parent::root(&ceiling),
+            ),
+            Links::Delegated { delegations, leaf } => {
+                last = self.coordinates.verify_delegations(delegations, &ceiling, &root_rule, now)?;
+                (
+                    leaf.verify(&last.delegate).map_err(|_| invalid_capability())?,
+                    Parent::delegation(&last),
+                )
             }
         };
 
-        if leaf.cell != self.cell
-            || leaf.root != self.root
-            || leaf.root_version != self.root_version
+        if leaf.cell != *self.cell()
+            || leaf.root != *self.root()
+            || leaf.root_version != self.root_version()
             || leaf.parent_digest != parent.digest
             || leaf.subject_key != proved_key
-            || !parent.ceiling.coverage.contains(&leaf.coverage)
-            || !leaf.rights.is_subset_of(parent.ceiling.rights)
+            || !parent.coverage.contains(&leaf.coverage)
+            || !leaf.rights.is_subset_of(parent.rights)
             || leaf.expires_at.0 > parent.expiry
             || leaf.expires_at.0 <= now.0
             || leaf.expires_at.0.saturating_sub(now.0) > MAX_LEAF_MICROS
-            || !access_narrows(assigned, parent.access, leaf.access)
+            || !access_narrows(self.coordinates.assigned(), parent.access, leaf.access)
         {
             return Err(invalid_capability());
         }
 
-        if matches!(self.root, RootRef::PoolSigner { .. })
+        if matches!(self.root(), RootRef::PoolSigner { .. })
             && (self.delegation_count() != 0
                 || !matches!(leaf.coverage, Coverage::Database { .. })
                 || leaf.expires_at.0.saturating_sub(now.0) > DUE_TICKET_MICROS)
@@ -1048,31 +1138,6 @@ impl Chain {
         }
 
         Ok(leaf)
-    }
-
-    /// Admits one verified delegation under `parent` and makes it the parent of the next link; returns its delegate.
-    fn admit_delegation(
-        &self, link: Delegation, parent: &mut Parent, assigned: bool, now: Timestamp,
-    ) -> Result<PublicKey> {
-        if link.cell != self.cell
-            || link.root != self.root
-            || link.root_version != self.root_version
-            || link.parent_digest != parent.digest
-            || !parent.ceiling.coverage.contains(&link.coverage)
-            || !link.rights.is_subset_of(parent.ceiling.rights)
-            || link.expires_at.0 > parent.expiry
-            || link.expires_at.0 <= now.0
-            || !access_narrows(assigned, parent.access, link.access)
-        {
-            return Err(invalid_capability());
-        }
-        *parent = Parent {
-            digest: Self::link_digest(&link),
-            ceiling: RootCeiling { coverage: link.coverage, rights: link.rights },
-            expiry: link.expires_at.0,
-            access: link.access,
-        };
-        Ok(link.delegate)
     }
 }
 
