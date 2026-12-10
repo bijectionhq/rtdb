@@ -6697,9 +6697,15 @@ class ShellTests(unittest.TestCase):
     def test_a_row_address_is_authored_with_its_commit_by_a_database_of_shards_and_holds_no_payload(self):
         shell = "row-addresses"
         for law, original, mutants in (
-            ("a database of one shard authors no address section, and neither does a head that has not admitted the family (SHARD-v2 R61, N = 1)",
-             "if !before.shard_placement().is_absent() && address_admitted",
-             ("if address_admitted", "if !before.shard_placement().is_absent()")),
+            ("address authoring requires admission and only a database of shards authors routing evidence (SHARD-v2 R61)",
+             "if address_admitted && let Some((table, header)) = addressed_event(&buffer, effect)?",
+             ("if let Some((table, header)) = addressed_event(&buffer, effect)?",)),
+            ("address authoring requires admission and only a database of shards authors routing evidence (SHARD-v2 R61)",
+             "if before.shard_placement().is_absent() {\n                row_slots.push", ("if false {\n                row_slots.push",)),
+            ("a local slot carries only its table and receipt",
+             "optional bytes writer_receipt = 3;", ("optional bytes writer_receipt = 3;\n  optional uint64 cell = 4;",)),
+            ("the checkpoint folds local slots as well as positioned routes",
+             "|| addresses.local_slots().is_some()", ("",)),
             ("an address names the owner of its cell by the placement at the cut",
              "owner: before.shard_placement().owner(cell).shard.0", ("owner: 0",)),
             ("an address keeps only its table, its cell, the owner at the cut and whether its table is governed (SHARD-v2 R61: no erased key material)",
@@ -6710,12 +6716,12 @@ class ShellTests(unittest.TestCase):
             ("an address receipt is derived from the header actually assigned by the writer",
              "let receipt = rtdb_format::event::writer_change_key(table, header);", ("let receipt = [0; 32];",)),
             ("each route has one original receipt in writer order",
-             "receipts.len() != self.rows.len() || !receipts.is_sorted_by(|left, right| left < right)",
-             ("!receipts.is_sorted_by(|left, right| left < right)", "receipts.len() != self.rows.len()")),
+             "receipts.len() != rows.len() || !receipts.is_sorted_by(|left, right| left < right)",
+             ("!receipts.is_sorted_by(|left, right| left < right)", "receipts.len() != rows.len()")),
             ("filtering preserves the original receipt rather than renumbering the addresses",
              "kept.push(receipts[index]);", ("kept.push(receipts[kept.len()]);",)),
             ("the previous signed schema carries only routing evidence",
-             "if !frame.writer_receipts.is_empty() {", ("if false {",)),
+             "if !frame.writer_receipts.is_empty() || !frame.slots.is_empty() {", ("if false {",)),
             ("the fold refuses an address section that names another commit than the one it rides in",
              "if record.version().0 != self.cut.basis.position() || record.database() != self.cut.basis.database_id() {",
              ("if false {", "if record.database() != self.cut.basis.database_id() {")),
@@ -6732,12 +6738,12 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
         self.check_forbidden_replacements(
-            shell, "an address never carries a cell value", "let address = ChangeAddress {",
-            ("let address = ChangeAddress { cells: cells.clone(),",))
+            shell, "an address never carries a cell value", "    ChangeAddress {",
+            ("    ChangeAddress { cells: cells.clone(),",))
         self.check_forbidden_replacements(
-            shell, "no row key or label in RowAddresses (authoring)", "let address = ChangeAddress {",
-            ("let address = ChangeAddress { row_key: Vec::new(),",
-             "let address = ChangeAddress { label: Vec::new(),"))
+            shell, "no row key or label in RowAddresses (authoring)", "    ChangeAddress {",
+            ("    ChangeAddress { row_key: Vec::new(),",
+             "    ChangeAddress { label: Vec::new(),"))
         self.check_forbidden_replacements(
             shell, "no row key or label in RowAddresses (struct)", "pub cell: Cell,",
             ("pub cell: Cell,\n    pub row_key: Vec<u8>,", "pub cell: Cell,\n    pub label: Vec<u8>,"))
@@ -12417,6 +12423,10 @@ class ShellTests(unittest.TestCase):
             ("retained markers use the signed position on a positioned page under their own interest",
              "(key.as_slice(), interest) <= (after.event_key.as_ref(), after.interest)",
              "(key.as_slice(), interest) < (after.event_key.as_ref(), after.interest)"),
+            ("a local slot requires its original table visibility and an absent image",
+             "!definition.dropped && admits_reader(&request.scope, &Access { governed: definition.visibility.is_some() })", "true"),
+            ("a local slot requires its original table visibility and an absent image",
+             "|| touches.binary_search_by_key(&(at.0, slot.writer_receipt), |touch| (touch.at, touch.event_key)).is_ok()", ""),
             ("the signed address supplies a missing event only for its owner table and admitted reader",
              "row.owner != shard.0 || ", ""),
             ("the signed address supplies a missing event only for its owner table and admitted reader",

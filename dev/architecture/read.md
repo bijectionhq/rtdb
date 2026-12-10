@@ -158,6 +158,8 @@ The index holds each interest's `Admission` (its authority, label scope and laps
 On a positioned page an erased image that passes the interest's place and visibility checks is `RowEvent.erased_address`.
 It carries the original writer receipt and table without a place, row identifier or image.
 For a database of shards, the writer records the same opaque receipt beside each signed row address, deriving it from the event header assigned during staging.
+For a single owner, it signs only the table and receipt at the event's commit.
+Only a whole-table interest whose scope can read the original table's visibility may see the slot once the row history is gone.
 Filtering those addresses to an owner preserves each receipt even when the owner receives only some events from the commit.
 Before each page read and again after its snapshot the port checks every interest's own scope; an interest whose authority failed is ended alone (`InterestEnded`) and the page is read again without it.
 `RenewInterest` re-admits a fresh authority for a live id for the interest's own selection, keeping its id, selection and the feed's position; the feed's Active Object waits on the earliest lapse and ends an unrenewed interest `InterestEnded{Unauthorized}` at its leaf's expiry.

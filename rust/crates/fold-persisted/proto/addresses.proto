@@ -2,10 +2,8 @@ syntax = "proto3";
 
 package rtdb.fold;
 
-// The payload-free addresses of the row events one commit of a database of shards wrote (SHARD-v2 R61), written with the commit
-// and kept for as long as its log entry is: they carry no cell value and no image, so the purge of a row's images never reaches
-// them, and a change feed that resumes inside the commit still finds each event's position and routing. They keep no row key and no
-// label either: both can carry erasable data, and a position that survives an erase must not retain erased key material.
+// The payload-free positions of row events, signed with the commit and checkpointed while its version is retained.
+// A placed writer carries routing evidence; a single-owner writer needs only slots.
 // `version` is the commit's own position.
 message RowAddresses {
   optional bytes database = 1;
@@ -13,6 +11,13 @@ message RowAddresses {
   repeated RowAddress rows = 3;
   // The original, opaque writer event key for each row, in writer order.
   repeated bytes writer_receipts = 4;
+  repeated RowSlot slots = 5;
+}
+
+message RowSlot {
+  optional string table_schema = 1;
+  optional string table_name = 2;
+  optional bytes writer_receipt = 3;
 }
 
 // One row event's address. `cell` is the row's ownership cell (absent: a row at home) and `owner` the shard that owned it at the

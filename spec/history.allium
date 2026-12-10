@@ -371,6 +371,7 @@ rule RestoreEntryRewindsSource {
 }
 
 -- The owner head folds each signed RowAddresses section at its own commit.
+-- A single-owner commit records only the table and opaque writer receipt of each addressable event.
 -- Its checkpoint keeps those positions independently of the row images and of log entry collection.
 -- A raised floor discards positions strictly below it, and restore discards the suffix beyond its cap.
 -- A fork starts its own change line.

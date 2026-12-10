@@ -1,15 +1,27 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/fold-persisted/proto/addresses.proto"],
+      "require": {
+        "a local slot carries only its table and receipt": "message RowSlot \\{\\s*optional string table_schema = 1;\\s*optional string table_name = 2;\\s*optional bytes writer_receipt = 3;\\s*\\}"
+      }
+    },
+    {
+      "paths": ["rust/crates/fold-persisted/src/history/address_history.rs"],
+      "require": {
+        "the checkpoint folds local slots as well as positioned routes": "if addresses\\.positioned_rows\\(\\)\\.is_some\\(\\) \\|\\| addresses\\.local_slots\\(\\)\\.is_some\\(\\) \\{\\s*self\\.0\\.insert\\(addresses\\.version\\(\\), Arc::new\\(addresses\\)\\);"
+      }
+    },
+    {
       "paths": [
         "rust/crates/tx/src/transact/db_writer.rs"
       ],
       "require": {
-        "a database of one shard authors no address section, and neither does a head that has not admitted the family (SHARD-v2 R61, N = 1)": "if !before\\.shard_placement\\(\\)\\.is_absent\\(\\) && address_admitted\\s*&& let Some\\(address\\) = authored_row_address\\(before, &meta, &buffer, effect\\)\\?",
+        "address authoring requires admission and only a database of shards authors routing evidence (SHARD-v2 R61)": "(?s)let address_admitted = matches!\\(address_source, RecordRowAddresses::Author\\)\\s*&& before\\.admitted_schemas\\(\\).*?if address_admitted && let Some\\(\\(table, header\\)\\) = addressed_event\\(&buffer, effect\\)\\?.*?if before\\.shard_placement\\(\\)\\.is_absent\\(\\) \\{\\s*row_slots\\.push\\(RowSlot \\{ table: table\\.clone\\(\\), writer_receipt: receipt \\}\\);\\s*\\} else \\{\\s*let address = routed_row_address",
         "an address names the owner of its cell by the placement at the cut": "owner: before\\.shard_placement\\(\\)\\.owner\\(cell\\)\\.shard\\.0",
-        "the addresses are authored in the staged sections with the commit": "(?s)row_addresses\\.push\\(address\\);.*?sections\\.row_addresses = Some\\(RowAddresses::from_writer\\(\\s*cut\\.basis\\.database_id\\(\\), rtdb_value::coord::Version\\(cut\\.basis\\.position\\(\\)\\), row_addresses,",
-        "an address keeps only its table, its cell, the owner at the cut and whether its table is governed (SHARD-v2 R61: no erased key material)": "let address = ChangeAddress \\{\\s*table: table\\.clone\\(\\), cell, owner: before\\.shard_placement\\(\\)\\.owner\\(cell\\)\\.shard\\.0,\\s*governed: meta\\.visibility\\(table\\)\\.is_some\\(\\),\\s*\\};",
-        "an address receipt is derived from the header actually assigned by the writer": "(?s)let header = buffer\\.last_buffered_event\\(table\\)\\.ok_or_else\\(super::invalid_record\\)\\?;.*?let receipt = rtdb_format::event::writer_change_key\\(table, header\\);\\s*Ok\\(Some\\(\\(address, receipt\\)\\)\\)"
+        "the addresses are authored in the staged sections with the commit": "(?s)row_addresses\\.push\\(\\(address, receipt\\)\\);.*?sections\\.row_addresses = Some\\(RowAddresses::from_writer\\(\\s*cut\\.basis\\.database_id\\(\\), rtdb_value::coord::Version\\(cut\\.basis\\.position\\(\\)\\), row_addresses,",
+        "an address keeps only its table, its cell, the owner at the cut and whether its table is governed (SHARD-v2 R61: no erased key material)": "ChangeAddress \\{\\s*table: table\\.clone\\(\\), cell, owner: before\\.shard_placement\\(\\)\\.owner\\(cell\\)\\.shard\\.0,\\s*governed: meta\\.visibility\\(table\\)\\.is_some\\(\\),\\s*\\}",
+        "an address receipt is derived from the header actually assigned by the writer": "(?s)if address_admitted && let Some\\(\\(table, header\\)\\) = addressed_event\\(&buffer, effect\\)\\?.*?let receipt = rtdb_format::event::writer_change_key\\(table, header\\);.*?let header = buffer\\.last_buffered_event\\(table\\)\\.ok_or_else\\(super::invalid_record\\)\\?;\\s*Ok\\(Some\\(\\(table, header\\)\\)\\)"
       },
       "forbid": {
         "an address never carries a cell value": "cells:\\s*cells\\.clone\\(\\)",
@@ -33,9 +45,9 @@
       ],
       "require": {
         "an address section holds at least one row and a commit's own version": "if version\\.0 == 0 \\|\\| rows\\.is_empty\\(\\) \\{",
-        "each route has one original receipt in writer order": "receipts\\.len\\(\\) != self\\.rows\\.len\\(\\) \\|\\| !receipts\\.is_sorted_by\\(\\|left, right\\| left < right\\)",
-        "filtering preserves the original receipt rather than renumbering the addresses": "(?s)for \\(index, row\\) in self\\.rows\\.iter\\(\\)\\.enumerate\\(\\) \\{\\s*if keep\\(row\\).*?kept\\.push\\(receipts\\[index\\]\\);",
-        "the previous signed schema carries only routing evidence": "(?s)fn decode_routing\\(bytes: &\\[u8\\]\\) -> Result<Self> \\{.*?if !frame\\.writer_receipts\\.is_empty\\(\\) \\{\\s*return Err\\(invalid\\(\\)\\);.*?Ancestor \\{ id: ROUTING_ROW_ADDRESSES_ID, decode_and_upgrade: Self::decode_routing \\}"
+        "each route has one original receipt in writer order": "receipts\\.len\\(\\) != rows\\.len\\(\\) \\|\\| !receipts\\.is_sorted_by\\(\\|left, right\\| left < right\\)",
+        "filtering preserves the original receipt rather than renumbering the addresses": "(?s)for \\(index, row\\) in routed\\.rows\\.iter\\(\\)\\.enumerate\\(\\) \\{\\s*if keep\\(row\\).*?kept\\.push\\(receipts\\[index\\]\\);",
+        "the previous signed schema carries only routing evidence": "(?s)fn decode_routing\\(bytes: &\\[u8\\]\\) -> Result<Self> \\{.*?if !frame\\.writer_receipts\\.is_empty\\(\\) \\|\\| !frame\\.slots\\.is_empty\\(\\) \\{\\s*return Err\\(invalid\\(\\)\\);.*?Ancestor \\{ id: ROUTING_ROW_ADDRESSES_ID, decode_and_upgrade: Self::decode_routing \\}"
       },
       "forbid": {
         "an address holds no payload": "pub (cells|value|image|payload|document)\\b",

@@ -375,7 +375,9 @@ entity TypedFeedPage {
     -- A historical event with an admitted address retains its receipt when an erase replaces its images with an address-only event.
     -- On event pages the erased address contains only the table and writer receipt after the interest's place and visibility checks.
     -- Its place, row identifier and before-image references are empty.
-    -- In a database of shards the writer signs row addresses with the same event identities as the corresponding images.
+    -- The writer signs address slots with the same event identities as the corresponding images.
+    -- A single-owner slot carries only its commit, table and writer receipt.
+    -- A whole-table interest can admit the slot using the table definition at that commit, including its visibility.
     -- Filtering the signed addresses to one owner preserves those identities and their order.
     -- A selection naming no place and no family follows every place; admission grants it only to an interest whose
     -- own authority is bound to the database's current writer epoch, so a sealed read, which binds no epoch, never

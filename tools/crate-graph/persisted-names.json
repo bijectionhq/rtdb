@@ -179,15 +179,18 @@
   "rtdb.fold.RowAddressHistory": {
    "crate": "rtdb-fold-persisted",
    "type": "RowAddressHistory",
-   "schema_id": "proto:624d68dfc0afaf0e81aa466bee36cd6c93909c2604e71ae1619ace8aafab4656",
-   "ancestors": [],
+   "schema_id": "proto:58f19df5a25b6c4c7ca2bfe467639a86e3531a0dfd794e8e1a5d3aa066f56bd2",
+   "ancestors": [
+    "expr:POSITIONED_ROW_ADDRESS_HISTORY_ID"
+   ],
    "proto_scope": "rtdb.fold.RowAddressHistory"
   },
   "rtdb.fold.RowAddresses": {
    "crate": "rtdb-fold-persisted",
    "type": "RowAddresses",
-   "schema_id": "proto:d2ef844f48006d733ae959f2ef3e27e117b579da060bc689dee919a2419b71ca",
+   "schema_id": "proto:4fbf6df17a9d1aa243a8db4efbc47083aac02c3bc5add61165a7a5e7249b80ea",
    "ancestors": [
+    "expr:POSITIONED_ROW_ADDRESSES_ID",
     "expr:ROUTING_ROW_ADDRESSES_ID"
    ],
    "proto_scope": "rtdb.fold.RowAddresses"
@@ -4265,8 +4268,12 @@
    "rtdb.fold.RowAddressHistory.commits=1",
    "rtdb.fold.RowAddresses.database=1",
    "rtdb.fold.RowAddresses.rows=3",
+   "rtdb.fold.RowAddresses.slots=5",
    "rtdb.fold.RowAddresses.version=2",
    "rtdb.fold.RowAddresses.writer_receipts=4",
+   "rtdb.fold.RowSlot.table_name=2",
+   "rtdb.fold.RowSlot.table_schema=1",
+   "rtdb.fold.RowSlot.writer_receipt=3",
    "rtdb.fold.RunEndEncodedType.value=2",
    "rtdb.fold.RunEndEncodedType.width=1",
    "rtdb.fold.ScalarTypeEntry.binary=14",
@@ -6275,6 +6282,7 @@
    "rtdb.fold.RowAddress",
    "rtdb.fold.RowAddressHistory",
    "rtdb.fold.RowAddresses",
+   "rtdb.fold.RowSlot",
    "rtdb.fold.RunEndEncodedType",
    "rtdb.fold.ScalarTypeEntry",
    "rtdb.fold.ScopedHoldEdit",

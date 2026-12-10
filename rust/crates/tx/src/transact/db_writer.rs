@@ -23,7 +23,7 @@ use rtdb_fold_persisted::catalog::TableCatalog;
 use rtdb_fold_core::erasure::LineageErasures;
 use rtdb_fold_persisted::persisted::{ReadKey, ReadSet};
 use rtdb_fold_persisted::row_deadlines::{RowRemovals};
-use rtdb_fold_persisted::sections::{RowAddress as ChangeAddress, RowAddresses, SqlTextWriteProjections, TextEraseCorrections, TextEraseSources, TextWriteProjections, TextWriteUpdates};
+use rtdb_fold_persisted::sections::{RowAddress as ChangeAddress, RowAddresses, RowSlot, SqlTextWriteProjections, TextEraseCorrections, TextEraseSources, TextWriteProjections, TextWriteUpdates};
 use rtdb_value::schema::Schema;
 use rtdb_history::row_deadline::RowAddress;
 use crate::typed::derive::RowHistories;
@@ -616,6 +616,7 @@ fn stage_over(
     let address_admitted = matches!(address_source, RecordRowAddresses::Author)
         && before.admitted_schemas().schemas().any(|(family, id)| family == RowAddresses::NAME && id == RowAddresses::ID);
     let mut row_addresses = Vec::new();
+    let mut row_slots = Vec::new();
     // The record's metadata folds ahead of its rows (Pass B §3.4): a definition takes effect at the transaction's start.
     for (table, definition) in metadata.defines() {
         buffer.declare_table(table.clone(), definition.schema.columns().into_keys())?;
@@ -697,10 +698,15 @@ fn stage_over(
             }
             Effect::CensusIndex { table, rows } => reindexed.push((table, rows)),
         }
-        if !before.shard_placement().is_absent() && address_admitted
-            && let Some(address) = authored_row_address(before, &meta, &buffer, effect)?
+        if address_admitted && let Some((table, header)) = addressed_event(&buffer, effect)?
         {
-            row_addresses.push(address);
+            let receipt = rtdb_format::event::writer_change_key(table, header);
+            if before.shard_placement().is_absent() {
+                row_slots.push(RowSlot { table: table.clone(), writer_receipt: receipt });
+            } else {
+                let address = routed_row_address(before, &meta, &buffer, effect, table, header);
+                row_addresses.push((address, receipt));
+            }
         }
     }
     super::system_tables::write_declarations(metadata.defines(), before, cut, &mut buffer)?;
@@ -796,7 +802,11 @@ fn stage_over(
         RecordTextWrites::Author if !authored.is_empty() || !sql.is_empty() => Some(TextWriteUpdates::new(cut, authored, sql)?),
         RecordTextWrites::Author | RecordTextWrites::AuthorOwner(_) => None,
     };
-    if !row_addresses.is_empty() {
+    if !row_slots.is_empty() {
+        sections.row_addresses = Some(RowAddresses::from_local_slots(
+            cut.basis.database_id(), rtdb_value::coord::Version(cut.basis.position()), row_slots,
+        )?);
+    } else if !row_addresses.is_empty() {
         sections.row_addresses = Some(RowAddresses::from_writer(
             cut.basis.database_id(), rtdb_value::coord::Version(cut.basis.position()), row_addresses,
         )?);
@@ -836,9 +846,9 @@ fn stage_over(
 
 /// The payload-free address and original writer identity of the row event just staged by this effect.
 /// The identity is derived from the buffer's assigned header, which already accounts for writes with no address.
-fn authored_row_address<S: TransactionBase>(
-    before: &DbHead, meta: &DbHead, buffer: &TransactionBuffer<S>, effect: &Effect,
-) -> Result<Option<(ChangeAddress, [u8; 32])>> {
+fn addressed_event<'a, S: TransactionBase>(
+    buffer: &TransactionBuffer<S>, effect: &'a Effect,
+) -> Result<Option<(&'a TableRef, rtdb_value::time::EventHeader)>> {
     let table = match effect {
         Effect::Put { table, cells, .. } if matches!(cells.get("_id"), Some(Value::Binary(_))) => table,
         Effect::Delete { table, id: EntityId::Binary(_), .. }
@@ -849,17 +859,22 @@ fn authored_row_address<S: TransactionBase>(
         return Ok(None);
     }
     let header = buffer.last_buffered_event(table).ok_or_else(super::invalid_record)?;
+    Ok(Some((table, header)))
+}
+
+fn routed_row_address<S: TransactionBase>(
+    before: &DbHead, meta: &DbHead, buffer: &TransactionBuffer<S>, effect: &Effect,
+    table: &TableRef, header: rtdb_value::time::EventHeader,
+) -> ChangeAddress {
     let cell = if matches!(effect, Effect::DeletePlaced { .. }) || !buffer.placement(table).is_home() {
         super::RowCell::At(header.iid.cell())
     } else {
         super::RowCell::Home
     };
-    let address = ChangeAddress {
+    ChangeAddress {
         table: table.clone(), cell, owner: before.shard_placement().owner(cell).shard.0,
         governed: meta.visibility(table).is_some(),
-    };
-    let receipt = rtdb_format::event::writer_change_key(table, header);
-    Ok(Some((address, receipt)))
+    }
 }
 
 /// The tables `metadata` redeclares after their drop, each of which takes a fresh oid, so that what named the dropped
@@ -965,12 +980,12 @@ mod tests {
         buffer.put(table.clone(), StructFields::from([("_id".into(), Value::I64(1))]), Interval::ALL)?;
         buffer.delete(table.clone(), &id, Interval::ALL)?;
         let effect = Effect::Delete { table: table.clone(), id, valid: Interval::ALL };
-        let (address, receipt) = authored_row_address(&meta, &meta, &buffer, &effect)?.unwrap();
-        let header = buffer.last_buffered_event(&table).unwrap();
+        let (addressed_table, header) = addressed_event(&buffer, &effect)?.unwrap();
+        let receipt = rtdb_format::event::writer_change_key(addressed_table, header);
         assert_eq!(header.ordinal(), 1);
         assert_eq!(receipt, rtdb_format::event::writer_change_key(&table, header));
         assert_eq!(&receipt[1..9], &1u64.to_be_bytes());
-        assert_eq!(address.table, table);
+        assert_eq!(*addressed_table, table);
         Ok(())
     }
 }

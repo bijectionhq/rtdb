@@ -1,11 +1,11 @@
 use std::{ops::RangeInclusive, sync::Arc};
 
 use prost::Message;
-use rtdb_value::{coord::{Cut, Version}, error::Result, schema::{Schema, SchemaId}};
+use rtdb_value::{coord::{Cut, Version}, error::Result, schema::{Ancestor, Schema, SchemaId}};
 
 use crate::{
     meta::Map, proto,
-    schemas::{ROW_ADDRESS_HISTORY_ID, ROW_ADDRESS_HISTORY_NAME},
+    schemas::{POSITIONED_ROW_ADDRESS_HISTORY_ID, ROW_ADDRESS_HISTORY_ID, ROW_ADDRESS_HISTORY_NAME},
     sections::RowAddresses,
 };
 
@@ -18,7 +18,7 @@ impl RowAddressHistory {
 
     pub(crate) fn record(&mut self, addresses: RowAddresses) {
         // A routing-only ancestor does not authenticate any event positions.
-        if addresses.positioned_rows().is_some() {
+        if addresses.positioned_rows().is_some() || addresses.local_slots().is_some() {
             self.0.insert(addresses.version(), Arc::new(addresses));
         }
     }
@@ -49,23 +49,12 @@ impl RowAddressHistory {
         }
         Ok(())
     }
-}
-
-impl Schema for RowAddressHistory {
-    const NAME: &'static str = ROW_ADDRESS_HISTORY_NAME;
-    const ID: SchemaId = ROW_ADDRESS_HISTORY_ID;
-
-    fn encode(&self) -> Result<Vec<u8>> {
-        let commits = self.0.values().map(|record| record.to_proto()).collect::<Result<_>>()?;
-        Ok(proto::RowAddressHistory { commits }.encode_to_vec())
-    }
-
-    fn try_decode(bytes: &[u8]) -> Result<Self> {
+    fn decode(bytes: &[u8], admits_slots: bool) -> Result<Self> {
         let frame = proto::RowAddressHistory::decode(bytes).map_err(|_| super::invalid("Invalid row address checkpoint"))?;
         let mut history = Self::default();
         let mut previous = Version(0);
         for commit in frame.commits {
-            let addresses = RowAddresses::from_proto(commit)?;
+            let addresses = RowAddresses::from_proto(commit, admits_slots)?;
             let version = addresses.version();
             if version <= previous {
                 return Err(super::invalid("The row address checkpoint is out of version order"));
@@ -74,5 +63,22 @@ impl Schema for RowAddressHistory {
             previous = version;
         }
         Ok(history)
+    }
+}
+
+impl Schema for RowAddressHistory {
+    const NAME: &'static str = ROW_ADDRESS_HISTORY_NAME;
+    const ID: SchemaId = ROW_ADDRESS_HISTORY_ID;
+    const ANCESTORS: &'static [Ancestor<Self>] = &[
+        Ancestor { id: POSITIONED_ROW_ADDRESS_HISTORY_ID, decode_and_upgrade: |bytes| Self::decode(bytes, false) },
+    ];
+
+    fn encode(&self) -> Result<Vec<u8>> {
+        let commits = self.0.values().map(|record| record.to_proto()).collect::<Result<_>>()?;
+        Ok(proto::RowAddressHistory { commits }.encode_to_vec())
+    }
+
+    fn try_decode(bytes: &[u8]) -> Result<Self> {
+        Self::decode(bytes, true)
     }
 }

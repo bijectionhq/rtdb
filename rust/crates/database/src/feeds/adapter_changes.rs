@@ -245,18 +245,35 @@ fn read_address_markers<'a>(
         return Ok(Vec::new());
     }
     let commits = heads.into_iter().flat_map(|(shard, head)| {
-        head.row_addresses(Version(first)..=Version(through)).map(move |commit| (shard, commit))
+        head.row_addresses(Version(first)..=Version(through)).map(move |commit| (shard, commit, head))
     });
     collect_address_markers(commits, request, touches, budget)
 }
 
 fn collect_address_markers<'a>(
-    commits: impl IntoIterator<Item = (ShardId, &'a RowAddresses)>, request: &AdapterChangesRequest,
+    commits: impl IntoIterator<Item = (ShardId, &'a RowAddresses, &'a IndexHead)>, request: &AdapterChangesRequest,
     touches: &[AdapterTouch], budget: &mut ReadBudget,
 ) -> Result<Vec<Marker>> {
     let mut markers = BTreeMap::new();
-    for (shard, commit) in commits {
+    for (shard, commit, head) in commits {
         let at = commit.version();
+        if let Some(slots) = commit.local_slots() {
+            if shard == ShardId::HOME && admits_local_marker(head, commit, request) {
+                for slot in slots {
+                    if slot.table != request.table || !request.retains_event(at.0, slot.writer_receipt)
+                        || touches.binary_search_by_key(&(at.0, slot.writer_receipt), |touch| (touch.at, touch.event_key)).is_ok()
+                    {
+                        continue;
+                    }
+                    let position = EventPosition { at, key: slot.writer_receipt };
+                    if let std::collections::btree_map::Entry::Vacant(entry) = markers.entry(position) {
+                        budget.charge((std::mem::size_of::<Marker>() + slot.table.schema.len() + slot.table.table.len()) as u64)?;
+                        entry.insert(Marker { position, table: slot.table.clone() });
+                    }
+                }
+            }
+            continue;
+        }
         let Some(rows) = commit.positioned_rows() else { continue; };
         for (row, key) in rows {
             let position = EventPosition { at, key };
@@ -273,6 +290,13 @@ fn collect_address_markers<'a>(
         }
     }
     Ok(markers.into_values().collect())
+}
+
+fn admits_local_marker(head: &IndexHead, commit: &RowAddresses, request: &AdapterChangesRequest) -> bool {
+    let basis = Basis::new(commit.database(), commit.version().0);
+    head.definition(&request.table, basis).is_some_and(|definition| {
+        !definition.dropped && admits_reader(&request.scope, &Access { governed: definition.visibility.is_some() })
+    })
 }
 
 /// The touches of the request's ranges that `head` holds in `(after, through]`, ascending by position: one stream's
@@ -721,9 +745,10 @@ mod tests {
             table, ranges: Vec::new(), after: 6, after_event: Some([3; 32]), through: Some(6),
             scope: ReaderScope::Unrestricted,
         };
+        let head = rtdb_fold_persisted::history::DbHead::genesis([1; 16]);
         let markers = |request: &AdapterChangesRequest| {
             collect_address_markers(
-                [(ShardId(1), &commit), (ShardId(2), &commit), (ShardId(2), &commit)],
+                [(ShardId(1), &commit, head.index().as_ref()), (ShardId(2), &commit, head.index().as_ref()), (ShardId(2), &commit, head.index().as_ref())],
                 request, std::slice::from_ref(&surviving), &mut ReadBudget::new(1024).unwrap(),
             ).unwrap().into_iter().map(|marker| (marker.position, marker.table)).collect::<Vec<_>>()
         };

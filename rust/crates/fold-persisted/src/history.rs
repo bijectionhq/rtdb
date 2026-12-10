@@ -1213,6 +1213,26 @@ mod tests {
     }
 
     #[test]
+    fn local_event_slots_survive_a_checkpoint_with_no_rows_or_log_entries() {
+        use crate::sections::RowSlot;
+        use rtdb_value::coord::Version;
+
+        let inventory = crate::catalog::roots::host_inventory();
+        let table = TableRef::new("public", "notes");
+        let slots = vec![
+            RowSlot { table: table.clone(), writer_receipt: [2; 32] },
+            RowSlot { table, writer_receipt: [7; 32] },
+        ];
+        let record = RowAddresses::from_local_slots([1; 16], Version(3), slots.clone()).unwrap();
+        let head = initial(()).fold(Cut::new([1; 16], 3), Some(Timestamp(20)), None, &Entry::single(&record).unwrap(), &inventory).unwrap();
+        let restored = Head::<()>::restore(&head.snapshots().unwrap(), &inventory).unwrap();
+        let retained = restored.index().row_addresses(Version(3)..=Version(3)).next().unwrap();
+        assert_eq!(retained.local_slots(), Some(slots.as_slice()));
+        assert!(retained.rows().is_empty());
+        assert!(retained.positioned_rows().is_none());
+    }
+
+    #[test]
     fn the_index_head_readers_answer_as_the_installed_fold_meta_does() {
         let inventory = crate::catalog::roots::host_inventory();
         let window = Entry::single(&HistoryWindow { micros: 60_000_000 }).unwrap();
