@@ -494,6 +494,12 @@ impl ResolvedTransact {
     /// What it changes beyond its rows: its definitions, scoped hold and source step.
     pub fn metadata(&self) -> &Metadata { &self.metadata }
 
+    /// The rows it removes, whose row deadlines end with it ([`db_writer::row_removals`]).
+    pub fn row_removals(&self) -> rtdb_fold_persisted::row_deadlines::RowRemovals {
+        let cut = Cut { basis: self.receipt.basis, system_time: self.receipt.system_time };
+        db_writer::row_removals(cut, &self.metadata, &self.effects)
+    }
+
     /// This transaction as a shard taking over places from another stream applies it (SHARD-v1 V8, §9 step 2): each row
     /// effect whose row lies at a place `owns` holds, its metadata and every placement class, which every shard applies,
     /// and the Store and erase-scope effects only where `owns` holds `Home`, where every Store and the erase ledger

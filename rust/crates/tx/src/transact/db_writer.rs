@@ -21,6 +21,7 @@ use rtdb_fold_persisted::live::StagedWrite;
 use rtdb_fold_persisted::catalog::TableCatalog;
 use rtdb_fold_core::erasure::LineageErasures;
 use rtdb_fold_persisted::persisted::{ReadKey, ReadSet};
+use rtdb_fold_persisted::row_deadlines::{RowAddress, RowRemovals};
 use crate::typed::derive::RowHistories;
 use rtdb_fold_persisted::persisted::CountRange as CountKey;
 use rtdb_fold_core::temporal::time_map::{RECEIPT_BODY, RECEIPT_KEY, RECEIPT_NAMESPACE, anchored_receipt_id, receipt_anchor, receipts_columns};
@@ -346,7 +347,8 @@ pub enum Effect {
     EraseIid { table: TableRef, iid: Iid },
     /// An erase by unit of exactly `versions` of `id`'s row, keyed at `iid`, each by its system time and event ordinal.
     /// It stages no event: the ledger entry it owes masks each version as a tombstone over its own valid-time slice.
-    EraseVersions { table: TableRef, id: EntityId, iid: Iid, versions: Vec<rtdb_fold_core::erasure::EraseMark> },
+    /// `ends_visible` when one of them is the row's visible version, so the erase removes the row ([`row_removals`]).
+    EraseVersions { table: TableRef, id: EntityId, iid: Iid, versions: Vec<rtdb_fold_core::erasure::EraseMark>, ends_visible: bool },
     /// Fixes `table`'s placement class, which the record's later puts key their rows by (SHARD-v1 §7).
     Place { table: TableRef, placement: rtdb_value::id::PlacementClass },
     /// Deletes `id`'s row of a table placed by a column other than `_id` over `valid`, at `iid`: the iid its locality
@@ -388,6 +390,40 @@ impl Effect {
     pub(crate) fn is_tally(&self) -> bool {
         matches!(self, Self::CountGroup { .. } | Self::CensusIndex { .. })
     }
+}
+
+/// The rows the record decided at `cut` removes: the one reading of a removal, from the record's effects and metadata
+/// alone, whatever decided it (a typed delete, erase by unit or drop, a SQL delete, erase or drop, the expired-row
+/// sweep, a family member's erase resolution). Every row deadline on a removed row ends in the same decision
+/// (control-plane `NoDeadlineOutlivesItsRow`): the folded deadline table records the removal ([`stage`]) and the writer
+/// stages it into the deadline index before the record's own deadline edits.
+///
+/// A row is removed by a delete that ends it from the commit on (its valid time runs from at or before the commit to the
+/// end of time), by an erase of the whole row, and by an erase by unit of its visible version; a table, and every row of
+/// it, by its drop (a drop the same record redefines it after included: its generation starts at the record). Only a
+/// typed table's rows carry deadlines, so only typed tables count.
+pub fn row_removals(cut: Cut, metadata: &super::Metadata, effects: &[Effect]) -> RowRemovals {
+    let typed = |table: &TableRef| crate::typed::model::typed_table(&table.schema, &table.table);
+    let mut removals = RowRemovals::default();
+    for effect in effects {
+        let removed = match effect {
+            Effect::Delete { table, id, valid } | Effect::DeletePlaced { table, id, valid, .. } =>
+                (valid.lower() <= cut.system_time && valid.upper() == Timestamp::MAX).then_some((table, id)),
+            Effect::Erase { table, id } | Effect::EraseVersions { table, id, ends_visible: true, .. } => Some((table, id)),
+            // An erase by iid names no row id, and a delete or erase of some versions leaves the row standing.
+            Effect::EraseVersions { ends_visible: false, .. } | Effect::EraseIid { .. } | Effect::FamilyErase { .. } | Effect::Put { .. }
+            | Effect::CountGroup { .. } | Effect::Place { .. } | Effect::CensusIndex { .. } => None,
+        };
+        if let Some((table, EntityId::Binary(key))) = removed && typed(table) {
+            removals.rows.insert(RowAddress { table: table.clone(), row_key: key.clone() });
+        }
+    }
+    for (table, definition) in metadata.defines() {
+        if typed(table) && (definition.dropped || definition.generation == cut.basis.position()) {
+            removals.tables.insert(table.clone());
+        }
+    }
+    removals
 }
 
 /// The staged write of one record, the metadata after it, and the owner sections of the record's metadata.
@@ -501,47 +537,36 @@ fn stage_over(
         }
     }
     super::system_tables::write_declarations(metadata.defines(), before, cut, &mut buffer)?;
-    if let Some(frame_bytes) = adapter_frame {
-        let frame = crate::adapter::SubmitFrame::decode(frame_bytes)?;
-        if let crate::adapter::BatchOutcome::Writes { writes, row_deadlines, .. } = frame.outcome() {
-            // A row whose last write in the batch ends its visible version clears its deadlines: a delete, or an erase by
-            // unit that erased that version.
-            let mut last_write: BTreeMap<(TableRef, Vec<u8>), bool> = BTreeMap::new();
-            for write in writes {
-                let ends = matches!(write, crate::adapter_request::Write::Delete { .. }
-                    | crate::adapter_request::Write::Erase { ends_visible: true, .. });
-                if let Some((table, key)) = write.row_key() {
-                    last_write.insert((table.table_ref(), key), ends);
-                }
-            }
-            let deleted: Vec<(TableRef, Vec<u8>)> = last_write.into_iter().filter(|(_, ends)| *ends).map(|(row, _)| row).collect();
-            let table = rtdb_fold_persisted::row_deadlines::row_deadlines_table();
-            let has_table = base.catalog().tables().any(|existing| *existing == table)
-                || base.snapshot().contains_table(&table);
-            if !row_deadlines.is_empty() || (has_table && !deleted.is_empty()) {
-                buffer.declare_table(table.clone(), rtdb_fold_persisted::row_deadlines::ROW_DEADLINE_COLUMNS.map(str::to_owned))?;
-                let valid = Interval::new(cut.system_time, Timestamp::MAX)?;
-                for edit in row_deadlines {
-                    let row = rtdb_fold_persisted::row_deadlines::RowAddress {
-                        table: edit.address.key.table.clone(),
-                        row_key: edit.address.key.bytes.to_vec(),
-                    };
-                    match edit.armed {
-                        Some(armed) => {
-                            let cells = rtdb_fold_persisted::row_deadlines::row_deadline_armed_cells(&row, &edit.address.role, armed)?;
-                            buffer.put_byte_key(table.clone(), cells, valid)?;
-                        }
-                        None => {
-                            let id = rtdb_fold_persisted::row_deadlines::row_deadline_slot_id(&row, &edit.address.role)?;
-                            buffer.delete(table.clone(), &id, valid)?;
-                        }
-                    }
-                }
-                for (table_ref, row_key) in deleted {
-                    let row = rtdb_fold_persisted::row_deadlines::RowAddress { table: table_ref, row_key };
-                    let cells = rtdb_fold_persisted::row_deadlines::row_deadline_cleared_cells(&row)?;
-                    buffer.put_byte_key(table.clone(), cells, valid)?;
-                }
+    // The folded deadline table records the rows this record removes ahead of its own deadline edits, in the order the
+    // writer stages both into the deadline index: a removal ends the slots armed before it, and the record's own arms
+    // stand (NoDeadlineOutlivesItsRow).
+    let removals = row_removals(cut, metadata, effects);
+    let row_deadlines = match adapter_frame.map(crate::adapter::SubmitFrame::decode).transpose()? {
+        Some(frame) => match frame.outcome() {
+            crate::adapter::BatchOutcome::Writes { row_deadlines, .. } => row_deadlines.clone(),
+            crate::adapter::BatchOutcome::Refused(_) | crate::adapter::BatchOutcome::Staged { .. } => Vec::new(),
+        },
+        None => Vec::new(),
+    };
+    let table = rtdb_fold_persisted::row_deadlines::row_deadlines_table();
+    let has_table = base.catalog().tables().any(|existing| *existing == table) || base.snapshot().contains_table(&table);
+    if !row_deadlines.is_empty() || (has_table && !removals.is_empty()) {
+        use rtdb_fold_persisted::row_deadlines::{
+            ROW_DEADLINE_COLUMNS, row_deadline_armed_cells, row_deadline_cleared_cells, row_deadline_slot_id, row_deadline_table_cleared_cells,
+        };
+        buffer.declare_table(table.clone(), ROW_DEADLINE_COLUMNS.map(str::to_owned))?;
+        let valid = Interval::new(cut.system_time, Timestamp::MAX)?;
+        for dropped in &removals.tables {
+            buffer.put_byte_key(table.clone(), row_deadline_table_cleared_cells(dropped)?, valid)?;
+        }
+        for row in &removals.rows {
+            buffer.put_byte_key(table.clone(), row_deadline_cleared_cells(row)?, valid)?;
+        }
+        for edit in row_deadlines {
+            let row = RowAddress { table: edit.address.key.table.clone(), row_key: edit.address.key.bytes.to_vec() };
+            match edit.armed {
+                Some(armed) => buffer.put_byte_key(table.clone(), row_deadline_armed_cells(&row, &edit.address.role, armed)?, valid)?,
+                None => buffer.delete(table.clone(), &row_deadline_slot_id(&row, &edit.address.role), valid)?,
             }
         }
     }

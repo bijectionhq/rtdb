@@ -18,6 +18,7 @@ struct View {
     erased: BTreeSet<Vec<u8>>,
     /// The projections of staged indexes whose backfill has not covered their table.
     building: BTreeSet<[u8; 32]>,
+    deadlines: Vec<(TableName, crate::adapter_request::HeldDeadline)>,
 }
 
 impl crate::erased_units::ErasedUnits for View {
@@ -54,6 +55,12 @@ impl Predecessor for View {
     fn family_root(&self) -> bool { !self.forked }
 
     fn covered(&self, _: &TableName, identity: &[u8; 32]) -> Result<bool, Refusal> { Ok(!self.building.contains(identity)) }
+    fn row_deadlines(&self, table: &TableName, key: Option<&[u8]>) -> Result<Vec<crate::adapter_request::HeldDeadline>, Refusal> {
+        Ok(self.deadlines.iter()
+            .filter(|(held_table, held)| held_table == table && key.is_none_or(|key| held.row_key == key))
+            .map(|(_, held)| held.clone())
+            .collect())
+    }
 }
 
 fn table() -> TableName { TableName::new("app", "accounts").unwrap() }
@@ -607,6 +614,9 @@ fn a_predecessor_that_cannot_answer_for_a_unit_leaves_the_evidence_unavailable()
         fn unit_versions(&self) -> Result<&[UnitVersion], Refusal> { self.0.unit_versions() }
         fn family_root(&self) -> bool { self.0.family_root() }
         fn covered(&self, table: &TableName, identity: &[u8; 32]) -> Result<bool, Refusal> { self.0.covered(table, identity) }
+        fn row_deadlines(&self, table: &TableName, key: Option<&[u8]>) -> Result<Vec<crate::adapter_request::HeldDeadline>, Refusal> {
+            self.0.row_deadlines(table, key)
+        }
     }
     assert_eq!(decide_with(&Unread(defined()), &submit(vec![put_in(b"a", &[b"u"])])).unwrap_err(), Refusal::EvidenceUnavailable);
     assert!(matches!(decide_with(&Unread(defined()), &submit(vec![put(b"a", "ada")])), Ok(Resolution::Append(_))), "a row without units reads no unit");
@@ -654,4 +664,87 @@ fn arming_a_deadline_on_a_row_expired_at_the_commit_refuses_row_absent() {
     assert_eq!(decide(&holding(counter_row(1, Some(120))), &submit(vec![arm(b"c", 500)])).unwrap_err(), Refusal::RowAbsent { mutation: 0 });
     assert!(matches!(decide(&holding(counter_row(1, Some(121))), &submit(vec![arm(b"c", 500)])), Ok(Resolution::Append(_))),
         "live strictly before its expiry");
+}
+
+fn held(id: &[u8], role: &str, event: u128) -> (TableName, crate::adapter_request::HeldDeadline) {
+    (table(), crate::adapter_request::HeldDeadline {
+        row_key: row_key(b"home", id), role: role.to_owned(),
+        armed: rtdb_log::deadline::row::Armed { at_micros: 900, event_id: uuid::Uuid::from_u128(event) },
+    })
+}
+
+fn holding_deadlines(ids: &[&[u8]]) -> View {
+    let mut view = defined();
+    for (n, id) in ids.iter().enumerate() {
+        let current = row(id, "ada", &[b"subject"]);
+        view.rows.insert((table(), current.key()), vec![current]);
+        view.deadlines.push(held(id, "expiry", n as u128 + 1));
+        view.deadlines.push(held(id, "owner", n as u128 + 10));
+    }
+    view
+}
+
+fn cancelled(outcome: BatchOutcome) -> Vec<(u32, Vec<u8>, String, u128)> {
+    let BatchOutcome::Writes { cancelled, .. } = outcome else { panic!("writes") };
+    cancelled.into_iter().map(|ended| (ended.mutation_ordinal, ended.address.key.bytes.to_vec(), ended.address.role, ended.armed.event_id.as_u128())).collect()
+}
+
+#[test]
+fn a_typed_delete_cancels_every_deadline_on_its_row_and_its_receipt_lists_them() {
+    let view = holding_deadlines(&[b"a", b"b"]);
+    let delete = Mutation::Delete { table: table(), place: b"home".to_vec(), id: b"a".to_vec() };
+    assert_eq!(cancelled(outcome(&view, &submit(vec![put(b"c", "cy"), delete.clone(), delete]))), vec![
+        (1, row_key(b"home", b"a"), "expiry".to_owned(), 1),
+        (1, row_key(b"home", b"a"), "owner".to_owned(), 10),
+    ], "each deadline once, at its row's first removal, and none of a row the batch keeps");
+}
+
+#[test]
+fn an_erase_by_unit_cancels_the_deadlines_of_a_row_whose_visible_version_it_erases_only() {
+    let mut view = holding_deadlines(&[b"a", b"b"]);
+    let version = |id: &[u8], at: i64| UnitVersion {
+        table: table(), version: VersionAt { system_from: Timestamp(at), ordinal: 0 }, row: row(id, "old", &[b"subject"]), origin: 2,
+    };
+    view.unit_versions = vec![version(b"a", 50)];
+    let current = row(b"b", "bob", &[]);
+    view.rows.insert((table(), current.key()), vec![current]);
+    view.unit_versions.push(version(b"b", 40));
+    let erase = Mutation::Erase(EraseUnits { units: [b"subject".to_vec()].into(), permit: [1; 32], hold: None });
+    assert_eq!(cancelled(outcome(&view, &submit(vec![erase]))), vec![
+        (0, row_key(b"home", b"a"), "expiry".to_owned(), 1),
+        (0, row_key(b"home", b"a"), "owner".to_owned(), 10),
+    ], "the row whose visible version no longer carries the unit keeps its deadlines");
+}
+
+#[test]
+fn a_table_drop_cancels_every_deadline_of_its_rows_once() {
+    let view = holding_deadlines(&[b"a", b"b"]);
+    let delete = Mutation::Delete { table: table(), place: b"home".to_vec(), id: b"b".to_vec() };
+    let drop = Mutation::DropTable { table: table(), permit: [2; 32] };
+    let ended = cancelled(outcome(&view, &submit(vec![delete, drop])));
+    assert_eq!(ended.iter().filter(|(ordinal, ..)| *ordinal == 0).count(), 2, "the deleted row's deadlines at the delete");
+    assert_eq!(ended.iter().filter(|(ordinal, ..)| *ordinal == 1).count(), 2, "the other row's at the drop");
+    assert_eq!(ended.len(), 4);
+}
+
+#[test]
+fn a_removal_cancels_the_predecessor_s_deadlines_and_a_deadline_the_batch_arms_on_a_recreated_row_stands() {
+    let view = holding_deadlines(&[b"a"]);
+    let delete = Mutation::Delete { table: table(), place: b"home".to_vec(), id: b"a".to_vec() };
+    let BatchOutcome::Writes { cancelled, row_deadlines, .. } = outcome(&view, &submit(vec![delete, put(b"a", "ada"), arm(b"a", 500)])) else { panic!("writes") };
+    assert_eq!(cancelled.len(), 2);
+    assert!(row_deadlines[0].armed.is_some());
+}
+
+#[test]
+fn a_decision_with_cancellations_is_deterministic_and_its_retry_replays_them() {
+    let view = holding_deadlines(&[b"a"]);
+    let delete = Mutation::Delete { table: table(), place: b"home".to_vec(), id: b"a".to_vec() };
+    let batch = submit(vec![delete]);
+    let (Ok(Resolution::Append(first)), Ok(Resolution::Append(second))) = (decide(&view, &batch), decide(&view, &batch)) else { panic!("appended") };
+    assert_eq!(first, second);
+    let frame = first.at_log_position(Version(6)).unwrap().encode_frame().unwrap();
+    let decoded = SubmitFrame::decode(&frame).unwrap();
+    let crate::adapter_request::Evidence::Applied { cancelled, .. } = decoded.evidence(crate::adapter_request::batch_digest(&frame)) else { panic!("applied") };
+    assert_eq!(cancelled.len(), 2, "the recorded receipt, which a retry replays, lists the cancellations");
 }

@@ -265,7 +265,7 @@ impl<'a> Candidate<'a> {
             match op {
                 super::adapter_resolve::LoweredOp::Catalog(effect) => self.execute_catalog(effect)?,
                 super::adapter_resolve::LoweredOp::Row(effect) => self.execute_row(effect, cut)?,
-                super::adapter_resolve::LoweredOp::EraseVersions { table, id, versions, .. } => {
+                super::adapter_resolve::LoweredOp::EraseVersions { table, id, versions, ends_visible, .. } => {
                     self.erase_definition(table)?;
                     self.remember(table, id)?;
                     let iid = self.view.reads.entity_iid(table, id)?;
@@ -274,6 +274,7 @@ impl<'a> Candidate<'a> {
                         id: id.clone(),
                         iid,
                         versions: versions.clone(),
+                        ends_visible: *ends_visible,
                     });
                     self.touched.insert(table.clone());
                 }

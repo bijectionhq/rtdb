@@ -1,36 +1,42 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use logkeeper_contract::{Head, Lsn, Record as KeeperRecord, Refusal, WriteError};
-use rtdb_fold_persisted::row_deadlines::{RowAddress, RowDeadlineIndex};
-use rtdb_log::{DatabaseLog, deadline::{RowDeadlineAppend, RowDeadlineHead, row::{Refusal as SlotRefusal, Slots}}};
+use rtdb_fold_persisted::row_deadlines::{RowAddress, RowDeadlineIndex, RowRemovals};
+use rtdb_log::{DatabaseLog, deadline::{RowDeadlineAppend, RowDeadlineHead, row::Refusal as SlotRefusal}};
 use rtdb_store::register::{Db, Pool};
 use crate::due::RowDeadlineDue;
 use rtdb_tx::{
     adapter::{BatchOutcome, SubmitFrame},
     adapter_request::{Branch, Mutation, RowDeadlineEdit, RowDeadlineEdited},
-    transact::{Effect, TransactionRecord},
+    transact::TransactionRecord,
 };
-use rtdb_value::{error::{Anomaly, Result}, id::EntityId};
+use rtdb_value::error::{Anomaly, Result};
 
 use super::{Append, AttemptError, Authority};
 
+/// The row-deadline changes a record decides: the rows it removes, whose deadlines all end first
+/// (NoDeadlineOutlivesItsRow), then its own deadline edits.
 struct DeadlineEdits {
+    removals: RowRemovals,
     edits: Vec<(RowDeadlineEdit, RowDeadlineEdited)>,
-    deleted: BTreeSet<RowAddress>,
 }
 
 impl DeadlineEdits {
+    /// Every transaction's removals count, however it was decided: a typed or SQL delete, erase or drop, the expired-row
+    /// sweep, or an erase resolution ([`rtdb_tx::transact::db_writer::row_removals`]).
     fn from_sections(sections: &rtdb_history::Entry) -> Result<Option<Self>> {
         let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(sections)? else { return Ok(None); };
-        let Some(frame) = tx.adapter_frame() else { return Ok(None); };
-        let frame = SubmitFrame::decode(frame)?;
-        let BatchOutcome::Writes { branch, row_deadlines, .. } = frame.outcome() else { return Ok(None); };
-        let deleted = tx.effects().iter().filter_map(|effect| match effect {
-            Effect::Delete { table, id: EntityId::Binary(key), .. } =>
-                Some(RowAddress { table: table.clone(), row_key: key.clone() }),
-            _ => None,
-        }).collect::<BTreeSet<_>>();
-        if deleted.is_empty() && row_deadlines.is_empty() { return Ok(None); }
+        let removals = tx.row_removals();
+        let row_deadlines = match tx.adapter_frame().map(SubmitFrame::decode).transpose()? {
+            Some(frame) => match frame.outcome() {
+                BatchOutcome::Writes { branch, row_deadlines, .. } if !row_deadlines.is_empty() => Some((*branch, row_deadlines.clone())),
+                BatchOutcome::Writes { .. } | BatchOutcome::Refused(_) | BatchOutcome::Staged { .. } => None,
+            },
+            None => None,
+        };
+        let Some((branch, row_deadlines)) = row_deadlines else {
+            return Ok((!removals.is_empty()).then_some(Self { removals, edits: Vec::new() }));
+        };
         let request = tx.canonical_request().ok_or_else(invalid_frame)?.decode()?;
         let (_, submit) = request.adapter_submit().ok_or_else(invalid_frame)?;
         let ops = match branch {
@@ -41,7 +47,7 @@ impl DeadlineEdits {
             let Some(Mutation::RowDeadline(edit)) = ops.get(receipt.mutation_ordinal as usize) else { return Err(invalid_frame()); };
             Ok((edit.clone(), receipt.clone()))
         }).collect::<Result<Vec<_>>>()?;
-        Ok(Some(Self { edits, deleted }))
+        Ok(Some(Self { removals, edits }))
     }
 }
 
@@ -82,7 +88,9 @@ impl Authority {
                 .map_err(|error| AttemptError::BeforeAppend(rtdb_log::log_error(error)))? else {
                 return Err(AttemptError::BeforeAppend(rtdb_log::no_writer()));
             };
-            let mut rows = BTreeMap::new();
+            // The removals end every slot on their rows before the record's own edits, which arm only rows present
+            // at the commit.
+            let (mut rows, cancelled) = index.removed(roots, &edits.removals).await.map_err(AttemptError::BeforeAppend)?;
             let mut timers = BTreeMap::new();
             for (edit, receipt) in &edits.edits {
                 let key = &edit.address.key;
@@ -107,8 +115,6 @@ impl Authority {
                     timers.remove(&timer_key);
                 }
             }
-            for row in &edits.deleted { rows.insert(row.clone(), Slots::default()); }
-            timers.retain(|(row, _), _| !edits.deleted.contains(row));
             let reporter = self.due_reporter.as_ref();
             if reporter.is_none() && !timers.is_empty() { return Err(AttemptError::BeforeAppend(timer_unavailable())); }
             let (next, ended) = index.stage_rows_ending(roots, rows).await.map_err(AttemptError::BeforeAppend)?;
@@ -127,7 +133,7 @@ impl Authority {
                     let ended = ended.iter().map(|fired| RowDeadlineDue {
                         table: fired.row.table.clone(), row_key: fired.row.row_key.clone(), role: fired.role.clone(),
                         at_micros: fired.slot.armed.at_micros, event_id: fired.slot.armed.event_id,
-                    }).collect();
+                    }).chain(cancelled.iter().map(RowDeadlineDue::from)).collect();
                     return Ok(Some(ReservedRowDeadlines { log, db, ended, reporter: reporter.cloned() }));
                 }
                 Err(WriteError::Definite(Refusal::HeadMoved { current })) => observed = *current,
@@ -138,7 +144,7 @@ impl Authority {
     }
 }
 
-/// A reserved row-deadline append, and the fired slots it ends.
+/// A reserved row-deadline append, the fired slots it ends and the armed timers it cancels by removing their row.
 pub(super) struct ReservedRowDeadlines {
     log: DatabaseLog,
     db: Db,
@@ -147,7 +153,7 @@ pub(super) struct ReservedRowDeadlines {
 }
 
 impl ReservedRowDeadlines {
-    /// Settles the written append, then tells the pool which fired slots it ended. The pool forgets them only after the
+    /// Settles the written append, then tells the pool which deadlines it ended. The pool forgets them only after the
     /// append settled, so a fired deadline never leaves the pool's fired-unclaimed index while it is still pending. A
     /// failure to forget leaves a spurious entry that the index's readers verify and forget: it is logged, never the
     /// write's error, since the write is durable.

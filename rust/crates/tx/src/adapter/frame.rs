@@ -13,12 +13,13 @@ impl PreparedBatch {
         use proto::submit_frame::{Outcome, Staged, Writes};
         let refused = |refusal: proto::TimeRefusal| Outcome::Refused(refusal as i32);
         let outcome = match &self.outcome {
-            BatchOutcome::Writes { branch, writes, adds, row_deadlines, erasures } => Outcome::Writes(Writes {
+            BatchOutcome::Writes { branch, writes, adds, row_deadlines, cancelled, erasures } => Outcome::Writes(Writes {
                 branch: Some(typed::branch(*branch)),
                 writes: writes.iter().map(typed::write).collect(),
                 adds: adds.iter().map(typed::add_result).collect(),
                 row_deadlines: row_deadlines.iter().map(typed::row_deadline).collect(),
                 erasures: erasures.iter().map(|id| id.to_vec()).collect(),
+                cancelled: cancelled.iter().map(typed::row_deadline_cancelled).collect(),
             }),
             BatchOutcome::Refused(Refusal::OutsideWindow(WindowSide::Early)) => refused(proto::TimeRefusal::OutsideEarly),
             BatchOutcome::Refused(Refusal::OutsideWindow(WindowSide::Late)) => refused(proto::TimeRefusal::OutsideLate),
@@ -82,15 +83,24 @@ impl SubmitFrame {
                     .map_err(|_| invalid_frame())?;
                 let erasures = applied.erasures.into_iter().map(|id| <[u8; 16]>::try_from(id).map_err(|_| invalid_frame()))
                     .collect::<Result<Vec<_>>>()?;
+                let cancelled = applied.cancelled.into_iter().map(typed::row_deadline_cancelled_of).collect::<Result<Vec<_>>>()
+                    .map_err(|_| invalid_frame())?;
+                let addresses = cancelled.iter().map(|ended| (&ended.address.key, &ended.address.role))
+                    .collect::<std::collections::BTreeSet<_>>();
                 if writes.is_empty() && (row_deadlines.is_empty() && adds.is_empty() && erasures.is_empty() || adds.iter().any(|add| add.effective_delta != 0))
                     || adds.windows(2).any(|adds| adds[0].mutation_ordinal >= adds[1].mutation_ordinal)
                     || erasures.windows(2).any(|ids| ids[0] >= ids[1])
                     || row_deadlines.windows(2).any(|edits| edits[0].mutation_ordinal >= edits[1].mutation_ordinal)
                     || row_deadlines.iter().any(|edit| edit.armed.is_some_and(|armed| armed.event_id.is_nil()))
+                    || !cancelled.is_empty() && writes.is_empty()
+                    || cancelled.windows(2).any(|ended| ended[0].mutation_ordinal > ended[1].mutation_ordinal)
+                    || addresses.len() != cancelled.len()
+                    || cancelled.iter().any(|ended| ended.armed.event_id.is_nil()
+                        || !rtdb_log::deadline::row::valid_time(ended.armed.at_micros))
                 {
                     return Err(invalid_frame());
                 }
-                BatchOutcome::Writes { branch, writes, adds, row_deadlines, erasures }
+                BatchOutcome::Writes { branch, writes, adds, row_deadlines, cancelled, erasures }
             }
             Outcome::Refused(refusal) => {
                 let expected =
@@ -153,9 +163,9 @@ impl SubmitFrame {
     /// The receipt evidence this frame's record carries, its batch named by `frame_digest`.
     pub fn evidence(&self, frame_digest: Digest) -> Evidence {
         match self.outcome() {
-            BatchOutcome::Writes { branch, adds, row_deadlines, erasures, .. } => Evidence::Applied {
+            BatchOutcome::Writes { branch, adds, row_deadlines, cancelled, erasures, .. } => Evidence::Applied {
                 branch: *branch, batch_digest: frame_digest, adds: adds.clone(), row_deadlines: row_deadlines.clone(),
-                erasures: erasures.clone(),
+                cancelled: cancelled.clone(), erasures: erasures.clone(),
             },
             BatchOutcome::Refused(cause) => Evidence::Refused(cause.clone()),
             BatchOutcome::Staged { mutation, .. } => Evidence::Refused(Refusal::IndexBuilding { mutation: *mutation }),
@@ -236,6 +246,7 @@ mod tests {
                 adds: adds.iter().map(typed::add_result).collect(),
                 row_deadlines: Vec::new(),
                 erasures: Vec::new(),
+                cancelled: Vec::new(),
             })),
             ..valid()
         }
@@ -311,6 +322,31 @@ mod tests {
             stage(&[Write::Drop(notes)]),
         ] {
             assert_eq!(SubmitFrame::decode(&invalid.encode_to_vec()).unwrap_err().code.name, "rtdb.adapter/invalid-submit-frame");
+        }
+    }
+
+    #[test]
+    fn a_frame_s_cancelled_deadlines_round_trip_into_its_receipt_and_an_unordered_or_nil_one_refuses() {
+        use crate::adapter_request::{Key, RowDeadlineAddress, RowDeadlineCancelled};
+        let notes = TableName::new("app", "notes").unwrap();
+        let cancelled = |ordinal: u32, event: u128| RowDeadlineCancelled {
+            mutation_ordinal: ordinal,
+            address: RowDeadlineAddress { key: Key { table: notes.table_ref(), bytes: bytes::Bytes::from_static(b"k") }, role: format!("expiry-{event}") },
+            armed: rtdb_log::deadline::row::Armed { at_micros: 5, event_id: uuid::Uuid::from_u128(event) },
+        };
+        let with = |ended: Vec<RowDeadlineCancelled>| {
+            let mut frame = applied(vec![Write::Delete { table: notes.clone(), key: b"k".to_vec() }], Vec::new());
+            let Some(proto::submit_frame::Outcome::Writes(writes)) = &mut frame.outcome else { unreachable!() };
+            writes.cancelled = ended.iter().map(typed::row_deadline_cancelled).collect();
+            frame.encode_to_vec()
+        };
+        let bytes = with(vec![cancelled(0, 1), cancelled(0, 2)]);
+        let frame = SubmitFrame::decode(&bytes).unwrap();
+        let Evidence::Applied { cancelled: reported, .. } = frame.evidence(crate::adapter_request::batch_digest(&bytes)) else { panic!("applied") };
+        assert_eq!(reported, vec![cancelled(0, 1), cancelled(0, 2)]);
+        assert_eq!(frame.0.encode_frame().unwrap(), bytes, "a frame has one encoding");
+        for invalid in [vec![cancelled(1, 1), cancelled(0, 2)], vec![cancelled(0, 0)], vec![cancelled(0, 1), cancelled(0, 1)]] {
+            assert_eq!(SubmitFrame::decode(&with(invalid)).unwrap_err().code.name, "rtdb.adapter/invalid-submit-frame");
         }
     }
 }

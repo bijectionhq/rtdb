@@ -32,6 +32,7 @@ pub fn complete_submit(database: DatabaseId, recorded: tx::Recorded) -> SubmitRe
             batch_digest,
             adds,
             row_deadlines,
+            cancelled,
             erasures,
         } => SubmitResult::Applied(proto::Applied {
             cut: Some(cut(database, head)),
@@ -58,6 +59,19 @@ pub fn complete_submit(database: DatabaseId, recorded: tx::Recorded) -> SubmitRe
                         edit_generation: Bytes::copy_from_slice(armed.event_id.as_bytes()),
                     }),
                     None => proto::row_deadline_edited::Outcome::Cancelled(proto::Empty {}),
+                }),
+            }).collect(),
+            cancelled_deadlines: cancelled.into_iter().map(|ended| proto::RowDeadlineCancelled {
+                mutation_ordinal: ended.mutation_ordinal,
+                address: Some(proto::RowDeadlineAddress {
+                    table: Some(proto::Table { schema: ended.address.key.table.schema, name: ended.address.key.table.table }),
+                    row_key: ended.address.key.bytes,
+                    purpose: ended.address.role,
+                }),
+                armed: Some(proto::ArmedRowDeadline {
+                    at_micros: ended.armed.at_micros,
+                    event_id: Bytes::copy_from_slice(ended.armed.event_id.as_bytes()),
+                    edit_generation: Bytes::copy_from_slice(ended.armed.event_id.as_bytes()),
                 }),
             }).collect(),
         }),

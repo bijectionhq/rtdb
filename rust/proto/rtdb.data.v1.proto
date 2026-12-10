@@ -658,10 +658,24 @@ message Applied {
   // order, including zero deltas. A retained retry returns the original results.
   repeated AddResult adds = 5;
   repeated RowDeadlineEdited row_deadlines = 6;
+  // Every row deadline armed before the batch, fired or not, that ended
+  // because the batch removed its row: deleted it, erased its visible version
+  // or dropped its table. No deadline outlives its row. Each is listed once,
+  // at the first removal of its row, in mutation order. A retained retry
+  // returns the original list.
+  repeated RowDeadlineCancelled cancelled_deadlines = 9;
   // One 16-byte erasure id per erase in the selected arm, in ordinal order:
   // the batch position (8 bytes) then the erase's ordinal (4 bytes), big-endian,
   // then four zero bytes. erase_status answers for it.
   repeated bytes erasures = 7;
+}
+
+message RowDeadlineCancelled {
+  // The operation of the selected arm whose removal ended the deadline.
+  uint32 mutation_ordinal = 1;
+  RowDeadlineAddress address = 2;
+  // The deadline as it was armed.
+  ArmedRowDeadline armed = 3;
 }
 
 message AddResult {

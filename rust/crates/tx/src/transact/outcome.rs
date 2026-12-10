@@ -12,7 +12,7 @@ use crate::{
     adapter_request::{Evidence, Refusal, WindowSide},
     family::{self, array, cut, cut_of, entity_id, entity_id_of, fields, fields_of, iid_of, index, interval, interval_of,
         placement, placement_of, proto, required, table_of, table_ref, timestamp_of,
-        typed::{add_result, add_result_of, branch, branch_of, row_deadline, row_deadline_of}},
+        typed::{add_result, add_result_of, branch, branch_of, row_deadline, row_deadline_cancelled, row_deadline_cancelled_of, row_deadline_of}},
 };
 
 use super::*;
@@ -155,12 +155,13 @@ fn outcome_of(outcome: Option<proto::Outcome>) -> Result<Outcome> {
 fn evidence(evidence: &Evidence) -> Result<proto::AdapterEvidence> {
     use proto::adapter_evidence::Kind;
     let kind = match evidence {
-        Evidence::Applied { branch: applied, batch_digest, adds, row_deadlines, erasures } => Kind::Applied(proto::adapter_evidence::Applied {
+        Evidence::Applied { branch: applied, batch_digest, adds, row_deadlines, cancelled, erasures } => Kind::Applied(proto::adapter_evidence::Applied {
             branch: Some(branch(*applied)),
             batch_digest: Some(batch_digest.to_vec()),
             adds: adds.iter().map(add_result).collect(),
             row_deadlines: row_deadlines.iter().map(row_deadline).collect(),
             erasures: erasures.iter().map(|id| id.to_vec()).collect(),
+            cancelled: cancelled.iter().map(row_deadline_cancelled).collect(),
         }),
         Evidence::Refused(refusal) => Kind::Refused(adapter_refusal(refusal)?),
         Evidence::Validated { .. } | Evidence::Unrecorded(_) => {
@@ -178,6 +179,7 @@ fn evidence_of(evidence: proto::AdapterEvidence) -> Result<Evidence> {
             batch_digest: array(required(applied.batch_digest, "an applied batch's digest")?, "batch digest")?,
             adds: applied.adds.into_iter().map(add_result_of).collect::<Result<_>>()?,
             row_deadlines: applied.row_deadlines.into_iter().map(row_deadline_of).collect::<Result<_>>()?,
+            cancelled: applied.cancelled.into_iter().map(row_deadline_cancelled_of).collect::<Result<_>>()?,
             erasures: applied.erasures.into_iter().map(|id| array(id, "erasure id")).collect::<Result<_>>()?,
         },
         Kind::Refused(refusal) => Evidence::Refused(adapter_refusal_of(refusal)?),
@@ -282,9 +284,10 @@ pub(super) fn effect(effect: &Effect) -> proto::Effect {
             count: count.steps().iter().map(|(time, step)| proto::CountStep { time: Some(time.0), step: Some(*step) }).collect(),
         }),
         Effect::EraseIid { table, iid: erased } => Kind::EraseIid(message::EraseIid { table: Some(table_ref(table)), iid: iid(erased) }),
-        Effect::EraseVersions { table, id, iid: erased, versions } => Kind::EraseVersions(message::EraseVersions {
+        Effect::EraseVersions { table, id, iid: erased, versions, ends_visible } => Kind::EraseVersions(message::EraseVersions {
             table: Some(table_ref(table)), id: Some(entity_id(id)), iid: iid(erased),
             versions: versions.iter().map(|mark| proto::EraseMark { time: Some(mark.time.0), ordinal: Some(mark.ordinal) }).collect(),
+            ends_visible: Some(*ends_visible),
         }),
         Effect::Place { table, placement: class } => Kind::Place(message::Place { table: Some(table_ref(table)), placement: Some(placement(class)) }),
         Effect::DeletePlaced { table, id, iid: placed, valid } => Kind::DeletePlaced(message::DeletePlaced {
@@ -332,6 +335,7 @@ pub(super) fn effect_of(effect: proto::Effect) -> Result<Effect> {
             versions: erase.versions.into_iter().map(|mark| Ok(rtdb_fold_core::erasure::EraseMark {
                 time: timestamp_of(mark.time, "an erased version's time")?, ordinal: required(mark.ordinal, "an erased version's ordinal")?,
             })).collect::<Result<_>>()?,
+            ends_visible: required(erase.ends_visible, "whether an erase ends its row's visible version")?,
         },
         Kind::Place(place) => Effect::Place { table: table_of(place.table)?, placement: placement_of(place.placement)? },
         Kind::FamilyErase(family) => Effect::FamilyErase {
@@ -394,6 +398,7 @@ mod tests {
             Effect::EraseVersions {
                 table: table.clone(), id: EntityId::Integer(-3), iid: Iid([7; 16]),
                 versions: vec![rtdb_fold_core::erasure::EraseMark { time: Timestamp(4), ordinal: 1 }],
+                ends_visible: true,
             },
             Effect::Place { table: table.clone(), placement: PlacementClass::Group { name: "g".into(), column: "tenant".into() } },
             Effect::DeletePlaced { table: table.clone(), id: EntityId::Binary(vec![1]), iid: Iid([8; 16]), valid: Interval::ALL },
@@ -457,6 +462,11 @@ mod tests {
                 mutation_ordinal: 2,
                 address: RowDeadlineAddress { key: Key { table: TableRef::new("app", "t"), bytes: Bytes::from_static(b"row") }, role: "expiry".into() },
                 armed: Some(rtdb_log::deadline::row::Armed { at_micros: 9, event_id: uuid::Uuid::from_u128(5) }),
+            }],
+            cancelled: vec![crate::adapter_request::RowDeadlineCancelled {
+                mutation_ordinal: 1,
+                address: RowDeadlineAddress { key: Key { table: TableRef::new("app", "t"), bytes: Bytes::from_static(b"gone") }, role: "owner".into() },
+                armed: rtdb_log::deadline::row::Armed { at_micros: 7, event_id: uuid::Uuid::from_u128(6) },
             }],
             erasures: vec![[1; 16]],
         };

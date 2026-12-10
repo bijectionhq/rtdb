@@ -16,7 +16,7 @@
       ],
       "require": {
         "an awake restore re-indexes the restored pending fires": "row_deadlines::reconcile_timers\\(&self\\.registers, &self\\.pool, Db\\(database\\), &timers, &self\\.armed_by\\)\\.await\\?;\\s+self\\.registers\\.fired_dues\\(\\)\\.reconcile\\(&self\\.pool, Db\\(database\\), &pending\\)\\.await",
-        "the pool forgets every fired slot a settled write ended": "for due in ended \\{\\s+let timer = rtdb_fold_persisted::row_deadlines::RowDeadlineTimer::from\\(due\\);\\s+fired\\.forget\\(&self\\.pool, &crate::fired_dues::FiredDue \\{ db: Db\\(database\\), timer \\}\\)\\.await\\?;\\s+\\}"
+        "the pool forgets every fired slot a settled write ended": "for due in ended \\{\\s+let timer = rtdb_fold_persisted::row_deadlines::RowDeadlineTimer::from\\(due\\);\\s+let marker = DueMarker::of_row_deadline\\(self\\.pool\\.clone\\(\\), Db\\(database\\), &timer\\);\\s+let timers = self\\.registers\\.timers\\(\\);\\s+for invitation in timers\\.markers_of\\(&self\\.pool, &marker\\.id\\)\\.await\\? \\{\\s+timers\\.clear\\(&invitation\\)\\.await\\?;\\s+\\}\\s+fired\\.forget\\(&self\\.pool, &crate::fired_dues::FiredDue \\{ db: Db\\(database\\), timer \\}\\)\\.await\\?;\\s+\\}"
       }
     },
     {

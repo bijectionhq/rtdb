@@ -243,6 +243,8 @@ message Effect {
     optional EntityId id = 2;
     optional bytes iid = 3;
     repeated EraseMark versions = 4;
+    // Whether one of the versions is the row's visible one, so the erase removes the row.
+    optional bool ends_visible = 5;
   }
   message Place {
     optional TableRef table = 1;
@@ -327,6 +329,14 @@ message RowDeadlineEdited {
   optional ArmedDeadline armed = 3;
 }
 
+// A row deadline armed at the predecessor that operation `mutation_ordinal` cancelled by removing its row: a delete, an
+// erase of the row's visible version or a drop of its table.
+message RowDeadlineCancelled {
+  optional uint32 mutation_ordinal = 1;
+  optional RowDeadlineAddress address = 2;
+  optional ArmedDeadline armed = 3;
+}
+
 // Why an adapter submission was refused.
 message AdapterRefusal {
   message GuardVersion {
@@ -373,6 +383,7 @@ message AdapterEvidence {
     repeated AddResult adds = 3;
     repeated RowDeadlineEdited row_deadlines = 4;
     repeated bytes erasures = 5;
+    repeated RowDeadlineCancelled cancelled = 6;
   }
   oneof kind {
     Applied applied = 1;
@@ -1106,6 +1117,7 @@ message SubmitFrame {
     repeated AddResult adds = 3;
     repeated RowDeadlineEdited row_deadlines = 4;
     repeated bytes erasures = 5;
+    repeated RowDeadlineCancelled cancelled = 6;
   }
   // The batch commits only `writes`, the stage of the indexes operation `mutation`'s define adds or changes, and is
   // refused index_building (wave 46 I5).

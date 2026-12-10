@@ -1205,6 +1205,11 @@ impl DueReporter for CellDueReporter {
             let fired = self.registers.fired_dues();
             for due in ended {
                 let timer = rtdb_fold_persisted::row_deadlines::RowDeadlineTimer::from(due);
+                let marker = DueMarker::of_row_deadline(self.pool.clone(), Db(database), &timer);
+                let timers = self.registers.timers();
+                for invitation in timers.markers_of(&self.pool, &marker.id).await? {
+                    timers.clear(&invitation).await?;
+                }
                 fired.forget(&self.pool, &crate::fired_dues::FiredDue { db: Db(database), timer }).await?;
             }
             Ok(())

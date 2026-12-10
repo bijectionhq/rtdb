@@ -20,7 +20,7 @@ use super::state::View;
 use super::*;
 use crate::adapter::{BatchOutcome, Resolution, SubmitFrame, SubmitJudge};
 use super::frame::GrantedTime;
-use crate::adapter_request::{self as adapter, ChangeError, Evidence, Head, Predecessor, Refusal, RetainedReceipt, TableChanges, UnitVersion, VersionAt};
+use crate::adapter_request::{self as adapter, ChangeError, Evidence, Head, HeldDeadline, Predecessor, Refusal, RetainedReceipt, TableChanges, UnitVersion, VersionAt};
 use crate::typed::{cells, filter::Predicate, index::{self, Index, PlaceSeeks}, model::{self as typed, Defined, TableDef, TableName}};
 use crate::erased_units;
 use rtdb_fold_persisted::index::SectionKey;
@@ -35,6 +35,8 @@ pub(super) enum LoweredOp {
         id: EntityId,
         versions: Vec<EraseMark>,
         permit_digest: Option<[u8; 32]>,
+        /// Whether the row's visible version is among them, so the erase removes the row.
+        ends_visible: bool,
     },
     /// The units the selected arm's erases close, each marked in [`erased_units::marker_table`].
     CloseUnits(BTreeSet<Vec<u8>>),
@@ -83,6 +85,11 @@ pub(super) fn read_keys(
     }
     for unit in submit.put_units() {
         keys.insert(point(lineage_keys, &erased_units::marker_table(), &erased_units::marker_id(&unit)));
+    }
+    for (table, key) in submit.removable() {
+        keys.extend(deadline_ranges(&table, key.as_deref()).into_iter().map(|range| ReadKey::Seek {
+            table: rtdb_fold_persisted::row_deadlines::row_deadlines_table(), lo: range.0, hi: range.1,
+        }));
     }
     for guard in submit.all_guards() {
         match guard {
@@ -187,6 +194,9 @@ struct ViewPredecessor {
     /// Each staged index of a table the submission defines, by projection, with whether every live file at the head
     /// carries its section.
     covered: BTreeMap<(TableName, [u8; 32]), bool>,
+    /// The row deadlines armed at the head on each row a branch may remove (by key) and each table it may drop (no
+    /// key): the deadlines a removal cancels.
+    deadlines: BTreeMap<(TableName, Option<Vec<u8>>), Vec<HeldDeadline>>,
     root: bool,
 }
 
@@ -204,7 +214,7 @@ impl ViewPredecessor {
         };
         let mut predecessor = Self {
             head, key, receipt, definitions: BTreeMap::new(), rows: BTreeMap::new(), sought: BTreeMap::new(),
-            changes: BTreeMap::new(), unit_versions: Vec::new(), erased: BTreeMap::new(), covered: BTreeMap::new(),
+            changes: BTreeMap::new(), unit_versions: Vec::new(), erased: BTreeMap::new(), covered: BTreeMap::new(), deadlines: BTreeMap::new(),
             root: view.meta().ancestors().is_empty(),
         };
         if predecessor.receipt.is_some() {
@@ -249,6 +259,14 @@ impl ViewPredecessor {
                 }
             }
         }
+        let erased_rows = predecessor.unit_versions.iter().map(|version| (version.table.clone(), Some(version.row.key())));
+        let removable: BTreeSet<_> = submit.removable().into_iter().chain(erased_rows)
+            .filter(|(table, _)| predecessor.definitions.contains_key(table)).collect();
+        let held = all_read(removable.into_iter().map(|(table, key)| {
+            let held = held_deadlines(view, &table, key.as_deref())?;
+            Ok(((table, key), held))
+        }))?;
+        predecessor.deadlines.extend(held);
         let read_units = predecessor.rows.values().flatten().flat_map(|row| row.units.iter().cloned());
         for unit in submit.put_units().into_iter().chain(read_units) {
             if !predecessor.erased.contains_key(&unit) {
@@ -332,6 +350,45 @@ impl Predecessor for ViewPredecessor {
     fn covered(&self, table: &TableName, identity: &[u8; 32]) -> std::result::Result<bool, Refusal> {
         self.covered.get(&(table.clone(), *identity)).copied().ok_or(Refusal::EvidenceUnavailable)
     }
+
+    fn row_deadlines(&self, table: &TableName, key: Option<&[u8]>) -> std::result::Result<Vec<HeldDeadline>, Refusal> {
+        if !self.definitions.contains_key(table) { return Ok(Vec::new()); }
+        self.deadlines.get(&(table.clone(), key.map(<[u8]>::to_vec))).cloned().ok_or(Refusal::EvidenceUnavailable)
+    }
+}
+
+/// The folded deadline table's key ranges that hold the deadlines of the row at storage key `key` of `table`, with the
+/// markers that end them, or with no key every row's of `table`.
+fn deadline_ranges(table: &TableName, key: Option<&[u8]>) -> Vec<KeyRange> {
+    use rtdb_fold_persisted::row_deadlines::{folded_row_ranges, folded_table_range};
+    match key {
+        Some(key) => folded_row_ranges(&table.table_ref(), key).into_iter().collect(),
+        None => vec![folded_table_range(&table.table_ref())],
+    }
+}
+
+/// The row deadlines armed at the view's head on the row at `key` of `table`, or with no key on every row of `table`:
+/// the slots its folded entries leave live ([`rtdb_fold_persisted::row_deadlines::live_folded_slots`]), each read at the
+/// system time it was written. A fire changes no folded entry, so a fired, unclaimed deadline is among them.
+fn held_deadlines(view: &View<'_>, table: &TableName, key: Option<&[u8]>) -> Result<Vec<HeldDeadline>> {
+    use rtdb_fold_persisted::row_deadlines::{ROW_DEADLINE_VALUE_COLUMN, decode_folded_row_deadline, live_folded_slots, row_deadlines_table};
+    let folded = row_deadlines_table();
+    if !view.head.catalog().tables().any(|existing| *existing == folded) && !view.head.snapshot().contains_table(&folded) {
+        return Ok(Vec::new());
+    }
+    let mut entries = Vec::new();
+    for sought in seeks(view, &folded, deadline_ranges(table, key))? {
+        for (_, events) in sought {
+            let Some(StoredOperation::Put(cells)) = events.first().map(|event| &event.operation) else { continue };
+            let Some(rtdb_value::value::Value::Binary(bytes)) = cells.get(ROW_DEADLINE_VALUE_COLUMN) else { continue };
+            entries.push((events[0].system_from, decode_folded_row_deadline(bytes)?));
+        }
+    }
+    let table_ref = table.table_ref();
+    Ok(live_folded_slots(entries).into_iter()
+        .filter(|(row, _)| row.table == table_ref && key.is_none_or(|key| row.row_key == key))
+        .flat_map(|(row, slots)| slots.into_iter().map(move |(role, armed)| HeldDeadline { row_key: row.row_key.clone(), role, armed }))
+        .collect())
 }
 
 /// Whether every live file at the view's head carries the section of each index a table the submission defines stages,
@@ -630,7 +687,7 @@ fn carrying_versions(
 /// the versions of its own history that carry one of them, row by row, each as a tombstone over its own valid-time
 /// slice, and the end of each such row's `units` entries of those units. It closes no unit by marker: the issuer's
 /// ledger entry closed them for the whole family, and the member's own entry names them again.
-pub(super) fn resolution_ops(view: &View<'_>, units: &BTreeSet<[u8; 32]>) -> Result<Vec<LoweredOp>> {
+pub(super) fn resolution_ops(view: &View<'_>, units: &BTreeSet<[u8; 32]>, at: Timestamp) -> Result<Vec<LoweredOp>> {
     let definitions = definitions(view)?;
     let mut rows: BTreeMap<(TableName, Vec<u8>), (BTreeSet<VersionAt>, BTreeSet<Vec<u8>>)> = BTreeMap::new();
     for found in digest_versions(view, &definitions, units)? {
@@ -638,12 +695,23 @@ pub(super) fn resolution_ops(view: &View<'_>, units: &BTreeSet<[u8; 32]>) -> Res
         versions.insert(found.version);
         carried.extend(found.row.units.iter().filter(|unit| units.contains(&erased_units::UnitDigest::of(unit).0)).cloned());
     }
+    let rows = all_read(rows.into_iter().map(|((table, key), (versions, carried))| {
+        let table_ref = table.table_ref();
+        let iid = view.reads.entity_iid(&table_ref, &entity_id(&key))?;
+        let events = unmasked(view, &table_ref, view.reads.point(&table_ref, iid)?);
+        let ends_visible = events.iter()
+            .find(|event| matches!(event.operation, StoredOperation::Erase) || event.valid_time.contains(at))
+            .is_some_and(|event| matches!(event.operation, StoredOperation::Put(_))
+                && versions.contains(&VersionAt { system_from: event.system_from, ordinal: event.header().ordinal() }));
+        Ok((table, key, versions, carried, ends_visible))
+    }))?;
     let mut ops = Vec::with_capacity(rows.len() * 2);
-    for ((table, key), (versions, carried)) in rows {
+    for (table, key, versions, carried, ends_visible) in rows {
         ops.push(LoweredOp::EraseVersions {
             table: table.table_ref(), id: entity_id(&key),
             versions: versions.into_iter().map(|version| EraseMark { time: version.system_from, ordinal: version.ordinal }).collect(),
             permit_digest: None,
+            ends_visible,
         });
         for unit in carried {
             ops.push(LoweredOp::Row(RowEffect::Erase {
@@ -814,11 +882,12 @@ pub(super) fn lower(writes: &[adapter::Write], closed: &BTreeSet<Vec<u8>>, posit
                 ops.push(LoweredOp::Row(RowEffect::Delete { table: table.table_ref(), ids: vec![entity_id(key)], valid: None }));
                 entries(&mut ops, index::removal_entries(table, key, position, false, &BTreeSet::new()), None);
             }
-            adapter::Write::Erase { table, key, permit, units, versions, .. } => {
+            adapter::Write::Erase { table, key, permit, units, versions, ends_visible } => {
                 ops.push(LoweredOp::EraseVersions {
                     table: table.table_ref(), id: entity_id(key),
                     versions: versions.iter().map(|version| EraseMark { time: version.system_from, ordinal: version.ordinal }).collect(),
                     permit_digest: Some(*permit),
+                    ends_visible: *ends_visible,
                 });
                 entries(&mut ops, index::removal_entries(table, key, position, true, units), Some(*permit));
             }
@@ -864,7 +933,7 @@ pub(super) fn check_record(tx: &ResolvedTransact, head: Cut) -> Result<()> {
         return Err(invalid_record());
     }
     match frame.outcome() {
-        BatchOutcome::Writes { branch, writes, adds: added, row_deadlines, erasures } => {
+        BatchOutcome::Writes { branch, writes, adds: added, row_deadlines, cancelled, erasures } => {
             let ops = match branch {
                 adapter::Branch::Primary => submit.ops.as_slice(),
                 adapter::Branch::Alternative => &submit.alternative.as_ref().ok_or_else(invalid_record)?.on_false,
@@ -895,6 +964,17 @@ pub(super) fn check_record(tx: &ResolvedTransact, head: Cut) -> Result<()> {
                 }
             }
             if adds.next().is_some() || erased.next().is_some() || deadlines.next().is_some() {
+                return Err(invalid_record());
+            }
+            // Each cancelled deadline's row is one the frame's writes remove: deleted, its visible version erased, or its
+            // table dropped.
+            let removes = |table: &TableRef, key: &[u8]| writes.iter().any(|write| match write {
+                adapter::Write::Delete { table: removed, key: row } | adapter::Write::Erase { table: removed, key: row, ends_visible: true, .. } =>
+                    removed.table_ref() == *table && row.as_slice() == key,
+                adapter::Write::Drop(dropped) => dropped.table_ref() == *table,
+                adapter::Write::Erase { ends_visible: false, .. } | adapter::Write::Put { .. } | adapter::Write::Define { .. } => false,
+            });
+            if !cancelled.iter().all(|ended| removes(&ended.address.key.table, &ended.address.key.bytes)) {
                 return Err(invalid_record());
             }
             // Each row the frame puts (0), deletes (1) or erases (2) is exactly a row effect; declarations add metadata.

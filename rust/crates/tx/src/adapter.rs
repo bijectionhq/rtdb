@@ -4,8 +4,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use {rtdb_budget::kernel::Digest, rtdb_value::coord::Version};
 use rtdb_value::timestamp::Timestamp;
-use crate::adapter_request::{erasure_id, AddResult, BoundedAdd, Branch, ChangeError, Condition, Guard, Head, Instant, Lineage, Mutation, Overflow, Predecessor, PutRow, Recorded, Refusal, RetainedReceipt, RowDeadlineEdit, RowDeadlineEdited, Submit, TableChanges, Term, VersionAt, Write};
-use crate::typed::{cells, filter::Predicate, model::{expiry_live_at, held_table, hold_unit, ColumnType, Defined, IndexDef, Row, TableDef, TableName, ValidTime, Value}};
+use crate::adapter_request::{erasure_id, AddResult, BoundedAdd, Branch, ChangeError, Condition, Guard, Head, Instant, Key, Lineage, Mutation, Overflow, Predecessor, PutRow, Recorded, Refusal, RetainedReceipt, RowDeadlineAddress, RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited, Submit, TableChanges, Term, VersionAt, Write};
+use crate::typed::{cells, filter::Predicate, model::{expiry_live_at, held_table, hold_unit, ColumnType, Defined, Row, TableDef, TableName, ValidTime, Value}};
 use rtdb_format::place::row_key;
 use sha2::{Digest as _, Sha256};
 
@@ -21,7 +21,15 @@ pub use frame::SubmitFrame;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum BatchOutcome {
-    Writes { branch: Branch, writes: Vec<Write>, adds: Vec<AddResult>, row_deadlines: Vec<RowDeadlineEdited>, erasures: Vec<[u8; 16]> },
+    Writes {
+        branch: Branch,
+        writes: Vec<Write>,
+        adds: Vec<AddResult>,
+        row_deadlines: Vec<RowDeadlineEdited>,
+        /// The row deadlines its removals cancelled, in the order of the removals.
+        cancelled: Vec<RowDeadlineCancelled>,
+        erasures: Vec<[u8; 16]>,
+    },
     Refused(Refusal),
     /// The batch commits only `writes`, the stage of the indexes operation `mutation`'s define adds or changes, and is
     /// answered `IndexBuilding` (wave 46 I5): none of its own writes is applied.
@@ -530,6 +538,46 @@ fn append<V: Predecessor>(overlay: &mut Overlay<'_, V>, writes: &mut Vec<Write>,
     Ok(())
 }
 
+/// The row deadlines a batch's removals cancel (NoDeadlineOutlivesItsRow): each deadline armed at the predecessor on a
+/// row the batch deletes, whose visible version it erases, or whose table it drops, reported once, at the first removal
+/// of its row. A batch's removals take effect before its own deadline edits, so what it arms itself stands, and a
+/// deadline armed on a row absent at the commit is refused ([`Refusal::RowAbsent`]).
+#[derive(Default)]
+struct Cancellations {
+    rows: BTreeSet<(TableName, Vec<u8>)>,
+    tables: BTreeSet<TableName>,
+    cancelled: Vec<RowDeadlineCancelled>,
+}
+
+impl Cancellations {
+    /// Records what `write`, of operation `mutation`, removes.
+    fn removes(&mut self, view: &impl Predecessor, mutation: u32, write: &Write) -> Result<(), Refusal> {
+        match write {
+            Write::Delete { table, key } | Write::Erase { table, key, ends_visible: true, .. } => {
+                if self.tables.contains(table) || !self.rows.insert((table.clone(), key.clone())) { return Ok(()); }
+                self.cancel(view.row_deadlines(table, Some(key))?, mutation, table);
+            }
+            Write::Drop(table) => {
+                if !self.tables.insert(table.clone()) { return Ok(()); }
+                let held = view.row_deadlines(table, None)?.into_iter()
+                    .filter(|held| !self.rows.contains(&(table.clone(), held.row_key.clone())))
+                    .collect();
+                self.cancel(held, mutation, table);
+            }
+            Write::Erase { ends_visible: false, .. } | Write::Put { .. } | Write::Define { .. } => {}
+        }
+        Ok(())
+    }
+
+    fn cancel(&mut self, held: Vec<crate::adapter_request::HeldDeadline>, mutation: u32, table: &TableName) {
+        self.cancelled.extend(held.into_iter().map(|held| RowDeadlineCancelled {
+            mutation_ordinal: mutation,
+            address: RowDeadlineAddress { key: Key { table: table.table_ref(), bytes: held.row_key.into() }, role: held.role },
+            armed: held.armed,
+        }));
+    }
+}
+
 /// Refuses `Erased` for a put of operation `mutation` that carries a unit this batch's own erases close, in either
 /// order, or one an erase ordered at or before the predecessor closed ([`crate::erased_units`]).
 fn unerased(view: &impl Predecessor, closing: &BTreeSet<Vec<u8>>, write: &Write, mutation: usize) -> Result<(), Refusal> {
@@ -559,6 +607,7 @@ fn materialize<'v, V: Predecessor>(
     }
     let mut adds = Vec::new();
     let mut row_deadlines = Vec::new();
+    let mut cancellations = Cancellations::default();
     let mut erasures = Vec::new();
     for (mutation, op) in ops.iter().enumerate() {
         let ordinal = u32::try_from(mutation).map_err(|_| Refusal::InvalidMutation { mutation })?;
@@ -674,6 +723,7 @@ fn materialize<'v, V: Predecessor>(
         }
         for write in emitted {
             unerased(view, &closing, &write, mutation)?;
+            cancellations.removes(view, ordinal, &write)?;
             append(&mut overlay, &mut writes, write)?;
         }
     }
@@ -687,7 +737,7 @@ fn materialize<'v, V: Predecessor>(
         };
         if !present { return Err(Refusal::RowAbsent { mutation: edit.mutation_ordinal as usize }); }
     }
-    Ok(BatchOutcome::Writes { branch, writes, adds, row_deadlines, erasures })
+    Ok(BatchOutcome::Writes { branch, writes, adds, row_deadlines, cancelled: cancellations.cancelled, erasures })
 }
 
 /// SHA-256 of the submission's `rtdb.tx.Submit` message, which has one encoding, under its domain tag.

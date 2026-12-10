@@ -14,7 +14,7 @@ use super::{array, invalid, narrow, proto, required, table_of, table_ref, unboxe
 use crate::adapter_request::{
     AddResult, Alternative, AssertionGroup, BoundedAdd, BoundedAddGroup, Branch, Condition, EraseUnits, Guard,
     HistoryWindow, Hold, Instant, Key, Lineage, Mutation, Overflow, PutRow, RowDeadlineAddress,
-    RowDeadlineEdit, RowDeadlineEdited, Submit, Term, VersionAt, Write,
+    RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited, Submit, Term, VersionAt, Write,
 };
 use crate::typed::{
     filter::{Column, Compare, Filter, Keyset, KeysetSide, OrderKey, Predicate, ValidSelect},
@@ -676,6 +676,28 @@ pub(crate) fn row_deadline_of(edited: proto::RowDeadlineEdited) -> Result<RowDea
             at_micros: required(armed.at_micros, "an armed deadline's instant")?,
             event_id: uuid::Uuid::from_bytes(array(required(armed.event_id, "an armed deadline's event id")?, "event id")?),
         })).transpose()?,
+    })
+}
+
+pub(crate) fn row_deadline_cancelled(cancelled: &RowDeadlineCancelled) -> proto::RowDeadlineCancelled {
+    proto::RowDeadlineCancelled {
+        mutation_ordinal: Some(cancelled.mutation_ordinal),
+        address: Some(row_deadline_address(&cancelled.address)),
+        armed: Some(proto::ArmedDeadline {
+            at_micros: Some(cancelled.armed.at_micros), event_id: Some(cancelled.armed.event_id.as_bytes().to_vec()),
+        }),
+    }
+}
+
+pub(crate) fn row_deadline_cancelled_of(cancelled: proto::RowDeadlineCancelled) -> Result<RowDeadlineCancelled> {
+    let armed = required(cancelled.armed, "a cancelled deadline's schedule")?;
+    Ok(RowDeadlineCancelled {
+        mutation_ordinal: required(cancelled.mutation_ordinal, "a cancelled deadline's mutation ordinal")?,
+        address: row_deadline_address_of(cancelled.address)?,
+        armed: rtdb_log::deadline::row::Armed {
+            at_micros: required(armed.at_micros, "a cancelled deadline's instant")?,
+            event_id: uuid::Uuid::from_bytes(array(required(armed.event_id, "a cancelled deadline's event id")?, "event id")?),
+        },
     })
 }
 

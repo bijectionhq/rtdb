@@ -906,7 +906,7 @@ pub async fn rebuild_census(
 pub async fn folded_row_deadlines(
     head: &crate::HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, cut: Cut,
 ) -> Result<BTreeMap<crate::row_deadlines::RowAddress, BTreeMap<String, rtdb_log::deadline::row::Armed>>> {
-    use crate::row_deadlines::{FoldedRowDeadline, ROW_DEADLINE_VALUE_COLUMN, decode_folded_row_deadline, row_deadlines_table};
+    use crate::row_deadlines::{ROW_DEADLINE_VALUE_COLUMN, decode_folded_row_deadline, live_folded_slots, row_deadlines_table};
 
     let table = row_deadlines_table();
     if !head.catalog().tables().any(|existing| *existing == table) && !head.snapshot().contains_table(&table) {
@@ -916,8 +916,7 @@ pub async fn folded_row_deadlines(
     let head = head.with_lineage_erasures(Arc::clone(&masks));
     let resident = head.make_resident(std::slice::from_ref(&table)).await?;
     let reader = Reader::history(&resident, storage, Arc::clone(memory))?;
-    let mut armed: BTreeMap<(crate::row_deadlines::RowAddress, String), (Timestamp, rtdb_log::deadline::row::Armed)> = BTreeMap::new();
-    let mut cleared: BTreeMap<crate::row_deadlines::RowAddress, Timestamp> = BTreeMap::new();
+    let mut entries = Vec::new();
     let mut spans = vec![(0u128, u128::MAX)];
     while let Some((lower, upper)) = spans.pop() {
         let mut events = Vec::new();
@@ -950,29 +949,24 @@ pub async fn folded_row_deadlines(
             if !event.valid_time.contains(cut.system_time) { continue; }
             let StoredOperation::Put(cells) = &event.operation else { continue; };
             let Some(Value::Binary(bytes)) = cells.get(ROW_DEADLINE_VALUE_COLUMN) else { continue; };
-            match decode_folded_row_deadline(bytes)? {
-                FoldedRowDeadline::Armed { row, role, armed: slot } => {
-                    armed.insert((row, role), (event.system_from, slot));
-                }
-                FoldedRowDeadline::Cleared(row) => {
-                    cleared.entry(row)
-                        .and_modify(|existing| *existing = (*existing).max(event.system_from))
-                        .or_insert(event.system_from);
-                }
-            }
+            entries.push((event.system_from, decode_folded_row_deadline(bytes)?));
         }
     }
-    let mut rows: BTreeMap<crate::row_deadlines::RowAddress, BTreeMap<String, rtdb_log::deadline::row::Armed>> = BTreeMap::new();
-    for ((row, role), (armed_at, slot)) in armed {
-        if cleared.get(&row).is_some_and(|deleted_at| *deleted_at >= armed_at) { continue; }
-        if head.catalog().retirement(&row.table).is_some() { continue; }
-        if head.meta.definition_at(&row.table, cut.system_time).is_some_and(|def| def.dropped) { continue; }
+    let armed_at: BTreeMap<_, _> = entries.iter().filter_map(|(at, entry)| match entry {
+        crate::row_deadlines::FoldedRowDeadline::Armed { row, role, .. } => Some(((row.clone(), role.clone()), *at)),
+        _ => None,
+    }).collect();
+    let mut rows = live_folded_slots(entries);
+    // A removal no write decided (a retired or dropped table, a version an erase ledger masks) ends the slots armed
+    // before it too.
+    rows.retain(|row, slots| {
+        if head.catalog().retirement(&row.table).is_some() { return false; }
+        if head.meta.definition_at(&row.table, cut.system_time).is_some_and(|def| def.dropped) { return false; }
         let row_iid = head.snapshot().iids(&row.table).of(&EntityId::Binary(row.row_key.clone()));
-        if masks.table(&row.table).and_then(|erased| erased.t_e(row_iid)).is_some_and(|t_e| t_e >= armed_at) {
-            continue;
-        }
-        rows.entry(row).or_default().insert(role, slot);
-    }
+        let masked = masks.table(&row.table).and_then(|erased| erased.t_e(row_iid));
+        slots.retain(|role, _| !masked.is_some_and(|t_e| armed_at.get(&(row.clone(), role.clone())).is_some_and(|at| t_e >= *at)));
+        !slots.is_empty()
+    });
     Ok(rows)
 }
 

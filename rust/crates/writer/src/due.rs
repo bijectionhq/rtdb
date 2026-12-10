@@ -581,8 +581,8 @@ pub trait DueReporter: Send + Sync {
         Box::pin(async { Ok(()) })
     }
 
-    /// Tells the pool that a settled append of `database` ended these fired slots (claimed, re-armed or cleared with
-    /// their row), each as the deadline it was armed as, so the pool's fired-unclaimed index forgets them.
+    /// Tells the pool that a settled append of `database` ended these fired slots or removed these armed deadlines
+    /// with their rows, so the pool clears their invitations and fired entries.
     fn row_deadlines_ended<'a>(
         &'a self,
         _database: Uuid,

@@ -242,7 +242,7 @@ fn an_erase_only_submit_s_own_change_entries_and_held_copies_leave_a_suspension_
         table, valid: Interval::ALL, cells: StructFields::from([("_id".into(), Value::Utf8("a".into()))]),
     };
     let erased = Effect::EraseVersions {
-        table: notes.table_ref(), id: EntityId::Binary(vec![1]), iid: rtdb_value::id::Iid::default(), versions: Vec::new(),
+        table: notes.table_ref(), id: EntityId::Binary(vec![1]), iid: rtdb_value::id::Iid::default(), versions: Vec::new(), ends_visible: true,
     };
     let copies = || vec![
         erased.clone(), put(Index::Changes.of(&notes)), put(held.table.table_ref()), put(Index::Units.of(&held.table)),
@@ -276,6 +276,7 @@ fn only_erasure_effects_leave_a_suspension_unbroken() {
         id: EntityId::Binary(vec![1]),
         iid: rtdb_value::id::Iid([1; 16]),
         versions: Vec::new(),
+        ends_visible: false,
     }));
     assert!(crate::log_entry::effect_commits_beyond_erasure(&Effect::Delete {
         table: table(),
@@ -358,7 +359,6 @@ async fn a_claim_basis_above_the_head_needs_reads_across_shards_below_the_decisi
     assert_eq!(state::claim_cut(&restored, &reads, cut, basis(5))?.basis, basis(5), "5 itself is not undone");
     Ok(())
 }
-
 /// `retaining_places` marks a share's receipt elsewhere exactly when the applying shard does not own the transaction's
 /// anchor, and never otherwise: on every effect path it keeps (a placement declaration, a row erase, an erase scope, a
 /// census index over a home table) the flag is false while the anchor is owned, whatever else the share drops; a mark the
@@ -421,7 +421,7 @@ fn a_record_writing_a_typed_table_reads_the_registry_and_each_written_row_s_hist
     let keys = state.index_reads(&tx(vec![Effect::Delete { table: typed.clone(), id: id.clone(), valid: Interval::ALL }]));
     let iid = head.snapshot().row_iid(&typed, &id, None)?;
     assert_eq!(keys, BTreeSet::from([ReadKey::Point { table: typed.clone(), iid }, super::db_writer::whole_table(&crate::typed::cells::definitions())]));
-    let erased = Effect::EraseVersions { table: typed, id, iid, versions: Vec::new() };
+    let erased = Effect::EraseVersions { table: typed, id, iid, versions: Vec::new(), ends_visible: true };
     assert!(state.index_reads(&tx(vec![erased])).is_empty(), "an erase by unit stages no event");
     let plain = Effect::Erase { table: TableRef::new("public", "docs"), id: EntityId::String("a".into()) };
     assert!(state.index_reads(&tx(vec![plain])).is_empty(), "a table that is not typed derives no entry");
@@ -463,5 +463,40 @@ fn a_retention_only_record_gates_no_grant_and_is_folded_on_shards() -> Result<()
     let empty = entry_of(Metadata::default())?;
     assert!(!crate::log_entry::gates_shard_grants(&empty)?);
     assert!(!crate::log_entry::folds_on_shards(&empty)?, "a transaction with no global effect ships nothing");
+    Ok(())
+}
+
+#[test]
+fn every_removal_kind_of_a_typed_row_is_one_row_removal_and_nothing_else_is() -> Result<()> {
+    use rtdb_fold_persisted::row_deadlines::RowAddress;
+    use rtdb_fold_core::erasure::EraseMark;
+    let typed = TableRef::new("app", "orders");
+    let plain = TableRef::new("public", "orders");
+    let id = |key: &[u8]| EntityId::Binary(key.to_vec());
+    let now = Timestamp(100);
+    let cut = Cut { basis: Basis::new([1; 16], 7), system_time: now };
+    let open = Interval::new(now, Timestamp::MAX)?;
+    let effects = vec![
+        Effect::Delete { table: typed.clone(), id: id(b"sql"), valid: open },
+        Effect::DeletePlaced { table: typed.clone(), id: id(b"placed"), iid: rtdb_value::id::Iid::default(), valid: Interval::new(Timestamp(50), Timestamp::MAX)? },
+        Effect::Erase { table: typed.clone(), id: id(b"erased") },
+        Effect::EraseVersions { table: typed.clone(), id: id(b"visible"), iid: rtdb_value::id::Iid::default(), versions: Vec::<EraseMark>::new(), ends_visible: true },
+        Effect::EraseVersions { table: typed.clone(), id: id(b"history"), iid: rtdb_value::id::Iid::default(), versions: Vec::new(), ends_visible: false },
+        Effect::Delete { table: typed.clone(), id: id(b"bounded"), valid: Interval::new(now, Timestamp(200))? },
+        Effect::Delete { table: typed.clone(), id: id(b"future"), valid: Interval::new(Timestamp(150), Timestamp::MAX)? },
+        Effect::Delete { table: plain.clone(), id: id(b"sql"), valid: open },
+    ];
+    let removals = super::db_writer::row_removals(cut, &Metadata::default(), &effects);
+    let row = |key: &[u8]| RowAddress { table: typed.clone(), row_key: key.to_vec() };
+    assert_eq!(removals.rows, [row(b"sql"), row(b"placed"), row(b"erased"), row(b"visible")].into());
+    assert!(removals.tables.is_empty());
+
+    let mut metadata = Metadata::default();
+    metadata.define(typed.clone(), BranchTable { dropped: true, generation: 3, ..BranchTable::default() });
+    metadata.define(TableRef::new("app", "recreated"), BranchTable { generation: 7, ..BranchTable::default() });
+    metadata.define(TableRef::new("app", "evolved"), BranchTable { generation: 3, ..BranchTable::default() });
+    metadata.define(plain.clone(), BranchTable { dropped: true, generation: 7, ..BranchTable::default() });
+    let removals = super::db_writer::row_removals(cut, &metadata, &[]);
+    assert_eq!(removals.tables, [typed, TableRef::new("app", "recreated")].into(), "a drop, and a drop the record redefines after");
     Ok(())
 }

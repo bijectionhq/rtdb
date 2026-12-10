@@ -1,4 +1,4 @@
-use std::{collections::BTreeMap, ops::Range, sync::{Arc, atomic::{AtomicU64, Ordering}}};
+use std::{collections::{BTreeMap, BTreeSet}, ops::Range, sync::{Arc, atomic::{AtomicU64, Ordering}}};
 
 use bytes::Bytes;
 use rtdb_budget::memory::MemoryBudget;
@@ -13,7 +13,7 @@ use uuid::Uuid;
 
 use crate::cow_tree::{self, AllocatedPageStore, Edit, NoSummary, PageReader};
 
-const ROW_DEADLINE_INDEX_FORMAT: u32 = 3;
+const ROW_DEADLINE_INDEX_FORMAT: u32 = 4;
 
 /// One armed row-deadline slot as the due runner arms it (binding Amendment 7): the row's table and
 /// key, the deadline role, its Store-microsecond time, and the event id it fires under.
@@ -27,8 +27,12 @@ pub struct RowDeadlineTimer {
     pub event_id: Uuid,
 }
 
-/// The folded system table storing per-row deadline edits and row-delete clear markers so
-/// row-deadline slots rewind with their rows on an in-place restore.
+/// The folded system table storing per-row deadline edits and the removal markers of rows and tables, so row-deadline
+/// slots rewind with their rows on an in-place restore and a decision reads the deadlines a removal cancels.
+///
+/// Its keys are byte keys in the order of a row's place in the deadline indexes ([`row_prefix`]): a table's marker
+/// ([`table_prefix`]), then each row's marker and, after it, each of the row's slots by role. So one row's entries, and
+/// one table's, are each one contiguous key range ([`folded_row_ranges`], [`folded_table_range`]).
 pub fn row_deadlines_table() -> TableRef {
     TableRef::new(rtdb_fold_core::temporal::time_map::SCHEMA, "row_deadlines")
 }
@@ -36,45 +40,110 @@ pub fn row_deadlines_table() -> TableRef {
 pub const ROW_DEADLINE_COLUMNS: [&str; 2] = ["_id", "v"];
 pub const ROW_DEADLINE_VALUE_COLUMN: &str = "v";
 
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
-struct FoldedSlotKey {
-    row: RowAddress,
-    role: String,
-}
-
+/// One entry of the folded row-deadline table.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub enum FoldedRowDeadline {
+    /// The slot `role` of `row` armed at the entry's system time; a cancel deletes it.
     Armed { row: RowAddress, role: String, armed: Armed },
+    /// `row` was removed at the entry's system time: every slot armed before then is gone.
     Cleared(RowAddress),
+    /// `table` was dropped at the entry's system time: every slot of its rows armed before then is gone.
+    TableCleared(TableRef),
 }
 
-pub fn row_deadline_slot_id(row: &RowAddress, role: &str) -> Result<EntityId> {
-    let key = encode_envelope(ROW_DEADLINE_INDEX_FORMAT, &FoldedSlotKey { row: row.clone(), role: role.to_owned() })?;
-    Ok(EntityId::Binary(key))
+/// The rows a decided write removes (NoDeadlineOutlivesItsRow): each row it deletes or whose visible version it erases,
+/// and each table it drops, every row of which it removes. Every row deadline on a removed row ends in the same
+/// decision: each index stages its removal before the write's own deadline edits.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct RowRemovals {
+    pub rows: BTreeSet<RowAddress>,
+    pub tables: BTreeSet<TableRef>,
+}
+
+impl RowRemovals {
+    pub fn is_empty(&self) -> bool { self.rows.is_empty() && self.tables.is_empty() }
+
+    /// Whether `row` is removed, alone or with its table.
+    pub fn removes(&self, row: &RowAddress) -> bool { self.rows.contains(row) || self.tables.contains(&row.table) }
+}
+
+/// The folded-table key of the slot `role` of `row`: after the row's marker, by role.
+fn folded_slot_key(row: &RowAddress, role: &str) -> Vec<u8> {
+    let mut key = row_prefix(row);
+    key.extend_from_slice(role.as_bytes());
+    key
+}
+
+pub fn row_deadline_slot_id(row: &RowAddress, role: &str) -> EntityId { EntityId::Binary(folded_slot_key(row, role)) }
+
+fn folded_cells(id: Vec<u8>, entry: &FoldedRowDeadline) -> Result<StructFields<Value>> {
+    let value = encode_envelope(ROW_DEADLINE_INDEX_FORMAT, entry)?;
+    Ok(StructFields::from([
+        ("_id".to_owned(), EntityId::Binary(id).as_value()),
+        (ROW_DEADLINE_VALUE_COLUMN.to_owned(), Value::Binary(value)),
+    ]))
 }
 
 pub fn row_deadline_armed_cells(row: &RowAddress, role: &str, armed: Armed) -> Result<StructFields<Value>> {
-    let id = row_deadline_slot_id(row, role)?;
-    let value = encode_envelope(ROW_DEADLINE_INDEX_FORMAT, &FoldedRowDeadline::Armed {
-        row: row.clone(), role: role.to_owned(), armed,
-    })?;
-    Ok(StructFields::from([
-        ("_id".to_owned(), id.as_value()),
-        (ROW_DEADLINE_VALUE_COLUMN.to_owned(), Value::Binary(value)),
-    ]))
+    folded_cells(folded_slot_key(row, role), &FoldedRowDeadline::Armed { row: row.clone(), role: role.to_owned(), armed })
 }
 
+/// The marker of `row`'s removal, keyed ahead of every slot of the row.
 pub fn row_deadline_cleared_cells(row: &RowAddress) -> Result<StructFields<Value>> {
-    let id = row_deadline_slot_id(row, "")?;
-    let value = encode_envelope(ROW_DEADLINE_INDEX_FORMAT, &FoldedRowDeadline::Cleared(row.clone()))?;
-    Ok(StructFields::from([
-        ("_id".to_owned(), id.as_value()),
-        (ROW_DEADLINE_VALUE_COLUMN.to_owned(), Value::Binary(value)),
-    ]))
+    folded_cells(row_prefix(row), &FoldedRowDeadline::Cleared(row.clone()))
+}
+
+/// The marker of `table`'s drop, keyed ahead of every row of the table.
+pub fn row_deadline_table_cleared_cells(table: &TableRef) -> Result<StructFields<Value>> {
+    folded_cells(table_prefix(table), &FoldedRowDeadline::TableCleared(table.clone()))
 }
 
 pub fn decode_folded_row_deadline(bytes: &[u8]) -> Result<FoldedRowDeadline> {
     decode_envelope(ROW_DEADLINE_INDEX_FORMAT, bytes)
+}
+
+/// The folded-table key ranges holding `row`'s slots and the markers that end them: its table's marker, and the row's
+/// marker with every slot of the row.
+pub fn folded_row_ranges(table: &TableRef, row_key: &[u8]) -> [(Vec<u8>, Vec<u8>); 2] {
+    let marker = table_prefix(table);
+    let mut after_marker = marker.clone();
+    after_marker.push(0);
+    let start = row_prefix(&RowAddress { table: table.clone(), row_key: row_key.to_vec() });
+    let mut end = start.clone();
+    *end.last_mut().expect("a row prefix ends with its terminator") = 1;
+    [(marker, after_marker), (start, end)]
+}
+
+/// The folded-table key range holding every entry of `table`: its marker, and every row's marker and slots.
+pub fn folded_table_range(table: &TableRef) -> (Vec<u8>, Vec<u8>) {
+    let start = table_prefix(table);
+    let mut end = start.clone();
+    *end.last_mut().expect("a table prefix ends with its terminator") = 1;
+    (start, end)
+}
+
+/// The slots live in folded entries, each read at the system time it was written: an armed slot stays unless its row's
+/// or its table's removal marker was written after it. A removal and an arm of one batch share its time, and a batch's
+/// removals take effect before its own edits, so the arm stays. Each `(row, role)` entry is the latest visible one.
+pub fn live_folded_slots(
+    entries: impl IntoIterator<Item = (Timestamp, FoldedRowDeadline)>,
+) -> BTreeMap<RowAddress, BTreeMap<String, Armed>> {
+    let mut armed = Vec::new();
+    let mut rows: BTreeMap<RowAddress, Timestamp> = BTreeMap::new();
+    let mut tables: BTreeMap<TableRef, Timestamp> = BTreeMap::new();
+    for (at, entry) in entries {
+        match entry {
+            FoldedRowDeadline::Armed { row, role, armed: slot } => armed.push((at, row, role, slot)),
+            FoldedRowDeadline::Cleared(row) => { rows.entry(row).and_modify(|time| *time = (*time).max(at)).or_insert(at); }
+            FoldedRowDeadline::TableCleared(table) => { tables.entry(table).and_modify(|time| *time = (*time).max(at)).or_insert(at); }
+        }
+    }
+    let mut live: BTreeMap<RowAddress, BTreeMap<String, Armed>> = BTreeMap::new();
+    for (at, row, role, slot) in armed {
+        let removed = rows.get(&row).into_iter().chain(tables.get(&row.table)).any(|removed| *removed > at);
+        if !removed { live.entry(row).or_default().insert(role, slot); }
+    }
+    live
 }
 
 /// Deterministic replacement event identity derived from an in-place restore marker `(restore_at, cap_position)`.
@@ -210,9 +279,7 @@ pub struct FiredKey(Vec<u8>);
 
 impl FiredKey {
     fn new(row: &RowAddress, position: FiredPosition) -> Self {
-        let mut key = table_prefix(&row.table);
-        escape_into(&mut key, &row.row_key);
-        key.extend_from_slice(&[0, 0]);
+        let mut key = row_prefix(row);
         key.extend_from_slice(&position.key());
         Self(key)
     }
@@ -237,6 +304,21 @@ fn table_prefix(table: &TableRef) -> Vec<u8> {
         key.extend_from_slice(&[0, 0]);
     }
     key
+}
+
+/// A row's place in every deadline index: its table's prefix, then its escaped row key and a terminator. One table's
+/// rows are one contiguous range of these keys, and no row's prefix is a prefix of another row's.
+fn row_prefix(row: &RowAddress) -> Vec<u8> {
+    let mut key = table_prefix(&row.table);
+    escape_into(&mut key, &row.row_key);
+    key.extend_from_slice(&[0, 0]);
+    key
+}
+
+/// The slot-index key range of every row of `table`.
+fn table_rows(table: &TableRef) -> Range<Vec<u8>> {
+    let (start, end) = folded_table_range(table);
+    start..end
 }
 
 /// The rows a reader of pending dues asks for: one table's row keys in `[start, end)`, or, with no table, those keys
@@ -413,8 +495,7 @@ impl<'a> RowDeadlineIndex<'a> {
             let complete = rows.len() < PAGE;
             start = rows.last().map_or_else(Vec::new, |row| strictly_after(row.key.clone()));
             for row in rows {
-                let address: RowAddress = decode_envelope(ROW_DEADLINE_INDEX_FORMAT, &row.key)?;
-                let slots: Slots = decode_envelope(ROW_DEADLINE_INDEX_FORMAT, &row.value)?;
+                let (address, slots): (RowAddress, Slots) = decode_envelope(ROW_DEADLINE_INDEX_FORMAT, &row.value)?;
                 for (role, armed) in slots.armed() {
                     visit(RowDeadlineTimer {
                         table: address.table.clone(), row_key: address.row_key.clone(), role: role.to_owned(),
@@ -440,8 +521,7 @@ impl<'a> RowDeadlineIndex<'a> {
             let complete = rows.len() < PAGE;
             start = rows.last().map_or_else(Vec::new, |row| strictly_after(row.key.clone()));
             for row in rows {
-                let address: RowAddress = decode_envelope(ROW_DEADLINE_INDEX_FORMAT, &row.key)?;
-                let slots: Slots = decode_envelope(ROW_DEADLINE_INDEX_FORMAT, &row.value)?;
+                let (address, slots): (RowAddress, Slots) = decode_envelope(ROW_DEADLINE_INDEX_FORMAT, &row.value)?;
                 if !slots.is_empty() {
                     out.insert(address, slots);
                 }
@@ -452,13 +532,44 @@ impl<'a> RowDeadlineIndex<'a> {
 
     pub async fn slots(&self, roots: RowDeadlineRoots, row: &RowAddress) -> Result<Slots> {
         let Some(root) = self.pages.root(roots.slots).await? else { return Ok(Slots::default()) };
-        self.read_slots(&root, &slot_key(row)?).await
+        self.read_slots(&root, &slot_key(row)).await
     }
 
     async fn read_slots(&self, root: &RootRef, key: &[u8]) -> Result<Slots> {
         let range = key.to_vec()..strictly_after(key.to_vec());
         let rows = cow_tree::scan(&self.pages, root, range, self.memory).await?;
-        rows.first().map_or_else(|| Ok(Slots::default()), |row| decode_envelope(ROW_DEADLINE_INDEX_FORMAT, &row.value))
+        rows.first().map_or_else(|| Ok(Slots::default()), |row| {
+            let (_, slots): (RowAddress, Slots) = decode_envelope(ROW_DEADLINE_INDEX_FORMAT, &row.value)?;
+            Ok(slots)
+        })
+    }
+
+    /// The one removal of row deadlines (NoDeadlineOutlivesItsRow): every row `removals` removes that holds a slot at
+    /// `roots`, each with no slot left, which a write stages before its own deadline edits ([`Self::stage_rows_ending`]
+    /// then ends their fired slots too). A dropped table's rows are read from its one contiguous key range.
+    pub async fn removed(
+        &self, roots: RowDeadlineRoots, removals: &RowRemovals,
+    ) -> Result<(BTreeMap<RowAddress, Slots>, Vec<RowDeadlineTimer>)> {
+        let mut removed: BTreeMap<RowAddress, Slots> = removals.rows.iter().map(|row| (row.clone(), Slots::default())).collect();
+        let Some(root) = self.pages.root(roots.slots).await? else { return Ok((removed, Vec::new())) };
+        for table in &removals.tables {
+            let mut rows = Vec::new();
+            cow_tree::visit(&self.pages, &root, table_rows(table), &|_| true, self.memory, |row| {
+                let (address, _): (RowAddress, Slots) = decode_envelope(ROW_DEADLINE_INDEX_FORMAT, &row.value)?;
+                rows.push(address);
+                Ok(true)
+            }).await?;
+            removed.extend(rows.into_iter().map(|row| (row, Slots::default())));
+        }
+        let mut armed = Vec::new();
+        for row in removed.keys() {
+            let slots = self.read_slots(&root, &slot_key(row)).await?;
+            armed.extend(slots.armed().map(|(role, slot)| RowDeadlineTimer {
+                table: row.table.clone(), row_key: row.row_key.clone(), role: role.to_owned(),
+                at_micros: slot.at_micros, event_id: slot.event_id,
+            }));
+        }
+        Ok((removed, armed))
     }
 
     /// Builds both indexes for the changed rows. Readers see the new versions together when the head commits their roots.
@@ -476,7 +587,7 @@ impl<'a> RowDeadlineIndex<'a> {
         let mut fired_edits = BTreeMap::new();
         let mut ended = Vec::new();
         for (row, next) in changes {
-            let key = slot_key(&row)?;
+            let key = slot_key(&row);
             let before = match &base {
                 Some(root) => self.read_slots(root, &key).await?,
                 None => Slots::default(),
@@ -495,7 +606,7 @@ impl<'a> RowDeadlineIndex<'a> {
                 let fired = FiredRow { row: row.clone(), role: role.to_owned(), slot };
                 fired_edits.insert(fired.key().0, Some(encode_envelope(ROW_DEADLINE_INDEX_FORMAT, &fired)?));
             }
-            let slots = (!next.is_empty()).then(|| encode_envelope(ROW_DEADLINE_INDEX_FORMAT, &next)).transpose()?;
+            let slots = (!next.is_empty()).then(|| encode_envelope(ROW_DEADLINE_INDEX_FORMAT, &(&row, &next))).transpose()?;
             slot_edits.insert(key, slots);
         }
         let slots = self.apply(roots.slots, base.as_ref(), slot_edits).await?;
@@ -544,7 +655,7 @@ impl<'a> RowDeadlineIndex<'a> {
     }
 }
 
-fn slot_key(row: &RowAddress) -> Result<Vec<u8>> { encode_envelope(ROW_DEADLINE_INDEX_FORMAT, row) }
+fn slot_key(row: &RowAddress) -> Vec<u8> { row_prefix(row) }
 
 fn fired_position(fired: FiredPending) -> FiredPosition {
     FiredPosition { fired_at_micros: fired.fired_at_micros, event_id: fired.armed.event_id }
@@ -717,6 +828,85 @@ mod tests {
         let mut left = Vec::new();
         index.visit_fired(next.fired, every(), None, |fired| { left.push(fired); Ok(true) }).await.unwrap();
         assert!(left.is_empty());
+    }
+
+    fn row_in(table: &TableRef, key: &[u8]) -> RowAddress {
+        RowAddress { table: table.clone(), row_key: key.to_vec() }
+    }
+
+    #[test]
+    fn a_row_s_folded_ranges_hold_its_marker_its_slots_and_its_table_s_marker_and_nothing_else() {
+        let seats = TableRef::new("app", "seats");
+        let longer = TableRef::new("app", "seatsx");
+        let within = |(lo, hi): &(Vec<u8>, Vec<u8>), key: &[u8]| lo.as_slice() <= key && key < hi.as_slice();
+        let [table_marker, own] = folded_row_ranges(&seats, b"a");
+        assert!(within(&table_marker, &table_prefix(&seats)));
+        for key in [row_prefix(&row_in(&seats, b"a")), folded_slot_key(&row_in(&seats, b"a"), "expire"), folded_slot_key(&row_in(&seats, b"a"), "\u{ff}")] {
+            assert!(within(&own, &key), "{key:?}");
+        }
+        let foreign = [
+            row_prefix(&row_in(&seats, b"")), row_prefix(&row_in(&seats, b"a\0")), folded_slot_key(&row_in(&seats, b"ab"), "expire"),
+            folded_slot_key(&row_in(&longer, b"a"), "expire"), table_prefix(&longer), row_prefix(&row_in(&seats, b"b")),
+        ];
+        for key in &foreign {
+            assert!(!within(&own, key) && !within(&table_marker, key), "{key:?}");
+        }
+        let table = folded_table_range(&seats);
+        for key in [table_prefix(&seats), row_prefix(&row_in(&seats, b"")), folded_slot_key(&row_in(&seats, b"\xff\xff"), "z")] {
+            assert!(within(&table, &key), "{key:?}");
+        }
+        for key in [table_prefix(&longer), folded_slot_key(&row_in(&longer, b""), "expire")] {
+            assert!(!within(&table, &key), "{key:?}");
+        }
+    }
+
+    #[test]
+    fn a_folded_slot_lives_until_a_later_removal_of_its_row_or_table_and_an_arm_beside_its_removal_stands() {
+        let seats = TableRef::new("app", "seats");
+        let arm = |key: &[u8], event: u128| FoldedRowDeadline::Armed {
+            row: row_in(&seats, key), role: "expire".into(), armed: Armed { at_micros: 9, event_id: Uuid::from_u128(event) },
+        };
+        let cleared = |key: &[u8]| FoldedRowDeadline::Cleared(row_in(&seats, key));
+        let live = live_folded_slots([
+            (Timestamp(1), arm(b"deleted", 1)), (Timestamp(2), cleared(b"deleted")),
+            (Timestamp(2), arm(b"recreated", 2)), (Timestamp(2), cleared(b"recreated")),
+            (Timestamp(1), arm(b"kept", 3)), (Timestamp(3), cleared(b"other")),
+        ]);
+        assert_eq!(live.keys().map(|row| row.row_key.as_slice()).collect::<Vec<_>>(), vec![b"kept".as_slice(), b"recreated"]);
+        let dropped = live_folded_slots([
+            (Timestamp(1), arm(b"a", 1)), (Timestamp(4), arm(b"b", 2)), (Timestamp(3), FoldedRowDeadline::TableCleared(seats.clone())),
+            (Timestamp(1), FoldedRowDeadline::Armed { row: row_in(&TableRef::new("app", "kept"), b"a"), role: "expire".into(), armed: Armed { at_micros: 9, event_id: Uuid::from_u128(3) } }),
+        ]);
+        assert_eq!(dropped.keys().cloned().collect::<Vec<_>>(), vec![row_in(&TableRef::new("app", "kept"), b"a"), row_in(&seats, b"b")]);
+    }
+
+    #[tokio::test]
+    async fn a_removal_empties_its_rows_and_every_row_of_a_dropped_table_and_ends_their_fired_slots() {
+        let objects = RegisterStore::in_memory();
+        let memory = MemoryBudget::new(1 << 20);
+        let index = RowDeadlineIndex::new(&objects, &memory, &Pool::new("pool"), Db(Uuid::from_u128(1)));
+        let seats = TableRef::new("app", "seats");
+        let rows = [row_in(&seats, b"a"), row_in(&seats, b"b"), row_in(&TableRef::new("app", "seatsx"), b"a"), row_in(&TableRef::new("app", "kept"), b"k")];
+        let mut staged = BTreeMap::new();
+        for (n, address) in rows.iter().enumerate() {
+            let mut slots = Slots::default();
+            slots.edit("expire", Edit::Set { at_micros: 1_000 }, || Uuid::from_u128(n as u128 + 1)).unwrap();
+            staged.insert(address.clone(), slots);
+        }
+        let roots = index.stage_rows(RowDeadlineRoots::default(), staged).await.unwrap();
+        let roots = index.stage_fire(roots, rows[0].clone(), "expire", Uuid::from_u128(1), 2_000).await.unwrap().unwrap().0;
+        let removals = RowRemovals { rows: [rows[2].clone(), row_in(&seats, b"never")].into(), tables: [seats.clone()].into() };
+        let (removed, armed) = index.removed(roots, &removals).await.unwrap();
+        assert_eq!(removed.keys().cloned().collect::<BTreeSet<_>>(), [rows[0].clone(), rows[1].clone(), rows[2].clone(), row_in(&seats, b"never")].into());
+        assert!(removed.values().all(Slots::is_empty));
+        assert_eq!(armed.iter().map(|timer| timer.event_id).collect::<Vec<_>>(), [Uuid::from_u128(2), Uuid::from_u128(3)]);
+        let (next, ended) = index.stage_rows_ending(roots, removed).await.unwrap();
+        assert_eq!(ended.into_iter().map(|fired| fired.row).collect::<Vec<_>>(), vec![rows[0].clone()], "the fired, unclaimed slot ends with its row");
+        for gone in &rows[..3] {
+            assert!(index.slots(next, gone).await.unwrap().is_empty(), "{gone:?}");
+        }
+        assert!(!index.slots(next, &rows[3]).await.unwrap().is_empty());
+        assert_eq!(next.fired, None);
     }
 
     #[test]

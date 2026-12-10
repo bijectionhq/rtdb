@@ -85,6 +85,24 @@ pub struct RowDeadlineEdited {
     pub armed: Option<rtdb_log::deadline::row::Armed>,
 }
 
+/// A row deadline the batch cancelled by removing its row (NoDeadlineOutlivesItsRow): operation `mutation_ordinal` of
+/// the selected arm deleted the row, erased its visible version or dropped its table, and the deadline `armed`, armed
+/// at the predecessor (fired or not), ended with it. A row the batch removes twice is reported at its first removal.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct RowDeadlineCancelled {
+    pub mutation_ordinal: u32,
+    pub address: RowDeadlineAddress,
+    pub armed: rtdb_log::deadline::row::Armed,
+}
+
+/// One armed row deadline as the predecessor holds it: its row's storage key, its purpose and its schedule.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct HeldDeadline {
+    pub row_key: Vec<u8>,
+    pub role: String,
+    pub armed: rtdb_log::deadline::row::Armed,
+}
+
 /// A guard, judged at the batch's predecessor.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Guard {
@@ -395,6 +413,17 @@ impl Submit {
         }).collect()
     }
 
+    /// Every row either branch deletes (by storage key) and every table it drops (no key): the removals whose row
+    /// deadlines the judge reads at the head, to report those a removal cancels. An erase's rows are known once its
+    /// units' versions are read.
+    pub fn removable(&self) -> BTreeSet<(TableName, Option<Vec<u8>>)> {
+        self.all_ops().filter_map(|op| match op {
+            Mutation::Delete { table, place, id } => Some((table.clone(), Some(row_key(place, id)))),
+            Mutation::DropTable { table, .. } => Some((table.clone(), None)),
+            Mutation::Define(_) | Mutation::Put { .. } | Mutation::Add(_) | Mutation::Erase(_) | Mutation::RowDeadline(_) => None,
+        }).collect()
+    }
+
     /// Every row a deadline edit, an add, a put or a delete reads at the head, by storage key.
     pub fn rows(&self) -> BTreeSet<(TableName, Vec<u8>)> {
         let mut rows: BTreeSet<_> = self.all_adds().map(|add| (add.table.clone(), row_key(&add.place, &add.id))).collect();
@@ -511,6 +540,7 @@ pub enum Recorded {
         batch_digest: Digest,
         adds: Vec<AddResult>,
         row_deadlines: Vec<RowDeadlineEdited>,
+        cancelled: Vec<RowDeadlineCancelled>,
         erasures: Vec<[u8; 16]>,
     },
     Refused {
@@ -593,6 +623,9 @@ pub trait Predecessor: crate::erased_units::ErasedUnits {
     /// Whether every live file of `table`'s generation at the head carries the section of the index whose projection
     /// is `identity`, staged there (wave 46 I5): a define naming it commits only then.
     fn covered(&self, table: &TableName, identity: &[u8; 32]) -> Result<bool, Refusal>;
+    /// The row deadlines armed at the head (fired or not) on the row at storage key `key` of `table`, or with no key on
+    /// every row of `table`, read for each row and table a branch may remove: the deadlines a removal cancels.
+    fn row_deadlines(&self, table: &TableName, key: Option<&[u8]>) -> Result<Vec<HeldDeadline>, Refusal>;
 }
 
 /// What a transaction receipt says of an adapter submission beyond its cut.
@@ -600,7 +633,14 @@ pub trait Predecessor: crate::erased_units::ErasedUnits {
 /// A validation and an unrecorded refusal answer at the head and are never stored.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub enum Evidence {
-    Applied { branch: Branch, batch_digest: Digest, adds: Vec<AddResult>, row_deadlines: Vec<RowDeadlineEdited>, erasures: Vec<[u8; 16]> },
+    Applied {
+        branch: Branch,
+        batch_digest: Digest,
+        adds: Vec<AddResult>,
+        row_deadlines: Vec<RowDeadlineEdited>,
+        cancelled: Vec<RowDeadlineCancelled>,
+        erasures: Vec<[u8; 16]>,
+    },
     Refused(Refusal),
     #[serde(skip)]
     Validated { head: Head, branch: Branch },
@@ -612,9 +652,9 @@ impl Evidence {
     /// The recorded outcome of a batch applied at `head`; `None` for an answer that recorded nothing.
     pub fn recorded(&self, head: Head) -> Option<Recorded> {
         match self {
-            Self::Applied { branch, batch_digest, adds, row_deadlines, erasures } => Some(Recorded::Applied {
+            Self::Applied { branch, batch_digest, adds, row_deadlines, cancelled, erasures } => Some(Recorded::Applied {
                 head, branch: *branch, batch_digest: *batch_digest, adds: adds.clone(), row_deadlines: row_deadlines.clone(),
-                erasures: erasures.clone(),
+                cancelled: cancelled.clone(), erasures: erasures.clone(),
             }),
             Self::Refused(cause) => Some(Recorded::Refused { head, cause: cause.clone() }),
             Self::Validated { .. } | Self::Unrecorded(_) => None,

@@ -63,6 +63,9 @@ value ForkFilter {
 }
 
 value RowDeadline {
+    table: String
+    row_key: Bytes
+    row_present_at_head: Boolean
     event_id: Bytes
     due_micros: Integer
     restore_marker: history/Version?
@@ -1084,6 +1087,15 @@ rule CellRootGrantsNameNoPool {
 }
 
 ---- Invariants
+
+invariant NoDeadlineOutlivesItsRow {
+    -- Removing a row cancels every armed deadline and ends every fired, unclaimed slot in the same head decision.
+    -- The invariant applies to deletes, including SQL range deletes, erasure of a visible version, table drops, and collection or sweeps that remove a row.
+    -- The authoritative slot and fired roots advance together; the pool's indexes project the settled head.
+    for db in ControlDatabase:
+        for deadline in db.row_deadlines:
+            deadline.row_present_at_head
+}
 
 invariant RowDeadlinesNeverDroppedWhileSuspended {
     -- Amendment 7: suspended databases defer deadlines rather than dropping or firing them.
