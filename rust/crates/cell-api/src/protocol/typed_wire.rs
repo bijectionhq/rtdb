@@ -5,9 +5,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use bytes::Bytes;
 use rtdb_tx::typed::{
     filter::{Column, Compare, Filter, Keyset, KeysetSide, OrderKey, Predicate, ValidSelect},
-    model::{ColumnDef, ColumnType, F32, F64, FieldType, IndexDef, IndexKind, TableDef, TableName, ValidTime, Value},
-    query::{Group, Measure, Projection, Query, Shape, SpatialArea},
+    model::{ColumnDef, ColumnType, F32, F64, FieldType, IndexDef, IndexKind, MAX_KEY_BYTES, TableDef, TableName, ValidTime, Value},
+    query::{Group, Measure, Projection, Query, RankedCursor, Shape, SpatialArea},
 };
+use rtdb_value::coord::Cut;
 use tonic::Status;
 
 use crate::protocol::{proto, status::invalid_request_status};
@@ -296,6 +297,7 @@ pub fn query(query: &proto::Query) -> Result<Query, Status> {
         },
         Wire::Text(text) => Shape::Text {
             index: text.index.clone(), query: text.query.clone(), project: projection(text.project.as_ref()), limit: text.limit,
+            after: text.after.as_ref().map(ranked_cursor).transpose()?,
         },
         Wire::Vector(vector) => Shape::Vector {
             index: vector.index.clone(),
@@ -316,6 +318,92 @@ pub fn query(query: &proto::Query) -> Result<Query, Status> {
         },
     };
     Ok(Query { predicate: predicate(query.predicate.as_ref())?, shape })
+}
+
+fn ranked_cursor(cursor: &proto::RankedCursor) -> Result<RankedCursor, Status> {
+    let cut = cursor.cut.as_ref().ok_or_else(|| invalid("a ranked cursor must name its cut"))?;
+    let database = cut.database_id.as_ref().try_into().map_err(|_| invalid("a ranked cursor database id must hold 16 bytes"))?;
+    if !cursor.score.is_finite() || !(1..=MAX_KEY_BYTES).contains(&cursor.id.len()) || !(1..=MAX_KEY_BYTES).contains(&cursor.place.len()) {
+        return Err(invalid("a ranked cursor must name a finite score, id and place"));
+    }
+    Ok(RankedCursor {
+        cut: Cut::new(database, cut.position),
+        generation: cursor.generation.as_ref().try_into().map_err(|_| invalid("a ranked cursor generation must hold 32 bytes"))?,
+        ranking: cursor.ranking.as_ref().try_into().map_err(|_| invalid("a ranked cursor ranking must hold 32 bytes"))?,
+        score: F64(cursor.score),
+        id: cursor.id.to_vec(),
+        place: cursor.place.to_vec(),
+        system_from: cursor.system_from_micros,
+        ordinal: cursor.ordinal,
+    })
+}
+
+pub fn ranked_cursor_to_wire(cursor: &RankedCursor) -> proto::RankedCursor {
+    proto::RankedCursor {
+        cut: Some(proto::Cut {
+            database_id: Bytes::copy_from_slice(&cursor.cut.database_id()),
+            position: cursor.cut.position(),
+            time_micros: None,
+        }),
+        generation: Bytes::copy_from_slice(&cursor.generation),
+        ranking: Bytes::copy_from_slice(&cursor.ranking),
+        score: cursor.score.0,
+        id: Bytes::copy_from_slice(&cursor.id),
+        place: Bytes::copy_from_slice(&cursor.place),
+        system_from_micros: cursor.system_from,
+        ordinal: cursor.ordinal,
+    }
+}
+
+/// Resolves text continuations before routing so the catalog and a replica both serve the same exact cut.
+pub fn pin_ranked_read(request: &mut proto::ReadRequest) -> Result<(), Status> {
+    for query in &request.queries {
+        let Some(proto::query::Shape::Text(text)) = &query.shape else { continue };
+        let Some(after) = &text.after else { continue };
+        let cut = ranked_cursor(after)?.cut;
+        let database = cut.database_id();
+        if request.min_cut.is_some() || request.at.is_some_and(|at| at != cut.position())
+            || request.database_id.as_deref().is_some_and(|asked| asked != database.as_slice())
+        {
+            return Err(invalid("a ranked cursor must agree with the exact cut of the read"));
+        }
+        request.at = Some(cut.position());
+        request.database_id = Some(Bytes::copy_from_slice(&database));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_ranked_cursor_round_trips_and_selects_its_exact_read_cut() {
+        let cursor = RankedCursor {
+            cut: Cut::new([1; 16], 21),
+            generation: [2; 32],
+            ranking: [3; 32],
+            score: F64(0.75),
+            id: b"a".to_vec(),
+            place: b"tenant".to_vec(),
+            system_from: 123,
+            ordinal: 7,
+        };
+        let after = ranked_cursor_to_wire(&cursor);
+        assert_eq!(ranked_cursor(&after).unwrap(), cursor);
+        let mut request = proto::ReadRequest {
+            queries: vec![proto::Query {
+                predicate: None,
+                shape: Some(proto::query::Shape::Text(proto::query::Text { after: Some(after), ..Default::default() })),
+            }],
+            ..Default::default()
+        };
+        pin_ranked_read(&mut request).unwrap();
+        assert_eq!(request.at, Some(21));
+        assert_eq!(request.database_id.as_deref(), Some(&[1; 16][..]));
+        request.at = Some(22);
+        assert!(pin_ranked_read(&mut request).is_err());
+    }
 }
 
 pub fn group_to_wire(group: &Group) -> proto::Group {

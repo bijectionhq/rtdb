@@ -272,6 +272,7 @@ fn answer_to_wire(answer: &TypedAnswer) -> Result<proto::Answer, Status> {
             Wire::Rows(Rows {
                 arrow_ipc: typed_rows::encode(&answer.def, &rows, Some(&extras))?,
                 resume: resume.as_ref().map(typed_wire::keyset_to_wire),
+                ranked_resume: None,
             })
         }
         Answer::Count(count) => Wire::Count(*count),
@@ -280,10 +281,14 @@ fn answer_to_wire(answer: &TypedAnswer) -> Result<proto::Answer, Status> {
             count: *count,
             sums: sums.iter().map(|sum| sum.to_be_bytes().to_vec()).collect(),
         }),
-        Answer::Ranked(ranked) => {
+        Answer::Ranked { hits, resume } => {
             let (rows, extras): (Vec<_>, Vec<_>) =
-                ranked.iter().map(|((row, origin), score)| (row.clone(), extra(origin, Some(score.0)))).unzip();
-            Wire::Ranked(Rows { arrow_ipc: typed_rows::encode(&answer.def, &rows, Some(&extras))?, resume: None })
+                hits.iter().map(|((row, origin), score)| (row.clone(), extra(origin, Some(score.0)))).unzip();
+            Wire::Ranked(Rows {
+                arrow_ipc: typed_rows::encode(&answer.def, &rows, Some(&extras))?,
+                resume: None,
+                ranked_resume: resume.as_ref().map(typed_wire::ranked_cursor_to_wire),
+            })
         }
     };
     Ok(proto::Answer { answer: Some(wire) })

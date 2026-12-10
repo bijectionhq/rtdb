@@ -352,8 +352,9 @@ impl DataService {
 
     async fn read(&self, request: Request<proto::ReadRequest>) -> Result<Response<Replies<proto::ReadReply>>, Status> {
         let admitted = Admitted::of(&request)?;
-        let (request_metadata, _, body) = request.into_parts();
+        let (request_metadata, _, mut body) = request.into_parts();
         let charged = charge(admitted.memory(), body.encoded_len(), 32)?;
+        rtdb_cell_api::protocol::typed_wire::pin_ranked_read(&mut body)?;
         let (reading, held) = match self.reader(&admitted, &body).await? {
             Placed::Here(reading, held) => (reading, held),
             Placed::Peer(peer) => return self.relay_read(admitted, peer, request_metadata, body).await,

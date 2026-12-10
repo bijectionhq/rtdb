@@ -7,6 +7,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
+use rtdb_value::coord::Cut;
 
 use super::{
     filter::{Keyset, KeysetSide, OrderKey, Predicate, Filter, check_order},
@@ -49,12 +50,25 @@ pub enum SpatialArea {
     Near { lon: F64, lat: F64, radius_m: F64 },
 }
 
+/// One position in a ranked result at a retained cut and generation.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RankedCursor {
+    pub cut: Cut,
+    pub generation: [u8; 32],
+    pub ranking: [u8; 32],
+    pub score: F64,
+    pub id: Vec<u8>,
+    pub place: Vec<u8>,
+    pub system_from: i64,
+    pub ordinal: u64,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Shape {
     Rows { project: Projection, order: Vec<OrderKey>, limit: u32, after: Option<Keyset> },
     Count,
     Aggregate { group_by: Vec<String>, measures: Vec<Measure> },
-    Text { index: String, query: String, project: Projection, limit: u32 },
+    Text { index: String, query: String, project: Projection, limit: u32, #[serde(default)] after: Option<RankedCursor> },
     Vector { index: String, vector: Vec<F32>, project: Projection, limit: u32 },
     Spatial { index: String, area: SpatialArea, project: Projection, limit: u32 },
     Total { index: String, group: Vec<Value> },
@@ -81,7 +95,7 @@ pub enum Answer<R> {
     Groups(Vec<Group>),
     Total { count: u64, sums: Vec<i128> },
     /// Rows with their scores, best first.
-    Ranked(Vec<(R, F64)>),
+    Ranked { hits: Vec<(R, F64)>, resume: Option<RankedCursor> },
 }
 
 /// The row limit a zero or oversized request selects.
@@ -91,6 +105,9 @@ pub fn effective_limit(limit: u32) -> usize {
         limit => limit.min(MAX_ANSWER_ROWS) as usize,
     }
 }
+
+/// A ranked page holds at most 128 hits.
+pub fn ranked_limit(limit: u32) -> usize { effective_limit(limit).min(128) }
 
 /// The mean Earth radius the spatial distance uses, in metres.
 pub const EARTH_RADIUS_M: f64 = 6_371_008.8;
@@ -224,8 +241,8 @@ impl Query {
                     _ => None,
                 }).collect();
                 ranked.sort_by(|(left, left_score), (right, right_score)| right_score.cmp(left_score).then_with(|| left.0.id.cmp(&right.0.id)));
-                ranked.truncate(effective_limit(*limit));
-                Answer::Ranked(ranked)
+                ranked.truncate(ranked_limit(*limit));
+                Answer::Ranked { hits: ranked, resume: None }
             }
             Shape::Spatial { index, area, project, limit } => {
                 let IndexKind::Spatial { column } = &def.index(index).expect("a checked query names its index").kind else { unreachable!() };
@@ -243,8 +260,8 @@ impl Query {
                     Some(((project.apply(row.clone()), extra.clone()), F64(score)))
                 }).collect();
                 ranked.sort_by(|(left, left_score), (right, right_score)| left_score.cmp(right_score).then_with(|| left.0.id.cmp(&right.0.id)));
-                ranked.truncate(effective_limit(*limit));
-                Answer::Ranked(ranked)
+                ranked.truncate(ranked_limit(*limit));
+                Answer::Ranked { hits: ranked, resume: None }
             }
         })
     }

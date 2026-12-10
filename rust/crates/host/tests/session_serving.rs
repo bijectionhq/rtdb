@@ -1339,7 +1339,7 @@ async fn typed_text_scores_over_the_place_before_filtering_and_retracts_deleted_
     submit_typed!(&writer, epoch, 2, vec![note_write(b"other", None)]);
     let driver = Attachment::new(DatabaseHandle::open(writer), Arc::clone(&cell.memory));
     let cancel = CancellationToken::new();
-    let mut query = notes_query(Shape::Text { index: "by_text".into(), query: "FOX".into(), project: Projection::All, limit: 1 });
+    let mut query = notes_query(Shape::Text { index: "by_text".into(), query: "FOX".into(), project: Projection::All, limit: 1, after: None });
     query.predicate.filter = Some(Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Id(b"kept".to_vec()) });
 
     for (at, expected) in [
@@ -1347,11 +1347,61 @@ async fn typed_text_scores_over_the_place_before_filtering_and_retracts_deleted_
         (None, (1.0_f64 + 0.5 / 1.5).ln()),
     ] {
         let (read, _) = driver.adapter_read(vec![query.clone()], at, NoEvidence, &rtdb_value::labels::ReaderScope::Unrestricted, &cancel).await.unwrap();
-        let Answer::Ranked(hits) = &read.answers[0].answer else { panic!("expected text hits") };
+        let Answer::Ranked { hits, resume: None } = &read.answers[0].answer else { panic!("expected one text hit") };
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].0.0.id.as_slice(), b"kept");
         assert!((hits[0].1.0 - expected).abs() < 1e-12);
     }
+}
+
+#[tokio::test]
+async fn typed_text_pages_resume_at_their_cut_after_the_last_tied_hit() {
+    use rtdb_session::feeds::AdapterReadEvidence::None as NoEvidence;
+    use rtdb_tx::{
+        adapter_request::Mutation,
+        typed::{model::{IndexDef, IndexKind}, query::{Answer, Projection, Shape}},
+    };
+
+    let clock = Arc::new(AtomicI64::new(100));
+    let cell = PlacedCell::new({
+        let clock = Arc::clone(&clock);
+        Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
+    });
+    let id = Uuid::from_u128(1);
+    cell.create(id).await;
+    let writer = cell.writer(id, 1).await;
+    let epoch = writer.adapter_writer().await.unwrap().epoch;
+    let Mutation::Define(mut definition) = notes_definition() else { unreachable!() };
+    definition.indexes.push(IndexDef {
+        name: "by_text".into(),
+        kind: IndexKind::Text { column: "text".into(), analyzer: Default::default() },
+    });
+    let mut before = submit_typed!(&writer, epoch, 0, vec![Mutation::Define(definition)]);
+    for batch in 0..5_u8 {
+        clock.fetch_add(10, Ordering::SeqCst);
+        let keys = batch * 26..(batch + 1) * 26;
+        before = submit_typed!(&writer, epoch, batch + 1, keys.map(|key| note_write(&[key], Some("fox"))).collect());
+    }
+    clock.fetch_add(10, Ordering::SeqCst);
+    submit_typed!(&writer, epoch, 6, vec![note_write(&[128], None)]);
+    let driver = Attachment::new(DatabaseHandle::open(writer), Arc::clone(&cell.memory));
+    let cancel = CancellationToken::new();
+    let mut query = notes_query(Shape::Text {
+        index: "by_text".into(), query: "fox".into(), project: Projection::All, limit: 1000, after: None,
+    });
+    let scope = rtdb_value::labels::ReaderScope::Unrestricted;
+    let (page, _) = driver.adapter_read(vec![query.clone()], Some(before.basis.position()), NoEvidence, &scope, &cancel).await.unwrap();
+    let Answer::Ranked { hits, resume: Some(resume) } = &page.answers[0].answer else { panic!("expected a ranked continuation") };
+    assert_eq!(hits.iter().map(|((row, _), _)| row.id[0]).collect::<Vec<_>>(), (0..128).collect::<Vec<u8>>());
+    assert_eq!(resume.cut.position(), before.basis.position());
+    assert_eq!(resume.id, vec![127]);
+
+    let Shape::Text { after, .. } = &mut query.shape else { unreachable!() };
+    *after = Some(resume.clone());
+    let (continued, _) = driver.adapter_read(vec![query.clone()], Some(resume.cut.position()), NoEvidence, &scope, &cancel).await.unwrap();
+    let Answer::Ranked { hits, resume: None } = &continued.answers[0].answer else { panic!("expected a terminal ranked page") };
+    assert_eq!(hits.iter().map(|((row, _), _)| row.id[0]).collect::<Vec<_>>(), [128, 129]);
+    assert!(driver.adapter_read(vec![query], None, NoEvidence, &scope, &cancel).await.is_err());
 }
 
 #[tokio::test]
@@ -1502,9 +1552,9 @@ async fn typed_totals_use_signed_sections_at_historical_and_current_cuts() {
                 (scope == &ReaderScope::Unrestricted).then_some(0));
         }
     }
-    let search = notes_query(Shape::Text { index: "search".into(), query: "picked".into(), project: Projection::All, limit: 3 });
+    let search = notes_query(Shape::Text { index: "search".into(), query: "picked".into(), project: Projection::All, limit: 3, after: None });
     let (page, _) = driver.adapter_read(vec![search], Some(at.basis.position()), NoEvidence, &scoped, &cancel).await.unwrap();
-    let Answer::Ranked(hits) = &page.answers[0].answer else { panic!("expected text hits") };
+    let Answer::Ranked { hits, .. } = &page.answers[0].answer else { panic!("expected text hits") };
     assert_eq!(hits.len(), 1);
     assert_eq!(hits[0].0.0.id, b"a");
     assert!((hits[0].1.0 - (1.0_f64 + 0.5 / 1.5).ln()).abs() < 1e-12);

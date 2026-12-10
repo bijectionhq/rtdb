@@ -27,7 +27,11 @@ A `Query.total` names an `IndexDef.total` and supplies its group tuple in declar
 The query predicate supplies the selected places and valid window.
 The reader folds that group's signed contributions from the sections at the cut, with no row lookups.
 `Answer.total` returns the count and exact signed 128-bit sums in the declared measure order.
-The page returns each queried table's definition at the cut, so a client that ranks the rows a query selected finds its index's column; RTDB builds no further ranking into the adapter.
+The page returns each queried table's definition at the cut.
+A ranked page contains at most 128 hits.
+The text reader returns `Answer.Rows.ranked_resume` when another text hit follows.
+`Query.Text.after` pins the request to that cursor's cut before replica routing and seeks strictly after its score, id, place and version.
+The cursor binds the index generation and a digest of the selection and candidate order, so a changed erase mask that changes the ranking requires a fresh read.
 A row whose `_expires` has passed at the cut (`Row::live_at`, the one expiry rule the writer's judge also applies at its commit time), and a version an erase masked, reads as absent.
 The typed change feed (`rtdb.data.v1.Changes`) is one bidirectional stream per client process and database, served where the database's writer applies and holding the database awake while open.
 Its Active Object (`rtdb_cell_api::protocol::verbs::change_feed`) holds a persistent interest index (`rtdb_cell_api::protocol::interests::InterestIndex`): the client registers, renews and unregisters one interest at a time, each charged to the feed's memory (at most 64 MiB), and never resends the set.

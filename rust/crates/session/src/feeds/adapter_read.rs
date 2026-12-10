@@ -25,6 +25,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use async_trait::async_trait;
 use rtdb_format::index_key::{KeyRange, split_ordered_place};
+use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 
 use crate::{feeds::{AdapterChanges, AdapterChangesRequest}};
@@ -40,8 +41,8 @@ use rtdb_tx::typed::{
     derive::{TypedDerivation, VersionId, section_key, version_of},
     index::{self, Index, ReadSeek},
     model::{Defined, IndexKind, Row, TableDef, TableName, Value as TypedValue, held_table},
-    query::{Answer, Query, Shape},
-    text::TextRead,
+    query::{Answer, Query, RankedCursor, Shape, ranked_limit},
+    text::{Hit, TextRead},
 };
 use rtdb_format::place::{family_of, split_key};
 use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef, TypedRange}, ordered::StructFields, time::Interval, value::Value, coord::Cut as Basis};
@@ -160,7 +161,7 @@ pub(crate) async fn read_typed_at(
             for &(number, query) in &selected {
                 match &query.shape {
                     Shape::Text { .. } => {
-                        section_answers.insert(number, Answer::Ranked(Vec::new()));
+                        section_answers.insert(number, Answer::Ranked { hits: Vec::new(), resume: None });
                     }
                     Shape::Total { index, .. } => {
                         let Some(IndexKind::Total { sums, .. }) = defined.def.index(index).map(|index| &index.kind) else {
@@ -311,16 +312,18 @@ async fn text_answer(
     derivation: &TypedDerivation, budget: &mut ReadBudget, access: RowAccess<'_>,
     visible: impl Fn(&StructFields<Value>) -> bool + Copy,
 ) -> Result<(Answer<AdapterRow>, AdapterWork)> {
-    let Shape::Text { index: name, query: terms, project, limit } = &query.shape else { unreachable!() };
+    let Shape::Text { index: name, query: terms, project, limit, after } = &query.shape else { unreachable!() };
     let Some(IndexKind::Text { analyzer, .. }) = defined.def.index(name).map(|index| &index.kind) else { unreachable!() };
     let text = TextRead::new(*analyzer, terms, &query.predicate.valid, cut.system_time.0);
     let mut work = AdapterWork { ordered_pages: 0, ordered_versions: 0 };
     let table = defined.def.table.table_ref();
+    let mut identities = BTreeSet::new();
     let mut inputs = Vec::new();
     for (captured, places) in partitions {
         let ranges = text.ranges(places);
         let Some(range) = ranges.section_range() else { continue };
         let key = section_key(&defined.def, name, captured.generation(&table)).ok_or_else(|| invalid_predicate("No text projection"))?;
+        identities.insert((key.generation, key.identity));
         let sections = captured.index_sections(&key, &range, derivation, budget).await?;
         let admitted = if matches!(access, RowAccess::Labels(_)) {
             let documents = text.document_rows(&ranges, &sections.read())?;
@@ -334,8 +337,33 @@ async fn text_answer(
         (ranges, sections.read().with_admitted_versions(admitted.as_ref()))
     }).collect();
     let ranked = text.rank(&reads)?;
-    let limit = rtdb_tx::typed::query::effective_limit(*limit);
+    let mut generation = Sha256::new_with_prefix(b"rtdb.typed-text.cursor.generation\0");
+    for (generation_id, identity) in identities {
+        generation.update(generation_id.to_be_bytes());
+        generation.update(identity);
+    }
+    let generation: [u8; 32] = generation.finalize().into();
+    if after.as_ref().is_some_and(|after| after.cut != cut.basis || after.generation != generation) {
+        return Err(invalid_predicate("The ranked cursor names another cut or index generation"));
+    }
+    let ranking = ranking_digest(query, name, terms, &ranked)?;
+    let ranked = match after {
+        Some(after) => {
+            if after.ranking != ranking {
+                return Err(invalid_predicate("The ranked cursor no longer names this ranking"));
+            }
+            let start = ranked.partition_point(|hit| {
+                let (place, id) = split_key(&hit.key).expect("a text posting holds a placed id");
+                (std::cmp::Reverse(hit.score), id, place, hit.version.system_from, hit.version.ordinal)
+                    <= (std::cmp::Reverse(after.score), after.id.as_slice(), after.place.as_slice(), after.system_from, after.ordinal)
+            });
+            &ranked[start..]
+        }
+        None => ranked.as_slice(),
+    };
+    let limit = ranked_limit(*limit);
     let mut answers = Vec::new();
+    let mut last = None;
     for candidates in ranked.chunks(128) {
         let mut keys = BTreeMap::<_, BTreeSet<_>>::new();
         for hit in candidates {
@@ -357,12 +385,34 @@ async fn text_answer(
         }
         for hit in candidates {
             if let Some((row, origin)) = passing.remove(&(hit.partition, hit.version)) {
+                if answers.len() == limit {
+                    return Ok((Answer::Ranked { hits: answers, resume: last }, work));
+                }
+                last = Some(RankedCursor {
+                    cut: cut.basis, generation, ranking, score: hit.score, id: row.id.clone(), place: row.place.clone(),
+                    system_from: hit.version.system_from, ordinal: hit.version.ordinal,
+                });
                 answers.push(((project.apply(row), origin), hit.score));
-                if answers.len() == limit { return Ok((Answer::Ranked(answers), work)); }
             }
         }
     }
-    Ok((Answer::Ranked(answers), work))
+    Ok((Answer::Ranked { hits: answers, resume: None }, work))
+}
+
+/// Bind a continuation to its selection and candidate order, including any change from a current erase mask.
+fn ranking_digest(query: &Query, name: &str, terms: &str, ranked: &[Hit]) -> Result<[u8; 32]> {
+    let query = serde_json::to_vec(&(&query.predicate, name, terms)).map_err(|error| invalid_predicate(error.to_string()))?;
+    let mut digest = Sha256::new_with_prefix(b"rtdb.typed-text.cursor.ranking\0");
+    digest.update((query.len() as u64).to_be_bytes());
+    digest.update(query);
+    for hit in ranked {
+        digest.update((hit.key.len() as u64).to_be_bytes());
+        digest.update(&hit.key);
+        digest.update(hit.version.system_from.to_be_bytes());
+        digest.update(hit.version.ordinal.to_be_bytes());
+        digest.update(hit.score.0.to_bits().to_be_bytes());
+    }
+    Ok(digest.finalize().into())
 }
 
 async fn total_answer(

@@ -853,6 +853,19 @@ message Measure {
   }
 }
 
+// A ranked page resumes after this score and id at the same retained cut.
+// Place and version break ties when a selection contains repeated ids.
+message RankedCursor {
+  Cut cut = 1;
+  bytes generation = 2;
+  double score = 3;
+  bytes id = 4;
+  bytes place = 5;
+  sint64 system_from_micros = 6;
+  uint64 ordinal = 7;
+  bytes ranking = 8;
+}
+
 message Query {
   message Rows {
     Projection project = 1;
@@ -876,7 +889,10 @@ message Query {
     string index = 1;
     string query = 2;
     Projection project = 3;
+    // At most 128 hits. Zero selects 128.
     uint32 limit = 4;
+    // Selects an exact read at this cut, including when ReadRequest.at is omitted.
+    RankedCursor after = 5;
   }
   message Vector {
     string index = 1;
@@ -1029,6 +1045,8 @@ message Answer {
     bytes arrow_ipc = 1;
     // The last row's position when more rows follow.
     Keyset resume = 2;
+    // The last hit's position when more ranked matches follow.
+    RankedCursor ranked_resume = 3;
   }
   message Groups { repeated Group groups = 1; }
   message Total {
