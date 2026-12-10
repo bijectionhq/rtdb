@@ -1,0 +1,18 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/budget/src/escrow.rs"
+      ],
+      "require": {
+        "a refusal is returned only once no other block is outstanding and the asker's own is folded back, so it means the whole bound is held and spent (SHARD-v2 R59)": "if\\s+outstanding\\s+\\|\\|\\s+!asker_folded\\s+\\{\\s+return\\s+Reply::Pending\\s+\\{[^}]*\\}\\s*;\\s+\\}[\\s\\S]*?Reply::Refused\\(Refused",
+        "a borrow short of room tells every other holder to fold its unspent balance back before it refuses (SHARD-v2 R59)": "if\\s+other\\s+!=\\s+owner\\s+&&\\s+holding\\.state\\s+==\\s+State::Held\\s+\\{\\s+holding\\.state\\s+=\\s+State::Revoked",
+        "a lease lapses: the parent holds the whole block again and the owner stops spending (SHARD-v2 R59, the X9 liveness rule)": "Term::Until\\(until\\)\\s+if\\s+now\\s+<\\s+until\\s+=>\\s+self\\.granted[\\s\\S]*?self\\.holdings\\.retain\\(\\|_,\\s+holding\\|\\s+holding\\.until\\s+>\\s+now\\)",
+        "every borrow expires the lapsed leases first, so a dead owner's block is lendable (SHARD-v2 R59)": "self\\.expire\\(now\\);\\s+if\\s+let\\s+Some\\(holding\\)\\s+=\\s+self\\.holdings\\.get_mut\\(&owner\\)",
+        "a refill is at most half of what is free and never less than the spend needs, so blocks shrink near the limit and no owner holds a static share (SHARD-v2 R59)": "let\\s+amount\\s+=\\s+ask\\.need\\.max\\(ask\\.want\\.min\\(free\\s+/\\s+2\\)\\)\\.min\\(free\\);",
+        "lowering the bound reclaims every block (SHARD-v2 R59)": "if\\s+max\\s+<\\s+self\\.max\\s+\\{\\s+for\\s+holding\\s+in\\s+self\\.holdings\\.values_mut\\(\\)\\s+\\{\\s+holding\\.state\\s+=\\s+State::Revoked",
+        "a parent that started afresh lends nothing until every lease before it has lapsed (SHARD-v2 R59)": "quiet_until:\\s+now\\s+\\+\\s+LEASE_TTL"
+      }
+    }
+  ]
+}

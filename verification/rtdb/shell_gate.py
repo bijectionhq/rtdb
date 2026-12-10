@@ -8563,6 +8563,27 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_an_escrowed_bound_refuses_only_after_reclaim_and_its_leases_expire(self):
+        shell = "escrow-bounds"
+        refuse = "a refusal is returned only once no other block is outstanding and the asker's own is folded back, so it means the whole bound is held and spent (SHARD-v2 R59)"
+        revoke = "a borrow short of room tells every other holder to fold its unspent balance back before it refuses (SHARD-v2 R59)"
+        lapse = "a lease lapses: the parent holds the whole block again and the owner stops spending (SHARD-v2 R59, the X9 liveness rule)"
+        expire = "every borrow expires the lapsed leases first, so a dead owner's block is lendable (SHARD-v2 R59)"
+        lend = "a refill is at most half of what is free and never less than the spend needs, so blocks shrink near the limit and no owner holds a static share (SHARD-v2 R59)"
+        lower = "lowering the bound reclaims every block (SHARD-v2 R59)"
+        quiet = "a parent that started afresh lends nothing until every lease before it has lapsed (SHARD-v2 R59)"
+        for law, original, mutants in (
+            (refuse, "if outstanding || !asker_folded {", ("if outstanding {", "if false {")),
+            (revoke, "if other != owner && holding.state == State::Held {", ("if other != owner && holding.state == State::Folded {", "if false {")),
+            (lapse, "self.holdings.retain(|_, holding| holding.until > now)", ("self.holdings.retain(|_, _| true)",)),
+            (lapse, "Term::Until(until) if now < until => self.granted,", ("Term::Until(_) => self.granted,",)),
+            (expire, "self.expire(now);\n        if let Some(holding) = self.holdings.get_mut(&owner) {", ("if let Some(holding) = self.holdings.get_mut(&owner) {",)),
+            (lend, "let amount = ask.need.max(ask.want.min(free / 2)).min(free);", ("let amount = ask.need.max(ask.want).min(free);", "let amount = ask.want.min(free);")),
+            (lower, "if max < self.max {", ("if false {",)),
+            (quiet, "quiet_until: now + LEASE_TTL", ("quiet_until: now",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_a_shard_holds_its_share_of_the_database_quota_and_refuses_alone(self):
         shell = "shard-quota"
         shares = "the shares of the owners sum to at most the database's U: each holds U divided by the owners, and one owner holds U (SHARD-v2 R60)"
