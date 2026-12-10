@@ -488,7 +488,7 @@ fn answer_changed(
     let conflict = |changed: bool| WitnessCheck::Checked { first: changed.then(|| view.cut.basis.version()), expiry: None };
     let Some(defined) = definitions.get(table) else { return Ok(conflict(true)); };
     if query.check(&defined.def).is_err() { return Ok(conflict(true)); }
-    let rows = if let Some(membership) = query.predicate.membership() {
+    let members = if let Some(membership) = query.predicate.membership() {
         let Some(registry) = definitions.get(&membership.table) else { return Ok(conflict(true)); };
         let registry_predicate = Predicate {
             table: membership.table.clone(), places: BTreeSet::from([membership.place.clone()]),
@@ -500,16 +500,19 @@ fn answer_changed(
         let Ok(places) = rtdb_typed::read::replay_members(
             &registry.def, membership, family, registry_rows.iter(), scope.for_table(label.is_some()), label,
         ) else { return Ok(conflict(true)); };
-        if places.is_empty() {
-            Vec::new()
-        } else {
+        Some(places)
+    } else {
+        None
+    };
+    let rows = match &members {
+        Some(places) if places.is_empty() => Vec::new(),
+        Some(places) => {
             let predicate = Predicate {
-                places, families: BTreeSet::new(), filter: query.predicate.row_filter().cloned(), ..query.predicate.clone()
+                places: places.clone(), families: BTreeSet::new(), filter: query.predicate.row_filter().cloned(), ..query.predicate.clone()
             };
             sought_rows(view, defined, &predicate)?
         }
-    } else {
-        sought_rows(view, defined, &query.predicate)?
+        None => sought_rows(view, defined, &query.predicate)?,
     };
     if matches!(query.shape, rtdb_typed::query::Shape::Total { .. }) {
         let through = view.cut.system_time;
@@ -517,7 +520,7 @@ fn answer_changed(
         let valid_until = Timestamp(query.predicate.valid.section_window().to);
         let agrees = answer.agrees_total(defined, generation, rows.iter(), time, access, label, |section| {
             let places: BTreeSet<_> = view.meta().kept_erased_places(section, through)
-                .filter(|place| query.predicate.admits_place(place)
+                .filter(|place| query.predicate.admits_place(place) && members.as_ref().is_none_or(|members| members.contains(*place))
                     && rtdb_index::total::admits_carry(access, label == Some(typed::PLACE), place))
                 .collect();
             places.into_iter().try_fold(0, |count, place| {

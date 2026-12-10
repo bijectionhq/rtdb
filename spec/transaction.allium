@@ -136,6 +136,7 @@ rule CommitTransaction {
 -- The logical answer includes selected row values, order and continuation key, or the count or finished groups.
 -- A fixed-frame total without custom valid-time slices authenticates its count and finished sums.
 -- Its replay includes the signed contribution of the current group and the admitted carries at the predecessor.
+-- When the total selects an indexed place set, current cleared membership restricts both signed contributions and carries.
 -- Its implicit expiry clock is the assigned time, and an explicit fixed expiry clock retains the recorded time.
 -- Response seals and the physical origin of a row are delivery metadata.
 

@@ -49,8 +49,7 @@ impl RecordedAnswer {
         query.section_after.is_none() && !query.predicate.every_place()
             && match &query.shape {
                 Shape::Rows { .. } | Shape::Count | Shape::Aggregate { .. } => true,
-                Shape::Total { frame, .. } => query.predicate.membership().is_none()
-                    && frame.is_none_or(|frame| !frame.moving_valid_time),
+                Shape::Total { frame, .. } => frame.is_none_or(|frame| !frame.moving_valid_time),
                 _ => false,
             }
     }

@@ -17,9 +17,10 @@
       "require": {
         "a stable signed dependency skips re-evaluation": "(?s)let check = witnessed_changes\\(view, definitions, answer\\.witness\\(\\), scope\\)\\?;.*?if first\\.is_none\\(\\) && expiry\\.is_none_or\\(\\|expiry\\| time < expiry\\) && !answer\\.staged_expired_at\\(time, access, label\\) \\{\\s*return Ok\\(WitnessCheck::Checked \\{ first: None, expiry: None \\}\\);.*?sought_rows\\(view, defined, &query\\.predicate\\)\\?",
         "only a different logical answer conflicts after re-evaluation": "Ok\\(conflict\\(!answer\\.agrees\\(&defined\\.def, rows\\.iter\\(\\), time, access, label\\)\\?\\)\\)",
-        "ordered replay reads only places in the current membership": "(?s)let Ok\\(places\\) = rtdb_typed::read::replay_members\\(\\s*&registry\\.def, membership, family, registry_rows\\.iter\\(\\), scope\\.for_table\\(label\\.is_some\\(\\)\\), label,.*?if places\\.is_empty\\(\\) \\{\\s*Vec::new\\(\\)\\s*\\} else \\{\\s*let predicate = Predicate \\{\\s*places, families: BTreeSet::new\\(\\), filter: query\\.predicate\\.row_filter\\(\\)\\.cloned\\(\\), \\.\\.query\\.predicate\\.clone\\(\\)\\s*\\};\\s*sought_rows\\(view, defined, &predicate\\)\\?",
+        "ordered replay reads only places in the current membership": "(?s)let Ok\\(places\\) = rtdb_typed::read::replay_members\\(\\s*&registry\\.def, membership, family, registry_rows\\.iter\\(\\), scope\\.for_table\\(label\\.is_some\\(\\)\\), label,.*?Some\\(places\\).*?let rows = match &members \\{\\s*Some\\(places\\) if places\\.is_empty\\(\\) => Vec::new\\(\\),\\s*Some\\(places\\) => \\{\\s*let predicate = Predicate \\{\\s*places: places\\.clone\\(\\), families: BTreeSet::new\\(\\), filter: query\\.predicate\\.row_filter\\(\\)\\.cloned\\(\\), \\.\\.query\\.predicate\\.clone\\(\\)\\s*\\};\\s*sought_rows\\(view, defined, &predicate\\)\\?",
         "an answer without sections rechecks writes only in admitted places and visibility": "(?s)if place_selection && histories\\.iter\\(\\)\\.any\\(\\|\\(key, events\\)\\| \\{\\s*rtdb_value::place::split_key\\(key\\)\\.is_some_and\\(\\|\\(place, _\\)\\| owned\\(place\\)\\).*?if access\\.admits_cell\\(label\\.and_then\\(\\|column\\| stored\\.get\\(column\\)\\)\\)\\)\\).*?return stale\\(conflict\\);",
-        "an answer without sections rechecks an admitted row that expires": "if !predicate\\.valid\\.admits\\(&row\\.valid\\) \\|\\| !access\\.admits\\(label\\) \\{ return None; \\}\\s*if place_selection \\{ return Some\\(Timestamp\\(expiry\\)\\); \\}"
+        "an answer without sections rechecks an admitted row that expires": "if !predicate\\.valid\\.admits\\(&row\\.valid\\) \\|\\| !access\\.admits\\(label\\) \\{ return None; \\}\\s*if place_selection \\{ return Some\\(Timestamp\\(expiry\\)\\); \\}",
+        "ordered total replay admits carries only from current cleared members": "(?s)\\.filter\\(\\|place\\| query\\.predicate\\.admits_place\\(place\\) && members\\.as_ref\\(\\)\\.is_none_or\\(\\|members\\| members\\.contains\\(\\*place\\)\\)\\s*&& rtdb_index::total::admits_carry\\(access, label == Some\\(typed::PLACE\\), place\\)\\).*?view\\.meta\\(\\)\\.kept_erased_total\\(section, place, through, valid_until\\)\\?"
       }
     },
     {
@@ -42,6 +43,12 @@
       "paths": ["rust/crates/adapter-api/src/typed/answer.rs"],
       "require": {
         "the typed answer codec round trips the opaque recorded answer": "(?s)pub fn answer_to_wire.*?answer\\.recorded_answer\\.clone\\(\\)\\.unwrap_or_default\\(\\),.*?Ok\\(proto::Answer \\{\\s*answer: Some\\(wire\\),\\s*recorded_answer,.*?recorded_answer: \\(!wire\\.recorded_answer\\.is_empty\\(\\)\\)\\.then\\(\\|\\| wire\\.recorded_answer\\.clone\\(\\)\\),"
+      }
+    },
+    {
+      "paths": ["rust/crates/typed/src/memory.rs"],
+      "require": {
+        "embedded total replay admits carries only from current cleared members": "(?s)key == section && query\\.predicate\\.admits_place\\(place\\) && members\\.as_ref\\(\\)\\.is_none_or\\(\\|members\\| members\\.contains\\(place\\)\\)\\s*&& rtdb_index::total::admits_carry\\(access, label == Some\\(crate::model::PLACE\\), place\\).*?kept_total\\(carries, until\\)\\?"
       }
     }
   ]

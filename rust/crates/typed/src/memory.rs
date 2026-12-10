@@ -1102,7 +1102,7 @@ impl Predecessor for PredecessorView<'_> {
             let until = Timestamp(query.predicate.valid.section_window().to);
             answer.agrees_total(&table.def, table.generation, rows, time, access, label, |section| {
                 let carries = self.db.state.kept_counts.iter().filter_map(|((key, place, at), count)| {
-                    (key == section && query.predicate.admits_place(place)
+                    (key == section && query.predicate.admits_place(place) && members.as_ref().is_none_or(|members| members.contains(place))
                         && rtdb_index::total::admits_carry(access, label == Some(crate::model::PLACE), place))
                         .then_some((*at, *count))
                 });
@@ -2217,6 +2217,70 @@ mod tests {
         assert_eq!(db.witness_changes(&current_watch, &scope, Timestamp(6)).unwrap(), Some(db.cut().basis.version()));
         assert_eq!(read(&db).result.answers[0].answer, Answer::Count(70));
         assert!(matches!(check_answer(&mut db, &current, 97, 7), Ok(Evidence::Validated { .. })));
+    }
+
+    #[test]
+    fn answer_guard_total_uses_current_membership_for_payload_free_carries() {
+        use crate::{filter::{Filter, IndexedMembership}, model::OnExpire};
+
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        let Mutation::Define(mut data) = definition() else { unreachable!() };
+        data.expires = true;
+        data.indexes.push(IndexDef { name: "events".into(), kind: IndexKind::Total {
+            group_by: Vec::new(), sums: Vec::new(), keeps_erased: false, overflow: Default::default(), on_expire: OnExpire::Fold,
+        } });
+        let grants = TableName::new("app", "grants").unwrap();
+        apply(&mut db, 1, vec![Mutation::Define(data), Mutation::Define(TableDef {
+            table: grants.clone(),
+            columns: vec![ColumnDef { name: "group".into(), ty: ColumnType::Utf8, nullable: false, backfill: None }],
+            indexes: vec![IndexDef { name: "by_group".into(), kind: IndexKind::Ordered { columns: vec!["group".into()] } }],
+            valid_time: false, expires: false, place_by: None,
+        })]);
+        let grant = |place: &[u8], group: &str| Mutation::Put { table: grants.clone(), row: PutRow {
+            id: place.to_vec(), place: b"grant-index".to_vec(), units: BTreeSet::from([b"grants".to_vec()]),
+            expires: None, valid_from: None, valid_to: None,
+            columns: BTreeMap::from([("group".into(), Term::Value(Value::Utf8(group.into())))]),
+        } };
+        let member = b"tenant\0one";
+        let empty = b"tenant\0empty";
+        let Mutation::Put { table: event_table, mut row } = put(1, "event", b"subject") else { unreachable!() };
+        row.place = member.to_vec();
+        row.expires = Some(crate::submit::Instant::At(3));
+        apply(&mut db, 2, vec![Mutation::Put { table: event_table, row }, grant(member, "cleared")]);
+        let basis = db.cut().basis.position();
+        let entries = db.expired_keys(basis, Timestamp(3), None).unwrap();
+        let database_id = LogId::of(DatabaseId(db.id)).bytes();
+        let sweep = Submit::sweep(database_id, basis, entries);
+        let visibility = DecisionVisibility::unrestricted();
+        db.submit(&sweep, SWEEP_PRINCIPAL, &visibility, Timestamp(3)).unwrap();
+
+        let query = Query {
+            predicate: Predicate {
+                table: table(), places: BTreeSet::new(), families: BTreeSet::from([b"tenant".to_vec()]), valid: ValidSelect::All,
+                filter: Some(Filter::PlaceSet { membership: IndexedMembership {
+                    table: grants.clone(), index: "by_group".into(), place: b"grant-index".to_vec(),
+                    group: vec![Value::Utf8("cleared".into())],
+                }, residual: None }),
+            },
+            shape: Shape::Total { index: "events".into(), group: Vec::new(), frame: None },
+            staged: Default::default(), section_after: None,
+        };
+        let read = |db: &MemoryDatabase| complete(db.read(std::slice::from_ref(&query), None, &ReaderScope::Unrestricted,
+            1 << 20, db.cut().system_time, None)).unwrap();
+        let initial = read(&db);
+        assert_eq!(initial.result.answers[0].answer, Answer::Total { count: 1, sums: Vec::new() });
+        let sealed = initial.recorded_answers.into_iter().next().flatten().unwrap();
+        let check = |db: &mut MemoryDatabase, time: u8| {
+            let request = Submit { database_id, retry_key: vec![time; 16], guards: vec![Guard::Answer { sealed: sealed.clone() }],
+                ops: Vec::new(), alternative: None, within: None };
+            db.submit(&request, [4; 32], &visibility, Timestamp(i64::from(time)))
+        };
+
+        apply(&mut db, 4, vec![grant(empty, "cleared")]);
+        assert!(matches!(check(&mut db, 5), Ok(Evidence::Validated { .. })));
+        apply(&mut db, 6, vec![grant(member, "other")]);
+        assert_eq!(read(&db).result.answers[0].answer, Answer::Total { count: 0, sums: Vec::new() });
+        assert_eq!(check(&mut db, 7), Err(Refusal::AssertFailed { guard: 0 }));
     }
 
     #[test]
