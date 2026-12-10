@@ -4119,3 +4119,4 @@ Each row names a commit whose `Verify:` trailer cites removed crates or tests; t
 - r2-outbound slice 4c, Azure and GCS object HTTP on Infrastructure. Built: no. From the repo root run `cargo test --locked -p rtdb-azure --lib azure_open`, `cargo test --locked -p rtdb-gcs --lib gcs_open`, and `cargo test --locked -p rtdb-deploy --lib config`.
 
 - r2-outbound integration audit. Built: no. From the repo root run `cargo test --locked -p rtdb-auth --test oidc discovery_over_memory_network`, `cargo test --locked -p rtdb-host --test runtime production_composition`, and `cargo test --locked -p rtdb-outbound --lib infrastructure`.
+- p3-rtdb-typed R6, shared typed adapter codec and round trips. Built: no. Run `cargo test --locked -p rtdb-adapter-api --lib typed`, `cargo test --locked -p rtdb-adapter-server --lib protocol`, and `cargo test --locked -p rtdb-host --test sealed_changes`.

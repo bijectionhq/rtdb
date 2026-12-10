@@ -7,14 +7,16 @@ use std::collections::{BTreeMap, BTreeSet};
 use bytes::Bytes;
 use prost::Message;
 use rtdb_typed::{filter::{Column, Compare, Filter, Keyset, KeysetSide, OrderKey, Predicate, ValidSelect}, model::{ColumnDef, ColumnType, F32, F64, FieldType, IndexDef, IndexKind, MAX_KEY_BYTES, MAX_QUERIES, Row, TableDef, TableName, ValidTime, Value}, query::{Group, MAX_STAGED_BYTES, MAX_STAGED_EDITS, MAX_WKB_BYTES, Measure, Nearness, Projection, Query, RankedCursor, RankedPosition, ReadFootprint, Shape, SpatialArea, Staged, TextProbe, VectorProbe, VectorServed}};
-use rtdb_value::coord::Cut;
+use rtdb_value::{coord::Cut, labels::Visibility};
 use tonic::Status;
 
 use crate::{data::v1 as proto, status::invalid_request_status};
 
 pub mod rows;
 mod answer;
-pub use answer::answer_to_wire;
+mod encode;
+pub use answer::{DecodedAnswer, answer, answer_to_wire, sealed_answer_to_wire};
+pub use encode::{filter_to_wire, guard_to_wire, predicate_to_wire, query_to_wire, selection_to_wire};
 
 fn invalid(message: &'static str) -> Status {
     invalid_request_status(message)
@@ -91,8 +93,15 @@ pub fn column_type(ty: Option<&proto::ColumnType>) -> Result<ColumnType, Status>
     })
 }
 
-pub fn definition(def: &proto::TableDef) -> Result<TableDef, Status> {
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DecodedDefinition {
+    pub def: TableDef,
+    pub visibility: Option<Visibility>,
+}
+
+pub fn definition(def: &proto::TableDef) -> Result<DecodedDefinition, Status> {
     use proto::index_def::Kind;
+    let visibility = def.visibility.as_ref().map(|vis| Visibility { column: vis.column.clone() });
     let def = TableDef {
         table: table(def.table.as_ref())?,
         columns: def.columns.iter().map(|column| {
@@ -144,7 +153,7 @@ pub fn definition(def: &proto::TableDef) -> Result<TableDef, Status> {
         expires: def.expires,
     };
     def.validate().map_err(|_| invalid("an invalid typed table definition"))?;
-    Ok(def)
+    Ok(DecodedDefinition { def, visibility })
 }
 
 pub fn definition_to_wire(def: &TableDef, visibility: Option<&str>) -> proto::TableDef {
@@ -322,7 +331,7 @@ fn projection(projection: Option<&proto::Projection>) -> Projection {
     }
 }
 
-pub fn queries(queries: &[proto::Query]) -> Result<Vec<Query>, Status> {
+pub fn queries(queries: &[proto::Query]) -> Result<Vec<DecodedQuery>, Status> {
     if queries.len() > MAX_QUERIES {
         return Err(invalid("too many typed queries"));
     }
@@ -335,12 +344,12 @@ pub fn queries(queries: &[proto::Query]) -> Result<Vec<Query>, Status> {
     queries.iter().map(query).collect()
 }
 
-pub fn footprint_to_wire(footprint: &ReadFootprint, witness: Option<&[u8]>) -> proto::ReadFootprint {
+pub fn footprint_to_wire<D>(footprint: &ReadFootprint<D>, witness: Option<&[u8]>) -> proto::ReadFootprint {
     use proto::read_footprint::Dependency;
-    let places = |keys: &BTreeSet<Vec<u8>>| keys.iter().map(|key| Bytes::copy_from_slice(key)).collect();
     let dependency = witness.map_or(Dependency::PlaceWide(proto::Empty {}), |token| Dependency::Derived(Bytes::copy_from_slice(token)));
     proto::ReadFootprint {
-        table: Some(table_to_wire(&footprint.table)), places: places(&footprint.places), families: places(&footprint.families),
+        table: Some(table_to_wire(&footprint.table)), places: encode::keys_to_wire(&footprint.places),
+        families: encode::keys_to_wire(&footprint.families),
         dependency: Some(dependency),
     }
 }
@@ -374,7 +383,14 @@ fn staged(staged: &proto::query::Staged) -> Result<Staged, Status> {
     Staged::new(additions, retractions).map_err(invalid_request_status)
 }
 
-fn query(query: &proto::Query) -> Result<Query, Status> {
+/// A public query and the continuation that its database must authenticate before executing it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DecodedQuery {
+    pub query: Query,
+    pub section_after: Option<SealedSectionCursor>,
+}
+
+pub fn query(query: &proto::Query) -> Result<DecodedQuery, Status> {
     use proto::{query::{Shape as Wire, spatial::Area}, measure::Measure as WireMeasure};
     let shape = match query.shape.as_ref().ok_or_else(|| invalid("missing query shape"))? {
         Wire::Rows(rows) => Shape::Rows {
@@ -441,18 +457,54 @@ fn query(query: &proto::Query) -> Result<Query, Status> {
             }
         }
     };
-    Ok(Query {
-        predicate: predicate(query.predicate.as_ref())?, shape,
-        staged: query.staged.as_ref().map(staged).transpose()?.unwrap_or_default(),
-        section_after: None,
+    let section_after = query.section_after.as_ref().map(SealedSectionCursor::from_wire).transpose()?;
+    if section_after.is_some() && !supports_section_cursor(&shape) {
+        return Err(invalid("the section cursor must accompany rows, count or aggregate"));
+    }
+    Ok(DecodedQuery {
+        query: Query {
+            predicate: predicate(query.predicate.as_ref())?, shape,
+            staged: query.staged.as_ref().map(staged).transpose()?.unwrap_or_default(),
+            section_after: None,
+        },
+        section_after,
     })
 }
 
-pub fn section_cursor_cut(cursor: &proto::SectionCursor) -> Result<Cut, Status> {
-    let cut = cursor.cut.as_ref().ok_or_else(|| invalid("a section cursor must name its cut"))?;
-    let database = cut.database_id.as_ref().try_into().map_err(|_| invalid("a section cursor database id must hold 16 bytes"))?;
-    if cursor.token.is_empty() { return Err(invalid("a section cursor must carry an authenticated position")); }
-    Ok(Cut::new(database, cut.position))
+fn supports_section_cursor(shape: &Shape) -> bool {
+    matches!(shape, Shape::Rows { .. } | Shape::Count | Shape::Aggregate { .. })
+}
+
+/// The existing authenticated section cursor, carried unchanged between replies and requests.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SealedSectionCursor {
+    cut: Cut,
+    time_micros: Option<i64>,
+    token: Bytes,
+}
+
+impl SealedSectionCursor {
+    pub fn from_wire(cursor: &proto::SectionCursor) -> Result<Self, Status> {
+        let cut = cursor.cut.as_ref().ok_or_else(|| invalid("a section cursor must name its cut"))?;
+        let database = cut.database_id.as_ref().try_into().map_err(|_| invalid("a section cursor database id must hold 16 bytes"))?;
+        if cursor.token.is_empty() { return Err(invalid("a section cursor must carry an authenticated position")); }
+        Ok(Self { cut: Cut::new(database, cut.position), time_micros: cut.time_micros, token: cursor.token.clone() })
+    }
+
+    pub fn to_wire(&self) -> proto::SectionCursor {
+        proto::SectionCursor {
+            cut: Some(proto::Cut {
+                database_id: Bytes::copy_from_slice(&self.cut.database_id()),
+                position: self.cut.position(),
+                time_micros: self.time_micros,
+            }),
+            token: self.token.clone(),
+        }
+    }
+
+    pub fn cut(&self) -> Cut { self.cut }
+
+    pub fn token(&self) -> &[u8] { &self.token }
 }
 
 fn nearness(near: Option<&proto::query::vector::Nearness>) -> Result<Option<Nearness>, Status> {
@@ -465,7 +517,7 @@ fn nearness(near: Option<&proto::query::vector::Nearness>) -> Result<Option<Near
     })
 }
 
-fn ranked_cursor(cursor: &proto::RankedCursor) -> Result<RankedCursor, Status> {
+pub fn ranked_cursor(cursor: &proto::RankedCursor) -> Result<RankedCursor, Status> {
     let cut = cursor.cut.as_ref().ok_or_else(|| invalid("a ranked cursor must name its cut"))?;
     let database = cut.database_id.as_ref().try_into().map_err(|_| invalid("a ranked cursor database id must hold 16 bytes"))?;
     if !cursor.score.is_finite() || cursor.score < 0.0
@@ -520,7 +572,7 @@ pub fn pin_typed_read(request: &mut proto::ReadRequest) -> Result<(), Status> {
         let cut = match (ranked, &query.section_after) {
             (Some(after), None) => ranked_cursor(after)?.cut,
             (None, Some(after)) if matches!(query.shape, Some(Shape::Rows(_) | Shape::Count(_) | Shape::Aggregate(_))) =>
-                section_cursor_cut(after)?,
+                SealedSectionCursor::from_wire(after)?.cut(),
             (None, None) => continue,
             _ => return Err(invalid("the section cursor must accompany rows, count or aggregate")),
         };
@@ -560,7 +612,8 @@ mod tests {
             }],
             ..Default::default()
         };
-        let def = definition(&wire).unwrap();
+        let DecodedDefinition { def, visibility } = definition(&wire).unwrap();
+        assert_eq!(visibility, None);
         assert!(matches!(&def.indexes[0].kind, IndexKind::Vector { model: Some(model), .. } if model == "embed/v2"));
         assert_eq!(def.indexes[1].fields().collect::<Vec<_>>(), ["p", "region"]);
         assert_eq!(definition_to_wire(&def, None), wire);
@@ -585,9 +638,9 @@ mod tests {
             ..Default::default()
         };
         use proto::query::vector::Nearness as WireNearness;
-        assert!(matches!(query(&vector_query(None)).unwrap().shape, Shape::Vector { near: None, .. }));
+        assert!(matches!(query(&vector_query(None)).unwrap().query.shape, Shape::Vector { near: None, .. }));
         assert!(matches!(
-            query(&vector_query(Some(WireNearness::Exact(proto::Empty {})))).unwrap().shape,
+            query(&vector_query(Some(WireNearness::Exact(proto::Empty {})))).unwrap().query.shape,
             Shape::Vector { near: Some(Nearness::Exact), .. }
         ));
     }
@@ -686,3 +739,5 @@ pub fn guard(wire: &proto::Guard) -> Result<rtdb_typed::submit::Guard, Status> {
     }
 }
 
+#[cfg(test)]
+mod round_trip;

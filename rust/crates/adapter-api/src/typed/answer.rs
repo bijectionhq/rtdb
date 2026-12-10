@@ -1,79 +1,159 @@
-use rtdb_typed::{query::RankedPage, read::{AdapterOrigin, AdapterRow, TypedAnswer}};
+use bytes::Bytes;
+use rtdb_typed::{
+    model::{F64, TableDef},
+    query::{
+        AggregateFragment, Answer, FusedHit, Group, GroupFragment, MeasureFragment, Nearness,
+        RankedPage, ReadFootprint, VectorServed,
+    },
+    read::{AdapterOrigin, AdapterRow, TypedAnswer},
+};
 use tonic::Status;
 
-use super::{self as typed_wire, proto, rows as typed_rows};
+use super::{self as typed_wire, SealedSectionCursor, invalid, proto, rows as typed_rows};
 
-/// One query's answer on the wire: its rows as one Arrow stream under the table's definition, each with its origin
-/// and, ranked, its score.
-pub fn answer_to_wire(
-    answer: &TypedAnswer, witness: Option<&[u8]>, section_resume: Option<proto::SectionCursor>,
+/// One answer with the exact transport-sealed continuations and R26 witness bytes it carries.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DecodedAnswer {
+    pub answer: Answer<AdapterRow, SealedSectionCursor, Bytes>,
+    pub section_footprint: Option<ReadFootprint<Bytes>>,
+}
+
+/// Encode an answer with its already sealed continuations and dependencies.
+pub fn answer_to_wire(def: &TableDef, answer: &DecodedAnswer) -> Result<proto::Answer, Status> {
+    encode_answer(
+        def,
+        &answer.answer,
+        answer.section_footprint.as_ref(),
+        |footprint| typed_wire::footprint_to_wire(footprint, footprint.derived.as_deref()),
+        |cursor| Ok(cursor.to_wire()),
+    )
+}
+
+/// Encode an engine answer using the tokens issued by the database that answered it.
+pub fn sealed_answer_to_wire(
+    answer: &TypedAnswer,
+    witness: Option<&[u8]>,
+    section_resume: Option<proto::SectionCursor>,
+) -> Result<proto::Answer, Status> {
+    let sealed = section_resume
+        .as_ref()
+        .map(SealedSectionCursor::from_wire)
+        .transpose()?;
+    encode_answer(
+        &answer.def,
+        &answer.answer,
+        answer.section_footprint.as_ref(),
+        |footprint| typed_wire::footprint_to_wire(footprint, witness),
+        |cursor| {
+            sealed
+                .as_ref()
+                .filter(|sealed| sealed.cut() == cursor.cut)
+                .map(SealedSectionCursor::to_wire)
+                .ok_or_else(|| invalid("a section answer requires its authenticated continuation"))
+        },
+    )
+}
+
+fn encode_answer<C, D>(
+    def: &TableDef,
+    answer: &Answer<AdapterRow, C, D>,
+    section_footprint: Option<&ReadFootprint<D>>,
+    footprint: impl Fn(&ReadFootprint<D>) -> proto::ReadFootprint,
+    section_cursor: impl Fn(&C) -> Result<proto::SectionCursor, Status>,
 ) -> Result<proto::Answer, Status> {
     use proto::answer::{Answer as Wire, Groups, Rows, SectionPage, Total, section_page};
-    use rtdb_typed::query::{AggregateFragment, Answer, MeasureFragment};
 
     let rows_to_wire = |rows: &[AdapterRow], resume: Option<&rtdb_typed::filter::Keyset>| {
-        let (rows, extras): (Vec<_>, Vec<_>) = rows.iter().map(|(row, origin)| (row.clone(), read_extra(origin, None))).unzip();
+        let (rows, extras): (Vec<_>, Vec<_>) = rows
+            .iter()
+            .map(|(row, origin)| (row.clone(), read_extra(origin, None)))
+            .unzip();
         Ok::<_, Status>(Rows {
-            arrow_ipc: typed_rows::encode(&answer.def, &rows, Some(typed_rows::ReadExtras::Rows(&extras)))?,
+            arrow_ipc: typed_rows::encode(def, &rows, Some(typed_rows::ReadExtras::Rows(&extras)))?,
             resume: resume.map(typed_wire::keyset_to_wire),
             ranked_resume: None,
-            footprint: answer.section_footprint.as_ref().map(|footprint| typed_wire::footprint_to_wire(footprint, witness)),
+            footprint: section_footprint.map(&footprint),
         })
     };
-    let wire = match &answer.answer {
+    let wire = match answer {
         Answer::Rows { rows, resume } => Wire::Rows(rows_to_wire(rows, resume.as_ref())?),
-        Answer::SectionRows { rows, .. } => Wire::SectionPage(SectionPage {
-            fragment: Some(section_page::Fragment::Rows(rows_to_wire(rows, None)?)), resume: section_resume,
+        Answer::SectionRows { rows, resume } => Wire::SectionPage(SectionPage {
+            fragment: Some(section_page::Fragment::Rows(rows_to_wire(rows, None)?)),
+            resume: Some(section_cursor(resume)?),
         }),
         Answer::Count(count) => Wire::Count(*count),
-        Answer::Groups(groups) => Wire::Groups(Groups { groups: groups.iter().map(typed_wire::group_to_wire).collect() }),
-        Answer::SectionAggregate { fragment, .. } => {
+        Answer::Groups(groups) => Wire::Groups(Groups {
+            groups: groups.iter().map(typed_wire::group_to_wire).collect(),
+        }),
+        Answer::SectionAggregate { fragment, resume } => {
             let fragment = match fragment {
                 AggregateFragment::Count(count) => section_page::Fragment::Count(*count),
-                AggregateFragment::Groups(groups) => section_page::Fragment::Groups(section_page::Groups {
-                    groups: groups.iter().map(|group| section_page::Group {
-                        key: group.key.iter().map(typed_wire::value_to_wire).collect(),
-                        measures: group.measures.iter().map(|measure| {
-                            use section_page::measure::Contribution;
-                            let contribution = match measure {
-                                MeasureFragment::Value(value) => Contribution::Value(typed_wire::value_to_wire(value)),
-                                MeasureFragment::IntegerSum(sum) => Contribution::IntegerSum(sum.to_be_bytes().to_vec().into()),
-                            };
-                            section_page::Measure { contribution: Some(contribution) }
-                        }).collect(),
-                    }).collect(),
-                }),
+                AggregateFragment::Groups(groups) => {
+                    section_page::Fragment::Groups(section_page::Groups {
+                        groups: groups
+                            .iter()
+                            .map(|group| section_page::Group {
+                                key: group.key.iter().map(typed_wire::value_to_wire).collect(),
+                                measures: group
+                                    .measures
+                                    .iter()
+                                    .map(|measure| {
+                                        use section_page::measure::Contribution;
+                                        let contribution = match measure {
+                                            MeasureFragment::Value(value) => Contribution::Value(
+                                                typed_wire::value_to_wire(value),
+                                            ),
+                                            MeasureFragment::IntegerSum(sum) => {
+                                                Contribution::IntegerSum(
+                                                    sum.to_be_bytes().to_vec().into(),
+                                                )
+                                            }
+                                        };
+                                        section_page::Measure {
+                                            contribution: Some(contribution),
+                                        }
+                                    })
+                                    .collect(),
+                            })
+                            .collect(),
+                    })
+                }
             };
-            Wire::SectionPage(SectionPage { fragment: Some(fragment), resume: section_resume })
+            Wire::SectionPage(SectionPage {
+                fragment: Some(fragment),
+                resume: resume.as_ref().map(&section_cursor).transpose()?,
+            })
         }
         Answer::Total { count, sums } => Wire::Total(Total {
             count: *count,
             sums: sums.iter().map(|sum| sum.to_be_bytes().to_vec()).collect(),
         }),
         Answer::Ranked(page) => Wire::Ranked(Rows {
-            arrow_ipc: ranked_ipc(&answer.def, page)?,
+            arrow_ipc: ranked_ipc(def, page)?,
             resume: None,
             ranked_resume: page.resume.as_ref().map(typed_wire::ranked_cursor_to_wire),
-            footprint: Some(typed_wire::footprint_to_wire(&page.footprint, witness)),
+            footprint: Some(footprint(&page.footprint)),
         }),
         Answer::Nearest { page, served } => Wire::Nearest(proto::answer::Nearest {
-            arrow_ipc: ranked_ipc(&answer.def, page)?,
+            arrow_ipc: ranked_ipc(def, page)?,
             resume: page.resume.as_ref().map(typed_wire::ranked_cursor_to_wire),
-            footprint: Some(typed_wire::footprint_to_wire(&page.footprint, witness)),
+            footprint: Some(footprint(&page.footprint)),
             served: Some(typed_wire::vector_served_to_wire(served)),
         }),
         Answer::Fused { page, served } => Wire::Fused(proto::answer::Fused {
-            arrow_ipc: fused_ipc(&answer.def, page)?,
+            arrow_ipc: fused_ipc(def, page)?,
             resume: page.resume.as_ref().map(typed_wire::ranked_cursor_to_wire),
-            footprint: Some(typed_wire::footprint_to_wire(&page.footprint, witness)),
+            footprint: Some(footprint(&page.footprint)),
             vector_served: Some(typed_wire::vector_served_to_wire(served)),
         }),
     };
     Ok(proto::Answer {
         answer: Some(wire),
-        summary_footprint: match &answer.answer {
-            Answer::Count(_) | Answer::Groups(_) | Answer::SectionAggregate { .. } | Answer::Total { .. } =>
-                answer.section_footprint.as_ref().map(|footprint| typed_wire::footprint_to_wire(footprint, witness)),
+        summary_footprint: match answer {
+            Answer::Count(_)
+            | Answer::Groups(_)
+            | Answer::SectionAggregate { .. }
+            | Answer::Total { .. } => section_footprint.map(&footprint),
             _ => None,
         },
     })
@@ -84,29 +164,343 @@ fn read_extra(origin: &AdapterOrigin, score: Option<f64>) -> typed_rows::ReadExt
         AdapterOrigin::Committed { database, position } => (*position, *database),
         AdapterOrigin::Staged => (0, None),
     };
-    typed_rows::ReadExtra { origin, origin_database, score, ranks: Default::default() }
+    typed_rows::ReadExtra {
+        origin,
+        origin_database,
+        score,
+        ranks: Default::default(),
+    }
 }
 
-fn ranked_ipc(def: &rtdb_typed::model::TableDef, page: &RankedPage<AdapterRow>) -> Result<bytes::Bytes, Status> {
-    let (rows, extras): (Vec<_>, Vec<_>) =
-        page.rows.iter().map(|((row, origin), score)| (row.clone(), read_extra(origin, Some(score.0)))).unzip();
+fn ranked_ipc<D>(def: &TableDef, page: &RankedPage<AdapterRow, D>) -> Result<bytes::Bytes, Status> {
+    let (rows, extras): (Vec<_>, Vec<_>) = page
+        .rows
+        .iter()
+        .map(|((row, origin), score)| (row.clone(), read_extra(origin, Some(score.0))))
+        .unzip();
     typed_rows::encode(def, &rows, Some(typed_rows::ReadExtras::Ranked(&extras)))
 }
 
-fn fused_ipc(
-    def: &rtdb_typed::model::TableDef, page: &RankedPage<rtdb_typed::query::FusedHit<AdapterRow>>,
+fn fused_ipc<D>(
+    def: &TableDef,
+    page: &RankedPage<FusedHit<AdapterRow>, D>,
 ) -> Result<bytes::Bytes, Status> {
-    let (rows, extras): (Vec<_>, Vec<_>) = page.rows.iter().map(|(hit, score)| {
-        let (row, origin) = &hit.row;
-        (row.clone(), typed_rows::ReadExtra { ranks: hit.ranks, ..read_extra(origin, Some(score.0)) })
-    }).unzip();
+    let (rows, extras): (Vec<_>, Vec<_>) = page
+        .rows
+        .iter()
+        .map(|(hit, score)| {
+            let (row, origin) = &hit.row;
+            (
+                row.clone(),
+                typed_rows::ReadExtra {
+                    ranks: hit.ranks,
+                    ..read_extra(origin, Some(score.0))
+                },
+            )
+        })
+        .unzip();
     typed_rows::encode(def, &rows, Some(typed_rows::ReadExtras::Fused(&extras)))
+}
+
+/// Decode one typed query reply under the table definition from its read page.
+pub fn answer(def: &TableDef, wire: &proto::Answer) -> Result<DecodedAnswer, Status> {
+    use proto::answer::{Answer as Wire, section_page::Fragment};
+
+    let summary = wire.summary_footprint.as_ref();
+    let mut section_footprint = summary.map(footprint_from_wire).transpose()?;
+    let answer = match wire
+        .answer
+        .as_ref()
+        .ok_or_else(|| invalid("missing typed answer"))?
+    {
+        Wire::Rows(rows) => {
+            section_footprint = ordered_footprint(rows, summary)?;
+            Answer::Rows {
+                rows: ordered_rows(def, rows)?,
+                resume: rows.resume.as_ref().map(typed_wire::keyset).transpose()?,
+            }
+        }
+        Wire::SectionPage(page) => {
+            let resume = page
+                .resume
+                .as_ref()
+                .map(SealedSectionCursor::from_wire)
+                .transpose()?;
+            match page
+                .fragment
+                .as_ref()
+                .ok_or_else(|| invalid("missing section fragment"))?
+            {
+                Fragment::Rows(rows) => {
+                    section_footprint = ordered_footprint(rows, summary)?;
+                    if rows.resume.is_some() {
+                        return Err(invalid("section rows cannot carry a row keyset"));
+                    }
+                    Answer::SectionRows {
+                        rows: ordered_rows(def, rows)?,
+                        resume: resume
+                            .ok_or_else(|| invalid("section rows require a continuation"))?,
+                    }
+                }
+                Fragment::Count(count) => Answer::SectionAggregate {
+                    fragment: AggregateFragment::Count(*count),
+                    resume,
+                },
+                Fragment::Groups(groups) => Answer::SectionAggregate {
+                    fragment: AggregateFragment::Groups(
+                        groups
+                            .groups
+                            .iter()
+                            .map(section_group)
+                            .collect::<Result<_, _>>()?,
+                    ),
+                    resume,
+                },
+            }
+        }
+        Wire::Count(count) => Answer::Count(*count),
+        Wire::Groups(groups) => Answer::Groups(
+            groups
+                .groups
+                .iter()
+                .map(|group| {
+                    Ok(Group {
+                        key: values(&group.key)?,
+                        measures: values(&group.measures)?,
+                    })
+                })
+                .collect::<Result<_, Status>>()?,
+        ),
+        Wire::Total(total) => Answer::Total {
+            count: total.count,
+            sums: total
+                .sums
+                .iter()
+                .map(|sum| integer_sum(sum))
+                .collect::<Result<_, _>>()?,
+        },
+        Wire::Ranked(rows) => {
+            if rows.resume.is_some() || summary.is_some() {
+                return Err(invalid("a ranked answer carries only ranked read evidence"));
+            }
+            Answer::Ranked(ranked_page(
+                def,
+                &rows.arrow_ipc,
+                rows.ranked_resume.as_ref(),
+                rows.footprint.as_ref(),
+            )?)
+        }
+        Wire::Nearest(nearest) => {
+            if summary.is_some() {
+                return Err(invalid(
+                    "a nearest answer carries only ranked read evidence",
+                ));
+            }
+            Answer::Nearest {
+                page: ranked_page(
+                    def,
+                    &nearest.arrow_ipc,
+                    nearest.resume.as_ref(),
+                    nearest.footprint.as_ref(),
+                )?,
+                served: vector_served(nearest.served.as_ref())?,
+            }
+        }
+        Wire::Fused(fused) => {
+            if summary.is_some() {
+                return Err(invalid("a fused answer carries only ranked read evidence"));
+            }
+            let rows =
+                typed_rows::decode_read(def, &fused.arrow_ipc, typed_rows::ReadLayout::Fused)?;
+            Answer::Fused {
+                page: RankedPage {
+                    rows: rows
+                        .into_iter()
+                        .map(|(row, extra)| {
+                            Ok((
+                                FusedHit {
+                                    row: (row, origin(&extra)),
+                                    ranks: extra.ranks,
+                                },
+                                rank_score(&extra)?,
+                            ))
+                        })
+                        .collect::<Result<_, Status>>()?,
+                    resume: fused
+                        .resume
+                        .as_ref()
+                        .map(typed_wire::ranked_cursor)
+                        .transpose()?,
+                    footprint: ranked_footprint(fused.footprint.as_ref())?,
+                },
+                served: vector_served(fused.vector_served.as_ref())?,
+            }
+        }
+    };
+    Ok(DecodedAnswer {
+        answer,
+        section_footprint,
+    })
+}
+
+fn ordered_footprint(
+    rows: &proto::answer::Rows,
+    summary: Option<&proto::ReadFootprint>,
+) -> Result<Option<ReadFootprint<Bytes>>, Status> {
+    if summary.is_some() || rows.ranked_resume.is_some() {
+        return Err(invalid(
+            "an ordered answer carries only its ordered read evidence",
+        ));
+    }
+    rows.footprint.as_ref().map(footprint_from_wire).transpose()
+}
+
+fn ordered_rows(def: &TableDef, rows: &proto::answer::Rows) -> Result<Vec<AdapterRow>, Status> {
+    Ok(
+        typed_rows::decode_read(def, &rows.arrow_ipc, typed_rows::ReadLayout::Rows)?
+            .into_iter()
+            .map(|(row, extra)| (row, origin(&extra)))
+            .collect(),
+    )
+}
+
+fn ranked_page(
+    def: &TableDef,
+    bytes: &[u8],
+    resume: Option<&proto::RankedCursor>,
+    footprint: Option<&proto::ReadFootprint>,
+) -> Result<RankedPage<AdapterRow, Bytes>, Status> {
+    let rows = typed_rows::decode_read(def, bytes, typed_rows::ReadLayout::Ranked)?;
+    Ok(RankedPage {
+        rows: rows
+            .into_iter()
+            .map(|(row, extra)| Ok(((row, origin(&extra)), rank_score(&extra)?)))
+            .collect::<Result<_, Status>>()?,
+        resume: resume.map(typed_wire::ranked_cursor).transpose()?,
+        footprint: ranked_footprint(footprint)?,
+    })
+}
+
+fn ranked_footprint(
+    footprint: Option<&proto::ReadFootprint>,
+) -> Result<ReadFootprint<Bytes>, Status> {
+    footprint_from_wire(footprint.ok_or_else(|| invalid("a ranked answer requires a footprint"))?)
+}
+
+fn footprint_from_wire(footprint: &proto::ReadFootprint) -> Result<ReadFootprint<Bytes>, Status> {
+    use proto::read_footprint::Dependency;
+    let derived = match footprint.dependency.as_ref() {
+        Some(Dependency::PlaceWide(_)) => None,
+        Some(Dependency::Derived(sealed)) if !sealed.is_empty() => Some(sealed.clone()),
+        _ => return Err(invalid("a read footprint requires a dependency")),
+    };
+    Ok(ReadFootprint {
+        table: typed_wire::table(footprint.table.as_ref())?,
+        places: footprint
+            .places
+            .iter()
+            .map(|place| place.to_vec())
+            .collect(),
+        families: footprint
+            .families
+            .iter()
+            .map(|family| family.to_vec())
+            .collect(),
+        derived,
+    })
+}
+
+fn vector_served(served: Option<&proto::VectorServed>) -> Result<VectorServed, Status> {
+    use proto::vector_served::Mode;
+    let served = served.ok_or_else(|| invalid("a vector answer requires the served mode"))?;
+    let mode = match Mode::try_from(served.mode) {
+        Ok(Mode::Exact) if served.recall_target == 1.0 => Nearness::Exact,
+        Ok(Mode::Approximate) if served.recall_target > 0.0 && served.recall_target <= 1.0 => {
+            Nearness::Approximate {
+                recall: F64(served.recall_target),
+            }
+        }
+        _ => {
+            return Err(invalid(
+                "a vector answer requires a recognized served mode and recall target",
+            ));
+        }
+    };
+    if !(0.0..=2.0).contains(&served.bound) {
+        return Err(invalid(
+            "an omitted-vector distance bound must lie in [0, 2]",
+        ));
+    }
+    Ok(VectorServed {
+        mode,
+        exact: served.exact,
+        bound: F64(served.bound),
+        examined: served.examined,
+    })
+}
+
+fn origin(extra: &typed_rows::ReadExtra) -> AdapterOrigin {
+    match extra.origin {
+        0 => AdapterOrigin::Staged,
+        position => AdapterOrigin::Committed {
+            database: extra.origin_database,
+            position,
+        },
+    }
+}
+
+fn rank_score(extra: &typed_rows::ReadExtra) -> Result<F64, Status> {
+    extra
+        .score
+        .map(F64)
+        .ok_or_else(|| invalid("a ranked answer requires a score"))
+}
+
+fn values(values: &[proto::TypedValue]) -> Result<Vec<rtdb_typed::model::Value>, Status> {
+    values
+        .iter()
+        .map(|value| typed_wire::value(Some(value)))
+        .collect()
+}
+
+fn integer_sum(bytes: &[u8]) -> Result<i128, Status> {
+    let integer = bytes
+        .try_into()
+        .map_err(|_| invalid("an integer sum must hold sixteen bytes"))?;
+    Ok(i128::from_be_bytes(integer))
+}
+
+fn section_group(group: &proto::answer::section_page::Group) -> Result<GroupFragment, Status> {
+    use proto::answer::section_page::measure::Contribution;
+    Ok(GroupFragment {
+        key: values(&group.key)?,
+        measures: group
+            .measures
+            .iter()
+            .map(|measure| {
+                Ok(
+                    match measure
+                        .contribution
+                        .as_ref()
+                        .ok_or_else(|| invalid("a section measure requires a contribution"))?
+                    {
+                        Contribution::Value(value) => {
+                            MeasureFragment::Value(typed_wire::value(Some(value))?)
+                        }
+                        Contribution::IntegerSum(sum) => {
+                            MeasureFragment::IntegerSum(integer_sum(sum)?)
+                        }
+                    },
+                )
+            })
+            .collect::<Result<_, Status>>()?,
+    })
 }
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeMap;
     use rtdb_typed::model::{TableDef, TableName};
+    use std::collections::BTreeMap;
 
     use super::*;
 
@@ -114,66 +508,176 @@ mod tests {
     fn an_empty_nearest_answer_preserves_its_score_schema_and_served_metadata() {
         use arrow_ipc::reader::StreamReader;
         use arrow_schema::DataType;
-        use rtdb_typed::{model::F64, query::{Answer, Nearness, ReadFootprint, VectorServed}};
+        use rtdb_typed::{
+            model::F64,
+            query::{Answer, Nearness, ReadFootprint, VectorServed},
+        };
         use std::{collections::BTreeSet, io::Cursor};
 
         let table = TableName::new("app", "items").unwrap();
         let answer = TypedAnswer {
             visibility_column: None,
-            def: TableDef { table: table.clone(), columns: Vec::new(), indexes: Vec::new(), valid_time: false, expires: false },
+            def: TableDef {
+                table: table.clone(),
+                columns: Vec::new(),
+                indexes: Vec::new(),
+                valid_time: false,
+                expires: false,
+            },
             answer: Answer::Nearest {
                 page: RankedPage {
-                    rows: Vec::new(), resume: None,
-                    footprint: ReadFootprint { table, places: BTreeSet::from([b"home".to_vec()]), families: BTreeSet::new(), derived: None },
+                    rows: Vec::new(),
+                    resume: None,
+                    footprint: ReadFootprint {
+                        table,
+                        places: BTreeSet::from([b"home".to_vec()]),
+                        families: BTreeSet::new(),
+                        derived: None,
+                    },
                 },
-                served: VectorServed { mode: Nearness::Exact, exact: true, bound: F64(2.0), examined: 0 },
+                served: VectorServed {
+                    mode: Nearness::Exact,
+                    exact: true,
+                    bound: F64(2.0),
+                    examined: 0,
+                },
             },
             section_footprint: None,
         };
-        let Some(proto::answer::Answer::Nearest(wire)) = answer_to_wire(&answer, None, None).unwrap().answer else {
+        let Some(proto::answer::Answer::Nearest(wire)) =
+            sealed_answer_to_wire(&answer, None, None).unwrap().answer
+        else {
             panic!("expected nearest answer");
         };
         let served = wire.served.unwrap();
         assert_eq!(served.mode(), proto::vector_served::Mode::Exact);
-        assert_eq!((served.recall_target, served.exact, served.bound, served.examined), (1.0, true, 2.0, 0));
-        assert_eq!(wire.footprint.unwrap().places, [bytes::Bytes::from_static(b"home")]);
+        assert_eq!(
+            (
+                served.recall_target,
+                served.exact,
+                served.bound,
+                served.examined
+            ),
+            (1.0, true, 2.0, 0)
+        );
+        assert_eq!(
+            wire.footprint.unwrap().places,
+            [bytes::Bytes::from_static(b"home")]
+        );
         let reader = StreamReader::try_new(Cursor::new(wire.arrow_ipc), None).unwrap();
-        assert_eq!(reader.schema().field_with_name(typed_rows::SCORE).unwrap().data_type(), &DataType::Float64);
-        assert_eq!(reader.map(|batch| batch.unwrap().num_rows()).sum::<usize>(), 0);
+        assert_eq!(
+            reader
+                .schema()
+                .field_with_name(typed_rows::SCORE)
+                .unwrap()
+                .data_type(),
+            &DataType::Float64
+        );
+        assert_eq!(
+            reader.map(|batch| batch.unwrap().num_rows()).sum::<usize>(),
+            0
+        );
     }
 
     #[test]
     fn fused_arrow_rows_carry_nullable_component_ranks() {
         use arrow_array::UInt32Array;
         use arrow_ipc::reader::StreamReader;
-        use rtdb_typed::{model::{F64, Row, ValidTime}, query::{ComponentRanks, FusedHit, ReadFootprint}};
+        use rtdb_typed::{
+            model::{F64, Row, ValidTime},
+            query::{ComponentRanks, FusedHit, ReadFootprint},
+        };
         use std::{collections::BTreeSet, io::Cursor};
 
         let table = TableName::new("app", "items").unwrap();
-        let def = TableDef { table: table.clone(), columns: Vec::new(), indexes: Vec::new(), valid_time: false, expires: false };
-        let hit = |id, ranks| (FusedHit { row: (Row {
-            id: vec![id], place: b"home".to_vec(), units: BTreeSet::new(), valid: ValidTime::ALWAYS,
-            expires: None, columns: BTreeMap::new(),
-        }, AdapterOrigin::Staged), ranks }, F64(0.01));
-        let mut page = RankedPage {
+        let def = TableDef {
+            table: table.clone(),
+            columns: Vec::new(),
+            indexes: Vec::new(),
+            valid_time: false,
+            expires: false,
+        };
+        let hit = |id, ranks| {
+            (
+                FusedHit {
+                    row: (
+                        Row {
+                            id: vec![id],
+                            place: b"home".to_vec(),
+                            units: BTreeSet::new(),
+                            valid: ValidTime::ALWAYS,
+                            expires: None,
+                            columns: BTreeMap::new(),
+                        },
+                        AdapterOrigin::Staged,
+                    ),
+                    ranks,
+                },
+                F64(0.01),
+            )
+        };
+        let mut page: RankedPage<FusedHit<AdapterRow>> = RankedPage {
             rows: vec![
-                hit(1, ComponentRanks { text: Some(1), vector: Some(2) }),
-                hit(2, ComponentRanks { text: None, vector: Some(1) }),
+                hit(
+                    1,
+                    ComponentRanks {
+                        text: Some(1),
+                        vector: Some(2),
+                    },
+                ),
+                hit(
+                    2,
+                    ComponentRanks {
+                        text: None,
+                        vector: Some(1),
+                    },
+                ),
             ],
             resume: None,
-            footprint: ReadFootprint { table, places: BTreeSet::new(), families: BTreeSet::new(), derived: None },
+            footprint: ReadFootprint {
+                table,
+                places: BTreeSet::new(),
+                families: BTreeSet::new(),
+                derived: None,
+            },
         };
         let ipc = fused_ipc(&def, &page).unwrap();
-        let batch = StreamReader::try_new(Cursor::new(ipc), None).unwrap().next().unwrap().unwrap();
-        let ranks = |name| batch.column_by_name(name).unwrap().as_any().downcast_ref::<UInt32Array>().unwrap().iter().collect::<Vec<_>>();
+        let batch = StreamReader::try_new(Cursor::new(ipc), None)
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap();
+        let ranks = |name| {
+            batch
+                .column_by_name(name)
+                .unwrap()
+                .as_any()
+                .downcast_ref::<UInt32Array>()
+                .unwrap()
+                .iter()
+                .collect::<Vec<_>>()
+        };
         assert_eq!(ranks(typed_rows::TEXT_RANK), [Some(1), None]);
         assert_eq!(ranks(typed_rows::VECTOR_RANK), [Some(2), Some(1)]);
 
         page.rows.clear();
         let ipc = fused_ipc(&def, &page).unwrap();
         let reader = StreamReader::try_new(Cursor::new(ipc), None).unwrap();
-        assert_eq!(reader.schema().field_with_name(typed_rows::TEXT_RANK).unwrap().data_type(), &arrow_schema::DataType::UInt32);
-        assert_eq!(reader.schema().field_with_name(typed_rows::VECTOR_RANK).unwrap().data_type(), &arrow_schema::DataType::UInt32);
+        assert_eq!(
+            reader
+                .schema()
+                .field_with_name(typed_rows::TEXT_RANK)
+                .unwrap()
+                .data_type(),
+            &arrow_schema::DataType::UInt32
+        );
+        assert_eq!(
+            reader
+                .schema()
+                .field_with_name(typed_rows::VECTOR_RANK)
+                .unwrap()
+                .data_type(),
+            &arrow_schema::DataType::UInt32
+        );
     }
-
 }

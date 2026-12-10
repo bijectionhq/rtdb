@@ -414,7 +414,7 @@ async fn a_lagging_follower_refuses_both_bounds_below_an_acknowledged_raise() {
     let attachment = Attachment::new(rtdb_database::serving::PlacedDatabase::new(Arc::clone(&follower), Arc::clone(&cell.memory)));
     let cancellation = CancellationToken::new();
     let below = older.basis.position();
-    let query = rtdb_adapter_api::typed::queries(&count_at(db, below).queries).unwrap().remove(0);
+    let query = rtdb_adapter_api::typed::queries(&count_at(db, below).queries).unwrap().remove(0).query;
     let until = rtdb_effects::system::monotonic().now().saturating_add(std::time::Duration::from_secs(10));
     let bounded = |at, min_cut| {
         let ReadConsistency::Bounded(read) = ReadConsistency::of(None, at, min_cut) else { panic!("expected bounded read") };
@@ -510,7 +510,7 @@ async fn family_erasure_gates_lagging_held_and_sealed_reads() {
     let held = InflightBasis::of(&stale);
     let attachment = Attachment::new(rtdb_database::serving::PlacedDatabase::new(Arc::clone(&follower), Arc::clone(&cell.memory)));
     let cancellation = CancellationToken::new();
-    let query = rtdb_adapter_api::typed::queries(&count_at(child_db, post_erased_pos).queries).unwrap().remove(0);
+    let query = rtdb_adapter_api::typed::queries(&count_at(child_db, post_erased_pos).queries).unwrap().remove(0).query;
     let until = rtdb_effects::system::monotonic().now().saturating_add(std::time::Duration::from_secs(10));
     let bounded = |at, min_cut| {
         let ReadConsistency::Bounded(read) = ReadConsistency::of(None, at, min_cut) else { panic!("expected bounded read") };
@@ -847,7 +847,7 @@ async fn a_split_parent_answers_typed_snapshot_reads_from_its_pinned_floor_withi
     use rtdb_database::ReadConsistency;
     let ReadConsistency::Bounded(bound) = ReadConsistency::of(None, Some(second), None) else { unreachable!() };
     let until = rtdb_effects::system::monotonic().now().saturating_add(std::time::Duration::from_secs(10));
-    let query = rtdb_adapter_api::typed::queries(&count_at(db, second).queries).unwrap().remove(0);
+    let query = rtdb_adapter_api::typed::queries(&count_at(db, second).queries).unwrap().remove(0).query;
     let follower = rtdb_database::DatabaseHandle::follow(std::sync::Arc::new(cell.reader(db.0).await)).await.unwrap();
     let follower = rtdb_session::serving::Attachment::new(rtdb_database::serving::PlacedDatabase::new(follower, Arc::clone(&cell.memory)));
     for (scope, expected) in [(rtdb_value::labels::ReaderScope::PublicOnly, 0), (rtdb_value::labels::ReaderScope::Unrestricted, 3)] {

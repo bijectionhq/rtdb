@@ -339,10 +339,74 @@ fn binary<'a>(batch: &'a RecordBatch, name: &str) -> Result<&'a BinaryArray, Sta
 /// Decode one Arrow IPC stream of the table `def`'s rows. A row's columns are the declared columns it carries
 /// non-null; a column the table does not declare is refused.
 pub fn decode(def: &TableDef, bytes: &[u8]) -> Result<Vec<Row>, Status> {
+    let rows = decode_with(def, bytes, &[], |_, _| Ok(()))?;
+    Ok(rows.into_iter().map(|(row, ())| row).collect())
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum ReadLayout { Rows, Ranked, Fused }
+
+pub(super) fn decode_read(def: &TableDef, bytes: &[u8], layout: ReadLayout) -> Result<Vec<(Row, ReadExtra)>, Status> {
+    let mut fields = vec![(ORIGIN, DataType::UInt64), (ORIGIN_DATABASE, DataType::FixedSizeBinary(16))];
+    if matches!(layout, ReadLayout::Ranked | ReadLayout::Fused) {
+        fields.push((SCORE, DataType::Float64));
+    }
+    if matches!(layout, ReadLayout::Fused) {
+        fields.extend([(TEXT_RANK, DataType::UInt32), (VECTOR_RANK, DataType::UInt32)]);
+    }
+    decode_with(def, bytes, &fields, |batch, index| {
+        let origin = read_column::<UInt64Array>(batch, ORIGIN)?;
+        if origin.is_null(index) { return Err(invalid("a read row lacks its origin")); }
+        let origin = origin.value(index);
+        let origin_database = read_column::<FixedSizeBinaryArray>(batch, ORIGIN_DATABASE)?;
+        let origin_database = if origin_database.is_null(index) {
+            None
+        } else {
+            Some(origin_database.value(index).try_into().map_err(|_| invalid("a read origin database must hold sixteen bytes"))?)
+        };
+        if origin == 0 && origin_database.is_some() {
+            return Err(invalid("a staged read row cannot name an origin database"));
+        }
+        let mut extra = ReadExtra { origin, origin_database, ..Default::default() };
+        if matches!(layout, ReadLayout::Ranked | ReadLayout::Fused) {
+            let score = read_column::<Float64Array>(batch, SCORE)?;
+            if score.is_null(index) || !score.value(index).is_finite() || score.value(index) < 0.0 {
+                return Err(invalid("a ranked row must carry a finite nonnegative score"));
+            }
+            extra.score = Some(score.value(index));
+        }
+        if matches!(layout, ReadLayout::Fused) {
+            let rank = |name| -> Result<Option<u32>, Status> {
+                let column = read_column::<UInt32Array>(batch, name)?;
+                Ok((!column.is_null(index)).then(|| column.value(index)))
+            };
+            extra.ranks = ComponentRanks { text: rank(TEXT_RANK)?, vector: rank(VECTOR_RANK)? };
+            if extra.ranks.text == Some(0) || extra.ranks.vector == Some(0) || extra.ranks == ComponentRanks::default() {
+                return Err(invalid("a fused row must carry at least one one-based component rank"));
+            }
+        }
+        Ok(extra)
+    })
+}
+
+fn read_column<'a, A: Array + 'static>(batch: &'a RecordBatch, name: &str) -> Result<&'a A, Status> {
+    batch.column_by_name(name).and_then(|column| column.as_any().downcast_ref::<A>())
+        .ok_or_else(|| invalid("a read row lacks a column of the declared type"))
+}
+
+fn decode_with<T>(
+    def: &TableDef, bytes: &[u8], extra: &[(&str, DataType)], read_extra: impl Fn(&RecordBatch, usize) -> Result<T, Status>,
+) -> Result<Vec<(Row, T)>, Status> {
     let reader = StreamReader::try_new(Cursor::new(bytes), None).map_err(|_| invalid("typed rows are not an Arrow IPC stream"))?;
     let system = [ID, PLACE, UNITS, VALID_FROM, VALID_TO, EXPIRES];
-    for field in reader.schema().fields() {
-        if !system.contains(&field.name().as_str()) && def.column(field.name()).is_none() {
+    let schema = reader.schema();
+    for (name, ty) in extra {
+        let field = schema.field_with_name(name).map_err(|_| invalid("a read answer lacks a required system column"))?;
+        if field.data_type() != ty { return Err(invalid("a read answer has an invalid system column type")); }
+    }
+    for field in schema.fields() {
+        let name = field.name().as_str();
+        if !system.contains(&name) && !extra.iter().any(|(extra, _)| *extra == name) && def.column(name).is_none() {
             return Err(invalid("typed rows carry a column their table does not declare"));
         }
     }
@@ -369,14 +433,14 @@ pub fn decode(def: &TableDef, bytes: &[u8]) -> Result<Vec<Row>, Status> {
                     if !value.is_null() { columns.insert(column.name.clone(), value); }
                 }
             }
-            rows.push(Row {
+            rows.push((Row {
                 id: ids.value(index).to_vec(),
                 place: places.value(index).to_vec(),
                 units: row_units.iter().flatten().map(<[u8]>::to_vec).collect(),
                 valid,
                 expires: micros(&batch, EXPIRES, index)?,
                 columns,
-            });
+            }, read_extra(&batch, index)?));
         }
     }
     Ok(rows)

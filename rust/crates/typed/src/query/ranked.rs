@@ -28,11 +28,11 @@ pub struct RankedCursor {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ReadFootprint {
+pub struct ReadFootprint<D = crate::witness::DerivedFootprint> {
     pub table: TableName,
     pub places: BTreeSet<Vec<u8>>,
     pub families: BTreeSet<Vec<u8>>,
-    pub derived: Option<crate::witness::DerivedFootprint>,
+    pub derived: Option<D>,
 }
 
 impl From<&Predicate> for ReadFootprint {
@@ -56,10 +56,10 @@ pub struct VectorServed {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RankedPage<R> {
+pub struct RankedPage<R, D = crate::witness::DerivedFootprint> {
     pub rows: Vec<(R, F64)>,
     pub resume: Option<RankedCursor>,
-    pub footprint: ReadFootprint,
+    pub footprint: ReadFootprint<D>,
 }
 
 #[derive(Clone, Copy)]

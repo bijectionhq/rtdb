@@ -426,11 +426,9 @@ fn lower_mutations(
         .iter()
         .map(|mutation| match &mutation.op {
             Some(Op::Define(wire)) => {
-                let def = typed_wire::definition(wire)?;
-                Ok(match &wire.visibility {
-                    Some(visibility) => tx::Mutation::DefineGoverned {
-                        def, visibility: rtdb_value::labels::Visibility { column: visibility.column.clone() },
-                    },
+                let typed_wire::DecodedDefinition { def, visibility } = typed_wire::definition(wire)?;
+                Ok(match visibility {
+                    Some(visibility) => tx::Mutation::DefineGoverned { def, visibility },
                     None => tx::Mutation::Define(def),
                 })
             }

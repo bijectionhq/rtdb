@@ -15,18 +15,18 @@ use super::*;
 impl BoundHeads {
     pub(super) async fn sealed_snapshot_read(&self, request: proto::SealedReadRequest) -> Reply<proto::ReadPage> {
         let id = uuid::Uuid::from_slice(&request.database_id).map_err(|_| Reason::InvalidRequest(Empty {}))?;
-        let mut queries = typed_wire::queries(&request.queries)
+        let queries = typed_wire::queries(&request.queries)
             .map_err(|_| Reason::InvalidPredicate(Empty {}))?;
         // A selection of every place is granted only to the database's writer epoch, which a sealed read never binds.
-        if queries.iter().any(|query| query.predicate.every_place()) {
+        if queries.iter().any(|query| query.query.predicate.every_place()) {
             return Err(Reason::Unauthorized(Default::default()));
         }
-        let tables: Vec<_> = queries.iter().map(|query| query.predicate.table.table_ref()).collect();
+        let tables: Vec<_> = queries.iter().map(|query| query.query.predicate.table.table_ref()).collect();
         let (pool, scope) = self.sealed_read_scope(id).await?;
         let reader = self.heads.sealed_changes_reader.get().ok_or(Reason::Unavailable(Empty {}))?;
         let sealed = self.heads.access.open_sealed_changes(reader, &pool, id).await.map_err(sealed_error)?;
         let tokens = sealed.read_tokens();
-        crate::protocol::read_cursors::open_section_cursors(&request.queries, &mut queries, &tokens).await?;
+        let queries = crate::protocol::read_cursors::open_section_cursors(queries, &tokens).await?;
         let at = request.at;
         let named = proto::Cut { database_id: request.database_id.clone(), position: at, time_micros: None };
         if at > sealed.terminal() {

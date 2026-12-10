@@ -106,20 +106,21 @@ pub enum AggregateFragment {
     Groups(Vec<GroupFragment>),
 }
 
-/// One query's answer over rows `R` (a row with whatever the reader attaches to it, such as its origin).
+/// One query's answer, parameterised by row, section continuation and derived dependency.
+/// The transport can carry sealed values in the same shapes the engine uses for its open values.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Answer<R> {
+pub enum Answer<R, C = SectionCursor, D = crate::witness::DerivedFootprint> {
     /// `resume` is the last row's position when more rows follow.
     Rows { rows: Vec<R>, resume: Option<Keyset> },
-    SectionRows { rows: Vec<R>, resume: SectionCursor },
+    SectionRows { rows: Vec<R>, resume: C },
     Count(u64),
     Groups(Vec<Group>),
-    SectionAggregate { fragment: AggregateFragment, resume: Option<SectionCursor> },
+    SectionAggregate { fragment: AggregateFragment, resume: Option<C> },
     Total { count: u64, sums: Vec<i128> },
     /// Rows with their scores, best first.
-    Ranked(RankedPage<R>),
-    Nearest { page: RankedPage<R>, served: VectorServed },
-    Fused { page: RankedPage<FusedHit<R>>, served: VectorServed },
+    Ranked(RankedPage<R, D>),
+    Nearest { page: RankedPage<R, D>, served: VectorServed },
+    Fused { page: RankedPage<FusedHit<R>, D>, served: VectorServed },
 }
 
 /// The row limit a zero or oversized request selects.

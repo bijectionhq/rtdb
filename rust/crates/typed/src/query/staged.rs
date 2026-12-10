@@ -57,6 +57,11 @@ impl Staged {
         self.0.keys().map(|key| split_key(key).expect("a checked staged key has a place and an id"))
     }
 
+    /// Every edit in key order, including additions that will have expired at a particular read cut.
+    pub fn changes(&self) -> impl Iterator<Item = ((&[u8], &[u8]), Option<&Row>)> {
+        self.keys().zip(self.0.values().map(Option::as_ref))
+    }
+
     pub fn edits(&self, key: &[u8]) -> bool { self.0.contains_key(key) }
 
     pub fn additions(&self, now: i64) -> impl Iterator<Item = &Row> {

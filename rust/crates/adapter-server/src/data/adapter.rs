@@ -277,12 +277,12 @@ impl ReadCall {
         use rtdb_typed::{filter::ValidSelect, witness::{WitnessEvidence, WitnessSelection}};
 
         let database = self.database_id();
-        let mut queries = typed_wire::queries(&request.queries)
+        let queries = typed_wire::queries(&request.queries)
             .map_err(|_| Reason::InvalidPredicate(proto::Empty {}))?;
-        let tables = queries.iter().map(|query| query.predicate.table.table_ref()).collect::<Vec<_>>();
-        self.admit_every_place(queries.iter().any(|query| query.predicate.every_place()))?;
+        let tables = queries.iter().map(|query| query.query.predicate.table.table_ref()).collect::<Vec<_>>();
+        self.admit_every_place(queries.iter().any(|query| query.query.predicate.every_place()))?;
         let tokens = self.attachment().read_tokens();
-        crate::protocol::read_cursors::open_section_cursors(&request.queries, &mut queries, &tokens).await?;
+        let queries = crate::protocol::read_cursors::open_section_cursors(queries, &tokens).await?;
         let selections: Vec<_> = queries.iter().map(|query| {
             (query.staged.is_empty() && !query.predicate.every_place())
                 .then(|| WitnessSelection::from(&query.predicate))

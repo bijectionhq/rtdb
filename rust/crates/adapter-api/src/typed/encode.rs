@@ -1,0 +1,346 @@
+use std::collections::BTreeSet;
+
+use bytes::Bytes;
+use rtdb_typed::{
+    filter::{Column, Compare, Filter, KeysetSide, OrderKey, Predicate, ValidSelect},
+    interest::Selection,
+    query::{Measure, Nearness, Projection, Query, Shape, SpatialArea, Staged},
+    submit::Guard,
+};
+use tonic::Status;
+
+use super::{
+    SealedSectionCursor, invalid, keyset_to_wire, proto, ranked_cursor_to_wire,
+    supports_section_cursor, table_to_wire, value_to_wire,
+};
+
+fn column_to_wire(column: &Column) -> proto::Column {
+    use proto::column::Column as Wire;
+    let empty = proto::Empty {};
+    let column = match column {
+        Column::Id => Wire::Id(empty),
+        Column::Units => Wire::Units(empty),
+        Column::ValidFrom => Wire::ValidFrom(empty),
+        Column::ValidTo => Wire::ValidTo(empty),
+        Column::Expires => Wire::Expires(empty),
+        Column::Field(name) => Wire::Field(name.clone()),
+    };
+    proto::Column {
+        column: Some(column),
+    }
+}
+
+fn order_to_wire(order: &[OrderKey]) -> Vec<proto::OrderKey> {
+    order
+        .iter()
+        .map(|key| proto::OrderKey {
+            column: Some(column_to_wire(&key.column)),
+            descending: key.descending,
+        })
+        .collect()
+}
+
+pub fn filter_to_wire(filter: &Filter) -> proto::Filter {
+    use proto::filter::{
+        Compare as WireCompare, Contains, Filter as Wire, Filters, In, KeysetBound, Prefix,
+    };
+    let filters = |terms: &[Filter]| Filters {
+        filters: terms.iter().map(filter_to_wire).collect(),
+    };
+    let filter = match filter {
+        Filter::Compare { column, op, value } => Wire::Compare(WireCompare {
+            column: Some(column_to_wire(column)),
+            op: match op {
+                Compare::Eq => proto::CompareOp::Eq,
+                Compare::Ne => proto::CompareOp::Ne,
+                Compare::Lt => proto::CompareOp::Lt,
+                Compare::Le => proto::CompareOp::Le,
+                Compare::Gt => proto::CompareOp::Gt,
+                Compare::Ge => proto::CompareOp::Ge,
+            } as i32,
+            value: Some(value_to_wire(value)),
+        }),
+        Filter::In { column, values } => Wire::In(In {
+            column: Some(column_to_wire(column)),
+            values: values.iter().map(value_to_wire).collect(),
+        }),
+        Filter::Prefix { column, prefix } => Wire::Prefix(Prefix {
+            column: Some(column_to_wire(column)),
+            prefix: Some(value_to_wire(prefix)),
+        }),
+        Filter::Contains { column, value } => Wire::Contains(Contains {
+            column: Some(column_to_wire(column)),
+            value: Some(value_to_wire(value)),
+        }),
+        Filter::IsNull(column) => Wire::IsNull(column_to_wire(column)),
+        Filter::Keyset { order, key, side } => Wire::Keyset(KeysetBound {
+            order: order_to_wire(order),
+            key: Some(keyset_to_wire(key)),
+            side: match side {
+                KeysetSide::After => proto::KeysetSide::After,
+                KeysetSide::Through => proto::KeysetSide::Through,
+            } as i32,
+        }),
+        Filter::And(terms) => Wire::And(filters(terms)),
+        Filter::Or(terms) => Wire::Or(filters(terms)),
+        Filter::Not(term) => Wire::Not(Box::new(filter_to_wire(term))),
+    };
+    proto::Filter {
+        filter: Some(filter),
+    }
+}
+
+pub(super) fn keys_to_wire(keys: &BTreeSet<Vec<u8>>) -> Vec<Bytes> {
+    keys.iter().map(|key| Bytes::copy_from_slice(key)).collect()
+}
+
+pub fn predicate_to_wire(predicate: &Predicate) -> proto::Predicate {
+    use proto::valid_select::{Range, Select};
+    let select = match predicate.valid {
+        ValidSelect::All => Select::All(proto::Empty {}),
+        ValidSelect::At(at) => Select::AtMicros(at),
+        ValidSelect::Overlaps(range) => Select::Overlaps(Range {
+            from_micros: range.from,
+            to_micros: range.to,
+        }),
+    };
+    proto::Predicate {
+        table: Some(table_to_wire(&predicate.table)),
+        places: keys_to_wire(&predicate.places),
+        families: keys_to_wire(&predicate.families),
+        valid: Some(proto::ValidSelect {
+            select: Some(select),
+        }),
+        filter: predicate.filter.as_ref().map(filter_to_wire),
+    }
+}
+
+pub fn selection_to_wire(selection: &Selection) -> proto::Selection {
+    proto::Selection {
+        table: Some(table_to_wire(&selection.table)),
+        places: keys_to_wire(&selection.places),
+        families: keys_to_wire(&selection.families),
+        filter: selection.filter.as_ref().map(filter_to_wire),
+        ids_only: selection.ids_only,
+    }
+}
+
+pub fn guard_to_wire(guard: &Guard) -> proto::Guard {
+    use proto::guard::Guard as Wire;
+    let guard = match guard {
+        Guard::Absent { predicate } => Wire::Absent(predicate_to_wire(predicate)),
+        Guard::Unchanged { predicate, since } => Wire::Unchanged(proto::Unchanged {
+            predicate: Some(predicate_to_wire(predicate)),
+            since: *since,
+        }),
+        Guard::Witnessed { sealed } => Wire::Witnessed(Bytes::copy_from_slice(sealed)),
+    };
+    proto::Guard { guard: Some(guard) }
+}
+
+fn projection_to_wire(project: &Projection) -> proto::Projection {
+    use proto::projection::{Columns, Projection as Wire};
+    let projection = match project {
+        Projection::All => Wire::All(proto::Empty {}),
+        Projection::Columns(columns) => Wire::Columns(Columns {
+            names: columns.iter().cloned().collect(),
+        }),
+    };
+    proto::Projection {
+        projection: Some(projection),
+    }
+}
+
+fn nearness_to_wire(near: Nearness) -> proto::query::vector::Nearness {
+    use proto::query::vector::Nearness as Wire;
+    match near {
+        Nearness::Exact => Wire::Exact(proto::Empty {}),
+        Nearness::Approximate { recall } => Wire::Recall(recall.0),
+    }
+}
+
+fn staged_to_wire(staged: &Staged) -> Option<proto::query::Staged> {
+    use proto::query::{
+        Staged as Wire,
+        staged::{Key, Row},
+    };
+    if staged.is_empty() {
+        return None;
+    }
+    let mut wire = Wire::default();
+    for ((place, id), replacement) in staged.changes() {
+        let key = Key {
+            id: Bytes::copy_from_slice(id),
+            place: Bytes::copy_from_slice(place),
+        };
+        match replacement {
+            Some(row) => wire.additions.push(Row {
+                key: Some(key),
+                units: keys_to_wire(&row.units),
+                valid_from_micros: Some(row.valid.from),
+                valid_to_micros: row.valid.to,
+                expires_micros: row.expires,
+                columns: row
+                    .columns
+                    .iter()
+                    .map(|(name, value)| proto::typed_value::Field {
+                        name: name.clone(),
+                        value: Some(value_to_wire(value)),
+                    })
+                    .collect(),
+            }),
+            None => wire.retractions.push(key),
+        }
+    }
+    Some(wire)
+}
+
+/// Encode a typed query with a previously sealed section continuation when the read is resumed.
+pub fn query_to_wire(
+    query: &Query,
+    section_after: Option<&SealedSectionCursor>,
+) -> Result<proto::Query, Status> {
+    use proto::{measure::Measure as WireMeasure, query as q};
+    if let Some(after) = &query.section_after {
+        if section_after.is_none_or(|sealed| sealed.cut() != after.cut) {
+            return Err(invalid(
+                "a typed section continuation requires its authenticated position",
+            ));
+        }
+    }
+    if section_after.is_some() && !supports_section_cursor(&query.shape) {
+        return Err(invalid(
+            "the section cursor must accompany rows, count or aggregate",
+        ));
+    }
+    let projected = |project: &Projection| Some(projection_to_wire(project));
+    let shape = match &query.shape {
+        Shape::Rows {
+            project,
+            order,
+            limit,
+            after,
+        } => q::Shape::Rows(q::Rows {
+            project: projected(project),
+            order: order_to_wire(order),
+            limit: *limit,
+            after: after.as_ref().map(keyset_to_wire),
+        }),
+        Shape::Count => q::Shape::Count(proto::Empty {}),
+        Shape::Aggregate { group_by, measures } => q::Shape::Aggregate(q::Aggregate {
+            group_by: group_by.clone(),
+            measures: measures
+                .iter()
+                .map(|measure| proto::Measure {
+                    measure: Some(match measure {
+                        Measure::Count => WireMeasure::Count(proto::Empty {}),
+                        Measure::Sum(column) => WireMeasure::Sum(column.clone()),
+                        Measure::Min(column) => WireMeasure::Min(column.clone()),
+                        Measure::Max(column) => WireMeasure::Max(column.clone()),
+                    }),
+                })
+                .collect(),
+        }),
+        Shape::Total { index, group } => q::Shape::Total(q::Total {
+            index: index.clone(),
+            group: group.iter().map(value_to_wire).collect(),
+        }),
+        Shape::Text {
+            index,
+            query,
+            project,
+            limit,
+            after,
+        } => q::Shape::Text(q::Text {
+            index: index.clone(),
+            query: query.clone(),
+            project: projected(project),
+            limit: *limit,
+            after: after.as_ref().map(ranked_cursor_to_wire),
+        }),
+        Shape::Vector {
+            index,
+            vector,
+            near,
+            project,
+            limit,
+            after,
+        } => q::Shape::Vector(q::Vector {
+            index: index.clone(),
+            vector: vector.iter().map(|value| value.0).collect(),
+            project: projected(project),
+            limit: *limit,
+            nearness: near.map(nearness_to_wire),
+            after: after.as_ref().map(ranked_cursor_to_wire),
+        }),
+        Shape::Spatial {
+            index,
+            area,
+            project,
+            limit,
+            after,
+        } => q::Shape::Spatial(q::Spatial {
+            index: index.clone(),
+            area: Some(match area {
+                SpatialArea::Within {
+                    west,
+                    south,
+                    east,
+                    north,
+                } => q::spatial::Area::Within(q::Within {
+                    west: west.0,
+                    south: south.0,
+                    east: east.0,
+                    north: north.0,
+                }),
+                SpatialArea::Near { lon, lat, radius_m } => q::spatial::Area::Near(q::Near {
+                    lon: lon.0,
+                    lat: lat.0,
+                    radius_m: radius_m.0,
+                }),
+                SpatialArea::Intersects { wkb } => q::spatial::Area::Intersects(q::Intersects {
+                    wkb: Bytes::copy_from_slice(wkb),
+                }),
+                SpatialArea::Knn { lon, lat } => q::spatial::Area::Knn(q::Knn {
+                    lon: lon.0,
+                    lat: lat.0,
+                }),
+            }),
+            project: projected(project),
+            limit: *limit,
+            after: after.as_ref().map(ranked_cursor_to_wire),
+        }),
+        Shape::Fuse {
+            text,
+            vector,
+            project,
+            limit,
+            after,
+        } => q::Shape::Fuse(q::Fuse {
+            text: Some(q::Text {
+                index: text.index.clone(),
+                query: text.query.clone(),
+                limit: text.limit,
+                project: None,
+                after: None,
+            }),
+            vector: Some(q::Vector {
+                index: vector.index.clone(),
+                vector: vector.vector.iter().map(|value| value.0).collect(),
+                limit: vector.limit,
+                nearness: vector.near.map(nearness_to_wire),
+                project: None,
+                after: None,
+            }),
+            project: projected(project),
+            limit: *limit,
+            after: after.as_ref().map(ranked_cursor_to_wire),
+        }),
+    };
+    Ok(proto::Query {
+        predicate: Some(predicate_to_wire(&query.predicate)),
+        shape: Some(shape),
+        staged: staged_to_wire(&query.staged),
+        section_after: section_after.map(SealedSectionCursor::to_wire),
+    })
+}

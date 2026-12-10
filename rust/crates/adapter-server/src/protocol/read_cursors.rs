@@ -1,18 +1,17 @@
-use rtdb_adapter_api::typed::section_cursor_cut;
+use rtdb_adapter_api::typed::DecodedQuery;
+use rtdb_database::read_tokens::ReadTokens;
 use rtdb_typed::query::Query;
 
-use crate::protocol::proto;
+use crate::protocol::Outcome;
 
-pub(crate) async fn open_section_cursors(
-    requested: &[proto::Query], queries: &mut [Query], tokens: &rtdb_database::read_tokens::ReadTokens,
-) -> crate::protocol::Outcome<()> {
-    for (wire, query) in requested.iter().zip(queries) {
-        if let Some(after) = &wire.section_after {
-            let cut = section_cursor_cut(after).map_err(|_| proto::refusal::Reason::InvalidPredicate(proto::Empty {}))?;
-            query.section_after = Some(tokens.open_section_cursor(cut, &after.token).await
+pub(crate) async fn open_section_cursors(decoded: Vec<DecodedQuery>, tokens: &ReadTokens) -> Outcome<Vec<Query>> {
+    let mut queries = Vec::with_capacity(decoded.len());
+    for DecodedQuery { mut query, section_after } in decoded {
+        if let Some(after) = section_after {
+            query.section_after = Some(tokens.open_section_cursor(after.cut(), after.token()).await
                 .map_err(|error| crate::cell::lifecycle::refusal(&error))?);
         }
+        queries.push(query);
     }
-    Ok(())
+    Ok(queries)
 }
-

@@ -255,7 +255,7 @@ pub async fn typed_read_page(
             }
             _ => None,
         };
-        answers.push(typed_wire::answer_to_wire(answer, witnesses.get(index).and_then(Option::as_deref), resume)
+        answers.push(typed_wire::sealed_answer_to_wire(answer, witnesses.get(index).and_then(Option::as_deref), resume)
             .map_err(|_| Reason::Unavailable(proto::Empty {}))?);
     }
     let preparation = estimate.then(|| preparation(tables, &read.work, read.memory.limit_bytes()));
