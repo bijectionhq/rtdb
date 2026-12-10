@@ -7,5 +7,4 @@
 pub use tier::{KeeperBoundary, LogTier, MAX_CALL_TIMEOUT, Placement, Scale, TierRefusal, Zones};
 
 pub mod faulty;
-pub mod subject;
 mod tier;

@@ -224,7 +224,7 @@ impl Cell {
             keepers,
             registers: Registers::new(register_store.space().clone()),
             register_store,
-            authority: LocalAuthority::new(rtdb_effects::system::wall(), Duration::from_secs(3600), rtdb_log::keeper::subject::LogkeeperSubjectCodec).expect("a fake cell CA"),
+            authority: LocalAuthority::new(rtdb_effects::system::wall(), Duration::from_secs(3600), rtdb_identity::subject::logkeeper::LogkeeperSubjectCodec).expect("a fake cell CA"),
             objects: rtdb_blob::memory::MemoryBlobStore::new("objects"),
             key_files: tempdir::Dir::new(),
             witness_ahead: std::sync::Mutex::new(0),

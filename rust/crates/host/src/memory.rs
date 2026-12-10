@@ -15,7 +15,7 @@ use rtdb_identity::{CONTROL_POOL, ClientDomain, NodeIdentity, NodeSubject, PoolA
 use rtdb_identity::local::LocalAuthority;
 use rtdb_keys::memory::LocalKeyService;
 use rtdb_log::CellLimits;
-use rtdb_log::keeper::subject::LogkeeperSubjectCodec;
+use rtdb_identity::subject::logkeeper::LogkeeperSubjectCodec;
 use rtdb_log::memory::{KeeperPorts, KeeperSet};
 use rtdb_net::{MemoryNetwork, Network};
 use rtdb_unit_store::crypt::StorageDomain;

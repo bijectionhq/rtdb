@@ -26,7 +26,7 @@ pub mod local;
 mod node;
 mod port;
 mod renewal;
-mod subject;
+pub mod subject;
 mod trust;
 pub mod errors;
 

@@ -91,7 +91,7 @@ mod tests {
     #[tokio::test]
     async fn the_keepers_transport_presents_the_node_certificate_and_renews_in_place() {
         let authority = rtdb_identity::local::LocalAuthority::new(
-            rtdb_effects::system::wall(), std::time::Duration::from_secs(3600), rtdb_log::keeper::subject::LogkeeperSubjectCodec,
+            rtdb_effects::system::wall(), std::time::Duration::from_secs(3600), rtdb_identity::subject::logkeeper::LogkeeperSubjectCodec,
         ).unwrap();
         let subject = rtdb_identity::NodeSubject {
             node: rtdb_value::names::NodeId::new(uuid::Uuid::new_v4()).unwrap(),

@@ -1,4 +1,4 @@
-use rtdb_identity::{NodeSubject, SubjectCodec, UrnSubjectCodec};
+use super::{NodeSubject, SubjectCodec, UrnSubjectCodec};
 use rtdb_value::error::Result;
 
 pub const KEEPERS_POOL: &str = "keepers";
@@ -24,7 +24,7 @@ impl SubjectCodec for LogkeeperSubjectCodec {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_identity::PoolAddress;
+    use crate::subject::PoolAddress;
     use rtdb_value::names::NodeId;
     use uuid::Uuid;
 

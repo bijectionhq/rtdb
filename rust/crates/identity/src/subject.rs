@@ -1,5 +1,7 @@
 //! The node name and isolation address established by a node certificate.
 
+pub mod logkeeper;
+
 use std::{fmt, ops::Deref, time::SystemTime};
 
 use rtdb_crypto::KeyDigest;

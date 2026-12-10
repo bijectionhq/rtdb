@@ -91,7 +91,7 @@ Its `segment_log` reads retained segments and appends through the writer seat.
 The `NetStream` carries the presented chain, and the passive `faulty::Faulty<N>` decorator acts below TLS.
 `rtdb-outbound` owns verified outbound TLS/plaintext transport security, external egress policy (`External`), exact infrastructure origins and typed instance metadata (`Infrastructure`), `NonZeroTimeout`, the rustls HTTP client, and the OAuth `TokenSource` Monitor.
 `rtdb-identity` supplies the trust anchors and maps validated node certificates to subjects.
-The `rtdb-log` Logkeeper adapter implements the identity subject codec for its transport.
+`rtdb-identity` owns the Logkeeper subject codec and the reserved keeper pool.
 Filesystem and cloud adapters carry bytes.
 
 **Forbidden knowledge.** The Store byte contract is independent of page layout, lineage key material, catalog policy and transaction semantics.
@@ -104,7 +104,6 @@ Filesystem and cloud providers are leaves named only by Roots, including in test
 - `rtdb-unit-store -> rtdb-blob`, `rtdb-keys`, `rtdb-read-tiers`, and `rtdb-scratch` for unit sealing, opening, read tiers, and plaintext-tier spill.
 - `rtdb-unit-store -> rtdb-store` for conditional storage of sealed units, `rtdb-trust` for signer custody, and `rtdb-log` for log evidence.
 - `rtdb-trust` and `rtdb-store` may use `rtdb-log` for evidence in capability proofs and Store records.
-- `rtdb-log -> rtdb-identity` for the Logkeeper subject codec.
 - `rtdb-outbound -> rtdb-net` for address resolution, admitted-address dialing and TLS handshakes.
 - `rtdb-outbound -> rtdb-tls` for verified rustls certificate path validation.
 - The host assembles certificate identity with the keeper transport.

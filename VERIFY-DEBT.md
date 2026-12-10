@@ -48,6 +48,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- Per commit: `tidy(identity): move the Logkeeper subject codec into identity` (r3-edges). Built: no. From repo root, run `cargo test --locked -p rtdb-identity subject::logkeeper` and `cargo test --locked -p rtdb-cell --lib peer`.
+
 - `refactor(adapter): publish shared floor and purge receipt evidence`: run `cargo test --locked -p rtdb-adapter-api`, `cargo test --locked -p rtdb-adapter-server --lib` and `cargo test --locked -p rtdb-host --test flight adapter`.
 - Per commit: `tidy(source-postgres): move source value admission out of pg-codec` (r3-edges). Built: no. From repo root, run `cargo test --locked -p rtdb-source-postgres value::` and `cargo test --locked -p rtdb-pg-codec`.
 

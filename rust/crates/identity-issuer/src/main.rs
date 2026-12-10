@@ -104,7 +104,7 @@ async fn configure() -> Result<(Issuance<AwsAttestation>, PrivateCa), String> {
     }
     let config = aws_config::load_defaults(aws_config::BehaviorVersion::latest()).await;
     use rtdb_identity::{SubjectCodec, UrnSubjectCodec};
-    use rtdb_log::keeper::subject::{KEEPERS_POOL, LogkeeperSubjectCodec};
+    use rtdb_identity::subject::logkeeper::{KEEPERS_POOL, LogkeeperSubjectCodec};
     use std::{env::VarError, sync::Arc};
 
     let (codec, reserved_pool): (Arc<dyn SubjectCodec>, _) = match std::env::var("RTDB_ISSUER_SUBJECT_CODEC").as_deref() {

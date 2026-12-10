@@ -4987,7 +4987,6 @@ dependencies = [
  "reqwest",
  "rtdb-identity",
  "rtdb-identity-aws",
- "rtdb-log",
  "serde_json",
  "tokio",
 ]
@@ -5053,7 +5052,6 @@ dependencies = [
  "parking_lot",
  "rtdb-effects",
  "rtdb-history",
- "rtdb-identity",
  "rtdb-value",
  "serde",
  "sha2 0.10.9",

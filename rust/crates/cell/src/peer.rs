@@ -14,7 +14,7 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
-use rtdb_log::keeper::subject::KEEPERS_POOL;
+use rtdb_identity::subject::logkeeper::KEEPERS_POOL;
 use rtdb_effects::WallClock;
 use rtdb_identity::{CONTROL_POOL, Certified, NodeIdentity, PoolAddress, Usage, PeerPolicy};
 use rtdb_value::error::{Anomaly, Result};
