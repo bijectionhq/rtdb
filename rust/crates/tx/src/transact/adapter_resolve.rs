@@ -425,8 +425,8 @@ fn witnessed_changes(
         return Ok(WitnessCheck::Invalid);
     }
     let predicate = witness.selection().predicate();
-    // Closed explicit places can be judged from this owner's retained histories.
-    if predicate.places.is_empty() || !predicate.families.is_empty() {
+    // Every-place selection requires a separate writer-epoch admission.
+    if predicate.every_place() {
         return Ok(WitnessCheck::Invalid);
     }
     let table = predicate.table.table_ref();
@@ -464,19 +464,26 @@ fn witnessed_changes(
         }
     }
     let histories = histories.into_iter().flat_map(|(_, events)| unmasked(view, &table, events)).collect();
-    let commits = crate::typed::derive::witness_commits(defined, generation, histories, at, predicate.valid, access, label)?;
+    let commits = crate::typed::derive::witness_commits(defined, generation, histories, at, predicate.valid, access, label, witness.footprint())?;
     let mut matcher = witness.footprint().matcher(Use::Unchanged);
     let first = commits.into_iter().find_map(|(position, writes)| {
-        (matcher.commit(&writes, false, |_| true, |_| true) == Effect::Recheck).then_some(Version(position))
+        let new_member = !predicate.families.is_empty() && writes.values().flatten().any(|entry| {
+            split_ordered_place(&entry.key).is_some_and(|(place, _)| !witness.footprint().covers_place(&place))
+        });
+        (matcher.commit(&writes, new_member, |_| true, |_| true) == Effect::Recheck).then_some(Version(position))
     });
     let expiry = if first.is_none() && defined.def.expires {
-        expiring_rows(view, defined, &predicate, at.system_time)?.into_iter().filter(|row| {
+        expiring_rows(view, defined, &predicate, at.system_time)?.into_iter().filter_map(|row| {
             let label = label.and_then(|column| match row.columns.get(column) {
                 Some(typed::Value::Binary(bytes)) => Some(bytes.as_slice()),
                 _ => None,
             });
-            predicate.valid.admits(&row.valid) && access.admits(label)
-        }).filter_map(|row| row.expires.map(Timestamp)).min()
+            let expiry = row.expires?;
+            if !predicate.valid.admits(&row.valid) || !access.admits(label) { return None; }
+            let writes = crate::typed::derive::witness_expiry(defined, generation, row, latest, expiry);
+            let matched = witness.footprint().matcher(Use::Unchanged).commit(&writes, false, |_| true, |_| true);
+            (matched == Effect::Recheck).then_some(Timestamp(expiry))
+        }).min()
     } else {
         None
     };

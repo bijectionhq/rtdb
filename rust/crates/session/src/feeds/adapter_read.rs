@@ -795,10 +795,14 @@ async fn text_answer(
     let table = defined.def.table.table_ref();
     let mut identities = BTreeSet::new();
     let mut inputs = Vec::new();
+    let mut empty = Vec::new();
     for (captured, places) in partitions {
         let ranges = text.ranges(places);
-        let Some(range) = ranges.section_range() else { continue };
         let key = section_key(&defined.def, name, captured.generation(&table)).ok_or_else(|| invalid_predicate("No text projection"))?;
+        let Some(range) = ranges.section_range() else {
+            empty.push((key, ranges));
+            continue;
+        };
         identities.insert((key.generation, key.identity));
         let sections = captured.index_sections(&key, &range, derivation, budget).await?;
         let admitted = if matches!(access, RowAccess::Labels(_)) {
@@ -867,7 +871,8 @@ async fn text_answer(
     }
     let mut page = window.finish();
     page.footprint.derived = Some(ranked.footprint(
-        inputs.iter().map(|(_, _, ranges, _, _, key)| (key, ranges)), certified_prefix,
+        inputs.iter().map(|(_, _, ranges, _, _, key)| (key, ranges)).chain(empty.iter().map(|(key, ranges)| (key, ranges))),
+        certified_prefix,
     ));
     Ok((Answer::Ranked(page), work))
 }

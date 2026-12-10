@@ -52,7 +52,9 @@ A typed mutation submits the opaque bytes through `Guard.witnessed`.
 The writer opens the seal and checks its scope, restore incarnation and retained cut at the ordered predecessor.
 It seeks the changed keys at the selected places, reconstructs the signed commits from the retained versions with the apply deriver, and uses the shared matcher to decide the guard.
 The guard admits each sign under the visibility of the version it names, including a retraction caused by a hidden replacement.
-Scope unsupported by the single-owner judge uses the place-wide dependency, including staged pages, place families, whole-table selections and interval reads of valid-time tables.
+An admitted write at a new family member invalidates the witness of the previous place enumeration.
+An expiry matches the same keys and statistics as a signed withdrawal.
+Scope unsupported by the single-owner judge uses the place-wide dependency, including staged pages, whole-table selections and text interval reads of valid-time tables.
 The node's shared read memory funds typed row seeks, section views, definitions and change pages, for both live and sealed reads.
 Held row and change results retain their admission while the response is projected.
 Preparation evidence reports the configured memory bound.

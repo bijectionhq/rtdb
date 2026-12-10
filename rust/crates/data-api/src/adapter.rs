@@ -278,7 +278,7 @@ impl ReadCall {
         let tables = queries.iter().map(|query| query.predicate.table.table_ref()).collect::<Vec<_>>();
         self.admit_every_place(queries.iter().any(|query| query.predicate.every_place()))?;
         let selections: Vec<_> = queries.iter().map(|query| {
-            (query.staged.is_empty() && !query.predicate.places.is_empty() && query.predicate.families.is_empty())
+            (query.staged.is_empty() && !query.predicate.every_place())
                 .then(|| WitnessSelection::from(&query.predicate))
         }).collect();
         let read_evidence = match rtdb_cell_api::protocol::read_seal_kind(&request) {
@@ -316,9 +316,10 @@ impl ReadCall {
             let tokens = self.attachment().read_tokens();
             let now = rtdb_value::timestamp::Timestamp(self.wall.now().as_micros());
             for (selection, answer) in selections.into_iter().zip(&read.answers) {
+                let uses_text = matches!(&answer.answer, rtdb_tx::typed::query::Answer::Ranked(_) | rtdb_tx::typed::query::Answer::Fused { .. });
                 let witness = match (selection, answer.read_footprint().and_then(|footprint| footprint.derived.clone())) {
                     (Some(selection), Some(footprint))
-                        if !answer.def.valid_time || matches!(selection.valid, ValidSelect::At(_)) =>
+                        if !uses_text || !answer.def.valid_time || matches!(selection.valid, ValidSelect::At(_)) =>
                     {
                         let evidence = WitnessEvidence::new(read.cut, read.incarnation, &scope, selection, footprint, now);
                         tokens.seal_witness(&evidence).await.map_err(|error| refusal_of(&error))?
@@ -1061,12 +1062,19 @@ mod tests {
                 })),
                 staged: None,
             };
-            let mut answer = reading(&writer, epoch).await.checked_read(ReadRequest { queries: vec![query], ..read() })
+            let mut family_query = query.clone();
+            let selection = family_query.predicate.as_mut().unwrap();
+            selection.places.clear();
+            selection.families = vec![bytes::Bytes::from_static(b"tenant")];
+            let mut answer = reading(&writer, epoch).await.checked_read(ReadRequest { queries: vec![query, family_query], ..read() })
                 .await.unwrap().chunks;
             let page = answer.next().await.unwrap().unwrap();
             let Some(proto::read_footprint::Dependency::Derived(sealed)) =
                 page.answers[0].summary_footprint.as_ref().and_then(|footprint| footprint.dependency.clone())
             else { panic!("expected an authenticated total footprint"); };
+            let Some(proto::read_footprint::Dependency::Derived(family_seal)) =
+                page.answers[1].summary_footprint.as_ref().and_then(|footprint| footprint.dependency.clone())
+            else { panic!("expected an authenticated footprint for the empty family"); };
 
             let put = |name: &str| typed::Mutation::Put {
                 table: table.clone(),
@@ -1087,6 +1095,15 @@ mod tests {
             *tampered.last_mut().unwrap() ^= 1;
             let invalid = decide(6, None, Some(typed::Guard::Witnessed { sealed: tampered })).await;
             assert_eq!(invalid.adapter, Some(typed::Evidence::Unrecorded(typed::Refusal::InvalidReadWitness)));
+            let family_guard = || Some(typed::Guard::Witnessed { sealed: family_seal.to_vec() });
+            let untouched = decide(7, None, family_guard()).await;
+            assert!(matches!(untouched.adapter, Some(typed::Evidence::Validated { .. })));
+            let mut new_member = put("chosen");
+            let typed::Mutation::Put { row, .. } = &mut new_member else { unreachable!() };
+            row.place = b"tenant\0new".to_vec();
+            decide(8, Some(new_member), None).await;
+            let family_changed = decide(9, None, family_guard()).await;
+            assert!(matches!(family_changed.adapter, Some(typed::Evidence::Unrecorded(typed::Refusal::AssertFailed { guard: 0 }))));
         }
 
         /// A selection of every place of `public.rows`, which only an interest bound to the writer epoch follows.

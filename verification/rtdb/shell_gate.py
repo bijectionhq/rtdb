@@ -474,8 +474,9 @@ class ShellTests(unittest.TestCase):
     def test_a_witnessed_guard_checks_ordered_signed_commits_at_the_predecessor(self):
         self.check_rejected_replacements(
             "derived-read-footprint", "the ordered judge matches authenticated witness evidence from complete commits",
-            "matcher.commit(&writes, false, |_| true, |_| true) == Effect::Recheck",
-            ("false", "matcher.commit(&writes, false, |_| false, |_| true) == Effect::Recheck"),
+            "matcher.commit(&writes, new_member, |_| true, |_| true) == Effect::Recheck",
+            ("false", "matcher.commit(&writes, new_member, |_| false, |_| true) == Effect::Recheck",
+             "matcher.commit(&writes, false, |_| true, |_| true) == Effect::Recheck"),
         )
 
     def test_text_statistics_epoch_keeps_the_erase_and_frequency_boundaries(self):

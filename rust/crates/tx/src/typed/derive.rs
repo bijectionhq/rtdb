@@ -535,7 +535,7 @@ pub fn derive_rows(defined: &Defined, generation: u64, events: Vec<StoredEvent>)
 /// source version even when an invisible replacement caused its retraction.
 pub fn witness_commits(
     defined: &Defined, generation: u64, events: Vec<StoredEvent>, after: TimedCut,
-    valid: super::filter::ValidSelect, access: RowAccess<'_>, label_column: Option<&str>,
+    valid: super::filter::ValidSelect, access: RowAccess<'_>, label_column: Option<&str>, footprint: &super::witness::DerivedFootprint,
 ) -> Result<BTreeMap<u64, IndexDelta>> {
     let window = valid.section_window();
     let committed = |event: &StoredEvent| event.system_from > after.system_time;
@@ -545,23 +545,38 @@ pub fn witness_commits(
     }) {
         return Err(rtdb_keys::tokens::DerivedReadToken::invalid());
     }
-    let indexes: Vec<_> = section_keys(&defined.def, generation).map(|(_, projection, key)| (projection, &[][..], key)).collect();
+    let sections: std::collections::BTreeSet<_> = footprint.sections().collect();
+    let indexes: Vec<_> = index_targets(defined, generation).filter(|target| sections.contains(&target.key)).collect();
     let admitted: std::collections::BTreeSet<_> = events.iter().filter_map(|event| {
         let StoredOperation::Put(stored) = &event.operation else { return None };
         access.admits_cell(label_column.and_then(|column| stored.get(column))).then(|| version_of(event))
     }).collect();
     let delta = derive_events(defined, generation, &indexes, events, committed)?;
     let mut commits = BTreeMap::<u64, IndexDelta>::new();
-    for (projection, _, section) in indexes {
-        let sliced = matches!(projection.kind, Kind::Text { .. } | Kind::Vector { .. } | Kind::Ordered(Ordered::Total { .. }));
-        for entry in delta.get(&section).into_iter().flatten().filter(|entry| admitted.contains(&entry.version)) {
-            if sliced && !ValidSlice::split(&entry.key).is_some_and(|(_, slice)| slice.from < window.to && window.from < slice.to) {
+    for target in indexes {
+        let sliced = matches!(target.projection.kind, Kind::Text { .. } | Kind::Vector { .. } | Kind::Ordered(Ordered::Total { .. }));
+        for entry in delta.get(&target.key).into_iter().flatten().filter(|entry| admitted.contains(&entry.version)) {
+            if sliced && (!ValidSlice::split(&entry.key).is_some_and(|(_, slice)| slice.from < window.to && window.from < slice.to)
+                || entry.payload.last_chunk::<8>().is_some_and(|expiry| i64::from_be_bytes(*expiry) <= after.system_time.0))
+            {
                 continue;
             }
-            commits.entry(entry.at).or_default().entry(section.clone()).or_default().push(entry.clone());
+            commits.entry(entry.at).or_default().entry(target.key.clone()).or_default().push(entry.clone());
         }
     }
     Ok(commits)
+}
+
+/// One version's contributions absent at its expiry. For a witness, the
+/// signed keys and statistics matter and no source identity leaves the judge.
+pub fn witness_expiry(defined: &Defined, generation: u64, row: Row, at: u64, time: i64) -> IndexDelta {
+    let slice = (row.valid.from, row.valid.to.unwrap_or(i64::MAX));
+    let image = Image { row, version: VersionId { iid: [0; 16], system_from: time, ordinal: 0 } };
+    index_targets(defined, generation).map(|target| {
+        let mut entries = Vec::new();
+        signed(&target, (at, time), &image, Sign::Minus, &[slice], true, &mut entries);
+        (target.key, entries)
+    }).collect()
 }
 
 /// The entries the events of one file (`file`) wrote for the index `projection` keyed `key`, given each of their rows'

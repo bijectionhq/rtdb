@@ -175,6 +175,16 @@ impl DerivedFootprint {
         })
     }
 
+    /// Does every projection have a dependency at this place? An admitted write
+    /// to a new family member invalidates the old enumeration.
+    pub fn covers_place(&self, place: &[u8]) -> bool {
+        let range = prefix_range(ordered_place(place));
+        self.projections.iter().all(|part| match part.sections.as_ref() {
+            Sections::OrderedRanges(_) => part.keys.ranges_in(&range).next().is_some(),
+            Sections::Partitioned(partitions) => partitions.values().any(|places| places.contains(place)),
+        })
+    }
+
     pub fn matcher(&self, use_as: Use) -> DerivedMatcher {
         DerivedMatcher { projections: self.projections.iter()
             .map(|part| (Arc::clone(&part.sections), part.keys.matcher(use_as))).collect() }
@@ -312,6 +322,8 @@ mod tests {
         );
         let mut routes = BTreeMap::new();
         footprint.visit_ranges(|key, range| { routes.insert(key.clone(), range.clone()); });
+        assert!(footprint.covers_place(b"left"));
+        assert!(!footprint.covers_place(b"unseen"));
         assert_eq!(routes, BTreeMap::from([
             (left, prefix_range(ordered_place(b"left"))),
             (right, prefix_range(ordered_place(b"right"))),
