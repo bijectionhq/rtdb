@@ -26,6 +26,36 @@
 use "./history.allium" as history
 use "./transaction.allium" as transaction
 
+entity ScopedErasePublication {
+    -- R56 K7–K8 working state at home, rebuilt from the installed end and durable participant reports.
+    grant_durable: Boolean
+    participants_reported: Boolean
+    outcome_known: Boolean
+    committed: Boolean
+    lower_grants_settled: Boolean
+    entry_written: Boolean
+    mark_covers: Boolean
+    acknowledged: Boolean
+
+    invariant EntryRequiresDurableCommitEvidence {
+        entry_written implies (grant_durable and outcome_known and committed and participants_reported)
+    }
+
+    invariant MarkCoversOnlySettledPrefix {
+        mark_covers implies (lower_grants_settled and outcome_known and (not committed or entry_written))
+    }
+
+    invariant AcknowledgedAfterMark {
+        acknowledged implies (committed and mark_covers)
+    }
+}
+
+-- A report from a durable participant copy or the coordinator's installed end supplies the outcome.
+-- A timeout supplies no outcome.
+-- A definitive refusal or void leaves no ledger entry.
+-- The committed entry uses the grant's time, deadline and complete shard database set.
+-- The entry's exact versions and R28 confirmations come from each granted participant's durable report.
+
 value ErasedVersion {
     -- One stored version an erase by unit reached, named by its system time and event ordinal in its row's history.
     table: String

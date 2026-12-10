@@ -2666,6 +2666,16 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 - maps-to: SHARD-v2 §6 V11, RECONCILED-52 item 2; `verification/rtdb/shells/time-window.json`.
 - mutation-controls: `verification/rtdb/shell_gate.py::test_a_time_window_is_filled_at_grant_and_an_impossible_one_is_refused_by_kind`.
 
+## SHARD-v2 R56 X18: only the settled scoped erase prefix advances the masking mark
+
+- status: todo, first in the final verification pass with the other R56 obligations.
+- Reconstruct the book from every durable scoped grant through home's installed end and the live masking mark.
+- Prove that the mark never passes an unresolved lower grant, or a committed lower grant without an entry built from all its authenticated copies.
+- Model a crash after sealing the entry, after publishing its keys and after raising its mark.
+- Prove that each retry preserves the exact evidence and that the successful acknowledgement follows the observed mark.
+- maps-to: R56 final note K7–K8/X18, `spec/erasure.allium` `ScopedErasePublication`, `verification/rtdb/shells/scoped-erase-publication.json`.
+- mutation-controls: `verification/rtdb/shell_gate.py::test_scoped_erase_publication_waits_for_the_complete_durable_prefix`.
+
 ## SHARD-v2 R56: a read-only participant owes no copy and takes no hold
 
 - status: todo

@@ -60,6 +60,13 @@ Physical erasure is exact only across every region: the erase job settles every 
 The hosted EraseStatus adapter reads the erase ledger at the decoded batch position under the admitted writer scope and carries the original identifier into the purge receipt.
 The hosted erase pass reads the issuer's live masking mark before selecting ledger entries.
 The pass processes the committed prefix and keeps its due while any listed preparation still awaits publication.
+Home's R56 publication book takes the installed scoped grants and the committed masking mark at recovery.
+It accepts an outcome from the coordinator's installed end or a durable participant report.
+Each committed grant waits for exact version and kept-total evidence from every participant, including empty reports.
+Home assembles that evidence at the granted time and includes every shard database at that cut in the entry.
+It writes the entry, arms its purge and publishes the entry's keys before raising the mark.
+An uncertain grant or an incomplete commit stops the mark, so a later successful transaction's acknowledgement waits even if its own evidence is ready.
+A definite refusal or void passes without an entry.
 The shared frozen flush image turns each closed-unit match in its live rows into a tombstone and removes that version's signed entries before publishing the segment.
 During one erase attempt, retained roots that read the same physical segment with the same overlay share its exact data-page lookup.
 Inherited roots share each rewritten page leaf, and each metadata view receives the evidence its own sections and derived objects require.

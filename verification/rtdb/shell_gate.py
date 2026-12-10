@@ -4154,6 +4154,38 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_scoped_erase_publication_waits_for_the_complete_durable_prefix(self):
+        shell = "scoped-erase-publication"
+        for law, original, replacement in (
+            ("recovery starts with the live mark and the installed grants",
+             "let marked = marks.read(database).await?.erase.map(Version);",
+             "let marked = None;"),
+            ("recovery starts with the live mark and the installed grants",
+             "ScopedEraseLedger::recover(database, marked, installed)",
+             "ScopedEraseLedger::recover(database, marked, [])"),
+            ("the lowest grant needs a definite outcome and a committed grant needs every granted report",
+             "let (&version, erase) = self.owed.first_key_value()?;",
+             "let (&version, erase) = self.owed.last_key_value()?;"),
+            ("the lowest grant needs a definite outcome and a committed grant needs every granted report",
+             "if erase.reports.len() == erase.grant.participants.len()",
+             "if !erase.reports.is_empty()"),
+            ("only the reports of granted participants supply exact evidence",
+             "if !erase.grant.participants.contains(&participant)",
+             "if false"),
+            ("only the reports of granted participants supply exact evidence",
+             "reports().flat_map(|report| report.versions.iter().cloned()).collect()",
+             "Vec::new()"),
+            ("home writes the granted cut and whole shard inventory before arming purge and observing publication",
+             "t_e: grant.time", "t_e: Timestamp(0)"),
+            ("home writes the granted cut and whole shard inventory before arming purge and observing publication",
+             "shards: grant.shards.into_iter().collect()", "shards: Vec::new()"),
+            ("home writes the granted cut and whole shard inventory before arming purge and observing publication",
+             "self.arm_scoped_purge().await?;", ""),
+            ("home writes the granted cut and whole shard inventory before arming purge and observing publication",
+             "ledger.publish_and_mark(position).await? != position", "false"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_the_erase_job_plans_every_shard_database_of_a_sharded_member(self):
         shell = "erase-shards"
         for law, original, replacement in (

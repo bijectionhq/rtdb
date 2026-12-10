@@ -1,0 +1,320 @@
+//! Home's ordered publication of scoped erases (SHARD-v2 R56 K7–K8).
+
+use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
+
+use rtdb_fold_core::erasure::{EraseInflight, EraseMark};
+use rtdb_fold_persisted::{catalog::OwedNotice, errors::ERASE_LEDGER, ledger::erase_ledger::OwedEntry};
+use rtdb_format::log_record::shard::ShardId;
+use rtdb_index::kept_total::KeptTotalIdentity;
+use rtdb_value::{
+    coord::Version, error::{Anomaly, Result}, id::{Iid, TableRef}, timestamp::Timestamp, unit_digest::UnitDigest,
+};
+use uuid::Uuid;
+
+use super::ErasureView;
+
+/// Publication inputs from the durable grant and its placement.
+/// `shards` names every separate shard database at the granted cut, including those outside the participant set.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ScopedEraseGrant {
+    pub version: Version,
+    pub time: Timestamp,
+    pub erase_by: Timestamp,
+    pub inflight: EraseInflight,
+    pub participants: BTreeSet<ShardId>,
+    pub shards: BTreeSet<Uuid>,
+    pub source_cursor: Option<rtdb_source_state::Cursor>,
+}
+
+/// A definite outcome from a durable participant report or the coordinator's installed end.
+/// The committed outcome names the units the Xact actually closed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ScopedEraseOutcome {
+    Commit(BTreeSet<UnitDigest>),
+    Refuse,
+    Void,
+}
+
+/// Exact evidence from one durable participant copy, keyed externally by its grant version and participant.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ScopedEraseEvidence {
+    pub erased: BTreeSet<(TableRef, Iid, u64)>,
+    pub versions: BTreeSet<(TableRef, Iid, EraseMark)>,
+    pub kept_totals: BTreeSet<KeptTotalIdentity>,
+}
+
+impl From<&OwedNotice> for ScopedEraseEvidence {
+    fn from(notice: &OwedNotice) -> Self {
+        Self {
+            erased: notice.erased().iter().cloned().collect(),
+            versions: notice.versions().iter().cloned().collect(),
+            kept_totals: notice.kept_totals().clone(),
+        }
+    }
+}
+
+struct OwedErase {
+    grant: ScopedEraseGrant,
+    outcome: Option<ScopedEraseOutcome>,
+    reports: BTreeMap<ShardId, ScopedEraseEvidence>,
+}
+
+impl OwedErase {
+    fn decide(&mut self, outcome: ScopedEraseOutcome) -> Result<()> {
+        if matches!(&outcome, ScopedEraseOutcome::Commit(units) if units.is_empty()) {
+            return Err(invalid(self.grant.version, "A committed scoped erase closes at least one unit"));
+        }
+        if let Some(recorded) = &self.outcome {
+            if recorded != &outcome {
+                return Err(invalid(self.grant.version, "Durable scoped erase outcomes disagree"));
+            }
+        } else {
+            self.outcome = Some(outcome);
+        }
+        Ok(())
+    }
+}
+
+/// Passive home state, rebuilt from the installed grant prefix and durable outcomes and reports.
+/// The home seat serializes registration and publication for this database.
+pub struct ScopedEraseLedger {
+    database: Uuid,
+    marked: Option<Version>,
+    // Refused or void grants can settle without raising the masking mark.
+    settled: Option<Version>,
+    owed: BTreeMap<Version, OwedErase>,
+}
+
+struct ReadyErase {
+    grant: ScopedEraseGrant,
+    units: Vec<[u8; 32]>,
+    erased: Vec<(TableRef, Iid, u64)>,
+    versions: Vec<(TableRef, Iid, EraseMark)>,
+    kept_totals: BTreeSet<KeptTotalIdentity>,
+}
+
+impl ScopedEraseLedger {
+    fn recover(
+        database: Uuid, marked: Option<Version>, grants: impl IntoIterator<Item = ScopedEraseGrant>,
+    ) -> Result<Self> {
+        let mut ledger = Self { database, marked, settled: marked, owed: BTreeMap::new() };
+        for grant in grants {
+            ledger.register(grant)?;
+        }
+        Ok(ledger)
+    }
+
+    /// Registers a newly durable grant before its holds take effect.
+    pub fn register(&mut self, grant: ScopedEraseGrant) -> Result<()> {
+        let version = grant.version;
+        if self.settled >= Some(version) { return Ok(()) }
+        if grant.participants.is_empty() || grant.erase_by <= grant.time {
+            return Err(invalid(version, "A scoped erase grant needs participants and a legal deadline after its granted time"));
+        }
+        match self.owed.entry(version) {
+            Entry::Vacant(slot) => {
+                slot.insert(OwedErase { grant, outcome: None, reports: BTreeMap::new() });
+            }
+            Entry::Occupied(slot) if slot.get().grant == grant => {}
+            Entry::Occupied(_) => return Err(invalid(version, "Durable scoped erase grants disagree")),
+        }
+        Ok(())
+    }
+
+    /// Records a definite outcome recovered through the coordinator's installed end.
+    /// A refusal or void authorizes passage through this version without a ledger entry.
+    pub fn observe_outcome(&mut self, version: Version, outcome: ScopedEraseOutcome) -> Result<()> {
+        if self.settled >= Some(version) { return Ok(()) }
+        self.owed.get_mut(&version).ok_or_else(|| unknown(version))?.decide(outcome)
+    }
+
+    /// Records a participant's authenticated report of its committed copy.
+    /// A participant that closed the unit and found zero versions still reports the commit with empty evidence.
+    pub fn report_commit(
+        &mut self, version: Version, participant: ShardId, units: BTreeSet<UnitDigest>, evidence: ScopedEraseEvidence,
+    ) -> Result<()> {
+        if self.settled >= Some(version) { return Ok(()) }
+        let erase = self.owed.get_mut(&version).ok_or_else(|| unknown(version))?;
+        if !erase.grant.participants.contains(&participant) {
+            return Err(invalid(version, "A scoped erase report came from outside its durable grant"));
+        }
+        if erase.reports.get(&participant).is_some_and(|first| first != &evidence) {
+            return Err(invalid(version, "Two reports of the same scoped erase copy disagree"));
+        }
+        erase.decide(ScopedEraseOutcome::Commit(units))?;
+        erase.reports.entry(participant).or_insert(evidence);
+        Ok(())
+    }
+
+    /// A successful Xact's acknowledgement waits until this mark reaches its version.
+    pub fn marked_through(&self) -> Option<Version> { self.marked }
+
+    fn next_ready(&mut self) -> Option<ReadyErase> {
+        loop {
+            let (&version, erase) = self.owed.first_key_value()?;
+            match erase.outcome.as_ref()? {
+                ScopedEraseOutcome::Refuse | ScopedEraseOutcome::Void => {
+                    self.owed.pop_first();
+                    self.settled = Some(version);
+                }
+                ScopedEraseOutcome::Commit(units) if erase.reports.len() == erase.grant.participants.len() => {
+                    let reports = || erase.reports.values();
+                    return Some(ReadyErase {
+                        grant: erase.grant.clone(),
+                        units: units.iter().map(|unit| unit.0).collect(),
+                        erased: reports().flat_map(|report| report.erased.iter().cloned()).collect(),
+                        versions: reports().flat_map(|report| report.versions.iter().cloned()).collect(),
+                        kept_totals: reports().flat_map(|report| report.kept_totals.iter().cloned()).collect(),
+                    });
+                }
+                ScopedEraseOutcome::Commit(_) => return None,
+            }
+        }
+    }
+
+    fn published(&mut self, version: Version) {
+        self.owed.remove(&version);
+        self.marked = Some(version);
+        self.settled = Some(version);
+    }
+}
+
+impl ErasureView<'_> {
+    /// Opens the publication book after home has read its installed end and recovered every durable scoped grant.
+    /// Replay definite outcomes from the installed coordinator streams and redeliver the participants' durable reports.
+    pub async fn recover_scoped_erases(
+        &self, installed: impl IntoIterator<Item = ScopedEraseGrant> + Send,
+    ) -> Result<ScopedEraseLedger> {
+        let database = self.database.options.database;
+        let marks = self.database.options.masking_marks.as_ref().ok_or_else(|| {
+            Anomaly::from_code(ERASE_LEDGER, "Scoped erasure requires a durable masking mark")
+        })?;
+        let marked = marks.read(database).await?.erase.map(Version);
+        ScopedEraseLedger::recover(database, marked, installed)
+    }
+
+    /// Writes and marks the ready prefix, stopping at the first uncertain grant or incomplete commit.
+    /// Home is the single publisher; the mutable book remains exclusively borrowed through each mark write.
+    pub async fn publish_scoped_erases(&self, owed: &mut ScopedEraseLedger) -> Result<Option<Version>> {
+        let database = self.database.options.database;
+        if owed.database != database {
+            return Err(Anomaly::from_code(ERASE_LEDGER, "The scoped erase ledger belongs to a different home"));
+        }
+        let ledger = self.database.erase_ledger();
+        while let Some(ready) = owed.next_ready() {
+            let grant = ready.grant;
+            let position = grant.version.0;
+            let scope = std::iter::once(database)
+                .chain(rtdb_unit_store::crypt::lineage::descendants(self.database.store.as_ref(), database).await?)
+                .collect();
+            let publication = self.database.flush_read().publications()?.publication();
+            ledger.write_with_kept_totals(publication.store.as_ref(), OwedEntry {
+                position, t_e: grant.time, erase_by: grant.erase_by,
+                erased: &ready.erased, versions: &ready.versions, units: &ready.units,
+                resolves: &[], scope, shards: grant.shards.into_iter().collect(),
+                source_cursor: grant.source_cursor, inflight: grant.inflight,
+            }, ready.kept_totals).await?;
+            self.arm_after_erase(position).await?;
+            self.arm_scoped_purge().await?;
+            if ledger.publish_and_mark(position).await? != position {
+                return Err(invalid(grant.version, "Another erase publisher passed the scoped erase"));
+            }
+            owed.published(grant.version);
+        }
+        Ok(owed.marked_through())
+    }
+
+    async fn arm_scoped_purge(&self) -> Result<()> {
+        use crate::due::{DuePurpose, DueSet, ReportPosition};
+        if let Some(reporter) = &self.database.options.due_reporter {
+            let set = DueSet::from_iter([DuePurpose::Erase { due_at_micros: None }]);
+            reporter.report(self.database.options.database, ReportPosition::cover(0), &set).await?;
+        }
+        Ok(())
+    }
+}
+
+fn unknown(version: Version) -> Anomaly {
+    invalid(version, "A scoped erase outcome has no installed grant")
+}
+
+fn invalid(version: Version, message: &str) -> Anomaly {
+    Anomaly::from_code(ERASE_LEDGER, format!("{message} at version {}", version.0))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn grant(at: u64) -> ScopedEraseGrant {
+        ScopedEraseGrant {
+            version: Version(at), time: Timestamp(at as i64), erase_by: Timestamp(100),
+            inflight: EraseInflight::DEFAULT,
+            participants: BTreeSet::from([ShardId(1), ShardId(2)]),
+            shards: BTreeSet::from([Uuid::from_u128(11), Uuid::from_u128(12), Uuid::from_u128(13)]),
+            source_cursor: None,
+        }
+    }
+
+    fn units() -> BTreeSet<UnitDigest> { BTreeSet::from([UnitDigest([4; 32])]) }
+
+    #[test]
+    fn scoped_erase_waits_for_lower_outcomes_and_every_participant_report() {
+        let mut book = ScopedEraseLedger::recover(Uuid::nil(), Some(Version(2)), [grant(9), grant(5)]).unwrap();
+        for shard in [ShardId(1), ShardId(2)] {
+            book.report_commit(Version(9), shard, units(), ScopedEraseEvidence::default()).unwrap();
+        }
+        assert!(book.next_ready().is_none());
+        book.observe_outcome(Version(5), ScopedEraseOutcome::Commit(units())).unwrap();
+        let table = TableRef::new("public", "t");
+        let version = (table, Iid([6; 16]), EraseMark { time: Timestamp(1), ordinal: 2 });
+        let evidence = ScopedEraseEvidence { versions: BTreeSet::from([version.clone()]), ..Default::default() };
+        for _ in 0..2 {
+            book.report_commit(Version(5), ShardId(1), units(), evidence.clone()).unwrap();
+        }
+        assert!(book.next_ready().is_none());
+        book.report_commit(Version(5), ShardId(2), units(), ScopedEraseEvidence::default()).unwrap();
+        let entry = book.next_ready().unwrap();
+        assert_eq!((entry.grant.version, entry.grant.time, entry.versions), (Version(5), Timestamp(5), vec![version]));
+        assert_eq!(entry.grant.shards, grant(5).shards);
+        assert_eq!(entry.units, vec![[4; 32]]);
+        assert_eq!(book.marked_through(), Some(Version(2)));
+        assert_eq!(book.next_ready().unwrap().grant.version, Version(5));
+        book.published(Version(5));
+        assert_eq!(book.next_ready().unwrap().grant.version, Version(9));
+    }
+
+    #[test]
+    fn scoped_erase_recovery_skips_marked_and_definitely_aborted_grants() {
+        let mut book = ScopedEraseLedger::recover(
+            Uuid::nil(), Some(Version(3)), [grant(3), grant(5), grant(7), grant(9)],
+        ).unwrap();
+        book.observe_outcome(Version(5), ScopedEraseOutcome::Refuse).unwrap();
+        book.observe_outcome(Version(7), ScopedEraseOutcome::Void).unwrap();
+        assert!(book.next_ready().is_none());
+        assert_eq!(book.marked_through(), Some(Version(3)));
+        for shard in [ShardId(1), ShardId(2)] {
+            book.report_commit(Version(9), shard, units(), ScopedEraseEvidence::default()).unwrap();
+        }
+        assert_eq!(book.next_ready().unwrap().grant.version, Version(9));
+        book.published(Version(9));
+        book.report_commit(Version(9), ShardId(1), units(), ScopedEraseEvidence::default()).unwrap();
+        assert!(book.next_ready().is_none());
+        assert_eq!(book.marked_through(), Some(Version(9)));
+    }
+
+    #[test]
+    fn scoped_erase_rejects_ungranted_and_inconsistent_reports() {
+        let mut book = ScopedEraseLedger::recover(Uuid::nil(), None, [grant(5)]).unwrap();
+        let empty = ScopedEraseEvidence::default();
+        assert!(book.report_commit(Version(9), ShardId(1), units(), empty.clone()).is_err());
+        assert!(book.report_commit(Version(5), ShardId(3), units(), empty.clone()).is_err());
+        assert!(book.next_ready().is_none());
+        book.report_commit(Version(5), ShardId(1), units(), empty.clone()).unwrap();
+        assert!(book.observe_outcome(Version(5), ScopedEraseOutcome::Void).is_err());
+        let changed = ScopedEraseEvidence { erased: BTreeSet::from([(TableRef::new("public", "t"), Iid([1; 16]), 1)]), ..Default::default() };
+        assert!(book.report_commit(Version(5), ShardId(1), units(), changed).is_err());
+        book.report_commit(Version(5), ShardId(2), units(), empty).unwrap();
+        assert!(book.next_ready().unwrap().erased.is_empty());
+    }
+}
