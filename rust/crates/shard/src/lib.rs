@@ -96,11 +96,13 @@ pub use serving::ShardServing;
 pub use slots::{DeadlineSlots, MovedPlaces};
 pub use home_log::{DeadlineSink, HomeAppended, HomeLog, LoggedFrame, MemoryHomeLog, SegmentHomeLog};
 pub use port::{
-    AppendTerms, Ask, Bound, CommittedFrame, FrameBatch, Forwarded, GlobalRecord, GrantAsk, Granted, ReadLeaseGrant, Registration, Reopened, SHARD_HOME_ONLY_ANCHOR_ELSEWHERE, SHARD_LATE, SHARD_MISROUTED, SHARD_MOVED,
+    AppendTerms, Ask, Bound, CommittedFrame, EscrowAsk, FrameBatch, Forwarded, GlobalRecord, GrantAsk, Granted, ReadLeaseGrant, Registration, Reopened, SHARD_HOME_ONLY_ANCHOR_ELSEWHERE, SHARD_LATE, SHARD_MISROUTED, SHARD_MOVED,
     SHARD_STALE, SHARD_UNSUPPORTED, ShardFrame, ShardGrant, ShardPort, StreamRound, XactAsk, is_database_gone, is_definite, is_fenced, is_moved, is_stale, is_unsupported,
 };
 pub(crate) use port::late;
 pub use xacts::XactEnd;
+/// The escrowed bound a shard's quota is held as (SHARD-v2 R59), for the transports that carry its calls.
+pub use rtdb_budget::escrow;
 pub use marks::{MarkVector, Marks};
 pub use evidence::{CutCertificate, LogSealers, MarkEvidence, OwnerEvidence, OwnerSeal, OwnerSealer, SealedHead};
 pub use stream_merge::{FollowerMerge, MergeCore, StreamRead, fences, merge_streams, merge_streams_over};

@@ -269,6 +269,43 @@ message ReadLeaseReply {
   rtdb.error.v1.Error error = 15;
 }
 
+// A leased owner's call on the parent of the database's quota U (SHARD-v2 R59), home's. It states the owner's whole account, so a
+// repeat after a lost reply changes nothing: held is what the owner holds after it folded its unspent balance back when folded, need
+// is the bytes its spend needs above held (zero for a renewal), want the refill it would like, and limit the configured U that seeds
+// the parent the first time. shard and the two epochs are checked current, as for a stream round.
+message EscrowRequest {
+  uint32 shard = 1;
+  uint64 epoch = 2;
+  uint64 home_epoch = 3;
+  uint64 limit = 4;
+  uint64 held = 5;
+  uint64 need = 6;
+  uint64 want = 7;
+  bool folded = 8;
+}
+
+// LENT: the owner now holds granted, leased for ttl_nanos from the call; revoke asks it to fold its unspent balance back at its next
+// call, and folded says home counts the block as spent. PENDING: other owners are folding theirs back, ask again after retry_nanos,
+// folding the asker's own first when fold. REFUSED: every block is back and the database as a whole holds held of its max.
+message EscrowReply {
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    KIND_LENT = 1;
+    KIND_PENDING = 2;
+    KIND_REFUSED = 3;
+  }
+  Kind kind = 1;
+  uint64 granted = 2;
+  uint64 ttl_nanos = 3;
+  bool revoke = 4;
+  bool folded = 5;
+  uint64 retry_nanos = 6;
+  bool fold = 7;
+  uint64 max = 8;
+  uint64 held = 9;
+  rtdb.error.v1.Error error = 15;
+}
+
 // held: a live lease holds the shard's retention; floor is the lowest version one holds.
 message ReadFloorReply {
   bool held = 1;
@@ -487,6 +524,7 @@ service ShardPort {
   rpc TakeReadLease(TakeReadLeaseRequest) returns (ReadLeaseReply);
   rpc RenewReadLease(ReadLeaseIdRequest) returns (ReadLeaseReply);
   rpc ReleaseReadLease(ReadLeaseIdRequest) returns (Done);
+  rpc Escrow(EscrowRequest) returns (EscrowReply);
   rpc ReadFloor(ShardRequest) returns (ReadFloorReply);
   rpc CutTime(CutTimeRequest) returns (CutTimeReply);
 }

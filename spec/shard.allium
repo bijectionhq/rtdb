@@ -262,3 +262,22 @@ entity PlacementAtCut {
     cells: Set<String>
     owner_count: Map<String, Integer>
 }
+
+-- SHARD-v2 R59: the database's quota U is one escrowed bound whose maximum is the absolute limit, never a static share per owner.
+-- Each owner holds a leased block of it; a spend within the block asks nobody, and an exhausted block borrows from home's parent.
+-- The parent refuses only after every other owner's unspent block is back in it (each folds at its next call, or its lease lapses), so a refusal means the database as a whole holds the limit.
+-- Implemented in rtdb-budget escrow and the shard writer's admission; the shell is shard-quota.
+invariant AQuotaRefusesOnlyWhenTheDatabaseReachedTheLimit {
+    for bound in EscrowedBoundAtCut:
+        bound.refused implies bound.unspent_outside_parent = 0
+        bound.refused implies bound.held_total + bound.need > bound.limit
+}
+
+entity EscrowedBoundAtCut {
+    cut: history/Cut
+    limit: Integer
+    held_total: Integer
+    need: Integer
+    unspent_outside_parent: Integer
+    refused: Boolean
+}

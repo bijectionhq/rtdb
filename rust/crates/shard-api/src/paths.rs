@@ -35,6 +35,7 @@ pub const XACT_FLOOR: &str = "/rtdb.shard.v1.ShardPort/XactFloor";
 pub const TAKE_READ_LEASE: &str = "/rtdb.shard.v1.ShardPort/TakeReadLease";
 pub const RENEW_READ_LEASE: &str = "/rtdb.shard.v1.ShardPort/RenewReadLease";
 pub const RELEASE_READ_LEASE: &str = "/rtdb.shard.v1.ShardPort/ReleaseReadLease";
+pub const ESCROW: &str = "/rtdb.shard.v1.ShardPort/Escrow";
 pub const READ_FLOOR: &str = "/rtdb.shard.v1.ShardPort/ReadFloor";
 pub const CUT_TIME: &str = "/rtdb.shard.v1.ShardPort/CutTime";
 

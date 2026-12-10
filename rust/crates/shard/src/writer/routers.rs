@@ -126,7 +126,7 @@ impl ShardWriter {
             ReadKey::Range { table: lifecycle.clone(), lo: Vec::new(), hi: Vec::new() },
             ReadKey::Range { table: models.clone(), lo: Vec::new(), hi: Vec::new() },
         ]);
-        let mut admission = self.unpublished.admit(0, 0)?;
+        let mut admission = self.admit_quota(0, 0).await?;
         let stored = prefetch(&head, &self.buffers, &keys, head.cut(), &mut admission).await?;
         rtdb_tx::typed::routers::committed_routers(&stored.catalog_rows(&lifecycle)?, &stored.catalog_rows(&models)?, head.snapshot())
     }
@@ -209,7 +209,7 @@ impl ShardWriter {
             let head = self.pipeline.durable().head();
             kernel.tables().iter().map(|table| head.catalog().l0_count(table)).max().unwrap_or(0)
         };
-        let mut admission = self.unpublished.admit(kernel.admission_bytes()?, max_l0)?;
+        let mut admission = self.admit_quota(kernel.admission_bytes()?, max_l0).await?;
         let floor = (self.clock)();
         let _requested = self.progress.request();
         let ask = GrantAsk {
@@ -287,7 +287,7 @@ impl ShardWriter {
         let table = router_generations_table();
         let models = router_models_table();
         let keys = BTreeSet::from([ReadKey::Range { table: table.clone(), lo: Vec::new(), hi: Vec::new() }]);
-        let mut admission = self.unpublished.admit(0, 0)?;
+        let mut admission = self.admit_quota(0, 0).await?;
         let stored = prefetch(&head, &self.buffers, &keys, head.cut(), &mut admission).await?;
         let mut held = Vec::new();
         for (_, events) in stored.range(&table, &[], &[])? {

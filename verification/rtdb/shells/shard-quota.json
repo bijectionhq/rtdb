@@ -5,10 +5,9 @@
         "rust/crates/fold-persisted/src/catalog/pressure.rs"
       ],
       "require": {
-        "the shares of the owners sum to at most the database's U: each holds U divided by the owners, and one owner holds U (SHARD-v2 R60)": "pub\\s+fn\\s+share_of\\(u:\\s+u64,\\s+owners:\\s+u32\\)\\s+->\\s+u64\\s+\\{\\s+u\\s+/\\s+u64::from\\(owners\\.max\\(1\\)\\)\\s+\\}",
-        "an owner's bound is the least of U and its share, so a shard refuses on its own while the database total holds (SHARD-v2 R60)": "pub\\s+fn\\s+bound\\(\\&self\\)\\s+->\\s+u64\\s+\\{\\s+self\\.limits\\.unpublished_bytes\\.min\\(self\\.share\\.load\\(Ordering::Acquire\\)\\)\\s+\\}",
-        "admission and every growth of it are judged against the owner's bound, never U alone (SHARD-v2 R60)": "unpublished_bytes:\\s+self\\.bound\\(\\),\\s+\\.\\.self\\.limits\\s+\\}[\\s\\S]*?total\\s+>\\s+self\\.bound\\(\\)\\)\\s+\\{[\\s\\S]*?budget\\.bound\\(\\)\\.saturating_sub\\(budget\\.unpublished\\(\\)\\)",
-        "admit_within sets the owner's share from the count of owners before it admits (SHARD-v2 R60)": "self\\.share\\.store\\(Self::share_of\\(self\\.limits\\.unpublished_bytes,\\s+owners\\),\\s+Ordering::Release\\);\\s+self\\.admit\\(batch,\\s+max_l0\\)"
+        "an owner's bound is the least of U and the block it holds, so a shard refuses on its own only while its block is full and home has not lent more (SHARD-v2 R59)": "pub\\s+fn\\s+bound_at\\(&self,\\s+now:\\s+Instant\\)\\s+->\\s+u64\\s+\\{\\s+self\\.limits\\.unpublished_bytes\\.min\\(self\\.quota\\.lock\\(\\)\\.capacity\\(now\\)\\)\\s+\\}",
+        "admission and every growth of it are judged against the owner's bound, never U alone (SHARD-v2 R59)": "unpublished_bytes:\\s+self\\.bound\\(\\),\\s+\\.\\.self\\.limits\\s+\\}[\\s\\S]*?total\\s+>\\s+self\\.bound\\(\\)\\)\\s+\\{[\\s\\S]*?budget\\.bound\\(\\)\\.saturating_sub\\(budget\\.unpublished\\(\\)\\)",
+        "a spend within the block asks nobody: only an exhausted block of a leased owner calls home (SHARD-v2 R59)": "if\\s+quota\\.is_sovereign\\(\\)\\s+\\|\\|\\s+\\(!fold\\s+\\&\\&\\s+quota\\.admit\\(used,\\s+batch,\\s+now\\)\\.is_ok\\(\\)\\)\\s+\\{\\s+return\\s+None;\\s+\\}"
       }
     },
     {
@@ -16,15 +15,45 @@
         "rust/crates/shard/src/writer.rs"
       ],
       "require": {
-        "a shard admits a request within its share of U, the owners counted in the placement it holds (SHARD-v2 R60)": "self\\.unpublished\\.admit_within\\(request\\.admission_bytes\\(\\)\\?,\\s+max_l0,\\s+head\\.meta\\.shard_placement\\(\\)\\.owner_count\\(\\)\\)"
+        "every admission of a shard writer goes through its block and refills it first (SHARD-v2 R59)": "self\\.refill\\(bytes\\)\\.await\\?;\\s+self\\.unpublished\\.admit\\(bytes,\\s+max_l0\\)",
+        "a shard refuses Overloaded only on home's refusal, which comes only after every block is back, and waits while others fold (SHARD-v2 R59)": "Reply::Pending\\s+\\{\\s+retry,\\s+fold:\\s+asked\\s+\\}\\s+=>\\s+\\{[\\s\\S]*?tokio::time::sleep\\(retry\\)\\.await;[\\s\\S]*?Reply::Refused\\(_\\)\\s+=>\\s+return\\s+Err\\(WritePressure::UnpublishedBytes\\.into_anomaly\\(\\)\\)"
       }
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/history/shard_placement.rs"
+        "rust/crates/shard/src/home.rs"
       ],
       "require": {
-        "the owners are home and every shard that owns a range: a shard that gave every range back holds no share (SHARD-v2 R60)": "pub\\s+fn\\s+owner_count\\(\\&self\\)\\s+->\\s+u32\\s+\\{\\s+let\\s+others\\s+=\\s+self\\.shards\\(\\)\\.filter\\(\\|shard\\|\\s+\\*shard\\s+!=\\s+ShardId::HOME\\s+&&\\s+!self\\.ranges_of\\(\\*shard\\)\\.is_empty\\(\\)\\)\\.count\\(\\);\\s+u32::try_from\\(others\\)\\.unwrap_or\\(u32::MAX\\)\\.saturating_add\\(1\\)"
+        "home answers a quota call only to an owner whose epochs are current, and a resumed home lends nothing until old leases lapsed (SHARD-v2 R59)": "if\\s+!Self::current\\(\\&state,\\s+\\&state\\.meta,\\s+ask\\.shard,\\s+ask\\.epoch,\\s+ask\\.home_epoch\\)\\s+\\{\\s+return\\s+Err\\(stale\\(\"The\\s+quota\\s+call's\\s+shard\\s+epoch\\s+or\\s+home\\s+epoch\\s+is\\s+no\\s+longer\\s+current\"\\)\\);\\s+\\}",
+        "a home that took over lends nothing until the old home's leases lapsed (SHARD-v2 R59)": "Ok\\(Self::open\\(log,\\s+stream,\\s+home_epoch,\\s+meta,\\s+resume,\\s+true\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/home/quota.rs"
+      ],
+      "require": {
+        "the absolute limit is settable and lowering it reclaims every block (SHARD-v2 R59)": "pub\\(super\\)\\s+fn\\s+set_limit\\(\\&mut\\s+self,\\s+limit:\\s+u64\\)\\s+\\{\\s+self\\.parent\\(limit\\)\\.lower\\(limit\\);\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/catalog/pressure.rs",
+        "rust/crates/fold-persisted/src/history/shard_placement.rs",
+        "rust/crates/shard/src/writer.rs"
+      ],
+      "forbid": {
+        "no static share of U: the even split is deleted, one mechanism remains (SHARD-v2 R59, from R60 item 6)": "owner_count|admit_within|fn\\s+share_of\\(u:|share:\\s+AtomicU64"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/writer/cross.rs",
+        "rust/crates/shard/src/writer/routers.rs",
+        "rust/crates/shard/src/writer/resolve.rs"
+      ],
+      "forbid": {
+        "no admission of a shard writer bypasses its block (SHARD-v2 R59)": "self\\.unpublished\\.admit\\("
       }
     }
   ]

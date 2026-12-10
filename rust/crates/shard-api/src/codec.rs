@@ -12,7 +12,7 @@ use rtdb_tx::{system_time::{TimeReq, TimeRefusal}, time_window::{TimeWindow, Win
 use rtdb_value::{coord::{Version, WriterEpoch}, error::{Anomaly, Result}, timestamp::Timestamp};
 use rtdb_wire::shard::v1 as pb;
 use rtdb_shard::{
-    AppendTerms, Ask, BatchGranted, Report, SubmitAnswer, CommittedFrame, Forwarded, FrameBatch, GlobalRecord, GrantAsk, Granted, Owing, ReadLeaseGrant, Registration, ShardFrame,
+    AppendTerms, Ask, BatchGranted, EscrowAsk, Report, SubmitAnswer, CommittedFrame, Forwarded, FrameBatch, GlobalRecord, GrantAsk, Granted, Owing, ReadLeaseGrant, Registration, ShardFrame,
     ShardGrant, ShardRoot, StreamRound, XactAsk, XactEnd,
 };
 
@@ -344,6 +344,45 @@ pub fn read_lease(grant: ReadLeaseGrant) -> pb::ReadLeaseReply {
 
 pub fn read_lease_from(wire: &pb::ReadLeaseReply) -> ReadLeaseGrant {
     ReadLeaseGrant { id: wire.id, ttl: Duration::from_nanos(wire.ttl_nanos) }
+}
+
+pub fn escrow_request(ask: EscrowAsk) -> pb::EscrowRequest {
+    pb::EscrowRequest {
+        shard: ask.shard.0, epoch: ask.epoch, home_epoch: ask.home_epoch.0, limit: ask.limit,
+        held: ask.ask.held, need: ask.ask.need, want: ask.ask.want, folded: ask.ask.folded,
+    }
+}
+
+pub fn escrow_ask(wire: &pb::EscrowRequest) -> EscrowAsk {
+    EscrowAsk {
+        shard: ShardId(wire.shard), epoch: wire.epoch, home_epoch: WriterEpoch(wire.home_epoch), limit: wire.limit,
+        ask: rtdb_shard::escrow::Ask { held: wire.held, need: wire.need, want: wire.want, folded: wire.folded },
+    }
+}
+
+pub fn escrow_reply(reply: rtdb_shard::escrow::Reply) -> pb::EscrowReply {
+    use pb::escrow_reply::Kind;
+    use rtdb_shard::escrow::Reply;
+    let nanos = |duration: Duration| u64::try_from(duration.as_nanos()).unwrap_or(u64::MAX);
+    match reply {
+        Reply::Lent(lent) => pb::EscrowReply {
+            kind: Kind::Lent as i32, granted: lent.granted, ttl_nanos: nanos(lent.ttl), revoke: lent.revoke, folded: lent.folded,
+            ..Default::default()
+        },
+        Reply::Pending { retry, fold } => pb::EscrowReply { kind: Kind::Pending as i32, retry_nanos: nanos(retry), fold, ..Default::default() },
+        Reply::Refused(refused) => pb::EscrowReply { kind: Kind::Refused as i32, max: refused.max, held: refused.held, ..Default::default() },
+    }
+}
+
+pub fn escrow_reply_from(wire: &pb::EscrowReply) -> Result<rtdb_shard::escrow::Reply> {
+    use pb::escrow_reply::Kind;
+    use rtdb_shard::escrow::{Lent, Refused, Reply};
+    match Kind::try_from(wire.kind).map_err(|_| malformed("quota reply"))? {
+        Kind::Lent => Ok(Reply::Lent(Lent { granted: wire.granted, ttl: Duration::from_nanos(wire.ttl_nanos), revoke: wire.revoke, folded: wire.folded })),
+        Kind::Pending => Ok(Reply::Pending { retry: Duration::from_nanos(wire.retry_nanos), fold: wire.fold }),
+        Kind::Refused => Ok(Reply::Refused(Refused { max: wire.max, held: wire.held })),
+        Kind::Unspecified => Err(malformed("quota reply")),
+    }
 }
 
 pub fn end(end: XactEnd) -> pb::XactEndReply {

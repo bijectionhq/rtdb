@@ -67,6 +67,8 @@ impl ShardPort for Held {
     }
 
     async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> { self.port.completeness(shard, through).await }
+
+    async fn escrow(&self, ask: crate::EscrowAsk) -> Result<rtdb_budget::escrow::Reply> { self.port.escrow(ask).await }
 }
 
 /// Places a quarter of the prefix space at shard 1 and the next at shard 2.

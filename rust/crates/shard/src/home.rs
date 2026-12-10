@@ -56,7 +56,7 @@ use rtdb_writer::sequencer::{GlobalGate, GrantRequest, Predecessor, Seat, Sequen
 use super::gate::{Armed, Reach};
 use super::home_log::{HomeAppended, HomeLog, LoggedFrame};
 use super::port::{
-    Bound, CommittedFrame, FrameBatch, Forwarded, GlobalRecord, GrantAsk, Granted, ReadLeaseGrant, Registration, Reopened, ShardFrame, ShardGrant, ShardPort,
+    Bound, CommittedFrame, EscrowAsk, FrameBatch, Forwarded, GlobalRecord, GrantAsk, Granted, ReadLeaseGrant, Registration, Reopened, ShardFrame, ShardGrant, ShardPort,
     XactAsk, StreamRound, stale,
 };
 use super::xacts::{Owed, Predicted, XactEnd, XactLedger};
@@ -64,6 +64,7 @@ use super::xacts::{Owed, Predicted, XactEnd, XactLedger};
 mod failover;
 mod mark;
 mod own;
+mod quota;
 mod read_leases;
 mod times;
 
@@ -137,6 +138,8 @@ struct HomeState {
     marks: mark::MarkLedger,
     /// The retention leases of pinned cuts over owners their reader cannot pin in memory (SHARD-v2 ix-interface 2, A21).
     read_leases: read_leases::ReadLeases,
+    /// The parent of the database's quota `U`, the blocks the owners hold (SHARD-v2 R59).
+    quota: quota::Quota,
     /// The system time of each timed grant on the one version line: the time of a pinned cut (SHARD-v2 ix-interface 2, R36).
     times: times::VersionTimes,
     /// The shards that have not registered this home's epoch (SHARD-v2 §7): home grants nothing while one has not.
@@ -561,7 +564,7 @@ impl Home {
     /// fold metadata `meta` of its head (its placement map) and its stream map `stream`: a home whose log holds no frame
     /// of another stream and no transaction above `last`.
     pub fn new(log: Arc<dyn HomeLog>, stream: FrameCoordinates, home_epoch: WriterEpoch, last: Version, meta: DbHead) -> Arc<Self> {
-        Self::open(log, stream, home_epoch, meta, HomeResume::after(last, None))
+        Self::open(log, stream, home_epoch, meta, HomeResume::after(last, None), false)
     }
 
     /// A new or reseated home over a log that already holds frames (SHARD-v1 §9 "Home dies", stage 1): its sequencer
@@ -575,10 +578,11 @@ impl Home {
                 "Home resumes under home epoch {}, below the home epoch {} its log names", home_epoch.0, resume.home_epoch,
             )));
         }
-        Ok(Self::open(log, stream, home_epoch, meta, resume))
+        Ok(Self::open(log, stream, home_epoch, meta, resume, true))
     }
 
-    fn open(log: Arc<dyn HomeLog>, stream: FrameCoordinates, home_epoch: WriterEpoch, meta: DbHead, resume: HomeResume) -> Arc<Self> {
+    /// `resumed` is a home that takes over from another: the old home's quota leases may be alive, so it lends none until they lapsed.
+    fn open(log: Arc<dyn HomeLog>, stream: FrameCoordinates, home_epoch: WriterEpoch, meta: DbHead, resume: HomeResume, resumed: bool) -> Arc<Self> {
         let HomeResume { last, last_time, last_commit_ts, stream: home_stream, globals, xacts, gating, .. } = resume;
         // V7: a home over a log whose Marks hold a version lease resumes above both its bounds, since a shard writing its own
         // log may hold any version and time below them, and takes no such shard as complete through the old lease
@@ -638,6 +642,7 @@ impl Home {
                 own: own::OwnStreams { unknown_through, ..Default::default() },
                 marks: mark::MarkLedger::resumed(Version(meta_mark_w)),
                 read_leases: read_leases::ReadLeases::default(),
+                quota: quota::Quota::new(resumed.then(std::time::Instant::now)),
                 times: times::VersionTimes::default(),
                 registry: failover::Registry::seeded(awaiting),
                 takeover,
@@ -1209,6 +1214,22 @@ impl Home {
     /// its whole ttl. Only liveness reads it, never what a cut reads.
     pub fn take_read_lease_at(&self, shards: BTreeSet<ShardId>, at: Version, now: std::time::Instant) -> ReadLeaseGrant {
         self.lock().read_leases.take(shards, at, now)
+    }
+
+    /// Sets the absolute limit of the database's quota `U` (SHARD-v2 R59, the tier limit): raising it makes room, and lowering it
+    /// reclaims every owner's block, each owner folding its unspent balance back at its next call and the lapsed ones at expiry.
+    pub fn set_quota_limit(&self, limit: u64) { self.lock().quota.set_limit(limit); }
+
+    /// The limit of the quota home holds, `None` while no owner asked and none was set.
+    pub fn quota_limit(&self) -> Option<u64> { self.lock().quota.limit() }
+
+    /// [`ShardPort::escrow`] as of `now`: the lease clock is an argument, so a test lets a lease lapse without waiting for its ttl.
+    pub fn escrow_at(&self, ask: EscrowAsk, now: std::time::Instant) -> Result<rtdb_budget::escrow::Reply> {
+        let mut state = self.lock();
+        if !Self::current(&state, &state.meta, ask.shard, ask.epoch, ask.home_epoch) {
+            return Err(stale("The quota call's shard epoch or home epoch is no longer current"));
+        }
+        Ok(state.quota.borrow(ask.shard, ask.limit, ask.ask, now))
     }
 
     /// The lowest version a live read lease holds on each shard that has one ([`Home::read_floor`]).
@@ -2078,6 +2099,8 @@ impl ShardPort for Home {
         self.lock().read_leases.release(id);
         Ok(())
     }
+
+    async fn escrow(&self, ask: EscrowAsk) -> Result<rtdb_budget::escrow::Reply> { self.escrow_at(ask, std::time::Instant::now()) }
 
     async fn cut_time(&self, cut: Version) -> Result<Option<Timestamp>> { Ok(Home::cut_time(self, cut)) }
 

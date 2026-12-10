@@ -233,6 +233,11 @@ impl HomeSide for GrpcHome {
         Ok(())
     }
 
+    async fn escrow(&self, ask: rtdb_shard::EscrowAsk) -> Result<rtdb_shard::escrow::Reply> {
+        let reply: pb::EscrowReply = self.call(paths::ESCROW, codec::escrow_request(ask)).await?;
+        codec::escrow_reply_from(&reply)
+    }
+
     async fn cut_time(&self, cut: Version) -> Result<Option<Timestamp>> {
         let reply: pb::CutTimeReply = self.call(paths::CUT_TIME, pb::CutTimeRequest { at: cut.0 }).await?;
         Ok(reply.known.then_some(Timestamp(reply.time)))

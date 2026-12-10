@@ -467,7 +467,7 @@ impl ShardWriter {
     ) -> Vec<Result<Receipt>> {
         let gates = neighbours.iter().any(|neighbour| self.shard == ShardId::HOME && may_gate(&neighbour.transact));
         let shared = !neighbours.is_empty() && !gates && !self.uncertain
-            && self.hold_family().await.is_ok() && self.admit_cross(&ready.transact).is_ok();
+            && self.hold_family().await.is_ok() && self.admit_cross(&ready.transact).await.is_ok();
         if !shared {
             let mut replies = if neighbours.is_empty() { Vec::new() } else { self.transact_batch(neighbours).await };
             replies.push(self.transact_cross(ready, participants).await);
@@ -513,7 +513,7 @@ impl ShardWriter {
 
     /// Admission of a cross-shard transaction (§3 step 2): its anchor is this shard's, it is row work, it takes no
     /// terminal, and its bytes fit this shard's `U`. Its rows on other shards are the transaction's, not misroutes.
-    fn admit_cross(&self, request: &GuardedWrite) -> Result<Admission> {
+    async fn admit_cross(&self, request: &GuardedWrite) -> Result<Admission> {
         if request.validates_only() {
             return Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED, "A shard writer runs no validation; it answers at a read"));
         }
@@ -535,9 +535,11 @@ impl ShardWriter {
         }
         // SHARD-v2 §6 lifts SHARD-v1's A3: a timed write is admitted across shards, its window judged once at the
         // coordinator ([`ShardWriter::cross_attempt`]).
-        let head = self.pipeline.durable().head();
-        let max_l0 = request.tables().iter().map(|table| head.catalog().l0_count(table)).max().unwrap_or(0);
-        self.unpublished.admit(request.admission_bytes()?, max_l0)
+        let max_l0 = {
+            let head = self.pipeline.durable().head();
+            request.tables().iter().map(|table| head.catalog().l0_count(table)).max().unwrap_or(0)
+        };
+        self.admit_quota(request.admission_bytes()?, max_l0).await
     }
 
     /// One attempt (SHARD-v2 §4 X1 to X8): the grant, the decision at `(v, t)` reading every shard at `v − 1`, the shares,
@@ -549,13 +551,13 @@ impl ShardWriter {
     async fn cross_attempt(&mut self, ready: &Ready<'_>, participants: &BTreeSet<ShardId>, joined: &mut Joined<'_, '_>) -> Result<Attempted> {
         self.settle().await?;
         let request: &GuardedWrite = &ready.transact;
-        let mut admission = self.admit_cross(request)?;
+        let mut admission = self.admit_cross(request).await?;
         let floor = (self.clock)();
         ready.kind.check_grant(floor)?;
         let mut planned: Vec<Option<Planned>> = joined.writes.iter().map(|_| None).collect();
         let mut admitted = Vec::new();
         for (index, write) in joined.writes.iter().enumerate() {
-            match self.admit_ready(write) {
+            match self.admit_ready(write).await {
                 Ok((admission, floor)) => admitted.push(Admitted { index, admission, floor }),
                 Err(error) => planned[index] = Some(Planned::Reply(Err(error))),
             }

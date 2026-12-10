@@ -131,6 +131,8 @@ impl ShardPort for UnpublishedGate {
 
     async fn renew_read_lease(&self, id: u64) -> Result<super::port::ReadLeaseGrant> { self.port.renew_read_lease(id).await }
 
+    async fn escrow(&self, ask: super::port::EscrowAsk) -> Result<rtdb_budget::escrow::Reply> { self.port.escrow(ask).await }
+
     async fn release_read_lease(&self, id: u64) -> Result<()> { self.port.release_read_lease(id).await }
 
     async fn cut_time(&self, cut: Version) -> Result<Option<rtdb_value::timestamp::Timestamp>> { self.port.cut_time(cut).await }

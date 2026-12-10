@@ -3764,7 +3764,7 @@ class ShellTests(unittest.TestCase):
 
     def test_a_timed_write_is_admitted_across_shards(self):
         law = "a timed write is refused across shards"
-        original = "        let head = self.pipeline.durable().head();\n        let max_l0 = request.tables()"
+        original = "        let max_l0 = {\n            let head = self.pipeline.durable().head();\n            request.tables()"
         self.check_forbidden_replacements(
             "write-kinds", law, original,
             ("        if request.window.before.is_some() {\n            return Err(Anomaly::from_code(crate::errors::SHARD_CROSS_SHARD, \"timed\"));\n        }\n" + original,))
@@ -6230,7 +6230,7 @@ class ShellTests(unittest.TestCase):
             ("a write that may gate, an unsettled writer or an inadmissible transaction shares nothing: the writes run as the batch they were",
              "!self.uncertain\n            && self.hold_family()", "!self.uncertain\n            && true || self.hold_family()"),
             ("a write that may gate, an unsettled writer or an inadmissible transaction shares nothing: the writes run as the batch they were",
-             "&& self.admit_cross(&ready.transact).is_ok();", ";"),
+             "&& self.admit_cross(&ready.transact).await.is_ok();", ";"),
             ("the writes queued ahead of a transaction ask their grants with it, in order, so their versions are contiguous with v",
              "admitted.floor, false)).collect(),", "admitted.floor, false)).take(0).collect(),"),
             ("the transaction's grant is the last of the grant, and a failure after it releases the versions of the writes ahead",
@@ -8681,27 +8681,42 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
-    def test_a_shard_holds_its_share_of_the_database_quota_and_refuses_alone(self):
+    def test_a_shard_holds_a_leased_block_of_the_database_quota_and_refuses_only_at_u(self):
         shell = "shard-quota"
-        shares = "the shares of the owners sum to at most the database's U: each holds U divided by the owners, and one owner holds U (SHARD-v2 R60)"
-        bound = "an owner's bound is the least of U and its share, so a shard refuses on its own while the database total holds (SHARD-v2 R60)"
-        used = "admission and every growth of it are judged against the owner's bound, never U alone (SHARD-v2 R60)"
-        within = "admit_within sets the owner's share from the count of owners before it admits (SHARD-v2 R60)"
+        bound = "an owner's bound is the least of U and the block it holds, so a shard refuses on its own only while its block is full and home has not lent more (SHARD-v2 R59)"
+        used = "admission and every growth of it are judged against the owner's bound, never U alone (SHARD-v2 R59)"
+        single = 'a spend within the block asks nobody: only an exhausted block of a leased owner calls home (SHARD-v2 R59)'
+        through = 'every admission of a shard writer goes through its block and refills it first (SHARD-v2 R59)'
+        refuse = "a shard refuses Overloaded only on home's refusal, which comes only after every block is back, and waits while others fold (SHARD-v2 R59)"
+        epoch = 'home answers a quota call only to an owner whose epochs are current, and a resumed home lends nothing until old leases lapsed (SHARD-v2 R59)'
+        resumed = "a home that took over lends nothing until the old home's leases lapsed (SHARD-v2 R59)"
+        limit = 'the absolute limit is settable and lowering it reclaims every block (SHARD-v2 R59)'
         for law, original, mutants in (
-            (shares, "{ u / u64::from(owners.max(1)) }", ("{ u }", "{ u / u64::from(owners.max(1)) + 1 }")),
-            (bound, "self.limits.unpublished_bytes.min(self.share.load(Ordering::Acquire))", ("self.limits.unpublished_bytes", "self.share.load(Ordering::Acquire)")),
+            (bound, "self.limits.unpublished_bytes.min(self.quota.lock().capacity(now))", ("self.limits.unpublished_bytes", "self.quota.lock().capacity(now)")),
             (used, "&Limits { unpublished_bytes: self.bound(), ..self.limits }", ("&self.limits",)),
             (used, "total > self.bound())", ("total > self.limits.unpublished_bytes)",)),
             (used, "budget.bound().saturating_sub(budget.unpublished())", ("budget.limits.unpublished_bytes.saturating_sub(budget.unpublished())",)),
-            (within, "self.share.store(Self::share_of(self.limits.unpublished_bytes, owners), Ordering::Release);\n        self.admit(batch, max_l0)",
-             ("self.admit(batch, max_l0)",)),
-            ("a shard admits a request within its share of U, the owners counted in the placement it holds (SHARD-v2 R60)",
-             "self.unpublished.admit_within(request.admission_bytes()?, max_l0, head.meta.shard_placement().owner_count())",
-             ("self.unpublished.admit(request.admission_bytes()?, max_l0)", "self.unpublished.admit_within(request.admission_bytes()?, max_l0, 1)")),
-            ("the owners are home and every shard that owns a range: a shard that gave every range back holds no share (SHARD-v2 R60)",
-             "!self.ranges_of(*shard).is_empty()).count();", ("true).count();",)),
+            (single, "if quota.is_sovereign() || (!fold && quota.admit(used, batch, now).is_ok()) {", ("if quota.is_sovereign() {", "if quota.is_sovereign() || !fold {")),
+            (through, "self.refill(bytes).await?;\n        self.unpublished.admit(bytes, max_l0)", ("self.unpublished.admit(bytes, max_l0)",)),
+            (refuse, "Reply::Refused(_) => return Err(WritePressure::UnpublishedBytes.into_anomaly()),", ("Reply::Refused(_) => {}",)),
+            (refuse, "tokio::time::sleep(retry).await;", ("",)),
+            (epoch, "if !Self::current(&state, &state.meta, ask.shard, ask.epoch, ask.home_epoch) {\n            return Err(stale(\"The quota call's", ("if false {\n            return Err(stale(\"The quota call's",)),
+            (resumed, "Ok(Self::open(log, stream, home_epoch, meta, resume, true))", ("Ok(Self::open(log, stream, home_epoch, meta, resume, false))",)),
+            (limit, "{ self.parent(limit).lower(limit); }", ("{ self.parent(limit); }",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
+        nostatic = 'no static share of U: the even split is deleted, one mechanism remains (SHARD-v2 R59, from R60 item 6)'
+        for original, mutants in (
+            ("quota: Mutex<Block>,", ("quota: Mutex<Block>,\n    share: AtomicU64,",)),
+            ("pub fn has_placed_owners(&self) -> bool { !self.ranges.is_empty() }", ("pub fn owner_count(&self) -> u32 { 1 }\n    pub fn has_placed_owners(&self) -> bool { !self.ranges.is_empty() }",)),
+            ("self.admit_quota(request.admission_bytes()?, max_l0).await\n    }\n\n    /// Admits `bytes`", ("self.unpublished.admit_within(request.admission_bytes()?, max_l0, 2)\n    }\n\n    /// Admits `bytes`",)),
+        ):
+            self.check_forbidden_replacements(shell, nostatic, original, mutants)
+        nodirect = 'no admission of a shard writer bypasses its block (SHARD-v2 R59)'
+        self.check_forbidden_replacements(
+            shell, nodirect, "self.admit_quota(request.admission_bytes()?, max_l0).await",
+            ("self.unpublished.admit(request.admission_bytes()?, max_l0)",),
+        )
 
     def test_a_feed_or_read_over_places_waits_only_on_those_places_owners(self):
         shell = "owner-scoped-reads"

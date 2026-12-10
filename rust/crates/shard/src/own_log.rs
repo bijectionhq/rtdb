@@ -475,6 +475,8 @@ impl ShardPort for OwnLogPort {
         self.home().take_read_lease(shards, at).await
     }
 
+    async fn escrow(&self, ask: super::port::EscrowAsk) -> Result<rtdb_budget::escrow::Reply> { self.home().escrow(ask).await }
+
     async fn renew_read_lease(&self, id: u64) -> Result<super::port::ReadLeaseGrant> { self.home().renew_read_lease(id).await }
 
     async fn release_read_lease(&self, id: u64) -> Result<()> { self.home().release_read_lease(id).await }

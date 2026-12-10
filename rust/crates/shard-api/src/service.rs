@@ -217,6 +217,11 @@ async fn release_read_lease(endpoint: Arc<HomeEndpoint>, q: pb::ReadLeaseIdReque
     Ok(pb::Done::default())
 }
 
+async fn escrow(endpoint: Arc<HomeEndpoint>, role: CallerRole, q: pb::EscrowRequest) -> Result<pb::EscrowReply> {
+    role.owns(q.shard)?;
+    Ok(codec::escrow_reply(endpoint.escrow(codec::escrow_ask(&q)).await?))
+}
+
 async fn cut_time(endpoint: Arc<HomeEndpoint>, q: pb::CutTimeRequest) -> Result<pb::CutTimeReply> {
     let time = endpoint.cut_time(Version(q.at)).await?;
     Ok(pb::CutTimeReply { known: time.is_some(), time: time.map_or(0, |time| time.0), error: None })
@@ -416,6 +421,7 @@ impl Service<http::Request<Body>> for ShardService {
             paths::TAKE_READ_LEASE => call!(take_read_lease),
             paths::RENEW_READ_LEASE => call!(renew_read_lease),
             paths::RELEASE_READ_LEASE => call!(release_read_lease),
+            paths::ESCROW => call!(escrow, role),
             paths::READ_FLOOR => call!(read_floor, role),
             paths::CUT_TIME => call!(cut_time),
             _ => Box::pin(async { Ok(Status::unimplemented("Unknown shard peer call").into_http()) }),
