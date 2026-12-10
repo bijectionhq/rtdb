@@ -3,14 +3,15 @@ use std::sync::Arc;
 
 use arrow_array::RecordBatch;
 use arrow_buffer::Buffer;
-use arrow_schema::Schema;
+use arrow_ipc::writer::{CompressionContext, IpcWriteOptions};
+use arrow_schema::{DataType, Schema, SchemaRef};
 use bytes::Bytes;
 use rtdb_budget::{allocation::allocation_overflow, memory::{MemoryBudget, MemoryReservation}};
 use rtdb_columnar::FundedBatch;
 use rtdb_value::error::{Anomaly, Result};
 use sha2::{Digest, Sha256};
 
-use super::OwnedStream;
+use super::{OwnedStream, admission::{allocation_add, allocation_mul}, invalid};
 
 #[derive(Clone, Debug)]
 pub struct RetainedBytes { data: Bytes, _reservation: Arc<MemoryReservation> }
@@ -305,5 +306,97 @@ mod tests {
         assert_eq!(memory.used_bytes(), both_charges);
         drop(values);
         assert_eq!(memory.used_bytes(), 0);
+    }
+}
+
+fn reserve_batch(batch: &RecordBatch, memory: &Arc<MemoryBudget>) -> Result<Arc<MemoryReservation>> {
+    let payload = allocation_mul(batch.get_array_memory_size(), 4)?;
+    let schema = rtdb_columnar::arguments::schema_bound(batch.schema().as_ref())?;
+    memory.reserve(allocation_add(payload, schema)?)
+}
+
+struct EncodedIpcBytes {
+    bytes: Vec<u8>,
+    _reservation: Arc<std::sync::OnceLock<MemoryReservation>>,
+}
+
+impl AsRef<[u8]> for EncodedIpcBytes {
+    fn as_ref(&self) -> &[u8] { &self.bytes }
+}
+
+/// Encodes independently deliverable IPC batches and retains their allocation charge in the output buffers.
+pub struct Encoder {
+    schema: SchemaRef,
+    _reservation: Arc<MemoryReservation>,
+    dictionary_count: usize,
+    compression: CompressionContext,
+}
+impl Encoder {
+    pub fn new(schema: &Schema, memory: &Arc<MemoryBudget>) -> Result<Self> {
+        let reservation = memory.reserve(rtdb_columnar::arguments::schema_bound(schema)?)?;
+        let dictionary_count = schema.flattened_fields().iter()
+            .filter(|field| matches!(field.data_type(), DataType::Dictionary(..))).count();
+        Ok(Self {
+            schema: Arc::new(schema.clone()),
+            _reservation: reservation,
+            dictionary_count,
+            compression: CompressionContext::default(),
+        })
+    }
+
+    pub fn batch<T>(&mut self, batch: &RecordBatch, memory: &Arc<MemoryBudget>, wrap: impl FnMut(Bytes, Bytes) -> T) -> Result<Vec<T>> {
+        if batch.schema().as_ref() != self.schema.as_ref() { return Err(invalid("Arrow IPC batch schema differs from its declared schema")); }
+        self.encode_reserved(batch, reserve_batch(batch, memory)?, wrap)
+    }
+
+    pub fn declared_batch<T>(&mut self, batch: &rtdb_columnar::DeclaredBatch, memory: &Arc<MemoryBudget>, wrap: impl FnMut(Bytes, Bytes) -> T) -> Result<Vec<T>> {
+        if batch.declared_schema().as_ref() != self.schema.as_ref() { return Err(invalid("Arrow IPC batch schema differs from its declared schema")); }
+        self.batch(batch.batch(), memory, wrap)
+    }
+
+    pub fn reserved_singleton<T>(&mut self, batch: RecordBatch, charge: Arc<MemoryReservation>, bound: usize, wrap: impl FnMut(Bytes, Bytes) -> T) -> Result<Vec<T>> {
+        if batch.schema().as_ref() != self.schema.as_ref() { return Err(invalid("Arrow IPC batch schema differs from its declared schema")); }
+        if charge.bytes() < bound { return Err(invalid("Arrow IPC batch exceeds its reservation")); }
+        self.encode_reserved(batch, charge, wrap)
+    }
+
+    fn encode_reserved<T>(
+        &mut self,
+        batch: impl std::borrow::Borrow<RecordBatch>,
+        charge: Arc<MemoryReservation>,
+        mut wrap: impl FnMut(Bytes, Bytes) -> T,
+    ) -> Result<Vec<T>> {
+        use std::{mem::size_of, sync::OnceLock};
+
+        let mut charge = Arc::try_unwrap(charge)
+            .map_err(|_| Anomaly::from_code(crate::errors::BYTE_RESERVATION, "Arrow IPC encoding requires an exclusive reservation"))?;
+        let (dictionaries, data) = super::write::encode_stream_batch(
+            batch.borrow(), self.dictionary_count, &IpcWriteOptions::default(), &mut self.compression,
+        )?;
+        drop(batch);
+
+        let reservation = Arc::new(OnceLock::new());
+        let mut frames = Vec::with_capacity(allocation_add(dictionaries.len(), 1)?);
+        let bytes_owner = size_of::<EncodedIpcBytes>() + size_of::<usize>();
+        let reservation_owner = size_of::<OnceLock<MemoryReservation>>() + 2 * size_of::<usize>();
+        let mut retained = allocation_add(allocation_mul(frames.capacity(), size_of::<T>())?, reservation_owner)?;
+        for encoded in dictionaries.into_iter().chain(std::iter::once(data)) {
+            retained = allocation_add(retained, allocation_add(encoded.ipc_message.capacity(), encoded.arrow_data.capacity())?)?;
+            retained = allocation_add(retained, 2 * bytes_owner)?;
+            frames.push(wrap(
+                Bytes::from_owner(EncodedIpcBytes {
+                    bytes: encoded.ipc_message,
+                    _reservation: Arc::clone(&reservation),
+                }),
+                Bytes::from_owner(EncodedIpcBytes {
+                    bytes: encoded.arrow_data,
+                    _reservation: Arc::clone(&reservation),
+                }),
+            ));
+        }
+        charge.shrink_to(retained)
+            .map_err(|_| Anomaly::from_code(crate::errors::BYTE_RESERVATION, "Arrow IPC output exceeds its encoding reservation"))?;
+        reservation.set(charge).expect("Arrow IPC output reservation is installed once");
+        Ok(frames)
     }
 }

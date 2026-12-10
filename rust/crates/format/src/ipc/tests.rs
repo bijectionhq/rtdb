@@ -910,3 +910,52 @@ fn owned_stream_compressed_batches_fund_decoded_buffers_and_release_on_drop() {
     drop(stream);
     assert_eq!(memory.used_bytes(), 0);
 }
+
+#[test]
+fn funded_encoder_messages_match_the_flight_encoder_byte_for_byte() {
+    use arrow_array::{Int64Array, builder::StringDictionaryBuilder, types::Int32Type};
+    use arrow_ipc::{
+        MetadataVersion,
+        writer::{CompressionContext, DictionaryTracker, IpcDataGenerator, write_message},
+    };
+
+    let mut dictionary = StringDictionaryBuilder::<Int32Type>::new();
+    dictionary.append("first").unwrap();
+    dictionary.append("second").unwrap();
+    dictionary.append("first").unwrap();
+    let dictionary = RecordBatch::try_from_iter([
+        ("kind", Arc::new(dictionary.finish()) as ArrayRef),
+    ]).unwrap();
+    let plain = RecordBatch::try_from_iter([
+        ("number", Arc::new(Int64Array::from(vec![1, 2, 3])) as ArrayRef),
+    ]).unwrap();
+
+    let memory = MemoryBudget::new(1 << 20);
+    let options = IpcWriteOptions::default();
+    let framing = IpcWriteOptions::try_new(8, false, MetadataVersion::V5).unwrap();
+    for (batch, expected_dictionaries) in [(&dictionary, 1), (&plain, 0)] {
+        let generator = IpcDataGenerator::default();
+        let mut tracker = DictionaryTracker::new(false);
+        let schema = batch.schema_ref();
+        let legacy_header = generator.schema_to_bytes_with_dictionary_tracker(schema, &mut tracker, &options);
+        let (legacy_dicts, legacy_batch) = generator.encode(
+            batch, &mut tracker, &options, &mut CompressionContext::default(),
+        ).unwrap();
+        assert_eq!(legacy_dicts.len(), expected_dictionaries);
+
+        let header = write_schema_header_with_options(schema, &options).unwrap();
+        let messages = funded::Encoder::new(schema, &memory).unwrap()
+            .batch(batch, &memory, |header, body| (header, body)).unwrap();
+        assert_eq!(messages.len(), expected_dictionaries + 1);
+
+        let observed = std::iter::once((Bytes::from(header), Bytes::new())).chain(messages);
+        let legacy = std::iter::once(legacy_header).chain(legacy_dicts).chain(std::iter::once(legacy_batch));
+        for ((header, body), represented) in observed.zip(legacy) {
+            assert_eq!(header.as_ref(), represented.ipc_message.as_slice());
+            assert_eq!(body.as_ref(), represented.arrow_data.as_slice());
+            let mut framed = Vec::new();
+            write_message(&mut framed, represented, &framing).unwrap();
+            assert_eq!(encapsulate(&header, &body, &memory).unwrap().as_ref(), framed.as_slice());
+        }
+    }
+}

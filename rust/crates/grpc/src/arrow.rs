@@ -4,12 +4,13 @@ use arrow_array::ArrayRef;
 use arrow_array::RecordBatch;
 use arrow_buffer::Buffer;
 use arrow_flight::FlightData;
-use arrow_ipc::writer::{CompressionContext, DictionaryTracker, IpcDataGenerator, IpcWriteOptions};
+use arrow_ipc::writer::IpcWriteOptions;
+#[cfg(test)]
+use arrow_ipc::writer::{CompressionContext, DictionaryTracker, IpcDataGenerator};
 use arrow_schema::{DataType, Schema, SchemaRef};
 use bytes::Bytes;
 use rtdb_columnar::{FundedBatch, FundedColumn};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_format::ipc::normalize_stream_slices;
 use rtdb_columnar::arguments::{ParameterTypes, validate_argument_columns};
 use rtdb_value::logical::LogicalType;
 #[cfg(test)]
@@ -66,84 +67,31 @@ pub fn schema_data(schema: &Schema, memory: &Arc<MemoryBudget>) -> Result<Flight
     let charge = memory.reserve(schema_bound(schema)?).map_err(status)?;
     Ok(FlightData { data_header: retain(rtdb_format::ipc::write_schema_header_with_options(schema, &IpcWriteOptions::default()).map_err(status)?, charge), ..Default::default() })
 }
-pub(crate) fn reserve_batch(batch: &RecordBatch, memory: &Arc<MemoryBudget>) -> Result<Arc<MemoryReservation>, Status> {
-    memory.reserve(batch_bound(batch)?).map_err(status)
-}
-pub fn batch_bound(batch: &RecordBatch) -> Result<usize, Status> {
-    add(mul(batch.get_array_memory_size(), 4)?, schema_bound(batch.schema().as_ref())?)
-}
+/// Converts the funded Arrow IPC messages to the Flight protobuf envelope.
+pub struct Encoder(rtdb_format::ipc::funded::Encoder);
 
-struct EncodedIpcBytes {
-    bytes: Vec<u8>,
-    _reservation: Arc<std::sync::OnceLock<MemoryReservation>>,
-}
-
-impl AsRef<[u8]> for EncodedIpcBytes {
-    fn as_ref(&self) -> &[u8] { &self.bytes }
-}
-
-pub struct Encoder { schema: SchemaRef, _reservation: Arc<MemoryReservation>, dictionary_count: usize, compression: CompressionContext }
 impl Encoder {
     pub fn new(schema: &Schema, memory: &Arc<MemoryBudget>) -> Result<Self, Status> {
-        let reservation = memory.reserve(schema_bound(schema)?).map_err(status)?;
-        let dictionary_count = schema.flattened_fields().iter()
-            .filter(|field| matches!(field.data_type(), DataType::Dictionary(..))).count();
-        Ok(Self { schema: Arc::new(schema.clone()), _reservation: reservation, dictionary_count, compression: CompressionContext::default() })
+        rtdb_format::ipc::funded::Encoder::new(schema, memory).map(Self).map_err(status)
     }
+
     pub fn batch(&mut self, batch: &RecordBatch, memory: &Arc<MemoryBudget>) -> Result<Vec<FlightData>, Status> {
-        if batch.schema().as_ref() != self.schema.as_ref() { return Err(invalid("Flight batch schema differs from its declared schema")); }
-        self.encode_reserved(batch, reserve_batch(batch, memory)?)
+        self.0.batch(batch, memory, flight_data).map_err(status)
     }
+
     pub fn declared_batch(&mut self, batch: &rtdb_columnar::DeclaredBatch, memory: &Arc<MemoryBudget>) -> Result<Vec<FlightData>, Status> {
-        if batch.declared_schema().as_ref() != self.schema.as_ref() { return Err(invalid("Flight batch schema differs from its declared schema")); }
-        self.encode_reserved(batch.batch(), reserve_batch(batch.batch(), memory)?)
+        self.0.declared_batch(batch, memory, flight_data).map_err(status)
     }
+
     pub fn reserved_singleton(&mut self, batch: RecordBatch, charge: Arc<MemoryReservation>, bound: usize) -> Result<Vec<FlightData>, Status> {
-        if batch.schema().as_ref() != self.schema.as_ref() { return Err(invalid("Flight batch schema differs from its declared schema")); }
-        if charge.bytes() < bound { return Err(invalid("Flight batch exceeds its reservation")); }
-        self.encode_reserved(batch, charge)
-    }
-    fn encode_reserved(&mut self, batch: impl std::borrow::Borrow<RecordBatch>, charge: Arc<MemoryReservation>) -> Result<Vec<FlightData>, Status> {
-        use std::{mem::size_of, sync::OnceLock};
-
-        let mut charge = Arc::try_unwrap(charge)
-            .map_err(|_| Status::internal("Flight batch encoding requires an exclusive reservation"))?;
-        let (dictionaries, data) = {
-            let mut tracker = DictionaryTracker::new(false);
-            for _ in 0..self.dictionary_count { tracker.next_dict_id(); }
-            let normalized = normalize_stream_slices(batch.borrow()).map_err(status)?;
-            IpcDataGenerator::default()
-                .encode(&normalized, &mut tracker, &IpcWriteOptions::default(), &mut self.compression)
-                .map_err(arrow)?
-        };
-        drop(batch);
-
-        let reservation = Arc::new(OnceLock::new());
-        let mut frames = Vec::with_capacity(add(dictionaries.len(), 1)?);
-        let bytes_owner = size_of::<EncodedIpcBytes>() + size_of::<usize>();
-        let reservation_owner = size_of::<OnceLock<MemoryReservation>>() + 2 * size_of::<usize>();
-        let mut retained = add(mul(frames.capacity(), size_of::<FlightData>())?, reservation_owner)?;
-        for encoded in dictionaries.into_iter().chain(std::iter::once(data)) {
-            retained = add(retained, add(encoded.ipc_message.capacity(), encoded.arrow_data.capacity())?)?;
-            retained = add(retained, 2 * bytes_owner)?;
-            frames.push(FlightData {
-                data_header: Bytes::from_owner(EncodedIpcBytes {
-                    bytes: encoded.ipc_message,
-                    _reservation: Arc::clone(&reservation),
-                }),
-                data_body: Bytes::from_owner(EncodedIpcBytes {
-                    bytes: encoded.arrow_data,
-                    _reservation: Arc::clone(&reservation),
-                }),
-                ..Default::default()
-            });
-        }
-        charge.shrink_to(retained)
-            .map_err(|_| Status::internal("Flight IPC output exceeds its encoding reservation"))?;
-        reservation.set(charge).expect("Flight IPC output reservation is installed once");
-        Ok(frames)
+        self.0.reserved_singleton(batch, charge, bound, flight_data).map_err(status)
     }
 }
+
+fn flight_data(data_header: Bytes, data_body: Bytes) -> FlightData {
+    FlightData { data_header, data_body, ..Default::default() }
+}
+
 struct UploadSchema {
     schema: SchemaRef,
     reservation: Arc<MemoryReservation>,

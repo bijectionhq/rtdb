@@ -514,13 +514,7 @@ impl PreparedStreamRow {
     /// Appends the messages without allocating an intermediate framed copy of their bodies.
     pub fn append_to(&self, bytes: &mut Vec<u8>) {
         for message in self.dictionaries.iter().chain(std::iter::once(&self.record)) {
-            let metadata_len = message.ipc_message.len().next_multiple_of(STREAM_ALIGNMENT);
-            bytes.extend_from_slice(&[0xff; 4]);
-            bytes.extend_from_slice(&(metadata_len as i32).to_le_bytes());
-            bytes.extend_from_slice(&message.ipc_message);
-            let padding = metadata_len - message.ipc_message.len();
-            bytes.extend_from_slice(&[0; STREAM_ALIGNMENT][..padding]);
-            bytes.extend_from_slice(&message.arrow_data);
+            append_encapsulated(bytes, &message.ipc_message, &message.arrow_data);
         }
     }
 }
@@ -568,11 +562,9 @@ impl RowStreamEncoder {
 
     /// Encodes a row's dictionary and record frames. A complete stream also needs its schema and end marker.
     pub fn encode(&self, row: &RecordBatch) -> Result<Vec<u8>> {
-        let (dictionaries, record) = self.messages(row)?;
-        let mut bytes = Vec::new();
-        for message in dictionaries.into_iter().chain(std::iter::once(record)) {
-            write_message(&mut bytes, message, &self.options).map_err(invalid)?;
-        }
+        let row = self.prepare(row)?;
+        let mut bytes = Vec::with_capacity(row.framed_len());
+        row.append_to(&mut bytes);
         Ok(bytes)
     }
 
@@ -586,9 +578,7 @@ impl RowStreamEncoder {
                 if !message.arrow_data.len().is_multiple_of(STREAM_ALIGNMENT) {
                     return Err(invalid(ArrowError::MemoryError("Arrow data not aligned".into())));
                 }
-                let metadata_len = message.ipc_message.len().next_multiple_of(STREAM_ALIGNMENT);
-                let framed_metadata = allocation_add(8, metadata_len)?;
-                allocation_add(len, allocation_add(framed_metadata, message.arrow_data.len())?)
+                allocation_add(len, encapsulated_len(&message.ipc_message, &message.arrow_data)?)
             })?;
         Ok(PreparedStreamRow {
             dictionaries: dictionaries.into_boxed_slice(),
@@ -601,15 +591,49 @@ impl RowStreamEncoder {
         if row.num_rows() != 1 || row.schema_ref() != &self.schema {
             return Err(invalid("Arrow row differs from its declared stream schema or row count"));
         }
-        let mut tracker = DictionaryTracker::new(false);
-        for _ in 0..self.dictionaries {
-            tracker.next_dict_id();
-        }
-        let normalized = normalize_stream_slices(row)?;
-        IpcDataGenerator::default()
-            .encode(&normalized, &mut tracker, &self.options, &mut CompressionContext::default())
-            .map_err(invalid)
+        encode_stream_batch(row, self.dictionaries, &self.options, &mut CompressionContext::default())
     }
+}
+
+/// Encodes a batch independently, with dictionary IDs assigned by its stream schema.
+pub(super) fn encode_stream_batch(
+    batch: &RecordBatch,
+    dictionary_count: usize,
+    options: &IpcWriteOptions,
+    compression: &mut CompressionContext,
+) -> Result<(Vec<EncodedData>, EncodedData)> {
+    let mut tracker = DictionaryTracker::new(false);
+    for _ in 0..dictionary_count {
+        tracker.next_dict_id();
+    }
+    let normalized = normalize_stream_slices(batch)?;
+    IpcDataGenerator::default()
+        .encode(&normalized, &mut tracker, options, compression)
+        .map_err(invalid)
+}
+
+fn encapsulated_len(metadata: &[u8], body: &[u8]) -> Result<usize> {
+    let padded = allocation_add(metadata.len(), STREAM_ALIGNMENT - 1)? & !(STREAM_ALIGNMENT - 1);
+    i32::try_from(padded).map_err(|_| invalid("Arrow IPC metadata exceeds its length field"))?;
+    allocation_add(allocation_add(8, padded)?, body.len())
+}
+
+fn append_encapsulated(output: &mut Vec<u8>, metadata: &[u8], body: &[u8]) {
+    let padded = metadata.len().next_multiple_of(STREAM_ALIGNMENT);
+    output.extend_from_slice(&[0xff; 4]);
+    output.extend_from_slice(&(padded as i32).to_le_bytes());
+    output.extend_from_slice(metadata);
+    output.extend_from_slice(&[0; STREAM_ALIGNMENT][..padded - metadata.len()]);
+    output.extend_from_slice(body);
+}
+
+/// Writes one funded V5 IPC stream message with its continuation marker and eight-byte metadata alignment.
+pub fn encapsulate(metadata: &[u8], body: &[u8], memory: &Arc<MemoryBudget>) -> Result<Bytes> {
+    let length = encapsulated_len(metadata, body)?;
+    let reservation = memory.reserve(length)?;
+    let mut output = Vec::with_capacity(length);
+    append_encapsulated(&mut output, metadata, body);
+    Ok(super::funded::RetainedBytes::with_reservation(output, reservation)?.into_bytes())
 }
 
 /// Prepares sliced unions and empty run-end children for standard Arrow IPC encoding.

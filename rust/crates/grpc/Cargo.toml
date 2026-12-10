@@ -12,7 +12,6 @@ arrow-buffer.workspace = true
 arrow-flight = "=58.4.1"
 arrow-ipc.workspace = true
 arrow-schema.workspace = true
-rtdb-database.workspace = true
 base64.workspace = true
 bytes.workspace = true
 lz4_flex.workspace = true

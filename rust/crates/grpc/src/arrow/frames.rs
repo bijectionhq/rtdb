@@ -4,7 +4,6 @@
 //! Each frame holds one encapsulated Arrow IPC stream message, so the `arrow_ipc` frames of one reply concatenate to an
 //! Arrow IPC stream: the schema first, then dictionary and record batches.
 
-use crate::status;
 use std::sync::Arc;
 
 use arrow_flight::FlightData;
@@ -12,26 +11,10 @@ use bytes::Bytes;
 use rtdb_budget::memory::MemoryBudget;
 use tonic::Status;
 
-use crate::arrow as wire;
-
-/// The marker that opens every encapsulated Arrow IPC stream message.
-const CONTINUATION: [u8; 4] = [0xff; 4];
-
-/// The IPC message `frame` holds, encapsulated: the continuation marker, the metadata length, the flatbuffer metadata
-/// padded to a multiple of eight bytes, then the body. The bytes keep their charge to `memory` until the frame is sent.
+/// Encapsulates a Flight message while retaining the output's allocation charge.
 pub fn encapsulate(frame: FlightData, memory: &Arc<MemoryBudget>) -> Result<Bytes, Status> {
-    let metadata = wire::mul(frame.data_header.len().div_ceil(8), 8)?;
-    let prefix = wire::add(CONTINUATION.len() + 4, metadata)?;
-    let length = wire::add(prefix, frame.data_body.len())?;
-    let declared = i32::try_from(metadata).map_err(|_| status::incorrect("Arrow IPC metadata exceeds its length field"))?;
-    let charge = memory.reserve(length).map_err(rtdb_wire::grpc::anomaly)?;
-    let mut bytes = Vec::with_capacity(length);
-    bytes.extend_from_slice(&CONTINUATION);
-    bytes.extend_from_slice(&declared.to_le_bytes());
-    bytes.extend_from_slice(&frame.data_header);
-    bytes.resize(prefix, 0);
-    bytes.extend_from_slice(&frame.data_body);
-    Ok(wire::retain(bytes, charge))
+    rtdb_format::ipc::encapsulate(&frame.data_header, &frame.data_body, memory)
+        .map_err(rtdb_wire::grpc::anomaly)
 }
 
 #[cfg(test)]
@@ -40,6 +23,7 @@ mod tests {
     use arrow_ipc::reader::StreamReader;
 
     use super::*;
+    use crate::arrow as wire;
 
     fn concatenated(frames: Vec<FlightData>, memory: &Arc<MemoryBudget>) -> Vec<u8> {
         frames.into_iter().flat_map(|frame| encapsulate(frame, memory).unwrap().to_vec()).collect()
