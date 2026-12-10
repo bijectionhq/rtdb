@@ -4519,6 +4519,7 @@ dependencies = [
  "bytes",
  "ciborium",
  "futures",
+ "keyhome",
  "logkeeper-contract",
  "logkeeper-testkit",
  "rtdb-blob",

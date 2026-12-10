@@ -2,6 +2,7 @@ use rtdb_unit_store::collection::{CollectionRecords, FinalRetirement, Retirement
 use rtdb_unit_store::crypt::{StorageDomain, lineage, lineage_secrets};
 
 use bytes::Bytes;
+use keyhome::KeyBucket as _;
 use logkeeper_contract::{CellId, EndCause, Head, KeyDigest, NodeId, PoolId, RootFetch, Scope};
 use logkeeper_testkit::{MemoryLog, MemoryLogWorld};
 use rtdb_log::lost_end::LostEnd;
@@ -105,10 +106,14 @@ impl Fixture {
 }
 
 fn fixture() -> (Fixture, Arc<UnitStore>) {
-    let blob = MemoryBlobStore::new("ns-collection");
-    let (opened, retirement) = blob.open_with_retirement(&StorageRoot::root()).unwrap();
     let lease = Arc::new(rtdb_keys::memory::ManualLeaseClock::default());
     let keyrings = futures::executor::block_on(rtdb_keys::memory::memory_keyrings(lease)).unwrap();
+    fixture_with_keyrings(keyrings)
+}
+
+fn fixture_with_keyrings(keyrings: Arc<rtdb_keys::keyrings::UnitKeyrings>) -> (Fixture, Arc<UnitStore>) {
+    let blob = MemoryBlobStore::new("ns-collection");
+    let (opened, retirement) = blob.open_with_retirement(&StorageRoot::root()).unwrap();
     let keys = Arc::new(rtdb_keys::memory::LocalKeyService::default());
     let lineage_secrets: Arc<dyn rtdb_keys::lineage::LineageSecrets> = Arc::new(rtdb_keys::memory::FixedLineageSecret);
     let (units, spaces) = UnitStore::open_provider(opened, Arc::clone(&keyrings), PlaintextTier::Off).unwrap();
@@ -147,6 +152,72 @@ fn fixture() -> (Fixture, Arc<UnitStore>) {
 
 fn collector(cell: &Fixture) -> crate::Collector {
     crate::Collector::over(&cell.erasure, cell.keeper_time(Uuid::from_u128(1)))
+}
+
+struct RecoveryBucket {
+    objects: keyhome::MemoryKeyBucket,
+    refuse_writes: std::sync::atomic::AtomicBool,
+}
+
+impl keyhome::KeyBucket for RecoveryBucket {
+    fn name(&self) -> &str { self.objects.name() }
+
+    fn versioning(&self) -> futures::future::BoxFuture<'_, keyhome::Result<keyhome::Versioning>> {
+        self.objects.versioning()
+    }
+
+    fn get<'a>(&'a self, path: &'a str) -> futures::future::BoxFuture<'a, keyhome::Result<Option<(Bytes, keyhome::Tag)>>> {
+        self.objects.get(path)
+    }
+
+    fn put<'a>(&'a self, path: &'a str, bytes: Bytes, condition: Option<keyhome::Precondition>)
+        -> futures::future::BoxFuture<'a, keyhome::Result<keyhome::Tag>>
+    {
+        Box::pin(async move {
+            if self.refuse_writes.load(std::sync::atomic::Ordering::SeqCst) {
+                return Err(keyhome::Error::Unavailable("recovery writes unavailable".into()));
+            }
+            self.objects.put(path, bytes, condition).await
+        })
+    }
+}
+
+#[tokio::test]
+async fn an_orphan_stays_stored_until_keyring_retirement_reaches_recovery() {
+    use std::sync::atomic::Ordering;
+    use rtdb_keys::keyrings::{KeyringRegions, PublicationKeys, UnitKeyrings};
+    use rtdb_budget::kernel::LineageId;
+
+    let recovery = Arc::new(RecoveryBucket {
+        objects: keyhome::MemoryKeyBucket::new("recovery"),
+        refuse_writes: std::sync::atomic::AtomicBool::new(false),
+    });
+    let home = keyhome::KeyHome::open("test", Arc::new(keyhome::MemoryKeyBucket::new("serving")), recovery.clone()).await.unwrap();
+    let clock = Arc::new(rtdb_keys::memory::ManualLeaseClock::default());
+    let kms = Arc::new(keyhome::MemoryKms::new(keyhome::Key32::random().unwrap()));
+    let lineages = Arc::new(keyhome::LineageSecrets::with_clock(Arc::new(home), kms, clock.clone()));
+    let keyrings = Arc::new(UnitKeyrings::with_clock(lineages, clock));
+    let (cell, _) = fixture_with_keyrings(Arc::clone(&keyrings));
+    cell.create(DATABASE).await;
+    let object = ObjectKey::new(format!("~objects/{}/expired-archive", DATABASE.simple())).unwrap();
+    cell.raw.plant(&object, Bytes::from_static(b"orphaned-object")).await;
+    let publication = PublicationKeys::new(Arc::clone(&keyrings), LineageId([1; 16]));
+    let seal = publication.assign(&object).await.unwrap().seal;
+    publication.publish().await.unwrap();
+    recovery.refuse_writes.store(true, Ordering::SeqCst);
+    assert!(keyrings.retire(seal.ring()).await.is_err());
+    assert_eq!(keyrings.settle(seal.ring()).await.unwrap(), KeyringRegions::Behind);
+
+    let reclamation = Reclamation::over(&cell.erasure, cell.keeper_time(DATABASE));
+    let mut family = super::Reachability::of(&reclamation, DATABASE).await.unwrap();
+    assert!(reclamation.puncture_then_delete(&mut family, DATABASE, &object, Some(seal)).await.is_err());
+    assert!(cell.raw.holds(&object).await);
+
+    recovery.refuse_writes.store(false, Ordering::SeqCst);
+    let mut restarted = super::Reachability::of(&reclamation, DATABASE).await.unwrap();
+    assert_eq!(reclamation.puncture_then_delete(&mut restarted, DATABASE, &object, Some(seal)).await.unwrap(), Some(seal));
+    assert_eq!(keyrings.settle(seal.ring()).await.unwrap(), KeyringRegions::Retired);
+    assert!(!cell.raw.holds(&object).await);
 }
 
 #[tokio::test]

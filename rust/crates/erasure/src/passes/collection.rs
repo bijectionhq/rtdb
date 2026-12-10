@@ -1013,8 +1013,8 @@ impl Reclamation<'_> {
     }
 
     /// Deletes `key`, which no current root of the lineage reaches, after puncturing it under `seal` (IDEAL §5, GC
-    /// step 4): a pass that stops in between leaves a punctured object no root reaches, which the next pass deletes, so
-    /// no deleted object is ever left open and no record of the pass is needed. Answers the seal it punctured, `None`
+    /// step 4). The stored header remains available for a retry until the recovery region settles the puncture.
+    /// Answers the seal it punctured, `None`
     /// where the keyring entry is shared with an object a current root reaches ([`Self::unshared`]).
     async fn puncture_then_delete(
         &self, family: &mut Reachability<'_>, db: Uuid, key: &ObjectKey, seal: Option<UnitSeal>,
@@ -1024,10 +1024,14 @@ impl Reclamation<'_> {
             None => None,
         };
         if let Some(seal) = punctured {
-            match self.storage.units().puncture_object(key, seal).await {
-                Ok(()) | Err(StorageError::KeyPunctured { .. } | StorageError::UnitKeyMissing { .. }) => {}
+            let collection = match self.storage.units().puncture_object(key, seal).await {
+                Ok(()) => KeyringCollection::PuncturedObjects,
+                Err(StorageError::KeyPunctured { .. } | StorageError::UnitKeyMissing { .. }) => KeyringCollection::RecordedRetirement,
                 Err(error) => return Err(error.into()),
-            }
+            };
+            let ring = seal.ring();
+            let regions = self.storage.units().keys().settle(ring).await?;
+            require_regional_collection(ring, collection, regions)?;
         }
         self.storage.object_retirement().retire(self.storage.store().as_ref(), key).await?;
         Ok(punctured)

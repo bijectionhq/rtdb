@@ -8447,7 +8447,8 @@ class ShellTests(unittest.TestCase):
 
         puncture_delete_match = (
             "match self.storage.units().puncture_object(key, seal).await {\n"
-            "                Ok(()) | Err(StorageError::KeyPunctured { .. } | StorageError::UnitKeyMissing { .. }) => {}\n"
+            "                Ok(()) => KeyringCollection::PuncturedObjects,\n"
+            "                Err(StorageError::KeyPunctured { .. } | StorageError::UnitKeyMissing { .. }) => KeyringCollection::RecordedRetirement,\n"
             "                Err(error) => return Err(error.into()),\n"
             "            }"
         )
@@ -8455,6 +8456,8 @@ class ShellTests(unittest.TestCase):
             (puncture_delete_match, puncture_delete_match.replace("Err(error) => return Err(error.into()),", "Err(_) => {}")),
             ("Some(seal) => self.unshared(family, db, vec![(key.clone(), Some(seal))]).await?.into_iter().next().and(Some(seal)),",
              "Some(seal) => Some(seal),"),
+            ("require_regional_collection(ring, collection, regions)?;",
+             "let _ = require_regional_collection(ring, collection, regions);"),
         ):
             self.check_rejected_replacements(
                 "reverse-birth",
@@ -8462,6 +8465,12 @@ class ShellTests(unittest.TestCase):
                 original,
                 (replacement,),
             )
+        self.check_rejected_replacements(
+            "reverse-birth",
+            "orphan and disposal puncture wait for the checked keyring alias decision",
+            "if let Some(seal) = punctured {\n            let collection = match self.storage.units().puncture_object",
+            ("if let Some(seal) = seal {\n            let collection = match self.storage.units().puncture_object",),
+        )
 
         current_root_match = (
             "Err(rtdb_blob::error::Error::MissingObject(_)) => return Ok(false),\n"
