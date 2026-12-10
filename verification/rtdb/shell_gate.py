@@ -5968,6 +5968,11 @@ class ShellTests(unittest.TestCase):
     def test_reservations_are_ordered_by_homes_one_sequence_and_an_uncleared_domain_is_refused_before_a_hold(self):
         shell = "reservation-order"
         for law, original, mutants in (
+            ("the hosted submit orders under exactly its decoded opaque yield set",
+             "let turn = yielded_turn(&request.yields_to)?;", ("let turn = yielded_turn(&[])?;",)),
+            ("the database adapter passes the turn to the writer",
+             "self.writes.adapter_submit_ordered(epoch, principal, submit, seal, grant, visibility, turn).await?",
+             ("self.writes.adapter_submit(epoch, principal, submit, seal, grant, visibility).await?",)),
             ("every owner's decision that carries a turn is ordered by home's one reservation sequence (SHARD-v2 R40)",
              "let defer = state.reservations.book.next_turn(own, &turn.yields_to, changes, delta);",
              ("let defer = None;", "let defer = state.reservations.book.next_turn(None, &turn.yields_to, changes, delta);")),
@@ -11988,8 +11993,8 @@ class ShellTests(unittest.TestCase):
     def test_adapter_erase_stays_under_the_selected_writer_through_the_pass_port(self):
         for law, original, replacement in (
             ("the adapter routes erasure under the selected writer lock",
-             "self.serve(async {\n            cancellation.run_until_cancelled(self.handle.adapter_submit(",
-             "(async {\n            cancellation.run_until_cancelled(self.handle.adapter_submit("),
+             "self.serve(async {\n            cancellation.run_until_cancelled(self.handle.adapter_submit_ordered(",
+             "(async {\n            cancellation.run_until_cancelled(self.handle.adapter_submit_ordered("),
             ("the adapter answers erase status under the selected writer lock",
              "self.serve(async {\n            let head = self.current_head().await?;\n            let current = head.cut();",
              "(async {\n            let head = self.current_head().await?;\n            let current = head.cut();"),
@@ -13585,8 +13590,8 @@ class ShellTests(unittest.TestCase):
              "self.visibility.get(table).map(String::as_str).or_else(|| self.view.view.label_column(table))",
              "self.visibility.get(table).map(String::as_str)"),
             ("a typed submit places the admitted principal scope on the writer decision",
-             "self.principal.reader_scope(self.database.name()).for_decision(), &self.cancellation",
-             "ReaderScope::Unrestricted.for_decision(), &self.cancellation"),
+             "self.principal.reader_scope(self.database.name()).for_decision(), turn, &self.cancellation",
+             "ReaderScope::Unrestricted.for_decision(), turn, &self.cancellation"),
         ):
             self.check_rejected_replacements("decisions-refuse", law, original, (replacement,))
 

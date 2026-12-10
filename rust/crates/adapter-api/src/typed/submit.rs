@@ -68,6 +68,7 @@ pub fn submit_to_wire(
         seal_evidence: seal_evidence as i32,
         within,
         rows,
+        yields_to: Vec::new(),
     })
 }
 

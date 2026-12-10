@@ -1,6 +1,18 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/adapter-server/src/data/adapter.rs"],
+      "require": {
+        "the hosted submit orders under exactly its decoded opaque yield set": "(?s)async fn submit_bound.*?let turn = yielded_turn\\(&request\\.yields_to\\)\\?;.*?\\.adapter_submit_ordered\\(\\s*writer\\.epoch\\.0, principal, submit, seal, submit_grant\\(&self\\.principal\\),\\s*self\\.principal\\.reader_scope\\(self\\.database\\.name\\(\\)\\)\\.for_decision\\(\\), turn, &self\\.cancellation,.*?fn yielded_turn.*?tokens\\.iter\\(\\)\\.map\\(\\|token\\| \\{\\s*token\\.as_ref\\(\\)\\.try_into\\(\\)\\.map\\(ClassToken\\).*?Ok\\(Turn \\{ attempt: None, yields_to \\}\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/database/src/adapter.rs"],
+      "require": {
+        "the database adapter passes the turn to the writer": "self\\.writes\\.adapter_submit_ordered\\(epoch, principal, submit, seal, grant, visibility, turn\\)\\.await\\?"
+      }
+    },
+    {
       "paths": [
         "rust/crates/shard/src/home/reservations.rs"
       ],

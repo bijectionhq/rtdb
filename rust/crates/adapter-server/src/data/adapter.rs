@@ -844,6 +844,7 @@ impl WriteCall {
             DataSubmitError::EnvelopeExceeded => Reason::AppendEnvelopeExceeded(proto::Empty {}),
             DataSubmitError::Malformed(_) => Reason::IncompleteHistory(proto::Empty {}),
         })?;
+        let turn = yielded_turn(&request.yields_to)?;
         self.admit_every_place(submit.all_guards().filter_map(|guard| guard.predicate()).any(|predicate| predicate.every_place()))?;
         let principal = match self.principal.user_id() {
             Some(user) => rtdb_typed::submit::principal_digest(user),
@@ -855,9 +856,9 @@ impl WriteCall {
             proto::SealKind::Exact => rtdb_typed::submit::SubmitSeal::Exact,
         };
         let (receipt, exact) = self.attachment()
-            .adapter_submit(
+            .adapter_submit_ordered(
                 writer.epoch.0, principal, submit, seal, submit_grant(&self.principal),
-                self.principal.reader_scope(self.database.name()).for_decision(), &self.cancellation,
+                self.principal.reader_scope(self.database.name()).for_decision(), turn, &self.cancellation,
             ).await
             .map_err(|error| refusal_of(&error))?;
         match receipt_submit(writer.database, &receipt)? {
@@ -1028,6 +1029,15 @@ fn refusal_of(error: &Anomaly) -> Reason {
     anomaly_refusal(error).unwrap_or(Reason::Unavailable(proto::Empty {}))
 }
 
+fn yielded_turn(tokens: &[bytes::Bytes]) -> Outcome<rtdb_typed::reservation::Turn> {
+    use rtdb_typed::reservation::{ClassToken, Turn};
+
+    let yields_to = tokens.iter().map(|token| {
+        token.as_ref().try_into().map(ClassToken).map_err(|_| Reason::InvalidRequest(proto::Empty {}))
+    }).collect::<Outcome<_>>()?;
+    Ok(Turn { attempt: None, yields_to })
+}
+
 /// The grant a granted submit carries to its writer decision: a capability's expiry, with erase rights iff it grants
 /// [`Right::Write`], the right that admits the adapter's erasure verbs. A suspended database admits a granted
 /// erase-only submit only under a grant that erases. Configured access carries no grant.
@@ -1076,6 +1086,19 @@ mod tests {
     use rtdb_budget::memory::MemoryBudget;
 
     use super::*;
+
+    #[test]
+    fn a_submit_decodes_yielded_classes_as_an_opaque_set() {
+        use rtdb_typed::reservation::ClassToken;
+
+        assert!(yielded_turn(&[]).unwrap().is_inert());
+        let first = bytes::Bytes::from_static(&[0; 32]);
+        let second = bytes::Bytes::from_static(&[255; 32]);
+        let turn = yielded_turn(&[second.clone(), first, second]).unwrap();
+        assert_eq!(turn.yields_to, std::collections::BTreeSet::from([ClassToken([0; 32]), ClassToken([255; 32])]));
+        assert!(turn.attempt.is_none());
+        assert!(matches!(yielded_turn(&[bytes::Bytes::from_static(&[0; 31])]), Err(Reason::InvalidRequest(_))));
+    }
 
     #[test]
     fn a_retired_min_cut_is_named_in_the_read_refusal() {

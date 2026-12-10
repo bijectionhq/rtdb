@@ -755,6 +755,9 @@ message SubmitRequest {
   // The writer epoch the call is bound to; absent for a call under the database's own authority. It must match the
   // current writer epoch: a retired epoch is refused Gone and any other mismatch WriterEpochStale.
   optional uint64 writer_epoch = 12;
+  // The opaque 32-byte reservation classes this submission yields to.
+  // The caller supplies the set. RTDB compares tokens for equality at ordering.
+  repeated bytes yields_to = 13;
 }
 
 // Capabilities takes Empty and returns Capabilities with no rows.

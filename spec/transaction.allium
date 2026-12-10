@@ -175,6 +175,8 @@ rule CommitTransaction {
 -- An embedded guard conflict issues reservation evidence for the common guards it judged.
 -- A signed observation supplies its authenticated dependency, including membership where present.
 -- A submission that yields to a live intersecting earlier turn can be deferred before it publishes effects.
+-- A hosted submission carries the caller's opaque yield set through to the ordered writer request.
+-- Token equality is the store's only comparison.
 -- A reserved attempt whose turn has lapsed ends with Expired and applies no effects.
 -- A dominating writer may wait up to the number of reservations queued on its footprint times the attempt lease.
 
