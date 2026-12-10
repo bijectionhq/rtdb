@@ -25,6 +25,8 @@ Each write keeps its own receipt; a typed submit's Exact seal is the original se
 Both come from one `SealedFrame` (`rtdb-log` `sealed_frame`), the frame and its path under its batch's original seal: `WriteView::cut_evidence` reads it from the log (`frame_batch`) or the seal archive (`Archive::cut`), so a submit's reply, its retries and a read at its cut carry the same evidence.
 A write whose order fails at its decision is refused before deciding and takes no position.
 A burst keeps several batches in flight (Logkeeper API-v1 §5.4): `Authority::prepare` encodes and checks a batch without claiming, `Authority::send` claims and sends it through `SegmentLog::send`, and the burst holds each `Sent` in a FIFO, publishing the oldest as it lands.
+The prepared group carries an `acknowledged::Cut` with its log number, writer epoch and expected final log position.
+The writer binds its entries and charges to the reported acknowledgement at that position and checks the log and epoch before publication.
 The burst identifies groups of staged submits at this send, one frame per staged submit, so retries that only replay a receipt or join a pending submit contribute no new submit to the [grouping sample](log.md).
 The seat adapts the number of Logkeeper appends in flight beneath the configured `pipelineDepth` cap.
 A `Busy` send claims nothing and goes first again once room returns.

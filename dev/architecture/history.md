@@ -6,12 +6,16 @@ Spec: [history.allium](../../spec/history.allium) · Lean namespace: `RTDB.Core.
 
 `rtdb-history` owns ordered entry sections, passive register contracts, canonical `SignedBirth` (created, forked, declared-loss), and authenticated `ForkFilterOpening` under domain-separated derived sub-salts (`salt_r` for restore openings, `salt_f` for fork-filter openings, never revealing the record salt).
 `rtdb-value` owns `DatabaseId`, `SpaceId`, `LogId` and the `LogCut` carried by both the embedded and durable typed submitters.
+Its `coord::Cut` carries a database ID and the history version of a read or receipt basis.
 `rtdb-value` owns the generic `Schema` and `SchemaId` framing, and `rtdb-history` owns `SchemaAdmitted`.
 `rtdb-format` owns trie encodings, copy-on-write page decoding and plaintext log record encoding.
 `rtdb-fold-core` computes pure fold, temporal visibility, and erase-mask decisions; `rtdb-fold-persisted` applies them to `IndexHead` and `DbHead`.
 `IndexHead` holds registers only.
 The installed `HeadState` holds the rows it reads (`IndexRows`: the live index over the resident files of the folded catalog, and that catalog) beside the head at the same cut; a holder whose metadata runs ahead of the installed rows (speculation, a candidate, a staged or pending cut, a flush command, a shard's home, an image reader) holds a rowless head at its own cut.
 `DbHead = Head<HostRegisters>` composes the index head with the host registers: the source register (rewound by the `SourceSection::Rewind` every restore entry carries), the census register (declaration history, a filtered fork's birth census and persisted census pages, deriving its tallies from the live rows `IndexHead` owns, which the fold driver recounts and installs through `DbHead::with_live`) and the SHARD-v1 placement map, which folds the frame's `Record::Shard` through `DbHead::fold_frame`.
+
+At a fork, `rtdb-fold-persisted` records the inherited catalog boundary in `catalog::publish::ForkEdge`, carrying the predecessor's space, version and evidence digest.
+`rtdb-unit-store` records the pending or opened fork's collection pins in `crypt::lineage::ForkEdge`, keyed by child name in the parent's lineage manifest.
 
 ## Recovery and restore
 

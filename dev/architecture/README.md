@@ -33,6 +33,16 @@ An unlisted dependency is forbidden unless its exact edge is recorded under [Kno
 
 Query semantics (`RTDB.Query`, owned by `rtdb-sql-syntax`, `rtdb-lang`, `rtdb-plan`, `rtdb-eval`, `rtdb-sql`, `rtdb-xtql`) are hand-written Lean over bridge-translated `rtdb-plan` types with no Allium file.
 
+## Shared terminology
+
+| Type | Meaning |
+| --- | --- |
+| `rtdb_value::coord::Cut` | Database ID and history version used as a read or receipt basis. |
+| `rtdb_writer::acknowledged::Cut` | Log number, writer epoch and expected final log position of one append group, checked on acknowledgement. |
+| `rtdb_flight_sql::ticket::Cut` | Sealed ticket's choice of a snapshot token or database visibility times for a query. |
+| `rtdb_fold_persisted::catalog::publish::ForkEdge` | Inherited catalog boundary with the predecessor's space, version and evidence digest. |
+| `rtdb_unit_store::crypt::lineage::ForkEdge` | Per-child lineage manifest entry that pins parent roots for collection while the fork is open. |
+
 ## 1. Foundation
 
 **Crates.** `rtdb-budget`, `rtdb-columnar`, `rtdb-crypto`, `rtdb-effects`, `rtdb-format`, `rtdb-geometry`, `rtdb-history`, `rtdb-observe`, `rtdb-pg-codec`, `rtdb-record-decode`, `rtdb-seal`, `rtdb-source-state`, `rtdb-sql-syntax`, `rtdb-text`, `rtdb-typed`, `rtdb-value`, `rtdb-wire`.
