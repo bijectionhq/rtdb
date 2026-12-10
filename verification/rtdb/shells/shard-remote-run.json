@@ -116,6 +116,48 @@
       "require": {
         "a shard writer re-resolves the node that writes its database at every dial and wakes none": "home_route\\(self\\.db_id\\)"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/remote_topology.rs"
+      ],
+      "require": {
+        "a remote split records the seat intent before its Place and stops if the append fails": "seating\\.record\\(receiver,\\s*named,\\s*seat,\\s*epoch\\)\\.await\\?;\\s*\\}\\s*let\\s+Bound\\s*\\{\\s*through,\\s*\\.\\.\\s*\\}\\s*=\\s*home\\.place_seated\\(",
+        "a remote failover records the successor's seat intent under the next epoch before the takeover and fence": "seating\\.record\\(shard,\\s*placement\\.ranges_of\\(shard\\),\\s*successor,\\s*next\\)\\.await\\?;\\s*\\}\\s*let\\s+log\\s*=\\s*databases\\.take_over\\(database\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/sharded.rs"
+      ],
+      "require": {
+        "a split to another node goes through the seat journal when the node has one": "split_remote\\(&self\\.home,\\s*self\\.log\\.as_ref\\(\\),\\s*giver,\\s*receiver,\\s*places,\\s*node,\\s*seating\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/opener.rs"
+      ],
+      "require": {
+        "a writer opened by the node carries the node's seat journal": "seat_intents:\\s*self\\.ports\\.seat_intents\\.clone\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/host/src/process.rs"
+      ],
+      "require": {
+        "the node's writers record remote seat intents in the pool's private journal": "ports\\.seat_intents\\s*=\\s*Some\\(rtdb_cell::shard_node::PoolSeatIntents::new\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/shard_node.rs"
+      ],
+      "require": {
+        "a node forwarded a request by hint answers Moved with placement unless placement and its running writer both hold the hinted seat": "SeatReply::Answered\\(\\(\\)\\)\\s*if\\s*running\\s*=>\\s*SeatReply::Answered\\(\\(\\)\\),\\s*SeatReply::Answered\\(\\(\\)\\)\\s*=>\\s*SeatReply::Moved\\s*\\{\\s*placement:\\s*Box::new\\(placement\\)\\s*\\}",
+        "the seat journal records the exact intent through the pool's route journal": "self\\.routes\\.record_seat_hint\\(&self\\.pool,\\s*&hint\\)\\.await"
+      }
     }
   ]
 }

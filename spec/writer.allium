@@ -223,6 +223,16 @@ rule RemoteShardSeatCommitRequiresDurableIntent {
         matching_hint_is_durable
 }
 
+rule RemoteSplitAndFailoverRecordTheirSeatFirst {
+    -- SHARD-v2 R4: split_remote appends the receiver's intent at its first epoch before its Place, and fail_over_remote appends the successor's at the epoch the fence installs before the takeover.
+    -- A failed append commits nothing, and a repeated act answered from placement appends nothing more.
+    when: RemoteSeatActStarted(matching_hint_is_durable_before_commit)
+    requires: matching_hint_is_durable_before_commit
+
+    ensures:
+        matching_hint_is_durable_before_commit
+}
+
 rule ShardAppendRequiresCurrentEpoch {
     -- SHARD-v1 V9 & V6: home appends a shard frame only for its current (shard, epoch) and gates non-home shard grants while a home global record is armed.
     when: ShardFrameAppended(writer, shard, epoch, frame_version)

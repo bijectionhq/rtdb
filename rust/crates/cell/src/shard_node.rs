@@ -16,11 +16,12 @@
 use std::{collections::BTreeSet, sync::{Arc, Mutex}, time::Duration};
 
 use futures::{StreamExt, future::BoxFuture, stream::FuturesUnordered};
-use rtdb_fold_persisted::{head::HeadState, history::ShardPlacement};
+use rtdb_fold_persisted::{head::HeadState, history::{PlacedRange, ShardPlacement}};
 use rtdb_format::log_record::shard::ShardId;
-use rtdb_store::register::{Db, Pool};
+use rtdb_store::register::{Db, NodeId, Pool};
+use rtdb_value::id::Place;
 use rtdb_value::{coord::DatabaseId, error::Result};
-use rtdb_writer::{DatabaseOpener, shard::{Assigned, HomeSide, HomeView, ReadTail, RunningShard, SeatedHost, ShardDatabases, ShardNode, StreamTail, assigned, start_seated}};
+use rtdb_writer::{DatabaseOpener, shard::{SeatIntents, Assigned, HomeSide, HomeView, ReadTail, RunningShard, SeatedHost, ShardDatabases, ShardNode, StreamTail, assigned, start_seated}};
 use tokio::sync::{Notify, watch};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
@@ -29,6 +30,7 @@ use crate::pool_reads::open_adapter_reader;
 use crate::followers::Followers;
 use crate::head_access::{SeatSnapshot, SeatView};
 use crate::records::{Routes, SeatHint};
+use crate::routing::seats::{ForwardedSeat, SeatReply};
 
 /// Retry interval for unavailable homes and outstanding router witnesses.
 pub const PASS_EVERY: Duration = Duration::from_secs(5);
@@ -127,8 +129,41 @@ impl NodeShards {
         }
     }
 
+    /// Admits a request a node forwarded by seat hint (SHARD-v2 R4), before any shard writer or read sees it: the seated node
+    /// checks that this node runs the hinted shard at the hinted seat epoch and that home's placement, as it follows it,
+    /// still gives `place` to that shard at that epoch and seats it here. Anything else is answered
+    /// [`SeatReply::Moved`] with the placement the sender needs for its one redirect, which this node never follows itself.
+    /// The same check fronts the shard's writes and its reads.
+    pub async fn admit_forwarded(&self, database: Uuid, seat: ForwardedSeat, place: Place) -> Result<SeatReply<()>> {
+        let SeatObservation { placement, .. } = self.source.observe_placement(database).await?;
+        let running = self.shards.running(database).await.get(&seat.shard) == Some(&seat.seat_epoch);
+        Ok(match seat.check_placement(&NodeId::new(self.node.as_str()), place, &placement) {
+            SeatReply::Answered(()) if running => SeatReply::Answered(()),
+            SeatReply::Answered(()) => SeatReply::Moved { placement: Box::new(placement) },
+            moved => moved,
+        })
+    }
+
     /// The shards this node runs for `database`, with the epoch each holds.
     pub async fn running(&self, database: Uuid) -> std::collections::BTreeMap<ShardId, u64> { self.shards.running(database).await }
+}
+
+/// A pool's private seat journal as a writer's topology acts append their intents to it (SHARD-v2 R4).
+pub struct PoolSeatIntents {
+    routes: Routes,
+    pool: Pool,
+}
+
+impl PoolSeatIntents {
+    pub fn new(routes: Routes, pool: Pool) -> Arc<Self> { Arc::new(Self { routes, pool }) }
+}
+
+#[async_trait::async_trait]
+impl SeatIntents for PoolSeatIntents {
+    async fn record(&self, database: Uuid, shard: ShardId, places: Vec<PlacedRange>, node: &str, seat_epoch: u64) -> Result<()> {
+        let hint = SeatHint { database: Db(database), shard, places, node: NodeId::new(node), seat_epoch };
+        self.routes.record_seat_hint(&self.pool, &hint).await
+    }
 }
 
 /// The dial of a shard writer's node to the home of a database: re-resolved at each dial, since home moves.
@@ -254,6 +289,7 @@ mod tests {
     struct Source {
         readable: Mutex<bool>,
         reads: AtomicUsize,
+        map: Mutex<ShardPlacement>,
         hints: watch::Sender<SeatSnapshot>,
         placement: watch::Sender<()>,
     }
@@ -266,7 +302,7 @@ mod tests {
             self.reads.fetch_add(1, Ordering::SeqCst);
             if *self.readable.lock().unwrap() {
                 let mut placement = self.placement.subscribe();
-                Ok(SeatObservation { placement: ShardPlacement::default(), changed: Box::pin(async move {
+                Ok(SeatObservation { placement: self.map.lock().unwrap().clone(), changed: Box::pin(async move {
                     let _ = placement.changed().await;
                 }) })
             } else {
@@ -278,7 +314,7 @@ mod tests {
     }
 
     fn node(readable: bool) -> (Arc<NodeShards>, Arc<Source>) {
-        let source = Arc::new(Source { readable: Mutex::new(readable), reads: AtomicUsize::new(0),
+        let source = Arc::new(Source { readable: Mutex::new(readable), reads: AtomicUsize::new(0), map: Mutex::new(ShardPlacement::default()),
             hints: watch::channel(Arc::default()).0, placement: watch::channel(()).0 });
         (NodeShards::with_source("node-b".to_owned(), Arc::new(Idle), Arc::clone(&source) as Arc<dyn SeatSource>), source)
     }
@@ -308,6 +344,55 @@ mod tests {
         node.pass(&hints).await;
         node.pass(&hints).await;
         assert_eq!(source.reads.load(Ordering::SeqCst), 3, "once read, nothing is assigned and the roll is empty");
+    }
+
+    fn seat_hint(database: Db, node: &str, seat_epoch: u64) -> SeatHint {
+        SeatHint { database, shard: ShardId(1), places: vec![PlacedRange::Prefixes { start: 5, end: None }], node: NodeId::new(node), seat_epoch }
+    }
+
+    #[tokio::test]
+    async fn a_hint_without_placement_is_ignored_and_never_joins_the_roll() {
+        let (node, source) = node(true);
+        let database = Db(Uuid::from_u128(1));
+        let hints = Arc::new(BTreeMap::from([(Pool::new("one"), BTreeMap::from([(database, vec![seat_hint(database, "node-b", 1)])]))]));
+        for _ in 0..2 {
+            node.pass(&hints).await;
+        }
+        assert_eq!(source.reads.load(Ordering::SeqCst), 2, "each pass verifies the hint against placement");
+        assert!(node.running(database.0).await.is_empty(), "no placement, so no writer starts (the idle host would panic)");
+        assert!(node.roll.lock().unwrap().is_empty());
+    }
+
+    fn placed_on(node: &str, epoch: u64) -> ShardPlacement {
+        use rtdb_format::log_record::shard::{PlaceRange, ShardRecord};
+        ShardPlacement::default().fold_record(&ShardRecord::Place {
+            places: vec![PlaceRange::Prefixes { start: 5u32.to_be_bytes(), end: None }],
+            shard: ShardId(1), epoch, seat: Some(node.to_owned()),
+        }, 1).unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_request_forwarded_by_a_stale_hint_is_answered_moved_with_the_placement() {
+        let (node, source) = node(true);
+        let place = Place::At(9u32.to_be_bytes());
+        *source.map.lock().unwrap() = placed_on("node-c", 2);
+        let stale = ForwardedSeat { shard: ShardId(1), seat_epoch: 1 };
+        let SeatReply::Moved { placement } = node.admit_forwarded(Uuid::from_u128(1), stale, place).await.unwrap() else {
+            panic!("a seat that placement gave to another node and epoch answers Moved");
+        };
+        assert_eq!(placement.seat_of(ShardId(1)), Some("node-c"), "the redirect carries the placement that names the owner");
+        assert_eq!(placement.epoch(ShardId(1)), Some(2));
+    }
+
+    #[tokio::test]
+    async fn a_seat_placement_names_here_is_not_admitted_until_its_writer_runs_at_that_epoch() {
+        let (node, source) = node(true);
+        let place = Place::At(9u32.to_be_bytes());
+        *source.map.lock().unwrap() = placed_on("node-b", 1);
+        let current = ForwardedSeat { shard: ShardId(1), seat_epoch: 1 };
+        assert!(matches!(node.admit_forwarded(Uuid::from_u128(1), current, place).await.unwrap(), SeatReply::Moved { .. }),
+            "placement seats this node but no writer runs here yet");
+        assert!(matches!(current.check_placement(&NodeId::new("node-b"), place, &placed_on("node-b", 1)), SeatReply::Answered(())));
     }
 
     #[tokio::test]

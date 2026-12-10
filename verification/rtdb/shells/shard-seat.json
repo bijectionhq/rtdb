@@ -34,7 +34,7 @@
       ],
       "require": {
         "a split that runs here seats its receiver on this node in its Place": "split_seated\\(&self\\.home,\\s*giving,\\s*receiver,\\s*places\\.clone\\(\\),\\s*self\\.node\\.clone\\(\\)\\)",
-        "a split to another node is home's side of the receiver's birth, then the seating Place": "prepare_own\\(&self\\.home,\\s*receiver,\\s*self\\.own\\.as_ref\\(\\),\\s*self\\.database\\)\\.await\\?;\\s*let\\s+handoff\\s*=\\s*split_remote\\(&self\\.home,\\s*giver,\\s*receiver,\\s*places,\\s*node\\)\\.await\\?;",
+        "a split to another node is home's side of the receiver's birth, then the seating Place": "prepare_own\\(&self\\.home,\\s*receiver,\\s*self\\.own\\.as_ref\\(\\),\\s*self\\.database\\)\\.await\\?;\\s*let\\s+seating\\s*=[^;]*;\\s*let\\s+handoff\\s*=\\s*split_remote\\(&self\\.home,\\s*self\\.log\\.as_ref\\(\\),\\s*giver,\\s*receiver,\\s*places,\\s*node,\\s*seating\\)\\.await\\?;",
         "a node starts exactly the shards placement seats on it: a wake skips the ones seated elsewhere": "if\\s+sharded\\.runs_elsewhere\\(&placement,\\s*shard\\)\\s*\\{\\s*continue;\\s*\\}",
         "an unseated shard starts on no production node, only in process where no node is named": "\\(Some\\(_\\),\\s*None\\)\\s*=>\\s*false,\\s*\\(None,\\s*_\\)\\s*=>\\s*true,",
         "a wake seats every unseated shard on its own node before it starts any": "let\\s+placement\\s*=\\s*sharded\\.seat_unseated\\(\\)\\.await\\?;",

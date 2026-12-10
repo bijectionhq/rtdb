@@ -104,7 +104,8 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
             | ConflictKind::GrantRootRotationStale
             | ConflictKind::ShardStale
             | ConflictKind::ShardLate
-            | ConflictKind::ShardAnchorElsewhere => SqlState("XX000"),
+            | ConflictKind::ShardAnchorElsewhere
+            | ConflictKind::ShardMoved => SqlState("XX000"),
         },
         Kind::Busy(leaf) => match leaf {
             BusyKind::ErasurePending => SqlState("40001"),
@@ -247,7 +248,7 @@ mod tests {
             ConflictKind::PoolNotEmpty,
             ConflictKind::PoolClosed,
             ConflictKind::ShardStale, ConflictKind::ShardLate,
-            ConflictKind::ShardAnchorElsewhere,
+            ConflictKind::ShardAnchorElsewhere, ConflictKind::ShardMoved,
         ] {
             assert_eq!(sqlstate(&Kind::Conflict(leaf)), sqlstate(&Kind::Conflict(ConflictKind::Conflict)));
         }

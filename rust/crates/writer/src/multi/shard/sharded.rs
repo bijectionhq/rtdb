@@ -134,6 +134,8 @@ pub struct Sharded {
     /// this runtime lives ([`Sharded::serve_seated_elsewhere`]).
     serving: Option<Arc<dyn super::ShardServing>>,
     front: Option<super::serving::FrontLease>,
+    /// The node's private seat journal: the intent of a seat on another node is appended here before its `Place`.
+    seat_intents: Option<Arc<dyn super::SeatIntents>>,
 }
 
 fn invalid(message: &str) -> Anomaly { Anomaly::from_code(crate::multi::shard::errors::TOPOLOGY_INVALID, message.to_owned()) }
@@ -544,7 +546,8 @@ impl Sharded {
         // The giver's tail the receiver adopts stays at most `U`: it flushes first, as a split here does.
         if giver == ShardId::HOME { self.publish().await?; } else { self.flush_shard(giver).await?; }
         prepare_own(&self.home, receiver, self.own.as_ref(), self.database).await?;
-        let handoff = split_remote(&self.home, giver, receiver, places, node).await?;
+        let seating = self.seat_intents.as_deref().map(|intents| super::Seating { intents, database: self.database });
+        let handoff = split_remote(&self.home, self.log.as_ref(), giver, receiver, places, node, seating).await?;
         if let Some(giving) = self.writers.get_mut(&giver) {
             giving.catch_up().await?;
         }
@@ -1077,6 +1080,7 @@ impl WriterCore {
             memory: Arc::clone(&self.options.memory), arming: self.arming_clock(), limits: self.options.limits,
             own: databases, own_ports: BTreeMap::new(), trimmed: BTreeMap::new(), endpoint: std::sync::OnceLock::new(),
             node: self.options.node.clone(), serving: self.options.serving.clone(), front: None,
+            seat_intents: self.options.seat_intents.clone(),
         };
         // The shards' flushes mask under the ledgers as last read; every later refresh hands them the new reading.
         sharded.erasures(self.erasure_reader.current(), self.erasure_reader.read_mark());

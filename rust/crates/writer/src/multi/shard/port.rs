@@ -63,6 +63,10 @@ pub(crate) fn late() -> Anomaly {
 /// Whether `error` is home's definite [`SHARD_STALE`] refusal.
 pub fn is_stale(error: &Anomaly) -> bool { error.is(&Kind::Conflict(ConflictKind::ShardStale)) }
 
+/// Whether `error` is a shard writer's [`SHARD_MOVED`] refusal: the place belongs to another shard or seat epoch. It may arrive from the
+/// seated node, another process, so it is read by its kind alone.
+pub fn is_moved(error: &Anomaly) -> bool { error.is(&Kind::Conflict(ConflictKind::ShardMoved)) }
+
 /// Whether `error` is a refusal of a submission that appended none of it, now or later, and released its versions:
 /// home's [`SHARD_STALE`] or home's [`SHARD_LATE`] refusal of a decision the
 /// keepers' witness shows late at its append. Any other failure of a submission leaves its outcome unknown.

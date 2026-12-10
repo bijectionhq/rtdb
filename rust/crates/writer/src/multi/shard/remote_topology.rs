@@ -33,6 +33,7 @@ use super::home_log::HomeLog;
 use super::home_side::HomeSide;
 use super::own_log::{ShardDatabases, adopt_tail, copied_within, own_tail};
 use super::port::CommittedFrame;
+use super::seat_intents::Seating;
 use super::remote_peers::ParticipantHeads;
 use super::topology::{FailedOver, Handoff, StreamTail, drop_shard_root, invalid, owns, place_range, successor_node};
 use super::{Bound, Home, ShardWriter};
@@ -192,8 +193,13 @@ pub(crate) async fn repeated_split_for_tests(
 /// The same `Place` records `seat`, the node that holds the receiver's writer, so the placement map and the seat change in
 /// one frame (SHARD-v2 R4): a node that claims the shard is checked against it, and the node starts the shard from it. A
 /// repeat answers only when the persisted map holds the seat the `Place` recorded.
+///
+/// The seat's intent is made durable first (`seating`, SHARD-v2 R4): the exact database, shard, places, node and epoch the
+/// `Place` records, so the seat's node finds it after a restart. A failed append stops the split before any `Place`, and a
+/// retry appends the same intent, which is idempotent. `None` where the process has no pool journal.
 pub async fn split_remote(
     home: &Arc<Home>, home_log: &dyn StreamTail, giver: ShardId, receiver: ShardId, places: Vec<PlaceRange>, seat: &str,
+    seating: Option<Seating<'_>>,
 ) -> Result<Handoff> {
     let placement = home.placement();
     let named: Vec<PlacedRange> = places.iter().map(PlacedRange::from).collect();
@@ -206,6 +212,9 @@ pub async fn split_remote(
     }
     if places.is_empty() || !places.iter().all(|range| owns(&placement, giver, range)) {
         return Err(invalid("A split gives only prefix ranges its giver owns"));
+    }
+    if let Some(seating) = seating {
+        seating.record(receiver, named, seat, epoch).await?;
     }
     let Bound { through, .. } = home.place_seated(places.clone(), receiver, epoch, seat.to_owned()).await?;
     Ok(Handoff { giver, receiver, places, epoch, place: through })
@@ -340,9 +349,12 @@ pub async fn adopt_over(
 /// builds its port with [`super::OwnLogPort::over`], which registers it with home before it asks for a grant, and
 /// reopens. Keyed by `failed_epoch`: once the shard's epoch is past it the failover is done, and asked again this
 /// answers the epoch it holds without a second fence.
+///
+/// The successor's seat is recorded as an intent first (`seating`, SHARD-v2 R4): the shard's places, the successor's node and
+/// the epoch the fence installs. A failed append stops the failover before the takeover and the fence.
 pub async fn fail_over_remote(
     home: &Arc<Home>, databases: &dyn ShardDatabases, database: Uuid, shard: ShardId, failed_epoch: u64, nodes: &[String],
-    failed: &str,
+    failed: &str, seating: Option<Seating<'_>>,
 ) -> Result<FailedOver> {
     let placement = home.placement();
     if placement.stream_of(shard).map(|own| own.database()) != Some(database) {
@@ -353,6 +365,11 @@ pub async fn fail_over_remote(
         Some(epoch) if epoch > failed_epoch => return Ok(FailedOver { shard, epoch, node }),
         Some(epoch) if epoch == failed_epoch => {}
         _ => return Err(invalid("The shard has no writer of that epoch to fail over")),
+    }
+    if let (Some(seating), Some(successor)) = (seating, node.as_deref()) {
+        let next = failed_epoch.checked_add(1)
+            .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A shard's epoch is exhausted"))?;
+        seating.record(shard, placement.ranges_of(shard), successor, next).await?;
     }
     let log = databases.take_over(database).await?;
     let floor = home.lost_floor(shard);
@@ -382,6 +399,7 @@ pub struct Seat {
 /// registered, so a repeated round fails nobody twice.
 pub async fn complete_registration(
     home: &Arc<Home>, databases: &dyn ShardDatabases, detection: Duration, nodes: &[String], seats: &BTreeMap<ShardId, Seat>,
+    seating: Option<Seating<'_>>,
 ) -> Result<Vec<FailedOver>> {
     let mut failed = Vec::new();
     for shard in home.await_registration(detection).await? {
@@ -391,7 +409,7 @@ pub async fn complete_registration(
         let Some(epoch) = home.placement().epoch(shard) else {
             return Err(invalid("A shard that did not register holds no epoch"));
         };
-        failed.push(fail_over_remote(home, databases, seat.database, shard, epoch, nodes, &seat.node).await?);
+        failed.push(fail_over_remote(home, databases, seat.database, shard, epoch, nodes, &seat.node, seating).await?);
     }
     Ok(failed)
 }

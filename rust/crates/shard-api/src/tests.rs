@@ -8,7 +8,7 @@ use rtdb_tx::system_time::TimeReq;
 use rtdb_value::{coord::{Version, WriterEpoch}, timestamp::Timestamp};
 use rtdb_writer::shard::{
     ATTACH_TTL, Ask, CallKey, CommittedFrame, FrameBatch, GrantAsk, HomeEndpoint, HomeSide, MemoryShardDatabases, ShardDatabases,
-    ShardFrame, in_memory_home, is_database_gone, is_definite, is_fenced, is_stale, is_unsupported,
+    ShardFrame, in_memory_home, is_database_gone, is_definite, is_fenced, is_moved, is_stale, is_unsupported,
 };
 use rtdb_value::error::{Anomaly, Code};
 use rtdb_wire::error_codec::{decode_anomaly, encode_anomaly};
@@ -113,7 +113,7 @@ fn a_decision_on_a_refusal_from_another_process_reads_its_kind_alone() {
     const SHARD_LATE: Code = Code::new("rtdb.shard/late", Kind::Conflict(ConflictKind::ShardLate));
     const SHARD_HOME_ONLY_ANCHOR_ELSEWHERE: Code =
         Code::new("rtdb.shard/home-only-anchor-elsewhere", Kind::Conflict(ConflictKind::ShardAnchorElsewhere));
-    const SHARD_MOVED: Code = Code::new("rtdb.shard/moved", Kind::Conflict(ConflictKind::Conflict));
+    const SHARD_MOVED: Code = Code::new("rtdb.shard/moved", Kind::Conflict(ConflictKind::ShardMoved));
     let stale = across_the_wire(rtdb_writer::errors::SHARD_STALE);
     assert!(is_stale(&stale) && is_definite(&stale) && !is_fenced(&stale));
     let late = across_the_wire(SHARD_LATE);
@@ -131,7 +131,7 @@ fn a_decision_on_a_refusal_from_another_process_reads_its_kind_alone() {
         let gone = across_the_wire(code);
         assert!(is_database_gone(&gone) && !is_unsupported(&gone));
     }
-    // a moved refusal is decided where it is raised, never over the wire: it matches none of these
+    // a moved refusal keeps its own leaf across the wire and matches none of these (SHARD-v2 R4)
     let moved = across_the_wire(SHARD_MOVED);
-    assert!(!is_stale(&moved) && !is_definite(&moved) && !is_fenced(&moved) && !is_unsupported(&moved) && !is_database_gone(&moved));
+    assert!(is_moved(&moved) && !is_stale(&moved) && !is_definite(&moved) && !is_fenced(&moved) && !is_unsupported(&moved) && !is_database_gone(&moved));
 }

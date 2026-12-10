@@ -148,6 +148,9 @@ pub struct MultiOptions {
     /// The node's shard peer front (SHARD-v2 R4): the writer opens it for this database as it wakes with a shard seated on
     /// another node and closes it when it parks or drops. `None` where the node serves no remote shard, and always at N = 1.
     pub serving: Option<Arc<dyn shard::ShardServing>>,
+    /// The node's private seat journal (SHARD-v2 R4): a split that seats a shard on another node appends its intent here
+    /// before the `Place`. `None` where the process has no pool, and always at N = 1.
+    pub seat_intents: Option<Arc<dyn shard::SeatIntents>>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

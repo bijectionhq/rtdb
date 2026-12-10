@@ -97,6 +97,9 @@ pub struct PoolPorts {
     /// The node's shard peer front, which the opener's writers open for a database that has a shard seated on another node
     /// (SHARD-v2 R4); `None` where the node serves no remote shard.
     pub shard_serving: Option<Arc<dyn crate::shard::ShardServing>>,
+    /// The node's private seat journal, which the opener's writers record a remote seat's intent in before they commit its
+    /// `Place` (SHARD-v2 R4); `None` where the node serves no remote shard.
+    pub seat_intents: Option<Arc<dyn crate::shard::SeatIntents>>,
 }
 
 /// What an opener is built from: each field is the assembly's.
@@ -260,6 +263,7 @@ impl DatabaseOpener {
             shards: std::num::NonZeroU32::MIN,
             node: self.ports.shard_node.clone(),
             serving: self.ports.shard_serving.clone(),
+            seat_intents: self.ports.seat_intents.clone(),
         };
         let db_log = SegmentLog::new(db_id).with_record_protection(Arc::new(options.record_keys.protection(db_id, founder)));
         WriterCore::open(options, db_log)

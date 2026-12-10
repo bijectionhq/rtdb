@@ -175,6 +175,13 @@ An exact retry succeeds and a different intent at the same epoch conflicts.
 The SHARD desk can call `Routes::commit_seat_placement` with its exact planned seat and a deferred commit operation.
 The port waits for `Routes::record_seat_hint` before it invokes the placement commit.
 The desk holds its placement fence across both calls and selects a fresh epoch for a different intent.
+The writer reaches the journal through its `SeatIntents` port, which the node's opener carries (`PoolPorts::seat_intents`, implemented by `PoolSeatIntents`).
+`split_remote` appends the exact intent for the receiver at its first epoch before the `Place` that seats it, and `fail_over_remote` appends the successor's intent at the epoch the fence installs before it takes the database over.
+A merge seats nothing, so it records nothing: the node's roll keeps the database while it has a seat and follows the `Place` that gives the places back.
+A split nudges its target node only through this journal and the route view, never by a direct call.
+`NodeShards::admit_forwarded` answers a request forwarded by hint: it admits only when home's followed placement gives the place to the hinted shard at the hinted seat epoch, seats it on this node and the node runs its writer at that epoch.
+Otherwise it answers `Moved { placement }`, and the edge redirects once.
+The refusal that crosses a process carries `ConflictKind::ShardMoved` (`ERROR_KIND_CONFLICT_SHARD_MOVED = 101`), which `is_moved` reads.
 The home placement under the shard seat fence stays authoritative.
 Only placement evidence at a newer epoch authorizes tagged compaction of an old hint.
 The trusted edge can read this register class, and pool nodes can write it in their own pool.

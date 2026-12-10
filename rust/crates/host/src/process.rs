@@ -519,7 +519,11 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
             parent_roots,
         )?;
         let opener = match &shard_front {
-            Some(front) => opener.reattached(|ports| ports.shard_serving = Some(Arc::clone(front) as Arc<dyn rtdb_writer::shard::ShardServing>)),
+            Some(front) => opener.reattached(|ports| {
+                ports.shard_serving = Some(Arc::clone(front) as Arc<dyn rtdb_writer::shard::ShardServing>);
+                ports.seat_intents = Some(rtdb_cell::shard_node::PoolSeatIntents::new(settings.registers.control_records().seat_routes(), pool.clone())
+                    as Arc<dyn rtdb_writer::shard::SeatIntents>);
+            }),
             None => opener,
         };
         let cell = rtdb_store::register::Cell::new(own_log.scope.cell.as_str());

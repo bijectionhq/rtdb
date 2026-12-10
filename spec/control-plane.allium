@@ -728,6 +728,17 @@ rule DurableIntentPrecedesRemotePlacement {
         hint.durable = true
 }
 
+rule SeatedNodeAnswersMovedForAStaleHint {
+    -- A request forwarded by seat hint is admitted only where home's placement gives its place to the hinted shard at the hinted seat epoch, seats that shard on this node, and this node runs its writer at that epoch.
+    -- Any other answer is Moved with the placement; the edge resends once to the owner it names, and a second Moved is the answer.
+    -- The refusal that crosses a process carries the shard-moved kind; the placement travels beside it.
+    when: ForwardedByHint(node, shard, seat_epoch, place, placement, running_epoch)
+    requires: placement.owner(place).shard = shard and placement.owner(place).epoch = seat_epoch and placement.seat(shard) = node and running_epoch = seat_epoch
+
+    ensures:
+        admitted
+}
+
 rule CompactSeatIntentAfterFence {
     -- Compact only the exact hint observed and only after home's placement proves that its epoch was superseded.
     when: SeatHintCompacted(hint, placement_epoch)

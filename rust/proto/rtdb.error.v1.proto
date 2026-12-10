@@ -141,7 +141,10 @@ enum ErrorKind {
   ERROR_KIND_CONFLICT_SHARD_ANCHOR_ELSEWHERE = 99;
   // The answering node does not own what the request names; the caller asks the owner.
   ERROR_KIND_FORBIDDEN_NOT_OWNER = 100;
-  // 101-119 are reserved for the SHARD session.
+  // A shard writer refused a request whose place another shard or seat epoch owns now. Nothing was applied; the refusal
+  // carries the placement the caller resends by, once.
+  ERROR_KIND_CONFLICT_SHARD_MOVED = 101;
+  // 102-119 are reserved for the SHARD session.
   // The batch arms a row deadline on a row absent at its commit time (never put, removed, or expired). Nothing was
   // applied, and the same batch is refused again.
   ERROR_KIND_CONFLICT_ROW_ABSENT = 120;

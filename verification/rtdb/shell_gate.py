@@ -4125,6 +4125,31 @@ class ShellTests(unittest.TestCase):
             ("let placed = commit(hint).await?;\n        self.record_seat_hint(pool, hint).await?;\n        Ok(placed)",
              "let _ = self.record_seat_hint(pool, hint).await;\n        commit(hint).await"))
 
+    def test_a_remote_seat_act_records_its_intent_before_its_place_and_a_stale_hint_is_moved(self):
+        shell = "shard-remote-run"
+        self.check_rejected_replacements(
+            shell, "a remote split records the seat intent before its Place and stops if the append fails",
+            "seating.record(receiver, named, seat, epoch).await?;\n    }\n    let Bound { through, .. } = home.place_seated(places.clone(), receiver, epoch, seat.to_owned()).await?;",
+            ("let Bound { through, .. } = home.place_seated(places.clone(), receiver, epoch, seat.to_owned()).await?;\n    if let Some(seating) = seating {\n        seating.record(receiver, named, seat, epoch).await?;\n    }",
+             "let _ = seating.record(receiver, named, seat, epoch).await;\n    }\n    let Bound { through, .. } = home.place_seated(places.clone(), receiver, epoch, seat.to_owned()).await?;"))
+        self.check_rejected_replacements(
+            shell, "a remote failover records the successor's seat intent under the next epoch before the takeover and fence",
+            "seating.record(shard, placement.ranges_of(shard), successor, next).await?;\n    }\n    let log = databases.take_over(database).await?;",
+            ("let log = databases.take_over(database).await?;\n    if let (Some(seating), Some(successor)) = (seating, node.as_deref()) {\n        seating.record(shard, placement.ranges_of(shard), successor, next).await?;\n    }",))
+        for law, path, original, replacement in (
+            ("a split to another node goes through the seat journal when the node has one",
+             "rust/crates/writer/src/multi/shard/sharded.rs", "places, node, seating).await?", "places, node, None).await?"),
+            ("a writer opened by the node carries the node's seat journal",
+             "rust/crates/writer/src/opener.rs", "seat_intents: self.ports.seat_intents.clone()", "seat_intents: None"),
+            ("the node's writers record remote seat intents in the pool's private journal",
+             "rust/crates/host/src/process.rs", "ports.seat_intents = Some(rtdb_cell::shard_node::PoolSeatIntents::new(", "ports.seat_intents = Some(rtdb_cell::shard_node::NoIntents::new("),
+            ("a node forwarded a request by hint answers Moved with placement unless placement and its running writer both hold the hinted seat",
+             "rust/crates/cell/src/shard_node.rs", "SeatReply::Answered(()) if running => SeatReply::Answered(()),", "SeatReply::Answered(()) => SeatReply::Answered(()),"),
+            ("the seat journal records the exact intent through the pool's route journal",
+             "rust/crates/cell/src/shard_node.rs", "self.routes.record_seat_hint(&self.pool, &hint).await", "Ok(())"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_a_seat_redirect_uses_authoritative_placement(self):
         shell = "shard-remote-run"
         self.check_rejected_replacements(

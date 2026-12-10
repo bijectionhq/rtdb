@@ -31,7 +31,7 @@ pub const SHARD_IMAGE_INCOMPLETE: Code = Code::new("rtdb/shard-image-incomplete"
 pub const SHARD_LATE: Code = Code::new(super::SHARD_LATE, Kind::Conflict(ConflictKind::ShardLate));
 pub const SHARD_LEASE_DUE: Code = Code::new(super::SHARD_LEASE_DUE, Kind::Busy(BusyKind::Busy));
 pub const SHARD_MISROUTED: Code = Code::new(super::SHARD_MISROUTED, Kind::Conflict(ConflictKind::Conflict));
-pub const SHARD_MOVED: Code = Code::new(super::SHARD_MOVED, Kind::Conflict(ConflictKind::Conflict));
+pub const SHARD_MOVED: Code = Code::new(super::SHARD_MOVED, Kind::Conflict(ConflictKind::ShardMoved));
 /// A request the lane could route to no writer here, answered Busy. It is not [`SHARD_MOVED`], which a client reroutes on.
 pub const SHARD_MOVED_UNROUTED: Code = Code::new("rtdb.shard/unrouted", Kind::Busy(BusyKind::Busy));
 pub const SHARD_TAIL_BELOW_HEAD: Code = Code::new(super::SHARD_TAIL_BELOW_HEAD, Kind::Busy(BusyKind::Busy));
