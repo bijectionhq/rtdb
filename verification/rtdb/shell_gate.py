@@ -2830,6 +2830,16 @@ class ShellTests(unittest.TestCase):
             ("(database_id, self.footprint(default_database, grant).await)",),
         )
 
+    def test_handoff_binds_the_database_predecessor_and_successor(self):
+        law = "handoff dispatches the admitted predecessor and checks the returned successor"
+        for original, mutants in (
+            ("let after_handoff = request.database == bound;", ("let after_handoff = true;",)),
+            ("hand_off(predecessor).await", ("hand_off(None).await",)),
+            ("predecessor.is_some_and(|epoch| epoch != observed)", ("false",)),
+            ("observed.0.checked_add(1) != Some(handoff.epoch)", ("false",)),
+        ):
+            self.check_rejected_replacements("adapter-controls", law, original, mutants)
+
     def test_named_hold_controls_bind_the_decoded_database_and_order(self):
         for law, original, mutants in (
             ("a named hold dispatches only for the decoded database and records after its cursor",

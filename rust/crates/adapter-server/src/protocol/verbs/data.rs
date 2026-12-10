@@ -242,10 +242,6 @@ pub(crate) fn recorded_refusal(cut: &proto::Cut, database: &[u8]) -> Result<(), 
     Ok(())
 }
 
-pub(crate) fn handoff(request: &proto::HandoffRequest) -> Result<(), Status> {
-    database(&request.database_id)
-}
-
 pub(crate) fn handoff_cut(cut: Option<&proto::Cut>, database: &[u8]) -> Result<(), Status> {
     outcome_cut(cut, database)?;
     if !cut.is_some_and(valid_read_cut) {

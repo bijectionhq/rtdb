@@ -1,0 +1,12 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/protocol/verbs.rs"
+      ],
+      "require": {
+        "handoff dispatches the admitted predecessor and checks the returned successor": "(?s)let predecessor = request\\.predecessor;\\s*let after_handoff = request\\.database == bound;\\s*let handed_off = if after_handoff \\{\\s*hand_off\\(predecessor\\)\\.await.*?data::handoff_cut\\(handoff\\.cut\\.as_ref\\(\\), &bound\\.0\\)\\.map_err\\(post\\)\\?;\\s*if predecessor\\.is_some_and\\(\\|epoch\\| epoch != observed\\)\\s*\\|\\| observed\\.0\\.checked_add\\(1\\) != Some\\(handoff\\.epoch\\)"
+      }
+    }
+  ]
+}

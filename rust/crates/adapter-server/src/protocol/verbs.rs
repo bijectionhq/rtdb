@@ -26,7 +26,7 @@ use crate::cell::heads::route::{BoundHeads, NodeHeads};
 use crate::cell::lifecycle::{BoundLifecycle, Verb as LifecycleVerb};
 use crate::data::decode::{
     DecodedCensusRequest, DecodedChangesOpen, DecodedFloorRequest, DecodedFootprintRequest, DecodedPendingRowDues, DecodedRead, DecodedSealedChanges, DecodedSealedRead,
-    DecodedHold, DecodedUnhold, HoldOrder, SealedChangeRange, SealedReadDecodeError,
+    DecodedHandoff, DecodedHold, DecodedUnhold, HoldOrder, SealedChangeRange, SealedReadDecodeError,
 };
 use rtdb_effects::WallTime;
 use rtdb_history::history_pin::{CursorPinCommand, CursorPinGrant, FeedHoldRequest};
@@ -780,29 +780,25 @@ async fn renew<P: ChangeFeedPort>(
 /// predecessor and claiming its successor.
 pub async fn handoff<F>(
     bound: DatabaseId,
-    request: proto::HandoffRequest,
-    hand_off: impl FnOnce(proto::HandoffRequest) -> F,
+    request: DecodedHandoff,
+    hand_off: impl FnOnce(Option<WriterEpoch>) -> F,
 ) -> Result<Answered<proto::HandoffReply>, Status>
 where
     F: Future<Output = Outcome<(WriterEpoch, proto::Handoff)>>,
 {
     use proto::handoff_reply::Outcome;
-    data::handoff(&request)?;
-    let database_id = request.database_id.clone();
-    let predecessor = request.from_epoch;
-    let mut after_handoff = false;
-    let handed_off = match admit(bound, &request.database_id) {
-        Ok(()) => {
-            after_handoff = true;
-            hand_off(request).await
-        }
-        Err(rebound) => Err(rebound),
+    let predecessor = request.predecessor;
+    let after_handoff = request.database == bound;
+    let handed_off = if after_handoff {
+        hand_off(predecessor).await
+    } else {
+        Err(rebound(bound))
     };
     let post = |error| status_after_handoff(Verb::Handoff, error);
     let outcome = match handed_off {
         Ok((observed, handoff)) => {
             data::handoff_cut(handoff.cut.as_ref(), &bound.0).map_err(post)?;
-            if predecessor.is_some_and(|epoch| epoch != observed.0)
+            if predecessor.is_some_and(|epoch| epoch != observed)
                 || observed.0.checked_add(1) != Some(handoff.epoch)
             {
                 return Err(internal_status(
@@ -816,7 +812,7 @@ where
     };
     Ok(Answered {
         reply: proto::HandoffReply {
-            database_id,
+            database_id: to_wire(request.database),
             outcome: Some(outcome),
         },
         handed_off: after_handoff,

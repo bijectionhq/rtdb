@@ -165,6 +165,7 @@ rule RowDeadlineRootsFollowExactAppend {
 
 rule SegmentFenceRejectsStaleEpoch {
     -- Handoff or higher epoch fences the previous segment; the stale seat transitions to fenced and never appends again.
+    -- Hosted Handoff orders the decoded optional predecessor on its named database and only replies with the next epoch of the authenticated predecessor.
     when: SegmentHandoff(log, new_genesis, old_seat)
     requires: new_genesis.writer_epoch.epoch > log.active_segment.writer_epoch.epoch
         and new_genesis.predecessor_end == log.sealed_through

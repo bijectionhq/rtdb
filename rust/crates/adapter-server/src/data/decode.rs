@@ -7,7 +7,7 @@ use rtdb_adapter_api::status::invalid_request_status;
 use rtdb_adapter_api::typed::{self as typed_wire, DecodedQuery, ReadAt};
 use rtdb_history::history_pin::FeedHoldRequest;
 use rtdb_typed::changes::ChangeLimits;
-use rtdb_value::{coord::DatabaseId, error::{Anomaly, Code, IncorrectKind, Kind, Result}, id::TableRef};
+use rtdb_value::{coord::{DatabaseId, WriterEpoch}, error::{Anomaly, Code, IncorrectKind, Kind, Result}, id::TableRef};
 use tonic::Status;
 
 use crate::protocol::verbs::{directory::MAX_HEADS, fields::{require, require_limit, table}};
@@ -139,6 +139,22 @@ impl From<&proto::UnholdRequest> for DecodedUnhold {
             database: DatabaseId::from_slice(&request.database_id),
             hold_id: request.hold_id,
         }
+    }
+}
+
+pub struct DecodedHandoff {
+    pub(crate) database: DatabaseId,
+    pub(crate) predecessor: Option<WriterEpoch>,
+}
+
+impl TryFrom<&proto::HandoffRequest> for DecodedHandoff {
+    type Error = Status;
+
+    fn try_from(request: &proto::HandoffRequest) -> std::result::Result<Self, Status> {
+        Ok(Self {
+            database: database(&request.database_id)?,
+            predecessor: request.from_epoch.map(WriterEpoch),
+        })
     }
 }
 

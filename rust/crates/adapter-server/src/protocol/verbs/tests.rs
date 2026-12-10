@@ -206,9 +206,9 @@ impl TestBackend {
 }
 
 impl TestBackend {
-    async fn handoff(&self, request: proto::HandoffRequest) -> Outcome<(WriterEpoch, proto::Handoff)> {
+    async fn handoff(&self, predecessor: Option<WriterEpoch>) -> Outcome<(WriterEpoch, proto::Handoff)> {
         let current = self.writer_epoch.load(Ordering::Acquire);
-        if request.from_epoch.is_some_and(|epoch| epoch != current) {
+        if predecessor.is_some_and(|epoch| epoch.0 != current) {
             return Err(proto::refusal::Reason::Fenced(proto::refusal::Fenced {
                 epoch: Some(current),
             }));
@@ -262,7 +262,7 @@ impl TestBackend {
     }
 
     async fn handoff_verb(&self, request: proto::HandoffRequest) -> Result<Answered<proto::HandoffReply>, Status> {
-        verbs::handoff(BOUND, request, |request| self.handoff(request)).await
+        verbs::handoff(BOUND, DecodedHandoff::try_from(&request)?, |predecessor| self.handoff(predecessor)).await
     }
 
     async fn hold_verb(&self, request: proto::HoldRequest) -> Result<Answered<proto::HoldReply>, Status> {
@@ -773,6 +773,19 @@ async fn adapter_handoff_initial_request_rejects_a_non_successor_epoch() {
             "adapter handoff did not claim the next epoch"
         );
     }
+}
+
+#[tokio::test]
+async fn adapter_handoff_checks_the_observed_epoch_against_the_decoded_predecessor() {
+    let request = DecodedHandoff::try_from(&proto::HandoffRequest {
+        database_id: to_wire(BOUND), from_epoch: Some(41), ..Default::default()
+    }).unwrap();
+    let error = verbs::handoff(BOUND, request, |predecessor| async move {
+        assert_eq!(predecessor, Some(WriterEpoch(41)));
+        Ok((WriterEpoch(42), proto::Handoff { cut: Some(cut(2)), epoch: 43, ..Default::default() }))
+    }).await.err().unwrap();
+    assert_eq!(error.code(), tonic::Code::Internal);
+    assert_eq!(error.message(), "adapter handoff did not claim the next epoch");
 }
 
 #[tokio::test]

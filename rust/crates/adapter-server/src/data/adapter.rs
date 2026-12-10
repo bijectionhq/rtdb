@@ -24,7 +24,7 @@ use crate::protocol::pages::{
 use crate::protocol::{
     ChangeFeedPort, DataSubmitError, database::to_wire, verbs, EraseStatus, FeedPage, FeedRead, Outcome, ReadStream,
     RowChangeResponse, SubmitResult, WriterBinding, anomaly_refusal, lower_data_submit,
-    proto::{self, HandoffRequest, SubmitRequest, refusal::Reason},
+    proto::{self, SubmitRequest, refusal::Reason},
     receipt_submit,
     interests::{Admission, InterestId, InterestIndex},
     verbs::WitnessAdvances,
@@ -1019,9 +1019,9 @@ impl WriteCall {
     /// head version the claim's seal installs. With `successor`, the deployment places that claim before the reply:
     /// the adapter client never chooses placement. The handoff stands whatever the claim's fate: a database whose
     /// successor never claims is woken again by the deployment's own timers.
-    async fn handoff_bound(&self, request: HandoffRequest, successor: Option<&HandToSuccessor>) -> Outcome<(WriterEpoch, proto::Handoff)> {
+    async fn handoff_bound(&self, predecessor: Option<WriterEpoch>, successor: Option<&HandToSuccessor>) -> Outcome<(WriterEpoch, proto::Handoff)> {
         let handed = self.attachment()
-            .adapter_handoff(request.from_epoch, &self.cancellation).await
+            .adapter_handoff(predecessor.map(|epoch| epoch.0), &self.cancellation).await
             .map_err(|error| refusal_of(&error))?;
         let next = handed.version.checked_add(1).ok_or(Reason::EpochExhausted(proto::Empty {}))?;
         if let Some(successor) = successor {
@@ -1029,7 +1029,7 @@ impl WriteCall {
         }
         Ok((WriterEpoch(handed.epoch), proto::Handoff {
             cut: Some(proto::Cut {
-                database_id: request.database_id.clone(),
+                database_id: to_wire(self.database_id()),
                 position: handed.cut.basis.position(),
                 time_micros: (handed.cut.basis.position() > 0).then_some(handed.cut.system_time.0),
             }),
@@ -1062,9 +1062,9 @@ impl WriteCall {
     }
 
     /// The writer handoff, and the deployment's placement of the successor's claim, if it places one.
-    pub(crate) async fn handoff(&self, request: HandoffRequest, successor: Option<&HandToSuccessor>) -> Outcome<(WriterEpoch, proto::Handoff)> {
+    pub(crate) async fn handoff(&self, predecessor: Option<WriterEpoch>, successor: Option<&HandToSuccessor>) -> Outcome<(WriterEpoch, proto::Handoff)> {
         self.bound_scope().await?;
-        self.handoff_bound(request, successor).await
+        self.handoff_bound(predecessor, successor).await
     }
 
     /// The feed hold: a history pin from the cursor's batch until the hold's `until`, named by the authenticated

@@ -57,7 +57,7 @@ use tonic_prost::ProstCodec;
 use tower::Service;
 
 use super::adapter::{AdapterIngress, Call, FeedPort, FollowerFanout, ReadCall, ReadIndexRouting, ReaderTarget, Reading, WriteCall, WriterPurpose, WriterTarget, publication_target};
-use super::decode::{DecodedChangesOpen, DecodedHold, DecodedRead, DecodedUnhold};
+use super::decode::{DecodedChangesOpen, DecodedHandoff, DecodedHold, DecodedRead, DecodedUnhold};
 use rtdb_adapter_api::typed::ReadAt;
 
 /// The largest request or reply message the service decodes or encodes.
@@ -859,7 +859,8 @@ impl DataService {
             DataRoutes::Pool(pool) => pool.successor.as_deref(),
             DataRoutes::Catalog => None,
         };
-        let handed = verbs::handoff(bound, body, |request| call.handoff(request, successor));
+        let request = DecodedHandoff::try_from(&body)?;
+        let handed = verbs::handoff(bound, request, |predecessor| call.handoff(predecessor, successor));
         let answered = run(&admitted, handed, RefusalEffect::MayHaveApplied).await??;
         self.check(&admitted, call.database(), RefusalEffect::MayHaveApplied)?;
         Ok(Response::new(answered.reply))
