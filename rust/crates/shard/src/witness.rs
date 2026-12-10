@@ -65,6 +65,7 @@ pub(crate) async fn ordered_witness_part(
     let refused = Mutex::new(None);
     let owns = owns_at(placement, shard, head, before, locate, &refused);
     let part = witness_part_for_tables(head, buffers, witness, scope, Use::Unchanged, &owns).await?;
+    drop(owns);
     match refused.into_inner().expect("the refusal lock is not poisoned") {
         Some(error) => Err(error),
         None => Ok(part),

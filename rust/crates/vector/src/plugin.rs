@@ -42,7 +42,7 @@ impl IndexSpec for VectorSpecCodec {
                 }
                 "method" => {
                     let Value::Utf8(name) = value else {
-                        return Err(Anomaly::from_code(crate::errors::METHOD, "Vector method option must be a string"));
+                        return Err(Anomaly::from_code(crate::errors::DEFINITION, "Vector method option must be a string"));
                     };
                     method = Method::parse(name)?;
                 }

@@ -82,7 +82,7 @@ pub fn shard_root_from(wire: &pb::ShardRoot) -> Result<ShardRoot> {
         places: wire.places.iter().map(place_range_from).collect::<Result<_>>()?,
         root: ObjectRef { name: ObjectName { space: ObjectSpace::from_bytes(space), seq: page.seq }, digest },
         frontier: Version(wire.frontier),
-        through: Lsn(wire.through),
+        through: rtdb_value::coord::Lsn(wire.through),
     })
 }
 

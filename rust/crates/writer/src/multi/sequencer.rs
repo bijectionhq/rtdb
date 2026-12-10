@@ -23,14 +23,14 @@ use rtdb_value::{error::{Anomaly, Result}, coord::Version, timestamp::Timestamp}
 
 /// How many versions one transaction takes: its own, and the adjacent one of a framed grant.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Slots {
+pub enum Slots {
     One,
     Framed,
 }
 
 impl Slots {
     /// The slots of a transaction that takes a terminal record, or does not.
-    pub(super) fn of(terminal: bool) -> Self {
+    pub fn of(terminal: bool) -> Self {
         if terminal { Self::Framed } else { Self::One }
     }
 
@@ -44,26 +44,26 @@ impl Slots {
 
 /// One arrived transaction's ask.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct GrantRequest {
+pub struct GrantRequest {
     /// The time the transaction's system time may not fall below: the writer's ordering clock sample (the store
     /// reading floor included) and a managed appointment's receiver time.
-    pub(super) floor: Timestamp,
+    pub floor: Timestamp,
     /// The time it asks for. Its observation is replaced by its batch's maximum floor.
-    pub(super) time: TimeReq,
+    pub time: TimeReq,
     /// The admitted window the transaction's instant must fall in (R55). The sequencer picks the instant, never the
     /// submission.
-    pub(super) window: TimeWindow,
-    pub(super) slots: Slots,
+    pub window: TimeWindow,
+    pub slots: Slots,
 }
 
 impl GrantRequest {
     /// The ask of a transaction that takes the observed time.
-    pub(super) fn observed(floor: Timestamp, terminal: bool) -> Self {
+    pub fn observed(floor: Timestamp, terminal: bool) -> Self {
         Self { floor, time: TimeReq::Observed(floor.0), window: TimeWindow::OPEN, slots: Slots::of(terminal) }
     }
 
     /// The ask of `request`, sampled at `floor`: every transaction takes the observed time, within its own window.
-    pub(super) fn of(request: &rtdb_tx::transact::GuardedWrite, floor: Timestamp, terminal: bool) -> Self {
+    pub fn of(request: &rtdb_tx::transact::GuardedWrite, floor: Timestamp, terminal: bool) -> Self {
         Self { window: TimeWindow::of(request), ..Self::observed(floor, terminal) }
     }
 }
@@ -71,34 +71,34 @@ impl GrantRequest {
 /// The database-wide state a grant follows. At N = 1 it is the home writer's own: its next log position, and the time
 /// of its pipeline's predecessor (`None` before the first transaction).
 #[derive(Clone, Copy)]
-pub(super) struct Predecessor {
-    pub(super) next_lsn: Lsn,
-    pub(super) time: Option<Timestamp>,
+pub struct Predecessor {
+    pub next_lsn: Lsn,
+    pub time: Option<Timestamp>,
 }
 
 /// One transaction's grant: `(v, v + 1?, t, shard, epoch, home epoch)`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct Grant {
-    pub(super) version: Version,
+pub struct Grant {
+    pub version: Version,
     /// `v + 1`, the version of the transaction's terminal record, when it takes one.
-    pub(super) terminal: Option<Version>,
-    pub(super) time: GrantedTime,
+    pub terminal: Option<Version>,
+    pub time: GrantedTime,
     /// Where the granted time sits against the transaction's window (R55): `Inside` where it has none, or the grant
     /// assigned no time. Anything else is the typed refusal the decision gives: no instant of the window is possible.
-    pub(super) fit: WindowFit,
-    pub(super) shard: ShardId,
-    pub(super) epoch: u64,
-    pub(super) home_epoch: WriterEpoch,
+    pub fit: WindowFit,
+    pub shard: ShardId,
+    pub epoch: u64,
+    pub home_epoch: WriterEpoch,
 }
 
 impl Grant {
     /// The frame the transaction is decided in: its version and its time.
-    pub(super) fn frame(self) -> Frame {
+    pub fn frame(self) -> Frame {
         Frame::at(self.version).granted(self.time)
     }
 
     /// The highest version the grant takes.
-    pub(super) fn last(self) -> Version {
+    pub fn last(self) -> Version {
         self.terminal.unwrap_or(self.version)
     }
 }
@@ -106,7 +106,7 @@ impl Grant {
 /// V6: the global records a grant may not pass. Home owns every global record and speculates past its own in-flight
 /// ones, so it has no gate; a grant to any other shard stops below the oldest uncommitted global record.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum GlobalGate {
+pub enum GlobalGate {
     /// The grant goes to the owner of every global record: home.
     Owner,
     /// The grant goes to another shard, which may take no version at or above the oldest uncommitted global record.
@@ -125,9 +125,9 @@ impl GlobalGate {
 
 /// The shard a grant goes to, under its epoch (V9).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct Seat {
-    pub(super) shard: ShardId,
-    pub(super) epoch: u64,
+pub struct Seat {
+    pub shard: ShardId,
+    pub epoch: u64,
 }
 
 /// How a grant's versions sit against the log positions of the frames that will hold them.
@@ -142,7 +142,7 @@ enum Line {
 }
 
 /// The home writer's sequencer. `last` is the highest version taken; Lsns stay with the writer's own counter.
-pub(super) struct Sequencer {
+pub struct Sequencer {
     last: Version,
     shard: ShardId,
     epoch: u64,
@@ -152,13 +152,13 @@ pub(super) struct Sequencer {
 impl Sequencer {
     /// Home's sequencer under the writer epoch `home_epoch`, which is also home's own shard epoch, resuming after
     /// `last`.
-    pub(super) fn home(home_epoch: WriterEpoch, last: Version) -> Self {
+    pub fn home(home_epoch: WriterEpoch, last: Version) -> Self {
         Self { last, shard: ShardId::HOME, epoch: home_epoch.0, home_epoch }
     }
 
     /// Grants `batch` in order, after `after`, without taking anything: a transaction takes its grant once its decision
     /// appends ([`Self::took`]), and at N = 1 a grant left untaken is granted again.
-    pub(super) fn grant(&self, stream: FrameCoordinates, after: Predecessor, gate: GlobalGate, batch: &[GrantRequest])
+    pub fn grant(&self, stream: FrameCoordinates, after: Predecessor, gate: GlobalGate, batch: &[GrantRequest])
         -> Result<Vec<Grant>>
     {
         self.grant_on(Line::Aligned, Seat { shard: self.shard, epoch: self.epoch }, stream, after, gate, batch)
@@ -168,17 +168,17 @@ impl Sequencer {
     /// anything: the first version is `max(last + 1, next Lsn + d)`, the rest follow contiguously, and no version is
     /// tied to a log position. The caller takes the grant as soon as it hands it out ([`Self::took`]), since another
     /// shard may take the next versions before this one appends.
-    pub(super) fn grant_to(&self, seat: Seat, stream: FrameCoordinates, after: Predecessor, gate: GlobalGate, batch: &[GrantRequest])
+    pub fn grant_to(&self, seat: Seat, stream: FrameCoordinates, after: Predecessor, gate: GlobalGate, batch: &[GrantRequest])
         -> Result<Vec<Grant>>
     {
         self.grant_on(Line::Multiplexed, seat, stream, after, gate, batch)
     }
 
     /// Home's writer epoch, which every grant names.
-    pub(super) fn home_epoch(&self) -> WriterEpoch { self.home_epoch }
+    pub fn home_epoch(&self) -> WriterEpoch { self.home_epoch }
 
     /// The highest version taken: every later grant lies above it.
-    pub(super) fn last(&self) -> Version { self.last }
+    pub fn last(&self) -> Version { self.last }
 
     fn grant_on(&self, line: Line, seat: Seat, stream: FrameCoordinates, after: Predecessor, gate: GlobalGate, batch: &[GrantRequest])
         -> Result<Vec<Grant>>
@@ -220,12 +220,12 @@ impl Sequencer {
     }
 
     /// Takes the versions through `last`, which the writer appended at.
-    pub(super) fn took(&mut self, last: Version) {
+    pub fn took(&mut self, last: Version) {
         self.last = self.last.max(last);
     }
 
     /// Resumes after `last`: the writer's state was rebuilt from the log, or a framed cross-shard grant's unused versions were freed.
-    pub(super) fn resume(&mut self, last: Version) {
+    pub fn resume(&mut self, last: Version) {
         self.last = last;
     }
 }

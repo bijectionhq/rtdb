@@ -255,12 +255,15 @@ impl Provider {
             size.checked_add(key.len())?.checked_add(value.expose().len())?.checked_add(2)
         }).and_then(|size| size.checked_mul(3)).ok_or_else(body_limit)?;
         let reservation = self.memory.reserve(capacity)?;
-        let mut encoder = url::form_urlencoded::Serializer::new(String::with_capacity(capacity));
-        for (key, value) in &fields { encoder.append_pair(key, value.expose()); }
+        let bytes = {
+            let mut encoder = url::form_urlencoded::Serializer::new(String::with_capacity(capacity));
+            for (key, value) in &fields { encoder.append_pair(key, value.expose()); }
+            zeroize::Zeroizing::new(encoder.finish().into_bytes())
+        };
         let mut request = request(destination.clone(), self.security.clone(), HttpMethod::Post);
         request.headers.push(("content-type".into(), "application/x-www-form-urlencoded".into()));
         request.body = bytes::Bytes::from_owner(FormBody {
-            bytes: zeroize::Zeroizing::new(encoder.finish().into_bytes()), _reservation: reservation,
+            bytes, _reservation: reservation,
         });
         JsonResponse::exchange(self.http.as_ref(), &self.memory, request).await
     }

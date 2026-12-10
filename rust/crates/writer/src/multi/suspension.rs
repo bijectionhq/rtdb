@@ -40,7 +40,7 @@ impl WriterCore {
 
     /// The scope check for a request of `kind`: every kind but [`rtdb_tx::request::RequestKind::Erasure`] is refused
     /// while the database is suspended ([`WriterAdmission::require_scope_for`]); the epoch is checked for every kind.
-    pub(super) async fn require_scope_admitting(
+    pub async fn require_scope_admitting(
         &self, writer_epoch: u64, pool: Option<&str>, kind: rtdb_tx::request::RequestKind,
     ) -> Result<()> {
         self.require_locally_clear()?;

@@ -189,10 +189,10 @@ impl Plane for ShardPlane {
         let reader = reads.readers.get(&shard).ok_or_else(not_serving)?;
         reader.fresh(None).await?;
         let head = reader.head().ok_or_else(not_serving)?;
-        let memory = Arc::clone(&core.options.memory);
+        let memory = Arc::clone(&core.options().memory);
         let mut admission = Admission::read(&memory)?;
         let state = TransactState::new(head, memory);
-        let receipt = read_until(state.head(), &core.buffers, &mut admission, first,
+        let receipt = read_until(state.head(), &core.buffers(), &mut admission, first,
             |set| state.anchored_tx_status(set, key, None, anchor)).await?.0;
         Ok(Some(receipt))
     }
@@ -217,7 +217,7 @@ impl Plane for ShardPlane {
 
     async fn cursor_cover(&self, core: &WriterCore, after: Version) -> Result<CursorCover> {
         let Some(sharded) = core.sharded() else { return Ok(CursorCover::local()) };
-        let source = SectionSource::new(Arc::clone(&core.buffers), Arc::clone(&core.options.memory));
+        let source = SectionSource::new(core.buffers(), Arc::clone(&core.options().memory));
         sharded.cover_cursor(&source, after).await
     }
 
@@ -375,8 +375,8 @@ pub(crate) async fn raise_floor_sharded(core: &mut WriterCore, requested: u64) -
     }
     let clamp = clamp.filter(|clamp| clamp.at < requested);
     let raised_to = clamp.map_or(requested, |clamp| clamp.at);
-    let in_force = rtdb_writer::flush::history_floor_in_force(&core.db_log.seat().ok_or_else(no_writer)?.log).await?;
-    let time = rtdb_fold_persisted::persisted::batch_time(&head, &core.buffers, raised_to).await?;
+    let in_force = rtdb_writer::flush::history_floor_in_force(&core.segment_log().seat().ok_or_else(no_writer)?.log).await?;
+    let time = rtdb_fold_persisted::persisted::batch_time(&head, &core.buffers(), raised_to).await?;
     if raised_to > in_force && head.meta.raised_floor().is_none_or(|raised| raised_to > raised.position) {
         let section = rtdb_value::schema::Framed::encode(&HistoryFloorRaised { position: Version(raised_to), time: time.0 })?
             .into_untyped();
@@ -387,7 +387,7 @@ pub(crate) async fn raise_floor_sharded(core: &mut WriterCore, requested: u64) -
     }
     let head = core.sharded().and_then(Sharded::home_head).ok_or_else(no_writer)?;
     if let Some(raised) = head.meta.raised_floor() {
-        let position = rtdb_fold_persisted::persisted::batch_written_at(&head, &core.buffers, raised.time).await?;
+        let position = rtdb_fold_persisted::persisted::batch_written_at(&head, &core.buffers(), raised.time).await?;
         let floor = RestorableFloor { position, time_micros: Some(raised.time.0) };
         let home_rose = core.flush_read().raise_restorable_floor_to(writer_epoch, floor).await?;
         let shards_rose = core.sharded_or_refuse()?.raise_shard_floors(Version(raised.position)).await?;
@@ -397,7 +397,7 @@ pub(crate) async fn raise_floor_sharded(core: &mut WriterCore, requested: u64) -
             core.sharded_or_refuse()?.flush_all().await?;
         }
     }
-    let log = &core.db_log.seat().ok_or_else(no_writer)?.log;
+    let log = &core.segment_log().seat().ok_or_else(no_writer)?.log;
     let observed = log.observe_head().await.map_err(rtdb_log::log_error)?;
     let history = rtdb_log::restorable_floor::RetainedHistory::from_head(&observed.head).map_err(rtdb_log::log_error)?;
     let floor = history.in_force;

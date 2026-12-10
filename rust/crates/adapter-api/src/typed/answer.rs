@@ -9,7 +9,8 @@ use rtdb_typed::{
 };
 use tonic::Status;
 
-use super::{self as typed_wire, SealedSectionCursor, invalid, proto, rows as typed_rows};
+use crate::typed as typed_wire;
+use super::{SealedSectionCursor, invalid, proto, rows as typed_rows};
 
 /// One answer with its sealed continuations, witness and recorded answer.
 #[derive(Clone, Debug, PartialEq, Eq)]

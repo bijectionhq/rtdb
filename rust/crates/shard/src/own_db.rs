@@ -343,22 +343,22 @@ pub trait OwnDbCore: Send + Sync {
 #[async_trait::async_trait]
 impl OwnDbCore for rtdb_writer::WriterCore {
     fn shard_databases(&self) -> Result<Arc<LogShardDatabases>> {
-        let seat = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
-        let protection = self.db_log.protection().ok_or_else(rtdb_log::no_writer)?;
+        let seat = self.segment_log().seat().ok_or_else(rtdb_log::no_writer)?;
+        let protection = self.segment_log().protection().ok_or_else(rtdb_log::no_writer)?;
         let monotonic = self.monotonic();
         // A standalone database (no hosted resolver) keeps every owner in its one pool.
         let owners = self.owner_pool_resolver().cloned().unwrap_or_else(|| Arc::new(seat.log.pool()));
         Ok(Arc::new(LogShardDatabases::new(
-            seat.log.clone(), owners, Arc::clone(&self.store), protection, Arc::new(move || monotonic.now().into_std()),
-            self.options.limits.unpublished_bytes,
+            seat.log.clone(), owners, Arc::clone(self.unit_store()), protection, Arc::new(move || monotonic.now().into_std()),
+            self.options().limits.unpublished_bytes,
         ).with_deadlines(self.shard_deadlines())))
     }
 
     fn shard_deadlines(&self) -> Option<super::DeadlineSink> {
-        let objects = self.options.row_deadline_store.clone()?;
+        let objects = self.options().row_deadline_store.clone()?;
         // Home's database is the one the pool knows the deadlines of every shard under (SHARD-v2 R4).
         Some(super::DeadlineSink::new(
-            objects, Arc::clone(&self.options.memory), self.options.due_reporter.clone(), rtdb_store::register::Db(self.db_log.database),
+            objects, Arc::clone(&self.options().memory), self.options().due_reporter.clone(), rtdb_store::register::Db(self.segment_log().database),
         ))
     }
 }

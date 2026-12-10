@@ -72,7 +72,7 @@ impl Pool {
             match response {
                 Ok(response) => return Ok((lease, response)),
                 Err(mut error) => {
-                    request = error.take_message().ok_or_else(|| transport_error(format!("HTTP request failed: {error}")))?;
+                    request = error.take_message().ok_or_else(|| transport_error(format!("HTTP request failed: {}", error.error())))?;
                 }
             }
         }

@@ -1,6 +1,7 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use crate::catalog::CatalogTrie;
+use crate::live::LiveTable;
 use crate::snapshot::Snapshot;
 use super::{StoredEvent, StoredOperation};
 use crate::snapshot::{ReadBasis, hides_stored_event, masked_stored_event, unit_mask_column};

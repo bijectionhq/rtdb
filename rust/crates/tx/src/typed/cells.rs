@@ -13,6 +13,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_format::{SystemColumn, event::{StoredEvent, StoredOperation}};
+use rtdb_index::derive::{cover, uncovered};
 use rtdb_value::{
     coord::Cut as Basis,
     decimal_text::DecimalValue,

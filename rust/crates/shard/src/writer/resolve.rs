@@ -181,7 +181,7 @@ impl ShardWriter {
         self.check_grant(&grant)?;
         let buffers = Arc::clone(&self.buffers);
         let memory = Arc::clone(self.pipeline.durable().memory());
-        let peers = cross::peer_context(self.peers.as_ref(), &self.port, self.shard, grant.version, grant.time.ok(), memory);
+        let peers = cross::peer_context(self.peers.as_ref(), &self.port, self.shard, grant.version, grant.time.ok(), memory, std::collections::BTreeSet::from([self.shard]));
         let kernel = Request::Resolve(resolution.clone());
         let claims = VerifiedClaims::default();
         let context = rtdb_tx::decide::DecisionContext::for_kernel(grant.frame(), grant.witnessed_lo, Timestamp::MIN, &claims);

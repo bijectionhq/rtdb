@@ -97,9 +97,12 @@ pub const ROW_DEADLINE_FRAME: Code = Code::new("rtdb.adapter/row-deadline-frame"
 pub const ROW_DEADLINE_TIMER: Code = Code::new("rtdb.cell/row-deadline-timer", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const SEAL_UNAVAILABLE: Code =
     Code::new("rtdb.adapter/seal-unavailable", Kind::Unavailable(UnavailableKind::Unavailable));
-pub const SHARD_LATE: Code = Code::new("rtdb.shard/late", Kind::Conflict(ConflictKind::ShardLate));
-pub const SHARD_STALE: Code = Code::new("rtdb.shard/stale", Kind::Conflict(ConflictKind::ShardStale));
-pub const SHARD_UNSUPPORTED: Code = Code::new("rtdb.shard/unsupported", Kind::Unsupported(UnsupportedKind::Unsupported));
+pub const SHARD_LATE_NAME: &str = "rtdb.shard/late";
+pub const SHARD_LATE: Code = Code::new(SHARD_LATE_NAME, Kind::Conflict(ConflictKind::ShardLate));
+pub const SHARD_STALE_NAME: &str = "rtdb.shard/stale";
+pub const SHARD_STALE: Code = Code::new(SHARD_STALE_NAME, Kind::Conflict(ConflictKind::ShardStale));
+pub const SHARD_UNSUPPORTED_NAME: &str = "rtdb.shard/unsupported";
+pub const SHARD_UNSUPPORTED: Code = Code::new(SHARD_UNSUPPORTED_NAME, Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const SUBMIT_UNSEALED: Code = Code::new("rtdb.adapter/submit-unsealed", Kind::Fault(FaultKind::Internal));
 pub const SUSPENDED: Code = Code::new(rtdb_value::error::SUSPENDED, Kind::Conflict(ConflictKind::Suspended));
 /// A record past a suspension's fence commits more than erasure: a bug, which pages through

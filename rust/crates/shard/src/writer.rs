@@ -605,7 +605,7 @@ impl ShardWriter {
 
     /// The staging ground of the operation the runtime runs now, refused where none was supplied.
     pub(crate) fn staging_ground(&self) -> Result<rtdb_writer::publication::StagingGround> {
-        self.staging.clone().ok_or_else(|| Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED,
+        self.staging.clone().ok_or_else(|| Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED,
             "No staging ground was supplied to this shard writer for the operation it runs"))
     }
 

@@ -153,7 +153,7 @@ impl Home {
                 };
                 let leased = state.own.lease.map_or(0, |lease| lease.reservation);
                 if state.reservations.sequence() < leased {
-                    let cut = state.meta.cut();
+                    let cut = state.meta.head();
                     let database = cut.basis.database_id();
                     let incarnation = state.meta.incarnation_at(cut.basis.position());
                     let lapsed = state.reservations.lapse(now);
@@ -252,7 +252,7 @@ impl Home {
     /// does not hold (it lapsed, or was ended already) changes nothing.
     pub fn finish_turn(&self, ticket: &Ticket) {
         let mut state = self.lock();
-        if state.meta.cut().basis.database_id() != ticket.database() {
+        if state.meta.head().basis.database_id() != ticket.database() {
             return;
         }
         let live = state.reservations.book.len();
@@ -271,7 +271,7 @@ impl Home {
     pub fn turns_changed(&self) -> watch::Receiver<u64> { self.lock().reservations.changed.subscribe() }
 
     /// The database this home orders reservations of.
-    pub fn database_id(&self) -> [u8; 16] { self.lock().meta.cut().basis.database_id() }
+    pub fn database_id(&self) -> [u8; 16] { self.lock().meta.head().basis.database_id() }
 
     /// The newest reservation sequence home issued.
     pub fn reservation_sequence(&self) -> u64 { self.lock().reservations.sequence() }

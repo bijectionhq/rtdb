@@ -57,7 +57,7 @@ impl super::WriterCore {
 
 use super::{writer::{TransactionOrder, Writes, WriteView}, Role, seat::SeatLifecycle};
 
-pub(super) fn fenced(current: Option<u64>) -> Anomaly {
+pub fn fenced(current: Option<u64>) -> Anomaly {
     let error = Anomaly::from_code(crate::errors::FENCED, "The adapter writer binding was superseded");
     match current {
         Some(epoch) => error.with_context("epoch", epoch.into()),
@@ -190,7 +190,7 @@ impl WriteView<'_> {
     /// A submit is one frame of a group's batch: the batch's seal holds its position, `previous_last < position <= last`,
     /// and the frame's inclusion proof opens it under that seal. It is the Exact evidence a read at the submit's cut
     /// returns ([`Self::cut_evidence`]), so a reply and a later read carry the same seal and frame.
-    pub(super) async fn adapter_exact_seal(&self, receipt: &Receipt) -> Result<Option<SealedFrame>> {
+    pub async fn adapter_exact_seal(&self, receipt: &Receipt) -> Result<Option<SealedFrame>> {
         if !matches!(receipt.adapter, Some(adapter::Evidence::Applied { .. })) {
             return Ok(None);
         }

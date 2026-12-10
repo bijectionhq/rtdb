@@ -162,7 +162,7 @@ impl MergeCore for rtdb_writer::WriterCore {
         let placement = state.transactions.head().meta.shard_placement().clone();
         // Home's log read through the follower's seat, which appends nothing.
         let log = super::SegmentHomeLog::new(
-            self.db_log.clone(), rtdb_value::coord::WriterEpoch(0), state.head,
+            self.segment_log().clone(), rtdb_value::coord::WriterEpoch(0), state.head,
         )?;
         let everything = Version(u64::MAX);
         // Every `Place` of home's stream, so each fence is found whatever `after` is.

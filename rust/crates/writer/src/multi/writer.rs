@@ -61,7 +61,7 @@ use super::{
 
 const SUBMISSION_QUEUE_CAPACITY: usize = 64;
 
-pub(super) const FEATURES: &[&str] = &[LINEARIZABLE, TIMED_TRANSACT, TRANSACT_REQUIRES, RELATIVE_VALID_TIME, PHYSICAL_ERASURE, COUNT_RANGE_CONSTRAINT, GROUPED_COUNT_CONSTRAINT, "row-visibility",
+pub const FEATURES: &[&str] = &[LINEARIZABLE, TIMED_TRANSACT, TRANSACT_REQUIRES, RELATIVE_VALID_TIME, PHYSICAL_ERASURE, COUNT_RANGE_CONSTRAINT, GROUPED_COUNT_CONSTRAINT, "row-visibility",
     rtdb_tx::transaction_api::RANKED_INDEX_DECLARATIONS];
 pub(super) const SCOPED_FEATURES: &[&str] = &[LINEARIZABLE, TIMED_TRANSACT, TRANSACT_REQUIRES, PHYSICAL_ERASURE, "row-visibility"];
 pub type Reply<T> = oneshot::Sender<Result<T>>;
@@ -106,7 +106,7 @@ enum Control {
     FenceForMove(Reply<Lsn>),
 }
 
-struct Scope {
+pub struct Scope {
     labels: LabelScope,
     namespace: [u8; 32],
     visibility: DecisionVisibility,
@@ -1491,7 +1491,7 @@ fn census_fence_advanced() -> Anomaly {
     Anomaly::from_code(crate::errors::READ_FENCE, "The census read fence advanced past the batch's commit time; retry")
 }
 
-pub(super) fn record_min_commit_ts(record: &Record, sections: &rtdb_history::Entry) -> Option<Timestamp> {
+pub fn record_min_commit_ts(record: &Record, sections: &rtdb_history::Entry) -> Option<Timestamp> {
     if let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(sections).ok().flatten() {
         return Some(tx.commit_ts());
     }
@@ -2399,7 +2399,7 @@ impl Planned {
 }
 
 /// Prefetches the first-round keys of `request` within its admission and decides; a decision that names more keys prefetches them at the same cut and decides again (§2.5).
-pub(super) async fn resolve_rounds(
+pub async fn resolve_rounds(
     pipeline: &mut SpeculativeHead,
     buffers: &Arc<BufferPool>,
     request: &GuardedWrite,
@@ -2412,7 +2412,7 @@ pub(super) async fn resolve_rounds(
     resolve_prefetched(pipeline, head, buffers, keys, admission, decide).await
 }
 
-pub(super) async fn resolve_prefetched(
+pub async fn resolve_prefetched(
     pipeline: &mut SpeculativeHead,
     head: HeadState,
     buffers: &Arc<BufferPool>,
@@ -2682,7 +2682,7 @@ impl Writes<'_> {
             let unlogged = erase_ledger::unlogged_punctures(
                 self.database.store.as_ref(), &self.database.options.domain, issuer, *member,
             ).await?;
-            if unlogged.contains(&erased_at.0) {
+            if unlogged.contains(erased_at.0) {
                 return Err(Anomaly::from_code(rtdb_index::errors::STAGED_INDEX_UNCOVERED,
                     "The erase has not settled a shard database's stored router model"));
             }
@@ -2712,7 +2712,7 @@ impl Writes<'_> {
         let (_, subjects) = erase_ledger::subjects(store, domain, database, erased_at.0).await?;
         let unlogged = erase_ledger::unlogged_punctures(store, domain, database, database).await?;
         if !subjects.versions_of(&router_models_table()).is_some_and(|models| models.contains_key(&model))
-            || unlogged.contains(&erased_at.0)
+            || unlogged.contains(erased_at.0)
         {
             return Err(Anomaly::from_code(rtdb_index::errors::STAGED_INDEX_UNCOVERED, "The erase has not settled the router's stored model"));
         }
@@ -3399,7 +3399,7 @@ impl WriteView<'_> {
 }
 
 impl Writes<'_> {
-    pub(super) fn install_writer(&mut self, writer_epoch: AppendAuthority) -> Result<()> {
+    pub fn install_writer(&mut self, writer_epoch: AppendAuthority) -> Result<()> {
         let state = self.database.state();
         let sequencer = Sequencer::home(writer_epoch.epoch, state.stream.version(state.head)?);
         let next = next(state.head)?;
@@ -3691,7 +3691,7 @@ impl WriteView<'_> {
     }
 }
 
-pub(super) fn into_tx_decision(decision: SpeculationDecision) -> Result<Decision> {
+pub fn into_tx_decision(decision: SpeculationDecision) -> Result<Decision> {
     match decision {
         SpeculationDecision::Answer(receipt) => Ok(Decision::Answer(receipt)),
         SpeculationDecision::NotYet { retry_after } => Ok(Decision::NotYet { retry_after }),
@@ -3739,7 +3739,7 @@ fn reload_writer_fold(sections: &rtdb_history::Entry) -> bool {
         || sections.section(<rtdb_fold_persisted::sections::LineageMask as rtdb_value::schema::Schema>::NAME).is_some()
 }
 
-pub(super) fn receipt_for(receipts: Vec<Receipt>, position: u64, key: &[u8]) -> Result<Receipt> {
+pub fn receipt_for(receipts: Vec<Receipt>, position: u64, key: &[u8]) -> Result<Receipt> {
     receipts
         .into_iter()
         .find(|receipt| receipt.basis.position() == position && receipt.key == key)
@@ -3756,7 +3756,7 @@ pub(super) fn order_error(message: &str) -> Anomaly {
     Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, message)
 }
 
-pub(crate) fn pipeline_closed() -> Anomaly {
+pub fn pipeline_closed() -> Anomaly {
     Anomaly::from_code(
         crate::errors::WRITE_PIPELINE_CLOSED,
         "The database write pipeline is closed",
@@ -3853,7 +3853,7 @@ pub(super) fn transact_kind(request: &GuardedWrite) -> RequestKind {
 /// The request kind a granted transaction's scope is checked as: the erasure kind only for a transaction that is
 /// erasure by its own operations ([`transact_kind`]) under a grant that carries erase rights; every other granted
 /// transaction is [`RequestKind::Write`], refused while the database is suspended. The epoch is checked either way.
-pub(crate) fn granted_kind(request: &GuardedWrite, erases: bool) -> RequestKind {
+pub fn granted_kind(request: &GuardedWrite, erases: bool) -> RequestKind {
     match transact_kind(request) {
         RequestKind::Erasure if erases => RequestKind::Erasure,
         _ => RequestKind::Write,

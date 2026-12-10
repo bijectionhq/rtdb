@@ -687,7 +687,7 @@ impl Sharded {
                     Err(error) => return Err(error),
                 };
                 let Some(time) = self.home.cut_time(at) else { continue };
-                let sample = rtdb_value::coord::TimedCut { basis: rtdb_value::coord::Cut::new(writer.head().cut().database_id(), at.0), system_time: time };
+                let sample = rtdb_value::coord::TimedCut { basis: rtdb_value::coord::Cut::new(writer.head().cut().basis.database_id(), at.0), system_time: time };
                 let record = match super::anchor_sample(&reads.placement, *shard, &cut, sample, &writer.head().meta, &key, &name, place) {
                     Ok(record) => record,
                     Err(error) if error.code.name == rtdb_writer::errors::INCOMPLETE.name => continue,
@@ -1262,7 +1262,7 @@ pub trait ShardedCore: Send + Sync {
     /// A submission over no placed table keeps its `Home` anchor, and a definition, a drop and an erase are global
     /// records (V6') that stay at `Home`: one that also writes another shard's place is refused
     /// [`GLOBAL_MIXED`](rtdb_tx::errors::GLOBAL_MIXED) (§5).
-    fn anchor_typed(&self, mut transact: GuardedWrite) -> Result<GuardedWrite>;
+    fn anchor_typed(&self, transact: GuardedWrite) -> Result<GuardedWrite>;
     /// Writes the ledger entry the erase by unit `receipt` acknowledges, arms its family-resolution due from the entry
     /// and raises the issuer's masking mark (SHARD-v2 R5c), as the unsharded writer does before it answers an erase, so
     /// every family member's resolution is driven by the due and not only by its next batch or flush. Home folds the
@@ -1345,11 +1345,11 @@ impl ShardedCore for WriterCore {
 
     async fn edit_sharded_census(&mut self, declaration: rtdb_format::census::CensusRegister) -> Result<()> {
         let epoch = self.authority()?;
-        let buffers = Arc::clone(&self.buffers);
-        let memory = Arc::clone(&self.options.memory);
+        let buffers = self.buffers();
+        let memory = Arc::clone(&self.options().memory);
         let publication = self.flush_read().publications_under(epoch).publication();
-        let names = self.catalogs.lineage_keys.object_names().clone();
-        let store = Arc::clone(&self.store);
+        let names = self.catalogs().lineage_keys.object_names().clone();
+        let store = Arc::clone(self.unit_store());
         let time = self.commit_time().await?;
         let sharded = self.sharded_or_refuse()?;
         sharded.rest().await?;
@@ -1392,9 +1392,9 @@ impl ShardedCore for WriterCore {
     ) -> Result<()> {
         let epoch = self.authority()?;
         let publication = self.flush_read().publications_under(epoch).publication();
-        let names = self.catalogs.lineage_keys.object_names().clone();
-        let store = Arc::clone(&self.store);
-        let buffers = Arc::clone(&self.buffers);
+        let names = self.catalogs().lineage_keys.object_names().clone();
+        let store = Arc::clone(self.unit_store());
+        let buffers = self.buffers();
         let time = self.commit_time().await?;
         let sharded = self.sharded_or_refuse()?;
         sharded.rest().await?;
@@ -1435,11 +1435,11 @@ impl ShardedCore for WriterCore {
         let databases = self.shard_databases()?;
         let log = databases.reader(stream.database()).await?;
         // Home's log read through a seat that appends nothing.
-        let source = SegmentHomeLog::new(self.db_log.clone(), rtdb_value::coord::WriterEpoch(0), end)?;
+        let source = SegmentHomeLog::new(self.segment_log().clone(), rtdb_value::coord::WriterEpoch(0), end)?;
         let frames = own_tail(log.as_ref(), shard, listed.frontier, through).await?;
         let globals = super::topology::global_records(&source, listed.frontier, through).await?;
-        let mut state = TransactState::new(head, Arc::clone(&self.options.memory));
-        super::fold_exact(&mut state, &self.buffers, &frames, &globals, through, shard).await?;
+        let mut state = TransactState::new(head, Arc::clone(&self.options().memory));
+        super::fold_exact(&mut state, &self.buffers(), &frames, &globals, through, shard).await?;
         let last = frames.last().map_or(listed.frontier, |frame| frame.version.max(listed.frontier));
         Ok((state.head().clone(), last))
     }
@@ -1456,21 +1456,21 @@ impl ShardedCore for WriterCore {
         let (home, log, mut home_writer, factory) = runtime.into_parts();
         let family = Arc::clone(factory.family());
         // Home's own frames count toward its own `U` like any shard's (SHARD-v2 §2).
-        let home_gate = Arc::new(UnpublishedGate::new(Arc::clone(&home) as Arc<dyn ShardPort>, self.options.limits.unpublished_bytes));
+        let home_gate = Arc::new(UnpublishedGate::new(Arc::clone(&home) as Arc<dyn ShardPort>, self.options().limits.unpublished_bytes));
         home_writer.submit_through(Arc::clone(&home_gate) as Arc<dyn ShardPort>);
-        let flush = CatalogFlush::new(self.options.database, Arc::clone(&home), publications, Arc::clone(&self.options.memory), chain);
+        let flush = CatalogFlush::new(self.options().database, Arc::clone(&home), publications, Arc::clone(&self.options().memory), chain);
         let mut sharded = Sharded {
-            database: self.options.database, home: Arc::clone(&home), log, factory, gates: Mutex::new(BTreeMap::from([(ShardId::HOME, home_gate)])), flush,
+            database: self.options().database, home: Arc::clone(&home), log, factory, gates: Mutex::new(BTreeMap::from([(ShardId::HOME, home_gate)])), flush,
             writers: BTreeMap::from([(ShardId::HOME, home_writer)]), staging: None, queues: BTreeMap::new(), lanes: BTreeMap::new(),
             routes: Arc::new(Routes::new(Arc::clone(&home))), due: home.roots_due(),
             roots: BTreeMap::new(), born: BTreeMap::new(), policy: None,
-            memory: Arc::clone(&self.options.memory), arming: self.arming_clock(), limits: self.options.limits,
+            memory: Arc::clone(&self.options().memory), arming: self.arming_clock(), limits: self.options().limits,
             own: databases, own_ports: BTreeMap::new(), trimmed: BTreeMap::new(), endpoint: std::sync::OnceLock::new(),
             node: config.node.clone(), serving: config.serving.clone(), front: None,
             seat_intents: config.seat_intents.clone(), seat_candidates: config.seat_candidates.clone(), _failover: None,
         };
         // The shards' flushes mask under the ledgers as last read; every later refresh hands them the new reading.
-        sharded.erasures(self.erasure_reader.current(), self.erasure_reader.read_mark());
+        sharded.erasures(self.erasure_reader().current(), self.erasure_reader().read_mark());
         sharded.flush.fence_family(family);
         let placement = home.placement();
         if placement.own_streams().next().is_some() {
@@ -1513,7 +1513,7 @@ impl ShardedCore for WriterCore {
             let head = match &listed {
                 Some(root) => home_head.shard_root_head(root).await?,
                 None => {
-                    let empty = rtdb_fold_persisted::catalog::roots::empty(self.options.database, &self.catalogs);
+                    let empty = rtdb_fold_persisted::catalog::roots::empty(self.options().database, self.catalogs());
                     let catalog = empty.catalog().with_catalog_id(shard_catalog_id(home_head.catalog().database_id(), shard));
                     empty.with_catalog(Arc::new(catalog))
                 }
@@ -1524,7 +1524,7 @@ impl ShardedCore for WriterCore {
             let frames = own_tail(log.as_ref(), shard, frontier, Version(u64::MAX)).await?;
             let globals = super::topology::global_records(sharded.log.as_ref(), frontier, globals_through).await?;
             let port = Arc::new(OwnLogPort::new(shard, Arc::clone(&home), Arc::clone(&databases), database, log));
-            let durable = TransactState::new(head, Arc::clone(&self.options.memory));
+            let durable = TransactState::new(head, Arc::clone(&self.options().memory));
             let parts = sharded.own_parts(shard, epoch, durable, frontier, &port)?;
             let mut writer = ShardWriter::new(parts)?;
             if let Some(root) = &listed {
@@ -1553,7 +1553,7 @@ impl ShardedCore for WriterCore {
             sharded.own_ports.insert(shard, port);
         }
         if let Err(error) = dispose_prepared(&home, databases.as_ref()).await {
-            tracing::warn!(code = %error.code, database = %self.options.database,
+            tracing::warn!(code = %error.code, database = %self.options().database,
                 "A shard database home prepared and never placed was not disposed of; the next wake tries again");
         }
         home.beacon().await
@@ -1753,7 +1753,7 @@ impl ShardedCore for WriterCore {
             Err(error) => Err(error),
         };
         if let Err(error) = result {
-            tracing::warn!(code = %error.code, database = %self.options.database,
+            tracing::warn!(code = %error.code, database = %self.options().database,
                 "Home's log was not trimmed below its root; the next flush round tries again");
         }
     }
@@ -1761,7 +1761,7 @@ impl ShardedCore for WriterCore {
     async fn publish_home_checkpoint(&mut self, epoch: rtdb_writer::AppendAuthority) -> Result<()> {
         self.refresh().await?;
         let Some((_, newest)) = self.state().root_publishes.clone() else { return Ok(()) };
-        let covered = rtdb_fold_persisted::placed_roots::newest_checkpoint(self.store.as_ref(), self.options.database).await?
+        let covered = rtdb_fold_persisted::placed_roots::newest_checkpoint(self.unit_store().as_ref(), self.options().database).await?
             .is_some_and(|checkpoint| checkpoint.through >= newest.at);
         if covered {
             return Ok(());
@@ -1788,11 +1788,11 @@ impl ShardedCore for WriterCore {
             self.erasure_work().masked_under(&mark);
         }
         if let Err(error) = self.erasure_work().cover_unrooted().await {
-            tracing::error!(code = %error.code, database = %self.options.database,
+            tracing::error!(code = %error.code, database = %self.options().database,
                 "An erase newer than the versions a root holds could not be run for it");
         }
         if let Err(error) = self.shard_punctures().await {
-            tracing::warn!(code = %error.code, database = %self.options.database,
+            tracing::warn!(code = %error.code, database = %self.options().database,
                 "The punctures of the chain's erase jobs were not logged; the next root logs them");
         }
     }
@@ -1801,7 +1801,7 @@ impl ShardedCore for WriterCore {
         let ancestors = self.state().transactions.head().meta.ancestors().iter()
             .map(|ancestor| uuid::Uuid::from_bytes(ancestor.database_id)).collect();
         let chain = self.chain_of(ancestors).await?;
-        let (store, domain, database) = (Arc::clone(&self.store), self.options.domain.clone(), self.options.database);
+        let (store, domain, database) = (Arc::clone(self.unit_store()), self.options().domain.clone(), self.options().database);
         for issuer in chain {
             for erase in rtdb_fold_persisted::ledger::erase_ledger::unlogged_punctures(store.as_ref(), &domain, issuer, database).await? {
                 let section = Framed::encode(&Punctured {
@@ -1850,8 +1850,8 @@ impl ShardedCore for WriterCore {
     }
 
     async fn merge_shard_remote(&mut self, shard: ShardId) -> Result<Version> {
-        let memory = Arc::clone(&self.options.memory);
-        let buffers = Arc::clone(&self.buffers);
+        let memory = Arc::clone(&self.options().memory);
+        let buffers = self.buffers();
         let sharded = self.sharded_or_refuse()?;
         if shard == ShardId::HOME || sharded.writers.contains_key(&shard) || sharded.lanes.contains_key(&shard) {
             return Err(invalid("A merge driven from home is of a shard whose writer runs on another node"));
@@ -1892,7 +1892,7 @@ impl ShardedCore for WriterCore {
     }
 
     async fn park_shards(&mut self) -> Result<Parked> {
-        let writer_epoch = self.seat.epoch.ok_or_else(rtdb_log::no_writer)?;
+        let writer_epoch = self.seated_authority().ok_or_else(rtdb_log::no_writer)?;
         // Resolved while the shard runtime runs: once it is dropped, the merged head parks at one stream, which resolves
         // nothing while the database is configured for shards, and refuses a park that owes a resolution.
         if self.is_sharded() {

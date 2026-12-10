@@ -261,7 +261,7 @@ pub fn committed_routers(
             let id = router_key(generation.id())?;
             let expected = snapshot.iids(&models_table).of(&EntityId::String(id.clone()));
             if masked.contains(&router_section_identity(expected)) { return Ok(None); }
-            let (model_iid, cells) = admitted.get(id.as_str()).ok_or_else(invalid_router_record)?;
+            let (model_iid, cells) = admitted.get(id.as_str()).ok_or_else(invalid_record)?;
             if masked.contains(&router_section_identity(*model_iid)) { return Ok(None); }
             let model = decode_model(cells)?;
             let calibration = decode_calibration(cells, &model)?;

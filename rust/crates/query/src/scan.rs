@@ -236,7 +236,7 @@ pub async fn evaluate_fragment_retained(context: Arc<QueryContext>, fragment: &S
             fragment,
             &memory,
             &context.cancellation,
-            || open_fragment(snapshot.clone(), Arc::clone(&database.storage), fragment, execution),
+            || open_fragment(partition.snapshot().clone(), Arc::clone(&database.storage), fragment, execution),
         )
         .await
     };

@@ -346,7 +346,7 @@ impl WriteView<'_> {
 /// refusal as still needed there means the key was not deleted: the record this attempt made is withdrawn, since a resume
 /// would delete `K_S` on its strength, and the drop answers `StillNeeded`. A record an earlier attempt left stays pending
 /// for the resume to finish, as that attempt may have sent the key deletion.
-pub(super) async fn drop_journalled_segment(
+pub async fn drop_journalled_segment(
     store: &rtdb_unit_store::unit_store::UnitStore, log: &DatabaseLog, segment: &SegmentRef, end: Lsn,
     coverage: &logkeeper_contract::Checkpoint,
 ) -> std::result::Result<rtdb_log::segment_log::DropDisposition, rtdb_log::segment_log::DropCoveredError> {

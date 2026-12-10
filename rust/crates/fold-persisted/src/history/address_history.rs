@@ -28,15 +28,17 @@ impl RowAddressHistory {
     }
 
     pub(crate) fn trim_below(&mut self, floor: Version) {
-        while let Some((&version, _)) = self.0.get_min() {
-            if version >= floor { break; }
+        while let Some((version, _)) = self.0.get_min() {
+            if *version >= floor { break; }
+            let version = *version;
             self.0.remove(&version);
         }
     }
 
     pub(crate) fn rewind(&mut self, cap: Version) {
-        while let Some((&version, _)) = self.0.get_max() {
-            if version <= cap { break; }
+        while let Some((version, _)) = self.0.get_max() {
+            if *version <= cap { break; }
+            let version = *version;
             self.0.remove(&version);
         }
     }

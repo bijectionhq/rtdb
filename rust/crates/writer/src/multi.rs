@@ -268,6 +268,7 @@ impl Speculation {
             version,
             terminal: None,
             time: self.pipeline.assign_witnessed_time(witnessed),
+            fit: rtdb_tx::time_window::WindowFit::Inside,
             shard: rtdb_format::log_record::shard::ShardId::HOME,
             epoch: self.writer_epoch.epoch.0,
             home_epoch: self.writer_epoch.epoch,
@@ -325,6 +326,29 @@ pub struct WriterCore {
 }
 
 impl WriterCore {
+    pub fn options(&self) -> &MultiOptions { &self.options }
+
+    pub fn segment_log(&self) -> &SegmentLog { &self.db_log }
+
+    pub fn unit_store(&self) -> &Arc<UnitStore> { &self.store }
+
+    pub fn catalogs(&self) -> &Catalogs { &self.catalogs }
+
+    pub fn erasure_reader(&self) -> &Arc<rtdb_fold_persisted::ledger::erase_ledger::ErasureReader> {
+        &self.erasure_reader
+    }
+
+    pub fn unpublished_budget(&self) -> &Arc<UnpublishedBudget> { &self.write_state.unpublished }
+
+    pub fn start_sharded_reads(&mut self) {
+        self.write_state.writer = None;
+        if let Some(state) = self.seat.health.ready_mut() {
+            state.read_sharded();
+        }
+    }
+
+    pub fn seated_authority(&self) -> Option<AppendAuthority> { self.seat.epoch }
+
     /// A database over `db_log`, built from `options`' separate ports. It only reads until [`crate::SeatLifecycle::open_writer`] seats it.
     pub(crate) fn open(
         options: MultiOptions,
@@ -745,12 +769,12 @@ impl WriterCore {
         self.seat.health.prefix().map(|state| state.floor)
     }
 
-    fn state(&self) -> &Committed {
+    pub fn state(&self) -> &Committed {
         self.seat.health.prefix()
             .expect("operation requires a recovered prefix")
     }
 
-    fn durable_transactions(&self) -> &TransactState {
+    pub fn durable_transactions(&self) -> &TransactState {
         let replay = &self.state().transactions;
         self.write_state.writer
             .as_ref()
@@ -760,7 +784,7 @@ impl WriterCore {
     }
 
     #[track_caller]
-    fn authority(&self) -> Result<AppendAuthority> {
+    pub fn authority(&self) -> Result<AppendAuthority> {
         self.require_locally_clear()?;
         if let Some(writer) = self.write_state.writer.as_ref().filter(|writer| !writer.recovering) {
             return Ok(writer.writer_epoch);
@@ -792,14 +816,14 @@ impl WriterCore {
 
     /// Keeper-witnessed time, asked after this call began: an after-T judgement needs `lower() >= T`, a before-T one
     /// `upper() < T`.
-    async fn keeper_time(&self) -> Result<rtdb_log::Witnessed> {
+    pub async fn keeper_time(&self) -> Result<rtdb_log::Witnessed> {
         let keepers = self.keeper_time_source().ok_or_else(no_writer)?;
         keepers.witness(rtdb_log::time::fresh_nonce()).await
     }
 
     /// The database followed by its lineage chain through `ancestors`, nearest first, declared losses included, read
     /// from the domain's objects.
-    pub(crate) async fn chain_of(&self, ancestors: Vec<Uuid>) -> Result<Vec<Uuid>> {
+    pub async fn chain_of(&self, ancestors: Vec<Uuid>) -> Result<Vec<Uuid>> {
         rtdb_maintenance::jobs::lineage_chain(self.options.domain_objects.as_ref(), self.options.database, ancestors).await
     }
 
@@ -824,7 +848,7 @@ impl WriterCore {
     }
 
     /// Keeper-witnessed commit timestamp for the next batch, monotonic across census moments and the durable read fence.
-    pub(super) async fn commit_time(&self) -> Result<Timestamp> {
+    pub async fn commit_time(&self) -> Result<Timestamp> {
         let witnessed = self.keeper_time().await?.upper();
         self.commit_time_at(witnessed).await
     }

@@ -16,7 +16,7 @@ use rtdb_value::{
 
 use rtdb_fold_persisted::persisted::history::basis_retired;
 
-use super::{fork::{ForkHistory, Forks}, plane::{CursorCover, CursorPinOrder}};
+use super::{fork::{ForkHistory, Forks}, plane::CursorPinOrder};
 
 impl Forks<'_> {
     /// Admits or advances a cursor pin on the writer's ordered cut line, and has the shard runtime hold it on every owner
@@ -28,7 +28,7 @@ impl Forks<'_> {
         // trim, a floor raise or a handoff between the record and its hold cannot take the history it names.
         let (CursorPinCommand::Enroll { after } | CursorPinCommand::Acknowledge { after, .. }) = command;
         let cover = self.database.plane().cursor_cover(self.database, after).await?;
-        let grant = self.order_cursor_pin(&name, command, &cover).await?;
+        let grant = self.order_cursor_pin(&name, command, cover.certified, cover.time).await?;
         let ordered = match command {
             CursorPinCommand::Enroll { after } => CursorPinOrder::Enroll { enrollment: grant.enrollment, after, window: grant.window },
             CursorPinCommand::Acknowledge { enrollment, after } => CursorPinOrder::Acknowledge { enrollment, after },
@@ -39,7 +39,9 @@ impl Forks<'_> {
     }
 
     /// The writer's ordered record of a cursor pin, the part of [`Forks::update_cursor_pin`] every database shares.
-    async fn order_cursor_pin(&mut self, name: &str, command: CursorPinCommand, cover: &CursorCover) -> Result<CursorPinGrant> {
+    async fn order_cursor_pin(
+        &mut self, name: &str, command: CursorPinCommand, certified: Option<rtdb_value::coord::Version>, covered_time: Option<Timestamp>,
+    ) -> Result<CursorPinGrant> {
         let name = name.to_owned();
         self.database.refresh().await?;
         self.database.require_admitted(rtdb_tx::request::RequestKind::Write)?;
@@ -79,12 +81,12 @@ impl Forks<'_> {
         let floor = RestorableFloor::from_head(&log.head().await.map_err(log_error)?).map_err(log_error)?;
         // A version only a remote owner holds is bounded by the retained certified cut the runtime vouched for, never by this head's own
         // position; its time is the version line's time there, resolved across the owners (R62).
-        let newest = cover.certified.map_or(head.cut().basis.position(), |certified| certified.0);
+        let newest = certified.map_or(head.cut().basis.position(), |certified| certified.0);
         if after.0 < floor.position || after.0 > newest {
             return Err(basis_retired());
         }
         let time = if after.0 == 0 { None } else {
-            match cover.time {
+            match covered_time {
                 Some(time) => Some(time),
                 None => Some(self.database.fork_history().basis_time(Basis::new(self.database.database_id(), after.0)).await?),
             }

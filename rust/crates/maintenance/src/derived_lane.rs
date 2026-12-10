@@ -408,7 +408,7 @@ pub async fn build_derived_job(
     let store = Arc::new(store.with_read_context(&read_ctx));
     let owner_events = read_owner_events(job, &snapshot, &store, &memory, cancellation).await?;
     let stager = TempDirStager::new()?;
-    let built = EntityHistoryBuilder.build(None, &owner_events, &stager, cancellation).await?;
+    let built = DerivedBuilder::build(&EntityHistoryBuilder, None, &owner_events, &stager, cancellation).await?;
 
     // Publish only while `over` still matches this database's resolved view of the owner (X8''', X8'''').
     let current = snapshots.snapshot();

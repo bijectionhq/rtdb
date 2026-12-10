@@ -24,22 +24,22 @@ use super::{Role, WriterCore};
 
 /// Reads the wall in microseconds, to arm a timer and bound what a pass nominates; no decision reads it (SHARD-v2 §6). A
 /// shard holds this reading and never the wall clock itself.
-pub(in crate::multi) type ArmingClock = Arc<dyn Fn() -> i64 + Send + Sync>;
+pub type ArmingClock = Arc<dyn Fn() -> i64 + Send + Sync>;
 
 impl WriterCore {
     /// The arming clock of the shards this writer runs: this node's wall.
-    pub(in crate::multi) fn arming_clock(&self) -> ArmingClock {
+    pub fn arming_clock(&self) -> ArmingClock {
         let wall = Arc::clone(&self.options.wall);
         Arc::new(move || wall.now().as_micros())
     }
 }
 
 /// Delay before retrying a failed seek/append or checking a keeper clock behind the local wall clock.
-pub(in crate::multi) const CLOCK_RETRY_MICROS: i64 = 1_000_000;
+pub const CLOCK_RETRY_MICROS: i64 = 1_000_000;
 
 /// The expiry index and inclusive lower bound of the next seek within it.
 #[derive(Clone)]
-pub(in crate::multi) struct Cursor {
+pub struct Cursor {
     index: TableRef,
     from: Vec<u8>,
 }
@@ -53,16 +53,16 @@ impl Cursor {
 
 /// The pass's cutoff stays fixed across pages, so busy places cannot extend its range indefinitely.
 #[derive(Clone)]
-pub(in crate::multi) struct Scan {
-    pub(in crate::multi) cursor: Option<Cursor>,
-    pub(in crate::multi) through: i64,
-    pub(in crate::multi) next_expiry: Option<i64>,
-    pub(in crate::multi) basis: u64,
-    pub(in crate::multi) revisit: bool,
+pub struct Scan {
+    pub cursor: Option<Cursor>,
+    pub through: i64,
+    pub next_expiry: Option<i64>,
+    pub basis: u64,
+    pub revisit: bool,
 }
 
 #[derive(Default)]
-pub(in crate::multi) enum Work {
+pub enum Work {
     #[default]
     Inspect,
     Scan(Scan),
@@ -73,15 +73,15 @@ pub(in crate::multi) enum Work {
 
 /// Passive state, confined to the writer. A cold head begins another inspection on wake.
 #[derive(Default)]
-pub(in crate::multi) struct Schedule {
-    pub(in crate::multi) work: Work,
-    pub(in crate::multi) retry_at: Option<i64>,
+pub struct Schedule {
+    pub work: Work,
+    pub retry_at: Option<i64>,
 }
 
 impl Schedule {
     /// When the next sweep is due: the earliest future expiry the last complete pass found, while the head and the
     /// placement map are the ones it found it at, and otherwise now, to inspect again.
-    pub(in crate::multi) fn due(&self, basis: u64, placement: u64, inspect_at: i64) -> Option<i64> {
+    pub fn due(&self, basis: u64, placement: u64, inspect_at: i64) -> Option<i64> {
         match self.work {
             Work::Armed { basis: checked, placement: seen, next_expiry } if basis == checked && placement == seen => next_expiry,
             Work::Inspect | Work::Scan(_) | Work::Armed { .. } => Some(inspect_at),
@@ -89,26 +89,26 @@ impl Schedule {
     }
 
     /// Begins another inspection: a place moved to or from the writer, or a successor took over its seat.
-    pub(in crate::multi) fn invalidate(&mut self) {
+    pub fn invalidate(&mut self) {
         self.work = Work::Inspect;
         self.retry_at = None;
     }
 
     /// The delay before the sweep due at `at`, no sooner than a retry the writer deferred to.
-    pub(in crate::multi) fn delay(&self, at: i64, now: i64) -> Duration {
+    pub fn delay(&self, at: i64, now: i64) -> Duration {
         let at = self.retry_at.map_or(at, |retry| at.max(retry));
         Duration::from_micros(at.saturating_sub(now).max(0) as u64)
     }
 }
 
-pub(in crate::multi) enum Step {
+pub enum Step {
     Page { after: Cursor, entries: Vec<ExpiryEntry> },
     Place { after: Cursor, next_expiry: i64 },
     Skip(Cursor),
     End,
 }
 
-pub(in crate::multi) fn expiry_indexes(head: &HeadState) -> impl Iterator<Item = &TableRef> {
+pub fn expiry_indexes(head: &HeadState) -> impl Iterator<Item = &TableRef> {
     let snapshot = head.snapshot();
     head.meta.tables(head.cut().basis)
         .map(|(table, _)| table)
@@ -214,7 +214,7 @@ impl WriterCore {
 /// place's earliest future expiry, or a place or an index skipped. A shard passes the places it owns at its cut, so its
 /// pass seeks and iterates its cursor over those places alone (SHARD-v2 R11); `owns` judges a place under the typed table
 /// whose expiry index is scanned, since the table's placement locates it.
-pub(in crate::multi) async fn expiry_step(
+pub async fn expiry_step(
     head: &HeadState, buffers: &Arc<BufferPool>, memory: &Arc<rtdb_budget::memory::MemoryBudget>, scan: &Scan,
     owns: &(dyn Fn(&TableRef, &[u8]) -> bool + Sync),
 ) -> Result<Step> {
@@ -285,6 +285,6 @@ async fn expiry_keys(
     }).collect()
 }
 
-pub(in crate::multi) fn sweep_error(message: impl Into<String>) -> Anomaly {
+pub fn sweep_error(message: impl Into<String>) -> Anomaly {
     Anomaly::from_code(crate::errors::EXPIRY_SWEEP, message)
 }

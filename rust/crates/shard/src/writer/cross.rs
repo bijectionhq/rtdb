@@ -730,7 +730,9 @@ impl ShardWriter {
     ) -> Vec<Result<Receipt>> {
         // The spend of `U` of the transaction and the writes that may share its append is held in this owner's block first (SHARD-v2 R59).
         if let Err(error) = self.hold_quota_for(neighbours.iter().map(|neighbour| &*neighbour.transact).chain([&*ready.transact])).await {
-            return neighbours.iter().map(|_| Err(error.clone())).chain([Err(error)]).collect();
+            let mut results = vec![Err(error.clone()); neighbours.len()];
+            results.push(Err(error));
+            return results;
         }
         let mut replies = self.transact_cross_after_once(neighbours, ready, participants).await;
         // A neighbour decided in the shared append whose spend of an escrowed bound moved a row another shard holds runs again
@@ -774,7 +776,9 @@ impl ShardWriter {
                 self.uncertain |= !is_definite(&error);
                 if !is_definite(&error) {
                     // Whether the append landed is unknown, for the writes as for the transaction.
-                    return neighbours.iter().map(|_| Err(error.clone())).chain([Err(error)]).collect();
+                    let mut results = vec![Err(error.clone()); neighbours.len()];
+            results.push(Err(error));
+            return results;
                 }
                 // Refused definitely: nothing of the append landed and their versions were released. The writes run as
                 // the batch they were, then the transaction retries as it would alone.

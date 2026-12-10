@@ -30,7 +30,7 @@ impl WriterCore {
 
 impl ErasureWork<'_> {
     /// Records that versions masked under `mark` now sit in this database's files, unrooted until its next publish.
-    pub(crate) fn masked_under(&mut self, mark: &rtdb_fold_core::erasure::LedgerMark) {
+    pub fn masked_under(&mut self, mark: &rtdb_fold_core::erasure::LedgerMark) {
         self.database.flush_cut.unrooted = Some(match self.database.flush_cut.unrooted.take() {
             Some(unrooted) => unrooted.earliest(mark),
             None => mark.clone(),
@@ -43,7 +43,7 @@ impl ErasureWork<'_> {
     ///
     /// An issuer whose run fails gets an Erasure due item, due now, so that its job runs again without waiting for the
     /// issuer's own next pass; where none can be armed, the mark is kept for this writer's next root.
-    pub(crate) async fn cover_unrooted(&mut self) -> Result<()> {
+    pub async fn cover_unrooted(&mut self) -> Result<()> {
         let Some(mark) = self.database.flush_cut.unrooted.take() else { return Ok(()) };
         let ancestors = self.database.state().transactions.head().meta.ancestors().iter()
             .map(|ancestor| Uuid::from_bytes(ancestor.database_id)).collect();
@@ -83,7 +83,7 @@ impl ErasureWork<'_> {
 
     /// [`Self::refresh_ledgers`], reading every ancestor's masking mark afresh: what a flush cut, a root and a due
     /// item's pass read, so that no object written holds a version an acknowledged erase hides.
-    pub(crate) async fn refresh_ledgers_now(&mut self) -> Result<()> {
+    pub async fn refresh_ledgers_now(&mut self) -> Result<()> {
         self.refresh_ledgers_reading(rtdb_fold_persisted::ledger::erase_ledger::AncestorMarks::Fresh).await
     }
 
@@ -108,7 +108,7 @@ impl ErasureWork<'_> {
     /// before the resolution is ordered before it in its log, so the resolution erases what it landed; one decided
     /// after it is refused by the closure. Without a writer, nothing: the next writer resolves before it decides or
     /// serves a fresh read.
-    pub(crate) async fn resolve_family_erasures(&mut self) -> Result<()> {
+    pub async fn resolve_family_erasures(&mut self) -> Result<()> {
         if self.database.write_state.writer.is_none() || self.database.erasure_reader.current().unresolved().is_empty() {
             return Ok(());
         }
@@ -142,7 +142,7 @@ impl ErasureWork<'_> {
     /// Refuses a flush of this database while its chain holds a family erase its own ledger has not resolved: the
     /// versions of its own history carrying the erase's units are not purged by a resolution yet. No read consults it: a
     /// read applies the committed family mask directly (SHARD-v2 R52). The refusal is retryable.
-    pub(crate) fn require_family_resolved(&self) -> Result<()> {
+    pub fn require_family_resolved(&self) -> Result<()> {
         if self.database.erasure_reader.current().unresolved().is_empty() { return Ok(()); }
         Err(Anomaly::from_code(crate::errors::FAMILY_ERASE_UNRESOLVED,
             "This database has not yet resolved an erase by unit its fork family's root issued"))
@@ -188,7 +188,7 @@ impl ErasureWork<'_> {
 
     /// Writes any owed erase ledger entry, publishes its keys, advances the masking mark, and refreshes the ledgers
     /// before acknowledging or opening writes; repeatable.
-    pub(super) async fn finish_owed_erasure(&mut self) -> Result<()> {
+    pub async fn finish_owed_erasure(&mut self) -> Result<()> {
         Box::pin(async move {
             let Some(position) = self.database.state().transactions.owed_notice().map(|owed| owed.at().0) else {
                 return Ok(());
@@ -224,7 +224,7 @@ impl ErasureWork<'_> {
 }
 
 impl ErasureView<'_> {
-    pub(super) async fn admit_erase_ancestry(
+    pub async fn admit_erase_ancestry(
         &self, request: &rtdb_tx::transact::GuardedWrite,
     ) -> Result<rtdb_tx::transact::GuardedWrite> {
         use logkeeper_contract::{EndCause, Head, Refusal};
@@ -388,7 +388,7 @@ impl ErasureView<'_> {
 
     /// `head` reading under the lineage erasures as last read, and re-reading its ancestors' masking once afresh for a
     /// key they do not explain.
-    pub(super) fn masked(&self, head: &HeadState) -> HeadState {
+    pub fn masked(&self, head: &HeadState) -> HeadState {
         let head = head.with_lineage_erasures(self.database.erasure_reader.current());
         let Some(ledgers) = self.database.erasure_reader.read_mark() else { return head };
         head.with_erasure_reader(
@@ -463,7 +463,7 @@ impl ErasureView<'_> {
     /// Reports this database's current [`crate::due::DueSet`] to Pass C's [`crate::due::DueReporter`].
     /// A failure is logged as an incident rather than the caller's error: the commit is durable and
     /// the next reclaim pass or control-plane tend reports again.
-    pub(super) async fn report_due(&self) {
+    pub async fn report_due(&self) {
         let Some(reporter) = self.database.options.due_reporter.clone() else { return };
         let reported = match self.due_report(false, crate::due::Disposition::Serving).await {
             Ok((position, set)) => reporter.report(self.database.options.database, position, &set).await,

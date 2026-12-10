@@ -199,7 +199,7 @@ impl ShardWriter {
             return Ok(());
         }
         let fold = SystemOrigin::Fold { from: u64::from(from.0), to: u64::from(self.shard.0), bounds };
-        self.moved(self.system_xact(fold).await?)
+        let outcome = self.system_xact(fold).await?;        self.moved(outcome)
     }
 
     /// The bounds this shard holds a block of: what a merge names for the receiver to fold, read before the `Place` ends it.
@@ -220,12 +220,12 @@ impl ShardWriter {
             .map(|block| block.bound).collect::<BTreeSet<_>>().into_iter().collect();
         if !declared.is_empty() {
             let fold = SystemOrigin::Fold { from: owner, to: owner, bounds: declared };
-            self.moved(self.system_xact(fold).await?)?;
+            let outcome = self.system_xact(fold).await?;            self.moved(outcome)?;
         }
         if held.iter().any(|block| block.owner == owner && block.bound == quota) {
             let max = self.unpublished.limits().unpublished_bytes;
             let reclaim = SystemOrigin::Reclaim { bound: RuntimeBound::UnpublishedBytes, max, owner, held: self.unpublished.unpublished() };
-            self.moved(self.system_xact(reclaim).await?)?;
+            let outcome = self.system_xact(reclaim).await?;            self.moved(outcome)?;
             self.take_quota_block().await?;
         }
         Ok(())
@@ -245,7 +245,7 @@ impl ShardWriter {
         });
         for (owner, bounds) in absent {
             let fold = SystemOrigin::Fold { from: owner, to: u64::from(ShardId::HOME.0), bounds };
-            self.moved(self.system_xact(fold).await?)?;
+            let outcome = self.system_xact(fold).await?;            self.moved(outcome)?;
         }
         Ok(())
     }

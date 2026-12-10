@@ -461,7 +461,7 @@ impl MemoryDeadlines {
     /// The slots of the rows `holds` names, as a handoff of those places carries them (SHARD-v2 R12).
     pub fn moved(&self, holds: &dyn Fn(&RowAddress) -> bool) -> BTreeMap<RowAddress, rtdb_history::row_deadline::Slots> {
         let slots = self.slots.lock().unwrap_or_else(|error| error.into_inner());
-        let mut carried = BTreeMap::new();
+        let mut carried = BTreeMap::<RowAddress, rtdb_history::row_deadline::Slots>::new();
         for ((table, row_key, role), armed) in slots.iter() {
             let row = RowAddress { table: table.clone(), row_key: row_key.clone() };
             if !holds(&row) { continue; }

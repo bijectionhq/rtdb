@@ -1747,8 +1747,10 @@ impl Home {
         for ((_, reply), bound) in accepted.into_iter().zip(bounds) {
             drop(reply.send(Ok(bound)));
         }
-        for (shard, place) in adopted {
-            self.adopted_places_landed(shard, vec![place]);
+        if let Some(home) = self.this.upgrade() {
+            for (shard, place) in adopted {
+                home.adopted_places_landed(shard, vec![place]);
+            }
         }
         self.resume_deferred(resumed);
     })

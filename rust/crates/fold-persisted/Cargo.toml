@@ -37,6 +37,7 @@ imbl.workspace = true
 bytes.workspace = true
 sha2.workspace = true
 serde.workspace = true
+serde_json.workspace = true
 tracing.workspace = true
 logkeeper-contract.workspace = true
 rtdb-log.workspace = true
@@ -57,7 +58,6 @@ sha2.workspace = true
 logkeeper-testkit.workspace = true
 arrow-array.workspace = true
 arrow-schema.workspace = true
-serde_json.workspace = true
 tokio.workspace = true
 
 [lints]

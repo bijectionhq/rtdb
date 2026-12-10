@@ -143,11 +143,12 @@ async fn bind(
     ScanAdmission::require_table(&context.catalog, scan)?;
     let table = &scan.table.name.table;
     let database = context.catalog.database(&scan.table.name.database)?;
-    let mut owners = database.partitions().iter().filter(|partition| {
+    let owns_table = |partition: &Partition| {
         let placement = partition.snapshot().placement(table);
         partition.share().of_table(placement).is_some()
-    }).peekable();
-    let first = *owners.peek().ok_or_else(|| section_missing(table))?;
+    };
+    let first = database.partitions().iter().find(|partition| owns_table(partition))
+        .ok_or_else(|| section_missing(table))?;
     first.require_pinned(table)?;
     let (declaration, ordinal) = first.declarations(table).into_iter()
         .filter(|declaration| declaration.kind == SEARCH_KIND)
@@ -169,7 +170,8 @@ async fn bind(
     let mut epoch_eligible = matches!(scan.system_time, TemporalFilter::Default)
         && matches!(scan.valid_time, TemporalFilter::Default)
         && !visibility.requires_inspection(label_column.is_some());
-    for owner in owners {
+    for owner in database.partitions() {
+        if !owns_table(owner) { continue; }
         owner.require_pinned(table)?;
         let read = owner.read();
         if owner.cut() != first.cut() || read.snapshot().label_column(table) != label_column

@@ -28,6 +28,7 @@ use {
 };
 use rtdb_fold_persisted::{catalog::Admission, persisted::{ReadKey, ReadSet, prefetch}};
 use rtdb_format::event::StoredOperation;
+use rtdb_tx::typed::derive::RowHistories;
 use rtdb_tx::{
     request::Request,
     transact::{Decision, Receipt},

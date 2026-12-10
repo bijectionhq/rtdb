@@ -206,7 +206,7 @@ impl DbHead {
     /// The record's removal and its payload-free summary take effect at one cut.
     pub fn keep_total_count(&self, table: &TableRef, place: &[u8], projection: [u8; 32], count: u64, floor: Timestamp) -> Result<Self> {
         let definition = self.table(table).ok_or_else(|| Anomaly::from_code(
-            rtdb_fold_core::errors::CORRUPT_SECTION, "A kept count names no table generation",
+            rtdb_index::errors::CORRUPT_SECTION, "A kept count names no table generation",
         ))?;
         let section = SectionKey { table: table.clone(), identity: projection, generation: definition.generation };
         let key = (section, place.to_vec(), self.head().system_time);
@@ -393,7 +393,7 @@ fn compact_folded_place(kept: &mut Map<(SectionKey, Vec<u8>, Timestamp), u64>, s
 }
 
 fn kept_count_overflow() -> Anomaly {
-    Anomaly::from_code(rtdb_fold_core::errors::CORRUPT_SECTION, "A kept count exceeds its section's count domain")
+    Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "A kept count exceeds its section's count domain")
 }
 
 impl Erasure {

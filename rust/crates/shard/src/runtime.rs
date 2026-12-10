@@ -103,7 +103,7 @@ pub trait RuntimeCore: Send + Sync {
 #[async_trait::async_trait]
 impl RuntimeCore for WriterCore {
     fn shard_runtime(&mut self) -> Result<ShardRuntime> {
-        let shards = self.options.shards;
+        let shards = self.options().shards;
         if shards.get() == 1 {
             return Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED, "A database of one shard runs today's writer and no shard runtime"));
         }
@@ -124,8 +124,8 @@ impl RuntimeCore for WriterCore {
         // Home's own state holds the newest time of its stream; a shard opened later reports its own
         // (`Home::raise_time`), so home resumes above the log's maximum `(v, t)` (SHARD-v1 §5).
         let resume = HomeResume { stream: home_stream, ..HomeResume::after(last, Some(durable.head().cut().system_time)) };
-        let mut segment = SegmentHomeLog::new(self.db_log.clone(), epoch, head)?
-            .with_census_fence_reader(self.options.census_fence_reader.clone());
+        let mut segment = SegmentHomeLog::new(self.segment_log().clone(), epoch, head)?
+            .with_census_fence_reader(self.options().census_fence_reader.clone());
         if let Some(deadlines) = self.shard_deadlines() {
             segment = segment.with_deadlines(deadlines);
         }
@@ -133,19 +133,19 @@ impl RuntimeCore for WriterCore {
         // Home's epoch is the writer epoch it was seated under: a reseated writer's is the next.
         let home = Home::resuming(Arc::clone(&log) as Arc<dyn HomeLog>, stream, epoch, meta, resume)?;
         let claims: Arc<dyn ClaimOpener> = Arc::new(TokenClaims {
-            database_id: self.options.database,
-            keys: Arc::clone(&self.tokens),
+            database_id: self.options().database,
+            keys: self.token_keys(),
         });
         // Production shard grants derive system time strictly from keeper-witnessed bounds (`Home::grant_for`),
         // never from a local wall clock.
         let clock: Arc<dyn Fn() -> Timestamp + Send + Sync> = Arc::new(|| Timestamp::MIN);
         let family = FamilyClosure::over(
-            Arc::clone(&self.erasure_reader), Arc::clone(&self.options.domain_objects), self.options.database, self.options.erase_ledger_bytes,
+            Arc::clone(self.erasure_reader()), Arc::clone(&self.options().domain_objects), self.options().database, self.options().erase_ledger_bytes,
         );
         let home_writer = ShardWriter::new(ShardWriterParts {
             shard: ShardId::HOME, epoch: epoch.0, home_epoch: epoch, durable,
-            unpublished: Arc::clone(&self.write_state.unpublished),
-            buffers: Arc::clone(&self.buffers),
+            unpublished: Arc::clone(self.unpublished_budget()),
+            buffers: self.buffers(),
             port: Arc::clone(&home) as Arc<dyn ShardPort>,
             claims: Arc::clone(&claims),
             clock: Arc::clone(&clock),
@@ -153,13 +153,10 @@ impl RuntimeCore for WriterCore {
             family: Arc::clone(&family),
         })?;
         // From here home is the one appender of the log.
-        self.write_state.writer = None;
-        if let Some(state) = self.seat.health.ready_mut() {
-            state.read_sharded();
-        }
+        self.start_sharded_reads();
         let factory = ShardFactory {
-            home: Arc::clone(&home), shards, buffers: Arc::clone(&self.buffers), clock, claims, family,
-            legal_erasure_bound: self.options.legal_erasure_bound,
+            home: Arc::clone(&home), shards, buffers: self.buffers(), clock, claims, family,
+            legal_erasure_bound: self.options().legal_erasure_bound,
         };
         Ok(ShardRuntime { home, log, home_writer, factory })
     }

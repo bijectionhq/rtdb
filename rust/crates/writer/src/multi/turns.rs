@@ -110,7 +110,7 @@ impl super::WriterCore {
     pub fn local_turns(&self) -> Arc<dyn TurnAuthority> {
         let head = self.head();
         let cut = head.cut();
-        let incarnation = head.incarnation_at(cut.basis.position());
+        let incarnation = head.meta.incarnation_at(cut.basis.position());
         let wall = Arc::clone(&self.options.wall);
         let witnessed = self.db_log.seat().map(|seat| Arc::clone(&seat.witnessed));
         let clock: TurnClock = Arc::new(move || {

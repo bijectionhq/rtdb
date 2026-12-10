@@ -23,7 +23,7 @@ use sha2::{Digest, Sha256};
 
 mod adapter_resolve;
 pub use adapter_resolve::{
-    ADAPTER_RECEIPT_RETENTION, Owns, OwnsTablePlace, WitnessPart, adapter_receipt_retention, judge_unchanged_witness_parts,
+    ADAPTER_RECEIPT_RETENTION, OwnsTablePlace, WitnessPart, adapter_receipt_retention, judge_unchanged_witness_parts,
     judge_witness_parts, live_witness, witness_part, witness_part_for_tables,
 };
 pub use rtdb_index::footprint::Use;
@@ -992,7 +992,7 @@ impl ResolvedTransact {
         {
             return Err(invalid_record());
         }
-        let sections = self.appended.get_or_insert_with(|| MetadataSections { routed: true, ..MetadataSections::default() });
+        let sections = self.appended.get_or_insert_with(|| MetadataSections::routed(None, None, None));
         sections.text_erase = Some(evidence);
         Ok(self)
     }
@@ -1137,9 +1137,8 @@ impl ResolvedTransact {
         // commit (SHARD-v2 R61): a share and an adopted copy hold the original positions, never receipts a partial staging re-derives.
         let row_addresses = self.row_addresses().and_then(|addresses| addresses.retaining(|row| owns.cell(row.cell)));
         // The text section retains only complete places. Other sections are rebuilt over the receiving stream's catalog.
-        let appended = (text_writes.is_some() || text_erase.is_some() || row_addresses.is_some()).then_some(MetadataSections {
-            text_erase, text_writes, row_addresses, routed: true, ..MetadataSections::default()
-        });
+        let appended = (text_writes.is_some() || text_erase.is_some() || row_addresses.is_some())
+            .then(|| MetadataSections::routed(text_erase, text_writes, row_addresses));
         // The receipt row lies at its anchor's cell: the first cell of its anchor place (SHARD-v2 R57 §3).
         let receipt_elsewhere = self.receipt_elsewhere || !owns.cell(self.anchor().anchor_cell());
         Ok(Self { effects, receipt_elsewhere, appended, ..self.clone() })

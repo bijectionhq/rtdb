@@ -42,10 +42,10 @@ use rtdb_log::segment_log::next;
 /// The window a root cut's `Collect` due item is rounded up to.
 
 /// The catalog page codec an `RootPublish` names.
-pub(crate) const CATALOG_CODEC: u64 = 1;
+pub const CATALOG_CODEC: u64 = 1;
 
 /// How many times a root is cut again because an erase entry naming a table it sketches landed while it was written.
-pub(super) const DROP_ATTEMPTS: usize = 4;
+pub const DROP_ATTEMPTS: usize = 4;
 
 /// What a root covers: a flush cut's `FlushCut`, with the fold metadata frozen there, or the head as it stands.
 #[derive(Clone)]
@@ -131,17 +131,17 @@ pub struct Publication {
 
 /// Passive: where a writer's publications seal their objects: a new keyring of the database's fork family each.
 #[derive(Clone)]
-pub(crate) struct Publications {
+pub struct Publications {
     units: LineageStore,
     tag: UploadTag,
 }
 
 impl Publications {
     /// The publications of `units` sealed under `tag`.
-    pub(crate) fn sealed(units: LineageStore, tag: UploadTag) -> Self { Self { units, tag } }
+    pub fn sealed(units: LineageStore, tag: UploadTag) -> Self { Self { units, tag } }
 
     /// A new publication, whose keyring is created at its first upload.
-    pub(crate) fn publication(&self) -> Publication {
+    pub fn publication(&self) -> Publication {
         let (keys, store) = self.units.publication(self.tag.clone());
         Publication { store, keys }
     }
@@ -726,7 +726,7 @@ impl FlushWriter<'_> {
     /// Drops each rolled segment the newest root's checkpoint covers: nothing reads the log below the newest root, since
     /// a Store watch reads its changes from the roots and the fold. Log retention alone: collection protects only the
     /// newest root's files (IDEAL §1).
-    pub(super) async fn drop_covered_segments(&mut self, writer_epoch: AppendAuthority) -> Result<()> {
+    pub async fn drop_covered_segments(&mut self, writer_epoch: AppendAuthority) -> Result<()> {
         self.database.require_authority(writer_epoch)?;
         let seat = self.database.db_log.seat().ok_or_else(no_writer)?;
         let coverage = rtdb_fold_persisted::placed_roots::newest_checkpoint(self.database.store.as_ref(), self.database.options.database).await?;
@@ -805,14 +805,14 @@ impl FlushWriter<'_> {
 
 /// The restorable floor in force on `log`'s head, which a root published now records as its `writer_history_floor`:
 /// no restore can reinstate a cut below it, so each retained root names the history it still answers for.
-pub(super) async fn history_floor_in_force(log: &rtdb_log::DatabaseLog) -> Result<u64> {
+pub async fn history_floor_in_force(log: &rtdb_log::DatabaseLog) -> Result<u64> {
     let observed = log.observe_head().await.map_err(rtdb_log::log_error)?;
     Ok(rtdb_log::restorable_floor::RestorableFloor::from_head(&observed.head).map_err(rtdb_log::log_error)?.position)
 }
 
 /// Raises the restorable floor on `log`'s head to `floor` (monotone: a floor at or below the one in force changes
 /// nothing) and returns whether it rose. The head annex is raised before any prefix below it can be retired.
-pub(super) async fn raise_log_floor(log: &rtdb_log::DatabaseLog, floor: rtdb_log::restorable_floor::RestorableFloor) -> Result<bool> {
+pub async fn raise_log_floor(log: &rtdb_log::DatabaseLog, floor: rtdb_log::restorable_floor::RestorableFloor) -> Result<bool> {
     let observed = log.observe_head().await.map_err(rtdb_log::log_error)?;
     let before = rtdb_log::restorable_floor::RestorableFloor::from_head(&observed.head).map_err(rtdb_log::log_error)?.position;
     log.raise_restorable_floor(observed, floor).await.map_err(rtdb_log::write_error)?;
@@ -847,7 +847,7 @@ impl FlushRead<'_> {
     /// Raises home's own database's restorable floor to `floor`, a floor a history floor raise computed over the
     /// shards' version line (SHARD-v2 R1 at N > 1): the checks of [`Self::advance_restorable_floor`] without its
     /// projection from the window. Returns whether it rose.
-    pub(super) async fn raise_restorable_floor_to(
+    pub async fn raise_restorable_floor_to(
         &self, writer_epoch: AppendAuthority, floor: rtdb_log::restorable_floor::RestorableFloor,
     ) -> Result<bool> {
         let seat = self.database.db_log.seat().ok_or_else(no_writer)?;
@@ -977,7 +977,7 @@ impl FlushRead<'_> {
         }
     }
 
-    pub(super) async fn report_collection(&self) -> Result<()> {
+    pub async fn report_collection(&self) -> Result<()> {
         let Some(reporter) = self.database.options.due_reporter.clone() else { return Ok(()) };
         let (position, set) = self.database.erasure().due_report(true, Disposition::Serving).await?;
         reporter.report(self.database.options.database, position, &set).await
@@ -1010,7 +1010,7 @@ impl FlushRead<'_> {
     /// beacon at `through` fold no state (its `RootPublish` is the last), so the root's state is the same at the group's
     /// committed batch end `end`, where the log checkpoints (a checkpoint describes a committed batch end), and the
     /// object carries that checkpoint as its basis.
-    pub(super) async fn put_root_object_at(&self, writer_epoch: AppendAuthority, root_publish: RootPublish, depth: u32, end: Lsn) -> Result<()> {
+    pub async fn put_root_object_at(&self, writer_epoch: AppendAuthority, root_publish: RootPublish, depth: u32, end: Lsn) -> Result<()> {
         let through = Lsn(root_publish.through.0);
         debug_assert!(end.0 == through.0 + 1, "only the `RootPublish` follows the beacon the root names, and it folds no state");
         let last_masking = self.last_masking().await?.min(through);
@@ -1024,13 +1024,13 @@ impl FlushRead<'_> {
 
     /// Where this writer's publications seal their objects: in the database's fork family, tagged with its writer epoch.
     /// A database seated under no writer epoch has no publications (Pass L invariant 11): refused `rtdb/no-writer`.
-    pub(super) fn publications(&self) -> Result<Publications> {
+    pub fn publications(&self) -> Result<Publications> {
         Ok(self.publications_under(self.database.seat.epoch.ok_or_else(no_writer)?))
     }
 
     /// Like [`Self::publications`], tagged with `writer_epoch`: a cold restore cuts its root under the head's version with no
     /// writer seated.
-    pub(super) fn publications_under(&self, writer_epoch: AppendAuthority) -> Publications {
+    pub fn publications_under(&self, writer_epoch: AppendAuthority) -> Publications {
         let tag = UploadTag::writer(
             Arc::clone(&self.database.store), self.database.options.database, WriterEpoch::new(writer_epoch.epoch.0),
         );
@@ -1071,7 +1071,7 @@ impl FlushRead<'_> {
     /// Where the next root's chain starts, as [`Self::chain_at`] starts it: the newest root's chain and the log position
     /// after the record it covers, or the database's seed at the start of a log never trimmed or of a fork child's.
     /// `None` once the log was trimmed with no published root. Home's shard flush links from here (SHARD-v1 §8).
-    pub(crate) fn chain_from(&self) -> Option<(Digest, Lsn)> {
+    pub fn chain_from(&self) -> Option<(Digest, Lsn)> {
         let state = self.database.state();
         match state.root_publishes.as_ref() {
             Some((_, newest)) => next(Lsn(newest.root_publish.through.0)).ok().map(|from| (newest.root_publish.chain, from)),
@@ -1109,7 +1109,7 @@ impl FlushRead<'_> {
     }
 }
 
-pub(crate) fn flush_chain_scan_error(error: rtdb_log::segment_log::ScanError) -> Anomaly {
+pub fn flush_chain_scan_error(error: rtdb_log::segment_log::ScanError) -> Anomaly {
     use rtdb_log::{SegmentLogError, segment_log::{ScanError, segment_log_error}};
 
     match error {

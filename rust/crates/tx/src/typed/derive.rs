@@ -14,11 +14,11 @@
 use rtdb_typed::summary_witness::SummaryWitness;
 use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_index::derive::{Asserted, IndexTarget, signed, whole_slices};
+use rtdb_index::derive::{Asserted, IndexTarget, carries_valid_slices, signed, whole_slices};
 use rtdb_typed::index_projection::{Image, index_targets, maintained_keys, projection, router_target, section_keys};
 use rtdb_index::text::{epochs::{CorpusDelta, PartitionDelta, PlaceEpochs, SourceDeltas, TextLabel}, signed_corpus_delta};
 use rtdb_fold_core::erasure::{LineageErasures, Slot};
-use rtdb_index::{projection::{Kind, Projection, VersionId}, section::{Section, SectionKey, Sign, SignedEntry}};
+use rtdb_index::{projection::{Kind, Projection, VersionId}, section::{Section, SectionKey, Sign, SignedEntry, ValidSlice}};
 use std::sync::Arc;
 
 use rtdb_fold_persisted::{head::HeadState, index::{Maintained, Projections, SectionDerivation, derive::{derive_event, derive_events, derive_file, version_of}, sql::SqlDerivation}, live::StagedWrite, snapshot::Snapshot};
@@ -33,6 +33,7 @@ use rtdb_value::{
     id::{Iid, TableRef},
     labels::{RowAccess, Visibility},
     time::Interval,
+    timestamp::Timestamp,
     value::Value as Stored,
 };
 
@@ -98,7 +99,7 @@ fn asserted(
             StoredOperation::Put(_) | StoredOperation::Delete | StoredOperation::Redacted => None,
             StoredOperation::Erase => break,
         };
-        let (lo, hi) = span(&event.valid_time);
+        let (lo, hi) = (event.valid_time.lower().0, event.valid_time.upper().0);
         if let Some(stored) = stored {
             let remaining = rtdb_index::derive::uncovered(&covered, lo, hi);
             if !remaining.is_empty() {

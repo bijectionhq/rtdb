@@ -37,7 +37,7 @@ use rtdb_value::{
 
 /// The outcome of dispatching any closed [`Request`] through [`SpeculativeHead::decide_kernel`].
 #[derive(Debug)]
-pub(crate) enum SpeculationDecision {
+pub enum SpeculationDecision {
     /// Reply now: a replayed receipt for an acknowledged key, or a validation answered at the durable head.
     Answer(Receipt),
     /// Non-terminal `not_before` refusal (`witnessed_lo < not_before`): writes nothing and receipts nothing.
@@ -135,7 +135,7 @@ struct InFlight {
 }
 
 /// The writer actor's transient speculative head over the durable [`TransactState`].
-pub(crate) struct SpeculativeHead {
+pub struct SpeculativeHead {
     durable: TransactState,
     /// The staged writes of every unacknowledged decision, by the position each publishes at.
     staged: VecDeque<(u64, Arc<StagedWrite>)>,
@@ -164,7 +164,7 @@ pub(crate) struct SpeculativeHead {
 impl SpeculativeHead {
     /// `durable` is the folded state through the log's committed end. `max_in_flight` bounds
     /// the speculative suffix.
-    pub(crate) fn new(durable: TransactState, max_in_flight: usize) -> Result<Self> {
+    pub fn new(durable: TransactState, max_in_flight: usize) -> Result<Self> {
         Ok(Self {
             meta: Arc::clone(&durable.head().meta),
             cut: durable.cut(),
@@ -202,7 +202,7 @@ impl SpeculativeHead {
     }
 
     /// Reads every later decision under `erasures`, the lineage chain's erases as its database last read them.
-    pub(crate) fn set_lineage_erasures(&mut self, erasures: Arc<LineageErasures>) {
+    pub fn set_lineage_erasures(&mut self, erasures: Arc<LineageErasures>) {
         if !Arc::ptr_eq(&self.erasures, &erasures) {
             self.erasures = erasures;
             self.next_generation();
@@ -253,8 +253,8 @@ impl SpeculativeHead {
     }
 
     /// The acknowledged state. Reads and `TxStatus` use only this.
-    pub(crate) fn durable(&self) -> &TransactState { &self.durable }
-    pub(crate) fn durable_mut(&mut self) -> &mut TransactState {
+    pub fn durable(&self) -> &TransactState { &self.durable }
+    pub fn durable_mut(&mut self) -> &mut TransactState {
         self.next_generation();
         &mut self.durable
     }
@@ -270,17 +270,17 @@ impl SpeculativeHead {
     }
 
     /// The durable state, as a shard writer that ended hands it back for disposal (SHARD-v1 §8 step 4).
-    pub(crate) fn into_durable(self) -> TransactState { self.durable }
+    pub fn into_durable(self) -> TransactState { self.durable }
 
     /// The metadata the next decision resolves over: the last staged decision's while writes are in flight,
     /// or the durable head's while nothing is staged.
-    pub(crate) fn meta(&self) -> &DbHead {
+    pub fn meta(&self) -> &DbHead {
         if self.staged.is_empty() { &self.durable.head().meta } else { &self.meta }
     }
 
     /// Folds what a control frame carries ([`rtdb_tx::transact::TransactState::fold_control`]) into the durable head
     /// and into the metadata every staged decision publishes.
-    pub(crate) fn fold_control(&mut self, fold: impl Fn(&DbHead) -> Result<DbHead>) -> Result<()> {
+    pub fn fold_control(&mut self, fold: impl Fn(&DbHead) -> Result<DbHead>) -> Result<()> {
         self.next_generation();
         self.durable.fold_control(&fold)?;
         self.update_staged_meta(|meta| fold(meta.as_ref()).map(Arc::new))
@@ -289,7 +289,7 @@ impl SpeculativeHead {
     /// Folds the metadata of home's global record at `version` that names no row on a shard other than home, stamped at
     /// home's cut, `version` and `time` (SHARD-v1 V6, [`rtdb_tx::transact::TransactState::fold_global`]), into the
     /// durable head and into the metadata every staged decision publishes.
-    pub(crate) fn fold_global(&mut self, metadata: &Metadata, version: u64, time: Timestamp) -> Result<()> {
+    pub fn fold_global(&mut self, metadata: &Metadata, version: u64, time: Timestamp) -> Result<()> {
         if !metadata.folds_globally() {
             return Ok(());
         }
@@ -342,7 +342,7 @@ impl SpeculativeHead {
     pub(crate) fn in_flight(&self) -> usize { self.in_flight.len() }
 
     /// Runs `decide` with each staged write it would take bounded to `room` bytes.
-    pub(crate) fn within_room<T>(&mut self, room: u64, decide: impl FnOnce(&mut Self) -> T) -> T {
+    pub fn within_room<T>(&mut self, room: u64, decide: impl FnOnce(&mut Self) -> T) -> T {
         self.staging_room = room;
         let decided = decide(self);
         self.staging_room = u64::MAX;
@@ -350,22 +350,22 @@ impl SpeculativeHead {
     }
 
     /// The bytes the newest decision's staged write holds.
-    pub(crate) fn newest_staged_bytes(&self) -> u64 {
+    pub fn newest_staged_bytes(&self) -> u64 {
         self.staged.back().map_or(0, |(_, write)| write.retained_batch_bytes())
     }
 
     /// The newest decision's staged write and its position: the candidate a reservation's turn is judged against (SHARD-v2 R40).
-    pub(crate) fn newest_staged(&self) -> Option<(u64, &StagedWrite)> {
+    pub fn newest_staged(&self) -> Option<(u64, &StagedWrite)> {
         self.staged.back().map(|(position, write)| (*position, write.as_ref()))
     }
 
     /// The head a decision of `request` reads at.
-    pub(crate) fn read_head(&self, request: &GuardedWrite) -> Result<HeadState> {
+    pub fn read_head(&self, request: &GuardedWrite) -> Result<HeadState> {
         if request.validates_only() { self.durable_read() } else { self.speculative() }
     }
 
     /// The first-round keys of `request`.
-    pub(crate) fn read_keys(&self, request: &GuardedWrite, authority: Option<ScopedTransact<'_>>) -> BTreeSet<ReadKey> {
+    pub fn read_keys(&self, request: &GuardedWrite, authority: Option<ScopedTransact<'_>>) -> BTreeSet<ReadKey> {
         read_keys_for_write(&self.meta, self.durable.head().snapshot(), request, authority)
     }
 
@@ -405,7 +405,7 @@ impl SpeculativeHead {
     }
 
     /// The head and first-round read keys for any closed [`Request`].
-    pub(crate) fn read_keys_for(
+    pub fn read_keys_for(
         &self,
         request: &Request,
         authority: Option<ScopedTransact<'_>>,
@@ -421,7 +421,7 @@ impl SpeculativeHead {
 
     /// Dispatches any closed [`Request`] through the single exhaustive `rtdb_tx::decide::dispatch_request`
     /// and stages transaction decisions on the speculative head.
-    pub(crate) fn decide_kernel(
+    pub fn decide_kernel(
         &mut self,
         request: &Request,
         reads: &ReadSet,
@@ -553,7 +553,7 @@ impl SpeculativeHead {
 
     /// Folds every acknowledged decision through `through` into the durable state and returns
     /// their receipts in position order.
-    pub(crate) fn acknowledge(&mut self, through: u64) -> Result<Vec<Receipt>> {
+    pub fn acknowledge(&mut self, through: u64) -> Result<Vec<Receipt>> {
         let mut released = Vec::new();
         while self.in_flight.front().is_some_and(|entry| entry.position <= through) {
             let InFlight { key, tx, write, meta, cut, .. } = self.in_flight.pop_front().expect("checked front");
@@ -572,7 +572,7 @@ impl SpeculativeHead {
     }
 
     /// Drops every unacknowledged decision and returns their keys.
-    pub(crate) fn withdraw(&mut self) -> Vec<TxKey> {
+    pub fn withdraw(&mut self) -> Vec<TxKey> {
         self.next_generation();
         self.deciding.clear();
         self.staged.clear();
@@ -584,7 +584,7 @@ impl SpeculativeHead {
     /// Drops the unacknowledged decisions at `position` and above, and keeps those below it: a cross-shard coordinator
     /// withdraws its own decision, which its `Xact` replaces, and keeps the decisions of the writes that share its append
     /// (SHARD-v2 §4 X4, R56). Returns the dropped keys.
-    pub(crate) fn withdraw_from(&mut self, position: u64) -> Vec<TxKey> {
+    pub fn withdraw_from(&mut self, position: u64) -> Vec<TxKey> {
         self.next_generation();
         let mut dropped = Vec::new();
         while self.in_flight.back().is_some_and(|entry| entry.position >= position) {
@@ -609,7 +609,7 @@ impl SpeculativeHead {
     }
 
     /// After [`Self::withdraw`]: folds one record committed beyond the acknowledged prefix.
-    pub(crate) fn recover_decoded(&mut self, position: u64, record: TransactionRecord) -> Result<Option<Receipt>> {
+    pub fn recover_decoded(&mut self, position: u64, record: TransactionRecord) -> Result<Option<Receipt>> {
         if !self.in_flight.is_empty() {
             return Err(order_error("Withdraw before recovering committed records"));
         }

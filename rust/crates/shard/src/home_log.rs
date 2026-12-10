@@ -174,7 +174,7 @@ pub trait HomeLog: Send + Sync {
 pub struct SegmentHomeLog {
     db_log: SegmentLog,
     epoch: WriterEpoch,
-    census_fence_reader: Option<Arc<dyn crate::CensusFenceReader>>,
+    census_fence_reader: Option<Arc<dyn rtdb_writer::CensusFenceReader>>,
     /// Where the row deadlines the frames edit settle (R12); `None` settles none.
     deadlines: Option<DeadlineSink>,
     /// The log position the next append starts at: one past the acknowledged head.
@@ -190,7 +190,7 @@ impl SegmentHomeLog {
     }
 
     /// Attaches a census fence reader so grants and appends honor the database's durable census read fence.
-    pub fn with_census_fence_reader(self, census_fence_reader: Option<Arc<dyn crate::CensusFenceReader>>) -> Self {
+    pub fn with_census_fence_reader(self, census_fence_reader: Option<Arc<dyn rtdb_writer::CensusFenceReader>>) -> Self {
         Self { census_fence_reader, ..self }
     }
 

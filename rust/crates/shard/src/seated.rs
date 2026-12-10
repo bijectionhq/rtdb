@@ -485,25 +485,25 @@ pub trait SeatedCore: Send + Sync {
 #[async_trait::async_trait]
 impl SeatedCore for WriterCore {
     fn seated_factory(&self) -> SeatedFactory {
-        let (units, store, database) = (self.options.units.clone(), Arc::clone(&self.store), self.options.database);
+        let (units, store, database) = (self.options().units.clone(), Arc::clone(self.unit_store()), self.options().database);
         SeatedFactory {
-            database: self.options.database,
-            buffers: Arc::clone(&self.buffers),
-            claims: Arc::new(TokenClaims { database_id: self.options.database, keys: Arc::clone(&self.tokens) }),
+            database: self.options().database,
+            buffers: self.buffers(),
+            claims: Arc::new(TokenClaims { database_id: self.options().database, keys: self.token_keys() }),
             family: FamilyClosure::over(
-                Arc::clone(&self.erasure_reader), Arc::clone(&self.options.domain_objects), self.options.database, self.options.erase_ledger_bytes,
+                Arc::clone(self.erasure_reader()), Arc::clone(&self.options().domain_objects), self.options().database, self.options().erase_ledger_bytes,
             ),
-            catalogs: self.catalogs.clone(),
-            memory: Arc::clone(&self.options.memory),
-            limits: self.options.limits,
+            catalogs: self.catalogs().clone(),
+            memory: Arc::clone(&self.options().memory),
+            limits: self.options().limits,
             publications: Arc::new(move |epoch| Publications::sealed(
                 units.clone(),
                 rtdb_unit_store::publication::UploadTag::writer(
                     Arc::clone(&store), database, rtdb_unit_store::publication::WriterEpoch::new(epoch.0),
                 ),
             )),
-            erasure_reader: Arc::clone(&self.erasure_reader),
-            legal_erasure_bound: self.options.legal_erasure_bound,
+            erasure_reader: Arc::clone(self.erasure_reader()),
+            legal_erasure_bound: self.options().legal_erasure_bound,
         }
     }
 }

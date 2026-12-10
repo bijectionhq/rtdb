@@ -309,13 +309,7 @@ pub async fn plan_router_maintenance_for(
         let read = held.read();
         let entries = read
             .scan_valid(&range, window, cut.system_time.0)
-            .filter_map(|entry| {
-                match training_place(&entry.key) {
-                    Ok(Some(place)) => Some(Ok((place, entry.version))),
-                    Ok(None) => None,
-                    Err(error) => Some(Err(error)),
-                }
-            });
+            .filter_map(training_entry);
         let mut entries = entries.peekable();
         while let Some(entry) = entries.next() {
             if cancelled() {
@@ -368,6 +362,10 @@ pub async fn plan_router_maintenance_for(
 
 /// Training groups the flat numeric cohort by its signed place prefix.
 /// SQL nulls and residual values share the flat section but have no training coordinates.
+fn training_entry(entry: &rtdb_index::section::SignedEntry) -> Option<Result<(Vec<u8>, VersionId)>> {
+    training_place(&entry.key).map(|place| place.map(|place| (place, entry.version))).transpose()
+}
+
 fn training_place(key: &[u8]) -> Result<Option<Vec<u8>>> {
     let (place, body) = sliced_entry_key(key).and_then(split_ordered_place).ok_or_else(invalid_router_record)?;
     let generation = body.first_chunk::<8>().copied().map(u64::from_be_bytes).ok_or_else(invalid_router_record)?;

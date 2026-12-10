@@ -256,12 +256,18 @@ pub struct MetadataSections {
 }
 
 impl MetadataSections {
+    pub(super) fn routed(
+        text_erase: Option<TextEraseCorrections>, text_writes: Option<TextWriteUpdates>, row_addresses: Option<RowAddresses>,
+    ) -> Self {
+        Self { text_erase, text_writes, row_addresses, routed: true, ..Self::default() }
+    }
+
     /// The sections an owner's share carries beside its record, routed: the owner's text-erase corrections (SHARD-v2 R51) and its
     /// row addresses with the writer receipts the coordinator signed (SHARD-v2 R61). `None` where it carries neither.
     pub(super) fn of_owner_share(text_erase: Option<proto::OwnerSection>, row_addresses: Option<proto::OwnerSection>) -> Result<Option<Self>> {
         let text_erase = text_erase.map(owner_section_of).transpose()?;
         let row_addresses = row_addresses.map(owner_section_of).transpose()?;
-        Ok((text_erase.is_some() || row_addresses.is_some()).then(|| Self { text_erase, row_addresses, routed: true, ..Self::default() }))
+        Ok((text_erase.is_some() || row_addresses.is_some()).then(|| Self::routed(text_erase, None, row_addresses)))
     }
 
     /// The history floor the definitions were decided over, if the transaction sets any.

@@ -453,7 +453,7 @@ impl ShardWriter {
                 rtdb_fold_persisted::history::TextSeat::Gone
             }))
         })?;
-        self.pipeline.fold_control(|_| Ok(meta))
+        self.pipeline.fold_control(|_| Ok(meta.clone()))
     }
 
     /// Carries the kept-total counts of the places a handoff moves, as the giver's partial of each (SHARD-v2 R57 §3.1): a

@@ -95,7 +95,7 @@ impl WriterCore {
 }
 
 impl PublicationPages {
-    pub(super) async fn finish(&self) -> Result<()> { self.output.keys.publish().await }
+    pub(super) async fn finish(&self) -> Result<()> { Ok(self.output.keys.publish().await?) }
 
     async fn upload(&self, descriptor: PageDescriptor, bytes: Bytes, protected: bool) -> Result<PhysicalObjectName> {
         descriptor.validate()?;
@@ -137,7 +137,7 @@ impl AllocatedPageStore for PublicationPages {
 impl crate::publication::StagingPages for PublicationPages {
     fn store(&self) -> &dyn AllocatedPageStore { self }
 
-    async fn finish(&self) -> Result<()> { self.output.keys.publish().await }
+    async fn finish(&self) -> Result<()> { Ok(self.output.keys.publish().await?) }
 }
 
 impl WriterCore {
