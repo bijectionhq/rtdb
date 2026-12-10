@@ -46,7 +46,7 @@ use rtdb_log::{DatabaseLog, KeeperTime, restorable_floor::RestorableFloor};
 use uuid::Uuid;
 
 use super::{collector::Collector, erasure::{LineageScope, LineageSuccessors}};
-use rtdb_unit_store::collection::{Claim, Claimant, CollectionRecords, FinalRetirement, Retirement, RootRegister, Tombstone};
+use rtdb_unit_store::collection::{Claim, Claimant, CollectionRecords, FinalRetirement, RegisteredRoot, Retirement, RootRegister, Tombstone};
 use rtdb_unit_store::crypt::{lineage, lineage_secrets};
 use rtdb_fold_persisted::catalog::roots::FollowedSuccessors;
 
@@ -54,6 +54,9 @@ pub(crate) mod coverage;
 pub(crate) mod loss;
 mod retirement_seals;
 mod root_objects;
+mod history_floor;
+
+pub use history_floor::ShardCollectionEvidence;
 
 pub use loss::LossReleaseRefusal;
 use loss::SuccessorRooted;
@@ -603,6 +606,13 @@ impl Reclamation<'_> {
     }
 
     async fn collect_confirmed(&self, log: &DatabaseLog, head: &Versioned<Head>) -> Result<Collected> {
+        self.collect_confirmed_with_shard_evidence(log, head, &[]).await
+    }
+
+    /// SHARD supplies the cryptographically collected prefix of each required shard.
+    pub async fn collect_confirmed_with_shard_evidence(
+        &self, log: &DatabaseLog, head: &Versioned<Head>, evidence: &[ShardCollectionEvidence],
+    ) -> Result<Collected> {
         log.check_head(&head.value).map_err(rtdb_log::log_error)?;
         if let Ok(lost) = rtdb_log::lost_end::LostEnd::checked(log.database(), &head.value) {
             return match self.release_lost(lost).await {
@@ -615,7 +625,11 @@ impl Reclamation<'_> {
         }
         let lost = rtdb_log::lost_end::LostEnd::is_lost(&head.value);
         CollectionRecords::new(self.storage.store().as_ref()).resume_segment_drops(log).await?;
-        self.collect_after_head(log.database(), lost, Some(head)).await
+        let mut collected = self.collect_after_head(log.database(), lost, Some(head)).await?;
+        if !lost && self.certify_history_collection(log, head, collected.pending, evidence).await? {
+            collected.pending += 1;
+        }
+        Ok(collected)
     }
 
     pub(crate) async fn collect_after_head(&self, db: Uuid, lost: bool, head: Option<&Versioned<Head>>) -> Result<Collected> {

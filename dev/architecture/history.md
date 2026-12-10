@@ -26,7 +26,11 @@ A bounded follower read refuses both an `AtLeast` and an `Exact` bound below the
 The floor refusal precedes the family-mask lookup and the wait for replica apply.
 `RetainedFloor` reads the floor in force and the durable `collected_before` position from one head annex, under the database's footprint authority.
 The pool's signer seals both fields under `rtdb.data.v1/retained-floor/v1`.
-Collection of the floor in force is pending while the certified position is lower than it.
+The signed `RetainedFloor` is the completion receipt when `collected_before` reaches the admitted raise.
+It certifies that every history copy strictly below that position is unreadable.
+Each segment key has been deleted and settled in both regions, and every RTDB-held root, held copy and lease below it has been released.
+Keeper byte removal is best effort.
+Until collection reaches the admitted raise, the signed answer reports the last certified boundary.
 A raise is monotone and never passes a cut something still reads: it is clamped to the lowest of a live hold's cursor, a scoped hold's floor, a pinned read, a pending fork's pin and a linked fork child's birth cut, and its answer, sealed by the pool signer under `rtdb.data.v1/raised-floor/v1`, names the holder.
 A database of more than one shard raises through one gating global `HistoryFloorRaised` (SHARD-v2 A13, A21, V6'): visible-class, so no shard is granted above it before folding it; each shard clamps by its own pins and the reply's clamp names the shard; the reply waits for every shard's acknowledgement (a keyed `forwarded` call), bounded by one detection interval (`rtdb.shard/floor-unacked`, a repeat finishes it); then home's and each shard database's restorable floor are raised and their roots published.
 Under SHARD-v1, home-scope aligned replays switch to multiplexed on encountering another stream or stage-2 record, and every genesis frame is sealed at aligned offset 0 so `version == position` at birth.

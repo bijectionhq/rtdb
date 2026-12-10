@@ -207,6 +207,21 @@ impl BoundedCatalog {
         self.tables.get(table)?.scalars.pruned_through
     }
 
+    /// Certifies the complete local image, including a table that has no retained files to prune.
+    pub async fn history_pruned_through(&self, horizon: Timestamp) -> Result<bool> {
+        if self.fold().read_floor() < horizon || !self.image_complete(self.frontier()) {
+            return Ok(false);
+        }
+        for table in self.tables() {
+            if self.pruned_through(table).is_none_or(|pruned| pruned < horizon)
+                && !self.tries(table).await?.files().is_empty()
+            {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
     /// `image_complete` (FL-3(a)): every table's last write is flushed, and nothing is flushed past `frontier`, the
     /// version the root covers.
     pub fn image_complete(&self, frontier: Version) -> bool {

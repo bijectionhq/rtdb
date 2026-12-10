@@ -172,9 +172,11 @@ entity RaisedFloor {
 }
 
 entity RetainedHistory {
-    -- RetainedFloor reads the admission floor and the certified physical collection boundary from the same head observation.
-    -- The signed collected_before position covers copies strictly below it, including regional settlement.
-    -- Until collection certifies the current admission floor, the read reports the last certified boundary and collection is pending at the new floor.
+    -- RetainedFloor reads the live admission floor and the certified collection boundary from the same head observation.
+    -- A signed collected_before certifies that every history copy strictly below it is unreadable: each segment key has been deleted and settled in both regions, and every RTDB-held root, held copy and lease below it has been released.
+    -- Keeper byte removal is best effort.
+    -- The signed RetainedFloor serves as the completion receipt when collected_before reaches the admitted raise.
+    -- Until then the read reports the last certified boundary and collection is pending.
     -- With no collection evidence the certified boundary is zero.
     database: DatabaseId
     floor_in_force: Version

@@ -19,7 +19,7 @@ impl RestorableFloor {
     }
 }
 
-/// One head observation of read admission and physical collection.
+/// One head observation of read admission and certified cryptographic collection.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct RetainedHistory {
     pub in_force: RestorableFloor,
@@ -35,6 +35,21 @@ impl RetainedHistory {
 }
 
 impl DatabaseLog {
+    /// Records a clean collection pass against the same observed head.
+    /// A later pass can certify its prefix once the stored lease deadline is definitely past.
+    pub async fn record_collection(&self, head: &Versioned<Head>, candidate: u64) -> WriteResult<RetainedHistory> {
+        if let Head::End { .. } = &head.value {
+            return Err(Refusal::Ended { current: Box::new(head.clone()) }.into());
+        }
+        let mut annex = HeadAnnex::decode(&head.annex).ok_or(Refusal::Corrupted)?;
+        let now = crate::KeeperTime::new(self).bounded().await.map_err(|_| Refusal::Unreachable)?;
+        if record_release(&mut annex, candidate, now)? {
+            let committed = self.heads.set_annex(&self.db, head.version, annex.encode()).await?;
+            return Ok(RetainedHistory::from_head(&committed)?);
+        }
+        Ok(RetainedHistory::from_head(head)?)
+    }
+
     /// Commits the inclusive boundary before a caller can retire its prefix.
     /// A competing seal preserves the annex. Reapply the raise against the
     /// winning version, or use a boundary already raised by another caller.
@@ -83,5 +98,51 @@ impl DatabaseLog {
             }
         }
         Err(Refusal::Busy.into())
+    }
+}
+
+fn record_release(annex: &mut HeadAnnex, candidate: u64, now: crate::Witnessed) -> Result<bool, Refusal> {
+    if candidate > annex.floor.position {
+        return Err(Refusal::InvalidBasis);
+    }
+    if candidate <= annex.collected_before {
+        return Ok(false);
+    }
+    if let Some((released, until)) = annex.collection_candidate {
+        if released > candidate || until.judge(now) != crate::Verdict::Past {
+            return Ok(false);
+        }
+        annex.collected_before = released;
+    }
+    annex.collection_candidate = if candidate == annex.collected_before {
+        None
+    } else {
+        let until = crate::WitnessedDeadline::after(now, logkeeper_contract::L_KEY).map_err(|_| Refusal::Corrupted)?;
+        Some((candidate, until))
+    };
+    Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtdb_value::timestamp::Timestamp;
+
+    #[test]
+    fn a_collection_receipt_waits_for_the_persisted_lease_deadline() {
+        let now = |micros| crate::Witnessed::from_verified(Timestamp(micros), Timestamp(micros)).unwrap();
+        let mut annex = HeadAnnex { floor: RestorableFloor { position: 11, time_micros: None }, ..HeadAnnex::default() };
+        assert!(record_release(&mut annex, 12, now(0)).is_err());
+        assert!(record_release(&mut annex, 7, now(0)).unwrap());
+        let mut reopened = HeadAnnex::decode(&annex.encode()).unwrap();
+        let deadline = i64::try_from(logkeeper_contract::L_KEY.as_micros()).unwrap();
+        assert!(!record_release(&mut reopened, 11, now(deadline - 1)).unwrap());
+        assert_eq!(reopened.collected_before, 0);
+        assert!(record_release(&mut reopened, 11, now(deadline)).unwrap());
+        assert_eq!(reopened.collected_before, 7);
+        assert!(!record_release(&mut reopened, 7, now(deadline * 2)).unwrap());
+        assert!(record_release(&mut reopened, 11, now(deadline * 2)).unwrap());
+        assert_eq!(reopened.collected_before, 11);
+        assert_eq!(reopened.collection_candidate, None);
     }
 }

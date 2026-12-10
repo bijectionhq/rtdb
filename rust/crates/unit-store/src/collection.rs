@@ -685,6 +685,35 @@ impl SegmentRetirement {
     }
 }
 
+/// The first position without a gap-free covering set of settled, expired segment keys.
+/// A pending overlapping extent still holds its own copy of the range.
+pub fn segment_collection_frontier(
+    already_collected: u64,
+    first_local_position: u64,
+    now: rtdb_log::Witnessed,
+    mut retirements: Vec<SegmentRetirement>,
+) -> u64 {
+    let start = already_collected.max(first_local_position);
+    let unsettled = retirements.iter().filter(|record| record.extent.base <= record.extent.end)
+        .filter(|record| match record.state {
+            SegmentRetirementState::Pending => true,
+            SegmentRetirementState::Settled(until) => until.judge(now) != rtdb_log::Verdict::Past,
+        })
+        .filter(|record| record.extent.end >= start)
+        .map(|record| record.extent.base)
+        .min()
+        .unwrap_or(u64::MAX);
+    retirements.sort_unstable_by_key(|record| record.extent.base);
+    let mut through = start;
+    for record in retirements {
+        if record.extent.base > through || through >= unsettled {
+            break;
+        }
+        through = through.max(record.extent.end.saturating_add(1));
+    }
+    through.min(unsettled).max(already_collected)
+}
+
 fn segment_retirement_prefix(database: Uuid) -> String {
     format!("collection/segment-drops/{}", database.simple())
 }

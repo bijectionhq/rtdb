@@ -113,6 +113,9 @@ rule CollectBelowARaisedFloor {
     -- A raised history floor (history.allium RaisedFloor) releases what lies below it: the raise moves the head annex's restorable floor and the catalog's read floor, and publishes a root whose reader lease and writer history floors are raised with them.
     -- Collection then ranks every root below that floor retirable but the newest at or below it, drops the covered log segments, and compaction drops the versions below it; no live pin, scoped hold, pinned read or fork child's birth lies below it, because the raise was clamped to them.
     -- A collection due stays armed while its pass reports retained retirement records, so a held object is retried even if the database stays parked.
+    -- Completion requires a complete pruned image, release of superseded copies, a gap-free prefix of admitted drops whose regional settlements and key leases have finished, and the minimum of the certified frontiers of active and retired shard storage.
+    -- A clean pass records a candidate on the observed head.
+    -- A later pass may certify that candidate only after the remaining issued leases have expired by a keeper witness.
     when: CollectionPassRan(state, candidates)
     requires: for obj in candidates: not state.reachable_objects.contains(obj)
 

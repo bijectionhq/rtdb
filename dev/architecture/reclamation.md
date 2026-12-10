@@ -16,6 +16,9 @@ At Logkeeper pin `cc4b1c9e`, drop admission requires a fenced segment and a veri
 The key home retries an existing tombstone into the recovery region, while the full keeper drop can lose the description it needs to recheck admission.
 On replay RTDB uses the recorded admission and requires key deletion to acknowledge both regions.
 Keeper byte removal is best effort.
+Collection advances through contiguous settled segment extents and stops at the first missing extent or outstanding lease.
+The bound also requires complete-table pruning, retired-object settlement and evidence from every required shard storage incarnation.
+A clean pass records a candidate on the head and a later pass certifies it after its witnessed lease deadline.
 A loss release records final retirement before collection can proceed.
 The first release requires the named successor's own registered root or a checked drop of that successor.
 A loss whose roots, retirement and lineage have been collected cannot start release again.

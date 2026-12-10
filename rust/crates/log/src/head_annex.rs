@@ -2,7 +2,7 @@ use bytes::Bytes;
 
 use logkeeper_contract::Lsn;
 
-use crate::{deadline::{RowDeadlineAppend, RowDeadlineRoots}, restorable_floor::RestorableFloor};
+use crate::{WitnessedDeadline, deadline::{RowDeadlineAppend, RowDeadlineRoots}, restorable_floor::RestorableFloor};
 
 const TAG: &[u8] = b"rtdb/head-annex/v4\0";
 
@@ -15,6 +15,8 @@ pub struct HeadAnnex {
     pub floor: RestorableFloor,
     /// Collection settled every historical copy strictly below this database position.
     pub collected_before: u64,
+    /// A clean pass has released the copies below this bound. Previously issued leases can still be active.
+    pub collection_candidate: Option<(u64, WitnessedDeadline)>,
     pub row_deadlines: RowDeadlineRoots,
     pub row_deadline_append: Option<RowDeadlineAppend>,
     /// Opaque control-plane section owned by `rtdb-cell` (encodes `Standing`).
@@ -47,17 +49,29 @@ impl HeadAnnex {
         let (control_len, rest) = remaining.split_first_chunk::<2>()?;
         let control_len = u16::from_be_bytes(*control_len) as usize;
         let (control, rest) = rest.split_at_checked(control_len)?;
-        // An annex written before collection evidence had no suffix.
-        let collected_before = match rest {
-            [] => 0,
-            bytes => u64::from_be_bytes(bytes.try_into().ok()?),
+        let (collected_before, collection_candidate) = match rest {
+            [] => (0, None),
+            bytes if bytes.len() == 8 => {
+                let before = u64::from_be_bytes(bytes.try_into().ok()?);
+                if before == 0 { return None; }
+                (before, None)
+            }
+            bytes => {
+                let (before, bytes) = bytes.split_first_chunk::<8>()?;
+                let (candidate, until) = bytes.split_first_chunk::<8>()?;
+                let before = u64::from_be_bytes(*before);
+                let candidate = u64::from_be_bytes(*candidate);
+                if candidate <= before || candidate > position { return None; }
+                (before, Some((candidate, WitnessedDeadline::from_micros(i64::from_be_bytes(until.try_into().ok()?)))))
+            }
         };
-        if collected_before > position || (!rest.is_empty() && collected_before == 0) {
+        if collected_before > position {
             return None;
         }
         let value = Self {
             floor: RestorableFloor { position, time_micros },
             collected_before,
+            collection_candidate,
             row_deadlines,
             row_deadline_append,
             control: Bytes::copy_from_slice(control),
@@ -82,8 +96,12 @@ impl HeadAnnex {
         }
         bytes.extend_from_slice(&control_len.to_be_bytes());
         bytes.extend_from_slice(&self.control);
-        if self.collected_before != 0 {
+        if self.collected_before != 0 || self.collection_candidate.is_some() {
             bytes.extend_from_slice(&self.collected_before.to_be_bytes());
+        }
+        if let Some((candidate, until)) = self.collection_candidate {
+            bytes.extend_from_slice(&candidate.to_be_bytes());
+            bytes.extend_from_slice(&until.as_micros().to_be_bytes());
         }
         bytes.into()
     }
@@ -128,6 +146,7 @@ mod tests {
         let value = HeadAnnex {
             floor: RestorableFloor { position: 9, time_micros: Some(-1) },
             collected_before: 0,
+            collection_candidate: None,
             row_deadlines: RowDeadlineRoots { slots: Some([1; 32]), fired: Some([2; 32]) },
             row_deadline_append: RowDeadlineAppend::new(
                 Lsn(10),
