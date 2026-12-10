@@ -52,6 +52,8 @@ Every family member's route locates it for erase propagation within the storage 
 The route reservation records the move identity and exact source generation.
 Control records successful adoption before publishing and recording the completed departure on the source.
 Tenure transfer keeps the same work and its publication phase so a restart can resume without a client retry key.
+A different terminal source decision can win the source seal while a balance move is admitted.
+The owner then journals the release in the destination and leaves the source route for disposal.
 When the class owner finds a Closed pool without references, its journal appender verifies the scan at the same bounds CAS that retires the pool.
 After Closed-pool work, the owner uses the newest pool envelopes to balance Open pools.
 It compares physical appends with R20 capacity, ingress reads with R13 serving capacity, and settled journal position changes with a one-hour cursor retention budget.

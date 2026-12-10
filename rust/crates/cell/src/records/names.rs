@@ -389,6 +389,16 @@ impl ControlRecords {
             RouteState::Moving { relocation: ref owner, .. } if owner == relocation)))
     }
 
+    /// Releases an admitted class relocation only after its source ended for a different cause.
+    pub(crate) async fn abort_balance_move(&self, cell: &Cell, db: Db, from: &Pool, order: Uuid) -> Result<()> {
+        self.transit_route(cell, db, None, |state| Ok(match state {
+            RouteState::Moving {
+                source, relocation: Relocation::Balance(held), admission: Admission::DestinationAdmitted { .. }, ..
+            } if *held == order && source.route.pool == *from => RouteStep::AbortAdmitted,
+            _ => RouteStep::Done(()),
+        })).await
+    }
+
     /// Publishes an admitted move whose keeper result is already durable under its retry key.
     /// The published state still holds the source until its name has been marked moved.
     pub(crate) async fn publish_route_move(

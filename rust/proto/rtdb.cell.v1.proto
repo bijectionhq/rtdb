@@ -1457,6 +1457,8 @@ message RouteChange {
     RoutePoolDraining pool_draining = 11;
     // The pool admitted a birth that has yet to publish its database id.
     RouteBirthReserved birth_reserved = 12;
+    // The destination released an admitted move after the source ended without moving.
+    RouteMoveAborted move_aborted = 13;
   }
 }
 
@@ -1483,6 +1485,11 @@ message RoutePoolDraining {
 
 message RouteBirthReserved {
   string pool = 1;
+}
+
+message RouteMoveAborted {
+  string from_pool = 1;
+  string to_pool = 2;
 }
 
 message RouteMoveReserved {

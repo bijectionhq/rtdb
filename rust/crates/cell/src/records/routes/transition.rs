@@ -10,6 +10,7 @@ pub(super) enum RouteWrite {
     Replace { database: Db },
     Reserve { to: Pool, relocation: Relocation },
     Admit,
+    AbortAdmitted,
     Cancel,
     Finish,
     Vacate,
@@ -72,6 +73,9 @@ impl ControlRecords {
                         }
                         Err(error) => return Err(error),
                     }
+                }
+                (RouteStep::AbortAdmitted, RouteState::Moving { to, admission: Admission::DestinationAdmitted { .. }, .. }) => {
+                    (to.clone(), RouteWrite::AbortAdmitted)
                 }
                 (RouteStep::Finish, RouteState::Moving { to, admission: Admission::DestinationAdmitted { .. }, .. }) => {
                     (to.clone(), RouteWrite::Finish)
@@ -202,6 +206,9 @@ impl RouteIntent {
             }
             (RouteWrite::Cancel, RouteState::Moving { source, to, admission: Admission::SourceReserved, .. }) => {
                 (RouteChange::MoveCancelled { from: source.route.pool.clone(), to: to.clone() }, RouteState::Routed(source.clone()))
+            }
+            (RouteWrite::AbortAdmitted, RouteState::Moving { source, to, admission: Admission::DestinationAdmitted { .. }, .. }) => {
+                (RouteChange::MoveAborted { from: source.route.pool.clone(), to: to.clone() }, RouteState::Routed(source.clone()))
             }
             (RouteWrite::Finish, RouteState::Moving { source, to, relocation, admission: Admission::DestinationAdmitted { reference } }) => {
                 let from = source.route.pool.clone();

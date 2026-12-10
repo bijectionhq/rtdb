@@ -147,6 +147,7 @@ pub enum RouteChange {
     MoveReserved { from: Pool, to: Pool },
     MoveAdmitted { from: Pool, to: Pool },
     MoveCancelled { from: Pool, to: Pool },
+    MoveAborted { from: Pool, to: Pool },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -239,6 +240,7 @@ pub(super) enum RouteStep<T> {
     Replace { database: Db },
     Reserve { to: Pool, relocation: Relocation },
     Admit,
+    AbortAdmitted,
     Finish,
     Vacate,
 }

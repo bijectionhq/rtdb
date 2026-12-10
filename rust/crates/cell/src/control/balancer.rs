@@ -246,9 +246,14 @@ impl ControlPlane {
             }
             Err(error) => return Err(error),
         };
-        match self.desk.execute_admitted_pool_move(&work.from, work.name.clone(), work.db, work.to.clone(), generation).await? {
-            LifecycleOutcome::PoolMoved { .. } => Ok(true),
-            _ => Err(Anomaly::from_code(crate::errors::ACT_ANSWER, "Pool balance returned without moving the database")),
+        match self.desk.execute_admitted_pool_move(&work.from, work.name.clone(), work.db, work.to.clone(), generation).await {
+            Ok(LifecycleOutcome::PoolMoved { .. }) => Ok(true),
+            Err(_) if self.desk.move_source_ended_without_moving(&work.from, work.db).await? => {
+                records.abort_balance_move(cell, work.db, &work.from, work.order).await?;
+                Ok(false)
+            }
+            Err(error) => Err(error),
+            Ok(_) => Err(Anomaly::from_code(crate::errors::ACT_ANSWER, "Pool balance returned without moving the database")),
         }
     }
 }

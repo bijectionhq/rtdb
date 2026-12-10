@@ -894,6 +894,7 @@ enum RouteMovePhase {
     source_reserved
     destination_admitted
     published
+    aborted
     marked
     cancelled
 }
@@ -906,7 +907,7 @@ entity RouteMove {
 }
 
 rule ReserveRouteMoveAtSource {
-    -- The initial name intent belongs to one source-scoped retry key.
+    -- The database intent belongs to its source-scoped retry key or its class order.
     -- MoveReserved is written on the source while the current route remains there.
     when: SourceRouteReserved(move)
     requires: move.source.pool != move.destination.pool
@@ -936,6 +937,17 @@ rule ARouteMoveRetryCompletesItsOwnIntent {
 
     ensures:
         move.phase = published
+}
+
+rule ASourceTerminalDecisionCanReleaseTheAdmittedBalanceMove {
+    -- If a different terminal decision sealed the source first, that source cannot be adopted.
+    -- The class owner checks the immutable source decision and the exact durable work identity.
+    -- The destination journals the release and the database keeps its source route until disposal.
+    when: AdmittedBalanceMoveAborted(move, source_ended_without_moving)
+    requires: move.phase == destination_admitted and source_ended_without_moving
+
+    ensures:
+        move.phase = aborted
 }
 
 rule FireRowDeadline {

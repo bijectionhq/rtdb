@@ -52,7 +52,8 @@ impl Hints {
                 self.0.insert(*database, (pool.clone(), *generation, entry.position));
             }
             RouteChange::Gone { .. } => { self.0.remove(database); }
-            RouteChange::MoveReserved { .. } | RouteChange::MoveAdmitted { .. } | RouteChange::MoveCancelled { .. } => {}
+            RouteChange::MoveReserved { .. } | RouteChange::MoveAdmitted { .. }
+            | RouteChange::MoveCancelled { .. } | RouteChange::MoveAborted { .. } => {}
         }
     }
 
@@ -458,6 +459,29 @@ async fn class_relocation_is_fenced_by_source_generation_and_work_identity() {
     records.release_route_move(&cell, &from, database, &owner).await.unwrap();
     assert!(!records.holds_move_reservation(&cell, database, &owner).await.unwrap());
     assert_eq!(records.read_route(&cell, database).await.unwrap().unwrap().value.pool, to);
+}
+
+#[tokio::test]
+async fn aborting_an_admitted_balance_releases_only_the_owning_destination_reference() {
+    let (records, cell) = records();
+    let (from, to) = (Pool::new("source"), Pool::new("destination"));
+    let child = db(1);
+    records.publish_unnamed_route(&cell, &from, child).await.unwrap();
+    let order = Uuid::new_v4();
+    let owner = Relocation::Balance(order);
+    records.reserve_route_move(&cell, &from, &to, child, RouteGeneration::FIRST, &owner).await.unwrap();
+    records.abort_balance_move(&cell, child, &from, Uuid::new_v4()).await.unwrap();
+    assert!(records.holds_move_reservation(&cell, child, &owner).await.unwrap());
+    assert!(records.route_pool_has_entries(&cell, &to).await.unwrap());
+
+    records.abort_balance_move(&cell, child, &from, order).await.unwrap();
+    records.abort_balance_move(&cell, child, &from, order).await.unwrap();
+    assert!(!records.holds_move_reservation(&cell, child, &owner).await.unwrap());
+    assert!(!records.route_pool_has_entries(&cell, &to).await.unwrap());
+    assert_eq!(records.read_route(&cell, child).await.unwrap().unwrap().value.pool, from);
+    assert_eq!(changes(&page(&records, &cell, &to, RoutePosition(1), 16).await), [
+        (child, RouteChange::MoveAborted { from, to }, RouteGeneration::FIRST),
+    ]);
 }
 
 #[tokio::test]

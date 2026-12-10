@@ -1421,6 +1421,15 @@ class ShellTests(unittest.TestCase):
             ("adoption under its exact route reservation precedes the class publication phase",
              "if self.execute_balance_move(&plan).await? { Some(BalanceWork::Publish(plan)) }",
              ("if true { Some(BalanceWork::Publish(plan)) }",)),
+            ("a failed class move releases admission only after a different terminal seal",
+             "if self.desk.move_source_ended_without_moving(&work.from, work.db).await?",
+             ("if true",)),
+            ("a moved source is still eligible for adoption on retry",
+             "if !matches!(decision, TerminalDecision::Moved { .. })",
+             ("if true",)),
+            ("only the exact admitted class order releases its destination",
+             "if *held == order && source.route.pool == *from => RouteStep::AbortAdmitted",
+             ("if source.route.pool == *from => RouteStep::AbortAdmitted",)),
         ):
             self.check_rejected_replacements("route-journal", law, original, mutants)
 

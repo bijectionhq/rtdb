@@ -113,6 +113,9 @@ fn wire_change(entry: &RouteEntry) -> proto::RouteChange {
                 RouteChange::MoveCancelled { from, to } => Change::MoveCancelled(proto::RouteMoveCancelled {
                     from_pool: from.to_string(), to_pool: to.to_string(),
                 }),
+                RouteChange::MoveAborted { from, to } => Change::MoveAborted(proto::RouteMoveAborted {
+                    from_pool: from.to_string(), to_pool: to.to_string(),
+                }),
             };
             (Bytes::copy_from_slice(database.0.as_bytes()), generation.0, change)
         }
