@@ -1,6 +1,7 @@
+use rtdb_value::row_deadline::{FiredKey, FiredRow, RowRange, DEFAULT_FIRED_PAGE_SIZE};
 use prost::Message;
 use rtdb_cell::head_access::{PendingRowDuesError, PendingRowPosition, SealedChangesError};
-use rtdb_cell::head_access::{ArmedDeadlinePosition, Db, FiredDue, FiredDueGate, FiredDuePosition, FiredKey, FiredRow, FiredSelection, FiredTables, HeadAccess, Pool, RowDeadlineTimer, RowRange};
+use rtdb_cell::head_access::{ArmedDeadlinePosition, Db, FiredDue, FiredDueGate, FiredDuePosition, FiredSelection, FiredTables, HeadAccess, Pool, RowDeadlineTimer};
 use rtdb_database::feeds::ExpiredRestore;
 use rtdb_value::{id::TableRef, timestamp::Timestamp};
 use sha2::{Digest, Sha256};
@@ -183,7 +184,7 @@ impl BoundHeads {
         let selection = FiredSelection { table, purpose: &request.purpose, row_key_prefix: &request.row_key_prefix };
         let binding = fired_binding(&request, self.heads.access.cell());
         let resume = request.continuation.as_deref().map(|bytes| decode_fired_cursor(bytes, &binding)).transpose()?;
-        let limit = if request.limit == 0 { 64 } else { request.limit as usize };
+        let limit = if request.limit == 0 { DEFAULT_FIRED_PAGE_SIZE } else { request.limit as usize };
         struct CapabilityGate<'a> {
             access: &'a HeadAccess,
             capability: &'a rtdb_trust::trust_roots::AdmittedCapability,

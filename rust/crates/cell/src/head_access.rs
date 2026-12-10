@@ -39,7 +39,7 @@ pub use crate::due_queue::{ArmedDeadlinePage, ArmedDeadlinePosition, ArmedRowDea
 pub use rtdb_store::register::{Db, Pool};
 pub use rtdb_fold_persisted::{
     census::GroupTotals,
-    row_deadlines::{FiredKey, FiredRow, RowDeadlineTimer, RowRange},
+    row_deadlines::RowDeadlineTimer,
 };
 
 pub struct HeadAccess {

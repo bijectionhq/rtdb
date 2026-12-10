@@ -24,7 +24,7 @@
         "rust/crates/fold-persisted/src/row_deadlines.rs"
       ],
       "require": {
-        "a write ends every fired slot pending before it and not pending under that firing after it": "for \\(role, fired\\) in &previous \\{\\s+if pending\\.get\\(role\\) != Some\\(fired\\) \\{\\s+fired_edits\\.insert\\(FiredKey::new\\(&row, fired_position\\(\\*fired\\)\\)\\.0, None\\);\\s+ended\\.push\\(FiredRow \\{ row: row\\.clone\\(\\), role: \\(\\*role\\)\\.to_owned\\(\\), slot: \\*fired \\}\\);"
+        "a write ends every fired slot pending before it and not pending under that firing after it": "for \\(role, fired\\) in &previous \\{\\s+if pending\\.get\\(role\\) != Some\\(fired\\) \\{\\s+fired_edits\\.insert\\(FiredKey::new\\(&row, fired\\.fired_at_micros, fired\\.armed\\.event_id\\)\\.into_bytes\\(\\), None\\);\\s+ended\\.push\\(FiredRow \\{ row: row\\.clone\\(\\), role: \\(\\*role\\)\\.to_owned\\(\\), slot: \\*fired \\}\\);"
       }
     },
     {

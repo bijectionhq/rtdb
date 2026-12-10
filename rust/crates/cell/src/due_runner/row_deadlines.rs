@@ -1,6 +1,7 @@
 use logkeeper_contract::{DbRef, EndCause, Head, Refusal, WriteError};
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_fold_persisted::row_deadlines::{RowAddress, RowDeadlineIndex, RowDeadlineTimer, RowRange};
+use rtdb_fold_persisted::row_deadlines::{RowDeadlineIndex, RowDeadlineTimer};
+use rtdb_value::row_deadline::{RowAddress, RowRange};
 use rtdb_log::{DatabaseLog, KeeperTime, PoolLog, deadline::{RowDeadlineHead, RowDeadlineRoots}};
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_value::error::{Anomaly, Result};
@@ -194,7 +195,6 @@ mod tests {
         rtdb_log::{deadline::RowDeadlineRoots, keeper::{LogTier, Placement}},
         rtdb_value::row_deadline::{Edit, Slots},
     };
-    use rtdb_fold_persisted::row_deadlines::RowRange;
     use rtdb_value::id::TableRef;
     use uuid::Uuid;
 
@@ -675,7 +675,7 @@ mod tests {
         use crate::{
             PoolLogs,
             databases::WriterDatabases,
-            head_access::{HeadAccess, RowRange, SealedChangesReader},
+            head_access::{HeadAccess, SealedChangesReader},
             lifecycle::{
                 acts::LifecycleActs,
                 node_heads::NodeHeads,
@@ -983,7 +983,7 @@ mod tests {
 
         use crate::{
             PoolLogs,
-            head_access::{HeadAccess, RowRange, SealedChangesReader},
+            head_access::{HeadAccess, SealedChangesReader},
         };
 
         struct SinglePool(PoolLog);
@@ -1158,9 +1158,8 @@ mod tests {
         use rtdb_fold_persisted::{
             meta::DEFAULT_HISTORY_WINDOW,
             placed_roots::{ColdImage, put_birth_root},
-            row_deadlines::restored_deadline_event_id,
         };
-        use rtdb_value::row_deadline::{Armed, Slot};
+        use rtdb_value::row_deadline::{Armed, Slot, restored_deadline_event_id};
         use crate::test_support::placed_cell::PlacedCell;
         use rtdb_typed::submit::{self as adapter, Evidence, Key, Mutation, PutRow, Submit, Term};
         use rtdb_typed::model::{ColumnDef, ColumnType, TableDef, TableName, Value as TypedValue};
@@ -1168,7 +1167,7 @@ mod tests {
 
         use crate::{
             PoolLogs,
-            head_access::{HeadAccess, PendingRowDuesError, RowRange, SealedChangesReader},
+            head_access::{HeadAccess, PendingRowDuesError, SealedChangesReader},
             lifecycle::restore_points::RestoreMark,
             due_runner::CellDueReporter,
         };

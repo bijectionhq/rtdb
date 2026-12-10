@@ -66,9 +66,9 @@ pub(crate) fn fired_deadlines(request: &proto::FiredDeadlinesRequest) -> Result<
     require(rtdb_value::row_deadline::valid_role(&request.purpose), "a fired deadline page names one valid purpose")?;
     require(request.row_key_prefix.len() <= 4096, "invalid fired deadline row key prefix")?;
     require_limit(
-        request.limit <= 128,
+        request.limit <= rtdb_value::row_deadline::MAX_FIRED_PAGE_SIZE,
         proto::refusal::LimitKind::PageSize,
-        128,
+        u64::from(rtdb_value::row_deadline::MAX_FIRED_PAGE_SIZE),
         "invalid fired deadline page size",
     )?;
     require(request.continuation.as_ref().is_none_or(|bytes| !bytes.is_empty() && bytes.len() <= 1024),

@@ -2939,7 +2939,8 @@ async fn feed_range_reader(fixture: &Fixture, store: rtdb_blob::RegisterSpace) -
 async fn fired_deadline_prefix_pages_skip_unreadable_tables_before_counting_or_resuming() {
     use proto::fired_deadlines_page::Remainder;
     use rtdb_cell::{fired_dues::FiredDue, grant_roots::GrantRoots, records::ControlFamily};
-    use rtdb_fold_persisted::row_deadlines::{DueTarget, RowAddress, RowDeadlineIndex, RowDeadlineTimer};
+use rtdb_fold_persisted::row_deadlines::{DueTarget, RowDeadlineIndex, RowDeadlineTimer};
+    use rtdb_value::row_deadline::RowAddress;
     use rtdb_store::register::encode_envelope;
     use rtdb_trust::capability::RootVersions;
     use rtdb_value::{id::TableRef, row_deadline::{Edit, Slots}};

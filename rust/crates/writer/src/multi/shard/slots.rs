@@ -11,7 +11,8 @@
 use std::collections::BTreeMap;
 
 use rtdb_format::log_record::shard::PlaceRange;
-use rtdb_fold_persisted::{history::PlacedRange, row_deadlines::RowAddress};
+use rtdb_fold_persisted::history::PlacedRange;
+use rtdb_value::row_deadline::RowAddress;
 use rtdb_value::row_deadline::Slots;
 use rtdb_value::id::Place;
 

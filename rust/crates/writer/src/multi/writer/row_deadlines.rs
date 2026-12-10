@@ -1,7 +1,8 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use logkeeper_contract::{Head, Lsn, Record as KeeperRecord, Refusal, SegmentId, Versioned, WriteError};
-use rtdb_fold_persisted::row_deadlines::{DeadlineTransition, RowAddress, RowDeadlineIndex, RowRemovals};
+use rtdb_fold_persisted::row_deadlines::{DeadlineTransition, RowDeadlineIndex, RowRemovals};
+use rtdb_value::row_deadline::RowAddress;
 use rtdb_budget::memory::MemoryBudget;
 use {
     rtdb_log::{DatabaseLog, append_capacity::AppendKind, deadline::{RowDeadlineAppend, RowDeadlineHead, RowDeadlineRoots}, segment_log::{AppendFailure, SeatedLog, SegmentLogError, append_group_ranges}},

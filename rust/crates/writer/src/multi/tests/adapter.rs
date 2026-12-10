@@ -1679,7 +1679,8 @@ async fn a_resend_after_a_rolled_submit_recovers_the_original_batch_seal() {
 
 #[tokio::test]
 async fn a_submit_arms_a_row_atomically_replays_the_event_and_clears_the_fired_slot_on_delete() {
-    use rtdb_fold_persisted::row_deadlines::{RowAddress, RowDeadlineIndex};
+use rtdb_fold_persisted::row_deadlines::{RowDeadlineIndex};
+    use rtdb_value::row_deadline::RowAddress;
     use {rtdb_log::deadline::RowDeadlineHead, rtdb_value::row_deadline::Edit};
     use crate::due::{DueReporter, DueSet, ReportPosition, RowDeadlineDue};
     use rtdb_log::terminal_register::Registers;
@@ -1771,7 +1772,8 @@ async fn a_submit_arms_a_row_atomically_replays_the_event_and_clears_the_fired_s
 #[tokio::test]
 async fn arming_and_removing_a_row_share_a_keeper_group_with_other_submits() {
     use crate::due::{DueReporter, DueSet, ReportPosition, RowDeadlineDue};
-    use rtdb_fold_persisted::row_deadlines::{RowAddress, RowDeadlineIndex};
+use rtdb_fold_persisted::row_deadlines::{RowDeadlineIndex};
+    use rtdb_value::row_deadline::RowAddress;
     use {rtdb_log::deadline::RowDeadlineHead, rtdb_value::row_deadline::Edit};
     use rtdb_store::register::{Db, Pool, RegisterStore};
     use std::sync::Mutex;
@@ -1842,7 +1844,8 @@ async fn arming_and_removing_a_row_share_a_keeper_group_with_other_submits() {
 
 #[tokio::test]
 async fn an_erase_of_a_row_s_visible_version_and_a_table_drop_cancel_its_deadlines_in_the_receipt_and_end_its_fired_slots() {
-    use rtdb_fold_persisted::row_deadlines::{RowAddress, RowDeadlineIndex};
+use rtdb_fold_persisted::row_deadlines::{RowDeadlineIndex};
+    use rtdb_value::row_deadline::RowAddress;
     use {rtdb_log::deadline::RowDeadlineHead, rtdb_value::row_deadline::Edit};
     use crate::due::{DueReporter, DueSet, ReportPosition, RowDeadlineDue};
     use rtdb_log::terminal_register::Registers;
@@ -1917,7 +1920,8 @@ async fn an_erase_of_a_row_s_visible_version_and_a_table_drop_cancel_its_deadlin
 
 #[tokio::test]
 async fn a_fork_family_resolution_and_an_ordinary_multi_row_delete_end_the_removed_rows_deadlines() {
-    use rtdb_fold_persisted::{persisted::history::ForkFrom, row_deadlines::{RowAddress, RowDeadlineIndex}};
+use rtdb_fold_persisted::{persisted::history::ForkFrom, row_deadlines::{RowDeadlineIndex}};
+    use rtdb_value::row_deadline::RowAddress;
     use {rtdb_log::deadline::RowDeadlineHead, rtdb_value::row_deadline::Edit};
     use rtdb_store::register::{Db, Pool, RegisterStore};
 
@@ -1986,7 +1990,8 @@ async fn a_fork_family_resolution_and_an_ordinary_multi_row_delete_end_the_remov
 
 #[tokio::test]
 async fn an_ancestor_mask_settles_armed_and_fired_slots_in_the_childs_head() {
-    use rtdb_fold_persisted::{persisted::history::ForkFrom, row_deadlines::{RowAddress, RowDeadlineIndex}};
+use rtdb_fold_persisted::{persisted::history::ForkFrom, row_deadlines::{RowDeadlineIndex}};
+    use rtdb_value::row_deadline::RowAddress;
     use {rtdb_log::deadline::RowDeadlineHead, rtdb_value::row_deadline::Edit};
     use rtdb_store::register::{Db, Pool};
 
@@ -2058,7 +2063,8 @@ async fn an_ancestor_mask_settles_armed_and_fired_slots_in_the_childs_head() {
 
 #[tokio::test]
 async fn retention_collection_preserves_the_deadline_state_settled_by_the_delete() {
-    use rtdb_fold_persisted::row_deadlines::{RowAddress, RowDeadlineIndex};
+use rtdb_fold_persisted::row_deadlines::{RowDeadlineIndex};
+    use rtdb_value::row_deadline::RowAddress;
     use {rtdb_log::deadline::RowDeadlineHead, rtdb_value::row_deadline::Edit};
     use rtdb_store::register::{Db, Pool};
 
@@ -2128,7 +2134,8 @@ async fn retention_collection_preserves_the_deadline_state_settled_by_the_delete
 
 #[tokio::test]
 async fn the_ordered_expiry_sweep_cancels_row_deadlines_and_replays_its_receipt() {
-    use rtdb_fold_persisted::row_deadlines::{RowAddress, RowDeadlineIndex};
+use rtdb_fold_persisted::row_deadlines::{RowDeadlineIndex};
+    use rtdb_value::row_deadline::RowAddress;
     use {rtdb_log::deadline::RowDeadlineHead, rtdb_value::row_deadline::Edit};
     use rtdb_store::register::{Db, Pool, RegisterStore};
 
@@ -2214,7 +2221,8 @@ async fn the_ordered_expiry_sweep_cancels_row_deadlines_and_replays_its_receipt(
 
 #[tokio::test]
 async fn in_place_restore_rewinds_row_deadlines_and_rekeys_fired_above_cap() {
-    use rtdb_fold_persisted::row_deadlines::{RowAddress, RowDeadlineIndex, restored_deadline_event_id};
+use rtdb_fold_persisted::row_deadlines::{RowDeadlineIndex};
+    use rtdb_value::row_deadline::{RowAddress, restored_deadline_event_id};
     use {rtdb_log::deadline::RowDeadlineHead, rtdb_value::row_deadline::{Armed, Edit, Slot}};
     use crate::due::{DueReporter, DueSet, ReportPosition, RowDeadlineDue};
     use rtdb_store::register::{Db, Pool};

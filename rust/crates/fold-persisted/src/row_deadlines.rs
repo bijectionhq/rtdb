@@ -5,11 +5,11 @@ use rtdb_format::log_record::shard::ShardId;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_value::object::PhysicalObjectName;
 use rtdb_format::cow_page::{PageDescriptor, PageDigest, RootRef, Row, digest};
-use {rtdb_log::deadline::RowDeadlineRoots, rtdb_value::row_deadline::{Armed, FiredPending, Slot, Slots}};
+use rtdb_log::deadline::RowDeadlineRoots;
+use rtdb_value::row_deadline::{Armed, FiredKey, FiredRow, RowAddress, RowRange, Slots, reconcile_restored_slots, row_prefix, table_prefix};
 use rtdb_store::register::{Db, Pool, RegisterStore, decode_envelope, encode_envelope};
 use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest as _, Sha256};
 use uuid::Uuid;
 
 use crate::cow_tree::{self, AllocatedPageStore, Edit, NoSummary, PageReader};
@@ -171,66 +171,6 @@ pub fn live_folded_slots(
     live
 }
 
-/// Deterministic replacement event identity derived from an in-place restore marker `(restore_at, cap_position)`.
-/// Used when a row deadline that fired above the restore cap comes back armed after the restore (rtdb-8c).
-pub fn restored_deadline_event_id(previous: Uuid, restore_at: u64, cap_position: u64) -> Uuid {
-    let mut digest = Sha256::new();
-    digest.update(b"rtdb.adapter.v1/row-deadline-restored\0");
-    digest.update(previous.as_bytes());
-    digest.update(restore_at.to_be_bytes());
-    digest.update(cap_position.to_be_bytes());
-    let bytes: [u8; 32] = digest.finalize().into();
-    let mut id: [u8; 16] = bytes[..16].try_into().expect("a SHA-256 digest has sixteen bytes");
-    if id == [0; 16] || id == *previous.as_bytes() {
-        id[0] ^= 1;
-    }
-    uuid::Builder::from_custom_bytes(id).into_uuid()
-}
-
-/// Reconciles the folded row-deadline slots at `cap` against the pre-restore slot index.
-///
-/// Restore rules (rtdb-8c):
-/// - (a) A deadline armed above the cap is absent from `folded` and is dropped.
-/// - (b) A deadline disarmed or moved above the cap returns as it was at the cap.
-/// - (c) A deadline that fired above the cap (`fired_at_micros > cap`, or an elapsed deadline that may have fired
-///   before being disarmed or moved above the cap) comes back armed with a new event id derived from the restore
-///   marker `(restore_at, cap_position)`, and its stale `FiredPending` is dropped.
-/// - (d) A deadline that fired at or before the cap (`fired_at_micros <= cap`) keeps its `FiredPending`; no stale
-///   `FiredPending` from above the cap survives.
-pub fn reconcile_restored_slots(
-    folded: BTreeMap<RowAddress, BTreeMap<String, Armed>>,
-    pre_restore: &BTreeMap<RowAddress, Slots>,
-    cap: Timestamp,
-    restore_at: u64,
-    cap_position: u64,
-    witnessed_upper: Timestamp,
-) -> BTreeMap<RowAddress, Slots> {
-    let mut restored = BTreeMap::new();
-    for (row, roles) in folded {
-        let pre = pre_restore.get(&row);
-        let mut next = Slots::default();
-        for (role, folded_armed) in roles {
-            let surviving = pre.and_then(|slots| slots.surviving_event(&role, folded_armed, cap_position));
-            let (slot, marker) = match surviving {
-                Some((slot @ Slot::FiredPending(fired), marker)) if fired.fired_at_micros <= cap.0 => (slot, marker),
-                Some((slot @ Slot::Armed(_), marker)) => (slot, marker),
-                _ if folded_armed.at_micros <= witnessed_upper.0
-                    || pre.and_then(|slots| slots.get(&role)).is_some_and(|slot| matches!(slot, Slot::FiredPending(_))) =>
-                {
-                    let event_id = restored_deadline_event_id(folded_armed.event_id, restore_at, cap_position);
-                    (Slot::Armed(Armed { at_micros: folded_armed.at_micros, event_id }), Some(restore_at))
-                }
-                _ => (Slot::Armed(folded_armed), None),
-            };
-            next.insert_restored(role, folded_armed, slot, marker.unwrap_or(restore_at));
-        }
-        if !next.is_empty() {
-            restored.insert(row, next);
-        }
-    }
-    restored
-}
-
 pub fn armed_timers(slots: &BTreeMap<RowAddress, Slots>) -> Vec<RowDeadlineTimer> {
     let mut timers = Vec::new();
     for (row, entry) in slots {
@@ -260,136 +200,10 @@ pub fn pending_timers(slots: &BTreeMap<RowAddress, Slots>) -> Vec<RowDeadlineTim
     timers
 }
 
-#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
-pub struct RowAddress {
-    pub table: TableRef,
-    pub row_key: Vec<u8>,
-}
-
-/// When and under which event a slot fired: the last component of its [`FiredKey`].
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
-struct FiredPosition {
-    fired_at_micros: i64,
-    event_id: Uuid,
-}
-
-impl FiredPosition {
-    fn key(self) -> [u8; 24] {
-        let time = (self.fired_at_micros as u64) ^ (1 << 63);
-        let mut key = [0; 24];
-        key[..8].copy_from_slice(&time.to_be_bytes());
-        key[8..].copy_from_slice(self.event_id.as_bytes());
-        key
-    }
-}
-
-/// The leading byte of every fired key: every key sorts below `[FIRED_TAG + 1]`.
-const FIRED_TAG: u8 = 1;
-
-/// A fired slot's place in the fired index: its row's table (schema, then name), its row key, then when and under
-/// which event it fired, in an encoding whose byte order is that order. One table's key range is one contiguous
-/// range of fired keys ([`RowRange`]), so a reader of some rows' pending dues reads only their part of the index.
-///
-/// Each component but the last is escaped (`0x00` becomes `0x00 0xFF`) and ends with `0x00 0x00`, so no component's
-/// encoding is a prefix of a greater one's.
-#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub struct FiredKey(Vec<u8>);
-
-impl FiredKey {
-    fn new(row: &RowAddress, position: FiredPosition) -> Self {
-        let mut key = row_prefix(row);
-        key.extend_from_slice(&position.key());
-        Self(key)
-    }
-
-    /// The key a continuation carries back: only ever compared with the keys of the index it was read from.
-    pub fn from_bytes(bytes: Vec<u8>) -> Self { Self(bytes) }
-
-    pub fn as_bytes(&self) -> &[u8] { &self.0 }
-}
-
-fn escape_into(key: &mut Vec<u8>, bytes: &[u8]) {
-    for &byte in bytes {
-        key.push(byte);
-        if byte == 0 { key.push(0xFF); }
-    }
-}
-
-fn table_prefix(table: &TableRef) -> Vec<u8> {
-    let mut key = vec![FIRED_TAG];
-    for part in [table.schema.as_bytes(), table.table.as_bytes()] {
-        escape_into(&mut key, part);
-        key.extend_from_slice(&[0, 0]);
-    }
-    key
-}
-
-/// A row's place in every deadline index: its table's prefix, then its escaped row key and a terminator. One table's
-/// rows are one contiguous range of these keys, and no row's prefix is a prefix of another row's.
-fn row_prefix(row: &RowAddress) -> Vec<u8> {
-    let mut key = table_prefix(&row.table);
-    escape_into(&mut key, &row.row_key);
-    key.extend_from_slice(&[0, 0]);
-    key
-}
-
 /// The slot-index key range of every row of `table`.
 fn table_rows(table: &TableRef) -> Range<Vec<u8>> {
     let (start, end) = folded_table_range(table);
     start..end
-}
-
-/// The rows a reader of pending dues asks for: one table's row keys in `[start, end)`, or, with no table, those keys
-/// of every table.
-#[derive(Clone, Copy, Debug)]
-pub struct RowRange<'a> {
-    pub table: Option<&'a TableRef>,
-    pub start: &'a [u8],
-    pub end: Option<&'a [u8]>,
-}
-
-impl RowRange<'_> {
-    pub fn contains(&self, row: &RowAddress) -> bool {
-        !self.table.is_some_and(|table| *table != row.table)
-            && row.row_key.as_slice() >= self.start
-            && !self.end.is_some_and(|end| row.row_key.as_slice() >= end)
-    }
-
-    /// The fired keys this range's rows can hold. Named a table, exactly that table's `[start, end)`; with no table,
-    /// every fired key, as its rows span every table.
-    fn fired_keys(&self) -> Range<Vec<u8>> {
-        let Some(table) = self.table else { return vec![FIRED_TAG]..vec![FIRED_TAG + 1] };
-        let prefix = table_prefix(table);
-        let mut start = prefix.clone();
-        escape_into(&mut start, self.start);
-        let end = match self.end {
-            Some(end) => {
-                let mut bound = prefix;
-                escape_into(&mut bound, end);
-                bound
-            }
-            // Past every key of the table: its prefix ends `0x00 0x00`, and no key of it reaches `.. 0x00 0x01`.
-            None => {
-                let mut bound = prefix;
-                *bound.last_mut().expect("a table prefix ends with its terminator") = 1;
-                bound
-            }
-        };
-        start..end
-    }
-}
-
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
-pub struct FiredRow {
-    pub row: RowAddress,
-    pub role: String,
-    pub slot: FiredPending,
-}
-
-impl FiredRow {
-    pub fn key(&self) -> FiredKey {
-        FiredKey::new(&self.row, fired_position(self.slot))
-    }
 }
 
 struct DeadlinePages<'a> {
@@ -662,14 +476,14 @@ impl<'a> RowDeadlineIndex<'a> {
             let pending = next.pending().collect::<BTreeMap<_, _>>();
             for (role, fired) in &previous {
                 if pending.get(role) != Some(fired) {
-                    fired_edits.insert(FiredKey::new(&row, fired_position(*fired)).0, None);
+                    fired_edits.insert(FiredKey::new(&row, fired.fired_at_micros, fired.armed.event_id).into_bytes(), None);
                     ended.push(FiredRow { row: row.clone(), role: (*role).to_owned(), slot: *fired });
                 }
             }
             for (role, slot) in pending {
                 if previous.get(role) == Some(&slot) { continue; }
                 let fired = FiredRow { row: row.clone(), role: role.to_owned(), slot };
-                fired_edits.insert(fired.key().0, Some(encode_envelope(ROW_DEADLINE_INDEX_FORMAT, &fired)?));
+                fired_edits.insert(fired.key().into_bytes(), Some(encode_envelope(ROW_DEADLINE_INDEX_FORMAT, &fired)?));
             }
             let slots = (!next.is_empty()).then(|| encode_envelope(ROW_DEADLINE_SLOT_FORMAT, &(&row, &next))).transpose()?;
             slot_edits.insert(key, slots);
@@ -719,10 +533,10 @@ impl<'a> RowDeadlineIndex<'a> {
     ) -> Result<()> {
         let Some(root) = self.pages.root(root).await? else { return Ok(()) };
         let mut range = rows.fired_keys();
-        if let Some(after) = after { range.start = range.start.max(strictly_after(after.0.clone())); }
+        if let Some(after) = after { range.start = range.start.max(strictly_after(after.as_bytes().to_vec())); }
         cow_tree::visit(&self.pages, &root, range, &|_| true, self.memory, |row| {
             let fired: FiredRow = decode_envelope(ROW_DEADLINE_INDEX_FORMAT, &row.value)?;
-            if fired.key().0 != row.key { return Err(invalid("The fired address differs from its indexed key")); }
+            if fired.key().as_bytes() != row.key.as_slice() { return Err(invalid("The fired address differs from its indexed key")); }
             if !rows.contains(&fired.row) { return Ok(true); }
             visit(fired)
         }).await
@@ -753,10 +567,6 @@ fn masked_arming_key(event: Uuid) -> Vec<u8> {
     key
 }
 
-fn fired_position(fired: FiredPending) -> FiredPosition {
-    FiredPosition { fired_at_micros: fired.fired_at_micros, event_id: fired.armed.event_id }
-}
-
 fn strictly_after(mut key: Vec<u8>) -> Vec<u8> {
     key.push(0);
     key
@@ -767,6 +577,7 @@ fn invalid(message: &str) -> Anomaly { Anomaly::from_code(crate::errors::ROW_DEA
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rtdb_value::row_deadline::{Slot, restored_deadline_event_id};
     use rtdb_value::row_deadline::Edit;
 
     fn row(key: &[u8]) -> RowAddress {
@@ -778,7 +589,7 @@ mod tests {
     }
 
     fn fired_key(table: &TableRef, row_key: &[u8], fired_at_micros: i64) -> FiredKey {
-        FiredKey::new(&RowAddress { table: table.clone(), row_key: row_key.to_vec() }, FiredPosition { fired_at_micros, event_id: Uuid::from_u128(1) })
+        FiredKey::new(&RowAddress { table: table.clone(), row_key: row_key.to_vec() }, fired_at_micros, Uuid::from_u128(1))
     }
 
     #[test]
@@ -795,7 +606,7 @@ mod tests {
         assert!(fired_key(&other, b"\xFF", 0) < fired_key(&longer, b"", 0));
 
         let range = |start: &'static [u8], end: Option<&'static [u8]>| RowRange { table: Some(&seats), start, end }.fired_keys();
-        let inside = |range: &Range<Vec<u8>>, table: &TableRef, key: &[u8]| range.contains(&fired_key(table, key, 5).0);
+        let inside = |range: &Range<Vec<u8>>, table: &TableRef, key: &[u8]| range.contains(&fired_key(table, key, 5).into_bytes());
         let bounded = range(b"a", Some(b"b"));
         for key in [b"a".as_slice(), b"a\0", b"ab", b"a\xFF\xFF"] {
             assert!(inside(&bounded, &seats, key), "{key:?}");

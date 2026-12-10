@@ -563,7 +563,8 @@ async fn family_erasure_gates_lagging_held_and_sealed_reads() {
 #[tokio::test]
 async fn pending_row_dues_survive_a_cold_owner_and_a_split_freezes_the_fired_rows() {
     use rtdb_cell::grant_roots::{GrantRoots, GrantSource};
-    use rtdb_fold_persisted::row_deadlines::{RowAddress, RowDeadlineIndex};
+use rtdb_fold_persisted::row_deadlines::{RowDeadlineIndex};
+    use rtdb_value::row_deadline::RowAddress;
     use rtdb_adapter_server::cell::row_due::RowDueStatement;
     use rtdb_crypto::signed::Signed;
     use rtdb_trust::capability::Attestation;

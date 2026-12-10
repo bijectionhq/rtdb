@@ -413,7 +413,7 @@ impl HeadState {
 
     /// Whether the lineage advance removes the row named by an existing deadline slot.
     pub fn deadline_row_removed_by_mask(
-        &self, row: &crate::row_deadlines::RowAddress, masks: &rtdb_fold_core::erasure::LineageErasures,
+        &self, row: &rtdb_value::row_deadline::RowAddress, masks: &rtdb_fold_core::erasure::LineageErasures,
     ) -> Result<bool> {
         if !masks.inherits_erase_of(&row.table) { return Ok(false); }
         let Some(masks) = masks.table(&row.table) else { return Ok(false); };
@@ -421,7 +421,7 @@ impl HeadState {
     }
 
     pub(crate) fn deadline_row_ids(
-        &self, row: &crate::row_deadlines::RowAddress,
+        &self, row: &rtdb_value::row_deadline::RowAddress,
     ) -> Result<(rtdb_value::id::Iid, rtdb_value::id::Iid)> {
         let keys = self.snapshot().lineage_keys();
         let id = rtdb_value::id::EntityId::Binary(row.row_key.clone());

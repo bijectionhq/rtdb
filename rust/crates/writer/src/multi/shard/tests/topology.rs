@@ -513,8 +513,8 @@ pub(super) fn slot_places(name: &[u8]) -> Place {
     }
 }
 
-fn slot_row(name: &[u8]) -> rtdb_fold_persisted::row_deadlines::RowAddress {
-    rtdb_fold_persisted::row_deadlines::RowAddress { table: TableRef::new("public", "seats"), row_key: rtdb_value::place::row_key(name, b"id") }
+fn slot_row(name: &[u8]) -> rtdb_value::row_deadline::RowAddress {
+    rtdb_value::row_deadline::RowAddress { table: TableRef::new("public", "seats"), row_key: rtdb_value::place::row_key(name, b"id") }
 }
 
 fn armed_slots(at_micros: i64, event: u128) -> rtdb_value::row_deadline::Slots {

@@ -634,7 +634,7 @@ fn a_retention_only_record_gates_no_grant_and_is_folded_on_shards() -> Result<()
 
 #[test]
 fn every_removal_kind_of_a_typed_row_is_one_row_removal_and_nothing_else_is() -> Result<()> {
-    use rtdb_fold_persisted::row_deadlines::RowAddress;
+    use rtdb_value::row_deadline::RowAddress;
     use rtdb_fold_core::erasure::EraseMark;
     let typed = TableRef::new("app", "orders");
     let plain = TableRef::new("public", "orders");
