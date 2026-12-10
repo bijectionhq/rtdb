@@ -286,7 +286,8 @@ rule EveryMemberResolvesTheFamilyErase {
     -- Every write the member decided before the resolution, staged, pipelined or grouped, precedes it in the log and is
     -- erased by it; every write decided after reads the closure and is refused.
     -- The member resolves before deciding a write and before it freezes rows for a flush.
-    -- A placed database still requires resolution before its owners serve while the shard admission cutover is pending.
+    -- No read waits on a resolution: every owner of a placed database admits each read under the committed family mask (SHARD-v2 R52).
+    -- A shard owner read, fresh, pinned, ranked, witnessed, certified or followed, reads afresh at the family's publication boundary and applies that mask to the owner's state directly, with the owner's own folded erases.
     -- Before the issuer publishes its masking mark, it arms a due keyed by its database and erase position.
     -- The due is eligible immediately, routes each owed resolution to the member's current pool, and uses the erasure-only wake for a suspended member.
     -- Stable due ownership rediscovers the invitation in one queue repair traversal at five seconds per page.
@@ -294,7 +295,7 @@ rule EveryMemberResolvesTheFamilyErase {
     -- The bound is on scheduling and retry under RTDB.Env, with queue service, writer admission, and storage and keeper availability required for completion.
     -- The writer also checks the family closure before admitting uploaded flush files.
     -- A resolution that overtakes the upload taints the affected tables, so the writer uploads their masked versions before admitting the files.
-    -- An unsharded member can read without a resolution, including at a parked, followed or terminal cut.
+    -- A member can read without a resolution, including at a parked, followed or terminal cut, unsharded or across shards.
     -- Read admission takes the issuer's live marked prefix and applies its unit mask even if the member has never opened a writer since the erase.
     -- Typed head, bounded, held and sealed reads consult the family closure in force at admission, even when their capture predates it.
     -- In R63, erasing a source unit through the custody member's admitted family closure masks every duty payload version bearing that unit, at every admitted cut.

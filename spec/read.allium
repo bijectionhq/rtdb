@@ -625,6 +625,7 @@ entity FollowedRead {
     -- A replica without the live floor source cannot admit the read; a granted capture uses the member's current durable masks.
     -- The typed answer's delivery grant rechecks that its captured family closure is still current.
     -- Unsharded change pages take the same mask before reading their history and recheck it before delivery.
+    -- Across shards every owner part, fresh, pinned, ranked, witnessed, certified or followed, reads under the committed family mask and the owner's own folded erases, with no wait on a resolution (SHARD-v2 R52).
     -- A put masked solely by a closed attachment retains its valid-time tombstone and can contribute an admitted receipt-only change slot.
     -- A live unsharded typed feed holds the inherited masks it observed before its first page.
     -- A committed inherited mask absent from that admission ends the stream with IncompleteHistory so the caller can rebuild its view from a fresh read.

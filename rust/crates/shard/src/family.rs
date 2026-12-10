@@ -1,4 +1,5 @@
-//! The fork family's closure a shard writer decides under (SHARD-v2 §12 as built, wave 46 R5b).
+//! The fork family's closure a shard writer decides under and every owner's read is admitted under (SHARD-v2 §12 as
+//! built, wave 46 R5b, R52).
 //!
 //! An erase by unit closes the unit for the whole fork family through the family root's erase ledger, so a decision at
 //! any shard of a forked or restored database must read that ledger, not only the markers and the shard ledger its own
@@ -8,24 +9,31 @@
 //! - re-reads them afresh before each batch and each cross-shard transaction, where its database's chain holds another
 //!   ledger, as the unsharded writer does before a write decision (`ErasureWork::hold_family_closure`).
 //!
-//! A sharded member resolves each family erase once, on home, as a global record at a version `vg` of the one version
-//! line (SHARD-v2 R5c, [`super::writer`]): home resolves before its batch, and a shard other than home refuses its
-//! batch, retryably, until it has folded home's resolution ([`awaits_resolution`]). The same test is the seam a shard
-//! follower's read-admission gate calls ([`FamilyClosure::require_resolved_at`]).
+//! **Read admission is the committed mask (R52).** A logical erase is one family-level mask commit: the issuer's ledger
+//! entry under its masking mark. Every owner read the shard runtime serves is admitted under that committed mask, read
+//! afresh at the family's publication boundary ([`FamilyClosure::admit`]), and applies it directly to the owner's state
+//! ([`admit_owner`]): a version carrying a closed unit reads as a payload-free tombstone over its own valid-time slice in
+//! rows, signed sections, ranked statistics and change pages alike, whether the owner holds it in its live rows, its own
+//! files or a base it adopted by reference. No owner read waits for any member's resolution of the erase.
+//!
+//! A sharded member still resolves each family erase once, on home, as a global record at a version `vg` of the one
+//! version line (SHARD-v2 R5c, [`super::writer`]), until that resolution is retired: home resolves before its batch, and
+//! a shard other than home refuses its batch, retryably, until it has folded home's resolution ([`awaits_resolution`]).
+//! No read consults it.
 //!
 //! The fresh read goes to the object store through the reader, as the unsharded path does, and never through home, so a
-//! shard writer in another process reads the family root's ledger without home's process. Nothing here runs at N = 1:
-//! no shard writer exists there.
+//! shard writer or reader in another process reads the family root's ledger without home's process. Nothing here runs
+//! at N = 1: no shard writer and no shard reader exists there.
 
 use std::sync::Arc;
 
 use rtdb_fold_core::erasure::{FamilyErase, LedgerMark, LineageErasures, PublicationAdmission, admit_publication};
-use rtdb_fold_persisted::{history::ShardPlacement, ledger::erase_ledger::{AncestorMarks, ErasureReader}};
+use rtdb_fold_persisted::{head::HeadState, history::ShardPlacement, ledger::erase_ledger::{AncestorMarks, ErasureReader}};
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::error::Result;
 use uuid::Uuid;
 
-/// Passive: where a shard writer reads its database's lineage erasures.
+/// Passive: where a shard writer and the shard runtime's reads read their database's lineage erasures.
 pub struct FamilyClosure {
     read: Option<FamilyRead>,
 }
@@ -63,39 +71,20 @@ impl FamilyClosure {
     pub async fn hold(&self, ancestors: Vec<Uuid>) -> Result<Arc<LineageErasures>> {
         let Some(read) = &self.read else { return Ok(LineageErasures::none()) };
         let own = *read.database.as_bytes();
-        let chain = match read.reader.read_mark() {
-            Some(mark) if mark.0.iter().all(|(database, _)| *database == own) => return Ok(read.reader.current()),
-            Some(mark) => mark.0.iter().map(|(database, _)| Uuid::from_bytes(*database)).collect(),
-            None => rtdb_maintenance::jobs::lineage_chain(read.store.as_ref(), read.database, ancestors).await?,
-        };
-        read.reader.refresh(&chain, read.limit, AncestorMarks::Fresh).await
+        if read.reader.read_mark().is_some_and(|mark| mark.0.iter().all(|(database, _)| *database == own)) {
+            return Ok(read.reader.current());
+        }
+        read.refresh(ancestors).await
     }
-}
 
-/// Whether any of the family erases `owed` is one home has not resolved as far as `placement` has folded: a resolution
-/// closes each unit it names in the erased-units ledger of every shard at its own version, so a unit still open there
-/// is one whose resolution this placement map does not hold (SHARD-v2 R5c).
-pub(super) fn awaits_resolution(owed: &[FamilyErase], placement: &ShardPlacement) -> bool {
-    owed.iter().any(|erase| erase.units.iter().any(|unit| !placement.is_unit_erased(unit)))
-}
-
-/// The read-admission gate of a shard that serves reads without deciding writes, a follower's included (SHARD-v2 R5c):
-/// refuses retryably, as [`FAMILY_ERASE_UNRESOLVED`](rtdb_writer::errors::FAMILY_ERASE_UNRESOLVED), while `masks`, the member's
-/// chain, holds a family erase whose resolution `placement`, the shard's folded map, does not hold yet, so no read shows
-/// a version the resolution erases. Nothing at N = 1 and for a database with no family. The one test
-/// [`FamilyClosure::require_resolved_at`] and a read's admission (`ReadAdmission::require_resolved_at`) share.
-pub fn require_resolved_in(masks: &LineageErasures, placement: &ShardPlacement) -> Result<()> {
-    if awaits_resolution(&masks.unresolved(), placement) {
-        return Err(rtdb_value::error::Anomaly::from_code(rtdb_writer::errors::FAMILY_ERASE_UNRESOLVED,
-            "Home has not yet resolved an erase by unit this database's fork family root issued"));
-    }
-    Ok(())
-}
-
-impl FamilyClosure {
-    /// [`require_resolved_in`] over the erasures this closure last read.
-    pub fn require_resolved_at(&self, placement: &ShardPlacement) -> Result<()> {
-        require_resolved_in(&self.current(), placement)
+    /// The committed family mask a read is admitted under (SHARD-v2 R52): every ledger of the chain, the database's own
+    /// included, read afresh through its masking mark, the family's publication boundary, so a read admitted after an
+    /// erase by unit was acknowledged anywhere in the family holds its closure. It never waits on a member's resolution:
+    /// the mask applies to each owner's state directly ([`admit_owner`]). `ancestors` is as [`Self::hold`] takes it. A
+    /// closure with no family admits none.
+    pub async fn admit(&self, ancestors: Vec<Uuid>) -> Result<Arc<LineageErasures>> {
+        let Some(read) = &self.read else { return Ok(LineageErasures::none()) };
+        read.refresh(ancestors).await
     }
 
     /// The newest entry of each ledger of the chain as the database last read it: the mark a router change is planned
@@ -110,4 +99,41 @@ impl FamilyClosure {
     pub fn overtaken(&self, planned: &LedgerMark) -> bool {
         admit_publication(planned, &self.mark()) == PublicationAdmission::Overtaken
     }
+}
+
+impl FamilyRead {
+    /// Every ledger of the chain read afresh through its masking mark. The chain is the one home's refresh read, which
+    /// names the ancestors and the lost ids the database succeeds; a reader that has read none yet takes it from `ancestors`.
+    async fn refresh(&self, ancestors: Vec<Uuid>) -> Result<Arc<LineageErasures>> {
+        let chain = match self.reader.read_mark() {
+            Some(mark) => mark.0.iter().map(|(database, _)| Uuid::from_bytes(*database)).collect(),
+            None => rtdb_maintenance::jobs::lineage_chain(self.store.as_ref(), self.database, ancestors).await?,
+        };
+        self.reader.refresh(&chain, self.limit, AncestorMarks::Fresh).await
+    }
+}
+
+/// An owner's state as a read admitted under `committed`, the family mask [`FamilyClosure::admit`] read, sees it (SHARD-v2
+/// R52): the committed mask and every erase the owner's own state already folded, both.
+///
+/// The committed mask is taken whole, its inherited unit closures and the ledgers it read included, so every read surface
+/// of the owner (rows, signed sections with their retractions, ranked statistics, change pages) hides each version
+/// carrying a closed unit at every cut the owner retains, whichever base, live, own or adopted by reference, holds it.
+/// The owner's own masks are added to it, so an exact erase the owner folded before the ledger listed it stays hidden.
+/// Admitting an admitted state again under the same mask reads the same.
+pub fn admit_owner(head: &HeadState, committed: &Arc<LineageErasures>) -> HeadState {
+    let own = head.snapshot().lineage_erasures();
+    if Arc::ptr_eq(own, committed) {
+        return head.clone();
+    }
+    let mut masks = (**committed).clone();
+    masks.extend(own);
+    head.with_lineage_erasures(Arc::new(masks))
+}
+
+/// Whether any of the family erases `owed` is one home has not resolved as far as `placement` has folded: a resolution
+/// closes each unit it names in the erased-units ledger of every shard at its own version, so a unit still open there
+/// is one whose resolution this placement map does not hold (SHARD-v2 R5c). Only the writer's batch consults it.
+pub(super) fn awaits_resolution(owed: &[FamilyErase], placement: &ShardPlacement) -> bool {
+    owed.iter().any(|erase| erase.units.iter().any(|unit| !placement.is_unit_erased(unit)))
 }

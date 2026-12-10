@@ -136,11 +136,13 @@ impl ErasureWork<'_> {
         resolved
     }
 
-    /// Refuses a read of this database while its chain holds a family erase its own ledger has not resolved and it has
-    /// no writer to resolve it: the versions of its own history carrying the erase's units are not masked yet, and no
-    /// read shows them. The refusal is retryable, and a writer resolves before it serves.
+    /// Refuses a flush of this database while its chain holds a family erase its own ledger has not resolved: the
+    /// versions of its own history carrying the erase's units are not purged by a resolution yet. No read consults it: a
+    /// read applies the committed family mask directly (SHARD-v2 R52). The refusal is retryable.
     pub(crate) fn require_family_resolved(&self) -> Result<()> {
-        require_resolved(&self.database.erasure_reader.current())
+        if self.database.erasure_reader.current().unresolved().is_empty() { return Ok(()); }
+        Err(Anomaly::from_code(crate::errors::FAMILY_ERASE_UNRESOLVED,
+            "This database has not yet resolved an erase by unit its fork family's root issued"))
     }
 
     async fn refresh_ledgers_reading(&mut self, ancestor_marks: rtdb_fold_persisted::ledger::erase_ledger::AncestorMarks) -> Result<()> {
@@ -216,67 +218,6 @@ impl ErasureWork<'_> {
     }
 }
 
-fn require_resolved(masks: &rtdb_fold_core::erasure::LineageErasures) -> Result<()> {
-    if masks.unresolved().is_empty() { return Ok(()); }
-    Err(Anomaly::from_code(crate::errors::FAMILY_ERASE_UNRESOLVED,
-        "This database has not yet resolved an erase by unit its fork family's root issued"))
-}
-
-/// One observation of the marked family prefix, with the serving rule of the member that read it.
-pub enum ReadMasks {
-    Unsharded(Arc<LineageErasures>),
-    Placed(Arc<LineageErasures>),
-}
-
-impl ReadMasks {
-    /// Observing a closure advance does not open any row or require a resolution.
-    pub fn observed(&self) -> &Arc<LineageErasures> {
-        match self {
-            Self::Unsharded(masks) | Self::Placed(masks) => masks,
-        }
-    }
-
-    /// Placed data still requires the member's resolution during the shard cutover.
-    pub fn admit(self) -> Result<Arc<LineageErasures>> {
-        match self {
-            Self::Unsharded(masks) => Ok(masks),
-            Self::Placed(masks) => {
-                require_resolved(&masks)?;
-                Ok(masks)
-            }
-        }
-    }
-}
-
-#[cfg(test)]
-#[test]
-fn placed_feed_observes_a_new_ancestor_mask_before_its_owner_resolves() {
-    let captured = LineageErasures::default();
-    let mut issuer = LineageErasures::default();
-    issuer.issue_family([1; 16], 4, [[2; 32]]);
-    let mut current = captured.clone();
-    current.extend_inherited(&issuer);
-
-    let placed = ReadMasks::Placed(Arc::new(current.clone()));
-    let observed = Arc::clone(placed.observed());
-    assert!(placed.observed().inherited_unit_masks_advanced_since(&captured));
-    assert_eq!(placed.admit().unwrap_err().code, crate::errors::FAMILY_ERASE_UNRESOLVED);
-
-    current.resolve([1; 16], 4);
-    let resolved = ReadMasks::Placed(Arc::new(current));
-    assert!(!resolved.observed().inherited_unit_masks_advanced_since(&observed));
-    assert!(resolved.admit().is_ok());
-}
-
-impl WriterCore {
-    /// During the R52 cutover, a placed database still requires the shard owners' R5c resolution.
-    pub(super) fn needs_shard_read_resolution(&self) -> bool {
-        self.is_sharded() || self.seat.health.prefix().is_some_and(|state| {
-            !state.transactions.head().meta.shard_placement().is_absent()
-        })
-    }
-}
-
 impl ErasureView<'_> {
     pub(super) async fn admit_erase_ancestry(
         &self, request: &rtdb_tx::transact::GuardedWrite,
@@ -320,21 +261,17 @@ impl ErasureView<'_> {
 
 
     /// Reads the chain without the ancestor mark lease. Historical reads can use the durable masks even when their
-    /// captured replica has not folded the corresponding log records.
-    pub(super) async fn read_masks(&self) -> Result<ReadMasks> {
+    /// captured replica has not folded the corresponding log records. The read applies the committed mask directly, at
+    /// one shard and at every owner of a placed database alike (SHARD-v2 R52): it never waits on a resolution.
+    pub(super) async fn read_masks(&self) -> Result<Arc<LineageErasures>> {
         let state = self.database.seat.health.prefix().ok_or_else(rtdb_log::no_writer)?;
         let ancestors = state.transactions.head().meta.ancestors().iter()
             .map(|ancestor| Uuid::from_bytes(ancestor.database_id)).collect();
         let chain = self.database.chain_of(ancestors).await?;
-        let masks = self.database.erasure_reader.refresh(
+        self.database.erasure_reader.refresh(
             &chain, self.database.options.erase_ledger_bytes,
             rtdb_fold_persisted::ledger::erase_ledger::AncestorMarks::Fresh,
-        ).await?;
-        if self.database.needs_shard_read_resolution() {
-            Ok(ReadMasks::Placed(masks))
-        } else {
-            Ok(ReadMasks::Unsharded(masks))
-        }
+        ).await
     }
 
     /// Writes the owed ledger entry when the writer that committed the erase stopped before writing it, and always

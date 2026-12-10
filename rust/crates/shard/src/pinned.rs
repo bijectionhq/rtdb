@@ -11,12 +11,16 @@
 //! - it waits until V5' completeness holds for every owning shard through `v`, or refuses Busy
 //!   `rtdb.shard/incomplete` once the readers' patience is spent, releasing its pins;
 //! - it keeps the state each shard published once complete, a value: a write or a flush after it leaves the cut as it was,
-//!   so both phases read the same snapshot.
+//!   so both phases read the same snapshot;
+//! - it admits every part under one committed family mask, read once every owner is complete (SHARD-v2 R52,
+//!   [`ShardReads::admit_family`]): each owner's rows, signed sections and statistics hide every version carrying a unit an
+//!   erase by unit acknowledged before the cut was opened closed, at the cut's version, without waiting on any resolution.
 //!
 //! The pins release when the cut drops. At N = 1 the cut is one reader, home's, which never waits on another shard.
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
+use rtdb_fold_core::erasure::LineageErasures;
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::Place, timestamp::Timestamp};
@@ -83,6 +87,8 @@ pub struct PinnedCut {
     /// The owners the read does not touch, held where home had no time for the cut, so that the cut's time is read from every stream of
     /// the database and not from the read's own owners: `None` where home answered, and where the read holds every shard.
     line: Option<Line>,
+    /// The committed family mask every part was admitted under (SHARD-v2 R52).
+    family: Arc<LineageErasures>,
 }
 
 /// The shards a read does not own, pinned and complete through the cut, kept for the time of the version line there.
@@ -138,11 +144,17 @@ impl PinnedCut {
     pub fn shards(&self) -> impl Iterator<Item = ShardId> + '_ { self.parts.keys().copied() }
 
     /// The cut of a database of one shard: home's single part at `at`, over the state the writer read it from, holding
-    /// the writer's retention through `pin` ([`ReadPin`]). It never waits: at N = 1 a version the writer applied is complete.
+    /// the writer's retention through `pin` ([`ReadPin`]). It never waits: at N = 1 a version the writer applied is complete. Its
+    /// family mask is the one the writer's state reads under, which the unsharded read admission supplies.
     pub fn single(at: Version, head: HeadState, pin: ReadPin) -> Self {
+        let family = Arc::clone(head.snapshot().lineage_erasures());
         let part = PinnedShard { shard: ShardId::HOME, version: at, head, reader: None, _pin: pin, lease: None };
-        Self { version: at, parts: BTreeMap::from([(ShardId::HOME, part)]), lease: None, time: None, line: None }
+        Self { version: at, parts: BTreeMap::from([(ShardId::HOME, part)]), lease: None, time: None, line: None, family }
     }
+
+    /// The committed family mask every part of the cut was admitted under (SHARD-v2 R52): both phases of a two-phase read,
+    /// and every owner, read under this one mask.
+    pub fn family(&self) -> &Arc<LineageErasures> { &self.family }
 
     /// The part of `shard`, `None` for a shard the cut does not hold.
     pub fn part(&self, shard: ShardId) -> Option<&PinnedShard> { self.parts.get(&shard) }
@@ -189,14 +201,17 @@ impl ShardReads {
             None => self.hold_line(shards, at).await?,
             Some(_) => None,
         };
+        // SHARD-v2 R52: one committed family mask, read at the family's publication boundary once every owner is complete, admits
+        // every part, so every phase of the read and every owner hide the same erased versions; no part waits on a resolution.
+        let family = self.admit_family().await?;
         let mut parts = BTreeMap::new();
         for (reader, pin) in readers.into_iter().zip(pins) {
-            let head = reader.head().ok_or_else(|| not_running(reader.shard()))?;
+            let head = super::admit_owner(&reader.head().ok_or_else(|| not_running(reader.shard()))?, &family);
             let shard = reader.shard();
             let held = if remote.contains(&shard) { lease.clone() } else { None };
             parts.insert(shard, PinnedShard { shard, version: at, head, reader: Some(reader), _pin: pin, lease: held });
         }
-        Ok(PinnedCut { version: at, parts, lease, time, line })
+        Ok(PinnedCut { version: at, parts, lease, time, line, family })
     }
 
     /// Pins every shard of the database but `owned`, waits until each is complete through `at`, and keeps what it published: the other

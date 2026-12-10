@@ -25,6 +25,7 @@ mod coverage;
 mod executor;
 mod expiring;
 mod failover;
+mod family_reads;
 mod gate;
 mod group;
 mod indexed;

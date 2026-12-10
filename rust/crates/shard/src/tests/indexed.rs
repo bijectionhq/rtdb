@@ -75,6 +75,7 @@ fn reads_of(database: &Database, readers: impl IntoIterator<Item = ShardReader>)
         placement: database.home.placement(),
         born: std::collections::BTreeMap::new(),
         sealer: None,
+        family: crate::FamilyClosure::alone(),
     }
 }
 

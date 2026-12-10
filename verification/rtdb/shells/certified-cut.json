@@ -7,8 +7,7 @@
       "require": {
         "a certification round starts only once the round before it ended (SHARD-v2 R49)": "let _turn = self\\.running\\.lock\\(\\)\\.await;",
         "the round leaves the forming slot as it starts, so a later caller forms the next round and never joins one that began before it arrived": "if forming\\.as_ref\\(\\)\\.is_some_and\\(\\|formed\\| Arc::ptr_eq\\(formed, &round\\)\\) \\{\\s*\\*forming = None;",
-        "a follower pins the owner parts at the certified version, never at a head": "let at = rounds\\.certify\\(self\\)\\.await\\?;\\s*let cut = self\\.pin_cut_for\\(places, at\\)\\.await\\?;",
-        "every part is admitted through the family closure its placement folded": "require_resolved_in\\(masks, part\\.head\\(\\)\\.meta\\.shard_placement\\(\\)\\)\\?;"
+        "a follower pins the owner parts at the certified version, never at a head": "let at = rounds\\.certify\\(self\\)\\.await\\?;\\s*self\\.pin_cut_for\\(places, at\\)\\.await"
       }
     },
     {

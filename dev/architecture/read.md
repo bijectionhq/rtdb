@@ -225,8 +225,8 @@ A client-pinned read without a writer epoch uses the caller's min cut or exact p
 Explicit bounds with a writer epoch and catalog-only calls keep the writer's existing scoped paths.
 Both `AtLeast` and `Exact` refuse below the live floor, and the admitted capture uses current durable masks.
 An exact mirror rechecks each live masking mark, including the marks of its ancestors, before reusing its captured ledger prefix.
-An unsharded read applies the committed family mask even when the member has no resolving entry.
-Placed reads still require owner resolution during the shard cutover.
+A read applies the committed family mask even when the member has no resolving entry.
+Across shards each owner admits the read under the committed mask it reads afresh at the family's publication boundary (`ShardReads::admit_family`), joined with its own folded erases (`rtdb_shard::admit_owner`), on every path the shard runtime serves: fresh, pinned, ranked, witness, certified, coverage and followed parts (SHARD-v2 R52).
 SQL sessions (pgwire, Flight SQL) read only a database attached to this node's catalog, which this node writes; on any other node they are refused `lost_placement`, to be routed to the writer, so they never read a replica.
 `SealedChanges` and `SealedRead` read exact cuts of a terminally sealed database, which no later commit changes.
 

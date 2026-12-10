@@ -5,7 +5,7 @@
         "rust/crates/shard/src/writer/resolve.rs"
       ],
       "require": {
-        "home's resolution of a family erase asks a global grant, so it gates every shard but home through its version (SHARD-v2 \u00a75 V6', R5c)": "global:\\s*true\\s*\\}\\],\\s*\\};\\s*let\\s+granted\\s*=\\s*self\\.port\\.grant\\(ask\\)\\.await\\?;",
+        "home's resolution of a family erase asks a global grant, so it gates every shard but home through its version (SHARD-v2 §5 V6', R5c)": "global:\\s*true\\s*\\}\\],\\s*\\};\\s*let\\s+granted\\s*=\\s*self\\.port\\.grant\\(ask\\)\\.await\\?;",
         "the resolution's unit seek reads every shard at the version below its own (SHARD-v2 R5c)": "cross::resolve_kernel_across\\(&mut\\s+self\\.pipeline,\\s*&buffers,\\s*peers,\\s*self\\.shard,\\s*&kernel,\\s*admission,",
         "only home appends a family erase's resolution (SHARD-v2 R5c)": "if\\s+self\\.shard\\s*!=\\s*ShardId::HOME\\s*\\{\\s*return\\s+Err\\(Anomaly::from_code\\(rtdb_writer::errors::SHARD_UNSUPPORTED,",
         "home resolves each family erase it has not resolved before its batch (SHARD-v2 R5c)": "self\\.resolve_family\\(&FamilyResolution\\s*\\{\\s*erase\\s*\\}\\)\\.await\\?;\\s*self\\.family_resolved\\.insert\\(key\\);",
@@ -64,8 +64,6 @@
         "rust/crates/shard/src/family.rs"
       ],
       "require": {
-        "the shard follower's read-admission gate refuses retryably while a family erase's resolution is not folded (SHARD-v2 R5c)": "pub\\s+fn\\s+require_resolved_in\\(masks:\\s*&LineageErasures,\\s*placement:\\s*&ShardPlacement\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*if\\s+awaits_resolution\\(&masks\\.unresolved\\(\\),\\s*placement\\)\\s*\\{\\s*return\\s+Err\\(rtdb_value::error::Anomaly::from_code\\(rtdb_writer::errors::FAMILY_ERASE_UNRESOLVED,",
-        "the family closure's gate is the one test a read's admission shares (SHARD-v2 R5c)": "pub\\s+fn\\s+require_resolved_at\\(&self,\\s*placement:\\s*&ShardPlacement\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*require_resolved_in\\(&self\\.current\\(\\),\\s*placement\\)\\s*\\}",
         "a resolution is awaited while any unit it names is open in the shard's erased-units ledger (SHARD-v2 R5c)": "erase\\.units\\.iter\\(\\)\\.any\\(\\|unit\\|\\s*!placement\\.is_unit_erased\\(unit\\)\\)"
       }
     },
@@ -92,22 +90,6 @@
       "require": {
         "an erase is pending until every shard's database of the issuer is covered (SHARD-v2 R5c)": "let\\s+shards\\s*=\\s*entry\\.shards\\(\\);(?:\\s*//[^\\n]*)*\\s*if\\s+!evidence\\.covered\\.contains_key\\(&site\\.database\\)\\s*\\|\\|\\s*!evidence\\.recovery_settled\\(\\)\\s*\\|\\|\\s*shards\\.iter\\(\\)\\.any\\(\\|shard\\|\\s*!evidence\\.covered\\.contains_key\\(shard\\)\\)",
         "a member's resolution is purged only once every shard's database of the member is covered (SHARD-v2 R5c)": "let\\s+Some\\(\\(at,\\s*entry\\)\\)\\s*=\\s*resolved\\s+else\\s*\\{\\s*return\\s+Ok\\(None\\)\\s*\\};[\\s\\S]*?let\\s+shards\\s*=\\s*entry\\.shards\\(\\);\\s*if !evidence\\.covered\\.contains_key\\(member\\)[\\s\\S]*?shards\\.iter\\(\\)\\.any\\(\\|shard\\| !evidence\\.covered\\.contains_key\\(shard\\)\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/database/src/read.rs"
-      ],
-      "require": {
-        "a read's admission refuses a family erase unresolved in the shard's folded map through the one shared test (SHARD-v2 R5c)": "pub\\s+fn\\s+require_resolved_at\\(&self,\\s*placement:\\s*&rtdb_fold_persisted::history::ShardPlacement\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*rtdb_shard::require_resolved_in\\(&self\\.masks,\\s*placement\\)\\s*\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/database/src/sharded_read.rs"
-      ],
-      "require": {
-        "a follower's read across shards is admitted per shard through the replica-read admission's family closure, not only through its own folded state (SHARD-v2 R5c)": "for\\s+\\(_,\\s+head\\)\\s+in\\s+&heads\\s+\\{\\s+admission\\.require_resolved_at\\(head\\.shard_placement\\(\\)\\)\\?;\\s+\\}"
       }
     },
     {

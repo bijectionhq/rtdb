@@ -69,22 +69,14 @@ impl ReadAdmission {
     /// The committed lineage mask this read admitted, including all ancestor ledgers in force.
     pub fn family_closure(&self) -> &Arc<LineageErasures> { &self.masks }
 
-    /// Refuses retryably while the family erases this admission read are not all resolved in `placement`, a shard's
-    /// folded map (SHARD-v2 R5c), so a shard follower is admitted through this one seam for both the floor and
-    /// the family closure.
-    pub fn require_resolved_at(&self, placement: &rtdb_fold_persisted::history::ShardPlacement) -> Result<()> {
-        rtdb_shard::require_resolved_in(&self.masks, placement)
-    }
-
     pub fn mask(&self, head: &CapturedHead) -> CapturedHead {
         head.fold().with_lineage_erasures(Arc::clone(self.family_closure())).into()
     }
 
-    /// The issuer's current admission and the owner's local erases both apply to a ranked snapshot.
-    pub(crate) fn mask_ranked_owner(&self, head: &CapturedHead) -> CapturedHead {
-        let mut masks = (**head.fold().snapshot().lineage_erasures()).clone();
-        masks.extend(&self.masks);
-        head.fold().with_lineage_erasures(Arc::new(masks)).into()
+    /// A shard owner's state admitted under this read's committed family mask and the owner's own folded erases, both
+    /// (SHARD-v2 R52, [`rtdb_shard::admit_owner`]): the one rule every owner read takes, which never waits on a resolution.
+    pub fn admit_owner(&self, head: &CapturedHead) -> CapturedHead {
+        rtdb_shard::admit_owner(head.fold(), &self.masks).into()
     }
 }
 
@@ -137,7 +129,7 @@ impl DatabaseHandle {
     /// The shared admission for historical and followed reads. It takes the floor from the live head register
     /// before a bounded read waits for apply, and checks both its requested and selected cuts against that floor.
     /// The capture uses the member's current durable family masks, even before its replica folds them.
-    /// At one shard the mask applies directly. Placed members still keep the owner resolution fence during cutover.
+    /// The mask applies directly at one shard and at every owner across shards (SHARD-v2 R52): no read waits on a resolution.
     pub async fn admit_replica_read(&self, requested: Option<u64>) -> Result<ReadAdmission> {
         let floor = self.writes.read_floor_in_force().await?;
         if self.follows() && floor.is_none() {
@@ -147,13 +139,12 @@ impl DatabaseHandle {
             require_floor(floor, position)?;
         }
         let masks = self.writes.read_masks().await?;
-        let masks = masks.admit()?;
         Ok(ReadAdmission { floor, masks })
     }
 
     /// Observes family changes for feed invalidation, without granting a row read.
     pub(crate) async fn observe_family_mask(&self) -> Result<Arc<LineageErasures>> {
-        Ok(Arc::clone(self.writes.read_masks().await?.observed()))
+        self.writes.read_masks().await
     }
 
     /// Confirms a head read here is linearizable: this handle writes its database, and its applied head holds every
@@ -285,38 +276,18 @@ mod tests {
         assert_eq!((exact.cut(), exact.applied_through()), (ReplicaCut::Exact(5), 5));
     }
 
-    fn admission(floor: Option<u64>, family: Option<([u8; 32], bool)>) -> ReadAdmission {
-        let mut masks = LineageErasures::default();
-        if let Some((unit, resolved)) = family {
-            masks.issue_family([1; 16], 4, [unit]);
-            if resolved { masks.resolve([1; 16], 4); }
-        }
-        ReadAdmission { floor, masks: Arc::new(masks) }
+    fn admission(floor: Option<u64>) -> ReadAdmission {
+        ReadAdmission { floor, masks: Arc::new(LineageErasures::default()) }
     }
 
     /// SHARD-v2 R1 through the one seam: a shard follower's cut below the live floor is refused CutRetired whether or not
     /// the follower folded the raise, since the floor is the admission's and not the folded head's.
     #[test]
     fn a_shard_followers_cut_below_the_raised_floor_is_refused_cut_retired() {
-        let raised = admission(Some(9), None);
+        let raised = admission(Some(9));
         let refused = raised.require_cut(8).unwrap_err();
         assert_eq!(refused.code.name, rtdb_writer::errors::CUT_RETIRED.name);
         raised.require_cut(9).unwrap();
-        admission(None, None).require_cut(0).unwrap();
-    }
-
-    /// SHARD-v2 R5c through the same seam: a shard whose folded map has not closed a family erase's unit is refused
-    /// retryably, one that has closed it, or whose database has no family erase, is admitted.
-    #[test]
-    fn a_shard_follower_is_refused_until_its_map_holds_the_family_erases_resolution() {
-        let unit = [7; 32];
-        let open = rtdb_fold_persisted::history::ShardPlacement::default();
-        let closed = open.close_units(&[unit], 12);
-        let owed = admission(None, Some((unit, false)));
-        let refused = owed.require_resolved_at(&open).unwrap_err();
-        assert_eq!(refused.code.name, rtdb_writer::errors::FAMILY_ERASE_UNRESOLVED.name);
-        owed.require_resolved_at(&closed).unwrap();
-        admission(None, Some((unit, true))).require_resolved_at(&open).unwrap();
-        admission(None, None).require_resolved_at(&open).unwrap();
+        admission(None).require_cut(0).unwrap();
     }
 }

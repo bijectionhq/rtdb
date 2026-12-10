@@ -968,7 +968,7 @@ const FAMILY_LEDGER_BYTES: u64 = 1 << 20;
 
 /// `own`'s fork family whose root `root` has erased nothing yet, as `own`'s database read the chain's ledgers once
 /// before the erase (home's refresh): the closure every shard writer of `own` decides under, and the root's marks.
-async fn family_before_erase(
+pub(super) async fn family_before_erase(
     database: &Database, own: uuid::Uuid, root: uuid::Uuid,
 ) -> (Arc<FamilyClosure>, rtdb_fold_persisted::ledger::erase_ledger::MaskingMarks) {
     use rtdb_fold_persisted::ledger::erase_ledger::{AncestorMarks, ErasureReader, MaskingMarks};
@@ -981,7 +981,7 @@ async fn family_before_erase(
 
 /// The family root's erase by unit of `units`: its ledger entry written and its masking mark raised, the order that
 /// precedes the erase's acknowledgement.
-async fn root_erases(
+pub(super) async fn root_erases(
     database: &Database, marks: &rtdb_fold_persisted::ledger::erase_ledger::MaskingMarks, root: uuid::Uuid, units: &[&[u8]],
 ) {
     use rtdb_fold_persisted::ledger::erase_ledger::{EraseLedger, OwedEntry};

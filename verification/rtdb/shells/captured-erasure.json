@@ -5,7 +5,7 @@
         "rust/crates/writer/src/multi/erasure.rs"
       ],
       "require": {
-        "the admitted mask comes from fresh lineage marks and only placed members keep the legacy fence": "pub fn admit\\(self\\) -> Result<Arc<LineageErasures>> \\{\\s*match self \\{\\s*Self::Unsharded\\(masks\\) => Ok\\(masks\\),\\s*Self::Placed\\(masks\\) => \\{\\s*require_resolved\\(&masks\\)\\?;\\s*Ok\\(masks\\)\\s*\\}\\s*\\}\\s*\\}[\\s\\S]*?fn needs_shard_read_resolution\\(&self\\) -> bool \\{\\s*self\\.is_sharded\\(\\) \\|\\| self\\.seat\\.health\\.prefix\\(\\)\\.is_some_and\\(\\|state\\| \\{\\s*!state\\.transactions\\.head\\(\\)\\.meta\\.shard_placement\\(\\)\\.is_absent\\(\\)\\s*\\}\\)[\\s\\S]*?async fn read_masks\\(&self\\)[\\s\\S]*?let masks = self\\.database\\.erasure_reader\\.refresh\\(\\s*&chain, self\\.database\\.options\\.erase_ledger_bytes,\\s*rtdb_fold_persisted::ledger::erase_ledger::AncestorMarks::Fresh,\\s*\\)\\.await\\?;\\s*if self\\.database\\.needs_shard_read_resolution\\(\\) \\{\\s*Ok\\(ReadMasks::Placed\\(masks\\)\\)\\s*\\} else \\{\\s*Ok\\(ReadMasks::Unsharded\\(masks\\)\\)\\s*\\}"
+        "the admitted mask comes from fresh lineage marks with no resolution fence, at one shard and at every owner (SHARD-v2 R52)": "async fn read_masks\\(&self\\)[\\s\\S]*?self\\.database\\.erasure_reader\\.refresh\\(\\s*&chain, self\\.database\\.options\\.erase_ledger_bytes,\\s*rtdb_fold_persisted::ledger::erase_ledger::AncestorMarks::Fresh,\\s*\\)\\.await\\s*\\}"
       }
     },
     {
@@ -13,7 +13,7 @@
         "rust/crates/database/src/read.rs"
       ],
       "require": {
-        "row admission honors the serving rule while a feed can observe the same prefix without row admission": "pub async fn admit_replica_read\\([\\s\\S]*?let masks = self\\.writes\\.read_masks\\(\\)\\.await\\?;\\s*let masks = masks\\.admit\\(\\)\\?;\\s*Ok\\(ReadAdmission \\{ floor, masks \\}\\)[\\s\\S]*?fn observe_family_mask\\(&self\\) -> Result<Arc<LineageErasures>> \\{\\s*Ok\\(Arc::clone\\(self\\.writes\\.read_masks\\(\\)\\.await\\?\\.observed\\(\\)\\)\\)"
+        "row admission and a feed's observation take the same committed family prefix, with no resolution fence (SHARD-v2 R52)": "pub async fn admit_replica_read\\([\\s\\S]*?let masks = self\\.writes\\.read_masks\\(\\)\\.await\\?;\\s*Ok\\(ReadAdmission \\{ floor, masks \\}\\)[\\s\\S]*?fn observe_family_mask\\(&self\\) -> Result<Arc<LineageErasures>> \\{\\s*self\\.writes\\.read_masks\\(\\)\\.await\\s*\\}"
       }
     },
     {

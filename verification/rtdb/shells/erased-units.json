@@ -81,7 +81,7 @@
         "rust/crates/tx/src/log_entry.rs"
       ],
       "require": {
-        "an erase by unit is a global record of the visible class, so no shard is granted above it before it committed (SHARD-v2 A13, \u00a75 V6')": "effect_masks\\(effect\\)\\s*\\|\\|\\s*matches!\\(effect,\\s*Effect::Place\\s*\\{\\s*\\.\\.\\s*\\}\\)\\)\\s*\\|\\|\\s*!crate::erased_units::closed_by\\(tx\\.effects\\(\\)\\)\\.is_empty\\(\\)\\)"
+        "an erase by unit is a global record of the visible class, so no shard is granted above it before it committed (SHARD-v2 A13, §5 V6')": "effect_masks\\(effect\\)\\s*\\|\\|\\s*matches!\\(effect,\\s*Effect::Place\\s*\\{\\s*\\.\\.\\s*\\}\\)\\)\\s*\\|\\|\\s*!crate::erased_units::closed_by\\(tx\\.effects\\(\\)\\)\\.is_empty\\(\\)\\)"
       }
     },
     {
@@ -200,7 +200,10 @@
         "rust/crates/writer/src/multi/fresh.rs"
       ],
       "require": {
-        "fresh reads take the mask directly at one shard and retain resolution only for placed members": "let needs_shard_resolution = self\\.database\\.needs_shard_read_resolution\\(\\);\\s*let mut erasure = self\\.database\\.erasure_work\\(\\);\\s*erasure\\.refresh_ledgers_now\\(\\)\\.await\\?;\\s*if needs_shard_resolution \\{\\s*erasure\\.resolve_family_erasures\\(\\)\\.await\\?;\\s*erasure\\.require_family_resolved\\(\\)\\?;\\s*\\}\\s*Ok\\(cut\\.position\\(\\)\\)"
+        "fresh reads take the committed mask directly at every owner and resolve nothing before they serve (SHARD-v2 R52)": "(?:\\s*//[^\\n]*)*\\s*self\\.database\\.erasure_work\\(\\)\\.refresh_ledgers_now\\(\\)\\.await\\?;\\s*Ok\\(cut\\.position\\(\\)\\)"
+      },
+      "forbid": {
+        "a fresh confirmation never resolves a family erase before it serves (SHARD-v2 R52)": "resolve_family_erasures|require_family_resolved"
       }
     },
     {
@@ -216,7 +219,7 @@
         "rust/crates/shard/src/family.rs"
       ],
       "require": {
-        "the family closure re-reads every other chain ledger's masking mark afresh from the object store, never through home (R5b)": "read\\.reader\\.refresh\\(&chain,\\s*read\\.limit,\\s*AncestorMarks::Fresh\\)\\.await"
+        "the family closure re-reads every other chain ledger's masking mark afresh from the object store, never through home (R5b)": "self\\.reader\\.refresh\\(&chain,\\s*self\\.limit,\\s*AncestorMarks::Fresh\\)\\.await"
       }
     },
     {

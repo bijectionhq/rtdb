@@ -281,7 +281,7 @@ fn remote_reads(seated: &Seated) -> ShardReads {
     let reader = ShardReader::new(SHARD, HOME_EPOCH, Arc::clone(&seated.port) as Arc<dyn ShardPort>, progress);
     ShardReads {
         readers: std::collections::BTreeMap::from([(SHARD, reader)]),
-        placement: seated.loopback.database.home.placement(), born: std::collections::BTreeMap::new(), sealer: None,
+        placement: seated.loopback.database.home.placement(), born: std::collections::BTreeMap::new(), sealer: None, family: crate::FamilyClosure::alone(),
     }
 }
 

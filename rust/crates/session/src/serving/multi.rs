@@ -100,7 +100,7 @@ impl Attachment {
         let admission = self.placed.handle().admit_replica_read(Some(cuts.cut.basis.position())).await?;
         let mut cuts = cuts;
         for part in &mut cuts.parts {
-            part.head = admission.mask(&part.head);
+            part.head = admission.admit_owner(&part.head);
         }
         cuts.admitted().map(|read| Some(HeldRead::from(read)))
     }

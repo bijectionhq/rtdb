@@ -1,0 +1,84 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/read.rs"
+      ],
+      "require": {
+        "a fresh read admits every owner's state under the committed family mask it read once the owners were complete (SHARD-v2 R52)": "let family = self\\.admit_family\\(\\)\\.await\\?;\\s*let heads = readers\\.iter\\(\\)\\.map\\(\\|reader\\| \\{\\s*let head = reader\\.head\\(\\)\\.ok_or_else\\(\\|\\| not_running\\(reader\\.shard\\(\\)\\)\\)\\?;\\s*Ok\\(ShardHead \\{ shard: reader\\.shard\\(\\), head: super::admit_owner\\(&head, &family\\) \\}\\)",
+        "the runtime's read admission is the family closure read afresh at its publication boundary (SHARD-v2 R52)": "pub async fn admit_family\\(&self\\) -> Result<Arc<LineageErasures>> \\{[\\s\\S]*?self\\.family\\.admit\\(ancestors\\)\\.await\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/pinned.rs"
+      ],
+      "require": {
+        "a pinned cut admits every part under one committed family mask read once every owner is complete (SHARD-v2 R52)": "let family = self\\.admit_family\\(\\)\\.await\\?;\\s*let mut parts = BTreeMap::new\\(\\);\\s*for \\(reader, pin\\) in readers\\.into_iter\\(\\)\\.zip\\(pins\\) \\{\\s*let head = super::admit_owner\\(&reader\\.head\\(\\)\\.ok_or_else\\(\\|\\| not_running\\(reader\\.shard\\(\\)\\)\\)\\?, &family\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/family.rs"
+      ],
+      "require": {
+        "the committed family mask reads every ledger of the chain afresh through its masking mark (SHARD-v2 R52)": "pub async fn admit\\(&self, ancestors: Vec<Uuid>\\) -> Result<Arc<LineageErasures>> \\{\\s*let Some\\(read\\) = &self\\.read else \\{ return Ok\\(LineageErasures::none\\(\\)\\) \\};\\s*read\\.refresh\\(ancestors\\)\\.await\\s*\\}",
+        "an owner's admitted state is the committed mask whole, joined with the owner's own folded masks (SHARD-v2 R52)": "let mut masks = \\(\\*\\*committed\\)\\.clone\\(\\);\\s*masks\\.extend\\(own\\);\\s*head\\.with_lineage_erasures\\(Arc::new\\(masks\\)\\)"
+      },
+      "forbid": {
+        "no read gate waits on a member's resolution of a family erase (SHARD-v2 R52)": "pub fn require_resolved_(?:in|at)\\b"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/sharded_read.rs"
+      ],
+      "require": {
+        "a follower's read across shards admits every owner part under the replica-read admission's committed mask (SHARD-v2 R52)": "let heads = heads\\.into_iter\\(\\)\\.map\\(\\|\\(shard, head\\)\\| \\(shard, admission\\.admit_owner\\(&head\\)\\)\\)\\.collect\\(\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/read.rs"
+      ],
+      "require": {
+        "a read admission admits a shard owner through the one owner rule (SHARD-v2 R52)": "pub fn admit_owner\\(&self, head: &CapturedHead\\) -> CapturedHead \\{\\s*rtdb_shard::admit_owner\\(head\\.fold\\(\\), &self\\.masks\\)\\.into\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/serving.rs"
+      ],
+      "require": {
+        "every owner of a placed typed feed, home included, reads under the admission's committed mask (SHARD-v2 R52)": "let head = CapturedHead::from\\(part\\.head\\);(?:\\s*//[^\\n]*)*\\s*let head = admission\\.admit_owner\\(&head\\);\\s*heads\\.push\\(\\(part\\.shard, head\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/feeds/adapter_read.rs"
+      ],
+      "require": {
+        "every owner of a pinned typed read reads under the admission's committed mask (SHARD-v2 R52)": "let head = admission\\.admit_owner\\(&head\\);\\s*rtdb_fold_persisted::read::check_erasure_pending\\(head\\.fold\\(\\), at_owner\\(&head, self\\.cut\\), tables\\)",
+        "every owner of a ranked typed read reads under the admission's committed mask (SHARD-v2 R52)": "let head = admission\\.admit_owner\\(&head\\);\\s*rtdb_fold_persisted::read::check_erasure_pending\\(\\s*head\\.fold\\(\\), at_owner\\(&head, self\\.cut\\), std::slice::from_ref\\(&key\\.table\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/read.rs",
+        "rust/crates/shard/src/pinned.rs",
+        "rust/crates/shard/src/certified.rs",
+        "rust/crates/shard/src/ranked.rs",
+        "rust/crates/shard/src/witness.rs",
+        "rust/crates/database/src/sharded_read.rs",
+        "rust/crates/database/src/serving.rs",
+        "rust/crates/database/src/read.rs",
+        "rust/crates/database/src/feeds/adapter_read.rs",
+        "rust/crates/session/src/serving/multi.rs",
+        "rust/crates/writer/src/multi/erasure.rs"
+      ],
+      "forbid": {
+        "no read path of an owner consults a resolution gate (SHARD-v2 R52)": "require_resolved_(?:in|at)\\(|needs_shard_read_resolution"
+      }
+    }
+  ]
+}

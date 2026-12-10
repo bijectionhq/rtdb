@@ -96,13 +96,9 @@ impl SeatLifecycle<'_> {
         if self.database.write_state.writer.is_some() {
             self.database.erasure_work().finish_owed_erasure().await?;
         }
-        let needs_shard_resolution = self.database.needs_shard_read_resolution();
-        let mut erasure = self.database.erasure_work();
-        erasure.refresh_ledgers_now().await?;
-        if needs_shard_resolution {
-            erasure.resolve_family_erasures().await?;
-            erasure.require_family_resolved()?;
-        }
+        // A fresh read applies the committed family mask it reads here directly, at every owner (SHARD-v2 R52): it never
+        // waits on a resolution.
+        self.database.erasure_work().refresh_ledgers_now().await?;
         Ok(cut.position())
     }
 }

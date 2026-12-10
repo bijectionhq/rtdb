@@ -461,7 +461,7 @@ impl Sharded {
     }
 
     /// What the serving layer reads this database through (SHARD-v1 §4): every running writer's reader, home's
-    /// placement map, and each split receiver's birth version.
+    /// placement map, each split receiver's birth version, and the family closure every owner read is admitted under (SHARD-v2 R52).
     pub fn reads(&self) -> ShardReads {
         ShardReads {
             readers: self.writers.iter().map(|(shard, writer)| (*shard, writer.reader()))
@@ -470,6 +470,7 @@ impl Sharded {
             placement: self.home.placement(),
             born: self.born.clone(),
             sealer: Some(Arc::new(super::LogSealers { home: Arc::clone(&self.log) as Arc<dyn HomeLog>, owns: self.own_ports.clone() })),
+            family: Arc::clone(self.factory.family()),
         }
     }
 

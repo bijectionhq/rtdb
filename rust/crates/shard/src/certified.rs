@@ -10,7 +10,8 @@
 //!   Callers that arrive after it started form the next round. Home coalesces the Marks beneath, so a batch costs home one Mark.
 //! - **A follower pins the owner parts at that exact cut** ([`ShardReads::pin_certified_cut`]): each owner is waited complete through
 //!   the certified version (V5'), pinned under the live retention floor ([`ShardReads::require_not_retired`]) or held by a read
-//!   lease at home, and admitted through the family closure each part's placement folded ([`require_resolved_in`]). An owner that
+//!   lease at home, and admitted under the committed family mask the cut read at the family's publication boundary
+//!   ([`FamilyClosure::admit`](super::FamilyClosure::admit), SHARD-v2 R52), never waiting on a resolution. An owner that
 //!   is not complete in the readers' patience refuses Busy `rtdb.shard/incomplete`, never a shorter answer.
 //!
 //! At N = 1 the certified version is the writer's own head and the cut is home's single part: the unsharded certification
@@ -18,13 +19,12 @@
 
 use std::{collections::BTreeSet, sync::{Arc, Mutex}};
 
-use rtdb_fold_core::erasure::LineageErasures;
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_value::{coord::Version, error::Result, id::Place};
 use tokio::sync::OnceCell;
 
 use super::{
-    family::require_resolved_in, pinned::PinnedCut,
+    pinned::PinnedCut,
     read::{ShardReads, not_running},
 };
 
@@ -75,15 +75,11 @@ impl ShardReads {
     }
 
     /// A follower's pinned cut over the owners of `places`, at the cut one shared round of `rounds` certified (SHARD-v2 R49): every owner
-    /// is waited complete through it and pinned there under the live floor, and each part is admitted through the family closure `masks`
-    /// holds against the placement that part folded. The certified version is never below an acknowledged decision, so the cut shows
-    /// every one of them.
-    pub async fn pin_certified_cut(&self, rounds: &CertifiedRounds, places: &BTreeSet<Place>, masks: &LineageErasures) -> Result<PinnedCut> {
+    /// is waited complete through it and pinned there under the live floor, and every part is admitted under the one committed family
+    /// mask the cut read ([`ShardReads::pin_cut`], SHARD-v2 R52). The certified version is never below an acknowledged decision, so the
+    /// cut shows every one of them.
+    pub async fn pin_certified_cut(&self, rounds: &CertifiedRounds, places: &BTreeSet<Place>) -> Result<PinnedCut> {
         let at = rounds.certify(self).await?;
-        let cut = self.pin_cut_for(places, at).await?;
-        for part in cut.parts() {
-            require_resolved_in(masks, part.head().meta.shard_placement())?;
-        }
-        Ok(cut)
+        self.pin_cut_for(places, at).await
     }
 }

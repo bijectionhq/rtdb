@@ -2,8 +2,6 @@
 
 use std::{collections::BTreeSet, sync::atomic::{AtomicUsize, Ordering}};
 
-use rtdb_fold_core::erasure::LineageErasures;
-
 use super::*;
 use crate::CertifiedRounds;
 
@@ -13,6 +11,7 @@ fn reads_of(database: &Database, readers: impl IntoIterator<Item = ShardReader>)
         placement: database.home.placement(),
         born: std::collections::BTreeMap::new(),
         sealer: None,
+        family: crate::FamilyClosure::alone(),
     }
 }
 
@@ -72,7 +71,7 @@ async fn a_certified_cut_covers_every_decision_acknowledged_before_it_across_the
     let on_b = Version(version(&b.transact(&[delete(b"eleven", TWO)]).await[0]));
     let reads = reads_of(&database, [a.reader(), b.reader()]);
     let rounds = CertifiedRounds::new();
-    let cut = reads.pin_certified_cut(&rounds, &BTreeSet::from([ONE, TWO]), &LineageErasures::none()).await.unwrap();
+    let cut = reads.pin_certified_cut(&rounds, &BTreeSet::from([ONE, TWO])).await.unwrap();
     assert!(cut.version() >= on_a.max(on_b), "the certified cut lies at or above every acknowledged decision");
     assert_eq!(cut.shards().collect::<Vec<_>>(), vec![ShardId(1), ShardId(2)], "the owners' parts are pinned at that exact cut");
     assert!(cut.parts().all(|part| part.version() == cut.version()));

@@ -719,16 +719,19 @@ class ShellTests(unittest.TestCase):
 
     def test_unsharded_admission_uses_the_committed_family_mask_without_resolution(self):
         for shell, law, original, mutants in (
-            ("erased-units", "fresh reads take the mask directly at one shard and retain resolution only for placed members",
-             "if needs_shard_resolution {", ("if true {", "if false {")),
-            ("captured-erasure", "the admitted mask comes from fresh lineage marks and only placed members keep the legacy fence",
-             "if self.database.needs_shard_read_resolution() {", ("if true {", "if false {")),
-            ("captured-erasure", "the admitted mask comes from fresh lineage marks and only placed members keep the legacy fence",
-             "!state.transactions.head().meta.shard_placement().is_absent()", ("false",)),
-            ("captured-erasure", "the admitted mask comes from fresh lineage marks and only placed members keep the legacy fence",
-             "Self::Placed(masks) => {\n                require_resolved(&masks)?;", ("Self::Placed(masks) => {",)),
-            ("captured-erasure", "row admission honors the serving rule while a feed can observe the same prefix without row admission",
-             "let masks = masks.admit()?;", ("let masks = Arc::clone(masks.observed());",)),
+            ("erased-units", "fresh reads take the committed mask directly at every owner and resolve nothing before they serve (SHARD-v2 R52)",
+             "        self.database.erasure_work().refresh_ledgers_now().await?;\n        Ok(cut.position())",
+             ("        Ok(cut.position())",)),
+            ("captured-erasure", "the admitted mask comes from fresh lineage marks with no resolution fence, at one shard and at every owner (SHARD-v2 R52)",
+             "            rtdb_fold_persisted::ledger::erase_ledger::AncestorMarks::Fresh,\n        ).await\n    }",
+             ("            rtdb_fold_persisted::ledger::erase_ledger::AncestorMarks::Leased,\n        ).await\n    }",
+              "            rtdb_fold_persisted::ledger::erase_ledger::AncestorMarks::Fresh,\n        ).await.and_then(|masks| masks.unresolved().is_empty().then_some(masks).ok_or_else(rtdb_log::no_writer))\n    }")),
+            ("captured-erasure", "row admission and a feed's observation take the same committed family prefix, with no resolution fence (SHARD-v2 R52)",
+             "        let masks = self.writes.read_masks().await?;\n        Ok(ReadAdmission { floor, masks })",
+             ("        let masks = self.writes.read_masks().await?;\n        let masks = if masks.unresolved().is_empty() { masks } else { return Err(follower_unavailable()) };\n        Ok(ReadAdmission { floor, masks })",)),
+            ("captured-erasure", "row admission and a feed's observation take the same committed family prefix, with no resolution fence (SHARD-v2 R52)",
+             "    pub(crate) async fn observe_family_mask(&self) -> Result<Arc<LineageErasures>> {\n        self.writes.read_masks().await\n",
+             ("    pub(crate) async fn observe_family_mask(&self) -> Result<Arc<LineageErasures>> {\n        Ok(LineageErasures::none())\n",)),
             ("captured-erasure", "unsharded typed and SQL change pages check the captured family mask before returning",
              "                self.handle.require_current_family(&InflightBasis::of(&head)).await?;\n", ("",)),
             ("captured-erasure", "unsharded typed and SQL change pages check the captured family mask before returning",
@@ -740,6 +743,51 @@ class ShellTests(unittest.TestCase):
              ("Some(StoredEvent { operation: StoredOperation::Delete, ..event })",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_every_owner_read_is_admitted_under_the_committed_family_mask(self):
+        shell = "owner-family-admission"
+        for law, original, mutants in (
+            ("a fresh read admits every owner's state under the committed family mask it read once the owners were complete (SHARD-v2 R52)",
+             "Ok(ShardHead { shard: reader.shard(), head: super::admit_owner(&head, &family) })",
+             ("Ok(ShardHead { shard: reader.shard(), head })",)),
+            ("a fresh read admits every owner's state under the committed family mask it read once the owners were complete (SHARD-v2 R52)",
+             "        let family = self.admit_family().await?;\n        let heads",
+             ("        let family = LineageErasures::none();\n        let heads",)),
+            ("the runtime's read admission is the family closure read afresh at its publication boundary (SHARD-v2 R52)",
+             "self.family.admit(ancestors).await", ("Ok(self.family.current())",)),
+            ("a pinned cut admits every part under one committed family mask read once every owner is complete (SHARD-v2 R52)",
+             "let head = super::admit_owner(&reader.head().ok_or_else(|| not_running(reader.shard()))?, &family);",
+             ("let head = reader.head().ok_or_else(|| not_running(reader.shard()))?;",)),
+            ("the committed family mask reads every ledger of the chain afresh through its masking mark (SHARD-v2 R52)",
+             "        let Some(read) = &self.read else { return Ok(LineageErasures::none()) };\n        read.refresh(ancestors).await\n    }\n\n    /// The newest",
+             ("        let Some(read) = &self.read else { return Ok(LineageErasures::none()) };\n        Ok(read.reader.current())\n    }\n\n    /// The newest",)),
+            ("an owner's admitted state is the committed mask whole, joined with the owner's own folded masks (SHARD-v2 R52)",
+             "    masks.extend(own);\n", ("",)),
+            ("an owner's admitted state is the committed mask whole, joined with the owner's own folded masks (SHARD-v2 R52)",
+             "let mut masks = (**committed).clone();", ("let mut masks = (**own).clone();",)),
+            ("a follower's read across shards admits every owner part under the replica-read admission's committed mask (SHARD-v2 R52)",
+             "(shard, admission.admit_owner(&head))", ("(shard, head)",)),
+            ("a read admission admits a shard owner through the one owner rule (SHARD-v2 R52)",
+             "rtdb_shard::admit_owner(head.fold(), &self.masks).into()", ("head.clone()",)),
+            ("every owner of a placed typed feed, home included, reads under the admission's committed mask (SHARD-v2 R52)",
+             "            let head = admission.admit_owner(&head);\n            heads.push((part.shard, head));",
+             ("            heads.push((part.shard, head));",)),
+            ("every owner of a pinned typed read reads under the admission's committed mask (SHARD-v2 R52)",
+             "            let head = admission.admit_owner(&head);\n            rtdb_fold_persisted::read::check_erasure_pending(head.fold(), at_owner(&head, self.cut), tables)",
+             ("            rtdb_fold_persisted::read::check_erasure_pending(head.fold(), at_owner(&head, self.cut), tables)",)),
+            ("every owner of a ranked typed read reads under the admission's committed mask (SHARD-v2 R52)",
+             "            let head = admission.admit_owner(&head);\n            rtdb_fold_persisted::read::check_erasure_pending(\n",
+             ("            rtdb_fold_persisted::read::check_erasure_pending(\n",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+        self.check_forbidden_replacements(
+            shell, "no read path of an owner consults a resolution gate (SHARD-v2 R52)",
+            "    admission.require_cut(version)?;\n    let heads",
+            ("    admission.require_cut(version)?;\n    for (_, head) in &heads { admission.require_resolved_at(head.shard_placement())?; }\n    let heads",))
+        self.check_forbidden_replacements(
+            shell, "no read gate waits on a member's resolution of a family erase (SHARD-v2 R52)",
+            "/// Whether any of the family erases `owed`",
+            ("pub fn require_resolved_in(masks: &LineageErasures, placement: &ShardPlacement) -> Result<()> { Ok(()) }\n/// Whether any of the family erases `owed`",))
 
     def test_a_frozen_flush_masks_attached_unit_rows_and_their_entries(self):
         shell = "captured-erasure"
@@ -3649,8 +3697,9 @@ class ShellTests(unittest.TestCase):
     def test_a_write_carrying_an_erased_unit_is_refused_on_every_path(self):
         shell = "erased-units"
         for law, original, replacement in (
-            ("fresh reads take the mask directly at one shard and retain resolution only for placed members",
-             "erasure.refresh_ledgers_now().await?;", "erasure.refresh_ledgers().await?;"),
+            ("fresh reads take the committed mask directly at every owner and resolve nothing before they serve (SHARD-v2 R52)",
+             "self.database.erasure_work().refresh_ledgers_now().await?;\n        Ok(cut.position())",
+             "self.database.erasure_work().refresh_ledgers().await?;\n        Ok(cut.position())"),
             ("the erased-unit check refuses Erased naming the first closed unit and passes a port failure through",
              "if ledger.is_erased(unit)? {", "if false && ledger.is_erased(unit)? {"),
             ("the erased-unit check refuses Erased naming the first closed unit and passes a port failure through",
@@ -3767,7 +3816,7 @@ class ShellTests(unittest.TestCase):
             ("a cross-shard coordinator holds the family closure before it decides, so a family-closed unit is a Refuse everywhere (R5b)",
              "        self.hold_family().await?;\n        let mut participants = participants;", "        let mut participants = participants;"),
             ("the family closure re-reads every other chain ledger's masking mark afresh from the object store, never through home (R5b)",
-             "read.reader.refresh(&chain, read.limit, AncestorMarks::Fresh).await", "read.reader.refresh(&chain, read.limit, AncestorMarks::Leased).await"),
+             "self.reader.refresh(&chain, self.limit, AncestorMarks::Fresh).await", "self.reader.refresh(&chain, self.limit, AncestorMarks::Leased).await"),
             ("home's writer and every other shard's writer read the family closure over the database's erasure reader (R5b)",
              "let family = FamilyClosure::over(\n            Arc::clone(&self.erasure_reader)", "let family = FamilyClosure::alone();\n        let _ = FamilyClosure::over(\n            Arc::clone(&self.erasure_reader)"),
             ("the shard factory hands every writer it builds the database's family closure (R5b)",
@@ -3825,14 +3874,6 @@ class ShellTests(unittest.TestCase):
              "if false {\n            return Ok(());\n        }"),
             ("an erase entry names the shard streams' databases its database owned when it wrote the entry (SHARD-v2 R5c)",
              "resolves: owed.resolves(), scope, shards,", "resolves: owed.resolves(), scope, shards: Vec::new(),"),
-            ("the shard follower's read-admission gate refuses retryably while a family erase's resolution is not folded (SHARD-v2 R5c)",
-             "if awaits_resolution(&masks.unresolved(), placement) {", "if false {"),
-            ("the family closure's gate is the one test a read's admission shares (SHARD-v2 R5c)",
-             "require_resolved_in(&self.current(), placement)", "Ok(())"),
-            ("a read's admission refuses a family erase unresolved in the shard's folded map through the one shared test (SHARD-v2 R5c)",
-             "rtdb_shard::require_resolved_in(&self.masks, placement)", "Ok(())"),
-            ("a follower's read across shards is admitted per shard through the replica-read admission's family closure, not only through its own folded state (SHARD-v2 R5c)",
-             "admission.require_resolved_at(head.shard_placement())?;", ""),
             ("an erase by unit on a database of shards is acknowledged only once its ledger entry is written and its family-resolution due armed (SHARD-v2 R5c)",
              "Ok(receipt) if receipt.erasure.is_some() => database.ledger_sharded_erase(receipt).await,", "Ok(receipt) if receipt.erasure.is_some() => Ok(receipt),"),
             ("a sharded erase writes its owed ledger entry, which arms the family-resolution due, then reports its dues (SHARD-v2 R5c)",
@@ -4358,7 +4399,7 @@ class ShellTests(unittest.TestCase):
              "if let Some(read) = self.admit_sharded(at, statements).await? {", "if let Some(read) = None::<HeldRead> {"),
             (admitted, "            None => every,\n        };\n        let cuts = sharded_read::select(",
              "            None => BTreeSet::from([ShardId::HOME]),\n        };\n        let cuts = sharded_read::select("),
-            (admitted, "        for part in &mut cuts.parts {\n            part.head = admission.mask(&part.head);",
+            (admitted, "        for part in &mut cuts.parts {\n            part.head = admission.admit_owner(&part.head);",
              "        for part in &mut cuts.parts {\n            part.head = part.head.clone();"),
             ("the merged feed's progress is bounded by every placed owner's provable version",
              "let fresh = reads.fresh(&reads.every_shard(), None).await?;",
@@ -5381,8 +5422,8 @@ class ShellTests(unittest.TestCase):
             ("Ok(()) }",))
         self.check_rejected_replacements(
             shell, "a fresh read of shards answers at a version at or above the floor in force (SHARD-v2 R1)",
-            "self.require_not_retired(version)?;\n        let heads = readers.iter()",
-            ("let heads = readers.iter()",))
+            "self.require_not_retired(version)?;\n        let family = self.admit_family()",
+            ("let family = self.admit_family()",))
         self.check_rejected_replacements(
             shell, "a cross-shard decision refuses a participant read at v-1 below the floor, before the wait and on the head it reads (SHARD-v2 R1, X2)",
             "reader.require_not_retired(self.before)?;",
@@ -5401,8 +5442,8 @@ class ShellTests(unittest.TestCase):
             ("",))
         self.check_rejected_replacements(
             shell, "a follower's read across shards is refused CutRetired below the floor in force now, taken from the one replica-read admission and not from what the follower folded (SHARD-v2 R1)",
-            "admission.require_cut(version)?;\n    for (_, head) in &heads {",
-            ("for (_, head) in &heads {",))
+            "admission.require_cut(version)?;\n    let heads = heads.into_iter()",
+            ("let heads = heads.into_iter()",))
 
     def test_a_shards_collected_prefix_is_evidence_on_homes_line_for_every_storage_incarnation(self):
         shell = "floor-evidence"
@@ -5926,12 +5967,9 @@ class ShellTests(unittest.TestCase):
              "                let _ = &round;"))
         self.check_rejected_replacements(
             shell, "a follower pins the owner parts at the certified version, never at a head",
-            "let at = rounds.certify(self).await?;\n        let cut = self.pin_cut_for(places, at).await?;",
-            ("let at = Version(0);\n        let cut = self.pin_cut_for(places, at).await?;",
-             "let at = rounds.certify(self).await?;\n        let cut = self.pin_cut_for(&BTreeSet::new(), at).await?;"))
-        self.check_rejected_replacements(
-            shell, "every part is admitted through the family closure its placement folded",
-            "require_resolved_in(masks, part.head().meta.shard_placement())?;", ("let _ = (masks, part);",))
+            "let at = rounds.certify(self).await?;\n        self.pin_cut_for(places, at).await",
+            ("let at = Version(0);\n        self.pin_cut_for(places, at).await",
+             "let at = rounds.certify(self).await?;\n        self.pin_cut_for(&BTreeSet::new(), at).await"))
         self.check_rejected_replacements(
             shell, "home reads its newest granted version first and answers it only once a durable Mark under its tenure covers it (SHARD-v2 R49)",
             "let granted = self.lock().sequencer.last();\n        self.mark_through(granted).await?;\n        Ok(granted)",

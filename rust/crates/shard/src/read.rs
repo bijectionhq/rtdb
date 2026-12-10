@@ -21,6 +21,8 @@ use rtdb_value::{coord::WriterEpoch, timestamp::Timestamp};
 use rtdb_value::{error::{Anomaly, Result}, coord::Version};
 use tokio::sync::watch;
 
+use rtdb_fold_core::erasure::LineageErasures;
+
 use super::{port::ShardPort, read_lease::ReadLease};
 use rtdb_writer::read_pins::{ReadPin, ReadPins};
 
@@ -496,6 +498,9 @@ pub struct ShardReads {
     /// What seals the tip of each shard's own log, for the cut certificates and owner evidence of reads here (SHARD-v2 R58); `None`
     /// where this process seals nothing, whose certificates are then refused Busy for want of a seal.
     pub sealer: Option<Arc<dyn super::evidence::OwnerSealer>>,
+    /// The database's fork family closure, which every read of an owner is admitted under (SHARD-v2 R52,
+    /// [`ShardReads::admit_family`]).
+    pub family: Arc<super::FamilyClosure>,
 }
 
 /// One shard's part of a fresh read: the state its writer published, which holds every frame of its stream at or
@@ -510,7 +515,10 @@ pub struct ShardHead {
 #[derive(Clone, Debug)]
 pub struct FreshRead {
     pub version: Version,
+    /// Each owner's state, admitted under [`FreshRead::family`] ([`admit_owner`](super::admit_owner)).
     pub heads: Vec<ShardHead>,
+    /// The committed family mask the read was admitted under (SHARD-v2 R52).
+    pub family: Arc<LineageErasures>,
 }
 
 /// Where a row's deadline slot lives now: the shard that owns the row's place at home's head, and the database that
@@ -672,16 +680,31 @@ impl ShardReads {
     /// A fresh read of `shards` ([`fresh_across`]): the version every one answers at, and the state each published once
     /// it was complete through it. One shard is its own fresh read, which never waits on another. A shard no writer
     /// runs for here is refused [`SHARD_INCOMPLETE`] (Busy): its writer is being failed over or moved.
+    ///
+    /// Every owner's state is admitted under the committed family mask read once the owners were complete
+    /// ([`ShardReads::admit_family`], SHARD-v2 R52), so the read shows no version an erase by unit acknowledged before it closed.
     pub async fn fresh(&self, shards: &BTreeSet<ShardId>, basis: Option<Version>) -> Result<FreshRead> {
         let readers = shards.iter().map(|shard| self.readers.get(shard).cloned().ok_or_else(|| not_running(*shard)))
             .collect::<Result<Vec<ShardReader>>>()?;
         let version = fresh_across(&readers, basis).await?;
         self.require_not_retired(version)?;
+        let family = self.admit_family().await?;
         let heads = readers.iter().map(|reader| {
             let head = reader.head().ok_or_else(|| not_running(reader.shard()))?;
-            Ok(ShardHead { shard: reader.shard(), head })
+            Ok(ShardHead { shard: reader.shard(), head: super::admit_owner(&head, &family) })
         }).collect::<Result<Vec<ShardHead>>>()?;
-        Ok(FreshRead { version, heads })
+        Ok(FreshRead { version, heads, family })
+    }
+
+    /// The committed family mask a read of these owners is admitted under (SHARD-v2 R52): the database's family closure read
+    /// afresh at the family's publication boundary ([`FamilyClosure::admit`](super::FamilyClosure::admit)), never a member's
+    /// resolution of it. Every owner state the shard runtime hands a read is admitted under it ([`admit_owner`](super::admit_owner)):
+    /// [`ShardReads::fresh`] and [`ShardReads::pin_cut`], which every pinned, ranked, witness, certified and coverage read opens.
+    pub async fn admit_family(&self) -> Result<Arc<LineageErasures>> {
+        let ancestors = self.readers.values().find_map(ShardReader::head)
+            .map(|head| head.meta.ancestors().iter().map(|ancestor| uuid::Uuid::from_bytes(ancestor.database_id)).collect())
+            .unwrap_or_default();
+        self.family.admit(ancestors).await
     }
 }
 

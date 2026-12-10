@@ -241,12 +241,11 @@ pub async fn complete_cuts(
             latest.min(complete)
         }
     };
-    // SHARD-v2 R1, R5c: the floor in force now and the family closure come from the one admission every replica read takes
-    // (`DatabaseHandle::admit_replica_read`), never from what this follower folded, so a raise it has not folded refuses.
+    // SHARD-v2 R1, R52: the floor in force now and the committed family mask come from the one admission every replica read
+    // takes (`DatabaseHandle::admit_replica_read`), never from what this follower folded, so a raise it has not folded refuses
+    // and every owner part reads under the mask, without waiting on any resolution.
     admission.require_cut(version)?;
-    for (_, head) in &heads {
-        admission.require_resolved_at(head.shard_placement())?;
-    }
+    let heads = heads.into_iter().map(|(shard, head)| (shard, admission.admit_owner(&head))).collect();
     cuts_at(heads, storage, version, complete, selector).await
 }
 

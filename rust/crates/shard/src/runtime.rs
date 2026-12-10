@@ -59,6 +59,9 @@ impl ShardFactory {
     /// The number of shards the database is configured with, home included.
     pub(crate) fn shards(&self) -> NonZeroU32 { self.shards }
 
+    /// The database's fork family closure, which every shard writer decides under and every read of an owner is admitted under.
+    pub(crate) fn family(&self) -> &Arc<FamilyClosure> { &self.family }
+
     /// See [`ShardRuntime::writer_parts`].
     pub(crate) fn writer_parts(
         &self, shard: ShardId, epoch: u64, durable: TransactState, unpublished: Arc<UnpublishedBudget>, globals_through: Version,

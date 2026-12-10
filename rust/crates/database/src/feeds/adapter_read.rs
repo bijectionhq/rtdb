@@ -223,8 +223,7 @@ impl DurableSections<'_> {
         let mut heads = BTreeMap::new();
         for part in cut.parts() {
             let head = CapturedHead::from(part.head().clone());
-            admission.require_resolved_at(head.shard_placement())?;
-            let head = admission.mask_ranked_owner(&head);
+            let head = admission.admit_owner(&head);
             rtdb_fold_persisted::read::check_erasure_pending(head.fold(), at_owner(&head, self.cut), tables).await?;
             heads.insert(part.shard(), head);
         }
@@ -566,8 +565,7 @@ impl SectionSource for DurableSections<'_> {
         for part in cut.pinned().parts() {
             let owner = part.shard();
             let head = CapturedHead::from(part.head().clone());
-            admission.require_resolved_at(head.shard_placement())?;
-            let head = admission.mask_ranked_owner(&head);
+            let head = admission.admit_owner(&head);
             rtdb_fold_persisted::read::check_erasure_pending(
                 head.fold(), at_owner(&head, self.cut), std::slice::from_ref(&key.table),
             ).await?;

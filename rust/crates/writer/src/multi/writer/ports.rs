@@ -17,7 +17,6 @@ use rtdb_typed::submit::{HistoryWindow, SubmitSeal};
 use rtdb_value::coord::TerminalCut;
 use rtdb_store::{fork_upload::staging::WritingForkStaging};
 use crate::due::{Disposition, DueSet, ReportPosition};
-use crate::erasure::ReadMasks;
 use {
     rtdb_history::fork_filter::ForkFilter,
     rtdb_typed::submit::{AdapterHandoff, AdapterWriter},
@@ -61,7 +60,7 @@ pub(super) enum WriterControl {
     HoldFeed { name: String, after: u64, until: Timestamp, reply: Reply<Cut> },
     UpdateCursorPin { name: String, command: CursorPinCommand, reply: Reply<CursorPinGrant> },
     EraseSite(Reply<crate::EraseSite>),
-    ReadMasks(Reply<ReadMasks>),
+    ReadMasks(Reply<std::sync::Arc<rtdb_fold_core::erasure::LineageErasures>>),
     ObserveHead(Reply<()>),
     Roll(Reply<Roll>),
     SealParked { parked: ColdParked, reply: Reply<Versioned<Head>> },
@@ -720,7 +719,7 @@ impl WriterHandle {
     }
 
     /// Reads the masking marks in force for a captured read, including this database's own ledger.
-    pub async fn read_masks(&self) -> Result<ReadMasks> {
+    pub async fn read_masks(&self) -> Result<std::sync::Arc<rtdb_fold_core::erasure::LineageErasures>> {
         self.call_control(WriterControl::ReadMasks).await
     }
 

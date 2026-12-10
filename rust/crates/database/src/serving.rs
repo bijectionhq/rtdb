@@ -632,8 +632,8 @@ impl PlacedDatabase {
         let mut heads = Vec::with_capacity(through_all.heads.len());
         for part in through_all.heads {
             let head = CapturedHead::from(part.head);
-            admission.require_resolved_at(head.shard_placement())?;
-            let head = if part.shard == ShardId::HOME { admission.mask(&head) } else { admission.mask_ranked_owner(&head) };
+            // SHARD-v2 R52: every owner, home included, reads under this read's committed family mask, never a resolution.
+            let head = admission.admit_owner(&head);
             heads.push((part.shard, head));
         }
         let owners: Vec<_> = heads.iter().map(|(shard, head)| crate::feeds::OwnerFeed { shard: *shard, head }).collect();
@@ -972,10 +972,7 @@ impl MultiFollower {
             let parts = self.serving.handle.follower_shard_heads().await?;
             let every: BTreeSet<ShardId> = parts.iter().map(|part| part.shard).collect();
             let touched = select(&head, every)?;
-            let parts = parts.into_iter().filter(|part| touched.contains(&part.shard)).map(|mut part| {
-                part.head = admission.mask(&part.head);
-                part
-            }).collect();
+            let parts = parts.into_iter().filter(|part| touched.contains(&part.shard)).collect();
             let cuts = sharded_read::complete_cuts(parts, &self.serving.storage, at, &admission).await?;
             admission.require_cut(cuts.cut.basis.position())?;
             // SHARD-v2 ix-cut: the cut is held by one read lease at home, as a pinned cut over a remote owner is.
@@ -1000,10 +997,7 @@ impl MultiFollower {
                 let head = admission.mask(&self.follower_head()?);
                 let placement = head.shard_placement();
                 if placement.shards().any(|shard| shard != ShardId::HOME && !placement.ranges_of(shard).is_empty()) {
-                    let mut parts = self.serving.handle.follower_shard_heads().await?;
-                    for part in &mut parts {
-                        part.head = admission.mask(&part.head);
-                    }
+                    let parts = self.serving.handle.follower_shard_heads().await?;
                     return sharded_read::complete_cuts(parts, &self.serving.storage, ReadSelector::exact(basis), &admission).await.map(drop);
                 }
                 crate::read_capture::exact(&head, &self.serving.storage, basis).await.map(drop)
