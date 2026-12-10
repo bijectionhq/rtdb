@@ -15,11 +15,10 @@
 
 use std::{collections::{BTreeMap, BTreeSet}, ops::RangeInclusive, sync::Arc};
 
-use rtdb_format::{event::{StoredEvent, StoredOperation}, log_record::shard::ShardId};
+use rtdb_format::{event::{ChangeEventOrder, StoredEvent, StoredOperation, change_event_key, writer_change_key}, log_record::shard::ShardId};
 use rtdb_value::id::RowIids;
 use rtdb_shard::{PlacementChange, SectionSource as ShardSections};
 use rtdb_typed::{changes::{CHANGE_WINDOW, prior_images}, model::ValidTime};
-use sha2::{Digest, Sha256};
 use crate::read_capture::CapturedHead;
 use crate::retained_batches::FeedHistory;
 use crate::ordered_reads::{RangeErasures, SeenRangeErase};
@@ -298,7 +297,7 @@ async fn collect_touches(
                     Some(at) => at,
                     None => position_at(head, storage, &mut positions, event.system_from).await?,
                 };
-                let receipt = event_key(table, EventOrder::Writer(event.header().ordinal()), &[&event.iid.0]);
+                let receipt = writer_change_key(table, event.header());
                 if !request.retains_event(at, receipt) { continue; }
                 let change = match &event.operation {
                     StoredOperation::Put(_) | StoredOperation::Delete if hidden => AdapterChange::ErasedImage,
@@ -312,7 +311,7 @@ async fn collect_touches(
             if let Some(t_e) = ledger.filter(|t_e| includes_time(*t_e)) {
                 if !events.iter().any(|event| matches!(event.operation, StoredOperation::Erase) && event.system_from == t_e) {
                     let at = position_at(head, storage, &mut positions, t_e).await?.max(first);
-                    let receipt = event_key(table, EventOrder::Ledger, &[&newest.iid.0]);
+                    let receipt = change_event_key(table, ChangeEventOrder::Ledger, &[&newest.iid.0]);
                     if request.retains_event(at, receipt) {
                         touches.push(AdapterTouch {
                             at, event_key: receipt, key: key.clone(), change: AdapterChange::Erase { end: erase_end() },
@@ -324,7 +323,7 @@ async fn collect_touches(
             for (at, time) in erasures.exact_boundaries_of(newest.iid).filter(|(at, _)| includes(at.0)) {
                 let visible = readable_address(head, table, key, time, scope)
                     || readable_before(head, table, events, time, scope);
-                let erase_receipt = event_key(table, EventOrder::Ledger, &[&newest.iid.0]);
+                let erase_receipt = change_event_key(table, ChangeEventOrder::Ledger, &[&newest.iid.0]);
                 if request.retains_event(at.0, erase_receipt) {
                     touches.push(AdapterTouch {
                         at: at.0, event_key: erase_receipt, key: key.clone(),
@@ -332,7 +331,7 @@ async fn collect_touches(
                         before: Vec::new(), withheld, latest_erasure,
                     });
                 }
-                let image_receipt = event_key(table, EventOrder::ExactImage, &[&newest.iid.0]);
+                let image_receipt = change_event_key(table, ChangeEventOrder::ExactImage, &[&newest.iid.0]);
                 let at_cut = |event: &StoredEvent| recorded_position(event).is_none_or(|position| position <= at.0);
                 if request.retains_event(at.0, image_receipt) && visible
                     && let Some(survivor) = erasures.visible_at(events, time, at_cut)
@@ -401,7 +400,7 @@ async fn collect_touches(
                 (ReaderScope::Scoped { .. }, None) => false,
                 (_, _) => access_at(head, table, t_e, scope) == RowAccess::All,
             };
-            let receipt = event_key(table, EventOrder::RangeErase, &[lo, range_end]);
+            let receipt = change_event_key(table, ChangeEventOrder::RangeErase, &[lo, range_end]);
             if request.retains_event(at, receipt) {
                 touches.push(AdapterTouch {
                     at, event_key: receipt, key: lo.clone(),
@@ -412,7 +411,7 @@ async fn collect_touches(
             for (key, events) in held {
                 let Some(event) = events.iter().find(|event| event.system_from <= t_e) else { continue };
                 if erasures.hides(event) { continue; }
-                let receipt = event_key(table, EventOrder::RangeImage, &[lo, range_end, &event.iid.0]);
+                let receipt = change_event_key(table, ChangeEventOrder::RangeImage, &[lo, range_end, &event.iid.0]);
                 if !request.retains_event(at, receipt) { continue; }
                 let StoredOperation::Put(cells) = &event.operation else { continue };
                 let change = AdapterChange::Put { cells: cells.clone(), valid: event.valid_time };
@@ -448,35 +447,6 @@ fn possible_erasure_iids(row_iids: &RowIids, lo: &[u8], hi: Option<&[u8]>) -> Ra
         return Iid::placed(prefix, &Iid::MIN.0)..=Iid::placed(prefix, &Iid::MAX.0);
     }
     Iid::MIN..=Iid::MAX
-}
-
-enum EventOrder {
-    Ledger,
-    Writer(u64),
-    RangeErase,
-    RangeImage,
-    ExactImage,
-}
-
-fn event_key(table: &TableRef, order: EventOrder, fields: &[&[u8]]) -> [u8; 32] {
-    let (phase, ordinal) = match order {
-        EventOrder::Ledger => (0, 0),
-        EventOrder::Writer(ordinal) => (1, ordinal),
-        EventOrder::RangeErase => (2, 0),
-        EventOrder::RangeImage => (3, 0),
-        EventOrder::ExactImage => (4, 0),
-    };
-    let mut hash = Sha256::new();
-    hash.update(b"rtdb.data.v1/change-event/v1\0");
-    for field in [table.schema.as_bytes(), table.table.as_bytes()].into_iter().chain(fields.iter().copied()) {
-        hash.update((field.len() as u64).to_be_bytes());
-        hash.update(field);
-    }
-    let mut key = [0; 32];
-    key[0] = phase;
-    key[1..9].copy_from_slice(&ordinal.to_be_bytes());
-    key[9..].copy_from_slice(&hash.finalize()[..23]);
-    key
 }
 
 enum ChangeWindow {
@@ -658,17 +628,21 @@ mod tests {
     fn event_keys_order_writer_operations_and_erase_repairs() {
         let table = TableRef::new("app", "rows");
         let iid = &[7; 16];
-        let ledger = event_key(&table, EventOrder::Ledger, &[iid]);
-        let write = |ordinal| event_key(&table, EventOrder::Writer(ordinal), &[iid]);
-        let reset = event_key(&table, EventOrder::RangeErase, &[b"lo", b"hi"]);
-        let repair = event_key(&table, EventOrder::RangeImage, &[b"lo", b"hi", iid]);
-        let survivor = event_key(&table, EventOrder::ExactImage, &[iid]);
+        let ledger = change_event_key(&table, ChangeEventOrder::Ledger, &[iid]);
+        let write = |ordinal| change_event_key(&table, ChangeEventOrder::Writer(ordinal), &[iid]);
+        let reset = change_event_key(&table, ChangeEventOrder::RangeErase, &[b"lo", b"hi"]);
+        let repair = change_event_key(&table, ChangeEventOrder::RangeImage, &[b"lo", b"hi", iid]);
+        let survivor = change_event_key(&table, ChangeEventOrder::ExactImage, &[iid]);
         assert!(ledger < write(1));
         assert!(write(1) < write(256));
         assert!(write(u64::MAX) < reset);
         assert!(reset < repair);
         assert!(repair < survivor);
-        assert_ne!(write(1), event_key(&table, EventOrder::Writer(1), &[&[8; 16]]));
+        assert_ne!(write(1), change_event_key(&table, ChangeEventOrder::Writer(1), &[&[8; 16]]));
+        assert_eq!(write(256), [
+            1, 0, 0, 0, 0, 0, 0, 1, 0, 179, 66, 144, 226, 169, 231, 126,
+            161, 203, 65, 43, 225, 228, 178, 1, 151, 169, 154, 211, 167, 81, 202, 74,
+        ]);
     }
 
     fn row_iids(class: PlacementClass) -> RowIids {

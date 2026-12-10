@@ -95,11 +95,19 @@
     },
     {
       "paths": [
+        "rust/crates/format/src/event.rs"
+      ],
+      "require": {
+        "hosted event keys sort repairs after the range erase and retain writer order": "(?s)ChangeEventOrder::RangeErase => \\(2, 0\\),\\s*ChangeEventOrder::RangeImage => \\(3, 0\\),.*?key\\[0\\] = phase;\\s*key\\[1\\.\\.9\\]\\.copy_from_slice\\(&ordinal\\.to_be_bytes\\(\\)\\);",
+        "the writer receipt binds the positioned event ordinal and IID": "change_event_key\\(table, ChangeEventOrder::Writer\\(header\\.ordinal\\(\\)\\), &\\[&header\\.iid\\.0\\]\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/database/src/feeds/adapter_changes.rs"
       ],
       "require": {
-        "hosted event keys sort repairs after the range erase and retain writer order": "(?s)EventOrder::RangeErase => \\(2, 0\\),\\s*EventOrder::RangeImage => \\(3, 0\\),.*?key\\[0\\] = phase;\\s*key\\[1\\.\\.9\\]\\.copy_from_slice\\(&ordinal\\.to_be_bytes\\(\\)\\);",
-        "hosted redacted events keep the receipt of the writer event without reading its images": "(?s)let receipt = event_key\\(table, EventOrder::Writer\\(event\\.header\\(\\)\\.ordinal\\(\\)\\), &\\[&event\\.iid\\.0\\]\\);\\s*if !request\\.retains_event\\(at, receipt\\) \\{ continue; \\}\\s*let change = match &event\\.operation \\{\\s*StoredOperation::Put\\(_\\) \\| StoredOperation::Delete if hidden => AdapterChange::ErasedImage,.*?AdapterChange::ErasedImage => readable_address\\(head, table, key, event\\.system_from, scope\\),.*?if matches!\\(change, AdapterChange::Put \\{ \\.\\. \\} \\| AdapterChange::Delete\\).*?touches\\.push\\(AdapterTouch \\{ at, event_key: receipt,",
+        "hosted redacted events keep the receipt of the writer event without reading its images": "(?s)let receipt = writer_change_key\\(table, event\\.header\\(\\)\\);\\s*if !request\\.retains_event\\(at, receipt\\) \\{ continue; \\}\\s*let change = match &event\\.operation \\{\\s*StoredOperation::Put\\(_\\) \\| StoredOperation::Delete if hidden => AdapterChange::ErasedImage,.*?AdapterChange::ErasedImage => readable_address\\(head, table, key, event\\.system_from, scope\\),.*?if matches!\\(change, AdapterChange::Put \\{ \\.\\. \\} \\| AdapterChange::Delete\\).*?touches\\.push\\(AdapterTouch \\{ at, event_key: receipt,",
         "a hosted history resume keeps the boundary receipt for other interests": "fn retains_event\\(&self, at: u64, receipt: \\[u8; 32\\]\\) -> bool \\{\\s*at > self\\.after \\|\\| \\(at == self\\.after && self\\.after_event\\.is_some_and\\(\\|after\\| receipt >= after\\)\\)"
       }
     },

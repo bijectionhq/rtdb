@@ -8,7 +8,7 @@ use {rtdb_value::coord::Coord, rtdb_budget::memory::MemoryBudget};
 use rtdb_value::{
     coord::Cut as Basis,
     error::{Anomaly, Result},
-    id::Iid,
+    id::{Iid, TableRef},
     logical::LogicalType,
     ordered::StructFields,
     time::{EventHeader, EventOp, EventOrigin, EventPosition, Interval},
@@ -45,6 +45,44 @@ pub fn written_basis(event: &StoredEvent) -> Option<Basis> {
         _ => return None,
     };
     Basis::from_bytes(bytes).ok()
+}
+
+/// The order of typed change events and their erase repairs within one commit.
+pub enum ChangeEventOrder {
+    Ledger,
+    Writer(u64),
+    RangeErase,
+    RangeImage,
+    ExactImage,
+}
+
+/// The receipt identity shared by an event's stored images and its durable address.
+pub fn writer_change_key(table: &TableRef, header: EventHeader) -> [u8; 32] {
+    change_event_key(table, ChangeEventOrder::Writer(header.ordinal()), &[&header.iid.0])
+}
+
+/// The opaque change identity under a writer receipt. Its byte order is the event order.
+pub fn change_event_key(table: &TableRef, order: ChangeEventOrder, fields: &[&[u8]]) -> [u8; 32] {
+    use sha2::{Digest, Sha256};
+
+    let (phase, ordinal) = match order {
+        ChangeEventOrder::Ledger => (0, 0),
+        ChangeEventOrder::Writer(ordinal) => (1, ordinal),
+        ChangeEventOrder::RangeErase => (2, 0),
+        ChangeEventOrder::RangeImage => (3, 0),
+        ChangeEventOrder::ExactImage => (4, 0),
+    };
+    let mut hash = Sha256::new();
+    hash.update(b"rtdb.data.v1/change-event/v1\0");
+    for field in [table.schema.as_bytes(), table.table.as_bytes()].into_iter().chain(fields.iter().copied()) {
+        hash.update((field.len() as u64).to_be_bytes());
+        hash.update(field);
+    }
+    let mut key = [0; 32];
+    key[0] = phase;
+    key[1..9].copy_from_slice(&ordinal.to_be_bytes());
+    key[9..].copy_from_slice(&hash.finalize()[..23]);
+    key
 }
 
 /// Orders physical pieces by IID, descending event precedence and valid start.

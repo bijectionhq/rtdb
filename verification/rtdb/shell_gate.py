@@ -11540,11 +11540,16 @@ class ShellTests(unittest.TestCase):
     def test_hosted_erased_images_keep_ordered_writer_receipts(self):
         order = "hosted event keys sort repairs after the range erase and retain writer order"
         self.check_rejected_replacements(
-            "change-feed", order, "EventOrder::RangeImage => (3, 0),", ("EventOrder::RangeImage => (0, 0),",),
+            "change-feed", order, "ChangeEventOrder::RangeImage => (3, 0),", ("ChangeEventOrder::RangeImage => (0, 0),",),
         )
         self.check_rejected_replacements(
             "change-feed", order, "key[1..9].copy_from_slice(&ordinal.to_be_bytes());",
             ("key[1..9].copy_from_slice(&ordinal.to_le_bytes());",),
+        )
+        self.check_rejected_replacements(
+            "change-feed", "the writer receipt binds the positioned event ordinal and IID",
+            "ChangeEventOrder::Writer(header.ordinal()), &[&header.iid.0]",
+            ("ChangeEventOrder::Writer(0), &[&header.iid.0]", "ChangeEventOrder::Writer(header.ordinal()), &[]"),
         )
         self.check_rejected_replacements(
             "change-feed", "hosted redacted events keep the receipt of the writer event without reading its images",
