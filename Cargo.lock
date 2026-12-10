@@ -4127,7 +4127,7 @@ dependencies = [
 name = "rtdb-adapter-api"
 version = "0.1.0"
 dependencies = [
- "base64",
+ "base64 0.22.1",
  "bytes",
  "futures",
  "http 1.5.0",

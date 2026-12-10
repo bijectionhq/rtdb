@@ -351,7 +351,7 @@ impl Encoder {
 
     pub fn declared_batch<T>(&mut self, batch: &rtdb_columnar::DeclaredBatch, memory: &Arc<MemoryBudget>, wrap: impl FnMut(Bytes, Bytes) -> T) -> Result<Vec<T>> {
         if batch.declared_schema().as_ref() != self.schema.as_ref() { return Err(invalid("Arrow IPC batch schema differs from its declared schema")); }
-        self.batch(batch.batch(), memory, wrap)
+        self.encode_reserved(batch.batch(), reserve_batch(batch.batch(), memory)?, wrap)
     }
 
     pub fn reserved_singleton<T>(&mut self, batch: RecordBatch, charge: Arc<MemoryReservation>, bound: usize, wrap: impl FnMut(Bytes, Bytes) -> T) -> Result<Vec<T>> {
