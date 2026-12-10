@@ -44,6 +44,11 @@ At the work bound a group or count answer carries the fragment and a continuatio
 The aggregate is exact once all fragments are merged by group key.
 Counts add, extrema combine over their non-null values, and integer sums stay signed 128-bit until the final conversion.
 An integer sum uses a signed 128-bit accumulator and converts to the answer type once per group.
+Floating group keys and extrema use the typed value order, with signed zeroes distinct and NaNs last.
+Floating comparisons run against decoded prefix values to account for the difference between typed NaN order and the physical key order.
+A query containing a floating sum uses admitted row resolution and the configured read memory budget.
+Each group skips nulls and adds values one at a time in ascending storage key and valid-start order, starting at negative zero, with null for an empty sum.
+Rounding occurs at each addition, so a floating sum cannot use a signed block summary, a prefix multiplied by its count, or mergeable fragments.
 A `Query.total` names an `IndexDef.total` and supplies its group tuple in declaration order.
 The query predicate supplies the selected places and valid window.
 The reader folds that group's signed contributions from the sections at the cut, with no row lookups.

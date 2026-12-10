@@ -437,7 +437,7 @@ pub fn aggregate_index<'a>(
                 Filter::Compare { column: Column::Field(name), op: Compare::Eq, .. }
                 | Filter::In { column: Column::Field(name), .. } => columns[..pinned].contains(name),
                 Filter::Compare { column: Column::Field(name), op: Compare::Gt | Compare::Ge | Compare::Lt | Compare::Le, value } =>
-                    !value.is_null() && bounded && columns.get(pinned) == Some(name),
+                    ordered_comparison(value) && bounded && columns.get(pinned) == Some(name),
                 _ => false,
             }
         }));
@@ -556,7 +556,7 @@ fn next_range(filter: &Filter, column: &str) -> KeyRange {
     let mut hi = Vec::new();
     for term in conjuncts(filter) {
         let Filter::Compare { column: Column::Field(field), op, value } = term else { continue };
-        if field != column || value.is_null() {
+        if field != column || !ordered_comparison(value) {
             continue;
         }
         let mut key = Vec::new();
@@ -581,6 +581,11 @@ fn next_range(filter: &Filter, column: &str) -> KeyRange {
         lo = successor(&null);
     }
     (lo, hi)
+}
+
+fn ordered_comparison(value: &Value) -> bool {
+    // The typed comparison places all NaNs last; stored keys use the IEEE bit order.
+    !matches!(value, Value::Null | Value::Float64(_))
 }
 
 /// An order served directly by ordered sections at the selected places.
@@ -1044,6 +1049,37 @@ mod tests {
         ]);
         def.columns.iter_mut().find(|column| column.name == "part").unwrap().backfill = Some(field(b"allow"));
         assert!(aggregate_index(&def, &query, Some(("part", &labels))).is_none());
+    }
+
+    #[test]
+    fn floating_extrema_use_sections_and_compare_nan_as_a_residual() {
+        use super::super::model::{F64, IndexDef};
+
+        let mut def = parts_table();
+        def.columns.iter_mut().find(|column| column.name == "rank").unwrap().ty = ColumnType::Float64;
+        def.indexes = vec![IndexDef {
+            name: "by_rank".into(), kind: IndexKind::Ordered { columns: vec!["rank".into()] },
+        }];
+        let query = Query {
+            predicate: every_place(Some(Filter::Compare {
+                column: Column::Field("rank".into()), op: Compare::Gt, value: Value::Float64(F64(0.0)),
+            })),
+            shape: Shape::Aggregate { group_by: Vec::new(), measures: vec![Measure::Min("rank".into()), Measure::Max("rank".into())] },
+            staged: Default::default(), section_after: None,
+        };
+        let plan = aggregate_index(&def, &query, None).unwrap();
+        assert!(!plan.predicate_in_ranges);
+        let nan = Value::Float64(F64(f64::from_bits(0xfff8_0000_0000_0001)));
+        for (value, matches) in [(Value::Float64(F64(-0.0)), false), (Value::Float64(F64(1.0)), true), (nan, true)] {
+            let (key, _) = ordered_prefix(b"home", std::slice::from_ref(&value)).unwrap();
+            assert!(plan.window.ranges(b"home").any(|range| within(&range, &key)));
+            let prefix = plan.prefix(&key).unwrap();
+            assert_eq!(prefix.fields["rank"], value);
+            assert_eq!(prefix.matches(query.predicate.filter.as_ref().unwrap()), matches);
+        }
+        let mut query = query;
+        query.shape = Shape::Aggregate { group_by: Vec::new(), measures: vec![Measure::Sum("rank".into())] };
+        assert!(aggregate_index(&def, &query, None).is_none());
     }
 
     #[test]

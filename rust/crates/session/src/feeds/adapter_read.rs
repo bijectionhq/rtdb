@@ -431,7 +431,12 @@ pub(crate) async fn read_typed_at(
             result
         } else {
             let (window, additions) = &mut plans[number];
-            let committed = rows[&query.predicate.table].iter()
+            let committed = &rows[&query.predicate.table];
+            if query.has_float_sum(def) {
+                let count = committed.len().saturating_add(additions.len());
+                admission.charge(count.saturating_mul(std::mem::size_of::<(&Row, &AdapterOrigin)>()) as u64)?;
+            }
+            let committed = committed.iter()
                 .filter(|(row, _)| query.staged.is_empty() || !query.staged.edits(&row.key()))
                 .map(|(row, origin)| (row, origin));
             let staged = additions.iter().map(|&row| (row, &AdapterOrigin::Staged));

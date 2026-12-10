@@ -81,6 +81,7 @@ A subsequent file repair uses the same retained history and derives the same con
   Partial blocks and blocks intersecting the erase mask sum their admitted entries directly.
   Covered typed aggregates use the same block summaries over ranges and prefixes of ordered row projections.
   A scoped aggregate intersects the query's prefixes with the admitted stored labels before any signed entries or summaries contribute.
+  Floating groups and extrema can use covered prefixes, with floating comparison predicates evaluated on the decoded values in typed order.
   Their bounded section pages continue at an authenticated prefix position under the same retained cut.
   The R28 carry constructor admits a kept total only when its group, partition, filter and measure fields lie outside erasable unit coverage.
   Whole-row unit coverage permits an ungrouped count per logical place.

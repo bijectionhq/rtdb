@@ -300,7 +300,9 @@ impl Query {
     pub fn answer<'r, R: Clone + 'r>(
         &self, def: &TableDef, visible: impl Iterator<Item = (&'r Row, &'r R)>,
     ) -> Answer<(Row, R)> {
-        let mut selected: Vec<_> = visible.filter(|(row, _)| self.predicate.matches(row)).collect();
+        let float_sum = self.has_float_sum(def);
+        let mut selected = Vec::with_capacity(if float_sum { visible.size_hint().1.unwrap_or(0) } else { 0 });
+        selected.extend(visible.filter(|(row, _)| self.predicate.matches(row)));
         match &self.shape {
             Shape::Rows { project, order, limit, after } => {
                 let include_place = self.predicate.spans_places();
@@ -316,6 +318,12 @@ impl Query {
             }
             Shape::Count => Answer::Count(selected.len() as u64),
             Shape::Aggregate { group_by, measures } => {
+                if float_sum {
+                    selected.sort_unstable_by(|(left, _), (right, _)| {
+                        (left.place.len(), &left.place, &left.id, left.valid.from)
+                            .cmp(&(right.place.len(), &right.place, &right.id, right.valid.from))
+                    });
+                }
                 let mut groups = AggregateFold::new(def, group_by, measures);
                 for (row, _) in &selected {
                     groups.push(row);
@@ -324,6 +332,12 @@ impl Query {
             }
             Shape::Text { .. } | Shape::Vector { .. } | Shape::Spatial { .. } | Shape::Total { .. } | Shape::Fuse { .. } => unreachable!(),
         }
+    }
+
+    pub fn has_float_sum(&self, def: &TableDef) -> bool {
+        matches!(&self.shape, Shape::Aggregate { measures, .. } if measures.iter().any(|measure| {
+            matches!(measure, Measure::Sum(name) if def.column(name).is_some_and(|field| field.ty == ColumnType::Float64))
+        }))
     }
 }
 
@@ -479,6 +493,26 @@ mod tests {
         assert_eq!(read.answer(&def(), rows.iter().map(|(row, extra)| (row, extra))), Answer::Groups(vec![
             Group { key: Vec::new(), measures: vec![Value::Int64(i64::MAX)] },
         ]));
+    }
+
+    #[test]
+    fn a_floating_sum_folds_each_live_slice_in_row_key_order() {
+        let mut def = def();
+        def.columns[0].ty = ColumnType::Float64;
+        let make = |id: &[u8], from, value| {
+            let (mut row, extra) = row(id, b"p", 0, "");
+            row.valid = ValidTime::new(from, from + 1).unwrap();
+            row.columns.insert("n".into(), value);
+            (row, extra)
+        };
+        let float = |value| Value::Float64(F64(value));
+        let rows = [make(b"b", 0, float(1.0)), make(b"a", 1, float(-1e16)), make(b"a", 0, float(1e16)), make(b"c", 0, Value::Null)];
+        let read = query(Shape::Aggregate { group_by: Vec::new(), measures: vec![Measure::Sum("n".into())] });
+        let expected = Answer::Groups(vec![Group { key: Vec::new(), measures: vec![float(1.0)] }]);
+        assert_eq!(read.answer(&def, rows.iter().map(|(row, extra)| (row, extra))), expected);
+        assert_eq!(read.answer(&def, rows.iter().rev().map(|(row, extra)| (row, extra))), expected);
+        assert_eq!(read.answer(&def, std::iter::once((&rows[3].0, &rows[3].1))),
+            Answer::Groups(vec![Group { key: Vec::new(), measures: vec![Value::Null] }]));
     }
 
     #[test]
