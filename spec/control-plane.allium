@@ -1165,7 +1165,10 @@ rule AReaderForgetsOnlyASpuriousEntry {
     -- A reader verifies an admitted entry against its database's head: it lists the entry only while the head is open and its slot holds that event fired and pending.
     -- It keeps, unlisted, an entry whose slot holds that event armed or whose database has no head in the pool yet, since a fire or an adoption may still publish it.
     -- It also keeps the entry unlisted when it cannot resolve the current owner or observes the holder change during slot verification.
-    -- It forgets an entry whose head is ended, moved or sealed, or whose slot no longer holds that event; it then reads the head again and records the entry back if a head CAS made it pending meanwhile.
+    -- While a move is unpublished, the reader retains both the fenced source's and the admitted destination's entries without listing them.
+    -- It may forget a moved source entry once the route publishes the destination.
+    -- It forgets an entry whose head is ended or sealed, or whose slot no longer holds that event.
+    -- After forgetting an entry, it reads the head again and records the entry back if a head CAS made it pending meanwhile.
     -- So a reader never forgets a pending deadline, and a spurious entry costs one examination once.
     when: FiredIndexEntryRead(entry)
     ensures:

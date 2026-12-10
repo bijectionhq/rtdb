@@ -1742,6 +1742,16 @@ class ShellTests(unittest.TestCase):
             ("Err(Refusal::NotFound) => return Ok(FiredStanding::Spurious),",),
         )
         self.check_rejected_replacements(
+            "fired-row-dues", "readers hide and retain the fired projection until route publication",
+            "if self.registers.control_records().holds_incoming_dues(&self.cell, pool, due.db).await? {",
+            ("if false {",),
+        )
+        self.check_rejected_replacements(
+            "fired-row-dues", "readers hide and retain the fired projection until route publication",
+            "return Ok(if route.is_some_and(|route| route.value.pool != *pool) {",
+            ("return Ok(if true {",),
+        )
+        self.check_rejected_replacements(
             "fired-row-dues", "a reader records back an entry a head CAS made pending after it read the head",
             "                    fired.record(pool, &due).await?;\n", ("",),
         )

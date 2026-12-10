@@ -895,13 +895,17 @@ mod tests {
 
         fail_adoption.store(false, Ordering::SeqCst);
         assert!(matches!(destination.adopt(db, Some(&orders), from.clone()).await.unwrap(), LifecycleOutcome::Moved { .. }));
+        let heads = HeadAccess::new(registers.clone(), logs, None, Cell::new("cell"));
+        assert!(heads.fired_row_deadlines_of(from.as_str(), db, 8).await.unwrap().is_empty());
+        assert!(heads.fired_row_deadlines_of(to.as_str(), db, 8).await.unwrap().is_empty());
+        assert_eq!(registers.fired_dues().of_database(&from, db, 8).await.unwrap().len(), 1);
+        assert_eq!(registers.fired_dues().of_database(&to, db, 8).await.unwrap().len(), 1);
         assert!(records.publish_route_move(&cell_name, &from, db, &relocation).await.unwrap());
         assert!(!records.holds_incoming_dues(&cell_name, &to, db).await.unwrap());
         let copied = timers.markers_of(&to, &db.to_string()).await.unwrap().into_iter()
             .filter(|marker| matches!(marker.kind, crate::due_queue::DueKind::AfterErase | crate::due_queue::DueKind::ResolveFamily))
             .collect::<Vec<_>>();
         assert_eq!(copied, [copied_follow_up, copied_family]);
-        let heads = HeadAccess::new(registers.clone(), logs, None, Cell::new("cell"));
         let reader = SealedChangesReader::new(to.clone(), cell.storage().clone());
         let pending = || heads.pending_row_dues(&reader, to.as_str(), db.0,
             RowRange { table: None, start: b"", end: None }, None, 4);

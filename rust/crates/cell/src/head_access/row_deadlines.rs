@@ -167,12 +167,10 @@ pub struct FiredDuePage {
 enum FiredStanding {
     /// Its slot holds the entry's event fired and pending: it is listed.
     Pending { writer_epoch: u64, slot: FiredPending },
-    /// Its slot holds the entry's event armed, or the database has no head in this pool yet (a pool move stages the
-    /// destination's entries before it adopts the head): a fire or an adoption may still publish it, so it is kept and
-    /// not listed.
+    /// The fire or its new placement can still publish the event. Keep the entry hidden until then.
     Undecided,
     /// The head no longer holds the event (claimed, re-armed, cleared, its fire undone or lost) or can never be claimed
-    /// here (ended, moved or sealed): the entry is spurious.
+    /// here (ended, sealed or published in another pool): the entry is spurious.
     Spurious,
 }
 
@@ -296,6 +294,9 @@ impl HeadAccess {
     }
 
     async fn fired_standing(&self, pool: &Pool, due: &FiredDue) -> Result<FiredStanding> {
+        if self.registers.control_records().holds_incoming_dues(&self.cell, pool, due.db).await? {
+            return Ok(FiredStanding::Undecided);
+        }
         let Some(owners) = self.owners.get() else {
             return self.standing_at(pool, due, due.db).await;
         };
@@ -319,7 +320,15 @@ impl HeadAccess {
         };
         let roots = match log.read_row_deadline_head(&observed.head).await.map_err(keeper_refusal)? {
             RowDeadlineHead::Open(roots) => roots,
-            RowDeadlineHead::Moving(_) | RowDeadlineHead::Frozen { .. } | RowDeadlineHead::Gone => return Ok(FiredStanding::Spurious),
+            RowDeadlineHead::Moving(_) => {
+                let route = self.registers.control_records().read_route(&self.cell, due.db).await?;
+                return Ok(if route.is_some_and(|route| route.value.pool != *pool) {
+                    FiredStanding::Spurious
+                } else {
+                    FiredStanding::Undecided
+                });
+            }
+            RowDeadlineHead::Frozen { .. } | RowDeadlineHead::Gone => return Ok(FiredStanding::Spurious),
         };
         let memory = MemoryBudget::new(1 << 20);
         let index = RowDeadlineIndex::new(self.registers.shared().objects(), &memory, pool, holder);
