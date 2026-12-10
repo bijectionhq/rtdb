@@ -73,7 +73,10 @@ entity ReclamationState {
 }
 
 -- A checked declared loss with a rooted successor can retire a predecessor that has a lineage manifest but no root objects.
+-- Collection binds the checked head to the database of the log that supplied it.
+-- A loss must have a final-retirement marker before collection, and a checked loss can establish that marker only through its release guards.
 -- Subsequent collection sweeps the predecessor after its last child and fork edge leave.
+-- A checked drop may release only a predecessor whose lost end names the dropped database.
 
 ---- Rules
 

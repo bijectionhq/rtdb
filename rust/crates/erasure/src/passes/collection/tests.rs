@@ -170,6 +170,40 @@ async fn a_lost_head_fences_collection_before_the_release_marker() {
 }
 
 #[tokio::test]
+async fn collection_of_a_checked_loss_waits_for_the_named_successor_to_root() {
+    use logkeeper_contract::{Ending, LossEvidence, Next, Sealed};
+
+    let (cell, store) = fixture();
+    cell.create(CHILD).await;
+    let log = cell.observer(CHILD);
+    let born = log.head().await.unwrap();
+    let Sealed::Hot { head, writer } = log.seal(born.version, Next::Hot { checkpoint: None }).await.unwrap() else {
+        panic!("expected a hot predecessor");
+    };
+    let segment = writer.segment();
+    let keepers = segment.genesis.members[..2].iter().map(|member| member.keeper).collect();
+    cell.world.lock().unwrap().lose_quorum(segment.id);
+    log.seal(head.version, Next::End(Ending::Lost {
+        evidence: LossEvidence { keepers, statement: Bytes::from_static(b"lost quorum") },
+        durable: None,
+        successor: Some(rtdb_log::log_address::successor_ref(Fixture::scope().pool, DATABASE)),
+    })).await.unwrap();
+
+    let collection = CollectionRecords::new(store.as_ref());
+    let object = ObjectKey::new(format!("~objects/{}/unreleased-loss", CHILD.simple())).unwrap();
+    cell.raw.plant(&object, Bytes::new()).await;
+    let retirement = Retirement::from_keys(1, [0; 32], [object.clone()], []).unwrap();
+    collection.write_retirement(CHILD, &retirement).await.unwrap();
+
+    let reclamation = Reclamation::over(&cell.erasure, cell.keeper_time(CHILD));
+    assert_eq!(reclamation.collect_db(&log).await.unwrap(), Collected::default());
+    assert!(!collection.has_final_retirement(CHILD).await.unwrap());
+    assert!(!collection.is_disposed(CHILD).await.unwrap());
+    assert_eq!(collection.retirements(CHILD).await.unwrap().len(), 1);
+    assert!(cell.raw.holds(&object).await);
+}
+
+#[tokio::test]
 async fn a_collection_pass_deletes_unreached_retired_objects_over_fresh_evidence() {
     let (cell, store) = fixture();
     cell.create(CHILD).await;

@@ -5726,7 +5726,16 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             "lost-roots", "a checked drop releases only the predecessor that names it",
-            "if lost.successor() != dropped.db() ||", ("if false ||",),
+            "if lost.successor() != dropped.db() || collection.has_final_retirement(db_id).await?",
+            ("if false || collection.has_final_retirement(db_id).await?",
+             "if lost.successor() != dropped.db() || false"),
+        )
+        self.check_rejected_replacements(
+            "lost-roots", "a checked drop releases only the predecessor that names it",
+            "Disposal::Absent if !lineage::exists(store, db_id).await? => Ok(()),\n            Disposal::Disposing => Ok(()),",
+            ("Disposal::Disposing => Ok(()),",
+             "Disposal::Absent if !lineage::exists(store, db_id).await? => Ok(()),\n"
+             "            Disposal::Disposing => self.record_loss_release(db_id).await,"),
         )
 
     def test_loss_release_retry_cannot_collect_before_deregistration(self):
@@ -5821,6 +5830,10 @@ class ShellTests(unittest.TestCase):
             ("a fresh lost head waits on the release marker",
              "return match self.release_lost(lost).await {",
              "return match Ok(Collected::default()) {"),
+            ("a fresh lost head waits on the release marker",
+             ")) => Ok(Collected::default()),\n                Err(error) => Err(error.into_anomaly(log.database())),",
+             ")) => self.collect_after_head(log.database(), false, Some(head)).await,\n"
+             "                Err(error) => Err(error.into_anomaly(log.database())),"),
             ("the retirement snapshot settles ordinary records before final retirement",
              "self.settle_records(&mut family, db, records, keep_upload_tags).await?",
              "self.settle_records(&mut family, db, collection.retirements(db).await?, keep_upload_tags).await?"),
@@ -6213,6 +6226,15 @@ class ShellTests(unittest.TestCase):
             ("the collection seam forwards the same log and head",
              "Reclamation::over(storage, KeeperTime::new(log)).with_retirement_opt(self.retirement.as_ref()).collect_confirmed(log, head)",
              "Reclamation::over(storage, KeeperTime::new(log)).with_retirement_opt(self.retirement.as_ref()).collect_confirmed(log, &log.head().await.map_err(rtdb_log::log_error)?)"),
+            ("collection gets its database from the log whose head it used",
+             "log.check_head(&head.value).map_err(rtdb_log::log_error)?;",
+             ""),
+            ("collection gets its database from the log whose head it used",
+             "LostEnd::checked(log.database(), &head.value)",
+             "LostEnd::checked(Uuid::nil(), &head.value)"),
+            ("collection gets its database from the log whose head it used",
+             "self.collect_after_head(log.database(), lost, Some(head)).await",
+             "self.collect_after_head(Uuid::nil(), lost, Some(head)).await"),
             ("a retry reads the original receipt position", "self.cut_lsn(receipt.basis.position())?",
              "self.cut_lsn(receipt.basis.position() + 1)?"),
             ("an annex only cas reuses the cut epoch and last seal without an event",

@@ -48,6 +48,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `fix(verification): exercise checked loss release and collection scope` (fx-a9). Built: no. From the repo root run `cargo test --locked -p rtdb-erasure --lib collection_of_a_checked_loss_waits_for_the_named_successor_to_root`.
+
 - `fix(verification): bind placed SQL moves through the RETURNING projection` (fx-a9). Built: no. From the repo root run `cargo test --locked -p rtdb-host --test wire update_returning_moves_each_placed_row_from_its_own_iid`.
 
 - `Wire VectorSpec.recall ANN probing, SQL RETURNING/window support, and audit-debt fixes (unverified)`.

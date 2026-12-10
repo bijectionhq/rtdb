@@ -8,6 +8,10 @@ Spec: [reclamation.allium](../../spec/reclamation.allium) · Lean namespace: `RT
 Custody groups and per-group keys are application concerns outside RTDB (cross-pass X13).
 
 A raised history floor (`RaiseFloor`, history.md) is what purges retained history on request: the raise moves the annex's restorable floor, the catalog's read floor and the next root's reader lease and writer history floors together, so `retire_root_objects` ranks every root below it retirable but the newest at or below it, the covered log segments drop, and compaction drops the versions below it.
+Collection checks the observed head against its log and takes the target database from that same log.
+A loss release records final retirement before collection can proceed.
+The first release requires the named successor's own registered root or a checked drop of that successor.
+A loss whose roots, retirement and lineage have been collected cannot start release again.
 
 ## Exact census and first moments
 
