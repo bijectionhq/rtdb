@@ -85,6 +85,14 @@
     },
     {
       "paths": [
+        "rust/crates/cell/src/records/routes/seats.rs"
+      ],
+      "require": {
+        "the desk placement port commits only after its exact seat hint is durable": "\\{\\s*self\\.record_seat_hint\\(pool, hint\\)\\.await\\?;\\s*commit\\(hint\\)\\.await\\s*\\}"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/cell/src/routing/seats.rs"
       ],
       "require": {

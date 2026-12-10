@@ -172,6 +172,9 @@ The node checks the capability again before answering.
 Each pool's route partition has a private `route-seat-hint` journal keyed by `(home database, shard, seat epoch)`.
 `ControlRecords::seat_routes` exposes `Routes::record_seat_hint` for durable intent and `Routes::seat_hints_for_node` for paged discovery.
 An exact retry succeeds and a different intent at the same epoch conflicts.
+The SHARD desk can call `Routes::commit_seat_placement` with its exact planned seat and a deferred commit operation.
+The port waits for `Routes::record_seat_hint` before it invokes the placement commit.
+The desk holds its placement fence across both calls and selects a fresh epoch for a different intent.
 The home placement under the shard seat fence stays authoritative.
 Only placement evidence at a newer epoch authorizes tagged compaction of an old hint.
 The trusted edge can read this register class, and pool nodes can write it in their own pool.

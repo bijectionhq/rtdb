@@ -212,6 +212,17 @@ rule ReactionToSegmentFenced {
         writer.staged_bytes = 0
 }
 
+rule RemoteShardSeatCommitRequiresDurableIntent {
+    -- SHARD-v1 §3 and SHARD-v2 R4: every committed remote seat must be discoverable after a node restart.
+    -- The desk appends the pool's internal hint for this exact database, shard, places, node and epoch before committing Place.
+    -- The home placement record and seat-epoch fence decide ownership; an intent alone grants no seat.
+    when: RemoteShardPlaceCommitted(matching_hint_is_durable, home_holds_seat_fence)
+    requires: matching_hint_is_durable and home_holds_seat_fence
+
+    ensures:
+        matching_hint_is_durable
+}
+
 rule ShardAppendRequiresCurrentEpoch {
     -- SHARD-v1 V9 & V6: home appends a shard frame only for its current (shard, epoch) and gates non-home shard grants while a home global record is armed.
     when: ShardFrameAppended(writer, shard, epoch, frame_version)

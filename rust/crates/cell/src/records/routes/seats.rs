@@ -1,5 +1,7 @@
 //! Internal seat-intent journal. Placement under the home seat fence is authoritative.
 
+use std::future::Future;
+
 use futures::{StreamExt, TryStreamExt, stream};
 use rtdb_fold_persisted::history::{PlacedRange, ShardPlacement};
 use rtdb_format::log_record::shard::ShardId;
@@ -75,6 +77,19 @@ impl Routes {
                 _ => Err(Anomaly::from_code(crate::errors::LIFECYCLE_CONFLICT, "The shard seat epoch already has another intent")),
             },
         }
+    }
+
+    /// Commits the desk's already-admitted placement plan only after its exact remote intent is durable.
+    /// The desk holds the home placement fence across both operations.
+    pub async fn commit_seat_placement<'hint, T, Commit, Committed>(
+        &self, pool: &Pool, hint: &'hint SeatHint, commit: Commit,
+    ) -> Result<T>
+    where
+        Commit: FnOnce(&'hint SeatHint) -> Committed,
+        Committed: Future<Output = Result<T>>,
+    {
+        self.record_seat_hint(pool, hint).await?;
+        commit(hint).await
     }
 
     /// Lists the node's intents across the supplied pool partitions, scanning in bounded provider pages.
@@ -186,5 +201,25 @@ mod tests {
         assert!(!unrelated.matches_placement(&placement));
         routes.compact_seat_hint(&pool, &orphan, &placement).await.unwrap();
         assert_eq!(routes.seat_hints_in_pool(&pool).await.unwrap(), [newer]);
+    }
+
+    #[tokio::test]
+    async fn a_seat_act_commits_placement_after_its_intent_is_durable() {
+        let routes = ControlRecords::on(RegisterStore::in_memory()).seat_routes();
+        let pool = Pool::new("one");
+        let proposed = hint(1, "node-a", 1);
+        let (reader, partition) = (&routes, &pool);
+        let committed = routes.commit_seat_placement(&pool, &proposed, |admitted| async move {
+            let listed = reader.seat_hints_for_node(&admitted.node, std::slice::from_ref(partition)).await?;
+            assert_eq!(listed, [(partition.clone(), admitted.clone())]);
+            Ok(admitted.seat_epoch)
+        }).await.unwrap();
+        assert_eq!(committed, 1);
+
+        let conflicting = hint(1, "node-b", 1);
+        let refused: Result<()> = routes.commit_seat_placement(&pool, &conflicting, |_| async {
+            panic!("a conflicting intent must prevent placement");
+        }).await;
+        assert_eq!(refused.unwrap_err().code, crate::errors::LIFECYCLE_CONFLICT);
     }
 }

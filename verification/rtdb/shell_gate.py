@@ -3997,6 +3997,13 @@ class ShellTests(unittest.TestCase):
             "pub struct NodeShards {",
             ("fn second_path() { let _ = rtdb_writer::shard::ShardWriter::new; }\npub struct NodeShards {",))
 
+    def test_a_desk_seat_act_records_intent_before_committing_placement(self):
+        self.check_rejected_replacements(
+            "shard-remote-run", "the desk placement port commits only after its exact seat hint is durable",
+            "self.record_seat_hint(pool, hint).await?;\n        commit(hint).await",
+            ("let placed = commit(hint).await?;\n        self.record_seat_hint(pool, hint).await?;\n        Ok(placed)",
+             "let _ = self.record_seat_hint(pool, hint).await;\n        commit(hint).await"))
+
     def test_a_seat_redirect_uses_authoritative_placement(self):
         shell = "shard-remote-run"
         self.check_rejected_replacements(

@@ -703,8 +703,19 @@ rule RecordPrivateSeatIntent {
     -- The pool's internal journal stores one immutable intent per (database, shard, seat_epoch).
     -- The same intent can be replayed and a different payload at the same key is refused.
     -- Seat hints have no public route position and never appear in RouteChanges or RouteSnapshot.
-    when: SeatHintRecorded(hint)
-    requires: hint.shard > 0 and not hint.places.empty
+    when: SeatHintRecorded(hint, place_count)
+    requires: hint.shard > 0 and place_count > 0
+
+    ensures:
+        hint.durable = true
+}
+
+rule DurableIntentPrecedesRemotePlacement {
+    -- Split, merge and transfer acts that create a remote seat record the exact intent before committing placement.
+    -- The home seat fence covers both steps, and a failed intent append prevents placement from committing.
+    -- An interrupted act may leave an orphan hint, which cannot start a writer without corroborating placement.
+    when: RemotePlacementCommitted(hint, matching_plan, home_holds_seat_fence)
+    requires: hint.durable and matching_plan and home_holds_seat_fence
 
     ensures:
         hint.durable = true
