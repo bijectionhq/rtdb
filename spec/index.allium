@@ -57,6 +57,10 @@ value PurgeLine {
 -- Activation requires complete section coverage at the same planned basis and admitted training units.
 -- Taint precludes activation and retirement requires removal of the learned model.
 -- The owner orders these transactions under its writer authority and its current lineage erase marks.
+-- Training uses normalized vectors from one place and learns splits with a minimum leaf population.
+-- A tie stays together even where that prevents a split.
+-- The model row carries the validated router encoding and the digests of all units represented by its samples.
+-- The internal router rows are unavailable as SQL relations.
 
 ---- Rules
 

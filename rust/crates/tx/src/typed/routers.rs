@@ -4,19 +4,34 @@
 use std::collections::BTreeSet;
 
 use rtdb_fold_core::index::generation::{Coverage, RouterGeneration, RouterGenerationId, RouterGenerationState, RouterScope};
-use rtdb_value::{coord::{Cut, Version}, error::{Anomaly, Result}, id::{EntityId, TableRef}, ordered::StructFields, value::Value};
+use rtdb_fold_core::index::router::RouterModel;
+use rtdb_value::{coord::{Cut, Version}, error::{Anomaly, Result}, id::EntityId, ordered::StructFields, value::Value};
 use sha2::{Digest, Sha256};
 
 use crate::transact::TxKey;
 
-pub fn router_generations_table() -> TableRef { TableRef::new("xt", "index_router_generations") }
-pub fn router_models_table() -> TableRef { TableRef::new("xt", "index_router_models") }
+pub use rtdb_fold_core::index::generation::{router_generations_table, router_models_table};
 
 /// The router and its calibration, together with the units of every training and calibration sample.
 #[derive(Clone, Debug)]
 pub struct RouterTraining {
     pub model: Vec<u8>,
     pub units: BTreeSet<[u8; 32]>,
+}
+
+pub struct RouterSample<'a> {
+    pub components: &'a [f32],
+    pub units: &'a BTreeSet<[u8; 32]>,
+}
+
+impl RouterTraining {
+    /// Train on one place's rows and carry every sampled unit into the committed model's provenance.
+    pub fn fit(dimensions: usize, samples: &[RouterSample<'_>]) -> Result<Option<Self>> {
+        let vectors: Vec<_> = samples.iter().map(|sample| sample.components).collect();
+        Ok(RouterModel::train(dimensions, &vectors)?.map(|model| Self {
+            model: model.encode(), units: samples.iter().flat_map(|sample| sample.units.iter().copied()).collect(),
+        }))
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -126,6 +141,11 @@ pub(crate) fn training_cells(id: &RouterGenerationId, training: &RouterTraining)
         ("model".into(), Value::Binary(training.model.clone())),
         ("training_units".into(), Value::Binary(training.units.iter().flatten().copied().collect())),
     ]))
+}
+
+pub fn decode_model(cells: &StructFields<Value>) -> Result<RouterModel> {
+    let Some(Value::Binary(bytes)) = cells.get("model") else { return Err(invalid_router_record()); };
+    RouterModel::decode(bytes).map_err(|_| invalid_router_record())
 }
 
 pub(crate) fn training_units(cells: &StructFields<Value>) -> Result<impl Iterator<Item = [u8; 32]> + '_> {

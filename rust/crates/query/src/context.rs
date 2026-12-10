@@ -331,7 +331,7 @@ impl CatalogSnapshot {
     fn table_name_sources<'a>(&'a self, database: &'a str) -> Result<impl Iterator<Item = (&'a str, &'a str)>> {
         let snapshot = self.database(database)?;
         let stored = snapshot.partitions.iter().flat_map(Snapshot::table_names)
-            .filter(|name| !TableRef::retired_owned_schema(&name.schema))
+            .filter(|name| permits_stored_relation(name))
             .map(|name| (name.schema.as_str(), name.table.as_str()));
         let virtual_catalog = VirtualCatalog::rtdb();
         let system = virtual_catalog.entries().iter()
@@ -381,7 +381,7 @@ impl CatalogSnapshot {
         self.databases.get(name).ok_or_else(|| Anomaly::from_code(rtdb_plan::errors::UNKNOWN_DB, format!("Unknown database: {name}")))
     }
     pub(crate) fn permits_table(&self, name: &QualifiedTable) -> bool {
-        !TableRef::retired_owned_schema(&name.table.schema)
+        permits_stored_relation(&name.table)
     }
     fn binding(&self, database: &str, table: &TableRef) -> Result<Option<TableBinding>> {
         let name = QualifiedTable { database: database.to_owned(), table: table.clone() };
@@ -419,6 +419,19 @@ impl Catalog for CatalogSnapshot {
     fn transaction_scoped(&self) -> bool { self.transaction_scoped }
 }
 
+fn permits_stored_relation(table: &TableRef) -> bool {
+    !TableRef::retired_owned_schema(&table.schema) && !rtdb_fold_core::index::generation::is_router_table(table)
+}
+
+#[test]
+fn router_internal_rows_are_outside_the_sql_relation_catalog() {
+    use rtdb_fold_core::index::generation::{router_generations_table, router_models_table};
+
+    assert!(!permits_stored_relation(&router_generations_table()));
+    assert!(!permits_stored_relation(&router_models_table()));
+    assert!(permits_stored_relation(&TableRef::new("app", "index_router_models")));
+}
+
 fn include_table_oid(oid: &mut Option<i32>, snapshot: &Snapshot, table: &TableRef) -> Result<()> {
     if let Some(entry) = snapshot.table_entry(table) {
         let next = entry.oid as i32;
@@ -435,7 +448,7 @@ impl CatalogSnapshot {
     fn lists_relation(&self, _database: &str, snapshot: &DatabaseSnapshot, table: &TableRef) -> bool {
         let stored = || snapshot.partitions.iter().any(|partition| partition.contains_table(table));
         let system = VirtualCatalog::rtdb().lookup(table).is_some();
-        system || !TableRef::retired_owned_schema(&table.schema) && stored()
+        system || permits_stored_relation(table) && stored()
     }
 
     /// The pg_catalog OID of a relation `database` lists.

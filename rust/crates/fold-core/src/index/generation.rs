@@ -11,6 +11,18 @@ use serde::{Deserialize, Serialize};
 
 use super::projection::Kind;
 
+const ROUTER_SCHEMA: &str = "xt";
+const ROUTER_GENERATIONS: &str = "index_router_generations";
+const ROUTER_MODELS: &str = "index_router_models";
+
+pub fn router_generations_table() -> TableRef { TableRef::new(ROUTER_SCHEMA, ROUTER_GENERATIONS) }
+pub fn router_models_table() -> TableRef { TableRef::new(ROUTER_SCHEMA, ROUTER_MODELS) }
+
+/// Router rows carry internal lifecycle and training information outside the SQL relation catalog.
+pub fn is_router_table(table: &TableRef) -> bool {
+    table.schema == ROUTER_SCHEMA && matches!(table.table.as_str(), ROUTER_GENERATIONS | ROUTER_MODELS)
+}
+
 /// One generation of an index: the projection identity it derives ([`super::projection::Projection::identity`]) and
 /// the log position that staged it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

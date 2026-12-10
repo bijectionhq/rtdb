@@ -2219,7 +2219,7 @@ async fn the_actor_fences_a_move_at_its_settled_end() {
 #[tokio::test]
 async fn the_unsharded_writer_commits_router_stages_once_under_its_epoch() {
     use rtdb_fold_core::{erasure::LedgerMark, index::generation::{Coverage, RouterGenerationId, RouterScope}};
-    use rtdb_tx::typed::routers::{RouterChange, RouterCommit, RouterTraining};
+    use rtdb_tx::typed::routers::{RouterChange, RouterCommit, RouterSample, RouterTraining};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -2229,9 +2229,12 @@ async fn the_unsharded_writer_commits_router_stages_once_under_its_epoch() {
     let scope = RouterScope {
         table: TableRef::new("app", "items"), projection: [1; 32], table_generation: 0, place: b"alpha".to_vec(),
     };
-    let request = RouterCommit { basis, change: RouterChange::Stage {
-        scope: scope.clone(), training: RouterTraining { model: vec![1], units: Default::default() },
-    } };
+    let vectors: Vec<_> = (0..512).map(|row| [1.0, row as f32 - 256.0]).collect();
+    let units = BTreeSet::from([[2; 32]]);
+    let samples: Vec<_> = vectors.iter().map(|components| RouterSample { components, units: &units }).collect();
+    let training = RouterTraining::fit(2, &samples).unwrap().unwrap();
+    assert_eq!(training.units, units);
+    let request = RouterCommit { basis, change: RouterChange::Stage { scope: scope.clone(), training } };
     assert!(pipeline.commit_router(epoch + 1, LedgerMark::empty(), request.clone()).await.is_err());
     let staged = pipeline.commit_router(epoch, LedgerMark::empty(), request.clone()).await.unwrap();
     let retry = pipeline.commit_router(epoch, LedgerMark::empty(), request).await.unwrap();

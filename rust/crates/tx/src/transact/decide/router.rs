@@ -5,7 +5,7 @@ use rtdb_fold_core::index::generation::{RouterGeneration, RouterGenerationState}
 use rtdb_value::coord::Version;
 
 use crate::{family::proto, typed::routers::{
-    RouterChange, RouterCommit, decode_generation, generation_cells, invalid_router_record, router_generations_table,
+    RouterChange, RouterCommit, decode_generation, decode_model, generation_cells, invalid_router_record, router_generations_table,
     router_models_table, router_namespace, router_row_id, training_cells, training_units,
 }};
 
@@ -32,6 +32,7 @@ pub(in crate::transact) fn validate_admission(tx: &ResolvedTransact) -> Result<(
             if generation.id().staged_at == written && *table == router_models_table() && *valid == Interval::ALL
                 && cells.get("_id") == model.get("_id") && matches!(model.get("model"), Some(Value::Binary(_))) => {
             let _ = training_units(model)?;
+            decode_model(model)?;
         }
         (RouterGenerationState::Active { activated_at }, []) if activated_at == written => {}
         (RouterGenerationState::Tainted { tainted_at }, []) if tainted_at == written => {}
@@ -66,8 +67,9 @@ pub(crate) fn decide_router(view: &View<'_>, request: &RouterCommit, frame: Fram
     } else { None };
     let (generation, training) = match &request.change {
         RouterChange::Stage { scope, training } => {
-            if training.model.is_empty() || training.units.iter().any(|unit| erasures.closes(unit)) {
-                return Err(Anomaly::from_code(rtdb_fold_core::errors::INVALID_PROJECTION, "The router model is empty or uses erased training units"));
+            rtdb_fold_core::index::router::RouterModel::decode(&training.model)?;
+            if training.units.iter().any(|unit| erasures.closes(unit)) {
+                return Err(Anomaly::from_code(rtdb_fold_core::errors::INVALID_PROJECTION, "The router model uses erased training units"));
             }
             (RouterGeneration::staged(scope.clone(), at), Some(training))
         }

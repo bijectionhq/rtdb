@@ -37,6 +37,10 @@ The four kinds differ only in key, payload, group bound and residual check.
   Activation consumes coverage at the planned basis and checks that no training unit has been closed.
   A tainted router cannot activate, and retirement refuses while the learned model row is still admitted.
   The unsharded writer submits through `WriterHandle::commit_router` under the seat epoch and lineage erase-ledger fence.
+  `RouterTraining::fit` trains `RouterModel` on normalized vectors at one place and retains every sampled unit in the model's provenance.
+  Learned binary splits use cosine pivots and grow in depth with the population.
+  The split keeps ties together and leaves at least 64 samples in each child.
+  The writer and replay validate the same model encoding, and the router rows stay outside the SQL relation catalog.
 - `IndexSurface` names the purge surfaces of an index (I8): segment sections, head sections, and for vectors the router generations.
 
 Derived entries are never logged.
