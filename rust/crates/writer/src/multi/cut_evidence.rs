@@ -284,7 +284,12 @@ impl WriteView<'_> {
 
         let segment_id = Uuid::from_u128(segment.id.0);
         let records = CollectionRecords::new(self.database.store.as_ref());
-        let extent = SegmentExtent { base: segment.genesis.base.0, end: end.0 };
+        let begins_log = matches!(&segment.genesis.predecessor,
+            logkeeper_contract::Predecessor::Empty
+            | logkeeper_contract::Predecessor::Root {
+                basis: logkeeper_contract::RootBasis::Fork { .. } | logkeeper_contract::RootBasis::Lost { .. }, ..
+            });
+        let extent = SegmentExtent { base: segment.genesis.base.0, end: end.0, begins_log };
         let retirement = records.record_segment_drop(log.database(), segment_id, extent).await.map_err(DropCoveredError::Evidence)?;
         if matches!(retirement.state, SegmentRetirementState::Settled(_)) {
             return Ok(());

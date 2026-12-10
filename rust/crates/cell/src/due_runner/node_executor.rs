@@ -373,7 +373,11 @@ impl PoolDueWork for NodePoolDueWork {
         let collected = collection.collect_parked(opener, &self.log, db.0).await?;
         if collected.pending > 0 && let Some(mover) = &self.family_peers {
             let log = self.log.database(db.0);
-            let head = log.head().await.map_err(log_error)?;
+            let head = match log.head().await {
+                Ok(head) => head,
+                Err(Refusal::NotFound) => return Ok(collected),
+                Err(error) => return Err(log_error(error)),
+            };
             if collection.history_writer_needed(opener, &log, &head).await? {
                 mover.prune_history_here(db, matches!(head.value, Head::Cold(..))).await?;
             }

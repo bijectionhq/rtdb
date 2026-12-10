@@ -83,6 +83,8 @@ entity ReclamationState {
 entity SegmentRetirement {
     -- Before sending an admitted drop, record its immutable segment identity and fenced extent in RTDB's collection catalog, alongside a table catalog's pruning horizon evidence.
     -- Pending survives a process or keeper restart.
+    -- An admitted genesis can certify where the database's own log begins, including a fork or a declared-loss successor.
+    -- A missing segment description supplies no coverage or settlement.
     -- On restart or takeover, the collection pass re-drives unsettled drops through the key home using their durable admission, even when the keepers no longer describe them.
     -- Only a successful regional deletion acknowledges a drop.
     -- Keeper byte removal is best effort.

@@ -644,6 +644,9 @@ pub struct CollectionRecords<'a> {
 pub struct SegmentExtent {
     pub base: u64,
     pub end: u64,
+    /// The segment's authenticated genesis starts this database's own log.
+    #[serde(default)]
+    pub begins_log: bool,
 }
 
 /// Regional tombstones are durable once acknowledged.
@@ -689,10 +692,11 @@ impl SegmentRetirement {
 /// A pending overlapping extent still holds its own copy of the range.
 pub fn segment_collection_frontier(
     already_collected: u64,
-    first_local_position: u64,
     now: rtdb_log::Witnessed,
     mut retirements: Vec<SegmentRetirement>,
 ) -> u64 {
+    let first_local_position = retirements.iter().filter(|record| record.extent.begins_log)
+        .map(|record| record.extent.base).min().unwrap_or(1);
     let start = already_collected.max(first_local_position);
     let unsettled = retirements.iter().filter(|record| record.extent.base <= record.extent.end)
         .filter(|record| match record.state {
@@ -1176,7 +1180,7 @@ mod tests {
         let store = crate::memory::units();
         let db = Uuid::from_u128(1);
         let segment = Uuid::from_u128(2);
-        let extent = SegmentExtent { base: 7, end: 15 };
+        let extent = SegmentExtent { base: 7, end: 15, begins_log: true };
         let records = CollectionRecords::new(&store);
         let pending = records.record_segment_drop(db, segment, extent).await.unwrap();
         assert_eq!(pending.state, SegmentRetirementState::Pending);
@@ -1184,7 +1188,7 @@ mod tests {
 
         let reopened = CollectionRecords::new(&store);
         assert_eq!(reopened.segment_retirements(db).await.unwrap(), vec![(segment, pending)]);
-        assert!(reopened.record_segment_drop(db, segment, SegmentExtent { base: 7, end: 16 }).await.is_err());
+        assert!(reopened.record_segment_drop(db, segment, SegmentExtent { end: 16, ..extent }).await.is_err());
         let deadline = WitnessedDeadline::from_micros(30);
         reopened.settle_segment_drop(db, segment, deadline).await.unwrap();
         reopened.settle_segment_drop(db, segment, WitnessedDeadline::from_micros(60)).await.unwrap();

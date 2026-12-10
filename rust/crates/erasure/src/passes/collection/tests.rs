@@ -18,6 +18,36 @@ use super::{Collected, Disposal, Reclamation, disposal};
 const DATABASE: Uuid = Uuid::from_u128(0x123456789abcdef0123456789abcdef0);
 const CHILD: Uuid = Uuid::from_u128(0x223456789abcdef0123456789abcdef0);
 
+#[tokio::test]
+async fn history_collection_stops_at_unproved_gaps_and_overlapping_keys() {
+    use rtdb_log::WitnessedDeadline;
+    use rtdb_unit_store::collection::{SegmentExtent, segment_collection_frontier};
+
+    let (cell, store) = fixture();
+    let records = CollectionRecords::new(store.as_ref());
+    let birth = Uuid::from_u128(1);
+    let crossing = Uuid::from_u128(2);
+    let tail = Uuid::from_u128(3);
+    let expired = WitnessedDeadline::from_micros(0);
+    let now = cell.keeper_time(DATABASE).bounded().await.unwrap();
+    let extents = || async {
+        records.segment_retirements(DATABASE).await.unwrap().into_iter().map(|(_, record)| record).collect()
+    };
+
+    records.record_segment_drop(DATABASE, tail, SegmentExtent { base: 15, end: 20, begins_log: false }).await.unwrap();
+    records.settle_segment_drop(DATABASE, tail, expired).await.unwrap();
+    assert_eq!(segment_collection_frontier(0, now, extents().await), 1);
+
+    records.record_segment_drop(DATABASE, birth, SegmentExtent { base: 7, end: 10, begins_log: true }).await.unwrap();
+    records.settle_segment_drop(DATABASE, birth, expired).await.unwrap();
+    assert_eq!(segment_collection_frontier(0, now, extents().await), 11);
+
+    records.record_segment_drop(DATABASE, crossing, SegmentExtent { base: 9, end: 15, begins_log: false }).await.unwrap();
+    assert_eq!(segment_collection_frontier(0, now, extents().await), 9);
+    records.settle_segment_drop(DATABASE, crossing, expired).await.unwrap();
+    assert_eq!(segment_collection_frontier(0, now, extents().await), 21);
+}
+
 #[test]
 fn collection_requires_recovery_settlement_for_recorded_keys_and_retried_punctures() {
     use super::{KeyringCollection, KeyringRegions, require_regional_collection};

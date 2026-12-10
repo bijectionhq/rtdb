@@ -112,14 +112,9 @@ impl Reclamation<'_> {
             };
             candidate = candidate.min(evidence.collected_before.0);
         }
-        let lineage = lineage::lineage(store, db).await?;
-        let local_start = match lineage.born_of.map(|parent| parent.birth) {
-            Some(lineage::Birth::Fork { at, .. }) => at.saturating_add(1),
-            Some(lineage::Birth::DeclaredLoss) | None => 1,
-        };
         let now = self.time.bounded().await?;
         let retirements = records.segment_retirements(db).await?.into_iter().map(|(_, record)| record).collect();
-        candidate = candidate.min(segment_collection_frontier(history.collected_before, local_start, now, retirements));
+        candidate = candidate.min(segment_collection_frontier(history.collected_before, now, retirements));
         if candidate <= history.collected_before {
             return Ok(true);
         }
