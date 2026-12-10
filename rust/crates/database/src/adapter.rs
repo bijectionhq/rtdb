@@ -2,6 +2,11 @@ use std::collections::BTreeMap;
 
 use rtdb_erasure::progress::EraseEvidence;
 use rtdb_index::generation::RouterRetirement;
+use rtdb_log::sealed_frame::SealedFrame;
+use rtdb_tx::publication::{Part, PartKey, PublicationId};
+use rtdb_typed::submit::HistoryWindow;
+use rtdb_value::{hash::Digest, labels::DecisionVisibility};
+use rtdb_writer::publication::{PublicationAdmission, StagedPart};
 use uuid::Uuid;
 
 use {
@@ -37,6 +42,28 @@ impl DatabaseHandle {
 
     pub async fn adapter_handoff(&self, from_epoch: Option<u64>) -> Result<AdapterHandoff> {
         self.writes.adapter_handoff(from_epoch).await
+    }
+
+    pub(crate) async fn stage_publication(
+        &self, admission: PublicationAdmission, id: PublicationId, key: PartKey, expected: Option<Digest>, part: Part,
+    ) -> Result<StagedPart> {
+        self.writes.stage_publication_part(admission, id, key, expected, part).await
+    }
+
+    pub(crate) async fn publish_publication(
+        &self, admission: PublicationAdmission, id: PublicationId, manifest: Digest, within: Option<HistoryWindow>,
+        visibility: DecisionVisibility, seal: SubmitSeal,
+    ) -> Result<(AdapterReceipt, Option<SealedFrame>)> {
+        let (receipt, seal) = self.writes.publish_publication(admission, id, manifest, None, within, visibility, seal).await?;
+        Ok((AdapterReceipt {
+            basis: receipt.basis, system_time: receipt.system_time, adapter: receipt.adapter,
+        }, seal))
+    }
+
+    pub(crate) async fn abandon_publication(
+        &self, admission: PublicationAdmission, id: PublicationId, manifest: Digest,
+    ) -> Result<u64> {
+        self.writes.abandon_publication(admission, id, manifest).await
     }
 
     pub async fn adapter_tip_seal(&self) -> Result<Option<WriterSeal>> {

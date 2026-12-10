@@ -405,6 +405,13 @@ entity TypedSubmit {
 -- A successful receipt retains a commitment to the manifest, terminal part and time window.
 -- An exact retry returns that receipt at its original cut after the staged bodies are released.
 -- A changed terminal request under that key conflicts.
+-- Data.Stage takes one typed append envelope under an authenticated publication target.
+-- Its acknowledgement carries the durable part digest and exact manifest.
+-- A moved part or manifest and an exhausted staging stock are distinct definite refusals.
+-- Data.Publish requires a current writer epoch and uses the existing SubmitReply receipt and seal contract.
+-- Data.Publish takes only the manifest and optional history-time window as decision inputs.
+-- Data.Abandon acknowledges the released stock for the exact manifest.
+-- Hosted Stage refuses newly protected payloads until the erasure path can retire their staged keys.
 
 entity TypedSubmitSession {
     -- The database name and writer epoch the session's first request named.

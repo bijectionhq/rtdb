@@ -56,7 +56,7 @@ use tonic::{
 use tonic_prost::ProstCodec;
 use tower::Service;
 
-use super::adapter::{AdapterIngress, Call, FeedPort, FollowerFanout, ReadCall, ReadIndexRouting, ReaderTarget, Reading, WriteCall, WriterPurpose, WriterTarget};
+use super::adapter::{AdapterIngress, Call, FeedPort, FollowerFanout, ReadCall, ReadIndexRouting, ReaderTarget, Reading, WriteCall, WriterPurpose, WriterTarget, publication_target};
 
 /// The largest request or reply message the service decodes or encodes.
 pub const MAX_MESSAGE_BYTES: usize = 64 * 1024 * 1024;
@@ -125,7 +125,8 @@ impl NamedService for DataService {
 impl AdmittedRoutes for DataService {
     fn route(path: &str) -> Option<Route> {
         match path {
-            data_paths::SUBMIT | data_paths::CHANGES | data_paths::ERASE_STATUS | data_paths::HOLD | data_paths::UNHOLD
+            data_paths::SUBMIT | data_paths::STAGE | data_paths::PUBLISH | data_paths::ABANDON
+            | data_paths::CHANGES | data_paths::ERASE_STATUS | data_paths::HOLD | data_paths::UNHOLD
             | data_paths::HANDOFF | data_paths::RAISE_FLOOR | data_paths::READ_INDEX => Some(Route::Writer),
             data_paths::READ => Some(Route::Read),
             data_paths::SEALED_CHANGES | data_paths::SEALED_READ | data_paths::PENDING_ROW_DUES
@@ -904,6 +905,57 @@ impl DataService {
         Ok(Response::new(reply))
     }
 
+    async fn publication<R: Message, T, L, P>(
+        &self, request: Request<R>, target: fn(&R) -> &Option<proto::PublicationTarget>,
+        local: impl FnOnce(WriteCall, R, usize) -> L,
+        peer: impl FnOnce(DataClient<Channel>, Request<R>) -> P,
+    ) -> Result<Response<T>, Status>
+    where
+        L: Future<Output = Result<T, Status>> + Send,
+        P: Future<Output = Result<Response<T>, Status>> + Send,
+    {
+        require_features(request.metadata())?;
+        let admitted = Admitted::of(&request)?;
+        let (metadata, _, body) = request.into_parts();
+        let wire_bytes = body.encoded_len();
+        let _charged = charge(admitted.memory(), wire_bytes, 32)?;
+        let target = publication_target(target(&body))?;
+        let effect = RefusalEffect::MayHaveApplied;
+        match self.writer(&admitted, &target.database, target.writer_epoch, Right::Write, WriterPurpose::Serving).await? {
+            Placed::Here(call, _held) => {
+                let database = Arc::clone(call.database());
+                let reply = run(&admitted, local(call, body, wire_bytes), effect).await??;
+                self.check(&admitted, &database, effect)?;
+                Ok(Response::new(reply))
+            }
+            Placed::Peer(stream) => {
+                let client = relay(stream).await?;
+                relayed_reply(run(&admitted, peer(client, relayed(&metadata, body)), effect).await)
+            }
+        }
+    }
+
+    async fn stage(&self, request: Request<proto::StageRequest>) -> Result<Response<proto::StageReply>, Status> {
+        self.publication(request, |body| &body.target,
+            |call, body, bytes| async move { call.stage_part(body, bytes).await },
+            |mut client, request| async move { client.stage(request).await },
+        ).await
+    }
+
+    async fn publish(&self, request: Request<proto::PublishRequest>) -> Result<Response<proto::SubmitReply>, Status> {
+        self.publication(request, |body| &body.target,
+            |call, body, _| async move { call.publish_parts(body).await },
+            |mut client, request| async move { client.publish(request).await },
+        ).await
+    }
+
+    async fn abandon(&self, request: Request<proto::AbandonRequest>) -> Result<Response<proto::AbandonReply>, Status> {
+        self.publication(request, |body| &body.target,
+            |call, body, _| async move { call.abandon_parts(body).await },
+            |mut client, request| async move { client.abandon(request).await },
+        ).await
+    }
+
     /// One submit session. Its first request binds the session's database and writer epoch; a later request naming
     /// others is refused `InvalidRequest`. Replies follow request order, and the session ends after a session-ending
     /// refusal.
@@ -1196,6 +1248,9 @@ impl Service<http::Request<Body>> for DataService {
             data_paths::SEALED_CHANGES => {
                 unary!(service, request, sealed_changes, proto::SealedChangesRequest, proto::SealedChangesReply)
             }
+            data_paths::STAGE => unary!(service, request, stage, proto::StageRequest, proto::StageReply),
+            data_paths::PUBLISH => unary!(service, request, publish, proto::PublishRequest, proto::SubmitReply),
+            data_paths::ABANDON => unary!(service, request, abandon, proto::AbandonRequest, proto::AbandonReply),
             data_paths::READ_INDEX => unary!(service, request, read_index, proto::ReadIndexRequest, proto::ReadIndexReply),
             data_paths::SEALED_READ => {
                 unary!(service, request, sealed_read, proto::SealedReadRequest, proto::SealedReadReply)
@@ -1289,7 +1344,8 @@ mod tests {
     #[test]
     fn read_and_writer_calls_can_be_relayed_and_directory_calls_are_ordinary() {
         for path in [
-            data_paths::SUBMIT, data_paths::CHANGES, data_paths::ERASE_STATUS, data_paths::HOLD, data_paths::UNHOLD,
+            data_paths::SUBMIT, data_paths::STAGE, data_paths::PUBLISH, data_paths::ABANDON,
+            data_paths::CHANGES, data_paths::ERASE_STATUS, data_paths::HOLD, data_paths::UNHOLD,
             data_paths::HANDOFF, data_paths::RAISE_FLOOR, data_paths::READ_INDEX,
         ] {
             assert_eq!(DataService::route(path), Some(Route::Writer), "{path}");

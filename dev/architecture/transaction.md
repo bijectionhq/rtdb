@@ -137,6 +137,17 @@ Lowering emits a submit's `CloseUnits` before its rows, so a submit that both er
 Regular expressions across SQL and XTQL run in guaranteed linear time via `rtdb-lang::regex`.
 # Staged publication receipts
 
+The additive unary `rtdb.data.v1.Data.Stage`, `Publish`, and `Abandon` RPCs route to the database's serving writer and use its ordered queue.
+Each request names the database and publication key under the authenticated principal.
+Stage accepts the same bounded typed mutation and guard envelope as Submit, with a named Home cell or a half-open numeric cell span.
+It returns the part digest and the exact manifest for subsequent replacement, publication or abandonment.
+PublicationMoved means the supplied digest or manifest differs from the held one, and StagingExhausted means Stage would exceed the available staging stock.
+Publish requires the current writer epoch and returns the ordinary Submit reply, including the requested receipt seal.
+Its inputs are the manifest and optional history window.
+Abandon returns the released bytes and preserves the visible row cut.
+The hosted single-log path refuses staged erasure and protected payloads while staged-key erasure custody is incomplete.
+SHARD owns the corresponding participant-plane integration.
+
 A publication has one receipt key per authenticated principal and client publication key within its database.
 The receipt fingerprint binds the keyed manifest and the complete ordered submission, including the terminal operations and time window.
 The transaction decoder verifies that a staged publication's retained receipt belongs to both that publication key and that fingerprint.

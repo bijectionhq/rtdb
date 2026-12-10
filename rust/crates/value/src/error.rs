@@ -198,6 +198,7 @@ pub enum ConflictKind {
     PreparedQueryOutOfDate,
     ReadExpired,
     KeyConflict,
+    PublicationMoved,
     Suspended,
     HeadMoved,
     CutUndone,
@@ -265,6 +266,7 @@ pub enum BusyKind {
     Busy,
     Overloaded(Overload),
     ResourceExhausted,
+    StagingExhausted,
     BasisAhead,
     ErasurePending,
     /// The writer's unflushed log bytes are at its flush threshold: it flushes before it admits more.
@@ -447,6 +449,7 @@ impl Kind {
                 | ConflictKind::AssertFailed
                 | ConflictKind::PreparedQueryOutOfDate
                 | ConflictKind::KeyConflict
+                | ConflictKind::PublicationMoved
                 | ConflictKind::Suspended
                 | ConflictKind::HeadMoved
                 | ConflictKind::CutUndone
@@ -480,6 +483,7 @@ impl Kind {
             Self::Busy(
                 BusyKind::Busy
                 | BusyKind::ResourceExhausted
+                | BusyKind::StagingExhausted
                 | BusyKind::BasisAhead
                 | BusyKind::ErasurePending
                 | BusyKind::FlushPressure
@@ -616,6 +620,7 @@ impl Kind {
             Self::Conflict(ConflictKind::RowAbsent) => "rtdb.error/conflict-row-absent",
             Self::Conflict(ConflictKind::GenerationEnded) => "rtdb.error/conflict-generation-ended",
             Self::Conflict(ConflictKind::CapacityExceeded) => "rtdb.error/conflict-capacity-exceeded",
+            Self::Conflict(ConflictKind::PublicationMoved) => "rtdb.error/conflict-publication-moved",
             Self::Conflict(ConflictKind::PoolNotEmpty) => "rtdb.error/conflict-pool-not-empty",
             Self::Conflict(ConflictKind::PoolClosed) => "rtdb.error/conflict-pool-closed",
             Self::Conflict(ConflictKind::GrantRootRotationStale) => "rtdb.error/conflict-grant-root-rotation-stale",
@@ -625,6 +630,7 @@ impl Kind {
             Self::Conflict(ConflictKind::ShardMoved) => "rtdb.error/conflict-shard-moved",
             Self::Busy(BusyKind::Busy) => "rtdb.error/busy",
             Self::Busy(BusyKind::ResourceExhausted) => "rtdb.error/busy-resource-exhausted",
+            Self::Busy(BusyKind::StagingExhausted) => "rtdb.error/busy-staging-exhausted",
             Self::Busy(BusyKind::BasisAhead) => "rtdb.error/busy-basis-ahead",
             Self::Busy(BusyKind::ErasurePending) => "rtdb.error/busy-erasure-pending",
             Self::Busy(BusyKind::FlushPressure) => "rtdb.error/busy-flush-pressure",

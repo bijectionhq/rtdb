@@ -75,7 +75,7 @@
         "rust/crates/writer/src/multi/writer/ports.rs"
       ],
       "require": {
-        "publication commands use the ordered after-cut actor queue": "(?s)self\\.call_after_cut\\(\\|reply\\| AfterCutControl::StagePart \\{ admission, id, key, expected, part, staging_limit, reply \\}\\)\\.await.*?self\\.call_after_cut\\(\\|reply\\| AfterCutControl::PublishParts \\{ admission, id, manifest, tail, within, visibility, seal, reply \\}\\)\\.await.*?self\\.call_after_cut\\(\\|reply\\| AfterCutControl::AbandonParts \\{ admission, id, manifest, reply \\}\\)\\.await"
+        "publication commands use the ordered after-cut actor queue": "(?s)self\\.call_after_cut\\(\\|reply\\| AfterCutControl::StagePart \\{ admission, id, key, expected, part, reply \\}\\)\\.await.*?self\\.call_after_cut\\(\\|reply\\| AfterCutControl::PublishParts \\{ admission, id, manifest, tail, within, visibility, seal, reply \\}\\)\\.await.*?self\\.call_after_cut\\(\\|reply\\| AfterCutControl::AbandonParts \\{ admission, id, manifest, reply \\}\\)\\.await"
       }
     },
     {
@@ -155,6 +155,33 @@
       "paths": ["rust/crates/tx/src/publication.rs"],
       "require": {
         "every part contributes guards, mutations and conditional effects to one decision": "for part in parts \\{\\s*guards\\.extend_from_slice\\(&part\\.guards\\);\\s*ops\\.extend_from_slice\\(&part\\.primary\\);\\s*if let Some\\(alternative\\) = &part\\.alternative \\{\\s*condition\\.append\\(&alternative\\.condition\\)\\?;\\s*on_false\\.extend_from_slice\\(&alternative\\.on_false\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/writer/ports.rs"
+      ],
+      "require": {
+        "the ordered writer supplies its staging stock to Stage": "let staging_limit = db\\.options\\.staging_stock_bytes;\\s*let result = db\\.stage_publication_part\\(admission, &id, key, expected, part, staging_limit\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/data/adapter/publication.rs"
+      ],
+      "require": {
+        "publication ingress checks the database and binds the ordinary writer": "admit\\(self\\.database_id\\(\\), &target\\.database_id\\)\\.map_err\\(pre\\)\\?;\\s*let binding = self\\.bind_writer\\(None\\)\\.await\\.map_err\\(pre\\)\\?;",
+        "hosted Stage lowers its part through the Submit envelope": "(?s)let lowered = lower_data_submit\\(writer, &proto::SubmitRequest \\{.*?rows: part\\.rows,.*?\\}, wire_bytes\\)",
+        "hosted Stage refuses erasure and protected payloads before queueing": "(?s)if ops\\.into_iter\\(\\)\\.any\\(\\|op\\| matches!\\(op, Mutation::Erase\\(_\\)\\)\\) \\{\\s*return Err.*?if !part\\.new_units\\(\\)\\.is_empty\\(\\) \\{\\s*return Err.*?let part = stage_body\\(&writer, target, body, wire_bytes\\)\\?;.*?\\.adapter_stage_publication",
+        "hosted Publish requires a current writer scope for the staged guards": "(?s)if target\\.writer_epoch\\.is_some_and\\(\\|epoch\\| epoch != binding\\.epoch\\.0\\) \\{\\s*return Err.*?pub\\(in crate::data\\) async fn publish_parts.*?fields::require\\(target\\.writer_epoch\\.is_some\\(\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/adapter.rs"
+      ],
+      "require": {
+        "hosted Publish sends no terminal mutation part": "self\\.writes\\.publish_publication\\(admission, id, manifest, None, within, visibility, seal\\)"
       }
     }
   ]

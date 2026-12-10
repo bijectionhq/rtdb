@@ -1,7 +1,7 @@
 //! The adapter refusals a route's anomaly names (Logkeeper endgame SPEC §11.1 and §9.2).
 
 use rtdb_value::error::{
-    Anomaly, AnomalyCategory, ConflictKind, ForbiddenKind, IncorrectKind, Kind, LimitKind as AnomalyLimit, NotFoundKind,
+    Anomaly, AnomalyCategory, BusyKind, ConflictKind, ForbiddenKind, IncorrectKind, Kind, LimitKind as AnomalyLimit, NotFoundKind,
     Overload, RouteRefusal, UnavailableKind,
 };
 
@@ -95,6 +95,8 @@ pub fn anomaly_refusal(error: &Anomaly) -> Option<Reason> {
         Kind::Conflict(ConflictKind::RowAbsent) => Reason::RowAbsent(RowAbsent { mutation_index: None }),
         Kind::Conflict(ConflictKind::GenerationEnded) => Reason::GenerationEnded(Empty {}),
         Kind::Conflict(ConflictKind::CapacityExceeded) => Reason::CapacityExceeded(Empty {}),
+        Kind::Conflict(ConflictKind::PublicationMoved) => Reason::PublicationMoved(Empty {}),
+        Kind::Busy(BusyKind::StagingExhausted) => Reason::StagingExhausted(Empty {}),
         Kind::Conflict(ConflictKind::PoolNotEmpty) => Reason::PoolNotEmpty(Empty {}),
         Kind::Conflict(ConflictKind::PoolClosed) => Reason::PoolClosed(Empty {}),
         Kind::Conflict(ConflictKind::GrantRootRotationStale) => Reason::GrantRootRotationStale(GrantRootRotationStale {

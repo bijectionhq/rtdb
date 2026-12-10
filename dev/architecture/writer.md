@@ -136,6 +136,8 @@ The retention interval uses the configured adapter receipt limit and readable hi
 Later staging edits prune expired receipt entries in bounded pages.
 An assertion refusal leaves the publication open.
 SHARD can hand a manifest-bound `Directory::prepare_publish` result to `Plane::write` and carry the participant decision and its receipt at the Xact grant.
-The publication path still needs unit erasure custody, authenticated replay for effects wider than one transaction frame, incremental guard validation, and the public verbs.
+The deployment configures the database's durable staging stock at `DatabaseOpener::with_staging_stock`, with a default of 64 MiB per database.
+The hosted Stage command gets this limit from the ordered writer and checks the growth before allocating part pages.
+The publication path still needs staged-key erasure, authenticated replay for effects wider than one transaction frame, and incremental guard validation.
 
 The shard runtime above this single-log writer is its own subsystem: see [shard.md](shard.md).

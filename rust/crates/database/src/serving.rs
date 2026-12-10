@@ -792,6 +792,45 @@ impl PlacedDatabase {
         }).await
     }
 
+    pub async fn adapter_stage_publication(
+        &self, writer: rtdb_typed::submit::AdapterWriter, grant: Option<rtdb_typed::submit::SubmitGrant>,
+        id: rtdb_tx::publication::PublicationId,
+        key: rtdb_tx::publication::PartKey, expected: Option<rtdb_value::hash::Digest>, part: rtdb_tx::publication::Part,
+        cancellation: &CancellationToken,
+    ) -> Result<rtdb_writer::publication::StagedPart> {
+        let admission = rtdb_writer::publication::PublicationAdmission { writer, grant };
+        self.serve(async {
+            cancellation.run_until_cancelled(self.handle.stage_publication(admission, id, key, expected, part))
+                .await.ok_or_else(interrupted)?
+        }).await
+    }
+
+    pub async fn adapter_publish(
+        &self, writer: rtdb_typed::submit::AdapterWriter, grant: Option<rtdb_typed::submit::SubmitGrant>,
+        id: rtdb_tx::publication::PublicationId,
+        manifest: rtdb_value::hash::Digest, within: Option<rtdb_typed::submit::HistoryWindow>,
+        visibility: rtdb_value::labels::DecisionVisibility, seal: rtdb_typed::submit::SubmitSeal,
+        cancellation: &CancellationToken,
+    ) -> Result<(rtdb_typed::submit::AdapterReceipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
+        let admission = rtdb_writer::publication::PublicationAdmission { writer, grant };
+        self.serve(async {
+            cancellation.run_until_cancelled(self.handle.publish_publication(admission, id, manifest, within, visibility, seal))
+                .await.ok_or_else(interrupted)?
+        }).await
+    }
+
+    pub async fn adapter_abandon(
+        &self, writer: rtdb_typed::submit::AdapterWriter, grant: Option<rtdb_typed::submit::SubmitGrant>,
+        id: rtdb_tx::publication::PublicationId,
+        manifest: rtdb_value::hash::Digest, cancellation: &CancellationToken,
+    ) -> Result<u64> {
+        let admission = rtdb_writer::publication::PublicationAdmission { writer, grant };
+        self.serve(async {
+            cancellation.run_until_cancelled(self.handle.abandon_publication(admission, id, manifest))
+                .await.ok_or_else(interrupted)?
+        }).await
+    }
+
     /// The adapter's handoff of the writer epoch from `from_epoch`.
     pub async fn adapter_handoff(&self, from_epoch: Option<u64>, _cancellation: &CancellationToken) -> Result<rtdb_typed::submit::AdapterHandoff> {
         self.serve(async { self.handle.adapter_handoff(from_epoch).await }).await

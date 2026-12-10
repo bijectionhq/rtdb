@@ -10,6 +10,9 @@ package rtdb.data.v1;
 //                                       page, or one refusal
 //   /rtdb.data.v1.Data/Submit           bidi: SubmitRequest -> SubmitReply, in
 //                                       request order
+//   /rtdb.data.v1.Data/Stage            unary: StageRequest -> StageReply
+//   /rtdb.data.v1.Data/Publish          unary: PublishRequest -> SubmitReply
+//   /rtdb.data.v1.Data/Abandon          unary: AbandonRequest -> AbandonReply
 //   /rtdb.data.v1.Data/Changes          bidi: ChangesCommand -> ChangesReply,
 //                                       one typed change feed over a
 //                                       persistent interest index
@@ -766,6 +769,66 @@ message SubmitRequest {
   repeated bytes yields_to = 13;
   // When present, the live speculative head must still be in this generation at decision.
   SpeculativeGeneration basis_generation = 14;
+}
+
+message PublicationTarget {
+  string database = 1;
+  bytes database_id = 2;
+  optional uint64 writer_epoch = 3;
+  // 16 to 64 bytes, scoped to the authenticated principal and database.
+  bytes publication_key = 4;
+}
+
+message PublicationCell {
+  message Span {
+    fixed64 start = 1;
+    // Exclusive upper bound, or the end of the cell space when absent.
+    optional fixed64 end = 2;
+  }
+  oneof location {
+    Empty home = 1;
+    Span span = 2;
+  }
+}
+
+message PublicationPart {
+  repeated Guard guards = 1;
+  repeated Mutation mutations = 2;
+  Alternative alternative = 3;
+  repeated TableRows rows = 4;
+}
+
+message StageRequest {
+  PublicationTarget target = 1;
+  PublicationCell cell = 2;
+  bytes part_name = 3;
+  // The SHA-256 digest of the part to replace. Absent for an insert.
+  optional bytes expected_part = 4;
+  // One bounded append envelope. Stage has no row effects.
+  PublicationPart part = 5;
+}
+
+message StageReply {
+  bytes part_digest = 1;
+  bytes manifest = 2;
+}
+
+message PublishRequest {
+  // The target must name the current writer epoch.
+  PublicationTarget target = 1;
+  // The exact SHA-256 manifest returned by Stage.
+  bytes manifest = 2;
+  HistoryWindow within = 3;
+  SealKind seal_evidence = 4;
+}
+
+message AbandonRequest {
+  PublicationTarget target = 1;
+  bytes manifest = 2;
+}
+
+message AbandonReply {
+  uint64 released_bytes = 1;
 }
 
 // Capabilities takes Empty and returns Capabilities with no rows.
@@ -2992,6 +3055,10 @@ message Refusal {
     Empty not_seat = 85;
     // DEFINITE (NOT_APPLIED): the submit's speculative basis generation ended before decision.
     Empty generation_ended = 86;
+    // DEFINITE (NOT_APPLIED): the addressed part or manifest differs.
+    Empty publication_moved = 87;
+    // DEFINITE (NOT_APPLIED): the replacement would exceed staging stock.
+    Empty staging_exhausted = 88;
   }
   // A retained change feed masks a group an admitted erase covers; it never
   // refuses it.
@@ -3014,6 +3081,9 @@ service Data {
   rpc Read(ReadRequest) returns (stream ReadReply);
   rpc ReadIndex(ReadIndexRequest) returns (ReadIndexReply);
   rpc Submit(stream SubmitRequest) returns (stream SubmitReply);
+  rpc Stage(StageRequest) returns (StageReply);
+  rpc Publish(PublishRequest) returns (SubmitReply);
+  rpc Abandon(AbandonRequest) returns (AbandonReply);
   rpc Changes(stream ChangesCommand) returns (stream ChangesReply);
   rpc SealedChanges(SealedChangesRequest) returns (SealedChangesReply);
   rpc SealedRead(SealedReadRequest) returns (SealedReadReply);

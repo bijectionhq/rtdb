@@ -4,6 +4,9 @@
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Verb {
     Submit,
+    Stage,
+    Publish,
+    Abandon,
     Read,
     Changes,
     SealedChanges,
@@ -58,6 +61,9 @@ impl Verb {
         matches!(
             self,
             Self::Submit
+                | Self::Stage
+                | Self::Publish
+                | Self::Abandon
                 | Self::Hold
                 | Self::Unhold
                 | Self::RaiseFloor

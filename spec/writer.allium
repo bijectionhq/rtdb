@@ -60,6 +60,8 @@ rule ReleaseAbandonedPublication {
 -- Stage refuses known closed units before allocating the part body.
 -- Replacement and settlement update the directory, unit custody and stock balance in one root edit.
 -- The actor accepts Stage, Publish and Abandon between append groups after any earlier flush cut completes.
+-- Stage growth is charged under the deployment's database staging stock at the ordered writer.
+-- An ingress call cannot choose the database's staging-stock ceiling.
 -- It checks the admitted database and seated writer epoch before opening the directory or consulting a terminal receipt.
 -- A scoped grant must still be live when a queued operation reaches the writer.
 -- Reading a manifest authenticates each part body before the writer can form the joint decision.

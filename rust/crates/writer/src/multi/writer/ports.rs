@@ -122,7 +122,6 @@ pub(super) enum AfterCutControl {
         key: PartKey,
         expected: Option<[u8; 32]>,
         part: Part,
-        staging_limit: u64,
         reply: Reply<StagedPart>,
     },
     PublishParts {
@@ -521,7 +520,8 @@ impl WriterControl {
 impl AfterCutControl {
     pub(super) async fn execute(self, db: &mut WriterCore, status: &Observations) {
         match self {
-            Self::StagePart { admission, id, key, expected, part, staging_limit, reply } => {
+            Self::StagePart { admission, id, key, expected, part, reply } => {
+                let staging_limit = db.options.staging_stock_bytes;
                 let result = db.stage_publication_part(admission, &id, key, expected, part, staging_limit).await;
                 finish(db, status, reply, result);
             }
@@ -592,9 +592,9 @@ impl WriterHandle {
     /// Stage an admitted part between append groups under the adapter's writer binding.
     pub async fn stage_publication_part(
         &self, admission: PublicationAdmission, id: PublicationId, key: PartKey, expected: Option<[u8; 32]>,
-        part: Part, staging_limit: u64,
+        part: Part,
     ) -> Result<StagedPart> {
-        self.call_after_cut(|reply| AfterCutControl::StagePart { admission, id, key, expected, part, staging_limit, reply }).await
+        self.call_after_cut(|reply| AfterCutControl::StagePart { admission, id, key, expected, part, reply }).await
     }
 
     /// Decide a manifest as one ordered submission and return its requested evidence.

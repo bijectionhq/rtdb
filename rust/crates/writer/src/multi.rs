@@ -84,6 +84,8 @@ pub struct MultiOptions {
     pub database: Uuid,
     /// The bounds of this database's writer memory (bounded-writer-cutover §1).
     pub limits: Limits,
+    /// Durable bytes of open staged publications allowed for this database.
+    pub staging_stock_bytes: u64,
     /// The caps on the fold metadata's maps.
     pub fold_meta_limits: rtdb_fold_persisted::meta::HeadLimits,
     /// The oldest a live batch may grow before a flush cut writes it out.

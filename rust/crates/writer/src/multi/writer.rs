@@ -3876,7 +3876,9 @@ mod waiting_tests {
 
         let cell = Cell::new();
         cell.create(DATABASE).await;
-        let handle = WriterHandle::new(cell.writer(DATABASE, 1).await);
+        let mut core = cell.writer(DATABASE, 1).await;
+        core.options.staging_stock_bytes = 2;
+        let handle = WriterHandle::new(core);
         let writer = handle.adapter_writer().await.unwrap();
         let admission = PublicationAdmission { writer, grant: None };
         let stale = PublicationAdmission { writer: AdapterWriter { epoch: writer.epoch + 1, ..writer }, grant: None };
@@ -3884,10 +3886,15 @@ mod waiting_tests {
         let id = PublicationId { database: writer.db_log, principal: [2; 32], key: vec![3; 16] };
         let key = PartKey { cell: PartCell::HOME, name: vec![4] };
         let part = Part::new(Vec::new(), Vec::new(), None).unwrap();
-        let stage = |admission| handle.stage_publication_part(admission, id.clone(), key.clone(), None, part.clone(), 2);
+        let stage = |admission| handle.stage_publication_part(admission, id.clone(), key.clone(), None, part.clone());
 
         assert_eq!(stage(stale).await.unwrap_err().code, crate::errors::FENCED);
         assert_eq!(stage(expired).await.unwrap_err().code, crate::errors::WORKLOAD_GRANT);
+        let overstock = PartKey { cell: PartCell::HOME, name: vec![4, 5] };
+        assert_eq!(
+            handle.stage_publication_part(admission, id.clone(), overstock, None, part.clone()).await.unwrap_err().code,
+            crate::errors::STAGING_EXHAUSTED,
+        );
         let staged = stage(admission).await.unwrap();
         let publish = |admission| handle.publish_publication(admission, id.clone(), staged.manifest,
             None, None, DecisionVisibility::unrestricted(), SubmitSeal::ReceiptOnly);

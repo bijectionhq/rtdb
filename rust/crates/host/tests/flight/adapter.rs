@@ -1649,6 +1649,85 @@ use rtdb_adapter_server::data::service::DataRoutes;
     }
 
     #[tokio::test]
+    async fn staged_publication_stays_invisible_and_retries_publish_and_abandon_over_grpc() {
+        let running = start().await;
+        let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
+        cell.create(DATABASE).await;
+        let seat = Seat::new(cell.writer(DATABASE, 1).await);
+        let serving = Arc::new(Attachment::new(rtdb_database::serving::PlacedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory))));
+        let epoch = serving.placed().adapter_writer(&tokio_util::sync::CancellationToken::new()).await.unwrap().epoch;
+        let permit = running.node.try_reserve_placed_open().unwrap().unwrap();
+        running.node.attach_multi(
+            "tenant".into(), serving, PlacementAt { database: DATABASE, version: 1, segment: 1 }, permit,
+        ).await.unwrap();
+
+        let mut client = Data::connect(&running.server, Some("xtdb:secret")).await;
+        let define = proto::mutation::Op::Define(rtdb_adapter_api::typed::definition_to_wire(&definition(), None));
+        let submit_reply::Outcome::Applied(_) = send(&mut client, submit(1, vec![define], vec![])).await else {
+            panic!("table definition failed");
+        };
+        let target = |key| proto::PublicationTarget {
+            database: "tenant".into(), database_id: DATABASE.as_bytes().to_vec().into(),
+            writer_epoch: Some(epoch), publication_key: vec![key; 16].into(),
+        };
+        let stage = |publication, name: &'static [u8], row: Row| proto::StageRequest {
+            target: Some(target(publication)),
+            cell: Some(proto::PublicationCell { location: Some(proto::publication_cell::Location::Home(proto::Empty {})) }),
+            part_name: Bytes::from_static(name),
+            expected_part: None,
+            part: Some(proto::PublicationPart {
+                mutations: vec![proto::Mutation { op: Some(proto::mutation::Op::Put(proto::Put {
+                    table: Some(table()), row: 0, terms: vec![],
+                })) }],
+                rows: vec![proto::TableRows { table: Some(table()), arrow_ipc: typed_rows::encode(&definition(), &[row], None).unwrap() }],
+                ..Default::default()
+            }),
+        };
+        let unprotected = |id| Row { units: Default::default(), ..row(id, b"") };
+        let protected = client.request(stage(2, b"protected", row(b"p", b"private")));
+        let failed = client.client.stage(protected).await.unwrap_err();
+        assert!(matches!(decode_status_refusal(&failed).unwrap().reason, Some(Reason::Unsupported(_))));
+
+        let mut manifest = Bytes::new();
+        for name in [b"a", b"b"] {
+            let request = client.request(stage(2, name, unprotected(name)));
+            let staged = client.client.stage(request).await.unwrap().into_inner();
+            assert_ne!(manifest, staged.manifest);
+            manifest = staged.manifest;
+        }
+        assert_eq!(count(&mut client, None).await, 0);
+
+        let publish = proto::PublishRequest { target: Some(target(2)), manifest, ..Default::default() };
+        let wrong = client.request(proto::PublishRequest { manifest: vec![0; 32].into(), ..publish.clone() });
+        let failed = client.client.publish(wrong).await.unwrap_err();
+        assert!(matches!(decode_status_refusal(&failed).unwrap().reason, Some(Reason::PublicationMoved(_))));
+        assert_eq!(count(&mut client, None).await, 0);
+        let mut cuts = Vec::new();
+        for _ in 0..2 {
+            let request = client.request(publish.clone());
+            let reply = client.client.publish(request).await.unwrap().into_inner();
+            let applied = match reply.outcome {
+                Some(submit_reply::Outcome::Applied(applied)) => applied,
+                other => panic!("expected an applied publication: {other:?}"),
+            };
+            cuts.push(applied.cut.unwrap().position);
+        }
+        assert_eq!(cuts[0], cuts[1]);
+        assert_eq!(count(&mut client, Some(cuts[0])).await, 2);
+
+        let request = client.request(stage(3, b"c", unprotected(b"c")));
+        let held = client.client.stage(request).await.unwrap().into_inner();
+        let abandon = proto::AbandonRequest { target: Some(target(3)), manifest: held.manifest };
+        let request = client.request(abandon.clone());
+        let released = client.client.abandon(request).await.unwrap().into_inner();
+        let request = client.request(abandon);
+        assert!(released.released_bytes > 0);
+        assert_eq!(client.client.abandon(request).await.unwrap().into_inner(), released);
+        assert_eq!(count(&mut client, None).await, 2);
+        running.stop().await;
+    }
+
+    #[tokio::test]
     async fn a_typed_erase_by_unit_over_grpc_masks_exactly_the_unit_rows_at_every_cut_and_reports_its_purge() {
         let running = start().await;
         let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));

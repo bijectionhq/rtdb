@@ -46,6 +46,9 @@ use tonic::Status;
 use rtdb_grpc::origin::RequestOrigin;
 use rtdb_auth::chain::ChainAdmission;
 
+mod publication;
+pub(super) use publication::target as publication_target;
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum WriterPurpose {
     Serving,
@@ -891,10 +894,7 @@ impl WriteCall {
         })?;
         let turn = yielded_turn(&request.yields_to)?;
         self.admit_every_place(submit.all_guards().filter_map(|guard| guard.predicate()).any(|predicate| predicate.every_place()))?;
-        let principal = match self.principal.user_id() {
-            Some(user) => rtdb_typed::submit::principal_digest(user),
-            None => self.principal.receipt_namespace().into_bytes(),
-        };
+        let principal = self.receipt_principal();
         let kind = request.seal_evidence();
         let seal = match kind {
             proto::SealKind::Covering => rtdb_typed::submit::SubmitSeal::ReceiptOnly,
@@ -906,7 +906,21 @@ impl WriteCall {
                 self.principal.reader_scope(self.database.name()).for_decision(), turn, speculation, &self.cancellation,
             ).await
             .map_err(|error| refusal_of(&error))?;
-        match receipt_submit(writer.database, &receipt)? {
+        self.submit_receipt(writer.database, &receipt, exact, kind).await
+    }
+
+    fn receipt_principal(&self) -> [u8; 32] {
+        match self.principal.user_id() {
+            Some(user) => rtdb_typed::submit::principal_digest(user),
+            None => self.principal.receipt_namespace().into_bytes(),
+        }
+    }
+
+    async fn submit_receipt(
+        &self, database: DatabaseId, receipt: &rtdb_typed::submit::AdapterReceipt,
+        exact: Option<rtdb_log::sealed_frame::SealedFrame>, kind: proto::SealKind,
+    ) -> Outcome<SubmitResult> {
+        match receipt_submit(database, receipt)? {
             SubmitResult::Applied(applied) => {
                 let cut = applied.cut.clone().ok_or(Reason::Unavailable(proto::Empty {}))?;
                 let (sealed, frame) = match kind {
