@@ -506,7 +506,7 @@ impl PlaceEpochs {
         if self.through() <= cap { return Some(self.clone()); }
         let partitions = self.images.partitions.iter().filter_map(|(label, epochs)| {
             epochs.at_restore_cap(cap).map(|epochs| (*label, Arc::new(epochs)))
-        }).collect();
+        }).collect::<OrdMap<_, _>>();
         let expiry = self.expiry.iter().filter(|(label, _)| partitions.contains_key(label))
             .map(|(label, timeline)| (*label, Arc::new(timeline.rewind(cap)))).collect();
         let images = LabelEpochImages {
