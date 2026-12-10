@@ -437,6 +437,8 @@ rule RefuseDefineWhileBuilding {
 -- The SQL vector projection identifies the column, dimensions and SQL row IID representation, with recall held at the read.
 -- A finite nonzero SQL cosine operand of the declared width is scaled into the shared router's float32 domain.
 -- Apply and retained file repair assert and retract the same valid slices in the model's cells.
+-- SQL vector training and activation-cut calibration select version-exact samples from the signed flat projection.
+-- The model records the erasure units of the sampled SQL versions.
 
 -- A home SQL spatial declaration derives signed covering entries from tagged WKB using the geometry cover recipe.
 -- Its place prefix precedes the declared partition values and the cover key.

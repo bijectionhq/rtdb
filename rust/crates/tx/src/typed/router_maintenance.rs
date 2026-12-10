@@ -10,22 +10,22 @@ use rtdb_typed::index::{generation::{Coverage, RouterGenerationState, RouterScop
 use rtdb_fold_persisted::{
     HeadState,
     catalog::Admission,
-    index::{Repair, covered, derive::version_of, repaired_sections_at},
+    index::{Repair, SectionDerivation, covered, declarations_at, derive::version_of, repaired_sections_at, sql::SqlDerivation},
     persisted::{ReadKey, prefetch},
 };
-use rtdb_format::event::StoredOperation;
+use rtdb_format::{event::{StoredEvent, StoredOperation}, vector_index_spec::{VECTOR_KIND, routing_components}};
 use rtdb_value::index_key::split_ordered_place;
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_value::{coord::{Cut, TimedCut}, error::Result, id::Iid, value::Value as StoredValue};
+use rtdb_value::{coord::{Cut, TimedCut}, error::Result, id::{Iid, TableRef}, value::Value as StoredValue};
 use sha2::{Digest, Sha256};
 
 use {
     super::{cells, derive::{RowHistories, TypedDerivation, registry_definitions}, routers::{RouterCalibrationCommit, RouterChange, RouterCommit, RouterSample, RouterTraining, committed_routers, router_generations_table, router_models_table}},
-    rtdb_typed::{index::router::{invalid_record as invalid_router_record, CommittedRouter, MAX_CALIBRATION_SAMPLE, RouterCalibration}, derive::{section_keys, sliced_entry_key}, filter::ValidSelect, model::{ColumnType, Defined, IndexKind, TableName, Value}, query::VectorCandidates},
+    rtdb_typed::{index::router::{invalid_record as invalid_router_record, CommittedRouter, MAX_CALIBRATION_SAMPLE, RouterCalibration}, derive::{section_keys, sliced_entry_key}, filter::ValidSelect, model::{Defined, UNITS, Value}, query::VectorCandidates},
 };
 use {rtdb_value::unit_digest::UnitDigest, crate::transact::db_writer::whole_table};
 
-use rtdb_typed::index::router::FLAT_POPULATION;
+use rtdb_typed::index::{projection::Kind, router::FLAT_POPULATION, section::SectionKey};
 const SAMPLE_LIMIT: usize = 4096;
 
 #[derive(Default)]
@@ -64,9 +64,56 @@ pub enum RouterMaintenance {
 /// The generation and projection whose exact cohort the owner will hold at activation.
 pub struct CalibrationTarget {
     router: CommittedRouter,
-    derivation: TypedDerivation,
-    defined: Defined,
+    source: CalibrationSource,
     column: String,
+}
+
+enum CalibrationSource {
+    Typed { definition: Defined, derivation: TypedDerivation },
+    Sql(SqlDerivation),
+}
+
+impl CalibrationSource {
+    fn parts(&self) -> (&dyn SectionDerivation, SampleImage<'_>) {
+        match self {
+            Self::Typed { definition, derivation } => (derivation, SampleImage::Typed(definition)),
+            Self::Sql(derivation) => (derivation, SampleImage::Sql),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+enum SampleImage<'a> {
+    Typed(&'a Defined),
+    Sql,
+}
+
+struct VectorProjection<'a> {
+    section: SectionKey,
+    image: SampleImage<'a>,
+    column: String,
+    dimensions: usize,
+}
+
+impl VectorProjection<'_> {
+    fn matches(&self, scope: &RouterScope) -> bool {
+        self.section.table == scope.table && self.section.identity == scope.projection && self.section.generation == scope.table_generation
+            && (!matches!(self.image, SampleImage::Sql) || scope.place.is_empty())
+    }
+}
+
+fn sql_vectors<'a>(head: &HeadState) -> Result<Vec<VectorProjection<'a>>> {
+    let time = head.cut().system_time;
+    let mut vectors = Vec::new();
+    for declaration in declarations_at(&head.meta, time).into_iter().filter(|declaration| declaration.kind == VECTOR_KIND) {
+        if !head.snapshot().placement(&declaration.table).is_home() { continue; }
+        let Some(definition) = head.meta.definition_at(&declaration.table, time) else { continue; };
+        for target in rtdb_fold_persisted::index::sql::targets(&declaration, definition.generation)? {
+            let Kind::Vector { column, dimensions, .. } = target.projection.kind else { return Err(invalid_router_record()); };
+            vectors.push(VectorProjection { section: target.key, image: SampleImage::Sql, column, dimensions: usize::from(dimensions) });
+        }
+    }
+    Ok(vectors)
 }
 
 impl CalibrationTarget {
@@ -90,8 +137,9 @@ impl CalibrationTarget {
         let missing = head.unresident([&key.table]);
         let resident = if missing.is_empty() { head.clone() } else { head.make_resident(&missing).await? };
         let range = VectorCandidates::flat_range(&id.scope.place);
+        let (derivation, image) = self.source.parts();
         let held = repaired_sections_at(
-            resident.snapshot(), buffers, &key, &range, active.0, Repair { memory, derivation: &self.derivation },
+            resident.snapshot(), buffers, &key, &range, active.0, Repair { memory, derivation },
         ).await?;
         let mut sample = Population::default();
         let mut sample_memory = Admission::read(memory)?;
@@ -102,7 +150,7 @@ impl CalibrationTarget {
         }
         let mut admission = Admission::read(memory)?;
         let Some(points) = sample_rows(
-            &resident, cut, buffers, memory, &self.defined, &self.column, self.router.model.dimensions(),
+            &resident, cut, buffers, memory, &key.table, image, &self.column, self.router.model.dimensions(),
             sample, &mut admission, &cancelled,
         ).await? else { return Ok(None) };
         let vectors: Vec<_> = points.iter().map(|(components, _)| components.as_slice()).collect();
@@ -138,14 +186,16 @@ pub async fn plan_router_maintenance_for(
     let snapshot = head.snapshot();
     let cut = head.cut();
     let registry = cells::definitions();
-    if cancelled() || !snapshot.contains_table(&registry) {
-        return Ok(None);
-    }
+    if cancelled() { return Ok(None); }
+    let sql = sql_vectors(head)?;
+    let holds_registry = snapshot.contains_table(&registry);
+    if !holds_registry && sql.is_empty() { return Ok(None); }
 
     let mut admission = Admission::read(memory)?;
     let lifecycle = router_generations_table();
     let models = router_models_table();
-    let mut keys = BTreeSet::from([whole_table(&registry)]);
+    let mut keys = BTreeSet::new();
+    if holds_registry { keys.insert(whole_table(&registry)); }
     if snapshot.contains_table(&lifecycle) {
         keys.extend([whole_table(&lifecycle), whole_table(&models)]);
     }
@@ -159,15 +209,23 @@ pub async fn plan_router_maintenance_for(
     } else {
         Vec::new()
     };
-    let derivation = TypedDerivation {
-        definitions: registry_definitions(
-            prefetched
-                .catalog_rows(&registry)?
-                .into_iter()
-                .flatten()
-                .collect(),
-        )?,
+    let typed = TypedDerivation {
+        definitions: if holds_registry {
+            registry_definitions(prefetched.catalog_rows(&registry)?.into_iter().flatten().collect())?
+        } else {
+            BTreeMap::new()
+        },
     };
+    let projections: Vec<_> = typed.definitions.values().flat_map(|defined| {
+        let table = defined.def.table.table_ref();
+        head.meta.definition_at(&table, cut.system_time).into_iter().flat_map(move |definition| {
+            section_keys(&defined.def, definition.generation).filter_map(move |(_, projection, section)| {
+                let Kind::Vector { column, dimensions, .. } = projection.kind else { return None; };
+                Some(VectorProjection { section, column, dimensions: usize::from(dimensions), image: SampleImage::Typed(defined) })
+            })
+        })
+    }).chain(sql).collect();
+    let sql = SqlDerivation::at(&head.meta, snapshot, cut.system_time)?;
     let commit = |change| {
         Some(RouterMaintenance::Commit(RouterCommit {
             basis: cut.basis,
@@ -183,16 +241,19 @@ pub async fn plan_router_maintenance_for(
         {
             continue;
         }
-        let Some(name) = TableName::new(&scope.table.schema, &scope.table.table) else { continue };
-        let Some(defined) = derivation.definitions.get(&name) else { continue };
-        let Some((index, ..)) = section_keys(&defined.def, scope.table_generation)
-            .find(|(.., key)| key.identity == scope.projection) else { continue };
-        let Some(IndexKind::Vector { column, .. }) = defined.def.index(index).map(|index| &index.kind) else { continue };
+        let Some(projection) = projections.iter().find(|projection| projection.matches(scope)) else { continue; };
+        let source = match projection.image {
+            SampleImage::Typed(defined) => CalibrationSource::Typed {
+                definition: defined.clone(),
+                derivation: TypedDerivation { definitions: BTreeMap::from([(defined.def.table.clone(), defined.clone())]) },
+            },
+            SampleImage::Sql => CalibrationSource::Sql(sql),
+        };
         return Ok(Some(RouterMaintenance::Calibrate(CalibrationTarget {
-            router: router.clone(), derivation: TypedDerivation { definitions: BTreeMap::from([(name, defined.clone())]) }, defined: defined.clone(), column: column.clone(),
+            router: router.clone(), source, column: projection.column.clone(),
         })));
     }
-    if let Some(change) = activation(head, &derivation, &routers).await? {
+    if let Some(change) = activation(head, &projections, &routers, owns).await? {
         return Ok(commit(change));
     }
     let mut awaiting_flush = routers
@@ -204,108 +265,95 @@ pub async fn plan_router_maintenance_for(
         .filter(|router| router.calibration.is_some() || router.activation().is_none_or(|at| !activation_retired(head, router, at)))
         .map(|router| &router.generation.id().scope)
         .collect();
-    for defined in derivation.definitions.values() {
-        let table = defined.def.table.table_ref();
-        let Some(definition) = head.meta.definition_at(&table, cut.system_time) else {
-            continue;
+    for projection in &projections {
+        let table = &projection.section.table;
+        let section = &projection.section;
+        let derivation: &dyn SectionDerivation = match projection.image {
+            SampleImage::Typed(_) => &typed,
+            SampleImage::Sql => &sql,
         };
-        let generation = definition.generation;
-        for (name, _, section) in section_keys(&defined.def, generation) {
-            let Some(IndexKind::Vector { column, .. }) =
-                defined.def.index(name).map(|index| &index.kind)
-            else {
-                continue;
-            };
-            let Some(ColumnType::Vector { dims }) =
-                defined.def.column(column).map(|definition| &definition.ty)
-            else {
-                continue;
-            };
+        if cancelled() {
+            return Ok(None);
+        }
+        if snapshot.iter_segments(table).next().is_some() {
+            awaiting_flush = true;
+            continue;
+        }
+
+        let range = (Vec::new(), Vec::new());
+        let repair = Repair {
+            memory,
+            derivation,
+        };
+        let missing = head.unresident([table]);
+        let resident = if missing.is_empty() {
+            head.clone()
+        } else {
+            head.make_resident(&missing).await?
+        };
+        let held = repaired_sections_at(
+            resident.snapshot(),
+            buffers,
+            section,
+            &range,
+            cut.basis.position(),
+            repair,
+        )
+        .await?;
+        let window = ValidSelect::At(cut.system_time.0).section_window();
+        let read = held.read();
+        let entries = read
+            .scan_valid(&range, window, cut.system_time.0)
+            .map(|entry| {
+                sliced_entry_key(&entry.key)
+                    .and_then(split_ordered_place)
+                    .map(|(place, _)| (place, entry.version))
+                    .ok_or_else(invalid_router_record)
+            });
+        let mut entries = entries.peekable();
+        while let Some(entry) = entries.next() {
             if cancelled() {
                 return Ok(None);
             }
-            if snapshot.iter_segments(&table).next().is_some() {
-                awaiting_flush = true;
-                continue;
+            let (place, first) = entry?;
+            let scope = RouterScope {
+                table: table.clone(),
+                projection: section.identity,
+                table_generation: section.generation,
+                place,
+            };
+            let needs_model = owns(table, &scope.place) && !maintained.contains(&scope);
+            let mut population = Population::default();
+            let mut sample_memory = Admission::read(memory)?;
+            if needs_model {
+                population.add(first, SAMPLE_LIMIT, &mut sample_memory)?;
             }
-
-            let range = (Vec::new(), Vec::new());
-            let repair = Repair {
-                memory,
-                derivation: &derivation,
-            };
-            let missing = head.unresident([&table]);
-            let resident = if missing.is_empty() {
-                head.clone()
-            } else {
-                head.make_resident(&missing).await?
-            };
-            let held = repaired_sections_at(
-                resident.snapshot(),
-                buffers,
-                &section,
-                &range,
-                cut.basis.position(),
-                repair,
-            )
-            .await?;
-            let window = ValidSelect::At(cut.system_time.0).section_window();
-            let read = held.read();
-            let entries = read
-                .scan_valid(&range, window, cut.system_time.0)
-                .map(|entry| {
-                    sliced_entry_key(&entry.key)
-                        .and_then(split_ordered_place)
-                        .map(|(place, _)| (place, entry.version))
-                        .ok_or_else(invalid_router_record)
-                });
-            let mut entries = entries.peekable();
-            while let Some(entry) = entries.next() {
+            while entries
+                .peek()
+                .is_some_and(|entry| matches!(entry, Ok((place, _)) if place == &scope.place))
+            {
                 if cancelled() {
                     return Ok(None);
                 }
-                let (place, first) = entry?;
-                let scope = RouterScope {
-                    table: table.clone(),
-                    projection: section.identity,
-                    table_generation: generation,
-                    place,
-                };
-                let needs_model = !maintained.contains(&scope);
-                let mut population = Population::default();
-                let mut sample_memory = Admission::read(memory)?;
+                let (_, version) = entries.next().expect("peeked place")?;
                 if needs_model {
-                    population.add(first, SAMPLE_LIMIT, &mut sample_memory)?;
+                    population.add(version, SAMPLE_LIMIT, &mut sample_memory)?;
                 }
-                while entries
-                    .peek()
-                    .is_some_and(|entry| matches!(entry, Ok((place, _)) if place == &scope.place))
-                {
-                    if cancelled() {
-                        return Ok(None);
-                    }
-                    let (_, version) = entries.next().expect("peeked place")?;
-                    if needs_model {
-                        population.add(version, SAMPLE_LIMIT, &mut sample_memory)?;
-                    }
-                }
-                if population.rows <= FLAT_POPULATION {
-                    continue;
-                }
-                if let Some(training) = train_population(
-                    &resident,
-                    buffers,
-                    memory,
-                    defined,
-                    column,
-                    usize::from(*dims),
-                    population,
-                    &cancelled,
-                )
-                .await?
-                {
-                    return Ok(commit(RouterChange::Stage { scope, training }));
-                }
+            }
+            if population.rows <= FLAT_POPULATION {
+                continue;
+            }
+            if let Some(training) = train_population(
+                &resident,
+                buffers,
+                memory,
+                projection,
+                population,
+                &cancelled,
+            )
+            .await?
+            {
+                return Ok(commit(RouterChange::Stage { scope, training }));
             }
         }
     }
@@ -321,8 +369,9 @@ fn activation_retired(
 
 async fn activation(
     head: &HeadState,
-    derivation: &TypedDerivation,
+    projections: &[VectorProjection<'_>],
     routers: &[CommittedRouter],
+    owns: &(dyn Fn(&TableRef, &[u8]) -> bool + Sync),
 ) -> Result<Option<RouterChange>> {
     for router in routers {
         if router.generation.state() != RouterGenerationState::Staged {
@@ -330,19 +379,9 @@ async fn activation(
         }
         let id = router.generation.id();
         let scope = &id.scope;
-        let Some(name) = TableName::new(&scope.table.schema, &scope.table.table) else {
+        if !owns(&scope.table, &scope.place) || !projections.iter().any(|projection| projection.matches(scope)) {
             continue;
-        };
-        let Some(defined) = derivation.definitions.get(&name) else {
-            continue;
-        };
-        let Some(definition) = head
-            .meta
-            .definition_at(&scope.table, head.cut().system_time)
-        else {
-            continue;
-        };
-        let current = definition.generation;
+        }
         let missing = head.unresident([&scope.table]);
         let resident = if missing.is_empty() {
             head.clone()
@@ -350,13 +389,7 @@ async fn activation(
             head.make_resident(&missing).await?
         };
         let snapshot = resident.snapshot();
-        if current != scope.table_generation
-            || !section_keys(&defined.def, current)
-                .any(|(.., key)| key.identity == scope.projection)
-            || !covered(snapshot, &router.key)
-        {
-            continue;
-        }
+        if !covered(snapshot, &router.key) { continue; }
         let segments = snapshot.trie_entries(&scope.table).len() as u64;
         return Ok(Some(RouterChange::Activate {
             id: id.clone(),
@@ -373,18 +406,17 @@ async fn train_population(
     head: &HeadState,
     buffers: &Arc<BufferPool>,
     memory: &Arc<MemoryBudget>,
-    defined: &Defined,
-    column: &str,
-    dimensions: usize,
+    projection: &VectorProjection<'_>,
     population: Population,
     cancelled: &impl Fn() -> bool,
 ) -> Result<Option<RouterTraining>> {
     let mut admission = Admission::read(memory)?;
     let Some(held) = sample_rows(
-        head, head.cut(), buffers, memory, defined, column, dimensions, population, &mut admission, cancelled,
+        head, head.cut(), buffers, memory, &projection.section.table, projection.image, &projection.column,
+        projection.dimensions, population, &mut admission, cancelled,
     ).await? else { return Ok(None) };
     let samples: Vec<_> = held.iter().map(|(components, units)| RouterSample { components, units }).collect();
-    RouterTraining::fit(dimensions, &samples)
+    RouterTraining::fit(projection.dimensions, &samples)
 }
 
 type SampledVector = (Vec<f32>, BTreeSet<[u8; 32]>);
@@ -394,14 +426,14 @@ async fn sample_rows(
     cut: TimedCut,
     buffers: &Arc<BufferPool>,
     memory: &Arc<MemoryBudget>,
-    defined: &Defined,
+    table: &TableRef,
+    image: SampleImage<'_>,
     column: &str,
     dimensions: usize,
     population: Population,
     admission: &mut Admission,
     cancelled: &impl Fn() -> bool,
 ) -> Result<Option<Vec<SampledVector>>> {
-    let table = defined.def.table.table_ref();
     let points = population.sample.into_sorted_vec();
     let retained = (points.len() as u64)
         .saturating_mul(dimensions as u64)
@@ -423,36 +455,64 @@ async fn sample_rows(
         let reads = prefetch(head, buffers, &keys, cut, &mut batch_memory).await?;
         for (_, version) in batch {
             let event = reads
-                .point(&table, Iid(version.iid))?
+                .point(table, Iid(version.iid))?
                 .iter()
                 .find(|event| version_of(event) == *version)
                 .ok_or_else(invalid_router_record)?;
-            let StoredOperation::Put(stored) = &event.operation else {
-                return Err(invalid_router_record());
-            };
-            let Some(StoredValue::Binary(id)) = stored.get("_id") else {
-                return Err(invalid_router_record());
-            };
-            let row = cells::row(defined, id, event.valid_time, stored)?;
-            let Some(Value::Vector(components)) = row.columns.get(column) else {
-                return Err(invalid_router_record());
-            };
-            let units: BTreeSet<_> = row
-                .units
-                .iter()
-                .map(|unit| UnitDigest::of(unit).0)
-                .collect();
+            let (components, units) = image.sample(event, column)?;
+            if components.len() != dimensions { return Err(invalid_router_record()); }
             admission.charge((units.len() as u64).saturating_mul(64))?;
-            let components: Vec<_> = components.iter().map(|component| component.0).collect();
             held.push((components, units));
         }
     }
     Ok(Some(held))
 }
 
+impl SampleImage<'_> {
+    fn sample(self, event: &StoredEvent, column: &str) -> Result<SampledVector> {
+        let StoredOperation::Put(stored) = &event.operation else { return Err(invalid_router_record()); };
+        match self {
+            Self::Typed(defined) => {
+                let Some(StoredValue::Binary(id)) = stored.get("_id") else { return Err(invalid_router_record()); };
+                let row = cells::row(defined, id, event.valid_time, stored)?;
+                let Some(Value::Vector(components)) = row.columns.get(column) else { return Err(invalid_router_record()); };
+                let units = row.units.iter().map(|unit| UnitDigest::of(unit).0).collect();
+                Ok((components.iter().map(|component| component.0).collect(), units))
+            }
+            Self::Sql => {
+                let components = stored.get(column).and_then(routing_components).ok_or_else(invalid_router_record)?;
+                let units = crate::erased_units::row_units(stored.get(UNITS)).iter().map(|unit| UnitDigest::of(unit).0).collect();
+                Ok((components, units))
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sql_router_samples_use_the_section_projection_and_carry_erasure_units() {
+        let unit = vec![2, 4, 6];
+        let event = StoredEvent {
+            position: None, origin: None, entity_key: None, iid: Iid([7; 16]),
+            system_from: rtdb_value::timestamp::Timestamp(10),
+            commit_position: 0,
+            valid_time: rtdb_value::time::Interval::ALL,
+            operation: StoredOperation::Put(rtdb_value::ordered::StructFields::from([
+                ("embedding".into(), StoredValue::List(vec![
+                    StoredValue::F64(f64::MAX), StoredValue::F64(-f64::MAX / 2.0),
+                ].into())),
+                (UNITS.into(), StoredValue::List(vec![StoredValue::Binary(unit.clone())].into())),
+            ])),
+            recency: None,
+        };
+        let (components, units) = SampleImage::Sql.sample(&event, "embedding").unwrap();
+        assert_eq!(components, [1.0, -0.5]);
+        assert_eq!(units, BTreeSet::from([UnitDigest::of(&unit).0]));
+        assert!(SampleImage::Sql.sample(&event, "missing").is_err());
+    }
 
     #[test]
     fn router_maintenance_samples_a_place_independently_of_run_order() {
