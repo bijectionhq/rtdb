@@ -316,10 +316,6 @@ impl TerminalRegisters<'_> {
 mod tests {
     use super::*;
 
-    pub(super) fn registers() -> Registers { Registers::in_memory() }
-
-    pub(super) fn db(n: u128) -> Db { Db(uuid::Uuid::from_u128(n)) }
-
     #[test]
     fn the_old_terminal_seal_format_is_refused() {
         let old = br#"{"format":1,"value":{"sealed":[1]}}"#;

@@ -20,7 +20,6 @@ pub const FILE_SIZE: Code = Code::new("rtdb.store/file-size", Kind::Unsupported(
 pub const FORK_EDGE_MISSING: Code = Code::new("rtdb/fork-edge-missing", Kind::Fault(FaultKind::Internal));
 pub const FORK_PARENT_CONFLICT: Code = Code::new("rtdb/fork-parent-conflict", Kind::Fault(FaultKind::Internal));
 pub const FORK_ROOT_REFERENCE_FORMAT: Code = Code::new("rtdb/fork-root-reference-format", Kind::Unsupported(UnsupportedKind::Unsupported));
-pub const GRANT_ROOTS: Code = Code::new("rtdb.multi/grant-roots", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const INVALID_DEPLOYMENT_ERASURE: Code =
     Code::new("rtdb/invalid-deployment-erasure", Kind::Incorrect(IncorrectKind::Invalid));
 pub const INVALID_EXPORT: Code = Code::new("rtdb/invalid-export", Kind::Incorrect(IncorrectKind::Invalid));

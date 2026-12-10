@@ -48,6 +48,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- Per commit: `tidy: delete unused terminal fixtures and custody error declaration` (r3-edges). Built: no. From repo root, run `cargo test --locked -p rtdb-log --lib terminal_register` and `cargo test --locked -p rtdb-host --features hosted --lib grant_rotation_tests`.
+
 - Per commit: `test(verification): rebind shard routing to the row-keying port` (r3-edges). Built: no. From repo root, run the advisory shell gate and its mutation checks.
 
 - Per commit: `test(crate-graph): assert the Logkeeper dependency directions` (r3-edges). Built: no. From repo root, run `python3 -B tools/crate-graph/tools/test_ideal.py`.
