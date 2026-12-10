@@ -125,7 +125,7 @@ pub enum IncorrectKind {
     InvalidArgBinary,
     UnknownBasis,
     LimitExceeded(LimitKind),
-    /// An erase predicate has no ranges, or a range whose end is not above its start.
+    /// A typed read's or guard's predicate does not check against its table's definition.
     InvalidPredicate,
     /// A pin's name is held at another time, or a feed hold's id names a hold from another cursor.
     HoldConflict,

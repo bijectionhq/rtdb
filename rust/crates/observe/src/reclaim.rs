@@ -23,7 +23,6 @@ pub enum ErasureIncidentKind {
     LostPage,
     Unsealed,
     IssuerUnresolved,
-    DisposalUnresolved,
     PassContended,
     PassFailedNearDeadline,
     DropUnreadableLate,
@@ -69,9 +68,6 @@ pub mod erasure_incidents {
     /// Erase job passes refused because the erase's issuer, disposed, has no root to scope its replacements by while a
     /// descendant or an unborn fork still reads its files.
     pub const ISSUER_UNRESOLVED_TOTAL: &str = "rtdb_erasure_issuer_unresolved_total";
-    /// Disposals still deferred, within the margin of a predicate erase's deadline, for want of the disposed database's
-    /// resolution of the predicate.
-    pub const DISPOSAL_UNRESOLVED_TOTAL: &str = "rtdb_erasure_disposal_unresolved_total";
     /// Erase passes that, within the margin of the erase's deadline, lost every swap to another pass's successor.
     pub const PASS_CONTENDED_TOTAL: &str = "rtdb_erasure_pass_contended_total";
     /// Erase passes that failed, for any reason but a lost swap or another incident, within the margin of the deadline
@@ -94,7 +90,6 @@ pub struct ReclaimIncidents {
     lost_page: AtomicU64,
     unsealed: AtomicU64,
     issuer_unresolved: AtomicU64,
-    disposal_unresolved: AtomicU64,
     pass_contended: AtomicU64,
     pass_failed_near_deadline: AtomicU64,
     drop_unreadable_late: AtomicU64,
@@ -130,9 +125,6 @@ impl ReclaimIncidents {
     pub fn issuer_unresolved(&self) -> u64 { self.issuer_unresolved.load(Ordering::Relaxed) }
     pub fn record_issuer_unresolved(&self) { self.issuer_unresolved.fetch_add(1, Ordering::Relaxed); }
 
-    pub fn disposal_unresolved(&self) -> u64 { self.disposal_unresolved.load(Ordering::Relaxed) }
-    pub fn record_disposal_unresolved(&self) { self.disposal_unresolved.fetch_add(1, Ordering::Relaxed); }
-
     pub fn pass_contended(&self) -> u64 { self.pass_contended.load(Ordering::Relaxed) }
     pub fn record_pass_contended(&self) { self.pass_contended.fetch_add(1, Ordering::Relaxed); }
 
@@ -145,7 +137,7 @@ impl ReclaimIncidents {
     pub fn suspended_segment_unread(&self) -> u64 { self.suspended_segment_unread.load(Ordering::Relaxed) }
     pub fn record_suspended_segment_unread(&self) { self.suspended_segment_unread.fetch_add(1, Ordering::Relaxed); }
 
-    pub fn erasure_counts(&self) -> [(&'static str, u64); 11] {
+    pub fn erasure_counts(&self) -> [(&'static str, u64); 10] {
         [
             (erasure_incidents::PUNCTURE_LATE_TOTAL, self.puncture_late()),
             (erasure_incidents::PUNCTURE_UNJUDGED_TOTAL, self.puncture_unjudged()),
@@ -153,7 +145,6 @@ impl ReclaimIncidents {
             (erasure_incidents::LOST_PAGE_TOTAL, self.lost_page()),
             (erasure_incidents::UNSEALED_TOTAL, self.unsealed()),
             (erasure_incidents::ISSUER_UNRESOLVED_TOTAL, self.issuer_unresolved()),
-            (erasure_incidents::DISPOSAL_UNRESOLVED_TOTAL, self.disposal_unresolved()),
             (erasure_incidents::PASS_CONTENDED_TOTAL, self.pass_contended()),
             (erasure_incidents::PASS_FAILED_NEAR_DEADLINE_TOTAL, self.pass_failed_near_deadline()),
             (erasure_incidents::DROP_UNREADABLE_LATE_TOTAL, self.drop_unreadable_late()),
@@ -171,7 +162,6 @@ impl ReclaimObserver for ReclaimIncidents {
             ErasureIncidentKind::LostPage => self.record_lost_page(),
             ErasureIncidentKind::Unsealed => self.record_unsealed(),
             ErasureIncidentKind::IssuerUnresolved => self.record_issuer_unresolved(),
-            ErasureIncidentKind::DisposalUnresolved => self.record_disposal_unresolved(),
             ErasureIncidentKind::PassContended => self.record_pass_contended(),
             ErasureIncidentKind::PassFailedNearDeadline => self.record_pass_failed_near_deadline(),
             ErasureIncidentKind::DropUnreadableLate => self.record_drop_unreadable_late(),

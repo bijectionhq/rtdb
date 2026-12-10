@@ -89,7 +89,6 @@ pub enum IncidentKind {
     LostPage,
     Unsealed,
     IssuerUnresolved,
-    DisposalUnresolved,
     PassContended,
     PassFailedNearDeadline,
     DropUnreadableLate,

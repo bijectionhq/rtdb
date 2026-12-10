@@ -109,8 +109,7 @@ async fn forget_disposed_registers(registers: &Registers, cell: &Cell, pool: &Po
     Ok(())
 }
 
-/// How long a disposal deferred for an owed custody key destroy or a predicate erase's pending resolution waits before
-/// its `dispose` marker fires again.
+/// How long a deferred disposal waits before its `dispose` marker fires again.
 pub(crate) const DISPOSAL_RETRY_MS: Millis = 30_000;
 
 /// Collects the deadline after the completed drop's final retry window, as judged by the keepers.
