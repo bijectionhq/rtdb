@@ -117,3 +117,55 @@ async fn an_owner_admitted_under_the_committed_mask_keeps_its_own_masks_and_admi
     let reading = two.head().with_lineage_erasures(Arc::clone(&committed));
     assert!(Arc::ptr_eq(crate::admit_owner(&reading, &committed).snapshot().lineage_erasures(), &committed));
 }
+
+/// SHARD-v2 R52 with R63 at a receiver (unrun; the fixture's adoption of the typed table is a guess, which the control read before
+/// the erase guards): an erase by unit the family root issued after a split reaches the unit-bearing versions the receiver adopted
+/// from the giver's tail, and the giver's retained state at a cut before the `Place`, through the one committed mask, without any
+/// member resolving the erase. The rows without the unit stay at both.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_inherited_family_erase_masks_the_unit_bearing_versions_a_receiver_adopted_and_the_givers_retained_cut() {
+    use super::topology::{ROOMY, own_log_of, parts};
+
+    let (database, mut home, mut two) = defined().await;
+    let (own, root) = (uuid::Uuid::from_u128(0xb0), uuid::Uuid::from_u128(0xb1));
+    let (family, marks) = family_before_erase(&database, own, root).await;
+    let keys = two.head().snapshot().lineage_keys().clone();
+    let moved = (0u32..).map(|number| format!("moved-{number}").into_bytes())
+        .find(|name| matches!(rtdb_tx::typed::placer::place_in(&keys, &super::placed::class(), name), Place::At(prefix) if (0x80..0xA0).contains(&prefix[0])))
+        .expect("a name in the moved range");
+    let write = anchored(&two, typed(&two, 2, Vec::new(), vec![put_with(&moved, b"gone", &[b"u1"], None), put_with(&moved, b"kept", &[], None)]));
+    assert!(applied(&judged(&mut two, write).await), "the giver writes both rows before the split");
+    let written = two.applied_through();
+    home.catch_up().await.unwrap();
+
+    let handoff = split(&database.home, &mut two, ShardId(3), vec![PlaceRange::Prefixes { start: [0x80, 0, 0, 0], end: Some([0xA0, 0, 0, 0]) }])
+        .await.unwrap();
+    let giver_log = own_log_of(&database, ShardId(2)).await;
+    let mut three = ShardWriter::new(parts(&database, ShardId(3), 1).await).unwrap();
+    adopt_own(&database.home, database.log.as_ref(), giver_log.as_ref(), two.head(), &handoff, &mut three, Version(0), ROOMY, None)
+        .await.unwrap().expect("the receiver adopts the giver's tail");
+    three.catch_up().await.unwrap();
+    assert!(three.adopted(handoff.place));
+
+    let reads = ShardReads {
+        readers: [home.reader(), two.reader(), three.reader()].into_iter().map(|reader| (reader.shard(), reader)).collect(),
+        placement: database.home.placement(),
+        born: std::collections::BTreeMap::from([(ShardId(3), handoff.place)]),
+        sealer: None,
+        family,
+    };
+    let receiver = BTreeSet::from([ShardId(3)]);
+    let before = reads.fresh(&receiver, None).await.unwrap();
+    assert!(shows_put(&database, &before.heads[0].head, &moved, b"gone").await, "control: the receiver adopted the row before the erase");
+
+    root_erases(&database, &marks, root, &[b"u1"]).await;
+    let after = reads.fresh(&receiver, None).await.unwrap();
+    assert!(!shows_put(&database, &after.heads[0].head, &moved, b"gone").await, "the receiver's adopted version is masked");
+    assert!(shows_put(&database, &after.heads[0].head, &moved, b"kept").await, "a row without the unit stays at the receiver");
+
+    let retained = reads.pin_cut(&BTreeSet::from([ShardId(2)]), written).await.unwrap();
+    let giver = retained.part(ShardId(2)).expect("the giver's part at the cut before the Place");
+    assert!(!shows_put(&database, giver.head(), &moved, b"gone").await, "the giver's retained cut is masked too");
+    assert!(shows_put(&database, giver.head(), &moved, b"kept").await);
+    assert!(shows_put(&database, &three.head(), &moved, b"gone").await, "the receiver's own state, unadmitted, still holds the version");
+}

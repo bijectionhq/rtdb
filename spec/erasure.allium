@@ -299,6 +299,7 @@ rule EveryMemberResolvesTheFamilyErase {
     -- Read admission takes the issuer's live marked prefix and applies its unit mask even if the member has never opened a writer since the erase.
     -- Typed head, bounded, held and sealed reads consult the family closure in force at admission, even when their capture predates it.
     -- In R63, erasing a source unit through the custody member's admitted family closure masks every duty payload version bearing that unit, at every admitted cut.
+    -- Across shards that holds at every owner, a receiver's adopted base and a giver's retained cut before the Place included, through the one committed mask each owner read admits (SHARD-v2 R52, R63).
     -- Physical purge removes those versions through the normal unit erase path.
     -- The unit-free custody wake and its armed or fired slot survive, so a collector can receive a duty whose protected payload is absent.
     -- An unsharded replica masks an earlier applied cut by comparing stored unit attachments to the committed mask.
