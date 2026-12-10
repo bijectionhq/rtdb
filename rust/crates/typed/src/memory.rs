@@ -28,7 +28,7 @@ use crate::{
     interest::Selection,
     judge::{BatchOutcome, PreparedBatch, Resolution, SubmitJudge},
     model::{Defined, Row, SectionCoverage, TableName, ValidTime, Value, held_table},
-    query::Query,
+    query::{Query, Shape},
     read::{self, AdapterOrigin, ReadResult},
     reservation::{self, AfterConflict, ClassToken},
     submit::{
@@ -1132,8 +1132,9 @@ impl Predecessor for PredecessorView<'_> {
         } else {
             None
         };
-        let rows = table.rows.values().flat_map(|events| table.visible(events, |event| event.erased(self.erased)))
-            .map(|(row, _)| row).filter(|row| members.as_ref().is_none_or(|members| members.contains(&row.place)));
+        let rows = self.rows.iter().filter(|((table, _), _)| table == name)
+            .flat_map(|(_, rows)| rows)
+            .filter(|row| members.as_ref().is_none_or(|members| members.contains(&row.place)));
         let agrees = if is_total {
             answer.agrees_total(&table.def, table.generation, rows, time, access, label, |section, until| {
                 let carries = self.db.state.kept_counts.iter().filter_map(|((key, place, at), count)| {

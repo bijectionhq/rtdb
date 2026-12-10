@@ -107,7 +107,7 @@ impl RecordedAnswer {
     }
 
     pub fn agrees<'a>(
-        &'a self, def: &TableDef, rows: impl Iterator<Item = &'a Row>, time: Timestamp,
+        &'a self, def: &'a TableDef, rows: impl Iterator<Item = &'a Row>, time: Timestamp,
         access: RowAccess<'a>, visibility: Option<&'a str>,
     ) -> Result<bool> {
         let rows = rows.filter(|row| row.live_at(time.0) && access.admits(visibility.and_then(|column| row.visibility_label(column))));
