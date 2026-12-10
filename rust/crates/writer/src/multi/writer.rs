@@ -1225,6 +1225,18 @@ async fn shard_write(database: &mut WriterCore, seal_jobs: &mpsc::UnboundedSende
             let _ = reply.send(Err(Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED,
                 "A database of shards runs no scoped transaction in stage 1")));
         }
+        Origin::Local(reply) if request.uses_erasure() => {
+            // An erase by unit is acknowledged only once its ledger entry is written and its family-resolution due is
+            // armed from it (SHARD-v2 R5c), as the unsharded path does before it answers.
+            let (receipt, answer) = oneshot::channel();
+            database.shard_dispatch(ShardRequest::Plain(request), ShardReply::Receipt(receipt));
+            let answered = answer.await.unwrap_or_else(|_| Err(pipeline_closed()));
+            let result = match answered {
+                Ok(receipt) if receipt.erasure.is_some() => database.ledger_sharded_erase(receipt).await,
+                other => other,
+            };
+            drop(reply.send(result));
+        }
         Origin::Local(reply) => database.shard_dispatch(ShardRequest::Plain(request), ShardReply::Receipt(reply)),
         Origin::Serving { epoch, expiry, reply } => {
             match database.shard_granted(epoch, expiry, granted_kind(&request, false)).await {

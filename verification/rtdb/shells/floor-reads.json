@@ -25,8 +25,7 @@
       ],
       "require": {
         "an exact, as-of or head read across shards is refused CutRetired below the floor in force before it opens its cuts (SHARD-v2 R1)": "reads\\.require_not_retired\\(rtdb_value::coord::Version\\(version\\)\\)\\?;\\s+cuts_at\\(heads,\\s+storage,\\s+version,\\s+version,\\s+selector\\)",
-        "a follower's read across shards is refused CutRetired below the floor it knows, taken from the one follower seam (SHARD-v2 R1)": "retired_below\\(follower_floor_in_force\\(&heads\\),\\s+rtdb_value::coord::Version\\(version\\)\\)\\?;\\s+cuts_at\\(heads,\\s+storage,\\s+version,\\s+complete,\\s+selector\\)",
-        "the follower's floor in force now is the highest raise any folded shard head holds, the seam rt-raise-2 replaces (SHARD-v2 A13)": "heads\\.iter\\(\\)\\.filter_map\\(\\|\\(_,\\s+head\\)\\|\\s+head\\.raised_floor\\(\\)\\)\\.max_by_key\\(\\|raised\\|\\s+raised\\.position\\)"
+        "a follower's read across shards is refused CutRetired below the floor in force now, taken from the one replica-read admission and not from what the follower folded (SHARD-v2 R1)": "admission\\.require_cut\\(version\\)\\?;\\s+for\\s+\\(_,\\s+head\\)\\s+in\\s+&heads\\s+\\{\\s+admission\\.require_resolved_at\\(head\\.shard_placement\\(\\)\\)\\?;\\s+\\}\\s+cuts_at\\(heads,\\s+storage,\\s+version,\\s+complete,\\s+selector\\)"
       }
     }
   ]

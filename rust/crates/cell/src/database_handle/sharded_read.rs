@@ -149,7 +149,9 @@ impl FollowerPart {
 /// basis above `v_c` is refused [`SHARD_INCOMPLETE`] (Busy) until a durable Mark at or above it is folded and the follower
 /// has read what it lists; a linearizable read is the writer's. Every shard is proven complete through the version it
 /// answers at, so its system time is provable.
-pub async fn complete_cuts(parts: Vec<FollowerPart>, storage: &DatabaseFiles, selector: ReadSelector) -> Result<ShardCuts> {
+pub async fn complete_cuts(
+    parts: Vec<FollowerPart>, storage: &DatabaseFiles, selector: ReadSelector, admission: &super::read::ReadAdmission,
+) -> Result<ShardCuts> {
     let marks = parts.first().map(|part| std::sync::Arc::clone(&part.marks))
         .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::NO_PART, "A read across shards touches no shard"))?;
     let reached = parts.iter().map(|part| (part.shard, rtdb_value::coord::Version(part.complete_through()))).collect();
@@ -174,15 +176,13 @@ pub async fn complete_cuts(parts: Vec<FollowerPart>, storage: &DatabaseFiles, se
             latest.min(complete)
         }
     };
-    rtdb_writer::shard::retired_below(follower_floor_in_force(&heads), rtdb_value::coord::Version(version))?;
+    // SHARD-v2 R1, R5c: the floor in force now and the family closure come from the one admission every replica read takes
+    // (`DatabaseHandle::admit_replica_read`), never from what this follower folded, so a raise it has not folded refuses.
+    admission.require_cut(version)?;
+    for (_, head) in &heads {
+        admission.require_resolved_at(head.shard_placement())?;
+    }
     cuts_at(heads, storage, version, complete, selector).await
-}
-
-/// The history floor in force now as a follower knows it (SHARD-v2 A13, R1): the highest raise any shard's head the
-/// follower folded holds. The one function every shard follower read path takes "the floor in force now" from
-/// ([`complete_cuts`]); `rt-raise-2`'s follower mechanism replaces its body, and no caller changes.
-pub fn follower_floor_in_force(heads: &[(ShardId, CapturedHead)]) -> Option<rtdb_fold_persisted::history::RaisedFloor> {
-    heads.iter().filter_map(|(_, head)| head.raised_floor()).max_by_key(|raised| raised.position)
 }
 
 fn incomplete(complete: u64) -> Anomaly {

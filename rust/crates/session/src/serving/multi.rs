@@ -202,7 +202,7 @@ impl MultiFollower {
                 part.head = admission.mask(&part.head);
                 part
             }).collect();
-            let cuts = sharded_read::complete_cuts(parts, &self.serving.storage, at).await?;
+            let cuts = sharded_read::complete_cuts(parts, &self.serving.storage, at, &admission).await?;
             admission.require_cut(cuts.cut.basis.position())?;
             return cuts.admitted().map(HeldRead::from);
         }
@@ -225,7 +225,7 @@ impl MultiFollower {
                     for part in &mut parts {
                         part.head = admission.mask(&part.head);
                     }
-                    return sharded_read::complete_cuts(parts, &self.serving.storage, ReadSelector::exact(basis)).await.map(drop);
+                    return sharded_read::complete_cuts(parts, &self.serving.storage, ReadSelector::exact(basis), &admission).await.map(drop);
                 }
                 rtdb_cell::database_handle::read_capture::exact(&head, &self.serving.storage, basis).await.map(drop)
             }).await.ok_or_else(interrupted)?

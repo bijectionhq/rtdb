@@ -79,16 +79,22 @@ pub(super) fn awaits_resolution(owed: &[FamilyErase], placement: &ShardPlacement
     owed.iter().any(|erase| erase.units.iter().any(|unit| !placement.is_unit_erased(unit)))
 }
 
+/// The read-admission gate of a shard that serves reads without deciding writes, a follower's included (SHARD-v2 R5c):
+/// refuses retryably, as [`FAMILY_ERASE_UNRESOLVED`](crate::errors::FAMILY_ERASE_UNRESOLVED), while `masks`, the member's
+/// chain, holds a family erase whose resolution `placement`, the shard's folded map, does not hold yet, so no read shows
+/// a version the resolution erases. Nothing at N = 1 and for a database with no family. The one test
+/// [`FamilyClosure::require_resolved_at`] and a read's admission (`ReadAdmission::require_resolved_at`) share.
+pub fn require_resolved_in(masks: &LineageErasures, placement: &ShardPlacement) -> Result<()> {
+    if awaits_resolution(&masks.unresolved(), placement) {
+        return Err(rtdb_value::error::Anomaly::from_code(crate::errors::FAMILY_ERASE_UNRESOLVED,
+            "Home has not yet resolved an erase by unit this database's fork family root issued"));
+    }
+    Ok(())
+}
+
 impl FamilyClosure {
-    /// The read-admission gate of a shard that serves reads without deciding writes, a follower's included
-    /// (SHARD-v2 R5c): refuses retryably, as [`FAMILY_ERASE_UNRESOLVED`](crate::errors::FAMILY_ERASE_UNRESOLVED), while
-    /// the member's chain holds a family erase whose resolution `placement`, the shard's folded map, does not hold yet,
-    /// so no read shows a version the resolution erases. Nothing at N = 1 and for a database with no family.
+    /// [`require_resolved_in`] over the erasures this closure last read.
     pub fn require_resolved_at(&self, placement: &ShardPlacement) -> Result<()> {
-        if awaits_resolution(&self.current().unresolved(), placement) {
-            return Err(rtdb_value::error::Anomaly::from_code(crate::errors::FAMILY_ERASE_UNRESOLVED,
-                "Home has not yet resolved an erase by unit this database's fork family root issued"));
-        }
-        Ok(())
+        require_resolved_in(&self.current(), placement)
     }
 }

@@ -64,7 +64,8 @@
         "rust/crates/writer/src/multi/shard/family.rs"
       ],
       "require": {
-        "the shard follower's read-admission gate refuses retryably while a family erase's resolution is not folded (SHARD-v2 R5c)": "pub\\s+fn\\s+require_resolved_at\\(&self,\\s*placement:\\s*&ShardPlacement\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*if\\s+awaits_resolution\\(&self\\.current\\(\\)\\.unresolved\\(\\),\\s*placement\\)\\s*\\{\\s*return\\s+Err\\(rtdb_value::error::Anomaly::from_code\\(crate::errors::FAMILY_ERASE_UNRESOLVED,",
+        "the shard follower's read-admission gate refuses retryably while a family erase's resolution is not folded (SHARD-v2 R5c)": "pub\\s+fn\\s+require_resolved_in\\(masks:\\s*&LineageErasures,\\s*placement:\\s*&ShardPlacement\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*if\\s+awaits_resolution\\(&masks\\.unresolved\\(\\),\\s*placement\\)\\s*\\{\\s*return\\s+Err\\(rtdb_value::error::Anomaly::from_code\\(crate::errors::FAMILY_ERASE_UNRESOLVED,",
+        "the family closure's gate is the one test a read's admission shares (SHARD-v2 R5c)": "pub\\s+fn\\s+require_resolved_at\\(&self,\\s*placement:\\s*&ShardPlacement\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*require_resolved_in\\(&self\\.current\\(\\),\\s*placement\\)\\s*\\}",
         "a resolution is awaited while any unit it names is open in the shard's erased-units ledger (SHARD-v2 R5c)": "erase\\.units\\.iter\\(\\)\\.any\\(\\|unit\\|\\s*!placement\\.is_unit_erased\\(unit\\)\\)"
       }
     },
@@ -91,6 +92,38 @@
       "require": {
         "an erase is pending until every shard's database of the issuer is covered (SHARD-v2 R5c)": "let\\s+shards\\s*=\\s*entry\\.shards\\(\\);(?:\\s*//[^\\n]*)*\\s*if\\s+!evidence\\.covered\\.contains_key\\(&site\\.database\\)\\s*\\|\\|\\s*!evidence\\.recovery_settled\\(\\)\\s*\\|\\|\\s*shards\\.iter\\(\\)\\.any\\(\\|shard\\|\\s*!evidence\\.covered\\.contains_key\\(shard\\)\\)",
         "a member's resolution is purged only once every shard's database of the member is covered (SHARD-v2 R5c)": "let\\s+shards\\s*=\\s*rtdb_fold_persisted::ledger::erase_ledger::written_entry\\(store,\\s*&site\\.domain,\\s*\\*member,\\s*at\\)\\.await\\?\\s*\\.map\\(\\|entry\\|\\s*entry\\.shards\\(\\)\\)\\.unwrap_or_default\\(\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/database_handle/read.rs"
+      ],
+      "require": {
+        "a read's admission refuses a family erase unresolved in the shard's folded map through the one shared test (SHARD-v2 R5c)": "pub\\s+fn\\s+require_resolved_at\\(&self,\\s*placement:\\s*&rtdb_fold_persisted::history::ShardPlacement\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*rtdb_writer::shard::require_resolved_in\\(&self\\.masks,\\s*placement\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/database_handle/sharded_read.rs"
+      ],
+      "require": {
+        "a follower's read across shards is admitted per shard through the replica-read admission's family closure, not only through its own folded state (SHARD-v2 R5c)": "for\\s+\\(_,\\s+head\\)\\s+in\\s+&heads\\s+\\{\\s+admission\\.require_resolved_at\\(head\\.shard_placement\\(\\)\\)\\?;\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/writer.rs"
+      ],
+      "require": {
+        "an erase by unit on a database of shards is acknowledged only once its ledger entry is written and its family-resolution due armed (SHARD-v2 R5c)": "Ok\\(receipt\\)\\s+if\\s+receipt\\.erasure\\.is_some\\(\\)\\s*=>\\s*database\\.ledger_sharded_erase\\(receipt\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/sharded.rs"
+      ],
+      "require": {
+        "a sharded erase writes its owed ledger entry, which arms the family-resolution due, then reports its dues (SHARD-v2 R5c)": "self\\.applied_through\\(receipt\\.basis\\.position\\(\\)\\)\\.await\\?;\\s*self\\.erasure_work\\(\\)\\.finish_owed_erasure\\(\\)\\.await\\?;\\s*self\\.erasure\\(\\)\\.report_due\\(\\)\\.await;"
       }
     }
   ]

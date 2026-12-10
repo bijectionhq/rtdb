@@ -2346,7 +2346,19 @@ class ShellTests(unittest.TestCase):
             ("an erase entry names the shard streams' databases its database owned when it wrote the entry (SHARD-v2 R5c)",
              "resolves: owed.resolves(), scope, shards,", "resolves: owed.resolves(), scope, shards: Vec::new(),"),
             ("the shard follower's read-admission gate refuses retryably while a family erase's resolution is not folded (SHARD-v2 R5c)",
-             "if awaits_resolution(&self.current().unresolved(), placement) {", "if false {"),
+             "if awaits_resolution(&masks.unresolved(), placement) {", "if false {"),
+            ("the family closure's gate is the one test a read's admission shares (SHARD-v2 R5c)",
+             "require_resolved_in(&self.current(), placement)", "Ok(())"),
+            ("a read's admission refuses a family erase unresolved in the shard's folded map through the one shared test (SHARD-v2 R5c)",
+             "rtdb_writer::shard::require_resolved_in(&self.masks, placement)", "Ok(())"),
+            ("a follower's read across shards is admitted per shard through the replica-read admission's family closure, not only through its own folded state (SHARD-v2 R5c)",
+             "admission.require_resolved_at(head.shard_placement())?;", ""),
+            ("an erase by unit on a database of shards is acknowledged only once its ledger entry is written and its family-resolution due armed (SHARD-v2 R5c)",
+             "Ok(receipt) if receipt.erasure.is_some() => database.ledger_sharded_erase(receipt).await,", "Ok(receipt) if receipt.erasure.is_some() => Ok(receipt),"),
+            ("a sharded erase writes its owed ledger entry, which arms the family-resolution due, then reports its dues (SHARD-v2 R5c)",
+             "self.erasure_work().finish_owed_erasure().await?;\n        self.erasure().report_due().await;\n        Ok(receipt)", "self.erasure().report_due().await;\n        Ok(receipt)"),
+            ("a sharded erase writes its owed ledger entry, which arms the family-resolution due, then reports its dues (SHARD-v2 R5c)",
+             "self.applied_through(receipt.basis.position()).await?;\n        self.erasure_work()", "self.erasure_work()"),
             ("a resolution is awaited while any unit it names is open in the shard's erased-units ledger (SHARD-v2 R5c)",
              "erase.units.iter().any(|unit| !placement.is_unit_erased(unit))", "erase.units.iter().any(|unit| placement.is_unit_erased(unit))"),
             ("a fork family member's resolution closes each unit it names at its own version (SHARD-v2 R5c)",
@@ -3389,13 +3401,9 @@ class ShellTests(unittest.TestCase):
             "reads.require_not_retired(rtdb_value::coord::Version(version))?;",
             ("",))
         self.check_rejected_replacements(
-            shell, "a follower's read across shards is refused CutRetired below the floor it knows, taken from the one follower seam (SHARD-v2 R1)",
-            "rtdb_writer::shard::retired_below(follower_floor_in_force(&heads), rtdb_value::coord::Version(version))?;",
-            ("",))
-        self.check_rejected_replacements(
-            shell, "the follower's floor in force now is the highest raise any folded shard head holds, the seam rt-raise-2 replaces (SHARD-v2 A13)",
-            ".max_by_key(|raised| raised.position)",
-            (".min_by_key(|raised| raised.position)",))
+            shell, "a follower's read across shards is refused CutRetired below the floor in force now, taken from the one replica-read admission and not from what the follower folded (SHARD-v2 R1)",
+            "admission.require_cut(version)?;\n    for (_, head) in &heads {",
+            ("for (_, head) in &heads {",))
 
     def test_a_shard_root_records_the_restorable_floor_of_its_own_database(self):
         shell = "restorable-floor"

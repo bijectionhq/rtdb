@@ -1095,6 +1095,17 @@ impl WriterCore {
         self.refresh().await
     }
 
+    /// Writes the ledger entry the erase by unit `receipt` acknowledges, arms its family-resolution due from the entry
+    /// and raises the issuer's masking mark (SHARD-v2 R5c), as the unsharded writer does before it answers an erase, so
+    /// every family member's resolution is driven by the due and not only by its next batch or flush. Home folds the
+    /// record first, so the owed notice the entry derives from is in the merged view.
+    pub(in crate::multi) async fn ledger_sharded_erase(&mut self, receipt: Receipt) -> Result<Receipt> {
+        self.applied_through(receipt.basis.position()).await?;
+        self.erasure_work().finish_owed_erasure().await?;
+        self.erasure().report_due().await;
+        Ok(receipt)
+    }
+
     /// Flushes every shard and publishes the root of roots ([`Sharded::flush_all`]); answers where the `RootPublish`
     /// landed in home's log.
     pub async fn shard_flush(&mut self) -> Result<Option<logkeeper_contract::Lsn>> {

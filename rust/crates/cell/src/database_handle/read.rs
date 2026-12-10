@@ -65,6 +65,13 @@ impl ReadAdmission {
         require_floor(self.floor, position)
     }
 
+    /// Refuses retryably while the family erases this admission read are not all resolved in `placement`, a shard's
+    /// folded map (SHARD-v2 R5c): the same admission as an unsharded replica read, which refuses an unresolved erase
+    /// outright, so a shard follower is admitted through this one seam for both the floor and the family closure.
+    pub fn require_resolved_at(&self, placement: &rtdb_fold_persisted::history::ShardPlacement) -> Result<()> {
+        rtdb_writer::shard::require_resolved_in(&self.masks, placement)
+    }
+
     pub fn mask(&self, head: &CapturedHead) -> CapturedHead {
         head.fold().with_lineage_erasures(Arc::clone(&self.masks)).into()
     }
@@ -246,5 +253,40 @@ mod tests {
             panic!("an exact read is bounded")
         };
         assert_eq!((exact.cut(), exact.applied_through()), (ReplicaCut::Exact(5), 5));
+    }
+
+    fn admission(floor: Option<u64>, family: Option<([u8; 32], bool)>) -> ReadAdmission {
+        let mut masks = LineageErasures::default();
+        if let Some((unit, resolved)) = family {
+            masks.issue_family([1; 16], 4, [unit]);
+            if resolved { masks.resolve([1; 16], 4); }
+        }
+        ReadAdmission { floor, masks: Arc::new(masks) }
+    }
+
+    /// SHARD-v2 R1 through the one seam: a shard follower's cut below the live floor is refused CutRetired whether or not
+    /// the follower folded the raise, since the floor is the admission's and not the folded head's.
+    #[test]
+    fn a_shard_followers_cut_below_the_raised_floor_is_refused_cut_retired() {
+        let raised = admission(Some(9), None);
+        let refused = raised.require_cut(8).unwrap_err();
+        assert_eq!(refused.code.name, rtdb_writer::errors::CUT_RETIRED.name);
+        raised.require_cut(9).unwrap();
+        admission(None, None).require_cut(0).unwrap();
+    }
+
+    /// SHARD-v2 R5c through the same seam: a shard whose folded map has not closed a family erase's unit is refused
+    /// retryably, one that has closed it, or whose database has no family erase, is admitted.
+    #[test]
+    fn a_shard_follower_is_refused_until_its_map_holds_the_family_erases_resolution() {
+        let unit = [7; 32];
+        let open = rtdb_fold_persisted::history::ShardPlacement::default();
+        let closed = open.close_units(&[unit], 12);
+        let owed = admission(None, Some((unit, false)));
+        let refused = owed.require_resolved_at(&open).unwrap_err();
+        assert_eq!(refused.code.name, rtdb_writer::errors::FAMILY_ERASE_UNRESOLVED.name);
+        owed.require_resolved_at(&closed).unwrap();
+        admission(None, Some((unit, true))).require_resolved_at(&open).unwrap();
+        admission(None, None).require_resolved_at(&open).unwrap();
     }
 }
