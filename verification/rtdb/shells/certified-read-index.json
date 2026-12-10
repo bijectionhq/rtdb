@@ -1,0 +1,28 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/writer.rs"
+      ],
+      "require": {
+        "a read index submits the result of its shared fresh probe": "pub async fn certify_read_index\\([^\\n]*\\{\\s*let cut = self\\.fresh_cut\\(\\)\\.await\\?;\\s*self\\.request\\(\\|reply\\| Submission::Control\\(Box::new\\(ports::WriterControl::CertifyReadIndex \\{ cut, epoch, reply \\}\\)\\)\\)\\.await\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/fresh.rs"
+      ],
+      "require": {
+        "the writer certifies the round target under the confirmed seat": "(?s)pub\\(super\\) async fn certify_read_index\\([^\\n]*\\{\\s*let held = self\\.database\\.authority\\(\\)\\?;(?:(?!\\n    \\}).)*?let target = self\\.confirm_cut\\(cut\\)\\.await\\?;\\s*self\\.database\\.require_authority\\(held\\)\\?;\\s*let version = self\\.database\\.state\\(\\)\\.stream\\.version\\(target\\)\\?;\\s*Ok\\(ReadIndex\\(Cut::new\\(self\\.database\\.database_id\\(\\), version\\.0\\)\\)\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/fresh.rs"
+      ],
+      "require": {
+        "every joiner of an open batch shares its one probe": "(?s)fn join\\(self: &Arc<Self>\\) -> Round \\{\\s*let mut rounds = self\\.rounds\\(\\);\\s*if let Some\\(next\\) = &rounds\\.next \\{\\s*return next\\.round\\.clone\\(\\);\\s*\\}\\s*let after = rounds\\.sent\\.as_ref\\(\\)\\.map\\(\\|sent\\| sent\\.round\\.clone\\(\\)\\);.*?let round = async move \\{\\s*if let Some\\(after\\) = after \\{\\s*let _ = after\\.await;.*?rounds\\.sent = rounds\\.next\\.take\\(\\);\\s*\\}\\s*\\}\\s*let answered = inner\\.log\\.head_reads\\.fresh\\(&inner\\.log\\.db\\)\\.await;.*?\\}\\.boxed\\(\\)\\.shared\\(\\);\\s*let sent = Sent \\{ id, round: round\\.clone\\(\\) \\};\\s*if opened \\{ rounds\\.next = Some\\(sent\\) \\} else \\{ rounds\\.sent = Some\\(sent\\) \\}\\s*round\\s*\\}"
+      }
+    }
+  ]
+}

@@ -31,6 +31,7 @@ pub(super) enum WriterControl {
     JobRoot(Reply<Option<JobRoot>>),
     ShardReads(Reply<Option<super::super::shard::ShardReads>>),
     ConfirmRead { cut: rtdb_log::FreshCut, reply: Reply<()> },
+    CertifyReadIndex { cut: rtdb_log::FreshCut, epoch: Option<WriterEpoch>, reply: Reply<super::super::fresh::ReadIndex> },
     PlannedHead { cut: rtdb_log::FreshCut, reply: Reply<(HeadState, rtdb_fold_core::erasure::LedgerMark)> },
     TxStatus { key: Vec<u8>, reply: Reply<Receipt> },
     TxStatusAt { key: Vec<u8>, anchor: rtdb_value::id::Place, reply: Reply<Receipt> },
@@ -159,6 +160,10 @@ impl WriterControl {
             }
             Self::ConfirmRead { cut, reply } => {
                 let result = db.seat_lifecycle().confirm_cut(cut).await.map(drop);
+                finish(db, status, reply, result);
+            }
+            Self::CertifyReadIndex { cut, epoch, reply } => {
+                let result = db.seat_lifecycle().certify_read_index(cut, epoch).await;
                 finish(db, status, reply, result);
             }
             Self::PlannedHead { cut, reply } => {

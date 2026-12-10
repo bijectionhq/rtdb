@@ -2155,6 +2155,36 @@ async fn admission_counts_the_rows_a_stalled_upload_holds() {
 }
 
 #[tokio::test]
+async fn a_read_index_names_the_probe_target_even_after_the_writer_advances() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let first = writer.apply_transaction(&put(1, 1, "before the probe")).await.unwrap();
+    let observed = writer.seat.fresh.as_ref().unwrap().cut().await.unwrap();
+    let later = writer.apply_transaction(&put(2, 2, "after the probe")).await.unwrap();
+    let certificate = writer.seat_lifecycle().certify_read_index(observed, None).await.unwrap();
+
+    assert_eq!(certificate.basis(), first.basis);
+    assert!(certificate.basis() < later.basis);
+}
+
+#[tokio::test]
+async fn a_read_index_is_refused_under_the_wrong_epoch_or_without_the_writer() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let writer = cell.writer(DATABASE, 1).await;
+    let epoch = writer.authority().unwrap().epoch;
+    let pipeline = crate::WriterHandle::new(writer);
+    let receipt = pipeline.transact(put(1, 1, "committed")).await.unwrap();
+
+    assert_eq!(pipeline.certify_read_index(Some(epoch)).await.unwrap().basis(), receipt.basis);
+    let error = pipeline.certify_read_index(Some(WriterEpoch(epoch.0 + 1))).await.unwrap_err();
+    assert_eq!(error.code, crate::errors::WRITER_EPOCH_STALE);
+    pipeline.shutdown().await.unwrap();
+    assert!(pipeline.certify_read_index(None).await.is_err());
+}
+
+#[tokio::test]
 async fn read_commands_share_the_actor_without_appending_or_granting_write_authority() {
     let cell = Cell::new();
     cell.create(DATABASE).await;

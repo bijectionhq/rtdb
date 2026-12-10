@@ -1,8 +1,17 @@
 use logkeeper_contract::Lsn;
 use rtdb_log::{FreshCut, FreshProbe};
+use rtdb_value::coord::{Cut, WriterEpoch};
 use rtdb_value::error::{Anomaly, Result};
 
 use super::seat::{SeatLifecycle, SeatStatus};
+
+/// A database cut certified by the writer from a fresh Logkeeper round.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ReadIndex(Cut);
+
+impl ReadIndex {
+    pub fn basis(self) -> Cut { self.0 }
+}
 
 impl SeatLifecycle<'_> {
     /// Has this database's fresh reads, and its exact mirror's probe, share `probe`'s rounds. A writer that opens
@@ -17,6 +26,21 @@ impl SeatLifecycle<'_> {
         let Some(probe) = self.database.seat.fresh.clone() else { return Err(unprobed()) };
         let cut = probe.cut().await?;
         self.confirm_cut(cut).await
+    }
+
+    /// Certifies the round's exact position under the seat that the round confirmed.
+    pub(super) async fn certify_read_index(&mut self, cut: FreshCut, epoch: Option<WriterEpoch>) -> Result<ReadIndex> {
+        let held = self.database.authority()?;
+        if epoch.is_some_and(|epoch| epoch != held.epoch) {
+            return Err(Anomaly::from_code(crate::errors::WRITER_EPOCH_STALE, "The read index was requested under another writer epoch"));
+        }
+        if self.database.placed_shards().is_some() {
+            return Err(Anomaly::from_code(crate::errors::INCOMPLETE, "A read index across shard owners requires a complete cut from home"));
+        }
+        let target = self.confirm_cut(cut).await?;
+        self.database.require_authority(held)?;
+        let version = self.database.state().stream.version(target)?;
+        Ok(ReadIndex(Cut::new(self.database.database_id(), version.0)))
     }
 
     /// Answers a fresh read at `cut`, which a round sent after the read was invoked returned.

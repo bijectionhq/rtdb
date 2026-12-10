@@ -11420,6 +11420,29 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, replacements)
 
+    def test_a_read_index_certifies_the_exact_target_with_one_probe_per_batch(self):
+        shell = "certified-read-index"
+        for law, original, replacements in (
+            ("a read index submits the result of its shared fresh probe",
+             "        let cut = self.fresh_cut().await?;\n        self.request(|reply| Submission::Control(Box::new(ports::WriterControl::CertifyReadIndex",
+             ("        let _ = self.fresh_cut().await?;\n        let cut = self.fresh_cut().await?;\n        self.request(|reply| Submission::Control(Box::new(ports::WriterControl::CertifyReadIndex",)),
+            ("the writer certifies the round target under the confirmed seat",
+             "        let target = self.confirm_cut(cut).await?;\n        self.database.require_authority(held)?;\n        let version = self.database.state().stream.version(target)?;",
+             ("        let target = cut.position();\n        let version = self.database.state().stream.version(target)?;",
+              "        self.confirm_cut(cut).await?;\n        let version = self.database.state().stream.version(self.database.state().head)?;")),
+            ("every joiner of an open batch shares its one probe",
+             "            return next.round.clone();",
+             ("            let _ = next.round.clone();",)),
+            ("every joiner of an open batch shares its one probe",
+             "let after = rounds.sent.as_ref().map(|sent| sent.round.clone());",
+             ("let after = None;", "return rounds.sent.as_ref().unwrap().round.clone();")),
+            ("every joiner of an open batch shares its one probe",
+             "            let answered = inner.log.head_reads.fresh(&inner.log.db).await;",
+             ("            let _ = inner.log.head_reads.fresh(&inner.log.db).await;\n"
+              "            let answered = inner.log.head_reads.fresh(&inner.log.db).await;",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, replacements)
+
     def test_owner_declared_codes_keep_their_text_and_kind(self):
         for shell, law, original, replacements in OWNER_CODES:
             with self.subTest(shell=shell, law=law):

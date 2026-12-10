@@ -422,6 +422,27 @@ entity TypedChangeFeed {
     }
 }
 
+entity ReadIndexBatch {
+    -- Requests join an open batch before its one fresh Logkeeper probe is sent.
+    -- A request arriving after the current probe was sent joins the next batch.
+    -- The writer certifies the probe's committed position only when its own tenure and applied prefix cover it.
+    -- The single-stream writer translates that position into the database's version line.
+    probe_sent: Boolean
+    probes_sent: Integer
+    writer_confirmed: Boolean
+    probe_target: Integer?
+    certified_cut: Integer?
+
+    invariant OneProbePerBatch {
+        (probe_sent implies probes_sent == 1) and (not probe_sent implies probes_sent == 0)
+    }
+
+    invariant CertifiesTheProbedCutUnderWriterTenure {
+        certified_cut != null implies
+            (probe_sent and writer_confirmed and certified_cut == probe_target)
+    }
+}
+
 entity PoolRead {
     -- One read of a pool's database, routed by the one consistency its request asks for.
     -- A read bound to a writer epoch, or naming neither a min cut nor an exact position (a head read, whatever kind of

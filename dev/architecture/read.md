@@ -137,6 +137,12 @@ Under SHARD-v1, multi-shard reads open only at one complete version and verify e
 
 ## Read consistency
 
+For a single-stream read index, `WriterHandle::certify_read_index` takes one shared Logkeeper freshness round and passes its result to the writer's ordering task.
+Requests join the next round until it is sent, and a request that arrives during a probe waits for the next round.
+The writer checks its tenure, segment and applied prefix, then translates the probe's position onto the database's version line.
+The resulting `ReadIndex` names the position that the probe observed even if the writer has since advanced.
+A database with placed shards needs a home-certified complete cut across the owners.
+
 Every pool read is routed by one consistency, decided once from its request by `rtdb-cell::database_handle::ReadConsistency::of`: a read bound to a writer epoch, or naming neither `min_cut` nor `at`, is `Linearizable`; otherwise a read naming `min_cut` is bounded at least by it, and else one naming `at` by that exact position (`ReadConsistency::Bounded(ReplicaRead)`).
 A head read is linearizable whatever seal evidence it asks for, so an optimistic base, a writer's opening head read and a sealed head all see the database's latest commit.
 `rtdb-adapter-server` `DataService::reader` sends a linearizable read where the database's writer applies (`DataService::at_writer`, the path a change feed takes): through pool ingress's `AdapterIngress::writer`, relayed to the writer's node or served here if this node writes it, on the catalog attachment.
