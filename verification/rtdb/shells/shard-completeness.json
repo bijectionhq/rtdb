@@ -19,7 +19,7 @@
         "rust/crates/writer/src/multi/sequencer.rs"
       ],
       "require": {
-        "the sequencer's last only rises as versions are taken": "pub\\(super\\)\\s*fn\\s*took\\(\\&mut\\s*self,\\s*last:\\s*Version\\)\\s*\\{\\s*self\\.last\\s*=\\s*self\\.last\\.max\\(last\\);\\s*\\}",
+        "the sequencer's last only rises as versions are taken": "pub\\s*fn\\s*took\\(\\&mut\\s*self,\\s*last:\\s*Version\\)\\s*\\{\\s*self\\.last\\s*=\\s*self\\.last\\.max\\(last\\);\\s*\\}",
         "a grant starts above the sequencer's last": "let\\s*mut\\s*version\\s*=\\s*Version\\(self\\.last\\.0\\.checked_add\\(1\\)\\.ok_or_else\\(exhausted\\)\\?\\)\\.max\\(stream\\.version\\(after\\.next_lsn\\)\\?\\);"
       }
     },

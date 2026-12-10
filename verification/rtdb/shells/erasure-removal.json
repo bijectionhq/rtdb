@@ -278,7 +278,7 @@
         "rust/crates/shard/src/runtime.rs"
       ],
       "require": {
-        "every shard writer of a sharded database stamps the configured legal erasure bound at home (K11)": "let\\ durable\\ =\\ self\\.durable_transactions\\(\\)\\.clone\\(\\)\\.with_legal_erasure_bound\\(self\\.options\\.legal_erasure_bound\\);"
+        "every shard writer of a sharded database stamps the configured legal erasure bound at home (K11)": "let\\ durable\\ =\\ self\\.durable_transactions\\(\\)\\.clone\\(\\)\\.with_legal_erasure_bound\\(self\\.options\\(\\)\\.legal_erasure_bound\\);"
       }
     },
     {

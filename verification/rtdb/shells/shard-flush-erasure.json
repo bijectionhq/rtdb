@@ -15,7 +15,7 @@
       ],
       "require": {
         "a ledger read hands its erasures and mark to the shards' flushes, and only where the database is sharded": "if\\s+self\\.database\\.is_sharded\\(\\)\\s*\\{\\s*self\\.database\\.plane\\(\\)\\.erasures\\(self\\.database,\\s*Arc::clone\\(&erasures\\),\\s*self\\.database\\.erasure_reader\\.read_mark\\(\\)\\);\\s*\\}",
-        "masked_under merges a mark into the database's unrooted mark by its earliest": "pub\\(crate\\)\\s+fn\\s+masked_under\\(&mut\\s+self,\\s*mark:\\s*&rtdb_fold_core::erasure::LedgerMark\\)\\s*\\{\\s*self\\.database\\.flush_cut\\.unrooted\\s*=\\s*Some\\(match\\s+self\\.database\\.flush_cut\\.unrooted\\.take\\(\\)\\s*\\{\\s*Some\\(unrooted\\)\\s*=>\\s*unrooted\\.earliest\\(mark\\),\\s*None\\s*=>\\s*mark\\.clone\\(\\),\\s*\\}\\);\\s*\\}",
+        "masked_under merges a mark into the database's unrooted mark by its earliest": "pub\\s+fn\\s+masked_under\\(&mut\\s+self,\\s*mark:\\s*&rtdb_fold_core::erasure::LedgerMark\\)\\s*\\{\\s*self\\.database\\.flush_cut\\.unrooted\\s*=\\s*Some\\(match\\s+self\\.database\\.flush_cut\\.unrooted\\.take\\(\\)\\s*\\{\\s*Some\\(unrooted\\)\\s*=>\\s*unrooted\\.earliest\\(mark\\),\\s*None\\s*=>\\s*mark\\.clone\\(\\),\\s*\\}\\);\\s*\\}",
         "cover_unrooted takes the unrooted mark and runs every issuer whose newest entry needs masking past it": "let\\s+Some\\(mark\\)\\s*=\\s*self\\.database\\.flush_cut\\.unrooted\\.take\\(\\)\\s*else\\s*\\{\\s*return\\s+Ok\\(\\(\\)\\)\\s*\\};[\\s\\S]*?for\\s+issuer\\s+in\\s+chain\\s*\\{[\\s\\S]*?if\\s+rtdb_reclaim::needs_masking\\(newest,\\s*mark\\.newest\\(\\*issuer\\.as_bytes\\(\\)\\)\\)\\s*\\{[\\s\\S]*?run_erasures\\(&time,\\s*issuer\\)\\.await\\?;"
       }
     },

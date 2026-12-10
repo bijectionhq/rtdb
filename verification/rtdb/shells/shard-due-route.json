@@ -31,7 +31,7 @@
         "rust/crates/shard/src/own_db.rs"
       ],
       "require": {
-        "home's deadline sink names home's database, whose id the pool knows (SHARD-v2 R4)": "DeadlineSink::new\\(\\s*objects,[^;]*?rtdb_store::register::Db\\(self\\.db_log\\.database\\),\\s*\\)\\)"
+        "home's deadline sink names home's database, whose id the pool knows (SHARD-v2 R4)": "DeadlineSink::new\\(\\s*objects,[^;]*?rtdb_store::register::Db\\(self\\.segment_log\\(\\)\\.database\\),\\s*\\)\\)"
       }
     },
     {

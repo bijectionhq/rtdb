@@ -112,7 +112,7 @@
         "rust/crates/shard/src/plane.rs"
       ],
       "require": {
-        "the plane covers a cursor pin's owners through the sharded runtime, and a database of one shard holds nothing more": "let Some\\(sharded\\) = core\\.sharded\\(\\) else \\{ return Ok\\(CursorCover::local\\(\\)\\) \\};\\s*let source = SectionSource::new\\(Arc::clone\\(&core\\.buffers\\), Arc::clone\\(&core\\.options\\.memory\\)\\);\\s*sharded\\.cover_cursor\\(&source, after\\)\\.await"
+        "the plane covers a cursor pin's owners through the sharded runtime, and a database of one shard holds nothing more": "let Some\\(sharded\\) = core\\.sharded\\(\\) else \\{ return Ok\\(CursorCover::local\\(\\)\\) \\};\\s*let source = SectionSource::new\\(core\\.buffers\\(\\), Arc::clone\\(&core\\.options\\(\\)\\.memory\\)\\);\\s*sharded\\.cover_cursor\\(&source, after\\)\\.await"
       }
     }
   ]

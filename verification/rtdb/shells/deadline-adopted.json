@@ -96,7 +96,7 @@
         "rust/crates/shard/src/home.rs"
       ],
       "require": {
-        "a shard of stage 1 tells home of its landed Adopted (SHARD-v2 R63) (stage 1)": "for\\s+\\(shard,\\s*place\\)\\s+in\\s+adopted\\s*\\{\\s*self\\.adopted_places_landed\\(shard,\\s*vec!\\[place\\]\\);\\s*\\}",
+        "a shard of stage 1 tells home of its landed Adopted (SHARD-v2 R63) (stage 1)": "if\\s+let\\s+Some\\(home\\)\\s*=\\s*self\\.this\\.upgrade\\(\\)\\s*\\{\\s*for\\s+\\(shard,\\s*place\\)\\s+in\\s+adopted\\s*\\{\\s*home\\.adopted_places_landed\\(shard,\\s*vec!\\[place\\]\\);\\s*\\}\\s*\\}",
         "home's Adoption record is shipped to every shard and folded into home's placement, as its Mark is (SHARD-v2 R63)": "ShardRecord::Prepare\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Stream\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Mark\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Adoption\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Reservation\\s*\\{\\s*\\.\\.\\s*\\}\\)\\)\\s*\\{\\s*return\\s+true;"
       }
     },

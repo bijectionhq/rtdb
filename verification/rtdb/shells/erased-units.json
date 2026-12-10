@@ -227,7 +227,7 @@
         "rust/crates/shard/src/runtime.rs"
       ],
       "require": {
-        "home's writer and every other shard's writer read the family closure over the database's erasure reader (R5b)": "let\\s+family\\s*=\\s*FamilyClosure::over\\(\\s*Arc::clone\\(&self\\.erasure_reader\\),\\s*Arc::clone\\(&self\\.options\\.domain_objects\\),\\s*self\\.options\\.database,\\s*self\\.options\\.erase_ledger_bytes,\\s*\\);",
+        "home's writer and every other shard's writer read the family closure over the database's erasure reader (R5b)": "let\\s+family\\s*=\\s*FamilyClosure::over\\(\\s*Arc::clone\\(self\\.erasure_reader\\(\\)\\),\\s*Arc::clone\\(&self\\.options\\(\\)\\.domain_objects\\),\\s*self\\.options\\(\\)\\.database,\\s*self\\.options\\(\\)\\.erase_ledger_bytes,\\s*\\);",
         "the shard factory hands every writer it builds the database's family closure (R5b)": "family:\\s*Arc::clone\\(&self\\.family\\),",
         "home's own writer is built over the database's family closure (R5b)": "family:\\s*Arc::clone\\(&family\\),\\s*\\}\\)\\?;"
       }
