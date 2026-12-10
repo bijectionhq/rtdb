@@ -32,6 +32,7 @@ mod rowlife;
 mod remote;
 mod remote_peers;
 mod remote_topology;
+mod seated;
 mod stage2;
 mod stage2b;
 mod sweep;

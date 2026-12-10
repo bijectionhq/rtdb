@@ -25,39 +25,39 @@ impl ParticipantHeads for EmptyHeads {
     }
 }
 
-fn database_of(shard: u32) -> Uuid { Uuid::from_u128(0x9_0000 + u128::from(shard)) }
+pub(super) fn database_of(shard: u32) -> Uuid { Uuid::from_u128(0x9_0000 + u128::from(shard)) }
 
-fn prefixes(start: u8, end: u8) -> PlaceRange {
+pub(super) fn prefixes(start: u8, end: u8) -> PlaceRange {
     PlaceRange::Prefixes { start: [start, 0, 0, 0], end: Some([end, 0, 0, 0]) }
 }
 
 const ATTEMPTS: usize = 3;
 
-struct Loopback {
-    database: Database,
-    databases: Arc<MemoryShardDatabases>,
-    plan: Arc<DropReplies>,
+pub(super) struct Loopback {
+    pub(super) database: Database,
+    pub(super) databases: Arc<MemoryShardDatabases>,
+    pub(super) plan: Arc<DropReplies>,
 }
 
 impl Loopback {
-    fn new() -> Self { Self { database: Database::new(), databases: Arc::new(MemoryShardDatabases::new()), plan: DropReplies::new() } }
+    pub(super) fn new() -> Self { Self { database: Database::new(), databases: Arc::new(MemoryShardDatabases::new()), plan: DropReplies::new() } }
 
-    fn shards(&self) -> Arc<dyn ShardDatabases> { Arc::clone(&self.databases) as Arc<dyn ShardDatabases> }
+    pub(super) fn shards(&self) -> Arc<dyn ShardDatabases> { Arc::clone(&self.databases) as Arc<dyn ShardDatabases> }
 
     /// The home `home` as a shard's node sees it: its endpoint, replies lost as planned, lost calls repeated.
-    fn side(&self, home: &Arc<Home>) -> Arc<dyn HomeSide> {
+    pub(super) fn side(&self, home: &Arc<Home>) -> Arc<dyn HomeSide> {
         let endpoint = Arc::new(HomeEndpoint::new(Arc::clone(home), self.shards()));
         Arc::new(Resending::new(LossyHome::new(endpoint as Arc<dyn HomeSide>, Arc::clone(&self.plan)), ATTEMPTS))
     }
 
     /// The node of shard `shard` seats its writer on the shard's database and speaks to `home` across the seam.
-    async fn node_of(&self, shard: u32, side: Arc<dyn HomeSide>) -> Arc<OwnLogPort> {
+    pub(super) async fn node_of(&self, shard: u32, side: Arc<dyn HomeSide>) -> Arc<OwnLogPort> {
         let log = self.databases.take_over(database_of(shard)).await.unwrap();
         Arc::new(OwnLogPort::over(ShardId(shard), side, self.shards(), database_of(shard), log).await.unwrap())
     }
 
     /// Shards `1..shards` each own one quarter from `0x40`, prepared by home, their writers' nodes over the seam.
-    async fn staged(&self, shards: u32) -> BTreeMap<ShardId, Arc<OwnLogPort>> {
+    pub(super) async fn staged(&self, shards: u32) -> BTreeMap<ShardId, Arc<OwnLogPort>> {
         let side = self.side(&self.database.home);
         let mut ports = BTreeMap::new();
         for shard in 1..shards {

@@ -277,6 +277,12 @@ impl DatabaseOpener {
         Ok(database)
     }
 
+    /// What a writer of a shard of `db_id` that runs on another node than the database's home is built from (SHARD-v2 R4):
+    /// the database's claim keys, buffers and erase ledgers, over a reader core that holds no seat.
+    pub async fn seated_factory(&self, db_id: Uuid) -> Result<crate::shard::SeatedFactory> {
+        self.open(db_id).await.map(|core| core.seated_factory())
+    }
+
     /// A reader of `db_id` that never appends or creates keys, over what storage holds: it restores, forks and closes
     /// fork edges from `Cold` images, and has no segment to read from.
     pub async fn reader_database(&self, db_id: Uuid) -> Result<WriterHandle> {

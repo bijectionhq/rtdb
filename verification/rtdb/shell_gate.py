@@ -3875,6 +3875,37 @@ class ShellTests(unittest.TestCase):
             "impl Drop for FrontLease {",
             ("pub fn open_front() {}\nimpl Drop for FrontLease {", "static LAZY: std::sync::OnceLock<()> = std::sync::OnceLock::new();\nimpl Drop for FrontLease {"))
 
+    def test_a_node_starts_the_shards_seated_on_it_through_one_reconciler(self):
+        shell = "shard-remote-run"
+        for law, original, replacement in (
+            ("a seated node starts exactly the shards placement seats on it by the one start rule",
+             ".filter(|shard| starts_on(Some(node), placement.seat_of(*shard)))", ".filter(|_| true)"),
+            ("N = 1 starts nothing remote: home and a shard with no places are never assigned",
+             ".filter(|shard| *shard != ShardId::HOME && !placement.ranges_of(*shard).is_empty())", ".filter(|_| true)"),
+            ("the reconciler starts a shard only through the host's one start",
+             "self.host.start(database, shard, seat).await", "Err(gone())"),
+            ("a node that is not the shard's seat stops it by dropping it, relying on the new seat's fence and no message",
+             "running.remove(&(database, shard));", "let _ = shard;"),
+            ("a seated writer takes its database over, which fences the writer that ran before, before it replays",
+             "let log = databases.take_over(seat.database).await?;", "let log = databases.reader(seat.database).await?;"),
+            ("a seated writer registers with home before it asks a grant",
+             "OwnLogPort::over(shard, Arc::clone(&home), databases, seat.database, log).await?",
+             "OwnLogPort::new(shard, Arc::clone(&home), databases, seat.database, log)"),
+            ("a seated writer starts only under the epoch placement holds",
+             "if home_head.meta.shard_placement().epoch(shard) != Some(seat.epoch) {", "if false {"),
+            ("every pass settles the router witnesses each running writer owes",
+             "self.host.settle(database, *shard, writer).await", "Ok::<(), Anomaly>(())"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+        self.check_forbidden_replacements(
+            shell, "the seated side starts no home runtime and has no second start path",
+            "pub struct ShardNode {",
+            ("fn second_path(core: &mut crate::multi::WriterCore) { let _ = core.start_shards_with(std::num::NonZeroU32::MIN); }\npub struct ShardNode {",))
+        self.check_forbidden_replacements(
+            shell, "the seated side decides on no clock",
+            "pub struct ShardNode {",
+            ("fn late() { let _ = std::time::Instant::now(); }\npub struct ShardNode {",))
+
     def test_only_the_fence_places_without_waiting_on_home_s_slot(self):
         shell = "fence-place"
         only = "only the fence places without waiting on home's slot: a place_record outside fn fence passes false"

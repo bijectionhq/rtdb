@@ -46,6 +46,25 @@
       "require": {
         "a writer opened by the node carries the node's front": "serving:\\s*self\\.ports\\.shard_serving\\.clone\\(\\)"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/shard/seated.rs"
+      ],
+      "require": {
+        "a seated node starts exactly the shards placement seats on it by the one start rule": "\\.filter\\(\\|shard\\|\\s*starts_on\\(Some\\(node\\),\\s*placement\\.seat_of\\(\\*shard\\)\\)\\)",
+        "N = 1 starts nothing remote: home and a shard with no places are never assigned": "\\.filter\\(\\|shard\\|\\s*\\*shard\\s*!=\\s*ShardId::HOME\\s*&&\\s*!placement\\.ranges_of\\(\\*shard\\)\\.is_empty\\(\\)\\)",
+        "the reconciler starts a shard only through the host's one start": "self\\.host\\.start\\(database,\\s*shard,\\s*seat\\)\\.await",
+        "a node that is not the shard's seat stops it by dropping it, relying on the new seat's fence and no message": "running\\.remove\\(&\\(database,\\s*shard\\)\\);",
+        "a seated writer takes its database over, which fences the writer that ran before, before it replays": "let\\s+log\\s*=\\s*databases\\.take_over\\(seat\\.database\\)\\.await\\?;",
+        "a seated writer registers with home before it asks a grant": "OwnLogPort::over\\(shard,\\s*Arc::clone\\(&home\\),\\s*databases,\\s*seat\\.database,\\s*log\\)\\.await\\?",
+        "a seated writer starts only under the epoch placement holds": "epoch\\(shard\\)\\s*!=\\s*Some\\(seat\\.epoch\\)",
+        "every pass settles the router witnesses each running writer owes": "self\\.host\\.settle\\(database,\\s*\\*shard,\\s*writer\\)\\.await"
+      },
+      "forbid": {
+        "the seated side starts no home runtime and has no second start path": "start_shards|start_shards_with|WriterCore::start|Lane::spawn",
+        "the seated side decides on no clock": "Instant::now|SystemTime|tokio::time::timeout"
+      }
     }
   ]
 }
