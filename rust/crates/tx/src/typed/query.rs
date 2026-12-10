@@ -17,7 +17,7 @@ mod vector;
 pub use ranked::{Nearness, RankedCursor, RankedPage, RankedPosition, RankedWindow, ReadFootprint, VectorServed};
 pub use spatial::{EARTH_RADIUS_M, MAX_WKB_BYTES, SpatialArea, haversine_m};
 pub use staged::{MAX_STAGED_BYTES, MAX_STAGED_EDITS, Staged};
-pub use vector::{VectorCandidate, VectorCandidates, VectorRanking};
+pub use vector::{VectorCandidate, VectorCandidates, VectorRanking, VectorStatistics};
 
 use ranked::Direction;
 

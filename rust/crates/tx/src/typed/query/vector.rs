@@ -2,7 +2,7 @@
 
 use rtdb_fold_core::index::{
     projection::{FlatRouting, VectorRouting, vector_generation_prefix},
-    section::{IndexRead, SignedEntry, ValidSlice},
+    section::{SignedEntry, ValidSlice},
 };
 use rtdb_format::{index_key::{KeyRange, prefix_range, split_ordered_place}, place::row_key};
 use rtdb_value::error::{Anomaly, Result};
@@ -11,6 +11,7 @@ use crate::typed::{
     derive::{CoveredFilter, VersionId, sliced_entry_key},
     filter::Predicate,
     model::{F32, F64, Row, Value},
+    ranked_sections::RankedSectionSource,
 };
 
 use super::{Answer, Nearness, RankedWindow, Staged, VectorServed};
@@ -24,6 +25,23 @@ const MAX_SECTION_CANDIDATES: usize = 1 << 16;
 pub struct VectorCandidate {
     pub key: Vec<u8>,
     pub version: VersionId,
+}
+
+/// Section population at the cut, before residual visibility checks and exact scoring.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct VectorStatistics {
+    pub inspected: usize,
+    pub covered_candidates: usize,
+}
+
+impl VectorStatistics {
+    pub fn combine(self, local: Self) -> Result<Self> {
+        let inspected = self.inspected.saturating_add(local.inspected);
+        if inspected > MAX_SECTION_CANDIDATES {
+            return Err(Anomaly::from_code(crate::errors::VECTOR_WORK, "The vector read exceeds its section candidate limit"));
+        }
+        Ok(Self { inspected, covered_candidates: self.covered_candidates + local.covered_candidates })
+    }
 }
 
 pub struct VectorCandidates<'q> {
@@ -49,17 +67,27 @@ impl<'q> VectorCandidates<'q> {
         prefix_range(vector_generation_prefix(place, FlatRouting.generation()))
     }
 
-    pub fn entries<'read>(
-        &'read self, read: &'read IndexRead<'_>, ranges: &'read [KeyRange],
+    pub fn statistics(&self, source: &impl RankedSectionSource) -> Result<VectorStatistics> {
+        let mut statistics = VectorStatistics::default();
+        for candidate in self.inspect(source) {
+            let covered_candidates = usize::from(candidate?.is_some());
+            statistics = statistics.combine(VectorStatistics { inspected: 1, covered_candidates })?;
+        }
+        Ok(statistics)
+    }
+
+    /// Read the candidates selected for exact rescoring from the same place view used by the statistics phase.
+    pub fn score<'read>(
+        &'read self, source: &'read impl RankedSectionSource,
     ) -> impl Iterator<Item = Result<VectorCandidate>> + 'read {
-        ranges.iter().flat_map(|range| read.scan_valid(range, self.window, self.now))
-            .enumerate().map_while(|(inspected, entry)| {
-                if inspected > MAX_SECTION_CANDIDATES { return None; }
-                if inspected == MAX_SECTION_CANDIDATES {
-                    return Some(Err(Anomaly::from_code(crate::errors::VECTOR_WORK, "The vector read exceeds its section candidate limit")));
-                }
-                Some(self.candidate(entry))
-            }).filter_map(|candidate| candidate.transpose())
+        self.inspect(source).filter_map(|candidate| candidate.transpose())
+    }
+
+    fn inspect<'read>(
+        &'read self, source: &'read impl RankedSectionSource,
+    ) -> impl Iterator<Item = Result<Option<VectorCandidate>>> + 'read {
+        let range = Self::flat_range(source.place());
+        source.sections().scan_valid(&range, self.window, self.now).into_iter().map(|entry| self.candidate(entry))
     }
 
     fn candidate(&self, entry: &SignedEntry) -> Result<Option<VectorCandidate>> {

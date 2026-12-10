@@ -389,6 +389,7 @@ fn take_bytes(rest: &mut &[u8]) -> Result<Vec<u8>> {
 /// One read of an index at a cut: every section of every level and the head section, the cut, and the erase mask.
 /// Coverage is exact: the sections hold every version visible at the cut, so there is no tail to scan and nothing to
 /// decline.
+#[derive(Clone, Copy)]
 pub struct IndexRead<'a> {
     sections: &'a [Section],
     cut: u64,

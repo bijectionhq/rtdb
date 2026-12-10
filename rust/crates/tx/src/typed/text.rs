@@ -19,6 +19,7 @@ use super::{
     filter::{Filter, ValidSelect},
     model::{F64, Row, TextAnalyzer, Value},
     query::Staged,
+    ranked_sections::RankedSectionSource,
     witness::DerivedFootprint,
 };
 
@@ -29,6 +30,19 @@ pub struct Hit<'r> {
     pub place: Vec<u8>,
     pub score: F64,
     candidate: TextCandidate,
+}
+
+struct StagedDocument<'r> {
+    row: &'r Row,
+    length: u32,
+    terms: Vec<(usize, u32)>,
+}
+
+/// One corpus for every place's scoring phase, including admitted staged additions exactly once.
+pub struct TextCorpus<'r> {
+    statistics: TextStatistics,
+    idfs: Vec<Option<f64>>,
+    added: Vec<StagedDocument<'r>>,
 }
 
 pub struct RankedText<'r> {
@@ -135,95 +149,118 @@ impl<'a> TextRead<'a> {
         }).collect()
     }
 
-    fn summary(&self, read: &IndexRead<'_>, ranges: &[KeyRange]) -> Summary {
-        ranges.iter().fold(Summary::default(), |sum, range| sum.add(&read.summary_valid(range, self.window, self.now)))
-    }
-
-    fn retracted(&self, read: &IndexRead<'_>, places: &BTreeSet<Vec<u8>>, staged: &Staged, prefix: &[u8]) -> Summary {
-        staged.keys().filter(|(place, _)| places.contains(*place)).fold(Summary::default(), |sum, (place, id)| {
-            let mut key = ordered_place(place);
-            key.extend_from_slice(prefix);
+    fn summary(&self, source: &impl RankedSectionSource, staged: &Staged, suffix: &[u8]) -> Summary {
+        let prefix = [ordered_place(source.place()).as_slice(), suffix].concat();
+        let read = source.sections();
+        let all = read.summary_valid(&prefix_range(prefix.clone()), self.window, self.now);
+        let removed = staged.keys().filter(|(place, _)| *place == source.place()).fold(Summary::default(), |sum, (_, id)| {
+            let mut key = prefix.clone();
             ordered_bytes(id, &mut key);
             sum.add(&read.summary_valid(&prefix_range(key), self.window, self.now))
-        })
+        });
+        all.add(&removed.negate())
     }
 
-    /// Inputs cover disjoint places of one active projection at one pinned cut.
-    /// Sum admitted signed statistics across the inputs, apply the overlay once, then score against that corpus.
-    /// The caller supplies live, admitted staged additions from the selected places, including staged-only places.
-    pub fn rank<'r>(
-        &self, partitions: &[(&TextRanges<'_>, IndexRead<'_>)], staged: &Staged,
-        additions: impl Iterator<Item = &'r Row>, column: &str,
-    ) -> Result<RankedText<'r>> {
-        if self.terms.is_empty() {
-            return Ok(RankedText { hits: Vec::new(), statistics: TextStatistics { documents: 0, length: 0, frequencies: Vec::new() } });
+    /// The exact signed corpus for one admitted place, after retractions and before the row filter.
+    pub fn statistics(&self, source: &impl RankedSectionSource, staged: &Staged) -> TextStatistics {
+        let documents = self.summary(source, staged, &[TEXT_DOCUMENT]);
+        let frequencies = self.terms.iter().map(|term| i128::from(self.summary(source, staged, &term.prefix).rows)).collect();
+        TextStatistics { documents: i128::from(documents.rows), length: i128::from(documents.length), frequencies }
+    }
+
+    /// Combine disjoint selected places, then add all admitted staged additions, including at staged-only places.
+    pub fn combine_statistics<'r>(
+        &self, parts: impl IntoIterator<Item = TextStatistics>, additions: impl Iterator<Item = &'r Row>, column: &str,
+    ) -> TextCorpus<'r> {
+        let mut statistics = TextStatistics { documents: 0, length: 0, frequencies: vec![0; self.terms.len()] };
+        for part in parts {
+            statistics.documents += part.documents;
+            statistics.length += part.length;
+            for (combined, local) in statistics.frequencies.iter_mut().zip(part.frequencies) { *combined += local; }
         }
-        let mut frequencies = vec![0i128; self.terms.len()];
-        let added: Vec<_> = additions.filter(|row| self.valid.admits(&row.valid)).map(|row| {
+        let added = additions.filter(|row| self.valid.admits(&row.valid)).map(|row| {
             let document = match row.columns.get(column) { Some(Value::Utf8(text)) => text.as_str(), _ => "" };
             let (length, document_terms) = analyze_document(self.analyzer.0, document);
-            let terms: Vec<_> = self.terms.iter().enumerate().filter_map(|(index, term)| {
+            statistics.documents += 1;
+            statistics.length += i128::from(length);
+            let terms = self.terms.iter().enumerate().filter_map(|(index, term)| {
                 let frequency = *document_terms.get(&term.name)?;
-                frequencies[index] += 1;
+                statistics.frequencies[index] += 1;
                 Some((index, frequency))
             }).collect();
-            (row, length, terms)
+            StagedDocument { row, length, terms }
         }).collect();
-        let mut documents = added.len() as i128;
-        let mut length = added.iter().map(|(_, length, _)| i128::from(*length)).sum::<i128>();
-        for (ranges, read) in partitions {
-            let local = self.summary(read, &ranges.documents);
-            let removed = self.retracted(read, ranges.places, staged, &[TEXT_DOCUMENT]);
-            documents += i128::from(local.rows) - i128::from(removed.rows);
-            length += i128::from(local.length) - i128::from(removed.length);
-            for (index, (term, posting_ranges)) in self.terms.iter().zip(&ranges.postings).enumerate() {
-                let local = self.summary(read, posting_ranges);
-                let removed = self.retracted(read, ranges.places, staged, &term.prefix);
-                frequencies[index] += i128::from(local.rows) - i128::from(removed.rows);
-            }
-        }
-        let statistics = TextStatistics { documents, length, frequencies };
-        if documents == 0 || length == 0 { return Ok(RankedText { hits: Vec::new(), statistics }); }
-        let average = statistics.average();
-        let idfs: Vec<_> = (0..self.terms.len()).map(|term| statistics.idf(term)).collect();
+        let idfs = (0..self.terms.len()).map(|term| statistics.idf(term)).collect();
+        TextCorpus { statistics, idfs, added }
+    }
 
-        let mut scores = BTreeMap::<(Vec<u8>, Vec<u8>, VersionId, usize), (f64, TextCandidate)>::new();
-        for (partition, (ranges, read)) in partitions.iter().enumerate() {
-            for (term, (ranges, &idf)) in ranges.postings.iter().zip(&idfs).enumerate() {
-                let Some(idf) = idf else { continue };
-                for range in ranges {
-                    for entry in read.scan_valid(range, self.window, self.now) {
-                        let Posting { place, id, frequency, length, fields } = posting(entry)?;
-                        if !staged.is_empty() && staged.edits(&row_key(&place, &id)) { continue; }
-                        if !self.covered.matches(&id, fields).ok_or_else(corrupt_posting)? { continue; }
-                        let (score, candidate) = scores.entry((id, place, entry.version, partition))
-                            .or_insert_with(|| (0.0, TextCandidate { length, frequencies: Vec::new() }));
-                        *score += bm25(idf, average, f64::from(frequency), f64::from(length));
-                        candidate.frequencies.push((term, frequency));
-                    }
-                }
+    /// Score stored postings from the same pinned place against the combined corpus.
+    pub fn score<'r>(
+        &self, source: &impl RankedSectionSource, corpus: &TextCorpus<'r>, staged: &Staged, partition: usize,
+    ) -> Result<Vec<Hit<'r>>> {
+        if corpus.statistics.documents == 0 || corpus.statistics.length == 0 { return Ok(Vec::new()); }
+        let average = corpus.statistics.average();
+        let prefix = ordered_place(source.place());
+        let read = source.sections();
+        let mut scores = BTreeMap::<(Vec<u8>, Vec<u8>, VersionId), (f64, TextCandidate)>::new();
+        for (index, (term, &idf)) in self.terms.iter().zip(&corpus.idfs).enumerate() {
+            let Some(idf) = idf else { continue };
+            let range = prefix_range([prefix.as_slice(), term.prefix.as_slice()].concat());
+            for entry in read.scan_valid(&range, self.window, self.now) {
+                let Posting { place, id, frequency, length, fields } = posting(entry)?;
+                if !staged.is_empty() && staged.edits(&row_key(&place, &id)) { continue; }
+                if !self.covered.matches(&id, fields).ok_or_else(corrupt_posting)? { continue; }
+                let (score, candidate) = scores.entry((id, place, entry.version))
+                    .or_insert_with(|| (0.0, TextCandidate { length, frequencies: Vec::new() }));
+                *score += bm25(idf, average, f64::from(frequency), f64::from(length));
+                candidate.frequencies.push((index, frequency));
             }
         }
-        let mut hits: Vec<_> = scores.into_iter().map(|((id, place, version, partition), (score, candidate))| {
+        Ok(scores.into_iter().map(|((id, place, version), (score, candidate))| {
             Hit { document: Document::Stored { version, partition }, id, place, score: F64(score), candidate }
-        }).collect();
-        hits.extend(added.into_iter().filter_map(|(row, length, terms)| {
-            if !self.covered.matches_row(row) { return None; }
-            let score: f64 = terms.iter().copied().filter_map(|(index, frequency)| {
-                idfs[index].map(|idf| bm25(idf, average, f64::from(frequency), f64::from(length)))
-            }).sum();
-            (score > 0.0).then(|| Hit {
-                document: Document::Staged(row), id: row.id.clone(), place: row.place.clone(), score: F64(score),
-                candidate: TextCandidate { length, frequencies: terms },
-            })
-        }));
+        }).collect())
+    }
+
+    /// Add scored staged documents once and order all hits for paging and the stability witness.
+    pub fn finish<'r>(&self, corpus: TextCorpus<'r>, mut hits: Vec<Hit<'r>>) -> RankedText<'r> {
+        if corpus.statistics.length != 0 {
+            let average = corpus.statistics.average();
+            hits.extend(corpus.added.into_iter().filter_map(|StagedDocument { row, length, terms }| {
+                if !self.covered.matches_row(row) { return None; }
+                let score: f64 = terms.iter().copied().filter_map(|(index, frequency)| {
+                    corpus.idfs[index].map(|idf| bm25(idf, average, f64::from(frequency), f64::from(length)))
+                }).sum();
+                (score > 0.0).then(|| Hit {
+                    document: Document::Staged(row), id: row.id.clone(), place: row.place.clone(), score: F64(score),
+                    candidate: TextCandidate { length, frequencies: terms },
+                })
+            }));
+        }
         hits.sort_unstable_by(|left, right| {
             right.score.cmp(&left.score).then_with(|| left.id.cmp(&right.id)).then_with(|| left.place.cmp(&right.place))
                 .then_with(|| left.document.version_order().cmp(&right.document.version_order()))
         });
-        Ok(RankedText { hits, statistics })
+        RankedText { hits, statistics: corpus.statistics }
     }
 
+}
+
+#[cfg(test)]
+impl TextRead<'_> {
+    pub(crate) fn rank<'r>(
+        &self, partitions: &[(&TextRanges<'_>, IndexRead<'_>)], staged: &Staged,
+        additions: impl Iterator<Item = &'r Row>, column: &str,
+    ) -> Result<RankedText<'r>> {
+        use super::ranked_sections::RankedSectionsAtPlace;
+
+        let sources: Vec<_> = partitions.iter().enumerate().flat_map(|(partition, (ranges, sections))| {
+            ranges.places.iter().map(move |place| (partition, RankedSectionsAtPlace { place, sections: *sections }))
+        }).collect();
+        let corpus = self.combine_statistics(sources.iter().map(|(_, source)| self.statistics(source, staged)), additions, column);
+        let mut hits = Vec::new();
+        for (partition, source) in sources { hits.extend(self.score(&source, &corpus, staged, partition)?); }
+        Ok(self.finish(corpus, hits))
+    }
 }
 
 impl TextRanges<'_> {

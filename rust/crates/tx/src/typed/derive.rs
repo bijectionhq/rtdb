@@ -723,16 +723,23 @@ mod tests {
         let left_places = [b"left".to_vec()].into();
         let right_places = [b"right".to_vec()].into();
         let both_places = [b"left".to_vec(), b"right".to_vec()].into();
-        let left_range = text.ranges(&left_places);
-        let right_range = text.ranges(&right_places);
         let both_ranges = text.ranges(&both_places);
         let staged = Staged::default();
         let mask = EraseMask::default();
         for cut in [1, 2] {
-            let hits = text.rank(&[
-                (&left_range, IndexRead::new(&left_sections, cut, &mask)),
-                (&right_range, IndexRead::new(&right_sections, cut, &mask)),
-            ], &staged, staged.additions(10), "part").unwrap().hits;
+            use crate::typed::ranked_sections::RankedSectionsAtPlace;
+
+            let left_source = RankedSectionsAtPlace { place: b"left", sections: IndexRead::new(&left_sections, cut, &mask) };
+            let right_source = RankedSectionsAtPlace { place: b"right", sections: IndexRead::new(&right_sections, cut, &mask) };
+            let left_statistics = text.statistics(&left_source, &staged);
+            let right_statistics = text.statistics(&right_source, &staged);
+            assert_eq!(left_statistics.documents, 1);
+            assert_eq!(right_statistics.documents, if cut == 1 { 2 } else { 1 });
+            assert_eq!(right_statistics.frequencies, [1]);
+            let statistics = text.combine_statistics([left_statistics, right_statistics], staged.additions(10), "part");
+            let mut scored = text.score(&left_source, &statistics, &staged, 0).unwrap();
+            scored.extend(text.score(&right_source, &statistics, &staged, 1).unwrap());
+            let hits = text.finish(statistics, scored).hits;
             let single = text.rank(&[(&both_ranges, IndexRead::new(&joined, cut, &mask))], &staged, staged.additions(10), "part").unwrap().hits;
             assert!(matches!(hits[0].document, Document::Stored { version, partition: 0 } if version == version_of(&left)));
             assert!(matches!(hits[1].document, Document::Stored { version, partition: 1 } if version == version_of(&right)));
@@ -789,10 +796,12 @@ mod tests {
         };
         let cut = rtdb_value::coord::TimedCut { basis: rtdb_value::coord::Cut::new([1; 16], 1), system_time: Timestamp(10) };
         let (plan, _) = query.vector_rank::<()>(&defined.def, cut, [0; 32]).unwrap();
-        let ranges = [crate::typed::query::VectorCandidates::flat_range(b"home")];
         let versions = |at, mask: &EraseMask| {
-            let index = IndexRead::new(&sections, at, mask);
-            plan.entries(&index, &ranges).map(|entry| entry.unwrap().version).collect::<Vec<_>>()
+            let source = crate::typed::ranked_sections::RankedSectionsAtPlace { place: b"home", sections: IndexRead::new(&sections, at, mask) };
+            let statistics = plan.statistics(&source).unwrap();
+            let versions = plan.score(&source).map(|entry| entry.unwrap().version).collect::<Vec<_>>();
+            assert_eq!(statistics.covered_candidates, versions.len());
+            versions
         };
         let mut mask = EraseMask::default();
         assert_eq!(versions(1, &mask), [version_of(&first), version_of(&second)]);

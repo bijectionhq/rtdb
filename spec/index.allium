@@ -144,6 +144,8 @@ rule RankFlatVectorsAtCut {
     -- Flat entries at the pinned cut derive from eligible vector versions and carry declared filter fields, valid slices, expiry and a one-bit code.
     -- Signed retractions, erasure, staged edits and the row visibility policy apply before exact rescoring.
     -- Covered filters are checked in the sections before point reads, and examined counts only vectors with a defined score that pass the entire predicate.
+    -- The statistics phase counts inspected and covered candidates per place before the scoring phase reads candidates from those same pinned sections.
+    -- The combined inspection bound applies across all selected places.
     -- Exact requests and small filtered populations rank exactly within the logical work bound.
     -- An approximate request beyond the flat population bound requires committed calibration and cannot return a heuristic approximation in its absence.
     when: FlatVectorsRanked(state, eligible_versions, hit_versions, examined, exact)
@@ -160,6 +162,7 @@ rule CombineTextStatistics {
     -- Each part supplies exact signed document count, document length and document frequency for its selected places.
     -- Each part accounts for retractions at its own places, and a staged addition contributes once to the combined corpus.
     -- The ranking phase uses their sums as one corpus and reads postings from the same parts as the statistics phase.
+    -- Text and vector statistics and scoring consume the same place-scoped section source contract.
     when: TextPartitionsRanked(partitions, statistics_cut, postings_cut, documents, length, df)
 
     ensures:

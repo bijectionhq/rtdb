@@ -94,6 +94,8 @@ Point-in-valid-time statistics sum signed contributions directly, while an inter
 The text ranker takes one repaired section view per partition of the selected places at the admitted cut.
 It sums document counts, lengths and per-term document frequencies across those views before scoring any matching posting.
 The same views supply the postings, and the ranker orders the results across partitions using the combined corpus.
+`RankedSectionSource` binds one logical place to its admitted `IndexRead` at the pinned cut.
+`TextRead::statistics` and `TextRead::score` take that source, and `combine_statistics` builds the common corpus for `finish` to merge and page.
 
 The passive `index::witness` matcher consumes a complete authorized commit of signed entries.
 A candidate change must meet its key range and residual.
@@ -115,6 +117,8 @@ The read applies valid time, expiry, erasure, staged edits and row visibility, a
 The default mode requests approximate service at the declaration's recall target (0.95 when unset), with exact service for a small filtered population.
 An approximate request with more than 256 passing vectors requires a committed calibration and refuses until one is available.
 The explicit exact route and flat reads share the same candidate selection and ranker, and inspect at most 65,536 visible section candidates.
+`VectorCandidates::statistics` counts inspected and covered entries per place under the same mask and covered filters as `VectorCandidates::score`.
+The ranking pass point-reads those candidates on their owning partition before residual filters and cosine scoring.
 The answer reports the requested mode, whether scoring was exact, the bound on omitted distances, and the number of eligible vectors scored.
 Flat vector entries use the same section and head purge surfaces as text.
 A learned generation requires a place-owner log write, coverage and activation at one cut, and a retraining and retirement obligation on erasure.

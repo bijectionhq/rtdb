@@ -42,7 +42,8 @@ use rtdb_tx::typed::{
     index::{self, Index, ReadSeek},
     model::{Defined, IndexKind, Row, TableDef, TableName, Value as TypedValue, held_table},
     filter::Keyset,
-    query::{AggregateFold, Answer, Query, Shape, VectorCandidates, effective_limit},
+    query::{AggregateFold, Answer, Query, Shape, VectorCandidates, VectorStatistics, effective_limit},
+    ranked_sections::RankedSectionsAtPlace,
     text::{Document, Hit, TextRead},
 };
 use rtdb_format::place::{family_of, row_key, split_key};
@@ -546,8 +547,9 @@ async fn vector_answer(
     ranges.sort_unstable();
     if let Some((first, last)) = ranges.first().zip(ranges.last()) {
         let sections = captured.index_sections(&key, &(first.0.clone(), last.1.clone()), derivation, budget).await?;
-        let read = sections.read();
-        let mut candidates = plan.entries(&read, &ranges);
+        let sources: Vec<_> = places.iter().map(|place| RankedSectionsAtPlace { place, sections: sections.read() }).collect();
+        let population = sources.iter().try_fold(VectorStatistics::default(), |total, source| total.combine(plan.statistics(source)?))?;
+        let mut candidates = sources.iter().flat_map(|source| plan.score(source)).take(population.covered_candidates);
         loop {
             let batch = candidates.by_ref().take(32).collect::<Result<Vec<_>>>()?;
             if batch.is_empty() { break; }
@@ -593,12 +595,17 @@ async fn text_answer(
         } else {
             None
         };
-        inputs.push((*captured, ranges, sections, admitted, key));
+        inputs.push((*captured, places, ranges, sections, admitted, key));
     }
-    let reads: Vec<_> = inputs.iter().map(|(_, ranges, sections, admitted, _)| {
-        (ranges, sections.read().with_admitted_versions(admitted.as_ref()))
+    let sources: Vec<_> = inputs.iter().enumerate().flat_map(|(partition, (_, places, _, sections, admitted, _))| {
+        let sections = sections.read().with_admitted_versions(admitted.as_ref());
+        places.iter().map(move |place| (partition, RankedSectionsAtPlace { place, sections }))
     }).collect();
-    let ranked = text.rank(&reads, &query.staged, additions.iter().copied(), column)?;
+    let local = sources.iter().map(|(_, source)| text.statistics(source, &query.staged));
+    let corpus = text.combine_statistics(local, additions.iter().copied(), column);
+    let mut hits = Vec::new();
+    for (partition, source) in &sources { hits.extend(text.score(source, &corpus, &query.staged, *partition)?); }
+    let ranked = text.finish(corpus, hits);
     let mut generation = Sha256::new_with_prefix(b"rtdb.typed-text.cursor.generation\0");
     for (generation_id, identity) in identities {
         generation.update(generation_id.to_be_bytes());
@@ -622,7 +629,7 @@ async fn text_answer(
         }
         let mut passing = BTreeMap::<_, Vec<_>>::new();
         for (partition, keys) in keys {
-            let (captured, _, _, _, _) = &inputs[partition];
+            let (captured, _, _, _, _, _) = &inputs[partition];
             let found = seek_ranges(captured, &table, keys.iter().map(|key| index::row_point(key)).collect(), budget).await?;
             work.ordered_pages = work.ordered_pages.saturating_add(found.pages);
             work.ordered_versions = work.ordered_versions.saturating_add(found.versions);
@@ -648,7 +655,7 @@ async fn text_answer(
     }
     let mut page = window.finish();
     page.footprint.derived = Some(ranked.footprint(
-        inputs.iter().map(|(_, ranges, _, _, key)| (key, ranges)), certified_prefix,
+        inputs.iter().map(|(_, _, ranges, _, _, key)| (key, ranges)), certified_prefix,
     ));
     Ok((Answer::Ranked(page), work))
 }
