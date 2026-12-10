@@ -20,7 +20,6 @@ pub mod verbs;
 pub(crate) mod read_cursors;
 pub mod seal_evidence;
 pub mod status;
-pub(crate) use verbs::directory::pool_watch_position;
 
 use rtdb_typed::submit::SUBMIT_ENVELOPE;
 
@@ -42,7 +41,8 @@ pub fn read_seal_kind(request: &proto::ReadRequest) -> Option<proto::SealKind> {
 
 pub use anomaly::anomaly_refusal;
 pub use database::gone;
-pub use verbs::{ChangeFeedPort, FeedPage, FeedRead, WatchRequest, WatchSubscription, watch_bytes_refusal, watch_memory, watch_subscription_refusal};
+pub use verbs::{ChangeFeedPort, FeedPage, FeedRead, WatchSubscription, watch_bytes_refusal, watch_memory, watch_subscription_refusal};
+pub(crate) use verbs::WatchRequest;
 pub use ports::{
     EraseStatus, Outcome, PendingRowDuesResponse, PoolFeedSubscription, ReadStream, RowChangeResponse,
     SubmitResult, Subscription, SuspensionRead, WriterBinding,

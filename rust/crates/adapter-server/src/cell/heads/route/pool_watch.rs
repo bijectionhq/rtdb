@@ -6,7 +6,7 @@ use logkeeper_contract::{
 };
 use prost::Message;
 
-use crate::{protocol::seal_evidence::decode, cell::{decode::feed_interval as interval, row_due::RowDueStatement}};
+use crate::{protocol::seal_evidence::decode, cell::{decode::PoolWatchSelection, row_due::RowDueStatement}};
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_cell::pool_feed::{
     Continuity, FeedChange, FeedChangeKind, FeedHorizons, FeedPageEnd, FeedPollError, FeedPosition, HeadObservation,
@@ -106,6 +106,7 @@ impl PageChanges {
 struct ReadPage {
     page: proto::PoolWatchPage,
     full: bool,
+    position: FeedPosition,
 }
 
 /// One feed read whose every change is applied to the page: its `position` is never past an
@@ -205,10 +206,10 @@ impl PoolWatch {
         &self,
         node: &NodeHeads,
         principal: &Principal,
-        mut request: proto::PoolWatchRequest,
+        request: DecodedPoolWatch,
     ) -> Reply<proto::PoolWatchPage> {
-        let cursors = database_cursors(std::mem::take(&mut request.databases));
-        self.poll_interval(node, principal, request, None, &cursors)
+        let cursors = database_cursors(request.databases);
+        self.poll_interval(node, principal, request.feed, None, &cursors)
             .await
             .map(|read| read.page)
     }
@@ -337,18 +338,18 @@ impl PoolWatch {
         &'a self,
         node: &'a NodeHeads,
         principal: &'a Principal,
-        request: proto::PoolWatchRequest,
+        request: PoolWatchSelection,
         database: Option<uuid::Uuid>,
         cursors: &'a DatabaseCursors,
     ) -> futures::future::BoxFuture<'a, Reply<ReadPage>> {
         Box::pin(async move {
-            let ranges: Vec<_> = request.intervals.iter().map(interval).collect();
-            let target_ranges = key_ranges(&ranges)?;
+            let ranges = &request.intervals;
+            let target_ranges = key_ranges(ranges)?;
             let target = database.map_or(AccessTarget::Feed(&target_ranges), |db| AccessTarget::FeedOf {
                 id: *db.as_bytes(),
                 birth_key: &ranges[0].start,
             });
-            let capability = self.admit(node, principal, &request.pool, target)?;
+            let capability = self.admit(node, principal, request.pool.as_str(), target)?;
             let feed = node
                 .access
                 .pool_feed(&self.pool)
@@ -358,16 +359,16 @@ impl PoolWatch {
                 .feed_verifier(&self.pool)
                 .map_err(|error| refusal(&error))?
                 .ok_or(Reason::Unavailable(Empty {}))?;
-            let prior_pos = request_position(node.access.cell(), &self.pool, &request, &ranges)?;
+            let prior_pos = request_position(node.access.cell(), &request)?;
             let read = FeedRead {
                 feed,
                 verifier: &verifier,
                 capability: &capability,
-                ranges: &ranges,
+                ranges,
                 database,
                 cursors,
             };
-            let applied = self.read_applied(&read, prior_pos.as_ref()).await?;
+            let applied = self.read_applied(&read, prior_pos).await?;
             if let Continuity::Reset { .. } = applied.continuity {
                 return Err(expired());
             }
@@ -377,7 +378,7 @@ impl PoolWatch {
             let position = proto::PoolWatchPosition {
                 cell: node.access.cell().into(),
                 pool: self.pool.clone(),
-                intervals: request.intervals,
+                intervals: request.intervals.into_iter().map(subscription::store_interval).collect(),
                 root_set_version: self.roots.versions().cell,
                 feed_position: encoded.into(),
             };
@@ -391,7 +392,7 @@ impl PoolWatch {
                 row_dues,
                 shard_horizons: wire_horizons(&applied.horizons),
             };
-            Ok(ReadPage { page, full })
+            Ok(ReadPage { page, full, position: applied.position })
         })
     }
 
@@ -847,24 +848,16 @@ fn wire_horizons(horizons: &FeedHorizons) -> Vec<proto::PoolFeedShardHorizon> {
     }).collect()
 }
 
-fn request_position(
-    cell: &str,
-    pool: &str,
-    request: &proto::PoolWatchRequest,
-    ranges: &[FeedInterval],
-) -> Reply<Option<FeedPosition>> {
-    let Some(prior) = &request.position else {
+fn request_position<'a>(cell: &str, selection: &'a PoolWatchSelection) -> Reply<Option<&'a FeedPosition>> {
+    let Some(prior) = &selection.prior else {
         return Ok(None);
     };
-    if prior.cell != cell || prior.pool != pool
-        || !ranges.iter().all(|range| prior.intervals.iter().any(|existing| interval(existing).covers(range)))
+    if prior.cell.as_str() != cell
+        || !selection.intervals.iter().all(|range| prior.intervals.iter().any(|existing| existing.covers(range)))
     {
         return Err(Reason::InvalidRequest(Empty {}));
     }
-    if prior.feed_position.is_empty() {
-        return Ok(None);
-    }
-    FeedPosition::decode(&prior.feed_position).map(Some).map_err(|_| Reason::InvalidRequest(Empty {}))
+    Ok(prior.cursor.as_ref())
 }
 
 fn key_ranges(ranges: &[FeedInterval]) -> Reply<Vec<KeyRange>> {

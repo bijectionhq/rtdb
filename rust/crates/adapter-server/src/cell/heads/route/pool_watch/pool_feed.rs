@@ -13,12 +13,11 @@ impl PoolWatch {
         &self,
         node: Arc<NodeHeads>,
         principal: Arc<Principal>,
-        mut selection: proto::PoolWatchRequest,
+        selection: DecodedPoolWatch,
         memory: Arc<MemoryBudget>,
     ) -> Reply<PoolFeedSubscription> {
-        let ranges: Vec<_> = selection.intervals.iter().map(interval).collect();
-        let target_ranges = key_ranges(&ranges)?;
-        let capability = self.admit(&node, &principal, &selection.pool, AccessTarget::Feed(&target_ranges))?;
+        let target_ranges = key_ranges(&selection.feed.intervals)?;
+        let capability = self.admit(&node, &principal, selection.feed.pool.as_str(), AccessTarget::Feed(&target_ranges))?;
         let feed = Arc::clone(
             node.access
                 .pool_feed(&self.pool)
@@ -29,9 +28,10 @@ impl PoolWatch {
             .feed_verifier(&self.pool)
             .map_err(|error| refusal(&error))?
             .ok_or(Reason::Unavailable(Empty {}))?;
-        let initial_position = request_position(node.access.cell(), &self.pool, &selection, &ranges)?;
-        let mut cursors = database_cursors(std::mem::take(&mut selection.databases));
-        let intervals_wire = selection.intervals.clone();
+        let initial_position = request_position(node.access.cell(), &selection.feed)?.cloned();
+        let ranges = selection.feed.intervals;
+        let cursors = database_cursors(selection.databases);
+        let intervals_wire: Vec<_> = ranges.iter().cloned().map(super::subscription::store_interval).collect();
         let pool = self.pool.clone();
         let (tx, rx) = mpsc::channel::<Reply<proto::PoolWatchPage>>(4);
         let cancellation = CancellationToken::new();

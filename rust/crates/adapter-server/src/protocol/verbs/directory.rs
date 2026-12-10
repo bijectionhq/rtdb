@@ -232,24 +232,6 @@ pub(crate) fn pool_watch_position(
         .map_err(|_| invalid_request_status("invalid adapter pool feed position"))
 }
 
-pub(crate) fn pool_watch(request: &proto::PoolWatchRequest) -> Result<(), Status> {
-    pool_feed_scope(&request.pool, &request.intervals)?;
-    if let Some(position) = &request.position {
-        pool_watch_position(&request.pool, position)?;
-    }
-    let mut ids = BTreeSet::new();
-    for cursor in &request.databases {
-        database(&cursor.database_id)?;
-        require(ids.insert(&cursor.database_id), "adapter pool watch repeats a database cursor")?;
-        require(cursor.head.is_some() || cursor.last.is_some(), "adapter pool watch database cursor has no evidence")?;
-        if let Some(last) = &cursor.last {
-            require(last.segment_id.len() == 16 && !last.genesis.is_empty() && last.seal.len() == logkeeper_contract::BATCH_SEAL_BYTES,
-                "adapter pool watch requires the cursor seal and inline genesis")?;
-        }
-    }
-    Ok(())
-}
-
 pub(crate) fn logical_census_batch_reply(
     request: &proto::LogicalCensusRequest, entries: &[proto::LogicalCensusEntry],
 ) -> Result<(), Status> {

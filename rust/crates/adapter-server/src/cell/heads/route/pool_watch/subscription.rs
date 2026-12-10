@@ -1,6 +1,7 @@
 use std::collections::VecDeque;
 
 use prost::Message;
+use crate::cell::decode::DecodedWatchPosition;
 use crate::protocol::Subscription;
 use rtdb_cell::pool_feed::{ADVANCE_WAIT, FeedPosition};
 use rtdb_log::feed_key::MAX_FEED_KEY;
@@ -22,9 +23,10 @@ struct Subscriber {
     principal: Arc<Principal>,
     database: uuid::Uuid,
     database_id: Bytes,
-    interval: proto::FeedKeyInterval,
+    interval: FeedInterval,
     from: u64,
     resume: Resume,
+    prior: Option<DecodedWatchPosition>,
     scope: Option<proto::ServingScope>,
     pending: VecDeque<proto::SubscriptionEvent>,
     ended: bool,
@@ -86,7 +88,9 @@ impl PoolWatch {
         let interval = self.confirm_interval(&node, &principal, id).await?;
         node.access.pool_feed(&self.pool)
             .ok_or_else(|| feed_unavailable("The pool change feed is unavailable"))?;
-        let resume = decode_resume(&self.pool, request.resume_cursor)?;
+        let resume = Resume::decode(request.resume_cursor).map_err(|_| invalid("Invalid subscription cursor"))?;
+        let prior = resume.position.as_ref().map(|position| DecodedWatchPosition::decode(&self.pool, position))
+            .transpose().map_err(|_| invalid("Invalid subscription pool position"))?;
         if resume.database.as_ref().is_some_and(|cursor| cursor.database_id != request.database_id
             || cursor.committed.as_ref().is_some_and(|committed| committed.position > from))
         {
@@ -94,22 +98,13 @@ impl PoolWatch {
         }
         let scope = resume.database.as_ref().and_then(|cursor| cursor.head.as_ref()).and_then(|head| head.scope.clone());
         let subscriber = Subscriber {
-            node, principal, database: id, database_id: request.database_id, interval: store_interval(interval), from, resume, scope,
+            node, principal, database: id, database_id: request.database_id, interval, from, resume, prior, scope,
             pending: VecDeque::new(), ended: false, memory, retained: None, catch_up: true,
         };
         Ok(futures::stream::try_unfold(subscriber, |mut subscriber| async move {
             subscriber.next().await.map(|event| event.map(|event| (event, subscriber)))
         }).boxed())
     }
-}
-
-fn decode_resume(pool: &str, bytes: Bytes) -> Result<Resume> {
-    let resume = Resume::decode(bytes).map_err(|_| invalid("Invalid subscription cursor"))?;
-    if let Some(position) = &resume.position {
-        crate::protocol::pool_watch_position(pool, position)
-            .map_err(|_| invalid("Invalid subscription pool position"))?;
-    }
-    Ok(resume)
 }
 
 fn database_interval(start: Vec<u8>) -> FeedInterval {
@@ -153,16 +148,14 @@ impl Subscriber {
             }
 
             if !self.catch_up { self.await_advance(&node, watch).await?; }
-            let request = proto::PoolWatchRequest {
-                pool: watch.pool.as_str().to_owned(),
+            let request = PoolWatchSelection {
+                pool: rtdb_cell::records::Pool::new(watch.pool.clone()),
                 intervals: vec![self.interval.clone()],
-                position: self.resume.position.clone(),
-                databases: Vec::new(),
-                writer_epoch: None,
+                prior: self.prior.take(),
             };
             let cursors = database_cursors(self.resume.database.iter().cloned().collect());
             let read = self.memory.reserve(2 * CHANGE_BYTES)?;
-            let ReadPage { page, full } = match watch.poll_interval(&node, &self.principal, request, Some(self.database), &cursors).await {
+            let ReadPage { page, full, position } = match watch.poll_interval(&node, &self.principal, request, Some(self.database), &cursors).await {
                 Ok(read) => read,
                 Err(Reason::CursorExpired(expired)) => {
                     self.rescan(Reason::CursorExpired(expired));
@@ -181,6 +174,11 @@ impl Subscriber {
             };
             self.catch_up = full;
             self.resume.position = page.position;
+            self.prior = Some(DecodedWatchPosition {
+                cell: rtdb_cell::records::Cell::new(node.access.cell()),
+                intervals: vec![self.interval.clone()],
+                cursor: Some(position),
+            });
             if let Some(change) = page.changes.into_iter().find(|change| change.database_id == self.database_id) {
                 let cursor = change.cursor.clone();
                 self.changed(change);
@@ -202,12 +200,9 @@ impl Subscriber {
     async fn await_advance(&self, node: &NodeHeads, watch: &PoolWatch) -> Result<()> {
         let feed = node.access.pool_feed(watch.serving_pool())
             .ok_or_else(|| feed_unavailable("The pool change feed is unavailable"))?;
-        let position = match self.resume.position.as_ref().filter(|position| !position.feed_position.is_empty()) {
-            Some(position) => FeedPosition::decode(&position.feed_position)
-                .map_err(|_| invalid("Invalid subscription pool position"))?,
-            None => FeedPosition::default(),
-        };
-        feed.await_advance(&position, ADVANCE_WAIT).await
+        let empty = FeedPosition::default();
+        let position = self.prior.as_ref().and_then(|position| position.cursor.as_ref()).unwrap_or(&empty);
+        feed.await_advance(position, ADVANCE_WAIT).await
             .map_err(|_| feed_unavailable("The pool change feed could not answer"))?;
         Ok(())
     }
@@ -322,8 +317,8 @@ mod tests {
         let mut subscriber = Subscriber {
             node: NodeHeads::new(HeadAccess::new(registers, Arc::new(TestLogs(host.log.clone())), None, host.acts.cell().clone())),
             principal: crate::cell::heads::route::tests::reader(&["orders"]).await,
-            database: db.0, database_id: database_id.clone(), interval: store_interval(database_interval(database_id.to_vec())),
-            from: 0, resume: Resume::default(), scope: Some(wire_scope.clone()), pending: VecDeque::new(), ended: false,
+            database: db.0, database_id: database_id.clone(), interval: database_interval(database_id.to_vec()),
+            from: 0, resume: Resume::default(), prior: None, scope: Some(wire_scope.clone()), pending: VecDeque::new(), ended: false,
             memory: rtdb_budget::memory::MemoryBudget::new(1 << 20), retained: None, catch_up: true,
         };
 

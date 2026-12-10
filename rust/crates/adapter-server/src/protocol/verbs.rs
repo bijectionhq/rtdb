@@ -19,7 +19,7 @@ use tonic::Status;
 
 use crate::cell::decode::{
     BindSourceDecodeError, DecodedAttach, DecodedBindSource, DecodedConfirmScopes, DecodedCreate, DecodedDirectoryDatabase, DecodedDrop,
-    DecodedFeedPosition, DecodedFork, DecodedForkFilterOpeningRequest, DecodedHeadsRequest, DecodedPoolHeadReplay,
+    DecodedFeedPosition, DecodedFork, DecodedForkFilterOpeningRequest, DecodedHeadsRequest, DecodedPoolHeadReplay, DecodedPoolWatch,
     DecodedReadSuspension, DecodedRestore, DecodedRestoreChain, DecodedResume, DecodedRouteChanges, DecodedRouteSnapshot, DecodedSealTerminal, DecodedSealsAfter,
     DecodedSuspend, DecodedUnbindSource, LifecycleDecodeError,
 };
@@ -1280,8 +1280,8 @@ pub async fn pool_watch(
     backend: &BoundHeads,
     request: proto::PoolWatchRequest,
 ) -> Result<proto::PoolWatchReply, Status> {
-    directory::pool_watch(&request)?;
-    Ok(pool_watch_reply(backend.pool_watch(request).await))
+    let decoded = DecodedPoolWatch::try_from(request)?;
+    Ok(pool_watch_reply(backend.pool_watch(decoded).await))
 }
 
 pub async fn pool_head_replay(
@@ -1580,9 +1580,9 @@ const WATCH_FRAME_BYTES: usize = 80 * 1024;
 /// The largest encoded watch-session command a session admits.
 pub const MAX_WATCH_COMMAND_BYTES: usize = WATCH_SESSION_BYTES / 4;
 
-pub enum WatchRequest {
+pub(crate) enum WatchRequest {
     Database(proto::SubscribeRequest),
-    PoolFeed { selection: proto::PoolWatchRequest, capability_chain: Bytes },
+    PoolFeed { selection: DecodedPoolWatch, capability_chain: Bytes },
 }
 
 impl WatchRequest {
@@ -1647,7 +1647,7 @@ pub fn watch_command_too_large() -> Status {
 /// One watch session: decoded commands, each with its encoded size, in; replies keyed by subscription id out.
 /// Subscription ids rise strictly; an unsubscribe names a live or ended id. The session's subscriptions share
 /// `memory`, which bounds the session.
-pub fn watch_session<F, Admit>(
+pub(crate) fn watch_session<F, Admit>(
     commands: impl Stream<Item = Result<(proto::WatchSessionRequest, usize), Status>> + Send + 'static,
     memory: Arc<rtdb_budget::memory::MemoryBudget>,
     mut subscribe: Admit,
@@ -1708,7 +1708,7 @@ where
                             if selection.writer_epoch.is_some() {
                                 Err(invalid_request_status("A watch session binds no writer epoch"))?;
                             }
-                            directory::pool_watch(&selection)?;
+                            let selection = DecodedPoolWatch::try_from(selection)?;
                             Some(WatchRequest::PoolFeed { selection, capability_chain: request.capability_chain })
                         }
                         Some(Command::Unsubscribe(_)) if id != 0 && id <= high => {

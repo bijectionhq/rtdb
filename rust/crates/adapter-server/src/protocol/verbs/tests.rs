@@ -2471,7 +2471,12 @@ fn pool_watch_rejects_duplicate_cursors() {
             intervals: intervals.clone(), cell: "c".into(), pool: "p".into(), ..Default::default()
         }), intervals, databases: Vec::new(), writer_epoch: None,
     };
-    assert!(directory::pool_watch(&request).is_ok());
+    let decoded = DecodedPoolWatch::try_from(request.clone()).unwrap();
+    assert_eq!(decoded.feed.pool.as_str(), "p");
+    let prior = decoded.feed.prior.unwrap();
+    assert_eq!(prior.cell.as_str(), "c");
+    assert_eq!(prior.intervals, decoded.feed.intervals);
+    assert!(prior.cursor.unwrap().is_empty());
 
     let cursor = proto::PoolWatchDatabaseCursor {
         database_id: head_query(1).database_id,
@@ -2481,9 +2486,9 @@ fn pool_watch_rejects_duplicate_cursors() {
         }),
         ..Default::default()
     };
-    assert!(directory::pool_watch(&proto::PoolWatchRequest { databases: vec![cursor.clone()], ..request.clone() }).is_ok());
+    assert!(DecodedPoolWatch::try_from(proto::PoolWatchRequest { databases: vec![cursor.clone()], ..request.clone() }).is_ok());
     let duplicate = proto::PoolWatchRequest { databases: vec![cursor.clone(), cursor], ..request };
-    assert_eq!(directory::pool_watch(&duplicate).unwrap_err().code(), tonic::Code::InvalidArgument);
+    assert_eq!(DecodedPoolWatch::try_from(duplicate).unwrap_err().code(), tonic::Code::InvalidArgument);
 }
 
 #[test]
@@ -2802,7 +2807,7 @@ async fn one_watch_session_routes_database_and_pool_feed_subscriptions() {
                     }
                 }
                 WatchRequest::PoolFeed { selection, capability_chain } => {
-                    assert_eq!(selection.pool, "p");
+                    assert_eq!(selection.feed.pool.as_str(), "p");
                     assert_eq!(capability_chain, Bytes::from_static(b"range credential"));
                     WatchSubscription::PoolFeed(pages.take().unwrap().boxed())
                 }

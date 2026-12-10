@@ -1439,6 +1439,9 @@ rule PoolFeedLosslessRepairOrReset {
 }
 
 rule FeedSubscriptionReadsAgainOnAdvance {
+    -- PoolWatch and a streaming Watch pool feed admit the same typed selection and starting position.
+    -- The evidence route checks the current cell and selection against that position under the feed grant.
+    -- A database subscription keeps the applied feed cursor for both its next read and its keeper wait.
     -- The keeper answers a caught-up wait once a range's tail at the cursor's owner passes the cursor, or once the wait's bound elapses.
     -- Either answer makes the subscriber read again, so a later append is always delivered and never waits on a signal nothing fires.
     when: AdvanceWaitAnswered(subscription)

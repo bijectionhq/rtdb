@@ -980,7 +980,7 @@ async fn pool_watch_refuses_a_database_reader_before_any_log_reads() {
         pool: "pool".into(), intervals: vec![proto::FeedKeyInterval { start: Bytes::new(), end: None }],
         ..Default::default()
     };
-    let answer = backend.pool_watch(selection.clone()).await;
+    let answer = backend.pool_watch(selection.clone().try_into().unwrap()).await;
     assert_eq!(answer, Err(Reason::Forbidden(Empty {})));
     let replay = proto::PoolHeadReplayRequest {
         pool: selection.pool.clone(),
@@ -992,7 +992,7 @@ async fn pool_watch_refuses_a_database_reader_before_any_log_reads() {
         ..Default::default()
     };
     assert_eq!(backend.pool_head_replay(replay.try_into().unwrap()).await, Err(Reason::Forbidden(Empty {})));
-    assert!(matches!(backend.subscribe_feed(selection, MemoryBudget::new(32 << 20)).await, Err(Reason::Forbidden(_))));
+    assert!(matches!(backend.subscribe_feed(selection.try_into().unwrap(), MemoryBudget::new(32 << 20)).await, Err(Reason::Forbidden(_))));
     assert_eq!(fixture.take(), (BTreeMap::new(), BTreeMap::new()));
 }
 
@@ -1075,7 +1075,7 @@ fn pool_feed_resumes_a_sampled_position_and_reads_on_a_range_signal() {
     let mut subscription = backend.subscribe_feed(proto::PoolWatchRequest {
         pool: "pool".into(), intervals, position: Some(position), databases: Vec::new(),
         writer_epoch: None,
-    }, MemoryBudget::new(32 << 20)).await.unwrap();
+    }.try_into().unwrap(), MemoryBudget::new(32 << 20)).await.unwrap();
     let next = subscription.next();
     tokio::pin!(next);
     assert!(futures::poll!(&mut next).is_pending());
@@ -1258,7 +1258,7 @@ async fn pool_feed_repairs_expired_keeper_range_inline_and_reports_refused_gap_a
         pool: "pool".into(), intervals: vec![interval.clone()], position,
         databases: vec![db_cursor.clone()], ..Default::default()
     };
-    let repaired = backend.pool_watch(watch_req(Some(initial.clone()))).await.unwrap();
+    let repaired = backend.pool_watch(watch_req(Some(initial.clone())).try_into().unwrap()).await.unwrap();
     let [change] = repaired.changes.as_slice() else { panic!("expected inline repaired advance") };
     assert_eq!(change.database_id, database_id);
     assert_eq!(change.committed.as_ref().unwrap().position, 4);
@@ -1269,7 +1269,7 @@ async fn pool_feed_repairs_expired_keeper_range_inline_and_reports_refused_gap_a
 
     source.refuse_replay.store(true, Ordering::Relaxed);
     assert_eq!(
-        backend.pool_watch(watch_req(Some(initial))).await,
+        backend.pool_watch(watch_req(Some(initial)).try_into().unwrap()).await,
         Err(Reason::CursorExpired(proto::refusal::CursorExpired::default())),
     );
 }
@@ -3148,7 +3148,7 @@ async fn pool_head_replay_repairs_only_the_expired_keeper_range_and_the_watch_re
     let resumed = backend.pool_watch(proto::PoolWatchRequest {
         pool: "pool".into(), intervals: vec![interval.clone()], position: Some(position),
         databases: vec![replayed_cursor], ..Default::default()
-    }).await.unwrap();
+    }.try_into().unwrap()).await.unwrap();
     assert_eq!(source.replays.lock().unwrap().len(), 1, "the repaired position needs no second repair");
     let [change] = resumed.changes.as_slice() else { panic!("expected the next live advance: {:?}", resumed.changes) };
     assert_eq!(change.committed.as_ref().unwrap().position, 5);

@@ -13,7 +13,7 @@ use crate::protocol::{Outcome as Reply, gone, seal_evidence::seal_evidence};
 use rtdb_auth::{AccessTarget, LabelCoverage, Principal, Right, TrustRootLookup};
 use rtdb_cell::head_access::{Binding, ForkFilterReader, HeadAccess, SealedChangesReader, ServingEpoch};
 use rtdb_cell::head_evidence::{BindingRefusal, NameGone};
-use crate::cell::decode::{DecodedFeedPosition, DecodedPoolHeadReplay, DecodedRestoreChain, DecodedSealsAfter};
+use crate::cell::decode::{DecodedFeedPosition, DecodedPoolHeadReplay, DecodedPoolWatch, DecodedRestoreChain, DecodedSealsAfter};
 use crate::data::decode::{CensusQuery, DecodedPendingRowDues, FootprintQuery};
 use rtdb_value::coord::DatabaseId;
 use rtdb_value::error::{Anomaly, Result};
@@ -226,7 +226,7 @@ impl BoundHeads {
         watch.position(&self.heads, &self.principal, request).await
     }
 
-    pub async fn pool_watch(&self, request: proto::PoolWatchRequest) -> Reply<proto::PoolWatchPage> {
+    pub(crate) async fn pool_watch(&self, request: DecodedPoolWatch) -> Reply<proto::PoolWatchPage> {
         if self.writer_epoch.is_some() {
             return Err(Reason::Forbidden(Empty {}));
         }
@@ -242,8 +242,8 @@ impl BoundHeads {
         watch.replay_heads(&self.heads, &self.principal, request).await
     }
 
-    pub async fn subscribe_feed(
-        &self, selection: proto::PoolWatchRequest, memory: Arc<rtdb_budget::memory::MemoryBudget>,
+    pub(crate) async fn subscribe_feed(
+        &self, selection: DecodedPoolWatch, memory: Arc<rtdb_budget::memory::MemoryBudget>,
     ) -> Reply<crate::protocol::PoolFeedSubscription> {
         if self.writer_epoch.is_some() {
             return Err(Reason::Forbidden(Empty {}));

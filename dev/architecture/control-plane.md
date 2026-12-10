@@ -352,6 +352,8 @@ New fires, settles and restores maintain the family projection alongside the exa
 The pool watch reads the fired index by database for each change that advanced a fired root.
 `PoolFeed` maintains an opaque `FeedPosition` over LKVIEW-v1 range cursors: ranges close only on terminal `Successors`, merge successors wait until every intersecting predecessor is drained, and `keeper_floor` repair replays losslessly or surfaces explicit `Reset { reason: Gap }`.
 Cell.FeedPosition passes a decoded pool and interval selection to the feed and returns the same intervals in request order after checking feed authority.
+Unary PoolWatch and streaming Watch use the same decoded pool, selected intervals, starting position and database evidence.
+A database subscription retains the applied cursor for the next page and the keeper wait, while its resume envelope carries that same position on the wire.
 An incomplete `PoolHeadReplayPage` copies the opaque `FeedPosition` bytes from its `position` into `continuation`, and a resume request sends those bytes back unchanged.
 The adapter admits the exact replay selection and decodes that continuation once before dispatch.
 R48 gives pool watch and head replay pages a horizon vector keyed by keeper range interval and birth view.

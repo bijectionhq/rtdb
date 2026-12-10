@@ -244,6 +244,65 @@ pub(crate) struct DecodedPoolHeadReplay {
     pub(crate) through: proto::PoolWatchPosition,
 }
 
+#[derive(Debug)]
+pub(crate) struct DecodedWatchPosition {
+    pub(crate) cell: Cell,
+    pub(crate) intervals: Vec<FeedInterval>,
+    pub(crate) cursor: Option<FeedPosition>,
+}
+
+impl DecodedWatchPosition {
+    pub(crate) fn decode(pool: &str, position: &proto::PoolWatchPosition) -> Result<Self, Status> {
+        let cursor = crate::protocol::verbs::directory::pool_watch_position(pool, position)?;
+        Ok(Self {
+            cell: Cell::new(position.cell.clone()),
+            intervals: position.intervals.iter().map(feed_interval).collect(),
+            cursor,
+        })
+    }
+}
+
+#[derive(Debug)]
+pub(crate) struct PoolWatchSelection {
+    pub(crate) pool: Pool,
+    pub(crate) intervals: Vec<FeedInterval>,
+    pub(crate) prior: Option<DecodedWatchPosition>,
+}
+
+#[derive(Debug)]
+pub(crate) struct DecodedPoolWatch {
+    pub(crate) feed: PoolWatchSelection,
+    pub(crate) databases: Vec<proto::PoolWatchDatabaseCursor>,
+}
+
+impl TryFrom<proto::PoolWatchRequest> for DecodedPoolWatch {
+    type Error = Status;
+
+    fn try_from(request: proto::PoolWatchRequest) -> Result<Self, Status> {
+        crate::protocol::verbs::directory::pool_feed_scope(&request.pool, &request.intervals)?;
+        let prior = request.position.as_ref().map(|position| DecodedWatchPosition::decode(&request.pool, position))
+            .transpose()?;
+        let mut ids = BTreeSet::new();
+        for cursor in &request.databases {
+            let database_id = decode_database_id(&cursor.database_id)?;
+            require(ids.insert(database_id), "adapter pool watch repeats a database cursor")?;
+            require(cursor.head.is_some() || cursor.last.is_some(), "adapter pool watch database cursor has no evidence")?;
+            if let Some(last) = &cursor.last {
+                require(last.segment_id.len() == 16 && !last.genesis.is_empty() && last.seal.len() == logkeeper_contract::BATCH_SEAL_BYTES,
+                    "adapter pool watch requires the cursor seal and inline genesis")?;
+            }
+        }
+        Ok(Self {
+            feed: PoolWatchSelection {
+                pool: Pool::new(request.pool),
+                intervals: request.intervals.iter().map(feed_interval).collect(),
+                prior,
+            },
+            databases: request.databases,
+        })
+    }
+}
+
 impl TryFrom<proto::PoolHeadReplayRequest> for DecodedPoolHeadReplay {
     type Error = Status;
 
