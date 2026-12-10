@@ -14,7 +14,7 @@
         "rust/crates/typed/src/submit.rs"
       ],
       "require": {
-        "counter creation units are included in unit closure prefetch for either arm and the condition": "writes\\.chain\\(self\\.all_adds\\(\\)\\.flat_map\\(\\|add\\| add\\.units_on_create\\.iter\\(\\)\\.cloned\\(\\)\\)\\)\\.collect\\(\\)"
+        "counter creation units are included in unit closure prefetch for either arm and the condition": "(?s)pub fn new_units<'a>\\([^{}]*\\{\\s*let mut units: BTreeSet<_> = condition_adds\\.iter\\(\\)\\.flat_map\\(\\|add\\| add\\.units_on_create\\.iter\\(\\)\\.cloned\\(\\)\\)\\.collect\\(\\);\\s*for op in ops \\{\\s*match op \\{.*?Mutation::Add\\(add\\) => units\\.extend\\(add\\.units_on_create\\.iter\\(\\)\\.cloned\\(\\)\\),.*?pub fn put_units\\(&self\\) -> BTreeSet<Vec<u8>> \\{\\s*new_units\\(self\\.all_ops\\(\\), self\\.selected_adds\\(Branch::Primary\\)\\)"
       }
     },
     {

@@ -1,10 +1,10 @@
 //! Assemble the authenticated cell-keyed parts of one staged publication into one typed decision.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_fold_persisted::{history::StagingPartRef, snapshot::Snapshot};
 use rtdb_typed::submit::{Alternative, AssertionGroup, BoundedAdd, BoundedAddGroup, Branch, Condition, Guard, HistoryWindow, Mutation, Submit};
-use rtdb_value::{cell::{Cell, CellRange}, coord::LogId, hash::Digest, id::{KEY_PLACE_COLUMN, PlacementClass, TableRef}};
+use rtdb_value::{cell::{Cell, CellRange}, coord::LogId, hash::Digest, id::{KEY_PLACE_COLUMN, PlacementClass, TableRef}, unit_digest::UnitDigest};
 use sha2::{Digest as _, Sha256};
 
 mod edit;
@@ -106,7 +106,7 @@ pub enum PartError {
 impl Part {
     pub fn new(guards: Vec<Guard>, primary: Vec<Mutation>, alternative: Option<Alternative>) -> Result<Self, PartError> {
         let mutations = primary.iter().chain(alternative.iter().flat_map(|arm| &arm.on_false));
-        if mutations.into_iter().any(|op| matches!(op, Mutation::SweepExpired(_))) {
+        if mutations.into_iter().any(|op| matches!(op, Mutation::SweepExpired(_) | Mutation::MoveBounds(_))) {
             return Err(PartError::WriterControl);
         }
         Ok(Self { guards, primary, alternative })
@@ -133,6 +133,16 @@ impl Part {
         let part = crate::family::typed::publication_part_of(encoded)?;
         if part.encode() != bytes { return Err(PartError::InvalidEncoding); }
         Ok(part)
+    }
+
+    /// Units of data carried by rows this part can create, including the condition's counter creations.
+    pub fn new_units(&self) -> BTreeSet<Vec<u8>> {
+        rtdb_typed::submit::new_units(self.ops(), self.condition_adds())
+    }
+
+    /// Stable custody keys for the newly staged row bytes.
+    pub fn units(&self) -> BTreeSet<UnitDigest> {
+        self.new_units().into_iter().map(|unit| UnitDigest::of(&unit)).collect()
     }
 
     fn ops(&self) -> impl Iterator<Item = &Mutation> {

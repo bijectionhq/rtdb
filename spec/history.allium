@@ -448,6 +448,7 @@ rule RootImageRecordsTheHeadsRegisterSnapshots {
     -- Opening a staged body authenticates every page and the complete byte digest.
     -- Its fixed-size chunks form one canonical sequence, including an explicit empty chunk for a zero-byte body.
     -- A declared length limits the bytes accumulated from its pages, and an extra chunk refuses the body.
+    -- Checkpoint reachability includes the unit-to-part custody tree, and its pages retire when superseded.
     -- A stage-directory control edit compares its predecessor and changes both the directory and its charge without advancing the row cut.
     -- A fork starts with an empty staging directory, and a restore discards the restored database's pending directory.
     -- Checkpoints preserve retained abandonment receipts with the staged directory and its charge.

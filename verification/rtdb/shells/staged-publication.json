@@ -51,7 +51,8 @@
       "paths": ["rust/crates/fold-persisted/src/history/staging.rs"],
       "require": {
         "a staging directory edit folds against the exact predecessor": "if &self\\.predecessor != held \\|\\| self\\.next == self\\.predecessor \\{ return Err\\(invalid\\(\\)\\); \\}\\s*Ok\\(self\\.next\\)",
-        "a pre-receipt staging snapshot cannot carry a receipt tree": "fn before_abandon\\(wire: proto::StagingRoot\\) -> Result<Self> \\{\\s*if wire\\.abandoned\\.is_some\\(\\) \\{ return Err\\(invalid\\(\\)\\); \\}\\s*Self::from_wire\\(wire\\)",
+        "an older staging root cannot claim a unit custody tree": "fn before_unit_custody\\(wire: proto::StagingRoot\\) -> Result<Self> \\{\\s*if wire\\.unit_custody\\.is_some\\(\\) \\{ return Err\\(invalid\\(\\)\\); \\}\\s*Self::from_wire\\(wire\\)",
+        "a pre-receipt staging snapshot cannot carry a receipt tree": "fn before_abandon\\(wire: proto::StagingRoot\\) -> Result<Self> \\{\\s*if wire\\.abandoned\\.is_some\\(\\) \\{ return Err\\(invalid\\(\\)\\); \\}\\s*Self::before_unit_custody\\(wire\\)",
         "a pre-receipt staging edit decodes both of its roots with the old schema": "id: STAGING_BEFORE_ABANDON,\\s*decode_and_upgrade: \\|bytes\\| Self::decode_with\\(bytes, StagingRoot::before_abandon\\)"
       }
     },
@@ -100,6 +101,7 @@
         "rust/crates/fold-persisted/src/history/staging/objects.rs"
       ],
       "require": {
+        "staging reachability includes the unit custody tree": "if let Some\\(custody\\) = self\\.unit_custody\\(\\) \\{\\s*append\\(&mut objects, cow_tree::reachable\\(pages, custody\\)\\.await\\?\\)\\?;",
         "staging reachability follows the authenticated directory's part references": "(?s)let directory_pages = cow_tree::reachable_with_rows\\(pages, directory, \\|row\\| \\{\\s*parts\\.push\\(StagingPartRef::decode\\(&row\\.value\\)\\?\\.root\\);.*?for body in parts \\{\\s*append\\(&mut objects, cow_tree::reachable\\(pages, &body\\)\\.await\\?\\)\\?;"
       }
     },
@@ -141,9 +143,11 @@
       "require": {
         "Publish rechecks every opened part's cell range before preparing settlement": "(?s)let placements = PublicationPlacements::new\\(&submit\\);\\s*for \\(address, part\\) in entries\\.keys\\(\\)\\.zip\\(&parts\\) \\{\\s*part\\.validate_publish_cell\\(snapshot, address\\.cell, &placements\\)\\.map_err\\(\\|_\\| moved\\(\\)\\)\\?;\\s*\\}\\s*let \\(_, settlement\\) = self\\.remove",
         "a directory only opens a publication's exact nonempty manifest": "if parts\\.is_empty\\(\\) \\|\\| manifest\\(&parts\\) != expected \\{ return Err\\(moved\\(\\)\\); \\}",
-        "the staging stock admits growth before writing a part's body": "(?s)if next_charge\\.saturating_sub\\(root\\.charged_bytes\\(\\)\\) > limit\\.saturating_sub\\(root\\.charged_bytes\\(\\)\\) \\{\\s*return Err\\(exhausted\\(\\)\\);\\s*\\}\\s*let part = StagingPartRef::store_body\\(self\\.pages, self\\.memory, &encoded, digest\\)\\.await\\?",
+        "a staging edit installs the custody tree with the directory and charge": "let directory = cow_tree::apply\\(self\\.pages, root\\.directory\\(\\), edits, &NoSummary, self\\.memory\\)\\.await\\?;\\s*let custody = cow_tree::apply\\(self\\.pages, root\\.unit_custody\\(\\), custody_edits, &NoSummary, self\\.memory\\)\\.await\\?;\\s*let next = StagingRoot::new\\(directory, charge, abandoned, custody\\)\\?;",
+        "the part's authenticated bytes must match its unit descriptor": "if decoded\\.units\\(\\) != part\\.units \\{\\s*return Err\\(invalid\\(\\\"The staged part body differs from its unit custody\\\"\\)\\);\\s*\\}",
+        "the staging stock admits growth before writing a part's body": "(?s)if next_charge\\.saturating_sub\\(root\\.charged_bytes\\(\\)\\) > limit\\.saturating_sub\\(root\\.charged_bytes\\(\\)\\) \\{\\s*return Err\\(exhausted\\(\\)\\);\\s*\\}\\s*let part = StagingPartRef::store_body\\(self\\.pages, self\\.memory, &encoded, digest, units\\)\\.await\\?",
         "an Abandon retry compares the retained manifest and returns the original release": "if let Some\\(prior\\) = prior\\.filter\\(\\|receipt\\| retained\\(\\*receipt, Some\\(witnessed_lo\\)\\)\\) \\{\\s*if prior\\.manifest != expected \\{ return Err\\(moved\\(\\)\\); \\}\\s*return Ok\\(\\(prior\\.released_bytes\\.get\\(\\), None\\)\\);",
-        "Abandon records its retry evidence in the same root edit that releases the parts": "(?s)let \\(released, mut edit\\) = self\\.remove\\(root, id, &parts\\)\\.await\\?;.*?let abandoned = self\\.edit_abandons\\(root, edits\\.into_values\\(\\)\\.collect\\(\\)\\)\\.await\\?;\\s*edit\\.next = StagingRoot::new\\(edit\\.next\\.directory\\(\\)\\.cloned\\(\\), edit\\.next\\.charged_bytes\\(\\), abandoned\\)\\?;\\s*Ok\\(\\(released, Some\\(edit\\)\\)\\)",
+        "Abandon records its retry evidence in the same root edit that releases the parts": "(?s)let \\(released, mut edit\\) = self\\.remove\\(root, id, &parts\\)\\.await\\?;.*?let abandoned = self\\.edit_abandons\\(root, edits\\.into_values\\(\\)\\.collect\\(\\)\\)\\.await\\?;\\s*edit\\.next = edit\\.next\\.with_abandoned\\(abandoned\\);\\s*Ok\\(\\(released, Some\\(edit\\)\\)\\)",
         "abandonment expiry uses a bounded page below keeper time": "(?s)let end = lo\\.0\\.checked_add\\(1\\).*?cow_tree::visit\\(self\\.pages, root, vec!\\[1\\]\\.\\.end, .*?Ok\\(edits\\.len\\(\\) < 2 \\* ABANDON_PRUNE_PAGE\\)"
       }
     },

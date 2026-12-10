@@ -46,6 +46,9 @@ impl StagingRoot {
         if let Some(abandoned) = self.abandoned() {
             append(&mut objects, cow_tree::reachable(pages, abandoned).await?)?;
         }
+        if let Some(custody) = self.unit_custody() {
+            append(&mut objects, cow_tree::reachable(pages, custody).await?)?;
+        }
         Ok(objects)
     }
 }

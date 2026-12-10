@@ -1,8 +1,8 @@
-use std::sync::Arc;
+use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_format::cow_page::Row;
-use rtdb_value::{error::{Anomaly, Result}, hash::Digest};
+use rtdb_value::{error::{Anomaly, Result}, hash::Digest, unit_digest::UnitDigest};
 use sha2::{Digest as _, Sha256};
 
 use crate::cow_tree::{self, AllocatedPageStore, Edit, NoSummary, PageReader};
@@ -18,14 +18,14 @@ impl StagingPartRef {
 
     /// Writes one canonical body under the digest its Stage compared to the directory.
     pub async fn store_body(
-        pages: &dyn AllocatedPageStore, memory: &Arc<MemoryBudget>, bytes: &[u8], digest: Digest,
+        pages: &dyn AllocatedPageStore, memory: &Arc<MemoryBudget>, bytes: &[u8], digest: Digest, units: BTreeSet<UnitDigest>,
     ) -> Result<Self> {
         let edits = bytes.chunks(BODY_PAGE_BYTES).chain(bytes.is_empty().then_some(&[][..])).enumerate()
             .map(|(index, chunk)| Edit::Put(Row { key: (index as u64).to_be_bytes().to_vec(), value: chunk.to_vec() }))
             .collect();
         let root = cow_tree::apply(pages, None, edits, &NoSummary, memory).await?
             .ok_or_else(|| invalid("A staged part has no body pages"))?;
-        Ok(Self { root, digest, body_bytes: bytes.len() as u64 })
+        Ok(Self { root, digest, body_bytes: bytes.len() as u64, units })
     }
 
     /// Reassembles the authenticated body in an already admitted buffer of up to `body_bytes`.
@@ -67,7 +67,7 @@ mod tests {
         let memory = MemoryBudget::new(4 << 20);
         for bytes in [vec![], vec![0x65; 2 * BODY_PAGE_BYTES + 1]] {
             let digest = StagingPartRef::digest_body(&bytes);
-            let reference = StagingPartRef::store_body(&pages, &memory, &bytes, digest).await.unwrap();
+            let reference = StagingPartRef::store_body(&pages, &memory, &bytes, digest, BTreeSet::new()).await.unwrap();
             assert_eq!(reference.open_body(&pages, &memory).await.unwrap(), bytes);
             let changed = StagingPartRef { digest: [0; 32], ..reference.clone() };
             assert!(changed.open_body(&pages, &memory).await.is_err());

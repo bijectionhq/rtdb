@@ -179,8 +179,10 @@
   "rtdb.fold.RowAddresses": {
    "crate": "rtdb-fold-persisted",
    "type": "RowAddresses",
-   "schema_id": "proto:0ff20ea79a91b28405365f5b18d078185fa7fea8cb02d95737718b6787eb02d7",
-   "ancestors": [],
+   "schema_id": "proto:d2ef844f48006d733ae959f2ef3e27e117b579da060bc689dee919a2419b71ca",
+   "ancestors": [
+    "expr:ROUTING_ROW_ADDRESSES_ID"
+   ],
    "proto_scope": "rtdb.fold.RowAddresses"
   },
   "rtdb.fold.ScopedHoldEdit": {
@@ -211,18 +213,20 @@
   "rtdb.fold.StagingRoot": {
    "crate": "rtdb-fold-persisted",
    "type": "StagingRoot",
-   "schema_id": "proto:af96b097d2bb2d91a7eb805dcc2b349d174332fff72e619f8e27051824642015",
+   "schema_id": "proto:a13a3f2250d4d43b7240dba9664b44a2f1334874beb73989f591b3349ae3802c",
    "ancestors": [
-    "expr:STAGING_BEFORE_ABANDON"
+    "expr:STAGING_BEFORE_ABANDON",
+    "expr:STAGING_BEFORE_UNIT_CUSTODY"
    ],
    "proto_scope": "rtdb.fold.StagingRoot"
   },
   "rtdb.fold.StagingRootEdit": {
    "crate": "rtdb-fold-persisted",
    "type": "StagingRootEdit",
-   "schema_id": "proto:af96b097d2bb2d91a7eb805dcc2b349d174332fff72e619f8e27051824642015",
+   "schema_id": "proto:a13a3f2250d4d43b7240dba9664b44a2f1334874beb73989f591b3349ae3802c",
    "ancestors": [
-    "expr:STAGING_BEFORE_ABANDON"
+    "expr:STAGING_BEFORE_ABANDON",
+    "expr:STAGING_BEFORE_UNIT_CUSTODY"
    ],
    "proto_scope": "rtdb.fold.StagingRootEdit"
   },
@@ -4263,6 +4267,7 @@
    "rtdb.fold.StagingRoot.abandoned=3",
    "rtdb.fold.StagingRoot.charged_bytes=2",
    "rtdb.fold.StagingRoot.directory=1",
+   "rtdb.fold.StagingRoot.unit_custody=4",
    "rtdb.fold.StagingRootEdit.next=2",
    "rtdb.fold.StagingRootEdit.predecessor=1",
    "rtdb.fold.TableDefine.definition=3",
@@ -5114,6 +5119,7 @@
    "rtdb.tx.PublicationPartRef.body_bytes=3",
    "rtdb.tx.PublicationPartRef.digest=2",
    "rtdb.tx.PublicationPartRef.root=1",
+   "rtdb.tx.PublicationPartRef.units=4",
    "rtdb.tx.PutRow.columns=7",
    "rtdb.tx.PutRow.expires=6",
    "rtdb.tx.PutRow.id=1",

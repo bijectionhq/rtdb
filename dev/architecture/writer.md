@@ -90,6 +90,9 @@ The home cell is explicit and unsplit.
 The actor's `WriterCore` checks the database, writer epoch and grant before opening the directory or consulting a terminal receipt.
 It orders the edits produced by the passive `Directory`.
 The directory stores small part references in its keyed copy-on-write tree and keeps bodies in separate bounded pages through an allocated-page store.
+The same staging root orders a reverse index from protected unit digests to the directory addresses of staged bodies.
+Replacement and settlement change both trees and the charge in the same root edit.
+Condition adds that can create a protected counter contribute its unit digests before Stage.
 A joint decision checks the exact manifest and verifies each opened part against its committed digest and length.
 It rechecks the cell span against the declarations in the corresponding arm before handing off the combined submission.
 The single-log writer allocates immutable sealed units and records their log-tail claims before uploading them.

@@ -234,9 +234,16 @@ impl WriterCore {
         staging_limit: u64,
     ) -> Result<crate::publication::StagedPart> {
         self.begin_publication(admission, id).await?;
-        part.validate_cell(self.head().snapshot(), key.cell).map_err(|_| Anomaly::from_code(
+        let head = self.head();
+        let snapshot = head.snapshot();
+        part.validate_cell(snapshot, key.cell).map_err(|_| Anomaly::from_code(
             rtdb_fold_persisted::errors::PLACEMENT_LOCALITY, "The staged writes are outside their part's cell range",
         ))?;
+        if let Some(unit) = part.new_units().into_iter().find(|unit|
+            snapshot.lineage_erasures().closes(&rtdb_value::unit_digest::UnitDigest::of(unit).0))
+        {
+            return Err(Anomaly::erased(unit));
+        }
         let receipt_key = rtdb_tx::publication::receipt_key(&id.principal, &id.key);
         let read = TransactState::receipt_read_key(&receipt_key, None);
         self.write_view().durable_lookup(BTreeSet::from([read]), |state, reads| {
@@ -3748,6 +3755,7 @@ mod waiting_tests {
                 digest: PageDigest([1; 32]), length: 1024, height: 0, summary: vec![],
             }),
             2048,
+            None,
             None,
         ).unwrap();
         let stage = StagingRootEdit { predecessor: StagingRoot::EMPTY, next: next.clone() };

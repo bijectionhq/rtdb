@@ -429,6 +429,22 @@ pub fn row_addresses<'a>(
     rows
 }
 
+/// Units carried by new row bytes in either arm or in the primary condition's adds.
+pub fn new_units<'a>(
+    ops: impl IntoIterator<Item = &'a Mutation>, condition_adds: &[BoundedAdd],
+) -> BTreeSet<Vec<u8>> {
+    let mut units: BTreeSet<_> = condition_adds.iter().flat_map(|add| add.units_on_create.iter().cloned()).collect();
+    for op in ops {
+        match op {
+            Mutation::Put { row, .. } => units.extend(row.units.iter().cloned()),
+            Mutation::Add(add) => units.extend(add.units_on_create.iter().cloned()),
+            Mutation::Erase(EraseUnits { hold: Some(hold), .. }) => { units.insert(crate::model::hold_unit(&hold.id)); }
+            _ => {}
+        }
+    }
+    units
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct Submit {
     pub database_id: [u8; 32],
@@ -524,12 +540,7 @@ impl Submit {
     /// Every unit supplied for a row either branch may write, including the condition's counter creations.
     /// The live rows an add moves carry their current units, which the add reads at the head.
     pub fn put_units(&self) -> BTreeSet<Vec<u8>> {
-        let writes = self.all_ops().flat_map(|op| match op {
-            Mutation::Put { row, .. } => row.units.iter().cloned().collect::<Vec<_>>(),
-            Mutation::Erase(EraseUnits { hold: Some(hold), .. }) => vec![crate::model::hold_unit(&hold.id)],
-            _ => Vec::new(),
-        });
-        writes.chain(self.all_adds().flat_map(|add| add.units_on_create.iter().cloned())).collect()
+        new_units(self.all_ops(), self.selected_adds(Branch::Primary))
     }
 
     /// Every row either branch deletes (by storage key) and every table it drops (no key): the removals whose row

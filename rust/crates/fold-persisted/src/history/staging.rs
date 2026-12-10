@@ -1,10 +1,10 @@
 //! The checkpointed pointer to open publications. Row staging and read cuts are independent of this register.
 
-use std::num::NonZeroU64;
+use std::{collections::BTreeSet, num::NonZeroU64};
 
 use prost::Message as _;
 use rtdb_format::cow_page::RootRef;
-use rtdb_value::{error::{Anomaly, Result}, hash::Digest, schema::{Ancestor, Schema, SchemaId}, timestamp::Timestamp};
+use rtdb_value::{error::{Anomaly, Result}, hash::Digest, schema::{Ancestor, Schema, SchemaId}, timestamp::Timestamp, unit_digest::UnitDigest};
 
 use crate::{proto, schemas::{STAGING_ROOT_EDIT_ID, STAGING_ROOT_EDIT_NAME, STAGING_ROOT_ID, STAGING_ROOT_NAME}};
 
@@ -22,6 +22,7 @@ pub struct StagingPartRef {
     pub root: RootRef,
     pub digest: Digest,
     pub body_bytes: u64,
+    pub units: BTreeSet<UnitDigest>,
 }
 
 impl StagingPartRef {
@@ -30,6 +31,7 @@ impl StagingPartRef {
             root: Some(self.root.encode()),
             digest: Some(self.digest.to_vec()),
             body_bytes: Some(self.body_bytes),
+            units: self.units.iter().map(|unit| unit.0.to_vec()).collect(),
         }.encode_to_vec()
     }
 
@@ -39,6 +41,7 @@ impl StagingPartRef {
             root: RootRef::decode(&wire.root.ok_or_else(invalid)?)?,
             digest: wire.digest.and_then(|digest| digest.try_into().ok()).ok_or_else(invalid)?,
             body_bytes: wire.body_bytes.ok_or_else(invalid)?,
+            units: wire.units.into_iter().map(|unit| unit.try_into().map(UnitDigest).map_err(|_| invalid())).collect::<Result<_>>()?,
         };
         if part.encode() != bytes { return Err(invalid()); }
         Ok(part)
@@ -51,31 +54,49 @@ const STAGING_BEFORE_ABANDON: SchemaId = SchemaId([
     0x4f, 0x3b, 0xc0, 0x48, 0x49, 0x77, 0xd6, 0xe3, 0x72, 0xf5, 0xcb, 0xd7, 0x0a, 0x0c, 0x31, 0xc9,
 ]);
 
+const STAGING_BEFORE_UNIT_CUSTODY: SchemaId = SchemaId([
+    0x13, 0x23, 0xe6, 0x9e, 0xbd, 0xf2, 0x0e, 0xfa, 0xe8, 0x05, 0x1f, 0x64, 0xd4, 0x11, 0xed, 0xa8,
+    0x42, 0x1b, 0x25, 0x2f, 0x78, 0x0d, 0x9a, 0xf8, 0xbd, 0x69, 0x36, 0x96, 0x0c, 0x98, 0x44, 0xb9,
+]);
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct OpenStaging {
+    directory: RootRef,
+    charged_bytes: NonZeroU64,
+    unit_custody: Option<RootRef>,
+}
+
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct StagingRoot {
-    open: Option<(RootRef, NonZeroU64)>,
+    open: Option<OpenStaging>,
     abandoned: Option<RootRef>,
 }
 
 impl StagingRoot {
     pub const EMPTY: Self = Self { open: None, abandoned: None };
 
-    pub fn new(directory: Option<RootRef>, charged_bytes: u64, abandoned: Option<RootRef>) -> Result<Self> {
+    pub fn new(
+        directory: Option<RootRef>, charged_bytes: u64, abandoned: Option<RootRef>, unit_custody: Option<RootRef>,
+    ) -> Result<Self> {
         let open = match (directory, NonZeroU64::new(charged_bytes)) {
-            (None, None) => None,
-            (Some(directory), Some(bytes)) => Some((directory, bytes)),
+            (None, None) if unit_custody.is_none() => None,
+            (Some(directory), Some(charged_bytes)) => Some(OpenStaging { directory, charged_bytes, unit_custody }),
             _ => return Err(invalid()),
         };
         Ok(Self { open, abandoned })
     }
 
-    pub fn directory(&self) -> Option<&RootRef> { self.open.as_ref().map(|(root, _)| root) }
+    pub fn directory(&self) -> Option<&RootRef> { self.open.as_ref().map(|open| &open.directory) }
 
     pub fn abandoned(&self) -> Option<&RootRef> { self.abandoned.as_ref() }
 
+    pub fn unit_custody(&self) -> Option<&RootRef> { self.open.as_ref().and_then(|open| open.unit_custody.as_ref()) }
+
     pub fn charged_bytes(&self) -> u64 {
-        self.open.as_ref().map_or(0, |(_, bytes)| bytes.get())
+        self.open.as_ref().map_or(0, |open| open.charged_bytes.get())
     }
+
+    pub fn with_abandoned(self, abandoned: Option<RootRef>) -> Self { Self { abandoned, ..self } }
 
     fn wire(&self) -> Result<proto::StagingRoot> {
         let encode = |root: &RootRef| {
@@ -86,6 +107,7 @@ impl StagingRoot {
             directory: self.directory().map(encode).transpose()?,
             charged_bytes: Some(self.charged_bytes()),
             abandoned: self.abandoned().map(encode).transpose()?,
+            unit_custody: self.unit_custody().map(encode).transpose()?,
         })
     }
 
@@ -94,11 +116,17 @@ impl StagingRoot {
             wire.directory.as_deref().map(RootRef::decode).transpose()?,
             wire.charged_bytes.ok_or_else(invalid)?,
             wire.abandoned.as_deref().map(RootRef::decode).transpose()?,
+            wire.unit_custody.as_deref().map(RootRef::decode).transpose()?,
         )
     }
 
     fn before_abandon(wire: proto::StagingRoot) -> Result<Self> {
         if wire.abandoned.is_some() { return Err(invalid()); }
+        Self::before_unit_custody(wire)
+    }
+
+    fn before_unit_custody(wire: proto::StagingRoot) -> Result<Self> {
+        if wire.unit_custody.is_some() { return Err(invalid()); }
         Self::from_wire(wire)
     }
 }
@@ -134,10 +162,16 @@ impl StagingAbandonReceipt {
 impl Schema for StagingRoot {
     const NAME: &'static str = STAGING_ROOT_NAME;
     const ID: SchemaId = STAGING_ROOT_ID;
-    const ANCESTORS: &'static [Ancestor<Self>] = &[Ancestor {
-        id: STAGING_BEFORE_ABANDON,
-        decode_and_upgrade: |bytes| Self::before_abandon(proto::StagingRoot::decode(bytes).map_err(|_| invalid())?),
-    }];
+    const ANCESTORS: &'static [Ancestor<Self>] = &[
+        Ancestor {
+            id: STAGING_BEFORE_ABANDON,
+            decode_and_upgrade: |bytes| Self::before_abandon(proto::StagingRoot::decode(bytes).map_err(|_| invalid())?),
+        },
+        Ancestor {
+            id: STAGING_BEFORE_UNIT_CUSTODY,
+            decode_and_upgrade: |bytes| Self::before_unit_custody(proto::StagingRoot::decode(bytes).map_err(|_| invalid())?),
+        },
+    ];
 
     fn encode(&self) -> Result<Vec<u8>> { Ok(self.wire()?.encode_to_vec()) }
 
@@ -171,10 +205,16 @@ impl StagingRootEdit {
 impl Schema for StagingRootEdit {
     const NAME: &'static str = STAGING_ROOT_EDIT_NAME;
     const ID: SchemaId = STAGING_ROOT_EDIT_ID;
-    const ANCESTORS: &'static [Ancestor<Self>] = &[Ancestor {
-        id: STAGING_BEFORE_ABANDON,
-        decode_and_upgrade: |bytes| Self::decode_with(bytes, StagingRoot::before_abandon),
-    }];
+    const ANCESTORS: &'static [Ancestor<Self>] = &[
+        Ancestor {
+            id: STAGING_BEFORE_ABANDON,
+            decode_and_upgrade: |bytes| Self::decode_with(bytes, StagingRoot::before_abandon),
+        },
+        Ancestor {
+            id: STAGING_BEFORE_UNIT_CUSTODY,
+            decode_and_upgrade: |bytes| Self::decode_with(bytes, StagingRoot::before_unit_custody),
+        },
+    ];
 
     fn encode(&self) -> Result<Vec<u8>> {
         Ok(proto::StagingRootEdit {
@@ -211,7 +251,7 @@ mod tests {
         original.extend_from_slice(&[0x12, 32]);
         original.extend_from_slice(&[5; 32]);
         original.extend_from_slice(&[0x18, 19]);
-        let part = StagingPartRef { root, digest: [5; 32], body_bytes: 19 };
+        let part = StagingPartRef { root, digest: [5; 32], body_bytes: 19, units: BTreeSet::new() };
         assert_eq!(StagingPartRef::decode(&original).unwrap(), part);
         assert_eq!(part.encode(), original);
     }
@@ -225,14 +265,15 @@ mod tests {
             address: PhysicalObjectName { database_id: uuid::Uuid::from_u128(0x00000000000040008000000000000002), sequence: 3 },
             digest: PageDigest([4; 32]), length: 4096, height: 0, summary: vec![],
         };
-        let held = StagingRoot::new(Some(directory.clone()), 2048, None).unwrap();
+        let custody = RootRef { digest: PageDigest([8; 32]), ..directory.clone() };
+        let held = StagingRoot::new(Some(directory.clone()), 2048, None, Some(custody)).unwrap();
         let stage = StagingRootEdit { predecessor: StagingRoot::EMPTY, next: held.clone() };
         let head = initial.fold_control(&control_section(&stage), 7).unwrap();
         assert_eq!(head.head(), initial.head());
         let recovered = DbHead::restore(&head.snapshots().unwrap(), &host_inventory()).unwrap();
         assert_eq!(recovered.staging_root(), &held);
         assert!(recovered.fold_control(&control_section(&stage), 8).is_err());
-        let retained = StagingRoot::new(None, 0, Some(directory)).unwrap();
+        let retained = StagingRoot::new(None, 0, Some(directory), None).unwrap();
         let abandon = StagingRootEdit { predecessor: held, next: retained.clone() };
         let head = recovered.fold_control(&control_section(&abandon), 8).unwrap();
         assert_eq!(head.staging_root().charged_bytes(), 0);
@@ -247,16 +288,32 @@ mod tests {
             address: PhysicalObjectName { database_id: uuid::Uuid::from_u128(0x00000000000040008000000000000002), sequence: 3 },
             digest: PageDigest([4; 32]), length: 4096, height: 0, summary: vec![],
         };
-        let previous = StagingRoot::new(Some(directory.clone()), 2048, None).unwrap();
+        let previous = StagingRoot::new(Some(directory.clone()), 2048, None, None).unwrap();
         let edit = StagingRootEdit { predecessor: previous.clone(), next: StagingRoot::EMPTY };
         let section = Framed::from_parts(StagingRoot::NAME.to_owned(), STAGING_BEFORE_ABANDON, previous.encode().unwrap());
         assert_eq!(section.decode::<StagingRoot>().unwrap(), previous);
         let section = Framed::from_parts(StagingRootEdit::NAME.to_owned(), STAGING_BEFORE_ABANDON, edit.encode().unwrap());
         assert_eq!(section.decode::<StagingRootEdit>().unwrap(), edit);
 
-        let next = StagingRoot::new(None, 0, Some(directory)).unwrap();
+        let next = StagingRoot::new(None, 0, Some(directory), None).unwrap();
         let edit = StagingRootEdit { next, ..edit };
         let section = Framed::from_parts(StagingRootEdit::NAME.to_owned(), STAGING_BEFORE_ABANDON, edit.encode().unwrap());
         assert!(section.decode::<StagingRootEdit>().is_err());
+    }
+
+    #[test]
+    fn a_staging_snapshot_signed_before_custody_cannot_install_a_custody_tree() {
+        let directory = RootRef {
+            address: PhysicalObjectName { database_id: uuid::Uuid::from_u128(0x00000000000040008000000000000002), sequence: 3 },
+            digest: PageDigest([4; 32]), length: 4096, height: 0, summary: vec![],
+        };
+        let old = StagingRoot::new(Some(directory.clone()), 2048, None, None).unwrap();
+        let forged = StagingRoot::new(Some(directory.clone()), 2048, None, Some(directory)).unwrap();
+        let framed = |root: &StagingRoot| Framed::from_parts(StagingRoot::NAME.to_owned(), STAGING_BEFORE_UNIT_CUSTODY, root.encode().unwrap());
+        assert_eq!(framed(&old).decode::<StagingRoot>().unwrap(), old);
+        assert!(framed(&forged).decode::<StagingRoot>().is_err());
+        let edit = StagingRootEdit { predecessor: old, next: forged };
+        let framed = Framed::from_parts(StagingRootEdit::NAME.to_owned(), STAGING_BEFORE_UNIT_CUSTODY, edit.encode().unwrap());
+        assert!(framed.decode::<StagingRootEdit>().is_err());
     }
 }

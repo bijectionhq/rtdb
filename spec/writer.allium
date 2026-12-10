@@ -55,6 +55,10 @@ rule ReleaseAbandonedPublication {
 -- Home is an explicit unsplit cell, and a placed row is checked against its full cell coordinate.
 -- Both mutation arms and the condition's adds contribute row addresses to the check.
 -- The charge includes the canonical cell address, part name and body.
+-- The charge includes each unit digest in the part descriptor and its unit-prefixed key in the custody tree.
+-- Stage indexes the protected units of row data contributed by either arm and by the condition's counter creations.
+-- Stage refuses known closed units before allocating the part body.
+-- Replacement and settlement update the directory, unit custody and stock balance in one root edit.
 -- The actor accepts Stage, Publish and Abandon between append groups after any earlier flush cut completes.
 -- It checks the admitted database and seated writer epoch before opening the directory or consulting a terminal receipt.
 -- A scoped grant must still be live when a queued operation reaches the writer.
