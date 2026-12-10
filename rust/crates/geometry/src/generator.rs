@@ -263,12 +263,12 @@ fn area_under(from: Pos, azimuth: f64, distance: f64, work: &mut GeometryWork) -
         return Ok(0.0);
     }
     let panels = (distance / 100_000.0).ceil().max(1.0) as usize;
-    work.charge(panels.saturating_mul(crate::measure::GAUSS.len()))?;
+    work.charge(panels.saturating_mul(crate::geodesy::GAUSS.len()))?;
     let width = distance / panels as f64;
     let mut sum = 0.0;
     for panel in 0..panels {
         let middle = width * (panel as f64 + 0.5);
-        for (node, weight) in crate::measure::GAUSS {
+        for (node, weight) in crate::geodesy::GAUSS {
             let s = middle + node * width / 2.0;
             let at = crate::geodesy::direct(from[1], from[0], azimuth, s);
             let phi = at.lat2.to_radians();

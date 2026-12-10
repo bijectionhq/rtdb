@@ -25,17 +25,6 @@ pub enum Measurement {
     Perimeter,
 }
 
-pub(crate) const GAUSS: [(f64, f64); 8] = [
-    (-0.9602898564975363, 0.10122853629037626),
-    (-0.7966664774136267, 0.22238103445337448),
-    (-0.525532409916329, 0.31370664587788727),
-    (-0.1834346424956498, 0.362683783378362),
-    (0.1834346424956498, 0.362683783378362),
-    (0.525532409916329, 0.31370664587788727),
-    (0.7966664774136267, 0.22238103445337448),
-    (0.9602898564975363, 0.10122853629037626),
-];
-
 /// Gauss–Legendre integral of `f` over `[start, end]`, one interval per
 /// `step` of the variable.
 fn integral(
@@ -46,10 +35,10 @@ fn integral(
     f: impl Fn(f64) -> f64,
 ) -> Result<f64, GeometryRefusal> {
     let count = ((end - start).abs() / step).ceil().max(1.0) as usize;
-    work.charge(count.saturating_mul(GAUSS.len() * 2))?;
+    work.charge(count.saturating_mul(geodesy::GAUSS.len() * 2))?;
     let mut sum = 0.0;
     for k in 0..count {
-        for (x, weight) in GAUSS {
+        for (x, weight) in geodesy::GAUSS {
             let fraction = (k as f64 + (1.0 + x) / 2.0) / count as f64;
             sum += weight / (2.0 * count as f64) * f(start + (end - start) * fraction);
         }
