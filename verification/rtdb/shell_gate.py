@@ -2532,6 +2532,19 @@ class ShellTests(unittest.TestCase):
             ("let _ = reads;",),
         )
 
+    def test_point_directory_calls_pass_decoded_database_identities(self):
+        shell = "route-journal"
+        self.check_rejected_replacements(
+            shell, "route and scope directory calls pass decoded database identities",
+            "backend.database_route(database).await",
+            ("backend.database_route(request.database_id).await",),
+        )
+        self.check_rejected_replacements(
+            shell, "confirm scopes uses decoded identities and preserves batch order",
+            ".buffered(32)\n        .collect::<Vec<Result<_, Status>>>()",
+            (".buffer_unordered(32)\n        .collect::<Vec<Result<_, Status>>>()",),
+        )
+
     def test_source_lifecycle_accepts_decoded_commands(self):
         shell = "source-requests"
         self.check_rejected_replacements(

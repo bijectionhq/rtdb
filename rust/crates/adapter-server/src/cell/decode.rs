@@ -58,6 +58,49 @@ impl TryFrom<proto::ForkFilterOpeningRequest> for DecodedForkFilterOpeningReques
     }
 }
 
+/// A single database addressed by the directory.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct DecodedDirectoryDatabase(pub(crate) DatabaseId);
+
+impl TryFrom<proto::ServingScopeRequest> for DecodedDirectoryDatabase {
+    type Error = Status;
+
+    fn try_from(request: proto::ServingScopeRequest) -> Result<Self, Status> {
+        decode_database_id(&request.database_id).map(Self)
+    }
+}
+
+impl TryFrom<proto::RouteRequest> for DecodedDirectoryDatabase {
+    type Error = Status;
+
+    fn try_from(request: proto::RouteRequest) -> Result<Self, Status> {
+        decode_database_id(&request.database_id).map(Self)
+    }
+}
+
+/// A nonempty batch of distinct database identities in wire order.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct DecodedConfirmScopes(pub(crate) Vec<DatabaseId>);
+
+impl TryFrom<proto::ConfirmScopesRequest> for DecodedConfirmScopes {
+    type Error = Status;
+
+    fn try_from(request: proto::ConfirmScopesRequest) -> Result<Self, Status> {
+        const MESSAGE: &str = "Confirm scopes requires 1 to 1024 distinct database ids";
+        require_limit(request.database_ids.len() <= MAX_HEADS,
+            crate::protocol::proto::refusal::LimitKind::BatchSize, MAX_HEADS as u64, MESSAGE)?;
+        require(!request.database_ids.is_empty(), MESSAGE)?;
+        let mut seen = BTreeSet::new();
+        let mut database_ids = Vec::with_capacity(request.database_ids.len());
+        for bytes in request.database_ids {
+            let id = DatabaseId::from_slice(&bytes).ok_or_else(|| invalid_request_status(MESSAGE))?;
+            require(seen.insert(id), MESSAGE)?;
+            database_ids.push(id);
+        }
+        Ok(Self(database_ids))
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct DecodedSuspend {
     pub(crate) scope: ScopeRef,

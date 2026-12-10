@@ -1260,11 +1260,11 @@ async fn serving_scope_reads_only_the_head_register_of_the_authorized_database()
     fixture.take();
 
     let route = Arc::clone(&fixture.heads);
-    let denied = route.bind(reader(&["other"]).await, None).serving_scope(id.clone()).await;
+    let denied = route.bind(reader(&["other"]).await, None).serving_scope(DatabaseId::from_slice(&id).unwrap()).await;
     assert_eq!(denied, Err(Reason::Unauthorized(Default::default())));
     assert_eq!(fixture.take(), (BTreeMap::new(), BTreeMap::new()));
 
-    let scope = route.bind(reader(&["parked"]).await, None).serving_scope(id.clone()).await.unwrap();
+    let scope = route.bind(reader(&["parked"]).await, None).serving_scope(DatabaseId::from_slice(&id).unwrap()).await.unwrap();
     assert_eq!(scope, proto::ServingScope::placed(
         proto::ScopeRef { database_id: id, writer_epoch: before.version.0 }, "pool", "cell",
     ));
@@ -1283,10 +1283,10 @@ async fn the_route_read_after_a_pool_move_shows_the_destination_and_the_next_rou
     let route = Arc::clone(&fixture.heads);
 
     assert_eq!(
-        route.bind(reader(&["other"]).await, None).database_route(id.clone()).await,
+        route.bind(reader(&["other"]).await, None).database_route(DatabaseId::from_slice(&id).unwrap()).await,
         Err(Reason::Unauthorized(Default::default())),
     );
-    let before = route.bind(reader(&["moving"]).await, None).database_route(id.clone()).await.unwrap();
+    let before = route.bind(reader(&["moving"]).await, None).database_route(DatabaseId::from_slice(&id).unwrap()).await.unwrap();
     assert_eq!(before, proto::DatabaseRoute { pool: "pool".into(), route_generation: 1 });
 
     let records = fixture.registers.control_records();
@@ -1294,12 +1294,12 @@ async fn the_route_read_after_a_pool_move_shows_the_destination_and_the_next_rou
     let bound = records.name(&source, "moving").await.unwrap().unwrap();
     records.put_name(&source, "moving", Some(&bound), &NameRecord::Moved { db, pool: dest.clone() }).await.unwrap();
     assert_eq!(
-        route.bind(reader(&["moving"]).await, None).database_route(id.clone()).await,
+        route.bind(reader(&["moving"]).await, None).database_route(DatabaseId::from_slice(&id).unwrap()).await,
         Err(Reason::Unavailable(Empty {})),
     );
 
     records.move_route(&cell, "moving", &source, &dest, db).await.unwrap();
-    let after = route.bind(reader(&["moving"]).await, None).database_route(id).await.unwrap();
+    let after = route.bind(reader(&["moving"]).await, None).database_route(DatabaseId::from_slice(&id).unwrap()).await.unwrap();
     assert_eq!(after, proto::DatabaseRoute { pool: "dest".into(), route_generation: before.route_generation + 1 });
 }
 
@@ -1492,16 +1492,16 @@ async fn serving_scope_tracks_a_wake_without_waking_the_parked_database() {
     fixture.take();
 
     let route = Arc::clone(&fixture.heads);
-    let parked = route.bind(Arc::clone(&principal), None).serving_scope(id.clone()).await.unwrap();
+    let parked = route.bind(Arc::clone(&principal), None).serving_scope(DatabaseId::from_slice(&id).unwrap()).await.unwrap();
     let parked_ref = parked.r#ref.as_ref().unwrap();
     assert_eq!((parked.pool.as_str(), parked_ref.database_id.as_ref(), parked_ref.writer_epoch), ("pool", db.0.as_bytes().as_slice(), before.version.0));
     assert_eq!(fixture.take(), (BTreeMap::new(), BTreeMap::from([("get", 1)])));
     assert!(matches!(fixture.log.head(&address(db)).await.unwrap().unwrap().value, Head::Cold(..)));
-    assert!(route.bind(other, None).serving_scope(id.clone()).await.is_err());
+    assert!(route.bind(other, None).serving_scope(DatabaseId::from_slice(&id).unwrap()).await.is_err());
 
     let (_, writer) = fixture.log.seal(&address(db), before.version, Next::Hot { checkpoint: None }).await.unwrap().into_parts();
     let _writer = writer.expect("the wake installed a writer");
-    let awake = route.bind(principal, None).serving_scope(id).await.unwrap();
+    let awake = route.bind(principal, None).serving_scope(DatabaseId::from_slice(&id).unwrap()).await.unwrap();
     assert!(awake.r#ref.unwrap().writer_epoch > parked_ref.writer_epoch);
 }
 
@@ -2053,7 +2053,7 @@ async fn serving_scope_survives_an_in_place_roll_and_changes_at_the_next_install
     writer.append(Lsn(1), vec![evidence_record(b"before roll")], AppendKind::Other).await.unwrap();
     let principal = reader(&["orders"]).await;
     let route = Arc::clone(&fixture.heads);
-    let before = route.bind(Arc::clone(&principal), None).serving_scope(query.database_id.clone()).await.unwrap();
+    let before = route.bind(Arc::clone(&principal), None).serving_scope(DatabaseId::from_slice(&query.database_id).unwrap()).await.unwrap();
 
     let from = writer.segment().id;
     writer.roll(from, None).await.unwrap();
@@ -2062,7 +2062,7 @@ async fn serving_scope_survives_an_in_place_roll_and_changes_at_the_next_install
     assert_ne!(writer.segment().id, from);
     fixture.take();
 
-    let after = route.bind(Arc::clone(&principal), None).serving_scope(query.database_id.clone()).await.unwrap();
+    let after = route.bind(Arc::clone(&principal), None).serving_scope(DatabaseId::from_slice(&query.database_id).unwrap()).await.unwrap();
     assert_eq!(after, before);
     assert_eq!(fixture.take(), (BTreeMap::new(), BTreeMap::from([("get", 1)])));
 
@@ -2070,7 +2070,7 @@ async fn serving_scope_survives_an_in_place_roll_and_changes_at_the_next_install
     assert!(matches!(current[0].head, Some(Kind::Awake(_))));
 
     let successor = fixture.log.seal(&database, rolled.version, Next::Hot { checkpoint: None }).await.unwrap().into_head();
-    let new_scope = route.bind(Arc::clone(&principal), None).serving_scope(query.database_id.clone()).await.unwrap();
+    let new_scope = route.bind(Arc::clone(&principal), None).serving_scope(DatabaseId::from_slice(&query.database_id).unwrap()).await.unwrap();
     assert_eq!(new_scope.r#ref.as_ref().unwrap().writer_epoch, successor.version.0);
     assert!(new_scope.r#ref.as_ref().unwrap().writer_epoch > before.r#ref.as_ref().unwrap().writer_epoch);
     let stale = route.bind(principal, Some(before.r#ref.as_ref().unwrap().writer_epoch)).heads(vec![DatabaseId::from_slice(&query.database_id).unwrap()]).await.unwrap();

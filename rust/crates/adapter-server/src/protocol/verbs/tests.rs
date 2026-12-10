@@ -2438,13 +2438,16 @@ fn a_serving_scope_reply_names_its_own_database() {
 #[test]
 fn confirm_scopes_names_up_to_1024_distinct_databases() {
     let ids = (0u128..1024).map(|id| Bytes::copy_from_slice(&id.to_be_bytes())).collect::<Vec<_>>();
-    let confirm = |database_ids| confirm_scopes_request(&proto::ConfirmScopesRequest { database_ids, writer_epoch: None });
+    let confirm = |database_ids| DecodedConfirmScopes::try_from(proto::ConfirmScopesRequest { database_ids, writer_epoch: None });
     assert!(confirm(ids.clone()).is_ok());
     let mut oversized = ids.clone();
     oversized.push(Bytes::copy_from_slice(&1024u128.to_be_bytes()));
     assert_eq!(confirm(oversized).unwrap_err().code(), tonic::Code::InvalidArgument);
     assert!(confirm(vec![ids[0].clone(), ids[0].clone()]).is_err(), "a database named twice");
     assert!(confirm(Vec::new()).is_err(), "an empty batch");
+    assert!(confirm(vec![Bytes::from_static(&[0; 15])]).is_err());
+    assert_eq!(confirm(vec![ids[7].clone(), ids[2].clone()]).unwrap().0,
+        [DatabaseId(7u128.to_be_bytes()), DatabaseId(2u128.to_be_bytes())]);
 }
 
 #[test]

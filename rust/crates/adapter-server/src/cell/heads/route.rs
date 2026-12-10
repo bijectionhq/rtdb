@@ -267,8 +267,8 @@ impl BoundHeads {
     /// Where a database lives (round 28 G3): its pool and RTDB's route generation, from the cell's route register,
     /// answered by any node of any pool. A capability of any pool of the cell admits it with Read on the database; a
     /// configured principal with Read on its name.
-    pub async fn database_route(&self, database_id: Bytes) -> Reply<proto::DatabaseRoute> {
-        let db = uuid::Uuid::from_slice(&database_id).map_err(|_| Reason::Unauthorized(Default::default()))?;
+    pub async fn database_route(&self, database: DatabaseId) -> Reply<proto::DatabaseRoute> {
+        let db = uuid::Uuid::from_bytes(database.0);
         let route = if let Some(capability) = self.principal.capability() {
             let watch = self.heads.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
             if capability.cell().as_str() != self.heads.access.cell() {
@@ -302,9 +302,9 @@ impl BoundHeads {
         Ok(proto::DatabaseRoute { pool: route.pool.to_string(), route_generation: route.generation.0 })
     }
 
-    pub async fn serving_scope(&self, database_id: Bytes) -> Reply<proto::ServingScope> {
+    pub async fn serving_scope(&self, database: DatabaseId) -> Reply<proto::ServingScope> {
+        let db = uuid::Uuid::from_bytes(database.0);
         let (db, pool) = if let Some(capability) = self.principal.capability() {
-            let db = uuid::Uuid::from_slice(&database_id).map_err(|_| Reason::Unauthorized(Default::default()))?;
             let watch = self.heads.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
             if capability.cell().as_str() != self.heads.access.cell() {
                 return Err(Reason::Unauthorized(Default::default()));
@@ -322,7 +322,7 @@ impl BoundHeads {
                 return Err(Reason::Unauthorized(Default::default()));
             }
         } else {
-            let Binding { database: db, pool, .. } = self.heads.resolve(&self.principal, &database_id, None).await.map_err(|error| refusal(&error))??;
+            let Binding { database: db, pool, .. } = self.heads.resolve_database(&self.principal, db, None).await.map_err(|error| refusal(&error))??;
             (db, pool)
         };
         let epoch = match self.heads.access.serving_epoch(&pool, db).await.map_err(|error| refusal(&error))? {
@@ -332,7 +332,7 @@ impl BoundHeads {
             ServingEpoch::Absent | ServingEpoch::Retired => return Err(gone(GoneCause::Unspecified)),
         };
         Ok(proto::ServingScope::placed(
-            proto::ScopeRef { database_id, writer_epoch: epoch }, pool.as_str(), self.heads.access.cell(),
+            proto::ScopeRef { database_id: Bytes::copy_from_slice(&database.0), writer_epoch: epoch }, pool.as_str(), self.heads.access.cell(),
         ))
     }
 }

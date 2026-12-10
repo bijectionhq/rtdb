@@ -601,14 +601,6 @@ pub(crate) fn restorable_floor(
     Ok(())
 }
 
-pub(crate) fn serving_scope_request(request: &proto::ServingScopeRequest) -> Result<(), Status> {
-    database(&request.database_id)
-}
-
-pub(crate) fn route_request(request: &proto::RouteRequest) -> Result<(), Status> {
-    database(&request.database_id)
-}
-
 pub(crate) fn route_changes(request: &proto::RouteChangesRequest) -> Result<(), Status> {
     route_pool(request.pool.as_deref())?;
     require_limit(request.limit <= 1024, proto::refusal::LimitKind::PageSize, 1024, "invalid route changes page size")

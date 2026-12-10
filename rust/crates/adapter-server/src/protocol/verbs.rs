@@ -18,7 +18,8 @@ use futures::{Stream, StreamExt, stream::BoxStream};
 use tonic::Status;
 
 use crate::cell::decode::{
-    BindSourceDecodeError, DecodedBindSource, DecodedForkFilterOpeningRequest, DecodedHeadsRequest,
+    BindSourceDecodeError, DecodedBindSource, DecodedConfirmScopes, DecodedDirectoryDatabase,
+    DecodedForkFilterOpeningRequest, DecodedHeadsRequest,
     DecodedReadSuspension, DecodedResume, DecodedSuspend, DecodedUnbindSource,
 };
 use crate::cell::heads::route::{BoundHeads, NodeHeads};
@@ -916,11 +917,11 @@ pub async fn serving_scope(
     request: proto::ServingScopeRequest,
 ) -> Result<proto::ServingScopeReply, Status> {
     use proto::serving_scope_reply::Outcome;
-    directory::serving_scope_request(&request)?;
-    let database_id = request.database_id.clone();
-    let outcome = match backend.serving_scope(request.database_id.clone()).await {
+    let DecodedDirectoryDatabase(database) = DecodedDirectoryDatabase::try_from(request)?;
+    let database_id = Bytes::copy_from_slice(&database.0);
+    let outcome = match backend.serving_scope(database).await {
         Ok(scope) => {
-            fields::serving_scope_reply(Some(&scope), &request.database_id)?;
+            fields::serving_scope_reply(Some(&scope), &database_id)?;
             Outcome::Scope(scope)
         }
         Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::ServingScope, reason, true)),
@@ -934,9 +935,9 @@ pub async fn database_route(
     request: proto::RouteRequest,
 ) -> Result<proto::RouteReply, Status> {
     use proto::route_reply::Outcome;
-    directory::route_request(&request)?;
-    let database_id = request.database_id.clone();
-    let outcome = match backend.database_route(request.database_id).await {
+    let DecodedDirectoryDatabase(database) = DecodedDirectoryDatabase::try_from(request)?;
+    let database_id = Bytes::copy_from_slice(&database.0);
+    let outcome = match backend.database_route(database).await {
         Ok(route) => Outcome::Route(route),
         Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::Route, reason, true)),
     };
@@ -987,10 +988,11 @@ pub async fn confirm_scopes(
 ) -> Result<proto::ConfirmScopesReply, Status> {
     use proto::serving_scope_reply::Outcome;
 
-    confirm_scopes_request(&request)?;
-    let scopes = futures::stream::iter(request.database_ids)
-        .map(|database_id| async move {
-            let outcome = match backend.serving_scope(database_id.clone()).await {
+    let DecodedConfirmScopes(databases) = DecodedConfirmScopes::try_from(request)?;
+    let scopes = futures::stream::iter(databases)
+        .map(|database| async move {
+            let database_id = Bytes::copy_from_slice(&database.0);
+            let outcome = match backend.serving_scope(database).await {
                 Ok(scope) => {
                     fields::serving_scope_reply(Some(&scope), &database_id)?;
                     Outcome::Scope(scope)
@@ -1004,24 +1006,6 @@ pub async fn confirm_scopes(
         .await
         .into_iter().collect::<Result<_, _>>()?;
     Ok(proto::ConfirmScopesReply { scopes })
-}
-
-/// A confirm-scopes batch names 1 to 1024 distinct database ids.
-fn confirm_scopes_request(request: &proto::ConfirmScopesRequest) -> Result<(), Status> {
-    if request.database_ids.len() > 1024 {
-        return Err(limit_exceeded_status(
-            proto::refusal::LimitKind::BatchSize,
-            Some(1024),
-            "Confirm scopes requires 1 to 1024 distinct database ids",
-        ));
-    }
-    if request.database_ids.is_empty()
-        || request.database_ids.iter().any(|id| id.len() != 16)
-        || request.database_ids.iter().collect::<std::collections::HashSet<_>>().len() != request.database_ids.len()
-    {
-        return Err(invalid_request_status("Confirm scopes requires 1 to 1024 distinct database ids"));
-    }
-    Ok(())
 }
 
 pub async fn seals_after(
