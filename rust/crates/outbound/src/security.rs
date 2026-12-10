@@ -12,7 +12,7 @@ use zeroize::Zeroizing;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TrustAnchors {
-    pub certificates_der: Vec<Vec<u8>>,
+    certificates_der: Vec<Vec<u8>>,
 }
 
 impl TrustAnchors {

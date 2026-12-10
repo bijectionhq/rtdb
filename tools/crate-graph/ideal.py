@@ -85,7 +85,7 @@ USES = {
     'resolve': 'sql tx',
     'edge': 'cell identity net',  # Net supervises edge listeners and owns their sockets and TLS.
     'cell': 'database',
-    'auth': 'outbound trust',
+    'auth': 'net outbound trust',
     'session': 'auth database keys log tx',
     'adapter-api': 'trust',
     'adapter-server': 'grpc trust log net tx',  # Peer relays carry NetStream.

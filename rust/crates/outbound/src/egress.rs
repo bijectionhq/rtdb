@@ -154,7 +154,7 @@ impl EgressPolicy {
 
     fn check_ip(&self, ip: IpAddr) -> Result<()> {
         let ip = ip.to_canonical();
-        if is_always_blocked_ip(ip) {
+        if is_reserved_ip(ip) || matches!(ip, IpAddr::V4(ip) if is_cgnat(ip)) {
             return Err(egress_denied(format!(
                 "Outbound address {ip} is in a blocked link-local, multicast, or unspecified range"
             )));
@@ -177,14 +177,13 @@ pub(crate) fn is_metadata_host(host: &str) -> bool {
     matches!(host.trim_end_matches('.').to_ascii_lowercase().as_str(), "metadata" | "metadata.google.internal")
 }
 
-pub(crate) fn is_always_blocked_ip(ip: IpAddr) -> bool {
+pub(crate) fn is_reserved_ip(ip: IpAddr) -> bool {
     match ip.to_canonical() {
         IpAddr::V4(v4) => {
             v4.is_unspecified()
                 || v4.is_broadcast()
                 || v4.is_multicast()
                 || v4.is_link_local()
-                || is_cgnat(v4)
         }
         IpAddr::V6(v6) => {
             v6.is_unspecified() || v6.is_multicast() || is_v6_link_local(v6)

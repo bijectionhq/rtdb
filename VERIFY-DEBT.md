@@ -4110,3 +4110,5 @@ Each row names a commit whose `Verify:` trailer cites removed crates or tests; t
 - p3-rtdb-typed R5, typed index wire options and Fuse ranks. Built: no. Run `cargo test --locked -p rtdb-adapter-server --lib protocol`, `cargo test --locked -p rtdb-tx --lib outcome_definitions_preserve_spatial_partitions`, `cargo test --locked -p rtdb-typed --lib a_sealed_text_interest_ignores_score_drift`, and the `typed_fuse_resumes` and `spatial_pages_seek` filters in `cargo test --locked -p rtdb-host --test session_serving`.
 
 - r2-outbound slice 4c, Azure and GCS object HTTP on Infrastructure. Built: no. From the repo root run `cargo test --locked -p rtdb-azure --lib azure_open`, `cargo test --locked -p rtdb-gcs --lib gcs_open`, and `cargo test --locked -p rtdb-deploy --lib config`.
+
+- r2-outbound integration audit. Built: no. From the repo root run `cargo test --locked -p rtdb-auth --test oidc discovery_over_memory_network`, `cargo test --locked -p rtdb-host --test runtime production_composition`, and `cargo test --locked -p rtdb-outbound --lib infrastructure`.

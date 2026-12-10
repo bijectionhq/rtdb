@@ -51,7 +51,7 @@ async fn production_composition_binds_drives_and_joins_all_listeners() {
     let addresses = server.addresses().clone();
     let task = tokio::spawn(driver.run());
     let network = rtdb_net::TcpNetwork::new(rtdb_effects::system::monotonic());
-    let mut health = rtdb_net::Network::dial(&network, &addresses.health.as_ref().unwrap().into(), Duration::from_secs(2)).await.unwrap();
+    let mut health = rtdb_net::Network::dial(&network, addresses.health.as_ref().unwrap(), Duration::from_secs(2)).await.unwrap();
     tokio::io::AsyncWriteExt::write_all(&mut health, b"GET /healthz/ready HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n").await.unwrap();
     let mut response = Vec::new();
     tokio::io::AsyncReadExt::read_to_end(&mut health, &mut response).await.unwrap();

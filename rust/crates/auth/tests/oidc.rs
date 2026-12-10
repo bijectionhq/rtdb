@@ -328,3 +328,54 @@ async fn discovered_plaintext_or_metadata_token_endpoints_never_receive_secrets(
         assert!(script.forms.lock().await.is_empty());
     }
 }
+
+#[tokio::test]
+async fn discovery_over_memory_network_verifies_the_pinned_issuer() {
+    use std::time::Duration;
+    use rcgen::{BasicConstraints, CertificateParams, IsCa, Issuer, KeyPair};
+    use rtdb_net::{Acceptance, MemoryNetwork, NetAddress, Network};
+    use rtdb_outbound::{External, HttpClient, TrustAnchors};
+    use rustls::pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let mut ca_params = CertificateParams::default();
+    ca_params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+    let ca_key = KeyPair::generate().unwrap();
+    let ca = ca_params.self_signed(&ca_key).unwrap();
+    let issuer = Issuer::new(ca_params, ca_key);
+    let key = KeyPair::generate().unwrap();
+    let certificate = CertificateParams::new(vec!["issuer.example".into()]).unwrap()
+        .signed_by(&key, &issuer).unwrap();
+    let tls = rustls::ServerConfig::builder_with_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
+        .with_safe_default_protocol_versions().unwrap().with_no_client_auth()
+        .with_single_cert(vec![certificate.der().clone()], PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(key.serialize_der()))).unwrap();
+    let acceptance = Acceptance::Tls(Arc::new(tls));
+    let network = Arc::new(MemoryNetwork::new(rtdb_effects::system::monotonic()));
+    let mut listener = network.bind(NetAddress::memory("issuer.example:443")).await.unwrap();
+    let config = OidcConfig {
+        issuer_url: "https://issuer.example".parse().unwrap(),
+        issuer_anchors: TrustAnchors::new(vec![ca.der().as_ref().to_vec()]).unwrap(),
+        endpoint_hosts: vec!["login.example".into()],
+        audience: None,
+        client_id: "client".into(),
+        client_secret: Secret::new("secret"),
+        rules: vec![MethodRule::any(Method::Password)],
+    };
+    let memory = MemoryBudget::new(8 << 20);
+    let connector = External::new(Arc::new(config.egress()), network);
+    let http = Arc::new(HttpClient::new(connector, memory.clone()));
+    let auth = Authenticator::open(AuthConfig::OpenIdConnect(config), memory,
+        Arc::new(TestClock(AtomicI64::new(0))), Some(http));
+    let server = async {
+        let mut stream = listener.accept().await.unwrap()
+            .secure_server(&acceptance, Duration::from_secs(2)).await.unwrap();
+        let mut head = Vec::new();
+        while !head.ends_with(b"\r\n\r\n") { head.push(stream.read_u8().await.unwrap()); }
+        assert!(head.starts_with(b"GET /.well-known/openid-configuration HTTP/1.1\r\n"));
+        let body = r#"{"token_endpoint":"https://login.example/token","userinfo_endpoint":"https://issuer.example/userinfo","jwks_uri":"https://issuer.example/jwks"}"#;
+        let response = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{body}", body.len());
+        stream.write_all(response.as_bytes()).await.unwrap();
+    };
+    let (auth, ()) = tokio::time::timeout(Duration::from_secs(5), async { tokio::join!(auth, server) }).await.unwrap();
+    assert!(auth.is_ok());
+}

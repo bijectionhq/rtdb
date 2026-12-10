@@ -7,7 +7,7 @@ use rtdb_value::error::{Anomaly, Result};
 use crate::{
     Destination, DestinationScheme, NonZeroTimeout, TransportSecurity, TrustAnchors,
     connector::{dial_resolved, secure, transport_error},
-    egress::{egress_denied, is_always_blocked_ip, is_metadata_host},
+    egress::{egress_denied, is_reserved_ip, is_metadata_host},
 };
 
 /// One exact HTTP origin named by operator configuration.
@@ -145,7 +145,7 @@ fn check_host(destination: &Destination) -> Result<()> {
 }
 
 fn check_ip(ip: IpAddr) -> Result<()> {
-    if is_always_blocked_ip(ip) {
+    if is_reserved_ip(ip) {
         return Err(egress_denied("The configured origin resolved to a blocked address"));
     }
     Ok(())
